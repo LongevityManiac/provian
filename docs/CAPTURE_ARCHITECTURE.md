@@ -268,9 +268,9 @@ Follows the existing `ObserverPlugin` interface. **Human devices only:** it is p
 
 **New chat section** inside the Provian mobile app, hosting six AI providers in a WebView.
 
-**Launch providers with URL-based session detection:** Claude, ChatGPT, Gemini, Perplexity, Venice.
+**Launch providers with URL-based session detection:** Claude, ChatGPT, Gemini, Perplexity, Grok, Venice. Each conversation page carries its thread id in the URL, and the catalog reads it from every conversation shape the provider serves: Claude `claude.ai/chat/<id>`; ChatGPT `chatgpt.com/c/<id>` and `/g/<gpt or project>/c/<id>`; Gemini `gemini.google.com/app/<id>` and `/gem/<gem>/<id>`, with or without a `/u/<n>` account prefix; Perplexity `perplexity.ai/session/<id>`, the older `/search/<slug>`, and threads inside a Space, a Project or a Computer task; Grok `grok.com/c/<id>`; Venice `venice.ai/chat/agent/<id>`, `/chat/classic/<id>`, `/chat/v2/<id>`, `/chat/minds/…/<id>` and the older `/chat/<id>`. Fresh-chat pages, home pages and pages that are not a conversation (a Space or project home, a published Page, a Venice character page) carry no id. Grok on `x.com/i/grok` carries no thread id, so its conversations there split only when the window loses focus, the machine sleeps or locks, or the page moves to a URL with an id.
 
-**Grok:** included but uses timestamp-based session boundaries because Grok does not expose session IDs cleanly. A five-minute interaction gap triggers a new session boundary. Disclosed to the user during onboarding consent and in the FAQ.
+The timestamp-gap boundary (a new session after a five-minute interaction gap) remains in the catalog schema for a provider whose URLs carry no id; no shipped provider uses it.
 
 **Reference implementation:** the engineering pattern is ported from `LongevityManiac/ai-footprint-lab`, specifically `apps/afp-mobile-lab/src/screens/LabSessionBrowserScreen.tsx`. Specific subsystems to port: WebView wrapper, per-provider URL hostname matching, session ID extraction for the clean four providers, MutationObserver injection for char/image/video counts, AsyncStorage-based fingerprint dedup, back-navigation handling on Android.
 
@@ -285,7 +285,7 @@ Follows the existing `ObserverPlugin` interface. **Human devices only:** it is p
 
 **Consent flow:** one page on both platforms, shown before the first capture.
 
-**Catalog integrity.** The `android_package_name` values in `provian-agent-sdk/src/observer/config/ai-providers.json` are unverified. They matter only to the retained UsageStats code, and must be checked against each provider's Google Play listing before that path is ever lit.
+**Catalog integrity.** Every entry is checked against what the service serves: conversation URL shapes against the live sites, macOS bundle ids and process names against the shipping desktop apps, and each `android_package_name` against its Google Play listing (last checked 2026-11-28). Android package names matter only to the retained UsageStats code. Desktop apps in the catalog: Claude (`com.anthropic.claudefordesktop`, process `Claude`, or `claude` for the older Windows installer); ChatGPT (the current desktop app `com.openai.codex` and ChatGPT Classic `com.openai.chat`, processes `ChatGPT` and `ChatGPT Classic`); Gemini (`com.google.GeminiMacOS`, process `Gemini`); Perplexity (`ai.perplexity.macv3` and the older `ai.perplexity.mac`, process `Perplexity`). Grok and Venice have no official desktop chat app; xAI's Grok Bot is an agent product, not the chat app, and is not matched.
 
 ## 7. Narrative recalibration
 
@@ -304,7 +304,7 @@ Documentation and website updates carry the capture architecture through to ever
 
 ## 8. Honest limitations
 
-**Grok fidelity.** Timestamp-based session boundaries occasionally split one long conversation into multiple sessions, or merge two short conversations into one. The underlying work is captured accurately; the session structure is approximate.
+**Grok on x.com.** Grok conversations on `x.com/i/grok` carry no thread id in the URL, so two conversations there in one sitting are one session. Conversations on `grok.com` split exactly.
 
 **iOS passive capture outside the wrapper.** Apple does not expose third-party APIs for observing AI app usage or AI session metadata. iOS users capture only what happens inside the Provian app.
 

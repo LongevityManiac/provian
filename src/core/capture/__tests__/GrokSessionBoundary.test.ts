@@ -15,6 +15,7 @@ import {
     GROK_PROVIDER_ID,
 } from '../GrokSessionBoundary';
 import { PROVIDER_CATALOG } from '../catalog';
+import { getProvider } from '../ProviderCatalog';
 import type { ProviderCatalog } from '../ProviderCatalog';
 
 describe('detectGrokBoundary', () => {
@@ -61,8 +62,9 @@ describe('detectGrokBoundary', () => {
 });
 
 describe('getGrokGapSeconds', () => {
-    it('reads the shipped catalog and returns 300 for Grok', () => {
-        expect(getGrokGapSeconds(PROVIDER_CATALOG)).toBe(300);
+    it('reads the shipped catalog: Grok threads carry a URL id, so the gap reader returns the default', () => {
+        expect(getProvider(GROK_PROVIDER_ID, PROVIDER_CATALOG)?.session_boundary).toBe('url_session_id');
+        expect(getGrokGapSeconds(PROVIDER_CATALOG)).toBe(GROK_DEFAULT_GAP_SECONDS);
     });
 
     it('falls back to GROK_DEFAULT_GAP_SECONDS when the provider is missing', () => {

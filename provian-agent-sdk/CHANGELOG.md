@@ -1,3 +1,9 @@
+## 1.15.1
+
+- Desktop chat capture reads the thread id from every conversation URL each provider serves today, so two threads are two sessions instead of one: Perplexity `/session/<id>` (and the older `/search/<slug>`, now read whole) plus threads in a Space, a Project or a Computer task; Venice `/chat/agent/<id>`, `/chat/classic/<id>`, `/chat/v2/<id>`, `/chat/minds/…/<id>` and `/chat/<id>`; ChatGPT custom-GPT and project chats (`/g/<gpt>/c/<id>`); Gemini Gem chats (`/gem/<gem>/<id>`) and second-account chats (`/u/<n>/app/<id>`); Grok `grok.com/c/<id>`. Grok sessions now end where the thread changes rather than after a five-minute gap; on `x.com/i/grok`, which shows no thread id, they end when the window loses focus.
+- New-chat pages, home pages and pages that are not a conversation (a Space or project home, a published Page, a Venice character page) carry no thread id.
+- The current desktop apps are recognized: Claude (`com.anthropic.claudefordesktop`), the ChatGPT app (`com.openai.codex`) and ChatGPT Classic, the Gemini app (`com.google.GeminiMacOS`, process `Gemini`), and the current Perplexity app (`ai.perplexity.macv3`). The Grok Android package is `ai.x.grok`.
+
 ## 1.15.0
 
 - An idle daemon checks in less often. When its agent has captured no work for an hour, the capture-health heartbeat, the meter mailbox check and the Commons mail poll run every 6 hours instead of every 10 minutes (heartbeat) and every hour (mailbox, mail poll). The moment the daemon captures work, the heartbeat reports at once, the mail poll asks at once and every check-in returns to its normal cadence. Capture itself never slows, and a mail drain is never stretched.

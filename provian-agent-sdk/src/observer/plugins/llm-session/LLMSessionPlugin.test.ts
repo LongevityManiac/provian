@@ -469,7 +469,7 @@ describe('LLMSessionPlugin: event flow', () => {
     // Foreground → Claude
     child.emitLine(JSON.stringify({
       t: 'foreground_changed', ts: now,
-      app: { bundle_id: 'ai.anthropic.claude', process_name: 'Claude' },
+      app: { bundle_id: 'com.anthropic.claudefordesktop', process_name: 'Claude' },
       browser_url: null,
     }));
 
@@ -547,7 +547,7 @@ describe('LLMSessionPlugin: event flow', () => {
     // Foreground → Claude
     child.emitLine(JSON.stringify({
       t: 'foreground_changed', ts: now,
-      app: { bundle_id: 'ai.anthropic.claude', process_name: 'Claude' },
+      app: { bundle_id: 'com.anthropic.claudefordesktop', process_name: 'Claude' },
       browser_url: null,
     }));
     // No input events. Elapsed candidate window.
@@ -629,7 +629,7 @@ describe('LLMSessionPlugin: event flow', () => {
     // Regrant the permission, then open a session with input events.
     child.emitLine(JSON.stringify({
       t: 'foreground_changed', ts: now,
-      app: { bundle_id: 'ai.anthropic.claude', process_name: 'Claude' },
+      app: { bundle_id: 'com.anthropic.claudefordesktop', process_name: 'Claude' },
       browser_url: null,
     }));
     child.emitLine(JSON.stringify({ t: 'input_event', ts: now + 1000 }));
@@ -682,6 +682,48 @@ describe('LLMSessionPlugin: event flow', () => {
     await plugin.stop();
   });
 
+  // Two threads opened one after the other in the same browser are two sessions, for every
+  // conversation shape the providers serve today (a URL the catalog cannot read an id from
+  // would merge them into one).
+  it.each([
+    ['perplexity', 'https://www.perplexity.ai/session/bd1ba34a-f750-487b-8640-d2491123fcbb', 'https://www.perplexity.ai/session/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b'],
+    ['venice', 'https://venice.ai/chat/agent/V1StGXR8_Z5jdHi6B-myT', 'https://venice.ai/chat/agent/Uakgb_J5m9g-0JDMbcJqL'],
+    ['chatgpt', 'https://chatgpt.com/g/g-abc123-my-gpt/c/68f1a2b3-0000-8000-9000-0123456789ab', 'https://chatgpt.com/g/g-abc123-my-gpt/c/68f1a2b3-1111-8000-9000-0123456789ab'],
+    ['grok', 'https://grok.com/c/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b', 'https://grok.com/c/1a2b3c4d-4b5a-6978-8a9b-0c1d2e3f4a5b'],
+  ])('splits two %s threads into two sessions', async (provider, threadA, threadB) => {
+    let now = 5_500_000;
+    const { plugin, child } = await build(() => now);
+    child.emitLine(JSON.stringify({
+      t: 'permission_status', ts: now, accessibility: true, input_monitoring: true,
+    }));
+    for (const url of [threadA, threadB]) {
+      child.emitLine(JSON.stringify({
+        t: 'foreground_changed', ts: now,
+        app: { bundle_id: 'com.apple.Safari', process_name: 'Safari' },
+        browser_url: url,
+      }));
+      child.emitLine(JSON.stringify({ t: 'input_event', ts: now + 1000 }));
+      now += 31_000;
+      plugin.tick(null);
+      child.emitLine(JSON.stringify({ t: 'input_event', ts: now + 100 }));
+      now += 10_000;
+    }
+    child.emitLine(JSON.stringify({
+      t: 'foreground_changed', ts: now,
+      app: { bundle_id: 'com.apple.Safari', process_name: 'Safari' },
+      browser_url: 'https://example.com',
+    }));
+    plugin.tick(null);
+    now += 61_000;
+    plugin.tick(null);
+
+    const pes = plugin.drainPEs().filter(p => p.actionType === 'ai_conversation');
+    expect(pes).toHaveLength(2);
+    expect(pes.map(p => p.metadata?.provider)).toEqual([provider, provider]);
+    expect(pes[0].metadata?.session_fingerprint_hash).not.toBe(pes[1].metadata?.session_fingerprint_hash);
+    await plugin.stop();
+  });
+
   it('treats x.com/home (no /i/grok) as non-provider', async () => {
     let now = 6_000_000;
     const { plugin, child } = await build(() => now);
@@ -707,7 +749,7 @@ describe('LLMSessionPlugin: event flow', () => {
     }));
     child.emitLine(JSON.stringify({
       t: 'foreground_changed', ts: now,
-      app: { bundle_id: 'ai.anthropic.claude', process_name: 'Claude' },
+      app: { bundle_id: 'com.anthropic.claudefordesktop', process_name: 'Claude' },
       browser_url: null,
     }));
     child.emitLine(JSON.stringify({ t: 'input_event', ts: now + 1000 }));

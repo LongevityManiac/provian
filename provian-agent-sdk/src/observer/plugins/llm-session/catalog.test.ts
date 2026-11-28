@@ -5,6 +5,7 @@ import {
   matchUrlToProvider,
   matchBundleIdToProvider,
   matchProcessNameToProvider,
+  matchPackageNameToProvider,
   extractSessionId,
   type ProviderCatalog,
   type ProviderEntry,
@@ -55,20 +56,10 @@ describe('validateCatalog: golden catalog', () => {
     ]);
   });
 
-  it('has grok configured as timestamp_gap with 300s', () => {
+  it('has every provider on url_session_id with session_id_extraction populated', () => {
     const result = validateCatalog(goldenRaw);
     if (!result.ok) throw new Error('golden invalid');
-    const grok = result.catalog.providers.find(p => p.provider === 'grok');
-    expect(grok).toBeDefined();
-    expect(grok!.session_boundary).toBe('timestamp_gap');
-    expect(grok!.timestamp_gap_seconds).toBe(300);
-    expect(grok!.session_id_extraction).toBeNull();
-  });
-
-  it('has the four url-session providers with session_id_extraction populated', () => {
-    const result = validateCatalog(goldenRaw);
-    if (!result.ok) throw new Error('golden invalid');
-    for (const name of ['claude', 'chatgpt', 'gemini', 'perplexity']) {
+    for (const name of ['claude', 'chatgpt', 'gemini', 'perplexity', 'grok', 'venice']) {
       const p = result.catalog.providers.find(x => x.provider === name);
       expect(p?.session_boundary).toBe('url_session_id');
       expect(p?.session_id_extraction).not.toBeNull();
@@ -301,35 +292,19 @@ describe('matchUrlToProvider', () => {
   if (!catalog.ok) throw new Error('golden invalid');
   const c = catalog.catalog;
 
-  it('matches claude.ai', () => {
-    expect(matchUrlToProvider('https://claude.ai/chat/abc-123', c)?.provider).toBe('claude');
-  });
-
-  it('matches chat.openai.com and chatgpt.com', () => {
-    expect(matchUrlToProvider('https://chat.openai.com/c/abc-123', c)?.provider).toBe('chatgpt');
-    expect(matchUrlToProvider('https://chatgpt.com/c/abc-123', c)?.provider).toBe('chatgpt');
-  });
-
-  it('matches gemini.google.com', () => {
-    expect(matchUrlToProvider('https://gemini.google.com/app/abc-123', c)?.provider).toBe('gemini');
-  });
-
-  it('matches perplexity.ai with and without www', () => {
-    expect(matchUrlToProvider('https://perplexity.ai/search/abc-123', c)?.provider).toBe('perplexity');
-    expect(matchUrlToProvider('https://www.perplexity.ai/search/abc-123', c)?.provider).toBe('perplexity');
-  });
-
-  it('matches grok.com', () => {
-    expect(matchUrlToProvider('https://grok.com/chat/new', c)?.provider).toBe('grok');
-  });
-
-  it('matches venice.ai', () => {
-    expect(matchUrlToProvider('https://venice.ai/c/web-ui-gen', c)?.provider).toBe('venice');
-  });
-
-  it('matches x.com/i/grok for Grok', () => {
-    expect(matchUrlToProvider('https://x.com/i/grok', c)?.provider).toBe('grok');
-    expect(matchUrlToProvider('https://x.com/i/grok/some-session', c)?.provider).toBe('grok');
+  it.each([
+    ['https://claude.ai/chat/550e8400-e29b-41d4-a716-446655440000', 'claude'],
+    ['https://chatgpt.com/c/68f1a2b3-0000-8000-9000-0123456789ab', 'chatgpt'],
+    ['https://chat.openai.com/c/68f1a2b3-0000', 'chatgpt'],
+    ['https://gemini.google.com/app/1a2b3c4d5e6f', 'gemini'],
+    ['https://perplexity.ai/session/bd1ba34a-f750-487b-8640-d2491123fcbb', 'perplexity'],
+    ['https://www.perplexity.ai/session/bd1ba34a-f750-487b-8640-d2491123fcbb', 'perplexity'],
+    ['https://grok.com/c/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b', 'grok'],
+    ['https://x.com/i/grok', 'grok'],
+    ['https://x.com/i/grok/some-session', 'grok'],
+    ['https://venice.ai/chat/agent/V1StGXR8_Z5jdHi6B-myT', 'venice'],
+  ])('matches %s to %s', (url, provider) => {
+    expect(matchUrlToProvider(url, c)?.provider).toBe(provider);
   });
 
   it('does NOT match x.com/home as Grok (path-scope false-positive guard)', () => {
@@ -351,31 +326,64 @@ describe('matchBundleIdToProvider and matchProcessNameToProvider', () => {
   if (!catalog.ok) throw new Error('golden invalid');
   const c = catalog.catalog;
 
-  it('matches Claude bundle ID', () => {
-    expect(matchBundleIdToProvider('ai.anthropic.claude', c)?.provider).toBe('claude');
+  it.each([
+    ['com.anthropic.claudefordesktop', 'claude'],
+    // The ChatGPT desktop app (Chat, Work and Codex in one app) and the older ChatGPT Classic app.
+    ['com.openai.codex', 'chatgpt'],
+    ['com.openai.chat', 'chatgpt'],
+    ['com.google.GeminiMacOS', 'gemini'],
+    // The current direct-download Perplexity app and the older App Store app.
+    ['ai.perplexity.macv3', 'perplexity'],
+    ['ai.perplexity.mac', 'perplexity'],
+  ])('matches macOS bundle id %s to %s', (bundleId, provider) => {
+    expect(matchBundleIdToProvider(bundleId, c)?.provider).toBe(provider);
   });
 
-  it('matches ChatGPT bundle ID', () => {
-    expect(matchBundleIdToProvider('com.openai.chat', c)?.provider).toBe('chatgpt');
-  });
-
-  it('matches Perplexity bundle ID', () => {
-    expect(matchBundleIdToProvider('ai.perplexity.mac', c)?.provider).toBe('perplexity');
-  });
-
-  it('returns null for unknown bundle ID', () => {
+  it('does not match the retired Claude bundle id or apps that are not chat clients', () => {
+    expect(matchBundleIdToProvider('ai.anthropic.claude', c)).toBeNull();
+    // xAI's Grok Bot is an agent product, not the Grok chat app.
+    expect(matchBundleIdToProvider('com.anysphere.sand', c)).toBeNull();
+    // Comet is a browser; its tabs are matched by URL, not as a Perplexity app.
+    expect(matchBundleIdToProvider('ai.perplexity.comet', c)).toBeNull();
     expect(matchBundleIdToProvider('com.example.other', c)).toBeNull();
   });
 
-  it('matches process names for native apps', () => {
-    expect(matchProcessNameToProvider('Claude', c)?.provider).toBe('claude');
-    expect(matchProcessNameToProvider('ChatGPT', c)?.provider).toBe('chatgpt');
-    expect(matchProcessNameToProvider('Perplexity', c)?.provider).toBe('perplexity');
+  it.each([
+    ['Claude', 'claude'],
+    ['claude', 'claude'],
+    ['ChatGPT', 'chatgpt'],
+    ['ChatGPT Classic', 'chatgpt'],
+    ['Gemini', 'gemini'],
+    ['Perplexity', 'perplexity'],
+  ])('matches process name %s to %s', (processName, provider) => {
+    expect(matchProcessNameToProvider(processName, c)?.provider).toBe(provider);
   });
 
-  it('does not match Gemini or Grok by process name (web-only per catalog)', () => {
-    expect(matchProcessNameToProvider('Gemini', c)).toBeNull();
+  it('does not match Grok or Venice by process name (no official desktop app)', () => {
     expect(matchProcessNameToProvider('Grok', c)).toBeNull();
+    expect(matchProcessNameToProvider('Grok Bot', c)).toBeNull();
+    expect(matchProcessNameToProvider('Venice', c)).toBeNull();
+  });
+});
+
+describe('matchPackageNameToProvider', () => {
+  const catalog = validateCatalog(goldenRaw);
+  if (!catalog.ok) throw new Error('golden invalid');
+  const c = catalog.catalog;
+
+  it.each([
+    ['com.anthropic.claude', 'claude'],
+    ['com.openai.chatgpt', 'chatgpt'],
+    ['com.google.android.apps.bard', 'gemini'],
+    ['ai.perplexity.app.android', 'perplexity'],
+    ['ai.x.grok', 'grok'],
+    ['com.ai.venice', 'venice'],
+  ])('matches Android package %s to %s', (pkg, provider) => {
+    expect(matchPackageNameToProvider(pkg, c)?.provider).toBe(provider);
+  });
+
+  it('does not match the package name Grok never used', () => {
+    expect(matchPackageNameToProvider('xai.grok', c)).toBeNull();
   });
 });
 
@@ -383,46 +391,67 @@ describe('extractSessionId', () => {
   const catalog = validateCatalog(goldenRaw);
   if (!catalog.ok) throw new Error('golden invalid');
   const c = catalog.catalog;
-  const claude = c.providers.find(p => p.provider === 'claude')!;
-  const chatgpt = c.providers.find(p => p.provider === 'chatgpt')!;
-  const gemini = c.providers.find(p => p.provider === 'gemini')!;
-  const perplexity = c.providers.find(p => p.provider === 'perplexity')!;
-  const grok = c.providers.find(p => p.provider === 'grok')!;
-  const venice = c.providers.find(p => p.provider === 'venice')!;
+  const entry = (name: string) => c.providers.find(p => p.provider === name)!;
 
-  it('extracts Claude UUIDs', () => {
-    expect(extractSessionId('https://claude.ai/chat/abc123-def4-5678-90ab-cdef01234567', claude))
-      .toBe('abc123-def4-5678-90ab-cdef01234567');
+  // Every conversation URL shape each provider serves today yields its thread id.
+  it.each([
+    ['claude', 'https://claude.ai/chat/550e8400-e29b-41d4-a716-446655440000', '550e8400-e29b-41d4-a716-446655440000'],
+    ['chatgpt', 'https://chatgpt.com/c/68f1a2b3-0000-8000-9000-0123456789ab', '68f1a2b3-0000-8000-9000-0123456789ab'],
+    ['chatgpt', 'https://chatgpt.com/g/g-abc123-my-gpt/c/68f1a2b3-0000-8000-9000-0123456789ab', '68f1a2b3-0000-8000-9000-0123456789ab'],
+    ['chatgpt', 'https://chatgpt.com/g/g-p-0123456789abcdef0123456789abcdef-proj/c/68f1a2b3-1111', '68f1a2b3-1111'],
+    ['chatgpt', 'https://chat.openai.com/c/abcd-12', 'abcd-12'],
+    ['gemini', 'https://gemini.google.com/app/1a2b3c4d5e6f7a8b', '1a2b3c4d5e6f7a8b'],
+    ['gemini', 'https://gemini.google.com/u/1/app/1a2b3c4d5e6f7a8b', '1a2b3c4d5e6f7a8b'],
+    ['gemini', 'https://gemini.google.com/gem/coding-partner/1a2b3c4d5e6f', '1a2b3c4d5e6f'],
+    ['gemini', 'https://gemini.google.com/u/2/gem/9f8e7d6c/1a2b3c4d5e6f', '1a2b3c4d5e6f'],
+    ['perplexity', 'https://www.perplexity.ai/session/bd1ba34a-f750-487b-8640-d2491123fcbb', 'bd1ba34a-f750-487b-8640-d2491123fcbb'],
+    ['perplexity', 'https://www.perplexity.ai/search/what-is-x-vRujSvdQSHuGQNJJESP8uw', 'what-is-x-vRujSvdQSHuGQNJJESP8uw'],
+    ['perplexity', 'https://www.perplexity.ai/computer/tasks/build-a-site-abc.def', 'build-a-site-abc.def'],
+    ['perplexity', 'https://www.perplexity.ai/spaces/my-space-AbC/thread-slug-xyz', 'thread-slug-xyz'],
+    ['perplexity', 'https://www.perplexity.ai/projects/p1/sessions/bd1ba34a-f750', 'bd1ba34a-f750'],
+    ['grok', 'https://grok.com/c/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b', '0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b'],
+    ['venice', 'https://venice.ai/chat/agent/V1StGXR8_Z5jdHi6B-myT', 'V1StGXR8_Z5jdHi6B-myT'],
+    ['venice', 'https://venice.ai/chat/agent/abc?x=1', 'abc'],
+    ['venice', 'https://venice.ai/chat/classic/abc123', 'abc123'],
+    ['venice', 'https://venice.ai/chat/v2/abc123', 'abc123'],
+    ['venice', 'https://venice.ai/chat/minds/my-mind/conv1', 'conv1'],
+    ['venice', 'https://venice.ai/chat/minds/local/m1/conv2', 'conv2'],
+    ['venice', 'https://venice.ai/chat/legacyid9', 'legacyid9'],
+  ])('%s: %s -> %s', (name, url, id) => {
+    expect(extractSessionId(url, entry(name))).toBe(id);
   });
 
-  it('extracts ChatGPT session IDs', () => {
-    expect(extractSessionId('https://chatgpt.com/c/aaaa-bbbb-cccc', chatgpt)).toBe('aaaa-bbbb-cccc');
-    expect(extractSessionId('https://chat.openai.com/c/abcd', chatgpt)).toBe('abcd');
-  });
-
-  it('extracts Gemini session IDs with hyphens', () => {
-    expect(extractSessionId('https://gemini.google.com/app/abc-def-123', gemini)).toBe('abc-def-123');
-  });
-
-  it('extracts Perplexity search slugs', () => {
-    expect(extractSessionId('https://www.perplexity.ai/search/my-query-slug', perplexity)).toBe('my-query-slug');
-    expect(extractSessionId('https://perplexity.ai/search/other-slug', perplexity)).toBe('other-slug');
-  });
-
-  it('returns null for Grok (no extraction configured)', () => {
-    expect(extractSessionId('https://grok.com/chat/anything', grok)).toBeNull();
-  });
-
-  it('extracts Venice session slugs', () => {
-    expect(extractSessionId('https://venice.ai/c/web-ui-gen', venice)).toBe('web-ui-gen');
-  });
-
-  it('returns null when URL does not match the provider regex', () => {
-    expect(extractSessionId('https://claude.ai/settings', claude)).toBeNull();
-  });
-
-  it('returns null when URL does not include a session ID', () => {
-    expect(extractSessionId('https://claude.ai/chat/', claude)).toBeNull();
+  // Fresh-chat pages and pages that are not a conversation carry no thread id.
+  it.each([
+    ['claude', 'https://claude.ai/settings'],
+    ['claude', 'https://claude.ai/chat/'],
+    ['claude', 'https://claude.ai/new'],
+    ['claude', 'https://claude.ai/project/0199abcd'],
+    ['chatgpt', 'https://chatgpt.com/'],
+    ['chatgpt', 'https://chatgpt.com/g/g-abc123-my-gpt'],
+    ['chatgpt', 'https://chatgpt.com/g/g-p-0123456789abcdef0123456789abcdef-proj/project'],
+    ['chatgpt', 'https://chatgpt.com/share/68f1a2b3-0000'],
+    ['gemini', 'https://gemini.google.com/app'],
+    ['gemini', 'https://gemini.google.com/gem/coding-partner'],
+    ['perplexity', 'https://www.perplexity.ai/'],
+    ['perplexity', 'https://www.perplexity.ai/spaces/my-space-AbC'],
+    ['perplexity', 'https://www.perplexity.ai/projects/p1/sessions'],
+    ['perplexity', 'https://www.perplexity.ai/page/some-page'],
+    ['perplexity', 'https://www.perplexity.ai/discover/tech/some-story'],
+    ['grok', 'https://grok.com/'],
+    ['grok', 'https://grok.com/chat'],
+    ['grok', 'https://x.com/i/grok'],
+    ['venice', 'https://venice.ai/chat'],
+    ['venice', 'https://venice.ai/chat/agent'],
+    ['venice', 'https://venice.ai/chat/agent/'],
+    ['venice', 'https://venice.ai/chat/classic'],
+    ['venice', 'https://venice.ai/chat/minds/my-mind'],
+    ['venice', 'https://venice.ai/chat/minds/local/m1'],
+    ['venice', 'https://venice.ai/chat/shared/abc'],
+    // A public character page, not a conversation.
+    ['venice', 'https://venice.ai/c/web-ui-gen'],
+  ])('%s: %s has no thread id', (name, url) => {
+    expect(extractSessionId(url, entry(name))).toBeNull();
   });
 });
 

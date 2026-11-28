@@ -54,7 +54,7 @@ const PROVIDERS: UsageStatsProviderEntry[] = [
     { provider: 'chatgpt', android_package_name: 'com.openai.chatgpt' },
     { provider: 'gemini', android_package_name: 'com.google.android.apps.bard' },
     { provider: 'perplexity', android_package_name: 'ai.perplexity.app.android' },
-    { provider: 'grok', android_package_name: 'xai.grok' },
+    { provider: 'grok', android_package_name: 'ai.x.grok' },
 ];
 
 function stubPem(): { pem: EnvelopeCreator; calls: EnvelopeContext[] } {
@@ -259,7 +259,7 @@ describe('UsageStatsScheduler.tick: emission path', () => {
     it('metadata carries input_fidelity=presence_only, zero engagement signals, duration equals active_duration', async () => {
         const { pem, calls } = stubPem();
         queryImpl = async () => [
-            { packageName: 'xai.grok', totalTimeInForegroundMs: 600_000, firstTimeStampMs: 5_000_000, lastTimeStampMs: 5_600_000 },
+            { packageName: 'ai.x.grok', totalTimeInForegroundMs: 600_000, firstTimeStampMs: 5_000_000, lastTimeStampMs: 5_600_000 },
         ];
         const sched = new UsageStatsScheduler({
             providers: PROVIDERS,

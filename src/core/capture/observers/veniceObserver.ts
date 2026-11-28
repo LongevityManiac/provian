@@ -3,7 +3,7 @@
  * current venice.ai chat DOM.
  *
  * Venice (venice.ai) is a URL-boundary provider: chat sessions live at
- * `venice.ai/c/<id>`, so session accounting comes from the URL session id
+ * `venice.ai/chat/agent/<id>` (and `/chat/classic/<id>`), so session accounting comes from the URL session id
  * (see ai-providers.json), not the DOM. This observer behaves like the
  * other four URL-boundary providers and reports turnCount, charCount, and
  * imageCount; videoSeconds is zero by construction because Venice does not

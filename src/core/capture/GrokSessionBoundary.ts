@@ -1,9 +1,11 @@
 /**
  * Grok timestamp-gap session boundary detector.
  *
- * Grok does not expose session IDs in its URL structure, so session
- * boundaries are driven by interaction-gap timestamps rather than URL
- * changes. See CAPTURE_ARCHITECTURE.md §6 and PHASE_2B_DESIGN_NOTES.md §6
+ * For a catalog entry whose URLs carry no session id, session boundaries
+ * are driven by interaction-gap timestamps rather than URL changes. Grok's
+ * conversations now carry their thread id (`grok.com/c/<id>`), so its
+ * shipped entry is URL-boundary and this detector applies only if the
+ * catalog sets it back to `timestamp_gap`. See CAPTURE_ARCHITECTURE.md §6 and PHASE_2B_DESIGN_NOTES.md §6
  * for the cross-surface rationale.
  *
  * Scope of this module (M2): pure-function detector plus a catalog-driven

@@ -4,57 +4,57 @@
     {
       "provider": "claude",
       "surface_match": {
-        "app_bundle_ids": ["ai.anthropic.claude"],
-        "process_names": ["Claude"],
+        "app_bundle_ids": ["com.anthropic.claudefordesktop"],
+        "process_names": ["Claude", "claude"],
         "browser_url_patterns": [
           { "host": "claude.ai", "path_prefix": "" }
         ]
       },
       "session_boundary": "url_session_id",
-      "session_id_extraction": { "regex": "^https://claude\\.ai/chat/([a-f0-9-]+)", "group": 1 },
+      "session_id_extraction": { "regex": "^https://(?:www\\.)?claude\\.ai/chat/([0-9a-f-]+)", "group": 1 },
       "timestamp_gap_seconds": null,
       "android_package_name": "com.anthropic.claude"
     },
     {
       "provider": "chatgpt",
       "surface_match": {
-        "app_bundle_ids": ["com.openai.chat"],
-        "process_names": ["ChatGPT"],
+        "app_bundle_ids": ["com.openai.codex", "com.openai.chat"],
+        "process_names": ["ChatGPT", "ChatGPT Classic"],
         "browser_url_patterns": [
-          { "host": "chat.openai.com", "path_prefix": "" },
-          { "host": "chatgpt.com", "path_prefix": "" }
+          { "host": "chatgpt.com", "path_prefix": "" },
+          { "host": "chat.openai.com", "path_prefix": "" }
         ]
       },
       "session_boundary": "url_session_id",
-      "session_id_extraction": { "regex": "^https://(?:chat\\.openai\\.com|chatgpt\\.com)/c/([a-f0-9-]+)", "group": 1 },
+      "session_id_extraction": { "regex": "^https://(?:www\\.)?(?:chatgpt\\.com|chat\\.openai\\.com)/(?:g/[^/?#]+/)?c/([0-9a-f-]+)", "group": 1 },
       "timestamp_gap_seconds": null,
       "android_package_name": "com.openai.chatgpt"
     },
     {
       "provider": "gemini",
       "surface_match": {
-        "app_bundle_ids": [],
-        "process_names": [],
+        "app_bundle_ids": ["com.google.GeminiMacOS"],
+        "process_names": ["Gemini"],
         "browser_url_patterns": [
           { "host": "gemini.google.com", "path_prefix": "" }
         ]
       },
       "session_boundary": "url_session_id",
-      "session_id_extraction": { "regex": "^https://gemini\\.google\\.com/app/([a-z0-9-]+)", "group": 1 },
+      "session_id_extraction": { "regex": "^https://gemini\\.google\\.com/(?:u/\\d+/)?(?:app|gem/[^/?#]+)/([0-9a-f]+)", "group": 1 },
       "timestamp_gap_seconds": null,
       "android_package_name": "com.google.android.apps.bard"
     },
     {
       "provider": "perplexity",
       "surface_match": {
-        "app_bundle_ids": ["ai.perplexity.mac"],
+        "app_bundle_ids": ["ai.perplexity.macv3", "ai.perplexity.mac"],
         "process_names": ["Perplexity"],
         "browser_url_patterns": [
           { "host": "perplexity.ai", "path_prefix": "" }
         ]
       },
       "session_boundary": "url_session_id",
-      "session_id_extraction": { "regex": "^https://(?:www\\.)?perplexity\\.ai/search/([a-z0-9-]+)", "group": 1 },
+      "session_id_extraction": { "regex": "^https://(?:www\\.)?perplexity\\.ai/(?:session/|search/|computer/tasks/|(?:spaces|projects)/[^/?#]+/(?:sessions/)?(?!sessions(?:[/?#]|$)))([A-Za-z0-9._-]+)", "group": 1 },
       "timestamp_gap_seconds": null,
       "android_package_name": "ai.perplexity.app.android"
     },
@@ -68,10 +68,10 @@
           { "host": "x.com", "path_prefix": "/i/grok" }
         ]
       },
-      "session_boundary": "timestamp_gap",
-      "session_id_extraction": null,
-      "timestamp_gap_seconds": 300,
-      "android_package_name": "xai.grok"
+      "session_boundary": "url_session_id",
+      "session_id_extraction": { "regex": "^https://(?:www\\.)?grok\\.com/(?:c|chat)/([0-9A-Fa-f-]+)", "group": 1 },
+      "timestamp_gap_seconds": null,
+      "android_package_name": "ai.x.grok"
     },
     {
       "provider": "venice",
@@ -83,7 +83,7 @@
         ]
       },
       "session_boundary": "url_session_id",
-      "session_id_extraction": { "regex": "^https://venice\\.ai/c/([A-Za-z0-9_-]+)", "group": 1 },
+      "session_id_extraction": { "regex": "^https://(?:www\\.)?venice\\.ai/chat/(?:agent/|classic/|v2/|minds/local/[^/?#]+/|minds/(?!local(?:[/?#]|$))[^/?#]+/)?(?!(?:agent|classic|v2|minds|shared)(?:[/?#]|$))([^/?#]+)", "group": 1 },
       "timestamp_gap_seconds": null,
       "android_package_name": "com.ai.venice"
     }

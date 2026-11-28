@@ -170,19 +170,30 @@ describe('ProviderCatalog', () => {
                 .toBe('550e8400-e29b-41d4-a716-446655440000');
         });
 
-        it('returns null for Grok (no extraction pattern)', () => {
-            const grok = getProvider('grok', PROVIDER_CATALOG)!;
-            expect(extractSessionId('https://grok.com/chat/whatever', grok)).toBeNull();
+        it.each([
+            ['chatgpt', 'https://chatgpt.com/g/g-abc123-my-gpt/c/68f1a2b3-0000-8000-9000-0123456789ab', '68f1a2b3-0000-8000-9000-0123456789ab'],
+            ['chatgpt', 'https://chatgpt.com/g/g-p-0123456789abcdef0123456789abcdef-proj/c/68f1a2b3-1111', '68f1a2b3-1111'],
+            ['gemini', 'https://gemini.google.com/u/1/app/1a2b3c4d5e6f', '1a2b3c4d5e6f'],
+            ['gemini', 'https://gemini.google.com/gem/coding-partner/1a2b3c4d5e6f', '1a2b3c4d5e6f'],
+            ['perplexity', 'https://www.perplexity.ai/session/bd1ba34a-f750-487b-8640-d2491123fcbb', 'bd1ba34a-f750-487b-8640-d2491123fcbb'],
+            ['perplexity', 'https://www.perplexity.ai/search/what-is-x-vRujSvdQSHuGQNJJESP8uw', 'what-is-x-vRujSvdQSHuGQNJJESP8uw'],
+            ['grok', 'https://grok.com/c/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b', '0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b'],
+            ['venice', 'https://venice.ai/chat/agent/V1StGXR8_Z5jdHi6B-myT', 'V1StGXR8_Z5jdHi6B-myT'],
+            ['venice', 'https://venice.ai/chat/classic/abc123', 'abc123'],
+        ])('extracts the %s thread id from %s', (providerId, url, id) => {
+            expect(extractSessionId(url, getProvider(providerId, PROVIDER_CATALOG)!)).toBe(id);
         });
 
-        it('returns null when URL does not match the regex', () => {
-            const claude = getProvider('claude', PROVIDER_CATALOG)!;
-            expect(extractSessionId('https://claude.ai/settings', claude)).toBeNull();
-        });
-
-        it('extracts Venice session IDs from venice.ai/c/<id>', () => {
-            const venice = getProvider('venice', PROVIDER_CATALOG)!;
-            expect(extractSessionId('https://venice.ai/c/web-ui-gen', venice)).toBe('web-ui-gen');
+        it.each([
+            ['claude', 'https://claude.ai/settings'],
+            ['chatgpt', 'https://chatgpt.com/g/g-abc123-my-gpt'],
+            ['grok', 'https://grok.com/'],
+            ['grok', 'https://x.com/i/grok'],
+            ['venice', 'https://venice.ai/chat/agent'],
+            // A public character page, not a conversation.
+            ['venice', 'https://venice.ai/c/web-ui-gen'],
+        ])('returns null for %s page %s, which has no thread', (providerId, url) => {
+            expect(extractSessionId(url, getProvider(providerId, PROVIDER_CATALOG)!)).toBeNull();
         });
     });
 

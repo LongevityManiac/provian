@@ -29,11 +29,10 @@ export const PROVIDER_CATALOG: ProviderCatalog = loadCatalogOrThrow();
 /**
  * Provider IDs enabled for the Chat tab.
  *
- * M1 shipped the four URL-boundary providers. M2 adds Grok alongside them;
- * Grok's timestamp-gap session boundary detector lives in
- * `GrokSessionBoundary.ts` and is wired into the full session state machine
- * in M3. Venice (venice.ai) joins as a URL-boundary provider; its chat
- * sessions live at `venice.ai/c/<id>`.
+ * Every provider is a URL-boundary provider: each conversation page carries
+ * its thread id in the URL (Venice's live at `venice.ai/chat/agent/<id>`,
+ * Grok's at `grok.com/c/<id>`). The timestamp-gap detector in
+ * `GrokSessionBoundary.ts` remains for any catalog entry that has no URL id.
  */
 export const ENABLED_PROVIDERS: readonly string[] = [
     'claude',
