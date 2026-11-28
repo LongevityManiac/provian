@@ -407,6 +407,7 @@ describe('extractSessionId', () => {
     ['perplexity', 'https://www.perplexity.ai/session/bd1ba34a-f750-487b-8640-d2491123fcbb', 'bd1ba34a-f750-487b-8640-d2491123fcbb'],
     ['perplexity', 'https://www.perplexity.ai/search/what-is-x-vRujSvdQSHuGQNJJESP8uw', 'what-is-x-vRujSvdQSHuGQNJJESP8uw'],
     ['perplexity', 'https://www.perplexity.ai/computer/tasks/build-a-site-abc.def', 'build-a-site-abc.def'],
+    ['perplexity', 'https://www.perplexity.ai/search/caf%C3%A9-near-me-vRujSvdQSHuGQNJJESP8uw', 'caf%C3%A9-near-me-vRujSvdQSHuGQNJJESP8uw'],
     ['perplexity', 'https://www.perplexity.ai/spaces/my-space-AbC/thread-slug-xyz', 'thread-slug-xyz'],
     ['perplexity', 'https://www.perplexity.ai/projects/p1/sessions/bd1ba34a-f750', 'bd1ba34a-f750'],
     ['grok', 'https://grok.com/c/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b', '0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b'],
@@ -433,6 +434,9 @@ describe('extractSessionId', () => {
     ['chatgpt', 'https://chatgpt.com/share/68f1a2b3-0000'],
     ['gemini', 'https://gemini.google.com/app'],
     ['gemini', 'https://gemini.google.com/gem/coding-partner'],
+    // An id ends at a path boundary: a word that merely starts with hex digits is not one.
+    ['gemini', 'https://gemini.google.com/app/download'],
+    ['claude', 'https://claude.ai/chat/abc-def-ghi'],
     ['perplexity', 'https://www.perplexity.ai/'],
     ['perplexity', 'https://www.perplexity.ai/spaces/my-space-AbC'],
     ['perplexity', 'https://www.perplexity.ai/projects/p1/sessions'],

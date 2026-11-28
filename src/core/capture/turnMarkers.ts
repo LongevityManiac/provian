@@ -89,16 +89,16 @@ export const TURN_MARKERS: Record<SupportedProvider, TurnMarkerSpec> = {
             { sel: '.conversation-container[id]', key: 'id' },
             { sel: 'user-query, model-response', key: null },
         ],
-        freshPath: '^/$|^/app/?$|^/gem/',
-        threadPath: '^/app/[0-9a-f]{8,}',
+        freshPath: '^(/u/\\d+)?/?$|^(/u/\\d+)?/app/?$|^(/u/\\d+)?/gem/[^/]+/?$',
+        threadPath: '^(/u/\\d+)?/(app|gem/[^/]+)/[0-9a-f]{8,}',
     },
     perplexity: {
         candidates: [
             { sel: '[data-message-bubble="right"], [data-workflow-final-text]', key: null },
             { sel: '[data-testid="thread-question"], [data-testid="thread-answer"]', key: null },
         ],
-        freshPath: '^/$',
-        threadPath: '^/(search|session)/[A-Za-z0-9._-]{8,}',
+        freshPath: '^/$|^/(spaces|projects)/[^/]+/?$|^/computer/?$',
+        threadPath: '^/(search|session|computer/tasks)/[^/]{8,}|^/(spaces|projects)/[^/]+/(sessions/)?(?!sessions/?$)[^/]{8,}',
     },
     grok: {
         candidates: [
@@ -113,8 +113,8 @@ export const TURN_MARKERS: Record<SupportedProvider, TurnMarkerSpec> = {
             { sel: '[data-chat-turn-anchor]', key: null },
             { sel: '[data-testid="message-user"], [data-testid="message-assistant"]', key: null },
         ],
-        freshPath: '^/$|^/chat/?$|^/chat/(agent|classic)/?$',
-        threadPath: '^/chat/(agent|classic)/[A-Za-z0-9_-]{5,}|^/c/[A-Za-z0-9_-]{5,}',
+        freshPath: '^/$|^/chat/?$|^/chat/(agent|classic|v2)/?$|^/chat/minds/(local/)?[^/]+/?$',
+        threadPath: '^/chat/(agent|classic|v2)/[A-Za-z0-9_-]{5,}|^/chat/minds/(local/[^/]+|(?!local/)[^/]+)/[^/]+|^/chat/(?!(agent|classic|v2|minds|shared)(/|$))[A-Za-z0-9_-]{5,}|^/c/[A-Za-z0-9_-]{5,}',
     },
 };
 
@@ -424,10 +424,11 @@ true;
 }
 
 /**
- * A stable key for the conversation a URL shows, or null on a fresh chat page. The catalog's
- * session-id patterns do not cover every conversation URL providers serve today (ChatGPT
- * `/g/<gpt>/c/<id>`, Perplexity `/session/<id>`, Venice `/chat/agent/<id>`); the session machine
- * reads a null id as "a fresh chat that has no thread yet", so every conversation URL needs one.
+ * A stable key for the conversation a URL shows, or null on a fresh chat page. Used when the
+ * catalog's session-id pattern reads no id from a conversation URL: the session machine reads a
+ * null id as "a fresh chat that has no thread yet", so every conversation URL needs one. Each
+ * provider's `freshPath` must name every page a new chat starts on, and `threadPath` every
+ * conversation shape the catalog reads, or a new chat's first exchange is split off.
  */
 export function threadKeyFromUrl(provider: string, url: string): string | null {
     const spec = (TURN_MARKERS as Record<string, TurnMarkerSpec | undefined>)[provider];

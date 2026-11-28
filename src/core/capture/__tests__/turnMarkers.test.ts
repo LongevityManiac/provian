@@ -17,6 +17,8 @@ import {
     threadKeyFromUrl,
 } from '../turnMarkers';
 import type { SupportedProvider } from '../injectedScript';
+import { PROVIDER_CATALOG } from '../catalog';
+import { extractSessionId, getProvider } from '../ProviderCatalog';
 
 interface Page {
     posts: Array<Record<string, unknown>>;
@@ -284,6 +286,43 @@ describe('turn watcher: a fresh page is where old threads are opened from', () =
             turn(opened); turn(opened);
             await opened.advance(THREAD_ARRIVAL_ABSORB_MS + 1_000);
             expect(turnsAdded(opened), 'opened').toBe(0);
+        },
+    );
+
+    // Every conversation shape the shared catalog reads: starting a chat on its fresh page and
+    // moving to the thread is one conversation being created (the page says so), the catalog
+    // reads no thread id on the fresh page and the thread's id after the move. A fresh page the
+    // watcher did not know would split the first exchange off as a session of its own.
+    it.each([
+        ['chatgpt', '/g/g-abc123-my-gpt', '/g/g-abc123-my-gpt/c/6b0850e7-8ffc-83e9-aad5-2fe47b368e08'],
+        ['chatgpt', '/g/g-p-0123456789abcdef0123456789abcdef-proj/project', '/g/g-p-0123456789abcdef0123456789abcdef-proj/c/6b0850e7-8ffc-83e9-aad5-2fe47b368e08'],
+        ['claude', '/project/0199abcd-1234', '/chat/489bc9d4-4d93-4919-ac71-9571ace13324'],
+        ['gemini', '/app', '/app/5becdb079ec37ffb'],
+        ['gemini', '/u/1/app', '/u/1/app/5becdb079ec37ffb'],
+        ['gemini', '/gem/coding-partner', '/gem/coding-partner/5becdb079ec37ffb'],
+        ['gemini', '/u/2/gem/9f8e7d6c', '/u/2/gem/9f8e7d6c/5becdb079ec37ffb'],
+        ['perplexity', '/', '/session/ca3aacf9-91f3-4a49-a0c9-49a2bb36f6f8'],
+        ['perplexity', '/spaces/my-space-AbC', '/spaces/my-space-AbC/what-is-2-2-abcDEF123'],
+        ['perplexity', '/projects/p1', '/projects/p1/sessions/ca3aacf9-91f3-4a49-a0c9-49a2bb36f6f8'],
+        ['perplexity', '/computer', '/computer/tasks/build-a-site-abc.def'],
+        ['grok', '/', '/c/0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0'],
+        ['venice', '/chat/agent', '/chat/agent/Lr4lQG6'],
+        ['venice', '/chat/classic', '/chat/classic/Lr4lQG6'],
+        ['venice', '/chat/v2', '/chat/v2/Lr4lQG6'],
+        ['venice', '/chat/minds/my-mind', '/chat/minds/my-mind/Lr4lQG6'],
+        ['venice', '/chat/minds/local/m1', '/chat/minds/local/m1/Lr4lQG6'],
+    ] as Array<[SupportedProvider, string, string]>)(
+        '%s: %s -> %s is a chat being created, and the catalog reads its id only after the move',
+        async (provider, fresh, thread) => {
+            const entry = getProvider(provider, PROVIDER_CATALOG)!;
+            const origin = `https://${entry.surface_match.browser_url_patterns[0].host}`;
+            expect(extractSessionId(origin + fresh, entry), 'fresh page id').toBeNull();
+            expect(extractSessionId(origin + thread, entry), 'thread id').not.toBeNull();
+            expect(new RegExp(TURN_MARKERS[provider].threadPath).test(thread), 'thread path').toBe(true);
+            const p = await openPage(provider, fresh);
+            p.nav(thread);
+            await p.advance(THREAD_ARRIVAL_ABSORB_MS + 1_000);
+            expect(pathChanges(p)).toEqual([expect.objectContaining({ path: thread, created: true })]);
         },
     );
 
