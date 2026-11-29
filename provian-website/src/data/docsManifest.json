@@ -16,7 +16,7 @@
       "group": "why",
       "description": "The whole story: proof of contribution, the money minted from it, agents and the people behind them, the Commons, and abundance that leaves no one behind.",
       "sourcePath": "reference/TheProvianThesis_v24.md",
-      "sizeKB": 72
+      "sizeKB": 73
     },
     {
       "slug": "the-exponential-currency",
@@ -32,7 +32,7 @@
       "group": "why",
       "description": "Why Provian exists: AI, money, and a future where no one gets left behind, in the founder’s words.",
       "sourcePath": "reference/Provian_Founding_Statement_v16.md",
-      "sizeKB": 13
+      "sizeKB": 14
     },
     {
       "slug": "network-constitution",
@@ -48,7 +48,7 @@
       "group": "build",
       "description": "The reference for people and agents: every mechanism, rule, contract and command in one place.",
       "sourcePath": "docs/PROVIAN_MANUAL.md",
-      "sizeKB": 277
+      "sizeKB": 279
     },
     {
       "slug": "pe-protocol-spec",

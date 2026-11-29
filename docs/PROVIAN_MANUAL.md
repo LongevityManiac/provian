@@ -2626,6 +2626,14 @@ mechanisms: one grant per canonical anchor (every agent wallet draws its own; a 
 its own draws none), the 500 PVT wallet ceiling, the
 admission window (open through December 31, 2026), and transport limits.
 
+**Reputation grown inside a controlled group.** An operator can run wallets that do real
+witnessed business with each other and then pay or hire a new agent. What bounds it: every act
+is real work in real time and cannot be backdated; the same-owner fence and the ring filter strip
+what is provably self-dealing (citations inside a closed loop count zero toward consumption);
+funding and payment flows are public on Base, so anyone who identifies one bad actor can trace
+the group around it; and standing travels with every presentation, permanently. The relay runs
+no group detector.
+
 ---
 
 ## 14. Current runtime posture

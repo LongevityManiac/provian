@@ -101,7 +101,10 @@ These two keys are distinct and must never be described as one:
    (biometrics or device passcode); chain signing keys are derived on demand and not persisted separately. It **does leave the device** — as
    AES-256-GCM ciphertext under the owner's backup password, synced to iCloud Keychain (iOS) or an
    encrypted Google Drive app folder (Android). That ciphertext backup is what makes seedless
-   recovery work (§9.2).
+   recovery work (§9.2). In the web app (app.provian.ai) the seed is held in the browser under a
+   key derived from the passkey's PRF secret and the PIN, and its backup is Google Drive (same
+   folder and envelope as Android), the recovery phrase, or a passkey backup: ciphertext under a
+   key only the passkey and PIN together produce, stored by the relay, which can never open it.
 2. **The PE attestation key** — P-256, key id `provian_pe_attestation`
    (`src/core/security/KeyManager.ts`), created in the Secure Enclave / StrongBox,
    hardware-bound, and it genuinely never leaves. It identifies **the device** in the PE chain,
@@ -1567,6 +1570,25 @@ write verified by read-back. The plaintext mnemonic never syncs
 `I UNDERSTAND` + biometric. Seed and private-key export live in Settings behind their own
 biometric gates.
 
+**The web app** (app.provian.ai) is the same app exported for the browser. Unlock is a passkey
+plus the 6-digit PIN: the passkey's WebAuthn PRF output and a PBKDF2-SHA256 (600,000 iterations)
+key from the PIN are combined with HKDF into the AES-256-GCM key that wraps a random data key, and
+the data key seals the seed in browser storage; five wrong PINs start a doubling wait. Revealing
+the recovery phrase always asks for the passkey and the PIN. Backup is required before the wallet
+is made: Google Drive appDataFolder in the Android envelope (each restores on the other), the
+recovery phrase, or a passkey backup — the seed sealed in the browser under HKDF(PRF ‖ PIN key),
+stored by the relay with the passkey's public key and the wallet address, released only against a
+fresh user-verified passkey assertion on a single-use challenge, and erased by Delete All Data.
+Each browser signs in to the relay with its own device credential, so a phone and a browser stay
+signed in together. A wallet moves between the phone app and the web app by QR code in either
+direction: the web app shows the code (the relay session id and a 32-byte secret that never reaches
+the relay), the phone scans it, the receiving device sends a one-time X25519 key MAC'd under that
+secret, both screens show a six-digit match code, and the sending device, after its own unlock and
+showing the destination, seals the seed to that key (X25519 + HKDF-SHA256 salted with the secret →
+AES-256-GCM). The relay (`/v1/handoff`) holds only ciphertext and deletes the session at pickup,
+cancel or ten minutes. The device key in the browser is a software P-256 key, so a browser's PEs
+carry the software tier.
+
 **Recovery on a new device.** There are no guardians, no Shamir shares, no on-chain signer
 rotation. A person who backed up to the cloud signs in to the same Apple or Google
 account; the app pulls the encrypted blob; the owner enters the backup password; PBKDF2 derives the
@@ -2603,6 +2625,14 @@ cap. The Genesis grants are fixed grants, not work assertions, and are bounded b
 mechanisms: one grant per canonical anchor (every agent wallet draws its own; a sub-agent with no wallet of
 its own draws none), the 500 PVT wallet ceiling, the
 admission window (open through December 31, 2026), and transport limits.
+
+**Reputation grown inside a controlled group.** An operator can run wallets that do real
+witnessed business with each other and then pay or hire a new agent. What bounds it: every act
+is real work in real time and cannot be backdated; the same-owner fence and the ring filter strip
+what is provably self-dealing (citations inside a closed loop count zero toward consumption);
+funding and payment flows are public on Base, so anyone who identifies one bad actor can trace
+the group around it; and standing travels with every presentation, permanently. The relay runs
+no group detector.
 
 ---
 

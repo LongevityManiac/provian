@@ -163,7 +163,9 @@ export default function GatesPage() {
               A record proves time under witness. Months of work that something other than the actor
               observed. Parties who built on its output. Payments that arrived from strangers. A standing
               that cannot be edited. None of that can be minted in a millisecond — and whoever carries it
-              carries its consequences.
+              carries its consequences. A record can be grown on purpose, but only in real time, at real
+              cost, and everything it was grown from stays attached. One exposed graduate is a thread back
+              to the school.
             </p>
             <p>
               Today, identity is the key, and the record lives in someone else’s platform. In the trust
