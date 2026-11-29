@@ -45,6 +45,14 @@ export interface ProviderEntry {
      * CAPTURE_ARCHITECTURE.md §6 re-verification cadence.
      */
     android_package_name?: string;
+    /**
+     * Full-URL regex for the provider's pages that are not a conversation:
+     * its new-chat and home pages, and pages that carry an id but are not a
+     * chat (shared links, projects, spaces, a GPT's or Gem's start page). The
+     * desktop observer never judges such a page when it checks that
+     * conversation pages still yield a session id.
+     */
+    non_conversation_url_regex?: string;
 }
 
 export interface ProviderCatalog {
@@ -109,12 +117,26 @@ export function validateCatalog(raw: unknown): CatalogValidationResult {
                 });
             }
         }
+        validateOptionalRegex(entry.non_conversation_url_regex, `${path}.non_conversation_url_regex`, errors);
     }
 
     detectHostPrefixConflicts(raw.providers, errors);
 
     if (errors.length > 0) return { ok: false, errors };
     return { ok: true, catalog: raw as unknown as ProviderCatalog };
+}
+
+function validateOptionalRegex(value: unknown, path: string, errors: CatalogValidationError[]): void {
+    if (value === undefined) return;
+    if (typeof value !== 'string' || value.length === 0) {
+        errors.push({ path, message: 'must be a non-empty string when present' });
+        return;
+    }
+    try {
+        new RegExp(value);
+    } catch (e) {
+        errors.push({ path, message: `invalid regex: ${(e as Error).message}` });
+    }
 }
 
 function validateSurfaceMatch(

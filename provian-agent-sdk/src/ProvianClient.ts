@@ -85,6 +85,7 @@ import { SUBMIT_OBSERVED_PE, QUEUE_OBSERVED_PE } from './observed-submit';
 import { SDK_VERSION } from './version';
 import { evaluateStaleness, logStaleness } from './sdk-staleness';
 import { cliCommand, sdkUpgradeHint } from './cli-command';
+import type { SessionIdHealthReport } from './observer/plugins/llm-session/session-id-health';
 
 // Per-request timeout applied to individual relay fetches. A hung-but-connected
 // relay must fail closed per request rather than hang forever (audit Pass-3
@@ -649,6 +650,28 @@ export class ProvianClient {
       });
     } catch {
       // Best-effort heartbeat: swallow network/timeout errors.
+    }
+  }
+
+  /**
+   * Best-effort: report one provider's hourly session-id health to the relay
+   * (POST /v1/capture/desktop-session-ids, device auth): for each page shape the
+   * person worked on, how many pages were judged and how many yielded a session
+   * id from the provider catalog. Shapes and counts only, never a URL or id; the
+   * relay's tally holds nothing about the device or person. Display and alerting
+   * only. Never throws; resolves false when the report was not accepted.
+   */
+  async reportSessionIdHealth(report: SessionIdHealthReport): Promise<boolean> {
+    if (!this.config.deviceKey || !this.config.deviceSecret) return false;
+    try {
+      const res = await this.fetchWithTimeout(`${this.config.relayUrl}/v1/capture/desktop-session-ids`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...this.deviceAuthHeaders() },
+        body: JSON.stringify(report),
+      });
+      return !!res && (res as Response).ok === true;
+    } catch {
+      return false;
     }
   }
 

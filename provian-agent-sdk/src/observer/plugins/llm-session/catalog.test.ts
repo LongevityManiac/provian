@@ -476,3 +476,21 @@ describe('catalog: structural type exports', () => {
     expect(c.providers).toHaveLength(1);
   });
 });
+
+describe('non_conversation_url_regex', () => {
+    const withField = (v: unknown) => ({
+        ...goldenRaw,
+        providers: goldenRaw.providers.map((p, i) => (i === 0 ? { ...p, non_conversation_url_regex: v } : p)),
+    });
+    it('every shipped provider names its non-conversation pages, and the catalog validates', () => {
+        expect(goldenRaw.providers.every(p => typeof p.non_conversation_url_regex === 'string')).toBe(true);
+        expect(validateCatalog(goldenRaw).ok).toBe(true);
+    });
+    it('RED: an invalid regex, an empty string or a non-string is refused', () => {
+        for (const v of ['(', '', 7]) {
+            const r = validateCatalog(withField(v));
+            expect(r.ok).toBe(false);
+            if (!r.ok) expect(r.errors[0].path).toBe('$.providers[0].non_conversation_url_regex');
+        }
+    });
+});

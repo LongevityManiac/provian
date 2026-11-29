@@ -28,6 +28,7 @@ import {
   withThirdPartyPluginWitness,
 } from './observation-types';
 import { isBuiltInLane } from './built-in-lanes';
+import type { SessionIdHealthReport } from './plugins/llm-session/session-id-health';
 
 /**
  * PE meter: how often the daemon asks its batcher whether anything is due. The batcher itself
@@ -202,6 +203,15 @@ export class ProvianObserver {
       sdk_stale: sdk.stale,
       sdk_below_min: sdk.belowMin,
     });
+  }
+
+  /**
+   * Best-effort: forward one provider's hourly session-id health (which page
+   * shapes yielded a session id from the catalog) to the relay. Page shapes and
+   * counts only; never a URL or id. Called by LLMSessionPlugin. Never throws.
+   */
+  async reportSessionIdHealth(report: SessionIdHealthReport): Promise<void> {
+    await this.client.reportSessionIdHealth(report);
   }
 
   /**

@@ -1,3 +1,7 @@
+## 1.15.2
+
+- The desktop observer tells the operator when a provider's conversation pages stop yielding a session id. Each provider page the person works on in a browser is judged: new-chat, home and other non-conversation pages (now named per provider in the catalog's `non_conversation_url_regex`) are never judged, nor is a page whose path carries no id. Once an hour the daemon sends, per provider, each page shape it saw and how many of those pages yielded a session id. A shape keeps only a plain first route word, every deeper segment becoming `:id` or `:x` (`/session/:id`, `/g/:id/:x/:id`); no URL, id, slug, name or text is sent, and the relay keeps the tally with no device or person attached.
+
 ## 1.15.1
 
 - Desktop chat capture reads the thread id from every conversation URL each provider serves today, so two threads are two sessions instead of one: Perplexity `/session/<id>` (and the older `/search/<slug>`, now read whole) plus threads in a Space, a Project or a Computer task; Venice `/chat/agent/<id>`, `/chat/classic/<id>`, `/chat/v2/<id>`, `/chat/minds/…/<id>` and `/chat/<id>`; ChatGPT custom-GPT and project chats (`/g/<gpt>/c/<id>`); Gemini Gem chats (`/gem/<gem>/<id>`) and second-account chats (`/u/<n>/app/<id>`); Grok `grok.com/c/<id>`. Grok sessions now end where the thread changes rather than after a five-minute gap; on `x.com/i/grok`, which shows no thread id, they end when the window loses focus.

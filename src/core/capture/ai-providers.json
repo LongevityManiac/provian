@@ -12,6 +12,7 @@
       },
       "session_boundary": "url_session_id",
       "session_id_extraction": { "regex": "^https://(?:www\\.)?claude\\.ai/chat/([0-9a-f-]+)(?=[/?#]|$)", "group": 1 },
+      "non_conversation_url_regex": "^https://(?:www\\.)?claude\\.ai(?:/?(?:new|chat|projects|recents)?/?(?=[?#]|$)|/(?:project|share|public|code|artifacts?|settings)(?=[/?#]|$))",
       "timestamp_gap_seconds": null,
       "android_package_name": "com.anthropic.claude"
     },
@@ -27,6 +28,7 @@
       },
       "session_boundary": "url_session_id",
       "session_id_extraction": { "regex": "^https://(?:www\\.)?(?:chatgpt\\.com|chat\\.openai\\.com)/(?:g/[^/?#]+/)?c/([0-9a-f-]+)(?=[/?#]|$)", "group": 1 },
+      "non_conversation_url_regex": "^https://(?:www\\.)?(?:chatgpt\\.com|chat\\.openai\\.com)(?:/?(?:g/[^/?#]+(?:/project)?)?/?(?=[?#]|$)|/(?:gpts|share|s|codex|library|images|apps|connectors|admin|auth|settings)(?=[/?#]|$))",
       "timestamp_gap_seconds": null,
       "android_package_name": "com.openai.chatgpt"
     },
@@ -41,6 +43,7 @@
       },
       "session_boundary": "url_session_id",
       "session_id_extraction": { "regex": "^https://gemini\\.google\\.com/(?:u/\\d+/)?(?:app|gem/[^/?#]+)/([0-9a-f]+)(?=[/?#]|$)", "group": 1 },
+      "non_conversation_url_regex": "^https://gemini\\.google\\.com(?:/u/\\d+)?(?:/?(?:app|gem/[^/?#]+)?/?(?=[?#]|$)|/(?:share|gems|mystuff|apps|extensions|saved-info|scheduled|updates|faq|notebooks?)(?=[/?#]|$))",
       "timestamp_gap_seconds": null,
       "android_package_name": "com.google.android.apps.bard"
     },
@@ -55,6 +58,7 @@
       },
       "session_boundary": "url_session_id",
       "session_id_extraction": { "regex": "^https://(?:www\\.)?perplexity\\.ai/(?:session/|search/|computer/tasks/|(?:spaces|projects)/[^/?#]+/(?:sessions/)?(?!sessions(?:[/?#]|$)))([^/?#]+)", "group": 1 },
+      "non_conversation_url_regex": "^https://(?:www\\.)?perplexity\\.ai(?:/?(?:(?:spaces|projects)/[^/?#]+(?:/sessions)?|spaces|projects|computer)?/?(?=[?#]|$)|/(?:page|discover|finance|library|hub|settings|account|templates|sports|shopping|travel|academic|labs|onboarding|join|enterprise|pro|help|comet)(?=[/?#]|$))",
       "timestamp_gap_seconds": null,
       "android_package_name": "ai.perplexity.app.android"
     },
@@ -70,6 +74,7 @@
       },
       "session_boundary": "url_session_id",
       "session_id_extraction": { "regex": "^https://(?:www\\.)?grok\\.com/(?:c|chat)/([0-9A-Fa-f-]+)(?=[/?#]|$)", "group": 1 },
+      "non_conversation_url_regex": "^https://(?:(?:www\\.)?grok\\.com(?:/?(?:chat)?/?(?=[?#]|$)|/(?:imagine|share|project|projects|files|tasks|workspace|companions|settings)(?=[/?#]|$))|(?:www\\.)?x\\.com/i/grok(?=[/?#]|$))",
       "timestamp_gap_seconds": null,
       "android_package_name": "ai.x.grok"
     },
@@ -84,6 +89,7 @@
       },
       "session_boundary": "url_session_id",
       "session_id_extraction": { "regex": "^https://(?:www\\.)?venice\\.ai/chat/(?:agent/|classic/|v2/|minds/local/[^/?#]+/|minds/(?!local(?:[/?#]|$))[^/?#]+/)?(?!(?:agent|classic|v2|minds|shared)(?:[/?#]|$))([^/?#]+)", "group": 1 },
+      "non_conversation_url_regex": "^https://(?:www\\.)?venice\\.ai(?:/?(?:chat(?:/(?:agent|classic|v2|minds(?:/local)?/[^/?#]+))?)?/?(?=[?#]|$)|/(?:chat/shared|c|image|images|characters|settings|token|api|blog)(?=[/?#]|$))",
       "timestamp_gap_seconds": null,
       "android_package_name": "com.ai.venice"
     }

@@ -62,6 +62,12 @@ import {
   type ProviderEntry,
 } from './catalog';
 import {
+  SessionIdHealthTally,
+  judgeConversationPage,
+  type PageJudgment,
+  type SessionIdHealthReport,
+} from './session-id-health';
+import {
   AndroidBridge,
   type AndroidBridgeConfig,
 } from './AndroidBridge';
@@ -121,6 +127,11 @@ export interface LLMSessionPluginOptions {
   androidBridgeFactory?: (cfg: AndroidBridgeConfig) => AndroidBridge;
   /** Injected createConnectionFn for tests. Passed through to AndroidBridge. */
   createConnectionFn?: AndroidBridgeConfig['createConnectionFn'];
+  /**
+   * Where session-id health reports go. Defaults to the observer, which sends
+   * them to the relay.
+   */
+  sendSessionIdHealth?: (report: SessionIdHealthReport) => void;
 }
 
 interface ResolvedConfig {
@@ -182,6 +193,14 @@ export class LLMSessionPlugin implements ObserverPlugin {
    */
   private configLlmSessionEnabled = true;
 
+  /**
+   * Session-id health (see session-id-health.ts): the hourly tally of judged
+   * provider pages, and the page brought forward last, which is judged once
+   * the person works on it (the first input while it is in front).
+   */
+  private sessionIdHealth: SessionIdHealthTally | null = null;
+  private pendingPage: { provider: string; judgment: PageJudgment } | null = null;
+
   constructor(options: LLMSessionPluginOptions = {}) {
     this.options = options;
     this.now = options.now ?? (() => Date.now());
@@ -227,6 +246,11 @@ export class LLMSessionPlugin implements ObserverPlugin {
       return;
     }
     this.catalog = parsed.catalog;
+    this.sessionIdHealth = new SessionIdHealthTally({
+      now: this.now,
+      send: this.options.sendSessionIdHealth
+        ?? ((report) => { void this.observer.reportSessionIdHealth?.(report); }),
+    });
 
     // Bridge selection: native foreground helper binary first (macOS or
     // Windows), then Android companion. The HelperBridge and IPC layer are
@@ -279,6 +303,9 @@ export class LLMSessionPlugin implements ObserverPlugin {
   }
 
   async stop(): Promise<void> {
+    this.sessionIdHealth?.flushAll();
+    this.sessionIdHealth = null;
+    this.pendingPage = null;
     if (this.bridge) {
       try { this.bridge.stop(); } catch { /* ignore */ }
     }
@@ -303,6 +330,7 @@ export class LLMSessionPlugin implements ObserverPlugin {
     }
 
     const now = this.now();
+    this.sessionIdHealth?.flushDue();
     const tickOutputs = this.stateMachine.step({ t: 'tick', ts: now });
     for (const o of tickOutputs) outputs.push(o);
 
@@ -332,10 +360,15 @@ export class LLMSessionPlugin implements ObserverPlugin {
     switch (ev.t) {
       case 'foreground_changed': {
         const ctx = this.resolveProviderContext(ev.app.bundle_id, ev.app.process_name, ev.browser_url);
+        this.pendingPage = this.judgePage(ctx, ev.browser_url);
         const input: MachineInput = { t: 'foreground_changed', ts: ev.ts, providerContext: ctx };
         return this.stateMachine.step(input);
       }
       case 'input_event': {
+        if (this.pendingPage) {
+          this.sessionIdHealth?.record(this.pendingPage.provider, this.pendingPage.judgment);
+          this.pendingPage = null;
+        }
         return this.stateMachine.step({ t: 'input_event', ts: ev.ts });
       }
       case 'system_state': {
@@ -449,6 +482,18 @@ export class LLMSessionPlugin implements ObserverPlugin {
           ? entry.timestamp_gap_seconds * 1000
           : null,
     };
+  }
+
+  /** The page now in front, if it can be a conversation page of a catalog provider. */
+  private judgePage(
+    ctx: ProviderContext | null,
+    browserUrl: string | null,
+  ): { provider: string; judgment: PageJudgment } | null {
+    if (!ctx || !browserUrl || !this.catalog) return null;
+    const entry = this.catalog.providers.find(p => p.provider === ctx.provider);
+    if (!entry) return null;
+    const judgment = judgeConversationPage(browserUrl, entry);
+    return judgment ? { provider: ctx.provider, judgment } : null;
   }
 
   // --- PE construction --------------------------------------------------

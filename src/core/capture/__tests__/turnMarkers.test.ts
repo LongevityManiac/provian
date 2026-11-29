@@ -291,8 +291,9 @@ describe('turn watcher: a fresh page is where old threads are opened from', () =
 
     // Every conversation shape the shared catalog reads: starting a chat on its fresh page and
     // moving to the thread is one conversation being created (the page says so), the catalog
-    // reads no thread id on the fresh page and the thread's id after the move. A fresh page the
-    // watcher did not know would split the first exchange off as a session of its own.
+    // reads no thread id on the fresh page and the thread's id after the move, and names the fresh
+    // page among its non-conversation pages. A fresh page the watcher did not know would split the
+    // first exchange off as a session of its own.
     it.each([
         ['chatgpt', '/g/g-abc123-my-gpt', '/g/g-abc123-my-gpt/c/6b0850e7-8ffc-83e9-aad5-2fe47b368e08'],
         ['chatgpt', '/g/g-p-0123456789abcdef0123456789abcdef-proj/project', '/g/g-p-0123456789abcdef0123456789abcdef-proj/c/6b0850e7-8ffc-83e9-aad5-2fe47b368e08'],
@@ -319,6 +320,10 @@ describe('turn watcher: a fresh page is where old threads are opened from', () =
             expect(extractSessionId(origin + fresh, entry), 'fresh page id').toBeNull();
             expect(extractSessionId(origin + thread, entry), 'thread id').not.toBeNull();
             expect(new RegExp(TURN_MARKERS[provider].threadPath).test(thread), 'thread path').toBe(true);
+            // The desktop observer never judges the fresh page as a conversation that lost its id.
+            const notAChat = new RegExp(entry.non_conversation_url_regex ?? '(?!)');
+            expect(notAChat.test(origin + fresh), 'fresh page is a non-conversation page').toBe(true);
+            expect(notAChat.test(origin + thread), 'thread is a conversation page').toBe(false);
             const p = await openPage(provider, fresh);
             p.nav(thread);
             await p.advance(THREAD_ARRIVAL_ABSORB_MS + 1_000);

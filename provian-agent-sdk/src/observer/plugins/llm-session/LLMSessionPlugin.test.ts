@@ -61,6 +61,10 @@ class FakeObserver {
   async reportCaptureStatus(status: Record<string, unknown>): Promise<void> {
     this.captureStatusReports.push(status);
   }
+  sessionIdReports: Record<string, unknown>[] = [];
+  async reportSessionIdHealth(report: Record<string, unknown>): Promise<void> {
+    this.sessionIdReports.push(report);
+  }
 }
 
 function fakeObserver(): FakeObserver {
@@ -739,6 +743,54 @@ describe('LLMSessionPlugin: event flow', () => {
     plugin.tick(null);
     expect(plugin.drainPEs()).toHaveLength(0);
     await plugin.stop();
+  });
+
+  // Session-id health: each provider page the person works on (input while it is in front) is
+  // judged; once an hour the daemon sends, per provider, which page shapes yielded a session id.
+  // RED: a page brought forward but never worked on, a new-chat page and a native app window
+  // carry no verdict.
+  it('reports, once the hour ends, which page shapes the person worked on yielded a session id', async () => {
+    const HOUR = 3_600_000;
+    let now = 100 * HOUR + 1_000;
+    const { plugin, observer, child } = await build(() => now);
+    const fg = (url: string | null, bundle = 'com.apple.Safari') => child.emitLine(JSON.stringify({
+      t: 'foreground_changed', ts: now, app: { bundle_id: bundle, process_name: 'Safari' }, browser_url: url,
+    }));
+    const input = () => child.emitLine(JSON.stringify({ t: 'input_event', ts: now }));
+    child.emitLine(JSON.stringify({ t: 'permission_status', ts: now, accessibility: true, input_monitoring: true }));
+
+    fg('https://chatgpt.com/c/68f1a2b3-0000-8000-9000-0123456789ab'); input(); input();
+    fg('https://chatgpt.com/'); input(); // new-chat page: not judged
+    fg('https://chatgpt.com/c/68f1a2b3-1111-8000-9000-0123456789ab'); // never worked on: not judged
+    fg('https://www.perplexity.ai/thread/bd1ba34a-f750-487b-8640-d2491123fcbb'); input(); // a shape the catalog does not read
+    fg(null, 'com.anthropic.claudefordesktop'); input(); // native app, no URL: not judged
+    plugin.tick(null);
+    expect(observer.sessionIdReports).toHaveLength(0);
+
+    now = 101 * HOUR;
+    plugin.tick(null);
+    await Promise.resolve();
+    expect(observer.sessionIdReports).toEqual([
+      { schema: 'desktop_session_ids/v1', provider: 'chatgpt', shapes: [{ shape: '/c/:id', pages: 1, pages_with_id: 1 }] },
+      { schema: 'desktop_session_ids/v1', provider: 'perplexity', shapes: [{ shape: '/thread/:id', pages: 1, pages_with_id: 0 }] },
+    ]);
+    for (const r of observer.sessionIdReports) expect(JSON.stringify(r)).not.toMatch(/68f1a2b3|bd1ba34a|https?:/);
+    await plugin.stop();
+  });
+
+  it('sends the unfinished hour when the daemon stops', async () => {
+    let now = 7_200_000_000;
+    const { plugin, observer, child } = await build(() => now);
+    child.emitLine(JSON.stringify({
+      t: 'foreground_changed', ts: now, app: { bundle_id: 'com.apple.Safari', process_name: 'Safari' },
+      browser_url: 'https://venice.ai/chat/agent/V1StGXR8_Z5jdHi6B-myT',
+    }));
+    child.emitLine(JSON.stringify({ t: 'input_event', ts: now }));
+    plugin.tick(null);
+    await plugin.stop();
+    expect(observer.sessionIdReports).toEqual([
+      { schema: 'desktop_session_ids/v1', provider: 'venice', shapes: [{ shape: '/chat/:x/:id', pages: 1, pages_with_id: 1 }] },
+    ]);
   });
 
   it('handles system sleep during an active session by emitting session_end', async () => {
