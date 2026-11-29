@@ -45,6 +45,8 @@ CF_TOKEN_SECRET=cloudflare-cache-purge-token
 PURGE_ATTEMPTS=3
 
 repo_root="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
+# Refuse to deploy a HEAD that lacks a commit already on origin/master.
+bash "$repo_root/scripts/require-origin-master.sh"
 
 purge_token=""
 

@@ -50,6 +50,12 @@ const balance = await pub.getBalance({ address: GAS_WALLET });
 console.log(JSON.stringify({ pvt, constructor_args: args, gas: gas.toString(), max_cost_wei: (gas * fees.maxFeePerGas).toString(), deployer_balance_wei: balance.toString() }, null, 2));
 if (balance < gas * fees.maxFeePerGas * 2n) fail('the gas wallet cannot cover the deployment twice over');
 if (!broadcast) { console.log('dry run: nothing sent (pass --broadcast to deploy)'); process.exit(0); }
+// Refuse to deploy a HEAD that lacks a commit already on origin/master (the guard names them).
+try {
+  execFileSync('bash', [join(here, '../../scripts/require-origin-master.sh')], { stdio: 'inherit' });
+} catch {
+  fail('HEAD does not contain origin/master');
+}
 
 const key = execFileSync('gcloud', ['secrets', 'versions', 'access', 'latest', '--secret=facilitator-base-gas-key', '--project=provian-ai'],
   { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim();

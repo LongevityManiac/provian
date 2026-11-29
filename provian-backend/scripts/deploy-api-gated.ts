@@ -254,7 +254,17 @@ async function ensureReleaseFresh(): Promise<boolean> {
   return false;
 }
 
+/** Refuse to deploy a HEAD that lacks a commit already on origin/master (the guard names them). */
+function requireOriginMaster(): void {
+  try {
+    execFileSync('bash', [path.resolve(__dirname, '..', '..', 'scripts', 'require-origin-master.sh')], { stdio: 'inherit' });
+  } catch {
+    process.exit(1);
+  }
+}
+
 async function main(): Promise<void> {
+  if (EXECUTE) requireOriginMaster();
   pinDatabaseIdFromDeployEnv();
   const completed: DeployStep[] = [];
   const observe = async (): Promise<DeployGateState> => ({

@@ -4,7 +4,13 @@ import path from 'path';
 import { spawnSync } from 'child_process';
 
 it.each(['BASE_RPC_URL_SECONDARY', 'BASE_TRACE_RPC_URL_SECONDARY'])('refuses a plaintext %s before shell sourcing or cloud calls', name => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rpc-secret-guard-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rpc-secret-guard-'));
+  // The repository layout deploy-env.sh expects: the origin/master guard (stubbed to pass here; it
+  // has its own suite) sits at ../scripts beside provian-backend/.
+  const dir = path.join(root, 'provian-backend');
+  fs.mkdirSync(dir);
+  fs.mkdirSync(path.join(root, 'scripts'));
+  fs.writeFileSync(path.join(root, 'scripts/require-origin-master.sh'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
   try {
     fs.copyFileSync(path.resolve(__dirname, '../../../deploy-env.sh'), path.join(dir, 'deploy-env.sh'));
     fs.mkdirSync(path.join(dir, 'bin'));
@@ -22,5 +28,5 @@ it.each(['BASE_RPC_URL_SECONDARY', 'BASE_TRACE_RPC_URL_SECONDARY'])('refuses a p
     expect(result.stdout).toContain(name);
     expect(result.stdout + result.stderr).not.toContain(marker);
     expect(fs.existsSync(cloudCalled)).toBe(false);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

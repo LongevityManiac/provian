@@ -15,6 +15,8 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# Refuse to deploy a HEAD that lacks a commit already on origin/master.
+bash "$SCRIPT_DIR/../scripts/require-origin-master.sh"
 ENV_FILE="$SCRIPT_DIR/.env.deploy"
 SERVICE="provian-api"
 REGION="us-central1"

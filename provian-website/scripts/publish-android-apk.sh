@@ -15,6 +15,8 @@ set -euo pipefail
 
 BUCKET=provian-ai-release-apks
 repo_root="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
+# Refuse to deploy a HEAD that lacks a commit already on origin/master.
+bash "$repo_root/scripts/require-origin-master.sh"
 apk="${1:-$repo_root/android/app/build/outputs/apk/release/app-release.apk}"
 
 [ -f "$apk" ] || { echo "APK not found: $apk" >&2; exit 1; }

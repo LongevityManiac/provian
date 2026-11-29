@@ -40,6 +40,13 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
+// Refuse to deploy a HEAD that lacks a commit already on origin/master (the guard names them).
+try {
+  execFileSync('bash', [path.resolve(__dirname, '..', 'scripts', 'require-origin-master.sh')], { stdio: 'inherit' });
+} catch {
+  process.exit(1);
+}
+
 const PROJECT = process.env.FIRESTORE_PROJECT || 'provian-ai';
 
 /** `--database <id>` / `--database=<id>` on the command line, if given. */

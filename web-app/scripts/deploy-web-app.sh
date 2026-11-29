@@ -18,6 +18,8 @@ IMAGE_REPO=us-central1-docker.pkg.dev/provian-ai/cloud-run-source-deploy/provian
 
 repo_root="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 cd "$repo_root"
+# Refuse to deploy a HEAD that lacks a commit already on origin/master.
+bash "$repo_root/scripts/require-origin-master.sh"
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   echo "Refusing to build: the working tree has uncommitted changes." >&2
   exit 1
