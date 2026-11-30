@@ -588,6 +588,13 @@
       "artifact": "app-release.aab",
       "sha256": "867b10497d54025bee2ad1b0a5b74e3ab851233f78dec187972d24e3526d795b",
       "built_at": "2026-11-30T21:26:36.171Z"
+    },
+    {
+      "versionCode": 139,
+      "channel": "website",
+      "artifact": "app-release.apk",
+      "sha256": "6bb831d05abbf6447197e83bc5a0c8c6687ceef3d2dc1381988c551ada4f1c5a",
+      "built_at": "2026-11-30T21:30:25.247Z"
     }
   ]
 }
