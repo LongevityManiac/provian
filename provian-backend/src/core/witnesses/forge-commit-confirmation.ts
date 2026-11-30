@@ -401,6 +401,15 @@ export interface ForgeCommitConfirmationRecord {
    */
   readonly sweep_state: 'corroboration_only_pending' | 'signal_pending' | null;
   /**
+   * When the corroboration sweep next asks the provider about a corroboration-only
+   * record (set on a pending one only, null otherwise). The sweep reads the records
+   * due now, oldest-due first, and moves a record's next check later on every answer
+   * that is not final, so every pending record is reached.
+   */
+  readonly corroboration_check_due_at_ms: number | null;
+  /** How many checks of a corroboration-only record the provider has not answered finally. */
+  readonly corroboration_check_attempts?: number;
+  /**
    * Set by the forge commit promoter when a held act took the commit's slot over
    * from `took_over_pe_id` but its release has not landed yet.
    */

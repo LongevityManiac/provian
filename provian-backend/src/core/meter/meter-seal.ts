@@ -43,7 +43,7 @@ import type { BatchOccurrences } from './batch-occurrences';
 import type { SettlementDb } from '../pvt/settlement/durable-settlement-store';
 import { type MeterActLeg } from './meter-claims';
 import { prepareMeterIncumbentDemotion } from './demote-meter-incumbents';
-import { slimActRow, outputTrustKey, type MeterActFacts, type MeterActKeyDoc } from './meter-act-key';
+import { actKeyCommitSha, slimActRow, outputTrustKey, type MeterActFacts, type MeterActKeyDoc } from './meter-act-key';
 import {
   expireAt,
   METER_ACT_KEYS_COLLECTION,
@@ -280,7 +280,7 @@ export async function sealMeterAct(
       ? row.beneficiary_wallet_id
       : null,
     // A forge push's cross-witness lookup is an indexed query on this (`row` is not indexed).
-    commit_sha: typeof row.commit_sha === 'string' && row.commit_sha.length > 0 ? row.commit_sha : null,
+    commit_sha: actKeyCommitSha(row),
     // A Genesis grant settles on the Genesis lane from its reservation, which is kept until the
     // grant mints; its key is kept with it (the mint's writeback starts its 31 days).
     pending_retention_v1: true,

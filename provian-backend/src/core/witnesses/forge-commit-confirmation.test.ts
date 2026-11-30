@@ -51,6 +51,7 @@ import {
   sweepForgeCorroborationRecords,
 } from './forge-commit-corroboration';
 import type { ForgeCommitConfirmationRecord } from './forge-commit-confirmation';
+import * as corroborationSchedule from './forge-commit-corroboration';
 import { computeRecordSnapshot } from '../pvt/policy/monetary-accounting';
 import { materializeProposedMonetaryPolicy } from '../pvt/policy/runtime-monetary-policy';
 
@@ -555,6 +556,8 @@ describe('an unconfirmed commit is not a witness, and its signal is sent once it
     expect(held.body.provider_confirmation).toBe('pending');
     expect(r.accruals[0].commitSha).toBeNull();
     expect(r.accruals[0].economicCanonicalEventId).toBe(GL_SHA);
+    // ...and keeps the commit's origins on its act, where a confirmed one has them.
+    expect(r.accruals[0].commitClaimDeferred).toBe(true);
     // The act the meter keeps for it names no commit, so no cross-witness lookup finds it.
     const heldKey = r.store.get('meter_act_keys_v1')!.get(String(held.body.pe_id)) as { row: Record<string, unknown> };
     expect(heldKey.row.commit_sha ?? null).toBeNull();
@@ -567,6 +570,7 @@ describe('an unconfirmed commit is not a witness, and its signal is sent once it
     const confirmed = await deliverGl(r, secret, glPush(GL_PARENT), 'd2');
     expect(confirmed.body.provider_confirmation).toBe('confirmed');
     expect(r.accruals[1].commitSha).toBe(GL_PARENT);
+    expect(r.accruals[1].commitClaimDeferred).toBeUndefined();
   });
 
   it('RED: a held delivery does not corroborate the prior PE; once confirmed (after a crash), the signal still goes out once', async () => {
@@ -614,16 +618,18 @@ describe('an unconfirmed commit is not a witness, and its signal is sent once it
       corroboration_state: 'pending', sweep_state: 'corroboration_only_pending',
     });
 
-    // Still private: nothing is sent and the record waits.
-    const waiting = await sweepForgeCorroborationRecords(r.deps, { confirm: confirmer(r) });
+    // Still private: nothing is sent and the record waits, due again an hour later.
+    const t0 = Date.now();
+    const waiting = await sweepForgeCorroborationRecords(r.deps, { confirm: confirmer(r), nowMs: t0 });
     expect(waiting).toMatchObject({ scanned: 1, emitted: 0, still_pending: 1 });
     expect(priorRow(r).corroboration_status ?? 'none').toBe('none');
+    expect((await sweepForgeCorroborationRecords(r.deps, { confirm: confirmer(r), nowMs: t0 + 1 })).scanned).toBe(0);
 
     r.provider.glPrivate = false;
-    const sent = await sweepForgeCorroborationRecords(r.deps, { confirm: confirmer(r) });
+    const sent = await sweepForgeCorroborationRecords(r.deps, { confirm: confirmer(r), nowMs: t0 + 2 * 3_600_000 });
     expect(sent.emitted).toBe(1);
     expect(priorRow(r).corroboration_status).toBe('service_grant_attested');
-    expect((await sweepForgeCorroborationRecords(r.deps, { confirm: confirmer(r) })).scanned).toBe(0);
+    expect((await sweepForgeCorroborationRecords(r.deps, { confirm: confirmer(r), nowMs: t0 + 30 * 86_400_000 })).scanned).toBe(0);
   });
 
   it('RED: a corroboration-only record whose commit the provider refutes sends nothing, for good', async () => {
@@ -637,5 +643,77 @@ describe('an unconfirmed commit is not a witness, and its signal is sent once it
     expect(swept).toMatchObject({ scanned: 1, refuted: 1, emitted: 0 });
     expect(priorRow(r).corroboration_status ?? 'none').toBe('none');
     expect((await sweepForgeCorroborationRecords(r.deps, { confirm: confirmer(r) })).scanned).toBe(0);
+  });
+});
+
+describe('every pending corroboration-only record is reached', () => {
+  function corrRecord(sha: string, dueAtMs: number): ForgeCommitConfirmationRecord {
+    return {
+      schema_version: 'forge-commit-confirmation/v1', pe_id: null, action_type: 'service:gitlab_push',
+      provider: 'gitlab', installation_id: '100', project_path: 'group/project', commit_sha: sha,
+      install_user_id: 'owner_wallet', economic_actor_id: 'owner_wallet', held_reason: 'access_required',
+      created_at_ms: dueAtMs, delivery_id: `delivery_${sha.slice(0, 8)}`, corroboration_owner_id: 'owner_wallet',
+      corroboration_state: 'pending', sweep_state: 'corroboration_only_pending', corroboration_check_due_at_ms: dueAtMs,
+    };
+  }
+  const hex40 = (n: number) => crypto.createHash('sha1').update(`commit-${n}`).digest('hex');
+  const idOf = (sha: string) => forgeConfirmation.corroborationOnlyRecordId('gitlab', '100', sha, 'owner_wallet');
+
+  it('RED: more than a page of records the provider cannot answer never hides a confirmable one', async () => {
+    const r = rig();
+    const T0 = 1_900_000_000_000;
+    // The confirmable record sorts after every stuck one by document id, and is due after them.
+    let n = 0;
+    let target = hex40(n);
+    while (!idOf(target).startsWith('corr_gitlab_f')) target = hex40(++n);
+    const stuck: string[] = [];
+    for (let i = n + 1; stuck.length < 60; i += 1) {
+      const sha = hex40(i);
+      if (idOf(sha) < idOf(target)) stuck.push(sha);
+    }
+    for (const sha of stuck) await forgeConfirmation.recordForgeCommitConfirmation(r.deps.db, corrRecord(sha, T0 - 1_000));
+    await forgeConfirmation.recordForgeCommitConfirmation(r.deps.db, corrRecord(target, T0));
+    if (!r.store.has('meter_act_keys_v1')) r.store.set('meter_act_keys_v1', new Map());
+    r.store.get('meter_act_keys_v1')!.set('pe_prior_dev', makeMeterActKeyDoc({
+      peId: 'pe_prior_dev', actorId: 'owner_wallet', peHash: 'priorhash', commitSha: target,
+    }));
+    const asked: string[] = [];
+    const confirm = async (record: ForgeCommitConfirmationRecord) => {
+      asked.push(record.commit_sha);
+      return record.commit_sha === target
+        ? { status: 'confirmed' as const, optionalConfirmed: [] }
+        : { status: 'access_required' as const, reason: 'repository_http_404' };
+    };
+    const prior = () => (r.store.get('meter_act_keys_v1')!.get('pe_prior_dev') as { row: Record<string, unknown> }).row;
+
+    const first = await sweepForgeCorroborationRecords(r.deps, { confirm, nowMs: T0 });
+    expect(first).toMatchObject({ scanned: 50, still_pending: 50, emitted: 0 });
+    const second = await sweepForgeCorroborationRecords(r.deps, { confirm, nowMs: T0 + 60_000 });
+    expect(second).toMatchObject({ scanned: 11, still_pending: 10, emitted: 1 });
+    expect(prior().corroboration_status).toBe('service_grant_attested');
+    expect(new Set(asked).size).toBe(61); // every record was asked about
+
+    // The stuck records are never dropped: each is due again later, backing off.
+    const stuckDocs = stuck.map((sha) => r.store.get(FORGE_COMMIT_CONFIRMATIONS_COLLECTION)!.get(idOf(sha))!);
+    for (const doc of stuckDocs) {
+      expect(doc).toMatchObject({ corroboration_state: 'pending', sweep_state: 'corroboration_only_pending', corroboration_check_attempts: 1 });
+      expect(doc.corroboration_check_due_at_ms as number).toBeGreaterThan(T0);
+    }
+    expect((await sweepForgeCorroborationRecords(r.deps, { confirm, nowMs: T0 + 120_000 })).scanned).toBe(0);
+    const later = await sweepForgeCorroborationRecords(r.deps, { confirm, nowMs: T0 + 2 * 3_600_000 });
+    expect(later.scanned).toBe(50);
+    // A record from the first page was asked a second time, and now waits twice as long.
+    const backedOff = r.store.get(FORGE_COMMIT_CONFIRMATIONS_COLLECTION)!.get(idOf(asked[0]))!;
+    expect(backedOff.corroboration_check_attempts).toBe(2);
+    expect(backedOff.corroboration_check_due_at_ms).toBe(T0 + 2 * 3_600_000 + 2 * 3_600_000);
+  });
+
+  it('the wait between checks doubles from one hour and never exceeds a week', () => {
+    const { nextCorroborationCheckAtMs, FORGE_CORROBORATION_RECHECK_MAX_MS } = corroborationSchedule;
+    expect(nextCorroborationCheckAtMs(0, 1)).toBe(3_600_000);
+    expect(nextCorroborationCheckAtMs(0, 2)).toBe(7_200_000);
+    expect(nextCorroborationCheckAtMs(0, 4)).toBe(28_800_000);
+    expect(nextCorroborationCheckAtMs(0, 100)).toBe(FORGE_CORROBORATION_RECHECK_MAX_MS);
+    expect(FORGE_CORROBORATION_RECHECK_MAX_MS).toBe(7 * 86_400_000);
   });
 });

@@ -446,6 +446,8 @@ export async function generatePE(
     peHash: committedPeHash,
     timestamp: now,
     commitSha,
+    // An unconfirmed forge commit keeps its commit origins on its act for the later release.
+    ...(params.commitClaimDeferred === true ? { commitClaimDeferred: true } : {}),
     //. Built INSIDE the shared builder on purpose: this same object is
     // both stored as the intake row and fired as the live accrual call, so the
     // marker cannot be present on one and absent from the other. The accrual

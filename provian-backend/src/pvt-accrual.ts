@@ -18,7 +18,7 @@ import admin from 'firebase-admin';
 import { relayDb } from './firestore-db';
 import { sealMeterAct, outcomeFromKey, type MeterActBatchContext } from './core/meter/meter-seal';
 import { outboundCounterpartyOf } from './core/meter/counterparty-pairs';
-import type { MeterActKeyDoc } from './core/meter/meter-act-key';
+import { actKeyCommitOrigins, type MeterActKeyDoc } from './core/meter/meter-act-key';
 import { METER_ACT_KEYS_COLLECTION } from './core/meter/meter-store';
 import { ethers } from 'ethers';
 import { cache } from './cache';
@@ -155,6 +155,12 @@ export interface RecordPEAccrualParams {
    * do not mint. Absent on non-commit PEs - no claim is made.
    */
   commitSha?: string | null;
+  /**
+   * An unconfirmed forge commit: `commitSha` is withheld (no mint-once claim, no cross-witness)
+   * until the provider confirms it, but the act keeps the commit's origins as a confirmed one
+   * would, so a later release finds them where an intake-confirmed act has them.
+   */
+  commitClaimDeferred?: boolean;
   replication_pack?: import('./pe-history').PEHistoryDocument['replication_pack'];
   jurisdiction_context?: string;  // Untrusted legacy input; ignored. Relay derives location from authenticated sessions.
   linkedHumanWalletId?: string | null;  // Caller can pass when known; else looked up from cache
@@ -2085,9 +2091,7 @@ async function recordPEAccrualAttempt(
         // No output is indexed by hash any more (: signed citations replace it).
         outputDigestsIndexed: false,
         effect: durableEffect.payload,
-        commitOrigins: typeof writeParams.commit_sha === 'string' && writeParams.commit_sha.length > 0
-          ? (params.inputOrigins ?? null)
-          : null,
+        commitOrigins: actKeyCommitOrigins(writeParams.commit_sha, params.commitClaimDeferred, params.inputOrigins),
         outboundCounterparty: outboundCounterpartyOf(params.actionType, params.counterpartyAddress),
       }, { originEdges: originPricing.stagedEdges ?? null });
       // no per-output digest index (it grew with history). A consumer's citation

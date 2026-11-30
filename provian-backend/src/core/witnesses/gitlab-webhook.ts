@@ -565,6 +565,7 @@ export async function handleGitLabWebhook(
   // the delivery recorded no PE but other PEs carry the commit, a
   // corroboration-only record the corroboration sweep confirms and signals.
   if (!confirmed && (peId || corroborationTargets.length > 0)) {
+    const recordedAtMs = Date.now();
     try {
       await forgeConfirmation.recordForgeCommitConfirmation(deps.db, {
         schema_version: 'forge-commit-confirmation/v1',
@@ -577,11 +578,12 @@ export async function handleGitLabWebhook(
         install_user_id: install.user_id,
         economic_actor_id: targetAgentId,
         held_reason: confirmation?.status ?? 'not_asked',
-        created_at_ms: Date.now(),
+        created_at_ms: recordedAtMs,
         delivery_id: input.deliveryId,
         corroboration_owner_id: targetAgentId,
         corroboration_state: 'pending',
         sweep_state: peId ? null : 'corroboration_only_pending',
+        corroboration_check_due_at_ms: peId ? null : recordedAtMs,
       });
     } catch (err) {
       // Fail closed: without its record the held PE is never confirmed, so it never mints.

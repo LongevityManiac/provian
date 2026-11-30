@@ -59,12 +59,36 @@ export interface MeterActKeyDoc {
   readonly beneficiary_id?: string | null;
   /**
    * The commit the act's row names (`row.commit_sha`), lifted to the top level so a forge push's
-   * cross-witness lookup is an indexed query instead of a scan of every key. Set once at seal.
-   * Absent on keys sealed before it existed.
+   * cross-witness lookup is an indexed query instead of a scan of every key (`actKeyCommitSha`).
+   * Set at seal, and again when a held act's release gives its row a commit (a provider-confirmed
+   * forge commit), so it always equals the row's. Absent on keys sealed before it existed.
    */
   readonly commit_sha?: string | null;
   /** Null only for a Genesis grant until it mints (see `meter-seal.ts`). */
   readonly expire_at: FirebaseFirestore.Timestamp | null;
+}
+
+/**
+ * The indexed commit of an act key: the row's own commit, or null. The ONE derivation the seal and
+ * a held act's release both write, so a released act is found exactly as one sealed with its commit.
+ */
+export function actKeyCommitSha(row: Readonly<Record<string, unknown>>): string | null {
+  return typeof row.commit_sha === 'string' && row.commit_sha.length > 0 ? row.commit_sha : null;
+}
+
+/**
+ * The commit origins an act keeps for `findCommitOriginsBySha`: those of an act sealed with its
+ * commit, and of an unconfirmed forge commit (sealed without one until its provider confirms it),
+ * so a released forge act carries them exactly as an intake-confirmed one does.
+ */
+export function actKeyCommitOrigins<T>(
+  commitSha: string | null | undefined,
+  commitClaimDeferred: boolean | undefined,
+  inputOrigins: T | null | undefined,
+): T | null {
+  return (typeof commitSha === 'string' && commitSha.length > 0) || commitClaimDeferred === true
+    ? (inputOrigins ?? null)
+    : null;
 }
 
 export interface MeterActFacts {

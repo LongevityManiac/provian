@@ -52,6 +52,12 @@ import {
 } from '../witnesses/forge-commit-confirmation';
 import { METER_ACT_KEYS_COLLECTION, METER_HELD_ACTS_COLLECTION } from '../meter/meter-store';
 import { CLAIM_LEDGER_COLLECTION, claimKeyOf } from './settlement/durable-settlement-store';
+import { actKeyCommitOrigins, actKeyCommitSha } from '../meter/meter-act-key';
+import {
+  ACT_KEY_COMMIT_SHA_SCAN_UNTIL_MS,
+  findCommitOriginsBySha,
+  findPEsByCommitSha,
+} from '../witnesses/pe-lookup';
 import type { Firestore } from 'firebase-admin/firestore';
 
 const POLICY = materializeProposedMonetaryPolicy(0);
@@ -138,6 +144,7 @@ async function seedRecord(db: FakeFirestore, peId: string, overrides: Partial<Fo
     corroboration_owner_id: ACTOR,
     corroboration_state: 'pending',
     sweep_state: null,
+    corroboration_check_due_at_ms: null,
     ...overrides,
   };
   await db.collection(FORGE_COMMIT_CONFIRMATIONS_COLLECTION).doc(peId).set({ ...record });
@@ -399,6 +406,8 @@ describe('a METERED held act promotes through the same promoter', () => {
   });
 });
 
+const HELD_ORIGINS = [{ hash: 'f'.repeat(64), origin_identifier: 'repo:gitlab.com/group/project', witnessed: false }];
+
 /** A metered held act exactly as the meter keeps one (held record + act key), from a seeded row. */
 async function seedHeldAct(db: FakeFirestore, peId: string): Promise<HeldPendingEvidenceRow> {
   await db.collection('agent_wallets').doc(`w_${ACTOR}`).set({
@@ -413,7 +422,12 @@ async function seedHeldAct(db: FakeFirestore, peId: string): Promise<HeldPending
     actor_id: ACTOR, timestamp: row.timestamp, action_type: row.actionType, row: { ...live, peHash: 'e'.repeat(64),
       inputSummary: null, outputSummary: null },
     legs: null, unit: 'none', held_reason: 'pending_evidence',
-    side: { statsBump: null, delegation: null, corroborateIncumbentPeId: null, outputDigestsIndexed: false, effect: {} },
+    side: {
+      statsBump: null, delegation: null, corroborateIncumbentPeId: null, outputDigestsIndexed: false, effect: {},
+      // What the seal keeps for an unconfirmed forge commit (sealed without its commit).
+      commitOrigins: actKeyCommitOrigins(null, true, HELD_ORIGINS),
+    },
+    commit_sha: actKeyCommitSha(live),
     created_at_ms: 1, expire_at: null,
   };
   db.store.set(`${METER_HELD_ACTS_COLLECTION}/${peId}`, { relay_pe_id: peId, held_reason: 'pending_evidence', key, created_at_ms: 1 });
@@ -528,5 +542,46 @@ describe('a confirmed commit always sends its corroboration signal', () => {
     expect(result.promoted).toBe(1);
     expect(result.awaiting_provider_read_access).toBe(1);
     expect(order).toEqual(['mark:pe_sig:pending_evidence', 'emit:pe_sig:eligible']);
+  });
+});
+
+describe('a released forge act is found by later witnesses exactly as an intake-confirmed one', () => {
+  it('RED: the act key indexes the confirmed commit and keeps its origins; a later witness lookup finds both', async () => {
+    const db = createFakeFirestore();
+    const row = await seedHeldAct(db, 'pe_meter');
+    const heldKey = db.store.get(`${METER_ACT_KEYS_COLLECTION}/pe_meter`) as Record<string, unknown>;
+    expect(heldKey.commit_sha).toBeNull(); // held: not findable by commit
+    await seedRecord(db, 'pe_meter');
+    const { deps } = depsWith(db, [CONFIRMED]);
+    const verdict = await judgePendingEvidenceRow(deps, row, { nowMs: NOW });
+    expect(await applyPendingEvidenceVerdictToHeldAct(asDb(db), row, verdict, { nowMs: NOW }, 'sha256:x')).toBe('promoted');
+
+    const key = db.store.get(`${METER_ACT_KEYS_COLLECTION}/pe_meter`) as {
+      commit_sha?: unknown; row: Record<string, unknown>; side: { commitOrigins?: unknown };
+    };
+    // What a key sealed with its commit carries: the indexed commit equal to the row's, and the origins.
+    expect(key.row.commit_sha).toBe(SHA);
+    expect(key.commit_sha).toBe(SHA);
+    expect(key.commit_sha).toBe(actKeyCommitSha({ commit_sha: SHA }));
+    expect(key.side.commitOrigins).toEqual(actKeyCommitOrigins(SHA, undefined, HELD_ORIGINS));
+
+    // Past the scan of pre-index keys, only the indexed field finds an act: a later GitHub delivery
+    // of the same commit still finds this one, and its origins.
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(ACT_KEY_COMMIT_SHA_SCAN_UNTIL_MS + 1);
+    try {
+      const found = await findPEsByCommitSha(asDb(db), SHA, 'github');
+      expect(found.map((m) => m.envelopeId)).toEqual(['pe_meter']);
+      expect(found[0]).toMatchObject({ userId: ACTOR, hash: 'b'.repeat(64) });
+      expect(await findCommitOriginsBySha(asDb(db), SHA)).toEqual(HELD_ORIGINS);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('an unconfirmed forge commit keeps its origins at seal; an act with no commit keeps none', () => {
+    expect(actKeyCommitOrigins(null, true, HELD_ORIGINS)).toEqual(HELD_ORIGINS);
+    expect(actKeyCommitOrigins(SHA, undefined, HELD_ORIGINS)).toEqual(HELD_ORIGINS);
+    expect(actKeyCommitOrigins(null, undefined, HELD_ORIGINS)).toBeNull();
+    expect(actKeyCommitSha({ commit_sha: null })).toBeNull();
   });
 });

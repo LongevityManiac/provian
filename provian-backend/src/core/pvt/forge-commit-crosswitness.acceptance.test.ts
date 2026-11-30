@@ -170,7 +170,7 @@ async function recordHeld(peId: string, commit = COMMIT): Promise<void> {
     provider: 'gitlab', installation_id: '100', project_path: 'group/project', commit_sha: commit,
     install_user_id: 'owner_wallet', economic_actor_id: USER, held_reason: 'access_required',
     created_at_ms: TIMESTAMP, delivery_id: `delivery_${peId}`, corroboration_owner_id: USER,
-    corroboration_state: 'pending', sweep_state: null,
+    corroboration_state: 'pending', sweep_state: null, corroboration_check_due_at_ms: null,
   };
   await recordForgeCommitConfirmation(mockDb as never, record);
 }

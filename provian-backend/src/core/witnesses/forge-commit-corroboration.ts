@@ -16,6 +16,16 @@
  * The sweep also sends every signal recorded as due and not yet sent, so a
  * crash between a confirmation and its signal never drops it. A refuted commit
  * (the provider says it is not in the repository) sends nothing.
+ *
+ * EVERY PENDING RECORD IS REACHED. A corroboration-only record the provider
+ * cannot answer yet (a private repository without a read token, an outage)
+ * stays pending, so the sweep never reads them in a fixed order: each record
+ * carries when it is next due (`corroboration_check_due_at_ms`), a pass reads
+ * one bounded page of the records due now, oldest-due first, and every answer
+ * that is not final moves that record's next check later (doubling from one
+ * hour, at most a week apart). A page of records that keep answering
+ * `access_required` therefore cannot hide the records behind it: they leave the
+ * front of the queue, and each pass reaches further. No record is ever dropped.
  */
 
 import type { Firestore } from 'firebase-admin/firestore';
@@ -31,6 +41,17 @@ import {
   type ForgeConfirmation,
 } from './forge-commit-confirmation';
 
+/** The first re-check of a corroboration-only record the provider could not answer: one sweep cadence. */
+export const FORGE_CORROBORATION_RECHECK_BASE_MS = 60 * 60 * 1000;
+/** The longest wait between two checks of one record; it is never given up on. */
+export const FORGE_CORROBORATION_RECHECK_MAX_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** When a record that has had `attempts` unanswered checks is next due. */
+export function nextCorroborationCheckAtMs(nowMs: number, attempts: number): number {
+  const exponent = Math.min(Math.max(attempts - 1, 0), 20);
+  return nowMs + Math.min(FORGE_CORROBORATION_RECHECK_BASE_MS * 2 ** exponent, FORGE_CORROBORATION_RECHECK_MAX_MS);
+}
+
 function recordId(record: ForgeCommitConfirmationRecord): string {
   return record.pe_id ?? corroborationOnlyRecordId(
     record.provider, record.installation_id, record.commit_sha, record.corroboration_owner_id,
@@ -44,7 +65,7 @@ export async function markForgeSignalPending(
 ): Promise<void> {
   if (record.corroboration_state !== 'pending') return;
   await db.collection(FORGE_COMMIT_CONFIRMATIONS_COLLECTION).doc(recordId(record))
-    .update({ sweep_state: 'signal_pending' });
+    .update({ sweep_state: 'signal_pending', corroboration_check_due_at_ms: null });
 }
 
 /**
@@ -93,7 +114,7 @@ export async function markCorroboration(
   state: 'emitted' | 'refuted',
 ): Promise<void> {
   await db.collection(FORGE_COMMIT_CONFIRMATIONS_COLLECTION).doc(recordId(record))
-    .update({ corroboration_state: state, sweep_state: null });
+    .update({ corroboration_state: state, sweep_state: null, corroboration_check_due_at_ms: null });
 }
 
 export interface ForgeCorroborationSweepResult {
@@ -101,24 +122,31 @@ export interface ForgeCorroborationSweepResult {
   readonly emitted: number;
   readonly refuted: number;
   readonly still_pending: number;
+  /** Records that cannot be read as a confirmation record: taken off the schedule, never sent. */
+  readonly unreadable: number;
 }
 
 /**
- * One pass: send every signal recorded as due; then, for each corroboration-only
- * record, ask the provider, send on a confirmation, close on a refutation, and
- * leave the rest for the next pass.
+ * One pass: send every signal recorded as due (each leaves the queue when sent);
+ * then read one page of the corroboration-only records due now, oldest-due
+ * first: ask the provider, send on a confirmation, close on a refutation, and
+ * move every other record's next check later.
  */
 export async function sweepForgeCorroborationRecords(
   deps: AgentBankDeps,
   options: {
+    readonly nowMs?: number;
     readonly limit?: number;
     readonly confirm?: (record: ForgeCommitConfirmationRecord) => Promise<ForgeConfirmation>;
   } = {},
 ): Promise<ForgeCorroborationSweepResult> {
   const collection = deps.db.collection(FORGE_COMMIT_CONFIRMATIONS_COLLECTION);
+  const nowMs = options.nowMs ?? Date.now();
   const limit = options.limit ?? 50;
   const confirm = options.confirm ?? ((record) => confirmHeldForgeCommit(deps.db, record));
-  const result = { scanned: 0, emitted: 0, refuted: 0, still_pending: 0 };
+  const result = { scanned: 0, emitted: 0, refuted: 0, still_pending: 0, unreadable: 0 };
+  const unschedule = (id: string) => collection.doc(id)
+    .update({ sweep_state: null, corroboration_check_due_at_ms: null });
 
   const due = await collection.where('sweep_state', '==', 'signal_pending').limit(limit).get();
   for (const doc of due.docs) {
@@ -127,36 +155,49 @@ export async function sweepForgeCorroborationRecords(
     const record: unknown = data;
     const peId = typeof data.pe_id === 'string' ? data.pe_id : null;
     if (!isConfirmationRecord(record, peId)) {
-      result.still_pending += 1;
+      // Not a record the relay wrote: it can carry no valid signal, and it must not hold the queue.
+      await unschedule(doc.id);
+      result.unreadable += 1;
       continue;
     }
     await emitConfirmedForgeCorroborations(deps, record);
     result.emitted += 1;
   }
 
-  const unconfirmed = await collection.where('sweep_state', '==', 'corroboration_only_pending').limit(limit).get();
+  const unconfirmed = await collection.where('corroboration_check_due_at_ms', '<=', nowMs)
+    .orderBy('corroboration_check_due_at_ms', 'asc')
+    .limit(limit)
+    .get();
   for (const doc of unconfirmed.docs) {
     result.scanned += 1;
     const record: unknown = doc.data();
-    if (!isConfirmationRecord(record, null) || record.corroboration_state !== 'pending') {
-      result.still_pending += 1;
+    if (!isConfirmationRecord(record, null)
+      || record.corroboration_state !== 'pending'
+      || record.sweep_state !== 'corroboration_only_pending') {
+      await unschedule(doc.id);
+      result.unreadable += 1;
       continue;
     }
-    let answer: ForgeConfirmation;
+    let answer: ForgeConfirmation | null;
     try {
       answer = await confirm(record);
     } catch {
-      result.still_pending += 1;
-      continue;
+      answer = null;
     }
-    if (answer.status === 'confirmed') {
+    if (answer !== null && answer.status === 'confirmed') {
       await markForgeSignalPending(deps.db, record);
       await emitConfirmedForgeCorroborations(deps, record);
       result.emitted += 1;
-    } else if (answer.status === 'not_found') {
+    } else if (answer !== null && answer.status === 'not_found') {
       await markCorroboration(deps.db, record, 'refuted');
       result.refuted += 1;
     } else {
+      // Not final: later, with backoff, so the records behind this one are reached.
+      const attempts = (typeof record.corroboration_check_attempts === 'number' ? record.corroboration_check_attempts : 0) + 1;
+      await collection.doc(doc.id).update({
+        corroboration_check_attempts: attempts,
+        corroboration_check_due_at_ms: nextCorroborationCheckAtMs(nowMs, attempts),
+      });
       result.still_pending += 1;
     }
   }

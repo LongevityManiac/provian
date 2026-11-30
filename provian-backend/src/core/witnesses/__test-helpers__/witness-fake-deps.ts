@@ -129,23 +129,43 @@ export function makeWitnessFakeDeps(): {
           docs.delete(id);
         },
       }),
-      where: (path: string, _op: string, value: unknown) => {
-        const run = async (limit: number) => {
-          const out: WitnessDocSnap[] = [];
-          for (const [id, v] of docs) {
-            let cur: unknown = v;
-            for (const seg of path.split('.')) {
-              if (isMap(cur) && seg in cur) cur = cur[seg];
-              else { cur = undefined; break; }
-            }
-            if (cur === value && out.length < limit) out.push({ exists: true, id, data: () => v });
+      // Firestore query semantics the code under test relies on: `==` and `<=` (a range matches
+      // only values of the same type; a missing or null field never matches), document-id order
+      // by default, one `orderBy` (ascending, id as the tiebreak), and `limit` after ordering.
+      where: (path: string, op: string, value: unknown) => {
+        const read = (v: Doc): unknown => {
+          let cur: unknown = v;
+          for (const seg of path.split('.')) {
+            if (isMap(cur) && seg in cur) cur = cur[seg];
+            else return undefined;
           }
+          return cur;
+        };
+        const matches = (cur: unknown): boolean => {
+          if (op === '==') return cur === value;
+          if (op === '<=') return typeof cur === 'number' && typeof value === 'number' && cur <= value;
+          throw new Error(`witness fake: unsupported operator ${op}`);
+        };
+        const run = async (orderBy: string | null, limit: number) => {
+          const hits = [...docs].filter(([, v]) => matches(read(v)));
+          // Unordered, Firestore returns documents in id order.
+          hits.sort(([ia], [ib]) => (ia < ib ? -1 : ia > ib ? 1 : 0));
+          if (orderBy !== null) {
+            const key = (v: Doc) => {
+              let cur: unknown = v;
+              for (const seg of orderBy.split('.')) cur = isMap(cur) ? cur[seg] : undefined;
+              return cur as number;
+            };
+            hits.sort(([ia, a], [ib, b]) => (key(a) - key(b)) || (ia < ib ? -1 : ia > ib ? 1 : 0));
+          }
+          const out: WitnessDocSnap[] = hits.slice(0, limit).map(([id, v]) => ({ exists: true, id, data: () => v }));
           return { empty: out.length === 0, docs: out };
         };
-        return {
-          get: () => run(Number.POSITIVE_INFINITY),
-          limit: (n: number) => ({ get: () => run(n) }),
-        };
+        const query = (orderBy: string | null) => ({
+          get: () => run(orderBy, Number.POSITIVE_INFINITY),
+          limit: (n: number) => ({ get: () => run(orderBy, n) }),
+        });
+        return { ...query(null), orderBy: (field: string) => query(field) };
       },
     };
   }

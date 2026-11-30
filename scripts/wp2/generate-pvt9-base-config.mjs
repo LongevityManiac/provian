@@ -863,7 +863,14 @@ function auditExternalValueIsolation(overlay) {
   auditInvariant(
     JSON.stringify(recordKeys) === JSON.stringify([
       'peId', 'userId', 'actionType', 'integrationSource', 'attestationDepth', 'peHash', 'timestamp',
-      'inputSummary', 'outputSummary', 'tx_hash', 'artifact_hash', 'commitSha', 'replication_pack',
+      'inputSummary', 'outputSummary', 'tx_hash', 'artifact_hash', 'commitSha',
+      // An unconfirmed GitLab/Bitbucket commit: the receiver withholds `commitSha` until the provider
+      // confirms it, and this flag only keeps the commit's origins on the act (as a confirmed act keeps
+      // them) for the later release. It carries no amount, rate, weight, cap, split, address or
+      // disposition, takes no claim and cannot make an action type eligible: the action-policy table
+      // still decides. Value-free on the same reading as `commitSha` beside it.
+      'commitClaimDeferred',
+      'replication_pack',
       'jurisdiction_context', 'linkedHumanWalletId', 'isDevicePE', 'deviceAttestationId', 'deviceId',
       'attestation_verified', 'noObservableOutput', 'ownerType', 'walletAddress', 'citedPeIds',
       'parentGoalPeId', 'fixedEstimatedPVT', 'isGenesisGrant', 'genesisWalletId',

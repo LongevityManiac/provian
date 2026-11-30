@@ -42,7 +42,7 @@ import {
   coerceActorMeterTotals,
   financialFactCounts,
 } from './actor-meter-totals';
-import { actKeyIdentity, type MeterActKeyDoc } from './meter-act-key';
+import { actKeyCommitSha, actKeyIdentity, type MeterActKeyDoc } from './meter-act-key';
 import { buildPendingClaim, meterActClaimId, meterActClaimKey, type MeterActLeg } from './meter-claims';
 import { memoizedSettlementDb } from './meter-ingest';
 import { isGenesisRow } from './meter-seal';
@@ -286,6 +286,8 @@ export async function resolveHeldAct(
     else if (keySnap.exists) {
       txn.set(keyRef, {
         row: patch,
+        // The indexed commit follows the row (a provider-confirmed forge commit gains one here).
+        commit_sha: actKeyCommitSha(after),
         held_reason: heldReason,
         ...(promoting && !refused && legs !== null ? { legs: legs.length > 0 ? legs : null, unit: legs.length > 0 ? 'act' : 'none' } : {}),
       }, { merge: true });
