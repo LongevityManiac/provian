@@ -579,7 +579,7 @@
     "provian-backend/src/core/pvt/financial-settlement-mint-claim.test.ts": "c42aaaa2a60e51fc8fa5ce17427c3f64de7cdbc9b3bf951f1919c60e16c45c9c",
     "provian-backend/src/core/pvt/financial-settlement-mint-claim.ts": "bb72e4ac1619f2bfea6daa0ac2db01af604f563daf0cad393874806022a37f48",
     "provian-backend/src/core/pvt/forge-commit-confirmation.resolver.test.ts": "cb917215c421a9c26ef9e30c164f1146a86852773b80fca7b87695c453bf6d29",
-    "provian-backend/src/core/pvt/forge-commit-crosswitness.acceptance.test.ts": "db42cac80460499b3a8204a935b3423ee10d172a00940ae7f553e80dd9eaa684",
+    "provian-backend/src/core/pvt/forge-commit-crosswitness.acceptance.test.ts": "85769477841d5c7dfd24901cd4d2d11b6760ff024c5b55bc684063df086752a9",
     "provian-backend/src/core/pvt/forge-commit-promotion.ts": "e86b79ff6b9dc7df3ec3eb6536cf69bdca55eca257b0f8375a5aeab69a774b9f",
     "provian-backend/src/core/pvt/foundation-allocation.test.ts": "c27130ba72c7da3d65bb937b590098cfcf5e7a007ad81827774cc68dcce6ac31",
     "provian-backend/src/core/pvt/foundation-allocation.ts": "f2cb59e9bcfc78220ce57f12e81795d3e96d9287f0ebd480854604f3c82e5166",

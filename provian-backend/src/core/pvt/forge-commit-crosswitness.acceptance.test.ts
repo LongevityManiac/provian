@@ -21,6 +21,10 @@
  *    PE that follows owns it and mints; on confirmation the takeover resolves it
  *    once (one eligible row), or, once the device has registered, the forge
  *    corroborates it and mints nothing.
+ * 4. a METERED held forge act (sealed through the real meter seal) keeps the
+ *    commit's origins on its act key exactly as an intake-confirmed act does,
+ *    takes no commit claim, and after its release a later witness finds the
+ *    act and those origins by the commit.
  */
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
@@ -89,6 +93,16 @@ import {
   sweepPendingEvidence,
   type PendingEvidenceResolverDeps,
 } from './pending-evidence-resolver';
+// eslint-disable-next-line import/first
+import { applyPendingEvidenceVerdictToHeldAct, judgePendingEvidenceRow, type HeldPendingEvidenceRow } from './pending-evidence-resolver';
+// eslint-disable-next-line import/first
+import { METER_ACT_KEYS_COLLECTION, METER_HELD_ACTS_COLLECTION } from '../meter/meter-store';
+// eslint-disable-next-line import/first
+import type { MeterActOutcome } from '../meter/meter-seal';
+// eslint-disable-next-line import/first
+import type { SettlementDb as MeterPayeeDb } from './settlement/durable-settlement-store';
+// eslint-disable-next-line import/first
+import { findCommitOriginsBySha, findPEsByCommitSha } from '../witnesses/pe-lookup';
 // eslint-disable-next-line import/first
 import {
   readForgeCommitConfirmation,
@@ -361,5 +375,81 @@ describe('2b. held first: the held PE neither reserves nor blocks the slot', () 
     expect(result.promoted).toBe(1);
     expect(result.confirmed_commit_already_owned).toBe(1);
     expect(eligibleCount('pe-gitlab-1', 'pe-gitlab-2')).toBe(1);
+  });
+});
+
+describe('4. a metered held forge act keeps its commit origins through the real seal and release', () => {
+  const ORIGINS = [
+    { hash: 'a'.repeat(64), origin_identifier: 'repo:gitlab.com/group/project', witnessed: false },
+    { hash: 'b'.repeat(64), origin_identifier: `commit:${'1'.repeat(40)}`, witnessed: false },
+  ];
+
+  /** Seal one relay act through the REAL accrual's meter path; returns the act key the batch commit writes. */
+  async function sealMetered(params: RecordPEAccrualParams): Promise<MeterActOutcome> {
+    const outcomes: MeterActOutcome[] = [];
+    await recordPEAccrual({
+      ...params,
+      meter: {
+        batchHash: `batch_${params.peId}`, deviceId: `relay:${USER}`, clientPeId: `client_${params.peId}`,
+        peHash: params.peHash, prevHash: `prev_${params.peId}`, occurrenceAtMs: params.timestamp,
+        payeeDb: mockDb as unknown as MeterPayeeDb, freshBatch: true,
+        sink: (outcome) => { outcomes.push(outcome); },
+      },
+    } as RecordPEAccrualParams);
+    expect(outcomes).toHaveLength(1);
+    return outcomes[0];
+  }
+
+  function gitlabMetered(peId: string, confirmed: boolean, commit: string): RecordPEAccrualParams {
+    // Exactly what generatePE hands the accrual for this delivery (its commit through accrualCommitSha,
+    // the deferral flag forwarded only for an unconfirmed commit).
+    return {
+      ...gitlabParams(peId, confirmed, commit),
+      ...(confirmed ? {} : { commitClaimDeferred: true }),
+      inputOrigins: ORIGINS,
+    } as RecordPEAccrualParams;
+  }
+
+  it('RED: the held act keeps the origins an intake-confirmed act keeps, takes no claim, and is found with them once released', async () => {
+    await mockDb.collection('agent_wallets').doc(`w_${USER}`).set({
+      id: `w_${USER}`, agent_id: USER, address: `0x${'ab'.repeat(20)}`, status: 'active',
+    });
+
+    // The same delivery confirmed on arrival (another commit): the reference key.
+    const intake = await sealMetered(gitlabMetered('pe-intake', true, OTHER_COMMIT));
+    expect(intake.key!.commit_sha).toBe(OTHER_COMMIT);
+    expect(intake.key!.side.commitOrigins).toEqual(ORIGINS);
+
+    // Unconfirmed: held, no commit claim, not indexed by commit, but the origins are kept.
+    const held = await sealMetered(gitlabMetered('pe-held', false, COMMIT));
+    expect(held.heldReason).toBe('pending_evidence');
+    expect(held.key!.commit_sha).toBeNull();
+    expect(held.row.commit_sha ?? null).toBeNull();
+    expect(claimOwner()).toBeUndefined();
+    expect(held.key!.side.commitOrigins).toEqual(intake.key!.side.commitOrigins);
+
+    // The batch commit writes the act key and its held record.
+    mockDb.store.set(`${METER_ACT_KEYS_COLLECTION}/pe-held`, { ...held.key! });
+    mockDb.store.set(`${METER_HELD_ACTS_COLLECTION}/pe-held`, {
+      relay_pe_id: 'pe-held', actor_id: USER, held_reason: 'pending_evidence', key: { ...held.key! }, created_at_ms: TIMESTAMP,
+    });
+    // Before the release no later witness finds it.
+    expect(await findPEsByCommitSha(mockDb as never, COMMIT, 'github')).toEqual([]);
+
+    await recordHeld('pe-held');
+    const { deps } = resolverDeps([CONFIRMED]);
+    const row = held.row as unknown as HeldPendingEvidenceRow;
+    const verdict = await judgePendingEvidenceRow(deps, row, { nowMs: TIMESTAMP + 3_600_000 });
+    expect(verdict.outcome).toBe('promoted');
+    expect(await applyPendingEvidenceVerdictToHeldAct(mockDb as never, row, verdict, { nowMs: TIMESTAMP + 3_600_000 }, 'sha256:x'))
+      .toBe('promoted');
+
+    // Released: claimed, indexed by its commit, and a later witness finds the act and its origins.
+    expect(claimOwner()).toBe('pe-held');
+    const released = mockDb.store.get(`${METER_ACT_KEYS_COLLECTION}/pe-held`) as { commit_sha: unknown; side: { commitOrigins: unknown } };
+    expect(released.commit_sha).toBe(COMMIT);
+    expect(released.side.commitOrigins).toEqual(intake.key!.side.commitOrigins);
+    expect((await findPEsByCommitSha(mockDb as never, COMMIT, 'github')).map((m) => m.envelopeId)).toEqual(['pe-held']);
+    expect(await findCommitOriginsBySha(mockDb as never, COMMIT)).toEqual(ORIGINS);
   });
 });
