@@ -359,16 +359,22 @@ export async function confirmForgeCommits(
 // -----------------------------------------------------------------------------
 
 /**
- * One document per held PE, written by the webhook receiver that recorded it:
- * the repository the PE names, the commit it claims, and whose install it came
- * through. The resolver reads it to know what to ask the provider. Only relay
- * code writes it; nothing a registrant sends can.
+ * One document per UNCONFIRMED delivery something depends on, written by the
+ * webhook receiver: the repository and commit the delivery names, whose install
+ * it came through, and whose PEs its confirmation would corroborate.
+ * - A held PE's record is keyed by the PE id; the pending-evidence resolver reads
+ *   it to know what to ask the provider, and on confirmation emits the signal.
+ * - A delivery that recorded no PE (no mapped author) but whose commit other PEs
+ *   carry gets a corroboration-only record (`pe_id: null`); the corroboration
+ *   sweep asks the provider and emits the signal on confirmation.
+ * Only relay code writes it; nothing a registrant sends can.
  */
 export const FORGE_COMMIT_CONFIRMATIONS_COLLECTION = 'forge_commit_confirmations_v1';
 
 export interface ForgeCommitConfirmationRecord {
   readonly schema_version: 'forge-commit-confirmation/v1';
-  readonly pe_id: string;
+  /** The held PE, or null for a corroboration-only record. */
+  readonly pe_id: string | null;
   readonly action_type: string;
   readonly provider: ForgeConfirmProvider;
   readonly installation_id: string;
@@ -382,20 +388,51 @@ export interface ForgeCommitConfirmationRecord {
   /** Why it was held at intake: `access_required`, `unavailable`, or `not_found`. */
   readonly held_reason: string;
   readonly created_at_ms: number;
+  /** The delivery that named the commit (the corroboration evidence reference). */
+  readonly delivery_id: string;
+  /** Whose PEs a confirmation corroborates (the agent the delivery attributes the commit to). */
+  readonly corroboration_owner_id: string;
+  /** `pending` until the provider answers; `emitted` once the signal went out; `refuted` if the commit is absent. */
+  readonly corroboration_state: 'pending' | 'emitted' | 'refuted';
+  /**
+   * The corroboration sweep's selector: `corroboration_only_pending` on a
+   * corroboration-only record still awaiting the provider; `signal_pending` on
+   * any record whose commit was confirmed and whose signal has not gone out yet.
+   */
+  readonly sweep_state: 'corroboration_only_pending' | 'signal_pending' | null;
+  /**
+   * Set by the forge commit promoter when a held act took the commit's slot over
+   * from `took_over_pe_id` but its release has not landed yet.
+   */
+  readonly took_over_pe_id?: string;
+  readonly took_over_received_at_ms?: number;
+}
+
+/** The document id of a corroboration-only record: one per (repository, commit, owner). */
+export function corroborationOnlyRecordId(
+  provider: ForgeConfirmProvider, installationId: string, commitSha: string, ownerId: string,
+): string {
+  return `corr_${provider}_${crypto.createHash('sha256')
+    .update(`${installationId}\0${commitSha.toLowerCase()}\0${ownerId}`, 'utf8').digest('hex')}`;
 }
 
 export async function recordForgeCommitConfirmation(
   db: Firestore,
   record: ForgeCommitConfirmationRecord,
 ): Promise<void> {
-  await db.collection(FORGE_COMMIT_CONFIRMATIONS_COLLECTION).doc(record.pe_id).set({ ...record });
+  const id = record.pe_id ?? corroborationOnlyRecordId(
+    record.provider, record.installation_id, record.commit_sha, record.corroboration_owner_id,
+  );
+  await db.collection(FORGE_COMMIT_CONFIRMATIONS_COLLECTION).doc(id).set({ ...record });
 }
 
-function isConfirmationRecord(value: unknown, peId: string): value is ForgeCommitConfirmationRecord {
+export function isConfirmationRecord(value: unknown, peId: string | null): value is ForgeCommitConfirmationRecord {
   if (value === null || typeof value !== 'object') return false;
   const r = value as Record<string, unknown>;
   return r.schema_version === 'forge-commit-confirmation/v1'
     && r.pe_id === peId
+    && typeof r.delivery_id === 'string'
+    && typeof r.corroboration_owner_id === 'string'
     && typeof r.action_type === 'string'
     && (r.provider === 'gitlab' || r.provider === 'bitbucket')
     && PROVIDER_CONFIRMED_ACTION_TYPES[r.action_type] === r.provider

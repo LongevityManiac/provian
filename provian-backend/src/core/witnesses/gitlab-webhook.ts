@@ -543,7 +543,11 @@ export async function handleGitLabWebhook(
     // the evidence verified. Without it the PE seals `pending_evidence` bound to
     // this commit, and mints only when the resolver confirms it.
     durableViaOrdinaryIntake: true,
-    ...(confirmed ? {} : { observedCanonicalEventId: synthesized.commitSha }),
+    // An unconfirmed commit is not a witness of anything yet: the PE takes no
+    // (actor, commit) mint-once slot, reserves none, blocks none, and neither
+    // corroborates nor demotes another PE. Confirmation later resolves the slot
+    // exactly as a confirmed delivery would have now.
+    ...(confirmed ? {} : { observedCanonicalEventId: synthesized.commitSha, commitClaimDeferred: true }),
     metadata: {
       ...synthesized.metadata,
       verified: confirmed,
@@ -555,12 +559,16 @@ export async function handleGitLabWebhook(
     },
   }) : {};
 
-  // A held PE records what to ask GitLab later: its project and commit.
-  if (peId && !confirmed) {
+  // An unconfirmed delivery that something depends on keeps a durable record of
+  // what to ask GitLab later: a held PE's record (the pending-evidence resolver
+  // confirms it, promotes the PE and sends the corroboration signal), or, when
+  // the delivery recorded no PE but other PEs carry the commit, a
+  // corroboration-only record the corroboration sweep confirms and signals.
+  if (!confirmed && (peId || corroborationTargets.length > 0)) {
     try {
       await forgeConfirmation.recordForgeCommitConfirmation(deps.db, {
         schema_version: 'forge-commit-confirmation/v1',
-        pe_id: peId,
+        pe_id: peId ?? null,
         action_type: synthesized.actionType,
         provider: PROVIDER,
         installation_id: project.id,
@@ -570,11 +578,15 @@ export async function handleGitLabWebhook(
         economic_actor_id: targetAgentId,
         held_reason: confirmation?.status ?? 'not_asked',
         created_at_ms: Date.now(),
+        delivery_id: input.deliveryId,
+        corroboration_owner_id: targetAgentId,
+        corroboration_state: 'pending',
+        sweep_state: peId ? null : 'corroboration_only_pending',
       });
     } catch (err) {
       // Fail closed: without its record the held PE is never confirmed, so it never mints.
       console.error('[GitLabWebhook] confirmation record write failed', {
-        pe_id: peId,
+        pe_id: peId ?? null,
         error: err instanceof Error ? err.message : 'unknown',
       });
     }

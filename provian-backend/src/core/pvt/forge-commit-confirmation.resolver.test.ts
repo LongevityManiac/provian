@@ -17,7 +17,8 @@
  *  - an outage and a private repository without a token leave the row held;
  *  - a confirmation record that does not bind to the row (another commit, actor
  *    or type) never promotes and never costs a provider call;
- *  - a commit another PE already minted refuses by name;
+ *  - a held row takes no commit slot; on confirmation it takes a free one, and a
+ *    slot another witness owns (and wins) leaves it non-minting, recorded once;
  *  - a GitHub row of the same evidence class refuses by name;
  *  - promotion is exactly once under replay.
  */
@@ -50,6 +51,7 @@ import {
   type ForgeConfirmation,
 } from '../witnesses/forge-commit-confirmation';
 import { METER_ACT_KEYS_COLLECTION, METER_HELD_ACTS_COLLECTION } from '../meter/meter-store';
+import { CLAIM_LEDGER_COLLECTION, claimKeyOf } from './settlement/durable-settlement-store';
 import type { Firestore } from 'firebase-admin/firestore';
 
 const POLICY = materializeProposedMonetaryPolicy(0);
@@ -90,15 +92,16 @@ function asDb(db: FakeFirestore): Firestore {
   return db as unknown as Firestore;
 }
 
-/** A held row exactly as the record path seals it: owning its (actor, commit) slot. */
+/**
+ * A held row exactly as the record path seals it: bound to its commit as its
+ * canonical event, but holding NO (actor, commit) slot and naming no commit to
+ * the cross-witness lookups (an unconfirmed commit is not a witness yet).
+ */
 async function seedHeldRow(db: FakeFirestore, peId: string, actionType = 'service:gitlab_push'): Promise<{
   row: HeldPendingEvidenceRow; snapshot: RecordEconomicSnapshot;
 }> {
   const snapshot = snapshotFor({ peId, actionType });
-  const claim = await prepareCommitMintClaim(asDb(db), ACTOR, SHA, peId, NOW - 60_000);
-  expect(claim.evidence.relation).toBe('owner');
-  await db.collection(claim.claim_collection).doc(claim.evidence.claim.claim_id).set({ ...claim.evidence.claim });
-  const evidence = canonicalMintOnceClaimEvidence([claim.evidence]);
+  const evidence = canonicalMintOnceClaimEvidence([]);
   const row = {
     peId,
     userId: ACTOR,
@@ -110,7 +113,7 @@ async function seedHeldRow(db: FakeFirestore, peId: string, actionType = 'servic
     economic_snapshot_hash: hashRecordEconomicSnapshot(snapshot),
     record_points_atomic: snapshot.recordPointsAtomic,
     estimated_pvt_atomic: '0',
-    commit_sha: SHA,
+    commit_sha: null,
     mint_once_claim_evidence: evidence,
     mint_once_claim_evidence_hash: hashMintOnceClaimEvidence(evidence),
   };
@@ -131,6 +134,10 @@ async function seedRecord(db: FakeFirestore, peId: string, overrides: Partial<Fo
     economic_actor_id: ACTOR,
     held_reason: 'unavailable',
     created_at_ms: NOW - 60_000,
+    delivery_id: 'delivery_1',
+    corroboration_owner_id: ACTOR,
+    corroboration_state: 'pending',
+    sweep_state: null,
     ...overrides,
   };
   await db.collection(FORGE_COMMIT_CONFIRMATIONS_COLLECTION).doc(peId).set({ ...record });
@@ -208,6 +215,11 @@ describe('a provider confirmation releases the sealed value, once', () => {
     expect(row.estimated_pvt_atomic).toBe(snapshot.recordPointsAtomic);
     expect(row.economic_snapshot_hash).toBe(hashRecordEconomicSnapshot(snapshot)); // the seal is untouched
     expect(row.provider_confirmation).toBe('confirmed');
+    // It took the free commit slot only now, and names its commit from now on.
+    const slot = await prepareCommitMintClaim(asDb(db), ACTOR, SHA, 'pe_other', NOW);
+    expect(slot.evidence.relation).toBe('duplicate');
+    expect(slot.evidence.claim.owner_pe_id).toBe('pe_ok');
+    expect(row.commit_sha).toBe(SHA);
     // The kernel accepts the projection, and the release equals what a commit
     // confirmed at intake settles to: the sealed value, nothing more.
     const released = settle(snapshot, row.economic_eligibility_projection);
@@ -309,7 +321,7 @@ describe('RED: nothing but a provider confirmation releases a held commit', () =
     expect((await judgePendingEvidenceRow(deps, row, { nowMs: NOW })).outcome).toBe('refused_verifier_error');
   });
 
-  it('RED: a commit another PE already owns refuses by name and stays held', async () => {
+  it('RED: a confirmed commit another PE already owns (and keeps) never promotes; recorded once, non-minting', async () => {
     const db = createFakeFirestore();
     const snapshot = snapshotFor({ peId: 'pe_late' });
     const theirs = await prepareCommitMintClaim(asDb(db), ACTOR, SHA, 'pe_earlier', NOW - 90_000);
@@ -321,10 +333,16 @@ describe('RED: nothing but a provider confirmation releases a held commit', () =
     };
     await db.collection('pe_history').doc('pe_late').set({ ...row });
     await seedRecord(db, 'pe_late');
-    const { deps } = depsWith(db, [CONFIRMED]);
+    const { deps } = depsWith(db, [CONFIRMED, CONFIRMED]);
     const verdict = await judgePendingEvidenceRow(deps, row as unknown as HeldPendingEvidenceRow, { nowMs: NOW });
-    expect(verdict.outcome).toBe('refused_canonical_event_already_minted');
+    expect(verdict.outcome).toBe('confirmed_commit_already_owned');
+    expect(verdict.reason).toBe('canonical_event_minted_by_pe_earlier');
+    const result = await sweepPendingEvidence(deps, { nowMs: NOW });
+    expect(result.confirmed_commit_already_owned).toBe(1);
+    expect(result.promoted).toBe(0);
     expect((await rowOf(db, 'pe_late')).mint_status).toBe('pending_evidence');
+    expect((await db.collection(PENDING_EVIDENCE_RESOLUTION_COLLECTION).doc('pe_late').get()).data())
+      .toMatchObject({ outcome: 'confirmed_commit_already_owned' });
   });
 
   it('RED: a GitHub row of the same evidence class refuses by name — the forge arm confirms only GitLab and Bitbucket', async () => {
@@ -345,7 +363,7 @@ describe('RED: nothing but a provider confirmation releases a held commit', () =
 });
 
 describe('a METERED held act promotes through the same promoter', () => {
-  it('confirmed: claims nothing new (it owns its slot), removes the hold, records once', async () => {
+  it('confirmed: takes the free commit slot, removes the hold, records once', async () => {
     const db = createFakeFirestore();
     await db.collection('agent_wallets').doc(`w_${ACTOR}`).set({
       id: `w_${ACTOR}`, agent_id: ACTOR, address: AGENT_ADDRESS, status: 'active',
@@ -378,5 +396,137 @@ describe('a METERED held act promotes through the same promoter', () => {
 
     const replay = await applyPendingEvidenceVerdictToHeldAct(asDb(db), row, verdict, { nowMs: NOW + 1 }, 'sha256:x');
     expect(replay).toBe('already_resolved');
+  });
+});
+
+/** A metered held act exactly as the meter keeps one (held record + act key), from a seeded row. */
+async function seedHeldAct(db: FakeFirestore, peId: string): Promise<HeldPendingEvidenceRow> {
+  await db.collection('agent_wallets').doc(`w_${ACTOR}`).set({
+    id: `w_${ACTOR}`, agent_id: ACTOR, address: AGENT_ADDRESS, status: 'active',
+  });
+  const { row } = await seedHeldRow(db, peId);
+  const live = await rowOf(db, peId);
+  await db.collection('pe_history').doc(peId).delete();
+  const key = {
+    schema: 'provian.meter-act-key.v1', relay_pe_id: peId, client_pe_id: `client_${peId}`,
+    pe_hash: 'b'.repeat(64), prev_hash: 'a'.repeat(64), device_id: `relay:${ACTOR}`, batch_hash: 'c'.repeat(64),
+    actor_id: ACTOR, timestamp: row.timestamp, action_type: row.actionType, row: { ...live, peHash: 'e'.repeat(64),
+      inputSummary: null, outputSummary: null },
+    legs: null, unit: 'none', held_reason: 'pending_evidence',
+    side: { statsBump: null, delegation: null, corroborateIncumbentPeId: null, outputDigestsIndexed: false, effect: {} },
+    created_at_ms: 1, expire_at: null,
+  };
+  db.store.set(`${METER_HELD_ACTS_COLLECTION}/${peId}`, { relay_pe_id: peId, held_reason: 'pending_evidence', key, created_at_ms: 1 });
+  db.store.set(`${METER_ACT_KEYS_COLLECTION}/${peId}`, { ...key });
+  return row;
+}
+
+/** An eligible device witness (compute base) of the same commit, owning the commit slot. */
+async function seedDeviceIncumbent(db: FakeFirestore, peId: string): Promise<void> {
+  const snapshot = snapshotFor({ peId, actionType: 'coding_session', evidenceState: 'verified' });
+  expect(snapshot.mintDisposition).toBe('eligible');
+  expect(snapshot.recordTimeFactors.baseActionWeightBps)
+    .toBeLessThan(snapshotFor({ peId: 'x' }).recordTimeFactors.baseActionWeightBps);
+  const claim = await prepareCommitMintClaim(asDb(db), ACTOR, SHA, peId, NOW - 120_000);
+  await db.collection(claim.claim_collection).doc(claim.evidence.claim.claim_id).set({ ...claim.evidence.claim });
+  const evidence = canonicalMintOnceClaimEvidence([claim.evidence]);
+  await db.collection('pe_history').doc(peId).set({
+    peId, userId: ACTOR, actionType: 'coding_session', timestamp: NOW - 120_000,
+    mint_status: 'eligible', mint_disposition: 'eligible', economic_snapshot: snapshot,
+    economic_snapshot_hash: hashRecordEconomicSnapshot(snapshot), record_points_atomic: snapshot.recordPointsAtomic,
+    estimated_pvt_atomic: snapshot.recordPointsAtomic, commit_sha: SHA, corroboration_status: 'none',
+    mint_once_claim_evidence: evidence, mint_once_claim_evidence_hash: hashMintOnceClaimEvidence(evidence),
+  });
+}
+
+describe('a confirmed commit resolves the slot as an intake-time confirmed delivery would (metered held act)', () => {
+  it('RED: takeover of an eligible, unregistered device incumbent: slot re-owned, incumbent demoted, lift carried', async () => {
+    const db = createFakeFirestore();
+    await seedDeviceIncumbent(db, 'pe_device');
+    const row = await seedHeldAct(db, 'pe_meter');
+    await seedRecord(db, 'pe_meter');
+    const { deps } = depsWith(db, [CONFIRMED]);
+
+    const verdict = await judgePendingEvidenceRow(deps, row, { nowMs: NOW });
+    expect(verdict.outcome).toBe('promoted');
+    expect(verdict.forgePromotion?.claim.commit_takeover?.incumbent_pe_id).toBe('pe_device');
+    expect(await applyPendingEvidenceVerdictToHeldAct(asDb(db), row, verdict, { nowMs: NOW }, 'sha256:x')).toBe('promoted');
+
+    const slot = await prepareCommitMintClaim(asDb(db), ACTOR, SHA, 'pe_probe', NOW);
+    expect(slot.evidence.claim.owner_pe_id).toBe('pe_meter');
+    expect((await rowOf(db, 'pe_device')).mint_status).toBe('corroborated_duplicate');
+    const promoted = db.store.get(`${METER_ACT_KEYS_COLLECTION}/pe_meter`) as { row: Record<string, unknown> };
+    expect(promoted.row).toMatchObject({
+      mint_status: 'eligible', commit_sha: SHA,
+      corroboration_status: 'service_grant_attested', corroboration_source: 'pe_device',
+      corroboration_received_at: row.timestamp,
+    });
+    expect(promoted.row.economic_snapshot_hash).toBe(row.economic_snapshot_hash);
+  });
+
+  it('a takeover whose release did not land is resumed with the same corroboration', async () => {
+    const db = createFakeFirestore();
+    const row = await seedHeldAct(db, 'pe_meter');
+    // The first transaction committed: the slot is this act's, the incumbent demoted, the record remembers.
+    const own = await prepareCommitMintClaim(asDb(db), ACTOR, SHA, 'pe_meter', NOW - 1);
+    await db.collection(own.claim_collection).doc(own.evidence.claim.claim_id).set({ ...own.evidence.claim });
+    await seedRecord(db, 'pe_meter', { took_over_pe_id: 'pe_device', took_over_received_at_ms: NOW - 5 });
+    const { deps } = depsWith(db, [CONFIRMED]);
+    const verdict = await judgePendingEvidenceRow(deps, row, { nowMs: NOW });
+    expect(verdict.forgePromotion?.resumedTakeover).toEqual({ incumbentPeId: 'pe_device', receivedAtMs: NOW - 5 });
+    expect(await applyPendingEvidenceVerdictToHeldAct(asDb(db), row, verdict, { nowMs: NOW }, 'sha256:x')).toBe('promoted');
+    const promoted = db.store.get(`${METER_ACT_KEYS_COLLECTION}/pe_meter`) as { row: Record<string, unknown> };
+    expect(promoted.row).toMatchObject({ mint_status: 'eligible', corroboration_source: 'pe_device', corroboration_received_at: NOW - 5 });
+  });
+
+  it('RED: a device incumbent that registered keeps the slot; the act corroborates it and stays non-minting, once', async () => {
+    const db = createFakeFirestore();
+    await seedDeviceIncumbent(db, 'pe_device');
+    await db.collection(CLAIM_LEDGER_COLLECTION).doc(claimKeyOf('pe_device', 'sole')).set({ registered: true });
+    const row = await seedHeldAct(db, 'pe_meter');
+    await seedRecord(db, 'pe_meter');
+    const { deps } = depsWith(db, [CONFIRMED]);
+    const verdict = await judgePendingEvidenceRow(deps, row, { nowMs: NOW });
+    expect(verdict.outcome).toBe('confirmed_corroborates_incumbent');
+    expect(await applyPendingEvidenceVerdictToHeldAct(asDb(db), row, verdict, { nowMs: NOW }, 'sha256:x'))
+      .toBe('confirmed_corroborates_incumbent');
+    expect((await rowOf(db, 'pe_device')).mint_status).toBe('eligible');
+    expect((await rowOf(db, 'pe_device')).corroboration_status).toBe('service_grant_attested');
+    expect(db.store.get(`${METER_HELD_ACTS_COLLECTION}/pe_meter`)).toBeDefined();
+    expect(await applyPendingEvidenceVerdictToHeldAct(asDb(db), row, verdict, { nowMs: NOW + 1 }, 'sha256:x'))
+      .toBe('already_resolved');
+  });
+});
+
+describe('a confirmed commit always sends its corroboration signal', () => {
+  it('RED: the signal is recorded as due before the outcome is applied, sent after; never for an unconfirmed commit', async () => {
+    const db = createFakeFirestore();
+    await seedHeldRow(db, 'pe_sig');
+    await seedRecord(db, 'pe_sig');
+    await seedHeldRow(db, 'pe_nosig');
+    await seedRecord(db, 'pe_nosig');
+    const order: string[] = [];
+    const answers: Record<string, ForgeConfirmation> = {
+      pe_sig: CONFIRMED,
+      pe_nosig: { status: 'access_required', reason: 'repository_http_404' },
+    };
+    const { deps } = depsWith(db, []);
+    const wired: PendingEvidenceResolverDeps = {
+      ...deps,
+      forgeCommitConfirmer: {
+        read: deps.forgeCommitConfirmer!.read,
+        confirm: async (record) => answers[record.pe_id as string],
+        markSignalPending: async (record) => {
+          order.push(`mark:${record.pe_id}:${(await rowOf(db, record.pe_id as string)).mint_status}`);
+        },
+        emitCorroborations: async (record) => {
+          order.push(`emit:${record.pe_id}:${(await rowOf(db, record.pe_id as string)).mint_status}`);
+        },
+      },
+    };
+    const result = await sweepPendingEvidence(wired, { nowMs: NOW });
+    expect(result.promoted).toBe(1);
+    expect(result.awaiting_provider_read_access).toBe(1);
+    expect(order).toEqual(['mark:pe_sig:pending_evidence', 'emit:pe_sig:eligible']);
   });
 });

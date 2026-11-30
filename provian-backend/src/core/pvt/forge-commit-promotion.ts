@@ -1,4 +1,3 @@
-import { privateRetentionCollection } from '../provenance/private-retention';
 /**
  * THE SANCTIONED PROMOTER for provider-confirmed forge commits: the one module
  * that flips a held GitLab or Bitbucket commit PE (`service:gitlab_push`,
@@ -21,15 +20,33 @@ import { privateRetentionCollection } from '../provenance/private-retention';
  * promoter only when it is named in `SANCTIONED_PENDING_EVIDENCE_PROMOTERS`.
  * This module is that name for the provider-confirmed forge commit.
  *
+ * ── THE COMMIT SLOT ──────────────────────────────────────────────────────────
+ * An unconfirmed forge commit is not a witness yet: the held row took, reserved
+ * and blocked no (economic actor, commit) mint-once slot, and it never
+ * corroborated or demoted another PE. On confirmation the resolver resolves the
+ * slot exactly as an intake-time confirmed delivery would have, with the real
+ * cross-witness rules (`commit-takeover.ts`):
+ * - the slot is free (or this row's own) → plain promotion, taking the slot;
+ * - another PE holds it and this witness out-weighs it while it is still
+ *   eligible and unregistered → TAKEOVER: this row takes the slot and mints,
+ *   the incumbent is demoted (its meter claims trimmed or voided), and this row
+ *   carries the cross-witness corroboration, as a taker sealed at intake does;
+ * - another PE holds it and wins (a lower-base witness, or one too late to take
+ *   the slot) → this row stays non-minting and corroborates the incumbent
+ *   (`applyForgeCommitIncumbentCorroboration`);
+ * - otherwise the commit already minted through another witness.
+ *
  * ── WHAT ONE PROMOTION COMMITS ───────────────────────────────────────────────
  * 1. re-reads the held row: still `pending_evidence`, sealed snapshot hash
  * unmoved (a moved row is refused, nothing written);
- * 2. holds the `commit` mint-once slot for (economic actor, commit) through
- * the same crash-safe `inspectPreparedMintOnceClaimInTransaction` every
- * record-time claim uses. A held row reserved that slot when it sealed, so
- * this normally re-confirms its own ownership; a slot another PE owns is
- * refused by name (`refused_canonical_event_already_minted`);
- * 3. records the owner evidence on the row when it is not already there;
+ * 2. holds the `commit` mint-once slot for (economic actor, commit): a plain
+ * owner plan through the same crash-safe `inspectPreparedMintOnceClaimInTransaction`
+ * every record-time claim uses, a takeover plan through
+ * `inspectPreparedCommitTakeoverInTransaction` (claim still the incumbent's,
+ * incumbent still eligible, no settlement leg registered). A slot that moved is
+ * refused by name (`refused_canonical_event_already_minted`) and re-judged;
+ * 3. records the owner evidence on the row when it is not already there, and
+ * the row's commit, so later witnesses find it as they find an intake-confirmed one;
  * 4. flips the MUTABLE disposition fields to eligible beside an immutable
  * `economic_eligibility_projection` the kernel validates on every settlement
  * read (`pending_evidence -> eligible` in mode (b), one `evidence` item
@@ -37,10 +54,12 @@ import { privateRetentionCollection } from '../provenance/private-retention';
  * 5. applies the aggregate delta of the status flip in the same transaction.
  * The sealed `economic_snapshot` is never touched: the row releases at exactly
  * the value it sealed with. Provider confirmation is evidence, not a
- * corroboration, so no corroboration lift is stamped.
+ * corroboration; only a takeover stamps the cross-witness corroboration, which
+ * the second witness of the commit supplies.
  */
 
 import type admin from 'firebase-admin';
+import { privateRetentionCollection } from '../provenance/private-retention';
 import type { EligibilityProjection } from './policy/monetary-accounting';
 import {
   MintOnceClaimRaceError,
@@ -56,6 +75,17 @@ import { EconomicAggregateWriter } from './policy/economic-aggregate';
 import stableStringify from 'json-stable-stringify';
 import type { HeldActDoc } from '../meter/held-acts';
 import { METER_HELD_ACTS_COLLECTION } from '../meter/meter-store';
+import { prepareMeterIncumbentDemotion } from '../meter/demote-meter-incumbents';
+import { readActRow } from '../meter/act-row-store';
+import {
+  COMMIT_CROSS_WITNESS_CORROBORATION_STATUS,
+  applyCommitTakeoverDecision,
+  demotedIncumbentRow,
+  inspectPreparedCommitTakeoverInTransaction,
+  recordIncumbentCommitCorroboration,
+  type CommitTakeoverDecision,
+} from './commit-takeover';
+import { FORGE_COMMIT_CONFIRMATIONS_COLLECTION } from '../witnesses/forge-commit-confirmation';
 
 /** The `mint_status` the settlement inlet selects on. */
 const RELAY_STATUS_READY = 'eligible';
@@ -69,8 +99,25 @@ export interface ForgeCommitPromotionFacts {
   readonly commitSha: string;
   /** When the provider answered. */
   readonly confirmedAtMs: number;
-  /** The prepared `commit` mint-once claim for (economic actor, commit), relation `owner`. */
+  /**
+   * The prepared `commit` mint-once claim for (economic actor, commit), relation
+   * `owner`: a plain owner plan, or a takeover plan (`commit_takeover`) that
+   * re-owns an incumbent's claim and demotes it.
+   */
   readonly claim: PreparedMintOnceClaim;
+  /**
+   * A held act's takeover whose first transaction (slot taken, incumbent demoted)
+   * committed but whose release did not: the slot is already this row's, and the
+   * release carries the cross-witness corroboration the takeover earned.
+   */
+  readonly resumedTakeover?: TakeoverCorroboration | null;
+}
+
+/** The cross-witness corroboration a takeover stamps on the taker (as an intake-time taker carries it). */
+export interface TakeoverCorroboration {
+  readonly incumbentPeId: string;
+  /** When both witnesses of the commit existed: the later of the two record times. */
+  readonly receivedAtMs: number;
 }
 
 export type ForgeCommitPromotionOutcome =
@@ -105,6 +152,7 @@ function promotionPreconditionRefusal(
 function forgeCommitPromotionPatch(
   before: Record<string, unknown>,
   input: ForgeCommitPromotionInput,
+  takeover: TakeoverCorroboration | null,
 ): Record<string, unknown> {
   const priorEvidence = canonicalMintOnceClaimEvidence(
     Array.isArray(before.mint_once_claim_evidence)
@@ -127,7 +175,60 @@ function forgeCommitPromotionPatch(
     provider_confirmed_at_ms: input.facts.confirmedAtMs,
     mint_once_claim_evidence: nextEvidence,
     mint_once_claim_evidence_hash: hashMintOnceClaimEvidence(nextEvidence),
+    // The confirmed commit is now this row's: later witnesses find it, and its
+    // registration waits the cross-witness window, as for an intake-confirmed row.
+    commit_sha: input.facts.commitSha,
+    ...(takeover !== null ? {
+      corroboration_status: COMMIT_CROSS_WITNESS_CORROBORATION_STATUS,
+      corroboration_source: takeover.incumbentPeId,
+      corroboration_received_at: takeover.receivedAtMs,
+    } : {}),
   };
+}
+
+function finiteTimestamp(row: Record<string, unknown>): number {
+  return typeof row.timestamp === 'number' && Number.isFinite(row.timestamp) ? row.timestamp : 0;
+}
+
+function takeoverCorroboration(
+  taker: Record<string, unknown>,
+  decision: CommitTakeoverDecision,
+): TakeoverCorroboration {
+  return {
+    incumbentPeId: decision.incumbentPeId,
+    receivedAtMs: Math.max(finiteTimestamp(taker), finiteTimestamp(decision.incumbentBefore)),
+  };
+}
+
+/** Read every takeover input (all reads, before any write of the caller's transaction). */
+async function prepareTakeoverInTransaction(
+  db: admin.firestore.Firestore,
+  txn: admin.firestore.Transaction,
+  input: ForgeCommitPromotionInput,
+): Promise<{ readonly decision: CommitTakeoverDecision; readonly applyDemotion: () => void }> {
+  const decision = await inspectPreparedCommitTakeoverInTransaction(db, txn, input.facts.claim);
+  const applyDemotion = await prepareMeterIncumbentDemotion(db, txn, [
+    { peId: decision.incumbentPeId, home: decision.incumbentHandle.home },
+  ], input.peId, input.nowMs);
+  return { decision, applyDemotion };
+}
+
+/** Write the takeover: re-own the claim, demote the incumbent (and its meter claims). */
+function writeTakeover(
+  db: admin.firestore.Firestore,
+  txn: admin.firestore.Transaction,
+  prepared: { readonly decision: CommitTakeoverDecision; readonly applyDemotion: () => void },
+  aggregateWriter: EconomicAggregateWriter,
+  nowMs: number,
+): void {
+  const { decision } = prepared;
+  applyCommitTakeoverDecision(db, txn, decision, nowMs);
+  txn.update(db.collection(decision.claimCollection).doc(decision.claimId), { expire_at: null });
+  prepared.applyDemotion();
+  aggregateWriter.applyMutation(
+    decision.incumbentBefore as unknown as PEHistoryDocument,
+    demotedIncumbentRow(decision, nowMs) as unknown as PEHistoryDocument,
+  );
 }
 
 function assertOwnerPlan(input: ForgeCommitPromotionInput): void {
@@ -153,20 +254,32 @@ export async function applyForgeCommitPromotionInTransaction(
   if (refusal !== null) return refusal;
 
   let claimDecision;
+  let takeover: Awaited<ReturnType<typeof prepareTakeoverInTransaction>> | null = null;
   try {
     assertOwnerPlan(input);
-    claimDecision = await inspectPreparedMintOnceClaimInTransaction(db, txn, input.facts.claim);
+    if (input.facts.claim.commit_takeover !== undefined) {
+      takeover = await prepareTakeoverInTransaction(db, txn, input);
+    } else {
+      claimDecision = await inspectPreparedMintOnceClaimInTransaction(db, txn, input.facts.claim);
+    }
   } catch (error) {
     if (error instanceof MintOnceClaimRaceError) return 'refused_canonical_event_already_minted';
     throw error;
   }
 
-  const patch = forgeCommitPromotionPatch(before, input);
+  const corroboration = takeover !== null
+    ? takeoverCorroboration(before, takeover.decision)
+    : input.facts.resumedTakeover ?? null;
+  const patch = forgeCommitPromotionPatch(before, input, corroboration);
   const after: Record<string, unknown> = { ...before, ...patch };
   const aggregateWriter = new EconomicAggregateWriter(db, txn, input.nowMs);
-  await aggregateWriter.load(EconomicAggregateWriter.identitiesOf(before, after));
+  await aggregateWriter.load([
+    ...EconomicAggregateWriter.identitiesOf(before, after),
+    ...(takeover !== null ? EconomicAggregateWriter.identitiesOf(takeover.decision.incumbentBefore) : []),
+  ]);
 
-  applyMintOnceClaimDecision(db, txn, claimDecision);
+  if (takeover !== null) writeTakeover(db, txn, takeover, aggregateWriter, input.nowMs);
+  else if (claimDecision !== undefined) applyMintOnceClaimDecision(db, txn, claimDecision);
   txn.update(historyRef, patch);
   aggregateWriter.applyMutation(
     before as unknown as PEHistoryDocument,
@@ -190,7 +303,7 @@ export async function applyForgeCommitPromotionToHeldAct(
 ): Promise<ForgeCommitPromotionOutcome> {
   const heldRef = privateRetentionCollection(db, METER_HELD_ACTS_COLLECTION).doc(input.peId);
   type Claimed =
-    | { readonly row: Record<string, unknown> }
+    | { readonly row: Record<string, unknown>; readonly corroboration: TakeoverCorroboration | null }
     | { readonly refusal: 'refused_not_pending' | 'refused_snapshot_unbound' };
   let claimed: Claimed;
   try {
@@ -203,9 +316,25 @@ export async function applyForgeCommitPromotionToHeldAct(
       }
       const refusal = promotionPreconditionRefusal(row, input);
       if (refusal !== null) return { refusal };
+      if (input.facts.claim.commit_takeover !== undefined) {
+        // The slot is taken and the incumbent demoted here; the release follows. Should the
+        // release not land, the confirmation record remembers the takeover, so the next pass
+        // (finding the slot this row's own) releases it with the same corroboration.
+        const takeover = await prepareTakeoverInTransaction(db, txn, input);
+        const corroboration = takeoverCorroboration(row, takeover.decision);
+        const aggregateWriter = new EconomicAggregateWriter(db, txn, input.nowMs);
+        await aggregateWriter.load(EconomicAggregateWriter.identitiesOf(takeover.decision.incumbentBefore));
+        writeTakeover(db, txn, takeover, aggregateWriter, input.nowMs);
+        txn.set(db.collection(FORGE_COMMIT_CONFIRMATIONS_COLLECTION).doc(input.peId), {
+          took_over_pe_id: corroboration.incumbentPeId,
+          took_over_received_at_ms: corroboration.receivedAtMs,
+        }, { merge: true });
+        aggregateWriter.commit();
+        return { row, corroboration };
+      }
       const decision = await inspectPreparedMintOnceClaimInTransaction(db, txn, input.facts.claim);
       applyMintOnceClaimDecision(db, txn, decision);
-      return { row };
+      return { row, corroboration: input.facts.resumedTakeover ?? null };
     });
   } catch (error) {
     if (error instanceof MintOnceClaimRaceError) return 'refused_canonical_event_already_minted';
@@ -213,7 +342,7 @@ export async function applyForgeCommitPromotionToHeldAct(
   }
   if ('refusal' in claimed) return claimed.refusal;
 
-  const patch = forgeCommitPromotionPatch(claimed.row, input);
+  const patch = forgeCommitPromotionPatch(claimed.row, input, claimed.corroboration);
   const evidenceBuiltOn = stableStringify(claimed.row.mint_once_claim_evidence ?? null);
   const { resolveHeldAct } = await import('../meter/held-acts');
   const result = await resolveHeldAct(db, input.peId, patch, {
@@ -232,4 +361,24 @@ export async function applyForgeCommitPromotionToHeldAct(
     default:
       return 'refused_not_pending';
   }
+}
+
+/**
+ * The confirmed commit's slot belongs to another witness that wins it (a
+ * lower-base witness, or this one arrived too late to take it over): this row
+ * stays non-minting and corroborates the incumbent, as an intake-time confirmed
+ * delivery would have. The real cross-witness write (`commit-takeover.ts`):
+ * first observation wins, best-effort, never a gate.
+ */
+export async function applyForgeCommitIncumbentCorroboration(
+  db: admin.firestore.Firestore,
+  input: { readonly heldPeId: string; readonly heldTimestampMs: number; readonly incumbentPeId: string },
+): Promise<void> {
+  const incumbent = await readActRow(db, input.incumbentPeId);
+  const incumbentTs = incumbent?.row !== undefined ? finiteTimestamp(incumbent.row) : 0;
+  await recordIncumbentCommitCorroboration(db, {
+    incumbentPeId: input.incumbentPeId,
+    corroboratingPeId: input.heldPeId,
+    nowMs: Math.max(input.heldTimestampMs, incumbentTs),
+  });
 }

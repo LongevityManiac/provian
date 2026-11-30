@@ -41,16 +41,13 @@ import type { BatchOriginEdges } from '../pvt/origin-pricing-inputs';
 import type { BatchPricingCounters } from './batch-pricing-counters';
 import type { BatchOccurrences } from './batch-occurrences';
 import type { SettlementDb } from '../pvt/settlement/durable-settlement-store';
-import { MintOnceClaimRaceError } from '../pvt/mint-once-claim';
-import { actClaimsUncommitted, actTopupsUncommitted, resolveActBaseClaims, resolveActTopupClaims } from './act-claims';
-import { withoutAct, type MeterActLeg } from './meter-claims';
-import { prepareDemotedMeterRetention } from './retire-demoted-meter-keys';
+import { type MeterActLeg } from './meter-claims';
+import { prepareMeterIncumbentDemotion } from './demote-meter-incumbents';
 import { slimActRow, outputTrustKey, type MeterActFacts, type MeterActKeyDoc } from './meter-act-key';
 import {
   expireAt,
   METER_ACT_KEYS_COLLECTION,
   METER_KEY_LIFETIME_MS,
-  type MeterPendingClaim,
 } from './meter-store';
 
 /** Mint statuses that wait for something and are kept as held acts. */
@@ -357,68 +354,10 @@ export async function sealMeterAct(
     // it must still be `pending` (a claim taken into a payout, registered or settled is committed
     // to mint, and the legacy ledger probe in `inspectPrepared…` cannot see a meter claim) — or
     // the takeover is a race the accrual retries into a corroboration of the incumbent.
-    const demoted = [
+    const applyIncumbentDemotion = await prepareMeterIncumbentDemotion(db, txn, [
       ...takeoverDecisions.map((d) => ({ peId: d.incumbentPeId, home: d.incumbentHandle.home })),
       ...completionTakeoverDecisions.map((d) => ({ peId: d.incumbentPeId, home: d.incumbentHandle.home })),
-    ].filter((d) => d.home === 'meter');
-    const incumbentKeySnaps = await Promise.all(demoted.map((d) => txn.get(privateRetentionCollection(db, METER_ACT_KEYS_COLLECTION).doc(d.peId))));
-    const incumbentLegs = (await Promise.all(incumbentKeySnaps.map((snap) => (snap.exists
-      ? resolveActBaseClaims(db, (ref) => txn.get(ref), snap.data() as MeterActKeyDoc)
-      : Promise.resolve([]))))).flat();
-    // The incumbent's corroboration top-ups are its earnings too: one a run has taken is as
-    // committed as a taken base claim (the takeover would mint the taker's base on top of the
-    // incumbent's lift); one still pending leaves with the demotion.
-    const incumbentTopups = (await Promise.all(incumbentKeySnaps.map((snap, i) => (snap.exists
-      ? resolveActTopupClaims(db, (ref) => txn.get(ref), snap.data() as MeterActKeyDoc)
-        .then((topups) => topups.map((t) => ({ ...t, peId: demoted[i].peId })))
-      : Promise.resolve([]))))).flat();
-    if (!actClaimsUncommitted(incumbentLegs) || !actTopupsUncommitted(incumbentTopups)) throw new MintOnceClaimRaceError();
-
-    const deferredWrites: (() => unknown)[] = [];
-    const claimOverrides = new Map<string, MeterPendingClaim>();
-    // Each claim once (an incumbent's legs never share a claim; two incumbents of one batch can).
-    const patched = new Map<string, { ref: FirebaseFirestore.DocumentReference; claim: MeterPendingClaim }>();
-    for (const leg of incumbentLegs) {
-      if (leg.claim === null) continue;
-      const prior = patched.get(leg.ref.path);
-      patched.set(leg.ref.path, { ref: leg.ref, claim: prior?.claim ?? leg.claim });
-    }
-    for (const entry of patched.values()) {
-      const ref = entry.ref;
-      let claim = entry.claim;
-      // Defense in depth behind the guard above: a claim that has left `pending` is committed to
-      // mint and is never trimmed or voided here.
-      if (claim.state !== 'pending') throw new MintOnceClaimRaceError();
-      for (const d of demoted) {
-        if (!claim.acts.some((a) => a.relay_pe_id === d.peId)) continue;
-        if (claim.unit === 'act') {
-          claim = { ...claim, state: 'void' };
-          continue;
-        }
-        const trim = withoutAct(claim, d.peId, nowMs);
-        if (trim !== null) claim = { ...claim, ...trim } as MeterPendingClaim;
-      }
-      claimOverrides.set(ref.id, claim);
-      if (claim.state === 'void') {
-        // As before the fold: a voided claim names the witness that took its act over.
-        deferredWrites.push(() => txn.update(ref, { state: 'void', voided_by: relayPeId, voided_at_ms: nowMs }));
-      } else if (claim !== entry.claim) {
-        deferredWrites.push(() => txn.update(ref, {
-          acts: claim.acts,
-          record_points_atomic: claim.record_points_atomic,
-          ready_at_ms: claim.ready_at_ms,
-          integrity_sha256: claim.integrity_sha256,
-        }));
-      }
-    }
-    // A pending top-up of a demoted incumbent is voided with it (as a bug demotion voids it).
-    for (const topup of incumbentTopups) {
-      if (topup.claim === null || topup.claim.state === 'void') continue;
-      if (topup.claim.state !== 'pending') throw new MintOnceClaimRaceError();
-      const voided = withoutAct(topup.claim, topup.peId, nowMs);
-      if (voided !== null) { claimOverrides.set(topup.ref.id, { ...topup.claim, ...voided }); deferredWrites.push(() => txn.update(topup.ref, voided)); }
-    }
-    const retireDemoted = await prepareDemotedMeterRetention(db, txn, incumbentKeySnaps, claimOverrides, nowMs);
+    ], relayPeId, nowMs);
     // The demotion's aggregate delta lands with the demotion (M5). The taker's own
     // contribution is applied once per batch by the batch commit.
     const aggregateWriter = new EconomicAggregateWriter(db, txn, pendingPolicyNow);
@@ -449,8 +388,7 @@ export async function sealMeterAct(
         demotedCompletionIncumbentRow(decision, writeParams.timestamp) as unknown as PEHistoryDocument,
       );
     }
-    for (const write of deferredWrites) write();
-    retireDemoted();
+    applyIncumbentDemotion();
     aggregateWriter.commit();
   });
 

@@ -129,8 +129,8 @@ export function makeWitnessFakeDeps(): {
           docs.delete(id);
         },
       }),
-      where: (path: string, _op: string, value: unknown) => ({
-        async get() {
+      where: (path: string, _op: string, value: unknown) => {
+        const run = async (limit: number) => {
           const out: WitnessDocSnap[] = [];
           for (const [id, v] of docs) {
             let cur: unknown = v;
@@ -138,11 +138,15 @@ export function makeWitnessFakeDeps(): {
               if (isMap(cur) && seg in cur) cur = cur[seg];
               else { cur = undefined; break; }
             }
-            if (cur === value) out.push({ exists: true, id, data: () => v });
+            if (cur === value && out.length < limit) out.push({ exists: true, id, data: () => v });
           }
           return { empty: out.length === 0, docs: out };
-        },
-      }),
+        };
+        return {
+          get: () => run(Number.POSITIVE_INFINITY),
+          limit: (n: number) => ({ get: () => run(n) }),
+        };
+      },
     };
   }
 

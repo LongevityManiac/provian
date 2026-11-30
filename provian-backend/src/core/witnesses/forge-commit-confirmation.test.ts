@@ -21,7 +21,12 @@
  *    about;
  *  - a replay of a recorded delivery under a fresh delivery id records nothing;
  *  - the token appears in no response body and no console line;
- *  - a token sealed to one path never opens for another.
+ *  - a token sealed to one path never opens for another;
+ *  - an unconfirmed delivery claims no commit (its PE is found by no cross-witness
+ *    lookup) and corroborates nothing until the provider confirms it;
+ *  - a confirmed commit's signal is never dropped: a delivery that recorded no
+ *    PE keeps a corroboration-only record the sweep sends once confirmed, and a
+ *    signal recorded as due survives a crash before it went out.
  */
 
 import crypto from 'crypto';
@@ -39,6 +44,13 @@ import { handleBitbucketWebhook } from './bitbucket-webhook';
 import { createServiceInstall } from './service-installs';
 import { setInstallReadToken } from './forge-read-access';
 import { makeWitnessFakeDeps } from './__test-helpers__/witness-fake-deps';
+import { makeMeterActKeyDoc } from '../../__test-helpers__/pe-doc-fixtures';
+import {
+  emitConfirmedForgeCorroborations,
+  markForgeSignalPending,
+  sweepForgeCorroborationRecords,
+} from './forge-commit-corroboration';
+import type { ForgeCommitConfirmationRecord } from './forge-commit-confirmation';
 import { computeRecordSnapshot } from '../pvt/policy/monetary-accounting';
 import { materializeProposedMonetaryPolicy } from '../pvt/policy/runtime-monetary-policy';
 
@@ -484,6 +496,12 @@ describe('Bitbucket receiver: mints only after Bitbucket confirms the commit', (
     expect(confirmationRecord(r, String(res.body.pe_id))).toMatchObject({
       provider: 'bitbucket', installation_id: BB_UUID_NORM, commit_sha: INVENTED, held_reason: 'not_found',
     });
+    // Not a witness until confirmed: the accrual claims no commit.
+    expect(r.accruals[0].commitSha).toBeNull();
+    expect(r.accruals[0].economicCanonicalEventId).toBe(INVENTED);
+    expect(confirmationRecord(r, String(res.body.pe_id))).toMatchObject({
+      delivery_id: 'b1', corroboration_owner_id: 'agent_1', corroboration_state: 'pending', sweep_state: null,
+    });
   });
 
   it('RED: a private repository without a token is held; a replay under a fresh id records nothing', async () => {
@@ -498,5 +516,126 @@ describe('Bitbucket receiver: mints only after Bitbucket confirms the commit', (
     const replay = await deliverBb(r, secret, body, 'b2-fresh');
     expect(replay.body).toEqual({ idempotent: true, reason: 'commit_event_already_recorded' });
     expect(r.accruals).toHaveLength(1);
+  });
+});
+
+// =============================================================================
+// An unconfirmed delivery is not a witness; its corroboration signal waits for
+// the confirmation and is never dropped
+// =============================================================================
+
+describe('an unconfirmed commit is not a witness, and its signal is sent once it is confirmed', () => {
+  /** A prior PE carrying the commit for `owner`, as the meter keeps it (its act key). */
+  function priorAct(r: Rig, owner: string, sha = GL_SHA): void {
+    if (!r.store.has('meter_act_keys_v1')) r.store.set('meter_act_keys_v1', new Map());
+    r.store.get('meter_act_keys_v1')!.set('pe_prior_dev', makeMeterActKeyDoc({
+      peId: 'pe_prior_dev', actorId: owner, peHash: 'priorhash', commitSha: sha,
+    }));
+  }
+  function priorRow(r: Rig): Record<string, unknown> {
+    return (r.store.get('meter_act_keys_v1')!.get('pe_prior_dev') as { row: Record<string, unknown> }).row;
+  }
+  function pushBy(sha: string, email: string): string {
+    return JSON.stringify({
+      object_kind: 'push', after: sha, ref: 'refs/heads/main',
+      project: { id: 100, path_with_namespace: 'group/project' },
+      commits: [{ id: sha, added: ['x.ts'], removed: [], modified: [], author: { email } }],
+    });
+  }
+  function confirmer(r: Rig) {
+    return (record: ForgeCommitConfirmationRecord) => forgeConfirmation.confirmHeldForgeCommit(r.deps.db, record, r.provider.fetch);
+  }
+
+  it('RED: a held delivery claims no commit and its PE carries none; a confirmed one claims it', async () => {
+    const r = rig();
+    const secret = await gitlabInstall(r);
+    r.provider.glPrivate = true;
+    r.provider.token = READ_TOKEN;
+    const held = await deliverGl(r, secret, glPush(GL_SHA), 'd1');
+    expect(held.body.provider_confirmation).toBe('pending');
+    expect(r.accruals[0].commitSha).toBeNull();
+    expect(r.accruals[0].economicCanonicalEventId).toBe(GL_SHA);
+    // The act the meter keeps for it names no commit, so no cross-witness lookup finds it.
+    const heldKey = r.store.get('meter_act_keys_v1')!.get(String(held.body.pe_id)) as { row: Record<string, unknown> };
+    expect(heldKey.row.commit_sha ?? null).toBeNull();
+    expect(await forgeConfirmation.readForgeCommitConfirmation(r.deps.db, String(held.body.pe_id))).toMatchObject({
+      pe_id: held.body.pe_id, delivery_id: 'd1', corroboration_owner_id: 'agent_1',
+      corroboration_state: 'pending', sweep_state: null,
+    });
+
+    r.provider.glPrivate = false;
+    const confirmed = await deliverGl(r, secret, glPush(GL_PARENT), 'd2');
+    expect(confirmed.body.provider_confirmation).toBe('confirmed');
+    expect(r.accruals[1].commitSha).toBe(GL_PARENT);
+  });
+
+  it('RED: a held delivery does not corroborate the prior PE; once confirmed (after a crash), the signal still goes out once', async () => {
+    const r = rig();
+    const secret = await gitlabInstall(r);
+    priorAct(r, 'agent_1');
+    r.provider.glPrivate = true;
+    r.provider.token = READ_TOKEN;
+    const held = await deliverGl(r, secret, glPush(GL_SHA), 'd1');
+    expect(held.body.provider_confirmation).toBe('pending');
+    expect(priorRow(r).corroboration_status ?? 'none').toBe('none');
+
+    // The resolver confirms and records the signal as due, then crashes before sending it.
+    r.provider.glPrivate = false;
+    const record = (await forgeConfirmation.readForgeCommitConfirmation(r.deps.db, String(held.body.pe_id)))!;
+    expect((await confirmer(r)(record)).status).toBe('confirmed');
+    await markForgeSignalPending(r.deps.db, record);
+    expect(priorRow(r).corroboration_status ?? 'none').toBe('none');
+
+    // The sweep sends it.
+    const swept = await sweepForgeCorroborationRecords(r.deps, { confirm: confirmer(r) });
+    expect(swept.emitted).toBe(1);
+    expect(priorRow(r).corroboration_status).toBe('service_grant_attested');
+    const after = (await forgeConfirmation.readForgeCommitConfirmation(r.deps.db, String(held.body.pe_id)))!;
+    expect(after).toMatchObject({ corroboration_state: 'emitted', sweep_state: null });
+    // Once: neither the sweep nor a replayed emit sends it again.
+    expect((await sweepForgeCorroborationRecords(r.deps, { confirm: confirmer(r) })).scanned).toBe(0);
+    expect(await emitConfirmedForgeCorroborations(r.deps, after)).toBe(0);
+  });
+
+  it('RED: a delivery with no mapped author still keeps the signal; the sweep sends it once the commit is confirmed', async () => {
+    const r = rig();
+    const secret = await gitlabInstall(r);
+    // Unattributed: the owner the delivery names is the install's wallet.
+    priorAct(r, 'owner_wallet');
+    r.provider.glPrivate = true;
+    r.provider.token = READ_TOKEN;
+    const res = await deliverGl(r, secret, pushBy(GL_SHA, 'stranger@example.com'), 'd1');
+    expect(res.body).toEqual({ dropped: true, reason: 'unmapped_author' });
+    expect(priorRow(r).corroboration_status ?? 'none').toBe('none');
+    const records = [...(r.store.get(FORGE_COMMIT_CONFIRMATIONS_COLLECTION)?.values() ?? [])];
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({
+      pe_id: null, commit_sha: GL_SHA, delivery_id: 'd1', corroboration_owner_id: 'owner_wallet',
+      corroboration_state: 'pending', sweep_state: 'corroboration_only_pending',
+    });
+
+    // Still private: nothing is sent and the record waits.
+    const waiting = await sweepForgeCorroborationRecords(r.deps, { confirm: confirmer(r) });
+    expect(waiting).toMatchObject({ scanned: 1, emitted: 0, still_pending: 1 });
+    expect(priorRow(r).corroboration_status ?? 'none').toBe('none');
+
+    r.provider.glPrivate = false;
+    const sent = await sweepForgeCorroborationRecords(r.deps, { confirm: confirmer(r) });
+    expect(sent.emitted).toBe(1);
+    expect(priorRow(r).corroboration_status).toBe('service_grant_attested');
+    expect((await sweepForgeCorroborationRecords(r.deps, { confirm: confirmer(r) })).scanned).toBe(0);
+  });
+
+  it('RED: a corroboration-only record whose commit the provider refutes sends nothing, for good', async () => {
+    const r = rig();
+    const secret = await gitlabInstall(r);
+    priorAct(r, 'owner_wallet', INVENTED);
+    r.provider.outage = true;
+    await deliverGl(r, secret, pushBy(INVENTED, 'stranger@example.com'), 'd1');
+    r.provider.outage = false;
+    const swept = await sweepForgeCorroborationRecords(r.deps, { confirm: confirmer(r) });
+    expect(swept).toMatchObject({ scanned: 1, refuted: 1, emitted: 0 });
+    expect(priorRow(r).corroboration_status ?? 'none').toBe('none');
+    expect((await sweepForgeCorroborationRecords(r.deps, { confirm: confirmer(r) })).scanned).toBe(0);
   });
 });

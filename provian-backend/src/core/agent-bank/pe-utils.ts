@@ -216,6 +216,17 @@ export interface GeneratePEParams {
    */
   observedCanonicalEventId?: string | null;
   /**
+   * An UNCONFIRMED forge commit (a GitLab/Bitbucket delivery the provider has not
+   * confirmed yet). Its `metadata.commit_sha` stays a record of what the delivery
+   * named, but the accrual receives NO commit: the PE neither takes, reserves nor
+   * blocks the (actor, commit) mint-once slot, is never found as a cross-witness of
+   * that commit, and never corroborates or demotes another PE. It still seals its
+   * canonical event through `observedCanonicalEventId`. When the provider confirms
+   * the commit later, the forge-commit promoter resolves the slot exactly as an
+   * intake-time confirmed delivery would have. Omit everywhere else.
+   */
+  commitClaimDeferred?: boolean;
+  /**
    * the canonical COMPLETION id this PE is a witness of (see
    * `core/pvt/completion-claim.ts` for the exact forms). Set ONLY by the
    * institution-completion watcher for an escrow release / resolution paid to
@@ -292,6 +303,18 @@ class ExistingDeterministicPE extends Error {
  * superset and keeps type-checking unchanged.
  */
 export type PeGenerationDeps = Pick<AgentBankDeps, 'db' | 'peBuffer' | 'recordPEAccrual'>;
+
+/**
+ * The commit the accrual claims for cross-witness mint-once: the PE's
+ * `metadata.commit_sha`, except for an unconfirmed forge commit
+ * (`commitClaimDeferred`), which claims none until its provider confirms it.
+ */
+export function accrualCommitSha(
+  metadata: Readonly<Record<string, unknown>> | undefined,
+  commitClaimDeferred: boolean | undefined,
+): string | null {
+  return typeof metadata?.commit_sha === 'string' && commitClaimDeferred !== true ? metadata.commit_sha : null;
+}
 
 /**
  * Generate and enqueue a PE with an atomically-advanced chain tip.
@@ -387,9 +410,7 @@ export async function generatePE(
   // Metadata.commit_sha forwarding for cross-witness mint-once dedup - the
   // same commit must mint once whether the observer, a GitHub webhook, or a
   // GitLab webhook witnesses it (consumed inside buildAccrualParams below).
-  const commitSha = typeof params.metadata?.commit_sha === 'string'
-    ? params.metadata.commit_sha
-    : null;
+  const commitSha = accrualCommitSha(params.metadata, params.commitClaimDeferred);
 
   // sovereign agent-work occurrence mint-once. Forwarded ONLY when this is
   // a VERIFIED sovereign-work PE (metadata.verified === true is stamped by the

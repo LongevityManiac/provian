@@ -104,13 +104,19 @@ import { privateRetentionCollection } from '../provenance/private-retention';
  * provider's own API confirms the commit exists in the repository the PE
  * names. The arm reads the held PE's confirmation record (written by the
  * webhook receiver), checks it binds to the row's actor, type and sealed
- * canonical commit, asks the provider, and on a confirmation promotes through
- * `forge-commit-promotion.ts` (claiming the row's own `commit` slot). A
- * definitive "no such commit" from a readable repository is recorded once and
- * ends the hold, non-minting, for good; a repository the relay cannot read, or
- * a provider that cannot answer, leaves the row held for the next pass. GitHub
- * rows are verified at record time by the App's own signature and are refused
- * here by name.
+ * canonical commit, and asks the provider. A held row never held the commit's
+ * mint-once slot, so on a confirmation the arm resolves that slot exactly as an
+ * intake-time confirmed delivery would have: a free slot promotes through
+ * `forge-commit-promotion.ts`; an incumbent this witness out-weighs while it is
+ * still eligible and unregistered is TAKEN OVER (promoted, incumbent demoted);
+ * an incumbent that wins keeps the mint and this row corroborates it
+ * (recorded once, non-minting); an occurrence another witness already settled
+ * is recorded once, non-minting. Every confirmation also sends the commit's
+ * corroboration signal. A definitive "no such commit" from a readable
+ * repository is recorded once and ends the hold, non-minting, for good; a
+ * repository the relay cannot read, or a provider that cannot answer, leaves
+ * the row held for the next pass. GitHub rows are verified at record time by
+ * the App's own signature and are refused here by name.
  * - `operator_policy_review`, `valid_genesis_reservation`, `none` not a
  * resolver concern; named refusal so an unexpected row is never guessed at.
  *
@@ -152,6 +158,8 @@ import {
   type ForgeCommitPromotionFacts,
 } from './forge-commit-promotion';
 import { prepareCommitMintClaim } from './commit-mint-claim';
+import { evaluateCommitWitness, prepareCommitTakeoverPlan } from './commit-takeover';
+import { applyForgeCommitIncumbentCorroboration } from './forge-commit-promotion';
 import { ClosedCrossWitnessOccurrenceError } from './mint-once-claim';
 import type {
   ForgeCommitConfirmationRecord,
@@ -278,7 +286,18 @@ export type PendingEvidenceResolutionOutcome =
   /** The provider could not answer this pass. Stays pending. */
   | 'awaiting_provider_confirmation'
   /** No confirmation record binds this row to a repository and commit. Stays pending. */
-  | 'refused_forge_confirmation_unbound';
+  | 'refused_forge_confirmation_unbound'
+  /**
+   * The provider confirmed the commit, but another witness holds its slot and
+   * wins it (a lower-base witness, or one too late to take it over): this row
+   * corroborates that winner and stays non-minting. Persisted.
+   */
+  | 'confirmed_corroborates_incumbent'
+  /**
+   * The provider confirmed the commit, and another witness of equal standing (or
+   * a closed occurrence) already owns its mint: non-minting. Persisted.
+   */
+  | 'confirmed_commit_already_owned';
 
 export interface PendingEvidenceResolutionDocument {
   readonly schema_version: 'pvt-pending-evidence-resolution/v1';
@@ -332,6 +351,8 @@ export interface PendingEvidenceResolverResult {
   readonly awaiting_provider_read_access: number;
   readonly awaiting_provider_confirmation: number;
   readonly refused_forge_confirmation_unbound: number;
+  readonly confirmed_corroborates_incumbent: number;
+  readonly confirmed_commit_already_owned: number;
   /**
    * THE HEALTH LINE — 's lesson made a field.
    *
@@ -409,6 +430,15 @@ export interface PendingEvidenceResolverDeps {
   readonly forgeCommitConfirmer?: {
     readonly read: (peId: string) => Promise<ForgeCommitConfirmationRecord | null>;
     readonly confirm: (record: ForgeCommitConfirmationRecord) => Promise<ForgeConfirmation>;
+    /**
+     * A confirmed commit's corroboration signal (Security Invariant #8: a valid
+     * signal is never dropped). `markSignalPending` records the durable intent
+     * BEFORE the row's outcome is applied, so a crash leaves it for the
+     * corroboration sweep; `emitCorroborations` sends it after. Production passes
+     * `core/witnesses/forge-commit-corroboration.ts`.
+     */
+    readonly markSignalPending?: (record: ForgeCommitConfirmationRecord) => Promise<void>;
+    readonly emitCorroborations?: (record: ForgeCommitConfirmationRecord) => Promise<void>;
   };
 }
 
@@ -548,7 +578,16 @@ export interface Verdict {
   readonly promotion?: CompletionPromotionFacts;
   /** Present ONLY on a `promoted` provider-confirmed forge commit. */
   readonly forgePromotion?: ForgeCommitPromotionFacts;
+  /** Present ONLY on `confirmed_corroborates_incumbent`: the winner this row corroborates. */
+  readonly forgeIncumbentPeId?: string;
+  /** Present on every verdict whose commit the provider confirmed: its corroboration signal is due. */
+  readonly forgeRecord?: ForgeCommitConfirmationRecord;
 }
+
+/** The outcomes that end a hold for good: recorded once, never re-judged. */
+const PERSISTED_FORGE_TERMINAL_OUTCOMES: ReadonlySet<PendingEvidenceResolutionOutcome> = new Set([
+  'refused_provider_commit_not_found', 'confirmed_corroborates_incumbent', 'confirmed_commit_already_owned',
+]);
 
 /**
  * Decide ONE held row. Pure apart from the injected verifier lookups: it
@@ -839,40 +878,82 @@ async function judgeForgeCommitRow(
     return { outcome: 'awaiting_provider_confirmation', reason: `provider_unavailable: ${answer.reason}` };
   }
 
-  // The exactly-once leg: the row's own `commit` slot for (actor, commit). A
-  // slot another PE owns means the commit already minted through another witness.
+  // The exactly-once leg. A held row never held the (actor, commit) slot, so the
+  // slot is resolved now exactly as an intake-time confirmed delivery's would be:
+  // free → this row takes it; held by another witness → the real cross-witness
+  // decision (`commit-takeover.ts`) at this row's sealed base weight.
+  const confirmedEvidence: NonNullable<PendingEvidenceResolutionDocument['evidence']> = {
+    kind: 'forge_provider_commit_confirmation',
+    evidence_id: `${provider}:${record.installation_id}:${sealedCommit}`,
+    source: `${provider}_api:repository_commit`,
+    as_of: String(options.nowMs),
+    canonical_event_id: sealedCommit,
+  };
+  const alreadyOwned = (reason: string): Verdict => ({
+    outcome: 'confirmed_commit_already_owned', reason, evidence: confirmedEvidence, forgeRecord: record,
+  });
   let claim;
   try {
     claim = await prepareCommitMintClaim(deps.db, row.userId, sealedCommit, row.peId, options.nowMs);
   } catch (error) {
-    if (error instanceof ClosedCrossWitnessOccurrenceError) {
-      return { outcome: 'refused_canonical_event_already_minted', reason: 'commit_occurrence_closed' };
-    }
-    return { outcome: 'refused_verifier_error', reason: 'commit_claim_lookup_threw' };
+    if (error instanceof ClosedCrossWitnessOccurrenceError) return alreadyOwned('commit_occurrence_closed');
+    return { outcome: 'refused_verifier_error', reason: 'commit_claim_lookup_threw', forgeRecord: record };
   }
-  if (claim.evidence.relation !== 'owner') {
-    return {
-      outcome: 'refused_canonical_event_already_minted',
-      reason: `canonical_event_minted_by_${claim.evidence.claim.owner_pe_id}`,
-    };
-  }
-  return {
+  const promoted = (planned: typeof claim, reason: string, resumedTakeover: ForgeCommitPromotionFacts['resumedTakeover']): Verdict => ({
     outcome: 'promoted',
-    reason: `provider_confirmed_commit_in_repository: ${provider}`,
-    evidence: {
-      kind: 'forge_provider_commit_confirmation',
-      evidence_id: `${provider}:${record.installation_id}:${sealedCommit}`,
-      source: `${provider}_api:repository_commit`,
-      as_of: String(options.nowMs),
-      canonical_event_id: sealedCommit,
-    },
+    reason,
+    evidence: confirmedEvidence,
     forgePromotion: {
       provider,
       commitSha: sealedCommit,
       confirmedAtMs: options.nowMs,
-      claim,
+      claim: planned,
+      resumedTakeover,
     },
-  };
+    forgeRecord: record,
+  });
+  if (claim.evidence.relation === 'owner') {
+    // A held act whose takeover committed but whose release did not finds the
+    // slot already its own; it is released with the corroboration it earned.
+    const resumed = typeof record.took_over_pe_id === 'string'
+      && typeof record.took_over_received_at_ms === 'number'
+      && claim.evidence.claim.owner_pe_id === row.peId
+      ? { incumbentPeId: record.took_over_pe_id, receivedAtMs: record.took_over_received_at_ms }
+      : null;
+    return promoted(claim, `provider_confirmed_commit_in_repository: ${provider}`, resumed);
+  }
+  const incumbentPeId = claim.evidence.claim.owner_pe_id;
+  const baseWeightBps = snapshot.recordTimeFactors?.baseActionWeightBps;
+  if (typeof baseWeightBps !== 'number' || !Number.isFinite(baseWeightBps)) {
+    return { outcome: 'refused_verifier_error', reason: 'sealed_base_weight_unreadable', forgeRecord: record };
+  }
+  let action;
+  try {
+    action = await evaluateCommitWitness(deps.db, {
+      incumbentPeId, newBaseWeightBps: baseWeightBps, nowMs: options.nowMs,
+    });
+  } catch {
+    return { outcome: 'refused_verifier_error', reason: 'commit_witness_evaluation_threw', forgeRecord: record };
+  }
+  if (action === 'takeover') {
+    const plan = prepareCommitTakeoverPlan({
+      incumbentClaim: claim.evidence.claim,
+      newOwnerPeId: row.peId,
+      newOwnerUserId: row.userId,
+      nowMs: options.nowMs,
+    });
+    return promoted(plan, `provider_confirmed_commit_takes_over: ${incumbentPeId}`, null);
+  }
+  if (action === 'corroborate_incumbent') {
+    return {
+      outcome: 'confirmed_corroborates_incumbent',
+      reason: `provider_confirmed_commit_corroborates: ${incumbentPeId}`,
+      evidence: confirmedEvidence,
+      forgeIncumbentPeId: incumbentPeId,
+      forgeRecord: record,
+    };
+  }
+  return alreadyOwned(`canonical_event_minted_by_${incumbentPeId}`);
 }
 
 /**
@@ -980,13 +1061,47 @@ function resolutionDocument(
  * transaction commits second sees the resolution doc and returns
  * `already_resolved` without writing.
  *
- * Two outcomes persist a durable record: the mode-(a) ARRIVAL of relay-verified
- * linked evidence, and the PROMOTION. Every other outcome is left
+ * These outcomes persist a durable record: the mode-(a) ARRIVAL of relay-verified
+ * linked evidence, the PROMOTION, and a forge commit's final answer (the provider
+ * refuted it, or confirmed it while another witness keeps its slot — the row then
+ * corroborates that winner after the record lands). Every other outcome is left
  * un-persisted on purpose: the row must stay reachable by a later pass once its
  * evidence arrives or its runtime lights up, and a durable "we looked and
  * refused" doc would make `already_resolved` swallow the real arrival.
  */
 export async function applyPendingEvidenceVerdict(
+  db: admin.firestore.Firestore,
+  row: HeldPendingEvidenceRow,
+  verdict: Verdict,
+  options: PendingEvidenceResolverOptions,
+  evidenceHash: string | null,
+): Promise<PendingEvidenceResolutionOutcome> {
+  const outcome = await applyPendingEvidenceVerdictToHistoryRow(db, row, verdict, options, evidenceHash);
+  await corroborateWinningIncumbent(db, row, verdict, outcome);
+  return outcome;
+}
+
+/**
+ * The confirmed commit's winner is another witness: once this row's outcome is
+ * recorded, it corroborates that winner through the real cross-witness write,
+ * as an intake-time confirmed delivery would have.
+ */
+async function corroborateWinningIncumbent(
+  db: admin.firestore.Firestore,
+  row: HeldPendingEvidenceRow,
+  verdict: Verdict,
+  outcome: PendingEvidenceResolutionOutcome,
+): Promise<void> {
+  if (outcome !== 'confirmed_corroborates_incumbent' || verdict.forgeIncumbentPeId === undefined) return;
+  // THE WRITE LIVES IN THE SANCTIONED PROMOTER MODULE (`forge-commit-promotion.ts`).
+  await applyForgeCommitIncumbentCorroboration(db, {
+    heldPeId: row.peId,
+    heldTimestampMs: row.timestamp,
+    incumbentPeId: verdict.forgeIncumbentPeId,
+  });
+}
+
+async function applyPendingEvidenceVerdictToHistoryRow(
   db: admin.firestore.Firestore,
   row: HeldPendingEvidenceRow,
   verdict: Verdict,
@@ -1019,8 +1134,9 @@ export async function applyPendingEvidenceVerdict(
       return verdict.outcome;
     }
 
-    // A provider-refuted commit ends its hold: recorded once, never promotable.
-    if (verdict.outcome === 'refused_provider_commit_not_found') {
+    // A provider-refuted commit ends its hold, and so does a confirmed commit whose
+    // slot another witness wins: recorded once, never promotable.
+    if (PERSISTED_FORGE_TERMINAL_OUTCOMES.has(verdict.outcome)) {
       const current = await txn.get(historyRef);
       if (!current.exists) return 'refused_not_pending';
       const live = current.data() as { mint_status?: unknown; economic_snapshot_hash?: unknown };
@@ -1104,11 +1220,23 @@ export async function applyPendingEvidenceVerdictToHeldAct(
   options: PendingEvidenceResolverOptions,
   evidenceHash: string | null,
 ): Promise<PendingEvidenceResolutionOutcome> {
+  const outcome = await applyVerdictToHeldActRow(db, row, verdict, options, evidenceHash);
+  await corroborateWinningIncumbent(db, row, verdict, outcome);
+  return outcome;
+}
+
+async function applyVerdictToHeldActRow(
+  db: admin.firestore.Firestore,
+  row: HeldPendingEvidenceRow,
+  verdict: Verdict,
+  options: PendingEvidenceResolverOptions,
+  evidenceHash: string | null,
+): Promise<PendingEvidenceResolutionOutcome> {
   const resolutionRef = db.collection(PENDING_EVIDENCE_RESOLUTION_COLLECTION).doc(row.peId);
   const heldRef = privateRetentionCollection(db, METER_HELD_ACTS_COLLECTION).doc(row.peId);
   const doc = resolutionDocument(row, verdict, options);
 
-  if (verdict.outcome === 'linked_evidence_recorded' || verdict.outcome === 'refused_provider_commit_not_found') {
+  if (verdict.outcome === 'linked_evidence_recorded' || PERSISTED_FORGE_TERMINAL_OUTCOMES.has(verdict.outcome)) {
     return db.runTransaction(async (txn): Promise<PendingEvidenceResolutionOutcome> => {
       const existing = await txn.get(resolutionRef);
       if (existing.exists) return 'already_resolved';
@@ -1174,6 +1302,32 @@ export async function applyPendingEvidenceVerdictToHeldAct(
   return verdict.outcome;
 }
 
+/**
+ * A provider-confirmed commit's corroboration signal goes out whatever becomes of
+ * the held row (the signal is about the commit, not the row's mint): its intent
+ * is recorded before the row's outcome is applied, and it is sent after.
+ */
+async function withForgeSignal(
+  deps: PendingEvidenceResolverDeps,
+  verdict: Verdict,
+  apply: () => Promise<PendingEvidenceResolutionOutcome>,
+): Promise<PendingEvidenceResolutionOutcome> {
+  const record = verdict.forgeRecord ?? null;
+  if (record !== null) await deps.forgeCommitConfirmer?.markSignalPending?.(record);
+  const outcome = await apply();
+  if (record !== null) {
+    try {
+      await deps.forgeCommitConfirmer?.emitCorroborations?.(record);
+    } catch (error) {
+      // The intent is recorded; the corroboration sweep sends it on its next pass.
+      console.error('[PendingEvidenceResolver] forge corroboration signal deferred to the sweep', {
+        peId: record.pe_id, error,
+      });
+    }
+  }
+  return outcome;
+}
+
 /** Judge and apply one METERED held act; the row is the held record's copy of its act key row. */
 async function resolveHeldPendingEvidenceAct(
   deps: PendingEvidenceResolverDeps,
@@ -1190,7 +1344,8 @@ async function resolveHeldPendingEvidenceAct(
   try {
     const verdict = await judgePendingEvidenceRow(deps, raw, options);
     const evidenceHash = verdict.evidence ? hashResolutionEvidence(verdict.evidence) : null;
-    return await applyPendingEvidenceVerdictToHeldAct(deps.db, raw, verdict, options, evidenceHash);
+    return await withForgeSignal(deps, verdict, () =>
+      applyPendingEvidenceVerdictToHeldAct(deps.db, raw, verdict, options, evidenceHash));
   } catch (error) {
     // Fail CLOSED on the act, keep sweeping (the pre-meter rule).
     console.error('[PendingEvidenceResolver] held act judgement threw', { relayPeId: held.relayPeId, error });
@@ -1241,6 +1396,8 @@ function emptyResult(): {
     awaiting_provider_read_access: 0,
     awaiting_provider_confirmation: 0,
     refused_forge_confirmation_unbound: 0,
+    confirmed_corroborates_incumbent: 0,
+    confirmed_commit_already_owned: 0,
     population: 0,
     population_empty: true,
     cursor_advanced: false,
@@ -1340,7 +1497,8 @@ export async function sweepPendingEvidence(
     try {
       const verdict = await judgePendingEvidenceRow(deps, raw, options);
       const evidenceHash = verdict.evidence ? hashResolutionEvidence(verdict.evidence) : null;
-      outcome = await applyPendingEvidenceVerdict(deps.db, raw, verdict, options, evidenceHash);
+      outcome = await withForgeSignal(deps, verdict, () =>
+        applyPendingEvidenceVerdict(deps.db, raw, verdict, options, evidenceHash));
     } catch (error) {
       // Fail CLOSED on the row, keep sweeping. One bad row must not wedge the
       // pass, and a thrown row is never treated as resolved.

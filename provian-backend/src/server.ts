@@ -3,6 +3,11 @@ import { createGitHubTaskRouter } from './routes/github-tasks';
 import { installRpcUsageMeter, rpcUsageMiddleware } from './core/onchain/rpc-usage-meter';
 import { redispatchGitHubWebhookInbox } from './core/witnesses/github-webhook-inbox';
 import { confirmHeldForgeCommit, readForgeCommitConfirmation } from './core/witnesses/forge-commit-confirmation';
+import {
+  emitConfirmedForgeCorroborations,
+  markForgeSignalPending,
+  sweepForgeCorroborationRecords,
+} from './core/witnesses/forge-commit-corroboration';
 import { withJurisdictionRequest, evaluateMintCompliance } from './core/jurisdiction/mint-compliance';
 import { countryFromIp } from './core/jurisdiction/country';
 import { getJurisdictionPolicy } from './core/jurisdiction/jurisdiction-policy';
@@ -5142,11 +5147,17 @@ app.post('/v1/internal/scheduler/pending-evidence-resolve', async (req, res) => 
         forgeCommitConfirmer: {
           read: (peId: string) => readForgeCommitConfirmation(db, peId),
           confirm: (record) => confirmHeldForgeCommit(db, record),
+          // A confirmed commit's corroboration signal: recorded as due, then sent.
+          markSignalPending: (record) => markForgeSignalPending(db, record),
+          emitCorroborations: async (record) => { await emitConfirmedForgeCorroborations(agentBankDeps, record); },
         },
       },
       { nowMs: Date.now() },
     );
-    res.json(result);
+    // The commit signals still due: deliveries that recorded no PE (confirmed now
+    // or later), and any confirmed signal a crash left unsent.
+    const forgeCorroboration = await sweepForgeCorroborationRecords(agentBankDeps);
+    res.json({ ...result, forge_corroboration: forgeCorroboration });
   } catch (error) {
     console.error('[Scheduler] Pending-evidence resolve error:', error);
     res.status(500).json({ error: 'Internal server error' });
