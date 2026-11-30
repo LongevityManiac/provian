@@ -11,6 +11,7 @@ import {privateCacheAlias,migrateCacheSlotLua,mirrorCacheSlotLua,PRIVATE_CACHE_R
 
 import { Redis } from '@upstash/redis';
 import type { AgentBeneficiaryShareBps } from './core/agent-wallet/beneficiary-relationship';
+import { MemoryRateLimiter } from './memory-rate-limiter';
 
 /** One HTTP round trip, preserving weighted fixed-window counts and Retry-After.
  * The expiry is set only for the increment that created the key. */
@@ -176,6 +177,8 @@ export class RedisCache {
   private client: Redis | null = null;
   private stats: CacheStats = { hits: 0, misses: 0, errors: 0, lastReported: Date.now() };
   private enabled: boolean = false;
+  /** The per-instance limiter checkRateLimit falls back to when Redis is absent or errors. */
+  private readonly fallbackRateLimiter = new MemoryRateLimiter();
 
   /**
    * Initialize the Redis connection. Call once at startup.
@@ -293,10 +296,11 @@ export class RedisCache {
    * Check and increment a rate limit counter.
    * Returns { allowed: boolean, current: number, limit: number, retryAfter?: number }.
    *
-   * Uses Redis INCR + EXPIRE for atomicity. On Redis error, falls through
-   * and returns allowed: true (graceful degradation for general API limits).
-   * Use checkRateLimitStrict for security-critical limits that must not
-   * fail open under a Redis outage.
+   * Uses Redis INCR + EXPIRE for atomicity. When Redis is not configured or
+   * errors, the same key, limit and window are enforced by this instance's
+   * bounded in-memory limiter: a general limit narrows to one instance's view
+   * during an outage, and never opens. Use checkRateLimitStrict for
+   * security-critical limits that must refuse outright (503) without Redis.
    */
   async checkRateLimit(
     key: string,
@@ -310,7 +314,7 @@ export class RedisCache {
       throw new RangeError(`rate-limit cost must be a positive integer, got ${cost}`);
     }
     if (!this.client) {
-      return { allowed: true, current: 0, limit };
+      return this.fallbackRateLimiter.check(key, limit, windowSeconds, cost);
     }
 
     try {
@@ -321,9 +325,8 @@ export class RedisCache {
     } catch (error) {
       this.stats.errors++;
       console.error(`[RedisCache] Rate limit error for key ${key}:`, error);
-      // General-purpose limits fail open to keep the API available; security-
-      // critical callers must use checkRateLimitStrict instead.
-      return { allowed: true, current: 0, limit };
+      // Never fail open: the same limit holds per instance until Redis answers again.
+      return this.fallbackRateLimiter.check(key, limit, windowSeconds, cost);
     }
   }
 

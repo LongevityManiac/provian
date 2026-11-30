@@ -223,7 +223,7 @@
     "provian-backend/scripts/recourse-determinations.ts": "1b3248fdcad222f3eac5e311a7bb85862ead2fab62d3627426e175fe925250e4",
     "provian-backend/scripts/recourse-membership-rule.ts": "66fb88097d1314e44e0b178aeeebaee2fa511ad9c613d4013712a0a0a4d380e6",
     "provian-backend/scripts/recourse-owner-worker.ts": "fafcc1e7ba0d0e761d8942935c9546e8f14a4e8f8b181c5edbaae41b88c9cebf",
-    "provian-backend/src/cache.ts": "09def9c63dae6c3740fe323ddb8797d8e83f760d75b5debd4347390b14ba41f4",
+    "provian-backend/src/cache.ts": "8e4599951eda07a5847b6f2942cca8310d2baae344a2827a742fc6e7b9248d57",
     "provian-backend/src/core/agent-bank/bonds-multichain.test.ts": "2f779d6333666da071932d4cbffd32e092118f4046acf1a0dabed3034358e9e1",
     "provian-backend/src/core/agent-bank/bonds.claims.test.ts": "762e559315a56eaa39fba157837de59c27a0da3708ddbb702b27a9cc71283a37",
     "provian-backend/src/core/agent-bank/bonds.gate.test.ts": "45133219d61589a006465a9ce67202ca2f749fd57a7fd2f12c715afb8d1aae60",

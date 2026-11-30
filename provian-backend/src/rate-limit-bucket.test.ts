@@ -7,9 +7,50 @@ import {
     PRE_AUTH_IP_RATE_LIMIT_PER_MIN,
     PRE_AUTH_PUSH_TOKEN_IP_LIMIT_PER_MIN,
     AGENT_SESSION_RATE_LIMIT_PER_MIN,
+    rateLimitIpKey,
 } from './rate-limit-bucket';
 
 const sessionHash = (token: string) => createHash('sha256').update(token).digest('hex').slice(0, 32);
+
+describe('per-IP buckets key an IPv6 client by its /64', () => {
+    const ipBucket = (clientIp: string): string =>
+        selectPreAuthRateBuckets({ method: 'GET', originalUrl: '/v1/x', authHeader: undefined, clientIp })[0].key;
+
+    it('RED: rotating addresses inside one /64 lands in ONE bucket', () => {
+        const keys = new Set([
+            '2001:db8:abcd:12:0:0:0:1',
+            '2001:db8:abcd:12::2',
+            '2001:0db8:abcd:0012:ffff:ffff:ffff:ffff',
+            '2001:DB8:ABCD:12:1234:5678:9abc:def0',
+            '2001:db8:abcd:12::1%en0',
+        ].map(ipBucket));
+        expect([...keys]).toEqual(['rl:ip:2001:db8:abcd:12::/64']);
+    });
+
+    it('different /64s stay separate buckets', () => {
+        expect(ipBucket('2001:db8:abcd:12::1')).not.toBe(ipBucket('2001:db8:abcd:13::1'));
+        expect(ipBucket('::1')).toBe('rl:ip:0:0:0:0::/64');
+    });
+
+    it('IPv4 is unchanged and an IPv4-mapped IPv6 address is keyed as the IPv4 it carries', () => {
+        expect(ipBucket('203.0.113.9')).toBe('rl:ip:203.0.113.9');
+        expect(ipBucket('::ffff:203.0.113.9')).toBe('rl:ip:203.0.113.9');
+        expect(ipBucket('::FFFF:cb00:7109')).toBe('rl:ip:203.0.113.9');
+        expect(ipBucket('0:0:0:0:0:ffff:203.0.113.9')).toBe('rl:ip:203.0.113.9');
+        // An address that merely embeds a dotted tail outside the mapped range is IPv6.
+        expect(rateLimitIpKey('64:ff9b::203.0.113.9')).toBe('64:ff9b:0:0::/64');
+    });
+
+    it('the push-token bucket is keyed the same way', () => {
+        const key = selectPreAuthRateBuckets({ method: 'POST', originalUrl: '/v1/users/u1/push-token', authHeader: undefined, clientIp: '2001:db8:1:2::77' })[0].key;
+        expect(key).toBe('rl:ip-fcmtoken:2001:db8:1:2::/64');
+    });
+
+    it('a value that is not an IP address passes through unchanged', () => {
+        expect(rateLimitIpKey('unknown')).toBe('unknown');
+        expect(ipBucket('')).toBe('rl:ip:unknown');
+    });
+});
 
 describe('selectPreAuthRateBuckets (F38/F51/F63 — no bucket keyed on a claimed identity)', () => {
     const VICTIM_SUB = 'user_victim_3cc3f295';

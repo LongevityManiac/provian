@@ -174,13 +174,40 @@ describe('RedisCache', () => {
       await expect(cache.del('any-key')).resolves.toBeUndefined();
     });
 
-    it('checkRateLimit allows requests when Redis is down', async () => {
+    it('checkRateLimit counts in the per-instance limiter when Redis is down', async () => {
       mockRedis.incr.mockRejectedValue(new Error('ECONNREFUSED'));
 
       const result = await cache.checkRateLimit('rl:test', 10, 60);
 
       expect(result.allowed).toBe(true);
-      expect(result.current).toBe(0);
+      expect(result.current).toBe(1);
+    });
+
+    it('RED: checkRateLimit never fails open when Redis errors; the same limit holds in memory', async () => {
+      mockRedis.incr.mockRejectedValue(new Error('ECONNREFUSED'));
+      for (let i = 1; i <= 10; i++) expect((await cache.checkRateLimit('rl:outage', 10, 60)).allowed).toBe(true);
+      const refused = await cache.checkRateLimit('rl:outage', 10, 60);
+      expect(refused).toMatchObject({ allowed: false, current: 11, limit: 10 });
+      expect(refused.retryAfter).toBeGreaterThan(0);
+      // Weighted costs are charged in memory too.
+      expect((await cache.checkRateLimit('rl:outage-weighted', 100, 60, 60)).allowed).toBe(true);
+      expect((await cache.checkRateLimit('rl:outage-weighted', 100, 60, 60)).allowed).toBe(false);
+    });
+
+    it('RED: checkRateLimit enforces the limit with no Redis configured at all', async () => {
+      const disabled = new RedisCache();
+      for (let i = 0; i < 3; i++) expect((await disabled.checkRateLimit('rl:none', 3, 60)).allowed).toBe(true);
+      expect((await disabled.checkRateLimit('rl:none', 3, 60)).allowed).toBe(false);
+      expect((await disabled.checkRateLimit('rl:other', 3, 60)).allowed).toBe(true);
+    });
+
+    it('checkRateLimitStrict still refuses outright without Redis (unchanged)', async () => {
+      const disabled = new RedisCache();
+      expect(await disabled.checkRateLimitStrict('recover:ip:x', 20, 3600))
+        .toEqual({ allowed: false, current: 0, limit: 20, error: 'rate_limit_unavailable' });
+      mockRedis.incr.mockRejectedValue(new Error('ECONNREFUSED'));
+      expect(await cache.checkRateLimitStrict('recover:ip:x', 20, 3600))
+        .toMatchObject({ allowed: false, error: 'rate_limit_unavailable' });
     });
 
     it('all methods return no-op when client is null (cache disabled)', async () => {

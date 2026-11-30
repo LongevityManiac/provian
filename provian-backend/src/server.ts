@@ -34,7 +34,7 @@ import admin from 'firebase-admin';
 import { OAuth2Client } from 'google-auth-library';
 import { cache } from './cache';
 import type { ConnectionTokenBeneficiaryLink } from './cache';
-import { selectPreAuthRateBuckets } from './rate-limit-bucket';
+import { createPreAuthRateLimitMiddleware } from './pre-auth-rate-limit';
 import { lookupRecoveryUser, type RecoveryLookupDb } from './routes/recovery-user-select';
 import { bumpOpsCounter } from './core/observability/ops-counters';
 import { fetchBounded, DeadlineExceededError, ResponseTooLargeError } from './core/net/bounded-fetch';
@@ -611,7 +611,7 @@ interface ConnectionToken {
 }
 
 // Rate limiting - Redis-backed via cache.checkRateLimit (atomic INCR + EXPIRE).
-// Falls open if Redis is unavailable (cache.checkRateLimit returns {allowed: true}).
+// Without Redis, cache.checkRateLimit enforces the same limits per instance in memory.
 
 // =============================================================================
 // API PROXY CONFIGURATION (G-1 Security Fix)
@@ -971,65 +971,24 @@ async function checkProxyRateLimit(userId: string, service: string, maxRequests:
 // =============================================================================
 
 /**
- * Redis-backed rate limiting middleware.
- * Uses INCR + EXPIRE pattern for atomic, race-free rate limiting.
- * Falls back to in-memory rate limits if Redis is unavailable.
- *
- * Runs BEFORE authentication, so NO bucket may be keyed on a claimed, unverified
+ * Pre-auth rate limiting (see pre-auth-rate-limit.ts). Per-client buckets are charged
+ * before the shared global bucket, so a client already refused never consumes global
+ * capacity. Runs BEFORE authentication, so NO bucket may be keyed on a claimed, unverified
  * identity (F38/F51/F63). Buckets:
- * - Global: 500 req/2s (key: rl:global:{epoch_second})
- * - Per-IP: transport-IP bound (rl:ip:{ip} / rl:ip-fcmtoken:{ip}) — the
- * pre-auth abuse bound, HIGH per the invariant: .
+ * - Per-IP: transport-IP bound (rl:ip:{ip} / rl:ip-fcmtoken:{ip}), an IPv6 client keyed by
+ * its /64 — the pre-auth abuse bound, HIGH per the invariant.
  * - Per-credential (optional): the api-key prefix bucket (rl:apikey:{prefix})
  * or the session-token-hash bucket (rl:session:{hash}) — keyed on the
  * CREDENTIAL, never a claimed identity. A single-use wallet HMAC token
  * carries no accumulating credential bucket; it is bounded by the IP
  * bucket alone.
- * See selectPreAuthRateBuckets.
+ * - Global: 500 req/s (key: rl:global:{epoch_second}), charged last.
+ * When Redis is down, checkRateLimit enforces the same limits per instance in memory.
  */
-async function redisRateLimitMiddleware(req: Request, res: Response, next: NextFunction) {
-  try {
-    // Global rate limit: 500 req/sec
-    const epochSecond = Math.floor(Date.now() / 1000);
-    const globalResult = await cache.checkRateLimit(`rl:global:${epochSecond}`, 500, 2);
-    if (!globalResult.allowed) {
-      res.set('Retry-After', String(globalResult.retryAfter || 1));
-      return res.status(503).json({ error: 'Server at capacity. Try again shortly.' });
-    }
-
-    // Transport-IP + credential-scoped buckets. NONE is keyed on the unverified
-    // `sub`/`x-agent-id` an attacker could set to lock out a victim: an unknown
-    // caller is bounded by their own transport IP, and a credentialed caller by
-    // a hash of the credential they actually hold.
-    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
-    const preAuthBuckets = selectPreAuthRateBuckets({
-      method: req.method,
-      originalUrl: req.originalUrl,
-      authHeader: req.headers.authorization,
-      clientIp,
-    });
-    for (const bucket of preAuthBuckets) {
-      // Ops observability (Part D): per-bucket-prefix attribution alongside the aggregate, so the
-      // console can tell which client class (ip / apikey / session / ip-fcmtoken) is hammering the
-      // relay. The prefix is the bucket-KIND token from `rl:<prefix>:...` — never the identity tail.
-      const bucketPrefix = bucket.key.split(':')[1] || 'unknown';
-      const result = await cache.checkRateLimit(bucket.key, bucket.limit, 60);
-      if (!result.allowed) {
-        res.set('Retry-After', String(result.retryAfter || 60));
-        bumpOpsCounter('ratelimit.429');
-        bumpOpsCounter(`ratelimit.429.${bucketPrefix}`);
-        return res.status(429).json({ error: 'Rate limit exceeded. Try again later.' });
-      }
-      bumpOpsCounter(`ratelimit.allowed.${bucketPrefix}`);
-    }
-
-    next();
-  } catch (error) {
-    // Rate limiting should never block requests on error - fall through
-    console.error('[RateLimit] Middleware error:', error);
-    next();
-  }
-}
+const redisRateLimitMiddleware = createPreAuthRateLimitMiddleware({
+  checkRateLimit: (key, limit, windowSeconds) => cache.checkRateLimit(key, limit, windowSeconds),
+  bumpOpsCounter,
+});
 
 // Apply Redis rate limiting to all API routes. `/api` (the Alchemy / explorer /
 // Coinbase / swap proxies) is included (2026-10-17): it had only post-auth per-user

@@ -22,6 +22,41 @@
  */
 
 import { createHash } from 'crypto';
+import { isIPv4, isIPv6 } from 'net';
+
+/** The eight 16-bit groups of a valid IPv6 address (an embedded dotted IPv4 tail included). */
+function ipv6Groups(address: string): number[] {
+    let text = address;
+    const lastColon = text.lastIndexOf(':');
+    const tail = text.slice(lastColon + 1);
+    if (isIPv4(tail)) {
+        const [a, b, c, d] = tail.split('.').map(Number);
+        text = `${text.slice(0, lastColon + 1)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+    }
+    const [head, rest] = text.split('::');
+    const headGroups = head ? head.split(':') : [];
+    const restGroups = rest === undefined ? [] : (rest ? rest.split(':') : []);
+    const zeros = rest === undefined ? 0 : 8 - headGroups.length - restGroups.length;
+    return [...headGroups, ...Array<string>(zeros).fill('0'), ...restGroups].map((g) => parseInt(g, 16));
+}
+
+/**
+ * The client part of a per-IP rate-limit key. One IPv6 subscriber is routinely handed a
+ * whole /64 and can use a fresh address per request, so an IPv6 client is keyed by its /64
+ * prefix. IPv4 is unchanged, and an IPv4-mapped IPv6 address (`::ffff:a.b.c.d`, how a
+ * dual-stack socket reports an IPv4 peer) is keyed as the IPv4 address it carries.
+ * Anything that is not an IP address is passed through unchanged.
+ */
+export function rateLimitIpKey(clientIp: string): string {
+    const ip = clientIp.split('%')[0]; // drop an IPv6 zone index
+    if (isIPv4(ip)) return ip;
+    if (!isIPv6(ip)) return clientIp;
+    const groups = ipv6Groups(ip);
+    if (groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff) {
+        return [groups[6] >> 8, groups[6] & 0xff, groups[7] >> 8, groups[7] & 0xff].join('.');
+    }
+    return `${groups.slice(0, 4).map((g) => g.toString(16)).join(':')}::/64`;
+}
 
 export interface RateBucket {
     /** Redis key for cache.checkRateLimit (paired with a 60s window at the call site). */
@@ -114,7 +149,7 @@ export function selectPreAuthRateBuckets(input: {
     authHeader: string | undefined;
     clientIp: string;
 }): RateBucket[] {
-    const ip = input.clientIp || 'unknown';
+    const ip = rateLimitIpKey(input.clientIp || 'unknown');
     const path = input.originalUrl.split('?')[0];
     const buckets: RateBucket[] = [];
 
