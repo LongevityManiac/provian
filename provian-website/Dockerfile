@@ -39,6 +39,11 @@ RUN node scripts/release-apk.mjs verify out
 ARG REVIEW_OPEN=off
 RUN node scripts/review-open.mjs out /app/review-open "$REVIEW_OPEN"
 
+# The CSP's per-page inline-script hashes, from this exact export (nginx.conf reads the map;
+# nginx-security-headers.conf builds the policy around it). Fails the build on an empty export
+# or on markup no hash can allow (an inline event handler, a javascript: URL).
+RUN node scripts/csp-hashes.mjs out /app/csp
+
 # Tripwire (OPEN_ITEMS.md finding #3, 2026-07-06): the internal tracker
 # (OPEN_ITEMS.md / MEMORY.md) must never be compiled into a client-served
 # asset. If its canary ever lands in the static export, a build pipeline is
@@ -68,7 +73,9 @@ RUN --mount=type=secret,id=dashboard_pw \
     rm -f /tmp/inherited.htpasswd
 
 COPY provian-website/nginx.conf /etc/nginx/conf.d/default.conf
+COPY provian-website/nginx-security-headers.conf /etc/nginx/provian/security-headers.conf
 COPY --from=builder /app/review-open/ /etc/nginx/review-open/
+COPY --from=builder /app/csp/ /etc/nginx/csp/
 
 COPY --from=builder /app/out/ /usr/share/nginx/html/
 # Everything served is world-readable: a source file checked out under a restrictive umask
