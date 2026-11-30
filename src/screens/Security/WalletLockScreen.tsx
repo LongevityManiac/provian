@@ -23,7 +23,7 @@ import { requireBiometric, BiometricNotAvailableError, BiometricAuthError, Biome
 import SeedManager from '../../core/wallet/SeedManager';
 import WalletCreationService from '../../core/wallet/WalletCreationService';
 import { onWalletUnlocked, probeRelaySessionAtLock } from '../../core/meter/phoneMeterRuntime';
-import { hasCloudBackup } from '../../core/recovery/cloud/CloudBackupV2';
+import { driveBackupRewrapDue, hasCloudBackup } from '../../core/recovery/cloud/CloudBackupV2';
 import { resolveBackupGate } from '../../core/recovery/cloud/backupRequirement';
 import { landAfterUnlock } from '../../navigation/afterUnlock';
 import { legalReviewRequired } from '../../core/legal/legalAcceptance';
@@ -96,6 +96,17 @@ const WalletLockScreen = ({ navigation }: any) => {
                 assertBiometricAction(biometricAction);
                 if (gate !== 'app') clearHomeBalanceVerification();
                 landAfterUnlock(navigation, gate, () => setAuthenticated(true));
+                // An older Google Drive backup (Android, web) is strengthened at the next unlock:
+                // the prompt opens over the app, never blocks it, and asks again at every unlock
+                // until done. Checked in the background so the unlock itself never waits on Drive.
+                if (gate === 'app') {
+                    const rewrapAddress = known?.evm ?? useWalletStore.getState().address;
+                    if (rewrapAddress) {
+                        void driveBackupRewrapDue(rewrapAddress)
+                            .then((due) => { if (due) navigation.navigate('CloudBackupRewrap'); })
+                            .catch(() => undefined);
+                    }
+                }
                 if (gate === 'app') await onWalletUnlocked(useWalletStore.getState().address, biometricAction);
 
             }, undefined);

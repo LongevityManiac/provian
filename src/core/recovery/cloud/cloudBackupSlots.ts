@@ -33,11 +33,15 @@ export function walletOfBackupKey(key: string): string | null {
     return /^0x[0-9a-f]{40}$/.test(address) ? address : null;
 }
 
-/** Whether a stored value is a v2 backup blob at all. */
+/**
+ * Whether a stored value is a cloud backup blob at all: envelope version 2 (PBKDF2) or 3 (the
+ * scrypt Google Drive backup). Every backup key keeps its `_v2` name whatever the envelope inside.
+ */
 export function isV2Backup(raw: string | null): boolean {
     if (!raw) return false;
     try {
-        return (JSON.parse(raw) as { version?: unknown }).version === 2;
+        const version = (JSON.parse(raw) as { version?: unknown }).version;
+        return version === 2 || version === 3;
     } catch {
         return false;
     }
@@ -48,7 +52,7 @@ export function backupOwnerOf(raw: string | null): string | null {
     if (!raw) return null;
     try {
         const stored = JSON.parse(raw) as { version?: unknown; wallet_address?: unknown };
-        if (stored.version !== 2) return null;
+        if (stored.version !== 2 && stored.version !== 3) return null;
         return typeof stored.wallet_address === 'string' && ADDRESS_RE.test(stored.wallet_address)
             ? stored.wallet_address.toLowerCase()
             : null;
@@ -175,4 +179,49 @@ export function backupKeysToDelete(input: { address: string; primaryRaw: string 
         else if (owner === null) keptUnidentifiedPrimary = true;
     }
     return { keys, keptUnidentifiedPrimary };
+}
+
+/** The envelope version of a stored blob (2 or 3), or null when it is not a backup blob. */
+export function backupEnvelopeVersion(raw: string | null): 2 | 3 | null {
+    if (!isV2Backup(raw)) return null;
+    return (JSON.parse(raw as string) as { version: 2 | 3 }).version;
+}
+
+/**
+ * Whether `address`'s Google Drive backup must be re-wrapped (a version-2, PBKDF2 envelope), and
+ * under which key the strengthened one goes.
+ *  - its own key holds a backup → that key; due while it is version 2;
+ *  - the primary names it → the primary; due while it is version 2;
+ *  - the primary is a version-2 blob that names no wallet (written before owners were recorded)
+ *    and it has no key of its own → due, written to its OWN key: that blob may be another
+ *    wallet's only backup and cannot be identified without its password, so it is never
+ *    overwritten (unknown = block). Once the own key holds the version-3 backup, this wallet is
+ *    no longer due;
+ *  - nothing that could be its backup → not due (the backup-required flow covers a missing one).
+ *
+ * `replaces` says whether the write at `key` replaces the old blob (false: it goes beside it).
+ */
+export interface RewrapPlan {
+    due: boolean;
+    key: string | null;
+    replaces: boolean;
+}
+
+export function rewrapPlan(input: { address: string; primaryRaw: string | null; walletKeyRaw: string | null }): RewrapPlan {
+    const me = input.address.toLowerCase();
+    const own = walletBackupKey(me);
+    const ownVersion = backupEnvelopeVersion(input.walletKeyRaw);
+    if (ownVersion !== null) return { due: ownVersion === 2, key: own, replaces: true };
+    const primaryVersion = backupEnvelopeVersion(input.primaryRaw);
+    if (primaryVersion === null) return { due: false, key: null, replaces: false };
+    const owner = backupOwnerOf(input.primaryRaw);
+    if (owner === me) return { due: primaryVersion === 2, key: PRIMARY_BACKUP_KEY, replaces: true };
+    if (owner === null && primaryVersion === 2) return { due: true, key: own, replaces: false };
+    return { due: false, key: null, replaces: false };
+}
+
+/** Where a re-wrap first writes and verifies the new backup, before it replaces the old one. */
+export function rewrapStagingKey(address: string): string {
+    if (!ADDRESS_RE.test(address)) throw new Error('rewrapStagingKey: not an EVM address');
+    return `provian_cloud_backup_staging__${address.toLowerCase()}`;
 }

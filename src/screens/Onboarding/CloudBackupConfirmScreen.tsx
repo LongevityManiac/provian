@@ -8,15 +8,15 @@ import { errorDisplayCopy } from '../../i18n/displayCopy';
  *
  * The user chooses a 6+ character backup password, confirms it, and the screen
  * calls createCloudBackup(password), which encrypts wallet metadata with a
- * password-derived key (PBKDF2 → AES-256-GCM) and stores the ciphertext in
+ * password-derived key (iPhone: PBKDF2; Android: scrypt → AES-256-GCM) and stores the ciphertext in
  * iCloud Keychain (iOS) or Google Drive appDataFolder (Android) via the
  * native ProvianCloudKeychainSync module.
  *
- * Both platforms accept a 6–64 character alphanumeric password. iOS was
- * historically capped at a 6-digit numeric PIN (a UX choice — iCloud Keychain
- * rate-limits brute force, so 6 digits was judged adequate); that cap was a
- * pure UI constraint and was lifted to match Android. Legacy 6-digit PINs are
- * just short passwords to the KDF, so existing backups restore unchanged.
+ * iPhone (iCloud Keychain) accepts a 6–64 character password. Android stores the
+ * backup in Google Drive, where anyone in the Google account could copy it and
+ * guess offline, so a new Drive backup needs 10–64 characters that are not only
+ * digits (backupPassword.ts, the same rule as the web app). Legacy 6-digit PINs
+ * are just short passwords to the KDF, so existing backups restore unchanged.
  *
  * This step is NOT skippable. No backup means no recovery on a new device,
  * which means lost funds if the phone is lost. A wallet without a backup
@@ -54,14 +54,21 @@ import { renderOtherWalletBackupMessage } from './otherWalletBackupCopy';
 import KeyboardSafeScrollView from '../../components/KeyboardSafeScrollView';
 import { useTranslation } from 'react-i18next';
 import BackButton from '../../components/BackButton';
+import {
+    BACKUP_PASSWORD_MAX_LENGTH,
+    DRIVE_BACKUP_PASSWORD_MIN_LENGTH,
+    driveBackupPasswordProblem,
+    driveBackupPasswordProblemKey,
+} from '../../core/recovery/cloud/backupPassword';
 
 type Stage = 'enter_pin' | 'confirm_pin' | 'creating' | 'done';
 
-// One policy on both platforms: 6–64 characters, full keyboard. The KDF
-// (see validatePin in CloudBackupV2.ts) accepts any string ≥ 6 chars; the
-// old iOS 6-digit numeric cap was UI-only and legacy PINs still restore.
-const MIN_PASSWORD_LENGTH = 6;
-const MAX_PASSWORD_LENGTH = 64;
+// iPhone (iCloud Keychain): 6–64 characters, as before. Android (Google Drive):
+// the Drive rule, 10–64 characters and not only digits, checked by the same
+// validator the web app uses. Legacy PINs still restore on both.
+const USES_DRIVE = Platform.OS !== 'ios';
+const MIN_PASSWORD_LENGTH = USES_DRIVE ? DRIVE_BACKUP_PASSWORD_MIN_LENGTH : 6;
+const MAX_PASSWORD_LENGTH = BACKUP_PASSWORD_MAX_LENGTH;
 
 const CloudBackupConfirmScreen = ({ navigation, route }: any) => {
     const { t } = useTranslation();
@@ -91,7 +98,13 @@ const CloudBackupConfirmScreen = ({ navigation, route }: any) => {
     // ── Stage transitions ──────────────────────────────────────────────────
 
     const handleEnterPinNext = () => {
-        if (pin.length < MIN_PASSWORD_LENGTH) {
+        if (USES_DRIVE) {
+            const problem = driveBackupPasswordProblem(pin);
+            if (problem) {
+                setError(t(driveBackupPasswordProblemKey(problem), { min: DRIVE_BACKUP_PASSWORD_MIN_LENGTH, max: BACKUP_PASSWORD_MAX_LENGTH }));
+                return;
+            }
+        } else if (pin.length < MIN_PASSWORD_LENGTH) {
             setError(t('cloudBackupConfirm.errorMinLength', { min: MIN_PASSWORD_LENGTH }));
             return;
         }
@@ -171,7 +184,9 @@ const CloudBackupConfirmScreen = ({ navigation, route }: any) => {
     const sanitize = (v: string): string => v.slice(0, MAX_PASSWORD_LENGTH);
 
     const placeholderEnter = t('cloudBackupConfirm.placeholderPassword');
-    const hintText = t('cloudBackupConfirm.hint', { min: MIN_PASSWORD_LENGTH });
+    const hintText = USES_DRIVE
+        ? t('driveBackup.hint', { min: MIN_PASSWORD_LENGTH })
+        : t('cloudBackupConfirm.hint', { min: MIN_PASSWORD_LENGTH });
 
     const renderEnterPin = () => (
         <>

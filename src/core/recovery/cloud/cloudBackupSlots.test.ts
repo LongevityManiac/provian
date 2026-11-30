@@ -85,6 +85,12 @@ vi.mock('./cloudBackupEnvelope', () => ({
         version: 2, salt: 's', nonce: 'n', iterations: 600_000,
         ciphertext: Buffer.from(JSON.stringify({ pin, payload })).toString('base64'),
     }),
+    encryptDriveBackupEnvelope: async (payload: unknown, pin: string) => ({
+        version: 3, kdf: { name: 'scrypt', N: 65536, r: 8, p: 1, dkLen: 32 }, salt: 's', nonce: 'n',
+        ciphertext: Buffer.from(JSON.stringify({ pin, payload })).toString('base64'),
+    }),
+    isKnownBackupVersion: (v: unknown) => v === 2 || v === 3,
+    nobleScrypt: async () => new Uint8Array(32),
     decryptBackupEnvelope: async (stored: { ciphertext: string }, pin: string) => {
         const inner = JSON.parse(Buffer.from(stored.ciphertext, 'base64').toString());
         if (inner.pin !== pin) throw new Error('aes/gcm: invalid ghash tag');
@@ -109,17 +115,17 @@ describe.each(['ios', 'android'] as const)('cloud backup slots on %s ', (os) => 
 
     it('Keep: the other wallet\'s backup stays byte-identical, this wallet is backed up, both restore', async () => {
         const B = await loadBackup();
-        await B.createCloudBackup('pin-aaaa');
+        await B.createCloudBackup('pin-aaaa-backup');
         const primaryKey = os === 'android' ? 'provian_backup_provian_cloud_backup_v2.enc' : 'provian_cloud_backup_v2';
         const primaryBefore = cloud.items.get(primaryKey);
         expect(primaryBefore).toBeDefined();
 
         asB();
         // Not asked yet: the person must choose; nothing is written.
-        await expect(B.createCloudBackup('pin-bbbb')).rejects.toBeInstanceOf(B.CloudBackupBelongsToOtherWalletError);
+        await expect(B.createCloudBackup('pin-bbbb-backup')).rejects.toBeInstanceOf(B.CloudBackupBelongsToOtherWalletError);
         expect(cloud.items.size).toBe(1);
 
-        await B.createCloudBackup('pin-bbbb', undefined, { keepExisting: true });
+        await B.createCloudBackup('pin-bbbb-backup', undefined, { keepExisting: true });
         expect(cloud.items.get(primaryKey)).toBe(primaryBefore);
         expect(cloud.items.size).toBe(2);
         expect(await B.hasCloudBackup(WALLET_B)).toBe(true);
@@ -128,46 +134,46 @@ describe.each(['ios', 'android'] as const)('cloud backup slots on %s ', (os) => 
         const { entries, complete } = await B.listCloudBackups();
         expect(complete).toBe(true);
         expect(entries.map(e => e.walletAddress)).toEqual([WALLET_A.toLowerCase(), WALLET_B.toLowerCase()]);
-        const restoredA = await B.retrieveCloudBackup('pin-aaaa', entries[0].key);
-        const restoredB = await B.retrieveCloudBackup('pin-bbbb', entries[1].key);
+        const restoredA = await B.retrieveCloudBackup('pin-aaaa-backup', entries[0].key);
+        const restoredB = await B.retrieveCloudBackup('pin-bbbb-backup', entries[1].key);
         expect(restoredA?.mnemonic).toBe(MNEMONIC_A);
         expect(restoredB?.mnemonic).toBe(MNEMONIC_B);
     });
 
     it('a wallet with its own key re-backs-up there without asking, and the primary is untouched', async () => {
         const B = await loadBackup();
-        await B.createCloudBackup('pin-aaaa');
+        await B.createCloudBackup('pin-aaaa-backup');
         asB();
-        await B.createCloudBackup('pin-bbbb', undefined, { keepExisting: true });
+        await B.createCloudBackup('pin-bbbb-backup', undefined, { keepExisting: true });
         const snapshot = new Map(cloud.items);
-        await B.createCloudBackup('pin-bbbb-new');
+        await B.createCloudBackup('pin-bbbb-new-backup');
         const { entries } = await B.listCloudBackups();
         expect(entries).toHaveLength(2);
-        expect((await B.retrieveCloudBackup('pin-bbbb-new', entries[1].key))?.mnemonic).toBe(MNEMONIC_B);
-        expect((await B.retrieveCloudBackup('pin-aaaa', entries[0].key))?.mnemonic).toBe(MNEMONIC_A);
+        expect((await B.retrieveCloudBackup('pin-bbbb-new-backup', entries[1].key))?.mnemonic).toBe(MNEMONIC_B);
+        expect((await B.retrieveCloudBackup('pin-aaaa-backup', entries[0].key))?.mnemonic).toBe(MNEMONIC_A);
         expect([...cloud.items.keys()].sort()).toEqual([...snapshot.keys()].sort());
     });
 
     it('Replace overwrites the primary only on the person\'s say-so', async () => {
         const B = await loadBackup();
-        await B.createCloudBackup('pin-aaaa');
+        await B.createCloudBackup('pin-aaaa-backup');
         asB();
-        await B.createCloudBackup('pin-bbbb', undefined, { replaceExisting: true });
+        await B.createCloudBackup('pin-bbbb-backup', undefined, { replaceExisting: true });
         const { entries } = await B.listCloudBackups();
         expect(entries).toEqual([{ key: 'provian_cloud_backup_v2', walletAddress: WALLET_B.toLowerCase() }]);
     });
 
     it('deleting one wallet\'s backup never deletes the other wallet\'s', async () => {
         const B = await loadBackup();
-        await B.createCloudBackup('pin-aaaa');
+        await B.createCloudBackup('pin-aaaa-backup');
         asB();
-        await B.createCloudBackup('pin-bbbb', undefined, { keepExisting: true });
+        await B.createCloudBackup('pin-bbbb-backup', undefined, { keepExisting: true });
         await B.deleteCloudBackup(WALLET_B);
         expect(await B.hasCloudBackup(WALLET_B)).toBe(false);
-        expect((await B.retrieveCloudBackup('pin-aaaa'))?.mnemonic).toBe(MNEMONIC_A);
+        expect((await B.retrieveCloudBackup('pin-aaaa-backup'))?.mnemonic).toBe(MNEMONIC_A);
 
         asB();
-        await B.createCloudBackup('pin-bbbb', undefined, { keepExisting: true });
+        await B.createCloudBackup('pin-bbbb-backup', undefined, { keepExisting: true });
         await B.deleteCloudBackup(WALLET_A);
         expect(await B.hasCloudBackup(WALLET_A)).toBe(false);
         expect(await B.hasCloudBackup(WALLET_B)).toBe(true);
@@ -175,17 +181,17 @@ describe.each(['ios', 'android'] as const)('cloud backup slots on %s ', (os) => 
 
     it('a failed sync check on this wallet\'s own key rolls back only that key', async () => {
         const B = await loadBackup();
-        await B.createCloudBackup('pin-aaaa');
+        await B.createCloudBackup('pin-aaaa-backup');
         const before = new Map(cloud.items);
         asB();
         cloud.failVerifyFor = 'provian_cloud_backup_v2__' + WALLET_B.toLowerCase();
-        await expect(B.createCloudBackup('pin-bbbb', undefined, { keepExisting: true })).rejects.toThrow(/did not land/);
+        await expect(B.createCloudBackup('pin-bbbb-backup', undefined, { keepExisting: true })).rejects.toThrow(/did not land/);
         expect(cloud.items).toEqual(before);
     });
 
     it('a key that is not a backup key is never read as one', async () => {
         const B = await loadBackup();
-        await expect(B.retrieveCloudBackup('pin-aaaa', 'provian_pe_cloud_index')).rejects.toThrow(/Not a cloud backup key/);
+        await expect(B.retrieveCloudBackup('pin-aaaa-backup', 'provian_pe_cloud_index')).rejects.toThrow(/Not a cloud backup key/);
     });
 });
 
@@ -198,7 +204,7 @@ describe.each(['ios', 'android'] as const)('a pre-2026-10-17 primary that names 
     const primaryKey = () => (os === 'android' ? 'provian_backup_provian_cloud_backup_v2.enc' : 'provian_cloud_backup_v2');
     const seedLegacyPrimary = () => cloud.items.set(primaryKey(), JSON.stringify({
         version: 2, salt: 's', nonce: 'n',
-        ciphertext: Buffer.from(JSON.stringify({ pin: 'pin-aaaa', payload: { mnemonic: MNEMONIC_A, wallet_address: WALLET_A } })).toString('base64'),
+        ciphertext: Buffer.from(JSON.stringify({ pin: 'pin-aaaa-backup', payload: { mnemonic: MNEMONIC_A, wallet_address: WALLET_A } })).toString('base64'),
     }));
 
     it('a restored wallet is not "backed up" by it, and Keep backs it up while leaving it intact', async () => {
@@ -208,8 +214,8 @@ describe.each(['ios', 'android'] as const)('a pre-2026-10-17 primary that names 
         expect(await B.hasCloudBackup(WALLET_B)).toBe(false);
         expect(await B.cloudBackupStatus(WALLET_B)).toBe('unidentified');
         asB();
-        await expect(B.createCloudBackup('pin-bbbb')).rejects.toBeInstanceOf(B.CloudBackupBelongsToOtherWalletError);
-        await B.createCloudBackup('pin-bbbb', undefined, { keepExisting: true });
+        await expect(B.createCloudBackup('pin-bbbb-backup')).rejects.toBeInstanceOf(B.CloudBackupBelongsToOtherWalletError);
+        await B.createCloudBackup('pin-bbbb-backup', undefined, { keepExisting: true });
         expect(await B.hasCloudBackup(WALLET_B)).toBe(true);
         expect(cloud.items.get(primaryKey())).toBe(legacy);
     });
@@ -220,11 +226,11 @@ describe.each(['ios', 'android'] as const)('a pre-2026-10-17 primary that names 
         expect(await B.deleteCloudBackup(WALLET_B)).toEqual({ deletedKeys: [], keptUnidentifiedBackup: true });
         expect(cloud.items.has(primaryKey())).toBe(true);
         asB();
-        await B.createCloudBackup('pin-bbbb', undefined, { keepExisting: true });
+        await B.createCloudBackup('pin-bbbb-backup', undefined, { keepExisting: true });
         const result = await B.deleteCloudBackup(WALLET_B);
         expect(result.keptUnidentifiedBackup).toBe(true);
         expect(result.deletedKeys).toEqual(['provian_cloud_backup_v2__' + WALLET_B.toLowerCase()]);
-        expect((await B.retrieveCloudBackup('pin-aaaa'))?.mnemonic).toBe(MNEMONIC_A);
+        expect((await B.retrieveCloudBackup('pin-aaaa-backup'))?.mnemonic).toBe(MNEMONIC_A);
     });
 });
 
@@ -237,11 +243,11 @@ describe('Android: the ownership check reads the account the write lands on ', (
 
     it('signed out at backup time: it signs in first and asks instead of overwriting the other wallet', async () => {
         const B = await loadBackup();
-        await B.createCloudBackup('pin-aaaa');
+        await B.createCloudBackup('pin-aaaa-backup');
         const primary = cloud.items.get('provian_backup_provian_cloud_backup_v2.enc');
         cloud.signedIn = false;
         asB();
-        await expect(B.createCloudBackup('pin-bbbb')).rejects.toBeInstanceOf(B.CloudBackupBelongsToOtherWalletError);
+        await expect(B.createCloudBackup('pin-bbbb-backup')).rejects.toBeInstanceOf(B.CloudBackupBelongsToOtherWalletError);
         expect(cloud.items.get('provian_backup_provian_cloud_backup_v2.enc')).toBe(primary);
         expect(cloud.signInCalls).toBeGreaterThan(0);
     });

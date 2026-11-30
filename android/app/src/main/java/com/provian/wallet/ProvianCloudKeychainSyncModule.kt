@@ -63,6 +63,9 @@ class ProvianCloudKeychainSyncModule(private val reactContext: ReactApplicationC
 
     private val executor = Executors.newSingleThreadExecutor()
 
+    // Key derivation runs on its own thread so a backup's scrypt never queues behind Drive I/O.
+    private val kdfExecutor = Executors.newSingleThreadExecutor()
+
     /**
      * State for a pending sign-in initiated by a JS call. When the user
      * completes (or cancels) the Google sign-in intent, onActivityResult
@@ -340,6 +343,31 @@ class ProvianCloudKeychainSyncModule(private val reactContext: ReactApplicationC
         } catch (e: Exception) {
             Log.w(TAG, "isSyncVerified failed", e)
             promise.resolve(false)
+        }
+    }
+
+    /**
+     * scrypt (RFC 7914) for the Google Drive backup key: the same derivation the JS layer does with
+     * @noble/hashes, done natively because pure JS under Hermes takes tens of seconds. Inputs and
+     * output are hex. The JS caller checks the result against an RFC 7914 test vector before it
+     * uses this method for a backup. Parameter bounds are enforced in ProvianScrypt.
+     */
+    @ReactMethod
+    fun scrypt(passwordHex: String, saltHex: String, n: Int, r: Int, p: Int, dkLen: Int, promise: Promise) {
+        kdfExecutor.execute {
+            var password: ByteArray? = null
+            try {
+                password = ProvianScrypt.fromHex(passwordHex)
+                val key = ProvianScrypt.derive(password, ProvianScrypt.fromHex(saltHex), n, r, p, dkLen)
+                val hex = ProvianScrypt.toHex(key)
+                key.fill(0)
+                promise.resolve(hex)
+            } catch (e: Throwable) {
+                // OutOfMemoryError included: the JS layer falls back to its own derivation.
+                promise.reject("SCRYPT_ERROR", "scrypt failed: " + e.javaClass.simpleName)
+            } finally {
+                password?.fill(0)
+            }
         }
     }
 

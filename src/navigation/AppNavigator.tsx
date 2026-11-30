@@ -14,6 +14,7 @@ import BiometricSetupScreen from '../screens/Onboarding/BiometricSetupScreen';
 import UnifiedOnboardingScreen from '../screens/Onboarding/UnifiedOnboardingScreen';
 import ConsentScreen from '../screens/Onboarding/ConsentScreen';
 import CloudBackupConfirmScreen from '../screens/Onboarding/CloudBackupConfirmScreen';
+import CloudBackupRewrapScreen from '../screens/Security/CloudBackupRewrapScreen';
 import PhraseBackupScreen from '../screens/Onboarding/PhraseBackupScreen';
 import StayInTheLoopScreen from '../screens/Onboarding/StayInTheLoopScreen';
 import ExportMnemonicScreen from '../screens/Settings/Export/ExportMnemonicScreen';
@@ -470,6 +471,8 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
                 <Stack.Screen name="Consent" component={ConsentScreen} />
                 <Stack.Screen name="BiometricSetup" component={WebVaultBiometricSetup} />
                 <Stack.Screen name="CloudBackupConfirm" component={CloudBackupConfirmScreen} />
+                {/* Google Drive backups only (Android, web): iCloud Keychain backups are never re-wrapped. */}
+                {Platform.OS !== 'ios' && <Stack.Screen name="CloudBackupRewrap" component={CloudBackupRewrapScreen} options={{ gestureEnabled: false }} />}
                 <Stack.Screen name="PhraseBackup" component={PhraseBackupScreen} />
                 <Stack.Screen name="StayInTheLoop" component={StayInTheLoopScreen} />
                 <Stack.Screen name="ImportRecoveryPhrase" component={WebVaultImportRecoveryPhrase} />

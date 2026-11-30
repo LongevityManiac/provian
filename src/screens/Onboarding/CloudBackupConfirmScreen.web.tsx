@@ -4,7 +4,9 @@
  *   1. Passkey backup — the seed encrypted under the passkey's secret and the PIN, stored by
  *      Provian, which can never open it. Restore on another computer with the passkey and PIN.
  *      Offered first on a Mac (iCloud Keychain syncs the passkey to the person's other devices).
- *   2. Google Drive — the same app folder and format the Android app uses, encrypted with the PIN.
+ *   2. Google Drive — the same app folder and format the Android app uses, encrypted with a backup
+ *      password of its own under the Drive rule (at least 10 characters, not only digits; the same
+ *      validator as the Android app), with the memory-hard KDF.
  *   3. The recovery phrase, written down (PhraseBackupScreen).
  * Same continuation as the phone screen: back to Settings, into the app after a restore, or on to
  * Attestation during onboarding.
@@ -26,9 +28,13 @@ import { createCloudBackup, CloudBackupBelongsToOtherWalletError } from '../../c
 import { clearBackupRequired } from '../../core/recovery/cloud/backupRequirement';
 import { signInForRecovery } from '../../core/recovery/cloud/ProvianCloudKeychainSync';
 import { canMakePasskeyBackup, makePasskeyBackup } from '../../platform/web/passkeyBackup';
-import { openVaultSecrets } from '../../platform/web/webVault';
 import { preloadGoogleIdentity } from '../../platform/web/googleDriveWeb';
-import { MAX_PIN_LENGTH, MIN_PIN_LENGTH, pinIsAcceptable } from '../../platform/web/keyDerivation';
+import {
+    BACKUP_PASSWORD_MAX_LENGTH,
+    DRIVE_BACKUP_PASSWORD_MIN_LENGTH,
+    driveBackupPasswordProblem,
+    driveBackupPasswordProblemKey,
+} from '../../core/recovery/cloud/backupPassword';
 import { webConfirm } from '../../platform/web/webAlert';
 
 export const PASSKEY_BACKUP_MARK = '@provian_web_passkey_backup_v1';
@@ -48,9 +54,10 @@ const CloudBackupConfirmScreen = ({ navigation, route }: { navigation: any; rout
     const [busy, setBusy] = useState<Method | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [done, setDone] = useState(false);
-    const [pin, setPin] = useState('');
+    const [drivePassword, setDrivePassword] = useState('');
+    const [driveConfirm, setDriveConfirm] = useState('');
+    const [driveOpen, setDriveOpen] = useState(false);
     const passkeyOk = canMakePasskeyBackup();
-    const needsPin = openVaultSecrets() === null;
 
     useEffect(() => { preloadGoogleIdentity().catch(() => undefined); }, []);
 
@@ -69,11 +76,15 @@ const CloudBackupConfirmScreen = ({ navigation, route }: { navigation: any; rout
         }, 800);
     };
 
-    const currentPin = (): string | null => {
-        const secrets = openVaultSecrets();
-        if (secrets) return secrets.pin;
-        if (!pinIsAcceptable(pin)) { setError(t('webApp.vault.pinRule', { min: MIN_PIN_LENGTH, max: MAX_PIN_LENGTH })); return null; }
-        return pin;
+    // The Drive backup has its own password: the vault PIN may be shorter than the Drive rule.
+    const currentDrivePassword = (): string | null => {
+        const problem = driveBackupPasswordProblem(drivePassword);
+        if (problem) {
+            setError(t(driveBackupPasswordProblemKey(problem), { min: DRIVE_BACKUP_PASSWORD_MIN_LENGTH, max: BACKUP_PASSWORD_MAX_LENGTH }));
+            return null;
+        }
+        if (driveConfirm !== drivePassword) { setDriveConfirm(''); setError(t('cloudBackupConfirm.errorMismatch')); return null; }
+        return drivePassword;
     };
 
     const backUpWithPasskey = async () => {
@@ -97,7 +108,7 @@ const CloudBackupConfirmScreen = ({ navigation, route }: { navigation: any; rout
 
     const backUpToDrive = async (choice?: 'keep' | 'replace') => {
         if (busy && !choice) return;
-        const backupPin = currentPin();
+        const backupPin = currentDrivePassword();
         if (!backupPin) return;
         setBusy('drive');
         setError(null);
@@ -128,7 +139,7 @@ const CloudBackupConfirmScreen = ({ navigation, route }: { navigation: any; rout
     const card = (method: Method, index: number) => {
         const recommended = index === 0;
         const icon = method === 'passkey' ? 'finger-print' : method === 'drive' ? 'logo-google' : 'key';
-        const onPress = method === 'passkey' ? backUpWithPasskey : method === 'drive' ? () => backUpToDrive() : writePhrase;
+        const onPress = method === 'passkey' ? backUpWithPasskey : method === 'drive' ? () => { setError(null); setDriveOpen(true); } : writePhrase;
         return (
             <ActionTouchable key={method} style={styles.card} onPress={() => { void onPress(); }} disabled={busy !== null}>
                 <View style={styles.cardRow}>
@@ -144,6 +155,22 @@ const CloudBackupConfirmScreen = ({ navigation, route }: { navigation: any; rout
         );
     };
 
+    // The Drive backup's own password, shown under the Drive card once it is chosen.
+    const drivePanel = (
+        <View style={styles.drivePanel}>
+            <Text style={styles.cardTitle}>{t('driveBackup.webPasswordTitle')}</Text>
+            <Text style={styles.cardDesc}>{t('driveBackup.hint', { min: DRIVE_BACKUP_PASSWORD_MIN_LENGTH })}</Text>
+            <TextInput style={styles.input} value={drivePassword} onChangeText={setDrivePassword} secureTextEntry maxLength={BACKUP_PASSWORD_MAX_LENGTH}
+                placeholder={t('cloudBackupConfirm.placeholderPassword')} placeholderTextColor={COLORS.textMuted} accessibilityLabel={t('cloudBackupConfirm.placeholderPassword')} />
+            <TextInput style={styles.input} value={driveConfirm} onChangeText={setDriveConfirm} secureTextEntry maxLength={BACKUP_PASSWORD_MAX_LENGTH}
+                placeholder={t('cloudBackupConfirm.placeholderReenter')} placeholderTextColor={COLORS.textMuted} accessibilityLabel={t('cloudBackupConfirm.placeholderReenter')}
+                onSubmitEditing={() => { void backUpToDrive(); }} />
+            <ActionTouchable style={styles.driveButton} onPress={() => { void backUpToDrive(); }} disabled={busy !== null} accessibilityRole="button">
+                {busy === 'drive' ? <ActivityIndicator color={COLORS.onPrimary} /> : <Text style={styles.driveButtonText}>{t('driveBackup.webBackUpButton')}</Text>}
+            </ActionTouchable>
+        </View>
+    );
+
     return (
         <SafeAreaView style={styles.container}>
             {(fromSettings) && <View style={styles.header}><BackButton onPress={() => navigation.goBack()} /></View>}
@@ -151,11 +178,12 @@ const CloudBackupConfirmScreen = ({ navigation, route }: { navigation: any; rout
                 <View style={styles.icon}><Ionicons name={done ? 'checkmark-circle' : 'shield-checkmark'} size={44} color={done ? COLORS.success : COLORS.primary} /></View>
                 <Text style={styles.title} accessibilityRole="header">{done ? t('webApp.backup.doneTitle') : t('webApp.backup.title')}</Text>
                 {!done && <Text style={styles.body}>{t('webApp.backup.body')}</Text>}
-                {!done && needsPin && (
-                    <TextInput style={styles.input} value={pin} onChangeText={setPin} secureTextEntry maxLength={MAX_PIN_LENGTH}
-                        placeholder={t('webApp.unlock.pinPlaceholder')} placeholderTextColor={COLORS.textMuted} accessibilityLabel={t('webApp.unlock.pinLabel')} />
-                )}
-                {!done && order.map(card)}
+                {!done && order.map((method, index) => (
+                    <React.Fragment key={method}>
+                        {card(method, index)}
+                        {method === 'drive' && driveOpen && drivePanel}
+                    </React.Fragment>
+                ))}
                 {!!error && <Text style={styles.error} accessibilityLiveRegion="polite">{error}</Text>}
                 {!done && <Text style={styles.note}>{t('webApp.backup.note')}</Text>}
             </KeyboardSafeScrollView>
@@ -170,7 +198,10 @@ const styles = StyleSheet.create({
     icon: { width: 84, height: 84, borderRadius: 42, backgroundColor: COLORS.primaryMuted, alignItems: 'center', justifyContent: 'center', alignSelf: 'center', marginBottom: SPACING.l },
     title: { color: COLORS.chrome, fontSize: 26, fontFamily: 'Inter_700Bold', textAlign: 'center', marginBottom: SPACING.s },
     body: { color: COLORS.chromeMuted, fontSize: 15, lineHeight: 22, textAlign: 'center', marginBottom: SPACING.l },
-    input: { backgroundColor: COLORS.surfaceHighlight, color: COLORS.chrome, borderRadius: BORDER_RADIUS.m, paddingHorizontal: SPACING.m, paddingVertical: SPACING.m, fontSize: 17, marginBottom: SPACING.m },
+    input: { backgroundColor: COLORS.surfaceHighlight, color: COLORS.chrome, borderRadius: BORDER_RADIUS.m, paddingHorizontal: SPACING.m, paddingVertical: SPACING.m, fontSize: 17, marginTop: SPACING.s },
+    drivePanel: { backgroundColor: COLORS.surface, borderRadius: BORDER_RADIUS.l, padding: SPACING.m, marginBottom: SPACING.m, borderWidth: 1, borderColor: COLORS.primary },
+    driveButton: { backgroundColor: COLORS.primary, borderRadius: BORDER_RADIUS.xl, paddingVertical: SPACING.m, alignItems: 'center', marginTop: SPACING.m },
+    driveButtonText: { color: COLORS.onPrimary, fontSize: 16, fontFamily: 'Inter_600SemiBold' },
     card: { backgroundColor: COLORS.surface, borderRadius: BORDER_RADIUS.l, padding: SPACING.m, marginBottom: SPACING.m, borderWidth: 1, borderColor: COLORS.surfaceHighlight },
     cardRow: { flexDirection: 'row', alignItems: 'center' },
     cardIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: COLORS.primaryMuted, alignItems: 'center', justifyContent: 'center', marginRight: SPACING.m },

@@ -59,6 +59,7 @@ export type AppParamList = {
     Consent: { next?: 'CloudRecovery' | 'ImportRecoveryPhrase' | 'PasskeyRestore' | 'HandoffScan'; restoredMnemonic?: string } | undefined;
     BiometricSetup: undefined;
     CloudBackupConfirm: { fromSettings?: boolean; requiredBeforeApp?: boolean } | undefined;
+    CloudBackupRewrap: undefined;
     PhraseBackup: { fromSettings?: boolean; requiredBeforeApp?: boolean } | undefined;
     StayInTheLoop: { fromSettings?: boolean } | undefined;
     ImportRecoveryPhrase: { restoredMnemonic?: string } | undefined;
