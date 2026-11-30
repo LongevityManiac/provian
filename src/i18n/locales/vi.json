@@ -1660,6 +1660,7 @@
     "revealKey": "Hiện",
     "hideKey": "Ẩn",
     "copyKey": "Sao chép khóa",
+    "keyHidden": "Khóa đã được ẩn lại để giữ an toàn. Hãy khôi phục lại để xem.",
     "title": "Khôi phục agent",
     "intro": "Máy của tác nhân đã mất nhưng ví của nó thì không. Điện thoại này giữ chiếc khóa duy nhất có thể đưa nó trở lại. Khôi phục tại đây, rồi dán một lệnh trên máy mới.",
     "introNamed": "Máy của {{name}} đã mất nhưng ví của nó thì không. Điện thoại này giữ chiếc khóa duy nhất có thể đưa nó trở lại. Khôi phục tại đây, rồi dán một lệnh trên máy mới.",

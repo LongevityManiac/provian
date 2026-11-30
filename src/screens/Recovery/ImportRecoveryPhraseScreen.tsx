@@ -40,6 +40,7 @@ import { useWalletStore } from '../../store/walletStore';
 import { useTranslation } from 'react-i18next';
 import BackButton from '../../components/BackButton';
 import { WORD_GRID, wordGridColumns } from './wordGridColumns';
+import { useSecretScreenProtection } from '../../hooks/useSensitiveDisplay';
 
 const WORD_COUNTS = [12, 24] as const;
 type WordCount = (typeof WORD_COUNTS)[number];
@@ -82,6 +83,9 @@ const ImportRecoveryPhraseScreen = ({ navigation, route }: Props) => {
     const [historyRestore, setHistoryRestore] = useState<'idle' | 'retry' | 'restoring'>('idle');
     const [recoveredAddress, setRecoveredAddress] = useState<string | null>(null);
     const inputRefs = useRef<(TextInput | null)[]>([]);
+    // The phrase is typed or pasted here: block screen capture and cover the iOS app-switcher
+    // snapshot while this screen is focused.
+    useSecretScreenProtection();
 
     const allFilled = words.slice(0, wordCount).every((w) => w.trim().length > 0);
 
@@ -147,6 +151,8 @@ const ImportRecoveryPhraseScreen = ({ navigation, route }: Props) => {
             }
             setWordCount(targetCount as WordCount);
             setWords(filled);
+            // The phrase is in the fields now; do not leave it on the clipboard for other apps.
+            await Clipboard.setStringAsync('').catch(() => false);
         } catch {
             Alert.alert(t('importRecovery.pasteFailed'), t('importRecovery.pasteFailedMsg'));
         }
@@ -418,6 +424,13 @@ const ImportRecoveryPhraseScreen = ({ navigation, route }: Props) => {
                     autoCapitalize="none"
                     autoCorrect={false}
                     autoComplete="off"
+                    // Keyboards must not learn or suggest seed words: no spell check, no
+                    // autofill, no content type, and on Android the visible-password keyboard,
+                    // which turns off suggestions and the learned dictionary.
+                    spellCheck={false}
+                    textContentType="none"
+                    importantForAutofill="no"
+                    keyboardType={Platform.OS === 'android' ? 'visible-password' : 'default'}
                     returnKeyType={index < wordCount - 1 ? 'next' : 'done'}
                     blurOnSubmit={index === wordCount - 1}
                     placeholder="..."

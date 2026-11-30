@@ -11,9 +11,13 @@ import { withBiometricAction, assertBiometricAction } from '../../core/security/
  *      (GET /v1/agent/wallet/:id/recovery-escrow) — the relay holds no key.
  *   3. Opens the sealed box with the anchor secret held in this phone's
  *      cloud-backed keychain (survives phone replacement).
- *   4. Presents a RE-PROVISION outcome — a fresh one-paste restore command the
- *      human copies to the new machine. It is NOT a raw-key display; the key
- *      rides inside a locally-run command and never touches Provian's servers.
+ *   4. Presents a RE-PROVISION outcome — a keyless restore command the human
+ *      copies to the new machine, plus the recovered key, masked, for the hidden
+ *      prompt that command opens. The key is held by useSensitiveDisplay: screen
+ *      capture and the app-switcher snapshot are blocked, it hides after a few
+ *      minutes or when the app goes to the background (recovering again shows it
+ *      again), and a copied key is wiped from the clipboard on a timer and when
+ *      the person leaves the screen.
  *
  * Every failure surfaces ONE plain-English sentence + a next action via
  * mapAgentOnboardingError — never a raw code, stack, or resolver string.
@@ -31,6 +35,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
+import { useSensitiveDisplay } from '../../hooks/useSensitiveDisplay';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useTranslation } from 'react-i18next';
@@ -43,7 +48,7 @@ import {
     BiometricAuthError,
     BiometricNotAvailableError,
 } from '../../core/security/requireBiometric';
-import { recoverAgentKeyHex, buildAgentRestoreCommand, type AgentRestoreInstructions } from '../../core/agents/agentRecovery';
+import { recoverAgentKeyHex, buildAgentRestoreCommand } from '../../core/agents/agentRecovery';
 import { resolveRelayBaseUrl } from '../../core/relay/DevHostDiscovery';
 import {
     mapAgentOnboardingError,
@@ -51,7 +56,7 @@ import {
 } from '../../core/agents/agentOnboardingErrors';
 import BackButton from '../../components/BackButton';
 
-type Phase = 'gating' | 'loading' | 'ready' | 'error';
+type Phase = 'gating' | 'loading' | 'ready' | 'hidden' | 'error';
 
 const RecoverAgentScreen = (): React.JSX.Element => {
     const navigation = useNavigation<NativeStackNavigationProp<AppParamList, 'RecoverAgent'>>();
@@ -63,10 +68,23 @@ const RecoverAgentScreen = (): React.JSX.Element => {
     const agentName = route.params?.agentName;
 
     const [phase, setPhase] = useState<Phase>('gating');
-    const [restore, setRestore] = useState<AgentRestoreInstructions | null>(null);
+    // The restore command carries no key; the key lives only in the sensitive display below.
+    const [command, setCommand] = useState<string | null>(null);
     const [keyRevealed, setKeyRevealed] = useState(false);
-    const [keyCopied, setKeyCopied] = useState(false);
-    const keyCopyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const {
+        value: recoveredKey,
+        reveal: holdKey,
+        copyToClipboard: copyKey,
+        copied: keyCopied,
+    } = useSensitiveDisplay({
+        ttlSeconds: 300,
+        clipboardClearMs: 60_000,
+        onHide: () => {
+            setKeyRevealed(false);
+            setCommand(null);
+            setPhase((p) => (p === 'ready' ? 'hidden' : p));
+        },
+    });
     const [error, setError] = useState<AgentOnboardingErrorMessage | null>(null);
     // When there is no escrow to unseal (the key was lost before it was ever
     // escrowed — the Atlas failure), same-key recovery is impossible and the only
@@ -119,8 +137,10 @@ const RecoverAgentScreen = (): React.JSX.Element => {
                         walletId,
                     }, biometricAction);
 
-                    setRestore(buildAgentRestoreCommand({ walletId, recoveredKeyHex, relayUrl: resolveRelayBaseUrl() }));
+                    const restore = buildAgentRestoreCommand({ walletId, recoveredKeyHex, relayUrl: resolveRelayBaseUrl() });
+                    setCommand(restore.command);
                     setKeyRevealed(false);
+                    holdKey(restore.key);
                     setPhase('ready');
 
                 }, undefined);
@@ -140,7 +160,7 @@ const RecoverAgentScreen = (): React.JSX.Element => {
             }
             setPhase('error');
         }
-    }, [walletId, agentName, t]);
+    }, [walletId, agentName, t, holdKey]);
 
     useEffect(() => {
         run();
@@ -151,25 +171,20 @@ const RecoverAgentScreen = (): React.JSX.Element => {
     useEffect(() => {
         return () => {
             if (copyTimer.current) clearTimeout(copyTimer.current);
-            if (keyCopyTimer.current) clearTimeout(keyCopyTimer.current);
         };
     }, []);
 
     const onCopy = useCallback(async () => {
-        if (!restore) return;
-        await Clipboard.setStringAsync(restore.command);
+        if (!command) return;
+        await Clipboard.setStringAsync(command);
         setCopied(true);
         if (copyTimer.current) clearTimeout(copyTimer.current);
         copyTimer.current = setTimeout(() => setCopied(false), 1800);
-    }, [restore]);
+    }, [command]);
 
     const onCopyKey = useCallback(async () => {
-        if (!restore) return;
-        await Clipboard.setStringAsync(restore.key);
-        setKeyCopied(true);
-        if (keyCopyTimer.current) clearTimeout(keyCopyTimer.current);
-        keyCopyTimer.current = setTimeout(() => setKeyCopied(false), 1800);
-    }, [restore]);
+        await copyKey();
+    }, [copyKey]);
 
     return (
         <SafeAreaView style={styles.container}>
@@ -229,7 +244,20 @@ const RecoverAgentScreen = (): React.JSX.Element => {
                     </View>
                 )}
 
-                {phase === 'ready' && restore && (
+                {phase === 'hidden' && (
+                    <View style={styles.centerBlock}>
+                        <Ionicons name="eye-off-outline" size={40} color={COLORS.textMuted} />
+                        <Text style={[styles.muted, { textAlign: 'center', marginTop: SPACING.m }]}>
+                            {t('recoverAgent.keyHidden')}
+                        </Text>
+                        <ActionTouchable style={styles.secondaryBtn} onPress={run}>
+                            <Ionicons name="refresh" size={16} color={COLORS.primary} />
+                            <Text style={styles.secondaryBtnText}>{t('recoverAgent.tryAgain')}</Text>
+                        </ActionTouchable>
+                    </View>
+                )}
+
+                {phase === 'ready' && command && recoveredKey && (
                     <>
                         <View style={styles.successRow}>
                             <Ionicons name="shield-checkmark" size={18} color={COLORS.success || '#4CC38A'} />
@@ -249,7 +277,7 @@ const RecoverAgentScreen = (): React.JSX.Element => {
                             <Text style={styles.stepBody}>{t('recoverAgent.step1Body')}</Text>
 
                             <ActionTouchable style={styles.cmdBlock} onPress={onCopy} activeOpacity={0.7}>
-                                <Text style={styles.cmdText} selectable>{restore.command}</Text>
+                                <Text style={styles.cmdText} selectable>{command}</Text>
                                 <View style={styles.copyRow}>
                                     <Ionicons
                                         name={copied ? 'checkmark-circle' : 'copy-outline'}
@@ -271,8 +299,9 @@ const RecoverAgentScreen = (): React.JSX.Element => {
 
                             {/* The key is MASKED by default (screenshot-safe). Reveal is an explicit tap. */}
                             <View style={styles.cmdBlock}>
-                                <Text style={styles.keyText} selectable={keyRevealed}>
-                                    {keyRevealed ? restore.key : '•'.repeat(Math.min(restore.key.length, 48))}
+                                {/* Not selectable: a system-menu copy would escape the clipboard wipe; Copy key is wiped. */}
+                                <Text style={styles.keyText} selectable={false}>
+                                    {keyRevealed ? recoveredKey : '•'.repeat(Math.min(recoveredKey.length, 48))}
                                 </Text>
                                 <View style={styles.keyActionRow}>
                                     <ActionTouchable style={styles.keyAction} onPress={() => setKeyRevealed((v) => !v)} activeOpacity={0.7}>

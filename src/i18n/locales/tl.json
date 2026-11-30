@@ -1660,6 +1660,7 @@
     "revealKey": "Ipakita",
     "hideKey": "Itago",
     "copyKey": "Kopyahin ang key",
+    "keyHidden": "Itinago muli ang key para manatiling ligtas. Mag-recover ulit para makita ito.",
     "title": "I-recover ang agent",
     "intro": "Wala na ang makina ng iyong agent pero hindi ang wallet nito. Hawak ng teleponong ito ang tanging key na makakapagbalik nito. I-recover ito dito, pagkatapos ay mag-paste ng isang command sa bagong makina.",
     "introNamed": "Wala na ang makina ni {{name}} pero hindi ang wallet nito. Hawak ng teleponong ito ang tanging key na makakapagbalik nito. I-recover ito dito, pagkatapos ay mag-paste ng isang command sa bagong makina.",

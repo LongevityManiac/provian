@@ -25,12 +25,14 @@ import {
     ScrollView,
     ActivityIndicator,
     Alert,
+    AppState,
     Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
+import { useSensitiveDisplay } from '../../hooks/useSensitiveDisplay';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useTranslation } from 'react-i18next';
@@ -65,10 +67,18 @@ const RekeyAgentScreen = (): React.JSX.Element => {
 
     const [phase, setPhase] = useState<Phase>('confirm');
     const [command, setCommand] = useState<string | null>(null);
-    const [payload, setPayload] = useState<string | null>(null);
     const [payloadRevealed, setPayloadRevealed] = useState(false);
-    const [payloadCopied, setPayloadCopied] = useState(false);
-    const payloadCopyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    // The payload (new key + rotated API credentials) is shown exactly once: the credentials are
+    // not escrowed, so it neither times out nor drops on background (a phone locked on the way to
+    // the agent machine must not cost the person a second re-key). It is still masked by default
+    // and re-masked on background, screen capture and the app-switcher snapshot are blocked, and a
+    // copy is wiped from the clipboard on a timer and when the person leaves the screen.
+    const {
+        value: payload,
+        reveal: holdPayload,
+        copyToClipboard: copyPayload,
+        copied: payloadCopied,
+    } = useSensitiveDisplay({ ttlSeconds: 0, clipboardClearMs: 60_000, hideOnBackground: false });
     const [newAddress, setNewAddress] = useState<string | null>(null);
     const [sweep, setSweep] = useState<AgentSweepResult | null>(null);
     const [error, setError] = useState<AgentOnboardingErrorMessage | null>(null);
@@ -120,7 +130,7 @@ const RekeyAgentScreen = (): React.JSX.Element => {
                     setNewAddress(result.newAddress);
                     setSweep(result.sweep);
                     setCommand(result.command);
-                    setPayload(result.payload);
+                    holdPayload(result.payload);
                     setPayloadRevealed(false);
                     setPhase('ready');
 
@@ -142,13 +152,20 @@ const RekeyAgentScreen = (): React.JSX.Element => {
             }
             setPhase('error');
         }
-    }, [walletId, agentName, t]);
+    }, [walletId, agentName, t, holdPayload]);
 
     useEffect(() => {
         return () => {
             if (copyTimer.current) clearTimeout(copyTimer.current);
-            if (payloadCopyTimer.current) clearTimeout(payloadCopyTimer.current);
         };
+    }, []);
+
+    // Re-mask the payload whenever the app goes to the background.
+    useEffect(() => {
+        const subscription = AppState.addEventListener('change', (state) => {
+            if (state === 'background') setPayloadRevealed(false);
+        });
+        return () => subscription.remove();
     }, []);
 
     const onCopy = useCallback(async () => {
@@ -160,12 +177,8 @@ const RekeyAgentScreen = (): React.JSX.Element => {
     }, [command]);
 
     const onCopyPayload = useCallback(async () => {
-        if (!payload) return;
-        await Clipboard.setStringAsync(payload);
-        setPayloadCopied(true);
-        if (payloadCopyTimer.current) clearTimeout(payloadCopyTimer.current);
-        payloadCopyTimer.current = setTimeout(() => setPayloadCopied(false), 1800);
-    }, [payload]);
+        await copyPayload();
+    }, [copyPayload]);
 
     return (
         <SafeAreaView style={styles.container}>
@@ -299,7 +312,8 @@ const RekeyAgentScreen = (): React.JSX.Element => {
                             <Text style={styles.stepBody}>{t('rekeyAgent.step2Body')}</Text>
 
                             <View style={styles.cmdBlock}>
-                                <Text style={styles.keyText} selectable={payloadRevealed}>
+                                {/* Not selectable: a system-menu copy would escape the clipboard wipe; Copy key is wiped. */}
+                                <Text style={styles.keyText} selectable={false}>
                                     {payloadRevealed ? payload : '•'.repeat(48)}
                                 </Text>
                                 <View style={styles.keyActionRow}>

@@ -1660,6 +1660,7 @@
     "revealKey": "Tampilkan",
     "hideKey": "Sembunyikan",
     "copyKey": "Salin kunci",
+    "keyHidden": "Kunci disembunyikan lagi agar tetap aman. Pulihkan lagi untuk melihatnya.",
     "title": "Pulihkan agen",
     "intro": "Mesin agen Anda hilang, tetapi dompetnya tidak. Ponsel ini memegang satu-satunya kunci yang bisa mengembalikannya. Pulihkan di sini, lalu tempel satu perintah di mesin baru.",
     "introNamed": "Mesin {{name}} hilang, tetapi dompetnya tidak. Ponsel ini memegang satu-satunya kunci yang bisa mengembalikannya. Pulihkan di sini, lalu tempel satu perintah di mesin baru.",

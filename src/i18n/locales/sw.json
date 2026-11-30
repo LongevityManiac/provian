@@ -1660,6 +1660,7 @@
     "revealKey": "Onyesha",
     "hideKey": "Ficha",
     "copyKey": "Nakili ufunguo",
+    "keyHidden": "Ufunguo umefichwa tena ili ubaki salama. Rejesha tena ili kuuona.",
     "title": "Rejesha wakala",
     "intro": "Mashine ya wakala wako imepotea lakini pochi yake haijapotea. Simu hii inashikilia ufunguo pekee unaoweza kuirejesha. Irejeshe hapa, kisha bandika amri moja kwenye mashine mpya.",
     "introNamed": "Mashine ya {{name}} imepotea lakini pochi yake haijapotea. Simu hii inashikilia ufunguo pekee unaoweza kuirejesha. Irejeshe hapa, kisha bandika amri moja kwenye mashine mpya.",

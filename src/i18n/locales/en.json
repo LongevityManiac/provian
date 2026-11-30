@@ -1660,6 +1660,7 @@
     "revealKey": "Reveal",
     "hideKey": "Hide",
     "copyKey": "Copy key",
+    "keyHidden": "The key is hidden again to keep it safe. Recover again to see it.",
     "title": "Recover agent",
     "intro": "Your agent's machine is gone but its wallet isn't. This phone holds the only key that can bring it back. Recover it here, then paste one command on the new machine.",
     "introNamed": "{{name}}'s machine is gone but its wallet isn't. This phone holds the only key that can bring it back. Recover it here, then paste one command on the new machine.",

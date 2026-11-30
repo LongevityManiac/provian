@@ -38,6 +38,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
+import { useSensitiveDisplay } from '../../hooks/useSensitiveDisplay';
 import { useTranslation } from 'react-i18next';
 import { COLORS, GRADIENTS, SPACING, BORDER_RADIUS } from '../../constants/theme';
 import RelayAPIService, {
@@ -69,8 +70,8 @@ type GitHubPhase =
 /** A begun registration: the deploy key the user must add before verifying. */
 type PendingDeployKey = Extract<ForgeDeployKeyBeginResult, { ok: true }>;
 
-/** Non-null exactly when the last registration minted the one-time secret. */
-type IssuedSecret = { installationId: string; secret: string; setup: string };
+/** Non-null exactly when the last registration minted the one-time secret (the secret itself is in the sensitive display). */
+type IssuedSecret = { installationId: string; setup: string };
 
 export default function ForgeConnectScreen({
     navigation,
@@ -95,7 +96,29 @@ export default function ForgeConnectScreen({
     const [notConfigured, setNotConfigured] = useState(false);
     const [issuedSecret, setIssuedSecret] = useState<IssuedSecret | null>(null);
     const [alreadyIssued, setAlreadyIssued] = useState<{ installationId: string; setup: string } | null>(null);
-    const [secretCopied, setSecretCopied] = useState(false);
+    // The one-time webhook secret. Screen capture and the app-switcher snapshot are blocked while
+    // it is on screen, a copy is wiped from the clipboard on a timer and when the person leaves the
+    // screen, and it hides after fifteen minutes. It is not dropped on background: it can never be
+    // shown again, and pasting it into the forge often means switching apps.
+    const issuedRef = useRef<IssuedSecret | null>(null);
+    const {
+        value: secretValue,
+        reveal: holdSecret,
+        hide: dropSecret,
+        copyToClipboard: copySecret,
+        copied: secretCopied,
+    } = useSensitiveDisplay({
+        ttlSeconds: 900,
+        clipboardClearMs: 120_000,
+        hideOnBackground: false,
+        onHide: () => {
+            // Hidden for good: say so with the already-issued card (revoke and register again to rotate).
+            const issued = issuedRef.current;
+            issuedRef.current = null;
+            setIssuedSecret(null);
+            if (issued) setAlreadyIssued({ installationId: issued.installationId, setup: issued.setup });
+        },
+    });
 
     const loadInstalls = useCallback(async () => {
         const all = await RelayAPIService.listForgeInstalls();
@@ -205,7 +228,6 @@ export default function ForgeConnectScreen({
         }
         setInputError(null);
         setSubmitting(true);
-        setSecretCopied(false);
         const result: ForgeRegisterResult = await RelayAPIService.verifyForgeInstall(
             provider, pendingKey.installationId, path,
         );
@@ -235,14 +257,15 @@ export default function ForgeConnectScreen({
         }
         if (result.webhookSecret) {
             // One-time disclosure: this is the only moment the secret exists
-            // outside the relay. Keep it on screen until the user leaves.
-            setIssuedSecret({
-                installationId: result.installationId,
-                secret: result.webhookSecret,
-                setup: result.setup,
-            });
+            // outside the relay. It stays on screen until the user leaves or it times out.
+            const issued = { installationId: result.installationId, setup: result.setup };
+            issuedRef.current = issued;
+            setIssuedSecret(issued);
+            holdSecret(result.webhookSecret);
             setAlreadyIssued(null);
         } else if (result.webhookSecretAlreadyIssued) {
+            issuedRef.current = null;
+            void dropSecret();
             setIssuedSecret(null);
             setAlreadyIssued({ installationId: result.installationId, setup: result.setup });
         }
@@ -250,14 +273,11 @@ export default function ForgeConnectScreen({
         setProjectPathInput('');
         setInstallationIdInput('');
         loadInstalls();
-    }, [provider, pendingKey, projectPathInput, loadInstalls, t]);
+    }, [provider, pendingKey, projectPathInput, loadInstalls, t, holdSecret, dropSecret]);
 
     const handleCopySecret = useCallback(async () => {
-        if (!issuedSecret) return;
-        await Clipboard.setStringAsync(issuedSecret.secret);
-        setSecretCopied(true);
-        setTimeout(() => setSecretCopied(false), 2000);
-    }, [issuedSecret]);
+        await copySecret();
+    }, [copySecret]);
 
     const handleRevoke = useCallback(
         (installationId: string) => {
@@ -281,6 +301,10 @@ export default function ForgeConnectScreen({
                             }
                             // A revoked install's one-time secret is dead; drop any
                             // lingering disclosure card for it.
+                            if (issuedRef.current?.installationId === installationId) {
+                                issuedRef.current = null;
+                                void dropSecret();
+                            }
                             setIssuedSecret((s) => (s?.installationId === installationId ? null : s));
                             setAlreadyIssued((s) => (s?.installationId === installationId ? null : s));
                             loadInstalls();
@@ -289,7 +313,7 @@ export default function ForgeConnectScreen({
                 ],
             );
         },
-        [provider, loadInstalls, t],
+        [provider, loadInstalls, t, dropSecret],
     );
 
     const activeInstalls = (installs ?? []).filter((i) => i.revoked_at === null);
@@ -436,7 +460,7 @@ export default function ForgeConnectScreen({
                             </View>
                         )}
 
-                        {issuedSecret && (
+                        {issuedSecret && secretValue && (
                             <View style={styles.secretCard}>
                                 <View style={styles.secretHeader}>
                                     <Ionicons name="key-outline" size={18} color={COLORS.warning} />
@@ -444,8 +468,9 @@ export default function ForgeConnectScreen({
                                 </View>
                                 <Text style={styles.secretWarning}>{t('earn.forge.secretWarning')}</Text>
                                 <View style={styles.secretValueRow}>
-                                    <Text style={styles.secretValue} selectable>
-                                        {issuedSecret.secret}
+                                    {/* Not selectable: a system-menu copy would escape the clipboard wipe; Copy secret is wiped. */}
+                                    <Text style={styles.secretValue} selectable={false}>
+                                        {secretValue}
                                     </Text>
                                 </View>
                                 <ActionTouchable

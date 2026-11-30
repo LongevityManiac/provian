@@ -1660,6 +1660,7 @@
     "revealKey": "Afficher",
     "hideKey": "Masquer",
     "copyKey": "Copier la clé",
+    "keyHidden": "La clé est de nouveau masquée pour la protéger. Relancez la récupération pour la revoir.",
     "title": "Récupérer l'agent",
     "intro": "La machine de votre agent a disparu, mais pas son portefeuille. Ce téléphone détient la seule clé capable de le faire revenir. Récupérez-le ici, puis collez une seule commande sur la nouvelle machine.",
     "introNamed": "La machine de {{name}} a disparu, mais pas son portefeuille. Ce téléphone détient la seule clé capable de le faire revenir. Récupérez-le ici, puis collez une seule commande sur la nouvelle machine.",

@@ -1660,6 +1660,7 @@
     "revealKey": "Mostrar",
     "hideKey": "Ocultar",
     "copyKey": "Copiar clave",
+    "keyHidden": "La clave se volvió a ocultar para mantenerla segura. Vuelve a recuperarla para verla.",
     "title": "Recuperar agente",
     "intro": "La máquina de tu agente ya no está, pero su billetera sí. Este teléfono guarda la única clave que puede recuperarla. Recupérala aquí y luego pega un comando en la máquina nueva.",
     "introNamed": "La máquina de {{name}} ya no está, pero su billetera sí. Este teléfono guarda la única clave que puede recuperarla. Recupérala aquí y luego pega un comando en la máquina nueva.",
