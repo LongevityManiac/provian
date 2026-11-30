@@ -1298,7 +1298,10 @@
         "pathPlaceholder": "my-group/my-project",
         "pathHelp": "Ang bahagi ng address ng project pagkatapos ng gitlab.com/, halimbawa my-group/my-project.",
         "invalidPath": "Mukhang hindi iyan path ng GitLab project (group/project).",
-        "invalidId": "Mukhang hindi iyan GitLab project ID (mga numero lamang)."
+        "invalidId": "Mukhang hindi iyan GitLab project ID (mga numero lamang).",
+        "confirmNote": "Nami-mint ang isang push o merge kapag kinumpirma ng GitLab na nasa proyektong ito ang commit nito. Para sa pribadong proyekto, bigyan ng read access ang relay sa ibaba.",
+        "readTokenLabel": "Read-only na access token",
+        "readTokenHelp": "Sa GitLab: Settings > Access tokens > Add new token, role Reporter, scope read_api. Ginagamit lang ito ng relay para kumpirmahin ang mga commit, iniimbak nang naka-encrypt, at hindi na ito ipinapakita muli."
       },
       "bitbucket": {
         "explainer": "Irehistro ang iyong Bitbucket repository para ang mga webhook delivery nito ay ma-attribute sa wallet na ito. Makakakuha ka ng isang beses na secret na ipe-paste sa webhook settings ng repository; pagkatapos, nilalagdaan ng Bitbucket ang bawat delivery gamit ito.",
@@ -1309,7 +1312,10 @@
         "pathPlaceholder": "my-workspace/my-repo",
         "pathHelp": "Ang bahagi ng address ng repository pagkatapos ng bitbucket.org/, halimbawa my-workspace/my-repo.",
         "invalidPath": "Mukhang hindi iyan path ng Bitbucket repository (workspace/repo).",
-        "invalidId": "Mukhang hindi iyan repository UUID (8-4-4-4-12 hex)."
+        "invalidId": "Mukhang hindi iyan repository UUID (8-4-4-4-12 hex).",
+        "confirmNote": "Nami-mint ang isang push o merge kapag kinumpirma ng Bitbucket na nasa repository na ito ang commit nito. Para sa pribadong repository, bigyan ng read access ang relay sa ibaba.",
+        "readTokenLabel": "Access token ng repository",
+        "readTokenHelp": "Sa Bitbucket: Repository settings > Access tokens > Create, scope repository:read. Ginagamit lang ito ng relay para kumpirmahin ang mga commit, iniimbak nang naka-encrypt, at hindi na ito ipinapakita muli."
       },
       "contributors": {
         "openCta": "Mga kontribyutor",
@@ -1344,6 +1350,17 @@
         "errorAlreadyMapped": "Nakarehistro na ang git identity na iyon sa ibang wallet sa repository na ito.",
         "errorGeneric": "May nangyaring mali. Subukang muli.",
         "mintNote": "Ang pagpaparehistro ay pagtukoy kung kanino ang kontribusyon, hindi aktibidad, at hindi ito hiwalay na nagmi-mint. Ang mga verified push ay nagmi-mint ng PVT nang isang beses sa halagang pinakamatibay na sinusuportahan ng ebidensya."
+      },
+      "readAccess": {
+        "needed": "Pribado: naitatala ang mga push pero hindi nami-mint hangga't hindi mo binibigyan ng read access ang relay.",
+        "given": "May read access na: kinukumpirma at nami-mint ang mga push.",
+        "public": "Publiko: kinukumpirma at nami-mint ang mga push.",
+        "addCta": "Magbigay ng read access",
+        "saveCta": "I-save ang token",
+        "remove": "Alisin ang access",
+        "rejected": "Hindi kayang basahin ng token na iyan ang proyektong ito. Tingnan ang scope nito at kung para sa proyektong ito, saka subukan ulit.",
+        "invalid": "Hindi iyan mukhang token.",
+        "afterRegister": "Hindi publiko ang proyektong ito. Bigyan ng read access ang relay sa listahan sa ibaba para ma-mint ang mga push nito."
       }
     },
     "surfaces": {

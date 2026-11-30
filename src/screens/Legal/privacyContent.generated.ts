@@ -3,9 +3,9 @@
 import type { LegalDocument } from './legalDocumentTypes';
 
 export const PRIVACY_DOCUMENT: LegalDocument = {
-  "version": "sha256:dd02cd7a6025336df6d40971b15d96eca6f01519ab2f0cf9f07b038e11bbc7aa",
+  "version": "sha256:a614cd23c0eb2d3d3e2e8306b24df492ce54da97542a4a0754a09b928756b7c1",
   "title": "Provian Privacy Policy",
-  "lastUpdated": "November 26, 2026",
+  "lastUpdated": "November 30, 2026",
   "footer": "This Privacy Policy is effective as of July 16, 2026.",
   "blocks": [
     {
@@ -932,7 +932,7 @@ export const PRIVACY_DOCUMENT: LegalDocument = {
       "type": "paragraph",
       "spans": [
         {
-          "text": "If you connect a GitHub, GitLab, or Bitbucket account as a code witness, we process the installation or connection identifier, the authorized forge account mapping, and signed event metadata needed to generate and corroborate proofs. The relay verifies the forge signature against the original event before protecting retained private repository, branch and other private identifiers under its existing secret. Retained records and storage aliases protect private commitments from recovery by guessing; the owner’s own copy or owner-encrypted delivery can keep the clear identifier. Public chain events and deliberately public identifiers remain public. Provian does not receive repository contents or any forge credential."
+          "text": "If you connect a GitHub, GitLab, or Bitbucket account as a code witness, we process the installation or connection identifier, the authorized forge account mapping, and signed event metadata needed to generate and corroborate proofs. The relay verifies the forge signature against the original event before protecting retained private repository, branch and other private identifiers under its existing secret. Retained records and storage aliases protect private commitments from recovery by guessing; the owner’s own copy or owner-encrypted delivery can keep the clear identifier. Public chain events and deliberately public identifiers remain public. Provian does not receive repository contents. A GitLab or Bitbucket push earns only after Provian confirms, through that provider's API, that the commit exists in the connected repository. For a private repository you may give Provian a read-only access token for that check. Provian stores it encrypted, uses it only to confirm that commits exist, never shows it again, and deletes it when you remove it or disconnect the repository. Provian receives no other forge credential."
         }
       ]
     },

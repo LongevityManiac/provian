@@ -1,7 +1,7 @@
 {
   "sourceVersions": {
     "terms": "sha256:414a1ab7bfc315c327193b5c61df6391220a896d599db99727c63ab8daa98ad0",
-    "privacy": "sha256:dd02cd7a6025336df6d40971b15d96eca6f01519ab2f0cf9f07b038e11bbc7aa"
+    "privacy": "sha256:a614cd23c0eb2d3d3e2e8306b24df492ce54da97542a4a0754a09b928756b7c1"
   },
   "text": {
     "terms.title": "Masharti ya Huduma ya Provian",
@@ -361,7 +361,7 @@
     "terms.blocks.223.text": "26. Taarifa za Mawasiliano",
     "terms.blocks.224.spans": "Provian Technologies LLC Barua pepe: hello@provian.ai",
     "privacy.title": "Sera ya Faragha ya Provian",
-    "privacy.lastUpdated": "26 Novemba 2026",
+    "privacy.lastUpdated": "30 Novemba 2026",
     "privacy.footer": "Sera hii ya Faragha inaanza kutumika tarehe 16 Julai 2026.",
     "privacy.blocks.0.spans": "Provian Technologies LLC (\"Provian,\" \"Kampuni,\" au \"sisi\") imejitolea kulinda faragha yako. Sera hii ya Faragha inaeleza jinsi tunavyokusanya, kutumia, kufichua, na kulinda taarifa zako unapotumia programu ya simu ya Provian na huduma zinazohusiana nayo (\"Huduma\").",
     "privacy.blocks.1.spans": "Tafadhali soma Sera hii ya Faragha kwa makini. Kwa kutumia Huduma hii, unakubaliana na taratibu zilizoelezwa humu.",
@@ -497,7 +497,7 @@
     "privacy.blocks.68.spans": "Programu ya simu haifuatilii programu za AI unazotumia nje ya kichupo cha Chat.",
     "privacy.blocks.69.spans": "Kipengele cha kunasa mazungumzo kina swichi yake ya kutoa idhini kwenye kifaa, na kinaweza kukataliwa au kuachwa kikiwa kimezimwa. Maandishi ya ujumbe huenda kwa mtoa huduma wa AI uliyemchagua na kamwe hayatumwi kwa Provian. Kila kazi inayofanyika huzalisha thamani ya kidijitali (mint) mara moja kwa thamani yake bora inayokubalika. PE huthibitisha kazi hiyo; Huduma haitoi hakikisho lolote kuhusu kiasi, ratiba, au thamani.",
     "privacy.blocks.70.text": "4.13 Data za Shahidi wa Kanuni",
-    "privacy.blocks.71.spans": "Ukioanisha akaunti ya GitHub, GitLab, au Bitbucket kama shahidi wa msimbo, tunachakata kitambulisho cha usakinishaji au muunganisho, ramani ya akaunti iliyoidhinishwa ya jukwaa la ukuzaji (forge), na metadata ya tukio iliyotiwa saini—vitu vinavyohitajika ili kuzalisha na kuthibitisha ushahidi. Mfumo wa upokezaji (relay) huhakiki sahihi ya jukwaa hilo dhidi ya tukio asilia kabla ya kulinda taarifa zilizohifadhiwa—kama vile hazina (repository) ya faragha, tawi (branch), na vitambulisho vingine vya faragha—kwa kutumia ufunguo wake wa siri uliopo. Rekodi zilizohifadhiwa na majina mbadala ya hifadhi hulinda rekodi za faragha dhidi ya kufichuliwa kupitia mbinu ya kukisia; nakala ya mmiliki mwenyewe au data iliyosimbwa kwa njia fiche na mmiliki ndizo pekee zinazoweza kuhifadhi kitambulisho halisi na cha wazi. Matukio ya umma kwenye mnyororo (chain) na vitambulisho vilivyokusudiwa kuwa vya umma huendelea kuwa vya umma. Provian haipokei maudhui ya hazina wala taarifa zozote za utambulisho wa kuingia kwenye jukwaa hilo la ukuzaji.",
+    "privacy.blocks.71.spans": "Ukioanisha akaunti ya GitHub, GitLab, au Bitbucket kama shahidi wa msimbo, tunachakata kitambulisho cha usakinishaji au muunganisho, ramani ya akaunti iliyoidhinishwa ya jukwaa la ukuzaji (forge), na metadata ya tukio iliyotiwa saini—vitu vinavyohitajika ili kuzalisha na kuthibitisha ushahidi. Mfumo wa upokezaji (relay) huhakiki sahihi ya jukwaa hilo dhidi ya tukio asilia kabla ya kulinda taarifa zilizohifadhiwa—kama vile hazina (repository) ya faragha, tawi (branch), na vitambulisho vingine vya faragha—kwa kutumia ufunguo wake wa siri uliopo. Rekodi zilizohifadhiwa na majina mbadala ya hifadhi hulinda rekodi za faragha dhidi ya kufichuliwa kupitia mbinu ya kukisia; nakala ya mmiliki mwenyewe au data iliyosimbwa kwa njia fiche na mmiliki ndizo pekee zinazoweza kuhifadhi kitambulisho halisi na cha wazi. Matukio ya umma kwenye mnyororo (chain) na vitambulisho vilivyokusudiwa kuwa vya umma huendelea kuwa vya umma. Provian haipokei maudhui ya hazina. Push ya GitLab au Bitbucket huleta mapato tu baada ya Provian kuthibitisha, kupitia API ya mtoa huduma huyo, kwamba commit ipo kwenye hazina iliyounganishwa. Kwa hazina binafsi, unaweza kuipa Provian tokeni ya ufikiaji ya kusoma tu kwa ukaguzi huo. Provian huihifadhi ikiwa imesimbwa, huitumia tu kuthibitisha kuwa commit zipo, haiionyeshi tena, na huifuta unapoiondoa au unapotenganisha hazina. Provian haipokei taarifa nyingine zozote za utambulisho wa kuingia kwenye jukwaa hilo la ukuzaji.",
     "privacy.blocks.72.spans": "Nakala rudufu huondolewa kulingana na sera zake za uhifadhi.",
     "privacy.blocks.73.text": "4.14 Shughuli za Blockchain ya Umma",
     "privacy.blocks.74.spans": "Ili kufuatilia shughuli zinazofanyika kwenye mtandao wa blockchain (on-chain), Provian husoma data za umma za blockchain ya Base kwa kila pochi ya Provian na kila pochi uliyothibitisha: uhamishaji wa tokeni, ubadilishaji (swaps), na ETH, ikiwemo ETH iliyotumwa kwako na pochi mahiri (smart wallet) au mkataba mwingine. Tunapata data hizi kupitia watoa huduma wa nodi za blockchain wa upande wa tatu na kuhusisha taarifa tunazopata na pochi yako katika rekodi zetu. Data yenyewe ni ya umma; uhusishaji huo ni wetu na unashughulikiwa kwa mujibu wa sera hii.",

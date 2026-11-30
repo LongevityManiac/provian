@@ -1,0 +1,158 @@
+/**
+ * Read access for provider confirmation (GitLab / Bitbucket).
+ *
+ * A push from these forges mints only after the provider confirms the commit
+ * exists in the registered repository (forge-commit-confirmation.ts). A public
+ * repository needs nothing. For a private one the owner gives the relay a
+ * read-only token; these helpers check it against the provider, seal it onto
+ * the owner's install, and remove it. The token is never echoed in any answer
+ * and never logged. Shared by the per-provider (DeviceKey) routers and the
+ * phone's wallet-auth router so the rule lives in one place.
+ */
+
+import type { Firestore } from 'firebase-admin/firestore';
+import {
+  getOwnedActiveProvenInstall,
+  installControlProven,
+  updateProvenInstallReadAccess,
+  type ServiceInstallDocument,
+} from './service-installs';
+import {
+  installHasReadToken,
+  isPlausibleReadToken,
+  probeForgeRepo,
+  sealForgeReadToken,
+  type ForgeConfirmProvider,
+  type ForgeRepoRef,
+  type RepoProbe,
+} from './forge-commit-confirmation';
+
+export type RepoProbeFn = (repo: ForgeRepoRef, token: string | null) => Promise<RepoProbe>;
+
+export interface ReadAccessAnswer {
+  readonly status: number;
+  readonly body: Record<string, unknown>;
+}
+
+export type RepoVisibility = 'public' | 'private' | 'unknown';
+
+/** What a probe without credentials says about a repository's visibility. */
+export function visibilityOf(probe: RepoProbe): RepoVisibility {
+  if (probe.status === 'readable') return 'public';
+  if (probe.status === 'access_required') return 'private';
+  return 'unknown';
+}
+
+/** The read-access fields every install view carries. Never the token. */
+export function readAccessView(install: ServiceInstallDocument): Record<string, unknown> {
+  if (install.provider !== 'gitlab' && install.provider !== 'bitbucket') return {};
+  const visibility = install.repo_visibility ?? null;
+  const tokenSet = installHasReadToken(install);
+  return {
+    repo_visibility: visibility,
+    read_token_set: tokenSet,
+    read_access_required: installControlProven(install) && visibility !== 'public' && !tokenSet,
+  };
+}
+
+export function readAccessInstructions(provider: ForgeConfirmProvider): string {
+  return provider === 'gitlab'
+    ? 'Pushes mint only after GitLab confirms the commit exists in this project. For a private project, '
+      + 'give the relay read access: create a project access token (role Reporter, scope read_api or '
+      + 'read_repository) and send it to the read-token route. The relay uses it only to confirm commits, '
+      + 'stores it encrypted, and never shows it again. Until then, pushes record and wait.'
+    : 'Pushes mint only after Bitbucket confirms the commit exists in this repository. For a private '
+      + 'repository, give the relay read access: create a repository access token with the repository:read '
+      + 'scope (or use username:app_password with read access) and send it to the read-token route. The relay '
+      + 'uses it only to confirm commits, stores it encrypted, and never shows it again. Until then, pushes '
+      + 'record and wait.';
+}
+
+function repoOf(install: ServiceInstallDocument): ForgeRepoRef | null {
+  if ((install.provider !== 'gitlab' && install.provider !== 'bitbucket') || !installControlProven(install)) return null;
+  const path = install.control_proof?.project_path;
+  if (typeof path !== 'string') return null;
+  return { provider: install.provider, installationId: install.installation_id, projectPath: path };
+}
+
+/**
+ * After a registration: read the repository without credentials and record
+ * whether it is public. Best-effort; a failed write leaves `unknown`.
+ */
+export async function recordRepoVisibility(
+  db: Firestore,
+  install: ServiceInstallDocument,
+  probe: RepoProbeFn = probeForgeRepo,
+): Promise<RepoVisibility> {
+  const repo = repoOf(install);
+  if (repo === null) return 'unknown';
+  let visibility: RepoVisibility;
+  try {
+    visibility = visibilityOf(await probe(repo, null));
+  } catch {
+    visibility = 'unknown';
+  }
+  try {
+    await updateProvenInstallReadAccess(db, repo.provider, repo.projectPath,
+      { userId: install.user_id, installationId: install.installation_id }, { repo_visibility: visibility });
+  } catch {
+    // The visibility is advisory; confirmation asks the provider every time.
+  }
+  return visibility;
+}
+
+/** Check a read token against the provider, then seal it onto the caller's install. */
+export async function setInstallReadToken(
+  db: Firestore,
+  params: {
+    readonly userId: string;
+    readonly provider: ForgeConfirmProvider;
+    readonly installationId: string;
+    readonly token: unknown;
+    readonly nowMs: number;
+    readonly probe?: RepoProbeFn;
+  },
+): Promise<ReadAccessAnswer> {
+  if (!isPlausibleReadToken(params.token)) {
+    return { status: 400, body: { error: 'invalid_read_token' } };
+  }
+  const install = await getOwnedActiveProvenInstall(db, params.userId, params.provider, params.installationId);
+  const repo = install === null ? null : repoOf(install);
+  if (install === null || repo === null) {
+    return { status: 404, body: { error: 'install_not_found' } };
+  }
+  let probe: RepoProbe;
+  try {
+    probe = await (params.probe ?? probeForgeRepo)(repo, params.token);
+  } catch {
+    probe = { status: 'unavailable', reason: 'repository_lookup_failed' };
+  }
+  if (probe.status === 'access_required') {
+    return { status: 400, body: { error: 'read_token_rejected' } };
+  }
+  if (probe.status !== 'readable') {
+    return { status: 503, body: { error: 'forge_unavailable' } };
+  }
+  const written = await updateProvenInstallReadAccess(db, repo.provider, repo.projectPath,
+    { userId: params.userId, installationId: params.installationId },
+    { read_token_sealed: sealForgeReadToken(repo.provider, repo.projectPath, params.token), read_token_set_at: params.nowMs });
+  if (!written) return { status: 404, body: { error: 'install_not_found' } };
+  return { status: 200, body: { read_token_set: true, installation_id: params.installationId } };
+}
+
+/** Remove the caller's read token. Idempotent. */
+export async function clearInstallReadToken(
+  db: Firestore,
+  params: { readonly userId: string; readonly provider: ForgeConfirmProvider; readonly installationId: string },
+): Promise<ReadAccessAnswer> {
+  const install = await getOwnedActiveProvenInstall(db, params.userId, params.provider, params.installationId);
+  const repo = install === null ? null : repoOf(install);
+  if (install === null || repo === null) {
+    return { status: 404, body: { error: 'install_not_found' } };
+  }
+  const written = await updateProvenInstallReadAccess(db, repo.provider, repo.projectPath,
+    { userId: params.userId, installationId: params.installationId },
+    { read_token_sealed: null, read_token_set_at: null });
+  if (!written) return { status: 404, body: { error: 'install_not_found' } };
+  return { status: 200, body: { read_token_set: false, installation_id: params.installationId } };
+}

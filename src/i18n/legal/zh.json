@@ -1,7 +1,7 @@
 {
   "sourceVersions": {
     "terms": "sha256:414a1ab7bfc315c327193b5c61df6391220a896d599db99727c63ab8daa98ad0",
-    "privacy": "sha256:dd02cd7a6025336df6d40971b15d96eca6f01519ab2f0cf9f07b038e11bbc7aa"
+    "privacy": "sha256:a614cd23c0eb2d3d3e2e8306b24df492ce54da97542a4a0754a09b928756b7c1"
   },
   "text": {
     "terms.title": "Provian 服务条款",
@@ -361,7 +361,7 @@
     "terms.blocks.223.text": "26. 联系方式",
     "terms.blocks.224.spans": "Provian Technologies LLC 邮箱：hello@provian.ai",
     "privacy.title": "Provian 隐私政策",
-    "privacy.lastUpdated": "2026年11月26日",
+    "privacy.lastUpdated": "2026年11月30日",
     "privacy.footer": "本隐私政策自 2026 年 7 月 16 日起生效。",
     "privacy.blocks.0.spans": "Provian Technologies LLC（以下简称“Provian”、“公司”或“我们”）致力于保护您的隐私。本隐私政策阐述了当您使用 Provian 移动应用程序及相关服务（以下简称“本服务”）时，我们如何收集、使用、披露和保护您的信息。",
     "privacy.blocks.1.spans": "请仔细阅读本隐私政策。使用本服务即表示您同意本政策所述的做法。",
@@ -497,7 +497,7 @@
     "privacy.blocks.68.spans": "该移动应用不会监测您在“聊天”标签页之外使用的 AI 应用。",
     "privacy.blocks.69.spans": "聊天记录功能设有独立的设备端授权开关，用户可选择拒绝或保持关闭。消息文本将发送至您选定的 AI 服务提供商，而不会发送给 Provian。每一项工作行为均按其所支持的最优价值进行一次铸造。PE（工作证明）用于证实该行为；本服务不保证任何数量、时间表或价值。",
     "privacy.blocks.70.text": "4.13 代码见证数据",
-    "privacy.blocks.71.spans": "如果您连接 GitHub、GitLab 或 Bitbucket 账户作为代码见证方，我们将处理生成及验证证明所需的安装或连接标识符、授权的代码托管平台账户映射以及已签名的事件元数据。中继服务会先根据原始事件验证托管平台的签名，随后利用其现有的密钥对所保留的私有仓库、分支及其他私有标识符进行保护。保留的记录和存储别名可防止私有提交信息因被猜测而遭还原；所有者持有的副本或经所有者加密传输的数据则可保留明文标识符。公链事件及有意公开的标识符将保持公开状态。Provian 不会获取仓库内容或任何代码托管平台的访问凭证。",
+    "privacy.blocks.71.spans": "如果您连接 GitHub、GitLab 或 Bitbucket 账户作为代码见证方，我们将处理生成及验证证明所需的安装或连接标识符、授权的代码托管平台账户映射以及已签名的事件元数据。中继服务会先根据原始事件验证托管平台的签名，随后利用其现有的密钥对所保留的私有仓库、分支及其他私有标识符进行保护。保留的记录和存储别名可防止私有提交信息因被猜测而遭还原；所有者持有的副本或经所有者加密传输的数据则可保留明文标识符。公链事件及有意公开的标识符将保持公开状态。Provian 不会获取仓库内容。只有在 Provian 通过该托管平台的 API 确认提交确实存在于已连接的仓库中之后，GitLab 或 Bitbucket 的推送才会产生收益。对于私有仓库，您可以为此项检查向 Provian 提供只读访问令牌。Provian 会加密保存该令牌，仅用它确认提交是否存在，不会再次显示，并在您移除令牌或断开仓库连接时将其删除。Provian 不会获取任何其他代码托管平台的访问凭证。",
     "privacy.blocks.72.spans": "备份会根据其保留策略过期失效。",
     "privacy.blocks.73.text": "4.14 公共区块链活动",
     "privacy.blocks.74.spans": "为了验证链上活动，Provian 会读取 Base 区块链上的公开数据，涵盖每个 Provian 钱包以及您已完成验证的钱包的相关信息，例如代币转账、兑换（swap）以及 ETH 交易（包括由智能钱包或其他合约发送给您的 ETH）。我们通过第三方区块链节点服务商查询这些数据，并将查询结果与我们记录中的您的钱包进行关联。数据本身是公开的，而这种关联操作由我们执行，并受本政策约束。",

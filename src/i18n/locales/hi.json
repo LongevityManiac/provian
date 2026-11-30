@@ -1298,7 +1298,10 @@
         "pathPlaceholder": "my-group/my-project",
         "pathHelp": "प्रोजेक्ट के पते में gitlab.com/ के बाद का हिस्सा, जैसे my-group/my-project।",
         "invalidPath": "यह GitLab प्रोजेक्ट पाथ (group/project) जैसा नहीं लगता।",
-        "invalidId": "यह GitLab प्रोजेक्ट ID जैसा नहीं दिखता (केवल अंक)।"
+        "invalidId": "यह GitLab प्रोजेक्ट ID जैसा नहीं दिखता (केवल अंक)।",
+        "confirmNote": "कोई push या merge तब मिंट होता है जब GitLab पुष्टि करता है कि उसका commit इस प्रोजेक्ट में है। निजी प्रोजेक्ट के लिए, नीचे relay को पढ़ने की अनुमति दें।",
+        "readTokenLabel": "केवल-पढ़ने वाला एक्सेस टोकन",
+        "readTokenHelp": "GitLab में: Settings > Access tokens > Add new token, भूमिका Reporter, स्कोप read_api। relay इसका उपयोग केवल commits की पुष्टि के लिए करता है, इसे एन्क्रिप्ट करके रखता है, और इसे दोबारा कभी नहीं दिखाता।"
       },
       "bitbucket": {
         "explainer": "अपनी Bitbucket रिपॉजिटरी पंजीकृत करें ताकि उसकी webhook डिलीवरी इस वॉलेट को श्रेय दें। आपको एक बार दिखने वाला सीक्रेट मिलता है जिसे रिपॉजिटरी की webhook सेटिंग्स में पेस्ट करना है; फिर Bitbucket हर डिलीवरी पर उसी से हस्ताक्षर करता है।",
@@ -1309,7 +1312,10 @@
         "pathPlaceholder": "my-workspace/my-repo",
         "pathHelp": "रिपॉजिटरी के पते में bitbucket.org/ के बाद का हिस्सा, जैसे my-workspace/my-repo।",
         "invalidPath": "यह Bitbucket रिपॉजिटरी पाथ (workspace/repo) जैसा नहीं लगता।",
-        "invalidId": "यह रिपॉजिटरी UUID जैसा नहीं दिखता (8-4-4-4-12 हेक्स)।"
+        "invalidId": "यह रिपॉजिटरी UUID जैसा नहीं दिखता (8-4-4-4-12 हेक्स)।",
+        "confirmNote": "कोई push या merge तब मिंट होता है जब Bitbucket पुष्टि करता है कि उसका commit इस रिपॉज़िटरी में है। निजी रिपॉज़िटरी के लिए, नीचे relay को पढ़ने की अनुमति दें।",
+        "readTokenLabel": "रिपॉज़िटरी एक्सेस टोकन",
+        "readTokenHelp": "Bitbucket में: Repository settings > Access tokens > Create, स्कोप repository:read। relay इसका उपयोग केवल commits की पुष्टि के लिए करता है, इसे एन्क्रिप्ट करके रखता है, और इसे दोबारा कभी नहीं दिखाता।"
       },
       "contributors": {
         "openCta": "योगदानकर्ता",
@@ -1344,6 +1350,17 @@
         "errorAlreadyMapped": "यह git पहचान इस रिपॉज़िटरी पर किसी दूसरे वॉलेट के लिए पहले से पंजीकृत है।",
         "errorGeneric": "कुछ गलत हुआ। फिर प्रयास करें।",
         "mintNote": "पंजीकरण श्रेय तय करता है, गतिविधि नहीं है और अलग से PVT नहीं बनाता। सत्यापित pushes अपने प्रमाणों से सबसे अच्छी तरह समर्थित मूल्य पर एक बार PVT बनाते हैं।"
+      },
+      "readAccess": {
+        "needed": "निजी: pushes दर्ज होते हैं, लेकिन जब तक आप relay को पढ़ने की अनुमति नहीं देते, मिंट नहीं होते।",
+        "given": "पढ़ने की अनुमति दी गई: pushes की पुष्टि होती है और वे मिंट होते हैं।",
+        "public": "सार्वजनिक: pushes की पुष्टि होती है और वे मिंट होते हैं।",
+        "addCta": "पढ़ने की अनुमति दें",
+        "saveCta": "टोकन सहेजें",
+        "remove": "अनुमति हटाएँ",
+        "rejected": "यह टोकन इस प्रोजेक्ट को नहीं पढ़ सकता। इसका स्कोप जाँचें और देखें कि यह इसी प्रोजेक्ट का है, फिर दोबारा कोशिश करें।",
+        "invalid": "यह टोकन जैसा नहीं लगता।",
+        "afterRegister": "यह प्रोजेक्ट सार्वजनिक नहीं है। नीचे की सूची में relay को पढ़ने की अनुमति दें ताकि इसके pushes मिंट हो सकें।"
       }
     },
     "surfaces": {

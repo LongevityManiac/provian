@@ -1298,7 +1298,10 @@
         "pathPlaceholder": "my-group/my-project",
         "pathHelp": "La parte de la dirección del proyecto después de gitlab.com/, por ejemplo my-group/my-project.",
         "invalidPath": "Eso no parece una ruta de proyecto de GitLab (grupo/proyecto).",
-        "invalidId": "Eso no parece un ID de proyecto de GitLab (solo números)."
+        "invalidId": "Eso no parece un ID de proyecto de GitLab (solo números).",
+        "confirmNote": "Un push o una fusión se acuñan cuando GitLab confirma que su commit está en este proyecto. Si el proyecto es privado, da al relay acceso de lectura abajo.",
+        "readTokenLabel": "Token de acceso de solo lectura",
+        "readTokenHelp": "En GitLab: Settings > Access tokens > Add new token, rol Reporter, alcance read_api. El relay lo usa solo para confirmar commits, lo guarda cifrado y nunca vuelve a mostrarlo."
       },
       "bitbucket": {
         "explainer": "Registra tu repositorio de Bitbucket para que sus entregas de webhook se atribuyan a esta billetera. Recibes un secreto de un solo uso para pegarlo en la configuración de webhooks del repositorio; Bitbucket firma después cada entrega con él.",
@@ -1309,7 +1312,10 @@
         "pathPlaceholder": "my-workspace/my-repo",
         "pathHelp": "La parte de la dirección del repositorio después de bitbucket.org/, por ejemplo my-workspace/my-repo.",
         "invalidPath": "Eso no parece una ruta de repositorio de Bitbucket (espacio/repositorio).",
-        "invalidId": "Eso no parece un UUID de repositorio (hex 8-4-4-4-12)."
+        "invalidId": "Eso no parece un UUID de repositorio (hex 8-4-4-4-12).",
+        "confirmNote": "Un push o una fusión se acuñan cuando Bitbucket confirma que su commit está en este repositorio. Si el repositorio es privado, da al relay acceso de lectura abajo.",
+        "readTokenLabel": "Token de acceso al repositorio",
+        "readTokenHelp": "En Bitbucket: Repository settings > Access tokens > Create, alcance repository:read. El relay lo usa solo para confirmar commits, lo guarda cifrado y nunca vuelve a mostrarlo."
       },
       "contributors": {
         "openCta": "Colaboradores",
@@ -1344,6 +1350,17 @@
         "errorAlreadyMapped": "Esa identidad de git ya está registrada a otra billetera en este repositorio.",
         "errorGeneric": "Algo salió mal. Inténtalo de nuevo.",
         "mintNote": "Registrarse establece la atribución, no es actividad y no acuña por separado. Los pushes verificados acuñan PVT una sola vez con el valor mejor respaldado."
+      },
+      "readAccess": {
+        "needed": "Privado: los pushes se registran pero no se acuñan hasta que des al relay acceso de lectura.",
+        "given": "Acceso de lectura concedido: los pushes se confirman y se acuñan.",
+        "public": "Público: los pushes se confirman y se acuñan.",
+        "addCta": "Dar acceso de lectura",
+        "saveCta": "Guardar token",
+        "remove": "Quitar acceso",
+        "rejected": "Ese token no puede leer este proyecto. Revisa su alcance y que pertenezca a este proyecto, y vuelve a intentarlo.",
+        "invalid": "Eso no parece un token.",
+        "afterRegister": "Este proyecto no es público. Da al relay acceso de lectura en la lista de abajo para que sus pushes puedan acuñarse."
       }
     },
     "surfaces": {

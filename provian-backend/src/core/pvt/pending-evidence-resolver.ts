@@ -98,8 +98,19 @@ import { privateRetentionCollection } from '../provenance/private-retention';
  * - `verified_institution_lifecycle` NO verifier here: the institution
  * watchers emit their own verified rows for the canonical on-chain events.
  * Named refusal.
- * - `verified_external_service_witness` NO verifier. The Witness-3 connector
- * is dark. Named refusal.
+ * - `verified_external_service_witness` the provider-confirmation verifier
+ * for GitLab and Bitbucket commits. A delivery from those forges is
+ * authenticated by a secret the registrant holds, so it mints only after the
+ * provider's own API confirms the commit exists in the repository the PE
+ * names. The arm reads the held PE's confirmation record (written by the
+ * webhook receiver), checks it binds to the row's actor, type and sealed
+ * canonical commit, asks the provider, and on a confirmation promotes through
+ * `forge-commit-promotion.ts` (claiming the row's own `commit` slot). A
+ * definitive "no such commit" from a readable repository is recorded once and
+ * ends the hold, non-minting, for good; a repository the relay cannot read, or
+ * a provider that cannot answer, leaves the row held for the next pass. GitHub
+ * rows are verified at record time by the App's own signature and are refused
+ * here by name.
  * - `operator_policy_review`, `valid_genesis_reservation`, `none` not a
  * resolver concern; named refusal so an unexpected row is never guessed at.
  *
@@ -135,6 +146,17 @@ import {
   applyCompletionPromotionInTransaction,
   applyCompletionPromotionToHeldAct,
 } from './completion-promotion';
+import {
+  applyForgeCommitPromotionInTransaction,
+  applyForgeCommitPromotionToHeldAct,
+  type ForgeCommitPromotionFacts,
+} from './forge-commit-promotion';
+import { prepareCommitMintClaim } from './commit-mint-claim';
+import { ClosedCrossWitnessOccurrenceError } from './mint-once-claim';
+import type {
+  ForgeCommitConfirmationRecord,
+  ForgeConfirmation,
+} from '../witnesses/forge-commit-confirmation';
 import { readPeHistoryReaderMode, shardPlan, withIndexShard } from './pe-history-index-shard';
 import { walkHeldActs } from './held-act-sweep';
 import type { HeldActDoc, HeldActRow } from '../meter/held-acts';
@@ -244,7 +266,19 @@ export type PendingEvidenceResolutionOutcome =
    * invariant. Not persisted (the row stays pending like every refusal), and
    * re-judged each pass.
    */
-  | 'refused_canonical_event_already_minted';
+  | 'refused_canonical_event_already_minted'
+  /**
+   * A GitLab/Bitbucket commit the provider says is not in the repository the PE
+   * names, asked of a repository the relay can read. Persisted: the hold ends
+   * here, non-minting, and no later pass can promote it.
+   */
+  | 'refused_provider_commit_not_found'
+  /** The repository is private (or the read token was refused). Stays pending. */
+  | 'awaiting_provider_read_access'
+  /** The provider could not answer this pass. Stays pending. */
+  | 'awaiting_provider_confirmation'
+  /** No confirmation record binds this row to a repository and commit. Stays pending. */
+  | 'refused_forge_confirmation_unbound';
 
 export interface PendingEvidenceResolutionDocument {
   readonly schema_version: 'pvt-pending-evidence-resolution/v1';
@@ -266,7 +300,8 @@ export interface PendingEvidenceResolutionDocument {
     readonly kind:
       | 'base_final_chain_receipt'
       | 'relay_corroboration_signal'
-      | 'counterparty_completion_confirmation';
+      | 'counterparty_completion_confirmation'
+      | 'forge_provider_commit_confirmation';
     readonly evidence_id: string;
     readonly source: string;
     readonly as_of: string;
@@ -293,6 +328,10 @@ export interface PendingEvidenceResolverResult {
   readonly refused_verifier_error: number;
   readonly refused_promotion_would_create_mint_authority: number;
   readonly refused_canonical_event_already_minted: number;
+  readonly refused_provider_commit_not_found: number;
+  readonly awaiting_provider_read_access: number;
+  readonly awaiting_provider_confirmation: number;
+  readonly refused_forge_confirmation_unbound: number;
   /**
    * THE HEALTH LINE — 's lesson made a field.
    *
@@ -359,6 +398,18 @@ export interface PendingEvidenceResolverDeps {
     settlingAddress: string,
     txHash: string,
   ) => Promise<string | null>;
+  /**
+   * The GitLab/Bitbucket provider-confirmation verifier. `read` returns the held
+   * PE's confirmation record (or null); `confirm` asks the provider about it.
+   * Injected so this module pulls no network client into its consumers and the
+   * suite can drive every provider answer. Production passes
+   * `core/witnesses/forge-commit-confirmation.ts` (`readForgeCommitConfirmation`
+   * and `confirmHeldForgeCommit`). Absent, the arm refuses as a verifier error.
+   */
+  readonly forgeCommitConfirmer?: {
+    readonly read: (peId: string) => Promise<ForgeCommitConfirmationRecord | null>;
+    readonly confirm: (record: ForgeCommitConfirmationRecord) => Promise<ForgeConfirmation>;
+  };
 }
 
 export interface PendingEvidenceResolverOptions {
@@ -397,8 +448,6 @@ export const NO_VERIFIER_REASONS: Readonly<Partial<Record<ActionEvidenceRequirem
   verified_institution_lifecycle:
     'no_verifier_institution_lifecycle_is_watcher_emitted: the institution watchers emit their own '
     + 'verified rows for the canonical on-chain events; a held relay draft has no settlement verifier',
-  verified_external_service_witness:
-    'no_verifier_witness3_connector_dark: the external-service witness connector is not live',
   // agent-work evidence is the record-time sovereign per-occurrence agent-key
   // binding, supplied at record time by the sovereign-pe route (which stamps the PE
   // verified before it seals). Settlement cannot supply that binding after the fact,
@@ -433,7 +482,24 @@ export const NO_VERIFIER_REASONS: Readonly<Partial<Record<ActionEvidenceRequirem
 export const LIVE_SETTLEMENT_ARMS: ReadonlySet<ActionEvidenceRequirement> = new Set<ActionEvidenceRequirement>([
   'base_final_chain_receipt',
   'verified_substantive_outcome',
+  'verified_external_service_witness',
 ]);
+
+/**
+ * The external-service types the forge arm can confirm, and the provider each
+ * one is confirmed with. Every other type of the class (the GitHub App's) is
+ * verified at record time by the App's own signature and refused by name here.
+ */
+export const PROVIDER_CONFIRMED_FORGE_TYPES: Readonly<Record<string, 'gitlab' | 'bitbucket'>> = Object.freeze({
+  'service:gitlab_push': 'gitlab',
+  'service:gitlab_mr_merged': 'gitlab',
+  'service:bitbucket_push': 'bitbucket',
+  'service:bitbucket_pr_merged': 'bitbucket',
+});
+
+export const EXTERNAL_SERVICE_RECORD_TIME_ONLY_REASON =
+  'no_verifier_external_service_record_time_only: this witness is verified by its own '
+  + 'app-wide signature at record time; a held row of this type has no settlement verifier';
 
 /**
  * An eligible matrix row's evidence class is COVERED iff settlement can verify it
@@ -480,6 +546,8 @@ export interface Verdict {
   readonly evidence?: PendingEvidenceResolutionDocument['evidence'];
   /**. Present ONLY on `promoted` what the promotion transaction commits. */
   readonly promotion?: CompletionPromotionFacts;
+  /** Present ONLY on a `promoted` provider-confirmed forge commit. */
+  readonly forgePromotion?: ForgeCommitPromotionFacts;
 }
 
 /**
@@ -620,6 +688,10 @@ export async function judgePendingEvidenceRow(
     };
   }
 
+  if (requirement === 'verified_external_service_witness') {
+    return judgeForgeCommitRow(deps, row, snapshot, options);
+  }
+
   if (requirement !== 'base_final_chain_receipt') {
     const named = requirement === undefined
       ? undefined
@@ -704,6 +776,106 @@ export async function judgePendingEvidenceRow(
 }
 
 /**
+ * The provider-confirmation arm. Every binding is checked BEFORE the provider
+ * is asked, so a row the record does not bind to never costs a provider call
+ * and never promotes: the record must name this PE, its type and actor, and
+ * exactly the commit the row sealed as its canonical event.
+ */
+async function judgeForgeCommitRow(
+  deps: PendingEvidenceResolverDeps,
+  row: HeldPendingEvidenceRow,
+  snapshot: RecordEconomicSnapshot,
+  options: PendingEvidenceResolverOptions,
+): Promise<Verdict> {
+  const provider = Object.prototype.hasOwnProperty.call(PROVIDER_CONFIRMED_FORGE_TYPES, row.actionType)
+    ? PROVIDER_CONFIRMED_FORGE_TYPES[row.actionType]
+    : undefined;
+  if (provider === undefined) {
+    return { outcome: 'refused_no_verifier_for_class', reason: EXTERNAL_SERVICE_RECORD_TIME_ONLY_REASON };
+  }
+  // A row whose hold already ended (a provider-refuted commit) is never asked about again.
+  const prior = await deps.db.collection(PENDING_EVIDENCE_RESOLUTION_COLLECTION).doc(row.peId).get();
+  if (prior.exists) return { outcome: 'already_resolved', reason: 'resolution_already_recorded' };
+
+  const confirmer = deps.forgeCommitConfirmer;
+  if (confirmer === undefined) {
+    return { outcome: 'refused_verifier_error', reason: 'forge_commit_confirmer_not_wired' };
+  }
+  let record: ForgeCommitConfirmationRecord | null;
+  try {
+    record = await confirmer.read(row.peId);
+  } catch {
+    return { outcome: 'refused_verifier_error', reason: 'forge_confirmation_record_read_threw' };
+  }
+  const sealedCommit = snapshot.recordTimeFactors?.canonicalEventId ?? null;
+  if (record === null) {
+    return { outcome: 'refused_forge_confirmation_unbound', reason: 'no_confirmation_record' };
+  }
+  if (record.pe_id !== row.peId
+    || record.action_type !== row.actionType
+    || record.provider !== provider
+    || record.economic_actor_id !== row.userId
+    || typeof sealedCommit !== 'string'
+    || record.commit_sha !== sealedCommit) {
+    return { outcome: 'refused_forge_confirmation_unbound', reason: 'confirmation_record_does_not_bind_to_row' };
+  }
+
+  let answer: ForgeConfirmation;
+  try {
+    answer = await confirmer.confirm(record);
+  } catch {
+    return { outcome: 'refused_verifier_error', reason: 'forge_provider_confirmation_threw' };
+  }
+  if (answer === null || typeof answer !== 'object') {
+    return { outcome: 'refused_verifier_error', reason: 'forge_provider_confirmation_malformed' };
+  }
+  if (answer.status === 'not_found') {
+    return { outcome: 'refused_provider_commit_not_found', reason: `provider_reports_commit_absent: ${answer.reason}` };
+  }
+  if (answer.status === 'access_required') {
+    return { outcome: 'awaiting_provider_read_access', reason: `provider_read_access_required: ${answer.reason}` };
+  }
+  if (answer.status !== 'confirmed') {
+    return { outcome: 'awaiting_provider_confirmation', reason: `provider_unavailable: ${answer.reason}` };
+  }
+
+  // The exactly-once leg: the row's own `commit` slot for (actor, commit). A
+  // slot another PE owns means the commit already minted through another witness.
+  let claim;
+  try {
+    claim = await prepareCommitMintClaim(deps.db, row.userId, sealedCommit, row.peId, options.nowMs);
+  } catch (error) {
+    if (error instanceof ClosedCrossWitnessOccurrenceError) {
+      return { outcome: 'refused_canonical_event_already_minted', reason: 'commit_occurrence_closed' };
+    }
+    return { outcome: 'refused_verifier_error', reason: 'commit_claim_lookup_threw' };
+  }
+  if (claim.evidence.relation !== 'owner') {
+    return {
+      outcome: 'refused_canonical_event_already_minted',
+      reason: `canonical_event_minted_by_${claim.evidence.claim.owner_pe_id}`,
+    };
+  }
+  return {
+    outcome: 'promoted',
+    reason: `provider_confirmed_commit_in_repository: ${provider}`,
+    evidence: {
+      kind: 'forge_provider_commit_confirmation',
+      evidence_id: `${provider}:${record.installation_id}:${sealedCommit}`,
+      source: `${provider}_api:repository_commit`,
+      as_of: String(options.nowMs),
+      canonical_event_id: sealedCommit,
+    },
+    forgePromotion: {
+      provider,
+      commitSha: sealedCommit,
+      confirmedAtMs: options.nowMs,
+      claim,
+    },
+  };
+}
+
+/**
  * The ONE derivation of a resolution-evidence commitment. Defined here rather
  * than injected: an injected hasher is a second implementation waiting to
  * diverge from the one the record is bound to — the tautology.
@@ -754,6 +926,24 @@ export function buildCompletionEligibilityProjection(
       evidenceId: evidence.evidence_id,
       evidenceHash: hashResolutionEvidence(evidence),
       source: 'pending-evidence-resolver:counterparty_completion_confirmation',
+      asOf: `observed_at_ms:${evidence.as_of}`,
+      canonicalEventId: evidence.canonical_event_id,
+    }],
+  };
+}
+
+/** The projection a provider-confirmed forge commit promotion writes beside the untouched seal. */
+export function buildForgeCommitEligibilityProjection(
+  evidence: NonNullable<PendingEvidenceResolutionDocument['evidence']>,
+): EligibilityProjection {
+  return {
+    mintDisposition: 'eligible',
+    mintReasonCode: 'policy_eligible',
+    resolutionEvidence: [{
+      resolutionType: 'evidence',
+      evidenceId: evidence.evidence_id,
+      evidenceHash: hashResolutionEvidence(evidence),
+      source: 'pending-evidence-resolver:forge_provider_commit_confirmation',
       asOf: `observed_at_ms:${evidence.as_of}`,
       canonicalEventId: evidence.canonical_event_id,
     }],
@@ -829,6 +1019,34 @@ export async function applyPendingEvidenceVerdict(
       return verdict.outcome;
     }
 
+    // A provider-refuted commit ends its hold: recorded once, never promotable.
+    if (verdict.outcome === 'refused_provider_commit_not_found') {
+      const current = await txn.get(historyRef);
+      if (!current.exists) return 'refused_not_pending';
+      const live = current.data() as { mint_status?: unknown; economic_snapshot_hash?: unknown };
+      if (live.mint_status !== 'pending_evidence') return 'refused_not_pending';
+      if (live.economic_snapshot_hash !== row.economic_snapshot_hash) return 'refused_snapshot_unbound';
+      txn.set(resolutionRef, { ...doc, evidence_hash: evidenceHash });
+      return verdict.outcome;
+    }
+
+    if (verdict.outcome === 'promoted' && verdict.forgePromotion !== undefined) {
+      const evidence = verdict.evidence;
+      if (evidence === undefined || snapshot === null) return 'refused_verifier_error';
+      // THE WRITE LIVES IN THE SANCTIONED PROMOTER (`forge-commit-promotion.ts`).
+      const applied = await applyForgeCommitPromotionInTransaction(db, txn, {
+        peId: row.peId,
+        economicSnapshotHash: row.economic_snapshot_hash,
+        recordPointsAtomic: snapshot.recordPointsAtomic,
+        facts: verdict.forgePromotion,
+        projection: buildForgeCommitEligibilityProjection(evidence),
+        nowMs: options.nowMs,
+      });
+      if (applied !== 'promoted') return applied;
+      txn.set(resolutionRef, { ...doc, evidence_hash: evidenceHash });
+      return verdict.outcome;
+    }
+
     if (verdict.outcome === 'promoted') {
       const facts = verdict.promotion;
       const evidence = verdict.evidence;
@@ -890,7 +1108,7 @@ export async function applyPendingEvidenceVerdictToHeldAct(
   const heldRef = privateRetentionCollection(db, METER_HELD_ACTS_COLLECTION).doc(row.peId);
   const doc = resolutionDocument(row, verdict, options);
 
-  if (verdict.outcome === 'linked_evidence_recorded') {
+  if (verdict.outcome === 'linked_evidence_recorded' || verdict.outcome === 'refused_provider_commit_not_found') {
     return db.runTransaction(async (txn): Promise<PendingEvidenceResolutionOutcome> => {
       const existing = await txn.get(resolutionRef);
       if (existing.exists) return 'already_resolved';
@@ -906,6 +1124,27 @@ export async function applyPendingEvidenceVerdictToHeldAct(
 
   const existing = await resolutionRef.get();
   if (existing.exists) return 'already_resolved';
+
+  if (verdict.outcome === 'promoted' && verdict.forgePromotion !== undefined) {
+    const evidence = verdict.evidence;
+    const snapshot = row.economic_snapshot;
+    if (evidence === undefined || snapshot === null) return 'refused_verifier_error';
+    // THE WRITE LIVES IN THE SANCTIONED PROMOTER (`forge-commit-promotion.ts`).
+    const applied = await applyForgeCommitPromotionToHeldAct(db, {
+      peId: row.peId,
+      economicSnapshotHash: row.economic_snapshot_hash,
+      recordPointsAtomic: snapshot.recordPointsAtomic,
+      facts: verdict.forgePromotion,
+      projection: buildForgeCommitEligibilityProjection(evidence),
+      nowMs: options.nowMs,
+    });
+    if (applied !== 'promoted') return applied;
+    await db.runTransaction(async (txn) => {
+      const again = await txn.get(resolutionRef);
+      if (!again.exists) txn.set(resolutionRef, { ...doc, evidence_hash: evidenceHash });
+    });
+    return verdict.outcome;
+  }
 
   if (verdict.outcome === 'promoted') {
     const facts = verdict.promotion;
@@ -998,6 +1237,10 @@ function emptyResult(): {
     refused_verifier_error: 0,
     refused_promotion_would_create_mint_authority: 0,
     refused_canonical_event_already_minted: 0,
+    refused_provider_commit_not_found: 0,
+    awaiting_provider_read_access: 0,
+    awaiting_provider_confirmation: 0,
+    refused_forge_confirmation_unbound: 0,
     population: 0,
     population_empty: true,
     cursor_advanced: false,

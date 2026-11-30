@@ -47,6 +47,7 @@ import {
   type ChainReceiptVerification,
   type HeldPendingEvidenceRow,
   type PendingEvidenceResolverDeps,
+  PROVIDER_CONFIRMED_FORGE_TYPES,
 } from './pending-evidence-resolver';
 
 const POLICY = materializeProposedMonetaryPolicy(0);
@@ -315,6 +316,11 @@ describe('RED 1: nothing that fails verification is ever promoted', () => {
       // end to end in `completion-earning.acceptance.test.ts`. Its non-verifiable
       // members still refuse BY NAME there (`completion_…` / `no_verifier_…`).
       if (s.recordTimeFactors.evidenceRequirement === 'verified_substantive_outcome') continue;
+      // The GitLab/Bitbucket commit types are no longer dark either: the
+      // provider-confirmation arm verifies them (proven in
+      // forge-commit-confirmation.resolver.test.ts). The GitHub types of the
+      // same class still refuse BY NAME here.
+      if (Object.prototype.hasOwnProperty.call(PROVIDER_CONFIRMED_FORGE_TYPES, actionType)) continue;
       darkInModeB.push(actionType);
     }
     // NOT a pass over zero: the count is printed and asserted non-empty.

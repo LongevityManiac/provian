@@ -1299,7 +1299,10 @@
         "pathPlaceholder": "my-group/my-project",
         "pathHelp": "プロジェクトのアドレスのうち gitlab.com/ の後の部分です（例: my-group/my-project）。",
         "invalidPath": "GitLab のプロジェクトパス（group/project）の形式ではないようです。",
-        "invalidId": "GitLab のプロジェクトIDではないようです（数字のみ）。"
+        "invalidId": "GitLab のプロジェクトIDではないようです（数字のみ）。",
+        "confirmNote": "プッシュやマージは、そのコミットがこのプロジェクトにあることを GitLab が確認するとミントされます。非公開プロジェクトの場合は、下でリレーに読み取りアクセスを与えてください。",
+        "readTokenLabel": "読み取り専用アクセストークン",
+        "readTokenHelp": "GitLab で: Settings > Access tokens > Add new token、ロールは Reporter、スコープは read_api。リレーはこれをコミットの確認にのみ使い、暗号化して保存し、二度と表示しません。"
       },
       "bitbucket": {
         "explainer": "Bitbucket リポジトリを登録すると、そのウェブフック配信がこのウォレットに帰属します。リポジトリのウェブフック設定に貼り付けるワンタイムシークレットが発行され、以後 Bitbucket はそのシークレットで各配信に署名します。",
@@ -1310,7 +1313,10 @@
         "pathPlaceholder": "my-workspace/my-repo",
         "pathHelp": "リポジトリのアドレスのうち bitbucket.org/ の後の部分です（例: my-workspace/my-repo）。",
         "invalidPath": "Bitbucket のリポジトリパス（workspace/repo）の形式ではないようです。",
-        "invalidId": "リポジトリのUUIDではないようです（16進数の8-4-4-4-12形式）。"
+        "invalidId": "リポジトリのUUIDではないようです（16進数の8-4-4-4-12形式）。",
+        "confirmNote": "プッシュやマージは、そのコミットがこのリポジトリにあることを Bitbucket が確認するとミントされます。非公開リポジトリの場合は、下でリレーに読み取りアクセスを与えてください。",
+        "readTokenLabel": "リポジトリアクセストークン",
+        "readTokenHelp": "Bitbucket で: Repository settings > Access tokens > Create、スコープは repository:read。リレーはこれをコミットの確認にのみ使い、暗号化して保存し、二度と表示しません。"
       },
       "contributors": {
         "openCta": "貢献者",
@@ -1345,6 +1351,17 @@
         "errorAlreadyMapped": "このリポジトリでは、その git 識別情報はすでに別のウォレットに登録されています。",
         "errorGeneric": "問題が発生しました。もう一度お試しください。",
         "mintNote": "登録は帰属を定めるもので、活動ではなく、別個の発行は行いません。検証済みのプッシュは、証拠によって最も裏付けられた価値で一度だけ PVT を発行します。"
+      },
+      "readAccess": {
+        "needed": "非公開: リレーに読み取りアクセスを与えるまで、プッシュは記録されますがミントされません。",
+        "given": "読み取りアクセス付与済み: プッシュは確認されミントされます。",
+        "public": "公開: プッシュは確認されミントされます。",
+        "addCta": "読み取りアクセスを与える",
+        "saveCta": "トークンを保存",
+        "remove": "アクセスを削除",
+        "rejected": "そのトークンではこのプロジェクトを読み取れません。スコープと、このプロジェクトのトークンであることを確認して、もう一度お試しください。",
+        "invalid": "トークンの形式ではないようです。",
+        "afterRegister": "このプロジェクトは公開されていません。プッシュがミントされるよう、下の一覧でリレーに読み取りアクセスを与えてください。"
       }
     },
     "surfaces": {

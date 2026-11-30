@@ -1,7 +1,7 @@
 {
   "sourceVersions": {
     "terms": "sha256:414a1ab7bfc315c327193b5c61df6391220a896d599db99727c63ab8daa98ad0",
-    "privacy": "sha256:dd02cd7a6025336df6d40971b15d96eca6f01519ab2f0cf9f07b038e11bbc7aa"
+    "privacy": "sha256:a614cd23c0eb2d3d3e2e8306b24df492ce54da97542a4a0754a09b928756b7c1"
   },
   "text": {
     "terms.title": "Provian Terms of Service",
@@ -361,7 +361,7 @@
     "terms.blocks.223.text": "26. Contact Information",
     "terms.blocks.224.spans": "Provian Technologies LLC Email: hello@provian.ai",
     "privacy.title": "Provian Privacy Policy",
-    "privacy.lastUpdated": "November 26, 2026",
+    "privacy.lastUpdated": "November 30, 2026",
     "privacy.footer": "This Privacy Policy is effective as of July 16, 2026.",
     "privacy.blocks.0.spans": "Provian Technologies LLC (\"Provian,\" \"Company,\" \"we,\" \"us,\" or \"our\") is committed to protecting your privacy. This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you use the Provian mobile application and related services (the \"Service\").",
     "privacy.blocks.1.spans": "Please read this Privacy Policy carefully. By using the Service, you consent to the practices described herein.",
@@ -497,7 +497,7 @@
     "privacy.blocks.68.spans": "The mobile app does not observe AI apps you use outside the Chat tab.",
     "privacy.blocks.69.spans": "Chat capture has its own on-device consent toggle and can be declined or left off. Message text goes to the AI provider you chose and never to Provian. Every act of work mints once at its best-supported value. A PE proves the act; the Service guarantees no amount, schedule, or value.",
     "privacy.blocks.70.text": "4.13 Code Witness Data",
-    "privacy.blocks.71.spans": "If you connect a GitHub, GitLab, or Bitbucket account as a code witness, we process the installation or connection identifier, the authorized forge account mapping, and signed event metadata needed to generate and corroborate proofs. The relay verifies the forge signature against the original event before protecting retained private repository, branch and other private identifiers under its existing secret. Retained records and storage aliases protect private commitments from recovery by guessing; the owner’s own copy or owner-encrypted delivery can keep the clear identifier. Public chain events and deliberately public identifiers remain public. Provian does not receive repository contents or any forge credential.",
+    "privacy.blocks.71.spans": "If you connect a GitHub, GitLab, or Bitbucket account as a code witness, we process the installation or connection identifier, the authorized forge account mapping, and signed event metadata needed to generate and corroborate proofs. The relay verifies the forge signature against the original event before protecting retained private repository, branch and other private identifiers under its existing secret. Retained records and storage aliases protect private commitments from recovery by guessing; the owner’s own copy or owner-encrypted delivery can keep the clear identifier. Public chain events and deliberately public identifiers remain public. Provian does not receive repository contents. A GitLab or Bitbucket push earns only after Provian confirms, through that provider's API, that the commit exists in the connected repository. For a private repository you may give Provian a read-only access token for that check. Provian stores it encrypted, uses it only to confirm that commits exist, never shows it again, and deletes it when you remove it or disconnect the repository. Provian receives no other forge credential.",
     "privacy.blocks.72.spans": "Backups age out under their retention policies.",
     "privacy.blocks.73.text": "4.14 Public Blockchain Activity",
     "privacy.blocks.74.spans": "To witness on-chain work, Provian reads public Base blockchain data for every Provian wallet and every wallet you have proven: token transfers, swaps, and ETH, including ETH sent to you by a smart wallet or other contract. We query this data through third-party blockchain node providers and associate what we find with your wallet in our records. The data itself is public; the association is ours and is handled under this policy.",

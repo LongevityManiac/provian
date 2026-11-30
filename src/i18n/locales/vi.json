@@ -1298,7 +1298,10 @@
         "pathPlaceholder": "my-group/my-project",
         "pathHelp": "Phần địa chỉ của dự án sau gitlab.com/, ví dụ my-group/my-project.",
         "invalidPath": "Đó có vẻ không phải đường dẫn dự án GitLab (nhóm/dự án).",
-        "invalidId": "Đây có vẻ không phải ID dự án GitLab (chỉ gồm chữ số)."
+        "invalidId": "Đây có vẻ không phải ID dự án GitLab (chỉ gồm chữ số).",
+        "confirmNote": "Một lần push hoặc merge được đúc khi GitLab xác nhận commit của nó có trong dự án này. Với dự án riêng tư, hãy cấp cho relay quyền đọc bên dưới.",
+        "readTokenLabel": "Token truy cập chỉ đọc",
+        "readTokenHelp": "Trong GitLab: Settings > Access tokens > Add new token, vai trò Reporter, phạm vi read_api. Relay chỉ dùng nó để xác nhận commit, lưu ở dạng mã hóa và không bao giờ hiển thị lại."
       },
       "bitbucket": {
         "explainer": "Đăng ký kho mã Bitbucket của bạn để các lượt gửi webhook của nó được quy về ví này. Bạn nhận một mã bí mật dùng một lần để dán vào cài đặt webhook của kho; Bitbucket sau đó ký mọi lượt gửi bằng mã này.",
@@ -1309,7 +1312,10 @@
         "pathPlaceholder": "my-workspace/my-repo",
         "pathHelp": "Phần địa chỉ của kho mã sau bitbucket.org/, ví dụ my-workspace/my-repo.",
         "invalidPath": "Đó có vẻ không phải đường dẫn kho mã Bitbucket (workspace/repo).",
-        "invalidId": "Đây có vẻ không phải UUID của kho mã (hex dạng 8-4-4-4-12)."
+        "invalidId": "Đây có vẻ không phải UUID của kho mã (hex dạng 8-4-4-4-12).",
+        "confirmNote": "Một lần push hoặc merge được đúc khi Bitbucket xác nhận commit của nó có trong kho này. Với kho riêng tư, hãy cấp cho relay quyền đọc bên dưới.",
+        "readTokenLabel": "Token truy cập kho",
+        "readTokenHelp": "Trong Bitbucket: Repository settings > Access tokens > Create, phạm vi repository:read. Relay chỉ dùng nó để xác nhận commit, lưu ở dạng mã hóa và không bao giờ hiển thị lại."
       },
       "contributors": {
         "openCta": "Người đóng góp",
@@ -1344,6 +1350,17 @@
         "errorAlreadyMapped": "Danh tính git đó đã được đăng ký cho ví khác trong kho này.",
         "errorGeneric": "Đã xảy ra lỗi. Vui lòng thử lại.",
         "mintNote": "Đăng ký là xác định nguồn đóng góp, không phải hoạt động và không đúc riêng. Push đã xác minh đúc PVT một lần theo giá trị được chứng cứ hỗ trợ tốt nhất."
+      },
+      "readAccess": {
+        "needed": "Riêng tư: các lần push được ghi lại nhưng chưa được đúc cho đến khi bạn cấp cho relay quyền đọc.",
+        "given": "Đã cấp quyền đọc: các lần push được xác nhận và được đúc.",
+        "public": "Công khai: các lần push được xác nhận và được đúc.",
+        "addCta": "Cấp quyền đọc",
+        "saveCta": "Lưu token",
+        "remove": "Gỡ quyền truy cập",
+        "rejected": "Token đó không đọc được dự án này. Hãy kiểm tra phạm vi và chắc chắn nó thuộc dự án này, rồi thử lại.",
+        "invalid": "Đó không giống một token.",
+        "afterRegister": "Dự án này không công khai. Hãy cấp cho relay quyền đọc trong danh sách bên dưới để các lần push có thể được đúc."
       }
     },
     "surfaces": {

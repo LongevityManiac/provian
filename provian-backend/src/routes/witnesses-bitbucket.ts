@@ -11,11 +11,17 @@
  * access key, which needs repository admin. `verify` (body { repo_uuid,
  * project_path }) has the relay read that path on bitbucket.org with the key
  * (core/witnesses/forge-deploy-key.ts); on success it returns the per-install
- * webhook secret, which the user sets as the repository webhook's Secret. No
- * forge credential ever reaches the relay. Only repositories on bitbucket.org
+ * webhook secret, which the user sets as the repository webhook's Secret.
+ * Registration takes no forge credential. Only repositories on bitbucket.org
  * can be registered. The registration is keyed by the proven path and records
  * the repository UUID; a delivery resolves by its path and must carry that
  * UUID. A registration without proof authenticates nothing.
+ *
+ * A push mints only after api.bitbucket.org confirms the commit exists in the
+ * repository. Verify reports whether the repository is publicly readable; for
+ * a private one the owner gives the relay a read-only token through
+ * `/bitbucket/installs/:installation_id/read-token` (or the wallet-auth
+ * `/installs/bitbucket/:installation_id/read-token`), used only for that check.
  *
  * Config is loaded at factory time (read-once-at-startup pattern). Disabling
  * the connector means unsetting BITBUCKET_WEBHOOK_SECRET and restarting -
@@ -44,6 +50,14 @@ import {
   type ProbeRunner,
 } from '../core/witnesses/forge-deploy-key';
 import { generatePE } from '../core/agent-bank/pe-utils';
+import {
+  clearInstallReadToken,
+  readAccessInstructions,
+  readAccessView,
+  recordRepoVisibility,
+  setInstallReadToken,
+  type RepoProbeFn,
+} from '../core/witnesses/forge-read-access';
 import { createDeviceAuthMiddleware } from './middleware/device-auth';
 import { createWalletOwnerAuthMiddleware } from './middleware/wallet-owner-auth';
 
@@ -85,6 +99,8 @@ export async function emitBitbucketInstallRevokedPE(
 export interface WitnessesBitbucketRouterOptions {
   runProbe?: ProbeRunner;
   now?: () => number;
+  /** Test seam: how the relay reads the repository through the provider's API (default: forge-commit-confirmation.ts). */
+  probeRepo?: RepoProbeFn;
 }
 
 /**
@@ -198,6 +214,10 @@ export function createWitnessesBitbucketRouter(deps: AgentBankDeps, options: Wit
       throw err;
     }
     const { doc, secretIssued } = created;
+    // Pushes mint only after the provider confirms each commit. A public
+    // repository needs nothing; a private one needs the owner's read token.
+    const visibility = await recordRepoVisibility(deps.db, doc, options.probeRepo);
+    const readAccessRequired = visibility !== 'public';
 
     let peId: string | null = null;
     if (!existing || heldByOther) {
@@ -225,6 +245,9 @@ export function createWitnessesBitbucketRouter(deps: AgentBankDeps, options: Wit
       pe_id: peId,
       webhook_secret: secretIssued ? doc.webhook_secret : null,
       webhook_secret_already_issued: !secretIssued,
+      repo_visibility: visibility,
+      read_access_required: readAccessRequired,
+      read_access: readAccessInstructions(PROVIDER),
       setup: secretIssued
         ? 'In your Bitbucket repository: Repository settings > Webhooks > Add webhook. URL: '
           + 'https://api.provian.ai/v1/witnesses/bitbucket/webhook — Secret: the webhook_secret '
@@ -316,6 +339,7 @@ export function createWitnessesBitbucketRouter(deps: AgentBankDeps, options: Wit
           installed_at: i.installed_at,
           revoked_at: i.revoked_at ?? null,
           control_proven: installControlProven(i),
+          ...readAccessView(i),
         })),
     });
   }));
@@ -351,6 +375,46 @@ export function createWitnessesBitbucketRouter(deps: AgentBankDeps, options: Wit
       }
       const peId = await emitBitbucketInstallRevokedPE(deps, userId, installationId);
       return res.status(200).json({ revoked: true, pe_id: peId });
+    }),
+  );
+
+  /**
+   * POST /bitbucket/installs/:installation_id/read-token - DeviceKey auth, body
+   * { token }. The owner's read-only token for a private repository, which the
+   * relay uses only to confirm that a delivered commit exists. Checked against
+   * api.bitbucket.org before it is stored; sealed at rest; never returned.
+   */
+  router.post(
+    '/bitbucket/installs/:installation_id/read-token',
+    authenticateDevice,
+    answering(async (req: Request, res: Response) => {
+      const userId = deviceOwner(req, res);
+      if (userId === null) return res;
+      const result = await setInstallReadToken(deps.db, {
+        userId,
+        provider: PROVIDER,
+        installationId: String(req.params.installation_id ?? ''),
+        token: (req.body as Record<string, unknown> | undefined)?.token,
+        nowMs: now(),
+        ...(options.probeRepo ? { probe: options.probeRepo } : {}),
+      });
+      return res.status(result.status).json(result.body);
+    }),
+  );
+
+  /** DELETE /bitbucket/installs/:installation_id/read-token - DeviceKey auth. Removes the read token. */
+  router.delete(
+    '/bitbucket/installs/:installation_id/read-token',
+    authenticateDevice,
+    answering(async (req: Request, res: Response) => {
+      const userId = deviceOwner(req, res);
+      if (userId === null) return res;
+      const result = await clearInstallReadToken(deps.db, {
+        userId,
+        provider: PROVIDER,
+        installationId: String(req.params.installation_id ?? ''),
+      });
+      return res.status(result.status).json(result.body);
     }),
   );
 

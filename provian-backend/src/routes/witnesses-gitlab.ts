@@ -13,10 +13,16 @@
  * with the key, whether it may push to that path — sending no changes
  * (core/witnesses/forge-deploy-key.ts); on success it returns the
  * per-install webhook secret, which the user sets as the project webhook's
- * Secret token. No forge credential ever reaches the relay. Only projects on
+ * Secret token. Registration takes no forge credential. Only projects on
  * gitlab.com can be registered. The registration is keyed by the proven path
  * and records the project id; a delivery resolves by its path and must carry
  * that id. A registration without proof authenticates nothing.
+ *
+ * A push mints only after gitlab.com confirms the commit exists in the
+ * project. Verify reports whether the project is publicly readable; for a
+ * private one the owner gives the relay a read-only token through
+ * `/gitlab/installs/:installation_id/read-token` (or the wallet-auth
+ * `/installs/gitlab/:installation_id/read-token`), used only for that check.
  *
  * Config is loaded at factory time (read-once-at-startup pattern). Disabling
  * the connector means unsetting GITLAB_WEBHOOK_SECRET and restarting - routes
@@ -45,6 +51,14 @@ import {
   type ProbeRunner,
 } from '../core/witnesses/forge-deploy-key';
 import { generatePE } from '../core/agent-bank/pe-utils';
+import {
+  clearInstallReadToken,
+  readAccessInstructions,
+  readAccessView,
+  recordRepoVisibility,
+  setInstallReadToken,
+  type RepoProbeFn,
+} from '../core/witnesses/forge-read-access';
 import { createDeviceAuthMiddleware } from './middleware/device-auth';
 import { createWalletOwnerAuthMiddleware } from './middleware/wallet-owner-auth';
 
@@ -84,6 +98,8 @@ export async function emitGitLabInstallRevokedPE(
 export interface WitnessesGitLabRouterOptions {
   runProbe?: ProbeRunner;
   now?: () => number;
+  /** Test seam: how the relay reads the repository through the provider's API (default: forge-commit-confirmation.ts). */
+  probeRepo?: RepoProbeFn;
 }
 
 /**
@@ -202,6 +218,10 @@ export function createWitnessesGitLabRouter(deps: AgentBankDeps, options: Witnes
       throw err;
     }
     const { doc, secretIssued } = created;
+    // Pushes mint only after the provider confirms each commit. A public
+    // repository needs nothing; a private one needs the owner's read token.
+    const visibility = await recordRepoVisibility(deps.db, doc, options.probeRepo);
+    const readAccessRequired = visibility !== 'public';
 
     let peId: string | null = null;
     if (!existing || heldByOther) {
@@ -229,6 +249,9 @@ export function createWitnessesGitLabRouter(deps: AgentBankDeps, options: Witnes
       pe_id: peId,
       webhook_secret: secretIssued ? doc.webhook_secret : null,
       webhook_secret_already_issued: !secretIssued,
+      repo_visibility: visibility,
+      read_access_required: readAccessRequired,
+      read_access: readAccessInstructions(PROVIDER),
       setup: secretIssued
         ? 'In your GitLab project: Settings > Webhooks > Add new webhook. URL: '
           + 'https://api.provian.ai/v1/witnesses/gitlab/webhook — Secret token: the webhook_secret '
@@ -320,6 +343,7 @@ export function createWitnessesGitLabRouter(deps: AgentBankDeps, options: Witnes
           installed_at: i.installed_at,
           revoked_at: i.revoked_at ?? null,
           control_proven: installControlProven(i),
+          ...readAccessView(i),
         })),
     });
   }));
@@ -355,6 +379,46 @@ export function createWitnessesGitLabRouter(deps: AgentBankDeps, options: Witnes
       }
       const peId = await emitGitLabInstallRevokedPE(deps, userId, installationId);
       return res.status(200).json({ revoked: true, pe_id: peId });
+    }),
+  );
+
+  /**
+   * POST /gitlab/installs/:installation_id/read-token - DeviceKey auth, body
+   * { token }. The owner's read-only token for a private project, which the
+   * relay uses only to confirm that a delivered commit exists. Checked against
+   * gitlab.com before it is stored; sealed at rest; never returned.
+   */
+  router.post(
+    '/gitlab/installs/:installation_id/read-token',
+    authenticateDevice,
+    answering(async (req: Request, res: Response) => {
+      const userId = deviceOwner(req, res);
+      if (userId === null) return res;
+      const result = await setInstallReadToken(deps.db, {
+        userId,
+        provider: PROVIDER,
+        installationId: String(req.params.installation_id ?? ''),
+        token: (req.body as Record<string, unknown> | undefined)?.token,
+        nowMs: now(),
+        ...(options.probeRepo ? { probe: options.probeRepo } : {}),
+      });
+      return res.status(result.status).json(result.body);
+    }),
+  );
+
+  /** DELETE /gitlab/installs/:installation_id/read-token - DeviceKey auth. Removes the read token. */
+  router.delete(
+    '/gitlab/installs/:installation_id/read-token',
+    authenticateDevice,
+    answering(async (req: Request, res: Response) => {
+      const userId = deviceOwner(req, res);
+      if (userId === null) return res;
+      const result = await clearInstallReadToken(deps.db, {
+        userId,
+        provider: PROVIDER,
+        installationId: String(req.params.installation_id ?? ''),
+      });
+      return res.status(result.status).json(result.body);
     }),
   );
 

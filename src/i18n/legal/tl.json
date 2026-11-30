@@ -1,7 +1,7 @@
 {
   "sourceVersions": {
     "terms": "sha256:414a1ab7bfc315c327193b5c61df6391220a896d599db99727c63ab8daa98ad0",
-    "privacy": "sha256:dd02cd7a6025336df6d40971b15d96eca6f01519ab2f0cf9f07b038e11bbc7aa"
+    "privacy": "sha256:a614cd23c0eb2d3d3e2e8306b24df492ce54da97542a4a0754a09b928756b7c1"
   },
   "text": {
     "terms.title": "Mga Tuntunin ng Serbisyo ng Provian",
@@ -361,7 +361,7 @@
     "terms.blocks.223.text": "26. Impormasyon sa Pakikipag-ugnayan",
     "terms.blocks.224.spans": "Provian Technologies LLC Email: hello@provian.ai",
     "privacy.title": "Patakaran sa Privacy ng Provian",
-    "privacy.lastUpdated": "Nobyembre 26, 2026",
+    "privacy.lastUpdated": "Nobyembre 30, 2026",
     "privacy.footer": "Ang Patakaran sa Privacy na ito ay magkakabisa simula sa Hulyo 16, 2026.",
     "privacy.blocks.0.spans": "Ang Provian Technologies LLC (\"Provian,\" \"Kumpanya,\" o \"kami\") ay nakatuon sa pangangalaga ng iyong privacy. Ipinaliliwanag ng Patakarang ito sa Privacy kung paano namin kinokolekta, ginagamit, ibinabahagi, at pinoprotektahan ang iyong impormasyon kapag ginagamit mo ang mobile application ng Provian at mga kaugnay na serbisyo (ang \"Serbisyo\").",
     "privacy.blocks.1.spans": "Mangyaring basahin nang mabuti ang Patakaran sa Privacy na ito. Sa paggamit ng Serbisyo, sumasang-ayon ka sa mga gawi na nakasaad dito.",
@@ -497,7 +497,7 @@
     "privacy.blocks.68.spans": "Hindi sinusubaybayan ng mobile app ang mga AI app na ginagamit mo sa labas ng Chat tab.",
     "privacy.blocks.69.spans": "Ang chat capture ay may sariling toggle sa device para sa pahintulot, at maaari itong tanggihan o hindi paganahin. Ang teksto ng mensahe ay napupunta sa AI provider na iyong pinili at hindi kailanman sa Provian. Ang bawat gawain ay nagbubunga ng isang minting sa halagang pinakamahusay na sinusuportahan nito. Pinapatunayan ng PE ang gawain; hindi ginagarantiya ng Serbisyo ang anumang halaga, iskedyul, o katumbas na halaga.",
     "privacy.blocks.70.text": "4.13 Datos ng Code Witness",
-    "privacy.blocks.71.spans": "Kung ikokonekta mo ang isang account sa GitHub, GitLab, o Bitbucket bilang code witness, ipoproseso namin ang installation o connection identifier, ang mapping ng awtorisadong forge account, at ang signed event metadata na kailangan upang makabuo at makapagpatunay ng mga proof. Sinusuri ng relay ang forge signature laban sa orihinal na event bago protektahan ang mga nakatagong private repository, branch, at iba pang pribadong identifier gamit ang kasalukuyang secret nito. Pinoprotektahan ng mga nakatagong record at storage alias ang mga pribadong commitment laban sa pagbawi sa pamamagitan ng paghula; ang sariling kopya ng may-ari o ang delivery na naka-encrypt ng may-ari ang maaaring magpanatili sa malinaw na identifier. Ang mga public chain event at mga identifier na sadyang ginawang pampubliko ay mananatiling pampubliko. Hindi tumatanggap ang Provian ng mga nilalaman ng repository o anumang forge credential.",
+    "privacy.blocks.71.spans": "Kung ikokonekta mo ang isang account sa GitHub, GitLab, o Bitbucket bilang code witness, ipoproseso namin ang installation o connection identifier, ang mapping ng awtorisadong forge account, at ang signed event metadata na kailangan upang makabuo at makapagpatunay ng mga proof. Sinusuri ng relay ang forge signature laban sa orihinal na event bago protektahan ang mga nakatagong private repository, branch, at iba pang pribadong identifier gamit ang kasalukuyang secret nito. Pinoprotektahan ng mga nakatagong record at storage alias ang mga pribadong commitment laban sa pagbawi sa pamamagitan ng paghula; ang sariling kopya ng may-ari o ang delivery na naka-encrypt ng may-ari ang maaaring magpanatili sa malinaw na identifier. Ang mga public chain event at mga identifier na sadyang ginawang pampubliko ay mananatiling pampubliko. Hindi tumatanggap ang Provian ng mga nilalaman ng repository. Kumikita lang ang isang push sa GitLab o Bitbucket matapos kumpirmahin ng Provian, sa pamamagitan ng API ng provider na iyon, na nasa nakakonektang repository ang commit. Para sa pribadong repository, maaari mong bigyan ang Provian ng read-only na access token para sa pagsusuring iyon. Iniimbak ito ng Provian nang naka-encrypt, ginagamit lang para kumpirmahing umiiral ang mga commit, hindi na ito ipinapakita muli, at binubura ito kapag inalis mo ito o idiniskonekta ang repository. Hindi tumatanggap ang Provian ng iba pang forge credential.",
     "privacy.blocks.72.spans": "Napapaso ang bisa ng mga backup batay sa mga patakaran sa pagpapanatili ng mga ito.",
     "privacy.blocks.73.text": "4.14 Aktibidad sa Pampublikong Blockchain",
     "privacy.blocks.74.spans": "Upang matukoy ang mga aktibidad sa on-chain, binabasa ng Provian ang pampublikong datos ng Base blockchain para sa bawat Provian wallet at bawat wallet na iyong napatunayan: kabilang dito ang mga token transfer, swap, at ETH—pati na ang ETH na ipinadala sa iyo ng isang smart wallet o iba pang contract. Kinukuha namin ang datos na ito sa pamamagitan ng mga third-party na blockchain node provider at iniuugnay ang aming natuklasan sa iyong wallet sa aming mga rekord. Ang datos mismo ay pampubliko; ang pag-uugnay nito ay aming ginagawa at pinamamahalaan alinsunod sa patakarang ito.",

@@ -1298,7 +1298,10 @@
         "pathPlaceholder": "my-group/my-project",
         "pathHelp": "A parte do endereço do projeto depois de gitlab.com/, por exemplo my-group/my-project.",
         "invalidPath": "Isso não parece um caminho de projeto do GitLab (grupo/projeto).",
-        "invalidId": "Isso não parece um ID de projeto do GitLab (somente números)."
+        "invalidId": "Isso não parece um ID de projeto do GitLab (somente números).",
+        "confirmNote": "Um push ou merge é cunhado quando o GitLab confirma que o commit está neste projeto. Para um projeto privado, dê ao relay acesso de leitura abaixo.",
+        "readTokenLabel": "Token de acesso somente leitura",
+        "readTokenHelp": "No GitLab: Settings > Access tokens > Add new token, papel Reporter, escopo read_api. O relay o usa apenas para confirmar commits, guarda-o criptografado e nunca o mostra de novo."
       },
       "bitbucket": {
         "explainer": "Registre o seu repositório do Bitbucket para que as entregas de webhook dele sejam atribuídas a esta carteira. Você recebe um segredo de uso único para colar nas configurações de webhook do repositório; o Bitbucket então assina cada entrega com ele.",
@@ -1309,7 +1312,10 @@
         "pathPlaceholder": "my-workspace/my-repo",
         "pathHelp": "A parte do endereço do repositório depois de bitbucket.org/, por exemplo my-workspace/my-repo.",
         "invalidPath": "Isso não parece um caminho de repositório do Bitbucket (workspace/repositório).",
-        "invalidId": "Isso não parece um UUID de repositório (hex 8-4-4-4-12)."
+        "invalidId": "Isso não parece um UUID de repositório (hex 8-4-4-4-12).",
+        "confirmNote": "Um push ou merge é cunhado quando o Bitbucket confirma que o commit está neste repositório. Para um repositório privado, dê ao relay acesso de leitura abaixo.",
+        "readTokenLabel": "Token de acesso ao repositório",
+        "readTokenHelp": "No Bitbucket: Repository settings > Access tokens > Create, escopo repository:read. O relay o usa apenas para confirmar commits, guarda-o criptografado e nunca o mostra de novo."
       },
       "contributors": {
         "openCta": "Colaboradores",
@@ -1344,6 +1350,17 @@
         "errorAlreadyMapped": "Essa identidade git já está registrada para outra carteira neste repositório.",
         "errorGeneric": "Algo deu errado. Tente novamente.",
         "mintNote": "O registro define atribuição, não é atividade e não emite separadamente. Pushes verificados emitem PVT uma única vez pelo valor mais bem comprovado."
+      },
+      "readAccess": {
+        "needed": "Privado: os pushes são registrados, mas não cunhados, até você dar ao relay acesso de leitura.",
+        "given": "Acesso de leitura concedido: os pushes são confirmados e cunhados.",
+        "public": "Público: os pushes são confirmados e cunhados.",
+        "addCta": "Dar acesso de leitura",
+        "saveCta": "Salvar token",
+        "remove": "Remover acesso",
+        "rejected": "Esse token não consegue ler este projeto. Verifique o escopo e se ele pertence a este projeto, e tente de novo.",
+        "invalid": "Isso não parece um token.",
+        "afterRegister": "Este projeto não é público. Dê ao relay acesso de leitura na lista abaixo para que os pushes possam ser cunhados."
       }
     },
     "surfaces": {

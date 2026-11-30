@@ -1298,7 +1298,10 @@
         "pathPlaceholder": "my-group/my-project",
         "pathHelp": "La partie de l'adresse du projet après gitlab.com/, par exemple my-group/my-project.",
         "invalidPath": "Cela ne ressemble pas à un chemin de projet GitLab (groupe/projet).",
-        "invalidId": "Cela ne ressemble pas à un ID de projet GitLab (chiffres uniquement)."
+        "invalidId": "Cela ne ressemble pas à un ID de projet GitLab (chiffres uniquement).",
+        "confirmNote": "Un push ou une fusion est frappé dès que GitLab confirme que son commit se trouve dans ce projet. Pour un projet privé, donnez au relais un accès en lecture ci-dessous.",
+        "readTokenLabel": "Jeton d'accès en lecture seule",
+        "readTokenHelp": "Dans GitLab : Settings > Access tokens > Add new token, rôle Reporter, portée read_api. Le relais ne l'utilise que pour confirmer les commits, le stocke chiffré et ne l'affiche plus jamais."
       },
       "bitbucket": {
         "explainer": "Enregistrez votre dépôt Bitbucket pour que ses livraisons de webhook soient attribuées à ce portefeuille. Vous recevez un secret à usage unique à coller dans les paramètres de webhook du dépôt. Bitbucket signe ensuite chaque livraison avec ce secret.",
@@ -1309,7 +1312,10 @@
         "pathPlaceholder": "my-workspace/my-repo",
         "pathHelp": "La partie de l'adresse du dépôt après bitbucket.org/, par exemple my-workspace/my-repo.",
         "invalidPath": "Cela ne ressemble pas à un chemin de dépôt Bitbucket (espace/dépôt).",
-        "invalidId": "Cela ne ressemble pas à un UUID de dépôt (hexadécimal 8-4-4-4-12)."
+        "invalidId": "Cela ne ressemble pas à un UUID de dépôt (hexadécimal 8-4-4-4-12).",
+        "confirmNote": "Un push ou une fusion est frappé dès que Bitbucket confirme que son commit se trouve dans ce dépôt. Pour un dépôt privé, donnez au relais un accès en lecture ci-dessous.",
+        "readTokenLabel": "Jeton d'accès au dépôt",
+        "readTokenHelp": "Dans Bitbucket : Repository settings > Access tokens > Create, portée repository:read. Le relais ne l'utilise que pour confirmer les commits, le stocke chiffré et ne l'affiche plus jamais."
       },
       "contributors": {
         "openCta": "Contributeurs",
@@ -1344,6 +1350,17 @@
         "errorAlreadyMapped": "Cette identité git est déjà enregistrée pour un autre portefeuille sur ce dépôt.",
         "errorGeneric": "Un problème est survenu. Veuillez réessayer.",
         "mintNote": "L’enregistrement établit l’attribution, ce n’est pas une activité et il ne crée pas de monnaie séparément. Les pushes vérifiés créent des PVT une seule fois à leur valeur la mieux étayée."
+      },
+      "readAccess": {
+        "needed": "Privé : les pushes sont enregistrés mais ne sont pas frappés tant que vous n'avez pas donné au relais un accès en lecture.",
+        "given": "Accès en lecture donné : les pushes sont confirmés et frappés.",
+        "public": "Public : les pushes sont confirmés et frappés.",
+        "addCta": "Donner un accès en lecture",
+        "saveCta": "Enregistrer le jeton",
+        "remove": "Retirer l'accès",
+        "rejected": "Ce jeton ne peut pas lire ce projet. Vérifiez sa portée et qu'il appartient bien à ce projet, puis réessayez.",
+        "invalid": "Cela ne ressemble pas à un jeton.",
+        "afterRegister": "Ce projet n'est pas public. Donnez au relais un accès en lecture dans la liste ci-dessous pour que ses pushes puissent être frappés."
       }
     },
     "surfaces": {

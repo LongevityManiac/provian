@@ -1,7 +1,7 @@
 {
   "sourceVersions": {
     "terms": "sha256:414a1ab7bfc315c327193b5c61df6391220a896d599db99727c63ab8daa98ad0",
-    "privacy": "sha256:dd02cd7a6025336df6d40971b15d96eca6f01519ab2f0cf9f07b038e11bbc7aa"
+    "privacy": "sha256:a614cd23c0eb2d3d3e2e8306b24df492ce54da97542a4a0754a09b928756b7c1"
   },
   "text": {
     "terms.title": "Términos de servicio de Provian",
@@ -361,7 +361,7 @@
     "terms.blocks.223.text": "26. Información de contacto",
     "terms.blocks.224.spans": "Provian Technologies LLC Correo electrónico: hello@provian.ai",
     "privacy.title": "Política de privacidad de Provian",
-    "privacy.lastUpdated": "26 de noviembre de 2026",
+    "privacy.lastUpdated": "30 de noviembre de 2026",
     "privacy.footer": "Esta Política de privacidad entra en vigor el 16 de julio de 2026.",
     "privacy.blocks.0.spans": "Provian Technologies LLC (\"Provian\", \"la Empresa\" o \"nosotros\") se compromete a proteger su privacidad. Esta Política de privacidad explica cómo recopilamos, utilizamos, divulgamos y protegemos su información cuando utiliza la aplicación móvil de Provian y los servicios relacionados (el \"Servicio\").",
     "privacy.blocks.1.spans": "Por favor, lea atentamente esta Política de privacidad. Al utilizar el Servicio, usted acepta las prácticas aquí descritas.",
@@ -497,7 +497,7 @@
     "privacy.blocks.68.spans": "La aplicación móvil no supervisa las aplicaciones de IA que utilizas fuera de la pestaña de chat.",
     "privacy.blocks.69.spans": "La captura de chats cuenta con su propio interruptor de consentimiento en el dispositivo y puede rechazarse o mantenerse desactivada. El texto de los mensajes se envía al proveedor de IA que usted haya elegido y nunca a Provian. Cada acto de trabajo genera una única emisión por su valor mejor respaldado. Una PE acredita el acto; el Servicio no garantiza ninguna cantidad, calendario ni valor.",
     "privacy.blocks.70.text": "4.13 Datos de testigo de código",
-    "privacy.blocks.71.spans": "Si conectas una cuenta de GitHub, GitLab o Bitbucket como testigo de código, procesamos el identificador de instalación o conexión, la asignación de la cuenta autorizada en la plataforma de desarrollo y los metadatos del evento firmado necesarios para generar y corroborar pruebas. El relé verifica la firma de la plataforma frente al evento original antes de proteger los identificadores privados retenidos (como repositorios privados, ramas, etc.) mediante su secreto existente. Los registros retenidos y los alias de almacenamiento protegen los compromisos privados frente a intentos de recuperación por adivinación; la copia del propietario o la entrega cifrada por este permiten conservar el identificador en texto claro. Los eventos públicos en la cadena y los identificadores deliberadamente públicos permanecen públicos. Provian no recibe el contenido de los repositorios ni ninguna credencial de acceso a dichas plataformas.",
+    "privacy.blocks.71.spans": "Si conectas una cuenta de GitHub, GitLab o Bitbucket como testigo de código, procesamos el identificador de instalación o conexión, la asignación de la cuenta autorizada en la plataforma de desarrollo y los metadatos del evento firmado necesarios para generar y corroborar pruebas. El relé verifica la firma de la plataforma frente al evento original antes de proteger los identificadores privados retenidos (como repositorios privados, ramas, etc.) mediante su secreto existente. Los registros retenidos y los alias de almacenamiento protegen los compromisos privados frente a intentos de recuperación por adivinación; la copia del propietario o la entrega cifrada por este permiten conservar el identificador en texto claro. Los eventos públicos en la cadena y los identificadores deliberadamente públicos permanecen públicos. Provian no recibe el contenido de los repositorios. Un push de GitLab o Bitbucket genera ganancias solo después de que Provian confirma, mediante la API de ese proveedor, que el commit existe en el repositorio conectado. Para un repositorio privado, puede darle a Provian un token de acceso de solo lectura para esa comprobación. Provian lo guarda cifrado, lo usa solo para confirmar que los commits existen, nunca vuelve a mostrarlo y lo elimina cuando usted lo retira o desconecta el repositorio. Provian no recibe ninguna otra credencial de acceso a dichas plataformas.",
     "privacy.blocks.72.spans": "Las copias de seguridad caducan conforme a sus políticas de retención.",
     "privacy.blocks.73.text": "4.14 Actividad en blockchains públicas",
     "privacy.blocks.74.spans": "Para verificar la actividad en la cadena (on-chain), Provian lee datos públicos de la blockchain Base correspondientes a cada billetera de Provian y a cada billetera que usted haya acreditado: transferencias de tokens, intercambios (swaps) y movimientos de ETH, incluido el ETH enviado a usted por una billetera inteligente u otro contrato. Consultamos estos datos a través de proveedores externos de nodos blockchain y asociamos la información obtenida con su billetera en nuestros registros. Los datos en sí son públicos; la asociación es nuestra y se gestiona conforme a esta política.",

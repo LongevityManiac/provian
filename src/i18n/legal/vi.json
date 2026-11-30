@@ -1,7 +1,7 @@
 {
   "sourceVersions": {
     "terms": "sha256:414a1ab7bfc315c327193b5c61df6391220a896d599db99727c63ab8daa98ad0",
-    "privacy": "sha256:dd02cd7a6025336df6d40971b15d96eca6f01519ab2f0cf9f07b038e11bbc7aa"
+    "privacy": "sha256:a614cd23c0eb2d3d3e2e8306b24df492ce54da97542a4a0754a09b928756b7c1"
   },
   "text": {
     "terms.title": "Điều khoản Dịch vụ của Provian",
@@ -361,7 +361,7 @@
     "terms.blocks.223.text": "26. Thông tin liên hệ",
     "terms.blocks.224.spans": "Provian Technologies LLC Email: hello@provian.ai",
     "privacy.title": "Chính sách Quyền riêng tư của Provian",
-    "privacy.lastUpdated": "Ngày 26 tháng 11 năm 2026",
+    "privacy.lastUpdated": "Ngày 30 tháng 11 năm 2026",
     "privacy.footer": "Chính sách Quyền riêng tư này có hiệu lực kể từ ngày 16 tháng 7 năm 2026.",
     "privacy.blocks.0.spans": "Provian Technologies LLC (\"Provian\", \"Công ty\" hoặc \"chúng tôi\") cam kết bảo vệ quyền riêng tư của bạn. Chính sách Quyền riêng tư này giải thích cách chúng tôi thu thập, sử dụng, tiết lộ và bảo vệ thông tin của bạn khi bạn sử dụng ứng dụng di động Provian và các dịch vụ liên quan (\"Dịch vụ\").",
     "privacy.blocks.1.spans": "Vui lòng đọc kỹ Chính sách Quyền riêng tư này. Bằng việc sử dụng Dịch vụ, bạn đồng ý với các quy trình được mô tả trong tài liệu này.",
@@ -497,7 +497,7 @@
     "privacy.blocks.68.spans": "Ứng dụng di động không theo dõi các ứng dụng AI mà bạn sử dụng bên ngoài tab Trò chuyện.",
     "privacy.blocks.69.spans": "Tính năng ghi lại nội dung trò chuyện có công tắc cho phép người dùng cấp quyền ngay trên thiết bị; bạn có thể từ chối hoặc tắt tính năng này. Nội dung tin nhắn được gửi đến nhà cung cấp AI mà bạn đã chọn chứ không phải Provian. Mỗi công việc được tạo (mint) một lần duy nhất với giá trị tối ưu được hỗ trợ. Bằng chứng công việc (PE) xác nhận hành động đó; Dịch vụ không cam kết về số lượng, lịch trình hay giá trị cụ thể.",
     "privacy.blocks.70.text": "4.13 Dữ liệu chứng thực mã nguồn",
-    "privacy.blocks.71.spans": "Nếu bạn kết nối tài khoản GitHub, GitLab hoặc Bitbucket để đóng vai trò nhân chứng mã nguồn, chúng tôi sẽ xử lý mã định danh cài đặt hoặc kết nối, thông tin ánh xạ tài khoản nền tảng (forge) đã được ủy quyền, cùng siêu dữ liệu sự kiện có chữ ký cần thiết để tạo và xác thực các bằng chứng. Hệ thống chuyển tiếp (relay) sẽ xác minh chữ ký của nền tảng đối với sự kiện gốc trước khi bảo vệ các thông tin định danh riêng tư (như kho lưu trữ riêng, nhánh và các định danh khác) bằng khóa bí mật hiện có của hệ thống. Các bản ghi được lưu giữ và bí danh lưu trữ giúp bảo vệ các cam kết riêng tư khỏi việc bị khôi phục thông qua phương pháp đoán mò; thông tin định danh gốc vẫn được giữ nguyên trong bản sao của chủ sở hữu hoặc trong dữ liệu được chủ sở hữu mã hóa. Các sự kiện trên chuỗi công khai và các định danh được chủ động công khai sẽ vẫn ở trạng thái công khai. Provian không tiếp nhận nội dung kho lưu trữ hay bất kỳ thông tin xác thực nào của nền tảng.",
+    "privacy.blocks.71.spans": "Nếu bạn kết nối tài khoản GitHub, GitLab hoặc Bitbucket để đóng vai trò nhân chứng mã nguồn, chúng tôi sẽ xử lý mã định danh cài đặt hoặc kết nối, thông tin ánh xạ tài khoản nền tảng (forge) đã được ủy quyền, cùng siêu dữ liệu sự kiện có chữ ký cần thiết để tạo và xác thực các bằng chứng. Hệ thống chuyển tiếp (relay) sẽ xác minh chữ ký của nền tảng đối với sự kiện gốc trước khi bảo vệ các thông tin định danh riêng tư (như kho lưu trữ riêng, nhánh và các định danh khác) bằng khóa bí mật hiện có của hệ thống. Các bản ghi được lưu giữ và bí danh lưu trữ giúp bảo vệ các cam kết riêng tư khỏi việc bị khôi phục thông qua phương pháp đoán mò; thông tin định danh gốc vẫn được giữ nguyên trong bản sao của chủ sở hữu hoặc trong dữ liệu được chủ sở hữu mã hóa. Các sự kiện trên chuỗi công khai và các định danh được chủ động công khai sẽ vẫn ở trạng thái công khai. Provian không tiếp nhận nội dung kho lưu trữ. Một lần push trên GitLab hoặc Bitbucket chỉ tạo thu nhập sau khi Provian xác nhận, qua API của nhà cung cấp đó, rằng commit có trong kho lưu trữ đã kết nối. Với kho lưu trữ riêng tư, bạn có thể cấp cho Provian một token truy cập chỉ đọc cho việc kiểm tra đó. Provian lưu token ở dạng mã hóa, chỉ dùng nó để xác nhận commit tồn tại, không bao giờ hiển thị lại và xóa nó khi bạn gỡ bỏ hoặc ngắt kết nối kho lưu trữ. Provian không tiếp nhận bất kỳ thông tin xác thực nào khác của nền tảng.",
     "privacy.blocks.72.spans": "Các bản sao lưu hết hạn theo chính sách lưu giữ.",
     "privacy.blocks.73.text": "4.14 Hoạt động trên blockchain công khai",
     "privacy.blocks.74.spans": "Để ghi nhận các hoạt động trên chuỗi (on-chain), Provian đọc dữ liệu công khai từ blockchain Base đối với mọi ví Provian và mọi ví mà bạn đã xác thực: bao gồm các giao dịch chuyển token, hoán đổi (swap) và giao dịch ETH (kể cả lượng ETH được gửi đến bạn từ ví thông minh hoặc hợp đồng khác). Chúng tôi truy xuất dữ liệu này thông qua các nhà cung cấp nút (node) blockchain bên thứ ba và liên kết thông tin thu thập được với ví của bạn trong hệ thống dữ liệu của chúng tôi. Bản thân dữ liệu là thông tin công khai; việc liên kết dữ liệu là quy trình nội bộ của chúng tôi và được thực hiện theo chính sách này.",

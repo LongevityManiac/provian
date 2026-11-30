@@ -1,0 +1,502 @@
+/**
+ * Provider confirmation for GitLab and Bitbucket commit witnesses.
+ *
+ * The rule under test: a GitLab or Bitbucket push mints only after the relay
+ * confirms, through the provider's API, that the commit exists in the named
+ * repository; until then it records and does not mint; a private repository
+ * needs the owner's read token; the token is never echoed or logged; a replay
+ * under a fresh delivery id records nothing.
+ *
+ * The provider is a stand-in at the HTTP level (`FakeProvider.fetch`), driven
+ * through the REAL confirmation code (`confirmForgeCommits` with an injected
+ * fetch), so every status mapping below is the production mapping. The webhook
+ * receivers run for real over the shared forge-witness fake; the accrual call
+ * they make is captured and fed to the REAL kernel (`computeRecordSnapshot`),
+ * so "held" and "mints" are the kernel's dispositions, not this suite's.
+ *
+ * RED controls (each a permanent in-suite case, named RED):
+ *  - an invented SHA (the provider answers 404) is never stamped verified and
+ *    seals `pending_evidence`, never `eligible`;
+ *  - a private repository without a token is held and the commit is never asked
+ *    about;
+ *  - a replay of a recorded delivery under a fresh delivery id records nothing;
+ *  - the token appears in no response body and no console line;
+ *  - a token sealed to one path never opens for another.
+ */
+
+import crypto from 'crypto';
+import { createVerifiedAuthorMapping, normalizeAuthorKey } from '../agent-attribution/author-mappings';
+import * as forgeConfirmation from './forge-commit-confirmation';
+import {
+  FORGE_COMMIT_CONFIRMATIONS_COLLECTION,
+  confirmForgeCommits,
+  openForgeReadToken,
+  sealForgeReadToken,
+  type ForgeRepoRef,
+} from './forge-commit-confirmation';
+import { handleGitLabWebhook } from './gitlab-webhook';
+import { handleBitbucketWebhook } from './bitbucket-webhook';
+import { createServiceInstall } from './service-installs';
+import { setInstallReadToken } from './forge-read-access';
+import { makeWitnessFakeDeps } from './__test-helpers__/witness-fake-deps';
+import { computeRecordSnapshot } from '../pvt/policy/monetary-accounting';
+import { materializeProposedMonetaryPolicy } from '../pvt/policy/runtime-monetary-policy';
+
+const GL_SHA = 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2';
+const GL_PARENT = '1111111111111111111111111111111111111111';
+const INVENTED = 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef';
+const BB_SHA = 'abc123abc123abc123abc123abc123abc123abc1';
+const BB_UUID = '{a1b2c3d4-1111-2222-3333-444455556666}';
+const BB_UUID_NORM = 'a1b2c3d4-1111-2222-3333-444455556666';
+const READ_TOKEN = 'glpat-READONLYtoken-0123456789';
+
+const GL_REPO: ForgeRepoRef = { provider: 'gitlab', installationId: '100', projectPath: 'group/project' };
+const BB_REPO: ForgeRepoRef = { provider: 'bitbucket', installationId: BB_UUID_NORM, projectPath: 'workspace/repo' };
+
+/** A provider at the HTTP level: one GitLab project and one Bitbucket repository. */
+class FakeProvider {
+  readonly calls: Array<{ url: string; headers: Record<string, string> }> = [];
+  glPrivate = false;
+  bbPrivate = false;
+  token: string | null = null;
+  outage = false;
+  readonly glCommits = new Set<string>([GL_SHA, GL_PARENT]);
+  readonly bbCommits = new Set<string>([BB_SHA]);
+  /** Answer the repository with another path (a renamed project, or a mismatch). */
+  glAnswerPath = 'group/project';
+
+  readonly fetch = (async (input: unknown, init?: { headers?: Record<string, string> }) => {
+    const url = String(input);
+    const headers = { ...(init?.headers ?? {}) };
+    this.calls.push({ url, headers });
+    const json = (status: number, body: unknown) => new Response(JSON.stringify(body), {
+      status, headers: { 'content-type': 'application/json' },
+    });
+    if (this.outage) return json(503, { message: 'unavailable' });
+    if (url.startsWith('https://gitlab.com/api/v4/projects/100')) {
+      if (this.glPrivate && headers['PRIVATE-TOKEN'] !== this.token) return json(404, { message: '404 Project Not Found' });
+      const rest = url.slice('https://gitlab.com/api/v4/projects/100'.length);
+      if (rest === '') return json(200, { id: 100, path_with_namespace: this.glAnswerPath });
+      const m = /^\/repository\/commits\/(.+)$/.exec(rest);
+      if (m && this.glCommits.has(m[1])) return json(200, { id: m[1], short_id: m[1].slice(0, 8) });
+      return json(404, { message: '404 Commit Not Found' });
+    }
+    if (url.startsWith('https://api.bitbucket.org/2.0/repositories/workspace/repo')) {
+      const auth = headers.Authorization ?? null;
+      if (this.bbPrivate && auth !== `Bearer ${this.token}`) return json(403, { type: 'error' });
+      const rest = url.slice('https://api.bitbucket.org/2.0/repositories/workspace/repo'.length);
+      if (rest === '') return json(200, { uuid: BB_UUID, full_name: 'workspace/repo' });
+      const m = /^\/commit\/(.+)$/.exec(rest);
+      if (m && this.bbCommits.has(m[1])) return json(200, { hash: m[1] });
+      return json(404, { type: 'error' });
+    }
+    return json(599, { message: 'unexpected host' });
+  }) as unknown as typeof fetch;
+}
+
+// =============================================================================
+// confirmForgeCommits — the production status mapping, over HTTP
+// =============================================================================
+
+describe('confirmForgeCommits', () => {
+  it('a public GitLab project with the commit confirms, asking only gitlab.com, with no credential', async () => {
+    const provider = new FakeProvider();
+    const answer = await confirmForgeCommits(GL_REPO, { required: [GL_SHA], optional: [GL_PARENT] }, null, provider.fetch);
+    expect(answer).toEqual({ status: 'confirmed', optionalConfirmed: [GL_PARENT] });
+    expect(provider.calls.length).toBeGreaterThan(0);
+    for (const call of provider.calls) {
+      expect(call.url.startsWith('https://gitlab.com/api/v4/projects/100')).toBe(true);
+      expect(call.headers['PRIVATE-TOKEN']).toBeUndefined();
+    }
+  });
+
+  it('RED: an invented SHA in a readable project is a definitive not_found', async () => {
+    const provider = new FakeProvider();
+    const answer = await confirmForgeCommits(GL_REPO, { required: [INVENTED] }, null, provider.fetch);
+    expect(answer.status).toBe('not_found');
+  });
+
+  it('RED: a branch name or abbreviated SHA is never asked about (the commit endpoint resolves both)', async () => {
+    const provider = new FakeProvider();
+    for (const claimed of ['main', GL_SHA.slice(0, 8), `${GL_SHA}/../x`]) {
+      const answer = await confirmForgeCommits(GL_REPO, { required: [claimed] }, null, provider.fetch);
+      expect(answer.status).toBe('not_found');
+    }
+    expect(provider.calls).toEqual([]);
+  });
+
+  it('RED: a commit answer naming another SHA is not a confirmation', async () => {
+    const provider = new FakeProvider();
+    const lying = (async (input: unknown, init?: unknown) => {
+      const url = String(input);
+      if (url.includes('/repository/commits/')) {
+        return new Response(JSON.stringify({ id: GL_PARENT }), { status: 200 });
+      }
+      return provider.fetch(input as string, init as RequestInit);
+    }) as unknown as typeof fetch;
+    expect((await confirmForgeCommits(GL_REPO, { required: [GL_SHA] }, null, lying)).status).toBe('not_found');
+  });
+
+  it('RED: a private project without a token is access_required, and the commit is never asked about', async () => {
+    const provider = new FakeProvider();
+    provider.glPrivate = true;
+    provider.token = READ_TOKEN;
+    const answer = await confirmForgeCommits(GL_REPO, { required: [INVENTED] }, null, provider.fetch);
+    expect(answer.status).toBe('access_required');
+    expect(provider.calls.some((c) => c.url.includes('/repository/commits/'))).toBe(false);
+  });
+
+  it('a private project with the owner\'s token confirms, sending the token only in PRIVATE-TOKEN', async () => {
+    const provider = new FakeProvider();
+    provider.glPrivate = true;
+    provider.token = READ_TOKEN;
+    const answer = await confirmForgeCommits(GL_REPO, { required: [GL_SHA] }, READ_TOKEN, provider.fetch);
+    expect(answer.status).toBe('confirmed');
+    for (const call of provider.calls) {
+      expect(call.headers['PRIVATE-TOKEN']).toBe(READ_TOKEN);
+      expect(call.url).not.toContain(READ_TOKEN);
+    }
+  });
+
+  it('an outage is unavailable, never not_found', async () => {
+    const provider = new FakeProvider();
+    provider.outage = true;
+    expect((await confirmForgeCommits(GL_REPO, { required: [GL_SHA] }, null, provider.fetch)).status).toBe('unavailable');
+    const throwing = (async () => { throw new Error('ECONNRESET'); }) as unknown as typeof fetch;
+    expect((await confirmForgeCommits(GL_REPO, { required: [GL_SHA] }, null, throwing)).status).toBe('unavailable');
+  });
+
+  it('RED: a project answer naming another path holds (unavailable), it never confirms', async () => {
+    const provider = new FakeProvider();
+    provider.glAnswerPath = 'someone/else';
+    expect((await confirmForgeCommits(GL_REPO, { required: [GL_SHA] }, null, provider.fetch)).status).toBe('unavailable');
+  });
+
+  it('Bitbucket: public confirms; private needs the token as Bearer; username:password goes as Basic', async () => {
+    const provider = new FakeProvider();
+    expect((await confirmForgeCommits(BB_REPO, { required: [BB_SHA] }, null, provider.fetch)).status).toBe('confirmed');
+    expect((await confirmForgeCommits(BB_REPO, { required: [INVENTED] }, null, provider.fetch)).status).toBe('not_found');
+    provider.bbPrivate = true;
+    provider.token = 'bb-repo-access-token-xyz';
+    expect((await confirmForgeCommits(BB_REPO, { required: [BB_SHA] }, null, provider.fetch)).status).toBe('access_required');
+    expect((await confirmForgeCommits(BB_REPO, { required: [BB_SHA] }, provider.token, provider.fetch)).status).toBe('confirmed');
+    for (const call of provider.calls) expect(call.url.startsWith('https://api.bitbucket.org/2.0/repositories/workspace/repo')).toBe(true);
+    provider.calls.length = 0;
+    await confirmForgeCommits(BB_REPO, { required: [BB_SHA] }, 'someone:app-password', provider.fetch);
+    expect(provider.calls[0].headers.Authorization).toBe(`Basic ${Buffer.from('someone:app-password').toString('base64')}`);
+  });
+});
+
+describe('read token sealing', () => {
+  it('round-trips for its own provider and path only', () => {
+    const sealed = sealForgeReadToken('gitlab', 'group/project', READ_TOKEN);
+    expect(sealed).not.toContain(READ_TOKEN);
+    expect(openForgeReadToken('gitlab', 'group/project', sealed)).toBe(READ_TOKEN);
+  });
+
+  it('RED: a token sealed to one path never opens for another path or provider, and tampering opens nothing', () => {
+    const sealed = sealForgeReadToken('gitlab', 'group/project', READ_TOKEN);
+    expect(openForgeReadToken('gitlab', 'attacker/project', sealed)).toBeNull();
+    expect(openForgeReadToken('bitbucket', 'group/project', sealed)).toBeNull();
+    const bytes = Buffer.from(sealed.slice(3), 'base64');
+    bytes[14] ^= 0xff;
+    expect(openForgeReadToken('gitlab', 'group/project', `v1.${bytes.toString('base64')}`)).toBeNull();
+    expect(openForgeReadToken('gitlab', 'group/project', null)).toBeNull();
+  });
+});
+
+// =============================================================================
+// The webhook receivers, end to end over the real confirmation code
+// =============================================================================
+
+const POLICY = materializeProposedMonetaryPolicy(0);
+const PROVEN_GL = { method: 'deploy_key', key_fingerprint: 'SHA256:' + 'A'.repeat(43), verified_at: 1, project_path: 'group/project' } as const;
+const PROVEN_BB = { method: 'deploy_key', key_fingerprint: 'SHA256:' + 'B'.repeat(43), verified_at: 1, project_path: 'workspace/repo' } as const;
+const GL_CONFIG = { enabled: true, webhookSecret: 'gitlab-secret-token-at-least-32-characters-long', baseUrl: null };
+const BB_CONFIG = { enabled: true, webhookSecret: 'bitbucket-secret-at-least-32-characters-long!!', baseUrl: null };
+
+interface Rig {
+  deps: any;
+  store: Map<string, Map<string, Record<string, unknown>>>;
+  accruals: Array<Record<string, unknown>>;
+  provider: FakeProvider;
+}
+
+const realConfirm = forgeConfirmation.confirmForgeCommits;
+let confirmSpy: jest.SpiedFunction<typeof forgeConfirmation.confirmForgeCommits> | null = null;
+
+function rig(): Rig {
+  const { deps, store } = makeWitnessFakeDeps();
+  const accruals: Array<Record<string, unknown>> = [];
+  const record = deps.recordPEAccrual;
+  deps.recordPEAccrual = async (params: Record<string, unknown>) => {
+    accruals.push(params);
+    return record(params);
+  };
+  const provider = new FakeProvider();
+  confirmSpy = jest.spyOn(forgeConfirmation, 'confirmForgeCommits')
+    .mockImplementation((repo, commits, token) => realConfirm(repo, commits, token, provider.fetch));
+  return { deps, store, accruals, provider };
+}
+
+afterEach(() => {
+  confirmSpy?.mockRestore();
+  confirmSpy = null;
+});
+
+/** The kernel's disposition for the accrual a receiver made (as pvt-accrual derives evidence state). */
+function kernelDisposition(params: Record<string, unknown>): { disposition: string; points: string } {
+  const verified = params.economicEvidenceState === 'verified';
+  const snapshot = computeRecordSnapshot(POLICY, {
+    peId: String(params.peId),
+    economicActorId: String(params.userId),
+    actionType: String(params.actionType),
+    recordedAtMs: Number(params.timestamp),
+    occurrenceOrdinal: 1,
+    dailyOrdinal: 1,
+    exactDuplicate: false,
+    uniqueArtifact: false,
+    attestationTier: 'software',
+    linkageState: 'unlinked',
+    evidenceState: verified ? 'verified' : 'pending',
+    canonicalEventId: (params.economicCanonicalEventId as string | null | undefined)
+      ?? (verified ? String(params.commitSha) : null),
+    selfReferencing: false,
+    sharedBeneficialOwnership: false,
+    pairChurnDetected: false,
+    sessionLineageId: null,
+    genesisReservation: null,
+    beneficiaryAgentShareBps: 10_000,
+    operationalDispositionOverride: null,
+  });
+  return { disposition: snapshot.mintDisposition, points: snapshot.recordPointsAtomic };
+}
+
+async function gitlabInstall(r: Rig): Promise<string> {
+  const { doc } = await createServiceInstall(r.deps.db, {
+    user_id: 'owner_wallet', provider: 'gitlab', installation_id: '100', control_proof: PROVEN_GL,
+  });
+  await createVerifiedAuthorMapping(r.deps.db, {
+    provider: 'gitlab', forgeAccountId: 'group/project', sourceOwnerWalletId: 'owner_wallet',
+    agentWalletId: 'agent_wallet', agentId: 'agent_1', agentAddress: '0x1',
+    authorKey: normalizeAuthorKey({ type: 'email', value: 'author@example.com' })!,
+  });
+  return doc.webhook_secret as string;
+}
+
+function glPush(sha: string, before?: string): string {
+  return JSON.stringify({
+    object_kind: 'push',
+    after: sha,
+    ...(before ? { before } : {}),
+    ref: 'refs/heads/main',
+    project: { id: 100, path_with_namespace: 'group/project' },
+    commits: [{ id: sha, added: ['x.ts'], removed: [], modified: [], author: { email: 'author@example.com' } }],
+  });
+}
+
+async function deliverGl(r: Rig, secret: string, rawBody: string, deliveryId: string) {
+  return handleGitLabWebhook(r.deps, {
+    rawBody, tokenHeader: secret, eventType: 'Push Hook', deliveryId, config: GL_CONFIG,
+  });
+}
+
+function confirmationRecord(r: Rig, peId: string): Record<string, unknown> | undefined {
+  return r.store.get(FORGE_COMMIT_CONFIRMATIONS_COLLECTION)?.get(peId);
+}
+
+describe('GitLab receiver: mints only after GitLab confirms the commit', () => {
+  it('a confirmed commit is stamped verified and the kernel seals it eligible', async () => {
+    const r = rig();
+    const secret = await gitlabInstall(r);
+    const res = await deliverGl(r, secret, glPush(GL_SHA, GL_PARENT), 'd1');
+    expect(res.status).toBe(200);
+    expect(res.body.provider_confirmation).toBe('confirmed');
+    expect(r.accruals).toHaveLength(1);
+    expect(r.accruals[0].economicEvidenceState).toBe('verified');
+    expect(kernelDisposition(r.accruals[0]).disposition).toBe('eligible');
+    expect(confirmationRecord(r, String(res.body.pe_id))).toBeUndefined();
+    // The parent GitLab confirmed too stays as an origin.
+    const origins = (r.accruals[0].inputOrigins ?? []) as Array<{ origin_identifier: string }>;
+    expect(origins.map((o) => o.origin_identifier)).toContain(`commit:${GL_PARENT}`);
+  });
+
+  it('RED: an invented SHA (GitLab answers 404) is never verified — the kernel seals pending_evidence, bound to that commit', async () => {
+    const r = rig();
+    const secret = await gitlabInstall(r);
+    const res = await deliverGl(r, secret, glPush(INVENTED), 'd1');
+    expect(res.status).toBe(200);
+    expect(res.body.provider_confirmation).toBe('pending');
+    expect(r.accruals).toHaveLength(1);
+    expect(r.accruals[0].economicEvidenceState).toBeUndefined();
+    expect(r.accruals[0].economicCanonicalEventId).toBe(INVENTED);
+    const sealed = kernelDisposition(r.accruals[0]);
+    expect(sealed.disposition).toBe('pending_evidence');
+    // The held value is the same value a confirmed commit seals — released later, never repriced.
+    expect(sealed.points).toBe(kernelDisposition({ ...r.accruals[0], economicEvidenceState: 'verified' }).points);
+    expect(confirmationRecord(r, String(res.body.pe_id))).toMatchObject({
+      provider: 'gitlab', installation_id: '100', project_path: 'group/project',
+      commit_sha: INVENTED, economic_actor_id: 'agent_1', install_user_id: 'owner_wallet', held_reason: 'not_found',
+    });
+  });
+
+  it('an outage records and holds; the parent origin is not kept', async () => {
+    const r = rig();
+    const secret = await gitlabInstall(r);
+    r.provider.outage = true;
+    const res = await deliverGl(r, secret, glPush(GL_SHA, GL_PARENT), 'd1');
+    expect(res.body.provider_confirmation).toBe('pending');
+    expect(kernelDisposition(r.accruals[0]).disposition).toBe('pending_evidence');
+    expect(confirmationRecord(r, String(res.body.pe_id))?.held_reason).toBe('unavailable');
+    const origins = (r.accruals[0].inputOrigins ?? []) as Array<{ origin_identifier: string }>;
+    expect(origins.some((o) => o.origin_identifier.startsWith('commit:'))).toBe(false);
+  });
+
+  it('RED: a private project without a token is held, and the commit is never asked about', async () => {
+    const r = rig();
+    const secret = await gitlabInstall(r);
+    r.provider.glPrivate = true;
+    r.provider.token = READ_TOKEN;
+    const res = await deliverGl(r, secret, glPush(GL_SHA), 'd1');
+    expect(res.body.provider_confirmation).toBe('pending');
+    expect(kernelDisposition(r.accruals[0]).disposition).toBe('pending_evidence');
+    expect(confirmationRecord(r, String(res.body.pe_id))?.held_reason).toBe('access_required');
+    expect(r.provider.calls.some((c) => c.url.includes('/repository/commits/'))).toBe(false);
+  });
+
+  it('a private project with the owner\'s read token confirms and mints; the token is in no answer and no log line', async () => {
+    const r = rig();
+    const secret = await gitlabInstall(r);
+    r.provider.glPrivate = true;
+    r.provider.token = READ_TOKEN;
+    const logged: string[] = [];
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) =>
+      jest.spyOn(console, level).mockImplementation((...args: unknown[]) => {
+        logged.push(args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' '));
+      }));
+    try {
+      const set = await setInstallReadToken(r.deps.db, {
+        userId: 'owner_wallet', provider: 'gitlab', installationId: '100', token: READ_TOKEN, nowMs: 1,
+        probe: (repo, token) => forgeConfirmation.probeForgeRepo(repo, token, r.provider.fetch),
+      });
+      expect(set).toEqual({ status: 200, body: { read_token_set: true, installation_id: '100' } });
+      const stored = [...r.store.get('service_installs')!.values()].find((row) => row.provider === 'gitlab')!;
+      expect(typeof stored.read_token_sealed).toBe('string');
+      expect(JSON.stringify(stored)).not.toContain(READ_TOKEN);
+
+      const res = await deliverGl(r, secret, glPush(GL_SHA), 'd1');
+      expect(res.body.provider_confirmation).toBe('confirmed');
+      expect(kernelDisposition(r.accruals[0]).disposition).toBe('eligible');
+      expect(r.provider.calls.every((c) => c.headers['PRIVATE-TOKEN'] === READ_TOKEN)).toBe(true);
+      expect(JSON.stringify(set.body)).not.toContain(READ_TOKEN);
+      expect(JSON.stringify(res.body)).not.toContain(READ_TOKEN);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+    expect(logged.join('\n')).not.toContain(READ_TOKEN);
+  });
+
+  it('RED: a token GitLab rejects is refused and never stored', async () => {
+    const r = rig();
+    await gitlabInstall(r);
+    r.provider.glPrivate = true;
+    r.provider.token = READ_TOKEN;
+    const set = await setInstallReadToken(r.deps.db, {
+      userId: 'owner_wallet', provider: 'gitlab', installationId: '100', token: 'glpat-wrong-token-000000', nowMs: 1,
+      probe: (repo, token) => forgeConfirmation.probeForgeRepo(repo, token, r.provider.fetch),
+    });
+    expect(set).toEqual({ status: 400, body: { error: 'read_token_rejected' } });
+    const stored = [...r.store.get('service_installs')!.values()].find((row) => row.provider === 'gitlab')!;
+    expect(stored.read_token_sealed ?? null).toBeNull();
+    // Another wallet cannot set a token on this install at all.
+    const foreign = await setInstallReadToken(r.deps.db, {
+      userId: 'someone_else', provider: 'gitlab', installationId: '100', token: READ_TOKEN, nowMs: 1,
+      probe: (repo, token) => forgeConfirmation.probeForgeRepo(repo, token, r.provider.fetch),
+    });
+    expect(foreign.status).toBe(404);
+  });
+
+  it('RED: a replay of a recorded delivery under a fresh delivery id records nothing', async () => {
+    const r = rig();
+    const secret = await gitlabInstall(r);
+    const body = glPush(GL_SHA);
+    const first = await deliverGl(r, secret, body, 'd1');
+    expect(first.body.pe_id).toBeDefined();
+    const replay = await deliverGl(r, secret, body, 'd2-fresh-uuid');
+    expect(replay.body).toEqual({ idempotent: true, reason: 'commit_event_already_recorded' });
+    expect(r.accruals).toHaveLength(1);
+    // The replay guard is what stopped it: without its record the replay would record a second PE.
+    const deliveries = r.store.get('witness_webhook_deliveries')!;
+    const eventKey = [...deliveries.keys()].find((k) => k.startsWith('gitlab_event_'))!;
+    deliveries.delete(eventKey);
+    const unguarded = await deliverGl(r, secret, body, 'd3-fresh-uuid');
+    expect(unguarded.body.pe_id).toBeDefined();
+    expect(r.accruals).toHaveLength(2);
+  });
+});
+
+describe('Bitbucket receiver: mints only after Bitbucket confirms the commit', () => {
+  async function bitbucketInstall(r: Rig): Promise<string> {
+    const { doc } = await createServiceInstall(r.deps.db, {
+      user_id: 'owner_wallet', provider: 'bitbucket', installation_id: BB_UUID_NORM, control_proof: PROVEN_BB,
+    });
+    await createVerifiedAuthorMapping(r.deps.db, {
+      provider: 'bitbucket', forgeAccountId: 'workspace/repo', sourceOwnerWalletId: 'owner_wallet',
+      agentWalletId: 'agent_wallet', agentId: 'agent_1', agentAddress: '0x1',
+      authorKey: normalizeAuthorKey({ type: 'email', value: 'author@example.com' })!,
+    });
+    return doc.webhook_secret as string;
+  }
+  function bbPush(sha: string): string {
+    return JSON.stringify({
+      repository: { uuid: BB_UUID, full_name: 'workspace/repo' },
+      actor: { type: 'user', account_id: '1' },
+      push: { changes: [{
+        new: { type: 'branch', name: 'main', target: { hash: sha, author: { raw: 'A <author@example.com>' } } },
+        old: { type: 'branch', name: 'main', target: { hash: '2'.repeat(40) } },
+        commits: [{ hash: sha, author: { raw: 'A <author@example.com>' } }],
+      }] },
+    });
+  }
+  async function deliverBb(r: Rig, secret: string, rawBody: string, deliveryId: string) {
+    const signature = `sha256=${crypto.createHmac('sha256', secret).update(rawBody).digest('hex')}`;
+    return handleBitbucketWebhook(r.deps, {
+      rawBody, signatureHeader: signature, eventKey: 'repo:push', deliveryId, config: BB_CONFIG,
+    });
+  }
+
+  it('a confirmed commit mints; the unconfirmed parent origin is left out', async () => {
+    const r = rig();
+    const secret = await bitbucketInstall(r);
+    const res = await deliverBb(r, secret, bbPush(BB_SHA), 'b1');
+    expect(res.body.provider_confirmation).toBe('confirmed');
+    expect(kernelDisposition(r.accruals[0]).disposition).toBe('eligible');
+    const origins = (r.accruals[0].inputOrigins ?? []) as Array<{ origin_identifier: string }>;
+    expect(origins.some((o) => o.origin_identifier.startsWith('commit:'))).toBe(false);
+  });
+
+  it('RED: an invented SHA is held at pending_evidence with its confirmation record', async () => {
+    const r = rig();
+    const secret = await bitbucketInstall(r);
+    const res = await deliverBb(r, secret, bbPush(INVENTED), 'b1');
+    expect(res.body.provider_confirmation).toBe('pending');
+    expect(kernelDisposition(r.accruals[0]).disposition).toBe('pending_evidence');
+    expect(confirmationRecord(r, String(res.body.pe_id))).toMatchObject({
+      provider: 'bitbucket', installation_id: BB_UUID_NORM, commit_sha: INVENTED, held_reason: 'not_found',
+    });
+  });
+
+  it('RED: a private repository without a token is held; a replay under a fresh id records nothing', async () => {
+    const r = rig();
+    const secret = await bitbucketInstall(r);
+    r.provider.bbPrivate = true;
+    r.provider.token = 'bb-token';
+    const body = bbPush(BB_SHA);
+    const res = await deliverBb(r, secret, body, 'b1');
+    expect(res.body.provider_confirmation).toBe('pending');
+    expect(confirmationRecord(r, String(res.body.pe_id))?.held_reason).toBe('access_required');
+    const replay = await deliverBb(r, secret, body, 'b2-fresh');
+    expect(replay.body).toEqual({ idempotent: true, reason: 'commit_event_already_recorded' });
+    expect(r.accruals).toHaveLength(1);
+  });
+});

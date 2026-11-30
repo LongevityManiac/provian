@@ -577,6 +577,8 @@
     "provian-backend/src/core/pvt/financial-full-weight.test.ts": "b031ab484a2a25f98ce2f49cedcf5bc6c7ce04351a4c3da1d586ae273f320188",
     "provian-backend/src/core/pvt/financial-settlement-mint-claim.test.ts": "c42aaaa2a60e51fc8fa5ce17427c3f64de7cdbc9b3bf951f1919c60e16c45c9c",
     "provian-backend/src/core/pvt/financial-settlement-mint-claim.ts": "bb72e4ac1619f2bfea6daa0ac2db01af604f563daf0cad393874806022a37f48",
+    "provian-backend/src/core/pvt/forge-commit-confirmation.resolver.test.ts": "5ed1870c3f444edb970082511f00242f50a439b6df639653a4e92eb61c2f4a85",
+    "provian-backend/src/core/pvt/forge-commit-promotion.ts": "09d7e92a10b8ddb46db94e80ebd54d5f4eb59ee6b40b516843ebaf2195f38fb8",
     "provian-backend/src/core/pvt/foundation-allocation.test.ts": "c27130ba72c7da3d65bb937b590098cfcf5e7a007ad81827774cc68dcce6ac31",
     "provian-backend/src/core/pvt/foundation-allocation.ts": "f2cb59e9bcfc78220ce57f12e81795d3e96d9287f0ebd480854604f3c82e5166",
     "provian-backend/src/core/pvt/genesis-activation-approval-binding.test.ts": "6049feef222407d1a5c95de02c7237101ae6dc147b92ae773121dadcb4cfe0d2",
@@ -709,8 +711,8 @@
     "provian-backend/src/core/pvt/pending-cache-backfill.ts": "5d18b29875dcf1e293bca1133d92229672e5ea4a509d7eaae78a5f95a8a380cb",
     "provian-backend/src/core/pvt/pending-cache-resolution.test.ts": "14b63e452ca236cf84a1486e5adf9dc087e8be976918eb62ff57d84e2c5f4831",
     "provian-backend/src/core/pvt/pending-cache-resolution.ts": "55a3fa5c4fea25f00fc04486d7f646106a0f26db48fffa94992768abc58cb88a",
-    "provian-backend/src/core/pvt/pending-evidence-resolver.test.ts": "1ce4c691455e000e443f4689bef5e2c9be59bc95980eba7ad25c4e5341fd2912",
-    "provian-backend/src/core/pvt/pending-evidence-resolver.ts": "de726e04044536d8d964f7b1f0f4d5473d180caf9fb732e662f5cbe121e33bf5",
+    "provian-backend/src/core/pvt/pending-evidence-resolver.test.ts": "4691cb4a9adba2528b235951086035236b0285bb9906587077901d95bbc703a8",
+    "provian-backend/src/core/pvt/pending-evidence-resolver.ts": "cee8bea48969b45ef098ea02543b534336b05479b7b95ef8ec19385b619a335d",
     "provian-backend/src/core/pvt/person-proven-watched.ts": "45116272d276ecf69c2990a914e1414f1ec8b38ac2f4f768d27a5d8fcd989572",
     "provian-backend/src/core/pvt/pkg-owner-resolver.test.ts": "63a8de2a6dc4e9b6f2e62b7ce9006b2bc9c82c1466c2ba29590e1f0eae3a8219",
     "provian-backend/src/core/pvt/pkg-owner-resolver.ts": "db6e491e0000f702e3de467d55838f256d0d16c3043345af0dd8db596206fd42",
@@ -1431,7 +1433,7 @@
     "src/core/wallet/SeedManager.ts": "e62208811afd4f8706dc56e228effd00b814f8d8f06aee167067fdc976b6650d",
     "src/core/wallet/TransactionService.estimateFee.test.ts": "a73800a99feecac9854187ef392f54dbb7e9f841e657ea37792936fd6e4de732",
     "src/core/wallet/TransactionService.ts": "691d03fd81eb3be6fec4b92fa1ebd49f406a8505c7519e8f4dfd06e66aa5b2ef",
-    "src/services/RelayAPIService.ts": "d556a0964aa88fc1f18e57acfacde8f7a55074f144d55cd0501ef0b68474b217",
+    "src/services/RelayAPIService.ts": "2ec69ef75a1e6649d7adece4725928ef8e1c1c2ff9d9ae513b7f78daae3899b7",
     "src/services/__tests__/RelayAPIService.recoursePrivate.test.ts": "39fa20e46326412277da2d86d1ec3d404f6c7093fb1b562c81b43e22bb9800a5"
   }
 }

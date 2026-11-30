@@ -19,6 +19,20 @@ import { makeCorroborationTargetDocs, makeMeterActKeyDoc } from '../../__test-he
 import type { BitbucketAppConfig } from './bitbucket-app-config';
 import { createServiceInstall, revokeOwnedServiceInstalls } from './service-installs';
 import { makeWitnessFakeDeps, type WitnessStagedAct } from './__test-helpers__/witness-fake-deps';
+import * as forgeConfirmation from './forge-commit-confirmation';
+
+// Every delivery now asks the provider whether its commit exists. These suites
+// cover the receiver's other invariants, so the provider confirms by default;
+// forge-commit-confirmation.test.ts drives every provider answer, with its RED
+// controls, through the real confirmation code.
+let confirmSpy: jest.SpiedFunction<typeof forgeConfirmation.confirmForgeCommits>;
+beforeEach(() => {
+  confirmSpy = jest.spyOn(forgeConfirmation, 'confirmForgeCommits')
+    .mockResolvedValue({ status: 'confirmed', optionalConfirmed: [] });
+});
+afterEach(() => {
+  confirmSpy.mockRestore();
+});
 
 /** A registration that proved control of the project by deploy key (what the registration route records). */
 const PROVEN = { method: 'deploy_key', key_fingerprint: 'SHA256:' + 'A'.repeat(43), verified_at: 1, project_path: 'workspace/repo' } as const;

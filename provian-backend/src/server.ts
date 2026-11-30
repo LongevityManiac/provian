@@ -2,6 +2,7 @@ import { pushLanguage, pushTokenHash } from './core/notifications/localization';
 import { createGitHubTaskRouter } from './routes/github-tasks';
 import { installRpcUsageMeter, rpcUsageMiddleware } from './core/onchain/rpc-usage-meter';
 import { redispatchGitHubWebhookInbox } from './core/witnesses/github-webhook-inbox';
+import { confirmHeldForgeCommit, readForgeCommitConfirmation } from './core/witnesses/forge-commit-confirmation';
 import { withJurisdictionRequest, evaluateMintCompliance } from './core/jurisdiction/mint-compliance';
 import { countryFromIp } from './core/jurisdiction/country';
 import { getJurisdictionPolicy } from './core/jurisdiction/jurisdiction-policy';
@@ -5135,6 +5136,12 @@ app.post('/v1/internal/scheduler/pending-evidence-resolve', async (req, res) => 
             }
           }
           return null;
+        },
+        // GitLab/Bitbucket commits mint only after the provider confirms the
+        // commit exists in the repository the held PE names.
+        forgeCommitConfirmer: {
+          read: (peId: string) => readForgeCommitConfirmation(db, peId),
+          confirm: (record) => confirmHeldForgeCommit(db, record),
         },
       },
       { nowMs: Date.now() },

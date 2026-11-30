@@ -21,11 +21,18 @@
  * GitHub App model verifies deliveries with the App-level secret that is
  * never distributed to repo owners.
  *
- * The Tier B line is unchanged: if you find yourself wanting to add a
- * READ-capable secret/token (access token, refresh token, API key for the
- * service), STOP — that would convert this from Tier A to Tier B
- * (stored-token polling), which is deferred and requires a separate
- * security review before any code is written.
+ * ONE read credential, for one purpose. A GitLab or Bitbucket push mints
+ * only after the relay confirms through the provider's API that the commits it
+ * names exist in the repository it names (core/witnesses/forge-commit-
+ * confirmation.ts). A public repository needs nothing for that. For a private
+ * one the owner may give the relay a READ-ONLY token, which is held here as
+ * `read_token_sealed`: AES-256-GCM ciphertext bound to the provider and the
+ * proven path, never returned by any route, never logged, replaceable and
+ * removable by the owner, and discarded when the install is revoked or changes
+ * owner. It is used for nothing but the commit-existence check: the relay never
+ * polls the service, never reads code, and never acts on the repository. Any
+ * other read-capable credential (refresh tokens, write scopes, polling) is out
+ * of bounds here.
  *
  * CONSUMED (A10, this docblock previously said "not mounted by any
  * route yet", which went stale when the receivers landed): the GitHub,
@@ -104,6 +111,21 @@ export interface ServiceInstallDocument {
    * until the project is registered again with proof.
    */
   control_proof?: ServiceInstallControlProof | null;
+  /**
+   * gitlab/bitbucket only: the owner's read-only token for a private
+   * repository, sealed (see forge-commit-confirmation.ts `sealForgeReadToken`).
+   * The relay uses it only to confirm that a delivered commit exists. Never
+   * returned, never logged. Null or absent when none was given.
+   */
+  read_token_sealed?: string | null;
+  /** Unix ms when the current read token was set. */
+  read_token_set_at?: number | null;
+  /**
+   * gitlab/bitbucket only: what the relay saw when it read the repository
+   * without credentials at registration. `private` (or `unknown`) means the
+   * owner should give the relay read access so pushes can be confirmed.
+   */
+  repo_visibility?: 'public' | 'private' | 'unknown' | null;
 }
 
 /** How and when a registrant proved control of a self-serve project. */
@@ -328,6 +350,9 @@ export async function createServiceInstall(
       && typeof existing.webhook_secret === 'string'
       && existing.webhook_secret.length > 0;
     const secretIssued = wantsSecret && !keepExistingSecret;
+    // A read token is the owner's: it survives only the same wallet
+    // re-registering an active install of the same project.
+    const keepReadToken = keepExistingSecret;
 
     const doc: ServiceInstallDocument = {
       user_id: params.user_id,
@@ -343,6 +368,7 @@ export async function createServiceInstall(
           // A registration without proof records none, and clears any earlier
           // one: the proof is of THIS registration, never inherited.
           control_proof: params.control_proof ?? null,
+          ...(keepReadToken ? {} : { read_token_sealed: null, read_token_set_at: null }),
         }
         : {}),
     };
@@ -426,6 +452,67 @@ export async function getOwnedServiceInstallsByInstallationId(
 }
 
 /**
+ * The caller's ACTIVE, PROVEN gitlab/bitbucket install for this id, or null.
+ * Owner-scoped like every other owner read: another wallet's row is never seen.
+ */
+export async function getOwnedActiveProvenInstall(
+  db: Firestore,
+  userId: string,
+  provider: ServiceInstallProvider,
+  installationId: string,
+): Promise<ServiceInstallDocument | null> {
+  if (!PER_INSTALL_SECRET_PROVIDERS.has(provider)) return null;
+  const owned = await getOwnedServiceInstallsByInstallationId(db, userId, provider, installationId);
+  for (const install of owned) {
+    if (install.revoked_at !== null || !installControlProven(install)) continue;
+    const proven = await getProvenServiceInstallByProjectPath(
+      db, provider, (install.control_proof as ServiceInstallControlProof).project_path,
+    );
+    if (proven !== null && proven.user_id === userId && proven.revoked_at === null
+      && proven.installation_id === installationId) {
+      return proven;
+    }
+  }
+  return null;
+}
+
+/** The fields of a proven install its owner may change after registration. */
+export interface ProvenInstallReadAccessPatch {
+  read_token_sealed?: string | null;
+  read_token_set_at?: number | null;
+  repo_visibility?: 'public' | 'private' | 'unknown' | null;
+}
+
+/**
+ * Update the read-access fields of a proven install, transactionally, only
+ * while it is still active and still this wallet's for this id. Returns false
+ * when it is not (revoked, re-pointed, or gone) and nothing was written.
+ */
+export async function updateProvenInstallReadAccess(
+  db: Firestore,
+  provider: ServiceInstallProvider,
+  projectPath: string,
+  expected: { userId: string; installationId: string },
+  patch: ProvenInstallReadAccessPatch,
+): Promise<boolean> {
+  if (!PER_INSTALL_SECRET_PROVIDERS.has(provider) || projectPath.length === 0) return false;
+  const ref = db.collection(COLLECTION).doc(provenPathDocIdFor(provider, projectPath));
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return false;
+    const row = snap.data() as ServiceInstallDocument;
+    if (row.provider !== provider || row.user_id !== expected.userId
+      || row.installation_id !== expected.installationId || row.revoked_at !== null
+      || !installControlProven(row)
+      || (row.control_proof as ServiceInstallControlProof).project_path !== projectPath) {
+      return false;
+    }
+    tx.update(ref, { ...patch });
+    return true;
+  });
+}
+
+/**
  * Revoke every ACTIVE install of the caller for (provider, installation_id),
  * wherever it is keyed. `found` says whether the caller owns any such install
  * (active or not); `revoked` counts the rows this call revoked.
@@ -449,7 +536,8 @@ export async function revokeOwnedServiceInstalls(
       const row = snap.data() as ServiceInstallDocument;
       if (row.user_id !== userId || row.provider !== provider || row.installation_id !== installationId) continue;
       if (row.revoked_at != null) continue;
-      await ref.update({ revoked_at: Date.now() });
+      // Revoking discards the read token with the install.
+      await ref.update({ revoked_at: Date.now(), read_token_sealed: null, read_token_set_at: null });
       revoked += 1;
     }
   }

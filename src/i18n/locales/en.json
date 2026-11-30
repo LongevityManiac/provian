@@ -1298,7 +1298,10 @@
         "pathPlaceholder": "my-group/my-project",
         "pathHelp": "The part of the project's address after gitlab.com/, for example my-group/my-project.",
         "invalidPath": "That doesn't look like a GitLab project path (group/project).",
-        "invalidId": "That doesn't look like a GitLab project ID (numbers only)."
+        "invalidId": "That doesn't look like a GitLab project ID (numbers only).",
+        "confirmNote": "A push or merge mints once GitLab confirms its commit is in this project. For a private project, give the relay read access below.",
+        "readTokenLabel": "Read-only access token",
+        "readTokenHelp": "In GitLab: Settings > Access tokens > Add new token, role Reporter, scope read_api. The relay uses it only to confirm commits, stores it encrypted, and never shows it again."
       },
       "bitbucket": {
         "explainer": "Register your Bitbucket repository so its webhook deliveries attribute to this wallet. You get a one-time secret to paste into the repository's webhook settings — Bitbucket then signs every delivery with it.",
@@ -1309,7 +1312,10 @@
         "pathPlaceholder": "my-workspace/my-repo",
         "pathHelp": "The part of the repository's address after bitbucket.org/, for example my-workspace/my-repo.",
         "invalidPath": "That doesn't look like a Bitbucket repository path (workspace/repo).",
-        "invalidId": "That doesn't look like a repository UUID (8-4-4-4-12 hex)."
+        "invalidId": "That doesn't look like a repository UUID (8-4-4-4-12 hex).",
+        "confirmNote": "A push or merge mints once Bitbucket confirms its commit is in this repository. For a private repository, give the relay read access below.",
+        "readTokenLabel": "Repository access token",
+        "readTokenHelp": "In Bitbucket: Repository settings > Access tokens > Create, scope repository:read. The relay uses it only to confirm commits, stores it encrypted, and never shows it again."
       },
       "contributors": {
         "openCta": "Contributors",
@@ -1344,6 +1350,17 @@
         "errorAlreadyMapped": "That git identity is already registered to a different wallet on this repository.",
         "errorGeneric": "Something went wrong. Please try again.",
         "mintNote": "Registering is attribution, not activity — it does not mint separately. Verified pushes mint PVT once at their best-supported value."
+      },
+      "readAccess": {
+        "needed": "Private: pushes record but don't mint until you give the relay read access.",
+        "given": "Read access given: pushes are confirmed and mint.",
+        "public": "Public: pushes are confirmed and mint.",
+        "addCta": "Give read access",
+        "saveCta": "Save token",
+        "remove": "Remove access",
+        "rejected": "That token can't read this project. Check its scope and that it belongs to this project, then try again.",
+        "invalid": "That doesn't look like a token.",
+        "afterRegister": "This project isn't public. Give the relay read access in the list below so its pushes can mint."
       }
     },
     "surfaces": {

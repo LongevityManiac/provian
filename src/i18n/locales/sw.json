@@ -1298,7 +1298,10 @@
         "pathPlaceholder": "my-group/my-project",
         "pathHelp": "Sehemu ya anwani ya mradi baada ya gitlab.com/, kwa mfano my-group/my-project.",
         "invalidPath": "Hiyo haionekani kama njia ya mradi wa GitLab (kikundi/mradi).",
-        "invalidId": "Hiyo haionekani kama ID ya mradi wa GitLab (nambari pekee)."
+        "invalidId": "Hiyo haionekani kama ID ya mradi wa GitLab (nambari pekee).",
+        "confirmNote": "Push au merge huchapishwa mara GitLab inapothibitisha kuwa commit yake iko kwenye mradi huu. Kwa mradi binafsi, ipe relay ruhusa ya kusoma hapa chini.",
+        "readTokenLabel": "Tokeni ya ufikiaji ya kusoma tu",
+        "readTokenHelp": "Kwenye GitLab: Settings > Access tokens > Add new token, jukumu Reporter, wigo read_api. Relay huitumia tu kuthibitisha commit, huihifadhi ikiwa imesimbwa, na haiionyeshi tena."
       },
       "bitbucket": {
         "explainer": "Sajili hazina yako ya Bitbucket ili uwasilishaji wa webhook yake uhusishwe na pochi hii. Unapata siri ya mara moja ya kubandika kwenye mipangilio ya webhook ya hazina; kisha Bitbucket hutia saini kila uwasilishaji kwa siri hiyo.",
@@ -1309,7 +1312,10 @@
         "pathPlaceholder": "my-workspace/my-repo",
         "pathHelp": "Sehemu ya anwani ya hazina baada ya bitbucket.org/, kwa mfano my-workspace/my-repo.",
         "invalidPath": "Hiyo haionekani kama njia ya hazina ya Bitbucket (workspace/repo).",
-        "invalidId": "Hiyo haionekani kama UUID ya hazina (heksi 8-4-4-4-12)."
+        "invalidId": "Hiyo haionekani kama UUID ya hazina (heksi 8-4-4-4-12).",
+        "confirmNote": "Push au merge huchapishwa mara Bitbucket inapothibitisha kuwa commit yake iko kwenye hazina hii. Kwa hazina binafsi, ipe relay ruhusa ya kusoma hapa chini.",
+        "readTokenLabel": "Tokeni ya ufikiaji wa hazina",
+        "readTokenHelp": "Kwenye Bitbucket: Repository settings > Access tokens > Create, wigo repository:read. Relay huitumia tu kuthibitisha commit, huihifadhi ikiwa imesimbwa, na haiionyeshi tena."
       },
       "contributors": {
         "openCta": "Wachangiaji",
@@ -1344,6 +1350,17 @@
         "errorAlreadyMapped": "Utambulisho huo wa git tayari umesajiliwa kwa pochi nyingine kwenye hazina hii.",
         "errorGeneric": "Hitilafu imetokea. Tafadhali jaribu tena.",
         "mintNote": "Usajili huonyesha mchango ni wa nani, si shughuli, na hauzalishi PVT kando. Push zilizothibitishwa huzalisha PVT mara moja kwa thamani yake inayoungwa mkono zaidi na ushahidi."
+      },
+      "readAccess": {
+        "needed": "Binafsi: push hurekodiwa lakini hazichapishwi hadi uipe relay ruhusa ya kusoma.",
+        "given": "Ruhusa ya kusoma imetolewa: push huthibitishwa na kuchapishwa.",
+        "public": "Wazi: push huthibitishwa na kuchapishwa.",
+        "addCta": "Toa ruhusa ya kusoma",
+        "saveCta": "Hifadhi tokeni",
+        "remove": "Ondoa ruhusa",
+        "rejected": "Tokeni hiyo haiwezi kusoma mradi huu. Angalia wigo wake na kwamba ni ya mradi huu, kisha ujaribu tena.",
+        "invalid": "Hiyo haionekani kuwa tokeni.",
+        "afterRegister": "Mradi huu si wazi. Ipe relay ruhusa ya kusoma kwenye orodha hapa chini ili push zake ziweze kuchapishwa."
       }
     },
     "surfaces": {

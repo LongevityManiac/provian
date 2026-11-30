@@ -29,6 +29,19 @@
  *   7. Synthesize-or-drop (200 no-op on insufficient payload).
  *   8. PE submission via generatePE.
  *   9. Cross-witness corroboration via emitBackendCorroboration.
+ *
+ * **Provider confirmation.** The per-install secret is held by the registrant,
+ * so a delivery is the registrant's own claim. Before submitting, the relay asks
+ * gitlab.com whether the commit the PE names exists in the registered project
+ * (forge-commit-confirmation.ts). Confirmed: the PE mints as before. Not
+ * confirmed (private project without read access, an outage, or a commit GitLab
+ * does not have): the PE records and is held at `pending_evidence`; the
+ * pending-evidence resolver asks again hourly and releases the sealed value only
+ * on a successful confirmation. Corroboration of other PEs is emitted only for a
+ * confirmed commit, and the parent-commit origin is kept only when GitLab
+ * confirms that commit too. A second delivery that would record a PE for the
+ * same event and commit of the same project (a replay under a fresh delivery
+ * id) is acknowledged and records nothing.
  */
 
 import { Timestamp } from 'firebase-admin/firestore';
@@ -39,6 +52,7 @@ import { generatePE } from '../agent-bank/pe-utils';
 import type { InputOrigin } from '../provenance/input-origins';
 import { resolvableOrigin, forgeWebhookWitness, mergeInputOrigins } from '../provenance/origin-capture';
 import { emitBackendCorroboration } from '../corroboration/CorroborationManager';
+import * as forgeConfirmation from './forge-commit-confirmation';
 import {
   getProvenServiceInstallByProjectPath,
   getServiceInstallByInstallationId,
@@ -124,6 +138,8 @@ export interface SynthesizedEvent {
   /** Prompt 2: resolvable origins (repo, parent commit) witnessed by the
    * HMAC-verified webhook (forge_webhook). Folded into the PE by generatePE. */
   input_origins?: InputOrigin[];
+  /** The parent commit the delivery names (a push's `before`), when it names one. */
+  parentSha?: string;
 }
 
 export function synthesizeFromGitLabPayload(
@@ -190,6 +206,9 @@ function synthesizePush(payload: Record<string, unknown>): SynthesizedEvent | nu
     description,
     commitSha: after,
     input_origins,
+    ...(before && /^[0-9a-f]{7,64}$/i.test(before) && !/^0+$/.test(before)
+      ? { parentSha: before.toLowerCase() }
+      : {}),
     metadata: {
       commit_sha: after,
       repo: project.fullName,
@@ -264,6 +283,34 @@ export async function checkAndMarkDelivery(
       // Firestore TTL deletes only on a Timestamp field: the numeric `expires_at` above never
       // expired (its policy matched a number). `expire_at` is what the TTL policy targets.
       expire_at: Timestamp.fromMillis(now + DELIVERY_DEDUP_TTL_MS),
+    });
+    return false;
+  });
+}
+
+/**
+ * Event-level dedup: one record per (project, event, commit). The delivery id
+ * is not covered by the secret, so a captured delivery could be replayed under
+ * a fresh id; this makes the replay a no-op whatever id it carries. Kept
+ * without expiry, like the commit itself.
+ */
+export async function checkAndMarkCommitEvent(
+  deps: { db: AgentBankDeps['db'] },
+  key: { provider: 'gitlab'; installationId: string; eventType: string; commitSha: string },
+): Promise<boolean> {
+  const digest = crypto.createHash('sha256')
+    .update(`${key.provider}\0${key.installationId}\0${key.eventType}\0${key.commitSha.toLowerCase()}`, 'utf8')
+    .digest('hex');
+  const ref = deps.db.collection(DELIVERIES_COLLECTION).doc(`${key.provider}_event_${digest}`);
+  return await deps.db.runTransaction(async (tx: any) => {
+    const snap = await tx.get(ref);
+    if (snap.exists) return true;
+    tx.set(ref, {
+      provider: key.provider,
+      kind: 'commit_event',
+      installation_id: key.installationId,
+      event_type: key.eventType,
+      processed_at: Date.now(),
     });
     return false;
   });
@@ -404,14 +451,14 @@ export async function handleGitLabWebhook(
     return { status: 200, body: { dropped: true, reason: 'unsynthesizable_or_unsupported_event' } };
   }
 
-  // (8) Submit the PE through the standard server-side path. attestation tier
-  // is software (no device key on this path). service:* is external_proof_priced;
-  // prices this software-tier witness at the family's 0.8x
-  // software discount — 3.0x weight x 0.8x = 2.4x, eligible — priced down by novelty
-  // decay, with chain-verified corroboration lifting to the flat 1.0x. Cross-witness
-  // mint-once dedup still runs inside recordPEAccrual off metadata.commit_sha (see
-  // commit-mint-claim.ts): if the local observer already recorded this commit,
-  // this PE records as 'corroborated_duplicate'.
+  // (8) Attribution. The PE is submitted through the standard server-side path;
+  // attestation tier is software (no device key on this path). service:* is
+  // external_proof_priced: a confirmed software-tier witness prices at the
+  // family's 0.8x software discount — 3.0x weight x 0.8x = 2.4x — priced down by
+  // novelty decay, with chain-verified corroboration lifting to the flat 1.0x.
+  // Cross-witness mint-once dedup still runs inside recordPEAccrual off
+  // metadata.commit_sha (see commit-mint-claim.ts): if the local observer
+  // already recorded this commit, this PE records as 'corroborated_duplicate'.
   const attribution = await resolveAgentAuthorAttribution(deps.db, {
     provider: PROVIDER,
     // The forge-account scope of a self-serve install is its proven path
@@ -427,13 +474,57 @@ export async function handleGitLabWebhook(
   const targetWalletId = attribution?.agentWalletId ?? install.user_id;
   const targetAgentId = attribution?.agentId ?? targetWalletId;
 
+  // (8b) Replay guard: a delivery that records a PE records it once per event
+  // and commit of this project, whatever delivery id it arrives under (the id
+  // is not covered by the secret, and the attribution fields are the sender's).
+  if (attribution) {
+    const commitEventSeen = await checkAndMarkCommitEvent(deps, {
+      provider: PROVIDER,
+      installationId: project.id,
+      eventType: input.eventType,
+      commitSha: synthesized.commitSha,
+    });
+    if (commitEventSeen) {
+      return { status: 200, body: { idempotent: true, reason: 'commit_event_already_recorded' } };
+    }
+  }
+
+  // The prior PEs this delivery could corroborate. F25 (S2 2026-09-10): scoped
+  // to the owner this delivery attributes the commit to, compared in the
+  // AGENT-ID namespace: match.userId is the target PE's stored user_id
+  // (= agent_id), so the attributed owner is targetAgentId (= attribution.agentId
+  // when mapped, else install.user_id), NOT targetWalletId — comparing the wallet
+  // doc id would over-suppress every mapped agent's own corroboration (Sec.
+  // Invariant #8). Forge + device witness must name the same owner, else any
+  // installer could lift a foreign PE by re-pushing its commit SHA.
+  const corroborationTargets = (await findPEsByCommitSha(deps.db, synthesized.commitSha, PROVIDER))
+    .filter((match) => !!match.hash && match.userId === targetAgentId);
+
+  // (8c) Provider confirmation: does GitLab have this commit in this project?
+  // The project id and proven path are the registration's, checked above.
+  // Asked only when something depends on the answer (a PE to record, or a PE
+  // to corroborate).
+  const confirmation = attribution !== null || corroborationTargets.length > 0
+    ? await forgeConfirmation.confirmForgeCommits(
+      { provider: PROVIDER, installationId: project.id, projectPath: deliveredPath as string },
+      { required: [synthesized.commitSha], optional: synthesized.parentSha ? [synthesized.parentSha] : [] },
+      forgeConfirmation.installReadToken(install),
+    )
+    : null;
+  const confirmed = confirmation !== null && confirmation.status === 'confirmed';
+  // The parent-commit origin stays only when GitLab confirmed that commit too.
+  const confirmedOrigins = (synthesized.input_origins ?? []).filter((origin) =>
+    !origin.origin_identifier.startsWith('commit:')
+    || (confirmation !== null && confirmation.status === 'confirmed'
+      && confirmation.optionalConfirmed.includes(origin.origin_identifier.slice('commit:'.length))));
+
   // Prompt 2 — order-independence (device-first): union any prior same-commit
   // device origins into this forge PE's canonical origins. Forge-first is unioned
   // at corroboration time (commit-takeover.ts). Best-effort, never blocks.
-  let glUnionedOrigins = synthesized.input_origins;
+  let glUnionedOrigins = confirmedOrigins;
   try {
     const prior = await findCommitOriginsBySha(deps.db, synthesized.commitSha);
-    if (prior.length > 0) glUnionedOrigins = mergeInputOrigins(synthesized.input_origins, prior);
+    if (prior.length > 0) glUnionedOrigins = mergeInputOrigins(confirmedOrigins, prior);
   } catch (err) {
     console.warn('[gitlab-webhook] prior-commit origin union failed (non-blocking):', err);
   }
@@ -446,15 +537,17 @@ export async function handleGitLabWebhook(
     // Prompt 2: resolvable origins (repo, parent commit) the webhook witnessed,
     // unioned with any prior same-commit device origins (device-first order).
     input_origins: glUnionedOrigins,
-    // A per-install secret authenticates this delivery, but its holder can name
-    // an arbitrary repo or commit. It does not independently witness origins.
-    // The GitHub App's app-wide secret and chain watchers provide that stronger
-    // origin evidence. A valid named webhook event still prices at the family's
-    // software discount (2.4x), with independent corroboration lifting to 3.0x.
+    // A per-install secret authenticates this delivery, but its holder could
+    // name any repo or commit, so the secret alone witnesses nothing. GitLab's
+    // own confirmation that the commit exists in this project is what stamps
+    // the evidence verified. Without it the PE seals `pending_evidence` bound to
+    // this commit, and mints only when the resolver confirms it.
     durableViaOrdinaryIntake: true,
+    ...(confirmed ? {} : { observedCanonicalEventId: synthesized.commitSha }),
     metadata: {
       ...synthesized.metadata,
-      verified: true,
+      verified: confirmed,
+      provider_confirmation: confirmed ? 'confirmed' : 'pending',
       delivery_id: input.deliveryId,
       installation_id: project.id,
       witness: 'gitlab_webhook',
@@ -462,31 +555,42 @@ export async function handleGitLabWebhook(
     },
   }) : {};
 
+  // A held PE records what to ask GitLab later: its project and commit.
+  if (peId && !confirmed) {
+    try {
+      await forgeConfirmation.recordForgeCommitConfirmation(deps.db, {
+        schema_version: 'forge-commit-confirmation/v1',
+        pe_id: peId,
+        action_type: synthesized.actionType,
+        provider: PROVIDER,
+        installation_id: project.id,
+        project_path: deliveredPath as string,
+        commit_sha: synthesized.commitSha,
+        install_user_id: install.user_id,
+        economic_actor_id: targetAgentId,
+        held_reason: confirmation?.status ?? 'not_asked',
+        created_at_ms: Date.now(),
+      });
+    } catch (err) {
+      // Fail closed: without its record the held PE is never confirmed, so it never mints.
+      console.error('[GitLabWebhook] confirmation record write failed', {
+        pe_id: peId,
+        error: err instanceof Error ? err.message : 'unknown',
+      });
+    }
+  }
+
   // (9) Bidirectional cross-witness corroboration via CorroborationManager.
   // corroboratingParty is the system actor 'gitlab_app' (distinct from the
   // user's wallet id, so the self-corroboration guard does not reject it).
-  if (synthesized.commitSha) {
-    // findPEsByCommitSha reads provenance_envelopes (the only collection with
-    // both metadata.commit_sha AND the canonical hash) and returns the hash +
-    // chain owner; CorroborationManager validates against pe_history.peHash and
-    // writes the status back there. (No second read needed.)
-    const matches = await findPEsByCommitSha(deps.db, synthesized.commitSha, PROVIDER);
-    for (const match of matches) {
+  // Only a commit GitLab confirmed corroborates anything: an unconfirmed one is
+  // unverifiable evidence, which is refused rather than sent.
+  if (confirmed) {
+    for (const match of corroborationTargets) {
       if (match.envelopeId === peId) continue;
-      if (!match.hash) continue;
-      // F25 (S2 2026-09-10): scope corroboration to the owner this delivery
-      // attributes the commit to. Compare in the AGENT-ID namespace: match.userId
-      // is the target PE's stored user_id (= agent_id; generatePE sets user_id =
-      // agentId, and the minted PE here uses agentId = targetAgentId), so the
-      // attributed owner is targetAgentId (= attribution.agentId when mapped, else
-      // install.user_id), NOT targetWalletId (the wallets doc id) — comparing the
-      // wallet doc id would over-suppress every mapped agent's own corroboration
-      // (Sec. Invariant #8). Forge + device witness must name the same owner, else
-      // any installer could lift a foreign PE by re-pushing its commit SHA.
-      if (match.userId !== targetAgentId) continue;
       await emitBackendCorroboration(deps, {
         targetPeId: match.envelopeId,
-        targetPeHash: match.hash,
+        targetPeHash: match.hash as string,
         signalType: 'gitlab_webhook_attestation',
         corroboratingParty: 'gitlab_app',
         evidence: `delivery=${input.deliveryId},commit=${synthesized.commitSha}`,
@@ -499,5 +603,8 @@ export async function handleGitLabWebhook(
   }
 
   if (!peId) return { status: 200, body: { dropped: true, reason: 'unmapped_author' } };
-  return { status: 200, body: { pe_id: peId, pe_hash: peHash } };
+  return {
+    status: 200,
+    body: { pe_id: peId, pe_hash: peHash, provider_confirmation: confirmed ? 'confirmed' : 'pending' },
+  };
 }

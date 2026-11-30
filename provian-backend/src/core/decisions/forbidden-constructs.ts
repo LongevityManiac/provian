@@ -1735,7 +1735,18 @@ export const HELD_ROW_SWEEP_OWN_COLLECTIONS: Readonly<Record<string, readonly st
  * disposition and stays under FC-013.
  */
 export const SANCTIONED_PENDING_EVIDENCE_PROMOTERS: ReadonlySet<string> =
-  Object.freeze(new Set<string>(['src/core/pvt/completion-promotion.ts']));
+  Object.freeze(new Set<string>([
+    'src/core/pvt/completion-promotion.ts',
+    // A SECOND NAME, BY RULING (provider-confirmed forge commits). A GitLab or
+    // Bitbucket push or merge mints only after the provider's own API confirms
+    // the commit exists in the repository the PE names. The bound verifier is
+    // the resolver's forge arm: it binds the held PE's confirmation record to
+    // the row's actor, type and sealed canonical commit, asks the provider, and
+    // only on a confirmation does `forge-commit-promotion.ts` flip the row, in
+    // one transaction that re-checks the hold and holds the row's own `commit`
+    // mint-once slot. The sweep itself still writes no disposition (FC-013).
+    'src/core/pvt/forge-commit-promotion.ts',
+  ]));
 
 /**
  * Files that write the held literal WITHOUT selecting on it, each with the

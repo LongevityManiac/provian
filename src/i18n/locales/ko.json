@@ -1299,7 +1299,10 @@
         "pathPlaceholder": "my-group/my-project",
         "pathHelp": "프로젝트 주소에서 gitlab.com/ 뒤의 부분입니다(예: my-group/my-project).",
         "invalidPath": "GitLab 프로젝트 경로(group/project) 형식이 아닌 것 같습니다.",
-        "invalidId": "GitLab 프로젝트 ID 형식이 아닌 것 같습니다(숫자만 가능)."
+        "invalidId": "GitLab 프로젝트 ID 형식이 아닌 것 같습니다(숫자만 가능).",
+        "confirmNote": "푸시나 머지는 GitLab이 그 커밋이 이 프로젝트에 있음을 확인하면 발행됩니다. 비공개 프로젝트라면 아래에서 릴레이에 읽기 권한을 주세요.",
+        "readTokenLabel": "읽기 전용 액세스 토큰",
+        "readTokenHelp": "GitLab에서: Settings > Access tokens > Add new token, 역할 Reporter, 범위 read_api. 릴레이는 이 토큰을 커밋 확인에만 사용하고, 암호화해 저장하며, 다시는 보여주지 않습니다."
       },
       "bitbucket": {
         "explainer": "Bitbucket 저장소를 등록해 그 웹훅 전달이 이 지갑에 귀속되게 하세요. 저장소의 웹훅 설정에 붙여 넣을 일회용 시크릿을 받게 되며, 이후 Bitbucket이 모든 전달에 이 시크릿으로 서명합니다.",
@@ -1310,7 +1313,10 @@
         "pathPlaceholder": "my-workspace/my-repo",
         "pathHelp": "저장소 주소에서 bitbucket.org/ 뒤의 부분입니다(예: my-workspace/my-repo).",
         "invalidPath": "Bitbucket 저장소 경로(workspace/repo) 형식이 아닌 것 같습니다.",
-        "invalidId": "저장소 UUID 형식이 아닌 것 같습니다(16진수 8-4-4-4-12)."
+        "invalidId": "저장소 UUID 형식이 아닌 것 같습니다(16진수 8-4-4-4-12).",
+        "confirmNote": "푸시나 머지는 Bitbucket이 그 커밋이 이 저장소에 있음을 확인하면 발행됩니다. 비공개 저장소라면 아래에서 릴레이에 읽기 권한을 주세요.",
+        "readTokenLabel": "저장소 액세스 토큰",
+        "readTokenHelp": "Bitbucket에서: Repository settings > Access tokens > Create, 범위 repository:read. 릴레이는 이 토큰을 커밋 확인에만 사용하고, 암호화해 저장하며, 다시는 보여주지 않습니다."
       },
       "contributors": {
         "openCta": "기여자",
@@ -1345,6 +1351,17 @@
         "errorAlreadyMapped": "이 저장소에서 해당 git 신원은 이미 다른 지갑에 등록되어 있습니다.",
         "errorGeneric": "문제가 발생했습니다. 다시 시도하세요.",
         "mintNote": "등록은 기여의 귀속을 정하는 것이며 활동이 아니므로 별도로 발행하지 않습니다. 검증된 푸시는 증거로 가장 잘 뒷받침되는 가치에 따라 PVT를 한 번 발행합니다."
+      },
+      "readAccess": {
+        "needed": "비공개: 릴레이에 읽기 권한을 주기 전까지 푸시는 기록되지만 발행되지 않습니다.",
+        "given": "읽기 권한 부여됨: 푸시가 확인되어 발행됩니다.",
+        "public": "공개: 푸시가 확인되어 발행됩니다.",
+        "addCta": "읽기 권한 주기",
+        "saveCta": "토큰 저장",
+        "remove": "권한 삭제",
+        "rejected": "이 토큰으로는 이 프로젝트를 읽을 수 없습니다. 범위와 이 프로젝트의 토큰인지 확인한 뒤 다시 시도하세요.",
+        "invalid": "토큰 형식이 아닌 것 같습니다.",
+        "afterRegister": "이 프로젝트는 공개되어 있지 않습니다. 푸시가 발행될 수 있도록 아래 목록에서 릴레이에 읽기 권한을 주세요."
       }
     },
     "surfaces": {

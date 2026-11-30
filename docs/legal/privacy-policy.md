@@ -1,6 +1,6 @@
 # Provian Privacy Policy
 
-**Last Updated: November 26, 2026**
+**Last Updated: November 30, 2026**
 
 Provian Technologies LLC ("Provian," "Company," "we," "us," or "our") is committed to protecting your privacy. This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you use the Provian mobile application and related services (the "Service").
 
@@ -209,7 +209,7 @@ Chat capture has its own on-device consent toggle and can be declined or left of
 
 ### 4.13 Code Witness Data
 
-If you connect a GitHub, GitLab, or Bitbucket account as a code witness, we process the installation or connection identifier, the authorized forge account mapping, and signed event metadata needed to generate and corroborate proofs. The relay verifies the forge signature against the original event before protecting retained private repository, branch and other private identifiers under its existing secret. Retained records and storage aliases protect private commitments from recovery by guessing; the owner’s own copy or owner-encrypted delivery can keep the clear identifier. Public chain events and deliberately public identifiers remain public. Provian does not receive repository contents or any forge credential.
+If you connect a GitHub, GitLab, or Bitbucket account as a code witness, we process the installation or connection identifier, the authorized forge account mapping, and signed event metadata needed to generate and corroborate proofs. The relay verifies the forge signature against the original event before protecting retained private repository, branch and other private identifiers under its existing secret. Retained records and storage aliases protect private commitments from recovery by guessing; the owner’s own copy or owner-encrypted delivery can keep the clear identifier. Public chain events and deliberately public identifiers remain public. Provian does not receive repository contents. A GitLab or Bitbucket push earns only after Provian confirms, through that provider's API, that the commit exists in the connected repository. For a private repository you may give Provian a read-only access token for that check. Provian stores it encrypted, uses it only to confirm that commits exist, never shows it again, and deletes it when you remove it or disconnect the repository. Provian receives no other forge credential.
 
 Backups age out under their retention policies.
 

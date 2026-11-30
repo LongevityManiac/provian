@@ -1,7 +1,7 @@
 {
   "sourceVersions": {
     "terms": "sha256:414a1ab7bfc315c327193b5c61df6391220a896d599db99727c63ab8daa98ad0",
-    "privacy": "sha256:dd02cd7a6025336df6d40971b15d96eca6f01519ab2f0cf9f07b038e11bbc7aa"
+    "privacy": "sha256:a614cd23c0eb2d3d3e2e8306b24df492ce54da97542a4a0754a09b928756b7c1"
   },
   "text": {
     "terms.title": "Ketentuan Layanan Provian",
@@ -361,7 +361,7 @@
     "terms.blocks.223.text": "26. Informasi Kontak",
     "terms.blocks.224.spans": "Provian Technologies LLC Email: hello@provian.ai",
     "privacy.title": "Kebijakan Privasi Provian",
-    "privacy.lastUpdated": "26 November 2026",
+    "privacy.lastUpdated": "30 November 2026",
     "privacy.footer": "Kebijakan Privasi ini berlaku mulai 16 Juli 2026.",
     "privacy.blocks.0.spans": "Provian Technologies LLC (\"Provian,\" \"Perusahaan,\" atau \"kami\") berkomitmen untuk melindungi privasi Anda. Kebijakan Privasi ini menjelaskan bagaimana kami mengumpulkan, menggunakan, mengungkapkan, dan melindungi informasi Anda saat Anda menggunakan aplikasi seluler Provian dan layanan terkait (\"Layanan\").",
     "privacy.blocks.1.spans": "Harap baca Kebijakan Privasi ini dengan saksama. Dengan menggunakan Layanan ini, Anda menyetujui praktik-praktik yang dijelaskan di dalamnya.",
@@ -497,7 +497,7 @@
     "privacy.blocks.68.spans": "Aplikasi seluler tidak memantau aplikasi AI yang Anda gunakan di luar tab Chat.",
     "privacy.blocks.69.spans": "Fitur perekaman obrolan memiliki tombol persetujuan tersendiri pada perangkat dan dapat ditolak atau dibiarkan nonaktif. Teks pesan dikirimkan ke penyedia AI pilihan Anda dan tidak pernah dikirim ke Provian. Setiap aktivitas kerja menghasilkan satu mint (pencatatan aset digital) pada nilai terbaik yang didukung. PE membuktikan aktivitas tersebut; Layanan ini tidak menjamin jumlah, jadwal, ataupun nilai tertentu.",
     "privacy.blocks.70.text": "4.13 Data Saksi Kode",
-    "privacy.blocks.71.spans": "Jika Anda menghubungkan akun GitHub, GitLab, atau Bitbucket sebagai saksi kode (code witness), kami memproses pengenal instalasi atau koneksi, pemetaan akun forge yang diotorisasi, serta metadata peristiwa yang telah ditandatangani yang diperlukan untuk menghasilkan dan menguatkan bukti. Relay memverifikasi tanda tangan forge terhadap peristiwa asli sebelum melindungi informasi privat—seperti repositori privat, branch, dan pengenal privat lainnya—yang disimpan dengan menggunakan secret yang ada. Catatan yang disimpan dan alias penyimpanan melindungi commit privat agar tidak dapat dipulihkan melalui metode tebakan; pengenal dalam bentuk asli (clear identifier) tetap dapat dipertahankan melalui salinan milik pemilik atau pengiriman yang dienkripsi oleh pemilik. Peristiwa chain publik dan pengenal yang sengaja dibuat publik akan tetap bersifat publik. Provian tidak menerima konten repositori ataupun kredensial forge apa pun.",
+    "privacy.blocks.71.spans": "Jika Anda menghubungkan akun GitHub, GitLab, atau Bitbucket sebagai saksi kode (code witness), kami memproses pengenal instalasi atau koneksi, pemetaan akun forge yang diotorisasi, serta metadata peristiwa yang telah ditandatangani yang diperlukan untuk menghasilkan dan menguatkan bukti. Relay memverifikasi tanda tangan forge terhadap peristiwa asli sebelum melindungi informasi privat—seperti repositori privat, branch, dan pengenal privat lainnya—yang disimpan dengan menggunakan secret yang ada. Catatan yang disimpan dan alias penyimpanan melindungi commit privat agar tidak dapat dipulihkan melalui metode tebakan; pengenal dalam bentuk asli (clear identifier) tetap dapat dipertahankan melalui salinan milik pemilik atau pengiriman yang dienkripsi oleh pemilik. Peristiwa chain publik dan pengenal yang sengaja dibuat publik akan tetap bersifat publik. Provian tidak menerima konten repositori. Push GitLab atau Bitbucket baru menghasilkan setelah Provian memastikan, melalui API penyedia tersebut, bahwa commit-nya ada di repositori yang terhubung. Untuk repositori privat, Anda dapat memberi Provian token akses hanya-baca untuk pemeriksaan itu. Provian menyimpannya terenkripsi, hanya memakainya untuk memastikan commit ada, tidak pernah menampilkannya lagi, dan menghapusnya saat Anda mencabutnya atau memutus repositori. Provian tidak menerima kredensial forge lain apa pun.",
     "privacy.blocks.72.spans": "Cadangan akan kedaluwarsa berdasarkan kebijakan retensinya.",
     "privacy.blocks.73.text": "4.14 Aktivitas Blockchain Publik",
     "privacy.blocks.74.spans": "Untuk memantau aktivitas on-chain, Provian membaca data publik blockchain Base bagi setiap dompet Provian dan setiap dompet yang telah Anda verifikasi, yang mencakup transfer token, swap, dan transaksi ETH—termasuk ETH yang dikirimkan kepada Anda oleh smart wallet atau kontrak lainnya. Kami mengambil data ini melalui penyedia node blockchain pihak ketiga dan mengaitkan informasi yang ditemukan dengan dompet Anda dalam catatan kami. Data itu sendiri bersifat publik, sedangkan kaitan data tersebut merupakan milik kami dan dikelola berdasarkan kebijakan ini.",

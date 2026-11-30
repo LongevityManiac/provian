@@ -12,10 +12,16 @@
  * project id / repo UUID and the relay returns the PUBLIC half of a deploy
  * key it generated; the user adds it to the project as a read-only deploy
  * key (which needs Maintainer / repository admin), enters the project's
- * path, and the relay reads the project with that key. No forge credential
- * is ever entered here or sent to the relay. On success the relay links it to this wallet and returns a ONE-TIME
+ * path, and the relay reads the project with that key. Registration takes no
+ * forge credential. On success the relay links it to this wallet and returns a ONE-TIME
  * per-install webhook secret (B2) that must be surfaced immediately -
  * it is never shown again. Rotation is revoke + re-register.
+ * - Provider confirmation: a GitLab/Bitbucket push mints only after the
+ * provider confirms its commit exists in the project. A public project needs
+ * nothing; for a private one the owner gives the relay a READ-ONLY token here
+ * (a secure field, kept only in this screen's state until it is sent, then
+ * cleared). The relay checks it with the provider, stores it encrypted, and
+ * never returns it; the owner can replace or remove it.
  *
  * All relay calls ride the app's request-bound wallet auth
  * (RelayAPIService.makeAuthenticatedRequest) via the /v1/witnesses wallet
@@ -119,6 +125,13 @@ export default function ForgeConnectScreen({
             if (issued) setAlreadyIssued({ installationId: issued.installationId, setup: issued.setup });
         },
     });
+
+    // ── Read access (private GitLab / Bitbucket repositories) ────────
+    const [needsReadAccessAfterRegister, setNeedsReadAccessAfterRegister] = useState(false);
+    const [readAccessFor, setReadAccessFor] = useState<string | null>(null);
+    const [readTokenInput, setReadTokenInput] = useState('');
+    const [readTokenError, setReadTokenError] = useState<string | null>(null);
+    const [readTokenSaving, setReadTokenSaving] = useState(false);
 
     const loadInstalls = useCallback(async () => {
         const all = await RelayAPIService.listForgeInstalls();
@@ -255,6 +268,7 @@ export default function ForgeConnectScreen({
             }
             return;
         }
+        setNeedsReadAccessAfterRegister(result.readAccessRequired);
         if (result.webhookSecret) {
             // One-time disclosure: this is the only moment the secret exists
             // outside the relay. It stays on screen until the user leaves or it times out.
@@ -316,6 +330,44 @@ export default function ForgeConnectScreen({
         [provider, loadInstalls, t, dropSecret],
     );
 
+    /** Send the owner's read token; the field is cleared whatever the answer. */
+    const handleSaveReadToken = useCallback(async (installationId: string) => {
+        if (provider === 'github') return;
+        const token = readTokenInput.trim();
+        if (!/^[\x21-\x7e]{8,512}$/.test(token)) {
+            setReadTokenError(t('earn.forge.readAccess.invalid'));
+            return;
+        }
+        setReadTokenError(null);
+        setReadTokenSaving(true);
+        const result = await RelayAPIService.setForgeReadToken(provider, installationId, token);
+        setReadTokenSaving(false);
+        setReadTokenInput('');
+        if (!result.ok) {
+            setReadTokenError(
+                result.code === 'read_token_rejected'
+                    ? t('earn.forge.readAccess.rejected')
+                    : result.code === 'invalid_read_token'
+                        ? t('earn.forge.readAccess.invalid')
+                        : t('earn.forge.genericError'),
+            );
+            return;
+        }
+        setReadAccessFor(null);
+        setNeedsReadAccessAfterRegister(false);
+        loadInstalls();
+    }, [provider, readTokenInput, loadInstalls, t]);
+
+    const handleRemoveReadToken = useCallback(async (installationId: string) => {
+        if (provider === 'github') return;
+        const result = await RelayAPIService.removeForgeReadToken(provider, installationId);
+        if (!result.ok) {
+            Alert.alert(t('common.error'), t('earn.forge.genericError'));
+            return;
+        }
+        loadInstalls();
+    }, [provider, loadInstalls, t]);
+
     const activeInstalls = (installs ?? []).filter((i) => i.revoked_at === null);
     const revokedInstalls = (installs ?? []).filter((i) => i.revoked_at !== null);
 
@@ -349,6 +401,9 @@ export default function ForgeConnectScreen({
                     />
                 </View>
                 <Text style={styles.explainer}>{t(`earn.forge.${provider}.explainer`)}</Text>
+                {provider !== 'github' && (
+                    <Text style={styles.explainer}>{t(`earn.forge.${provider}.confirmNote`)}</Text>
+                )}
 
                 {provider === 'github' ? (
                     <>
@@ -490,6 +545,9 @@ export default function ForgeConnectScreen({
                                 <Text style={styles.setupTitle}>{t('earn.forge.setupTitle')}</Text>
                                 <Text style={styles.setupText}>{issuedSecret.setup}</Text>
                                 <Text style={styles.inputHelp}>{t('earn.forge.removeKeyAfter')}</Text>
+                                {needsReadAccessAfterRegister && (
+                                    <Text style={styles.inputError}>{t('earn.forge.readAccess.afterRegister')}</Text>
+                                )}
                             </View>
                         )}
 
@@ -527,6 +585,15 @@ export default function ForgeConnectScreen({
                                         {install.control_proven === false && (
                                             <Text style={styles.inputError}>{t('earn.forge.needsProof')}</Text>
                                         )}
+                                        {provider !== 'github' && install.control_proven !== false && (
+                                            install.read_token_set === true ? (
+                                                <Text style={styles.installMeta}>{t('earn.forge.readAccess.given')}</Text>
+                                            ) : install.read_access_required === true ? (
+                                                <Text style={styles.inputError}>{t('earn.forge.readAccess.needed')}</Text>
+                                            ) : install.repo_visibility === 'public' ? (
+                                                <Text style={styles.installMeta}>{t('earn.forge.readAccess.public')}</Text>
+                                            ) : null
+                                        )}
                                     </View>
                                     <ActionTouchable
                                         onPress={() => handleRevoke(install.installation_id)}
@@ -536,6 +603,66 @@ export default function ForgeConnectScreen({
                                         <Text style={styles.revokeBtnText}>{t('earn.forge.revoke')}</Text>
                                     </ActionTouchable>
                                 </View>
+                                {provider !== 'github' && install.control_proven !== false
+                                    && (install.read_token_set === true || install.read_access_required === true) && (
+                                    readAccessFor === install.installation_id ? (
+                                        <View style={styles.formCard}>
+                                            <Text style={styles.inputLabel}>{t(`earn.forge.${provider}.readTokenLabel`)}</Text>
+                                            <TextInput
+                                                style={styles.input}
+                                                value={readTokenInput}
+                                                onChangeText={(v) => {
+                                                    setReadTokenInput(v);
+                                                    setReadTokenError(null);
+                                                }}
+                                                secureTextEntry
+                                                autoCapitalize="none"
+                                                autoCorrect={false}
+                                                textContentType="none"
+                                                importantForAutofill="no"
+                                            />
+                                            <Text style={styles.inputHelp}>{t(`earn.forge.${provider}.readTokenHelp`)}</Text>
+                                            {readTokenError && <Text style={styles.inputError}>{readTokenError}</Text>}
+                                            <ActionTouchable
+                                                style={[styles.ctaBtn, readTokenSaving && styles.ctaBtnDisabled]}
+                                                onPress={() => handleSaveReadToken(install.installation_id)}
+                                                disabled={readTokenSaving}
+                                                activeOpacity={0.85}
+                                            >
+                                                <LinearGradient colors={GRADIENTS.primary} style={styles.ctaGradient}>
+                                                    {readTokenSaving ? (
+                                                        <ActivityIndicator size="small" color={COLORS.onPrimary} />
+                                                    ) : (
+                                                        <Text style={styles.ctaText}>{t('earn.forge.readAccess.saveCta')}</Text>
+                                                    )}
+                                                </LinearGradient>
+                                            </ActionTouchable>
+                                        </View>
+                                    ) : (
+                                        <View style={styles.installRow}>
+                                            <ActionTouchable
+                                                onPress={() => {
+                                                    setReadAccessFor(install.installation_id);
+                                                    setReadTokenInput('');
+                                                    setReadTokenError(null);
+                                                }}
+                                                style={styles.revokeBtn}
+                                                activeOpacity={0.8}
+                                            >
+                                                <Text style={styles.revokeBtnText}>{t('earn.forge.readAccess.addCta')}</Text>
+                                            </ActionTouchable>
+                                            {install.read_token_set === true && (
+                                                <ActionTouchable
+                                                    onPress={() => handleRemoveReadToken(install.installation_id)}
+                                                    style={styles.revokeBtn}
+                                                    activeOpacity={0.8}
+                                                >
+                                                    <Text style={styles.revokeBtnText}>{t('earn.forge.readAccess.remove')}</Text>
+                                                </ActionTouchable>
+                                            )}
+                                        </View>
+                                    )
+                                )}
                                 {/* Contributors is its own full-width action row (was a cramped pill
                                     next to Revoke): person-add icon + destination label + the
                                     "Add a contributor" subtitle + chevron make the add flow a clear

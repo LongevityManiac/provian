@@ -33,6 +33,12 @@ import {
   type ServiceInstallProvider,
 } from '../core/witnesses/service-installs';
 import { emitServiceInstallRevokedPE } from '../core/witnesses/github-connect';
+import {
+  clearInstallReadToken,
+  readAccessView,
+  setInstallReadToken,
+  type RepoProbeFn,
+} from '../core/witnesses/forge-read-access';
 import { createWalletOwnerAuthMiddleware } from './middleware/wallet-owner-auth';
 import { emitBitbucketInstallRevokedPE } from './witnesses-bitbucket';
 import { emitGitLabInstallRevokedPE } from './witnesses-gitlab';
@@ -43,7 +49,16 @@ function isProvider(value: unknown): value is ServiceInstallProvider {
   return typeof value === 'string' && (PROVIDERS as readonly string[]).includes(value);
 }
 
-export function createWitnessesInstallsRouter(deps: AgentBankDeps): Router {
+/** Test seam: how the relay reads a repository through the provider's API. */
+export interface WitnessesInstallsRouterOptions {
+  probeRepo?: RepoProbeFn;
+  now?: () => number;
+}
+
+export function createWitnessesInstallsRouter(
+  deps: AgentBankDeps,
+  options: WitnessesInstallsRouterOptions = {},
+): Router {
   const router = Router();
   const authenticateWalletOwner = createWalletOwnerAuthMiddleware({
     db: deps.db,
@@ -74,6 +89,8 @@ export function createWitnessesInstallsRouter(deps: AgentBankDeps): Router {
         // gitlab/bitbucket: false until the project is registered with a control
         // proof; such an install earns nothing until it is registered again.
         control_proven: installControlProven(i),
+        // gitlab/bitbucket: whether pushes can be confirmed. Never the token.
+        ...readAccessView(i),
       })),
     });
   });
@@ -121,6 +138,59 @@ export function createWitnessesInstallsRouter(deps: AgentBankDeps): Router {
             ? await emitGitLabInstallRevokedPE(deps, userId, installationId)
             : await emitBitbucketInstallRevokedPE(deps, userId, installationId);
       return res.status(200).json({ revoked: true, pe_id: peId });
+    },
+  );
+
+  /**
+   * POST /installs/:provider/:installation_id/read-token - Wallet auth, body
+   * { token }. GitLab/Bitbucket only: the owner's read-only token for a
+   * private repository, which the relay uses only to confirm that a delivered
+   * commit exists. Checked with the provider before it is stored; sealed at
+   * rest; never returned or logged. Sending a new token replaces the old one.
+   */
+  router.post(
+    '/installs/:provider/:installation_id/read-token',
+    authenticateWalletOwner,
+    async (req: Request, res: Response) => {
+      const provider = req.params.provider;
+      if (provider !== 'gitlab' && provider !== 'bitbucket') {
+        return res.status(400).json({ error: 'invalid_provider' });
+      }
+      try {
+        const result = await setInstallReadToken(deps.db, {
+          userId: req.walletOwnerId as string,
+          provider,
+          installationId: String(req.params.installation_id ?? ''),
+          token: (req.body as Record<string, unknown> | undefined)?.token,
+          nowMs: (options.now ?? Date.now)(),
+          ...(options.probeRepo ? { probe: options.probeRepo } : {}),
+        });
+        return res.status(result.status).json(result.body);
+      } catch {
+        return res.status(500).json({ error: 'internal_error' });
+      }
+    },
+  );
+
+  /** DELETE /installs/:provider/:installation_id/read-token - Wallet auth. Removes the read token. */
+  router.delete(
+    '/installs/:provider/:installation_id/read-token',
+    authenticateWalletOwner,
+    async (req: Request, res: Response) => {
+      const provider = req.params.provider;
+      if (provider !== 'gitlab' && provider !== 'bitbucket') {
+        return res.status(400).json({ error: 'invalid_provider' });
+      }
+      try {
+        const result = await clearInstallReadToken(deps.db, {
+          userId: req.walletOwnerId as string,
+          provider,
+          installationId: String(req.params.installation_id ?? ''),
+        });
+        return res.status(result.status).json(result.body);
+      } catch {
+        return res.status(500).json({ error: 'internal_error' });
+      }
     },
   );
 

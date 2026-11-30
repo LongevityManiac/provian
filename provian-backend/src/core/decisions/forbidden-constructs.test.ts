@@ -208,9 +208,13 @@ describe('the removed-decision registry', () => {
     // The sanctioned set was EMPTY by until (completion
     // earning) recorded the ONE decision that grows it: the bound
     // counterparty-confirmation promoter. The ruling says a decision is recorded
-    // whenever this grows; this assertion is where that shows up — a SECOND
-    // name here needs its own ruling.
-    expect([...SANCTIONED_PENDING_EVIDENCE_PROMOTERS]).toEqual(['src/core/pvt/completion-promotion.ts']);
+    // whenever this grows; this assertion is where that shows up. The SECOND
+    // name is the provider-confirmed forge commit promoter, by its own ruling;
+    // a THIRD name here needs its own ruling.
+    expect([...SANCTIONED_PENDING_EVIDENCE_PROMOTERS]).toEqual([
+      'src/core/pvt/completion-promotion.ts',
+      'src/core/pvt/forge-commit-promotion.ts',
+    ]);
     for (const rel of SANCTIONED_PENDING_EVIDENCE_PROMOTERS) {
       expect(fs.existsSync(backendSourcePath(rel))).toBe(true);
       // The sanctioned promoter is a REAL promoter (it writes the disposition),

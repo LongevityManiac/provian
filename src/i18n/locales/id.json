@@ -1298,7 +1298,10 @@
         "pathPlaceholder": "my-group/my-project",
         "pathHelp": "Bagian alamat proyek setelah gitlab.com/, misalnya my-group/my-project.",
         "invalidPath": "Itu tidak tampak seperti path proyek GitLab (grup/proyek).",
-        "invalidId": "Itu tidak tampak seperti ID proyek GitLab (angka saja)."
+        "invalidId": "Itu tidak tampak seperti ID proyek GitLab (angka saja).",
+        "confirmNote": "Push atau merge dicetak setelah GitLab memastikan commit-nya ada di proyek ini. Untuk proyek privat, beri relay akses baca di bawah.",
+        "readTokenLabel": "Token akses hanya-baca",
+        "readTokenHelp": "Di GitLab: Settings > Access tokens > Add new token, peran Reporter, cakupan read_api. Relay hanya memakainya untuk memastikan commit, menyimpannya terenkripsi, dan tidak pernah menampilkannya lagi."
       },
       "bitbucket": {
         "explainer": "Daftarkan repositori Bitbucket Anda agar pengiriman webhook-nya diatribusikan ke dompet ini. Anda mendapat rahasia sekali pakai untuk ditempel ke pengaturan webhook repositori; Bitbucket lalu menandatangani setiap pengiriman dengannya.",
@@ -1309,7 +1312,10 @@
         "pathPlaceholder": "my-workspace/my-repo",
         "pathHelp": "Bagian alamat repositori setelah bitbucket.org/, misalnya my-workspace/my-repo.",
         "invalidPath": "Itu tidak tampak seperti path repositori Bitbucket (workspace/repo).",
-        "invalidId": "Itu tidak tampak seperti UUID repositori (heks 8-4-4-4-12)."
+        "invalidId": "Itu tidak tampak seperti UUID repositori (heks 8-4-4-4-12).",
+        "confirmNote": "Push atau merge dicetak setelah Bitbucket memastikan commit-nya ada di repositori ini. Untuk repositori privat, beri relay akses baca di bawah.",
+        "readTokenLabel": "Token akses repositori",
+        "readTokenHelp": "Di Bitbucket: Repository settings > Access tokens > Create, cakupan repository:read. Relay hanya memakainya untuk memastikan commit, menyimpannya terenkripsi, dan tidak pernah menampilkannya lagi."
       },
       "contributors": {
         "openCta": "Kontributor",
@@ -1344,6 +1350,17 @@
         "errorAlreadyMapped": "Identitas git itu sudah terdaftar ke dompet lain di repositori ini.",
         "errorGeneric": "Terjadi kesalahan. Coba lagi.",
         "mintNote": "Pendaftaran adalah atribusi, bukan aktivitas dan tidak mencetak secara terpisah. Push terverifikasi mencetak PVT sekali pada nilai yang paling didukung bukti."
+      },
+      "readAccess": {
+        "needed": "Privat: push tercatat tetapi tidak dicetak sampai Anda memberi relay akses baca.",
+        "given": "Akses baca diberikan: push dipastikan dan dicetak.",
+        "public": "Publik: push dipastikan dan dicetak.",
+        "addCta": "Beri akses baca",
+        "saveCta": "Simpan token",
+        "remove": "Cabut akses",
+        "rejected": "Token itu tidak bisa membaca proyek ini. Periksa cakupannya dan pastikan token itu milik proyek ini, lalu coba lagi.",
+        "invalid": "Itu tidak tampak seperti token.",
+        "afterRegister": "Proyek ini tidak publik. Beri relay akses baca di daftar di bawah agar push-nya bisa dicetak."
       }
     },
     "surfaces": {

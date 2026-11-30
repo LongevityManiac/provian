@@ -31,7 +31,7 @@ th, td { border:1px solid var(--line); padding:.5rem .6rem; text-align:left; fon
 <main>
 <a class="masthead" href="/home">PROVIAN</a>
 <h1>Provian Terms of Service</h1>
-<p><strong>Last Updated: November 13, 2026</strong></p>
+<p><strong>Last Updated: November 26, 2026</strong></p>
 <blockquote>
 <p><strong>IMPORTANT: PLEASE READ THESE TERMS CAREFULLY. BY USING PROVIAN, YOU AGREE TO BE BOUND BY THESE TERMS. IF YOU DO NOT AGREE, DO NOT USE THIS APPLICATION.</strong></p>
 </blockquote>
@@ -59,7 +59,7 @@ th, td { border:1px solid var(--line); padding:.5rem .6rem; text-align:left; fon
 <h2>2. Description of Service</h2>
 <p>Provian is a mobile application that provides:</p>
 <ul>
-<li><strong>Recovery-managed Crypto Wallet:</strong> A non-custodial, multi-chain cryptocurrency wallet (EVM and Solana) with automatic cloud backup, encrypted with a backup password you choose, to iCloud Keychain (iOS) or Google Drive (encrypted, app-private) on Android. Optional BIP-39 recovery phrase export for advanced users.</li>
+<li><strong>Recovery-managed Crypto Wallet:</strong> A non-custodial, multi-chain cryptocurrency wallet (EVM and Solana) with automatic cloud backup, encrypted with a backup password you choose, to iCloud Keychain (iOS) or Google Drive (encrypted, app-private) on Android and in the web app, or, in the web app, a passkey backup that Provian stores and cannot open. Optional BIP-39 recovery phrase export for advanced users.</li>
 <li><strong>Token Swaps:</strong> The ability to swap between supported tokens across chains, with Provian routing to optimal rates</li>
 <li><strong>Promise Tracking:</strong> A system for creating and managing digital promises (IOUs, informal agreements) between users</li>
 <li><strong>Agent Proof:</strong> A way to connect AI agents so their witnessed work produces Provenance Envelopes they own, and to link yourself as an agent&#39;s beneficiary so a configured share of what its work mints routes to you</li>
@@ -120,7 +120,7 @@ th, td { border:1px solid var(--line); padding:.5rem .6rem; text-align:left; fon
 <li>The appointed restoration authority can return existing PVT under Section 20A with the owner’s independent recovery proof; every use is public, creates no new PVT, and leaves ordinary transfers ungated. This does not recover other assets or grant access to wallet keys. The bounded institution powers in Section 7 remain separate</li>
 </ul>
 <h3>4.2 Recovery System</h3>
-<p>Provian uses a cloud backup encrypted with a backup password. Your BIP-39 seed is encrypted with a backup password of your choosing using AES-256-GCM and synced to your iCloud Keychain (iOS) or to your Google Drive app-data folder (encrypted, app-private) on Android. On a new device signed in to the same Apple or Google account, the encrypted backup syncs automatically and you enter your backup password to decrypt the seed and restore the wallet locally. Recovery requires both the encrypted backup and your backup password; neither alone is sufficient, and Provian holds neither. If you originally set a 6-digit PIN, that PIN is your backup password. An optional BIP-39 recovery phrase export is available in Settings for users who want an additional offline backup. You are solely responsible for:</p>
+<p>Provian uses a cloud backup encrypted with a backup password. Your BIP-39 seed is encrypted with a backup password of your choosing using AES-256-GCM and synced to your iCloud Keychain (iOS) or to your Google Drive app-data folder (encrypted, app-private) on Android. On a new device signed in to the same Apple or Google account, the encrypted backup syncs automatically and you enter your backup password to decrypt the seed and restore the wallet locally. Recovery requires both the encrypted backup and your backup password; neither alone is sufficient, and Provian holds neither. If you originally set a 6-digit PIN, that PIN is your backup password. In the web app at app.provian.ai you can back up to Google Drive in the same format, or choose a passkey backup: your seed is encrypted in your browser under a key that only your passkey and your PIN together produce, and Provian stores that ciphertext without any way to open it. Delete All Data erases a passkey backup. An optional BIP-39 recovery phrase export is available in Settings for users who want an additional offline backup. You are solely responsible for:</p>
 <ul>
 <li>Keeping your Apple or Google account secure and maintaining access to it, where your encrypted backup is stored</li>
 <li>Remembering the backup password you set for the encrypted cloud backup</li>

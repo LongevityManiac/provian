@@ -371,6 +371,16 @@ export interface ForgeInstall {
      * project is registered again with a deploy key.
      */
     control_proven?: boolean;
+    /**
+     * gitlab/bitbucket: a push mints only after the provider confirms its
+     * commit exists in the project. `public` needs nothing; for `private` (or
+     * `unknown`) the owner gives the relay a read-only token.
+     */
+    repo_visibility?: 'public' | 'private' | 'unknown' | null;
+    /** Whether the relay holds a read token for this install (never the token itself). */
+    read_token_set?: boolean;
+    /** True when pushes cannot be confirmed until the owner gives read access. */
+    read_access_required?: boolean;
 }
 
 /**
@@ -447,6 +457,8 @@ export type ForgeRegisterResult =
         webhookSecretAlreadyIssued: boolean;
         /** Relay-authored setup (or rotation) instructions for the forge UI. */
         setup: string;
+        /** True when the repository is not publicly readable: pushes wait until the owner gives read access. */
+        readAccessRequired: boolean;
     }
     | { ok: false; status: number; code: string };
 
@@ -1919,8 +1931,9 @@ class RelayAPIService {
      * repository (UUID): the relay generates a deploy key for this attempt and
      * returns its PUBLIC half. The user adds it to the project as a read-only
      * deploy key (GitLab: needs Maintainer; Bitbucket: needs repository admin).
-     * The private half never leaves the relay, and no forge credential is ever
-     * sent to it.
+     * The private half never leaves the relay, and registration sends no forge
+     * credential. (A private repository's owner may later give a read-only token
+     * with setForgeReadToken, used only to confirm that pushed commits exist.)
      */
     async beginForgeInstall(
         provider: 'gitlab' | 'bitbucket',
@@ -1978,7 +1991,7 @@ class RelayAPIService {
             const data = (await response.json().catch(() => ({}))) as {
                 linked?: boolean; project_id?: string; repo_uuid?: string; pe_id?: string | null;
                 webhook_secret?: string | null; webhook_secret_already_issued?: boolean;
-                setup?: string; error?: string;
+                setup?: string; error?: string; read_access_required?: boolean;
             };
             if (!response.ok || data.linked !== true) {
                 return {
@@ -1994,6 +2007,8 @@ class RelayAPIService {
                 webhookSecret: data.webhook_secret ?? null,
                 webhookSecretAlreadyIssued: data.webhook_secret_already_issued === true,
                 setup: data.setup ?? '',
+                // Unknown = needs read access: only an explicit `false` says the repository is public.
+                readAccessRequired: data.read_access_required !== false,
             };
         } catch (err) {
             return { ok: false, status: 0, code: err instanceof Error ? err.message : 'network_error' };
@@ -2045,6 +2060,53 @@ class RelayAPIService {
             return { ok: true };
         } catch (err) {
             return { ok: false, code: err instanceof Error ? err.message : 'network_error' };
+        }
+    }
+
+    /**
+     * Give the relay read access to a private GitLab/Bitbucket repository: a
+     * read-only token the relay uses only to confirm that a pushed commit exists
+     * (a push mints only after that confirmation). The relay checks the token
+     * with the provider before storing it, stores it encrypted, and never
+     * returns it. Sending a new token replaces the old one.
+     */
+    async setForgeReadToken(
+        provider: 'gitlab' | 'bitbucket',
+        installationId: string, token: string, biometricAction?: BiometricAction,
+    ): Promise<{ ok: boolean; status: number; code?: string }> {
+        try {
+            const response = await this.makeAuthenticatedRequest(
+                `/v1/witnesses/installs/${provider}/${encodeURIComponent(installationId)}/read-token`,
+                { method: 'POST', body: JSON.stringify({ token }) }, undefined, biometricAction
+            );
+            const data = (await response.json().catch(() => ({}))) as { read_token_set?: boolean; error?: string };
+            if (!response.ok || data.read_token_set !== true) {
+                return { ok: false, status: response.status, code: data.error || `http_${response.status}` };
+            }
+            return { ok: true, status: response.status };
+        } catch {
+            // Never surface the error text: it could carry request details.
+            return { ok: false, status: 0, code: 'network_error' };
+        }
+    }
+
+    /** Remove the relay's read token for a GitLab/Bitbucket repository. */
+    async removeForgeReadToken(
+        provider: 'gitlab' | 'bitbucket',
+        installationId: string, biometricAction?: BiometricAction,
+    ): Promise<{ ok: boolean; code?: string }> {
+        try {
+            const response = await this.makeAuthenticatedRequest(
+                `/v1/witnesses/installs/${provider}/${encodeURIComponent(installationId)}/read-token`,
+                { method: 'DELETE' }, undefined, biometricAction
+            );
+            const data = (await response.json().catch(() => ({}))) as { read_token_set?: boolean; error?: string };
+            if (!response.ok || data.read_token_set !== false) {
+                return { ok: false, code: data.error || `http_${response.status}` };
+            }
+            return { ok: true };
+        } catch {
+            return { ok: false, code: 'network_error' };
         }
     }
 

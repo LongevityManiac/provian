@@ -1299,7 +1299,10 @@
         "pathPlaceholder": "my-group/my-project",
         "pathHelp": "项目地址中 gitlab.com/ 之后的部分，例如 my-group/my-project。",
         "invalidPath": "这看起来不像 GitLab 项目路径（group/project）。",
-        "invalidId": "这看起来不像 GitLab 项目 ID（应为纯数字）。"
+        "invalidId": "这看起来不像 GitLab 项目 ID（应为纯数字）。",
+        "confirmNote": "当 GitLab 确认某次推送或合并的提交确实在此项目中时，它就会铸造。若是私有项目，请在下方授予中继读取权限。",
+        "readTokenLabel": "只读访问令牌",
+        "readTokenHelp": "在 GitLab 中：Settings > Access tokens > Add new token，角色 Reporter，范围 read_api。中继只用它来确认提交，加密存储，且不会再次显示。"
       },
       "bitbucket": {
         "explainer": "注册你的 Bitbucket 仓库，让它的 webhook 投递归属到这个钱包。你会获得一个一次性密钥，粘贴到仓库的 webhook 设置中，之后 Bitbucket 会用它对每次投递签名。",
@@ -1310,7 +1313,10 @@
         "pathPlaceholder": "my-workspace/my-repo",
         "pathHelp": "仓库地址中 bitbucket.org/ 之后的部分，例如 my-workspace/my-repo。",
         "invalidPath": "这看起来不像 Bitbucket 仓库路径（workspace/repo）。",
-        "invalidId": "这看起来不像仓库 UUID（应为 8-4-4-4-12 位十六进制）。"
+        "invalidId": "这看起来不像仓库 UUID（应为 8-4-4-4-12 位十六进制）。",
+        "confirmNote": "当 Bitbucket 确认某次推送或合并的提交确实在此仓库中时，它就会铸造。若是私有仓库，请在下方授予中继读取权限。",
+        "readTokenLabel": "仓库访问令牌",
+        "readTokenHelp": "在 Bitbucket 中：Repository settings > Access tokens > Create，范围 repository:read。中继只用它来确认提交，加密存储，且不会再次显示。"
       },
       "contributors": {
         "openCta": "贡献者",
@@ -1345,6 +1351,17 @@
         "errorAlreadyMapped": "本仓库中的此 git 身份已注册到另一个钱包。",
         "errorGeneric": "出现了问题。请重试。",
         "mintNote": "注册用于确认归属，不是工作行为，不会单独铸造。经验证的推送按证据最充分支持的价值铸造一次 PVT。"
+      },
+      "readAccess": {
+        "needed": "私有：在你授予中继读取权限之前，推送会被记录但不会铸造。",
+        "given": "已授予读取权限：推送会被确认并铸造。",
+        "public": "公开：推送会被确认并铸造。",
+        "addCta": "授予读取权限",
+        "saveCta": "保存令牌",
+        "remove": "移除权限",
+        "rejected": "该令牌无法读取此项目。请检查其范围以及它是否属于此项目，然后重试。",
+        "invalid": "这看起来不像令牌。",
+        "afterRegister": "此项目不是公开的。请在下方列表中授予中继读取权限，以便其推送可以铸造。"
       }
     },
     "surfaces": {

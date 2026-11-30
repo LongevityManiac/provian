@@ -57,6 +57,7 @@ import { fingerprintOfPrivateKey } from '../core/witnesses/__test-helpers__/open
 import { createWitnessesGitLabRouter } from './witnesses-gitlab';
 import { createWitnessesBitbucketRouter } from './witnesses-bitbucket';
 import { createWitnessesInstallsRouter } from './witnesses-installs';
+import type { RepoProbeFn } from '../core/witnesses/forge-read-access';
 
 const SECRET = 'f'.repeat(48); // well-formed app-wide secret for the config gates
 
@@ -94,6 +95,23 @@ class FakeForge {
   }
   addUserKey(fingerprint: string, pushPaths: string[] = []): void { this.userKeys.set(fingerprint, new Set(pushPaths)); }
   makePublic(provider: string, path: string): void { this.publicProjects.add(`${provider}:${path}`); }
+
+  // The provider's API, as the relay reads it for provider confirmation: a
+  // repository is readable without credentials when it is public, and with a
+  // token only when that token is one the provider accepts for it.
+  readonly apiReads: Array<{ provider: string; path: string; token: string | null }> = [];
+  private readonly apiPublic = new Set<string>();
+  private readonly apiTokens = new Map<string, string>();
+  apiUnavailable = false;
+  makeApiPublic(provider: string, path: string): void { this.apiPublic.add(`${provider}:${path}`); }
+  acceptToken(provider: string, path: string, token: string): void { this.apiTokens.set(`${provider}:${path}`, token); }
+  readonly probeRepo: RepoProbeFn = async (repo, token) => {
+    this.apiReads.push({ provider: repo.provider, path: repo.projectPath, token });
+    if (this.apiUnavailable) return { status: 'unavailable', reason: 'repository_http_503' };
+    const where = `${repo.provider}:${repo.projectPath}`;
+    if (token === null) return this.apiPublic.has(where) ? { status: 'readable' } : { status: 'access_required', reason: 'repository_http_404' };
+    return this.apiTokens.get(where) === token ? { status: 'readable' } : { status: 'access_required', reason: 'repository_http_401' };
+  };
 }
 
 interface FakeStore {
@@ -170,9 +188,9 @@ function buildApp(store: FakeStore, forge: FakeForge = new FakeForge(), now: () 
   };
   const app = express();
   app.use(express.json());
-  app.use('/v1/witnesses', createWitnessesGitLabRouter(deps, { runProbe: forge.runner, now }));
-  app.use('/v1/witnesses', createWitnessesBitbucketRouter(deps, { runProbe: forge.runner, now }));
-  app.use('/v1/witnesses', createWitnessesInstallsRouter(deps));
+  app.use('/v1/witnesses', createWitnessesGitLabRouter(deps, { runProbe: forge.runner, now, probeRepo: forge.probeRepo }));
+  app.use('/v1/witnesses', createWitnessesBitbucketRouter(deps, { runProbe: forge.runner, now, probeRepo: forge.probeRepo }));
+  app.use('/v1/witnesses', createWitnessesInstallsRouter(deps, { probeRepo: forge.probeRepo, now }));
   return app;
 }
 
@@ -324,7 +342,8 @@ describe('wallet-auth forge install routes', () => {
     expect(providers).toEqual(['bitbucket', 'gitlab']);
     for (const install of res.body.installs) {
       expect(Object.keys(install).sort()).toEqual(
-        ['control_proven', 'forge_account_id', 'forge_account_login', 'installation_id', 'installed_at', 'provider', 'revoked_at'],
+        ['control_proven', 'forge_account_id', 'forge_account_login', 'installation_id', 'installed_at', 'provider',
+          'read_access_required', 'read_token_set', 'repo_visibility', 'revoked_at'],
       );
       expect(install.revoked_at).toBeNull();
       // The list carries the STABLE mapping scope, derived by the ONE scope
@@ -670,5 +689,86 @@ describe('registration requires a deploy key on exactly that project', () => {
     const res = await request(app).get('/v1/witnesses/installs').set('Authorization', 'Bearer valid:user_1');
     const byId = Object.fromEntries(res.body.installs.map((i: any) => [i.installation_id, i.control_proven]));
     expect(byId).toEqual({ '900': false, '123': true });
+  });
+});
+
+describe('read access for provider confirmation (private repositories)', () => {
+  withConnectorSecrets();
+  const TOKEN = 'glpat-read-only-token-0123456789';
+
+  it('verify reports a public project as needing nothing, a private one as needing read access', async () => {
+    const store = freshStore();
+    const forge = new FakeForge();
+    const app = buildApp(store, forge);
+    forge.makeApiPublic('gitlab', 'group/public');
+    const pub = await register(app, forge, 'user_1', 'gitlab', '123', 'group/public');
+    expect(pub.body).toMatchObject({ repo_visibility: 'public', read_access_required: false });
+    const priv = await register(app, forge, 'user_1', 'gitlab', '124', 'group/private');
+    expect(priv.body).toMatchObject({ repo_visibility: 'private', read_access_required: true });
+    expect(priv.body.read_access).toEqual(expect.stringContaining('read_api'));
+    // The visibility probe carried no credential.
+    expect(forge.apiReads.length).toBeGreaterThan(0);
+    expect(forge.apiReads.every((r) => r.token === null)).toBe(true);
+  });
+
+  it('the owner sets a read token the provider accepts; it is sealed, never listed, and removable', async () => {
+    const store = freshStore();
+    const forge = new FakeForge();
+    const app = buildApp(store, forge);
+    await register(app, forge, 'user_1', 'gitlab', '124', 'group/private');
+    forge.acceptToken('gitlab', 'group/private', TOKEN);
+
+    const set = await request(app).post('/v1/witnesses/installs/gitlab/124/read-token')
+      .set('Authorization', 'Bearer valid:user_1').send({ token: TOKEN });
+    expect(set.status).toBe(200);
+    expect(set.body).toEqual({ read_token_set: true, installation_id: '124' });
+    const row = installFor(store, 'gitlab', 'group/private');
+    expect(typeof row.read_token_sealed).toBe('string');
+    expect(JSON.stringify(row)).not.toContain(TOKEN);
+
+    const list = await request(app).get('/v1/witnesses/installs').set('Authorization', 'Bearer valid:user_1');
+    expect(JSON.stringify(list.body)).not.toContain(TOKEN);
+    expect(JSON.stringify(list.body)).not.toContain(row.read_token_sealed);
+    expect(list.body.installs[0]).toMatchObject({ read_token_set: true, read_access_required: false, repo_visibility: 'private' });
+
+    const removed = await request(app).delete('/v1/witnesses/installs/gitlab/124/read-token')
+      .set('Authorization', 'Bearer valid:user_1');
+    expect(removed.body).toEqual({ read_token_set: false, installation_id: '124' });
+    expect(installFor(store, 'gitlab', 'group/private').read_token_sealed).toBeNull();
+  });
+
+  it('RED: a token the provider rejects is refused and nothing is stored; another wallet cannot set one at all', async () => {
+    const store = freshStore();
+    const forge = new FakeForge();
+    const app = buildApp(store, forge);
+    await register(app, forge, 'user_1', 'gitlab', '124', 'group/private');
+    forge.acceptToken('gitlab', 'group/private', TOKEN);
+    const wrong = await request(app).post('/v1/witnesses/installs/gitlab/124/read-token')
+      .set('Authorization', 'Bearer valid:user_1').send({ token: 'glpat-not-the-right-one-000' });
+    expect(wrong.status).toBe(400);
+    expect(wrong.body).toEqual({ error: 'read_token_rejected' });
+    expect(installFor(store, 'gitlab', 'group/private').read_token_sealed ?? null).toBeNull();
+    const foreign = await request(app).post('/v1/witnesses/installs/gitlab/124/read-token')
+      .set('Authorization', 'Bearer valid:user_2').send({ token: TOKEN });
+    expect(foreign.status).toBe(404);
+    const malformed = await request(app).post('/v1/witnesses/installs/gitlab/124/read-token')
+      .set('Authorization', 'Bearer valid:user_1').send({ token: 'has spaces in it' });
+    expect(malformed.body).toEqual({ error: 'invalid_read_token' });
+    const github = await request(app).post('/v1/witnesses/installs/github/124/read-token')
+      .set('Authorization', 'Bearer valid:user_1').send({ token: TOKEN });
+    expect(github.body).toEqual({ error: 'invalid_provider' });
+  });
+
+  it('RED: revoking the install discards the read token', async () => {
+    const store = freshStore();
+    const forge = new FakeForge();
+    const app = buildApp(store, forge);
+    await register(app, forge, 'user_1', 'gitlab', '124', 'group/private');
+    forge.acceptToken('gitlab', 'group/private', TOKEN);
+    await request(app).post('/v1/witnesses/installs/gitlab/124/read-token')
+      .set('Authorization', 'Bearer valid:user_1').send({ token: TOKEN });
+    expect(typeof installFor(store, 'gitlab', 'group/private').read_token_sealed).toBe('string');
+    await request(app).post('/v1/witnesses/installs/gitlab/124/revoke').set('Authorization', 'Bearer valid:user_1');
+    expect(installFor(store, 'gitlab', 'group/private').read_token_sealed).toBeNull();
   });
 });
