@@ -484,6 +484,56 @@ function extractDeviceSignatureId(authHeader: string): string | null {
   return id || null;
 }
 
+export type DeviceCredentialPrecheck =
+  | { ok: true; deviceId: string; verified: boolean }
+  | { ok: false; status: 401 | 403; error: string };
+
+/**
+ * The part of device authentication that needs no request body, for the large-body gate
+ * that runs BEFORE a body is read. A DeviceKey / Basic credential is verified in full
+ * (`verified: true`). A DeviceSignature signs the body, so here it only resolves the
+ * claimed device id to a registered, unrevoked device (`verified: false`); the signature
+ * is checked by the middleware below once the body has arrived. Never writes anything.
+ * Infrastructure errors throw; the caller answers 503.
+ */
+export async function precheckDeviceCredential(db: Firestore, authHeader: string | undefined): Promise<DeviceCredentialPrecheck> {
+  if (!authHeader) return { ok: false, status: 401, error: 'Missing Authorization header' };
+  const sigDeviceId = extractDeviceSignatureId(authHeader);
+  if (sigDeviceId) {
+    if (!isValidFirestoreDocumentId(sigDeviceId)) return { ok: false, status: 401, error: 'Invalid device signature credentials' };
+    const device = await loadDeviceById(db, sigDeviceId);
+    if (!device) return { ok: false, status: 401, error: 'Invalid device signature credentials' };
+    if (device.status === 'revoked') return { ok: false, status: 403, error: 'Device has been revoked' };
+    return { ok: true, deviceId: sigDeviceId, verified: false };
+  }
+  const creds = extractCredentials(authHeader);
+  if (!creds || !creds.deviceKey.startsWith('pdk_') || !creds.deviceSecret.startsWith('pds_')) {
+    return { ok: false, status: 401, error: 'Invalid credential format' };
+  }
+  const prefix = creds.deviceKey.slice(0, 20);
+  if (!isValidFirestoreDocumentId(prefix)) return { ok: false, status: 401, error: 'Invalid credentials' };
+  const cacheKey = `device:${prefix}`;
+  let device: DeviceDocument | null = null;
+  let deviceId: string | null = null;
+  const cached = await cache.get<unknown>(cacheKey);
+  if (cached !== null && hasValidDeviceOwnerType(cached)) {
+    device = cached as unknown as DeviceDocument;
+    deviceId = device.device_id;
+  } else {
+    const indexDoc = await db.collection('device_key_index').doc(prefix).get();
+    if (!indexDoc.exists) return { ok: false, status: 401, error: 'Invalid credentials' };
+    deviceId = (indexDoc.data() as { device_id: string }).device_id;
+    const deviceDoc = await db.collection('devices').doc(deviceId).get();
+    const rawDevice = deviceDoc.exists ? deviceDoc.data() : undefined;
+    if (!hasValidDeviceOwnerType(rawDevice)) return { ok: false, status: 401, error: 'Invalid credentials' };
+    device = rawDevice as unknown as DeviceDocument;
+  }
+  if (device.status === 'revoked') return { ok: false, status: 403, error: 'Device has been revoked' };
+  const valid = await verifyApiCredentialAsync(creds.deviceKey, creds.deviceSecret, device.device_key_hash, device.device_key_salt);
+  if (!valid) return { ok: false, status: 401, error: 'Invalid credentials' };
+  return { ok: true, deviceId: deviceId || `key:${prefix}`, verified: true };
+}
+
 /**
  * Create a device authentication middleware bound to the given Firestore instance.
  */

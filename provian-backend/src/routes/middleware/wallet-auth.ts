@@ -103,7 +103,73 @@ export async function verifyWalletAuthTokenWithBinding(
   binding: WalletAuthBinding,
   deps: WalletAuthDeps,
 ): Promise<WalletTokenResult> {
-  const { db, cache } = deps;
+  const envelope = await verifyWalletTokenEnvelope(token, binding, deps);
+  if (!envelope.ok) return envelope;
+  const { payload, userId, deviceId, remainingMs } = envelope;
+
+  if (payload.bh !== binding.bodyHash) {
+    return { ok: false, status: 401, error: 'Token body hash mismatch' };
+  }
+
+  // jti replay: Redis SETNX with Firestore fallback when Redis is disabled.
+  const nonceKey = `nonce:${payload.jti}`;
+  // The consumed jti outlives the token: a replay after the nonce lapsed but before `exp`
+  // was accepted before 2026-10-17.
+  const nonceTtlSeconds = Math.max(AUTH_NONCE_TTL_SECONDS, Math.ceil(remainingMs / 1000) + 30);
+  let nonceAccepted = false;
+  if (deps.cache.isEnabled()) {
+    nonceAccepted = await deps.cache.setNx(nonceKey, 1, nonceTtlSeconds);
+  } else {
+    const nonceRef = deps.db.collection('consumed_nonces').doc(payload.jti);
+    try {
+      await deps.db.runTransaction(async (txn) => {
+        const doc = await txn.get(nonceRef);
+        if (doc.exists) {
+          throw new Error('nonce_reused');
+        }
+        txn.set(nonceRef, {
+          consumed_at: Date.now(),
+          expires_at: Date.now() + nonceTtlSeconds * 1000,
+        });
+      });
+      nonceAccepted = true;
+    } catch {
+      nonceAccepted = false;
+    }
+  }
+  if (!nonceAccepted) {
+    return { ok: false, status: 401, error: 'Token already used (replay detected)' };
+  }
+
+  return { ok: true, userId, deviceId };
+}
+
+/**
+ * The part of wallet-token verification that needs no request body, for the large-body
+ * gate that runs BEFORE a body is read: format, expiry, the HMAC signature under the
+ * account or device secret, and the method/path binding. It neither checks the body hash
+ * nor consumes the single-use jti, so the full verification after the body arrives still
+ * runs every check exactly once.
+ */
+export async function precheckWalletAuthToken(
+  token: string,
+  binding: Omit<WalletAuthBinding, 'bodyHash'>,
+  deps: WalletAuthDeps,
+): Promise<WalletTokenResult> {
+  const envelope = await verifyWalletTokenEnvelope(token, binding, deps);
+  return envelope.ok ? { ok: true, userId: envelope.userId, deviceId: envelope.deviceId } : envelope;
+}
+
+type WalletTokenEnvelope =
+  | { ok: true; payload: Required<Pick<WalletTokenPayload, 'jti' | 'bh'>> & WalletTokenPayload; userId: string; deviceId: string; remainingMs: number }
+  | { ok: false; status: number; error: string };
+
+async function verifyWalletTokenEnvelope(
+  token: string,
+  binding: Omit<WalletAuthBinding, 'bodyHash'>,
+  deps: WalletAuthDeps,
+): Promise<WalletTokenEnvelope> {
+  const { db } = deps;
   const dotIndex = token.lastIndexOf('.');
   if (dotIndex === -1) {
     return { ok: false, status: 401, error: 'Invalid token format' };
@@ -199,39 +265,5 @@ export async function verifyWalletAuthTokenWithBinding(
     return { ok: false, status: 401, error: 'Token path mismatch' };
   }
 
-  if (payload.bh !== binding.bodyHash) {
-    return { ok: false, status: 401, error: 'Token body hash mismatch' };
-  }
-
-  // jti replay: Redis SETNX with Firestore fallback when Redis is disabled.
-  const nonceKey = `nonce:${payload.jti}`;
-  // The consumed jti outlives the token: a replay after the nonce lapsed but before `exp`
-  // was accepted before 2026-10-17.
-  const nonceTtlSeconds = Math.max(AUTH_NONCE_TTL_SECONDS, Math.ceil(remainingMs / 1000) + 30);
-  let nonceAccepted = false;
-  if (cache.isEnabled()) {
-    nonceAccepted = await cache.setNx(nonceKey, 1, nonceTtlSeconds);
-  } else {
-    const nonceRef = db.collection('consumed_nonces').doc(payload.jti);
-    try {
-      await db.runTransaction(async (txn) => {
-        const doc = await txn.get(nonceRef);
-        if (doc.exists) {
-          throw new Error('nonce_reused');
-        }
-        txn.set(nonceRef, {
-          consumed_at: Date.now(),
-          expires_at: Date.now() + nonceTtlSeconds * 1000,
-        });
-      });
-      nonceAccepted = true;
-    } catch {
-      nonceAccepted = false;
-    }
-  }
-  if (!nonceAccepted) {
-    return { ok: false, status: 401, error: 'Token already used (replay detected)' };
-  }
-
-  return { ok: true, userId, deviceId };
+  return { ok: true, payload: { ...payload, jti: payload.jti, bh: payload.bh }, userId, deviceId, remainingMs };
 }

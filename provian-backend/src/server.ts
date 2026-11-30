@@ -35,6 +35,9 @@ import { OAuth2Client } from 'google-auth-library';
 import { cache } from './cache';
 import type { ConnectionTokenBeneficiaryLink } from './cache';
 import { createPreAuthRateLimitMiddleware } from './pre-auth-rate-limit';
+import { largeJsonBody, LargeBodySlots, type LargeBodyPrecheck } from './large-body-gate';
+import { precheckWalletAuthToken } from './routes/middleware/wallet-auth';
+import type { IncomingMessage, ServerResponse } from 'http';
 import { lookupRecoveryUser, type RecoveryLookupDb } from './routes/recovery-user-select';
 import { bumpOpsCounter } from './core/observability/ops-counters';
 import { fetchBounded, DeadlineExceededError, ResponseTooLargeError } from './core/net/bounded-fetch';
@@ -95,7 +98,7 @@ import { commitRecoveryCredential, parseCredentialScope, resolveWalletAuthSecret
 import { createPasskeyBackupRouter } from './routes/passkey-backup';
 import { createWalletHandoffRouter } from './routes/wallet-qr-move';
 import { endHumanBeneficiaryLinks } from './core/agent-wallet/end-human-beneficiary-links';
-import { invalidateDeviceCache } from './routes/middleware/device-auth';
+import { invalidateDeviceCache, precheckDeviceCredential } from './routes/middleware/device-auth';
 import { leaveCommons } from './core/commons/profiles';
 import { recoveryNonceMaterial, RECOVERY_PURPOSE } from './routes/recovery-eip712';
 import { recoverCurrentRecoverySigner } from './routes/recovery-current-signer';
@@ -376,33 +379,65 @@ app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
 // SECURITY: Capture raw body string for wallet auth body-hash verification (Task 1).
 // The verify callback fires before JSON parsing. We store the raw UTF-8 string
 // on req so authenticate() can SHA-256 it and compare against the token's `bh` field.
-// PE METER: a batch carries up to 500 acts plus their sealed copies, so the batch routes take a
-// larger body than the 100 kb default (the SDK keeps each batch under METER_BATCH_BODY_LIMIT).
-// Mounted first, so the global parser below finds the body already parsed. Same raw-body capture.
-const METER_BATCH_BODY_LIMIT = '5mb'; // encrypted transport of the unchanged 2 MB logical batch
-app.use(['/v1/meter/batch', '/v1/meter/batch/mobile', '/v1/meter/transit'], express.json({ inflate: false,
-  limit: METER_BATCH_BODY_LIMIT,
-  verify: (req, _res, buf) => {
-    (req as Request).rawBody = buf.toString('utf8');
-  },
+// LARGE BODIES: a few routes take bodies far above the 220 kB default. Each goes through the
+// large-body gate (large-body-gate.ts): a body over the default is read only after a credential
+// that can be checked without the body has passed, the caller's IP and principal buckets have
+// been charged, and a per-instance slot is free; otherwise it is refused unread. The route's own
+// maximum is enforced while streaming. Mounted first, so the global parser below finds the body
+// already parsed. Same raw-body capture. Full authentication still runs on each route.
+const captureRawBody = (req: IncomingMessage, _res: ServerResponse, buf: Buffer): void => {
+  (req as Request).rawBody = buf.toString('utf8');
+};
+const checkLargeBodyRate = (key: string, limit: number, windowSeconds: number) => cache.checkRateLimit(key, limit, windowSeconds);
+const hasDeviceCredential = (req: Request): boolean => /^(DeviceKey|DeviceSignature|Basic) /.test(req.headers.authorization ?? '');
+const precheckDevice = async (req: Request): Promise<LargeBodyPrecheck> => {
+  const checked = await precheckDeviceCredential(db, req.headers.authorization);
+  return checked.ok ? { ok: true, principal: `device:${checked.deviceId}`, verified: checked.verified } : checked;
+};
+const hasWalletCredential = (req: Request): boolean => {
+  const header = req.headers.authorization;
+  return typeof header === 'string' && header.startsWith('Bearer ') && header.includes('.');
+};
+const precheckWallet = async (req: Request): Promise<LargeBodyPrecheck> => {
+  const token = (req.headers.authorization ?? '').slice('Bearer '.length);
+  const checked = await precheckWalletAuthToken(token, { method: req.method, path: (req.originalUrl || req.url).split('?')[0] }, { db, cache });
+  return checked.ok ? { ok: true, principal: `user:${checked.userId}`, verified: true } : checked;
+};
+// Concurrent large-body reads per instance (the image pins old-space to 512 MiB).
+const meterBodySlots = new LargeBodySlots(8);
+const archiveBodySlots = new LargeBodySlots(2);
+const alchemyBodySlots = new LargeBodySlots(4);
+// PE METER: a batch carries up to 500 acts plus their sealed copies (the SDK keeps each batch
+// under this limit). The app's route is mounted first: '/v1/meter/batch' also matches it.
+const METER_BATCH_BODY_LIMIT_BYTES = 5 * 1024 * 1024; // encrypted transport of the unchanged 2 MB logical batch
+app.use('/v1/meter/batch/mobile', largeJsonBody({
+  limitBytes: METER_BATCH_BODY_LIMIT_BYTES, bucket: 'meter-mobile', slots: meterBodySlots,
+  hasCredential: hasWalletCredential, precheck: precheckWallet, checkRateLimit: checkLargeBodyRate, verify: captureRawBody,
 }));
-// : an Archive upload carries one sealed part of one day (up to 24 MB of ciphertext
-// line, ARCHIVE_MAX_PART_BYTES), so its two upload routes take a larger body. Same raw-body capture
-// (the device route is body-bound; the app's token binds the body hash).
-const ARCHIVE_PART_BODY_LIMIT = '53mb'; // encrypted transport of the unchanged 24 MB part
-app.use(['/v1/archive/device/parts', '/v1/archive/mobile/parts'], express.json({ inflate: false,
-  limit: ARCHIVE_PART_BODY_LIMIT,
-  verify: (req, _res, buf) => {
-    (req as Request).rawBody = buf.toString('utf8');
-  },
+app.use(['/v1/meter/batch', '/v1/meter/transit'], largeJsonBody({
+  limitBytes: METER_BATCH_BODY_LIMIT_BYTES, bucket: 'meter', slots: meterBodySlots,
+  hasCredential: hasDeviceCredential, precheck: precheckDevice, checkRateLimit: checkLargeBodyRate, verify: captureRawBody,
 }));
-// Alchemy address-activity deliveries: a Solana delivery carries whole transactions, so this route
-// takes a larger body. Same raw-body capture (the webhook signs the exact bytes).
-app.use('/v1/alchemy/address-activity', express.json({ inflate: false,
-  limit: '4mb',
-  verify: (req, _res, buf) => {
-    (req as Request).rawBody = buf.toString('utf8');
-  },
+// An Archive upload carries one sealed part of one day (up to 24 MB of ciphertext line,
+// ARCHIVE_MAX_PART_BYTES). The device route is body-bound; the app's token binds the body hash.
+const ARCHIVE_PART_BODY_LIMIT_BYTES = 53 * 1024 * 1024; // encrypted transport of the unchanged 24 MB part
+app.use('/v1/archive/device/parts', largeJsonBody({
+  limitBytes: ARCHIVE_PART_BODY_LIMIT_BYTES, bucket: 'archive', slots: archiveBodySlots,
+  hasCredential: hasDeviceCredential, precheck: precheckDevice, checkRateLimit: checkLargeBodyRate, verify: captureRawBody,
+}));
+app.use('/v1/archive/mobile/parts', largeJsonBody({
+  limitBytes: ARCHIVE_PART_BODY_LIMIT_BYTES, bucket: 'archive-mobile', slots: archiveBodySlots,
+  hasCredential: hasWalletCredential, precheck: precheckWallet, checkRateLimit: checkLargeBodyRate, verify: captureRawBody,
+}));
+// Alchemy address-activity deliveries: a Solana delivery carries whole transactions. The webhook
+// signs the exact bytes, so before the body nothing names a principal: a large delivery must carry
+// a well-formed signature header and is bucketed by its transport IP; the signature itself is
+// verified over the body on the route.
+app.use('/v1/alchemy/address-activity', largeJsonBody({
+  limitBytes: 4 * 1024 * 1024, bucket: 'alchemy', slots: alchemyBodySlots,
+  hasCredential: (req) => /^[0-9a-f]{64}$/i.test(String(req.headers['x-alchemy-signature'] ?? '')),
+  precheck: async () => ({ ok: true, principal: 'alchemy-webhook', verified: false }),
+  checkRateLimit: checkLargeBodyRate, verify: captureRawBody,
 }));
 app.use(express.json({ inflate: false,
   limit: '220kb', // authenticated ciphertext of the former 100 KB logical request
