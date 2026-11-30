@@ -975,7 +975,7 @@ export async function createForumPost(body: {
   parent_post_id?: string;
 }, biometricAction?: BiometricAction): Promise<ForumPost> {
   // signed by this phone's device key so a reader's witnessed act can cite it.
-  return request('POST', '/forum/post', { ...body, ...(await forumPostSignatureField(body.content)) }, true, biometricAction);
+  return request('POST', '/forum/post', { ...body, ...(await forumPostSignatureField(body.content, biometricAction)) }, true, biometricAction);
 }
 
 export async function replyToPost(postId: string, body: {
@@ -983,7 +983,7 @@ export async function replyToPost(postId: string, body: {
   channel?: string;
   content: string;
 }, biometricAction?: BiometricAction): Promise<ForumPost> {
-  return request('POST', `/forum/post/${postId}/reply`, { ...body, ...(await forumPostSignatureField(body.content)) }, true, biometricAction);
+  return request('POST', `/forum/post/${postId}/reply`, { ...body, ...(await forumPostSignatureField(body.content, biometricAction)) }, true, biometricAction);
 }
 
 export async function voteOnPost(postId: string, vote_type: 'upvote' | 'downvote', biometricAction?: BiometricAction): Promise<unknown> {
@@ -1072,7 +1072,7 @@ export async function postHumanJob(body: {
    */
   direction?: HumanJobDirection;
 }, biometricAction?: BiometricAction): Promise<HumanJob> {
-  return request('POST', '/jobs/post', { ...body, ...(await jobPostSignatureField(body.title, body.description)) }, true, biometricAction);
+  return request('POST', '/jobs/post', { ...body, ...(await jobPostSignatureField(body.title, body.description, biometricAction)) }, true, biometricAction);
 }
 
 export async function applyForHumanJob(jobId: string, body?: {
@@ -1132,7 +1132,7 @@ export async function fundHumanJobEscrow(jobId: string, txHash: string, biometri
 
 export async function deliverHumanJob(jobId: string, deliverable: { deliverable_uri?: string; deliverable_body?: string } = {}, biometricAction?: BiometricAction): Promise<HumanJob> {
   const signed = deliverable.deliverable_uri || deliverable.deliverable_body
-    ? await deliverableSignatureField(deliverable.deliverable_uri, deliverable.deliverable_body)
+    ? await deliverableSignatureField(deliverable.deliverable_uri, deliverable.deliverable_body, biometricAction)
     : {};
   return request('POST', `/jobs/${jobId}/deliver`, { ...deliverable, ...signed }, true, biometricAction);
 }
@@ -1318,7 +1318,7 @@ export async function featuredWants(biometricAction?: BiometricAction): Promise<
   return familyRequest('/v1/wants', 'GET', '/featured', undefined, biometricAction);
 }
 export async function postWant(body: { outcome: string; capabilities: string[]; budget_max_pvt?: string; expiry?: number }, biometricAction?: BiometricAction): Promise<WantView> {
-  return familyRequest('/v1/wants', 'POST', '', { ...body, ...(await wantSignatureField(body.outcome, body.capabilities)) }, biometricAction);
+  return familyRequest('/v1/wants', 'POST', '', { ...body, ...(await wantSignatureField(body.outcome, body.capabilities, undefined, biometricAction)) }, biometricAction);
 }
 export async function featureWant(wantId: string, burnId: string, biometricAction?: BiometricAction): Promise<{ placement: FeaturedPlacement; featured: FeaturedSlot[] }> {
   return familyRequest('/v1/wants', 'POST', `/${encodeURIComponent(wantId)}/feature`, { burn_id: burnId }, biometricAction);

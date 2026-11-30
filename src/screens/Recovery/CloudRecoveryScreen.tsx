@@ -364,7 +364,7 @@ const CloudRecoveryScreen = ({ navigation }: any) => {
                 // The restored wallet's own Solana address (best-effort; retried on later app opens).
                 proveSolanaAddress: () => ensureSolanaAddressProven(biometricAction),
                 // The phone's output-signing key for the restored wallet (best-effort; retried on later opens).
-                registerOutputSigningKey: () => ensureAppOutputKeyRegistered(),
+                registerOutputSigningKey: () => ensureAppOutputKeyRegistered(biometricAction),
             });
 
             completeOnboarding('wallet');

@@ -186,7 +186,7 @@ export default function CommonsWants({ navigation, embedded = false, header }: P
         Alert.alert(t(copy.title), `${t(copy.body, { name: linked?.display_name || shortAddress(w.poster_wallet_id) })}\n\n${t('commons.threadDraftKept')}`);
         return;
       }
-      const sealed = sealThreadMessage(await signedThreadPlaintext(body), { [myId]: kp.pubkeyB64u, [w.poster_wallet_id]: theirs.pubkey_b64u });
+      const sealed = sealThreadMessage(await signedThreadPlaintext(body, biometricAction), { [myId]: kp.pubkeyB64u, [w.poster_wallet_id]: theirs.pubkey_b64u });
       // A kept answer sent by hand is claimed first, so the automatic flush never sends it too.
       if (reachDraft && !(await claimPendingDraft(reachDraft.id))) { setReachWant(null); setReachDraft(null); return; }
       claimedId = reachDraft?.id ?? null;

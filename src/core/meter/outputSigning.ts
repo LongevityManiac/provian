@@ -14,6 +14,10 @@
  * ProvenanceEnvelopeManager). There is no "declare a citation" call: a citation is captured, never
  * declared.
  *
+ * The device key never shows Face ID on its own: without a live approval (`BiometricAction`) a
+ * signature is refused, so registration and output signatures happen inside an approval the person
+ * already gave (the unlock, a Commons write). A background attempt without one simply defers.
+ *
  * Pure module: the KeyManager / relay bindings are injected (`outputSigningRuntime.ts`), so this file
  * is testable without native modules.
  */
@@ -32,6 +36,7 @@ import {
     type OutputSignature,
 } from './output-signature';
 import type { InputOrigin, OriginWitness } from '../provenance/inputOrigins';
+import type { BiometricAction } from '../security/biometricAction';
 
 export type OutputBytes = string | Uint8Array;
 
@@ -39,8 +44,11 @@ export type OutputBytes = string | Uint8Array;
 export interface AppOutputSignerDeps {
     /** The PE attestation key's public key (SEC1 uncompressed hex), or null when there is none. */
     getPublicKey(): Promise<string | null>;
-    /** Sign a 0x-prefixed 32-byte digest with the PE attestation key; `v` is null for P-256 hardware. */
-    signDigest(digest0x: string): Promise<{ signature: string; v: number | null }>;
+    /**
+     * Sign a 0x-prefixed 32-byte digest with the PE attestation key; `v` is null for P-256 hardware.
+     * With `action`, the signature uses that live approval; without one it never prompts and may refuse.
+     */
+    signDigest(digest0x: string, action?: BiometricAction): Promise<{ signature: string; v: number | null }>;
     getUserId(): Promise<string | null>;
     /** POST /v1/wallet/output-signing-key; null on refusal or network failure. */
     register(body: { public_key: string; proof: string }): Promise<{ registered: boolean } | null>;
@@ -59,8 +67,8 @@ export function outputHashOf(output: OutputBytes): string {
 }
 
 /** A P-256 r‖s from the device key, or a refusal (the software fallback is secp256k1 and never signs outputs). */
-async function p256Sign(deps: AppOutputSignerDeps, digestHex: string): Promise<string> {
-    const r = await deps.signDigest(`0x${digestHex}`);
+async function p256Sign(deps: AppOutputSignerDeps, digestHex: string, action?: BiometricAction): Promise<string> {
+    const r = await deps.signDigest(`0x${digestHex}`, action);
     const sig = r.signature.toLowerCase().replace(/^0x/, '');
     if (r.v !== null || !/^[0-9a-f]{128}$/.test(sig)) {
         throw new Error('output_signing_requires_the_hardware_device_key');
@@ -69,10 +77,13 @@ async function p256Sign(deps: AppOutputSignerDeps, digestHex: string): Promise<s
 }
 
 export interface AppOutputSigner {
-    /** Register the device key once (idempotent); answers the signer id (`aok_…`). */
-    ensureRegistered(): Promise<string>;
-    /** Sign an output the person hands out (registers first when needed). */
-    signOutput(output: OutputBytes): Promise<OutputSignature>;
+    /**
+     * Register the device key once (idempotent); answers the signer id (`aok_…`). With a live
+     * approval the failure backoff is skipped: the person is present, so it is tried now.
+     */
+    ensureRegistered(action?: BiometricAction): Promise<string>;
+    /** Sign an output the person hands out (registers first when needed), inside their approval. */
+    signOutput(output: OutputBytes, action?: BiometricAction): Promise<OutputSignature>;
 }
 
 export function createAppOutputSigner(deps: AppOutputSignerDeps): AppOutputSigner {
@@ -84,16 +95,16 @@ export function createAppOutputSigner(deps: AppOutputSignerDeps): AppOutputSigne
     const now = (): number => (deps.now ? deps.now() : Date.now());
     let inFlight: Promise<string> | null = null;
     let failedAtMs: number | null = null;
-    const registerOnce = async (): Promise<string> => {
+    const registerOnce = async (action?: BiometricAction): Promise<string> => {
         const userId = await deps.getUserId();
         if (!userId) throw new Error('output_signing_no_wallet');
         const pub = await publicKey();
         const keyId = appOutputKeyId(pub);
         if (await deps.isRegistered(keyId, userId)) return keyId;
-        if (failedAtMs !== null && now() - failedAtMs < OUTPUT_KEY_RETRY_BACKOFF_MS) throw new Error('output_signing_key_backoff');
+        if (!action && failedAtMs !== null && now() - failedAtMs < OUTPUT_KEY_RETRY_BACKOFF_MS) throw new Error('output_signing_key_backoff');
         try {
             const message = outputKeyRegistrationMessage('app', userId, pub);
-            const proof = await p256Sign(deps, bytesToHex(sha256(utf8ToBytes(message))));
+            const proof = await p256Sign(deps, bytesToHex(sha256(utf8ToBytes(message))), action);
             const result = await deps.register({ public_key: pub, proof });
             if (result === null || result.registered !== true) throw new Error('output_signing_key_refused');
         } catch (err) {
@@ -105,18 +116,19 @@ export function createAppOutputSigner(deps: AppOutputSignerDeps): AppOutputSigne
         return keyId;
     };
     // Idempotent and shared: concurrent triggers (setup, restore, unlock, ticks, a write) run once.
-    const ensureRegistered = (): Promise<string> => {
-        if (inFlight) return inFlight;
-        const run = registerOnce().finally(() => { inFlight = null; });
+    // A caller holding an approval never settles for a shared attempt that had none.
+    const ensureRegistered = (action?: BiometricAction): Promise<string> => {
+        if (inFlight) return action ? inFlight.catch(() => ensureRegistered(action)) : inFlight;
+        const run = registerOnce(action).finally(() => { inFlight = null; });
         inFlight = run;
         return run;
     };
     return {
         ensureRegistered,
-        async signOutput(output: OutputBytes): Promise<OutputSignature> {
-            const keyId = await ensureRegistered();
+        async signOutput(output: OutputBytes, action?: BiometricAction): Promise<OutputSignature> {
+            const keyId = await ensureRegistered(action);
             const hash = outputHashOf(output);
-            const sig = await p256Sign(deps, outputSignatureDigestHex(hash));
+            const sig = await p256Sign(deps, outputSignatureDigestHex(hash), action);
             const out = normalizeOutputSignature({ hash, signer: { kind: 'app', id: keyId }, scheme: 'p256_sha256', sig });
             if (out === null) throw new Error('output_signature_did_not_normalize');
             return out;

@@ -267,7 +267,7 @@ const ImportRecoveryPhraseScreen = ({ navigation, route }: Props) => {
             // The restored wallet's own Solana address (best-effort; retried on later app opens).
             proveSolanaAddress: () => ensureSolanaAddressProven(biometricAction),
             // The phone's output-signing key for the restored wallet (best-effort; retried on later opens).
-            registerOutputSigningKey: () => ensureAppOutputKeyRegistered(),
+            registerOutputSigningKey: () => ensureAppOutputKeyRegistered(biometricAction),
         });
 
         // The wallet is now fully recovered and ACCESSIBLE — seed in SecureStore,

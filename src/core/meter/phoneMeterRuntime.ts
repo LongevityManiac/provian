@@ -363,6 +363,14 @@ async function finishRelayUnlock(address: string | null, biometricAction: Biomet
     await step('message-key-publish', async () => {
         if (!(await ensureMessageKeyAtLaunch({ allowPrompt: false, biometricAction }, biometricAction))) throw new Error('not published');
     });
+    // The device key signs only inside an approval, so the output key registers here (ticks and
+    // foregrounds without one just defer).
+    if (stillApproved()) {
+        await step('output-key', async () => {
+            const { ensureAppOutputKeyRegistered } = await import('./outputSigningRuntime');
+            if ((await ensureAppOutputKeyRegistered(biometricAction)) !== 'registered') throw new Error('not registered');
+        });
+    }
     if (stillApproved()) {
         await step('solana-proof', async () => {
             const outcome = await (await import('../chains/solana/solanaAddressProof')).ensureSolanaAddressProven(biometricAction);

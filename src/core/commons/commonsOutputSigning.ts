@@ -8,8 +8,9 @@
  * text whose hash the write's PE seals (`forumPostOutputText`, `wantOutputText`, `jobPostOutputText`,
  * `deliverableOutputText`). The relay verifies it is the author's and serves it with the record. A
  * thread message is E2E ciphertext, so its signature rides inside the sealed plaintext
- * (`withThreadOutputSignature`). Signing is best-effort: no signer installed, no registered key, or
- * a signing failure sends the write unsigned (it just is not citable).
+ * (`withThreadOutputSignature`). The signature uses the write's own approval (the device key never
+ * shows Face ID by itself). Signing is best-effort: no signer installed, no approval, no registered
+ * key, or a signing failure sends the write unsigned (it just is not citable).
  *
  * CAPTURE. When the app SHOWS someone else's signed output, `captureShownOutput` queues it through
  * the one capture rule (`enqueueReceivedOutput` kept only when the signature names the hash of the
@@ -26,8 +27,9 @@ import {
     type OutputSignature,
 } from '../meter/output-signature';
 import { enqueueReceivedOutput } from '../meter/outputSigning';
+import type { BiometricAction } from '../security/biometricAction';
 
-export type CommonsOutputSigner = (text: string) => Promise<OutputSignature>;
+export type CommonsOutputSigner = (text: string, action?: BiometricAction) => Promise<OutputSignature>;
 
 let signer: CommonsOutputSigner | null = null;
 
@@ -37,30 +39,32 @@ export function setCommonsOutputSigner(next: CommonsOutputSigner | null): void {
 }
 
 /** The phone's signature over `text`, or null (never throws, never blocks a write). */
-export async function signCommonsOutput(text: string): Promise<OutputSignature | null> {
+export async function signCommonsOutput(text: string, action?: BiometricAction): Promise<OutputSignature | null> {
     if (signer === null || text.length === 0) return null;
     try {
-        return await signer(text);
+        return await signer(text, action);
     } catch {
         return null;
     }
 }
 
 /** `{ provian_output_signature }` to spread into a write body, or `{}` when unsigned. */
-export async function signatureField(text: string): Promise<{ provian_output_signature?: OutputSignature }> {
-    const s = await signCommonsOutput(text);
+export async function signatureField(text: string, action?: BiometricAction): Promise<{ provian_output_signature?: OutputSignature }> {
+    const s = await signCommonsOutput(text, action);
     return s ? { provian_output_signature: s } : {};
 }
 
-export const forumPostSignatureField = (content: string) => signatureField(forumPostOutputText(content));
-export const wantSignatureField = (outcome: string, capabilities: readonly string[], preferredChains?: readonly string[]) =>
-    signatureField(wantOutputText(outcome, capabilities, preferredChains ?? []));
-export const jobPostSignatureField = (title: string, description: string) => signatureField(jobPostOutputText(title, description));
-export const deliverableSignatureField = (uri?: string | null, body?: string | null) => signatureField(deliverableOutputText(uri, body));
+export const forumPostSignatureField = (content: string, action?: BiometricAction) => signatureField(forumPostOutputText(content), action);
+export const wantSignatureField = (outcome: string, capabilities: readonly string[], preferredChains?: readonly string[], action?: BiometricAction) =>
+    signatureField(wantOutputText(outcome, capabilities, preferredChains ?? []), action);
+export const jobPostSignatureField = (title: string, description: string, action?: BiometricAction) =>
+    signatureField(jobPostOutputText(title, description), action);
+export const deliverableSignatureField = (uri?: string | null, body?: string | null, action?: BiometricAction) =>
+    signatureField(deliverableOutputText(uri, body), action);
 
 /** The plaintext to seal for a thread message: the text, plus its signature trailer when signed. */
-export async function signedThreadPlaintext(text: string): Promise<string> {
-    const s = await signCommonsOutput(text);
+export async function signedThreadPlaintext(text: string, action?: BiometricAction): Promise<string> {
+    const s = await signCommonsOutput(text, action);
     return s ? withThreadOutputSignature(text, s) : text;
 }
 

@@ -97,8 +97,12 @@ class ProvianSecureEnclaveP256: NSObject {
   }
 
   // [C-11] signDigest now accepts frictionLevel parameter.
-  // Only 'hard_confirm' triggers biometric authentication before signing.
-  // 'auto_approve' and 'soft_confirm' sign silently (friction routing already handled auth).
+  // Only 'hard_confirm' shows Face ID, once, and signs with that same authenticated context.
+  // 'auto_approve' and 'soft_confirm' never show UI: the key's .biometryCurrentSet ACL would
+  // otherwise make iOS present its own Face ID sheet on every signature, outside the app's prompt
+  // queue, colliding with the unlock prompt. Without a live authentication they are refused
+  // (errSecInteractionNotAllowed) and the caller signs later with an approved action
+  // (ProvianSecureSeed.signDeviceDigestAsync), or goes unsigned where the signature is optional.
   //
   // [Chunk I native pass] frictionLevel must be one of the recognized values.
   // Unknown values are rejected (fail-closed) per "Unknown = Block, Not Warn" -
@@ -142,25 +146,32 @@ class ProvianSecureEnclaveP256: NSObject {
       context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,
                              localizedReason: "Authorize transaction signing") { success, evaluateError in
         if success {
-          self.performSign(tag: tag, digestBytes: digestBytes, resolve: resolve, reject: reject)
+          // The context just authenticated: the key read below uses it instead of prompting again.
+          context.interactionNotAllowed = true
+          self.performSign(tag: tag, digestBytes: digestBytes, context: context, resolve: resolve, reject: reject)
         } else {
           reject("SIGN_ERROR", "Biometric authentication failed: \(evaluateError?.localizedDescription ?? "cancelled")", nil)
         }
       }
     } else {
-      // auto_approve or soft_confirm: sign without biometric prompt
-      performSign(tag: tag, digestBytes: digestBytes, resolve: resolve, reject: reject)
+      // auto_approve or soft_confirm: never prompt. A context that forbids UI makes iOS refuse
+      // instead of presenting Face ID for the key's biometric ACL.
+      let silent = LAContext()
+      silent.interactionNotAllowed = true
+      performSign(tag: tag, digestBytes: digestBytes, context: silent, resolve: resolve, reject: reject)
     }
   }
 
   private func performSign(tag: Data,
                            digestBytes: [UInt8],
+                           context: LAContext,
                            resolve: @escaping RCTPromiseResolveBlock,
                            reject: @escaping RCTPromiseRejectBlock) {
     let query: [String: Any] = [
       kSecClass as String: kSecClassKey,
       kSecAttrApplicationTag as String: tag,
       kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
+      kSecUseAuthenticationContext as String: context,
       kSecReturnRef as String: true,
     ]
 

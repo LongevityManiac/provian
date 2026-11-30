@@ -6,11 +6,14 @@
  *
  * `ensureAppOutputKeyRegistered()` runs at wallet setup (AttestationScreen), at restore
  * (registerRecoveredHumanWallet) and on later opens (phoneMeterRuntime: unlock + foreground ticks):
- * best-effort, idempotent, never throws, never prompts. It also installs the Commons signer so a
+ * best-effort, idempotent, never throws, never prompts. The device key signs only inside a live
+ * approval: the unlock passes its own, so registration completes there; a tick or foreground without
+ * one defers. It also installs the Commons signer so a
  * person's posts, wants, job posts, deliverables and thread messages carry the signature.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import KeyManager from '../security/KeyManager';
+import type { BiometricAction } from '../security/biometricAction';
 import RelayAPIService from '../../services/RelayAPIService';
 import { createAppOutputSigner, type AppOutputSigner } from './outputSigning';
 import { setCommonsOutputSigner } from '../commons/commonsOutputSigning';
@@ -19,7 +22,7 @@ const REGISTERED_KEY_PREFIX = '@provian_output_key_registered_v2:';
 
 export const appOutputSigner: AppOutputSigner = createAppOutputSigner({
     getPublicKey: () => KeyManager.getPublicKey(),
-    signDigest: (digest0x) => KeyManager.signDigest(digest0x, 'auto_approve'),
+    signDigest: (digest0x, action) => KeyManager.signDigest(digest0x, 'auto_approve', action),
     getUserId: () => RelayAPIService.getUserId(),
     register: (body) => RelayAPIService.registerOutputSigningKey(body),
     isRegistered: async (keyId, userId) => {
@@ -41,10 +44,10 @@ export const appOutputSigner: AppOutputSigner = createAppOutputSigner({
 export type OutputKeyOutcome = 'registered' | 'deferred';
 
 /** Register the phone's output key (if needed) and install the Commons signer. Never throws. */
-export async function ensureAppOutputKeyRegistered(): Promise<OutputKeyOutcome> {
-    setCommonsOutputSigner((text) => appOutputSigner.signOutput(text));
+export async function ensureAppOutputKeyRegistered(action?: BiometricAction): Promise<OutputKeyOutcome> {
+    setCommonsOutputSigner((text, writeAction) => appOutputSigner.signOutput(text, writeAction));
     try {
-        await appOutputSigner.ensureRegistered();
+        await appOutputSigner.ensureRegistered(action);
         return 'registered';
     } catch {
         return 'deferred';

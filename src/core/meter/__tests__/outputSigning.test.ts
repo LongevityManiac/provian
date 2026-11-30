@@ -67,6 +67,54 @@ describe('phone output signer', () => {
         expect(deps.register).toHaveBeenCalledTimes(2); // the marker is per wallet user
     });
 
+    it('the device key signs inside the caller\'s approval: registration and output carry it; a background trigger carries none', async () => {
+        const seen: unknown[] = [];
+        const base = hardwareDeps();
+        const signer = createAppOutputSigner({ ...base, signDigest: async (d, action) => { seen.push(action); return base.signDigest(d); } });
+        const approval = Object.freeze({ nativeId: 'unlock' });
+        await signer.signOutput('posted', approval);
+        expect(seen).toEqual([approval, approval]); // the registration proof, then the output
+        const background = createAppOutputSigner({ ...hardwareDeps(), signDigest: async (d, action) => { seen.push(action); return base.signDigest(d); } });
+        seen.length = 0;
+        await background.ensureRegistered();
+        expect(seen).toEqual([undefined]);
+    });
+
+    it('a background refusal (no approval, no prompt) never blocks the next approved attempt', async () => {
+        let t = 0;
+        const base = hardwareDeps({ now: () => t });
+        // The iOS device key refuses without a live approval instead of showing Face ID.
+        const signDigest = vi.fn(async (d: string, action?: unknown) => {
+            if (!action) throw new Error('SIGN_ERROR: interaction not allowed');
+            return base.signDigest(d);
+        });
+        const signer = createAppOutputSigner({ ...base, signDigest });
+        await expect(signer.ensureRegistered()).rejects.toThrow('interaction not allowed');
+        // RED control: without an approval the backoff still holds triggers off.
+        await expect(signer.ensureRegistered()).rejects.toThrow('output_signing_key_backoff');
+        expect(base.register).not.toHaveBeenCalled();
+        // The unlock's approval tries now, inside the backoff window.
+        expect(await signer.ensureRegistered(Object.freeze({ nativeId: 'unlock' }))).toBe(V.app_key_id);
+        expect(base.register).toHaveBeenCalledTimes(1);
+    });
+
+    it('an approved caller joins a shared attempt, and retries itself when that attempt had no approval and failed', async () => {
+        const base = hardwareDeps();
+        let release!: () => void;
+        const gate = new Promise<void>(r => { release = r; });
+        const signDigest = vi.fn(async (d: string, action?: unknown) => {
+            if (!action) { await gate; throw new Error('SIGN_ERROR: interaction not allowed'); }
+            return base.signDigest(d);
+        });
+        const signer = createAppOutputSigner({ ...base, signDigest });
+        const background = signer.ensureRegistered();
+        const approved = signer.ensureRegistered(Object.freeze({ nativeId: 'unlock' }));
+        release();
+        await expect(background).rejects.toThrow('interaction not allowed');
+        expect(await approved).toBe(V.app_key_id);
+        expect(base.register).toHaveBeenCalledTimes(1);
+    });
+
     it('RED — after a refusal, triggers back off (no hammering) until the backoff passes', async () => {
         let t = 0;
         const register = vi.fn(async () => null);

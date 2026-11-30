@@ -86,8 +86,8 @@ const AttestationScreen = ({ navigation }: any) => {
             // session the backup step opened; never blocks setup, retried on later app opens.
             void ensureSolanaAddressProven();
             // Register this phone's output-signing key (its PE attestation key, never the wallet key)
-            // so what the person hands out on the Commons is signed and citable. Never prompts;
-            // retried on later opens.
+            // so what the person hands out on the Commons is signed and citable. Never prompts: with no
+            // live approval here it waits for the next unlock, which registers it.
             void ensureAppOutputKeyRegistered();
 
             // One optional, skippable stop before MainTabs: the community-email

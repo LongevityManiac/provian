@@ -305,7 +305,7 @@ export default function CommonsThread({ navigation, route }: Props) {
             return;
           }
           // signed by this phone's device key, inside the sealed plaintext.
-          const sealed = sealThreadMessage(await signedThreadPlaintext(body), keys);
+          const sealed = sealThreadMessage(await signedThreadPlaintext(body, biometricAction), keys);
           attempted = true;
           if (!threadId) {
             // First message of a direct conversation: it opens the thread (free with an open relationship

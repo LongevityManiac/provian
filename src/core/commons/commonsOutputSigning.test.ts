@@ -67,6 +67,30 @@ describe('a person\'s Commons writes carry the phone\'s signature over the seale
         expect((last().provian_output_signature as OutputSignature).hash).toBe(hashOf(deliverableOutputText(null, 'the work')));
     });
 
+    it('each write signs inside its own approval (the device key never prompts on its own)', async () => {
+        captureFetch();
+        const seen: unknown[] = [];
+        setCommonsOutputSigner(async (text, action) => {
+            seen.push(action);
+            const hash = outputHashOfText(text);
+            return { hash, signer: { kind: 'app', id: `aok_${'1'.repeat(32)}` }, scheme: 'p256_sha256', sig: '00'.repeat(64) };
+        });
+        const approval = Object.freeze({ nativeId: 'write' });
+        await CommonsService.createForumPost({ channel: 'general', content: 'x' }, approval);
+        await CommonsService.replyToPost('post_1', { content: 'y' }, approval);
+        await CommonsService.postWant({ outcome: 'a review', capabilities: ['legal'] }, approval);
+        await CommonsService.postHumanJob({
+            title: 'T', description: 'D', category: 'x', skills_required: [], location: { type: 'remote' }, compensation_type: 'pvt', deadline_hours: 1,
+        }, approval);
+        await CommonsService.deliverHumanJob('hjob_1', { deliverable_body: 'the work' }, approval);
+        await signedThreadPlaintext('hello', approval);
+        expect(seen).toEqual([approval, approval, approval, approval, approval, approval]);
+        // RED control: a write with no approval reaches the signer with none.
+        seen.length = 0;
+        await CommonsService.createForumPost({ channel: 'general', content: 'x' });
+        expect(seen).toEqual([undefined]);
+    });
+
     it('RED — no signer installed, or a signer that fails, sends the write UNSIGNED (never blocks it)', async () => {
         const last = captureFetch();
         await CommonsService.createForumPost({ channel: 'general', content: 'x' });

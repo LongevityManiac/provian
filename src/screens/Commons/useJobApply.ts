@@ -56,7 +56,7 @@ export function useJobApply(params: {
       if (!mine || mine.pubkey_b64u !== kp.pubkeyB64u) await CommonsService.publishMessageKey(kp.pubkeyB64u, biometricAction);
       const theirs = await CommonsService.readMessageKey(posterWalletId, biometricAction);
       if (!theirs) return null;
-      const sealed = sealThreadMessage(await signedThreadPlaintext(note), { [myWalletId]: kp.pubkeyB64u, [posterWalletId]: theirs.pubkey_b64u });
+      const sealed = sealThreadMessage(await signedThreadPlaintext(note, biometricAction), { [myWalletId]: kp.pubkeyB64u, [posterWalletId]: theirs.pubkey_b64u });
       return { ciphertexts: sealed.ciphertexts, content_sha256: sealed.content_sha256 };
     } catch (err) {
       console.log('[useJobApply] note sealing unavailable:', err instanceof Error ? err.message : err);
