@@ -4,6 +4,7 @@ import type { Request } from 'express';
 import {
   createSchedulerAuthenticator,
   EXPECTED_SCHEDULER_EMAIL,
+  OPS_RUNTIME_EMAIL,
   schedulerOidcAudiences,
   type IdTokenVerifier,
 } from './scheduler-auth';
@@ -11,11 +12,11 @@ import {
 const GOOD_TOKEN = 'good.oidc.token';
 const SECRET = 'a-static-scheduler-secret-value';
 
-function verifier(email: string | null = EXPECTED_SCHEDULER_EMAIL): IdTokenVerifier & { verifyIdToken: jest.Mock } {
+function verifier(email: string | null = EXPECTED_SCHEDULER_EMAIL, emailVerified = true): IdTokenVerifier & { verifyIdToken: jest.Mock } {
   return {
     verifyIdToken: jest.fn(async ({ idToken }: { idToken: string; audience: string[] }) => {
       if (idToken !== GOOD_TOKEN) throw new Error('Wrong number of segments in token');
-      return { getPayload: () => ({ email: email ?? undefined }) };
+      return { getPayload: () => ({ email: email ?? undefined, email_verified: emailVerified }) };
     }),
   };
 }
@@ -53,6 +54,16 @@ describe('scheduler authentication accepts only the scheduler OIDC identity', ()
     expect(await other(req({ authorization: `Bearer ${GOOD_TOKEN}` }))).toBe(false);
     const none = createSchedulerAuthenticator({ verifier: verifier(null), audiences: ['a'] });
     expect(await none(req({ authorization: `Bearer ${GOOD_TOKEN}` }))).toBe(false);
+  });
+
+  it('accepts the operator service runtime identity, which refreshes product answers and runs operator actions', async () => {
+    const auth = createSchedulerAuthenticator({ verifier: verifier(OPS_RUNTIME_EMAIL), audiences: ['https://api.provian.ai'] });
+    expect(await auth(req({ authorization: `Bearer ${GOOD_TOKEN}` }))).toBe(true);
+  });
+
+  it('RED: refuses an accepted identity whose email is not verified', async () => {
+    const auth = createSchedulerAuthenticator({ verifier: verifier(EXPECTED_SCHEDULER_EMAIL, false), audiences: ['https://api.provian.ai'] });
+    expect(await auth(req({ authorization: `Bearer ${GOOD_TOKEN}` }))).toBe(false);
   });
 
   it('refuses a missing or empty bearer', async () => {
