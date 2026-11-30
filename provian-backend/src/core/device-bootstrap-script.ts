@@ -8,11 +8,16 @@
  * command" flow) shows one line per OS:
  *
  * macOS / Linux:
- * curl -sSL -H 'x-provian-token: <hex>' "https://api.provian.ai/v1/bootstrap/device" | sh
+ * curl -fsSL https://provian.ai/install.sh | PROVIAN_SETUP_TOKEN=<hex> sh
  * Windows (PowerShell):
+ * $env:PROVIAN_SETUP_TOKEN='<hex>'; irm https://provian.ai/install.ps1 | iex
+ *
+ * Those run the website's static installer (core/static-installer). The relay's own lines keep
+ * working and serve the script below:
+ * curl -sSL -H 'x-provian-token: <hex>' "https://api.provian.ai/v1/bootstrap/device" | sh
  * irm -Headers @{'x-provian-token'='<hex>';'x-provian-platform'='windows'} "https://api.provian.ai/v1/bootstrap/device" | iex
  *
- * Both hit GET /v1/bootstrap/device (item 9: GET is canonical — a body-less
+ * Both relay lines hit GET /v1/bootstrap/device (item 9: GET is canonical — a body-less
  * POST with no Content-Length is refused 411 by Google Front End before it
  * reaches Cloud Run; POST with a header or a {"token" "…"} body is still served).
  * The token rides the x-provian-token HEADER — never the URL; the header dodges agent-shell quote
@@ -46,6 +51,7 @@
  */
 
 import { nodeEnsureSh, nodeEnsurePs, BOOTSTRAP_NODE_VERSION } from './bootstrap-node-ensure';
+import { staticInstallLines } from './agent-bootstrap-script';
 
 /** Path POST /v1/bootstrap/device serves the script. */
 export const DEVICE_BOOTSTRAP_SCRIPT_ROUTE = '/v1/bootstrap/device';
@@ -89,24 +95,61 @@ function normalize(params: DeviceBootstrapParams, who: string): { token: string;
 }
 
 /**
- * The macOS / Linux copy-paste line: a GET with the token in the
- * x-provian-token header, never the URL (item 9).
+ * The macOS / Linux copy-paste line: the website's static installer with the token in
+ * PROVIAN_SETUP_TOKEN, never the URL.
  */
 export function buildDeviceBootstrapCommand(params: DeviceBootstrapParams): string {
   const { token, relayUrl } = normalize(params, 'buildDeviceBootstrapCommand');
-  return `curl -sSL -H 'x-provian-token: ${token}' "${relayUrl}${DEVICE_BOOTSTRAP_SCRIPT_ROUTE}" | sh`;
+  return staticInstallLines([['PROVIAN_SETUP_TOKEN', token]], relayUrl).sh;
+}
+
+/** The Windows (PowerShell) copy-paste line for the same static installer. */
+export function buildDeviceBootstrapCommandWindows(params: DeviceBootstrapParams): string {
+  const { token, relayUrl } = normalize(params, 'buildDeviceBootstrapCommandWindows');
+  return staticInstallLines([['PROVIAN_SETUP_TOKEN', token]], relayUrl).powershell;
 }
 
 /**
- * The Windows (PowerShell) copy-paste line. The x-provian-platform:windows
- * header tells the route to return the PowerShell script instead of the sh one.
+ * sh: register this computer and install the daemon with the published SDK. Expects `say`,
+ * SETUP_TOKEN and RELAY_URL, and a Node on PATH (nodeEnsureSh).
  */
-export function buildDeviceBootstrapCommandWindows(params: DeviceBootstrapParams): string {
-  const { token, relayUrl } = normalize(params, 'buildDeviceBootstrapCommandWindows');
-  return (
-    `irm -Headers @{'x-provian-token'='${token}';'x-provian-platform'='windows'} ` +
-    `"${relayUrl}${DEVICE_BOOTSTRAP_SCRIPT_ROUTE}" | iex`
-  );
+export function deviceRegisterSh(): string {
+  return `# --- Register this computer + install the daemon -----------------------------
+# register-device full setup: register device -> write ~/.provian/credentials ->
+# install the global git hook -> start the observer. The one-time token travels
+# by env (PROVIAN_SETUP_TOKEN), never argv, so it never enters the process list.
+say 'Registering this computer with Provian...'
+# --skip-llm-session-consent: this rail runs non-interactively (curl | sh has no
+# TTY), so without it register-device fail-closes LLM session capture to OFF and
+# the daemon witnesses only git — never AI sessions. The flag auto-accepts capture
+# (consent is disclosed on the phone's "Connect a computer" screen before this
+# command is ever shown) and still prints the macOS permission deep-links the
+# foreground helper needs. One paste must enable 100% of intended capture.
+if ! PROVIAN_SETUP_TOKEN="$SETUP_TOKEN" PROVIAN_RELAY_URL="$RELAY_URL" \\
+     npx -y @provian/agent-sdk@latest register-device --yes --skip-llm-session-consent; then
+  say ''
+  say 'Provian setup could not finish. Generate a fresh command in the Provian app and paste it again.'
+  exit 1
+fi`;
+}
+
+/** PowerShell twin of deviceRegisterSh. Expects `Say`, $SetupToken and $RelayUrl. */
+export function deviceRegisterPs(): string {
+  return `# --- Register this computer + install the daemon -----------------------------
+# register-device full setup: register device -> write credentials -> install the
+# git hook -> start the observer. The one-time token travels by env, never argv.
+Say 'Registering this computer with Provian...'
+$env:PROVIAN_SETUP_TOKEN = $SetupToken
+$env:PROVIAN_RELAY_URL = $RelayUrl
+# --skip-llm-session-consent: non-interactive rail (irm | iex has no TTY) would
+# otherwise fail-close LLM session capture to OFF. Consent is disclosed on the
+# phone before this command is shown; one paste must enable 100% of capture.
+& npx -y '@provian/agent-sdk@latest' register-device --yes --skip-llm-session-consent
+if ($LASTEXITCODE -ne 0) {
+  Say ''
+  Say 'Provian setup could not finish. Generate a fresh command in the Provian app and paste it again.'
+  exit 1
+}`;
 }
 
 /**
@@ -126,23 +169,7 @@ say() { printf '%s\\n' "$*" >&2; }
 
 ${nodeEnsureSh()}
 
-# --- Register this computer + install the daemon -----------------------------
-# register-device full setup: register device -> write ~/.provian/credentials ->
-# install the global git hook -> start the observer. The one-time token travels
-# by env (PROVIAN_SETUP_TOKEN), never argv, so it never enters the process list.
-say 'Registering this computer with Provian...'
-# --skip-llm-session-consent: this rail runs non-interactively (curl | sh has no
-# TTY), so without it register-device fail-closes LLM session capture to OFF and
-# the daemon witnesses only git — never AI sessions. The flag auto-accepts capture
-# (consent is disclosed on the phone's "Connect a computer" screen before this
-# command is ever shown) and still prints the macOS permission deep-links the
-# foreground helper needs. One paste must enable 100% of intended capture.
-if ! PROVIAN_SETUP_TOKEN="$SETUP_TOKEN" PROVIAN_RELAY_URL="$RELAY_URL" \\
-     npx -y @provian/agent-sdk@latest register-device --yes --skip-llm-session-consent; then
-  say ''
-  say 'Provian setup could not finish. If Provian has not launched publicly yet, the installer is not available yet — try again after launch, or generate a fresh command in the Provian app.'
-  exit 1
-fi
+${deviceRegisterSh()}
 `;
 }
 
@@ -162,20 +189,6 @@ function Say($m) { [Console]::Error.WriteLine($m) }
 
 ${nodeEnsurePs()}
 
-# --- Register this computer + install the daemon -----------------------------
-# register-device full setup: register device -> write credentials -> install the
-# git hook -> start the observer. The one-time token travels by env, never argv.
-Say 'Registering this computer with Provian...'
-$env:PROVIAN_SETUP_TOKEN = $SetupToken
-$env:PROVIAN_RELAY_URL = $RelayUrl
-# --skip-llm-session-consent: non-interactive rail (irm | iex has no TTY) would
-# otherwise fail-close LLM session capture to OFF. Consent is disclosed on the
-# phone before this command is shown; one paste must enable 100% of capture.
-& npx -y '@provian/agent-sdk@latest' register-device --yes --skip-llm-session-consent
-if ($LASTEXITCODE -ne 0) {
-  Say ''
-  Say 'Provian setup could not finish. If Provian has not launched publicly yet, the installer is not available yet — try again after launch, or generate a fresh command in the Provian app.'
-  exit 1
-}
+${deviceRegisterPs()}
 `;
 }

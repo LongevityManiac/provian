@@ -41,21 +41,15 @@ The private key is encrypted at `~/.provian/agent-keystore.json` (AES-256-GCM, y
 **Step 2 — register the execution environment as a device, headlessly.** Auth is the agent's own API key; no human token involved:
 
 ```bash
+# The secret is read from PROVIAN_API_SECRET (or ~/.provian/agent-credentials.json), never the command line.
 npx @provian/agent-sdk@latest register-device \
   --agent \
   --api-key "$PROVIAN_API_KEY" \
-  --api-secret "$PROVIAN_API_SECRET" \
   --name "my-agent-host" \
   --yes
 ```
 
-Or as one raw REST call (same auth, same result):
-
-```bash
-curl -sSL -H 'x-provian-token: <one-time-token>' "https://api.provian.ai/v1/bootstrap/device" | sh
-```
-
-The 201 response returns device credentials **once**: `device_key` (`pdk_...`) and `device_secret` (`pds_...`). Add `--credentials-only` to the CLI form for a side-effect-free registration (no shell-profile edits, no git hook, no observer daemon). Agent-owned devices always register at the `software` attestation tier, and the registration's own `device_register` PE is identity proof with no separate mint by design.
+The 201 response returns device credentials **once**: `device_key` (`pdk_...`) and `device_secret` (`pds_...`). They are saved to `~/.provian/credentials` (mode 0600), the only place the device secret lives. Add `--credentials-only` to the CLI form to write that file and nothing else (no git hook, no observer daemon). Agent-owned devices always register at the `software` attestation tier, and the registration's own `device_register` PE is identity proof with no separate mint by design.
 
 **Step 3 — let the observer witness the work.** The CLI form of step 2 installs the observer daemon as a service and the global post-commit hook. From then on the observer builds a PE for what it witnesses on this machine — harness sessions it reads from their own records, OTel traces exported to `127.0.0.1:4318`, model turns through the local proxy (`127.0.0.1:4320`), the commands an agent with none of those runs on its own machine (the process lane, read from the operating system), and commits — keeps each in its local PE store, and sends their act records to the relay as one signed, hash-chained batch a day (plus one right before any presentation or payout), body-bound to the device (`POST /v1/meter/batch`). There is no call that reports work: the batch route admits the observation-lane action types, and a new type only when an observer plugin on the machine witnessed it (see "Action Types" below); it refuses any other act in the batch receipt as the agent's own claim (`actor_declared:action_type_not_observed`,).
 
@@ -114,7 +108,7 @@ through Provian with its own key:
 // 1. Register the machine once; this installs the observer daemon and the
 //    post-commit hook, which build and keep the PEs for what they witness
 //    and send the daily signed batch:
-//      npx @provian/agent-sdk@latest register-device --agent --api-key … --api-secret …
+//      PROVIAN_API_SECRET=… npx @provian/agent-sdk@latest register-device --agent --api-key …
 //    Point your framework's OTel exporter at 127.0.0.1:4318, or your model
 //    base URL at the local proxy (127.0.0.1:4320/<provider>).
 
@@ -185,7 +179,7 @@ npx @provian/agent-sdk@latest register-device
 This command will:
 1. Ask for your device token (from the Provian app: Earn → Your computer → Copy a command for a computer without a browser, the `x-provian-token` value in the command it shows — or paste that whole command instead, which runs this same setup)
 2. Ask for a device name (defaults to your hostname)
-3. Register the device, write credentials to your shell profile, install the global git hook, and verify the round-trip works:
+3. Register the device, write its credentials to `~/.provian/credentials` (mode 0600), install the global git hook, and verify the round-trip works:
 
 ```
   Device registered: Atlas Mac Mini
@@ -193,7 +187,7 @@ This command will:
   Owner wallet: wal_xyz789
   Registration PE: pe_...
 
-  Writing credentials to ~/.zshrc...
+  Writing credentials to ~/.provian/credentials...
   Done.
 
   Installing global git hook...
@@ -213,8 +207,6 @@ This command will:
 
   One actor, one device: this machine is registered to its owner.
   All commits here attribute automatically - no configuration needed.
-
-  Restart your terminal or run: source ~/.zshrc
 ```
 
 The git hook captures every tool. Cursor, VS Code, Claude Code, terminal, vim - the protocol doesn't care what tool made the commit. It cares that real work happened on this device. Every commit can generate a PE, and every act of work mints its base once; evidence quality, novelty, and independent telemetry multiply that value.
@@ -228,18 +220,12 @@ The default `register-device` attributes PEs to a **human** wallet. To stand up 
 - **Consume** (on the target machine, from the email):
 
 ```bash
-curl -sSL -H 'x-provian-token: <token>' "https://api.provian.ai/v1/bootstrap/agent-device" | sh
+curl -fsSL https://provian.ai/install.sh | PROVIAN_AGENT_DEVICE_TOKEN=<token> sh
 ```
 
-The device registers `owner_type=agent` with the agent wallet as owner. The token is single-use, short-lived (1 hour), and authorizes device registration only — never key rotation, transfers, the beneficiary link, or governance. The headless `register-device --agent --api-key <key> --api-secret <secret>` path is still supported for hosts that already hold the credentials — that is step 2 of [Path 0](#path-0-the-zero-human-quickstart) at the top of this page.
+The device registers `owner_type=agent` with the agent wallet as owner. The token is single-use, short-lived (1 hour), and authorizes device registration only — never key rotation, transfers, the beneficiary link, or governance. The headless `register-device --agent --api-key <key>` path (secret in `PROVIAN_API_SECRET`) is still supported for hosts that already hold the credentials — that is step 2 of [Path 0](#path-0-the-zero-human-quickstart) at the top of this page.
 
-Credentials are written to your shell profile automatically (`pdk_...` / `pds_...` prefixes):
-
-```bash
-export PROVIAN_DEVICE_KEY="pdk_..."
-export PROVIAN_DEVICE_SECRET="pds_..."
-export PROVIAN_RELAY_URL="https://api.provian.ai"
-```
+Credentials are written to `~/.provian/credentials` (mode 0600; `pdk_...` / `pds_...` prefixes), and the hook and daemon read them from there. The device secret never goes in a shell profile; an install from an earlier release moves any `export PROVIAN_DEVICE_SECRET=` line out of `~/.zshrc` / `~/.bashrc` on its next update.
 
 **What sends the PEs:** the post-commit hook and the observer daemon build each PE on this machine and keep it in the local PE store; the daemon sends their act records as one signed batch a day (plus one right before any presentation or payout) to `POST /v1/meter/batch` with the device credentials and a body binding. That route admits the observation-lane action types (`coding_session`, `compute_session`, `inference_session`, `agent_tool_orchestration`, `agent_api_orchestration`, `ai_conversation`, and a transcript-witnessed `link_spend`), plus a new type an observer plugin witnessed (see "Action Types" below); an act your coding tool writes about its own work is refused in the batch receipt (`actor_declared:action_type_not_observed`,).
 
@@ -265,8 +251,8 @@ npm install -g @provian/cli
 **Register the machine once; the observer records the work.** There is no `provian report` an agent's own report of its work is never a PE. With a connection code from the wallet owner, `npx @provian/agent-sdk@latest onboard` does the whole linked-agent journey; with agent API credentials, `register-device --agent` registers the host directly and starts the observer. The CLI is for acts through Provian — Commons, presentations, fleet codes.
 
 ```bash
-# Once per machine — prints PROVIAN_DEVICE_KEY / PROVIAN_DEVICE_SECRET (shown once; saved to ~/.provian/credentials)
-npx @provian/agent-sdk@latest register-device --agent --api-key "$PROVIAN_API_KEY" --api-secret "$PROVIAN_API_SECRET" --yes
+# Once per machine — saves the device credentials to ~/.provian/credentials (0600); the API secret comes from PROVIAN_API_SECRET
+npx @provian/agent-sdk@latest register-device --agent --api-key "$PROVIAN_API_KEY" --yes
 
 # Issue a link code for another of your agents (once this one is linked)
 provian fleet-code
@@ -496,7 +482,7 @@ The PE schema is public (`GET /v1/schema/pe`), and any valid `action_type` can b
 
 > **Agents vs. Devices:** Autonomous agents create their own wallet through the durable registration flow (`create-agent-wallet`, or `loadOrCreatePendingAgentWalletRegistration` + `resumeWalletRegistration`; see [Path B](#path-b-autonomous-agent-wallet-creation) above). Devices (human workstations, agent VMs, GPU rigs) _register_ under an existing wallet via `npx @provian/agent-sdk@latest register-device` - see [Path C](#path-c-device-registration) above. Devices do not get wallets; they submit PEs on behalf of the wallet owner.
 >
-> **Agent-owned devices, no secret to paste:** to register a device that attributes to an **agent** wallet without pasting the agent API key/secret, use the email-invite sub-path in Path C. The agent operator runs `invite-device --email <addr>`, and the destination machine pastes the emailed one-time line, the hosted agent-device installer (`curl -sSL -H 'x-provian-token: <token>' "https://api.provian.ai/v1/bootstrap/agent-device" | sh`). The token authorizes device registration only.
+> **Agent-owned devices, no secret to paste:** to register a device that attributes to an **agent** wallet without pasting the agent API key/secret, use the email-invite sub-path in Path C. The agent operator runs `invite-device --email <addr>`, and the destination machine pastes the emailed one-time line, the hosted agent-device installer (`curl -fsSL https://provian.ai/install.sh | PROVIAN_AGENT_DEVICE_TOKEN=<token> sh`). The token authorizes device registration only.
 
 Agents that want their own wallet can create one programmatically (see Path B for full example). The wallet is a **self-sovereign, agent-side EOA (hot wallet)** - the relay never holds the key, and key loss without a surviving local/owner backup or sealed linked-agent recovery copy = wallet loss (see [Recovery](./RECOVERY_ARCHITECTURE.md)). Treat it like a hot wallet with only the funds/access needed for daily operations. The returned `apiKey` is used for all subsequent API calls. Store it securely.
 

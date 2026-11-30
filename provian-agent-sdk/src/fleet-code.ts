@@ -28,9 +28,9 @@ export interface IssueFleetCodeParams {
 }
 
 export interface FleetCodeInstallLine {
-  /** macOS / Linux: `curl -sSL -H 'x-provian-token: …' "…/v1/bootstrap/agent" | sh` */
+  /** macOS / Linux: `curl -fsSL https://provian.ai/install.sh | PROVIAN_CONNECTION_TOKEN=… sh` */
   sh: string;
-  /** Windows PowerShell: `irm -Headers @{…} "…/v1/bootstrap/agent" | iex` */
+  /** Windows PowerShell: `$env:PROVIAN_CONNECTION_TOKEN='…'; irm https://provian.ai/install.ps1 | iex` */
   powershell: string;
 }
 

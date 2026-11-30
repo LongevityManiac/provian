@@ -20,7 +20,7 @@ describe('egress allow list: relay script mirrors the SDK', () => {
   });
 
   it('the agent install script prints every host before anything runs', () => {
-    const sh = buildAgentBootstrapScript({ token: 'PROV-ABCD-2345', relayUrl: 'https://api.provian.ai', bundleSha256: 'a'.repeat(64) });
+    const sh = buildAgentBootstrapScript({ token: 'PROV-ABCD-2345', relayUrl: 'https://api.provian.ai' });
     const head = sh.slice(0, sh.indexOf('Ensure a Node.js'));
     for (const h of ['api.provian.ai', ...EGRESS_ALLOW_HOSTS.map((x) => x.host)]) expect(head).toContain(`  ${h} — `);
   });

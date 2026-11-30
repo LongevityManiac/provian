@@ -21,21 +21,35 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { installLinePs, installLineSh } from '../../core/agents/installLines';
 
 const screenSrc = readFileSync(resolve(__dirname, 'ConnectAgentScreen.tsx'), 'utf8');
 const localesDir = resolve(__dirname, '../../i18n/locales');
 const localeFiles = readdirSync(localesDir).filter((f) => f.endsWith('.json'));
 
-describe('Connect screen install line is a GET (item 9)', () => {
-  it('agent + device lines carry the code in the header of a GET', () => {
-    expect(screenSrc).toContain("`curl -sSL -H 'x-provian-token: ${token}' \"${relayUrl}/v1/bootstrap/agent\" | sh`");
-    expect(screenSrc).toContain("`irm -Headers @{'x-provian-token'='${token}';'x-provian-platform'='windows'} \"${relayUrl}/v1/bootstrap/agent\" | iex`");
-    expect(screenSrc).toContain("`curl -sSL -H 'x-provian-token: ${token}' \"${relayUrl}/v1/bootstrap/device\" | sh`");
+describe('Connect screen install lines run the website\'s signature-checking installer', () => {
+  it('agent + device lines are the static installer with the code in the environment', () => {
+    expect(screenSrc).toContain("installLineSh([['PROVIAN_CONNECTION_TOKEN', token]], relayUrl)");
+    expect(screenSrc).toContain("installLinePs([['PROVIAN_CONNECTION_TOKEN', token]], relayUrl)");
+    expect(screenSrc).toContain("installLineSh([['PROVIAN_SETUP_TOKEN', token]], relayUrl)");
+    expect(screenSrc).toContain("installLinePs([['PROVIAN_SETUP_TOKEN', token]], relayUrl)");
   });
 
-  it('RED: never the body-less POST form GFE refuses with 411', () => {
-    expect(screenSrc).not.toContain("-X POST -H 'x-provian-token");
-    expect(screenSrc).not.toContain("irm -Method Post -Headers @{'x-provian-token'");
+  it('the lines it renders', () => {
+    const code = 'PROV-ABCD-2345';
+    expect(installLineSh([['PROVIAN_CONNECTION_TOKEN', code]], 'https://api.provian.ai'))
+      .toBe(`curl -fsSL https://provian.ai/install.sh | PROVIAN_CONNECTION_TOKEN=${code} sh`);
+    expect(installLinePs([['PROVIAN_CONNECTION_TOKEN', code]], 'https://api.provian.ai/'))
+      .toBe(`$env:PROVIAN_CONNECTION_TOKEN='${code}'; irm https://provian.ai/install.ps1 | iex`);
+    expect(installLineSh([['PROVIAN_SETUP_TOKEN', 'ab'.repeat(32)]], 'https://staging.example'))
+      .toBe(`curl -fsSL https://provian.ai/install.sh | PROVIAN_SETUP_TOKEN=${'ab'.repeat(32)} PROVIAN_RELAY_URL=https://staging.example sh`);
+  });
+
+  it('RED: never the relay-served script (whose key the relay itself supplies), never shell syntax in a value', () => {
+    expect(screenSrc).not.toContain('/v1/bootstrap/agent"');
+    expect(screenSrc).not.toContain('/v1/bootstrap/device"');
+    expect(() => installLineSh([['PROVIAN_CONNECTION_TOKEN', "x'; rm -rf ~ #"]])).toThrow();
+    expect(() => installLinePs([['PROVIAN_CONNECTION_TOKEN', '$(id)']])).toThrow();
   });
 });
 

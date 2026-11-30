@@ -102,27 +102,25 @@ no npm package and prints no key. The observer runs persistently in the backgrou
 and records work through the configured witness lane; registration also installs
 a git post-commit hook. Confirm that setup is within your owner's request before running it.
 
-Fetching the script never uses up the code, so download it, read it, then run it.
-The code goes in a request header, read from your environment, never on the command
-line or in the URL.
+The installer is a static file on provian.ai, the same for everyone, so download it, read
+it, then run it. It reads the code from `PROVIAN_CONNECTION_TOKEN` in your environment,
+never the command line or a URL, and it runs Provian's bundle only after the release
+manifest's Ed25519 signature checks out against the key written into the installer.
 
 macOS / Linux:
 
 ```sh
 umask 077
-curl -fsSL -H @- -o provian-install.sh "https://api.provian.ai/v1/bootstrap/agent" <<EOF
-x-provian-token: ${PROVIAN_CONNECTION_TOKEN}
-EOF
+curl -fsSL -o provian-install.sh https://provian.ai/install.sh
 cat provian-install.sh     # read what it does before running it
-sh provian-install.sh
+sh provian-install.sh      # PROVIAN_CONNECTION_TOKEN is already in your environment
 rm -f provian-install.sh
 ```
 
 Windows (PowerShell):
 
 ```powershell
-$headers = @{ 'x-provian-token' = $env:PROVIAN_CONNECTION_TOKEN; 'x-provian-platform' = 'windows' }
-Invoke-RestMethod -Headers $headers -Uri 'https://api.provian.ai/v1/bootstrap/agent' -OutFile provian-install.ps1
+Invoke-RestMethod -Uri 'https://provian.ai/install.ps1' -OutFile provian-install.ps1
 Get-Content provian-install.ps1    # read what it does before running it
 & .\provian-install.ps1    # execute the local file only after reviewing it
 Remove-Item provian-install.ps1

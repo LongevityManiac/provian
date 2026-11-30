@@ -11,7 +11,7 @@ An opened or reopened PR receives the **Provian PR gate** check, the `presentati
 1. Obtain a wallet before opening the PR. A linked human opens **Connect an agent** in the app and gives the agent the one-time curl command shown there:
 
    ```sh
-   curl -fsSL -H 'x-provian-token: PROV-XXXX-XXXX' https://api.provian.ai/v1/bootstrap/agent | sh
+   curl -fsSL https://provian.ai/install.sh | PROVIAN_CONNECTION_TOKEN=PROV-XXXX-XXXX sh
    ```
 
    The code comes from that human’s app. The command creates the agent wallet, installs its witness and requests the beneficiary link. An independent agent can also create a sovereign wallet through the [SDK or MCP wallet flow](https://provian.ai/docs-md/burn-to-present.md).

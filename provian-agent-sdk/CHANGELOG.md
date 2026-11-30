@@ -1,3 +1,10 @@
+## 1.15.3
+
+- The device secret lives only in `~/.provian/credentials` (mode 0600). `register-device` no longer writes `export PROVIAN_DEVICE_SECRET=…` (or the Provian credentials block) into `~/.zshrc` / `~/.bashrc`, and `--credentials-only` now writes that file instead of printing the exports.
+- An install from an earlier release moves the secret out on its next daemon start (and on any `register-device` run): it writes the secret into the credentials file first when the file does not hold one, then removes the Provian credentials block and every line that sets `PROVIAN_DEVICE_SECRET` from each shell startup file, leaving the rest of the file byte for byte and its mode as they were. A file it cannot secure first is left untouched and named. It never prints the secret.
+- `register-device` refuses `--api-secret` on the command line, where the process list and shell history keep it. The agent API secret comes from `PROVIAN_API_SECRET`, `~/.provian/agent-credentials.json`, or a hidden prompt.
+- `setup-hook` reads the device credentials from the credentials file instead of asking for shell exports.
+
 ## 1.15.2
 
 - The desktop observer tells the operator when a provider's conversation pages stop yielding a session id. Each provider page the person works on in a browser is judged: new-chat, home and other non-conversation pages (now named per provider in the catalog's `non_conversation_url_regex`) are never judged, nor is a page whose path carries no id. Once an hour the daemon sends, per provider, each page shape it saw and how many of those pages yielded a session id. A shape keeps only a plain first route word, every deeper segment becoming `:id` or `:x` (`/session/:id`, `/g/:id/:x/:id`); no URL, id, slug, name or text is sent, and the relay keeps the tally with no device or person attached.

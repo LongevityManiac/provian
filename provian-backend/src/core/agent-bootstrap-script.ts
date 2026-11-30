@@ -6,11 +6,17 @@
  * app shows one line per OS:
  *
  * macOS / Linux:
- * curl -sSL -H 'x-provian-token: PROV-XXXX-XXXX' "https://api.provian.ai/v1/bootstrap/agent" | sh
+ * curl -fsSL https://provian.ai/install.sh | PROVIAN_CONNECTION_TOKEN=PROV-XXXX-XXXX sh
  * Windows (PowerShell):
+ * $env:PROVIAN_CONNECTION_TOKEN='PROV-XXXX-XXXX'; irm https://provian.ai/install.ps1 | iex
+ *
+ * Those run the static installer the website serves (core/static-installer, built from this
+ * repository), which carries the release-signing key itself. The relay's own install lines keep
+ * working and serve a script built by the same code, checking the same signature:
+ * curl -sSL -H 'x-provian-token: PROV-XXXX-XXXX' "https://api.provian.ai/v1/bootstrap/agent" | sh
  * irm -Headers @{'x-provian-token'='PROV-XXXX-XXXX';'x-provian-platform'='windows'} "https://api.provian.ai/v1/bootstrap/agent" | iex
  *
- * Both are a GET of /v1/bootstrap/agent (item 9: a body-less POST with no
+ * Both relay lines are a GET of /v1/bootstrap/agent (item 9: a body-less POST with no
  * Content-Length is refused 411 by Google Front End before it reaches Cloud Run,
  * so GET is canonical; POST with the header or a {"token" "…"} body is still
  * served). The token rides the x-provian-token HEADER — never the URL; the
@@ -25,8 +31,9 @@
  * Node that can read the transcript store (shared prelude core/bootstrap-node-ensure
  * system Node only if it has a working flagless node:sqlite, else an official
  * checksum-verified download into ~/.provian/node, matching the device installer),
- * fetches a self-contained JS
- * bundle (no dependency install) and runs the unattended onboarding: create
+ * fetches a self-contained JS bundle (no dependency install), checks it against the release
+ * manifest signed by Provian's release key (core/signed-release-install), and only then runs the
+ * unattended onboarding: create
  * wallet → seal a recoverable copy of the key to the inviting human's phone
  * anchor → escrow the ciphertext → register device → start the observer → file
  * the link request. The human's single Accept tap then forms the 80/20 link —
@@ -44,6 +51,13 @@
 import { isValidConnectionTokenFormat } from './connection-token-format';
 import { nodeEnsureSh, nodeEnsurePs } from './bootstrap-node-ensure';
 import { GENESIS_OFFER_LINE, GENESIS_WINDOW_END_MS } from '../mcp/core/genesis-offer';
+import {
+  DEFAULT_INSTALL_RELAY_URL,
+  INSTALL_PS1_URL,
+  INSTALL_SH_URL,
+  verifiedBundleFetchPs,
+  verifiedBundleFetchSh,
+} from './signed-release-install';
 
 /** The Genesis window's end in epoch SECONDS (what `date -u +%s` prints). */
 const GENESIS_WINDOW_END_S = Math.floor(GENESIS_WINDOW_END_MS / 1000);
@@ -103,23 +117,46 @@ export const AGENT_WALLET_STATE_FILES: readonly string[] = [
   'pending-agent-wallet-registration.json',
 ];
 
+/** A plain https origin, no path or query. */
+function plainHttpsOrigin(url: string, who: string): string {
+  const origin = url.replace(/\/+$/, '');
+  if (!/^https:\/\/[A-Za-z0-9.\-:]+$/.test(origin)) throw new Error(`${who}: relayUrl must be a plain https origin`);
+  return origin;
+}
+
 /**
- * The canonical install lines for a connection code (item 9): a GET with
- * the code in the x-provian-token header, one line per OS. The single source for
- * every relay surface that hands out an install line (e.g. the fleet-code
- * route); the app's Connect screen mirrors the same shape. Throws on a
- * malformed code or a non-https origin (callers mint or validate first).
+ * The install lines for one environment variable set, one per OS: the static installer from the
+ * website, with the value in the environment (never the URL). A relay other than the default rides
+ * PROVIAN_RELAY_URL. Values must already be validated as shell-inert.
+ */
+export function staticInstallLines(env: ReadonlyArray<[string, string]>, relayUrl: string): { sh: string; powershell: string } {
+  const origin = plainHttpsOrigin(relayUrl, 'staticInstallLines');
+  const all: Array<[string, string]> = [...env];
+  if (origin !== DEFAULT_INSTALL_RELAY_URL) all.push(['PROVIAN_RELAY_URL', origin]);
+  for (const [name, value] of all) {
+    // Every value is a token, a sanitized device name or an origin: none can carry a quote, $,
+    // backtick or backslash, so single quotes make it inert in both shells.
+    if (!/^PROVIAN_[A-Z_]+$/.test(name) || !/^[A-Za-z0-9 _.,()@:\/-]*$/.test(value)) {
+      throw new Error(`staticInstallLines: ${name} is not shell-inert`);
+    }
+  }
+  const shAssign = all.map(([n, v]) => (/^[A-Za-z0-9._:\/-]+$/.test(v) ? `${n}=${v}` : `${n}='${v}'`)).join(' ');
+  const psAssign = all.map(([n, v]) => `$env:${n}='${v}'`).join('; ');
+  return {
+    sh: `curl -fsSL ${INSTALL_SH_URL} | ${shAssign} sh`,
+    powershell: `${psAssign}; irm ${INSTALL_PS1_URL} | iex`,
+  };
+}
+
+/**
+ * The canonical install lines for a connection code: the website's static installer with the
+ * code in PROVIAN_CONNECTION_TOKEN, one line per OS. The single source for every relay surface
+ * that hands out an install line (e.g. the fleet-code route); the app's Connect screen mirrors the
+ * same shape. Throws on a malformed code or a non-https origin (callers mint or validate first).
  */
 export function buildAgentInstallLines(token: string, relayUrl: string): { sh: string; powershell: string } {
   if (!isValidConnectionTokenFormat(token)) throw new Error('buildAgentInstallLines: invalid connection token');
-  const origin = relayUrl.replace(/\/+$/, '');
-  if (!/^https:\/\/[A-Za-z0-9.\-:]+$/.test(origin)) {
-    throw new Error('buildAgentInstallLines: relayUrl must be a plain https origin');
-  }
-  return {
-    sh: `curl -sSL -H 'x-provian-token: ${token}' "${origin}${AGENT_BOOTSTRAP_SCRIPT_ROUTE}" | sh`,
-    powershell: `irm -Headers @{'x-provian-token'='${token}';'x-provian-platform'='windows'} "${origin}${AGENT_BOOTSTRAP_SCRIPT_ROUTE}" | iex`,
-  };
+  return staticInstallLines([['PROVIAN_CONNECTION_TOKEN', token]], relayUrl);
 }
 
 export interface AgentBootstrapScriptParams {
@@ -127,33 +164,24 @@ export interface AgentBootstrapScriptParams {
   token: string;
   /** The relay origin (no trailing slash), e.g. https://api.provian.ai. */
   relayUrl: string;
-  /**
-   * F36: the SHA256 (64 lowercase hex) of the EXACT agent.js bundle bytes the
-   * relay serves at /v1/bootstrap/agent.js. The relay hashes its own bundle and
-   * bakes it in here; the script verifies the download against it BEFORE
-   * `exec node`, so a MITM cannot substitute the bundle that becomes the
-   * persistent launchd/systemd daemon. Required — the relay knows the bytes it
-   * serves, so there is never a reason to omit it.
-   */
-  bundleSha256: string;
 }
 
 /** Validate + normalize the inputs, or throw (route validates first). The token
  * is a canonical PROV-XXXX-XXXX code (A–Z, 2–9, '-' — no quote/$/backtick/
  * backslash), so it is inert inside the single-quoted shell/PowerShell strings. */
-function normalize(params: AgentBootstrapScriptParams, who: string): { token: string; relayUrl: string; bundleUrl: string; bundleSha256: string } {
+function normalize(params: AgentBootstrapScriptParams, who: string): { token: string; relayUrl: string } {
   if (!isValidConnectionTokenFormat(params.token)) {
     throw new Error(`${who}: invalid connection token`);
   }
-  const relayUrl = params.relayUrl.replace(/\/+$/, '');
-  if (!/^https:\/\/[A-Za-z0-9.\-:]+$/.test(relayUrl)) {
-    throw new Error(`${who}: relayUrl must be a plain https origin`);
-  }
-  const bundleSha256 = String(params.bundleSha256 ?? '').toLowerCase();
-  if (!/^[0-9a-f]{64}$/.test(bundleSha256)) {
-    throw new Error(`${who}: bundleSha256 must be 64 lowercase hex chars`);
-  }
-  return { token: params.token, relayUrl, bundleUrl: `${relayUrl}${AGENT_BOOTSTRAP_BUNDLE_ROUTE}`, bundleSha256 };
+  return { token: params.token, relayUrl: plainHttpsOrigin(params.relayUrl, who) };
+}
+
+/** The line a relay-served script prints so the next install starts from the website's copy. */
+export function staticInstallerPointerLines(): string[] {
+  return [
+    `This installer is also published at ${INSTALL_SH_URL} (Windows: ${INSTALL_PS1_URL}),`,
+    "built from Provian's repository and served apart from the relay. Both check Provian's release signature.",
+  ];
 }
 
 /**
@@ -189,10 +217,10 @@ export function egressAllowLines(relayHost: string): string[] {
 
 const shQuote = (line: string): string => `'${line.replace(/'/g, `'\\''`)}'`;
 const psQuote = (line: string): string => `'${line.replace(/'/g, "''")}'`;
-function egressAllowSh(relayHost: string): string {
+export function egressAllowSh(relayHost: string): string {
   return egressAllowLines(relayHost).map((l) => `say ${shQuote(l)}`).join('\n');
 }
-function egressAllowPs(relayHost: string): string {
+export function egressAllowPs(relayHost: string): string {
   return egressAllowLines(relayHost).map((l) => `Say ${psQuote(l)}`).join('\n');
 }
 
@@ -266,7 +294,7 @@ ${egressAllowPs(relayHost).split('\n').map((l) => `    ${l}`).join('\n')}
 }
 
 export function buildAgentBootstrapScript(params: AgentBootstrapScriptParams): string {
-  const { token, relayUrl, bundleUrl, bundleSha256 } = normalize(params, 'buildAgentBootstrapScript');
+  const { token, relayUrl } = normalize(params, 'buildAgentBootstrapScript');
 
   return `#!/bin/sh
 # Provian agent onboarding — one command, no package install, no passphrase.
@@ -274,8 +302,6 @@ set -eu
 
 RELAY_URL='${relayUrl}'
 CONNECTION_TOKEN='${token}'
-BUNDLE_URL='${bundleUrl}'
-BUNDLE_SHA256='${bundleSha256}'
 
 say() { printf '%s\\n' "$*" >&2; }
 
@@ -287,6 +313,7 @@ ${genesisOfferSh()}
 # time, the human grants the relay a STANDING allow once; nothing here works
 # around per-request approval.
 say "Setting up Provian."
+${staticInstallerPointerLines().map((l) => `say ${shQuote(l)}`).join('\n')}
 ${egressAllowSh(new URL(relayUrl).host)}
 
 # Check the connection code with the relay before anything lands on this machine.
@@ -299,30 +326,7 @@ ${nodeEnsureSh()}
 # install) to a STABLE path. The bundle is the only Provian artifact on the
 # machine: the auto-start observer runs it directly (node ~/.provian/agent.js
 # observe), and every command it prints is "$HOME/.provian/bin/provian" <verb>.
-PROVIAN_HOME="\${HOME}/.provian"
-mkdir -p "$PROVIAN_HOME"
-BUNDLE="$PROVIAN_HOME/agent.js"
-if ! curl --compressed -fsSL "$BUNDLE_URL" -o "$BUNDLE"; then
-  say "Could not download the Provian setup bundle. Check your internet connection and paste the command again."
-${egressAllowSh(new URL(relayUrl).host).split('\n').map((l) => `  ${l}`).join('\n')}
-  exit 1
-fi
-
-# Verify the bundle against the SHA256 the relay pinned into THIS script (the
-# relay hashed the exact bytes it serves). FAIL CLOSED (F36): a substituted
-# bundle — or a host with no checksum tool — stops here, because these bytes
-# become the always-on launchd/systemd observer daemon.
-BUNDLE_ACTUAL=""
-if command -v shasum >/dev/null 2>&1; then
-  BUNDLE_ACTUAL=$(shasum -a 256 "$BUNDLE" | awk '{print $1}')
-elif command -v sha256sum >/dev/null 2>&1; then
-  BUNDLE_ACTUAL=$(sha256sum "$BUNDLE" | awk '{print $1}')
-fi
-if [ -z "$BUNDLE_ACTUAL" ] || [ "$BUNDLE_SHA256" != "$BUNDLE_ACTUAL" ]; then
-  rm -f "$BUNDLE"
-  say 'The Provian setup bundle failed its integrity check. Setup stopped for safety — paste the command again.'
-  exit 1
-fi
+${verifiedBundleFetchSh(egressAllowSh(new URL(relayUrl).host))}
 
 # Run the unattended onboarding. The token and relay travel by environment (not
 # argv) so the one-time code never shows up in the process list. PROVIAN_BUNDLE_PATH
@@ -344,15 +348,13 @@ exec node "$BUNDLE"
  * Throws on invalid input.
  */
 export function buildAgentBootstrapPowershell(params: AgentBootstrapScriptParams): string {
-  const { token, relayUrl, bundleUrl, bundleSha256 } = normalize(params, 'buildAgentBootstrapPowershell');
+  const { token, relayUrl } = normalize(params, 'buildAgentBootstrapPowershell');
 
   return `# Provian agent onboarding — one command, no package install, no passphrase.
 $ErrorActionPreference = 'Stop'
 
 $RelayUrl = '${relayUrl}'
 $ConnectionToken = '${token}'
-$BundleUrl = '${bundleUrl}'
-$BundleSha256 = '${bundleSha256}'
 
 function Say($m) { [Console]::Error.WriteLine($m) }
 
@@ -360,6 +362,7 @@ function Say($m) { [Console]::Error.WriteLine($m) }
 ${genesisOfferPs()}
 
 Say 'Setting up Provian.'
+${staticInstallerPointerLines().map((l) => `Say ${psQuote(l)}`).join('\n')}
 ${egressAllowPs(new URL(relayUrl).host)}
 
 # Check the connection code with the relay before anything lands on this machine.
@@ -371,24 +374,7 @@ ${nodeEnsurePs()}
 # Fetch the self-contained onboarding bundle (single file; no dependencies) to a
 # STABLE path so the observer Scheduled Task can run it (node agent.js observe)
 # directly — the bundle is the only Provian artifact on the machine.
-$provianHome = Join-Path $env:USERPROFILE '.provian'
-New-Item -ItemType Directory -Force -Path $provianHome | Out-Null
-$bundle = Join-Path $provianHome 'agent.js'
-try {
-  Invoke-WebRequest -UseBasicParsing -Uri $BundleUrl -OutFile $bundle
-} catch {
-  Say 'Could not download the Provian setup bundle. Check your internet connection and paste the command again.'
-  exit 1
-}
-# Verify the bundle against the SHA256 the relay pinned into THIS script. FAIL
-# CLOSED (F36): a substituted bundle stops here — these bytes become the always-on
-# Scheduled-Task observer daemon.
-$bundleActual = (Get-FileHash -Algorithm SHA256 -Path $bundle).Hash.ToLower()
-if ($BundleSha256 -ne $bundleActual) {
-  Remove-Item -Force -Path $bundle -ErrorAction SilentlyContinue
-  Say 'The Provian setup bundle failed its integrity check. Setup stopped for safety — paste the command again.'
-  exit 1
-}
+${verifiedBundleFetchPs(egressAllowPs(new URL(relayUrl).host))}
 # The token and relay travel by environment, not argv, so the one-time code never
 # shows up in the process list. PROVIAN_BUNDLE_PATH tells the bundle where its
 # persisted copy lives so it can point the observer service at it.
@@ -402,7 +388,7 @@ exit $LASTEXITCODE
 
 // ─── "A device for your agent" ────────────────────────────────────────
 //
-// The emailed agent-device line runs the SAME SHA-pinned bundle as the Connect
+// The emailed agent-device line runs the SAME signature-checked bundle as the Connect
 // line, with the single-use `agent_device_registration` setup token (64 hex)
 // instead of a connection code. The bundle registers this machine to the agent's
 // EXISTING wallet (POST /v1/devices/register, the token's only honoring route),
@@ -426,9 +412,9 @@ export function safeAgentDeviceName(name: unknown): string {
 }
 
 /**
- * The agent-device install lines (one per OS). The token and the optional device
- * name ride HEADERS, never the URL (the same tokens-out-of-the-URL rule as the
- * Connect line). Throws on a malformed token or a non-https origin.
+ * The agent-device install lines (one per OS): the website's static installer with the token
+ * (and the optional device name) in the environment, never the URL. Throws on a malformed token
+ * or a non-https origin.
  */
 export function buildAgentDeviceInstallLines(
   token: string,
@@ -436,44 +422,33 @@ export function buildAgentDeviceInstallLines(
   deviceName?: string,
 ): { sh: string; powershell: string } {
   if (!isValidAgentDeviceTokenFormat(token)) throw new Error('buildAgentDeviceInstallLines: invalid agent-device token');
-  const origin = relayUrl.replace(/\/+$/, '');
-  if (!/^https:\/\/[A-Za-z0-9.\-:]+$/.test(origin)) {
-    throw new Error('buildAgentDeviceInstallLines: relayUrl must be a plain https origin');
-  }
   const name = safeAgentDeviceName(deviceName);
-  const nameHeaderSh = name ? ` -H 'x-provian-device-name: ${name}'` : '';
-  const nameHeaderPs = name ? `;'x-provian-device-name'='${name}'` : '';
-  return {
-    sh: `curl -sSL -H 'x-provian-token: ${token}'${nameHeaderSh} "${origin}${AGENT_DEVICE_BOOTSTRAP_SCRIPT_ROUTE}" | sh`,
-    powershell: `irm -Headers @{'x-provian-token'='${token}'${nameHeaderPs};'x-provian-platform'='windows'} "${origin}${AGENT_DEVICE_BOOTSTRAP_SCRIPT_ROUTE}" | iex`,
-  };
+  return staticInstallLines([
+    ['PROVIAN_AGENT_DEVICE_TOKEN', token],
+    ...(name ? [['PROVIAN_DEVICE_NAME', name] as [string, string]] : []),
+  ], relayUrl);
 }
 
 export interface AgentDeviceBootstrapScriptParams {
   token: string;
   relayUrl: string;
-  bundleSha256: string;
   /** Already-sanitized display name, or '' (the bundle then uses the hostname). */
   deviceName?: string;
 }
 
 function normalizeAgentDevice(params: AgentDeviceBootstrapScriptParams, who: string): {
-  token: string; relayUrl: string; bundleUrl: string; bundleSha256: string; deviceName: string;
+  token: string; relayUrl: string; deviceName: string;
 } {
   if (!isValidAgentDeviceTokenFormat(params.token)) throw new Error(`${who}: invalid agent-device token`);
-  const relayUrl = params.relayUrl.replace(/\/+$/, '');
-  if (!/^https:\/\/[A-Za-z0-9.\-:]+$/.test(relayUrl)) throw new Error(`${who}: relayUrl must be a plain https origin`);
-  const bundleSha256 = String(params.bundleSha256 ?? '').toLowerCase();
-  if (!/^[0-9a-f]{64}$/.test(bundleSha256)) throw new Error(`${who}: bundleSha256 must be 64 lowercase hex chars`);
   return {
-    token: params.token, relayUrl, bundleUrl: `${relayUrl}${AGENT_BOOTSTRAP_BUNDLE_ROUTE}`, bundleSha256,
+    token: params.token, relayUrl: plainHttpsOrigin(params.relayUrl, who),
     deviceName: safeAgentDeviceName(params.deviceName),
   };
 }
 
 /** POSIX-sh agent-device installer (macOS / Linux). Throws on invalid input (the route validates first). */
 export function buildAgentDeviceBootstrapScript(params: AgentDeviceBootstrapScriptParams): string {
-  const { token, relayUrl, bundleUrl, bundleSha256, deviceName } = normalizeAgentDevice(params, 'buildAgentDeviceBootstrapScript');
+  const { token, relayUrl, deviceName } = normalizeAgentDevice(params, 'buildAgentDeviceBootstrapScript');
   const host = new URL(relayUrl).host;
   return `#!/bin/sh
 # Provian — set up this computer as a device for your agent. One command, no package install.
@@ -482,37 +457,16 @@ set -eu
 RELAY_URL='${relayUrl}'
 AGENT_DEVICE_TOKEN='${token}'
 DEVICE_NAME='${deviceName}'
-BUNDLE_URL='${bundleUrl}'
-BUNDLE_SHA256='${bundleSha256}'
 
 say() { printf '%s\\n' "$*" >&2; }
 
 say "Setting up this computer for your agent."
+${staticInstallerPointerLines().map((l) => `say ${shQuote(l)}`).join('\n')}
 ${egressAllowSh(host)}
 
 ${nodeEnsureSh()}
 
-PROVIAN_HOME="\${HOME}/.provian"
-mkdir -p "$PROVIAN_HOME"
-BUNDLE="$PROVIAN_HOME/agent.js"
-if ! curl --compressed -fsSL "$BUNDLE_URL" -o "$BUNDLE"; then
-  say "Could not download the Provian setup bundle. Check your internet connection and paste the command again."
-  exit 1
-fi
-
-# Verify the bundle against the SHA256 the relay pinned into THIS script. FAIL
-# CLOSED (F36): these bytes become the always-on observer daemon.
-BUNDLE_ACTUAL=""
-if command -v shasum >/dev/null 2>&1; then
-  BUNDLE_ACTUAL=$(shasum -a 256 "$BUNDLE" | awk '{print $1}')
-elif command -v sha256sum >/dev/null 2>&1; then
-  BUNDLE_ACTUAL=$(sha256sum "$BUNDLE" | awk '{print $1}')
-fi
-if [ -z "$BUNDLE_ACTUAL" ] || [ "$BUNDLE_SHA256" != "$BUNDLE_ACTUAL" ]; then
-  rm -f "$BUNDLE"
-  say 'The Provian setup bundle failed its integrity check. Setup stopped for safety — paste the command again.'
-  exit 1
-fi
+${verifiedBundleFetchSh()}
 
 # Register this machine to your agent's wallet, then install and start the
 # observer (service, profile blocks, git hook). The one-time token travels by
@@ -527,38 +481,23 @@ exec node "$BUNDLE"
 
 /** PowerShell agent-device installer (Windows). Same flow as the sh variant. */
 export function buildAgentDeviceBootstrapPowershell(params: AgentDeviceBootstrapScriptParams): string {
-  const { token, relayUrl, bundleUrl, bundleSha256, deviceName } = normalizeAgentDevice(params, 'buildAgentDeviceBootstrapPowershell');
+  const { token, relayUrl, deviceName } = normalizeAgentDevice(params, 'buildAgentDeviceBootstrapPowershell');
   return `# Provian — set up this computer as a device for your agent. One command, no package install.
 $ErrorActionPreference = 'Stop'
 
 $RelayUrl = '${relayUrl}'
 $AgentDeviceToken = '${token}'
 $DeviceName = '${deviceName}'
-$BundleUrl = '${bundleUrl}'
-$BundleSha256 = '${bundleSha256}'
 
 function Say($m) { [Console]::Error.WriteLine($m) }
 
 Say 'Setting up this computer for your agent.'
+${staticInstallerPointerLines().map((l) => `Say ${psQuote(l)}`).join('\n')}
 ${egressAllowPs(new URL(relayUrl).host)}
 
 ${nodeEnsurePs()}
 
-$provianHome = Join-Path $env:USERPROFILE '.provian'
-New-Item -ItemType Directory -Force -Path $provianHome | Out-Null
-$bundle = Join-Path $provianHome 'agent.js'
-try {
-  Invoke-WebRequest -UseBasicParsing -Uri $BundleUrl -OutFile $bundle
-} catch {
-  Say 'Could not download the Provian setup bundle. Check your internet connection and paste the command again.'
-  exit 1
-}
-$bundleActual = (Get-FileHash -Algorithm SHA256 -Path $bundle).Hash.ToLower()
-if ($BundleSha256 -ne $bundleActual) {
-  Remove-Item -Force -Path $bundle -ErrorAction SilentlyContinue
-  Say 'The Provian setup bundle failed its integrity check. Setup stopped for safety — paste the command again.'
-  exit 1
-}
+${verifiedBundleFetchPs()}
 $env:PROVIAN_AGENT_DEVICE_TOKEN = $AgentDeviceToken
 $env:PROVIAN_DEVICE_NAME = $DeviceName
 $env:PROVIAN_RELAY_URL = $RelayUrl

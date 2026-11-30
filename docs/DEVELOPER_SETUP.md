@@ -6,7 +6,7 @@ One pasted line. Any coding tool. Every commit can create a Provenance Envelope.
 
 ## Setup
 
-From the Provian app, open **Connect → Your computer**. The screen shows a one-line `curl … /v1/bootstrap/device | sh` command (on Windows, a PowerShell `irm … | iex` line) carrying a one-time token that expires in an hour. Paste it on your computer: it ensures Node.js and runs the full `npx @provian/agent-sdk@latest register-device` setup, which registers the device, writes the credentials (to `~/.provian/credentials` and your shell profile), installs the global git post-commit hook and starts the provian-observer daemon as a background service (launchd on macOS, a systemd user unit or cron on Linux, a per-user Scheduled Task on Windows). It writes no reporting instructions into your harness : an agent is never told to report its own work, and an updated daemon removes the "# Provian PE Reporting" section an older version wrote.
+From the Provian app, open **Connect → Your computer**. The screen shows a one-line `curl -fsSL https://provian.ai/install.sh | PROVIAN_SETUP_TOKEN=… sh` command (on Windows, a PowerShell `irm … | iex` line) carrying a one-time token that expires in an hour. Paste it on your computer: it ensures Node.js and runs the full `npx @provian/agent-sdk@latest register-device` setup, which registers the device, writes the credentials to `~/.provian/credentials` (mode 0600, the only place the device secret lives; never a shell profile), installs the global git post-commit hook and starts the provian-observer daemon as a background service (launchd on macOS, a systemd user unit or cron on Linux, a per-user Scheduled Task on Windows). It writes no reporting instructions into your harness : an agent is never told to report its own work, and an updated daemon removes the "# Provian PE Reporting" section an older version wrote.
 
 The installer persists its registration identity and client-generated credentials before its HTTPS request. An interrupted setup reuses that exact identity and credential pair. Keep `~/.provian/credentials` private; no manual key copying is needed.
 
@@ -92,7 +92,7 @@ Agents running on a device registered through this flow still earn via the devic
 
 ## Troubleshooting
 
-**Credentials not loaded.** Verify with `echo $PROVIAN_DEVICE_KEY`. If empty, `source ~/.zshrc`. If still empty, add the exports the registration response printed (they are shown once; a lost credential means re-registering).
+**Credentials not loaded.** Check that `~/.provian/credentials` exists and is mode 0600 (`ls -l ~/.provian/credentials`); the hook and daemon read it there and ignore a file other users can read. If it is missing, re-register (a lost credential means re-registering).
 
 **"Device has been revoked."** Someone revoked this device (from the app or another device manager). Re-register.
 

@@ -22,6 +22,7 @@ import * as os from 'os';
 // WS3 : one shared, tested composer that installs into the repo's ACTIVE
 // hooks path (respecting a repo-local/global core.hooksPath) instead of the
 // always-wrong `.git/hooks`.
+import { loadCredentials, getCredentialsPath } from './credentials';
 import { hookNodeInvocation, installIntoRepo, isUsableGitConfigPath, realGit, repoActiveHooksDir } from '../hook-install';
 
 // ---------------------------------------------------------------------------
@@ -190,11 +191,9 @@ function writeHook(hookPath: string, content: string): void {
 }
 
 function printEnvHint(): void {
-  if (!process.env.PROVIAN_DEVICE_KEY || !process.env.PROVIAN_DEVICE_SECRET) {
-    console.log('  Note: Set these env vars for the hook to work:');
-    console.log('    export PROVIAN_DEVICE_KEY=pdk_...');
-    console.log('    export PROVIAN_DEVICE_SECRET=pds_...');
-    console.log('');
+  // The hook reads the device credentials from ~/.provian/credentials (0600), never a shell export.
+  if (!loadCredentials()) {
+    console.log(`  Note: no device credentials in ${getCredentialsPath()} yet, so the hook has nothing to report with.`);
     console.log("  Register your device first if you haven't:");
     console.log('    npx @provian/agent-sdk@latest register-device\n');
   }
@@ -213,10 +212,8 @@ Options:
 
 When run with no flags, interactively asks which mode to use.
 
-Environment variables (required for the hook to work at commit time):
-  PROVIAN_DEVICE_KEY      Device key (pdk_...)
-  PROVIAN_DEVICE_SECRET   Device secret (pds_...)
-  PROVIAN_RELAY_URL       Relay URL (default: https://api.provian.ai)
+The hook reads the device credentials register-device saved in ~/.provian/credentials
+(mode 0600). The device secret never goes in a shell startup file.
 
   PROVIAN_DISABLE_HOOK=1  Temporarily disable PE reporting
 

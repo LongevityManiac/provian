@@ -20,6 +20,16 @@ import {
 } from '../core/agent-bootstrap-script';
 import { BOOTSTRAP_NODE_VERSION } from '../core/bootstrap-node-ensure';
 import { isValidConnectionTokenFormat } from '../core/connection-token-format';
+import {
+  SHIM_SLEEP,
+  manifestFor,
+  newReleaseKey,
+  normalizeWorkDir,
+  shimCurl,
+  shimNode,
+  signEnvelope,
+  withReleaseKey,
+} from '../__test-helpers__/signed-release-fixture';
 
 const LIVE = 'PROV-ABCD-2345';
 const PLACEHOLDER = 'PROV-XXXX-XXXX';
@@ -64,6 +74,11 @@ function fakeDb(onRead: () => void = () => {}): Firestore {
 const BUNDLE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'provian-code-check-'));
 const BUNDLE = path.join(BUNDLE_DIR, 'agent.js');
 fs.writeFileSync(BUNDLE, 'console.log("agent bundle");\n');
+// The release the rig's relay serves, signed by a throwaway key the rig writes into each script
+// in place of the pinned one (the install runs the bundle only after this signature checks out).
+const RELEASE_KEY = newReleaseKey();
+const MANIFEST = path.join(BUNDLE_DIR, 'release.json');
+fs.writeFileSync(MANIFEST, signEnvelope(manifestFor(fs.readFileSync(BUNDLE)), RELEASE_KEY));
 afterAll(() => fs.rmSync(BUNDLE_DIR, { recursive: true, force: true }));
 
 function buildApp(db: Firestore = fakeDb(), checkRateLimit: (key: string) => { allowed: boolean } = () => ({ allowed: true })) {
@@ -90,31 +105,8 @@ const relayVerdict = async (code: string): Promise<number> =>
 
 // -- the rig: run the script as `curl … | sh` does, in a HOME holding nothing ------------
 
-const SHIM_CURL = `#!/bin/sh
-printf '%s\\n' "$*" >> "$RIG_LOG"
-case "$*" in
-  *${AGENT_BOOTSTRAP_CODE_CHECK_ROUTE}*)
-    if [ "$RIG_CODE_STATUS" = unreachable ]; then printf '000'; exit 7; fi
-    printf '%s' "$RIG_CODE_STATUS"
-    exit 0
-    ;;
-  *agent.js*)
-    while [ $# -gt 0 ]; do
-      if [ "$1" = "-o" ]; then shift; cp "$RIG_BUNDLE" "$1"; fi
-      shift
-    done
-    exit 0
-    ;;
-esac
-exit 22
-`;
-const SHIM_NODE = `#!/bin/sh
-case "$1" in
-  -e) exit 0 ;;
-  --version) echo ${BOOTSTRAP_NODE_VERSION}; exit 0 ;;
-esac
-printf '%s %s %s\\n' "$PROVIAN_CONNECTION_TOKEN" "$PROVIAN_RELAY_URL" "$1" > "$RIG_NODE_RAN"
-`;
+const SHIM_CURL = shimCurl(AGENT_BOOTSTRAP_CODE_CHECK_ROUTE);
+const SHIM_NODE = shimNode(BOOTSTRAP_NODE_VERSION);
 
 interface RigResult {
   status: number | null;
@@ -151,6 +143,7 @@ function runInRig(
     fs.mkdirSync(bin);
     fs.writeFileSync(path.join(bin, 'curl'), SHIM_CURL, { mode: 0o755 });
     fs.writeFileSync(path.join(bin, 'node'), SHIM_NODE, { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, 'sleep'), SHIM_SLEEP, { mode: 0o755 });
     if (opts.runtimeOnMachine) {
       fs.mkdirSync(path.join(home, '.provian', 'node', 'bin'), { recursive: true });
       fs.writeFileSync(path.join(home, '.provian', 'node', 'bin', 'node'), SHIM_NODE, { mode: 0o755 });
@@ -162,7 +155,7 @@ function runInRig(
     const log = path.join(rig, 'curl.log');
     const nodeRan = path.join(rig, 'node-ran');
     const r = spawnSync(opts.shell ?? 'sh', [], {
-      input: script,
+      input: withReleaseKey(script, RELEASE_KEY.publicKeyHex),
       encoding: 'utf8',
       env: {
         HOME: home,
@@ -170,6 +163,8 @@ function runInRig(
         RIG_LOG: log,
         RIG_NODE_RAN: nodeRan,
         RIG_BUNDLE: BUNDLE,
+        RIG_MANIFEST: MANIFEST,
+        RIG_REAL_NODE: process.execPath,
         RIG_CODE_STATUS: codeStatus,
       },
     });
@@ -177,7 +172,7 @@ function runInRig(
       status: r.status,
       stderr: r.stderr,
       home: walk(home),
-      curlCalls: fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split(rig).join('<rig>').trim().split('\n') : [],
+      curlCalls: fs.existsSync(log) ? normalizeWorkDir(fs.readFileSync(log, 'utf8')).split(rig).join('<rig>').trim().split('\n') : [],
       nodeRan: fs.existsSync(nodeRan) ? fs.readFileSync(nodeRan, 'utf8').split(rig).join('<rig>').trim() : null,
     };
   } finally {
@@ -357,7 +352,7 @@ describe.each(SHELLS)('the served install script under %s', (shell) => {
 });
 
 describe('the check comes first, and the code stays out of the URL', () => {
-  const params = { token: LIVE, relayUrl: 'https://api.provian.ai', bundleSha256: 'a'.repeat(64) };
+  const params = { token: LIVE, relayUrl: 'https://api.provian.ai' };
 
   it('sh: the check never sends curl to /dev/null, which cannot retry on Linux', () => {
     const check = agentCodeCheckSh('api.provian.ai');
@@ -369,7 +364,7 @@ describe('the check comes first, and the code stays out of the URL', () => {
     const sh = buildAgentBootstrapScript(params);
     const check = sh.indexOf(AGENT_BOOTSTRAP_CODE_CHECK_ROUTE);
     expect(check).toBeGreaterThan(0);
-    for (const writer of ['mkdir', 'mktemp', 'tar ', 'BUNDLE_URL"', 'exec node']) {
+    for (const writer of ['mkdir', 'mktemp', 'tar ', 'verify-release.cjs', 'exec node']) {
       const at = sh.indexOf(writer);
       expect(at).toBeGreaterThan(check);
     }
@@ -452,7 +447,7 @@ function spawnCollect(cmd: string, args: string[], env: NodeJS.ProcessEnv): Prom
 }
 
 const PAST_THE_CHECK = 'PAST THE CHECK';
-const SCRIPT_PARAMS = { relayUrl: 'https://api.provian.ai', bundleSha256: 'a'.repeat(64) };
+const SCRIPT_PARAMS = { relayUrl: 'https://api.provian.ai' };
 
 /** Run the served sh through its check and stop there, in a HOME holding nothing. */
 async function runCheckWithCurl(code: string, app: express.Express): Promise<{ status: number | null; output: string[]; home: string[] }> {

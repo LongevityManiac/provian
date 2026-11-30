@@ -33,7 +33,7 @@ it('scopes the setup command to the paired browser and waits for the exact regis
   await request(app).post('/phone-status').set('x-test-wallet', 'other-wallet').send({ code }).expect(404);
 
   const setup = await request(app).post('/browser-status').send({ browserKey }).expect(200);
-  const token = String(setup.body.macLinux).match(/x-provian-token: ([0-9a-f]{64})/)?.[1];
+  const token = String(setup.body.macLinux).match(/PROVIAN_SETUP_TOKEN=([0-9a-f]{64}) sh$/)?.[1];
   expect(token).toBeDefined();
   expect(setup.body.windows).toContain(token);
   expect(fake.store.get(`setup_tokens/${token}`)).toMatchObject({ user_id: 'my-wallet', used: false });

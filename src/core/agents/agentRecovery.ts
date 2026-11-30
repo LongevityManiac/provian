@@ -1,4 +1,5 @@
 import { type BiometricAction } from '../security/biometricAction';
+import { installLineSh } from './installLines';
 /**
  * agentRecovery — orchestration for the phone side of non-custodial agent-key
  * recovery (the two-touch onboarding). Pure-ish glue over the crypto core
@@ -138,19 +139,21 @@ export function buildAgentRestoreCommand(params: {
     relayUrl: string;
 }): AgentRestoreInstructions {
     const relay = params.relayUrl.replace(/\/+$/, '');
-    // hardening: the key is NO LONGER embedded in the command. The old form
-    // pasted the key inside a `<<'PROVIAN_RESTORE'` heredoc, which — pasted into an
-    // interactive shell — is written verbatim to the shell history file, and the
-    // whole thing was rendered on screen (screenshottable) and copied to the
-    // clipboard. Now the command runs interactively and PROMPTS for the key with
-    // echo off; the phone shows the key separately (masked), for the operator to
-    // paste into that hidden prompt. The command downloads the HOSTED bundle (the
-    // same artifact the one-command bootstrap runs); its restore-wallet dispatch
-    // re-encrypts the pasted key into the machine-local keystore.
+    // The key is NEVER embedded in the command: a pasted heredoc is written verbatim
+    // to the shell history file, and the whole command is rendered on screen and
+    // copied to the clipboard. The command runs interactively and PROMPTS for the key
+    // with echo off; the phone shows the key separately (masked), for the operator to
+    // paste into that hidden prompt.
+    //
+    // The command is the website's static installer in restore mode: it pipes the
+    // installer straight into sh (no file in a shared directory another local user
+    // could plant first), downloads the bundle into a private directory under
+    // ~/.provian, and runs it only after the release manifest's signature checks out
+    // against the key written into the installer, then the bundle's length and sha256.
+    // Only then does the bundle's restore-wallet ask for the recovered key.
     const command = [
         `# Run on the NEW agent machine. It will ask you to paste the recovery key.`,
-        `curl -fsSL "${relay}/v1/bootstrap/agent.js" -o /tmp/provian-restore.js`,
-        `PROVIAN_WALLET_ID=${params.walletId} node /tmp/provian-restore.js restore-wallet`,
+        installLineSh([['PROVIAN_RESTORE_WALLET_ID', params.walletId]], relay),
     ].join('\n');
     return { command, key: params.recoveredKeyHex.replace(/^0x/, '') };
 }

@@ -3,7 +3,7 @@
  * item 5).
  *
  * Two artifacts print commands to a person or an agent, and they run different programs:
- * - the hosted single-file bundle (`curl … /v1/bootstrap/agent | sh` → `~/.provian/agent.js`),
+ * - the hosted single-file bundle (`curl -fsSL https://provian.ai/install.sh | … sh` → `~/.provian/agent.js`),
  * whose installed command is the `~/.provian/bin/provian` wrapper (it execs the runtime that
  * wrote it on the bundle — see provian-shim.ts);
  * - the npm-installed SDK (`npx @provian/agent-sdk@latest …`).

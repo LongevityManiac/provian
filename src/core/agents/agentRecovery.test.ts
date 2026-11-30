@@ -183,16 +183,36 @@ describe('buildAgentRestoreCommand — restore instructions shape (key never in 
             recoveredKeyHex: '0x' + bytesToHex(AGENT_KEY),
             relayUrl: 'https://api.provian.ai/',
         });
-        expect(command).toContain('PROVIAN_WALLET_ID=wallet_aw_abc');
-        expect(command).toContain('node /tmp/provian-restore.js restore-wallet');
-        // The HOSTED bundle (registry 404 pre-publish); trailing slash must not double-slash.
-        expect(command).toContain('curl -fsSL "https://api.provian.ai/v1/bootstrap/agent.js"');
+        // The website's signature-checking installer in restore mode, piped straight into sh.
+        expect(command.split('\n')[1]).toBe(
+            'curl -fsSL https://provian.ai/install.sh | PROVIAN_RESTORE_WALLET_ID=wallet_aw_abc sh',
+        );
         expect(command).not.toContain('npx');
         // Interactive: NO heredoc, NO --from-stdin — the key is read from a hidden prompt.
         expect(command).not.toContain('--from-stdin');
         expect(command).not.toContain("<<'PROVIAN_RESTORE'");
         // The key rides SEPARATELY, 0x-stripped.
         expect(key).toBe(bytesToHex(AGENT_KEY));
+    });
+
+    it('RED CONTROL: nothing is downloaded to a fixed path in a shared directory and run from there', () => {
+        const { command } = buildAgentRestoreCommand({
+            walletId: 'wallet_aw_abc',
+            recoveredKeyHex: bytesToHex(AGENT_KEY),
+            relayUrl: 'https://api.provian.ai',
+        });
+        expect(command).not.toContain('/tmp/');
+        expect(command).not.toMatch(/-o\s/);
+        expect(command).not.toContain('/v1/bootstrap/agent.js');
+        // The old shape this replaced: download to /tmp, run on a separate line.
+        const planted = 'curl -fsSL "https://api.provian.ai/v1/bootstrap/agent.js" -o /tmp/provian-restore.js';
+        expect(planted).toContain('/tmp/');
+    });
+
+    it('a wallet id that could carry shell syntax is refused, never rendered', () => {
+        expect(() => buildAgentRestoreCommand({
+            walletId: 'w$(id)', recoveredKeyHex: bytesToHex(AGENT_KEY), relayUrl: 'https://api.provian.ai',
+        })).toThrow();
     });
 
     it('RED CONTROL: the KEY must never appear in the command (the leak that shipped before)', () => {

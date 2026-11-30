@@ -34,6 +34,7 @@ import { LLMPlugin } from './plugins/LLMPlugin';
 import { LLMSessionPlugin } from './plugins/llm-session/LLMSessionPlugin';
 import { detectHarnessHomes, type SupervisionMethod } from './capture-health';
 import { removeModelProxyFromExistingProfiles } from '../scripts/shell-profile';
+import { migrateDeviceSecretOutOfProfiles } from '../scripts/device-secret-migration';
 import { unrepointGrok } from '../grok-proxy-config';
 import { FINAL_SUBMIT_BUDGET_MS } from './commit-budget';
 import { runRetiredLanesCleanup, RetiredGrokHooksJournalPlugin, retiredGrokHooksJournalPath } from './retired-lanes-cleanup';
@@ -272,6 +273,13 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
   // so it applies the recorded egress environment itself. Under the bundle the
   // dispatcher already did, and this is a no-op.
   applyRuntimeEnvAtEntry();
+
+  // The device secret lives only in the 0600 credentials file. An install from an earlier
+  // release also exported it from the shell startup files: on the first start after an update,
+  // secure it in the credentials file and take it out of them. Never throws, never prints it.
+  try {
+    migrateDeviceSecretOutOfProfiles({ log: (line) => console.log(`[observer]${line}`) });
+  } catch { /* the daemon starts regardless */ }
 
   const creds = loadCredentials();
   if (!creds) {

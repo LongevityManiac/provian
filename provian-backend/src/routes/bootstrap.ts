@@ -48,7 +48,6 @@
  */
 
 import * as fs from 'fs';
-import { createHash } from 'crypto';
 import express, { Router, Request, Response } from 'express';
 import type { Firestore } from 'firebase-admin/firestore';
 import { isValidConnectionTokenFormat } from '../core/connection-token-format';
@@ -67,6 +66,7 @@ import {
   isValidDeviceSetupTokenFormat,
 } from '../core/device-bootstrap-script';
 import { resolveRelayUrl } from '../core/setup-command';
+import { DEFAULT_INSTALL_RELAY_URL, INSTALL_PS1_URL, INSTALL_SH_URL } from '../core/signed-release-install';
 
 export interface BootstrapRouterDeps {
   /** Reads connection codes for GET /agent/code. Serving a script never touches it. */
@@ -126,11 +126,20 @@ function readBootstrapToken(req: Request, bodyToken: unknown): string {
  * works; never suggests the query string.
  */
 function missingCodeMessage(relayUrl: string, route: string, placeholder: string, appScreen: string): string {
-  return `No code was sent. Pass it in the x-provian-token header: `
-    + `curl -sSL -H 'x-provian-token: ${placeholder}' "${relayUrl}${route}" | sh `
-    + `(Windows: irm -Headers @{'x-provian-token'='${placeholder}';'x-provian-platform'='windows'} "${relayUrl}${route}" | iex). `
+  const variable = INSTALL_VARIABLE_BY_ROUTE[route] ?? 'PROVIAN_CONNECTION_TOKEN';
+  const relay = relayUrl === DEFAULT_INSTALL_RELAY_URL ? '' : ` PROVIAN_RELAY_URL=${relayUrl}`;
+  return `No code was sent. Run Provian's installer with the code in the environment: `
+    + `curl -fsSL ${INSTALL_SH_URL} | ${variable}=${placeholder}${relay} sh `
+    + `(Windows: $env:${variable}='${placeholder}'; irm ${INSTALL_PS1_URL} | iex). `
     + `Get the code in the Provian app under "${appScreen}".`;
 }
+
+/** Which installer variable carries each route's code. */
+const INSTALL_VARIABLE_BY_ROUTE: Record<string, string> = {
+  '/v1/bootstrap/agent': 'PROVIAN_CONNECTION_TOKEN',
+  '/v1/bootstrap/device': 'PROVIAN_SETUP_TOKEN',
+  '/v1/bootstrap/agent-device': 'PROVIAN_AGENT_DEVICE_TOKEN',
+};
 
 /** Windows PowerShell requested via body `platform` OR the `x-provian-platform` header. */
 function wantsWindows(req: Request, bodyPlatform: unknown): boolean {
@@ -161,23 +170,14 @@ export function createBootstrapRouter(deps: BootstrapRouterDeps): Router {
   // a client error — fail closed so the sh script's plain "couldn't download"
   // message fires rather than piping an empty/garbage file into node.
   let cachedBundle: Buffer | null = null;
-  let cachedBundleSha256: string | null = null;
   const resolveBundle = (): Buffer | null => {
     if (cachedBundle) return cachedBundle;
     const p = deps.bundlePath || process.env.BOOTSTRAP_BUNDLE_PATH;
     if (!p) return null;
     try {
       cachedBundle = fs.readFileSync(p);
-      // F36: hash the EXACT bytes we serve, so the script we hand out can pin the
-      // bundle's SHA256 and verify it before exec.
-      cachedBundleSha256 = createHash('sha256').update(cachedBundle).digest('hex');
       return cachedBundle;
     } catch { return null; }
-  };
-  /** The SHA256 of the served bundle, or null when no bundle is available. */
-  const resolveBundleSha256 = (): string | null => {
-    if (!cachedBundleSha256) resolveBundle();
-    return cachedBundleSha256;
   };
 
   // GET /v1/bootstrap/agent.js — the self-contained onboarding bundle the sh
@@ -238,12 +238,10 @@ export function createBootstrapRouter(deps: BootstrapRouterDeps): Router {
         return;
       }
 
-      // F36: the script pins the bundle's SHA256 and verifies it before exec, so
-      // the relay must know the bundle bytes to issue a script at all. Fail closed
-      // when the bundle is missing (a deploy gap) rather than hand out a script
-      // that would download an unverifiable bundle.
-      const bundleSha256 = resolveBundleSha256();
-      if (!bundleSha256) {
+      // The script runs the bundle only after it matches the release manifest signed by
+      // Provian's release key (written into the script, never fetched). A revision with no
+      // bundle to serve says so now rather than hand out a script that cannot finish.
+      if (!resolveBundle()) {
         shError(res, 503, 'Provian setup is temporarily unavailable (the onboarding bundle is not ready). Please try again in a minute.');
         return;
       }
@@ -252,8 +250,8 @@ export function createBootstrapRouter(deps: BootstrapRouterDeps): Router {
       // (`irm … | iex`); default -> POSIX sh (`curl … | sh`).
       const relayUrl = resolveRelayUrl();
       const script = wantsWindows(req, agentBody?.platform)
-        ? buildAgentBootstrapPowershell({ token, relayUrl, bundleSha256 })
-        : buildAgentBootstrapScript({ token, relayUrl, bundleSha256 });
+        ? buildAgentBootstrapPowershell({ token, relayUrl })
+        : buildAgentBootstrapScript({ token, relayUrl });
       res.status(200)
         .type('text/plain; charset=utf-8')
         .set('Cache-Control', 'no-store')
@@ -332,7 +330,7 @@ export function createBootstrapRouter(deps: BootstrapRouterDeps): Router {
   // for your agent". The emailed line carries the single-use
   // agent_device_registration token (64 hex) in x-provian-token and an optional
   // display name in x-provian-device-name. Returns the installer that runs the
-  // SAME SHA-pinned bundle as /agent: register this machine to the agent's
+  // SAME signature-checked bundle as /agent: register this machine to the agent's
   // wallet, then install + start the observer. Serving the script consumes
   // nothing (the bundle's own POST /v1/devices/register burns the token).
   const serveAgentDeviceScript = async (req: Request, res: Response): Promise<void> => {
@@ -351,16 +349,15 @@ export function createBootstrapRouter(deps: BootstrapRouterDeps): Router {
         shError(res, 400, 'Invalid or missing device setup token. Ask for a fresh command in the Provian app under "A device for your agent".');
         return;
       }
-      const bundleSha256 = resolveBundleSha256();
-      if (!bundleSha256) {
+      if (!resolveBundle()) {
         shError(res, 503, 'Provian setup is temporarily unavailable (the onboarding bundle is not ready). Please try again in a minute.');
         return;
       }
       const deviceName = safeAgentDeviceName(req.get('x-provian-device-name') ?? body?.device_name);
       const relayUrl = resolveRelayUrl();
       const script = wantsWindows(req, body?.platform)
-        ? buildAgentDeviceBootstrapPowershell({ token, relayUrl, bundleSha256, deviceName })
-        : buildAgentDeviceBootstrapScript({ token, relayUrl, bundleSha256, deviceName });
+        ? buildAgentDeviceBootstrapPowershell({ token, relayUrl, deviceName })
+        : buildAgentDeviceBootstrapScript({ token, relayUrl, deviceName });
       res.status(200)
         .type('text/plain; charset=utf-8')
         .set('Cache-Control', 'no-store')

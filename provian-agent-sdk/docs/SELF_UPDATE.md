@@ -33,6 +33,11 @@ bar here is deliberately higher than the catalog's.
   not strictly newer, a Node older than the release needs, a hash mismatch — every one ends
   in "keep running what we have". The apply is a temp-write → fsync → atomic rename, so the
   bundle on disk is either the whole old file or the whole new one, never a mix.
+- **A first install makes the same check.** The installer (`https://provian.ai/install.sh` /
+  `install.ps1`, a static file built from this repository and served by the website, not the
+  relay) carries the same public key and runs the bundle only after the signed manifest and the
+  bundle's length and sha256 check out. The relay's own install routes serve a script built by the
+  same code with the same key.
 - **Default on, opt-out.** Self-update is **on** by default. It fetches from the same relay
   route the hosted install line installs from (`/v1/bootstrap/agent.js`), and only signature-
   and hash-verified bytes. An operator can turn it off with `PROVIAN_SELF_UPDATE=0`. Making it

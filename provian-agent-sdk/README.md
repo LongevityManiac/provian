@@ -34,10 +34,13 @@ Nothing needs installing first.
 4. The person taps **Accept** in the app. That's the whole setup.
 
 ```bash
-curl -sSL -H 'x-provian-token: PROV-XXXX-XXXX' "https://api.provian.ai/v1/bootstrap/agent" | sh
+curl -fsSL https://provian.ai/install.sh | PROVIAN_CONNECTION_TOKEN=PROV-XXXX-XXXX sh
 ```
 
-On Windows the app shows the PowerShell form (`irm … | iex`). More agents: any linked agent can issue a
+On Windows the app shows the PowerShell form (`irm https://provian.ai/install.ps1 | iex`). The installer is a
+static file on provian.ai, built from this repository; it runs Provian's bundle only after the release
+manifest's Ed25519 signature checks out against the key written into it, and the bundle's length and
+sha256 match that manifest. More agents: any linked agent can issue a
 one-time fleet code that connects another agent with no tap (below). An agent that cannot run commands joins
 over the hosted MCP server with a one-hour link code from **Connect an agent**: `wallet_challenge`,
 `wallet_create` with the code, `request_link`, then the person's Accept (see `@provian/mcp`).
@@ -177,7 +180,7 @@ The **verify call IS the link**. One address binds to one agent; Base-only. Two 
 
 An agent a human invited from the Provian app (**Earn → AI agents → Connect an agent**) goes
 from the connection code to a linked, recoverable, observed wallet in ONE
-command — the npm twin of the hosted `curl … /v1/bootstrap/agent | sh` line.
+command — the npm twin of the `curl -fsSL https://provian.ai/install.sh | … sh` line.
 Both run the same `runAgentBootstrap(defaultBootstrapDeps)`
 (`src/bootstrap-flow.ts`): create wallet → escrow recovery to the
 inviting phone → register this device → start the observer → join the Commons
@@ -236,9 +239,10 @@ The fully autonomous journey is three steps (full copy-paste version in [the Pro
 PROVIAN_KEYSTORE_PASSPHRASE='...' npx @provian/agent-sdk@latest create-agent-wallet --name "my-agent"
 #    prints PROVIAN_API_KEY / PROVIAN_API_SECRET once — store them
 
-# 2. Register the execution environment as a device, headlessly (agent API auth)
-npx @provian/agent-sdk@latest register-device --agent --api-key pvn_live_... --api-secret pvns_... --yes
-#    returns device credentials (pdk_... / pds_...) once
+# 2. Register the execution environment as a device, headlessly (agent API auth). The secret is
+#    read from PROVIAN_API_SECRET (or agent-credentials.json, or a hidden prompt), never argv.
+PROVIAN_API_SECRET=pvns_... npx @provian/agent-sdk@latest register-device --agent --api-key pvn_live_... --yes
+#    saves the device credentials (pdk_... / pds_...) to ~/.provian/credentials (0600)
 
 # 3. Start the observer daemon on that machine — it records what it witnesses there
 npx @provian/agent-sdk@latest start
@@ -507,15 +511,17 @@ await sendTransaction(wallet, { to: '0xContract', data: '0x...', chain: 'base', 
 ## Quick Start: Connect
 
 ```typescript
-import { ProvianClient } from '@provian/agent-sdk';
+import { ProvianClient, loadCredentials } from '@provian/agent-sdk';
 
 // No relay session. A client holds the DEVICE credentials `register-device`
-// printed, or runs sovereign with none (x402 signed by the agent's own key).
+// saved to ~/.provian/credentials (0600), or runs sovereign with none (x402
+// signed by the agent's own key).
+const device = loadCredentials();
 const client = new ProvianClient({
   relayUrl: 'https://api.provian.ai',
   agentId: 'my-agent-001',
-  deviceKey: process.env.PROVIAN_DEVICE_KEY,
-  deviceSecret: process.env.PROVIAN_DEVICE_SECRET,
+  deviceKey: device?.deviceKey,
+  deviceSecret: device?.deviceSecret,
 });
 
 // connect probes the relay and fails closed if it is unreachable.

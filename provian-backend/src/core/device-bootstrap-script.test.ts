@@ -79,21 +79,17 @@ describe('isValidDeviceSetupTokenFormat', () => {
 });
 
 describe('buildDeviceBootstrapCommand (macOS/Linux)', () => {
-  it('builds the curl|sh one-liner as a GET with the token in the header, not the URL (item 9)', () => {
+  it('runs the website\'s static installer with the token in the environment, never the URL', () => {
     const cmd = buildDeviceBootstrapCommand({ token: VALID_TOKEN, relayUrl: RELAY });
-    expect(cmd).toContain(`-H 'x-provian-token: ${VALID_TOKEN}'`);
-    expect(cmd).not.toContain('-X POST'); // a body-less POST is GFE's 411
-    expect(cmd).not.toContain(' -d ');
-    expect(cmd).toContain(`"${RELAY}${DEVICE_BOOTSTRAP_SCRIPT_ROUTE}"`);
-    expect(cmd.trimEnd().endsWith('| sh')).toBe(true);
-    const urlPart = cmd.slice(cmd.indexOf('https://'));
-    expect(urlPart).not.toContain(VALID_TOKEN);
+    expect(cmd).toBe(`curl -fsSL https://provian.ai/install.sh | PROVIAN_SETUP_TOKEN=${VALID_TOKEN} sh`);
+    expect(cmd).not.toContain(DEVICE_BOOTSTRAP_SCRIPT_ROUTE);
   });
 
-  it('strips a trailing slash from the relay origin', () => {
-    const cmd = buildDeviceBootstrapCommand({ token: VALID_TOKEN, relayUrl: `${RELAY}/` });
-    expect(cmd).toContain(`"${RELAY}${DEVICE_BOOTSTRAP_SCRIPT_ROUTE}"`);
-    expect(cmd).not.toContain('//v1/bootstrap');
+  it('a relay other than the default rides PROVIAN_RELAY_URL; a trailing slash is dropped', () => {
+    expect(buildDeviceBootstrapCommand({ token: VALID_TOKEN, relayUrl: `${RELAY}/` }))
+      .toBe(`curl -fsSL https://provian.ai/install.sh | PROVIAN_SETUP_TOKEN=${VALID_TOKEN} sh`);
+    expect(buildDeviceBootstrapCommand({ token: VALID_TOKEN, relayUrl: 'https://staging.example/' }))
+      .toBe(`curl -fsSL https://provian.ai/install.sh | PROVIAN_SETUP_TOKEN=${VALID_TOKEN} PROVIAN_RELAY_URL=https://staging.example sh`);
   });
 
   it('throws on an invalid token', () => {
@@ -110,14 +106,9 @@ describe('buildDeviceBootstrapCommand (macOS/Linux)', () => {
 });
 
 describe('buildDeviceBootstrapCommandWindows (PowerShell one-liner)', () => {
-  it('builds the irm|iex one-liner as a GET with token + platform in headers, not the URL', () => {
+  it('runs the website\'s static PowerShell installer with the token in the environment, never the URL', () => {
     const cmd = buildDeviceBootstrapCommandWindows({ token: VALID_TOKEN, relayUrl: RELAY });
-    expect(cmd).toContain(`-Headers @{'x-provian-token'='${VALID_TOKEN}';'x-provian-platform'='windows'}`);
-    expect(cmd).not.toContain('-Method Post');
-    expect(cmd).toContain(`"${RELAY}${DEVICE_BOOTSTRAP_SCRIPT_ROUTE}"`);
-    expect(cmd.trimEnd().endsWith('| iex')).toBe(true);
-    const urlPart = cmd.slice(cmd.indexOf('https://'));
-    expect(urlPart).not.toContain(VALID_TOKEN);
+    expect(cmd).toBe(`$env:PROVIAN_SETUP_TOKEN='${VALID_TOKEN}'; irm https://provian.ai/install.ps1 | iex`);
   });
 
   it('throws on an invalid token or non-https relay', () => {
@@ -180,7 +171,7 @@ describe('buildDeviceBootstrapScript (sh)', () => {
   });
 
   it('fails with a plain sentence (never a raw error) when setup cannot finish', () => {
-    expect(script).toContain('has not launched publicly yet');
+    expect(script).toContain('Provian setup could not finish. Generate a fresh command in the Provian app');
     expect(script).toContain('say()');
   });
 
@@ -233,7 +224,7 @@ describe('buildDeviceBootstrapPowershell (Windows)', () => {
   });
 
   it('fails with a plain sentence (never a raw error) when setup cannot finish', () => {
-    expect(script).toContain('has not launched publicly yet');
+    expect(script).toContain('Provian setup could not finish. Generate a fresh command in the Provian app');
     expect(script).toContain('function Say');
     expect(script).toContain('$LASTEXITCODE');
   });

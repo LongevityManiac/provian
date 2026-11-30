@@ -77,9 +77,11 @@ describe('agentRekeyCrypto', () => {
       walletId: 'wallet_aw_x', privateKeyHex: 'a'.repeat(64),
       apiKey: 'pvn_live_0123456789abcde', apiSecret: 'pvns_secret', relayUrl: 'https://api.example/',
     });
-    expect(command).toContain('PROVIAN_WALLET_ID=wallet_aw_x');
-    expect(command).toContain('node /tmp/provian-restore.js restore-wallet');
-    expect(command).toContain('https://api.example/v1/bootstrap/agent.js'); // trailing slash trimmed
+    // The signature-checking installer in restore mode; a non-default relay rides the env, slash trimmed.
+    expect(command.split('\n')[1]).toBe(
+      'curl -fsSL https://provian.ai/install.sh | PROVIAN_RESTORE_WALLET_ID=wallet_aw_x PROVIAN_RELAY_URL=https://api.example sh',
+    );
+    expect(command).not.toContain('/tmp/');
     // Interactive: NO heredoc / --from-stdin.
     expect(command).not.toContain('--from-stdin');
     expect(command).not.toContain("<<'PROVIAN_RESTORE'");

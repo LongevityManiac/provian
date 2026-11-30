@@ -109,7 +109,7 @@ export const DAEMON_STEPS: readonly DaemonStep[] = [
     n: '02',
     title: 'Paste it into a terminal on that computer',
     body: 'Copy the setup command from the pairing page and run it in Terminal on macOS or Linux, or PowerShell on Windows. The command starts the observer, and both screens show when the computer is connected. After your first proof arrives, open Earn to see it.',
-    cmd: 'curl -sSL -H \'x-provian-token: …\' "https://api.provian.ai/v1/bootstrap/device" | sh',
+    cmd: 'curl -fsSL https://provian.ai/install.sh | PROVIAN_SETUP_TOKEN=… sh',
   },
 ]
 

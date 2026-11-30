@@ -70,7 +70,7 @@ export function prGateComment(repo: PrGateRepository, number: number, cleared: b
     `jq '{token: .token}' response.json | curl -fsS '${endpoint}/present' -H 'Content-Type: application/json' --data-binary @-\n` + '```\n\n' +
     `**Human:** [open this PR’s gate](${prGateUrl(repo, number)}), copy its signed challenge into the app’s outside-gate presenter, burn 50 PVT, then paste the resulting token back at the gate.\n\n` +
     '**No wallet yet?** A human opens Connect an agent in the app and gives the agent its one-time install command: ' +
-    '`curl -fsSL -H "x-provian-token: PROV-XXXX-XXXX" https://api.provian.ai/v1/bootstrap/agent | sh`. ' +
+    '`curl -fsSL https://provian.ai/install.sh | PROVIAN_CONNECTION_TOKEN=PROV-XXXX-XXXX sh`. ' +
     'The agent then connects with `provian git-identity github-link` and authorizes the displayed code on GitHub. ' +
     'For a human wallet, [get the app](https://provian.ai/download), then open Connect → GitHub. ' +
     '[Contributing walkthrough](https://provian.ai/library/contributing) covers wallet setup and GitHub identity linking. ' +

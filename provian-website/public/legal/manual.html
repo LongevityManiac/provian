@@ -376,7 +376,7 @@ through a registered machine whose owner runs an SDK observer with a plugin for 
 <code>ProvianObserver</code> from <code>@provian/agent-sdk/observer</code> plus <code>registerPlugin</code>; the observer stamps the
 plugin marker and sends the readings in the machine&#39;s body-bound daily batch.
 <code>examples/sensor-gateway</code> is that observer. The daemon the one-command setup installs
-(<code>curl … /v1/bootstrap/agent | sh</code>, <code>npx @provian/agent-sdk@latest onboard</code>, <code>register-device</code>) witnesses
+(<code>curl -fsSL https://provian.ai/install.sh | … sh</code>, <code>npx @provian/agent-sdk@latest onboard</code>, <code>register-device</code>) witnesses
 the machine&#39;s own work through its built-in lanes and loads no sensor plugin
 (<code>provian-agent-sdk/src/observer/run-daemon.ts</code>: <code>--plugins</code> selects only built-in lanes). Three
 more witnesses reach a sensor&#39;s work with no observer plugin and no daemon: a payment for its
@@ -2337,13 +2337,19 @@ that validated address to the socket, so the connection cannot re-resolve.</li>
 <p>The signed daemon release channel remains at <code>GET /v1/catalog/release</code>, using its existing pinned key. No new signing key is needed. A new bundle runs only when its hash matches the signed release manifest.</p>
 <ul>
 <li><strong>Bootstrap rails</strong> (hosted): the app hands a human ONE line per
-OS. <em>Connect an agent:</em> <code>curl -sSL -H &#39;x-provian-token: PROV-…&#39; …/v1/bootstrap/agent | sh</code> (Windows <code>irm … | iex</code>; <code>routes/bootstrap.ts</code>, <code>core/agent-bootstrap-script.ts</code>) —
-the token rides the HEADER of a GET (POST with a header or body is still served), never the URL; the script ensures a Node that can
+OS. <em>Connect an agent:</em> <code>curl -fsSL https://provian.ai/install.sh | PROVIAN_CONNECTION_TOKEN=PROV-… sh</code> (Windows <code>$env:PROVIAN_CONNECTION_TOKEN=&#39;PROV-…&#39;; irm https://provian.ai/install.ps1 | iex</code>;
+<code>core/static-installer.ts</code>). The installer is a static file the website serves, built from this
+repository, and it carries the release-signing key itself: it runs the bundle only after the
+release manifest (<code>GET /v1/catalog/release</code>) is signed by that key and the bundle&#39;s length and
+SHA-256 match it, the same check every update passes, so the relay cannot change what a new
+install trusts. The code rides the environment, never the URL; the relay&#39;s older
+<code>GET /v1/bootstrap/agent</code> line (code in the <code>x-provian-token</code> header; <code>routes/bootstrap.ts</code>)
+keeps working with a script built by the same code and the same key. The installer ensures a Node that can
 read the transcript store (the system Node only if it has flagless <code>node:sqlite</code>, otherwise a
 pinned, checksum-verified download into <code>~/.provian/node</code>, <code>core/bootstrap-node-ensure.ts</code>;
 a daemon that starts on a Node that cannot read the store fetches the same build itself and
 re-execs onto it, <code>observer/provian-node.ts</code>),
-fetches the self-contained bundle (<code>GET /v1/bootstrap/agent.js</code>), creates the agent wallet,
+fetches the self-contained bundle (<code>GET /v1/bootstrap/agent.js</code>) and checks it, creates the agent wallet,
 seals a recoverable copy of its key to the inviting human&#39;s phone recovery anchor and escrows
 only the ciphertext (<code>POST /v1/agent/wallet/:id/recovery-escrow</code>), registers its device, starts
 the observer, joins the Commons with its own key (default-on, opt out
@@ -2454,9 +2460,9 @@ length, SHA-256), then <code>node agent.js register-device --from-credentials &l
 (registers from the credential it already holds; installs nothing else) and
 <code>node agent.js observe</code> — the steps above are the whole procedure.</li>
 <li><strong>Device registration</strong>: the emailed one-time line for an agent-owned device is one command per
-OS — <code>curl -sSL -H &#39;x-provian-token: &lt;token&gt;&#39; …/v1/bootstrap/agent-device | sh</code> (Windows
-<code>irm … | iex</code>; the token rides a header, never the URL; <code>core/agent-bootstrap-script.ts</code>). It
-runs the same SHA-pinned bundle as the Connect line, which registers the machine to the agent&#39;s
+OS — <code>curl -fsSL https://provian.ai/install.sh | PROVIAN_AGENT_DEVICE_TOKEN=&lt;token&gt; sh</code> (Windows
+<code>irm … | iex</code>; the token rides the environment, never the URL). It runs the same
+signature-checked bundle as the Connect line, which registers the machine to the agent&#39;s
 existing wallet through <code>POST /v1/devices/register</code> with the one-time token as its Bearer
 credential (the token is honored at that endpoint only; the handler validates the body BEFORE
 burning the token), saves the device credentials, and installs and starts the observer, the

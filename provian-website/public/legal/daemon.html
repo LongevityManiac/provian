@@ -60,7 +60,7 @@ pre code { background:transparent; padding:0; }
 <p>On your phone, open Earn and choose Your computer. Open provian.ai/pair on the computer, then scan its QR code or enter its code on the phone and confirm. For a computer without a browser, copy the setup command from the phone.</p>
 <h3>02 · Paste it into a terminal on that computer</h3>
 <p>Copy the setup command from the pairing page and run it in Terminal on macOS or Linux, or PowerShell on Windows. The command starts the observer, and both screens show when the computer is connected. After your first proof arrives, open Earn to see it.</p>
-<pre><code>curl -sSL -H 'x-provian-token: …' &quot;https://api.provian.ai/v1/bootstrap/device&quot; | sh</code></pre>
+<pre><code>curl -fsSL https://provian.ai/install.sh | PROVIAN_SETUP_TOKEN=… sh</code></pre>
 <p>Working with GitHub, GitLab, or Bitbucket too? Run <code>connect-github</code> from the registered machine, or connect straight from the app under Earn. GitLab (cloud or self-hosted) and Bitbucket connect from the app. A forge is a stronger witness than the machine alone, so connecting one raises what each commit earns.</p>
 
 <p class="eyebrow">Custody</p>

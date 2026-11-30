@@ -10,33 +10,33 @@ import {
   genesisOfferPs,
   AGENT_BOOTSTRAP_BUNDLE_ROUTE,
 } from './agent-bootstrap-script';
+import { INSTALL_RELEASE_PUBLIC_KEY, RELEASE_MANIFEST_ROUTE } from './signed-release-install';
 import { GENESIS_WINDOW_END_MS, GENESIS_OFFER_LINE } from '../mcp/core/genesis-offer';
 import { PROPOSED_GENESIS_CAMPAIGN_POLICY } from './pvt/policy/proposed-genesis-policy';
 
 const TOKEN = 'PROV-ABCD-2345';
 const RELAY = 'https://api.provian.ai';
-// A valid 64-hex bundle SHA256 for the build calls (F36).
-const VALID_SHA = 'a'.repeat(64);
 
 describe('buildAgentBootstrapScript', () => {
   it('produces a script that the real shell parser accepts (sh -n)', () => {
     // The strongest control: if the generated script has ANY syntax error, sh -n
     // fails. A hand-written string assertion would pass over a broken script.
-    const script = buildAgentBootstrapScript({ token: TOKEN, relayUrl: RELAY, bundleSha256: VALID_SHA });
+    const script = buildAgentBootstrapScript({ token: TOKEN, relayUrl: RELAY });
     const res = spawnSync('sh', ['-n'], { input: script, encoding: 'utf8' });
     expect(res.status).toBe(0); // 0 = syntactically valid POSIX sh
     if (res.status !== 0) console.error(res.stderr);
   });
 
   it('bakes in the token and the relay + bundle URLs', () => {
-    const script = buildAgentBootstrapScript({ token: TOKEN, relayUrl: RELAY, bundleSha256: VALID_SHA });
+    const script = buildAgentBootstrapScript({ token: TOKEN, relayUrl: RELAY });
     expect(script).toContain(`CONNECTION_TOKEN='${TOKEN}'`);
     expect(script).toContain(`RELAY_URL='${RELAY}'`);
-    expect(script).toContain(`${RELAY}${AGENT_BOOTSTRAP_BUNDLE_ROUTE}`);
+    expect(script).toContain(`"$RELAY_URL${AGENT_BOOTSTRAP_BUNDLE_ROUTE}"`);
+    expect(script).toContain(`"$RELAY_URL${RELEASE_MANIFEST_ROUTE}"`);
   });
 
   it('fails closed and passes the code by ENV, not argv (not in the process list)', () => {
-    const script = buildAgentBootstrapScript({ token: TOKEN, relayUrl: RELAY, bundleSha256: VALID_SHA });
+    const script = buildAgentBootstrapScript({ token: TOKEN, relayUrl: RELAY });
     expect(script).toContain('set -eu');
     expect(script).toContain('PROVIAN_CONNECTION_TOKEN="$CONNECTION_TOKEN"');
     // the token must never be handed to node as an argument
@@ -45,7 +45,7 @@ describe('buildAgentBootstrapScript', () => {
   });
 
   it('selects private Node22 and persists the bundle to a stable ~/.provian path for the observer', () => {
-    const script = buildAgentBootstrapScript({ token: TOKEN, relayUrl: RELAY, bundleSha256: VALID_SHA });
+    const script = buildAgentBootstrapScript({ token: TOKEN, relayUrl: RELAY });
     expect(script).not.toContain('command -v node');
     expect(script).toContain('$HOME/.provian/node/bin/node');
     expect(script).toContain('nodejs.org'); // actionable message, not a raw error
@@ -60,39 +60,39 @@ describe('buildAgentBootstrapScript', () => {
   });
 
   it('trims a trailing slash on the relay URL', () => {
-    const script = buildAgentBootstrapScript({ token: TOKEN, relayUrl: 'https://api.provian.ai/', bundleSha256: VALID_SHA });
+    const script = buildAgentBootstrapScript({ token: TOKEN, relayUrl: 'https://api.provian.ai/' });
     expect(script).toContain(`RELAY_URL='https://api.provian.ai'`);
     expect(script).not.toContain('provian.ai//v1');
   });
 
   it('THROWS on a malformed token (never emits a script for a bad code)', () => {
-    expect(() => buildAgentBootstrapScript({ token: 'conn_' + 'a'.repeat(40), relayUrl: RELAY, bundleSha256: VALID_SHA })).toThrow();
-    expect(() => buildAgentBootstrapScript({ token: 'PROV-AB0D-2345', relayUrl: RELAY, bundleSha256: VALID_SHA })).toThrow(); // 0 not in alphabet
+    expect(() => buildAgentBootstrapScript({ token: 'conn_' + 'a'.repeat(40), relayUrl: RELAY })).toThrow();
+    expect(() => buildAgentBootstrapScript({ token: 'PROV-AB0D-2345', relayUrl: RELAY })).toThrow(); // 0 not in alphabet
   });
 
   it('THROWS on a non-https / non-origin relay URL', () => {
-    expect(() => buildAgentBootstrapScript({ token: TOKEN, relayUrl: 'http://api.provian.ai', bundleSha256: VALID_SHA })).toThrow();
-    expect(() => buildAgentBootstrapScript({ token: TOKEN, relayUrl: 'https://x.com/path', bundleSha256: VALID_SHA })).toThrow();
-    expect(() => buildAgentBootstrapScript({ token: TOKEN, relayUrl: 'https://x.com; rm -rf /', bundleSha256: VALID_SHA })).toThrow();
+    expect(() => buildAgentBootstrapScript({ token: TOKEN, relayUrl: 'http://api.provian.ai' })).toThrow();
+    expect(() => buildAgentBootstrapScript({ token: TOKEN, relayUrl: 'https://x.com/path' })).toThrow();
+    expect(() => buildAgentBootstrapScript({ token: TOKEN, relayUrl: 'https://x.com; rm -rf /' })).toThrow();
   });
 
-  it('F36: embeds the pinned bundle SHA256 and FAILS CLOSED verifying it before exec', () => {
-    const script = buildAgentBootstrapScript({ token: TOKEN, relayUrl: RELAY, bundleSha256: VALID_SHA });
-    expect(script).toContain(`BUNDLE_SHA256='${VALID_SHA}'`);
-    // Verifies the downloaded bundle and refuses to run on a mismatch, BEFORE exec.
-    expect(script).toContain('"$BUNDLE_SHA256" != "$BUNDLE_ACTUAL"');
-    expect(script.indexOf('integrity check')).toBeGreaterThan(-1);
-    const verifyAt = script.indexOf('BUNDLE_ACTUAL');
-    const execAt = script.indexOf('exec node');
+  it('carries the release key and runs the bundle only after the signed-manifest check', () => {
+    const script = buildAgentBootstrapScript({ token: TOKEN, relayUrl: RELAY });
+    expect(script).toContain(`var RELEASE_KEY = '${INSTALL_RELEASE_PUBLIC_KEY}';`);
+    // No relay-supplied hash is trusted any more.
+    expect(script).not.toContain('BUNDLE_SHA256');
+    const verifyAt = script.indexOf('node "$RELEASE_WORK/verify-release.cjs"');
+    const moveAt = script.indexOf('mv -f "$RELEASE_WORK/agent.js" "$BUNDLE"');
+    const execAt = script.indexOf('exec node "$BUNDLE"');
     expect(verifyAt).toBeGreaterThan(-1);
-    expect(execAt).toBeGreaterThan(verifyAt); // integrity check precedes exec
-    // Still valid POSIX sh with the check inserted.
+    expect(moveAt).toBeGreaterThan(verifyAt);
+    expect(execAt).toBeGreaterThan(moveAt);
     const res = spawnSync('sh', ['-n'], { input: script, encoding: 'utf8' });
     expect(res.status).toBe(0);
   });
 
   it('F36: pins the Node download SHA256 in-script and fails closed (no same-origin SHASUMS fetch)', () => {
-    const script = buildAgentBootstrapScript({ token: TOKEN, relayUrl: RELAY, bundleSha256: VALID_SHA });
+    const script = buildAgentBootstrapScript({ token: TOKEN, relayUrl: RELAY });
     // The Node tarball hash is pinned per platform (trust anchored to the relay).
     expect(script).toContain('61130f394c1630d211dd50aecc4353d379480f36d3ac913cd85dbba1aed585c6'); // darwin-arm64
     expect(script).toContain('b294a556e639d64338823920e5866c21c02741742d2e1529ee1a225c1ec9252a'); // linux-x64
@@ -102,10 +102,6 @@ describe('buildAgentBootstrapScript', () => {
     expect(script).toContain('[ -z "$NODE_EXPECTED" ] || [ -z "$NODE_ACTUAL" ] || [ "$NODE_EXPECTED" != "$NODE_ACTUAL" ]');
   });
 
-  it('F36: THROWS on a malformed bundleSha256 (never emits a script with an unusable pin)', () => {
-    expect(() => buildAgentBootstrapScript({ token: TOKEN, relayUrl: RELAY, bundleSha256: 'nothex' })).toThrow();
-    expect(() => buildAgentBootstrapScript({ token: TOKEN, relayUrl: RELAY, bundleSha256: '' })).toThrow();
-  });
 });
 
 describe('the hosted install turns on no local witness endpoint (there is none; agents never self-report)', () => {
@@ -134,7 +130,7 @@ describe('the hosted install turns on no local witness endpoint (there is none; 
     return res.stdout;
   }
 
-  const script = buildAgentBootstrapScript({ token: TOKEN, relayUrl: RELAY, bundleSha256: VALID_SHA });
+  const script = buildAgentBootstrapScript({ token: TOKEN, relayUrl: RELAY });
 
   it('sh: the bundle starts with no witness opt-in, and the script names none', () => {
     expect(witnessSeenByNode(execBlock(script))).toBe('W=<unset>');
@@ -148,7 +144,7 @@ describe('the hosted install turns on no local witness endpoint (there is none; 
   });
 
   it('PowerShell: sets no witness opt-in before running the bundle', () => {
-    const ps = buildAgentBootstrapPowershell({ token: TOKEN, relayUrl: RELAY, bundleSha256: VALID_SHA });
+    const ps = buildAgentBootstrapPowershell({ token: TOKEN, relayUrl: RELAY });
     expect(ps).toContain('& node $bundle'); // evaluated population: the exec line is there
     expect(ps).not.toContain('PROVIAN_WITNESS');
   });
@@ -156,17 +152,17 @@ describe('the hosted install turns on no local witness endpoint (there is none; 
 
 describe('buildAgentBootstrapPowershell (Windows)', () => {
   it('bakes in the token/relay/bundle and passes the code by ENV, not argv', () => {
-    const script = buildAgentBootstrapPowershell({ token: TOKEN, relayUrl: RELAY, bundleSha256: VALID_SHA });
+    const script = buildAgentBootstrapPowershell({ token: TOKEN, relayUrl: RELAY });
     expect(script).toContain(`$ConnectionToken = '${TOKEN}'`);
     expect(script).toContain(`$RelayUrl = '${RELAY}'`);
-    expect(script).toContain(`${RELAY}${AGENT_BOOTSTRAP_BUNDLE_ROUTE}`);
+    expect(script).toContain(`"$RelayUrl${AGENT_BOOTSTRAP_BUNDLE_ROUTE}"`);
     expect(script).toContain("$ErrorActionPreference = 'Stop'");
     expect(script).toContain('$env:PROVIAN_CONNECTION_TOKEN = $ConnectionToken');
     expect(script).not.toContain('--token');
   });
 
   it('ensures the pinned private Node22 and runs the bundle, persisting it for the observer', () => {
-    const script = buildAgentBootstrapPowershell({ token: TOKEN, relayUrl: RELAY, bundleSha256: VALID_SHA });
+    const script = buildAgentBootstrapPowershell({ token: TOKEN, relayUrl: RELAY });
     expect(script).not.toContain('Get-Command node');
     expect(script).toContain('$privateNode');
     expect(script).toContain('nodejs.org/dist');
@@ -181,18 +177,22 @@ describe('buildAgentBootstrapPowershell (Windows)', () => {
 
   // RED controls — mirror the sh throws so neither builder can emit for bad input.
   it('THROWS on a malformed token or non-https relay', () => {
-    expect(() => buildAgentBootstrapPowershell({ token: 'PROV-AB0D-2345', relayUrl: RELAY, bundleSha256: VALID_SHA })).toThrow();
-    expect(() => buildAgentBootstrapPowershell({ token: TOKEN, relayUrl: 'http://api.provian.ai', bundleSha256: VALID_SHA })).toThrow();
-    expect(() => buildAgentBootstrapPowershell({ token: TOKEN, relayUrl: 'https://x.com/path', bundleSha256: VALID_SHA })).toThrow();
+    expect(() => buildAgentBootstrapPowershell({ token: 'PROV-AB0D-2345', relayUrl: RELAY })).toThrow();
+    expect(() => buildAgentBootstrapPowershell({ token: TOKEN, relayUrl: 'http://api.provian.ai' })).toThrow();
+    expect(() => buildAgentBootstrapPowershell({ token: TOKEN, relayUrl: 'https://x.com/path' })).toThrow();
   });
 
-  it('F36: embeds + verifies the bundle SHA256, pins the Node hash, and throws on a bad pin', () => {
-    const script = buildAgentBootstrapPowershell({ token: TOKEN, relayUrl: RELAY, bundleSha256: VALID_SHA });
-    expect(script).toContain(`$BundleSha256 = '${VALID_SHA}'`);
-    expect(script).toContain('$BundleSha256 -ne $bundleActual');
+  it('carries the release key, checks the signed manifest before the bundle runs, and pins the Node hash', () => {
+    const script = buildAgentBootstrapPowershell({ token: TOKEN, relayUrl: RELAY });
+    expect(script).toContain(`var RELEASE_KEY = '${INSTALL_RELEASE_PUBLIC_KEY}';`);
+    expect(script).not.toContain('BundleSha256');
+    const verifyAt = script.indexOf('& node $releaseVerifier');
+    const moveAt = script.indexOf('Move-Item -Force -Path $releaseBundle -Destination $bundle');
+    expect(verifyAt).toBeGreaterThan(-1);
+    expect(moveAt).toBeGreaterThan(verifyAt);
+    expect(script.lastIndexOf('& node $bundle')).toBeGreaterThan(moveAt);
     expect(script).toContain('fec025a6da31757e3b6af84c5a1628e9d38442ca99a2161091d78f2fcfa35ef3'); // win-arm64 pin
     expect(script).not.toContain('SHASUMS256.txt');
-    expect(() => buildAgentBootstrapPowershell({ token: TOKEN, relayUrl: RELAY, bundleSha256: 'nothex' })).toThrow();
   });
 });
 
@@ -207,8 +207,8 @@ describe('the hosted install script names no npx / npm command', () => {
     [...text.matchAll(NPM_COMMAND)].map((m) => text.slice(Math.max(0, (m.index ?? 0) - 30), (m.index ?? 0) + 40));
 
   it('the sh and PowerShell scripts carry no npx / npm command text (non-vacuous: bytes scanned printed)', () => {
-    const sh = buildAgentBootstrapScript({ token: TOKEN, relayUrl: RELAY, bundleSha256: VALID_SHA });
-    const ps = buildAgentBootstrapPowershell({ token: TOKEN, relayUrl: RELAY, bundleSha256: VALID_SHA });
+    const sh = buildAgentBootstrapScript({ token: TOKEN, relayUrl: RELAY });
+    const ps = buildAgentBootstrapPowershell({ token: TOKEN, relayUrl: RELAY });
     // The population is the whole rendered script — never zero bytes.
     expect(sh.length).toBeGreaterThan(2_000);
     expect(ps.length).toBeGreaterThan(1_000);
@@ -237,8 +237,8 @@ describe('hosted install scripts: the Genesis offer line (runtime date check on 
   });
 
   it('sh + PowerShell: the check is the FIRST output, before "Setting up Provian" / the Node ensure', () => {
-    const sh = buildAgentBootstrapScript({ token: TOKEN, relayUrl: RELAY, bundleSha256: VALID_SHA });
-    const ps = buildAgentBootstrapPowershell({ token: TOKEN, relayUrl: RELAY, bundleSha256: VALID_SHA });
+    const sh = buildAgentBootstrapScript({ token: TOKEN, relayUrl: RELAY });
+    const ps = buildAgentBootstrapPowershell({ token: TOKEN, relayUrl: RELAY });
     expect(sh).toContain(genesisOfferSh());
     expect(sh.indexOf(genesisOfferSh())).toBeGreaterThan(sh.indexOf('say() {'));
     expect(sh.indexOf(genesisOfferSh())).toBeLessThan(sh.indexOf('say "Setting up Provian'));

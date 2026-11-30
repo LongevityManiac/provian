@@ -283,10 +283,10 @@ describe('POST /:wallet_id/device-invite (BUILD SPEC item 4: route guards)', () 
     // ...but NEVER appears in the HTTP response body.
     expect(JSON.stringify(res.body)).not.toContain(token);
 
-    // the emitted command is the hosted agent-device INSTALLER (the
-    // Connect line's SHA-pinned bundle), not a bare register POST — it
-    // registers the machine to this agent's wallet AND starts the observer.
-    // The token rides a header (never the URL); the device name rides with it.
+    // the emitted command is the website's static INSTALLER (the Connect line's
+    // signature-checked bundle), not a bare register POST — it registers the machine
+    // to this agent's wallet AND starts the observer. The token rides the environment
+    // (never the URL); the device name rides with it.
     expect(mockSendConnectCommand).toHaveBeenCalledTimes(1);
     const call = mockSendConnectCommand.mock.calls[0] as unknown as [string, string, string, number, string, string, string, string];
     const [to, kind, command] = call;
@@ -294,12 +294,13 @@ describe('POST /:wallet_id/device-invite (BUILD SPEC item 4: route guards)', () 
     expect(to).toBe('bob@example.com');
     expect(kind).toBe('agent_device');
     expect(command).toBe(
-      `curl -sSL -H 'x-provian-token: ${token}' -H 'x-provian-device-name: Build box' "https://api.provian.ai/v1/bootstrap/agent-device" | sh`,
+      `curl -fsSL https://provian.ai/install.sh | PROVIAN_AGENT_DEVICE_TOKEN=${token} PROVIAN_DEVICE_NAME='Build box' sh`,
     );
     // The agent asked for it, so the email says so (never "from the Provian app").
     expect(call[7]).toBe('agent');
-    expect(windowsCommand).toContain(`'x-provian-token'='${token}'`);
-    expect(windowsCommand).toContain('/v1/bootstrap/agent-device" | iex');
+    expect(windowsCommand).toBe(
+      `$env:PROVIAN_AGENT_DEVICE_TOKEN='${token}'; $env:PROVIAN_DEVICE_NAME='Build box'; irm https://provian.ai/install.ps1 | iex`,
+    );
     expect(command).not.toContain('/v1/devices/register');
     expect(command).not.toContain('npx @provian/agent-sdk');
   });
@@ -506,7 +507,7 @@ describe('agent-initiated device invite, end to end through its relay routes', (
       .send({ email: 'bob@example.com', device_name: 'Build box' });
     expect(invite.status).toBe(200);
     const command = (mockSendConnectCommand.mock.calls[0] as unknown as string[])[2];
-    const token = /x-provian-token: ([0-9a-f]{64})/.exec(command)![1];
+    const token = /PROVIAN_AGENT_DEVICE_TOKEN=([0-9a-f]{64})/.exec(command)![1];
     expect(col('setup_tokens').get(token)).toMatchObject({ type: 'agent_device_registration', agent_wallet_id: walletId });
 
     const reg = await request(app)

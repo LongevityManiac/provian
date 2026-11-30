@@ -30,7 +30,7 @@ A sensor's work reaches the network through one of two paths:
 2. **A sensor reports through a registered machine whose owner runs an SDK observer with a plugin
    for it.** That is this example.
 
-The daemon the one-command setup installs (`curl … /v1/bootstrap/agent | sh`,
+The daemon the one-command setup installs (`curl -fsSL https://provian.ai/install.sh | … sh`,
 `npx @provian/agent-sdk@latest onboard`, or `register-device`) witnesses the machine's own work — commits,
 compute, inference, agent tool calls — through its built-in lanes. It loads no sensor plugin. To
 witness a sensor on that machine, run this observer beside the daemon.

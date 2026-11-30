@@ -103,7 +103,7 @@ export default function DownloadPage() {
           </p>
           <div className="mt-7 flex items-center gap-3 overflow-x-auto rounded-lg border border-white/10 bg-black/30 p-4 font-mono text-sm text-provian-blue-bright">
             <Terminal size={15} className="shrink-0 text-text-muted" />
-            {"curl -sSL -H 'x-provian-token: PROV-XXXX-XXXX' \"https://api.provian.ai/v1/bootstrap/agent\" | sh"}
+            {'curl -fsSL https://provian.ai/install.sh | PROVIAN_CONNECTION_TOKEN=PROV-XXXX-XXXX sh'}
           </div>
           <p className="mt-3 font-mono text-xs text-text-muted">
             Copy the real command from the app: it carries your own code.

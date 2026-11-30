@@ -8,6 +8,7 @@ import * as os from 'os';
 import * as path from 'path';
 import type { Firestore } from 'firebase-admin/firestore';
 import { createBootstrapRouter } from './bootstrap';
+import { INSTALL_RELEASE_PUBLIC_KEY } from '../core/signed-release-install';
 
 // These routes read no record; a stray read throws here instead of passing quietly.
 const noDb = { collection() { throw new Error('serving a script must not read Firestore'); } } as unknown as Firestore;
@@ -137,14 +138,15 @@ describe('POST /v1/bootstrap/agent', () => {
     expect(run.stderr).toContain('Provian:');
   });
 
-  it('F36: the served script pins the SHA256 of the EXACT bundle bytes it serves', async () => {
+  it('the served script trusts no hash the relay hands it: it carries the release key and checks the signed manifest', async () => {
     const res = await request(buildApp({ bundlePath: BUNDLE_FIXTURE })).post('/v1/bootstrap/agent').send({ token: TOKEN });
     expect(res.status).toBe(200);
-    const expected = createHash('sha256').update(fs.readFileSync(BUNDLE_FIXTURE)).digest('hex');
-    expect(res.text).toContain(`BUNDLE_SHA256='${expected}'`);
-    // And the bundle GET serves those exact bytes (hash matches).
-    const bundleRes = await request(buildApp({ bundlePath: BUNDLE_FIXTURE })).get('/v1/bootstrap/agent.js');
-    expect(createHash('sha256').update(bundleRes.text).digest('hex')).toBe(expected);
+    const servedSha = createHash('sha256').update(fs.readFileSync(BUNDLE_FIXTURE)).digest('hex');
+    expect(res.text).not.toContain(servedSha);
+    expect(res.text).toContain(`var RELEASE_KEY = '${INSTALL_RELEASE_PUBLIC_KEY}';`);
+    expect(res.text).toContain('node "$RELEASE_WORK/verify-release.cjs"');
+    // It points the next install at the website's copy of the same installer.
+    expect(res.text).toContain('https://provian.ai/install.sh');
   });
 
   it('F36 RED CONTROL: with NO bundle, /agent fails closed (503) instead of an unverifiable script', async () => {
@@ -270,8 +272,9 @@ describe('GET / POST / HEAD /v1/bootstrap/agent — the install line however it 
     const run = runThroughSh(res.text);
     expect(run.status).not.toBe(0);
     expect(run.stdout).toBe('');
-    expect(run.stderr).toContain('x-provian-token');
-    expect(run.stderr).toContain("curl -sSL -H 'x-provian-token: PROV-XXXX-XXXX'");
+    // It points at the website's installer, with the code in the environment.
+    expect(run.stderr).toContain('curl -fsSL https://provian.ai/install.sh | PROVIAN_CONNECTION_TOKEN=PROV-XXXX-XXXX sh');
+    expect(run.stderr).toContain("$env:PROVIAN_CONNECTION_TOKEN='PROV-XXXX-XXXX'; irm https://provian.ai/install.ps1 | iex");
   });
 
   it('RED CONTROL: the code in the QUERY STRING is never read (still the no-code script)', async () => {
@@ -301,20 +304,18 @@ describe('GET / HEAD /v1/bootstrap/device — same GET support as /agent (item 9
     expect(head.status).toBe(200);
   });
 
-  it('GET with no token FAILS LOUD naming the header', async () => {
+  it('GET with no token FAILS LOUD naming the installer variable that carries it', async () => {
     const res = await request(buildApp()).get('/v1/bootstrap/device');
     expect(res.status).toBe(400);
     const run = runThroughSh(res.text);
     expect(run.status).not.toBe(0);
-    expect(run.stderr).toContain('x-provian-token');
+    expect(run.stderr).toContain('https://provian.ai/install.sh | PROVIAN_SETUP_TOKEN=');
   });
 });
 
 describe('GET /v1/bootstrap/agent-device — "A device for your agent"', () => {
   const DEVICE_TOKEN = 'ab'.repeat(32);
-  const bundleSha = createHash('sha256').update(fs.readFileSync(BUNDLE_FIXTURE)).digest('hex');
-
-  it('serves the SHA-pinned bundle installer with the agent-device token in the environment', async () => {
+  it('serves the signature-checked bundle installer with the agent-device token in the environment', async () => {
     const res = await request(buildApp({ bundlePath: BUNDLE_FIXTURE }))
       .get('/v1/bootstrap/agent-device')
       .set('x-provian-token', DEVICE_TOKEN)
@@ -323,7 +324,7 @@ describe('GET /v1/bootstrap/agent-device — "A device for your agent"', () => {
     expect(res.headers['cache-control']).toContain('no-store');
     expect(res.text).toContain(`AGENT_DEVICE_TOKEN='${DEVICE_TOKEN}'`);
     expect(res.text).toContain("DEVICE_NAME='Build box'");
-    expect(res.text).toContain(`BUNDLE_SHA256='${bundleSha}'`);
+    expect(res.text).toContain(`var RELEASE_KEY = '${INSTALL_RELEASE_PUBLIC_KEY}';`);
     expect(res.text).toContain('PROVIAN_AGENT_DEVICE_TOKEN="$AGENT_DEVICE_TOKEN"');
     expect(res.text).toContain('exec node "$BUNDLE"');
     // never the connection-code install (that would create a second wallet)

@@ -211,8 +211,8 @@ describe('POST /:wallet_id/fleet-code — a linked agent issues a link code', ()
       token: res.body.code, user_id: HUMAN_USER, kind: 'fleet',
       issued_by_agent_wallet_id: main.walletId, used: false, expires_at: res.body.expires_at,
     });
-    expect(res.body.install_line.sh).toBe(`curl -sSL -H 'x-provian-token: ${res.body.code}' "https://api.provian.ai/v1/bootstrap/agent" | sh`);
-    expect(res.body.install_line.powershell).toContain(`'x-provian-token'='${res.body.code}'`);
+    expect(res.body.install_line.sh).toBe(`curl -fsSL https://provian.ai/install.sh | PROVIAN_CONNECTION_TOKEN=${res.body.code} sh`);
+    expect(res.body.install_line.powershell).toBe(`$env:PROVIAN_CONNECTION_TOKEN='${res.body.code}'; irm https://provian.ai/install.ps1 | iex`);
     expect(res.body.install_line.sh).not.toContain('-X POST');
     // Nothing in the response is key material: the new agent's key is generated on its own box.
     expect(JSON.stringify(res.body)).not.toMatch(/private|secret|mnemonic|api_key/i);

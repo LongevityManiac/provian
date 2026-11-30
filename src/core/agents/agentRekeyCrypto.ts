@@ -7,6 +7,7 @@
  * Depends only on @noble + ethers — no RN, no storage, no network.
  */
 
+import { installLineSh } from './installLines';
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils';
 import { ethers } from 'ethers';
@@ -80,10 +81,11 @@ export function buildAgentRekeyCommand(params: {
     api_key: params.apiKey,
     api_secret: params.apiSecret,
   });
+  // The website's static installer in restore mode: no file in a shared directory, and
+  // the bundle runs only after its signed release manifest checks out (see agentRecovery).
   const command = [
     '# Run on the agent machine. It will ask you to paste the recovery payload.',
-    `curl -fsSL "${relay}/v1/bootstrap/agent.js" -o /tmp/provian-restore.js`,
-    `PROVIAN_WALLET_ID=${params.walletId} node /tmp/provian-restore.js restore-wallet`,
+    installLineSh([['PROVIAN_RESTORE_WALLET_ID', params.walletId]], relay),
   ].join('\n');
   return { command, payload };
 }

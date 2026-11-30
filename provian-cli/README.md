@@ -25,7 +25,7 @@ npm install -g @provian/cli
 Connect the agent first, with one command. Nothing needs installing first. In the Provian app, tap **Connect an agent** and copy the command it shows (your one-time code is already inside). Give it to your agent to run, or paste it into a terminal on the agent's computer, then tap **Accept** in the app:
 
 ```bash
-curl -sSL -H 'x-provian-token: PROV-XXXX-XXXX' "https://api.provian.ai/v1/bootstrap/agent" | sh
+curl -fsSL https://provian.ai/install.sh | PROVIAN_CONNECTION_TOKEN=PROV-XXXX-XXXX sh
 ```
 
 That command creates the agent's wallet, registers the machine, starts the observer, joins the Commons, files the link request, and prints the witness setup the agent follows. On Windows the app gives an `irm … | iex` line instead. Then use `provian` for the acts below.
@@ -42,7 +42,7 @@ npx @provian/agent-sdk@latest start
 
 To pin a version, replace `@latest` with a version number.
 
-`register-device` prints `PROVIAN_DEVICE_KEY` / `PROVIAN_DEVICE_SECRET` once and saves them to `~/.provian/credentials`; the observer daemon reads them from there, keeps every PE it records on this machine, and sends one signed, body-bound batch a day to `POST /v1/meter/batch` as that device, plus one right before any presentation or on-demand payout. Then run `npx @provian/agent-sdk@latest witness instructions` and describe the agent program's real session files so its tool calls are witnessed.
+`register-device` saves `PROVIAN_DEVICE_KEY` / `PROVIAN_DEVICE_SECRET` to `~/.provian/credentials` (mode 0600, the only place the secret lives); the observer daemon reads them from there, keeps every PE it records on this machine, and sends one signed, body-bound batch a day to `POST /v1/meter/batch` as that device, plus one right before any presentation or on-demand payout. Then run `npx @provian/agent-sdk@latest witness instructions` and describe the agent program's real session files so its tool calls are witnessed.
 
 **Where your PEs live.** On this machine. The relay keeps running totals, minted PVT and the daily on-chain fingerprint of every batch (minted PVT and the fingerprint are permanent; the totals last while the relay operates), plus compact batch economics and permanent packed occurrence digests shared across an actor’s devices, and keeps no PE. An act that arrives more than 30 days after it happened is counted but does not mint (Genesis grants are exempt). `provian pes` shows the local store (PEs kept, not yet batched, the last batch, proofs fetched); `provian pes prove <pe_id>` prints the entry a `pe_fact` presentation carries. Proving a specific act later requires keeping its PE. A linked agent’s work reaches its human’s phone once a day; a presentation or an on-demand payout sends it right away.
 

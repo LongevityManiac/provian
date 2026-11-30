@@ -3,8 +3,9 @@ import { guardedFetch as fetch, guardedFetcher } from '../guarded-fetch';
 /**
  * register-device - One-command setup for Provian device registration
  *
- * Registers a compute device, writes credentials to a machine-local file
- * (and shell profile for convenience), and installs the global git hook.
+ * Registers a compute device, writes its credentials to the machine-local 0600
+ * file (~/.provian/credentials, the only place the device secret lives), and
+ * installs the global git hook.
  * One command → fully operational PE-generating machine.
  *
  * One actor, one device: the device identity IS the actor identity.
@@ -19,7 +20,7 @@ import { guardedFetch as fetch, guardedFetcher } from '../guarded-fetch';
  * --token <wallet_session_token> \
  * --name "the operator’s MacBook Pro"
  *
- * Credentials only (old behavior, no shell/hook modifications):
+ * Credentials only (writes the credentials file, installs nothing else):
  * npx @provian/agent-sdk@latest register-device --credentials-only
  */
 
@@ -52,9 +53,11 @@ import {
 } from './pending-device-registration';
 import { isDirectCliEntry } from './cli-entry';
 import {
-  detectShellProfile, detectShellProfileDisplay, buildExportLine,
   writeOTelToProfile, removeModelProxyFromProfile, writeOTelToExistingProfiles,
+  removeModelProxyFromExistingProfiles,
 } from './shell-profile';
+import { migrateDeviceSecretOutOfProfiles } from './device-secret-migration';
+import { readHiddenLineFromTty } from '../restore-wallet-flow';
 // Re-exported: callers and tests import these from register-device.
 export {
   writeOTelToProfile, removeModelProxyFromProfile, writeOTelToExistingProfiles,
@@ -69,8 +72,11 @@ export type { AgentCredentialsFile } from './agent-credentials-file';
 // ---------------------------------------------------------------------------
 
 const RELAY_URL = 'https://api.provian.ai';
-const CREDS_START_MARKER = '# --- Provian Device Credentials Start ---';
-const CREDS_END_MARKER = '# --- Provian Device Credentials End ---';
+/** Where an agent API secret comes from when it is not in ~/.provian/agent-credentials.json. */
+export const API_SECRET_ENV = 'PROVIAN_API_SECRET';
+/** The refusal for a secret on the command line, where the process list and shell history keep it. */
+export const API_SECRET_ARGV_REFUSAL =
+  `--api-secret is not accepted: a secret on the command line is visible in the process list and saved in shell history. Set ${API_SECRET_ENV} in the environment, keep it in ~/.provian/agent-credentials.json, or enter it at the hidden prompt.`;
 /**
  * Resolution of which registration mode (and therefore which Authorization
  * header + owner type) applies. Kept as a pure function so the byte-exact
@@ -341,7 +347,7 @@ function sec1UncompressedHex(x: string, y: string): string {
   return `04${x}${y}`;
 }
 
-function parseArgs(argv: string[]): Record<string, string | boolean> {
+export function parseArgs(argv: string[]): Record<string, string | boolean> {
   const args: Record<string, string | boolean> = {};
   for (let i = 0; i < argv.length; i++) {
     // Re-audit LOW-2 (docs/audit/chunk_h_reaudit_2026_05.md §4 LOW-2):
@@ -359,7 +365,7 @@ function parseArgs(argv: string[]): Record<string, string | boolean> {
     else if (argv[i] === '--agent') args.agent = true;
     else if (argv[i] === '--human') args.human = true;
     else if (argv[i] === '--api-key' && argv[i + 1]) args.apiKey = argv[++i];
-    else if (argv[i] === '--api-secret' && argv[i + 1]) args.apiSecret = argv[++i];
+    else if (argv[i] === '--api-secret' || argv[i].startsWith('--api-secret=')) args.apiSecretOnArgv = true;
     else if (argv[i] === '--agent-token' && argv[i + 1]) args.agentToken = argv[++i];
     else if (argv[i] === '--wallet-id' && argv[i + 1]) args.walletId = argv[++i];
     else if (argv[i] === '--skip-llm-session-consent') args.skipLlmSessionConsent = true;
@@ -376,14 +382,17 @@ Options:
                               "hardware" / "hardware_tpm" require Mac Secure Enclave
                               key generation to succeed; registration aborts otherwise.
   --relay <url>               Relay URL (default: ${RELAY_URL})
-  --credentials-only          Just print credentials (don't modify shell or install hooks)
+  --credentials-only          Register and write ~/.provian/credentials (0600) only:
+                              no git hook, no observer service
   --yes, -y                   Skip confirmation prompts
   --agent                     Register as an agent device. Auth with agent API key
                               instead of a human wallet session token. Auto-detects
                               when ~/.provian/agent-credentials.json is present.
   --human                     Force human-device registration (opt out of auto-detect)
   --api-key <pvn_live_...>    Agent API key (for --agent mode)
-  --api-secret <pvns_...>     Agent API secret (for --agent mode)
+                              The agent API secret is never taken on the command line:
+                              set ${API_SECRET_ENV}, keep it in ~/.provian/agent-credentials.json,
+                              or enter it at the hidden prompt.
   --agent-token <token>       One-time agent device-invite token (from an emailed
                               "register-device --agent-token <token>" line). Registers
                               this machine as an AGENT device WITHOUT an API key/secret;
@@ -407,7 +416,7 @@ Examples:
   register-device                                    # Interactive (auto-detects everything)
   register-device --token pst_... --name "My Mac"    # Non-interactive full setup
   register-device --attestation software             # Force software attestation
-  register-device --credentials-only                 # Old behavior (just prints creds)
+  register-device --credentials-only                 # Credentials file only
 `);
       process.exit(0);
     }
@@ -553,66 +562,6 @@ async function confirmOverwriteExisting(
 }
 
 // ---------------------------------------------------------------------------
-// Shell profile management
-// ---------------------------------------------------------------------------
-
-function shellProfileHasCredentials(profilePath: string): boolean {
-  if (!fs.existsSync(profilePath)) return false;
-  const content = fs.readFileSync(profilePath, 'utf-8');
-  return content.includes(CREDS_START_MARKER);
-}
-
-export function writeCredentialsToProfile(
-  profilePath: string,
-  deviceKey: string,
-  deviceSecret: string,
-  relayUrl: string,
-  deviceName: string,
-  deviceId: string,
-): void {
-  const block = [
-    CREDS_START_MARKER,
-    `# Device: ${deviceName}`,
-    buildExportLine('PROVIAN_DEVICE_KEY', deviceKey),
-    buildExportLine('PROVIAN_DEVICE_SECRET', deviceSecret),
-    // PROVIAN_DEVICE_ID is load-bearing for economic_session_lineage: the
-    // observer derives attestedDeviceId + the durable session ordinal from it
-    // (ProvianObserver deviceId -> SessionManager -> mintSessionLineageClaim).
-    // Omitting it from the env export left an env-only observer with
-    // deviceId=null, so every observed PE shipped WITHOUT lineage. The file
-    // path always persisted it; the shell-profile path must too.
-    ...(deviceId ? [buildExportLine('PROVIAN_DEVICE_ID', deviceId)] : []),
-    buildExportLine('PROVIAN_RELAY_URL', relayUrl),
-    CREDS_END_MARKER,
-  ].join('\n');
-
-  if (fs.existsSync(profilePath)) {
-    const content = fs.readFileSync(profilePath, 'utf-8');
-
-    // Replace existing block if present
-    const startIdx = content.indexOf(CREDS_START_MARKER);
-    const endIdx = content.indexOf(CREDS_END_MARKER);
-    if (startIdx !== -1 && endIdx !== -1) {
-      const before = content.substring(0, startIdx).replace(/\n+$/, '');
-      const after = content.substring(endIdx + CREDS_END_MARKER.length).replace(/^\n+/, '');
-      const parts = [before, block, after].filter(Boolean);
-      fs.writeFileSync(profilePath, parts.join('\n\n') + '\n');
-      return;
-    }
-
-    // Append
-    fs.writeFileSync(profilePath, content.trimEnd() + '\n\n' + block + '\n');
-  } else {
-    // Create the profile file
-    const dir = path.dirname(profilePath);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-    fs.writeFileSync(profilePath, block + '\n');
-  }
-}
-
-// ---------------------------------------------------------------------------
 // Git hook installation — WS3 : delegate to the shared composer so the
 // device path merges the user's prior global hooks (hole A) and composes per
 // repo exactly like setup-hook and the agent bootstrap. `merged` names any prior
@@ -640,6 +589,10 @@ async function main() {
   }
 
   const args = parseArgs(process.argv.slice(2));
+  if (args.apiSecretOnArgv === true) {
+    console.error(`\n  ${API_SECRET_ARGV_REFUSAL}\n`);
+    process.exit(1);
+  }
   const credentialsOnly = args.credentialsOnly === true;
   const skipConfirm = args.yes === true;
 
@@ -648,7 +601,7 @@ async function main() {
   //
   // Priority:
   //   1. --human flag → force human mode (opt-out of auto-detect)
-  //   2. --agent flag or --api-key/--api-secret → force agent mode
+  //   2. --agent flag or --api-key → force agent mode
   //   3. ~/.provian/agent-credentials.json exists with valid creds → agent mode
   //   4. Default → human mode
   // ---------------------------------------------------------------------------
@@ -678,7 +631,8 @@ async function main() {
   const ownerType: 'human' | 'agent' = isAgentDevice ? 'agent' : 'human';
 
   const apiKey = (args.apiKey as string | undefined) || agentCredsFile?.api_key;
-  const apiSecret = (args.apiSecret as string | undefined) || agentCredsFile?.api_secret;
+  // The secret never rides argv: the environment, the agent credentials file, or the hidden prompt.
+  const apiSecret = process.env[API_SECRET_ENV]?.trim() || agentCredsFile?.api_secret;
 
   // In agent mode we authenticate the registration with the agent's API key
   // (Bearer api_key:api_secret). The backend's authenticateDeviceOwner
@@ -758,7 +712,13 @@ async function main() {
           resolvedApiKey = await prompt(rl, '  Agent API key (pvn_live_...)');
         }
         if (!resolvedApiSecret) {
-          resolvedApiSecret = await prompt(rl, '  Agent API secret (pvns_...)');
+          // Echo off, read by this process: the secret is never shown, never in argv or history.
+          rl.pause();
+          try {
+            resolvedApiSecret = (await readHiddenLineFromTty('  Agent API secret (pvns_..., hidden): ')).trim();
+          } finally {
+            rl.resume();
+          }
         }
       } else {
         console.log('  This registers your machine as a PE source for your Provian wallet.');
@@ -785,8 +745,8 @@ async function main() {
       }
     } else if (isAgentDevice) {
       if (!resolvedApiKey || !resolvedApiSecret) {
-        console.error('Error: --api-key and --api-secret are required for --agent mode');
-        console.error('(or place them in ~/.provian/agent-credentials.json)');
+        console.error(`Error: --agent mode needs the agent API key (--api-key) and its secret (${API_SECRET_ENV})`);
+        console.error('(or place both in ~/.provian/agent-credentials.json)');
         process.exit(1);
       }
       if (!resolvedApiKey.startsWith('pvn_live_') || !resolvedApiSecret.startsWith('pvns_')) {
@@ -805,8 +765,8 @@ async function main() {
     // -----------------------------------------------------------------------
     // Step 0: If credentials already exist, warn and confirm overwrite
     // -----------------------------------------------------------------------
-    // Skipped in --credentials-only mode (which doesn't touch the file).
-    if (!credentialsOnly) {
+    // --credentials-only writes the same file, so it asks the same question.
+    {
       const proceed = await confirmOverwriteExisting(rl, skipConfirm);
       if (!proceed) {
         rl.close();
@@ -997,26 +957,6 @@ async function main() {
     console.log(`  Registration PE: ${result.registration_pe_id}\n`);
 
     // -----------------------------------------------------------------------
-    // Credentials-only mode: print and exit (old behavior)
-    // -----------------------------------------------------------------------
-    if (credentialsOnly) {
-      const shellProfileDisplay = detectShellProfileDisplay();
-      console.log(`  Add these lines to ${shellProfileDisplay}:\n`);
-      console.log(`  # Provian device registration (${result.device_name})`);
-      console.log(`  export PROVIAN_DEVICE_KEY=${result.device_key}`);
-      console.log(`  export PROVIAN_DEVICE_SECRET=${result.device_secret}`);
-      // Load-bearing for economic_session_lineage — see writeCredentialsToProfile.
-      console.log(`  export PROVIAN_DEVICE_ID=${result.device_id}`);
-      console.log(`  export PROVIAN_RELAY_URL=${relayUrl}\n`);
-      console.log('  Then restart your terminal or run:');
-      console.log(`  source ${shellProfileDisplay}\n`);
-      console.log('  Next, install the git hook:');
-      console.log('  npx @provian/agent-sdk@latest setup-hook --global\n');
-      console.log('  Pending registration retained so this printed-only response can be recovered safely.\n');
-      return;
-    }
-
-    // -----------------------------------------------------------------------
     // Step 2: Write credentials to machine-local file
     // -----------------------------------------------------------------------
     const credentialsPath = getCredentialsPath();
@@ -1054,48 +994,29 @@ async function main() {
     );
     console.log('  Done.\n');
 
-    // -----------------------------------------------------------------------
-    // Step 2.5: Write credentials to all shell profiles that exist
-    // -----------------------------------------------------------------------
-    const shellProfiles: { path: string; display: string }[] = [];
-    const zshrc = path.join(homedir(), '.zshrc');
-    const bashrc = path.join(homedir(), '.bashrc');
+    // The device secret lives only in that 0600 file. An earlier release also exported it from
+    // ~/.zshrc / ~/.bashrc; move any such copy out (the file now holds it) and leave the rest of
+    // each startup file as it was.
+    migrateDeviceSecretOutOfProfiles({ log: (line) => console.log(line) });
 
-    if (fs.existsSync(zshrc)) shellProfiles.push({ path: zshrc, display: '~/.zshrc' });
-    if (fs.existsSync(bashrc)) shellProfiles.push({ path: bashrc, display: '~/.bashrc' });
-
-    // If neither exists, create the detected one
-    if (shellProfiles.length === 0) {
-      const profilePath = detectShellProfile();
-      const profileDisplay = detectShellProfileDisplay();
-      shellProfiles.push({ path: profilePath, display: profileDisplay });
+    if (credentialsOnly) {
+      console.log(`  Credentials saved to ${credentialsPath} (mode 0600). Nothing else was installed.`);
+      console.log('  Install the git hook when you are ready:');
+      console.log('  npx @provian/agent-sdk@latest setup-hook --global\n');
+      rl.close();
+      return;
     }
 
-    for (const profile of shellProfiles) {
-      if (shellProfileHasCredentials(profile.path)) {
-        console.log(`  Updating existing Provian credentials in ${profile.display}...`);
-      } else {
-        console.log(`  Writing credentials to ${profile.display}...`);
-      }
-      writeCredentialsToProfile(
-        profile.path,
-        result.device_key,
-        result.device_secret,
-        relayUrl,
-        result.device_name,
-        result.device_id,
-      );
-      if (isAgentDevice) writeOTelToProfile(profile.path);
-      removeModelProxyFromProfile(profile.path);
-    }
-    console.log('  Done.\n');
-
-    // Source the first profile to make credentials available in this session
-    try {
-      const primaryProfile = shellProfiles[0].path;
-      execSync(`source "${primaryProfile}"`, { shell: '/bin/zsh', stdio: 'ignore' });
-    } catch {
-      // Non-fatal - user can restart terminal
+    // -----------------------------------------------------------------------
+    // Step 2.5: shell startup files carry no credential. An agent device gets
+    // the OTel block (it points at the local receiver and holds no secret);
+    // every device loses any stale model-proxy block.
+    // -----------------------------------------------------------------------
+    if (isAgentDevice) {
+      const written = writeOTelToExistingProfiles({ modelProxy: 'remove' });
+      console.log(`  OTel environment written to ${written.join(', ')}.\n`);
+    } else {
+      removeModelProxyFromExistingProfiles();
     }
 
     // -----------------------------------------------------------------------
@@ -1247,7 +1168,6 @@ async function main() {
     console.log(`  Device:   ${result.device_name}`);
     console.log(`  Owner:    ${result.owner_wallet_id} (${ownerType})`);
     console.log(`  Creds:    ${credentialsPath}`);
-    console.log(`  Shells:   ${shellProfiles.map(p => p.display).join(', ')}`);
     console.log(`  Hook:     Global (all repos)`);
     console.log(`  Observer: ${observerStatus}`);
     // Zero-config local inference: say what the daemon will witness on this
@@ -1280,8 +1200,6 @@ async function main() {
       console.log('  Every git commit on this machine now generates Provenance Envelopes.');
       console.log('  All work is attributed to the device owner automatically.\n');
     }
-    console.log('  Restart your terminal or run:');
-    console.log(`  source ${shellProfiles[0].display}\n`);
   } finally {
     rl.close();
   }

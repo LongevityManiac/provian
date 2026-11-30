@@ -29,7 +29,7 @@ export interface ProvianClientConfig {
   // --- Device mode (persistent credentials from register-device) ---
   /** Device API key (pdk_...) - set in PROVIAN_DEVICE_KEY env var */
   deviceKey?: string;
-  /** Device API secret (pds_...) - set in PROVIAN_DEVICE_SECRET env var */
+  /** Device API secret (pds_...) - read it from ~/.provian/credentials (loadCredentials), never a shell profile */
   deviceSecret?: string;
   /** Device identifier - required when signingMethod === 'secure_enclave_p256' */
   deviceId?: string;

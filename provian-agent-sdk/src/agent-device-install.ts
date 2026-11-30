@@ -4,7 +4,7 @@
  * The human picks a linked agent in the app and emails a one-line command to the
  * machine that agent will use:
  *
- * curl -sSL -H 'x-provian-token: <64-hex>' "https://api.provian.ai/v1/bootstrap/agent-device" | sh
+ * curl -fsSL https://provian.ai/install.sh | PROVIAN_AGENT_DEVICE_TOKEN=<64-hex> sh
  *
  * The relay's script fetches the same SHA-pinned bundle the Connect line runs and
  * execs it with PROVIAN_AGENT_DEVICE_TOKEN set. This module is what the bundle

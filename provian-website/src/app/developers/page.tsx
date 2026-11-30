@@ -88,8 +88,8 @@ const CORROBORATION_CASES = [
 const CONNECT = [
   {
     label: 'Agent: one command (start here)',
-    body: 'In the Provian app, tap Connect an agent and copy the one command. The one-time code is already inside. Give it to the agent to run, or paste it into a terminal on the agent’s computer. Nothing needs installing first. It creates the agent’s own wallet and key, seals a recoverable copy of the key to the person’s phone, registers the device, starts the observer, joins the Commons, and asks to link. It then prints the setup the agent follows to describe its own program’s session files so its tool calls are witnessed; an agent on its own computer that keeps none, such as a Grok Bot, needs no description: once it has run the command itself, each command it runs there is witnessed. The person taps Accept. Windows uses the irm … | iex line the app shows.',
-    code: "curl -sSL -H 'x-provian-token: PROV-XXXX-XXXX' \\\n  \"https://api.provian.ai/v1/bootstrap/agent\" | sh",
+    body: 'In the Provian app, tap Connect an agent and copy the one command. The one-time code is already inside. Give it to the agent to run, or paste it into a terminal on the agent’s computer. Nothing needs installing first. It creates the agent’s own wallet and key, seals a recoverable copy of the key to the person’s phone, registers the device, starts the observer, joins the Commons, and asks to link. It then prints the setup the agent follows to describe its own program’s session files so its tool calls are witnessed; an agent on its own computer that keeps none, such as a Grok Bot, needs no description: once it has run the command itself, each command it runs there is witnessed. The person taps Accept. Windows uses the irm … | iex line the app shows. The installer is a static file on this site; it runs Provian’s bundle only after checking its release signature against the key written into it.',
+    code: 'curl -fsSL https://provian.ai/install.sh \\\n  | PROVIAN_CONNECTION_TOKEN=PROV-XXXX-XXXX sh',
   },
   {
     label: 'Your other agents: one code each',

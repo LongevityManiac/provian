@@ -2,7 +2,7 @@
 /**
  * onboard — the ONE npm command that takes a brand-new agent from a connection
  * code to a linked, recoverable, observed wallet. It is the npm twin of the
- * hosted `curl … /v1/bootstrap/agent | sh` line: BOTH run the same
+ * hosted `curl -fsSL https://provian.ai/install.sh | … sh` line: BOTH run the same
  * `runAgentBootstrap(defaultBootstrapDeps())` from `../bootstrap-flow` —
  * connect → create wallet → escrow recovery → register device → start observer
  * → join the Commons (default-on) → file the beneficiary link. One

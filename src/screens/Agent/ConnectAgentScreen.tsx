@@ -46,6 +46,7 @@ import { resolveRelayBaseUrl } from '../../core/relay/DevHostDiscovery';
 import { mintAndPersistRecoveryAnchor } from '../../core/agents/agentRecovery';
 import { formatAgentOnboardingError } from '../../core/agents/agentOnboardingErrors';
 import BackButton from '../../components/BackButton';
+import { installLinePs, installLineSh } from '../../core/agents/installLines';
 import { connectLaunchGates, useLaunchState, type ConnectLaunchGates, type LaunchGate, type LaunchState } from '../../core/relay/launchState';
 import {
     AGENT_FLEET_CODE_CMD,
@@ -64,22 +65,19 @@ const RELAY_URL = resolveRelayBaseUrl();
 /** How often the open agent path checks for the agent's link request. */
 const LINK_REQUEST_POLL_MS = 5000;
 
-// TWO-TOUCH ONBOARDING: the ONE command the human copies. The relay's hosted
-// bootstrap script provisions the agent end-to-end from a single connection
-// token, so this is the PRIMARY copy artifact for the agent path. The token
-// rides the x-provian-token HEADER, not a `-d '{"token":"…"}'` JSON body: agent
-// shells (e.g. OpenClaw) re-quote the nested body quotes down to an empty token,
-// and a header has no inner quotes to mangle. It is a GET (item 9): a
-// body-less POST with no Content-Length is refused 411 by Google Front End before
-// it reaches the relay, and fetching the script to inspect it never spends the
-// code. Mirrors buildAgentInstallLines in
-// provian-backend/src/core/agent-bootstrap-script.ts — keep the shapes in step.
-// relay_url is taken from the token response (no trailing slash); token is PROV-XXXX-XXXX.
+// The agent install line: the website's static installer (provian.ai/install.sh), with the
+// connection code in PROVIAN_CONNECTION_TOKEN (never the URL, never argv). The installer carries
+// Provian's release-signing key itself and runs the bundle only after the signed release manifest
+// checks out, so the relay cannot change what a new install trusts. It checks the code with the
+// relay before it writes anything, and provisions the agent end to end from that one code, so this
+// is the PRIMARY copy artifact for the agent path. Mirrors buildAgentInstallLines in
+// provian-backend/src/core/agent-bootstrap-script.ts (via core/agents/installLines.ts).
+// relay_url is taken from the token response; token is PROV-XXXX-XXXX.
 const BOOTSTRAP_AGENT_CMD = (relayUrl: string, token: string): string =>
-    `curl -sSL -H 'x-provian-token: ${token}' "${relayUrl}/v1/bootstrap/agent" | sh`;
-// Windows (PowerShell) equivalent (token + platform via headers).
+    installLineSh([['PROVIAN_CONNECTION_TOKEN', token]], relayUrl);
+// Windows (PowerShell) equivalent: the same installer's .ps1 twin.
 const BOOTSTRAP_AGENT_CMD_WINDOWS = (relayUrl: string, token: string): string =>
-    `irm -Headers @{'x-provian-token'='${token}';'x-provian-platform'='windows'} "${relayUrl}/v1/bootstrap/agent" | iex`;
+    installLinePs([['PROVIAN_CONNECTION_TOKEN', token]], relayUrl);
 
 // / the agent runs every Commons / on-chain act from its shell through the
 // installed agent script (`help` lists the verbs), and keeps the observer running where nothing on
@@ -87,19 +85,16 @@ const BOOTSTRAP_AGENT_CMD_WINDOWS = (relayUrl: string, token: string): string =>
 const HOSTED_BOT_HELP_CMD = AGENT_HELP_CMD;
 const HOSTED_BOT_KEEP_RUNNING_CMD = AGENT_START_OBSERVER_CMD;
 
-// "Connect a computer": the ONE command the human runs on their desktop. Mirrors
-// the agent bootstrap — GET /v1/bootstrap/device with the one-time 64-hex
-// device_registration token in the header, which returns an sh script that ensures Node.js and runs
-// register-device full setup (register + credentials + git hook + observer). No
-// client Idempotency-Key: register-device carries its own per-machine replay
-// marker. Takes effect at the npm-publish flip (mirrors buildDeviceBootstrapCommand
-// in provian-backend/src/core/device-bootstrap-script.ts — keep the shapes in step).
+// "Connect a computer": the ONE command the human runs on their desktop. The same static
+// installer with the one-time 64-hex device_registration token in PROVIAN_SETUP_TOKEN: it ensures
+// Node.js and runs register-device full setup (register + credentials + git hook + observer). No
+// client Idempotency-Key: register-device carries its own per-machine replay marker. Mirrors
+// buildDeviceBootstrapCommand in provian-backend/src/core/device-bootstrap-script.ts.
 const BOOTSTRAP_DEVICE_CMD = (relayUrl: string, token: string): string =>
-    `curl -sSL -H 'x-provian-token: ${token}' "${relayUrl}/v1/bootstrap/device" | sh`;
-// Windows (PowerShell) equivalent: x-provian-platform:windows header makes the
-// relay return a PowerShell script; irm | iex runs it. Day-one Windows support.
+    installLineSh([['PROVIAN_SETUP_TOKEN', token]], relayUrl);
+// Windows (PowerShell) equivalent. Day-one Windows support.
 const BOOTSTRAP_DEVICE_CMD_WINDOWS = (relayUrl: string, token: string): string =>
-    `irm -Headers @{'x-provian-token'='${token}';'x-provian-platform'='windows'} "${relayUrl}/v1/bootstrap/device" | iex`;
+    installLinePs([['PROVIAN_SETUP_TOKEN', token]], relayUrl);
 
 // Git-host connect (GitHub / GitLab / Bitbucket) is its own live flow (ForgeConnectScreen); the
 // code-host picker here deep-links straight into it.
