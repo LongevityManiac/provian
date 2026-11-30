@@ -294,9 +294,6 @@ UPDATE_ARGS=(
     --region="$REGION"
     --project="$PROJECT"
     --update-secrets="$SECRET_PAIRS"
-    # Scheduler routes take only Google identity tokens; the relay no longer reads a
-    # scheduler secret, so it is unmounted and its accessor grant falls away.
-    --remove-secrets=SCHEDULER_SECRET
     --quiet
 )
 
@@ -336,6 +333,10 @@ echo "Deploying from source (this takes 2-3 minutes)..."
 echo ""
 
 # --- Deploy from source ---
+# Scheduler routes take only Google identity tokens; the new image no longer reads a scheduler
+# secret, so it is unmounted HERE, on the new image's revision. Removing it in the env update
+# above would create a revision of the OLD image without it, and older images refuse to boot
+# without that secret.
 cd "$SCRIPT_DIR"
 gcloud run deploy "$SERVICE" \
     --source . \
@@ -343,6 +344,7 @@ gcloud run deploy "$SERVICE" \
     --project="$PROJECT" \
     --service-account="provian-relay-runtime@${PROJECT}.iam.gserviceaccount.com" \
     --build-service-account="projects/${PROJECT}/serviceAccounts/provian-build@${PROJECT}.iam.gserviceaccount.com" \
+    --remove-secrets=SCHEDULER_SECRET \
     --allow-unauthenticated \
     --min-instances=0 \
     --max-instances=50 \
