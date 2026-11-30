@@ -49,7 +49,6 @@ fi
 # the human-controlled source of truth; GCP Secret Manager is the runtime source.
 MANAGED_SECRET_KEYS=(
     GITHUB_APP_PRIVATE_KEY
-    SCHEDULER_SECRET
     BASE_RPC_URL_SECONDARY
     BASE_TRACE_RPC_URL_SECONDARY
     PVT_MINTER_KEY
@@ -110,7 +109,6 @@ MANAGED_SECRET_KEYS=(
 managed_secret_name() {
     case "$1" in
         GITHUB_APP_PRIVATE_KEY) echo "github-app-private-key" ;;
-        SCHEDULER_SECRET) echo "scheduler-secret" ;;
         BASE_RPC_URL_SECONDARY|BASE_TRACE_RPC_URL_SECONDARY) echo "base-rpc-url-secondary" ;;
         AGENT_BANK_ADMIN_SECRET) echo "agent-bank-admin-secret" ;;
         UNSUBSCRIBE_TOKEN_SECRET) echo "unsubscribe-token-secret" ;;
@@ -296,6 +294,9 @@ UPDATE_ARGS=(
     --region="$REGION"
     --project="$PROJECT"
     --update-secrets="$SECRET_PAIRS"
+    # Scheduler routes take only Google identity tokens; the relay no longer reads a
+    # scheduler secret, so it is unmounted and its accessor grant falls away.
+    --remove-secrets=SCHEDULER_SECRET
     --quiet
 )
 

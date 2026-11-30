@@ -23,7 +23,6 @@ for container in containers:
         env[entry.get("name")] = entry
 
 managed = {
-    "SCHEDULER_SECRET": "scheduler-secret",
     "PVT_MINTER_KEY": "pvt-minter-key",
     "TOKEN_SIGNING_SECRET": "token-signing-secret",
     "SESSION_SECRET": "session-secret",
