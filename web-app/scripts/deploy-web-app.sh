@@ -33,7 +33,9 @@ test -s web-app/dist/index.html
 printf '{"commit":"%s","built_at":"%s"}\n' "$commit" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > web-app/dist/version.json
 
 image="${IMAGE_REPO}:${short}"
-gcloud builds submit web-app --project "$PROJECT" --tag "$image" --quiet
+gcloud builds submit web-app --project "$PROJECT" --config web-app/cloudbuild.yaml \
+  --service-account "projects/${PROJECT}/serviceAccounts/provian-build@${PROJECT}.iam.gserviceaccount.com" \
+  --substitutions "_IMAGE=${image}" --quiet
 
 if [ "${1:-}" = "--build" ]; then
   echo "Built $image (not deployed)."
@@ -41,6 +43,7 @@ if [ "${1:-}" = "--build" ]; then
 fi
 
 gcloud run deploy "$SERVICE" --project "$PROJECT" --region "$REGION" --image "$image" \
+  --service-account "provian-static-runtime@${PROJECT}.iam.gserviceaccount.com" \
   --allow-unauthenticated --port 8080 --min-instances 0 --max-instances 5 \
   --cpu 1 --memory 256Mi --concurrency 200 --quiet
 

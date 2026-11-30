@@ -340,6 +340,8 @@ gcloud run deploy "$SERVICE" \
     --source . \
     --region="$REGION" \
     --project="$PROJECT" \
+    --service-account="provian-relay-runtime@${PROJECT}.iam.gserviceaccount.com" \
+    --build-service-account="projects/${PROJECT}/serviceAccounts/provian-build@${PROJECT}.iam.gserviceaccount.com" \
     --allow-unauthenticated \
     --min-instances=0 \
     --max-instances=50 \

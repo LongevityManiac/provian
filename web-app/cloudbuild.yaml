@@ -1,0 +1,7 @@
+# Builds the web app image as the provian-build account (no secret, no deploy power).
+steps:
+- name: gcr.io/cloud-builders/docker
+  args: [build, -t, '${_IMAGE}', .]
+images: ['${_IMAGE}']
+options:
+  logging: CLOUD_LOGGING_ONLY

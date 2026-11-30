@@ -4,7 +4,7 @@ set -euo pipefail
 PROJECT=provian-ai
 REGION=us-central1
 QUEUE=provian-github-webhooks
-RUNTIME=185909722463-compute@developer.gserviceaccount.com
+RUNTIME=provian-relay-runtime@provian-ai.iam.gserviceaccount.com
 IDENTITY=provian-github-worker@provian-ai.iam.gserviceaccount.com
 ORIGIN=https://provian-api-185909722463.us-central1.run.app
 WORKER_PATH=/v1/internal/tasks/github

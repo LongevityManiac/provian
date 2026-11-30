@@ -124,9 +124,11 @@ echo "Inheriting the gate from ${live_revision}"
 
 cd "$repo_root"
 gcloud builds submit --project "$PROJECT" \
+  --service-account "projects/${PROJECT}/serviceAccounts/provian-build@${PROJECT}.iam.gserviceaccount.com" \
   --config provian-website/cloudbuild.deploy.yaml \
   --substitutions=_HTPASSWD_SOURCE_IMAGE="$live_digest",_REVIEW_OPEN="$review_open" \
   --ignore-file=.gcloudignore.website .
-gcloud run deploy "$SERVICE" --project "$PROJECT" --region "$REGION" --image "$IMAGE" --use-http2 --quiet
+gcloud run deploy "$SERVICE" --project "$PROJECT" --region "$REGION" --image "$IMAGE" --use-http2 \
+  --service-account "provian-static-runtime@${PROJECT}.iam.gserviceaccount.com" --quiet
 
 purge

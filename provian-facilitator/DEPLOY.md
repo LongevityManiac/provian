@@ -92,7 +92,7 @@ args) and commit.
 
 ```bash
 gcloud run deploy $SERVICE --source provian-facilitator --region $REGION --project $PROJECT \
-  --service-account $SA --allow-unauthenticated \
+  --service-account $SA --build-service-account projects/$PROJECT/serviceAccounts/provian-build@$PROJECT.iam.gserviceaccount.com --allow-unauthenticated \
   --min-instances 0 --max-instances 1 --concurrency 40 --cpu 1 --memory 512Mi --timeout 180 \
   --set-env-vars "BASE_RPC_URL=$BASE_RPC_URL,SOLANA_RPC_URL=$SOLANA_RPC_URL,FACILITATOR_SETTLER_ADDRESS=$SETTLER,PROVIAN_RELAY_URL=https://api.provian.ai,GOOGLE_CLOUD_PROJECT=$PROJECT" \
   --set-secrets "FACILITATOR_BASE_GAS_KEY=facilitator-base-gas-key:latest,FACILITATOR_SOLANA_GAS_KEY=facilitator-solana-gas-key:latest,FACILITATOR_RELAY_SECRET=facilitator-relay-secret:latest,ZEROX_API_KEY=zerox-api-key:latest"

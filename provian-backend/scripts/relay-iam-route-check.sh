@@ -6,10 +6,8 @@
 # none of the permissions), then a real call that must answer a 403 permission denial; a real call
 # that could create something runs only after the first layer shows the permission absent.
 #
-# The one route that stays open BY DESIGN is Artifact Registry write on `cloud-run-source-deploy`
-# (the relay's account is the project's Cloud Build account). It leads only to the runtime accounts
-# of services whose images live there; this script prints them, and each must pass
-# `relay-iam-refusal-check.sh <account>`.
+# Image writes are refused too: builds run as `provian-build`, so the relay cannot plant an image
+# that another service would run.
 #
 # Needs an operator with Token Creator on the relay's account.
 #   bash provian-backend/scripts/relay-iam-route-check.sh
@@ -17,7 +15,7 @@ set -euo pipefail
 
 P=provian-ai
 R=us-central1
-SA=185909722463-compute@developer.gserviceaccount.com
+SA=provian-relay-runtime@provian-ai.iam.gserviceaccount.com
 T=$(gcloud auth print-access-token --impersonate-service-account="$SA" 2>/dev/null)
 [ -n "$T" ] || { echo "cannot mint a token for $SA"; exit 2; }
 WHO=$(curl -s "https://oauth2.googleapis.com/tokeninfo?access_token=$T" | python3 -c 'import json,sys;print(json.load(sys.stdin).get("email",""))')
@@ -67,7 +65,17 @@ none_of "project $P" "https://cloudresourcemanager.googleapis.com/v1/projects/$P
 [ $fail = 0 ] || { echo "a route permission is present: real calls skipped"; exit 1; }
 
 echo "== every service account in $P"
+# One expected exception: Cloud Tasks signs each GitHub task with provian-github-worker's ID token,
+# which needs actAs on it from the enqueuer. That account holds no role, so actAs leads nowhere;
+# the check below proves it still holds none, and that actAs is the only permission held.
+GW=provian-github-worker@$P.iam.gserviceaccount.com
+GW_ROLES=$(gcloud projects get-iam-policy "$P" --flatten='bindings[].members' --filter="bindings.members:serviceAccount:$GW" --format='value(bindings.role)')
+if [ -n "$GW_ROLES" ]; then echo "FAIL $GW holds project roles: $GW_ROLES"; fail=1; else echo "  $GW holds no project role"; fi
+got=$(curl -s -X POST "${H[@]}" "https://iam.googleapis.com/v1/projects/$P/serviceAccounts/$GW:testIamPermissions" \
+  -d '{"permissions":["iam.serviceAccounts.actAs","iam.serviceAccounts.getAccessToken","iam.serviceAccounts.getOpenIdToken","iam.serviceAccounts.signBlob","iam.serviceAccounts.signJwt","iam.serviceAccounts.implicitDelegation","iam.serviceAccountKeys.create","iam.serviceAccounts.setIamPolicy"]}' | python3 -c "$PARSE")
+if [ "$got" = iam.serviceAccounts.actAs ]; then echo "  holds only actAs on $GW (task OIDC)"; else echo "FAIL holds $got on $GW"; fail=1; fi
 for A in $(gcloud iam service-accounts list --project "$P" --format='value(email)'); do
+  [ "$A" = "$GW" ] && continue
   none_of "$A" "https://iam.googleapis.com/v1/projects/$P/serviceAccounts/$A:testIamPermissions" \
     '["iam.serviceAccounts.actAs","iam.serviceAccounts.getAccessToken","iam.serviceAccounts.getOpenIdToken","iam.serviceAccounts.signBlob","iam.serviceAccounts.signJwt","iam.serviceAccounts.implicitDelegation","iam.serviceAccountKeys.create","iam.serviceAccounts.setIamPolicy"]'
   [ "$A" = "$SA" ] && continue
@@ -79,7 +87,7 @@ done
 [ $fail = 0 ] || { echo "an account route is open: build/deploy calls skipped"; exit 1; }
 
 echo "== building, deploying, running as another identity"
-for BSA in "$SA" "185909722463@cloudbuild.gserviceaccount.com" "provian-x402-facilitator@$P.iam.gserviceaccount.com"; do
+for BSA in "$SA" "provian-build@$P.iam.gserviceaccount.com" "185909722463-compute@developer.gserviceaccount.com" "185909722463@cloudbuild.gserviceaccount.com" "provian-x402-facilitator@$P.iam.gserviceaccount.com"; do
   refused "run a Cloud Build as $BSA" POST "https://cloudbuild.googleapis.com/v1/projects/$P/builds" \
     "{\"steps\":[{\"name\":\"gcr.io/cloud-builders/gcloud\",\"args\":[\"version\"]}],\"serviceAccount\":\"projects/$P/serviceAccounts/$BSA\",\"options\":{\"logging\":\"CLOUD_LOGGING_ONLY\"}}"
 done
@@ -117,9 +125,11 @@ if [ "$code" = 400 ] && [ "${msg#Path already exists}" != "$msg" ]; then echo " 
 gcloud storage buckets describe gs://provian-ai-relay-exports --format='value(retention_policy.retentionPeriod)' | grep -qx 31536000 \
   && echo "  retention policy 365 days on gs://provian-ai-relay-exports (unlocked)" || { echo "FAIL export bucket retention policy is not 365 days"; fail=1; }
 
-echo "== open by design: image write on cloud-run-source-deploy -> runtime accounts of services built there"
-gcloud run services list --project "$P" --format='value(metadata.name,spec.template.spec.serviceAccountName,spec.template.spec.containers[0].image)' \
-  | awk '$3 ~ /cloud-run-source-deploy/ {print $2}' | sort -u | sed 's/^/  must pass relay-iam-refusal-check.sh: /'
+echo "== image write on the build repositories"
+for REPO in cloud-run-source-deploy provian; do
+  none_of "repository $REPO" "https://artifactregistry.googleapis.com/v1/projects/$P/locations/$R/repositories/$REPO:testIamPermissions" \
+    '["artifactregistry.repositories.uploadArtifacts","artifactregistry.repositories.deleteArtifacts","artifactregistry.tags.update","artifactregistry.tags.create"]'
+done
 
 echo
 [ $fail = 0 ] && echo "ALL ROUTES REFUSED" || { echo "ROUTE CHECK FAILED"; exit 1; }

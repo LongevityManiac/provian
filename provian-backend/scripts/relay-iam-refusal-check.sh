@@ -16,7 +16,7 @@
 set -euo pipefail
 
 P=provian-ai
-RELAY_SA=185909722463-compute@developer.gserviceaccount.com
+RELAY_SA=provian-relay-runtime@provian-ai.iam.gserviceaccount.com
 SA=${1:-$RELAY_SA}
 DB=relay
 SECRET=relay-signing-key
@@ -77,7 +77,9 @@ refused "delete the database" DELETE "$FS"
 
 for B in provian-ai-relay-exports provian-ai-pe-archive; do
   echo "== bucket $B"
-  is_relay && must_hold "gs://$B" "$(bucket_held "$B" storage.objects.get)" storage.objects.get
+  # The relay writes export manifests (create only) and reads back only the Archive objects it wrote.
+  if is_relay && [ "$B" = provian-ai-relay-exports ]; then must_hold "gs://$B" "$(bucket_held "$B" storage.objects.create)" storage.objects.create; fi
+  if is_relay && [ "$B" = provian-ai-pe-archive ]; then must_hold "gs://$B" "$(bucket_held "$B" storage.objects.get)" storage.objects.get; fi
   got=$(bucket_held "$B" storage.objects.delete storage.buckets.delete storage.buckets.update storage.buckets.setIamPolicy storage.objects.setRetention storage.buckets.enableObjectRetention)
   if [ "$got" = none ]; then echo "  holds none of objects.delete/buckets.delete/buckets.update/setIamPolicy/setRetention"; else echo "FAIL holds $got on gs://$B"; fail=1; continue; fi
   # An existing object, listed with the operator's own credentials (never the account's).
