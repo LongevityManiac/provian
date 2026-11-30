@@ -188,3 +188,57 @@ it('a real slow JSON upload expires its own connection without retiring other wo
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+/** A real server whose client sends one request, then resets its connection. */
+async function hangUpOnce(handler: (req: Request, res: Response) => void, stop: () => never, deadlineMs: number): Promise<void> {
+  const app = express().use(requestDeadline(stop, deadlineMs)).get('/work', handler);
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve) => server.once('listening', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('test_server_not_listening');
+  try {
+    await new Promise<void>((resolve) => {
+      const outgoing = http.request({ host: '127.0.0.1', port: address.port, method: 'GET', path: '/work' });
+      outgoing.on('error', () => resolve());
+      outgoing.on('close', () => resolve());
+      outgoing.end();
+      setTimeout(() => outgoing.destroy(), 20); // the client hangs up before any response
+    });
+    await new Promise((resolve) => setTimeout(resolve, deadlineMs * 3));
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+}
+
+it('a client hanging up never retires the instance once its handler completes', async () => {
+  // Node emits no 'finish' after the client closed the socket. Before the fix this exact
+  // sequence left the deadline armed and the instance exited when it fired (RED control).
+  const stop = jest.fn() as unknown as jest.Mock<never, []>;
+  let completed = false;
+  await hangUpOnce((req, res) => {
+    res.once('close', () => setTimeout(() => { res.json({ ok: true }); completed = true; }, 30));
+  }, stop, 120);
+  expect(completed).toBe(true);
+  expect(stop).not.toHaveBeenCalled();
+});
+
+it('a handler that never ends its response still retires the instance after a hang-up (negative control)', async () => {
+  const stop = jest.fn() as unknown as jest.Mock<never, []>;
+  await hangUpOnce(() => { /* stuck: never responds */ }, stop, 120);
+  expect(stop).toHaveBeenCalledTimes(1);
+});
+
+it('clears the deadline when the handler ends after a disconnect, without a finish event', async () => {
+  jest.useFakeTimers();
+  const terminate = jest.fn<never, []>(() => { throw new Error('terminated'); });
+  const res = Object.assign(response(), {
+    writableEnded: false,
+    end(this: { writableEnded: boolean }) { this.writableEnded = true; return this; },
+  }) as unknown as Response;
+  requestDeadline(terminate, 100)({ method: 'GET', path: '/work' } as Request, res, jest.fn() as NextFunction);
+  res.emit('close'); // client gone; the handler is still running
+  jest.advanceTimersByTime(50);
+  res.end(); // the handler completes; no 'finish' follows a closed socket
+  jest.advanceTimersByTime(1_000);
+  expect(terminate).not.toHaveBeenCalled();
+});

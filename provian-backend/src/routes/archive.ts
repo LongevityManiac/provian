@@ -305,7 +305,8 @@ export function createArchiveRouter(deps: ArchiveRouterDeps): Router {
       else res.destroy();
     });
     // A client that disconnects mid-download stops the read (openArchiveDayStream stops on close).
-    res.once('close', () => { if (!res.writableFinished) stream.destroy(); });
+    // Ending the closed response marks this handler complete, so the request deadline is cleared.
+    res.once('close', () => { if (!res.writableFinished) { stream.destroy(); if (!res.writableEnded) res.end(); } });
     stream.pipe(res);
   };
 

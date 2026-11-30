@@ -1,4 +1,4 @@
-import type { RequestHandler } from 'express';
+import type { RequestHandler, Response } from 'express';
 
 export const FIRESTORE_PROBE_DEADLINE_MS = 4_000;
 export const REQUEST_DEADLINE_MS = 180_000;
@@ -103,8 +103,21 @@ export function requestDeadline(
       }
     }, deadlineMs ?? (scheduled ? SCHEDULED_REQUEST_DEADLINE_MS : REQUEST_DEADLINE_MS));
     timer.unref();
-    res.once('finish', () => clearTimeout(timer));
-    // A disconnected client does not mean its handler stopped running.
+    const clear = (): void => { clearTimeout(timer); };
+    res.once('finish', clear);
+    // Node never emits 'finish' once the client has closed the socket, so a handler
+    // that completes after a hang-up is recognized by its own end() call instead.
+    // Only a handler that never ends its response can reach the deadline: a
+    // disconnected client does not mean its handler stopped running, and a client
+    // hanging up can never be what retires the instance.
+    res.once('close', () => { if (res.writableEnded) clear(); });
+    const end = res.end as unknown as (...args: unknown[]) => Response;
+    if (typeof end === 'function') {
+      res.end = function endAndClearDeadline(this: Response, ...args: unknown[]): Response {
+        clear();
+        return end.apply(this, args);
+      } as unknown as Response['end'];
+    }
     next();
   };
 }
