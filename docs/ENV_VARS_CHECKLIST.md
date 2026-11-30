@@ -21,7 +21,6 @@
 | Variable | Purpose |
 |----------|---------|
 | `TOKEN_SIGNING_SECRET` | HMAC signing for wallet-auth tokens. Generate: `openssl rand -hex 32` |
-| `SCHEDULER_SECRET` | Auth for `/v1/internal/scheduler/*` endpoints |
 | `SESSION_SECRET` | Passkey session HMAC signing. Generate: `openssl rand -hex 32` |
 | `RELAY_SIGNING_KEY` | Conformance-badge HMAC signing |
 | `AGENT_BANK_ADMIN_SECRET` | `x-admin-secret` routes (escrow dispute-resolve, `/v1/admin/health`, court panel-assign) |

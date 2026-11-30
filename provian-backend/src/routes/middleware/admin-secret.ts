@@ -2,7 +2,7 @@
  * Admin Secret Comparison Helper
  *
  * Constant-time comparison for shared admin secrets (AGENT_BANK_ADMIN_SECRET,
- * SCHEDULER_SECRET, etc). Centralizes the timingSafeEqual + length-check
+ * ADMIN_API_KEY, etc). Scheduler routes accept no shared secret at all. Centralizes the timingSafeEqual + length-check
  * pattern so every admin-secret-protected endpoint goes through one
  * implementation. Using `===` against the secret leaks bytes via timing,
  * which is why this helper exists.

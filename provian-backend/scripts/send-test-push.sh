@@ -10,28 +10,32 @@ set -euo pipefail
 # Usage:
 #   ./scripts/send-test-push.sh <user_id | 0xWalletAddress> [title] [body]
 #
-# Auth: the endpoint is gated by scheduler auth. This script uses the
-# `x-scheduler-secret` shared-secret path. The secret is resolved from
-# $SCHEDULER_SECRET if set, else pulled from Secret Manager (no console needed):
-#   gcloud secrets versions access latest --secret=scheduler-secret
-# F43: the secret is handed to curl via a stdin config file (`-K -`), NEVER on the argv —
-# a `-H "x-scheduler-secret: <v>"` on the command line is visible to any other user via the
-# process list (ps) and lands in shell history.
+# Auth: the endpoint is gated by scheduler auth, which accepts only an OIDC identity
+# token for the Cloud Scheduler service account. This script mints one by impersonating
+# that account; the active gcloud account needs roles/iam.serviceAccountTokenCreator on
+# it. The token is handed to curl via a stdin config file (`-K -`), NEVER on the argv —
+# a header on the command line is visible to any other user via the process list (ps)
+# and lands in shell history.
 #
 # Env overrides: PROVIAN_API_URL (default https://api.provian.ai),
-# PROJECT (default provian-ai), SCHEDULER_SECRET_NAME (default scheduler-secret).
+# OIDC_AUDIENCE (default PROVIAN_API_URL; must be one of the relay's CLOUD_RUN_SERVICE_URL
+# audiences), SCHEDULER_SA (default provian-scheduler@provian-ai.iam.gserviceaccount.com).
 
 TARGET="${1:?Usage: send-test-push.sh <user_id|0xWalletAddress> [title] [body]}"
 TITLE="${2:-Provian test push}"
 BODY="${3:-If you can read this, relay -> phone push works.}"
 
 BASE_URL="${PROVIAN_API_URL:-https://api.provian.ai}"
-PROJECT="${PROJECT:-provian-ai}"
-SECRET_NAME="${SCHEDULER_SECRET_NAME:-scheduler-secret}"
+AUDIENCE="${OIDC_AUDIENCE:-$BASE_URL}"
+SCHEDULER_SA="${SCHEDULER_SA:-provian-scheduler@provian-ai.iam.gserviceaccount.com}"
 
-SECRET="${SCHEDULER_SECRET:-}"
-if [ -z "$SECRET" ]; then
-  SECRET="$(gcloud secrets versions access latest --secret="$SECRET_NAME" --project="$PROJECT")"
+ID_TOKEN="$(gcloud auth print-identity-token \
+  --impersonate-service-account="$SCHEDULER_SA" \
+  --audiences="$AUDIENCE" \
+  --include-email 2>/dev/null)"
+if [ -z "$ID_TOKEN" ]; then
+  echo "Could not mint an identity token for $SCHEDULER_SA (need roles/iam.serviceAccountTokenCreator on it)." >&2
+  exit 1
 fi
 
 # 0x-prefixed target = wallet address; otherwise treat as a relay user id.
@@ -54,9 +58,9 @@ PY
 )"
 
 echo "POST $BASE_URL/v1/internal/admin/test-push  ($FIELD=$TARGET)"
-# The scheduler secret goes in via a stdin curl config (`-K -`), so it never appears on the
-# process argv (F43). The body is not secret and stays on `-d`.
-printf 'header = "x-scheduler-secret: %s"\n' "$SECRET" | curl -sS -X POST "$BASE_URL/v1/internal/admin/test-push" \
+# The identity token goes in via a stdin curl config (`-K -`), so it never appears on the
+# process argv. The body is not secret and stays on `-d`.
+printf 'header = "Authorization: Bearer %s"\n' "$ID_TOKEN" | curl -sS -X POST "$BASE_URL/v1/internal/admin/test-push" \
   -H "Content-Type: application/json" \
   -d "$BODY_JSON" \
   -K -

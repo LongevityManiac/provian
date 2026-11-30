@@ -277,7 +277,8 @@ It is not set on `provian-api` (and there is no Secret Manager secret for it) as
 
 Before device gates, verify end-to-end delivery to a physical phone with the
 admin-only endpoint `POST /v1/internal/admin/test-push` (scheduler-auth gated —
-OIDC service account OR the `x-scheduler-secret` shared secret). It dispatches a
+an OIDC identity token for the scheduler service account; no shared secret is
+accepted). It dispatches a
 real push to a wallet's registered tokens and returns routing + delivery counts
 plus per-token **prefixes only** (never full tokens). Body:
 `{ target_user_id?, wallet_address? }` — one is required. (The field is
@@ -285,7 +286,8 @@ plus per-token **prefixes only** (never full tokens). Body:
 from every request body.)
 
 ```bash
-# Convenience wrapper (resolves the scheduler secret from Secret Manager):
+# Convenience wrapper (mints the scheduler account's identity token by impersonation;
+# your gcloud account needs roles/iam.serviceAccountTokenCreator on that account):
 cd provian-backend
 ./scripts/send-test-push.sh <user_id | 0xWalletAddress> "Test title" "Test body"
 ```

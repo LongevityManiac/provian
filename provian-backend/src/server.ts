@@ -488,6 +488,7 @@ app.use((_req, res, next) => {
 // Constant-time admin/scheduler secret compare lives in the shared helper so
 // every call site applies the same length-check + timingSafeEqual pattern.
 import { safeSecretCompare } from './routes/middleware/admin-secret';
+import { createSchedulerAuthenticator, schedulerOidcAudiences } from './routes/middleware/scheduler-auth';
 
 /**
  * Redact a wallet address for logging. Returns "0x...abcd" preserving only
@@ -502,71 +503,15 @@ function redactAddress(addr: string | null | undefined): string {
 }
 
 /**
- * Authenticate Cloud Scheduler requests using OIDC tokens (primary) or shared secret (fallback).
- *
- * OIDC is the recommended method for Cloud Scheduler → Cloud Run authentication.
- * The shared secret fallback allows manual testing and backward compatibility.
- *
- * @param req - Express request object
- * @returns Promise<boolean> - true if authenticated, false otherwise
+ * Authenticate Cloud Scheduler requests. Only a Google OIDC identity token with this
+ * service's audience and the exact scheduler service-account email passes; there is no
+ * shared-secret fallback. See routes/middleware/scheduler-auth.ts.
  */
-const EXPECTED_SCHEDULER_EMAIL = 'provian-scheduler@provian-ai.iam.gserviceaccount.com';
-const oauthClient = new OAuth2Client();
-
-// Cloud Scheduler mints its OIDC token with an audience equal to the URL it
-// invokes - the canonical *.run.app service URL - not our custom domain. So we
-// must accept both. CLOUD_RUN_SERVICE_URL may be a comma-separated list to add
-// the run.app URL without a code change. Verifying audience (rather than
-// skipping it) keeps the token bound to this service.
-const SCHEDULER_OIDC_AUDIENCES: string[] = (
-  process.env.CLOUD_RUN_SERVICE_URL || 'https://api.provian.ai'
-)
-  .split(',')
-  .map((s) => s.trim())
-  .filter(Boolean);
-
-async function authenticateScheduler(req: Request): Promise<boolean> {
-  // Primary: Check for OIDC Bearer token
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.substring(7); // Remove 'Bearer ' prefix
-
-    try {
-      // Verify the OIDC token using Google's public keys
-      // This validates signature, expiration, and issuer
-      // The audience should be the Cloud Run service URL
-      const ticket = await oauthClient.verifyIdToken({
-        idToken: token,
-        audience: SCHEDULER_OIDC_AUDIENCES,
-      });
-
-      const payload = ticket.getPayload();
-
-      // Verify the email claim matches the expected scheduler service account
-      if (payload?.email === EXPECTED_SCHEDULER_EMAIL) {
-        console.log('[Scheduler Auth] OIDC token verified successfully');
-        return true;
-      } else {
-        console.warn(`[Scheduler Auth] OIDC token email mismatch: ${payload?.email}`);
-        return false;
-      }
-    } catch (error) {
-      console.error('[Scheduler Auth] OIDC verification failed:', error);
-      // Fall through to shared secret check
-    }
-  }
-
-  // Fallback: Check shared secret header
-  const secret = req.headers['x-scheduler-secret'];
-  if (safeSecretCompare(secret, process.env.SCHEDULER_SECRET)) {
-    console.log('[Scheduler Auth] Shared secret verified (fallback)');
-    return true;
-  }
-
-  console.warn('[Scheduler Auth] All authentication methods failed');
-  bumpOpsCounter('auth.scheduler_403');
-  return false;
-}
+const authenticateScheduler = createSchedulerAuthenticator({
+  verifier: new OAuth2Client(),
+  audiences: schedulerOidcAudiences(),
+  onRefused: () => bumpOpsCounter('auth.scheduler_403'),
+});
 
 // =============================================================================
 // ERROR CLASSIFICATION
@@ -5617,9 +5562,9 @@ app.post('/v1/internal/daily-spending-digest', async (req, res) => {
  * tokens so we can verify relay -> phone delivery (Expo AND native FCM) on a
  * physical device before the C4/#1 device gates run.
  *
- * Auth: scheduler auth (Cloud Scheduler OIDC service account OR the
- * `x-scheduler-secret` shared secret) - same gate as the internal scheduler
- * endpoints; not reachable by wallet or agent-session auth.
+ * Auth: scheduler auth (an OIDC identity token for the Cloud Scheduler service
+ * account, nothing else) - same gate as the internal scheduler endpoints; not
+ * reachable by wallet or agent-session auth.
  *
  * Body: { target_user_id?, wallet_address?, title?, body? } - one of
  * target_user_id / wallet_address is required. NOTE the field is
@@ -5730,7 +5675,6 @@ const PORT = process.env.PORT || 8080;
 function validateRequiredEnv(): void {
   const REQUIRED_SECRETS: Record<string, string> = {
     TOKEN_SIGNING_SECRET: 'HMAC token signing - random fallback would wipe sessions on every cold start',
-    SCHEDULER_SECRET: 'Scheduler endpoint auth - cron jobs silently fail without it',
     SESSION_SECRET: 'Passkey session HMAC signing - insecure default exposes passkey session tokens',
     // B-3 (audit 2026-05-11): conformance badge HMAC signing key.
     // Previously fell back to a hardcoded literal in conformance.ts,

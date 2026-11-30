@@ -71,7 +71,7 @@ const LEGACY_PE_PROOF_PATHS: readonly RegExp[] = [];
 
 // Audit 2026-08-05 (findings 6 + 7): the eight institution LIFECYCLE schedulers and the two
 // eligibility RECOVERY schedulers are OPENED — they are the service side of the institution
-// WRITES opened. Each still runs behind `authenticateScheduler` (SCHEDULER_SECRET), and
+// WRITES opened. Each still runs behind `authenticateScheduler` (scheduler OIDC), and
 // none MINTS: the lifecycle handlers settle already-open institution writes (escrow/bond/court),
 // and the two recovery handlers only RE-CLASSIFY already-recorded PEs — deferred-release moves
 // mint_status deferred→eligible (it "Does NOT mint PVT"), pending-cache-backfill recovers

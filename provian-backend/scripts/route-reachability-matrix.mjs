@@ -162,20 +162,20 @@ function mountHelperModules(sf, importMap) {
 
 /**
  * IN-HANDLER credential checks. Express middleware is not the only place this codebase
- * authenticates: webhooks verify an HMAC in the body, the scheduler routes compare a shared
- * secret, `/v1/pe/submit` verifies a device signature, and `agent-record.ts` calls
+ * authenticates: webhooks verify an HMAC in the body, the scheduler routes verify an OIDC
+ * identity token, `/v1/pe/submit` verifies a device signature, and `agent-record.ts` calls
  * `isPublicDiscoveryOpen` directly instead of mounting the gate. A route doing any of these is
  * CLOSED to an anonymous caller even though no middleware names it — counting it as OPEN would
  * bury the handful of genuinely open doors in ~160 false positives.
  */
 const IN_HANDLER_AUTH = [
   'verifyWalletAuthToken', 'verifyAgentSession', 'verifyDeviceSignature', 'verifySchedulerSecret',
-  'requireAdminSecret', 'assertAdminSecret', 'ADMIN_API_KEY', 'SCHEDULER_SECRET',
+  'requireAdminSecret', 'assertAdminSecret', 'ADMIN_API_KEY',
   'timingSafeEqual', 'verifyHmac', 'verifyWebhookSignature', 'verifySignature',
   'isPublicDiscoveryOpen', 'PUBLIC_LAUNCH', 'isAppClientDiscoveryAdmissible',
   'verifyConnectionToken',
   'resolveDeviceAuth', 'requireInternalAuth', 'verifySetupToken',
-  'authenticateScheduler',     // OIDC / shared-secret guard on every /v1/internal/scheduler/* route
+  'authenticateScheduler',     // scheduler OIDC guard on every /v1/internal/scheduler/* route
   'authenticateGitHubWorker',  // dedicated OIDC principal and audience, accepted only on its worker route
   'requireCommonsAuth', 'getCommonsAuth', 'commonsAuthenticate',
   'requireAuth', 'getAuthenticatedWallet',  // commons.ts local closures over verifyWalletAuthToken
