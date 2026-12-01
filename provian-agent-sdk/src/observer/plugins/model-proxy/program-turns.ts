@@ -7,11 +7,13 @@ import type { ModelTurnObservation, RequestToolSchemas } from './parse';
 import type { OriginWitness } from '../../../input-origins';
 import { hash, writeLocal } from '../../program-witness';
 import { classifyModelTurn } from './turn-pe';
+import { ledgerBeside, responseClaimKeys, type TurnLedger } from '../../turn-ledger';
+import { turnLineageMarkers } from '../../turn-lineage';
 interface Journal { serial: number; pending: Record<string, PluginPE>; responses: Record<string, boolean> }
 export class ProgramProxyTurns {
   private state: Journal;
   private queue: PluginPE[];
-  constructor(private readonly file = path.join(os.homedir(), '.provian', 'program-proxy-responses.json')) {
+  constructor(private readonly file = path.join(os.homedir(), '.provian', 'program-proxy-responses.json'), private readonly ledger: () => TurnLedger = ledgerBeside(file)) {
     this.state = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) as Journal : { serial: 0, pending: {}, responses: {} };
     this.queue = Object.values(this.state.pending);
   }
@@ -24,8 +26,18 @@ export class ProgramProxyTurns {
     if (cls.kind !== 'tool_pe') return;
     // ID-less network responses are distinct occurrences. Durable pending state owns retries of delivery.
     const key = 'pr_' + (response ?? hash(program + ':' + ++this.state.serial + ':' + ctx.start));
+    // One response mints once on this machine, whichever lane sees it: a response a session-file lane
+    // already claimed is not emitted again. The relay turn id is the cross-lane call-id anchor when the
+    // response carries call ids, so the relay's per-actor turn mint-once catches the rest.
+    const callIds = obs.toolCalls.map(c => c.id).filter((id): id is string => !!id);
+    const claimKeys = responseClaimKeys(obs.provider, obs.responseId, callIds);
+    const turnId = callIds.length ? cls.turnId : key;
+    if (!this.ledger().claim(claimKeys.length ? claimKeys : ['p:' + key], { turn_id: turnId, at: ctx.end, provider: obs.provider, ...turnLineageMarkers(obs.toolCalls, null) })) {
+      if (response) { this.state.responses[response] = true; this.save(); }
+      return;
+    }
     const pe: PluginPE = { ...cls.pe, idempotencyKey: key, identityDecided: true,
-      metadata: { ...cls.pe.metadata, program, turn_id: key, capture_unit: 'model_response' }, occurredAtMs: ctx.end };
+      metadata: { ...cls.pe.metadata, program, turn_id: turnId, capture_unit: 'model_response' }, occurredAtMs: ctx.end };
     if (response) this.state.responses[response] = true;
     this.state.pending[key] = pe; this.save(); this.queue.push(pe);
   }

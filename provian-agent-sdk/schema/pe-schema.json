@@ -113,7 +113,7 @@
       "privacy": "clear",
       "role": "pricing",
       "type": "object",
-      "note": "Structured, allowlisted fields per type (turn ids, counts, commit sha); never content."
+      "note": "Structured, allowlisted fields per type (turn ids, counts, commit sha); never content. `model_usage` = {models: string[], input_tokens: integer|null, output_tokens: integer|null} on any PE whose lane saw a model response (record-only, never estimated); `lineage_turn_ids` on a commit lists the witnessed AI turns that produced it."
     },
     {
       "name": "compute",

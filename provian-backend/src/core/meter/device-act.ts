@@ -166,7 +166,9 @@ export async function deviceActToAccrualParams(
   const { device } = lane;
   const pricing = openPrivatePricing(act,lane.privacyOpenings?.[act.pe_id]??lane.privacySecret);
   const actionType = act.action_type;
-  if (device.owner_type !== 'agent' && ['agent_tool_orchestration', 'agent_api_orchestration', 'link_spend'].includes(actionType)) return { ok: false, reason: 'tool_capture_agents_only' };
+  // A person's own tool-calling model responses are witnessed on their registered computer and mint to
+  // them; the API-call and Link-spend witnesses remain agent-machine lanes.
+  if (device.owner_type !== 'agent' && ['agent_api_orchestration', 'link_spend'].includes(actionType)) return { ok: false, reason: 'tool_capture_agents_only' };
 
   const metadata = obj(pricing.metadata) ?? undefined;
   const compute = obj(pricing.compute);

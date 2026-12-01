@@ -22,6 +22,8 @@ import {
   PLUGIN_NAME,
 } from './LLMSessionPlugin';
 import type { ChildProcessLike } from './ipc';
+import { TurnLedger } from '../../turn-ledger';
+const emptyLedger = new TurnLedger(require('path').join(require('os').tmpdir(), `pv-chat-ledger-${process.pid}-${Date.now()}.json`));
 
 // ---- FakeChild (mirrors ipc.test.ts) ----------------------------------
 
@@ -142,6 +144,9 @@ async function buildPlugin(opts: {
     setTimeoutFn: timer.setTimeoutFn,
     clearTimeoutFn: timer.clearTimeoutFn,
     now: opts.now,
+    // Chats are decided at once here, against an empty machine-local turn ledger.
+    turnSettleMs: 0,
+    turnLedger: () => emptyLedger,
   });
   await plugin.init(observer as unknown as Parameters<LLMSessionPlugin['init']>[0]);
   return { plugin, observer };

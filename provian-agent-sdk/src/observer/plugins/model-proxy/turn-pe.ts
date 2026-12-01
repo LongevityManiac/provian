@@ -10,6 +10,7 @@ import type { OriginArgRule } from '../../origin-rules';
 import { computeTurnId, TURN_ID_MAX_CHARS } from '../turn-identity';
 import { toolInputOriginDrafts, schemaOriginDrafts, stampWitness } from '../../origin-capture';
 import type { ModelTurnObservation, RequestToolSchemas } from './parse';
+import { modelUsage } from '../../model-usage';
 
 /** The identity this lane stamps as the reporting "tool". */
 export const MODEL_PROXY_TOOL = 'provian:model_proxy';
@@ -100,6 +101,7 @@ export function classifyModelTurn(obs: ModelTurnObservation, ctx: TurnToPEContex
   }
 
   const toolNames = uniquePreserveOrder(obs.toolCalls.map((c) => c.name)).slice(0, 50);
+  const usage = modelUsage(obs.model ? [obs.model] : [], obs.tokens?.input ?? null, obs.tokens?.output ?? null);
   const pe: PluginPE = {
     actionType: 'agent_tool_orchestration',
     description: `${obs.provider ?? 'model'}${obs.model ? ` ${obs.model}` : ''} turn — ${toolCount} tool call(s)`,
@@ -119,6 +121,8 @@ export function classifyModelTurn(obs: ModelTurnObservation, ctx: TurnToPEContex
       streamed: obs.streamed,
       // Content-free response id, for correlation/debugging only.
       response_id: obs.responseId,
+      // Model id and input/output tokens as the response reported them (record-only; never estimated).
+      ...(usage ? { model_usage: usage } : {}),
     },
     compute: {
       duration_ms: Math.max(ctx.durationMs, 1),

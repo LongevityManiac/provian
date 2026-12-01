@@ -8,6 +8,8 @@ import type { PluginContribution, PluginPE, SessionState } from '../types';
 import type { InputOrigin } from '../../input-origins';
 import type { OutputDigest } from '../../output-digests';
 import { createHash } from 'crypto';
+import { sharedTurnLedger, type TurnLedger } from '../turn-ledger';
+import { gitCommitLineage } from '../turn-lineage';
 import { unmappedAuthorHint } from '../../git-identity-guidance';
 import {
   resolvableOrigin, privateOrigin, artifactScanOrigins, PRIVATE_FILE, npmDependencyOrigin,
@@ -60,6 +62,7 @@ export class GitPlugin implements ObserverPlugin {
   constructor(
     private readonly repoPaths: string[] = [],
     private readonly watchedReposFile: string = defaultWatchedReposFile(),
+    private readonly ledger: () => TurnLedger = sharedTurnLedger,
   ) {}
 
   async init(observer: ProvianObserver): Promise<void> {
@@ -244,6 +247,8 @@ export class GitPlugin implements ObserverPlugin {
         files_changed: filesChanged,
         lines_added: linesAdded,
         author_email: authorEmail || undefined,
+        // The witnessed AI turns that produced this commit (ids only), from this machine's turn ledger.
+        ...gitCommitLineage(this.ledger(), repoRoot, hash),
       },
       compute: {
         duration_ms: windowEnd - windowStart,

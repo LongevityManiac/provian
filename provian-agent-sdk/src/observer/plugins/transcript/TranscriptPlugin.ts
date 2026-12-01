@@ -12,7 +12,11 @@ import { recognizeLinkSpendInText, linkSpendDescription, linkSpendWitnessMetadat
 import { recognizeOutputSignaturesInText } from '../../../output-citation-recognizer';
 import { outputCitationOrigin } from '../../../output-signature';
 import { normalizeEpoch, sqliteAvailability } from './record-store';
-interface Response { program?:string; key:string; start:number; end:number; calls:string[]; names:string[]; origins:NonNullable<PluginPE['input_origins']>; invocations:Record<string,LinkSpendInvocation>; fingerprints:string[];output_digests?:NonNullable<PluginPE['output_digests']> }
+import { readProviderRecord } from './provider-formats';
+import { modelUsage, modelIdOrNull } from '../../model-usage';
+import { sharedTurnLedger, ledgerBeside, responseClaimKeys, type TurnLedger } from '../../turn-ledger';
+import { turnLineageMarkers } from '../../turn-lineage';
+interface Response { program?:string; key:string; start:number; end:number; calls:string[]; names:string[]; model?:string|null; input?:number|null; output?:number|null; provider?:string|null; responseId?:string|null; files?:string[]; cwd?:string|null; origins:NonNullable<PluginPE['input_origins']>; invocations:Record<string,LinkSpendInvocation>; fingerprints:string[];output_digests?:NonNullable<PluginPE['output_digests']> }
 interface SourceState { cursor:number; checkpoint?:string; replay?:boolean; response?:string;origins?:NonNullable<PluginPE['input_origins']> }
 interface State { sources:Record<string,SourceState>; pending:Record<string,PluginPE>; responses:Record<string,Response>; closed:Record<string,boolean>; copies:Record<string,boolean>; serial:number; lastReadMs:number }
 export const TRANSCRIPT_RESCAN_INTERVAL_MS=5000;
@@ -41,12 +45,13 @@ export class TranscriptPlugin implements ObserverPlugin {
  private deviceRegisteredAtMs:number|null=null;
  private readonly now:()=>number;
  private readonly settleMs:number;
+ private readonly ledger:()=>TurnLedger;
  private readonly marks=new Map<string,FileMark>();
  private polling:Promise<void>|null=null;
  private scan:TranscriptScan={sources:0,unchanged:0,bytesVerified:0,bytesParsed:0};
- constructor(options:{home?:string;registry?:ProgramWitnessRegistry;statePath?:string;now?:()=>number;stampSettleMs?:number}={}) {
+ constructor(options:{home?:string;registry?:ProgramWitnessRegistry;statePath?:string;now?:()=>number;stampSettleMs?:number;ledger?:()=>TurnLedger}={}) {
   const home=options.home??os.homedir();this.registry=options.registry??new ProgramWitnessRegistry(programWitnessPath(home));
-  this.statePath=options.statePath??path.join(home,'.provian','described-response-state.json');this.now=options.now??Date.now;this.settleMs=options.stampSettleMs??TRANSCRIPT_STAMP_SETTLE_MS;
+  this.statePath=options.statePath??path.join(home,'.provian','described-response-state.json');this.now=options.now??Date.now;this.settleMs=options.stampSettleMs??TRANSCRIPT_STAMP_SETTLE_MS;this.ledger=options.ledger??(options.statePath?ledgerBeside(options.statePath):options.home?ledgerBeside(this.statePath):sharedTurnLedger);
   this.state=fs.existsSync(this.statePath)?JSON.parse(fs.readFileSync(this.statePath,'utf8')):{sources:{},pending:{},responses:{},closed:{},copies:{},serial:0,lastReadMs:0};
   try{const r=JSON.parse(fs.readFileSync(path.join(path.dirname(this.statePath),'witness-action-required.json'),'utf8'));for(const p of r.programs??[])if(typeof p==='string')this.broken.add(p);}catch{/* no outstanding instruction */}
  }
@@ -103,6 +108,14 @@ export class TranscriptPlugin implements ObserverPlugin {
       const at=Math.min(ts,this.now());
       if(at<Math.max(p.setupAtMs,this.deviceRegisteredAtMs??0)){st.cursor=row.ordinal;continue;}
       const calls=events.filter(e=>e.rule.kind==='tool_call');
+      // Model and token counts: the description's own paths when it names them, otherwise a provider
+      // response object the record carries (structure only; never estimated).
+      const reading=readProviderRecord(row.record);
+      const described={model:spec.model?modelIdOrNull(valuesAt(row.record,spec.model)[0]):null,input:spec.inputTokens?valuesAt(row.record,spec.inputTokens)[0]:undefined,output:spec.outputTokens?valuesAt(row.record,spec.outputTokens)[0]:undefined};
+      const seen=reading.kind==='response'?{model:described.model??reading.response.model,input:typeof described.input==='number'?described.input:reading.response.inputTokens,output:typeof described.output==='number'?described.output:reading.response.outputTokens,provider:reading.response.provider,responseId:reading.response.responseId,cwd:reading.cwd}
+       :reading.kind==='usage'?{model:described.model,input:reading.inputTokens,output:reading.outputTokens,provider:null,responseId:null,cwd:null}
+       :{model:described.model??reading.model,input:typeof described.input==='number'?described.input:null,output:typeof described.output==='number'?described.output:null,provider:null,responseId:null,cwd:reading.cwd};
+      if(!calls.length&&st.response&&!this.state.closed[st.response]){const open=this.state.responses[st.response];if(open){open.model=seen.model??open.model??null;if(seen.input!==null&&open.input==null)open.input=seen.input;if(seen.output!==null)open.output=Math.max(open.output??0,seen.output);}}
       const stable=spec.responseId?recordIdentity(valuesAt(row.record,spec.responseId)[0]):undefined;
       const fingerprint=hash(p.program+':'+canonicalRecord(row.record));
       if(calls.length) {
@@ -114,6 +127,8 @@ export class TranscriptPlugin implements ObserverPlugin {
         st.response=id;
         const r=this.state.responses[id]??={program:p.program,key:id,start:at,end:at,calls:[],names:[],origins:st.origins??[],invocations:{},fingerprints:[]};
         if(!r.fingerprints.includes(fingerprint))r.fingerprints.push(fingerprint);
+        r.model=seen.model??r.model??null;r.provider=seen.provider??r.provider??null;r.responseId=seen.responseId??r.responseId??null;r.cwd=seen.cwd??r.cwd??null;
+        if(seen.input!==null)r.input=seen.input;if(seen.output!==null)r.output=Math.max(r.output??0,seen.output);
         st.origins=[];
         for(const e of calls) {
          const name=valuesAt(e.value,e.rule.name)[0];if(typeof name!=='string'||!/^[A-Za-z0-9_.:-]{1,200}$/.test(name))throw new Error('tool name no longer parses');
@@ -122,6 +137,7 @@ export class TranscriptPlugin implements ObserverPlugin {
          if(r.calls.includes(key))continue;
          r.calls.push(key);r.names.push(name);r.end=at;
          const input=e.rule.input?valuesAt(e.value,e.rule.input)[0]:undefined;
+                  r.files=[...new Set([...(r.files??[]),...turnLineageMarkers([{input}],null).files])].slice(0,200);
          r.origins=mergeInputOrigins(r.origins,toolInputOriginDrafts(name,input,spec.origins).map(d=>stampWitness(d,this.observer.observerDeviceWitness())))??[];
          const invocation=linkSpendInvocationFromToolCall(name,input);if(invocation)r.invocations[key]=invocation;
         }
@@ -177,7 +193,15 @@ export class TranscriptPlugin implements ObserverPlugin {
  private emit(p:ProgramWitness,id:string):void {
   const r=this.state.responses[id];if(!r||!r.calls.length||this.state.closed[id]||!this.registry.allows(p.program,'transcript'))return;
   this.state.closed[id]=true;for(const f of r.fingerprints)this.state.copies[f]=true;
-  this.enqueue({actionType:'agent_tool_orchestration',description:`${p.program} — ${r.calls.length} tool call(s)`,metadata:{tool:'provian:transcript',source:'transcript',harness:p.program,program:p.program,turn_id:id,capture_unit:'model_response',tool_count:r.calls.length,tool_names:[...new Set(r.names)].slice(0,50)},input_origins:r.origins,...(r.output_digests?{output_digests:r.output_digests}:{}),windowStart:r.start,windowEnd:Math.max(r.end,r.start+1),occurredAtMs:r.end,identityDecided:true,idempotencyKey:id});
+  // A described store is this program's alone, and its harness may reuse call ids across responses, so
+  // its turn keeps the program-scoped id. A provider response id it carries is claimed machine-wide, so
+  // the proxy never mints the same response again.
+  const turnId=id;
+  const claimKeys=[...responseClaimKeys(r.provider??null,r.responseId??null,[]),'d:'+id];
+  const markers=turnLineageMarkers([],r.cwd??null);
+  if(!this.ledger().claim(claimKeys,{turn_id:turnId,at:r.end,provider:r.provider??null,files:r.files??[],dirs:markers.dirs})){this.save();return;}
+  const usage=modelUsage(r.model?[r.model]:[],r.input??null,r.output??null);
+  this.enqueue({actionType:'agent_tool_orchestration',description:`${p.program} — ${r.calls.length} tool call(s)`,metadata:{tool:'provian:transcript',source:'transcript',harness:p.program,program:p.program,turn_id:turnId,capture_unit:'model_response',tool_count:r.calls.length,tool_names:[...new Set(r.names)].slice(0,50),...(usage?{model_usage:usage}:{})},input_origins:r.origins,...(r.output_digests?{output_digests:r.output_digests}:{}),windowStart:r.start,windowEnd:Math.max(r.end,r.start+1),occurredAtMs:r.end,identityDecided:true,idempotencyKey:id});
   this.registry.captured(p.program,'transcript',this.now());this.lastCapture=this.now();
  }
  private enqueue(pe:PluginPE):void{const key=pe.idempotencyKey!;if(this.state.pending[key])return;this.state.pending[key]=pe;this.save();this.queue.push(pe);}

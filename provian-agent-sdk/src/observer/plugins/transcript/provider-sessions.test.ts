@@ -1,0 +1,165 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { readProviderRecord } from './provider-formats';
+import { ProviderSessionPlugin, RESPONSE_SETTLE_MS } from './ProviderSessionPlugin';
+import { TurnLedger, responseClaimKeys } from '../../turn-ledger';
+import { setOriginPrivacySecret } from '../../origin-privacy';
+import { commitLineage, turnLineageMarkers } from '../../turn-lineage';
+import { chatCoveredByTurns } from '../llm-session/LLMSessionPlugin';
+import { ProgramWitnessRegistry } from '../../program-witness';
+import type { PluginPE } from '../../types';
+
+const SENTINEL = 'PRIVACY_SENTINEL_DO_NOT_EMIT';
+const FIXTURE = path.join(__dirname, '__fixtures__', 'claude-code-session.jsonl');
+
+setOriginPrivacySecret('test-device-secret');
+
+describe('readProviderRecord — provider formats, no description', () => {
+  it('reads a Claude Code assistant line as an Anthropic Messages response (calls, model, tokens)', () => {
+    const lines = fs.readFileSync(FIXTURE, 'utf8').trim().split('\n').map(l => JSON.parse(l) as unknown);
+    const r = readProviderRecord(lines[1]);
+    expect(r.kind).toBe('response');
+    if (r.kind !== 'response') return;
+    expect(r.response.format).toBe('anthropic_messages');
+    expect(r.response.calls.map(c => c.id)).toEqual(['toolu_SYN_0001', 'toolu_SYN_0002']);
+    expect(r.response.model).toBe('model-x');
+    expect([r.response.inputTokens, r.response.outputTokens]).toEqual([1200, 150]);
+    // RED: the user line beside it (a tool result) is not a response.
+    expect(readProviderRecord(lines[0]).kind).toBe('other');
+    expect(readProviderRecord(lines[2]).kind).toBe('other');
+  });
+
+  it('reads OpenAI Responses output items saved one per record, and the usage saved after them', () => {
+    const call = { timestamp: '2026-11-30T10:00:00Z', type: 'response_item', payload: { type: 'function_call', name: 'shell', arguments: '{"command":["ls"]}', call_id: 'call_A' } };
+    const r = readProviderRecord(call);
+    expect(r.kind === 'response' && r.response.item && r.response.format === 'openai_responses' && r.response.calls[0].id).toBe('call_A');
+    const usage = readProviderRecord({ type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { input_tokens: 9000, output_tokens: 900 }, last_token_usage: { input_tokens: 3000, output_tokens: 300 } } } });
+    // The last response's usage, never the running total.
+    expect(usage).toEqual({ kind: 'usage', inputTokens: 3000, outputTokens: 300 });
+    expect(readProviderRecord({ type: 'turn_context', payload: { model: 'gpt-5.1-codex', cwd: '/work/repo' } })).toEqual({ kind: 'other', model: 'gpt-5.1-codex', cwd: '/work/repo' });
+  });
+
+  it('RED: an OpenAI Responses message item is not mistaken for an Anthropic message', () => {
+    const r = readProviderRecord({ type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: SENTINEL }] } });
+    expect(r.kind).toBe('other');
+    // Control: the same keys with Anthropic blocks ARE a response.
+    const a = readProviderRecord({ message: { type: 'message', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: {} }] } });
+    expect(a.kind).toBe('response');
+  });
+
+  it('reads OpenAI Chat completions, a bare assistant message with tool_calls, and Gemini', () => {
+    const chat = readProviderRecord({ response: { id: 'chatcmpl-1', model: 'gpt-4.1', choices: [{ message: { role: 'assistant', tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'read', arguments: '{}' } }] } }], usage: { prompt_tokens: 10, completion_tokens: 5 } } });
+    expect(chat.kind === 'response' && [chat.response.format, chat.response.model, chat.response.inputTokens, chat.response.outputTokens]).toEqual(['openai_chat', 'gpt-4.1', 10, 5]);
+    const bare = readProviderRecord({ role: 'assistant', tool_calls: [{ id: 'call_2', type: 'function', function: { name: 'write', arguments: '{}' } }] });
+    expect(bare.kind === 'response' && bare.response.calls[0].id).toBe('call_2');
+    const gem = readProviderRecord({ candidates: [{ content: { role: 'model', parts: [{ functionCall: { name: 'search', args: {} } }] } }], modelVersion: 'gemini-2.5-pro', usageMetadata: { promptTokenCount: 7, candidatesTokenCount: 3 } });
+    expect(gem.kind === 'response' && [gem.response.provider, gem.response.model, gem.response.calls.length]).toEqual(['gemini', 'gemini-2.5-pro', 1]);
+  });
+});
+
+function fakeObserver(): never {
+  return { observerDeviceWitness: () => null, log: () => undefined } as never;
+}
+
+describe('ProviderSessionPlugin — any session store, once', () => {
+  let dir: string, root: string, statePath: string, clock: number;
+  const now = (): number => clock;
+  const iso = (ms: number): string => new Date(ms).toISOString();
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-sessions-'));
+    root = path.join(dir, '.sometool'); fs.mkdirSync(path.join(root, 'projects', 'p'), { recursive: true });
+    statePath = path.join(dir, '.provian', 'provider-session-state.json');
+    clock = Date.now() - 5_000;
+  });
+  const make = async (): Promise<ProviderSessionPlugin> => {
+    const p = new ProviderSessionPlugin({ roots: () => [root], statePath, now, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) });
+    await p.init(fakeObserver());
+    return p;
+  };
+  const assistant = (id: string, at: number, blocks: unknown[], usage = { input_tokens: 100, output_tokens: 20 }): string =>
+    JSON.stringify({ type: 'assistant', timestamp: iso(at), cwd: path.join(dir, 'repo'), message: { id, type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: blocks, usage } });
+
+  it('mints one PE per tool-calling response written after the lane started, grouping a response saved block by block', async () => {
+    const p = await make();
+    const file = path.join(root, 'projects', 'p', 's.jsonl');
+    const t = clock + 1000;
+    fs.writeFileSync(file, [
+      JSON.stringify({ type: 'user', timestamp: iso(t), message: { role: 'user', content: SENTINEL } }),
+      assistant('msg_1', t + 1, [{ type: 'text', text: SENTINEL }]),
+      assistant('msg_1', t + 2, [{ type: 'tool_use', id: 'toolu_a', name: 'Edit', input: { file_path: path.join(dir, 'repo', 'a.ts'), old_string: SENTINEL } }]),
+      assistant('msg_1', t + 3, [{ type: 'tool_use', id: 'toolu_b', name: 'Bash', input: { command: SENTINEL } }], { input_tokens: 100, output_tokens: 45 }),
+      JSON.stringify({ type: 'user', timestamp: iso(t + 4), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_a', content: SENTINEL }] } }),
+      assistant('msg_2', t + 5, [{ type: 'text', text: SENTINEL }]),
+    ].join('\n') + '\n');
+    clock = t + 10;
+    await p.rescan();
+    let pes: PluginPE[] = p.drainPEs();
+    expect(pes).toHaveLength(1); // msg_1 closed when msg_2 began; msg_2 has no calls
+    expect(pes[0].actionType).toBe('agent_tool_orchestration');
+    expect(pes[0].metadata).toMatchObject({ source: 'transcript', tool: 'provian:transcript', capture_format: 'anthropic_messages', tool_count: 2, harness: 'sometool',
+      model_usage: { models: ['claude-opus-5-5'], input_tokens: 100, output_tokens: 45 } });
+    expect(String(pes[0].metadata?.turn_id)).toMatch(/^tc:/);
+    expect(JSON.stringify(pes)).not.toContain(SENTINEL);
+    // A response still being written closes once the file is quiet.
+    fs.appendFileSync(file, assistant('msg_3', t + 20, [{ type: 'tool_use', id: 'toolu_c', name: 'Read', input: {} }]) + '\n');
+    clock = t + 30; await p.rescan();
+    expect(p.drainPEs()).toHaveLength(0);
+    clock = t + 30 + RESPONSE_SETTLE_MS; await p.rescan();
+    pes = p.drainPEs();
+    expect(pes.map(x => x.metadata?.tool_count)).toEqual([1]);
+    // A rewrite re-reads the file; the ledger keeps every response from minting again.
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8'));
+    fs.appendFileSync(file, '\n');
+    clock += RESPONSE_SETTLE_MS * 2; await p.rescan(); await p.rescan();
+    expect(p.drainPEs()).toHaveLength(0);
+  });
+
+  it('RED: records already in a file before the lane started never mint', async () => {
+    const file = path.join(root, 'projects', 'p', 'old.jsonl');
+    fs.writeFileSync(file, assistant('msg_old', clock - 60_000, [{ type: 'tool_use', id: 'toolu_old', name: 'Bash', input: {} }]) + '\n');
+    const past = (Date.now() - 3_600_000) / 1000; fs.utimesSync(file, past, past);
+    clock = Date.now();
+    const p = await make();
+    clock += RESPONSE_SETTLE_MS * 2; await p.rescan();
+    expect(p.drainPEs()).toHaveLength(0);
+    // Control: a response appended after the lane started does mint.
+    fs.appendFileSync(file, assistant('msg_new', clock + 1, [{ type: 'tool_use', id: 'toolu_new', name: 'Bash', input: {} }]) + '\n');
+    clock += 10; await p.rescan(); clock += RESPONSE_SETTLE_MS; await p.rescan();
+    expect(p.drainPEs()).toHaveLength(1);
+  });
+
+  it('a response the proxy already witnessed is not minted again (and is, when nothing claimed it)', async () => {
+    const ledger = new TurnLedger(path.join(dir, '.provian', 'model-response-ledger.json'));
+    expect(ledger.claim(responseClaimKeys('anthropic', 'msg_p', ['toolu_p']), { turn_id: 'x', at: clock, provider: 'anthropic', files: [], dirs: [] })).toBe(true);
+    const p = await make();
+    const file = path.join(root, 'projects', 'p', 'p.jsonl');
+    fs.writeFileSync(file, assistant('msg_p', clock + 1, [{ type: 'tool_use', id: 'toolu_p', name: 'Bash', input: {} }]) + '\n'
+      + assistant('msg_q', clock + 2, [{ type: 'tool_use', id: 'toolu_q', name: 'Bash', input: {} }]) + '\n');
+    clock += 10; await p.rescan(); clock += RESPONSE_SETTLE_MS; await p.rescan();
+    const pes = p.drainPEs();
+    expect(pes).toHaveLength(1); // msg_q only
+    expect(pes[0].description).toContain('1 tool call');
+  });
+});
+
+describe('commit lineage and the desktop-chat rule', () => {
+  it('a commit lists the turns that touched its files or ran in its repository; RED: an unrelated turn is not listed', () => {
+    const repo = '/work/repo';
+    const touching = { turn_id: 'tc:a', at: 2000, provider: 'anthropic', ...turnLineageMarkers([{ input: { file_path: '/work/repo/src/a.ts' } }], null) };
+    const inRepo = { turn_id: 'tc:b', at: 2500, provider: 'openai', ...turnLineageMarkers([], '/work/repo/sub') };
+    const elsewhere = { turn_id: 'tc:c', at: 2600, provider: 'openai', ...turnLineageMarkers([{ input: { file_path: '/other/x.ts' } }], '/other') };
+    const before = { turn_id: 'tc:d', at: 500, provider: 'anthropic', ...turnLineageMarkers([{ input: { file_path: '/work/repo/src/a.ts' } }], null) };
+    const ids = commitLineage([before, touching, inRepo, elsewhere], { repoRoot: repo, changedFiles: ['src/a.ts'], sinceMs: 1000, atMs: 3000 });
+    expect(ids.sort()).toEqual(['tc:a', 'tc:b']);
+    expect(commitLineage([elsewhere], { repoRoot: repo, changedFiles: ['src/a.ts'], sinceMs: 1000, atMs: 3000 })).toEqual([]);
+  });
+
+  it('a desktop chat whose time the same provider\'s tool turns were minted for is covered; RED: another provider\'s turns are not', () => {
+    const turns = [{ provider: 'anthropic', at: 1500 }];
+    expect(chatCoveredByTurns('claude', 1000, 2000, turns)).toBe(true);
+    expect(chatCoveredByTurns('chatgpt', 1000, 2000, turns)).toBe(false);
+    expect(chatCoveredByTurns('claude', 3_000_000, 4_000_000, turns)).toBe(false);
+  });
+});

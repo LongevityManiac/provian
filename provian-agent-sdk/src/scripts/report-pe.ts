@@ -23,6 +23,8 @@
  * report-pe --hook post-commit --commit-sha <sha>
  */
 
+import { TurnLedger } from '../observer/turn-ledger';
+import { gitCommitLineage } from '../observer/turn-lineage';
 import { execFileSync } from 'child_process';
 import { ProvianClient } from '../ProvianClient';
 import { laneHardwareWitnessProvider } from '../hardware-witness';
@@ -370,6 +372,11 @@ export async function runReportPeCli(): Promise<void> {
     commit_sha: commit.commitSha,
   };
   if (commit.branch) metadata.branch = commit.branch;
+  // The witnessed AI turns that produced this commit (ids only), from this machine's turn ledger.
+  try {
+    const repoRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf-8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    if (repoRoot) Object.assign(metadata, gitCommitLineage(new TurnLedger(), repoRoot, commit.commitSha));
+  } catch { /* not in a repository: no lineage */ }
   const detail = [`${commit.filesChanged} files`, `${commit.linesAdded} lines`, ...(tool !== 'unknown' ? [tool] : [])];
   const description = `Structural coding_session record (${detail.join(', ')})`;
 

@@ -113,9 +113,10 @@ describe(' machine-local setup validation and fixed witness',()=>{
   const changed={...f.raw,session:{...f.raw.session!,rules:[{kind:'user_prompt' as const,where:[{path:'kind',equals:'newprompt'}]},{kind:'tool_call' as const,where:[{path:'kind',equals:'newcall'}],id:'id',name:'name'},{kind:'turn_end' as const,where:[{path:'kind',equals:'newfinal'}]}]}};
   configureProgram(changed,f.registryFile,stamp+5000);await broken.stop();const resumed=await reader(f);const pes=resumed.drainPEs();expect(pes).toHaveLength(1);expect(resumed.captureHealth().formatBrokenPrograms).toEqual([]);resumed.onCommitted(pes[0],'submitted');await resumed.stop();expect((await reader(f)).drainPEs()).toEqual([]);
  });
- it('human programs have no tool lanes even when explicitly requested; RED: agent programs retain all tool lanes',()=>{
-  const all=['process','git','otel','transcript','model_proxy','llm','llm_session'];const ctx={platform:'darwin',hasLlmLog:true,localInferenceDetected:true};
-  const humans=resolveActivePlugins(all,{...ctx,ownerType:'human'});expect([...humans].sort()).toEqual(['git','llm','llm_session']);
+ it('a person keeps every program tool lane but the command lane; RED: an agent also keeps the command lane',()=>{
+  const all=['process','process_lane','git','otel','transcript','model_proxy','llm','llm_session'];const ctx={platform:'darwin',hasLlmLog:true,localInferenceDetected:true};
+  const humans=resolveActivePlugins(all,{...ctx,ownerType:'human'});expect([...humans].sort()).toEqual(['git','llm','llm_session','model_proxy','otel','transcript']);
+  expect(resolveActivePlugins(all,{...ctx,ownerType:'agent'}).has('process_lane')).toBe(true);
   const agents=resolveActivePlugins(all,{...ctx,ownerType:'agent'});for(const name of ['otel','transcript','model_proxy'])expect(agents.has(name)).toBe(true);expect(agents.has('llm')).toBe(false);
  });
  it('pure model calls never mint, even with large token counts',async()=>{

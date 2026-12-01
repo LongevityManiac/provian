@@ -23,6 +23,7 @@ export function commonsHeartbeatInstruction(hosted: boolean = HOSTED_BUNDLE): st
 export function witnessSetupLines(indent = ''): string[] {
   return [
     'Keep the Provian observer running. Each program is witnessed by its session files if it keeps them, otherwise the proxy, otherwise OTel, otherwise — for a program that runs on its own machine with none of those — the commands it runs, read from the operating system (the process lane).',
+    'A program that saves the AI provider\'s own responses (Anthropic Messages, OpenAI Chat Completions or Responses, Gemini) as line-delimited JSON under your home or application-data directories needs no setup: the observer recognizes its tool-calling responses on its own, with their model and token counts, and you skip the description steps below. Describe only a program whose session files use their own format.',
     'Find where YOUR program stores its sessions and inspect real records, including complete model responses, their tool calls (even errored calls) and tool results.',
     'Set up from those real session records, witness schema and configure\'s named-record feedback. Do not read or reverse-engineer the daemon bundle or its implementation to configure capture or the heartbeat; the commands and file formats described here are the setup interface.',
     'If it writes session files, describe their location and record format in a local JSON description. Use lane "transcript"; do not repoint its model base URL.',

@@ -1,4 +1,5 @@
 import { isDoctorProbeTrace, DOCTOR_PROBE_LOG_LINE, DOCTOR_PROBE_TOOL_NAMES, DOCTOR_PROBE_ORCHESTRATION_NAME } from '../doctor-probe';
+import { modelUsage, modelIdOrNull } from '../model-usage';
 import * as http from 'http';
 import { createHash } from 'crypto';
 import fs from 'fs';
@@ -198,6 +199,13 @@ interface TraceAccumulator {
   /** Total spans seen (may exceed spans.length if truncated). */
   spanTotal: number;
   seenSpanIds: Set<string>;
+  /** Model ids and token counts the trace's model spans reported (GenAI semantic conventions). */
+  models?: string[];
+  inputTokens?: number;
+  outputTokens?: number;
+  /** A model span reported no count for that direction: the trace's total is then unknown. */
+  inputUnknown?: boolean;
+  outputUnknown?: boolean;
 }
 
 export type ToolConvention = 'genai' | 'openinference' | 'openllmetry';
@@ -486,6 +494,21 @@ export class OTelPlugin implements ObserverPlugin {
     });
     (this.spanHistory[key]??={})[s.spanId]??=acc.spans.at(-1)!;
 
+    // Model id and token counts, as the trace's model spans report them (never estimated).
+    if (role.role === 'model') {
+      const a = s.attributes;
+      const model = modelIdOrNull(a['gen_ai.response.model']) ?? modelIdOrNull(a['gen_ai.request.model']);
+      if (model && !(acc.models ??= []).includes(model)) acc.models.push(model);
+      const count = (...keys: string[]): number | null => {
+        for (const k of keys) { const v = a[k]; const n = typeof v === 'number' ? v : typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : NaN; if (Number.isSafeInteger(n) && n >= 0) return n; }
+        return null;
+      };
+      const input = count('gen_ai.usage.input_tokens', 'gen_ai.usage.prompt_tokens', 'llm.token_count.prompt');
+      const output = count('gen_ai.usage.output_tokens', 'gen_ai.usage.completion_tokens', 'llm.token_count.completion');
+      if (input === null) acc.inputUnknown = true; else acc.inputTokens = (acc.inputTokens ?? 0) + input;
+      if (output === null) acc.outputUnknown = true; else acc.outputTokens = (acc.outputTokens ?? 0) + output;
+    }
+
     switch (role.role) {
       case 'tool': {
         // Part B : an errored tool call COUNTS toward the
@@ -634,6 +657,10 @@ export class OTelPlugin implements ObserverPlugin {
         otel_convention: convention,
         errored_tool_calls: acc.erroredToolCount,
         service: process.env.OTEL_SERVICE_NAME || null,
+        ...(() => {
+          const usage = modelUsage(acc.models ?? [], acc.inputUnknown ? null : acc.inputTokens ?? null, acc.outputUnknown ? null : acc.outputTokens ?? null);
+          return usage ? { model_usage: usage } : {};
+        })(),
       },
       compute: {
         duration_ms: durationMs,

@@ -1,4 +1,4 @@
-/** Agent-only proxy witness for programs without session files. Byte-exact forwarding. */
+/** Proxy witness for programs without session files (agents, and people who set a program up on it). Byte-exact forwarding. */
 import * as http from 'http';
 import * as https from 'https';
 import { validateEgressTarget } from '../../egress-guard';

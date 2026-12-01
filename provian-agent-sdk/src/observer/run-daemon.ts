@@ -27,6 +27,7 @@ import { ProcessLanePlugin } from './plugins/process-lane/ProcessLanePlugin';
 import { GitPlugin } from './plugins/GitPlugin';
 import { registerBuiltInLane } from './built-in-lanes';
 import { OTelPlugin } from './plugins/OTelPlugin';
+import { ProviderSessionPlugin } from './plugins/transcript/ProviderSessionPlugin';
 import { TranscriptPlugin } from './plugins/transcript/TranscriptPlugin';
 import { sqliteAvailability } from './plugins/transcript/record-store';
 import { buildCaptureHealthReport } from './capture-health';
@@ -110,7 +111,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
     idleMs: 30_000,
     maxSessionMs: 15 * 60 * 1000,
     tickIntervalMs: 1000,
-    plugins: ['process', 'process_lane', 'git', 'otel', 'transcript', 'llm', 'llm_session'],
+    plugins: ['process', 'process_lane', 'git', 'otel', 'transcript', 'provider_sessions', 'llm', 'llm_session'],
     logLevel: 'info',
   };
   for (let i = 0; i < argv.length; i++) {
@@ -179,14 +180,12 @@ export function resolveActivePlugins(
     plugins.delete('llm');
   }
   if (ctx.ownerType !== 'agent') {
-    // /human devices produce no tool-call witnesses by any lane. 'process' here is the
-    // CPU-telemetry ProcessPlugin (dormant on humans anyway); 'process_lane' is the command
-    // witness, which must never record a human's screen as an agent's work.
+    // A person's own AI coding turns are witnessed like an agent's (session files, the provider-format
+    // lane, and a program the person set up on the proxy or OTel) and mint to the person's wallet.
+    // 'process' is the CPU-telemetry ProcessPlugin (dormant on humans); 'process_lane' witnesses an
+    // agent VM's own commands and must never record a human's screen as an agent's work.
     plugins.delete('process');
     plugins.delete('process_lane');
-    plugins.delete('otel');
-    plugins.delete('transcript');
-    plugins.delete('model_proxy');
   }
   return plugins;
 }
@@ -447,13 +446,21 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
   // how a single-witness OpenClaw device reads as single-witness (item 5).
   const programs = new ProgramWitnessRegistry();
   const peerAttributor = new PeerAttributor({ identifyProgram: p => programs.identify(p) });
-  const otelPlugin = isAgentDevice && plugins.has('otel') ? new OTelPlugin({ forceActive: true, programRegistry: programs, peerAttributor }) : null;
+  // On a person's machine the proxy and OTel listen only for a program the person set up on them;
+  // an agent's machine keeps both listening as before.
+  const humanLaneConfigured = (lane: 'otel' | 'model_proxy'): boolean => {
+    try { return programs.programs().some(p => p.lane === lane); } catch { return false; }
+  };
+  const otelPlugin = plugins.has('otel') && (isAgentDevice || humanLaneConfigured('otel')) ? new OTelPlugin({ forceActive: true, programRegistry: programs, peerAttributor }) : null;
   if (otelPlugin) registerBuiltInLane(observer, otelPlugin);
-  const transcriptPlugin = isAgentDevice && plugins.has('transcript') ? new TranscriptPlugin({ registry: programs }) : null;
+  const transcriptPlugin = plugins.has('transcript') ? new TranscriptPlugin({ registry: programs }) : null;
   if (transcriptPlugin) registerBuiltInLane(observer, transcriptPlugin);
+  // Tool-calling responses in any session store, by the providers' own formats (no description).
+  const providerSessionPlugin = plugins.has('provider_sessions') ? new ProviderSessionPlugin({ registry: programs }) : null;
+  if (providerSessionPlugin) registerBuiltInLane(observer, providerSessionPlugin);
   if (plugins.has('llm')) registerBuiltInLane(observer, new LLMPlugin({ initialProbe: localInference }));
   if (plugins.has('llm_session')) registerBuiltInLane(observer, new LLMSessionPlugin());
-  const modelProxyConfig = isAgentDevice ? resolveModelProxyConfig(process.env) : null;
+  const modelProxyConfig = isAgentDevice || humanLaneConfigured('model_proxy') ? resolveModelProxyConfig(process.env) : null;
   const modelProxyPlugin = modelProxyConfig ? new ModelProxyPlugin({ ...modelProxyConfig, programRegistry: programs, peerAttributor }) : null;
   if (modelProxyPlugin) registerBuiltInLane(observer, modelProxyPlugin);
   // the process lane: an agent VM's own commands, read from the OS, for work no described
@@ -526,7 +533,7 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
     // a daemon healed onto ~/.provian/node re-points the service units
     // still baked with the node it came from, so the next restart starts there.
     repointUnitsAfterHeal(healedFromNode, process.execPath);
-    startCaptureHealthHeartbeat(observer, transcriptPlugin, otelPlugin, modelProxyPlugin, processLanePlugin);
+    startCaptureHealthHeartbeat(observer, transcriptPlugin, otelPlugin, modelProxyPlugin, processLanePlugin, undefined, { providerSessions: providerSessionPlugin });
     // daemon self-update — DEFAULT ON, opt-out (PROVIAN_SELF_UPDATE=0;
     // the operator , close). The fix lands on every machine with no user
     // action; an operator can still turn it off. It polls the Provian-SIGNED
@@ -1163,6 +1170,7 @@ export function startCaptureHealthHeartbeat(
   processLane: ProcessLanePlugin | null = null,
   intervalMs: number = CAPTURE_HEALTH_INTERVAL_MS,
   extras: {
+    providerSessions?: ProviderSessionPlugin | null;
   } = {},
 ): NodeJS.Timeout {
   const tickMs = Math.min(intervalMs, CAPTURE_HEALTH_TICK_MS);
@@ -1248,7 +1256,10 @@ export function startCaptureHealthHeartbeat(
       void observer.reportCaptureHealth(report as unknown as Record<string, unknown>)
         .then((answer) => {
           if (answer && attempt === sent) nextDueAtMs = nowMs + reportIntervalMs;
-          if (answer?.deviceRegisteredAtMs) plugin?.setDeviceRegisteredAtMs(answer.deviceRegisteredAtMs);
+          if (answer?.deviceRegisteredAtMs) {
+            plugin?.setDeviceRegisteredAtMs(answer.deviceRegisteredAtMs);
+            extras.providerSessions?.setDeviceRegisteredAtMs(answer.deviceRegisteredAtMs);
+          }
           if (answer?.commonsMailWaiting) signalCommonsMailWaiting();
         })
         .catch(() => { /* heartbeat only */ });

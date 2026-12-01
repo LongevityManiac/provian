@@ -736,7 +736,9 @@ export class ProvianObserver {
       });
       return 'rejected';
     }
-    if (this.config.credentials.ownerType !== 'agent' && ['agent_tool_orchestration', 'agent_api_orchestration', 'link_spend'].includes(pe.actionType)) return 'suppressed';
+    // A person's own tool-calling model responses mint to the person; the API-call and Link-spend
+    // witnesses stay on agent machines.
+    if (this.config.credentials.ownerType !== 'agent' && ['agent_api_orchestration', 'link_spend'].includes(pe.actionType)) return 'suppressed';
     // New-type intake: a non-observation PE — and every PE of a third-party plugin — rides the
     // observer's witness marker, which names the plugin. A name the relay's marker grammar refuses
     // would have every such act refused there while it reads `submitted` here — refuse it locally,

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { parseArgs, resolveActivePlugins } from './run-daemon';
 
-const DEFAULTS = ['process', 'process_lane', 'git', 'otel', 'transcript', 'llm', 'llm_session'];
+const DEFAULTS = ['process', 'process_lane', 'git', 'otel', 'transcript', 'provider_sessions', 'llm', 'llm_session'];
 const NO_INFERENCE = { hasLlmLog: false, localInferenceDetected: false };
 
 describe('resolveActivePlugins (owner + prerequisite gating, pure)', () => {
@@ -11,7 +11,7 @@ describe('resolveActivePlugins (owner + prerequisite gating, pure)', () => {
 
   it('agent device on macOS: every default except llm_session (transcript + process_lane included; llm on when a runtime is detected)', () => {
     const set = resolveActivePlugins(DEFAULTS, { ownerType: 'agent', platform: 'darwin', hasLlmLog: false, localInferenceDetected: true });
-    expect([...set].sort()).toEqual(['git', 'otel', 'process', 'process_lane', 'transcript']);
+    expect([...set].sort()).toEqual(['git', 'otel', 'process', 'process_lane', 'provider_sessions', 'transcript']);
   });
 
   // the foreground AI-app observer is not part of the agent
@@ -36,25 +36,22 @@ describe('resolveActivePlugins (owner + prerequisite gating, pure)', () => {
     }
   });
 
-  it('human device: tool lanes OFF (incl. the process lane); git/llm_session remain', () => {
+  it('human device: a person\'s AI coding turns are witnessed (session files, provider formats, OTel); the command lane is not', () => {
     const set = resolveActivePlugins(DEFAULTS, { ownerType: 'human', platform: 'darwin', ...NO_INFERENCE });
-    expect(set.has('transcript')).toBe(false);   // agent-only
-    expect(set.has('otel')).toBe(false);         // ← still agent-only
-    expect(set.has('process')).toBe(false);      // ← still agent-only
-    expect(set.has('process_lane')).toBe(false); // ← the command witness is agent-only
+    expect(set.has('transcript')).toBe(true);
+    expect(set.has('provider_sessions')).toBe(true);
+    expect(set.has('otel')).toBe(true);          // listens only once a program is set up on it (run-daemon)
+    expect(set.has('process')).toBe(false);
+    expect(set.has('process_lane')).toBe(false); // the command witness is agent-only
     expect(set.has('git')).toBe(true);
     expect(set.has('llm_session')).toBe(true);
   });
 
-  it('RED: all tool lanes remain agent-device-only (incl. the process lane)', () => {
+  it('RED: the command lanes stay agent-device-only while the session lanes run for both owners', () => {
     const human = resolveActivePlugins(DEFAULTS, { ownerType: 'human', platform: 'darwin', localInferenceDetected: true, hasLlmLog: true });
-    expect(human.has('process')).toBe(false);
-    expect(human.has('process_lane')).toBe(false);
-    expect(human.has('otel')).toBe(false);
     const agent = resolveActivePlugins(DEFAULTS, { ownerType: 'agent', platform: 'darwin', localInferenceDetected: true, hasLlmLog: true });
-    expect(agent.has('process')).toBe(true);
-    expect(agent.has('process_lane')).toBe(true);
-    expect(agent.has('otel')).toBe(true);
+    for (const lane of ['process', 'process_lane']) { expect(human.has(lane)).toBe(false); expect(agent.has(lane)).toBe(true); }
+    for (const lane of ['transcript', 'provider_sessions']) { expect(human.has(lane)).toBe(true); expect(agent.has(lane)).toBe(true); }
   });
 
   // the process lane is the ONLY lane that can witness an agent on linux with no session
@@ -94,16 +91,16 @@ describe('resolveActivePlugins (owner + prerequisite gating, pure)', () => {
     });
   });
 
-  it('human Linux local inference remains witnessed while native foreground and tools stay off',()=>{
+  it('human Linux local inference and session lanes are witnessed while native foreground and the command lane stay off',()=>{
     const set=resolveActivePlugins(DEFAULTS,{ownerType:'human',platform:'linux',hasLlmLog:false,localInferenceDetected:true});
-    expect(set.has('llm')).toBe(true);expect(set.has('llm_session')).toBe(false);expect(set.has('transcript')).toBe(false);expect(set.has('otel')).toBe(false);
+    expect(set.has('llm')).toBe(true);expect(set.has('llm_session')).toBe(false);expect(set.has('transcript')).toBe(true);expect(set.has('process_lane')).toBe(false);
     expect(resolveActivePlugins(DEFAULTS,{ownerType:'agent',platform:'linux',hasLlmLog:false,localInferenceDetected:true}).has('llm')).toBe(false);
   });
 
   it('llm_session is darwin/win32 only', () => {
     const linux = resolveActivePlugins(DEFAULTS, { ownerType: 'human', platform: 'linux', ...NO_INFERENCE });
     expect(linux.has('llm_session')).toBe(false);
-    expect(linux.has('transcript')).toBe(false); // transcript is platform-agnostic
+    expect(linux.has('transcript')).toBe(true); // transcript is platform-agnostic
     const win = resolveActivePlugins(DEFAULTS, { ownerType: 'human', platform: 'win32', ...NO_INFERENCE });
     expect(win.has('llm_session')).toBe(true);
   });

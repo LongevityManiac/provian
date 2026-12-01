@@ -14,6 +14,8 @@
  * client can surface a useful message.
  */
 
+import { parseModelUsage, type ModelUsage } from '../core/provenance/model-usage';
+
 export type AIConversationProvider =
   | 'claude'
   | 'chatgpt'
@@ -39,6 +41,8 @@ export interface AIConversationMetadata {
   video_seconds: number;
   session_fingerprint_hash: string;
   input_fidelity: AIConversationInputFidelity;
+  /** Model id(s) and token counts the provider page exposed (record-only; absent when it exposed none). */
+  model_usage?: ModelUsage;
 }
 
 export type ValidationResult =
@@ -193,6 +197,11 @@ export function validateAIConversationMetadata(raw: unknown): ValidationResult {
     };
   }
 
+  const modelUsage = parseModelUsage(obj.model_usage);
+  if (modelUsage === undefined) {
+    return { ok: false, error: 'model_usage must be { models: string[], input_tokens: integer|null, output_tokens: integer|null }', field: fieldPath('model_usage') };
+  }
+
   const value: AIConversationMetadata = {
     provider: provider as AIConversationProvider,
     surface: surface as AIConversationSurface,
@@ -204,6 +213,7 @@ export function validateAIConversationMetadata(raw: unknown): ValidationResult {
     video_seconds: obj.video_seconds as number,
     session_fingerprint_hash: hash,
     input_fidelity: inputFidelity as AIConversationInputFidelity,
+    ...(modelUsage ? { model_usage: modelUsage } : {}),
   };
 
   return { ok: true, value };

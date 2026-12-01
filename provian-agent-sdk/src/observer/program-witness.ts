@@ -36,6 +36,10 @@ export interface SessionDescription {
   responseParts?: string;
   rules: RecordRule[];
   origins?: OriginArgRule[];
+  /** Optional paths, within a response record, to its model id and input/output token counts. */
+  model?: string;
+  inputTokens?: string;
+  outputTokens?: string;
 }
 export interface ProgramWitness {
   program: string;
@@ -325,7 +329,7 @@ export function parseProgramDescription(raw: unknown): Omit<ProgramWitness, 'set
     // completion rule (a Codex CLI rollout's tool-call records carry no response id,); a
     // missing completion can only merge two responses into one PE, never split one into two.
     if (s.atomicResponses === false && !s.rules.some(r => r.kind === 'turn_end')) throw new Error('fragmented responses require a completion rule (kind turn_end)');
-    for (const field of ['responseId','responseParts'] as const) if (s[field] !== undefined && typeof s[field] !== 'string') throw new Error('response paths must be strings');
+    for (const field of ['responseId','responseParts','model','inputTokens','outputTokens'] as const) if (s[field] !== undefined && typeof s[field] !== 'string') throw new Error('response paths must be strings');
     if (s.origins && (!Array.isArray(s.origins) || s.origins.some(r => !object(r) || !Array.isArray(r.tools) || !r.tools.every(t => typeof t === 'string') || typeof r.key !== 'string' || !['file','url','package','repo','host'].includes(r.class)))) throw new Error('invalid privacy class for tool arguments');
     for (const r of s.rules) {
       if (!object(r)) throw new Error('invalid record rule');

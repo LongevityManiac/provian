@@ -31,6 +31,7 @@
  *     enabled so returning users upgrade without losing capture.
  */
 
+import { sharedTurnLedger, type TurnLedger } from '../../turn-ledger';
 import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -90,9 +91,24 @@ const DEFAULT_CONFIG_PATH = PROVIAN_CONFIG_PATH;
  * Optional dependencies for tests. None are required at runtime: the plugin
  * falls back to real child_process.spawn and filesystem reads when omitted.
  */
+/** How long a finished chat waits for the session-file lanes to settle the turns it overlaps. */
+export const CHAT_TURN_SETTLE_MS = 45_000;
+/** Whose models a desktop chat provider's turns are, as the turn lanes name them. */
+const CHAT_MODEL_PROVIDER: Readonly<Record<string, string>> = { claude: 'anthropic', chatgpt: 'openai', gemini: 'gemini' };
+
+/** True when the machine's turn lanes minted this chat's time as the same provider's tool-calling turns. */
+export function chatCoveredByTurns(chatProvider: string, windowStart: number, windowEnd: number, turns: ReadonlyArray<{ provider: string | null; at: number }>): boolean {
+  const modelProvider = CHAT_MODEL_PROVIDER[chatProvider];
+  return modelProvider !== undefined && turns.some(t => t.provider === modelProvider && t.at >= windowStart && t.at <= windowEnd + CHAT_TURN_SETTLE_MS);
+}
+
 export interface LLMSessionPluginOptions {
   /** Config file path override. Defaults to ~/.provian/config.json. */
   configPath?: string;
+  /** The machine's turn ledger (tests); defaults to the daemon's shared ledger. */
+  turnLedger?: () => TurnLedger;
+  /** How long a finished chat waits for turn lanes to settle (default CHAT_TURN_SETTLE_MS). */
+  turnSettleMs?: number;
   /**
    * Explicit catalog path override. When omitted, resolves relative to
    * __dirname in the compiled package and falls back to the in-repo src path
@@ -168,6 +184,8 @@ export class LLMSessionPlugin implements ObserverPlugin {
   private bridgeSource: 'helper' | 'android' | null = null;
   private stateMachine: LLMSessionStateMachine | null = null;
   private queue: PluginPE[] = [];
+  /** Finished chats waiting for the session-file lanes to settle their turns. */
+  private held: Array<{ pe: PluginPE; provider: string; decideAt: number }> = [];
 
   /**
    * Prompt 2: the last browser URL seen per provider, set where the URL is in
@@ -340,10 +358,27 @@ export class LLMSessionPlugin implements ObserverPlugin {
       // session, so it is still dropped (this is the restored pre- guard, not
       // a new threshold).
       if (!Number.isFinite(o.activeDurationMs) || o.activeDurationMs <= 0) continue;
-      this.queue.push(this.buildPE(o));
+      this.held.push({ pe: this.buildPE(o), provider: o.provider, decideAt: now + (this.options.turnSettleMs ?? CHAT_TURN_SETTLE_MS) });
     }
+    this.releaseHeld(now);
 
     return null;
+  }
+
+  /**
+   * Each turn mints once across every lane. A desktop chat whose time a session-file or proxy lane
+   * already minted as tool-calling turns of the same provider's models (a coding tab of a provider's
+   * desktop app writes those sessions) was minted there; it is not minted again as a conversation.
+   */
+  private releaseHeld(now: number): void {
+    const due = this.held.filter(h => h.decideAt <= now);
+    if (!due.length) return;
+    this.held = this.held.filter(h => h.decideAt > now);
+    const ledger = (this.options.turnLedger ?? sharedTurnLedger)();
+    for (const h of due) {
+      if (chatCoveredByTurns(h.provider, h.pe.windowStart, h.pe.windowEnd, ledger.turns())) { this.observer?.log('info', 'desktop chat minted as tool turns', { provider: h.provider }); continue; }
+      this.queue.push(h.pe);
+    }
   }
 
   drainPEs(): PluginPE[] {
