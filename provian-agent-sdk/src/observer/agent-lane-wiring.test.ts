@@ -71,18 +71,19 @@ describe('the daemon\'s agent-lane wiring', () => {
     const m = machine('template');
     let names: readonly string[] = [];
     const w = wireAgentLane({ ...m, registry: none, platform: 'linux', launcherNames: () => names });
-    expect(w.sessionLane.isAgentStore('claude')).toBe(false); // no launcher found yet
+    expect(w.sessionLane.isAgentStore(['claude', 'projects'])).toBe(false); // no launcher found yet
     names = launcherNames({ comm: 'claude', exe: '/home/agent/.local/share/claude/versions/2.1.0/claude', argv: ['claude', '--dangerously-skip-permissions'] });
-    expect(w.sessionLane.isAgentStore('claude')).toBe(true);
-    expect(w.sessionLane.isAgentStore('codex')).toBe(false);
+    expect(w.sessionLane.isAgentStore(['claude', 'projects'])).toBe(true);
+    expect(w.sessionLane.isAgentStore(['config', 'claude', 'projects'])).toBe(true); // ~/.config/claude/projects
+    expect(w.sessionLane.isAgentStore(['codex', 'sessions'])).toBe(false);
     names = launcherNames({ comm: 'node', exe: '/usr/bin/node', argv: ['node', '/usr/lib/node_modules/openclaw/openclaw.mjs', 'gateway'] });
     expect(names).toEqual(['openclaw']);
-    expect(w.sessionLane.isAgentStore('openclaw')).toBe(true);
+    expect(w.sessionLane.isAgentStore(['openclaw', 'agents'])).toBe(true);
     // Flags and subcommands never name the program; runtimes and shells are too generic to.
     expect(launcherNames({ comm: 'bash', exe: '/bin/bash', argv: ['bash', '-c', 'run'] })).toEqual([]);
     expect(launcherNames({ comm: 'bash', exe: '/bin/bash', argv: ['bash', '--rcfile=/etc/agent/claude'] })).toEqual([]);
     names = launcherNames({ comm: 'hermes', argv: ['/opt/hermes-agent/bin/hermes-agent'] });
-    expect(w.sessionLane.isAgentStore('hermes')).toBe(true);
+    expect(w.sessionLane.isAgentStore(['local', 'share', 'hermes'])).toBe(true);
   });
 
   it('a launcher recorded after the daemon started still holds the machine for the process lane first; RED: a session store does not take it', () => {

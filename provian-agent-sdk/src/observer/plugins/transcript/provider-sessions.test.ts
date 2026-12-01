@@ -3,7 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { readProviderRecord } from './provider-formats';
-import { ProviderSessionPlugin, RESPONSE_SETTLE_MS, processLaneOwnsMachine, processLaneOwnsFromDisk } from './ProviderSessionPlugin';
+import { ProviderSessionPlugin, RESPONSE_SETTLE_MS, processLaneOwnsMachine, processLaneOwnsFromDisk, storeNames } from './ProviderSessionPlugin';
 import { TurnLedger, responseClaimKeys } from '../../turn-ledger';
 import { claimAgentLane, readAgentLane, readAgentLaneRecord, moveAgentLaneToSessionFiles } from '../../agent-lane-claim';
 import { setOriginPrivacySecret } from '../../origin-privacy';
@@ -185,7 +185,7 @@ describe('ProviderSessionPlugin — any session store, once', () => {
     record: () => readAgentLaneRecord(file),
     claim: () => claimAgentLane('session_files', file, now),
     // The agent's launcher program is the one that writes the `.sometool` store.
-    isAgentStore: (label: string) => label === 'sometool',
+    isAgentStore: (names: readonly string[]) => names.includes('sometool'),
     moveHere: () => moveAgentLaneToSessionFiles(file, now),
   });
   const makeOn = async (claimFile: string, state = statePath): Promise<ProviderSessionPlugin> => {
@@ -371,6 +371,34 @@ describe('ProviderSessionPlugin — any session store, once', () => {
     fs.appendFileSync(unseen, untimed('call_after', 2) + '\n');
     clock += 10; await p.rescan();
     expect(p.drainPEs().map(x => x.metadata?.tool_count)).toEqual([2]);
+  });
+
+  it('a store is named by its root and the two directories below it, so one kept under ~/.config/<app> or ~/.local/share/<app> is found; RED: never by a deeper directory', () => {
+    const home = '/home/agent';
+    const roots = [path.join(home, '.config'), path.join(home, '.local'), path.join(home, '.claude')];
+    expect(storeNames(path.join(home, '.config', 'claude', 'projects', 'x.jsonl'), roots)).toEqual(['config', 'claude', 'projects']);
+    expect(storeNames(path.join(home, '.local', 'share', 'hermes', 's.jsonl'), roots)).toEqual(['local', 'share', 'hermes']);
+    expect(storeNames(path.join(home, '.claude', 'projects', '-home-agent-openclaw', 'x.jsonl'), roots)).toEqual(['claude', 'projects', 'home-agent-openclaw']);
+    expect(storeNames(path.join(home, '.claude', 'projects', 'a', 'openclaw', 'x.jsonl'), roots)).not.toContain('openclaw');
+  });
+
+  it('the agent\'s own store kept under a shared directory (~/.config/<app>) moves the machine; RED: one named for another program there does not', async () => {
+    const claimFile = path.join(dir, '.provian', 'agent-lane.json');
+    expect(claimAgentLane('process', claimFile)).toBe(true);
+    const config = path.join(dir, '.config');
+    for (const app of ['othercli', 'sometool']) fs.mkdirSync(path.join(config, app, 'projects'), { recursive: true });
+    const p = new ProviderSessionPlugin({ roots: () => [config], statePath, now, agentLane: laneClaim(claimFile), registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) });
+    await p.init(fakeObserver());
+    const other = path.join(config, 'othercli', 'projects', 's.jsonl');
+    const own = path.join(config, 'sometool', 'projects', 's.jsonl');
+    fs.writeFileSync(other, ''); fs.writeFileSync(own, '');
+    clock += 10; await p.rescan();
+    fs.appendFileSync(other, untimed('call_other', 2) + '\n');
+    clock += 10; await p.rescan(); await p.rescan();
+    expect(readAgentLane(claimFile)).toBe('process');
+    fs.appendFileSync(own, untimed('call_own') + '\n');
+    clock += 10; await p.rescan();
+    expect(readAgentLane(claimFile)).toBe('session_files');
   });
 
   it('a store another program writes (a CLI the agent runs as a command) never moves the machine; RED: the agent\'s own store does', async () => {

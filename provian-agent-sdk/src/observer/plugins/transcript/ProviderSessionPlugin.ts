@@ -120,6 +120,20 @@ export function processLaneOwnsFromDisk(input: { launcherFile: string; registry:
   return processLaneOwnsMachine({ launcherMode: readLauncherRecord(input.launcherFile)?.mode ?? null, platform: input.platform, programsOnOtherLanes });
 }
 
+/** The names a store's location gives it: its root directory and the two directories below it
+ *  (`~/.config/<app>/…`, `~/.local/share/<app>/…`, `Application Support/<app>/…`), never deeper (a
+ *  directory named for a working directory or a session is not the program's name). */
+export function storeNames(file: string, roots: readonly string[]): string[] {
+  const norm = (n: string) => n.replace(/^\./, '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+  for (const root of roots) {
+    const rel = path.relative(root, file);
+    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
+      return [path.basename(root), ...rel.split(path.sep).slice(0, -1).slice(0, 2)].map(norm).filter(Boolean);
+    }
+  }
+  return [];
+}
+
 export function storeLabel(file: string, roots: readonly string[]): string {
   for (const root of roots) {
     const rel = path.relative(root, file);
@@ -500,7 +514,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       // Held by the process lane (or taken by it a moment ago): this response is not minted here. One in
       // the agent's own store is the agent's session files recognized: the machine moves to them at the
       // end of this pass, and this response is at the cut.
-      if (rec === null ? !this.agentLane.claim() : rec.lane === 'process') { if (this.agentLane.isAgentStore(p.label)) this.moveDue = true; return; }
+      if (rec === null ? !this.agentLane.claim() : rec.lane === 'process') { if (this.agentLane.isAgentStore(storeNames(this.paths.get(source) ?? '', this.roots()))) this.moveDue = true; return; }
       // After a move, only a response that began after the cut, read once the cut was applied.
       if (rec !== null && rec.cutMs !== null && (this.state.cutApplied !== rec.cutMs || p.preCut || p.start <= rec.cutMs)) return;
     }
