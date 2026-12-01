@@ -121,6 +121,7 @@ async function buildPlugin(opts: {
   forceDarwin?: boolean;
   forcePlatform?: NodeJS.Platform;
   turnSettleMs?: number;
+  heldPath?: string | null;
 }): Promise<{ plugin: LLMSessionPlugin; observer: FakeObserver }> {
   const observer = opts.observer ?? fakeObserver();
   const timer = makeManualTimer();
@@ -148,6 +149,7 @@ async function buildPlugin(opts: {
     // Chats are decided at once here, against an empty machine-local turn ledger.
     turnSettleMs: opts.turnSettleMs ?? 0,
     turnLedger: () => emptyLedger,
+    heldPath: opts.heldPath ?? null,
   });
   await plugin.init(observer as unknown as Parameters<LLMSessionPlugin['init']>[0]);
   return { plugin, observer };
@@ -169,6 +171,7 @@ describe('embedded provider catalog', () => {
     }
     try {
       const plugin = new LLMSessionPlugin({
+        heldPath: null,
         configPath: tmpConfig({ capture: { llm_session_enabled: true } }),
         // NO catalogPath: exercises the embedded default. Before this
         // hit resolveCatalogPath() → a broken "/src/..." path → the plugin
@@ -350,7 +353,8 @@ describe('LLMSessionPlugin: win32 support', () => {
     await plugin.stop();
   });
 
-  it('RED: a finished chat still in its settle window is released when the lane stops, not lost', async () => {
+  it('RED: a finished chat still in its settle window survives a restart and is decided after it, not lost', async () => {
+    const heldPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pv-held-')), 'held.json');
     let now = 2_000_000;
     let child!: FakeChild;
     const { plugin } = await buildPlugin({
@@ -359,6 +363,7 @@ describe('LLMSessionPlugin: win32 support', () => {
       now: () => now,
       forcePlatform: 'win32',
       turnSettleMs: 45_000,
+      heldPath,
     });
     await plugin.start();
     child.emitLine(JSON.stringify({ t: 'permission_status', ts: now, accessibility: true, input_monitoring: true }));
@@ -368,12 +373,19 @@ describe('LLMSessionPlugin: win32 support', () => {
     now += 10_000;
     child.emitLine(JSON.stringify({ t: 'foreground_changed', ts: now, app: { bundle_id: null, process_name: 'explorer' }, browser_url: null }));
     plugin.tick(null); now += 61_000; plugin.tick(null);
-    // Still inside the 45 s window from when the chat ended? Held, not yet queued.
-    const before = plugin.drainPEs().filter(p => p.actionType === 'ai_conversation').length;
+    // Ended, still inside its window: nothing decided yet, and stopping decides nothing.
+    expect(plugin.drainPEs().filter(p => p.actionType === 'ai_conversation')).toHaveLength(0);
     await plugin.stop();
-    const after = plugin.drainPEs().filter(p => p.actionType === 'ai_conversation');
-    expect(before + after.length).toBe(1);
-    expect(after.length).toBe(1);
+    expect(plugin.drainPEs().filter(p => p.actionType === 'ai_conversation')).toHaveLength(0);
+    // The restarted lane holds it until its window closes, then decides it once.
+    const { plugin: again } = await buildPlugin({ helperBinaryPath: tmpHelperBinary(), spawnFn: () => new FakeChild(10), now: () => now, forcePlatform: 'win32', turnSettleMs: 45_000, heldPath });
+    again.tick(null);
+    expect(again.drainPEs()).toHaveLength(0);
+    now += 45_000; again.tick(null);
+    const pes = again.drainPEs().filter(p => p.actionType === 'ai_conversation');
+    expect(pes).toHaveLength(1);
+    now += 45_000; again.tick(null);
+    expect(again.drainPEs()).toHaveLength(0);
   });
 
   it('resolves a provider by process_name when bundle_id is null (Windows native app)', async () => {

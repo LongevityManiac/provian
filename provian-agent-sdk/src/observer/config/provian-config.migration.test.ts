@@ -69,7 +69,7 @@ describe('Part C — both private config copies route through the shared module'
   it('LLMSessionPlugin.resolveConfig READS through the shared module', async () => {
     const p = tmpConfigPath();
     fs.writeFileSync(p, JSON.stringify({ capture: { llm_session_enabled: false } }));
-    const plugin = new LLMSessionPlugin({ configPath: p });
+    const plugin = new LLMSessionPlugin({ configPath: p, heldPath: null });
     await plugin.init(observer); // resolveConfig() runs, sees false, disables cleanly
     expect(readSpy).toHaveBeenCalledWith(p);
   });

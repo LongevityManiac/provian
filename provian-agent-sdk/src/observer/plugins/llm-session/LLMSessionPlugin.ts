@@ -32,6 +32,7 @@
  */
 
 import { sharedTurnLedger, type TurnLedger } from '../../turn-ledger';
+import { writeLocal } from '../../program-witness';
 import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -109,6 +110,9 @@ export interface LLMSessionPluginOptions {
   turnLedger?: () => TurnLedger;
   /** How long a finished chat waits for turn lanes to settle (default CHAT_TURN_SETTLE_MS). */
   turnSettleMs?: number;
+  /** Where finished chats waiting to be decided are kept across a restart (default
+   *  ~/.provian/desktop-chat-held.json; null keeps them in memory only, for tests). */
+  heldPath?: string | null;
   /**
    * Explicit catalog path override. When omitted, resolves relative to
    * __dirname in the compiled package and falls back to the in-repo src path
@@ -222,6 +226,21 @@ export class LLMSessionPlugin implements ObserverPlugin {
   constructor(options: LLMSessionPluginOptions = {}) {
     this.options = options;
     this.now = options.now ?? (() => Date.now());
+    this.heldPath = options.heldPath === undefined ? path.join(os.homedir(), '.provian', 'desktop-chat-held.json') : options.heldPath;
+    if (this.heldPath) {
+      try {
+        const saved = JSON.parse(fs.readFileSync(this.heldPath, 'utf8')) as unknown;
+        if (Array.isArray(saved)) this.held = saved.filter((h): h is { pe: PluginPE; provider: string; decideAt: number } =>
+          !!h && typeof h === 'object' && typeof (h as { provider?: unknown }).provider === 'string'
+          && typeof (h as { decideAt?: unknown }).decideAt === 'number' && !!(h as { pe?: unknown }).pe);
+      } catch { /* none held */ }
+    }
+  }
+  private readonly heldPath: string | null;
+  /** A finished chat waits on disk, so a restart inside its settle window decides it after, not loses it. */
+  private saveHeld(): void {
+    if (!this.heldPath) return;
+    try { writeLocal(this.heldPath, this.held); } catch (err) { this.observer?.log('warn', 'desktop chat hold not saved', { error: (err as Error).message }); }
   }
 
   async init(observer: ProvianObserver): Promise<void> {
@@ -330,11 +349,13 @@ export class LLMSessionPlugin implements ObserverPlugin {
     this.bridge = null;
     this.stateMachine = null;
     this.catalog = null;
-    // A finished chat still in its settle window is decided now; the observer drains the queue after stop.
-    this.releaseHeld(Infinity);
+    // A finished chat still in its settle window stays held on disk and is decided after the restart,
+    // once the turn lanes have read what they will; decided chats are drained by the observer after stop.
+    this.saveHeld();
   }
 
   tick(_session: SessionState | null): PluginContribution | null {
+    this.releaseHeld(this.now());
     if (this.disabled || !this.bridge || !this.stateMachine) return null;
 
     const outputs: MachineOutput[] = [];
@@ -360,6 +381,7 @@ export class LLMSessionPlugin implements ObserverPlugin {
       // a new threshold).
       if (!Number.isFinite(o.activeDurationMs) || o.activeDurationMs <= 0) continue;
       this.held.push({ pe: this.buildPE(o), provider: o.provider, decideAt: now + (this.options.turnSettleMs ?? CHAT_TURN_SETTLE_MS) });
+      this.saveHeld();
     }
     this.releaseHeld(now);
 
@@ -375,6 +397,7 @@ export class LLMSessionPlugin implements ObserverPlugin {
     const due = this.held.filter(h => h.decideAt <= now);
     if (!due.length) return;
     this.held = this.held.filter(h => h.decideAt > now);
+    this.saveHeld();
     const ledger = (this.options.turnLedger ?? sharedTurnLedger)();
     for (const h of due) {
       if (chatCoveredByTurns(h.provider, h.pe.windowStart, h.pe.windowEnd, ledger.turns())) { this.observer?.log('info', 'desktop chat minted as tool turns', { provider: h.provider }); continue; }

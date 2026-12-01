@@ -162,21 +162,42 @@ describe('ProviderSessionPlugin — any session store, once', () => {
     expect(JSON.stringify(pes)).not.toContain('toolu_hist');
   });
 
-  it('stands down while another lane is the machine\'s witness, and resumes without replaying what it skipped', async () => {
-    let down = true;
-    const p = new ProviderSessionPlugin({ roots: () => [root], statePath, now, standDown: () => down, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) });
-    await p.init(fakeObserver());
-    const file = path.join(root, 'projects', 'p', 'sd.jsonl');
-    fs.writeFileSync(file, assistant('msg_sd', clock + 1, [{ type: 'tool_use', id: 'toolu_sd', name: 'Bash', input: {} }]) + '\n');
-    clock += 10; await p.rescan(); clock += RESPONSE_SETTLE_MS; await p.rescan();
-    expect(p.drainPEs()).toHaveLength(0);
-    down = false; clock += 1_000; await p.rescan();
-    fs.appendFileSync(file, assistant('msg_after', clock + 1, [{ type: 'tool_use', id: 'toolu_after', name: 'Bash', input: {} }]) + '\n');
+  it('hands over from the process lane at the first recognized response; RED: before it, only when that lane was minting', async () => {
+    for (const minting of [true, false]) {
+      clock = Date.now() - 5_000; // each lane starts before its file is born
+      const sub = path.join(dir, minting ? 'm' : 'n'); const store = path.join(sub, '.sometool', 'projects', 'p'); fs.mkdirSync(store, { recursive: true });
+      const p = new ProviderSessionPlugin({ roots: () => [path.join(sub, '.sometool')], statePath: path.join(sub, '.provian', 's.json'), now, processLaneMinting: () => minting,
+        registry: new ProgramWitnessRegistry(path.join(sub, '.provian', 'program-witnesses.json')) });
+      await p.init(fakeObserver());
+      expect(p.sessionLaneSinceMs()).toBeNull();
+      const file = path.join(store, 'h.jsonl');
+      fs.writeFileSync(file, assistant('msg_before_' + minting, clock + 1, [{ type: 'tool_use', id: 'toolu_before_' + minting, name: 'Bash', input: {} }]) + '\n');
+      clock += 10; await p.rescan();
+      const since = p.sessionLaneSinceMs();
+      expect(since).toBe(clock);
+      fs.appendFileSync(file, assistant('msg_after_' + minting, clock + 1, [{ type: 'tool_use', id: 'toolu_after_' + minting, name: 'Bash', input: {} }]) + '\n');
+      clock += 10; await p.rescan(); clock += RESPONSE_SETTLE_MS; await p.rescan();
+      const pes = p.drainPEs();
+      // The process lane minted the commands before the handoff, so only the later response mints here;
+      // a process lane that was minting nothing loses nothing.
+      expect(pes).toHaveLength(minting ? 1 : 2);
+    }
+  });
+
+  it('a file read from its end mints new untimed records; RED: only the bytes that predate the lane need their own time', async () => {
+    const file = path.join(root, 'projects', 'p', 'tip.jsonl');
+    const raw = (id: string, call: string): string => JSON.stringify({ id, type: 'message', role: 'assistant', model: 'm', content: [{ type: 'tool_use', id: call, name: 'Bash', input: {} }] });
+    fs.writeFileSync(file, raw('msg_hist2', 'toolu_hist2') + '\n');
+    const past = (Date.now() - 3_600_000) / 1000; fs.utimesSync(file, past, past);
+    const born = Date.now(); while (Date.now() < born + 5) { /* the lane starts after the file */ }
+    clock = Date.now();
+    const p = await make();
+    clock += 10; await p.rescan(); // first sight: unchanged since before the lane, so read from its end
+    fs.appendFileSync(file, raw('msg_new_untimed', 'toolu_new_untimed') + '\n');
     clock += 10; await p.rescan(); clock += RESPONSE_SETTLE_MS; await p.rescan();
     const pes = p.drainPEs();
-    // RED: only the response written after it resumed; the one written while it stood down is not replayed.
     expect(pes).toHaveLength(1);
-    expect(pes[0].metadata?.turn_id).not.toBe(undefined);
+    expect(JSON.stringify(pes)).not.toContain('hist2');
   });
 
   it('RED: the store of a program set up on the OTel lane is left to that lane', async () => {

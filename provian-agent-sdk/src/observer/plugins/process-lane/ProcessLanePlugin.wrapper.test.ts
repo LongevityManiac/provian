@@ -91,12 +91,13 @@ class Timeline implements SnapshotReader {
   read(): ProcSnapshot { const s = this.snaps[Math.min(this.i, this.snaps.length - 1)]; this.i += 1; return s; }
 }
 
-async function run(tl: Timeline, opts: { otherLane?: boolean; launcherFile?: string; dir?: string; uid?: number | null } = {}) {
+async function run(tl: Timeline, opts: { otherLane?: boolean; launcherFile?: string; dir?: string; uid?: number | null; sessionLaneSinceMs?: number | null } = {}) {
   const h = opts.launcherFile ? { launcherFile: opts.launcherFile, dir: opts.dir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'pl-d590-')) } : home();
   const ledger = new FakeLedger();
   const plugin = new ProcessLanePlugin({
     reader: tl, ledger, identifyProgram: () => null, pollMs: 250, subtreeReader: null, platform: 'linux',
     otherLaneActive: () => opts.otherLane === true, launcherFile: h.launcherFile, stateDir: h.dir,
+    sessionLaneSinceMs: () => opts.sessionLaneSinceMs ?? null,
     uid: opts.uid === undefined ? 1000 : opts.uid,
     scanLight: () => new Map(FIXED.map((e) => [e.pid, { startKey: e.startKey, ppid: e.ppid, comm: e.comm ?? '' }])),
     readEntry: (pid) => FIXED.find((e) => e.pid === pid) ?? null,
@@ -185,6 +186,18 @@ describe('one lane per program: inert where the agent has another lane', () => {
     expect(inert.plugin.getState()).toBe('inert_other_lane');
     const b = new Timeline(); grokSession(b);
     expect((await run(b, { otherLane: false })).plugin.drainPEs()).toHaveLength(3);
+  });
+
+  it('mints no command started after the session-file lane took over; RED: the ones before it still mint', async () => {
+    const a = new Timeline(); grokSession(a);
+    const all = (await run(a)).plugin.drainPEs();
+    expect(all).toHaveLength(3);
+    const starts = all.map((pe) => pe.occurredAtMs as number).sort((x, y) => x - y);
+    // The lane's clock in the timeline's frame (the timeline's process times start near zero).
+    vi.setSystemTime(0);
+    const b = new Timeline(); grokSession(b);
+    const after = (await run(b, { sessionLaneSinceMs: starts[1] })).plugin.drainPEs();
+    expect(after.map((pe) => pe.occurredAtMs)).toEqual([starts[0]]);
   });
 
   it('seals nothing without a launcher record (unknown = block), and says so', async () => {
