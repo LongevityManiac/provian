@@ -91,12 +91,13 @@ class Timeline implements SnapshotReader {
   read(): ProcSnapshot { const s = this.snaps[Math.min(this.i, this.snaps.length - 1)]; this.i += 1; return s; }
 }
 
-async function run(tl: Timeline, opts: { otherLane?: boolean; launcherFile?: string; dir?: string; uid?: number | null } = {}) {
+async function run(tl: Timeline, opts: { otherLane?: boolean; launcherFile?: string; dir?: string; uid?: number | null; laneClaim?: () => boolean } = {}) {
   const h = opts.launcherFile ? { launcherFile: opts.launcherFile, dir: opts.dir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'pl-d590-')) } : home();
   const ledger = new FakeLedger();
   const plugin = new ProcessLanePlugin({
     reader: tl, ledger, identifyProgram: () => null, pollMs: 250, subtreeReader: null, platform: 'linux',
     otherLaneActive: () => opts.otherLane === true, launcherFile: h.launcherFile, stateDir: h.dir,
+    ...(opts.laneClaim ? { laneClaim: opts.laneClaim } : {}),
     uid: opts.uid === undefined ? 1000 : opts.uid,
     scanLight: () => new Map(FIXED.map((e) => [e.pid, { startKey: e.startKey, ppid: e.ppid, comm: e.comm ?? '' }])),
     readEntry: (pid) => FIXED.find((e) => e.pid === pid) ?? null,
@@ -185,6 +186,15 @@ describe('one lane per program: inert where the agent has another lane', () => {
     expect(inert.plugin.getState()).toBe('inert_other_lane');
     const b = new Timeline(); grokSession(b);
     expect((await run(b, { otherLane: false })).plugin.drainPEs()).toHaveLength(3);
+  });
+
+  it('mints nothing on a machine whose session files hold the lane claim (RED: the same timeline mints three when the claim is this lane\'s)', async () => {
+    const a = new Timeline(); grokSession(a);
+    expect((await run(a, { laneClaim: () => false })).plugin.drainPEs()).toHaveLength(0);
+    const b = new Timeline(); grokSession(b);
+    let asked = 0;
+    expect((await run(b, { laneClaim: () => { asked++; return true; } })).plugin.drainPEs()).toHaveLength(3);
+    expect(asked).toBeGreaterThan(0);
   });
 
   it('seals nothing without a launcher record (unknown = block), and says so', async () => {

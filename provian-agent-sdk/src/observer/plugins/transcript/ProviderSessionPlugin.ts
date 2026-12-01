@@ -8,8 +8,8 @@
  * provider-format reader (`provider-formats.ts`) recognizes; every other line is ignored. A store a
  * program already DESCRIBED for the transcript lane is left to that lane, and so is the store of a
  * program set up on the OTel or proxy lane: one program, one lane. An agent whose lane was set up as
- * the process lane (a recorded template launcher, on a platform that lane reads, with no program on
- * another lane) keeps it: there this lane stands down (`processLaneOwnsMachine`).
+ * the process lane keeps it: on an agent's machine the first of the two lanes to mint claims the
+ * machine (`agent-lane-claim.ts`) and the other never mints there.
  *
  * What it mints: one `agent_tool_orchestration` PE per model response that calls a tool — the lane
  * groups a response a store saved block by block (one response id) or item by item (consecutive
@@ -40,6 +40,7 @@ import { sharedTurnLedger, ledgerBeside, responseClaimKeys, type TurnLedger } fr
 import { turnLineageMarkers } from '../../turn-lineage';
 import type { ObservedToolCall } from '../model-proxy/parse';
 import { readLauncherRecord } from '../process-lane/launcher';
+import type { AgentLane } from '../../agent-lane-claim';
 
 export const PROVIDER_SESSION_LANE_TOOL = 'provian:transcript';
 export const PROVIDER_SESSION_POLL_MS = 5_000;
@@ -68,8 +69,6 @@ interface Pending {
   start: number; end: number; startOrdinal: number;
   calls: ObservedToolCall[]; model: string | null; input: number | null; output: number | null; cwd: string | null;
   lastByteAt: number;
-  /** Some record of this response carried its own time. */
-  timed: boolean;
 }
 interface State {
   watermark: number; files: Record<string, FileState>; pending: Record<string, PluginPE>;
@@ -105,11 +104,6 @@ export function processLaneOwnsMachine(input: { launcherMode: 'template' | 'dire
 
 /** The same decision read from this machine's files, exactly as the process lane reads them: a registry
  *  that cannot be read counts as no program on another lane (the process lane then stays active too). */
-/** When the launcher record was written (the moment the process lane took the agent), or null. */
-export function launcherRecordedAtMs(launcherFile: string): number | null {
-  try { return fs.statSync(launcherFile).mtimeMs; } catch { return null; }
-}
-
 export function processLaneOwnsFromDisk(input: { launcherFile: string; registry: { programs(): readonly unknown[] }; platform: NodeJS.Platform }): boolean {
   let programsOnOtherLanes = 0;
   try { programsOnOtherLanes = input.registry.programs().length; } catch { programsOnOtherLanes = 0; }
@@ -154,26 +148,20 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   private recordsRead = 0; private responsesSeen = 0; private emitted = 0; private skippedClaimed = 0;
   private lastCapture: number | null = null;
 
+  /** On an agent's machine: the claim that makes this lane or the process lane the one that mints. */
+  private readonly agentLane: { claim(): boolean; held(): AgentLane | 'unreadable' | null } | null;
   private readonly standDown: () => boolean;
-  /** When the process lane took this agent (its launcher record's time): a response ending at or after
-   *  it is that lane's, even in the pass that stands this lane down. */
-  private readonly standDownSinceMs: () => number | null;
-  /** Set only for the pass that stands this lane down: a response ending at or after it is not minted here. */
-  private passCeilingMs: number | null = null;
-  /** Store sizes when the process lane was seen taking the agent (until the stand-down pass ends). */
-  private takeoverSizes: Map<string, number> | null = null;
-  /** This run has read session files (so a stand-down now first finishes what it read). */
-  private readingThisRun = false;
 
-  constructor(options: { home?: string; roots?: () => string[]; statePath?: string; now?: () => number; registry?: ProgramWitnessRegistry; ledger?: () => TurnLedger; standDown?: () => boolean; standDownSinceMs?: () => number | null } = {}) {
+  constructor(options: { home?: string; roots?: () => string[]; statePath?: string; now?: () => number; registry?: ProgramWitnessRegistry; ledger?: () => TurnLedger; agentLane?: { claim(): boolean; held(): AgentLane | 'unreadable' | null } } = {}) {
     const home = options.home ?? os.homedir();
     this.statePath = options.statePath ?? path.join(home, '.provian', 'provider-session-state.json');
     this.now = options.now ?? Date.now;
     this.roots = options.roots ?? (() => defaultSessionRoots(home));
     this.registry = options.registry ?? new ProgramWitnessRegistry(programWitnessPath(home));
     this.ledger = options.ledger ?? (options.statePath || options.home ? ledgerBeside(this.statePath) : sharedTurnLedger);
-    this.standDown = options.standDown ?? (() => false);
-    this.standDownSinceMs = options.standDownSinceMs ?? (() => null);
+    this.agentLane = options.agentLane ?? null;
+    // The process lane holds this agent's machine (or its claim cannot be read): read nothing.
+    this.standDown = () => { const held = this.agentLane?.held() ?? null; return held === 'process' || held === 'unreadable'; };
     let loaded: State | null = null;
     try { loaded = JSON.parse(fs.readFileSync(this.statePath, 'utf8')) as State; } catch { /* first run */ }
     this.state = loaded && typeof loaded.watermark === 'number' ? loaded : { watermark: this.now(), files: {}, pending: {} };
@@ -186,12 +174,8 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   async finalize(): Promise<void> { this.save(); }
   setDeviceRegisteredAtMs(ms: number | null): void { this.deviceRegisteredAtMs = ms; }
   tick(_session: SessionState | null): PluginContribution | null {
-    // A lane change (the process lane taking or letting go of this agent) is acted on at once. The
-    // moment the process lane is seen taking the agent, every known store's size is noted (even while a
-    // pass is running): an untimed response is placed by whether it starts before that size.
-    const down = this.standDown();
-    if (down && !this.state.stoodDown && this.takeoverSizes === null) this.takeoverSizes = this.noteSizes();
-    const changed = !this.polling && down !== (this.state.stoodDown ?? false);
+    // A lane change (the process lane claiming this agent's machine) is acted on at once.
+    const changed = !this.polling && this.standDown() !== (this.state.stoodDown ?? false);
     if (!this.polling && (changed || this.now() - this.lastPoll >= PROVIDER_SESSION_POLL_MS)) void this.rescan();
     return null;
   }
@@ -263,23 +247,17 @@ export class ProviderSessionPlugin implements ObserverPlugin {
 
   private async poll(): Promise<void> {
     this.lastPoll = this.now();
-    this.passCeilingMs = null;
     const down = this.standDown();
-    if (down && this.state.stoodDown) return;
-    if (down && !this.readingThisRun) {
-      // Standing down from the start of a run: nothing was being read here, so nothing is read now (the
-      // process lane witnesses commands from its own start).
-      this.open.clear(); this.readPos.clear(); this.stamps.clear(); this.state.files = {}; this.files = [];
-      this.state.stoodDown = true; this.save();
+    if (down) {
+      // The process lane holds this agent's machine: nothing here mints, so nothing is read.
+      if (!this.state.stoodDown) {
+        this.open.clear(); this.readPos.clear(); this.stamps.clear(); this.state.files = {}; this.files = [];
+        this.state.stoodDown = true; this.save();
+      }
       return;
     }
-    // The pass that stands this lane down mints only responses that ended before the process lane took
-    // the agent (that lane mints the commands of every later one).
-    // It walks the stores again first, so a session file started since the last walk is read too.
-    if (down) { this.passCeilingMs = this.standDownSinceMs() ?? this.now(); this.lastDiscovery = -Infinity; this.takeoverSizes ??= this.noteSizes(); }
-    if (!down && this.state.stoodDown) {
-      // The process lane let go (it is inert within a second of the change; this is seen within one
-      // tick): read what is written from now on, nothing from before.
+    if (this.state.stoodDown) {
+      // The claim was cleared by hand: read what is written from now on, nothing from before.
       this.state.stoodDown = false;
       this.state.files = {}; this.state.watermark = this.now(); this.files = []; this.lastDiscovery = -Infinity;
     }
@@ -293,7 +271,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       let real = file; try { real = fs.realpathSync(file); } catch { /* vanished */ }
       if (otherLane.some(n => n === label || n.startsWith(label + '-') || n.split('-')[0] === label)
         || described.some(r => real === r || real.startsWith(r + path.sep))) { this.leaveToOtherLane(file, roots); continue; }
-      // One file the lane cannot read never stops the pass (nor a stand-down that needs it to finish).
+      // One file the lane cannot read never stops the pass.
       try { await this.readFile(file, roots); } catch (err) {
         this.observer?.log('debug', 'capture.provider_sessions_file_unreadable', { error: err instanceof Error ? err.message : String(err) });
       }
@@ -301,37 +279,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     }
     // Responses whose file has been quiet long enough are complete.
     for (const [source, p] of [...this.open]) if (this.now() - p.lastByteAt >= RESPONSE_SETTLE_MS) this.close(source);
-    this.readingThisRun = !down;
-    if (down) {
-      // The process lane becomes this agent's lane (it witnesses commands first seen from now on): this
-      // last pass read everything written so far; every response still open is complete as read, then
-      // this lane reads nothing more.
-      for (const source of [...this.open.keys()]) this.close(source);
-      this.open.clear(); this.readPos.clear(); this.stamps.clear(); this.state.files = {}; this.files = [];
-      this.state.stoodDown = true;
-    }
-    this.passCeilingMs = null;
-    if (down) this.takeoverSizes = null;
     this.save();
-  }
-
-  /** Each known store's size now (the stand-down pass places untimed responses against it). */
-  private noteSizes(): Map<string, number> {
-    const sizes = new Map<string, number>();
-    for (const file of this.files) { try { sizes.set(hash(file), fs.statSync(file).size); } catch { /* vanished */ } }
-    return sizes;
-  }
-
-  /**
-   * In the pass that stands this lane down: did this response end before the process lane took the
-   * agent? A timed response by its own time; an untimed one by whether it starts before its store's
-   * size when the takeover was seen. An untimed response in a store not known then cannot be placed,
-   * so it is left to the process lane (never minted twice).
-   */
-  private beforeTakeover(source: string, p: Pending, ceilingMs: number): boolean {
-    if (p.timed) return p.end < ceilingMs;
-    const size = this.takeoverSizes?.get(source);
-    return size !== undefined && p.startOrdinal < size;
   }
 
   /** Another lane witnesses this store: drop what is open and keep the cursor at its end, so nothing
@@ -454,7 +402,6 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       cur.calls.push(c);
     }
     cur.end = Math.max(cur.end, at);
-    if (own !== null) cur.timed = true;
     cur.model = r.model ?? cur.model ?? ctx.model;
     cur.cwd = cur.cwd ?? ctx.cwd;
     // A store that saves each block of a response repeats its usage; the latest is the response's own.
@@ -466,7 +413,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   private openResponse(source: string, fsState: FileState, r: RecognizedResponse, at: number, startOrdinal: number, replay: boolean): Pending {
     const p: Pending = {
       key: '', format: r.format, provider: r.provider, responseId: r.responseId, label: fsState.label,
-      start: at, end: at, startOrdinal, calls: [], model: null, input: null, output: null, cwd: null, lastByteAt: this.now(), timed: false,
+      start: at, end: at, startOrdinal, calls: [], model: null, input: null, output: null, cwd: null, lastByteAt: this.now(),
     };
     // A rewritten file's responses with no id cannot be told from the ones already read: skip them.
     p.key = r.responseId ? `rs:${r.provider}:${r.responseId}` : replay ? '' : `sf:${source}:${startOrdinal}`;
@@ -481,10 +428,8 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     if (!p || !p.calls.length || !p.key) return;
     const floor = Math.max(this.state.watermark, this.deviceRegisteredAtMs ?? 0);
     if (p.end < floor) return;
-    // Once the takeover is seen, every pass (the stand-down pass, or one already running) leaves the
-    // process lane what is its own.
-    const ceiling = this.passCeilingMs ?? (this.takeoverSizes !== null ? this.standDownSinceMs() ?? this.now() : null);
-    if (ceiling !== null && !this.beforeTakeover(source, p, ceiling)) return;
+    // On an agent's machine only the lane holding the claim mints (the first to mint takes it).
+    if (this.agentLane && !this.agentLane.claim()) return;
     if (p.start < floor) p.start = p.end;
     const callIds = p.calls.map(c => c.id).filter((id): id is string => !!id);
     const claimKeys = responseClaimKeys(p.provider, p.responseId, callIds);

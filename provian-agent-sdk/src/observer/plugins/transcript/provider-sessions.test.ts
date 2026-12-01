@@ -3,8 +3,9 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { readProviderRecord } from './provider-formats';
-import { ProviderSessionPlugin, RESPONSE_SETTLE_MS, PROVIDER_SESSION_DISCOVERY_MS, processLaneOwnsMachine, processLaneOwnsFromDisk } from './ProviderSessionPlugin';
+import { ProviderSessionPlugin, RESPONSE_SETTLE_MS, processLaneOwnsMachine, processLaneOwnsFromDisk } from './ProviderSessionPlugin';
 import { TurnLedger, responseClaimKeys } from '../../turn-ledger';
+import { claimAgentLane, readAgentLane } from '../../agent-lane-claim';
 import { setOriginPrivacySecret } from '../../origin-privacy';
 import { commitLineage, turnLineageMarkers } from '../../turn-lineage';
 import { chatCoveredByTurns } from '../llm-session/LLMSessionPlugin';
@@ -162,21 +163,6 @@ describe('ProviderSessionPlugin — any session store, once', () => {
     expect(JSON.stringify(pes)).not.toContain('toolu_hist');
   });
 
-  it('stands down where the process lane is the agent\'s lane, and resumes without replaying what it skipped', async () => {
-    let down = true;
-    const p = new ProviderSessionPlugin({ roots: () => [root], statePath, now, standDown: () => down, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) });
-    await p.init(fakeObserver());
-    const file = path.join(root, 'projects', 'p', 'sd.jsonl');
-    fs.writeFileSync(file, assistant('msg_sd', clock + 1, [{ type: 'tool_use', id: 'toolu_sd', name: 'Bash', input: {} }]) + '\n');
-    clock += 10; await p.rescan(); clock += RESPONSE_SETTLE_MS; await p.rescan();
-    expect(p.drainPEs()).toHaveLength(0);
-    down = false; clock += 1_000; await p.rescan();
-    fs.appendFileSync(file, assistant('msg_after', clock + 1, [{ type: 'tool_use', id: 'toolu_after', name: 'Bash', input: {} }]) + '\n');
-    clock += 10; await p.rescan(); clock += RESPONSE_SETTLE_MS; await p.rescan();
-    // RED: only the response written after it resumed; the one written while it stood down is not replayed.
-    expect(p.drainPEs()).toHaveLength(1);
-  });
-
   it('RED: history a file held at first sight never mints, even when the file is later rewritten', async () => {
     const file = path.join(root, 'projects', 'p', 'rw.jsonl');
     const raw = (id: string, call: string): string => JSON.stringify({ id, type: 'message', role: 'assistant', model: 'm', content: [{ type: 'tool_use', id: call, name: 'Bash', input: {} }] });
@@ -195,149 +181,67 @@ describe('ProviderSessionPlugin — any session store, once', () => {
     expect(JSON.stringify(pes)).not.toContain('old');
   });
 
-  it('RED: the response that hands the agent to the process lane is minted as the lane stands down, and a restart replays nothing', async () => {
-    let down = false;
-    const opts = { roots: () => [root], statePath, now, standDown: () => down, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) };
-    const p = new ProviderSessionPlugin(opts); await p.init(fakeObserver());
-    const file = path.join(root, 'projects', 'p', 'setup.jsonl');
-    fs.writeFileSync(file, assistant('msg_setup', clock + 1, [{ type: 'tool_use', id: 'toolu_setup', name: 'Bash', input: {} }]) + '\n');
-    clock += 10; await p.rescan(); // read, still open (inside its settle window)
-    down = true; clock += 1_000; await p.rescan();
-    const setup = p.drainPEs();
-    expect(setup).toHaveLength(1); // closed as read when the lane stood down
-    for (const pe of setup) p.onCommitted(pe, 'submitted');
-    // While the process lane owns the machine, a restart reads nothing.
-    fs.appendFileSync(file, assistant('msg_owned', clock + 1, [{ type: 'tool_use', id: 'toolu_owned', name: 'Bash', input: {} }]) + '\n');
-    const q = new ProviderSessionPlugin(opts); await q.init(fakeObserver()); await q.start();
-    clock += 10; await q.rescan(); clock += RESPONSE_SETTLE_MS; await q.rescan();
+  const laneClaim = (file: string) => ({ claim: () => claimAgentLane('session_files', file), held: () => readAgentLane(file) });
+
+  it('on an agent\'s machine the first lane to mint claims it; RED: once the process lane holds it, nothing here mints or is read', async () => {
+    const claimFile = path.join(dir, '.provian', 'agent-lane.json');
+    const p = new ProviderSessionPlugin({ roots: () => [root], statePath, now, agentLane: laneClaim(claimFile), registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) });
+    await p.init(fakeObserver());
+    const file = path.join(root, 'projects', 'p', 'claim.jsonl');
+    fs.writeFileSync(file, assistant('msg_c1', clock + 1, [{ type: 'tool_use', id: 'toolu_c1', name: 'Bash', input: {} }]) + '\n');
+    clock += 10; await p.rescan(); clock += RESPONSE_SETTLE_MS; await p.rescan();
+    expect(p.drainPEs()).toHaveLength(1);
+    expect(readAgentLane(claimFile)).toBe('session_files');
+    expect(claimAgentLane('process', claimFile)).toBe(false); // the process lane never mints here now
+    // A machine the process lane claimed first: this lane mints nothing, even a response already open.
+    const claim2 = path.join(dir, '.provian', 'agent-lane-2.json');
+    const q = new ProviderSessionPlugin({ roots: () => [root], statePath: statePath + '.q', now, agentLane: laneClaim(claim2), registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) });
+    await q.init(fakeObserver());
+    const file2 = path.join(root, 'projects', 'p', 'claim2.jsonl');
+    fs.writeFileSync(file2, assistant('msg_c2', clock + 1, [{ type: 'tool_use', id: 'toolu_c2', name: 'Bash', input: {} }]) + '\n');
+    clock += 10; await q.rescan(); // open
+    expect(claimAgentLane('process', claim2)).toBe(true);
+    clock += RESPONSE_SETTLE_MS; await q.rescan(); await q.rescan();
+    fs.appendFileSync(file2, assistant('msg_c3', clock + 1, [{ type: 'tool_use', id: 'toolu_c3', name: 'Bash', input: {} }]) + '\n');
+    clock += RESPONSE_SETTLE_MS; await q.rescan();
     expect(q.drainPEs()).toHaveLength(0);
-    // Let go: only what is written from then on.
-    down = false; clock += 1_000; await q.rescan();
-    fs.appendFileSync(file, assistant('msg_back', clock + 1, [{ type: 'tool_use', id: 'toolu_back', name: 'Bash', input: {} }]) + '\n');
-    clock += 10; await q.rescan(); clock += RESPONSE_SETTLE_MS; await q.rescan();
-    const back = q.drainPEs();
-    expect(back).toHaveLength(1);
-    expect(JSON.stringify(back)).not.toContain('owned');
+    expect(JSON.parse(fs.readFileSync(statePath + '.q', 'utf8')).stoodDown).toBe(true);
   });
 
-  it('RED: a file the lane cannot open never keeps it from standing down', async () => {
-    let down = false;
-    const p = new ProviderSessionPlugin({ roots: () => [root], statePath, now, standDown: () => down, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) });
-    await p.init(fakeObserver());
+  it('RED: a claim the process lane takes is acted on at the next tick, and a cleared claim resumes from then without replay', async () => {
+    const claimFile = path.join(dir, '.provian', 'agent-lane.json');
+    const opts = { roots: () => [root], statePath, now, agentLane: laneClaim(claimFile), registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) };
+    const p = new ProviderSessionPlugin(opts); await p.init(fakeObserver());
+    await p.rescan();
+    expect(claimAgentLane('process', claimFile)).toBe(true);
+    clock += 1_000; p.tick(null); await p.stop();
+    expect(JSON.parse(fs.readFileSync(statePath, 'utf8')).stoodDown).toBe(true);
+    const file = path.join(root, 'projects', 'p', 'owned3.jsonl');
+    fs.writeFileSync(file, assistant('msg_owned3', clock + 1, [{ type: 'tool_use', id: 'toolu_owned3', name: 'Bash', input: {} }]) + '\n');
+    // Restarted while the process lane holds the machine: nothing read.
+    const q = new ProviderSessionPlugin(opts); await q.init(fakeObserver()); await q.start();
+    clock += RESPONSE_SETTLE_MS; await q.rescan();
+    expect(q.drainPEs()).toHaveLength(0);
+    // The claim is cleared by hand: only what is written from then on.
+    fs.unlinkSync(claimFile); clock = Date.now() + 10_000; await q.rescan();
+    fs.appendFileSync(file, assistant('msg_after3', clock + 1, [{ type: 'tool_use', id: 'toolu_after3', name: 'Bash', input: {} }]) + '\n');
+    clock += 10; await q.rescan(); clock += RESPONSE_SETTLE_MS; await q.rescan();
+    const pes = q.drainPEs();
+    expect(pes).toHaveLength(1);
+    expect(JSON.stringify(pes)).not.toContain('owned3');
+  });
+
+  it('RED: a file the lane cannot open never stops the pass', async () => {
+    const p = await make();
     const locked = path.join(root, 'projects', 'p', 'locked.jsonl');
     fs.writeFileSync(locked, assistant('msg_locked', clock + 1, [{ type: 'tool_use', id: 'toolu_locked', name: 'Bash', input: {} }]) + '\n');
     fs.chmodSync(locked, 0o000);
     const readable = path.join(root, 'projects', 'p', 'readable.jsonl');
     fs.writeFileSync(readable, assistant('msg_readable', clock + 2, [{ type: 'tool_use', id: 'toolu_readable', name: 'Bash', input: {} }]) + '\n');
     try {
-      clock += 10; await p.rescan(); // the readable response is open (inside its settle window)
-      down = true; clock += 1_000; await p.rescan();
-      // The stand-down pass finished past the locked file: it closed the readable response and stood down.
-      expect(p.drainPEs().map(pe => pe.metadata?.tool_count)).toEqual([1]);
-      expect(JSON.parse(fs.readFileSync(statePath, 'utf8')).stoodDown).toBe(true);
+      clock += 10; await p.rescan(); clock += RESPONSE_SETTLE_MS; await p.rescan();
+      expect(p.drainPEs()).toHaveLength(1);
     } finally { fs.chmodSync(locked, 0o600); }
-  });
-
-  it('RED: the stand-down pass leaves a response that ended after the process lane took the agent to that lane', async () => {
-    let down = false; let since: number | null = null;
-    const p = new ProviderSessionPlugin({ roots: () => [root], statePath, now, standDown: () => down, standDownSinceMs: () => since, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) });
-    await p.init(fakeObserver());
-    const file = path.join(root, 'projects', 'p', 'ceil.jsonl');
-    fs.writeFileSync(file, assistant('msg_r1', clock + 1, [{ type: 'tool_use', id: 'toolu_r1', name: 'Bash', input: {} }]) + '\n');
-    clock += 10; await p.rescan();
-    fs.appendFileSync(file, assistant('msg_r2', clock + 100, [{ type: 'tool_use', id: 'toolu_r2', name: 'Bash', input: {} }]) + '\n');
-    since = clock + 50; down = true; clock += 1_000; await p.rescan();
-    const pes = p.drainPEs();
-    expect(pes).toHaveLength(1);
-    expect(pes[0].occurredAtMs).toBeLessThan(since);
-  });
-
-  it('a store first found at the takeover: a timed response before it is minted; RED: an untimed one is left to the process lane', async () => {
-    let down = false;
-    const p = new ProviderSessionPlugin({ roots: () => [root], statePath, now, standDown: () => down, standDownSinceMs: () => clock + 2_000, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) });
-    await p.init(fakeObserver());
-    await p.rescan();
-    const timed = path.join(root, 'projects', 'p', 'new-timed.jsonl');
-    fs.writeFileSync(timed, assistant('msg_setup_t', clock + 1, [{ type: 'tool_use', id: 'toolu_setup_t', name: 'Bash', input: {} }]) + '\n');
-    const untimed = path.join(root, 'projects', 'p', 'new-untimed.jsonl');
-    fs.writeFileSync(untimed, JSON.stringify({ id: 'msg_setup_u', type: 'message', role: 'assistant', model: 'm', content: [{ type: 'tool_use', id: 'toolu_setup_u', name: 'Bash', input: {} }] }) + '\n');
-    down = true; clock += 3_000; await p.rescan();
-    const pes = p.drainPEs();
-    expect(pes).toHaveLength(1);
-    expect(pes[0].description).toContain('1 tool call');
-    expect(pes[0].occurredAtMs).toBeLessThan(clock);
-  });
-
-  it('RED: a pass already running when the takeover is seen leaves the process lane a response written after it', async () => {
-    let down = false;
-    const p = new ProviderSessionPlugin({ roots: () => [root], statePath, now, standDown: () => down, standDownSinceMs: () => Date.now() + 60_000, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) });
-    await p.init(fakeObserver());
-    const file = path.join(root, 'projects', 'p', 'inflight.jsonl');
-    fs.writeFileSync(file, JSON.stringify({ role: 'assistant', tool_calls: [{ id: 'call_pre', type: 'function', function: { name: 'sh', arguments: '{}' } }] }) + '\n');
-    clock += 10; await p.rescan();
-    expect(p.drainPEs()).toHaveLength(1); // a whole id-less response is complete as read
-    clock += PROVIDER_SESSION_DISCOVERY_MS; // the next pass walks the stores first (it reads after the walk)
-    const running = p.rescan();           // a normal pass starts
-    down = true; p.tick(null);            // the takeover is seen during it
-    fs.appendFileSync(file, JSON.stringify({ role: 'assistant', tool_calls: [{ id: 'call_post', type: 'function', function: { name: 'sh', arguments: '{}' } }] }) + '\n');
-    await running; await p.rescan();
-    expect(p.drainPEs()).toHaveLength(0);
-  });
-
-  it('RED: in a known store, an untimed response is the process lane\'s when it starts past the size noted at the takeover', async () => {
-    let down = false;
-    const p = new ProviderSessionPlugin({ roots: () => [root], statePath, now, standDown: () => down, standDownSinceMs: () => clock - 1, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) });
-    await p.init(fakeObserver());
-    const file = path.join(root, 'projects', 'p', 'snap.jsonl');
-    const raw = (id: string, call: string): string => JSON.stringify({ id, type: 'message', role: 'assistant', model: 'm', content: [{ type: 'tool_use', id: call, name: 'Bash', input: {} }] });
-    fs.writeFileSync(file, raw('msg_pre', 'toolu_pre') + '\n');
-    clock += 10; await p.rescan(); // known store; msg_pre open
-    down = true; p.tick(null); await p.stop(); // the takeover is seen: sizes noted, stand-down pass runs
-    expect(p.drainPEs().map(pe => pe.description)).toHaveLength(1);
-    // Control: a store whose untimed response was appended after the sizes were noted keeps it out.
-    // (The takeover time is far ahead, so only the noted size can keep a later response out.)
-    const q = new ProviderSessionPlugin({ roots: () => [root], statePath: statePath + '.q', now, standDown: () => down, standDownSinceMs: () => Date.now() + 60_000, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) });
-    down = false; await q.init(fakeObserver());
-    const file2 = path.join(root, 'projects', 'p', 'snap2.jsonl');
-    fs.writeFileSync(file2, raw('msg_pre2', 'toolu_pre2') + '\n');
-    clock += 10; await q.rescan(); clock += RESPONSE_SETTLE_MS; await q.rescan();
-    expect(q.drainPEs()).toHaveLength(1); // minted while reading
-    clock += 10;
-    const running = q.rescan();           // a normal pass is under way
-    down = true; q.tick(null);            // the takeover is seen during it: sizes noted, no new pass yet
-    fs.appendFileSync(file2, raw('msg_post', 'toolu_post') + '\n'); // written after the takeover
-    await running; await q.rescan();      // the stand-down pass reads it
-    expect(q.drainPEs()).toHaveLength(0);
-  });
-
-  it('RED: a lane change is acted on at the next tick, not the next 5 s poll', async () => {
-    let down = false;
-    const p = new ProviderSessionPlugin({ roots: () => [root], statePath, now, standDown: () => down, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) });
-    await p.init(fakeObserver());
-    await p.rescan();
-    down = true; clock += 1_000; // well inside the poll interval
-    p.tick(null);
-    await p.stop(); // waits for the pass the tick started (if any), starts none
-    expect(JSON.parse(fs.readFileSync(statePath, 'utf8')).stoodDown).toBe(true);
-  });
-
-  it('RED: control handed back while the daemon was stopped resumes from then, never replaying what the process lane owned', async () => {
-    let down = false;
-    const opts = { roots: () => [root], statePath, now, standDown: () => down, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) };
-    const p = new ProviderSessionPlugin(opts); await p.init(fakeObserver());
-    await p.rescan();
-    down = true; clock += 1_000; await p.rescan(); // stood down mid-run
-    const owned = path.join(root, 'projects', 'p', 'owned.jsonl');
-    fs.writeFileSync(owned, assistant('msg_owned2', clock + 1, [{ type: 'tool_use', id: 'toolu_owned2', name: 'Bash', input: {} }]) + '\n');
-    await p.stop();
-    // Restarted after the process lane let go: the store written while it owned the agent is not replayed.
-    down = false; clock = Date.now() + 10_000;
-    const q = new ProviderSessionPlugin(opts); await q.init(fakeObserver()); await q.start();
-    clock += 10; await q.rescan(); clock += RESPONSE_SETTLE_MS; await q.rescan();
-    expect(q.drainPEs()).toHaveLength(0);
-    fs.appendFileSync(owned, assistant('msg_after2', clock + 1, [{ type: 'tool_use', id: 'toolu_after2', name: 'Bash', input: {} }]) + '\n');
-    clock += 10; await q.rescan(); clock += RESPONSE_SETTLE_MS; await q.rescan();
-    expect(q.drainPEs()).toHaveLength(1);
   });
 
   it('RED: what was read before a rewrite counts only by its own time, even once its claims have aged out', async () => {

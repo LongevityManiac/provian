@@ -194,6 +194,9 @@ export interface ProcessLaneOptions {
   readonly identifyProgram?: (entry: { pid: number; args: string; argv?: readonly string[]; exe?: string }) => string | null;
   /** True when this agent has another lane (then this lane is inert). Default: the registry holds a program. */
   readonly otherLaneActive?: () => boolean;
+  /** On an agent's machine: claim it for this lane before a command mints (false: the session files hold
+   *  it, and the command is not minted here). Default: always this lane's. */
+  readonly laneClaim?: () => boolean;
   /** The launcher record file (tests). */
   readonly launcherFile?: string;
   /** Where the action file and lane state are written (tests); default `~/.provian`. */
@@ -1132,6 +1135,7 @@ export class ProcessLanePlugin implements ObserverPlugin {
     for (const act of this.tracker.drainSealed()) {
       // Sealed while another lane became active : the act is that lane's program's, never this one's.
       if (this.inert) continue;
+      if (this.opts.laneClaim && !this.opts.laneClaim()) continue;
       this.inFlight.set(act.turnId, { act, attempts: 0 });
       this.queue.push(this.toPE(act));
       this.observer.log('info', 'process lane sealed command act', {
