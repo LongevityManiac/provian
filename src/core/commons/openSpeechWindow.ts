@@ -14,13 +14,12 @@ import {
 import RelayAPIService, { PresentationRefusedError } from '../../services/RelayAPIService';
 import { noteTalkingPassUsed } from './talkingPassBus';
 import { PRESENTATION_FLOOR_PVT } from './speechGate';
+import { talkingPassPriceOf } from '../presentation/presentationFloor';
 import { ActionWallet } from '../security/ActionWallet';
 
 /** The talking-pass price the relay answered with just now, or null when it could not be read. */
 export async function relaySpeechWindowPrice(): Promise<number | null> {
-    const floor = await RelayAPIService.getPresentationFloor();
-    const read = floor?.talking_pass ?? floor?.reputation ?? null;
-    return read === null ? null : Math.max(PRESENTATION_FLOOR_PVT, read);
+    return talkingPassPriceOf(await RelayAPIService.getPresentationFloor(), PRESENTATION_FLOOR_PVT);
 }
 
 /** The price a pass opens at: the relay's, or the built-in floor when the relay could not be read. */

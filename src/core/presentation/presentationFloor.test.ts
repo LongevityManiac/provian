@@ -4,7 +4,7 @@
  * so left every price on the app's mirrored default.
  */
 import { describe, it, expect } from 'vitest';
-import { parsePresentationFloor } from './presentationFloor';
+import { parsePresentationFloor, talkingPassPriceOf } from './presentationFloor';
 
 const RELAY_BODY = {
   floors: {
@@ -55,5 +55,23 @@ describe('parsePresentationFloor', () => {
 
   it('a malformed talking-pass entry leaves the tiers readable', () => {
     expect(parsePresentationFloor({ ...RELAY_BODY, talking_pass: { floor_pvt: '' } })).toEqual({ reputation: 15, pe_fact: 5 });
+  });
+});
+
+describe('talkingPassPriceOf — the price a pass opens at', () => {
+  it('is the relay\'s talking-pass floor, or its reputation floor when it names none', () => {
+    expect(talkingPassPriceOf({ reputation: 15, pe_fact: 5, talking_pass: 22 }, 15)).toBe(22);
+    expect(talkingPassPriceOf({ reputation: 18, pe_fact: 5 }, 15)).toBe(18);
+    expect(talkingPassPriceOf(parsePresentationFloor(RELAY_BODY), 15)).toBe(15);
+  });
+
+  it('is never below the lowest floor the relay accepts', () => {
+    expect(talkingPassPriceOf({ reputation: 15, pe_fact: 5, talking_pass: 3 }, 15)).toBe(15);
+  });
+
+  it('RED: no answer is no price, never the minimum passed off as the relay\'s price', () => {
+    expect(talkingPassPriceOf(null, 15)).toBeNull();
+    expect(talkingPassPriceOf(parsePresentationFloor({ error: 'unavailable' }), 15)).toBeNull();
+    expect(talkingPassPriceOf(parsePresentationFloor(null), 15)).toBeNull();
   });
 });

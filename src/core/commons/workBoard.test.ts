@@ -94,6 +94,18 @@ describe('deriveTitle', () => {
     const letter = 'ệ'.normalize('NFD');
     expect(deriveTitle(letter.repeat(60))).toBe(`${letter.repeat(26)}…`);
     expect(visibleCharacters(`a${letter}🇺🇸${family}👍🏽`)).toEqual(['a', letter, '🇺🇸', family, '👍🏽']);
+    // a keycap is a digit with a selector and an enclosing mark; a tag flag is a flag with its tag letters
+    const keycap = '1\ufe0f\u20e3';
+    const england = '🏴\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}';
+    expect(visibleCharacters(`${keycap}${england}x`)).toEqual([keycap, england, 'x']);
+    expect(deriveTitle(keycap.repeat(40))).toBe(`${keycap.repeat(26)}…`);
+    expect(deriveTitle(england.repeat(10))).toBe(`${england.repeat(5)}…`);
+    // a joiner that does not join stays with the letter before it; the next letter stands alone
+    expect(visibleCharacters('a\u200cb')).toEqual(['a\u200c', 'b']);
+    // one joined sequence longer than the whole limit is cut inside rather than sent as no headline
+    const runaway = deriveTitle(`a${'\u0301'.repeat(100)}`);
+    expect(runaway).toBe(`a${'\u0301'.repeat(78)}…`);
+    expect(runaway.length).toBe(MAX_DERIVED_TITLE);
     // nothing but punctuation: the headline is what was typed, never the cut mark alone
     expect(deriveTitle('.'.repeat(100))).toBe(`${'.'.repeat(79)}…`);
     expect(deriveTitle(`${'- '.repeat(60)}`)).not.toBe('…');
@@ -130,6 +142,8 @@ describe('deriveCapabilities — the want capability list nobody is asked for', 
     const persian = 'می\u200cخواهم کتاب\u200cها را ترجمه کنم';
     expect(deriveCapabilities(persian)).toEqual(['می\u200cخواهم', 'کتاب\u200cها', 'را', 'ترجمه', 'کنم']);
     expect(deriveCapabilities('ශ්\u200dරී ලංකා')).toEqual(['ශ්\u200dරී', 'ලංකා']);
+    // a joiner is not a letter: it never makes a short word long enough
+    expect(deriveCapabilities('a\u200cb x\u200d\u200dy')).toEqual([FALLBACK_CAPABILITY]);
     // a joiner left at the edge of a word is not part of it
     expect(deriveCapabilities('\u200dtranslate\u200c')).toEqual(['translate']);
   });

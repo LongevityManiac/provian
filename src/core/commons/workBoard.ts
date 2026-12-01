@@ -69,8 +69,9 @@ export function visibleCharacters(text: string): string[] {
   for (const char of Array.from(text)) {
     const codePoint = char.codePointAt(0) ?? 0;
     const last = out.length - 1;
+    // Marks include the emoji and text selectors; joiners, skin tones and tag letters are not marks.
     const attaches = /\p{M}/u.test(char)
-      || codePoint === 0x200c || codePoint === 0x200d || codePoint === 0xfe0e || codePoint === 0xfe0f
+      || codePoint === 0x200c || codePoint === 0x200d
       || (codePoint >= 0x1f3fb && codePoint <= 0x1f3ff) || (codePoint >= 0xe0020 && codePoint <= 0xe007f);
     const completesFlag = isRegionalIndicator(codePoint) && last >= 0
       && Array.from(out[last]).length === 1 && isRegionalIndicator(out[last].codePointAt(0) ?? 0);
@@ -387,14 +388,15 @@ export function myHiring(
 /** The most pages of the relay's want list one board load reads. */
 export const OPEN_WANT_PAGES = 5;
 
-type WantPageRead = (query: Record<string, string>) => Promise<{ wants: WantView[]; next_cursor?: string | null }>;
+export type WantPageRead = (query: Record<string, string>) => Promise<{ wants: WantView[]; next_cursor?: string | null }>;
 
 /**
- * Every open want the board shows. The relay pages its want list newest first across every status
+ * The open wants the board shows. The relay pages its want list newest first across every status
  * and drops the ones that are not open afterwards, so one page can hold few open wants, or none,
  * while older open ones wait on the next. This follows the relay's cursor to the end, up to
- * OPEN_WANT_PAGES pages. A page that fails fails the whole read: a short list never passes for the
- * whole one.
+ * OPEN_WANT_PAGES pages of its largest size: the board reaches the open wants among the newest
+ * wants that many pages hold, and none older. A page that fails fails the whole read: a list cut
+ * short by a failure never passes for the whole one.
  */
 export async function readOpenWants(readPage: WantPageRead, maxPages: number = OPEN_WANT_PAGES): Promise<WantView[]> {
   const wants: WantView[] = [];

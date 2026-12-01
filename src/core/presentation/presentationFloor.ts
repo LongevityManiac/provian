@@ -34,3 +34,14 @@ export function parsePresentationFloor(body: unknown): PresentationFloor | null 
     const pass = wholePvt(root.talking_pass);
     return { reputation, pe_fact: peFact, ...(pass !== null ? { talking_pass: pass } : {}) };
 }
+
+/**
+ * The price a talking pass opens at, from one floor answer: the relay's talking-pass floor (its
+ * reputation floor when it names no talking-pass floor), never below `minimum`, the lowest floor the
+ * relay accepts. Null when the relay gave no answer: the caller decides what to show then, and a
+ * price is never made up here.
+ */
+export function talkingPassPriceOf(floor: PresentationFloor | null, minimum: number): number | null {
+    if (floor === null) return null;
+    return Math.max(minimum, floor.talking_pass ?? floor.reputation);
+}

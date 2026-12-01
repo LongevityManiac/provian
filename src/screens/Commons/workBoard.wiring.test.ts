@@ -121,23 +121,26 @@ function hardcodedPrices(source: string): string[] {
 }
 
 describe('a read that failed is never shown as nothing', () => {
-  it('RED: the viewer\'s own jobs and offers each have a failed flag, and Mine shows it', () => {
-    expect(BOARD).toContain('setMyJobsFailed(myId !== null && !mine);');
-    expect(BOARD).toContain('setMyOffersFailed(myId !== null && !mineOffers);');
-    expect(BOARD).toContain("? hiringFailed || (filter === 'mine' && myJobsFailed)");
-    expect(BOARD).toContain(": filter === 'mine' ? myOffersFailed : offersFailed;");
-    // the empty state is reached only when nothing failed
+  // The rules themselves are run in workBoardState.test.ts; this pins that the board uses them.
+  it('the board keeps its lists through the tested state rules, and draws the failure they report', () => {
+    expect(BOARD).toContain('const loaded = await readBoard(BOARD_READERS, myId,');
+    expect(BOARD).toContain('setBoard((prev) => applyBoardLoad(prev, loaded, myId));');
+    expect(BOARD).toContain('const failed = boardFailed(board.failed, tab, filter);');
     expect(BOARD).toContain('{failed ? <LoadFailed onRetry={() => { void load(); }} /> : null}');
     expect(BOARD).toContain('{list.length === 0 && !failed ? (');
-    // every .catch on a list read returns null (a failure), never an empty list
-    const catches = [...BOARD.matchAll(/\.catch\(\((?:err)?\) => (?:\{[^}]*return ([^;]+);[^}]*\}|([^)]+))\)/g)].map((m) => (m[1] ?? m[2]).trim());
-    expect(catches.length).toBeGreaterThanOrEqual(6);
-    expect(new Set(catches)).toEqual(new Set(['null']));
+    // the empty state is drawn in exactly one place, behind that condition
+    expect([...BOARD.matchAll(/t\(emptyKey\)/g)].length).toBe(1);
+    // no list state is set anywhere but through applyBoardLoad
+    expect([...BOARD.matchAll(/\bsetBoard\(/g)].length).toBe(1);
+    expect(BOARD).not.toMatch(/\bset(Jobs|Wants|Offers|MyJobs|MyOffers|\w*Failed)\(/);
+    // and the screen catches no read itself: a catch there could turn a failure into an empty list
+    expect(BOARD.slice(BOARD.indexOf('const load = useCallback'), BOARD.indexOf('useFocusEffect('))).not.toContain('.catch(');
   });
 
-  it('the open requests are read to the end of the relay\'s pages, not one page', () => {
-    expect(BOARD).toContain('readOpenWants((query) => CommonsService.listWants(query))');
+  it('the open requests are read through the paged reader', () => {
+    expect(BOARD).toContain('wantPage: (query) => CommonsService.listWants(query),');
     expect(BOARD).not.toContain("listWants({ status: 'open' })");
+    expect(read('../../core/commons/workBoardState.ts')).toContain('readOpenWants(readers.wantPage)');
   });
 });
 
@@ -147,10 +150,10 @@ describe('the price on the Post button comes from the relay', () => {
     expect(POST).toContain("confirmCommonsWrite(t('work.post'), send, { shownPrice: pass.price })");
     expect(en.work).toMatchObject({ postPriced: 'Post · {{pvt}} PVT' });
     expect(PRICE).toContain('readPrice: () => Promise<number | null> = relaySpeechWindowPrice');
-    // the reader answers null when the relay did not answer: it never substitutes the built-in floor
-    expect(SPEECH).toContain('return read === null ? null : Math.max(PRESENTATION_FLOOR_PVT, read);');
+    // the reader answers null when the relay did not answer (run in openSpeechWindow.price.test.ts)
+    expect(SPEECH).toContain('return (await relaySpeechWindowPrice()) ?? PRESENTATION_FLOOR_PVT;');
     expect(SPEECH).toContain('RelayAPIService.getPresentationFloor()');
-    expect(SPEECH).toContain('floor?.talking_pass ?? floor?.reputation');
+    expect(SPEECH).toContain('return talkingPassPriceOf(await RelayAPIService.getPresentationFloor(), PRESENTATION_FLOOR_PVT);');
   });
 
   it('RED: no amount is written into the Post screen, the board, the cards or the price reader', () => {

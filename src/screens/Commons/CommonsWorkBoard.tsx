@@ -33,13 +33,14 @@ import { FeaturedBidSheet } from '../../components/commons/FeaturedBidSheet';
 import { LoadFailed } from '../../components/commons/LoadFailed';
 import useCommonsStore from '../../store/commonsStore';
 import * as CommonsService from '../../core/commons/CommonsService';
-import type { FeaturedSlot, HumanJob, MarketOffer, WantView } from '../../core/commons/CommonsService';
+import type { HumanJob, MarketOffer } from '../../core/commons/CommonsService';
 import { spendBurn } from '../../core/commons/burnForBenefit';
 import { FEATURED_BID_MIN_PVT } from '../../core/commons/featuredBid';
 import {
-  filterHiring, filterOffers, hiringRanks, mergeHiring, myHiring, readOpenWants,
+  filterHiring, filterOffers, hiringRanks, mergeHiring, myHiring,
   type HiringItem, type WorkFilter, type WorkTab,
 } from '../../core/commons/workBoard';
+import { applyBoardLoad, boardFailed, EMPTY_BOARD, readBoard, type BoardReaders, type BoardState } from '../../core/commons/workBoardState';
 import { errorDisplayCopy } from '../../i18n/displayCopy';
 import { FLOATING_TAB_BAR_CLEARANCE } from './tabs/layout';
 import { useJobApply } from './useJobApply';
@@ -63,6 +64,20 @@ const FILTERS: { key: Exclude<WorkFilter, null>; labelKey: string }[] = [
   { key: 'mine', labelKey: 'work.filterMine' },
 ];
 
+/**
+ * The board's relay reads. "Mine" is the caller's own jobs (posted and hired for) from the
+ * authenticated, server-scoped /jobs/mine and the caller's own offers, never a global browse filtered
+ * on the phone.
+ */
+const BOARD_READERS: BoardReaders = {
+  jobs: () => CommonsService.browseHumanJobs({ status: 'open', page_size: 50 }),
+  wantPage: (query) => CommonsService.listWants(query),
+  featuredWants: () => CommonsService.featuredWants(),
+  myJobs: () => CommonsService.getMyHumanJobs(),
+  offers: () => CommonsService.getMarketOffers({ limit: 50 }),
+  myOffers: (myId) => CommonsService.getMarketOffers({ poster_wallet_id: myId, limit: 50 }),
+};
+
 /** What a boost is being placed on. */
 type BoostTarget = { kind: 'job' | 'want'; id: string };
 
@@ -75,56 +90,15 @@ export default function CommonsWorkBoard({ navigation, route, embedded = false }
   const [tab, setTab] = useState<WorkTab>(route?.name === 'CommonsMarket' ? 'forHire' : 'hiring');
   const [filter, setFilter] = useState<WorkFilter>(null);
 
-  const [jobs, setJobs] = useState<HumanJob[] | null>(null);
-  const [wants, setWants] = useState<WantView[] | null>(null);
-  const [featuredJobs, setFeaturedJobs] = useState<FeaturedSlot[]>([]);
-  const [featuredWants, setFeaturedWants] = useState<FeaturedSlot[]>([]);
-  const [myJobs, setMyJobs] = useState<{ posted: HumanJob[]; assigned: HumanJob[] }>({ posted: [], assigned: [] });
-  const [hiringFailed, setHiringFailed] = useState(false);
-  const [myJobsFailed, setMyJobsFailed] = useState(false);
-  const [offers, setOffers] = useState<MarketOffer[] | null>(null);
-  const [myOffers, setMyOffers] = useState<MarketOffer[]>([]);
-  const [offersFailed, setOffersFailed] = useState(false);
-  const [myOffersFailed, setMyOffersFailed] = useState(false);
+  const [board, setBoard] = useState<BoardState>(EMPTY_BOARD);
+  const { jobs, wants, offers, featuredJobs, featuredWants, myJobs, myOffers } = board;
   const [refreshing, setRefreshing] = useState(false);
   const [boost, setBoost] = useState<BoostTarget | null>(null);
   const [boosting, setBoosting] = useState(false);
 
   const load = useCallback(async () => {
-    const [board, wantList, wantSlots, mine, open, mineOffers] = await Promise.all([
-      CommonsService.browseHumanJobs({ status: 'open', page_size: 50 }).catch((err) => {
-        console.log('[CommonsWorkBoard] jobs load error:', err);
-        return null;
-      }),
-      readOpenWants((query) => CommonsService.listWants(query)).catch((err) => {
-        console.log('[CommonsWorkBoard] wants load error:', err);
-        return null;
-      }),
-      CommonsService.featuredWants().catch(() => null),
-      // "Mine" is the caller's own jobs — posted and hired for — from the authenticated,
-      // server-scoped /jobs/mine, never a global browse filtered on the phone.
-      myId ? CommonsService.getMyHumanJobs().catch(() => null) : Promise.resolve(null),
-      CommonsService.getMarketOffers({ limit: 50 }).catch((err) => {
-        console.log('[CommonsWorkBoard] offers load error:', err);
-        return null;
-      }),
-      myId ? CommonsService.getMarketOffers({ poster_wallet_id: myId, limit: 50 }).catch(() => null) : Promise.resolve(null),
-    ]);
-    // A failed read keeps what was already shown; it never turns a full list into an empty one.
-    setJobs(board ? board.jobs : (prev) => prev ?? []);
-    if (board) setFeaturedJobs(board.featured);
-    setWants(wantList ?? ((prev) => prev ?? []));
-    if (wantSlots) setFeaturedWants(wantSlots.featured);
-    setHiringFailed(!board || !wantList);
-    if (mine) setMyJobs({ posted: mine.posted, assigned: mine.assigned });
-    else if (!myId) setMyJobs({ posted: [], assigned: [] });
-    // A failed read of the viewer's own posts is said so under Mine; it never reads as "no posts".
-    setMyJobsFailed(myId !== null && !mine);
-    setOffers(open ? open.offers : (prev) => prev ?? []);
-    setOffersFailed(!open);
-    if (mineOffers) setMyOffers(mineOffers.offers);
-    else if (!myId) setMyOffers([]);
-    setMyOffersFailed(myId !== null && !mineOffers);
+    const loaded = await readBoard(BOARD_READERS, myId, (read, err) => console.log(`[CommonsWorkBoard] ${read} load error:`, err));
+    setBoard((prev) => applyBoardLoad(prev, loaded, myId));
   }, [myId]);
 
   useFocusEffect(useCallback(() => { void load(); }, [load]));
@@ -202,9 +176,7 @@ export default function CommonsWorkBoard({ navigation, route, embedded = false }
   ));
 
   const list = tab === 'hiring' ? hiring : forHire;
-  const failed = tab === 'hiring'
-    ? hiringFailed || (filter === 'mine' && myJobsFailed)
-    : filter === 'mine' ? myOffersFailed : offersFailed;
+  const failed = boardFailed(board.failed, tab, filter);
   const emptyKey = filter === 'mine' ? 'work.emptyMine' : tab === 'hiring' ? 'work.emptyHiring' : 'work.emptyForHire';
 
   const controls = (
