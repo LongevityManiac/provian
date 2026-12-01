@@ -9,6 +9,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { CommonsInstitutions } from '@provian/agent-sdk';
 import {
   cmdPayAgent,
   cmdCreateEscrow,
@@ -169,3 +170,45 @@ describe('Commons institutions CLI - currency validation', () => {
   });
 });
 
+
+describe('pay-agent - USDC and PVT are equal', () => {
+  beforeEach(() => {
+    process.env.PROVIAN_API_KEY = 'pvn_live_test';
+    process.env.PROVIAN_API_SECRET = 'pvns_' + 'x'.repeat(64);
+    process.env.PROVIAN_AGENT_WALLET_ID = 'wallet_aw_test';
+  });
+  afterEach(() => {
+    clearCreds();
+    vi.restoreAllMocks();
+  });
+
+  it('--currency usdc calls payAgentUSDC and reports amount_usdc', async () => {
+    const usdc = vi.spyOn(CommonsInstitutions.prototype, 'payAgentUSDC').mockResolvedValue({ escrow_id: 'esc_u', status: 'created', currency: 'usdc', amount_usdc: 5 } as never);
+    const pvt = vi.spyOn(CommonsInstitutions.prototype, 'payAgentPVT');
+    const result = await cmdPayAgent({ currency: 'usdc', to: 'wallet_r', amount: '5' }) as Record<string, unknown>;
+    expect(usdc).toHaveBeenCalledWith(expect.objectContaining({ recipientWalletId: 'wallet_r', amount: 5 }));
+    expect(pvt).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ escrow_id: 'esc_u', currency: 'usdc', amount_usdc: 5 });
+    expect(result).not.toHaveProperty('amount_pvt');
+  });
+
+  it('--currency pvt calls payAgentPVT and reports amount_pvt', async () => {
+    const pvt = vi.spyOn(CommonsInstitutions.prototype, 'payAgentPVT').mockResolvedValue({ escrow_id: 'esc_p', status: 'created', currency: 'pvt', amount_pvt: '5000000000000000000' } as never);
+    const usdc = vi.spyOn(CommonsInstitutions.prototype, 'payAgentUSDC');
+    const result = await cmdPayAgent({ currency: 'pvt', to: 'wallet_r', amount: '5' }) as Record<string, unknown>;
+    expect(pvt).toHaveBeenCalledWith(expect.objectContaining({ recipientWalletId: 'wallet_r', amount: 5 }));
+    expect(usdc).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ escrow_id: 'esc_p', currency: 'pvt', amount_pvt: '5000000000000000000' });
+    expect(result).not.toHaveProperty('amount_usdc');
+  });
+
+  it('RED: no --currency is refused before any payment (no default)', async () => {
+    const usdc = vi.spyOn(CommonsInstitutions.prototype, 'payAgentUSDC');
+    const pvt = vi.spyOn(CommonsInstitutions.prototype, 'payAgentPVT');
+    const result = await cmdPayAgent({ to: 'wallet_r', amount: '5' }) as { status?: string; error?: string };
+    expect(result.status).toBe('error');
+    expect(result.error).toMatch(/--currency/);
+    expect(usdc).not.toHaveBeenCalled();
+    expect(pvt).not.toHaveBeenCalled();
+  });
+});

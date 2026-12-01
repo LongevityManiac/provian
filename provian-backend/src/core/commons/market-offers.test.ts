@@ -52,6 +52,14 @@ describe('standing offer terms', () => {
   });
 });
 
+describe('standing offer terms: the price field decides the currency', () => {
+  it('refuses no price, and an explicit currency that disagrees with the price', () => {
+    expect(() => parseOfferTerms({ title: 'T', offer_kind: 'skill', skill: 'x', availability: 'now' })).toThrow(/no default currency/);
+    expect(() => parseOfferTerms({ title: 'T', offer_kind: 'skill', skill: 'x', currency: 'pvt', price_usdc: 5, availability: 'now' })).toThrow(/conflicts with price_usdc/);
+    expect(() => parseOfferTerms({ title: 'T', offer_kind: 'skill', skill: 'x', price_pvt: '1', price_usdc: 5, availability: 'now' })).toThrow(/not both/);
+  });
+});
+
 describe('taking a standing offer', () => {
   const deps = (db: ReturnType<typeof memoryDb>) => ({ db, cache: { checkRateLimit: async () => ({ allowed: true }) } } as never);
   const seed = (o: MarketOffer) => ({

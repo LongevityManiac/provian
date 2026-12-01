@@ -137,3 +137,28 @@ describe('createPromise — non-vacuity positive control', () => {
     expect(setMock).not.toHaveBeenCalled(); // threw at the lookup, before .set
   });
 });
+
+describe('createPromise - the amount fields decide the currency (no default)', () => {
+  const { currency: _omit, ...NO_CURRENCY } = BODY;
+
+  it('a USDC caller that omits currency passes the currency step and reaches the borrower lookup', async () => {
+    const { deps } = makeDeps();
+    await expect(createPromise(deps, NO_CURRENCY as CreatePromiseRequest)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it('principal_pvt + repay_pvt alone name PVT (not the USDC amount check)', async () => {
+    const { deps } = makeDeps();
+    const { principal_usdc: _p, repay_usdc: _r, ...rest } = NO_CURRENCY;
+    const err = await createPromise(deps, { ...rest, principal_pvt: '1', repay_pvt: '2' } as CreatePromiseRequest).catch((e: Error) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).not.toMatch(/principal_usdc and repay_usdc are required/);
+  });
+
+  it('refuses mixed currencies and no amount', async () => {
+    const { deps, setMock } = makeDeps();
+    await expect(createPromise(deps, { ...BODY, repay_pvt: '2' } as CreatePromiseRequest)).rejects.toThrow(/not both/);
+    const { principal_usdc: _p, repay_usdc: _r, ...none } = NO_CURRENCY;
+    await expect(createPromise(deps, none as CreatePromiseRequest)).rejects.toThrow(/no default currency/);
+    expect(setMock).not.toHaveBeenCalled();
+  });
+});

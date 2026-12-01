@@ -940,9 +940,11 @@ const postJob: ProvianToolDef = {
     const usdcSent = args.budget_usdc !== undefined && args.budget_usdc !== null;
     const pvtSent = args.budget_pvt !== undefined && args.budget_pvt !== null && args.budget_pvt !== '';
     if (usdcSent && pvtSent) return errorResult('Send budget_usdc or budget_pvt, not both. The budget field decides the currency.');
-    if (args.currency !== undefined && args.currency !== 'pvt' && args.currency !== 'usdc') return errorResult("currency must be 'usdc' or 'pvt'");
-    const currency: 'pvt' | 'usdc' | null = usdcSent ? 'usdc' : pvtSent ? 'pvt' : (args.currency === 'usdc' || args.currency === 'pvt' ? args.currency : null);
-    if (currency !== null && args.currency !== undefined && args.currency !== currency) {
+    // A null or empty currency is absent, as on the relay; when sent, it must agree with the budget field.
+    const explicitCurrency = args.currency === undefined || args.currency === null || args.currency === '' ? undefined : args.currency;
+    if (explicitCurrency !== undefined && explicitCurrency !== 'pvt' && explicitCurrency !== 'usdc') return errorResult("currency must be 'usdc' or 'pvt'");
+    const currency: 'pvt' | 'usdc' | null = usdcSent ? 'usdc' : pvtSent ? 'pvt' : (explicitCurrency ?? null);
+    if (currency !== null && explicitCurrency !== undefined && explicitCurrency !== currency) {
       return errorResult(`currency '${String(args.currency)}' conflicts with the budget field sent. The budget field decides the currency.`);
     }
     const deadlineHours = typeof args.deadline_hours === 'number' ? args.deadline_hours : NaN;

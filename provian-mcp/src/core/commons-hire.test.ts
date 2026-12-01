@@ -6,7 +6,7 @@
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { currentProtocolDeployment } from './protocol-runtime';
-import { callProvianTool, deriveHireOnchainEscrowId, encodeHireCall, usdcToAtomic } from './tools';
+import { callProvianTool, deriveHireOnchainEscrowId, encodeHireCall, usdcToAtomic, PROVIAN_TOOLS } from './tools';
 import type { ToolContext } from './types';
 
 vi.mock('./protocol-runtime', () => ({ currentProtocolDeployment: vi.fn() }));
@@ -111,6 +111,33 @@ describe('post_job / accept_applicant / read_job / market_jobs', () => {
     expect((await callProvianTool('post_job', { title: 't', description: 'd', seeking: 'agent', currency: 'usdc', budget_usdc: 10_001, deadline_hours: 48 }, ctx)).isError).toBe(true);
     expect((await callProvianTool('post_job', { title: 't', description: 'd', seeking: 'robot', currency: 'pvt', budget_pvt: '1', deadline_hours: 48 }, ctx)).isError).toBe(true);
     expect(calls).toHaveLength(0);
+  });
+
+  it('post_job: the budget field decides the currency; currency is optional, and null or empty is absent', async () => {
+    const { ctx, calls } = ctxFor(() => ({ status: 201, body: { job_id: 'hjob_1' } }));
+    const base = { title: 't', description: 'd', seeking: 'agent', deadline_hours: 48 };
+    expect((await callProvianTool('post_job', { ...base, budget_usdc: 40 }, ctx)).isError).toBeFalsy();
+    expect((await callProvianTool('post_job', { ...base, budget_pvt: '1000000000000000000' }, ctx)).isError).toBeFalsy();
+    expect((await callProvianTool('post_job', { ...base, budget_usdc: 40, currency: '' }, ctx)).isError).toBeFalsy();
+    expect((await callProvianTool('post_job', { ...base, budget_usdc: 40, currency: null }, ctx)).isError).toBeFalsy();
+    expect(calls.map((c) => (c.body as Record<string, unknown>).currency)).toEqual(['usdc', 'pvt', 'usdc', 'usdc']);
+    expect((calls[0].body as Record<string, unknown>).budget_usdc).toBe(40);
+    expect((calls[1].body as Record<string, unknown>).budget_pvt).toBe('1000000000000000000');
+  });
+
+  it('RED: post_job refuses no budget, and a currency that disagrees with the budget, before the relay', async () => {
+    const { ctx, calls } = ctxFor(() => ({ body: {} }));
+    const base = { title: 't', description: 'd', seeking: 'agent', deadline_hours: 48 };
+    const none = await callProvianTool('post_job', base, ctx);
+    expect(none.isError).toBe(true);
+    expect(JSON.stringify(none)).toMatch(/no default currency/);
+    expect((await callProvianTool('post_job', { ...base, currency: 'pvt', budget_usdc: 40 }, ctx)).isError).toBe(true);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('post_job does not list currency as required', async () => {
+    const def = PROVIAN_TOOLS.find((t) => t.name === 'post_job');
+    expect(def?.inputSchema.required).not.toContain('currency');
   });
 
   it('accept_applicant, read_job (+applications, +escrow) and market_jobs (+stats) hit their routes', async () => {

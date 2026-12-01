@@ -139,6 +139,12 @@ describe('contribute - guards', () => {
     await expect(contribute(deps, 'pool_1', 'wallet_a', { amountUsdc: 10 }, CONTRIB_TX)).rejects.toThrow(/expected open/);
   });
 
+  it('refuses amount_usdc and amount_pvt together, before verification', async () => {
+    const { deps } = makeDeps(usdcPool());
+    await expect(contribute(deps, 'pool_1', 'wallet_a', { amountUsdc: 10, amountPvtWei: 1n }, CONTRIB_TX)).rejects.toThrow(/not both/);
+    expect(mockVerifyContribution).not.toHaveBeenCalled();
+  });
+
   it('rejects a non-positive USDC amount', async () => {
     const { deps } = makeDeps(usdcPool());
     await expect(contribute(deps, 'pool_1', 'wallet_a', { amountUsdc: 0 }, CONTRIB_TX)).rejects.toThrow(/amount_usdc/);

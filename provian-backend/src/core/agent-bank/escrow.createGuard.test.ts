@@ -197,3 +197,41 @@ describe('createEscrow - hours runtime type guard (deadline_hours / auto_release
     expect(Number.isFinite(persisted.deadline)).toBe(true);
   });
 });
+
+describe('createEscrow - the amount field decides the currency (no default)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    process.env.ESCROW_CONTRACT_ADDRESS_BASE = '0x' + '11'.repeat(20);
+  });
+  const { currency: _omit, ...NO_CURRENCY } = BODY;
+
+  it('a USDC caller that omits currency still creates a USDC escrow', async () => {
+    const { deps, setMock } = makeDeps();
+    const doc = await createEscrow(deps, NO_CURRENCY as CreateEscrowRequest);
+    expect(doc.currency).toBe('usdc');
+    expect(setMock.mock.calls[0][0]).toMatchObject({ currency: 'usdc', amount_usdc: 100 });
+  });
+
+  it('amount_pvt alone names PVT (the old USDC default would have asked for amount_usdc)', async () => {
+    const { deps, setMock } = makeDeps();
+    const { amount_usdc: _u, ...rest } = NO_CURRENCY;
+    const err = await createEscrow(deps, { ...rest, amount_pvt: '1000000000000000000' } as CreateEscrowRequest).catch((e: Error) => e);
+    // Routed to PVT: either the PVT-principal gate or a created PVT escrow, never the USDC amount check.
+    if (err instanceof Error) {
+      expect(err.message).not.toMatch(/amount_usdc/);
+      expect(err.message).toMatch(/PVT-principal/);
+    } else {
+      expect(setMock.mock.calls[0][0]).toMatchObject({ currency: 'pvt' });
+    }
+  });
+
+  it('refuses both amounts, a conflicting currency, and no amount, before any write', async () => {
+    const { deps, setMock } = makeDeps();
+    await expect(createEscrow(deps, { ...BODY, amount_pvt: '1' })).rejects.toThrow(/not both/);
+    await expect(createEscrow(deps, { ...NO_CURRENCY, currency: 'pvt' } as CreateEscrowRequest)).rejects.toThrow(/conflicts with amount_usdc/);
+    const { amount_usdc: _u, ...none } = NO_CURRENCY;
+    await expect(createEscrow(deps, none as CreateEscrowRequest)).rejects.toThrow(/no default currency/);
+    expect(setMock).not.toHaveBeenCalled();
+    expect(mockGeneratePE).not.toHaveBeenCalled();
+  });
+});

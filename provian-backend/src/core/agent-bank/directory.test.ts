@@ -171,3 +171,22 @@ describe('registerCapabilities - hourly_rate_pvt validation', () => {
     expect(profile.hourly_rate_usdc).toBe(50);
   });
 });
+
+describe('registerCapabilities - rates in USDC, PVT, or both; an explicit currency must agree', () => {
+  it('refuses an explicit currency that disagrees with the rate sent', async () => {
+    const deps = makeMockDeps();
+    await expect(registerCapabilities(deps, 'wallet_test', TEST_WALLET, { ...VALID_BODY, currency: 'pvt', hourly_rate_usdc: 50 })).rejects.toThrow(/conflicts with hourly_rate_usdc/);
+    await expect(registerCapabilities(deps, 'wallet_test', TEST_WALLET, { ...VALID_BODY, currency: 'usdc', hourly_rate_pvt: '5' })).rejects.toThrow(/conflicts with hourly_rate_pvt/);
+  });
+
+  it('accepts a matching explicit currency, and a USDC-only rate with no currency', async () => {
+    const deps = makeMockDeps();
+    await expect(registerCapabilities(deps, 'wallet_test', TEST_WALLET, { ...VALID_BODY, currency: 'usdc', hourly_rate_usdc: 50 })).resolves.toMatchObject({ hourly_rate_usdc: 50 });
+    await expect(registerCapabilities(deps, 'wallet_test', TEST_WALLET, { ...VALID_BODY, hourly_rate_usdc: 50 })).resolves.toMatchObject({ hourly_rate_usdc: 50 });
+  });
+
+  it('refuses a non-number hourly_rate_usdc', async () => {
+    const deps = makeMockDeps();
+    await expect(registerCapabilities(deps, 'wallet_test', TEST_WALLET, { ...VALID_BODY, hourly_rate_usdc: '50' as unknown as number })).rejects.toThrow(/finite number/);
+  });
+});

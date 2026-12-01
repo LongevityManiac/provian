@@ -161,3 +161,41 @@ describe('Human Jobs PVT-principal enablement (4b, Base-only)', () => {
     });
   });
 });
+
+describe('a Commons hire: the budget field decides the currency (no default)', () => {
+  beforeEach(() => {
+    process.env = { ...ORIGINAL_ENV, ENABLE_PVT_PRINCIPAL: 'true' };
+  });
+  const { budget_pvt: _b, ...NO_BUDGET } = POST_BODY;
+
+  it('budget_pvt alone posts a PVT job with no currency field', async () => {
+    const db = createFakeFirestore();
+    seedProfiles(db);
+    const job = await postHumanJob(makeDeps(db), ALICE, ALICE, '0xJOB', POST_BODY);
+    expect(job.currency).toBe('pvt');
+  });
+
+  it('RED: both budgets are refused (the old rule silently chose PVT and dropped the USDC amount)', async () => {
+    const db = createFakeFirestore();
+    seedProfiles(db);
+    await expect(postHumanJob(makeDeps(db), ALICE, ALICE, '0xJOB', { ...POST_BODY, budget_usdc: 40 }))
+      .rejects.toThrow(/not both/);
+    expect(mockGeneratePE).not.toHaveBeenCalled();
+  });
+
+  it('RED: no budget and no currency is refused (the old rule defaulted to PVT)', async () => {
+    const db = createFakeFirestore();
+    seedProfiles(db);
+    await expect(postHumanJob(makeDeps(db), ALICE, ALICE, '0xJOB', NO_BUDGET))
+      .rejects.toThrow(/no default currency/);
+  });
+
+  it('a currency or compensation_currency that disagrees with the budget is refused', async () => {
+    const db = createFakeFirestore();
+    seedProfiles(db);
+    await expect(postHumanJob(makeDeps(db), ALICE, ALICE, '0xJOB', { ...POST_BODY, currency: 'usdc' }))
+      .rejects.toThrow(/conflicts with budget_pvt/);
+    await expect(postHumanJob(makeDeps(db), ALICE, ALICE, '0xJOB', { ...POST_BODY, compensation_currency: 'USDC' }))
+      .rejects.toThrow(/conflicts with budget_pvt/);
+  });
+});

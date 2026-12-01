@@ -101,3 +101,28 @@ describe('createPool — non-vacuity positive control', () => {
     expect(setMock).not.toHaveBeenCalled(); // threw at the creator lookup, before .set
   });
 });
+
+describe('createPool - the threshold field decides the currency (no default)', () => {
+  const { currency: _omit, ...NO_CURRENCY } = BODY;
+
+  it('a USDC caller that omits currency passes the currency step and reaches the creator lookup', async () => {
+    const { deps } = makeDeps();
+    await expect(createPool(deps, NO_CURRENCY as CreatePoolRequest)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it('threshold_pvt alone names PVT (not the USDC threshold check)', async () => {
+    const { deps } = makeDeps();
+    const { threshold_usdc: _t, ...rest } = NO_CURRENCY;
+    const err = await createPool(deps, { ...rest, threshold_pvt: '1000000000000000000' } as CreatePoolRequest).catch((e: Error) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).not.toMatch(/threshold_usdc/);
+  });
+
+  it('refuses mixed currencies and no threshold', async () => {
+    const { deps, setMock } = makeDeps();
+    await expect(createPool(deps, { ...BODY, threshold_pvt: '1' } as CreatePoolRequest)).rejects.toThrow(/not both/);
+    const { threshold_usdc: _t, ...none } = NO_CURRENCY;
+    await expect(createPool(deps, none as CreatePoolRequest)).rejects.toThrow(/no default currency/);
+    expect(setMock).not.toHaveBeenCalled();
+  });
+});
