@@ -252,6 +252,17 @@ describe('ProviderSessionPlugin — any session store, once', () => {
     expect(pes[0].occurredAtMs).toBeLessThan(since);
   });
 
+  it('RED: an untimed response written before the takeover is minted by the stand-down pass', async () => {
+    let down = false; let since: number | null = null;
+    const p = new ProviderSessionPlugin({ roots: () => [root], statePath, now, standDown: () => down, standDownSinceMs: () => since, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) });
+    await p.init(fakeObserver());
+    await p.rescan();
+    const file = path.join(root, 'projects', 'p', 'untimed-setup.jsonl');
+    fs.writeFileSync(file, JSON.stringify({ id: 'msg_setup_u', type: 'message', role: 'assistant', model: 'm', content: [{ type: 'tool_use', id: 'toolu_setup_u', name: 'Bash', input: { command: 'provian process-lane record' } }] }) + '\n');
+    since = clock + 2_000; down = true; clock += 3_000; await p.rescan();
+    expect(p.drainPEs()).toHaveLength(1);
+  });
+
   it('RED: a lane change is acted on at the next tick, not the next 5 s poll', async () => {
     let down = false;
     const p = new ProviderSessionPlugin({ roots: () => [root], statePath, now, standDown: () => down, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) });

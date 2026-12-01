@@ -267,7 +267,8 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     }
     // The pass that stands this lane down mints only responses that ended before the process lane took
     // the agent (that lane mints the commands of every later one).
-    if (down) this.passCeilingMs = this.standDownSinceMs() ?? this.now();
+    // It walks the stores again first, so a session file started since the last walk is read too.
+    if (down) { this.passCeilingMs = this.standDownSinceMs() ?? this.now(); this.lastDiscovery = -Infinity; }
     if (!down && this.state.stoodDown) {
       // The process lane let go (it is inert within a second of the change; this is seen within one
       // tick): read what is written from now on, nothing from before.
@@ -399,7 +400,11 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     const reading = readProviderRecord(record);
     const own = recordTime(record);
     // In a file that predates this lane a record with no time of its own is never placed after it.
-    const at = Math.min(own ?? (lineStart < (fsState.historyBefore ?? 0) ? 0 : this.now()), this.now());
+    // A record with no time of its own is placed when it is read; in the pass that stands this lane down
+    // it is placed just before the process lane took the agent (it was written before this pass, and
+    // that lane mints only commands it first sees after applying its record).
+    const untimed = lineStart < (fsState.historyBefore ?? 0) ? 0 : this.passCeilingMs !== null ? this.passCeilingMs - 1 : this.now();
+    const at = Math.min(own ?? untimed, this.now());
     if (reading.kind === 'other') {
       if (reading.model) ctx.model = reading.model;
       if (reading.cwd) ctx.cwd = reading.cwd;
