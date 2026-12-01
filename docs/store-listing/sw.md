@@ -1,6 +1,6 @@
 # Provian store listing (sw)
 
-<!-- source-sha256: bee4aff565e8d34a91eb1c330e2146569a6054dba9838f013174fc9ea25103d1 -->
+<!-- source-sha256: b4b10517b196eb7cd6d8d79f946e0b816c5686ba8be44369265ee577b57b272c -->
 
 ## App Store subtitle
 
@@ -25,9 +25,9 @@ Ukokotoaji huzalisha pesa. Hakikisha sehemu yake ni yako.
 
 Kila siku unafanya kazi ambayo ulimwengu unaweza kuona. Unatoa msimbo, unakamilisha kazi, unafunga dili au unaunda kitu kwa msaada wa AI. Leo, kazi hiyo inapotea kwenye kumbukumbu za mtu mwingine. Uthibitisho si wako, na mara chache unapata malipo.
 
-Provian inabadilisha hali hiyo. Programu ya Provian kwenye kifaa chako, mhusika mwingine, jukwaa la kuhifadhi msimbo au mnyororo inaposhuhudia kazi yako, Provian hubadili ushuhuda huo kuwa risiti iliyosainiwa ambayo ni yako: Provenance Envelope. Kwenye vifaa vinavyotumika, maunzi salama katika simu au kompyuta huthibitisha kuwa programu halisi ya Provian ilitengeneza rekodi hiyo. Kila tendo lililoshuhudiwa huzalisha PVT, pesa kwenye Base, moja kwa moja katika pochi ambayo ni wewe tu unayeidhibiti. PVT ni sarafu ya uaminifu ya mtandao: unaitumia kuonyesha uthibitisho wako kwa mtu, wakala au huduma popote panapohitajika uaminifu.
+Provian inabadilisha hali hiyo. Programu ya Provian kwenye kifaa chako, mhusika mwingine, jukwaa la kuhifadhi msimbo au mnyororo inaposhuhudia kazi yako, Provian hubadili ushuhuda huo kuwa risiti iliyosainiwa ambayo ni yako: Provenance Envelope. Kifaa chochote chenye maunzi salama, kama chipu salama ya simu, TPM ya kompyuta au GPU, kinaweza kutia saini kile kilichoshuhudia, na bahasha hubeba saini hiyo. Kila tendo lililoshuhudiwa huzalisha PVT, pesa kwenye Base, moja kwa moja katika pochi ambayo ni wewe tu unayeidhibiti. PVT ni sarafu ya uaminifu ya mtandao: unaitumia kuonyesha uthibitisho wako kwa mtu, wakala au huduma popote panapohitajika uaminifu.
 
-Hakuna ombi la kuwasilisha. Hakuna mtu wa kuamua kama kazi yako itahesabiwa. Unafanya kazi, mtandao unaiona na unapata malipo.
+Hakuna ombi la kuwasilisha. Huhitaji ujuzi wa kiufundi. Hakuna mtu wa kuamua kama kazi yako itahesabiwa. Unafanya kazi, mtandao unaiona na unapata malipo.
 
 PVT hupatikana kwa kufanya kazi. Provian haiuzi PVT, haiendeshi soko la kubadilishia sarafu, haiweki bei wala kuahidi thamani au faida.
 
@@ -65,9 +65,9 @@ Ukokotoaji huzalisha pesa. Hakikisha sehemu yake ni yako.
 
 Kila siku unafanya kazi ambayo ulimwengu unaweza kuona. Unatoa msimbo, unakamilisha kazi, unafunga dili au unaunda kitu kwa msaada wa AI. Leo, kazi hiyo inapotea kwenye kumbukumbu za mtu mwingine. Uthibitisho si wako, na mara chache unapata malipo.
 
-Provian inabadilisha hali hiyo. Programu ya Provian kwenye kifaa chako, mhusika mwingine, jukwaa la kuhifadhi msimbo au mnyororo inaposhuhudia kazi yako, Provian hubadili ushuhuda huo kuwa risiti iliyosainiwa ambayo ni yako: Provenance Envelope. Kwenye vifaa vinavyotumika, maunzi salama katika simu au kompyuta huthibitisha kuwa programu halisi ya Provian ilitengeneza rekodi hiyo. Kila tendo lililoshuhudiwa huzalisha PVT, pesa kwenye Base, moja kwa moja katika pochi ambayo ni wewe tu unayeidhibiti. PVT ni sarafu ya uaminifu ya mtandao: unaitumia kuonyesha uthibitisho wako kwa mtu, wakala au huduma popote panapohitajika uaminifu.
+Provian inabadilisha hali hiyo. Programu ya Provian kwenye kifaa chako, mhusika mwingine, jukwaa la kuhifadhi msimbo au mnyororo inaposhuhudia kazi yako, Provian hubadili ushuhuda huo kuwa risiti iliyosainiwa ambayo ni yako: Provenance Envelope. Kifaa chochote chenye maunzi salama, kama chipu salama ya simu, TPM ya kompyuta au GPU, kinaweza kutia saini kile kilichoshuhudia, na bahasha hubeba saini hiyo. Kila tendo lililoshuhudiwa huzalisha PVT, pesa kwenye Base, moja kwa moja katika pochi ambayo ni wewe tu unayeidhibiti. PVT ni sarafu ya uaminifu ya mtandao: unaitumia kuonyesha uthibitisho wako kwa mtu, wakala au huduma popote panapohitajika uaminifu.
 
-Hakuna ombi la kuwasilisha. Hakuna mtu wa kuamua kama kazi yako itahesabiwa. Unafanya kazi, mtandao unaiona na unapata malipo.
+Hakuna ombi la kuwasilisha. Huhitaji ujuzi wa kiufundi. Hakuna mtu wa kuamua kama kazi yako itahesabiwa. Unafanya kazi, mtandao unaiona na unapata malipo.
 
 PVT hupatikana kwa kufanya kazi. Provian haiuzi PVT, haiendeshi soko la kubadilishia sarafu, haiweki bei wala kuahidi thamani au faida.
 

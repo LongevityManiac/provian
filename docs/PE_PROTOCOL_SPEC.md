@@ -90,7 +90,7 @@ interface PeV2 {
 
 The wire type is extensible; it does not require financial fields on a compute act or an agent policy decision on work. `pe_hash` is computed over the complete canonical PE excluding `pe_hash` and `signature`. The corresponding batch act always carries that hash. An original PE signature is retained when present; SDK-built PEs do not universally carry a device P-256 signature. Authenticated batch binding and admitted evidence establish the witness.
 
-Action-specific metadata, compute telemetry, `input_origins`, `output_digests`, replication evidence and `hardware_witness` belong in the complete PE and its permitted pricing projection. Owner descriptions, intent and content stay local or owner-encrypted, outside the ordinary relay pricing projection. The live schema defines their current field shapes; the sections below explain the evidence semantics. No submitter-controlled field grants mint authority.
+Action-specific metadata, compute telemetry, `model_usage`, `input_origins`, `output_digests`, replication evidence and `hardware_witness` belong in the complete PE and its permitted pricing projection. Owner descriptions, intent and content stay local or owner-encrypted, outside the ordinary relay pricing projection. The live schema defines their current field shapes; the sections below explain the evidence semantics. No submitter-controlled field grants mint authority.
 
 ### 2.1 Relay economic projection (not part of the signed envelope)
 
@@ -334,6 +334,18 @@ ai_conversation_metadata: {
                                       // separately approved activation or handoff.
 };
 ```
+
+### Model Usage (any PE whose lane observes a model response)
+```typescript
+// Structure only: never prompts, responses, tool arguments or results.
+model_usage?: {
+  models:        string[];        // Model id(s) the response(s) name, as the source reports them.
+  input_tokens:  number | null;   // Null when the source does not expose it; never estimated.
+  output_tokens: number | null;   // Null when the source does not expose it; never estimated.
+};
+```
+
+Every lane that observes a model response records it: session files, the local model proxy, OpenTelemetry (the span's `gen_ai` model and token attributes), and in-app chat in the Provian app when the provider page exposes them. `model_usage` is record-only: it does not change what a PE mints. When a hired party delivers a Commons job, the delivery links that worker's own `model_usage` PEs from the job window (acceptance to delivery) as the job's model receipt; the relay accepts only PEs that belong to the worker and fall inside that window, checked against the worker's metered batches.
 
 ### Energy / AI Footprint (optional, any action_type)
 ```typescript

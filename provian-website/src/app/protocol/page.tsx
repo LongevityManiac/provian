@@ -35,7 +35,7 @@ const SUBSTRATES: { work: string; witness: string; how: string }[] = [
     how: 'GitHub · GitLab · Bitbucket',
   },
   {
-    work: 'An agent’s tool calls',
+    work: 'Tool calls in a coding tool or an agent',
     witness: 'the observer reading its session',
     how: 'session files · proxy · OTel · process lane',
   },

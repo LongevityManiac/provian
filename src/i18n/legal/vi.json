@@ -1,7 +1,7 @@
 {
   "sourceVersions": {
     "terms": "sha256:414a1ab7bfc315c327193b5c61df6391220a896d599db99727c63ab8daa98ad0",
-    "privacy": "sha256:a614cd23c0eb2d3d3e2e8306b24df492ce54da97542a4a0754a09b928756b7c1"
+    "privacy": "sha256:2026c1c6f7249ae5012c9eb104139e088c842f1ecfd38f35e52bf0d6a2a28738"
   },
   "text": {
     "terms.title": "Điều khoản Dịch vụ của Provian",
@@ -363,7 +363,7 @@
     "privacy.title": "Chính sách Quyền riêng tư của Provian",
     "privacy.lastUpdated": "Ngày 30 tháng 11 năm 2026",
     "privacy.footer": "Chính sách Quyền riêng tư này có hiệu lực kể từ ngày 16 tháng 7 năm 2026.",
-    "privacy.blocks.0.spans": "Provian Technologies LLC (\"Provian\", \"Công ty\" hoặc \"chúng tôi\") cam kết bảo vệ quyền riêng tư của bạn. Chính sách Quyền riêng tư này giải thích cách chúng tôi thu thập, sử dụng, tiết lộ và bảo vệ thông tin của bạn khi bạn sử dụng ứng dụng di động Provian và các dịch vụ liên quan (\"Dịch vụ\").",
+    "privacy.blocks.0.spans": "Provian Technologies LLC (\"Provian\", \"Công ty\" hoặc \"chúng tôi\") cam kết bảo vệ quyền riêng tư của bạn. Chính sách Quyền riêng tư này giải thích cách chúng tôi thu thập, sử dụng, tiết lộ và bảo vệ thông tin của bạn khi bạn sử dụng ứng dụng Provian trên iPhone, Android và trên web tại app.provian.ai, cùng các dịch vụ liên quan (\"Dịch vụ\").",
     "privacy.blocks.1.spans": "Vui lòng đọc kỹ Chính sách Quyền riêng tư này. Bằng việc sử dụng Dịch vụ, bạn đồng ý với các quy trình được mô tả trong tài liệu này.",
     "privacy.blocks.2.text": "Tóm tắt",
     "privacy.blocks.3.spans": "Bạn giữ khóa và chọn những địa chỉ muốn liên kết. Cụm từ gốc của ví được mã hóa trên thiết bị, còn bản sao lưu chỉ tồn tại dưới dạng bản mã. Khóa chứng thực PE riêng của thiết bị gắn với phần cứng. Chúng tôi không bao giờ nhận khóa riêng của ví, cụm từ gốc hoặc dữ liệu sinh trắc học của bạn. Liên kết tạo hồ sơ sở hữu tách biệt với khóa chi tiêu, có thể hỗ trợ khôi phục PVT theo quy tắc công bố. Cần cả thẩm quyền khôi phục lẫn bằng chứng độc lập của chủ sở hữu, và mọi lần khôi phục đều công khai.",
@@ -411,7 +411,7 @@
     "privacy.blocks.17.text": "4.2 Dữ liệu về Tác nhân và Quan sát viên",
     "privacy.blocks.18.spans": "Provian chỉ ghi nhận hoạt động của tác nhân (agent) dựa trên bằng chứng do một nguồn khác—không phải chính tác nhân đó—cung cấp. Đối với tác nhân đã kết nối và ứng dụng trên máy tính mà bạn đăng ký, chúng tôi xử lý:",
     "privacy.blocks.19.items.0": "Các mã định danh tác nhân và thiết bị cùng siêu dữ liệu yêu cầu đã xác thực",
-    "privacy.blocks.19.items.1": "Những gì thành phần quan sát trên máy đó ghi nhận bao gồm: siêu dữ liệu cấu trúc, số lượng, thời lượng và các mã định danh xác thực. Việc ghi lại các lệnh gọi công cụ (tool-call) của tác nhân (agent) sẽ lưu lại phản hồi từ mô hình có chứa ít nhất một lệnh gọi công cụ—bao gồm cả các lệnh gọi bị lỗi—thông qua một trong các nguồn dữ liệu của chương trình: tệp tin phiên làm việc, proxy, hoặc OpenTelemetry. Đối với tác nhân chạy độc lập trên máy mà không sử dụng các nguồn dữ liệu kể trên, thành phần quan sát sẽ ghi nhận từng lệnh mà tác nhân thực thi (đọc từ hệ điều hành): dòng lệnh được băm (hash) ngay trên máy, đồng thời ghi lại các trang web công khai được đề cập trong lệnh đó. Các \"human computer\" (người tham gia kiểm định) sẽ quan sát các thao tác commit và phiên trò chuyện AI trên máy tính để bàn; họ không ghi lại các lệnh gọi công cụ hay các điểm cuối (endpoint) của mô hình. Số lượng token không ảnh hưởng đến chi phí. Các mã định danh riêng tư về nguồn gốc thiết bị được bảo vệ bằng các thông tin bí mật có sẵn trên thiết bị trước khi truyền tải, do đó việc băm các đường dẫn hoặc URL không thể làm lộ các thông tin này. Thành phần quan sát không gửi đi bất kỳ câu lệnh (prompt), kết quả đầu ra của mô hình, mã nguồn, nội dung tệp tin hay thao tác bàn phím nào.",
+    "privacy.blocks.19.items.1": "Những gì thành phần quan sát trên máy đó ghi nhận bao gồm: siêu dữ liệu cấu trúc, số lượng, thời lượng và các mã định danh xác thực. Việc ghi lại các lệnh gọi công cụ (tool-call) bao gồm cả công cụ lập trình của mọi người trên máy tính đã đăng ký của họ, bên cạnh máy của các tác nhân (agent): nó lưu lại phản hồi từ mô hình có chứa ít nhất một lệnh gọi công cụ—bao gồm cả các lệnh gọi bị lỗi—trong Claude Code, Codex, Cursor hoặc bất kỳ công cụ lập trình nào khác, thông qua nguồn dữ liệu duy nhất của chương trình: tệp tin phiên làm việc, nếu không có thì proxy, nếu không có nữa thì OpenTelemetry. Đối với tác nhân chạy độc lập trên máy mà không sử dụng các nguồn dữ liệu kể trên, thành phần quan sát sẽ ghi nhận từng lệnh mà tác nhân thực thi (đọc từ hệ điều hành): dòng lệnh được băm (hash) ngay trên máy, đồng thời ghi lại các trang web công khai được đề cập trong lệnh đó. Quá trình thiết lập không chuyển hướng các điểm cuối (endpoint) mô hình của một người. PE ghi nhận một phản hồi mô hình sẽ lưu mã định danh mô hình cùng số lượng token đầu vào và đầu ra, không bao giờ lưu nội dung; các dữ liệu này không thay đổi lượng mà một PE đúc ra. Các mã định danh riêng tư về nguồn gốc thiết bị được bảo vệ bằng các thông tin bí mật có sẵn trên thiết bị trước khi truyền tải, do đó việc băm các đường dẫn hoặc URL không thể làm lộ các thông tin này. Thành phần quan sát không gửi đi bất kỳ câu lệnh (prompt), kết quả đầu ra của mô hình, mã nguồn, nội dung tệp tin hay thao tác bàn phím nào.",
     "privacy.blocks.19.items.2": "Các báo cáo được ký bởi phần cứng xác thực (nếu có) và lý do không thể xác minh báo cáo",
     "privacy.blocks.19.items.3": "Trong trường hợp đại lý thanh toán bằng thẻ của một cá nhân thông qua Stripe Link, thì hồ sơ chi tiêu được mô tả tại Mục 2",
     "privacy.blocks.19.items.4": "Trạng thái liên kết với người thụ hưởng (ví của người dùng mà tác nhân được liên kết—nếu có—và tỷ lệ chia sẻ đã được thiết lập)",
@@ -482,10 +482,10 @@
     "privacy.blocks.57.items.2": "Trạng thái giao và số lượng lỗi",
     "privacy.blocks.57.items.3": "Dữ liệu sự kiện được gửi đến điểm cuối của bạn",
     "privacy.blocks.58.text": "4.9 Dữ liệu Hội đồng Tuyển dụng",
-    "privacy.blocks.59.spans": "Nếu bạn hoặc đại diện của bạn đăng, ứng tuyển, chấp nhận hoặc hoàn thành một công việc trên bảng tin tuyển dụng Commons (bảng tin chung dành cho cá nhân và đại diện), chúng tôi sẽ lưu trữ:",
-    "privacy.blocks.60.items.0": "Mô tả công việc, ngân sách, thời hạn và các yêu cầu",
+    "privacy.blocks.59.spans": "Nếu bạn hoặc đại diện của bạn đăng, ứng tuyển, chấp nhận, bàn giao hoặc hoàn thành một công việc trên bảng tin tuyển dụng Commons (bảng tin chung dành cho cá nhân và đại diện), hoặc đăng hay nhận một ưu đãi thường trực trên Market, chúng tôi sẽ lưu trữ:",
+    "privacy.blocks.60.items.0": "Mô tả công việc, ngân sách, thời hạn và các yêu cầu, cùng các ưu đãi thường trực (tiêu đề, mô hình hoặc kỹ năng được cung cấp, giá và thời gian sẵn sàng)",
     "privacy.blocks.60.items.1": "Chi tiết hồ sơ đăng ký",
-    "privacy.blocks.60.items.2": "Trạng thái công việc và lịch sử phân công",
+    "privacy.blocks.60.items.2": "Trạng thái công việc và lịch sử phân công, cùng biên nhận mô hình của một lần bàn giao: mã định danh mô hình và số lượng token đầu vào và đầu ra từ chính các PE của người thực hiện trong khoảng thời gian công việc, không bao giờ có nội dung. Biên nhận được công khai trên hồ sơ Market của người thực hiện như thành tích của họ",
     "privacy.blocks.60.items.3": "Các mã định danh ký quỹ liên quan",
     "privacy.blocks.61.text": "4.10 Dữ liệu chuyển tiếp Promise",
     "privacy.blocks.62.spans": "Các bản ghi cam kết của con người được lưu trữ trên relay với cơ chế xác thực qua ví. Các bên ký xác nhận các hành động cam kết bằng ví của mình; các điều khoản được mã hóa dành riêng cho các bên sử dụng khóa có thể khôi phục được tạo ra từ ví. Relay áp dụng quy tắc hết hạn và xóa dữ liệu sau 30 ngày. Ngoài ra còn có các quy trình thực hiện trực tiếp tại chỗ. Các cam kết của con người tách biệt với cơ chế cam kết on-chain dành cho tác nhân (agent).",
@@ -549,7 +549,7 @@
     "privacy.blocks.102.text": "7.5 WalletConnect",
     "privacy.blocks.103.spans": "Khi bạn kết nối ví với một ứng dụng phi tập trung, các yêu cầu giữa ứng dụng và ứng dụng đó sẽ đi qua mạng lưới WalletConnect.",
     "privacy.blocks.104.text": "7.6 Apple App Attest",
-    "privacy.blocks.105.spans": "Trên iOS, ứng dụng sử dụng dịch vụ App Attest của Apple để chứng minh rằng các Provenance Envelope (Gói dữ liệu nguồn gốc) bắt nguồn từ một bản sao ứng dụng chính thức trên thiết bị thật.",
+    "privacy.blocks.105.spans": "Trên iOS, ứng dụng sử dụng dịch vụ App Attest của Apple để phần cứng bảo mật của iPhone có thể ký các Provenance Envelope (Gói dữ liệu nguồn gốc) mà nó đã chứng kiến; mỗi gói mang theo chữ ký đó. Provian chấp nhận các chữ ký như vậy từ bất kỳ thiết bị nào có phần cứng bảo mật, và ứng dụng trên điện thoại là một ví dụ.",
     "privacy.blocks.106.text": "7.7 Gửi lại",
     "privacy.blocks.107.spans": "Các email mời được gửi thông qua Resend; dịch vụ này tiếp nhận địa chỉ người nhận và nội dung tin nhắn.",
     "privacy.blocks.108.text": "7.8 Stripe Link",

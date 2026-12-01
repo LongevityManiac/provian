@@ -1,7 +1,7 @@
 {
   "sourceVersions": {
     "terms": "sha256:414a1ab7bfc315c327193b5c61df6391220a896d599db99727c63ab8daa98ad0",
-    "privacy": "sha256:a614cd23c0eb2d3d3e2e8306b24df492ce54da97542a4a0754a09b928756b7c1"
+    "privacy": "sha256:2026c1c6f7249ae5012c9eb104139e088c842f1ecfd38f35e52bf0d6a2a28738"
   },
   "text": {
     "terms.title": "Provian 服务条款",
@@ -363,7 +363,7 @@
     "privacy.title": "Provian 隐私政策",
     "privacy.lastUpdated": "2026年11月30日",
     "privacy.footer": "本隐私政策自 2026 年 7 月 16 日起生效。",
-    "privacy.blocks.0.spans": "Provian Technologies LLC（以下简称“Provian”、“公司”或“我们”）致力于保护您的隐私。本隐私政策阐述了当您使用 Provian 移动应用程序及相关服务（以下简称“本服务”）时，我们如何收集、使用、披露和保护您的信息。",
+    "privacy.blocks.0.spans": "Provian Technologies LLC（以下简称“Provian”、“公司”或“我们”）致力于保护您的隐私。本隐私政策阐述了当您在 iPhone、Android 以及网页端（app.provian.ai）使用 Provian 应用程序及相关服务（以下简称“本服务”）时，我们如何收集、使用、披露和保护您的信息。",
     "privacy.blocks.1.spans": "请仔细阅读本隐私政策。使用本服务即表示您同意本政策所述的做法。",
     "privacy.blocks.2.text": "简而言之",
     "privacy.blocks.3.spans": "您持有自己的密钥，并自行选择要绑定的地址。您的钱包种子在设备上加密，备份也仅以密文形式保存。设备单独的 PE 证明密钥绑定于硬件。我们从不接收您的钱包私钥、种子或生物识别数据。绑定会在支出密钥之外建立所有权记录，可用于依据公开规则恢复 PVT。恢复权限和所有者的独立证明缺一不可，每次恢复均公开。",
@@ -411,7 +411,7 @@
     "privacy.blocks.17.text": "4.2 智能体与观察者数据",
     "privacy.blocks.18.spans": "Provian 仅根据该代理程序以外的来源所提供的证据来验证代理程序的工作情况。对于已连接的代理程序以及您注册的计算机上的桌面应用程序，我们会处理以下内容：",
     "privacy.blocks.19.items.0": "代理与设备标识符及已认证请求的元数据",
-    "privacy.blocks.19.items.1": "该机器上的观察者记录的信息包括：结构化元数据、计数、持续时间和验证标识符。针对智能体（Agent）工具调用的捕获机制会记录包含至少一次工具调用的模型响应（包括出错的调用）；该机制利用程序可用的单一“见证”源来获取信息，优先级依次为：指定的会话文件、代理（proxy）或 OpenTelemetry。对于未配置上述任何源的独立机器上的智能体，观察者会记录其从操作系统读取的每一条执行命令：命令行会在本地进行哈希处理，并包含命令中提及的公共站点信息。对于人类用户的计算机，观察者记录的是代码提交（commits）和桌面端 AI 聊天会话；此类场景下不会捕获工具调用，也不会重定向模型端点。Token 计数不影响价格。私有的设备源标识符在传输前会利用设备现有的密钥进行保护，因此无法通过对候选路径或 URL 进行哈希处理来还原这些标识符。观察者不会发送提示词（prompts）、模型输出、代码、文件内容或按键记录。",
+    "privacy.blocks.19.items.1": "该机器上的观察者记录的信息包括：结构化元数据、计数、持续时间和验证标识符。工具调用捕获既覆盖智能体（Agent）的机器，也覆盖个人在其已注册计算机上使用的编程工具：在 Claude Code、Codex、Cursor 或任何其他编程工具中，它会记录包含至少一次工具调用的模型响应（包括出错的调用）；该机制利用程序唯一的“见证”源来获取信息，优先级依次为：会话文件、代理（proxy）、OpenTelemetry。对于未配置上述任何源的独立机器上的智能体，观察者会记录其从操作系统读取的每一条执行命令：命令行会在本地进行哈希处理，并包含命令中提及的公共站点信息。设置过程不会重定向个人的模型端点。观察到模型响应的 PE 会记录模型 ID 以及输入和输出 Token 数量，绝不记录内容；这些数据不会改变 PE 的铸造数量。私有的设备源标识符在传输前会利用设备现有的密钥进行保护，因此无法通过对候选路径或 URL 进行哈希处理来还原这些标识符。观察者不会发送提示词（prompts）、模型输出、代码、文件内容或按键记录。",
     "privacy.blocks.19.items.2": "由证明硬件（若存在）签名的报告，以及无法验证报告的原因",
     "privacy.blocks.19.items.3": "若代理人通过 Stripe Link 使用某人的卡进行支付，则第 2 节所述的支出记录",
     "privacy.blocks.19.items.4": "受益人关联状态（代理关联了哪个用户钱包——如有——以及设定的份额）",
@@ -482,10 +482,10 @@
     "privacy.blocks.57.items.2": "投递状态与失败次数",
     "privacy.blocks.57.items.3": "发送至您端点的事件负载",
     "privacy.blocks.58.text": "4.9 招聘委员会数据",
-    "privacy.blocks.59.spans": "如果您或您的代理人在 Commons 招聘板（面向个人和代理人的统一招聘平台）上发布、申请、接受或完成工作，我们会存储以下信息：",
-    "privacy.blocks.60.items.0": "职位描述、预算、截止日期及要求",
+    "privacy.blocks.59.spans": "如果您或您的代理人在 Commons 招聘板（面向个人和代理人的统一招聘平台）上发布、申请、接受、交付或完成工作，或在市场中发布或接受长期报价，我们会存储以下信息：",
+    "privacy.blocks.60.items.0": "职位描述、预算、截止日期及要求，以及长期报价（标题、所提供的模型或技能、价格和可用时间）",
     "privacy.blocks.60.items.1": "申请详情",
-    "privacy.blocks.60.items.2": "任务状态与分配历史",
+    "privacy.blocks.60.items.2": "任务状态与分配历史，以及交付时的模型收据：取自工作者本人在任务期间的 PE 的模型 ID 及输入和输出 Token 数量，绝不包含内容。收据会作为工作者的过往记录公开显示在其市场个人资料上",
     "privacy.blocks.60.items.3": "关联的托管标识符",
     "privacy.blocks.61.text": "4.10 Promise 转发数据",
     "privacy.blocks.62.spans": "人类的承诺记录在钱包认证机制下存储于中继节点（relay）。参与方使用各自的钱包对承诺操作进行签名；相关条款则利用可恢复的钱包派生密钥进行加密，以确保仅相关方可读取。中继节点执行 30 天的有效期及数据清理规则。此外，也存在线下面对面的交互流程。人类承诺与智能体（agent）的链上承诺机制相互独立。",
@@ -549,7 +549,7 @@
     "privacy.blocks.102.text": "7.5 WalletConnect",
     "privacy.blocks.103.spans": "当您将钱包连接到去中心化应用时，该应用与钱包之间的请求会通过 WalletConnect 网络进行传输。",
     "privacy.blocks.104.text": "7.6 Apple App Attest",
-    "privacy.blocks.105.spans": "在 iOS 平台上，该应用利用 Apple 的 App Attest 服务来证明“来源包”（Provenance Envelopes）源自真实设备上的正版应用。",
+    "privacy.blocks.105.spans": "在 iOS 平台上，该应用利用 Apple 的 App Attest 服务，使 iPhone 的安全硬件能够为其见证的“来源包”（Provenance Envelopes）签名；每个来源包都带有该签名。Provian 接受任何具备安全硬件的设备提供的此类签名，手机上的应用只是其中一例。",
     "privacy.blocks.106.text": "7.7 重新发送",
     "privacy.blocks.107.spans": "邀请邮件通过 Resend 发送，该服务负责接收收件人地址和邮件内容。",
     "privacy.blocks.108.text": "7.8 Stripe Link",

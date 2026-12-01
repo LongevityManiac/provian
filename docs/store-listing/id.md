@@ -1,6 +1,6 @@
 # Provian store listing (id)
 
-<!-- source-sha256: bee4aff565e8d34a91eb1c330e2146569a6054dba9838f013174fc9ea25103d1 -->
+<!-- source-sha256: b4b10517b196eb7cd6d8d79f946e0b816c5686ba8be44369265ee577b57b272c -->
 
 ## App Store subtitle
 
@@ -25,9 +25,9 @@ Komputasi mencetak uang. Pastikan sebagian menjadi milik Anda.
 
 Setiap hari Anda melakukan pekerjaan yang bisa dilihat dunia. Anda merilis kode, menuntaskan tugas, mencapai kesepakatan, atau membuat sesuatu dengan AI. Saat ini pekerjaan itu hilang dalam log milik orang lain. Buktinya bukan milik Anda, dan imbalannya jarang sampai kepada Anda.
 
-Provian mengubahnya. Saat perangkat lunak Provian di perangkat Anda, pihak lain, platform kode, atau blockchain menyaksikan pekerjaan Anda, Provian mengubah kesaksian itu menjadi tanda terima bertanda tangan milik Anda: Provenance Envelope. Pada perangkat yang mendukungnya, perangkat keras aman di ponsel atau komputer membuktikan bahwa catatan dibuat oleh perangkat lunak Provian yang asli. Setiap tindakan yang disaksikan mencetak PVT, uang di Base, langsung ke dompet yang hanya Anda kendalikan. PVT adalah mata uang kepercayaan jaringan: Anda membelanjakannya untuk menunjukkan bukti kepada orang, agen, atau layanan di mana pun kepercayaan diperlukan.
+Provian mengubahnya. Saat perangkat lunak Provian di perangkat Anda, pihak lain, platform kode, atau blockchain menyaksikan pekerjaan Anda, Provian mengubah kesaksian itu menjadi tanda terima bertanda tangan milik Anda: Provenance Envelope. Perangkat apa pun dengan perangkat keras aman, seperti chip aman ponsel, TPM komputer, atau GPU, dapat menandatangani apa yang disaksikannya, dan envelope membawa tanda tangan itu. Setiap tindakan yang disaksikan mencetak PVT, uang di Base, langsung ke dompet yang hanya Anda kendalikan. PVT adalah mata uang kepercayaan jaringan: Anda membelanjakannya untuk menunjukkan bukti kepada orang, agen, atau layanan di mana pun kepercayaan diperlukan.
 
-Tidak perlu mengajukan permohonan. Tidak ada pihak yang memutuskan apakah kerja Anda layak dihitung. Anda bekerja, jaringan melihatnya, dan Anda mendapat imbalan.
+Tidak perlu mengajukan permohonan. Tidak perlu latar belakang teknis. Tidak ada pihak yang memutuskan apakah kerja Anda layak dihitung. Anda bekerja, jaringan melihatnya, dan Anda mendapat imbalan.
 
 PVT diperoleh dengan bekerja. Provian tidak menjual PVT, tidak mengoperasikan bursa, tidak menetapkan harga, dan tidak menjanjikan nilai atau imbal hasil.
 
@@ -65,9 +65,9 @@ Komputasi mencetak uang. Pastikan sebagian menjadi milik Anda.
 
 Setiap hari Anda melakukan pekerjaan yang bisa dilihat dunia. Anda merilis kode, menuntaskan tugas, mencapai kesepakatan, atau membuat sesuatu dengan AI. Saat ini pekerjaan itu hilang dalam log milik orang lain. Buktinya bukan milik Anda, dan imbalannya jarang sampai kepada Anda.
 
-Provian mengubahnya. Saat perangkat lunak Provian di perangkat Anda, pihak lain, platform kode, atau blockchain menyaksikan pekerjaan Anda, Provian mengubah kesaksian itu menjadi tanda terima bertanda tangan milik Anda: Provenance Envelope. Pada perangkat yang mendukungnya, perangkat keras aman di ponsel atau komputer membuktikan bahwa catatan dibuat oleh perangkat lunak Provian yang asli. Setiap tindakan yang disaksikan mencetak PVT, uang di Base, langsung ke dompet yang hanya Anda kendalikan. PVT adalah mata uang kepercayaan jaringan: Anda membelanjakannya untuk menunjukkan bukti kepada orang, agen, atau layanan di mana pun kepercayaan diperlukan.
+Provian mengubahnya. Saat perangkat lunak Provian di perangkat Anda, pihak lain, platform kode, atau blockchain menyaksikan pekerjaan Anda, Provian mengubah kesaksian itu menjadi tanda terima bertanda tangan milik Anda: Provenance Envelope. Perangkat apa pun dengan perangkat keras aman, seperti chip aman ponsel, TPM komputer, atau GPU, dapat menandatangani apa yang disaksikannya, dan envelope membawa tanda tangan itu. Setiap tindakan yang disaksikan mencetak PVT, uang di Base, langsung ke dompet yang hanya Anda kendalikan. PVT adalah mata uang kepercayaan jaringan: Anda membelanjakannya untuk menunjukkan bukti kepada orang, agen, atau layanan di mana pun kepercayaan diperlukan.
 
-Tidak perlu mengajukan permohonan. Tidak ada pihak yang memutuskan apakah kerja Anda layak dihitung. Anda bekerja, jaringan melihatnya, dan Anda mendapat imbalan.
+Tidak perlu mengajukan permohonan. Tidak perlu latar belakang teknis. Tidak ada pihak yang memutuskan apakah kerja Anda layak dihitung. Anda bekerja, jaringan melihatnya, dan Anda mendapat imbalan.
 
 PVT diperoleh dengan bekerja. Provian tidak menjual PVT, tidak mengoperasikan bursa, tidak menetapkan harga, dan tidak menjanjikan nilai atau imbal hasil.
 

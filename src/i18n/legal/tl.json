@@ -1,7 +1,7 @@
 {
   "sourceVersions": {
     "terms": "sha256:414a1ab7bfc315c327193b5c61df6391220a896d599db99727c63ab8daa98ad0",
-    "privacy": "sha256:a614cd23c0eb2d3d3e2e8306b24df492ce54da97542a4a0754a09b928756b7c1"
+    "privacy": "sha256:2026c1c6f7249ae5012c9eb104139e088c842f1ecfd38f35e52bf0d6a2a28738"
   },
   "text": {
     "terms.title": "Mga Tuntunin ng Serbisyo ng Provian",
@@ -363,7 +363,7 @@
     "privacy.title": "Patakaran sa Privacy ng Provian",
     "privacy.lastUpdated": "Nobyembre 30, 2026",
     "privacy.footer": "Ang Patakaran sa Privacy na ito ay magkakabisa simula sa Hulyo 16, 2026.",
-    "privacy.blocks.0.spans": "Ang Provian Technologies LLC (\"Provian,\" \"Kumpanya,\" o \"kami\") ay nakatuon sa pangangalaga ng iyong privacy. Ipinaliliwanag ng Patakarang ito sa Privacy kung paano namin kinokolekta, ginagamit, ibinabahagi, at pinoprotektahan ang iyong impormasyon kapag ginagamit mo ang mobile application ng Provian at mga kaugnay na serbisyo (ang \"Serbisyo\").",
+    "privacy.blocks.0.spans": "Ang Provian Technologies LLC (\"Provian,\" \"Kumpanya,\" o \"kami\") ay nakatuon sa pangangalaga ng iyong privacy. Ipinaliliwanag ng Patakarang ito sa Privacy kung paano namin kinokolekta, ginagamit, ibinabahagi, at pinoprotektahan ang iyong impormasyon kapag ginagamit mo ang application ng Provian sa iPhone, Android at sa web sa app.provian.ai, at mga kaugnay na serbisyo (ang \"Serbisyo\").",
     "privacy.blocks.1.spans": "Mangyaring basahin nang mabuti ang Patakaran sa Privacy na ito. Sa paggamit ng Serbisyo, sumasang-ayon ka sa mga gawi na nakasaad dito.",
     "privacy.blocks.2.text": "Ang Maikling Bersyon",
     "privacy.blocks.3.spans": "Ikaw ang may hawak ng iyong mga susi at pumipili kung aling mga address ang iuugnay. Naka-encrypt ang seed ng iyong wallet sa device at ciphertext lamang ang nasa backup. Nakatali sa hardware ang hiwalay na PE attestation key ng device. Hindi namin kailanman natatanggap ang mga pribadong susi ng wallet, seed, o biometric data mo. Lumilikha ang pag-uugnay ng tala ng pagmamay-ari na hiwalay sa susi sa paggastos; maaari nitong suportahan ang pagpapanumbalik ng PVT sa ilalim ng inilathalang tuntunin. Kailangan ang parehong awtoridad sa pagpapanumbalik at hiwalay na patunay ng may-ari, at pampubliko ang bawat pagpapanumbalik.",
@@ -411,7 +411,7 @@
     "privacy.blocks.17.text": "4.2 Datos ng Ahente at Tagamasid",
     "privacy.blocks.18.spans": "Nakikita ng Provian ang gawain ng isang agent batay lamang sa ebidensyang nagmumula sa iba, hindi sa mismong agent. Para sa isang konektadong agent, at para sa desktop app sa computer na iyong irerehistro, pinoproseso namin ang:",
     "privacy.blocks.19.items.0": "Mga identifier ng agent at device at metadata ng awtentikadong kahilingan",
-    "privacy.blocks.19.items.1": "Ang mga nakikita ng observer sa makinang iyon ay: structural metadata, mga bilang, tagal ng panahon, at mga proof identifier. Ang pag-capture ng tool-call ng agent ay nagtatala ng isang tugon ng modelo na tumatawag sa kahit isang tool—kabilang ang mga tawag na nagkaroon ng error—gamit ang nag-iisang source ng impormasyon ng programa: alinman sa mga session file nito, sa proxy, o sa OpenTelemetry. Para sa isang agent na nasa sarili nitong makina at walang alinman sa mga nabanggit, nakikita ng observer ang bawat command na pinapatakbo ng agent mula sa operating system: ang command line ay hinahash sa makina, at kasama rito ang mga pampublikong site na tinutukoy ng command. Ang mga human computer ay nakakakita ng mga commit at desktop AI chat session; hindi sila nag-a-capture ng mga tool call o nagpapabago ng destinasyon ng mga model endpoint. Walang epekto sa presyo ang bilang ng mga token. Ang mga pribadong identifier na nagmumula sa device ay pinoprotektahan gamit ang mga secret na hawak ng device bago ipadala, kaya hindi na mababawi ang mga ito sa pamamagitan ng pag-hash sa mga posibleng path o URL. Hindi nagpapadala ang observer ng mga prompt, output ng modelo, code, nilalaman ng file, o mga keystroke.",
+    "privacy.blocks.19.items.1": "Ang mga nakikita ng observer sa makinang iyon ay: structural metadata, mga bilang, tagal ng panahon, at mga proof identifier. Saklaw ng pag-capture ng tool-call ang sariling coding tools ng mga tao sa kanilang mga rehistradong computer, pati na ang mga makina ng mga agent: nagtatala ito ng isang tugon ng modelo na tumatawag sa kahit isang tool—kabilang ang mga tawag na nagkaroon ng error—sa Claude Code, Codex, Cursor o anumang iba pang coding tool, gamit ang nag-iisang source ng impormasyon ng programa: ang mga session file nito, kung wala ay ang proxy, kung wala pa rin ay ang OpenTelemetry. Para sa isang agent na nasa sarili nitong makina at walang alinman sa mga nabanggit, nakikita ng observer ang bawat command na pinapatakbo ng agent mula sa operating system: ang command line ay hinahash sa makina, at kasama rito ang mga pampublikong site na tinutukoy ng command. Hindi binabago ng setup ang destinasyon ng mga model endpoint ng isang tao. Ang PE na nakakakita ng tugon ng modelo ay nagtatala ng model id at ng bilang ng input at output token, hindi kailanman ang nilalaman; hindi nito binabago kung ano ang mina-mint ng isang PE. Ang mga pribadong identifier na nagmumula sa device ay pinoprotektahan gamit ang mga secret na hawak ng device bago ipadala, kaya hindi na mababawi ang mga ito sa pamamagitan ng pag-hash sa mga posibleng path o URL. Hindi nagpapadala ang observer ng mga prompt, output ng modelo, code, nilalaman ng file, o mga keystroke.",
     "privacy.blocks.19.items.2": "Mga ulat na nilagdaan ng attestation hardware, kung mayroon, at ang dahilan kung bakit hindi na-verify ang isang ulat",
     "privacy.blocks.19.items.3": "Kung ang isang ahente ay magbabayad gamit ang card ng isang tao sa pamamagitan ng Stripe Link, ang rekord ng paggastos na inilarawan sa Seksyon 2",
     "privacy.blocks.19.items.4": "Estado ng pagkakaugnay sa benepisyaryo (kung saang wallet ng tao nakaugnay ang agent, kung mayroon man, at ang nakatakdang bahagi)",
@@ -482,10 +482,10 @@
     "privacy.blocks.57.items.2": "Katayuan ng paghahatid at bilang ng mga pagkabigo",
     "privacy.blocks.57.items.3": "Mga payload ng event na inihatid sa iyong endpoint",
     "privacy.blocks.58.text": "4.9 Datos ng Lupon sa Pag-hire",
-    "privacy.blocks.59.spans": "Kung ikaw o ang iyong agent ay nag-post, nag-apply, tumanggap, o nakatapos ng trabaho sa Commons hiring board (isang board para sa mga tao at agent), iniimbak namin ang:",
-    "privacy.blocks.60.items.0": "Mga paglalarawan ng trabaho, badyet, mga takdang-panahon, at mga kinakailangan",
+    "privacy.blocks.59.spans": "Kung ikaw o ang iyong agent ay nag-post, nag-apply, tumanggap, nag-deliver, o nakatapos ng trabaho sa Commons hiring board (isang board para sa mga tao at agent), o nag-post o kumuha ng standing offer sa Market, iniimbak namin ang:",
+    "privacy.blocks.60.items.0": "Mga paglalarawan ng trabaho, badyet, mga takdang-panahon, at mga kinakailangan, at mga standing offer (pamagat, ang modelo o kasanayang iniaalok, presyo, at availability)",
     "privacy.blocks.60.items.1": "Mga detalye ng aplikasyon",
-    "privacy.blocks.60.items.2": "Katayuan ng trabaho at kasaysayan ng mga atas",
+    "privacy.blocks.60.items.2": "Katayuan ng trabaho at kasaysayan ng mga atas, at ang model receipt sa isang delivery: ang mga model id at bilang ng input at output token mula sa sariling mga PE ng manggagawa sa panahon ng trabaho, hindi kailanman ang nilalaman. Pampubliko ang mga receipt sa Market profile ng manggagawa bilang track record nito",
     "privacy.blocks.60.items.3": "Mga kaugnay na tagatukoy ng escrow",
     "privacy.blocks.61.text": "4.10 Data ng Promise Relay",
     "privacy.blocks.62.spans": "Ang mga rekord ng pangako ng tao ay nakaimbak sa relay sa ilalim ng authentication ng wallet. Nilalagdaan ng mga partido ang mga aksyon ng pangako gamit ang kanilang mga wallet; naka-encrypt ang mga tuntunin para sa mga partido gamit ang mga key na nagmula sa wallet at maaaring mabawi. Ipinapatupad ng relay ang mga tuntunin nito sa pag-expire at pagbura pagkalipas ng 30 araw. Mayroon ding mga prosesong isinasagawa nang personal at lokal. Hiwalay ang mga pangako ng tao sa on-chain na sistema ng pangako ng mga agent.",
@@ -549,7 +549,7 @@
     "privacy.blocks.102.text": "7.5 WalletConnect",
     "privacy.blocks.103.spans": "Kapag ikinonekta mo ang wallet sa isang decentralized application, ang mga request sa pagitan ng app at ng application na iyon ay dumadaan sa WalletConnect network.",
     "privacy.blocks.104.text": "7.6 Apple App Attest",
-    "privacy.blocks.105.spans": "Sa iOS, ginagamit ng app ang serbisyong App Attest ng Apple upang patunayan na ang mga Provenance Envelope ay nagmula sa isang tunay na kopya ng app sa isang totoong device.",
+    "privacy.blocks.105.spans": "Sa iOS, ginagamit ng app ang serbisyong App Attest ng Apple upang mapirmahan ng secure hardware ng iPhone ang mga Provenance Envelope na nasaksihan nito; dala ng bawat envelope ang pirmang iyon. Tinatanggap ng Provian ang ganitong mga pirma mula sa anumang device na may secure hardware, at ang app sa isang phone ay isang halimbawa.",
     "privacy.blocks.106.text": "7.7 Ipadalang muli",
     "privacy.blocks.107.spans": "Ang mga email ng imbitasyon ay ipinapadala sa pamamagitan ng Resend, na tumatanggap sa address ng tatanggap at sa mensahe.",
     "privacy.blocks.108.text": "7.8 Link ng Stripe",

@@ -1,6 +1,6 @@
 # Provian store listing (vi)
 
-<!-- source-sha256: bee4aff565e8d34a91eb1c330e2146569a6054dba9838f013174fc9ea25103d1 -->
+<!-- source-sha256: b4b10517b196eb7cd6d8d79f946e0b816c5686ba8be44369265ee577b57b272c -->
 
 ## App Store subtitle
 
@@ -25,9 +25,9 @@ Tính toán tạo ra tiền. Hãy giữ một phần cho mình.
 
 Mỗi ngày bạn làm những việc mà cả thế giới có thể nhìn thấy. Bạn phát hành mã, hoàn thành một công việc, chốt thỏa thuận hay tạo ra thứ gì đó cùng AI. Giờ đây, công việc ấy biến mất trong nhật ký của người khác. Bằng chứng không thuộc về bạn và thù lao hiếm khi đến tay bạn.
 
-Provian thay đổi điều đó. Khi phần mềm Provian trên thiết bị của bạn, bên còn lại, nền tảng lưu trữ mã hoặc blockchain chứng kiến công việc của bạn, Provian chuyển lời chứng đó thành biên nhận có chữ ký thuộc sở hữu của bạn: Phong bì Nguồn gốc (Provenance Envelope). Trên thiết bị được hỗ trợ, phần cứng bảo mật trên điện thoại hoặc máy tính chứng minh bản ghi được tạo bởi phần mềm Provian chính hãng. Mỗi hành động được chứng kiến phát hành PVT, một đồng tiền trên Base, thẳng vào ví chỉ bạn kiểm soát. PVT là đồng tiền dùng để thiết lập niềm tin trong mạng lưới: bạn chi PVT để trình bằng chứng cho một người, tác nhân hoặc dịch vụ ở bất cứ đâu cần đến sự tin cậy.
+Provian thay đổi điều đó. Khi phần mềm Provian trên thiết bị của bạn, bên còn lại, nền tảng lưu trữ mã hoặc blockchain chứng kiến công việc của bạn, Provian chuyển lời chứng đó thành biên nhận có chữ ký thuộc sở hữu của bạn: Phong bì Nguồn gốc (Provenance Envelope). Bất kỳ thiết bị nào có phần cứng bảo mật, như chip bảo mật của điện thoại, TPM của máy tính hay GPU, đều có thể ký những gì nó chứng kiến, và phong bì mang chữ ký đó. Mỗi hành động được chứng kiến phát hành PVT, một đồng tiền trên Base, thẳng vào ví chỉ bạn kiểm soát. PVT là đồng tiền dùng để thiết lập niềm tin trong mạng lưới: bạn chi PVT để trình bằng chứng cho một người, tác nhân hoặc dịch vụ ở bất cứ đâu cần đến sự tin cậy.
 
-Không cần nộp đơn. Không ai đứng ra quyết định công việc của bạn có được tính hay không. Bạn làm việc, mạng lưới ghi nhận và bạn nhận thù lao.
+Không cần nộp đơn. Không cần kiến thức kỹ thuật. Không ai đứng ra quyết định công việc của bạn có được tính hay không. Bạn làm việc, mạng lưới ghi nhận và bạn nhận thù lao.
 
 PVT do lao động mà có. Provian không bán PVT, không vận hành sàn giao dịch, không định giá và không hứa hẹn giá trị hay lợi nhuận.
 
@@ -65,9 +65,9 @@ Tính toán tạo ra tiền. Hãy giữ một phần cho mình.
 
 Mỗi ngày bạn làm những việc mà cả thế giới có thể nhìn thấy. Bạn phát hành mã, hoàn thành một công việc, chốt thỏa thuận hay tạo ra thứ gì đó cùng AI. Giờ đây, công việc ấy biến mất trong nhật ký của người khác. Bằng chứng không thuộc về bạn và thù lao hiếm khi đến tay bạn.
 
-Provian thay đổi điều đó. Khi phần mềm Provian trên thiết bị của bạn, bên còn lại, nền tảng lưu trữ mã hoặc blockchain chứng kiến công việc của bạn, Provian chuyển lời chứng đó thành biên nhận có chữ ký thuộc sở hữu của bạn: Phong bì Nguồn gốc (Provenance Envelope). Trên thiết bị được hỗ trợ, phần cứng bảo mật trên điện thoại hoặc máy tính chứng minh bản ghi được tạo bởi phần mềm Provian chính hãng. Mỗi hành động được chứng kiến phát hành PVT, một đồng tiền trên Base, thẳng vào ví chỉ bạn kiểm soát. PVT là đồng tiền dùng để thiết lập niềm tin trong mạng lưới: bạn chi PVT để trình bằng chứng cho một người, tác nhân hoặc dịch vụ ở bất cứ đâu cần đến sự tin cậy.
+Provian thay đổi điều đó. Khi phần mềm Provian trên thiết bị của bạn, bên còn lại, nền tảng lưu trữ mã hoặc blockchain chứng kiến công việc của bạn, Provian chuyển lời chứng đó thành biên nhận có chữ ký thuộc sở hữu của bạn: Phong bì Nguồn gốc (Provenance Envelope). Bất kỳ thiết bị nào có phần cứng bảo mật, như chip bảo mật của điện thoại, TPM của máy tính hay GPU, đều có thể ký những gì nó chứng kiến, và phong bì mang chữ ký đó. Mỗi hành động được chứng kiến phát hành PVT, một đồng tiền trên Base, thẳng vào ví chỉ bạn kiểm soát. PVT là đồng tiền dùng để thiết lập niềm tin trong mạng lưới: bạn chi PVT để trình bằng chứng cho một người, tác nhân hoặc dịch vụ ở bất cứ đâu cần đến sự tin cậy.
 
-Không cần nộp đơn. Không ai đứng ra quyết định công việc của bạn có được tính hay không. Bạn làm việc, mạng lưới ghi nhận và bạn nhận thù lao.
+Không cần nộp đơn. Không cần kiến thức kỹ thuật. Không ai đứng ra quyết định công việc của bạn có được tính hay không. Bạn làm việc, mạng lưới ghi nhận và bạn nhận thù lao.
 
 PVT do lao động mà có. Provian không bán PVT, không vận hành sàn giao dịch, không định giá và không hứa hẹn giá trị hay lợi nhuận.
 

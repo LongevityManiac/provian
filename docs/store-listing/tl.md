@@ -1,6 +1,6 @@
 # Provian store listing (tl)
 
-<!-- source-sha256: bee4aff565e8d34a91eb1c330e2146569a6054dba9838f013174fc9ea25103d1 -->
+<!-- source-sha256: b4b10517b196eb7cd6d8d79f946e0b816c5686ba8be44369265ee577b57b272c -->
 
 ## App Store subtitle
 
@@ -25,9 +25,9 @@ Ang compute ay lumilikha ng pera. Tiyaking may bahaging mapupunta sa iyo.
 
 Araw-araw, gumagawa ka ng trabahong nakikita ng mundo. Naglalabas ka ng code, tumatapos ng gawain, nagsasara ng kasunduan o bumubuo ng isang bagay kasama ang AI. Sa ngayon, nawawala ang trabahong iyon sa mga log ng iba. Hindi sa iyo ang patunay, at bihirang may bayad na sumusunod.
 
-Binabago iyon ng Provian. Kapag nasaksihan ng Provian software sa device mo, ng kabilang panig, ng code hosting platform o ng blockchain ang trabaho mo, ginagawa ng Provian ang saksing iyon na isang pirmadong resibong pag-aari mo: ang Provenance Envelope. Sa mga suportadong device, pinatutunayan ng secure na hardware sa telepono o computer na tunay na Provian software ang gumawa ng rekord. Bawat nasaksihang gawa ay nagmi-mint ng PVT, perang nasa Base, diretso sa wallet na ikaw lang ang kumokontrol. Ang PVT ang salapi ng network para sa tiwala: ginagastos mo ito para ipakita ang patunay mo sa tao, agent o serbisyo saanman kailangan ang tiwala.
+Binabago iyon ng Provian. Kapag nasaksihan ng Provian software sa device mo, ng kabilang panig, ng code hosting platform o ng blockchain ang trabaho mo, ginagawa ng Provian ang saksing iyon na isang pirmadong resibong pag-aari mo: ang Provenance Envelope. Anumang device na may secure na hardware, gaya ng chip ng telepono, TPM ng computer o GPU, ay puwedeng pumirma sa nasaksihan nito; dala ng envelope ang pirma. Bawat nasaksihang gawa ay nagmi-mint ng PVT, perang nasa Base, diretso sa wallet na ikaw lang ang kumokontrol. Ang PVT ang salapi ng network para sa tiwala: ginagastos mo ito para ipakita ang patunay mo sa tao, agent o serbisyo saanman kailangan ang tiwala.
 
-Walang kailangang aplikasyon. Walang tagabantay na magpapasiya kung mabibilang ang trabaho mo. Ikaw ang gumagawa, nakikita iyon ng network, at ikaw ang kumikita.
+Walang kailangang aplikasyon o teknikal na kaalaman. Walang tagabantay na magpapasiya kung mabibilang ang trabaho mo. Ikaw ang gumagawa, nakikita iyon ng network, at ikaw ang kumikita.
 
 Kinikita ang PVT sa pagtatrabaho. Hindi nagbebenta ng PVT ang Provian, walang pinatatakbong exchange, hindi nagtatakda ng presyo at hindi nangangako ng halaga o tubo.
 
@@ -65,9 +65,9 @@ Ang compute ay lumilikha ng pera. Tiyaking may bahaging mapupunta sa iyo.
 
 Araw-araw, gumagawa ka ng trabahong nakikita ng mundo. Naglalabas ka ng code, tumatapos ng gawain, nagsasara ng kasunduan o bumubuo ng isang bagay kasama ang AI. Sa ngayon, nawawala ang trabahong iyon sa mga log ng iba. Hindi sa iyo ang patunay, at bihirang may bayad na sumusunod.
 
-Binabago iyon ng Provian. Kapag nasaksihan ng Provian software sa device mo, ng kabilang panig, ng code hosting platform o ng blockchain ang trabaho mo, ginagawa ng Provian ang saksing iyon na isang pirmadong resibong pag-aari mo: ang Provenance Envelope. Sa mga suportadong device, pinatutunayan ng secure na hardware sa telepono o computer na tunay na Provian software ang gumawa ng rekord. Bawat nasaksihang gawa ay nagmi-mint ng PVT, perang nasa Base, diretso sa wallet na ikaw lang ang kumokontrol. Ang PVT ang salapi ng network para sa tiwala: ginagastos mo ito para ipakita ang patunay mo sa tao, agent o serbisyo saanman kailangan ang tiwala.
+Binabago iyon ng Provian. Kapag nasaksihan ng Provian software sa device mo, ng kabilang panig, ng code hosting platform o ng blockchain ang trabaho mo, ginagawa ng Provian ang saksing iyon na isang pirmadong resibong pag-aari mo: ang Provenance Envelope. Anumang device na may secure na hardware, gaya ng chip ng telepono, TPM ng computer o GPU, ay puwedeng pumirma sa nasaksihan nito; dala ng envelope ang pirma. Bawat nasaksihang gawa ay nagmi-mint ng PVT, perang nasa Base, diretso sa wallet na ikaw lang ang kumokontrol. Ang PVT ang salapi ng network para sa tiwala: ginagastos mo ito para ipakita ang patunay mo sa tao, agent o serbisyo saanman kailangan ang tiwala.
 
-Walang kailangang aplikasyon. Walang tagabantay na magpapasiya kung mabibilang ang trabaho mo. Ikaw ang gumagawa, nakikita iyon ng network, at ikaw ang kumikita.
+Walang kailangang aplikasyon o teknikal na kaalaman. Walang tagabantay na magpapasiya kung mabibilang ang trabaho mo. Ikaw ang gumagawa, nakikita iyon ng network, at ikaw ang kumikita.
 
 Kinikita ang PVT sa pagtatrabaho. Hindi nagbebenta ng PVT ang Provian, walang pinatatakbong exchange, hindi nagtatakda ng presyo at hindi nangangako ng halaga o tubo.
 

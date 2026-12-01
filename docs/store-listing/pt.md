@@ -1,6 +1,6 @@
 # Provian store listing (pt)
 
-<!-- source-sha256: bee4aff565e8d34a91eb1c330e2146569a6054dba9838f013174fc9ea25103d1 -->
+<!-- source-sha256: b4b10517b196eb7cd6d8d79f946e0b816c5686ba8be44369265ee577b57b272c -->
 
 ## App Store subtitle
 
@@ -25,9 +25,9 @@ A computação cria dinheiro. Faça com que parte dele seja seu.
 
 Todos os dias você faz um trabalho que o mundo pode ver. Publica código, conclui uma tarefa, fecha um negócio ou constrói algo com uma IA. Hoje esse trabalho desaparece nos registros de outras pessoas. A prova não é sua e a remuneração raramente chega.
 
-A Provian muda isso. Quando o software da Provian no seu dispositivo, a outra parte, a plataforma de código ou a blockchain testemunham seu trabalho, a Provian transforma esse testemunho em um recibo assinado que pertence a você: um Envelope de Proveniência. Nos dispositivos compatíveis, o hardware seguro do celular ou do computador comprova que o registro foi gerado pelo software autêntico da Provian. Cada ato testemunhado emite PVT, dinheiro na Base, diretamente para uma carteira que só você controla. O PVT é a moeda de confiança da rede: você o gasta para mostrar suas provas a uma pessoa, um agente ou um serviço sempre que for necessário estabelecer confiança.
+A Provian muda isso. Quando o software da Provian no seu dispositivo, a outra parte, a plataforma de código ou a blockchain testemunham seu trabalho, a Provian transforma esse testemunho em um recibo assinado que pertence a você: um Envelope de Proveniência. Qualquer dispositivo com hardware seguro, como o chip de um celular, o TPM de um computador ou uma GPU, pode assinar o que testemunhou, e o envelope leva essa assinatura. Cada ato testemunhado emite PVT, dinheiro na Base, diretamente para uma carteira que só você controla. O PVT é a moeda de confiança da rede: você o gasta para mostrar suas provas a uma pessoa, um agente ou um serviço sempre que for necessário estabelecer confiança.
 
-Sem formulário de inscrição. Ninguém decide se o seu trabalho conta. Você trabalha, a rede vê e você recebe.
+Sem formulário de inscrição. Sem conhecimento técnico. Ninguém decide se o seu trabalho conta. Você trabalha, a rede vê e você recebe.
 
 PVT se ganha com trabalho. A Provian não vende PVT, não opera uma corretora, não fixa preços e não promete valor ou retorno.
 
@@ -65,9 +65,9 @@ A computação cria dinheiro. Faça com que parte dele seja seu.
 
 Todos os dias você faz um trabalho que o mundo pode ver. Publica código, conclui uma tarefa, fecha um negócio ou constrói algo com uma IA. Hoje esse trabalho desaparece nos registros de outras pessoas. A prova não é sua e a remuneração raramente chega.
 
-A Provian muda isso. Quando o software da Provian no seu dispositivo, a outra parte, a plataforma de código ou a blockchain testemunham seu trabalho, a Provian transforma esse testemunho em um recibo assinado que pertence a você: um Envelope de Proveniência. Nos dispositivos compatíveis, o hardware seguro do celular ou do computador comprova que o registro foi gerado pelo software autêntico da Provian. Cada ato testemunhado emite PVT, dinheiro na Base, diretamente para uma carteira que só você controla. O PVT é a moeda de confiança da rede: você o gasta para mostrar suas provas a uma pessoa, um agente ou um serviço sempre que for necessário estabelecer confiança.
+A Provian muda isso. Quando o software da Provian no seu dispositivo, a outra parte, a plataforma de código ou a blockchain testemunham seu trabalho, a Provian transforma esse testemunho em um recibo assinado que pertence a você: um Envelope de Proveniência. Qualquer dispositivo com hardware seguro, como o chip de um celular, o TPM de um computador ou uma GPU, pode assinar o que testemunhou, e o envelope leva essa assinatura. Cada ato testemunhado emite PVT, dinheiro na Base, diretamente para uma carteira que só você controla. O PVT é a moeda de confiança da rede: você o gasta para mostrar suas provas a uma pessoa, um agente ou um serviço sempre que for necessário estabelecer confiança.
 
-Sem formulário de inscrição. Ninguém decide se o seu trabalho conta. Você trabalha, a rede vê e você recebe.
+Sem formulário de inscrição. Sem conhecimento técnico. Ninguém decide se o seu trabalho conta. Você trabalha, a rede vê e você recebe.
 
 PVT se ganha com trabalho. A Provian não vende PVT, não opera uma corretora, não fixa preços e não promete valor ou retorno.
 

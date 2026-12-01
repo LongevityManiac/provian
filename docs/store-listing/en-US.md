@@ -23,9 +23,9 @@ Compute mints money. Make sure some of it is yours.
 
 Every day you do work the world can see. You ship code, finish a job, close a deal, build something with an AI. Right now that work disappears into someone else’s logs. The proof isn’t yours, and the pay rarely follows.
 
-Provian changes that. When your work is witnessed by Provian software on your device, the other party, the code forge, or the chain, Provian turns that witness into a signed receipt you own: a Provenance Envelope. Where supported, secure hardware in the phone or computer proves genuine Provian software made the record. Every witnessed act mints PVT, money on Base, straight into a wallet only you control. PVT is the network's trust currency: you spend it to show your proof wherever trust is required, to a person, an agent, or a service.
+Provian changes that. When your work is witnessed by Provian software on your device, the other party, the code forge, or the chain, Provian turns that witness into a signed receipt you own: a Provenance Envelope. Any device with secure hardware, like a phone's secure chip, a computer's TPM or a GPU, can sign what it witnessed, and the envelope carries that signature. Every witnessed act mints PVT, money on Base, straight into a wallet only you control. PVT is the network's trust currency: you spend it to show your proof wherever trust is required, to a person, an agent, or a service.
 
-No application. No gatekeeper deciding whether you count. You do the work, the network sees it, you get paid.
+No application. No technical background. No gatekeeper deciding whether you count. You do the work, the network sees it, you get paid.
 
 PVT is earned by work, not bought from Provian. Provian runs no exchange, sets no price, and promises no value or returns.
 
@@ -63,9 +63,9 @@ Compute mints money. Make sure some of it is yours.
 
 Every day you do work the world can see. You ship code, finish a job, close a deal, build something with an AI. Right now that work disappears into someone else’s logs. The proof isn’t yours, and the pay rarely follows.
 
-Provian changes that. When your work is witnessed by Provian software on your device, the other party, the code forge, or the chain, Provian turns that witness into a signed receipt you own: a Provenance Envelope. Where supported, secure hardware in the phone or computer proves genuine Provian software made the record. Every witnessed act mints PVT, money on Base, straight into a wallet only you control. PVT is the network's trust currency: you spend it to show your proof wherever trust is required, to a person, an agent, or a service.
+Provian changes that. When your work is witnessed by Provian software on your device, the other party, the code forge, or the chain, Provian turns that witness into a signed receipt you own: a Provenance Envelope. Any device with secure hardware, like a phone's secure chip, a computer's TPM or a GPU, can sign what it witnessed, and the envelope carries that signature. Every witnessed act mints PVT, money on Base, straight into a wallet only you control. PVT is the network's trust currency: you spend it to show your proof wherever trust is required, to a person, an agent, or a service.
 
-No application. No gatekeeper deciding whether you count. You do the work, the network sees it, you get paid.
+No application. No technical background. No gatekeeper deciding whether you count. You do the work, the network sees it, you get paid.
 
 PVT is earned by work, not bought from Provian. Provian runs no exchange, sets no price, and promises no value or returns.
 

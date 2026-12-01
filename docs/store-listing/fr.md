@@ -1,6 +1,6 @@
 # Provian store listing (fr)
 
-<!-- source-sha256: bee4aff565e8d34a91eb1c330e2146569a6054dba9838f013174fc9ea25103d1 -->
+<!-- source-sha256: b4b10517b196eb7cd6d8d79f946e0b816c5686ba8be44369265ee577b57b272c -->
 
 ## App Store subtitle
 
@@ -25,9 +25,9 @@ Le calcul crée de l’argent. Faites en sorte qu’une partie vous revienne.
 
 Chaque jour, vous faites un travail que le monde peut voir. Vous publiez du code, terminez une mission, concluez un accord ou créez quelque chose avec une IA. Aujourd’hui, ce travail disparaît dans les journaux d’autrui. La preuve vous échappe et la rémunération suit rarement.
 
-Provian change la donne. Lorsque le logiciel Provian sur votre appareil, l’autre partie, la forge de code ou la blockchain atteste votre travail, Provian en fait un reçu signé qui vous appartient : une enveloppe de provenance. Sur les appareils compatibles, le matériel sécurisé du téléphone ou de l’ordinateur prouve que le logiciel Provian authentique a produit cet enregistrement. Chaque acte attesté émet des PVT, une monnaie sur Base, directement dans un portefeuille que vous seul contrôlez. Le PVT est la monnaie de confiance du réseau : vous le dépensez pour présenter vos preuves à une personne, un agent ou un service chaque fois que la confiance est nécessaire.
+Provian change la donne. Lorsque le logiciel Provian sur votre appareil, l’autre partie, la forge de code ou la blockchain atteste votre travail, Provian en fait un reçu signé qui vous appartient : une enveloppe de provenance. Tout appareil doté de matériel sécurisé, comme la puce d’un téléphone, le TPM d’un ordinateur ou un GPU, peut signer ce qu’il a constaté : l’enveloppe porte sa signature. Chaque acte attesté émet des PVT, une monnaie sur Base, directement dans un portefeuille que vous seul contrôlez. Le PVT est la monnaie de confiance du réseau : vous le dépensez pour présenter vos preuves à une personne, un agent ou un service chaque fois que la confiance est nécessaire.
 
-Aucune candidature. Personne ne décide si votre travail compte. Vous travaillez, le réseau le constate et vous êtes rémunéré.
+Aucune candidature. Aucun bagage technique. Personne ne décide si votre travail compte. Vous travaillez, le réseau le constate et vous êtes rémunéré.
 
 Le PVT se gagne par le travail. Provian ne vend pas de PVT, ne gère aucune bourse, ne fixe aucun prix et ne promet ni valeur ni rendement.
 
@@ -65,9 +65,9 @@ Le calcul crée de l’argent. Faites en sorte qu’une partie vous revienne.
 
 Chaque jour, vous faites un travail que le monde peut voir. Vous publiez du code, terminez une mission, concluez un accord ou créez quelque chose avec une IA. Aujourd’hui, ce travail disparaît dans les journaux d’autrui. La preuve vous échappe et la rémunération suit rarement.
 
-Provian change la donne. Lorsque le logiciel Provian sur votre appareil, l’autre partie, la forge de code ou la blockchain atteste votre travail, Provian en fait un reçu signé qui vous appartient : une enveloppe de provenance. Sur les appareils compatibles, le matériel sécurisé du téléphone ou de l’ordinateur prouve que le logiciel Provian authentique a produit cet enregistrement. Chaque acte attesté émet des PVT, une monnaie sur Base, directement dans un portefeuille que vous seul contrôlez. Le PVT est la monnaie de confiance du réseau : vous le dépensez pour présenter vos preuves à une personne, un agent ou un service chaque fois que la confiance est nécessaire.
+Provian change la donne. Lorsque le logiciel Provian sur votre appareil, l’autre partie, la forge de code ou la blockchain atteste votre travail, Provian en fait un reçu signé qui vous appartient : une enveloppe de provenance. Tout appareil doté de matériel sécurisé, comme la puce d’un téléphone, le TPM d’un ordinateur ou un GPU, peut signer ce qu’il a constaté : l’enveloppe porte sa signature. Chaque acte attesté émet des PVT, une monnaie sur Base, directement dans un portefeuille que vous seul contrôlez. Le PVT est la monnaie de confiance du réseau : vous le dépensez pour présenter vos preuves à une personne, un agent ou un service chaque fois que la confiance est nécessaire.
 
-Aucune candidature. Personne ne décide si votre travail compte. Vous travaillez, le réseau le constate et vous êtes rémunéré.
+Aucune candidature. Aucun bagage technique. Personne ne décide si votre travail compte. Vous travaillez, le réseau le constate et vous êtes rémunéré.
 
 Le PVT se gagne par le travail. Provian ne vend pas de PVT, ne gère aucune bourse, ne fixe aucun prix et ne promet ni valeur ni rendement.
 

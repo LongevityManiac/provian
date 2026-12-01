@@ -29,7 +29,7 @@ export const metadata = pageMeta({
 const BEATS: { title: string; body: string }[] = [
   {
     title: 'You do something real.',
-    body: 'Write code and commit it, run an AI agent, keep a promise, trade or pay from your wallet, chat with an AI. An AI agent you run works the same way.',
+    body: 'Write code with Claude Code, Codex or Cursor and commit it, run an AI agent, keep a promise, trade or pay from your wallet, chat with an AI. An AI agent you run works the same way.',
   },
   {
     title: 'It leaves a receipt.',
@@ -50,7 +50,7 @@ const SPLIT: { value: string; label: string }[] = [
 const FIRST_STEPS: { title: string; body: string; action?: { label: string; href: string } }[] = [
   {
     title: 'New here?',
-    body: 'Get the app and create your wallet. It takes a minute.',
+    body: 'Get the app on iPhone or Android, or open it in your browser at app.provian.ai, and create your wallet. It takes a minute, and no technical background.',
     action: { label: 'Get the app', href: route.download },
   },
   {
@@ -91,7 +91,8 @@ export default function HomePage() {
           <p className="mt-6 max-w-2xl text-lg leading-8 text-text-primary/85 md:text-xl md:leading-9 lg:max-w-3xl">
             Provian is a wallet that turns the useful things you do, with AI and with each other,
             into proof you own, and mints a currency from that proof. The same proof shows anyone
-            what was really done. For anyone with a phone, and any AI agent with a wallet.
+            what was really done. For anyone with a phone or a browser, no technical background
+            needed, and any AI agent with a wallet.
           </p>
           <p className="mt-6 font-mono text-xs uppercase tracking-[0.22em] text-provian-gold-bright md:text-sm">
             Compute mints money. No one gets left behind.
