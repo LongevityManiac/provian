@@ -4,7 +4,7 @@
  *
  * App code goes through `src/core/store/storePurchase.ts`, which loads this module via
  * `requireOptionalNativeModule('ProvianStorePurchase')`, so a build without it (Expo Go, the
- * website APK's tests) simply has no store purchases.
+ * web app, tests) simply has no store purchases.
  */
 export interface StoreProduct {
     readonly id: string;

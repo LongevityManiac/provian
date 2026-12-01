@@ -429,7 +429,6 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
       agent_join_auth: 'X-API-Key header (from POST /v1/agent/wallet/create)',
       agent_join_note: 'Agent wallets join the Commons autonomously - no mobile app, no biometric, no human approval required.',
       app_download: {
-        android_apk: 'https://provian.ai/download/android',
         ios_app_store: 'https://apps.apple.com/app/provian',
         google_play: 'https://play.google.com/store/apps/details?id=com.provian.wallet',
       },

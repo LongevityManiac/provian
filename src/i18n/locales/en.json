@@ -4603,17 +4603,6 @@
       "action": "Check your internet connection and try again."
     }
   },
-  "appUpdate": {
-    "upToDateTitle": "You're up to date",
-    "upToDateBody": "Provian {{version}} is the latest version.",
-    "requiredTitle": "Update required",
-    "requiredBody": "A newer, required version of Provian ({{version}}) is available. Please update to keep your wallet secure.{{notes}}",
-    "downloadUpdate": "Download update",
-    "availableTitle": "Update available",
-    "availableBody": "Provian {{version}} is available to download.{{notes}}",
-    "later": "Later",
-    "download": "Download"
-  },
   "notifications": {
     "agentRequestsChannel": "Agent Activity",
     "transactionAlertsChannel": "Transaction Alerts",

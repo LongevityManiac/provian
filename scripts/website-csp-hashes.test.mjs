@@ -1,7 +1,7 @@
 // The website CSP: per-page inline-script hashes (provian-website/scripts/csp-hashes.mjs) and the
 // nginx guard that keeps the security headers on every response. Each guard is fed a violating
 // input here (in-suite RED controls): a location that declares its own add_header without the
-// include (the shape the .apk download had), an empty export, an export with no inline script,
+// include, an empty export, an export with no inline script,
 // an inline handler, a javascript: URL. The real nginx.conf and security-headers.conf are read
 // from their one source, never copied into this file.
 import { afterEach, describe, expect, it } from 'vitest';
@@ -89,14 +89,14 @@ describe('every response keeps the security headers', () => {
     const conf = `map $uri $provian_csp_hashes { default ""; include /etc/nginx/csp/csp.map; }
 server {
     ${SECURITY_HEADERS_INCLUDE}
-    location ~* \\.apk$ {
-        default_type application/vnd.android.package-archive;
+    location ~* \\.zip$ {
+        default_type application/zip;
         add_header Content-Disposition "attachment";
         try_files $uri =404;
     }
     location / { try_files $uri =404; }
 }`;
-    expect(nginxHeaderProblems(conf)).toEqual(['location ~* \\.apk$: declares add_header without including the security headers']);
+    expect(nginxHeaderProblems(conf)).toEqual(['location ~* \\.zip$: declares add_header without including the security headers']);
   });
 
   it('RED: a server block without the include, or no CSP map, is reported', () => {

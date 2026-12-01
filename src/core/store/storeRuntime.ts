@@ -21,7 +21,7 @@ export const storeRelay: StoreRelay = {
     redeemStorePurchase: (body) => relayService.redeemStorePurchase(body),
 };
 
-/** Send any purchase bought but not yet recorded. A no-op in the website APK. Never throws. */
+/** Send any purchase bought but not yet recorded. A no-op in the web app. Never throws. */
 export async function resumeStorePurchases(): Promise<void> {
     const platform = storeOfThisBuild();
     const native = storeNative();

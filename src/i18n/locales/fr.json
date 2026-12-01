@@ -4603,17 +4603,6 @@
       "action": "Vérifiez votre connexion internet et réessayez."
     }
   },
-  "appUpdate": {
-    "upToDateTitle": "Vous êtes à jour",
-    "upToDateBody": "Provian {{version}} est la dernière version.",
-    "requiredTitle": "Mise à jour requise",
-    "requiredBody": "Une nouvelle version obligatoire de Provian ({{version}}) est disponible. Mettez à jour pour garder votre portefeuille sécurisé.{{notes}}",
-    "downloadUpdate": "Télécharger la mise à jour",
-    "availableTitle": "Mise à jour disponible",
-    "availableBody": "Provian {{version}} est disponible au téléchargement.{{notes}}",
-    "later": "Plus tard",
-    "download": "Télécharger"
-  },
   "notifications": {
     "agentRequestsChannel": "Activité de l’agent",
     "transactionAlertsChannel": "Alertes de transactions",

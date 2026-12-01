@@ -43,16 +43,6 @@
         "EXPO_PUBLIC_ENV": "preview"
       }
     },
-    "android-apk": {
-      "distribution": "internal",
-      "android": {
-        "buildType": "apk",
-        "gradleCommand": ":app:assembleRelease"
-      },
-      "env": {
-        "EXPO_PUBLIC_ENV": "production"
-      }
-    },
     "production": {
       "distribution": "store",
       "ios": {

@@ -18,8 +18,8 @@
     "  alias     `url` serves another export file `file` (an asset, never a page).",
     "",
     "Already public in every mode, and not repeated here (nginx.conf carries them): /privacy,",
-    "/terms, /home, /daemon and /.well-known/ (assetlinks.json, apple-app-site-association,",
-    "provian-app-version.json). /.well-known/mcp-registry-auth stays walled in both modes.",
+    "/terms, /home, /daemon and /.well-known/ (assetlinks.json, apple-app-site-association).",
+    "/.well-known/mcp-registry-auth stays walled in both modes.",
     "`source` names what opens or lists the URL: app code (non-test), a store record, or the page",
     "that links it."
   ],

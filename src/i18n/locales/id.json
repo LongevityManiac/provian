@@ -4603,17 +4603,6 @@
       "action": "Periksa koneksi internet dan coba lagi."
     }
   },
-  "appUpdate": {
-    "upToDateTitle": "Anda sudah memakai versi terbaru",
-    "upToDateBody": "Provian {{version}} adalah versi terbaru.",
-    "requiredTitle": "Pembaruan wajib",
-    "requiredBody": "Versi baru Provian ({{version}}) yang wajib dipasang tersedia. Perbarui agar dompet tetap aman.{{notes}}",
-    "downloadUpdate": "Unduh pembaruan",
-    "availableTitle": "Pembaruan tersedia",
-    "availableBody": "Provian {{version}} tersedia untuk diunduh.{{notes}}",
-    "later": "Nanti",
-    "download": "Unduh"
-  },
   "notifications": {
     "agentRequestsChannel": "Aktivitas agen",
     "transactionAlertsChannel": "Peringatan transaksi",

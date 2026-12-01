@@ -12,14 +12,13 @@
 #     secrets   roles/secretmanager.secretAccessor           ONLY the secrets provian-api mounts
 #     archive   projects/provian-ai/roles/provianArchiveCreateOnly  create once + read
 #     exports   roles/storage.objectCreator                  immutable export manifests
-#     apks      roles/storage.objectViewer                   release APK reads
 #     tasks     roles/cloudtasks.enqueuer on provian-github-webhooks, and
 #               roles/iam.serviceAccountUser on provian-github-worker (task OIDC identity)
 #   provian-static-runtime  every other product Cloud Run service on this project's default
 #                           account (static sites, previews, test requester, proof seller). No role
 #                           anywhere: Cloud Run collects their stdout logs without one.
 #   provian-build           every Cloud Build build (deploy scripts pass it explicitly). Reads the
-#                           build sources and the release APK bucket, writes images and logs. No
+#                           build sources, writes images and logs. No
 #                           secret, no database, no deploy power.
 #
 # The project's default compute account holds NOTHING. A service or build that forgets to name
@@ -97,7 +96,6 @@ gcloud storage buckets add-iam-policy-binding gs://provian-ai-pe-archive --membe
 # The relay creates immutable multipart manifests; it cannot overwrite or delete them.
 gcloud storage buckets add-iam-policy-binding gs://provian-ai-relay-exports --member "$C" --role roles/storage.objectCreator --format=none
 gcloud storage buckets add-iam-policy-binding gs://provian-ai-relay-exports --member "$FSA" --role "projects/$P/roles/provianFirestoreExportWriter" --format=none
-gcloud storage buckets add-iam-policy-binding gs://provian-ai-release-apks --member "$C" --role roles/storage.objectViewer --format=none
 gcloud tasks queues add-iam-policy-binding provian-github-webhooks --location "$REGION" --project "$P" \
   --member "$C" --role roles/cloudtasks.enqueuer --format=none
 gcloud iam service-accounts add-iam-policy-binding "provian-github-worker@$P.iam.gserviceaccount.com" --project "$P" \
@@ -105,7 +103,7 @@ gcloud iam service-accounts add-iam-policy-binding "provian-github-worker@$P.iam
 
 # ── build ────────────────────────────────────────────────────────────────────
 gcloud projects add-iam-policy-binding "$P" --member "$B" --role roles/logging.logWriter --condition=None --format=none
-for b in run-sources-provian-ai-us-central1 provian-ai_cloudbuild provian-ai-release-apks; do
+for b in run-sources-provian-ai-us-central1 provian-ai_cloudbuild; do
   gcloud storage buckets add-iam-policy-binding "gs://$b" --member "$B" --role roles/storage.objectViewer --format=none
 done
 gcloud artifacts repositories add-iam-policy-binding cloud-run-source-deploy --location "$REGION" --project "$P" \
@@ -140,7 +138,7 @@ gcloud storage buckets remove-iam-policy-binding gs://provian-ai-pe-archive --me
 gcloud storage buckets remove-iam-policy-binding gs://provian-ai-pe-archive --member "$O" --role roles/storage.objectAdmin --format=none 2>/dev/null || true
 gcloud storage buckets remove-iam-policy-binding gs://provian-ai-relay-exports --member "$O" --role roles/storage.objectCreator --format=none 2>/dev/null || true
 gcloud storage buckets remove-iam-policy-binding gs://provian-ai-relay-exports --member "$O" --role roles/storage.objectViewer --format=none 2>/dev/null || true
-for b in run-sources-provian-ai-us-central1 provian-ai_cloudbuild provian-ai-release-apks; do
+for b in run-sources-provian-ai-us-central1 provian-ai_cloudbuild; do
   gcloud storage buckets remove-iam-policy-binding "gs://$b" --member "$O" --role roles/storage.objectViewer --format=none 2>/dev/null || true
 done
 gcloud artifacts repositories remove-iam-policy-binding cloud-run-source-deploy --location "$REGION" --project "$P" \

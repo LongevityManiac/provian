@@ -111,7 +111,7 @@ const PROBES = [
   '/about/', '/films/', '/films/to-the-stars/', '/a/', '/a/agent_123', '/lines/', '/developers/', '/index.html', '/index.txt',
   '/icon.png', '/logos/', '/logos/provian-512.png', '/films/to-the-stars-loop.mp4', '/docs-md/manual.md', '/docs-md/',
   '/llms.txt', '/llms-full.txt', '/robots.txt', '/apple-app-site-association', '/.well-known/apple-app-site-association',
-  '/.well-known/assetlinks.json', '/.well-known/provian-app-version.json', '/.well-known/mcp-registry-auth',
+  '/.well-known/assetlinks.json', '/.well-known/mcp-registry-auth',
   '/.well-known/security.txt', '/_next/static/chunks/does-not-exist.js', '/_next/static/', '/_next/',
   '/supportx', '/support-me', '/p-other', '/proposalsx', '/agents/index.html', '/invited/index.html',
   `/random-${Math.random().toString(16).slice(2, 10)}`, `/random-${Math.random().toString(16).slice(2, 10)}/deeper`,

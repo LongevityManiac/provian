@@ -4603,17 +4603,6 @@
       "action": "Comprueba tu conexión a internet y vuelve a intentarlo."
     }
   },
-  "appUpdate": {
-    "upToDateTitle": "Estás al día",
-    "upToDateBody": "Provian {{version}} es la versión más reciente.",
-    "requiredTitle": "Actualización necesaria",
-    "requiredBody": "Hay una nueva versión obligatoria de Provian ({{version}}). Actualiza para mantener segura tu billetera.{{notes}}",
-    "downloadUpdate": "Descargar actualización",
-    "availableTitle": "Actualización disponible",
-    "availableBody": "Provian {{version}} está disponible para descargar.{{notes}}",
-    "later": "Más tarde",
-    "download": "Descargar"
-  },
   "notifications": {
     "agentRequestsChannel": "Actividad del agente",
     "transactionAlertsChannel": "Alertas de transacciones",

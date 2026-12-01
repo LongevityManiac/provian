@@ -4603,17 +4603,6 @@
       "action": "Angalia muunganisho wako wa intaneti na ujaribu tena."
     }
   },
-  "appUpdate": {
-    "upToDateTitle": "Una toleo la hivi karibuni",
-    "upToDateBody": "Provian {{version}} ndiyo toleo la hivi karibuni.",
-    "requiredTitle": "Sasisho linahitajika",
-    "requiredBody": "Toleo jipya la lazima la Provian ({{version}}) linapatikana. Sasisha ili kuweka pochi yako salama.{{notes}}",
-    "downloadUpdate": "Pakua sasisho",
-    "availableTitle": "Sasisho linapatikana",
-    "availableBody": "Provian {{version}} inapatikana kupakuliwa.{{notes}}",
-    "later": "Baadaye",
-    "download": "Pakua"
-  },
   "notifications": {
     "agentRequestsChannel": "Shughuli za wakala",
     "transactionAlertsChannel": "Arifa za miamala",

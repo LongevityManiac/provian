@@ -23,13 +23,13 @@ export function sourceDigest() {
 export function verifyBundle(bundle, stamp) {
   const parsed = JSON.parse(stamp);
   if (!/^[a-f0-9]{40}$/.test(parsed.head) || !/^[a-f0-9]{64}$/.test(parsed.sources)
-    || !['ios', 'play', 'website'].includes(parsed.channel)) throw new Error('Invalid provenance');
+    || !['ios', 'play'].includes(parsed.channel)) throw new Error('Invalid provenance');
   if (!bundle.includes(Buffer.from(stamp))) throw new Error('Bundle does not contain the expected source/channel provenance');
   return { ...parsed, bundle_sha256: createHash('sha256').update(bundle).digest('hex'), bundle_bytes: bundle.length };
 }
 const [cmd, arg, stamp] = process.argv.slice(2);
 if (cmd === 'stamp') {
-  if (!['ios', 'play', 'website'].includes(arg)) throw new Error('Unknown channel');
+  if (!['ios', 'play'].includes(arg)) throw new Error('Unknown channel');
   assertCleanCheckout();
   console.log(JSON.stringify({ head: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root }).toString().trim(), sources: sourceDigest(), channel: arg }));
 } else if (cmd === 'verify') {

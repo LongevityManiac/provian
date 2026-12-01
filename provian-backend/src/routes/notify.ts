@@ -29,7 +29,6 @@ const NOTIFY_EMAIL =
 const PLATFORM_LABELS: Record<string, string> = {
   ios_app_store: 'iOS App Store',
   google_play: 'Google Play',
-  android_apk: 'Android APK',
   android_test: 'Android test',
   general: 'General',
 };

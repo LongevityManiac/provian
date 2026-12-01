@@ -4604,17 +4604,6 @@
       "action": "请检查网络连接后重试。"
     }
   },
-  "appUpdate": {
-    "upToDateTitle": "已是最新版本",
-    "upToDateBody": "Provian {{version}} 是最新版本。",
-    "requiredTitle": "需要更新",
-    "requiredBody": "Provian 的新版本（{{version}}）已发布，此更新为必需更新。请更新以确保钱包安全。{{notes}}",
-    "downloadUpdate": "下载更新",
-    "availableTitle": "有可用更新",
-    "availableBody": "Provian {{version}} 可供下载。{{notes}}",
-    "later": "稍后",
-    "download": "下载"
-  },
   "notifications": {
     "agentRequestsChannel": "智能体活动",
     "transactionAlertsChannel": "交易提醒",

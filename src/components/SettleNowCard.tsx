@@ -35,7 +35,7 @@ type Phase =
 export function SettleNowCard(): React.ReactElement {
     const { t } = useTranslation();
     const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
-    // The App Store and Play builds buy Settle now through the store; the website APK pays USDC.
+    // The App Store and Play builds buy Settle now through the store; the web app pays USDC.
     const store = storeOfThisBuild();
     const storeName = store === 'app_store' ? t('storeBuy.appStore') : t('storeBuy.googlePlay');
 

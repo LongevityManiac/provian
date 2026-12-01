@@ -4603,17 +4603,6 @@
       "action": "Kiểm tra kết nối internet rồi thử lại."
     }
   },
-  "appUpdate": {
-    "upToDateTitle": "Bạn đang dùng phiên bản mới nhất",
-    "upToDateBody": "Provian {{version}} là phiên bản mới nhất.",
-    "requiredTitle": "Cần cập nhật",
-    "requiredBody": "Có phiên bản Provian mới bắt buộc ({{version}}). Hãy cập nhật để giữ ví an toàn.{{notes}}",
-    "downloadUpdate": "Tải bản cập nhật",
-    "availableTitle": "Có bản cập nhật",
-    "availableBody": "Provian {{version}} đã có để tải xuống.{{notes}}",
-    "later": "Để sau",
-    "download": "Tải xuống"
-  },
   "notifications": {
     "agentRequestsChannel": "Hoạt động tác nhân",
     "transactionAlertsChannel": "Thông báo giao dịch",

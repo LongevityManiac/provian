@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 /**
- * One numbering for every Android build. The Google Play bundle and the website APK are the same
- * app signed by the same key, so a phone can move between them; Android orders them only by
- * versionCode. Every Android artifact, whichever channel it ships on, therefore takes its
- * versionCode from app.json (`expo.android.versionCode`, the only source) and must be strictly
- * higher than every versionCode any earlier artifact used. This ledger records each one.
+ * One numbering for every Android build. Android ships only through Google Play, and Android
+ * orders builds of one app only by versionCode, so every bundle takes its versionCode from
+ * app.json (`expo.android.versionCode`, the only source) and must be strictly higher than every
+ * versionCode any earlier Android artifact used. This ledger records each one. Its earliest
+ * entries carry the channel `website`: builds of the same app, signed by the same key, that were
+ * once offered as a direct download. Their versionCodes stay used.
  *
  *   node scripts/android-version-ledger.mjs check <versionCode>
- *   node scripts/android-version-ledger.mjs record <versionCode> <play|website> <artifact path>
+ *   node scripts/android-version-ledger.mjs record <versionCode> play <artifact path>
  *   node scripts/android-version-ledger.mjs --self-test
  */
 import { createHash } from 'node:crypto';
@@ -59,7 +60,7 @@ function selfTest() {
   if (checkCode(l, 54) === null) throw new Error('self-test: a lower versionCode was admitted');
   let threw = false;
   try { recordBuild(l, { versionCode: 55, channel: 'play', artifact: 'b.aab', sha256: 'y' }); } catch { threw = true; }
-  if (!threw) throw new Error('self-test: a Play build reused a website versionCode');
+  if (!threw) throw new Error('self-test: a Play build reused an earlier versionCode');
   if (checkCode(l, 56) !== null) throw new Error('self-test: the next code was refused');
   writeFileSync(path, JSON.stringify(l));
   if (highestUsed(readLedger(path)) !== 55) throw new Error('self-test: ledger did not round-trip');
@@ -75,13 +76,13 @@ if (cmd === '--self-test') {
   console.log(`versionCode ${args[0]} is free`);
 } else if (cmd === 'record') {
   const [code, channel, artifact] = args;
-  if (channel !== 'play' && channel !== 'website') { console.error('channel must be play or website'); process.exit(2); }
+  if (channel !== 'play') { console.error('channel must be play'); process.exit(2); }
   const next = recordBuild(readLedger(DEFAULT_LEDGER), {
     versionCode: Number(code), channel, artifact: basename(artifact), sha256: sha256File(artifact), built_at: new Date().toISOString(),
   });
   writeFileSync(DEFAULT_LEDGER, `${JSON.stringify(next, null, 2)}\n`);
   console.log(`recorded versionCode ${code} (${channel})`);
 } else {
-  console.error('usage: android-version-ledger.mjs check <code> | record <code> <play|website> <artifact> | --self-test');
+  console.error('usage: android-version-ledger.mjs check <code> | record <code> play <artifact> | --self-test');
   process.exit(2);
 }

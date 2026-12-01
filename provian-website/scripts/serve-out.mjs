@@ -34,7 +34,6 @@ const TYPES = {
   '.svg': 'image/svg+xml',
   '.mp4': 'video/mp4',
   '.woff2': 'font/woff2',
-  '.apk': 'application/vnd.android.package-archive',
 }
 
 // The redirects and single-page fallbacks nginx.conf carries.

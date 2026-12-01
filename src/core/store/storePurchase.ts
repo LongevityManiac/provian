@@ -8,7 +8,7 @@
  * and is sent again by `resumeUnfinished` — never lost, never credited twice (the relay grants
  * each store transaction once).
  *
- * The website APK never comes here: it pays with USDC from the wallet.
+ * The web app never comes here: it pays with USDC from the wallet.
  */
 import type { NativeStorePurchase, ProvianStorePurchaseModule, StoreProduct } from '../../../modules/provian-store-purchase';
 

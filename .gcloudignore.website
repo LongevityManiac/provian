@@ -15,5 +15,3 @@ provian-website/.DS_Store
 provian-website/*.pem
 provian-website/npm-debug.log*
 provian-website/.env*.local
-# Keep local Android artifacts out of the website build context.
-provian-website/public/**/*.apk

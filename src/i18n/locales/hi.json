@@ -4603,17 +4603,6 @@
       "action": "इंटरनेट कनेक्शन जाँचें और फिर प्रयास करें।"
     }
   },
-  "appUpdate": {
-    "upToDateTitle": "आपका ऐप अपडेट है",
-    "upToDateBody": "Provian {{version}} नवीनतम संस्करण है।",
-    "requiredTitle": "अपडेट आवश्यक",
-    "requiredBody": "Provian का नया आवश्यक संस्करण ({{version}}) उपलब्ध है। वॉलेट सुरक्षित रखने के लिए अपडेट करें।{{notes}}",
-    "downloadUpdate": "अपडेट डाउनलोड करें",
-    "availableTitle": "अपडेट उपलब्ध",
-    "availableBody": "Provian {{version}} डाउनलोड के लिए उपलब्ध है।{{notes}}",
-    "later": "बाद में",
-    "download": "डाउनलोड"
-  },
   "notifications": {
     "agentRequestsChannel": "एजेंट गतिविधि",
     "transactionAlertsChannel": "लेनदेन सूचनाएँ",

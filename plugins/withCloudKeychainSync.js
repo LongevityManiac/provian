@@ -35,8 +35,8 @@ const KEYCHAIN_ACCESS_GROUP = '$(AppIdentifierPrefix)ai.provian.cloudkeychain';
 
 // The committed app/build.gradle block (F-04: Drive appDataFolder replaced Block Store).
 const ANDROID_DEPENDENCIES = `    // F-04: Replaces play-services-auth-blockstore. Block Store only restores
-    // during the Android OS setup wizard (no help for sideloaded APK installs
-    // or recovery on an existing phone). Drive appDataFolder is retrievable
+    // during the Android OS setup wizard (no help for recovery on an existing
+    // phone). Drive appDataFolder is retrievable
     // any time the user signs into the right Google account.
     implementation("com.google.android.gms:play-services-auth:21.0.0")
     implementation("com.google.api-client:google-api-client-android:2.2.0") {

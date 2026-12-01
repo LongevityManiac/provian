@@ -4604,17 +4604,6 @@
       "action": "インターネット接続を確認して再試行してください。"
     }
   },
-  "appUpdate": {
-    "upToDateTitle": "最新の状態です",
-    "upToDateBody": "Provian {{version}} は最新バージョンです。",
-    "requiredTitle": "更新が必要です",
-    "requiredBody": "Provian の新しい必須バージョン（{{version}}）があります。ウォレットの安全を守るため更新してください。{{notes}}",
-    "downloadUpdate": "更新をダウンロード",
-    "availableTitle": "更新があります",
-    "availableBody": "Provian {{version}} をダウンロードできます。{{notes}}",
-    "later": "後で",
-    "download": "ダウンロード"
-  },
   "notifications": {
     "agentRequestsChannel": "エージェントの活動",
     "transactionAlertsChannel": "取引通知",

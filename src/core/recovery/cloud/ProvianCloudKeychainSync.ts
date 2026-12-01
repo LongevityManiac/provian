@@ -12,7 +12,7 @@
  *     (DriveScopes.DRIVE_APPDATA). Block Store was the previous backend, but
  *     it only restores during the OS setup wizard; Drive is retrievable any
  *     time the user is signed into the right Google account, which is what
- *     a sideloaded-APK install or fresh-phone recovery actually needs.
+ *     a fresh-phone recovery actually needs.
  *
  * Methods mirror the Swift/Kotlin surface: all calls return native promises.
  */

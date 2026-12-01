@@ -34,6 +34,3 @@ next-env.d.ts
 
 # firebase
 .firebase/
-
-# Local Android artifacts do not belong in the website.
-public/download/*.apk

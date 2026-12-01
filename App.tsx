@@ -17,7 +17,6 @@ import { COLORS } from './src/constants/theme';
 import { ThemeProvider } from './src/theme';
 import NotificationService, { InAppNotification } from './src/services/NotificationService';
 import RelayAPIService from './src/services/RelayAPIService';
-import AppUpdateService from './src/services/AppUpdateService';
 import { useCommonsBlockStore } from './src/store/commonsBlockStore';
 import { resumeStorePurchases } from './src/core/store/storeRuntime';
 import InAppNotificationBanner from './src/components/InAppNotificationBanner';
@@ -255,11 +254,8 @@ export default function App() {
     NotificationService.ensurePushRegistration({ prompt: true }).catch((e) =>
       console.warn('[App] Push registration failed:', e),
     );
-    // Best-effort APK update check: the website APK only (a no-op in the App Store and
-    // Play builds, which their stores update; never blocks). See AppUpdateService / appUpdate.ts.
-    AppUpdateService.promptIfUpdate().catch(() => {});
     // The Commons authors this person blocked (hidden on this phone), and any store purchase bought
-    // but not yet recorded by the relay (store builds; a no-op in the website APK).
+    // but not yet recorded by the relay (store builds; a no-op in the web app).
     void useCommonsBlockStore.getState().load();
     void resumeStorePurchases();
   }, [onboardingComplete]);

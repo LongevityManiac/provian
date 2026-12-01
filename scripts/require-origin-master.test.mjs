@@ -87,7 +87,6 @@ describe('every deploy script runs the guard first', () => {
     'provian-backend/scripts/deploy-api-gated.ts',
     'provian-facilitator/scripts/deploy-fee-settler.mjs',
     'provian-website/scripts/deploy-site.sh',
-    'provian-website/scripts/publish-android-apk.sh',
     'web-app/scripts/deploy-web-app.sh',
   ];
   it.each(scripts)('%s', (file) => {

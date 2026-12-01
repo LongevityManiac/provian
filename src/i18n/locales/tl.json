@@ -4603,17 +4603,6 @@
       "action": "Suriin ang internet connection at subukang muli."
     }
   },
-  "appUpdate": {
-    "upToDateTitle": "Nasa pinakabagong bersyon ka na",
-    "upToDateBody": "Provian {{version}} ang pinakabagong bersyon.",
-    "requiredTitle": "Kailangan ang update",
-    "requiredBody": "May bagong kinakailangang bersyon ng Provian ({{version}}). Mag-update para manatiling ligtas ang wallet.{{notes}}",
-    "downloadUpdate": "I-download ang update",
-    "availableTitle": "May available na update",
-    "availableBody": "Maaari nang i-download ang Provian {{version}}.{{notes}}",
-    "later": "Mamaya",
-    "download": "I-download"
-  },
   "notifications": {
     "agentRequestsChannel": "Aktibidad ng agent",
     "transactionAlertsChannel": "Mga alerto sa transaksyon",

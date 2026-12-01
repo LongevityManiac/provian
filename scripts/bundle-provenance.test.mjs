@@ -11,10 +11,14 @@ describe('bundled release provenance', () => {
     expect(verifyBundle(Buffer.from('hermes' + stamp), stamp).channel).toBe('play');
   });
   it('refuses an earlier source, a different channel, and an empty bundle', () => {
-    for (const wrong of [stamp.replace('play', 'website'), stamp.replace('a'.repeat(40), 'c'.repeat(40)), stamp.replace('b'.repeat(64), 'c'.repeat(64))]) {
+    for (const wrong of [stamp.replace('play', 'ios'), stamp.replace('a'.repeat(40), 'c'.repeat(40)), stamp.replace('b'.repeat(64), 'c'.repeat(64))]) {
       expect(() => verifyBundle(Buffer.from(wrong), stamp)).toThrow(/does not contain/);
     }
     expect(() => verifyBundle(Buffer.alloc(0), stamp)).toThrow(/does not contain/);
+  });
+  it('refuses a channel Provian does not ship', () => {
+    const offered = stamp.replace('play', 'website');
+    expect(() => verifyBundle(Buffer.from(offered), offered)).toThrow(/Invalid provenance/);
   });
 });
 

@@ -4,7 +4,7 @@
  *
  * The App Store and Google Play builds sell the PE Archive (1 GB) and Settle now as consumable
  * in-app purchases. Each grants exactly what the USDC payment grants: one more GB of Archive
- * space, or one on-demand settlement of the buyer's ready earnings. The website APK has no store
+ * space, or one on-demand settlement of the buyer's ready earnings. The web app has no store
  * billing and keeps the USDC payment; both paths deliver the same thing.
  *
  * A purchase is credited only when its store confirmed it to the relay. Unknown or unverifiable is

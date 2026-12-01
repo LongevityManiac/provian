@@ -42,7 +42,6 @@
     "build:production": "node scripts/generate-protocol-proof.mjs && eas build --profile production --platform all",
     "build:run:ios": "eas build:run --platform ios",
     "build:run:android": "eas build:run --platform android",
-    "build:android-apk": "node scripts/generate-protocol-proof.mjs && eas build --profile android-apk --platform android",
     "build:android-preview": "eas build --profile preview-android --platform android",
     "check:mutation-registry": "node scripts/mutation-harness.mjs --verify-registry",
     "money-path": "node scripts/money-path-tripwire.mjs",

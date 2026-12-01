@@ -189,7 +189,7 @@ eas build:run --platform ios
 ### Android
 
 ```bash
-# Download APK and install
+# Install the development build on an emulator or connected device
 eas build:run --platform android
 ```
 

@@ -4603,17 +4603,6 @@
       "action": "Verifique a conexão com a internet e tente novamente."
     }
   },
-  "appUpdate": {
-    "upToDateTitle": "Você está atualizado",
-    "upToDateBody": "Provian {{version}} é a versão mais recente.",
-    "requiredTitle": "Atualização necessária",
-    "requiredBody": "Uma nova versão obrigatória da Provian ({{version}}) está disponível. Atualize para manter sua carteira segura.{{notes}}",
-    "downloadUpdate": "Baixar atualização",
-    "availableTitle": "Atualização disponível",
-    "availableBody": "Provian {{version}} está disponível para baixar.{{notes}}",
-    "later": "Mais tarde",
-    "download": "Baixar"
-  },
   "notifications": {
     "agentRequestsChannel": "Atividade do agente",
     "transactionAlertsChannel": "Alertas de transações",

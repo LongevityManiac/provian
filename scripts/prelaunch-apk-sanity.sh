@@ -4,27 +4,22 @@ set -euo pipefail
 usage() {
   cat <<'EOF'
 Usage:
-  scripts/prelaunch-apk-sanity.sh --apk path/to/sideload.apk [--play-apk path/to/play.apk]
+  scripts/prelaunch-apk-sanity.sh --apk path/to/app.apk
 
-Checks the C2 Android launch gate:
+Checks the C2 Android launch gate on an installable APK (for the Play bundle, the universal APK
+bundletool builds from it):
   - BlockstoreClient must be absent from dex strings.
   - DriveScopes must be present in dex strings.
   - apksigner must verify the APK and print certificate details.
-  - If --play-apk is provided, signing certificate SHA-256 digests must match.
 EOF
 }
 
 APK=""
-PLAY_APK=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --apk)
       APK="$2"
-      shift 2
-      ;;
-    --play-apk)
-      PLAY_APK="$2"
       shift 2
       ;;
     -h|--help)
@@ -50,11 +45,6 @@ if [[ ! -f "$APK" ]]; then
   exit 2
 fi
 
-if [[ -n "$PLAY_APK" && ! -f "$PLAY_APK" ]]; then
-  echo "Play APK not found: $PLAY_APK" >&2
-  exit 2
-fi
-
 APKSIGNER="${APKSIGNER:-$HOME/Library/Android/sdk/build-tools/36.0.0/apksigner}"
 if [[ ! -x "$APKSIGNER" ]]; then
   APKSIGNER="$(command -v apksigner || true)"
@@ -73,12 +63,6 @@ extract_strings() {
   unzip -p "$apk" 'classes*.dex' | strings > "$out"
 }
 
-cert_digest() {
-  local apk="$1"
-  "$APKSIGNER" verify --print-certs "$apk" \
-    | awk -F': ' '/Signer #1 certificate SHA-256 digest/ {print $2; exit}'
-}
-
 echo "APK: $APK"
 extract_strings "$APK" "$tmp/apk.strings"
 
@@ -95,25 +79,7 @@ fi
 echo "PASS: DriveScopes present"
 
 "$APKSIGNER" verify --print-certs "$APK" > "$tmp/apk.apksigner"
-echo "PASS: apksigner verified sideload APK"
+echo "PASS: apksigner verified the APK"
 grep 'Signer #1 certificate SHA-256 digest' "$tmp/apk.apksigner" || true
-
-if [[ -n "$PLAY_APK" ]]; then
-  echo "Play APK: $PLAY_APK"
-  "$APKSIGNER" verify --print-certs "$PLAY_APK" > "$tmp/play.apksigner"
-  sideload_digest="$(cert_digest "$APK")"
-  play_digest="$(cert_digest "$PLAY_APK")"
-  if [[ -z "$sideload_digest" || -z "$play_digest" ]]; then
-    echo "FAIL: could not extract signing certificate digest from one APK." >&2
-    exit 1
-  fi
-  if [[ "$sideload_digest" != "$play_digest" ]]; then
-    echo "FAIL: signing certificate mismatch." >&2
-    echo "sideload: $sideload_digest" >&2
-    echo "play:     $play_digest" >&2
-    exit 1
-  fi
-  echo "PASS: sideload and Play APK signing certificates match"
-fi
 
 echo "C2 APK sanity checks passed."

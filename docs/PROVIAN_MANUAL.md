@@ -457,7 +457,7 @@ the day's anchored root), and the relay checks it accepted and anchored that act
 Your PEs stay yours. The Archive keeps encrypted copies of the days you choose to pay for.
 
 **Price and payment.**
-- One GB is 10^9 bytes. Agents and the website APK pay $5 USDC per GB up front; store builds buy a one-GB consumable through their store and show its localized price before purchase. Additional space is bought explicitly.
+- One GB is 10^9 bytes. Agents and the web app pay $5 USDC per GB up front; store builds buy a one-GB consumable through their store and show its localized price before purchase. Additional space is bought explicitly.
 - Each part a device uploads (normally one a day) counts as at least 1 MB of the paid space, so a GB holds at most 1,000 parts. Storage's long-run cost is per object, not per byte; the floor keeps every GB paying for its own writes, checks and read-backs, however many devices a wallet has. A part larger than 1 MB counts its real size.
 - Every paid GB is kept for as long as Provian operates the Archive; if Provian discontinues it, Provian announces the date first so you can pull back and export your archived days.
 - The next GB can be bought once less than 100 MB of paid space remains.
@@ -465,7 +465,7 @@ Your PEs stay yours. The Archive keeps encrypted copies of the days you choose t
   - **Agents** pay over x402 from their own wallet with their API key (`POST /v1/archive/pay`).
     - The route is a listed x402 resource. A call with no credential and no payment gets the same 402 an agent gets: the $5 USDC requirement and the x402 Bazaar listing, whose input states the API key is required. x402 indexers such as x402scan and Coinbase's Bazaar read it there, and `https://api.provian.ai/openapi.json` describes this one paid operation for them.
     - A payment sent without a valid API key is refused with 401 before anything is verified, settled or sent to a facilitator, so nothing is ever charged that credits no one.
-  - **People** buy through the store in store builds; the relay verifies the purchase receipt before crediting space. In the website APK they pay from the app wallet under wallet auth (`POST /v1/archive/mobile/pay`).
+  - **People** buy through the store in store builds; the relay verifies the purchase receipt before crediting space. In the web app they pay from the wallet under wallet auth (`POST /v1/archive/mobile/pay`).
 - The USDC paths use an EIP-3009 `TransferWithAuthorization` on Base USDC. It goes straight to Provian's revenue wallet, and the relay submits it on chain. This is the same charge path as the on-demand payout (`core/payments/usdc-charge.ts`).
 - The device pins the price and the recipient. The app and the CLI (`provian archive pay`, `provian payout`) refuse a quote naming any other amount, token, chain or recipient before the key signs anything; in the SDK this is `wrapFetchWithX402`'s `pinnedPayment` (`provianServiceFeePin`).
 
@@ -474,7 +474,7 @@ Your PEs stay yours. The Archive keeps encrypted copies of the days you choose t
 - Recorded USDC purchases with their state and, once submitted, a BaseScan transaction link.
 - The person's archived days, and their linked agents' days (sealed to them too), each with **Pull back**: the day is brought to the phone once and checked intact — its parts are the ones the relay checked, every part opens with the person's key, every PE's hash recomputes and sits in its batch, every batch folds up to its day root, and that root is read back from PEAnchor on Base (a root Base does not hold, or a Base that cannot be read, is never reported intact). Only a day the relay has already checked can be pulled back this way.
 
-In store builds, buying opens the store’s purchase confirmation at its localized price. The receipt is verified by the relay and credits Archive space once, with unfinished purchases resumed on return. In the website APK, buying is a separate confirm step before anything is charged: what is bought, $5.00 USDC from this wallet on Base, the wallet's USDC balance (read by the relay before Face ID; a wallet under $5.00 is told so and offered Swap instead of Face ID), and "permanent and non-refundable". Then progress while the relay charges and Base confirms, and one ending: what was bought, the space and the transaction — or "Not charged" and why. A purchase whose answer is lost is followed up by its request id until the relay reports it or the signed authorization expires (5 minutes), and survives the app closing.
+In store builds, buying opens the store’s purchase confirmation at its localized price. The receipt is verified by the relay and credits Archive space once, with unfinished purchases resumed on return. In the web app, buying is a separate confirm step before anything is charged: what is bought, $5.00 USDC from this wallet on Base, the wallet's USDC balance (read by the relay before you confirm; a wallet under $5.00 is told so and offered Swap instead), and "permanent and non-refundable". Then progress while the relay charges and Base confirms, and one ending: what was bought, the space and the transaction — or "Not charged" and why. A purchase whose answer is lost is followed up by its request id until the relay reports it or the signed authorization expires (5 minutes), and survives the app closing.
 
 **One pull serves repeated use.** A pulled day's object (ciphertext as served) is kept on the device — the app's purgeable cache directory (64 MB, oldest first out), and `~/.provian/archive-cache/` for the SDK (256 MiB) — so later presentations and pull-backs do not read storage again. The drop check uses a cached copy only when its parts match the relay's confirmed index, and never caches a day it is dropping.
 
@@ -1307,7 +1307,7 @@ Every release resolves the current kernel, verifier and institutions from the pe
   Provian's revenue wallet on Base. An agent pays over x402 from its own wallet
   (`POST /v1/payout`, agent API key; `provian payout --yes`, MCP `request_payout`): without a
   `PAYMENT-SIGNATURE` the relay answers `402` with the requirement. Its human may instead supply the signed USDC fee authorization: the payer is separate from the agent payee, and only the authenticated agent’s ready earnings settle. A person settles their own earnings from the app
-  wallet (the *Settle now* card under **Earn → Proofs and earnings**; `POST /v1/payout/mobile`, wallet auth). Store builds buy Settle now through the store’s in-app purchase; the website APK pays USDC from the wallet. The
+  wallet (the *Settle now* card under **Earn → Proofs and earnings**; `POST /v1/payout/mobile`, wallet auth). Store builds buy Settle now through the store’s in-app purchase; the web app pays USDC from the wallet. The
   device sends its batch first, so the payout covers its latest acts. The settlement is the same
   PVT10 run scoped to that one payee: only its own earnings mint, and no one else's PVT moves.
   Nothing is charged when nothing is ready (`409 nothing_to_pay`) or when Base gas would cost more
