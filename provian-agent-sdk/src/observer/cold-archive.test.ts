@@ -115,6 +115,38 @@ describe.skipIf(!sqliteAvailability().available)('a described cold archive is hi
     expect(await pass(s.h, s.registryFile, stamp + 7000)).toEqual({ pes: 0, broken: [] });
   });
 
+  it('a session archived twice is history through its highest archive (RED: the lower one leaves emptied rows to flag)', async () => {
+    const s = store();
+    turn(s.db, 'old', 1, stamp - 10);
+    configureProgram(program(spec(s.root, true)), s.registryFile, stamp);
+    turn(s.db, 'old', 4, stamp + 100);
+    expect((await pass(s.h, s.registryFile, stamp + 1000)).pes).toBe(1);
+    // Listed 3, 6, 2: the first, the last and the lowest archive all stop short of the highest.
+    archive(s.db, 'old', 3);
+    archive(s.db, 'old', 6);
+    archive(s.db, 'old', 2);
+    turn(s.db, 'old', 7, stamp + 2000);
+    expect(await pass(s.h, s.registryFile, stamp + 3000)).toEqual({ pes: 1, broken: [] });
+  });
+
+  it('a session the program restores and resumes mints only its new work: the restored history never mints again', async () => {
+    const s = store();
+    turn(s.db, 'old', 1, stamp - 10);
+    configureProgram(program(spec(s.root, true)), s.registryFile, stamp);
+    turn(s.db, 'old', 4, stamp + 100);
+    expect((await pass(s.h, s.registryFile, stamp + 1000)).pes).toBe(1);
+    archive(s.db, 'old', 6);
+    expect(await pass(s.h, s.registryFile, stamp + 2000)).toEqual({ pes: 0, broken: [] });
+    // Restoring puts the original events back in their rows and drops the archive; the session then resumes.
+    s.db.prepare('DELETE FROM events WHERE session_id = ? AND seq <= 6').run('old');
+    turn(s.db, 'old', 1, stamp - 10);
+    turn(s.db, 'old', 4, stamp + 100);
+    s.db.prepare('DELETE FROM cold_archives WHERE session_id = ?').run('old');
+    turn(s.db, 'old', 7, stamp + 3000);
+    expect(await pass(s.h, s.registryFile, stamp + 4000)).toEqual({ pes: 1, broken: [] });
+    expect(await pass(s.h, s.registryFile, stamp + 5000)).toEqual({ pes: 0, broken: [] });
+  });
+
   it('an emptied row after the archive still flags: the archive hides only what it covers', async () => {
     const s = store();
     turn(s.db, 'old', 1, stamp - 10);
