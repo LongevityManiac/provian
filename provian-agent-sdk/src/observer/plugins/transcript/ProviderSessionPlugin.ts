@@ -7,10 +7,9 @@
  * this machine's own Provian state. A file becomes a session store only by holding a record the
  * provider-format reader (`provider-formats.ts`) recognizes; every other line is ignored. A store a
  * program already DESCRIBED for the transcript lane is left to that lane, and so is the store of a
- * program set up on the OTel or proxy lane: one program, one lane. Session files come before the
- * process lane: on an agent's machine the two hand over at the moment this lane first recognizes a
- * tool-calling response (`sessionLaneSinceMs`): the process lane mints no command started after it,
- * and, when the process lane was minting then, this lane mints only responses from then on.
+ * program set up on the OTel or proxy lane: one program, one lane. An agent whose lane was set up as
+ * the process lane (a recorded template launcher, on a platform that lane reads, with no program on
+ * another lane) keeps it: there this lane stands down (`processLaneOwnsMachine`).
  *
  * What it mints: one `agent_tool_orchestration` PE per model response that calls a tool — the lane
  * groups a response a store saved block by block (one response id) or item by item (consecutive
@@ -71,10 +70,6 @@ interface Pending {
 }
 interface State {
   watermark: number; files: Record<string, FileState>; pending: Record<string, PluginPE>;
-  /** When this lane first recognized a tool-calling response on this machine (the process-lane handoff). */
-  recognizedAtMs?: number;
-  /** Set when the process lane was minting at that moment: responses before it were that lane's. */
-  handoffFloorMs?: number;
 }
 
 const hash = (s: string): string => createHash('sha256').update(s).digest('hex');
@@ -94,6 +89,15 @@ export function defaultSessionRoots(home = os.homedir(), platform = process.plat
 }
 
 /** A store's label for the PE: the root directory it lives under, as a plain name. Not a catalog. */
+/**
+ * True when an agent's machine has the process lane as its agent's lane: a launcher recorded in
+ * template mode (a direct-mode launcher mints nothing), on a platform the process lane reads, and no
+ * program set up on another lane (then the process lane is inert). Only then does this lane stand down.
+ */
+export function processLaneOwnsMachine(input: { launcherMode: 'template' | 'direct' | null; platform: NodeJS.Platform; programsOnOtherLanes: number }): boolean {
+  return input.launcherMode === 'template' && (input.platform === 'linux' || input.platform === 'darwin') && input.programsOnOtherLanes === 0;
+}
+
 export function storeLabel(file: string, roots: readonly string[]): string {
   for (const root of roots) {
     const rel = path.relative(root, file);
@@ -130,16 +134,16 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   private recordsRead = 0; private responsesSeen = 0; private emitted = 0; private skippedClaimed = 0;
   private lastCapture: number | null = null;
 
-  private readonly processLaneMinting: () => boolean;
+  private readonly standDown: () => boolean;
 
-  constructor(options: { home?: string; roots?: () => string[]; statePath?: string; now?: () => number; registry?: ProgramWitnessRegistry; ledger?: () => TurnLedger; processLaneMinting?: () => boolean } = {}) {
+  constructor(options: { home?: string; roots?: () => string[]; statePath?: string; now?: () => number; registry?: ProgramWitnessRegistry; ledger?: () => TurnLedger; standDown?: () => boolean } = {}) {
     const home = options.home ?? os.homedir();
     this.statePath = options.statePath ?? path.join(home, '.provian', 'provider-session-state.json');
     this.now = options.now ?? Date.now;
     this.roots = options.roots ?? (() => defaultSessionRoots(home));
     this.registry = options.registry ?? new ProgramWitnessRegistry(programWitnessPath(home));
     this.ledger = options.ledger ?? (options.statePath || options.home ? ledgerBeside(this.statePath) : sharedTurnLedger);
-    this.processLaneMinting = options.processLaneMinting ?? (() => false);
+    this.standDown = options.standDown ?? (() => false);
     let loaded: State | null = null;
     try { loaded = JSON.parse(fs.readFileSync(this.statePath, 'utf8')) as State; } catch { /* first run */ }
     this.state = loaded && typeof loaded.watermark === 'number' ? loaded : { watermark: this.now(), files: {}, pending: {} };
@@ -151,8 +155,6 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   async stop(): Promise<void> { await this.polling; this.save(); }
   async finalize(): Promise<void> { this.save(); }
   setDeviceRegisteredAtMs(ms: number | null): void { this.deviceRegisteredAtMs = ms; }
-  /** When session files became this machine's witness (null: not yet). The process lane mints no command started after it. */
-  sessionLaneSinceMs(): number | null { return this.state.recognizedAtMs ?? null; }
   tick(_session: SessionState | null): PluginContribution | null {
     if (!this.polling && this.now() - this.lastPoll >= PROVIDER_SESSION_POLL_MS) void this.rescan();
     return null;
@@ -225,6 +227,13 @@ export class ProviderSessionPlugin implements ObserverPlugin {
 
   private async poll(): Promise<void> {
     this.lastPoll = this.now();
+    if (this.standDown()) {
+      // The process lane is this agent's lane: read nothing, and if that ever changes, start then.
+      this.open.clear(); this.readPos.clear(); this.stamps.clear();
+      this.state.files = {}; this.state.watermark = this.now(); this.files = []; this.lastDiscovery = -Infinity;
+      this.save();
+      return;
+    }
     if (this.now() - this.lastDiscovery >= PROVIDER_SESSION_DISCOVERY_MS) await this.discover();
     const roots = this.roots();
     // Read every poll, so a program described or set up on another lane leaves this lane at once.
@@ -338,11 +347,6 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       return;
     }
     const r: RecognizedResponse = reading.response;
-    if (r.calls.length && this.state.recognizedAtMs === undefined) {
-      this.state.recognizedAtMs = this.now();
-      if (this.processLaneMinting()) this.state.handoffFloorMs = this.state.recognizedAtMs;
-      this.save();
-    }
     if (reading.cwd) ctx.cwd = reading.cwd;
     if (r.model) ctx.model = r.model;
     this.context.set(source, ctx);
@@ -378,7 +382,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     const p = this.open.get(source);
     this.open.delete(source);
     if (!p || !p.calls.length || !p.key) return;
-    const floor = Math.max(this.state.watermark, this.deviceRegisteredAtMs ?? 0, this.state.handoffFloorMs ?? 0);
+    const floor = Math.max(this.state.watermark, this.deviceRegisteredAtMs ?? 0);
     if (p.end < floor) return;
     if (p.start < floor) p.start = p.end;
     const callIds = p.calls.map(c => c.id).filter((id): id is string => !!id);

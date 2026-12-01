@@ -194,9 +194,6 @@ export interface ProcessLaneOptions {
   readonly identifyProgram?: (entry: { pid: number; args: string; argv?: readonly string[]; exe?: string }) => string | null;
   /** True when this agent has another lane (then this lane is inert). Default: the registry holds a program. */
   readonly otherLaneActive?: () => boolean;
-  /** When the session-file lane became this machine's witness (null: not yet). No command started at or
-   *  after it is minted here, and a minute later (every earlier command sealed) the lane is inert. */
-  readonly sessionLaneSinceMs?: () => number | null;
   /** The launcher record file (tests). */
   readonly launcherFile?: string;
   /** Where the action file and lane state are written (tests); default `~/.provian`. */
@@ -267,8 +264,6 @@ export const LAUNCHER_INSIDE_COMMAND_MS = 30_000;
 export const LAUNCHER_NOT_SEEN_MS = 10 * 60_000;
 /** A pause between poll ticks this long is the machine asleep, not the launcher missing. */
 const SUSPEND_GAP_MS = 30_000;
-/** After the session-file lane takes over, commands started before it still seal and mint for this long. */
-export const SESSION_LANE_HANDOFF_GRACE_MS = 60_000;
 /** How often the registry / launcher record are re-read (two small files). */
 const CONFIG_REFRESH_MS = 1_000;
 /** How long discovery trusts a process's command line read earlier (it is re-read after an exec that
@@ -463,9 +458,6 @@ export class ProcessLanePlugin implements ObserverPlugin {
     );
   }
 
-  /** True while this lane is minting the agent's commands (an active launcher, no other lane). */
-  isMinting(): boolean { return this.active && !this.inert && this.state === 'active'; }
-
   async start(): Promise<void> {
     this.active = true;
     this.refreshConfig(true);
@@ -499,8 +491,7 @@ export class ProcessLanePlugin implements ObserverPlugin {
     const now = this.now();
     if (!force && now - this.lastConfigAtMs < CONFIG_REFRESH_MS) return;
     this.lastConfigAtMs = now;
-    const handedOver = this.opts.sessionLaneSinceMs?.() ?? null;
-    this.inert = this.otherLaneActive() || (handedOver !== null && now >= handedOver + SESSION_LANE_HANDOFF_GRACE_MS);
+    this.inert = this.otherLaneActive();
     const file = this.opts.launcherFile ?? processLauncherPath();
     const rec = readLauncherRecord(file);
     const key = rec ? launcherRecordKey(rec) : '';
@@ -1141,8 +1132,6 @@ export class ProcessLanePlugin implements ObserverPlugin {
     for (const act of this.tracker.drainSealed()) {
       // Sealed while another lane became active : the act is that lane's program's, never this one's.
       if (this.inert) continue;
-      const handedOver = this.opts.sessionLaneSinceMs?.() ?? null;
-      if (handedOver !== null && act.startedAtMs >= handedOver) continue;
       this.inFlight.set(act.turnId, { act, attempts: 0 });
       this.queue.push(this.toPE(act));
       this.observer.log('info', 'process lane sealed command act', {
