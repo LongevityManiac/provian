@@ -324,6 +324,10 @@ export function parseProgramDescription(raw: unknown): Omit<ProgramWitness, 'set
     if (s.timestamp !== undefined && typeof s.timestamp !== 'string') throw new Error('timestamp must be a field path');
     if (!s.fileNames?.length && !s.suffix) throw new Error('describe the session filenames');
     if (s.sqlite && !Object.entries(s.sqlite).every(([,v]) => v === undefined || typeof v === 'string' && /^[A-Za-z_][A-Za-z0-9_]*$/.test(v))) throw new Error('invalid SQLite columns');
+    if (s.sqlite) {
+      const archive = [s.sqlite.archiveTable, s.sqlite.archiveSessionColumn, s.sqlite.archiveLastSeqColumn];
+      if (archive.some(v => v !== undefined) && !archive.every(v => v !== undefined)) throw new Error('a SQLite cold archive needs archiveTable, archiveSessionColumn and archiveLastSeqColumn together');
+    }
     if (!s.rules.some(r => r.kind === 'tool_call' && r.name)) throw new Error('describe model responses with tool calls');
     // Fragments are grouped by responseId when the store gives one, otherwise in order up to the
     // completion rule (a Codex CLI rollout's tool-call records carry no response id,); a

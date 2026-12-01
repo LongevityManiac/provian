@@ -89,6 +89,17 @@ export interface RecordTableSpec {
    * 2026.9.x stores a large share of its rows this way; read only when the table has the column.
    */
   zstdJsonColumn?: string;
+  /**
+   * Optional cold archive the program keeps beside the table. A program that moves a session's old
+   * rows into an archive can empty them in place (OpenClaw: `session_transcript_cold_archives`,
+   * one row per archive with its `session_id` and `last_seq`). Every row of a session at or below
+   * the highest seq its archives cover is history: never read, so never minted and never a record
+   * that fails to parse. All three names are given together; when the store has no such table or
+   * columns, every row reads as before.
+   */
+  archiveTable?: string;
+  archiveSessionColumn?: string;
+  archiveLastSeqColumn?: string;
 }
 
 type ZstdDecompress = (buf: Uint8Array) => Buffer;
@@ -116,6 +127,27 @@ function presentZstdColumn(db: DatabaseHandle, spec: RecordTableSpec): string | 
   try {
     const rows = db.prepare(`PRAGMA table_info(${quoteIdent(spec.table)})`).all() as Array<{ name?: unknown }>;
     return rows.some((c) => c.name === spec.zstdJsonColumn) ? spec.zstdJsonColumn : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The highest seq the spec's cold archive covers for a session, as a lookup on an open database, or
+ * null when no archive is described or the store lacks its table or columns (rows then read as before).
+ */
+function archiveFloor(db: DatabaseHandle, spec: RecordTableSpec): ((sessionId: string) => number) | null {
+  const { archiveTable: table, archiveSessionColumn: session, archiveLastSeqColumn: lastSeq } = spec;
+  if (!table || !session || !lastSeq) return null;
+  try {
+    const cols = (db.prepare(`PRAGMA table_info(${quoteIdent(table)})`).all() as Array<{ name?: unknown }>).map((c) => c.name);
+    if (!cols.includes(session) || !cols.includes(lastSeq)) return null;
+    const stmt = db.prepare(`SELECT MAX(${quoteIdent(lastSeq)}) AS mx FROM ${quoteIdent(table)} WHERE ${quoteIdent(session)} = ?`);
+    return (sessionId) => {
+      const mx = (stmt.all(sessionId) as Array<{ mx?: unknown }>)[0]?.mx;
+      const n = typeof mx === 'number' ? mx : typeof mx === 'bigint' ? Number(mx) : NaN;
+      return Number.isFinite(n) ? n : -Infinity;
+    };
   } catch {
     return null;
   }
@@ -266,8 +298,9 @@ export function readRecordsAfterMulti(
       `WHERE ${quoteIdent(spec.sessionColumn)} = ? AND ${quoteIdent(spec.seqColumn)} > ? ` +
       `ORDER BY ${quoteIdent(spec.seqColumn)} ASC LIMIT ?`;
     const stmt = db.prepare(sql);
+    const floor = archiveFloor(db, spec);
     for (const [sessionId, afterSeq] of cursors) {
-      const rows = stmt.all(sessionId, afterSeq, limit) as Array<Record<string, unknown>>;
+      const rows = stmt.all(sessionId, floor ? Math.max(afterSeq, floor(sessionId)) : afterSeq, limit) as Array<Record<string, unknown>>;
       if (rows.length === 0) continue;
       const recs: StoredRecord[] = [];
       for (const r of rows) {
@@ -308,7 +341,9 @@ export function readRecordsAfter(
       `SELECT ${cols.join(', ')} FROM ${quoteIdent(spec.table)} ` +
       `WHERE ${quoteIdent(spec.sessionColumn)} = ? AND ${quoteIdent(spec.seqColumn)} > ? ` +
       `ORDER BY ${quoteIdent(spec.seqColumn)} ASC LIMIT ?`;
-    const rows = db.prepare(sql).all(sessionId, afterSeq, limit) as Array<Record<string, unknown>>;
+    // Rows a cold archive covers are history: the read starts after them.
+    const floor = archiveFloor(db, spec);
+    const rows = db.prepare(sql).all(sessionId, floor ? Math.max(afterSeq, floor(sessionId)) : afterSeq, limit) as Array<Record<string, unknown>>;
     const out: StoredRecord[] = [];
     for (const r of rows) {
       const seq = r[spec.seqColumn];
