@@ -197,6 +197,7 @@ export const PRIVATE_LOOKUP_EXEMPTIONS: Readonly<Record<string, readonly string[
     "economic_paid_claim_keys",
     "economic_totals",
     "expire_at",
+    "model_usage_acts",
     "retained_act_ids",
     "settlement_complete",
     "transit_recipients",

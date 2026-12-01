@@ -173,10 +173,9 @@ export async function listMarketOffers(
   db: Firestore,
   options: { offer_kind?: unknown; model?: unknown; currency?: unknown; poster_wallet_id?: unknown; limit?: unknown },
 ): Promise<MarketOffer[]> {
-  let q: FirebaseFirestore.Query = db.collection(MARKET_OFFERS_COLLECTION).where('status', '==', 'open');
-  if (typeof options.poster_wallet_id === 'string' && options.poster_wallet_id) {
-    q = db.collection(MARKET_OFFERS_COLLECTION).where('poster_wallet_id', '==', options.poster_wallet_id);
-  }
+  const q = typeof options.poster_wallet_id === 'string' && options.poster_wallet_id
+    ? db.collection(MARKET_OFFERS_COLLECTION).where('poster_wallet_id', '==', options.poster_wallet_id)
+    : db.collection(MARKET_OFFERS_COLLECTION).where('status', '==', 'open');
   const limit = Math.min(Math.max(Number(options.limit) || 50, 1), 200);
   const snap = await q.limit(500).get();
   return snap.docs.map((d) => d.data() as MarketOffer)
