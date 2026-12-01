@@ -14,14 +14,26 @@ function machine(mode: 'template' | 'direct' | null) {
 const none = { programs: () => [] };
 
 describe('the daemon\'s agent-lane wiring', () => {
-  it('an agent already on the process lane is claimed for it at start; RED: its session files then never mint', () => {
+  it('an agent already on the process lane is claimed for it at start; RED: its session files mint nothing until they are recognized', () => {
     const m = machine('template');
     const w = wireAgentLane({ ...m, registry: none, platform: 'linux' });
     expect(readAgentLane(m.claimFile)).toBe('process');
-    expect(w.sessionLane.held()).toBe('process');
+    expect(w.sessionLane.record()).toEqual({ lane: 'process', cutMs: null });
     expect(w.sessionLane.claim()).toBe(false);
     expect(w.processLane.otherLaneActive()).toBe(false);
     expect(w.processLane.laneClaim()).toBe(true);
+  });
+
+  it('once its session files are recognized the agent moves to them at a single cut; RED: the process lane is then inert and mints nothing, even across a restart', () => {
+    const m = machine('template');
+    const w = wireAgentLane({ ...m, registry: none, platform: 'linux', now: () => 7_000 });
+    expect(w.sessionLane.moveHere()).toEqual({ lane: 'session_files', cutMs: 7_000 });
+    expect(w.processLane.laneClaim()).toBe(false);
+    expect(w.processLane.otherLaneActive()).toBe(true);
+    // The daemon restarts: the process lane still owns the machine by its files, but the move stands.
+    const again = wireAgentLane({ ...m, registry: none, platform: 'linux', now: () => 9_000 });
+    expect(again.sessionLane.record()).toEqual({ lane: 'session_files', cutMs: 7_000 });
+    expect(again.processLane.laneClaim()).toBe(false);
   });
 
   it('with no process-lane agent the first lane to mint holds the machine; RED: the process lane is then inert and mints nothing', () => {
@@ -49,7 +61,7 @@ describe('the daemon\'s agent-lane wiring', () => {
     const warnings: Array<Record<string, unknown>> = [];
     try {
       const w = wireAgentLane({ ...m, registry: none, platform: 'linux', warn: (_m, d) => warnings.push(d) });
-      for (let i = 0; i < 5; i++) { w.sessionLane.claim(); w.processLane.laneClaim(); }
+      for (let i = 0; i < 5; i++) { w.sessionLane.claim(); w.sessionLane.moveHere(); w.processLane.laneClaim(); }
     } finally { fs.chmodSync(dirOf, 0o700); }
     expect(warnings.map(w => w.lane).sort()).toEqual(['process', 'session_files']);
   });

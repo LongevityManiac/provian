@@ -16,6 +16,7 @@ import { readProviderRecord } from './provider-formats';
 import { modelUsage, modelIdOrNull } from '../../model-usage';
 import { sharedTurnLedger, ledgerBeside, responseClaimKeys, type TurnLedger } from '../../turn-ledger';
 import { turnLineageMarkers } from '../../turn-lineage';
+import type { SessionLaneClaim } from '../../agent-lane-wiring';
 interface Response { program?:string; key:string; start:number; end:number; calls:string[]; names:string[]; model?:string|null; input?:number|null; output?:number|null; provider?:string|null; responseId?:string|null; files?:string[]; cwd?:string|null; origins:NonNullable<PluginPE['input_origins']>; invocations:Record<string,LinkSpendInvocation>; fingerprints:string[];output_digests?:NonNullable<PluginPE['output_digests']> }
 interface SourceState { cursor:number; checkpoint?:string; replay?:boolean; response?:string;origins?:NonNullable<PluginPE['input_origins']> }
 interface State { sources:Record<string,SourceState>; pending:Record<string,PluginPE>; responses:Record<string,Response>; closed:Record<string,boolean>; copies:Record<string,boolean>; serial:number; lastReadMs:number }
@@ -49,9 +50,12 @@ export class TranscriptPlugin implements ObserverPlugin {
  private readonly settleMs:number;
  private readonly ledger:()=>TurnLedger;
  private readonly marks=new Map<string,FileMark>();
+ /** On an agent's machine: the claim that makes the session files or the process lane the one that mints. */
+ private readonly agentLane:SessionLaneClaim|null;
  private polling:Promise<void>|null=null;
  private scan:TranscriptScan={sources:0,unchanged:0,bytesVerified:0,bytesParsed:0};
- constructor(options:{home?:string;registry?:ProgramWitnessRegistry;statePath?:string;now?:()=>number;stampSettleMs?:number;ledger?:()=>TurnLedger}={}) {
+ constructor(options:{home?:string;registry?:ProgramWitnessRegistry;statePath?:string;now?:()=>number;stampSettleMs?:number;ledger?:()=>TurnLedger;agentLane?:SessionLaneClaim}={}) {
+  this.agentLane=options.agentLane??null;
   const home=options.home??os.homedir();this.registry=options.registry??new ProgramWitnessRegistry(programWitnessPath(home));
   this.statePath=options.statePath??path.join(home,'.provian','described-response-state.json');this.now=options.now??Date.now;this.settleMs=options.stampSettleMs??TRANSCRIPT_STAMP_SETTLE_MS;this.ledger=options.ledger??(options.statePath?ledgerBeside(options.statePath):options.home?ledgerBeside(this.statePath):sharedTurnLedger);
   this.state=fs.existsSync(this.statePath)?JSON.parse(fs.readFileSync(this.statePath,'utf8')):{sources:{},pending:{},responses:{},closed:{},copies:{},serial:0,lastReadMs:0};
@@ -203,6 +207,16 @@ export class TranscriptPlugin implements ObserverPlugin {
   // it claimed in that minute was already witnessed there.
   const rawCallIds=r.calls.map(k=>{try{const v=JSON.parse(k) as unknown;return Array.isArray(v)&&v[0]==='string'?String(v[1]):null;}catch{return null;}}).filter((x):x is string=>!!x);
   if(rawCallIds.length&&this.ledger().claimedBetween(responseClaimKeys(null,null,rawCallIds),p.setupAtMs,p.setupAtMs+DESCRIBED_HANDOFF_MS)){this.save();return;}
+  if(this.agentLane) {
+   // On an agent's machine its described session files are its lane once a response is recognized there.
+   // A machine the process lane holds moves to them now, once; this response is at the cut and is not
+   // minted, and after the move only a response that began at or after the cut is (records carry their
+   // own time, so the cut is by time). A claim that cannot be read mints nothing.
+   const rec=this.agentLane.record();
+   if(rec==='unreadable'){this.save();return;}
+   if(rec===null?!this.agentLane.claim():rec.lane==='process'){this.agentLane.moveHere();this.save();return;}
+   if(rec!==null&&rec.cutMs!==null&&r.start<rec.cutMs){this.save();return;}
+  }
   const claimKeys=[...responseClaimKeys(r.provider??null,r.responseId??null,[]),'d:'+id];
   const markers=turnLineageMarkers([],r.cwd??null);
   if(!this.ledger().claim(claimKeys,{turn_id:turnId,at:r.end,provider:r.provider??null,files:r.files??[],dirs:markers.dirs})){this.save();return;}

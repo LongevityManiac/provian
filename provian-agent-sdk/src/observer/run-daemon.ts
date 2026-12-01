@@ -456,14 +456,15 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
   };
   const otelPlugin = plugins.has('otel') && (isAgentDevice || humanLaneConfigured('otel')) ? new OTelPlugin({ forceActive: true, programRegistry: programs, peerAttributor }) : null;
   if (otelPlugin) registerBuiltInLane(observer, otelPlugin);
-  const transcriptPlugin = plugins.has('transcript') ? new TranscriptPlugin({ registry: programs }) : null;
-  if (transcriptPlugin) registerBuiltInLane(observer, transcriptPlugin);
-  // Tool-calling responses in any session store, by the providers' own formats (no description).
-  // On an agent's machine its session files and its process lane never both mint: the first to mint
-  // claims the machine (an agent already on the process lane is claimed for it here, at start).
+  // On an agent's machine its session files and its process lane never both mint. An agent already on
+  // the process lane is claimed for it here, at start; the first time its session files (described or in
+  // a provider's format) are recognized, the machine moves to them once, at a single cut.
   const agentLane = isAgentDevice && plugins.has('process_lane')
     ? wireAgentLane({ claimFile: agentLanePath(), launcherFile: processLauncherPath(), registry: programs, platform: process.platform, warn: (m, d) => observer.log('warn', m, d) })
     : null;
+  const transcriptPlugin = plugins.has('transcript') ? new TranscriptPlugin({ registry: programs, ...(agentLane ? { agentLane: agentLane.sessionLane } : {}) }) : null;
+  if (transcriptPlugin) registerBuiltInLane(observer, transcriptPlugin);
+  // Tool-calling responses in any session store, by the providers' own formats (no description).
   const providerSessionPlugin = plugins.has('provider_sessions') ? new ProviderSessionPlugin({ registry: programs, ...(agentLane ? { agentLane: agentLane.sessionLane } : {}) }) : null;
   if (providerSessionPlugin) registerBuiltInLane(observer, providerSessionPlugin);
   if (plugins.has('llm')) registerBuiltInLane(observer, new LLMPlugin({ initialProbe: localInference }));

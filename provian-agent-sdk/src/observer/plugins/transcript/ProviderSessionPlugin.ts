@@ -7,9 +7,12 @@
  * this machine's own Provian state. A file becomes a session store only by holding a record the
  * provider-format reader (`provider-formats.ts`) recognizes; every other line is ignored. A store a
  * program already DESCRIBED for the transcript lane is left to that lane, and so is the store of a
- * program set up on the OTel or proxy lane: one program, one lane. An agent whose lane was set up as
- * the process lane keeps it: on an agent's machine the first of the two lanes to mint claims the
- * machine (`agent-lane-claim.ts`) and the other never mints there.
+ * program set up on the OTel or proxy lane: one program, one lane. On an agent's machine its session
+ * files are its lane once they are recognized (`agent-lane-claim.ts`): while the process lane holds the
+ * machine this lane reads but mints nothing, and the first tool-calling response it recognizes written
+ * after it began reading moves the machine to the session files at a single cut, at the end of that
+ * pass. Every byte a store held at the cut is before it, and a response that began before the cut is
+ * not minted; the process lane mints no command after it. Nothing mints twice.
  *
  * What it mints: one `agent_tool_orchestration` PE per model response that calls a tool — the lane
  * groups a response a store saved block by block (one response id) or item by item (consecutive
@@ -40,7 +43,7 @@ import { sharedTurnLedger, ledgerBeside, responseClaimKeys, type TurnLedger } fr
 import { turnLineageMarkers } from '../../turn-lineage';
 import type { ObservedToolCall } from '../model-proxy/parse';
 import { readLauncherRecord } from '../process-lane/launcher';
-import type { AgentLane } from '../../agent-lane-claim';
+import type { SessionLaneClaim } from '../../agent-lane-wiring';
 
 export const PROVIDER_SESSION_LANE_TOOL = 'provian:transcript';
 export const PROVIDER_SESSION_POLL_MS = 5_000;
@@ -72,8 +75,10 @@ interface Pending {
 }
 interface State {
   watermark: number; files: Record<string, FileState>; pending: Record<string, PluginPE>;
-  /** The process lane is this agent's lane: this lane reads nothing (kept across restarts). */
+  /** The lane claim cannot be read: this lane reads nothing (kept across restarts). */
   stoodDown?: boolean;
+  /** The cut (the machine's move from the process lane) this lane has applied to its stores. */
+  cutApplied?: number;
 }
 
 const hash = (s: string): string => createHash('sha256').update(s).digest('hex');
@@ -149,10 +154,12 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   private lastCapture: number | null = null;
 
   /** On an agent's machine: the claim that makes this lane or the process lane the one that mints. */
-  private readonly agentLane: { claim(): boolean; held(): AgentLane | 'unreadable' | null } | null;
+  private readonly agentLane: SessionLaneClaim | null;
   private readonly standDown: () => boolean;
+  /** A tool-calling response was recognized while the process lane held the machine: move it at the end of this pass. */
+  private moveDue = false;
 
-  constructor(options: { home?: string; roots?: () => string[]; statePath?: string; now?: () => number; registry?: ProgramWitnessRegistry; ledger?: () => TurnLedger; agentLane?: { claim(): boolean; held(): AgentLane | 'unreadable' | null } } = {}) {
+  constructor(options: { home?: string; roots?: () => string[]; statePath?: string; now?: () => number; registry?: ProgramWitnessRegistry; ledger?: () => TurnLedger; agentLane?: SessionLaneClaim } = {}) {
     const home = options.home ?? os.homedir();
     this.statePath = options.statePath ?? path.join(home, '.provian', 'provider-session-state.json');
     this.now = options.now ?? Date.now;
@@ -160,8 +167,8 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     this.registry = options.registry ?? new ProgramWitnessRegistry(programWitnessPath(home));
     this.ledger = options.ledger ?? (options.statePath || options.home ? ledgerBeside(this.statePath) : sharedTurnLedger);
     this.agentLane = options.agentLane ?? null;
-    // The process lane holds this agent's machine (or its claim cannot be read): read nothing.
-    this.standDown = () => { const held = this.agentLane?.held() ?? null; return held === 'process' || held === 'unreadable'; };
+    // The claim cannot be read: read nothing (unknown = block).
+    this.standDown = () => this.agentLane?.record() === 'unreadable';
     let loaded: State | null = null;
     try { loaded = JSON.parse(fs.readFileSync(this.statePath, 'utf8')) as State; } catch { /* first run */ }
     this.state = loaded && typeof loaded.watermark === 'number' ? loaded : { watermark: this.now(), files: {}, pending: {} };
@@ -174,7 +181,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   async finalize(): Promise<void> { this.save(); }
   setDeviceRegisteredAtMs(ms: number | null): void { this.deviceRegisteredAtMs = ms; }
   tick(_session: SessionState | null): PluginContribution | null {
-    // A lane change (the process lane claiming this agent's machine) is acted on at once.
+    // A claim that becomes unreadable (or readable again) is acted on at once.
     const changed = !this.polling && this.standDown() !== (this.state.stoodDown ?? false);
     if (!this.polling && (changed || this.now() - this.lastPoll >= PROVIDER_SESSION_POLL_MS)) void this.rescan();
     return null;
@@ -249,7 +256,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     this.lastPoll = this.now();
     const down = this.standDown();
     if (down) {
-      // The process lane holds this agent's machine: nothing here mints, so nothing is read.
+      // The claim cannot be read: nothing here mints, so nothing is read.
       if (!this.state.stoodDown) {
         this.open.clear(); this.readPos.clear(); this.stamps.clear(); this.state.files = {}; this.files = [];
         this.state.stoodDown = true; this.save();
@@ -257,10 +264,14 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       return;
     }
     if (this.state.stoodDown) {
-      // The claim was cleared by hand: read what is written from now on, nothing from before.
+      // The claim is readable again (or this lane last ran in a version that read nothing while the
+      // process lane held the machine): read what is written from now on, nothing from before.
       this.state.stoodDown = false;
       this.state.files = {}; this.state.watermark = this.now(); this.files = []; this.lastDiscovery = -Infinity;
     }
+    // A move another lane made (or this lane made before a restart) is applied before anything is read.
+    const rec = this.agentLane?.record() ?? null;
+    if (rec && rec !== 'unreadable' && rec.cutMs !== null && this.state.cutApplied !== rec.cutMs) this.applyCut(rec.cutMs);
     if (this.now() - this.lastDiscovery >= PROVIDER_SESSION_DISCOVERY_MS) await this.discover();
     const roots = this.roots();
     // Read every poll, so a program described or set up on another lane leaves this lane at once.
@@ -279,6 +290,36 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     }
     // Responses whose file has been quiet long enough are complete.
     for (const [source, p] of [...this.open]) if (this.now() - p.lastByteAt >= RESPONSE_SETTLE_MS) this.close(source);
+    if (this.moveDue) {
+      // The session files were recognized while the process lane held the machine: move it, and set the
+      // cut on every store in the same synchronous step, so no byte is on both sides of it.
+      this.moveDue = false;
+      const moved = this.agentLane?.moveHere() ?? null;
+      if (moved && moved.cutMs !== null && this.state.cutApplied !== moved.cutMs) this.applyCut(moved.cutMs);
+    }
+    this.save();
+  }
+
+  /**
+   * The machine moved from the process lane to its session files at `cutMs`. Every byte a store holds
+   * when the cut is applied is history: a record there counts only by its own time, at or after the cut,
+   * and an untimed one never. Applied by this lane in the same step as the move, that is every byte
+   * written before the cut; applied later (another lane moved the machine, or this lane restarted) it
+   * also holds what was written since, and an untimed response there goes unminted.
+   */
+  private applyCut(cutMs: number): void {
+    for (const [source, fsState] of Object.entries(this.state.files)) {
+      const file = this.paths.get(source);
+      let st: fs.Stats | null = null;
+      try { if (file) st = fs.statSync(file); } catch { st = null; }
+      // A store whose path this process has not read is seen again fresh: what it holds then is history.
+      if (!file || !st || st.dev !== fsState.dev || st.ino !== fsState.ino) { delete this.state.files[source]; this.readPos.delete(source); this.open.delete(source); continue; }
+      fsState.historyBefore = Math.max(fsState.historyBefore ?? 0, st.size);
+    }
+    this.stamps.clear();
+    // A store first seen after the cut and born after it is read whole; one born before holds history.
+    this.state.watermark = Math.max(this.state.watermark, cutMs);
+    this.state.cutApplied = cutMs;
     this.save();
   }
 
@@ -428,8 +469,16 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     if (!p || !p.calls.length || !p.key) return;
     const floor = Math.max(this.state.watermark, this.deviceRegisteredAtMs ?? 0);
     if (p.end < floor) return;
-    // On an agent's machine only the lane holding the claim mints (the first to mint takes it).
-    if (this.agentLane && !this.agentLane.claim()) return;
+    if (this.agentLane) {
+      // On an agent's machine only the lane holding the claim mints.
+      const rec = this.agentLane.record();
+      if (rec === 'unreadable') return;
+      // Recognized while the process lane holds the machine (or took it a moment ago): the session files
+      // are this agent's lane. The machine moves at the end of this pass; this response is at the cut.
+      if (rec === null ? !this.agentLane.claim() : rec.lane === 'process') { this.moveDue = true; return; }
+      // After a move, only a response that began at or after the cut, read once the cut was applied.
+      if (rec !== null && rec.cutMs !== null && (this.state.cutApplied !== rec.cutMs || p.start < rec.cutMs)) return;
+    }
     if (p.start < floor) p.start = p.end;
     const callIds = p.calls.map(c => c.id).filter((id): id is string => !!id);
     const claimKeys = responseClaimKeys(p.provider, p.responseId, callIds);
