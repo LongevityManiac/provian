@@ -189,14 +189,20 @@ describe(' copy in all 12 locales', () => {
         }
     });
 
-    it('2026-on the person path: commits and chat sessions count, coding-tool calls do not', () => {
-        // 2026-10-22: the chooser card is one line; the coding-tool exception sits under the device
-        // path's Details (deviceToolCallsBody), never in the card body.
+    it('on the person path: commits, AI coding turns and chat sessions all count', () => {
+        // The chooser card is one line; the coding-turn detail sits under the device path's
+        // Details (deviceToolCallsBody), never in the card body.
         const ca = locale('en').connectAgent;
-        expect(ca.devicePathBody).toMatch(/commits and AI chat sessions/);
+        expect(ca.devicePathBody).toMatch(/commits, AI coding turns and AI chat sessions/);
         expect(ca.devicePathBody).not.toMatch(/Claude Code|aren't counted|choose An AI agent/i);
-        expect(ca.deviceToolCallsBody).toMatch(/Claude Code, Codex or Cursor, aren't counted/);
-        expect(ca.deviceToolCallsBody).toMatch(/The commits they help you make are\./);
+        expect(ca.deviceToolCallsBody).toMatch(/every AI response that calls a tool, in Claude Code, Codex, Cursor or any other coding tool, mints to your wallet/);
+        expect(ca.deviceToolCallsBody).toMatch(/Commits still mint too/);
+        expect(ca.deviceToolCallsBody).toMatch(/Content never leaves your computer/);
+        // The retired "your own coding tools don't count" line is gone in every locale.
+        for (const l of LOCALES) {
+            expect(locale(l).connectAgent.deviceToolCallsBody, `${l}.connectAgent.deviceToolCallsBody`).toMatch(/Claude Code/);
+            expect(locale(l).connectAgent.deviceToolCallsBody, `${l}.connectAgent.deviceToolCallsBody`).not.toMatch(/aren't counted/);
+        }
     });
 
     it(' §5: the superseded 09-28 "hosted bots earn from Commons/on-chain only" copy is gone in every locale', () => {
