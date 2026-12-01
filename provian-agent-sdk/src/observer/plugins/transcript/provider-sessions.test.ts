@@ -220,6 +220,86 @@ describe('ProviderSessionPlugin — any session store, once', () => {
     expect(JSON.stringify(back)).not.toContain('owned');
   });
 
+  it('RED: a file the lane cannot open never keeps it from standing down', async () => {
+    let down = false;
+    const p = new ProviderSessionPlugin({ roots: () => [root], statePath, now, standDown: () => down, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) });
+    await p.init(fakeObserver());
+    const locked = path.join(root, 'projects', 'p', 'locked.jsonl');
+    fs.writeFileSync(locked, assistant('msg_locked', clock + 1, [{ type: 'tool_use', id: 'toolu_locked', name: 'Bash', input: {} }]) + '\n');
+    fs.chmodSync(locked, 0o000);
+    const readable = path.join(root, 'projects', 'p', 'readable.jsonl');
+    fs.writeFileSync(readable, assistant('msg_readable', clock + 2, [{ type: 'tool_use', id: 'toolu_readable', name: 'Bash', input: {} }]) + '\n');
+    try {
+      clock += 10; await p.rescan(); // the readable response is open (inside its settle window)
+      down = true; clock += 1_000; await p.rescan();
+      // The stand-down pass finished past the locked file: it closed the readable response and stood down.
+      expect(p.drainPEs().map(pe => pe.metadata?.tool_count)).toEqual([1]);
+      expect(JSON.parse(fs.readFileSync(statePath, 'utf8')).stoodDown).toBe(true);
+    } finally { fs.chmodSync(locked, 0o600); }
+  });
+
+  it('RED: the stand-down pass leaves a response that ended after the process lane took the agent to that lane', async () => {
+    let down = false; let since: number | null = null;
+    const p = new ProviderSessionPlugin({ roots: () => [root], statePath, now, standDown: () => down, standDownSinceMs: () => since, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) });
+    await p.init(fakeObserver());
+    const file = path.join(root, 'projects', 'p', 'ceil.jsonl');
+    fs.writeFileSync(file, assistant('msg_r1', clock + 1, [{ type: 'tool_use', id: 'toolu_r1', name: 'Bash', input: {} }]) + '\n');
+    clock += 10; await p.rescan();
+    fs.appendFileSync(file, assistant('msg_r2', clock + 100, [{ type: 'tool_use', id: 'toolu_r2', name: 'Bash', input: {} }]) + '\n');
+    since = clock + 50; down = true; clock += 1_000; await p.rescan();
+    const pes = p.drainPEs();
+    expect(pes).toHaveLength(1);
+    expect(pes[0].occurredAtMs).toBeLessThan(since);
+  });
+
+  it('RED: a lane change is acted on at the next tick, not the next 5 s poll', async () => {
+    let down = false;
+    const p = new ProviderSessionPlugin({ roots: () => [root], statePath, now, standDown: () => down, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) });
+    await p.init(fakeObserver());
+    await p.rescan();
+    down = true; clock += 1_000; // well inside the poll interval
+    p.tick(null);
+    await p.stop(); // waits for the pass the tick started (if any), starts none
+    expect(JSON.parse(fs.readFileSync(statePath, 'utf8')).stoodDown).toBe(true);
+  });
+
+  it('RED: control handed back while the daemon was stopped resumes from then, never replaying what the process lane owned', async () => {
+    let down = false;
+    const opts = { roots: () => [root], statePath, now, standDown: () => down, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) };
+    const p = new ProviderSessionPlugin(opts); await p.init(fakeObserver());
+    await p.rescan();
+    down = true; clock += 1_000; await p.rescan(); // stood down mid-run
+    const owned = path.join(root, 'projects', 'p', 'owned.jsonl');
+    fs.writeFileSync(owned, assistant('msg_owned2', clock + 1, [{ type: 'tool_use', id: 'toolu_owned2', name: 'Bash', input: {} }]) + '\n');
+    await p.stop();
+    // Restarted after the process lane let go: the store written while it owned the agent is not replayed.
+    down = false; clock = Date.now() + 10_000;
+    const q = new ProviderSessionPlugin(opts); await q.init(fakeObserver()); await q.start();
+    clock += 10; await q.rescan(); clock += RESPONSE_SETTLE_MS; await q.rescan();
+    expect(q.drainPEs()).toHaveLength(0);
+    fs.appendFileSync(owned, assistant('msg_after2', clock + 1, [{ type: 'tool_use', id: 'toolu_after2', name: 'Bash', input: {} }]) + '\n');
+    clock += 10; await q.rescan(); clock += RESPONSE_SETTLE_MS; await q.rescan();
+    expect(q.drainPEs()).toHaveLength(1);
+  });
+
+  it('RED: what was read before a rewrite counts only by its own time, even once its claims have aged out', async () => {
+    let ledger = new TurnLedger(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pv-l1-')), 'l.json'));
+    const p = new ProviderSessionPlugin({ roots: () => [root], statePath, now, ledger: () => ledger, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) });
+    await p.init(fakeObserver());
+    const file = path.join(root, 'projects', 'p', 'aged.jsonl');
+    const raw = (id: string, call: string): string => JSON.stringify({ id, type: 'message', role: 'assistant', model: 'm', content: [{ type: 'tool_use', id: call, name: 'Bash', input: {} }] });
+    fs.writeFileSync(file, raw('msg_read', 'toolu_read') + '\n');
+    clock += 10; await p.rescan(); clock += RESPONSE_SETTLE_MS; await p.rescan();
+    expect(p.drainPEs()).toHaveLength(1); // new work, minted once
+    ledger = new TurnLedger(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pv-l2-')), 'l.json')); // claims aged out
+    const tmp = file + '.tmp';
+    fs.writeFileSync(tmp, fs.readFileSync(file, 'utf8') + raw('msg_later', 'toolu_later') + '\n'); fs.renameSync(tmp, file);
+    clock += 10; await p.rescan(); clock += RESPONSE_SETTLE_MS; await p.rescan();
+    const pes = p.drainPEs();
+    expect(pes).toHaveLength(1);
+    expect(JSON.stringify(pes)).not.toContain('toolu_read');
+  });
+
   it('reads the process lane\'s own files the way it does; RED: a direct-mode launcher or a program on another lane does not own the machine', () => {
     const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-owns-'));
     const launcherFile = path.join(d, 'process-launcher.json');

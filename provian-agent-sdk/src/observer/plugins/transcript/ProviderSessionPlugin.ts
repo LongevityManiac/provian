@@ -103,6 +103,11 @@ export function processLaneOwnsMachine(input: { launcherMode: 'template' | 'dire
 
 /** The same decision read from this machine's files, exactly as the process lane reads them: a registry
  *  that cannot be read counts as no program on another lane (the process lane then stays active too). */
+/** When the launcher record was written (the moment the process lane took the agent), or null. */
+export function launcherRecordedAtMs(launcherFile: string): number | null {
+  try { return fs.statSync(launcherFile).mtimeMs; } catch { return null; }
+}
+
 export function processLaneOwnsFromDisk(input: { launcherFile: string; registry: { programs(): readonly unknown[] }; platform: NodeJS.Platform }): boolean {
   let programsOnOtherLanes = 0;
   try { programsOnOtherLanes = input.registry.programs().length; } catch { programsOnOtherLanes = 0; }
@@ -134,6 +139,8 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   private readonly open = new Map<string, Pending>();
   /** Where this process has read each source to (the persisted cursor may sit earlier, at an open response). */
   private readonly readPos = new Map<string, number>();
+  /** Each source's file path (a source is the path's hash). */
+  private readonly paths = new Map<string, string>();
   /** The (size, mtime, ctime, inode) a source had when this process last read it through. */
   private readonly stamps = new Map<string, string>();
   private readonly context = new Map<string, { model: string | null; cwd: string | null }>();
@@ -146,10 +153,15 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   private lastCapture: number | null = null;
 
   private readonly standDown: () => boolean;
+  /** When the process lane took this agent (its launcher record's time): a response ending at or after
+   *  it is that lane's, even in the pass that stands this lane down. */
+  private readonly standDownSinceMs: () => number | null;
+  /** Set only for the pass that stands this lane down: a response ending at or after it is not minted here. */
+  private passCeilingMs: number | null = null;
   /** This run has read session files (so a stand-down now first finishes what it read). */
   private readingThisRun = false;
 
-  constructor(options: { home?: string; roots?: () => string[]; statePath?: string; now?: () => number; registry?: ProgramWitnessRegistry; ledger?: () => TurnLedger; standDown?: () => boolean } = {}) {
+  constructor(options: { home?: string; roots?: () => string[]; statePath?: string; now?: () => number; registry?: ProgramWitnessRegistry; ledger?: () => TurnLedger; standDown?: () => boolean; standDownSinceMs?: () => number | null } = {}) {
     const home = options.home ?? os.homedir();
     this.statePath = options.statePath ?? path.join(home, '.provian', 'provider-session-state.json');
     this.now = options.now ?? Date.now;
@@ -157,6 +169,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     this.registry = options.registry ?? new ProgramWitnessRegistry(programWitnessPath(home));
     this.ledger = options.ledger ?? (options.statePath || options.home ? ledgerBeside(this.statePath) : sharedTurnLedger);
     this.standDown = options.standDown ?? (() => false);
+    this.standDownSinceMs = options.standDownSinceMs ?? (() => null);
     let loaded: State | null = null;
     try { loaded = JSON.parse(fs.readFileSync(this.statePath, 'utf8')) as State; } catch { /* first run */ }
     this.state = loaded && typeof loaded.watermark === 'number' ? loaded : { watermark: this.now(), files: {}, pending: {} };
@@ -242,6 +255,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
 
   private async poll(): Promise<void> {
     this.lastPoll = this.now();
+    this.passCeilingMs = null;
     const down = this.standDown();
     if (down && this.state.stoodDown) return;
     if (down && !this.readingThisRun) {
@@ -251,6 +265,9 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       this.state.stoodDown = true; this.save();
       return;
     }
+    // The pass that stands this lane down mints only responses that ended before the process lane took
+    // the agent (that lane mints the commands of every later one).
+    if (down) this.passCeilingMs = this.standDownSinceMs() ?? this.now();
     if (!down && this.state.stoodDown) {
       // The process lane let go (it is inert within a second of the change; this is seen within one
       // tick): read what is written from now on, nothing from before.
@@ -267,7 +284,10 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       let real = file; try { real = fs.realpathSync(file); } catch { /* vanished */ }
       if (otherLane.some(n => n === label || n.startsWith(label + '-') || n.split('-')[0] === label)
         || described.some(r => real === r || real.startsWith(r + path.sep))) { this.leaveToOtherLane(file, roots); continue; }
-      await this.readFile(file, roots);
+      // One file the lane cannot read never stops the pass (nor a stand-down that needs it to finish).
+      try { await this.readFile(file, roots); } catch (err) {
+        this.observer?.log('debug', 'capture.provider_sessions_file_unreadable', { error: err instanceof Error ? err.message : String(err) });
+      }
       await turn();
     }
     // Responses whose file has been quiet long enough are complete.
@@ -281,6 +301,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       this.open.clear(); this.readPos.clear(); this.stamps.clear(); this.state.files = {}; this.files = [];
       this.state.stoodDown = true;
     }
+    this.passCeilingMs = null;
     this.save();
   }
 
@@ -296,8 +317,17 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     } catch { delete this.state.files[source]; }
   }
 
+  /** Once nothing is open in a source, its persisted cursor moves to where this run has read it, so a
+   *  later rewrite (or restart) knows every byte before it was already read. */
+  private advanceCursor(source: string): void {
+    const fsState = this.state.files[source]; const read = this.readPos.get(source); const file = this.paths.get(source);
+    if (!fsState || read === undefined || !file || this.open.has(source) || read <= fsState.cursor) return;
+    try { fsState.tail = this.tailHash(file, read); fsState.cursor = read; } catch { /* re-read later */ }
+  }
+
   private async readFile(file: string, roots: readonly string[]): Promise<void> {
     const source = hash(file);
+    this.paths.set(source, file);
     let st: fs.Stats;
     try { st = fs.statSync(file); } catch { return; }
     const stamp = `${st.dev}:${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`;
@@ -416,9 +446,11 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   private close(source: string): void {
     const p = this.open.get(source);
     this.open.delete(source);
+    this.advanceCursor(source);
     if (!p || !p.calls.length || !p.key) return;
     const floor = Math.max(this.state.watermark, this.deviceRegisteredAtMs ?? 0);
     if (p.end < floor) return;
+    if (this.passCeilingMs !== null && p.end >= this.passCeilingMs) return;
     if (p.start < floor) p.start = p.end;
     const callIds = p.calls.map(c => c.id).filter((id): id is string => !!id);
     const claimKeys = responseClaimKeys(p.provider, p.responseId, callIds);

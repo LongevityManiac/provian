@@ -28,7 +28,7 @@ import { processLauncherPath } from './plugins/process-lane/launcher';
 import { GitPlugin } from './plugins/GitPlugin';
 import { registerBuiltInLane } from './built-in-lanes';
 import { OTelPlugin } from './plugins/OTelPlugin';
-import { ProviderSessionPlugin, processLaneOwnsFromDisk } from './plugins/transcript/ProviderSessionPlugin';
+import { ProviderSessionPlugin, processLaneOwnsFromDisk, launcherRecordedAtMs } from './plugins/transcript/ProviderSessionPlugin';
 import { TranscriptPlugin } from './plugins/transcript/TranscriptPlugin';
 import { sqliteAvailability } from './plugins/transcript/record-store';
 import { buildCaptureHealthReport } from './capture-health';
@@ -463,7 +463,7 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
     if (!isAgentDevice || !plugins.has('process_lane')) return false;
     return processLaneOwnsFromDisk({ launcherFile: processLauncherPath(), registry: programs, platform: process.platform });
   };
-  const providerSessionPlugin = plugins.has('provider_sessions') ? new ProviderSessionPlugin({ registry: programs, standDown: processLaneOwns }) : null;
+  const providerSessionPlugin = plugins.has('provider_sessions') ? new ProviderSessionPlugin({ registry: programs, standDown: processLaneOwns, standDownSinceMs: () => launcherRecordedAtMs(processLauncherPath()) }) : null;
   if (providerSessionPlugin) registerBuiltInLane(observer, providerSessionPlugin);
   if (plugins.has('llm')) registerBuiltInLane(observer, new LLMPlugin({ initialProbe: localInference }));
   if (plugins.has('llm_session')) registerBuiltInLane(observer, new LLMSessionPlugin());
