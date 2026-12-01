@@ -103,6 +103,8 @@ export const MONEY_PATH_ROOTS = Object.freeze([
   // includes settlement/operator-runtime.ts, the one module that builds a mint signer
   'provian-backend/src/core/pvt/',
   'provian-backend/src/core/jurisdiction/',
+  // Blocked-jurisdiction pins: the lookup resolves these before the geo database.
+  'provian-backend/data/jurisdiction/blocked-ranges.json',
   // PE METER : the meter seals every act, holds its mint-once keys, builds the
   // pending claims settlement registers, and commits running totals — the whole record half of the
   // money path once pe_history is gone. Its batch wire format decides what a device's act prices as.

@@ -18,5 +18,7 @@ while read -r LOCAL_REF LOCAL_SHA REMOTE_REF REMOTE_SHA; do
   node "$ROOT/scripts/check-workflow-budget.mjs" --rev "$LOCAL_SHA" || STATUS=1
   node "$ROOT/scripts/check-repo-boundary.mjs" --rev "$LOCAL_SHA" || STATUS=1
   node "$ROOT/scripts/check-reader-facing-ids.mjs" --rev "$LOCAL_SHA" || STATUS=1
+  # A new remote ref has no base to compare; the pin file there is checked on its next push.
+  [ "$REMOTE_SHA" = "$ZERO" ] || node "$ROOT/scripts/check-blocked-pins-grow.mjs" --rev "$LOCAL_SHA" --base "$REMOTE_SHA" || STATUS=1
 done
 exit $STATUS

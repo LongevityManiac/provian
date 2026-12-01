@@ -7,7 +7,12 @@ jest.unmock('./country');
 jest.unmock('./blocked-pins');
 jest.unmock('./blocked-pins-audit');
 import { describe, it, expect } from '@jest/globals';
-import { applyPin, countryFromIp, pinnedJurisdiction } from './country';
+import fs from 'fs';
+import path from 'path';
+import { spawnSync } from 'child_process';
+import { pathToFileURL } from 'url';
+import { Reader, type CityResponse } from 'maxmind';
+import { GEO_DATABASE_PATH, applyPin, blockedCodeOf, countryFromIp, locationOf, pinnedJurisdiction } from './country';
 import { BLOCKED_JURISDICTIONS, buildPinIndex, extendPins, formatAddress, parseAddress, pinnedCode, type PinFile } from './blocked-pins';
 import { blockedRangesOf, readPinFile, unpinnedBlockedRanges, describeRange } from './blocked-pins-audit';
 import { INITIAL_JURISDICTION_POLICIES } from './jurisdiction-policy';
@@ -43,6 +48,21 @@ describe('a pin wins over a database answer that moved the address', () => {
   it('an unpinned or already-blocked answer is left as the database gave it (control)', () => {
     expect(applyPin({ country: 'DE', region: 'DE-Hesse' }, null)).toEqual({ country: 'DE', region: 'DE-Hesse' });
     expect(applyPin({ country: 'UA', region: 'UA-09' }, 'UA-14')).toEqual({ country: 'UA', region: 'UA-09' });
+  });
+});
+
+describe('the lookup consults the pins', () => {
+  it('every pinned address the bundled database no longer blocks still resolves to its pin', () => {
+    // Pins a later release moved elsewhere: the population this month's data offers. A removed pin
+    // lookup fails here in any month that has one, not only while the KP allocation is misplaced.
+    const reader = new Reader<CityResponse>(fs.readFileSync(GEO_DATABASE_PATH));
+    const moved = readPinFile().ranges.filter(([first]) => !blockedCodeOf(locationOf(reader.get(first))));
+    console.log(`pinned ranges the bundled database no longer blocks: ${moved.length}`);
+    expect(moved.length).toBeGreaterThan(0);
+    for (const [first, last, code] of moved) {
+      const country = code.startsWith('UA-') ? 'UA' : code;
+      expect([first, countryFromIp(first).country, countryFromIp(last).country]).toEqual([first, country, country]);
+    }
   });
 });
 
@@ -97,4 +117,27 @@ describe('the bundled database against the pins', () => {
     expect(missing.length).toBeGreaterThan(0);
     expect(missing.every(r => r.code === 'KP' && r.family === 4 && r.lo >= KP_FIRST && r.hi <= KP_LAST)).toBe(true);
   }, 120_000);
+});
+
+describe('the pre-push check refuses a pin file that shrinks', () => {
+  const SCRIPT = pathToFileURL(path.resolve(__dirname, '../../../../scripts/check-blocked-pins-grow.mjs')).href;
+  const dropped = (before: PinFile, after: PinFile): string[] => {
+    const js = `const { droppedPins } = await import(${JSON.stringify(SCRIPT)});
+      process.stdout.write(JSON.stringify(droppedPins(${JSON.stringify(before)}, ${JSON.stringify(after)})));`;
+    const res = spawnSync(process.execPath, ['--input-type=module', '-e', js], { encoding: 'utf8' });
+    if (res.status !== 0) throw new Error(res.stderr);
+    return JSON.parse(res.stdout) as string[];
+  };
+  const pins: PinFile = { ranges: [['10.0.0.0', '10.0.1.255', 'IR'], ['2001:db8::', '2001:db8::ffff', 'KP']] };
+  it('accepts kept, merged and added pins', () => {
+    expect(dropped(pins, pins)).toEqual([]);
+    expect(dropped(pins, { ranges: [['9.0.0.0', '10.0.3.255', 'IR'], ['2001:db8::', '2001:db8::1:0', 'KP']] })).toEqual([]);
+    expect(dropped(pins, { ranges: [['10.0.0.0', '10.0.0.255', 'IR'], ['10.0.1.0', '10.0.1.255', 'IR'], ['2001:db8::', '2001:db8::ffff', 'KP']] })).toEqual([]);
+  });
+  it('refuses a removed, narrowed or recoded pin (control)', () => {
+    expect(dropped(pins, { ranges: [pins.ranges[1]] })).toEqual(['10.0.0.0-10.0.1.255 IR']);
+    expect(dropped(pins, { ranges: [['10.0.0.0', '10.0.1.254', 'IR'], pins.ranges[1]] })).toEqual(['10.0.0.0-10.0.1.255 IR']);
+    expect(dropped(pins, { ranges: [['10.0.0.0', '10.0.0.255', 'IR'], ['10.0.1.0', '10.0.1.255', 'KP'], pins.ranges[1]] })).toEqual(['10.0.0.0-10.0.1.255 IR']);
+    expect(dropped(pins, { ranges: [pins.ranges[0], ['2001:db8::', '2001:db8::ffff', 'IR']] })).toEqual(['2001:db8::-2001:db8::ffff KP']);
+  });
 });
