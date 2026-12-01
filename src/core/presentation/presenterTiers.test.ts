@@ -7,6 +7,8 @@ describe('presenter tier options', () => {
     it('a hire offers only the reputation tier (its handshake takes the 15 PVT floor); so does a vouch', () => {
         expect(presenterTierOptions('hire')).toEqual(['reputation']);
         expect(presenterTierOptions('vouch')).toEqual(['reputation']);
+        // taking a standing offer is a hire handshake to the offer's poster: same floor, same tier.
+        expect(presenterTierOptions('offer')).toEqual(['reputation']);
     });
 
     it('every other presentation keeps both tiers', () => {

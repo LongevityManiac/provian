@@ -14,7 +14,9 @@ import { ZeroHash } from 'ethers';
  * one-time acknowledgement of the admin key's dispute role first); RELEASES payment on-chain
  * (releaseEscrow, then /complete); DISPUTES a funded escrow before auto-release
  * (disputeEscrow, then /dispute); takes the refund once the dispute times out
- * hired delivers (a link and/or text) and is told auto-release protects them
+ * hired delivers (a link and/or text) and is told auto-release protects them; the phone sends its
+ * pending meter batch first, so the in-app chat PEs from the job window reach the model receipt
+ * both parties read the delivery's model receipt (models and token counts only, never content)
  * either reads the dispute card and checks its status; rates the other party when done
  *
  * Every PE-generating act is biometric-gated (Commons invariant #38); every on-chain act is reviewed
@@ -79,6 +81,8 @@ import { EscrowAdminAckSheet } from '../../components/commons/EscrowAdminAckShee
 import { hasAcknowledgedEscrowAdmin, recordEscrowAdminAck } from '../../core/commons/escrowAdminAck';
 import { useWalletStore } from '../../store/walletStore';
 import { FEATURED_BID_MIN_PVT } from '../../core/commons/featuredBid';
+import { deliverJobWithLatestActs } from '../../core/commons/deliverJob';
+import { formatTokenCount, receiptView } from '../../core/commons/modelReceipt';
 
 const ACCENT = '#E8A838';
 
@@ -410,7 +414,8 @@ export default function CommonsHumanJobManage({ navigation, route }: Props) {
     runAction(
       t('commonsHumanJobManage.biometricPromptDeliver'),
       async (biometricAction) => {
-        await CommonsService.deliverHumanJob(jobId, deliverable, biometricAction);
+        // the phone's pending batch goes first (never blocking the delivery) so the receipt is complete.
+        await deliverJobWithLatestActs(jobId, deliverable, biometricAction);
         setDeliverUri('');
         setDeliverBody('');
       },
@@ -817,6 +822,9 @@ export default function CommonsHumanJobManage({ navigation, route }: Props) {
           </View>
         )}
 
+        {/* ── Model receipt (either party): models and token counts only ── */}
+        {isParty && job.model_receipt ? <ModelReceiptCard receipt={job.model_receipt} /> : null}
+
         {/* ── Dispute card (either party) ────────────────────────────── */}
         {isParty && inDispute && (
           <View style={[styles.section, styles.disputeSection]}>
@@ -956,6 +964,48 @@ export default function CommonsHumanJobManage({ navigation, route }: Props) {
         </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
+  );
+}
+
+/** A delivery's model receipt: each model with its token counts, the totals, and the gaps, never content. */
+function ModelReceiptCard({ receipt }: { receipt: NonNullable<HumanJob['model_receipt']> }) {
+  const { t } = useTranslation();
+  const view = receiptView(receipt);
+  if (!view) return null;
+  return (
+    <View style={styles.section}>
+      <View style={styles.disputeHeader}>
+        <Ionicons name="receipt-outline" size={18} color={COLORS.primary} />
+        <Text style={styles.sectionTitle}>{t('modelReceipt.title')}</Text>
+      </View>
+      <Text style={styles.mutedSmall}>{t('modelReceipt.lede')}</Text>
+      {view.models.length === 0 ? (
+        <Text style={[styles.muted, styles.gap]}>{t('modelReceipt.noModels')}</Text>
+      ) : (
+        view.models.map((m) => (
+          <View key={m.model} style={styles.receiptRow}>
+            <Text style={styles.receiptModel} numberOfLines={1}>{m.model}</Text>
+            <Text style={styles.receiptTokens}>
+              {t('modelReceipt.tokens', { input: formatTokenCount(m.inputTokens), output: formatTokenCount(m.outputTokens) })}
+            </Text>
+            <Text style={styles.mutedSmall}>{t('modelReceipt.records', { count: m.pes })}</Text>
+          </View>
+        ))
+      )}
+      <View style={[styles.receiptRow, styles.receiptTotal]}>
+        <Text style={styles.receiptModel}>{t('modelReceipt.total')}</Text>
+        <Text style={styles.receiptTokens}>
+          {t('modelReceipt.tokens', { input: formatTokenCount(view.inputTokens), output: formatTokenCount(view.outputTokens) })}
+        </Text>
+        <Text style={styles.mutedSmall}>{t('modelReceipt.records', { count: view.pes })}</Text>
+      </View>
+      {view.pesWithoutTokenCounts > 0 ? (
+        <Text style={[styles.mutedSmall, styles.gap]}>{t('modelReceipt.noCounts', { count: view.pesWithoutTokenCounts })}</Text>
+      ) : null}
+      {view.pesNotLinked > 0 ? (
+        <Text style={[styles.mutedSmall, styles.gap]}>{t('modelReceipt.notLinked', { count: view.pesNotLinked })}</Text>
+      ) : null}
+    </View>
   );
 }
 
@@ -1101,6 +1151,10 @@ const styles = StyleSheet.create({
   pendingText: { color: COLORS.text, fontSize: 13, lineHeight: 18, flex: 1 },
   deliverableBox: { backgroundColor: COLORS.surfaceHighlight, borderRadius: BORDER_RADIUS.m, padding: SPACING.s, marginBottom: SPACING.s },
   deliverableText: { color: COLORS.text, fontSize: 13, lineHeight: 18, marginTop: 2 },
+  receiptRow: { marginTop: SPACING.s },
+  receiptTotal: { borderTopWidth: 1, borderTopColor: COLORS.border, paddingTop: SPACING.s },
+  receiptModel: { color: COLORS.text, fontSize: 14, fontWeight: '600' },
+  receiptTokens: { color: COLORS.textSecondary, fontSize: 13, marginTop: 2 },
 
   applicantCard: {
     flexDirection: 'row',
