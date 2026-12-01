@@ -120,12 +120,35 @@ function hardcodedPrices(source: string): string[] {
   return [...src.matchAll(/(?:\b\d+\s*PVT\b)|(?:pvt:\s*\d+\b)|(?:PVT[^\n]{0,12}\b1[05]\b)/g)].map((m) => m[0]);
 }
 
+describe('a read that failed is never shown as nothing', () => {
+  it('RED: the viewer\'s own jobs and offers each have a failed flag, and Mine shows it', () => {
+    expect(BOARD).toContain('setMyJobsFailed(myId !== null && !mine);');
+    expect(BOARD).toContain('setMyOffersFailed(myId !== null && !mineOffers);');
+    expect(BOARD).toContain("? hiringFailed || (filter === 'mine' && myJobsFailed)");
+    expect(BOARD).toContain(": filter === 'mine' ? myOffersFailed : offersFailed;");
+    // the empty state is reached only when nothing failed
+    expect(BOARD).toContain('{failed ? <LoadFailed onRetry={() => { void load(); }} /> : null}');
+    expect(BOARD).toContain('{list.length === 0 && !failed ? (');
+    // every .catch on a list read returns null (a failure), never an empty list
+    const catches = [...BOARD.matchAll(/\.catch\(\((?:err)?\) => (?:\{[^}]*return ([^;]+);[^}]*\}|([^)]+))\)/g)].map((m) => (m[1] ?? m[2]).trim());
+    expect(catches.length).toBeGreaterThanOrEqual(6);
+    expect(new Set(catches)).toEqual(new Set(['null']));
+  });
+
+  it('the open requests are read to the end of the relay\'s pages, not one page', () => {
+    expect(BOARD).toContain('readOpenWants((query) => CommonsService.listWants(query))');
+    expect(BOARD).not.toContain("listWants({ status: 'open' })");
+  });
+});
+
 describe('the price on the Post button comes from the relay', () => {
   it('the label is built from the price that was read, and the same price is what the write may charge', () => {
     expect(POST).toContain("pass.price !== null ? t('work.postPriced', { pvt: pass.price }) : t('work.post')");
     expect(POST).toContain("confirmCommonsWrite(t('work.post'), send, { shownPrice: pass.price })");
     expect(en.work).toMatchObject({ postPriced: 'Post · {{pvt}} PVT' });
-    expect(PRICE).toContain('readPrice: () => Promise<number> = currentSpeechWindowPrice');
+    expect(PRICE).toContain('readPrice: () => Promise<number | null> = relaySpeechWindowPrice');
+    // the reader answers null when the relay did not answer: it never substitutes the built-in floor
+    expect(SPEECH).toContain('return read === null ? null : Math.max(PRESENTATION_FLOOR_PVT, read);');
     expect(SPEECH).toContain('RelayAPIService.getPresentationFloor()');
     expect(SPEECH).toContain('floor?.talking_pass ?? floor?.reputation');
   });
@@ -140,7 +163,8 @@ describe('the price on the Post button comes from the relay', () => {
   });
 
   it('a price the button already showed is not asked for a second time; any other price still is', () => {
-    expect(SHEET).toContain('if (!needsProfile && (price === null || price === options.shownPrice)) return { completed: true, value: await run(null) };');
+    expect(SHEET).toContain('const shownAndCurrent = relayPrice !== null && relayPrice === options.shownPrice;');
+    expect(SHEET).toContain('if (!needsProfile && (price === null || shownAndCurrent)) return { completed: true, value: await run(null) };');
     // the charge itself re-reads the price and refuses a changed one, whatever the button showed
     expect(SPEECH).toContain("if (fee !== quotedPrice) throw new Error('commons_speech_price_changed');");
     expect(POST).toContain("err.message === 'commons_speech_price_changed'");

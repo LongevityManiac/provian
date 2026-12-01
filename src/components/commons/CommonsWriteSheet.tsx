@@ -8,8 +8,8 @@ import { useWalletStore } from '../../store/walletStore';
 import useCommonsStore from '../../store/commonsStore';
 import { withBiometricAction, type BiometricAction } from '../../core/security/biometricAction';
 import { getJoinContext, getSpeechWindowStatus } from '../../core/commons/CommonsService';
-import { speechWindowRequired } from '../../core/commons/speechGate';
-import { currentSpeechWindowPrice, openApprovedSpeechWindow } from '../../core/commons/openSpeechWindow';
+import { PRESENTATION_FLOOR_PVT, speechWindowRequired } from '../../core/commons/speechGate';
+import { openApprovedSpeechWindow, relaySpeechWindowPrice } from '../../core/commons/openSpeechWindow';
 import { errorDisplayCopy } from '../../i18n/displayCopy';
 
 type WriteResult<T> = { completed: true; value: T } | { completed: false };
@@ -28,10 +28,10 @@ let requestInFlight = false;
 /**
  * The displayed price only applies when the relay actually requires an opening.
  *
- * `shownPrice` is the price the caller's own button already showed (a priced Post button). When it
- * equals the price read here and no profile has to be created, the write runs without this sheet:
- * the person has seen the amount once and is not asked twice. A different price, or a missing
- * profile, still opens the sheet with the current amount.
+ * `shownPrice` is the price the caller's own button already showed (a priced Post button). When the
+ * relay answers this tap with that same price and no profile has to be created, the write runs
+ * without this sheet: the person has seen the amount once and is not asked twice. A different price,
+ * a price the relay did not answer with, or a missing profile still opens the sheet.
  */
 export async function confirmCommonsWrite<T>(
     label: string, write: (action: BiometricAction) => Promise<T>,
@@ -49,7 +49,10 @@ export async function confirmCommonsWrite<T>(
         const active = mayNeedSpeechWindow
             ? await getSpeechWindowStatus().then(response => response.live).catch(() => false)
             : true;
-        const price = active ? null : await currentSpeechWindowPrice();
+        // `relayPrice` is what the relay answered at this tap; null when it could not be read, and the
+        // sheet then shows the built-in floor for the person to accept or decline.
+        const relayPrice = active ? null : await relaySpeechWindowPrice();
+        const price = active ? null : relayPrice ?? PRESENTATION_FLOOR_PVT;
         const run = (name: string | null) => withBiometricAction(label, async action => {
             if (useWalletStore.getState().address !== wallet || !wallet) throw new Error('wallet_changed');
             // A failed burn can be resumed after the profile was created by the same tap.
@@ -65,7 +68,8 @@ export async function confirmCommonsWrite<T>(
                 return write(action);
             }
         });
-        if (!needsProfile && (price === null || price === options.shownPrice)) return { completed: true, value: await run(null) };
+        const shownAndCurrent = relayPrice !== null && relayPrice === options.shownPrice;
+        if (!needsProfile && (price === null || shownAndCurrent)) return { completed: true, value: await run(null) };
         return await new Promise<WriteResult<T>>(resolve => {
             if (!present?.({
                 label, needsProfile, price, conditional: options.conditional === true,

@@ -8,7 +8,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({
   live: false,
-  readPrice: 15 as number,
+  /** What the relay answers the price read with at the tap; null when it cannot be read. */
+  readPrice: 15 as number | null,
   profile: { display_name: 'Ada' } as { display_name: string } | null,
   alreadyJoined: false,
   opened: [] as Array<{ wallet: string; audience: string; price: number }>,
@@ -39,10 +40,11 @@ vi.mock('../../core/commons/CommonsService', () => ({
   getSpeechWindowStatus: async () => ({ live: state.live }),
 }));
 vi.mock('../../core/commons/speechGate', () => ({
+  PRESENTATION_FLOOR_PVT: 15,
   speechWindowRequired: (err: unknown) => (err instanceof Error && err.message === 'needs_pass' ? 'provian:commons' : null),
 }));
 vi.mock('../../core/commons/openSpeechWindow', () => ({
-  currentSpeechWindowPrice: async () => state.readPrice,
+  relaySpeechWindowPrice: async () => state.readPrice,
   openApprovedSpeechWindow: async (wallet: string, audience: string, price: number) => { state.opened.push({ wallet, audience, price }); },
 }));
 
@@ -80,6 +82,14 @@ describe('confirmCommonsWrite: the price a person saw is the price charged', () 
     const write = writeNeedingPass();
     const result = await confirmCommonsWrite('Post', write, { shownPrice: 15 });
     expect(result).toEqual({ completed: false });
+    expect(write).not.toHaveBeenCalled();
+    expect(state.opened).toEqual([]);
+  });
+
+  it('RED: a price the relay did not answer with at the tap never skips the sheet, even when the built-in floor equals the button', async () => {
+    state.readPrice = null;
+    const write = writeNeedingPass();
+    expect(await confirmCommonsWrite('Post', write, { shownPrice: 15 })).toEqual({ completed: false });
     expect(write).not.toHaveBeenCalled();
     expect(state.opened).toEqual([]);
   });

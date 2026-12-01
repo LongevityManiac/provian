@@ -16,9 +16,16 @@ import { noteTalkingPassUsed } from './talkingPassBus';
 import { PRESENTATION_FLOOR_PVT } from './speechGate';
 import { ActionWallet } from '../security/ActionWallet';
 
-export async function currentSpeechWindowPrice(): Promise<number> {
+/** The talking-pass price the relay answered with just now, or null when it could not be read. */
+export async function relaySpeechWindowPrice(): Promise<number | null> {
     const floor = await RelayAPIService.getPresentationFloor();
-    return Math.max(PRESENTATION_FLOOR_PVT, floor?.talking_pass ?? floor?.reputation ?? PRESENTATION_FLOOR_PVT);
+    const read = floor?.talking_pass ?? floor?.reputation ?? null;
+    return read === null ? null : Math.max(PRESENTATION_FLOOR_PVT, read);
+}
+
+/** The price a pass opens at: the relay's, or the built-in floor when the relay could not be read. */
+export async function currentSpeechWindowPrice(): Promise<number> {
+    return (await relaySpeechWindowPrice()) ?? PRESENTATION_FLOOR_PVT;
 }
 
 /** The phone presents to the audience the relay names in its write refusal. */

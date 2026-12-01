@@ -37,7 +37,7 @@ import type { FeaturedSlot, HumanJob, MarketOffer, WantView } from '../../core/c
 import { spendBurn } from '../../core/commons/burnForBenefit';
 import { FEATURED_BID_MIN_PVT } from '../../core/commons/featuredBid';
 import {
-  filterHiring, filterOffers, hiringRanks, mergeHiring, myHiring,
+  filterHiring, filterOffers, hiringRanks, mergeHiring, myHiring, readOpenWants,
   type HiringItem, type WorkFilter, type WorkTab,
 } from '../../core/commons/workBoard';
 import { errorDisplayCopy } from '../../i18n/displayCopy';
@@ -81,9 +81,11 @@ export default function CommonsWorkBoard({ navigation, route, embedded = false }
   const [featuredWants, setFeaturedWants] = useState<FeaturedSlot[]>([]);
   const [myJobs, setMyJobs] = useState<{ posted: HumanJob[]; assigned: HumanJob[] }>({ posted: [], assigned: [] });
   const [hiringFailed, setHiringFailed] = useState(false);
+  const [myJobsFailed, setMyJobsFailed] = useState(false);
   const [offers, setOffers] = useState<MarketOffer[] | null>(null);
   const [myOffers, setMyOffers] = useState<MarketOffer[]>([]);
   const [offersFailed, setOffersFailed] = useState(false);
+  const [myOffersFailed, setMyOffersFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [boost, setBoost] = useState<BoostTarget | null>(null);
   const [boosting, setBoosting] = useState(false);
@@ -94,7 +96,7 @@ export default function CommonsWorkBoard({ navigation, route, embedded = false }
         console.log('[CommonsWorkBoard] jobs load error:', err);
         return null;
       }),
-      CommonsService.listWants({ status: 'open' }).catch((err) => {
+      readOpenWants((query) => CommonsService.listWants(query)).catch((err) => {
         console.log('[CommonsWorkBoard] wants load error:', err);
         return null;
       }),
@@ -111,15 +113,18 @@ export default function CommonsWorkBoard({ navigation, route, embedded = false }
     // A failed read keeps what was already shown; it never turns a full list into an empty one.
     setJobs(board ? board.jobs : (prev) => prev ?? []);
     if (board) setFeaturedJobs(board.featured);
-    setWants(wantList ? wantList.wants : (prev) => prev ?? []);
+    setWants(wantList ?? ((prev) => prev ?? []));
     if (wantSlots) setFeaturedWants(wantSlots.featured);
     setHiringFailed(!board || !wantList);
     if (mine) setMyJobs({ posted: mine.posted, assigned: mine.assigned });
     else if (!myId) setMyJobs({ posted: [], assigned: [] });
+    // A failed read of the viewer's own posts is said so under Mine; it never reads as "no posts".
+    setMyJobsFailed(myId !== null && !mine);
     setOffers(open ? open.offers : (prev) => prev ?? []);
     setOffersFailed(!open);
     if (mineOffers) setMyOffers(mineOffers.offers);
     else if (!myId) setMyOffers([]);
+    setMyOffersFailed(myId !== null && !mineOffers);
   }, [myId]);
 
   useFocusEffect(useCallback(() => { void load(); }, [load]));
@@ -197,7 +202,9 @@ export default function CommonsWorkBoard({ navigation, route, embedded = false }
   ));
 
   const list = tab === 'hiring' ? hiring : forHire;
-  const failed = tab === 'hiring' ? hiringFailed : offersFailed;
+  const failed = tab === 'hiring'
+    ? hiringFailed || (filter === 'mine' && myJobsFailed)
+    : filter === 'mine' ? myOffersFailed : offersFailed;
   const emptyKey = filter === 'mine' ? 'work.emptyMine' : tab === 'hiring' ? 'work.emptyHiring' : 'work.emptyForHire';
 
   const controls = (
@@ -238,30 +245,36 @@ export default function CommonsWorkBoard({ navigation, route, embedded = false }
     </View>
   );
 
+  // A read that failed is said so, above whatever could still be shown: part of a list never passes
+  // for the whole one, and a failed read never passes for "nothing here".
+  const items = list === null ? null : tab === 'hiring' ? (
+    (list as HiringItem[]).map(renderHiring)
+  ) : (
+    (list as MarketOffer[]).map((offer) => (
+      <OfferCard
+        key={offer.offer_id}
+        offer={offer}
+        own={offer.poster_wallet_id === myId}
+        busy={offerActions.busyOfferId === offer.offer_id}
+        onHire={offerActions.hire}
+        onSetStatus={offerActions.setStatus}
+      />
+    ))
+  );
   const body = (
     <View style={styles.list}>
       {list === null ? (
         <ActivityIndicator style={styles.loading} size="large" color={COLORS.primary} />
-      ) : list.length === 0 && failed ? (
-        <LoadFailed onRetry={() => { void load(); }} />
-      ) : list.length === 0 ? (
-        <View style={styles.empty}>
-          <Ionicons name={tab === 'hiring' ? 'search-outline' : 'briefcase-outline'} size={40} color={COLORS.textTertiary} />
-          <Text style={styles.emptyText}>{t(emptyKey)}</Text>
-        </View>
-      ) : tab === 'hiring' ? (
-        (list as HiringItem[]).map(renderHiring)
       ) : (
-        (list as MarketOffer[]).map((offer) => (
-          <OfferCard
-            key={offer.offer_id}
-            offer={offer}
-            own={offer.poster_wallet_id === myId}
-            busy={offerActions.busyOfferId === offer.offer_id}
-            onHire={offerActions.hire}
-            onSetStatus={offerActions.setStatus}
-          />
-        ))
+        <>
+          {failed ? <LoadFailed onRetry={() => { void load(); }} /> : null}
+          {list.length === 0 && !failed ? (
+            <View style={styles.empty}>
+              <Ionicons name={tab === 'hiring' ? 'search-outline' : 'briefcase-outline'} size={40} color={COLORS.textTertiary} />
+              <Text style={styles.emptyText}>{t(emptyKey)}</Text>
+            </View>
+          ) : items}
+        </>
       )}
     </View>
   );

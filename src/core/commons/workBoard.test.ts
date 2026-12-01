@@ -11,6 +11,9 @@ import {
   buildOfferPost,
   deriveCapabilities,
   deriveTitle,
+  visibleCharacters,
+  readOpenWants,
+  OPEN_WANT_PAGES,
   FALLBACK_CAPABILITY,
   filterHiring,
   filterOffers,
@@ -78,6 +81,24 @@ describe('deriveTitle', () => {
     expect(cut.length).toBeLessThanOrEqual(MAX_DERIVED_TITLE);
     expect(cut).toBe(`${'🎨'.repeat(39)}…`);
   });
+  it('RED: the cut never leaves half a visible character, and a line of punctuation keeps a headline', () => {
+    // flags are two letters each: a cut between them would leave a lone letter
+    const flags = deriveTitle('🇺🇸'.repeat(25));
+    expect(flags.length).toBeLessThanOrEqual(MAX_DERIVED_TITLE);
+    expect(flags).toBe(`${'🇺🇸'.repeat(19)}…`);
+    // a family is one joined character
+    const family = '👨\u200d👩\u200d👧';
+    const families = deriveTitle(family.repeat(20));
+    expect(families).toBe(`${family.repeat(9)}…`);
+    // a decomposed letter keeps its marks
+    const letter = 'ệ'.normalize('NFD');
+    expect(deriveTitle(letter.repeat(60))).toBe(`${letter.repeat(26)}…`);
+    expect(visibleCharacters(`a${letter}🇺🇸${family}👍🏽`)).toEqual(['a', letter, '🇺🇸', family, '👍🏽']);
+    // nothing but punctuation: the headline is what was typed, never the cut mark alone
+    expect(deriveTitle('.'.repeat(100))).toBe(`${'.'.repeat(79)}…`);
+    expect(deriveTitle(`${'- '.repeat(60)}`)).not.toBe('…');
+    expect(deriveTitle(`${'- '.repeat(60)}`).length).toBeLessThanOrEqual(MAX_DERIVED_TITLE);
+  });
 });
 
 describe('deriveCapabilities — the want capability list nobody is asked for', () => {
@@ -93,7 +114,7 @@ describe('deriveCapabilities — the want capability list nobody is asked for', 
   it('RED: keeps whole words in scripts whose vowels are marks (a split at a mark leaves fragments)', () => {
     // Hindi: "I need my website translated"
     const hindi = deriveCapabilities('मुझे अपनी वेबसाइट का अनुवाद चाहिए');
-    expect(hindi).toEqual(['मुझे', 'अपनी', 'वेबसाइट', 'का', 'अनुवाद', 'चाहिए']);
+    expect(hindi).toEqual(['मुझे', 'अपनी', 'वेबसाइट', 'अनुवाद', 'चाहिए']);
     expect(hindi).toContain('वेबसाइट');
     expect(hindi).toContain('अनुवाद');
     // every capability is a whole word of the text, never a piece of one
@@ -103,6 +124,24 @@ describe('deriveCapabilities — the want capability list nobody is asked for', 
     expect(deriveCapabilities('ช่วยแปลเว็บไซต์ของฉัน')).toEqual(['ช่วยแปลเว็บไซต์ของฉัน']);
     // the fragment the mark-less split used to produce
     expect(hindi).not.toContain('अपन');
+  });
+
+  it('RED: a joiner inside a word (Persian, Sinhala) does not split it', () => {
+    const persian = 'می\u200cخواهم کتاب\u200cها را ترجمه کنم';
+    expect(deriveCapabilities(persian)).toEqual(['می\u200cخواهم', 'کتاب\u200cها', 'را', 'ترجمه', 'کنم']);
+    expect(deriveCapabilities('ශ්\u200dරී ලංකා')).toEqual(['ශ්\u200dරී', 'ලංකා']);
+    // a joiner left at the edge of a word is not part of it
+    expect(deriveCapabilities('\u200dtranslate\u200c')).toEqual(['translate']);
+  });
+
+  it('RED: a capability holds a letter, and marks never make a short word long', () => {
+    expect(deriveCapabilities('5+ years, rank #1, ++')).toEqual(['years', 'rank']);
+    expect(deriveCapabilities('\u0301\u0301 \u0300\u0300\u0300')).toEqual([FALLBACK_CAPABILITY]);
+    expect(deriveCapabilities('c++ and c# and f#')).toEqual(['c++']);
+    // the same Vietnamese sentence gives the same list composed or decomposed
+    const sentence = 'Tôi cần dịch tài liệu ở đây';
+    expect(deriveCapabilities(sentence.normalize('NFD'))).toEqual(deriveCapabilities(sentence.normalize('NFC')));
+    expect(deriveCapabilities(sentence.normalize('NFD'))).toEqual(['tôi', 'cần', 'dịch', 'tài', 'liệu', 'đây']);
   });
 
   it('a two-character word counts in scripts where two characters are a word, not in Latin', () => {
@@ -372,5 +411,35 @@ describe('workPostErrorKey — never a raw relay code', () => {
     ];
     expect(keys.length).toBe(10);
     for (const k of keys) expect(k !== null && exists(k), String(k)).toBe(true);
+  });
+});
+
+describe('readOpenWants — the whole open list, not the first page', () => {
+  const want = (id: string): WantView => ({ want_id: id, status: 'open' } as WantView);
+
+  it('follows the relay\'s cursor and keeps each want once', async () => {
+    const queries: Array<Record<string, string>> = [];
+    const pages: Record<string, { wants: WantView[]; next_cursor: string | null }> = {
+      '': { wants: [], next_cursor: 'c1' },                      // a page of only closed wants
+      c1: { wants: [want('a'), want('b')], next_cursor: 'c2' },
+      c2: { wants: [want('b'), want('c')], next_cursor: null },
+    };
+    const wants = await readOpenWants(async (query) => { queries.push(query); return pages[query.cursor ?? '']; });
+    expect(wants.map((w) => w.want_id)).toEqual(['a', 'b', 'c']);
+    expect(queries).toEqual([
+      { status: 'open', limit: '100' },
+      { status: 'open', limit: '100', cursor: 'c1' },
+      { status: 'open', limit: '100', cursor: 'c2' },
+    ]);
+  });
+
+  it('RED: stops at the page limit, and a failed page fails the read rather than shortening it', async () => {
+    let calls = 0;
+    const endless = async () => { calls += 1; return { wants: [want(`w${calls}`)], next_cursor: 'more' }; };
+    expect((await readOpenWants(endless)).length).toBe(OPEN_WANT_PAGES);
+    expect(calls).toBe(OPEN_WANT_PAGES);
+    let n = 0;
+    const failing = async () => { n += 1; if (n === 2) throw new Error('offline'); return { wants: [want('a')], next_cursor: 'c' }; };
+    await expect(readOpenWants(failing)).rejects.toThrow('offline');
   });
 });

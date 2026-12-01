@@ -54,39 +54,78 @@ const STOPWORDS: ReadonlySet<string> = new Set([
   'its', 'it\'s', 'i\'m', 'per', 'via', 'how', 'what', 'when', 'where', 'which', 'able', 'must', 'has',
 ]);
 
+/** Whether a code point is one of a flag's two regional-indicator letters. */
+function isRegionalIndicator(codePoint: number): boolean {
+  return codePoint >= 0x1f1e6 && codePoint <= 0x1f1ff;
+}
+
+/**
+ * The text as the characters a reader sees: a letter with its marks, an emoji with its joiners,
+ * modifiers and selectors, a flag's two letters. A cut made between these never leaves half of one.
+ */
+export function visibleCharacters(text: string): string[] {
+  const out: string[] = [];
+  let joined = false;
+  for (const char of Array.from(text)) {
+    const codePoint = char.codePointAt(0) ?? 0;
+    const last = out.length - 1;
+    const attaches = /\p{M}/u.test(char)
+      || codePoint === 0x200c || codePoint === 0x200d || codePoint === 0xfe0e || codePoint === 0xfe0f
+      || (codePoint >= 0x1f3fb && codePoint <= 0x1f3ff) || (codePoint >= 0xe0020 && codePoint <= 0xe007f);
+    const completesFlag = isRegionalIndicator(codePoint) && last >= 0
+      && Array.from(out[last]).length === 1 && isRegionalIndicator(out[last].codePointAt(0) ?? 0);
+    if (last >= 0 && (attaches || joined || completesFlag)) out[last] += char;
+    else out.push(char);
+    joined = codePoint === 0x200d;
+  }
+  return out;
+}
+
 /**
  * The card headline for a post: its first line, cut at a word when it runs long. `max` is counted the
  * way the relay counts its length limits (string length), so a headline of emoji fits the limit it
- * is sent under; the cut never splits a character.
+ * is sent under; the cut never splits a visible character.
  */
 export function deriveTitle(text: string, max: number = MAX_DERIVED_TITLE): string {
   const firstLine = text.split(/\r?\n/).map((line) => line.trim()).find((line) => line.length > 0) ?? '';
   const oneLine = firstLine.replace(/\s+/g, ' ');
   if (oneLine.length <= max) return oneLine;
   let head = '';
-  for (const char of Array.from(oneLine)) {
+  for (const char of visibleCharacters(oneLine)) {
     if (head.length + char.length > max - 1) break;
     head += char;
   }
+  // One joined sequence longer than the whole limit: cut inside it rather than send no headline.
+  if (head === '') {
+    for (const char of Array.from(oneLine)) {
+      if (head.length + char.length > max - 1) break;
+      head += char;
+    }
+  }
   const lastSpace = head.lastIndexOf(' ');
   const cut = lastSpace >= Math.floor(max / 2) ? head.slice(0, lastSpace) : head;
-  return `${cut.replace(/[\s.,;:!?\u200d\ufe0f-]+$/u, '')}…`;
+  // A line of nothing but punctuation keeps it: the headline is never the cut mark alone.
+  return `${cut.replace(/[\s.,;:!?-]+$/u, '') || head.trimEnd()}…`;
 }
 
 /**
  * The capability list a want carries, taken from its description: its distinct meaningful words,
  * lowercase, in the order written. A word is a run of letters, the marks that attach to them (the
- * vowel signs of Hindi or Thai are marks, not letters) and digits. A word with Latin letters needs three
- * characters; a word in another script needs two, since two characters are a whole word there. The
- * relay requires at least one, so text with no usable word carries the general fallback.
+ * vowel signs of Hindi or Thai are marks, not letters), the joiners inside a word (Persian, Sinhala)
+ * and digits; it must hold a letter. Its length counts letters and digits, not marks, on the composed
+ * form of the text, so the same sentence gives the same list however it was typed. A word with Latin
+ * letters needs three characters; a word in another script needs two, since two characters are a
+ * whole word there. The relay requires at least one, so text with no usable word carries the general
+ * fallback.
  */
 export function deriveCapabilities(text: string, max: number = MAX_DERIVED_CAPABILITIES): string[] {
   const out: string[] = [];
-  for (const raw of text.toLowerCase().split(/[^\p{L}\p{M}\p{N}+#'-]+/u)) {
-    const word = raw.replace(/^['-]+|['-]+$/g, '');
-    const minLength = /[a-z\u00c0-\u024f]/.test(word) ? 3 : 2;
-    if (Array.from(word).length < minLength || word.length > MAX_CAPABILITY_LENGTH) continue;
-    if (STOPWORDS.has(word) || /^\d+$/.test(word)) continue;
+  for (const raw of text.normalize('NFC').toLowerCase().split(/[^\p{L}\p{M}\p{N}\u200c\u200d+#'-]+/u)) {
+    const word = raw.replace(/^['\u200c\u200d-]+|['\u200c\u200d-]+$/g, '');
+    if (!/\p{L}/u.test(word) || word.length > MAX_CAPABILITY_LENGTH) continue;
+    const size = Array.from(word).filter((char) => !/[\p{M}\u200c\u200d]/u.test(char)).length;
+    if (size < (/[a-z\u00c0-\u024f]/.test(word) ? 3 : 2)) continue;
+    if (STOPWORDS.has(word)) continue;
     if (!out.includes(word)) out.push(word);
     if (out.length >= max) break;
   }
@@ -341,6 +380,37 @@ export function myHiring(
     if (fa !== fb) return fa - fb;
     return postedAt(b) - postedAt(a);
   });
+}
+
+// ─── Reading the open requests ───────────────────────────────────────────────
+
+/** The most pages of the relay's want list one board load reads. */
+export const OPEN_WANT_PAGES = 5;
+
+type WantPageRead = (query: Record<string, string>) => Promise<{ wants: WantView[]; next_cursor?: string | null }>;
+
+/**
+ * Every open want the board shows. The relay pages its want list newest first across every status
+ * and drops the ones that are not open afterwards, so one page can hold few open wants, or none,
+ * while older open ones wait on the next. This follows the relay's cursor to the end, up to
+ * OPEN_WANT_PAGES pages. A page that fails fails the whole read: a short list never passes for the
+ * whole one.
+ */
+export async function readOpenWants(readPage: WantPageRead, maxPages: number = OPEN_WANT_PAGES): Promise<WantView[]> {
+  const wants: WantView[] = [];
+  const seen = new Set<string>();
+  let cursor: string | null = null;
+  for (let page = 0; page < maxPages; page += 1) {
+    const result = await readPage({ status: 'open', limit: '100', ...(cursor ? { cursor } : {}) });
+    for (const want of result.wants) {
+      if (seen.has(want.want_id)) continue;
+      seen.add(want.want_id);
+      wants.push(want);
+    }
+    cursor = result.next_cursor ?? null;
+    if (!cursor) break;
+  }
+  return wants;
 }
 
 // ─── The For hire list ───────────────────────────────────────────────────────

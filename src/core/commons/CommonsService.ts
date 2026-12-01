@@ -1459,7 +1459,7 @@ export interface WantView {
 export interface FeaturedSlot { rank: number; item_id: string; wallet_id: string; amount_atomic: string; featured_until: number; burn_id: string; burn_ids?: string[]; bid_count?: number; first_bid_at?: number }
 export interface FeaturedPlacement { burn_id: string; board: string; item_id: string; wallet_id: string; amount_atomic: string; featured_from: number; featured_until: number; pe_id: string }
 
-export async function listWants(query: Record<string, string> = {}, biometricAction?: BiometricAction): Promise<{ wants: WantView[]; count?: number }> {
+export async function listWants(query: Record<string, string> = {}, biometricAction?: BiometricAction): Promise<{ wants: WantView[]; count?: number; next_cursor?: string | null }> {
   const qs = new URLSearchParams(query).toString();
   return familyRequest('/v1/wants', 'GET', qs ? `?${qs}` : '', undefined, biometricAction);
 }

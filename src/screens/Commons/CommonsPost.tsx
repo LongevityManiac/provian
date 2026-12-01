@@ -144,7 +144,7 @@ export default function CommonsPost({ navigation, route }: Props) {
     </View>
   );
 
-  const coveredLine = pass.price !== null ? t('work.postCovers')
+  const coveredLine = !pass.covered ? t('work.postCovers')
     : pass.coveredUntil ? t('work.postCoveredUntil', {
       date: new Date(pass.coveredUntil).toLocaleDateString(i18n.language, { month: 'short', day: 'numeric' }),
     })
