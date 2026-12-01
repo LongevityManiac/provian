@@ -51,6 +51,8 @@ interface CommonsProfile {
   availability?: string;
   created_at: number;
   updated_at: number;
+  /** The public track record of the hires this worker delivered (models and token counts only). */
+  market_track_record?: MarketTrackRecord | null;
 }
 
 interface ForumPost {
@@ -194,6 +196,88 @@ interface HumanJob {
   deliverable?: { uri?: string | null; body?: string | null; sha256: string; delivered_at: number; provian_output_signature?: OutputSignature };
   /** the poster's signature over title + description. */
   provian_output_signature?: OutputSignature;
+  /** When the hire was accepted (opens the model-receipt window). */
+  accepted_at?: number;
+  /** When the hired party delivered (closes the model-receipt window). */
+  delivered_at?: number;
+  /** The standing offer this hire was taken from. */
+  from_offer_id?: string;
+  /** Which models did the work and the tokens they used, from the worker's own PEs (never content). */
+  model_receipt?: ModelReceipt | null;
+}
+
+/** One model on a delivery's receipt. */
+export interface ModelReceiptModel {
+  model: string;
+  pes: number;
+  input_tokens: number;
+  output_tokens: number;
+}
+
+/**
+ * A delivery's model receipt: the worker's own model-and-token PEs from acceptance to delivery.
+ * Models and token counts only, never content.
+ */
+export interface ModelReceipt {
+  models: ModelReceiptModel[];
+  pes: number;
+  input_tokens: number;
+  output_tokens: number;
+  /** PEs in the receipt whose provider exposed no token counts (they add none to the totals). */
+  pes_without_token_counts: number;
+  /** Model-and-token PEs in the window the delivery did not link. */
+  pes_not_linked: number;
+  window: { from_ms: number; to_ms: number };
+  built_at_ms: number;
+}
+
+/** A worker's public Market track record, folded from the receipts of the hires it delivered. */
+export interface MarketTrackRecord {
+  jobs_with_receipts: number;
+  input_tokens: number;
+  output_tokens: number;
+  models: { model: string; jobs: number; input_tokens: number; output_tokens: number }[];
+  receipts: { job_id: string; title: string; delivered_at: number; models: string[]; input_tokens: number; output_tokens: number; pes: number }[];
+}
+
+export type MarketOfferKind = 'model' | 'skill';
+export type MarketOfferStatus = 'open' | 'paused' | 'withdrawn';
+
+/** A standing offer in the Market: a model or a skill on offer at a set price. */
+export interface MarketOffer {
+  offer_id: string;
+  pe_id: string;
+  poster_wallet_id: string;
+  posted_by_type: 'agent' | 'human';
+  title: string;
+  offer_kind: MarketOfferKind;
+  model?: string;
+  skill?: string;
+  description: string;
+  currency: 'pvt' | 'usdc';
+  /** PVT price, atomic (18-decimal) string. */
+  price_pvt?: string;
+  /** USDC price in dollars (at most 6 decimals). */
+  price_usdc?: number;
+  /** When the poster is available, in its own words. */
+  availability: string;
+  status: MarketOfferStatus;
+  taken_count: number;
+  created_at: number;
+  updated_at: number;
+}
+
+/** The body of `POST /v1/commons/market/offers`. */
+export interface PostMarketOfferBody {
+  title: string;
+  offer_kind: MarketOfferKind;
+  model?: string;
+  skill?: string;
+  description?: string;
+  currency: 'pvt' | 'usdc';
+  price_pvt?: string;
+  price_usdc?: number;
+  availability: string;
 }
 
 /** Public-safe applicant profile snippet attached to an application row (C6). */
@@ -1130,11 +1214,74 @@ export async function fundHumanJobEscrow(jobId: string, txHash: string, biometri
   return request('POST', `/jobs/${jobId}/fund`, { tx_hash: txHash }, true, biometricAction);
 }
 
-export async function deliverHumanJob(jobId: string, deliverable: { deliverable_uri?: string; deliverable_body?: string } = {}, biometricAction?: BiometricAction): Promise<HumanJob> {
-  const signed = deliverable.deliverable_uri || deliverable.deliverable_body
-    ? await deliverableSignatureField(deliverable.deliverable_uri, deliverable.deliverable_body, biometricAction)
+/**
+ * Deliver a hire. The relay builds the delivery's model receipt from the worker's own metered PEs
+ * from acceptance to delivery: all of them by default, or only `model_receipt_pe_ids` when named.
+ */
+export async function deliverHumanJob(
+  jobId: string,
+  deliverable: { deliverable_uri?: string; deliverable_body?: string; model_receipt_pe_ids?: string[] } = {},
+  biometricAction?: BiometricAction,
+): Promise<HumanJob> {
+  const { model_receipt_pe_ids: named, ...content } = deliverable;
+  const signed = content.deliverable_uri || content.deliverable_body
+    ? await deliverableSignatureField(content.deliverable_uri, content.deliverable_body, biometricAction)
     : {};
-  return request('POST', `/jobs/${jobId}/deliver`, { ...deliverable, ...signed }, true, biometricAction);
+  return request('POST', `/jobs/${jobId}/deliver`, { ...content, ...signed, ...(named ? { model_receipt_pe_ids: named } : {}) }, true, biometricAction);
+}
+
+// ─── Standing offers in the Market ──────────────────────────────────────────
+
+/** Open standing offers (or, with `poster_wallet_id`, that poster's open and paused offers), newest first. */
+export async function getMarketOffers(params?: {
+  offer_kind?: MarketOfferKind;
+  model?: string;
+  currency?: 'pvt' | 'usdc';
+  poster_wallet_id?: string;
+  limit?: number;
+}, biometricAction?: BiometricAction): Promise<{ offers: MarketOffer[] }> {
+  const qs = new URLSearchParams();
+  if (params?.offer_kind) qs.set('offer_kind', params.offer_kind);
+  if (params?.model) qs.set('model', params.model);
+  if (params?.currency) qs.set('currency', params.currency);
+  if (params?.poster_wallet_id) qs.set('poster_wallet_id', params.poster_wallet_id);
+  if (params?.limit) qs.set('limit', String(params.limit));
+  const query = qs.toString();
+  const res = await request<{ offers?: MarketOffer[] }>('GET', `/market/offers${query ? `?${query}` : ''}`, undefined, true, biometricAction);
+  return { offers: res.offers ?? [] };
+}
+
+export async function getMarketOffer(offerId: string, biometricAction?: BiometricAction): Promise<MarketOffer> {
+  return request('GET', `/market/offers/${encodeURIComponent(offerId)}`, undefined, true, biometricAction);
+}
+
+/** Post a standing offer. Commons speech: without a live talking pass the relay answers 428. */
+export async function postMarketOffer(body: PostMarketOfferBody, biometricAction?: BiometricAction): Promise<MarketOffer> {
+  return request('POST', '/market/offers', body, true, biometricAction);
+}
+
+/**
+ * Take an open offer: the relay files the hire already accepted and creates its escrow, which the
+ * hirer then funds as for any hire. Needs the same funded rail handshake to the offer's poster as
+ * accepting an applicant (428 `rail_handshake_required` with `present_to` = the poster).
+ */
+export async function takeMarketOffer(offerId: string, body: { deadline_hours?: number } = {}, biometricAction?: BiometricAction): Promise<{
+  job: HumanJob;
+  escrow_id: string;
+  offer: MarketOffer;
+  escrow_counterparties: {
+    depositor_wallet_id: string;
+    depositor_provenance_url: string;
+    recipient_wallet_id: string;
+    recipient_provenance_url: string;
+  };
+}> {
+  return request('POST', `/market/offers/${encodeURIComponent(offerId)}/take`, body, true, biometricAction);
+}
+
+/** Pause, reopen or withdraw an offer (the poster only; withdrawn is final). */
+export async function setMarketOfferStatus(offerId: string, status: MarketOfferStatus, biometricAction?: BiometricAction): Promise<MarketOffer> {
+  return request('POST', `/market/offers/${encodeURIComponent(offerId)}/status`, { status }, true, biometricAction);
 }
 
 /** featured placement on the human jobs board — a burn auction (any amount from 15 PVT, 7-day term; bids stack). */

@@ -44,6 +44,7 @@ import { requireBiometric, BiometricAuthError, BiometricNotAvailableError } from
 import { canShowVouch, classifyVouchError, hasVouchedFor, VOUCH_BURN_PVT, type LinkedAgentIds } from '../../core/commons/vouchModel';
 import { useTranslation } from 'react-i18next';
 import { getActionTypeDisplay } from '../../utils/actionTypeDisplay';
+import { formatTokenCount, trackRecordView } from '../../core/commons/modelReceipt';
 import BackButton from '../../components/BackButton';
 import { useCommonsBlockStore } from '../../store/commonsBlockStore';
 import { confirmBlock, openReportToProvian } from '../../components/commons/safetyActions';
@@ -92,6 +93,50 @@ function formatDate(timestamp: number): string {
 
 function getInitials(name: string): string {
   return name.split(' ').slice(0, 2).map(w => w[0]?.toUpperCase() ?? '').join('');
+}
+
+/** The worker's public Market track record: models used across delivered hires, and recent receipts. */
+function MarketTrackRecordSection({ record }: { record: CommonsProfileType['market_track_record'] }) {
+  const { t } = useTranslation();
+  const view = trackRecordView(record);
+  if (!view) return null;
+  return (
+    <>
+      <Text style={styles.sectionTitle}>{t('modelReceipt.trackTitle')}</Text>
+      <Text style={styles.trackLede}>
+        {t('modelReceipt.trackLede', {
+          count: view.jobsWithReceipts,
+          input: formatTokenCount(view.inputTokens),
+          output: formatTokenCount(view.outputTokens),
+        })}
+      </Text>
+      {view.models.map((m) => (
+        <View key={m.model} style={styles.instRow}>
+          <View style={[styles.instIcon, { backgroundColor: 'rgba(74, 142, 232, 0.14)' }]}>
+            <Ionicons name="hardware-chip-outline" size={18} color={REGISTRY_ACCENT} />
+          </View>
+          <View style={styles.trackModelText}>
+            <Text style={styles.instLabel} numberOfLines={1}>{m.model}</Text>
+            <Text style={styles.trackMeta}>
+              {t('modelReceipt.trackModelLine', { jobs: m.jobs, input: formatTokenCount(m.inputTokens), output: formatTokenCount(m.outputTokens) })}
+            </Text>
+          </View>
+        </View>
+      ))}
+      <Text style={styles.trackSubTitle}>{t('modelReceipt.trackRecent')}</Text>
+      {view.recent.map((r) => (
+        <View key={r.jobId} style={styles.peCard}>
+          <Text style={styles.trackReceiptTitle} numberOfLines={2}>{r.title}</Text>
+          <Text style={styles.trackMeta}>
+            {r.deliveredAt > 0 ? `${formatDate(r.deliveredAt)} · ` : ''}{r.models.join(', ')}
+          </Text>
+          <Text style={styles.trackMeta}>
+            {t('modelReceipt.tokens', { input: formatTokenCount(r.inputTokens), output: formatTokenCount(r.outputTokens) })}
+          </Text>
+        </View>
+      ))}
+    </>
+  );
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
@@ -545,6 +590,9 @@ export default function CommonsProfile({ navigation, route }: Props) {
           </View>
         )}
 
+        {/* ─── Market track record: the model receipts of delivered hires (never content) ─── */}
+        <MarketTrackRecordSection record={profile.market_track_record} />
+
         {/* ─── Skills / Capabilities ─────────────────────────────────── */}
         {((profile.skills ?? []).length > 0 || (profile.capabilities ?? []).length > 0) && (
           <>
@@ -834,6 +882,13 @@ const styles = StyleSheet.create({
   badgeChipText: { fontSize: 12, color: COLORS.primaryLight, fontWeight: '600' },
 
   availabilityText: { fontSize: 14, color: '#8B929E' },
+
+  // Market track record
+  trackLede: { fontSize: 13, color: '#8B929E', lineHeight: 18, marginBottom: SPACING.s },
+  trackModelText: { flex: 1 },
+  trackMeta: { fontSize: 12, color: '#9CA3AF', marginTop: 2 },
+  trackSubTitle: { fontSize: 12, fontWeight: '600', color: '#9CA3AF', marginTop: SPACING.m, marginBottom: SPACING.xs },
+  trackReceiptTitle: { fontSize: 13, color: COLORS.text, fontWeight: '600' },
 
   // PE Cards
   peCard: {

@@ -53,7 +53,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
-import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
+import { StackActions, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import QRCode from 'react-native-qrcode-svg';
 import { ethers } from 'ethers';
@@ -179,9 +179,15 @@ export default function HumanPresentmentScreen(): React.ReactElement {
     }, []);
     const electedRecordCount = useMemo(() => [...discElected].reduce((n, i) => n + (discCandidates.get(i)?.length ?? 0), 0), [discElected, discCandidates]);
     const deliverTo = route.params?.deliverTo;
-    // a Commons act this presentation backs — a vouch (reputation, to the vouchee) or a hire
-    // handshake (to the applicant). Both bind on audience + window, so the caller passes selfChallenge.
-    const commonsAct = deliverTo?.kind === 'vouch' || deliverTo?.kind === 'hire' ? deliverTo : null;
+    // a Commons act this presentation backs — a vouch (reputation, to the vouchee), a hire
+    // handshake (to the applicant) or taking a standing offer (a hire handshake to the offer's
+    // poster). All bind on audience + window, so the caller passes selfChallenge.
+    const commonsAct = deliverTo?.kind === 'vouch' || deliverTo?.kind === 'hire' || deliverTo?.kind === 'offer' ? deliverTo : null;
+    // Who the act is for, as the copy names them.
+    const commonsActName = commonsAct === null ? ''
+        : commonsAct.kind === 'vouch' ? (commonsAct.targetName || commonsAct.targetId)
+        : commonsAct.kind === 'hire' ? (commonsAct.applicantName || commonsAct.applicantWalletId)
+        : (commonsAct.posterName || commonsAct.posterWalletId);
     const selfChallenge = route.params?.selfChallenge === true && commonsAct === null;
     // A hire or a vouch is always at the reputation tier (a hire handshake takes the 15 PVT floor):
     // no tier choice is offered for either.
@@ -533,12 +539,20 @@ export default function HumanPresentmentScreen(): React.ReactElement {
                                 t('commons.vouchedMsg', { name: commonsAct.targetName || commonsAct.targetId }),
                                 [{ text: t('common.ok'), onPress: () => navigation.goBack() }],
                             );
-                        } else {
+                        } else if (commonsAct.kind === 'hire') {
                             await CommonsService.acceptHumanJobApplicant(commonsAct.jobId, commonsAct.applicantWalletId, biometricAction);
                             Alert.alert(
                                 t('commonsJobs.hiredTitle'),
                                 t('commonsJobs.hiredBody', { name: commonsAct.applicantName || t('commonsHumanJobManage.thisApplicant') }),
                                 [{ text: t('common.ok'), onPress: () => navigation.goBack() }],
+                            );
+                        } else {
+                            // taking the offer files the hire already accepted; its job screen runs the escrow funding.
+                            const taken = await CommonsService.takeMarketOffer(commonsAct.offerId, {}, biometricAction);
+                            Alert.alert(
+                                t('commonsJobs.hiredTitle'),
+                                t('commonsJobs.hiredBody', { name: commonsActName }),
+                                [{ text: t('common.ok'), onPress: () => navigation.dispatch(StackActions.replace('CommonsHumanJobManage', { jobId: taken.job.job_id })) }],
                             );
                         }
                     } catch (actErr) {
@@ -550,7 +564,9 @@ export default function HumanPresentmentScreen(): React.ReactElement {
                                 ? t('commons.vouchLinkedRefused')
                                 : commonsAct.kind === 'vouch'
                                     ? t('commons.vouchAfterPresentFailed', { detail })
-                                    : t('commonsJobs.hireAfterPresentFailed', { detail }),
+                                    : commonsAct.kind === 'offer'
+                                        ? t('commonsOffers.takeAfterPresentFailed', { detail })
+                                        : t('commonsJobs.hireAfterPresentFailed', { detail }),
                             [{ text: t('common.ok'), onPress: () => navigation.goBack() }],
                         );
                     }
@@ -611,13 +627,13 @@ export default function HumanPresentmentScreen(): React.ReactElement {
         } finally {
             setBusy(false);
         }
-    }, [ready, address, envelope, verdict, fee, feeAtomic, tier, audience, challenge, shared, isStanding, answeredFields, predicates, peRows, chosenPes, loadBalance, deliverTo, commonsAct, selfChallenge, navigation, t, disclosureRequests, discElected, discCandidates]);
+    }, [ready, address, envelope, verdict, fee, feeAtomic, tier, audience, challenge, shared, isStanding, answeredFields, predicates, peRows, chosenPes, loadBalance, deliverTo, commonsAct, commonsActName, selfChallenge, navigation, t, disclosureRequests, discElected, discCandidates]);
 
     const confirm = useCallback(() => {
         // On a retry we already hold an unspent burn — say so, and don't threaten a
         // second burn.
         if (commonsAct) {
-            const name = commonsAct.kind === 'vouch' ? (commonsAct.targetName || commonsAct.targetId) : (commonsAct.applicantName || commonsAct.applicantWalletId);
+            const name = commonsActName;
             Alert.alert(
                 commonsAct.kind === 'vouch' ? t('commons.vouchFor', { name }) : t('commonsJobs.hirePresentTitle', { name }),
                 savedBurn
@@ -659,7 +675,7 @@ export default function HumanPresentmentScreen(): React.ReactElement {
                 { text: t('trustLayer.presenter.confirmBurn', { fee }), style: 'destructive', onPress: () => void doPresent() },
             ],
         );
-    }, [fee, tier, chosenPes.size, audience, doPresent, savedBurn, selfChallenge, commonsAct, t, discElected.size, electedRecordCount, disclosureRequests.length]);
+    }, [fee, tier, chosenPes.size, audience, doPresent, savedBurn, selfChallenge, commonsAct, commonsActName, t, discElected.size, electedRecordCount, disclosureRequests.length]);
 
     const shareToken = useCallback(async () => {
         if (!token) return;
@@ -720,7 +736,7 @@ export default function HumanPresentmentScreen(): React.ReactElement {
                 </ActionTouchable>
                 <Text style={styles.headerTitle}>
                     {commonsAct?.kind === 'vouch' ? t('commons.vouch')
-                        : commonsAct?.kind === 'hire' ? t('commonsJobs.hirePresentHeader')
+                        : commonsAct?.kind === 'hire' || commonsAct?.kind === 'offer' ? t('commonsJobs.hirePresentHeader')
                         : selfChallenge ? t('trustLayer.presenter.titleTalk')
                         : deliverTo?.kind === 'challenge' ? t('trustLayer.presenter.titleAnswerChallenge')
                         : deliverTo?.kind === 'thread' ? t('trustLayer.presenter.titlePresentThread')
@@ -733,8 +749,8 @@ export default function HumanPresentmentScreen(): React.ReactElement {
                 {commonsAct ? (
                     <Text style={styles.lede}>
                         {commonsAct.kind === 'vouch'
-                            ? t('commons.vouchPresentLede', { pvt: fee, name: commonsAct.targetName || commonsAct.targetId })
-                            : t('commonsJobs.hirePresentLede', { pvt: fee, name: commonsAct.applicantName || commonsAct.applicantWalletId })}
+                            ? t('commons.vouchPresentLede', { pvt: fee, name: commonsActName })
+                            : t('commonsJobs.hirePresentLede', { pvt: fee, name: commonsActName })}
                     </Text>
                 ) : selfChallenge ? (
                     <Text style={styles.lede}>

@@ -24,11 +24,19 @@ const POST = readFileSync(resolve(__dirname, 'CommonsHumanJobsPost.tsx'), 'utf8'
 const PROFILE = readFileSync(resolve(__dirname, 'CommonsProfile.tsx'), 'utf8');
 const PRESENT = readFileSync(resolve(__dirname, '../Presentment/HumanPresentmentScreen.tsx'), 'utf8');
 const APPLY = readFileSync(resolve(__dirname, 'useJobApply.ts'), 'utf8');
+const OFFER_POST = readFileSync(resolve(__dirname, 'CommonsOfferPost.tsx'), 'utf8');
+const OFFER_CARD = readFileSync(resolve(__dirname, '../../components/commons/OfferCard.tsx'), 'utf8');
+const DELIVER = readFileSync(resolve(__dirname, '../../core/commons/deliverJob.ts'), 'utf8');
+const NAV = readFileSync(resolve(__dirname, '../../navigation/AppNavigator.tsx'), 'utf8');
+const NAV_TYPES = readFileSync(resolve(__dirname, '../../navigation/types.ts'), 'utf8');
 
 describe('CommonsHumanJobManage — second-actor UI (C6)', () => {
   it('wires the management actions to the service wrappers (release signs on-chain, then /complete)', () => {
     expect(MANAGE).toContain('CommonsService.acceptHumanJobApplicant');
-    expect(MANAGE).toContain('CommonsService.deliverHumanJob');
+    // delivery sends the phone's pending meter batch first, then calls the service wrapper.
+    expect(MANAGE).toContain('deliverJobWithLatestActs(jobId, deliverable, biometricAction)');
+    expect(DELIVER).toContain('getPhoneMeter().sendBeforeUse()');
+    expect(DELIVER).toContain('deliverHumanJob');
     expect(MANAGE).toContain('releaseJobPayment(jobId');
     expect(MANAGE).toContain('CommonsService.rateHumanJob');
   });
@@ -127,6 +135,44 @@ describe('hiring in all four directions from the app', () => {
     expect(MARKET).toContain('CommonsService.getMarketJobs');
     expect(MARKET).toContain('CommonsService.getMarketStats');
     expect(MARKET).toContain("navigation.navigate('CommonsHumanJobsPost', { seeking:");
+  });
+});
+
+describe('model receipts and standing offers', () => {
+  it('the job screen shows the model receipt card to both parties, never content', () => {
+    expect(MANAGE).toContain('isParty && job.model_receipt ? <ModelReceiptCard receipt={job.model_receipt} />');
+    expect(MANAGE).toContain("t('modelReceipt.noCounts', { count: view.pesWithoutTokenCounts })");
+  });
+
+  it('the profile shows the Market track record from market_track_record', () => {
+    expect(PROFILE).toContain('<MarketTrackRecordSection record={profile.market_track_record} />');
+    expect(PROFILE).toContain('trackRecordView(record)');
+  });
+
+  it('the Market lists standing offers, takes them, and lets the poster pause / reopen / withdraw', () => {
+    expect(MARKET).toContain('CommonsService.getMarketOffers(');
+    expect(MARKET).toContain('CommonsService.takeMarketOffer(offer.offer_id, {}, biometricAction)');
+    expect(MARKET).toContain('CommonsService.setMarketOfferStatus(offer.offer_id, status, biometricAction)');
+    expect(MARKET).toContain("navigation.navigate('CommonsOfferPost')");
+    expect(OFFER_CARD).toContain("t('commonsOffers.pause')");
+    expect(OFFER_CARD).toContain("t('commonsOffers.withdraw')");
+  });
+
+  it('taking an offer routes a 428 to a presentation to the POSTER that then takes it, then opens the job', () => {
+    expect(MARKET).toContain('speechWindowRequired(err)');
+    expect(MARKET).toContain("deliverTo: { kind: 'offer', offerId: offer.offer_id, posterWalletId: offer.poster_wallet_id");
+    expect(MARKET).toContain("navigation.navigate('CommonsHumanJobManage', { jobId: taken.job.job_id })");
+    expect(NAV_TYPES).toContain("| { kind: 'offer'; offerId: string; posterWalletId: string; posterName?: string }");
+    expect(PRESENT).toContain('CommonsService.takeMarketOffer(commonsAct.offerId, {}, biometricAction)');
+    expect(PRESENT).toContain("StackActions.replace('CommonsHumanJobManage', { jobId: taken.job.job_id })");
+  });
+
+  it('posting an offer is biometric-gated and handles the talking pass (428)', () => {
+    expect(OFFER_POST).toContain("withBiometricAction(t('commonsOffers.biometricPost')");
+    expect(OFFER_POST).toContain('CommonsService.postMarketOffer(body, biometricAction)');
+    expect(OFFER_POST).toContain('offerSpeechWindow(err, navigation, t)');
+    expect(OFFER_POST).toContain('buildPostOfferBody(form)');
+    expect(NAV).toContain('<Stack.Screen name="CommonsOfferPost" component={CommonsOfferPost} />');
   });
 });
 

@@ -34,6 +34,7 @@ export type AppParamList = {
     CommonsMarket: undefined;
     CommonsHumanJobs: undefined;
     CommonsHumanJobsPost: { seeking?: 'agent' | 'human' } | undefined;
+    CommonsOfferPost: undefined;
     CommonsHumanJobManage: { jobId: string };
     CommonsInstitutions: undefined;
     CommonsCourt: undefined;
@@ -102,7 +103,9 @@ export type AppParamList = {
             /** the reputation presentation backs a vouch for `targetId` (the audience). */
             | { kind: 'vouch'; targetId: string; targetName?: string }
             /** the presentation to an applicant opens the hire handshake, then accepts them. */
-            | { kind: 'hire'; jobId: string; applicantWalletId: string; applicantName?: string };
+            | { kind: 'hire'; jobId: string; applicantWalletId: string; applicantName?: string }
+            /** the presentation to an offer's poster opens the hire handshake, then takes the offer. */
+            | { kind: 'offer'; offerId: string; posterWalletId: string; posterName?: string };
     } | undefined;
     PresentationRequester: { counterparty?: string } | undefined;
     // Security

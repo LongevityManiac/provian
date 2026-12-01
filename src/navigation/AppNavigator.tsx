@@ -132,6 +132,7 @@ import CommonsRegistry from '../screens/Commons/CommonsRegistry';
 import CommonsMarket from '../screens/Commons/CommonsMarket';
 import CommonsHumanJobs from '../screens/Commons/CommonsHumanJobs';
 import CommonsHumanJobsPost from '../screens/Commons/CommonsHumanJobsPost';
+import CommonsOfferPost from '../screens/Commons/CommonsOfferPost';
 import CommonsHumanJobManage from '../screens/Commons/CommonsHumanJobManage';
 import CommonsInstitutions from '../screens/Commons/CommonsInstitutions';
 import CommonsCourt from '../screens/Commons/CommonsCourt';
@@ -450,6 +451,7 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
                 <Stack.Screen name="CommonsMarket" component={CommonsMarket} />
                 <Stack.Screen name="CommonsHumanJobs" component={CommonsHumanJobs} />
                 <Stack.Screen name="CommonsHumanJobsPost" component={CommonsHumanJobsPost} />
+                <Stack.Screen name="CommonsOfferPost" component={CommonsOfferPost} />
                 <Stack.Screen name="CommonsHumanJobManage" component={CommonsHumanJobManage} />
                 <Stack.Screen name="CommonsInstitutions" component={CommonsInstitutions} />
                 <Stack.Screen name="CommonsCourt" component={CommonsCourt} />
