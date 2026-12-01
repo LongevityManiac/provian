@@ -54,28 +54,38 @@ const STOPWORDS: ReadonlySet<string> = new Set([
   'its', 'it\'s', 'i\'m', 'per', 'via', 'how', 'what', 'when', 'where', 'which', 'able', 'must', 'has',
 ]);
 
-/** The card headline for a post: its first line, cut at a word when it runs long. */
+/**
+ * The card headline for a post: its first line, cut at a word when it runs long. `max` is counted the
+ * way the relay counts its length limits (string length), so a headline of emoji fits the limit it
+ * is sent under; the cut never splits a character.
+ */
 export function deriveTitle(text: string, max: number = MAX_DERIVED_TITLE): string {
   const firstLine = text.split(/\r?\n/).map((line) => line.trim()).find((line) => line.length > 0) ?? '';
   const oneLine = firstLine.replace(/\s+/g, ' ');
-  const chars = Array.from(oneLine);
-  if (chars.length <= max) return oneLine;
-  const head = chars.slice(0, max - 1).join('');
+  if (oneLine.length <= max) return oneLine;
+  let head = '';
+  for (const char of Array.from(oneLine)) {
+    if (head.length + char.length > max - 1) break;
+    head += char;
+  }
   const lastSpace = head.lastIndexOf(' ');
   const cut = lastSpace >= Math.floor(max / 2) ? head.slice(0, lastSpace) : head;
-  return `${cut.replace(/[\s.,;:!?-]+$/u, '')}…`;
+  return `${cut.replace(/[\s.,;:!?\u200d\ufe0f-]+$/u, '')}…`;
 }
 
 /**
  * The capability list a want carries, taken from its description: its distinct meaningful words,
- * lowercase, in the order written. The relay requires at least one, so text with no usable word
- * (or a script written without spaces, whose "words" run too long) carries the general fallback.
+ * lowercase, in the order written. A word is a run of letters, the marks that attach to them (the
+ * vowel signs of Hindi or Thai are marks, not letters) and digits. A word with Latin letters needs three
+ * characters; a word in another script needs two, since two characters are a whole word there. The
+ * relay requires at least one, so text with no usable word carries the general fallback.
  */
 export function deriveCapabilities(text: string, max: number = MAX_DERIVED_CAPABILITIES): string[] {
   const out: string[] = [];
-  for (const raw of text.toLowerCase().split(/[^\p{L}\p{N}+#'-]+/u)) {
+  for (const raw of text.toLowerCase().split(/[^\p{L}\p{M}\p{N}+#'-]+/u)) {
     const word = raw.replace(/^['-]+|['-]+$/g, '');
-    if (Array.from(word).length < 3 || word.length > MAX_CAPABILITY_LENGTH) continue;
+    const minLength = /[a-z\u00c0-\u024f]/.test(word) ? 3 : 2;
+    if (Array.from(word).length < minLength || word.length > MAX_CAPABILITY_LENGTH) continue;
     if (STOPWORDS.has(word) || /^\d+$/.test(word)) continue;
     if (!out.includes(word)) out.push(word);
     if (out.length >= max) break;
@@ -119,7 +129,7 @@ export type HirePost =
 export function buildHirePost(form: HireForm): HirePost {
   const need = form.need.trim();
   if (!need) throw new WorkPostValidationError('text', 'work.errNeedRequired');
-  if (Array.from(need).length > MAX_NEED_LENGTH) throw new WorkPostValidationError('text', 'work.errTextTooLong');
+  if (need.length > MAX_NEED_LENGTH) throw new WorkPostValidationError('text', 'work.errTextTooLong');
 
   if (form.openToOffers) {
     return { kind: 'want', body: { outcome: need, capabilities: deriveCapabilities(need) } };
@@ -171,7 +181,7 @@ export interface OfferForm {
 export function buildOfferPost(form: OfferForm, availability: string): PostMarketOfferBody {
   const text = form.skill.trim();
   if (!text) throw new WorkPostValidationError('text', 'work.errSkillRequired');
-  if (Array.from(text).length > MAX_SKILL_TEXT_LENGTH) throw new WorkPostValidationError('text', 'work.errTextTooLong');
+  if (text.length > MAX_SKILL_TEXT_LENGTH) throw new WorkPostValidationError('text', 'work.errTextTooLong');
   const headline = deriveTitle(text);
   try {
     return buildPostOfferBody({
@@ -190,7 +200,7 @@ export function buildOfferPost(form: OfferForm, availability: string): PostMarke
       if (err.field === 'price') {
         throw new WorkPostValidationError('amount', form.currency === 'usdc' ? 'work.errAmountUsd' : 'work.errAmountPvt');
       }
-      throw new WorkPostValidationError('text', 'work.errSkillRequired');
+      throw new WorkPostValidationError('text', err.messageKey.endsWith('TooLong') ? 'work.errTextTooLong' : 'work.errSkillRequired');
     }
     throw err;
   }

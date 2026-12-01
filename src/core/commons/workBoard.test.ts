@@ -55,7 +55,7 @@ describe('deriveTitle', () => {
   it('cuts a long first line at a word and marks the cut', () => {
     const long = 'word '.repeat(40).trim();
     const title = deriveTitle(long);
-    expect(Array.from(title).length).toBeLessThanOrEqual(MAX_DERIVED_TITLE);
+    expect(title.length).toBeLessThanOrEqual(MAX_DERIVED_TITLE);
     expect(title.endsWith('…')).toBe(true);
     expect(title).not.toMatch(/\s…$/);
   });
@@ -64,6 +64,19 @@ describe('deriveTitle', () => {
     const title = deriveTitle('漢'.repeat(200));
     expect(Array.from(title).length).toBe(MAX_DERIVED_TITLE);
     expect(title).toBe(`${'漢'.repeat(MAX_DERIVED_TITLE - 1)}…`);
+  });
+  it('RED: counts length the way the relay does, so an emoji headline fits the limit it is sent under', () => {
+    // 79 characters, 81 by string length: one over the relay's 80 for an offer's skill line.
+    const line = 'I paint 🎨 murals and 🖌️ portraits; also logo design for small shops and cafes!!';
+    expect(Array.from(line).length).toBeLessThanOrEqual(MAX_DERIVED_TITLE);
+    expect(line.length).toBeGreaterThan(MAX_DERIVED_TITLE);
+    const title = deriveTitle(line);
+    expect(title.length).toBeLessThanOrEqual(MAX_DERIVED_TITLE);
+    expect(title.endsWith('…')).toBe(true);
+    // a cut never leaves half an emoji
+    const cut = deriveTitle('🎨'.repeat(60));
+    expect(cut.length).toBeLessThanOrEqual(MAX_DERIVED_TITLE);
+    expect(cut).toBe(`${'🎨'.repeat(39)}…`);
   });
 });
 
@@ -75,6 +88,27 @@ describe('deriveCapabilities — the want capability list nobody is asked for', 
 
   it('keeps words in other scripts', () => {
     expect(deriveCapabilities('Necesito traducción jurídica')).toEqual(['necesito', 'traducción', 'jurídica']);
+  });
+
+  it('RED: keeps whole words in scripts whose vowels are marks (a split at a mark leaves fragments)', () => {
+    // Hindi: "I need my website translated"
+    const hindi = deriveCapabilities('मुझे अपनी वेबसाइट का अनुवाद चाहिए');
+    expect(hindi).toEqual(['मुझे', 'अपनी', 'वेबसाइट', 'का', 'अनुवाद', 'चाहिए']);
+    expect(hindi).toContain('वेबसाइट');
+    expect(hindi).toContain('अनुवाद');
+    // every capability is a whole word of the text, never a piece of one
+    const words = new Set('मुझे अपनी वेबसाइट का अनुवाद चाहिए'.split(' '));
+    for (const cap of hindi) expect(words.has(cap)).toBe(true);
+    // Thai is written without spaces: the phrase stays whole rather than breaking at its marks
+    expect(deriveCapabilities('ช่วยแปลเว็บไซต์ของฉัน')).toEqual(['ช่วยแปลเว็บไซต์ของฉัน']);
+    // the fragment the mark-less split used to produce
+    expect(hindi).not.toContain('अपन');
+  });
+
+  it('a two-character word counts in scripts where two characters are a word, not in Latin', () => {
+    expect(deriveCapabilities('需要 翻译 网站')).toEqual(['需要', '翻译', '网站']);
+    expect(deriveCapabilities('do it in Go or JS')).toEqual([FALLBACK_CAPABILITY]);
+    expect(deriveCapabilities('où là')).toEqual([FALLBACK_CAPABILITY]);
   });
 
   it('never returns more than the relay takes, and never an entry the relay refuses', () => {
@@ -173,6 +207,21 @@ describe('buildOfferPost — "Offer my work"', () => {
   it('a dollar price posts a USDC offer; a decimal PVT price is exact', () => {
     expect(buildOfferPost({ ...OFFER, amount: '12.5', currency: 'usdc' }, 'On request').price_usdc).toBe(12.5);
     expect(buildOfferPost({ ...OFFER, amount: '2.5' }, 'On request').price_pvt).toBe((25n * ONE_PVT / 10n).toString());
+  });
+
+  it('RED: a first line with emoji posts (it used to be refused as if nothing was written)', () => {
+    const line = 'I paint 🎨 murals and 🖌️ portraits; also logo design for small shops and cafes!!';
+    expect(refusal(() => buildOfferPost({ ...OFFER, skill: line }, 'On request'))).toBeNull();
+    const body = buildOfferPost({ ...OFFER, skill: line }, 'On request');
+    expect((body.skill ?? '').length).toBeLessThanOrEqual(80);
+    expect(body.title.length).toBeLessThanOrEqual(80);
+    expect(body.description).toBe(line);
+    // text past the relay's own limit says it is too long, never "say what you can do"
+    expect(refusal(() => buildOfferPost({ ...OFFER, skill: '🎨'.repeat(501) }, 'On request'))).toEqual({ field: 'text', key: 'work.errTextTooLong' });
+    expect(refusal(() => buildOfferPost({ ...OFFER, skill: '🎨'.repeat(500) }, 'On request'))).toBeNull();
+    // the same count on a need: the relay's 500 is string length
+    expect(refusal(() => buildHirePost({ ...HIRE, openToOffers: true, need: '🎨'.repeat(251) }))).toEqual({ field: 'text', key: 'work.errTextTooLong' });
+    expect(refusal(() => buildHirePost({ ...HIRE, openToOffers: true, need: '🎨'.repeat(250) }))).toBeNull();
   });
 
   it('RED: refuses an empty skill and a bad price', () => {
