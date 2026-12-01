@@ -4,6 +4,7 @@ import os from 'os';
 import path from 'path';
 import { wireAgentLane } from './agent-lane-wiring';
 import { readAgentLane } from './agent-lane-claim';
+import { launcherNames } from './plugins/process-lane/ProcessLanePlugin';
 
 function machine(mode: 'template' | 'direct' | null) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-lane-wiring-'));
@@ -64,6 +65,33 @@ describe('the daemon\'s agent-lane wiring', () => {
       for (let i = 0; i < 5; i++) { w.sessionLane.claim(); w.sessionLane.moveHere(); w.processLane.laneClaim(); }
     } finally { fs.chmodSync(dirOf, 0o700); }
     expect(warnings.map(w => w.lane).sort()).toEqual(['process', 'session_files']);
+  });
+
+  it('a store is the agent\'s own when it is named for the agent\'s launcher program; RED: a store another program writes, or any store while no launcher is known, is not', () => {
+    const m = machine('template');
+    let names: readonly string[] = [];
+    const w = wireAgentLane({ ...m, registry: none, platform: 'linux', launcherNames: () => names });
+    expect(w.sessionLane.isAgentStore('claude')).toBe(false); // no launcher found yet
+    names = launcherNames({ comm: 'claude', exe: '/home/agent/.local/share/claude/versions/2.1.0/claude', argv: ['claude', '--dangerously-skip-permissions'] });
+    expect(w.sessionLane.isAgentStore('claude')).toBe(true);
+    expect(w.sessionLane.isAgentStore('codex')).toBe(false);
+    names = launcherNames({ comm: 'node', exe: '/usr/bin/node', argv: ['node', '/usr/lib/node_modules/openclaw/openclaw.mjs', 'gateway'] });
+    expect(names).toEqual(['openclaw']);
+    expect(w.sessionLane.isAgentStore('openclaw')).toBe(true);
+    // Flags and subcommands never name the program; runtimes and shells are too generic to.
+    expect(launcherNames({ comm: 'bash', exe: '/bin/bash', argv: ['bash', '-c', 'run'] })).toEqual([]);
+    expect(launcherNames({ comm: 'bash', exe: '/bin/bash', argv: ['bash', '--rcfile=/etc/agent/claude'] })).toEqual([]);
+    names = launcherNames({ comm: 'hermes', argv: ['/opt/hermes-agent/bin/hermes-agent'] });
+    expect(w.sessionLane.isAgentStore('hermes')).toBe(true);
+  });
+
+  it('a launcher recorded after the daemon started still holds the machine for the process lane first; RED: a session store does not take it', () => {
+    const m = machine(null);
+    const w = wireAgentLane({ ...m, registry: none, platform: 'linux' });
+    expect(readAgentLane(m.claimFile)).toBeNull();
+    fs.writeFileSync(m.launcherFile, JSON.stringify({ schema: 'provian.process-launcher.v2', fingerprint: 'a'.repeat(64), mode: 'template', template: ['b'.repeat(64)] }));
+    expect(w.sessionLane.claim()).toBe(false);
+    expect(readAgentLane(m.claimFile)).toBe('process');
   });
 });
 

@@ -459,8 +459,10 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
   // On an agent's machine its session files and its process lane never both mint. An agent already on
   // the process lane is claimed for it here, at start; the first time its session files (described or in
   // a provider's format) are recognized, the machine moves to them once, at a single cut.
+  // The process lane is built below; the session-file lanes ask it, while running, which program launches the agent.
+  const processLaneRef: { current: ProcessLanePlugin | null } = { current: null };
   const agentLane = isAgentDevice && plugins.has('process_lane')
-    ? wireAgentLane({ claimFile: agentLanePath(), launcherFile: processLauncherPath(), registry: programs, platform: process.platform, warn: (m, d) => observer.log('warn', m, d) })
+    ? wireAgentLane({ claimFile: agentLanePath(), launcherFile: processLauncherPath(), registry: programs, platform: process.platform, warn: (m, d) => observer.log('warn', m, d), launcherNames: () => processLaneRef.current?.launcherNames() ?? [] })
     : null;
   const transcriptPlugin = plugins.has('transcript') ? new TranscriptPlugin({ registry: programs, ...(agentLane ? { agentLane: agentLane.sessionLane } : {}) }) : null;
   if (transcriptPlugin) registerBuiltInLane(observer, transcriptPlugin);
@@ -475,6 +477,7 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
   // the process lane: an agent VM's own commands, read from the OS, for work no described
   // lane sees. Agent devices only (resolveActivePlugins drops it on humans).
   const processLanePlugin = isAgentDevice && plugins.has('process_lane') ? new ProcessLanePlugin(agentLane ? agentLane.processLane : {}) : null;
+  processLaneRef.current = processLanePlugin;
   if (processLanePlugin) registerBuiltInLane(observer, processLanePlugin);
   const shutdown = async (signal: string) => {
     console.log(`[observer] received ${signal}, shutting down`);

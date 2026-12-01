@@ -25,6 +25,7 @@ function agentMachine() {
 const lane = (claimFile: string, cutAt: number): SessionLaneClaim => ({
   record: () => readAgentLaneRecord(claimFile),
   claim: () => claimAgentLane('session_files', claimFile, () => cutAt),
+  isAgentStore: () => false, // a described store is the agent's by its own description
   moveHere: () => moveAgentLaneToSessionFiles(claimFile, () => cutAt),
 });
 async function read(m: ReturnType<typeof agentMachine>, agentLane: SessionLaneClaim): Promise<TranscriptPlugin> {

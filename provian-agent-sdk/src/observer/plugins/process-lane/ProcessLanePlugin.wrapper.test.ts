@@ -197,6 +197,14 @@ describe('one lane per program: inert where the agent has another lane', () => {
     expect(asked).toBeGreaterThan(0);
   });
 
+  it('names the program its bound launcher runs, so the agent\'s own session store can be told from another program\'s (RED: no launcher bound, no name)', async () => {
+    const a = new Timeline(); grokSession(a);
+    expect((await run(a)).plugin.launcherNames()).toEqual(['server']);
+    const b = new Timeline(); grokSession(b);
+    const unbound = fs.mkdtempSync(path.join(os.tmpdir(), 'pl-names-'));
+    expect((await run(b, { launcherFile: path.join(unbound, 'none.json'), dir: unbound })).plugin.launcherNames()).toEqual([]);
+  });
+
   it('seals nothing without a launcher record (unknown = block), and says so', async () => {
     const tl = new Timeline(); grokSession(tl);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pl-d590-'));

@@ -184,6 +184,8 @@ describe('ProviderSessionPlugin — any session store, once', () => {
   const laneClaim = (file: string) => ({
     record: () => readAgentLaneRecord(file),
     claim: () => claimAgentLane('session_files', file, now),
+    // The agent's launcher program is the one that writes the `.sometool` store.
+    isAgentStore: (label: string) => label === 'sometool',
     moveHere: () => moveAgentLaneToSessionFiles(file, now),
   });
   const makeOn = async (claimFile: string, state = statePath): Promise<ProviderSessionPlugin> => {
@@ -223,6 +225,7 @@ describe('ProviderSessionPlugin — any session store, once', () => {
     fs.appendFileSync(file, [
       assistant('msg_span', cut - 5, [call('toolu_s1')]),
       assistant('msg_span', cut + 2, [call('toolu_s2')]),
+      assistant('msg_tie', cut, [call('toolu_tie1'), call('toolu_tie2'), call('toolu_tie3'), call('toolu_tie4')]), // in the cut's own millisecond
       assistant('msg_m2', cut + 3, [call('toolu_m2a'), call('toolu_m2b'), call('toolu_m2c')]),
     ].join('\n') + '\n');
     clock += 10; await p.rescan(); clock += RESPONSE_SETTLE_MS; await p.rescan();
@@ -257,7 +260,7 @@ describe('ProviderSessionPlugin — any session store, once', () => {
     const cutAt = clock + 5;
     let reads = 0;
     // The claim reads 'process' when the pass begins and has moved by the time the response closes.
-    const moving = { record: () => (++reads <= 2 ? { lane: 'process' as const, cutMs: null } : { lane: 'session_files' as const, cutMs: cutAt }), claim: () => false, moveHere: () => null };
+    const moving = { record: () => (++reads <= 2 ? { lane: 'process' as const, cutMs: null } : { lane: 'session_files' as const, cutMs: cutAt }), claim: () => false, isAgentStore: () => true, moveHere: () => null };
     const p = new ProviderSessionPlugin({ roots: () => [root], statePath, now, agentLane: moving, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) });
     await p.init(fakeObserver());
     const file = path.join(root, 'projects', 'p', 'mid.jsonl');
@@ -289,9 +292,110 @@ describe('ProviderSessionPlugin — any session store, once', () => {
     expect(p.drainPEs().map(x => x.metadata?.tool_count)).toEqual([3]);
   });
 
+  const rawMessage = (id: string, calls: number) => JSON.stringify({ type: 'message', role: 'assistant', id, model: 'claude-opus-5-5', content: Array.from({ length: calls }, (_, i) => ({ type: 'tool_use', id: `${id}_t${i}`, name: 'Bash', input: {} })), usage: { input_tokens: 10, output_tokens: 2 } });
+
+  it('RED: an untimed response read in the pass that moves the machine is before the cut, even when read in the cut\'s own millisecond', async () => {
+    const claimFile = path.join(dir, '.provian', 'agent-lane.json');
+    expect(claimAgentLane('process', claimFile)).toBe(true);
+    const p = await makeOn(claimFile);
+    const file = path.join(root, 'projects', 'p', 'raw.jsonl');
+    fs.writeFileSync(file, rawMessage('msg_R0', 1) + '\n');
+    clock += 10; await p.rescan(); // R0 open
+    fs.appendFileSync(file, rawMessage('msg_R1', 2) + '\n');
+    await p.rescan(); // R1 closes R0 (the move) and opens in the cut's own millisecond
+    expect(readAgentLaneRecord(claimFile)).toEqual({ lane: 'session_files', cutMs: clock });
+    clock += RESPONSE_SETTLE_MS; await p.rescan();
+    expect(p.drainPEs()).toHaveLength(0);
+    fs.appendFileSync(file, rawMessage('msg_R2', 3) + '\n');
+    clock += 10; await p.rescan(); clock += RESPONSE_SETTLE_MS; await p.rescan();
+    expect(p.drainPEs().map(x => x.metadata?.tool_count)).toEqual([3]);
+  });
+
+  it('RED: a response still open when another lane\'s cut is applied is before the cut, wherever its records fall', async () => {
+    const cutAt = clock + 5;
+    let moved = false;
+    const lane = { record: () => (moved ? { lane: 'session_files' as const, cutMs: cutAt } : { lane: 'process' as const, cutMs: null }), claim: () => false, isAgentStore: () => true, moveHere: () => null };
+    const p = new ProviderSessionPlugin({ roots: () => [root], statePath, now, agentLane: lane, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) });
+    await p.init(fakeObserver());
+    const file = path.join(root, 'projects', 'p', 'open.jsonl');
+    fs.writeFileSync(file, '');
+    clock += 10; await p.rescan();
+    fs.appendFileSync(file, rawMessage('msg_open', 2) + '\n');
+    clock += 10; await p.rescan(); // read after the cut's time, still open
+    moved = true;
+    clock += 10; await p.rescan(); // the cut is applied with the response open
+    clock += RESPONSE_SETTLE_MS; await p.rescan();
+    expect(p.drainPEs()).toHaveLength(0);
+    fs.appendFileSync(file, rawMessage('msg_later', 3) + '\n');
+    clock += 10; await p.rescan(); clock += RESPONSE_SETTLE_MS; await p.rescan();
+    expect(p.drainPEs().map(x => x.metadata?.tool_count)).toEqual([3]);
+  });
+
+  it('RED: a store replaced before this lane applies another lane\'s cut holds only history', async () => {
+    const claimFile = path.join(dir, '.provian', 'agent-lane.json');
+    expect(claimAgentLane('process', claimFile)).toBe(true);
+    // Not the agent's own store, so only another lane (the described one) moves the machine.
+    const p = new ProviderSessionPlugin({ roots: () => [root], statePath, now, agentLane: { ...laneClaim(claimFile), isAgentStore: () => false }, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) });
+    await p.init(fakeObserver());
+    const b = path.join(root, 'projects', 'p', 'replaced.jsonl');
+    fs.writeFileSync(b, untimed('call_old1') + '\n');
+    clock += 10; await p.rescan(); // read under the process lane: not minted here
+    fs.appendFileSync(b, untimed('call_old2', 4) + '\n');
+    clock += 10; await p.rescan();
+    // Another lane moves the machine; the harness then saves the store whole, as a new file.
+    clock += 10; moveAgentLaneToSessionFiles(claimFile, now);
+    const tmp = b + '.new';
+    fs.writeFileSync(tmp, fs.readFileSync(b, 'utf8') + untimed('call_old3', 5) + '\n');
+    fs.renameSync(tmp, b);
+    clock += 10; await p.rescan(); await p.rescan();
+    expect(p.drainPEs()).toHaveLength(0);
+    fs.appendFileSync(b, untimed('call_new', 2) + '\n');
+    clock += 10; await p.rescan();
+    expect(p.drainPEs().map(x => x.metadata?.tool_count)).toEqual([2]);
+  });
+
+  it('RED: a store this lane had not yet found when the cut was made holds only history', async () => {
+    const claimFile = path.join(dir, '.provian', 'agent-lane.json');
+    expect(claimAgentLane('process', claimFile)).toBe(true);
+    const p = await makeOn(claimFile);
+    const a = path.join(root, 'projects', 'p', 'a.jsonl');
+    fs.writeFileSync(a, JSON.stringify({ type: 'user', timestamp: iso(clock), message: { role: 'user', content: 'x' } }) + '\n');
+    clock += 10; await p.rescan(); // discovery: only a
+    const unseen = path.join(root, 'projects', 'p', 'unseen.jsonl');
+    fs.writeFileSync(unseen, untimed('call_unseen', 4) + '\n');
+    fs.appendFileSync(a, untimed('call_moves') + '\n');
+    clock += 10; await p.rescan(); // a's response moves the machine; unseen is not yet found
+    expect(readAgentLane(claimFile)).toBe('session_files');
+    clock += 10; await p.rescan(); await p.rescan();
+    expect(p.drainPEs()).toHaveLength(0);
+    fs.appendFileSync(unseen, untimed('call_after', 2) + '\n');
+    clock += 10; await p.rescan();
+    expect(p.drainPEs().map(x => x.metadata?.tool_count)).toEqual([2]);
+  });
+
+  it('a store another program writes (a CLI the agent runs as a command) never moves the machine; RED: the agent\'s own store does', async () => {
+    const claimFile = path.join(dir, '.provian', 'agent-lane.json');
+    expect(claimAgentLane('process', claimFile)).toBe(true);
+    const other = path.join(dir, '.othercli'); fs.mkdirSync(path.join(other, 's'), { recursive: true });
+    const p = new ProviderSessionPlugin({ roots: () => [root, other], statePath, now, agentLane: laneClaim(claimFile), registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) });
+    await p.init(fakeObserver());
+    const sub = path.join(other, 's', 'run.jsonl');
+    fs.writeFileSync(sub, '');
+    const own = path.join(root, 'projects', 'p', 'own.jsonl');
+    fs.writeFileSync(own, '');
+    clock += 10; await p.rescan();
+    fs.appendFileSync(sub, untimed('call_sub', 2) + '\n');
+    clock += 10; await p.rescan(); await p.rescan();
+    expect(readAgentLane(claimFile)).toBe('process');
+    expect(p.drainPEs()).toHaveLength(0);
+    fs.appendFileSync(own, untimed('call_own') + '\n');
+    clock += 10; await p.rescan();
+    expect(readAgentLane(claimFile)).toBe('session_files');
+  });
+
   it('RED: a response closed after the process lane took the machine mid-pass is not minted here', async () => {
     // The pass began with no claim held; the process lane claims during it, so this lane's claim is refused.
-    const raced = { record: () => null, claim: () => false, moveHere: () => null };
+    const raced = { record: () => null, claim: () => false, isAgentStore: () => true, moveHere: () => null };
     const p = new ProviderSessionPlugin({ roots: () => [root], statePath, now, agentLane: raced, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) });
     await p.init(fakeObserver());
     const file = path.join(root, 'projects', 'p', 'raced.jsonl');

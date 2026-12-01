@@ -1,10 +1,13 @@
 /**
  * How the daemon wires the agent-machine lane claim (`agent-lane-claim.ts`) into its lanes.
  *
- * At start, a machine whose process lane already owns the agent is claimed for it, so an agent whose
- * session files are never recognized keeps the process lane. The session-file lanes (provider-format and
- * described) read the claim, take an unclaimed machine before they mint, and move a machine the process
- * lane holds to the session files the first time they recognize a tool-calling response there. The
+ * A machine whose process lane owns the agent (a template launcher, no program on another lane) is
+ * claimed for it — at start, and again before a session-file lane would take an unclaimed machine — so
+ * an agent whose session files are never recognized keeps the process lane. The session-file lanes
+ * (provider-format and described) read the claim and move a machine the process lane holds to the
+ * session files the first time they recognize the agent's own session files: a described store (the
+ * agent described it), or a provider-format store named for the agent's launcher program (a store
+ * another program writes, such as a CLI the agent runs as one of its commands, is not the agent's). The
  * process lane takes the claim before a command mints and is inert while the session files hold the
  * machine or the claim cannot be read.
  */
@@ -17,6 +20,8 @@ export interface SessionLaneClaim {
   record(): AgentLaneRecord | 'unreadable' | null;
   /** Take an unclaimed machine for the session files. True when they hold it. */
   claim(): boolean;
+  /** Is a provider-format store with this label the agent's own (named for its launcher program)? */
+  isAgentStore(label: string): boolean;
   /** The session files are recognized: move the machine to them (once, cut now) if the process lane holds it. */
   moveHere(): AgentLaneRecord | null;
 }
@@ -33,6 +38,8 @@ export function wireAgentLane(input: {
   platform: NodeJS.Platform;
   warn?: (message: string, detail: Record<string, unknown>) => void;
   now?: () => number;
+  /** The names the agent's launcher program goes by (the process lane's `launcherNames`). */
+  launcherNames?: () => readonly string[];
 }): AgentLaneWiring {
   const now = input.now ?? Date.now;
   // A claim that cannot be written is reported once per lane, not on every attempt.
@@ -42,13 +49,21 @@ export function wireAgentLane(input: {
     warned.add(lane);
     input.warn?.('agent lane claim could not be written', { lane, reason, file: input.claimFile });
   };
-  if (processLaneOwnsFromDisk({ launcherFile: input.launcherFile, registry: input.registry, platform: input.platform })) {
-    claimAgentLane('process', input.claimFile, now, onFailure('process'));
-  }
+  const processOwns = (): boolean => processLaneOwnsFromDisk({ launcherFile: input.launcherFile, registry: input.registry, platform: input.platform });
+  if (processOwns()) claimAgentLane('process', input.claimFile, now, onFailure('process'));
   return {
     sessionLane: {
       record: () => readAgentLaneRecord(input.claimFile),
-      claim: () => claimAgentLane('session_files', input.claimFile, now, onFailure('session_files')),
+      // A launcher recorded since the daemon started: the process lane owns the machine first.
+      claim: () => {
+        if (readAgentLaneRecord(input.claimFile) === null && processOwns()) claimAgentLane('process', input.claimFile, now, onFailure('process'));
+        return claimAgentLane('session_files', input.claimFile, now, onFailure('session_files'));
+      },
+      isAgentStore: (label: string): boolean => {
+        let names: readonly string[] = [];
+        try { names = input.launcherNames?.() ?? []; } catch { names = []; }
+        return names.some(n => n === label || n.startsWith(label + '-') || n.split('-')[0] === label);
+      },
       moveHere: () => moveAgentLaneToSessionFiles(input.claimFile, now, onFailure('session_files')),
     },
     processLane: {

@@ -380,6 +380,9 @@ export class ProcessLanePlugin implements ObserverPlugin {
   private lastLauncherSeenAtMs: number | null = null;
   /** Launcher pid → start key, from the last discovery. */
   private launcherPids = new Map<number, string>();
+  /** The names the bound launcher's program goes by (its short name, and the base names of its
+   *  executable and first arguments), in memory only: how a session store is known as the agent's own. */
+  private launcherNameSet: ReadonlySet<string> = new Set();
   /** start key → fingerprint (discovery cache). */
   private readonly fingerprintCache = new Map<string, string>();
   /** The only harness running is one the agent started inside one of its commands (flagged). */
@@ -724,6 +727,16 @@ export class ProcessLanePlugin implements ObserverPlugin {
   }
 
   /** Find the processes that match the recorded launcher (every 2 s). */
+  /** The names of the launchers just found; kept from the last read that found one. */
+  private noteLauncherNames(found: ReadonlyMap<number, string>, entryOf: (pid: number) => ProcEntry | null): void {
+    const names = new Set<string>();
+    for (const pid of found.keys()) { const e = entryOf(pid); if (e) for (const n of launcherNames(e)) names.add(n); }
+    if (names.size > 0) this.launcherNameSet = names;
+  }
+
+  /** The names the agent's launcher program goes by (empty until a launcher has been found). */
+  launcherNames(): readonly string[] { return [...this.launcherNameSet]; }
+
   private discover(): void {
     const now = this.now();
     // While no launcher is bound (the harness is restarting), look every read, so the new harness's
@@ -783,6 +796,7 @@ export class ProcessLanePlugin implements ObserverPlugin {
       insideCommand = this.eligibleLaunchers(found, entryOf);
       outermostOnly(found, (pid) => light.get(pid)?.ppid);
       for (const [pid, l] of this.auditLaunchers) if (light.get(pid)?.startKey === l.startKey) found.set(pid, l.startKey);
+      this.noteLauncherNames(found, entryOf);
       scan = [...light].map(([pid, v]) => ({ pid, ppid: v.ppid, startKey: v.startKey }));
     } else {
       const snap = this.reader.read();
@@ -794,6 +808,7 @@ export class ProcessLanePlugin implements ObserverPlugin {
       insideCommand = this.eligibleLaunchers(found, (pid) => byPid.get(pid) ?? null);
       outermostOnly(found, (pid) => byPid.get(pid)?.ppid);
       for (const [pid, l] of this.auditLaunchers) if (snap.procs.has(l.startKey)) found.set(pid, l.startKey);
+      this.noteLauncherNames(found, (pid) => byPid.get(pid) ?? null);
       scan = [...snap.procs.values()].map((e) => ({ pid: e.pid, ppid: e.ppid, startKey: e.startKey }));
     }
     // A read without the daemon's own process failed (a `ps` timeout, an unreadable /proc): it says
@@ -1206,3 +1221,27 @@ export class ProcessLanePlugin implements ObserverPlugin {
   actsEverSealed(): boolean { return this.actsSealed > 0; }
   getLastActAtMs(): number | null { return this.lastActAtMs; }
 }
+
+/** Names too generic to say which program a launcher is (runtimes, shells, entry files). */
+const GENERIC_LAUNCHER_NAMES = new Set(['node', 'nodejs', 'bun', 'deno', 'python', 'python3', 'ruby', 'java', 'sh', 'bash', 'zsh', 'dash', 'fish', 'env', 'index', 'main', 'cli', 'bin', 'dist', 'npx', 'npm', 'pnpm', 'yarn', 'uv', 'tsx', 'ts-node']);
+const normName = (n: string): string => n.toLowerCase().replace(/^\./, '').replace(/\.(c|m)?(js|ts)$|\.(py|sh|exe)$/i, '').replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+
+/** The names a launcher's program goes by: its short name, the base names of its executable, its first
+ *  argument and the script it runs, and the package that script lives in (`node_modules/<pkg>`).
+ *  Generic names (runtimes, shells, entry files) are left out. */
+export function launcherNames(e: { comm?: string; exe?: string; argv: readonly string[] }): string[] {
+  const out = new Set<string>();
+  const add = (n: string | undefined) => { if (!n) return; const v = normName(n); if (v && !GENERIC_LAUNCHER_NAMES.has(v)) out.add(v); };
+  add(e.comm);
+  // argv[0] always; a later argument only when it is a script path (never a flag or a subcommand).
+  const scripts = e.argv.slice(1, 3).filter(a => !a.startsWith('-') && (/[\\/]/.test(a) || /\.(c|m)?(js|ts)$|\.py$/i.test(a)));
+  for (const p of [e.exe, e.argv[0], ...scripts]) {
+    if (!p) continue;
+    const parts = p.split(/[\\/]/).filter(Boolean);
+    add(parts.at(-1));
+    const nm = parts.lastIndexOf('node_modules');
+    if (nm >= 0 && parts[nm + 1]) add(parts[nm + 1].startsWith('@') ? parts[nm + 2] : parts[nm + 1]);
+  }
+  return [...out];
+}
+

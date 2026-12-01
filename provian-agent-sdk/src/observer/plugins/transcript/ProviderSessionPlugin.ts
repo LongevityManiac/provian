@@ -9,10 +9,11 @@
  * program already DESCRIBED for the transcript lane is left to that lane, and so is the store of a
  * program set up on the OTel or proxy lane: one program, one lane. On an agent's machine its session
  * files are its lane once they are recognized (`agent-lane-claim.ts`): while the process lane holds the
- * machine this lane reads but mints nothing, and the first tool-calling response it recognizes written
- * after it began reading moves the machine to the session files at a single cut, at the end of that
- * pass. Every byte a store held at the cut is before it, and a response that began before the cut is
- * not minted; the process lane mints no command after it. Nothing mints twice.
+ * machine this lane reads but mints nothing, and the first tool-calling response it recognizes in the
+ * agent's own store (one named for the agent's launcher program), written after it began reading, moves
+ * the machine to the session files at a single cut, at the end of that pass. Every byte a store held
+ * when the cut is applied is before it, every response open then is, and so is one that began at or
+ * before the cut; the process lane mints no command after it. Nothing mints twice.
  *
  * What it mints: one `agent_tool_orchestration` PE per model response that calls a tool — the lane
  * groups a response a store saved block by block (one response id) or item by item (consecutive
@@ -72,6 +73,8 @@ interface Pending {
   start: number; end: number; startOrdinal: number;
   calls: ObservedToolCall[]; model: string | null; input: number | null; output: number | null; cwd: string | null;
   lastByteAt: number;
+  /** Open when the cut was applied: before the cut, never minted. */
+  preCut?: boolean;
 }
 interface State {
   watermark: number; files: Record<string, FileState>; pending: Record<string, PluginPE>;
@@ -79,6 +82,8 @@ interface State {
   stoodDown?: boolean;
   /** The cut (the machine's move from the process lane) this lane has applied to its stores. */
   cutApplied?: number;
+  /** A cut was applied: in the discovery that follows it, every store this lane holds no state for holds only history. */
+  cutDiscovery?: boolean;
 }
 
 const hash = (s: string): string => createHash('sha256').update(s).digest('hex');
@@ -274,6 +279,20 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     if (rec && rec !== 'unreadable' && rec.cutMs !== null && this.state.cutApplied !== rec.cutMs) this.applyCut(rec.cutMs);
     if (this.now() - this.lastDiscovery >= PROVIDER_SESSION_DISCOVERY_MS) await this.discover();
     const roots = this.roots();
+    if (this.state.cutDiscovery) {
+      // The first discovery after a cut: a store this lane has never read may have been written before it.
+      for (const file of this.files) {
+        const source = hash(file);
+        if (this.state.files[source]) continue;
+        try {
+          const st = fs.statSync(file);
+          this.state.files[source] = { cursor: st.mtimeMs >= this.state.watermark ? 0 : st.size, dev: st.dev, ino: st.ino, tail: '', label: storeLabel(file, roots), historyBefore: st.size };
+          if (this.state.files[source].cursor > 0) this.state.files[source].tail = this.tailHash(file, st.size);
+          this.paths.set(source, file);
+        } catch { /* vanished */ }
+      }
+      delete this.state.cutDiscovery;
+    }
     // Read every poll, so a program described or set up on another lane leaves this lane at once.
     const described = this.describedRoots();
     const otherLane = this.otherLaneLabels();
@@ -312,11 +331,16 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       const file = this.paths.get(source);
       let st: fs.Stats | null = null;
       try { if (file) st = fs.statSync(file); } catch { st = null; }
-      // A store whose path this process has not read is seen again fresh: what it holds then is history.
-      if (!file || !st || st.dev !== fsState.dev || st.ino !== fsState.ino) { delete this.state.files[source]; this.readPos.delete(source); this.open.delete(source); continue; }
+      // A store that cannot be checked now (replaced, or its path not yet known to this process) is
+      // forgotten; the discovery that follows the cut finds it again, holding only history.
+      if (!file || !st || st.dev !== fsState.dev || st.ino !== fsState.ino) { delete this.state.files[source]; this.readPos.delete(source); continue; }
       fsState.historyBefore = Math.max(fsState.historyBefore ?? 0, st.size);
     }
+    // A response open now began before the cut, wherever its remaining records fall.
+    for (const p of this.open.values()) p.preCut = true;
     this.stamps.clear();
+    // Found again at once (this pass discovers), so a store unknown at the cut is history from now.
+    this.state.cutDiscovery = true; this.lastDiscovery = -Infinity;
     // A store first seen after the cut and born after it is read whole; one born before holds history.
     this.state.watermark = Math.max(this.state.watermark, cutMs);
     this.state.cutApplied = cutMs;
@@ -473,11 +497,12 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       // On an agent's machine only the lane holding the claim mints.
       const rec = this.agentLane.record();
       if (rec === 'unreadable') return;
-      // Recognized while the process lane holds the machine (or took it a moment ago): the session files
-      // are this agent's lane. The machine moves at the end of this pass; this response is at the cut.
-      if (rec === null ? !this.agentLane.claim() : rec.lane === 'process') { this.moveDue = true; return; }
-      // After a move, only a response that began at or after the cut, read once the cut was applied.
-      if (rec !== null && rec.cutMs !== null && (this.state.cutApplied !== rec.cutMs || p.start < rec.cutMs)) return;
+      // Held by the process lane (or taken by it a moment ago): this response is not minted here. One in
+      // the agent's own store is the agent's session files recognized: the machine moves to them at the
+      // end of this pass, and this response is at the cut.
+      if (rec === null ? !this.agentLane.claim() : rec.lane === 'process') { if (this.agentLane.isAgentStore(p.label)) this.moveDue = true; return; }
+      // After a move, only a response that began after the cut, read once the cut was applied.
+      if (rec !== null && rec.cutMs !== null && (this.state.cutApplied !== rec.cutMs || p.preCut || p.start <= rec.cutMs)) return;
     }
     if (p.start < floor) p.start = p.end;
     const callIds = p.calls.map(c => c.id).filter((id): id is string => !!id);
