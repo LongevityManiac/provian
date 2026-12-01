@@ -40,6 +40,7 @@ export class ProgramProxyTurns {
       metadata: { ...cls.pe.metadata, program, turn_id: turnId, capture_unit: 'model_response' }, occurredAtMs: ctx.end };
     if (response) this.state.responses[response] = true;
     this.state.pending[key] = pe; this.save(); this.queue.push(pe);
+    this.ledger().settle(turnId);
   }
   drain(): PluginPE[] { const q = this.queue; this.queue = []; return q; }
   commit(pe: PluginPE, failed: boolean): void {

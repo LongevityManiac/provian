@@ -16,6 +16,8 @@ import { resolvableOrigin } from '../origin-capture';
 import { mimeEssence, screenBrowserAndHost } from './loopback-guard';
 import { cliCommand, HOSTED_BUNDLE } from '../../cli-command';
 import { listenWithRetry } from './port-retry';
+import { ledgerBeside, responseClaimKeys, type TurnLedger } from '../turn-ledger';
+import { turnLineageMarkers } from '../turn-lineage';
 
 export const OTLP_DEFAULT_PORT = 4318;
 export const OTLP_BIND_HOST = '127.0.0.1';
@@ -137,6 +139,8 @@ export interface OTelPluginOptions {
   peerAttributor?: PeerAttributor | null;
   /** null is an ephemeral test receiver; production persists before acknowledging spans. */
   journalPath?: string | null;
+  /** The machine's turn ledger (default: the one beside the journal, or the daemon's shared one). */
+  ledger?: () => TurnLedger;
 }
 
 /** OTel GenAI operation names that denote a MODEL call (never a tool). */
@@ -265,6 +269,9 @@ export class OTelPlugin implements ObserverPlugin {
   getFormatBrokenPrograms():string[]{return [...this.brokenPrograms];}
   constructor(options: OTelPluginOptions = {}) {
     this.journalPath = options.journalPath === undefined ? path.join(os.homedir(), ".provian", "otel-program-turns.json") : options.journalPath;
+    // An ephemeral receiver (tests) keeps its own throwaway ledger, never the machine's.
+    const throwaway = path.join(os.tmpdir(), `provian-otel-ledger-${process.pid}-${Math.random().toString(36).slice(2)}`, "model-response-ledger.json");
+    this.ledger = options.ledger ?? ledgerBeside(this.journalPath ?? throwaway);
     if (this.journalPath && fs.existsSync(this.journalPath)) {
       const saved = JSON.parse(fs.readFileSync(this.journalPath, "utf8"));
       for (const t of saved.traces ?? []) this.traces.set(this.traceKey(t.traceId,t.sender), { ...t, conventions: new Set(t.conventions), seenSpanIds: new Set(t.seenSpanIds ?? t.spans.map((s: RetainedSpan)=>s.spanId)) });
@@ -281,12 +288,13 @@ export class OTelPlugin implements ObserverPlugin {
   }
   private readonly programs: ProgramWitnessRegistry;
   private readonly peers: PeerAttributor | null;
+  private readonly ledger: () => TurnLedger;
   onCommitted(pe: PluginPE, outcome: PECommitOutcome): void {
     if (outcome === 'failed') { this.queue.push(pe); return; }
     if (pe.idempotencyKey) delete this.pending[pe.idempotencyKey];
     this.save();
   }
-  private queueToolPE(pe: PluginPE, _callIds: readonly string[], arrival: { sender: string | null; firstMs: number; lastMs: number }): void {
+  private queueToolPE(pe: PluginPE, callIds: readonly string[], arrival: { sender: string | null; firstMs: number; lastMs: number }): void {
     if (!this.programs.allows(arrival.sender, 'otel')) return;
     pe.metadata = { ...pe.metadata, program: arrival.sender, source: 'otel' };
     pe.idempotencyKey = String(pe.metadata.turn_id);
@@ -296,9 +304,15 @@ export class OTelPlugin implements ObserverPlugin {
       // this evidence too. A committed seal is never changed or emitted again.
       Object.assign(existing,pe);this.save();return;
     }
+    // One response mints once on this machine: a call another lane (a session file, the proxy) already
+    // witnessed is not emitted again from its spans.
+    const turnId = pe.idempotencyKey;
+    const claimKeys = responseClaimKeys(null, null, callIds);
+    if (claimKeys.length && !this.ledger().claim(claimKeys, { turn_id: turnId, at: Math.trunc(pe.windowEnd), provider: null, ...turnLineageMarkers([], null) })) return;
     pe.identityDecided = true;
     pe.occurredAtMs = Math.min(Math.trunc(pe.windowEnd), Date.now());
     this.pending[pe.idempotencyKey!] = pe; this.save(); this.queue.push(pe);
+    if (claimKeys.length) this.ledger().settle(turnId);
   }
   private save(): void {
     if (this.journalPath) writeLocal(this.journalPath, { traces: [...this.traces.values()].map(t => ({...t, conventions: [...t.conventions], seenSpanIds:[...t.seenSpanIds]})), flushed: [...this.flushed], spanOwners:this.spanOwners,spanHistory:this.spanHistory, pending: this.pending });

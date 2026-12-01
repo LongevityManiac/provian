@@ -24,6 +24,7 @@ import * as path from 'path';
 import { ProvianObserver } from './ProvianObserver';
 import { ProcessPlugin } from './plugins/ProcessPlugin';
 import { ProcessLanePlugin } from './plugins/process-lane/ProcessLanePlugin';
+import { processLauncherPath, readLauncherRecord } from './plugins/process-lane/launcher';
 import { GitPlugin } from './plugins/GitPlugin';
 import { registerBuiltInLane } from './built-in-lanes';
 import { OTelPlugin } from './plugins/OTelPlugin';
@@ -456,7 +457,13 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
   const transcriptPlugin = plugins.has('transcript') ? new TranscriptPlugin({ registry: programs }) : null;
   if (transcriptPlugin) registerBuiltInLane(observer, transcriptPlugin);
   // Tool-calling responses in any session store, by the providers' own formats (no description).
-  const providerSessionPlugin = plugins.has('provider_sessions') ? new ProviderSessionPlugin({ registry: programs }) : null;
+  // On an agent's machine whose process lane is its witness (a recorded launcher, no program on another
+  // lane), that lane reads the agent's commands; this lane stands down so one call never mints twice.
+  const processLaneIsWitness = (): boolean => {
+    if (!isAgentDevice || !plugins.has('process_lane')) return false;
+    try { return readLauncherRecord(processLauncherPath()) !== null && programs.programs().length === 0; } catch { return false; }
+  };
+  const providerSessionPlugin = plugins.has('provider_sessions') ? new ProviderSessionPlugin({ registry: programs, standDown: processLaneIsWitness }) : null;
   if (providerSessionPlugin) registerBuiltInLane(observer, providerSessionPlugin);
   if (plugins.has('llm')) registerBuiltInLane(observer, new LLMPlugin({ initialProbe: localInference }));
   if (plugins.has('llm_session')) registerBuiltInLane(observer, new LLMSessionPlugin());

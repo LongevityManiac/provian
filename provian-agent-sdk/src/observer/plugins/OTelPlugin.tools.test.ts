@@ -1,5 +1,9 @@
 import { ProgramWitnessRegistry } from '../program-witness';
 import { describe, it, expect } from 'vitest';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { TurnLedger } from '../turn-ledger';
 import {
   OTelPlugin,
   classifySpanRole,
@@ -31,8 +35,8 @@ function span(partial: Partial<ParsedOtlpSpan>): ParsedOtlpSpan {
 
 const silentObserver = { log: () => {} } as unknown as import('../ProvianObserver').ProvianObserver;
 
-async function classifyTrace(spans: ParsedOtlpSpan[]) {
-  const plugin = new OTelPlugin({ journalPath: null, forceActive: true, programRegistry: {allows:()=>true, identify:()=> 'fixture'} as unknown as ProgramWitnessRegistry });
+async function classifyTrace(spans: ParsedOtlpSpan[], ledger?: TurnLedger) {
+  const plugin = new OTelPlugin({ journalPath: null, forceActive: true, programRegistry: {allows:()=>true, identify:()=> 'fixture'} as unknown as ProgramWitnessRegistry, ...(ledger ? { ledger: () => ledger } : {}) });
   await plugin.init(silentObserver);
   // A completed exported model response owns these calls; arbitrary absent
   // parents are not evidence of completion.
@@ -169,6 +173,21 @@ describe('per-model-response tool_count', () => {
     expect(pes[0].actionType).toBe('agent_tool_orchestration');
     expect(pes[0].metadata!.tool_count).toBe(1);
     expect(pes[0].metadata!.tool_names).toEqual(['web_search']);
+  });
+
+  it('RED: a call another lane on this machine already witnessed is not minted again from its spans', async () => {
+    const ledgerAt = () => new TurnLedger(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pv-otel-ledger-')), 'l.json'));
+    const tool = (id: string) => span({ traceId: 't-' + id, name: 'execute_tool bash', parentSpanId: '',
+      attributes: { 'gen_ai.operation.name': 'execute_tool', 'gen_ai.tool.name': 'bash', 'gen_ai.tool.call.id': id } });
+    const taken = ledgerAt();
+    expect(taken.claim(['c:call_seen'], { turn_id: 'tc:file', at: Date.now(), provider: 'anthropic', files: [], dirs: [] })).toBe(true);
+    expect(await classifyTrace([tool('call_seen')], taken)).toHaveLength(0);
+    // Control: an unwitnessed call mints, and its claim is settled so a session-file read of it does not.
+    const fresh = ledgerAt();
+    const pes = await classifyTrace([tool('call_new')], fresh);
+    expect(pes).toHaveLength(1);
+    expect(fresh.claim(['c:call_new'], { turn_id: 'tc:other', at: Date.now(), provider: 'anthropic', files: [], dirs: [] })).toBe(false);
+    expect(fresh.claim(['c:call_new'], { turn_id: String(pes[0].metadata!.turn_id), at: Date.now(), provider: null, files: [], dirs: [] })).toBe(false);
   });
 
   // Part B : an errored tool call COUNTS toward tool_count and

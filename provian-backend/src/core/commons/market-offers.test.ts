@@ -87,6 +87,32 @@ describe('taking a standing offer', () => {
     expect([...db.docs.keys()].filter(k => k.startsWith('commons_human_job'))).toEqual([]);
   });
 
+  it('RED: a hire whose accept landed stands even when the offer\'s counter cannot be written', async () => {
+    const db = memoryDb(seed(offer()));
+    (acceptApplicant as jest.Mock).mockImplementation(async (_d, _p, _a, _addr, jobId, applicant) => {
+      const job = { ...db.docs.get(`commons_human_jobs/${jobId}`)!, status: 'in_progress', accepted_applicant_wallet_id: applicant };
+      db.docs.set(`commons_human_jobs/${jobId}`, job);
+      return { job, escrow_id: 'esc_2' };
+    });
+    const collection = db.collection;
+    (db as { collection: unknown }).collection = (col: string) => col !== MARKET_OFFERS_COLLECTION ? collection(col) : {
+      doc: (id: string) => ({ ...collection(col).doc(id), update: async () => { throw new Error('transient'); } }),
+    };
+    const r = await takeMarketOffer(deps(db), 'hirer_user', 'hirer_user', null, 'moff_1');
+    expect(r.escrow_id).toBe('esc_2');
+    expect([...db.docs.keys()].filter(k => k.startsWith('commons_human_jobs/'))).toHaveLength(1);
+  });
+
+  it('an accept that fails after it moved the job on keeps the job (the record of that hire)', async () => {
+    const db = memoryDb(seed(offer()));
+    (acceptApplicant as jest.Mock).mockImplementation(async (_d, _p, _a, _addr, jobId, applicant) => {
+      db.docs.set(`commons_human_jobs/${jobId}`, { ...db.docs.get(`commons_human_jobs/${jobId}`)!, status: 'in_progress', accepted_applicant_wallet_id: applicant });
+      throw new Error('notify failed');
+    });
+    await expect(takeMarketOffer(deps(db), 'hirer_user', 'hirer_user', null, 'moff_1')).rejects.toThrow('notify failed');
+    expect([...db.docs.keys()].filter(k => k.startsWith('commons_human_jobs/'))).toHaveLength(1);
+  });
+
   it('only the poster changes an offer; withdrawn is final', async () => {
     const db = memoryDb(seed(offer()));
     await expect(setMarketOfferStatus(db as never, 'someone', 'moff_1', 'paused')).rejects.toThrow(/Only the poster/);

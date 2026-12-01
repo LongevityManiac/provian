@@ -61,10 +61,14 @@ describe(' one PE per tool-calling MODEL RESPONSE, all lanes',()=>{
   for(const r of responses)proxy.observe('demo',{recognized:true,protocol:'openai_chat',model:'recorded-model',provider:'openai',responseId:r.id,streamed:false,toolCalls:r.calls.map(c=>({...c,input:c.arguments})),tokens:{input:1,output:2,total:3}} as ModelTurnObservation,{start:stamp,end:stamp+1000,witness:null,digest:'sha256:'+'a'.repeat(64)});
   const proxyPEs=proxy.drain();expect(proxyPEs).toHaveLength(2);expect(proxyPEs.map(p=>p.metadata?.tool_count)).toEqual([2,1]);
   const reg={allows:(p:string|null,l:string)=>p==='demo'&&l==='otel'} as ProgramWitnessRegistry;
-  const otelJournal=path.join(f.h,'otel.json');let otel=new OTelPlugin({forceActive:true,programRegistry:reg,journalPath:otelJournal});await otel.init(observer);
+  // Each lane measured alone (its own ledger); together, the machine's one ledger mints each response once.
+  const otelJournal=path.join(f.h,'otel-alone','otel.json');let otel=new OTelPlugin({forceActive:true,programRegistry:reg,journalPath:otelJournal});await otel.init(observer);
   for(const r of responses)otel.ingestParsedSpans([span(r.id,{'gen_ai.operation.name':'chat','gen_ai.response.id':r.id,'gen_ai.output.messages':JSON.stringify([{role:'assistant',parts:r.calls.map(c=>({type:'tool_call',id:c.id,name:c.name}))}])})],'demo');
   quiet(otel);const otelPEs=otel.drainPEs();expect(otelPEs).toHaveLength(2);expect(otelPEs.map(p=>p.metadata?.tool_count)).toEqual([2,1]);expect(new Set(otelPEs.map(p=>p.idempotencyKey)).size).toBe(2);
   await otel.stop();otel=new OTelPlugin({forceActive:true,programRegistry:reg,journalPath:otelJournal});await otel.init(observer);expect(otel.drainPEs()).toHaveLength(2);for(const pe of otelPEs)otel.onCommitted(pe,'submitted');await otel.stop();otel=new OTelPlugin({forceActive:true,programRegistry:reg,journalPath:otelJournal});await otel.init(observer);expect(otel.drainPEs()).toEqual([]);
+  const shared=new OTelPlugin({forceActive:true,programRegistry:reg,journalPath:path.join(f.h,'otel.json')});await shared.init(observer);
+  for(const r of responses)shared.ingestParsedSpans([span(r.id,{'gen_ai.operation.name':'chat','gen_ai.response.id':r.id,'gen_ai.output.messages':JSON.stringify([{role:'assistant',parts:r.calls.map(c=>({type:'tool_call',id:c.id,name:c.name}))}])})],'demo');
+  quiet(shared);expect(shared.drainPEs()).toEqual([]);await shared.stop();
   const oldAggregate=responses.filter(r=>r.calls.length).length>0?1:0;expect(oldAggregate).not.toBe(filePEs.length);
   for(const pe of filePEs)files.onCommitted(pe,'submitted');await files.stop();expect((await read(f)).drainPEs()).toEqual([]);
  });

@@ -287,14 +287,23 @@ export async function takeMarketOffer(
     txn.set(jobRef, job);
     txn.set(appRef, application);
   });
+  let accepted: Awaited<ReturnType<typeof acceptApplicant>>;
   try {
-    const accepted = await acceptApplicant(deps, walletId, agentId, actorAddress, jobId, offer.poster_wallet_id);
-    const { FieldValue } = await import('firebase-admin/firestore');
-    await deps.db.collection(MARKET_OFFERS_COLLECTION).doc(offerId).update({ taken_count: FieldValue.increment(1), updated_at: Date.now() });
-    return { ...accepted, offer };
+    accepted = await acceptApplicant(deps, walletId, agentId, actorAddress, jobId, offer.poster_wallet_id);
   } catch (err) {
-    // The accept did not land: the hire was never offered to anyone else, so it leaves no trace.
-    await Promise.all([jobRef.delete(), appRef.delete()]).catch(() => undefined);
+    // The accept did not land: the hire was never offered to anyone else, so it leaves no trace. A job
+    // the accept already moved on (accepted, escrowed) is the record of that hire and is kept.
+    try {
+      const after = await jobRef.get();
+      const j = after.exists ? after.data() as HumanJob : null;
+      if (!j || (j.status === 'open' && !j.accepted_applicant_wallet_id)) await Promise.all([jobRef.delete(), appRef.delete()]);
+    } catch { /* a cleanup that fails leaves an open job nobody else can apply to */ }
     throw err;
   }
+  // The hire stands; the counter is a convenience and never undoes it.
+  try {
+    const { FieldValue } = await import('firebase-admin/firestore');
+    await deps.db.collection(MARKET_OFFERS_COLLECTION).doc(offerId).update({ taken_count: FieldValue.increment(1), updated_at: Date.now() });
+  } catch { /* counted on the next take */ }
+  return { ...accepted, offer };
 }

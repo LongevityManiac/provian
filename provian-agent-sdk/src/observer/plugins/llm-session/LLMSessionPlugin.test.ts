@@ -120,6 +120,7 @@ async function buildPlugin(opts: {
   enabled?: boolean;
   forceDarwin?: boolean;
   forcePlatform?: NodeJS.Platform;
+  turnSettleMs?: number;
 }): Promise<{ plugin: LLMSessionPlugin; observer: FakeObserver }> {
   const observer = opts.observer ?? fakeObserver();
   const timer = makeManualTimer();
@@ -145,7 +146,7 @@ async function buildPlugin(opts: {
     clearTimeoutFn: timer.clearTimeoutFn,
     now: opts.now,
     // Chats are decided at once here, against an empty machine-local turn ledger.
-    turnSettleMs: 0,
+    turnSettleMs: opts.turnSettleMs ?? 0,
     turnLedger: () => emptyLedger,
   });
   await plugin.init(observer as unknown as Parameters<LLMSessionPlugin['init']>[0]);
@@ -347,6 +348,32 @@ describe('LLMSessionPlugin: win32 support', () => {
     expect(spawnCalls).toBe(1);
     expect(observer.logs.some(l => /unsupported platform/i.test(l.meta?.reason as string ?? ''))).toBe(false);
     await plugin.stop();
+  });
+
+  it('RED: a finished chat still in its settle window is released when the lane stops, not lost', async () => {
+    let now = 2_000_000;
+    let child!: FakeChild;
+    const { plugin } = await buildPlugin({
+      helperBinaryPath: tmpHelperBinary(),
+      spawnFn: () => { child = new FakeChild(9); return child; },
+      now: () => now,
+      forcePlatform: 'win32',
+      turnSettleMs: 45_000,
+    });
+    await plugin.start();
+    child.emitLine(JSON.stringify({ t: 'permission_status', ts: now, accessibility: true, input_monitoring: true }));
+    child.emitLine(JSON.stringify({ t: 'foreground_changed', ts: now, app: { bundle_id: null, process_name: 'Claude' }, browser_url: null }));
+    now += 5_000; child.emitLine(JSON.stringify({ t: 'input_event', ts: now }));
+    now += 30_000; plugin.tick(null); child.emitLine(JSON.stringify({ t: 'input_event', ts: now + 100 }));
+    now += 10_000;
+    child.emitLine(JSON.stringify({ t: 'foreground_changed', ts: now, app: { bundle_id: null, process_name: 'explorer' }, browser_url: null }));
+    plugin.tick(null); now += 61_000; plugin.tick(null);
+    // Still inside the 45 s window from when the chat ended? Held, not yet queued.
+    const before = plugin.drainPEs().filter(p => p.actionType === 'ai_conversation').length;
+    await plugin.stop();
+    const after = plugin.drainPEs().filter(p => p.actionType === 'ai_conversation');
+    expect(before + after.length).toBe(1);
+    expect(after.length).toBe(1);
   });
 
   it('resolves a provider by process_name when bundle_id is null (Windows native app)', async () => {

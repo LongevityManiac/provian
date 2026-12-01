@@ -142,6 +142,76 @@ describe('ProviderSessionPlugin — any session store, once', () => {
     expect(pes).toHaveLength(1); // msg_q only
     expect(pes[0].description).toContain('1 tool call');
   });
+
+  it('RED: a file that existed before the lane started mints only records carrying their own time after it', async () => {
+    const file = path.join(root, 'projects', 'p', 'raw.jsonl');
+    const raw = (id: string, call: string): string => JSON.stringify({ id, type: 'message', role: 'assistant', model: 'm', content: [{ type: 'tool_use', id: call, name: 'Bash', input: {} }] });
+    fs.writeFileSync(file, raw('msg_hist', 'toolu_hist') + '\n');
+    const born = Date.now(); while (Date.now() < born + 5) { /* the lane starts just after the file was born */ }
+    clock = Date.now();
+    const p = await make();
+    // History with no time of its own, plus another untimed record written after the start: neither mints.
+    fs.appendFileSync(file, raw('msg_untimed', 'toolu_untimed') + '\n');
+    clock += 10; await p.rescan(); clock += RESPONSE_SETTLE_MS; await p.rescan();
+    expect(p.drainPEs()).toHaveLength(0);
+    // Control: a record carrying its own time after the start does mint.
+    fs.appendFileSync(file, assistant('msg_timed', clock + 1, [{ type: 'tool_use', id: 'toolu_timed', name: 'Bash', input: {} }]) + '\n');
+    clock += 10; await p.rescan(); clock += RESPONSE_SETTLE_MS; await p.rescan();
+    const pes = p.drainPEs();
+    expect(pes).toHaveLength(1);
+    expect(JSON.stringify(pes)).not.toContain('toolu_hist');
+  });
+
+  it('stands down while another lane is the machine\'s witness, and resumes without replaying what it skipped', async () => {
+    let down = true;
+    const p = new ProviderSessionPlugin({ roots: () => [root], statePath, now, standDown: () => down, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) });
+    await p.init(fakeObserver());
+    const file = path.join(root, 'projects', 'p', 'sd.jsonl');
+    fs.writeFileSync(file, assistant('msg_sd', clock + 1, [{ type: 'tool_use', id: 'toolu_sd', name: 'Bash', input: {} }]) + '\n');
+    clock += 10; await p.rescan(); clock += RESPONSE_SETTLE_MS; await p.rescan();
+    expect(p.drainPEs()).toHaveLength(0);
+    down = false; clock += 1_000; await p.rescan();
+    fs.appendFileSync(file, assistant('msg_after', clock + 1, [{ type: 'tool_use', id: 'toolu_after', name: 'Bash', input: {} }]) + '\n');
+    clock += 10; await p.rescan(); clock += RESPONSE_SETTLE_MS; await p.rescan();
+    const pes = p.drainPEs();
+    // RED: only the response written after it resumed; the one written while it stood down is not replayed.
+    expect(pes).toHaveLength(1);
+    expect(pes[0].metadata?.turn_id).not.toBe(undefined);
+  });
+
+  it('RED: the store of a program set up on the OTel lane is left to that lane', async () => {
+    const reg = path.join(dir, '.provian', 'program-witnesses.json');
+    fs.mkdirSync(path.dirname(reg), { recursive: true });
+    fs.writeFileSync(reg, JSON.stringify([{ program: 'sometool-cli', processNames: ['sometool'], lane: 'otel', setupAtMs: clock - 1, baseline: {} }]));
+    const p = await make();
+    const file = path.join(root, 'projects', 'p', 'o.jsonl');
+    fs.writeFileSync(file, assistant('msg_o', clock + 1, [{ type: 'tool_use', id: 'toolu_o', name: 'Bash', input: {} }]) + '\n');
+    clock += 10; await p.rescan(); clock += RESPONSE_SETTLE_MS; await p.rescan();
+    expect(p.drainPEs()).toHaveLength(0);
+    // Control: with the program gone from the OTel lane, the store's next response mints here.
+    fs.writeFileSync(reg, '[]');
+    fs.appendFileSync(file, assistant('msg_o2', clock + 1, [{ type: 'tool_use', id: 'toolu_o2', name: 'Bash', input: {} }]) + '\n');
+    clock += 10; await p.rescan(); clock += RESPONSE_SETTLE_MS; await p.rescan();
+    expect(p.drainPEs()).toHaveLength(1);
+  });
+});
+
+describe('the turn ledger', () => {
+  const turn = (id: string) => ({ turn_id: id, at: Date.now(), provider: null, files: [], dirs: [] });
+  it('a claim a lane made and never persisted is granted again to the same turn; RED: never to another turn, nor once settled', () => {
+    const l = new TurnLedger(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pv-ledger-')), 'l.json'));
+    expect(l.claim(['c:1', 'c:2'], turn('tc:x'))).toBe(true);
+    // The lane stopped before persisting its PE: the same response read again is its own unfinished work.
+    expect(l.claim(['c:1', 'c:2'], turn('tc:x'))).toBe(true);
+    expect(l.claim(['c:2'], turn('tc:y'))).toBe(false);
+    l.settle('tc:x');
+    expect(l.claim(['c:1', 'c:2'], turn('tc:x'))).toBe(false);
+    // Reloaded from disk, the same answers.
+    const again = new TurnLedger((l as unknown as { file: string }).file);
+    expect(again.claim(['c:1'], turn('tc:x'))).toBe(false);
+    expect(again.claim(['c:3'], turn('tc:z'))).toBe(true);
+    expect(again.turns().filter(t => t.turn_id === 'tc:x')).toHaveLength(1);
+  });
 });
 
 describe('commit lineage and the desktop-chat rule', () => {

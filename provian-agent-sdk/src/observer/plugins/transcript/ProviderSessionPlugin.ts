@@ -6,7 +6,9 @@
  * the platform's application-data directories, a bounded walk that skips caches, package trees and
  * this machine's own Provian state. A file becomes a session store only by holding a record the
  * provider-format reader (`provider-formats.ts`) recognizes; every other line is ignored. A store a
- * program already DESCRIBED for the transcript lane is left to that lane.
+ * program already DESCRIBED for the transcript lane is left to that lane, and so is the store of a
+ * program set up on the OTel or proxy lane: one program, one lane. On an agent's machine whose
+ * process lane is its witness (a recorded launcher and no other lane), this lane stands down.
  *
  * What it mints: one `agent_tool_orchestration` PE per model response that calls a tool — the lane
  * groups a response a store saved block by block (one response id) or item by item (consecutive
@@ -18,7 +20,8 @@
  * Once: every response is claimed in the machine's turn ledger under its response id and tool-call
  * ids before it is emitted, so a response the model proxy (or an earlier read of a rewritten file)
  * already witnessed is never emitted again; its relay turn id is the cross-lane call-id anchor.
- * Only records written after this lane first ran (and after the device registered) are read.
+ * Only records written after this lane first ran (and after the device registered) are read. A file
+ * that existed before then is read only for records that carry their own time, at or after it.
  */
 import fs from 'fs';
 import os from 'os';
@@ -52,7 +55,11 @@ const SKIP_DIRS = new Set([
   'IndexedDB', 'Service Worker', 'blob_storage', 'Crashpad', 'Library', 'Containers', 'Group Containers',
 ]);
 
-interface FileState { cursor: number; dev: number; ino: number; tail: string; label: string }
+interface FileState {
+  cursor: number; dev: number; ino: number; tail: string; label: string;
+  /** The file existed before this lane ran: a record counts only by its own time (none = not read for a mint). */
+  strict?: boolean;
+}
 interface Pending {
   key: string; format: ProviderFormat; provider: string; responseId: string | null; label: string;
   start: number; end: number; startOrdinal: number;
@@ -114,13 +121,16 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   private recordsRead = 0; private responsesSeen = 0; private emitted = 0; private skippedClaimed = 0;
   private lastCapture: number | null = null;
 
-  constructor(options: { home?: string; roots?: () => string[]; statePath?: string; now?: () => number; registry?: ProgramWitnessRegistry; ledger?: () => TurnLedger } = {}) {
+  private readonly standDown: () => boolean;
+
+  constructor(options: { home?: string; roots?: () => string[]; statePath?: string; now?: () => number; registry?: ProgramWitnessRegistry; ledger?: () => TurnLedger; standDown?: () => boolean } = {}) {
     const home = options.home ?? os.homedir();
     this.statePath = options.statePath ?? path.join(home, '.provian', 'provider-session-state.json');
     this.now = options.now ?? Date.now;
     this.roots = options.roots ?? (() => defaultSessionRoots(home));
     this.registry = options.registry ?? new ProgramWitnessRegistry(programWitnessPath(home));
     this.ledger = options.ledger ?? (options.statePath || options.home ? ledgerBeside(this.statePath) : sharedTurnLedger);
+    this.standDown = options.standDown ?? (() => false);
     let loaded: State | null = null;
     try { loaded = JSON.parse(fs.readFileSync(this.statePath, 'utf8')) as State; } catch { /* first run */ }
     this.state = loaded && typeof loaded.watermark === 'number' ? loaded : { watermark: this.now(), files: {}, pending: {} };
@@ -193,17 +203,51 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     this.lastDiscovery = this.now();
   }
 
+  /** Store labels of programs set up on the OTel or proxy lane: those lanes witness them. */
+  private otherLaneLabels(): string[] {
+    try {
+      const norm = (n: string) => n.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+      return this.registry.programs().filter(p => p.lane === 'otel' || p.lane === 'model_proxy')
+        .flatMap(p => [p.program, ...(p.processNames ?? [])]).map(norm).filter(Boolean);
+    } catch { return []; }
+  }
+
   private async poll(): Promise<void> {
     this.lastPoll = this.now();
+    if (this.standDown()) {
+      // Another lane is this machine's witness: read nothing, and when this lane resumes, start then.
+      this.open.clear(); this.readPos.clear(); this.stamps.clear();
+      this.state.files = {}; this.state.watermark = this.now(); this.files = []; this.lastDiscovery = -Infinity;
+      this.save();
+      return;
+    }
     if (this.now() - this.lastDiscovery >= PROVIDER_SESSION_DISCOVERY_MS) await this.discover();
     const roots = this.roots();
+    // Read every poll, so a program described or set up on another lane leaves this lane at once.
+    const described = this.describedRoots();
+    const otherLane = this.otherLaneLabels();
     for (const file of this.files) {
+      const label = storeLabel(file, roots);
+      let real = file; try { real = fs.realpathSync(file); } catch { /* vanished */ }
+      if (otherLane.some(n => n === label || n.startsWith(label + '-') || n.split('-')[0] === label)
+        || described.some(r => real === r || real.startsWith(r + path.sep))) { this.leaveToOtherLane(file, roots); continue; }
       await this.readFile(file, roots);
       await turn();
     }
     // Responses whose file has been quiet long enough are complete.
     for (const [source, p] of [...this.open]) if (this.now() - p.lastByteAt >= RESPONSE_SETTLE_MS) this.close(source);
     this.save();
+  }
+
+  /** Another lane witnesses this store: drop what is open and keep the cursor at its end, so nothing
+   *  written meanwhile is read here if the store comes back to this lane. */
+  private leaveToOtherLane(file: string, roots: readonly string[]): void {
+    const source = hash(file);
+    this.open.delete(source); this.readPos.delete(source); this.stamps.delete(source);
+    try {
+      const st = fs.statSync(file);
+      this.state.files[source] = { cursor: st.size, dev: st.dev, ino: st.ino, tail: this.tailHash(file, st.size), label: storeLabel(file, roots), strict: true };
+    } catch { delete this.state.files[source]; }
   }
 
   private async readFile(file: string, roots: readonly string[]): Promise<void> {
@@ -215,10 +259,13 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     if (this.stamps.get(source) === stamp) return;
     let fsState = this.state.files[source];
     if (!fsState) {
-      // A file older than this lane starts at its end: only records written from now on are read.
-      const fresh = Math.max(st.birthtimeMs || 0, st.ctimeMs) >= this.state.watermark && st.mtimeMs >= this.state.watermark;
-      fsState = this.state.files[source] = { cursor: fresh ? 0 : st.size, dev: st.dev, ino: st.ino, tail: '', label: storeLabel(file, roots) };
-      if (!fresh) { fsState.tail = this.tailHash(file, st.size); this.stamps.set(source, stamp); return; }
+      // A file created after this lane started is read whole. One that existed before is read only when
+      // written since, and then only for records carrying their own time at or after the start: a
+      // change time moves on any write, so only a birth time proves a file is new.
+      const born = st.birthtimeMs > 0 && st.birthtimeMs >= this.state.watermark;
+      const written = st.mtimeMs >= this.state.watermark;
+      fsState = this.state.files[source] = { cursor: born || written ? 0 : st.size, dev: st.dev, ino: st.ino, tail: '', label: storeLabel(file, roots), ...(born ? {} : { strict: true }) };
+      if (!born && !written) { fsState.tail = this.tailHash(file, st.size); this.stamps.set(source, stamp); return; }
     }
     let replay = false;
     if (st.dev !== fsState.dev || st.ino !== fsState.ino || st.size < fsState.cursor || (fsState.cursor > 0 && this.tailHash(file, fsState.cursor) !== fsState.tail)) {
@@ -271,7 +318,9 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     this.recordsRead++;
     const ctx = this.context.get(source) ?? { model: null, cwd: null };
     const reading = readProviderRecord(record);
-    const at = Math.min(recordTime(record) ?? this.now(), this.now());
+    const own = recordTime(record);
+    // In a file that predates this lane a record with no time of its own is never placed after it.
+    const at = Math.min(own ?? (fsState.strict ? 0 : this.now()), this.now());
     if (reading.kind === 'other') {
       if (reading.model) ctx.model = reading.model;
       if (reading.cwd) ctx.cwd = reading.cwd;
@@ -319,7 +368,9 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     const p = this.open.get(source);
     this.open.delete(source);
     if (!p || !p.calls.length || !p.key) return;
-    if (p.end < Math.max(this.state.watermark, this.deviceRegisteredAtMs ?? 0)) return;
+    const floor = Math.max(this.state.watermark, this.deviceRegisteredAtMs ?? 0);
+    if (p.end < floor) return;
+    if (p.start < floor) p.start = p.end;
     const callIds = p.calls.map(c => c.id).filter((id): id is string => !!id);
     const claimKeys = responseClaimKeys(p.provider, p.responseId, callIds);
     if (!claimKeys.length) claimKeys.push(`f:${hash(p.key)}`);
@@ -350,6 +401,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       identityDecided: true, idempotencyKey,
     };
     this.state.pending[idempotencyKey] = pe; this.queue.push(pe); this.save();
+    this.ledger().settle(turnId);
     this.emitted++; this.lastCapture = this.now();
   }
 }
@@ -358,7 +410,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
 function recordTime(record: unknown): number | null {
   if (!record || typeof record !== 'object' || Array.isArray(record)) return null;
   const r = record as Record<string, unknown>;
-  for (const k of ['timestamp', 'created_at', 'createdAt', 'time', 'ts']) {
+  for (const k of ['timestamp', 'created_at', 'createdAt', 'createTime', 'created', 'time', 'ts']) {
     const v = r[k];
     if (typeof v === 'number' && Number.isFinite(v)) return v < 1e12 ? v * 1000 : v;
     if (typeof v === 'string') { const t = Date.parse(v); if (Number.isFinite(t)) return t; }

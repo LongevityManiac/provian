@@ -330,7 +330,8 @@ export class LLMSessionPlugin implements ObserverPlugin {
     this.bridge = null;
     this.stateMachine = null;
     this.catalog = null;
-    this.queue = [];
+    // A finished chat still in its settle window is decided now; the observer drains the queue after stop.
+    this.releaseHeld(Infinity);
   }
 
   tick(_session: SessionState | null): PluginContribution | null {

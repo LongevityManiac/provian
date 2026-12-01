@@ -29,6 +29,8 @@ interface FileMark { stamp:FileStamp; cursor:number; checkpoint:string }
 export interface TranscriptScan { sources:number; unchanged:number; bytesVerified:number; bytesParsed:number }
 const turn=():Promise<void>=>new Promise<void>(resolve=>setImmediate(resolve));
 /** Preserve the local store's primitive identity type: 17 and "17" are distinct. */
+/** How long after a program is described the provider-format lane may still have read its store. */
+export const DESCRIBED_HANDOFF_MS=60_000;
 const recordIdentity=(value:unknown):string|undefined=>typeof value==='string'||typeof value==='number'&&Number.isFinite(value)?JSON.stringify([typeof value,value]):undefined;
 export class TranscriptPlugin implements ObserverPlugin {
  readonly name='transcript';
@@ -197,11 +199,16 @@ export class TranscriptPlugin implements ObserverPlugin {
   // its turn keeps the program-scoped id. A provider response id it carries is claimed machine-wide, so
   // the proxy never mints the same response again.
   const turnId=id;
+  // The provider-format lane reads a store until its next poll after the program is described; a call
+  // it claimed in that minute was already witnessed there.
+  const rawCallIds=r.calls.map(k=>{try{const v=JSON.parse(k) as unknown;return Array.isArray(v)&&v[0]==='string'?String(v[1]):null;}catch{return null;}}).filter((x):x is string=>!!x);
+  if(rawCallIds.length&&this.ledger().claimedBetween(responseClaimKeys(null,null,rawCallIds),p.setupAtMs,p.setupAtMs+DESCRIBED_HANDOFF_MS)){this.save();return;}
   const claimKeys=[...responseClaimKeys(r.provider??null,r.responseId??null,[]),'d:'+id];
   const markers=turnLineageMarkers([],r.cwd??null);
   if(!this.ledger().claim(claimKeys,{turn_id:turnId,at:r.end,provider:r.provider??null,files:r.files??[],dirs:markers.dirs})){this.save();return;}
   const usage=modelUsage(r.model?[r.model]:[],r.input??null,r.output??null);
   this.enqueue({actionType:'agent_tool_orchestration',description:`${p.program} — ${r.calls.length} tool call(s)`,metadata:{tool:'provian:transcript',source:'transcript',harness:p.program,program:p.program,turn_id:turnId,capture_unit:'model_response',tool_count:r.calls.length,tool_names:[...new Set(r.names)].slice(0,50),...(usage?{model_usage:usage}:{})},input_origins:r.origins,...(r.output_digests?{output_digests:r.output_digests}:{}),windowStart:r.start,windowEnd:Math.max(r.end,r.start+1),occurredAtMs:r.end,identityDecided:true,idempotencyKey:id});
+  this.ledger().settle(turnId);
   this.registry.captured(p.program,'transcript',this.now());this.lastCapture=this.now();
  }
  private enqueue(pe:PluginPE):void{const key=pe.idempotencyKey!;if(this.state.pending[key])return;this.state.pending[key]=pe;this.save();this.queue.push(pe);}
