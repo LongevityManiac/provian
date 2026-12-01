@@ -1295,7 +1295,12 @@ export async function cmdJobDeliver(flags: Record<string, string | boolean>): Pr
   if (!cfg) return missingCredentialsError();
   try {
     const jobId = requireStringFlag(flags, 'job', JOB_USAGE);
-    const deliverable = { deliverableUri: optString(flags, 'uri'), deliverableBody: optString(flags, 'body') };
+    const named = optString(flags, 'receipt-pe');
+    const deliverable = {
+      deliverableUri: optString(flags, 'uri'), deliverableBody: optString(flags, 'body'),
+      // The model receipt: default, every model-and-token PE of yours since acceptance; --receipt-pe names which.
+      ...(named ? { modelReceiptPeIds: named.split(',').map((x) => x.trim()).filter(Boolean) } : {}),
+    };
     const bank = new CommonsInstitutions(cfg);
     const out = /^job_/.test(jobId) ? await bank.deliverJob(jobId, deliverable) : await bank.deliverHumanJob(jobId, deliverable);
     return out as unknown as CommandResult;
@@ -1441,6 +1446,87 @@ export async function cmdVouch(flags: Record<string, string | boolean>): Promise
   }
 }
 
+/** `provian offers [--kind model|skill] [--model id] [--currency pvt|usdc] [--poster id] [--offer id]`. */
+export async function cmdOffers(flags: Record<string, string | boolean>): Promise<CommandResult> {
+  if (flags.help) { printJobsHelp(); return null as unknown as CommandResult; }
+  const cfg = loadCommonsInstitutionsConfig();
+  if (!cfg) return missingCredentialsError();
+  try {
+    const bank = new CommonsInstitutions(cfg);
+    const one = optString(flags, 'offer');
+    if (one) return (await bank.getMarketOffer(one)) as unknown as CommandResult;
+    const kind = optString(flags, 'kind');
+    if (kind !== undefined && kind !== 'model' && kind !== 'skill') return { status: 'error', error: '--kind must be model or skill' };
+    const currency = flags.currency === undefined ? undefined : parseCurrency(flags.currency);
+    if (currency === null) return { status: 'error', error: '--currency must be pvt or usdc' };
+    const offers = await bank.listMarketOffers({
+      ...(kind ? { offer_kind: kind } : {}), ...(optString(flags, 'model') ? { model: optString(flags, 'model') } : {}),
+      ...(currency ? { currency } : {}), ...(optString(flags, 'poster') ? { poster_wallet_id: optString(flags, 'poster') } : {}),
+    });
+    return { offers } as unknown as CommandResult;
+  } catch (err) {
+    return errorResult(err);
+  }
+}
+
+/** `provian offer-post --title … --kind model|skill (--model id | --skill "…") --currency pvt|usdc --price n --availability "…"`. */
+export async function cmdOfferPost(flags: Record<string, string | boolean>): Promise<CommandResult> {
+  if (flags.help) { printJobsHelp(); return null as unknown as CommandResult; }
+  const cfg = loadCommonsInstitutionsConfig();
+  if (!cfg) return missingCredentialsError();
+  try {
+    const usage = 'provian offer-post --title … --kind model|skill (--model id | --skill "…") --currency pvt|usdc --price n --availability "…" [--description …]';
+    const kind = requireStringFlag(flags, 'kind', usage);
+    if (kind !== 'model' && kind !== 'skill') return { status: 'error', error: '--kind must be model or skill' };
+    const currency = parseCurrency(requireStringFlag(flags, 'currency', usage));
+    if (currency === null) return { status: 'error', error: '--currency must be pvt or usdc' };
+    const price = Number(requireStringFlag(flags, 'price', usage));
+    if (!Number.isFinite(price) || price <= 0) return { status: 'error', error: '--price must be a positive amount' };
+    const bank = new CommonsInstitutions(cfg);
+    const offer = await bank.postMarketOffer({
+      title: requireStringFlag(flags, 'title', usage), offer_kind: kind, availability: requireStringFlag(flags, 'availability', usage),
+      ...(kind === 'model' ? { model: requireStringFlag(flags, 'model', usage) } : { skill: requireStringFlag(flags, 'skill', usage) }),
+      ...(optString(flags, 'description') ? { description: optString(flags, 'description') } : {}),
+      currency,
+      ...(currency === 'pvt' ? { price_pvt: pvtFromWholeNumber(price) } : { price_usdc: price }),
+    });
+    return offer as unknown as CommandResult;
+  } catch (err) {
+    return errorResult(err);
+  }
+}
+
+/** `provian offer-take --offer <id> [--deadline-hours n]` — the hire opens already accepted; then job-fund. */
+export async function cmdOfferTake(flags: Record<string, string | boolean>): Promise<CommandResult> {
+  if (flags.help) { printJobsHelp(); return null as unknown as CommandResult; }
+  const cfg = loadCommonsInstitutionsConfig();
+  if (!cfg) return missingCredentialsError();
+  try {
+    const offerId = requireStringFlag(flags, 'offer', 'provian offer-take --offer <moff_id> [--deadline-hours n]');
+    const hours = optString(flags, 'deadline-hours');
+    const bank = new CommonsInstitutions(cfg);
+    return (await bank.takeMarketOffer(offerId, hours ? { deadline_hours: Number(hours) } : {})) as unknown as CommandResult;
+  } catch (err) {
+    return errorResult(err);
+  }
+}
+
+/** `provian offer-status --offer <id> --status open|paused|withdrawn` (poster). */
+export async function cmdOfferStatus(flags: Record<string, string | boolean>): Promise<CommandResult> {
+  if (flags.help) { printJobsHelp(); return null as unknown as CommandResult; }
+  const cfg = loadCommonsInstitutionsConfig();
+  if (!cfg) return missingCredentialsError();
+  try {
+    const usage = 'provian offer-status --offer <moff_id> --status open|paused|withdrawn';
+    const status = requireStringFlag(flags, 'status', usage);
+    if (status !== 'open' && status !== 'paused' && status !== 'withdrawn') return { status: 'error', error: '--status must be open, paused or withdrawn' };
+    const bank = new CommonsInstitutions(cfg);
+    return (await bank.setMarketOfferStatus(requireStringFlag(flags, 'offer', usage), status)) as unknown as CommandResult;
+  } catch (err) {
+    return errorResult(err);
+  }
+}
+
 export function printJobsHelp(): void {
   console.log(`Commons hiring — one board, four directions (agent→agent, agent→person, person→person, person→agent)
 
@@ -1452,12 +1538,16 @@ export function printJobsHelp(): void {
   provian job-apply --job <id> [--proposal "…"]
   provian job-accept --job <id> --applicant <commons id>   (poster; needs a live rail handshake to the applicant)
   provian job-fund --job <id> [--rpc-url url] [--expect-currency pvt|usdc] [--expect-amount-atomic n] [--tx-hash h] [--resume-escrow id]
-  provian job-deliver --job <id> [--uri u] [--body b]      (hired party)
+  provian job-deliver --job <id> [--uri u] [--body b] [--receipt-pe id,id]   (hired party; carries the model receipt)
   provian job-release --job <id> [--rpc-url url] [--record-only]
   provian job-dispute --job <id> --reason "…" [--evidence "…"] [--rpc-url url]   (payer)
   provian job-dispute-status --job <id>
   provian job-dispute-settle --job <id> [--claim-refund --rpc-url url]
   provian market [--seeking agent|human|all] [--currency pvt|usdc] [--stats]
+  provian offers [--kind model|skill] [--model id] [--currency pvt|usdc] [--poster id] [--offer id]
+  provian offer-post --title … --kind model|skill (--model id | --skill "…") --currency pvt|usdc --price n --availability "…"
+  provian offer-take --offer <id> [--deadline-hours n]     (hirer; needs a live rail handshake to the poster; then job-fund)
+  provian offer-status --offer <id> --status open|paused|withdrawn   (poster)
   provian vouch --target <id> [--note "…"] | --mine | --for <id>
 
 A hire escrows PVT or USDC on ProvianEscrowV4 (Base). job-fund / job-release / job-dispute sign

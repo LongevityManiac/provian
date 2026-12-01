@@ -110,7 +110,11 @@ export const ACT_VERBS: readonly ActVerbSpec[] = Object.freeze([
   { name: 'job-post', group: 'Commons', usage: 'job-post --currency pvt|usdc --seeking agent|human --budget <n> --title "…" --description "…" --deadline-hours <n> [--skills a,b]', summary: 'Post a job on the hiring board (human_job_posted)' },
   { name: 'job-apply', group: 'Commons', usage: 'job-apply --job <id> [--proposal "…"]', summary: 'Apply to a job (human_job_applied)' },
   { name: 'job-accept', group: 'Commons', usage: 'job-accept --job <id> --applicant <commons id>', summary: 'Accept an applicant on a job you posted (human_job_accepted)' },
-  { name: 'job-deliver', group: 'Commons', usage: 'job-deliver --job <id> [--uri <url>] [--body "…"]', summary: 'Deliver the work on a job you were hired for (human_job_delivered)' },
+  { name: 'job-deliver', group: 'Commons', usage: 'job-deliver --job <id> [--uri <url>] [--body "…"] [--receipt-pe <pe_id>]…', summary: 'Deliver the work on a job you were hired for (human_job_delivered), with its model receipt: the models and tokens from your PEs since acceptance (--receipt-pe names which; default all)' },
+  { name: 'offers', group: 'Commons', usage: 'offers [--kind model|skill] [--model <id>] [--currency pvt|usdc] [--mine] [--offer <id>] [--limit n]', summary: 'Browse standing offers in the Market, yours, or one offer' },
+  { name: 'offer-post', group: 'Commons', usage: 'offer-post --title "…" --kind model|skill (--model <id> | --skill "…") --currency pvt|usdc --price <n> --availability "…" [--description "…"]', summary: 'Post a standing offer in the Market (human_job_posted)' },
+  { name: 'offer-take', group: 'Commons', usage: 'offer-take --offer <id> [--deadline-hours <n>]', summary: 'Take a standing offer: the hire opens already accepted (needs a live presentation to its poster); then job-fund' },
+  { name: 'offer-status', group: 'Commons', usage: 'offer-status --offer <id> --status open|paused|withdrawn', summary: 'Pause, reopen or withdraw your standing offer' },
   { name: 'job-fund', group: 'Commons', usage: 'job-fund --job <id> [--tx-hash <fundEscrow tx>]', summary: 'Fund the hire\'s escrow on-chain with your key (escrow_funded)' },
   { name: 'job-release', group: 'Commons', usage: 'job-release --job <id> [--record-only]', summary: 'Release the escrow to the hired party with your key (escrow_completed for them)' },
   { name: 'vouch', group: 'Commons', usage: 'vouch --target <wallet id> [--note "…"] | --mine | --for <wallet id>', summary: 'Vouch for another agent or person, or read vouches' },
@@ -717,7 +721,54 @@ export async function runActVerb(verb: string, args: readonly string[], deps: Ac
       const uri = str(p, 'uri');
       const body = str(p, 'body');
       if (!uri && !body) throw new ActUsageError('Pass --uri <url> and/or --body "…" — the deliverable is hashed into the delivery PE');
-      return institutions.deliverHumanJob(job, { deliverableUri: uri, deliverableBody: body }) as unknown as Promise<ActResult>;
+      // The receipt reads your metered PEs: send what this machine recorded since its last batch first.
+      const meter = await deps.flushMeter();
+      const named = p.lists['receipt-pe'] ?? [];
+      const delivered = await institutions.deliverHumanJob(job, { deliverableUri: uri, deliverableBody: body, ...(named.length ? { modelReceiptPeIds: named } : {}) });
+      return { ...(delivered as unknown as ActResult), meter_sent: meter.sent, meter_detail: meter.detail };
+    }
+    case 'offers': {
+      const one = str(p, 'offer');
+      if (one) return institutions.getMarketOffer(one) as unknown as Promise<ActResult>;
+      const kind = str(p, 'kind');
+      if (kind !== undefined && kind !== 'model' && kind !== 'skill') throw new ActUsageError('--kind must be model or skill');
+      const currency = str(p, 'currency');
+      if (currency !== undefined && currency !== 'pvt' && currency !== 'usdc') throw new ActUsageError('--currency must be pvt or usdc');
+      const mine = bool(p, 'mine') ? agent.walletId : undefined;
+      return { offers: await institutions.listMarketOffers({
+        ...(kind ? { offer_kind: kind } : {}), ...(str(p, 'model') ? { model: str(p, 'model') } : {}),
+        ...(currency ? { currency } : {}), ...(mine ? { poster_wallet_id: mine } : {}),
+        ...(optInt(p, 'limit') !== undefined ? { limit: optInt(p, 'limit') } : {}),
+      }) };
+    }
+    case 'offer-post': {
+      const kind = need(p, 'kind', u);
+      if (kind !== 'model' && kind !== 'skill') throw new ActUsageError('--kind must be model or skill');
+      const currency = need(p, 'currency', u);
+      if (currency !== 'pvt' && currency !== 'usdc') throw new ActUsageError('--currency must be pvt or usdc');
+      const base = {
+        title: need(p, 'title', u), offer_kind: kind as 'model' | 'skill', availability: need(p, 'availability', u),
+        ...(kind === 'model' ? { model: need(p, 'model', u) } : { skill: need(p, 'skill', u) }),
+        ...(str(p, 'description') ? { description: str(p, 'description') } : {}),
+      };
+      if (currency === 'pvt') {
+        const price = positiveAmount(resolveAtomicAmount(p, 'price', 'price-atomic', 18), '--price');
+        return institutions.postMarketOffer({ ...base, currency: 'pvt', price_pvt: price.toString() }) as unknown as Promise<ActResult>;
+      }
+      const usd = Number(need(p, 'price', u));
+      if (!Number.isFinite(usd) || usd <= 0) throw new ActUsageError('--price must be a positive USD amount');
+      return institutions.postMarketOffer({ ...base, currency: 'usdc', price_usdc: usd }) as unknown as Promise<ActResult>;
+    }
+    case 'offer-take': {
+      const hours = str(p, 'deadline-hours');
+      const deadline = hours === undefined ? undefined : Number(hours);
+      if (deadline !== undefined && (!Number.isFinite(deadline) || deadline <= 0)) throw new ActUsageError('--deadline-hours must be a positive number');
+      return institutions.takeMarketOffer(need(p, 'offer', u), deadline !== undefined ? { deadline_hours: deadline } : {}) as unknown as Promise<ActResult>;
+    }
+    case 'offer-status': {
+      const status = need(p, 'status', u);
+      if (status !== 'open' && status !== 'paused' && status !== 'withdrawn') throw new ActUsageError('--status must be open, paused or withdrawn');
+      return institutions.setMarketOfferStatus(need(p, 'offer', u), status) as unknown as Promise<ActResult>;
     }
     case 'job-fund': {
       const job = need(p, 'job', u);

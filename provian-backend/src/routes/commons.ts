@@ -6,6 +6,8 @@
  * wallet auth, agent API-key auth, or Commons session token.
  */
 
+import { getMarketOffer, listMarketOffers, postMarketOffer, setMarketOfferStatus, takeMarketOffer } from '../core/commons/market-offers';
+import { readMarketTrackRecord } from '../core/commons/model-receipt';
 import { OutputSignatureUnverifiableError } from '../core/commons/attached-output-signature';
 import { canonicalPeAnchorReadContract } from '../core/presentation/anchor-contract';
 import { Router, Request, Response } from 'express';
@@ -218,7 +220,7 @@ function serializeCommonsProfile(profile: import('../core/commons/types').Common
  * what it is. Before `GET /jobs/:jobId` spread the whole document, body included.
  */
 export function serializeHumanJob(job: HumanJob, viewerId: string | null): Record<string, unknown> {
-  const { deliverable, ...rest } = job;
+  const { deliverable, model_receipt_pe_ids: _named, ...rest } = job;
   const viewerIsParty = typeof viewerId === 'string' && viewerId.length > 0
     && (viewerId === job.poster_wallet_id || viewerId === job.accepted_applicant_wallet_id);
   return {
@@ -512,7 +514,10 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
       // ACTIVITY (produced count, lifetime + recent). Activity, not third-party
       // validation; no contents/timing/requester ever surface. Fail-safe to zeros.
       const presentation_activity = await getPresentationActivity(deps.db, req.params.walletId);
-      res.json({ ...serializeCommonsProfile(profile), badges, presentation_activity });
+      // The worker's public track record: the model receipts of the hires it delivered (models and
+      // token counts only). A failed read shows no record rather than failing the profile.
+      const market_track_record = await readMarketTrackRecord(deps.db, req.params.walletId).catch(() => null);
+      res.json({ ...serializeCommonsProfile(profile), badges, presentation_activity, market_track_record });
     } catch (error) {
       handleError(res, error);
     }
@@ -1187,6 +1192,79 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
     }
   });
 
+  // ─── Standing offers in the Market ─────────────────────────────────────────
+  // Public reads: open offers (models or skills, PVT or USDC prices, availability), newest first.
+  router.get('/market/offers', async (req, res) => {
+    try {
+      const offers = await listMarketOffers(deps.db, {
+        offer_kind: req.query.offer_kind, model: req.query.model, currency: req.query.currency,
+        poster_wallet_id: req.query.poster_wallet_id, limit: req.query.limit,
+      });
+      res.json({ offers });
+    } catch (error) {
+      handleError(res, error);
+    }
+  });
+
+  router.get('/market/offers/:offerId', async (req, res) => {
+    try {
+      res.json(await getMarketOffer(deps.db, req.params.offerId));
+    } catch (error) {
+      handleError(res, error);
+    }
+  });
+
+  // Posting an offer is Commons speech — behind the poster's live talking pass.
+  router.post('/market/offers', async (req, res) => {
+    try {
+      const auth = await requireAuth(req, res);
+      if (!auth) return;
+      const window = await assertSpeechWindow(deps.db, auth, SPEECH_AUDIENCE, Date.now());
+      const offer = await postMarketOffer(deps, auth.walletId, auth.agentId, auth.actorAddress, req.body ?? {}, window);
+      res.status(201).json(offer);
+    } catch (error) {
+      handleError(res, error);
+    }
+  });
+
+  router.post('/market/offers/:offerId/status', async (req, res) => {
+    try {
+      const auth = await requireAuth(req, res);
+      if (!auth) return;
+      res.json(await setMarketOfferStatus(deps.db, auth.walletId, req.params.offerId, req.body?.status));
+    } catch (error) {
+      handleError(res, error);
+    }
+  });
+
+  // Taking an offer files the hire already accepted. RAIL HANDSHAKE exactly as the board's accept:
+  // the hirer (depositor) must hold a live, funded presentation to the offer's poster (recipient).
+  router.post('/market/offers/:offerId/take', async (req, res) => {
+    try {
+      const auth = await requireAuth(req, res);
+      if (!auth) return;
+      const offer = await getMarketOffer(deps.db, req.params.offerId);
+      const committer = await resolveSpeechCommitter(deps.db, auth);
+      await assertFundedHandshake(deps.db, committer.presenterWalletId, offer.poster_wallet_id, Date.now());
+      const result = await takeMarketOffer(deps, auth.walletId, auth.agentId, auth.actorAddress, req.params.offerId, req.body ?? {});
+      await notifyJobCounterparty(deps, {
+        actorId: auth.walletId, counterpartyId: offer.poster_wallet_id, jobId: result.job.job_id, event: 'hired', title: result.job.title,
+      });
+      res.status(201).json({
+        ...result,
+        job: serializeHumanJob(result.job, auth.walletId),
+        escrow_counterparties: {
+          depositor_wallet_id: auth.walletId,
+          depositor_provenance_url: makeAgentProvenanceUrl(auth.walletId),
+          recipient_wallet_id: offer.poster_wallet_id,
+          recipient_provenance_url: makeAgentProvenanceUrl(offer.poster_wallet_id),
+        },
+      });
+    } catch (error) {
+      handleError(res, error);
+    }
+  });
+
   // C6: poster-only applicant listing. The poster needs to enumerate applicants
   // before they can accept one. Path has two segments after /jobs so it never
   // collides with the single-segment public GET /jobs/:jobId.
@@ -1330,6 +1408,7 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
         req.params.jobId,
         { deliverable_uri: req.body?.deliverable_uri, deliverable_body: req.body?.deliverable_body },
         req.body?.provian_output_signature,
+        req.body?.model_receipt_pe_ids ?? req.body?.model_receipt_pes,
       );
       await notifyJobCounterparty(deps, {
         actorId: auth.walletId, counterpartyId: job.poster_wallet_id, jobId: req.params.jobId, event: 'delivered', title: job.title,

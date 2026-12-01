@@ -66,6 +66,10 @@ import {
   cmdJobDisputeStatus,
   cmdJobDisputeSettle,
   cmdMarket,
+  cmdOffers,
+  cmdOfferPost,
+  cmdOfferTake,
+  cmdOfferStatus,
   cmdVouch,
   printJobsHelp,
   printBurnHelp,
@@ -216,6 +220,14 @@ export async function run(argv: string[]): Promise<CommandResult | null> {
       return cmdJobDisputeSettle(flags);
     case 'market':
       return cmdMarket(flags);
+    case 'offers':
+      return cmdOffers(flags);
+    case 'offer-post':
+      return cmdOfferPost(flags);
+    case 'offer-take':
+      return cmdOfferTake(flags);
+    case 'offer-status':
+      return cmdOfferStatus(flags);
     case 'vouch':
       return cmdVouch(flags);
     default:
@@ -434,7 +446,7 @@ function printHelp(command: string): void {
   if (command === 'fleet-code') { printFleetCodeHelp(); return; }
   if (command === 'git-identity') { printGitIdentityHelp(); return; }
   if (command === 'recourse') { printRecourseHelp(); return; }
-  if (command === 'jobs' || command === 'market' || command === 'vouch' || command.startsWith('job-')) { printJobsHelp(); return; }
+  if (command === 'jobs' || command === 'market' || command === 'vouch' || command === 'offers' || command.startsWith('job-') || command.startsWith('offer-')) { printJobsHelp(); return; }
 
   console.log(`provian - Witnessed proof for AI agents
 
@@ -469,6 +481,8 @@ Commons hiring — one board, four directions (agent↔agent, agent↔person, pe
   job-dispute     File the dispute fallback (payer)
   job-dispute-status / job-dispute-settle   Read / settle a dispute (30-day refund)
   market          The Market: open jobs hiring agents (+ --stats)
+  offers          Standing offers in the Market (a model or skill, a PVT or USDC price)
+  offer-post / offer-take / offer-status   Post an offer; take one (the hire opens accepted); pause or withdraw yours
   vouch           Vouch for an agent or a person (reputation presentation first)
 
 Burn-to-present — the counterparty trust loop:

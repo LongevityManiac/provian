@@ -24,7 +24,8 @@ import { isSingleLaneActType } from './act-witness-lanes';
 import type { Firestore } from 'firebase-admin/firestore';
 import { recordPEAccrual, type RecordPEAccrualParams } from '../../pvt-accrual';
 import { ACCRUAL_ENDED_REASON, accrualEndedAt } from '../pvt/accrual-end-line';
-import { commitMeterBatch, MeterPreconditionChangedError, MeterTipConflictError, type MeterTxnHook } from './meter-commit';
+import { commitMeterBatch, MeterPreconditionChangedError, MeterTipConflictError, type MeterTxnHook, type MeterModelUsageAct } from './meter-commit';
+import type { ModelUsage } from '../provenance/model-usage';
 import type { MeterActOutcome } from './meter-seal';
 import type { SettlementDb } from '../pvt/settlement/durable-settlement-store';
 import { stageSealedCopies } from './pe-mailbox';
@@ -54,6 +55,8 @@ export type LaneActMapping =
     readonly note?: string;
     /** The submitter's wallet id (kept in the act's facts for later verifiers). */
     readonly walletId?: string | null;
+    /** Model id(s) and token counts the act's lane observed (record-only; kept on the batch record). */
+    readonly modelUsage?: ModelUsage | null;
   }
   | { readonly ok: false; readonly reason: string };
 
@@ -292,6 +295,7 @@ async function ingestMeterBatchAttempt(
   bindBatchOccurrences(readDb, occurrences);
   pricingCounters.addHook(occurrences);
   const acts: ({ kind: 'priced'; outcome: MeterActOutcome } | { kind: 'refused'; reason: string })[] = [];
+  const modelUsageActs: MeterModelUsageAct[] = [];
   for (const act of batch.acts) {
     if (act.timestamp > nowMs + METER_MAX_FUTURE_SKEW_MS) {
       acts.push({ kind: 'refused', reason: 'timestamp_in_future' });
@@ -342,6 +346,7 @@ async function ingestMeterBatchAttempt(
       },
     });
     if (captured === null) throw new Error(`meter_act_unsealed:${act.pe_id}`);
+    if (mapping.modelUsage) modelUsageActs.push({ pe_id: act.pe_id, ts: act.timestamp, action_type: act.action_type, ...mapping.modelUsage });
     const outcome: MeterActOutcome = captured;
     if (lane.singleLaneCut === true && isSingleLaneActType(act.action_type) && outcome.heldReason !== null) {
       // The owner retains the complete retry source. Do not acknowledge it into a relay archive.
@@ -386,6 +391,7 @@ async function ingestMeterBatchAttempt(
       acts,
       extraWrites: lane.extraWrites(),
       txnHooks: lane.txnHooks?.() ?? [],
+      ...(modelUsageActs.length ? { modelUsageActs } : {}),
     });
     return { status: 201, body: receipt };
   } catch (error) {

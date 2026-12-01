@@ -651,6 +651,16 @@ export interface HumanJob {
   posted_at: number;
   deadline?: number;
   completed_at?: number;
+  /** When the hire was accepted (opens the model-receipt window). */
+  accepted_at?: number;
+  /** When the hired party delivered (closes the model-receipt window). */
+  delivered_at?: number;
+  /** Which models did the work and the tokens they used, from the worker's own PEs (never content). */
+  model_receipt?: import('./model-receipt').ModelReceipt | null;
+  /** The PEs the delivery named for its receipt (null: every model-and-token PE in the window). */
+  model_receipt_pe_ids?: string[] | null;
+  /** The standing offer this hire was taken from. */
+  from_offer_id?: string;
 
   // Completion
   completion_pe_id?: string;

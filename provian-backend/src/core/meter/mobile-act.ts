@@ -219,5 +219,5 @@ export async function mobileActToAccrualParams(
       });
     }
   }
-  return { ok: true, params, walletId: lane.humanWalletDocId };
+  return { ok: true, params, walletId: lane.humanWalletDocId, ...(chat?.model_usage ? { modelUsage: chat.model_usage } : {}) };
 }

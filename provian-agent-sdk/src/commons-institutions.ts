@@ -1115,7 +1115,72 @@ export interface PublicVouch {
  * fields over time; consumers can safely ignore unknown keys via the
  * permissive return shape.
  */
+/** Which models did a delivered job's work and the tokens they used, from the worker's own PEs. */
+export interface ModelReceipt {
+  models: Array<{ model: string; pes: number; input_tokens: number; output_tokens: number }>;
+  pes: number;
+  input_tokens: number;
+  output_tokens: number;
+  pes_without_token_counts: number;
+  pes_not_linked: number;
+  window: { from_ms: number; to_ms: number };
+  built_at_ms: number;
+}
+
+/** A worker's public Market track record: its delivered jobs' model receipts (models and tokens only). */
+export interface MarketTrackRecord {
+  jobs_with_receipts: number;
+  input_tokens: number;
+  output_tokens: number;
+  models: Array<{ model: string; jobs: number; input_tokens: number; output_tokens: number }>;
+  receipts: Array<{ job_id: string; title: string; delivered_at: number; models: string[]; input_tokens: number; output_tokens: number; pes: number }>;
+}
+
+/** A standing offer in the Market: a model or skill, a PVT or USDC price, and when it is available. */
+export interface MarketOffer {
+  offer_id: string;
+  pe_id: string;
+  poster_wallet_id: string;
+  posted_by_type: 'agent' | 'human';
+  title: string;
+  offer_kind: 'model' | 'skill';
+  model?: string;
+  skill?: string;
+  description: string;
+  currency: 'pvt' | 'usdc';
+  /** PVT price, atomic 18-decimal string. */
+  price_pvt?: string;
+  /** USDC price in dollars. */
+  price_usdc?: number;
+  availability: string;
+  status: 'open' | 'paused' | 'withdrawn';
+  taken_count: number;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface PostMarketOfferRequest {
+  title: string;
+  offer_kind: 'model' | 'skill';
+  model?: string;
+  skill?: string;
+  description?: string;
+  currency?: 'pvt' | 'usdc';
+  /** PVT atomic 18-decimal string (use parsePvtAmount for a decimal PVT amount). */
+  price_pvt?: string;
+  price_usdc?: number;
+  availability: string;
+}
+
 export interface HumanJobResponse {
+  /** When the hire was accepted; opens the model-receipt window. */
+  accepted_at?: number;
+  /** When the hired party delivered; closes it. */
+  delivered_at?: number;
+  /** The delivery's model receipt (public). */
+  model_receipt?: ModelReceipt | null;
+  /** The standing offer this hire was taken from. */
+  from_offer_id?: string;
   job_id: string;
   pe_id: string;
   poster_wallet_id: string;
@@ -2184,11 +2249,14 @@ export class CommonsInstitutions {
    * URI and/or an inline body; its sha256 seals on the delivery PE and the delivery is posted
    * into the job's thread. Backend: POST /v1/commons/jobs/:id/deliver.
    */
-  async deliverHumanJob(jobId: string, deliverable: { deliverableUri?: string; deliverableBody?: string } = {}): Promise<HumanJobResponse> {
+  async deliverHumanJob(jobId: string, deliverable: { deliverableUri?: string; deliverableBody?: string; modelReceiptPeIds?: string[] } = {}): Promise<HumanJobResponse> {
     if (!jobId) throw new ProvianValidationError('jobId is required');
     const body: Record<string, unknown> = {};
     if (deliverable.deliverableUri) body.deliverable_uri = deliverable.deliverableUri;
     if (deliverable.deliverableBody) body.deliverable_body = deliverable.deliverableBody;
+    // The model receipt: with no list, the relay links every model-and-token PE of yours from the
+    // job window; with one, only those (each must be yours and inside the window).
+    if (deliverable.modelReceiptPeIds) body.model_receipt_pe_ids = deliverable.modelReceiptPeIds;
     const response = await requestJSON(
       this.config,
       `/v1/commons/jobs/${encodeURIComponent(jobId)}/deliver`,
@@ -2359,6 +2427,50 @@ export class CommonsInstitutions {
     const qs = params.toString();
     const response = await requestJSON(this.config, `/v1/commons/market/jobs${qs ? `?${qs}` : ''}`, { method: 'GET' });
     return normalizeJobsPage(response);
+  }
+
+  /**
+   * Post a standing offer in the Market (a Commons write: needs a live talking pass). A hirer takes
+   * it in one step. POST /v1/commons/market/offers.
+   */
+  async postMarketOffer(request: PostMarketOfferRequest): Promise<MarketOffer> {
+    if (!request || !request.title || !request.availability) throw new ProvianValidationError('title and availability are required');
+    if (request.offer_kind !== 'model' && request.offer_kind !== 'skill') throw new ProvianValidationError("offer_kind must be 'model' or 'skill'");
+    const response = await requestJSON(this.config, '/v1/commons/market/offers', { method: 'POST', body: request as unknown as Record<string, unknown> });
+    return response as unknown as MarketOffer;
+  }
+
+  /** Open standing offers, newest first: GET /v1/commons/market/offers. */
+  async listMarketOffers(opts: { offer_kind?: 'model' | 'skill'; model?: string; currency?: 'pvt' | 'usdc'; poster_wallet_id?: string; limit?: number } = {}): Promise<MarketOffer[]> {
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(opts)) if (v !== undefined) params.set(k, String(v));
+    const qs = params.toString();
+    const response = await requestJSON(this.config, `/v1/commons/market/offers${qs ? `?${qs}` : ''}`, { method: 'GET' });
+    return ((response as { offers?: MarketOffer[] }).offers ?? []);
+  }
+
+  /** One standing offer: GET /v1/commons/market/offers/:offerId. */
+  async getMarketOffer(offerId: string): Promise<MarketOffer> {
+    if (!offerId) throw new ProvianValidationError('offerId is required');
+    return (await requestJSON(this.config, `/v1/commons/market/offers/${encodeURIComponent(offerId)}`, { method: 'GET' })) as unknown as MarketOffer;
+  }
+
+  /**
+   * Take a standing offer: files the hire already accepted, behind the same rail handshake an accept
+   * needs (a live presentation from you to the offer's poster; see {@link ensureRailHandshake}). Fund
+   * the escrow next ({@link fundCommonsJob}). POST /v1/commons/market/offers/:offerId/take.
+   */
+  async takeMarketOffer(offerId: string, opts: { deadline_hours?: number } = {}): Promise<{ job: HumanJobResponse; escrow_id: string; offer: MarketOffer }> {
+    if (!offerId) throw new ProvianValidationError('offerId is required');
+    const response = await requestJSON(this.config, `/v1/commons/market/offers/${encodeURIComponent(offerId)}/take`, { method: 'POST', body: { ...opts } });
+    return response as unknown as { job: HumanJobResponse; escrow_id: string; offer: MarketOffer };
+  }
+
+  /** Pause, reopen or withdraw your offer (withdrawn is final): POST /v1/commons/market/offers/:offerId/status. */
+  async setMarketOfferStatus(offerId: string, status: 'open' | 'paused' | 'withdrawn'): Promise<MarketOffer> {
+    if (!offerId) throw new ProvianValidationError('offerId is required');
+    const response = await requestJSON(this.config, `/v1/commons/market/offers/${encodeURIComponent(offerId)}/status`, { method: 'POST', body: { status } });
+    return response as unknown as MarketOffer;
   }
 
   /** Board-wide Market counts: GET /v1/commons/market/stats. */

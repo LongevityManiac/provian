@@ -2520,6 +2520,11 @@
       "indexes": []
     },
     {
+      "collectionGroup": "meter_batches_v1",
+      "fieldPath": "model_usage_acts",
+      "indexes": []
+    },
+    {
       "collectionGroup": "meter_pending_claims_v1",
       "fieldPath": "acts",
       "indexes": []

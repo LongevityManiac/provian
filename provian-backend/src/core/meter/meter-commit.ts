@@ -128,6 +128,18 @@ export interface MeterBatchCommitInput {
    * it throws `MeterPreconditionChangedError` when the world moved since the act was priced.
    */
   readonly txnHooks?: readonly MeterTxnHook[];
+  /** Acts that carried model_usage: kept on the batch record for Commons job receipts (structure only). */
+  readonly modelUsageActs?: readonly MeterModelUsageAct[];
+}
+
+/** One act's model usage as the batch record keeps it: the device's PE id, its time, models and counts. */
+export interface MeterModelUsageAct {
+  readonly pe_id: string;
+  readonly ts: number;
+  readonly action_type: string;
+  readonly models: readonly string[];
+  readonly input_tokens: number | null;
+  readonly output_tokens: number | null;
 }
 
 export interface MeterTxnHook {
@@ -504,6 +516,8 @@ export async function commitMeterBatch(db: Firestore, input: MeterBatchCommitInp
       accepted_at_ms: acceptedAtMs,
       anchored: false,
       anchor: null,
+      // Record-only: what Commons job receipts read (model ids and token counts, never content).
+      ...(input.modelUsageActs?.length ? { model_usage_acts: [...input.modelUsageActs] } : {}),
     });
     for (const w of input.extraWrites ?? []) txn.set(w.ref, { ...w.doc });
     for (const hook of input.txnHooks ?? []) hook.write(txn);

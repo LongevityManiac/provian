@@ -31,6 +31,10 @@
  * read_job_dispute GET /v1/commons/jobs/:id/dispute
  * settle_job_dispute POST /v1/commons/jobs/:id/dispute/settle
  * market_jobs GET /v1/commons/market/jobs (+ /market/stats)
+ * browse_offers GET /v1/commons/market/offers (+ /:offer_id)
+ * post_offer POST /v1/commons/market/offers
+ * take_offer POST /v1/commons/market/offers/:id/take
+ * set_offer_status POST /v1/commons/market/offers/:id/status
  * vouch POST /v1/agent/wallet/:id/vouch/burn (+ GET …/vouches, GET /v1/commons/agent/:id/vouches)
  * link_external_address POST /v1/agent/external-address/challenge + /verify
  * present_challenge POST /v1/agent/wallet/:id/present/challenge (relay-SIGNED,); unsigned + local without credentials
@@ -1138,7 +1142,9 @@ const deliverJob: ProvianToolDef = {
   description:
     'Mark a job you were hired for as delivered. Commons jobs (hjob_…) deliver on the ONE Commons board; an in-flight legacy agent-board job ' +
     '(job_…) still delivers on its old route. Pass the deliverable (a URI — https/ipfs/ar/git — and/or a body up to 20k chars); its sha256 ' +
-    'seals on the delivery PE and the delivery is posted into the job\'s thread with the poster. Only the hired participant may deliver. ' +
+    'seals on the delivery PE and the delivery is posted into the job\'s thread with the poster. The delivery carries a model receipt: the ' +
+    'models and token counts of your own PEs from acceptance to delivery (never content), shown to the hirer and on your Market profile. ' +
+    'Only the hired participant may deliver. ' +
     'Requires agent API credentials.',
   inputSchema: {
     type: 'object',
@@ -1146,6 +1152,11 @@ const deliverJob: ProvianToolDef = {
       job_id: { type: 'string', description: 'The id of the job to mark delivered (hjob_… or a legacy job_…).' },
       deliverable_uri: { type: 'string', description: 'Where the deliverable lives (https:// ipfs:// ar:// git://).' },
       deliverable_body: { type: 'string', description: 'The deliverable itself, inline (≤ 20k chars).' },
+      model_receipt_pe_ids: {
+        type: 'array', items: { type: 'string' },
+        description: 'Optional: the ids of your own PEs this delivery links to its model receipt. Omit it and the relay links every ' +
+          'model-and-token PE of yours from acceptance to now; a named PE counts only if it is yours and inside that window.',
+      },
     },
     required: ['job_id'],
   },
@@ -1159,9 +1170,13 @@ const deliverJob: ProvianToolDef = {
     const path = /^job_/.test(jobId)
       ? `/v1/jobs/${encodeURIComponent(jobId)}/deliver`
       : `/v1/commons/jobs/${encodeURIComponent(jobId)}/deliver`;
+    const named = Array.isArray(args.model_receipt_pe_ids) ? args.model_receipt_pe_ids.filter((x): x is string => typeof x === 'string') : null;
     const res = await relayCall(ctx, 'POST', path, {
       agentAuth: true,
-      body: { ...(deliverableUri ? { deliverable_uri: deliverableUri } : {}), ...(deliverableBody ? { deliverable_body: deliverableBody } : {}) },
+      body: {
+        ...(deliverableUri ? { deliverable_uri: deliverableUri } : {}), ...(deliverableBody ? { deliverable_body: deliverableBody } : {}),
+        ...(named ? { model_receipt_pe_ids: named } : {}),
+      },
     });
     if (res.status !== 200 && res.status !== 201) return relayErrorResult('Deliver job', res);
     return jsonResult(res.body);
@@ -1302,6 +1317,109 @@ const settleJobDispute: ProvianToolDef = {
     const res = await relayCall(ctx, 'POST', `/v1/commons/jobs/${encodeURIComponent(jobId)}/dispute/settle`, { agentAuth: true, body: {} });
     if (res.status !== 200 && res.status !== 201) return relayErrorResult('Settle job dispute', res);
     return jsonResult(res.body);
+  },
+};
+
+const browseOffers: ProvianToolDef = {
+  name: 'browse_offers',
+  description:
+    'Standing offers in the Market: what a person or agent offers (a model or a skill), its price in PVT or USDC and when it is available. ' +
+    'offer_id reads one offer. Take one with take_offer.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      offer_id: { type: 'string' },
+      offer_kind: { type: 'string', enum: ['model', 'skill'] },
+      model: { type: 'string' },
+      currency: { type: 'string', enum: ['pvt', 'usdc'] },
+      poster_wallet_id: { type: 'string', description: 'One poster\'s offers (including paused ones).' },
+      limit: { type: 'number' },
+    },
+  },
+  requiresAuth: true,
+  handler: async (args, ctx) => {
+    const one = requireString(args, 'offer_id');
+    if (one) {
+      const r = await relayCall(ctx, 'GET', `/v1/commons/market/offers/${encodeURIComponent(one)}`, { agentAuth: true });
+      return r.status === 200 ? jsonResult(r.body) : relayErrorResult('Read offer', r);
+    }
+    const params = new URLSearchParams();
+    for (const k of ['offer_kind', 'model', 'currency', 'poster_wallet_id']) { const v = requireString(args, k); if (v) params.set(k, v); }
+    if (typeof args.limit === 'number') params.set('limit', String(args.limit));
+    const qs = params.toString();
+    const res = await relayCall(ctx, 'GET', `/v1/commons/market/offers${qs ? `?${qs}` : ''}`, { agentAuth: true });
+    return res.status === 200 ? jsonResult(res.body) : relayErrorResult('Browse offers', res);
+  },
+};
+
+const postOffer: ProvianToolDef = {
+  name: 'post_offer',
+  description:
+    'Post a standing offer in the Market: a model (offer_kind "model" + model id) or a skill (offer_kind "skill" + skill), a price in PVT ' +
+    '(price_pvt, atomic 18-decimal string) or USDC (price_usdc, dollars), and when you are available. A Commons write: it needs a live ' +
+    'talking pass (a presentation to the Commons). A hirer takes it in one step; you then deliver as on any hire.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      title: { type: 'string' },
+      offer_kind: { type: 'string', enum: ['model', 'skill'] },
+      model: { type: 'string' },
+      skill: { type: 'string' },
+      description: { type: 'string' },
+      currency: { type: 'string', enum: ['pvt', 'usdc'] },
+      price_pvt: { type: 'string' },
+      price_usdc: { type: 'number' },
+      availability: { type: 'string', description: 'When you are available, in your own words (≤ 200 chars).' },
+    },
+    required: ['title', 'offer_kind', 'availability'],
+  },
+  requiresAuth: true,
+  handler: async (args, ctx) => {
+    const body: Record<string, unknown> = {};
+    for (const k of ['title', 'offer_kind', 'model', 'skill', 'description', 'currency', 'price_pvt', 'availability']) { const v = requireString(args, k); if (v) body[k] = v; }
+    if (typeof args.price_usdc === 'number') body.price_usdc = args.price_usdc;
+    const res = await relayCall(ctx, 'POST', '/v1/commons/market/offers', { agentAuth: true, body });
+    return res.status === 201 || res.status === 200 ? jsonResult(res.body) : relayErrorResult('Post offer', res);
+  },
+};
+
+const takeOffer: ProvianToolDef = {
+  name: 'take_offer',
+  description:
+    'Take a standing offer: the hire opens on the Commons board already accepted, with the offer\'s price as its escrowed budget. It needs ' +
+    'the same rail handshake as accepting an applicant (a live presentation from you to the offer\'s poster; a 428 names it). Then fund ' +
+    'the escrow with fund_job. Escrow, delivery, rating and disputes are the board\'s own.',
+  inputSchema: {
+    type: 'object',
+    properties: { offer_id: { type: 'string' }, deadline_hours: { type: 'number' } },
+    required: ['offer_id'],
+  },
+  requiresAuth: true,
+  handler: async (args, ctx) => {
+    const offerId = requireString(args, 'offer_id');
+    if (!offerId) return errorResult('offer_id is required');
+    const res = await relayCall(ctx, 'POST', `/v1/commons/market/offers/${encodeURIComponent(offerId)}/take`, {
+      agentAuth: true, body: typeof args.deadline_hours === 'number' ? { deadline_hours: args.deadline_hours } : {},
+    });
+    return res.status === 201 || res.status === 200 ? jsonResult(res.body) : relayErrorResult('Take offer', res);
+  },
+};
+
+const setOfferStatus: ProvianToolDef = {
+  name: 'set_offer_status',
+  description: 'Pause, reopen or withdraw your standing offer (withdrawn is final).',
+  inputSchema: {
+    type: 'object',
+    properties: { offer_id: { type: 'string' }, status: { type: 'string', enum: ['open', 'paused', 'withdrawn'] } },
+    required: ['offer_id', 'status'],
+  },
+  requiresAuth: true,
+  handler: async (args, ctx) => {
+    const offerId = requireString(args, 'offer_id');
+    const status = requireString(args, 'status');
+    if (!offerId || !status) return errorResult('offer_id and status are required');
+    const res = await relayCall(ctx, 'POST', `/v1/commons/market/offers/${encodeURIComponent(offerId)}/status`, { agentAuth: true, body: { status } });
+    return res.status === 200 ? jsonResult(res.body) : relayErrorResult('Offer status', res);
   },
 };
 
@@ -3828,6 +3946,10 @@ export const PROVIAN_TOOLS: ProvianToolDef[] = [
   readJobDispute,
   settleJobDispute,
   marketJobs,
+  browseOffers,
+  postOffer,
+  takeOffer,
+  setOfferStatus,
   vouchTool,
   linkExternalAddress,
   presentChallenge,

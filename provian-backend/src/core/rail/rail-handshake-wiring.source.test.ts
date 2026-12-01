@@ -22,6 +22,8 @@ const GATED: ReadonlyArray<{ label: string; file: string; call: string }> = [
   // the agent-only board folded into the Commons hiring board; its accept route answers
   // 410 (pinned below). The ONE hiring accept gates poster (presenter id) → applicant.
   { label: 'commons-jobs accept (poster presenter → applicant)', file: 'routes/commons.ts', call: 'assertFundedHandshake(deps.db, committer.presenterWalletId, req.body.applicant_wallet_id' },
+  // Taking a standing offer files the hire accepted: the same gate, hirer presenter → offer poster.
+  { label: 'market offer take (hirer presenter → offer poster)', file: 'routes/commons.ts', call: 'assertFundedHandshake(deps.db, committer.presenterWalletId, offer.poster_wallet_id' },
   // a person's vouch rides the same reputation gate (core module, not a route).
   { label: 'human vouch (person presenter → vouchee)', file: 'core/commons/burn-vouch.ts', call: "assertLiveHandshake(db, wallet.walletId, target.partyId, nowMs, 'reputation')" },
   { label: 'bonds /post (agent → commons)', file: 'routes/agent-bonds.ts', call: 'assertLiveHandshake(db, walletId, RAIL_COMMONS_AUDIENCE' },

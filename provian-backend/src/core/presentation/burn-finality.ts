@@ -43,6 +43,7 @@
  * before its burn failed. Relay verify stays stateless, so nothing here can reach it.
  */
 
+import { MARKET_OFFERS_COLLECTION } from '../commons/market-offers';
 import { FieldPath, type Firestore, type QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import type { ethers } from 'ethers';
 import { matchPvtBurnLog, verifyEvmPvtBurn, type TxVerificationResult } from '../onchain/tx-verifier';
@@ -636,6 +637,7 @@ async function revokeSpeechAct(
       await hide(COMMONS_WANTS_COLLECTION, str(meta.want_id), 'open');
       return;
     case 'human_job_posted':
+      if (meta.listing_kind === 'standing_offer') { await hide(MARKET_OFFERS_COLLECTION, str(meta.offer_id), 'open'); return; }
       await hide(COMMONS_COLLECTIONS.HUMAN_JOBS, str(meta.job_id), 'open');
       return;
     case 'commons_vote_cast': {

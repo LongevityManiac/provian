@@ -6,6 +6,7 @@ import { computeWalletAttestationTier } from './wallet-reads';
  * Bidirectional PE-attested ratings. Court-backed dispute resolution.
  */
 
+import { buildModelReceipt, parseNamedReceiptPes } from './model-receipt';
 import { v4 as uuidv4 } from 'uuid';
 import { generatePE } from '../agent-bank/pe-utils';
 import { isAgentPartyId, speechWindowParam, type SpeechWindow } from './speech-window';
@@ -54,7 +55,7 @@ const L = COMMONS_SAFETY_LIMITS;
  * Base-only). `null` ⇒ no PVT-principal chain configured ⇒ posting is closed
  * (Unknown = Block).
  */
-function resolveHumanJobEscrowChain(): string | null {
+export function resolveHumanJobEscrowChain(): string | null {
   return getPvtPrincipalChainString();
 }
 
@@ -102,7 +103,7 @@ export function jobDirectionOf(job: Pick<HumanJob, 'direction'>): HumanJobDirect
 const USDC_MAX_DECIMALS_SCALE = 1_000_000;
 
 /** A USDC budget: a finite number > 0, ≤ the Commons cap, with at most 6 decimals (USDC atomic units). */
-function parseUsdcBudget(raw: unknown): number {
+export function parseUsdcBudget(raw: unknown): number {
   if (typeof raw !== 'number' || !Number.isFinite(raw)) {
     throw new ValidationError('budget_usdc must be a finite number (USD)');
   }
@@ -137,7 +138,7 @@ function evmAddressOrNull(value: unknown): string | null {
  * (`wallets.user_id ==` and the `wallets`/`agent_wallets` doc id) rather than the
  * single query the auth branch ran. Persist null only when nothing resolves.
  */
-async function resolvePosterEvmAddress(
+export async function resolvePosterEvmAddress(
   deps: CommonsDeps,
   walletId: string,
   posterType: 'agent' | 'human',
@@ -1056,6 +1057,8 @@ export async function acceptApplicant(
         status: 'in_progress',
         accepted_applicant_wallet_id: applicantWalletId,
         escrow_id: escrowId,
+        // Opens the window a delivery's model receipt reads (acceptance to delivery).
+        accepted_at: Date.now(),
       });
       txn.update(applicationRef, { status: 'accepted' });
     });
@@ -1297,6 +1300,9 @@ export async function deliverHumanJob(
   deliverableInput?: DeliverableInput | null,
   // the deliverer's signature over `deliverableOutputText` (optional).
   outputSignatureInput?: unknown,
+  // The worker's PEs the delivery links to its model receipt; undefined/null links every one of its
+  // model-and-token PEs from the job window.
+  modelReceiptPesInput?: unknown,
 ): Promise<HumanJob> {
   const deliverable = normalizeDeliverable(deliverableInput);
   if (!deliverable && outputSignatureInput !== undefined && outputSignatureInput !== null) {
@@ -1317,6 +1323,12 @@ export async function deliverHumanJob(
   if (job.status !== 'in_progress') {
     throw new ValidationError('Job is not in progress');
   }
+  let namedReceiptPes: string[] | null;
+  try { namedReceiptPes = parseNamedReceiptPes(modelReceiptPesInput); } catch (err) { throw new ValidationError((err as Error).message); }
+  // The model receipt: the worker's own model-and-token PEs from acceptance to this delivery.
+  const deliveryAt = Date.now();
+  const windowFrom = await receiptWindowStart(deps, job);
+  const modelReceipt = await buildModelReceipt(deps.db, walletId, { fromMs: windowFrom, toMs: deliveryAt }, namedReceiptPes, deliveryAt);
   const deliverableSignature = deliverable
     ? await acceptAttachedOutputSignature(
       deps.db, outputSignatureInput,
@@ -1355,12 +1367,15 @@ export async function deliverHumanJob(
     durableViaOrdinaryIntake: true,
   });
 
-  const deliveredAt = Date.now();
+  const deliveredAt = deliveryAt;
   await deps.db
     .collection(COMMONS_COLLECTIONS.HUMAN_JOBS)
     .doc(jobId)
     .update({
       completion_pe_id: peId,
+      delivered_at: deliveredAt,
+      model_receipt: modelReceipt,
+      model_receipt_pe_ids: namedReceiptPes,
       ...(deliverable ? { deliverable: {
         uri: deliverable.uri, body: deliverable.body, sha256: deliverable.sha256, delivered_at: deliveredAt,
         ...(deliverableSignature ? { provian_output_signature: deliverableSignature } : {}),
@@ -1378,6 +1393,19 @@ export async function deliverHumanJob(
     .doc(jobId)
     .get();
   return updated.data() as HumanJob;
+}
+
+/** Where a job's receipt window opens: its acceptance (or, for a hire accepted before that was recorded, its escrow's creation). */
+async function receiptWindowStart(deps: CommonsDeps, job: HumanJob): Promise<number> {
+  if (typeof job.accepted_at === 'number') return job.accepted_at;
+  if (job.escrow_id) {
+    try {
+      const esc = await deps.db.collection('escrows').doc(job.escrow_id).get();
+      const created = esc.exists ? esc.data()?.created_at : null;
+      if (typeof created === 'number') return created;
+    } catch { /* fall through */ }
+  }
+  return job.posted_at;
 }
 
 // ─── Complete Job (confirmation record + settlement bridge) ─────────────────
@@ -1444,6 +1472,16 @@ export async function completeHumanJob(
     // a best-effort record — it carries no durable marker on purpose and mints
     // 0: it lifts the deliverer's `human_job_delivered`, it never pays twice.
     await jobRef.update({ poster_confirmed_at: now, confirmation_pe_id: confirmationPeId });
+    // The worker's daily batch may land after its delivery: re-read the same window once, at confirmation.
+    if (job.delivered_at && job.accepted_applicant_wallet_id) {
+      try {
+        const refreshed = await buildModelReceipt(deps.db, job.accepted_applicant_wallet_id,
+          { fromMs: await receiptWindowStart(deps, job), toMs: job.delivered_at }, job.model_receipt_pe_ids ?? null, now);
+        await jobRef.update({ model_receipt: refreshed });
+      } catch (err) {
+        console.warn('[human-jobs] model receipt refresh skipped:', (err as Error).message);
+      }
+    }
   }
 
   // WS1 bridge, linked-job settlement-gated: reach the escrow's REAL on-chain release. The
