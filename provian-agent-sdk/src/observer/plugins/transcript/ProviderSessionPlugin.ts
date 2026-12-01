@@ -325,14 +325,13 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   /**
    * In the pass that stands this lane down: did this response end before the process lane took the
    * agent? A timed response by its own time; an untimed one by whether it starts before its store's
-   * size when the takeover was seen (a store first found by this pass: by whether it was created before).
+   * size when the takeover was seen. An untimed response in a store not known then cannot be placed,
+   * so it is left to the process lane (never minted twice).
    */
   private beforeTakeover(source: string, p: Pending, ceilingMs: number): boolean {
     if (p.timed) return p.end < ceilingMs;
     const size = this.takeoverSizes?.get(source);
-    if (size !== undefined) return p.startOrdinal < size;
-    const file = this.paths.get(source);
-    try { const born = file ? fs.statSync(file).birthtimeMs : 0; return born > 0 && born < ceilingMs; } catch { return false; }
+    return size !== undefined && p.startOrdinal < size;
   }
 
   /** Another lane witnesses this store: drop what is open and keep the cursor at its end, so nothing
@@ -482,7 +481,10 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     if (!p || !p.calls.length || !p.key) return;
     const floor = Math.max(this.state.watermark, this.deviceRegisteredAtMs ?? 0);
     if (p.end < floor) return;
-    if (this.passCeilingMs !== null && !this.beforeTakeover(source, p, this.passCeilingMs)) return;
+    // Once the takeover is seen, every pass (the stand-down pass, or one already running) leaves the
+    // process lane what is its own.
+    const ceiling = this.passCeilingMs ?? (this.takeoverSizes !== null ? this.standDownSinceMs() ?? this.now() : null);
+    if (ceiling !== null && !this.beforeTakeover(source, p, ceiling)) return;
     if (p.start < floor) p.start = p.end;
     const callIds = p.calls.map(c => c.id).filter((id): id is string => !!id);
     const claimKeys = responseClaimKeys(p.provider, p.responseId, callIds);

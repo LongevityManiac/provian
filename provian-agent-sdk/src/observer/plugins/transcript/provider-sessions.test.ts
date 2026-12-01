@@ -3,7 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { readProviderRecord } from './provider-formats';
-import { ProviderSessionPlugin, RESPONSE_SETTLE_MS, processLaneOwnsMachine, processLaneOwnsFromDisk } from './ProviderSessionPlugin';
+import { ProviderSessionPlugin, RESPONSE_SETTLE_MS, PROVIDER_SESSION_DISCOVERY_MS, processLaneOwnsMachine, processLaneOwnsFromDisk } from './ProviderSessionPlugin';
 import { TurnLedger, responseClaimKeys } from '../../turn-ledger';
 import { setOriginPrivacySecret } from '../../origin-privacy';
 import { commitLineage, turnLineageMarkers } from '../../turn-lineage';
@@ -252,16 +252,36 @@ describe('ProviderSessionPlugin — any session store, once', () => {
     expect(pes[0].occurredAtMs).toBeLessThan(since);
   });
 
-  it('RED: an untimed response written before the takeover is minted by the stand-down pass', async () => {
-    let down = false; let since: number | null = null;
-    const p = new ProviderSessionPlugin({ roots: () => [root], statePath, now, standDown: () => down, standDownSinceMs: () => since, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) });
+  it('a store first found at the takeover: a timed response before it is minted; RED: an untimed one is left to the process lane', async () => {
+    let down = false;
+    const p = new ProviderSessionPlugin({ roots: () => [root], statePath, now, standDown: () => down, standDownSinceMs: () => clock + 2_000, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) });
     await p.init(fakeObserver());
     await p.rescan();
-    const file = path.join(root, 'projects', 'p', 'untimed-setup.jsonl');
-    fs.writeFileSync(file, JSON.stringify({ id: 'msg_setup_u', type: 'message', role: 'assistant', model: 'm', content: [{ type: 'tool_use', id: 'toolu_setup_u', name: 'Bash', input: { command: 'provian process-lane record' } }] }) + '\n');
-    // The launcher record is written after that file was created (real file times).
-    since = Date.now() + 1_000; down = true; clock += 3_000; await p.rescan();
-    expect(p.drainPEs()).toHaveLength(1);
+    const timed = path.join(root, 'projects', 'p', 'new-timed.jsonl');
+    fs.writeFileSync(timed, assistant('msg_setup_t', clock + 1, [{ type: 'tool_use', id: 'toolu_setup_t', name: 'Bash', input: {} }]) + '\n');
+    const untimed = path.join(root, 'projects', 'p', 'new-untimed.jsonl');
+    fs.writeFileSync(untimed, JSON.stringify({ id: 'msg_setup_u', type: 'message', role: 'assistant', model: 'm', content: [{ type: 'tool_use', id: 'toolu_setup_u', name: 'Bash', input: {} }] }) + '\n');
+    down = true; clock += 3_000; await p.rescan();
+    const pes = p.drainPEs();
+    expect(pes).toHaveLength(1);
+    expect(pes[0].description).toContain('1 tool call');
+    expect(pes[0].occurredAtMs).toBeLessThan(clock);
+  });
+
+  it('RED: a pass already running when the takeover is seen leaves the process lane a response written after it', async () => {
+    let down = false;
+    const p = new ProviderSessionPlugin({ roots: () => [root], statePath, now, standDown: () => down, standDownSinceMs: () => Date.now() + 60_000, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) });
+    await p.init(fakeObserver());
+    const file = path.join(root, 'projects', 'p', 'inflight.jsonl');
+    fs.writeFileSync(file, JSON.stringify({ role: 'assistant', tool_calls: [{ id: 'call_pre', type: 'function', function: { name: 'sh', arguments: '{}' } }] }) + '\n');
+    clock += 10; await p.rescan();
+    expect(p.drainPEs()).toHaveLength(1); // a whole id-less response is complete as read
+    clock += PROVIDER_SESSION_DISCOVERY_MS; // the next pass walks the stores first (it reads after the walk)
+    const running = p.rescan();           // a normal pass starts
+    down = true; p.tick(null);            // the takeover is seen during it
+    fs.appendFileSync(file, JSON.stringify({ role: 'assistant', tool_calls: [{ id: 'call_post', type: 'function', function: { name: 'sh', arguments: '{}' } }] }) + '\n');
+    await running; await p.rescan();
+    expect(p.drainPEs()).toHaveLength(0);
   });
 
   it('RED: in a known store, an untimed response is the process lane\'s when it starts past the size noted at the takeover', async () => {
