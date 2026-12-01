@@ -14,6 +14,9 @@
  *      JSON string with schema {v:1, t:"capture_metrics", provider, ...}.
  *   5. Installs a MutationObserver on the scope, debounces mutations at
  *      150 ms, and re-runs the pipeline on each debounced tick.
+ *   6. Reads the page's own same-origin POST replies (a clone) for the model id and token counts
+ *      they name, and posts only those (`{v:1, t:"model_reply", provider, model, inputTokens,
+ *      outputTokens}`). No reply text leaves the page.
  *
  * The script is defensive: every DOM access is wrapped in try/catch.
  * Zero matches return zero metrics, never throw. A postMessage failure
@@ -168,6 +171,63 @@ export function buildInjectedScript(
         observer.observe(target, { subtree: true, childList: true, characterData: true });
       }
       window.__provianCaptureObserver = observer;
+    } catch (e) {}
+
+    // Model replies: the page's own same-origin POST responses are read here, in the page, for the
+    // model id and token counts they name. Only those two facts are posted; no text leaves the page.
+    // The page's response is untouched (a clone is read); a reader error is ignored.
+    try {
+      var BS = String.fromCharCode(92);
+      var Q = '[' + BS + BS + ']?"';
+      var MODEL_RE = new RegExp(Q + '(?:model_slug|model|display_model|modelId|model_id)' + Q + '[ ]*:[ ]*' + Q + '([A-Za-z0-9][A-Za-z0-9._:/@+-]{1,119})' + Q);
+      var IN_RE = new RegExp(Q + '(?:input_tokens|prompt_tokens|promptTokenCount)' + Q + '[ ]*:[ ]*([0-9]{1,12})', 'g');
+      var OUT_RE = new RegExp(Q + '(?:output_tokens|completion_tokens|candidatesTokenCount)' + Q + '[ ]*:[ ]*([0-9]{1,12})', 'g');
+      var MAX_SCAN = 4 * 1024 * 1024;
+      var lastOf = function (re, text) { var m, v = null; re.lastIndex = 0; while ((m = re.exec(text)) !== null) { v = parseInt(m[1], 10); } return v; };
+      var readReply = function (response) {
+        try {
+          var type = (response.headers && response.headers.get('content-type')) || '';
+          if (!/event-stream|json|text.plain/i.test(type) || !response.body || !response.body.getReader) return;
+          var reader = response.clone().body.getReader();
+          var decoder = new TextDecoder();
+          var model = null, seen = 0, tail = '', inTok = null, outTok = null;
+          var pump = function () {
+            reader.read().then(function (chunk) {
+              if (chunk.done || seen > MAX_SCAN) {
+                try { reader.cancel(); } catch (e) {}
+                if (model || inTok !== null || outTok !== null) {
+                  window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify({ v: 1, t: 'model_reply', provider: PROVIDER, model: model, inputTokens: inTok, outputTokens: outTok }));
+                }
+                return;
+              }
+              var text = tail + decoder.decode(chunk.value, { stream: true });
+              seen += chunk.value ? chunk.value.length : 0;
+              if (!model) { var mm = MODEL_RE.exec(text); if (mm) model = mm[1]; }
+              var i = lastOf(IN_RE, text); if (i !== null) inTok = i;
+              var o = lastOf(OUT_RE, text); if (o !== null) outTok = o;
+              tail = text.slice(-256);
+              pump();
+            }, function () {});
+          };
+          pump();
+        } catch (e) {}
+      };
+      if (window.fetch && !window.__provianReplyReader) {
+        window.__provianReplyReader = true;
+        var origFetch = window.fetch;
+        window.fetch = function (input, init) {
+          var p = origFetch.apply(this, arguments);
+          try {
+            var method = (init && init.method) || (input && input.method) || 'GET';
+            var url = typeof input === 'string' ? input : (input && input.url) || '';
+            var sameOrigin = url.indexOf('http') !== 0 || url.indexOf(location.origin + '/') === 0;
+            if (String(method).toUpperCase() === 'POST' && sameOrigin) {
+              p.then(function (r) { readReply(r); }, function () {});
+            }
+          } catch (e) {}
+          return p;
+        };
+      }
     } catch (e) {}
 
     // Post an initial metric shortly after install so the native side

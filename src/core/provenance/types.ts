@@ -411,6 +411,11 @@ export interface AIConversationMetadata {
     video_seconds: number;
     session_fingerprint_hash: string;
     input_fidelity: AIConversationInputFidelity;
+    /**
+     * Model id(s) and token counts the provider page's own replies named during the session.
+     * Record-only; absent when the page exposed none; never estimated.
+     */
+    model_usage?: { models: string[]; input_tokens: number | null; output_tokens: number | null };
 }
 
 export interface AgreementCreationDetails {

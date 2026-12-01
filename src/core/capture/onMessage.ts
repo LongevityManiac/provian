@@ -74,6 +74,17 @@ export function createOnMessageHandler(opts: OnMessageHandlerOptions = {}): OnMe
             return;
         }
 
+        const reply = validateModelReply(parsed);
+        if (reply) {
+            if (!ENABLED_PROVIDERS.includes(reply.provider)) { onDrop('provider-not-in-catalog'); return; }
+            buffer.push({
+                provider: reply.provider, surface: 'mobile_wrapper', receivedAtMs: now(),
+                turnCount: 0, charCount: 0, imageCount: 0, videoSeconds: 0,
+                modelReply: { model: reply.model, inputTokens: reply.inputTokens, outputTokens: reply.outputTokens },
+            });
+            return;
+        }
+
         const payload = validatePayload(parsed);
         if (!payload) {
             onDrop('schema-mismatch');
@@ -113,6 +124,21 @@ function validatePayload(v: unknown): InjectedMetricsPayload | null {
     if (!isNonNegativeFiniteInt(o.imageCount)) return null;
     if (!isNonNegativeFiniteInt(o.videoSeconds)) return null;
     return o as unknown as InjectedMetricsPayload;
+}
+
+const MODEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,119}$/;
+const MAX_TOKENS = 1e12;
+
+/** `{v:1, t:'model_reply', provider, model, inputTokens, outputTokens}` from the injected reply reader. */
+function validateModelReply(v: unknown): { provider: string; model: string | null; inputTokens: number | null; outputTokens: number | null } | null {
+    if (!v || typeof v !== 'object') return null;
+    const o = v as Record<string, unknown>;
+    if (o.v !== 1 || o.t !== 'model_reply' || typeof o.provider !== 'string' || !o.provider) return null;
+    const model = typeof o.model === 'string' && MODEL_ID_RE.test(o.model) ? o.model : null;
+    const count = (x: unknown): number | null => isNonNegativeFiniteInt(x) && x <= MAX_TOKENS ? x : null;
+    const inputTokens = count(o.inputTokens), outputTokens = count(o.outputTokens);
+    if (model === null && inputTokens === null && outputTokens === null) return null;
+    return { provider: o.provider, model, inputTokens, outputTokens };
 }
 
 function isNonNegativeFiniteInt(n: unknown): n is number {

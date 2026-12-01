@@ -256,6 +256,7 @@ export function buildMetadata(
         imageCount += m.imageCount;
         videoSeconds += m.videoSeconds;
     }
+    const modelUsage = chatModelUsage(matching);
 
     return {
         provider: payload.provider as AIConversationProvider,
@@ -268,7 +269,24 @@ export function buildMetadata(
         video_seconds: nonNegInt(videoSeconds),
         session_fingerprint_hash: '',
         input_fidelity: payload.inputFidelity,
+        ...(modelUsage ? { model_usage: modelUsage } : {}),
     };
+}
+
+/**
+ * The session's model usage from the replies the page streamed: every model id named, and token
+ * totals only when every reply named its count (a partial sum would be an estimate). Null when the
+ * page named none.
+ */
+export function chatModelUsage(metrics: readonly BufferedMetric[]): AIConversationMetadata['model_usage'] | null {
+    const replies = metrics.map(m => m.modelReply).filter((r): r is NonNullable<BufferedMetric['modelReply']> => !!r);
+    if (!replies.length) return null;
+    const models: string[] = [];
+    for (const r of replies) if (r.model && !models.includes(r.model) && models.length < 8) models.push(r.model);
+    const total = (k: 'inputTokens' | 'outputTokens'): number | null =>
+        replies.every(r => r[k] !== null) ? replies.reduce((s, r) => s + (r[k] as number), 0) : null;
+    const usage = { models, input_tokens: total('inputTokens'), output_tokens: total('outputTokens') };
+    return usage.models.length || usage.input_tokens !== null || usage.output_tokens !== null ? usage : null;
 }
 
 function nonNegInt(n: number): number {

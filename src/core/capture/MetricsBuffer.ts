@@ -25,6 +25,8 @@ export interface BufferedMetric {
     charCount: number;
     imageCount: number;
     videoSeconds: number;
+    /** A model reply the page streamed: its model id and token counts when the reply named them. */
+    modelReply?: { model: string | null; inputTokens: number | null; outputTokens: number | null };
 }
 
 export interface MetricsBufferOptions {
