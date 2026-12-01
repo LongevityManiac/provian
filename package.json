@@ -45,6 +45,7 @@
     "build:android-preview": "eas build --profile preview-android --platform android",
     "check:mutation-registry": "node scripts/mutation-harness.mjs --verify-registry",
     "money-path": "node scripts/money-path-tripwire.mjs",
+    "land:prod": "bash scripts/land-prod.sh",
     "money-path:accept": "node scripts/money-path-tripwire.mjs --write",
     "jurisdiction:pin": "cd provian-backend && node scripts/bundle-jurisdiction-data.mjs && npx ts-node scripts/pin-blocked-ranges.ts && cd .. && node scripts/money-path-tripwire.mjs --write",
     "regen:images": "node scripts/regen-vision-images.mjs",

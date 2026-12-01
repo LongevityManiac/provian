@@ -31,11 +31,13 @@ The same mechanism answers the safety question. Agents now act, pay, and work on
 
 | Who witnessed the work | Value |
 |---|---|
-| Secure hardware in any device (a phone's secure chip, a computer's TPM, a GPU, a confidential cloud machine) signing what it witnessed | 4× |
+| A phone's secure chip attesting the Provian app, or a computer's TPM or a confidential cloud machine (AWS Nitro, Google Cloud, Azure, NVIDIA) proving at startup that it runs a signed release of Provian's observer | 4× |
 | A code host (GitHub, GitLab, Bitbucket) delivering the commit | 3× |
 | The public blockchain confirming the transaction | 2× |
 | A registered device, or Provian's own verification | 1× |
 | The participant's own claim | Nothing |
+
+A signature from any other secure hardware travels on the receipt and shows in presentations; the work itself is valued by whichever other row fits it.
 
 ## The trust layer
 
