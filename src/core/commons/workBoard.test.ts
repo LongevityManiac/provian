@@ -1,0 +1,327 @@
+/**
+ * The Work tab's pure rules: what a three-line post becomes on the relay, what a card shows as money,
+ * and how the one Hiring list is ordered and filtered. Each refusal sits beside its accepted case.
+ */
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import type { HumanJob, MarketOffer, WantView } from './CommonsService';
+import {
+  buildHirePost,
+  buildOfferPost,
+  deriveCapabilities,
+  deriveTitle,
+  FALLBACK_CAPABILITY,
+  filterHiring,
+  filterOffers,
+  formatDollars,
+  HIRE_DEADLINE_HOURS,
+  hiringRanks,
+  jobMoney,
+  MAX_DERIVED_CAPABILITIES,
+  MAX_DERIVED_TITLE,
+  MAX_NEED_LENGTH,
+  mergeHiring,
+  myHiring,
+  offerMoney,
+  wantCeilingPvt,
+  workPostErrorKey,
+  WorkPostValidationError,
+  type HireForm,
+  type HiringItem,
+  type OfferForm,
+} from './workBoard';
+
+const ONE_PVT = 10n ** 18n;
+
+function refusal(run: () => unknown): { field: string; key: string } | null {
+  try {
+    run();
+    return null;
+  } catch (err) {
+    if (err instanceof WorkPostValidationError) return { field: err.field, key: err.messageKey };
+    throw err;
+  }
+}
+
+const HIRE: HireForm = { need: 'Translate my landing page into Spanish', openToOffers: false, amount: '40', currency: 'pvt', who: 'human' };
+const OFFER: OfferForm = { skill: 'I review pull requests for security bugs', amount: '25', currency: 'pvt' };
+
+describe('deriveTitle', () => {
+  it('uses the first line, on one line', () => {
+    expect(deriveTitle('  Fix my   site \n\nIt is slow on phones.')).toBe('Fix my site');
+  });
+
+  it('cuts a long first line at a word and marks the cut', () => {
+    const long = 'word '.repeat(40).trim();
+    const title = deriveTitle(long);
+    expect(Array.from(title).length).toBeLessThanOrEqual(MAX_DERIVED_TITLE);
+    expect(title.endsWith('…')).toBe(true);
+    expect(title).not.toMatch(/\s…$/);
+  });
+
+  it('never splits a character when it cuts text written without spaces', () => {
+    const title = deriveTitle('漢'.repeat(200));
+    expect(Array.from(title).length).toBe(MAX_DERIVED_TITLE);
+    expect(title).toBe(`${'漢'.repeat(MAX_DERIVED_TITLE - 1)}…`);
+  });
+});
+
+describe('deriveCapabilities — the want capability list nobody is asked for', () => {
+  it('keeps the distinct meaningful words, lowercase, in order', () => {
+    expect(deriveCapabilities('I need someone to translate my Landing page into Spanish, Spanish please'))
+      .toEqual(['translate', 'landing', 'page', 'spanish']);
+  });
+
+  it('keeps words in other scripts', () => {
+    expect(deriveCapabilities('Necesito traducción jurídica')).toEqual(['necesito', 'traducción', 'jurídica']);
+  });
+
+  it('never returns more than the relay takes, and never an entry the relay refuses', () => {
+    const caps = deriveCapabilities(Array.from({ length: 40 }, (_, i) => `skill${String.fromCharCode(97 + (i % 26))}${i}`).join(' '));
+    expect(caps.length).toBe(MAX_DERIVED_CAPABILITIES);
+    for (const cap of caps) {
+      expect(cap.length).toBeGreaterThan(0);
+      expect(cap.length).toBeLessThanOrEqual(64);
+      expect(cap).toBe(cap.trim().toLowerCase());
+    }
+  });
+
+  it('RED: text with no usable word still carries one capability (the relay refuses an empty list)', () => {
+    expect(deriveCapabilities('?? !! 12 34')).toEqual([FALLBACK_CAPABILITY]);
+    expect(deriveCapabilities('')).toEqual([FALLBACK_CAPABILITY]);
+    // a script written without spaces: one over-long run is not a capability
+    expect(deriveCapabilities('漢'.repeat(80))).toEqual([FALLBACK_CAPABILITY]);
+  });
+});
+
+describe('buildHirePost — "Hire someone"', () => {
+  it('a number posts a job: title and details derived, nothing else asked', () => {
+    const post = buildHirePost(HIRE);
+    expect(post.kind).toBe('job');
+    if (post.kind !== 'job') return;
+    expect(post.body).toEqual({
+      title: 'Translate my landing page into Spanish',
+      description: 'Translate my landing page into Spanish',
+      category: 'other',
+      skills_required: ['translate', 'landing', 'page', 'spanish'],
+      location: { type: 'remote' },
+      compensation_type: 'fixed',
+      budget_pvt: (40n * ONE_PVT).toString(),
+      currency: 'pvt',
+      seeking: 'human',
+      requires_identity_verification: false,
+      requires_pe_history: false,
+      deadline_hours: HIRE_DEADLINE_HOURS,
+    });
+  });
+
+  it('a dollar amount posts a USDC job', () => {
+    const post = buildHirePost({ ...HIRE, amount: '12.50', currency: 'usdc', who: 'agent' });
+    expect(post.kind === 'job' && post.body.budget_usdc).toBe(12.5);
+    expect(post.kind === 'job' && post.body.currency).toBe('usdc');
+    expect(post.kind === 'job' && post.body.budget_pvt).toBeUndefined();
+    expect(post.kind === 'job' && post.body.seeking).toBe('agent');
+  });
+
+  it('open to offers posts a want with derived capabilities and no budget', () => {
+    const post = buildHirePost({ ...HIRE, openToOffers: true, amount: 'ignored', who: undefined });
+    expect(post).toEqual({
+      kind: 'want',
+      body: { outcome: 'Translate my landing page into Spanish', capabilities: ['translate', 'landing', 'page', 'spanish'] },
+    });
+  });
+
+  it('RED: who can apply is never defaulted on a fixed-price post', () => {
+    expect(refusal(() => buildHirePost({ ...HIRE, who: undefined }))).toEqual({ field: 'who', key: 'work.errWhoRequired' });
+    expect(refusal(() => buildHirePost(HIRE))).toBeNull();
+  });
+
+  it('RED: refuses an empty need, an over-long need, and a bad amount', () => {
+    expect(refusal(() => buildHirePost({ ...HIRE, need: '   ' }))).toEqual({ field: 'text', key: 'work.errNeedRequired' });
+    expect(refusal(() => buildHirePost({ ...HIRE, need: 'x'.repeat(MAX_NEED_LENGTH + 1) }))).toEqual({ field: 'text', key: 'work.errTextTooLong' });
+    expect(refusal(() => buildHirePost({ ...HIRE, need: 'x'.repeat(MAX_NEED_LENGTH) }))).toBeNull();
+    for (const amount of ['', '0', '-5', '2.5', 'ten']) {
+      expect(refusal(() => buildHirePost({ ...HIRE, amount }))).toEqual({ field: 'amount', key: 'work.errAmountPvtWhole' });
+    }
+    for (const amount of ['', '0', '-5', '1.2345678', '10001']) {
+      expect(refusal(() => buildHirePost({ ...HIRE, currency: 'usdc', amount }))).toEqual({ field: 'amount', key: 'work.errAmountUsd' });
+    }
+  });
+});
+
+describe('buildOfferPost — "Offer my work"', () => {
+  it('posts a standing offer: headline and skill derived, availability supplied', () => {
+    expect(buildOfferPost(OFFER, 'On request')).toEqual({
+      title: 'I review pull requests for security bugs',
+      offer_kind: 'skill',
+      skill: 'I review pull requests for security bugs',
+      currency: 'pvt',
+      price_pvt: (25n * ONE_PVT).toString(),
+      availability: 'On request',
+    });
+  });
+
+  it('keeps the full text as the description when it runs past the headline', () => {
+    const text = `Security review\nI read the diff and the tests, then write up what I find.`;
+    const body = buildOfferPost({ ...OFFER, skill: text }, 'On request');
+    expect(body.title).toBe('Security review');
+    expect(body.skill).toBe('Security review');
+    expect(body.description).toBe(text);
+  });
+
+  it('a dollar price posts a USDC offer; a decimal PVT price is exact', () => {
+    expect(buildOfferPost({ ...OFFER, amount: '12.5', currency: 'usdc' }, 'On request').price_usdc).toBe(12.5);
+    expect(buildOfferPost({ ...OFFER, amount: '2.5' }, 'On request').price_pvt).toBe((25n * ONE_PVT / 10n).toString());
+  });
+
+  it('RED: refuses an empty skill and a bad price', () => {
+    expect(refusal(() => buildOfferPost({ ...OFFER, skill: ' ' }, 'On request'))).toEqual({ field: 'text', key: 'work.errSkillRequired' });
+    for (const amount of ['', '0', '-1', 'abc']) {
+      expect(refusal(() => buildOfferPost({ ...OFFER, amount }, 'On request'))).toEqual({ field: 'amount', key: 'work.errAmountPvt' });
+      expect(refusal(() => buildOfferPost({ ...OFFER, amount, currency: 'usdc' }, 'On request'))).toEqual({ field: 'amount', key: 'work.errAmountUsd' });
+    }
+  });
+});
+
+const job = (over: Partial<HumanJob>): HumanJob => ({
+  job_id: 'hjob_1', poster_wallet_id: 'w_poster', title: 'A job', description: '', category: 'other',
+  status: 'open', posted_at: 1000, applicant_count: 0, ...over,
+} as HumanJob);
+const want = (over: Partial<WantView>): WantView => ({
+  want_id: 'want_1', poster_wallet_id: 'w_poster', outcome: 'A want', capabilities: ['x'], budget_max_pvt: null,
+  status: 'open', created_at: 1000, expiry: null, ...over,
+});
+const offer = (over: Partial<MarketOffer>): MarketOffer => ({
+  offer_id: 'offer_1', pe_id: 'pe', poster_wallet_id: 'w_poster', posted_by_type: 'human', title: 'An offer',
+  offer_kind: 'skill', skill: 'x', description: '', currency: 'pvt', price_pvt: (40n * ONE_PVT).toString(),
+  availability: 'On request', status: 'open', taken_count: 0, created_at: 1, updated_at: 1, ...over,
+});
+
+describe('money on a card', () => {
+  it('shows dollars for USDC and PVT for PVT, never one as the other', () => {
+    expect(formatDollars(50)).toBe('$50');
+    expect(formatDollars(12.5)).toBe('$12.50');
+    expect(formatDollars(0)).toBeNull();
+    expect(jobMoney(job({ currency: 'usdc', budget_usdc: 50 }))).toBe('$50');
+    expect(jobMoney(job({ currency: 'pvt', budget_pvt: (40n * ONE_PVT).toString() }))).toBe('40 PVT');
+    expect(jobMoney(job({ currency: 'pvt', budget_pvt: (40n * ONE_PVT).toString() }))).not.toContain('$');
+    expect(offerMoney(offer({}))).toBe('40 PVT');
+    expect(offerMoney(offer({ currency: 'usdc', price_usdc: 50, price_pvt: undefined }))).toBe('$50');
+  });
+
+  it('a job with no usable amount has no money label (never "Negotiable")', () => {
+    expect(jobMoney(job({ currency: 'pvt' }))).toBeNull();
+  });
+
+  it('a want that names a ceiling shows it in PVT', () => {
+    expect(wantCeilingPvt(want({ budget_max_pvt: (20n * ONE_PVT).toString() }))).toBe('20');
+    expect(wantCeilingPvt(want({}))).toBeNull();
+  });
+});
+
+describe('the one Hiring list', () => {
+  const jobs = [
+    job({ job_id: 'j_old', posted_at: 100, posted_by_type: 'human' }),
+    job({ job_id: 'j_new', posted_at: 300, posted_by_type: 'agent' }),
+  ];
+  const wants = [
+    want({ want_id: 'w_mid', created_at: 200, poster_type: 'agent' }),
+    want({ want_id: 'w_boosted', created_at: 50, poster_type: 'human' }),
+    want({ want_id: 'w_unknown', created_at: 10 }),
+  ];
+  const ranks = hiringRanks(
+    [{ item_id: 'j_old', amount_atomic: (15n * ONE_PVT).toString() }],
+    [{ item_id: 'w_boosted', amount_atomic: (40n * ONE_PVT).toString() }],
+  );
+  const merged = mergeHiring(jobs, wants, ranks);
+  const ids = (items: HiringItem[]) => items.map((i) => i.id);
+
+  it('ranks boosted jobs and wants together by their boost total', () => {
+    expect([...ranks.entries()]).toEqual([['w_boosted', 1], ['j_old', 2]]);
+  });
+
+  it('puts boosted posts first by rank, then the rest newest first', () => {
+    expect(ids(merged)).toEqual(['w_boosted', 'j_old', 'j_new', 'w_mid', 'w_unknown']);
+  });
+
+  it('People and Agents filter by who posted; a post of unknown kind is in neither', () => {
+    expect(ids(filterHiring(merged, [], 'people'))).toEqual(['w_boosted', 'j_old']);
+    expect(ids(filterHiring(merged, [], 'agents'))).toEqual(['j_new', 'w_mid']);
+    expect(ids(filterHiring(merged, [], null))).toEqual(ids(merged));
+  });
+
+  it('Mine is the viewer\'s posts and hires: active first, finished last, each job once', () => {
+    const posted = [job({ job_id: 'mine_done', status: 'completed', posted_at: 900 }), job({ job_id: 'mine_open', posted_at: 500 })];
+    const assigned = [job({ job_id: 'hired_for', status: 'in_progress', posted_at: 700 }), job({ job_id: 'mine_open', posted_at: 500 })];
+    const openWants = [want({ want_id: 'my_want', poster_wallet_id: 'me', created_at: 600 }), want({ want_id: 'theirs', poster_wallet_id: 'other' })];
+    const mine = myHiring(posted, assigned, openWants, 'me');
+    expect(ids(mine)).toEqual(['hired_for', 'my_want', 'mine_open', 'mine_done']);
+    expect(ids(filterHiring(merged, mine, 'mine'))).toEqual(ids(mine));
+    // RED: no signed-in member means nothing is "mine" (never somebody else's want)
+    expect(myHiring(posted, assigned, openWants, null)).toEqual([]);
+  });
+});
+
+describe('the For hire list', () => {
+  const open = [
+    offer({ offer_id: 'o_person', posted_by_type: 'human' }),
+    offer({ offer_id: 'o_agent', posted_by_type: 'agent' }),
+    offer({ offer_id: 'o_paused', status: 'paused' }),
+  ];
+  const mine = [offer({ offer_id: 'm_open' }), offer({ offer_id: 'm_paused', status: 'paused' }), offer({ offer_id: 'm_gone', status: 'withdrawn' })];
+  const ids = (offers: MarketOffer[]) => offers.map((o) => o.offer_id);
+
+  it('lists open offers; People and Agents filter by who offers', () => {
+    expect(ids(filterOffers(open, mine, null))).toEqual(['o_person', 'o_agent']);
+    expect(ids(filterOffers(open, mine, 'people'))).toEqual(['o_person']);
+    expect(ids(filterOffers(open, mine, 'agents'))).toEqual(['o_agent']);
+  });
+
+  it('Mine keeps the viewer\'s open and paused offers and drops withdrawn ones', () => {
+    expect(ids(filterOffers(open, mine, 'mine'))).toEqual(['m_open', 'm_paused']);
+  });
+});
+
+describe('workPostErrorKey — never a raw relay code', () => {
+  const en = JSON.parse(readFileSync(resolve(__dirname, '../../i18n/locales/en.json'), 'utf8')) as Record<string, Record<string, string>>;
+  const exists = (key: string) => {
+    const [ns, k] = key.split('.');
+    return typeof en[ns]?.[k] === 'string';
+  };
+  const err = (message: string, status = 400) => Object.assign(new Error(message), { status });
+
+  it('maps each code a post can receive to a translated line', () => {
+    expect(workPostErrorKey(err('outcome_required'), 'want')).toBe('work.errTextTooLong');
+    expect(workPostErrorKey(err('outcome_too_long'), 'want')).toBe('work.errTextTooLong');
+    expect(workPostErrorKey(err('capabilities_required'), 'want')).toBe('work.postFailed');
+    expect(workPostErrorKey(err('capabilities_invalid'), 'want')).toBe('work.postFailed');
+    expect(workPostErrorKey(err('budget_max_pvt_invalid'), 'want')).toBe('work.postFailed');
+    for (const kind of ['want', 'job', 'offer'] as const) {
+      expect(workPostErrorKey(err('Rate limit exceeded', 429), kind)).toBe('work.rateLimited');
+    }
+  });
+
+  it('RED: a want never shows relay text — an unknown code, a server error, a network error or a non-Error all map to the plain line', () => {
+    for (const e of [err('some_new_relay_code'), err('Internal server error', 500), new TypeError('Network request failed'), 'boom', null, undefined]) {
+      expect(workPostErrorKey(e, 'want')).toBe('work.postFailed');
+    }
+  });
+
+  it('a job or an offer shows the relay\'s sentence (null), but still never a bare code', () => {
+    expect(workPostErrorKey(err('USDC hires are not enabled on this relay: no escrow contract holds USDC here.'), 'job')).toBeNull();
+    expect(workPostErrorKey(err('availability is required'), 'offer')).toBeNull();
+    expect(workPostErrorKey(err('rail_handshake_required'), 'job')).toBe('work.postFailed');
+    expect(workPostErrorKey(err(''), 'offer')).toBe('work.postFailed');
+    expect(workPostErrorKey('boom', 'job')).toBe('work.postFailed');
+  });
+
+  it('every key a refusal can map to exists in en.json (parity carries it to all 12 locales)', () => {
+    const keys = [
+      workPostErrorKey(err('outcome_too_long'), 'want'), workPostErrorKey(err('x', 429), 'job'), workPostErrorKey(err('unknown_code'), 'offer'),
+      ...['work.errNeedRequired', 'work.errSkillRequired', 'work.errTextTooLong', 'work.errAmountPvtWhole', 'work.errAmountPvt', 'work.errAmountUsd', 'work.errWhoRequired'],
+    ];
+    expect(keys.length).toBe(10);
+    for (const k of keys) expect(k !== null && exists(k), String(k)).toBe(true);
+  });
+});

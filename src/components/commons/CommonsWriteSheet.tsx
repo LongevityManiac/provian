@@ -25,10 +25,17 @@ interface Request {
 let present: ((request: Request) => boolean) | undefined;
 let requestInFlight = false;
 
-/** The displayed price only applies when the relay actually requires an opening. */
+/**
+ * The displayed price only applies when the relay actually requires an opening.
+ *
+ * `shownPrice` is the price the caller's own button already showed (a priced Post button). When it
+ * equals the price read here and no profile has to be created, the write runs without this sheet:
+ * the person has seen the amount once and is not asked twice. A different price, or a missing
+ * profile, still opens the sheet with the current amount.
+ */
 export async function confirmCommonsWrite<T>(
     label: string, write: (action: BiometricAction) => Promise<T>,
-    options: { mayNeedSpeechWindow?: boolean; conditional?: boolean } = {},
+    options: { mayNeedSpeechWindow?: boolean; conditional?: boolean; shownPrice?: number | null } = {},
 ): Promise<WriteResult<T>> {
     if (requestInFlight) return { completed: false };
     requestInFlight = true;
@@ -58,7 +65,7 @@ export async function confirmCommonsWrite<T>(
                 return write(action);
             }
         });
-        if (!needsProfile && price === null) return { completed: true, value: await run(null) };
+        if (!needsProfile && (price === null || price === options.shownPrice)) return { completed: true, value: await run(null) };
         return await new Promise<WriteResult<T>>(resolve => {
             if (!present?.({
                 label, needsProfile, price, conditional: options.conditional === true,

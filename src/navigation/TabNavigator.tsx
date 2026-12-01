@@ -54,7 +54,7 @@ const FloatingTabBar = ({ state, descriptors, navigation }: BottomTabBarProps) =
     // content into the background. It never reaches above the bar; lists already reserve room
     // to scroll their last row clear of it (tabs/layout.ts). Nothing floats over the bar in a
     // tab: the Commons "Post a job" / "Post a request" actions sit inline in their lists
-    // (InlinePostButton). Height is the bar's measured height.
+    // Height is the bar's measured height.
     const [barHeight, setBarHeight] = React.useState(72);
 
     return (

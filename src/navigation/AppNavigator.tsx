@@ -129,10 +129,8 @@ import CommonsOnboarding from '../screens/Commons/CommonsOnboarding';
 import CommonsDashboard from '../screens/Commons/CommonsDashboard';
 import CommonsProfile from '../screens/Commons/CommonsProfile';
 import CommonsRegistry from '../screens/Commons/CommonsRegistry';
-import CommonsMarket from '../screens/Commons/CommonsMarket';
-import CommonsHumanJobs from '../screens/Commons/CommonsHumanJobs';
-import CommonsHumanJobsPost from '../screens/Commons/CommonsHumanJobsPost';
-import CommonsOfferPost from '../screens/Commons/CommonsOfferPost';
+import CommonsWorkBoard from '../screens/Commons/CommonsWorkBoard';
+import CommonsPost from '../screens/Commons/CommonsPost';
 import CommonsHumanJobManage from '../screens/Commons/CommonsHumanJobManage';
 import CommonsInstitutions from '../screens/Commons/CommonsInstitutions';
 import CommonsCourt from '../screens/Commons/CommonsCourt';
@@ -149,7 +147,6 @@ import { TalkingPassHost } from '../components/commons/TalkingPassSheet';
 import CommonsThreads from '../screens/Commons/CommonsThreads';
 import CommonsNewMessage from '../screens/Commons/CommonsNewMessage';
 import CommonsThread from '../screens/Commons/CommonsThread';
-import CommonsWants from '../screens/Commons/CommonsWants';
 import CommonsConsentRequests from '../screens/Commons/CommonsConsentRequests';
 
 const Stack = createNativeStackNavigator<AppParamList>();
@@ -448,10 +445,10 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
                 <Stack.Screen name="CommonsHowItWorks" component={CommonsHowItWorksScreen} />
                 <Stack.Screen name="CommonsProfile" component={CommonsProfile} />
                 <Stack.Screen name="CommonsRegistry" component={CommonsRegistry} />
-                <Stack.Screen name="CommonsMarket" component={CommonsMarket} />
-                <Stack.Screen name="CommonsHumanJobs" component={CommonsHumanJobs} />
-                <Stack.Screen name="CommonsHumanJobsPost" component={CommonsHumanJobsPost} />
-                <Stack.Screen name="CommonsOfferPost" component={CommonsOfferPost} />
+                {/* The one Work board: the Market link opens it on For hire, a job notification on Hiring. */}
+                <Stack.Screen name="CommonsMarket" component={CommonsWorkBoard} />
+                <Stack.Screen name="CommonsHumanJobs" component={CommonsWorkBoard} />
+                <Stack.Screen name="CommonsPost" component={CommonsPost} />
                 <Stack.Screen name="CommonsHumanJobManage" component={CommonsHumanJobManage} />
                 <Stack.Screen name="CommonsInstitutions" component={CommonsInstitutions} />
                 <Stack.Screen name="CommonsCourt" component={CommonsCourt} />
@@ -468,7 +465,6 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
                 <Stack.Screen name="CommonsThreads" component={CommonsThreads} />
                 <Stack.Screen name="CommonsNewMessage" component={CommonsNewMessage} />
                 <Stack.Screen name="CommonsThread" component={CommonsThread} />
-                <Stack.Screen name="CommonsWants" component={CommonsWants} />
                 <Stack.Screen name="CommonsConsentRequests" component={CommonsConsentRequests} />
                 <Stack.Screen name="Consent" component={ConsentScreen} />
                 <Stack.Screen name="BiometricSetup" component={WebVaultBiometricSetup} />

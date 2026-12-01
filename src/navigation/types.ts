@@ -33,8 +33,7 @@ export type AppParamList = {
     CommonsRegistry: undefined;
     CommonsMarket: undefined;
     CommonsHumanJobs: undefined;
-    CommonsHumanJobsPost: { seeking?: 'agent' | 'human' } | undefined;
-    CommonsOfferPost: undefined;
+    CommonsPost: { intent?: 'hire' | 'offer' } | undefined;
     CommonsHumanJobManage: { jobId: string };
     CommonsInstitutions: undefined;
     CommonsCourt: undefined;
@@ -54,7 +53,6 @@ export type AppParamList = {
     CommonsNewMessage: undefined;
     /** an existing thread by id, or a direct conversation with `counterparty` (the first message opens it). */
     CommonsThread: { threadId?: string; counterparty?: string; counterpartyName?: string };
-    CommonsWants: undefined;
     CommonsConsentRequests: undefined;
     /** `next`: the restore method to continue to once accepted; absent on the create path. */
     Consent: { next?: 'CloudRecovery' | 'ImportRecoveryPhrase' | 'PasskeyRestore' | 'HandoffScan'; restoredMnemonic?: string } | undefined;

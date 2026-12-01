@@ -1,5 +1,6 @@
 import type { MarkerHealthBody } from '../core/capture/markerHealth';
 import type { HomeBalanceVerification } from '../core/protocol/homeBalanceVerification';
+import { parsePresentationFloor, type PresentationFloor } from '../core/presentation/presentationFloor';
 import { currentProtocolDeployment, protocolDeploymentCandidate } from '../core/protocol/runtime';
 import { readConfirmedProtocolBalance } from '../core/protocol/balance';
 import type { MembershipRequestPath } from '../core/recourse/membership-client';
@@ -643,10 +644,7 @@ export interface AgentRecoveryAlert {
  * /v1/present/floor). Amounts are whole PVT. null on any read failure — the
  * screen then shows its config-mirrored defaults (reputation 15 / pe_fact 5).
  */
-export interface PresentationFloor {
-    reputation: number;
-    pe_fact: number;
-}
+export type { PresentationFloor } from '../core/presentation/presentationFloor';
 
 export interface PVTHistoryResponse {
     entries: PVTHistoryEntry[];
@@ -3787,15 +3785,7 @@ class RelayAPIService {
                 headers: { 'Content-Type': 'application/json' },
             });
             if (!response.ok) return null;
-            const body = (await response.json().catch(() => ({}))) as {
-                reputation?: unknown; pe_fact?: unknown;
-                floors?: { reputation?: unknown; pe_fact?: unknown };
-            };
-            const src = body.floors ?? body;
-            const reputation = typeof src.reputation === 'number' && Number.isFinite(src.reputation) ? src.reputation : null;
-            const peFact = typeof src.pe_fact === 'number' && Number.isFinite(src.pe_fact) ? src.pe_fact : null;
-            if (reputation === null || peFact === null) return null;
-            return { reputation, pe_fact: peFact };
+            return parsePresentationFloor(await response.json().catch(() => null));
         } catch (error) {
             console.warn('[RelayAPI] present floor read failed:', error);
             return null;

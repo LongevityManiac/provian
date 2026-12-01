@@ -133,66 +133,129 @@ describe('Commons thread: Send', () => {
     });
 });
 
-describe('Commons requests: post a request, answer one', () => {
-    function wants() {
+describe('Work board: Post', () => {
+    function post(intent: 'hire' | 'offer' = 'hire') {
         const { approval, scope } = base();
         const postWant = vi.fn(async () => ({}));
-        const c: Record<string, unknown> = {
+        const postMarketOffer = vi.fn(async () => ({}));
+        const c = {
             ...scope,
-            gateInFlight: ref(false),
-            caps: 'design', outcome: 'a logo', budget: '',
-            parseWantBudget: () => ({ ok: true, atomic: null }),
-            CommonsService: { postWant },
-            setBusy: vi.fn(), setShowPost: vi.fn(), setOutcome: vi.fn(), setCaps: vi.fn(), setBudget: vi.fn(),
-            load: vi.fn(async () => undefined), wantPostErrorKey: () => 'k', resumeWantRef: ref(false),
+            inFlight: ref(false), intent, text: 'a logo', amount: '', currency: 'pvt', openToOffers: true, who: undefined,
+            buildHirePost: () => ({ kind: 'want', body: { outcome: 'a logo', capabilities: ['logo'] } }),
+            buildOfferPost: () => ({ title: 'x' }),
+            WorkPostValidationError: class extends Error {},
+            MAX_HUMAN_JOB_BUDGET_USD: 10000,
+            CommonsService: { postWant, postMarketOffer, postHumanJob: vi.fn() },
+            // The write sheet: like the approval prompt, a second request made early still runs.
+            confirmCommonsWrite: async (label: string, write: (a: { nativeId: null }) => Promise<unknown>) => ({ completed: true, value: await approval.request(label, write) }),
+            pass: { price: 15, refresh: vi.fn(async () => undefined) },
+            workPostErrorKey: () => 'work.postFailed',
+            setError: vi.fn(), setSubmitting: vi.fn(),
         };
-        c.gate = screenHandler(screen('Commons/CommonsWants.tsx'), 'gate', c);
-        return { c, approval, postWant, submitWant: screenHandler(screen('Commons/CommonsWants.tsx'), 'submitWant', c) };
+        return { c, approval, postWant, postMarketOffer, submit: screenHandler(screen('Commons/CommonsPost.tsx'), 'submit', c) };
     }
 
-    it('two taps before the prompt answers post ONE request', async () => {
-        const { submitWant, postWant, approval } = wants();
-        await doubleTap(submitWant);
+    it('two taps before the prompt answers post ONE post', async () => {
+        const { submit, postWant, approval } = post();
+        await doubleTap(submit);
         expect(postWant).toHaveBeenCalledTimes(1);
         expect(approval.requests()).toBe(1);
     });
 
-    it('a later post still goes out (the guard is released)', async () => {
-        const { submitWant, postWant } = wants();
-        await submitWant();
-        await submitWant();
+    it('the same holds for "Offer my work"', async () => {
+        const { submit, postMarketOffer, approval } = post('offer');
+        await doubleTap(submit);
+        expect(postMarketOffer).toHaveBeenCalledTimes(1);
+        expect(approval.requests()).toBe(1);
+    });
+
+    it('a later post still goes out (the guard is released), also after a declined prompt', async () => {
+        const { submit, postWant, c } = post();
+        await submit();
+        expect(c.inFlight.current).toBe(false);
+        await submit();
+        expect(postWant).toHaveBeenCalledTimes(2);
+        c.confirmCommonsWrite = async () => { throw new BiometricAuthError('cancelled'); };
+        const declined = screenHandler(screen('Commons/CommonsPost.tsx'), 'submit', c);
+        await declined();
+        expect(c.inFlight.current).toBe(false);
         expect(postWant).toHaveBeenCalledTimes(2);
     });
 });
 
-describe('Hiring board: Post a job', () => {
-    function post() {
+describe('Work board: Message a poster', () => {
+    function message() {
         const { approval, scope } = base();
-        const postHumanJob = vi.fn(async () => ({ job_id: 'job_1' }));
+        const openThread = vi.fn(async () => ({ thread: { thread_id: 'thread_1' } }));
         const c = {
             ...scope,
-            submitInFlightRef: ref(false), form: {},
-            buildPostHumanJobBody: () => ({ title: 'x' }),
-            PostHumanJobValidationError: class extends Error {},
-            CommonsService: { postHumanJob },
-            setErrorField: vi.fn(), setErrorMessage: vi.fn(), setSubmitting: vi.fn(),
+            inFlight: ref(false), myId: 'me', text: 'hello', sending: null,
+            target: { want_id: 'want_1', poster_wallet_id: 'them', outcome: 'a logo', capabilities: ['logo'] },
+            getMessageKeyPair: vi.fn(async () => ({ pubkeyB64u: 'k1' })),
+            CommonsService: {
+                readMessageKey: vi.fn(async (id: string) => ({ pubkey_b64u: id === 'me' ? 'k1' : 'k2' })),
+                publishMessageKey: vi.fn(async () => undefined),
+                openThread,
+            },
+            signedThreadPlaintext: vi.fn(async (s: string) => s),
+            sealThreadMessage: () => ({ ciphertexts: {}, content_sha256: 'h' }),
+            captureShownOutput: vi.fn(), wantOutputText: () => '',
+            claimPendingDraft: vi.fn(), removePendingDraft: vi.fn(), releasePendingDraft: vi.fn(), savePendingDraft: vi.fn(),
+            sendFailureOutcome: vi.fn(), keyMissingCopyKeys: vi.fn(), shortAddress: (s: string) => s,
+            RelayAPIService: { getLinkedAgents: vi.fn(async () => ({ linked_agents: [] })) },
+            setBusy: vi.fn(), setTarget: vi.fn(), setText: vi.fn(), setSending: vi.fn(),
         };
-        return { c, approval, postHumanJob, submit: screenHandler(screen('Commons/CommonsHumanJobsPost.tsx'), 'handleSubmit', c) };
+        return { c, approval, openThread, send: screenHandler(screen('Commons/useWantMessage.tsx'), 'send', c) };
     }
 
-    it('two taps before the prompt answers post ONE job', async () => {
-        const { submit, postHumanJob, approval } = post();
-        await doubleTap(submit);
-        expect(postHumanJob).toHaveBeenCalledTimes(1);
+    it('two taps before the prompt answers send ONE message', async () => {
+        const { send, openThread, approval } = message();
+        await doubleTap(send);
+        expect(openThread).toHaveBeenCalledTimes(1);
         expect(approval.requests()).toBe(1);
     });
 
-    it('a later post still goes out (the guard is released)', async () => {
-        const { submit, postHumanJob, c } = post();
-        await submit();
-        expect(c.submitInFlightRef.current).toBe(false);
-        await submit();
-        expect(postHumanJob).toHaveBeenCalledTimes(2);
+    it('a later message still goes out (the guard is released)', async () => {
+        const { send, openThread, c } = message();
+        await send();
+        expect(c.inFlight.current).toBe(false);
+        await send();
+        expect(openThread).toHaveBeenCalledTimes(2);
+    });
+});
+
+describe('Work board: Hire from a for-hire offer', () => {
+    function hire() {
+        const { approval, scope } = base();
+        const takeMarketOffer = vi.fn(async () => ({ job: { job_id: 'hjob_1' } }));
+        const c = {
+            ...scope,
+            inFlight: ref(false), setBusyOfferId: vi.fn(), approvalRefused: vi.fn(),
+            CommonsService: { takeMarketOffer },
+            speechWindowRequired: () => null,
+        };
+        return { c, approval, takeMarketOffer, runHire: screenHandler(screen('Commons/useOfferActions.ts'), 'runHire', c) };
+    }
+    const offer = { offer_id: 'offer_1', poster_wallet_id: 'them', title: 'x' };
+
+    it('two taps before the prompt answers hire ONCE', async () => {
+        const { runHire, takeMarketOffer, approval, c } = hire();
+        await doubleTap(runHire, offer);
+        expect(takeMarketOffer).toHaveBeenCalledTimes(1);
+        expect(approval.requests()).toBe(1);
+        expect(c.navigation.navigate).toHaveBeenCalledWith('CommonsHumanJobManage', { jobId: 'hjob_1' });
+    });
+
+    it('a later hire still runs (the guard is released), also after a declined prompt', async () => {
+        const { runHire, takeMarketOffer, c } = hire();
+        await runHire(offer);
+        expect(c.inFlight.current).toBe(false);
+        c.withBiometricAction = async () => { throw new BiometricAuthError('cancelled'); };
+        const declined = screenHandler(screen('Commons/useOfferActions.ts'), 'runHire', c);
+        await declined(offer);
+        expect(c.inFlight.current).toBe(false);
+        expect(c.approvalRefused).toHaveBeenCalledTimes(1);
+        expect(takeMarketOffer).toHaveBeenCalledTimes(1);
     });
 });
 

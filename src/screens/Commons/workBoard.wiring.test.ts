@@ -1,0 +1,224 @@
+/**
+ * The Commons Work tab is ONE board in human words. Source-level (the Vitest harness has no React
+ * renderer), each claim beside a control that shows the check failing on the shape it refuses.
+ */
+import { describe, it, expect } from 'vitest';
+import { readFileSync, readdirSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+const read = (rel: string) => readFileSync(resolve(__dirname, rel), 'utf8');
+const BOARD = read('CommonsWorkBoard.tsx');
+const TAB = read('tabs/CommonsWorkTab.tsx');
+const POST = read('CommonsPost.tsx');
+const SHEET = read('../../components/commons/CommonsWriteSheet.tsx');
+const JOB_CARD = read('../../components/commons/JobCard.tsx');
+const WANT_CARD = read('../../components/commons/WantCard.tsx');
+const OFFER_CARD = read('../../components/commons/OfferCard.tsx');
+const WORK_CARD = read('../../components/commons/WorkCard.tsx');
+const PRICE = read('../../core/commons/talkingPassPrice.ts');
+const SPEECH = read('../../core/commons/openSpeechWindow.ts');
+const NAV = read('../../navigation/AppNavigator.tsx');
+const LOCALES = resolve(__dirname, '../../i18n/locales');
+
+type Tree = { [key: string]: string | Tree };
+const flat = (o: Tree, p: string[] = []): [string, string][] =>
+  Object.entries(o).flatMap(([k, v]) => (typeof v === 'string' ? [[[...p, k].join('.'), v] as [string, string]] : flat(v, [...p, k])));
+const en = JSON.parse(readFileSync(resolve(LOCALES, 'en.json'), 'utf8')) as Tree;
+
+describe('one board: two tabs, three chips, one Post button', () => {
+  it('the Work tab is the board, embedded, with no chrome of its own', () => {
+    expect(TAB).toContain('<CommonsWorkBoard navigation={navigation} embedded />');
+    expect(TAB).not.toMatch(/StyleSheet|ChoiceChip|PrimaryAction|Alert/);
+  });
+
+  it('Hiring and For hire are the only tabs; People, Agents and Mine the only chips', () => {
+    expect(BOARD).toContain("(['hiring', 'forHire'] as const).map(");
+    expect([...BOARD.matchAll(/labelKey: '(work\.filter\w+)'/g)].map((m) => m[1])).toEqual(['work.filterPeople', 'work.filterAgents', 'work.filterMine']);
+    expect(en.work).toMatchObject({ tabHiring: 'Hiring', tabForHire: 'For hire', filterPeople: 'People', filterAgents: 'Agents', filterMine: 'Mine' });
+  });
+
+  it('one Post button opens the one Post screen, and the old screens are gone', () => {
+    expect([...BOARD.matchAll(/navigation\.navigate\('CommonsPost'/g)].length).toBe(1);
+    expect(NAV).toContain('<Stack.Screen name="CommonsPost" component={CommonsPost} />');
+    // The Market link and the job notifications open the same board.
+    expect(NAV).toContain('<Stack.Screen name="CommonsMarket" component={CommonsWorkBoard} />');
+    expect(NAV).toContain('<Stack.Screen name="CommonsHumanJobs" component={CommonsWorkBoard} />');
+    const screens = readdirSync(__dirname);
+    for (const gone of ['CommonsWants.tsx', 'CommonsMarket.tsx', 'CommonsHumanJobs.tsx', 'CommonsHumanJobsPost.tsx', 'CommonsOfferPost.tsx']) {
+      expect(screens).not.toContain(gone);
+    }
+  });
+
+  it('Mine comes from the caller-scoped jobs read and the caller\'s own offers, never a global browse filtered on the phone', () => {
+    expect(BOARD).toContain('CommonsService.getMyHumanJobs()');
+    expect(BOARD).toContain('CommonsService.getMarketOffers({ poster_wallet_id: myId, limit: 50 })');
+    expect(BOARD).not.toContain("status: 'in_progress'");
+  });
+});
+
+/** Chrome that sits outside the list's ScrollView when the board is in a tab (it hid the list on a phone). */
+function fixedChrome(src: string): string[] {
+  const open = src.indexOf('<ScrollView');
+  const close = src.indexOf('</ScrollView>', open);
+  if (open < 0 || close < 0) return ['no list ScrollView found (detector population empty)'];
+  const inside = src.slice(open, close);
+  const out: string[] = [];
+  for (const part of ['{controls}', '{body}']) if (!inside.includes(part)) out.push(`${part} is outside the list`);
+  if (/position:\s*'absolute'/.test(src)) out.push('a floating element can cover a card');
+  return out;
+}
+
+describe('the tabs, chips and Post button scroll with the list (phone regression)', () => {
+  it('RED: nothing but the standalone header sits outside the list, and nothing floats over it', () => {
+    expect(fixedChrome(BOARD)).toEqual([]);
+    expect(BOARD).toContain('FLOATING_TAB_BAR_CLEARANCE');
+  });
+
+  it('the detector catches the pre-fix shapes (in-suite control)', () => {
+    const fixed = '{controls}\n<ScrollView>\n{body}\n</ScrollView>';
+    expect(fixedChrome(fixed)).toEqual(['{controls} is outside the list']);
+    const floating = "<ScrollView>{controls}{body}</ScrollView>\nfab: { position: 'absolute', bottom: 24 }";
+    expect(fixedChrome(floating)).toEqual(['a floating element can cover a card']);
+    expect(fixedChrome('no list here')).toEqual(['no list ScrollView found (detector population empty)']);
+  });
+});
+
+describe('Post: one question, three lines, a priced button', () => {
+  it('asks "What do you want to do?" and offers exactly Hire someone / Offer my work', () => {
+    expect(POST).toContain("t('work.postQuestion')");
+    expect([...POST.matchAll(/<DestinationRow label=\{t\('(work\.\w+)'\)\}/g)].map((m) => m[1])).toEqual(['work.hireSomeone', 'work.offerMyWork']);
+    expect(en.work).toMatchObject({
+      postQuestion: 'What do you want to do?', hireSomeone: 'Hire someone', offerMyWork: 'Offer my work',
+      needLabel: 'What do you need done?', payLabel: 'What will you pay?', openToOffers: 'Open to offers',
+      skillLabel: 'What can you do?', chargeLabel: 'What do you charge?',
+      postCovers: 'Covers 7 days of posting and messaging.',
+    });
+  });
+
+  it('a number posts a job, Open to offers posts a want, Offer my work posts a standing offer', () => {
+    expect(POST).toContain('buildHirePost({ need: text, openToOffers, amount, currency, who })');
+    expect(POST).toContain('CommonsService.postWant(post.body, action)');
+    expect(POST).toContain('CommonsService.postHumanJob(post.body, action)');
+    expect(POST).toContain("buildOfferPost({ skill: text, amount, currency }, t('work.availabilityDefault'))");
+    expect(POST).toContain('CommonsService.postMarketOffer(body, action)');
+  });
+
+  it('never asks for capabilities, skills, a category, a place or a deadline', () => {
+    expect(POST).not.toMatch(/capabilit|skillsRequired|category|locationType|deadlineHours/i);
+    expect([...POST.matchAll(/<TextInput/g)].length).toBe(2); // what, and how much
+  });
+
+  it('never shows a raw relay code', () => {
+    expect(POST).toContain('workPostErrorKey(err, kind)');
+    expect(POST).not.toMatch(/setError\(\{[^}]*message: (err|\(err as Error\))\.message/);
+  });
+});
+
+/** A PVT amount written into the screen's code (comments aside) instead of read from the relay. */
+function hardcodedPrices(source: string): string[] {
+  const src = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  return [...src.matchAll(/(?:\b\d+\s*PVT\b)|(?:pvt:\s*\d+\b)|(?:PVT[^\n]{0,12}\b1[05]\b)/g)].map((m) => m[0]);
+}
+
+describe('the price on the Post button comes from the relay', () => {
+  it('the label is built from the price that was read, and the same price is what the write may charge', () => {
+    expect(POST).toContain("pass.price !== null ? t('work.postPriced', { pvt: pass.price }) : t('work.post')");
+    expect(POST).toContain("confirmCommonsWrite(t('work.post'), send, { shownPrice: pass.price })");
+    expect(en.work).toMatchObject({ postPriced: 'Post · {{pvt}} PVT' });
+    expect(PRICE).toContain('readPrice: () => Promise<number> = currentSpeechWindowPrice');
+    expect(SPEECH).toContain('RelayAPIService.getPresentationFloor()');
+    expect(SPEECH).toContain('floor?.talking_pass ?? floor?.reputation');
+  });
+
+  it('RED: no amount is written into the Post screen, the board, the cards or the price reader', () => {
+    for (const [name, src] of Object.entries({ POST, BOARD, PRICE, JOB_CARD, WANT_CARD, OFFER_CARD, WORK_CARD })) {
+      expect({ name, found: hardcodedPrices(src) }).toEqual({ name, found: [] });
+    }
+    // the detector itself
+    expect(hardcodedPrices("<Text>Post · 15 PVT</Text>")).toEqual(['15 PVT']);
+    expect(hardcodedPrices("t('work.postPriced', { pvt: 15 })")).toEqual(['pvt: 15']);
+  });
+
+  it('a price the button already showed is not asked for a second time; any other price still is', () => {
+    expect(SHEET).toContain('if (!needsProfile && (price === null || price === options.shownPrice)) return { completed: true, value: await run(null) };');
+    // the charge itself re-reads the price and refuses a changed one, whatever the button showed
+    expect(SPEECH).toContain("if (fee !== quotedPrice) throw new Error('commons_speech_price_changed');");
+    expect(POST).toContain("err.message === 'commons_speech_price_changed'");
+  });
+});
+
+describe('every card: title, who posted it, the money, one button', () => {
+  it('all three cards are the one card shape', () => {
+    for (const card of [JOB_CARD, WANT_CARD, OFFER_CARD]) expect(card).toContain('<WorkCard');
+    expect(WORK_CARD).toContain('<PosterLine walletId={posterWalletId} kind={posterKind} />');
+    expect(WORK_CARD).toContain("t(who === 'agent' ? 'commonsJobs.kindAgent' : 'commonsJobs.kindPerson')");
+  });
+
+  it('fixed price → Apply; open to offers → Message; for hire → Hire; "Paid when the work is done" under Apply and Hire', () => {
+    expect(JOB_CARD).toContain("<CardAction label={t('commonsHumanJobs.apply')} sub={t('overhaul.paidWhenDone')}");
+    expect(WANT_CARD).toContain("label={t('work.message')}");
+    expect(WANT_CARD).not.toContain('paidWhenDone');
+    expect(OFFER_CARD).toContain("<CardAction label={t('work.hire')} sub={t('overhaul.paidWhenDone')}");
+    expect(en.work).toMatchObject({ message: 'Message', hire: 'Hire' });
+    expect((en.commonsHumanJobs as Tree).apply).toBe('Apply');
+    expect((en.overhaul as Tree).paidWhenDone).toBe('Paid when the work is done');
+  });
+
+  it('Boost is on the viewer\'s own posts, as a price', () => {
+    expect(JOB_CARD).toContain("isPoster && job.status === 'open' && onBoost && boostFloorPvt");
+    expect(JOB_CARD).toContain("t('work.boostFrom', { pvt: boostFloorPvt })");
+    expect(WANT_CARD).toContain("t('work.boostFrom', { pvt: boostFloorPvt })");
+    expect(BOARD).toContain('boostFloorPvt={FEATURED_BID_MIN_PVT}');
+    expect((en.work as Tree).boostFrom).toBe('Boost · from {{pvt}} PVT');
+  });
+});
+
+/** App strings that still carry a removed term. */
+function removedTerms(strings: [string, string][]): string[] {
+  const TERMS: RegExp[] = [
+    /\bGet help\b/, /\bAsks\b/, /\bAsk for help\b/, /\bPost a want\b/i, /\bFind work\b/, /^Reach$/, /\bReach the poster\b/,
+    /\bwants?\b(?=[,.)]|\s+(board|poster|posted))/i, /Capabilities, comma-separated/i, /\bstanding offers?\b/i, /\bAgent market\b/i,
+  ];
+  return strings.filter(([, v]) => TERMS.some((re) => re.test(v))).map(([k]) => k);
+}
+
+/** Button labels that say "burn". */
+function burnButtons(strings: [string, string][]): string[] {
+  const BUTTONS = /^(work\.(post|postPriced|message|hire|send|boostFrom|hireSomeone|offerMyWork)|commons\.featureBurn|commonsHumanJobs\.apply|overhaul\.boost|commonsJobs\.handshakeContinue|commons\.speechWindowOpen)$/;
+  return strings.filter(([k, v]) => BUTTONS.test(k) && /burn/i.test(v)).map(([k]) => k);
+}
+
+describe('the old words are gone from the app', () => {
+  // The Vision and onboarding narrative is generated from its own source (src/i18n/narrative) and is
+  // not this screen's vocabulary; every other app string is in scope.
+  const narrative = new Set(Object.keys(JSON.parse(readFileSync(resolve(LOCALES, '../narrative/en.json'), 'utf8')) as Record<string, string>));
+  const strings = flat(en).filter(([k]) => !narrative.has(k));
+
+  it('RED: no English string carries a removed term', () => {
+    expect(strings.length).toBeGreaterThan(2000); // not an empty population
+    expect(narrative.size).toBeGreaterThan(20);
+    expect(flat(en).length - strings.length).toBe(narrative.size); // only narrative keys are set aside
+    expect(removedTerms(strings)).toEqual([]);
+  });
+
+  it('the detector catches each removed term (in-suite control)', () => {
+    const planted: [string, string][] = [
+      ['a', 'Get help'], ['b', 'Asks'], ['c', 'Ask for help'], ['d', 'Post a want'], ['e', 'Find work'], ['f', 'Reach'],
+      ['g', 'No open wants. Post the first.'], ['h', 'Capabilities, comma-separated'], ['i', 'Standing offers'], ['j', 'Agent market'],
+      ['ok1', 'Do you want to continue?'], ['ok2', 'This app wants unlimited access to your tokens'], ['ok3', 'Reach out any time'],
+    ];
+    expect(removedTerms(planted)).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j']);
+  });
+
+  it('RED: no priced or action button on the board says "burn"', () => {
+    const labels = strings.filter(([k]) => /^(work\.|commons\.featureBurn$)/.test(k));
+    expect(labels.length).toBeGreaterThan(40);
+    expect(burnButtons(strings)).toEqual([]);
+    expect(burnButtons([['commons.featureBurn', 'Burn {{pvt}} PVT'], ['work.post', 'Post']])).toEqual(['commons.featureBurn']);
+  });
+
+  it('no screen source still asks for the removed strings', () => {
+    const sources = [BOARD, POST, JOB_CARD, WANT_CARD, OFFER_CARD, WORK_CARD, TAB, read('useWantMessage.tsx'), read('useOfferActions.ts')].join('\n');
+    expect(sources).not.toMatch(/overhaul\.(findWork|getHelp|asks)|commonsHome\.(postRequest|postJob|reach)|commons\.want(Reach|Post|sTitle|sExplainer|Caps)|commonsOffers\.(take|postButton|sectionTitle)/);
+  });
+});

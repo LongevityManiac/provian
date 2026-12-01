@@ -7,7 +7,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 
 const SRC = resolve(__dirname, '../..');
-const WANTS = readFileSync(resolve(__dirname, 'CommonsWants.tsx'), 'utf8');
+const BOARD = readFileSync(resolve(__dirname, 'CommonsWorkBoard.tsx'), 'utf8');
 const MANAGE = readFileSync(resolve(__dirname, 'CommonsHumanJobManage.tsx'), 'utf8');
 const SHEET = readFileSync(resolve(SRC, 'components/commons/FeaturedBidSheet.tsx'), 'utf8');
 
@@ -20,9 +20,11 @@ function walk(dir: string): string[] {
 }
 
 describe('featured bids take the person\'s amount ', () => {
-  it('both bidding screens open the shared amount sheet and burn the entered amount', () => {
-    expect(WANTS).toContain('<FeaturedBidSheet');
-    expect(WANTS).toContain('spendBurn(amountPvt, (burnId, action) => CommonsService.featureWant(w.want_id, burnId, action))');
+  it('both bidding screens open the shared amount sheet and spend the entered amount', () => {
+    expect(BOARD).toContain('<FeaturedBidSheet');
+    expect(BOARD).toContain("spendBurn(amountPvt, (burnId, action) => (target.kind === 'job'");
+    expect(BOARD).toContain('CommonsService.featureHumanJob(target.id, burnId, action)');
+    expect(BOARD).toContain('CommonsService.featureWant(target.id, burnId, action)');
     expect(MANAGE).toContain('<FeaturedBidSheet');
     expect(MANAGE).toContain('spendBurn(amountPvt, (burnId, action) => CommonsService.featureHumanJob(jobId, burnId, action))');
   });
@@ -50,13 +52,18 @@ describe('featured bids take the person\'s amount ', () => {
     for (const f of files) {
       const s = readFileSync(f, 'utf8');
       if (/FEATURED_FLOOR_PVT/.test(s)) offenders.push(f);
-      for (const m of s.matchAll(/spendBurn\(([^,]+),\s*\(burnId(?:,\s*action)?\)\s*=>\s*CommonsService\.feature/g)) {
+      for (const m of s.matchAll(/spendBurn\(([^,]+),\s*\(burnId(?:,\s*action)?\)\s*=>\s*(?:\([^?]*\?\s*)?CommonsService\.feature/g)) {
         if (m[1].trim() !== 'amountPvt') offenders.push(`${f}: spendBurn(${m[1]}`);
       }
     }
     expect(offenders).toEqual([]);
     // the detector itself: a fixed-amount bid is caught.
     const planted = "spendBurn('15', (burnId) => CommonsService.featureWant(id, burnId))";
-    expect([...planted.matchAll(/spendBurn\(([^,]+),\s*\(burnId(?:,\s*action)?\)\s*=>\s*CommonsService\.feature/g)].map((m) => m[1])).toEqual(["'15'"]);
+    const DETECT = /spendBurn\(([^,]+),\s*\(burnId(?:,\s*action)?\)\s*=>\s*(?:\([^?]*\?\s*)?CommonsService\.feature/g;
+    expect([...planted.matchAll(DETECT)].map((m) => m[1])).toEqual(["'15'"]);
+    // the board's two-way form (a job or a want) is in the detector's population too
+    const twoWay = "spendBurn('15', (burnId, action) => (target.kind === 'job'\n        ? CommonsService.featureHumanJob(target.id, burnId, action)";
+    expect([...twoWay.matchAll(DETECT)].map((m) => m[1])).toEqual(["'15'"]);
+    expect([...BOARD.matchAll(DETECT)].map((m) => m[1].trim())).toEqual(['amountPvt']);
   });
 });

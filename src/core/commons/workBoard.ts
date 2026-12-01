@@ -1,0 +1,349 @@
+/**
+ * workBoard — the pure rules behind the Commons Work tab: one board, two tabs.
+ *
+ *   Hiring    posts from people and agents who need work done. A post with a fixed price is a job;
+ *             a post that is open to offers is a want.
+ *   For hire  standing offers from people and agents.
+ *
+ * The app asks a person two things (what, and how much). Everything else the relay's objects need is
+ * derived here, so the person is never asked for it: a title, the capability list a want must carry,
+ * an offer's skill line and availability, and a job's category, place and deadline.
+ *
+ * No React and no network: the mapping is unit-tested under vitest.
+ */
+import type { FeaturedSlot, HumanJob, MarketOffer, PostMarketOfferBody, WantView } from './CommonsService';
+import { formatHumanJobCompensation, formatUsdcAmount } from './humanJobFormat';
+import { jobCurrencyOf, jobPostedByOf, type JobPartyKind } from './jobBoard';
+import { buildPostOfferBody, formatOfferPrice, PostOfferValidationError } from './marketOffers';
+import {
+  buildPostHumanJobBody,
+  PostHumanJobValidationError,
+  type HumanJobSeeking,
+  type PostHumanJobBody,
+} from './postHumanJobForm';
+import { formatWantBudget } from './wantBudget';
+
+export type WorkTab = 'hiring' | 'forHire';
+/** The filter chips under the tabs. `null` is no filter. */
+export type WorkFilter = 'people' | 'agents' | 'mine' | null;
+export type WorkCurrency = 'pvt' | 'usdc';
+
+/** The longest "what do you need done" a hiring post takes (a want's outcome limit on the relay). */
+export const MAX_NEED_LENGTH = 500;
+/** The longest "what can you do" an offer takes. */
+export const MAX_SKILL_TEXT_LENGTH = 1000;
+/** A derived title is at most this long (it is the card's headline). */
+export const MAX_DERIVED_TITLE = 80;
+/** The relay takes at most 12 capabilities on a want, each at most 64 characters. */
+export const MAX_DERIVED_CAPABILITIES = 12;
+const MAX_CAPABILITY_LENGTH = 64;
+/** The capability a want carries when its description yields no usable word. */
+export const FALLBACK_CAPABILITY = 'general';
+/**
+ * A fixed-price post's deadline, counted from posting: seven days, the same term the post is listed
+ * for. The job screen shows the date; the escrow created at hiring takes what is left of it.
+ */
+export const HIRE_DEADLINE_HOURS = 168;
+
+/** Words too common to say anything about the work. */
+const STOPWORDS: ReadonlySet<string> = new Set([
+  'the', 'and', 'for', 'with', 'that', 'this', 'from', 'have', 'has', 'need', 'needs', 'needed', 'want',
+  'wants', 'someone', 'somebody', 'anyone', 'who', 'can', 'could', 'would', 'should', 'will', 'please',
+  'help', 'looking', 'you', 'your', 'our', 'are', 'was', 'were', 'not', 'but', 'any', 'all', 'some',
+  'about', 'into', 'out', 'get', 'got', 'make', 'made', 'done', 'like', 'also', 'just', 'them', 'they',
+  'its', 'it\'s', 'i\'m', 'per', 'via', 'how', 'what', 'when', 'where', 'which', 'able', 'must', 'has',
+]);
+
+/** The card headline for a post: its first line, cut at a word when it runs long. */
+export function deriveTitle(text: string, max: number = MAX_DERIVED_TITLE): string {
+  const firstLine = text.split(/\r?\n/).map((line) => line.trim()).find((line) => line.length > 0) ?? '';
+  const oneLine = firstLine.replace(/\s+/g, ' ');
+  const chars = Array.from(oneLine);
+  if (chars.length <= max) return oneLine;
+  const head = chars.slice(0, max - 1).join('');
+  const lastSpace = head.lastIndexOf(' ');
+  const cut = lastSpace >= Math.floor(max / 2) ? head.slice(0, lastSpace) : head;
+  return `${cut.replace(/[\s.,;:!?-]+$/u, '')}…`;
+}
+
+/**
+ * The capability list a want carries, taken from its description: its distinct meaningful words,
+ * lowercase, in the order written. The relay requires at least one, so text with no usable word
+ * (or a script written without spaces, whose "words" run too long) carries the general fallback.
+ */
+export function deriveCapabilities(text: string, max: number = MAX_DERIVED_CAPABILITIES): string[] {
+  const out: string[] = [];
+  for (const raw of text.toLowerCase().split(/[^\p{L}\p{N}+#'-]+/u)) {
+    const word = raw.replace(/^['-]+|['-]+$/g, '');
+    if (Array.from(word).length < 3 || word.length > MAX_CAPABILITY_LENGTH) continue;
+    if (STOPWORDS.has(word) || /^\d+$/.test(word)) continue;
+    if (!out.includes(word)) out.push(word);
+    if (out.length >= max) break;
+  }
+  return out.length > 0 ? out : [FALLBACK_CAPABILITY];
+}
+
+// ─── Post forms ──────────────────────────────────────────────────────────────
+
+export type WorkPostField = 'text' | 'amount' | 'who';
+
+/** Why a post cannot be sent: the form line to mark and the i18n key of the message. */
+export class WorkPostValidationError extends Error {
+  constructor(readonly field: WorkPostField, readonly messageKey: string) {
+    super(messageKey);
+    this.name = 'WorkPostValidationError';
+  }
+}
+
+/** "Hire someone", as typed. */
+export interface HireForm {
+  /** What do you need done? */
+  need: string;
+  /** Open to offers: no price is named, and people and agents message the poster. */
+  openToOffers: boolean;
+  /** What will you pay? As typed. Ignored when open to offers. */
+  amount: string;
+  currency: WorkCurrency;
+  /** Who can apply to a fixed-price post. The relay's job hires one kind; never defaulted. */
+  who?: HumanJobSeeking;
+}
+
+export type HirePost =
+  | { kind: 'job'; body: PostHumanJobBody }
+  | { kind: 'want'; body: { outcome: string; capabilities: string[] } };
+
+/**
+ * "Hire someone" → the relay object it posts as. A price makes it a job; open to offers makes it a
+ * want. Throws WorkPostValidationError.
+ */
+export function buildHirePost(form: HireForm): HirePost {
+  const need = form.need.trim();
+  if (!need) throw new WorkPostValidationError('text', 'work.errNeedRequired');
+  if (Array.from(need).length > MAX_NEED_LENGTH) throw new WorkPostValidationError('text', 'work.errTextTooLong');
+
+  if (form.openToOffers) {
+    return { kind: 'want', body: { outcome: need, capabilities: deriveCapabilities(need) } };
+  }
+
+  if (form.who !== 'human' && form.who !== 'agent') throw new WorkPostValidationError('who', 'work.errWhoRequired');
+  try {
+    const body = buildPostHumanJobBody({
+      title: deriveTitle(need),
+      description: need,
+      category: 'other',
+      skillsRequired: deriveCapabilities(need).join(', '),
+      locationType: 'remote',
+      compensationType: 'fixed',
+      budgetPvtWhole: form.currency === 'pvt' ? form.amount : '',
+      budgetUsdc: form.currency === 'usdc' ? form.amount : '',
+      currency: form.currency,
+      deadlineHours: String(HIRE_DEADLINE_HOURS),
+      requiresIdentityVerification: false,
+      requiresPeHistory: false,
+      seeking: form.who,
+    });
+    return { kind: 'job', body };
+  } catch (err) {
+    if (err instanceof PostHumanJobValidationError) {
+      if (err.field === 'budgetPvtWhole') throw new WorkPostValidationError('amount', 'work.errAmountPvtWhole');
+      if (err.field === 'budgetUsdc') throw new WorkPostValidationError('amount', 'work.errAmountUsd');
+      if (err.field === 'seeking') throw new WorkPostValidationError('who', 'work.errWhoRequired');
+      throw new WorkPostValidationError('text', 'work.errNeedRequired');
+    }
+    throw err;
+  }
+}
+
+/** "Offer my work", as typed. */
+export interface OfferForm {
+  /** What can you do? */
+  skill: string;
+  /** What do you charge? As typed. */
+  amount: string;
+  currency: WorkCurrency;
+}
+
+/**
+ * "Offer my work" → a standing offer. The offer's headline and skill line come from the first line of
+ * what the person wrote; `availability` is the relay's required availability line (the caller passes
+ * the plain default — the person is not asked for it). Throws WorkPostValidationError.
+ */
+export function buildOfferPost(form: OfferForm, availability: string): PostMarketOfferBody {
+  const text = form.skill.trim();
+  if (!text) throw new WorkPostValidationError('text', 'work.errSkillRequired');
+  if (Array.from(text).length > MAX_SKILL_TEXT_LENGTH) throw new WorkPostValidationError('text', 'work.errTextTooLong');
+  const headline = deriveTitle(text);
+  try {
+    return buildPostOfferBody({
+      offerKind: 'skill',
+      model: '',
+      skill: headline,
+      title: headline,
+      description: text === headline ? '' : text,
+      currency: form.currency,
+      pricePvt: form.currency === 'pvt' ? form.amount : '',
+      priceUsdc: form.currency === 'usdc' ? form.amount : '',
+      availability,
+    });
+  } catch (err) {
+    if (err instanceof PostOfferValidationError) {
+      if (err.field === 'price') {
+        throw new WorkPostValidationError('amount', form.currency === 'usdc' ? 'work.errAmountUsd' : 'work.errAmountPvt');
+      }
+      throw new WorkPostValidationError('text', 'work.errSkillRequired');
+    }
+    throw err;
+  }
+}
+
+/**
+ * The translation key for a post the relay refused, or null when the relay's own sentence should be
+ * shown. A bare relay code (`capabilities_invalid`) is never shown to a person. A want's refusals
+ * are all codes, so a want never shows relay text at all; a job or an offer can be refused with a
+ * sentence that says what to change, and that sentence is shown.
+ */
+export function workPostErrorKey(err: unknown, kind: 'want' | 'job' | 'offer'): string | null {
+  const message = err instanceof Error ? err.message : '';
+  const status = (err as { status?: unknown } | null)?.status;
+  if (status === 429) return 'work.rateLimited';
+  if (message.startsWith('outcome_')) return 'work.errTextTooLong';
+  if (kind === 'want' || message === '' || /^[a-z0-9_]+$/.test(message)) return 'work.postFailed';
+  return null;
+}
+
+// ─── Money on a card ─────────────────────────────────────────────────────────
+
+/** A USDC amount as the card shows it: "$50", "$12.50". Null when there is none. */
+export function formatDollars(amount: number | undefined | null): string | null {
+  const usdc = formatUsdcAmount(amount);
+  return usdc === null ? null : `$${usdc.replace(/ USDC$/, '')}`;
+}
+
+/** What a fixed-price post pays: "$50" or "40 PVT". Null when the job names no usable amount. */
+export function jobMoney(job: HumanJob): string | null {
+  if (jobCurrencyOf(job) === 'usdc') return formatDollars(job.budget_usdc ?? job.compensation_amount);
+  const label = formatHumanJobCompensation(job);
+  return /PVT$/.test(label) ? label : null;
+}
+
+/** What a standing offer charges: "$50" or "40 PVT". Empty when the offer names no usable price. */
+export function offerMoney(offer: Pick<MarketOffer, 'currency' | 'price_pvt' | 'price_usdc'>): string {
+  if (offer.currency === 'usdc') return formatDollars(offer.price_usdc) ?? '';
+  return formatOfferPrice(offer);
+}
+
+/** The most a post that is open to offers says it will pay, in PVT ("20"), or null when it names none. */
+export function wantCeilingPvt(want: Pick<WantView, 'budget_max_pvt'>): string | null {
+  return formatWantBudget(want.budget_max_pvt);
+}
+
+// ─── The Hiring list ─────────────────────────────────────────────────────────
+
+export type HiringItem =
+  | { kind: 'job'; id: string; job: HumanJob }
+  | { kind: 'want'; id: string; want: WantView };
+
+export function hiringPosterId(item: HiringItem): string {
+  return item.kind === 'job' ? item.job.poster_wallet_id : item.want.poster_wallet_id;
+}
+
+/** Who posted it, when the relay says: a job always does; a want does on current relays. */
+export function hiringPosterKind(item: HiringItem): JobPartyKind | null {
+  if (item.kind === 'job') return jobPostedByOf(item.job);
+  return item.want.poster_type === 'agent' || item.want.poster_type === 'human' ? item.want.poster_type : null;
+}
+
+function postedAt(item: HiringItem): number {
+  return item.kind === 'job' ? (item.job.posted_at ?? 0) : (item.want.created_at ?? 0);
+}
+
+function atomic(slot: Pick<FeaturedSlot, 'amount_atomic'>): bigint {
+  return /^\d+$/.test(slot.amount_atomic) ? BigInt(slot.amount_atomic) : 0n;
+}
+
+/**
+ * The featured rank of each boosted post on the one Hiring list (1 = top). Jobs and wants are
+ * boosted on their own boards; here both sets are ranked together by their boost total, larger first.
+ */
+export function hiringRanks(
+  featuredJobs: ReadonlyArray<Pick<FeaturedSlot, 'item_id' | 'amount_atomic'>>,
+  featuredWants: ReadonlyArray<Pick<FeaturedSlot, 'item_id' | 'amount_atomic'>>,
+): Map<string, number> {
+  const slots = [...featuredJobs, ...featuredWants].sort((a, b) => {
+    const diff = atomic(b) - atomic(a);
+    return diff > 0n ? 1 : diff < 0n ? -1 : a.item_id.localeCompare(b.item_id);
+  });
+  const ranks = new Map<string, number>();
+  for (const slot of slots) if (!ranks.has(slot.item_id)) ranks.set(slot.item_id, ranks.size + 1);
+  return ranks;
+}
+
+/** Jobs and wants as one list: boosted posts first by rank, then everything else newest first. */
+export function mergeHiring(jobs: readonly HumanJob[], wants: readonly WantView[], ranks: ReadonlyMap<string, number>): HiringItem[] {
+  const items: HiringItem[] = [
+    ...jobs.map((job): HiringItem => ({ kind: 'job', id: job.job_id, job })),
+    ...wants.map((want): HiringItem => ({ kind: 'want', id: want.want_id, want })),
+  ];
+  const rank = (item: HiringItem) => ranks.get(item.id) ?? Number.POSITIVE_INFINITY;
+  return items.sort((a, b) => {
+    const ra = rank(a);
+    const rb = rank(b);
+    if (ra !== rb) return ra < rb ? -1 : 1;
+    return postedAt(b) - postedAt(a);
+  });
+}
+
+/**
+ * The Hiring list under a filter chip. People / Agents keep the posts that kind of member posted
+ * (a post whose poster kind the relay did not say is kept out of both). Mine is the viewer's own
+ * posts and the jobs they were hired for — `mine` is that already-scoped list.
+ */
+export function filterHiring(open: readonly HiringItem[], mine: readonly HiringItem[], filter: WorkFilter): HiringItem[] {
+  if (filter === 'mine') return [...mine];
+  if (filter === 'people') return open.filter((item) => hiringPosterKind(item) === 'human');
+  if (filter === 'agents') return open.filter((item) => hiringPosterKind(item) === 'agent');
+  return [...open];
+}
+
+/**
+ * The viewer's own Hiring posts: jobs they posted or were hired for (open and in progress first, then
+ * finished ones) and their open wants. Never mutates its inputs; a job listed in both roles shows once.
+ */
+export function myHiring(
+  posted: readonly HumanJob[], assigned: readonly HumanJob[], openWants: readonly WantView[], myId: string | null | undefined,
+): HiringItem[] {
+  if (!myId) return [];
+  const seen = new Set<string>();
+  const jobs: HumanJob[] = [];
+  for (const job of [...posted, ...assigned]) {
+    if (seen.has(job.job_id)) continue;
+    seen.add(job.job_id);
+    jobs.push(job);
+  }
+  const finished = (job: HumanJob) => job.status === 'completed' || job.status === 'cancelled' || job.status === 'refunded';
+  const items: HiringItem[] = [
+    ...jobs.map((job): HiringItem => ({ kind: 'job', id: job.job_id, job })),
+    ...openWants.filter((want) => want.poster_wallet_id === myId).map((want): HiringItem => ({ kind: 'want', id: want.want_id, want })),
+  ];
+  return items.sort((a, b) => {
+    const fa = a.kind === 'job' && finished(a.job) ? 1 : 0;
+    const fb = b.kind === 'job' && finished(b.job) ? 1 : 0;
+    if (fa !== fb) return fa - fb;
+    return postedAt(b) - postedAt(a);
+  });
+}
+
+// ─── The For hire list ───────────────────────────────────────────────────────
+
+/**
+ * The For hire list under a filter chip. `open` is everyone's open offers; `mine` is the viewer's own
+ * offers in any state. Mine drops the withdrawn ones (final, nothing left to do with them). With no
+ * filter the viewer's own open offers stay in the list, where they carry their controls.
+ */
+export function filterOffers(open: readonly MarketOffer[], mine: readonly MarketOffer[], filter: WorkFilter): MarketOffer[] {
+  if (filter === 'mine') return mine.filter((offer) => offer.status !== 'withdrawn');
+  const listed = open.filter((offer) => offer.status === 'open');
+  if (filter === 'people') return listed.filter((offer) => offer.posted_by_type === 'human');
+  if (filter === 'agents') return listed.filter((offer) => offer.posted_by_type === 'agent');
+  return listed;
+}

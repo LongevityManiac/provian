@@ -161,9 +161,9 @@ const ACTION_TYPE_MAP: Record<string, ActionTypeDisplay> = {
     commons_challenge_resolved: { icon: 'checkmark-done', emoji: '\u2705', label: 'Challenge Resolved', color: COLORS.textSecondary },
     commons_thread_message: { icon: 'chatbubble-ellipses', emoji: '\uD83D\uDCAC', label: 'Thread Message', color: COLORS.secondary },
     commons_featured_placement: { icon: 'star', emoji: '\u2B50', label: 'Featured Placement', color: COLORS.warning },
-    want_posted: { icon: 'megaphone', emoji: '\uD83D\uDCE3', label: 'Want Posted', color: COLORS.primary },
-    want_fulfilled: { icon: 'checkmark-circle', emoji: '\u2705', label: 'Want Fulfilled', color: COLORS.success },
-    want_cancelled: { icon: 'close-circle', emoji: '\u274C', label: 'Want Cancelled', color: COLORS.textTertiary },
+    want_posted: { icon: 'megaphone', emoji: '\uD83D\uDCE3', label: 'Request Posted', color: COLORS.primary },
+    want_fulfilled: { icon: 'checkmark-circle', emoji: '\u2705', label: 'Request Filled', color: COLORS.success },
+    want_cancelled: { icon: 'close-circle', emoji: '\u274C', label: 'Request Cancelled', color: COLORS.textTertiary },
     commons_vouch_given: { icon: 'thumbs-up', emoji: '\uD83D\uDC4D', label: 'Vouch Given', color: COLORS.success },
 
     // x402

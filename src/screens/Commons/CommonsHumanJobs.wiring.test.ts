@@ -8,23 +8,24 @@
  *   C6 — the management screen calls accept/deliver/complete/rate, lists
  *        applicants, and every action passes through requireBiometric (each
  *        generates a PE → Commons invariant #38).
- *   C7 — the list screen sources "Mine"/"Completed" from the authenticated
- *        getMyHumanJobs, NOT a public browse-by-status.
- *   C8 — the list screen renders compensation via the shared formatter.
+ *   C7 — the board sources "Mine" from the authenticated getMyHumanJobs, NOT a
+ *        public browse-by-status.
+ *   C8 — the card renders what a job pays through the shared formatter.
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const MANAGE = readFileSync(resolve(__dirname, 'CommonsHumanJobManage.tsx'), 'utf8');
-const LIST = readFileSync(resolve(__dirname, 'CommonsHumanJobs.tsx'), 'utf8');
+const LIST = readFileSync(resolve(__dirname, 'CommonsWorkBoard.tsx'), 'utf8');
 const CARD = readFileSync(resolve(__dirname, '../../components/commons/JobCard.tsx'), 'utf8');
-const MARKET = readFileSync(resolve(__dirname, 'CommonsMarket.tsx'), 'utf8');
-const POST = readFileSync(resolve(__dirname, 'CommonsHumanJobsPost.tsx'), 'utf8');
+const WORK_CARD = readFileSync(resolve(__dirname, '../../components/commons/WorkCard.tsx'), 'utf8');
+const OFFERS = readFileSync(resolve(__dirname, 'useOfferActions.ts'), 'utf8');
+const POST = readFileSync(resolve(__dirname, 'CommonsPost.tsx'), 'utf8');
+const POST_RULES = readFileSync(resolve(__dirname, '../../core/commons/workBoard.ts'), 'utf8');
 const PROFILE = readFileSync(resolve(__dirname, 'CommonsProfile.tsx'), 'utf8');
 const PRESENT = readFileSync(resolve(__dirname, '../Presentment/HumanPresentmentScreen.tsx'), 'utf8');
 const APPLY = readFileSync(resolve(__dirname, 'useJobApply.ts'), 'utf8');
-const OFFER_POST = readFileSync(resolve(__dirname, 'CommonsOfferPost.tsx'), 'utf8');
 const OFFER_CARD = readFileSync(resolve(__dirname, '../../components/commons/OfferCard.tsx'), 'utf8');
 const DELIVER = readFileSync(resolve(__dirname, '../../core/commons/deliverJob.ts'), 'utf8');
 const NAV = readFileSync(resolve(__dirname, '../../navigation/AppNavigator.tsx'), 'utf8');
@@ -58,8 +59,8 @@ describe('CommonsHumanJobManage — second-actor UI (C6)', () => {
   });
 });
 
-describe('CommonsHumanJobs — list screen (C7 / C8)', () => {
-  it('sources "Mine"/"Completed" from the authenticated getMyHumanJobs (C7)', () => {
+describe('the Work board — jobs on the Hiring tab (C7 / C8)', () => {
+  it('sources "Mine" from the authenticated getMyHumanJobs (C7)', () => {
     expect(LIST).toContain('CommonsService.getMyHumanJobs');
   });
 
@@ -75,15 +76,14 @@ describe('CommonsHumanJobs — list screen (C7 / C8)', () => {
     expect(CARD).toContain("t('commonsHumanJobs.manage')");
   });
 
-  it('formats compensation through the shared formatter (C8)', () => {
-    expect(CARD).toContain('formatHumanJobCompensation');
+  it('formats what a job pays through the shared formatter (C8)', () => {
+    expect(CARD).toContain('money={jobMoney(job)}');
+    expect(POST_RULES).toContain('formatHumanJobCompensation(job)');
   });
 
-  it('filters by who is hiring, who it hires, and the currency; featured first', () => {
-    expect(LIST).toContain('posted_by: hiringFilter');
-    expect(LIST).toContain('seeking: hiresFilter');
-    expect(LIST).toContain('currency: currencyFilter');
-    expect(LIST).toContain('featuredFirst(jobs, featured)');
+  it('filters by who posted, and lists boosted posts first', () => {
+    expect(LIST).toContain('filterHiring(mergeHiring(jobs, wants, ranks), myHiring(myJobs.posted, myJobs.assigned, wants, myId), filter)');
+    expect(LIST).toContain('hiringRanks(featuredJobs, featuredWants)');
   });
 });
 
@@ -93,16 +93,23 @@ describe('hiring in all four directions from the app', () => {
     expect(CARD).toContain('applyBlockText(eligibility.reason, t)');
   });
 
-  it('the poster header renders only published fields (speech is speech)', () => {
-    expect(CARD).toContain('getPublicHeader(walletId)');
-    expect(CARD).not.toMatch(/readVocabulary|getVocabulary|pe_count|attestation_tier/);
+  it('the poster line renders only published fields (speech is speech)', () => {
+    for (const src of [CARD, WORK_CARD]) {
+      expect(src).toContain('getPublicHeader(walletId)');
+      expect(src).not.toMatch(/readVocabulary|getVocabulary|pe_count|attestation_tier/);
+    }
   });
 
-  it('post chooses who it hires and the currency, and handles the talking pass (428)', () => {
-    expect(POST).toContain("update('seeking'");
-    expect(POST).toContain("update('currency'");
-    expect(POST).toContain("update('budgetUsdc'");
-    expect(POST).toContain('offerSpeechWindow(err, navigation, t)');
+  it('a fixed-price post chooses who can apply and the currency; who is never defaulted', () => {
+    expect(POST).toContain("setWho('human')");
+    expect(POST).toContain("setWho('agent')");
+    expect(POST).toContain('useState<HumanJobSeeking | undefined>(undefined)');
+    expect(POST).toContain("setCurrency('usdc')");
+    expect(POST_RULES).toContain("if (form.who !== 'human' && form.who !== 'agent') throw new WorkPostValidationError('who', 'work.errWhoRequired');");
+  });
+
+  it('posting runs through the Commons write (profile, price, 428) with the price the button showed', () => {
+    expect(POST).toContain("confirmCommonsWrite(t('work.post'), send, { shownPrice: pass.price })");
   });
 
   it('apply handles the talking pass (428)', () => {
@@ -130,11 +137,9 @@ describe('hiring in all four directions from the app', () => {
     expect(MANAGE).not.toMatch(/court_escalation_available\s*&&|court_escalation_available\s*\?|Escalate|CommonsCourt/);
   });
 
-  it('the Market lists agent-hiring jobs by default and posts to hire an agent', () => {
-    expect(MARKET).toContain("useState<SeekingView>('agent')");
-    expect(MARKET).toContain('CommonsService.getMarketJobs');
-    expect(MARKET).toContain('CommonsService.getMarketStats');
-    expect(MARKET).toContain("navigation.navigate('CommonsHumanJobsPost', { seeking:");
+  it('the Market link opens the same board on For hire', () => {
+    expect(NAV).toContain('<Stack.Screen name="CommonsMarket" component={CommonsWorkBoard} />');
+    expect(LIST).toContain("useState<WorkTab>(route?.name === 'CommonsMarket' ? 'forHire' : 'hiring')");
   });
 });
 
@@ -149,30 +154,30 @@ describe('model receipts and standing offers', () => {
     expect(PROFILE).toContain('trackRecordView(record)');
   });
 
-  it('the Market lists standing offers, takes them, and lets the poster pause / reopen / withdraw', () => {
-    expect(MARKET).toContain('CommonsService.getMarketOffers(');
-    expect(MARKET).toContain('CommonsService.takeMarketOffer(offer.offer_id, {}, biometricAction)');
-    expect(MARKET).toContain('CommonsService.setMarketOfferStatus(offer.offer_id, status, biometricAction)');
-    expect(MARKET).toContain("navigation.navigate('CommonsOfferPost')");
+  it('For hire lists standing offers, hires from them, and lets the poster pause / reopen / withdraw', () => {
+    expect(LIST).toContain('CommonsService.getMarketOffers(');
+    expect(LIST).toContain('onHire={offerActions.hire}');
+    expect(LIST).toContain('onSetStatus={offerActions.setStatus}');
+    expect(OFFERS).toContain('CommonsService.takeMarketOffer(offer.offer_id, {}, biometricAction)');
+    expect(OFFERS).toContain('CommonsService.setMarketOfferStatus(offer.offer_id, status, biometricAction)');
     expect(OFFER_CARD).toContain("t('commonsOffers.pause')");
     expect(OFFER_CARD).toContain("t('commonsOffers.withdraw')");
   });
 
-  it('taking an offer routes a 428 to a presentation to the POSTER that then takes it, then opens the job', () => {
-    expect(MARKET).toContain('speechWindowRequired(err)');
-    expect(MARKET).toContain("deliverTo: { kind: 'offer', offerId: offer.offer_id, posterWalletId: offer.poster_wallet_id");
-    expect(MARKET).toContain("navigation.navigate('CommonsHumanJobManage', { jobId: taken.job.job_id })");
+  it('hiring from an offer routes a 428 to a presentation to the POSTER that then hires, then opens the job', () => {
+    expect(OFFERS).toContain('speechWindowRequired(err)');
+    expect(OFFERS).toContain("deliverTo: { kind: 'offer', offerId: offer.offer_id, posterWalletId: offer.poster_wallet_id");
+    expect(OFFERS).toContain("navigation.navigate('CommonsHumanJobManage', { jobId: taken.job.job_id })");
     expect(NAV_TYPES).toContain("| { kind: 'offer'; offerId: string; posterWalletId: string; posterName?: string }");
     expect(PRESENT).toContain('CommonsService.takeMarketOffer(commonsAct.offerId, {}, biometricAction)');
     expect(PRESENT).toContain("StackActions.replace('CommonsHumanJobManage', { jobId: taken.job.job_id })");
   });
 
-  it('posting an offer is biometric-gated and handles the talking pass (428)', () => {
-    expect(OFFER_POST).toContain("withBiometricAction(t('commonsOffers.biometricPost')");
-    expect(OFFER_POST).toContain('CommonsService.postMarketOffer(body, biometricAction)');
-    expect(OFFER_POST).toContain('offerSpeechWindow(err, navigation, t)');
-    expect(OFFER_POST).toContain('buildPostOfferBody(form)');
-    expect(NAV).toContain('<Stack.Screen name="CommonsOfferPost" component={CommonsOfferPost} />');
+  it('posting an offer is biometric-gated and priced through the Commons write', () => {
+    expect(POST).toContain("buildOfferPost({ skill: text, amount, currency }, t('work.availabilityDefault'))");
+    expect(POST).toContain('CommonsService.postMarketOffer(body, action)');
+    expect(POST_RULES).toContain('return buildPostOfferBody({');
+    expect(NAV).toContain('<Stack.Screen name="CommonsPost" component={CommonsPost} />');
   });
 });
 

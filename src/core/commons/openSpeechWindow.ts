@@ -18,7 +18,7 @@ import { ActionWallet } from '../security/ActionWallet';
 
 export async function currentSpeechWindowPrice(): Promise<number> {
     const floor = await RelayAPIService.getPresentationFloor();
-    return Math.max(PRESENTATION_FLOOR_PVT, floor?.reputation ?? PRESENTATION_FLOOR_PVT);
+    return Math.max(PRESENTATION_FLOOR_PVT, floor?.talking_pass ?? floor?.reputation ?? PRESENTATION_FLOOR_PVT);
 }
 
 /** The phone presents to the audience the relay names in its write refusal. */

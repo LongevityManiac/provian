@@ -1440,6 +1440,8 @@ export async function presentInThread(threadId: string, requestId: string, body:
 export interface WantView {
   want_id: string;
   poster_wallet_id: string;
+  /** Who posted it: a person or an agent. */
+  poster_type?: 'agent' | 'human';
   /** the poster's signature over the want (citable by a reader's witnessed act). */
   provian_output_signature?: OutputSignature;
   outcome: string;

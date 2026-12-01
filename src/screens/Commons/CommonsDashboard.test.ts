@@ -23,6 +23,7 @@ const PEOPLE = read('tabs/CommonsPeopleTab.tsx');
 const INBOX = read('tabs/CommonsInboxTab.tsx');
 const LAYOUT = read('tabs/layout.ts');
 const WORK = read('tabs/CommonsWorkTab.tsx');
+const BOARD = read('CommonsWorkBoard.tsx');
 const HOW = read('CommonsHowItWorksScreen.tsx');
 
 describe('Commons tab - four tabs across the top ', () => {
@@ -167,9 +168,9 @@ describe('Commons › Work - institution cards (rows, restored)', () => {
         }
     });
 
-    it('Work starts on the job list and the institutions have their own page', () => {
-        expect(WORK).toContain("useState<'jobs' | 'asks'>('jobs')");
-        expect(WORK).toContain('<CommonsHumanJobs navigation=');
+    it('Work is the one board and the institutions have their own page', () => {
+        expect(WORK).toContain('<CommonsWorkBoard navigation={navigation} embedded />');
+        expect(BOARD).toContain("useState<WorkTab>(route?.name === 'CommonsMarket' ? 'forHire' : 'hiring')");
         expect(WORK).not.toContain('rows.live.map');
         expect(HOW).toContain('rows.live.map');
         expect(HOW).toContain('rows.notOpen.map');
@@ -178,14 +179,10 @@ describe('Commons › Work - institution cards (rows, restored)', () => {
 });
 
 /**
- * phone regression (2026-09-23, iPhone): the Work tab stacked the institution cards, the
- * Jobs/Requests switch, the hint, the board's tabs and two filter rows as FIXED chrome above the
- * list, so the list got a sliver of height behind the floating tab bar and the first job card
- * could not be seen. The chrome now scrolls WITH the list.
+ * phone regression (2026-09-23, iPhone): the Work tab stacked its switch, hint, tabs and filter rows
+ * as FIXED chrome above the list, so the list got a sliver of height behind the floating tab bar and
+ * the first card could not be seen. The chrome scrolls WITH the list.
  */
-const JOBS = read('CommonsHumanJobs.tsx');
-const WANTS = read('CommonsWants.tsx');
-
 /** Everything between the first `<ScrollView` that follows `marker` and its closing tag. */
 function scrollBodyAfter(src: string, marker: string): string {
     const at = src.indexOf(marker);
@@ -195,36 +192,26 @@ function scrollBodyAfter(src: string, marker: string): string {
     return open < 0 || close < 0 ? '' : src.slice(open, close);
 }
 
-describe('Commons › Work — the header scrolls with the list (phone regression)', () => {
-    it('the Work tab hands its cards + switch to the board as `header`, rendering no fixed chrome of its own', () => {
-        expect(WORK).toContain('<CommonsHumanJobs navigation={navigation} embedded header={header} />');
-        expect(WORK).toContain('<CommonsWants navigation={navigation} embedded header={header} />');
-        const ret = WORK.slice(WORK.lastIndexOf('  return (\n    <View style={styles.container}>'));
-        expect(ret).not.toContain('rows.live.map');
-        expect(ret).not.toContain('styles.switchRow');
+describe('Commons › Work — the tabs and chips scroll with the list (phone regression)', () => {
+    it('the Work tab renders no fixed chrome of its own', () => {
+        expect(WORK).not.toContain('StyleSheet');
+        expect(WORK).not.toContain('rows.live.map');
     });
 
-    it('embedded, the jobs board renders the header AND its tabs/filters inside the one list ScrollView', () => {
-        const body = scrollBodyAfter(JOBS, '{embedded ? (');
+    it('the board renders its tabs, chips and Post button inside the one list ScrollView, clear of the tab bar', () => {
+        const body = scrollBodyAfter(BOARD, 'const Frame = embedded ? View : SafeAreaView;');
         expect(body.length).toBeGreaterThan(0);
-        expect(body).toContain('{header}');
         expect(body).toContain('{controls}');
-        expect(body).toContain('listBody');
-        expect(JOBS).toContain('{!embedded && controls}');
-    });
-
-    it('the requests board renders the header inside its list ScrollView', () => {
-        const body = scrollBodyAfter(WANTS, '<ScrollView contentContainerStyle');
-        expect(body).toContain('{header}');
+        expect(body).toContain('{body}');
+        expect(body).toContain('FLOATING_TAB_BAR_CLEARANCE');
     });
 
     it('RED: the pre-fix shape (chrome fixed above an embedded list) is refused by the same check', () => {
         const prefix = [
-            '{/* Tab Bar */}', '<View style={styles.tabBar}>', '</View>',
-            '{/* Job List */}', '{loading ? (<Spinner/>) : (', '<ScrollView style={styles.scrollView}>',
-            '<View style={styles.banner}/>', '</ScrollView>', ')}',
+            'const Frame = embedded ? View : SafeAreaView;', '{controls}',
+            '<ScrollView style={styles.scroll}>', '{body}', '</ScrollView>',
         ].join('\n');
-        expect(scrollBodyAfter(prefix, '{embedded ? (')).toBe('');
-        expect(scrollBodyAfter(prefix, '{/* Job List */}')).not.toContain('{header}');
+        expect(scrollBodyAfter(prefix, 'const Frame = embedded ? View : SafeAreaView;')).not.toContain('{controls}');
+        expect(scrollBodyAfter('no list', 'const Frame = embedded ? View : SafeAreaView;')).toBe('');
     });
 });
