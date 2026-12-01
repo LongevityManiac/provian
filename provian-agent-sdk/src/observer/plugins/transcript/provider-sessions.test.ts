@@ -373,13 +373,16 @@ describe('ProviderSessionPlugin — any session store, once', () => {
     expect(p.drainPEs().map(x => x.metadata?.tool_count)).toEqual([2]);
   });
 
-  it('a store is named by its root and the two directories below it, so one kept under ~/.config/<app> or ~/.local/share/<app> is found; RED: never by a deeper directory', () => {
+  it('a store is named by the directory its program keeps, inside a shared one where it lives there; RED: never by a directory below the program\'s own', () => {
     const home = '/home/agent';
-    const roots = [path.join(home, '.config'), path.join(home, '.local'), path.join(home, '.claude')];
-    expect(storeNames(path.join(home, '.config', 'claude', 'projects', 'x.jsonl'), roots)).toEqual(['config', 'claude', 'projects']);
-    expect(storeNames(path.join(home, '.local', 'share', 'hermes', 's.jsonl'), roots)).toEqual(['local', 'share', 'hermes']);
-    expect(storeNames(path.join(home, '.claude', 'projects', '-home-agent-openclaw', 'x.jsonl'), roots)).toEqual(['claude', 'projects', 'home-agent-openclaw']);
-    expect(storeNames(path.join(home, '.claude', 'projects', 'a', 'openclaw', 'x.jsonl'), roots)).not.toContain('openclaw');
+    const roots = [path.join(home, '.config'), path.join(home, '.local'), path.join(home, '.claude'), path.join(home, 'Library', 'Application Support')];
+    expect(storeNames(path.join(home, '.config', 'claude', 'projects', 'x.jsonl'), roots)).toEqual(['claude']);
+    expect(storeNames(path.join(home, '.local', 'share', 'hermes', 's.jsonl'), roots)).toEqual(['hermes']);
+    expect(storeNames(path.join(home, '.local', 'bin', 'x', 's.jsonl'), roots)).toEqual([]);
+    expect(storeNames(path.join(home, 'Library', 'Application Support', 'Tool', 'logs', 's.jsonl'), roots)).toEqual(['tool']);
+    // A working-directory folder (Claude Code names one per working directory) is never the program's name.
+    expect(storeNames(path.join(home, '.claude', 'projects', '-openclaw', 'x.jsonl'), roots)).toEqual(['claude']);
+    expect(storeNames(path.join(home, '.claude', 'projects', '-agent', 'x.jsonl'), roots)).toEqual(['claude']);
   });
 
   it('the agent\'s own store kept under a shared directory (~/.config/<app>) moves the machine; RED: one named for another program there does not', async () => {

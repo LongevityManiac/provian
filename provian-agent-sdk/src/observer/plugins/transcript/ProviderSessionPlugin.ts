@@ -120,16 +120,25 @@ export function processLaneOwnsFromDisk(input: { launcherFile: string; registry:
   return processLaneOwnsMachine({ launcherMode: readLauncherRecord(input.launcherFile)?.mode ?? null, platform: input.platform, programsOnOtherLanes });
 }
 
-/** The names a store's location gives it: its root directory and the two directories below it
- *  (`~/.config/<app>/…`, `~/.local/share/<app>/…`, `Application Support/<app>/…`), never deeper (a
- *  directory named for a working directory or a session is not the program's name). */
+/**
+ * The names a store's location gives it: the directory a program keeps under the home directory
+ * (`~/.<program>`), or, inside a directory shared by many programs, the program's own directory there
+ * (`~/.config/<program>`, `~/.local/share/<program>`, `~/.local/state/<program>`,
+ * `Application Support/<program>`, `AppData/<program>`). Never a directory below the program's own
+ * (one named for a working directory or a session is not the program's name).
+ */
 export function storeNames(file: string, roots: readonly string[]): string[] {
   const norm = (n: string) => n.replace(/^\./, '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
   for (const root of roots) {
     const rel = path.relative(root, file);
-    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
-      return [path.basename(root), ...rel.split(path.sep).slice(0, -1).slice(0, 2)].map(norm).filter(Boolean);
-    }
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) continue;
+    const dirs = rel.split(path.sep).slice(0, -1);
+    const top = path.basename(root);
+    let names: string[];
+    if (top === 'Application Support' || /AppData/i.test(root) || top === '.config') names = dirs.slice(0, 1);
+    else if (top === '.local') names = dirs[0] === 'share' || dirs[0] === 'state' ? dirs.slice(1, 2) : [];
+    else names = [top];
+    return names.map(norm).filter(Boolean);
   }
   return [];
 }
