@@ -21,7 +21,13 @@ export function wireAgentLane(input: {
   platform: NodeJS.Platform;
   warn?: (message: string, detail: Record<string, unknown>) => void;
 }): AgentLaneWiring {
-  const onFailure = (lane: AgentLane) => (reason: string) => input.warn?.('agent lane claim could not be written', { lane, reason, file: input.claimFile });
+  // A claim that cannot be written is reported once per lane, not on every attempt.
+  const warned = new Set<AgentLane>();
+  const onFailure = (lane: AgentLane) => (reason: string) => {
+    if (warned.has(lane)) return;
+    warned.add(lane);
+    input.warn?.('agent lane claim could not be written', { lane, reason, file: input.claimFile });
+  };
   if (processLaneOwnsFromDisk({ launcherFile: input.launcherFile, registry: input.registry, platform: input.platform })) {
     claimAgentLane('process', input.claimFile, Date.now, onFailure('process'));
   }

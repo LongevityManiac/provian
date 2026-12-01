@@ -41,4 +41,17 @@ describe('the daemon\'s agent-lane wiring', () => {
     expect(w.sessionLane.claim()).toBe(false);
     expect(w.processLane.laneClaim()).toBe(false);
   });
+
+  it('a claim that cannot be written is reported once per lane; RED: never on every attempt', () => {
+    const m = machine('direct');
+    const dirOf = path.dirname(m.claimFile);
+    fs.chmodSync(dirOf, 0o500);
+    const warnings: Array<Record<string, unknown>> = [];
+    try {
+      const w = wireAgentLane({ ...m, registry: none, platform: 'linux', warn: (_m, d) => warnings.push(d) });
+      for (let i = 0; i < 5; i++) { w.sessionLane.claim(); w.processLane.laneClaim(); }
+    } finally { fs.chmodSync(dirOf, 0o700); }
+    expect(warnings.map(w => w.lane).sort()).toEqual(['process', 'session_files']);
+  });
 });
+
