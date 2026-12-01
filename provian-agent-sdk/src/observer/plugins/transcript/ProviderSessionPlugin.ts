@@ -39,6 +39,7 @@ import { modelUsage } from '../../model-usage';
 import { sharedTurnLedger, ledgerBeside, responseClaimKeys, type TurnLedger } from '../../turn-ledger';
 import { turnLineageMarkers } from '../../turn-lineage';
 import type { ObservedToolCall } from '../model-proxy/parse';
+import { readLauncherRecord } from '../process-lane/launcher';
 
 export const PROVIDER_SESSION_LANE_TOOL = 'provian:transcript';
 export const PROVIDER_SESSION_POLL_MS = 5_000;
@@ -70,6 +71,8 @@ interface Pending {
 }
 interface State {
   watermark: number; files: Record<string, FileState>; pending: Record<string, PluginPE>;
+  /** The process lane is this agent's lane: this lane reads nothing (kept across restarts). */
+  stoodDown?: boolean;
 }
 
 const hash = (s: string): string => createHash('sha256').update(s).digest('hex');
@@ -96,6 +99,14 @@ export function defaultSessionRoots(home = os.homedir(), platform = process.plat
  */
 export function processLaneOwnsMachine(input: { launcherMode: 'template' | 'direct' | null; platform: NodeJS.Platform; programsOnOtherLanes: number }): boolean {
   return input.launcherMode === 'template' && (input.platform === 'linux' || input.platform === 'darwin') && input.programsOnOtherLanes === 0;
+}
+
+/** The same decision read from this machine's files, exactly as the process lane reads them: a registry
+ *  that cannot be read counts as no program on another lane (the process lane then stays active too). */
+export function processLaneOwnsFromDisk(input: { launcherFile: string; registry: { programs(): readonly unknown[] }; platform: NodeJS.Platform }): boolean {
+  let programsOnOtherLanes = 0;
+  try { programsOnOtherLanes = input.registry.programs().length; } catch { programsOnOtherLanes = 0; }
+  return processLaneOwnsMachine({ launcherMode: readLauncherRecord(input.launcherFile)?.mode ?? null, platform: input.platform, programsOnOtherLanes });
 }
 
 export function storeLabel(file: string, roots: readonly string[]): string {
@@ -135,6 +146,8 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   private lastCapture: number | null = null;
 
   private readonly standDown: () => boolean;
+  /** This run has read session files (so a stand-down now first finishes what it read). */
+  private readingThisRun = false;
 
   constructor(options: { home?: string; roots?: () => string[]; statePath?: string; now?: () => number; registry?: ProgramWitnessRegistry; ledger?: () => TurnLedger; standDown?: () => boolean } = {}) {
     const home = options.home ?? os.homedir();
@@ -156,7 +169,9 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   async finalize(): Promise<void> { this.save(); }
   setDeviceRegisteredAtMs(ms: number | null): void { this.deviceRegisteredAtMs = ms; }
   tick(_session: SessionState | null): PluginContribution | null {
-    if (!this.polling && this.now() - this.lastPoll >= PROVIDER_SESSION_POLL_MS) void this.rescan();
+    // A lane change (the process lane taking or letting go of this agent) is acted on at once.
+    const changed = !this.polling && this.standDown() !== (this.state.stoodDown ?? false);
+    if (!this.polling && (changed || this.now() - this.lastPoll >= PROVIDER_SESSION_POLL_MS)) void this.rescan();
     return null;
   }
   drainPEs(): PluginPE[] { const out = this.queue; this.queue = []; return out; }
@@ -227,12 +242,20 @@ export class ProviderSessionPlugin implements ObserverPlugin {
 
   private async poll(): Promise<void> {
     this.lastPoll = this.now();
-    if (this.standDown()) {
-      // The process lane is this agent's lane: read nothing, and if that ever changes, start then.
-      this.open.clear(); this.readPos.clear(); this.stamps.clear();
-      this.state.files = {}; this.state.watermark = this.now(); this.files = []; this.lastDiscovery = -Infinity;
-      this.save();
+    const down = this.standDown();
+    if (down && this.state.stoodDown) return;
+    if (down && !this.readingThisRun) {
+      // Standing down from the start of a run: nothing was being read here, so nothing is read now (the
+      // process lane witnesses commands from its own start).
+      this.open.clear(); this.readPos.clear(); this.stamps.clear(); this.state.files = {}; this.files = [];
+      this.state.stoodDown = true; this.save();
       return;
+    }
+    if (!down && this.state.stoodDown) {
+      // The process lane let go (it is inert within a second of the change; this is seen within one
+      // tick): read what is written from now on, nothing from before.
+      this.state.stoodDown = false;
+      this.state.files = {}; this.state.watermark = this.now(); this.files = []; this.lastDiscovery = -Infinity;
     }
     if (this.now() - this.lastDiscovery >= PROVIDER_SESSION_DISCOVERY_MS) await this.discover();
     const roots = this.roots();
@@ -249,6 +272,15 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     }
     // Responses whose file has been quiet long enough are complete.
     for (const [source, p] of [...this.open]) if (this.now() - p.lastByteAt >= RESPONSE_SETTLE_MS) this.close(source);
+    this.readingThisRun = !down;
+    if (down) {
+      // The process lane becomes this agent's lane (it witnesses commands first seen from now on): this
+      // last pass read everything written so far; every response still open is complete as read, then
+      // this lane reads nothing more.
+      for (const source of [...this.open.keys()]) this.close(source);
+      this.open.clear(); this.readPos.clear(); this.stamps.clear(); this.state.files = {}; this.files = [];
+      this.state.stoodDown = true;
+    }
     this.save();
   }
 
@@ -259,7 +291,8 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     this.open.delete(source); this.readPos.delete(source); this.stamps.delete(source);
     try {
       const st = fs.statSync(file);
-      this.state.files[source] = { cursor: st.size, dev: st.dev, ino: st.ino, tail: this.tailHash(file, st.size), label: storeLabel(file, roots) };
+      // Every byte up to here is the other lane's: if this store comes back, it is history.
+      this.state.files[source] = { cursor: st.size, dev: st.dev, ino: st.ino, tail: this.tailHash(file, st.size), label: storeLabel(file, roots), historyBefore: st.size };
     } catch { delete this.state.files[source]; }
   }
 
@@ -277,14 +310,16 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       // change time moves on any write, so only a birth time proves a file is new.
       const born = st.birthtimeMs > 0 && st.birthtimeMs >= this.state.watermark;
       const written = st.mtimeMs >= this.state.watermark;
-      // Read from the start only when written since; read from its end, every byte after is new.
-      fsState = this.state.files[source] = { cursor: born || written ? 0 : st.size, dev: st.dev, ino: st.ino, tail: '', label: storeLabel(file, roots), ...(!born && written ? { historyBefore: st.size } : {}) };
+      // Read from the start only when written since; read from its end, every byte after is new. The
+      // bytes it held at first sight stay history, even if the file is later rewritten and re-read.
+      fsState = this.state.files[source] = { cursor: born || written ? 0 : st.size, dev: st.dev, ino: st.ino, tail: '', label: storeLabel(file, roots), ...(!born ? { historyBefore: st.size } : {}) };
       if (!born && !written) { fsState.tail = this.tailHash(file, st.size); this.stamps.set(source, stamp); return; }
     }
     let replay = false;
     if (st.dev !== fsState.dev || st.ino !== fsState.ino || st.size < fsState.cursor || (fsState.cursor > 0 && this.tailHash(file, fsState.cursor) !== fsState.tail)) {
-      // Rewritten or replaced: read it again from the start; the ledger keeps what was already witnessed.
-      Object.assign(fsState, { cursor: 0, dev: st.dev, ino: st.ino, tail: '' });
+      // Rewritten or replaced: read it again from the start; the ledger keeps what was already witnessed,
+      // and what was read before counts only by its own time (an untimed record there is never new).
+      Object.assign(fsState, { cursor: 0, dev: st.dev, ino: st.ino, tail: '', historyBefore: Math.max(fsState.historyBefore ?? 0, fsState.cursor) });
       this.open.delete(source); this.readPos.delete(source); replay = true;
     }
     const from = Math.max(fsState.cursor, this.readPos.get(source) ?? 0);

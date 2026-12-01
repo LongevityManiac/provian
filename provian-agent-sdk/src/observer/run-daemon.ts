@@ -24,11 +24,11 @@ import * as path from 'path';
 import { ProvianObserver } from './ProvianObserver';
 import { ProcessPlugin } from './plugins/ProcessPlugin';
 import { ProcessLanePlugin } from './plugins/process-lane/ProcessLanePlugin';
-import { processLauncherPath, readLauncherRecord } from './plugins/process-lane/launcher';
+import { processLauncherPath } from './plugins/process-lane/launcher';
 import { GitPlugin } from './plugins/GitPlugin';
 import { registerBuiltInLane } from './built-in-lanes';
 import { OTelPlugin } from './plugins/OTelPlugin';
-import { ProviderSessionPlugin, processLaneOwnsMachine } from './plugins/transcript/ProviderSessionPlugin';
+import { ProviderSessionPlugin, processLaneOwnsFromDisk } from './plugins/transcript/ProviderSessionPlugin';
 import { TranscriptPlugin } from './plugins/transcript/TranscriptPlugin';
 import { sqliteAvailability } from './plugins/transcript/record-store';
 import { buildCaptureHealthReport } from './capture-health';
@@ -461,7 +461,7 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
   // stands down there, so one call never mints on both.
   const processLaneOwns = (): boolean => {
     if (!isAgentDevice || !plugins.has('process_lane')) return false;
-    try { return processLaneOwnsMachine({ launcherMode: readLauncherRecord(processLauncherPath())?.mode ?? null, platform: process.platform, programsOnOtherLanes: programs.programs().length }); } catch { return false; }
+    return processLaneOwnsFromDisk({ launcherFile: processLauncherPath(), registry: programs, platform: process.platform });
   };
   const providerSessionPlugin = plugins.has('provider_sessions') ? new ProviderSessionPlugin({ registry: programs, standDown: processLaneOwns }) : null;
   if (providerSessionPlugin) registerBuiltInLane(observer, providerSessionPlugin);

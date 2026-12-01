@@ -3,7 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { readProviderRecord } from './provider-formats';
-import { ProviderSessionPlugin, RESPONSE_SETTLE_MS, processLaneOwnsMachine } from './ProviderSessionPlugin';
+import { ProviderSessionPlugin, RESPONSE_SETTLE_MS, processLaneOwnsMachine, processLaneOwnsFromDisk } from './ProviderSessionPlugin';
 import { TurnLedger, responseClaimKeys } from '../../turn-ledger';
 import { setOriginPrivacySecret } from '../../origin-privacy';
 import { commitLineage, turnLineageMarkers } from '../../turn-lineage';
@@ -175,6 +175,64 @@ describe('ProviderSessionPlugin — any session store, once', () => {
     clock += 10; await p.rescan(); clock += RESPONSE_SETTLE_MS; await p.rescan();
     // RED: only the response written after it resumed; the one written while it stood down is not replayed.
     expect(p.drainPEs()).toHaveLength(1);
+  });
+
+  it('RED: history a file held at first sight never mints, even when the file is later rewritten', async () => {
+    const file = path.join(root, 'projects', 'p', 'rw.jsonl');
+    const raw = (id: string, call: string): string => JSON.stringify({ id, type: 'message', role: 'assistant', model: 'm', content: [{ type: 'tool_use', id: call, name: 'Bash', input: {} }] });
+    fs.writeFileSync(file, raw('msg_old1', 'toolu_old1') + '\n' + raw('msg_old2', 'toolu_old2') + '\n');
+    const past = (Date.now() - 3_600_000) / 1000; fs.utimesSync(file, past, past);
+    const born = Date.now(); while (Date.now() < born + 5) { /* the lane starts after the file */ }
+    clock = Date.now();
+    const p = await make();
+    clock += 10; await p.rescan(); // first sight: read from its end
+    // Rewritten through a temporary file (a new inode), with one new response appended.
+    const tmp = file + '.tmp';
+    fs.writeFileSync(tmp, fs.readFileSync(file, 'utf8') + raw('msg_new_rw', 'toolu_new_rw') + '\n'); fs.renameSync(tmp, file);
+    clock += 10; await p.rescan(); clock += RESPONSE_SETTLE_MS; await p.rescan();
+    const pes = p.drainPEs();
+    expect(pes).toHaveLength(1);
+    expect(JSON.stringify(pes)).not.toContain('old');
+  });
+
+  it('RED: the response that hands the agent to the process lane is minted as the lane stands down, and a restart replays nothing', async () => {
+    let down = false;
+    const opts = { roots: () => [root], statePath, now, standDown: () => down, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) };
+    const p = new ProviderSessionPlugin(opts); await p.init(fakeObserver());
+    const file = path.join(root, 'projects', 'p', 'setup.jsonl');
+    fs.writeFileSync(file, assistant('msg_setup', clock + 1, [{ type: 'tool_use', id: 'toolu_setup', name: 'Bash', input: {} }]) + '\n');
+    clock += 10; await p.rescan(); // read, still open (inside its settle window)
+    down = true; clock += 1_000; await p.rescan();
+    const setup = p.drainPEs();
+    expect(setup).toHaveLength(1); // closed as read when the lane stood down
+    for (const pe of setup) p.onCommitted(pe, 'submitted');
+    // While the process lane owns the machine, a restart reads nothing.
+    fs.appendFileSync(file, assistant('msg_owned', clock + 1, [{ type: 'tool_use', id: 'toolu_owned', name: 'Bash', input: {} }]) + '\n');
+    const q = new ProviderSessionPlugin(opts); await q.init(fakeObserver()); await q.start();
+    clock += 10; await q.rescan(); clock += RESPONSE_SETTLE_MS; await q.rescan();
+    expect(q.drainPEs()).toHaveLength(0);
+    // Let go: only what is written from then on.
+    down = false; clock += 1_000; await q.rescan();
+    fs.appendFileSync(file, assistant('msg_back', clock + 1, [{ type: 'tool_use', id: 'toolu_back', name: 'Bash', input: {} }]) + '\n');
+    clock += 10; await q.rescan(); clock += RESPONSE_SETTLE_MS; await q.rescan();
+    const back = q.drainPEs();
+    expect(back).toHaveLength(1);
+    expect(JSON.stringify(back)).not.toContain('owned');
+  });
+
+  it('reads the process lane\'s own files the way it does; RED: a direct-mode launcher or a program on another lane does not own the machine', () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-owns-'));
+    const launcherFile = path.join(d, 'process-launcher.json');
+    const record = (mode: 'template' | 'direct') => fs.writeFileSync(launcherFile, JSON.stringify({ schema: 'provian.process-launcher.v2', fingerprint: 'a'.repeat(64), mode, template: mode === 'template' ? ['b'.repeat(64)] : [] }));
+    const none = { programs: () => [] }, one = { programs: () => [{}] }, broken = { programs: (): unknown[] => { throw new Error('invalid program witness registry'); } };
+    expect(processLaneOwnsFromDisk({ launcherFile, registry: none, platform: 'linux' })).toBe(false); // no record
+    record('template');
+    expect(processLaneOwnsFromDisk({ launcherFile, registry: none, platform: 'linux' })).toBe(true);
+    // An unreadable registry is no other lane to the process lane too, so exactly one lane mints.
+    expect(processLaneOwnsFromDisk({ launcherFile, registry: broken, platform: 'linux' })).toBe(true);
+    expect(processLaneOwnsFromDisk({ launcherFile, registry: one, platform: 'linux' })).toBe(false);
+    record('direct');
+    expect(processLaneOwnsFromDisk({ launcherFile, registry: none, platform: 'linux' })).toBe(false);
   });
 
   it('the process lane owns an agent\'s machine only with a template launcher, a platform it reads and no other lane set up', () => {
