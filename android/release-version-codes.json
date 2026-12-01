@@ -595,6 +595,13 @@
       "artifact": "app-release.apk",
       "sha256": "6bb831d05abbf6447197e83bc5a0c8c6687ceef3d2dc1381988c551ada4f1c5a",
       "built_at": "2026-11-30T21:30:25.247Z"
+    },
+    {
+      "versionCode": 140,
+      "channel": "play",
+      "artifact": "app-release.aab",
+      "sha256": "d22c563954d3302f1d51d8e73f6ccb7cd264ce70a1fb3c7603aec41a6fb2a214",
+      "built_at": "2026-12-01T06:07:46.801Z"
     }
   ]
 }
