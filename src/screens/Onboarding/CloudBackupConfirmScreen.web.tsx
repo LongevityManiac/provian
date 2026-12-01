@@ -3,7 +3,8 @@
  * Three choices, none skippable:
  *   1. Passkey backup — the seed encrypted under the passkey's secret and the PIN, stored by
  *      Provian, which can never open it. Restore on another computer with the passkey and PIN.
- *      Offered first on a Mac (iCloud Keychain syncs the passkey to the person's other devices).
+ *      Offered first and recommended on every Apple device, Mac, iPhone and iPad (iCloud Keychain
+ *      syncs the passkey to the person's other devices).
  *   2. Google Drive — the same app folder and format the Android app uses, encrypted with a backup
  *      password of its own under the Drive rule (at least 10 characters, not only digits; the same
  *      validator as the Android app), with the memory-hard KDF.
@@ -36,16 +37,12 @@ import {
     driveBackupPasswordProblemKey,
 } from '../../core/recovery/cloud/backupPassword';
 import { webConfirm } from '../../platform/web/webAlert';
+import { isAppleBrowser } from '../../platform/web/webDevice';
+import { backupOrder, type BackupMethod } from '../../platform/web/webDeviceChoices';
 
 export const PASSKEY_BACKUP_MARK = '@provian_web_passkey_backup_v1';
 
-type Method = 'passkey' | 'drive' | 'phrase';
-
-export function isMacBrowser(): boolean {
-    if (typeof navigator === 'undefined') return false;
-    const uaPlatform = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform;
-    return /mac/i.test(uaPlatform ?? navigator.platform ?? '') || /Macintosh/.test(navigator.userAgent);
-}
+type Method = BackupMethod;
 
 const CloudBackupConfirmScreen = ({ navigation, route }: { navigation: any; route?: { params?: { fromSettings?: boolean; requiredBeforeApp?: boolean } } }) => {
     const { t } = useTranslation();
@@ -61,9 +58,8 @@ const CloudBackupConfirmScreen = ({ navigation, route }: { navigation: any; rout
 
     useEffect(() => { preloadGoogleIdentity().catch(() => undefined); }, []);
 
-    const order: Method[] = passkeyOk
-        ? (isMacBrowser() ? ['passkey', 'drive', 'phrase'] : ['drive', 'passkey', 'phrase'])
-        : ['drive', 'phrase'];
+    const apple = isAppleBrowser();
+    const order = backupOrder(passkeyOk, apple);
 
     const finish = async () => {
         await AsyncStorage.setItem('@provian_backup_skipped', 'false');
@@ -150,7 +146,7 @@ const CloudBackupConfirmScreen = ({ navigation, route }: { navigation: any; rout
                     </View>
                     {busy === method ? <ActivityIndicator color={COLORS.primary} /> : <Ionicons name="chevron-forward" size={20} color={COLORS.textMuted} />}
                 </View>
-                {recommended && <Text style={styles.badge}>{t(isMacBrowser() && method === 'passkey' ? 'webApp.backup.recommendedMac' : 'webApp.backup.recommended')}</Text>}
+                {recommended && <Text style={styles.badge}>{t(apple && method === 'passkey' ? 'webApp.backup.recommendedApple' : 'webApp.backup.recommended')}</Text>}
             </ActionTouchable>
         );
     };

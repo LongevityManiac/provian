@@ -5,7 +5,8 @@
  *   1. Cloud Recovery (primary): PIN-encrypted backup in iCloud Keychain (iOS) / Google Drive encrypted app folder (Android)
  *   2. Recovery Phrase (fallback): Manual 12/24 word seed entry. Offline escape hatch when cloud backup is unavailable or the user prefers seed-only recovery.
  *   3. From your computer (phone app): scan the code the web app shows; the wallet moves over sealed.
- * The web app adds its passkey backup and, at the top, the code a phone scans to send the wallet here.
+ * The web app adds its passkey backup and the code a phone scans to send the wallet here: at the top
+ * on a computer, below the other options in a phone browser (a phone cannot scan its own screen).
  */
 
 import { ActionTouchable } from '../../components/ScreenActions';
@@ -20,6 +21,8 @@ import BackButton from '../../components/BackButton';
 import { useWalletStore, selectLegalAcceptanceCurrent } from '../../store/walletStore';
 import { restoreEntry, type RestoreMethod } from '../../navigation/restoreConsent';
 import HandoffQrPanel from '../../components/HandoffQrPanel';
+import { isHandheldBrowser } from '../../platform/web/webDevice';
+import { restoreQrLast } from '../../platform/web/webDeviceChoices';
 
 const RecoveryStartScreen = ({ navigation }: any) => {
     const { t } = useTranslation();
@@ -56,6 +59,11 @@ const RecoveryStartScreen = ({ navigation }: any) => {
     // through the acknowledgements first when this browser has not accepted them.
     const handleReceivedFromPhone = (restoredMnemonic: string) => restoreReceivedPhrase(restoredMnemonic);
 
+    // In a phone or tablet browser, "Restore with your passkey" leads and the QR code moves below
+    // the other restore options; on a computer the code stays first.
+    const qrLast = restoreQrLast(isWeb, isWeb && isHandheldBrowser());
+    const qrPanel = <HandoffQrPanel mode="receive" onReceived={handleReceivedFromPhone} />;
+
     const handleBack = () => {
         if (navigation.canGoBack()) {
             navigation.goBack();
@@ -88,7 +96,8 @@ const RecoveryStartScreen = ({ navigation }: any) => {
                     {t('recoveryStart.subtitle')}
                 </Text>
 
-                {isWeb && <HandoffQrPanel mode="receive" onReceived={handleReceivedFromPhone} />}
+                {/* On a computer the code leads: the phone beside it scans it. */}
+                {isWeb && !qrLast && qrPanel}
 
                 {isWeb && (
                     <ActionTouchable
@@ -171,6 +180,9 @@ const RecoveryStartScreen = ({ navigation }: any) => {
                         </View>
                     </ActionTouchable>
                 )}
+
+                {/* In a phone browser the code comes last: a phone cannot scan its own screen. */}
+                {isWeb && qrLast && qrPanel}
 
                 {/* Help link */}
                 <ActionTouchable

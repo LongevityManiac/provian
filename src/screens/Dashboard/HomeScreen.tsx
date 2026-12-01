@@ -31,6 +31,7 @@ import { useRecourseSummary } from '../../core/recourse/useRecourseSummary';
 import { HomeAttentionRows } from '../Attention/AttentionCenterScreen';
 import { getWaitingPairing } from '../Agent/ComputerPairingScreen';
 import { hasPendingAgentSetup } from '../Agent/ConnectAgentScreen';
+import WebAppStoreCard from '../../platform/WebAppStoreCard';
 
 type StackNav = NativeStackNavigationProp<AppParamList>;
 type TabNav = BottomTabNavigationProp<TabParamList>;
@@ -157,6 +158,7 @@ export default function HomeScreen() {
                         void Promise.allSettled([refreshBalance(), refreshContext()]).then(() => setRefreshing(false));
                     }} />
             }>
+                <WebAppStoreCard />
                 <View style={styles.balanceCard}>
                     <View style={styles.balanceTop}>
                         <Text style={[styles.muted, styles.balanceLabel]}>{t('overhaul.confirmedPvt')}</Text>

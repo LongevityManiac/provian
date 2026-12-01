@@ -5498,13 +5498,13 @@
       "doneTitle": "Tu billetera está respaldada",
       "body": "Elige un respaldo antes de usar tu billetera. Sin uno, perder este navegador significa perder la billetera.",
       "passkeyTitle": "Respaldar con tu llave de acceso",
-      "passkeyDesc": "Provian guarda tu frase de recuperación cifrada con tu llave de acceso y tu PIN. Provian nunca puede abrirla. En otra computadora, tu llave de acceso y tu PIN restauran tu billetera.",
+      "passkeyDesc": "Provian guarda tu frase de recuperación cifrada con tu llave de acceso y tu PIN. Provian nunca puede abrirla. Dondequiera que abras Provian en la web, tu llave de acceso y tu PIN restauran tu billetera.",
       "driveTitle": "Respaldar en Google Drive",
       "driveDesc": "Tu frase de recuperación se cifra con una contraseña de copia de seguridad que tú eliges y se guarda en una carpeta privada de Provian en tu Google Drive. Se puede restaurar en Android y en la web.",
       "phraseTitle": "Anota tu frase de recuperación",
       "phraseDesc": "Copia tus 12 palabras en papel y guárdalas en un lugar seguro.",
       "recommended": "Recomendado",
-      "recommendedMac": "Recomendado en Mac",
+      "recommendedApple": "Recomendado en dispositivos Apple",
       "passkeyPrompt": "Respalda tu billetera con tu llave de acceso",
       "googleNotSignedIn": "No has iniciado sesión en Google Drive. Inténtalo de nuevo y elige tu cuenta de Google.",
       "otherWalletMessage": "Este Google Drive ya tiene un respaldo de otra billetera Provian. ¿Conservar ambos respaldos o reemplazarlo con el respaldo de esta billetera?",
@@ -5561,6 +5561,16 @@
     },
     "deleteData": {
       "driveNotDeleted": "No se pudo eliminar tu respaldo de Google Drive. Para quitarlo, abre Google Drive en una computadora, ve a Configuración y luego a Administrar apps, busca Provian y elige Borrar datos ocultos de la app."
+    },
+    "homeScreen": {
+      "beforeWallet": "Agrega Provian a tu pantalla de inicio antes de crear tu billetera, para que se quede en este dispositivo: toca Compartir (dentro de ••• en los iPhone más nuevos) y luego Agregar a inicio.",
+      "withWallet": "Agrega Provian a tu pantalla de inicio para que tu billetera se quede en este dispositivo: toca Compartir (dentro de ••• en los iPhone más nuevos), luego Agregar a inicio, y restaura ahí tu billetera una vez con tu respaldo.",
+      "hide": "Ocultar"
+    },
+    "appStore": {
+      "title": "Provian está en el App Store",
+      "body": "Pasa tu billetera a la app para iPhone: instálala y luego abre Agregar tu teléfono aquí para traer esta billetera.",
+      "open": "Descárgala en el App Store"
     }
   },
   "handoff": {

@@ -5498,13 +5498,13 @@
       "doneTitle": "Naka-back up na ang wallet mo",
       "body": "Pumili ng backup bago mo gamitin ang wallet mo. Kung wala nito, kapag nawala ang browser na ito, mawawala rin ang wallet.",
       "passkeyTitle": "Mag-back up gamit ang passkey mo",
-      "passkeyDesc": "Itinatago ng Provian ang recovery phrase mo na naka-encrypt gamit ang passkey at PIN mo. Hindi ito kailanman mabubuksan ng Provian. Sa ibang computer, maibabalik ng passkey at PIN mo ang wallet mo.",
+      "passkeyDesc": "Itinatago ng Provian ang recovery phrase mo na naka-encrypt gamit ang passkey at PIN mo. Hindi ito kailanman mabubuksan ng Provian. Saanman mo buksan ang Provian sa web, maibabalik ng passkey at PIN mo ang wallet mo.",
       "driveTitle": "Mag-back up sa Google Drive",
       "driveDesc": "Ang iyong recovery phrase ay naka-encrypt gamit ang backup password na pipiliin mo at naka-save sa isang pribadong Provian folder sa iyong Google Drive. Maibabalik ito sa Android at sa web.",
       "phraseTitle": "Isulat ang recovery phrase mo",
       "phraseDesc": "Kopyahin sa papel ang 12 salita mo at itago ang mga ito sa ligtas na lugar.",
       "recommended": "Inirerekomenda",
-      "recommendedMac": "Inirerekomenda sa Mac",
+      "recommendedApple": "Inirerekomenda sa mga Apple device",
       "passkeyPrompt": "I-back up ang wallet mo gamit ang passkey mo",
       "googleNotSignedIn": "Hindi naka-sign in ang Google Drive. Subukan muli at piliin ang Google account mo.",
       "otherWalletMessage": "May backup na ang Google Drive na ito ng ibang Provian wallet. Panatilihin ang dalawang backup, o palitan ito ng backup ng wallet na ito?",
@@ -5561,6 +5561,16 @@
     },
     "deleteData": {
       "driveNotDeleted": "Hindi ma-delete ang backup mo sa Google Drive. Para alisin ito, buksan ang Google Drive sa isang computer, pumunta sa Settings, pagkatapos sa Manage apps, hanapin ang Provian at piliin ang Delete hidden app data."
+    },
+    "homeScreen": {
+      "beforeWallet": "Idagdag ang Provian sa Home Screen bago mo gawin ang wallet mo, para manatili ito sa device na ito: i-tap ang Share (nasa loob ng ••• sa mas bagong iPhone), pagkatapos ang Add to Home Screen.",
+      "withWallet": "Idagdag ang Provian sa Home Screen para manatili ang wallet mo sa device na ito: i-tap ang Share (nasa loob ng ••• sa mas bagong iPhone), pagkatapos ang Add to Home Screen, at doon ibalik ang wallet mo nang isang beses gamit ang backup mo.",
+      "hide": "Itago"
+    },
+    "appStore": {
+      "title": "Nasa App Store na ang Provian",
+      "body": "Ilipat ang wallet mo sa iPhone app: i-install ito, pagkatapos buksan dito ang Idagdag ang phone mo para mailipat ang wallet na ito.",
+      "open": "Kunin sa App Store"
     }
   },
   "handoff": {

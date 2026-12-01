@@ -5499,13 +5499,13 @@
       "doneTitle": "ウォレットはバックアップされています",
       "body": "ウォレットを使う前にバックアップ方法を選んでください。バックアップがないと、このブラウザを失ったときにウォレットも失われます。",
       "passkeyTitle": "パスキーでバックアップ",
-      "passkeyDesc": "Provian は、パスキーと PIN で暗号化したリカバリーフレーズを保管します。Provian がそれを開くことはできません。別のコンピューターでは、パスキーと PIN でウォレットを復元できます。",
+      "passkeyDesc": "Provian は、パスキーと PIN で暗号化したリカバリーフレーズを保管します。Provian がそれを開くことはできません。Web 版の Provian をどこで開いても、パスキーと PIN でウォレットを復元できます。",
       "driveTitle": "Google Drive にバックアップ",
       "driveDesc": "リカバリーフレーズは、あなたが決めたバックアップパスワードで暗号化され、Google Drive 内の非公開の Provian フォルダに保存されます。Android とウェブで復元できます。",
       "phraseTitle": "リカバリーフレーズを書き留める",
       "phraseDesc": "12 個の単語を紙に書き写し、安全な場所に保管してください。",
       "recommended": "おすすめ",
-      "recommendedMac": "Mac ではおすすめ",
+      "recommendedApple": "Apple デバイスではおすすめ",
       "passkeyPrompt": "パスキーでウォレットをバックアップ",
       "googleNotSignedIn": "Google Drive にサインインしていません。もう一度お試しいただき、Google アカウントを選択してください。",
       "otherWalletMessage": "この Google Drive には、別の Provian ウォレットのバックアップがすでに保存されています。両方のバックアップを残しますか？それとも、このウォレットのバックアップで置き換えますか？",
@@ -5562,6 +5562,16 @@
     },
     "deleteData": {
       "driveNotDeleted": "Google ドライブのバックアップを削除できませんでした。削除するには、パソコンで Google ドライブを開き、[設定]、[アプリの管理] の順に進み、Provian を探して [隠しアプリデータを削除] を選んでください。"
+    },
+    "homeScreen": {
+      "beforeWallet": "ウォレットを作る前に Provian をホーム画面に追加すると、ウォレットがこのデバイスに残ります。共有(新しい iPhone では ••• の中)をタップし、「ホーム画面に追加」を選んでください。",
+      "withWallet": "Provian をホーム画面に追加すると、ウォレットがこのデバイスに残ります。共有(新しい iPhone では ••• の中)をタップして「ホーム画面に追加」を選び、そこでバックアップからウォレットを一度復元してください。",
+      "hide": "非表示"
+    },
+    "appStore": {
+      "title": "Provian が App Store に登場しました",
+      "body": "ウォレットを iPhone アプリに移しましょう。アプリをインストールし、ここで「スマートフォンを追加」を開いてこのウォレットを移します。",
+      "open": "App Store で入手"
     }
   },
   "handoff": {

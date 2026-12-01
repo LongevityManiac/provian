@@ -5498,13 +5498,13 @@
       "doneTitle": "Your wallet is backed up",
       "body": "Choose a backup before you use your wallet. Without one, losing this browser means losing the wallet.",
       "passkeyTitle": "Back up with your passkey",
-      "passkeyDesc": "Provian stores your recovery phrase encrypted with your passkey and PIN. Provian can never open it. On another computer, your passkey and PIN restore your wallet.",
+      "passkeyDesc": "Provian stores your recovery phrase encrypted with your passkey and PIN. Provian can never open it. Wherever you open Provian on the web, your passkey and PIN restore your wallet.",
       "driveTitle": "Back up to Google Drive",
       "driveDesc": "Your recovery phrase is encrypted with a backup password you choose and saved in a private Provian folder in your Google Drive. It restores on Android and on the web.",
       "phraseTitle": "Write down your recovery phrase",
       "phraseDesc": "Copy your 12 words onto paper and keep them somewhere safe.",
       "recommended": "Recommended",
-      "recommendedMac": "Recommended on a Mac",
+      "recommendedApple": "Recommended on Apple devices",
       "passkeyPrompt": "Back up your wallet with your passkey",
       "googleNotSignedIn": "Google Drive is not signed in. Try again and choose your Google account.",
       "otherWalletMessage": "This Google Drive already holds a backup of a different Provian wallet. Keep both backups, or replace it with this wallet's backup?",
@@ -5561,6 +5561,16 @@
     },
     "deleteData": {
       "driveNotDeleted": "Your Google Drive backup could not be deleted. To remove it, open Google Drive on a computer, go to Settings, then Manage apps, find Provian and choose Delete hidden app data."
+    },
+    "homeScreen": {
+      "beforeWallet": "Add Provian to your Home Screen before you make your wallet, so it stays on this device: tap Share (under ••• on newer iPhones), then Add to Home Screen.",
+      "withWallet": "Add Provian to your Home Screen so your wallet stays on this device: tap Share (under ••• on newer iPhones), then Add to Home Screen, and restore your wallet there once with your backup.",
+      "hide": "Hide"
+    },
+    "appStore": {
+      "title": "Provian is on the App Store",
+      "body": "Move your wallet to the iPhone app: install it, then open Add your phone here to bring this wallet over.",
+      "open": "Get it on the App Store"
     }
   },
   "handoff": {
