@@ -28,8 +28,9 @@ import { processLauncherPath } from './plugins/process-lane/launcher';
 import { GitPlugin } from './plugins/GitPlugin';
 import { registerBuiltInLane } from './built-in-lanes';
 import { OTelPlugin } from './plugins/OTelPlugin';
-import { ProviderSessionPlugin, processLaneOwnsFromDisk } from './plugins/transcript/ProviderSessionPlugin';
-import { agentLanePath, claimAgentLane, readAgentLane } from './agent-lane-claim';
+import { ProviderSessionPlugin } from './plugins/transcript/ProviderSessionPlugin';
+import { agentLanePath } from './agent-lane-claim';
+import { wireAgentLane } from './agent-lane-wiring';
 import { TranscriptPlugin } from './plugins/transcript/TranscriptPlugin';
 import { sqliteAvailability } from './plugins/transcript/record-store';
 import { buildCaptureHealthReport } from './capture-health';
@@ -460,11 +461,10 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
   // Tool-calling responses in any session store, by the providers' own formats (no description).
   // On an agent's machine its session files and its process lane never both mint: the first to mint
   // claims the machine (an agent already on the process lane is claimed for it here, at start).
-  const agentLaneFile = agentLanePath();
-  const agentLaneClaims = isAgentDevice && plugins.has('process_lane');
-  if (agentLaneClaims && processLaneOwnsFromDisk({ launcherFile: processLauncherPath(), registry: programs, platform: process.platform })) claimAgentLane('process', agentLaneFile);
-  const sessionLaneClaim = agentLaneClaims ? { claim: () => claimAgentLane('session_files', agentLaneFile), held: () => readAgentLane(agentLaneFile) } : undefined;
-  const providerSessionPlugin = plugins.has('provider_sessions') ? new ProviderSessionPlugin({ registry: programs, ...(sessionLaneClaim ? { agentLane: sessionLaneClaim } : {}) }) : null;
+  const agentLane = isAgentDevice && plugins.has('process_lane')
+    ? wireAgentLane({ claimFile: agentLanePath(), launcherFile: processLauncherPath(), registry: programs, platform: process.platform, warn: (m, d) => observer.log('warn', m, d) })
+    : null;
+  const providerSessionPlugin = plugins.has('provider_sessions') ? new ProviderSessionPlugin({ registry: programs, ...(agentLane ? { agentLane: agentLane.sessionLane } : {}) }) : null;
   if (providerSessionPlugin) registerBuiltInLane(observer, providerSessionPlugin);
   if (plugins.has('llm')) registerBuiltInLane(observer, new LLMPlugin({ initialProbe: localInference }));
   if (plugins.has('llm_session')) registerBuiltInLane(observer, new LLMSessionPlugin());
@@ -473,16 +473,7 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
   if (modelProxyPlugin) registerBuiltInLane(observer, modelProxyPlugin);
   // the process lane: an agent VM's own commands, read from the OS, for work no described
   // lane sees. Agent devices only (resolveActivePlugins drops it on humans).
-  const processLaneOptions = {
-    laneClaim: () => claimAgentLane('process', agentLaneFile),
-    // Inert where a program is set up on another lane, or where the session files hold the machine.
-    otherLaneActive: (): boolean => {
-      try { if (programs.programs().length > 0) return true; } catch { /* unreadable: as the lane reads it */ }
-      const held = readAgentLane(agentLaneFile);
-      return held === 'session_files' || held === 'unreadable';
-    },
-  };
-  const processLanePlugin = isAgentDevice && plugins.has('process_lane') ? new ProcessLanePlugin(processLaneOptions) : null;
+  const processLanePlugin = isAgentDevice && plugins.has('process_lane') ? new ProcessLanePlugin(agentLane ? agentLane.processLane : {}) : null;
   if (processLanePlugin) registerBuiltInLane(observer, processLanePlugin);
   const shutdown = async (signal: string) => {
     console.log(`[observer] received ${signal}, shutting down`);

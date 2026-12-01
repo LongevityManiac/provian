@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -35,4 +35,22 @@ describe('the agent-machine lane claim', () => {
     expect(fs.readdirSync(path.dirname(file))).toEqual(['agent-lane.json']);
     if (process.platform !== 'win32') expect(fs.statSync(file).mode & 0o777).toBe(0o600);
   });
+
+  it('on a filesystem that refuses hard links it claims with an exclusive create; RED: a claim that cannot be written is reported', () => {
+    const file = fresh();
+    const link = vi.spyOn(fs, 'linkSync').mockImplementation(() => { throw Object.assign(new Error('operation not permitted'), { code: 'EPERM' }); });
+    try {
+      expect(claimAgentLane('session_files', file)).toBe(true);
+      expect(readAgentLane(file)).toBe('session_files');
+      expect(claimAgentLane('process', file)).toBe(false);
+    } finally { link.mockRestore(); }
+    const readOnly = path.dirname(fresh());
+    fs.chmodSync(readOnly, 0o500);
+    const reasons: string[] = [];
+    try {
+      expect(claimAgentLane('process', path.join(readOnly, 'agent-lane.json'), Date.now, r => reasons.push(r))).toBe(false);
+    } finally { fs.chmodSync(readOnly, 0o700); }
+    expect(reasons.length).toBe(1);
+  });
 });
+

@@ -33,7 +33,7 @@ export function readAgentLane(file = agentLanePath()): AgentLane | 'unreadable' 
 
 /** Claim the machine for `lane`. True when `lane` holds it (claimed now or before); false when the other
  *  lane holds it or the claim cannot be read. */
-export function claimAgentLane(lane: AgentLane, file = agentLanePath(), now: () => number = Date.now): boolean {
+export function claimAgentLane(lane: AgentLane, file = agentLanePath(), now: () => number = Date.now, onFailure?: (reason: string) => void): boolean {
   const held = readAgentLane(file);
   if (held !== null) return held === lane;
   // Written whole to a private file, then linked into place: the link is atomic and fails when a claim
@@ -43,11 +43,18 @@ export function claimAgentLane(lane: AgentLane, file = agentLanePath(), now: () 
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
     const fd = fs.openSync(tmp, 'wx', 0o600);
     try { fs.writeFileSync(fd, JSON.stringify({ lane, claimed_at_ms: now() }) + '\n'); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-    fs.linkSync(tmp, file);
+    try { fs.linkSync(tmp, file); } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === 'EEXIST') throw err;
+      // A filesystem that refuses hard links: an exclusive create is still exclusive.
+      const out = fs.openSync(file, 'wx', 0o600);
+      try { fs.writeFileSync(out, JSON.stringify({ lane, claimed_at_ms: now() }) + '\n'); fs.fsyncSync(out); } finally { fs.closeSync(out); }
+    }
     return true;
   } catch (err) {
     // Another process claimed it first: whichever lane that is holds it.
     if ((err as NodeJS.ErrnoException).code === 'EEXIST') return readAgentLane(file) === lane;
+    onFailure?.(err instanceof Error ? err.message : String(err));
     return false;
   } finally {
     try { fs.unlinkSync(tmp); } catch { /* not created */ }

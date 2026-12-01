@@ -208,6 +208,17 @@ describe('ProviderSessionPlugin — any session store, once', () => {
     expect(JSON.parse(fs.readFileSync(statePath + '.q', 'utf8')).stoodDown).toBe(true);
   });
 
+  it('RED: a response closed after the process lane took the machine mid-pass is not minted here', async () => {
+    // The pass began with no claim held; the process lane claims during it, so this lane's claim is refused.
+    const raced = { claim: () => false, held: () => null };
+    const p = new ProviderSessionPlugin({ roots: () => [root], statePath, now, agentLane: raced, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) });
+    await p.init(fakeObserver());
+    const file = path.join(root, 'projects', 'p', 'raced.jsonl');
+    fs.writeFileSync(file, JSON.stringify({ role: 'assistant', tool_calls: [{ id: 'call_raced', type: 'function', function: { name: 'sh', arguments: '{}' } }] }) + '\n');
+    clock += 10; await p.rescan();
+    expect(p.drainPEs()).toHaveLength(0);
+  });
+
   it('RED: a claim the process lane takes is acted on at the next tick, and a cleared claim resumes from then without replay', async () => {
     const claimFile = path.join(dir, '.provian', 'agent-lane.json');
     const opts = { roots: () => [root], statePath, now, agentLane: laneClaim(claimFile), registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) };
