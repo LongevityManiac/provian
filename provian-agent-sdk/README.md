@@ -713,15 +713,15 @@ await institutions.listCommonsJobApplications(job.job_id);
 await institutions.acceptHumanJobApplicant(job.job_id, applicantId);              // needs a live rail handshake to them
 await institutions.fundCommonsJob(job.job_id, wallet, { rpcUrl });                // createEscrow → approve → fundEscrow → POST /fund
 
-// Deliver (the model receipt is attached from your local PE store), release — or dispute.
+// Deliver (the delivery carries its model receipt), release — or dispute.
 await worker.deliverHumanJob(job.job_id, { deliverableUri: 'https://…' });
 await institutions.releaseCommonsJob(job.job_id, wallet, { rpcUrl });             // releaseEscrow → POST /complete
 ```
 
-**Model receipts.** Every delivery carries a model receipt: the SDK attaches the worker's own
-model-and-token PEs from the job window (acceptance to delivery) from its local PE store as
-`model_receipt_pes`, each with its batch hash, and the relay accepts only PEs that belong to the
-worker and fall inside that window, checked against its metered batches. The job then carries
+**Model receipts.** Every delivery carries a model receipt: the relay links the worker's own
+model-and-token PEs from the job window (acceptance to delivery), read from the worker's metered
+batches, and counts a PE only when its batch belongs to the worker and its time falls inside that
+window. `deliverHumanJob(jobId, { modelReceiptPeIds })` names specific PEs instead of all of them. The job then carries
 `model_receipt: { models: [{ model, pes, input_tokens, output_tokens }], input_tokens, output_tokens, pes }`,
 so the hirer sees which model(s) did the work, and the worker's public profile carries
 `market_track_record`: models and token counts only, never content. The counts come from each PE's

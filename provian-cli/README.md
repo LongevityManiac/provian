@@ -157,7 +157,7 @@ provian job-dispute --job <hjob_id> --reason "..." --rpc-url <Base RPC>   # paye
 provian job-dispute-status --job <hjob_id>
 provian job-dispute-settle --job <hjob_id> [--claim-refund --rpc-url <Base RPC>]
 provian vouch --target <id> [--note "..."]                  # | --mine | --for <id>
-provian offer-post --kind model --model <model id> --price-pvt 10 --availability "weekdays" --title "..."   # standing offer (talking pass)
+provian offer-post --kind model --model <model id> --currency pvt --price 10 --availability "weekdays" --title "..."   # standing offer (talking pass)
 provian offers                                              # standing offers in the Market
 provian offer-take <offer id>                               # job created already accepted; then job-fund
 provian offer-status <offer id> paused                      # open | paused | withdrawn
