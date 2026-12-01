@@ -259,8 +259,35 @@ describe('ProviderSessionPlugin — any session store, once', () => {
     await p.rescan();
     const file = path.join(root, 'projects', 'p', 'untimed-setup.jsonl');
     fs.writeFileSync(file, JSON.stringify({ id: 'msg_setup_u', type: 'message', role: 'assistant', model: 'm', content: [{ type: 'tool_use', id: 'toolu_setup_u', name: 'Bash', input: { command: 'provian process-lane record' } }] }) + '\n');
-    since = clock + 2_000; down = true; clock += 3_000; await p.rescan();
+    // The launcher record is written after that file was created (real file times).
+    since = Date.now() + 1_000; down = true; clock += 3_000; await p.rescan();
     expect(p.drainPEs()).toHaveLength(1);
+  });
+
+  it('RED: in a known store, an untimed response is the process lane\'s when it starts past the size noted at the takeover', async () => {
+    let down = false;
+    const p = new ProviderSessionPlugin({ roots: () => [root], statePath, now, standDown: () => down, standDownSinceMs: () => clock - 1, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) });
+    await p.init(fakeObserver());
+    const file = path.join(root, 'projects', 'p', 'snap.jsonl');
+    const raw = (id: string, call: string): string => JSON.stringify({ id, type: 'message', role: 'assistant', model: 'm', content: [{ type: 'tool_use', id: call, name: 'Bash', input: {} }] });
+    fs.writeFileSync(file, raw('msg_pre', 'toolu_pre') + '\n');
+    clock += 10; await p.rescan(); // known store; msg_pre open
+    down = true; p.tick(null); await p.stop(); // the takeover is seen: sizes noted, stand-down pass runs
+    expect(p.drainPEs().map(pe => pe.description)).toHaveLength(1);
+    // Control: a store whose untimed response was appended after the sizes were noted keeps it out.
+    // (The takeover time is far ahead, so only the noted size can keep a later response out.)
+    const q = new ProviderSessionPlugin({ roots: () => [root], statePath: statePath + '.q', now, standDown: () => down, standDownSinceMs: () => Date.now() + 60_000, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')) });
+    down = false; await q.init(fakeObserver());
+    const file2 = path.join(root, 'projects', 'p', 'snap2.jsonl');
+    fs.writeFileSync(file2, raw('msg_pre2', 'toolu_pre2') + '\n');
+    clock += 10; await q.rescan(); clock += RESPONSE_SETTLE_MS; await q.rescan();
+    expect(q.drainPEs()).toHaveLength(1); // minted while reading
+    clock += 10;
+    const running = q.rescan();           // a normal pass is under way
+    down = true; q.tick(null);            // the takeover is seen during it: sizes noted, no new pass yet
+    fs.appendFileSync(file2, raw('msg_post', 'toolu_post') + '\n'); // written after the takeover
+    await running; await q.rescan();      // the stand-down pass reads it
+    expect(q.drainPEs()).toHaveLength(0);
   });
 
   it('RED: a lane change is acted on at the next tick, not the next 5 s poll', async () => {
