@@ -5564,13 +5564,13 @@
       "doneTitle": "你的钱包已备份",
       "body": "使用钱包前，请先选择一种备份方式。如果没有备份，丢失此浏览器就意味着丢失钱包。",
       "passkeyTitle": "用通行密钥备份",
-      "passkeyDesc": "Provian 保存用你的通行密钥和 PIN 加密的恢复助记词。Provian 永远无法打开它。在另一台电脑上，你的通行密钥和 PIN 可以恢复你的钱包。",
+      "passkeyDesc": "Provian 保存用你的通行密钥和 PIN 加密的恢复助记词。Provian 永远无法打开它。无论你在哪里打开网页版 Provian，你的通行密钥和 PIN 都可以恢复你的钱包。",
       "driveTitle": "备份到 Google Drive",
       "driveDesc": "你的恢复短语会用你自己设定的备份密码加密，并保存在你 Google Drive 中一个私密的 Provian 文件夹里。可在 Android 和网页上恢复。",
       "phraseTitle": "抄写你的恢复助记词",
       "phraseDesc": "把 12 个单词抄在纸上，并存放在安全的地方。",
       "recommended": "推荐",
-      "recommendedMac": "在 Mac 上推荐",
+      "recommendedApple": "在 Apple 设备上推荐",
       "passkeyPrompt": "用你的通行密钥备份钱包",
       "googleNotSignedIn": "未登录 Google Drive。请重试并选择你的 Google 账户。",
       "otherWalletMessage": "此 Google Drive 中已有另一个 Provian 钱包的备份。保留两份备份，还是用此钱包的备份替换它？",
@@ -5627,6 +5627,16 @@
     },
     "deleteData": {
       "driveNotDeleted": "无法删除你的 Google 云端硬盘备份。如需删除，请在电脑上打开 Google 云端硬盘，依次进入“设置”和“管理应用”，找到 Provian，然后选择“删除隐藏的应用数据”。"
+    },
+    "homeScreen": {
+      "beforeWallet": "创建钱包之前，先把 Provian 添加到主屏幕，钱包就会留在这台设备上：轻点“共享”（较新的 iPhone 在 ••• 里），再选“添加到主屏幕”。",
+      "withWallet": "把 Provian 添加到主屏幕，钱包就会留在这台设备上：轻点“共享”（较新的 iPhone 在 ••• 里），再选“添加到主屏幕”，然后在那里用你的备份恢复一次钱包。",
+      "hide": "隐藏"
+    },
+    "appStore": {
+      "title": "Provian 已登陆 App Store",
+      "body": "把你的钱包移到 iPhone 应用：先安装应用，再在这里打开“添加你的手机”，把这个钱包转过去。",
+      "open": "在 App Store 下载"
     }
   },
   "handoff": {

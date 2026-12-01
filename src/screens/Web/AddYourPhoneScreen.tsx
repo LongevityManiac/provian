@@ -21,6 +21,7 @@ import { MnemonicExportService } from '../../core/wallet/export/MnemonicExportSe
 import { useSensitiveDisplay } from '../../hooks/useSensitiveDisplay';
 import { useWalletStore } from '../../store/walletStore';
 import HandoffQrPanel from '../../components/HandoffQrPanel';
+import { useAppStoreListing } from '../../platform/web/useAppStoreListing';
 
 export const DOWNLOAD_URL = 'https://provian.ai/download';
 export const PLAY_URL = 'https://play.google.com/store/apps/details?id=com.provian.wallet';
@@ -33,6 +34,8 @@ export default function AddYourPhoneScreen({ navigation }: { navigation: { goBac
     const [error, setError] = useState<string | null>(null);
     const { value: phrase, reveal, hide } = useSensitiveDisplay({ ttlSeconds: 300 });
     const words = phrase === null ? [] : phrase.trim().split(/\s+/);
+    // Once the iPhone app is live, the iPhone button opens its App Store listing.
+    const appStoreListing = useAppStoreListing({ anyDevice: true });
 
     const show = async () => {
         if (busy) return;
@@ -73,7 +76,7 @@ export default function AddYourPhoneScreen({ navigation }: { navigation: { goBac
                 <Text style={styles.sectionTitle}>{t('handoff.olderApp')}</Text>
                 {step(1, t('webApp.addPhone.step1Title'), t('webApp.addPhone.step1Body'))}
                 <View style={styles.links}>
-                    <ActionTouchable style={styles.linkButton} onPress={() => { void Linking.openURL(DOWNLOAD_URL); }}>
+                    <ActionTouchable style={styles.linkButton} onPress={() => { void Linking.openURL(appStoreListing ?? DOWNLOAD_URL); }}>
                         <Ionicons name="logo-apple" size={18} color={COLORS.chrome} />
                         <Text style={styles.linkText}>{t('webApp.addPhone.iphone')}</Text>
                     </ActionTouchable>

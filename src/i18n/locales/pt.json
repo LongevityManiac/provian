@@ -5563,13 +5563,13 @@
       "doneTitle": "O backup da sua carteira está feito",
       "body": "Escolha um backup antes de usar sua carteira. Sem ele, perder este navegador significa perder a carteira.",
       "passkeyTitle": "Fazer backup com sua chave de acesso",
-      "passkeyDesc": "A Provian guarda sua frase de recuperação criptografada com sua chave de acesso e seu PIN. A Provian nunca consegue abri-la. Em outro computador, sua chave de acesso e seu PIN restauram sua carteira.",
+      "passkeyDesc": "A Provian guarda sua frase de recuperação criptografada com sua chave de acesso e seu PIN. A Provian nunca consegue abri-la. Onde quer que você abra o Provian na web, sua chave de acesso e seu PIN restauram sua carteira.",
       "driveTitle": "Fazer backup no Google Drive",
       "driveDesc": "Sua frase de recuperação é criptografada com uma senha de backup que você escolhe e salva em uma pasta privada da Provian no seu Google Drive. Pode ser restaurada no Android e na web.",
       "phraseTitle": "Anote sua frase de recuperação",
       "phraseDesc": "Copie suas 12 palavras no papel e guarde-as em um lugar seguro.",
       "recommended": "Recomendado",
-      "recommendedMac": "Recomendado no Mac",
+      "recommendedApple": "Recomendado em dispositivos Apple",
       "passkeyPrompt": "Faça backup da sua carteira com sua chave de acesso",
       "googleNotSignedIn": "Você não entrou no Google Drive. Tente novamente e escolha sua conta do Google.",
       "otherWalletMessage": "Este Google Drive já tem um backup de outra carteira Provian. Manter os dois backups ou substituí-lo pelo backup desta carteira?",
@@ -5626,6 +5626,16 @@
     },
     "deleteData": {
       "driveNotDeleted": "Não foi possível excluir seu backup no Google Drive. Para removê-lo, abra o Google Drive em um computador, vá em Configurações e depois em Gerenciar apps, encontre o Provian e escolha Excluir dados ocultos do app."
+    },
+    "homeScreen": {
+      "beforeWallet": "Adicione o Provian à Tela de Início antes de criar sua carteira, para que ela fique neste dispositivo: toque em Compartilhar (dentro de ••• nos iPhones mais novos) e depois em Adicionar à Tela de Início.",
+      "withWallet": "Adicione o Provian à Tela de Início para que sua carteira fique neste dispositivo: toque em Compartilhar (dentro de ••• nos iPhones mais novos), depois em Adicionar à Tela de Início, e restaure lá sua carteira uma vez com seu backup.",
+      "hide": "Ocultar"
+    },
+    "appStore": {
+      "title": "O Provian está na App Store",
+      "body": "Leve sua carteira para o app de iPhone: instale-o e depois abra Adicionar seu telefone aqui para trazer esta carteira.",
+      "open": "Baixar na App Store"
     }
   },
   "handoff": {

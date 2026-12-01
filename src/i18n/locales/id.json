@@ -5563,13 +5563,13 @@
       "doneTitle": "Dompet Anda sudah dicadangkan",
       "body": "Pilih cadangan sebelum Anda menggunakan dompet. Tanpa cadangan, kehilangan browser ini berarti kehilangan dompet.",
       "passkeyTitle": "Cadangkan dengan passkey Anda",
-      "passkeyDesc": "Provian menyimpan frasa pemulihan Anda dalam bentuk terenkripsi dengan passkey dan PIN Anda. Provian tidak pernah bisa membukanya. Di komputer lain, passkey dan PIN Anda memulihkan dompet Anda.",
+      "passkeyDesc": "Provian menyimpan frasa pemulihan Anda dalam bentuk terenkripsi dengan passkey dan PIN Anda. Provian tidak pernah bisa membukanya. Di mana pun Anda membuka Provian di web, passkey dan PIN Anda memulihkan dompet Anda.",
       "driveTitle": "Cadangkan ke Google Drive",
       "driveDesc": "Frasa pemulihan Anda dienkripsi dengan kata sandi cadangan yang Anda pilih dan disimpan di folder Provian pribadi di Google Drive Anda. Dapat dipulihkan di Android dan di web.",
       "phraseTitle": "Catat frasa pemulihan Anda",
       "phraseDesc": "Salin 12 kata Anda ke kertas dan simpan di tempat yang aman.",
       "recommended": "Disarankan",
-      "recommendedMac": "Disarankan di Mac",
+      "recommendedApple": "Disarankan di perangkat Apple",
       "passkeyPrompt": "Cadangkan dompet Anda dengan passkey Anda",
       "googleNotSignedIn": "Google Drive belum masuk. Coba lagi dan pilih akun Google Anda.",
       "otherWalletMessage": "Google Drive ini sudah berisi cadangan dompet Provian yang lain. Simpan kedua cadangan, atau ganti dengan cadangan dompet ini?",
@@ -5626,6 +5626,16 @@
     },
     "deleteData": {
       "driveNotDeleted": "Cadangan Google Drive Anda tidak dapat dihapus. Untuk menghapusnya, buka Google Drive di komputer, buka Setelan lalu Kelola aplikasi, cari Provian, dan pilih Hapus data aplikasi tersembunyi."
+    },
+    "homeScreen": {
+      "beforeWallet": "Tambahkan Provian ke Layar Utama sebelum membuat dompet, agar dompet tetap di perangkat ini: ketuk Bagikan (di dalam ••• pada iPhone yang lebih baru), lalu Tambah ke Layar Utama.",
+      "withWallet": "Tambahkan Provian ke Layar Utama agar dompet Anda tetap di perangkat ini: ketuk Bagikan (di dalam ••• pada iPhone yang lebih baru), lalu Tambah ke Layar Utama, dan pulihkan dompet Anda di sana sekali dengan cadangan Anda.",
+      "hide": "Sembunyikan"
+    },
+    "appStore": {
+      "title": "Provian ada di App Store",
+      "body": "Pindahkan dompet Anda ke aplikasi iPhone: instal aplikasinya, lalu buka Tambahkan ponsel Anda di sini untuk membawa dompet ini.",
+      "open": "Unduh di App Store"
     }
   },
   "handoff": {

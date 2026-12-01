@@ -21,6 +21,7 @@ import { useCommonsBlockStore } from './src/store/commonsBlockStore';
 import { resumeStorePurchases } from './src/core/store/storeRuntime';
 import InAppNotificationBanner from './src/components/InAppNotificationBanner';
 import WebOverlays from './src/platform/WebOverlays';
+import WebHomeScreenHint from './src/platform/WebHomeScreenHint';
 import {
   initializeServices,
   shutdownServices,
@@ -356,6 +357,7 @@ export default function App() {
     <SafeAreaProvider>
       <ThemeProvider>
         <StatusBar style="light" />
+        <WebHomeScreenHint />
         <AppNavigator
           navigationRef={navigationRef}
           onReady={handleNavigationReady}

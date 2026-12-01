@@ -5564,13 +5564,13 @@
       "doneTitle": "지갑이 백업되었습니다",
       "body": "지갑을 사용하기 전에 백업 방법을 선택하세요. 백업이 없으면 이 브라우저를 잃을 때 지갑도 잃게 됩니다.",
       "passkeyTitle": "패스키로 백업하기",
-      "passkeyDesc": "Provian은 패스키와 PIN으로 암호화된 복구 문구를 보관합니다. Provian은 이를 절대 열 수 없습니다. 다른 컴퓨터에서는 패스키와 PIN으로 지갑을 복원할 수 있습니다.",
+      "passkeyDesc": "Provian은 패스키와 PIN으로 암호화된 복구 문구를 보관합니다. Provian은 이를 절대 열 수 없습니다. 웹에서 Provian을 어디서 열든 패스키와 PIN으로 지갑을 복원할 수 있습니다.",
       "driveTitle": "Google Drive에 백업하기",
       "driveDesc": "복구 문구는 직접 정한 백업 비밀번호로 암호화되어 Google Drive의 비공개 Provian 폴더에 저장됩니다. Android와 웹에서 복원할 수 있습니다.",
       "phraseTitle": "복구 문구 적어 두기",
       "phraseDesc": "12개 단어를 종이에 옮겨 적고 안전한 곳에 보관하세요.",
       "recommended": "권장",
-      "recommendedMac": "Mac에서 권장",
+      "recommendedApple": "Apple 기기에서 권장",
       "passkeyPrompt": "패스키로 지갑 백업하기",
       "googleNotSignedIn": "Google Drive에 로그인되어 있지 않습니다. 다시 시도하고 Google 계정을 선택하세요.",
       "otherWalletMessage": "이 Google Drive에는 이미 다른 Provian 지갑의 백업이 있습니다. 두 백업을 모두 유지할까요, 아니면 이 지갑의 백업으로 교체할까요?",
@@ -5627,6 +5627,16 @@
     },
     "deleteData": {
       "driveNotDeleted": "Google Drive 백업을 삭제하지 못했습니다. 삭제하려면 컴퓨터에서 Google Drive를 열고 설정 > 앱 관리로 이동한 뒤 Provian을 찾아 숨겨진 앱 데이터 삭제를 선택하세요."
+    },
+    "homeScreen": {
+      "beforeWallet": "지갑을 만들기 전에 Provian을 홈 화면에 추가하면 지갑이 이 기기에 남습니다. 공유(최신 iPhone에서는 ••• 안)를 탭한 다음 홈 화면에 추가를 선택하세요.",
+      "withWallet": "Provian을 홈 화면에 추가하면 지갑이 이 기기에 남습니다. 공유(최신 iPhone에서는 ••• 안)를 탭하고 홈 화면에 추가를 선택한 뒤, 거기서 백업으로 지갑을 한 번 복원하세요.",
+      "hide": "숨기기"
+    },
+    "appStore": {
+      "title": "Provian이 App Store에 출시되었습니다",
+      "body": "지갑을 iPhone 앱으로 옮기세요. 앱을 설치한 다음 여기서 휴대폰 추가를 열어 이 지갑을 옮기세요.",
+      "open": "App Store에서 받기"
     }
   },
   "handoff": {

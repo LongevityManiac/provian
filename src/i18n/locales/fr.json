@@ -5563,13 +5563,13 @@
       "doneTitle": "Votre portefeuille est sauvegardé",
       "body": "Choisissez une sauvegarde avant d'utiliser votre portefeuille. Sans sauvegarde, perdre ce navigateur revient à perdre le portefeuille.",
       "passkeyTitle": "Sauvegarder avec votre clé d'accès",
-      "passkeyDesc": "Provian conserve votre phrase de récupération chiffrée avec votre clé d'accès et votre PIN. Provian ne peut jamais l'ouvrir. Sur un autre ordinateur, votre clé d'accès et votre PIN restaurent votre portefeuille.",
+      "passkeyDesc": "Provian conserve votre phrase de récupération chiffrée avec votre clé d'accès et votre PIN. Provian ne peut jamais l'ouvrir. Partout où vous ouvrez Provian sur le web, votre clé d'accès et votre PIN restaurent votre portefeuille.",
       "driveTitle": "Sauvegarder sur Google Drive",
       "driveDesc": "Votre phrase de récupération est chiffrée avec un mot de passe de sauvegarde que vous choisissez et enregistrée dans un dossier Provian privé de votre Google Drive. Elle se restaure sur Android et sur le web.",
       "phraseTitle": "Notez votre phrase de récupération",
       "phraseDesc": "Recopiez vos 12 mots sur papier et conservez-les en lieu sûr.",
       "recommended": "Recommandé",
-      "recommendedMac": "Recommandé sur Mac",
+      "recommendedApple": "Recommandé sur les appareils Apple",
       "passkeyPrompt": "Sauvegarder votre portefeuille avec votre clé d'accès",
       "googleNotSignedIn": "Vous n'êtes pas connecté à Google Drive. Réessayez et choisissez votre compte Google.",
       "otherWalletMessage": "Ce Google Drive contient déjà la sauvegarde d'un autre portefeuille Provian. Conserver les deux sauvegardes, ou la remplacer par la sauvegarde de ce portefeuille ?",
@@ -5626,6 +5626,16 @@
     },
     "deleteData": {
       "driveNotDeleted": "Votre sauvegarde Google Drive n'a pas pu être supprimée. Pour la retirer, ouvrez Google Drive sur un ordinateur, allez dans Paramètres, puis Gérer les applications, trouvez Provian et choisissez Supprimer les données d'application masquées."
+    },
+    "homeScreen": {
+      "beforeWallet": "Ajoutez Provian à votre écran d'accueil avant de créer votre portefeuille, pour qu'il reste sur cet appareil : touchez Partager (dans ••• sur les iPhone récents), puis Sur l'écran d'accueil.",
+      "withWallet": "Ajoutez Provian à votre écran d'accueil pour que votre portefeuille reste sur cet appareil : touchez Partager (dans ••• sur les iPhone récents), puis Sur l'écran d'accueil, et restaurez-y votre portefeuille une fois avec votre sauvegarde.",
+      "hide": "Masquer"
+    },
+    "appStore": {
+      "title": "Provian est sur l'App Store",
+      "body": "Passez votre portefeuille à l'app iPhone : installez-la, puis ouvrez Ajouter votre téléphone ici pour y transférer ce portefeuille.",
+      "open": "Télécharger dans l'App Store"
     }
   },
   "handoff": {

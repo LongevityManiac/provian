@@ -5563,13 +5563,13 @@
       "doneTitle": "Pochi yako ina nakala rudufu",
       "body": "Chagua nakala rudufu kabla ya kutumia pochi yako. Bila nakala rudufu, kupoteza kivinjari hiki ni kupoteza pochi.",
       "passkeyTitle": "Hifadhi kwa passkey yako",
-      "passkeyDesc": "Provian huhifadhi maneno yako ya urejesho yakiwa yamesimbwa kwa passkey na PIN yako. Provian haiwezi kamwe kuyafungua. Kwenye kompyuta nyingine, passkey na PIN yako hurejesha pochi yako.",
+      "passkeyDesc": "Provian huhifadhi maneno yako ya urejesho yakiwa yamesimbwa kwa passkey na PIN yako. Provian haiwezi kamwe kuyafungua. Popote unapofungua Provian kwenye wavuti, passkey na PIN yako hurejesha pochi yako.",
       "driveTitle": "Hifadhi kwenye Google Drive",
       "driveDesc": "Kifungu chako cha urejeshaji kinasimbwa kwa nenosiri la nakala rudufu unalochagua na kuhifadhiwa kwenye folda ya faragha ya Provian katika Google Drive yako. Kinarejeshwa kwenye Android na kwenye wavuti.",
       "phraseTitle": "Andika maneno yako ya urejesho",
       "phraseDesc": "Nakili maneno yako 12 kwenye karatasi na uyaweke mahali salama.",
       "recommended": "Inapendekezwa",
-      "recommendedMac": "Inapendekezwa kwenye Mac",
+      "recommendedApple": "Inapendekezwa kwenye vifaa vya Apple",
       "passkeyPrompt": "Hifadhi nakala rudufu ya pochi yako kwa passkey yako",
       "googleNotSignedIn": "Hujaingia kwenye Google Drive. Jaribu tena na uchague akaunti yako ya Google.",
       "otherWalletMessage": "Google Drive hii tayari ina nakala rudufu ya pochi nyingine ya Provian. Uhifadhi nakala zote mbili, au uibadilishe kwa nakala rudufu ya pochi hii?",
@@ -5626,6 +5626,16 @@
     },
     "deleteData": {
       "driveNotDeleted": "Nakala rudufu yako ya Google Drive haikuweza kufutwa. Ili kuiondoa, fungua Google Drive kwenye kompyuta, nenda kwenye Mipangilio, kisha Dhibiti programu, tafuta Provian na uchague Futa data fiche ya programu."
+    },
+    "homeScreen": {
+      "beforeWallet": "Ongeza Provian kwenye Skrini ya Mwanzo kabla ya kutengeneza pochi yako, ili ibaki kwenye kifaa hiki: gusa Shiriki (ndani ya ••• kwenye iPhone mpya), kisha Ongeza kwenye Skrini ya Mwanzo.",
+      "withWallet": "Ongeza Provian kwenye Skrini ya Mwanzo ili pochi yako ibaki kwenye kifaa hiki: gusa Shiriki (ndani ya ••• kwenye iPhone mpya), kisha Ongeza kwenye Skrini ya Mwanzo, na urejeshe pochi yako hapo mara moja kwa nakala yako ya akiba.",
+      "hide": "Ficha"
+    },
+    "appStore": {
+      "title": "Provian iko kwenye App Store",
+      "body": "Hamishia pochi yako kwenye programu ya iPhone: isakinishe, kisha fungua Ongeza simu yako hapa ili kuileta pochi hii.",
+      "open": "Ipate kwenye App Store"
     }
   },
   "handoff": {

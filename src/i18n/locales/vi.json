@@ -5563,13 +5563,13 @@
       "doneTitle": "Ví của bạn đã được sao lưu",
       "body": "Hãy chọn một cách sao lưu trước khi dùng ví. Nếu không sao lưu, mất trình duyệt này nghĩa là mất ví.",
       "passkeyTitle": "Sao lưu bằng khóa truy cập",
-      "passkeyDesc": "Provian lưu cụm từ khôi phục của bạn ở dạng mã hóa bằng khóa truy cập và mã PIN của bạn. Provian không bao giờ mở được bản này. Trên máy tính khác, khóa truy cập và mã PIN sẽ khôi phục ví của bạn.",
+      "passkeyDesc": "Provian lưu cụm từ khôi phục của bạn ở dạng mã hóa bằng khóa truy cập và mã PIN của bạn. Provian không bao giờ mở được bản này. Ở bất cứ đâu bạn mở Provian trên web, khóa truy cập và mã PIN sẽ khôi phục ví của bạn.",
       "driveTitle": "Sao lưu lên Google Drive",
       "driveDesc": "Cụm từ khôi phục của bạn được mã hóa bằng mật khẩu sao lưu do bạn chọn và lưu trong một thư mục Provian riêng tư trên Google Drive. Có thể khôi phục trên Android và trên web.",
       "phraseTitle": "Chép lại cụm từ khôi phục",
       "phraseDesc": "Chép 12 từ của bạn ra giấy và cất ở nơi an toàn.",
       "recommended": "Khuyến nghị",
-      "recommendedMac": "Khuyến nghị trên Mac",
+      "recommendedApple": "Khuyến nghị trên thiết bị Apple",
       "passkeyPrompt": "Sao lưu ví của bạn bằng khóa truy cập",
       "googleNotSignedIn": "Bạn chưa đăng nhập Google Drive. Hãy thử lại và chọn tài khoản Google của bạn.",
       "otherWalletMessage": "Google Drive này đã có bản sao lưu của một ví Provian khác. Giữ cả hai bản sao lưu, hay thay bằng bản sao lưu của ví này?",
@@ -5626,6 +5626,16 @@
     },
     "deleteData": {
       "driveNotDeleted": "Không thể xóa bản sao lưu trên Google Drive của bạn. Để xóa, hãy mở Google Drive trên máy tính, vào Cài đặt, rồi Quản lý ứng dụng, tìm Provian và chọn Xóa dữ liệu ứng dụng ẩn."
+    },
+    "homeScreen": {
+      "beforeWallet": "Thêm Provian vào Màn hình chính trước khi tạo ví để ví ở lại trên thiết bị này: chạm Chia sẻ (trong ••• trên iPhone đời mới), rồi Thêm vào MH chính.",
+      "withWallet": "Thêm Provian vào Màn hình chính để ví của bạn ở lại trên thiết bị này: chạm Chia sẻ (trong ••• trên iPhone đời mới), rồi Thêm vào MH chính, và khôi phục ví ở đó một lần bằng bản sao lưu.",
+      "hide": "Ẩn"
+    },
+    "appStore": {
+      "title": "Provian đã có trên App Store",
+      "body": "Chuyển ví của bạn sang ứng dụng iPhone: cài đặt ứng dụng, rồi mở Thêm điện thoại của bạn tại đây để chuyển ví này sang.",
+      "open": "Tải về trên App Store"
     }
   },
   "handoff": {
