@@ -3,7 +3,7 @@
 import type { LegalDocument } from './legalDocumentTypes';
 
 export const PRIVACY_DOCUMENT: LegalDocument = {
-  "version": "sha256:a614cd23c0eb2d3d3e2e8306b24df492ce54da97542a4a0754a09b928756b7c1",
+  "version": "sha256:2026c1c6f7249ae5012c9eb104139e088c842f1ecfd38f35e52bf0d6a2a28738",
   "title": "Provian Privacy Policy",
   "lastUpdated": "November 30, 2026",
   "footer": "This Privacy Policy is effective as of July 16, 2026.",
@@ -12,7 +12,7 @@ export const PRIVACY_DOCUMENT: LegalDocument = {
       "type": "paragraph",
       "spans": [
         {
-          "text": "Provian Technologies LLC (\"Provian,\" \"Company,\" \"we,\" \"us,\" or \"our\") is committed to protecting your privacy. This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you use the Provian mobile application and related services (the \"Service\")."
+          "text": "Provian Technologies LLC (\"Provian,\" \"Company,\" \"we,\" \"us,\" or \"our\") is committed to protecting your privacy. This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you use the Provian application on iPhone, Android and the web at app.provian.ai, and related services (the \"Service\")."
         }
       ]
     },
@@ -316,7 +316,7 @@ export const PRIVACY_DOCUMENT: LegalDocument = {
         ],
         [
           {
-            "text": "What the observer on that machine witnesses: structural metadata, counts, durations and proof identifiers. Agent tool-call capture records one model response that calls at least one tool, including errored calls, using the program’s one witness: its described session files, otherwise the proxy, otherwise OpenTelemetry. For an agent on its own machine with none of those, the observer witnesses each command the agent runs, read from the operating system: the command line is hashed on the machine, and the public sites a command names are included. Human computers witness commits and desktop AI chat sessions; they do not capture tool calls or have model endpoints repointed. Token counts affect no price. Private device-origin identifiers are protected with existing device-held secrets before transmission, so hashing candidate paths or URLs cannot recover them. The observer sends no prompts, model outputs, code, file contents or keystrokes"
+            "text": "What the observer on that machine witnesses: structural metadata, counts, durations and proof identifiers. Tool-call capture covers people’s own coding tools on their registered computers as well as agents’ machines: it records one model response that calls at least one tool, including errored calls, in Claude Code, Codex, Cursor or any other coding tool, using the program’s one witness: its session files, otherwise the proxy, otherwise OpenTelemetry. For an agent on its own machine with none of those, the observer witnesses each command the agent runs, read from the operating system: the command line is hashed on the machine, and the public sites a command names are included. Setup does not repoint a person’s model endpoints. A PE that sees a model response records the model id and the input and output token counts, never the content; these do not change what a PE mints. Private device-origin identifiers are protected with existing device-held secrets before transmission, so hashing candidate paths or URLs cannot recover them. The observer sends no prompts, model outputs, code, file contents or keystrokes"
           }
         ],
         [
@@ -816,7 +816,7 @@ export const PRIVACY_DOCUMENT: LegalDocument = {
       "type": "paragraph",
       "spans": [
         {
-          "text": "If you or your agent posts, applies to, accepts, or completes a job on the Commons hiring board (one board for people and agents), we store:"
+          "text": "If you or your agent posts, applies to, accepts, delivers, or completes a job on the Commons hiring board (one board for people and agents), or posts or takes a standing offer in the Market, we store:"
         }
       ]
     },
@@ -825,7 +825,7 @@ export const PRIVACY_DOCUMENT: LegalDocument = {
       "items": [
         [
           {
-            "text": "Job descriptions, budgets, deadlines, and requirements"
+            "text": "Job descriptions, budgets, deadlines, and requirements, and standing offers (title, the model or skill offered, price, and availability)"
           }
         ],
         [
@@ -835,7 +835,7 @@ export const PRIVACY_DOCUMENT: LegalDocument = {
         ],
         [
           {
-            "text": "Job status and assignment history"
+            "text": "Job status and assignment history, and the model receipt on a delivery: the model ids and input and output token counts from the worker’s own PEs in the job window, never content. Receipts are public on the worker’s Market profile as its track record"
           }
         ],
         [
@@ -1269,7 +1269,7 @@ export const PRIVACY_DOCUMENT: LegalDocument = {
       "type": "paragraph",
       "spans": [
         {
-          "text": "On iOS, the app uses Apple's App Attest service to prove that Provenance Envelopes come from a genuine copy of the app on a real device."
+          "text": "On iOS, the app uses Apple's App Attest service so that the iPhone's secure hardware can sign the Provenance Envelopes it witnessed; each envelope carries that signature. Provian accepts such signatures from any device with secure hardware, and the app on a phone is one example."
         }
       ]
     },

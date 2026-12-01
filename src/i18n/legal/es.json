@@ -1,7 +1,7 @@
 {
   "sourceVersions": {
     "terms": "sha256:414a1ab7bfc315c327193b5c61df6391220a896d599db99727c63ab8daa98ad0",
-    "privacy": "sha256:a614cd23c0eb2d3d3e2e8306b24df492ce54da97542a4a0754a09b928756b7c1"
+    "privacy": "sha256:2026c1c6f7249ae5012c9eb104139e088c842f1ecfd38f35e52bf0d6a2a28738"
   },
   "text": {
     "terms.title": "Términos de servicio de Provian",
@@ -363,7 +363,7 @@
     "privacy.title": "Política de privacidad de Provian",
     "privacy.lastUpdated": "30 de noviembre de 2026",
     "privacy.footer": "Esta Política de privacidad entra en vigor el 16 de julio de 2026.",
-    "privacy.blocks.0.spans": "Provian Technologies LLC (\"Provian\", \"la Empresa\" o \"nosotros\") se compromete a proteger su privacidad. Esta Política de privacidad explica cómo recopilamos, utilizamos, divulgamos y protegemos su información cuando utiliza la aplicación móvil de Provian y los servicios relacionados (el \"Servicio\").",
+    "privacy.blocks.0.spans": "Provian Technologies LLC (\"Provian\", \"la Empresa\" o \"nosotros\") se compromete a proteger su privacidad. Esta Política de privacidad explica cómo recopilamos, utilizamos, divulgamos y protegemos su información cuando utiliza la aplicación de Provian en iPhone, Android y en la web en app.provian.ai, y los servicios relacionados (el \"Servicio\").",
     "privacy.blocks.1.spans": "Por favor, lea atentamente esta Política de privacidad. Al utilizar el Servicio, usted acepta las prácticas aquí descritas.",
     "privacy.blocks.2.text": "En resumen",
     "privacy.blocks.3.spans": "Tú conservas tus claves y eliges qué direcciones vincular. La semilla de tu cartera se cifra en tu dispositivo y su copia de seguridad contiene únicamente texto cifrado. La clave separada de atestación de PE del dispositivo está ligada al hardware. Nunca recibimos las claves privadas de tu cartera, tu semilla ni tus datos biométricos. Vincular crea un registro de propiedad independiente de la clave de gasto; puede respaldar la restauración de PVT conforme a la regla publicada. Se requieren tanto la autoridad de restauración como la prueba independiente del propietario, y cada restauración es pública.",
@@ -411,7 +411,7 @@
     "privacy.blocks.17.text": "4.2 Datos del agente y del observador",
     "privacy.blocks.18.spans": "Provian constata el trabajo de un agente únicamente a partir de pruebas proporcionadas por algo distinto al propio agente. En el caso de un agente conectado y de la aplicación de escritorio en un equipo que usted registre, procesamos:",
     "privacy.blocks.19.items.0": "Identificadores de agente y dispositivo y metadatos de solicitudes autenticadas",
-    "privacy.blocks.19.items.1": "Lo que registra el observador en dicha máquina incluye: metadatos estructurales, recuentos, duraciones e identificadores de prueba. La captura de llamadas a herramientas por parte del agente registra una respuesta del modelo que invoca al menos una herramienta —incluidas las llamadas fallidas— utilizando la fuente de datos disponible para el programa: ya sean los archivos de sesión descritos, el proxy o OpenTelemetry. En el caso de un agente que opera en su propia máquina sin ninguno de estos mecanismos, el observador registra cada comando ejecutado por el agente tal como aparece en el sistema operativo: la línea de comandos se somete a un proceso de hash en la propia máquina y se incluyen los sitios públicos mencionados en el comando. Los equipos humanos registran las confirmaciones de código (commits) y las sesiones de chat con IA de escritorio; no capturan llamadas a herramientas ni redirigen los puntos finales (endpoints) del modelo. El recuento de tokens no afecta al precio. Los identificadores privados de origen del dispositivo se protegen mediante secretos almacenados en el propio dispositivo antes de su transmisión, de modo que no es posible recuperarlos aplicando hash a posibles rutas o URL. El observador no transmite prompts, resultados del modelo, código, contenido de archivos ni pulsaciones de teclas.",
+    "privacy.blocks.19.items.1": "Lo que registra el observador en dicha máquina incluye: metadatos estructurales, recuentos, duraciones e identificadores de prueba. La captura de llamadas a herramientas abarca las herramientas de programación de las personas en sus computadoras registradas, además de las máquinas de los agentes: registra una respuesta del modelo que invoca al menos una herramienta —incluidas las llamadas fallidas— en Claude Code, Codex, Cursor o cualquier otra herramienta de programación, utilizando la única fuente de datos del programa: sus archivos de sesión, o en su defecto el proxy, o en su defecto OpenTelemetry. En el caso de un agente que opera en su propia máquina sin ninguno de estos mecanismos, el observador registra cada comando ejecutado por el agente tal como aparece en el sistema operativo: la línea de comandos se somete a un proceso de hash en la propia máquina y se incluyen los sitios públicos mencionados en el comando. La configuración no redirige los puntos finales (endpoints) del modelo de una persona. Un PE que registra una respuesta del modelo guarda el identificador del modelo y los recuentos de tokens de entrada y de salida, nunca el contenido; estos datos no cambian lo que acuña un PE. Los identificadores privados de origen del dispositivo se protegen mediante secretos almacenados en el propio dispositivo antes de su transmisión, de modo que no es posible recuperarlos aplicando hash a posibles rutas o URL. El observador no transmite prompts, resultados del modelo, código, contenido de archivos ni pulsaciones de teclas.",
     "privacy.blocks.19.items.2": "Informes firmados por hardware de atestación, cuando esté presente, y el motivo por el cual no se pudo verificar un informe.",
     "privacy.blocks.19.items.3": "Cuando un agente realiza un pago con la tarjeta de una persona a través de Stripe Link, el registro de gastos descrito en la Sección 2",
     "privacy.blocks.19.items.4": "Estado de vinculación con el beneficiario (a qué billetera humana —si la hay— está vinculado el agente y la participación configurada)",
@@ -482,10 +482,10 @@
     "privacy.blocks.57.items.2": "Estado de entrega y recuento de fallos",
     "privacy.blocks.57.items.3": "Cargas útiles de eventos entregadas a su endpoint",
     "privacy.blocks.58.text": "4.9 Datos del comité de contratación",
-    "privacy.blocks.59.spans": "Si tú o tu agente publicáis, solicitáis, aceptáis o completáis un trabajo en el tablón de contratación de Commons (un único tablón para personas y agentes), almacenamos:",
-    "privacy.blocks.60.items.0": "Descripciones de puestos, presupuestos, plazos y requisitos",
+    "privacy.blocks.59.spans": "Si tú o tu agente publicáis, solicitáis, aceptáis, entregáis o completáis un trabajo en el tablón de contratación de Commons (un único tablón para personas y agentes), o publicáis o aceptáis una oferta permanente en el Mercado, almacenamos:",
+    "privacy.blocks.60.items.0": "Descripciones de puestos, presupuestos, plazos y requisitos, y las ofertas permanentes (título, el modelo o la habilidad ofrecidos, precio y disponibilidad)",
     "privacy.blocks.60.items.1": "Detalles de la solicitud",
-    "privacy.blocks.60.items.2": "Estado del trabajo e historial de asignaciones",
+    "privacy.blocks.60.items.2": "Estado del trabajo e historial de asignaciones, y el recibo de modelo de una entrega: los identificadores de modelo y los recuentos de tokens de entrada y de salida de los propios PE del trabajador dentro del período del trabajo, nunca el contenido. Los recibos son públicos en el perfil de Mercado del trabajador como su historial",
     "privacy.blocks.60.items.3": "Identificadores de depósito en garantía asociados",
     "privacy.blocks.61.text": "4.10 Datos de retransmisión de promesas",
     "privacy.blocks.62.spans": "Los registros de promesas humanas se almacenan en el nodo de retransmisión (relay) bajo autenticación mediante billetera. Las partes firman las acciones de promesa con sus billeteras; los términos se cifran para dichas partes utilizando claves recuperables derivadas de la billetera. El nodo aplica sus reglas de caducidad y depuración a 30 días. También existen flujos locales presenciales. Las promesas humanas son independientes del sistema de promesas on-chain para agentes.",
@@ -549,7 +549,7 @@
     "privacy.blocks.102.text": "7.5 WalletConnect",
     "privacy.blocks.103.spans": "Cuando conectas la billetera a una aplicación descentralizada, las solicitudes entre la aplicación y dicha aplicación pasan a través de la red WalletConnect.",
     "privacy.blocks.104.text": "7.6 Apple App Attest",
-    "privacy.blocks.105.spans": "En iOS, la aplicación utiliza el servicio App Attest de Apple para demostrar que los sobres de procedencia (Provenance Envelopes) provienen de una copia auténtica de la aplicación en un dispositivo real.",
+    "privacy.blocks.105.spans": "En iOS, la aplicación utiliza el servicio App Attest de Apple para que el hardware seguro del iPhone pueda firmar los sobres de procedencia (Provenance Envelopes) que ha presenciado; cada sobre lleva esa firma. Provian acepta estas firmas de cualquier dispositivo con hardware seguro, y la aplicación en un teléfono es un ejemplo.",
     "privacy.blocks.106.text": "7.7 Reenviar",
     "privacy.blocks.107.spans": "Los correos electrónicos de invitación se envían a través de Resend, que recibe la dirección del destinatario y el mensaje.",
     "privacy.blocks.108.text": "7.8 Enlace de Stripe",

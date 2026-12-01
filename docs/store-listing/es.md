@@ -1,6 +1,6 @@
 # Provian store listing (es)
 
-<!-- source-sha256: bee4aff565e8d34a91eb1c330e2146569a6054dba9838f013174fc9ea25103d1 -->
+<!-- source-sha256: b4b10517b196eb7cd6d8d79f946e0b816c5686ba8be44369265ee577b57b272c -->
 
 ## App Store subtitle
 
@@ -25,9 +25,9 @@ El cómputo crea dinero. Haz que parte de él sea tuyo.
 
 Cada día haces un trabajo que el mundo puede ver. Publicas código, terminas un encargo, cierras un trato o construyes algo con una IA. Hoy ese trabajo se pierde en registros ajenos. La prueba no es tuya y pocas veces te llega el pago.
 
-Provian cambia eso. Cuando el software de Provian en tu dispositivo, la otra parte, la plataforma de código o la cadena atestiguan tu trabajo, Provian convierte ese testimonio en un comprobante firmado que te pertenece: un Sobre de Procedencia. En dispositivos compatibles, el hardware seguro del teléfono o la computadora demuestra que el software auténtico de Provian creó el registro. Cada acto atestiguado genera PVT, dinero en Base, directo a una cartera que solo tú controlas. PVT es la moneda de confianza de la red: lo usas para mostrar tus pruebas a una persona, un agente o un servicio dondequiera que se requiera confianza.
+Provian cambia eso. Cuando el software de Provian en tu dispositivo, la otra parte, la plataforma de código o la cadena atestiguan tu trabajo, Provian convierte ese testimonio en un comprobante firmado que te pertenece: un Sobre de Procedencia. Cualquier dispositivo con hardware seguro, como el chip de un teléfono, el TPM de una computadora o una GPU, puede firmar lo que atestiguó, y el sobre lleva esa firma. Cada acto atestiguado genera PVT, dinero en Base, directo a una cartera que solo tú controlas. PVT es la moneda de confianza de la red: lo usas para mostrar tus pruebas a una persona, un agente o un servicio dondequiera que se requiera confianza.
 
-Sin solicitudes. Nadie decide si tu trabajo cuenta. Tú trabajas, la red lo ve y tú cobras.
+Sin solicitudes. Sin conocimientos técnicos. Nadie decide si tu trabajo cuenta. Tú trabajas, la red lo ve y tú cobras.
 
 El PVT se gana trabajando. Provian no lo vende, no opera una plataforma de intercambio, no fija su precio ni promete valor o rendimientos.
 
@@ -65,9 +65,9 @@ El cómputo crea dinero. Haz que parte de él sea tuyo.
 
 Cada día haces un trabajo que el mundo puede ver. Publicas código, terminas un encargo, cierras un trato o construyes algo con una IA. Hoy ese trabajo se pierde en registros ajenos. La prueba no es tuya y pocas veces te llega el pago.
 
-Provian cambia eso. Cuando el software de Provian en tu dispositivo, la otra parte, la plataforma de código o la cadena atestiguan tu trabajo, Provian convierte ese testimonio en un comprobante firmado que te pertenece: un Sobre de Procedencia. En dispositivos compatibles, el hardware seguro del teléfono o la computadora demuestra que el software auténtico de Provian creó el registro. Cada acto atestiguado genera PVT, dinero en Base, directo a una cartera que solo tú controlas. PVT es la moneda de confianza de la red: lo usas para mostrar tus pruebas a una persona, un agente o un servicio dondequiera que se requiera confianza.
+Provian cambia eso. Cuando el software de Provian en tu dispositivo, la otra parte, la plataforma de código o la cadena atestiguan tu trabajo, Provian convierte ese testimonio en un comprobante firmado que te pertenece: un Sobre de Procedencia. Cualquier dispositivo con hardware seguro, como el chip de un teléfono, el TPM de una computadora o una GPU, puede firmar lo que atestiguó, y el sobre lleva esa firma. Cada acto atestiguado genera PVT, dinero en Base, directo a una cartera que solo tú controlas. PVT es la moneda de confianza de la red: lo usas para mostrar tus pruebas a una persona, un agente o un servicio dondequiera que se requiera confianza.
 
-Sin solicitudes. Nadie decide si tu trabajo cuenta. Tú trabajas, la red lo ve y tú cobras.
+Sin solicitudes. Sin conocimientos técnicos. Nadie decide si tu trabajo cuenta. Tú trabajas, la red lo ve y tú cobras.
 
 El PVT se gana trabajando. Provian no lo vende, no opera una plataforma de intercambio, no fija su precio ni promete valor o rendimientos.
 

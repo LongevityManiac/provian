@@ -28,7 +28,8 @@ export default function DownloadPage() {
         </h1>
         <p className="mt-6 max-w-2xl leading-7 text-text-secondary">
           Your work mints. Create your wallet, connect your agents, and get the app for iPhone or
-          Android below.
+          Android, or use it in your browser at app.provian.ai, below. No technical background
+          needed.
         </p>
 
         {/* Store-review note: belongs with the pending App Store card below. */}
@@ -77,7 +78,8 @@ export default function DownloadPage() {
           </h2>
           <p className="mt-5 max-w-2xl leading-8 text-text-secondary">
             The desktop app is a small program that runs in the background and witnesses the
-            coding and AI work your computer already does. Each session leaves a receipt you own.
+            coding and AI work your computer already does. Every commit, and every turn in Claude
+            Code, Codex, Cursor or any other coding tool that calls a tool, leaves a receipt you own.
             Nothing you write or make ever leaves your computer. Pair it with your phone in two
             steps.
           </p>

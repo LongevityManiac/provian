@@ -81,7 +81,7 @@ export const DAEMON_WITNESSES: readonly DaemonWitness[] = [
   {
     icon: 'Sparkles',
     title: 'Model turns',
-    body: 'Each agent model response that calls a tool, even one that errors, leaves one receipt; responses with no tool call do not mint. Each program has one witness: the session files it already writes, or the local proxy if it writes none, or OpenTelemetry if neither applies. An agent on its own machine with none of those, such as one living on its own computer in the cloud, has each command it runs witnessed from the operating system, one receipt per command. Changing model, provider or sign-in keeps the witness. A person’s own computer witnesses commits and desktop chat, not tool calls.',
+    body: 'Each model response that calls a tool, even one that errors, in Claude Code, Codex, Cursor or any other coding tool, leaves one receipt that mints to you at 100%; responses with no tool call do not mint. Your commits keep minting too, and a commit’s receipt lists the AI turns that produced it. Tools that save the AI provider’s own responses need no setup. Each program has one witness: the session files it already writes, or the local proxy if it writes none, or OpenTelemetry if neither applies. The receipt records the model and its token counts, never your prompts, code or results, and each turn mints once. On an agent’s computer the same turns mint to the agent; an agent on its own machine with none of those witnesses, such as one living on its own computer in the cloud, has each command it runs witnessed from the operating system, one receipt per command. Changing model, provider or sign-in keeps the witness.',
   },
 ]
 

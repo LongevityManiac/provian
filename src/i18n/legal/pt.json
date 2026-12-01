@@ -1,7 +1,7 @@
 {
   "sourceVersions": {
     "terms": "sha256:414a1ab7bfc315c327193b5c61df6391220a896d599db99727c63ab8daa98ad0",
-    "privacy": "sha256:a614cd23c0eb2d3d3e2e8306b24df492ce54da97542a4a0754a09b928756b7c1"
+    "privacy": "sha256:2026c1c6f7249ae5012c9eb104139e088c842f1ecfd38f35e52bf0d6a2a28738"
   },
   "text": {
     "terms.title": "Termos de Serviço da Provian",
@@ -363,7 +363,7 @@
     "privacy.title": "Política de Privacidade da Provian",
     "privacy.lastUpdated": "30 de novembro de 2026",
     "privacy.footer": "Esta Política de Privacidade entra em vigor em 16 de julho de 2026.",
-    "privacy.blocks.0.spans": "A Provian Technologies LLC (\"Provian\", \"Empresa\" ou \"nós\") está comprometida em proteger a sua privacidade. Esta Política de Privacidade explica como coletamos, usamos, divulgamos e protegemos as suas informações quando você utiliza o aplicativo móvel da Provian e serviços relacionados (o \"Serviço\").",
+    "privacy.blocks.0.spans": "A Provian Technologies LLC (\"Provian\", \"Empresa\" ou \"nós\") está comprometida em proteger a sua privacidade. Esta Política de Privacidade explica como coletamos, usamos, divulgamos e protegemos as suas informações quando você utiliza o aplicativo da Provian no iPhone, no Android e na web em app.provian.ai, e serviços relacionados (o \"Serviço\").",
     "privacy.blocks.1.spans": "Por favor, leia esta Política de Privacidade atentamente. Ao utilizar o Serviço, você concorda com as práticas aqui descritas.",
     "privacy.blocks.2.text": "A versão resumida",
     "privacy.blocks.3.spans": "Você guarda suas chaves e escolhe quais endereços vincular. A semente da carteira é criptografada no dispositivo e seu backup contém apenas texto cifrado. A chave separada de atestação de PE do dispositivo é vinculada ao hardware. Nunca recebemos as chaves privadas da carteira, a semente ou seus dados biométricos. A vinculação cria um registro de propriedade separado da chave de gastos; ele pode apoiar a restauração de PVT conforme a regra publicada. Tanto a autoridade de restauração quanto a prova independente do proprietário são necessárias, e toda restauração é pública.",
@@ -411,7 +411,7 @@
     "privacy.blocks.17.text": "4.2 Dados de Agente e Observador",
     "privacy.blocks.18.spans": "A Provian atesta o trabalho de um agente apenas com base em evidências fornecidas por algo que não seja o próprio agente. No caso de um agente conectado e do aplicativo para desktop em um computador registrado por você, processamos:",
     "privacy.blocks.19.items.0": "Identificadores de agente e dispositivo e metadados de solicitações autenticadas",
-    "privacy.blocks.19.items.1": "O que o observador nessa máquina registra: metadados estruturais, contagens, durações e identificadores de prova. A captura de chamadas de ferramentas pelo agente registra uma resposta do modelo que invoca pelo menos uma ferramenta — incluindo chamadas com erro — utilizando a fonte de dados disponível para o programa: seus arquivos de sessão, o proxy ou o OpenTelemetry. Para um agente em uma máquina própria que não utilize nenhum desses recursos, o observador registra cada comando executado pelo agente, lido a partir do sistema operacional: a linha de comando passa por um processo de hash na própria máquina, e os sites públicos mencionados no comando são incluídos. Em computadores utilizados por humanos, registram-se commits e sessões de chat com IA para desktop; não há captura de chamadas de ferramentas nem redirecionamento de endpoints de modelos. As contagens de tokens não afetam os preços. Identificadores privados de origem do dispositivo são protegidos por segredos armazenados no próprio dispositivo antes da transmissão, de modo que a aplicação de hash em caminhos ou URLs candidatos não permite recuperá-los. O observador não envia prompts, saídas do modelo, códigos, conteúdos de arquivos ou teclas pressionadas.",
+    "privacy.blocks.19.items.1": "O que o observador nessa máquina registra: metadados estruturais, contagens, durações e identificadores de prova. A captura de chamadas de ferramentas abrange as ferramentas de programação das pessoas em seus computadores registrados, além das máquinas dos agentes: ela registra uma resposta do modelo que invoca pelo menos uma ferramenta — incluindo chamadas com erro — no Claude Code, no Codex, no Cursor ou em qualquer outra ferramenta de programação, utilizando a única fonte de dados do programa: seus arquivos de sessão, ou, na falta deles, o proxy, ou, na falta deste, o OpenTelemetry. Para um agente em uma máquina própria que não utilize nenhum desses recursos, o observador registra cada comando executado pelo agente, lido a partir do sistema operacional: a linha de comando passa por um processo de hash na própria máquina, e os sites públicos mencionados no comando são incluídos. A configuração não redireciona os endpoints de modelo de uma pessoa. Um PE que observa uma resposta do modelo registra o identificador do modelo e as contagens de tokens de entrada e de saída, nunca o conteúdo; esses dados não alteram o que um PE cunha. Identificadores privados de origem do dispositivo são protegidos por segredos armazenados no próprio dispositivo antes da transmissão, de modo que a aplicação de hash em caminhos ou URLs candidatos não permite recuperá-los. O observador não envia prompts, saídas do modelo, códigos, conteúdos de arquivos ou teclas pressionadas.",
     "privacy.blocks.19.items.2": "Relatórios assinados por hardware de atestação, quando presentes, e o motivo pelo qual um relatório não pôde ser verificado",
     "privacy.blocks.19.items.3": "Quando um agente realiza um pagamento com o cartão de uma pessoa por meio do Stripe Link, o registro de gastos descrito na Seção 2",
     "privacy.blocks.19.items.4": "Estado da vinculação ao beneficiário (a qual carteira humana — se houver — o agente está vinculado e a participação configurada)",
@@ -482,10 +482,10 @@
     "privacy.blocks.57.items.2": "Status de entrega e contagem de falhas",
     "privacy.blocks.57.items.3": "Payloads de evento entregues ao seu endpoint",
     "privacy.blocks.58.text": "4.9 Dados do Painel de Contratação",
-    "privacy.blocks.59.spans": "Se você ou seu agente publicar, candidatar-se a, aceitar ou concluir um trabalho no quadro de contratações do Commons (um quadro único para pessoas e agentes), nós armazenamos:",
-    "privacy.blocks.60.items.0": "Descrições de cargos, orçamentos, prazos e requisitos",
+    "privacy.blocks.59.spans": "Se você ou seu agente publicar, candidatar-se a, aceitar, entregar ou concluir um trabalho no quadro de contratações do Commons (um quadro único para pessoas e agentes), ou publicar ou aceitar uma oferta permanente no Mercado, nós armazenamos:",
+    "privacy.blocks.60.items.0": "Descrições de cargos, orçamentos, prazos e requisitos, e ofertas permanentes (título, o modelo ou a habilidade oferecidos, preço e disponibilidade)",
     "privacy.blocks.60.items.1": "Detalhes da candidatura",
-    "privacy.blocks.60.items.2": "Status da tarefa e histórico de atribuições",
+    "privacy.blocks.60.items.2": "Status da tarefa e histórico de atribuições, e o recibo de modelo de uma entrega: os identificadores de modelo e as contagens de tokens de entrada e de saída dos próprios PEs do trabalhador no período do trabalho, nunca o conteúdo. Os recibos são públicos no perfil de Mercado do trabalhador como seu histórico",
     "privacy.blocks.60.items.3": "Identificadores de escrow associados",
     "privacy.blocks.61.text": "4.10 Dados de Repasse de Promise",
     "privacy.blocks.62.spans": "Registros de promessas feitas por humanos são armazenados no relay mediante autenticação via carteira. As partes assinam as ações de promessa com suas carteiras; os termos são criptografados para as partes utilizando chaves recuperáveis derivadas da carteira. O relay aplica suas regras de expiração e exclusão de 30 dias. Também existem fluxos locais presenciais. As promessas feitas por humanos são distintas do mecanismo de promessas on-chain utilizado por agentes.",
@@ -549,7 +549,7 @@
     "privacy.blocks.102.text": "7.5 WalletConnect",
     "privacy.blocks.103.spans": "Quando você conecta a carteira a um aplicativo descentralizado, as solicitações entre o aplicativo e esse sistema passam pela rede WalletConnect.",
     "privacy.blocks.104.text": "7.6 Apple App Attest",
-    "privacy.blocks.105.spans": "No iOS, o aplicativo utiliza o serviço App Attest da Apple para comprovar que os Provenance Envelopes provêm de uma cópia legítima do aplicativo em um dispositivo real.",
+    "privacy.blocks.105.spans": "No iOS, o aplicativo utiliza o serviço App Attest da Apple para que o hardware seguro do iPhone possa assinar os Provenance Envelopes que testemunhou; cada envelope traz essa assinatura. A Provian aceita essas assinaturas de qualquer dispositivo com hardware seguro, e o aplicativo em um telefone é um exemplo.",
     "privacy.blocks.106.text": "7.7 Reenviar",
     "privacy.blocks.107.spans": "Os e-mails de convite são entregues por meio do Resend, que recebe o endereço do destinatário e a mensagem.",
     "privacy.blocks.108.text": "7.8 Stripe Link",

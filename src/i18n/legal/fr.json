@@ -1,7 +1,7 @@
 {
   "sourceVersions": {
     "terms": "sha256:414a1ab7bfc315c327193b5c61df6391220a896d599db99727c63ab8daa98ad0",
-    "privacy": "sha256:a614cd23c0eb2d3d3e2e8306b24df492ce54da97542a4a0754a09b928756b7c1"
+    "privacy": "sha256:2026c1c6f7249ae5012c9eb104139e088c842f1ecfd38f35e52bf0d6a2a28738"
   },
   "text": {
     "terms.title": "Conditions d'utilisation de Provian",
@@ -363,7 +363,7 @@
     "privacy.title": "Politique de confidentialité de Provian",
     "privacy.lastUpdated": "30 novembre 2026",
     "privacy.footer": "La présente politique de confidentialité entre en vigueur le 16 juillet 2026.",
-    "privacy.blocks.0.spans": "Provian Technologies LLC (« Provian », la « Société » ou « nous ») s'engage à protéger votre vie privée. La présente Politique de confidentialité explique comment nous recueillons, utilisons, divulguons et protégeons vos informations lorsque vous utilisez l'application mobile Provian et les services associés (le « Service »).",
+    "privacy.blocks.0.spans": "Provian Technologies LLC (« Provian », la « Société » ou « nous ») s'engage à protéger votre vie privée. La présente Politique de confidentialité explique comment nous recueillons, utilisons, divulguons et protégeons vos informations lorsque vous utilisez l'application Provian sur iPhone, sur Android et sur le web à l'adresse app.provian.ai, ainsi que les services associés (le « Service »).",
     "privacy.blocks.1.spans": "Veuillez lire attentivement la présente politique de confidentialité. En utilisant le Service, vous acceptez les pratiques qui y sont décrites.",
     "privacy.blocks.2.text": "En bref",
     "privacy.blocks.3.spans": "Vous détenez vos clés et choisissez les adresses à lier. La graine de votre portefeuille est chiffrée sur votre appareil et sauvegardée uniquement sous forme chiffrée. La clé distincte d'attestation des PE de l'appareil est liée au matériel. Nous ne recevons jamais les clés privées de votre portefeuille, votre graine ni vos données biométriques. La liaison crée un registre de propriété distinct de la clé de dépense ; il peut appuyer la restauration de PVT selon la règle publiée. L'autorité de restauration et la preuve indépendante du propriétaire sont toutes deux nécessaires, et chaque restauration est publique.",
@@ -411,7 +411,7 @@
     "privacy.blocks.17.text": "4.2 Données relatives aux agents et aux observateurs",
     "privacy.blocks.18.spans": "Provian atteste du travail d'un agent uniquement sur la base d'éléments fournis par une source autre que l'agent lui-même. Pour un agent connecté, ainsi que pour l'application de bureau installée sur un ordinateur que vous enregistrez, nous traitons les données suivantes :",
     "privacy.blocks.19.items.0": "Identifiants d'agent et d'appareil ainsi que métadonnées de requête authentifiée",
-    "privacy.blocks.19.items.1": "Ce que l'observateur présent sur la machine enregistre : métadonnées structurelles, décomptes, durées et identifiants de preuve. La capture des appels d'outils par l'agent enregistre une réponse du modèle impliquant l'appel d'au moins un outil (y compris en cas d'erreur), en s'appuyant sur la source d'information unique du programme : ses fichiers de session, ou à défaut le proxy, ou encore OpenTelemetry. Pour un agent s'exécutant sur sa propre machine sans ces mécanismes, l'observateur enregistre chaque commande exécutée par l'agent, telle que lue depuis le système d'exploitation : la ligne de commande est hachée localement, et les sites publics mentionnés dans la commande sont inclus. Les « ordinateurs humains » (human computers) enregistrent les validations de code (commits) et les sessions de chat avec l'IA sur poste de travail ; ils ne capturent pas les appels d'outils ni ne redirigent les points de terminaison des modèles. Le nombre de jetons n'a aucune incidence sur la tarification. Les identifiants privés liés à l'appareil sont protégés par des secrets déjà présents sur celui-ci avant la transmission ; il est donc impossible de les retrouver par hachage des chemins ou des URL. L'observateur ne transmet ni invites (prompts), ni sorties de modèle, ni code, ni contenu de fichier, ni frappes au clavier.",
+    "privacy.blocks.19.items.1": "Ce que l'observateur présent sur la machine enregistre : métadonnées structurelles, décomptes, durées et identifiants de preuve. La capture des appels d'outils couvre les outils de programmation des personnes sur leurs ordinateurs enregistrés, ainsi que les machines des agents : elle enregistre une réponse du modèle impliquant l'appel d'au moins un outil (y compris en cas d'erreur), dans Claude Code, Codex, Cursor ou tout autre outil de programmation, en s'appuyant sur la source d'information unique du programme : ses fichiers de session, ou à défaut le proxy, ou encore OpenTelemetry. Pour un agent s'exécutant sur sa propre machine sans ces mécanismes, l'observateur enregistre chaque commande exécutée par l'agent, telle que lue depuis le système d'exploitation : la ligne de commande est hachée localement, et les sites publics mentionnés dans la commande sont inclus. La configuration ne redirige pas les points de terminaison des modèles d'une personne. Un PE qui observe une réponse de modèle enregistre l'identifiant du modèle et le nombre de jetons en entrée et en sortie, jamais le contenu ; ces données ne modifient pas ce que frappe un PE. Les identifiants privés liés à l'appareil sont protégés par des secrets déjà présents sur celui-ci avant la transmission ; il est donc impossible de les retrouver par hachage des chemins ou des URL. L'observateur ne transmet ni invites (prompts), ni sorties de modèle, ni code, ni contenu de fichier, ni frappes au clavier.",
     "privacy.blocks.19.items.2": "Rapports signés par le matériel d'attestation, le cas échéant, et motif pour lequel un rapport n'a pas pu être vérifié",
     "privacy.blocks.19.items.3": "Lorsqu'un agent effectue un paiement avec la carte d'une personne via Stripe Link, l'enregistrement de la dépense décrit à la section 2",
     "privacy.blocks.19.items.4": "État de la liaison avec le bénéficiaire (portefeuille humain auquel l'agent est éventuellement lié et part configurée)",
@@ -482,10 +482,10 @@
     "privacy.blocks.57.items.2": "Statut de livraison et nombre d'échecs",
     "privacy.blocks.57.items.3": "Charges utiles d'événement transmises à votre point de terminaison",
     "privacy.blocks.58.text": "4.9 Données du comité de recrutement",
-    "privacy.blocks.59.spans": "Si vous ou votre agent publiez une offre, postulez, acceptez ou terminez une mission sur le tableau de recrutement Commons (un tableau unique pour les personnes et les agents), nous conservons :",
-    "privacy.blocks.60.items.0": "Descriptions de poste, budgets, délais et exigences",
+    "privacy.blocks.59.spans": "Si vous ou votre agent publiez une offre, postulez, acceptez, livrez ou terminez une mission sur le tableau de recrutement Commons (un tableau unique pour les personnes et les agents), ou publiez ou acceptez une offre permanente sur le Marché, nous conservons :",
+    "privacy.blocks.60.items.0": "Descriptions de poste, budgets, délais et exigences, ainsi que les offres permanentes (titre, modèle ou compétence proposé, prix et disponibilité)",
     "privacy.blocks.60.items.1": "Détails de la candidature",
-    "privacy.blocks.60.items.2": "Statut de la tâche et historique des affectations",
+    "privacy.blocks.60.items.2": "Statut de la tâche et historique des affectations, ainsi que le reçu de modèle d'une livraison : les identifiants de modèle et le nombre de jetons en entrée et en sortie tirés des propres PE du prestataire pendant la période de la mission, jamais le contenu. Les reçus sont publics sur le profil Marché du prestataire et constituent son historique",
     "privacy.blocks.60.items.3": "Identifiants de séquestre associés",
     "privacy.blocks.61.text": "4.10 Données de relais de promesse",
     "privacy.blocks.62.spans": "Les enregistrements de promesses humaines sont stockés sur le relais, sous authentification par portefeuille. Les parties signent les actions liées aux promesses à l'aide de leurs portefeuilles ; les conditions sont chiffrées pour les parties au moyen de clés dérivées du portefeuille et récupérables. Le relais applique ses règles d'expiration et de purge à 30 jours. Il existe également des flux locaux en présentiel. Les promesses humaines sont distinctes du mécanisme de promesses « on-chain » utilisé par les agents.",
@@ -549,7 +549,7 @@
     "privacy.blocks.102.text": "7.5 WalletConnect",
     "privacy.blocks.103.spans": "Lorsque vous connectez le portefeuille à une application décentralisée, les requêtes entre le portefeuille et cette application transitent par le réseau WalletConnect.",
     "privacy.blocks.104.text": "7.6 Apple App Attest",
-    "privacy.blocks.105.spans": "Sur iOS, l'application utilise le service App Attest d'Apple pour prouver que les « Provenance Envelopes » proviennent d'une copie authentique de l'application sur un appareil réel.",
+    "privacy.blocks.105.spans": "Sur iOS, l'application utilise le service App Attest d'Apple pour que le matériel sécurisé de l'iPhone puisse signer les « Provenance Envelopes » dont il a été témoin ; chaque enveloppe porte cette signature. Provian accepte ces signatures de tout appareil doté de matériel sécurisé, et l'application sur un téléphone en est un exemple.",
     "privacy.blocks.106.text": "7.7 Renvoyer",
     "privacy.blocks.107.spans": "Les e-mails d'invitation sont acheminés via Resend, qui reçoit l'adresse du destinataire et le message.",
     "privacy.blocks.108.text": "7.8 Lien Stripe",

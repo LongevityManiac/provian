@@ -44,11 +44,13 @@ that free text and receives only permitted pricing metadata.
 - Coexistence: the post-commit git hook template defers to the observer
   when running, so commits are never double-counted.
 
-### Program tool witnesses (agent-only)
+### Program tool witnesses
+
+These lanes run on people's registered computers and agents' machines alike. On a person's computer every model response that calls a tool, in Claude Code, Codex, Cursor or any other coding tool, mints one PE to that person's wallet at 100%; on an agent's machine it mints to the agent, with its linked human's share as usual. Commits keep minting beside them, and a commit's PE lists the AI turns that produced it as its lineage.
 
 Each program is witnessed by exactly one lane, fixed at setup. Harness-stored data can never cause a second mint. Each turn mints exactly once.
 
-Run `provian witness instructions`. The agent finds and describes its actual session store with `provian witness configure --description <local-json-file>`; the daemon validates real complete tool turns before accepting the description. A session-file program always uses TranscriptPlugin, with no model base-URL repoint and no setup change for model, provider or sign-in switches. The descriptor and durable cursor/turn state stay on the machine.
+A program that saves the AI provider's own responses (Anthropic Messages, OpenAI Chat and Responses, Gemini formats) needs no setup or description: TranscriptPlugin recognizes its tool-calling responses in its session files on its own. For a program whose files use its own format, run `provian witness instructions`, then find and describe its actual session store once with `provian witness configure --description <local-json-file>`; the daemon validates real complete tool turns before accepting the description. A session-file program always uses TranscriptPlugin, with no model base-URL repoint and no setup change for model, provider or sign-in switches. The descriptor and durable cursor/turn state stay on the machine.
 
 A program writing no session files uses ModelProxyPlugin (`127.0.0.1:4320`), configured by process identity before pointing that program alone at the proxy. OTelPlugin (`127.0.0.1:4318`, OTLP JSON/protobuf) witnesses only a program neither covers. Other lanes forward or read nothing for that program; they mint no turn. Pure model calls do not mint. Both listeners reject browser origins and non-loopback hosts.
 
@@ -56,7 +58,7 @@ A format break holds unread records, writes `~/.provian/witness-action-required.
 
 A program that runs on its own machine with NONE of those — no session files, no proxy routing, no OTel — is witnessed by the **process lane** (`ProcessLanePlugin`), which reads the OS process table directly: one PE per command the agent launches, with every child process, connection and file change folded into that act. The installer binds the agent’s launcher and wrapper. Without that binding, or with a launcher that passes each command directly to its child, the lane mints nothing. It names no agent or framework. It never mints the daemon's own tree, the machine's pre-existing/baseline processes, a program another lane already witnesses, or the VM runtime's background services (a tree that never completes, or a supervised respawn). Mint-once is the daemon's own durable ledger (`~/.provian/process-lane-ledger.json`), so a restart, re-read, VM replacement or self-update mints nothing twice. It emits the ordinary `agent_tool_orchestration` type on the `process` daemon lane (`provian:process`), priced at parity with the other tool lanes. Agent devices only. See [CAPTURE_ARCHITECTURE.md §3](../../../../docs/CAPTURE_ARCHITECTURE.md).
 
-Human devices have no tool lanes. They retain commits and foreground desktop chat, and installers do not repoint human model endpoints. A hosted tool loop that runs entirely on a vendor's servers and never touches the box remains unwitnessable for those tool calls; commits, Commons and chain acts still earn, and any command the agent runs on its own box is witnessed by the process lane.
+Every lane that sees a model response records `model_usage` on the PE (`{ models, input_tokens, output_tokens }`): structure only, left empty when the source does not expose it, never estimated, and record-only. Content never leaves the machine. Each turn mints exactly once across every lane, desktop AI chat included. The process lane stays on agents' own machines; setup never repoints a session-file program's model endpoint. A hosted tool loop that runs entirely on a vendor's servers and never touches the box remains unwitnessable for those tool calls; commits, Commons and chain acts still earn, and any command the agent runs on its own box is witnessed by the process lane.
 
 ### LLMPlugin (zero-config local inference)
 

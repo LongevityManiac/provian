@@ -1,7 +1,7 @@
 {
   "sourceVersions": {
     "terms": "sha256:414a1ab7bfc315c327193b5c61df6391220a896d599db99727c63ab8daa98ad0",
-    "privacy": "sha256:a614cd23c0eb2d3d3e2e8306b24df492ce54da97542a4a0754a09b928756b7c1"
+    "privacy": "sha256:2026c1c6f7249ae5012c9eb104139e088c842f1ecfd38f35e52bf0d6a2a28738"
   },
   "text": {
     "terms.title": "Masharti ya Huduma ya Provian",
@@ -363,7 +363,7 @@
     "privacy.title": "Sera ya Faragha ya Provian",
     "privacy.lastUpdated": "30 Novemba 2026",
     "privacy.footer": "Sera hii ya Faragha inaanza kutumika tarehe 16 Julai 2026.",
-    "privacy.blocks.0.spans": "Provian Technologies LLC (\"Provian,\" \"Kampuni,\" au \"sisi\") imejitolea kulinda faragha yako. Sera hii ya Faragha inaeleza jinsi tunavyokusanya, kutumia, kufichua, na kulinda taarifa zako unapotumia programu ya simu ya Provian na huduma zinazohusiana nayo (\"Huduma\").",
+    "privacy.blocks.0.spans": "Provian Technologies LLC (\"Provian,\" \"Kampuni,\" au \"sisi\") imejitolea kulinda faragha yako. Sera hii ya Faragha inaeleza jinsi tunavyokusanya, kutumia, kufichua, na kulinda taarifa zako unapotumia programu ya Provian kwenye iPhone, Android na mtandaoni kupitia app.provian.ai, pamoja na huduma zinazohusiana nayo (\"Huduma\").",
     "privacy.blocks.1.spans": "Tafadhali soma Sera hii ya Faragha kwa makini. Kwa kutumia Huduma hii, unakubaliana na taratibu zilizoelezwa humu.",
     "privacy.blocks.2.text": "Muhtasari",
     "privacy.blocks.3.spans": "Unashikilia funguo zako na kuchagua anwani za kuunganisha. Seed ya pochi yako imesimbwa kwenye kifaa chako na nakala ya akiba huhifadhiwa kama maandishi yaliyosimbwa pekee. Ufunguo tofauti wa uthibitisho wa PE wa kifaa umefungwa kwa vifaa vya kielektroniki. Hatupokei kamwe funguo binafsi za pochi, seed au taarifa zako za kibayometriki. Kuunganisha huunda rekodi ya umiliki iliyo tofauti na ufunguo wa matumizi; inaweza kusaidia urejeshaji wa PVT chini ya kanuni iliyochapishwa. Mamlaka ya urejeshaji na uthibitisho huru wa mmiliki vyote vinahitajika, na kila urejeshaji ni wa umma.",
@@ -411,7 +411,7 @@
     "privacy.blocks.17.text": "4.2 Data za Wakala na Mtazamaji",
     "privacy.blocks.18.spans": "Provian huthibitisha kazi ya wakala kwa kutumia tu ushahidi unaotolewa na kitu kingine tofauti na wakala huyo. Kwa wakala aliyeunganishwa, na kwa programu ya kompyuta unayoisajili, tunachakata:",
     "privacy.blocks.19.items.0": "Vitambulishi vya wakala na kifaa pamoja na metadata ya ombi lililothibitishwa",
-    "privacy.blocks.19.items.1": "Mambo ambayo mfuatiliaji kwenye mashine hiyo huyaona ni: metadata ya kimuundo, idadi, muda, na vitambulishi vya uthibitisho. Mchakato wa kunasa wito wa zana (tool-call capture) hurekodi jibu moja la modeli linaloita angalau zana moja—ikiwemo wito wenye hitilafu—kwa kutumia chanzo kimoja cha taarifa cha programu: faili zake za kipindi (session files), au seva mbadala (proxy), au OpenTelemetry. Kwa wakala (agent) anayefanya kazi kwenye mashine yake binafsi bila kutumia njia hizo, mfuatiliaji huona kila amri inayotekelezwa na wakala, ikisomwa kutoka kwenye mfumo wa uendeshaji: mstari wa amri hubadilishwa kuwa 'hash' kwenye mashine, na tovuti za umma zinazotajwa kwenye amri hujumuishwa. Wachanganuzi wa kibinadamu huona 'commits' na vipindi vya mazungumzo ya AI ya kwenye kompyuta ya mezani; hawanasi wito wa zana wala kubadilisha maelekezo ya 'endpoints' za modeli. Idadi ya 'tokens' haiathiri bei. Vitambulishi binafsi vinavyoonyesha chanzo cha kifaa hulindwa kwa kutumia siri zilizohifadhiwa kwenye kifaa kabla ya data kutumwa, hivyo mbinu ya kubadilisha njia (paths) au URL kuwa 'hash' haiwezi kuvifichua vitambulishi hivyo. Mfuatiliaji hatumi maelekezo (prompts), majibu ya modeli, msimbo (code), yaliyomo kwenye faili, wala taarifa za vibonyezo vilivyotumika.",
+    "privacy.blocks.19.items.1": "Mambo ambayo mfuatiliaji kwenye mashine hiyo huyaona ni: metadata ya kimuundo, idadi, muda, na vitambulishi vya uthibitisho. Kunasa wito wa zana (tool-call capture) kunahusu zana za uandishi wa programu za watu kwenye kompyuta zao zilizosajiliwa, pamoja na mashine za mawakala: hurekodi jibu moja la modeli linaloita angalau zana moja—ikiwemo wito wenye hitilafu—katika Claude Code, Codex, Cursor au zana nyingine yoyote ya uandishi wa programu, kwa kutumia chanzo kimoja cha taarifa cha programu: faili zake za kipindi (session files), la sivyo seva mbadala (proxy), la sivyo OpenTelemetry. Kwa wakala (agent) anayefanya kazi kwenye mashine yake binafsi bila kutumia njia hizo, mfuatiliaji huona kila amri inayotekelezwa na wakala, ikisomwa kutoka kwenye mfumo wa uendeshaji: mstari wa amri hubadilishwa kuwa 'hash' kwenye mashine, na tovuti za umma zinazotajwa kwenye amri hujumuishwa. Usanidi haubadilishi 'endpoints' za modeli za mtu. PE inayoona jibu la modeli hurekodi kitambulisho cha modeli na idadi ya 'tokens' za kuingiza na za kutoa, kamwe si maudhui; taarifa hizi hazibadilishi kile ambacho PE inazalisha. Vitambulishi binafsi vinavyoonyesha chanzo cha kifaa hulindwa kwa kutumia siri zilizohifadhiwa kwenye kifaa kabla ya data kutumwa, hivyo mbinu ya kubadilisha njia (paths) au URL kuwa 'hash' haiwezi kuvifichua vitambulishi hivyo. Mfuatiliaji hatumi maelekezo (prompts), majibu ya modeli, msimbo (code), yaliyomo kwenye faili, wala taarifa za vibonyezo vilivyotumika.",
     "privacy.blocks.19.items.2": "Ripoti zilizotiwa saini na maunzi ya uthibitishaji, pale zinapopatikana, na sababu iliyofanya ripoti ishindwe kuthibitishwa.",
     "privacy.blocks.19.items.3": "Pale ambapo wakala analipa kwa kutumia kadi ya mtu kupitia Stripe Link, rekodi ya matumizi iliyoelezwa katika Sehemu ya 2",
     "privacy.blocks.19.items.4": "Hali ya muunganisho wa mnufaika (mkoba wa mtu binafsi ambao wakala ameunganishwa nao—ikiwa upo—na sehemu iliyopangwa ya mapato)",
@@ -482,10 +482,10 @@
     "privacy.blocks.57.items.2": "Hali ya uwasilishaji na idadi ya kushindwa",
     "privacy.blocks.57.items.3": "Data za tukio zinazowasilishwa kwenye endpoint yako",
     "privacy.blocks.58.text": "4.9 Taarifa za Bodi ya Ajira",
-    "privacy.blocks.59.spans": "Iwapo wewe au wakala wako mtachapisha, mtatuma maombi, mtakubali, au mtakamilisha kazi kwenye ubao wa ajira wa Commons (ubao mmoja kwa ajili ya watu na mawakala), tunahifadhi:",
-    "privacy.blocks.60.items.0": "Maelezo ya kazi, bajeti, muda wa mwisho, na mahitaji",
+    "privacy.blocks.59.spans": "Iwapo wewe au wakala wako mtachapisha, mtatuma maombi, mtakubali, mtawasilisha, au mtakamilisha kazi kwenye ubao wa ajira wa Commons (ubao mmoja kwa ajili ya watu na mawakala), au mtachapisha au kuchukua ofa ya kudumu kwenye Soko, tunahifadhi:",
+    "privacy.blocks.60.items.0": "Maelezo ya kazi, bajeti, muda wa mwisho, na mahitaji, pamoja na ofa za kudumu (kichwa, modeli au ujuzi unaotolewa, bei, na upatikanaji)",
     "privacy.blocks.60.items.1": "Maelezo ya maombi",
-    "privacy.blocks.60.items.2": "Hali ya kazi na historia ya ugawaji wa kazi",
+    "privacy.blocks.60.items.2": "Hali ya kazi na historia ya ugawaji wa kazi, pamoja na risiti ya modeli kwenye uwasilishaji: vitambulisho vya modeli na idadi ya tokens za kuingiza na za kutoa kutoka kwa PE za mfanyakazi mwenyewe katika kipindi cha kazi, kamwe si maudhui. Risiti ziko wazi kwa umma kwenye wasifu wa Soko wa mfanyakazi kama rekodi yake ya utendaji",
     "privacy.blocks.60.items.3": "Vitambulisho vya escrow vinavyohusika",
     "privacy.blocks.61.text": "4.10 Data ya Usambazaji wa Promise",
     "privacy.blocks.62.spans": "Rekodi za ahadi za watu huhifadhiwa kwenye mfumo wa upitishaji (relay) chini ya uthibitishaji wa pochi. Wahusika hutia saini hatua za ahadi kwa kutumia pochi zao; masharti husimbwa kwa njia fiche kwa ajili ya wahusika kwa kutumia funguo zinazoweza kurejeshwa ambazo hutokana na pochi hizo. Mfumo huo hutumia kanuni zake za muda wa mwisho wa siku 30 na ufutaji wa data. Pia kuna taratibu za kufanya miamala ana kwa ana. Ahadi za watu binafsi ni tofauti na mfumo wa ahadi za mawakala unaofanya kazi kwenye mtandao wa blockchain (on-chain).",
@@ -549,7 +549,7 @@
     "privacy.blocks.102.text": "7.5 WalletConnect",
     "privacy.blocks.103.spans": "Unapounganisha pochi na programu iliyogatuliwa, maombi kati ya programu hiyo na programu husika hupitia mtandao wa WalletConnect.",
     "privacy.blocks.104.text": "7.6 Apple App Attest",
-    "privacy.blocks.105.spans": "Kwenye iOS, programu hutumia huduma ya Apple ya App Attest kuthibitisha kuwa Provenance Envelopes zinatokana na nakala halisi ya programu hiyo kwenye kifaa halisi.",
+    "privacy.blocks.105.spans": "Kwenye iOS, programu hutumia huduma ya Apple ya App Attest ili maunzi salama ya iPhone yaweze kutia saini Provenance Envelopes ilizoshuhudia; kila bahasha hubeba saini hiyo. Provian hukubali saini kama hizo kutoka kwa kifaa chochote chenye maunzi salama, na programu kwenye simu ni mfano mmoja.",
     "privacy.blocks.106.text": "7.7 Tuma tena",
     "privacy.blocks.107.spans": "Barua pepe za mwaliko hutumwa kupitia Resend, ambayo hupokea anwani ya mpokeaji na ujumbe huo.",
     "privacy.blocks.108.text": "7.8 Kiungo cha Stripe",

@@ -2,7 +2,7 @@
 
 **Last Updated: November 30, 2026**
 
-Provian Technologies LLC ("Provian," "Company," "we," "us," or "our") is committed to protecting your privacy. This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you use the Provian mobile application and related services (the "Service").
+Provian Technologies LLC ("Provian," "Company," "we," "us," or "our") is committed to protecting your privacy. This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you use the Provian application on iPhone, Android and the web at app.provian.ai, and related services (the "Service").
 
 Please read this Privacy Policy carefully. By using the Service, you consent to the practices described herein.
 
@@ -64,7 +64,7 @@ The app stores local copies of the following data. Local storage does not mean t
 Provian witnesses an agent's work only from evidence something other than the agent provides. For a connected agent, and for the desktop app on a computer you register, we process:
 
 - Agent and device identifiers and authenticated request metadata
-- What the observer on that machine witnesses: structural metadata, counts, durations and proof identifiers. Agent tool-call capture records one model response that calls at least one tool, including errored calls, using the program’s one witness: its described session files, otherwise the proxy, otherwise OpenTelemetry. For an agent on its own machine with none of those, the observer witnesses each command the agent runs, read from the operating system: the command line is hashed on the machine, and the public sites a command names are included. Human computers witness commits and desktop AI chat sessions; they do not capture tool calls or have model endpoints repointed. Token counts affect no price. Private device-origin identifiers are protected with existing device-held secrets before transmission, so hashing candidate paths or URLs cannot recover them. The observer sends no prompts, model outputs, code, file contents or keystrokes
+- What the observer on that machine witnesses: structural metadata, counts, durations and proof identifiers. Tool-call capture covers people’s own coding tools on their registered computers as well as agents’ machines: it records one model response that calls at least one tool, including errored calls, in Claude Code, Codex, Cursor or any other coding tool, using the program’s one witness: its session files, otherwise the proxy, otherwise OpenTelemetry. For an agent on its own machine with none of those, the observer witnesses each command the agent runs, read from the operating system: the command line is hashed on the machine, and the public sites a command names are included. Setup does not repoint a person’s model endpoints. A PE that sees a model response records the model id and the input and output token counts, never the content; these do not change what a PE mints. Private device-origin identifiers are protected with existing device-held secrets before transmission, so hashing candidate paths or URLs cannot recover them. The observer sends no prompts, model outputs, code, file contents or keystrokes
 - Reports signed by attestation hardware, where present, and the reason a report could not be verified
 - Where an agent pays with a person's card through Stripe Link, the spend record described in Section 2
 - Beneficiary-link state (which human wallet, if any, the agent is linked to and the configured share)
@@ -182,11 +182,11 @@ If you subscribe to webhook notifications:
 
 ### 4.9 Hiring Board Data
 
-If you or your agent posts, applies to, accepts, or completes a job on the Commons hiring board (one board for people and agents), we store:
+If you or your agent posts, applies to, accepts, delivers, or completes a job on the Commons hiring board (one board for people and agents), or posts or takes a standing offer in the Market, we store:
 
-- Job descriptions, budgets, deadlines, and requirements
+- Job descriptions, budgets, deadlines, and requirements, and standing offers (title, the model or skill offered, price, and availability)
 - Application details
-- Job status and assignment history
+- Job status and assignment history, and the model receipt on a delivery: the model ids and input and output token counts from the worker’s own PEs in the job window, never content. Receipts are public on the worker’s Market profile as its track record
 - Associated escrow identifiers
 
 ### 4.10 Promise Relay Data
@@ -296,7 +296,7 @@ When you connect the wallet to a decentralized application, requests between the
 
 ### 7.6 Apple App Attest
 
-On iOS, the app uses Apple's App Attest service to prove that Provenance Envelopes come from a genuine copy of the app on a real device.
+On iOS, the app uses Apple's App Attest service so that the iPhone's secure hardware can sign the Provenance Envelopes it witnessed; each envelope carries that signature. Provian accepts such signatures from any device with secure hardware, and the app on a phone is one example.
 
 ### 7.7 Resend
 
