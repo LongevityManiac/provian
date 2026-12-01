@@ -1,11 +1,12 @@
 /** Relay policy table. Unknown location or unreadable policy never authorizes minting. */
 import type { Firestore } from 'firebase-admin/firestore';
 import { relayDb } from '../../firestore-db';
+import { BLOCKED_JURISDICTIONS } from './blocked-pins';
 export type JurisdictionMintPolicy = 'immediate' | 'deferred' | 'blocked';
 export interface JurisdictionPolicyEntry { policy: JurisdictionMintPolicy; reason: string; since: string }
 export const INITIAL_JURISDICTION_POLICIES: Readonly<Record<string, JurisdictionPolicyEntry>> = {
   CN: { policy: 'deferred', reason: 'Token generation deferred; provenance remains valid.', since: '2026-04-01' },
-  ...Object.fromEntries(['KP', 'IR', 'CU', 'UA-43', 'UA-40', 'UA-14', 'UA-09'].map(code =>
+  ...Object.fromEntries(BLOCKED_JURISDICTIONS.map(code =>
     [code, { policy: 'blocked' as const, reason: 'Restricted jurisdiction; provenance only.', since: code.startsWith('UA-') ? '2026-11-01' : '2026-04-01' }])),
 };
 let cache: { db: Firestore; expires: number; entries: Map<string, JurisdictionPolicyEntry> } | null = null;

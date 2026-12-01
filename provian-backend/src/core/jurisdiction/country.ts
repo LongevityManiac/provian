@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { Reader, type CityResponse } from 'maxmind';
 import { isPrivateIp } from '../net/private-ip';
+import { BLOCKED_JURISDICTIONS, bundledPins, pinnedCode } from './blocked-pins';
 export interface CountryObservation {
   readonly country: string | null;
   readonly region: string | null;
@@ -21,8 +22,10 @@ export function geoDatabaseLabel(buildEpoch: Date): string {
     : 'dbip-city-lite-unknown';
 }
 
+export const GEO_DATABASE_PATH = path.resolve(__dirname, '../../../data/jurisdiction/city.mmdb');
+
 function bundledDatabase(): { readonly reader: Reader<CityResponse>; readonly database: string } {
-  reader ??= new Reader<CityResponse>(fs.readFileSync(path.resolve(__dirname, '../../../data/jurisdiction/city.mmdb')));
+  reader ??= new Reader<CityResponse>(fs.readFileSync(GEO_DATABASE_PATH));
   databaseLabel ??= geoDatabaseLabel(reader.metadata.buildEpoch);
   return { reader, database: databaseLabel };
 }
@@ -46,6 +49,28 @@ export function occupiedUaRegion(name: string): string | null {
   if (token.includes('luhans') || token.includes('lugansk')) return 'UA-09';
   return null;
 }
+/** The country and region a database record names, with the occupied UA regions resolved. */
+export function locationOf(result: CityResponse | null | undefined): { readonly country: string | null; readonly region: string | null } {
+  const country = result?.country?.iso_code;
+  const subdivision = result?.subdivisions?.[0];
+  const name = subdivision?.names?.en ?? '';
+  const code = subdivision?.iso_code;
+  const region = occupiedUaRegion(name) ?? (country && (code || name) ? `${country}-${code || name}` : null);
+  return country && /^[A-Z]{2}$/.test(country)
+    ? { country: region?.startsWith('UA-') ? 'UA' : country, region }
+    : { country: null, region: null };
+}
+/** The blocked jurisdiction a location falls in (its region first), or null. */
+export function blockedCodeOf(location: { readonly country: string | null; readonly region: string | null }): string | null {
+  if (location.region && BLOCKED_JURISDICTIONS.includes(location.region)) return location.region;
+  if (location.country && BLOCKED_JURISDICTIONS.includes(location.country)) return location.country;
+  return null;
+}
+/**
+ * An address the pin file places in a blocked jurisdiction resolves there whatever the database
+ * says, unless the database already places it in a blocked jurisdiction. An unreadable pin file
+ * answers unknown, which never mints.
+ */
 export function countryFromIp(ip: string | undefined): CountryObservation {
   let bundled: ReturnType<typeof bundledDatabase>;
   try {
@@ -55,17 +80,25 @@ export function countryFromIp(ip: string | undefined): CountryObservation {
   }
   const { database } = bundled;
   const unknown = { country: null, region: null, database };
-  const address = ip?.replace(/^::ffff:/i, '');
+  const address = ip?.replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/i, '');
   if (!address || isPrivateIp(address)) return unknown;
-  try {
-    const result = bundled.reader.get(address);
-    const country = result?.country?.iso_code;
-    const subdivision = result?.subdivisions?.[0];
-    const name = subdivision?.names?.en ?? '';
-    const code = subdivision?.iso_code;
-    const region = occupiedUaRegion(name) ?? (country && (code || name) ? `${country}-${code || name}` : null);
-    return country && /^[A-Z]{2}$/.test(country)
-      ? { country: region?.startsWith('UA-') ? 'UA' : country, region, database }
-      : unknown;
-  } catch { return unknown; }
+  let pinned: string | null;
+  try { pinned = pinnedCode(bundledPins(), address); } catch { return unknown; }
+  let seen: ReturnType<typeof locationOf>;
+  try { seen = locationOf(bundled.reader.get(address)); } catch { seen = { country: null, region: null }; }
+  const resolved = applyPin(seen, pinned);
+  return resolved.country ? { ...resolved, database } : unknown;
+}
+/** A pin wins over a database answer that is not itself in a blocked jurisdiction. */
+export function applyPin(seen: { readonly country: string | null; readonly region: string | null }, pinned: string | null):
+  { readonly country: string | null; readonly region: string | null } {
+  if (!pinned || blockedCodeOf(seen)) return seen;
+  const region = pinned.startsWith('UA-') ? pinned : null;
+  return { country: region ? 'UA' : pinned, region };
+}
+/** The blocked jurisdiction the pin file places an address in, for the operator probe. */
+export function pinnedJurisdiction(ip: string | undefined): string | null {
+  const address = ip?.replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/i, '');
+  if (!address) return null;
+  try { return pinnedCode(bundledPins(), address); } catch { return null; }
 }

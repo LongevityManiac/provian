@@ -9,7 +9,7 @@ import {
   sweepForgeCorroborationRecords,
 } from './core/witnesses/forge-commit-corroboration';
 import { withJurisdictionRequest, evaluateMintCompliance } from './core/jurisdiction/mint-compliance';
-import { countryFromIp } from './core/jurisdiction/country';
+import { countryFromIp, pinnedJurisdiction } from './core/jurisdiction/country';
 import { getJurisdictionPolicy } from './core/jurisdiction/jurisdiction-policy';
 import { refreshSdn } from './core/jurisdiction/sdn';
 import { ownerParticipantClass, newMobileDeviceRegistration } from './core/identity/participant-class';
@@ -5200,7 +5200,7 @@ app.post('/v1/internal/scheduler/jurisdiction-check', async (req, res) => {
   const ips = [undefined, '127.0.0.1', '8.8.8.8', '175.45.176.1', '5.34.192.1', '114.114.114.114', '5.3.41.0', '5.105.215.0', '45.10.32.0'];
   const cases = await Promise.all(ips.map(async ip => {
     const location = countryFromIp(ip);
-    return { input: ip ?? 'missing', ...location, policy: await getJurisdictionPolicy(location.country, location.region, db) };
+    return { input: ip ?? 'missing', ...location, pinned: pinnedJurisdiction(ip), policy: await getJurisdictionPolicy(location.country, location.region, db) };
   }));
   const actorId = typeof req.body?.actor_id === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(req.body.actor_id)
     ? req.body.actor_id : null;

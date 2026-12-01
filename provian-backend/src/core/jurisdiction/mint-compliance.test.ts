@@ -58,6 +58,13 @@ it.each(['175.45.176.1', '5.34.192.1'])('real blocked IP %s is held without mint
   await locate(ACTOR, ip);
   expect(await status()).toMatchObject({ mint_status: 'pending_compliance', estimated_pvt_atomic: '0' });
 });
+// The whole national allocation 175.45.176.0/22 stays KP and held, whatever a monthly database
+// release says about part of it (one release moved half of it to Germany).
+it.each(['175.45.176.1', '175.45.177.1', '175.45.178.1', '175.45.179.254', '2002:af2d:b201::1'])('KP allocation IP %s is held without minting', async ip => {
+  expect(countryFromIp(ip)).toMatchObject({ country: 'KP' });
+  await locate(ACTOR, ip);
+  expect(await status()).toMatchObject({ mint_status: 'pending_compliance', jurisdiction_context: 'KP', estimated_pvt_atomic: '0' });
+});
 it('real CN is deferred and retains its exact snapshot', async () => {
   await locate(ACTOR, '114.114.114.114');
   expect(await status()).toMatchObject({ mint_status: 'deferred', jurisdiction_context: 'CN', estimated_pvt_atomic: '0' });

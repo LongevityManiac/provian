@@ -14,6 +14,7 @@ COPY tsconfig.json ./
 COPY src ./src
 COPY scripts/write-scheduler-source-paths.mjs ./scripts/write-scheduler-source-paths.mjs
 COPY scripts/bundle-jurisdiction-data.mjs ./scripts/bundle-jurisdiction-data.mjs
+COPY data/jurisdiction/blocked-ranges.json ./data/jurisdiction/blocked-ranges.json
 RUN node scripts/bundle-jurisdiction-data.mjs
 
 # Remove test files before building (vitest not in prod deps)
@@ -21,6 +22,9 @@ RUN find src -name '*.test.ts' -delete -o -name '*.spec.ts' -delete
 
 # Build TypeScript
 RUN npm run build
+
+# Refuse a geo database that places a blocked jurisdiction anywhere the pin file does not pin.
+RUN node -e "require('./dist/core/jurisdiction/blocked-pins-audit').assertBundledDatabasePinned()"
 
 # Production stage
 FROM node:20-alpine AS production
