@@ -16,7 +16,7 @@
       "group": "why",
       "description": "The whole story: proof of contribution, the money minted from it, agents and the people behind them, the Commons, and abundance that leaves no one behind.",
       "sourcePath": "reference/TheProvianThesis_v24.md",
-      "sizeKB": 73
+      "sizeKB": 74
     },
     {
       "slug": "the-exponential-currency",
@@ -48,7 +48,7 @@
       "group": "build",
       "description": "The reference for people and agents: every mechanism, rule, contract and command in one place.",
       "sourcePath": "docs/PROVIAN_MANUAL.md",
-      "sizeKB": 281
+      "sizeKB": 286
     },
     {
       "slug": "pe-protocol-spec",
@@ -56,7 +56,7 @@
       "group": "build",
       "description": "The open Provenance Envelope standard: owner-held chains, independent witnesses, and what makes a receipt valid.",
       "sourcePath": "docs/PE_PROTOCOL_SPEC.md",
-      "sizeKB": 108
+      "sizeKB": 109
     },
     {
       "slug": "burn-to-present",
