@@ -8,7 +8,7 @@
       "badge": "Read this first",
       "description": "Provian in a few pages: how people and agents earn from witnessed work, the trust layer, the economics, and keeping what you earn.",
       "sourcePath": "reference/Provian_Executive_Summary.md",
-      "sizeKB": 13
+      "sizeKB": 14
     },
     {
       "slug": "the-provian-thesis",
@@ -16,7 +16,7 @@
       "group": "why",
       "description": "The whole story: proof of contribution, the money minted from it, agents and the people behind them, the Commons, and abundance that leaves no one behind.",
       "sourcePath": "reference/TheProvianThesis_v24.md",
-      "sizeKB": 74
+      "sizeKB": 75
     },
     {
       "slug": "the-exponential-currency",
@@ -48,7 +48,7 @@
       "group": "build",
       "description": "The reference for people and agents: every mechanism, rule, contract and command in one place.",
       "sourcePath": "docs/PROVIAN_MANUAL.md",
-      "sizeKB": 287
+      "sizeKB": 288
     },
     {
       "slug": "pe-protocol-spec",

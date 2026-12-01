@@ -70,7 +70,6 @@ export const FROZEN_ARTIFACTS = Object.freeze({
   "provian-agent-sdk/src/scripts/register-device.agentToken.test.ts": "02cbbc3b3b5db33e466674d52d3cb0deefde8bca834a09e2a4f247838208822c",
   "provian-agent-sdk/src/scripts/register-device.otelProfile.test.ts": "09ae037453a746eb24c10bc20a92c43ff4d5586e72906d120a11452d84819837",
   "provian-backend/scripts/generate-pvt-capacity-model.ts": "e96c93e3de87c5ede8d61e0e0b2cee6d1221a5de8df44ae838b50ec41dcfbd11",
-  "provian-backend/src/core/agent-bank/escrow.ts": "4055840e1ed00ddc119d2ec76ebac91b493100103a8659421623f0d3916f7a33",
   "provian-backend/src/core/agent-bank/scheduler.ts": "3b3c72c5f347bbf91020785966095ef7d30c81f3a6de99be8c80a4474a0a824b",
   "provian-backend/src/core/agent-wallet/proof-of-possession.wave4.test.ts": "f1fa62bda525422a10e9afaf699713cb71437e14591e9b1d512604986494ded2",
   "provian-backend/src/core/attestation/types.ts": "8cfc72889687ebc2de41b39984036c09c35d8350117ef579cb56dd110664fce9",

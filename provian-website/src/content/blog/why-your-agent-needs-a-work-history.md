@@ -34,7 +34,7 @@ Everything else is context: the device that produced it, optional compute counts
 
 ## What makes a history worth a lot: an independent witness
 
-Evidence is graded by its witness. A registered device or the network's own check sets the base; a public chain doubles it; a code forge triples it; hardware that proves Provian's own software made the record quadruples it. A device's witness is only as strong as the device, which is why it sits at the bottom of the ladder and why the witnesses above it are worth more.
+Evidence is graded by its witness. A registered device or the network's own check sets the base, where each AI coding turn in Claude Code, Codex, or Cursor and each commit seen on the developer's computer lands; a public chain doubles it; a code forge delivering the commit triples it; hardware that proves Provian's own software made the record quadruples it. A device's witness is only as strong as the device, which is why it sits at the bottom of the ladder and why the witnesses above it are worth more.
 
 An agent's work gets witnessed in three places.
 

@@ -19,6 +19,10 @@ import { settleLinkedHumanJob, settlementReceipt } from '../agent-bank/job-settl
 import { getPvtPrincipalChainString, getPvtAddressForChain } from '../agent-bank/pvt-principal-config';
 import { parsePvtWei, type EscrowDocument } from '../agent-bank/types';
 import { ValidationError, NotFoundError, ForbiddenError } from '../agent-bank/errors';
+import { paymentCurrencyFromAmounts, type PaymentAmountFields } from '../agent-bank/payment-currency';
+
+/** A Commons hire's budget fields: budget_usdc names USDC, budget_pvt names PVT. */
+export const HIRE_BUDGET_FIELDS: PaymentAmountFields = { usdc: ['budget_usdc'], pvt: ['budget_pvt'] };
 import { acceptAttachedOutputSignature } from './attached-output-signature';
 import { deliverableOutputText, jobPostOutputText } from '../meter/output-signature';
 import { isHiddenPrelaunchTest } from './public-visibility';
@@ -226,12 +230,13 @@ export async function postHumanJob(
       'or budget_usdc (USDC, USD with at most 6 decimals).',
     );
   }
-  const requestedCurrency = body.currency
-    ?? (body.budget_usdc !== undefined && body.budget_pvt === undefined ? 'usdc' : 'pvt');
-  if (requestedCurrency !== 'pvt' && requestedCurrency !== 'usdc') {
-    throw new ValidationError(`currency must be 'pvt' or 'usdc' (got '${String(requestedCurrency)}')`);
-  }
-  const currency: HumanJobCurrency = requestedCurrency;
+  // The amount field decides the currency: budget_usdc → USDC, budget_pvt → PVT. There is
+  // no default; an explicit currency (or the legacy compensation_currency tag) must agree.
+  const currency: HumanJobCurrency = paymentCurrencyFromAmounts(
+    body as unknown as Record<string, unknown>,
+    HIRE_BUDGET_FIELDS,
+    body.currency ?? body.compensation_currency,
+  );
   if (body.compensation_currency !== undefined && body.compensation_currency.toLowerCase() !== currency) {
     throw new ValidationError(
       `compensation_currency '${body.compensation_currency}' does not match currency '${currency}'`,
@@ -952,12 +957,11 @@ export async function acceptApplicant(
 
   // Create escrow via existing infrastructure - DO NOT duplicate escrow logic.
   //
-  // Workstream 3: new human jobs are PVT-only. The auto-escrow inherits the
-  // job's PVT budget end-to-end, routing through the V4 escrow contract
-  // (no oracle dependency, no auto-conversion). Legacy human jobs that
-  // pre-date W3 may still carry a USDC compensation_amount; those route to
-  // the V3 USDC escrow for back-compat. acceptApplicant prefers budget_pvt
-  // when present and only falls through to the legacy USDC path otherwise.
+  // A Commons job pays in USDC or PVT, whichever its budget field named at posting, and
+  // the acceptance escrow is funded in that same currency on the escrow contract that
+  // carries the dispute refund (no oracle, no conversion). Rows posted before the
+  // currency field existed may carry a legacy USDC compensation_amount; those escrow on
+  // the historical USDC contract.
   let escrowId: string | undefined;
   const deadlineHours = job.deadline
     ? Math.ceil((job.deadline - Date.now()) / (1000 * 60 * 60))
@@ -987,7 +991,7 @@ export async function acceptApplicant(
     });
     escrowId = escrow.escrow_id;
   } else if (job.budget_pvt && job.budget_pvt !== '0') {
-    // PVT path (canonical for W3-and-after posts). The escrow chain is DERIVED
+    // PVT hire. The escrow chain is DERIVED
     // from the SAME env config the post-gate checked (resolveHumanJobEscrowChain)
     // — they cannot drift. `null` here means PVT principal was disabled after the
     // job was posted; refuse rather than escrow on a guessed chain (Unknown =
@@ -1011,8 +1015,8 @@ export async function acceptApplicant(
     });
     escrowId = escrow.escrow_id;
   } else if (job.compensation_amount && job.compensation_amount > 0) {
-    // Legacy USDC path - back-compat for pre-W3 human jobs only (new posts are
-    // PVT-only). This is USDC, NOT PVT principal, so the chain is the historical
+    // Legacy USDC path for rows posted before the currency field existed (new USDC
+    // posts carry currency 'usdc' + budget_usdc, above). The chain is the historical
     // 'base' USDC escrow — unrelated to the PVT-principal config above.
     const escrow = await createEscrow(deps, {
       depositor_wallet_id: walletId,

@@ -16,6 +16,7 @@ import {
 } from './types';
 import type { AgentWalletDocument } from '../agent-wallet/types';
 import { ValidationError, NotFoundError } from './errors';
+import { paymentCurrencyFromAmounts } from './payment-currency';
 import { generatePE } from './pe-utils';
 import { countVisibleAgentPEs } from '../agent-wallet/agent-pe-activity';
 import { isTestPlatformWallet } from '../pvt/genesis-award-state-machine';
@@ -52,10 +53,23 @@ export async function registerCapabilities(
   if (!['available', 'busy', 'offline'].includes(body.availability)) {
     throw new ValidationError('availability must be available, busy, or offline');
   }
+  // A listing quotes its hourly rate in USDC, in PVT, or in both; the two stand equal.
+  // An explicit `currency` names the one rate the listing quotes, so the other is refused.
+  if (body.currency !== undefined && body.currency !== null) {
+    paymentCurrencyFromAmounts(
+      body as unknown as Record<string, unknown>,
+      { usdc: ['hourly_rate_usdc'], pvt: ['hourly_rate_pvt'] },
+    );
+  }
   // hourly_rate_usdc ceiling is tied to V3 escrow safety limits (MAX_ESCROW_AMOUNT_USD),
   // not an arbitrary input cap - it lifts when those safety limits lift.
-  if (body.hourly_rate_usdc !== undefined && (body.hourly_rate_usdc < 0 || body.hourly_rate_usdc > 10000)) {
-    throw new ValidationError('hourly_rate_usdc must be between 0 and 10000');
+  if (body.hourly_rate_usdc !== undefined && body.hourly_rate_usdc !== null) {
+    if (typeof body.hourly_rate_usdc !== 'number' || !Number.isFinite(body.hourly_rate_usdc)) {
+      throw new ValidationError('hourly_rate_usdc must be a finite number (USD)');
+    }
+    if (body.hourly_rate_usdc < 0 || body.hourly_rate_usdc > 10000) {
+      throw new ValidationError('hourly_rate_usdc must be between 0 and 10000');
+    }
   }
 
   // PVT is arbitrary-precision: BigInt has no overflow, and any numeric ceiling

@@ -124,11 +124,9 @@ export function createAgentPoolsRouter(deps: AgentBankDeps): Router {
   router.post('/:pool_id/contribute', gate, authenticateAgent, async (req: Request, res: Response) => {
     try {
       const { pool_id } = req.params;
-      // Workstream 2: contribution amount comes in either amount_usdc (number)
-      // or amount_pvt (BigInt-as-string). Pool's stored currency dictates which
-      // is required; sending the wrong one fails inside contribute() with
-      // ValidationError. Routes don't need to know the pool's currency - they
-      // just forward both fields.
+      // A contribution sends amount_usdc (number) or amount_pvt (BigInt-as-string),
+      // and that field must match the pool's currency; contribute() refuses both
+      // together or the wrong one. The route forwards what was sent.
       const { amount_usdc, amount_pvt, tx_hash } = req.body;
       const contributorWalletId = req.agentWallet?.id;
 

@@ -17,6 +17,9 @@ import { v4 as uuidv4 } from 'uuid';
 import type { Firestore } from 'firebase-admin/firestore';
 import { generatePE } from '../agent-bank/pe-utils';
 import { ValidationError, NotFoundError, ForbiddenError } from '../agent-bank/errors';
+import { paymentCurrencyFromAmounts, type PaymentAmountFields } from '../agent-bank/payment-currency';
+
+const OFFER_PRICE_FIELDS: PaymentAmountFields = { usdc: ['price_usdc'], pvt: ['price_pvt'] };
 import { parsePvtWei } from '../agent-bank/types';
 import { isAgentPartyId, speechWindowParam, type SpeechWindow } from './speech-window';
 import { acceptApplicant, parseUsdcBudget, resolveHumanJobEscrowChain, resolvePosterEvmAddress, resolveUsdcHireEscrowChain } from './human-jobs';
@@ -101,16 +104,14 @@ export function parseOfferTerms(body: PostMarketOfferRequest): Omit<MarketOffer,
   }
   const description = text(body.description, 'description', MAX_OFFER_DESCRIPTION, false) ?? '';
   const availability = text(body.availability, 'availability', MAX_OFFER_AVAILABILITY, true)!;
-  const currency = body.currency ?? (body.price_usdc !== undefined && body.price_pvt === undefined ? 'usdc' : 'pvt');
-  if (currency !== 'pvt' && currency !== 'usdc') throw new ValidationError("currency must be 'pvt' or 'usdc'");
+  // The price field decides the currency (price_usdc → USDC, price_pvt → PVT); no default.
+  const currency = paymentCurrencyFromAmounts(body as Record<string, unknown>, OFFER_PRICE_FIELDS);
   if (currency === 'pvt') {
-    if (body.price_usdc !== undefined) throw new ValidationError('a PVT offer carries price_pvt only');
     let wei: bigint;
     try { wei = parsePvtWei(body.price_pvt as string); } catch (err) { throw new ValidationError(`price_pvt: ${(err as Error).message}`); }
     if (wei <= 0n) throw new ValidationError('price_pvt must be greater than zero');
     return { title, offer_kind: kind, ...(model ? { model } : {}), ...(skill ? { skill } : {}), description, currency, price_pvt: wei.toString(), availability };
   }
-  if (body.price_pvt !== undefined) throw new ValidationError('a USDC offer carries price_usdc only');
   let usdc: number;
   try { usdc = parseUsdcBudget(body.price_usdc); } catch (err) { throw new ValidationError(`price_usdc: ${(err as Error).message}`); }
   return { title, offer_kind: kind, ...(model ? { model } : {}), ...(skill ? { skill } : {}), description, currency, price_usdc: usdc, availability };

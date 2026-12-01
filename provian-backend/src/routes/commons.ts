@@ -163,14 +163,8 @@ function proxiedAvatarUrl(profile: import('../core/commons/types').CommonsProfil
 }
 
 /**
- * Workstream 3: serialize a Commons profile with PVT-first field ordering on
- * the service rate fields. The W3 directive ("Discovery responses include
- * both fields when present, with PVT listed first") requires PVT to appear
- * ahead of USDC in the JSON output. Firestore documents have no guaranteed
- * key order on reconstruction, so we rebuild the response object explicitly.
- *
- * Returned as Record<string, unknown> rather than the typed CommonsProfile
- * to keep the field-ordering intent explicit at the response boundary.
+ * Serialize a Commons profile at the response boundary with an explicit field list.
+ * Service rates may be quoted in USDC, in PVT, or both; the two stand equal.
  */
 function serializeCommonsProfile(profile: import('../core/commons/types').CommonsProfile): Record<string, unknown> {
   return {
@@ -189,7 +183,8 @@ function serializeCommonsProfile(profile: import('../core/commons/types').Common
     location: profile.location,
     availability: profile.availability,
     languages: profile.languages,
-    // Service rates: PVT first (canonical agent-economy unit), USDC second.
+    // Service rates: USDC and PVT stand equal; a profile may quote either or both. The fixed key
+    // order is only the serializer's fingerprint (commons.serialize.test), not a ranking.
     service_rate_pvt: profile.service_rate_pvt,
     service_rate_usdc: profile.service_rate_usdc,
     pe_count: profile.pe_count,
@@ -482,9 +477,7 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
         page_size: parseInt(req.query.page_size as string) || undefined,
         offset: parseInt(req.query.offset as string) || undefined,
       });
-      // Workstream 3: PVT-first ordering on the rate fields in discovery
-      // responses. Profiles array is rebuilt with explicit field ordering
-      // so service_rate_pvt sits ahead of service_rate_usdc in JSON output.
+      // Profiles are rebuilt through the explicit serializer.
       res.json({
         profiles: result.profiles.map(serializeCommonsProfile),
         total: result.total,
@@ -1048,7 +1041,6 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
       // Idempotent autonomous re-join is a 200 no-op (already a member, no new
       // PE); a test-platform actor is also a truthful 200 no-op, explicitly
       // excluded from public tracking. A fresh public join is 201 Created.
-      // W3 follow-up: PVT-first key order on the embedded profile.
       res.status(result.already_member || result.excluded_test ? 200 : 201).json({
         profile: result.profile ? serializeCommonsProfile(result.profile) : null,
         registration_pe_id: result.registration_pe_id,
@@ -1076,7 +1068,6 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
       const auth = await requireAuth(req, res);
       if (!auth) return;
       const profile = await updateProfile(deps, auth.walletId, req.body);
-      // W3 follow-up: PVT-first ordering on service rate fields.
       res.json(serializeCommonsProfile(profile));
     } catch (error) {
       handleError(res, error);

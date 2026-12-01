@@ -32,14 +32,8 @@ function handleError(res: Response, error: unknown): void {
 }
 
 /**
- * Workstream 3: serialize a directory profile with PVT-first field ordering.
- *
- * The W3 directive ("Discovery responses include both fields when present,
- * with PVT listed first") requires the PVT rate to appear before the USDC
- * rate in JSON responses so clients walking object keys in document order
- * see the canonical agent-economy unit first. Firestore documents have no
- * guaranteed key order on reconstruction, so we rebuild the response object
- * explicitly here at the response boundary.
+ * Serialize a directory profile. A listing may quote an hourly rate in USDC, in PVT,
+ * or in both; the two stand equal and neither is primary.
  */
 function serializeDirectoryProfile(doc: AgentDirectoryDocument): Record<string, unknown> {
   return {
@@ -50,7 +44,6 @@ function serializeDirectoryProfile(doc: AgentDirectoryDocument): Record<string, 
     capabilities: doc.capabilities,
     description: doc.description,
     availability: doc.availability,
-    // PVT first - primary agent-economy unit.
     hourly_rate_pvt: doc.hourly_rate_pvt,
     hourly_rate_usdc: doc.hourly_rate_usdc,
     preferred_chains: doc.preferred_chains,

@@ -160,13 +160,11 @@ export interface CommonsProfile {
   languages?: string[];
 
   /**
-   * Service pricing. Workstream 3: PVT is the canonical agent-economy
-   * unit; USDC is supported as an explicit downgrade for clients that
-   * cannot pay PVT. When both are set, PVT is the primary rate.
-   * Discovery responses list PVT first.
+   * Service pricing, in USDC, PVT, or both. The two stand equal; neither is a
+   * default or a fallback.
    *
+   * service_rate_usdc: USD float.
    * service_rate_pvt: BigInt-as-string in PVT atomic units (18 decimals).
-   * service_rate_usdc: USD float fallback.
    */
   service_rate_pvt?: string;
   service_rate_usdc?: number;
@@ -545,7 +543,7 @@ export const HUMAN_JOB_DIRECTIONS: readonly HumanJobDirection[] = [
 /** Who a Commons job hires. The applicant's kind must match (enforced at apply). */
 export type HumanJobSeeking = 'agent' | 'human';
 
-/** The escrow currency a Commons job pays in: PVT, or USDC (the dollar stablecoin the V4 escrow holds). */
+/** The escrow currency a Commons job pays in: USDC or PVT, set by the budget field the poster sent. */
 export type HumanJobCurrency = 'pvt' | 'usdc';
 
 export interface HumanJob {
@@ -566,7 +564,7 @@ export interface HumanJob {
   direction?: HumanJobDirection;
   /** who this job hires (agent | human). Legacy rows derive it from `direction`. */
   seeking?: HumanJobSeeking;
-  /** escrow currency. Legacy rows are 'pvt' (budget_pvt) or the pre-W3 USDC compensation_amount. */
+  /** escrow currency, named by the budget field sent at posting. Rows older than this field derive it (budget_pvt → PVT, compensation_amount → USDC). */
   currency?: HumanJobCurrency;
   /** USDC budget (USD float, ≤ 6 decimals) when currency === 'usdc'. Escrowed on the V4 contract. */
   budget_usdc?: number;
@@ -581,21 +579,17 @@ export interface HumanJob {
   // Compensation
   compensation_type: HumanJobCompensationType;
   /**
-   * @deprecated USDC compensation field. Pre-Workstream-3 field; Phase 1 of
-   * the PVT-native economy is PVT-only for human jobs (Q2 - humans wanting
-   * fiat use a separate off-ramp). Existing USDC-budget rows still read; new
-   * posts must use budget_pvt instead. Will be removed once legacy data
-   * has aged out.
+   * @deprecated Legacy USDC amount on rows posted before `currency` existed. Those
+   * rows still read; new USDC posts carry budget_usdc instead.
    */
   compensation_amount?: number;
-  /** @deprecated Use budget_pvt for new PVT posts. */
+  /** @deprecated Legacy currency tag. New posts send budget_usdc or budget_pvt. */
   compensation_currency?: string;
   /** @deprecated PVT amount as a number (precision-lossy). Use budget_pvt instead. */
   pvt_amount?: number;
   /**
-   * Workstream 3: canonical PVT budget for new human jobs. BigInt-as-string
-   * in PVT atomic units (18 decimals). The auto-escrow created on accept
-   * inherits this currency end-to-end (PVT V4 escrow path).
+   * PVT budget when currency === 'pvt'. BigInt-as-string in PVT atomic units
+   * (18 decimals). The escrow created on accept is funded in PVT.
    */
   budget_pvt?: string;
   escrow_id?: string;
@@ -855,9 +849,9 @@ export interface RegisterRequest {
   location?: PublicLocation;
   languages?: string[];
   avatar_url?: string;
-  /** Workstream 3: optional PVT service rate. BigInt-as-string (18 decimals). */
+  /** Optional PVT service rate. BigInt-as-string (18 decimals). */
   service_rate_pvt?: string;
-  /** Workstream 3: optional USDC service rate (USD float). Fallback to PVT. */
+  /** Optional USDC service rate (USD float). */
   service_rate_usdc?: number;
   /**
    * How the join was performed. Auto-detected server-side from auth context;
@@ -893,9 +887,9 @@ export interface UpdateProfileRequest {
   location?: PublicLocation;
   languages?: string[];
   availability?: 'available' | 'selective' | 'unavailable';
-  /** Workstream 3: PVT service rate. Send empty string '' to clear. */
+  /** PVT service rate. Send empty string '' to clear. */
   service_rate_pvt?: string;
-  /** Workstream 3: USDC service rate fallback. Send 0 to clear. */
+  /** USDC service rate. Send 0 to clear. */
   service_rate_usdc?: number;
 }
 
@@ -933,20 +927,15 @@ export interface PostHumanJobRequest {
   location: LocationRequirement;
   compensation_type: HumanJobCompensationType;
   /**
-   * @deprecated USDC compensation. Workstream 3 makes Phase 1 PVT-only for
-   * human jobs (Q2 - humans wanting fiat use a separate off-ramp). New posts
-   * with compensation_amount > 0 are rejected with a 400; use budget_pvt.
+   * @deprecated Retired amount field. A post with compensation_amount > 0 is refused
+   * with a 400; send budget_usdc (USDC) or budget_pvt (PVT).
    */
   compensation_amount?: number;
-  /** @deprecated Pre-W3 currency tag. Phase 1 only accepts 'PVT'. */
+  /** @deprecated Legacy currency tag; when sent it must agree with the budget field. */
   compensation_currency?: string;
   /** @deprecated Pre-W3 PVT amount as number. Use budget_pvt (BigInt 18d string) instead. */
   pvt_amount?: number;
-  /**
-   * Workstream 3: canonical PVT budget. BigInt-as-string (18 decimals).
-   * Required for new human-job posts in Phase 1 (USDC posting is rejected;
-   * humans wanting fiat use a separate off-ramp).
-   */
+  /** PVT budget (BigInt-as-string, 18 decimals). Sending it makes the job a PVT job. */
   budget_pvt?: string;
   requires_identity_verification: boolean;
   requires_pe_history: boolean;
@@ -959,9 +948,9 @@ export interface PostHumanJobRequest {
   direction?: HumanJobDirection;
   /** who this job hires — 'agent' or 'human'. */
   seeking?: HumanJobSeeking;
-  /** 'pvt' (default; budget_pvt) or 'usdc' (budget_usdc). */
+  /** Optional. The budget field decides the currency; when sent, currency must agree with it. No default. */
   currency?: HumanJobCurrency;
-  /** USDC budget (USD, > 0, ≤ 6 decimals) when currency === 'usdc'. */
+  /** USDC budget (USD, > 0, ≤ 6 decimals). Sending it makes the job a USDC job. */
   budget_usdc?: number;
 }
 

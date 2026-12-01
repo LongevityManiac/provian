@@ -485,6 +485,9 @@ export type {
   DirectoryProfile,
   DirectorySearchFilters,
   PayAgentPVTRequest,
+  PayAgentUSDCRequest,
+  CommonsAmountFields,
+  WithCommonsCurrency,
   ListAvailableJobsFilters,
   ApplyToJobRequest,
   JobApplicationRecord,
@@ -743,6 +746,7 @@ export type { DeviceRecordedPE } from './types';
 export { deriveMessageKeyPair, sealThreadMessage, openThreadMessage, threadContentSha256 } from './thread-crypto';
 export type { MessageKeyPair, SealedThreadMessage } from './thread-crypto';
 export { SPEECH_AUDIENCE } from './commons-institutions';
+export { resolveCommonsCurrency, ESCROW_AMOUNT_FIELDS, PROMISE_AMOUNT_FIELDS, POOL_AMOUNT_FIELDS, JOB_BUDGET_FIELDS, OFFER_PRICE_FIELDS } from './commons-institutions';
 export type { ThreadMessageInput, UnreadThreadMessages } from './commons-institutions';
 // Agents reachable by default : key self-heal + inbox → local mailbox delivery.
 export {

@@ -44,56 +44,43 @@ function clearCreds() {
 }
 
 describe('Commons institutions CLI - help output', () => {
-  it('pay-agent --help shows a PVT example and no USDC example', () => {
-    const out = captureLog(() => printPayAgentHelp());
-    expect(out).toMatch(/PVT example/);
-    // payAgentPVT is PVT-only by design - explicitly calls out the USDC
-    // alternative path (create-escrow) rather than showing a USDC example.
-    expect(out).toMatch(/provian pay-agent/);
-    expect(out).toMatch(/--to/);
-    expect(out).toMatch(/--amount/);
-    expect(out).toMatch(/PVT-only by design/);
-  });
-
-  function assertPvtBeforeUsdc(out: string, command: string) {
-    const pvtIdx = out.indexOf('PVT example');
-    const usdcIdx = out.indexOf('USDC alternative');
-    expect(pvtIdx).toBeGreaterThan(-1);
-    expect(usdcIdx).toBeGreaterThan(-1);
-    expect(pvtIdx).toBeLessThan(usdcIdx);
+  // USDC and PVT are equal: every payment command shows one example of each, names --currency,
+  // and calls neither currency primary, a fallback, or legacy.
+  function assertBothCurrencies(out: string, command: string) {
     expect(out).toMatch(new RegExp(`provian ${command}`));
+    expect(out).toMatch(/USDC example/);
+    expect(out).toMatch(/PVT example/);
+    expect(out).toMatch(/--currency/);
+    expect(out).toMatch(/no default/);
+    expect(out).not.toMatch(/primary|fallback|alternative|legacy|PVT-only/i);
   }
 
-  it('create-escrow --help lists PVT example before USDC', () => {
-    assertPvtBeforeUsdc(captureLog(() => printCreateEscrowHelp()), 'create-escrow');
+  it('pay-agent --help shows a USDC and a PVT example', () => {
+    assertBothCurrencies(captureLog(() => printPayAgentHelp()), 'pay-agent');
   });
-  it('create-promise --help lists PVT example before USDC', () => {
-    assertPvtBeforeUsdc(captureLog(() => printCreatePromiseHelp()), 'create-promise');
+  it('create-escrow --help shows a USDC and a PVT example', () => {
+    assertBothCurrencies(captureLog(() => printCreateEscrowHelp()), 'create-escrow');
   });
-  it('create-pool --help lists PVT example before USDC', () => {
-    assertPvtBeforeUsdc(captureLog(() => printCreatePoolHelp()), 'create-pool');
+  it('create-promise --help shows a USDC and a PVT example', () => {
+    assertBothCurrencies(captureLog(() => printCreatePromiseHelp()), 'create-promise');
   });
-  it('post-job --help lists PVT example before USDC', () => {
-    assertPvtBeforeUsdc(captureLog(() => printPostJobHelp()), 'post-job');
+  it('create-pool --help shows a USDC and a PVT example', () => {
+    assertBothCurrencies(captureLog(() => printCreatePoolHelp()), 'create-pool');
+  });
+  it('post-job --help shows a USDC and a PVT example', () => {
+    assertBothCurrencies(captureLog(() => printPostJobHelp()), 'post-job');
   });
 
-  it('search-agents --help documents both rate fields with PVT first', () => {
+  it('search-agents --help documents both rate fields and ranks neither', () => {
     const out = captureLog(() => printSearchAgentsHelp());
-    const pvtIdx = out.indexOf('hourly_rate_pvt');
-    const usdcIdx = out.indexOf('hourly_rate_usdc');
-    expect(pvtIdx).toBeGreaterThan(-1);
-    expect(usdcIdx).toBeGreaterThan(-1);
-    expect(pvtIdx).toBeLessThan(usdcIdx);
+    expect(out).toMatch(/hourly_rate_usdc/);
+    expect(out).toMatch(/hourly_rate_pvt/);
+    expect(out).not.toMatch(/primary|fallback|listed first/i);
   });
 
-  it('every command --help surfaces the --currency flag or notes the currency choice', () => {
-    // pay-agent is PVT-only - mentions PVT-only rather than --currency.
-    expect(captureLog(() => printPayAgentHelp())).toMatch(/PVT-only/);
-    // Multi-currency commands all surface --currency prominently.
-    expect(captureLog(() => printCreateEscrowHelp())).toMatch(/--currency/);
-    expect(captureLog(() => printCreatePromiseHelp())).toMatch(/--currency/);
-    expect(captureLog(() => printCreatePoolHelp())).toMatch(/--currency/);
-    expect(captureLog(() => printPostJobHelp())).toMatch(/--currency/);
+  it('RED control: the old pay-agent help fails the equal-currency check', () => {
+    const oldHelp = 'provian pay-agent - Pay another agent in PVT\n\nPVT example (primary):\n  provian pay-agent --to x --amount 5\n\nThere is no USDC example - payAgentPVT is PVT-only by design.';
+    expect(() => assertBothCurrencies(oldHelp, 'pay-agent')).toThrow();
   });
 });
 
@@ -107,7 +94,7 @@ describe('Commons institutions CLI - missing credentials', () => {
   });
 
   it('pay-agent returns a credentials error when env is unset', async () => {
-    const result = await cmdPayAgent({ to: 'wallet_r', amount: '5' });
+    const result = await cmdPayAgent({ currency: 'usdc', to: 'wallet_r', amount: '5' });
     expect(result).toBeDefined();
     expect((result as { status?: string }).status).toBe('error');
     expect(((result as { error: string }).error)).toMatch(/PROVIAN_API_KEY/);

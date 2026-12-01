@@ -99,7 +99,7 @@ export function createAgentEscrowRouter(deps: AgentBankDeps): Router {
         return;
       }
 
-      // RAIL HANDSHAKE (burn-to-present, Part 1): escrow is a PVT-native rail-
+      // RAIL HANDSHAKE (burn-to-present, Part 1): escrow is a rail-
       // mediated commitment. The depositor (the party seeking trust for the
       // action) must hold a live presentation to the recipient before the escrow
       // commits — one burn-backed handshake per relationship covers its actions

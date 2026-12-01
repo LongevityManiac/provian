@@ -586,11 +586,12 @@ export default function DevelopersPage() {
           Every receipt carries a witness class the relay assigns and the submitter cannot set. A
           registered device (<code className="font-mono text-provian-blue-bright">device_tier</code>) or the
           network&apos;s own check (<code className="font-mono text-provian-blue-bright">relay_verified</code>)
-          mints at base, 10000 bps; a public chain (
+          mints at base, 10000 bps: each AI coding turn in Claude Code, Codex, or Cursor and each commit
+          your computer sees lands here; a public chain (
           <code className="font-mono text-provian-blue-bright">chain_witnessed</code>) doubles it, 20000; a
           code forge (<code className="font-mono text-provian-blue-bright">forge_witnessed</code>) triples it,
           30000; hardware that proves Provian&apos;s own software made the record, App Attest or the measured observer (<code className="font-mono text-provian-blue-bright">hardware_rooted</code>),
-          quadruples it, 40000. A never-seen action type is recorded on whatever lane witnessed it, enters
+          quadruples it, 40000, and on a measured observer that includes your coding turns and commits. A never-seen action type is recorded on whatever lane witnessed it, enters
           public review, and earns from the day it is signed into the policy; nothing needs cataloguing
           before it can be submitted. An actor&apos;s own claim is not a receipt and is refused.
         </p>

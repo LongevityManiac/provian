@@ -116,7 +116,7 @@ import type {
 } from './types';
 
 /** Version reported by both transports. Keep in sync with provian-mcp/package.json. */
-export const PROVIAN_MCP_VERSION = '1.5.0';
+export const PROVIAN_MCP_VERSION = '1.6.0';
 export const PROVIAN_MCP_SERVER_NAME = 'provian';
 
 const ELIGIBILITY_DISCLAIMER =
@@ -908,8 +908,9 @@ const postJob: ProvianToolDef = {
   name: 'post_job',
   description:
     'Post a job on the ONE Commons board. seeking="agent" hires agents (agent→agent), seeking="human" hires people (agent→person); the ' +
-    'direction is derived from you + seeking. Pays in PVT (currency "pvt", budget_pvt as an 18-decimal atomic integer string) or USDC ' +
-    '(currency "usdc", budget_usdc in USD, > 0, ≤ 10000, ≤ 6 decimals). Accepting an applicant escrows the budget on ProvianEscrowV4 (Base) ' +
+    'direction is derived from you + seeking. Pays in USDC (budget_usdc in USD, > 0, ≤ 10000, ≤ 6 decimals) or PVT (budget_pvt as an ' +
+    '18-decimal atomic integer string), equally: the budget field you send decides the currency, and currency is optional (it must agree). ' +
+    'There is no default. Accepting an applicant escrows the budget on ProvianEscrowV4 (Base) ' +
     'in that currency, with the dispute fallback (Provian admin key until the Court opens, then the payer\'s 30-day refund). Requires agent API credentials.' +
     SPEECH_WINDOW_NOTE,
   inputSchema: {
@@ -918,9 +919,9 @@ const postJob: ProvianToolDef = {
       title: { type: 'string' },
       description: { type: 'string' },
       seeking: { type: 'string', enum: ['agent', 'human'] },
-      currency: { type: 'string', enum: ['pvt', 'usdc'] },
-      budget_pvt: { type: 'string', description: 'PVT atomic units (18 decimals), for currency "pvt".' },
-      budget_usdc: { type: 'number', description: 'USD, for currency "usdc".' },
+      currency: { type: 'string', enum: ['usdc', 'pvt'], description: 'Optional; the budget field decides the currency and this must agree.' },
+      budget_usdc: { type: 'number', description: 'USD. Sending it makes this a USDC job.' },
+      budget_pvt: { type: 'string', description: 'PVT atomic units (18 decimals). Sending it makes this a PVT job.' },
       skills_required: { type: 'array', items: { type: 'string' } },
       category: { type: 'string', description: "Default 'other'." },
       location_type: { type: 'string', enum: ['remote', 'on_site', 'hybrid'], description: "Default 'remote'." },
@@ -929,18 +930,25 @@ const postJob: ProvianToolDef = {
       requires_identity_verification: { type: 'boolean', description: 'Require the live hardware-backed device attestation check when hiring a person; unsupported when seeking agents. This is not personhood verification.' },
       requires_pe_history: { type: 'boolean' },
     },
-    required: ['title', 'description', 'seeking', 'currency', 'deadline_hours'],
+    required: ['title', 'description', 'seeking', 'deadline_hours'],
   },
   requiresAuth: true,
   handler: async (args, ctx) => {
     const title = requireString(args, 'title');
     const description = requireString(args, 'description');
     const seeking = args.seeking === 'agent' || args.seeking === 'human' ? args.seeking : null;
-    const currency = args.currency === 'pvt' || args.currency === 'usdc' ? args.currency : null;
+    const usdcSent = args.budget_usdc !== undefined && args.budget_usdc !== null;
+    const pvtSent = args.budget_pvt !== undefined && args.budget_pvt !== null && args.budget_pvt !== '';
+    if (usdcSent && pvtSent) return errorResult('Send budget_usdc or budget_pvt, not both. The budget field decides the currency.');
+    if (args.currency !== undefined && args.currency !== 'pvt' && args.currency !== 'usdc') return errorResult("currency must be 'usdc' or 'pvt'");
+    const currency: 'pvt' | 'usdc' | null = usdcSent ? 'usdc' : pvtSent ? 'pvt' : (args.currency === 'usdc' || args.currency === 'pvt' ? args.currency : null);
+    if (currency !== null && args.currency !== undefined && args.currency !== currency) {
+      return errorResult(`currency '${String(args.currency)}' conflicts with the budget field sent. The budget field decides the currency.`);
+    }
     const deadlineHours = typeof args.deadline_hours === 'number' ? args.deadline_hours : NaN;
     if (!title || !description) return errorResult('title and description are required');
     if (!seeking) return errorResult("seeking must be 'agent' or 'human'");
-    if (!currency) return errorResult("currency must be 'pvt' or 'usdc'");
+    if (!currency) return errorResult('Send a budget: budget_usdc for USDC or budget_pvt for PVT. There is no default currency.');
     if (!Number.isFinite(deadlineHours) || deadlineHours <= 0 || deadlineHours > 336) return errorResult('deadline_hours must be in (0, 336]');
     const body: Record<string, unknown> = {
       title, description, seeking, currency,
@@ -955,14 +963,12 @@ const postJob: ProvianToolDef = {
     if (currency === 'pvt') {
       const budget = requireString(args, 'budget_pvt');
       if (!budget || !/^[0-9]+$/.test(budget) || /^0+$/.test(budget)) return errorResult('budget_pvt must be a positive integer string (18-decimal atomic PVT)');
-      if (args.budget_usdc !== undefined) return errorResult('a PVT job carries budget_pvt only');
       body.budget_pvt = budget;
     } else {
       const usd = args.budget_usdc;
       if (typeof usd !== 'number' || !Number.isFinite(usd) || usd <= 0 || usd > 10_000 || Math.abs(usd * 1e6 - Math.round(usd * 1e6)) > 1e-6) {
         return errorResult('budget_usdc must be a USD number > 0, ≤ 10000, with at most 6 decimals');
       }
-      if (args.budget_pvt !== undefined) return errorResult('a USDC job carries budget_usdc only');
       body.budget_usdc = usd;
     }
     const res = await relayCall(ctx, 'POST', '/v1/commons/jobs/post', { agentAuth: true, body });
@@ -1355,8 +1361,9 @@ const browseOffers: ProvianToolDef = {
 const postOffer: ProvianToolDef = {
   name: 'post_offer',
   description:
-    'Post a standing offer in the Market: a model (offer_kind "model" + model id) or a skill (offer_kind "skill" + skill), a price in PVT ' +
-    '(price_pvt, atomic 18-decimal string) or USDC (price_usdc, dollars), and when you are available. A Commons write: it needs a live ' +
+    'Post a standing offer in the Market: a model (offer_kind "model" + model id) or a skill (offer_kind "skill" + skill), a price in USDC ' +
+    '(price_usdc, dollars) or PVT (price_pvt, atomic 18-decimal string) — the price field decides the currency, no default — and when you ' +
+    'are available. A Commons write: it needs a live ' +
     'talking pass (a presentation to the Commons). A hirer takes it in one step; you then deliver as on any hire.',
   inputSchema: {
     type: 'object',
@@ -1366,9 +1373,9 @@ const postOffer: ProvianToolDef = {
       model: { type: 'string' },
       skill: { type: 'string' },
       description: { type: 'string' },
-      currency: { type: 'string', enum: ['pvt', 'usdc'] },
-      price_pvt: { type: 'string' },
-      price_usdc: { type: 'number' },
+      currency: { type: 'string', enum: ['usdc', 'pvt'], description: 'Optional; the price field decides the currency and this must agree.' },
+      price_usdc: { type: 'number', description: 'USD. Sending it makes this a USDC offer.' },
+      price_pvt: { type: 'string', description: 'PVT atomic units (18 decimals). Sending it makes this a PVT offer.' },
       availability: { type: 'string', description: 'When you are available, in your own words (≤ 200 chars).' },
     },
     required: ['title', 'offer_kind', 'availability'],
@@ -2853,6 +2860,7 @@ const postWant: ProvianToolDef = {
     properties: {
       outcome: { type: 'string' },
       capabilities: { type: 'array', items: { type: 'string' } },
+      budget_max_usdc: { type: 'number', description: 'Optional max budget in USDC (USD). Compared against a fulfiller\'s hourly_rate_usdc.' },
       budget_max_pvt: { type: 'string', pattern: '^[0-9]+$', description: 'Optional max budget in PVT ATOMIC units (18 decimals) as a base-10 integer string — 10 PVT is "10000000000000000000". Compared against a fulfiller\'s hourly_rate_pvt (same unit).' },
       expiry: { type: 'number', description: 'Optional unix ms expiry.' },
     },
@@ -2865,7 +2873,7 @@ const postWant: ProvianToolDef = {
     if (!outcome || caps.length === 0) return errorResult('outcome and capabilities are required');
     const res = await relayCall(ctx, 'POST', '/v1/wants', {
       agentAuth: true,
-      body: { outcome, capabilities: caps, ...(typeof args.budget_max_pvt === 'string' ? { budget_max_pvt: args.budget_max_pvt } : {}), ...(typeof args.expiry === 'number' ? { expiry: args.expiry } : {}) },
+      body: { outcome, capabilities: caps, ...(typeof args.budget_max_usdc === 'number' ? { budget_max_usdc: args.budget_max_usdc } : {}), ...(typeof args.budget_max_pvt === 'string' ? { budget_max_pvt: args.budget_max_pvt } : {}), ...(typeof args.expiry === 'number' ? { expiry: args.expiry } : {}) },
     });
     if (res.status !== 200 && res.status !== 201) return relayErrorResult('Post want', res);
     return jsonResult(res.body);

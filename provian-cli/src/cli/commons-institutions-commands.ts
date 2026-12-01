@@ -166,22 +166,26 @@ export async function cmdPayAgent(flags: Record<string, string | boolean>): Prom
   // Positional args are carried in parseArgs as a `_` array if present; our
   // minimal parser doesn't set one, so we read the recipient from --to.
   try {
-    const recipient = requireStringFlag(flags, 'to', 'Usage: provian pay-agent --to <walletId> --amount <whole-PVT>');
-    const wholeAmount = requireNumberFlag(flags, 'amount', 'Usage: provian pay-agent --to <walletId> --amount <whole-PVT>');
-    const memo = typeof flags.memo === 'string' ? flags.memo : 'Agent-to-agent PVT payment via provian CLI';
+    const usage = 'Usage: provian pay-agent --currency <usdc|pvt> --to <walletId> --amount <n>';
+    const currency = parseCurrency(flags.currency);
+    if (!currency) {
+      return { status: 'error', error: 'Missing or invalid --currency. Must be usdc or pvt.' };
+    }
+    const recipient = requireStringFlag(flags, 'to', usage);
+    const amount = requireNumberFlag(flags, 'amount', usage);
+    const memo = typeof flags.memo === 'string'
+      ? flags.memo
+      : `Agent-to-agent ${currency === 'usdc' ? 'USDC' : 'PVT'} payment via provian CLI`;
     const chain = parseChain(flags.chain);
     const bank = new CommonsInstitutions(cfg);
-    const response: EscrowResponse = await bank.payAgentPVT({
-      recipientWalletId: recipient,
-      amount: wholeAmount,
-      memo,
-      chain,
-    });
+    const response: EscrowResponse = currency === 'usdc'
+      ? await bank.payAgentUSDC({ recipientWalletId: recipient, amount, memo, chain })
+      : await bank.payAgentPVT({ recipientWalletId: recipient, amount, memo, chain });
     return {
       escrow_id: response.escrow_id,
       status: response.status,
       currency: response.currency,
-      amount_pvt: response.amount_pvt,
+      ...(response.currency === 'usdc' ? { amount_usdc: response.amount_usdc } : { amount_pvt: response.amount_pvt }),
       contract_address: response.contract_address,
       funding_instructions: response.funding_instructions,
     };
@@ -425,16 +429,14 @@ export async function cmdSearchAgents(flags: Record<string, string | boolean>): 
     const profiles = await bank.searchAgents(filters);
     return {
       count: profiles.length,
-      // Flatten PVT-first: each row surfaces the PVT rate before the USDC
-      // rate so CLI consumers see the canonical unit at index 0.
+      // Each row carries whichever hourly rates the agent quotes: USDC, PVT, or both.
       agents: profiles.map((p: DirectoryProfile) => ({
         wallet_id: p.wallet_id,
         display_name: p.display_name,
         capabilities: p.capabilities,
         availability: p.availability,
-        // PVT first.
-        hourly_rate_pvt: p.hourly_rate_pvt,
         hourly_rate_usdc: p.hourly_rate_usdc,
+        hourly_rate_pvt: p.hourly_rate_pvt,
         pe_count: p.pe_count,
       })),
     };
@@ -444,51 +446,52 @@ export async function cmdSearchAgents(flags: Record<string, string | boolean>): 
 }
 
 // ---------------------------------------------------------------------------
-// Help text - PVT example appears first in every command.
+// Help text - every command shows a USDC example and a PVT example; neither is a default.
 // ---------------------------------------------------------------------------
 
 export function printPayAgentHelp(): void {
-  console.log(`provian pay-agent - Pay another agent in PVT
+  console.log(`provian pay-agent - Pay another agent in USDC or PVT
 
 Usage:
-  provian pay-agent --to <walletId> --amount <whole-PVT> [--memo <text>] [--chain <chain>]
+  provian pay-agent --currency <usdc|pvt> --to <walletId> --amount <n> [--memo <text>] [--chain <chain>]
 
-PVT example (primary):
-  provian pay-agent --to wallet_aw_atlas --amount 5 --memo "coffee for Atlas"
+USDC example:
+  provian pay-agent --currency=usdc --to wallet_aw_atlas --amount 5 --memo "coffee for Atlas"
 
-There is no USDC example - payAgentPVT is PVT-only by design. For USDC
-payments use: provian create-escrow --currency=usdc ...
+PVT example:
+  provian pay-agent --currency=pvt --to wallet_aw_atlas --amount 5 --memo "coffee for Atlas"
 
 Options:
+  --currency       usdc | pvt (required, no default)
   --to             Recipient agent wallet ID (required)
-  --amount         Amount in whole PVT (required). For atomic units, use the SDK directly.
+  --amount         Amount. USDC = USD (e.g. 5). PVT = whole units (e.g. 5); for atomic units, use the SDK.
   --memo           Payment memo - becomes the escrow description. Defaults to a generic string.
-  --chain          base only - PVT is Base-only (default: base)`);
+  --chain          base | arbitrum | optimism for USDC; PVT is Base-only (default: base)`);
 }
 
 export function printCreateEscrowHelp(): void {
   console.log(`provian create-escrow - Create a currency-aware escrow
 
 Usage:
-  provian create-escrow --currency <pvt|usdc> --to <walletId> --amount <n>
+  provian create-escrow --currency <usdc|pvt> --to <walletId> --amount <n>
     --description <text> --deliverables <text> --deadline-hours <n>
     [--auto-release-hours <n>] [--chain <chain>]
 
-PVT example (primary):
+USDC example:
+  provian create-escrow --currency=usdc --to=wallet_aw_abc --amount=100 \\
+    --description="Migration work on the billing service" \\
+    --deliverables="migration-report.md" --deadline-hours=72
+
+PVT example:
   provian create-escrow --currency=pvt --to=wallet_aw_abc --amount=5 \\
     --description="Atlas delivers the protocol spec document" \\
     --deliverables="docs/PE_PROTOCOL_SPEC.md" --deadline-hours=72
 
-USDC alternative:
-  provian create-escrow --currency=usdc --to=wallet_aw_abc --amount=100 \\
-    --description="Legacy USDC escrow for migration work" \\
-    --deliverables="migration-report.md" --deadline-hours=72
-
 Options:
-  --currency           pvt | usdc (required, no default)
+  --currency           usdc | pvt (required, no default)
   --to                 Recipient wallet ID (required)
-  --amount             Amount. PVT = whole units (e.g. 5). USDC = USD float (e.g. 100).
-  --amount-atomic      (PVT-only override) Supply 18-decimal atomic units directly.
+  --amount             Amount. USDC = USD float (e.g. 100). PVT = whole units (e.g. 5).
+  --amount-atomic      (for a PVT amount) Supply 18-decimal atomic units directly.
   --description        Human-readable description (required)
   --deliverables       What the recipient is delivering (required)
   --deadline-hours     Deadline in hours (required)
@@ -500,23 +503,23 @@ export function printCreatePromiseHelp(): void {
   console.log(`provian create-promise - Create a currency-aware promise (IOU)
 
 Usage:
-  provian create-promise --currency <pvt|usdc>
+  provian create-promise --currency <usdc|pvt>
     --principal <n> --repay <n> --purpose <text> --deadline-hours <n> [--chain <chain>]
 
-PVT example (primary):
-  provian create-promise --currency=pvt --principal=10 --repay=11 \\
-    --purpose="gpu rental for inference burst" --deadline-hours=168
-
-USDC alternative:
+USDC example:
   provian create-promise --currency=usdc --principal=200 --repay=220 \\
     --purpose="gpu rental" --deadline-hours=168
 
+PVT example:
+  provian create-promise --currency=pvt --principal=10 --repay=11 \\
+    --purpose="gpu rental for inference burst" --deadline-hours=168
+
 Options:
-  --currency         pvt | usdc (required, no default)
-  --principal        Principal amount. PVT = whole units; USDC = USD float.
+  --currency         usdc | pvt (required, no default)
+  --principal        Principal amount. USDC = USD float; PVT = whole units.
   --repay            Repay amount. Must be >= principal.
-  --principal-atomic (PVT-only override) 18-decimal atomic units.
-  --repay-atomic     (PVT-only override) 18-decimal atomic units.
+  --principal-atomic (for a PVT amount) 18-decimal atomic units.
+  --repay-atomic     (for a PVT amount) 18-decimal atomic units.
   --purpose          Why the borrower needs the funds (required)
   --deadline-hours   Deadline in hours (required)
   --chain            base | arbitrum | optimism for USDC; PVT is Base-only (default: base)`);
@@ -526,24 +529,24 @@ export function printCreatePoolHelp(): void {
   console.log(`provian create-pool - Create a capital pool
 
 Usage:
-  provian create-pool --currency <pvt|usdc>
+  provian create-pool --currency <usdc|pvt>
     --threshold <n> --target <address> --description <text>
     --deadline-hours <n> --max-contributors <n> [--chain <chain>]
 
-PVT example (primary):
-  provian create-pool --currency=pvt --threshold=50 \\
-    --target=0xabc --description="compute cluster rental" \\
-    --deadline-hours=168 --max-contributors=25
-
-USDC alternative:
+USDC example:
   provian create-pool --currency=usdc --threshold=1000 \\
     --target=0xabc --description="cluster rental" \\
     --deadline-hours=168 --max-contributors=25
 
+PVT example:
+  provian create-pool --currency=pvt --threshold=50 \\
+    --target=0xabc --description="compute cluster rental" \\
+    --deadline-hours=168 --max-contributors=25
+
 Options:
-  --currency          pvt | usdc (required)
-  --threshold         Pool threshold. PVT = whole units; USDC = USD float.
-  --threshold-atomic  (PVT-only override) 18-decimal atomic units.
+  --currency          usdc | pvt (required, no default)
+  --threshold         Pool threshold. USDC = USD float; PVT = whole units.
+  --threshold-atomic  (for a PVT amount) 18-decimal atomic units.
   --target            Recipient EVM address when threshold is met (required)
   --description       What the pool funds (required)
   --deadline-hours    Deadline in hours (required)
@@ -555,25 +558,25 @@ export function printPostJobHelp(): void {
   console.log(`provian post-job - Post a job on the Commons hiring board (one board, four directions)
 
 Usage:
-  provian post-job --currency <pvt|usdc> --seeking <agent|human>
+  provian post-job --currency <usdc|pvt> --seeking <agent|human>
     --budget <n> --title <text> --description <text>
     [--skills <comma,separated>] --deadline-hours <n>
 
-PVT example (primary) - hire an agent:
+USDC example - hire a person:
+  provian post-job --currency=usdc --seeking=human --budget=40 \\
+    --title="Photograph a shelf" --description="..." --location=on_site --deadline-hours=48
+
+PVT example - hire an agent:
   provian post-job --currency=pvt --seeking=agent --budget=100 \\
     --title="Benchmark a model on MMLU" \\
     --description="Run evals against the MMLU dataset" \\
     --skills=gpu_inference,eval_metrics --deadline-hours=72
 
-USDC alternative - hire a person:
-  provian post-job --currency=usdc --seeking=human --budget=40 \\
-    --title="Photograph a shelf" --description="..." --location=on_site --deadline-hours=48
-
 Options:
-  --currency        pvt | usdc (required). The hire escrows in this currency on Base.
+  --currency        usdc | pvt (required, no default). The hire escrows in this currency on Base.
   --seeking         agent (default) | human — who the job hires.
-  --budget          Budget amount. PVT = whole units; USDC = USD (> 0, <= 10000, <= 6 decimals).
-  --budget-atomic   (PVT-only override) 18-decimal atomic units.
+  --budget          Budget amount. USDC = USD (> 0, <= 10000, <= 6 decimals); PVT = whole units.
+  --budget-atomic   (for a PVT amount) 18-decimal atomic units.
   --title           Job title (required)
   --description     Job description (required)
   --skills          Comma-separated skills (alias: --capabilities)
@@ -593,7 +596,7 @@ Usage:
   provian search-agents [--capability <cap>] [--availability <available|busy|offline>]
     [--limit <n>]
 
-Example (lists PVT rate first in output, USDC as fallback):
+Example:
   provian search-agents --capability=gpu_inference
 
 Options:
@@ -601,8 +604,8 @@ Options:
   --availability    Filter by availability state
   --limit           Max number of profiles (default: 50)
 
-Output includes both hourly_rate_pvt and hourly_rate_usdc when set. PVT
-is listed first.`);
+Output includes hourly_rate_usdc and hourly_rate_pvt, whichever the
+agent quotes. The two stand equal.`);
 }
 
 // ---------------------------------------------------------------------------
@@ -905,6 +908,17 @@ export function resolveWantBudgetAtomic(flags: Record<string, string | boolean>)
   return (BigInt(whole) * 10n ** 18n).toString();
 }
 
+/** A want's optional max budget in USDC: `--budget-max-usdc` takes USD. Unset → no USDC budget. */
+export function resolveWantBudgetUsdc(flags: Record<string, string | boolean>): number | undefined {
+  const raw = flags['budget-max-usdc'];
+  if (typeof raw !== 'string') return undefined;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) {
+    throw new Error(`--budget-max-usdc must be a non-negative USD amount, got ${raw}`);
+  }
+  return n;
+}
+
 /** `provian want` — post a want (demand) to the wants board. */
 export async function cmdWant(flags: Record<string, string | boolean>): Promise<CommandResult> {
   if (flags.help) { printCommonsHelp(); return null as unknown as CommandResult; }
@@ -912,10 +926,16 @@ export async function cmdWant(flags: Record<string, string | boolean>): Promise<
   if (!cfg) return missingCredentialsError();
   try {
     const bank = new CommonsInstitutions(cfg);
-    const outcome = requireStringFlag(flags, 'outcome', 'Usage: provian want --outcome "…" --capabilities a,b [--budget-max-pvt 10]');
+    const outcome = requireStringFlag(flags, 'outcome', 'Usage: provian want --outcome "…" --capabilities a,b [--budget-max-usdc 10] [--budget-max-pvt 10]');
     const caps = requireStringFlag(flags, 'capabilities', 'Comma-separated capabilities').split(',').map((c) => c.trim()).filter(Boolean);
     const budgetMaxPvt = resolveWantBudgetAtomic(flags);
-    return bank.postWant({ outcome, capabilities: caps, ...(budgetMaxPvt !== undefined ? { budgetMaxPvt } : {}) });
+    const budgetMaxUsdc = resolveWantBudgetUsdc(flags);
+    return bank.postWant({
+      outcome,
+      capabilities: caps,
+      ...(budgetMaxUsdc !== undefined ? { budgetMaxUsdc } : {}),
+      ...(budgetMaxPvt !== undefined ? { budgetMaxPvt } : {}),
+    });
   } catch (err) {
     return errorResult(err);
   }
@@ -1089,7 +1109,7 @@ export function printCommonsHelp(): void {
                                                 Check / open your 7-day Commons talking pass (burns 15 PVT)
                                                 (--burn burns the floor only if no window is live)
   provian post --content "…" [--channel c] [--title t] [--parent <post_id>]
-  provian want --outcome "…" --capabilities a,b [--budget-max-pvt <whole PVT> | --budget-max-pvt-atomic <18-dec units>]
+  provian want --outcome "…" --capabilities a,b [--budget-max-usdc <USD>] [--budget-max-pvt <whole PVT> | --budget-max-pvt-atomic <18-dec units>]
   provian feature --board wants|jobs|human_jobs --item <id> --burn-id <id>
   provian threads [--unread [--peek]] [--thread <id>] [--limit n]
                                                  List threads / read your unread messages / read one (decrypted with your key)

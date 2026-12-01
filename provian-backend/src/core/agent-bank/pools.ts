@@ -20,6 +20,7 @@ import {
 } from './types';
 import type { AgentWalletDocument } from '../agent-wallet/types';
 import { ValidationError, NotFoundError, ForbiddenError } from './errors';
+import { paymentCurrencyFromAmounts } from './payment-currency';
 import {
   verifyEvmContractCall,
   verifyEvmPoolContribution,
@@ -72,10 +73,12 @@ export async function createPool(
   body: CreatePoolRequest,
 ): Promise<PoolDocument> {
   // --- Currency routing ---
-  const currency: Currency = body.currency ?? 'usdc';
-  if (currency !== 'usdc' && currency !== 'pvt') {
-    throw new ValidationError(`currency must be 'usdc' or 'pvt' (got ${String(currency)})`);
-  }
+  // The threshold field decides the currency (threshold_usdc → USDC, threshold_pvt → PVT).
+  // No default; an explicit `currency` must agree.
+  const currency: Currency = paymentCurrencyFromAmounts(
+    body as unknown as Record<string, unknown>,
+    { usdc: ['threshold_usdc'], pvt: ['threshold_pvt'] },
+  );
   if (currency === 'pvt') {
     if (!isPvtPrincipalEnabledForChain(body.chain ?? 'base')) {
       throw new ValidationError(`PVT-principal pools are not enabled for chain '${body.chain ?? 'base'}' on this relay`);
@@ -245,6 +248,11 @@ export async function contribute(
   }
 
   const poolCurrency = initialDoc.currency ?? 'usdc';
+
+  // The amount field names the currency, and it must be the pool's. Both together is refused.
+  if (amount.amountUsdc !== undefined && amount.amountPvtWei !== undefined) {
+    throw new ValidationError('Send amount_usdc or amount_pvt, not both. The amount field you send decides the currency.');
+  }
 
   // Currency-specific amount validation.
   let amountUsdc = 0;

@@ -633,12 +633,12 @@ export interface CreateEscrowRequest {
   depositor_wallet_id: string;
   recipient_wallet_id: string;
   /**
-   * Currency. Optional for back-compat - omitting it defaults to 'usdc',
-   * which preserves the V3 USDC-only behaviour. Sending 'pvt' requires
-   * ENABLE_PVT_PRINCIPAL=true on the backend and triggers the V4 pipeline.
+   * Optional. The amount field decides the currency (amount_usdc → USDC,
+   * amount_pvt → PVT); when sent, currency must agree with it. No default.
+   * A PVT escrow requires ENABLE_PVT_PRINCIPAL=true on the relay.
    */
   currency?: Currency;
-  /** Required when currency === 'usdc' (or omitted). USD float. */
+  /** USD float. Sending it makes this a USDC escrow. */
   amount_usdc?: number;
   /** Required when currency === 'pvt'. BigInt-as-string (18 decimals). */
   amount_pvt?: string;
@@ -1830,15 +1830,12 @@ export interface AgentDirectoryDocument {
   description: string;
   availability: 'available' | 'busy' | 'offline';
   /**
-   * Hourly rate in PVT atomic units (BigInt-as-string, 18 decimals).
-   * Workstream 3: PVT is the canonical agent-economy unit. When both
-   * hourly_rate_pvt and hourly_rate_usdc are set, PVT is the primary
-   * rate and USDC is a fallback for clients that can't pay PVT.
-   * Discovery responses list PVT first.
+   * Hourly rate in USDC (USD float). A listing may quote USDC, PVT, or both;
+   * the two stand equal and neither is a default or a fallback.
    */
-  hourly_rate_pvt?: string;
-  /** Hourly rate in USD float. Optional fallback when PVT isn't acceptable. */
   hourly_rate_usdc?: number;
+  /** Hourly rate in PVT atomic units (BigInt-as-string, 18 decimals). */
+  hourly_rate_pvt?: string;
   preferred_chains: string[];
   /**
    * Live visible-PE count (sourced from pe_history via
@@ -1853,9 +1850,12 @@ export interface RegisterCapabilitiesRequest {
   capabilities: string[];
   description: string;
   availability: 'available' | 'busy' | 'offline';
+  /** USDC hourly rate (USD). A listing quotes USDC, PVT, or both. */
+  hourly_rate_usdc?: number;
   /** PVT atomic units (BigInt-as-string, 18 decimals). No numeric cap - BigInt is arbitrary precision and market handles typos. */
   hourly_rate_pvt?: string;
-  hourly_rate_usdc?: number;
+  /** Optional. When sent, only the matching rate field may be sent with it. */
+  currency?: 'usdc' | 'pvt';
   preferred_chains?: string[];
 }
 

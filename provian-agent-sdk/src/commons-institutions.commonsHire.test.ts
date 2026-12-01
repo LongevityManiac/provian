@@ -223,7 +223,7 @@ describe('postHumanJob — four directions, PVT or USDC', () => {
     const { mockFetch, calls } = makeMockFetch(() => ({ body: {} }));
     const institutions = new CommonsInstitutions({ ...BASE_CONFIG, fetch: mockFetch });
     const mixed = { ...POST_BASE, currency: 'usdc', budget_usdc: 5, budget_pvt: '1' } as unknown as Parameters<CommonsInstitutions['postHumanJob']>[0];
-    await expect(institutions.postHumanJob(mixed)).rejects.toThrow(/budget_usdc only/);
+    await expect(institutions.postHumanJob(mixed)).rejects.toThrow(/not both/);
     expect(calls).toHaveLength(0);
   });
 });

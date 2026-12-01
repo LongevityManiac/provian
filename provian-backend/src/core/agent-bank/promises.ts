@@ -19,6 +19,7 @@ import {
 } from './types';
 import type { AgentWalletDocument } from '../agent-wallet/types';
 import { ValidationError, NotFoundError, ForbiddenError, RateLimitError } from './errors';
+import { paymentCurrencyFromAmounts } from './payment-currency';
 import { emitBackendCorroboration, resolveTargetPeHash } from '../corroboration/CorroborationManager';
 import { verifyEvmPromiseFunding, verifyEvmPromiseSettlement, verifyEvmPromiseDefault } from '../onchain/tx-verifier';
 import { isPvtPrincipalEnabledForChain } from './pvt-principal-config';
@@ -110,10 +111,12 @@ export async function createPromise(
   }
 
   // --- Currency routing ---
-  const currency: Currency = body.currency ?? 'usdc';
-  if (currency !== 'usdc' && currency !== 'pvt') {
-    throw new ValidationError(`currency must be 'usdc' or 'pvt' (got ${String(currency)})`);
-  }
+  // The amount fields decide the currency (principal_usdc/repay_usdc → USDC,
+  // principal_pvt/repay_pvt → PVT). No default; an explicit `currency` must agree.
+  const currency: Currency = paymentCurrencyFromAmounts(
+    body as unknown as Record<string, unknown>,
+    { usdc: ['principal_usdc', 'repay_usdc'], pvt: ['principal_pvt', 'repay_pvt'] },
+  );
   if (currency === 'pvt') {
     if (!isPvtPrincipalEnabledForChain(body.chain ?? 'base')) {
       throw new ValidationError(`PVT-principal promises are not enabled for chain '${body.chain ?? 'base'}' on this relay`);

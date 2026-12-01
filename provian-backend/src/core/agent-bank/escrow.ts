@@ -21,6 +21,7 @@ import {
 import { resolveEscrowParty, type EscrowParty } from './escrow-party';
 import { emitBackendCorroboration, resolveTargetPeHash } from '../corroboration/CorroborationManager';
 import { ValidationError, NotFoundError, ForbiddenError, RateLimitError } from './errors';
+import { paymentCurrencyFromAmounts } from './payment-currency';
 import { generatePE } from './pe-utils';
 import { generatePEOnce } from './pe-once';
 import {
@@ -59,11 +60,11 @@ export async function resolveEscrowContractAddress(currency: Currency, chain: Ag
 }
 
 /**
- * D-486 — the contract an EXISTING escrow's on-chain struct lives on. The migration carried every
+ * The contract an EXISTING escrow's on-chain struct lives on. The migration carried every
  * escrow it could onto the successor EscrowV4 and left the rest on the predecessor (a Disputed USDC
  * escrow: its principal can leave a non-custodial escrow only to its own parties), pinning
  * `escrow_contract_address` on those documents. Only two values are honored: the chain's configured
- * escrow, or — on Base — the recorded D-486 predecessor EscrowV4. Any other pin refuses (Unknown =
+ * escrow, or — on Base — the recorded predecessor EscrowV4. Any other pin refuses (Unknown =
  * Block): a document can never steer a funding check, a release, or a keeper call to an address the
  * relay does not already name.
  */
@@ -117,11 +118,12 @@ export async function createEscrow(
   // P1-5: Per-wallet rate limit on escrow creation
   await checkCreationRateLimit(deps, 'escrows', 'depositor_wallet_id', body.depositor_wallet_id);
 
-  // --- Currency routing (Workstream 2). Default to 'usdc' for back-compat. ---
-  const currency: Currency = body.currency ?? 'usdc';
-  if (currency !== 'usdc' && currency !== 'pvt') {
-    throw new ValidationError(`currency must be 'usdc' or 'pvt' (got ${String(currency)})`);
-  }
+  // --- Currency: the amount field decides (amount_usdc → USDC, amount_pvt → PVT). ---
+  // No default currency; an explicit `currency` must agree with the amount field.
+  const currency: Currency = paymentCurrencyFromAmounts(
+    body as unknown as Record<string, unknown>,
+    { usdc: ['amount_usdc'], pvt: ['amount_pvt'] },
+  );
 
   // PVT requests rejected unless ENABLE_PVT_PRINCIPAL=true. The check inside
   // resolveEscrowContractAddress() will throw the same error on the funding
@@ -228,7 +230,7 @@ export async function createEscrow(
   // could never get a funding address for. Throws on a missing per-chain env.
   (await resolveEscrowContractAddress(currency, body.chain));
 
-  // --- Look up both wallets (agent OR human; D-329) ---
+  // --- Look up both wallets (agent OR human) ---
   const depositor = await resolveEscrowParty(deps, body.depositor_wallet_id, 'Depositor');
   const recipient = await resolveEscrowParty(deps, body.recipient_wallet_id, 'Recipient');
 
@@ -554,7 +556,7 @@ export async function completeEscrow(
   // (idempotent) rather than throwing "expected funded", which used to permanently
   // strand the credit + PEs and silently understate trust discount / bond standing.
   if (doc.status === 'completed') {
-    // WP7: a crash between the completion flip and the linked-job advancement
+    // A crash between the completion flip and the linked-job advancement
     // leaves the job un-advanced — retry it here (guarded + idempotent by the
     // settlement tx hash, so a fully-settled job is a no-op).
     await settleLinkedJobsForEscrow(
@@ -643,7 +645,7 @@ export async function completeEscrow(
     return current;
   }
 
-  // WP7: advance any linked job-board / Commons human-job documents through
+  // Advance any linked job-board / Commons human-job documents through
   // the ONE receipt-gated settlement path (evaluateInstitutionTransition —
   // guarded, idempotent by the settlement tx hash, fail-closed: a missing
   // receipt hash leaves the job un-advanced for retry rather than recording an
@@ -730,7 +732,7 @@ async function creditWalletStatsAtomic(
     const snaps = await Promise.all(walletRefs.map((r) => tx.get(r)));
     credits.forEach((c, i) => {
       const ref = walletRefs[i];
-      // D-329: a HUMAN escrow party has no `agent_wallets` doc. Agent-reputation
+      // A HUMAN escrow party has no `agent_wallets` doc. Agent-reputation
       // stats (pe_count, economic_activity_*) do not apply to humans, and a
       // `tx.update` on a nonexistent doc throws and would abort the whole
       // completion/funding txn. Skip the credit for a missing (human) wallet —
@@ -738,7 +740,7 @@ async function creditWalletStatsAtomic(
       if (!snaps[i].exists) {
         return;
       }
-      // D-446: the stored agent_wallets.pe_count tally is deleted; PE counts are
+      // The stored agent_wallets.pe_count tally is deleted; PE counts are
       // read live from pe_history. Only the economic-activity totals are credited.
       if (c.currency === 'pvt') {
         const v = snaps[i].exists ? (snaps[i].data() as { economic_activity_pvt?: string }).economic_activity_pvt : '0';
@@ -979,7 +981,7 @@ export async function disputeEscrow(
 
   const now = Date.now();
 
-  // D-438 (Frank, 2026-09-14): the `escrow_disputed` PE is now CHAIN-WITNESSED.
+  // The `escrow_disputed` PE is CHAIN-WITNESSED.
   // The institution completion watcher observes the on-chain `EscrowDisputed`
   // event a depositor raises on the escrow contract (`disputeEscrow` is
   // `onlyDepositor`) and seals a verified PE at parity with escrow_resolved. The
@@ -996,7 +998,7 @@ export async function disputeEscrow(
     updated_at: now,
   });
 
-  // WP7: mirror the dispute onto any linked job documents (record-only — the
+  // Mirror the dispute onto any linked job documents (record-only — the
   // dispute lives on THIS escrow record; the mirror is fail-closed and never
   // affects the escrow's own dispute state).
   await mirrorEscrowDisputeToLinkedJobs(deps, escrowId, now);
@@ -1005,7 +1007,7 @@ export async function disputeEscrow(
 }
 
 /**
- * D-513: the hire this escrow pays for. The lookup is the resolver's own, so EVERY caller seals the
+ * The hire this escrow pays for. The lookup is the resolver's own, so EVERY caller seals the
  * hire on the rows — the hiring board's settle, the hourly sweep, and the admin route alike.
  */
 export async function hireJobIdForEscrow(
@@ -1027,7 +1029,7 @@ export async function resolveDispute(
   releaseToRecipient: boolean,
   resolutionReason: string,
   /**
-   * D-513: the hire, when the caller already knows it. Otherwise the resolver looks it up
+   * The hire, when the caller already knows it. Otherwise the resolver looks it up
    * ({@link hireJobIdForEscrow}). The job id is sealed on both parties' rows
    * (`hire_job_id`); Standing counts the row of the party the chain did not pay as one lost hire
    * dispute. A non-hire escrow, and a dispute the Court decided, stay plain records.
@@ -1112,7 +1114,7 @@ export async function resolveDispute(
     : null;
   const hireMetadata = hireJobId !== null ? { hire_job_id: hireJobId } : {};
 
-  // D-513: each party's row is sealed ONCE per escrow. This block runs before the status flip, so
+  // Each party's row is sealed ONCE per escrow. This block runs before the status flip, so
   // a failure after the first row is retried from the top; without the lock that retry sealed the
   // first party's row a second time.
   const { peId: depositorPeId } = await generatePEOnce(deps, ['escrow_resolved', escrowId, 'depositor'], {
@@ -1164,7 +1166,7 @@ export async function resolveDispute(
     updated_at: now,
   });
 
-  // WP7: settle any linked job documents off the ACTUAL on-chain resolution
+  // Settle any linked job documents off the ACTUAL on-chain resolution
   // direction — released to the worker ⇒ 'completed'; refunded to the poster ⇒
   // 'refunded' (the worker was NOT paid, so the job must never read
   // 'completed'). Guarded + idempotent by the resolution tx hash; fail-closed

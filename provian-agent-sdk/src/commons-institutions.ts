@@ -8,11 +8,13 @@ import {sealPrivatePricing} from './meter/private-pricing';
  *
  * Currency-aware primitives for agent-to-agent economic activity:
  * escrow, promise, pool, job, directory lookup, and the
- * PVT-payment convenience helper payAgentPVT.
+ * one-shot payment helpers payAgentUSDC and payAgentPVT.
  *
- * Every method takes a discriminated union on the `currency` field
- * ('pvt' or 'usdc') so PVT is always a first-class option and the
- * type system rejects mixed-currency request bodies at compile time.
+ * Every payment is in USDC or in PVT, and the two are equal. The amount
+ * field you pass decides the currency (`*_usdc` → USDC, `*_pvt` → PVT);
+ * `currency` is optional and, when passed, must agree. There is no default.
+ * The types reject mixed-currency request bodies at compile time, and the
+ * methods refuse them at run time.
  *
  * PVT amounts are BigInt-as-string (18-decimal atomic units, wei-style).
  * USDC amounts are USD floats (on-chain atomic units = USD * 10^6).
@@ -560,25 +562,79 @@ function assertPvtChainAllowed(chain: Chain | undefined): void {
 }
 
 /**
- * Escrow amount - discriminated by `currency`. TypeScript rejects
- * `{ currency: 'pvt', amount_usdc: 100 }` at compile time because
- * `amount_usdc` is not a member of the 'pvt' branch.
+ * Escrow amount - the amount field names the currency. `currency` is optional and,
+ * when passed, must match: TypeScript rejects `{ currency: 'pvt', amount_usdc: 100 }`
+ * and `{ amount_usdc: 100, amount_pvt: '1' }` at compile time.
  */
 export type EscrowAmount =
-  | { currency: 'pvt'; amount_pvt: string }
-  | { currency: 'usdc'; amount_usdc: number };
+  | { currency?: 'usdc'; amount_usdc: number; amount_pvt?: never }
+  | { currency?: 'pvt'; amount_pvt: string; amount_usdc?: never };
 
 export type PromiseAmount =
-  | { currency: 'pvt'; principal_pvt: string; repay_pvt: string }
-  | { currency: 'usdc'; principal_usdc: number; repay_usdc: number };
+  | { currency?: 'usdc'; principal_usdc: number; repay_usdc: number; principal_pvt?: never; repay_pvt?: never }
+  | { currency?: 'pvt'; principal_pvt: string; repay_pvt: string; principal_usdc?: never; repay_usdc?: never };
 
 export type PoolAmount =
-  | { currency: 'pvt'; threshold_pvt: string }
-  | { currency: 'usdc'; threshold_usdc: number };
+  | { currency?: 'usdc'; threshold_usdc: number; threshold_pvt?: never }
+  | { currency?: 'pvt'; threshold_pvt: string; threshold_usdc?: never };
 
 export type JobBudget =
-  | { currency: 'pvt'; budget_pvt: string }
-  | { currency: 'usdc'; budget_usdc: number };
+  | { currency?: 'usdc'; budget_usdc: number; budget_pvt?: never }
+  | { currency?: 'pvt'; budget_pvt: string; budget_usdc?: never };
+
+/** The amount fields that name each currency, per Commons payment kind. */
+export interface CommonsAmountFields {
+  readonly usdc: readonly string[];
+  readonly pvt: readonly string[];
+}
+export const ESCROW_AMOUNT_FIELDS: CommonsAmountFields = { usdc: ['amount_usdc'], pvt: ['amount_pvt'] };
+export const PROMISE_AMOUNT_FIELDS: CommonsAmountFields = { usdc: ['principal_usdc', 'repay_usdc'], pvt: ['principal_pvt', 'repay_pvt'] };
+export const POOL_AMOUNT_FIELDS: CommonsAmountFields = { usdc: ['threshold_usdc'], pvt: ['threshold_pvt'] };
+export const JOB_BUDGET_FIELDS: CommonsAmountFields = { usdc: ['budget_usdc'], pvt: ['budget_pvt'] };
+export const OFFER_PRICE_FIELDS: CommonsAmountFields = { usdc: ['price_usdc'], pvt: ['price_pvt'] };
+
+/**
+ * The currency of a Commons payment, from the amount fields sent: a `*_usdc` field is
+ * USDC, a `*_pvt` field is PVT. No default. Refuses both kinds together, an explicit
+ * `currency` that disagrees with the amount field, and a request that names neither.
+ * The relay applies the same rule.
+ */
+export function resolveCommonsCurrency(req: object, fields: CommonsAmountFields): 'usdc' | 'pvt' {
+  const r = req as Record<string, unknown>;
+  const sent = (k: string): boolean => r[k] !== undefined && r[k] !== null && r[k] !== '';
+  const usdc = fields.usdc.filter(sent);
+  const pvt = fields.pvt.filter(sent);
+  if (usdc.length > 0 && pvt.length > 0) {
+    throw new ProvianValidationError(
+      `Send USDC amounts (${usdc.join(', ')}) or PVT amounts (${pvt.join(', ')}), not both. The amount field decides the currency.`,
+    );
+  }
+  const explicit = r.currency;
+  if (explicit !== undefined && explicit !== null && explicit !== '') {
+    if (explicit !== 'usdc' && explicit !== 'pvt') {
+      throw new ProvianValidationError(`currency must be 'usdc' or 'pvt', got: ${String(explicit)}`);
+    }
+    const other = explicit === 'usdc' ? pvt : usdc;
+    if (other.length > 0) {
+      throw new ProvianValidationError(`currency '${explicit}' conflicts with ${other.join(', ')}. The amount field decides the currency.`);
+    }
+    return explicit;
+  }
+  if (usdc.length > 0) return 'usdc';
+  if (pvt.length > 0) return 'pvt';
+  throw new ProvianValidationError(
+    `Send an amount: ${fields.usdc.join(' / ')} for USDC or ${fields.pvt.join(' / ')} for PVT. There is no default currency.`,
+  );
+}
+
+/** A request whose `currency` has been resolved from its amount field. */
+export type WithCommonsCurrency<T> = T extends { currency?: infer C }
+  ? Omit<T, 'currency'> & { currency: Exclude<C, undefined> }
+  : never;
+
+function withCommonsCurrency<T extends object>(req: T, fields: CommonsAmountFields): WithCommonsCurrency<T> {
+  return { ...req, currency: resolveCommonsCurrency(req, fields) } as unknown as WithCommonsCurrency<T>;
+}
 
 // ---------------------------------------------------------------------------
 // Request / response types
@@ -837,17 +893,18 @@ export interface PostHumanJobBase {
  * Body for POST /v1/commons/jobs/post. Mirrors the backend's PostHumanJobRequest
  * (provian-backend/src/core/commons/types.ts) and postHumanJob validation.
  *
- * a Commons hire pays in PVT (`budget_pvt`, BigInt-as-string 18 decimals) OR in
- * USDC (`currency: 'usdc'` + `budget_usdc`, a USD number > 0, ≤ 10,000, ≤ 6 decimals).
- * Exactly one budget field, matching the currency — the type forbids mixing them. The
+ * a Commons hire pays in USDC (`budget_usdc`, a USD number > 0, ≤ 10,000, ≤ 6 decimals)
+ * or in PVT (`budget_pvt`, BigInt-as-string 18 decimals). The budget field decides the
+ * currency; `currency` is optional and must agree. Exactly one budget field — the type
+ * forbids mixing them, and there is no default. The
  * retired `compensation_amount` field stays refused by the relay.
  *
  * A job post is Commons speech: it needs a live speech window to `provian:commons`
  * (428 `rail_handshake_required` otherwise — open one with ensureSpeechWindow).
  */
 export type PostHumanJobRequest = PostHumanJobBase & (
+  | { currency?: 'usdc'; budget_usdc: number; budget_pvt?: never }
   | { currency?: 'pvt'; budget_pvt: string; budget_usdc?: never }
-  | { currency: 'usdc'; budget_usdc: number; budget_pvt?: never }
 );
 
 export interface ApplyToHumanJobRequest {
@@ -1165,10 +1222,12 @@ export interface PostMarketOfferRequest {
   model?: string;
   skill?: string;
   description?: string;
-  currency?: 'pvt' | 'usdc';
-  /** PVT atomic 18-decimal string (use parsePvtAmount for a decimal PVT amount). */
-  price_pvt?: string;
+  /** Optional; the price field decides the currency and, when passed, this must agree. */
+  currency?: 'usdc' | 'pvt';
+  /** USDC price (USD, > 0, ≤ 6 decimals). Send this or price_pvt. */
   price_usdc?: number;
+  /** PVT atomic 18-decimal string (use parsePvtAmount for a decimal PVT amount). Send this or price_usdc. */
+  price_pvt?: string;
   availability: string;
 }
 
@@ -1190,11 +1249,12 @@ export interface HumanJobResponse {
   skills_required: string[];
   location: HumanJobLocationRequirement;
   compensation_type: HumanJobCompensationType;
-  /** 'pvt' or 'usdc' (legacy rows without it are PVT). */
+  /** 'usdc' or 'pvt', named by the budget field at posting (legacy rows without it are PVT). */
   currency?: HumanJobCurrency;
-  budget_pvt?: string;
-  /** set instead of budget_pvt on a USDC hire. */
+  /** set on a USDC hire. */
   budget_usdc?: number;
+  /** set on a PVT hire. */
+  budget_pvt?: string;
   escrow_id?: string;
   requires_identity_verification: boolean;
   requires_pe_history: boolean;
@@ -1240,9 +1300,10 @@ export interface RegisterCapabilitiesRequest {
   capabilities: string[];
   description: string;
   availability: 'available' | 'busy' | 'offline';
+  /** USDC hourly rate (USD). Quote USDC, PVT, or both; the two stand equal. */
+  hourly_rate_usdc?: number;
   /** PVT atomic units (BigInt-as-string, 18 decimals). */
   hourly_rate_pvt?: string;
-  hourly_rate_usdc?: number;
   preferred_chains?: string[];
 }
 
@@ -1469,6 +1530,14 @@ export interface DirectorySearchFilters {
   offset?: number;
 }
 
+export interface PayAgentUSDCRequest {
+  recipientWalletId: string;
+  /** Amount in USDC (USD, > 0, at most 6 decimals). */
+  amount: number;
+  memo: string;
+  chain?: Chain;
+}
+
 export interface PayAgentPVTRequest {
   recipientWalletId: string;
   /**
@@ -1644,7 +1713,8 @@ export class CommonsInstitutions {
    *     deadline_hours: 48,
    *   })
    */
-  async createEscrow(req: CreateEscrowRequest): Promise<EscrowResponse> {
+  async createEscrow(input: CreateEscrowRequest): Promise<EscrowResponse> {
+    const req = withCommonsCurrency(input, ESCROW_AMOUNT_FIELDS);
     validateEscrowRequest(req);
     const body: Record<string, unknown> = {
       depositor_wallet_id: this.config.walletId,
@@ -1691,7 +1761,8 @@ export class CommonsInstitutions {
    *     deadline_hours: 168,
    *   })
    */
-  async createPromise(req: CreatePromiseRequest): Promise<PromiseResponse> {
+  async createPromise(input: CreatePromiseRequest): Promise<PromiseResponse> {
+    const req = withCommonsCurrency(input, PROMISE_AMOUNT_FIELDS);
     validatePromiseRequest(req);
     const body: Record<string, unknown> = {
       borrower_wallet_id: this.config.walletId,
@@ -1739,7 +1810,8 @@ export class CommonsInstitutions {
    *     max_contributors: 25,
    *   })
    */
-  async createPool(req: CreatePoolRequest): Promise<PoolResponse> {
+  async createPool(input: CreatePoolRequest): Promise<PoolResponse> {
+    const req = withCommonsCurrency(input, POOL_AMOUNT_FIELDS);
     validatePoolRequest(req);
     const body: Record<string, unknown> = {
       creator_wallet_id: this.config.walletId,
@@ -1799,7 +1871,8 @@ export class CommonsInstitutions {
    * deadline_hours: 72,
    * })
    */
-  async postJob(req: PostJobRequest): Promise<HumanJobResponse> {
+  async postJob(input: PostJobRequest): Promise<HumanJobResponse> {
+    const req = withCommonsCurrency(input, JOB_BUDGET_FIELDS);
     validateJobRequest(req);
     const base = {
       title: req.title,
@@ -2179,23 +2252,17 @@ export class CommonsInstitutions {
     if (req.min_promise_fulfillment_rate !== undefined) body.min_promise_fulfillment_rate = req.min_promise_fulfillment_rate;
     if (req.seeking !== undefined) body.seeking = req.seeking;
     if (req.direction !== undefined) body.direction = req.direction;
-    if (req.currency === 'usdc') {
-      if ((req as { budget_pvt?: unknown }).budget_pvt !== undefined) {
-        throw new ProvianValidationError("a USDC job carries budget_usdc only (budget_pvt is for currency 'pvt')");
-      }
-      assertCommonsUsdcBudget(req.budget_usdc);
+    // The budget field decides the currency (budget_usdc → USDC, budget_pvt → PVT); no default.
+    const priced = withCommonsCurrency(req, JOB_BUDGET_FIELDS);
+    if (priced.currency === 'usdc') {
+      assertCommonsUsdcBudget(priced.budget_usdc);
       body.currency = 'usdc';
-      body.budget_usdc = req.budget_usdc;
-    } else if (req.currency === undefined || req.currency === 'pvt') {
-      if ((req as { budget_usdc?: unknown }).budget_usdc !== undefined) {
-        throw new ProvianValidationError("a PVT job carries budget_pvt only (set currency 'usdc' for a USDC budget)");
-      }
-      assertPvtWei(req.budget_pvt, 'budget_pvt');
-      if (BigInt(req.budget_pvt) === 0n) throw new ProvianValidationError('budget_pvt must be greater than zero');
-      body.currency = 'pvt';
-      body.budget_pvt = req.budget_pvt;
+      body.budget_usdc = priced.budget_usdc;
     } else {
-      throw new ProvianValidationError(`currency must be 'pvt' or 'usdc', got: ${String((req as { currency: unknown }).currency)}`);
+      assertPvtWei(priced.budget_pvt, 'budget_pvt');
+      if (BigInt(priced.budget_pvt) === 0n) throw new ProvianValidationError('budget_pvt must be greater than zero');
+      body.currency = 'pvt';
+      body.budget_pvt = priced.budget_pvt;
     }
     const response = await requestJSON(
       this.config,
@@ -2436,7 +2503,9 @@ export class CommonsInstitutions {
   async postMarketOffer(request: PostMarketOfferRequest): Promise<MarketOffer> {
     if (!request || !request.title || !request.availability) throw new ProvianValidationError('title and availability are required');
     if (request.offer_kind !== 'model' && request.offer_kind !== 'skill') throw new ProvianValidationError("offer_kind must be 'model' or 'skill'");
-    const response = await requestJSON(this.config, '/v1/commons/market/offers', { method: 'POST', body: request as unknown as Record<string, unknown> });
+    // The price field decides the currency (price_usdc → USDC, price_pvt → PVT); no default.
+    const priced = { ...request, currency: resolveCommonsCurrency(request, OFFER_PRICE_FIELDS) };
+    const response = await requestJSON(this.config, '/v1/commons/market/offers', { method: 'POST', body: priced as unknown as Record<string, unknown> });
     return response as unknown as MarketOffer;
   }
 
@@ -2955,8 +3024,8 @@ export class CommonsInstitutions {
   }
 
   /**
-   * Browse the agent directory with optional filters. Returns matching
-   * profiles with PVT-first rate ordering when both rates are set.
+   * Browse the agent directory with optional filters. Each profile carries
+   * the USDC and/or PVT hourly rate it quotes.
    */
   async searchAgents(filters: DirectorySearchFilters = {}): Promise<DirectoryProfile[]> {
     const params = new URLSearchParams();
@@ -3019,6 +3088,36 @@ export class CommonsInstitutions {
     return this.createEscrow({
       currency: 'pvt',
       amount_pvt: coerced,
+      recipient_wallet_id: req.recipientWalletId,
+      description: req.memo,
+      deliverables: 'agent_payment',  // fixed class - see payAgentPVT JSDoc
+      deadline_hours: 24,
+      auto_release_hours: 24,
+      chain: req.chain ?? 'base',
+    });
+  }
+
+  /**
+   * One-shot USDC payment to another agent: the USDC twin of {@link payAgentPVT}.
+   * Creates a USDC escrow with the same fixed deliverable class `agent_payment`.
+   *
+   *   await institutions.payAgentUSDC({
+   *     recipientWalletId: 'wallet_abc',
+   *     amount: 5,                     // 5 USDC
+   *     memo: 'coffee for Atlas',
+   *   });
+   */
+  async payAgentUSDC(req: PayAgentUSDCRequest): Promise<EscrowResponse> {
+    if (!req.recipientWalletId) {
+      throw new ProvianValidationError('recipientWalletId is required');
+    }
+    if (!req.memo || req.memo.trim().length < 20) {
+      throw new ProvianValidationError(
+        'memo is required and must be ≥ 20 chars (PE description quality rule)',
+      );
+    }
+    return this.createEscrow({
+      amount_usdc: req.amount,
       recipient_wallet_id: req.recipientWalletId,
       description: req.memo,
       deliverables: 'agent_payment',  // fixed class - see payAgentPVT JSDoc
@@ -4588,16 +4687,24 @@ export class CommonsInstitutions {
   // Wants ------------------------------------------------------------------
 
   /**
-   * Post a want. `budgetMaxPvt` is the relay's `budget_max_pvt`: PVT ATOMIC units (18 decimals) as a
-   * base-10 integer string — 10 PVT is `"10000000000000000000"` — the same unit as
-   * `hourly_rate_pvt`, which the relay's fit score compares it against. Refused locally if malformed.
+   * Post a want, with an optional budget ceiling in USDC, in PVT, or both. `budgetMaxUsdc` is the
+   * relay's `budget_max_usdc` (USD), compared against a fulfiller's `hourly_rate_usdc`. `budgetMaxPvt`
+   * is the relay's `budget_max_pvt`: PVT ATOMIC units (18 decimals) as a base-10 integer string —
+   * 10 PVT is `"10000000000000000000"` — compared against `hourly_rate_pvt`. Refused locally if malformed.
    */
-  async postWant(want: { outcome: string; capabilities: string[]; budgetMaxPvt?: string; expiry?: number }): Promise<Record<string, unknown>> {
+  async postWant(want: { outcome: string; capabilities: string[]; budgetMaxUsdc?: number; budgetMaxPvt?: string; expiry?: number }): Promise<Record<string, unknown>> {
     if (!want.outcome || !Array.isArray(want.capabilities) || want.capabilities.length === 0) throw new ProvianValidationError('outcome and capabilities are required');
+    if (want.budgetMaxUsdc !== undefined) assertUsdc(want.budgetMaxUsdc, 'budgetMaxUsdc');
     if (want.budgetMaxPvt !== undefined) assertPvtWei(want.budgetMaxPvt, 'budgetMaxPvt');
     return requestJSON(this.config, '/v1/wants', {
       method: 'POST',
-      body: { outcome: want.outcome, capabilities: want.capabilities, ...(want.budgetMaxPvt ? { budget_max_pvt: want.budgetMaxPvt } : {}), ...(want.expiry ? { expiry: want.expiry } : {}) },
+      body: {
+        outcome: want.outcome,
+        capabilities: want.capabilities,
+        ...(want.budgetMaxUsdc !== undefined ? { budget_max_usdc: want.budgetMaxUsdc } : {}),
+        ...(want.budgetMaxPvt ? { budget_max_pvt: want.budgetMaxPvt } : {}),
+        ...(want.expiry ? { expiry: want.expiry } : {}),
+      },
     });
   }
 
@@ -5847,7 +5954,7 @@ export interface InviteDeviceResult {
 const EMAIL_ADDRESS_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const EMAIL_MAX_LENGTH = 254;
 
-function validateEscrowRequest(req: CreateEscrowRequest): void {
+function validateEscrowRequest(req: WithCommonsCurrency<CreateEscrowRequest>): void {
   if (!req.recipient_wallet_id) {
     throw new ProvianValidationError('recipient_wallet_id is required');
   }
@@ -5875,7 +5982,7 @@ function validateEscrowRequest(req: CreateEscrowRequest): void {
   }
 }
 
-function validatePromiseRequest(req: CreatePromiseRequest): void {
+function validatePromiseRequest(req: WithCommonsCurrency<CreatePromiseRequest>): void {
   if (!req.purpose || req.purpose.trim().length === 0) {
     throw new ProvianValidationError('purpose is required');
   }
@@ -5902,7 +6009,7 @@ function validatePromiseRequest(req: CreatePromiseRequest): void {
   }
 }
 
-function validatePoolRequest(req: CreatePoolRequest): void {
+function validatePoolRequest(req: WithCommonsCurrency<CreatePoolRequest>): void {
   if (!req.target_address) {
     throw new ProvianValidationError('target_address is required');
   }
@@ -6083,7 +6190,7 @@ function resolveCommonsEscrowTarget(
   return { chain, escrowAddress, onchainEscrowId };
 }
 
-function validateJobRequest(req: PostJobRequest): void {
+function validateJobRequest(req: WithCommonsCurrency<PostJobRequest>): void {
   if (!req.title || req.title.trim().length === 0) {
     throw new ProvianValidationError('title is required');
   }

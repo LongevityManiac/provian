@@ -1,11 +1,11 @@
 /**
- * W3 follow-up: PVT-first field ordering on Commons profile responses.
+ * Commons profile responses go through serializeCommonsProfile().
  *
  * Verifies that POST /register, POST /join, and PUT /profile route their
- * profile output through serializeCommonsProfile() so that
- * `service_rate_pvt` always appears before `service_rate_usdc` in the JSON
- * key insertion order. Uses Object.keys(body).indexOf(...) for the
- * assertion (same pattern noted in the W3 follow-up brief).
+ * profile output through serializeCommonsProfile(). The serializer writes the
+ * two service-rate fields in a fixed key order (a fingerprint, not a ranking:
+ * USDC and PVT stand equal), so Object.keys(body).indexOf(...) shows whether
+ * the serializer ran.
  *
  * Strategy:
  * - Mock the auth middleware so requireAuth returns a fixed wallet.
@@ -35,7 +35,7 @@ jest.mock('./middleware/commons-auth', () => ({
 
 // Mock profile module. Each function returns a profile constructed in
 // REVERSED key order - USDC field inserted before PVT - so the serializer
-// is the only thing that can flip the order back to PVT-first.
+// is the only thing that can flip the order to its fixed fingerprint.
 jest.mock('../core/commons/profiles', () => {
   const reversedProfile: Record<string, unknown> = {
     wallet_id: 'wal_test',
@@ -140,7 +140,7 @@ const mockDeps = {
   recordPEAccrual: jest.fn().mockResolvedValue(undefined),
 } as unknown as Parameters<typeof createCommonsRouter>[0];
 
-describe('Commons routes - PVT-first key ordering on profile responses', () => {
+describe('Commons routes - profile responses go through the serializer', () => {
   let router: Router;
 
   beforeAll(() => {
