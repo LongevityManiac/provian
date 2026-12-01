@@ -10,7 +10,7 @@
  *
  * iOS: ProvianCloudKeychainSync.swift +.m in the Xcode project, and the
  * `$(AppIdentifierPrefix)ai.provian.cloudkeychain` keychain access group.
- * Android: Module.kt + Package.kt, the package registered in MainApplication.kt,
+ * Android: Module.kt + Package.kt + ProvianScrypt.java (the Drive backup's native scrypt), the package registered in MainApplication.kt,
  * and the Google Sign-In + Drive client dependencies in app/build.gradle.
  */
 const {
@@ -28,7 +28,7 @@ const readNative = (platform, file) => fs.readFileSync(path.join(NATIVE_DIR, pla
 /** Files this plugin writes: platform → [source file in plugins/native/<platform>/]. */
 const NATIVE_FILES = {
   ios: ['ProvianCloudKeychainSync.swift', 'ProvianCloudKeychainSync.m'],
-  android: ['ProvianCloudKeychainSyncModule.kt', 'ProvianCloudKeychainSyncPackage.kt'],
+  android: ['ProvianCloudKeychainSyncModule.kt', 'ProvianCloudKeychainSyncPackage.kt', 'ProvianScrypt.java'],
 };
 
 const KEYCHAIN_ACCESS_GROUP = '$(AppIdentifierPrefix)ai.provian.cloudkeychain';

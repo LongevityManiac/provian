@@ -77,7 +77,7 @@ describe('native plugin sources (plugins/native) match the committed native tree
       );
     const committedModules = [
       ...readdirSync(COMMITTED_DIR.ios).filter((f) => /^Provian.+\.(swift|m)$/.test(f)),
-      ...readdirSync(COMMITTED_DIR.android).filter((f) => /^Provian.+\.kt$/.test(f)),
+      ...readdirSync(COMMITTED_DIR.android).filter((f) => /^Provian.+\.(kt|java)$/.test(f)),
     ];
     expect(committedModules.length).toBeGreaterThanOrEqual(12);
     expect(committedModules.filter((f) => !restored(f))).toEqual([]);
