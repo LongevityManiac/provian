@@ -1,8 +1,9 @@
 /**
  * Adds every range the given DB-IP databases (default: the bundled one) place in a blocked
  * jurisdiction to data/jurisdiction/blocked-ranges.json. Existing pins are never changed or
- * removed. Run after a monthly database refresh and commit the file:
- *   node scripts/bundle-jurisdiction-data.mjs && npx ts-node scripts/pin-blocked-ranges.ts
+ * removed. After a monthly database refresh, run from the repository root
+ *   npm run jurisdiction:pin
+ * (download, pin, accept the money-path manifest) and commit the pin file with the manifest.
  */
 import fs from 'fs';
 import { BLOCKED_PINS_PATH } from '../src/core/jurisdiction/blocked-pins';

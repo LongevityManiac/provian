@@ -46,6 +46,7 @@
     "check:mutation-registry": "node scripts/mutation-harness.mjs --verify-registry",
     "money-path": "node scripts/money-path-tripwire.mjs",
     "money-path:accept": "node scripts/money-path-tripwire.mjs --write",
+    "jurisdiction:pin": "cd provian-backend && node scripts/bundle-jurisdiction-data.mjs && npx ts-node scripts/pin-blocked-ranges.ts && cd .. && node scripts/money-path-tripwire.mjs --write",
     "regen:images": "node scripts/regen-vision-images.mjs",
     "check:mcp-parity": "node scripts/check-mcp-tool-parity.mjs",
     "check:armed-copy": "node scripts/check-armed-state-copy.mjs --self-test && node scripts/check-armed-state-copy.mjs",

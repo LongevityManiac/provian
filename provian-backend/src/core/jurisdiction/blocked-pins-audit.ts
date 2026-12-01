@@ -34,8 +34,8 @@ export function assertBundledDatabasePinned(databasePath: string = GEO_DATABASE_
   if (missing.length === 0) return;
   throw new Error(`blocked_ranges_unpinned: the bundled DB-IP database places ${missing.length} range(s) in a blocked `
     + 'jurisdiction that data/jurisdiction/blocked-ranges.json does not pin (first: '
-    + `${missing.slice(0, 5).map(describeRange).join(', ')}). Run \`node scripts/bundle-jurisdiction-data.mjs && `
-    + 'npx ts-node scripts/pin-blocked-ranges.ts` in provian-backend and commit the pin file.');
+    + `${missing.slice(0, 5).map(describeRange).join(', ')}). Run \`npm run jurisdiction:pin\` from the repository root `
+    + 'and commit the pin file with the money-path manifest.');
 }
 
 /** The pin file with every blocked range of the given databases added; nothing is removed. */

@@ -54,7 +54,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (dropped.length) {
     console.error(`blocked-pins-grow: FAILED — ${dropped.length} pin(s) at ${base} are removed or recoded at ${rev}:`);
     for (const line of dropped.slice(0, 20)) console.error(`  ${line}`);
-    console.error('The pin file only grows. Add ranges with provian-backend/scripts/pin-blocked-ranges.ts; never delete one.');
+    console.error('The pin file only grows. Add ranges with `npm run jurisdiction:pin`; never delete one.');
     process.exit(1);
   }
   console.log(`blocked-pins-grow: ok — ${before.ranges.length} pins at ${base} all kept at ${rev} (${after.ranges.length} now)`);
