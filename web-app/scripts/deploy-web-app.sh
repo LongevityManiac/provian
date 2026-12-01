@@ -30,6 +30,14 @@ short="${commit:0:12}"
 rm -rf web-app/dist
 EXPO_PUBLIC_BUILD_PROVENANCE="web:${commit}" npx expo export -p web --output-dir web-app/dist --clear
 test -s web-app/dist/index.html
+# The camera's QR decoder, served from this origin (src/platform/web/webQrScanner.ts names the path).
+jsqr_version="$(node -p "require('./node_modules/jsqr/package.json').version")"
+mkdir -p web-app/dist/vendor
+cp "node_modules/jsqr/dist/jsQR.js" "web-app/dist/vendor/jsqr-${jsqr_version}.js"
+grep -q "JSQR_VERSION = '${jsqr_version}'" src/platform/web/webQrScanner.ts || {
+  echo "Refusing to build: jsqr ${jsqr_version} is installed but webQrScanner.ts names another version." >&2
+  exit 1
+}
 printf '{"commit":"%s","built_at":"%s"}\n' "$commit" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > web-app/dist/version.json
 
 image="${IMAGE_REPO}:${short}"

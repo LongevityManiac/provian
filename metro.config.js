@@ -112,6 +112,12 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
     if (moduleName === 'expo-modules-core' && fromAppCode) {
       return { filePath: path.join(webDir, 'expoModulesCoreWeb.ts'), type: 'sourceFile' };
     }
+    // expo-camera's web scanner downloads its QR decoder from a CDN, which the web app's content
+    // policy refuses. This copy loads the same pinned decoder from the app's own origin.
+    if (moduleName === './web/useWebQRScanner'
+      && origin.endsWith(path.join('expo-camera', 'build', 'ExpoCamera.web.js'))) {
+      return { filePath: path.join(webDir, 'webQrScanner.ts'), type: 'sourceFile' };
+    }
   }
 
   // Default resolution
