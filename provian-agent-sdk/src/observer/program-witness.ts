@@ -350,52 +350,13 @@ export function readPrograms(file = programWitnessPath()): ProgramWitness[] {
   if (!Array.isArray(raw)) throw new Error('invalid program witness registry');
   return raw.map(v => { const p = parseProgramDescription(v); if (!object(v) || !Number.isSafeInteger(v.setupAtMs) || !object(v.baseline) || !Object.values(v.baseline).every(n => Number.isSafeInteger(n) && Number(n) >= 0)) throw new Error('invalid program witness setup'); return { ...p, setupAtMs: v.setupAtMs as number, baseline: v.baseline as Record<string, number>, ...(typeof v.readyAtMs === 'number' ? {readyAtMs:v.readyAtMs} : {}) }; });
 }
-export function writeLocal(file: string, value: unknown, durable = true): void {
-  writeLocalText(file, JSON.stringify(value), durable);
-}
-function writeLocalText(file: string, json: string, durable: boolean): void {
+export function writeLocal(file: string, value: unknown): void {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const tmp = file + '.' + process.pid + '.tmp';
   const fd = fs.openSync(tmp, 'w', 0o600);
-  try { fs.writeFileSync(fd, json + '\n'); if (durable) fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  try { fs.writeFileSync(fd, JSON.stringify(value) + '\n'); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
   fs.renameSync(tmp, file);
-  if (durable && process.platform !== 'win32') { const dir = fs.openSync(path.dirname(file), 'r'); try { fs.fsyncSync(dir); } finally { fs.closeSync(dir); } }
-}
-
-/** How often a lane's state is written when only its pass times and program sightings moved. */
-export const LANE_STATE_PASS_SAVE_MS = 15_000;
-
-/**
- * A session lane's state file. Any change to what the lane has read, holds or decided is written at
- * once and synced to disk, as before. A pass that changed only its read times and the program
- * sightings (`volatile`) is written at most every `LANE_STATE_PASS_SAVE_MS`, unsynced: an idle lane
- * no longer rewrites and syncs its file every pass. Losing that tail in a crash only shortens what the
- * lane remembers watching, so a record from it is judged unobserved, never minted twice.
- */
-export class LaneStateFile {
-  private lastJson: string | null = null;
-  private lastCore: string | null = null;
-  private lastWriteMs = -Infinity;
-  constructor(private readonly file: string, private readonly volatile: readonly string[], private readonly now: () => number = Date.now) {}
-  private core(value: object): string {
-    const v = value as Record<string, unknown>;
-    return JSON.stringify(Object.fromEntries(Object.entries(v).filter(([k]) => !this.volatile.includes(k))));
-  }
-  /** Written now and synced. */
-  save(value: object): void {
-    const json = JSON.stringify(value);
-    writeLocalText(this.file, json, true);
-    this.lastJson = json; this.lastCore = this.core(value); this.lastWriteMs = this.now();
-  }
-  /** The end of a pass: synced at once when anything but the volatile fields changed, else at most every LANE_STATE_PASS_SAVE_MS. */
-  savePass(value: object): void {
-    const core = this.core(value);
-    if (core !== this.lastCore) { this.save(value); return; }
-    const json = JSON.stringify(value);
-    if (json === this.lastJson || this.now() - this.lastWriteMs < LANE_STATE_PASS_SAVE_MS) return;
-    writeLocalText(this.file, json, false);
-    this.lastJson = json; this.lastWriteMs = this.now();
-  }
+  if (process.platform !== 'win32') { const dir = fs.openSync(path.dirname(file), 'r'); try { fs.fsyncSync(dir); } finally { fs.closeSync(dir); } }
 }
 /** Validation is read-only against actual records; it cannot accept a declared turn or PE. */
 export function configureProgram(raw: unknown, file = programWitnessPath(), now = Date.now()): { program: ProgramWitness; records: number; calls: number; turns: number } {
