@@ -5,6 +5,7 @@ import { ProgramWitnessRegistry } from './program-witness';
 
 import * as fs from 'fs';
 import { execFile } from 'child_process';
+import { windowsArgv } from './windows-argv';
 
 export interface PeerProcessEntry {
   readonly pid: number;
@@ -140,10 +141,16 @@ async function win32Lookup(clientPort: number, serverPort: number): Promise<Peer
   const pid = parseNetstatOwner(out, clientPort, serverPort);
   if (pid === null || pid === process.pid) return null;
   const cmd = await run('powershell', ['-NoProfile', '-NonInteractive', '-Command', `$p = Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}'; Write-Output ('' + $p.ExecutablePath); Write-Output ('' + $p.CommandLine)`]);
-  const lines = (cmd ?? '').split(/\r?\n/).map((l) => l.trim());
+  return parseWin32ProcessOutput(pid, cmd ?? '');
+}
+
+/** The peer named by PowerShell's two lines (ExecutablePath, CommandLine) for `pid`. */
+export function parseWin32ProcessOutput(pid: number, output: string): PeerProcessChain | null {
+  const lines = output.split(/\r?\n/).map((l) => l.trim());
   const exe = lines[0] ?? '';
   const args = lines.slice(1).join(' ').trim();
-  return args.length > 0 ? [{ pid, args, ...(exe.length > 0 ? { exe } : {}) }] : null;
+  // A Windows command line is split as Windows splits it: backslashes in its paths are not escapes.
+  return args.length > 0 ? [{ pid, args, argv: windowsArgv(args), ...(exe.length > 0 ? { exe } : {}) }] : null;
 }
 
 /** The platform's lookup (darwin, linux, win32), else one that names no sender. */

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { ProgramSightings, SIGHTING_MERGE_GAP_MS, sightingsVerdict, windowsArgv, windowsProcessLister, parseWmicList, runningNames, describedProgramRunning, type WindowsRunner } from './running-programs';
 import { processIsProgram } from './program-witness';
+import { parseWin32ProcessOutput } from './peer-process';
 
 const POLL = 5_000;
 const reads = (...rows: Array<[number, Record<string, boolean>]>): ProgramSightings => {
@@ -134,5 +135,47 @@ describe('a described program is seen by its script however the command line spe
     const line = (rest: string) => ['/usr/local/bin/node', ...rest.split(/\s+/)];
     expect(describedProgramRunning(mac, [{ pid: 9, exe: '/usr/local/bin/node', argv: line('/Users/ana/My Tools/node_modules/openclaw/dist/index.js gateway') }])).toBe(true);
     expect(describedProgramRunning(mac, [{ pid: 9, exe: '/usr/local/bin/node', argv: line('/Users/ana/My Other/node_modules/openclaw/dist/index.js gateway') }])).toBe(false);
+  });
+});
+
+describe('a script root that is a file or a package directory, followed by arguments', () => {
+  const nodeBin = '/usr/local/bin/node';
+  const line = (rest: string) => [nodeBin, ...rest.split(/\s+/)];
+  const running = (root: string, rest: string): boolean =>
+    describedProgramRunning({ program: 'openclaw', processNames: ['openclaw', 'node'], scriptPaths: [root] }, [{ pid: 9, exe: nodeBin, argv: line(rest) }]);
+
+  it('macOS: a script file with a space in its path, run with arguments, matches', () => {
+    expect(running('/Users/ana/My Tools/openclaw.mjs', '/Users/ana/My Tools/openclaw.mjs gateway --port 18789')).toBe(true);
+    expect(running('/Users/ana/My Tools/openclaw.mjs', '/Users/ana/My Tools/openclaw.mjs')).toBe(true);
+  });
+
+  it('macOS: node started on the package directory itself, with arguments, matches', () => {
+    expect(running('/Users/ana/My Tools/pkg', '/Users/ana/My Tools/pkg gateway')).toBe(true);
+  });
+
+  it('a script after `--` matches without the `--`', () => {
+    expect(running('/Users/ana/My Tools/node_modules/openclaw', '-- /Users/ana/My Tools/node_modules/openclaw/dist/index.js gateway')).toBe(true);
+    expect(running('/opt/openclaw.mjs', '--no-warnings -- /opt/openclaw.mjs gateway')).toBe(true);
+  });
+
+  it('RED: another file beside the root, a longer name, or an argument naming the root never matches', () => {
+    expect(running('/Users/ana/My Tools/openclaw.mjs', '/Users/ana/My Tools/openclaw.mjs.bak gateway')).toBe(false);
+    expect(running('/Users/ana/My Tools/openclaw.mjs', '/Users/ana/My Tools/other.mjs gateway')).toBe(false);
+    expect(running('/Users/ana/My Tools/pkg', '/Users/ana/My Tools/pkg2 gateway')).toBe(false);
+    expect(running('/opt/openclaw.mjs', '/opt/other.mjs /opt/openclaw.mjs')).toBe(false);
+    expect(running('/opt/openclaw.mjs', '-e /opt/openclaw.mjs')).toBe(false);
+  });
+});
+
+describe('the Windows peer lookup splits a command line as Windows does', () => {
+  it('a proxy client run by node from an npm shim is identified by its script; RED: escape-style splitting would not be', () => {
+    const commandLine = String.raw`"C:\Program Files\nodejs\node.exe" "C:\Users\ana\AppData\Roaming\npm\\node_modules\openclaw\dist\index.js" gateway`;
+    const program = { processNames: ['openclaw', 'node'], scriptPaths: [String.raw`C:\Users\ana\AppData\Roaming\npm\node_modules\openclaw`] };
+    const exe = String.raw`C:\Program Files\nodejs\node.exe`;
+    const peer = parseWin32ProcessOutput(9, `${exe}\r\n${commandLine}\r\n`);
+    expect(peer?.[0].argv).toEqual([exe, String.raw`C:\Users\ana\AppData\Roaming\npm\\node_modules\openclaw\dist\index.js`, 'gateway']);
+    expect(processIsProgram(program, peer![0])).toBe(true);
+    // Without Windows splitting the backslashes are read as escapes and the path is lost.
+    expect(processIsProgram(program, { pid: 9, exe, args: commandLine })).toBe(false);
   });
 });

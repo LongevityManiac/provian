@@ -453,6 +453,9 @@ export class ProgramWitnessRegistry {
   }
 }
 
+/** The most words a script path split at its spaces is rejoined from. */
+const MAX_REJOINED_WORDS = 32;
+
 /** What names a process as a program: its executable's and argv[0]'s base names, and, for a runtime, its script operand. */
 function processIdentity(p: PeerProcessEntry): { names: string[]; candidates: string[] } {
   const argv = p.argv ?? commandArguments(p.args);
@@ -461,22 +464,27 @@ function processIdentity(p: PeerProcessEntry): { names: string[]; candidates: st
   const names=[path.win32.basename(executable).replace(/\.exe$/i,''),path.win32.basename(argv[0] ?? '').replace(/\.exe$/i,'')];
   // Only the executable or the runtime's script operand names a program.
   // Prompt text and later option arguments can never impersonate that script.
-  let script: string | undefined;
-  let rest: string | undefined;
+  let scriptAt: number | undefined;
   if (/^(node|nodejs|python[0-9.]*)$/.test(names[0] ?? '')) {
     const withValue=new Set(['--require','-r','--import','--loader','--experimental-loader','--conditions','-c']);
     for(let i=1;i<argv.length;i++){
       const arg=argv[i];
       if(['-e','--eval','-p','--print','-m'].includes(arg)) break;
       if(withValue.has(arg)){i++;continue;}
-      if(arg==='--'){script=argv[i+1];rest=argv.slice(i+1).join(' ');break;}
+      if(arg==='--'){scriptAt=i+1;break;}
       if(arg.startsWith('-'))continue;
-      script=arg;rest=argv.slice(i).join(' ');break;
+      scriptAt=i;break;
     }
   }
-  // A command line read as one string (macOS) splits a script path with a space in it; the
-  // rest of the line from the script operand on still starts with that path.
-  return { names, candidates: [executable,...(script ? [script] : []),...(rest && rest !== script ? [rest] : [])] };
+  // A command line read as one string (macOS) splits a script path with a space in it, so the
+  // script operand is also tried rejoined with each following word: one of those spellings is the
+  // whole path, however many arguments come after it.
+  const rejoined: string[] = [];
+  if (scriptAt !== undefined && scriptAt < argv.length) {
+    for (let j = scriptAt + 2; j <= Math.min(argv.length, scriptAt + MAX_REJOINED_WORDS); j++) rejoined.push(argv.slice(scriptAt, j).join(' '));
+  }
+  const script = scriptAt !== undefined ? argv[scriptAt] : undefined;
+  return { names, candidates: [executable,...(script ? [script] : []),...rejoined] };
 }
 
 function identityIsProgram(x: Pick<ProgramWitness, 'processNames' | 'scriptPaths'>, id: { names: string[]; candidates: string[] }): boolean {
