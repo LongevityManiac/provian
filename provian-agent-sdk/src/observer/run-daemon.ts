@@ -248,16 +248,6 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
   // The Windows task passes `--supervisor scheduled_task`: a self-update then exits for the task to
   // restart it, inside the task's headless console, instead of starting a successor outside it.
   if (process.platform === 'win32' && args.supervisor === WINDOWS_TASK_SUPERVISOR) process.env[SUPERVISOR_ENV] = WINDOWS_TASK_SUPERVISOR;
-  // A Windows task written before the quiet one ran the observer in a visible console. Rewrite it,
-  // and when this daemon is not the quiet task's own, exit: the task's next minute tick starts it with
-  // no window. (A daemon already started by the quiet task is left running.)
-  if (process.platform === 'win32' && !args.ensureRunning && args.supervisor !== WINDOWS_TASK_SUPERVISOR) {
-    const rewritten = rewriteWindowsTaskIfLoud();
-    if (rewritten === 'rewritten') {
-      console.log('[observer] the Windows task now starts the observer with no window; it restarts it within a minute');
-      process.exit(0);
-    }
-  }
   // (F): a detached successor started by a self-update waits for its
   // predecessor to exit before it looks at the pidfile.
   //: claim the machine ATOMICALLY before anything
@@ -313,6 +303,19 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
   // onto the checksum-verified private installer Node22 before capture begins.
   // A failed fetch/handover stops startup. The healed child re-points old units.
   const healedFromNode = await prepareNodeRuntimeAtStart();
+  // A Windows task written before the quiet one ran the observer in a visible console. Rewrite it,
+  // and when this daemon is not the quiet task's own, exit: the task's next minute tick starts it with
+  // no window. (A daemon already started by the quiet task is left running.) This comes after the
+  // private Node runtime is in place, because the quiet task starts that runtime.
+  if (process.platform === 'win32' && !args.ensureRunning && args.supervisor !== WINDOWS_TASK_SUPERVISOR) {
+    const rewritten = rewriteWindowsTaskIfLoud();
+    if (rewritten === 'rewritten') {
+      console.log('[observer] the Windows task now starts the observer with no window; it restarts it within a minute');
+      releaseClaim();
+      process.exit(0);
+    }
+    if (rewritten === 'failed') console.warn('[observer] the Windows task still opens a window and could not be rewritten; the next start tries again');
+  }
 
   const ownerType = creds.ownerType ?? 'human';
   const isAgentDevice = ownerType === 'agent';

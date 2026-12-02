@@ -25,6 +25,7 @@ import type {
   AgentWalletResult,
   PreparedAgentWalletRegistration,
 } from './types';
+import { fsyncDirectory } from './durable-sync';
 
 /**
  * Canonical agent wallet id shape, mirroring the relay's own gate on
@@ -456,8 +457,7 @@ function persistPending(
   }
   try {
     fs.linkSync(tempPath, filePath);
-    const directoryFd = fs.openSync(path.dirname(filePath), 'r');
-    try { fs.fsyncSync(directoryFd); } finally { fs.closeSync(directoryFd); }
+    fsyncDirectory(path.dirname(filePath), fs);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
     throw new Error('pending_agent_wallet_registration_already_exists');
@@ -484,8 +484,7 @@ class FileDurableRegistrationAdapter implements DurableRegistrationAdapter {
       throw new Error('Pending agent wallet registration changed before acknowledgement');
     }
     fs.unlinkSync(this.filePath);
-    const directoryFd = fs.openSync(path.dirname(this.filePath), 'r');
-    try { fs.fsyncSync(directoryFd); } finally { fs.closeSync(directoryFd); }
+    fsyncDirectory(path.dirname(this.filePath), fs);
   }
 }
 
@@ -1016,7 +1015,6 @@ export function setAsidePendingAgentWalletRegistration(
 ): string {
   const aside = `${filePath}.unsent-${now()}`;
   fs.renameSync(filePath, aside);
-  const directoryFd = fs.openSync(path.dirname(filePath), 'r');
-  try { fs.fsyncSync(directoryFd); } finally { fs.closeSync(directoryFd); }
+  fsyncDirectory(path.dirname(filePath), fs);
   return aside;
 }

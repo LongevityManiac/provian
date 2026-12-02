@@ -25,7 +25,7 @@
  */
 
 import * as fs from 'fs';
-import { atomicReplacePrivateFile } from '../durable-private-file';
+import { replacePrivateFileDurably as atomicReplacePrivateFile } from '../durable-sync';
 
 export interface SessionOrdinalState {
   readonly device_id: string;

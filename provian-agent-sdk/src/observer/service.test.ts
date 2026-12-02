@@ -49,6 +49,13 @@ describe('buildWindowsObserverTaskXml', () => {
     expect(rewriteWindowsTaskIfLoud({ command: 'node.exe', args: [] }, () => null, () => { throw new Error('nothing installed'); })).toBe('not_installed');
     expect(rewriteWindowsTaskIfLoud({ command: 'node.exe', args: [] }, () => loud, () => { /* schtasks refused: unchanged */ })).toBe('failed');
   });
+  it('the daemon rewrites a loud task only once the private Node runtime is in place, which the quiet task starts (RED: before it)', async () => {
+    const fsm = await import('fs'); const pathm = await import('path');
+    const src = fsm.readFileSync(pathm.join(__dirname, 'run-daemon.ts'), 'utf8');
+    const order = (text: string) => text.indexOf('await prepareNodeRuntimeAtStart()') < text.indexOf('rewriteWindowsTaskIfLoud()') && text.indexOf('await prepareNodeRuntimeAtStart()') > 0;
+    expect(order(src)).toBe(true);
+    expect(order('rewriteWindowsTaskIfLoud(); const healed = await prepareNodeRuntimeAtStart();')).toBe(false);
+  });
 
   it('runs unelevated (per-user), so no admin rights are needed', () => {
     expect(XML).toContain('<LogonType>InteractiveToken</LogonType>');

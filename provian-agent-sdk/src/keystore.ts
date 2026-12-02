@@ -36,6 +36,7 @@ import { homedir } from 'os';
 import { ProvianError } from './errors';
 import { deriveAddressFromPrivateKey } from './wallet';
 import { withFileLockSync } from './meter/file-lock';
+import { fsyncDirectory, flushOpenFlags } from './durable-sync';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -489,7 +490,7 @@ export function saveKeystore(keystore: AgentKeystore, filePath: string = DEFAULT
   try {
     fs.renameSync(temp, filePath);
     fs.chmodSync(filePath, 0o600);
-    const installedFd = fs.openSync(filePath, 'r');
+    const installedFd = fs.openSync(filePath, flushOpenFlags());
     try {
       const installed = fs.fstatSync(installedFd);
       if (!installed.isFile()
@@ -498,8 +499,7 @@ export function saveKeystore(keystore: AgentKeystore, filePath: string = DEFAULT
       }
       fs.fsyncSync(installedFd);
     } finally { fs.closeSync(installedFd); }
-    const directoryFd = fs.openSync(dir, 'r');
-    try { fs.fsyncSync(directoryFd); } finally { fs.closeSync(directoryFd); }
+    fsyncDirectory(dir, fs);
   } catch (error) {
     try { fs.unlinkSync(temp); } catch { /* renamed or already removed */ }
     throw error;

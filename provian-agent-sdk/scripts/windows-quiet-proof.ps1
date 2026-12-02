@@ -124,7 +124,7 @@ function ConsoleWindows($list) { @($list | Where-Object { $ConsoleNames -contain
 # process in the observer's tree (`$pids`: the tree plus everything started from it, however briefly).
 function ProvianWindows($list, $pids) { @($list | Where-Object { $pids.Contains([int]$_.Pid) -or $_.Name -eq 'WerFault' -or $ConsoleNames -contains $_.Name -or $_.Class -eq 'ConsoleWindowClass' -or $_.Class -eq 'CASCADIA_HOSTING_WINDOW_CLASS' }) }
 
-function RegisterTaskXml([string]$command, [string]$arguments) {
+function RegisterTaskXml([string]$command, [string]$arguments, [string]$file = (Join-Path $Out 'loud-task.xml')) {
   $xml = @"
 <?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
@@ -134,7 +134,7 @@ function RegisterTaskXml([string]$command, [string]$arguments) {
   <Actions Context="Author"><Exec><Command>$([System.Security.SecurityElement]::Escape($command))</Command><Arguments>$([System.Security.SecurityElement]::Escape($arguments))</Arguments><WorkingDirectory>$HOME</WorkingDirectory></Exec></Actions>
 </Task>
 "@
-  $file = Join-Path $Out 'loud-task.xml'
+  New-Item -ItemType Directory -Force -Path (Split-Path $file) | Out-Null
   [System.IO.File]::WriteAllText($file, $xml, [System.Text.Encoding]::Unicode)
   schtasks /Create /TN $TaskName /XML $file /F | Out-Null
 }
@@ -177,9 +177,10 @@ Start-Sleep -Seconds 3
 
 # ---- control 2: an existing old-style task for this observer is rewritten to the quiet form ----
 $t = (Get-Date).ToUniversalTime()
-RegisterTaskXml $Node "`"$Entry`" `"--if-not-running`""
+# As an earlier release installed it: the definition saved at ~/.provian/observer-task.xml and registered from there.
+RegisterTaskXml $Node "`"$Entry`" `"--if-not-running`"" (Join-Path $HOME '.provian\observer-task.xml')
 schtasks /Run /TN $TaskName | Out-Null
-$deadline = (Get-Date).AddSeconds(90)
+$deadline = (Get-Date).AddSeconds(240)
 do { Start-Sleep -Seconds 2; $xmlNow = (schtasks /Query /TN $TaskName /XML) -join "`n" } until ($xmlNow -match '--headless' -or (Get-Date) -gt $deadline)
 $summary.upgrade_rewrote_task = [bool]($xmlNow -match '--headless')
 $summary.upgrade_loud_windows_before_rewrite = (ConsoleWindows (NewWindowsSince $t)).Count

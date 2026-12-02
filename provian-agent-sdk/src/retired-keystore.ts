@@ -6,6 +6,7 @@ import { homedir } from 'os';
 import { readLocalKeystoreSecret } from './local-keystore-secret';
 import { readRotationJournal } from './rotation-journal';
 import { loadKeystore } from './keystore';
+import { fsyncDirectory } from './durable-sync';
 export function exportRetiredKeystore(destination: string, rotationId?: string, directory = path.join(homedir(), '.provian')): string {
   if (rotationId && !/^rotation_[0-9a-f-]{36}$/.test(rotationId)) throw new Error('Invalid rotation id');
   const secret = readLocalKeystoreSecret(path.join(directory, 'agent-keystore.secret'));
@@ -23,7 +24,6 @@ export function exportRetiredKeystore(destination: string, rotationId?: string, 
   const fd = fs.openSync(resolved, 'wx', 0o600);
   try { fs.writeFileSync(fd, JSON.stringify(retired, null, 2) + '\n'); fs.fsyncSync(fd); }
   finally { fs.closeSync(fd); }
-  const directoryFd = fs.openSync(parent, 'r');
-  try { fs.fsyncSync(directoryFd); } finally { fs.closeSync(directoryFd); }
+  fsyncDirectory(parent, fs);
   return resolved;
 }

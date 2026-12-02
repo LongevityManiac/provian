@@ -54,7 +54,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { homedir } from 'os';
-import { atomicReplacePrivateFile } from '../durable-private-file';
+import { replacePrivateFileDurably as atomicReplacePrivateFile } from '../durable-sync';
 import { withFileLockSync } from './file-lock';
 import {
   METER_GENESIS_PREV_HASH,
@@ -65,6 +65,7 @@ import {
   type PeV2,
   type SealedCopy,
 } from '../meter-wire';
+import { fsyncDirectory } from '../durable-sync';
 
 export const PE_STORE_DIR_ENV = 'PROVIAN_PE_STORE_DIR';
 
@@ -704,8 +705,7 @@ function appendLineDurable(file: string, line: string): void {
     fs.closeSync(fd);
   }
   if (!existed) {
-    const dirFd = fs.openSync(path.dirname(file), 'r');
-    try { fs.fsyncSync(dirFd); } finally { fs.closeSync(dirFd); }
+    fsyncDirectory(path.dirname(file), fs);
   }
 }
 
@@ -1159,8 +1159,7 @@ export class FsPeStore implements PeStore {
     const copy = this.transitPath(batchHash);
     try { fs.unlinkSync(copy); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     if (fs.existsSync(path.dirname(copy))) {
-      const dir = fs.openSync(path.dirname(copy), 'r');
-      try { fs.fsyncSync(dir); } finally { fs.closeSync(dir); }
+      fsyncDirectory(path.dirname(copy), fs);
     }
   }
 
@@ -1264,8 +1263,7 @@ export class FsPeStore implements PeStore {
     const recorded = readJsonFile<HeadFile>(this.headPath);
     if (recorded !== null && fileSize(this.compactPath) === recorded.bytes && fileSize(this.pesPath) !== recorded.bytes) {
       fs.renameSync(this.compactPath, this.pesPath);
-      const dirFd = fs.openSync(this.location, 'r');
-      try { fs.fsyncSync(dirFd); } finally { fs.closeSync(dirFd); }
+      fsyncDirectory(this.location, fs);
     } else {
       fs.unlinkSync(this.compactPath);
     }
@@ -1351,8 +1349,7 @@ export class FsPeStore implements PeStore {
         // reconciled. The head's count and last hash are unchanged; only its byte length moves.
         atomicReplacePrivateFile(this.headPath, JSON.stringify({ count: head.count, last_pe_hash: head.last_pe_hash, bytes: written } satisfies HeadFile));
         fs.renameSync(this.compactPath, this.pesPath);
-        const dirFd = fs.openSync(this.location, 'r');
-        try { fs.fsyncSync(dirFd); } finally { fs.closeSync(dirFd); }
+        fsyncDirectory(this.location, fs);
         this.offsets.clear();
         const hint = readJsonFile<BatchHeadFile>(this.batchHeadPath);
         if (hint !== null && hint.next_offset !== null) {

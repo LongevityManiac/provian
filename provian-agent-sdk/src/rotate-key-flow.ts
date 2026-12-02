@@ -20,6 +20,7 @@ import * as credentialModule from './scripts/agent-credentials-file';
 import { readLocalKeystoreSecret } from './local-keystore-secret';
 import { tryAcquireFileLock } from './meter/file-lock';
 import { readRotationJournal, writeRotationJournal } from './rotation-journal';
+import { fsyncDirectory } from './durable-sync';
 
 const PVT_DECIMALS = 18;
 export interface RotateKeyFlowInput {
@@ -183,8 +184,7 @@ export function defaultRotateKeyFlowDeps(directory: string = path.join(homedir()
       // The key remains untouched. Atomic rename records completion, survives
       // restart, and lets a future explicit rotation begin.
       fs.renameSync(path.join(directory, 'pending-sweep.json'), path.join(directory, 'legacy-sweep-complete.json'));
-      const fd = fs.openSync(directory, 'r');
-      try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+      fsyncDirectory(directory, fs);
     },
     loadLegacyPending() {
       const file = path.join(directory, 'pending-sweep.json');

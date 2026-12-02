@@ -6,6 +6,7 @@ import { createHash, type Hash } from 'crypto';
 import type { OriginArgRule } from './origin-rules';
 import type { PeerProcessEntry } from './peer-process';
 import { listSessions, readRecordsAfter, normalizeEpoch, type RecordTableSpec } from './plugins/transcript/record-store';
+import { fsyncDirectory } from '../durable-sync';
 
 export type ProgramLane = 'transcript' | 'model_proxy' | 'otel';
 export interface FieldTest { path: string; equals?: string | number | boolean; exists?: boolean; prefix?: string }
@@ -356,7 +357,7 @@ export function writeLocal(file: string, value: unknown): void {
   const fd = fs.openSync(tmp, 'w', 0o600);
   try { fs.writeFileSync(fd, JSON.stringify(value) + '\n'); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
   fs.renameSync(tmp, file);
-  if (process.platform !== 'win32') { const dir = fs.openSync(path.dirname(file), 'r'); try { fs.fsyncSync(dir); } finally { fs.closeSync(dir); } }
+  fsyncDirectory(path.dirname(file), fs);
 }
 /** Validation is read-only against actual records; it cannot accept a declared turn or PE. */
 export function configureProgram(raw: unknown, file = programWitnessPath(), now = Date.now()): { program: ProgramWitness; records: number; calls: number; turns: number } {
