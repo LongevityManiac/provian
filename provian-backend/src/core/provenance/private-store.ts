@@ -14,7 +14,7 @@ import {createHash,createHmac,createCipheriv,createDecipheriv,randomBytes,random
 import {deflateRawSync,inflateRawSync} from 'zlib';
 import {Firestore, FieldPath, FieldValue, Timestamp, GeoPoint} from 'firebase-admin/firestore';
 import type {DocumentData,DocumentSnapshot,Query,QuerySnapshot,QueryDocumentSnapshot} from 'firebase-admin/firestore';
-import {QueryDocumentSnapshot as NativeQueryDocumentSnapshot} from '@google-cloud/firestore/build/src/document';
+import {QueryDocumentSnapshot as NativeQueryDocumentSnapshot,DocumentSnapshot as NativeDocumentSnapshot} from '@google-cloud/firestore/build/src/document';
 import {Serializer} from '@google-cloud/firestore/build/src/serializer';
 import {compare as compareFirestoreValues,compareUtf8Strings} from '@google-cloud/firestore/build/src/order';
 import {recoverRetainedFields,privateRetentionKey,PRIVATE_RETENTION_STATE_COLLECTION,PRIVATE_RETENTION_STATE_DOC} from './private-retention';
@@ -94,7 +94,7 @@ const SERVER_TIME=Symbol('provian-server-timestamp');
 const caches=new WeakMap<object,Firestore>();
 type PackedSlot={id:string;raw:DocumentSnapshot;data:DocumentData;transaction?:unknown};
 type RefMeta={collection:string;id:string;converter?:any;known?:{raw:FirebaseFirestore.DocumentSnapshot;data:DocumentData;packed?:PackedSlot}};
-type ResolvedSlot={raw:DocumentSnapshot;legacy:FirebaseFirestore.DocumentReference;opaque:FirebaseFirestore.DocumentReference;duplicate:boolean;known?:boolean;packed?:PackedSlot;data?:DocumentData};
+type ResolvedSlot={raw:DocumentSnapshot;legacy:FirebaseFirestore.DocumentReference;opaque:FirebaseFirestore.DocumentReference;duplicate:boolean;known?:boolean;packed?:PackedSlot;data?:DocumentData;expired?:boolean};
 type Pred={field:string;op:string;value:any};
 type Order={field:string;direction:string};
 type QueryMeta={collection:string;preds:Pred[];orders:Order[];limit?:number;offset?:number;last?:boolean;start?:{values:any[];inclusive:boolean};end?:{values:any[];inclusive:boolean};select?:string[];converter?:any;scan?:{base:QueryMeta;result?:Promise<QuerySnapshot>;maxResults?:number}};
@@ -203,6 +203,16 @@ export function decodePrivateRecord(collection:string,physicalId:string,data:Doc
  if(physicalId!==(physicalId.startsWith('pv1_')?privateStorageId(collection,decoded.id):decoded.id))throw new Error('private storage identity invalid');
  const original=decoded.encoding==='deflate-raw/v1'?JSON.parse(inflateRawSync(Buffer.from(decoded.payload,'base64')).toString('utf8')):decoded.data;
  return {id:decoded.id,data:restore(original,db,data._provian_server_times)};
+}
+type NativeSnapshotArgs=ConstructorParameters<typeof NativeDocumentSnapshot>;
+/** The same physical row, read as absent (no fields), at the same read time. */
+function missingSnapshot(raw:DocumentSnapshot):DocumentSnapshot{
+ return new NativeDocumentSnapshot(raw.ref as unknown as NativeSnapshotArgs[0],undefined,raw.readTime as unknown as NativeSnapshotArgs[2]) as unknown as DocumentSnapshot;
+}
+/** A packed act-key pointer whose own TTL field has passed: Firestore may delete it at any time. */
+export function meterKeyPointerExpired(pointer:DocumentSnapshot,nowMs:number):boolean{
+ const at=pointer.exists?pointer.data()?.expire_at:undefined;
+ return at instanceof Timestamp&&at.toMillis()<=nowMs;
 }
 export function rawPrivateFirestore(db:Firestore):Firestore{return (db as any)[RAW]??db;}
 export function isPrivateFirestore(db:any):boolean{return !!db?.[RAW];}
@@ -349,7 +359,14 @@ export function privateFirestore(db:Firestore):Firestore {
   let page=pages.get(id);
   if(!page){page=resolve({collection:METER_KEY_PAGES,id},read,complete);pages.set(id,page);}
   const got=await page;
-  if(!got.raw.exists)throw new Error('meter_key_page_missing');
+  if(!got.raw.exists){
+   // Firestore TTL deletes expired rows on its own schedule and in no particular order, so a
+   // pointer whose own expiry has passed can outlive the page it names. That act key has reached
+   // the end of its retention: it reads exactly as it will once TTL removes the pointer, absent.
+   // A pointer still inside its retention whose page is gone is a broken record and refuses.
+   if(meterKeyPointerExpired(slot.raw,Date.now()))return {...slot,raw:missingSnapshot(slot.raw),data:undefined,expired:true};
+   throw new Error('meter_key_page_missing');
+  }
   const data=decodePrivateRecord(METER_KEY_PAGES,got.raw.id,got.raw.data()!,wrapped).data;
   const key=data.keys?.[meta.id];
   if(data.schema!=='provian.meter-key-page.v1'||data.batch_hash!==pointer.batch_hash||data.actor_id!==pointer.actor_id||!key||key.relay_pe_id!==meta.id||key.batch_hash!==data.batch_hash||key.actor_id!==data.actor_id)throw new Error('meter_key_page_binding_invalid');
@@ -463,6 +480,7 @@ export function privateFirestore(db:Firestore):Firestore {
     advance(index);
     const initial=decodePrivateRecord(meta.collection,doc.id,doc.data(),wrapped);
     const expanded=await expand({collection:meta.collection,id:initial.id},{raw:doc,legacy:db.collection(meta.collection).doc(initial.id),opaque:doc.ref,duplicate:false},read,complete,packedPages);
+    if(expanded.expired)continue;
     const decoded={id:initial.id,data:expanded.data??initial.data};
     if(complete&&(doc.data()._provian_store!==1||doc.id!==privateStorageId(meta.collection,decoded.id)))throw new Error('private storage certified representation drift');
     const digest=complete?'':createHash('sha256').update(canon(decoded.data)).digest('hex'),prior=seen.get(decoded.id),opaque=doc.id.startsWith('pv1_');

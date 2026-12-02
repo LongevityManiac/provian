@@ -3,6 +3,7 @@ import { randomUUID, createHash } from 'crypto';
 import { privateFirestore, rawPrivateFirestore, decodePrivateRecord, privateStorageId, readPackedMeterKeyPages } from '../provenance/private-store';
 import { buildMeterKeyPages, meterKeyPointer, METER_KEY_PAGES } from './meter-key-pages';
 import type { MeterActKeyDoc } from './meter-act-key';
+import { streamLiveActKeys } from './owner-reads';
 jest.setTimeout(60_000);
 const suite = process.env.FIRESTORE_EMULATOR_HOST ? describe : describe.skip;
 suite('packed key pages preserve exact logical keys with atomic independent mutations', () => {
@@ -103,6 +104,48 @@ suite('packed key pages preserve exact logical keys with atomic independent muta
     const { keys, pages } = await seed('missing');
     await raw.collection(METER_KEY_PAGES).doc(privateStorageId(METER_KEY_PAGES, pages[0].id)).delete();
     await expect(db.collection('meter_act_keys_v1').doc(keys[0].relay_pe_id).get()).rejects.toThrow('meter_key_page_missing');
+  });
+  // Firestore TTL deletes expired rows in no particular order: a page can go while the pointer
+  // that names it (its own expiry also passed) is still there. Production hit this on a wallet
+  // whose 31-day act keys reached their expiry; every accrual read then refused.
+  async function seedOwned(tag: string, owner: string, expireAt: Timestamp | null) {
+    const batch = hash(tag), keys = ['a', 'b'].map(s => ({ ...key(tag + s, batch), actor_id: owner, timestamp: 1_800_000_000_000 + s.charCodeAt(0), expire_at: expireAt }));
+    const pages = buildMeterKeyPages(batch, owner, keys), writer = db.batch();
+    for (const { id, page } of pages) {
+      writer.create(db.collection(METER_KEY_PAGES).doc(id), page);
+      for (const value of Object.values(page.keys)) writer.create(db.collection('meter_act_keys_v1').doc(value.relay_pe_id), meterKeyPointer(value, id));
+    }
+    await writer.commit(); return { keys, pages };
+  }
+  const dropPage = (id: string) => raw.collection(METER_KEY_PAGES).doc(privateStorageId(METER_KEY_PAGES, id)).delete();
+  it('an expired pointer whose page TTL already removed reads absent in point, query, transaction and wallet-tail reads', async () => {
+    const owner = 'ttl-owner-' + randomUUID();
+    const gone = await seedOwned('ttl-gone', owner, Timestamp.fromMillis(Date.now() - 60_000));
+    const live = await seedOwned('ttl-live', owner, Timestamp.fromMillis(Date.now() + 86_400_000));
+    await dropPage(gone.pages[0].id);
+    const ref = db.collection('meter_act_keys_v1').doc(gone.keys[0].relay_pe_id);
+    const point = await ref.get(); expect(point.exists).toBe(false); expect(point.data()).toBeUndefined(); expect(point.id).toBe(gone.keys[0].relay_pe_id);
+    expect((await db.collection('meter_act_keys_v1').where('actor_id', '==', owner).get()).docs.map(d => d.id).sort()).toEqual(live.keys.map(k => k.relay_pe_id).sort());
+    expect((await db.runTransaction(tx => tx.get(ref))).exists).toBe(false);
+    const seen: string[] = []; await streamLiveActKeys(db, 'actor_id', owner, 0, 500, k => { seen.push(k.relay_pe_id); });
+    expect(seen.sort()).toEqual(live.keys.map(k => k.relay_pe_id).sort()); // the live acts still count; only the expired ones are gone
+  });
+  it('an expired pointer whose page is gone can be read then overwritten, or deleted, like any absent key', async () => {
+    const owner = 'ttl-write-' + randomUUID(), gone = await seedOwned('ttl-write', owner, Timestamp.fromMillis(Date.now() - 60_000));
+    await dropPage(gone.pages[0].id);
+    const [a, b] = gone.keys.map(k => db.collection('meter_act_keys_v1').doc(k.relay_pe_id));
+    const fresh = { ...gone.keys[0], held_reason: 'rewritten', expire_at: null };
+    await db.runTransaction(async tx => { expect((await tx.get(a)).exists).toBe(false); tx.set(a, fresh); });
+    expect((await a.get()).data()).toEqual(fresh);
+    await b.delete();
+    expect((await raw.collection('meter_act_keys_v1').doc(privateStorageId('meter_act_keys_v1', gone.keys[1].relay_pe_id)).get()).exists).toBe(false);
+  });
+  it('RED a pointer still inside its retention whose page is gone refuses every read, the wallet tail included', async () => {
+    const owner = 'ttl-red-' + randomUUID(), early = await seedOwned('ttl-early', owner, Timestamp.fromMillis(Date.now() + 3_600_000));
+    await dropPage(early.pages[0].id);
+    await expect(db.collection('meter_act_keys_v1').doc(early.keys[0].relay_pe_id).get()).rejects.toThrow('meter_key_page_missing');
+    await expect(db.collection('meter_act_keys_v1').where('actor_id', '==', owner).get()).rejects.toThrow('meter_key_page_missing');
+    await expect(streamLiveActKeys(db, 'actor_id', owner, 0, 500, () => undefined)).rejects.toThrow('meter_key_page_missing');
   });
   it('converter-generated transforms and native references retain their original Firestore semantics', async () => {
     const ref = db.collection('meter_act_keys_v1').doc('plain-transform'); await ref.set({ count: 10 });
