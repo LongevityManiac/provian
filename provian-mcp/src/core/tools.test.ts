@@ -2,7 +2,9 @@ import { createHash } from 'crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { callProvianTool, findTool, PROVIAN_TOOLS, replyInstructionFor, WHAT_EARNS_NOTE } from './tools';
 import type { ToolContext } from './types';
-import { generateAgentKeyPair } from './crypto';
+import { derivePublicKeyFromPrivateKey, generateAgentKeyPair, signPoPChallenge } from './crypto';
+import { signEip191Message } from '../eip191';
+import { serverInstructions } from './server';
 import { assertServedToolSet, diffToolSet, registeredToolNames } from './tool-set';
 
 type FetchStub = (url: string, init?: RequestInit) => Promise<Response>;
@@ -15,7 +17,12 @@ function makeResponse(status: number, body: unknown): Response {
   });
 }
 
-function ctxWith(overrides: Partial<ToolContext> & { fetchImpl?: FetchStub } = {}): ToolContext {
+/** The tools call fetch with a string URL; a stub sees that string whatever form fetch is given. */
+function asFetch(stub: FetchStub): typeof fetch {
+  return (input, init) => stub(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, init);
+}
+
+function ctxWith({ fetchImpl, ...overrides }: Omit<Partial<ToolContext>, 'fetchImpl'> & { fetchImpl?: FetchStub } = {}): ToolContext {
   const keyPair = generateAgentKeyPair();
   const loadPending = (context: Parameters<NonNullable<ToolContext['loadOrCreatePendingAgentWalletRegistration']>>[0]) => ({
     registrationId: 'mcp-agent-registration-test-fixture-0001',
@@ -29,7 +36,7 @@ function ctxWith(overrides: Partial<ToolContext> & { fetchImpl?: FetchStub } = {
   });
   return {
     baseUrl: 'https://relay.test',
-    fetchImpl: overrides.fetchImpl ?? (vi.fn(async () => makeResponse(500, { error: 'unexpected call' })) as unknown as typeof fetch),
+    fetchImpl: asFetch(fetchImpl ?? (async () => makeResponse(500, { error: 'unexpected call' }))),
     auth: null,
     mode: 'local',
     persistCredentials: () => '/tmp/agent-credentials.json',
@@ -756,8 +763,6 @@ describe('link_external_address', () => {
 
   it('single-call local mode signs the challenge and verifies (key never sent)', async () => {
     // Deterministic key: derive its address to use as the link target.
-    const { generateAgentKeyPair } = await import('./crypto');
-    const { signEip191Message } = await import('../eip191');
     const kp = generateAgentKeyPair();
 
     const sentBodies: string[] = [];
@@ -781,8 +786,6 @@ describe('link_external_address', () => {
   });
 
   it('rejects a key that does not match the address', async () => {
-    const { generateAgentKeyPair } = await import('./crypto');
-    const { signEip191Message } = await import('../eip191');
     const kp = generateAgentKeyPair();
     const fetchImpl: FetchStub = async () => makeResponse(200, { challenge_id: 'c', message: 'm' });
     const result = await callProvianTool(
@@ -817,7 +820,6 @@ describe('present — sovereign key never enters the model context (F32)', () =>
   });
 
   it('local mode signs the binding in-process — no key in args, none in the network body', async () => {
-    const { signPoPChallenge, derivePublicKeyFromPrivateKey } = await import('./crypto');
     const kp = generateAgentKeyPair();
     let bodySeen = '';
     const ctx = ctxWith({
@@ -966,7 +968,6 @@ describe('read_threads unread (: unread threads on MCP)', () => {
 
 describe('MCP onboarding describes immediate Commons delivery', () => {
   it('names local dispatch, durable completion, owner policy and the manual remote fallback', async () => {
-    const { serverInstructions } = await import('./server');
     const text = serverInstructions();
     expect(text).toContain('authenticated events');
     expect(text).toContain('commons-runtime.json');

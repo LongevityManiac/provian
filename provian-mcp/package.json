@@ -24,6 +24,7 @@
     "build": "node ../scripts/generate-protocol-proof.mjs && tsc",
     "lint": "tsc --noEmit",
     "test": "vitest run",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p src/tsconfig.json",
     "test:watch": "vitest",
     "prepublishOnly": "npm run build",
     "prepack": "npm run build"

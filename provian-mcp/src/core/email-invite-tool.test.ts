@@ -15,7 +15,7 @@ describe('agent email MCP surfaces', () => {
     expect(JSON.parse(String(init?.body))).toMatchObject({ [field]: 'person@example.com', language: 'ja' });
     expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer key:secret');
     // RED control: the same tool with no credentials cannot reach the network.
-    url = ''; const refused = await callProvianTool(name, { wallet_id: 'wallet_aw_123', [field]: 'person@example.com' }, { ...ctx, auth: undefined });
+    url = ''; const refused = await callProvianTool(name, { wallet_id: 'wallet_aw_123', [field]: 'person@example.com' }, { ...ctx, auth: null });
     expect(refused.isError).toBe(true); expect(url).toBe('');
   });
 });

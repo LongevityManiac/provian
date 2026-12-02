@@ -39,7 +39,10 @@ describe('signPoPChallenge', () => {
     // roughly half of all valid Node-crypto signatures.
     const msgHash = createHash('sha256').update(challenge).digest();
     const sig = secp256k1.Signature.fromDER(derHex);
-    const ok = secp256k1.verify(sig, msgHash, '04' + kp.publicKey, { lowS: false });
+    const publicKey = Buffer.from('04' + kp.publicKey, 'hex');
+    const ok = secp256k1.verify(sig.toCompactRawBytes(), msgHash, publicKey, { lowS: false });
+    // RED: the same signature over another challenge does not verify.
+    expect(secp256k1.verify(sig.toCompactRawBytes(), createHash('sha256').update(challenge + 'x').digest(), publicKey, { lowS: false })).toBe(false);
     expect(ok).toBe(true);
   });
 });

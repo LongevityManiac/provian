@@ -54,6 +54,9 @@ jobs:
           - name: provian-agent-sdk
             path: provian-agent-sdk
             timeout: 15  # observed max 3.5 min
+          - name: provian-mcp
+            path: provian-mcp
+            timeout: 5  # new leg: SDK install (~1.5 min) + MCP install + two tsc runs (~0.5 min); 3x headroom, rounded up to 5
           - name: provian-cli
             path: provian-cli
             timeout: 10  # observed max 2.1 min
@@ -99,8 +102,8 @@ jobs:
       # provian-facilitator/scripts/proof-seller-setup.ts imports the SDK keystore from source
       # (../../provian-agent-sdk/src/keystore), so its typecheck program needs the SDK's own
       # dependencies installed beside it.
-      - name: Install provian-agent-sdk dependencies (imported by provian-facilitator/scripts)
-        if: matrix.project.name == 'provian-facilitator'
+      - name: Install provian-agent-sdk dependencies (imported by provian-facilitator/scripts and provian-mcp's tests)
+        if: matrix.project.name == 'provian-facilitator' || matrix.project.name == 'provian-mcp'
         working-directory: provian-agent-sdk
         run: npm install --no-audit --no-fund
 
@@ -139,6 +142,10 @@ jobs:
             # not an option). Local and CI now run the identical command, which is the
             # point: the  lesson is that a local red and a CI green must not be able
             # to disagree about the same tree.
+            npm run typecheck
+          elif [ "${{ matrix.project.name }}" = "provian-mcp" ]; then
+            # The build config, then the tests with the SDK source they import
+            # (src/tsconfig.json) — the same command as the pre-push gate.
             npm run typecheck
           elif [ "${{ matrix.project.name }}" = "provian-facilitator" ]; then
             # src/ under NodeNext, then scripts/ + vitest.config.ts (tsconfig.scripts.json), then a

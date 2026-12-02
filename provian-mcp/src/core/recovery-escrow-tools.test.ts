@@ -10,6 +10,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { callProvianTool, findTool } from './tools';
+import { generateAgentKeyPair } from './crypto';
 import { findPrivateKeyFields } from './key-custody';
 import { keccak256 } from './keccak256';
 import { sealToRecoveryAnchor } from './recovery-seal';
@@ -184,7 +185,6 @@ describe('escrow_target / recovery_escrow', () => {
 
 describe('local create_wallet seals in-process and escrows at birth', () => {
   async function run(anchor: string | null) {
-    const { generateAgentKeyPair } = await import('./crypto');
     const kp = generateAgentKeyPair();
     const calls: Call[] = [];
     const fetchImpl = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {

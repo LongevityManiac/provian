@@ -15,6 +15,7 @@ while read -r LOCAL_REF LOCAL_SHA REMOTE_REF REMOTE_SHA; do
   # A ref deletion lands no tree.
   [ "$LOCAL_SHA" = "$ZERO" ] && continue
   node "$ROOT/scripts/check-sdk-typecheck.mjs" --rev "$LOCAL_SHA" || STATUS=1
+  node "$ROOT/scripts/check-mcp-typecheck.mjs" --rev "$LOCAL_SHA" || STATUS=1
   node "$ROOT/scripts/check-workflow-budget.mjs" --rev "$LOCAL_SHA" || STATUS=1
   node "$ROOT/scripts/check-repo-boundary.mjs" --rev "$LOCAL_SHA" || STATUS=1
   node "$ROOT/scripts/check-reader-facing-ids.mjs" --rev "$LOCAL_SHA" || STATUS=1

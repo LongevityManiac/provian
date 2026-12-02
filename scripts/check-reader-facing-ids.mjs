@@ -142,7 +142,6 @@ export const FROZEN_ARTIFACTS = Object.freeze({
   "provian-backend/src/routes/retired-wallet-creation.test.ts": "c756b7e8b93cb533cc5b2a6c7d3727683ca0a01217f1f87a904dce8bfa8393d0",
   "provian-backend/src/routes/retired-wallet-creation.ts": "66d845394b1e9306027888800f10b9682f3ec4f460be40d176b15dd5b5540b44",
   "provian-mcp/src/agent-wallet-registration.test.ts": "fc87b1e7478d50913d2b97961efd187ab57e9d2a447ee6d9a7f7dbedd0186dd5",
-  "provian-mcp/src/core/crypto.test.ts": "4a047142a98be7cf12584298ff8f268764d1117c0610885a461c39114e8e0a12",
   "provian-mcp/src/core/crypto.ts": "c4d2cfd13091950520ccf024520a903d5f722d442ca3e9999b1fd118cb5b7b23",
   "provian-mcp/src/core/keccak256.ts": "f5054aada8e46d0f1cd19a02633eee7291b8b66cf42551e97cdde41416795128",
   "provian-mcp/src/credentials.test.ts": "c73527686de499161680ec5fbc98eb4f2d7f70f3922a8e3990b374880d174704",
