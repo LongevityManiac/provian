@@ -8,17 +8,16 @@
  * only when a store holds new bytes.
  *
  * - Linux: `/proc` (the process lane's own reader).
- * - macOS: `ps -A -o pid=,comm=` (the executable path, spaces and all) plus `ps -A -o pid=,args=` (the
- *   words of each command line, for a runtime's script operand).
- * - Windows: each process's id, image name, executable path and command line from `Win32_Process`
- *   (PowerShell's `Get-CimInstance`, or `wmic` where PowerShell cannot run), the command line split into
- *   words the way Windows programs split their own, so a runtime's script operand counts as it does on
- *   macOS and Linux (`node.exe ...\node_modules\@anthropic-ai\claude-code\cli.js` is Claude Code).
- *   `tasklist /fo csv /nh` (image names only) is the last resort.
+ * - macOS and Windows: the observer's one shared process table (process-table.ts), read by one
+ *   long-lived helper, never by starting `ps` or PowerShell per read. macOS rows read as `ps -o comm=`
+ *   and `ps -o args=` gave them; on Windows each process's id, image name, executable path and command
+ *   line (from `Win32_Process`), the command line split into words the way Windows programs split their
+ *   own, so a runtime's script operand counts as it does on macOS and Linux
+ *   (`node.exe ...\node_modules\@anthropic-ai\claude-code\cli.js` is Claude Code).
  * A table that cannot be read is `null`: the lanes then decide nothing until it reads (unknown = block).
  */
 import path from 'path';
-import { execFileSync } from 'child_process';
+import { sharedProcessTable, psWords } from './process-table';
 import { defaultSnapshotReader } from './plugins/process-lane/snapshot';
 import { launcherNames } from './plugins/process-lane/ProcessLanePlugin';
 import { processIsProgram, type ProgramWitness } from './program-witness';
@@ -36,8 +35,6 @@ export interface RunningProcess {
 
 /** The machine's processes, or null when the process table cannot be read. */
 export type ProcessLister = () => readonly RunningProcess[] | null;
-
-const EXEC_OPTS = { encoding: 'utf8' as const, timeout: 4_000, maxBuffer: 1 << 26, windowsHide: true, env: { ...process.env, LC_ALL: 'C', LANG: 'C' } };
 
 /** `ps -A -o pid=,<col>=` → pid → the rest of the line. */
 export function parsePsColumn(text: string): Map<number, string> {
@@ -64,7 +61,7 @@ import { windowsArgv } from './windows-argv';
 
 /** One Win32_Process row as the lanes use it: a command line Windows will not show (another user's, a
  *  protected process) leaves the image name as the only word. */
-function win32Process(pid: number, name: string, exePath: string | null, commandLine: string | null): RunningProcess {
+export function win32Process(pid: number, name: string, exePath: string | null, commandLine: string | null): RunningProcess {
   const argv = commandLine && commandLine.trim() ? windowsArgv(commandLine) : [name];
   return { pid, comm: name, exe: exePath || name, argv: argv.length ? argv : [name] };
 }
@@ -129,6 +126,16 @@ export function windowsProcessLister(run: WindowsRunner, self: number = process.
   };
 }
 
+/** How often the shared table is read while a session-file lane is looking, and how old a read it accepts. */
+export const LIVENESS_READ_MS = 2_000;
+export const LIVENESS_FRESH_MS = 4_000;
+const tableReadAt = new WeakMap<object, number>();
+
+/** When a list this module returned was read from the OS (null: just now, at the call). */
+export function processListReadAt(procs: readonly RunningProcess[] | null): number | null {
+  return procs ? tableReadAt.get(procs) ?? null : null;
+}
+
 /** One table read shared by every lane in the daemon within this long. */
 const SHARED_READ_MS = 1_000;
 const sharedReads = new Map<NodeJS.Platform, { at: number; procs: readonly RunningProcess[] | null }>();
@@ -158,22 +165,26 @@ function osProcessLister(platform: NodeJS.Platform): ProcessLister {
       } catch { return null; }
     };
   }
-  if (platform === 'darwin') {
+  if (platform === 'darwin' || platform === 'win32') {
+    // One long-lived reader for the whole observer (process-table.ts): nothing is started per read.
+    const table = sharedProcessTable(platform);
     return () => {
-      try {
-        const comm = parsePsColumn(execFileSync('/bin/ps', ['-A', '-o', 'pid=,comm='], EXEC_OPTS));
-        const args = parsePsColumn(execFileSync('/bin/ps', ['-A', '-o', 'pid=,args='], EXEC_OPTS));
-        const out: RunningProcess[] = [];
-        for (const [pid, exe] of comm) {
-          if (pid === self) continue;
-          out.push({ pid, comm: path.basename(exe), exe, argv: (args.get(pid) ?? '').split(/\s+/).filter(Boolean) });
-        }
-        return out.length ? out : null;
-      } catch { return null; }
+      if (!table) return null;
+      table.want('running-programs', LIVENESS_READ_MS);
+      const snap = table.latest(LIVENESS_FRESH_MS);
+      if (!snap) return null;
+      const out: RunningProcess[] = [];
+      for (const r of snap.rows) {
+        if (r.pid === self) continue;
+        // macOS rows read as `ps -o comm=` (the executable) and `ps -o args=` (words) gave them.
+        out.push(platform === 'darwin'
+          ? { pid: r.pid, comm: path.basename(r.comm), exe: r.comm, argv: psWords(r) }
+          : win32Process(r.pid, r.comm, r.path, r.cmdline));
+      }
+      if (!out.length) return null;
+      tableReadAt.set(out, snap.at);
+      return out;
     };
-  }
-  if (platform === 'win32') {
-    return windowsProcessLister((file, args) => execFileSync(file, [...args], { ...EXEC_OPTS, timeout: 15_000 }), self);
   }
   return () => null;
 }

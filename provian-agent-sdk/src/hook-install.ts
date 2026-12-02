@@ -33,7 +33,7 @@ import * as path from 'path';
 import * as os from 'os';
 import { extractScriptPaths, realProbe, resolveRuntimeTarget, SourceTreeRefusal } from './observer/runtime-install';
 import { POST_COMMIT_TEMPLATE } from './post-commit-template.generated';
-import { execFileSync } from 'child_process';
+import { execFileSync } from './quiet-child';
 
 /**
  * The last-resort hook command when neither a bundle nor an installed package resolves (a source

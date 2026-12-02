@@ -1,11 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { buildSystemdUnit, buildWindowsObserverTaskXml, resolveObserverEntrypoint, installedObserverScriptPath, systemdEnvironmentAssignment } from './service';
+import { buildSystemdUnit, buildWindowsObserverTaskXml, resolveObserverEntrypoint, installedObserverScriptPath, systemdEnvironmentAssignment, windowsTaskIsQuiet, rewriteWindowsTaskIfLoud } from './service';
 
 describe('buildWindowsObserverTaskXml', () => {
+  const CONHOST = 'C:\\Windows\\System32\\conhost.exe';
   const XML = buildWindowsObserverTaskXml(
     'C:\\Program Files\\nodejs\\node.exe',
-    ['C:\\Users\\me\\.provian\\node\\start-observer.js'],
+    ['C:\\Users\\me\\.provian\\node\\start-observer.js', '--if-not-running'],
     'C:\\Users\\me',
+    CONHOST,
   );
 
   it('auto-starts at every logon, hidden, and survives failure (reboot-persistent)', () => {
@@ -24,12 +26,28 @@ describe('buildWindowsObserverTaskXml', () => {
     expect(triggers).toContain('<LogonTrigger>');
   });
 
-  it('runs the given command with the args XML-escaped (quotes -> &quot;)', () => {
-    expect(XML).toContain('<Command>C:\\Program Files\\nodejs\\node.exe</Command>');
+  it('runs the observer in a console with no window (conhost --headless), marked task-supervised, args XML-escaped', () => {
+    expect(XML).toContain(`<Command>${CONHOST}</Command>`);
     expect(XML).toContain(
-      '<Arguments>&quot;C:\\Users\\me\\.provian\\node\\start-observer.js&quot;</Arguments>',
+      '<Arguments>--headless &quot;C:\\Program Files\\nodejs\\node.exe&quot; &quot;C:\\Users\\me\\.provian\\node\\start-observer.js&quot; &quot;--if-not-running&quot; &quot;--supervisor&quot; &quot;scheduled_task&quot;</Arguments>',
     );
     expect(XML).toContain('<WorkingDirectory>C:\\Users\\me</WorkingDirectory>');
+    expect(windowsTaskIsQuiet(XML)).toBe(true);
+  });
+
+  it('RED: the task written before (node.exe in a visible console) is not quiet, and is rewritten, not started', () => {
+    const loud = XML.replace(`<Command>${CONHOST}</Command>`, '<Command>C:\\Program Files\\nodejs\\node.exe</Command>')
+      .replace('<Arguments>--headless &quot;C:\\Program Files\\nodejs\\node.exe&quot; ', '<Arguments>')
+      .replace(' &quot;--supervisor&quot; &quot;scheduled_task&quot;', '');
+    expect(windowsTaskIsQuiet(loud)).toBe(false);
+    let installed = loud;
+    const installs: string[] = [];
+    const result = rewriteWindowsTaskIfLoud({ command: 'node.exe', args: ['agent.js', 'observe'] }, () => installed, (e) => { installs.push(e.command); installed = XML; });
+    expect(result).toBe('rewritten');
+    expect(installs).toEqual(['node.exe']);
+    expect(rewriteWindowsTaskIfLoud({ command: 'node.exe', args: [] }, () => XML, () => { throw new Error('must not rewrite a quiet task'); })).toBe('quiet');
+    expect(rewriteWindowsTaskIfLoud({ command: 'node.exe', args: [] }, () => null, () => { throw new Error('nothing installed'); })).toBe('not_installed');
+    expect(rewriteWindowsTaskIfLoud({ command: 'node.exe', args: [] }, () => loud, () => { /* schtasks refused: unchanged */ })).toBe('failed');
   });
 
   it('runs unelevated (per-user), so no admin rights are needed', () => {
@@ -40,8 +58,8 @@ describe('buildWindowsObserverTaskXml', () => {
   // Negative control: a command/arg carrying XML metacharacters must be escaped,
   // never emitted raw (which would corrupt the task definition).
   it('escapes XML metacharacters in the command and args', () => {
-    const xml = buildWindowsObserverTaskXml('a&b<c>', ['x"y', 'p&q'], 'w>z');
-    expect(xml).toContain('<Command>a&amp;b&lt;c&gt;</Command>');
+    const xml = buildWindowsObserverTaskXml('a&b<c>', ['x"y', 'p&q'], 'w>z', 'C:\\Windows\\System32\\conhost.exe');
+    expect(xml).toContain('&quot;a&amp;b&lt;c&gt;&quot;');
     expect(xml).toContain('&quot;x&quot;y&quot; &quot;p&amp;q&quot;');
     expect(xml).toContain('<WorkingDirectory>w&gt;z</WorkingDirectory>');
     expect(xml).not.toContain('a&b<c>');

@@ -14,7 +14,7 @@ import { guardedFetch as fetch, egressResolver } from './guarded-fetch';
  * The relay verifies each against ITS SCHEME's pinned public root (never a device catalog).
  */
 import { createHash, createPublicKey, X509Certificate } from 'crypto';
-import { execFileSync } from 'child_process';
+import { execFileSync } from './quiet-child';
 import { mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';

@@ -31,6 +31,7 @@ import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { psLstart, psWords, sharedProcessTable } from '../../process-table';
 
 /** v2 ( ): the fingerprint no longer names the launcher's parent. A record in any
  * other shape is STALE: the lane has no usable record (`no_launcher`) and the agent re-records. */
@@ -296,32 +297,21 @@ function readLinuxProc(pid: number): LauncherProc | null {
   } catch { return null; }
 }
 
-/** `ps -o etime=` → seconds ([[dd-]hh:]mm:ss). */
-function etimeSeconds(v: string): number | null {
-  const m = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(v.trim());
-  if (!m) return null;
-  return (Number(m[1] ?? 0) * 86_400) + (Number(m[2] ?? 0) * 3_600) + (Number(m[3]) * 60) + Number(m[4]);
-}
 
 function readMacProc(pid: number): LauncherProc | null {
-  try {
-    const { execFileSync } = require('child_process') as typeof import('child_process');
-    // The C locale, exactly as the lane's own snapshot reads `ps`, so the start key matches (round 8).
-    const opts = { encoding: 'utf8' as const, timeout: 3000, env: { ...process.env, LC_ALL: 'C', LANG: 'C' } };
-    const out = execFileSync('/bin/ps', ['-o', 'ppid=,uid=,etime=,comm=', '-p', String(pid)], opts).trim();
-    const lstart = execFileSync('/bin/ps', ['-o', 'lstart=', '-p', String(pid)], opts).trim().split(/\s+/).join(' ');
-    const args = execFileSync('/bin/ps', ['-o', 'command=', '-p', String(pid)], opts).trim();
-    const m = /^(\d+)\s+(\d+)\s+(\S+)\s+(.+)$/.exec(out);
-    if (!m) return null;
-    const argv = args.split(/\s+/).filter(Boolean);
-    const elapsed = etimeSeconds(m[3]);
-    // The same short name the lane's `ps` snapshot uses (argv[0]'s basename), so fingerprints agree.
-    return {
-      pid, ppid: Number(m[1]), uid: Number(m[2]), comm: argv[0] ? path.basename(argv[0]) : path.basename(m[4]), argv,
-      ...(elapsed !== null ? { startedAtMs: Date.now() - elapsed * 1000 } : {}),
-      ...(lstart ? { startKey: `${pid}:${lstart}` } : {}),
-    };
-  } catch { return null; }
+  // The observer's shared process table (one long-lived reader), never `ps` per process.
+  const table = sharedProcessTable('darwin');
+  if (!table) return null;
+  table.want('launcher', 1_000);
+  const snap = table.latestOrReadSync(2_000);
+  const r = snap?.rows.find((row) => row.pid === pid);
+  if (!snap || !r || r.ppid === null || r.uid === null) return null;
+  const argv = psWords(r);
+  // The same short name the lane's snapshot uses (argv[0]'s basename), so fingerprints agree.
+  return {
+    pid, ppid: r.ppid, uid: r.uid, comm: argv[0] ? path.basename(argv[0]) : path.basename(r.comm), argv,
+    ...(r.startSec !== null ? { startedAtMs: r.startSec * 1000, startKey: `${pid}:${psLstart(r.startSec)}` } : {}),
+  };
 }
 
 export function defaultLauncherProcReader(platform: NodeJS.Platform = process.platform): (pid: number) => LauncherProc | null {

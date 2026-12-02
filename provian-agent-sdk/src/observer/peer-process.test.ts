@@ -9,22 +9,15 @@ import * as net from 'net';
 import * as os from 'os';
 import * as path from 'path';
 import { spawn } from 'child_process';
+import { afterAll } from 'vitest';
 import {
-  PeerAttributor, defaultPeerLookup, parseLsofOwner, parseNetstatOwner, parseProcNetTcpInode,
+  PeerAttributor, defaultPeerLookup, parseProcNetTcpInode, tableLookup,
 } from './peer-process';
+import { ProcessTable, stopSharedProcessTable, type HelperLink } from './process-table';
+
+afterAll(() => stopSharedProcessTable());
 
 describe('parsers', () => {
-  it('lsof: the pid whose socket is LOCAL client → REMOTE server; RED: the reverse end and another port never match', () => {
-    const out = [
-      'p100', 'f18', 'n127.0.0.1:4320->127.0.0.1:53001', // the daemon's own end (reverse)
-      'p200', 'f7', 'n127.0.0.1:53001->127.0.0.1:4320',
-      'p300', 'f9', 'n127.0.0.1:53001->127.0.0.1:9999',
-    ].join('\n');
-    expect(parseLsofOwner(out, 53001, 4320)).toBe(200);
-    expect(parseLsofOwner(out.replace('p200\nf7\nn127.0.0.1:53001->127.0.0.1:4320\n', ''), 53001, 4320)).toBeNull();
-    expect(parseLsofOwner(out, 53002, 4320)).toBeNull();
-  });
-
   it('/proc/net/tcp: the inode of the ESTABLISHED loopback client → server socket; RED: a listening socket, and the same ports to a remote host, do not count', () => {
     const head = '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode';
     const est = '   1: 0100007F:CF09 0100007F:10E0 01 00000000:00000000 00:00000000 00000000  1000        0 424242 1 0000000000000000 20 4 30 10 -1';
@@ -35,20 +28,35 @@ describe('parsers', () => {
   });
 });
 
-describe('Windows', () => {
-  it('netstat: the pid of the ESTABLISHED loopback client → server row; RED: the daemon\'s own end, another state and a remote peer do not count', () => {
-    const out = [
-      '  Proto  Local Address          Foreign Address        State           PID',
-      '  TCP    127.0.0.1:4320         127.0.0.1:53001        ESTABLISHED     900',
-      '  TCP    127.0.0.1:53001        127.0.0.1:4320         TIME_WAIT       0',
-      '  TCP    10.0.0.5:53001         52.1.2.3:4320          ESTABLISHED     700',
-      '  TCP    127.0.0.1:53001        127.0.0.1:4320         ESTABLISHED     1234',
-    ].join('\r\n');
-    expect(parseNetstatOwner(out, 53001, 4320)).toBe(1234);
-    expect(parseNetstatOwner(out.replace('ESTABLISHED     1234', 'CLOSE_WAIT     1234'), 53001, 4320)).toBeNull();
-    expect(parseNetstatOwner('  TCP    [::1]:53001   [::1]:4320   ESTABLISHED   77', 53001, 4320)).toBe(77);
+describe('macOS and Windows: the shared process table names the owner; nothing is started per connection', () => {
+  const link = (owner: number | null, procs: unknown[]): HelperLink & { asked: string[] } => {
+    const asked: string[] = [];
+    return {
+      asked,
+      ask: async (command) => { asked.push(command); return command === 'O' ? { id: 1, pid: owner } : { id: 2, procs }; },
+      stop: () => {},
+    };
+  };
+
+  it('macOS: the owner and its own words; RED: the observer itself, no owner, and an owner gone from the table are unattributed', async () => {
+    const row = { pid: 200, ppid: 1, uid: 501, start: 1, comm: 'claude', path: '/opt/node', argv: ['claude', '--resume'] };
+    const t = new ProcessTable(link(200, [row]), 'darwin');
+    expect(await tableLookup(t, 'darwin', 53001, 4320)).toEqual([{ pid: 200, args: 'claude --resume', argv: ['claude', '--resume'], exe: 'claude' }]);
+    expect(await tableLookup(new ProcessTable(link(process.pid, [row]), 'darwin'), 'darwin', 53001, 4320)).toBeNull();
+    expect(await tableLookup(new ProcessTable(link(null, [row]), 'darwin'), 'darwin', 53001, 4320)).toBeNull();
+    expect(await tableLookup(new ProcessTable(link(300, [row]), 'darwin'), 'darwin', 53001, 4320)).toBeNull();
+    expect(await tableLookup(null, 'darwin', 53001, 4320)).toBeNull();
   });
 
+  it('Windows: the command line split as Windows splits it; RED: a row without a command line is unattributed', async () => {
+    const cmd = String.raw`"C:\Program Files\nodejs\node.exe" "C:\Users\ana\AppData\Roaming\npm\\node_modules\openclaw\dist\index.js" gateway`;
+    const exe = String.raw`C:\Program Files\nodejs\node.exe`;
+    const t = new ProcessTable(link(9, [{ pid: 9, ppid: 4, name: 'node.exe', exe, cmd }]), 'win32');
+    const chain = await tableLookup(t, 'win32', 53001, 4320);
+    expect(chain?.[0].argv).toEqual([exe, String.raw`C:\Users\ana\AppData\Roaming\npm\\node_modules\openclaw\dist\index.js`, 'gateway']);
+    expect(chain?.[0].exe).toBe(exe);
+    expect(await tableLookup(new ProcessTable(link(9, [{ pid: 9, ppid: 4, name: 'node.exe', exe, cmd: null }]), 'win32'), 'win32', 53001, 4320)).toBeNull();
+  });
 });
 
 describe('PeerAttributor', () => {

@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { ProgramSightings, SIGHTING_MERGE_GAP_MS, sightingsVerdict, windowsArgv, windowsProcessLister, parseWmicList, runningNames, describedProgramRunning, type WindowsRunner } from './running-programs';
 import { processIsProgram } from './program-witness';
-import { parseWin32ProcessOutput } from './peer-process';
+import { tableLookup } from './peer-process';
+import { ProcessTable } from './process-table';
 
 const POLL = 5_000;
 const reads = (...rows: Array<[number, Record<string, boolean>]>): ProgramSightings => {
@@ -168,12 +169,12 @@ describe('a script root that is a file or a package directory, followed by argum
 });
 
 describe('the Windows peer lookup splits a command line as Windows does', () => {
-  it('a proxy client run by node from an npm shim is identified by its script; RED: escape-style splitting would not be', () => {
+  it('a proxy client run by node from an npm shim is identified by its script; RED: escape-style splitting would not be', async () => {
     const commandLine = String.raw`"C:\Program Files\nodejs\node.exe" "C:\Users\ana\AppData\Roaming\npm\\node_modules\openclaw\dist\index.js" gateway`;
     const program = { processNames: ['openclaw', 'node'], scriptPaths: [String.raw`C:\Users\ana\AppData\Roaming\npm\node_modules\openclaw`] };
     const exe = String.raw`C:\Program Files\nodejs\node.exe`;
-    const peer = parseWin32ProcessOutput(9, `${exe}\r\n${commandLine}\r\n`);
-    expect(peer?.[0].argv).toEqual([exe, String.raw`C:\Users\ana\AppData\Roaming\npm\\node_modules\openclaw\dist\index.js`, 'gateway']);
+    const table = new ProcessTable({ ask: async (c) => (c === 'O' ? { pid: 9 } : { procs: [{ pid: 9, ppid: 1, name: 'node.exe', exe, cmd: commandLine }] }), stop: () => {} }, 'win32');
+    const peer = await tableLookup(table, 'win32', 53001, 4320);
     expect(processIsProgram(program, peer![0])).toBe(true);
     // Without Windows splitting the backslashes are read as escapes and the path is lost.
     expect(processIsProgram(program, { pid: 9, exe, args: commandLine })).toBe(false);

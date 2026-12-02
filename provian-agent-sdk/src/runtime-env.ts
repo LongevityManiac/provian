@@ -42,7 +42,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { homedir } from 'os';
-import { spawnSync } from 'child_process';
+import { spawnSync } from './quiet-child';
 
 /** Where the installer records the box's egress environment. */
 export function runtimeEnvPath(home: string = homedir()): string {

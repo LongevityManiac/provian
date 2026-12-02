@@ -25,7 +25,7 @@
 
 import { TurnLedger } from '../observer/turn-ledger';
 import { gitCommitLineage } from '../observer/turn-lineage';
-import { execFileSync } from 'child_process';
+import { execFileSync } from '../quiet-child';
 import { ProvianClient } from '../ProvianClient';
 import { laneHardwareWitnessProvider } from '../hardware-witness';
 import { SUBMIT_OBSERVED_PE } from '../observed-submit';

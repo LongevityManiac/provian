@@ -1,5 +1,5 @@
 /** Runtime adapters use local configuration only; event content never chooses an executable. */
-import {execFile} from 'child_process';
+import {execFile} from './quiet-child';
 import {promisify} from 'util';
 import * as fs from 'fs';
 import * as path from 'path';

@@ -16,7 +16,7 @@
  * produce: either { ok: true; value } or { ok: false; error }.
  */
 
-import { spawn, type ChildProcess } from 'child_process';
+import { spawn, type ChildProcess } from '../../../quiet-child';
 import { Readable } from 'stream';
 
 // --- IPC event types ---------------------------------------------------

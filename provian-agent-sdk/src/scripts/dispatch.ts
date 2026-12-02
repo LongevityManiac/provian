@@ -14,7 +14,7 @@
  * bins are dispatchable with zero changes here) and execs the target script
  * with the remaining args, propagating the exit code.
  */
-import { spawn } from 'child_process';
+import { spawn } from '../quiet-child';
 import * as fs from 'fs';
 import * as path from 'path';
 import { isDirectCliEntry } from './cli-entry';

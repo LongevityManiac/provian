@@ -1,5 +1,5 @@
 import * as fs from 'fs';
-import { execSync } from 'child_process';
+import { sharedProcessTable } from '../process-table';
 import { platform } from 'os';
 import type { ObserverPlugin } from './PluginInterface';
 import type { ProvianObserver } from '../ProvianObserver';
@@ -110,19 +110,15 @@ export class ProcessPlugin implements ObserverPlugin {
   }
 
   private sampleDarwin(): ProcSnapshot | null {
-    try {
-      const out = execSync(`ps -o rss=,time= -p ${this.targetPid}`, {
-        encoding: 'utf-8', timeout: 2000,
-      }).trim();
-      // Output: "  12345   00:01:23.45"
-      const parts = out.split(/\s+/).filter(Boolean);
-      if (parts.length < 2) return this.sampleNode();
-      const rssKb = parseInt(parts[0], 10);
-      const cpuSeconds = parseCpuTime(parts[1]);
-      return { cpuSeconds, rssMb: rssKb / 1024, ts: Date.now() };
-    } catch {
-      return this.sampleNode();
-    }
+    // The observer's own process needs no table; another one is read from the shared table (one
+    // long-lived reader), never by starting `ps` every second.
+    if (this.targetPid === process.pid) return this.sampleNode();
+    const table = sharedProcessTable('darwin');
+    if (!table) return this.sampleNode();
+    table.want('process-plugin', 1_000, [this.targetPid]);
+    const r = table.latest(2_000)?.rows.find((row) => row.pid === this.targetPid);
+    if (!r || r.rssKb === undefined || r.cpuMs === undefined) return null;
+    return { cpuSeconds: r.cpuMs / 1000, rssMb: r.rssKb / 1024, ts: Date.now() };
   }
 
   private sampleNode(): ProcSnapshot {
@@ -134,13 +130,4 @@ export class ProcessPlugin implements ObserverPlugin {
       ts: Date.now(),
     };
   }
-}
-
-function parseCpuTime(s: string): number {
-  // Forms: "MM:SS.HH" or "HH:MM:SS.HH"
-  const parts = s.split(':').map(x => parseFloat(x));
-  if (parts.some(isNaN)) return 0;
-  if (parts.length === 2) return parts[0] * 60 + parts[1];
-  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
-  return 0;
 }

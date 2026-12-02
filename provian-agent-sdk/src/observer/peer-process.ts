@@ -4,7 +4,7 @@ import { ProgramWitnessRegistry } from './program-witness';
  */
 
 import * as fs from 'fs';
-import { execFile } from 'child_process';
+import { sharedProcessTable, type ProcessTable } from './process-table';
 import { windowsArgv } from './windows-argv';
 
 export interface PeerProcessEntry {
@@ -29,30 +29,6 @@ export type PeerLookup = (clientPort: number, serverPort: number) => Promise<Pee
 /** How long one lookup may take before the connection counts as unattributed. */
 export const PEER_LOOKUP_TIMEOUT_MS = 3_000;
 
-function run(file: string, args: readonly string[]): Promise<string | null> {
-  return new Promise((resolve) => {
-    execFile(file, [...args], { timeout: PEER_LOOKUP_TIMEOUT_MS, maxBuffer: 1 << 25 }, (err, stdout) => {
-      // lsof exits 1 when one of several selectors matched nothing; its output still counts.
-      resolve(typeof stdout === 'string' && stdout.length > 0 ? stdout : (err ? null : ''));
-    });
-  });
-}
-
-/**
- * Parse `lsof -nP -iTCP:<clientPort> -Fpn`: the pid whose socket is LOCAL `clientPort` and REMOTE
- * `serverPort` on loopback (the daemon's own end of the connection is the reverse and never matches).
- */
-export function parseLsofOwner(text: string, clientPort: number, serverPort: number): number | null {
-  let pid: number | null = null;
-  const loop = '(?:127\\.0\\.0\\.1|\\[::1\\]|localhost)';
-  const want = new RegExp(`^n${loop}:${clientPort}->${loop}:${serverPort}$`);
-  for (const line of text.split('\n')) {
-    if (line.startsWith('p')) { pid = Number(line.slice(1)); continue; }
-    if (pid !== null && want.test(line.trim())) return pid;
-  }
-  return null;
-}
-
 /** Parse `/proc/net/tcp` (or tcp6): the inode of the ESTABLISHED socket local `clientPort` → remote `serverPort`. */
 export function parseProcNetTcpInode(text: string, clientPort: number, serverPort: number): number | null {
   const hex = (n: number): string => n.toString(16).toUpperCase().padStart(4, '0');
@@ -72,18 +48,32 @@ export function parseProcNetTcpInode(text: string, clientPort: number, serverPor
   return null;
 }
 
-async function darwinLookup(clientPort: number, serverPort: number): Promise<PeerProcessChain | null> {
-  const out = await run('/usr/sbin/lsof', ['-nP', `-iTCP:${clientPort}`, '-Fpn']);
-  if (out === null) return null;
-  const pid = parseLsofOwner(out, clientPort, serverPort);
+/**
+ * macOS and Windows: the observer's shared process table (one long-lived reader) names the
+ * connection's owner and its command line, so nothing is started per connection.
+ */
+export async function tableLookup(
+  table: ProcessTable | null,
+  platform: NodeJS.Platform,
+  clientPort: number,
+  serverPort: number,
+): Promise<PeerProcessChain | null> {
+  if (!table) return null;
+  const pid = await table.owner(clientPort, serverPort);
   if (pid === null || pid === process.pid) return null;
-  const ps = await run('/bin/ps', ['-o', 'args=', '-p', String(pid)]);
-  if (ps === null) return null;
-  const args = ps.trim();
+  // The owner has just connected: a table read before it started would not list it.
+  const snap = await table.read();
+  const row = snap?.rows.find((r) => r.pid === pid);
+  if (!row) return null;
+  if (platform === 'win32') {
+    const args = (row.cmdline ?? '').trim();
+    // A Windows command line is split as Windows splits it: backslashes in its paths are not escapes.
+    return args.length > 0 ? [{ pid, args, argv: windowsArgv(args), ...(row.path ? { exe: row.path } : {}) }] : null;
+  }
+  const args = row.argv.join(' ').trim();
   if (args.length === 0) return null;
-  // The executable's path, one whole field (a path with spaces kept whole; unchanged by a title).
-  const comm = ((await run('/bin/ps', ['-o', 'comm=', '-p', String(pid)])) ?? '').trim();
-  return [{ pid, args, ...(comm.length > 0 ? { exe: comm } : {}) }];
+  // The command's own words, exactly; `exe` as `ps -o comm=` shows it.
+  return [{ pid, args, argv: [...row.argv], ...(row.comm ? { exe: row.comm } : {}) }];
 }
 
 function linuxProcRow(pid: number): { args: string; argv: string[]; exe?: string } | null {
@@ -124,40 +114,12 @@ async function linuxLookup(clientPort: number, serverPort: number): Promise<Peer
   return row && row.args.length > 0 ? [{ pid: owner, ...row }] : null;
 }
 
-/** Parse `netstat -ano -p TCP` (Windows): the pid owning the ESTABLISHED loopback client `clientPort` → `serverPort`. */
-export function parseNetstatOwner(text: string, clientPort: number, serverPort: number): number | null {
-  const loop = '(?:127\\.0\\.0\\.1|\\[::1\\])';
-  const want = new RegExp(`^TCP\\s+${loop}:${clientPort}\\s+${loop}:${serverPort}\\s+ESTABLISHED\\s+(\\d+)$`, 'i');
-  for (const line of text.split(/\r?\n/)) {
-    const m = want.exec(line.trim());
-    if (m) return Number(m[1]);
-  }
-  return null;
-}
-
-async function win32Lookup(clientPort: number, serverPort: number): Promise<PeerProcessChain | null> {
-  const out = await run('netstat', ['-ano', '-p', 'TCP']);
-  if (out === null) return null;
-  const pid = parseNetstatOwner(out, clientPort, serverPort);
-  if (pid === null || pid === process.pid) return null;
-  const cmd = await run('powershell', ['-NoProfile', '-NonInteractive', '-Command', `$p = Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}'; Write-Output ('' + $p.ExecutablePath); Write-Output ('' + $p.CommandLine)`]);
-  return parseWin32ProcessOutput(pid, cmd ?? '');
-}
-
-/** The peer named by PowerShell's two lines (ExecutablePath, CommandLine) for `pid`. */
-export function parseWin32ProcessOutput(pid: number, output: string): PeerProcessChain | null {
-  const lines = output.split(/\r?\n/).map((l) => l.trim());
-  const exe = lines[0] ?? '';
-  const args = lines.slice(1).join(' ').trim();
-  // A Windows command line is split as Windows splits it: backslashes in its paths are not escapes.
-  return args.length > 0 ? [{ pid, args, argv: windowsArgv(args), ...(exe.length > 0 ? { exe } : {}) }] : null;
-}
-
 /** The platform's lookup (darwin, linux, win32), else one that names no sender. */
 export function defaultPeerLookup(platform: NodeJS.Platform = process.platform): PeerLookup {
-  if (platform === 'darwin') return darwinLookup;
   if (platform === 'linux') return linuxLookup;
-  if (platform === 'win32') return win32Lookup;
+  if (platform === 'darwin' || platform === 'win32') {
+    return (clientPort, serverPort) => tableLookup(sharedProcessTable(platform), platform, clientPort, serverPort);
+  }
   return async () => null;
 }
 

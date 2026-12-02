@@ -33,7 +33,7 @@ import { guardedFetch as fetch, guardedFetcher } from './guarded-fetch';
  */
 
 import { createHash } from 'crypto';
-import { execFileSync } from 'child_process';
+import { execFileSync } from './quiet-child';
 import { ProvianError } from './errors';
 import { signMessage } from './wallet';
 import type { GitIdentityProvider } from './git-identity-guidance';

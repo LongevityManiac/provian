@@ -1,4 +1,4 @@
-import { execSync, execFileSync } from 'child_process';
+import { execSync, execFileSync } from '../../quiet-child';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';

@@ -23,6 +23,7 @@
  */
 
 import * as fs from 'fs';
+import { psLstart, psWords, sharedProcessTable, type TableSnapshot } from '../../process-table';
 
 /**
  * One process, with the fields the lane reasons over. `startKey` is a stable
@@ -252,40 +253,42 @@ export function parseMacPs(text: string, nowMs: number): ProcSnapshot {
   return { atMs: nowMs, procs };
 }
 
-/** The real OS reader for this platform. Linux reads `/proc` synchronously; macOS
- *  shells out to `ps` once per poll (bounded). Any other platform reads nothing. */
+/** A macOS table read as `ps -A -o pid=,ppid=,uid=,lstart=,command=` gave it (same start keys and words). */
+export function macTableSnapshot(snap: TableSnapshot): ProcSnapshot {
+  const procs = new Map<string, ProcEntry>();
+  for (const r of snap.rows) {
+    if (r.uid === null || r.startSec === null || r.ppid === null) continue;
+    const argv = psWords(r);
+    if (!argv.length) continue;
+    const startKey = `${r.pid}:${psLstart(r.startSec)}`;
+    procs.set(startKey, { pid: r.pid, ppid: r.ppid, startKey, argv, bytesWritten: null, comm: argv[0].slice(argv[0].lastIndexOf('/') + 1), uid: r.uid });
+  }
+  return { atMs: snap.at, procs };
+}
+
+/** The real OS reader for this platform. Linux reads `/proc` synchronously; macOS reads the observer's
+ *  shared process table (one long-lived reader, kept fresh at the lane's cadence), never `ps` per poll.
+ *  A table not read recently enough is an empty snapshot: a read that shows nothing is never judged. */
 export function defaultSnapshotReader(
   platform: NodeJS.Platform = process.platform,
   now: () => number = Date.now,
+  cadenceMs = 1_000,
 ): SnapshotReader {
   if (platform === 'linux') return { read: () => readLinuxSnapshot(now()) };
   if (platform === 'darwin') {
+    const table = sharedProcessTable('darwin');
     return {
       read: () => {
-        try {
-          const out = execFileSyncSafe('/bin/ps', ['-A', '-o', 'pid=,ppid=,uid=,lstart=,command=']);
-          return out === null ? { atMs: now(), procs: new Map() } : parseMacPs(out, now());
-        } catch {
-          return { atMs: now(), procs: new Map() };
-        }
+        if (!table) return { atMs: now(), procs: new Map() };
+        table.want('process-lane', cadenceMs);
+        const snap = table.latestOrReadSync(Math.max(1_000, 2 * cadenceMs));
+        return snap ? macTableSnapshot(snap) : { atMs: now(), procs: new Map() };
       },
     };
   }
   return { read: () => ({ atMs: now(), procs: new Map() }) };
 }
 
-/** A bounded, throw-free `execFileSync` (macOS `ps`); null on any failure. */
-function execFileSyncSafe(file: string, args: string[]): string | null {
-  try {
-    // Lazy require so the Linux path never loads child_process.execSync machinery.
-    const { execFileSync } = require('child_process') as typeof import('child_process');
-    // The C locale: `lstart` (part of every start key) must read the same whatever the agent's
-    // language, or a record written in one locale never matches a read in another (round 8).
-    return execFileSync(file, args, { encoding: 'utf8', timeout: 4000, maxBuffer: 1 << 26, env: { ...process.env, LC_ALL: 'C', LANG: 'C' } });
-  } catch {
-    return null;
-  }
-}
 
 /** Linux's clock ticks per second for `/proc/<pid>/stat` start times (USER_HZ: 100 on every
  *  supported kernel; a wrong guess is held to the lane's own reads by the tracker). */

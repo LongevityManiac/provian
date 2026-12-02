@@ -11,7 +11,7 @@ import {setOriginPrivacySecret} from './observer/origin-privacy';
  * Uses native fetch (Node 18+, Deno, Bun, browsers).
  */
 
-import { execFileSync, execSync } from 'child_process';
+import { execFileSync, execSync } from './quiet-child';
 import { defaultPeStoreRoot, FsPeStore, type PeStore, type StoredPe } from './meter/pe-store';
 import { buildPeV2, newPeId, type PeV2Content } from './meter/pe-builder';
 import { createHttpMeterTransport, type MeterTransport } from './meter/transport';

@@ -32,7 +32,7 @@ import * as fs from 'fs';
 import * as net from 'net';
 import * as path from 'path';
 import { homedir } from 'os';
-import { execFileSync, spawn } from 'child_process';
+import { execFileSync, spawn } from '../quiet-child';
 
 /** Upper bound on how long the hook waits for the shim (Grok's own timeout is 5 s). */
 export const ENSURE_RUNNING_MAX_WAIT_MS = 4_000;
@@ -123,7 +123,7 @@ export function installedServiceKind(opts: { platform?: NodeJS.Platform; home?: 
  * Start the INSTALLED service (launchd kickstart/load, systemd --user start) — never a detached
  * daemon. Returns the method, or null when no service is installed or it would not start.
  */
-export function startInstalledService(opts: { platform?: NodeJS.Platform; home?: string; launchdLabel: string }): 'launchd' | 'systemd' | null {
+export function startInstalledService(opts: { platform?: NodeJS.Platform; home?: string; launchdLabel: string }): 'launchd' | 'systemd' | 'scheduled_task' | null {
   const platform = opts.platform ?? process.platform;
   const home = opts.home ?? homedir();
   const quiet = { stdio: 'ignore' as const, timeout: 2_000 };
@@ -135,6 +135,12 @@ export function startInstalledService(opts: { platform?: NodeJS.Platform; home?:
         try { execFileSync('launchctl', ['kickstart', `gui/${uid}/${opts.launchdLabel}`], quiet); return 'launchd'; } catch { /* not loaded */ }
       }
       try { execFileSync('launchctl', ['load', plist], quiet); return 'launchd'; } catch { /* fall through */ }
+    }
+  }
+  if (platform === 'win32') {
+    // The installed task starts the observer in a console with no window (never a detached node).
+    if (fs.existsSync(path.join(home, '.provian', 'observer-task.xml'))) {
+      try { execFileSync('schtasks', ['/Run', '/TN', 'ProvianObserver'], quiet); return 'scheduled_task'; } catch { /* not registered */ }
     }
   }
   if (platform === 'linux') {

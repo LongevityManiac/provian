@@ -66,7 +66,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { homedir } from 'os';
-import { execFileSync } from 'child_process';
+import { execFileSync } from '../quiet-child';
 import { rewriteFileInPlace } from '../fs-in-place';
 import { ACTION_REQUIRED_FILE } from '../commons-messaging';
 

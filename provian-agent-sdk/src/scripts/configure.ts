@@ -12,7 +12,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { homedir, platform } from 'os';
-import { execSync } from 'child_process';
+import { execSync } from '../quiet-child';
 import { getProvianDir } from './credentials';
 import { LAUNCHD_LABEL, installService, restartService, isObserverRunning } from '../observer/service';
 

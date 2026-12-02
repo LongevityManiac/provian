@@ -7,7 +7,7 @@
 
 import * as path from 'path';
 import { homedir } from 'os';
-import { spawnSync as realSpawnSync, type SpawnSyncReturns } from 'child_process';
+import { spawnSync as realSpawnSync, type SpawnSyncReturns } from '../quiet-child';
 import * as fs from 'fs';
 import { sqliteAvailability } from './plugins/transcript/record-store';
 import { fetchProvianNode, provianNodeBin, PROVIAN_NODE_VERSION, type FetchProvianNodeResult } from './provian-node';

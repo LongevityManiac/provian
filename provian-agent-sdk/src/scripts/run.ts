@@ -18,7 +18,7 @@
  *   npx @provian/agent-sdk@latest run -- ./openclaw --serve
  */
 
-import { spawn } from 'child_process';
+import { spawn } from '../quiet-child';
 import { OTLP_DEFAULT_PORT } from '../observer/plugins/OTelPlugin';
 import { SESSION_OTEL_ENV_KEY } from '../observer/service';
 import { isDirectCliEntry } from './cli-entry';

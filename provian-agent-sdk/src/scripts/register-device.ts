@@ -29,7 +29,7 @@ import { hostname, platform as osPlatform, homedir } from 'os';
 import * as fs from 'fs';
 import * as path from 'path';
 import { cliCommand, HOSTED_BUNDLE } from '../cli-command';
-import { execFileSync, execSync } from 'child_process';
+import { execFileSync, execSync } from '../quiet-child';
 import { createHash, randomUUID } from 'crypto';
 // WS3 : the shared, tested hook composer — one source for global install,
 // prior-hook merge, and per-repo composition (replaces this file's former copy).

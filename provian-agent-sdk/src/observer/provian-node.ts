@@ -9,7 +9,7 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { homedir } from 'os';
-import { spawnSync as realSpawnSync, type SpawnSyncReturns } from 'child_process';
+import { spawnSync as realSpawnSync, type SpawnSyncReturns } from '../quiet-child';
 
 /** Pinned Node. MUST equal `BOOTSTRAP_NODE_VERSION` in the backend prelude. */
 export const PROVIAN_NODE_VERSION = 'v22.23.2';

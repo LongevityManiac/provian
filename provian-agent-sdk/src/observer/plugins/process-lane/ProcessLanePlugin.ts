@@ -436,7 +436,7 @@ export class ProcessLanePlugin implements ObserverPlugin {
 
   async init(observer: ProvianObserver): Promise<void> {
     this.observer = observer;
-    this.reader = this.opts.reader ?? defaultSnapshotReader(this.platform);
+    this.reader = this.opts.reader ?? defaultSnapshotReader(this.platform, undefined, this.pollMs);
     this.ledger = this.opts.ledger ?? new FileActLedger();
     this.identify = this.opts.identifyProgram ?? (() => {
       const registry = new ProgramWitnessRegistry();

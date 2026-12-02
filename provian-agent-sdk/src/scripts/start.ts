@@ -33,7 +33,7 @@
 import { createInterface } from 'readline';
 import * as fs from 'fs';
 import * as path from 'path';
-import { spawnSync } from 'child_process';
+import { spawnSync } from '../quiet-child';
 import { loadCredentials } from './credentials';
 import { isObserverRunning } from '../observer/service';
 import { detectAgentHarness } from '../observer/plugins/OTelPlugin';

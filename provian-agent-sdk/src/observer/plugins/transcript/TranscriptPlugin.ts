@@ -41,7 +41,7 @@ import { sharedTurnLedger, ledgerBeside, responseClaimKeys, type TurnLedger } fr
 import { turnLineageMarkers } from '../../turn-lineage';
 import type { SessionLaneClaim } from '../../agent-lane-wiring';
 import { AGENT_LANE_UNREADABLE_GRACE_MS } from '../../agent-lane-claim';
-import { defaultProcessLister, describedProgramRunning, fileBirthMs, ProgramSightings, sightingsVerdict, LIVE_CLOCK_SKEW_MS, LIVE_WRITE_LAG_MS, type LivenessRefusal, type ProcessLister, type SightingsState } from '../../running-programs';
+import { defaultProcessLister, describedProgramRunning, fileBirthMs, processListReadAt, ProgramSightings, sightingsVerdict, LIVE_CLOCK_SKEW_MS, LIVE_WRITE_LAG_MS, type LivenessRefusal, type ProcessLister, type SightingsState } from '../../running-programs';
 interface Response { program?:string; key:string; start:number; end:number; calls:string[]; names:string[]; model?:string|null; input?:number|null; output?:number|null; provider?:string|null; responseId?:string|null; files?:string[]; cwd?:string|null; origins:NonNullable<PluginPE['input_origins']>; invocations:Record<string,LinkSpendInvocation>; fingerprints:string[];output_digests?:NonNullable<PluginPE['output_digests']>;
  /** Why a record of this response was not written live (absent: every one was). */
  refusal?:LivenessRefusal;
@@ -142,7 +142,7 @@ export class TranscriptPlugin implements ObserverPlugin {
   if(procs===null){this.tableUnreadable++;this.sightings.record(this.now(),null);return;}
   const running=new Map<string,boolean>();
   for(const p of programs)running.set(p.program,describedProgramRunning(p,procs));
-  this.sightings.record(this.now(),running);
+  this.sightings.record(Math.min(this.now(),processListReadAt(procs)??Infinity),running);
  }
  /** Whether one tool-call record's own time shows it written live (null: it does). The program-running
   *  check is made on the whole response, from the sightings (`emit`). */

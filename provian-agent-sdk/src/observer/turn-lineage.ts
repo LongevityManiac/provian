@@ -91,7 +91,7 @@ export function gitCommitLineage(ledger: TurnLedger, repoRoot: string, commitSha
     if (!HEX_SHA.test(commitSha) || !path.isAbsolute(repoRoot)) return {};
     // Lazy import keeps this module free of child_process for its pure callers.
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { execFileSync } = require('child_process') as typeof import('child_process');
+    const { execFileSync } = require('../quiet-child') as typeof import('../quiet-child');
     const git = (...args: string[]): string => execFileSync('git', ['-C', repoRoot, ...args], { encoding: 'utf-8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
     const atMs = Number(git('log', '-1', '--format=%ct', commitSha)) * 1000;
     if (!Number.isFinite(atMs) || atMs <= 0) return {};

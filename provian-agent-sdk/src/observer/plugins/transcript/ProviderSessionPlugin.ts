@@ -70,7 +70,7 @@ import type { ObservedToolCall } from '../model-proxy/parse';
 import { readLauncherRecord } from '../process-lane/launcher';
 import type { SessionLaneClaim } from '../../agent-lane-wiring';
 import { AGENT_LANE_UNREADABLE_GRACE_MS } from '../../agent-lane-claim';
-import { defaultProcessLister, runningNames, fileBirthMs, ProgramSightings, sightingsVerdict, LIVE_CLOCK_SKEW_MS, LIVE_WRITE_LAG_MS, SIGHTING_MAX_WATCHED, type LivenessRefusal, type ProcessLister, type SightingsState } from '../../running-programs';
+import { defaultProcessLister, runningNames, fileBirthMs, processListReadAt, ProgramSightings, sightingsVerdict, LIVE_CLOCK_SKEW_MS, LIVE_WRITE_LAG_MS, SIGHTING_MAX_WATCHED, type LivenessRefusal, type ProcessLister, type SightingsState } from '../../running-programs';
 
 export const PROVIDER_SESSION_LANE_TOOL = 'provian:transcript';
 export const PROVIDER_SESSION_POLL_MS = 5_000;
@@ -437,7 +437,8 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     let procs: ReturnType<ProcessLister> = null;
     try { procs = this.listProcesses(); } catch { procs = null; }
     if (procs === null) this.tableUnreadable++;
-    this.sightings.record(this.now(), procs === null ? null : runningNames(names, procs));
+    // A table the shared reader took a moment ago is recorded at the moment it was read.
+    this.sightings.record(Math.min(this.now(), processListReadAt(procs) ?? Infinity), procs === null ? null : runningNames(names, procs));
   }
 
   /** Names of programs set up on the OTel or proxy lane: those lanes witness their stores. */

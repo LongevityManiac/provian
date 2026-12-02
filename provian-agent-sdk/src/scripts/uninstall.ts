@@ -10,7 +10,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { homedir } from 'os';
-import { execSync } from 'child_process';
+import { execSync } from '../quiet-child';
 import { uninstallService } from '../observer/service';
 import { getProvianDir } from './credentials';
 import { removeGrokHooks } from '../grok-home';

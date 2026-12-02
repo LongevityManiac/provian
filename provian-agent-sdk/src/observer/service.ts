@@ -9,7 +9,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { execSync, execFileSync, spawn } from 'child_process';
+import { execSync, execFileSync, spawn } from '../quiet-child';
 import { homedir, platform } from 'os';
 import { getProvianDir } from '../scripts/credentials';
 import { OTLP_DEFAULT_PORT } from './plugins/OTelPlugin';
@@ -789,6 +789,20 @@ export function windowsTaskRestartsDaemon(xml: string): boolean {
   return xml.includes('<Repetition><Interval>PT1M</Interval>') && xml.includes('--if-not-running');
 }
 
+/** The marker the Windows task passes, so a self-update exits for the task to restart it. */
+export const WINDOWS_TASK_SUPERVISOR = 'scheduled_task';
+
+/** Windows' console host, which runs the observer with no window (`--headless`). */
+export function windowsConhostPath(env: NodeJS.ProcessEnv = process.env): string {
+  return path.win32.join(env.SystemRoot ?? env.windir ?? 'C:\\Windows', 'System32', 'conhost.exe');
+}
+
+/** Is an installed task definition the quiet one (headless console, task-supervised, minute restart)? */
+export function windowsTaskIsQuiet(xml: string): boolean {
+  return windowsTaskRestartsDaemon(xml) && /<Command>[^<]*conhost\.exe<\/Command>/i.test(xml)
+    && xml.includes('<Arguments>--headless ') && xml.includes(`--supervisor&quot; &quot;${WINDOWS_TASK_SUPERVISOR}`);
+}
+
 /** Read the installed Windows task definition (UTF-16LE with a BOM, as installWindows writes it); null if absent. */
 export function readInstalledWindowsTaskXml(file: string = WINDOWS_TASK_XML): string | null {
   try {
@@ -811,8 +825,12 @@ export function buildWindowsObserverTaskXml(
   command: string,
   args: string[],
   workingDir: string,
+  conhost: string = windowsConhostPath(),
 ): string {
-  const argStr = args.map(a => `"${a}"`).join(' ');
+  // The observer runs inside a console with no window (`conhost.exe --headless`), so nothing ever
+  // appears at logon or on the minute tick; `--supervisor scheduled_task` tells it the task restarts it.
+  const quietArgs = args.includes('--supervisor') ? args : [...args, '--supervisor', WINDOWS_TASK_SUPERVISOR];
+  const argStr = ['--headless', `"${command}"`, ...quietArgs.map(a => `"${a}"`)].join(' ');
   return `<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
@@ -841,7 +859,7 @@ ${WINDOWS_TASK_MINUTE_TRIGGER}
   </Settings>
   <Actions Context="Author">
     <Exec>
-      <Command>${escapeXml(command)}</Command>
+      <Command>${escapeXml(conhost)}</Command>
       <Arguments>${escapeXml(argStr)}</Arguments>
       <WorkingDirectory>${escapeXml(workingDir)}</WorkingDirectory>
     </Exec>
@@ -849,7 +867,7 @@ ${WINDOWS_TASK_MINUTE_TRIGGER}
 </Task>`;
 }
 
-function installWindows(entrypoint: ObserverEntrypoint, env: Record<string, string>): ServiceInstallResult {
+function installWindows(entrypoint: ObserverEntrypoint, env: Record<string, string>, start = true): ServiceInstallResult {
   const { command, args } = entrypoint;
   // The minute tick relaunches the observer; `--if-not-running` keeps a tick
   // that races a live daemon a quiet exit 0 (, as the cron block does).
@@ -864,14 +882,34 @@ function installWindows(entrypoint: ObserverEntrypoint, env: Record<string, stri
     // Replace any prior task, register at logon, then start it now.
     try { execSync(`schtasks /Delete /TN "${WINDOWS_TASK_NAME}" /F`, { stdio: 'ignore' }); } catch { /* ok */ }
     execSync(`schtasks /Create /TN "${WINDOWS_TASK_NAME}" /XML "${WINDOWS_TASK_XML}" /F`, { stdio: 'inherit' });
-    try { execSync(`schtasks /Run /TN "${WINDOWS_TASK_NAME}"`, { stdio: 'ignore' }); } catch { /* ok */ }
+    if (start) { try { execSync(`schtasks /Run /TN "${WINDOWS_TASK_NAME}"`, { stdio: 'ignore' }); } catch { /* ok */ } }
     return { method: 'scheduled_task', path: WINDOWS_TASK_XML };
   } catch {
+    // A rewrite (not a setup) never falls back to a detached start: the caller keeps running.
+    if (!start) throw new Error('scheduled task could not be written');
     // If Task Scheduler is unavailable/locked down, don't fail setup: at least
     // start the observer for this session (it won't survive reboot, but the
     // device is registered and the git hook is installed either way).
     return startDetached(entrypoint, env);
   }
+}
+
+/**
+ * A Windows task written before the quiet one (it ran node.exe in a visible console) is rewritten in
+ * place, not started; true when the installed definition is now the quiet one. The caller exits so the
+ * task, on its next minute tick, starts the observer with no window.
+ */
+export function rewriteWindowsTaskIfLoud(
+  entrypoint: ObserverEntrypoint = observerEntrypoint(),
+  read: () => string | null = () => readInstalledWindowsTaskXml(),
+  install: (e: ObserverEntrypoint) => void = (e) => { installWindows(e, {}, false); },
+): 'quiet' | 'rewritten' | 'not_installed' | 'failed' {
+  const xml = read();
+  if (xml === null) return 'not_installed';
+  if (windowsTaskIsQuiet(xml)) return 'quiet';
+  try { install(entrypoint); } catch { return 'failed'; }
+  const after = read();
+  return after !== null && windowsTaskIsQuiet(after) ? 'rewritten' : 'failed';
 }
 
 function uninstallWindows(): void {

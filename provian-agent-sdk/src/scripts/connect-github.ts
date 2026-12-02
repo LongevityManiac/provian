@@ -22,7 +22,7 @@ import { guardedFetch as fetch, guardedFetcher } from '../guarded-fetch';
  */
 
 import * as crypto from 'crypto';
-import { execFile } from 'child_process';
+import { execFile } from '../quiet-child';
 import { platform } from 'os';
 import { loadCredentials } from './credentials';
 import { runConnectFlow, type ConnectFlowResult } from './connect-github-flow';

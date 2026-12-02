@@ -53,10 +53,10 @@ import {
 } from './restart-hook';
 import {
   PID_FILE, OBSERVER_LOG, SUPERVISOR_ENV, LAUNCHD_LABEL, writePidFile, isZombie, isObserverProcess, isLiveObserver, observerLockHolder, listOwnProcesses, type ListedProcess, publishSessionOtelEndpoint, claimObserverLock,
-  releaseObserverLock, removeOwnPidFile, readInstalledWindowsTaskXml, windowsTaskRestartsDaemon, repointServiceNode,
+  releaseObserverLock, removeOwnPidFile, repointServiceNode, rewriteWindowsTaskIfLoud, WINDOWS_TASK_SUPERVISOR,
 } from './service';
 import * as fs from 'fs';
-import { spawn } from 'child_process';
+import { spawn } from '../quiet-child';
 import { ensureStoreCapableNodeRuntime, SELFHEAL_FROM_ENV, SELFHEAL_GUARD_ENV } from './node-runtime-heal';
 import { provianNodeBin } from './provian-node';
 import { applyRuntimeEnvAtEntry, RUNTIME_ENV_REEXEC_GUARD } from '../runtime-env';
@@ -107,6 +107,8 @@ export interface ParsedArgs {
    */
   ensureRunning?: boolean;
   ensurePort?: number;
+  /** Who restarts this daemon, as its service passes it (`scheduled_task`: the Windows task). */
+  supervisor?: string;
 }
 
 export function parseArgs(argv: string[]): ParsedArgs {
@@ -128,6 +130,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
     else if (arg === '--if-not-running') { args.ifNotRunning = true; }
     else if (arg === '--ensure-running') { args.ensureRunning = true; }
     else if (arg === '--ensure-port' && next) { args.ensurePort = parseInt(next, 10); i++; }
+    else if (arg === '--supervisor' && next) { args.supervisor = next; i++; }
     else if (arg === '--help' || arg === '-h') { printUsage(); process.exit(0); }
   }
   return args;
@@ -241,6 +244,19 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     });
     process.exit(0);
+  }
+  // The Windows task passes `--supervisor scheduled_task`: a self-update then exits for the task to
+  // restart it, inside the task's headless console, instead of starting a successor outside it.
+  if (process.platform === 'win32' && args.supervisor === WINDOWS_TASK_SUPERVISOR) process.env[SUPERVISOR_ENV] = WINDOWS_TASK_SUPERVISOR;
+  // A Windows task written before the quiet one ran the observer in a visible console. Rewrite it,
+  // and when this daemon is not the quiet task's own, exit: the task's next minute tick starts it with
+  // no window. (A daemon already started by the quiet task is left running.)
+  if (process.platform === 'win32' && !args.ensureRunning && args.supervisor !== WINDOWS_TASK_SUPERVISOR) {
+    const rewritten = rewriteWindowsTaskIfLoud();
+    if (rewritten === 'rewritten') {
+      console.log('[observer] the Windows task now starts the observer with no window; it restarts it within a minute');
+      process.exit(0);
+    }
   }
   // (F): a detached successor started by a self-update waits for its
   // predecessor to exit before it looks at the pidfile.
@@ -605,8 +621,9 @@ export function installFatalHandlers(
 export function provenRelauncher(
   env: NodeJS.ProcessEnv,
   readCgroup: () => string = () => { try { return fs.readFileSync('/proc/self/cgroup', 'utf8'); } catch { return ''; } },
-): 'cron' | 'launchd' | 'systemd' | null {
+): 'cron' | 'launchd' | 'systemd' | 'scheduled_task' | null {
   if (env[SUPERVISOR_ENV] === 'cron') return 'cron';
+  if (env[SUPERVISOR_ENV] === WINDOWS_TASK_SUPERVISOR) return 'scheduled_task';
   if (env[SUPERVISOR_ENV] === 'detached') return null;
   if (env.XPC_SERVICE_NAME === LAUNCHD_LABEL) return 'launchd';
   // INVOCATION_ID is inherited by every descendant of ANY unit (an agent harness running as a
@@ -1316,6 +1333,7 @@ export function supervisionFacts(
   const marked = env[SUPERVISOR_ENV];
   let method: SupervisionMethod = 'unknown';
   if (marked === 'cron' || marked === 'detached') method = marked;
+  else if (marked === WINDOWS_TASK_SUPERVISOR) method = 'scheduled_task';
   // INVOCATION_ID is inherited from ANY unit (an agent harness running as a service starts us from
   // its shell); only our own unit supervises us — the same rule as provenRelauncher.
   else if (typeof env.INVOCATION_ID === 'string' && env.INVOCATION_ID.length > 0
