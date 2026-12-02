@@ -24,8 +24,14 @@ suite('durable encrypted GitHub inbox', () => {
     const results = await Promise.all([acceptGitHubWebhook({ db }, input), acceptGitHubWebhook({ db }, input)]);
     // Contention can deliberately return a retryable 503 before the acknowledgement deadline.
     expect(results.every(r => [200, 503].includes(r.status))).toBe(true);
+    // At most one of the racing deliveries is a fresh acceptance. When both answered 503, nothing
+    // was stored, and the retry below is the first store.
+    expect(results.filter(r => r.status === 200 && r.body.idempotent === false).length).toBeLessThanOrEqual(1);
+    const stored = results.some(r => r.status === 200);
     const retry = await acceptGitHubWebhook({ db }, input);
-    expect(retry.status).toBe(200); expect(retry.body.idempotent).toBe(true);
+    expect(retry.status).toBe(200); expect(retry.body.idempotent).toBe(stored);
+    const again = await acceptGitHubWebhook({ db }, input);
+    expect(again.status).toBe(200); expect(again.body.idempotent).toBe(true);
     const id = createHash('sha256').update(deliveryId).digest('hex');
     const physical = await raw.collection(GITHUB_INBOX).doc(privateStorageId(GITHUB_INBOX, id)).get();
     expect(physical.get('_provian_store')).toBe(1);

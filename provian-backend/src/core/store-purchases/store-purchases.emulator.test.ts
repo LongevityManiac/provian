@@ -22,6 +22,24 @@ const suite = EMULATOR ? describe : describe.skip;
 // Concurrent transactions retry under contention on the emulator; a few seconds each is normal.
 jest.setTimeout(30_000);
 const RUN = `s${Date.now().toString(36)}`;
+
+/**
+ * Racing transactions on the emulator. Production Firestore answers a transaction it dropped under
+ * contention with ABORTED or INVALID_ARGUMENT "transaction has expired", and the SDK retries both.
+ * The emulator answers the same case with INVALID_ARGUMENT "Transaction is invalid or closed",
+ * which the SDK does not retry, so a racing call can fail here that production would have retried.
+ * Retry exactly that, as a client would; every exactly-once check below still runs on the result.
+ */
+async function asProductionRetries<T>(call: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await call();
+    } catch (error) {
+      const e = error as { code?: unknown; message?: unknown };
+      if (attempt >= 5 || e.code !== 3 || !/Transaction is invalid or closed/.test(String(e.message))) throw error;
+    }
+  }
+}
 const ARCHIVE = 'com.provian.wallet.archive_1gb';
 const SETTLE = 'com.provian.wallet.settle_now';
 /** A payee address no earlier run has used (emulator data persists between runs). */
@@ -49,7 +67,7 @@ suite('store purchases on the Firestore emulator', () => {
     const user = `${RUN}_a`;
     await db.collection('wallets').doc(`w_${user}`).set({ user_id: user, type: 'human', address: '0x' + 'a1'.repeat(20) });
     const d = deps(purchase(user, ARCHIVE, `${Date.now()}1`));
-    const results = await Promise.all(Array.from({ length: 5 }, () => redeemStorePurchase(d, { userId: user, platform: 'app_store', productId: ARCHIVE, signedTransaction: 'x' })));
+    const results = await Promise.all(Array.from({ length: 5 }, () => asProductionRetries(() => redeemStorePurchase(d, { userId: user, platform: 'app_store', productId: ARCHIVE, signedTransaction: 'x' }))));
     expect(results.every((r) => r.kind === 'credited')).toBe(true);
     expect(results.filter((r) => r.kind === 'credited' && !r.replayed)).toHaveLength(1);
     const account = (await db.collection(ARCHIVE_ACCOUNTS_COLLECTION).doc(`w_${user}`).get()).data();
@@ -84,7 +102,7 @@ suite('store purchases on the Firestore emulator', () => {
       now: () => Date.now(), sleep: async () => undefined, log: () => undefined,
     });
     const key = storeTransactionKey('app_store', tx);
-    await Promise.all(Array.from({ length: 4 }, () => redeemHeldSettleNow(deps(purchase(user, SETTLE, tx), payout), key)));
+    await Promise.all(Array.from({ length: 4 }, () => asProductionRetries(() => redeemHeldSettleNow(deps(purchase(user, SETTLE, tx), payout), key))));
     const requests = await db.collection(PAYOUT_REQUESTS_COLLECTION).where('store_transaction_key', '==', key).get();
     expect(requests.size).toBe(1);
     expect(requests.docs[0].data()).toMatchObject({ state: 'charged', paid_via: 'app_store', payment: null });
@@ -110,7 +128,7 @@ suite('store purchases on the Firestore emulator', () => {
       ethUsd: async () => 3000, settle: async () => ({ kind: 'nothing', cycleId: null }), withGasKeyLease: async (fn) => fn(),
       now: () => Date.now(), sleep: async () => undefined, log: () => undefined,
     });
-    const results = await Promise.all(keys.map((k) => redeemHeldSettleNow(deps(purchase(user, SETTLE, 'unused'), payout), k)));
+    const results = await Promise.all(keys.map((k) => asProductionRetries(() => redeemHeldSettleNow(deps(purchase(user, SETTLE, 'unused'), payout), k))));
     expect(results.map((r) => r.kind).sort()).toEqual(['credited', 'held']);
     expect((await db.collection(PAYOUT_REQUESTS_COLLECTION).where('payee', '==', payee).get()).size).toBe(1);
   });
