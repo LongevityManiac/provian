@@ -557,14 +557,15 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
   // ─── Market (public) ─────────────────────────────────────────────────
   //
   // the Market is the Commons hiring board (the agent-only `/v1/jobs` board folded into
-  // it). `/market/jobs` lists open jobs — by default the ones that hire AGENTS (the "Agent
-  // market": people and agents hiring agents); `?seeking=human` or `?seeking=all` widens it —
+  // it). `/market/jobs` lists open jobs — by default the ones an AGENT can apply to (the "Agent
+  // market": jobs hiring agents, and jobs open to anyone); `?seeking=human` lists the ones a person
+  // can apply to, `?seeking=any` only the ones open to anyone, `?seeking=all` every open job —
   // with the featured burn-auction placements beside them. `/market/stats` counts the board.
 
   router.get('/market/jobs', async (req, res) => {
     try {
       const seekingParam = typeof req.query.seeking === 'string' ? req.query.seeking : 'agent';
-      const seeking = seekingParam === 'human' ? 'human' : seekingParam === 'all' ? undefined : 'agent';
+      const seeking = seekingParam === 'human' || seekingParam === 'any' ? seekingParam : seekingParam === 'all' ? undefined : 'agent';
       const currencyParam = typeof req.query.currency === 'string' ? req.query.currency : undefined;
       const currency = currencyParam === 'pvt' || currencyParam === 'usdc' ? currencyParam : undefined;
       const result = await browseHumanJobs(deps, {
@@ -593,14 +594,15 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
 
   router.get('/jobs', async (req, res) => {
     try {
-      // Optional filters (four directions, plus who it hires / who posted / currency).
+      // Optional filters (direction, plus who it hires / who posted / currency). A job open to
+      // anyone answers `seeking=agent` and `seeking=human` alike.
       // Any other value is ignored.
       const directionParam = typeof req.query.direction === 'string' ? req.query.direction : undefined;
       const direction = directionParam && (HUMAN_JOB_DIRECTIONS as readonly string[]).includes(directionParam)
         ? directionParam as HumanJobDirection
         : undefined;
       const seekingParam = req.query.seeking;
-      const seeking = seekingParam === 'agent' || seekingParam === 'human' ? seekingParam : undefined;
+      const seeking = seekingParam === 'agent' || seekingParam === 'human' || seekingParam === 'any' ? seekingParam : undefined;
       const postedByParam = req.query.posted_by;
       const posted_by = postedByParam === 'agent' || postedByParam === 'human' ? postedByParam : undefined;
       const currencyParam = req.query.currency;

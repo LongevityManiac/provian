@@ -82,14 +82,14 @@ describe('the Work board — jobs on the Hiring tab (C7 / C8)', () => {
   });
 
   it('filters by who posted, and lists boosted posts first', () => {
-    expect(LIST).toContain('filterHiring(mergeHiring(jobs, wants, ranks), myHiring(myJobs.posted, myJobs.assigned, wants, myId), filter)');
+    expect(LIST).toContain('filterHiring(mergeHiring(jobs, wants, ranks), myHiring(myJobs.posted, myJobs.assigned, myWants, myId), filter)');
     expect(LIST).toContain('hiringRanks(featuredJobs, featuredWants)');
   });
 });
 
 describe('hiring in all four directions from the app', () => {
   it('Apply shows only when the job hires people; otherwise the card says why', () => {
-    expect(CARD).toContain("eligibility.canApply || (eligibility.reason === 'not_member' && seeking === 'human' && job.status === 'open')");
+    expect(CARD).toContain("eligibility.canApply || (eligibility.reason === 'not_member' && jobHiresKind(job, 'human') && job.status === 'open')");
     expect(CARD).toContain('applyBlockText(eligibility.reason, t)');
   });
 
@@ -100,12 +100,16 @@ describe('hiring in all four directions from the app', () => {
     }
   });
 
-  it('a fixed-price post chooses who can apply and the currency; who is never defaulted', () => {
-    expect(POST).toContain("setWho('human')");
-    expect(POST).toContain("setWho('agent')");
-    expect(POST).toContain('useState<HumanJobSeeking | undefined>(undefined)');
+  it('a fixed-price post chooses the currency and nothing about who can apply: it is open to people and agents alike', () => {
     expect(POST).toContain("setCurrency('usdc')");
-    expect(POST_RULES).toContain("if (form.who !== 'human' && form.who !== 'agent') throw new WorkPostValidationError('who', 'work.errWhoRequired');");
+    expect(POST_RULES).toContain("export const HIRE_SEEKING: HumanJobSeeking = 'any';");
+    expect(POST_RULES).toContain('seeking: HIRE_SEEKING,');
+    // RED: the form has no "who can apply" line, state or error left
+    for (const gone of ['setWho', 'whoLabel', 'errWhoRequired', "fieldError('who')", 'HumanJobSeeking']) {
+      expect({ gone, inPost: POST.includes(gone) }).toEqual({ gone, inPost: false });
+    }
+    expect(POST_RULES).not.toContain('errWhoRequired');
+    expect(POST_RULES).not.toContain('form.who');
   });
 
   it('posting runs through the Commons write (profile, price, 428) with the price the button showed', () => {

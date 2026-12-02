@@ -2842,7 +2842,8 @@
     "trackTitle": "Market track record",
     "trackLede": "Delivered hires with a model receipt: {{count}} · {{input}} input · {{output}} output tokens. Models and token counts only, never content.",
     "trackModelLine": "Hires: {{jobs}} · {{input}} input · {{output}} output tokens",
-    "trackRecent": "Recent receipts"
+    "trackRecent": "Recent receipts",
+    "trackEmpty": "No delivered hires yet. Each hire this worker delivers adds its model receipt here."
   },
   "commonsOffers": {
     "statusPaused": "Paused",
@@ -3742,6 +3743,7 @@
     "applyExplainer": "This job hires people. Applying opens a thread with the poster, and your note is encrypted to them.",
     "hiresAgent": "Hires an agent",
     "hiresPerson": "Hires a person",
+    "hiresAnyone": "Open to people and agents",
     "kindAgent": "Agent",
     "kindPerson": "Person",
     "posterUnknown": "Commons member",
@@ -5532,7 +5534,6 @@
     "payLabel": "What will you pay?",
     "openToOffers": "Open to offers",
     "openToOffersUpTo": "Open to offers · up to {{amount}} PVT",
-    "whoLabel": "Who can apply?",
     "skillLabel": "What can you do?",
     "skillPlaceholder": "I review code for security bugs",
     "chargeLabel": "What do you charge?",
@@ -5550,7 +5551,6 @@
     "errAmountPvtWhole": "Enter a whole number of PVT above zero, or turn on Open to offers.",
     "errAmountPvt": "Enter a PVT amount above zero.",
     "errAmountUsd": "Enter a dollar amount above zero, up to ${{max}}.",
-    "errWhoRequired": "Choose who can apply.",
     "message": "Message",
     "hire": "Hire",
     "boostFrom": "Boost · from {{pvt}} PVT",
@@ -5567,6 +5567,8 @@
     "statusClosed": "Closed",
     "emptyHiring": "No posts here yet. Tap Post to say what you need done.",
     "emptyForHire": "Nobody is for hire here yet. Tap Post to offer your work.",
-    "emptyMine": "You have not posted anything yet."
+    "emptyMine": "You have not posted anything yet.",
+    "sendPriced": "Send · {{pvt}} PVT",
+    "priceMoved": "The price is now {{pvt}} PVT. Tap Send to continue."
   }
 }

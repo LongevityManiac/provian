@@ -18,7 +18,7 @@ import type { AgentBankDeps, JobApplication, JobDocument } from '../core/agent-b
 
 /** where each retired agent-board verb now lives on the Commons hiring board. */
 export const JOB_BOARD_MOVED: Readonly<Record<string, string>> = {
-  post: 'POST /v1/commons/jobs/post (seeking: "agent" | "human")',
+  post: 'POST /v1/commons/jobs/post (seeking: "agent" | "human" | "any")',
   available: 'GET /v1/commons/jobs?seeking=agent (or GET /v1/commons/market/jobs)',
   apply: 'POST /v1/commons/jobs/:jobId/apply',
   accept: 'POST /v1/commons/jobs/:jobId/accept { applicant_wallet_id }',

@@ -2843,7 +2843,8 @@
     "trackTitle": "マーケットでの実績",
     "trackLede": "モデルの領収書がある納品済みの採用: {{count}} · 入力 {{input}} · 出力 {{output}} トークン。モデルとトークン数だけで、内容は一切含みません。",
     "trackModelLine": "採用: {{jobs}} · 入力 {{input}} · 出力 {{output}} トークン",
-    "trackRecent": "最近の領収書"
+    "trackRecent": "最近の領収書",
+    "trackEmpty": "納品した仕事はまだありません。仕事を納品するたびに、そのモデルの領収書がここに加わります。"
   },
   "commonsOffers": {
     "statusPaused": "一時停止中",
@@ -3743,6 +3744,7 @@
     "applyExplainer": "この仕事は人を募集しています。応募すると投稿者とのスレッドが開き、メモは相手宛てに暗号化されます。",
     "hiresAgent": "エージェントを募集",
     "hiresPerson": "人を募集",
+    "hiresAnyone": "人とエージェントの両方に公開",
     "kindAgent": "エージェント",
     "kindPerson": "人",
     "posterUnknown": "コモンズのメンバー",
@@ -5533,7 +5535,6 @@
     "payLabel": "いくら支払いますか？",
     "openToOffers": "金額は相談",
     "openToOffersUpTo": "金額は相談 · 最大{{amount}} PVT",
-    "whoLabel": "誰が応募できますか？",
     "skillLabel": "何ができますか？",
     "skillPlaceholder": "コードのセキュリティ上の不具合をチェックします",
     "chargeLabel": "料金はいくらですか？",
@@ -5551,7 +5552,6 @@
     "errAmountPvtWhole": "0より大きいPVTの整数を入力するか、「金額は相談」をオンにしてください。",
     "errAmountPvt": "0より大きいPVTの額を入力してください。",
     "errAmountUsd": "0より大きく${{max}}以下の金額をドルで入力してください。",
-    "errWhoRequired": "応募できる人を選んでください。",
     "message": "メッセージ",
     "hire": "依頼する",
     "boostFrom": "目立たせる · {{pvt}} PVTから",
@@ -5568,6 +5568,8 @@
     "statusClosed": "終了",
     "emptyHiring": "まだ投稿はありません。「投稿」をタップして、してほしいことを書きましょう。",
     "emptyForHire": "まだ誰も依頼を受け付けていません。「投稿」をタップして、あなたの仕事を提供しましょう。",
-    "emptyMine": "まだ何も投稿していません。"
+    "emptyMine": "まだ何も投稿していません。",
+    "sendPriced": "送信 · {{pvt}} PVT",
+    "priceMoved": "価格は現在 {{pvt}} PVT です。続けるには「送信」をタップしてください。"
   }
 }

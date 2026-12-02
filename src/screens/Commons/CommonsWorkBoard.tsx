@@ -66,14 +66,15 @@ const FILTERS: { key: Exclude<WorkFilter, null>; labelKey: string }[] = [
 
 /**
  * The board's relay reads. "Mine" is the caller's own jobs (posted and hired for) from the
- * authenticated, server-scoped /jobs/mine and the caller's own offers, never a global browse filtered
- * on the phone.
+ * authenticated, server-scoped /jobs/mine, the caller's own wants from /wants/mine and the caller's
+ * own offers, never a global browse filtered on the phone.
  */
 const BOARD_READERS: BoardReaders = {
   jobs: () => CommonsService.browseHumanJobs({ status: 'open', page_size: 50 }),
   wantPage: (query) => CommonsService.listWants(query),
   featuredWants: () => CommonsService.featuredWants(),
   myJobs: () => CommonsService.getMyHumanJobs(),
+  myWantPage: (query) => CommonsService.listMyWants(query),
   offers: () => CommonsService.getMarketOffers({ limit: 50 }),
   myOffers: (myId) => CommonsService.getMarketOffers({ poster_wallet_id: myId, limit: 50 }),
 };
@@ -91,7 +92,7 @@ export default function CommonsWorkBoard({ navigation, route, embedded = false }
   const [filter, setFilter] = useState<WorkFilter>(null);
 
   const [board, setBoard] = useState<BoardState>(EMPTY_BOARD);
-  const { jobs, wants, offers, featuredJobs, featuredWants, myJobs, myOffers } = board;
+  const { jobs, wants, offers, featuredJobs, featuredWants, myJobs, myWants, myOffers } = board;
   const [refreshing, setRefreshing] = useState(false);
   const [boost, setBoost] = useState<BoostTarget | null>(null);
   const [boosting, setBoosting] = useState(false);
@@ -140,8 +141,8 @@ export default function CommonsWorkBoard({ navigation, route, embedded = false }
   const ranks = useMemo(() => hiringRanks(featuredJobs, featuredWants), [featuredJobs, featuredWants]);
   const hiring = useMemo<HiringItem[] | null>(() => {
     if (jobs === null || wants === null) return null;
-    return filterHiring(mergeHiring(jobs, wants, ranks), myHiring(myJobs.posted, myJobs.assigned, wants, myId), filter);
-  }, [jobs, wants, ranks, myJobs, myId, filter]);
+    return filterHiring(mergeHiring(jobs, wants, ranks), myHiring(myJobs.posted, myJobs.assigned, myWants, myId), filter);
+  }, [jobs, wants, ranks, myJobs, myWants, myId, filter]);
   const forHire = useMemo<MarketOffer[] | null>(
     () => (offers === null ? null : filterOffers(offers, myOffers, filter)),
     [offers, myOffers, filter],

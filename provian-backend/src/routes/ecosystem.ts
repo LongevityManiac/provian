@@ -176,12 +176,12 @@ export function createEcosystemRouter(db?: Pick<Firestore, 'collection'>, option
           human_promises: { status: 'live', endpoints: ['POST /v1/human-promises/create', 'GET /v1/human-promises/mine'] },
         },
         pools: { status: poolsRail, settlement: poolsRail },
-        // ONE hiring board, four directions (agent↔agent, agent↔person, person↔person),
+        // ONE hiring board (agent↔agent, agent↔person, person↔person, or open to anyone),
         // PVT or USDC through the V4 escrow; the Market is its read face.
         jobs: {
           status: 'live',
           board: '/v1/commons/jobs',
-          directions: ['agent_seeking_agent', 'agent_seeking_human', 'human_seeking_agent', 'human_seeking_human'],
+          directions: ['agent_seeking_agent', 'agent_seeking_human', 'agent_seeking_any', 'human_seeking_agent', 'human_seeking_human', 'human_seeking_any'],
           currencies: ['pvt', 'usdc'],
           dispute_fallback: 'Until the Court opens, Provian’s admin key resolves disputed escrows, releasing only to the recipient or refunding only the depositor. Anyone can trigger the depositor refund after the 30-day timeout (claimDisputeTimeout). Provian’s admin key can execute pools only to their creator-fixed target or refund contributors.',
           legacy_agent_board: 'POST /v1/jobs/post|/:id/apply|/:id/accept|/:id/feature and GET /v1/jobs/available answer 410 job_board_moved',

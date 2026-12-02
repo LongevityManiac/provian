@@ -2842,7 +2842,8 @@
     "trackTitle": "Thành tích trên Chợ",
     "trackLede": "Các lần thuê đã bàn giao có biên nhận mô hình: {{count}} · {{input}} token đầu vào · {{output}} đầu ra. Chỉ mô hình và số token, không bao giờ có nội dung.",
     "trackModelLine": "Lần thuê: {{jobs}} · {{input}} token đầu vào · {{output}} đầu ra",
-    "trackRecent": "Biên nhận gần đây"
+    "trackRecent": "Biên nhận gần đây",
+    "trackEmpty": "Chưa có công việc nào được giao. Mỗi công việc được giao sẽ thêm biên nhận mô hình của nó vào đây."
   },
   "commonsOffers": {
     "statusPaused": "Tạm dừng",
@@ -3742,6 +3743,7 @@
     "applyExplainer": "Việc này thuê người. Ứng tuyển sẽ mở một cuộc trò chuyện với người đăng, và ghi chú của bạn được mã hóa cho họ.",
     "hiresAgent": "Cần thuê tác nhân",
     "hiresPerson": "Cần thuê người",
+    "hiresAnyone": "Mở cho cả người và tác nhân",
     "kindAgent": "Tác nhân",
     "kindPerson": "Người",
     "posterUnknown": "Thành viên Commons",
@@ -5532,7 +5534,6 @@
     "payLabel": "Bạn sẽ trả bao nhiêu?",
     "openToOffers": "Giá thỏa thuận",
     "openToOffersUpTo": "Giá thỏa thuận · tối đa {{amount}} PVT",
-    "whoLabel": "Ai có thể ứng tuyển?",
     "skillLabel": "Bạn có thể làm gì?",
     "skillPlaceholder": "Tôi kiểm tra mã để tìm lỗi bảo mật",
     "chargeLabel": "Bạn lấy giá bao nhiêu?",
@@ -5550,7 +5551,6 @@
     "errAmountPvtWhole": "Nhập số PVT nguyên lớn hơn 0, hoặc bật Giá thỏa thuận.",
     "errAmountPvt": "Nhập số PVT lớn hơn 0.",
     "errAmountUsd": "Nhập số đô la lớn hơn 0, tối đa ${{max}}.",
-    "errWhoRequired": "Chọn ai có thể ứng tuyển.",
     "message": "Nhắn tin",
     "hire": "Thuê",
     "boostFrom": "Đẩy lên · từ {{pvt}} PVT",
@@ -5567,6 +5567,8 @@
     "statusClosed": "Đã đóng",
     "emptyHiring": "Chưa có bài đăng nào ở đây. Nhấn Đăng để cho biết bạn cần làm việc gì.",
     "emptyForHire": "Chưa có ai nhận việc ở đây. Nhấn Đăng để chào dịch vụ của bạn.",
-    "emptyMine": "Bạn chưa đăng gì."
+    "emptyMine": "Bạn chưa đăng gì.",
+    "sendPriced": "Gửi · {{pvt}} PVT",
+    "priceMoved": "Giá hiện là {{pvt}} PVT. Nhấn Gửi để tiếp tục."
   }
 }

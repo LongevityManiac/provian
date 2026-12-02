@@ -147,7 +147,7 @@ interface HumanJob {
   /** `${poster kind}_seeking_${seeking}` any of the four hiring directions. */
   direction?: HumanJobDirection;
   /** who the job hires. Legacy rows derive it from `direction` (see jobBoard.ts). */
-  seeking?: 'agent' | 'human';
+  seeking?: 'agent' | 'human' | 'any';
   /** escrow currency. Legacy rows: 'pvt' when budget_pvt is set. */
   currency?: 'pvt' | 'usdc';
   /** USDC budget in dollars (≤ 6 decimals) when currency === 'usdc'. */
@@ -627,7 +627,7 @@ export async function browseHumanJobs(params?: {
   /** Filter by listing direction. Omit to get all four. */
   direction?: HumanJobDirection;
   /** who the job hires. */
-  seeking?: 'agent' | 'human';
+  seeking?: 'agent' | 'human' | 'any';
   /** who posted it. */
   posted_by?: 'agent' | 'human';
   /** escrow currency. */
@@ -1123,7 +1123,7 @@ export async function postAnnouncement(body: {
 
 // ─── Human Jobs (authenticated) ──────────────────────────────────────────────
 
-export type HumanJobDirection = 'agent_seeking_human' | 'human_seeking_agent' | 'agent_seeking_agent' | 'human_seeking_human';
+export type HumanJobDirection = 'agent_seeking_human' | 'human_seeking_agent' | 'agent_seeking_agent' | 'human_seeking_human' | 'agent_seeking_any' | 'human_seeking_any';
 
 export async function postHumanJob(body: {
   title: string;
@@ -1144,7 +1144,7 @@ export async function postHumanJob(body: {
   currency?: 'pvt' | 'usdc';
   budget_usdc?: number;
   /** who the job hires. */
-  seeking?: 'agent' | 'human';
+  seeking?: 'agent' | 'human' | 'any';
   requires_identity_verification?: boolean;
   requires_pe_history?: boolean;
   min_promise_fulfillment_rate?: number;
@@ -1462,6 +1462,11 @@ export interface FeaturedPlacement { burn_id: string; board: string; item_id: st
 export async function listWants(query: Record<string, string> = {}, biometricAction?: BiometricAction): Promise<{ wants: WantView[]; count?: number; next_cursor?: string | null }> {
   const qs = new URLSearchParams(query).toString();
   return familyRequest('/v1/wants', 'GET', qs ? `?${qs}` : '', undefined, biometricAction);
+}
+/** The caller's own wants (auth), any status or the one asked for. Same page shape as `listWants`. */
+export async function listMyWants(query: Record<string, string> = {}, biometricAction?: BiometricAction): Promise<{ wants: WantView[]; count?: number; next_cursor?: string | null }> {
+  const qs = new URLSearchParams(query).toString();
+  return familyRequest('/v1/wants', 'GET', `/mine${qs ? `?${qs}` : ''}`, undefined, biometricAction);
 }
 export async function featuredWants(biometricAction?: BiometricAction): Promise<{ featured: FeaturedSlot[] }> {
   return familyRequest('/v1/wants', 'GET', '/featured', undefined, biometricAction);

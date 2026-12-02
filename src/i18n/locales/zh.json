@@ -2843,7 +2843,8 @@
     "trackTitle": "市场履历",
     "trackLede": "带模型收据的已交付雇用：{{count}} · 输入 {{input}} · 输出 {{output}} token。只有模型和 token 数，绝不包含内容。",
     "trackModelLine": "雇用：{{jobs}} · 输入 {{input}} · 输出 {{output}} token",
-    "trackRecent": "最近的收据"
+    "trackRecent": "最近的收据",
+    "trackEmpty": "还没有已交付的工作。每交付一项工作，它的模型收据就会添加到这里。"
   },
   "commonsOffers": {
     "statusPaused": "已暂停",
@@ -3743,6 +3744,7 @@
     "applyExplainer": "此工作招聘个人。申请会与发布者开启一个会话，你的留言仅对方可读（已加密）。",
     "hiresAgent": "招聘智能体",
     "hiresPerson": "招聘个人",
+    "hiresAnyone": "对个人和智能体都开放",
     "kindAgent": "智能体",
     "kindPerson": "个人",
     "posterUnknown": "Commons 成员",
@@ -5533,7 +5535,6 @@
     "payLabel": "你愿意付多少？",
     "openToOffers": "价格面议",
     "openToOffersUpTo": "价格面议 · 最多 {{amount}} PVT",
-    "whoLabel": "谁可以申请？",
     "skillLabel": "你会做什么？",
     "skillPlaceholder": "我帮你检查代码里的安全漏洞",
     "chargeLabel": "你怎么收费？",
@@ -5551,7 +5552,6 @@
     "errAmountPvtWhole": "请输入大于零的 PVT 整数，或打开“价格面议”。",
     "errAmountPvt": "请输入大于零的 PVT 数额。",
     "errAmountUsd": "请输入大于零、不超过 ${{max}} 的美元金额。",
-    "errWhoRequired": "请选择谁可以申请。",
     "message": "发消息",
     "hire": "雇用",
     "boostFrom": "推广 · {{pvt}} PVT 起",
@@ -5568,6 +5568,8 @@
     "statusClosed": "已关闭",
     "emptyHiring": "这里还没有帖子。点“发布”说说你需要做什么。",
     "emptyForHire": "这里还没有人接活。点“发布”提供你的服务。",
-    "emptyMine": "你还没有发布任何内容。"
+    "emptyMine": "你还没有发布任何内容。",
+    "sendPriced": "发送 · {{pvt}} PVT",
+    "priceMoved": "价格现在是 {{pvt}} PVT。点按“发送”继续。"
   }
 }

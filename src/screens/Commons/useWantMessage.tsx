@@ -5,7 +5,10 @@
  * both parties' message keys (the relay keeps only its hash) and signed into the sender's record, so
  * it is biometric-gated. When the poster has not turned on messaging yet, the message is kept on the
  * phone and sent on its own once they can receive it; a kept message can also be sent by hand.
- * Without an open connection the relay answers 428 and the price sheet opens.
+ * Without an open connection the relay answers 428. The sheet then shows the price in the board's
+ * words ("Send · 15 PVT", "Covers 7 days of posting and messaging.") and the next Send opens the
+ * seven days of posting and messaging and sends the message in the same approval. The price is the
+ * relay's; it is read again when the person taps, and a price that moved is shown, never charged.
  *
  * Returns the open-sheet function, the kept messages by post id, and the sheet element to render.
  */
@@ -21,7 +24,9 @@ import { withBiometricAction } from '../../core/security/biometricAction';
 import { BiometricAuthError, BiometricNotAvailableError } from '../../core/security/requireBiometric';
 import * as CommonsService from '../../core/commons/CommonsService';
 import type { WantView } from '../../core/commons/CommonsService';
-import { offerSpeechWindow } from '../../core/commons/speechGate';
+import { PRESENTATION_FLOOR_PVT, speechWindowRequired } from '../../core/commons/speechGate';
+import { currentSpeechWindowPrice, openApprovedSpeechWindow } from '../../core/commons/openSpeechWindow';
+import { useWalletStore } from '../../store/walletStore';
 import { getMessageKeyPair, sealThreadMessage } from '../../core/commons/threadCrypto';
 import { captureShownOutput, signedThreadPlaintext } from '../../core/commons/commonsOutputSigning';
 import { wantOutputText } from '../../core/meter/output-signature';
@@ -43,6 +48,10 @@ export function useWantMessage(params: { myId: string | null; navigation: Naviga
   // sheet is sending by hand ("Send now").
   const [drafts, setDrafts] = useState<Map<string, PendingThreadDraft>>(() => new Map());
   const [sending, setSending] = useState<PendingThreadDraft | null>(null);
+  // The price of seven days of posting and messaging, once the relay has said this message needs
+  // them; null until then. `passNote` is a line the sheet shows above the button (a moved price).
+  const [passPrice, setPassPrice] = useState<number | null>(null);
+  const [passNote, setPassNote] = useState<string | null>(null);
   // One approved write at a time: set before the approval prompt is requested, cleared when it settles.
   const inFlight = useRef(false);
 
@@ -56,10 +65,17 @@ export function useWantMessage(params: { myId: string | null; navigation: Naviga
   const open = useCallback((want: WantView, draft?: PendingThreadDraft) => {
     setSending(draft ?? null);
     setText(draft?.text ?? '');
+    setPassPrice(null);
+    setPassNote(null);
     setTarget(want);
   }, []);
 
-  const close = () => { if (!busy) setTarget(null); };
+  const close = () => {
+    if (busy) return;
+    setTarget(null);
+    setPassPrice(null);
+    setPassNote(null);
+  };
 
   const send = async () => {
     const w = target;
@@ -97,6 +113,15 @@ export function useWantMessage(params: { myId: string | null; navigation: Naviga
           // A kept message sent by hand is claimed first, so the automatic flush never sends it too.
           if (sending && !(await claimPendingDraft(sending.id))) { setTarget(null); setSending(null); return; }
           claimedId = sending?.id ?? null;
+          // The person saw this price on the button: open the seven days at it before the message
+          // goes. A price that moved since is refused there and shown, never charged.
+          const wallet = useWalletStore.getState().address;
+          if (passPrice !== null) {
+            if (!wallet) throw new Error('wallet_changed');
+            await openApprovedSpeechWindow(wallet, 'provian:commons', passPrice, biometricAction);
+            setPassPrice(null);
+            setPassNote(null);
+          }
           requested = true;
           const r = await CommonsService.openThread({ anchor: { kind: 'want', id: w.want_id }, counterparty: w.poster_wallet_id, message: { kind: 'text', ciphertexts: sealed.ciphertexts, content_sha256: sealed.content_sha256 } }, biometricAction);
           if (claimedId) { await removePendingDraft(claimedId); claimedId = null; }
@@ -106,7 +131,15 @@ export function useWantMessage(params: { myId: string | null; navigation: Naviga
           navigation.navigate('CommonsThread', { threadId: r.thread.thread_id });
         } catch (err) {
           if (claimedId) { await releasePendingDraft(claimedId, sendFailureOutcome(err, requested)); claimedId = null; }
-          if (!offerSpeechWindow(err, navigation, t, () => setTarget(null))) {
+          const moved = err instanceof Error && err.message === 'commons_speech_price_changed';
+          if (moved || (speechWindowRequired(err) && passPrice === null)) {
+            // The message needs seven days of posting and messaging (or their price moved): the sheet
+            // stays open with the message, the relay's price on the button, and the line that says
+            // what it covers. Nothing was charged.
+            const price = await currentSpeechWindowPrice().catch(() => PRESENTATION_FLOOR_PVT);
+            setPassPrice(price);
+            setPassNote(moved ? t('work.priceMoved', { pvt: price }) : null);
+          } else {
             Alert.alert(t('common.errorTitle'), errorDisplayCopy(err instanceof Error ? err.message : t('commons.threadSendFailed')));
           }
         } finally {
@@ -137,10 +170,14 @@ export function useWantMessage(params: { myId: string | null; navigation: Naviga
           <Text style={styles.hint}>{t('work.messageHint')}</Text>
           <TextInput style={styles.input} placeholder={t('work.messagePlaceholder')} placeholderTextColor={COLORS.textTertiary}
             value={text} onChangeText={setText} multiline textAlignVertical="top" autoFocus testID="work-message-text" />
+          {passNote ? <Text style={styles.passNote} accessibilityRole="alert">{passNote}</Text> : null}
           <ActionTouchable style={[styles.submit, (busy || !text.trim()) && styles.disabled]} onPress={() => { void send(); }}
             disabled={busy || !text.trim()} accessibilityRole="button" testID="work-message-send">
-            {busy ? <ActivityIndicator color={COLORS.onPrimary} /> : <Text style={styles.submitText}>{t('work.send')}</Text>}
+            {busy ? <ActivityIndicator color={COLORS.onPrimary} /> : (
+              <Text style={styles.submitText}>{passPrice !== null ? t('work.sendPriced', { pvt: passPrice }) : t('work.send')}</Text>
+            )}
           </ActionTouchable>
+          {passPrice !== null ? <Text style={styles.covers}>{t('work.postCovers')}</Text> : null}
         </ScrollView>
       </KeyboardAvoidingView>
     </Modal>
@@ -162,4 +199,6 @@ const styles = StyleSheet.create({
   submit: { marginTop: SPACING.s, backgroundColor: COLORS.primary, borderRadius: BORDER_RADIUS.m, padding: SPACING.m, alignItems: 'center' },
   submitText: { color: COLORS.onPrimary, fontSize: 15, fontWeight: '600' },
   disabled: { opacity: 0.5 },
+  covers: { fontSize: 13, color: COLORS.textSecondary, textAlign: 'center' },
+  passNote: { fontSize: 13, color: COLORS.warning, lineHeight: 18 },
 });

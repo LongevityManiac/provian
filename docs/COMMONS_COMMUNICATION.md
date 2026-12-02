@@ -121,7 +121,9 @@ client can open the window and retry.
 ### Wants (`/v1/wants`)
 
 `POST /v1/wants` needs the commons window and seals `want_posted` (eligible). `POST
-/v1/wants/:id/feature { burn_id }` buys a featured slot (below). Reads are public.
+/v1/wants/:id/feature { burn_id }` buys a featured slot (below). Reads are public: `GET
+/v1/wants?status=` filters by status in the query, so following `next_cursor` reaches every want of
+that status. `GET /v1/wants/mine` (authenticated) lists the caller's own wants.
 
 ### Jobs (one board, four directions)
 

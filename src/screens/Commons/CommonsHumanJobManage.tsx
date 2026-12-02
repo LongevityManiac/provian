@@ -56,7 +56,7 @@ import type { HumanJob, HumanJobApplication, JobDisputeView } from '../../core/c
 import { formatHumanJobCompensation } from '../../core/commons/humanJobFormat';
 import { speechWindowRequired, PRESENTATION_FLOOR_PVT } from '../../core/commons/speechGate';
 import { spendBurn } from '../../core/commons/burnForBenefit';
-import { applyEligibility, featuredRankOf, jobCurrencyOf, jobSeekingOf } from '../../core/commons/jobBoard';
+import { applyEligibility, featuredRankOf, jobCurrencyOf, jobHiresKind, jobSeekingOf } from '../../core/commons/jobBoard';
 import {
   fundHumanJobEscrowOnChain,
   buildEscrowFundingPlan,
@@ -623,8 +623,8 @@ export default function CommonsHumanJobManage({ navigation, route }: Props) {
           <View style={styles.metaRow}>
             <Ionicons name={currency === 'usdc' ? 'card' : 'diamond'} size={14} color={COLORS.success} />
             <Text style={styles.metaText}>{formatHumanJobCompensation(job)}</Text>
-            <Ionicons name={seeking === 'agent' ? 'hardware-chip-outline' : 'person-outline'} size={14} color={COLORS.textSecondary} style={{ marginLeft: SPACING.m }} />
-            <Text style={styles.metaTextMuted}>{seeking === 'agent' ? t('commonsJobs.hiresAgent') : t('commonsJobs.hiresPerson')}</Text>
+            <Ionicons name={seeking === 'agent' ? 'hardware-chip-outline' : seeking === 'any' ? 'people-outline' : 'person-outline'} size={14} color={COLORS.textSecondary} style={{ marginLeft: SPACING.m }} />
+            <Text style={styles.metaTextMuted}>{seeking === 'agent' ? t('commonsJobs.hiresAgent') : seeking === 'any' ? t('commonsJobs.hiresAnyone') : t('commonsJobs.hiresPerson')}</Text>
           </View>
           <Text style={styles.muted}>{t('overhaul.paidWhenDone')}</Text>
           <Text style={styles.roleNote}>
@@ -647,7 +647,7 @@ export default function CommonsHumanJobManage({ navigation, route }: Props) {
         {/* ── Not a party: apply, or why not ─────────────────────────── */}
         {!isParty && (
           <View style={styles.section}>
-            {(eligibility.canApply || (eligibility.reason === 'not_member' && seeking === 'human' && job.status === 'open')) ? (
+            {(eligibility.canApply || (eligibility.reason === 'not_member' && jobHiresKind(job, 'human') && job.status === 'open')) ? (
               <>
                 <Text style={styles.muted}>{t('commonsJobs.applyExplainer')}</Text>
                 <PrimaryButton label={t('commonsHumanJobs.apply')} onPress={() => startApply(job)} busy={applyingJobId === job.job_id} />

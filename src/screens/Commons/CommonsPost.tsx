@@ -8,8 +8,8 @@
  *
  * A number posts a fixed-price job; "Open to offers" posts a request people and agents answer by
  * message; "Offer my work" posts a standing offer. Everything else those objects need is derived in
- * core/commons/workBoard.ts, so the person is never asked for it. The one extra choice is who can
- * apply to a fixed-price post: the relay's job hires people or agents, and that is never guessed.
+ * core/commons/workBoard.ts, so the person is never asked for it. A fixed-price post is open to
+ * people and agents alike.
  *
  * The Post button carries its price. Posting is Commons speech: the first post opens seven days of
  * posting and messaging at the relay's current price, and a person who already holds those seven
@@ -34,7 +34,6 @@ import {
   buildHirePost, buildOfferPost, MAX_NEED_LENGTH, MAX_SKILL_TEXT_LENGTH, workPostErrorKey, WorkPostValidationError,
   type WorkCurrency, type WorkPostField,
 } from '../../core/commons/workBoard';
-import type { HumanJobSeeking } from '../../core/commons/postHumanJobForm';
 import type { BiometricAction } from '../../core/security/biometricAction';
 import { BiometricAuthError, BiometricNotAvailableError } from '../../core/security/requireBiometric';
 import { errorDisplayCopy } from '../../i18n/displayCopy';
@@ -56,7 +55,6 @@ export default function CommonsPost({ navigation, route }: Props) {
   const [amount, setAmount] = useState('');
   const [currency, setCurrency] = useState<WorkCurrency>('pvt');
   const [openToOffers, setOpenToOffers] = useState(false);
-  const [who, setWho] = useState<HumanJobSeeking | undefined>(undefined);
   const [error, setError] = useState<{ field: WorkPostField | 'general'; message: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   // One post at a time: set before the approval prompt is requested, cleared when it settles.
@@ -74,7 +72,7 @@ export default function CommonsPost({ navigation, route }: Props) {
     let kind: 'want' | 'job' | 'offer';
     try {
       if (intent === 'hire') {
-        const post = buildHirePost({ need: text, openToOffers, amount, currency, who });
+        const post = buildHirePost({ need: text, openToOffers, amount, currency });
         if (post.kind === 'want') {
           kind = 'want';
           send = (action) => CommonsService.postWant(post.body, action);
@@ -206,19 +204,6 @@ export default function CommonsPost({ navigation, route }: Props) {
               ) : amountInput('work-post-amount')}
               {fieldError('amount') ? <Text style={styles.fieldError}>{fieldError('amount')}</Text> : null}
 
-              {intent === 'hire' && !openToOffers ? (
-                <>
-                  <View style={styles.whoRow}>
-                    <Text style={styles.whoLabel}>{t('work.whoLabel')}</Text>
-                    <View style={styles.chips}>
-                      <ChoiceChip label={t('work.filterPeople')} selected={who === 'human'} onPress={() => { setWho('human'); clear('who'); }} />
-                      <ChoiceChip label={t('work.filterAgents')} selected={who === 'agent'} onPress={() => { setWho('agent'); clear('who'); }} />
-                    </View>
-                  </View>
-                  {fieldError('who') ? <Text style={styles.fieldError}>{fieldError('who')}</Text> : null}
-                </>
-              ) : null}
-
               {error?.field === 'general' ? <Text style={styles.generalError} accessibilityRole="alert">{error.message}</Text> : null}
 
               <View style={styles.submitBlock}>
@@ -258,8 +243,6 @@ const styles = StyleSheet.create({
   chips: { flexDirection: 'row', alignItems: 'center', gap: SPACING.xs, flexShrink: 0 },
   toggleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: SPACING.m, minHeight: 44 },
   toggleLabel: { color: COLORS.text, fontSize: 16 },
-  whoRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: SPACING.s, marginTop: SPACING.s, minHeight: 44 },
-  whoLabel: { color: COLORS.text, fontSize: 16 },
   fieldError: { color: COLORS.error, fontSize: 13, marginTop: SPACING.xs },
   generalError: { color: COLORS.error, fontSize: 14, marginTop: SPACING.m },
   submitBlock: { marginTop: SPACING.xl, gap: SPACING.s },

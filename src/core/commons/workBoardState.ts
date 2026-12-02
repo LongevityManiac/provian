@@ -1,7 +1,7 @@
 /**
  * workBoardState — what the Work board holds after each load, and what it says when a read fails.
  *
- * The board makes six reads on every focus. Each can fail on its own. Two rules hold for all of them:
+ * The board makes seven reads on every focus. Each can fail on its own. Two rules hold for all of them:
  * a read that failed keeps what was already on screen (it never turns a full list into an empty one),
  * and a read that failed is said so on every list it feeds (a failed read never passes for "nothing
  * here", and part of a list never passes for the whole one). A list that the failed read does not
@@ -23,6 +23,8 @@ export interface BoardReaders {
   wantPage: WantPageRead;
   featuredWants: () => Promise<{ featured: FeaturedSlot[] }>;
   myJobs: () => Promise<MyJobs>;
+  /** One page of the viewer's own wants (the relay's caller-scoped read). */
+  myWantPage: WantPageRead;
   offers: () => Promise<{ offers: MarketOffer[] }>;
   myOffers: (walletId: string) => Promise<{ offers: MarketOffer[] }>;
 }
@@ -33,6 +35,8 @@ export interface BoardLoad {
   wants: WantView[] | null;
   featuredWants: FeaturedSlot[] | null;
   myJobs: MyJobs | null;
+  /** The viewer's own open wants. */
+  myWants: WantView[] | null;
   offers: MarketOffer[] | null;
   myOffers: MarketOffer[] | null;
 }
@@ -42,6 +46,7 @@ export interface BoardFailures {
   jobs: boolean;
   wants: boolean;
   myJobs: boolean;
+  myWants: boolean;
   offers: boolean;
   myOffers: boolean;
 }
@@ -56,6 +61,7 @@ export interface BoardState {
   featuredJobs: FeaturedSlot[];
   featuredWants: FeaturedSlot[];
   myJobs: MyJobs;
+  myWants: WantView[];
   myOffers: MarketOffer[];
   failed: BoardFailures;
 }
@@ -68,8 +74,9 @@ export const EMPTY_BOARD: BoardState = {
   featuredJobs: [],
   featuredWants: [],
   myJobs: { posted: [], assigned: [] },
+  myWants: [],
   myOffers: [],
-  failed: { jobs: false, wants: false, myJobs: false, offers: false, myOffers: false },
+  failed: { jobs: false, wants: false, myJobs: false, myWants: false, offers: false, myOffers: false },
 };
 
 /**
@@ -83,12 +90,13 @@ export async function readBoard(
     onError(read, err);
     return null;
   };
-  const [jobs, wants, wantSlots, myJobs, offers, myOffers] = await Promise.all([
+  const [jobs, wants, wantSlots, myJobs, myWants, offers, myOffers] = await Promise.all([
     readers.jobs().catch(failed('jobs')),
     readOpenWants(readers.wantPage).catch(failed('wants')),
     // The featured order is decoration on the want list: without it the wants show unranked.
     readers.featuredWants().catch(() => null),
     myId ? readers.myJobs().catch(failed('myJobs')) : Promise.resolve(null),
+    myId ? readOpenWants(readers.myWantPage).catch(failed('myWants')) : Promise.resolve(null),
     readers.offers().catch(failed('offers')),
     myId ? readers.myOffers(myId).catch(failed('myOffers')) : Promise.resolve(null),
   ]);
@@ -97,6 +105,7 @@ export async function readBoard(
     wants,
     featuredWants: wantSlots ? wantSlots.featured : null,
     myJobs: myJobs ? { posted: myJobs.posted, assigned: myJobs.assigned } : null,
+    myWants,
     offers: offers ? offers.offers : null,
     myOffers: myOffers ? myOffers.offers : null,
   };
@@ -107,6 +116,7 @@ export function applyBoardLoad(prev: BoardState, load: BoardLoad, myId: string |
   // Another wallet's own posts are never carried over as this wallet's.
   const sameOwner = prev.owner === myId;
   const keptMyJobs = sameOwner ? prev.myJobs : EMPTY_BOARD.myJobs;
+  const keptMyWants = sameOwner ? prev.myWants : EMPTY_BOARD.myWants;
   const keptMyOffers = sameOwner ? prev.myOffers : EMPTY_BOARD.myOffers;
   return {
     owner: myId,
@@ -116,11 +126,13 @@ export function applyBoardLoad(prev: BoardState, load: BoardLoad, myId: string |
     featuredWants: load.featuredWants ?? prev.featuredWants,
     offers: load.offers ?? prev.offers ?? [],
     myJobs: myId === null ? EMPTY_BOARD.myJobs : load.myJobs ?? keptMyJobs,
+    myWants: myId === null ? EMPTY_BOARD.myWants : load.myWants ?? keptMyWants,
     myOffers: myId === null ? EMPTY_BOARD.myOffers : load.myOffers ?? keptMyOffers,
     failed: {
       jobs: load.jobs === null,
       wants: load.wants === null,
       myJobs: myId !== null && load.myJobs === null,
+      myWants: myId !== null && load.myWants === null,
       offers: load.offers === null,
       myOffers: myId !== null && load.myOffers === null,
     },
@@ -131,10 +143,10 @@ export function applyBoardLoad(prev: BoardState, load: BoardLoad, myId: string |
  * Whether the list on screen is missing something a failed read should have given it.
  *
  * Hiring is everyone's open jobs and open wants; under Mine it is the viewer's own jobs and their own
- * open wants (taken from the open want list). For hire is everyone's open offers; under Mine it is
- * the viewer's own offers.
+ * open wants, each from its own caller-scoped read. For hire is everyone's open offers; under Mine it
+ * is the viewer's own offers.
  */
 export function boardFailed(failed: BoardFailures, tab: WorkTab, filter: WorkFilter): boolean {
-  if (tab === 'hiring') return filter === 'mine' ? failed.myJobs || failed.wants : failed.jobs || failed.wants;
+  if (tab === 'hiring') return filter === 'mine' ? failed.myJobs || failed.myWants : failed.jobs || failed.wants;
   return filter === 'mine' ? failed.myOffers : failed.offers;
 }

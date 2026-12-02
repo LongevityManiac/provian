@@ -96,7 +96,7 @@ describe('Post: one question, three lines, a priced button', () => {
   });
 
   it('a number posts a job, Open to offers posts a want, Offer my work posts a standing offer', () => {
-    expect(POST).toContain('buildHirePost({ need: text, openToOffers, amount, currency, who })');
+    expect(POST).toContain('buildHirePost({ need: text, openToOffers, amount, currency })');
     expect(POST).toContain('CommonsService.postWant(post.body, action)');
     expect(POST).toContain('CommonsService.postHumanJob(post.body, action)');
     expect(POST).toContain("buildOfferPost({ skill: text, amount, currency }, t('work.availabilityDefault'))");
@@ -139,6 +139,10 @@ describe('a read that failed is never shown as nothing', () => {
 
   it('the open requests are read through the paged reader', () => {
     expect(BOARD).toContain('wantPage: (query) => CommonsService.listWants(query),');
+    // Mine reads the caller's own wants from the relay's caller-scoped route, not the public list
+    expect(BOARD).toContain('myWantPage: (query) => CommonsService.listMyWants(query),');
+    expect(read('../../core/commons/workBoardState.ts')).toContain("myId ? readOpenWants(readers.myWantPage).catch(failed('myWants')) : Promise.resolve(null),");
+    expect(read('../../core/commons/CommonsService.ts')).toContain("return familyRequest('/v1/wants', 'GET', `/mine${qs ? `?${qs}` : ''}`, undefined, biometricAction);");
     expect(BOARD).not.toContain("listWants({ status: 'open' })");
     expect(read('../../core/commons/workBoardState.ts')).toContain('readOpenWants(readers.wantPage)');
   });
@@ -247,5 +251,47 @@ describe('the old words are gone from the app', () => {
   it('no screen source still asks for the removed strings', () => {
     const sources = [BOARD, POST, JOB_CARD, WANT_CARD, OFFER_CARD, WORK_CARD, TAB, read('useWantMessage.tsx'), read('useOfferActions.ts')].join('\n');
     expect(sources).not.toMatch(/overhaul\.(findWork|getHelp|asks)|commonsHome\.(postRequest|postJob|reach)|commons\.want(Reach|Post|sTitle|sExplainer|Caps)|commonsOffers\.(take|postButton|sectionTitle)/);
+  });
+});
+
+describe('a For hire card leads to the worker\'s track record', () => {
+  const PROFILE = read('CommonsProfile.tsx');
+  it('the whole card opens the worker\'s profile, as the name on it does', () => {
+    expect(OFFER_CARD).toContain("onOpen={() => navigation.navigate('CommonsProfile', { walletId: offer.poster_wallet_id })}");
+    expect(WORK_CARD).toContain("onPress={() => navigation.navigate('CommonsProfile', { walletId })}");
+  });
+  it('RED: the profile always shows the track record, with or without receipts', () => {
+    expect(PROFILE).toContain('<MarketTrackRecordSection record={profile.market_track_record} />');
+    const section = PROFILE.slice(PROFILE.indexOf('function MarketTrackRecordSection'), PROFILE.indexOf("t('modelReceipt.trackLede'"));
+    expect(section).toContain("t('modelReceipt.trackEmpty')");
+    expect(section).not.toContain('return null');
+    expect(en.modelReceipt).toMatchObject({ trackEmpty: expect.stringMatching(/^No delivered hires yet\./) });
+  });
+});
+
+describe('Message without a pass speaks the board\'s words', () => {
+  const MESSAGE = read('useWantMessage.tsx');
+  it('the price is on the Send button with the board\'s line under it, opened for posting and messaging', () => {
+    expect(MESSAGE).toContain("t('work.sendPriced', { pvt: passPrice })");
+    expect(MESSAGE).toContain("{passPrice !== null ? <Text style={styles.covers}>{t('work.postCovers')}</Text> : null}");
+    expect(MESSAGE).toContain("await openApprovedSpeechWindow(wallet, 'provian:commons', passPrice, biometricAction);");
+    // no detour to the burn screen
+    expect(MESSAGE).not.toContain('offerSpeechWindow');
+    expect(MESSAGE).not.toContain('HumanPresentment');
+  });
+  it('RED: none of the sheet\'s words say "talking pass" or "burn", in any language', () => {
+    const keys = ['send', 'sendPriced', 'postCovers', 'priceMoved', 'messageHint', 'messagePlaceholder'];
+    const used = [...MESSAGE.matchAll(/t\('work\.(\w+)'/g)].map((m) => m[1]);
+    expect(new Set(used)).toEqual(new Set(keys));
+    const dir = resolve(__dirname, '../../i18n/locales');
+    const locales = readdirSync(dir).filter((f) => f.endsWith('.json'));
+    expect(locales).toHaveLength(12);
+    const banned = /talking pass|burn|queima|brûl|quema|bakar|choma|sunog|đốt|焼|소각|燃|销毁|जला/i;
+    for (const f of locales) {
+      const work = JSON.parse(readFileSync(resolve(dir, f), 'utf8')).work as Record<string, string>;
+      for (const k of keys) expect({ f, k, hit: banned.test(work[k] ?? '') }).toEqual({ f, k, hit: false });
+    }
+    // the detector catches the old wording
+    expect(banned.test(String((en.commons as Tree).speechWindowBody))).toBe(true);
   });
 });

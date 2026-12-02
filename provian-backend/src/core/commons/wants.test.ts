@@ -19,6 +19,8 @@ import { TEST_WINDOW } from './__test-helpers__/speech';
 import {
   postWant as postWantRaw,
   browseWants,
+  listMyWants,
+  storedStatusFor,
   getWant,
   matchWant,
   fulfillWant,
@@ -269,6 +271,129 @@ describe('browseWants', () => {
     expect(page.items[0].status).toBe('expired');
     // stored doc unchanged (projection only)
     expect((coll(store, COMMONS_WANTS_COLLECTION).get('want_x') as unknown as WantDocument).status).toBe('open');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A status filter is applied in the query; a caller's own wants
+// ---------------------------------------------------------------------------
+
+describe('wants by status, and my wants', () => {
+  const NOW = Date.now();
+  /** One want, `age` ms old. Newer wants sort first. */
+  function seed(store: Store, id: string, age: number, over: Row = {}): void {
+    coll(store, COMMONS_WANTS_COLLECTION).set(id, {
+      want_id: id, poster_wallet_id: 'wallet_h1', poster_type: 'human', outcome: id, capabilities: ['a'],
+      budget_max_pvt: null, budget_max_usdc: null, preferred_chains: [], expiry: null, status: 'open',
+      matched_fulfiller_wallet_id: null, linked_job_id: null, created_at: NOW - age, updated_at: NOW - age, pe_id: `pe_${id}`,
+      ...over,
+    });
+  }
+  /** Every want a caller reaches by following the cursor, and how many pages it took. */
+  async function all(read: (cursor?: string) => ReturnType<typeof browseWants>): Promise<{ ids: string[]; pages: number }> {
+    const ids: string[] = [];
+    let cursor: string | undefined;
+    let pages = 0;
+    do {
+      const page = await read(cursor);
+      pages += 1;
+      ids.push(...page.items.map((w) => w.want_id));
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor && pages < 50);
+    return { ids, pages };
+  }
+
+  /** The list this replaced: page every want, newest first, then drop the ones not open. */
+  async function pageThenFilter(deps: ReturnType<typeof makeDeps>, limit: number, pages: number): Promise<string[]> {
+    const ids: string[] = [];
+    let cursor: string | undefined;
+    for (let i = 0; i < pages; i += 1) {
+      const page = await browseWants(deps, { limit, cursor });
+      ids.push(...page.items.filter((w) => w.status === 'open').map((w) => w.want_id));
+      if (!page.nextCursor) break;
+      cursor = page.nextCursor;
+    }
+    return ids;
+  }
+
+  it('RED: an open want behind more closed wants than the caller pages through is still found', async () => {
+    const store: Store = new Map();
+    // 12 cancelled wants, all newer than the one open want.
+    for (let i = 0; i < 12; i += 1) seed(store, `closed_${String(i).padStart(2, '0')}`, 1000 + i, { status: 'cancelled' });
+    seed(store, 'open_old', 50_000);
+    const deps = makeDeps(store);
+
+    const first = await browseWants(deps, { status: 'open', limit: 5 });
+    expect(first.items.map((w) => w.want_id)).toEqual(['open_old']);
+    expect(first.nextCursor).toBeNull();
+
+    // the control: the old way, reading two pages of five, never reaches it
+    expect(await pageThenFilter(deps, 5, 2)).toEqual([]);
+  });
+
+  it('a page of open wants is a page of open wants: following the cursor reaches all of them, once each', async () => {
+    const store: Store = new Map();
+    for (let i = 0; i < 9; i += 1) {
+      seed(store, `open_${i}`, 100 + i * 10);
+      seed(store, `gone_${i}`, 105 + i * 10, { status: i % 2 ? 'fulfilled' : 'cancelled' });
+    }
+    const deps = makeDeps(store);
+    const { ids, pages } = await all((cursor) => browseWants(deps, { status: 'open', limit: 4, cursor }));
+    expect(ids).toEqual(['open_0', 'open_1', 'open_2', 'open_3', 'open_4', 'open_5', 'open_6', 'open_7', 'open_8']);
+    expect(pages).toBe(3);
+    expect((await browseWants(deps, { status: 'open', limit: 4 })).items).toHaveLength(4);
+  });
+
+  it('an open want past its expiry is expired, not open: each status finds its own', async () => {
+    const store: Store = new Map();
+    seed(store, 'live', 100);
+    seed(store, 'lapsed', 200, { expiry: NOW - 1 });
+    seed(store, 'cancelled', 300, { status: 'cancelled' });
+    seed(store, 'fulfilled', 400, { status: 'fulfilled' });
+    const deps = makeDeps(store);
+    const ids = async (status: Parameters<typeof storedStatusFor>[0]) => (await browseWants(deps, { status })).items.map((w) => w.want_id);
+    expect(await ids('open')).toEqual(['live']);
+    expect(await ids('expired')).toEqual(['lapsed']);
+    expect(await ids('cancelled')).toEqual(['cancelled']);
+    expect(await ids('fulfilled')).toEqual(['fulfilled']);
+    expect((await browseWants(deps, {})).items.map((w) => w.want_id)).toEqual(['live', 'lapsed', 'cancelled', 'fulfilled']);
+    expect(storedStatusFor('expired')).toBe('open');
+    expect(storedStatusFor('cancelled')).toBe('cancelled');
+  });
+
+  it('a status filter and a capability filter hold together', async () => {
+    const store: Store = new Map();
+    seed(store, 'open_logo', 100, { capabilities: ['logo'] });
+    seed(store, 'open_code', 200, { capabilities: ['code'] });
+    seed(store, 'closed_logo', 300, { capabilities: ['logo'], status: 'cancelled' });
+    const page = await browseWants(makeDeps(store), { status: 'open', capability: 'Logo' });
+    expect(page.items.map((w) => w.want_id)).toEqual(['open_logo']);
+  });
+
+  it('my wants are the caller\'s own, in every status, newest first', async () => {
+    const store: Store = new Map();
+    seed(store, 'mine_open', 100);
+    seed(store, 'theirs_open', 150, { poster_wallet_id: 'wallet_h2' });
+    seed(store, 'mine_cancelled', 200, { status: 'cancelled' });
+    seed(store, 'mine_lapsed', 300, { expiry: NOW - 1 });
+    seed(store, 'mine_hidden', 400, { public_visibility: 'hidden_prelaunch_test' });
+    const deps = makeDeps(store);
+    expect((await listMyWants(deps, 'wallet_h1')).items.map((w) => w.want_id)).toEqual(['mine_open', 'mine_cancelled', 'mine_lapsed']);
+    expect((await listMyWants(deps, 'wallet_h1', { status: 'open' })).items.map((w) => w.want_id)).toEqual(['mine_open']);
+    expect((await listMyWants(deps, 'wallet_h1', { status: 'expired' })).items.map((w) => w.want_id)).toEqual(['mine_lapsed']);
+  });
+
+  it('RED: my wants never returns another wallet\'s want, and a wallet with none gets an empty page', async () => {
+    const store: Store = new Map();
+    for (let i = 0; i < 7; i += 1) seed(store, `theirs_${i}`, 100 + i, { poster_wallet_id: 'wallet_h2' });
+    seed(store, 'mine', 5000);
+    const deps = makeDeps(store);
+    const mine = await all((cursor) => listMyWants(deps, 'wallet_h1', { limit: 3, cursor }));
+    expect(mine.ids).toEqual(['mine']);
+    const theirs = await all((cursor) => listMyWants(deps, 'wallet_h2', { limit: 3, cursor }));
+    expect(theirs.ids).toHaveLength(7);
+    expect(theirs.ids.every((id) => id.startsWith('theirs_'))).toBe(true);
+    expect((await listMyWants(deps, 'wallet_nobody')).items).toEqual([]);
   });
 });
 

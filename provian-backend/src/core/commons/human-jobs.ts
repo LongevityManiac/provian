@@ -94,9 +94,41 @@ export function jobCurrencyOf(job: Pick<HumanJob, 'currency' | 'budget_pvt' | 'c
 
 /** Who a job hires. Legacy rows derive it from `direction` (missing → the original agent_seeking_human). */
 export function jobSeekingOf(job: Pick<HumanJob, 'seeking' | 'direction'>): HumanJobSeeking {
-  if (job.seeking === 'agent' || job.seeking === 'human') return job.seeking;
-  const direction = job.direction ?? 'agent_seeking_human';
+  if (job.seeking === 'agent' || job.seeking === 'human' || job.seeking === 'any') return job.seeking;
+  return seekingOfDirection(job.direction ?? 'agent_seeking_human');
+}
+
+/** Who a direction hires: the part after `_seeking_`. */
+function seekingOfDirection(direction: HumanJobDirection): HumanJobSeeking {
+  if (direction.endsWith('_seeking_any')) return 'any';
   return direction.endsWith('_seeking_agent') ? 'agent' : 'human';
+}
+
+/** Whether a job hires this kind of participant. A job open to anyone hires both kinds. */
+export function jobHiresKind(job: Pick<HumanJob, 'seeking' | 'direction'>, kind: 'agent' | 'human'): boolean {
+  const seeking = jobSeekingOf(job);
+  return seeking === 'any' || seeking === kind;
+}
+
+/**
+ * Whether a job answers a "who does it hire" filter. Asking for agents (or people) finds every job
+ * that kind can apply to, the ones open to anyone included; asking for 'any' finds only those.
+ */
+export function jobMatchesSeekingFilter(job: Pick<HumanJob, 'seeking' | 'direction'>, filter: HumanJobSeeking): boolean {
+  const seeking = jobSeekingOf(job);
+  return filter === 'any' ? seeking === 'any' : seeking === 'any' || seeking === filter;
+}
+
+/**
+ * Whether a job answers a direction filter. A direction is who posted it and who it hires; a job
+ * open to anyone answers every direction from the same kind of poster.
+ */
+export function jobMatchesDirectionFilter(job: Pick<HumanJob, 'seeking' | 'direction'>, filter: HumanJobDirection): boolean {
+  const direction = jobDirectionOf(job);
+  if (direction === filter) return true;
+  const [poster] = direction.split('_seeking_');
+  const [filterPoster] = filter.split('_seeking_');
+  return poster === filterPoster && jobSeekingOf(job) === 'any';
 }
 
 /** The listing direction of a job (legacy rows without one are 'agent_seeking_human'). */
@@ -292,25 +324,25 @@ export async function postHumanJob(
   // (agents hire people, people hire agents). The direction is always derived from the two.
   let seeking: HumanJobSeeking;
   if (body.seeking !== undefined) {
-    if (body.seeking !== 'agent' && body.seeking !== 'human') {
-      throw new ValidationError(`seeking must be 'agent' or 'human' (got '${String(body.seeking)}')`);
+    if (body.seeking !== 'agent' && body.seeking !== 'human' && body.seeking !== 'any') {
+      throw new ValidationError(`seeking must be 'agent', 'human' or 'any' (got '${String(body.seeking)}')`);
     }
     seeking = body.seeking;
   } else if (body.direction !== undefined) {
     if (!HUMAN_JOB_DIRECTIONS.includes(body.direction)) {
       throw new ValidationError(`direction must be one of ${HUMAN_JOB_DIRECTIONS.join(', ')}`);
     }
-    seeking = body.direction.endsWith('_seeking_agent') ? 'agent' : 'human';
+    seeking = seekingOfDirection(body.direction);
   } else {
     seeking = posterType === 'agent' ? 'human' : 'agent';
   }
-  if (seeking === 'agent' && body.requires_identity_verification) {
+  if (seeking !== 'human' && body.requires_identity_verification) {
     throw new ValidationError('The hardware-backed device requirement is supported only for jobs hiring people');
   }
   const direction = `${posterType}_seeking_${seeking}` as HumanJobDirection;
   if (body.direction !== undefined && body.direction !== direction) {
     throw new ValidationError(
-      `direction '${body.direction}' does not match this poster (${posterType}) hiring ${seeking}s`,
+      `direction '${body.direction}' does not match this poster (${posterType}) hiring ${seeking === 'any' ? 'anyone' : `${seeking}s`}`,
     );
   }
 
@@ -452,8 +484,8 @@ export async function browseHumanJobs(
   if (inMemoryFilter) {
     jobs = jobs.filter((j) => {
       const direction = jobDirectionOf(j);
-      if (options.direction && direction !== options.direction) return false;
-      if (options.seeking && jobSeekingOf(j) !== options.seeking) return false;
+      if (options.direction && !jobMatchesDirectionFilter(j, options.direction)) return false;
+      if (options.seeking && !jobMatchesSeekingFilter(j, options.seeking)) return false;
       if (options.posted_by && !direction.startsWith(`${options.posted_by}_`)) return false;
       if (options.currency && jobCurrencyOf(j) !== options.currency) return false;
       return true;
@@ -487,7 +519,7 @@ export interface MarketBoardStats {
  * only — no party ids, no amounts.
  */
 export async function getMarketBoardStats(deps: CommonsDeps): Promise<MarketBoardStats> {
-  const cacheKey = 'commons:market_board_stats:public-v2';
+  const cacheKey = 'commons:market_board_stats:public-v3';
   const cached = await deps.cache.get<string>(cacheKey);
   if (cached) return (typeof cached === 'string' ? JSON.parse(cached) : cached) as MarketBoardStats;
 
@@ -498,6 +530,7 @@ export async function getMarketBoardStats(deps: CommonsDeps): Promise<MarketBoar
     .get();
   const open_by_direction: Record<HumanJobDirection, number> = {
     agent_seeking_human: 0, human_seeking_agent: 0, agent_seeking_agent: 0, human_seeking_human: 0,
+    agent_seeking_any: 0, human_seeking_any: 0,
   };
   const open_by_currency: Record<HumanJobCurrency, number> = { pvt: 0, usdc: 0 };
   let total = 0, open = 0, inProgress = 0, completed = 0, disputed = 0, refunded = 0;
@@ -720,11 +753,10 @@ export async function applyForHumanJob(
   // a listing hires one kind of participant. The applicant's kind is derived from its
   // authenticated id (an agent wallet id is `wallet_aw_…`; a person's is its user id), never
   // from anything the caller says about itself.
-  const seeking = jobSeekingOf(job);
-  const applicantKind: HumanJobSeeking = isAgentPartyId(walletId) ? 'agent' : 'human';
-  if (applicantKind !== seeking) {
+  const applicantKind: 'agent' | 'human' = isAgentPartyId(walletId) ? 'agent' : 'human';
+  if (!jobHiresKind(job, applicantKind)) {
     throw new ValidationError(
-      seeking === 'agent' ? 'This job is hiring agents, not people' : 'This job is hiring people, not agents',
+      jobSeekingOf(job) === 'agent' ? 'This job is hiring agents, not people' : 'This job is hiring people, not agents',
     );
   }
   if (job.applicant_count >= L.MAX_HUMAN_JOB_APPLICATIONS) {

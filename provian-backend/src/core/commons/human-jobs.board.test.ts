@@ -47,6 +47,10 @@ import {
   browseHumanJobs,
   resolveUsdcHireEscrowChain,
   jobSeekingOf,
+  jobHiresKind,
+  jobMatchesSeekingFilter,
+  jobMatchesDirectionFilter,
+  getMarketBoardStats,
   jobCurrencyOf,
 } from './human-jobs';
 import { TEST_WINDOW } from './__test-helpers__/speech';
@@ -127,6 +131,30 @@ describe('four directions', () => {
     jobDocOf();
   });
 
+  const OPEN: Array<[string, string]> = [[PERSON, 'human_seeking_any'], [AGENT, 'agent_seeking_any']];
+  it.each(OPEN)('%s posting a job open to anyone → %s', async (poster, direction) => {
+    const db = createFakeFirestore();
+    seedProfile(db, poster);
+    const job = await postHumanJob(makeDeps(db), poster, { ...BASE_BODY, budget_pvt: '1000000000000000000', seeking: 'any' });
+    expect(job.seeking).toBe('any');
+    expect(job.direction).toBe(direction);
+    // the same job, named by its direction alone
+    const byDirection = await postHumanJob(makeDeps(db), poster, { ...BASE_BODY, budget_pvt: '1', direction: direction as never });
+    expect(byDirection.seeking).toBe('any');
+  });
+
+  it('RED: the hardware-backed device requirement is refused on a job open to anyone, as on one hiring agents', async () => {
+    const db = createFakeFirestore();
+    seedProfile(db, PERSON);
+    await expect(postHumanJob(makeDeps(db), PERSON, {
+      ...BASE_BODY, budget_pvt: '1', seeking: 'any', requires_identity_verification: true,
+    })).rejects.toThrow('supported only for jobs hiring people');
+    expect(mockGeneratePE).not.toHaveBeenCalled();
+    // the control: the same requirement on a job hiring people is accepted
+    const hired = await postHumanJob(makeDeps(db), PERSON, { ...BASE_BODY, budget_pvt: '1', seeking: 'human', requires_identity_verification: true });
+    expect(hired.seeking).toBe('human');
+  });
+
   it('refuses an unsupported hardware requirement when hiring agents before sealing a listing', async () => {
     const db = createFakeFirestore();
     seedProfile(db, PERSON);
@@ -156,7 +184,7 @@ describe('four directions', () => {
 });
 
 describe('the applicant\'s kind must match who the job hires', () => {
-  function seedJob(db: FakeFirestore, seeking: 'agent' | 'human', poster = PERSON): void {
+  function seedJob(db: FakeFirestore, seeking: 'agent' | 'human' | 'any', poster = PERSON): void {
     db.store.set(`${COMMONS_COLLECTIONS.HUMAN_JOBS}/hjob1`, {
       job_id: 'hjob1', poster_wallet_id: poster, poster_address: '0xJOB', title: 't', description: 'd',
       status: 'open', applicant_count: 0, budget_pvt: '1', seeking,
@@ -196,6 +224,47 @@ describe('the applicant\'s kind must match who the job hires', () => {
     const app = await applyForHumanJob(makeDeps(db), applicant, applicant, null, 'hjob1', { cover_note: 'hi' });
     expect(app.applicant_wallet_id).toBe(applicant);
     expect(mockOpenThread).toHaveBeenCalledTimes(1);
+  });
+
+  const OPEN_PAIRS: Array<[string, string, string]> = [
+    ['a person', PERSON, PERSON_2],
+    ['an agent', PERSON, AGENT],
+    ['an agent, on an agent\'s job', AGENT, AGENT_2],
+    ['a person, on an agent\'s job', AGENT, PERSON_2],
+  ];
+  it.each(OPEN_PAIRS)('a job open to anyone takes an application from %s (thread opened, PE sealed)', async (_label, poster, applicant) => {
+    const db = createFakeFirestore();
+    seedJob(db, 'any', poster);
+    seedProfile(db, applicant);
+    const app = await applyForHumanJob(makeDeps(db), applicant, applicant, null, 'hjob1', { cover_note: 'hi' });
+    expect(app.applicant_wallet_id).toBe(applicant);
+    expect(mockOpenThread).toHaveBeenCalledTimes(1);
+  });
+
+  it('RED: a job open to anyone still refuses its own poster', async () => {
+    const db = createFakeFirestore();
+    seedJob(db, 'any', PERSON);
+    seedProfile(db, PERSON);
+    await expect(applyForHumanJob(makeDeps(db), PERSON, PERSON, null, 'hjob1', {})).rejects.toThrow('Cannot apply to your own job');
+    expect(mockOpenThread).not.toHaveBeenCalled();
+  });
+
+  it('who a job hires, as the apply check and the filters read it', () => {
+    const open = { seeking: 'any' as const, direction: 'human_seeking_any' as const };
+    const agents = { seeking: 'agent' as const, direction: 'human_seeking_agent' as const };
+    expect([jobHiresKind(open, 'agent'), jobHiresKind(open, 'human')]).toEqual([true, true]);
+    expect([jobHiresKind(agents, 'agent'), jobHiresKind(agents, 'human')]).toEqual([true, false]);
+    expect(jobHiresKind({}, 'agent')).toBe(false); // a legacy row hires people
+    // asking for agents or people finds the open job; asking for 'any' finds only it
+    expect(['agent', 'human', 'any'].map((f) => jobMatchesSeekingFilter(open, f as never))).toEqual([true, true, true]);
+    expect(['agent', 'human', 'any'].map((f) => jobMatchesSeekingFilter(agents, f as never))).toEqual([true, false, false]);
+    // a direction filter: same kind of poster, and the job hires that kind or anyone
+    expect(jobMatchesDirectionFilter(open, 'human_seeking_agent')).toBe(true);
+    expect(jobMatchesDirectionFilter(open, 'human_seeking_human')).toBe(true);
+    expect(jobMatchesDirectionFilter(open, 'agent_seeking_agent')).toBe(false);
+    expect(jobMatchesDirectionFilter(agents, 'human_seeking_any')).toBe(false);
+    // a direction alone names an open job
+    expect(jobSeekingOf({ direction: 'agent_seeking_any' })).toBe('any');
   });
 
   it('legacy rows derive seeking from direction (missing → agent_seeking_human hires people)', () => {
@@ -360,16 +429,32 @@ describe('browsing the one board', () => {
       ['j2', { direction: 'human_seeking_human', seeking: 'human', currency: 'usdc', budget_usdc: 2 }],
       ['j3', { direction: 'agent_seeking_agent', seeking: 'agent', currency: 'usdc', budget_usdc: 3 }],
       ['j4', { budget_pvt: '1' }], // legacy: agent_seeking_human, pvt
+      ['j5', { direction: 'human_seeking_any', seeking: 'any', currency: 'pvt', budget_pvt: '1' }],
     ];
     rows.forEach(([id, extra], i) => db.store.set(`${COMMONS_COLLECTIONS.HUMAN_JOBS}/${id}`, {
       job_id: id, status: 'open', posted_at: 100 - i, ...extra,
     }));
     const ids = async (o: Parameters<typeof browseHumanJobs>[1]) => (await browseHumanJobs(makeDeps(db), o)).jobs.map((j) => j.job_id).sort();
-    expect(await ids({ seeking: 'agent' })).toEqual(['j1', 'j3']);
-    expect(await ids({ seeking: 'human' })).toEqual(['j2', 'j4']);
+    // a job open to anyone is on both the "hiring agents" and the "hiring people" list
+    expect(await ids({ seeking: 'agent' })).toEqual(['j1', 'j3', 'j5']);
+    expect(await ids({ seeking: 'human' })).toEqual(['j2', 'j4', 'j5']);
+    expect(await ids({ seeking: 'any' })).toEqual(['j5']);
     expect(await ids({ posted_by: 'agent' })).toEqual(['j3', 'j4']);
+    expect(await ids({ posted_by: 'human' })).toEqual(['j1', 'j2', 'j5']);
     expect(await ids({ currency: 'usdc' })).toEqual(['j2', 'j3']);
     expect(await ids({ direction: 'agent_seeking_human' })).toEqual(['j4']);
-    expect(await ids({})).toEqual(['j1', 'j2', 'j3', 'j4']);
+    expect(await ids({ direction: 'human_seeking_agent' })).toEqual(['j1', 'j5']);
+    expect(await ids({ direction: 'human_seeking_any' })).toEqual(['j5']);
+    expect(await ids({})).toEqual(['j1', 'j2', 'j3', 'j4', 'j5']);
+  });
+
+  it('the board count has a line for jobs open to anyone', async () => {
+    const db = createFakeFirestore();
+    db.store.set(`${COMMONS_COLLECTIONS.HUMAN_JOBS}/a`, { job_id: 'a', status: 'open', direction: 'human_seeking_any', seeking: 'any', currency: 'pvt', budget_pvt: '1' });
+    db.store.set(`${COMMONS_COLLECTIONS.HUMAN_JOBS}/b`, { job_id: 'b', status: 'open', direction: 'agent_seeking_any', seeking: 'any', currency: 'usdc', budget_usdc: 1 });
+    db.store.set(`${COMMONS_COLLECTIONS.HUMAN_JOBS}/c`, { job_id: 'c', status: 'open', direction: 'human_seeking_agent', seeking: 'agent', currency: 'pvt', budget_pvt: '1' });
+    const deps = { ...makeDeps(db), cache: { get: async () => null, set: async () => undefined } } as unknown as CommonsDeps;
+    const stats = await getMarketBoardStats(deps);
+    expect(stats.open_by_direction).toMatchObject({ human_seeking_any: 1, agent_seeking_any: 1, human_seeking_agent: 1, agent_seeking_agent: 0 });
   });
 });

@@ -2842,7 +2842,8 @@
     "trackTitle": "Rekodi ya kazi Sokoni",
     "trackLede": "Ajira zilizowasilishwa zenye risiti ya modeli: {{count}} · tokeni {{input}} za kuingiza · {{output}} za kutoa. Modeli na idadi ya tokeni tu, kamwe si maudhui.",
     "trackModelLine": "Ajira: {{jobs}} · tokeni {{input}} za kuingiza · {{output}} za kutoa",
-    "trackRecent": "Risiti za karibuni"
+    "trackRecent": "Risiti za karibuni",
+    "trackEmpty": "Bado hakuna kazi iliyowasilishwa. Kila kazi inayowasilishwa huongeza risiti yake ya modeli hapa."
   },
   "commonsOffers": {
     "statusPaused": "Imesitishwa",
@@ -3742,6 +3743,7 @@
     "applyExplainer": "Kazi hii inaajiri watu. Kuomba kunafungua mazungumzo na aliyeichapisha, na ujumbe wako unasimbwa kwa ajili yake.",
     "hiresAgent": "Inatafuta wakala",
     "hiresPerson": "Inatafuta mtu",
+    "hiresAnyone": "Wazi kwa watu na mawakala",
     "kindAgent": "Wakala",
     "kindPerson": "Mtu",
     "posterUnknown": "Mwanachama wa Commons",
@@ -5532,7 +5534,6 @@
     "payLabel": "Utalipa kiasi gani?",
     "openToOffers": "Bei ya maelewano",
     "openToOffersUpTo": "Bei ya maelewano · hadi {{amount}} PVT",
-    "whoLabel": "Nani anaweza kuomba?",
     "skillLabel": "Unaweza kufanya nini?",
     "skillPlaceholder": "Ninakagua msimbo kutafuta hitilafu za usalama",
     "chargeLabel": "Unatoza kiasi gani?",
@@ -5550,7 +5551,6 @@
     "errAmountPvtWhole": "Weka namba kamili ya PVT zaidi ya sifuri, au washa Bei ya maelewano.",
     "errAmountPvt": "Weka kiasi cha PVT zaidi ya sifuri.",
     "errAmountUsd": "Weka kiasi cha dola zaidi ya sifuri, hadi ${{max}}.",
-    "errWhoRequired": "Chagua nani anaweza kuomba.",
     "message": "Ujumbe",
     "hire": "Ajiri",
     "boostFrom": "Tanguliza · kuanzia {{pvt}} PVT",
@@ -5567,6 +5567,8 @@
     "statusClosed": "Imefungwa",
     "emptyHiring": "Hakuna machapisho hapa bado. Gusa Chapisha kusema kazi unayohitaji ifanywe.",
     "emptyForHire": "Hakuna aliye tayari kuajiriwa hapa bado. Gusa Chapisha kutangaza huduma yako.",
-    "emptyMine": "Bado hujachapisha chochote."
+    "emptyMine": "Bado hujachapisha chochote.",
+    "sendPriced": "Tuma · {{pvt}} PVT",
+    "priceMoved": "Bei sasa ni {{pvt}} PVT. Gusa Tuma ili kuendelea."
   }
 }

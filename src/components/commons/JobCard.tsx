@@ -18,7 +18,7 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { COLORS, SPACING } from '../../constants/theme';
 import type { HumanJob } from '../../core/commons/CommonsService';
-import { applyEligibility, jobPostedByOf, jobSeekingOf, type ApplyBlockReason, type JobPartyKind } from '../../core/commons/jobBoard';
+import { applyEligibility, jobHiresKind, jobPostedByOf, type ApplyBlockReason, type JobPartyKind } from '../../core/commons/jobBoard';
 import { jobMoney } from '../../core/commons/workBoard';
 import WorkCard, { CardAction, CardNote } from './WorkCard';
 import { getPublicHeader, type PublicHeader } from '../../core/commons/publicHeaders';
@@ -98,7 +98,6 @@ function statusKey(status: string): string | null {
 
 export default function JobCard({ job, boostedRank, viewer, onOpen, onApply, applying, onBoost, boostFloorPvt }: Props) {
   const { t } = useTranslation();
-  const seeking = jobSeekingOf(job);
   const isPoster = !!viewer.walletId && job.poster_wallet_id === viewer.walletId;
   const isParty = isPoster || (!!viewer.walletId && job.accepted_applicant_wallet_id === viewer.walletId);
   const eligibility = applyEligibility(job, viewer);
@@ -114,7 +113,7 @@ export default function JobCard({ job, boostedRank, viewer, onOpen, onApply, app
       status={status ? t(status) : null}
       onOpen={() => onOpen(job)}
     >
-      {(eligibility.canApply || (eligibility.reason === 'not_member' && seeking === 'human' && job.status === 'open')) ? (
+      {(eligibility.canApply || (eligibility.reason === 'not_member' && jobHiresKind(job, 'human') && job.status === 'open')) ? (
         <CardAction label={t('commonsHumanJobs.apply')} sub={t('overhaul.paidWhenDone')} onPress={() => onApply(job)} busy={applying} />
       ) : isPoster && job.status === 'open' && onBoost && boostFloorPvt ? (
         <CardAction quiet icon="flame-outline" label={t('work.boostFrom', { pvt: boostFloorPvt })} onPress={() => onBoost(job)} />

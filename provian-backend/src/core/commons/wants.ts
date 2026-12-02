@@ -539,7 +539,20 @@ export async function featuredWants(deps: AgentBankDeps, nowMs: number = Date.no
   return listFeatured(deps, 'wants', nowMs);
 }
 
-/** Browse open/all wants, newest first, with an optional status/capability filter. */
+/**
+ * The stored status a status filter reads. A want's shown status is projected at read time: an open
+ * want past its expiry reads as `expired` while its document still says `open`. So `expired` is
+ * found among the documents stored as `open`, and every other status is stored as it is shown.
+ */
+export function storedStatusFor(status: WantStatus): WantStatus {
+  return status === 'expired' ? 'open' : status;
+}
+
+/**
+ * Browse wants, newest first, with an optional status/capability filter. A status filter is applied
+ * in the query, so a page holds wants of that status and a caller reaches all of them by following
+ * the cursor; it is not a page of every want with the others dropped afterwards.
+ */
 export async function browseWants(
   deps: AgentBankDeps,
   options: ListWantsOptions = {},
@@ -553,6 +566,9 @@ export async function browseWants(
 
   const { FieldPath } = await import('firebase-admin/firestore');
   let query: FirebaseFirestore.Query = deps.db.collection(COMMONS_WANTS_COLLECTION);
+  if (options.status) {
+    query = query.where('status', '==', storedStatusFor(options.status));
+  }
   if (options.capability) {
     query = query.where('capabilities', 'array-contains', options.capability.trim().toLowerCase());
   }
@@ -560,7 +576,13 @@ export async function browseWants(
   if (cursor !== null) {
     query = query.startAfter(cursor.createdAt, cursor.documentId);
   }
-  const pageSnap = await query.limit(limit + 1).get();
+  return wantPage(await query.limit(limit + 1).get(), limit, options.status, now);
+}
+
+/** One page of want views from a query that asked for `limit + 1` documents. */
+function wantPage(
+  pageSnap: FirebaseFirestore.QuerySnapshot, limit: number, status: WantStatus | undefined, now: number,
+): ListWantsPage {
   const pageDocs = pageSnap.docs.slice(0, limit);
   const hasMore = pageSnap.docs.length > limit;
   const last = pageDocs[pageDocs.length - 1];
@@ -570,8 +592,9 @@ export async function browseWants(
     const doc = row.data() as WantDocument;
     if (isHiddenPrelaunchTest(doc)) continue;
     const view = toView(doc, now);
-    // `status` is a read-time projection (expired), so filter AFTER projecting.
-    if (options.status && view.status !== options.status) continue;
+    // `status` is a read-time projection: an open want past its expiry is `expired`, so the
+    // stored-status query is checked again after projecting.
+    if (status && view.status !== status) continue;
     items.push(view);
   }
 
@@ -581,6 +604,36 @@ export async function browseWants(
       ? encodeCursor((last.data() as WantDocument).created_at, last.id)
       : null,
   };
+}
+
+/**
+ * The caller's own wants, newest first, in any status or the one asked for. The poster is the
+ * authenticated wallet, never a value the caller sends.
+ */
+export async function listMyWants(
+  deps: AgentBankDeps,
+  posterWalletId: string,
+  options: Omit<ListWantsOptions, 'capability'> = {},
+): Promise<ListWantsPage> {
+  const now = Date.now();
+  const limit = Math.min(
+    WANT_LIMITS.maxPageLimit,
+    Math.max(1, options.limit ?? WANT_LIMITS.defaultPageLimit),
+  );
+  const cursor = options.cursor === undefined ? null : decodeCursor(options.cursor);
+
+  const { FieldPath } = await import('firebase-admin/firestore');
+  let query: FirebaseFirestore.Query = deps.db
+    .collection(COMMONS_WANTS_COLLECTION)
+    .where('poster_wallet_id', '==', posterWalletId);
+  if (options.status) {
+    query = query.where('status', '==', storedStatusFor(options.status));
+  }
+  query = query.orderBy('created_at', 'desc').orderBy(FieldPath.documentId(), 'asc');
+  if (cursor !== null) {
+    query = query.startAfter(cursor.createdAt, cursor.documentId);
+  }
+  return wantPage(await query.limit(limit + 1).get(), limit, options.status, now);
 }
 
 export async function getWant(deps: AgentBankDeps, wantId: string): Promise<WantView> {

@@ -13,7 +13,8 @@ import {
   deriveTitle,
   visibleCharacters,
   readOpenWants,
-  OPEN_WANT_PAGES,
+  WANT_PAGE_LIMIT,
+  HIRE_SEEKING,
   FALLBACK_CAPABILITY,
   filterHiring,
   filterOffers,
@@ -47,7 +48,7 @@ function refusal(run: () => unknown): { field: string; key: string } | null {
   }
 }
 
-const HIRE: HireForm = { need: 'Translate my landing page into Spanish', openToOffers: false, amount: '40', currency: 'pvt', who: 'human' };
+const HIRE: HireForm = { need: 'Translate my landing page into Spanish', openToOffers: false, amount: '40', currency: 'pvt' };
 const OFFER: OfferForm = { skill: 'I review pull requests for security bugs', amount: '25', currency: 'pvt' };
 
 describe('deriveTitle', () => {
@@ -196,7 +197,7 @@ describe('buildHirePost — "Hire someone"', () => {
       compensation_type: 'fixed',
       budget_pvt: (40n * ONE_PVT).toString(),
       currency: 'pvt',
-      seeking: 'human',
+      seeking: 'any',
       requires_identity_verification: false,
       requires_pe_history: false,
       deadline_hours: HIRE_DEADLINE_HOURS,
@@ -204,24 +205,31 @@ describe('buildHirePost — "Hire someone"', () => {
   });
 
   it('a dollar amount posts a USDC job', () => {
-    const post = buildHirePost({ ...HIRE, amount: '12.50', currency: 'usdc', who: 'agent' });
+    const post = buildHirePost({ ...HIRE, amount: '12.50', currency: 'usdc' });
     expect(post.kind === 'job' && post.body.budget_usdc).toBe(12.5);
     expect(post.kind === 'job' && post.body.currency).toBe('usdc');
     expect(post.kind === 'job' && post.body.budget_pvt).toBeUndefined();
-    expect(post.kind === 'job' && post.body.seeking).toBe('agent');
+    expect(post.kind === 'job' && post.body.seeking).toBe('any');
   });
 
   it('open to offers posts a want with derived capabilities and no budget', () => {
-    const post = buildHirePost({ ...HIRE, openToOffers: true, amount: 'ignored', who: undefined });
+    const post = buildHirePost({ ...HIRE, openToOffers: true, amount: 'ignored' });
     expect(post).toEqual({
       kind: 'want',
       body: { outcome: 'Translate my landing page into Spanish', capabilities: ['translate', 'landing', 'page', 'spanish'] },
     });
   });
 
-  it('RED: who can apply is never defaulted on a fixed-price post', () => {
-    expect(refusal(() => buildHirePost({ ...HIRE, who: undefined }))).toEqual({ field: 'who', key: 'work.errWhoRequired' });
-    expect(refusal(() => buildHirePost(HIRE))).toBeNull();
+  it('RED: a fixed-price post is open to people and agents alike, and the form asks nobody who', () => {
+    expect(HIRE_SEEKING).toBe('any');
+    for (const currency of ['pvt', 'usdc'] as const) {
+      const post = buildHirePost({ ...HIRE, currency });
+      expect(post.kind === 'job' && post.body.seeking).toBe('any');
+      // the relay derives the direction from the poster and `seeking`; the phone never sends one
+      expect(post.kind === 'job' && post.body.direction).toBeUndefined();
+    }
+    // nothing about who can apply is left to choose: the form has no such line
+    expect(Object.keys(HIRE).sort()).toEqual(['amount', 'currency', 'need', 'openToOffers']);
   });
 
   it('RED: refuses an empty need, an over-long need, and a bad amount', () => {
@@ -356,12 +364,15 @@ describe('the one Hiring list', () => {
   it('Mine is the viewer\'s posts and hires: active first, finished last, each job once', () => {
     const posted = [job({ job_id: 'mine_done', status: 'completed', posted_at: 900 }), job({ job_id: 'mine_open', posted_at: 500 })];
     const assigned = [job({ job_id: 'hired_for', status: 'in_progress', posted_at: 700 }), job({ job_id: 'mine_open', posted_at: 500 })];
-    const openWants = [want({ want_id: 'my_want', poster_wallet_id: 'me', created_at: 600 }), want({ want_id: 'theirs', poster_wallet_id: 'other' })];
-    const mine = myHiring(posted, assigned, openWants, 'me');
+    const myWants = [want({ want_id: 'my_want', poster_wallet_id: 'me', created_at: 600 })];
+    const mine = myHiring(posted, assigned, myWants, 'me');
     expect(ids(mine)).toEqual(['hired_for', 'my_want', 'mine_open', 'mine_done']);
     expect(ids(filterHiring(merged, mine, 'mine'))).toEqual(ids(mine));
-    // RED: no signed-in member means nothing is "mine" (never somebody else's want)
-    expect(myHiring(posted, assigned, openWants, null)).toEqual([]);
+    // RED: no signed-in member means nothing is "mine"
+    expect(myHiring(posted, assigned, myWants, null)).toEqual([]);
+    // RED: a want that is not the viewer's, or is no longer open, never shows under Mine, whatever the read returned
+    const mixed = [...myWants, want({ want_id: 'theirs', poster_wallet_id: 'other' }), want({ want_id: 'my_closed', poster_wallet_id: 'me', status: 'cancelled' })];
+    expect(ids(myHiring([], [], mixed, 'me'))).toEqual(['my_want']);
   });
 });
 
@@ -421,25 +432,25 @@ describe('workPostErrorKey — never a raw relay code', () => {
   it('every key a refusal can map to exists in en.json (parity carries it to all 12 locales)', () => {
     const keys = [
       workPostErrorKey(err('outcome_too_long'), 'want'), workPostErrorKey(err('x', 429), 'job'), workPostErrorKey(err('unknown_code'), 'offer'),
-      ...['work.errNeedRequired', 'work.errSkillRequired', 'work.errTextTooLong', 'work.errAmountPvtWhole', 'work.errAmountPvt', 'work.errAmountUsd', 'work.errWhoRequired'],
+      ...['work.errNeedRequired', 'work.errSkillRequired', 'work.errTextTooLong', 'work.errAmountPvtWhole', 'work.errAmountPvt', 'work.errAmountUsd'],
     ];
-    expect(keys.length).toBe(10);
+    expect(keys.length).toBe(9);
     for (const k of keys) expect(k !== null && exists(k), String(k)).toBe(true);
   });
 });
 
-describe('readOpenWants — the whole open list, not the first page', () => {
-  const want = (id: string): WantView => ({ want_id: id, status: 'open' } as WantView);
+describe('readOpenWants — every open want, to the end of the relay\'s pages', () => {
+  const want = (id: string, status = 'open'): WantView => ({ want_id: id, status } as WantView);
 
-  it('follows the relay\'s cursor and keeps each want once', async () => {
+  it('follows the relay\'s cursor to the end and keeps each want once', async () => {
     const queries: Array<Record<string, string>> = [];
     const pages: Record<string, { wants: WantView[]; next_cursor: string | null }> = {
-      '': { wants: [], next_cursor: 'c1' },                      // a page of only closed wants
-      c1: { wants: [want('a'), want('b')], next_cursor: 'c2' },
-      c2: { wants: [want('b'), want('c')], next_cursor: null },
+      '': { wants: [want('a')], next_cursor: 'c1' },
+      c1: { wants: [want('b'), want('c')], next_cursor: 'c2' },
+      c2: { wants: [want('c'), want('d')], next_cursor: null },
     };
     const wants = await readOpenWants(async (query) => { queries.push(query); return pages[query.cursor ?? '']; });
-    expect(wants.map((w) => w.want_id)).toEqual(['a', 'b', 'c']);
+    expect(wants.map((w) => w.want_id)).toEqual(['a', 'b', 'c', 'd']);
     expect(queries).toEqual([
       { status: 'open', limit: '100' },
       { status: 'open', limit: '100', cursor: 'c1' },
@@ -447,11 +458,29 @@ describe('readOpenWants — the whole open list, not the first page', () => {
     ]);
   });
 
-  it('RED: stops at the page limit, and a failed page fails the read rather than shortening it', async () => {
+  it('RED: reads past five pages (the board no longer stops at the newest 500)', async () => {
     let calls = 0;
-    const endless = async () => { calls += 1; return { wants: [want(`w${calls}`)], next_cursor: 'more' }; };
-    expect((await readOpenWants(endless)).length).toBe(OPEN_WANT_PAGES);
-    expect(calls).toBe(OPEN_WANT_PAGES);
+    const twelvePages = async () => {
+      calls += 1;
+      return { wants: [want(`w${calls}`)], next_cursor: calls < 12 ? `c${calls}` : null };
+    };
+    const wants = await readOpenWants(twelvePages);
+    expect(wants).toHaveLength(12);
+    expect(wants[11].want_id).toBe('w12');
+  });
+
+  it('RED: a want that is not open is never shown as open, whatever the page held', async () => {
+    const wants = await readOpenWants(async () => ({ wants: [want('a'), want('b', 'cancelled'), want('c', 'expired')], next_cursor: null }));
+    expect(wants.map((w) => w.want_id)).toEqual(['a']);
+  });
+
+  it('RED: a list it cannot finish fails; it never returns the part it got', async () => {
+    let calls = 0;
+    const endless = async () => { calls += 1; return { wants: [want(`w${calls}`)], next_cursor: `c${calls}` }; };
+    await expect(readOpenWants(endless)).rejects.toThrow('want_list_too_long');
+    expect(calls).toBe(WANT_PAGE_LIMIT);
+    const stuck = async () => ({ wants: [want('a')], next_cursor: 'same' });
+    await expect(readOpenWants(stuck)).rejects.toThrow('want_cursor_repeated');
     let n = 0;
     const failing = async () => { n += 1; if (n === 2) throw new Error('offline'); return { wants: [want('a')], next_cursor: 'c' }; };
     await expect(readOpenWants(failing)).rejects.toThrow('offline');

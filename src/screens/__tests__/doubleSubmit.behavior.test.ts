@@ -204,6 +204,14 @@ describe('Work board: Message a poster', () => {
             sendFailureOutcome: vi.fn(), keyMissingCopyKeys: vi.fn(), shortAddress: (s: string) => s,
             RelayAPIService: { getLinkedAgents: vi.fn(async () => ({ linked_agents: [] })) },
             setBusy: vi.fn(), setTarget: vi.fn(), setText: vi.fn(), setSending: vi.fn(),
+            // the seven days of posting and messaging: no price due until the relay asks for it
+            passPrice: null as number | null,
+            setPassPrice: vi.fn(), setPassNote: vi.fn(),
+            useWalletStore: { getState: () => ({ address: '0xme' }) },
+            openApprovedSpeechWindow: vi.fn(async () => undefined),
+            currentSpeechWindowPrice: vi.fn(async () => 15),
+            PRESENTATION_FLOOR_PVT: 15,
+            speechWindowRequired: (err: unknown) => (err instanceof Error && err.message === 'needs_pass' ? 'wallet_them' : null),
         };
         return { c, approval, openThread, send: screenHandler(screen('Commons/useWantMessage.tsx'), 'send', c) };
     }
@@ -221,6 +229,87 @@ describe('Work board: Message a poster', () => {
         expect(c.inFlight.current).toBe(false);
         await send();
         expect(openThread).toHaveBeenCalledTimes(2);
+    });
+});
+
+describe('Work board: Message when seven days of posting and messaging are needed', () => {
+    function message() {
+        const { approval, scope } = base();
+        const openThread = vi.fn(async () => ({ thread: { thread_id: 'thread_1' } }));
+        const c = {
+            ...scope,
+            inFlight: ref(false), myId: 'me', text: 'hello', sending: null,
+            target: { want_id: 'want_1', poster_wallet_id: 'them', outcome: 'a logo', capabilities: ['logo'] },
+            getMessageKeyPair: vi.fn(async () => ({ pubkeyB64u: 'k1' })),
+            CommonsService: {
+                readMessageKey: vi.fn(async (id: string) => ({ pubkey_b64u: id === 'me' ? 'k1' : 'k2' })),
+                publishMessageKey: vi.fn(async () => undefined),
+                openThread,
+            },
+            signedThreadPlaintext: vi.fn(async (x: string) => x),
+            sealThreadMessage: () => ({ ciphertexts: {}, content_sha256: 'h' }),
+            captureShownOutput: vi.fn(), wantOutputText: () => '',
+            claimPendingDraft: vi.fn(), removePendingDraft: vi.fn(), releasePendingDraft: vi.fn(), savePendingDraft: vi.fn(),
+            sendFailureOutcome: vi.fn(), keyMissingCopyKeys: vi.fn(), shortAddress: (x: string) => x,
+            RelayAPIService: { getLinkedAgents: vi.fn(async () => ({ linked_agents: [] })) },
+            setBusy: vi.fn(), setTarget: vi.fn(), setText: vi.fn(), setSending: vi.fn(),
+            passPrice: null as number | null,
+            setPassPrice: vi.fn(), setPassNote: vi.fn(),
+            useWalletStore: { getState: () => ({ address: '0xme' }) },
+            openApprovedSpeechWindow: vi.fn(async (..._args: unknown[]) => undefined),
+            currentSpeechWindowPrice: vi.fn(async () => 15),
+            PRESENTATION_FLOOR_PVT: 15,
+            speechWindowRequired: (err: unknown) => (err instanceof Error && err.message === 'needs_pass' ? 'wallet_them' : null),
+            // the handler's `instanceof Error` checks read the errors this test throws
+            Error,
+        };
+        return { c, openThread, send: screenHandler(screen('Commons/useWantMessage.tsx'), 'send', c) };
+    }
+
+    it('RED: the relay asking for a pass shows its price on the sheet and charges nothing', async () => {
+        const { c, openThread, send } = message();
+        openThread.mockRejectedValueOnce(new Error('needs_pass'));
+        await send();
+        expect(c.openApprovedSpeechWindow).not.toHaveBeenCalled();
+        expect(c.setPassPrice).toHaveBeenCalledWith(15);
+        expect(c.setPassNote).toHaveBeenCalledWith(null);
+        // the sheet stays open with the message; no other screen, no error box
+        expect(c.setTarget).not.toHaveBeenCalledWith(null);
+        expect(c.navigation.navigate).not.toHaveBeenCalled();
+        expect(c.Alert.alert).not.toHaveBeenCalled();
+    });
+
+    it('the next Send opens the seven days at the price shown, for posting and messaging, then sends', async () => {
+        const { c, openThread, send } = message();
+        c.passPrice = 15;
+        await send();
+        expect(c.openApprovedSpeechWindow).toHaveBeenCalledTimes(1);
+        expect(c.openApprovedSpeechWindow.mock.calls[0].slice(0, 3)).toEqual(['0xme', 'provian:commons', 15]);
+        expect(openThread).toHaveBeenCalledTimes(1);
+        expect(c.openApprovedSpeechWindow.mock.invocationCallOrder[0]).toBeLessThan(openThread.mock.invocationCallOrder[0]);
+        expect(c.navigation.navigate).toHaveBeenCalledWith('CommonsThread', { threadId: 'thread_1' });
+    });
+
+    it('RED: a price that moved is shown with the new amount and never charged', async () => {
+        const { c, openThread, send } = message();
+        c.passPrice = 15;
+        c.openApprovedSpeechWindow.mockRejectedValueOnce(new Error('commons_speech_price_changed'));
+        c.currentSpeechWindowPrice.mockResolvedValueOnce(20);
+        await send();
+        expect(openThread).not.toHaveBeenCalled();
+        expect(c.setPassPrice).toHaveBeenCalledWith(20);
+        expect(c.setPassNote).toHaveBeenCalledWith('work.priceMoved');
+        expect(c.Alert.alert).not.toHaveBeenCalled();
+    });
+
+    it('a 428 after the pass was opened is an error, not a second charge', async () => {
+        const { c, openThread, send } = message();
+        c.passPrice = 15;
+        openThread.mockRejectedValueOnce(new Error('needs_pass'));
+        await send();
+        expect(c.openApprovedSpeechWindow).toHaveBeenCalledTimes(1);
+        expect(c.setPassPrice).not.toHaveBeenCalledWith(15);
+        expect(c.Alert.alert).toHaveBeenCalledTimes(1);
     });
 });
 

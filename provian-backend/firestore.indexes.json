@@ -2085,6 +2085,42 @@
       ]
     },
     {
+      "collectionGroup": "commons_wants",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "created_at",
+          "order": "DESCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "commons_wants",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "poster_wallet_id",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "created_at",
+          "order": "DESCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
       "collectionGroup": "pvt9_claim_ledger_v1",
       "queryScope": "COLLECTION",
       "fields": [

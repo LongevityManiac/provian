@@ -3,7 +3,9 @@
  *
  * POST /v1/wants - post a want (Commons speech: needs a live presentation
  * window to provian:commons; the `want_posted` PE MINTS)
- * GET /v1/wants - browse (public at the flip; filter by status/capability)
+ * GET /v1/wants - browse (public at the flip; filter by status/capability; a status filter is
+ * applied in the query, so following the cursor reaches every want of that status)
+ * GET /v1/wants/mine - the caller's own wants (auth; optional status filter)
  * GET /v1/wants/featured - the board's ranked featured slots (burn auction)
  * GET /v1/wants/:want_id - single want
  * GET /v1/wants/:want_id/matches - THE want→fulfiller match (public discovery)
@@ -27,6 +29,7 @@ import { assertSpeechWindow, SPEECH_AUDIENCE, SpeechWindowRequiredError } from '
 import {
   postWant,
   browseWants,
+  listMyWants,
   getWant,
   matchWant,
   fulfillWant,
@@ -153,6 +156,38 @@ export function createWantsRouter(deps: AgentBankDeps): Router {
       const page = await browseWants(deps, {
         status: statusRaw as WantStatus | undefined,
         capability: typeof req.query.capability === 'string' ? req.query.capability : undefined,
+        limit: limitRaw !== undefined && Number.isFinite(limitRaw) ? limitRaw : undefined,
+        cursor: typeof req.query.cursor === 'string' ? req.query.cursor : undefined,
+      });
+      res.json({ wants: page.items, count: page.items.length, next_cursor: page.nextCursor });
+    } catch (error) {
+      if (error instanceof Error && error.message === 'want_cursor_invalid') {
+        res.status(400).json({ error: 'invalid pagination cursor' });
+        return;
+      }
+      handleError(res, error);
+    }
+  });
+
+  // GET /wants/mine — the caller's own wants, any status (or ?status=…). Declared before
+  // /:want_id so "mine" is never read as a want id.
+  router.get('/mine', async (req: Request, res: Response): Promise<void> => {
+    try {
+      const auth = await requireAuth(req, res, deps);
+      if (!auth) return;
+      const walletLimit = await cache.checkRateLimit(`rl:want-mine:wallet:${auth.walletId}`, 60, 60);
+      if (!walletLimit.allowed) {
+        res.status(429).json({ error: 'Rate limit exceeded', retry_after: walletLimit.retryAfter });
+        return;
+      }
+      const statusRaw = typeof req.query.status === 'string' ? req.query.status : undefined;
+      if (statusRaw && !WANT_STATUSES.has(statusRaw as WantStatus)) {
+        res.status(400).json({ error: 'invalid status filter' });
+        return;
+      }
+      const limitRaw = typeof req.query.limit === 'string' ? parseInt(req.query.limit, 10) : undefined;
+      const page = await listMyWants(deps, auth.walletId, {
+        status: statusRaw as WantStatus | undefined,
         limit: limitRaw !== undefined && Number.isFinite(limitRaw) ? limitRaw : undefined,
         cursor: typeof req.query.cursor === 'string' ? req.query.cursor : undefined,
       });

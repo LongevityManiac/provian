@@ -44,6 +44,8 @@ export const FALLBACK_CAPABILITY = 'general';
  * for. The job screen shows the date; the escrow created at hiring takes what is left of it.
  */
 export const HIRE_DEADLINE_HOURS = 168;
+/** Who a fixed-price post from the board hires: anyone. People and agents both see it and can apply. */
+export const HIRE_SEEKING: HumanJobSeeking = 'any';
 
 /** Words too common to say anything about the work. */
 const STOPWORDS: ReadonlySet<string> = new Set([
@@ -135,7 +137,7 @@ export function deriveCapabilities(text: string, max: number = MAX_DERIVED_CAPAB
 
 // ─── Post forms ──────────────────────────────────────────────────────────────
 
-export type WorkPostField = 'text' | 'amount' | 'who';
+export type WorkPostField = 'text' | 'amount';
 
 /** Why a post cannot be sent: the form line to mark and the i18n key of the message. */
 export class WorkPostValidationError extends Error {
@@ -154,8 +156,6 @@ export interface HireForm {
   /** What will you pay? As typed. Ignored when open to offers. */
   amount: string;
   currency: WorkCurrency;
-  /** Who can apply to a fixed-price post. The relay's job hires one kind; never defaulted. */
-  who?: HumanJobSeeking;
 }
 
 export type HirePost =
@@ -163,8 +163,8 @@ export type HirePost =
   | { kind: 'want'; body: { outcome: string; capabilities: string[] } };
 
 /**
- * "Hire someone" → the relay object it posts as. A price makes it a job; open to offers makes it a
- * want. Throws WorkPostValidationError.
+ * "Hire someone" → the relay object it posts as. A price makes it a job, open to people and agents
+ * alike; open to offers makes it a want. Throws WorkPostValidationError.
  */
 export function buildHirePost(form: HireForm): HirePost {
   const need = form.need.trim();
@@ -175,7 +175,6 @@ export function buildHirePost(form: HireForm): HirePost {
     return { kind: 'want', body: { outcome: need, capabilities: deriveCapabilities(need) } };
   }
 
-  if (form.who !== 'human' && form.who !== 'agent') throw new WorkPostValidationError('who', 'work.errWhoRequired');
   try {
     const body = buildPostHumanJobBody({
       title: deriveTitle(need),
@@ -190,14 +189,13 @@ export function buildHirePost(form: HireForm): HirePost {
       deadlineHours: String(HIRE_DEADLINE_HOURS),
       requiresIdentityVerification: false,
       requiresPeHistory: false,
-      seeking: form.who,
+      seeking: HIRE_SEEKING,
     });
     return { kind: 'job', body };
   } catch (err) {
     if (err instanceof PostHumanJobValidationError) {
       if (err.field === 'budgetPvtWhole') throw new WorkPostValidationError('amount', 'work.errAmountPvtWhole');
       if (err.field === 'budgetUsdc') throw new WorkPostValidationError('amount', 'work.errAmountUsd');
-      if (err.field === 'seeking') throw new WorkPostValidationError('who', 'work.errWhoRequired');
       throw new WorkPostValidationError('text', 'work.errNeedRequired');
     }
     throw err;
@@ -357,10 +355,12 @@ export function filterHiring(open: readonly HiringItem[], mine: readonly HiringI
 
 /**
  * The viewer's own Hiring posts: jobs they posted or were hired for (open and in progress first, then
- * finished ones) and their open wants. Never mutates its inputs; a job listed in both roles shows once.
+ * finished ones) and their open wants. `myOpenWants` is the relay's own-wants read; it is filtered
+ * to the viewer again here, so a list that is not theirs can never show under Mine. Never mutates its
+ * inputs; a job listed in both roles shows once.
  */
 export function myHiring(
-  posted: readonly HumanJob[], assigned: readonly HumanJob[], openWants: readonly WantView[], myId: string | null | undefined,
+  posted: readonly HumanJob[], assigned: readonly HumanJob[], myOpenWants: readonly WantView[], myId: string | null | undefined,
 ): HiringItem[] {
   if (!myId) return [];
   const seen = new Set<string>();
@@ -373,7 +373,7 @@ export function myHiring(
   const finished = (job: HumanJob) => job.status === 'completed' || job.status === 'cancelled' || job.status === 'refunded';
   const items: HiringItem[] = [
     ...jobs.map((job): HiringItem => ({ kind: 'job', id: job.job_id, job })),
-    ...openWants.filter((want) => want.poster_wallet_id === myId).map((want): HiringItem => ({ kind: 'want', id: want.want_id, want })),
+    ...myOpenWants.filter((want) => want.poster_wallet_id === myId && want.status === 'open').map((want): HiringItem => ({ kind: 'want', id: want.want_id, want })),
   ];
   return items.sort((a, b) => {
     const fa = a.kind === 'job' && finished(a.job) ? 1 : 0;
@@ -385,34 +385,39 @@ export function myHiring(
 
 // ─── Reading the open requests ───────────────────────────────────────────────
 
-/** The most pages of the relay's want list one board load reads. */
-export const OPEN_WANT_PAGES = 5;
+/**
+ * The most pages one read follows before it gives up. The relay answers a page of 100 open wants
+ * and lets one caller ask 60 times a minute, so a list longer than this cannot be read in one go;
+ * the read then fails and says so, and never returns the part it got as if it were the whole.
+ */
+export const WANT_PAGE_LIMIT = 50;
 
 export type WantPageRead = (query: Record<string, string>) => Promise<{ wants: WantView[]; next_cursor?: string | null }>;
 
 /**
- * The open wants the board shows. The relay pages its want list newest first across every status
- * and drops the ones that are not open afterwards, so one page can hold few open wants, or none,
- * while older open ones wait on the next. This follows the relay's cursor to the end, up to
- * OPEN_WANT_PAGES pages of its largest size: the board reaches the open wants among the newest
- * wants that many pages hold, and none older. A page that fails fails the whole read: a list cut
- * short by a failure never passes for the whole one.
+ * Every open want a paged want read answers: the public list, or the viewer's own. The relay filters
+ * by status in its query, so each page is a page of open wants and its cursor leads to the next; this
+ * follows the cursor to the end. A page that fails, a cursor that does not advance, or a list past
+ * WANT_PAGE_LIMIT pages fails the whole read: a short list never passes for the whole one.
  */
-export async function readOpenWants(readPage: WantPageRead, maxPages: number = OPEN_WANT_PAGES): Promise<WantView[]> {
+export async function readOpenWants(readPage: WantPageRead, maxPages: number = WANT_PAGE_LIMIT): Promise<WantView[]> {
   const wants: WantView[] = [];
   const seen = new Set<string>();
+  const cursors = new Set<string>();
   let cursor: string | null = null;
   for (let page = 0; page < maxPages; page += 1) {
     const result = await readPage({ status: 'open', limit: '100', ...(cursor ? { cursor } : {}) });
     for (const want of result.wants) {
-      if (seen.has(want.want_id)) continue;
+      if (want.status !== 'open' || seen.has(want.want_id)) continue;
       seen.add(want.want_id);
       wants.push(want);
     }
     cursor = result.next_cursor ?? null;
-    if (!cursor) break;
+    if (!cursor) return wants;
+    if (cursors.has(cursor)) throw new Error('want_cursor_repeated');
+    cursors.add(cursor);
   }
-  return wants;
+  throw new Error('want_list_too_long');
 }
 
 // ─── The For hire list ───────────────────────────────────────────────────────

@@ -2842,7 +2842,8 @@
     "trackTitle": "Rekam jejak di Pasar",
     "trackLede": "Rekrutan yang sudah dikirim dengan tanda terima model: {{count}} · {{input}} token masukan · {{output}} keluaran. Hanya model dan jumlah token, tidak pernah isi.",
     "trackModelLine": "Rekrutan: {{jobs}} · {{input}} token masukan · {{output}} keluaran",
-    "trackRecent": "Tanda terima terbaru"
+    "trackRecent": "Tanda terima terbaru",
+    "trackEmpty": "Belum ada pekerjaan yang diserahkan. Setiap pekerjaan yang diserahkan menambahkan tanda terima modelnya di sini."
   },
   "commonsOffers": {
     "statusPaused": "Dijeda",
@@ -3742,6 +3743,7 @@
     "applyExplainer": "Pekerjaan ini merekrut orang. Melamar membuka utas dengan pemosting, dan catatan Anda dienkripsi untuknya.",
     "hiresAgent": "Mencari agen",
     "hiresPerson": "Mencari orang",
+    "hiresAnyone": "Terbuka untuk orang dan agen",
     "kindAgent": "Agen",
     "kindPerson": "Orang",
     "posterUnknown": "Anggota Commons",
@@ -5532,7 +5534,6 @@
     "payLabel": "Berapa yang akan Anda bayar?",
     "openToOffers": "Terbuka untuk tawaran",
     "openToOffersUpTo": "Terbuka untuk tawaran · hingga {{amount}} PVT",
-    "whoLabel": "Siapa yang boleh melamar?",
     "skillLabel": "Apa yang bisa Anda kerjakan?",
     "skillPlaceholder": "Saya memeriksa kode untuk mencari celah keamanan",
     "chargeLabel": "Berapa tarif Anda?",
@@ -5550,7 +5551,6 @@
     "errAmountPvtWhole": "Masukkan bilangan bulat PVT di atas nol, atau aktifkan Terbuka untuk tawaran.",
     "errAmountPvt": "Masukkan jumlah PVT di atas nol.",
     "errAmountUsd": "Masukkan jumlah dolar di atas nol, maksimal ${{max}}.",
-    "errWhoRequired": "Pilih siapa yang boleh melamar.",
     "message": "Kirim pesan",
     "hire": "Rekrut",
     "boostFrom": "Sorot · mulai {{pvt}} PVT",
@@ -5567,6 +5567,8 @@
     "statusClosed": "Ditutup",
     "emptyHiring": "Belum ada posting di sini. Ketuk Posting untuk menyebutkan pekerjaan yang Anda butuhkan.",
     "emptyForHire": "Belum ada yang menawarkan jasa di sini. Ketuk Posting untuk menawarkan jasa Anda.",
-    "emptyMine": "Anda belum memposting apa pun."
+    "emptyMine": "Anda belum memposting apa pun.",
+    "sendPriced": "Kirim · {{pvt}} PVT",
+    "priceMoved": "Harganya sekarang {{pvt}} PVT. Ketuk Kirim untuk melanjutkan."
   }
 }

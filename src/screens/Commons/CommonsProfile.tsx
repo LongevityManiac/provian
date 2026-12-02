@@ -99,7 +99,15 @@ function getInitials(name: string): string {
 function MarketTrackRecordSection({ record }: { record: CommonsProfileType['market_track_record'] }) {
   const { t } = useTranslation();
   const view = trackRecordView(record);
-  if (!view) return null;
+  // The section is always on the profile: a worker with no delivered hire says so.
+  if (!view) {
+    return (
+      <>
+        <Text style={styles.sectionTitle}>{t('modelReceipt.trackTitle')}</Text>
+        <Text style={styles.trackLede}>{t('modelReceipt.trackEmpty')}</Text>
+      </>
+    );
+  }
   return (
     <>
       <Text style={styles.sectionTitle}>{t('modelReceipt.trackTitle')}</Text>

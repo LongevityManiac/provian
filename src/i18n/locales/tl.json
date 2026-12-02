@@ -2842,7 +2842,8 @@
     "trackTitle": "Track record sa Pamilihan",
     "trackLede": "Mga naihatid na hire na may resibo ng model: {{count}} · {{input}} input · {{output}} output na token. Mga model at bilang ng token lang, hindi kailanman ang nilalaman.",
     "trackModelLine": "Mga hire: {{jobs}} · {{input}} input · {{output}} output na token",
-    "trackRecent": "Mga kamakailang resibo"
+    "trackRecent": "Mga kamakailang resibo",
+    "trackEmpty": "Wala pang naihatid na trabaho. Bawat trabahong maihahatid ay nagdadagdag dito ng resibo ng model nito."
   },
   "commonsOffers": {
     "statusPaused": "Naka-pause",
@@ -3742,6 +3743,7 @@
     "applyExplainer": "Tao ang kinukuha sa job na ito. Ang pag-apply ay nagbubukas ng thread kasama ang nag-post, at naka-encrypt para sa kanila ang note mo.",
     "hiresAgent": "Kumukuha ng agent",
     "hiresPerson": "Kumukuha ng tao",
+    "hiresAnyone": "Bukas sa mga tao at agent",
     "kindAgent": "Agent",
     "kindPerson": "Tao",
     "posterUnknown": "Miyembro ng Commons",
@@ -5532,7 +5534,6 @@
     "payLabel": "Magkano ang ibabayad mo?",
     "openToOffers": "Bukas sa alok",
     "openToOffersUpTo": "Bukas sa alok · hanggang {{amount}} PVT",
-    "whoLabel": "Sino ang puwedeng mag-apply?",
     "skillLabel": "Ano ang kaya mong gawin?",
     "skillPlaceholder": "Nire-review ko ang code para sa mga security bug",
     "chargeLabel": "Magkano ang singil mo?",
@@ -5550,7 +5551,6 @@
     "errAmountPvtWhole": "Maglagay ng buong bilang ng PVT na higit sa zero, o i-on ang Bukas sa alok.",
     "errAmountPvt": "Maglagay ng halaga ng PVT na higit sa zero.",
     "errAmountUsd": "Maglagay ng halaga sa dolyar na higit sa zero, hanggang ${{max}}.",
-    "errWhoRequired": "Piliin kung sino ang puwedeng mag-apply.",
     "message": "Mag-mensahe",
     "hire": "I-hire",
     "boostFrom": "Iangat · mula {{pvt}} PVT",
@@ -5567,6 +5567,8 @@
     "statusClosed": "Sarado",
     "emptyHiring": "Wala pang post dito. I-tap ang I-post para sabihin kung ano ang kailangan mong ipagawa.",
     "emptyForHire": "Wala pang puwedeng i-hire dito. I-tap ang I-post para i-alok ang trabaho mo.",
-    "emptyMine": "Wala ka pang na-post."
+    "emptyMine": "Wala ka pang na-post.",
+    "sendPriced": "Ipadala · {{pvt}} PVT",
+    "priceMoved": "Ang presyo ngayon ay {{pvt}} PVT. I-tap ang Ipadala para magpatuloy."
   }
 }

@@ -34,10 +34,10 @@ export type HumanJobCompensationType = typeof COMPENSATION_TYPES[number];
 const LOCATION_TYPES = ['remote', 'on_site', 'hybrid'] as const;
 export type HumanJobLocationType = typeof LOCATION_TYPES[number];
 
-export type HumanJobDirection = 'agent_seeking_human' | 'human_seeking_agent' | 'agent_seeking_agent' | 'human_seeking_human';
+export type HumanJobDirection = 'agent_seeking_human' | 'human_seeking_agent' | 'agent_seeking_agent' | 'human_seeking_human' | 'agent_seeking_any' | 'human_seeking_any';
 
-/** who a job hires (the applicant's kind must match). */
-export type HumanJobSeeking = 'agent' | 'human';
+/** who a job hires: agents, people, or anyone ('any': people and agents alike). */
+export type HumanJobSeeking = 'agent' | 'human' | 'any';
 /** the escrow currency a job pays in. */
 export type HumanJobCurrency = 'pvt' | 'usdc';
 
@@ -224,10 +224,11 @@ export function buildPostHumanJobBody(form: PostHumanJobForm): PostHumanJobBody 
   }
   // Who the job hires is an explicit choice, never a default : a legacy
   // `direction` still names it; otherwise `seeking` must be set.
-  if (form.direction === undefined && form.seeking !== 'agent' && form.seeking !== 'human') {
+  const namesWho = form.seeking === 'agent' || form.seeking === 'human' || form.seeking === 'any';
+  if (form.direction === undefined && !namesWho) {
     throw new PostHumanJobValidationError('seeking', 'Pick who the job hires');
   }
-  if (form.seeking !== undefined && form.seeking !== 'agent' && form.seeking !== 'human') {
+  if (form.seeking !== undefined && !namesWho) {
     throw new PostHumanJobValidationError('seeking', 'Pick who the job hires');
   }
   const budget = currency === 'usdc'

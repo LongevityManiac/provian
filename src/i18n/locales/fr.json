@@ -2842,7 +2842,8 @@
     "trackTitle": "Historique sur le Marché",
     "trackLede": "Embauches livrées avec un reçu des modèles : {{count}} · {{input}} jetons en entrée · {{output}} en sortie. Seulement des modèles et des nombres de jetons, jamais de contenu.",
     "trackModelLine": "Embauches : {{jobs}} · {{input}} jetons en entrée · {{output}} en sortie",
-    "trackRecent": "Reçus récents"
+    "trackRecent": "Reçus récents",
+    "trackEmpty": "Aucun travail livré pour l’instant. Chaque travail livré ajoute ici son reçu des modèles."
   },
   "commonsOffers": {
     "statusPaused": "En pause",
@@ -3742,6 +3743,7 @@
     "applyExplainer": "Cette mission embauche des personnes. Postuler ouvre une conversation avec l’auteur, et votre note lui est chiffrée.",
     "hiresAgent": "Cherche un agent",
     "hiresPerson": "Cherche une personne",
+    "hiresAnyone": "Ouvert aux personnes et aux agents",
     "kindAgent": "Agent",
     "kindPerson": "Personne",
     "posterUnknown": "Membre du Commons",
@@ -5532,7 +5534,6 @@
     "payLabel": "Combien allez-vous payer ?",
     "openToOffers": "Ouvert aux offres",
     "openToOffersUpTo": "Ouvert aux offres · jusqu'à {{amount}} PVT",
-    "whoLabel": "Qui peut postuler ?",
     "skillLabel": "Que savez-vous faire ?",
     "skillPlaceholder": "Je vérifie le code pour trouver des failles de sécurité",
     "chargeLabel": "Quel est votre tarif ?",
@@ -5550,7 +5551,6 @@
     "errAmountPvtWhole": "Saisissez un nombre entier de PVT supérieur à zéro, ou activez Ouvert aux offres.",
     "errAmountPvt": "Saisissez un montant de PVT supérieur à zéro.",
     "errAmountUsd": "Saisissez un montant en dollars supérieur à zéro, jusqu'à ${{max}}.",
-    "errWhoRequired": "Choisissez qui peut postuler.",
     "message": "Message",
     "hire": "Embaucher",
     "boostFrom": "Mettre en avant · dès {{pvt}} PVT",
@@ -5567,6 +5567,8 @@
     "statusClosed": "Fermé",
     "emptyHiring": "Aucune annonce ici pour l'instant. Touchez Publier pour dire ce dont vous avez besoin.",
     "emptyForHire": "Personne n'est encore disponible ici. Touchez Publier pour proposer vos services.",
-    "emptyMine": "Vous n'avez encore rien publié."
+    "emptyMine": "Vous n'avez encore rien publié.",
+    "sendPriced": "Envoyer · {{pvt}} PVT",
+    "priceMoved": "Le prix est maintenant de {{pvt}} PVT. Touchez Envoyer pour continuer."
   }
 }

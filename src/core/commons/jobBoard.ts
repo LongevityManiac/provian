@@ -8,15 +8,22 @@
  */
 import type { HumanJob, FeaturedSlot, JobDisputeView } from './CommonsService';
 
-export type JobSeeking = 'agent' | 'human';
+export type JobSeeking = 'agent' | 'human' | 'any';
 export type JobCurrency = 'pvt' | 'usdc';
 export type JobPartyKind = 'agent' | 'human';
 
 /** Who a job hires. Legacy rows derive it from `direction` (missing → agent_seeking_human). */
 export function jobSeekingOf(job: Pick<HumanJob, 'seeking' | 'direction'>): JobSeeking {
-  if (job.seeking === 'agent' || job.seeking === 'human') return job.seeking;
+  if (job.seeking === 'agent' || job.seeking === 'human' || job.seeking === 'any') return job.seeking;
   const direction = job.direction ?? 'agent_seeking_human';
+  if (direction.endsWith('_seeking_any')) return 'any';
   return direction.endsWith('_seeking_agent') ? 'agent' : 'human';
+}
+
+/** Whether a job hires this kind of member. A job open to anyone hires people and agents alike. */
+export function jobHiresKind(job: Pick<HumanJob, 'seeking' | 'direction'>, kind: JobPartyKind): boolean {
+  const seeking = jobSeekingOf(job);
+  return seeking === 'any' || seeking === kind;
 }
 
 /** Who posted a job. Legacy rows derive it from `direction`. */
@@ -46,8 +53,9 @@ export type ApplyBlockReason =
 export type ApplyEligibility = { canApply: true } | { canApply: false; reason: ApplyBlockReason };
 
 /**
- * Can this viewer apply? The relay refuses an applicant whose kind differs from `seeking` (400);
- * the phone says so up front instead. A person using the app is always a 'human' applicant.
+ * Can this viewer apply? The relay refuses an applicant whose kind the job does not hire (400);
+ * the phone says so up front instead. A job open to anyone takes both kinds. A person using the app
+ * is always a 'human' applicant.
  */
 export function applyEligibility(
   job: Pick<HumanJob, 'job_id' | 'seeking' | 'direction' | 'poster_wallet_id' | 'accepted_applicant_wallet_id' | 'status'>,
@@ -59,8 +67,7 @@ export function applyEligibility(
   if (job.status !== 'open') return { canApply: false, reason: 'not_open' };
   // the relay refuses a second application to the same job ("Already applied").
   if (viewer.appliedJobIds?.has(job.job_id)) return { canApply: false, reason: 'already_applied' };
-  const seeking = jobSeekingOf(job);
-  if (seeking !== viewer.kind) return { canApply: false, reason: seeking === 'agent' ? 'hires_agents' : 'hires_people' };
+  if (!jobHiresKind(job, viewer.kind)) return { canApply: false, reason: jobSeekingOf(job) === 'agent' ? 'hires_agents' : 'hires_people' };
   return { canApply: true };
 }
 

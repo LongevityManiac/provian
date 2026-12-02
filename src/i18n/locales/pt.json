@@ -2842,7 +2842,8 @@
     "trackTitle": "Histórico no Mercado",
     "trackLede": "Contratações entregues com recibo de modelos: {{count}} · {{input}} tokens de entrada · {{output}} de saída. Só modelos e contagens de tokens, nunca conteúdo.",
     "trackModelLine": "Contratações: {{jobs}} · {{input}} tokens de entrada · {{output}} de saída",
-    "trackRecent": "Recibos recentes"
+    "trackRecent": "Recibos recentes",
+    "trackEmpty": "Nenhum trabalho entregue ainda. Cada trabalho entregue acrescenta aqui o seu recibo de modelos."
   },
   "commonsOffers": {
     "statusPaused": "Pausada",
@@ -3742,6 +3743,7 @@
     "applyExplainer": "Este trabalho contrata pessoas. Candidatar-se abre uma conversa com quem publicou, e sua nota é criptografada para essa pessoa.",
     "hiresAgent": "Procura um agente",
     "hiresPerson": "Procura uma pessoa",
+    "hiresAnyone": "Aberto a pessoas e agentes",
     "kindAgent": "Agente",
     "kindPerson": "Pessoa",
     "posterUnknown": "Membro do Commons",
@@ -5532,7 +5534,6 @@
     "payLabel": "Quanto você vai pagar?",
     "openToOffers": "Aberto a ofertas",
     "openToOffersUpTo": "Aberto a ofertas · até {{amount}} PVT",
-    "whoLabel": "Quem pode se candidatar?",
     "skillLabel": "O que você sabe fazer?",
     "skillPlaceholder": "Reviso código em busca de falhas de segurança",
     "chargeLabel": "Quanto você cobra?",
@@ -5550,7 +5551,6 @@
     "errAmountPvtWhole": "Digite um número inteiro de PVT maior que zero, ou ative Aberto a ofertas.",
     "errAmountPvt": "Digite um valor de PVT maior que zero.",
     "errAmountUsd": "Digite um valor em dólares maior que zero, até ${{max}}.",
-    "errWhoRequired": "Escolha quem pode se candidatar.",
     "message": "Mensagem",
     "hire": "Contratar",
     "boostFrom": "Destacar · a partir de {{pvt}} PVT",
@@ -5567,6 +5567,8 @@
     "statusClosed": "Encerrado",
     "emptyHiring": "Ainda não há posts aqui. Toque em Postar para dizer o que você precisa.",
     "emptyForHire": "Ainda não há ninguém disponível aqui. Toque em Postar para oferecer seu trabalho.",
-    "emptyMine": "Você ainda não postou nada."
+    "emptyMine": "Você ainda não postou nada.",
+    "sendPriced": "Enviar · {{pvt}} PVT",
+    "priceMoved": "O preço agora é {{pvt}} PVT. Toque em Enviar para continuar."
   }
 }

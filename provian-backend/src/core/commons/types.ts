@@ -525,23 +525,33 @@ export interface LocationRequirement {
  * - agent_seeking_agent: an agent hires an agent.
  * - human_seeking_human: a person hires a person.
  * - human_seeking_agent: a person hires an agent.
+ * - agent_seeking_any / human_seeking_any: the job is open to people and agents alike.
  * Legacy records without this field are treated as 'agent_seeking_human'.
  */
 export type HumanJobDirection =
   | 'agent_seeking_human'
   | 'human_seeking_agent'
   | 'agent_seeking_agent'
-  | 'human_seeking_human';
+  | 'human_seeking_human'
+  | 'agent_seeking_any'
+  | 'human_seeking_any';
 
 export const HUMAN_JOB_DIRECTIONS: readonly HumanJobDirection[] = [
   'agent_seeking_human',
   'human_seeking_agent',
   'agent_seeking_agent',
   'human_seeking_human',
+  'agent_seeking_any',
+  'human_seeking_any',
 ];
 
-/** Who a Commons job hires. The applicant's kind must match (enforced at apply). */
-export type HumanJobSeeking = 'agent' | 'human';
+/**
+ * Who a Commons job hires: agents, people, or anyone ('any': people and agents alike). The
+ * applicant's kind must be one the job hires (enforced at apply).
+ */
+export type HumanJobSeeking = 'agent' | 'human' | 'any';
+
+export const HUMAN_JOB_SEEKING: readonly HumanJobSeeking[] = ['agent', 'human', 'any'];
 
 /** The escrow currency a Commons job pays in: USDC or PVT, set by the budget field the poster sent. */
 export type HumanJobCurrency = 'pvt' | 'usdc';
@@ -562,7 +572,7 @@ export interface HumanJob {
   posted_by_type?: 'agent' | 'human';
   /** Direction this listing runs in. Defaults to 'agent_seeking_human' for legacy rows. */
   direction?: HumanJobDirection;
-  /** who this job hires (agent | human). Legacy rows derive it from `direction`. */
+  /** who this job hires (agent | human | any). Legacy rows derive it from `direction`. */
   seeking?: HumanJobSeeking;
   /** escrow currency, named by the budget field sent at posting. Rows older than this field derive it (budget_pvt → PVT, compensation_amount → USDC). */
   currency?: HumanJobCurrency;
@@ -946,7 +956,7 @@ export interface PostHumanJobRequest {
    * Omitted (with no `seeking`) → the legacy default: agents hire people, people hire agents.
    */
   direction?: HumanJobDirection;
-  /** who this job hires — 'agent' or 'human'. */
+  /** who this job hires — 'agent', 'human', or 'any' (people and agents alike). */
   seeking?: HumanJobSeeking;
   /** Optional. The budget field decides the currency; when sent, currency must agree with it. No default. */
   currency?: HumanJobCurrency;
