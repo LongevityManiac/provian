@@ -60,7 +60,8 @@ suite('batch occurrence membership — exact actor-wide mint-once', () => {
     for (const i of [0, 500, 27_999, 28_099]) expect(await after.claim(manyActor, hash('turn-' + i))).toBe(false);
     expect(await after.claim(manyActor, hash('turn-28100'))).toBe(true);
     await commit(after);
-  });
+    // 57 transactions over 28,100 claims: about 3 s here, past jest's 5 s default on GitHub's runner.
+  }, 30_000);
   it('carries live claim digests before their original TTL expires, without touching the claim or act rows', async () => {
     const { carryOccurrenceDigests } = await import('./carry-occurrence-digests');
     const event = hash('carry-before-ttl');

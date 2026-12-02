@@ -313,7 +313,7 @@
     "provian-backend/src/core/meter/actor-meter-totals.ts": "0d41657c264f05b9e1917bdf2669b9f67b6411ee4e2ce118ab6a1d94f1571393",
     "provian-backend/src/core/meter/batch-economics.test.ts": "3eb877e3811c7b16bda112e054bf635885a7391aad4059824d8749c7a54f76cb",
     "provian-backend/src/core/meter/batch-economics.ts": "0bac55086fec9739e381aade16bae244cdcf585261ce61ce38834c616165c4d2",
-    "provian-backend/src/core/meter/batch-occurrences.emulator.test.ts": "7e20ca36bb8bbe9b3cc2b9cd1c307b52de65984ac4e04980a4f261df7b7ce4b3",
+    "provian-backend/src/core/meter/batch-occurrences.emulator.test.ts": "8ddc101c77ecd1ed643a681ff4b99289a7b7913b9a809d4e4b4c86a1b00ecbd1",
     "provian-backend/src/core/meter/batch-occurrences.ts": "07871f1f48cf0011514c79b8fbbe40bd61b28bc264b3d34590d5229e0f2896ac",
     "provian-backend/src/core/meter/batch-pricing-counters.test.ts": "dcc22c9e69dbdbd3639226597943b5f10a9acf4f22d68921c91b4e59022a0b15",
     "provian-backend/src/core/meter/batch-pricing-counters.ts": "bdb34d8b1c9e2dc544b75e4c9b38bda9ae493f5c069a078fc698a9230a779e7d",
