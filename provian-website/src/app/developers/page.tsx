@@ -48,7 +48,7 @@ const LANES = [
     witness: 'Lane 2 · the forge',
     title: 'GitHub, GitLab, and Bitbucket webhooks that credit the author',
     body:
-      'Code anywhere and earn, including with hosted coding agents such as Claude Code in the cloud. Connect GitHub, GitLab or Bitbucket. If the commit uses a shared vendor identity, Git Witness credits your mapped human account when the forge authenticates it as the pusher. A commit with a person’s own author identity credits that author alone.',
+      'Code anywhere and earn, including with hosted coding agents such as Claude Code in the cloud. Connect GitHub, GitLab or Bitbucket. If the commit uses a shared vendor identity, Git Witness credits your mapped human account when you pushed it (on Bitbucket, whose API records no pusher, when its push delivery names you). A commit with a person’s own author identity credits that author alone.',
     detail:
       'This is a witness the agent does not control. The forge saw the commit land, which is exactly what makes it worth more than the agent saying so.',
     types: ['service:github_commit', 'service:github_pr_merged', 'service:gitlab_push', 'service:bitbucket_push'],

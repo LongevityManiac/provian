@@ -101,4 +101,21 @@ describe('meter-cost growth check', () => {
     const trending = noisy.map((r, i) => day(r + 30 * i));
     expect(opGrowth(trending, ['ingest', 'phone_mailbox'], window)).toEqual([expect.stringMatching(/^phone_mailbox:pe_mailbox_v1:reads /)]);
   });
+
+  it('opGrowth holds every count outside the mailbox reads to the last-day rule, and only the mailbox reads to the noisy rule', () => {
+    // The same series in two places: one read more on the last day than on any earlier day, no
+    // trend, far under twice the floor.
+    const series = [240, 265, 244, 258, 254, 275, 247, 254, 276];
+    const byDay = series.map((v): Record<string, OpCounts> => ({
+      phone_mailbox: { pe_mailbox_v1: { reads: v } },
+      ingest: { meter_batches_v1: { reads: v } },
+      settle_cycle: { private_retention_state_v1: { reads: 122 } },
+    }));
+    const window = series.map((_, i) => i);
+    // RED: outside the mailbox reads the rise is growth; the mailbox reads' rise is noise.
+    expect(opGrowth(byDay, ['ingest', 'phone_mailbox', 'settle_cycle'], window)).toEqual(['ingest:meter_batches_v1:reads 275->276']);
+    // RED: a step on a quiet count, which a trend test would not call growth.
+    byDay[byDay.length - 1].settle_cycle = { private_retention_state_v1: { reads: 200 } };
+    expect(opGrowth(byDay, ['settle_cycle'], window)).toEqual(['settle_cycle:private_retention_state_v1:reads 122->200']);
+  });
 });
