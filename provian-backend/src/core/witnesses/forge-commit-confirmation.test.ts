@@ -85,6 +85,8 @@ class FakeProvider {
   readonly glContains = new Map<string, Set<string>>();
   /** Heads GitLab can no longer answer about (removed by a force push). */
   readonly glGoneHeads = new Set<string>();
+  /** Heads whose merge-base read GitLab answers with a 404 that is not "no merge base" (access changed). */
+  readonly glHiddenHeads = new Set<string>();
   /** Heads that share no history with any other commit here (an orphan branch). */
   readonly glUnrelatedHeads = new Set<string>();
   /** When GitLab records each commit as made (default the day before the delivery). */
@@ -146,6 +148,7 @@ class FakeProvider {
         const [a, b] = new URL(url).searchParams.getAll('refs[]');
         if (this.glGoneHeads.has(b)) return json(400, { message: '400 Bad request - Unknown ref' });
         if (this.glUnrelatedHeads.has(b)) return json(404, { message: '404 Merge Base Not Found' });
+        if (this.glHiddenHeads.has(b)) return json(404, { message: '404 Project Not Found' });
         const contains = a === b || (this.glContains.get(b)?.has(a) ?? false);
         return json(200, { id: contains ? a : GL_PARENT });
       }
@@ -976,6 +979,10 @@ describe('authorship comes from the provider, never the delivery', () => {
     provider.glUnrelatedHeads.add(ORPHAN);
     provider.glPushEvents = [{ commitTo: ORPHAN, id: 502, username: 'project_bot_1', atMs: early }, personPush];
     expect((await run()).status).toBe('confirmed');
+    // RED: any other 404 (access changed mid-search) is not an answer: it holds.
+    provider.glUnrelatedHeads.delete(ORPHAN);
+    provider.glHiddenHeads.add(ORPHAN);
+    expect(await run()).toEqual({ status: 'unavailable', reason: 'push_ancestry_unreadable' });
   });
 
   it('RED: a search past its head budget holds; a webhook asks about fewer earlier pushes than the resolver', async () => {
