@@ -121,4 +121,47 @@ describe('meter-cost growth check', () => {
     byDay[byDay.length - 1].settle_cycle = { private_retention_state_v1: { reads: 200 } };
     expect(opGrowth(byDay, ['settle_cycle'], window)).toEqual(['settle_cycle:private_retention_state_v1:reads 122->200']);
   });
+
+  it('deletes are counted, and the mailbox deletes keep the last-day rule', () => {
+    expect(isNoisyCount('phone_mailbox', 'deletes')).toBe(false);
+    const byDay = [0, 0, 0, 0, 0, 0, 0, 0, 5].map((d, i): Record<string, OpCounts> => ({
+      anchor: { meter_batches_v1: { deletes: d } },
+      phone_mailbox: { pe_mailbox_v1: { deletes: i === 8 ? 2 : 1 } },
+    }));
+    expect(opGrowth(byDay, ['anchor', 'phone_mailbox'], byDay.map((_, i) => i)).sort())
+      .toEqual(['anchor:meter_batches_v1:deletes 0->5', 'phone_mailbox:pe_mailbox_v1:deletes 1->2']);
+  });
+
+  it('only the window\'s days are compared: earlier fill-up days and days outside the period are left out', () => {
+    // 20 days: a fill-up that peaks at 500 on day 3, then 300 a day; days 11..19 are the window.
+    const reads = Array.from({ length: 20 }, (_, d) => (d < 5 ? [100, 300, 400, 500, 450][d] : 300));
+    reads[19] = 301;
+    const byDay = reads.map((r): Record<string, OpCounts> => ({ ingest: { meter_batches_v1: { reads: r } } }));
+    const window = Array.from({ length: 9 }, (_, i) => 11 + i);
+    // RED: the window's own days show the rise the fill-up's peak would hide.
+    expect(opGrowth(byDay, ['ingest'], window)).toEqual(['ingest:meter_batches_v1:reads 300->301']);
+    // A settlement-day window skips the days between: a higher non-settlement day is not compared.
+    const settle = reads.map((r, d): Record<string, OpCounts> => ({ settle_cycle: { pvt9_settlement_batches_v1: { reads: d % 7 === 5 ? 50 : 900 } } }));
+    expect(opGrowth(settle, ['settle_cycle'], [5, 12, 19])).toEqual([]);
+  });
+
+  it('the thresholds hold at their edges', () => {
+    // Kendall: S = 30 is growth on 9 days, S = 28 is not (both no-ties orderings).
+    expect(kendallS([1, 2, 3, 4, 5, 6, 7, 9, 8])).toBe(34);
+    const s30 = [2, 1, 3, 5, 4, 6, 8, 7, 9];
+    const s28 = [2, 1, 3, 5, 4, 7, 6, 9, 8];
+    expect(kendallS(s30)).toBe(30);
+    expect(kendallS(s28)).toBe(28);
+    // Keep the floor rule out of it: both stay far under twice their floor.
+    const lift = (v: number[]) => v.map((x) => 1000 + x);
+    expect(seriesGrows(lift(s30), true)).toBe(true);
+    expect(seriesGrows(lift(s28), true)).toBe(false);
+    // Floor: exactly twice the floor is not growth; one more is.
+    const flat = [100, 140, 120, 130, 110, 125, 135, 115];
+    expect(seriesGrows([...flat, 200], true)).toBe(false);
+    expect(seriesGrows([...flat, 201], true)).toBe(true);
+    // Last-day rule: the window's maximum on its first day counts.
+    expect(seriesGrows([300, 100, 100, 100, 100, 100, 100, 100, 200], false)).toBe(false);
+    expect(seriesGrows([300, 100, 100, 100, 100, 100, 100, 100, 301], false)).toBe(true);
+  });
 });
