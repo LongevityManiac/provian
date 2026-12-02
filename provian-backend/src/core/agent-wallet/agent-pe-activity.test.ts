@@ -17,6 +17,9 @@ import { createFakeFirestore, type FakeFirestore } from '../pvt/__test-helpers__
 import { ACTOR_STATS_COLLECTION } from '../pvt/actor-stats';
 import { ACTOR_METER_TOTALS_COLLECTION } from '../meter/actor-meter-totals';
 import { seedActKeys } from '../meter/__test-helpers__/seed-act-keys';
+import { METER_ACT_KEYS_COLLECTION } from '../meter/meter-store';
+import { buildActPages, meterActPageId, METER_BATCH_ACTS_COLLECTION } from '../meter/meter-act-pages';
+import type { MeterActKeyDoc } from '../meter/meter-act-key';
 
 const AGENT_ID = 'agent_df7a5158';
 
@@ -218,6 +221,41 @@ describe('fetchAgentPEActivity — beneficiary view', () => {
     expect(res.beneficiary!.peCount).toBe(0);
     expect(res.beneficiary!.projectedPendingPvtAtomic).toBe('0');
     expect(res.beneficiary!.projectedPendingPvt).toBe('0.0');
+  });
+
+  // A single-lane act keeps no act key; its priced row sits on its batch's act page.
+  function moveToActPage(fake: FakeFirestore, peIds: readonly string[]): string[] {
+    const keys = peIds.map((peId) => {
+      const key = fake.store.get(`${METER_ACT_KEYS_COLLECTION}/${peId}`) as unknown as MeterActKeyDoc;
+      fake.store.delete(`${METER_ACT_KEYS_COLLECTION}/${peId}`);
+      return key;
+    });
+    const batchHash = 'd'.repeat(64);
+    return buildActPages({ batchHash, actorId: AGENT_ID, deviceId: 'dev_test', keys }).map((page) => {
+      const path = `${METER_BATCH_ACTS_COLLECTION}/${meterActPageId(batchHash, page.page)}`;
+      fake.store.set(path, page as unknown as Record<string, unknown>);
+      return path;
+    });
+  }
+
+  it('an act on the agent\'s act page counts toward the human\'s share like an act key', async () => {
+    const fake = seeded();
+    moveToActPage(fake, ['b1', 'b3']);
+    const res = await fetchAgentPEActivity(db(fake), AGENT_ID, 10, {
+      beneficiaryUserId: HUMAN_ID,
+      projectionContext: projectionContext(1n, 1n),
+    });
+    expect(res.beneficiary!.projectedPendingPvtAtomic).toBe((16n * UNIT).toString(10)); // b1 (page) + b2 (key)
+  });
+
+  it('RED: with that act page gone the human\'s share drops by the page act', async () => {
+    const fake = seeded();
+    for (const path of moveToActPage(fake, ['b1', 'b3'])) fake.store.delete(path);
+    const res = await fetchAgentPEActivity(db(fake), AGENT_ID, 10, {
+      beneficiaryUserId: HUMAN_ID,
+      projectionContext: projectionContext(1n, 1n),
+    });
+    expect(res.beneficiary!.projectedPendingPvtAtomic).toBe((8n * UNIT).toString(10)); // b2 only
   });
 
   it('omitting opts leaves the payload unchanged (no beneficiary block/field)', async () => {

@@ -200,9 +200,11 @@ export function pricedActView(act: RecentActKey): PricedActView {
 }
 
 /**
- * Every live act key of an identity (contributor: `actor_id`; beneficiary: `beneficiary_id`)
- * with `timestamp > afterMs`, streamed in pages. Bounded by the act keys' 31-day TTL — the read
- * reaches only the live window, never history.
+ * Every live act of an identity (contributor: `actor_id`; beneficiary: `beneficiary_id`) with
+ * `timestamp > afterMs`, streamed in pages: first its act keys, then the single-lane acts kept on
+ * its batches' act pages. Bounded by the 31-day retention of both — the read reaches only the live
+ * window, never history. An act is delivered once: a page act whose id was already delivered as an
+ * act key is skipped.
  */
 export async function streamLiveActKeys(
   db: Firestore,
@@ -213,22 +215,29 @@ export async function streamLiveActKeys(
   onKey: (key: MeterActKeyDoc) => void,
 ): Promise<void> {
   const source = singleScanQuery(actKeyQuery(db, field, id).where('timestamp', '>', afterMs));
+  const delivered = new Set<string>();
   let cursor: QueryDocumentSnapshot | null = null;
   for (;;) {
     let query = source.limit(pageSize);
     if (cursor !== null) query = query.startAfter(cursor.get('timestamp'), cursor.id);
     const snap = await query.get();
-    if (snap.empty) return;
-    for (const doc of snap.docs) onKey(doc.data() as MeterActKeyDoc);
-    if (snap.size < pageSize) return;
+    for (const doc of snap.docs) {
+      const key = doc.data() as MeterActKeyDoc;
+      delivered.add(key.relay_pe_id);
+      onKey(key);
+    }
+    if (snap.size < pageSize) break;
     const next = snap.docs[snap.docs.length - 1];
     if (cursor !== null && next.id === cursor.id) {
       throw new Error(`live_act_keys_cursor_not_advancing at ${next.id}`);
     }
     cursor = next;
   }
-  // : and every live single-lane act on the identity's act pages.
-  await streamLivePageActs(db, field, id, afterMs, pageSize, onKey);
+  await streamLivePageActs(db, field, id, afterMs, pageSize, (key) => {
+    if (delivered.has(key.relay_pe_id)) return;
+    delivered.add(key.relay_pe_id);
+    onKey(key);
+  });
 }
 
 async function streamLivePageActs(

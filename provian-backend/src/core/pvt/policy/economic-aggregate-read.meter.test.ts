@@ -8,7 +8,9 @@
  * RED controls (each permanent and in-suite):
  * - a planted legacy `pe_history` row is NEVER read (the read is unchanged with it present);
  * - an UNMARKED act key (in no total) is never projected, while the same key marked is;
- * - a stored aggregate total that is wrong makes the read ≠ the fold (parity is not vacuous).
+ * - a stored aggregate total that is wrong makes the read ≠ the fold (parity is not vacuous);
+ * - single-lane acts kept on act pages are in the tail: removing the pages makes the read ≠ the
+ *   fold, and an act on both an act key and a page counts once.
  */
 
 import type { Firestore } from 'firebase-admin/firestore';
@@ -16,6 +18,8 @@ import type { PEHistoryDocument } from '../../../pe-history';
 import { createFakeFirestore, type FakeFirestore } from '../__test-helpers__/fake-firestore';
 import { seedActKeys, seedMeteredRows } from '../../meter/__test-helpers__/seed-act-keys';
 import { METER_ACT_KEYS_COLLECTION } from '../../meter/meter-store';
+import { buildActPages, meterActPageId, METER_BATCH_ACTS_COLLECTION } from '../../meter/meter-act-pages';
+import type { MeterActKeyDoc } from '../../meter/meter-act-key';
 import { WEEK_MS } from '../week-start';
 import {
   computeRecordSnapshot,
@@ -137,6 +141,30 @@ function liveRows(): PEHistoryDocument[] {
   ];
 }
 
+/**
+ * Keep these acts as the single-lane cut keeps them: on their batch's act page (one per actor),
+ * with no act key. `keepKeys` leaves the act keys in place too (an act present in both homes).
+ */
+function moveToActPages(fake: FakeFirestore, peIds: readonly string[], keepKeys = false): string[] {
+  const byActor = new Map<string, MeterActKeyDoc[]>();
+  for (const peId of peIds) {
+    const key = fake.store.get(`${METER_ACT_KEYS_COLLECTION}/${peId}`) as unknown as MeterActKeyDoc;
+    if (!key) throw new Error(`no act key ${peId}`);
+    if (!keepKeys) fake.store.delete(`${METER_ACT_KEYS_COLLECTION}/${peId}`);
+    byActor.set(key.actor_id, [...(byActor.get(key.actor_id) ?? []), key]);
+  }
+  const written: string[] = [];
+  for (const [actorId, keys] of byActor) {
+    const batchHash = actorId.padEnd(64, 'c').slice(0, 64);
+    for (const page of buildActPages({ batchHash, actorId, deviceId: 'dev_test', keys })) {
+      const path = `${METER_BATCH_ACTS_COLLECTION}/${meterActPageId(batchHash, page.page)}`;
+      fake.store.set(path, page as unknown as Record<string, unknown>);
+      written.push(path);
+    }
+  }
+  return written;
+}
+
 describe('readEconomicAccrualProjection on the meter — parity with the pure fold', () => {
   it('stored totals + the live act-key tail equal the reference fold, field by field', async () => {
     const fake = createFakeFirestore();
@@ -151,6 +179,42 @@ describe('readEconomicAccrualProjection on the meter — parity with the pure fo
     expect(BigInt(read.totalCurrentSettlementProjectionAtomic!)).toBeGreaterThan(0n);
     expect(trace.tailActKeys).toBe(5); // 4 contributor keys + 1 beneficiary key, paged one by one
     expect(pick(read)).toEqual(pick(fold));
+  });
+
+  it('single-lane acts on act pages are in the live tail, as contributor and as beneficiary', async () => {
+    const fake = createFakeFirestore();
+    const rows = await seedMeteredRows(fake, liveRows(), NOW);
+    const pages = moveToActPages(fake, ['live-1', 'live-ben']);
+    expect(pages).toHaveLength(2); // user-1's page, and agent-7's page naming user-1 as beneficiary
+    const trace = emptyAggregateReadTrace();
+    const read = await readEconomicAccrualProjection(db(fake), 'user-1', {
+      nowMs: NOW, settlementProjection: context(), tailPageSize: 1,
+    }, trace);
+    expect(trace.tailActKeys).toBe(5); // 3 act keys + 2 page acts
+    expect(pick(read)).toEqual(pick(referenceFold(rows, 'user-1', context())));
+  });
+
+  it('RED: with the act pages gone the same read misses those acts (the page acts carry value)', async () => {
+    const fake = createFakeFirestore();
+    const rows = await seedMeteredRows(fake, liveRows(), NOW);
+    for (const path of moveToActPages(fake, ['live-1', 'live-ben'])) fake.store.delete(path);
+    const trace = emptyAggregateReadTrace();
+    const read = await readEconomicAccrualProjection(db(fake), 'user-1', { nowMs: NOW, settlementProjection: context() }, trace);
+    const fold = referenceFold(rows, 'user-1', context());
+    expect(trace.tailActKeys).toBe(3);
+    expect(BigInt(read.totalCurrentSettlementProjectionAtomic!)).toBeLessThan(BigInt(fold.totalCurrentSettlementProjectionAtomic!));
+  });
+
+  it('an act on both an act key and an act page is projected once', async () => {
+    const fake = createFakeFirestore();
+    const rows = await seedMeteredRows(fake, liveRows(), NOW);
+    moveToActPages(fake, ['live-1', 'live-ben'], true);
+    const trace = emptyAggregateReadTrace();
+    const read = await readEconomicAccrualProjection(db(fake), 'user-1', {
+      nowMs: NOW, settlementProjection: context(), tailPageSize: 1,
+    }, trace);
+    expect(trace.tailActKeys).toBe(5);
+    expect(pick(read)).toEqual(pick(referenceFold(rows, 'user-1', context())));
   });
 
   it('a row whose act key expired still counts in the frozen sums; the tail covers only live keys', async () => {

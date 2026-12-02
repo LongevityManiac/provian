@@ -4,6 +4,7 @@ import { privateFirestore, rawPrivateFirestore, decodePrivateRecord, privateStor
 import { buildMeterKeyPages, meterKeyPointer, METER_KEY_PAGES } from './meter-key-pages';
 import type { MeterActKeyDoc } from './meter-act-key';
 import { streamLiveActKeys } from './owner-reads';
+import { buildActPages, meterActPageId, METER_BATCH_ACTS_COLLECTION } from './meter-act-pages';
 jest.setTimeout(60_000);
 const suite = process.env.FIRESTORE_EMULATOR_HOST ? describe : describe.skip;
 suite('packed key pages preserve exact logical keys with atomic independent mutations', () => {
@@ -146,6 +147,25 @@ suite('packed key pages preserve exact logical keys with atomic independent muta
     await expect(db.collection('meter_act_keys_v1').doc(early.keys[0].relay_pe_id).get()).rejects.toThrow('meter_key_page_missing');
     await expect(db.collection('meter_act_keys_v1').where('actor_id', '==', owner).get()).rejects.toThrow('meter_key_page_missing');
     await expect(streamLiveActKeys(db, 'actor_id', owner, 0, 500, () => undefined)).rejects.toThrow('meter_key_page_missing');
+  });
+  it('the wallet tail reads single-lane acts on act pages through the private store, paged, by actor and by beneficiary', async () => {
+    const owner = 'page-owner-' + randomUUID(), human = 'page-human-' + randomUUID();
+    const keyed = await seedOwned('page-keyed', owner, null);
+    const paged: string[] = [];
+    for (let b = 0; b < 3; b += 1) { // three batches → three act pages; pageSize 1 walks them one by one
+      const batch = hash('page-batch-' + owner + b);
+      const acts = ['x', 'y'].map(s => ({ ...key('page-' + owner + b + s, batch), actor_id: owner, timestamp: 1_800_000_000_100 + b * 10 + s.charCodeAt(0), beneficiary_id: s === 'y' ? human : null }));
+      for (const page of buildActPages({ batchHash: batch, actorId: owner, deviceId: 'device', keys: acts })) await db.collection(METER_BATCH_ACTS_COLLECTION).doc(meterActPageId(batch, page.page)).set(page);
+      paged.push(...acts.map(a => a.relay_pe_id));
+    }
+    const seen: string[] = []; await streamLiveActKeys(db, 'actor_id', owner, 0, 1, k => { seen.push(k.relay_pe_id); });
+    expect(seen.sort()).toEqual([...keyed.keys.map(k => k.relay_pe_id), ...paged].sort());
+    const asBeneficiary: string[] = []; await streamLiveActKeys(db, 'beneficiary_id', human, 0, 1, k => { asBeneficiary.push(k.relay_pe_id); });
+    expect(asBeneficiary).toHaveLength(3); // the 'y' act of each batch, and nothing else on those pages
+    // A watermark inside batch 1's page (between its x and y acts): the page passes the page-level
+    // max_ts filter, and its x act — already in the frozen sums — must still be left out.
+    const after: string[] = []; await streamLiveActKeys(db, 'actor_id', owner, 1_800_000_000_100 + 10 + 'x'.charCodeAt(0), 1, k => { after.push(k.relay_pe_id); });
+    expect(after.sort()).toEqual([paged[3], paged[4], paged[5]].sort()); // batch 1's y, batch 2's x and y
   });
   it('converter-generated transforms and native references retain their original Firestore semantics', async () => {
     const ref = db.collection('meter_act_keys_v1').doc('plain-transform'); await ref.set({ count: 10 });

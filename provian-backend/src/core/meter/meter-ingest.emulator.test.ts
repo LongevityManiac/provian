@@ -45,6 +45,14 @@ jest.mock('../../cache', () => ({
   },
   CacheUnavailableError: class CacheUnavailableError extends Error {},
 }));
+// The relay discovers the live contract set through the protocol pointer on Base. This suite has
+// no chain, so it reads the pinned protocol fixture, as the unit suites do. Without it the
+// escrow-contract lookup in receive authorship cannot resolve, and every receive reads as
+// unresolvable (held) before its counterparty-pair evidence is ever consulted.
+jest.mock('../protocol/runtime', () => ({
+  ...jest.requireActual<typeof import('../protocol/runtime')>('../protocol/runtime'),
+  currentProtocolDeployment: jest.fn(async () => require('../../__test-helpers__/protocol-fixture').protocolDeploymentFixture),
+}));
 jest.mock('../foundation-membership/client', () => ({
   loadFoundationMembershipConfig: () => ({ enabled: false }), queueInitialMembershipGrants: async () => {},
 }));
@@ -1021,7 +1029,8 @@ suite('PE meter ingest (Firestore emulator)', () => {
     const counterparty = `0x${createHash('sha256').update(`cp${RUN}`).digest('hex').slice(0, 40)}`;
     const stranger = `0x${createHash('sha256').update(`st${RUN}`).digest('hex').slice(0, 40)}`;
     const before = await resolveReceiveAuthorship(m.db, { economicActorId: AGENT_ID, walletAddress: AGENT_ADDRESS, counterpartyAddress: counterparty });
-    expect(before.authored).toBe(false);
+    // Resolved, not merely unauthored: an unreadable registry is `unresolvable` and also not authored.
+    expect(before).toMatchObject({ authored: false, unresolvable: false });
 
     const { generatePE } = await import('../agent-bank/pe-utils');
     const sent = await generatePE(await relayDeps(), {
@@ -1037,7 +1046,7 @@ suite('PE meter ingest (Firestore emulator)', () => {
     expect(after.authored).toBe(true);
     // RED: a counterparty this actor never paid is still unsolicited.
     const strangerVerdict = await resolveReceiveAuthorship(m.db, { economicActorId: AGENT_ID, walletAddress: AGENT_ADDRESS, counterpartyAddress: stranger });
-    expect(strangerVerdict.authored).toBe(false);
+    expect(strangerVerdict).toMatchObject({ authored: false, unresolvable: false });
   });
 
   it('relay-authored financial acts fold into the actor’s running totals; an unsolicited receive does not ', async () => {
