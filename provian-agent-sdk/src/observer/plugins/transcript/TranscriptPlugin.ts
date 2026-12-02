@@ -2,7 +2,7 @@
  * One tool-calling model response, from the program's own described store.
  *
  * Written live, or never minted. A response mints only when each of its tool-call records was written
- * live by the described program, running on this machine when the record was read:
+ * live by the described program, running on this machine when the record was written:
  * - the record's own time (the description's timestamp, or the row's creation time) is not after the
  *   moment it was read;
  * - a source first seen after the program was described (not in its setup baseline) counts its records
@@ -14,7 +14,11 @@
  *   writing it;
  * - a record the lane had already read never counts again, whatever its time, when its source is
  *   rewritten and read again;
- * - a process of the program (its described process names) is running, other than this daemon.
+ * - a process of the program (its described process names), other than this daemon, was running when
+ *   each call was written: the lane reads the process table every pass and keeps when it saw each
+ *   described program running (`ProgramSightings`). A call written while the daemon was not observing
+ *   has no sighting and never mints; a response the sightings cannot decide yet (the table not read since,
+ *   or unreadable) waits and is decided on a later pass, never refused for that.
  * A response that fails any of these is read and closed, logged at debug with its reason, counted, and
  * never minted.
  */
@@ -38,10 +42,14 @@ import { turnLineageMarkers } from '../../turn-lineage';
 import type { SessionLaneClaim } from '../../agent-lane-wiring';
 import { AGENT_LANE_UNREADABLE_GRACE_MS } from '../../agent-lane-claim';
 import { processIsProgram } from '../../program-witness';
-import { defaultProcessLister, programRunning, fileBirthMs, LIVE_CLOCK_SKEW_MS, LIVE_WRITE_LAG_MS, type LivenessRefusal, type ProcessLister, type RunningProcess } from '../../running-programs';
+import { defaultProcessLister, runningNames, fileBirthMs, ProgramSightings, sightingsVerdict, LIVE_CLOCK_SKEW_MS, LIVE_WRITE_LAG_MS, type LivenessRefusal, type ProcessLister, type SightingsState } from '../../running-programs';
 interface Response { program?:string; key:string; start:number; end:number; calls:string[]; names:string[]; model?:string|null; input?:number|null; output?:number|null; provider?:string|null; responseId?:string|null; files?:string[]; cwd?:string|null; origins:NonNullable<PluginPE['input_origins']>; invocations:Record<string,LinkSpendInvocation>; fingerprints:string[];output_digests?:NonNullable<PluginPE['output_digests']>;
  /** Why a record of this response was not written live (absent: every one was). */
- refusal?:LivenessRefusal }
+ refusal?:LivenessRefusal;
+ /** Its tool-call records' own times: each must fall where a process of the program was seen running. */
+ times?:number[];
+ /** Complete, but the sightings cannot decide it yet (the process table has not been read since, or could not be). */
+ waiting?:boolean }
 interface SourceState { cursor:number; checkpoint?:string; replay?:boolean; response?:string;origins?:NonNullable<PluginPE['input_origins']>;
  /** The furthest record this lane has read (an offset or a row); a record at or before it never counts again. */
  readTo?:number;
@@ -53,9 +61,13 @@ interface SourceState { cursor:number; checkpoint?:string; replay?:boolean; resp
  firstSight?:{floorMs:number;reason:LivenessRefusal} }
 interface State { sources:Record<string,SourceState>; pending:Record<string,PluginPE>; responses:Record<string,Response>; closed:Record<string,boolean>; copies:Record<string,boolean>; serial:number; lastReadMs:number;
  /** When the lane's latest pass began: a source first seen in a later pass was created after it. */
- lastPassStartMs?:number }
+ lastPassStartMs?:number;
+ /** When the lane saw each described program running (see `ProgramSightings`). */
+ sightings?:SightingsState;
+ /** Link spends witnessed in a result whose program sightings cannot decide them yet. */
+ heldSpends?:Record<string,{pe:PluginPE;program:string;times:number[]}> }
 /** How the records of one read of one source are judged live. */
-interface LiveWindow { readTo:number; floor:number; belowFloor:LivenessRefusal; upper:number; fixed:LivenessRefusal|null; program:ProgramWitness }
+interface LiveWindow { readTo:number; floor:number; belowFloor:LivenessRefusal; upper:number; fixed:LivenessRefusal|null }
 /** File times as the liveness rule reads them (a birth time of 0: none). */
 export interface FileTimes { birthMs:number; mtimeMs:number }
 export const TRANSCRIPT_RESCAN_INTERVAL_MS=5000;
@@ -94,17 +106,19 @@ export class TranscriptPlugin implements ObserverPlugin {
  private polling:Promise<void>|null=null;
  private readonly listProcesses:ProcessLister;
  private readonly fileTimes:(stamp:FileStamp)=>FileTimes;
- /** The process table, read at most once per pass (undefined: not read yet this pass). */
- private procs:readonly RunningProcess[]|null|undefined;
+ /** When the lane saw each described program running; recorded once per pass. */
+ private readonly sightings:ProgramSightings;
+ private tableUnreadable=0;
  private refused:Partial<Record<LivenessRefusal,number>>={};
  /** When the lane claim was first found unreadable in the current stretch (null: readable). */
  private unreadableSince:number|null=null;
  private scan:TranscriptScan={sources:0,unchanged:0,bytesVerified:0,bytesParsed:0};
- constructor(options:{home?:string;registry?:ProgramWitnessRegistry;statePath?:string;now?:()=>number;stampSettleMs?:number;ledger?:()=>TurnLedger;agentLane?:SessionLaneClaim;processes?:ProcessLister;fileTimes?:(stamp:FileStamp)=>FileTimes}={}) {
+ constructor(options:{home?:string;registry?:ProgramWitnessRegistry;statePath?:string;now?:()=>number;stampSettleMs?:number;ledger?:()=>TurnLedger;agentLane?:SessionLaneClaim;processes?:ProcessLister;fileTimes?:(stamp:FileStamp)=>FileTimes;sightings?:SightingsState}={}) {
   this.agentLane=options.agentLane??null;this.listProcesses=options.processes??defaultProcessLister();this.fileTimes=options.fileTimes??defaultFileTimes;
   const home=options.home??os.homedir();this.registry=options.registry??new ProgramWitnessRegistry(programWitnessPath(home));
   this.statePath=options.statePath??path.join(home,'.provian','described-response-state.json');this.now=options.now??Date.now;this.settleMs=options.stampSettleMs??TRANSCRIPT_STAMP_SETTLE_MS;this.ledger=options.ledger??(options.statePath?ledgerBeside(options.statePath):options.home?ledgerBeside(this.statePath):sharedTurnLedger);
   this.state=fs.existsSync(this.statePath)?JSON.parse(fs.readFileSync(this.statePath,'utf8')):{sources:{},pending:{},responses:{},closed:{},copies:{},serial:0,lastReadMs:0};
+  this.state.sightings=ProgramSightings.restore(this.state.sightings??options.sightings);this.sightings=new ProgramSightings(this.state.sightings,TRANSCRIPT_RESCAN_INTERVAL_MS);
   try{const r=JSON.parse(fs.readFileSync(path.join(path.dirname(this.statePath),'witness-action-required.json'),'utf8'));for(const p of r.programs??[])if(typeof p==='string')this.broken.add(p);}catch{/* no outstanding instruction */}
  }
  async init(observer:ProvianObserver):Promise<void>{this.observer=observer;}
@@ -121,19 +135,40 @@ export class TranscriptPlugin implements ObserverPlugin {
  onCommitted(pe:PluginPE,outcome:PECommitOutcome):void{if(!pe.idempotencyKey)return;if(outcome==='failed'){this.queue.push(pe);return;}delete this.state.pending[pe.idempotencyKey];this.save();}
  private save():void{writeLocal(this.statePath,this.state);}
  private flag(program:string):void{this.broken.add(program);writeLocal(path.join(path.dirname(this.statePath),'witness-action-required.json'),{instruction:'Your observer cannot parse the current session records. Inspect the real files. Re-describe their response/tool format with provian witness configure --description <local-json-file>: it refuses a description that leaves a record the observer will read unplaced and names the first one. Keep the observer running. Never declare work or submit PEs.',programs:[...this.broken]});this.observer.log('warn','capture.session_format_broken — re-describe your session store',{program});}
- /** Why no process of the program can be shown running now (null: one is). The process table is read once per pass. */
- private programRefusal(p:ProgramWitness):LivenessRefusal|null{
-  if(this.procs===undefined){try{this.procs=this.listProcesses();}catch{this.procs=null;}}
-  if(this.procs===null)return 'process_table_unreadable';
-  return this.procs.some(e=>e.pid!==process.pid&&processIsProgram(p,{pid:e.pid,args:e.argv.join(' '),argv:e.argv,...(e.exe?{exe:e.exe}:{})}))||programRunning([p.program,...p.processNames],this.procs)?null:'program_not_running';
+ /** One read of the process table per pass: which described programs (by their process identity) are running. */
+ private observePrograms(programs:readonly ProgramWitness[]):void{
+  if(!programs.length)return;
+  let procs:ReturnType<ProcessLister>=null;
+  try{procs=this.listProcesses();}catch{procs=null;}
+  if(procs===null){this.tableUnreadable++;this.sightings.record(this.now(),null);return;}
+  const running=new Map<string,boolean>();
+  for(const p of programs){
+   const byIdentity=procs.some(e=>e.pid!==process.pid&&processIsProgram(p,{pid:e.pid,args:e.argv.join(' '),argv:e.argv,...(e.exe?{exe:e.exe}:{})}));
+   running.set(p.program,byIdentity||[...runningNames([p.program,...p.processNames],procs).values()].some(Boolean));
+  }
+  this.sightings.record(this.now(),running);
  }
- /** Whether one tool-call record was written live; null when it was, else why not. */
+ /** Whether one tool-call record's own time shows it written live (null: it does). The program-running
+  *  check is made on the whole response, from the sightings (`emit`). */
  private liveness(own:number,reread:boolean,w:LiveWindow):LivenessRefusal|null{
   if(reread)return 'reread_after_rewrite';
   if(w.fixed)return w.fixed;
   if(!(own>=w.floor))return w.belowFloor;
   if(own>w.upper)return 'postdated';
-  return this.programRefusal(w.program);
+  return null;
+ }
+ private notLive(program:string,reason:LivenessRefusal):void{
+  this.refused[reason]=(this.refused[reason]??0)+1;
+  this.observer?.log('debug','capture.transcript_not_live',{program,reason});
+ }
+ /** Spends held for the sightings: minted once decidable live, dropped when refused. */
+ private decideSpends():void{
+  for(const [key,h] of Object.entries(this.state.heldSpends??{})){
+   const v=sightingsVerdict(this.sightings,[h.program],h.times);
+   if(v==='hold')continue;
+   delete this.state.heldSpends![key];
+   if(v==='live')this.enqueue(h.pe);else this.notLive(h.program,v);
+  }
  }
  private async poll():Promise<void> {
   if(this.agentLane&&this.agentLane.record()==='unreadable'){
@@ -142,10 +177,12 @@ export class TranscriptPlugin implements ObserverPlugin {
    this.unreadableSince??=this.now();
    if(this.now()-this.unreadableSince<AGENT_LANE_UNREADABLE_GRACE_MS){this.lastPoll=this.now();return;}
   }else this.unreadableSince=null;
-  const passStart=this.now();const previousPass=this.state.lastPassStartMs;this.procs=undefined;
+  const passStart=this.now();const previousPass=this.state.lastPassStartMs;
   this.lastPoll=this.now();this.harnesses=[];
+  const described=this.registry.programs().filter(x=>x.lane==='transcript');
+  this.observePrograms(described);
   const scan:TranscriptScan={sources:0,unchanged:0,bytesVerified:0,bytesParsed:0};this.scan=scan;
-  for(const p of this.registry.programs().filter(x=>x.lane==='transcript')) {
+  for(const p of described) {
    const spec=p.session!;let sources:RecordSource[]=[];let healthy=true;
    try{sources=await recordSourcesAsync(spec);}catch{this.flag(p.program);healthy=false;}
    this.harnesses.push({harness:p.program,sources:sources.length,containers:[spec.sqlite?'sqlite':'file']});
@@ -189,8 +226,8 @@ export class TranscriptPlugin implements ObserverPlugin {
      // One an earlier version read: after that version's last pass.
      const fallback=!known?(inBaseline?p.setupAtMs:undefined):this.state.lastReadMs>0?this.state.lastReadMs:undefined;
      const w:LiveWindow=first
-      ?{readTo:st.readTo??-1,floor:first.floorMs,belowFloor:first.reason,upper:readAt+LIVE_CLOCK_SKEW_MS,fixed:null,program:p}
-      :{readTo:st.readTo??-1,floor:(prevChange??fallback??Number.NaN)-LIVE_WRITE_LAG_MS,belowFloor:'backdated',upper:readAt+LIVE_CLOCK_SKEW_MS,fixed:prevChange===undefined&&fallback===undefined?'no_previous_read':null,program:p};
+      ?{readTo:st.readTo??-1,floor:first.floorMs,belowFloor:first.reason,upper:readAt+LIVE_CLOCK_SKEW_MS,fixed:null}
+      :{readTo:st.readTo??-1,floor:(prevChange??fallback??Number.NaN)-LIVE_WRITE_LAG_MS,belowFloor:'backdated',upper:readAt+LIVE_CLOCK_SKEW_MS,fixed:prevChange===undefined&&fallback===undefined?'no_previous_read':null};
      let halted=false;let from=st.cursor;let slice=READ_SLICE_BYTES;let rowStart=from;
      while(!halted) {
       // Files are parsed a bounded slice at a time, yielding between slices; a record larger than the slice widens it.
@@ -230,6 +267,7 @@ export class TranscriptPlugin implements ObserverPlugin {
         const r=this.state.responses[id]??={program:p.program,key:id,start:at,end:at,calls:[],names:[],origins:st.origins??[],invocations:{},fingerprints:[]};
         if(!r.fingerprints.includes(fingerprint))r.fingerprints.push(fingerprint);
         if(refusal&&!r.refusal)r.refusal=refusal;
+        (r.times??=[]).push(ts);
         r.model=seen.model??r.model??null;r.provider=seen.provider??r.provider??null;r.responseId=seen.responseId??r.responseId??null;r.cwd=seen.cwd??r.cwd??null;
         if(seen.input!==null)r.input=seen.input;if(seen.output!==null)r.output=Math.max(r.output??0,seen.output);
         st.origins=[];
@@ -263,8 +301,8 @@ export class TranscriptPlugin implements ObserverPlugin {
         const spend=bound&&pairLinkSpend(bound.invocations[callId!],candidate);
         // A spend is witnessed only from a result written live, for a call written live.
         const spendRefusal=spend?bound!.refusal??this.liveness(ts,reread,w):null;
-        if(spendRefusal)this.refused[spendRefusal]=(this.refused[spendRefusal]??0)+1;
-        else if(spend)this.enqueue({actionType:'link_spend',description:linkSpendDescription(spend),metadata:{...linkSpendWitnessMetadata(spend),source:'transcript',harness:p.program,link_spend_binding:linkSpendBindingTag(bound!.invocations[callId!])},windowStart:at,windowEnd:at+1,identityDecided:true,occurredAtMs:at,idempotencyKey:'ls_'+hash(spend.link_spend_id)});
+        if(spendRefusal)this.notLive(p.program,spendRefusal);
+        else if(spend)this.holdSpend(p.program,[...(bound!.times??[bound!.start]),ts],{actionType:'link_spend',description:linkSpendDescription(spend),metadata:{...linkSpendWitnessMetadata(spend),source:'transcript',harness:p.program,link_spend_binding:linkSpendBindingTag(bound!.invocations[callId!])},windowStart:at,windowEnd:at+1,identityDecided:true,occurredAtMs:at,idempotencyKey:'ls_'+hash(spend.link_spend_id)});
        }
       }
       const ended=spec.atomicResponses===false&&stable!==undefined?'dr_'+hash(p.program+':'+stable):st.response;
@@ -295,15 +333,29 @@ export class TranscriptPlugin implements ObserverPlugin {
    }
    if(healthy&&this.broken.delete(p.program))writeLocal(path.join(path.dirname(this.statePath),'witness-action-required.json'),{programs:[...this.broken]});
   }
+  // Responses and spends the sightings could not decide before: decided now, if they can be.
+  for(const [id,r] of Object.entries(this.state.responses))if(r.waiting){const p=described.find(x=>x.program===r.program);if(p)this.emit(p,id);}
+  this.decideSpends();
   this.state.lastReadMs=this.now();this.state.lastPassStartMs=passStart;this.save();
+ }
+ private holdSpend(program:string,times:number[],pe:PluginPE):void{
+  (this.state.heldSpends??={})[pe.idempotencyKey!]={pe,program,times};
+  this.decideSpends();this.save();
  }
  private emit(p:ProgramWitness,id:string):void {
   const r=this.state.responses[id];if(!r||!r.calls.length||this.state.closed[id]||!this.registry.allows(p.program,'transcript'))return;
+  if(!r.refusal){
+   // A process of the program must have been running when each call was written. Not decidable yet: held
+   // (not closed) and decided on a later pass.
+   const v=sightingsVerdict(this.sightings,[p.program],r.times??[r.start]);
+   if(v==='hold'){r.waiting=true;this.save();return;}
+   delete r.waiting;
+   if(v!=='live')r.refusal=v;
+  }
   this.state.closed[id]=true;for(const f of r.fingerprints)this.state.copies[f]=true;
   if(r.refusal){
    // Read and closed, never minted: not shown to have been written live by the program on this machine.
-   this.refused[r.refusal]=(this.refused[r.refusal]??0)+1;
-   this.observer?.log('debug','capture.transcript_not_live',{program:p.program,reason:r.refusal});
+   this.notLive(p.program,r.refusal);
    this.save();return;
   }
   // A described store is this program's alone, and its harness may reuse call ids across responses, so
@@ -333,5 +385,5 @@ export class TranscriptPlugin implements ObserverPlugin {
   this.registry.captured(p.program,'transcript',this.now());this.lastCapture=this.now();
  }
  private enqueue(pe:PluginPE):void{const key=pe.idempotencyKey!;if(this.state.pending[key])return;this.state.pending[key]=pe;this.save();this.queue.push(pe);}
- captureHealth(){const result={harnesses:this.harnesses,cursorTotal:Object.keys(this.state.sources).length,lastVerdictAtMs:this.lastPoll,lastVerdict:(this.broken.size?'unknown':this.lastCapture?'capturing':'idle') as 'capturing'|'idle'|'unknown',lastCaptureAtMs:this.lastCapture,sqliteReadable:sqliteAvailability().available,recordsConsumedInWindow:this.records,toolCallsRecognizedInWindow:this.calls,formatBrokenPrograms:[...this.broken],refusedNotLive:this.refused};this.records=0;this.calls=0;this.refused={};return result;}
+ captureHealth(){const result={harnesses:this.harnesses,cursorTotal:Object.keys(this.state.sources).length,lastVerdictAtMs:this.lastPoll,lastVerdict:(this.broken.size?'unknown':this.lastCapture?'capturing':'idle') as 'capturing'|'idle'|'unknown',lastCaptureAtMs:this.lastCapture,sqliteReadable:sqliteAvailability().available,recordsConsumedInWindow:this.records,toolCallsRecognizedInWindow:this.calls,formatBrokenPrograms:[...this.broken],refusedNotLive:this.refused,waitingForProcessTable:Object.values(this.state.responses).filter(r=>r.waiting).length+Object.keys(this.state.heldSpends??{}).length,processTableUnreadable:this.tableUnreadable};this.records=0;this.calls=0;this.refused={};this.tableUnreadable=0;return result;}
 }

@@ -72,7 +72,7 @@ describe('the hosted bundle runs the full device setup itself', () => {
   });
 
   it('the setup is exported for the verb, not only run on import', async () => {
-    const mod = await import('./register-device');
+    const mod = await import('./register-device.js');
     expect(typeof mod.runRegisterDeviceCli).toBe('function');
   });
 });

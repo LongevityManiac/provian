@@ -28,6 +28,7 @@ import { createInterface } from 'readline';
 import { hostname, platform as osPlatform, homedir } from 'os';
 import * as fs from 'fs';
 import * as path from 'path';
+import { cliCommand, HOSTED_BUNDLE } from '../cli-command';
 import { execFileSync, execSync } from 'child_process';
 import { createHash, randomUUID } from 'crypto';
 // WS3 : the shared, tested hook composer — one source for global install,
@@ -576,11 +577,18 @@ function installGlobalHook(): { hookPath: string; action: string; merged: string
 // Main
 // ---------------------------------------------------------------------------
 
+/** How to (re)install the global git hook: the hosted bundle's `repair`, or the npm bin's `setup-hook`. */
+function hookInstallCommand(): string {
+  return HOSTED_BUNDLE ? cliCommand('repair') : cliCommand('setup-hook --global');
+}
+
 /**
  * The full device setup (register -> credentials -> git hook -> observer). The npm bin and the
  * hosted bundle's `register-device` verb both run this; argv is the arguments after the verb.
  */
-export async function runRegisterDeviceCli(argv: readonly string[] = process.argv.slice(2)): Promise<void> {
+export async function runRegisterDeviceCli(argv?: readonly string[]): Promise<void> {
+  // The verb hands its own arguments; the rest of setup reads them where the npm bin does.
+  if (argv !== undefined) process.argv = [process.argv[0], process.argv[1], ...argv];
   // Crash recovery must run before argument parsing, prompts, Secure Enclave
   // key generation, or relay access. Exact installed credentials prove that
   // the prior registration completed; delete only their matching pending
@@ -592,7 +600,7 @@ export async function runRegisterDeviceCli(argv: readonly string[] = process.arg
     return;
   }
 
-  const args = parseArgs([...argv]);
+  const args = parseArgs(process.argv.slice(2));
   if (args.apiSecretOnArgv === true) {
     console.error(`\n  ${API_SECRET_ARGV_REFUSAL}\n`);
     process.exit(1);
@@ -1006,7 +1014,7 @@ export async function runRegisterDeviceCli(argv: readonly string[] = process.arg
     if (credentialsOnly) {
       console.log(`  Credentials saved to ${credentialsPath} (mode 0600). Nothing else was installed.`);
       console.log('  Install the git hook when you are ready:');
-      console.log('  npx @provian/agent-sdk@latest setup-hook --global\n');
+      console.log(`  ${hookInstallCommand()}\n`);
       rl.close();
       return;
     }
@@ -1036,7 +1044,7 @@ export async function runRegisterDeviceCli(argv: readonly string[] = process.arg
       console.log('  core.hooksPath set to ~/.provian/hooks/\n');
     } catch (hookError) {
       console.error(`  Warning: Could not install git hook: ${(hookError as Error).message}`);
-      console.error('  You can install it manually later: npx @provian/agent-sdk@latest setup-hook --global\n');
+      console.error(`  You can install it manually later: ${hookInstallCommand()}\n`);
     }
 
     // no PE-reporting instruction section is written to
@@ -1121,14 +1129,14 @@ export async function runRegisterDeviceCli(argv: readonly string[] = process.arg
     } catch (err) {
       observerStatus = `not started (${(err as Error).message})`;
       console.warn(`  ⚠ Could not start observer: ${(err as Error).message}`);
-      console.warn('  You can start it manually with: npx @provian/agent-sdk@latest observe');
+      console.warn(`  You can start it manually with: ${cliCommand('observe')}`);
     }
 
     if (otelActive) {
       // Lever 3: publish the endpoint session-wide NOW so an agent restarted
       // right after onboarding inherits it without waiting for a login/reboot.
       // Best-effort; the observer re-publishes on every start (Lever 1) and
-      // `npx @provian/agent-sdk@latest run` is the launch-mode-independent fallback (Lever 2).
+      // The SDK's `run` verb is the launch-mode-independent fallback (Lever 2).
       try {
         const pub = publishSessionOtelEndpoint(OTLP_DEFAULT_PORT);
         if (pub.published) {
@@ -1142,7 +1150,7 @@ export async function runRegisterDeviceCli(argv: readonly string[] = process.arg
       console.log('  OTel integration active. Agent frameworks on this machine will automatically');
       console.log('  export telemetry to the Provian observer. If your agent runs in a separate');
       console.log('  terminal or an already-running process, set this in its environment (or');
-      console.log('  launch it once via `npx @provian/agent-sdk@latest run`):');
+      console.log(HOSTED_BUNDLE ? '  restart it once so it inherits the endpoint):' : `  launch it once via \`${cliCommand('run')}\`):`);
       console.log('');
       console.log(`    export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:${OTLP_DEFAULT_PORT}`);
       console.log('');
@@ -1156,9 +1164,11 @@ export async function runRegisterDeviceCli(argv: readonly string[] = process.arg
       for (const line of guidance.steps) console.log(`  ${line}`);
       console.log('');
       console.log('  Then confirm capture end-to-end:');
-      console.log('    npx @provian/agent-sdk@latest doctor');
-      console.log('  Or run the guided setup that does all of this for you:');
-      console.log('    npx @provian/agent-sdk@latest start');
+      console.log(`    ${cliCommand('doctor')}`);
+      if (!HOSTED_BUNDLE) {
+        console.log('  Or run the guided setup that does all of this for you:');
+        console.log(`    ${cliCommand('start')}`);
+      }
     }
     if (isAgentDevice) for (const line of witnessSetupLines('  ')) console.log(line);
     console.log('');

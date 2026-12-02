@@ -9,7 +9,8 @@ import net from 'net';
 import { PassThrough, Readable } from 'stream';
 import type { AddressInfo } from 'net';
 import type { Request, Response } from 'express';
-import { installHandlerSettlement, pipeWithProgressDeadline, requestDeadline, whenHandlerDone } from './instance-health';
+import { installHandlerSettlement, pipeWithProgressDeadline, requestDeadline, watchHandler } from './instance-health';
+import type { NextFunction } from 'express';
 
 const DEADLINE_MS = 150;
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -159,11 +160,11 @@ it('a middleware that passes the request on is not mistaken for a finished handl
   expect(stop).toHaveBeenCalledTimes(1);
 });
 
-it('whenHandlerDone waits for the handler, not for the client, after a hang-up', async () => {
+it('watchHandler waits for the handler, not for the client, after a hang-up', async () => {
   const events: string[] = [];
   let finish!: () => void;
   const app = express().post('/read', async (req: Request, res: Response) => {
-    whenHandlerDone(res, () => events.push('done'));
+    watchHandler(res, { done: () => events.push('done') });
     try { for await (const chunk of req) void chunk; } catch { events.push('aborted'); }
     await new Promise<void>((resolve) => { finish = resolve; });
     events.push('handler-finished');
@@ -178,6 +179,80 @@ it('whenHandlerDone waits for the handler, not for the client, after a hang-up',
     await sleep(20);
     expect(events).toEqual(['aborted', 'handler-finished', 'done']);
   } finally { await close(); }
+});
+
+describe('a middleware that hands next to work it does not await or return', () => {
+  // The shape `async (req, res, next) => { authenticate(req, res, next); return; }`: the
+  // middleware's promise settles at once, and the auth work passes the request on later.
+  const RESUME_DEADLINE_MS = 200;
+  const AUTH_MS = 80;
+  const HANG_UP_MS = 30;
+
+  function app(stop: jest.Mock<never, []>, opts: { returns: boolean; handler: (req: Request, res: Response) => Promise<unknown> }): express.Express {
+    const authenticate = (_req: Request, _res: Response, next: NextFunction): Promise<void> =>
+      new Promise((resolve) => setTimeout(() => { next(); resolve(); }, AUTH_MS));
+    return express().use(requestDeadline(stop, RESUME_DEADLINE_MS))
+      .get('/work', opts.returns
+        ? (req: Request, res: Response, next: NextFunction) => authenticate(req, res, next)
+        : async (req: Request, res: Response, next: NextFunction) => { void authenticate(req, res, next); return; },
+      opts.handler);
+  }
+
+  async function run(target: express.Express, hangUp: boolean): Promise<void> {
+    const { port, close } = await listen(target);
+    const request = http.get({ host: '127.0.0.1', port, path: '/work' }, (res) => res.resume());
+    request.on('error', () => undefined);
+    try {
+      if (hangUp) { await sleep(HANG_UP_MS); request.destroy(); }
+      await sleep(RESUME_DEADLINE_MS * 2);
+    } finally { request.destroy(); await close(); }
+  }
+
+  const stuck = (): Promise<never> => new Promise<never>(() => { /* stuck dependency */ });
+
+  it('RED: a hang-up before auth passes the request on does not exempt a stuck handler from the deadline', async () => {
+    const stop = stopper();
+    await run(app(stop, { returns: false, handler: stuck }), true);
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('control: the same stuck handler trips the deadline when the wrapper returns its promise', async () => {
+    const stop = stopper();
+    await run(app(stop, { returns: true, handler: stuck }), true);
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('control: the same stuck handler trips the deadline with no hang-up', async () => {
+    const stop = stopper();
+    await run(app(stop, { returns: false, handler: stuck }), false);
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('control: after the hang-up, a resumed handler that settles does not retire the instance', async () => {
+    const stop = stopper();
+    await run(app(stop, { returns: false, handler: async () => { await sleep(10); } }), true);
+    expect(stop).not.toHaveBeenCalled();
+  });
+
+  it('the deadline re-armed on resume counts from the original start, not from the resume', async () => {
+    const stop = stopper();
+    const deadline = 300;
+    const authMs = 200;
+    let stoppedAt = 0;
+    const started = Date.now();
+    stop.mockImplementation((() => { stoppedAt = Date.now() - started; }) as unknown as () => never);
+    const target = express().use(requestDeadline(stop, deadline))
+      .get('/work', async (_req: Request, _res: Response, next: NextFunction) => { setTimeout(next, authMs); return; }, stuck);
+    const { port, close } = await listen(target);
+    const request = http.get({ host: '127.0.0.1', port, path: '/work' }, (res) => res.resume());
+    request.on('error', () => undefined);
+    try {
+      await sleep(HANG_UP_MS); request.destroy();
+      await sleep(deadline + authMs);
+    } finally { await close(); }
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(stoppedAt).toBeLessThan(deadline + 100); // a fresh full deadline would fire near 500 ms
+  });
 });
 
 describe('a streamed download', () => {

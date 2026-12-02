@@ -44,7 +44,7 @@ function feed(proxy:ModelProxyPlugin, p:string, obs:ModelTurnObservation, body:u
 const prompt = {messages:[{role:'user',content:'A real task'}]};
 const follow = {messages:[{role:'tool',tool_call_id:'call-a',content:'done'}]};
 async function reader(f:ReturnType<typeof fixture>) {
- const p=new TranscriptPlugin({home:f.h,registry:f.registry,now:()=>stamp+5000,...liveAt(stamp,'demoprogram')});await p.init(observer);await p.start();return p;
+ const p=new TranscriptPlugin({home:f.h,registry:f.registry,now:()=>stamp+5000,...liveAt(stamp,'demoprogram','demo')});await p.init(observer);await p.start();return p;
 }
 
 describe(' machine-local setup validation and fixed witness',()=>{

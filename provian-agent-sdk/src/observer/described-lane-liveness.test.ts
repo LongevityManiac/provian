@@ -98,19 +98,49 @@ describe('the described lane mints only what was written live', () => {
     await p.stop();
   });
 
-  it('RED: an append mints nothing while no process of the program runs, or while the process table cannot be read', async () => {
+  it('RED: an append written while no process of the program runs mints nothing; one written while it runs does', async () => {
     const f = openclawStore();
     table = [{ pid: 1, comm: 'sshd', exe: '/usr/sbin/sshd', argv: ['/usr/sbin/sshd'] }, { pid: process.pid, comm: 'openclaw', argv: ['openclaw'] }];
     const p = await lane(f);
     fs.appendFileSync(f.file, assistantLine(0, Date.now(), 'none'));
     expect(await pass(p)).toEqual([]);
+    expect(p.captureHealth().refusedNotLive).toEqual({ program_not_running: 1 });
+    // Control: the program's own executable name, by the registry's process identity, makes the next append live.
+    table = [{ pid: 2, comm: 'openclaw', exe: '/usr/local/bin/openclaw', argv: ['/usr/local/bin/openclaw', 'gateway'] }];
+    await pass(p);
+    fs.appendFileSync(f.file, assistantLine(1, Date.now(), 'back'));
+    expect(await pass(p)).toHaveLength(1);
+    await p.stop();
+  });
+
+  it('RED: a process table that cannot be read never refuses a response for good: it waits, across a restart, and mints once the table reads', async () => {
+    const f = openclawStore();
+    table = [gateway];
+    let p = await lane(f);
     table = null;
     fs.appendFileSync(f.file, assistantLine(1, Date.now(), 'unreadable'));
     expect(await pass(p)).toEqual([]);
-    expect(p.captureHealth().refusedNotLive).toEqual({ program_not_running: 1, process_table_unreadable: 1 });
-    // Control: the program's own executable name, by the registry's process identity, makes the next append live.
-    table = [{ pid: 2, comm: 'openclaw', exe: '/usr/local/bin/openclaw', argv: ['/usr/local/bin/openclaw', 'gateway'] }];
-    fs.appendFileSync(f.file, assistantLine(1, Date.now(), 'back'));
+    let health = p.captureHealth();
+    expect(health.refusedNotLive).toEqual({});
+    expect(health.waitingForProcessTable).toBe(1);
+    await p.stop();
+    p = await lane(f);
+    expect(await pass(p)).toEqual([]);
+    table = [gateway];
+    expect(await pass(p)).toHaveLength(1);
+    health = p.captureHealth();
+    expect(health.refusedNotLive).toEqual({});
+    expect(health.waitingForProcessTable).toBe(0);
+    await p.stop();
+  });
+
+  it('a response read only after its program exited mints: the program was seen running when it was written', async () => {
+    const f = openclawStore();
+    table = [gateway];
+    const p = await lane(f);
+    await pass(p); // the lane sees the gateway running
+    fs.appendFileSync(f.file, assistantLine(1, Date.now(), 'short'));
+    table = []; // it exits before the lane's next pass reads the store
     expect(await pass(p)).toHaveLength(1);
     await p.stop();
   });
@@ -215,6 +245,8 @@ describe.skipIf(!sqlite)('the described lane mints only what was written live: a
     turn('t', 1, Date.now() - 20 * 60_000); // a session copied in, with the creation times it had elsewhere
     expect(await pass()).toBe(0);
     table = [];
+    await pass(); // the lane sees the program stopped
+    await new Promise(r => setTimeout(r, 5));
     turn('s', 10, Date.now());
     expect(await pass()).toBe(0);
     expect(p.captureHealth().refusedNotLive).toEqual({ backdated: 1, before_first_sight: 1, program_not_running: 1 });

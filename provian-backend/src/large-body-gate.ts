@@ -19,9 +19,9 @@
  *    bucketed together with its transport IP, so nobody can spend another's allowance.
  * 4. A per-instance slot must be free for the route group (503 with Retry-After when all
  *    are taken), so even an authenticated flood cannot exhaust memory. The slot is held
- *    until the handler is done with the body: until it ends its response, or, if the client
- *    hung up first, until its handler has settled. A hang-up alone does not free the memory
- *    the handler still holds.
+ *    until the response ends; after a hang-up, until the response ends or the request
+ *    deadline has passed (see holdSlotUntilResponseEnds). A hang-up alone does not free
+ *    the memory the handler still holds.
  * 5. Only then is the body read, with the route's own maximum enforced while streaming
  *    (with or without a Content-Length), and at no less than the route's minimum receive
  *    rate: a body that trickles in slower is refused (408) and its connection closed, so a
@@ -37,7 +37,7 @@ import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import type { IncomingMessage, ServerResponse } from 'http';
 import type { RateLimitResult } from './memory-rate-limiter';
 import { rateLimitIpKey } from './rate-limit-bucket';
-import { REQUEST_DEADLINE_MS, whenHandlerDone } from './instance-health';
+import { REQUEST_DEADLINE_MS, whenResponseEnded } from './instance-health';
 
 /** The relay's default JSON limit: the authenticated ciphertext of a 100 KB logical request. */
 export const SMALL_JSON_BODY_LIMIT_BYTES = 220 * 1024;
@@ -93,6 +93,8 @@ export interface LargeJsonBodyOptions {
   chargeIp?: boolean;
   /** The minimum receive rate for a body read under a slot. */
   receiveRate?: ReceiveRate;
+  /** How long a slot stays held after a hang-up if the response never ends (the request deadline). */
+  hangUpHoldMs?: number;
 }
 
 function declaredLength(req: Request): number | null | 'none' {
@@ -151,26 +153,30 @@ export function largeJsonBody(options: LargeJsonBodyOptions): RequestHandler {
       refuse(res, 503, 'Authentication service temporarily unavailable', 5);
       return;
     }
-    holdSlotUntilHandlerDone(res, release);
+    holdSlotUntilResponseEnds(res, release, options.hangUpHoldMs ?? REQUEST_DEADLINE_MS);
     enforceReceiveRate(req, res, options.receiveRate ?? { minBytesPerSecond: LARGE_BODY_MIN_BYTES_PER_SECOND, graceMs: LARGE_BODY_RATE_GRACE_MS });
     large(req, res, next);
   };
 }
 
 /**
- * Frees the slot when the handler is done with the body. If the client hung up and the
- * handler never settles, the request deadline retires the process; the fallback release
- * only keeps a slot from outliving that bound on a path the deadline does not cover.
+ * Frees the slot when the response ends: the handler has answered and is done with the body.
+ * A client that hangs up first does not free it, and neither does a handler's promise settling:
+ * work the handler started without awaiting (an auth helper holding `next`) may still pass the
+ * request, and its parsed body, on to the next handler. After a hang-up the slot is freed when
+ * the response ends or `hangUpHoldMs` later, whichever is first. The hold is the request
+ * deadline, which started no later than the hang-up, so by then any handler still running has
+ * retired the process and nothing can still hold the body.
  */
-function holdSlotUntilHandlerDone(res: Response, release: () => void): void {
+function holdSlotUntilResponseEnds(res: Response, release: () => void, hangUpHoldMs: number): void {
   let fallback: NodeJS.Timeout | undefined;
-  whenHandlerDone(res, () => {
+  whenResponseEnded(res, () => {
     if (fallback) clearTimeout(fallback);
     release();
   });
   res.once('close', () => {
     if (res.writableEnded) return;
-    fallback = setTimeout(release, REQUEST_DEADLINE_MS);
+    fallback = setTimeout(release, hangUpHoldMs);
     fallback.unref();
   });
 }

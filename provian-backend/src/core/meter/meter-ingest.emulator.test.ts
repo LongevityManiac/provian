@@ -1331,4 +1331,41 @@ suite('PE meter ingest (Firestore emulator)', () => {
     expect(await reasonOf(1)).toBe('device_lane_overlap_record_only');
     expect(acts[0].disposition).toBe(acts[2].disposition);
   });
+
+  it('a lane fence that cannot be read refuses the batch for an unchanged resend; it never seals the act', async () => {
+    const dev3 = `dev3_${RUN}`;
+    const doc3 = { ...device(), device_id: dev3 } as unknown as import('../../routes/middleware/device-auth').DeviceDocument;
+    await m.db.collection('devices').doc(dev3).set(doc3 as unknown as Record<string, unknown>);
+    const dl = await m.deviceAct.openDeviceBatchLane({
+      db: m.db, cache: m.cache, device: doc3, signatureAuthenticated: false, bodyBound: true, receivedAtMs: NOW,
+    });
+    const lane3: import('./meter-ingest').MeterLane = {
+      deviceId: dev3, actorId: dl.ownerId, resolveSealedRecipient: () => null,
+      mapAct: (act, relayPeId) => m.deviceAct.deviceActToAccrualParams(dl, act, relayPeId),
+      extraWrites: () => [],
+    };
+    const { DAEMON_TOOL_ORCHESTRATION_LANES } = jest.requireActual<typeof import('../provenance/device-observation-types')>('../provenance/device-observation-types');
+    const pe = {
+      schema: m.wire.PE_V2_SCHEMA, pe_id: `pe_${RUN}_fence_1`, device_id: dev3, prev_hash: 'genesis', timestamp: NOW - 30_000,
+      action_type: 'agent_tool_orchestration',
+      metadata: { source: 'process', tool: DAEMON_TOOL_ORCHESTRATION_LANES.process, turn_id: `turn_${RUN}_fence_1`, tool_count: 1 },
+    } as unknown as import('./meter-wire').PeV2;
+    const batch = m.wire.buildBatch({ device_id: dev3, seq: 1, prev_batch_hash: 'genesis', created_at_ms: NOW, pes: [pe] });
+    const fence = await import('./device-lane-fence');
+    const spy = jest.spyOn(fence, 'checkDeviceLaneFence').mockRejectedValueOnce(new Error('deadline exceeded'));
+    try {
+      const refused = await m.ingest.ingestMeterBatch(m.db, lane3, batch, NOW);
+      expect(refused.status).toBe(409);
+      expect(refused.body).toMatchObject({ error: 'batch_retry', detail: 'device_lane_fence_unavailable' });
+      expect((await m.db.collection(m.store.METER_DEVICE_TIPS_COLLECTION).doc(dev3).get()).exists).toBe(false);
+      // RED control: the same batch, resent unchanged once the fence reads, is priced and the act is not refused.
+      const resent = await m.ingest.ingestMeterBatch(m.db, lane3, batch, NOW + 1_000);
+      expect(resent.status).toBe(201);
+      const act = (resent.body as import('./meter-store').MeterBatchReceipt).acts[0];
+      const row = (await m.db.collection(m.store.METER_ACT_KEYS_COLLECTION).doc(act.relay_pe_id).get()).data()?.row;
+      expect(row?.disposition_reason_code).not.toBe('device_lane_overlap_record_only');
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });

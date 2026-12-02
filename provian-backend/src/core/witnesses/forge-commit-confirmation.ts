@@ -33,9 +33,9 @@
  *   not, `GET /2.0/repositories/{workspace}/{slug}` (which must answer with the
  *   registered UUID and path) tells a missing commit from a private repository.
  * Authorship: GitLab's commit record gives the author's email; for a shared
- * vendor author, `GET /api/v4/projects/:id/events?action=pushed` gives the
- * account whose push ended at that commit, which must be a person in GitLab's
- * own directory. A merged merge request is read at
+ * vendor author, `GET /api/v4/projects/:id/events?action=pushed&sort=asc` gives
+ * the account whose earliest push ended at that commit, which must be a person
+ * in GitLab's own directory. A merged merge request is read at
  * `GET /api/v4/projects/:id/merge_requests/:iid`. Bitbucket's commit record
  * gives the author's raw identity and, when it matches an account, that
  * account; a merged pull request is read at
@@ -390,9 +390,11 @@ function utcDay(ms: number): string {
 }
 
 /**
- * The account GitLab records as having pushed the push that ended at `sha`
- * (push events of the project, read around the delivery's arrival), when it is
- * a person in GitLab's own directory.
+ * The account GitLab records as having pushed `sha` first: the earliest push
+ * event of the project that ended at that commit, read oldest first around the
+ * delivery's arrival, when that account is a person in GitLab's own directory.
+ * A later push of the same commit (a fast-forward merge, a branch created at
+ * it) never displaces the person who pushed it.
  */
 async function gitLabPusherOf(
   repo: ForgeRepoRef,
@@ -411,7 +413,7 @@ async function gitLabPusherOf(
     let result: CallResult;
     try {
       result = await getJson(
-        `${base}/events?action=pushed&after=${after}&before=${before}&per_page=100&page=${page}`,
+        `${base}/events?action=pushed&sort=asc&after=${after}&before=${before}&per_page=100&page=${page}`,
         authHeaders(repo.provider, token),
         fetchImpl,
       );

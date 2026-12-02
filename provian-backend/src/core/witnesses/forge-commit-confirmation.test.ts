@@ -110,7 +110,9 @@ class FakeProvider {
       if (rest.startsWith('/events?')) {
         const query = new URL(url).searchParams;
         const page = Number(query.get('page'));
-        const rows = this.glPushEvents.map((e) => ({
+        // `glPushEvents` is in push order; GitLab answers newest first unless asked `sort=asc`.
+        const ordered = query.get('sort') === 'asc' ? this.glPushEvents : [...this.glPushEvents].reverse();
+        const rows = ordered.map((e) => ({
           action_name: 'pushed to', author_id: e.id, author_username: e.username,
           push_data: { commit_to: e.commitTo },
         }));
@@ -893,6 +895,27 @@ describe('authorship comes from the provider, never the delivery', () => {
     // Control: the mapped person's push confirms.
     provider.glPushEvents = [{ commitTo: HOSTED_SHA, id: 501, username: 'pusher-person' }];
     expect((await run()).status).toBe('confirmed');
+  });
+
+  it('RED: a later push of the same vendor-authored commit by someone else never displaces the person who pushed it first', async () => {
+    const db = await mappedDb('gitlab', 'group/project');
+    const provider = new FakeProvider();
+    provider.glCommits.add(HOSTED_SHA);
+    provider.glAuthor.set(HOSTED_SHA, 'noreply@anthropic.com');
+    provider.glHumans.add('project_bot_1');
+    // The mapped person pushed it; afterwards another member fast-forwarded a branch to it.
+    provider.glPushEvents = [
+      { commitTo: HOSTED_SHA, id: 501, username: 'pusher-person' },
+      { commitTo: HOSTED_SHA, id: 502, username: 'project_bot_1' },
+    ];
+    const run = (actor: string) => confirmForgeCommits(GL_REPO, {
+      required: [HOSTED_SHA], author: check(db, 'gitlab', actor, { kind: 'push', receivedAtMs: RECEIVED }),
+    }, null, provider.fetch);
+    expect((await run('agent_1')).status).toBe('confirmed');
+    // Control: the later pusher is not the one who pushed it.
+    expect((await run('owner_wallet')).status).toBe('not_found');
+    // And every lookup asked GitLab oldest first.
+    expect(provider.calls.filter((c) => c.url.includes('/events?')).every((c) => c.url.includes('sort=asc'))).toBe(true);
   });
 
   it('GitLab merges: only a merge request merged as exactly this commit, credited to its recorded author', async () => {

@@ -13,6 +13,7 @@
  */
 import { claimAgentLane, moveAgentLaneToSessionFiles, readAgentLaneRecord, type AgentLane, type AgentLaneRecord } from './agent-lane-claim';
 import { processLaneOwnsFromDisk } from './plugins/transcript/ProviderSessionPlugin';
+import { readLauncherRecord } from './plugins/process-lane/launcher';
 
 /** What a session-file lane sees of the claim. */
 export interface SessionLaneClaim {
@@ -24,6 +25,8 @@ export interface SessionLaneClaim {
   isAgentStore(storeNames: readonly string[]): boolean;
   /** The session files are recognized: move the machine to them (once, cut now) if the process lane holds it. */
   moveHere(): AgentLaneRecord | null;
+  /** Is a process-lane launcher recorded on this machine (absent: taken as yes)? With none, no process lane competes for an unclaimed machine. */
+  hasLauncher?(): boolean;
 }
 
 export interface AgentLaneWiring {
@@ -65,6 +68,7 @@ export function wireAgentLane(input: {
         return storeNames.some(label => names.some(n => n === label || n.startsWith(label + '-') || n.split('-')[0] === label));
       },
       moveHere: () => moveAgentLaneToSessionFiles(input.claimFile, now, onFailure('session_files')),
+      hasLauncher: () => readLauncherRecord(input.launcherFile) !== null,
     },
     processLane: {
       laneClaim: () => claimAgentLane('process', input.claimFile, now, onFailure('process')),

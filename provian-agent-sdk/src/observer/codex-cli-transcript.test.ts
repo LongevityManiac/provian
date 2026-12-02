@@ -96,7 +96,7 @@ const completeSession = (root: string): SessionDescription => ({
 const program = (session: SessionDescription) => ({ program: 'codex_cli', processNames: ['codex'], scriptPaths: ['/usr/local/bin/codex'], lane: 'transcript' as const, session });
 
 async function read(f: ReturnType<typeof store>, now = stamp + 60_000): Promise<TranscriptPlugin> {
-    const p = new TranscriptPlugin({ home: f.h, registry: new ProgramWitnessRegistry(f.registryFile), now: () => now, ...liveAt(stamp, 'codex') });
+    const p = new TranscriptPlugin({ home: f.h, registry: new ProgramWitnessRegistry(f.registryFile), now: () => now, ...liveAt(stamp, 'codex', 'codex_cli') });
     await p.init(observer);
     await p.start();
     return p;

@@ -317,13 +317,17 @@ async function ingestMeterBatchAttempt(
       ? ACCRUAL_ENDED_REASON
       : tooOld ? 'meter_act_older_than_30_days' : null;
     // One machine, one model-response lane: an act that overlaps the device's other lane in time
-    // records and never mints. An act that cannot mint anyway moves no boundary. Unknown = block.
+    // records and never mints. An act that cannot mint anyway moves no boundary. A fence that cannot
+    // be read decides nothing: the batch is refused for an unchanged resend (the device keeps it), so
+    // a passing error never seals a legitimate act, and the fence gives each act the same answer
+    // when the batch comes back.
     let deviceLaneOverlap = false;
     if (mapping.laneFence && recordOnlyReason === null) {
       try {
         deviceLaneOverlap = await checkDeviceLaneFence(db, { ...mapping.laneFence, atMs: act.timestamp });
       } catch {
-        deviceLaneOverlap = true;
+        return { status: 409, body: { error: 'batch_retry', detail: 'device_lane_fence_unavailable',
+          message: 'This batch is waiting on verifiable pricing state; retain it and resend unchanged.' } };
       }
     }
     await recordPEAccrual({

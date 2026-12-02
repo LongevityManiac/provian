@@ -178,7 +178,8 @@ describe('model receipts and standing offers', () => {
   });
 
   it('posting an offer is biometric-gated and priced through the Commons write', () => {
-    expect(POST).toContain("buildOfferPost({ skill: text, amount, currency }, t('work.availabilityDefault'))");
+    expect(POST).toContain("buildOfferPost({ skill: text, amount, currency: unit }, t('work.availabilityDefault'))");
+    expect(POST).toContain("t('work.errChooseCurrency')");
     expect(POST).toContain('CommonsService.postMarketOffer(body, action)');
     expect(POST_RULES).toContain('return buildPostOfferBody({');
     expect(NAV).toContain('<Stack.Screen name="CommonsPost" component={CommonsPost} />');

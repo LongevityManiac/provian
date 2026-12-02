@@ -4,7 +4,7 @@ import http from 'http';
 import path from 'path';
 import net from 'net';
 import type { AddressInfo } from 'net';
-import type { Request, Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import { MemoryRateLimiter } from './memory-rate-limiter';
 import { installHandlerSettlement } from './instance-health';
 import {
@@ -30,6 +30,7 @@ interface Rig {
 async function rig(opts: {
   precheck?: (req: Request) => Promise<LargeBodyPrecheck>; slots?: number; limitBytes?: number; useOldParser?: boolean;
   handler?: (req: Request, res: Response) => unknown; receiveRate?: ReceiveRate;
+  before?: (req: Request, res: Response, next: NextFunction) => unknown; hangUpHoldMs?: number;
 } = {}): Promise<Rig> {
   const limiter = new MemoryRateLimiter();
   const verify = jest.fn((req: http.IncomingMessage, _res: http.ServerResponse, buf: Buffer) => {
@@ -55,8 +56,10 @@ async function rig(opts: {
       verify,
       bucket: 'archive',
       receiveRate: opts.receiveRate,
+      hangUpHoldMs: opts.hangUpHoldMs,
     }));
-  app.post('/v1/archive/device/parts', handler);
+  if (opts.before) app.post('/v1/archive/device/parts', opts.before, handler);
+  else app.post('/v1/archive/device/parts', handler);
   const server = app.listen(0, '127.0.0.1');
   await new Promise<void>((resolve) => server.once('listening', resolve));
   return {
@@ -337,11 +340,13 @@ describe('large JSON bodies are refused before they are read unless the caller i
       } finally { await r.close(); }
     });
 
-    it('a handler that settles after the client hung up frees the slot without answering', async () => {
+    it('a handler that settles after a hang-up without answering keeps its slot until the hang-up hold passes', async () => {
+      // A settled promise does not prove the body is free: work it left running may still pass
+      // the request on. The slot waits for the response to end or for the hold (the deadline).
       let finish!: () => void;
       const working = new Promise<void>((resolve) => { finish = resolve; });
       let reached = false;
-      const r = await rig({ slots: 1, handler: async () => { reached = true; await working; } });
+      const r = await rig({ slots: 1, hangUpHoldMs: 150, handler: async () => { reached = true; await working; } });
       try {
         const body = jsonOf(SMALL_JSON_BODY_LIMIT_BYTES + 64 * 1024);
         const socket = await openUpload(r.url.port, Buffer.byteLength(body));
@@ -349,9 +354,54 @@ describe('large JSON bodies are refused before they are read unless the caller i
         while (!reached) await sleep(5);
         socket.destroy();
         await sleep(30);
-        expect(r.slots.active).toBe(1);
         finish();
         await sleep(20);
+        expect(r.slots.active).toBe(1);
+        await sleep(150);
+        expect(r.slots.active).toBe(0);
+      } finally { await r.close(); }
+    });
+
+    it('RED: a hang-up while an auth wrapper still holds next does not free the slot before the handler gets the body', async () => {
+      let finish!: () => void;
+      const working = new Promise<void>((resolve) => { finish = resolve; });
+      let bodyBytes = -1;
+      const r = await rig({
+        slots: 1,
+        hangUpHoldMs: 400,
+        // `async (req, res, next) => { authenticate(req, res, next); return; }`: settles at once.
+        before: async (_req: Request, _res: Response, next: NextFunction) => { setTimeout(next, 80); return; },
+        handler: async (req: Request) => { bodyBytes = (req.rawBody ?? '').length; await working; },
+      });
+      try {
+        const body = jsonOf(SMALL_JSON_BODY_LIMIT_BYTES + 64 * 1024);
+        const socket = await openUpload(r.url.port, Buffer.byteLength(body));
+        socket.write(body);
+        await sleep(20);
+        socket.destroy(); // before auth passes the request on
+        await sleep(30);
+        expect(r.slots.active).toBe(1);
+        await sleep(80);
+        expect(bodyBytes).toBe(Buffer.byteLength(body)); // the handler now holds the parsed body
+        expect(r.slots.active).toBe(1);
+        finish();
+      } finally { await r.close(); }
+    });
+
+    it('control: a handler that answers after the hang-up frees the slot at once', async () => {
+      const r = await rig({
+        slots: 1,
+        hangUpHoldMs: 10_000,
+        before: async (_req: Request, _res: Response, next: NextFunction) => { setTimeout(next, 60); return; },
+        handler: (req: Request, res: Response) => { res.json({ bytes: (req.rawBody ?? '').length }); },
+      });
+      try {
+        const body = jsonOf(SMALL_JSON_BODY_LIMIT_BYTES + 64 * 1024);
+        const socket = await openUpload(r.url.port, Buffer.byteLength(body));
+        socket.write(body);
+        await sleep(20);
+        socket.destroy();
+        await sleep(100);
         expect(r.slots.active).toBe(0);
       } finally { await r.close(); }
     });

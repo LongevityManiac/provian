@@ -4,10 +4,11 @@ import os from 'os';
 import path from 'path';
 import { createHash } from 'crypto';
 import { readProviderRecord } from './provider-formats';
-import { ProviderSessionPlugin, RESPONSE_SETTLE_MS, PROVIDER_SESSION_DISCOVERY_MS, PROVIDER_SESSION_MAX_RECORD_BYTES, processLaneOwnsMachine, processLaneOwnsFromDisk, storeNames, storeLabel } from './ProviderSessionPlugin';
+import { ProviderSessionPlugin, RESPONSE_SETTLE_MS, PROVIDER_SESSION_DISCOVERY_MS, PROVIDER_SESSION_POLL_MS, PROVIDER_SESSION_MAX_RECORD_BYTES, processLaneOwnsMachine, processLaneOwnsFromDisk, storeNames, storeLabel } from './ProviderSessionPlugin';
 import { TurnLedger, responseClaimKeys } from '../../turn-ledger';
 import { claimAgentLane, readAgentLane, readAgentLaneRecord, moveAgentLaneToSessionFiles, AGENT_LANE_UNREADABLE_GRACE_MS } from '../../agent-lane-claim';
 import { LIVE_WRITE_LAG_MS, type ProcessLister, type RunningProcess } from '../../running-programs';
+import { wireAgentLane } from '../../agent-lane-wiring';
 import { setOriginPrivacySecret } from '../../origin-privacy';
 import { commitLineage, turnLineageMarkers } from '../../turn-lineage';
 import { chatCoveredByTurns } from '../llm-session/LLMSessionPlugin';
@@ -174,7 +175,7 @@ describe('ProviderSessionPlugin — any session store, once', () => {
       expect(await settle(p)).toHaveLength(1);
     });
 
-    it('RED: a timed append mints nothing while no process of the store\'s program runs, or while the process table cannot be read', async () => {
+    it('RED: an append mints nothing when no process of the store\'s program was running as it was written; one the program wrote while running does', async () => {
       fs.mkdirSync(fooRoot(), { recursive: true });
       const file = path.join(fooRoot(), 'a.jsonl');
       fs.writeFileSync(file, '');
@@ -183,22 +184,78 @@ describe('ProviderSessionPlugin — any session store, once', () => {
       await p.rescan();
       fs.appendFileSync(file, assistant('msg_a', clock + 1, [call('toolu_a')]) + '\n');
       expect(await settle(p)).toHaveLength(0); // `bar` is another program; the daemon itself never counts
+      expect(p.captureHealth().refusedNotLive).toEqual({ program_not_running: 1 });
+      // Control: `foo-gateway` (a name that begins with the program's) runs; its append mints.
+      table = [{ pid: 2, comm: 'foo-gateway', argv: ['/opt/foo/bin/foo-gateway'] }];
+      clock += PROVIDER_SESSION_POLL_MS; await p.rescan();
+      fs.appendFileSync(file, assistant('msg_c', clock + 1, [call('toolu_c')]) + '\n');
+      expect(await settle(p)).toHaveLength(1);
+    });
+
+    it('a short session that starts and ends between two discoveries mints: the program was seen running when its records were written', async () => {
+      fs.mkdirSync(fooRoot(), { recursive: true });
+      let up = true;
+      const p = await makeFoo(() => [{ pid: 1, comm: 'zsh', argv: ['zsh'] }, ...(up ? [{ pid: 2, comm: 'foo', argv: ['foo'] }] : [])]);
+      await p.start();
+      // A new session file in a directory no store has been found in yet: found only at the next discovery.
+      fs.mkdirSync(path.join(fooRoot(), 'fresh'));
+      fs.writeFileSync(path.join(fooRoot(), 'fresh', 'run.jsonl'), assistant('msg_short', clock + 1, [call('toolu_short')]) + '\n');
+      for (let i = 0; i < 12; i++) { clock += PROVIDER_SESSION_POLL_MS; await p.rescan(); }
+      up = false; // the run ended long before the store is found
+      clock += PROVIDER_SESSION_DISCOVERY_MS;
+      expect(await settle(p)).toHaveLength(1);
+      // RED: a session written while the program was not running, found the same way, never mints.
+      fs.writeFileSync(path.join(fooRoot(), 'fresh', 'late.jsonl'), assistant('msg_late', clock + 1, [call('toolu_late')]) + '\n');
+      for (let i = 0; i < 3; i++) { clock += PROVIDER_SESSION_POLL_MS; await p.rescan(); }
+      clock += PROVIDER_SESSION_DISCOVERY_MS;
+      expect(await settle(p)).toHaveLength(0);
+      expect(p.captureHealth().refusedNotLive).toEqual({ program_not_running: 1 });
+    });
+
+    it('a new session file beside a recognized store is found on the next pass, not at the next discovery', async () => {
+      fs.mkdirSync(fooRoot(), { recursive: true });
+      fs.writeFileSync(path.join(fooRoot(), 'one.jsonl'), assistant('msg_one', clock + 1, [call('toolu_one')]) + '\n');
+      const p = await makeFoo();
+      expect(await settle(p)).toHaveLength(1);
+      fs.writeFileSync(path.join(fooRoot(), 'two.jsonl'), assistant('msg_two', clock + 1, [call('toolu_two')]) + '\n');
+      expect(await settle(p)).toHaveLength(1); // well inside the discovery interval
+    });
+
+    it('RED: a process table that cannot be read never refuses a response for good: it waits, and mints once the table reads', async () => {
+      fs.mkdirSync(fooRoot(), { recursive: true });
+      const file = path.join(fooRoot(), 'a.jsonl');
+      fs.writeFileSync(file, '');
+      let table: RunningProcess[] | null = [{ pid: 2, comm: 'foo', argv: ['foo'] }];
+      const p = await makeFoo(() => table);
+      await p.rescan();
       table = null;
       fs.appendFileSync(file, assistant('msg_b', clock + 1, [call('toolu_b')]) + '\n');
       expect(await settle(p)).toHaveLength(0);
-      expect(p.captureHealth().refusedNotLive).toEqual({ program_not_running: 1, process_table_unreadable: 1 });
-      // Control: once `foo-gateway` runs (a name that begins with the program's), the next append mints.
-      table = [{ pid: 2, comm: 'foo-gateway', argv: ['/opt/foo/bin/foo-gateway'] }];
-      fs.appendFileSync(file, assistant('msg_c', clock + 1, [call('toolu_c')]) + '\n');
-      expect(await settle(p)).toHaveLength(1);
+      let health = p.captureHealth();
+      expect(health.refusedNotLive).toEqual({});
+      expect(health.waitingForProcessTable).toBe(1);
+      expect(health.processTableUnreadable).toBeGreaterThan(0);
+      // Held across a restart too: the cursor stays before it.
+      await p.stop();
+      const q = await makeFoo(() => table);
+      await q.start();
+      clock += RESPONSE_SETTLE_MS; await q.rescan();
+      expect(q.drainPEs()).toHaveLength(0);
+      table = [{ pid: 2, comm: 'foo', argv: ['foo'] }];
+      clock += PROVIDER_SESSION_POLL_MS; await q.rescan();
+      expect(q.drainPEs()).toHaveLength(1);
+      health = q.captureHealth();
+      expect(health.refusedNotLive).toEqual({});
+      expect(health.waitingForProcessTable).toBe(0);
     });
 
     it('RED: a backdated or postdated append mints nothing; one timed since the store last changed does', async () => {
       fs.mkdirSync(fooRoot(), { recursive: true });
       const file = path.join(fooRoot(), 'a.jsonl');
       fs.writeFileSync(file, '');
-      clock = Date.now() - 5 * 60_000; // the lane started five minutes ago
+      clock = Date.now() - 5 * 60_000; // the lane started five minutes ago, and has watched `foo` run since
       const p = await makeFoo();
+      while (clock < Date.now()) { await p.rescan(); clock += 30_000; }
       clock = Date.now();
       await p.rescan();
       fs.appendFileSync(file, assistant('msg_old', Date.now() - LIVE_WRITE_LAG_MS - 60_000, [call('toolu_old')]) + '\n');
@@ -427,6 +484,24 @@ describe('ProviderSessionPlugin — any session store, once', () => {
     clock += PROVIDER_SESSION_DISCOVERY_MS;
     expect(await settle(p)).toHaveLength(1);
     expect(readAgentLaneRecord(claimFile)).toEqual({ lane: 'session_files', cutMs: null });
+  });
+
+  it('on an agent machine with no launcher recorded (no process lane), a live recognized store claims it; RED: with a launcher recorded, only the agent\'s own store does', async () => {
+    for (const launcher of [false, true]) {
+      const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-nolauncher-'));
+      const claimFile = path.join(d, 'agent-lane.json');
+      const launcherFile = path.join(d, 'process-launcher.json');
+      if (launcher) fs.writeFileSync(launcherFile, JSON.stringify({ schema: 'provian.process-launcher.v2', fingerprint: 'a'.repeat(64), mode: 'direct', template: [] }));
+      // The process lane knows no launcher name, so no store is the agent's "own".
+      const wiring = wireAgentLane({ claimFile, launcherFile, registry: { programs: () => [] }, platform: 'linux', now, launcherNames: () => [] });
+      expect(wiring.sessionLane.hasLauncher?.()).toBe(launcher);
+      const state = path.join(d, 'state.json');
+      const p = new ProviderSessionPlugin({ roots: () => [root], statePath: state, now, agentLane: wiring.sessionLane, registry: registry(), processes: running('sometool') });
+      await p.init(fakeObserver());
+      fs.writeFileSync(path.join(root, 'projects', 'p', `s-${launcher}.jsonl`), assistant(`msg_nl_${launcher}`, clock + 1, [call(`toolu_nl_${launcher}`)]) + '\n');
+      expect(await settle(p)).toHaveLength(launcher ? 0 : 1);
+      expect(readAgentLaneRecord(claimFile)).toEqual(launcher ? null : { lane: 'session_files', cutMs: null });
+    }
   });
 
   it('a machine the process lane holds moves to its session files at the first response recognized there; RED: that response, and one begun before the cut, never mint here, and the process lane mints nothing after', async () => {

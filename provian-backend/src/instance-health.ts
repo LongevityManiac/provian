@@ -80,45 +80,58 @@ export class InstanceHealth {
   };
 }
 
+/**
+ * What a request's handler has done with it. `ended` is final. "Done" by settlement is not:
+ * a handler's promise can settle while work it started without awaiting still holds `next`
+ * (an auth helper called and not returned), and that work may later pass the request on.
+ */
 interface ResponseLifecycle {
-  /** The response was ended (end() called, or 'finish' / a 'close' after end()). */
+  /** The response was ended (end() called, or 'finish' / a 'close' after end()). Final. */
   ended: boolean;
   /** The connection closed before the response was ended: the client is gone. */
   clientGone: boolean;
-  /** The route handler's promise settled without passing the request on with next(). */
+  /** The last layer to run settled its promise without passing the request on with next(). */
   settled: boolean;
+  /** Watchers have been told the handler is done (and not told since that it resumed). */
   done: boolean;
-  readonly listeners: Array<() => void>;
+  readonly watchers: HandlerWatch[];
+}
+
+/** Told when the handler is done with the request, and when work it left running resumes it. */
+export interface HandlerWatch {
+  done(): void;
+  /** A layer passed the request on after the handler had been reported done. */
+  resumed?(): void;
 }
 
 const lifecycles = new WeakMap<object, ResponseLifecycle>();
 const deadlineReleases = new WeakMap<object, () => void>();
 
-function settle(lifecycle: ResponseLifecycle): void {
+function evaluate(lifecycle: ResponseLifecycle): void {
   if (lifecycle.done) return;
   if (!lifecycle.ended && !(lifecycle.clientGone && lifecycle.settled)) return;
   lifecycle.done = true;
-  for (const listener of lifecycle.listeners.splice(0)) listener();
+  for (const watch of [...lifecycle.watchers]) watch.done();
 }
 
 function lifecycleOf(res: Response): ResponseLifecycle {
   const existing = lifecycles.get(res);
   if (existing) return existing;
-  const lifecycle: ResponseLifecycle = { ended: false, clientGone: false, settled: false, done: false, listeners: [] };
+  const lifecycle: ResponseLifecycle = { ended: false, clientGone: false, settled: false, done: false, watchers: [] };
   lifecycles.set(res, lifecycle);
-  res.once('finish', () => { lifecycle.ended = true; settle(lifecycle); });
+  res.once('finish', () => { lifecycle.ended = true; evaluate(lifecycle); });
   // Node never emits 'finish' once the client has closed the socket, so a handler that
   // completes after a hang-up is recognized by its own end() call or by its settled promise.
   res.once('close', () => {
     if (res.writableEnded) lifecycle.ended = true;
     else lifecycle.clientGone = true;
-    settle(lifecycle);
+    evaluate(lifecycle);
   });
   const end = res.end as unknown as (...args: unknown[]) => Response;
   if (typeof end === 'function') {
     res.end = function endAndSettle(this: Response, ...args: unknown[]): Response {
       lifecycle.ended = true;
-      settle(lifecycle);
+      evaluate(lifecycle);
       return end.apply(this, args);
     } as unknown as Response['end'];
   }
@@ -126,22 +139,42 @@ function lifecycleOf(res: Response): ResponseLifecycle {
 }
 
 /**
- * Runs `listener` once the request's handler is done with it: when the response is ended,
- * or, after the client has hung up, when the route handler's promise has settled. A client
- * that disconnects while its handler is still running does not count: the handler may
- * still be working, and holds whatever it read.
+ * Watches the request's handler. `done` runs when the response is ended, or, after the client
+ * has hung up, when the last layer to run has settled its promise without passing the request
+ * on. A client that disconnects while its handler is still running does not count. If work the
+ * handler left running later passes the request on, `resumed` runs and the request is not
+ * done again until the next handler ends the response or settles. Once the response has
+ * ended, `done` is final.
  */
-export function whenHandlerDone(res: Response, listener: () => void): void {
+export function watchHandler(res: Response, watch: HandlerWatch): void {
   const lifecycle = lifecycleOf(res);
-  if (lifecycle.done) listener();
-  else lifecycle.listeners.push(listener);
+  lifecycle.watchers.push(watch);
+  if (lifecycle.done) watch.done();
 }
 
-/** Records that the route handler's promise settled without passing the request on. */
+/** Runs `listener` once, when the response is ended (end() called, or it finished). */
+export function whenResponseEnded(res: Response, listener: () => void): void {
+  const lifecycle = lifecycleOf(res);
+  let fired = false;
+  const fire = (): void => { if (!fired && lifecycle.ended) { fired = true; listener(); } };
+  watchHandler(res, { done: fire });
+}
+
+/** Records that the last layer to run settled its promise without passing the request on. */
 export function markHandlerSettled(res: Response): void {
   const lifecycle = lifecycleOf(res);
   lifecycle.settled = true;
-  settle(lifecycle);
+  evaluate(lifecycle);
+}
+
+/** A layer passed the request on: the next layer owns it, so it is not finished. */
+function markHandlerPassedOn(res: Response): void {
+  const lifecycle = lifecycles.get(res);
+  if (!lifecycle) return;
+  lifecycle.settled = false;
+  if (!lifecycle.done || lifecycle.ended) return;
+  lifecycle.done = false;
+  for (const watch of [...lifecycle.watchers]) watch.resumed?.();
 }
 
 /**
@@ -178,9 +211,9 @@ function runLayer(res: Response, next: NextFunction, call: (next: NextFunction) 
   const forward: NextFunction = ((...args: unknown[]) => {
     passedOn = true;
     // A middleware may pass the request on after its own promise settled (a body parser's
-    // callback): from here the next layer owns the request, so it is not finished.
-    const lifecycle = lifecycles.get(res);
-    if (lifecycle) lifecycle.settled = false;
+    // callback, an auth helper it called without returning): from here the next layer owns
+    // the request, so it is not finished, even if it had been reported done.
+    markHandlerPassedOn(res);
     return (next as unknown as (...a: unknown[]) => unknown)(...args);
   }) as unknown as NextFunction;
   // A falsy or 'route' rejection value would read to next() as "carry on": never let a
@@ -240,10 +273,11 @@ export function installHandlerSettlement(): boolean {
  * durable outboxes and idempotency keys are the existing crash-recovery boundary.
  * The 503 is best effort: the platform may report a disconnected container as 502.
  *
- * The deadline is cleared when the handler is done (see whenHandlerDone): when it ends
- * its response, or, once the client has hung up, when its promise settles. A client
- * hanging up can never be what retires the instance; only a handler still running at
- * the deadline can.
+ * The deadline is cleared when the handler is done (see watchHandler): when it ends its
+ * response, or, once the client has hung up, when its promise settles. If work it left
+ * running later passes the request on, the deadline is armed again for the time remaining
+ * from the original start. A client hanging up can never be what retires the instance; only
+ * a handler still running at the deadline can.
  */
 export function requestDeadline(
   terminate: () => never = () => process.exit(1),
@@ -257,18 +291,30 @@ export function requestDeadline(
     const scheduled = routePath.startsWith('/v1/internal/scheduler/')
       || routePath.startsWith('/v1/internal/settlement/')
       || /^\/v1\/internal\/tasks\/github\/?$/.test(routePath);
-    const timer = setTimeout(() => {
-      console.error('[request-deadline] terminating overdue instance', req.method, req.path);
-      try {
-        if (!res.headersSent) res.status(503).json({ error: 'request_deadline_exceeded' });
-      } finally {
-        terminate();
-      }
-    }, deadlineMs ?? (scheduled ? SCHEDULED_REQUEST_DEADLINE_MS : REQUEST_DEADLINE_MS));
-    timer.unref();
-    const clear = (): void => { clearTimeout(timer); };
-    deadlineReleases.set(res, clear);
-    whenHandlerDone(res, clear);
+    const limitMs = deadlineMs ?? (scheduled ? SCHEDULED_REQUEST_DEADLINE_MS : REQUEST_DEADLINE_MS);
+    const startedAt = Date.now();
+    let released = false;
+    let timer: NodeJS.Timeout | undefined;
+    const arm = (remainingMs: number): void => {
+      timer = setTimeout(() => {
+        console.error('[request-deadline] terminating overdue instance', req.method, req.path);
+        try {
+          if (!res.headersSent) res.status(503).json({ error: 'request_deadline_exceeded' });
+        } finally {
+          terminate();
+        }
+      }, Math.max(0, remainingMs));
+      timer.unref();
+    };
+    const clear = (): void => { if (timer) clearTimeout(timer); timer = undefined; };
+    arm(limitMs);
+    deadlineReleases.set(res, () => { released = true; clear(); });
+    watchHandler(res, {
+      done: clear,
+      // Work the handler left running passed the request on after it was reported done: the
+      // deadline applies again, measured from the original start.
+      resumed: () => { if (!released && timer === undefined) arm(limitMs - (Date.now() - startedAt)); },
+    });
     next();
   };
 }
