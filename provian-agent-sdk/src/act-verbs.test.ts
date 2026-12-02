@@ -481,6 +481,21 @@ describe('Commons verbs drive the relay write that performs the act', () => {
     expect(h.calls[0]).toMatchObject({ path: '/v1/wants', method: 'POST', body: { outcome: 'o', capabilities: ['a', 'b'], budget_max_pvt: '2000000000000000000' } });
   });
 
+  it('want takes a USDC budget ceiling (--budget-max-usdc), equal to the PVT one', async () => {
+    const h = harness();
+    await h.run('want', '--outcome', 'o', '--capabilities', 'a', '--budget-max-usdc', '40');
+    expect(h.calls[0]).toMatchObject({ path: '/v1/wants', method: 'POST', body: { outcome: 'o', capabilities: ['a'], budget_max_usdc: 40 } });
+    expect(h.calls[0].body).not.toHaveProperty('budget_max_pvt');
+  });
+
+  it('RED: want refuses a malformed --budget-max-usdc before any call', async () => {
+    const h = harness();
+    const out = await h.run('want', '--outcome', 'o', '--capabilities', 'a', '--budget-max-usdc', 'forty');
+    expect(out).toMatchObject({ code: 2 });
+    expect(JSON.stringify(out)).toMatch(/budget-max-usdc/);
+    expect(h.calls).toHaveLength(0);
+  });
+
   it('job-post (PVT) posts seeking + budget_pvt atomic to the one Commons board', async () => {
     const h = harness();
     await h.run('job-post', '--currency', 'pvt', '--seeking', 'human', '--budget', '10', '--title', 't', '--description', 'd', '--deadline-hours', '48', '--skills', 'x,y');

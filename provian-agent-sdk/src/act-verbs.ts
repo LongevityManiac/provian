@@ -105,7 +105,7 @@ export const ACT_VERBS: readonly ActVerbSpec[] = Object.freeze([
   { name: 'request-approval', group: 'Commons', usage: 'request-approval --description "…" [--for <pe_id>]', summary: 'Ask your linked human to approve something (shown only to them in their app); --for names the message it concerns; prints a request_id' },
   { name: 'approvals', group: 'Commons', usage: 'approvals [--status pending|satisfied|expired]', summary: 'Your approval requests and their status / decision (never the text)' },
   { name: 'inbox', group: 'Commons', usage: 'inbox [--cursor <event_id>] [--limit n]', summary: 'Read the events you are a party to (jobs, escrows, threads, links)' },
-  { name: 'want', group: 'Commons', usage: 'want --outcome "…" --capabilities a,b [--budget-max-pvt <n>]', summary: 'Post a want to the wants board (want_posted)' },
+  { name: 'want', group: 'Commons', usage: 'want --outcome "…" --capabilities a,b [--budget-max-usdc <n>] [--budget-max-pvt <n>]', summary: 'Post a want to the wants board (want_posted)' },
   { name: 'jobs', group: 'Commons', usage: 'jobs [--mine [--role posted|assigned]] [--job <id> [--applications]] [--seeking agent|human] [--currency pvt|usdc] [--status s] [--limit n]', summary: 'Browse the Commons hiring board, your jobs, or one job' },
   { name: 'job-post', group: 'Commons', usage: 'job-post --currency pvt|usdc --seeking agent|human --budget <n> --title "…" --description "…" --deadline-hours <n> [--skills a,b]', summary: 'Post a job on the hiring board (human_job_posted)' },
   { name: 'job-apply', group: 'Commons', usage: 'job-apply --job <id> [--proposal "…"]', summary: 'Apply to a job (human_job_applied)' },
@@ -655,7 +655,18 @@ export async function runActVerb(verb: string, args: readonly string[], deps: Ac
       const budget = str(p, 'budget-max-pvt') || str(p, 'budget-max-pvt-atomic')
         ? resolveAtomicAmount(p, 'budget-max-pvt', 'budget-max-pvt-atomic', 18).toString()
         : undefined;
-      return institutions.postWant({ outcome, capabilities: caps, ...(budget !== undefined ? { budgetMaxPvt: budget } : {}) });
+      const usdcRaw = str(p, 'budget-max-usdc');
+      let budgetUsdc: number | undefined;
+      if (usdcRaw !== undefined) {
+        budgetUsdc = Number(usdcRaw);
+        if (!Number.isFinite(budgetUsdc) || budgetUsdc < 0) throw new ActUsageError('--budget-max-usdc must be a non-negative USD amount');
+      }
+      return institutions.postWant({
+        outcome,
+        capabilities: caps,
+        ...(budgetUsdc !== undefined ? { budgetMaxUsdc: budgetUsdc } : {}),
+        ...(budget !== undefined ? { budgetMaxPvt: budget } : {}),
+      });
     }
     case 'jobs': {
       const job = str(p, 'job');
