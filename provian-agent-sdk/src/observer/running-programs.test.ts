@@ -112,3 +112,27 @@ describe('the Windows process table', () => {
     expect(windowsProcessLister(fake({ 'powershell.exe': JSON.stringify({ ProcessId: 1001, Name: 'codex.exe', ExecutablePath: null, CommandLine: null }) }).run, -1)()!.map(p => p.argv)).toEqual([['codex.exe']]);
   });
 });
+
+describe('a described program is seen by its script however the command line spells the path', () => {
+  const openclaw = { program: 'openclaw', processNames: ['openclaw', 'node'], scriptPaths: [String.raw`C:\Users\ana\AppData\Roaming\npm\node_modules\openclaw`] };
+  const node = String.raw`C:\Program Files\nodejs\node.exe`;
+  const seen = (script: string): boolean => describedProgramRunning(openclaw, [{ pid: 9, exe: node, argv: [node, script, 'gateway'] }]);
+
+  it("npm's cmd shim (doubled backslash), its PowerShell shim (forward slashes) and another case all match on Windows", () => {
+    expect(seen(String.raw`C:\Users\ana\AppData\Roaming\npm\\node_modules\openclaw\dist\index.js`)).toBe(true);
+    expect(seen('C:\\Users\\ana\\AppData\\Roaming\\npm/node_modules/openclaw/dist/index.js')).toBe(true);
+    expect(seen(String.raw`c:\users\ana\appdata\roaming\npm\node_modules\OpenClaw\dist\index.js`)).toBe(true);
+  });
+
+  it('RED: a sibling package or another directory never matches', () => {
+    expect(seen(String.raw`C:\Users\ana\AppData\Roaming\npm\node_modules\openclaw-fork\dist\index.js`)).toBe(false);
+    expect(seen(String.raw`C:\Users\ana\AppData\Roaming\npm\node_modules\other\openclaw\index.js`)).toBe(false);
+  });
+
+  it('a macOS script path with a space in it matches though the command line was split on spaces; RED: a different path does not', () => {
+    const mac = { program: 'openclaw', processNames: ['openclaw', 'node'], scriptPaths: ['/Users/ana/My Tools/node_modules/openclaw'] };
+    const line = (rest: string) => ['/usr/local/bin/node', ...rest.split(/\s+/)];
+    expect(describedProgramRunning(mac, [{ pid: 9, exe: '/usr/local/bin/node', argv: line('/Users/ana/My Tools/node_modules/openclaw/dist/index.js gateway') }])).toBe(true);
+    expect(describedProgramRunning(mac, [{ pid: 9, exe: '/usr/local/bin/node', argv: line('/Users/ana/My Other/node_modules/openclaw/dist/index.js gateway') }])).toBe(false);
+  });
+});

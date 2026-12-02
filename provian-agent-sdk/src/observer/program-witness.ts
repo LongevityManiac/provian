@@ -462,26 +462,45 @@ function processIdentity(p: PeerProcessEntry): { names: string[]; candidates: st
   // Only the executable or the runtime's script operand names a program.
   // Prompt text and later option arguments can never impersonate that script.
   let script: string | undefined;
+  let rest: string | undefined;
   if (/^(node|nodejs|python[0-9.]*)$/.test(names[0] ?? '')) {
     const withValue=new Set(['--require','-r','--import','--loader','--experimental-loader','--conditions','-c']);
     for(let i=1;i<argv.length;i++){
       const arg=argv[i];
       if(['-e','--eval','-p','--print','-m'].includes(arg)) break;
       if(withValue.has(arg)){i++;continue;}
-      if(arg==='--'){script=argv[i+1];break;}
+      if(arg==='--'){script=argv[i+1];rest=argv.slice(i+1).join(' ');break;}
       if(arg.startsWith('-'))continue;
-      script=arg;break;
+      script=arg;rest=argv.slice(i).join(' ');break;
     }
   }
-  return { names, candidates: [executable,...(script ? [script] : [])] };
+  // A command line read as one string (macOS) splits a script path with a space in it; the
+  // rest of the line from the script operand on still starts with that path.
+  return { names, candidates: [executable,...(script ? [script] : []),...(rest && rest !== script ? [rest] : [])] };
 }
 
 function identityIsProgram(x: Pick<ProgramWitness, 'processNames' | 'scriptPaths'>, id: { names: string[]; candidates: string[] }): boolean {
-  return x.processNames.some(n=>id.names.includes(n)) && (!x.scriptPaths?.length || x.scriptPaths.some(root=>id.candidates.some(candidate=>candidate===root || candidate.startsWith(root+path.sep) || (windowsRoot(root) && candidate.startsWith(root+'\\')))));
+  return x.processNames.some(n=>id.names.includes(n)) && (!x.scriptPaths?.length || x.scriptPaths.some(root=>id.candidates.some(candidate=>underRoot(candidate, root))));
 }
 
-/** A drive or UNC path: one a Windows command line names with backslashes, on whichever platform reads it. */
-const windowsRoot = (root: string): boolean => /^[A-Za-z]:\\|^\\\\/.test(root);
+function underRoot(candidate: string, root: string): boolean {
+  if (candidate === root || candidate.startsWith(root + path.sep)) return true;
+  if (!windowsRoot(root)) return false;
+  // Windows paths compare without case, and either separator, repeated or not, ends a directory:
+  // npm's shims start a script as `...\npm\\node_modules\...` (cmd) or `...\npm/node_modules/...` (PowerShell).
+  const r = windowsPathKey(root);
+  const c = windowsPathKey(candidate);
+  return c === r || c.startsWith(r + '\\');
+}
+
+/** A drive or UNC path: one a Windows command line names, on whichever platform reads it. */
+const windowsRoot = (root: string): boolean => /^[A-Za-z]:[\\/]|^[\\/]{2}[^\\/]/.test(root);
+
+function windowsPathKey(p: string): string {
+  const unc = /^[\\/]{2}[^\\/]/.test(p);
+  const body = p.replace(/[\\/]+/g, '\\').replace(/\\$/, '');
+  return (unc ? '\\' + body : body).toLowerCase();
+}
 
 /** True when this process is one of the program's, by the test `identify` applies to each program. */
 export function processIsProgram(program: Pick<ProgramWitness, 'processNames' | 'scriptPaths'>, p: PeerProcessEntry): boolean {
