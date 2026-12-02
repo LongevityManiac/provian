@@ -48,6 +48,7 @@ import express from 'express';
 import request from 'supertest';
 import { NOVELTY_COUNTERS_COLLECTION } from './batch-pricing-counters';
 import { cloudRunSizing } from './__test-helpers__/cloud-run-sizing';
+import { opGrowth } from './meter-cost-growth';
 
 const EMULATOR = process.env.FIRESTORE_EMULATOR_HOST;
 const suite = EMULATOR ? describe : describe.skip;
@@ -1223,27 +1224,16 @@ suite('PE meter — measured Firestore cost of an Atlas-sized agent (emulator)',
       oldEnvelopes += envName + Object.entries(env).reduce((t, [k, v]) => t + strSize(k) + valueSize(v), 0) + 32 + envIdx;
     }
 
-    // ── growth of any op count with history: the last day against every day of the steady half.
-    // A count that grows with history exceeds all of them; day-to-day noise (a bounded recent
-    // window catching one batch more or fewer) does not. ──
-    const growth: string[] = [];
+    // ── growth of any op count with history, over the steady window (meter-cost-growth.ts): a
+    // count that held one value rising on the last day, or a varying count trending upward across
+    // the window. Day-to-day noise (the phone's ack transactions retrying under contention) has no
+    // trend and stays green. ──
     const steadyFrom = Math.max(0, DAYS - 2 * SETTLE_EVERY_DAYS - 7);
-    for (const p of phases) {
-      const b = byCollection[DAYS - 1][p];
-      // Like for like: with a longer settlement interval, compare days at the
-      // same point of the settlement period (a settlement day only with settlement days).
-      const earlier = Array.from({ length: DAYS - 1 - steadyFrom }, (_, i) => steadyFrom + i)
-        .filter((d) => d % SETTLE_EVERY_DAYS === (DAYS - 1) % SETTLE_EVERY_DAYS)
-        .map((d) => byCollection[d][p]);
-      if (earlier.length === 0) continue;
-      for (const coll of new Set([...earlier.flatMap((a) => Object.keys(a)), ...Object.keys(b)])) {
-        for (const f of ['reads', 'writes', 'deletes'] as const) {
-          const x = Math.max(...earlier.map((a) => a[coll]?.[f] ?? 0));
-          const y = b[coll]?.[f] ?? 0;
-          if (y > x) growth.push(`${p}:${coll}:${f} ${x}->${y}`);
-        }
-      }
-    }
+    // Like for like: with a longer settlement interval, compare days at the
+    // same point of the settlement period (a settlement day only with settlement days).
+    const growthWindow = Array.from({ length: DAYS - steadyFrom }, (_, i) => steadyFrom + i)
+      .filter((d) => d % SETTLE_EVERY_DAYS === (DAYS - 1) % SETTLE_EVERY_DAYS);
+    const growth = opGrowth(Array.from({ length: DAYS }, (_, d) => byCollection[d]), phases, growthWindow);
 
     // ── the annual arithmetic (us-central1 list prices, 2026-10-04) ──
     // The relay's database is the nam5 multi-region (Firestore Standard list prices there; a
