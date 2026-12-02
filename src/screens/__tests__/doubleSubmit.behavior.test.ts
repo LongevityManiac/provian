@@ -302,6 +302,20 @@ describe('Work board: Message when seven days of posting and messaging are neede
         expect(c.Alert.alert).not.toHaveBeenCalled();
     });
 
+    it('RED: once the pass opens, the price is cleared before the message goes, so no later Send charges again', async () => {
+        const { c, openThread, send } = message();
+        c.passPrice = 15;
+        openThread.mockRejectedValueOnce(new Error('relay_unavailable'));
+        await send();
+        expect(c.openApprovedSpeechWindow).toHaveBeenCalledTimes(1);
+        // cleared after the pass opened, before the send that failed
+        expect(c.setPassPrice).toHaveBeenCalledWith(null);
+        expect(c.setPassPrice.mock.invocationCallOrder[0]).toBeGreaterThan(c.openApprovedSpeechWindow.mock.invocationCallOrder[0]);
+        expect(c.setPassPrice.mock.invocationCallOrder[0]).toBeLessThan(openThread.mock.invocationCallOrder[0]);
+        expect(c.setPassPrice).toHaveBeenCalledTimes(1);
+        expect(c.Alert.alert).toHaveBeenCalledTimes(1);
+    });
+
     it('a 428 after the pass was opened is an error, not a second charge', async () => {
         const { c, openThread, send } = message();
         c.passPrice = 15;
