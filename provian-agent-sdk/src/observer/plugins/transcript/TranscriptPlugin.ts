@@ -28,7 +28,7 @@ import os from 'os';
 import type { ProvianObserver } from '../../ProvianObserver';
 import type { ObserverPlugin, PECommitOutcome } from '../PluginInterface';
 import type { PluginPE, PluginContribution, SessionState } from '../../types';
-import { ProgramWitnessRegistry, programWitnessPath, describedEvents, recordPlacementProblem, recordSourcesAsync, readSource, sourceCheckpoint, sameFileStamp, FileCheckpoint, valuesAt, writeLocal, hash, canonicalRecord, type ProgramWitness, type FileStamp, type RecordSource } from '../../program-witness';
+import { ProgramWitnessRegistry, programWitnessPath, describedEvents, recordPlacementProblem, recordSourcesAsync, readSource, sourceCheckpoint, sameFileStamp, FileCheckpoint, valuesAt, writeLocal, LaneStateFile, hash, canonicalRecord, type ProgramWitness, type FileStamp, type RecordSource } from '../../program-witness';
 import { toolInputOriginDrafts, stampWitness, mergeInputOrigins } from '../../origin-capture';
 import { linkSpendInvocationFromToolCall, pairLinkSpend, linkSpendBindingTag, type LinkSpendInvocation } from '../../../link-invocation';
 import { recognizeLinkSpendInText, linkSpendDescription, linkSpendWitnessMetadata } from '../../../link-witness';
@@ -132,7 +132,10 @@ export class TranscriptPlugin implements ObserverPlugin {
  setDeviceRegisteredAtMs(ms:number|null):void{this.deviceRegisteredAtMs=ms;}
  drainPEs():PluginPE[]{const out=this.queue;this.queue=[];return out;}
  onCommitted(pe:PluginPE,outcome:PECommitOutcome):void{if(!pe.idempotencyKey)return;if(outcome==='failed'){this.queue.push(pe);return;}delete this.state.pending[pe.idempotencyKey];this.save();}
- private save():void{writeLocal(this.statePath,this.state);}
+ private stateFile?:LaneStateFile;
+ private save():void{this.file().save(this.state);}
+ private savePass():void{this.file().savePass(this.state);}
+ private file():LaneStateFile{return this.stateFile??=new LaneStateFile(this.statePath,['lastReadMs','lastPassStartMs','sightings'],this.now);}
  private flag(program:string):void{this.broken.add(program);writeLocal(path.join(path.dirname(this.statePath),'witness-action-required.json'),{instruction:'Your observer cannot parse the current session records. Inspect the real files. Re-describe their response/tool format with provian witness configure --description <local-json-file>: it refuses a description that leaves a record the observer will read unplaced and names the first one. Keep the observer running. Never declare work or submit PEs.',programs:[...this.broken]});this.observer.log('warn','capture.session_format_broken — re-describe your session store',{program});}
  /** One read of the process table per pass: which described programs (by their process identity) are running. */
  private observePrograms(programs:readonly ProgramWitness[]):void{
@@ -332,7 +335,7 @@ export class TranscriptPlugin implements ObserverPlugin {
   // Responses and spends the sightings could not decide before: decided now, if they can be.
   for(const [id,r] of Object.entries(this.state.responses))if(r.waiting){const p=described.find(x=>x.program===r.program);if(p)this.emit(p,id);}
   this.decideSpends();
-  this.state.lastReadMs=this.now();this.state.lastPassStartMs=passStart;this.save();
+  this.state.lastReadMs=this.now();this.state.lastPassStartMs=passStart;this.savePass();
  }
  private holdSpend(program:string,times:number[],pe:PluginPE):void{
   (this.state.heldSpends??={})[pe.idempotencyKey!]={pe,program,times};

@@ -65,6 +65,7 @@ public static class W {
 '@
 $startWatcher = @'
 param($out, $stop)
+$ErrorActionPreference = 'Stop'
 Register-CimIndicationEvent -ClassName Win32_ProcessStartTrace -SourceIdentifier pstart | Out-Null
 while (-not (Test-Path $stop)) {
   $e = Wait-Event -SourceIdentifier pstart -Timeout 1
@@ -98,6 +99,9 @@ function StartsSince([datetime]$since) {
 # A window from a console host or a program the observer could run.
 $ConsoleNames = @('conhost', 'node', 'claude', 'powershell', 'pwsh', 'cmd', 'schtasks', 'netstat', 'OpenConsole', 'WindowsTerminal', 'git', 'tasklist', 'wmic')
 function ConsoleWindows($list) { @($list | Where-Object { $ConsoleNames -contains $_.Name -or $_.Class -eq 'ConsoleWindowClass' -or $_.Class -eq 'CASCADIA_HOSTING_WINDOW_CLASS' }) }
+# Any window the user could see from Provian: a console window, an error report, or any window of a
+# process in the observer's tree (`$pids`: the tree plus everything started from it, however briefly).
+function ProvianWindows($list, $pids) { @($list | Where-Object { $pids.Contains([int]$_.Pid) -or $_.Name -eq 'WerFault' -or $ConsoleNames -contains $_.Name -or $_.Class -eq 'ConsoleWindowClass' -or $_.Class -eq 'CASCADIA_HOSTING_WINDOW_CLASS' }) }
 
 function RegisterTaskXml([string]$command, [string]$arguments) {
   $xml = @"
@@ -141,8 +145,11 @@ RegisterTaskXml $Node '-e "setTimeout(()=>{},20000)"'
 schtasks /Run /TN $TaskName | Out-Null
 Start-Sleep -Seconds 12
 $red = ConsoleWindows (NewWindowsSince $t)
+$redStarts = @((StartsSince $t) | Where-Object { $_.Name -eq 'node.exe' })
 KillObservers; schtasks /Delete /TN $TaskName /F | Out-Null
 $summary.control_loud_task_windows = $red.Count
+$summary.control_start_watcher_saw_node = $redStarts.Count
+if ($redStarts.Count -eq 0) { Log 'INCONCLUSIVE: the start watcher recorded no start for the control task'; $summary.verdict = 'inconclusive'; $summary | ConvertTo-Json | Set-Content (Join-Path $Out 'summary.json'); New-Item $Stop | Out-Null; exit 2 }
 Log "control: old-style task showed $($red.Count) console window(s): $(($red | ForEach-Object { "$($_.Name)/$($_.Class)" }) -join ', ')"
 if ($red.Count -eq 0) { Log 'INCONCLUSIVE: this desktop showed no window for a task that opens one'; $summary.verdict = 'inconclusive'; $summary | ConvertTo-Json | Set-Content (Join-Path $Out 'summary.json'); New-Item $Stop | Out-Null; exit 2 }
 Start-Sleep -Seconds 3
@@ -172,7 +179,16 @@ function Descendants([int]$root) {
   $all = Get-CimInstance Win32_Process
   $ids = [System.Collections.Generic.HashSet[int]]::new(); [void]$ids.Add($root)
   do { $n = $ids.Count; foreach ($p in $all) { if ($ids.Contains([int]$p.ParentProcessId) -and $p.ProcessId -ne $p.ParentProcessId) { [void]$ids.Add([int]$p.ProcessId) } } } while ($ids.Count -ne $n)
-  $ids
+  , $ids
+}
+# The tree plus every process started from it since `$since` (closed over the start log, so a
+# program that ran for a moment still counts).
+function WithStartedFrom($tree, [datetime]$since) {
+  $ids = [System.Collections.Generic.HashSet[int]]::new()
+  foreach ($i in $tree) { [void]$ids.Add([int]$i) }
+  $starts = StartsSince $since
+  do { $n = $ids.Count; foreach ($s in $starts) { if ($ids.Contains($s.Parent)) { [void]$ids.Add($s.Pid) } } } while ($ids.Count -ne $n)
+  , $ids
 }
 function CpuOf($ids) { $s = 0.0; foreach ($id in $ids) { $p = Get-Process -Id $id -ErrorAction SilentlyContinue; if ($p) { $s += $p.TotalProcessorTime.TotalSeconds } }; $s }
 
@@ -183,7 +199,8 @@ $conhostHost = Get-CimInstance Win32_Process -Filter "ProcessId=$($obs.ParentPro
 $root = if ($conhostHost -and $conhostHost.Name -eq 'conhost.exe') { [int]$conhostHost.ProcessId } else { [int]$obs.ProcessId }
 $summary.observer_parent = if ($conhostHost) { $conhostHost.Name } else { '?' }
 $summary.warmup_windows_console = (ConsoleWindows (NewWindowsSince $installStart)).Count
-$summary.warmup_observer_starts = @((StartsSince $installStart) | Where-Object { (Descendants $root).Contains($_.Pid) -or $_.Parent -eq $root }).Count
+$rootTree = Descendants $root
+$summary.warmup_observer_starts = @((StartsSince $installStart) | Where-Object { $rootTree.Contains($_.Pid) -or $_.Parent -eq $root }).Count
 Log "observer node $($obs.ProcessId) under $($summary.observer_parent) $root"
 
 function Phase([string]$name, [int]$seconds, [scriptblock]$during) {
@@ -193,13 +210,16 @@ function Phase([string]$name, [int]$seconds, [scriptblock]$during) {
   if ($during) { & $during }
   Start-Sleep -Seconds $seconds
   $tree1 = Descendants $root
-  $treeAll = [System.Collections.Generic.HashSet[int]]::new($tree0); $treeAll.UnionWith($tree1)
+  $treeAll = [System.Collections.Generic.HashSet[int]]::new()
+  foreach ($i in $tree0) { [void]$treeAll.Add([int]$i) }
+  foreach ($i in $tree1) { [void]$treeAll.Add([int]$i) }
   $c1 = CpuOf $treeAll
   $wall = ((Get-Date) - $w0).TotalSeconds
   $starts = StartsSince $t0
   # Every program started with the observer's tree as parent (the tree at either end of the phase).
   $mine = @($starts | Where-Object { $treeAll.Contains($_.Parent) })
   $win = NewWindowsSince $t0
+  $provianPids = WithStartedFrom $treeAll $t0
   $cores = [Environment]::ProcessorCount
   $r = [ordered]@{
     seconds = [math]::Round($wall, 1)
@@ -210,6 +230,8 @@ function Phase([string]$name, [int]$seconds, [scriptblock]$during) {
     programs_started_by_observer = $mine.Count
     programs_started_by_observer_list = @($mine | ForEach-Object { $_.Name })
     console_windows = (ConsoleWindows $win).Count
+    provian_windows = @(ProvianWindows $win $provianPids | ForEach-Object { "$($_.Name)/$($_.Class)/$($_.Title)" })
+    all_starts = $starts.Count
     all_new_windows = @($win | ForEach-Object { "$($_.Name)/$($_.Class)/$($_.Title)" })
     minute_ticks_in_phase = [math]::Floor($wall / 60)
   }
@@ -241,6 +263,29 @@ setTimeout(() => { clearInterval(a); clearInterval(b); clearInterval(c); console
 $busy = $null
 $summary.busy = Phase 'busy' $BusySec { $script:busy = Start-Process -PassThru -WindowStyle Hidden -FilePath (Join-Path $fakeDir 'claude.exe') -ArgumentList @("`"$busyJs`"", "`"$(Join-Path $proj 'proof.jsonl')`"", $BusySec) }
 $summary.busy_tool_cpu_seconds = if ($busy) { [math]::Round((Get-Process -Id $busy.Id -ErrorAction SilentlyContinue).TotalProcessorTime.TotalSeconds, 2) } else { $null }
+# Control: the start watcher saw the busy tool's commands (about 20 a second).
+$summary.busy_tool_commands_seen = if ($busy) { @((StartsSince ($installStart)) | Where-Object { $_.Parent -eq $busy.Id }).Count } else { 0 }
+
+# The every-minute check: the observer ends (as after a crash or a self-update), and the task's next
+# minute tick starts it again. Nothing may show while it does.
+$tickStart = (Get-Date).ToUniversalTime()
+$before = (ObserverNode).ProcessId
+foreach ($i in (Descendants $root)) { Stop-Process -Id $i -Force -ErrorAction SilentlyContinue }
+$deadline = (Get-Date).AddSeconds(150)
+do { Start-Sleep -Seconds 3; $again = ObserverNode } until (($again -and $again.ProcessId -ne $before) -or (Get-Date) -gt $deadline)
+Start-Sleep -Seconds 20
+$againHost = if ($again) { Get-CimInstance Win32_Process -Filter "ProcessId=$($again.ParentProcessId)" } else { $null }
+$seed = @((StartsSince $tickStart) | Where-Object { $_.Name -in @('conhost.exe', 'node.exe') } | ForEach-Object { $_.Pid })
+$tickPids = WithStartedFrom $seed $tickStart
+$tickWin = NewWindowsSince $tickStart
+$summary.tick_restart = [ordered]@{
+  restarted = [bool]$again
+  seconds = [math]::Round(((Get-Date).ToUniversalTime() - $tickStart).TotalSeconds, 1)
+  under_headless_host = [bool]($againHost -and $againHost.Name -eq 'conhost.exe' -and $againHost.CommandLine -like '*--headless*')
+  console_windows = (ConsoleWindows $tickWin).Count
+  provian_windows = @(ProvianWindows $tickWin $tickPids | ForEach-Object { "$($_.Name)/$($_.Class)/$($_.Title)" })
+}
+Log "tick restart : $($summary.tick_restart | ConvertTo-Json -Compress)"
 
 New-Item $Stop | Out-Null
 Start-Sleep -Seconds 2
@@ -251,8 +296,13 @@ $fail = @()
 if (-not $summary.upgrade_rewrote_task) { $fail += 'old-style task not rewritten' }
 if (-not $summary.installed_task_headless) { $fail += 'installed task is not headless' }
 if ($summary.warmup_windows_console -gt 0) { $fail += 'console window at start' }
+if ($summary.warmup_observer_starts -lt 1) { $fail += 'inconclusive: no start recorded for the observer itself' }
+if ($summary.busy_tool_commands_seen -lt 100) { $fail += 'inconclusive: the start watcher missed the busy tool commands' }
+if (-not $summary.tick_restart.restarted) { $fail += 'the minute tick did not restart the observer' }
+if (-not $summary.tick_restart.under_headless_host) { $fail += 'the minute tick started the observer outside the headless host' }
+if ($summary.tick_restart.console_windows -gt 0 -or $summary.tick_restart.provian_windows.Count -gt 0) { $fail += 'a window on the minute tick' }
 foreach ($p in 'idle', 'busy') {
-  if ($summary[$p].console_windows -gt 0) { $fail += "console window while $p" }
+  if ($summary[$p].console_windows -gt 0 -or $summary[$p].provian_windows.Count -gt 0) { $fail += "window while $p" }
   if ($summary[$p].programs_started_by_observer -gt 0) { $fail += "observer started programs while $p" }
 }
 $summary.failures = $fail

@@ -59,7 +59,7 @@ import { createHash, type Hash } from 'crypto';
 import type { ProvianObserver } from '../../ProvianObserver';
 import type { ObserverPlugin, PECommitOutcome } from '../PluginInterface';
 import type { PluginContribution, PluginPE, SessionState } from '../../types';
-import { ProgramWitnessRegistry, programWitnessPath, writeLocal } from '../../program-witness';
+import { LaneStateFile, ProgramWitnessRegistry, programWitnessPath, writeLocal } from '../../program-witness';
 import { toolInputOriginDrafts, stampWitness, mergeInputOrigins } from '../../origin-capture';
 import { computeTurnId, TURN_ID_MAX_CHARS } from '../turn-identity';
 import { readProviderRecord, type RecognizedResponse, type ProviderFormat } from './provider-formats';
@@ -359,7 +359,11 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     return out;
   }
 
-  private save(): void { writeLocal(this.statePath, this.state); }
+  private stateFile?: LaneStateFile;
+  private file(): LaneStateFile { return this.stateFile ??= new LaneStateFile(this.statePath, ['sightings'], this.now); }
+  private save(): void { this.file().save(this.state); }
+  /** The end of a pass: only the program sightings moved → written at most every LANE_STATE_PASS_SAVE_MS. */
+  private savePass(): void { this.file().savePass(this.state); }
 
   /** Session roots a described program owns are read by the transcript lane, never here. */
   private describedRoots(): string[] {
@@ -509,7 +513,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       const moved = this.agentLane?.moveHere() ?? null;
       if (moved && moved.cutMs !== null && this.state.cutApplied !== moved.cutMs) this.applyCut(moved.cutMs);
     }
-    this.save();
+    this.savePass();
   }
 
   /**

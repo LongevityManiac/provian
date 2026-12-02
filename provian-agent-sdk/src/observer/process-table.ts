@@ -39,8 +39,12 @@ export interface TableRow {
   readonly comm: string;
   /** The executable's path, when the OS tells it. */
   readonly path: string | null;
-  /** macOS: the command's words. Windows: empty (see `cmdline`). */
+  /** macOS: the command's words, as they are. Windows: empty (see `cmdline`). */
   readonly argv: readonly string[];
+  /** macOS, only when they differ from `comm` / `argv`: as `LC_ALL=C ps` prints them (tab, newline,
+   *  control and non-ASCII bytes escaped). */
+  readonly psComm?: string;
+  readonly psArgv?: readonly string[];
   /** Windows only: the whole command line, as Windows keeps it. */
   readonly cmdline: string | null;
   /** macOS, for pids a reader asked to measure: resident memory (KiB) and CPU time (ms). */
@@ -234,8 +238,12 @@ export function parseTableAnswer(msg: Record<string, unknown> | null, platform: 
       rows.push({ pid, ppid: int(r.ppid), pgid: null, uid: null, startSec: null, comm: name, path: str(r.exe), argv: [], cmdline: str(r.cmd) });
     } else {
       const argv = Array.isArray(r.argv) ? r.argv.filter((w): w is string => typeof w === 'string') : [];
+      const vargv = Array.isArray(r.vargv) ? r.vargv.filter((w): w is string => typeof w === 'string') : null;
+      const vcomm = str(r.vcomm);
       rows.push({
         pid, ppid: int(r.ppid), pgid: int(r.pgid), uid: int(r.uid), startSec: int(r.start), comm: str(r.comm) ?? '', path: str(r.path), argv, cmdline: null,
+        ...(vargv ? { psArgv: vargv } : {}),
+        ...(vcomm !== null ? { psComm: vcomm } : {}),
         ...(int(r.rssKb) !== null ? { rssKb: int(r.rssKb)! } : {}),
         ...(int(r.cpuMs) !== null ? { cpuMs: int(r.cpuMs)! } : {}),
       });
@@ -405,5 +413,16 @@ export function psLstart(startSec: number): string {
 
 /** A macOS row's command words as `ps -o command=` would give them, split on whitespace. */
 export function psWords(row: TableRow): string[] {
+  return (row.psArgv ?? row.argv).join(' ').split(/\s+/).filter(Boolean);
+}
+
+/** The command's words as a UTF-8 `ps -o args=` showed them: the bytes as they are, split at spaces
+ *  (paths compare with paths). */
+export function rawWords(row: TableRow): string[] {
   return row.argv.join(' ').split(/\s+/).filter(Boolean);
+}
+
+/** `ps -o comm=` under `LC_ALL=C`. */
+export function psComm(row: TableRow): string {
+  return row.psComm ?? row.comm;
 }

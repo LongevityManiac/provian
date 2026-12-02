@@ -17,7 +17,7 @@
  * A table that cannot be read is `null`: the lanes then decide nothing until it reads (unknown = block).
  */
 import path from 'path';
-import { sharedProcessTable, psWords, type TableSnapshot } from './process-table';
+import { sharedProcessTable, rawWords, type TableSnapshot } from './process-table';
 import { defaultSnapshotReader } from './plugins/process-lane/snapshot';
 import { launcherNames } from './plugins/process-lane/ProcessLanePlugin';
 import { processIsProgram, type ProgramWitness } from './program-witness';
@@ -107,9 +107,10 @@ export function processesFromTable(snap: TableSnapshot, platform: 'darwin' | 'wi
   const out: RunningProcess[] = [];
   for (const r of snap.rows) {
     if (r.pid === self) continue;
-    // macOS rows read as `ps -o comm=` (the executable) and `ps -o args=` (words) gave them.
+    // macOS rows read as `ps -o comm=` (the executable) and `ps -o args=` (words) gave them in a UTF-8
+    // locale: the bytes as they are, so a described program's script path matches its own spelling.
     out.push(platform === 'darwin'
-      ? { pid: r.pid, comm: path.basename(r.comm), exe: r.comm, argv: psWords(r) }
+      ? { pid: r.pid, comm: path.basename(r.comm), exe: r.comm, argv: rawWords(r) }
       : win32Process(r.pid, r.comm, r.path, r.cmdline));
   }
   return out;

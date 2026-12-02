@@ -11,8 +11,9 @@
  *                            pids also get resident memory (KiB) and CPU time (ms).
  *   O <id> <client> <server> the pid owning the loopback TCP connection client port -> server port
  *
- * The command's words and comm are encoded as `ps` encodes them (strvis: tab, newline, control and
- * non-ASCII bytes escaped), so a word reads the same as it did under `ps`.
+ * "comm" and "argv" are the bytes as they are (a path compares with a path). When any of them has a
+ * byte `ps` escapes (tab, newline, control, non-ASCII), the row also carries "vcomm" / "vargv": the
+ * same words as `LC_ALL=C ps` prints them (strvis), for what must read exactly as it did under `ps`.
  *
  * It exits when stdin closes (the observer went away).
  */
@@ -80,8 +81,17 @@ static void bstr(buf_t *b, const char *s, size_t n) {
   }
   bput(b, "\"", 1);
 }
-/* A word as `ps` prints it: escaped with strvis(VIS_TAB | VIS_NL | VIS_NOSLASH). */
+/* Does `ps` print this word differently (strvis(VIS_TAB | VIS_NL | VIS_NOSLASH) escapes a byte)? */
+static int needs_vis(const char *s, size_t n) {
+  for (size_t i = 0; i < n; i++) {
+    unsigned char c = (unsigned char)s[i];
+    if (c < 0x20 || c >= 0x7f) return 1;
+  }
+  return 0;
+}
+/* A word as `ps` prints it. */
 static void bvstr(buf_t *b, const char *s, size_t n) {
+  if (!needs_vis(s, n)) { bstr(b, s, n); return; }
   size_t cap = 4 * n + 1;
   char *d = malloc(cap);
   if (!d) { bstr(b, "", 0); return; }
@@ -131,22 +141,30 @@ static void build(buf_t *b, struct kinfo_proc *k) {
   bfmt(b, "{\"pid\":%lld,\"ppid\":%lld,\"pgid\":%lld,\"uid\":%llu,\"start\":%lld,", pid, k->kp_eproc.e_ppid,
        (long long)k->kp_eproc.e_pgid, k->kp_eproc.e_ucred.cr_uid, (long long)k->kp_proc.p_starttime.tv_sec);
   /* "comm" as `ps -o comm` shows it: the command's first word, else the executable. */
+  const char *cs; size_t cn;
+  if (nw > 0) { cs = words[0]; cn = lens[0]; }
+  else if (plen > 0) { cs = path; cn = (size_t)plen; }
+  else { cs = k->kp_proc.p_comm; cn = clen; }
   bput(b, "\"comm\":", 7);
-  if (nw > 0) bvstr(b, words[0], lens[0]);
-  else if (plen > 0) bvstr(b, path, (size_t)plen);
-  else bvstr(b, k->kp_proc.p_comm, clen);
+  bstr(b, cs, cn);
+  if (needs_vis(cs, cn)) { bput(b, ",\"vcomm\":", 9); bvstr(b, cs, cn); }
   bput(b, ",\"path\":", 8);
   if (plen > 0) bstr(b, path, (size_t)plen); else bput(b, "null", 4);
-  bput(b, ",\"argv\":[", 9);
-  if (nw >= 0) {
-    for (int w = 0; w < nw; w++) { if (w) bput(b, ",", 1); bvstr(b, words[w], lens[w]); }
-  } else {
-    /* What ps shows for arguments it cannot read: the process's name in parentheses. */
-    char shown[64];
+  /* What ps shows for arguments it cannot read: the process's name in parentheses. */
+  char shown[64];
+  if (nw < 0) {
     int n = snprintf(shown, sizeof shown, "(%.*s)", (int)clen, k->kp_proc.p_comm);
-    bvstr(b, shown, (size_t)(n < 0 ? 0 : n));
+    words[0] = shown; lens[0] = (size_t)(n < 0 ? 0 : n); nw = 1;
   }
+  int vis = 0;
+  bput(b, ",\"argv\":[", 9);
+  for (int w = 0; w < nw; w++) { if (w) bput(b, ",", 1); bstr(b, words[w], lens[w]); vis |= needs_vis(words[w], lens[w]); }
   bput(b, "]", 1);
+  if (vis) {
+    bput(b, ",\"vargv\":[", 10);
+    for (int w = 0; w < nw; w++) { if (w) bput(b, ",", 1); bvstr(b, words[w], lens[w]); }
+    bput(b, "]", 1);
+  }
 }
 
 static void emit(FILE *o, ent_t *e, int stat, int *first) {

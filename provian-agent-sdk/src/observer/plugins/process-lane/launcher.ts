@@ -31,7 +31,7 @@ import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { psLstart, psWords, sharedProcessTable } from '../../process-table';
+import { psComm, psLstart, psWords, sharedProcessTable } from '../../process-table';
 
 /** v2 ( ): the fingerprint no longer names the launcher's parent. A record in any
  * other shape is STALE: the lane has no usable record (`no_launcher`) and the agent re-records. */
@@ -309,7 +309,7 @@ function readMacProc(pid: number): LauncherProc | null {
   const argv = psWords(r);
   // The same short name the lane's snapshot uses (argv[0]'s basename), so fingerprints agree.
   return {
-    pid, ppid: r.ppid, uid: r.uid, comm: argv[0] ? path.basename(argv[0]) : path.basename(r.comm), argv,
+    pid, ppid: r.ppid, uid: r.uid, comm: argv[0] ? path.basename(argv[0]) : path.basename(psComm(r)), argv,
     ...(r.startSec !== null ? { startedAtMs: r.startSec * 1000, startKey: `${pid}:${psLstart(r.startSec)}` } : {}),
   };
 }

@@ -11,7 +11,7 @@ import path from 'path';
 import { execFileSync, spawn } from '../quiet-child';
 import { SIGHTING_MERGE_GAP_MS } from './running-programs';
 import {
-  ProcessTable, SpawnedHelperLink, RESTART_FIRST_MS, materializeDarwinHelper, parseTableAnswer, psLstart, psWords, sharedProcessTable, stopSharedProcessTable,
+  ProcessTable, SpawnedHelperLink, RESTART_FIRST_MS, materializeDarwinHelper, parseTableAnswer, psComm, psLstart, psWords, rawWords, sharedProcessTable, stopSharedProcessTable,
   type HelperLink,
 } from './process-table';
 import { PROCS_HELPER_DARWIN_SHA256, PROCS_HELPER_DARWIN_SOURCE_SHA256 } from './procs-helper-darwin.generated';
@@ -214,9 +214,10 @@ describe.runIf(process.platform === 'darwin')('macOS: the real helper reads what
     } finally { sh.kill(); h.stop(); }
   });
 
-  it('words with tabs, newlines, control and non-ASCII bytes read exactly as ps prints them', async () => {
+  it('words with tabs, newlines, control and non-ASCII bytes: raw for paths, and exactly as LC_ALL=C ps prints them for the lane', async () => {
     const odd = ['h\u00e9llo', 'a\nb', 'x\ty', 'c\u0001d', 'back\\slash', 'del\u007f', '', 'z'];
     const p = spawn('/usr/bin/perl', ['-e', 'sleep 5', ...odd], { stdio: 'ignore' });
+    const plain = spawn('/bin/sleep', ['5'], { stdio: 'ignore' });
     try {
       await new Promise((r) => setTimeout(r, 300));
       const snap = await sharedProcessTable('darwin')!.read();
@@ -224,10 +225,18 @@ describe.runIf(process.platform === 'darwin')('macOS: the real helper reads what
       const env = { ...process.env, LC_ALL: 'C', LANG: 'C' };
       const args = execFileSync('/bin/ps', ['-o', 'args=', '-p', String(p.pid)], { encoding: 'utf8', env }).trim();
       expect(psWords(row)).toEqual(args.split(/\s+/).filter(Boolean));
-      // RED: the raw words would split at the newline and the tab.
-      expect(['/usr/bin/perl', '-e', 'sleep 5', ...odd].join(' ').split(/\s+/).filter(Boolean)).not.toEqual(args.split(/\s+/).filter(Boolean));
+      // The raw words are the arguments themselves (a path with é compares with its own spelling).
+      expect(row.argv).toEqual(['/usr/bin/perl', '-e', 'sleep 5', ...odd]);
+      expect(rawWords(row)).toEqual(['/usr/bin/perl', '-e', 'sleep 5', ...odd].join(' ').split(/\s+/).filter(Boolean));
+      // RED: the raw words would not read as ps printed them.
+      expect(rawWords(row)).not.toEqual(psWords(row));
       const comm = execFileSync('/bin/ps', ['-o', 'comm=', '-p', String(p.pid)], { encoding: 'utf8', env }).trim();
-      expect(row.comm).toBe(comm);
-    } finally { p.kill(); }
+      expect(psComm(row)).toBe(comm);
+      // A process with nothing to escape carries no second copy.
+      const prow = snap!.rows.find((r) => r.pid === plain.pid)!;
+      expect(prow.psArgv).toBeUndefined();
+      expect(prow.psComm).toBeUndefined();
+      expect(psWords(prow)).toEqual(['/bin/sleep', '5']);
+    } finally { p.kill(); plain.kill(); }
   });
 });

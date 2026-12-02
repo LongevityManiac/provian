@@ -146,7 +146,7 @@
     "provian-agent-sdk/src/observer/plugins/process-lane/acts.test.ts": "f361b9a5517176008c872d983c5f92b98dbcaf2446f4eaaec5fc6340ff84d846",
     "provian-agent-sdk/src/observer/plugins/process-lane/acts.ts": "13d0769f6fa869eb14057fc1d8e92d5a7a2593b402d4e10c9eac44944c91bb4a",
     "provian-agent-sdk/src/observer/plugins/process-lane/launcher.test.ts": "c2afdae2d3ccfa789da8a22c9d9f8d1ad419cd1735a4de71e2bb455a949780b5",
-    "provian-agent-sdk/src/observer/plugins/process-lane/launcher.ts": "cb26bcea098ef0f8fff5da5adb1e2c1a21f5cc82dc6d91ca44b9723d25030171",
+    "provian-agent-sdk/src/observer/plugins/process-lane/launcher.ts": "da5521020c7b5db9f06608c1a36879441eb58d78ab78b397f551c609d4704e01",
     "provian-agent-sdk/src/observer/plugins/process-lane/snapshot.ts": "a8da5b4d54c721e550b113342168765c7efb053e41b2849ec53d3040e227158a",
     "provian-agent-sdk/src/private-access-data.ts": "d0fae7495979ce7f7920be106f36c8e053b03615d3382fef1968380ed4bdf91d",
     "provian-agent-sdk/src/private-access.test.ts": "568a5289751095640c7077cb94ec80f00fa94555fbcac1b1e762f14c3b228baf",

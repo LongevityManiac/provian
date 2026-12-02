@@ -87,6 +87,14 @@ describe('the Windows process table', () => {
     expect(describedProgramRunning(openclaw, names)).toBe(false);
   });
 
+  it('macOS: a described program whose script path has é is seen by its raw path (RED: the ps-escaped words would not match)', () => {
+    const cafe = { program: 'agent', processNames: ['agent', 'node'], scriptPaths: ['/Users/ana/Projets/café'] };
+    const raw = ['node', '/Users/ana/Projets/café/agent.js'];
+    const mac = (argv: string[], psArgv?: string[]) => processesFromTable({ at: 0, rows: [{ pid: 7, ppid: 1, pgid: 7, uid: 501, startSec: 1, comm: 'node', path: '/usr/local/bin/node', argv, cmdline: null, ...(psArgv ? { psArgv } : {}) }] }, 'darwin', -1);
+    expect(describedProgramRunning(cafe, mac(raw, ['node', '/Users/ana/Projets/cafM-CM-)/agent.js']))).toBe(true);
+    expect(describedProgramRunning(cafe, mac(['node', '/Users/ana/Projets/cafM-CM-)/agent.js']))).toBe(false);
+  });
+
   it('the daemon is never one of the processes; a process with no command line is its image name', () => {
     expect(fromTable(rows, 812).map(p => p.pid)).toEqual([4, 913, 1001]);
     expect(fromTable([row(1001, 'codex.exe', null, null)]).map(p => p.argv)).toEqual([['codex.exe']]);

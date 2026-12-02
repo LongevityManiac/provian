@@ -4,7 +4,7 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import { PROCS_HELPER_WIN32_SCRIPT, procsHelperWin32EncodedCommand } from './procs-helper-win32';
 import { sharedProcessTable, stopSharedProcessTable } from './process-table';
-import { spawn } from '../quiet-child';
+import { spawn, execFileSync } from '../quiet-child';
 
 afterAll(() => stopSharedProcessTable());
 
@@ -34,7 +34,15 @@ describe('the cache keeps a command line only for the process it was read for', 
 });
 
 describe.runIf(process.platform === 'win32')('Windows: the real reader', () => {
-  it('reads a new process\'s command line, and a process that started later under a reused pid is read again', async () => {
+  it('the cache key carries the process\'s start time (RED: a key that ignores it is empty here)', () => {
+    const def = PROCS_HELPER_WIN32_SCRIPT.slice(PROCS_HELPER_WIN32_SCRIPT.indexOf('function StartKey'), PROCS_HELPER_WIN32_SCRIPT.indexOf('\n', PROCS_HELPER_WIN32_SCRIPT.indexOf('function StartKey')));
+    const ps = `${def}\n$p = Get-Process -Id $PID\nStartKey $p\n[string]$p.StartTime.ToUniversalTime().Ticks`;
+    const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { encoding: 'utf8' }).trim().split(/\r?\n/);
+    expect(out[0]).toMatch(/^\d{15,}$/);
+    expect(out[0]).toBe(out[1]);
+  });
+
+  it('reads a new process\'s command line, and the next process is read for itself', async () => {
     const t = sharedProcessTable('win32')!;
     const mark = `provian-proof-${Date.now()}`;
     const a = spawn(process.execPath, ['-e', 'setTimeout(()=>{},8000)', mark, 'a'], { stdio: 'ignore' });
