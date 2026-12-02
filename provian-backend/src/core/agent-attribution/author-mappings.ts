@@ -704,6 +704,39 @@ export function extractGitLabAuthorKeyCandidates(
   return dedupeCandidates(candidates);
 }
 
+/** The Bitbucket person account a signed push delivery names as its actor. */
+export interface BitbucketPusher {
+  readonly account_id: string | null;
+  readonly uuid: string | null;
+  readonly nickname: string | null;
+}
+
+/**
+ * The pusher a Bitbucket push delivery names: its `actor`, when that is a person account
+ * (`type: 'user'`) with an account id or UUID; a team, app or access-token actor is no one.
+ * Delivery intake and provider confirmation both read the pusher through this one function, so
+ * they always name the same identity.
+ */
+export function bitbucketHostedPusher(actor: unknown): BitbucketPusher | null {
+  const a = asRecord(actor);
+  if (a.type !== 'user') return null;
+  const field = (v: unknown): string | null => {
+    if (typeof v === 'number' && Number.isFinite(v)) return String(v);
+    return typeof v === 'string' && v.trim().length > 0 ? v : null;
+  };
+  const pusher = { account_id: field(a.account_id), uuid: field(a.uuid), nickname: field(a.nickname) };
+  return pusher.account_id === null && pusher.uuid === null ? null : pusher;
+}
+
+/** The author-mapping candidates of a Bitbucket pusher, in intake's order. */
+export function bitbucketPusherCandidates(pusher: BitbucketPusher): AuthorKeyCandidate[] {
+  const candidates: AuthorKeyCandidate[] = [];
+  pushCandidate(candidates, 'account_id', pusher.account_id);
+  pushCandidate(candidates, 'account_id', pusher.uuid);
+  pushCandidate(candidates, 'username', pusher.nickname);
+  return dedupeCandidates(candidates);
+}
+
 export function extractBitbucketAuthorKeyCandidates(
   payload: Record<string, unknown>,
   commitSha: string,
@@ -722,12 +755,8 @@ export function extractBitbucketAuthorKeyCandidates(
     const raw = stringField(author.raw);
     const email = raw && extractEmail(raw);
     if (isHostedCommitAuthor(email)) {
-      const actor = asRecord(payload.actor);
-      if (actor.type !== 'user' || !(stringField(actor.account_id) || stringField(actor.uuid))) return [];
-      pushCandidate(candidates, 'account_id', actor.account_id);
-      pushCandidate(candidates, 'account_id', actor.uuid);
-      pushCandidate(candidates, 'username', actor.nickname);
-      return dedupeCandidates(candidates);
+      const pusher = bitbucketHostedPusher(payload.actor);
+      return pusher === null ? [] : bitbucketPusherCandidates(pusher);
     }
     const account = asRecord(author.user);
     pushCandidate(candidates, 'account_id', account.account_id);

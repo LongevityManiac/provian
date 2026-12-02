@@ -1,4 +1,4 @@
-import { kendallS, kendallThreshold, opGrowth, seriesGrows, type OpCounts } from './meter-cost-growth';
+import { isNoisyCount, kendallS, kendallThreshold, opGrowth, seriesGrows, type OpCounts } from './meter-cost-growth';
 
 // Daily reads master's 42-day meter-cost run recorded (2026-12-02) for every count that varied
 // from day to day. The phone's mailbox reads come from the ack transactions retrying under
@@ -7,7 +7,10 @@ const MASTER_NOISY: Record<string, number[]> = {
   'phone_mailbox:pe_mailbox_v1': [238, 260, 254, 242, 263, 262, 247, 282, 241, 240, 305, 241, 292, 245, 242, 240, 241, 241, 254, 254, 238, 251, 243, 241, 237, 256, 262, 255, 242, 244, 240, 238, 242, 240, 265, 244, 258, 254, 275, 247, 254, 269],
   'phone_mailbox:meter_batches_v1': [48, 59, 56, 50, 60, 60, 52, 71, 49, 49, 81, 49, 76, 51, 50, 49, 49, 49, 56, 56, 48, 54, 50, 49, 47, 57, 60, 56, 50, 51, 49, 48, 50, 49, 61, 51, 58, 56, 67, 52, 56, 64],
   'phone_mailbox:private_retention_state_v1': [55, 66, 63, 57, 67, 67, 59, 78, 56, 56, 88, 56, 83, 58, 57, 56, 56, 56, 63, 63, 55, 61, 57, 56, 54, 64, 67, 63, 57, 58, 56, 55, 57, 56, 68, 58, 65, 63, 74, 59, 63, 71],
-  // From day 4: before it the settlement's retained set is still filling.
+};
+// Counts that vary by one or two on master and never rose above their earlier window: they keep
+// the last-day rule. From day 4 (before it the settlement's retained set is still filling).
+const MASTER_QUIET: Record<string, number[]> = {
   'settle_cycle:private_retention_state_v1': [122, 121, 122, 122, 122, 122, 121, 122, 120, 122, 122, 120, 121, 122, 120, 122, 122, 121, 122, 121, 122, 121, 122, 122, 122, 122, 121, 122, 121, 122, 121, 122, 121, 121, 122, 121, 122, 122],
   'settle_cycle:pvt9_settlement_cycles_v1': [15, 12, 14, 14, 14, 13, 14, 14, 14, 14, 13, 14, 12, 14, 14, 12, 13, 14, 12, 14, 14, 13, 14, 13, 14, 13, 14, 14, 14, 14, 13, 14, 13, 14, 13, 14, 13, 13, 14, 13, 14, 14],
 };
@@ -18,6 +21,7 @@ function windowsOf(series: readonly number[]): number[][] {
   return Array.from({ length: series.length - WINDOW + 1 }, (_, i) => series.slice(i, i + WINDOW));
 }
 const allWindows = Object.values(MASTER_NOISY).flatMap(windowsOf);
+const quietWindows = Object.values(MASTER_QUIET).flatMap(windowsOf);
 const trend = (w: readonly number[], perDay: number): number[] => w.map((v, i) => v + perDay * i);
 
 describe('meter-cost growth check', () => {
@@ -30,14 +34,22 @@ describe('meter-cost growth check', () => {
     expect(kendallS([3, 3, 3])).toBe(0);
   });
 
-  it('master: every window of every noisy count stays green', () => {
-    expect(allWindows.length).toBeGreaterThan(150); // not an empty population
-    expect(allWindows.filter(seriesGrows)).toEqual([]);
+  it('master: every window of every count that varies stays green', () => {
+    expect(allWindows.length).toBeGreaterThan(90); // not an empty population
+    expect(allWindows.filter((w) => seriesGrows(w, true))).toEqual([]);
+    expect(quietWindows.length).toBeGreaterThan(60);
+    expect(quietWindows.filter((w) => seriesGrows(w, false))).toEqual([]);
+    // Only the phone's mailbox reads are noisy.
+    expect(isNoisyCount('phone_mailbox', 'reads')).toBe(true);
+    expect(isNoisyCount('phone_mailbox', 'writes')).toBe(false);
+    expect(isNoisyCount('settle_cycle', 'reads')).toBe(false);
   });
 
   it('RED control: the last-day-above-the-rest rule goes red on master noise (the flake this replaces)', () => {
     const lastAbove = allWindows.filter((w) => w[w.length - 1] > Math.max(...w.slice(0, -1)));
     expect(lastAbove.length).toBeGreaterThan(10);
+    // ...which is exactly what a count outside the noisy set is still held to.
+    for (const w of lastAbove) expect(seriesGrows(w, false)).toBe(true);
   });
 
   it('RED: every master window goes red once its count really grows', () => {
@@ -45,17 +57,34 @@ describe('meter-cost growth check', () => {
     // noisy count +14 a day: red on every recorded window.
     for (const [name, series] of Object.entries(MASTER_NOISY)) {
       const perDay = name === 'phone_mailbox:pe_mailbox_v1' ? 26 : 14;
-      for (const w of windowsOf(series)) expect(seriesGrows(trend(w, perDay))).toBe(true);
+      for (const w of windowsOf(series)) expect(seriesGrows(trend(w, perDay), true)).toBe(true);
     }
   });
 
-  it('RED: a deterministic count goes red on any rise, even one read on the last day', () => {
-    expect(seriesGrows([324, 324, 324, 324, 324, 324, 324, 324, 324])).toBe(false);
-    expect(seriesGrows([324, 324, 324, 324, 324, 324, 324, 324, 325])).toBe(true);
-    expect(seriesGrows(trend(new Array<number>(WINDOW).fill(24), 1))).toBe(true);
-    // A window too short for the trend test keeps the strict rule.
-    expect(seriesGrows([12, 14, 13])).toBe(false);
-    expect(seriesGrows([12, 14, 15])).toBe(true);
+  it('RED: a noisy count that rises late in the window goes red', () => {
+    for (const w of windowsOf(MASTER_NOISY['phone_mailbox:pe_mailbox_v1'])) {
+      const floor = Math.min(...w.slice(0, -1));
+      // The last day alone past double the floor.
+      expect(seriesGrows([...w.slice(0, -1), 2 * floor + 1], true)).toBe(true);
+      // A rise over the last three days.
+      expect(seriesGrows([...w.slice(0, -3), 1000, 1100, 1200], true)).toBe(true);
+    }
+    expect(seriesGrows([238, 260, 254, 242, 263, 262, 247, 282, 5000], true)).toBe(true);
+  });
+
+  it('RED: a count that repeats on a cycle or appears on some days keeps the last-day rule', () => {
+    expect(seriesGrows([0, 50, 0, 0, 0, 0, 0, 0, 60], false)).toBe(true);
+    expect(seriesGrows([12, 10, 13, 11, 14, 12, 15, 13, 16], false)).toBe(true);
+    expect(seriesGrows([122, 121, 122, 122, 122, 122, 121, 122, 200], false)).toBe(true);
+  });
+
+  it('RED: a count outside the noisy set goes red on any rise, even one read on the last day', () => {
+    expect(seriesGrows([324, 324, 324, 324, 324, 324, 324, 324, 324], false)).toBe(false);
+    expect(seriesGrows([324, 324, 324, 324, 324, 324, 324, 324, 325], false)).toBe(true);
+    expect(seriesGrows(trend(new Array<number>(WINDOW).fill(24), 1), false)).toBe(true);
+    // A noisy count whose window is too short for the trend test keeps the last-day rule.
+    expect(seriesGrows([12, 14, 13], true)).toBe(false);
+    expect(seriesGrows([12, 14, 15], true)).toBe(true);
   });
 
   it('opGrowth reads each phase, collection and field of the window, including a count new on the last day', () => {

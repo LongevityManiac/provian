@@ -68,8 +68,11 @@ import type { Firestore } from 'firebase-admin/firestore';
 import { fetchBounded } from '../net/bounded-fetch';
 import { guardedFetch } from '../../mcp/core/guarded-fetch';
 import {
+  bitbucketHostedPusher,
+  bitbucketPusherCandidates,
   extractEmail,
   isHostedCommitAuthor,
+  type BitbucketPusher,
   resolveAgentAuthorAttribution,
   type AuthorKeyCandidate,
 } from '../agent-attribution/author-mappings';
@@ -144,33 +147,15 @@ export type ForgeAuthorSubject =
   /** A GitLab merge request (iid) or Bitbucket pull request (id) that must be merged as exactly the confirmed commit. */
   | { readonly kind: 'merge'; readonly number: number };
 
-/** The Bitbucket person account a signed push delivery names as its actor. */
-export interface BitbucketDeliveredPusher {
-  readonly account_id: string | null;
-  readonly uuid: string | null;
-  readonly nickname: string | null;
-}
-
-/**
- * The pusher a signed Bitbucket push delivery names: its `actor`, when that is a
- * person account (`type: 'user'`) with an account id or UUID. A team, an app or
- * an access token's bot actor is no person, and answers null.
- */
-export function bitbucketDeliveredPusher(actor: unknown): BitbucketDeliveredPusher | null {
-  const a = record(actor);
-  if (a.type !== 'user') return null;
-  // The same fields intake maps by (extractBitbucketAuthorKeyCandidates), bounded.
-  const field = (v: unknown): string | null =>
-    (typeof v === 'string' && v.trim().length > 0 && v.length <= 255 && !/[\u0000-\u001f]/.test(v) ? v : null);
-  const pusher = { account_id: field(a.account_id), uuid: field(a.uuid), nickname: field(a.nickname) };
-  return pusher.account_id === null && pusher.uuid === null ? null : pusher;
-}
+/** The Bitbucket person account a signed push delivery names as its actor (intake's reading). */
+export type BitbucketDeliveredPusher = BitbucketPusher;
+export const bitbucketDeliveredPusher = bitbucketHostedPusher;
 
 function isDeliveredPusher(value: unknown): value is BitbucketDeliveredPusher | null {
   if (value === null) return true;
   if (typeof value !== 'object') return false;
   const v = value as Record<string, unknown>;
-  const ok = (x: unknown): boolean => x === null || typeof x === 'string';
+  const ok = (x: unknown): boolean => x === null || (typeof x === 'string' && x.trim().length > 0);
   return ok(v.account_id) && ok(v.uuid) && ok(v.nickname) && (typeof v.account_id === 'string' || typeof v.uuid === 'string');
 }
 
@@ -647,11 +632,10 @@ async function providerIdentity(
       }
       const pusher = subject.deliveredPusher;
       if (pusher === null) return { status: 'not_found', reason: 'pusher_not_a_person' };
-      pushIdentity(candidates, 'account_id', pusher.account_id);
-      pushIdentity(candidates, 'account_id', pusher.uuid);
-      pushIdentity(candidates, 'username', pusher.nickname);
-      return candidates.length > 0
-        ? { status: 'identified', candidates }
+      // Exactly the candidates intake attributed the delivery by.
+      const pusherCandidates = bitbucketPusherCandidates(pusher);
+      return pusherCandidates.length > 0
+        ? { status: 'identified', candidates: pusherCandidates }
         : { status: 'not_found', reason: 'pusher_not_identified' };
     }
     const account = record(author.user);

@@ -53,6 +53,7 @@ import {
   sweepForgeCorroborationRecords,
 } from './forge-commit-corroboration';
 import type { ForgeCommitConfirmationRecord } from './forge-commit-confirmation';
+import { extractBitbucketAuthorKeyCandidates } from '../agent-attribution/author-mappings';
 import * as corroborationSchedule from './forge-commit-corroboration';
 import { computeRecordSnapshot } from '../pvt/policy/monetary-accounting';
 import { materializeProposedMonetaryPolicy } from '../pvt/policy/runtime-monetary-policy';
@@ -1113,6 +1114,13 @@ describe('authorship comes from the provider, never the delivery', () => {
     expect((await run('agent_1', person)).status).toBe('confirmed');
     // RED: the same pusher never confirms for another actor.
     expect(await run('attacker', person)).toEqual({ status: 'not_found', reason: 'provider_author_not_attributed' });
+    // Intake and confirmation read the actor the same way: a numeric account id maps as intake maps it.
+    const numeric = forgeConfirmation.bitbucketDeliveredPusher({ type: 'user', account_id: 501, uuid: '{unmapped-uuid}' });
+    expect(extractBitbucketAuthorKeyCandidates({
+      push: { changes: [{ new: { type: 'branch', target: { hash: BB_SHA, author: { raw: 'Claude <noreply@anthropic.com>' } } } }] },
+      actor: { type: 'user', account_id: 501, uuid: '{unmapped-uuid}' },
+    }, BB_SHA).map((c) => c.value)).toEqual(['501', '{unmapped-uuid}']);
+    expect((await run('agent_1', numeric)).status).toBe('confirmed');
     // RED: an unmapped person pushing is not the mapped agent.
     const stranger = forgeConfirmation.bitbucketDeliveredPusher({ type: 'user', uuid: '{other-person-uuid}' });
     expect(await run('agent_1', stranger)).toEqual({ status: 'not_found', reason: 'provider_author_not_attributed' });
