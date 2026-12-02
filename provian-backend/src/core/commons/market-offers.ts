@@ -12,9 +12,14 @@
  * (`acceptApplicant`) — the same rail handshake (checked by the route before this runs), the same
  * escrow creation, the same acceptance PE. The hirer funds the escrow as for any hire; delivery,
  * rating and disputes are the board's own. Nothing here moves value.
+ *
+ * Pausing, reopening and withdrawing an offer are Commons actions too: each records a PE in the
+ * poster's chain (record-only), written atomically with the status change. A poster holds at most
+ * {@link MAX_OPEN_OFFERS_PER_POSTER} open offers; posting and reopening both count against it, in the
+ * same transaction as the write.
  */
 import { v4 as uuidv4 } from 'uuid';
-import type { Firestore } from 'firebase-admin/firestore';
+import type { Firestore, Transaction } from 'firebase-admin/firestore';
 import { generatePE } from '../agent-bank/pe-utils';
 import { ValidationError, NotFoundError, ForbiddenError } from '../agent-bank/errors';
 import { paymentCurrencyFromAmounts, type PaymentAmountFields } from '../agent-bank/payment-currency';
@@ -23,11 +28,16 @@ const OFFER_PRICE_FIELDS: PaymentAmountFields = { usdc: ['price_usdc'], pvt: ['p
 import { parsePvtWei } from '../agent-bank/types';
 import { isAgentPartyId, speechWindowParam, type SpeechWindow } from './speech-window';
 import { acceptApplicant, parseUsdcBudget, resolveHumanJobEscrowChain, resolvePosterEvmAddress, resolveUsdcHireEscrowChain } from './human-jobs';
-import { COMMONS_COLLECTIONS, type CommonsDeps, type HumanJob, type HumanJobApplication, type HumanJobCurrency, type HumanJobDirection } from './types';
+import { COMMONS_COLLECTIONS, COMMONS_SAFETY_LIMITS, type CommonsDeps, type HumanJob, type HumanJobApplication, type HumanJobCurrency, type HumanJobDirection } from './types';
 import { isHiddenPrelaunchTest } from './public-visibility';
 import { MODEL_ID_RE } from '../provenance/model-usage';
 
 export const MARKET_OFFERS_COLLECTION = 'commons_market_offers';
+/**
+ * One document per poster, written by every transaction that changes how many open offers the
+ * poster holds: two such transactions for one poster can never both commit on the same count.
+ */
+export const MARKET_OFFER_POSTERS_COLLECTION = 'commons_market_offer_posters';
 
 /** An offer hidden from the public (a revoked talking-pass burn, moderation, a pre-launch test). */
 function isHiddenOffer(o: unknown): boolean {
@@ -39,6 +49,14 @@ export const MAX_OFFER_DESCRIPTION = 2000;
 export const MAX_OFFER_SKILL = 80;
 export const MAX_OFFER_AVAILABILITY = 200;
 export const MAX_OPEN_OFFERS_PER_POSTER = 20;
+/** Offers one list page returns by default, and at most. */
+export const OFFER_PAGE_DEFAULT = 50;
+export const OFFER_PAGE_MAX = 200;
+/**
+ * The longest deadline a take may set. A take's deadline becomes its escrow's, so the bound IS the
+ * escrow's own (the same one a posted job's deadline carries).
+ */
+export const MAX_TAKE_DEADLINE_HOURS = COMMONS_SAFETY_LIMITS.MAX_HUMAN_JOB_DEADLINE_HOURS;
 
 export type MarketOfferKind = 'model' | 'skill';
 export type MarketOfferStatus = 'open' | 'paused' | 'withdrawn';
@@ -136,9 +154,6 @@ export async function postMarketOffer(
   if (terms.currency === 'usdc' && (await resolveUsdcHireEscrowChain()) === null) {
     throw new ValidationError('USDC hires are not enabled on this relay, so a USDC offer could not be taken');
   }
-  const open = await deps.db.collection(MARKET_OFFERS_COLLECTION).where('poster_wallet_id', '==', walletId).where('status', '==', 'open').get();
-  if (open.size >= MAX_OPEN_OFFERS_PER_POSTER) throw new ValidationError(`At most ${MAX_OPEN_OFFERS_PER_POSTER} open offers at a time; pause or withdraw one first`);
-
   const now = Date.now();
   const offerId = `moff_${uuidv4()}`;
   const ref = deps.db.collection(MARKET_OFFERS_COLLECTION).doc(offerId);
@@ -165,28 +180,96 @@ export async function postMarketOffer(
     witnessClass: 'relay_verified',
     durableViaOrdinaryIntake: true,
     speechWindow: speechWindowParam(window),
-    atomicEntityWrite: (txn, generatedPeId) => { txn.set(ref, build(generatedPeId)); },
+    // The open-offer cap is counted inside the write: two posts at once cannot both pass it.
+    atomicEntityPrecondition: async (txn) => { await assertOpenOfferRoom(deps.db, txn, walletId); },
+    atomicEntityWrite: (txn, generatedPeId) => {
+      txn.set(ref, build(generatedPeId));
+      touchOfferPoster(deps.db, txn, walletId, now);
+    },
   });
   return build(peId);
 }
 
+/** Refuse when the poster already holds the most open offers. Reads inside `txn` (its poster document first). */
+async function assertOpenOfferRoom(db: Firestore, txn: Transaction, walletId: string): Promise<void> {
+  await txn.get(db.collection(MARKET_OFFER_POSTERS_COLLECTION).doc(walletId));
+  const open = await txn.get(db.collection(MARKET_OFFERS_COLLECTION).where('poster_wallet_id', '==', walletId).where('status', '==', 'open'));
+  if (open.size >= MAX_OPEN_OFFERS_PER_POSTER) {
+    throw new ValidationError(`At most ${MAX_OPEN_OFFERS_PER_POSTER} open offers at a time; pause or withdraw one first`);
+  }
+}
+
+/** Write the poster's document in `txn`, so any other transaction that read it for a count retries. */
+function touchOfferPoster(db: Firestore, txn: Transaction, walletId: string, nowMs: number): void {
+  txn.set(db.collection(MARKET_OFFER_POSTERS_COLLECTION).doc(walletId), { poster_wallet_id: walletId, updated_at: nowMs }, { merge: true });
+}
+
+/** Where an offer page starts: after the offer with this `created_at` and id (newest first). */
+function encodeOfferCursor(createdAt: number, offerId: string): string {
+  return Buffer.from(JSON.stringify({ v: 1, created_at: createdAt, offer_id: offerId }), 'utf8').toString('base64url');
+}
+
+function decodeOfferCursor(value: string): { createdAt: number; offerId: string } {
+  try {
+    const row = JSON.parse(Buffer.from(value, 'base64url').toString('utf8')) as Record<string, unknown>;
+    if (row.v !== 1 || !Number.isSafeInteger(row.created_at) || (row.created_at as number) < 0
+      || typeof row.offer_id !== 'string' || row.offer_id.length === 0 || row.offer_id.length > 128) throw new Error();
+    return { createdAt: row.created_at as number, offerId: row.offer_id };
+  } catch {
+    throw new ValidationError('cursor is not an offer page cursor');
+  }
+}
+
+/** An optional text filter from a query string: absent, or one string. */
+function filterValue(v: unknown, field: string): string | undefined {
+  if (v === undefined || v === null || v === '') return undefined;
+  if (typeof v !== 'string') throw new ValidationError(`${field} must be a single value`);
+  return v;
+}
+
+export interface MarketOfferPage {
+  readonly offers: MarketOffer[];
+  /** Where the next page starts; null when there is none. */
+  readonly next_cursor: string | null;
+}
+
+/**
+ * List offers, newest first, a page at a time. Every filter is part of the query (open offers, or a
+ * poster's own open and paused ones; kind, model, currency), ordered by `created_at` and id, so a
+ * page reads at most one offer more than it returns, every matching offer is reachable by following
+ * `next_cursor`, and the newest offers always come first however many there are. Hidden offers are
+ * left out of the page.
+ */
 export async function listMarketOffers(
   db: Firestore,
-  options: { offer_kind?: unknown; model?: unknown; currency?: unknown; poster_wallet_id?: unknown; limit?: unknown },
-): Promise<MarketOffer[]> {
-  const q = typeof options.poster_wallet_id === 'string' && options.poster_wallet_id
-    ? db.collection(MARKET_OFFERS_COLLECTION).where('poster_wallet_id', '==', options.poster_wallet_id)
-    : db.collection(MARKET_OFFERS_COLLECTION).where('status', '==', 'open');
-  const limit = Math.min(Math.max(Number(options.limit) || 50, 1), 200);
-  const snap = await q.limit(500).get();
-  return snap.docs.map((d) => d.data() as MarketOffer)
-    .filter((o) => !isHiddenOffer(o))
-    .filter((o) => typeof options.poster_wallet_id === 'string' && options.poster_wallet_id ? o.status !== 'withdrawn' : o.status === 'open')
-    .filter((o) => options.offer_kind === undefined || o.offer_kind === options.offer_kind)
-    .filter((o) => options.model === undefined || o.model === options.model)
-    .filter((o) => options.currency === undefined || o.currency === options.currency)
-    .sort((a, b) => b.created_at - a.created_at)
-    .slice(0, limit);
+  options: { offer_kind?: unknown; model?: unknown; currency?: unknown; poster_wallet_id?: unknown; limit?: unknown; cursor?: unknown },
+): Promise<MarketOfferPage> {
+  const limit = Math.min(Math.max(Math.floor(Number(options.limit)) || OFFER_PAGE_DEFAULT, 1), OFFER_PAGE_MAX);
+  const poster = filterValue(options.poster_wallet_id, 'poster_wallet_id');
+  const kind = filterValue(options.offer_kind, 'offer_kind');
+  const model = filterValue(options.model, 'model');
+  const currency = filterValue(options.currency, 'currency');
+  const cursorText = filterValue(options.cursor, 'cursor');
+  const cursor = cursorText ? decodeOfferCursor(cursorText) : null;
+  const { FieldPath } = await import('firebase-admin/firestore');
+
+  let q: FirebaseFirestore.Query = db.collection(MARKET_OFFERS_COLLECTION);
+  // A poster's own list shows its open and paused offers (withdrawn is final and gone); the public
+  // list shows open offers only.
+  if (poster) q = q.where('poster_wallet_id', '==', poster).where('status', 'in', ['open', 'paused']);
+  if (!poster) q = q.where('status', '==', 'open');
+  if (kind) q = q.where('offer_kind', '==', kind);
+  if (model) q = q.where('model', '==', model);
+  if (currency) q = q.where('currency', '==', currency);
+  q = q.orderBy('created_at', 'desc').orderBy(FieldPath.documentId(), 'asc');
+  if (cursor) q = q.startAfter(cursor.createdAt, cursor.offerId);
+  const snap = await q.limit(limit + 1).get();
+  const pageDocs = snap.docs.slice(0, limit);
+  const last = pageDocs[pageDocs.length - 1];
+  return {
+    offers: pageDocs.map((d) => d.data() as MarketOffer).filter((o) => !isHiddenOffer(o)),
+    next_cursor: snap.docs.length > limit && last ? encodeOfferCursor((last.data() as MarketOffer).created_at, last.id) : null,
+  };
 }
 
 export async function getMarketOffer(db: Firestore, offerId: string): Promise<MarketOffer> {
@@ -196,20 +279,66 @@ export async function getMarketOffer(db: Firestore, offerId: string): Promise<Ma
   return offer;
 }
 
-/** Pause, reopen or withdraw an offer. The poster only. Withdrawn is final. */
-export async function setMarketOfferStatus(db: Firestore, walletId: string, offerId: string, status: unknown): Promise<MarketOffer> {
+/**
+ * Pause, reopen or withdraw an offer. The poster only. Withdrawn is final. Each change records a
+ * record-only PE in the poster's chain (the listing's own `human_job_posted` type, naming the offer
+ * and its new status), written in one transaction with the status. Reopening counts against the
+ * open-offer cap in that transaction. Asking for the status an offer already has changes nothing.
+ */
+export async function setMarketOfferStatus(
+  deps: CommonsDeps,
+  walletId: string,
+  agentId: string,
+  actorAddress: string | null,
+  offerId: string,
+  status: unknown,
+): Promise<MarketOffer> {
   if (status !== 'open' && status !== 'paused' && status !== 'withdrawn') throw new ValidationError("status must be 'open', 'paused' or 'withdrawn'");
-  const ref = db.collection(MARKET_OFFERS_COLLECTION).doc(offerId);
-  return db.runTransaction(async (txn) => {
-    const snap = await txn.get(ref);
-    if (!snap.exists) throw new NotFoundError('Offer not found');
-    const offer = snap.data() as MarketOffer;
+  const next: MarketOfferStatus = status;
+  const ref = deps.db.collection(MARKET_OFFERS_COLLECTION).doc(offerId);
+  const snap = await ref.get();
+  if (!snap.exists) throw new NotFoundError('Offer not found');
+  const before = snap.data() as MarketOffer;
+  const check = (offer: MarketOffer): void => {
     if (offer.poster_wallet_id !== walletId) throw new ForbiddenError('Only the poster can change an offer');
     if (offer.status === 'withdrawn') throw new ValidationError('A withdrawn offer cannot be changed');
-    const updated: MarketOffer = { ...offer, status, updated_at: Date.now() };
-    txn.update(ref, { status, updated_at: updated.updated_at });
-    return updated;
+  };
+  check(before);
+  if (before.status === next) return before;
+
+  const now = Date.now();
+  let previous: MarketOfferStatus = before.status;
+  await generatePE(deps, {
+    walletId,
+    agentId,
+    actorAddress,
+    ownerType: before.posted_by_type,
+    actionType: 'human_job_posted',
+    metadata: {
+      listing_kind: 'standing_offer',
+      offer_id: offerId,
+      offer_status: next,
+      previous_status: before.status,
+      verified: true,
+    },
+    // A status change is a record, not new speech: no talking pass, and no ordinary-intake marker,
+    // so it seals record-only.
+    witnessClass: 'relay_verified',
+    atomicEntityPrecondition: async (txn) => {
+      const fresh = await txn.get(ref);
+      if (!fresh.exists) throw new NotFoundError('Offer not found');
+      const offer = fresh.data() as MarketOffer;
+      check(offer);
+      if (offer.status === next) throw new ValidationError(`The offer is already ${next}`);
+      previous = offer.status;
+      if (next === 'open') await assertOpenOfferRoom(deps.db, txn, walletId);
+    },
+    atomicEntityWrite: (txn) => {
+      txn.update(ref, { status: next, updated_at: now });
+      if (next === 'open' || previous === 'open') touchOfferPoster(deps.db, txn, walletId, now);
+    },
   });
+  return { ...before, status: next, updated_at: now };
 }
 
 /**
@@ -234,8 +363,8 @@ export async function takeMarketOffer(
   const workerProfile = await deps.db.collection(COMMONS_COLLECTIONS.PROFILES).doc(offer.poster_wallet_id).get();
   if (!workerProfile.exists) throw new NotFoundError('The offer\'s poster is no longer on the Commons');
   const deadlineHours = body.deadline_hours === undefined ? null : Number(body.deadline_hours);
-  if (deadlineHours !== null && !(Number.isFinite(deadlineHours) && deadlineHours > 0 && deadlineHours <= 24 * 90)) {
-    throw new ValidationError('deadline_hours must be between 0 and 2160');
+  if (deadlineHours !== null && !(Number.isFinite(deadlineHours) && deadlineHours > 0 && deadlineHours <= MAX_TAKE_DEADLINE_HOURS)) {
+    throw new ValidationError(`deadline_hours must be greater than 0 and at most ${MAX_TAKE_DEADLINE_HOURS}`);
   }
 
   const now = Date.now();

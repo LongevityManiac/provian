@@ -488,15 +488,75 @@ export type DeviceCredentialPrecheck =
   | { ok: true; deviceId: string; verified: boolean }
   | { ok: false; status: 401 | 403; error: string };
 
+/** What a DeviceSignature precheck needs from the request, none of it the body. */
+export interface DevicePrecheckRequest {
+  method: string;
+  /** The full request path, without the query. */
+  path: string;
+  /** The X-Provian-Signature header. */
+  signatureHeader: string | string[] | undefined;
+}
+
+const PRECHECK_MAX_SKEW_SECONDS = 60;
+
+/**
+ * Checks a bound X-Provian-Signature without the body. The device signs the encoded preimage
+ * (method, path, body hash, time window, nonce, audience), not the body itself, so the
+ * signature, the time window, the audience, the method and the path can all be verified
+ * before a byte of the body is read. Only the body hash and the single-use nonce wait for
+ * the body: the full verifier on the route checks both. Consumes nothing.
+ */
+async function verifyDeviceSignatureBeforeBody(device: DeviceDocument, request: DevicePrecheckRequest): Promise<boolean> {
+  if (device.signing_method !== 'secure_enclave_p256' || !device.signing_public_key) return false;
+  const header = Array.isArray(request.signatureHeader) ? request.signatureHeader[0] : request.signatureHeader;
+  if (typeof header !== 'string') return false;
+  const dot = header.indexOf('.');
+  if (dot <= 0 || dot === header.length - 1) return false;
+  const preimagePart = header.slice(0, dot);
+  let envelope: Record<string, unknown>;
+  try {
+    const parsed: unknown = JSON.parse(Buffer.from(preimagePart, 'base64url').toString('utf8'));
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return false;
+    envelope = parsed as Record<string, unknown>;
+  } catch {
+    return false;
+  }
+  for (const field of ['mth', 'pth', 'bh', 'jti', 'aud']) {
+    if (typeof envelope[field] !== 'string' || (envelope[field] as string).length === 0) return false;
+  }
+  const { mth, pth, jti, aud, iat, exp } = envelope as { mth: string; pth: string; jti: string; aud: string; iat: unknown; exp: unknown };
+  if (typeof iat !== 'number' || typeof exp !== 'number') return false;
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  if (iat > nowSeconds + PRECHECK_MAX_SKEW_SECONDS || exp <= nowSeconds) return false;
+  if (aud !== (process.env.DEVICE_SIGNATURE_AUDIENCE || 'provian-relay-prod')) return false;
+  if (mth !== request.method) return false;
+  if (pth.replace(/\/+$/, '').toLowerCase() !== request.path.replace(/\/+$/, '').toLowerCase()) return false;
+  if (jti.length < 16 || !/^[A-Za-z0-9_-]+$/.test(jti)) return false;
+  const signature = Buffer.from(header.slice(dot + 1), 'base64url');
+  if (signature.length !== 64) return false;
+  try {
+    const subtle = crypto.webcrypto.subtle;
+    const key = await subtle.importKey('raw', Buffer.from(device.signing_public_key, 'hex'), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+    return await subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, new Uint8Array(signature), new TextEncoder().encode(preimagePart));
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The part of device authentication that needs no request body, for the large-body gate
- * that runs BEFORE a body is read. A DeviceKey / Basic credential is verified in full
- * (`verified: true`). A DeviceSignature signs the body, so here it only resolves the
- * claimed device id to a registered, unrevoked device (`verified: false`); the signature
- * is checked by the middleware below once the body has arrived. Never writes anything.
- * Infrastructure errors throw; the caller answers 503.
+ * that runs BEFORE a body is read. A DeviceKey / Basic credential is verified in full. A
+ * DeviceSignature is verified in everything but the body hash and the single-use nonce
+ * (see verifyDeviceSignatureBeforeBody), so only the holder of the device's signing key can
+ * take a large-upload slot; without the request's method, path and signature header it is
+ * refused. Both report `verified: true`. Never writes anything. Infrastructure errors throw;
+ * the caller answers 503.
  */
-export async function precheckDeviceCredential(db: Firestore, authHeader: string | undefined): Promise<DeviceCredentialPrecheck> {
+export async function precheckDeviceCredential(
+  db: Firestore,
+  authHeader: string | undefined,
+  request?: DevicePrecheckRequest,
+): Promise<DeviceCredentialPrecheck> {
   if (!authHeader) return { ok: false, status: 401, error: 'Missing Authorization header' };
   const sigDeviceId = extractDeviceSignatureId(authHeader);
   if (sigDeviceId) {
@@ -504,7 +564,10 @@ export async function precheckDeviceCredential(db: Firestore, authHeader: string
     const device = await loadDeviceById(db, sigDeviceId);
     if (!device) return { ok: false, status: 401, error: 'Invalid device signature credentials' };
     if (device.status === 'revoked') return { ok: false, status: 403, error: 'Device has been revoked' };
-    return { ok: true, deviceId: sigDeviceId, verified: false };
+    if (!request || !await verifyDeviceSignatureBeforeBody(device, request)) {
+      return { ok: false, status: 401, error: 'Invalid device signature' };
+    }
+    return { ok: true, deviceId: sigDeviceId, verified: true };
   }
   const creds = extractCredentials(authHeader);
   if (!creds || !creds.deviceKey.startsWith('pdk_') || !creds.deviceSecret.startsWith('pds_')) {

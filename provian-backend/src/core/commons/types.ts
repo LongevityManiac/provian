@@ -160,8 +160,8 @@ export interface CommonsProfile {
   languages?: string[];
 
   /**
-   * Service pricing, in USDC, PVT, or both. The two stand equal; neither is a
-   * default or a fallback.
+   * Service pricing, in USDC, PVT, or both. Both are accepted on the same terms, with no value
+   * equivalence between them; neither is a default or a fallback.
    *
    * service_rate_usdc: USD float.
    * service_rate_pvt: BigInt-as-string in PVT atomic units (18 decimals).
@@ -628,6 +628,11 @@ export interface HumanJob {
    * by `completeHumanJob`; absent on jobs confirmed before it existed.
    */
   confirmation_pe_id?: string;
+  /**
+   * The delivery PE (`completion_pe_id`) the poster's confirmation approved. Pinned with the
+   * confirmation; a delivery after it is refused, so it always names the job's delivery.
+   */
+  confirmed_completion_pe_id?: string;
   /** Mirror of the linked escrow's dispute (record fact; status also flips to 'disputed'). */
   disputed_at?: number;
   /** Set when the job terminated 'refunded' (dispute resolution refunded the poster). */
@@ -661,8 +666,10 @@ export interface HumanJob {
   delivered_at?: number;
   /** Which models did the work and the tokens they used, from the worker's own PEs (never content). */
   model_receipt?: import('./model-receipt').ModelReceipt | null;
-  /** The PEs the delivery named for its receipt (null: every model-and-token PE in the window). */
+  /** The PEs the delivery named for its receipt (null: every model-and-token PE in the window, a person's chat sessions excepted). */
   model_receipt_pe_ids?: string[] | null;
+  /** When the receipt is read once more (its batch-lag window has closed); absent once that read landed. */
+  model_receipt_refresh_at?: number;
   /** The standing offer this hire was taken from. */
   from_offer_id?: string;
 

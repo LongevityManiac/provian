@@ -9,29 +9,46 @@
  * program already DESCRIBED for the transcript lane is left to that lane, and so is the store of a
  * program set up on the OTel or proxy lane: one program, one lane. On an agent's machine its session
  * files are its lane once they are recognized (`agent-lane-claim.ts`): while the process lane holds the
- * machine this lane reads but mints nothing, and the first tool-calling response it recognizes in the
- * agent's own store (one named for the agent's launcher program), written after it began reading, moves
- * the machine to the session files at a single cut, at the end of that pass. Every byte a store held
- * when the cut is applied is before it, every response open then is, and so is one that began at or
- * before the cut; the process lane mints no command after it. Nothing mints twice.
+ * machine this lane reads but mints nothing, and the first live tool-calling response it recognizes in
+ * the agent's own store (one named for the agent's launcher program) moves the machine to the session
+ * files at a single cut, at the end of that pass. Only the agent's own store takes a machine nothing has
+ * claimed. A response open at the cut, or begun at or before it, is before it; the process lane mints no
+ * command after it. Nothing mints twice.
+ *
+ * Written live, or never minted. A response mints only when every record of it was written live, by
+ * the program that owns the store, running on this machine when the record was read:
+ * - its record carries its own time (an untimed record cannot be shown to be live);
+ * - a store first seen holding bytes counts them only when it was born after this lane started, and
+ *   then only records whose own time is at or after its birth (a copied-in file keeps its records' old
+ *   times; one copied keeping its birth time is older than the lane). Where the filesystem gives no
+ *   birth time the store counts as born when it was written since the lane started, and its records
+ *   must be timed after the discovery before the one that found it;
+ * - a record appended later must be timed after the store's last observed change (less the time a
+ *   program may hold a record before writing it) and not after the moment it was read;
+ * - bytes the lane already read never count again: a rewritten, replaced or edited store is read on
+ *   only from where the lane had read to, whatever its records' times say;
+ * - a process of the store's program (its name: `~/.<program>`, or its own directory inside a shared
+ *   one) is running, other than this daemon.
+ * A response that fails any of these is read, logged at debug with its reason, counted, and never
+ * minted.
  *
  * What it mints: one `agent_tool_orchestration` PE per model response that calls a tool — the lane
- * groups a response a store saved block by block (one response id) or item by item (consecutive
- * output items), and emits it when the next response starts or the file has been quiet for
- * RESPONSE_SETTLE_MS. The PE carries the transcript lane's marker (`source: transcript`), the
- * recognized format, the tool count and names, privacy-hashed origins, and `model_usage` (model id
- * and token counts when the store saved them; never estimated).
+ * groups a response a store saved block by block (one response id) or item by item (consecutive call
+ * items, until a tool output, reasoning or message item ends it), and emits it
+ * when the next response starts or the file has been quiet for RESPONSE_SETTLE_MS. The PE carries the
+ * transcript lane's marker (`source: transcript`), the recognized format, the tool count and names,
+ * privacy-hashed origins, and `model_usage` (model id and token counts when the store saved them;
+ * never estimated).
  *
  * Once: every response is claimed in the machine's turn ledger under its response id and tool-call
- * ids before it is emitted, so a response the model proxy (or an earlier read of a rewritten file)
- * already witnessed is never emitted again; its relay turn id is the cross-lane call-id anchor.
- * Only records written after this lane first ran (and after the device registered) are read. A file
- * that existed before then is read only for records that carry their own time, at or after it.
+ * ids (or, with neither, a digest of its own records, so a copy or a rename is the same response)
+ * before it is emitted, so a response another lane already witnessed is never emitted again; its relay
+ * turn id is the cross-lane call-id anchor.
  */
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { createHash } from 'crypto';
+import { createHash, type Hash } from 'crypto';
 import type { ProvianObserver } from '../../ProvianObserver';
 import type { ObserverPlugin, PECommitOutcome } from '../PluginInterface';
 import type { PluginContribution, PluginPE, SessionState } from '../../types';
@@ -45,6 +62,8 @@ import { turnLineageMarkers } from '../../turn-lineage';
 import type { ObservedToolCall } from '../model-proxy/parse';
 import { readLauncherRecord } from '../process-lane/launcher';
 import type { SessionLaneClaim } from '../../agent-lane-wiring';
+import { AGENT_LANE_UNREADABLE_GRACE_MS } from '../../agent-lane-claim';
+import { defaultProcessLister, programRunning, fileBirthMs, LIVE_CLOCK_SKEW_MS, LIVE_WRITE_LAG_MS, type LivenessRefusal, type ProcessLister, type RunningProcess } from '../../running-programs';
 
 export const PROVIDER_SESSION_LANE_TOOL = 'provian:transcript';
 export const PROVIDER_SESSION_POLL_MS = 5_000;
@@ -52,6 +71,8 @@ export const PROVIDER_SESSION_DISCOVERY_MS = 5 * 60_000;
 export const RESPONSE_SETTLE_MS = 20_000;
 /** Files untouched this long are not session stores worth reading. */
 export const PROVIDER_SESSION_MAX_AGE_MS = 35 * 24 * 60 * 60 * 1000;
+/** A line longer than this is skipped to its end, never held in memory (real session records are a few MB at most). */
+export const PROVIDER_SESSION_MAX_RECORD_BYTES = 16 * 1024 * 1024;
 const MAX_DEPTH = 7;
 const MAX_FILES = 5_000;
 const READ_SLICE = 4 * 1024 * 1024;
@@ -63,16 +84,28 @@ const SKIP_DIRS = new Set([
 ]);
 
 interface FileState {
+  /** Where a restart reads on from: the start of a response still open, else `readTo`. */
   cursor: number; dev: number; ino: number; tail: string; label: string;
-  /** The file existed before this lane ran, with this many bytes: a record starting before here is
-   *  history and counts only by its own time (none = never minted); every later byte is new. */
+  /** Every byte before here was read once: none is read for a mint again (a rewrite is read on from here). */
+  readTo?: number;
+  /** The file's modification time when the lane last read it: a record appended after it counts only
+   *  when timed after it (less LIVE_WRITE_LAG_MS). */
+  seenMtimeMs?: number;
+  /** Why the response open at `cursor` when the lane last read is not live (null: it is). A restart
+   *  re-reads that response and keeps this verdict, made when its records were first read. */
+  openRefusal?: LivenessRefusal | null;
+  /** Earlier versions: bytes held at first sight. No longer read. */
   historyBefore?: number;
 }
 interface Pending {
-  key: string; format: ProviderFormat; provider: string; responseId: string | null; label: string;
+  format: ProviderFormat; provider: string; responseId: string | null; label: string; item: boolean;
   start: number; end: number; startOrdinal: number;
-  calls: ObservedToolCall[]; model: string | null; input: number | null; output: number | null; cwd: string | null;
+  calls: ObservedToolCall[]; model: string | null; input: number | null; output: number | null; cwd: string | null; host: string | null;
   lastByteAt: number;
+  /** The response's own records, digested: its identity when it carries no response or call id. */
+  content: Hash;
+  /** Why a record of this response was not written live (null: every one was). */
+  refusal: LivenessRefusal | null;
   /** Open when the cut was applied: before the cut, never minted. */
   preCut?: boolean;
 }
@@ -82,8 +115,21 @@ interface State {
   stoodDown?: boolean;
   /** The cut (the machine's move from the process lane) this lane has applied to its stores. */
   cutApplied?: number;
-  /** A cut was applied: in the discovery that follows it, every store this lane holds no state for holds only history. */
+  /** Earlier versions: a discovery right after a cut. No longer read. */
   cutDiscovery?: boolean;
+  /** When the lane last discovered stores: a store first found after it was created since. */
+  lastDiscoveryAtMs?: number;
+}
+/** How the records one read of one file is judged live. */
+interface ReadWindow {
+  /** Records starting before here were read before a restart: they keep `rereadRefusal`. */
+  rereadEnd: number; rereadRefusal: LivenessRefusal | null;
+  /** A new record is live only when timed in [floor, upper]; below the floor it is refused with `belowFloor`. */
+  floor: number; upper: number; belowFloor: LivenessRefusal;
+  /** Every new record of this read is refused for this reason. */
+  fixedRefusal: LivenessRefusal | null;
+  /** The program that owns the store (its location's names). */
+  programs: string[];
 }
 
 const hash = (s: string): string => createHash('sha256').update(s).digest('hex');
@@ -102,7 +148,6 @@ export function defaultSessionRoots(home = os.homedir(), platform = process.plat
   return roots;
 }
 
-/** A store's label for the PE: the root directory it lives under, as a plain name. Not a catalog. */
 /**
  * True when an agent's machine has the process lane as its agent's lane: a launcher recorded in
  * template mode (a direct-mode launcher mints nothing), on a platform the process lane reads, and no
@@ -143,7 +188,10 @@ export function storeNames(file: string, roots: readonly string[]): string[] {
   return [];
 }
 
+/** A store's label for the PE: its program's name where its location gives one, else the root it lives under. Not a catalog. */
 export function storeLabel(file: string, roots: readonly string[]): string {
+  const named = storeNames(file, roots)[0];
+  if (named) return named.slice(0, 48);
   for (const root of roots) {
     const rel = path.relative(root, file);
     if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
@@ -153,6 +201,23 @@ export function storeLabel(file: string, roots: readonly string[]): string {
     }
   }
   return 'session-store';
+}
+
+/** True when one of a store's names is one of these program names (a program set up on another lane). */
+export function storeNamedFor(names: readonly string[], programs: readonly string[]): boolean {
+  return names.some(label => programs.some(n => n === label || n.startsWith(label + '-') || n.split('-')[0] === label));
+}
+
+/** A record's own time, when it carries one at a conventional key. */
+export function recordTime(record: unknown): number | null {
+  if (!record || typeof record !== 'object' || Array.isArray(record)) return null;
+  const r = record as Record<string, unknown>;
+  for (const k of ['timestamp', 'created_at', 'createdAt', 'createTime', 'created', 'time', 'ts']) {
+    const v = r[k];
+    if (typeof v === 'number' && Number.isFinite(v)) return v < 1e12 ? v * 1000 : v;
+    if (typeof v === 'string') { const t = Date.parse(v); if (Number.isFinite(t)) return t; }
+  }
+  return null;
 }
 
 export class ProviderSessionPlugin implements ObserverPlugin {
@@ -172,14 +237,27 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   private readonly paths = new Map<string, string>();
   /** The (size, mtime, ctime, inode) a source had when this process last read it through. */
   private readonly stamps = new Map<string, string>();
-  private readonly context = new Map<string, { model: string | null; cwd: string | null }>();
+  private readonly context = new Map<string, { model: string | null; cwd: string | null; host: string | null }>();
   private deviceRegisteredAtMs: number | null = null;
   private readonly now: () => number;
   private readonly roots: () => string[];
   private readonly registry: ProgramWitnessRegistry;
   private readonly ledger: () => TurnLedger;
-  private recordsRead = 0; private responsesSeen = 0; private emitted = 0; private skippedClaimed = 0;
+  private readonly listProcesses: ProcessLister;
+  /** A file's birth time (0: the filesystem gives none). */
+  private readonly birthMs: (st: fs.Stats) => number;
+  /** The process table, read at most once per pass (undefined: not read yet this pass). */
+  private procs: readonly RunningProcess[] | null | undefined;
+  /** A store first found by the latest discovery holds only records timed after the discovery before it. */
+  private firstSightFloor: number | null = null;
+  private recordsRead = 0; private responsesSeen = 0; private emitted = 0; private skippedClaimed = 0; private oversizedSkipped = 0;
+  private refused: Partial<Record<LivenessRefusal, number>> = {};
   private lastCapture: number | null = null;
+  /** When the lane claim was first found unreadable in the current stretch (null: readable). */
+  private unreadableSince: number | null = null;
+  /** When this lane's state was last saved by an earlier run: a store that run read, with no recorded
+   *  modification time (an earlier version), counts appended records only when timed after it. */
+  private previousRunAt: number | null = null;
 
   /** On an agent's machine: the claim that makes this lane or the process lane the one that mints. */
   private readonly agentLane: SessionLaneClaim | null;
@@ -187,7 +265,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   /** A tool-calling response was recognized while the process lane held the machine: move it at the end of this pass. */
   private moveDue = false;
 
-  constructor(options: { home?: string; roots?: () => string[]; statePath?: string; now?: () => number; registry?: ProgramWitnessRegistry; ledger?: () => TurnLedger; agentLane?: SessionLaneClaim } = {}) {
+  constructor(options: { home?: string; roots?: () => string[]; statePath?: string; now?: () => number; registry?: ProgramWitnessRegistry; ledger?: () => TurnLedger; agentLane?: SessionLaneClaim; processes?: ProcessLister; birthMs?: (st: fs.Stats) => number } = {}) {
     const home = options.home ?? os.homedir();
     this.statePath = options.statePath ?? path.join(home, '.provian', 'provider-session-state.json');
     this.now = options.now ?? Date.now;
@@ -195,10 +273,12 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     this.registry = options.registry ?? new ProgramWitnessRegistry(programWitnessPath(home));
     this.ledger = options.ledger ?? (options.statePath || options.home ? ledgerBeside(this.statePath) : sharedTurnLedger);
     this.agentLane = options.agentLane ?? null;
+    this.listProcesses = options.processes ?? defaultProcessLister();
+    this.birthMs = options.birthMs ?? (st => fileBirthMs(st));
     // The claim cannot be read: read nothing (unknown = block).
     this.standDown = () => this.agentLane?.record() === 'unreadable';
     let loaded: State | null = null;
-    try { loaded = JSON.parse(fs.readFileSync(this.statePath, 'utf8')) as State; } catch { /* first run */ }
+    try { loaded = JSON.parse(fs.readFileSync(this.statePath, 'utf8')) as State; this.previousRunAt = fs.statSync(this.statePath).mtimeMs; } catch { /* first run */ }
     this.state = loaded && typeof loaded.watermark === 'number' ? loaded : { watermark: this.now(), files: {}, pending: {} };
     if (!loaded) this.save();
   }
@@ -210,7 +290,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   setDeviceRegisteredAtMs(ms: number | null): void { this.deviceRegisteredAtMs = ms; }
   tick(_session: SessionState | null): PluginContribution | null {
     // A claim that becomes unreadable (or readable again) is acted on at once.
-    const changed = !this.polling && this.standDown() !== (this.state.stoodDown ?? false);
+    const changed = !this.polling && this.unreadableSince === null && this.standDown() !== (this.state.stoodDown ?? false);
     if (!this.polling && (changed || this.now() - this.lastPoll >= PROVIDER_SESSION_POLL_MS)) void this.rescan();
     return null;
   }
@@ -225,9 +305,9 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       this.observer?.log('warn', 'capture.provider_sessions_pass_failed', { error: err instanceof Error ? err.message : String(err) });
     }).finally(() => { this.polling = null; });
   }
-  captureHealth(): { files: number; recordsRead: number; responsesSeen: number; emitted: number; skippedClaimed: number; lastCaptureAtMs: number | null } {
-    const out = { files: this.files.length, recordsRead: this.recordsRead, responsesSeen: this.responsesSeen, emitted: this.emitted, skippedClaimed: this.skippedClaimed, lastCaptureAtMs: this.lastCapture };
-    this.recordsRead = 0; this.responsesSeen = 0; this.emitted = 0; this.skippedClaimed = 0;
+  captureHealth(): { files: number; recordsRead: number; responsesSeen: number; emitted: number; skippedClaimed: number; oversizedSkipped: number; refusedNotLive: Partial<Record<LivenessRefusal, number>>; lastCaptureAtMs: number | null } {
+    const out = { files: this.files.length, recordsRead: this.recordsRead, responsesSeen: this.responsesSeen, emitted: this.emitted, skippedClaimed: this.skippedClaimed, oversizedSkipped: this.oversizedSkipped, refusedNotLive: this.refused, lastCaptureAtMs: this.lastCapture };
+    this.recordsRead = 0; this.responsesSeen = 0; this.emitted = 0; this.skippedClaimed = 0; this.oversizedSkipped = 0; this.refused = {};
     return out;
   }
 
@@ -266,13 +346,17 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       }
       await turn();
     };
+    const startedAt = this.now();
     for (const root of roots) await walk(root, 0);
     this.files = found;
     this.lastDiscovery = this.now();
+    // A store this discovery finds for the first time was created after the discovery before it.
+    this.firstSightFloor = this.state.lastDiscoveryAtMs ?? this.state.watermark;
+    this.state.lastDiscoveryAtMs = startedAt;
   }
 
-  /** Store labels of programs set up on the OTel or proxy lane: those lanes witness them. */
-  private otherLaneLabels(): string[] {
+  /** Names of programs set up on the OTel or proxy lane: those lanes witness their stores. */
+  private otherLaneNames(): string[] {
     try {
       const norm = (n: string) => n.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
       return this.registry.programs().filter(p => p.lane === 'otel' || p.lane === 'model_proxy')
@@ -282,47 +366,40 @@ export class ProviderSessionPlugin implements ObserverPlugin {
 
   private async poll(): Promise<void> {
     this.lastPoll = this.now();
+    this.procs = undefined;
     const down = this.standDown();
     if (down) {
-      // The claim cannot be read: nothing here mints, so nothing is read.
+      // The claim cannot be read: nothing here mints. A moment's failure to read it (a busy disk, a
+      // file being replaced) only pauses the lane: it reads nothing until the claim reads again, and
+      // keeps where it had read to. A claim unreadable for longer stands the lane down.
+      this.unreadableSince ??= this.now();
+      if (!this.state.stoodDown && this.now() - this.unreadableSince < AGENT_LANE_UNREADABLE_GRACE_MS) return;
       if (!this.state.stoodDown) {
         this.open.clear(); this.readPos.clear(); this.stamps.clear(); this.state.files = {}; this.files = [];
         this.state.stoodDown = true; this.save();
       }
       return;
     }
+    this.unreadableSince = null;
     if (this.state.stoodDown) {
       // The claim is readable again (or this lane last ran in a version that read nothing while the
       // process lane held the machine): read what is written from now on, nothing from before.
       this.state.stoodDown = false;
       this.state.files = {}; this.state.watermark = this.now(); this.files = []; this.lastDiscovery = -Infinity;
+      delete this.state.lastDiscoveryAtMs;
     }
+    delete this.state.cutDiscovery;
     // A move another lane made (or this lane made before a restart) is applied before anything is read.
     const rec = this.agentLane?.record() ?? null;
     if (rec && rec !== 'unreadable' && rec.cutMs !== null && this.state.cutApplied !== rec.cutMs) this.applyCut(rec.cutMs);
     if (this.now() - this.lastDiscovery >= PROVIDER_SESSION_DISCOVERY_MS) await this.discover();
     const roots = this.roots();
-    if (this.state.cutDiscovery) {
-      // The first discovery after a cut: a store this lane has never read may have been written before it.
-      for (const file of this.files) {
-        const source = hash(file);
-        if (this.state.files[source]) continue;
-        try {
-          const st = fs.statSync(file);
-          this.state.files[source] = { cursor: st.mtimeMs >= this.state.watermark ? 0 : st.size, dev: st.dev, ino: st.ino, tail: '', label: storeLabel(file, roots), historyBefore: st.size };
-          if (this.state.files[source].cursor > 0) this.state.files[source].tail = this.tailHash(file, st.size);
-          this.paths.set(source, file);
-        } catch { /* vanished */ }
-      }
-      delete this.state.cutDiscovery;
-    }
     // Read every poll, so a program described or set up on another lane leaves this lane at once.
     const described = this.describedRoots();
-    const otherLane = this.otherLaneLabels();
+    const otherLane = this.otherLaneNames();
     for (const file of this.files) {
-      const label = storeLabel(file, roots);
       let real = file; try { real = fs.realpathSync(file); } catch { /* vanished */ }
-      if (otherLane.some(n => n === label || n.startsWith(label + '-') || n.split('-')[0] === label)
+      if (storeNamedFor(storeNames(file, roots), otherLane)
         || described.some(r => real === r || real.startsWith(r + path.sep))) { this.leaveToOtherLane(file, roots); continue; }
       // One file the lane cannot read never stops the pass.
       try { await this.readFile(file, roots); } catch (err) {
@@ -343,11 +420,10 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   }
 
   /**
-   * The machine moved from the process lane to its session files at `cutMs`. Every byte a store holds
-   * when the cut is applied is history: a record there counts only by its own time, at or after the cut,
-   * and an untimed one never. Applied by this lane in the same step as the move, that is every byte
-   * written before the cut; applied later (another lane moved the machine, or this lane restarted) it
-   * also holds what was written since, and an untimed response there goes unminted.
+   * The machine moved from the process lane to its session files at `cutMs`. A response open now began
+   * before the cut; one that begins (by its own time) at or before the cut is before it, wherever its
+   * records fall; a store that cannot be checked now, or one this lane has not yet found, is found again
+   * as a store first seen after the cut, so it is read on only from its end unless it was born after the cut.
    */
   private applyCut(cutMs: number): void {
     for (const [source, fsState] of Object.entries(this.state.files)) {
@@ -355,15 +431,14 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       let st: fs.Stats | null = null;
       try { if (file) st = fs.statSync(file); } catch { st = null; }
       // A store that cannot be checked now (replaced, or its path not yet known to this process) is
-      // forgotten; the discovery that follows the cut finds it again, holding only history.
+      // forgotten; the discovery that follows the cut finds it again.
       if (!file || !st || st.dev !== fsState.dev || st.ino !== fsState.ino) { delete this.state.files[source]; this.readPos.delete(source); continue; }
-      fsState.historyBefore = Math.max(fsState.historyBefore ?? 0, st.size);
     }
     // A response open now began before the cut, wherever its remaining records fall.
     for (const p of this.open.values()) p.preCut = true;
     this.stamps.clear();
-    // Found again at once (this pass discovers), so a store unknown at the cut is history from now.
-    this.state.cutDiscovery = true; this.lastDiscovery = -Infinity;
+    // Found again at once (this pass discovers).
+    this.lastDiscovery = -Infinity;
     // A store first seen after the cut and born after it is read whole; one born before holds history.
     this.state.watermark = Math.max(this.state.watermark, cutMs);
     this.state.cutApplied = cutMs;
@@ -377,8 +452,8 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     this.open.delete(source); this.readPos.delete(source); this.stamps.delete(source);
     try {
       const st = fs.statSync(file);
-      // Every byte up to here is the other lane's: if this store comes back, it is history.
-      this.state.files[source] = { cursor: st.size, dev: st.dev, ino: st.ino, tail: this.tailHash(file, st.size), label: storeLabel(file, roots), historyBefore: st.size };
+      // Every byte up to here is the other lane's.
+      this.state.files[source] = { cursor: st.size, readTo: st.size, dev: st.dev, ino: st.ino, tail: this.tailHash(file, st.size), label: storeLabel(file, roots), seenMtimeMs: st.mtimeMs, openRefusal: null };
     } catch { delete this.state.files[source]; }
   }
 
@@ -387,7 +462,15 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   private advanceCursor(source: string): void {
     const fsState = this.state.files[source]; const read = this.readPos.get(source); const file = this.paths.get(source);
     if (!fsState || read === undefined || !file || this.open.has(source) || read <= fsState.cursor) return;
-    try { fsState.tail = this.tailHash(file, read); fsState.cursor = read; } catch { /* re-read later */ }
+    try { fsState.tail = this.tailHash(file, read); fsState.cursor = read; fsState.openRefusal = null; } catch { /* re-read later */ }
+  }
+
+  /** Why the store's program cannot be shown running now (null: a process of it is). The process table is read once per pass. */
+  private programRefusal(programs: readonly string[]): LivenessRefusal | null {
+    if (!programs.length) return 'no_program_name';
+    if (this.procs === undefined) { try { this.procs = this.listProcesses(); } catch { this.procs = null; } }
+    if (this.procs === null) return 'process_table_unreadable';
+    return programRunning(programs, this.procs) ? null : 'program_not_running';
   }
 
   private async readFile(file: string, roots: readonly string[]): Promise<void> {
@@ -398,54 +481,96 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     const stamp = `${st.dev}:${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`;
     // Nothing changed since this process last read it through: no reopen, no hashing.
     if (this.stamps.get(source) === stamp) return;
+    const readAt = this.now();
     let fsState = this.state.files[source];
+    let firstSight: { floor: number; belowFloor: LivenessRefusal } | null = null;
     if (!fsState) {
-      // A file created after this lane started is read whole. One that existed before is read only when
-      // written since, and then only for records carrying their own time at or after the start: a
-      // change time moves on any write, so only a birth time proves a file is new.
-      const born = st.birthtimeMs > 0 && st.birthtimeMs >= this.state.watermark;
-      const written = st.mtimeMs >= this.state.watermark;
-      // Read from the start only when written since; read from its end, every byte after is new. The
-      // bytes it held at first sight stay history, even if the file is later rewritten and re-read.
-      fsState = this.state.files[source] = { cursor: born || written ? 0 : st.size, dev: st.dev, ino: st.ino, tail: '', label: storeLabel(file, roots), ...(!born ? { historyBefore: st.size } : {}) };
-      if (!born && !written) { fsState.tail = this.tailHash(file, st.size); this.stamps.set(source, stamp); return; }
+      // A file is read from its start only when it was born after this lane started (a change time
+      // moves on any write, so only a birth time proves a file is new); then only records timed at or
+      // after its birth count. Where the filesystem gives no birth time, a file written since the lane
+      // started counts as born, and only records timed after the discovery before the one that found
+      // it count. Every other file is read on from its end.
+      const birth = this.birthMs(st);
+      const birthKnown = Number.isFinite(birth) && birth > 0;
+      const born = birthKnown ? birth >= this.state.watermark : st.mtimeMs >= this.state.watermark;
+      fsState = this.state.files[source] = { cursor: born ? 0 : st.size, readTo: born ? 0 : st.size, dev: st.dev, ino: st.ino, tail: '', label: storeLabel(file, roots), seenMtimeMs: st.mtimeMs, openRefusal: null };
+      if (!born) { fsState.tail = this.tailHash(file, st.size); this.stamps.set(source, stamp); return; }
+      firstSight = birthKnown
+        ? { floor: birth - LIVE_CLOCK_SKEW_MS, belowFloor: 'before_file_birth' }
+        : { floor: Math.max(this.state.watermark, this.firstSightFloor ?? this.state.watermark) - LIVE_CLOCK_SKEW_MS, belowFloor: 'before_first_sight' };
     }
-    let replay = false;
-    if (st.dev !== fsState.dev || st.ino !== fsState.ino || st.size < fsState.cursor || (fsState.cursor > 0 && this.tailHash(file, fsState.cursor) !== fsState.tail)) {
-      // Rewritten or replaced: read it again from the start; the ledger keeps what was already witnessed,
-      // and what was read before counts only by its own time (an untimed record there is never new).
-      Object.assign(fsState, { cursor: 0, dev: st.dev, ino: st.ino, tail: '', historyBefore: Math.max(fsState.historyBefore ?? 0, fsState.cursor) });
-      this.open.delete(source); this.readPos.delete(source); replay = true;
+    const readTo0 = fsState.readTo ?? fsState.cursor;
+    if (st.dev !== fsState.dev || st.ino !== fsState.ino || st.size < readTo0 || (fsState.cursor > 0 && this.tailHash(file, fsState.cursor) !== fsState.tail)) {
+      // Rewritten, replaced or edited: nothing before where the lane had read to is read for a mint
+      // again, whatever its records' times say. The store is read on from there (or from its new end,
+      // when it is shorter); a response open in it is dropped.
+      const at = Math.min(readTo0, st.size);
+      Object.assign(fsState, { cursor: at, readTo: at, dev: st.dev, ino: st.ino, tail: this.tailHash(file, at), openRefusal: null });
+      this.open.delete(source); this.readPos.delete(source);
     }
     const from = Math.max(fsState.cursor, this.readPos.get(source) ?? 0);
-    if (st.size <= from) { this.stamps.set(source, stamp); return; }
+    const prevMtime = fsState.seenMtimeMs ?? this.previousRunAt ?? undefined;
+    if (st.size <= from) { fsState.seenMtimeMs = st.mtimeMs; this.stamps.set(source, stamp); return; }
+    const window: ReadWindow = {
+      // Bytes before `readTo` read again here were read before a restart: the open response they hold keeps its verdict.
+      rereadEnd: this.readPos.has(source) ? 0 : (fsState.readTo ?? fsState.cursor),
+      rereadRefusal: fsState.openRefusal === undefined ? 'no_previous_read' : fsState.openRefusal,
+      floor: firstSight ? firstSight.floor : (prevMtime ?? Number.NaN) - LIVE_WRITE_LAG_MS,
+      upper: readAt + LIVE_CLOCK_SKEW_MS,
+      belowFloor: firstSight ? firstSight.belowFloor : 'backdated',
+      fixedRefusal: firstSight || prevMtime !== undefined ? null : 'no_previous_read',
+      programs: storeNames(file, roots),
+    };
     const fd = fs.openSync(file, 'r');
     try {
-      let position = from; let carry = Buffer.alloc(0);
+      let position = from; let carry = Buffer.alloc(0); let carryStart = from;
+      // A read that begins inside a line (an oversized line skipped before) skips to that line's end.
+      let skipping = from > 0 && this.byteAt(fd, from - 1) !== 10;
       while (position < st.size) {
         const chunk = Buffer.alloc(Math.min(READ_SLICE, st.size - position));
         const n = fs.readSync(fd, chunk, 0, chunk.length, position);
         if (!n) break;
-        position += n; carry = Buffer.concat([carry, chunk.subarray(0, n)]);
-        let nl: number; let offset = position - carry.length;
+        let buf = chunk.subarray(0, n); let bufStart = position;
+        position += n;
+        if (skipping) {
+          const nl = buf.indexOf(10);
+          if (nl < 0) { carryStart = position; await turn(); continue; }
+          buf = buf.subarray(nl + 1); bufStart += nl + 1; skipping = false; carry = Buffer.alloc(0); carryStart = bufStart;
+        }
+        carry = carry.length ? Buffer.concat([carry, buf]) : buf;
+        let nl: number;
         while ((nl = carry.indexOf(10)) >= 0) {
-          const line = carry.subarray(0, nl); const lineStart = offset; offset += nl + 1; carry = carry.subarray(nl + 1);
+          const line = carry.subarray(0, nl); const lineStart = carryStart; carryStart += nl + 1; carry = carry.subarray(nl + 1);
+          const text = line.toString('utf8');
           let record: unknown = null;
-          try { record = JSON.parse(line.toString('utf8')); } catch { /* not a record */ }
-          this.consume(source, fsState, record, lineStart, replay);
+          try { record = JSON.parse(text); } catch { /* not a record */ }
+          this.consume(source, record, text, lineStart, window);
+        }
+        if (carry.length > PROVIDER_SESSION_MAX_RECORD_BYTES) {
+          // One line larger than any session record: skipped to its end, never held in memory.
+          this.oversizedSkipped++;
+          carryStart += carry.length; carry = Buffer.alloc(0); skipping = true;
         }
         await turn();
       }
       // The cursor never passes the start of a response still being written, so a restart re-reads it.
       const open = this.open.get(source);
-      const readTo = position - carry.length;
+      const readTo = skipping ? position : carryStart;
       if (readTo > from && open) open.lastByteAt = this.now();
       this.readPos.set(source, readTo);
       fsState.cursor = open ? Math.min(open.startOrdinal, readTo) : readTo;
+      fsState.readTo = Math.max(fsState.readTo ?? 0, readTo);
+      fsState.openRefusal = open ? open.refusal : null;
+      fsState.seenMtimeMs = st.mtimeMs;
       fsState.tail = this.tailHash(file, fsState.cursor);
       // A same-size rewrite inside one clock tick would not move the stamp: only a settled file is skipped.
       if (this.now() - Math.max(st.mtimeMs, st.ctimeMs) >= 2_000 || Date.now() - Math.max(st.mtimeMs, st.ctimeMs) >= 2_000) this.stamps.set(source, stamp);
     } finally { fs.closeSync(fd); }
+  }
+
+  private byteAt(fd: number, at: number): number {
+    const b = Buffer.alloc(1);
+    return fs.readSync(fd, b, 0, 1, at) === 1 ? b[0] : -1;
   }
 
   private tailHash(file: string, upTo: number): string {
@@ -456,35 +581,50 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     return hash(b.toString('base64'));
   }
 
+  /** Whether one response record was written live; null when it was, else why not. */
+  private liveness(own: number | null, lineStart: number, window: ReadWindow): LivenessRefusal | null {
+    if (own === null) return 'no_own_time';
+    if (lineStart < window.rereadEnd) return window.rereadRefusal;
+    if (window.fixedRefusal) return window.fixedRefusal;
+    if (!(own >= window.floor)) return window.belowFloor;
+    if (own > window.upper) return 'postdated';
+    return this.programRefusal(window.programs);
+  }
+
   /** One record: extend, close or open the source's response. `lineStart` is the record's byte offset. */
-  private consume(source: string, fsState: FileState, record: unknown, lineStart: number, replay: boolean): void {
+  private consume(source: string, record: unknown, text: string, lineStart: number, window: ReadWindow): void {
     if (record === null) return;
     this.recordsRead++;
-    const ctx = this.context.get(source) ?? { model: null, cwd: null };
+    const ctx = this.context.get(source) ?? { model: null, cwd: null, host: null };
     const reading = readProviderRecord(record);
-    const own = recordTime(record);
-    // A record with no time of its own is placed when it is read; in a file's history (bytes it held
-    // when this lane first saw it, or read before a rewrite) it is never placed after the lane started.
-    const at = Math.min(own ?? (lineStart < (fsState.historyBefore ?? 0) ? 0 : this.now()), this.now());
+    const open = this.open.get(source);
     if (reading.kind === 'other') {
       if (reading.model) ctx.model = reading.model;
       if (reading.cwd) ctx.cwd = reading.cwd;
+      if (reading.host) ctx.host = reading.host;
       this.context.set(source, ctx);
+      // A tool's output, reasoning or a message after a response saved item by item: that response has ended.
+      if (reading.boundary && open?.item && open.calls.length) this.close(source);
       return;
     }
-    const open = this.open.get(source);
     if (reading.kind === 'usage') {
       if (open && open.input === null && open.output === null) { open.input = reading.inputTokens; open.output = reading.outputTokens; }
       return;
     }
     const r: RecognizedResponse = reading.response;
     if (reading.cwd) ctx.cwd = reading.cwd;
+    if (reading.host) ctx.host = reading.host;
     if (r.model) ctx.model = r.model;
     this.context.set(source, ctx);
-    const continues = open && open.format === r.format && (r.responseId ? open.responseId === r.responseId : r.item && open.responseId === null);
+    const own = recordTime(record);
+    const refusal = this.liveness(own, lineStart, window);
+    const at = Math.min(own ?? this.now(), this.now());
+    const continues = open && open.format === r.format && (r.responseId ? open.responseId === r.responseId : r.item && open.item && open.responseId === null);
     if (open && !continues) this.close(source);
-    const cur = continues ? open! : this.openResponse(source, fsState, r, at, lineStart, replay);
+    const cur = continues ? open! : this.openResponse(source, r, at, lineStart, ctx.host);
     this.responsesSeen += continues ? 0 : 1;
+    cur.refusal ??= refusal;
+    cur.content.update(text).update('\n');
     for (const c of r.calls) {
       if (c.id && cur.calls.some(x => x.id === c.id)) continue;
       cur.calls.push(c);
@@ -498,13 +638,13 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     if (!r.item && !r.responseId) this.close(source); // a whole response with no id is complete as read
   }
 
-  private openResponse(source: string, fsState: FileState, r: RecognizedResponse, at: number, startOrdinal: number, replay: boolean): Pending {
+  private openResponse(source: string, r: RecognizedResponse, at: number, startOrdinal: number, host: string | null): Pending {
+    const fsState = this.state.files[source];
     const p: Pending = {
-      key: '', format: r.format, provider: r.provider, responseId: r.responseId, label: fsState.label,
-      start: at, end: at, startOrdinal, calls: [], model: null, input: null, output: null, cwd: null, lastByteAt: this.now(),
+      format: r.format, provider: r.provider, responseId: r.responseId, label: fsState?.label ?? 'session-store', item: r.item,
+      start: at, end: at, startOrdinal, calls: [], model: null, input: null, output: null, cwd: null, host, lastByteAt: this.now(),
+      content: createHash('sha256').update(r.provider + '\0' + r.format + '\0'), refusal: null,
     };
-    // A rewritten file's responses with no id cannot be told from the ones already read: skip them.
-    p.key = r.responseId ? `rs:${r.provider}:${r.responseId}` : replay ? '' : `sf:${source}:${startOrdinal}`;
     this.open.set(source, p);
     return p;
   }
@@ -513,27 +653,44 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     const p = this.open.get(source);
     this.open.delete(source);
     this.advanceCursor(source);
-    if (!p || !p.calls.length || !p.key) return;
+    if (!p || !p.calls.length) return;
+    if (p.refusal) {
+      // Read, never minted: not shown to have been written live by the store's program on this machine.
+      this.refused[p.refusal] = (this.refused[p.refusal] ?? 0) + 1;
+      this.observer?.log('debug', 'capture.provider_sessions_not_live', { reason: p.refusal, format: p.format });
+      return;
+    }
     const floor = Math.max(this.state.watermark, this.deviceRegisteredAtMs ?? 0);
     if (p.end < floor) return;
     if (this.agentLane) {
       // On an agent's machine only the lane holding the claim mints.
       const rec = this.agentLane.record();
       if (rec === 'unreadable') return;
-      // Held by the process lane (or taken by it a moment ago): this response is not minted here. One in
-      // the agent's own store is the agent's session files recognized: the machine moves to them at the
-      // end of this pass, and this response is at the cut.
-      if (rec === null ? !this.agentLane.claim() : rec.lane === 'process') { if (this.agentLane.isAgentStore(storeNames(this.paths.get(source) ?? '', this.roots()))) this.moveDue = true; return; }
-      // After a move, only a response that began after the cut, read once the cut was applied.
-      if (rec !== null && rec.cutMs !== null && (this.state.cutApplied !== rec.cutMs || p.preCut || p.start <= rec.cutMs)) return;
+      const own = this.agentLane.isAgentStore(storeNames(this.paths.get(source) ?? '', this.roots()));
+      if (rec === null) {
+        // Nothing holds the machine: only the agent's own store takes it for the session files.
+        if (!own || !this.agentLane.claim()) return;
+      } else if (rec.lane === 'process') {
+        // Held by the process lane: this response is not minted here. One in the agent's own store is the
+        // agent's session files recognized: the machine moves to them at the end of this pass, and this
+        // response is at the cut.
+        if (own) this.moveDue = true;
+        return;
+      } else if (rec.cutMs !== null && (this.state.cutApplied !== rec.cutMs || p.preCut || p.start <= rec.cutMs)) {
+        // After a move, only a response that began after the cut, read once the cut was applied.
+        return;
+      }
     }
     if (p.start < floor) p.start = p.end;
+    // Its identity: its response id, else a digest of its own records (the same response in a copy or
+    // under another name is the same response).
+    const key = p.responseId ? `rs:${p.provider}:${p.responseId}` : `sc:${p.content.digest('hex')}`;
     const callIds = p.calls.map(c => c.id).filter((id): id is string => !!id);
     const claimKeys = responseClaimKeys(p.provider, p.responseId, callIds);
-    if (!claimKeys.length) claimKeys.push(`f:${hash(p.key)}`);
-    const turnId = computeTurnId(callIds, 'ps:' + hash(p.key)).slice(0, TURN_ID_MAX_CHARS);
+    if (!claimKeys.length) claimKeys.push(`f:${hash(key)}`);
+    const turnId = computeTurnId(callIds, 'ps:' + hash(key)).slice(0, TURN_ID_MAX_CHARS);
     const markers = turnLineageMarkers(p.calls, p.cwd);
-    if (!this.ledger().claim(claimKeys, { turn_id: turnId, at: p.end, provider: p.provider, ...markers })) { this.skippedClaimed++; return; }
+    if (!this.ledger().claim(claimKeys, { turn_id: turnId, at: p.end, provider: p.provider, ...markers, ...(p.host ? { host: p.host } : {}) })) { this.skippedClaimed++; return; }
     const witness = this.observer.observerDeviceWitness();
     let origins: NonNullable<PluginPE['input_origins']> = [];
     for (const c of p.calls) origins = mergeInputOrigins(origins, toolInputOriginDrafts(c.name, c.input).map(d => stampWitness(d, witness))) ?? [];
@@ -561,16 +718,4 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     this.ledger().settle(turnId);
     this.emitted++; this.lastCapture = this.now();
   }
-}
-
-/** A record's own time, when it carries one at a conventional key. */
-function recordTime(record: unknown): number | null {
-  if (!record || typeof record !== 'object' || Array.isArray(record)) return null;
-  const r = record as Record<string, unknown>;
-  for (const k of ['timestamp', 'created_at', 'createdAt', 'createTime', 'created', 'time', 'ts']) {
-    const v = r[k];
-    if (typeof v === 'number' && Number.isFinite(v)) return v < 1e12 ? v * 1000 : v;
-    if (typeof v === 'string') { const t = Date.parse(v); if (Number.isFinite(t)) return t; }
-  }
-  return null;
 }

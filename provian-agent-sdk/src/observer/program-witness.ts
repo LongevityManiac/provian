@@ -242,7 +242,7 @@ export function sourceCheckpoint(spec: SessionDescription, src: ReturnType<typeo
   return digest.digest('hex');
 }
 /** What identifies one on-disk state of a session file without reading it. */
-export interface FileStamp { dev: number; ino: number; size: number; mtimeMs: number; ctimeMs: number }
+export interface FileStamp { dev: number; ino: number; size: number; mtimeMs: number; ctimeMs: number; birthtimeMs?: number }
 export const sameFileStamp = (a: FileStamp, b: FileStamp): boolean =>
   a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs;
 export type RecordSource = ReturnType<typeof recordSources>[number] & { stamp?: FileStamp };
@@ -270,7 +270,7 @@ export async function recordSourcesAsync(spec: SessionDescription): Promise<Reco
       await new Promise<void>(resolve => setImmediate(resolve));
     } else {
       const st = await fs.promises.stat(file);
-      out.push({ file, source: hash(file), tip: st.size, stamp: { dev: st.dev, ino: st.ino, size: st.size, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs } });
+      out.push({ file, source: hash(file), tip: st.size, stamp: { dev: st.dev, ino: st.ino, size: st.size, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs, birthtimeMs: st.birthtimeMs } });
     }
   }
   return out;
@@ -447,27 +447,41 @@ export class ProgramWitnessRegistry {
     p.readyAtMs=atMs; writeLocal(this.file,ps);
   }
   identify(p: PeerProcessEntry): string | null {
-    const argv = p.argv ?? commandArguments(p.args);
-    const executable=p.exe ?? argv[0] ?? '';
-    const names=[path.basename(executable).replace(/\.exe$/i,''),path.basename(argv[0] ?? '').replace(/\.exe$/i,'')];
-    // Only the executable or the runtime's script operand names a program.
-    // Prompt text and later option arguments can never impersonate that script.
-    let script: string | undefined;
-    if (/^(node|nodejs|python[0-9.]*)$/.test(names[0] ?? '')) {
-      const withValue=new Set(['--require','-r','--import','--loader','--experimental-loader','--conditions','-c']);
-      for(let i=1;i<argv.length;i++){
-        const arg=argv[i];
-        if(['-e','--eval','-p','--print','-m'].includes(arg)) break;
-        if(withValue.has(arg)){i++;continue;}
-        if(arg==='--'){script=argv[i+1];break;}
-        if(arg.startsWith('-'))continue;
-        script=arg;break;
-      }
-    }
-    const candidates=[executable,...(script ? [script] : [])];
-    const matches=this.programs().filter(x=>x.processNames.some(n=>names.includes(n)) && (!x.scriptPaths?.length || x.scriptPaths.some(root=>candidates.some(candidate=>candidate===root || candidate.startsWith(root+path.sep)))));
+    const identity = processIdentity(p);
+    const matches=this.programs().filter(x=>identityIsProgram(x, identity));
     return matches.length === 1 ? matches[0].program : null;
   }
+}
+
+/** What names a process as a program: its executable's and argv[0]'s base names, and, for a runtime, its script operand. */
+function processIdentity(p: PeerProcessEntry): { names: string[]; candidates: string[] } {
+  const argv = p.argv ?? commandArguments(p.args);
+  const executable=p.exe ?? argv[0] ?? '';
+  const names=[path.basename(executable).replace(/\.exe$/i,''),path.basename(argv[0] ?? '').replace(/\.exe$/i,'')];
+  // Only the executable or the runtime's script operand names a program.
+  // Prompt text and later option arguments can never impersonate that script.
+  let script: string | undefined;
+  if (/^(node|nodejs|python[0-9.]*)$/.test(names[0] ?? '')) {
+    const withValue=new Set(['--require','-r','--import','--loader','--experimental-loader','--conditions','-c']);
+    for(let i=1;i<argv.length;i++){
+      const arg=argv[i];
+      if(['-e','--eval','-p','--print','-m'].includes(arg)) break;
+      if(withValue.has(arg)){i++;continue;}
+      if(arg==='--'){script=argv[i+1];break;}
+      if(arg.startsWith('-'))continue;
+      script=arg;break;
+    }
+  }
+  return { names, candidates: [executable,...(script ? [script] : [])] };
+}
+
+function identityIsProgram(x: Pick<ProgramWitness, 'processNames' | 'scriptPaths'>, id: { names: string[]; candidates: string[] }): boolean {
+  return x.processNames.some(n=>id.names.includes(n)) && (!x.scriptPaths?.length || x.scriptPaths.some(root=>id.candidates.some(candidate=>candidate===root || candidate.startsWith(root+path.sep))));
+}
+
+/** True when this process is one of the program's, by the test `identify` applies to each program. */
+export function processIsProgram(program: Pick<ProgramWitness, 'processNames' | 'scriptPaths'>, p: PeerProcessEntry): boolean {
+  return identityIsProgram(program, processIdentity(p));
 }
 
 /** Fallback for platforms that expose a command line; Linux supplies argv directly. */

@@ -27,6 +27,9 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
+/** macOS's own xattr. Never resolved through PATH. */
+const XATTR = '/usr/bin/xattr';
+
 function copyRecursive(src, dst) {
   const stat = fs.statSync(src);
   if (stat.isDirectory()) {
@@ -55,23 +58,30 @@ function isDevCheckout() {
   return fs.existsSync(path.resolve(__dirname, '..', 'tsconfig.json'));
 }
 
-function installDarwinHelper() {
-  const source = path.resolve(__dirname, '..', 'bin', 'helpers', 'darwin', 'ProvianForegroundHelper.app');
+/**
+ * Copy the macOS helper into ~/.provian/helpers/darwin and clear its quarantine flag. The options
+ * exist for tests: the helper's source, the home directory, and the process runner.
+ */
+function installDarwinHelper(options = {}) {
+  const source = options.source || path.resolve(__dirname, '..', 'bin', 'helpers', 'darwin', 'ProvianForegroundHelper.app');
+  const home = options.home || os.homedir();
+  const spawn = options.spawn || spawnSync;
   if (!fs.existsSync(source)) {
     if (!isDevCheckout()) {
       console.log('provian: foreground helper not bundled. To opt in, see https://provian.ai/developers');
     }
     return;
   }
-  const targetDir = path.join(os.homedir(), '.provian', 'helpers', 'darwin');
+  const targetDir = path.join(home, '.provian', 'helpers', 'darwin');
   const target = path.join(targetDir, 'ProvianForegroundHelper.app');
 
   try {
     fs.mkdirSync(targetDir, { recursive: true, mode: 0o700 });
     removeIfExists(target);
     copyRecursive(source, target);
-    // Clear quarantine so Gatekeeper does not prompt on first launch.
-    spawnSync('xattr', ['-dr', 'com.apple.quarantine', target], { stdio: 'ignore' });
+    // Clear quarantine so Gatekeeper does not prompt on first launch. The system xattr by its
+    // absolute path: a PATH lookup would run whatever `xattr` the installing shell's PATH names.
+    spawn(XATTR, ['-dr', 'com.apple.quarantine', target], { stdio: 'ignore' });
   } catch (err) {
     // Silent failure. register-device will log again if the helper is missing.
     process.stderr.write(`provian: could not install foreground helper: ${err && err.message ? err.message : String(err)}\n`);
@@ -109,9 +119,14 @@ function main() {
   }
 }
 
-try {
-  main();
-} catch (err) {
-  // Never fail the parent install.
-  process.stderr.write(`provian postinstall skipped: ${err && err.message ? err.message : String(err)}\n`);
+module.exports = { XATTR, installDarwinHelper };
+
+// Runs as npm's postinstall (`node scripts/postinstall-helper.js`); a require() from a test runs nothing.
+if (require.main === module) {
+  try {
+    main();
+  } catch (err) {
+    // Never fail the parent install.
+    process.stderr.write(`provian postinstall skipped: ${err && err.message ? err.message : String(err)}\n`);
+  }
 }

@@ -21,6 +21,17 @@ import {
   DEVICE_BOOTSTRAP_SCRIPT_ROUTE,
   BOOTSTRAP_NODE_VERSION,
 } from './device-bootstrap-script';
+import { AGENT_BOOTSTRAP_CODE_CHECK_ROUTE } from './agent-bootstrap-script';
+import { INSTALL_RELEASE_PUBLIC_KEY } from './signed-release-install';
+import {
+  SHIM_SLEEP,
+  manifestFor,
+  newReleaseKey,
+  shimCurl,
+  shimNode,
+  signEnvelope,
+  withReleaseKey,
+} from '../__test-helpers__/signed-release-fixture';
 
 // A real-shape token: 64 lowercase hex chars (crypto.randomBytes(32).toString('hex')).
 const VALID_TOKEN = 'a'.repeat(64);
@@ -51,6 +62,21 @@ function hashCode(s: string): number {
   return h;
 }
 const pwshIt = hasPwsh() ? it : it.skip;
+
+/** True when a script would fetch a package from a registry and run it (npx, npm exec, @latest). */
+const runsRegistryCode = (text: string): boolean => /\bnpx\b|\bnpm (exec|install|i)\b|@latest\b/.test(text);
+
+describe('registry check (the guard the script assertions below use)', () => {
+  it('RED control: an npx line is found in sh and PowerShell form', () => {
+    expect(runsRegistryCode('npx -y @provian/agent-sdk@latest register-device --yes')).toBe(true);
+    expect(runsRegistryCode("& npx -y '@provian/agent-sdk@latest' register-device")).toBe(true);
+    expect(runsRegistryCode('npm exec @provian/agent-sdk register-device')).toBe(true);
+  });
+
+  it('a plain node run of the bundle is not registry code', () => {
+    expect(runsRegistryCode('node "$BUNDLE" register-device --yes')).toBe(false);
+  });
+});
 
 describe('isValidDeviceSetupTokenFormat', () => {
   it('accepts a 64-char lowercase hex token', () => {
@@ -141,6 +167,17 @@ describe('buildDeviceBootstrapScript (sh)', () => {
     expect(script).toContain('register-device --yes');
   });
 
+  it('runs register-device only from the bundle, and only after the release signature check', () => {
+    expect(script).toContain(`var RELEASE_KEY = '${INSTALL_RELEASE_PUBLIC_KEY}';`);
+    const check = script.indexOf('node "$RELEASE_WORK/verify-release.cjs"');
+    const moved = script.indexOf('mv -f "$RELEASE_WORK/agent.js" "$BUNDLE"');
+    const runs = script.indexOf('node "$BUNDLE" register-device');
+    expect(check).toBeGreaterThan(0);
+    expect(moved).toBeGreaterThan(check);
+    expect(runs).toBeGreaterThan(moved);
+    expect(runsRegistryCode(script)).toBe(false);
+  });
+
   it('enables LLM session capture (--skip-llm-session-consent) — non-TTY would else fail-close to OFF', () => {
     // curl | sh has no TTY, so without this flag register-device defaults LLM
     // session capture to disabled and the daemon witnesses only git — never AI
@@ -204,6 +241,17 @@ describe('buildDeviceBootstrapPowershell (Windows)', () => {
     expect(script).toContain('register-device --yes');
   });
 
+  it('runs register-device only from the bundle, and only after the release signature check', () => {
+    expect(script).toContain(`var RELEASE_KEY = '${INSTALL_RELEASE_PUBLIC_KEY}';`);
+    const check = script.indexOf('& node $releaseVerifier');
+    const moved = script.indexOf('Move-Item -Force -Path $releaseBundle -Destination $bundle');
+    const runs = script.indexOf('& node $bundle register-device');
+    expect(check).toBeGreaterThan(0);
+    expect(moved).toBeGreaterThan(check);
+    expect(runs).toBeGreaterThan(moved);
+    expect(runsRegistryCode(script)).toBe(false);
+  });
+
   it('enables LLM session capture (--skip-llm-session-consent) — irm | iex has no TTY', () => {
     // Same fail-closed trap as the sh path: without the flag the Windows rail
     // defaults LLM session capture OFF. One paste must enable full capture.
@@ -236,5 +284,82 @@ describe('buildDeviceBootstrapPowershell (Windows)', () => {
 
   pwshIt('parses as valid PowerShell (real pwsh parser, when available)', () => {
     expect(pwshParseErrors(script)).toBe(0);
+  });
+});
+
+// ── The relay's sh script, run for real under a shell against a stand-in relay ─────────────
+
+describe('buildDeviceBootstrapScript run under sh', () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'provian-device-rig-'));
+  afterAll(() => fs.rmSync(work, { recursive: true, force: true }));
+  const key = newReleaseKey();
+  const otherKey = newReleaseKey();
+  const bundleBytes = Buffer.from('console.log("the provian bundle");\n');
+  const put = (name: string, contents: string | Buffer): string => {
+    const p = path.join(work, name);
+    fs.writeFileSync(p, contents);
+    return p;
+  };
+  const bundle = put('agent.js', bundleBytes);
+  const otherBundle = put('other.js', Buffer.from('console.log("someone else");\n'));
+  const good = put('good.json', signEnvelope(manifestFor(bundleBytes), key));
+  const otherSigner = put('other-signer.json', signEnvelope(manifestFor(bundleBytes), otherKey));
+
+  function run(opts: { manifest: string; bundle: string }): { status: number | null; stderr: string; nodeRan: string | null; npxRan: boolean } {
+    const rig = fs.mkdtempSync(path.join(work, 'rig-'));
+    const home = path.join(rig, 'home');
+    const bin = path.join(rig, 'bin');
+    fs.mkdirSync(path.join(home, '.provian', 'node', 'bin'), { recursive: true });
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'curl'), shimCurl(AGENT_BOOTSTRAP_CODE_CHECK_ROUTE), { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, 'node'), shimNode(BOOTSTRAP_NODE_VERSION), { mode: 0o755 });
+    fs.writeFileSync(path.join(home, '.provian', 'node', 'bin', 'node'), shimNode(BOOTSTRAP_NODE_VERSION), { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, 'sleep'), SHIM_SLEEP, { mode: 0o755 });
+    const npxRan = path.join(rig, 'npx-ran');
+    fs.writeFileSync(path.join(bin, 'npx'), `#!/bin/sh\ntouch '${npxRan}'\n`, { mode: 0o755 });
+    const nodeRan = path.join(rig, 'node-ran');
+    const script = withReleaseKey(buildDeviceBootstrapScript({ token: VALID_TOKEN, relayUrl: RELAY }), key.publicKeyHex);
+    const r = spawnSync('sh', [], {
+      input: script,
+      encoding: 'utf8',
+      env: {
+        HOME: home,
+        PATH: `${bin}:/usr/bin:/bin`,
+        RIG_LOG: path.join(rig, 'curl.log'),
+        RIG_NODE_RAN: nodeRan,
+        RIG_BUNDLE: opts.bundle,
+        RIG_MANIFEST: opts.manifest,
+        RIG_REAL_NODE: process.execPath,
+        RIG_CODE_STATUS: '200',
+      },
+    });
+    return {
+      status: r.status,
+      stderr: r.stderr,
+      nodeRan: fs.existsSync(nodeRan) ? fs.readFileSync(nodeRan, 'utf8').split(rig).join('<rig>').trim() : null,
+      npxRan: fs.existsSync(npxRan),
+    };
+  }
+
+  it('a release signed by the key in the script: the bundle runs register-device with the token by env', () => {
+    const r = run({ manifest: good, bundle });
+    expect(r.status).toBe(0);
+    expect(r.nodeRan).toBe(`${VALID_TOKEN} ${RELAY} <rig>/home/.provian/agent.js register-device --yes --skip-llm-session-consent`);
+    expect(r.npxRan).toBe(false);
+  });
+
+  it('RED: a manifest signed by another key runs nothing', () => {
+    const r = run({ manifest: otherSigner, bundle });
+    expect(r.status).toBe(1);
+    expect(r.nodeRan).toBeNull();
+    expect(r.npxRan).toBe(false);
+    expect(r.stderr).toContain('not a release signed by Provian');
+  });
+
+  it('RED: a bundle the signed manifest does not name runs nothing', () => {
+    const r = run({ manifest: good, bundle: otherBundle });
+    expect(r.status).toBe(1);
+    expect(r.nodeRan).toBeNull();
+    expect(r.npxRan).toBe(false);
   });
 });

@@ -68,4 +68,20 @@ describe('closeUnfundedHires', () => {
     expect(db.store.get(`${COMMONS_COLLECTIONS.HUMAN_JOBS}/done`)).toMatchObject({ status: 'completed' });
     expect(notify).not.toHaveBeenCalled();
   });
+
+  it('RED: a hire taken from a standing offer is closed as cancelled, never reopened on the board in the hirer\'s name', async () => {
+    notify.mockClear();
+    const db = createFakeFirestore();
+    seedHire(db, 'taken', {}, { from_offer_id: 'moff_1' });
+    const report = await closeUnfundedHires(deps(db), AFTER);
+    expect(report).toEqual({ scanned: 1, closed: 1, failures: 0 });
+    expect(db.store.get('escrows/esc_taken')).toMatchObject({ status: 'cancelled', cancel_reason: 'unfunded_past_deadline' });
+    const job = db.store.get(`${COMMONS_COLLECTIONS.HUMAN_JOBS}/taken`) as Record<string, unknown>;
+    expect(job).toMatchObject({ status: 'cancelled', unfunded_hire_closed_at: AFTER, lapsed_escrow_ids: ['esc_taken'] });
+    expect(job.status).not.toBe('open');
+    // Its only application is not put back up for acceptance.
+    expect(db.store.get(`${COMMONS_COLLECTIONS.HUMAN_JOB_APPLICATIONS}/app_taken`)).toMatchObject({ status: 'accepted' });
+    expect(notify).toHaveBeenCalledTimes(2);
+    expect(await closeUnfundedHires(deps(db), AFTER + 1)).toEqual({ scanned: 0, closed: 0, failures: 0 });
+  });
 });

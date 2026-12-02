@@ -316,6 +316,16 @@ describe('Work board: Message when seven days of posting and messaging are neede
         expect(c.Alert.alert).toHaveBeenCalledTimes(1);
     });
 
+    it('RED: an unreadable price at the charge says so, sends nothing and keeps the price shown', async () => {
+        const { c, openThread, send } = message();
+        c.passPrice = 15;
+        c.openApprovedSpeechWindow.mockRejectedValueOnce(new Error('commons_speech_price_unavailable'));
+        await send();
+        expect(openThread).not.toHaveBeenCalled();
+        expect(c.setPassPrice).not.toHaveBeenCalled();
+        expect(c.Alert.alert).toHaveBeenCalledWith('common.errorTitle', 'overhaul.priceUnavailable');
+    });
+
     it('a 428 after the pass was opened is an error, not a second charge', async () => {
         const { c, openThread, send } = message();
         c.passPrice = 15;

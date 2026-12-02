@@ -41,8 +41,8 @@ import {
   type HiringItem, type WorkFilter, type WorkTab,
 } from '../../core/commons/workBoard';
 import {
-  applyBoardLoad, applyMoreWants, boardFailed, boardWants, EMPTY_BOARD, moreFailed, nearListEnd, nextCursor, pagedListFor,
-  readBoard, readMoreWants, type BoardReaders, type BoardState,
+  applyBoardLoad, applyMore, boardFailed, boardWants, EMPTY_BOARD, JOB_PAGE_SIZE, moreFailed, nearListEnd, nextCursor, OFFER_PAGE_SIZE,
+  pagedListsFor, readBoard, readMore, type BoardReaders, type BoardState,
 } from '../../core/commons/workBoardState';
 import { errorDisplayCopy } from '../../i18n/displayCopy';
 import { FLOATING_TAB_BAR_CLEARANCE } from './tabs/layout';
@@ -70,16 +70,17 @@ const FILTERS: { key: Exclude<WorkFilter, null>; labelKey: string }[] = [
 /**
  * The board's relay reads. "Mine" is the caller's own jobs (posted and hired for) from the
  * authenticated, server-scoped /jobs/mine, the caller's own wants from /wants/mine and the caller's
- * own offers, never a global browse filtered on the phone.
+ * own offers, never a global browse filtered on the phone. Open jobs, wants and offers are read a
+ * page at a time, each page continuing where the relay's cursor says, so none is ever cut off.
  */
 const BOARD_READERS: BoardReaders = {
-  jobs: () => CommonsService.browseHumanJobs({ status: 'open', page_size: 50 }),
+  jobPage: (cursor) => CommonsService.browseHumanJobs({ status: 'open', page_size: JOB_PAGE_SIZE, ...(cursor ? { cursor } : {}) }),
   wantPage: (query) => CommonsService.listWants(query),
   featuredWants: () => CommonsService.featuredWants(),
   myJobs: () => CommonsService.getMyHumanJobs(),
   myWantPage: (query) => CommonsService.listMyWants(query),
-  offers: () => CommonsService.getMarketOffers({ limit: 50 }),
-  myOffers: (myId) => CommonsService.getMarketOffers({ poster_wallet_id: myId, limit: 50 }),
+  offerPage: (cursor) => CommonsService.getMarketOffers({ limit: OFFER_PAGE_SIZE, ...(cursor ? { cursor } : {}) }),
+  myOfferPage: (myId, cursor) => CommonsService.getMarketOffers({ poster_wallet_id: myId, limit: OFFER_PAGE_SIZE, ...(cursor ? { cursor } : {}) }),
 };
 
 /** What a boost is being placed on. */
@@ -118,34 +119,40 @@ export default function CommonsWorkBoard({ navigation, route, embedded = false }
     setRefreshing(false);
   };
 
-  // ── The next page of open requests, read as the person nears the end of the list ──
-  const paged = pagedListFor(tab, filter);
+  // ── The next page of each list on screen (open jobs and requests, or offers), read as the person
+  //    nears the end of the list ──
+  const paged = pagedListsFor(tab, filter);
   const [loadingMore, setLoadingMore] = useState(false);
   const loadingMoreRef = useRef(false);
   const viewportHeight = useRef(0);
   const loadMore = useCallback(async () => {
-    const list = pagedListFor(tab, filter);
-    if (list === null || loadingMoreRef.current) return;
-    const cursor = nextCursor(boardRef.current, list);
-    if (cursor === null) return;
+    if (loadingMoreRef.current) return;
+    const due = pagedListsFor(tab, filter)
+      .map((list) => ({ list, cursor: nextCursor(boardRef.current, list) }))
+      .filter((d): d is { list: typeof d.list; cursor: string } => d.cursor !== null);
+    if (due.length === 0) return;
     loadingMoreRef.current = true;
     setLoadingMore(true);
     try {
-      const page = await readMoreWants(BOARD_READERS, list, cursor);
-      setBoard((prev) => applyMoreWants(prev, list, cursor, page, myId));
+      await Promise.all(due.map(async ({ list, cursor }) => {
+        const page = await readMore(BOARD_READERS, list, cursor, myId);
+        setBoard((prev) => applyMore(prev, list, cursor, page, myId));
+      }));
     } finally {
       loadingMoreRef.current = false;
       setLoadingMore(false);
     }
   }, [tab, filter, myId]);
+  // A list whose further page failed waits for its retry; the others read on.
+  const canReadMore = paged.some((list) => nextCursor(board, list) !== null && !moreFailed(board.failed, list));
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { layoutMeasurement, contentOffset, contentSize } = e.nativeEvent;
     viewportHeight.current = layoutMeasurement.height;
-    if (paged !== null && !moreFailed(board.failed, paged) && nearListEnd({ viewportHeight: layoutMeasurement.height, offsetY: contentOffset.y, contentHeight: contentSize.height })) void loadMore();
+    if (canReadMore && nearListEnd({ viewportHeight: layoutMeasurement.height, offsetY: contentOffset.y, contentHeight: contentSize.height })) void loadMore();
   };
   // A list too short to scroll (a chip that hides most of a page) reads on until it fills the screen.
   const onContentSizeChange = (_w: number, contentHeight: number) => {
-    if (paged !== null && !moreFailed(board.failed, paged) && nearListEnd({ viewportHeight: viewportHeight.current, offsetY: 0, contentHeight })) void loadMore();
+    if (canReadMore && nearListEnd({ viewportHeight: viewportHeight.current, offsetY: 0, contentHeight })) void loadMore();
   };
 
   // Applying, messaging and hiring are the same flows wherever a card appears.
@@ -215,8 +222,8 @@ export default function CommonsWorkBoard({ navigation, route, embedded = false }
   ));
 
   const list = tab === 'hiring' ? hiring : forHire;
-  const hasMore = paged !== null && list !== null && nextCursor(board, paged) !== null;
-  const moreLoadFailed = paged !== null && moreFailed(board.failed, paged);
+  const hasMore = list !== null && paged.some((l) => nextCursor(board, l) !== null);
+  const moreLoadFailed = paged.some((l) => nextCursor(board, l) !== null && moreFailed(board.failed, l));
   const failed = boardFailed(board.failed, tab, filter);
   const emptyKey = filter === 'mine' ? 'work.emptyMine' : tab === 'hiring' ? 'work.emptyHiring' : 'work.emptyForHire';
 
@@ -287,7 +294,7 @@ export default function CommonsWorkBoard({ navigation, route, embedded = false }
               <Text style={styles.emptyText}>{t(emptyKey)}</Text>
             </View>
           ) : items}
-          {/* The next page of open requests: read as the list nears its end; a failed read says so here. */}
+          {/* The next page of each list: read as the list nears its end; a failed read says so here. */}
           {hasMore && moreLoadFailed ? <LoadFailed onRetry={() => { void loadMore(); }} /> : null}
           {hasMore && !moreLoadFailed && loadingMore ? <ActivityIndicator style={styles.more} color={COLORS.primary} /> : null}
         </>

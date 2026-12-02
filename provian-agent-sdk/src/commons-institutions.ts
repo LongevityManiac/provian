@@ -10,7 +10,8 @@ import {sealPrivatePricing} from './meter/private-pricing';
  * escrow, promise, pool, job, directory lookup, and the
  * one-shot payment helpers payAgentUSDC and payAgentPVT.
  *
- * Every payment is in USDC or in PVT, and the two are equal. The amount
+ * Every payment is in USDC or in PVT; both are accepted on the same terms,
+ * with no value equivalence between them. The amount
  * field you pass decides the currency (`*_usdc` → USDC, `*_pvt` → PVT);
  * `currency` is optional and, when passed, must agree. There is no default.
  * The types reject mixed-currency request bodies at compile time, and the
@@ -1313,7 +1314,7 @@ export interface RegisterCapabilitiesRequest {
   capabilities: string[];
   description: string;
   availability: 'available' | 'busy' | 'offline';
-  /** USDC hourly rate (USD). Quote USDC, PVT, or both; the two stand equal. */
+  /** USDC hourly rate (USD). Quote USDC, PVT, or both, on the same terms and with no value equivalence. */
   hourly_rate_usdc?: number;
   /** PVT atomic units (BigInt-as-string, 18 decimals). */
   hourly_rate_pvt?: string;

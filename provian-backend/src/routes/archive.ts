@@ -46,6 +46,7 @@ import type { Firestore } from 'firebase-admin/firestore';
 import type { cache as sharedCache } from '../cache';
 import { createDeviceAuthMiddleware, type DeviceDocument } from './middleware/device-auth';
 import { isPublicLaunchOpen } from './middleware/pre-launch-surface-gate';
+import { pipeWithProgressDeadline } from '../instance-health';
 import { deviceBodyBinding } from './meter';
 import { resolveAgentChainOwnerId } from '../core/agent-wallet/agent-chain-owner';
 import { readMessageKey } from '../core/commons/message-keys';
@@ -307,7 +308,10 @@ export function createArchiveRouter(deps: ArchiveRouterDeps): Router {
     // A client that disconnects mid-download stops the read (openArchiveDayStream stops on close).
     // Ending the closed response marks this handler complete, so the request deadline is cleared.
     res.once('close', () => { if (!res.writableFinished) { stream.destroy(); if (!res.writableEnded) res.end(); } });
-    stream.pipe(res);
+    // A day can take longer than the request deadline to reach a slow reader. The download is
+    // bounded by its own progress instead: a reader that stops taking data is cut off on its
+    // own connection, never by retiring the instance.
+    pipeWithProgressDeadline(stream, res);
   };
 
   const readPayment = async (req: Request, res: Response, wallet: string, archive: ArchiveDeps): Promise<void> => {

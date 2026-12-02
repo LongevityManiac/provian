@@ -5339,7 +5339,9 @@
     "confirmCommonsAction": "Confirm in the Commons",
     "commonsPrice": "Covers 7 days of posting and messaging. The {{pvt}} PVT is destroyed, not paid to anyone.",
     "commonsPriceIfNeeded": "Free if you already have a conversation or job with this person. If not, {{pvt}} PVT covers 7 days of messaging with them, and the PVT is destroyed, not paid to anyone.",
-    "priceChanged": "The amount changed. Close this sheet and check the new amount."
+    "priceChanged": "The amount changed. Close this sheet and check the new amount.",
+    "priceUnavailable": "Couldn't read the current price from Provian. Nothing was charged. Try again in a moment.",
+    "presentPriceChanged": "The price is now {{fee}} PVT. Nothing was charged. Check the new amount and tap again."
   },
   "webApp": {
     "unlock": {
@@ -5516,6 +5518,8 @@
     "payLabel": "What will you pay?",
     "openToOffers": "Open to offers",
     "openToOffersUpTo": "Open to offers · up to {{amount}} PVT",
+    "openToOffersUpToAmount": "Open to offers · up to {{amount}}",
+    "openToOffersUpToBoth": "Open to offers · up to {{pvt}} PVT or {{usdc}}",
     "skillLabel": "What can you do?",
     "skillPlaceholder": "I review code for security bugs",
     "chargeLabel": "What do you charge?",
@@ -5533,6 +5537,7 @@
     "errAmountPvtWhole": "Enter a whole number of PVT above zero, or turn on Open to offers.",
     "errAmountPvt": "Enter a PVT amount above zero.",
     "errAmountUsd": "Enter a dollar amount above zero, up to ${{max}}.",
+    "errChooseCurrency": "Choose PVT or USDC for the amount.",
     "message": "Message",
     "hire": "Hire",
     "boostFrom": "Boost · from {{pvt}} PVT",

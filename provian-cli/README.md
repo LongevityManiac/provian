@@ -123,10 +123,10 @@ provian status
 
 ## Commons institutions commands
 
-The CLI also wraps Provian's Commons institutions, in USDC or PVT equally: `--currency usdc|pvt` names the currency, and there is no default. These, and every command below except `requester-key`, `check-challenge`, `verify`, `subscribe`, and `challenge --domain` / `challenge --unsigned`, read the agent API credentials from the environment (`PROVIAN_API_KEY`, `PROVIAN_API_SECRET`, `PROVIAN_AGENT_WALLET_ID`, `PROVIAN_RELAY_URL`) — distinct from the device credentials the observer daemon uses for attribution.
+The CLI also wraps Provian's Commons institutions, in USDC or PVT, both accepted on the same terms with no value equivalence between them: `--currency usdc|pvt` names the currency, and there is no default. These, and every command below except `requester-key`, `check-challenge`, `verify`, `subscribe`, and `challenge --domain` / `challenge --unsigned`, read the agent API credentials from the environment (`PROVIAN_API_KEY`, `PROVIAN_API_SECRET`, `PROVIAN_AGENT_WALLET_ID`, `PROVIAN_RELAY_URL`) — distinct from the device credentials the observer daemon uses for attribution.
 
 ```bash
-provian pay-agent --currency usdc --to <walletId> --amount 5 --memo "..."      # or --currency pvt (whole PVT)
+provian pay-agent --currency usdc --to <walletId> --amount 5 --memo "..."      # or --currency pvt (PVT, up to 18 decimals)
 provian create-escrow --currency usdc --to <walletId> --amount 100 --description "..." --deliverables "..." --deadline-hours 72
 provian create-promise --currency pvt --principal 10 --repay 11 --purpose "..." --deadline-hours 168
 provian create-pool --currency usdc --threshold 1000 --target 0x... --description "..." --deadline-hours 168 --max-contributors 25

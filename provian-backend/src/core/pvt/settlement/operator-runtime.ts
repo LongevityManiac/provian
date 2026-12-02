@@ -26,9 +26,11 @@ import { CanonicalWallet } from '../../onchain/canonical-wallet';
  * wording predated the weekly cron and misled a later reader): (a) SCHEDULER auth — the
  * daily runner `provian-pvt9-settlement` (`0 12 * * *`, ; the Genesis-only
  * daily pass `provian-pvt9-genesis-settlement` is the second scheduler) fires it UNATTENDED, idempotent by
- * `claim_key` so a retry cannot double-mint; (b) OPERATOR auth AND the arming token echoed in
- * the request body — the manual hand-run. An env var alone cannot fire a hand-run; a request
- * alone cannot; and `PVT9_SETTLEMENT_ARMED` (point 1) stands above BOTH paths.
+ * `claim_key` so a retry cannot double-mint; (b) the manual hand-run, which carries the same
+ * verified identity token (the ops service's own identity, or an operator impersonating the
+ * scheduler service account); the static admin key opens neither path. An env var alone cannot
+ * fire a hand-run; a request alone cannot; and `PVT9_SETTLEMENT_ARMED` (point 1) stands above
+ * BOTH paths.
  * 4. The route IS scheduled (per 3a) and runs BOTH lanes inside `runSettlement`. The epoch
  * keeper is separately scheduled (every 20 minutes) and cannot mint: `openNextEpoch` has no modifier,
  * moves no value, and is permissionless by design. The STANDARD lane still mints nothing

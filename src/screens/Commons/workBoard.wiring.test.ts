@@ -65,7 +65,7 @@ describe('one board: two tabs, three chips, one Post button', () => {
 
   it('Mine comes from the caller-scoped jobs read and the caller\'s own offers, never a global browse filtered on the phone', () => {
     expect(BOARD).toContain('CommonsService.getMyHumanJobs()');
-    expect(BOARD).toContain('CommonsService.getMarketOffers({ poster_wallet_id: myId, limit: 50 })');
+    expect(BOARD).toContain('CommonsService.getMarketOffers({ poster_wallet_id: myId, limit: OFFER_PAGE_SIZE, ...(cursor ? { cursor } : {}) })');
     expect(BOARD).not.toContain("status: 'in_progress'");
   });
 });
@@ -110,10 +110,17 @@ describe('Post: one question, three lines, a priced button', () => {
   });
 
   it('a number posts a job, Open to offers posts a want, Offer my work posts a standing offer', () => {
-    expect(POST).toContain('buildHirePost({ need: text, openToOffers, amount, currency })');
+    expect(POST).toContain('buildHirePost({ need: text, openToOffers, amount, currency: unit })');
     expect(POST).toContain('CommonsService.postWant(post.body, action)');
     expect(POST).toContain('CommonsService.postHumanJob(post.body, action)');
-    expect(POST).toContain("buildOfferPost({ skill: text, amount, currency }, t('work.availabilityDefault'))");
+    expect(POST).toContain("buildOfferPost({ skill: text, amount, currency: unit }, t('work.availabilityDefault'))");
+  });
+
+  it('RED: no currency is picked for the person, and a price with none picked is not sent', () => {
+    expect(POST).toContain('useState<WorkCurrency | null>(null)');
+    expect(POST).not.toMatch(/useState<WorkCurrency>\('(pvt|usdc)'\)/);
+    expect(POST).toContain("if (needsCurrency && currency === null && text.trim()) {");
+    expect(POST).toContain("setError({ field: 'amount', message: t('work.errChooseCurrency') });");
     expect(POST).toContain('CommonsService.postMarketOffer(body, action)');
   });
 
@@ -144,9 +151,9 @@ describe('a read that failed is never shown as nothing', () => {
     expect(BOARD).toContain('{list.length === 0 && !failed && !hasMore ? (');
     // the empty state is drawn in exactly one place, behind that condition
     expect([...BOARD.matchAll(/t\(emptyKey\)/g)].length).toBe(1);
-    // no list state is set anywhere but through applyBoardLoad and applyMoreWants
+    // no list state is set anywhere but through applyBoardLoad and applyMore
     expect([...BOARD.matchAll(/\bsetBoard\(/g)].length).toBe(2);
-    expect(BOARD).toContain('setBoard((prev) => applyMoreWants(prev, list, cursor, page, myId));');
+    expect(BOARD).toContain('setBoard((prev) => applyMore(prev, list, cursor, page, myId));');
     expect(BOARD).not.toMatch(/\bset(Jobs|Wants|Offers|MyJobs|MyOffers|\w*Failed)\(/);
     // and the screen catches no read itself: a catch there could turn a failure into an empty list
     expect(BOARD.slice(BOARD.indexOf('const load = useCallback'), BOARD.indexOf('useFocusEffect('))).not.toContain('.catch(');
@@ -165,7 +172,12 @@ describe('a read that failed is never shown as nothing', () => {
   it('the next page is read as the person scrolls near the end, and a page that failed says so at the end with a retry', () => {
     expect(BOARD).toContain('onScroll={onScroll}');
     expect(BOARD).toContain('onContentSizeChange={onContentSizeChange}');
-    expect(BOARD).toContain('const page = await readMoreWants(BOARD_READERS, list, cursor);');
+    expect(BOARD).toContain('const page = await readMore(BOARD_READERS, list, cursor, myId);');
+    // every list on screen is paged, jobs and offers as well as requests: none is read with a cut
+    expect(BOARD).toContain('const paged = pagedListsFor(tab, filter);');
+    expect(BOARD).toContain("jobPage: (cursor) => CommonsService.browseHumanJobs({ status: 'open', page_size: JOB_PAGE_SIZE, ...(cursor ? { cursor } : {}) }),");
+    expect(BOARD).toContain('offerPage: (cursor) => CommonsService.getMarketOffers({ limit: OFFER_PAGE_SIZE, ...(cursor ? { cursor } : {}) }),');
+    expect(BOARD).not.toMatch(/page_size: 50|limit: 50|limit: 500/);
     expect(BOARD).toContain('{hasMore && moreLoadFailed ? <LoadFailed onRetry={() => { void loadMore(); }} /> : null}');
     // every load (coming back, a pull to refresh) starts the list over from its first page
     expect(BOARD).toContain('useFocusEffect(useCallback(() => { void load(); }, [load]));');

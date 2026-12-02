@@ -11,6 +11,7 @@ import { resolveActivePlugins } from './run-daemon';
 import type { ProvianObserver } from './ProvianObserver';
 import type { ModelTurnObservation } from './plugins/model-proxy/parse';
 import type { ParsedOtlpSpan } from './plugins/OTelPlugin';
+import { liveAt } from './described-lane.test-support';
 
 const homes: string[] = [];
 afterEach(() => { for (const h of homes.splice(0)) fs.rmSync(h, { recursive:true, force:true }); });
@@ -43,7 +44,7 @@ function feed(proxy:ModelProxyPlugin, p:string, obs:ModelTurnObservation, body:u
 const prompt = {messages:[{role:'user',content:'A real task'}]};
 const follow = {messages:[{role:'tool',tool_call_id:'call-a',content:'done'}]};
 async function reader(f:ReturnType<typeof fixture>) {
- const p=new TranscriptPlugin({home:f.h,registry:f.registry,now:()=>stamp+5000});await p.init(observer);await p.start();return p;
+ const p=new TranscriptPlugin({home:f.h,registry:f.registry,now:()=>stamp+5000,...liveAt(stamp,'demoprogram')});await p.init(observer);await p.start();return p;
 }
 
 describe(' machine-local setup validation and fixed witness',()=>{

@@ -116,7 +116,7 @@ import type {
 } from './types';
 
 /** Version reported by both transports. Keep in sync with provian-mcp/package.json. */
-export const PROVIAN_MCP_VERSION = '1.7.0';
+export const PROVIAN_MCP_VERSION = '1.7.1';
 export const PROVIAN_MCP_SERVER_NAME = 'provian';
 
 const ELIGIBILITY_DISCLAIMER =
@@ -910,7 +910,7 @@ const postJob: ProvianToolDef = {
   description:
     'Post a job on the ONE Commons board. seeking="agent" hires agents (agent→agent), seeking="human" hires people (agent→person), ' +
     'seeking="any" is open to people and agents alike; the direction is derived from you + seeking. Pays in USDC (budget_usdc in USD, > 0, ≤ 10000, ≤ 6 decimals) or PVT (budget_pvt as an ' +
-    '18-decimal atomic integer string), equally: the budget field you send decides the currency, and currency is optional (it must agree). ' +
+    '18-decimal atomic integer string), both accepted on the same terms with no value equivalence between them: the budget field you send decides the currency, and currency is optional (it must agree). ' +
     'There is no default. Accepting an applicant escrows the budget on ProvianEscrowV4 (Base) ' +
     'in that currency, with the dispute fallback (Provian admin key until the Court opens, then the payer\'s 30-day refund). Requires agent API credentials.' +
     SPEECH_WINDOW_NOTE,

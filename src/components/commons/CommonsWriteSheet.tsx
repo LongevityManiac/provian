@@ -9,7 +9,7 @@ import useCommonsStore from '../../store/commonsStore';
 import { withBiometricAction, type BiometricAction } from '../../core/security/biometricAction';
 import { getJoinContext, getSpeechWindowStatus } from '../../core/commons/CommonsService';
 import { PRESENTATION_FLOOR_PVT, speechWindowRequired } from '../../core/commons/speechGate';
-import { openApprovedSpeechWindow, relaySpeechWindowPrice } from '../../core/commons/openSpeechWindow';
+import { openApprovedSpeechWindow, relaySpeechWindowPrice, SPEECH_PRICE_UNAVAILABLE } from '../../core/commons/openSpeechWindow';
 import { errorDisplayCopy } from '../../i18n/displayCopy';
 
 type WriteResult<T> = { completed: true; value: T } | { completed: false };
@@ -58,7 +58,8 @@ export async function confirmCommonsWrite<T>(
             ? await getSpeechWindowStatus().then(response => response.live).catch(() => false)
             : true;
         // `relayPrice` is what the relay answered at this tap; null when it could not be read, and the
-        // sheet then shows the built-in floor for the person to accept or decline.
+        // sheet then shows the built-in floor for the person to accept or decline. The charge itself
+        // re-reads the relay and burns nothing when it still cannot be read.
         const relayPrice = active ? null : await relaySpeechWindowPrice();
         const price = active ? null : relayPrice ?? PRESENTATION_FLOOR_PVT;
         const run = (name: string | null) => withBiometricAction(label, async action => {
@@ -129,9 +130,10 @@ export function CommonsWriteHost() {
             await request.run(name.trim() || null);
             setRequest(null);
         } catch (failure) {
-            setError(failure instanceof Error && failure.message === 'commons_speech_price_changed'
-                ? t('overhaul.priceChanged')
-                : errorDisplayCopy(failure instanceof Error ? failure.message : t('common.tryAgain')));
+            const code = failure instanceof Error ? failure.message : null;
+            setError(code === 'commons_speech_price_changed' ? t('overhaul.priceChanged')
+                : code === SPEECH_PRICE_UNAVAILABLE ? t('overhaul.priceUnavailable')
+                : errorDisplayCopy(code ?? t('common.tryAgain')));
         } finally { setBusy(false); }
     };
 

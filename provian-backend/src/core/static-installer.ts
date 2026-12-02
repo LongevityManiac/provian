@@ -8,15 +8,16 @@
  * what it does:
  *   PROVIAN_CONNECTION_TOKEN    connect an agent (the onboarding bundle, after the code check)
  *   PROVIAN_AGENT_DEVICE_TOKEN  set this computer up as a device for an agent (the same bundle)
- *   PROVIAN_SETUP_TOKEN         set this computer up as the human's own device (register-device)
+ *   PROVIAN_SETUP_TOKEN         set this computer up as the human's own device (the bundle's register-device)
  *   PROVIAN_RESTORE_WALLET_ID   restore an agent wallet here from the phone-recovered key
  *
  * The files are built from this repository (scripts/build-static-installer.ts writes them into
  * provian-website/public/, and static-installer.test.ts refuses a committed copy that differs) and
  * served by the website, a separate service and service account from the relay. They carry the
  * release-signing key and the pinned Node checksums themselves, so a relay that serves other
- * bytes cannot change what a new install trusts: the bundle runs only after its signed manifest
- * checks out against that key (core/signed-release-install). The relay is still where every
+ * bytes cannot change what a new install trusts: in every mode, the bundle runs only after its
+ * signed manifest checks out against that key (core/signed-release-install), and no mode runs a
+ * package resolved from a registry at install time. The relay is still where every
  * install registers, checks its code and downloads the bundle, and PROVIAN_RELAY_URL names
  * another relay (an https origin) for staging.
  *
@@ -155,12 +156,12 @@ fi
 
 ${nodeEnsureSh()}
 
+${verifiedBundleFetchSh(egressAllowSh(RELAY_HOST))}
+
 if [ "$MODE" = device ]; then
 ${indent(deviceRegisterSh(), '  ')}
   exit 0
 fi
-
-${verifiedBundleFetchSh(egressAllowSh(RELAY_HOST))}
 
 # The bundle has passed the release check. Tokens travel by environment, never argv,
 # so a one-time code never shows in the process list.
@@ -263,12 +264,12 @@ ${indent(agentCodeCheckPs(RELAY_HOST), '  ')}
 
 ${nodeEnsurePs()}
 
+${verifiedBundleFetchPs(egressAllowPs(RELAY_HOST))}
+
 if ($Mode -eq 'device') {
 ${indent(deviceRegisterPs(), '  ')}
   exit 0
 }
-
-${verifiedBundleFetchPs(egressAllowPs(RELAY_HOST))}
 
 # The bundle has passed the release check. Tokens travel by environment, never argv.
 $env:PROVIAN_RELAY_URL = $RelayUrl

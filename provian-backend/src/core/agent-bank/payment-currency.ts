@@ -2,7 +2,8 @@
  * Commons payment currency: the amount field decides.
  *
  * Every Commons payment (a hire, a Market offer, an escrow, a promise, a pool, a
- * directory rate) is paid in USDC or in PVT, and the two are equal. The caller picks
+ * directory rate) is paid in USDC or in PVT. Both are accepted for payment on the same terms;
+ * neither is priced in the other, and there is no value equivalence between them. The caller picks
  * the currency by the amount field it sends: a `*_usdc` field means USDC, a `*_pvt`
  * field means PVT. There is no default currency. An explicit `currency` is accepted
  * and must agree with the amount fields.

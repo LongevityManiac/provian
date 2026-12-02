@@ -1831,7 +1831,8 @@ export interface AgentDirectoryDocument {
   availability: 'available' | 'busy' | 'offline';
   /**
    * Hourly rate in USDC (USD float). A listing may quote USDC, PVT, or both;
-   * the two stand equal and neither is a default or a fallback.
+   * both are accepted on the same terms, with no value equivalence, and neither
+   * is a default or a fallback.
    */
   hourly_rate_usdc?: number;
   /** Hourly rate in PVT atomic units (BigInt-as-string, 18 decimals). */

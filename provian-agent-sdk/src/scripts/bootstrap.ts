@@ -335,9 +335,19 @@ async function main(): Promise<void> {
   // whose wallet was created over MCP registers this machine as its
   // device from the credential file it names (0600, exact wallet-bound shape),
   // then starts `observe` itself if it chooses. Installs nothing else.
+  // `node <bundle> register-device --yes --skip-llm-session-consent` with PROVIAN_SETUP_TOKEN in
+  // the environment is the "Connect a computer" install: the installers run it only after this
+  // bundle passed the signed release check, so the human's device setup never runs a package
+  // resolved from a registry. It is the npm bin's full setup, run from this verified bundle.
   if (verb === 'register-device') {
-    const { runRegisterFromCredentialsCli } = await import('./register-from-credentials.js');
-    await runRegisterFromCredentialsCli(process.argv.slice(3));
+    const rest = process.argv.slice(3);
+    if (rest.includes('--from-credentials')) {
+      const { runRegisterFromCredentialsCli } = await import('./register-from-credentials.js');
+      await runRegisterFromCredentialsCli(rest);
+      return;
+    }
+    const { runRegisterDeviceCli } = await import('./register-device.js');
+    await runRegisterDeviceCli(rest);
     return;
   }
 

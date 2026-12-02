@@ -2,14 +2,17 @@ import express from 'express';
 import fs from 'fs';
 import http from 'http';
 import path from 'path';
+import net from 'net';
 import type { AddressInfo } from 'net';
 import type { Request, Response } from 'express';
 import { MemoryRateLimiter } from './memory-rate-limiter';
+import { installHandlerSettlement } from './instance-health';
 import {
   LARGE_BODY_PRINCIPAL_LIMIT_PER_MIN,
   LargeBodySlots,
   largeJsonBody,
   type LargeBodyPrecheck,
+  type ReceiveRate,
   SMALL_JSON_BODY_LIMIT_BYTES,
 } from './large-body-gate';
 
@@ -24,7 +27,10 @@ interface Rig {
   close: () => Promise<void>;
 }
 
-async function rig(opts: { precheck?: (req: Request) => Promise<LargeBodyPrecheck>; slots?: number; limitBytes?: number; useOldParser?: boolean } = {}): Promise<Rig> {
+async function rig(opts: {
+  precheck?: (req: Request) => Promise<LargeBodyPrecheck>; slots?: number; limitBytes?: number; useOldParser?: boolean;
+  handler?: (req: Request, res: Response) => unknown; receiveRate?: ReceiveRate;
+} = {}): Promise<Rig> {
   const limiter = new MemoryRateLimiter();
   const verify = jest.fn((req: http.IncomingMessage, _res: http.ServerResponse, buf: Buffer) => {
     (req as Request).rawBody = buf.toString('utf8');
@@ -34,7 +40,7 @@ async function rig(opts: { precheck?: (req: Request) => Promise<LargeBodyPrechec
       ? { ok: true, principal: 'device:d1', verified: true }
       : { ok: false, status: 401, error: 'Invalid credentials' }));
   const slots = new LargeBodySlots(opts.slots ?? 2);
-  const handler = jest.fn((req: Request, res: Response) => { res.json({ bytes: (req.rawBody ?? '').length }); });
+  const handler = jest.fn(opts.handler ?? ((req: Request, res: Response) => { res.json({ bytes: (req.rawBody ?? '').length }); }));
   const app = express();
   const limitBytes = opts.limitBytes ?? 53 * MB;
   app.use('/v1/archive/device/parts', opts.useOldParser
@@ -48,6 +54,7 @@ async function rig(opts: { precheck?: (req: Request) => Promise<LargeBodyPrechec
       checkRateLimit: async (key, limit, windowSeconds) => limiter.check(key, limit, windowSeconds),
       verify,
       bucket: 'archive',
+      receiveRate: opts.receiveRate,
     }));
   app.post('/v1/archive/device/parts', handler);
   const server = app.listen(0, '127.0.0.1');
@@ -262,5 +269,91 @@ describe('large JSON bodies are refused before they are read unless the caller i
       expect(sent.status).toBe(503);
       expect(r.verify).not.toHaveBeenCalled();
     } finally { await r.close(); }
+  });
+
+  describe('a slot is held only by a caller that is sending, and only until the handler is done', () => {
+    beforeAll(() => { expect(installHandlerSettlement()).toBe(true); });
+    const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+    /** Opens a raw connection and sends the head of an authenticated large upload. */
+    async function openUpload(port: number, declared: number): Promise<net.Socket> {
+      const socket = net.connect(port, '127.0.0.1');
+      await new Promise<void>((resolve) => socket.once('connect', resolve));
+      socket.on('error', () => undefined);
+      socket.write(`POST /v1/archive/device/parts HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nAuthorization: DeviceKey good\r\nContent-Length: ${declared}\r\n\r\n`);
+      return socket;
+    }
+
+    it('RED: a trickled upload is refused below the minimum rate and its slot is freed', async () => {
+      const r = await rig({ slots: 1, receiveRate: { minBytesPerSecond: 64 * 1024, graceMs: 100, checkEveryMs: 25 } });
+      try {
+        const socket = await openUpload(r.url.port, 2 * MB);
+        let answer = '';
+        socket.on('data', (c: Buffer) => { answer += c.toString(); });
+        const trickle = setInterval(() => { if (!socket.destroyed) socket.write(' '); }, 20);
+        await sleep(50);
+        expect(r.slots.active).toBe(1); // the trickler took the slot
+        await sleep(400);
+        clearInterval(trickle);
+        expect(answer).toMatch(/^HTTP\/1\.1 408/);
+        expect(r.slots.active).toBe(0);
+        expect(r.handler).not.toHaveBeenCalled();
+        socket.destroy();
+      } finally { await r.close(); }
+    });
+
+    it('negative control: a body sent at full speed under the same minimum rate is read in full', async () => {
+      const r = await rig({ slots: 1, receiveRate: { minBytesPerSecond: 64 * 1024, graceMs: 100, checkEveryMs: 25 } });
+      try {
+        const body = jsonOf(3 * MB);
+        const res = await fetch(`http://127.0.0.1:${r.url.port}/v1/archive/device/parts`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'DeviceKey good' }, body,
+        });
+        expect(res.status).toBe(200);
+        expect(r.slots.active).toBe(0);
+      } finally { await r.close(); }
+    });
+
+    it('RED: a client hanging up does not free the slot while its handler still holds the body', async () => {
+      let finish!: () => void;
+      const working = new Promise<void>((resolve) => { finish = resolve; });
+      let reached = false;
+      const r = await rig({ slots: 1, handler: async (req: Request, res: Response) => {
+        reached = true;
+        await working; // still processing the parsed body
+        res.json({ bytes: (req.rawBody ?? '').length });
+      } });
+      try {
+        const body = jsonOf(SMALL_JSON_BODY_LIMIT_BYTES + 64 * 1024);
+        const socket = await openUpload(r.url.port, Buffer.byteLength(body));
+        socket.write(body);
+        while (!reached) await sleep(5);
+        socket.destroy();
+        await sleep(50);
+        expect(r.slots.active).toBe(1); // the hang-up alone does not free the memory
+        finish();
+        await sleep(20);
+        expect(r.slots.active).toBe(0);
+      } finally { await r.close(); }
+    });
+
+    it('a handler that settles after the client hung up frees the slot without answering', async () => {
+      let finish!: () => void;
+      const working = new Promise<void>((resolve) => { finish = resolve; });
+      let reached = false;
+      const r = await rig({ slots: 1, handler: async () => { reached = true; await working; } });
+      try {
+        const body = jsonOf(SMALL_JSON_BODY_LIMIT_BYTES + 64 * 1024);
+        const socket = await openUpload(r.url.port, Buffer.byteLength(body));
+        socket.write(body);
+        while (!reached) await sleep(5);
+        socket.destroy();
+        await sleep(30);
+        expect(r.slots.active).toBe(1);
+        finish();
+        await sleep(20);
+        expect(r.slots.active).toBe(0);
+      } finally { await r.close(); }
+    });
   });
 });

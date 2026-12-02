@@ -164,25 +164,6 @@ if (-not $NodeDir) {
 
 $env:PATH = "$NodeDir;$env:PATH"
 
-if ($Mode -eq 'device') {
-  # --- Register this computer + install the daemon -----------------------------
-  # register-device full setup: register device -> write credentials -> install the
-  # git hook -> start the observer. The one-time token travels by env, never argv.
-  Say 'Registering this computer with Provian...'
-  $env:PROVIAN_SETUP_TOKEN = $SetupToken
-  $env:PROVIAN_RELAY_URL = $RelayUrl
-  # --skip-llm-session-consent: non-interactive rail (irm | iex has no TTY) would
-  # otherwise fail-close LLM session capture to OFF. Consent is disclosed on the
-  # phone before this command is shown; one paste must enable 100% of capture.
-  & npx -y '@provian/agent-sdk@latest' register-device --yes --skip-llm-session-consent
-  if ($LASTEXITCODE -ne 0) {
-    Say ''
-    Say 'Provian setup could not finish. Generate a fresh command in the Provian app and paste it again.'
-    exit 1
-  }
-  exit 0
-}
-
 # --- Fetch the onboarding bundle and check Provian's release signature ---------
 # The bundle runs only after it matches a release manifest signed by Provian's release key,
 # and that key is written into this script, never fetched. Signed manifest -> the bundle's
@@ -303,6 +284,27 @@ if ($releaseVersion -notmatch '^[0-9]+$') {
 Move-Item -Force -Path $releaseBundle -Destination $bundle
 [System.IO.File]::WriteAllText($releaseVersionFile, $releaseVersion)
 Remove-Item -Recurse -Force -Path $releaseWork -ErrorAction SilentlyContinue
+
+if ($Mode -eq 'device') {
+  # --- Register this computer + install the daemon -----------------------------
+  # The bundle passed the release check above. Its register-device verb does the full
+  # setup: register device -> write credentials -> install the git hook -> start the
+  # observer from this same bundle. The one-time token travels by env, never argv.
+  Say 'Registering this computer with Provian...'
+  $env:PROVIAN_SETUP_TOKEN = $SetupToken
+  $env:PROVIAN_RELAY_URL = $RelayUrl
+  $env:PROVIAN_BUNDLE_PATH = $bundle
+  # --skip-llm-session-consent: non-interactive rail (irm | iex has no TTY) would
+  # otherwise fail-close LLM session capture to OFF. Consent is disclosed on the
+  # phone before this command is shown; one paste must enable 100% of capture.
+  & node $bundle register-device --yes --skip-llm-session-consent
+  if ($LASTEXITCODE -ne 0) {
+    Say ''
+    Say 'Provian setup could not finish. Generate a fresh command in the Provian app and paste it again.'
+    exit 1
+  }
+  exit 0
+}
 
 # The bundle has passed the release check. Tokens travel by environment, never argv.
 $env:PROVIAN_RELAY_URL = $RelayUrl

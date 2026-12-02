@@ -58,6 +58,7 @@
 import { createHash } from 'crypto';
 import { Readable } from 'node:stream';
 import { mcpBatchBudget } from './mcp-budget';
+import { rateLimitIpKey } from '../rate-limit-bucket';
 import { fetchMcpRelay } from './mcp-relay-fetch';
 import type { Express, Request, RequestHandler, Response } from 'express';
 import type { ToolAuth, ToolContext } from '../mcp/core/types';
@@ -123,7 +124,8 @@ const MCP_RATE_LIMIT_PER_MIN = 120;
  */
 export const MCP_IP_BACKSTOP_PER_MIN = MCP_RATE_LIMIT_PER_MIN * 10;
 
-export function mcpRateLimitBuckets(clientIp: string, apiKeyId: string | null): Array<{ key: string; limit: number }> {
+export function mcpRateLimitBuckets(rawClientIp: string, apiKeyId: string | null): Array<{ key: string; limit: number }> {
+  const clientIp = rateLimitIpKey(rawClientIp); // an IPv6 client by its /64
   if (!apiKeyId) return [{ key: `rl:mcp:${clientIp}`, limit: MCP_RATE_LIMIT_PER_MIN }];
   const keyHash = createHash('sha256').update(apiKeyId, 'utf8').digest('hex').slice(0, 24);
   return [
@@ -437,7 +439,10 @@ export function mountMCPRoutes(app: Express, deps: MCPRouteDeps = {}): void {
       let body: unknown;
       try { body = await readUnparsedJsonBody(req); }
       catch {
+        // A client that hung up mid-body cannot be answered, but the response is still
+        // ended: an open response is what the request deadline waits on.
         if (!res.headersSent && !res.destroyed) res.status(400).json(rpcErrorObject(-32600, 'Incomplete MCP request body.'));
+        else if (!res.writableEnded) res.end();
         return;
       }
       const budget = mcpBatchBudget(body);

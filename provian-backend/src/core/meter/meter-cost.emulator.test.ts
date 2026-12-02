@@ -6,7 +6,8 @@ import { rawPrivateFirestore } from '../provenance/private-store';
  * Skipped unless FIRESTORE_EMULATOR_HOST is set. Run on a private port:
  *
  *   (in a dir OUTSIDE the repo) firebase.json = {"emulators":{"firestore":{"port":8098,"host":"127.0.0.1"},"ui":{"enabled":false}}}
- *   JAVA_HOME=/opt/homebrew/opt/openjdk@21 npx -y firebase-tools@latest emulators:start --only firestore --project demo-cost
+ *   (once) npm ci --ignore-scripts --prefix <repo>/.github/emulator-tools   # the locked firebase-tools
+ *   JAVA_HOME=/opt/homebrew/opt/openjdk@21 <repo>/.github/emulator-tools/node_modules/.bin/firebase emulators:start --only firestore --project demo-cost
  *   FIRESTORE_EMULATOR_HOST=127.0.0.1:8098 METER_COST_OUT=/tmp/meter-cost.json \
  *     npx jest src/core/meter/meter-cost.emulator.test.ts
  *
@@ -91,7 +92,8 @@ jest.mock('../foundation-membership/client', () => ({
   loadFoundationMembershipConfig: () => ({ enabled: false }), queueInitialMembershipGrants: async () => {},
 }));
 
-jest.setTimeout(30 * 60_000);
+// The nightly run simulates 42 days; a slower runner needs the room (the job's own bound is 60 minutes).
+jest.setTimeout(55 * 60_000);
 
 // ─── simulation shape ─────────────────────────────────────────────────────────────
 const DAYS = Number(process.env.METER_COST_DAYS ?? Math.max(100, 2 * Number(process.env.METER_COST_SETTLE_EVERY_DAYS ?? 1) + 68));

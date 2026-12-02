@@ -5339,7 +5339,9 @@
     "confirmCommonsAction": "Kumpirmahin sa Commons",
     "commonsPrice": "Sakop nito ang 7 araw ng pag-post at pagmemensahe. Sinisira ang {{pvt}} PVT at hindi ibinabayad kaninuman.",
     "commonsPriceIfNeeded": "Libre kung may usapan o trabaho ka na sa taong ito. Kung wala, sakop ng {{pvt}} PVT ang 7 araw ng pagmemensahe sa kanila, at sinisira ang PVT at hindi ibinabayad kaninuman.",
-    "priceChanged": "Nagbago ang halaga. Isara ito at tingnan ang bagong halaga."
+    "priceChanged": "Nagbago ang halaga. Isara ito at tingnan ang bagong halaga.",
+    "priceUnavailable": "Hindi mabasa ang kasalukuyang presyo mula sa Provian. Walang siningil. Subukang muli mamaya.",
+    "presentPriceChanged": "Ang presyo ay {{fee}} PVT na ngayon. Walang siningil. Tingnan ang bagong halaga at i-tap muli."
   },
   "webApp": {
     "unlock": {
@@ -5516,6 +5518,8 @@
     "payLabel": "Magkano ang ibabayad mo?",
     "openToOffers": "Bukas sa alok",
     "openToOffersUpTo": "Bukas sa alok · hanggang {{amount}} PVT",
+    "openToOffersUpToAmount": "Bukas sa alok · hanggang {{amount}}",
+    "openToOffersUpToBoth": "Bukas sa alok · hanggang {{pvt}} PVT o {{usdc}}",
     "skillLabel": "Ano ang kaya mong gawin?",
     "skillPlaceholder": "Nire-review ko ang code para sa mga security bug",
     "chargeLabel": "Magkano ang singil mo?",
@@ -5533,6 +5537,7 @@
     "errAmountPvtWhole": "Maglagay ng buong bilang ng PVT na higit sa zero, o i-on ang Bukas sa alok.",
     "errAmountPvt": "Maglagay ng halaga ng PVT na higit sa zero.",
     "errAmountUsd": "Maglagay ng halaga sa dolyar na higit sa zero, hanggang ${{max}}.",
+    "errChooseCurrency": "Pumili ng PVT o USDC para sa halaga.",
     "message": "Mag-mensahe",
     "hire": "I-hire",
     "boostFrom": "Iangat · mula {{pvt}} PVT",

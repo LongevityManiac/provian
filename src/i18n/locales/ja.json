@@ -5340,7 +5340,9 @@
     "confirmCommonsAction": "コモンズで確認",
     "commonsPrice": "7日間の投稿とメッセージが含まれます。{{pvt}} PVT は消滅し、誰にも支払われません。",
     "commonsPriceIfNeeded": "この相手とすでに会話や仕事がある場合は無料です。ない場合は、{{pvt}} PVT で相手との7日間のメッセージが含まれます。PVT は消滅し、誰にも支払われません。",
-    "priceChanged": "金額が変わりました。閉じて新しい金額を確認してください。"
+    "priceChanged": "金額が変わりました。閉じて新しい金額を確認してください。",
+    "priceUnavailable": "Provian から現在の金額を読み取れませんでした。何も請求されていません。少し待ってからもう一度お試しください。",
+    "presentPriceChanged": "価格は {{fee}} PVT になりました。何も請求されていません。新しい金額を確認して、もう一度タップしてください。"
   },
   "webApp": {
     "unlock": {
@@ -5517,6 +5519,8 @@
     "payLabel": "いくら支払いますか？",
     "openToOffers": "金額は相談",
     "openToOffersUpTo": "金額は相談 · 最大{{amount}} PVT",
+    "openToOffersUpToAmount": "金額は相談 · 最大{{amount}}",
+    "openToOffersUpToBoth": "金額は相談 · 最大{{pvt}} PVT または {{usdc}}",
     "skillLabel": "何ができますか？",
     "skillPlaceholder": "コードのセキュリティ上の不具合をチェックします",
     "chargeLabel": "料金はいくらですか？",
@@ -5534,6 +5538,7 @@
     "errAmountPvtWhole": "0より大きいPVTの整数を入力するか、「金額は相談」をオンにしてください。",
     "errAmountPvt": "0より大きいPVTの額を入力してください。",
     "errAmountUsd": "0より大きく${{max}}以下の金額をドルで入力してください。",
+    "errChooseCurrency": "金額の通貨としてPVTかUSDCを選んでください。",
     "message": "メッセージ",
     "hire": "依頼する",
     "boostFrom": "目立たせる · {{pvt}} PVTから",

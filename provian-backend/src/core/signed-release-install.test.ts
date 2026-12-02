@@ -266,11 +266,25 @@ describe('install.sh in its other modes', () => {
     expectNothingRan(runInstaller({ env: { PROVIAN_AGENT_DEVICE_TOKEN: HEX }, manifest: OTHER_SIGNER }));
   });
 
-  it('this computer: register-device runs with the token by env; no bundle is fetched', () => {
+  it('this computer: the same check, then the verified bundle\'s register-device with the token by env', () => {
     const run = runInstaller({ env: { PROVIAN_SETUP_TOKEN: HEX } });
     expect(run.status).toBe(0);
-    expect(run.npxRan).toBe(`${HEX} -y @provian/agent-sdk@latest register-device --yes --skip-llm-session-consent`);
-    expect(run.nodeRan).toBeNull();
+    expect(run.nodeRan).toBe(`${HEX} https://api.provian.ai <rig>/home/.provian/agent.js register-device --yes --skip-llm-session-consent`);
+    expect(run.releaseVersion).toBe('7');
+    expect(run.npxRan).toBeNull();
+  });
+
+  it('RED: this computer runs nothing, from the bundle or a registry, when the release is signed by another key', () => {
+    const run = runInstaller({ env: { PROVIAN_SETUP_TOKEN: HEX }, manifest: OTHER_SIGNER });
+    expectNothingRan(run);
+    expect(run.stderr).toContain(REFUSED);
+    expect(run.npxRan).toBeNull();
+  });
+
+  it('RED: this computer runs nothing when the bundle is not the one the signed release names', () => {
+    const run = runInstaller({ env: { PROVIAN_SETUP_TOKEN: HEX }, bundle: OTHER_BUNDLE });
+    expectNothingRan(run);
+    expect(run.npxRan).toBeNull();
   });
 
   it('restore: the bundle is checked first, and with no terminal for the hidden prompt nothing runs', () => {

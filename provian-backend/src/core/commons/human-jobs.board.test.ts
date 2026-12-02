@@ -274,6 +274,74 @@ describe('the applicant\'s kind must match who the job hires', () => {
   });
 });
 
+describe('a hire taken from a standing offer is never offered to anyone else', () => {
+  it('RED: an application to a take-created job is refused before any write, even while it is still open', async () => {
+    const db = createFakeFirestore();
+    db.store.set(`${COMMONS_COLLECTIONS.HUMAN_JOBS}/hjob_take`, {
+      job_id: 'hjob_take', poster_wallet_id: PERSON, poster_address: '0xJOB', title: 't', description: 'd',
+      status: 'open', applicant_count: 1, budget_pvt: '1', seeking: 'any', direction: 'human_seeking_any', from_offer_id: 'moff_1',
+    });
+    seedProfile(db, PERSON_2);
+    await expect(applyForHumanJob(makeDeps(db), PERSON_2, PERSON_2, null, 'hjob_take', { cover_note: 'me too' }))
+      .rejects.toThrow(/standing offer/);
+    expect(mockOpenThread).not.toHaveBeenCalled();
+    expect(mockGeneratePE).not.toHaveBeenCalled();
+  });
+});
+
+describe('browsing the board reaches every open job, a page at a time', () => {
+  function seedOpen(db: FakeFirestore, n: number, extra: (i: number) => Record<string, unknown> = () => ({})): void {
+    for (let i = 0; i < n; i++) {
+      const id = `hjob_${String(i).padStart(3, '0')}`;
+      db.store.set(`${COMMONS_COLLECTIONS.HUMAN_JOBS}/${id}`, {
+        job_id: id, poster_wallet_id: PERSON, title: `t${i}`, description: 'd', status: 'open', applicant_count: 0,
+        budget_pvt: '1', seeking: 'any', direction: 'human_seeking_any', posted_at: 1_000 + Math.floor(i / 3), ...extra(i),
+      });
+    }
+  }
+  async function readAll(deps: CommonsDeps, pageSize: number, filters: Record<string, string> = {}): Promise<{ ids: string[]; pages: number }> {
+    const ids: string[] = [];
+    let cursor: string | undefined;
+    let pages = 0;
+    do {
+      const page = await browseHumanJobs(deps, { page_size: pageSize, cursor, ...filters });
+      pages++;
+      expect(page.jobs.length).toBeLessThanOrEqual(pageSize);
+      ids.push(...page.jobs.map((j) => j.job_id));
+      cursor = page.next_cursor ?? undefined;
+      expect(pages).toBeLessThan(100);
+    } while (cursor);
+    return { ids, pages };
+  }
+
+  it('every one of 230 open jobs is reachable, each once, newest first (posted_at ties included)', async () => {
+    const db = createFakeFirestore();
+    seedOpen(db, 230);
+    const { ids, pages } = await readAll(makeDeps(db), 50);
+    expect(ids).toHaveLength(230);
+    expect(new Set(ids).size).toBe(230);
+    expect(pages).toBeGreaterThanOrEqual(5);
+    const posted = ids.map((id) => Number((db.store.get(`${COMMONS_COLLECTIONS.HUMAN_JOBS}/${id}`) as { posted_at: number }).posted_at));
+    expect([...posted].sort((a, b) => b - a)).toEqual(posted);
+  });
+
+  it('RED: hidden jobs and hires taken from an offer are never on a page; a filtered page still reaches every match', async () => {
+    const db = createFakeFirestore();
+    seedOpen(db, 150, (i) => (i % 10 === 0 ? { public_visibility: 'hidden_moderation' } : i % 10 === 1 ? { from_offer_id: 'moff_x' } : i % 2 === 0 ? { currency: 'usdc', budget_usdc: 5, budget_pvt: undefined } : {}));
+    const all = await readAll(makeDeps(db), 40);
+    expect(all.ids).toHaveLength(120);
+    expect(all.ids.every((id) => Number(id.slice(5)) % 10 > 1)).toBe(true);
+    const usdc = await readAll(makeDeps(db), 25, { currency: 'usdc' });
+    expect(usdc.ids).toHaveLength(60);
+    expect(new Set(usdc.ids).size).toBe(60);
+  });
+
+  it('RED: a cursor that is not a job page cursor is refused', async () => {
+    const db = createFakeFirestore();
+    await expect(browseHumanJobs(makeDeps(db), { cursor: 'not-a-cursor' })).rejects.toThrow(/cursor/);
+  });
+});
+
 describe('Hardware-backed device requirement', () => {
   function seedRequiredJob(db: FakeFirestore, required = true): void {
     db.store.set(`${COMMONS_COLLECTIONS.HUMAN_JOBS}/hardware_job`, {

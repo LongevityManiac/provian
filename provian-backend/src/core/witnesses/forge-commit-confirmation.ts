@@ -6,7 +6,17 @@
  * registrant's own claim: its holder could name any commit. A push or a merge
  * from these forges therefore mints only after the relay confirms, through the
  * provider's own API, that every commit the PE names exists in the repository
- * the PE names. Until it is confirmed the PE records and does not mint (it
+ * the PE names AND that the provider's own records attribute the work to the
+ * account the PE is sealed to. The delivery body proves nothing about who wrote
+ * a commit: a push mints only to the person the provider's commit record shows
+ * as the commit's author, and when that author is a hosted coding agent's
+ * shared vendor identity, only to the person the provider's own records show
+ * pushed it. A merge mints only to the author the provider's merge-request or
+ * pull-request record shows, for exactly that merge commit. The identity the
+ * provider returns is resolved through the same install-scoped author mappings
+ * a delivery uses; anything else is refused. Bitbucket's API records no pusher,
+ * so a Bitbucket push whose author is a shared vendor identity stays held and
+ * never mints. Until it is confirmed the PE records and does not mint (it
  * seals `pending_evidence`, the hold the pending-evidence resolver sweeps
  * hourly). A confirmation that succeeds later releases the sealed value; a
  * definitive "this commit does not exist" from a repository the relay can read
@@ -22,6 +32,14 @@
  *   at the PROVEN path must answer with exactly that full SHA. When it does
  *   not, `GET /2.0/repositories/{workspace}/{slug}` (which must answer with the
  *   registered UUID and path) tells a missing commit from a private repository.
+ * Authorship: GitLab's commit record gives the author's email; for a shared
+ * vendor author, `GET /api/v4/projects/:id/events?action=pushed` gives the
+ * account whose push ended at that commit, which must be a person in GitLab's
+ * own directory. A merged merge request is read at
+ * `GET /api/v4/projects/:id/merge_requests/:iid`. Bitbucket's commit record
+ * gives the author's raw identity and, when it matches an account, that
+ * account; a merged pull request is read at
+ * `GET /2.0/repositories/{workspace}/{slug}/pullrequests/{id}`.
  * Both commit endpoints also resolve branch names and abbreviated SHAs, so only
  * a full hexadecimal SHA is ever asked about and the answer must echo it.
  * Every call goes through the relay's guarded outbound fetch (resolve-and-check
@@ -46,6 +64,13 @@ import crypto from 'crypto';
 import type { Firestore } from 'firebase-admin/firestore';
 import { fetchBounded } from '../net/bounded-fetch';
 import { guardedFetch } from '../../mcp/core/guarded-fetch';
+import {
+  extractEmail,
+  isHostedCommitAuthor,
+  resolveAgentAuthorAttribution,
+  type AuthorKeyCandidate,
+} from '../agent-attribution/author-mappings';
+import { gitLabAccountIsHuman } from './gitlab-human-account';
 import {
   getProvenServiceInstallByProjectPath,
   installControlProven,
@@ -91,6 +116,27 @@ export type RepoProbe =
   | { readonly status: 'unavailable'; readonly reason: string };
 
 type FetchImpl = typeof fetch;
+
+/** What the provider is asked to attribute: a pushed commit, or a merged merge request / pull request. */
+export type ForgeAuthorSubject =
+  /** The pushed commit's author; `receivedAtMs` places the provider's push record when the author is a vendor identity. */
+  | { readonly kind: 'push'; readonly receivedAtMs: number }
+  /** A GitLab merge request (iid) or Bitbucket pull request (id) that must be merged as exactly the confirmed commit. */
+  | { readonly kind: 'merge'; readonly number: number };
+
+/**
+ * The authorship half of a confirmation: what to ask the provider, and whether
+ * the identity it records is the account the PE is attributed to. `accepts`
+ * receives only identities read from the provider's API, never the delivery's.
+ */
+export interface ForgeAuthorshipCheck {
+  readonly subject: ForgeAuthorSubject;
+  readonly accepts: (candidates: readonly AuthorKeyCandidate[]) => Promise<boolean>;
+}
+
+/** How many pages of GitLab push events (100 each) are read to find one push. */
+const PUSH_EVENT_MAX_PAGES = 10;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 const GITLAB_API = 'https://gitlab.com/api/v4';
 const BITBUCKET_API = 'https://api.bitbucket.org/2.0';
@@ -288,8 +334,17 @@ async function checkCommit(
   token: string | null,
   fetchImpl: FetchImpl,
 ): Promise<CommitCheck> {
+  return (await readCommit(repo, sha, token, fetchImpl)).check;
+}
+
+async function readCommit(
+  repo: ForgeRepoRef,
+  sha: string,
+  token: string | null,
+  fetchImpl: FetchImpl,
+): Promise<{ readonly check: CommitCheck; readonly body: unknown }> {
   const base = repoUrl(repo);
-  if (base === null) return 'unavailable';
+  if (base === null) return { check: 'unavailable', body: null };
   const url = repo.provider === 'gitlab'
     ? `${base}/repository/commits/${sha}`
     : `${base}/commit/${sha}`;
@@ -297,14 +352,198 @@ async function checkCommit(
   try {
     result = await getJson(url, authHeaders(repo.provider, token), fetchImpl);
   } catch {
-    return 'unavailable';
+    return { check: 'unavailable', body: null };
   }
   if (result.status === 200) {
-    return commitAnswerSha(repo.provider, result.body) === sha ? 'confirmed' : 'not_found';
+    return commitAnswerSha(repo.provider, result.body) === sha
+      ? { check: 'confirmed', body: result.body }
+      : { check: 'not_found', body: null };
   }
-  if (result.status === 404) return 'not_found';
-  if (result.status === 401 || result.status === 403) return 'access_required';
-  return 'unavailable';
+  if (result.status === 404) return { check: 'not_found', body: null };
+  if (result.status === 401 || result.status === 403) return { check: 'access_required', body: null };
+  return { check: 'unavailable', body: null };
+}
+
+function record(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
+function pushIdentity(candidates: AuthorKeyCandidate[], type: AuthorKeyCandidate['type'], value: unknown): void {
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) candidates.push({ type, value: String(value) });
+  else if (typeof value === 'string' && value.trim().length > 0) candidates.push({ type, value: value.trim() });
+}
+
+type IdentityAnswer =
+  | { readonly status: 'identified'; readonly candidates: AuthorKeyCandidate[] }
+  | { readonly status: 'not_found'; readonly reason: string }
+  | { readonly status: 'access_required'; readonly reason: string }
+  | { readonly status: 'unavailable'; readonly reason: string };
+
+function callAnswer(prefix: string, status: number): IdentityAnswer {
+  if (status === 404) return { status: 'not_found', reason: statusReason(prefix, status) };
+  if (status === 401 || status === 403) return { status: 'access_required', reason: statusReason(prefix, status) };
+  return { status: 'unavailable', reason: statusReason(prefix, status) };
+}
+
+function utcDay(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+/**
+ * The account GitLab records as having pushed the push that ended at `sha`
+ * (push events of the project, read around the delivery's arrival), when it is
+ * a person in GitLab's own directory.
+ */
+async function gitLabPusherOf(
+  repo: ForgeRepoRef,
+  sha: string,
+  receivedAtMs: number,
+  token: string | null,
+  fetchImpl: FetchImpl,
+): Promise<IdentityAnswer> {
+  const base = repoUrl(repo);
+  if (base === null || !Number.isFinite(receivedAtMs)) return { status: 'unavailable', reason: 'push_record_reference_invalid' };
+  // `after` and `before` are exclusive dates: the window covers the day before
+  // the delivery arrived through the day after it.
+  const after = utcDay(receivedAtMs - 2 * DAY_MS);
+  const before = utcDay(receivedAtMs + 2 * DAY_MS);
+  for (let page = 1; page <= PUSH_EVENT_MAX_PAGES; page += 1) {
+    let result: CallResult;
+    try {
+      result = await getJson(
+        `${base}/events?action=pushed&after=${after}&before=${before}&per_page=100&page=${page}`,
+        authHeaders(repo.provider, token),
+        fetchImpl,
+      );
+    } catch {
+      return { status: 'unavailable', reason: 'push_record_lookup_failed' };
+    }
+    if (result.status !== 200) return callAnswer('push_events', result.status);
+    if (!Array.isArray(result.body)) return { status: 'unavailable', reason: 'push_record_unreadable' };
+    for (const raw of result.body) {
+      const event = record(raw);
+      const commitTo = record(event.push_data).commit_to;
+      if (typeof commitTo !== 'string' || commitTo.toLowerCase() !== sha) continue;
+      const id = event.author_id;
+      const username = typeof event.author_username === 'string' ? event.author_username : record(event.author).username;
+      if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0
+        || typeof username !== 'string' || !/^[a-z0-9_.-]{1,255}$/i.test(username)) {
+        return { status: 'not_found', reason: 'pusher_not_identified' };
+      }
+      let human: boolean;
+      try {
+        human = await gitLabAccountIsHuman({ id, username }, fetchImpl);
+      } catch {
+        return { status: 'unavailable', reason: 'pusher_account_lookup_failed' };
+      }
+      if (!human) return { status: 'not_found', reason: 'pusher_not_a_person' };
+      const candidates: AuthorKeyCandidate[] = [];
+      pushIdentity(candidates, 'account_id', id);
+      pushIdentity(candidates, 'username', username);
+      return { status: 'identified', candidates };
+    }
+    if (result.body.length < 100) return { status: 'not_found', reason: 'push_not_in_provider_record' };
+  }
+  return { status: 'unavailable', reason: 'push_record_search_bounded' };
+}
+
+/** The identity the provider records for the subject, read only from its API. */
+async function providerIdentity(
+  repo: ForgeRepoRef,
+  sha: string,
+  subject: ForgeAuthorSubject,
+  token: string | null,
+  fetchImpl: FetchImpl,
+): Promise<IdentityAnswer> {
+  const base = repoUrl(repo);
+  if (base === null) return { status: 'unavailable', reason: 'repository_reference_invalid' };
+  if (subject.kind === 'merge') {
+    if (!Number.isSafeInteger(subject.number) || subject.number <= 0) {
+      return { status: 'not_found', reason: 'merge_number_invalid' };
+    }
+    const url = repo.provider === 'gitlab'
+      ? `${base}/merge_requests/${subject.number}`
+      : `${base}/pullrequests/${subject.number}`;
+    let result: CallResult;
+    try {
+      result = await getJson(url, authHeaders(repo.provider, token), fetchImpl);
+    } catch {
+      return { status: 'unavailable', reason: 'merge_lookup_failed' };
+    }
+    if (result.status !== 200) return callAnswer('merge', result.status);
+    const body = record(result.body);
+    const candidates: AuthorKeyCandidate[] = [];
+    if (repo.provider === 'gitlab') {
+      const merged = body.state === 'merged'
+        && typeof body.merge_commit_sha === 'string' && body.merge_commit_sha.toLowerCase() === sha;
+      if (!merged) return { status: 'not_found', reason: 'merge_request_not_merged_as_this_commit' };
+      const author = record(body.author);
+      pushIdentity(candidates, 'account_id', author.id);
+      pushIdentity(candidates, 'username', author.username);
+    } else {
+      // Bitbucket reports a merge commit by a hash prefix of at least 12 characters.
+      const hash = record(body.merge_commit).hash;
+      const merged = body.state === 'MERGED' && typeof hash === 'string'
+        && /^[0-9a-f]{12,64}$/i.test(hash) && sha.startsWith(hash.toLowerCase());
+      if (!merged) return { status: 'not_found', reason: 'pull_request_not_merged_as_this_commit' };
+      const author = record(body.author);
+      pushIdentity(candidates, 'account_id', author.account_id);
+      pushIdentity(candidates, 'account_id', author.uuid);
+      pushIdentity(candidates, 'username', author.nickname);
+    }
+    return candidates.length > 0
+      ? { status: 'identified', candidates }
+      : { status: 'not_found', reason: 'merge_author_not_recorded' };
+  }
+
+  const commit = await readCommit(repo, sha, token, fetchImpl);
+  if (commit.check === 'not_found') return { status: 'not_found', reason: 'commit_not_in_repository' };
+  if (commit.check === 'access_required') return { status: 'access_required', reason: 'commit_read_refused' };
+  if (commit.check === 'unavailable') return { status: 'unavailable', reason: 'commit_lookup_failed' };
+  const body = record(commit.body);
+  const candidates: AuthorKeyCandidate[] = [];
+  if (repo.provider === 'gitlab') {
+    const email = typeof body.author_email === 'string' ? body.author_email : null;
+    if (email === null) return { status: 'not_found', reason: 'commit_author_not_recorded' };
+    if (isHostedCommitAuthor(email)) return gitLabPusherOf(repo, sha, subject.receivedAtMs, token, fetchImpl);
+    pushIdentity(candidates, 'email', email);
+  } else {
+    const author = record(body.author);
+    const raw = typeof author.raw === 'string' ? author.raw : null;
+    const email = raw === null ? null : extractEmail(raw);
+    // Bitbucket records no pusher for a push, so a vendor-authored commit cannot
+    // be attributed to the person who pushed it: it stays held, never minted.
+    if (isHostedCommitAuthor(email)) return { status: 'unavailable', reason: 'provider_records_no_pusher' };
+    const account = record(author.user);
+    pushIdentity(candidates, 'account_id', account.account_id);
+    pushIdentity(candidates, 'account_id', account.uuid);
+    pushIdentity(candidates, 'username', account.nickname);
+    pushIdentity(candidates, 'email', email);
+  }
+  return candidates.length > 0
+    ? { status: 'identified', candidates }
+    : { status: 'not_found', reason: 'commit_author_not_recorded' };
+}
+
+/** Does the provider's own record attribute `sha` (or the merge) to the account the check expects? */
+async function confirmAuthorship(
+  repo: ForgeRepoRef,
+  sha: string,
+  check: ForgeAuthorshipCheck,
+  token: string | null,
+  fetchImpl: FetchImpl,
+): Promise<ForgeConfirmation> {
+  const identity = await providerIdentity(repo, sha, check.subject, token, fetchImpl);
+  if (identity.status !== 'identified') return identity;
+  let accepted: boolean;
+  try {
+    accepted = await check.accepts(identity.candidates);
+  } catch {
+    return { status: 'unavailable', reason: 'author_mapping_lookup_failed' };
+  }
+  return accepted
+    ? { status: 'confirmed', optionalConfirmed: [] }
+    : { status: 'not_found', reason: 'provider_author_not_attributed' };
 }
 
 /**
@@ -315,9 +554,26 @@ async function checkCommit(
  */
 export async function confirmForgeCommits(
   repo: ForgeRepoRef,
-  commits: { readonly required: readonly string[]; readonly optional?: readonly string[] },
+  commits: {
+    readonly required: readonly string[];
+    readonly optional?: readonly string[];
+    /** Whose work the provider records for the first required commit. Always checked, after existence. */
+    readonly author: ForgeAuthorshipCheck;
+  },
   token: string | null,
   fetchImpl: FetchImpl = guardedFetch,
+): Promise<ForgeConfirmation> {
+  const existence = await confirmCommitsExist(repo, commits, token, fetchImpl);
+  if (existence.status !== 'confirmed') return existence;
+  const authorship = await confirmAuthorship(repo, commits.required[0].toLowerCase(), commits.author, token, fetchImpl);
+  return authorship.status === 'confirmed' ? existence : authorship;
+}
+
+async function confirmCommitsExist(
+  repo: ForgeRepoRef,
+  commits: { readonly required: readonly string[]; readonly optional?: readonly string[] },
+  token: string | null,
+  fetchImpl: FetchImpl,
 ): Promise<ForgeConfirmation> {
   if (commits.required.length === 0) return { status: 'not_found', reason: 'no_commit_named' };
   const required = commits.required.map((sha) => sha.toLowerCase());
@@ -415,6 +671,18 @@ export interface ForgeCommitConfirmationRecord {
    */
   readonly took_over_pe_id?: string;
   readonly took_over_received_at_ms?: number;
+  /**
+   * A merge's merge-request iid (GitLab) or pull-request id (Bitbucket): the
+   * provider record whose author the confirmation checks. Absent on a push.
+   */
+  readonly merge_number?: number;
+}
+
+/** The merge action types: their authorship is the provider's merge-request / pull-request record. */
+const MERGE_ACTION_TYPES = new Set(['service:gitlab_mr_merged', 'service:bitbucket_pr_merged']);
+
+export function isForgeMergeActionType(actionType: string): boolean {
+  return MERGE_ACTION_TYPES.has(actionType);
 }
 
 /** The document id of a corroboration-only record: one per (repository, commit, owner). */
@@ -449,7 +717,40 @@ export function isConfirmationRecord(value: unknown, peId: string | null): value
     && typeof r.project_path === 'string'
     && typeof r.commit_sha === 'string'
     && typeof r.install_user_id === 'string'
-    && typeof r.economic_actor_id === 'string';
+    && typeof r.economic_actor_id === 'string'
+    && (r.merge_number === undefined || (typeof r.merge_number === 'number' && Number.isSafeInteger(r.merge_number)));
+}
+
+/**
+ * The authorship check a delivery's attribution implies: the identity the
+ * provider records must resolve, through the install-scoped author mappings, to
+ * the same economic actor the delivery was attributed to (a mapped agent, or
+ * the install's owner when no mapping matches).
+ */
+export function attributedAuthorshipCheck(
+  db: Firestore,
+  params: {
+    readonly provider: ForgeConfirmProvider;
+    /** The install's forge-account scope (its proven path). */
+    readonly forgeAccountId: string;
+    readonly sourceOwnerWalletId: string;
+    /** The economic actor the PE is (or would be) sealed to. */
+    readonly expectedActorId: string;
+    readonly subject: ForgeAuthorSubject;
+  },
+): ForgeAuthorshipCheck {
+  return {
+    subject: params.subject,
+    accepts: async (candidates) => {
+      const resolved = await resolveAgentAuthorAttribution(db, {
+        provider: params.provider,
+        forgeAccountId: params.forgeAccountId,
+        sourceOwnerWalletId: params.sourceOwnerWalletId,
+        candidates: [...candidates],
+      });
+      return (resolved?.agentId ?? params.sourceOwnerWalletId) === params.expectedActorId;
+    },
+  };
 }
 
 export async function readForgeCommitConfirmation(
@@ -480,9 +781,27 @@ export async function confirmHeldForgeCommit(
     && install.revoked_at === null
     ? installReadToken(install)
     : null;
+  const merge = isForgeMergeActionType(record.action_type);
+  // A merge held before its record carried the merge's number cannot be
+  // attributed by the provider: it stays held, never minted.
+  if (merge && typeof record.merge_number !== 'number') {
+    return { status: 'unavailable', reason: 'merge_number_not_recorded' };
+  }
+  const subject: ForgeAuthorSubject = merge
+    ? { kind: 'merge', number: record.merge_number as number }
+    : { kind: 'push', receivedAtMs: record.created_at_ms };
   return confirmForgeCommits(
     { provider: record.provider, installationId: record.installation_id, projectPath: record.project_path },
-    { required: [record.commit_sha] },
+    {
+      required: [record.commit_sha],
+      author: attributedAuthorshipCheck(db, {
+        provider: record.provider,
+        forgeAccountId: record.project_path,
+        sourceOwnerWalletId: record.install_user_id,
+        expectedActorId: record.economic_actor_id,
+        subject,
+      }),
+    },
     token,
     fetchImpl,
   );

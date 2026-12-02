@@ -30,6 +30,7 @@
 import { Router, type Request, type Response } from 'express';
 import type { Firestore } from 'firebase-admin/firestore';
 import type { RedisCache } from '../cache';
+import { rateLimitIpKey } from '../rate-limit-bucket';
 import { emailHash, isEmailSuppressed, normalizeEmail } from '../core/email/suppression';
 
 export const WAITLIST_COLLECTION = 'waitlist';
@@ -68,7 +69,7 @@ export function createCommunityRouter(deps: CommunityRouterDeps): Router {
 
       // Fail CLOSED on a Redis outage, same as the invite-email limiter: a
       // signup surface with no working abuse counter stays shut, not open.
-      const rlIp = await cache.checkRateLimitStrict(`community-subscribe:ip:${req.ip}`, 10, 86400);
+      const rlIp = await cache.checkRateLimitStrict(`community-subscribe:ip:${rateLimitIpKey(req.ip || req.socket.remoteAddress || 'unknown')}`, 10, 86400);
       if (rlIp.error === 'rate_limit_unavailable') {
         res.status(503).json({ error: 'temporarily_unavailable' });
         return;

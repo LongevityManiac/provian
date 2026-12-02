@@ -4,7 +4,7 @@
  * Verifies that POST /register, POST /join, and PUT /profile route their
  * profile output through serializeCommonsProfile(). The serializer writes the
  * two service-rate fields in a fixed key order (a fingerprint, not a ranking:
- * USDC and PVT stand equal), so Object.keys(body).indexOf(...) shows whether
+ * USDC and PVT are accepted on the same terms), so Object.keys(body).indexOf(...) shows whether
  * the serializer ran.
  *
  * Strategy:

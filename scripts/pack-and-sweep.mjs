@@ -96,9 +96,17 @@ try {
   run('npm', ['run', 'build'], path.join(REPO, 'provian-agent-sdk'))
   // The package's prepack hook, run explicitly: with npm's ignore-scripts set, `npm pack` skips it.
   run('node', ['scripts/build-helper.js'], path.join(REPO, 'provian-agent-sdk'))
-  const sdk = npmPack('provian-agent-sdk')
+  // The package's prepack/postpack shrinkwrap staging, run explicitly for the same reason: the
+  // published package carries its production lockfile so installs resolve the locked tree.
+  run('node', ['scripts/sdk-shrinkwrap.mjs', '--stage'], REPO)
+  let sdk
+  try {
+    sdk = npmPack('provian-agent-sdk')
+  } finally {
+    run('node', ['scripts/sdk-shrinkwrap.mjs', '--unstage'], REPO)
+  }
   {
-    const list = requireEntries(sdk, ['package/package.json', 'package/dist/index.js'])
+    const list = requireEntries(sdk, ['package/package.json', 'package/dist/index.js', 'package/npm-shrinkwrap.json'])
     const darwin = list.has('package/bin/helpers/darwin/ProvianForegroundHelper.app/Contents/MacOS/ProvianForegroundHelper')
     const win32 = list.has('package/bin/helpers/win32/ProvianForegroundHelper.exe')
     say(`  helpers in this tarball: macOS ${darwin ? 'yes' : 'NO'}, Windows ${win32 ? 'yes' : 'no (built only on the workflow\'s windows runner)'}`)

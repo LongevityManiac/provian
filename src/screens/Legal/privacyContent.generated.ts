@@ -3,9 +3,9 @@
 import type { LegalDocument } from './legalDocumentTypes';
 
 export const PRIVACY_DOCUMENT: LegalDocument = {
-  "version": "sha256:2026c1c6f7249ae5012c9eb104139e088c842f1ecfd38f35e52bf0d6a2a28738",
+  "version": "sha256:211e2773d95571ec20989872cca86d781a4336f1cbefdd12df703b4822d96e8c",
   "title": "Provian Privacy Policy",
-  "lastUpdated": "November 30, 2026",
+  "lastUpdated": "December 1, 2026",
   "footer": "This Privacy Policy is effective as of July 16, 2026.",
   "blocks": [
     {
@@ -1342,6 +1342,18 @@ export const PRIVACY_DOCUMENT: LegalDocument = {
       "spans": [
         {
           "text": "If you connect a GitHub, GitLab, or Bitbucket account as a code witness, that forge sends Provian the signed event metadata described in Section 4.13. Please review the forge's privacy policy."
+        }
+      ]
+    },
+    {
+      "type": "subsection",
+      "text": "7.13 Apple App Store Lookup (Web App)"
+    },
+    {
+      "type": "paragraph",
+      "spans": [
+        {
+          "text": "The web app asks Apple's public lookup service (itunes.apple.com) whether the Provian iPhone app is on the App Store, so it can offer the App Store listing once there is one. In a browser on an iPhone or iPad it asks when Home opens, and on any device it asks when you open the page for adding your phone. The request names only the Provian app's bundle identifier and carries no cookies, no referrer, and nothing about you or your wallet. Because your browser sends it directly to Apple, Apple receives your IP address and the standard headers your browser sends with any web request. The answer is kept in your browser's local storage, for a week when the app is listed and for an hour when it is not, and the web app does not ask again while that answer is fresh. Please review Apple's privacy policy."
         }
       ]
     },

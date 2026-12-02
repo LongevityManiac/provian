@@ -23,6 +23,7 @@ import {
 } from './LLMSessionPlugin';
 import type { ChildProcessLike } from './ipc';
 import { TurnLedger } from '../../turn-ledger';
+import type { PluginPE } from '../../types';
 const emptyLedger = new TurnLedger(require('path').join(require('os').tmpdir(), `pv-chat-ledger-${process.pid}-${Date.now()}.json`));
 
 // ---- FakeChild (mirrors ipc.test.ts) ----------------------------------
@@ -122,6 +123,7 @@ async function buildPlugin(opts: {
   forcePlatform?: NodeJS.Platform;
   turnSettleMs?: number;
   heldPath?: string | null;
+  turnLedger?: TurnLedger;
 }): Promise<{ plugin: LLMSessionPlugin; observer: FakeObserver }> {
   const observer = opts.observer ?? fakeObserver();
   const timer = makeManualTimer();
@@ -148,7 +150,7 @@ async function buildPlugin(opts: {
     now: opts.now,
     // Chats are decided at once here, against an empty machine-local turn ledger.
     turnSettleMs: opts.turnSettleMs ?? 0,
-    turnLedger: () => emptyLedger,
+    turnLedger: () => opts.turnLedger ?? emptyLedger,
     heldPath: opts.heldPath ?? null,
   });
   await plugin.init(observer as unknown as Parameters<LLMSessionPlugin['init']>[0]);
@@ -386,6 +388,64 @@ describe('LLMSessionPlugin: win32 support', () => {
     expect(pes).toHaveLength(1);
     now += 45_000; again.tick(null);
     expect(again.drainPEs()).toHaveLength(0);
+  });
+
+  /** One chat of `foreground` in front from `start` for 45 s, then the foreground moves away; returns its PEs once decided. */
+  async function chatWith(foreground: { process_name: string | null; browser_url: string | null }, ledger: TurnLedger, start: number): Promise<PluginPE[]> {
+    let now = start;
+    let child!: FakeChild;
+    const { plugin } = await buildPlugin({ helperBinaryPath: tmpHelperBinary(), spawnFn: () => { child = new FakeChild(11); return child; }, now: () => now, forcePlatform: 'win32', turnLedger: ledger });
+    await plugin.start();
+    child.emitLine(JSON.stringify({ t: 'permission_status', ts: now, accessibility: true, input_monitoring: true }));
+    child.emitLine(JSON.stringify({ t: 'foreground_changed', ts: now, app: { bundle_id: null, process_name: foreground.process_name }, browser_url: foreground.browser_url }));
+    now += 5_000; child.emitLine(JSON.stringify({ t: 'input_event', ts: now }));
+    now += 30_000; plugin.tick(null); child.emitLine(JSON.stringify({ t: 'input_event', ts: now + 100 }));
+    now += 10_000;
+    child.emitLine(JSON.stringify({ t: 'foreground_changed', ts: now, app: { bundle_id: null, process_name: 'explorer' }, browser_url: null }));
+    plugin.tick(null); now += 61_000; plugin.tick(null);
+    const pes = plugin.drainPEs().filter(p => p.actionType === 'ai_conversation');
+    await plugin.stop();
+    return pes;
+  }
+  const ledgerWith = (host: string, at: number): TurnLedger => {
+    const l = new TurnLedger(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pv-chat-turns-')), 'l.json'));
+    l.claim([`c:${host}-${at}`], { turn_id: `tc:${host}`, at, provider: 'anthropic', files: [], dirs: [], host });
+    return l;
+  };
+
+  it('a chat in the desktop app whose own Code session ran tool turns in its time is not minted again; RED: a terminal CLI\'s turns, or a browser-tab chat, leave the chat minting', async () => {
+    const start = Date.now(); // the ledger keeps turns of the last weeks only
+    expect(await chatWith({ process_name: 'Claude', browser_url: null }, ledgerWith('claude-desktop', start + 20_000), start)).toHaveLength(0);
+    expect(await chatWith({ process_name: 'Claude', browser_url: null }, ledgerWith('cli', start + 20_000), start)).toHaveLength(1);
+    expect(await chatWith({ process_name: 'chrome', browser_url: 'https://claude.ai/chat/0f0e0d0c-0b0a-4090-8070-605040302010' }, ledgerWith('claude-desktop', start + 20_000), start)).toHaveLength(1);
+  });
+
+  it('RED: a chat decided just before a crash is submitted again after the restart under the same key, until the relay has it', async () => {
+    const heldPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pv-held-')), 'held.json');
+    let now = 2_000_000;
+    let child!: FakeChild;
+    const { plugin } = await buildPlugin({ helperBinaryPath: tmpHelperBinary(), spawnFn: () => { child = new FakeChild(12); return child; }, now: () => now, forcePlatform: 'win32', heldPath });
+    await plugin.start();
+    child.emitLine(JSON.stringify({ t: 'permission_status', ts: now, accessibility: true, input_monitoring: true }));
+    child.emitLine(JSON.stringify({ t: 'foreground_changed', ts: now, app: { bundle_id: null, process_name: 'Claude' }, browser_url: null }));
+    now += 5_000; child.emitLine(JSON.stringify({ t: 'input_event', ts: now }));
+    now += 30_000; plugin.tick(null); child.emitLine(JSON.stringify({ t: 'input_event', ts: now + 100 }));
+    now += 10_000;
+    child.emitLine(JSON.stringify({ t: 'foreground_changed', ts: now, app: { bundle_id: null, process_name: 'explorer' }, browser_url: null }));
+    plugin.tick(null); now += 61_000; plugin.tick(null);
+    const decided = plugin.drainPEs().filter(p => p.actionType === 'ai_conversation');
+    expect(decided).toHaveLength(1);
+    expect(decided[0].idempotencyKey).toMatch(/^dc_[0-9a-f]{64}$/);
+    // The daemon dies before the observer submits it: no stop, no commit notice.
+    const { plugin: again } = await buildPlugin({ helperBinaryPath: tmpHelperBinary(), spawnFn: () => new FakeChild(13), now: () => now, forcePlatform: 'win32', heldPath });
+    const resent = again.drainPEs();
+    expect(resent.map(p => p.idempotencyKey)).toEqual([decided[0].idempotencyKey]);
+    // A failed submission is retried; once the relay has it, it is gone from disk.
+    again.onCommitted(resent[0], 'failed');
+    expect(again.drainPEs()).toHaveLength(1);
+    again.onCommitted(resent[0], 'submitted');
+    const third = await buildPlugin({ helperBinaryPath: tmpHelperBinary(), spawnFn: () => new FakeChild(14), now: () => now, forcePlatform: 'win32', heldPath });
+    expect(third.plugin.drainPEs()).toHaveLength(0);
   });
 
   it('resolves a provider by process_name when bundle_id is null (Windows native app)', async () => {

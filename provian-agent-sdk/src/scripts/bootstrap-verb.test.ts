@@ -52,3 +52,27 @@ describe('resolveBootstrapVerb', () => {
     expect(resolveBootstrapVerb([NODE, BUNDLE, 'not-a-verb'])).toBeNull();
   });
 });
+
+describe('the hosted bundle runs the full device setup itself', () => {
+  // The installers run `node <bundle> register-device` only after the bundle passed the signed
+  // release check, so the bundle must carry the whole setup rather than hand off to a package
+  // resolved from a registry.
+  const src = require('fs').readFileSync(require('path').join(__dirname, 'bootstrap.ts'), 'utf8') as string;
+  const verb = src.slice(src.indexOf("if (verb === 'register-device')"), src.indexOf("if (verb === 'register-device')") + 600);
+
+  it('register-device without --from-credentials runs the full setup from the bundle', () => {
+    expect(verb).toContain("import('./register-device.js')");
+    expect(verb).toContain('runRegisterDeviceCli(rest)');
+    expect(verb).toContain("rest.includes('--from-credentials')");
+  });
+
+  it('RED control: the dispatch hands nothing to npx or a registry package', () => {
+    expect(verb).not.toMatch(/npx|npm exec|@latest/);
+    expect('npx @provian/agent-sdk@latest register-device').toMatch(/npx|npm exec|@latest/);
+  });
+
+  it('the setup is exported for the verb, not only run on import', async () => {
+    const mod = await import('./register-device');
+    expect(typeof mod.runRegisterDeviceCli).toBe('function');
+  });
+});

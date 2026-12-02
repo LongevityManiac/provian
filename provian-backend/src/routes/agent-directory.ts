@@ -33,7 +33,7 @@ function handleError(res: Response, error: unknown): void {
 
 /**
  * Serialize a directory profile. A listing may quote an hourly rate in USDC, in PVT,
- * or in both; the two stand equal and neither is primary.
+ * or in both, accepted on the same terms, with no value equivalence; neither is primary.
  */
 function serializeDirectoryProfile(doc: AgentDirectoryDocument): Record<string, unknown> {
   return {

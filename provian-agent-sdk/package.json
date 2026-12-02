@@ -1,6 +1,6 @@
 {
   "name": "@provian/agent-sdk",
-  "version": "1.18.0",
+  "version": "1.19.0",
   "description": "SDK for AI agents to connect to Provian Wallet via Cloud Relay",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -66,7 +66,8 @@
     "scripts/postinstall-helper.js",
     "src/observer/config/ai-providers.json",
     "bin/helpers",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "npm-shrinkwrap.json"
   ],
   "scripts": {
     "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
@@ -76,7 +77,8 @@
     "lint": "npm run typecheck",
     "test": "vitest run --config vitest.config.ts",
     "test:watch": "vitest",
-    "prepack": "npm run build && node scripts/build-helper.js",
+    "prepack": "npm run build && node scripts/build-helper.js && node ../scripts/sdk-shrinkwrap.mjs --stage",
+    "postpack": "node ../scripts/sdk-shrinkwrap.mjs --unstage",
     "prepublishOnly": "npm run build",
     "postinstall": "node scripts/postinstall-helper.js",
     "generate:hook-template": "node scripts/generate-hook-template.mjs",
@@ -114,7 +116,7 @@
     "@scure/base": "1.2.6",
     "@solana/web3.js": "^1.98.4",
     "ethers": "^6.17.0",
-    "undici": "6.29.0",
+    "undici": "6.29.1",
     "viem": "2.53.1"
   },
   "overrides": {

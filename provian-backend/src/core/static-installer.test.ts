@@ -65,8 +65,32 @@ describe('the committed static installer', () => {
     const check = ps.indexOf('& node $releaseVerifier');
     expect(check).toBeGreaterThan(0);
     const runs = [...ps.matchAll(/& node \$bundle/g)].map((m) => m.index ?? -1);
-    expect(runs.length).toBe(3);
+    // agent, agent-device, restore, and this computer (register-device).
+    expect(runs.length).toBe(4);
     for (const at of runs) expect(at).toBeGreaterThan(check);
+  });
+
+  it('sh: this computer runs the bundle only after the release check, and no mode exits before it', () => {
+    const sh = buildStaticInstallSh();
+    const check = sh.indexOf('node "$RELEASE_WORK/verify-release.cjs"');
+    expect(check).toBeGreaterThan(0);
+    const device = sh.indexOf('node "$BUNDLE" register-device');
+    expect(device).toBeGreaterThan(check);
+    expect(sh.indexOf('if [ "$MODE" = device ]; then')).toBeGreaterThan(check);
+  });
+
+  // Every mode runs only code that passed the signed release check: nothing is fetched from a
+  // package registry and run at install time.
+  const runsRegistryCode = (text: string): boolean => /\bnpx\b|\bnpm (exec|install|i)\b|@latest\b/.test(text);
+
+  it('no mode of either installer runs a package from a registry', () => {
+    expect(runsRegistryCode(buildStaticInstallSh())).toBe(false);
+    expect(runsRegistryCode(buildStaticInstallPs())).toBe(false);
+  });
+
+  it('RED control: the registry check finds an npx line', () => {
+    expect(runsRegistryCode(`${buildStaticInstallSh()}\nnpx -y @provian/agent-sdk@latest register-device\n`)).toBe(true);
+    expect(runsRegistryCode("& npx -y '@provian/agent-sdk@latest' register-device")).toBe(true);
   });
 
   it('nginx serves both as UTF-8 text from exact locations', () => {

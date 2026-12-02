@@ -381,6 +381,14 @@ export interface RecordPEAccrualParams {
    * seals `record_only` (`speech_no_live_pass_record_only`) — no pass, no mint.
    */
   speechWindow?: { readonly burnId: string; readonly burnAmountAtomic: string } | null;
+  /**
+   * A device act whose lane overlaps the device's other model-response lane in time: its
+   * process-lane command or session-file response falls inside work the other lane already
+   * claimed on the same machine (`core/meter/device-lane-fence.ts`). Seals `record_only`
+   * (`device_lane_overlap_record_only`) — recorded, never minted. Decided once at intake and
+   * carried in the stored replay payload, so a replay prices identically.
+   */
+  deviceLaneOverlap?: boolean;
   /** Internal crash-injection seam used only by non-mutating durability tests. */
   durableTestCrashAt?: DurableAccrualCrashPoint | 'before_pe_history' | 'after_pe_history';
   /**
@@ -1731,6 +1739,23 @@ async function recordPEAccrualAttempt(
         operationalDispositionOverride: {
           mintDisposition: 'record_only',
           mintReasonCode: 'speech_no_live_pass_record_only',
+          suppressRecordPoints: false,
+        },
+      });
+    }
+    // One machine, one model-response lane: an act that overlaps the device's other lane in time
+    // is the same work seen twice, so it records and never mints.
+    if (params.deviceLaneOverlap === true
+      && computedSnapshotInput !== null
+      && economicSnapshot !== null
+      && !farmCapped
+      && economicSnapshot.mintDisposition !== 'record_only'
+      && economicSnapshot.mintDisposition !== 'ineligible_terminal') {
+      economicSnapshot = computeRecordSnapshot(monetaryPolicy, {
+        ...computedSnapshotInput,
+        operationalDispositionOverride: {
+          mintDisposition: 'record_only',
+          mintReasonCode: 'device_lane_overlap_record_only',
           suppressRecordPoints: false,
         },
       });

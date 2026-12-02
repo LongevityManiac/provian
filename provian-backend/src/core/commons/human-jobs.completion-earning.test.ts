@@ -21,6 +21,7 @@ import { readFileSync } from 'fs';
 import { completeHumanJob, deliverHumanJob } from './human-jobs';
 import type { CommonsDeps } from './types';
 import type { GeneratePEParams } from '../agent-bank/pe-utils';
+import { runAtomicHooks } from './__test-helpers__/generate-pe-hooks';
 
 const mockGeneratePE = jest.fn();
 jest.mock('../agent-bank/pe-utils', () => ({
@@ -64,7 +65,7 @@ function makeJobDeps(job: Record<string, unknown>): { deps: CommonsDeps; held: R
 
 beforeEach(() => {
   mockGeneratePE.mockReset();
-  mockGeneratePE.mockResolvedValue({ peId: 'pe_generated', peHash: 'h', prevHash: 'p' });
+  mockGeneratePE.mockImplementation(runAtomicHooks('pe_generated'));
 });
 
 describe('deliverHumanJob — the deliverer\'s earning act takes the durable inlet', () => {
@@ -122,7 +123,7 @@ describe('deliverHumanJob — the deliverer\'s earning act takes the durable inl
 
 describe('completeHumanJob — the poster\'s confirmation is corroboration, not a second act', () => {
   it('pins confirmation_pe_id beside poster_confirmed_at and carries NO durable marker', async () => {
-    mockGeneratePE.mockResolvedValue({ peId: 'pe_confirmation', peHash: 'h', prevHash: 'p' });
+    mockGeneratePE.mockImplementation(runAtomicHooks('pe_confirmation'));
     const { deps, held, patches } = makeJobDeps({
       job_id: 'hjob_1', status: 'in_progress',
       poster_wallet_id: 'poster', poster_address: '0xposter',
@@ -154,6 +155,66 @@ describe('completeHumanJob — the poster\'s confirmation is corroboration, not 
     await completeHumanJob(deps, 'poster', 'poster', '0xposter', 'hjob_1');
     expect(mockGeneratePE).not.toHaveBeenCalled();
     expect(held.confirmation_pe_id).toBe('pe_first');
+  });
+});
+
+describe('a confirmed delivery stands: the confirmation, the delivery shown and the PE it approved stay one', () => {
+  const inProgress = {
+    job_id: 'hjob_1', status: 'in_progress',
+    poster_wallet_id: 'poster', poster_address: '0xposter',
+    accepted_applicant_wallet_id: 'worker',
+  };
+
+  it('a delivery marks its receipt for one more read after the batch-lag window', async () => {
+    const { deps, held } = makeJobDeps({ ...inProgress });
+    await deliverHumanJob(deps, 'worker', 'agent_worker', '0xworker', 'hjob_1');
+    const { MODEL_RECEIPT_BATCH_LAG_MS } = jest.requireActual<typeof import('./model-receipt')>('./model-receipt');
+    expect(held.model_receipt_refresh_at).toBe((held.delivered_at as number) + MODEL_RECEIPT_BATCH_LAG_MS);
+  });
+
+  it('RED: once the poster confirmed, a new delivery is refused and nothing is written', async () => {
+    const { deps, held, patches } = makeJobDeps({
+      ...inProgress, completion_pe_id: 'pe_first', poster_confirmed_at: 111, confirmation_pe_id: 'pe_confirm',
+      confirmed_completion_pe_id: 'pe_first', deliverable: { uri: null, body: 'first', sha256: 'x', delivered_at: 100 },
+    });
+    await expect(deliverHumanJob(deps, 'worker', 'agent_worker', '0xworker', 'hjob_1', { deliverable_body: 'second' }))
+      .rejects.toThrow(/confirmed the delivery/);
+    expect(mockGeneratePE).not.toHaveBeenCalled();
+    expect(patches).toEqual([]);
+    expect(held.completion_pe_id).toBe('pe_first');
+    expect((held.deliverable as { body: string }).body).toBe('first');
+  });
+
+  it('RED: a confirmation that lands between the delivery\'s read and its write refuses the delivery inside the write', async () => {
+    const { deps, held } = makeJobDeps({ ...inProgress, completion_pe_id: 'pe_first' });
+    // The poster confirms while the worker's delivery is being built.
+    mockGeneratePE.mockImplementationOnce(async (d: unknown, params: GeneratePEParams) => {
+      Object.assign(held, { poster_confirmed_at: 222, confirmation_pe_id: 'pe_confirm', confirmed_completion_pe_id: 'pe_first' });
+      return runAtomicHooks('pe_second')(d, params);
+    });
+    await expect(deliverHumanJob(deps, 'worker', 'agent_worker', '0xworker', 'hjob_1'))
+      .rejects.toThrow(/confirmed the delivery/);
+    expect(held.completion_pe_id).toBe('pe_first');
+  });
+
+  it('the confirmation pins, and its PE names, the delivery the poster was shown', async () => {
+    mockGeneratePE.mockImplementation(runAtomicHooks('pe_confirmation'));
+    const { deps, held } = makeJobDeps({ ...inProgress, completion_pe_id: 'pe_delivered' });
+    await completeHumanJob(deps, 'poster', 'poster', '0xposter', 'hjob_1');
+    const params = mockGeneratePE.mock.calls[0][1] as GeneratePEParams;
+    expect(params.metadata).toMatchObject({ job_id: 'hjob_1', completion_pe_id: 'pe_delivered' });
+    expect(held).toMatchObject({ confirmation_pe_id: 'pe_confirmation', confirmed_completion_pe_id: 'pe_delivered' });
+  });
+
+  it('RED: a confirmation refuses when the delivery changed under it, and pins nothing', async () => {
+    const { deps, held } = makeJobDeps({ ...inProgress, completion_pe_id: 'pe_shown' });
+    mockGeneratePE.mockImplementationOnce(async (d: unknown, params: GeneratePEParams) => {
+      Object.assign(held, { completion_pe_id: 'pe_replaced' });
+      return runAtomicHooks('pe_confirmation')(d, params);
+    });
+    await expect(completeHumanJob(deps, 'poster', 'poster', '0xposter', 'hjob_1')).rejects.toThrow(/delivery changed/);
+    expect(held.poster_confirmed_at).toBeUndefined();
+    expect(held.confirmed_completion_pe_id).toBeUndefined();
   });
 });
 

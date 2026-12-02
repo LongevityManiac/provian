@@ -289,6 +289,40 @@ describe('burn finality — (combined review)', () => {
     expect(fs.store.get('commons_forum_posts/OTHERPOST')).not.toHaveProperty('public_visibility');
   });
 
+  it('RED: a standing offer posted under the pass is hidden from the Market, open or paused; another pass\'s offer is not', async () => {
+    const fs = createFakeFirestore();
+    fs.store.set(`pvt_burn_records/${B}`, provisionalRow());
+    const offerMeta = (id: string) => ({ listing_kind: 'standing_offer', offer_id: id, offer_kind: 'skill', currency: 'pvt', price_pvt: '1', verified: true });
+    speechAct(fs, 'pe_offer_open', B, 'human_job_posted', offerMeta('moff_open'));
+    fs.store.set('commons_market_offers/moff_open', { offer_id: 'moff_open', pe_id: 'pe_offer_open', status: 'open' });
+    speechAct(fs, 'pe_offer_paused', B, 'human_job_posted', offerMeta('moff_paused'));
+    fs.store.set('commons_market_offers/moff_paused', { offer_id: 'moff_paused', pe_id: 'pe_offer_paused', status: 'paused' });
+    speechAct(fs, 'pe_offer_other', OTHER, 'human_job_posted', offerMeta('moff_other'));
+    fs.store.set('commons_market_offers/moff_other', { offer_id: 'moff_other', pe_id: 'pe_offer_other', status: 'open' });
+    // A job posted under the pass is still hidden by its job id, and only while it is open.
+    speechAct(fs, 'pe_job', B, 'human_job_posted', { job_id: 'hjob_1' });
+    fs.store.set('commons_human_jobs/hjob_1', { job_id: 'hjob_1', status: 'open' });
+    await finalizeBurn(deps(fs, { ok: false, reason: 'tx_failed' }), B);
+    expect(fs.store.get('commons_market_offers/moff_open')).toMatchObject({ public_visibility: 'hidden_revoked_burn' });
+    expect(fs.store.get('commons_market_offers/moff_paused')).toMatchObject({ public_visibility: 'hidden_revoked_burn' });
+    expect(fs.store.get('commons_market_offers/moff_other')).not.toHaveProperty('public_visibility');
+    expect(fs.store.get('commons_human_jobs/hjob_1')).toMatchObject({ public_visibility: 'hidden_revoked_burn' });
+  });
+
+  it('a speech record written before it carried the listing kind still hides its offer, found by the offer\'s own post PE', async () => {
+    const fs = createFakeFirestore();
+    fs.store.set(`pvt_burn_records/${B}`, provisionalRow());
+    fs.store.set(`${SPEECH_WINDOW_ACTS_COLLECTION}/pe_old_offer`, {
+      schema: 'provian.speech-window-act.v1', pe_id: 'pe_old_offer', burn_id: B, action_type: 'human_job_posted',
+      refs: { post_id: null, want_id: null, job_id: null, vote_id: null }, created_at_ms: T0,
+    });
+    fs.store.set('commons_market_offers/moff_old', { offer_id: 'moff_old', pe_id: 'pe_old_offer', status: 'open' });
+    fs.store.set('commons_market_offers/moff_unrelated', { offer_id: 'moff_unrelated', pe_id: 'pe_someone_else', status: 'open' });
+    await finalizeBurn(deps(fs, { ok: false, reason: 'tx_failed' }), B);
+    expect(fs.store.get('commons_market_offers/moff_old')).toMatchObject({ public_visibility: 'hidden_revoked_burn' });
+    expect(fs.store.get('commons_market_offers/moff_unrelated')).not.toHaveProperty('public_visibility');
+  });
+
   it('PE METER RED: a stored envelope is never the source — an act known only by its intake row is counted unresolved, not guessed', async () => {
     const fs = createFakeFirestore();
     fs.store.set(`pvt_burn_records/${B}`, provisionalRow());

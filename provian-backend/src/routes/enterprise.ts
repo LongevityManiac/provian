@@ -9,6 +9,7 @@ import { Router, Request, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import type { Firestore } from 'firebase-admin/firestore';
 import { send } from '../email';
+import { rateLimitIpKey } from '../rate-limit-bucket';
 
 interface EnterpriseRouterDeps {
   db: Firestore;
@@ -64,7 +65,7 @@ export function createEnterpriseRouter(deps: EnterpriseRouterDeps): Router {
       // stored audit `ip` now also reflects the real client hop.
       const ip = req.ip || req.socket.remoteAddress || 'unknown';
 
-      const ipRate = await cache.checkRateLimit(`enterprise:ip:${ip}`, 10, 3600);
+      const ipRate = await cache.checkRateLimit(`enterprise:ip:${rateLimitIpKey(ip)}`, 10, 3600);
       if (!ipRate.allowed) {
         res.status(429).json({ error: 'Too many submissions. Please try again later.' });
         return;

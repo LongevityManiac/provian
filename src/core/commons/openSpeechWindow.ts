@@ -22,17 +22,26 @@ export async function relaySpeechWindowPrice(): Promise<number | null> {
     return talkingPassPriceOf(await RelayAPIService.getPresentationFloor(), PRESENTATION_FLOOR_PVT);
 }
 
-/** The price a pass opens at: the relay's, or the built-in floor when the relay could not be read. */
+/**
+ * The price a sheet may state before the person decides: the relay's, or the built-in floor when the
+ * relay could not be read. It is display only: the burn itself never runs at this fallback.
+ */
 export async function currentSpeechWindowPrice(): Promise<number> {
     return (await relaySpeechWindowPrice()) ?? PRESENTATION_FLOOR_PVT;
 }
+
+/** Thrown before any burn when the relay's talking-pass price cannot be read at the charge. */
+export const SPEECH_PRICE_UNAVAILABLE = 'commons_speech_price_unavailable';
 
 /** The phone presents to the audience the relay names in its write refusal. */
 export async function openApprovedSpeechWindow(
     address: string, audience: string, quotedPrice: number, biometricAction: BiometricAction,
 ): Promise<void> {
     assertBiometricAction(biometricAction);
-    const fee = await currentSpeechWindowPrice();
+    // The charge burns only at a price the relay answered with just now. An unreadable price burns
+    // nothing: a built-in number is never charged in its place.
+    const fee = await relaySpeechWindowPrice().catch(() => null);
+    if (fee === null) throw new Error(SPEECH_PRICE_UNAVAILABLE);
     if (fee !== quotedPrice) throw new Error('commons_speech_price_changed');
     const challenge = bytesToHex(getRandomBytes(32));
     if (!validateRequesterBinding({ audience, challenge }).ok) throw new Error('commons_speech_audience_invalid');

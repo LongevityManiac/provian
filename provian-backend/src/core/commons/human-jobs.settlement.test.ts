@@ -16,7 +16,10 @@ import { completeHumanJob } from './human-jobs';
 import { completeEscrow } from '../agent-bank/escrow';
 import type { CommonsDeps } from './types';
 
-const mockGeneratePE = jest.fn().mockResolvedValue({ peId: 'pe_mock', peHash: 'h', prevHash: 'p' });
+import { runAtomicHooks } from './__test-helpers__/generate-pe-hooks';
+
+const mockGeneratePE = jest.fn();
+mockGeneratePE.mockImplementation(runAtomicHooks('pe_mock'));
 jest.mock('../agent-bank/pe-utils', () => ({
   generatePE: (...args: unknown[]) => mockGeneratePE(...args),
 }));

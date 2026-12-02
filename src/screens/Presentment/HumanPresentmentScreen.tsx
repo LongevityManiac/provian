@@ -85,6 +85,7 @@ import type { DisclosureCandidate } from '../../core/meter/presentablePes';
 import { classifyVouchError } from '../../core/commons/vouchModel';
 import { requestAttentionRefresh } from '../../core/attention/attentionRefresh';
 import { provianPrGatePrice, provianPrGateOwnerExempt } from '../../core/presentation/prGatePrice';
+import { readPresentmentCharge } from '../../core/presentation/presentmentCharge';
 
 /** Config-mirrored per-tier standalone fee (backend burn_floor_policy defaults). */
 const TIER_FEE_PVT: Record<PresentationTier, number> = { reputation: 15, pe_fact: 5 };
@@ -251,7 +252,8 @@ export default function HumanPresentmentScreen(): React.ReactElement {
         return () => { cancelled = true; };
     }, [envelope, address]);
 
-    // §2.4: prefer the live floor; fall back to the config-mirrored default.
+    // §2.4: prefer the live floor; show the config-mirrored default until it is read. The burn itself
+    // re-reads the floor and never charges the default (readPresentmentCharge in doPresent).
     const prGatePrice = provianPrGatePrice(envelope, verdict);
     const ownerExemptPr = provianPrGateOwnerExempt(envelope, verdict);
     useEffect(() => { if (prGatePrice !== null) setTier('reputation'); }, [prGatePrice]);
@@ -397,6 +399,18 @@ export default function HumanPresentmentScreen(): React.ReactElement {
         const bindingCheck = validateRequesterBinding({ audience, challenge });
         if (bindingCheck.ok !== true) {
             Alert.alert(t('trustLayer.presenter.checkRequestTitle'), errorDisplayCopy(bindingCheck.error));
+            return;
+        }
+        // The burn runs only at a fee the relay answered with just now, equal to the fee shown. An
+        // unreadable floor burns nothing: the built-in tier fee is display only, never charged.
+        const charge = await readPresentmentCharge(() => RelayAPIService.getPresentationFloor(), tier, prGatePrice, fee);
+        if (!charge.ok) {
+            if (charge.reason === 'price_changed') {
+                setFloor(charge.floor);
+                Alert.alert(t('common.errorTitle'), t('overhaul.presentPriceChanged', { fee: charge.fee }));
+            } else {
+                Alert.alert(t('common.errorTitle'), t('overhaul.priceUnavailable'));
+            }
             return;
         }
         setBusy(true);
@@ -633,7 +647,7 @@ export default function HumanPresentmentScreen(): React.ReactElement {
         } finally {
             setBusy(false);
         }
-    }, [ready, address, envelope, verdict, fee, feeAtomic, tier, audience, challenge, shared, isStanding, answeredFields, predicates, peRows, chosenPes, loadBalance, deliverTo, commonsAct, commonsActName, selfChallenge, passKind, navigation, t, disclosureRequests, discElected, discCandidates]);
+    }, [ready, address, envelope, verdict, fee, feeAtomic, prGatePrice, tier, audience, challenge, shared, isStanding, answeredFields, predicates, peRows, chosenPes, loadBalance, deliverTo, commonsAct, commonsActName, selfChallenge, passKind, navigation, t, disclosureRequests, discElected, discCandidates]);
 
     const confirm = useCallback(() => {
         // On a retry we already hold an unspent burn — say so, and don't threaten a

@@ -88,7 +88,7 @@ case "$1" in
   --version) echo ${nodeVersion}; exit 0 ;;
   *verify-release.cjs) exec "$RIG_REAL_NODE" "$@" ;;
 esac
-printf '%s %s %s\\n' "\${PROVIAN_CONNECTION_TOKEN:-\${PROVIAN_AGENT_DEVICE_TOKEN:-}}" "$PROVIAN_RELAY_URL" "$1" > "$RIG_NODE_RAN"
+printf '%s %s %s\\n' "\${PROVIAN_CONNECTION_TOKEN:-\${PROVIAN_AGENT_DEVICE_TOKEN:-\${PROVIAN_SETUP_TOKEN:-}}}" "$PROVIAN_RELAY_URL" "$*" > "$RIG_NODE_RAN"
 `;
 }
 

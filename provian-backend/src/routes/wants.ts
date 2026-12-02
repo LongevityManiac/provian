@@ -23,6 +23,7 @@ import { OutputSignatureUnverifiableError } from '../core/commons/attached-outpu
 import { Router, type Request, type Response } from 'express';
 import { requireAuth } from './middleware/commons-auth';
 import type { AgentBankDeps } from '../core/agent-bank/types';
+import { rateLimitIpKey } from '../rate-limit-bucket';
 import { ValidationError, NotFoundError, ForbiddenError } from '../core/agent-bank/errors';
 import { RailHandshakeError } from '../core/rail/handshake';
 import { assertSpeechWindow, SPEECH_AUDIENCE, SpeechWindowRequiredError } from '../core/commons/speech-window';
@@ -45,8 +46,9 @@ const WANT_STATUSES: ReadonlySet<WantStatus> = new Set<WantStatus>([
   'open', 'matched', 'fulfilled', 'cancelled', 'expired',
 ]);
 
+/** The caller's rate-limit address: an IPv6 client by its /64, as the main limiter keys it. */
 function clientIpOf(req: Request): string {
-  return req.ip || req.socket.remoteAddress || 'unknown';
+  return rateLimitIpKey(req.ip || req.socket.remoteAddress || 'unknown');
 }
 
 /** Map a thrown core error message to an HTTP status. */

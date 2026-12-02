@@ -38,8 +38,8 @@
   "author": "Provian Technologies, LLC",
   "license": "UNLICENSED",
   "dependencies": {
-    "@modelcontextprotocol/node": "2.0.0",
-    "@modelcontextprotocol/server": "2.0.0",
+    "@modelcontextprotocol/node": "2.1.2",
+    "@modelcontextprotocol/server": "2.4.0",
     "@noble/curves": "^2.0.1",
     "@noble/hashes": "^2.0.1",
     "@noble/post-quantum": "0.6.1",
@@ -60,7 +60,7 @@
     "maxmind": "^5.0.7",
     "node-app-attest": "^1.0.1",
     "resend": "^6.9.4",
-    "undici": "6.29.0",
+    "undici": "6.29.1",
     "uuid": "^9.0.0",
     "ws": "^8.19.0"
   },

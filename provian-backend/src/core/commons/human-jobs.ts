@@ -6,7 +6,7 @@ import { computeWalletAttestationTier } from './wallet-reads';
  * Bidirectional PE-attested ratings. Court-backed dispute resolution.
  */
 
-import { buildModelReceipt, parseNamedReceiptPes } from './model-receipt';
+import { buildModelReceipt, MODEL_RECEIPT_BATCH_LAG_MS, parseNamedReceiptPes } from './model-receipt';
 import { v4 as uuidv4 } from 'uuid';
 import { generatePE } from '../agent-bank/pe-utils';
 import { isAgentPartyId, speechWindowParam, type SpeechWindow } from './speech-window';
@@ -431,6 +431,39 @@ export async function postHumanJob(
 
 // ─── Browse Jobs ────────────────────────────────────────────────────────────
 
+/** The most jobs one browse page returns, and the most a filtered page reads to fill itself. */
+export const HUMAN_JOB_PAGE_MAX = 100;
+
+/** Where a browse page starts: after the job with this `posted_at` and id (newest first). */
+function encodeJobCursor(postedAt: number, jobId: string): string {
+  return Buffer.from(JSON.stringify({ v: 1, posted_at: postedAt, job_id: jobId }), 'utf8').toString('base64url');
+}
+
+function decodeJobCursor(value: string): { postedAt: number; jobId: string } {
+  try {
+    const row = JSON.parse(Buffer.from(value, 'base64url').toString('utf8')) as Record<string, unknown>;
+    if (row.v !== 1 || !Number.isSafeInteger(row.posted_at) || (row.posted_at as number) < 0
+      || typeof row.job_id !== 'string' || row.job_id.length === 0 || row.job_id.length > 128) throw new Error();
+    return { postedAt: row.posted_at as number, jobId: row.job_id };
+  } catch {
+    throw new ValidationError('cursor is not a job page cursor');
+  }
+}
+
+/**
+ * Whether a job is on the public board: not hidden, and not a hire taken from a standing offer (that
+ * hire is filed already decided and is never offered to anyone else).
+ */
+export function isOnPublicJobBoard(job: HumanJob): boolean {
+  return !isHiddenPrelaunchTest(job) && !job.from_offer_id;
+}
+
+/**
+ * Browse the board, newest first. A page reads at most `page_size + 1` jobs (with a direction, seeking,
+ * poster or currency filter, which are applied in memory, at most {@link HUMAN_JOB_PAGE_MAX}) and
+ * names where the next page starts (`next_cursor`, null at the end), so every job the query matches is
+ * reachable by following the cursor and no page reads more than it may return.
+ */
 export async function browseHumanJobs(
   deps: CommonsDeps,
   options: {
@@ -439,7 +472,10 @@ export async function browseHumanJobs(
     compensation_type?: string;
     status?: string;
     page_size?: number;
+    /** Retained for older callers: skips this many jobs (each skipped job is still read). */
     offset?: number;
+    /** Where the page starts: a previous page's `next_cursor`. */
+    cursor?: string;
     /** Filter by listing direction (any of the four). Omit for all. */
     direction?: HumanJobDirection;
     /** filter by who the job hires. */
@@ -449,9 +485,11 @@ export async function browseHumanJobs(
     /** filter by escrow currency. */
     currency?: HumanJobCurrency;
   },
-): Promise<{ jobs: HumanJob[]; total: number }> {
-  const pageSize = Math.min(options.page_size || 50, 100);
+): Promise<{ jobs: HumanJob[]; total: number; next_cursor: string | null }> {
+  const pageSize = Math.min(Math.max(Math.floor(options.page_size || 50), 1), HUMAN_JOB_PAGE_MAX);
   const inMemoryFilter = Boolean(options.direction || options.seeking || options.posted_by || options.currency);
+  const cursor = options.cursor ? decodeJobCursor(options.cursor) : null;
+  const { FieldPath } = await import('firebase-admin/firestore');
 
   let query = deps.db
     .collection(COMMONS_COLLECTIONS.HUMAN_JOBS) as FirebaseFirestore.Query;
@@ -473,27 +511,43 @@ export async function browseHumanJobs(
 
   // Direction / seeking / poster / currency filters are applied in memory (no composite index
   // per combination; legacy rows derive direction + seeking + currency). When one is present the
-  // scan widens to the query cap so a filtered page is not starved by the pre-filter limit.
-  query = query.orderBy('posted_at', 'desc').limit(100);
-  if (options.offset) {
+  // page reads up to the page cap so a filtered page is not starved; the cursor continues after
+  // the last job read either way. The id tie-break runs the same way as `posted_at`, which the
+  // declared indexes already carry.
+  const scanLimit = inMemoryFilter ? HUMAN_JOB_PAGE_MAX : pageSize + 1;
+  query = query.orderBy('posted_at', 'desc').orderBy(FieldPath.documentId(), 'desc');
+  if (cursor !== null) {
+    query = query.startAfter(cursor.postedAt, cursor.jobId);
+  }
+  if (cursor === null && options.offset) {
     query = query.offset(options.offset);
   }
+  query = query.limit(scanLimit);
 
   const snap = await query.get();
-  let jobs = snap.docs.map(d => d.data() as HumanJob).filter(j => !isHiddenPrelaunchTest(j));
-  if (inMemoryFilter) {
-    jobs = jobs.filter((j) => {
+  const jobs: HumanJob[] = [];
+  let last: { postedAt: number; id: string } | null = null;
+  let stoppedEarly = false;
+  for (const doc of snap.docs) {
+    if (jobs.length === pageSize) { stoppedEarly = true; break; }
+    const j = doc.data() as HumanJob;
+    last = { postedAt: j.posted_at, id: doc.id };
+    if (!isOnPublicJobBoard(j)) continue;
+    if (inMemoryFilter) {
       const direction = jobDirectionOf(j);
-      if (options.direction && !jobMatchesDirectionFilter(j, options.direction)) return false;
-      if (options.seeking && !jobMatchesSeekingFilter(j, options.seeking)) return false;
-      if (options.posted_by && !direction.startsWith(`${options.posted_by}_`)) return false;
-      if (options.currency && jobCurrencyOf(j) !== options.currency) return false;
-      return true;
-    }).slice(0, pageSize);
-  } else {
-    jobs = jobs.slice(0, pageSize);
+      if (options.direction && !jobMatchesDirectionFilter(j, options.direction)) continue;
+      if (options.seeking && !jobMatchesSeekingFilter(j, options.seeking)) continue;
+      if (options.posted_by && !direction.startsWith(`${options.posted_by}_`)) continue;
+      if (options.currency && jobCurrencyOf(j) !== options.currency) continue;
+    }
+    jobs.push(j);
   }
-  return { jobs, total: jobs.length };
+  const hasMore = stoppedEarly || snap.docs.length === scanLimit;
+  return {
+    jobs,
+    total: jobs.length,
+    next_cursor: hasMore && last ? encodeJobCursor(last.postedAt, last.id) : null,
+  };
 }
 
 // ─── Market board stats ─────────────────────────────────────────────
@@ -749,6 +803,11 @@ export async function applyForHumanJob(
   }
   if (job.poster_wallet_id === walletId) {
     throw new ValidationError('Cannot apply to your own job');
+  }
+  // A hire taken from a standing offer is filed already decided (the offer's poster is its only
+  // applicant): it is never offered to anyone else, even in the moment before its accept lands.
+  if (job.from_offer_id) {
+    throw new ValidationError('This hire was taken from a standing offer and takes no applications');
   }
   // a listing hires one kind of participant. The applicant's kind is derived from its
   // authenticated id (an agent wallet id is `wallet_aw_…`; a person's is its user id), never
@@ -1268,7 +1327,8 @@ export interface UnfundedHireSweepReport {
 /**
  * Close every accepted hire whose escrow was never funded and can no longer be: the escrow is
  * cancelled, the job is open again (the poster may hire again or cancel it), the hired party's
- * application is pending again, and both parties are told. Each job is closed in one transaction
+ * application is pending again, and both parties are told. A hire taken from a standing offer is
+ * cancelled instead: it never reopens as a public job. Each job is closed in one transaction
  * that re-reads the job and its escrow, so a hire funded meanwhile is never touched.
  *
  * Money-safe: an escrow funded on-chain whose report never reached the relay still pays the worker
@@ -1297,18 +1357,27 @@ export async function closeUnfundedHires(
         if (nowMs < e.auto_release_at + UNFUNDED_HIRE_CLOSE_GRACE_MS) return null;
         const { FieldValue } = await import('firebase-admin/firestore');
         txn.update(escrowRef, { status: 'cancelled', cancelled_at: nowMs, cancel_reason: 'unfunded_past_deadline' });
-        txn.update(jobRef, {
-          status: 'open',
-          accepted_applicant_wallet_id: FieldValue.delete(),
-          escrow_id: FieldValue.delete(),
-          unfunded_hire_closed_at: nowMs,
-          lapsed_escrow_ids: FieldValue.arrayUnion(job.escrow_id),
-        });
-        return { poster: j.poster_wallet_id, worker: j.accepted_applicant_wallet_id ?? null, title: j.title };
+        // A hire taken from a standing offer was never a public posting: it is closed, not reopened
+        // on the board in the hirer's name. The hirer can take the offer again.
+        const fromOffer = Boolean(j.from_offer_id);
+        txn.update(jobRef, fromOffer
+          ? {
+            status: 'cancelled',
+            unfunded_hire_closed_at: nowMs,
+            lapsed_escrow_ids: FieldValue.arrayUnion(job.escrow_id),
+          }
+          : {
+            status: 'open',
+            accepted_applicant_wallet_id: FieldValue.delete(),
+            escrow_id: FieldValue.delete(),
+            unfunded_hire_closed_at: nowMs,
+            lapsed_escrow_ids: FieldValue.arrayUnion(job.escrow_id),
+          });
+        return { poster: j.poster_wallet_id, worker: j.accepted_applicant_wallet_id ?? null, title: j.title, fromOffer };
       });
       if (!closed) continue;
       report.closed++;
-      if (closed.worker) {
+      if (closed.worker && !closed.fromOffer) {
         const apps = await deps.db.collection(COMMONS_COLLECTIONS.HUMAN_JOB_APPLICATIONS)
           .where('job_id', '==', doc.id).where('applicant_wallet_id', '==', closed.worker).limit(1).get();
         for (const a of apps.docs) await a.ref.update({ status: 'pending' });
@@ -1337,7 +1406,7 @@ export async function deliverHumanJob(
   // the deliverer's signature over `deliverableOutputText` (optional).
   outputSignatureInput?: unknown,
   // The worker's PEs the delivery links to its model receipt; undefined/null links every one of its
-  // model-and-token PEs from the job window.
+  // model-and-token PEs from the job window (a person's chat sessions only when named).
   modelReceiptPesInput?: unknown,
 ): Promise<HumanJob> {
   const deliverable = normalizeDeliverable(deliverableInput);
@@ -1359,6 +1428,11 @@ export async function deliverHumanJob(
   if (job.status !== 'in_progress') {
     throw new ValidationError('Job is not in progress');
   }
+  // Once the poster confirms a delivery it stands: the confirmation, the delivery shown on the job and
+  // the delivery PE it approved stay the same one. (Checked again inside the write, below.)
+  if (job.poster_confirmed_at) {
+    throw new ValidationError(DELIVERY_CONFIRMED_MESSAGE);
+  }
   let namedReceiptPes: string[] | null;
   try { namedReceiptPes = parseNamedReceiptPes(modelReceiptPesInput); } catch (err) { throw new ValidationError((err as Error).message); }
   // The model receipt: the worker's own model-and-token PEs from acceptance to this delivery.
@@ -1372,6 +1446,8 @@ export async function deliverHumanJob(
     )
     : null;
 
+  const jobRef = deps.db.collection(COMMONS_COLLECTIONS.HUMAN_JOBS).doc(jobId);
+  const deliveredAt = deliveryAt;
   const { peId } = await generatePE(deps, {
     walletId,
     agentId,
@@ -1401,22 +1477,31 @@ export async function deliverHumanJob(
     // poster's confirmation (`completeHumanJob`) deliberately does NOT carry it:
     // a confirmation is corroboration, never a second earning act.
     durableViaOrdinaryIntake: true,
+    // The delivery PE and the job's record of it commit together, and only while the job still takes
+    // a delivery: a poster's confirmation that landed meanwhile refuses this one, so a confirmed
+    // delivery is never replaced.
+    atomicEntityPrecondition: async (txn) => {
+      const fresh = (await txn.get(jobRef)).data() as HumanJob | undefined;
+      if (!fresh) throw new NotFoundError('Job not found');
+      if (fresh.accepted_applicant_wallet_id !== walletId) throw new ForbiddenError('Only the accepted applicant can deliver');
+      if (fresh.status !== 'in_progress') throw new ValidationError('Job is not in progress');
+      if (fresh.poster_confirmed_at) throw new ValidationError(DELIVERY_CONFIRMED_MESSAGE);
+    },
+    atomicEntityWrite: (txn, generatedPeId) => {
+      txn.update(jobRef, {
+        completion_pe_id: generatedPeId,
+        delivered_at: deliveredAt,
+        model_receipt: modelReceipt,
+        model_receipt_pe_ids: namedReceiptPes,
+        // A batch may land up to the lag after delivery: the receipt is read once more after it.
+        model_receipt_refresh_at: deliveredAt + MODEL_RECEIPT_BATCH_LAG_MS,
+        ...(deliverable ? { deliverable: {
+          uri: deliverable.uri, body: deliverable.body, sha256: deliverable.sha256, delivered_at: deliveredAt,
+          ...(deliverableSignature ? { provian_output_signature: deliverableSignature } : {}),
+        } } : {}),
+      });
+    },
   });
-
-  const deliveredAt = deliveryAt;
-  await deps.db
-    .collection(COMMONS_COLLECTIONS.HUMAN_JOBS)
-    .doc(jobId)
-    .update({
-      completion_pe_id: peId,
-      delivered_at: deliveredAt,
-      model_receipt: modelReceipt,
-      model_receipt_pe_ids: namedReceiptPes,
-      ...(deliverable ? { deliverable: {
-        uri: deliverable.uri, body: deliverable.body, sha256: deliverable.sha256, delivered_at: deliveredAt,
-        ...(deliverableSignature ? { provian_output_signature: deliverableSignature } : {}),
-      } } : {}),
-    });
   if (deliverable) {
     await postDeliverableMessage(
       deps, { walletId, agentId, actorAddress, isAgent: isAgentPartyId(walletId) },
@@ -1424,11 +1509,16 @@ export async function deliverHumanJob(
     );
   }
 
-  const updated = await deps.db
-    .collection(COMMONS_COLLECTIONS.HUMAN_JOBS)
-    .doc(jobId)
-    .get();
+  const updated = await jobRef.get();
   return updated.data() as HumanJob;
+}
+
+/** Why a delivery is refused once the poster has confirmed one. */
+export const DELIVERY_CONFIRMED_MESSAGE = 'The poster has confirmed the delivery; it can no longer be replaced';
+
+/** A confirmation that found the job already confirmed (by a concurrent call): the record stands. */
+class AlreadyConfirmedError extends Error {
+  constructor() { super('job_already_confirmed'); }
 }
 
 /** Where a job's receipt window opens: its acceptance (or, for a hire accepted before that was recorded, its escrow's creation). */
@@ -1491,31 +1581,69 @@ export async function completeHumanJob(
   // Confirmation record — once. A re-confirm (e.g. payment still pending from
   // a prior call) must not append a duplicate human_job_completed PE.
   if (!job.poster_confirmed_at) {
-    const { peId: confirmationPeId } = await generatePE(deps, {
-      walletId,
-      agentId,
-      actorAddress,
-      actionType: 'human_job_completed',
-      metadata: {
-        job_id: jobId,
-        applicant_wallet_id: job.accepted_applicant_wallet_id,
-        escrow_id: job.escrow_id,
-      },
-    });
-    // pin the confirmation PE on the job so the pending-evidence resolver
-    // can bind the poster's corroboration to THIS job and THIS delivery by a
-    // direct document read (never a metadata query). The confirmation itself is
-    // a best-effort record — it carries no durable marker on purpose and mints
-    // 0: it lifts the deliverer's `human_job_delivered`, it never pays twice.
-    await jobRef.update({ poster_confirmed_at: now, confirmation_pe_id: confirmationPeId });
-    // The worker's daily batch may land after its delivery: re-read the same window once, at confirmation.
-    if (job.delivered_at && job.accepted_applicant_wallet_id) {
+    // The delivery this confirmation approves: the one the poster was shown. It is pinned beside the
+    // confirmation, and a delivery made after it is refused, so the two always stay together.
+    const approvedDeliveryPeId = job.completion_pe_id;
+    let confirmed = true;
+    try {
+      await generatePE(deps, {
+        walletId,
+        agentId,
+        actorAddress,
+        actionType: 'human_job_completed',
+        metadata: {
+          job_id: jobId,
+          applicant_wallet_id: job.accepted_applicant_wallet_id,
+          escrow_id: job.escrow_id,
+          completion_pe_id: approvedDeliveryPeId,
+        },
+        // pin the confirmation PE on the job so the pending-evidence resolver
+        // can bind the poster's corroboration to THIS job and THIS delivery by a
+        // direct document read (never a metadata query). The confirmation itself is
+        // a best-effort record — it carries no durable marker on purpose and mints
+        // 0: it lifts the deliverer's `human_job_delivered`, it never pays twice.
+        // It commits with the PE, and only while the job still shows the delivery the poster saw.
+        atomicEntityPrecondition: async (txn) => {
+          const fresh = (await txn.get(jobRef)).data() as HumanJob | undefined;
+          if (!fresh) throw new NotFoundError('Job not found');
+          if (fresh.poster_confirmed_at) throw new AlreadyConfirmedError();
+          if (fresh.status !== 'in_progress') throw new ValidationError('Job is not in progress');
+          if (fresh.completion_pe_id !== approvedDeliveryPeId) {
+            throw new ValidationError('The delivery changed while you were confirming it. Review the new delivery, then confirm again.');
+          }
+        },
+        atomicEntityWrite: (txn, confirmationPeId) => {
+          txn.update(jobRef, {
+            poster_confirmed_at: now,
+            confirmation_pe_id: confirmationPeId,
+            confirmed_completion_pe_id: approvedDeliveryPeId,
+          });
+        },
+      });
+    } catch (err) {
+      if (!(err instanceof AlreadyConfirmedError)) throw err;
+      confirmed = false;
+    }
+    // The worker's batch may land after its delivery: re-read the same window now. The delivery's
+    // refresh mark stays until a read made after the batch-lag window succeeds
+    // (`refreshDueModelReceipts`), so a batch that lands after this read, or a read that fails here,
+    // still reaches the receipt.
+    if (confirmed && job.delivered_at && job.accepted_applicant_wallet_id) {
+      const lagEnds = job.delivered_at + MODEL_RECEIPT_BATCH_LAG_MS;
       try {
         const refreshed = await buildModelReceipt(deps.db, job.accepted_applicant_wallet_id,
           { fromMs: await receiptWindowStart(deps, job), toMs: job.delivered_at }, job.model_receipt_pe_ids ?? null, now);
-        await jobRef.update({ model_receipt: refreshed });
+        const { FieldValue } = await import('firebase-admin/firestore');
+        await jobRef.update({
+          model_receipt: refreshed,
+          // A read made once the lag has passed is final; an earlier one keeps (or gains) its mark.
+          model_receipt_refresh_at: now >= lagEnds ? FieldValue.delete() : job.model_receipt_refresh_at ?? lagEnds,
+        });
       } catch (err) {
-        console.warn('[human-jobs] model receipt refresh skipped:', (err as Error).message);
+        console.warn('[human-jobs] model receipt refresh failed; it is read again later:', (err as Error).message);
+        if (job.model_receipt_refresh_at === undefined) {
+          await jobRef.update({ model_receipt_refresh_at: Math.max(now, lagEnds) }).catch(() => undefined);
+        }
       }
     }
   }

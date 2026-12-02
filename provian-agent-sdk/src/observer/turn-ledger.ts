@@ -24,6 +24,8 @@ export interface TurnRecord {
   files: string[];
   /** Device-keyed MACs of the turn's working directory and each of its ancestors. */
   dirs: string[];
+  /** The program that hosted the session, as its store names it (`claude-desktop`, `cli`, `codex-desktop`, …); kept on this machine only. */
+  host?: string | null;
 }
 interface LedgerState {
   claims: Record<string, number>;

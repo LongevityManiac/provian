@@ -500,6 +500,12 @@ export async function handleGitLabWebhook(
   const corroborationTargets = (await findPEsByCommitSha(deps.db, synthesized.commitSha, PROVIDER))
     .filter((match) => !!match.hash && match.userId === targetAgentId);
 
+  // The delivery names who wrote the commit, but only the provider's own record
+  // decides it: confirmation also checks that the provider attributes the
+  // commit (or the merge) to this same actor.
+  const receivedAtMs = Date.now();
+  const mergeNumber = forgeConfirmation.isForgeMergeActionType(synthesized.actionType)
+    && typeof synthesized.metadata.mr_iid === 'number' ? synthesized.metadata.mr_iid as number : null;
   // (8c) Provider confirmation: does GitLab have this commit in this project?
   // The project id and proven path are the registration's, checked above.
   // Asked only when something depends on the answer (a PE to record, or a PE
@@ -507,7 +513,19 @@ export async function handleGitLabWebhook(
   const confirmation = attribution !== null || corroborationTargets.length > 0
     ? await forgeConfirmation.confirmForgeCommits(
       { provider: PROVIDER, installationId: project.id, projectPath: deliveredPath as string },
-      { required: [synthesized.commitSha], optional: synthesized.parentSha ? [synthesized.parentSha] : [] },
+      {
+        required: [synthesized.commitSha],
+        optional: synthesized.parentSha ? [synthesized.parentSha] : [],
+        author: forgeConfirmation.attributedAuthorshipCheck(deps.db, {
+          provider: PROVIDER,
+          forgeAccountId: installForgeAccountScope(install) as string,
+          sourceOwnerWalletId: install.user_id,
+          expectedActorId: targetAgentId,
+          subject: mergeNumber !== null
+            ? { kind: 'merge', number: mergeNumber }
+            : { kind: 'push', receivedAtMs: receivedAtMs },
+        }),
+      },
       forgeConfirmation.installReadToken(install),
     )
     : null;
@@ -584,6 +602,7 @@ export async function handleGitLabWebhook(
         corroboration_state: 'pending',
         sweep_state: peId ? null : 'corroboration_only_pending',
         corroboration_check_due_at_ms: peId ? null : recordedAtMs,
+        ...(mergeNumber !== null ? { merge_number: mergeNumber } : {}),
       });
     } catch (err) {
       // Fail closed: without its record the held PE is never confirmed, so it never mints.

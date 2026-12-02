@@ -8,13 +8,19 @@
  * feed says nothing: a person's own posts, fully loaded, are not marked failed because the public
  * list beside them did not load.
  *
- * Open requests (wants) are read a page at a time: the first page on every load, the next when the
- * person scrolls near the end of the list. Opening the board therefore makes the same reads however
- * many open requests exist, every one stays reachable by scrolling, and a long list is never a failed
- * read. A further page that fails to load says so at the end of the list, with a retry.
+ * Open jobs, open requests (wants) and standing offers — the public lists and the viewer's own wants
+ * and offers — are read a page at a time: the first page on every load, the next when the person
+ * scrolls near the end of the list. Opening the board therefore makes the same reads however many
+ * open items exist, every one stays reachable by scrolling, and a long list is never a failed read.
+ * A further page that fails to load says so at the end of the list, with a retry.
  */
 import type { FeaturedSlot, HumanJob, MarketOffer, WantView } from './CommonsService';
-import { appendWants, readWantPage, type WantPage, type WantPageRead, type WorkFilter, type WorkTab } from './workBoard';
+import { formatUsdcAmount } from './humanJobFormat';
+import { appendWants, readWantPage, wantCeilingPvt, type WantPage, type WantPageRead, type WorkFilter, type WorkTab } from './workBoard';
+
+/** Open jobs, and standing offers, read per page. */
+export const JOB_PAGE_SIZE = 50;
+export const OFFER_PAGE_SIZE = 50;
 
 /** The viewer's own jobs: the ones they posted and the ones they were hired for. */
 export interface MyJobs {
@@ -22,33 +28,58 @@ export interface MyJobs {
   assigned: HumanJob[];
 }
 
+/** One page of a list and where the next one starts (null at the end). */
+export interface ItemPage<T> {
+  items: T[];
+  next: string | null;
+}
+
+/** One page of open jobs, with the featured slots (read with the first page). */
+export interface JobPage {
+  jobs: HumanJob[];
+  featured: FeaturedSlot[];
+  next: string | null;
+}
+
 /** The board's readers. The screen supplies the relay calls; tests supply their own. */
 export interface BoardReaders {
-  jobs: () => Promise<{ jobs: HumanJob[]; featured: FeaturedSlot[] }>;
+  /** One page of open jobs, starting at `cursor` (none for the first). */
+  jobPage: (cursor: string | null) => Promise<{ jobs: HumanJob[]; featured: FeaturedSlot[]; next_cursor?: string | null }>;
   wantPage: WantPageRead;
   /** The featured slots, and the open want behind each (so the boosted ones show without paging). */
   featuredWants: () => Promise<{ featured: FeaturedSlot[]; wants?: WantView[] }>;
   myJobs: () => Promise<MyJobs>;
   /** One page of the viewer's own wants (the relay's caller-scoped read). */
   myWantPage: WantPageRead;
-  offers: () => Promise<{ offers: MarketOffer[] }>;
-  myOffers: (walletId: string) => Promise<{ offers: MarketOffer[] }>;
+  /** One page of open offers, starting at `cursor`. */
+  offerPage: (cursor: string | null) => Promise<{ offers: MarketOffer[]; next_cursor?: string | null }>;
+  /** One page of the viewer's own offers, starting at `cursor`. */
+  myOfferPage: (walletId: string, cursor: string | null) => Promise<{ offers: MarketOffer[]; next_cursor?: string | null }>;
 }
 
 /** One load's answers. Null is a read that failed, or one that was not made (no wallet). */
 export interface BoardLoad {
-  jobs: { jobs: HumanJob[]; featured: FeaturedSlot[] } | null;
+  /** The first page of open jobs. */
+  jobs: JobPage | null;
   /** The first page of open wants. */
   wants: WantPage | null;
   featuredWants: { featured: FeaturedSlot[]; wants: WantView[] } | null;
   myJobs: MyJobs | null;
   /** The first page of the viewer's own open wants. */
   myWants: WantPage | null;
-  offers: MarketOffer[] | null;
-  myOffers: MarketOffer[] | null;
+  /** The first page of open offers. */
+  offers: ItemPage<MarketOffer> | null;
+  /** The first page of the viewer's own offers. */
+  myOffers: ItemPage<MarketOffer> | null;
 }
 
-/** Which reads failed on the latest load, and whether the latest read of a further page failed. */
+/** A list the board reads a page at a time. */
+export type PagedList = 'jobs' | 'wants' | 'myWants' | 'offers' | 'myOffers';
+/** The want lists among them. */
+export type PagedWants = 'wants' | 'myWants';
+export const PAGED_LISTS: readonly PagedList[] = ['jobs', 'wants', 'myWants', 'offers', 'myOffers'];
+
+/** Which reads failed on the latest load, and whether the latest read of a further page of each list failed. */
 export interface BoardFailures {
   jobs: boolean;
   wants: boolean;
@@ -56,24 +87,29 @@ export interface BoardFailures {
   myWants: boolean;
   offers: boolean;
   myOffers: boolean;
+  moreJobs: boolean;
   moreWants: boolean;
   moreMyWants: boolean;
+  moreOffers: boolean;
+  moreMyOffers: boolean;
 }
 
-/** A want list the board reads a page at a time. */
-export type PagedWants = 'wants' | 'myWants';
+/** The flag that says a further page of `list` failed. */
+const MORE_FLAG: Record<PagedList, keyof BoardFailures> = {
+  jobs: 'moreJobs', wants: 'moreWants', myWants: 'moreMyWants', offers: 'moreOffers', myOffers: 'moreMyOffers',
+};
+
+/** The lists whose items are the viewer's own (a page read for another wallet is never kept). */
+const OWN_LISTS: ReadonlySet<PagedList> = new Set(['myWants', 'myOffers']);
 
 export interface BoardState {
   /** Whose own posts `myJobs`, `myWants` and `myOffers` are. */
   owner: string | null;
-  /** Null until the first load settles. */
+  /** The open jobs read so far, page by page. Null until the first load settles. */
   jobs: HumanJob[] | null;
   /** The open wants read so far, page by page. */
   wants: WantView[] | null;
-  /** Where the next page of open wants starts; null when there is none. */
-  wantsNext: string | null;
-  /** How many pages of open wants have been read. */
-  wantPages: number;
+  /** The open offers read so far, page by page. */
   offers: MarketOffer[] | null;
   featuredJobs: FeaturedSlot[];
   featuredWants: FeaturedSlot[];
@@ -81,38 +117,63 @@ export interface BoardState {
   featuredWantViews: WantView[];
   myJobs: MyJobs;
   myWants: WantView[];
-  myWantsNext: string | null;
-  myWantPages: number;
   myOffers: MarketOffer[];
+  /** Where the next page of each paged list starts; null when there is none. */
+  next: Record<PagedList, string | null>;
+  /** How many pages of each paged list have been read. */
+  pages: Record<PagedList, number>;
   failed: BoardFailures;
 }
 
 export const NO_FAILURES: BoardFailures = {
-  jobs: false, wants: false, myJobs: false, myWants: false, offers: false, myOffers: false, moreWants: false, moreMyWants: false,
+  jobs: false, wants: false, myJobs: false, myWants: false, offers: false, myOffers: false,
+  moreJobs: false, moreWants: false, moreMyWants: false, moreOffers: false, moreMyOffers: false,
 };
+
+const NO_CURSORS: Record<PagedList, string | null> = { jobs: null, wants: null, myWants: null, offers: null, myOffers: null };
+const NO_PAGES: Record<PagedList, number> = { jobs: 0, wants: 0, myWants: 0, offers: 0, myOffers: 0 };
 
 export const EMPTY_BOARD: BoardState = {
   owner: null,
   jobs: null,
   wants: null,
-  wantsNext: null,
-  wantPages: 0,
   offers: null,
   featuredJobs: [],
   featuredWants: [],
   featuredWantViews: [],
   myJobs: { posted: [], assigned: [] },
   myWants: [],
-  myWantsNext: null,
-  myWantPages: 0,
   myOffers: [],
+  next: NO_CURSORS,
+  pages: NO_PAGES,
   failed: NO_FAILURES,
 };
+
+/** A cursor that does not move fails the read: a list that cannot go on is said so, never shown as finished. */
+function nextOf(cursor: string | null, next: string | null | undefined): string | null {
+  const n = next ?? null;
+  if (n !== null && n === cursor) throw new Error('board_cursor_repeated');
+  return n;
+}
+
+/** One page of open jobs, starting at `cursor`. */
+export async function readJobPage(readers: Pick<BoardReaders, 'jobPage'>, cursor: string | null = null): Promise<JobPage> {
+  const r = await readers.jobPage(cursor);
+  return { jobs: r.jobs.filter((job) => job.status === 'open'), featured: r.featured, next: nextOf(cursor, r.next_cursor) };
+}
+
+/** One page of offers (the public list, or the viewer's own), starting at `cursor`. */
+export async function readOfferPage(
+  read: (cursor: string | null) => Promise<{ offers: MarketOffer[]; next_cursor?: string | null }>, cursor: string | null = null,
+): Promise<ItemPage<MarketOffer>> {
+  const r = await read(cursor);
+  return { items: r.offers, next: nextOf(cursor, r.next_cursor) };
+}
 
 /**
  * Make the board's reads: the first page of each paged list and the whole of the rest. Each settles
  * on its own: one that fails answers null and the rest still land. The viewer's own reads are made
- * only with a wallet. The number of reads is the same however many open requests exist.
+ * only with a wallet. The number of reads is the same however many open items exist.
  */
 export async function readBoard(
   readers: BoardReaders, myId: string | null, onError: (read: keyof BoardFailures, err: unknown) => void = () => undefined,
@@ -122,14 +183,14 @@ export async function readBoard(
     return null;
   };
   const [jobs, wants, wantSlots, myJobs, myWants, offers, myOffers] = await Promise.all([
-    readers.jobs().catch(failed('jobs')),
+    readJobPage(readers).catch(failed('jobs')),
     readWantPage(readers.wantPage).catch(failed('wants')),
     // The featured order is decoration on the want list: without it the wants show unranked.
     readers.featuredWants().catch(() => null),
     myId ? readers.myJobs().catch(failed('myJobs')) : Promise.resolve(null),
     myId ? readWantPage(readers.myWantPage).catch(failed('myWants')) : Promise.resolve(null),
-    readers.offers().catch(failed('offers')),
-    myId ? readers.myOffers(myId).catch(failed('myOffers')) : Promise.resolve(null),
+    readOfferPage(readers.offerPage).catch(failed('offers')),
+    myId ? readOfferPage((cursor) => readers.myOfferPage(myId, cursor)).catch(failed('myOffers')) : Promise.resolve(null),
   ]);
   return {
     jobs,
@@ -137,75 +198,108 @@ export async function readBoard(
     featuredWants: wantSlots ? { featured: wantSlots.featured, wants: (wantSlots.wants ?? []).filter((w) => w.status === 'open') } : null,
     myJobs: myJobs ? { posted: myJobs.posted, assigned: myJobs.assigned } : null,
     myWants,
-    offers: offers ? offers.offers : null,
-    myOffers: myOffers ? myOffers.offers : null,
+    offers,
+    myOffers,
   };
 }
 
 /**
  * The board after a load. `myId` is the wallet the load was made for. A load that read a list's first
- * page starts that list over from it: pages read further down earlier are dropped, so a request that
+ * page starts that list over from it: pages read further down earlier are dropped, so an item that
  * closed since is never shown as open, and scrolling reads them again.
  */
 export function applyBoardLoad(prev: BoardState, load: BoardLoad, myId: string | null): BoardState {
   // Another wallet's own posts are never carried over as this wallet's.
   const sameOwner = prev.owner === myId;
   const keptMyJobs = sameOwner ? prev.myJobs : EMPTY_BOARD.myJobs;
-  const keptMyOffers = sameOwner ? prev.myOffers : EMPTY_BOARD.myOffers;
-  const kept = sameOwner
-    ? { list: prev.myWants, next: prev.myWantsNext, pages: prev.myWantPages }
-    : { list: EMPTY_BOARD.myWants, next: null, pages: 0 };
-  const wants = load.wants
-    ? { list: load.wants.wants, next: load.wants.next, pages: 1 }
-    : { list: prev.wants ?? [], next: prev.wantsNext, pages: prev.wantPages };
-  const mine = myId === null
-    ? { list: EMPTY_BOARD.myWants, next: null, pages: 0 }
-    : load.myWants
-      ? { list: load.myWants.wants, next: load.myWants.next, pages: 1 }
-      : kept;
+  type Paged<T> = { list: T[]; next: string | null; pages: number };
+  const fresh = <T>(page: { items: T[]; next: string | null }): Paged<T> => ({ list: page.items, next: page.next, pages: 1 });
+  const keep = <T>(list: T[] | null, key: PagedList): Paged<T> => ({ list: list ?? [], next: prev.next[key], pages: prev.pages[key] });
+  const none = <T>(): Paged<T> => ({ list: [], next: null, pages: 0 });
+  const own = <T>(page: { items: T[]; next: string | null } | null, list: T[], key: PagedList): Paged<T> => (myId === null
+    ? none<T>()
+    : page ? fresh(page) : sameOwner ? keep(list, key) : none<T>());
+
+  const jobs = load.jobs ? fresh({ items: load.jobs.jobs, next: load.jobs.next }) : keep(prev.jobs, 'jobs');
+  const wants = load.wants ? fresh({ items: load.wants.wants, next: load.wants.next }) : keep(prev.wants, 'wants');
+  const offers = load.offers ? fresh(load.offers) : keep(prev.offers, 'offers');
+  const myWants = own(load.myWants ? { items: load.myWants.wants, next: load.myWants.next } : null, prev.myWants, 'myWants');
+  const myOffers = own(load.myOffers, prev.myOffers, 'myOffers');
   return {
     owner: myId,
-    jobs: load.jobs ? load.jobs.jobs : prev.jobs ?? [],
+    jobs: jobs.list,
     featuredJobs: load.jobs ? load.jobs.featured : prev.featuredJobs,
     wants: wants.list,
-    wantsNext: wants.next,
-    wantPages: wants.pages,
     featuredWants: load.featuredWants ? load.featuredWants.featured : prev.featuredWants,
     // A featured want shown from an earlier load could have closed since: a failed featured read shows none.
     featuredWantViews: load.featuredWants ? load.featuredWants.wants : [],
-    offers: load.offers ?? prev.offers ?? [],
+    offers: offers.list,
     myJobs: myId === null ? EMPTY_BOARD.myJobs : load.myJobs ?? keptMyJobs,
-    myWants: mine.list,
-    myWantsNext: mine.next,
-    myWantPages: mine.pages,
-    myOffers: myId === null ? EMPTY_BOARD.myOffers : load.myOffers ?? keptMyOffers,
+    myWants: myWants.list,
+    myOffers: myOffers.list,
+    next: { jobs: jobs.next, wants: wants.next, myWants: myWants.next, offers: offers.next, myOffers: myOffers.next },
+    pages: { jobs: jobs.pages, wants: wants.pages, myWants: myWants.pages, offers: offers.pages, myOffers: myOffers.pages },
     failed: {
+      ...NO_FAILURES,
       jobs: load.jobs === null,
       wants: load.wants === null,
       myJobs: myId !== null && load.myJobs === null,
       myWants: myId !== null && load.myWants === null,
       offers: load.offers === null,
       myOffers: myId !== null && load.myOffers === null,
-      moreWants: false,
-      moreMyWants: false,
     },
   };
 }
 
-/** The paged list the person reaches by scrolling the list on screen, or null when it is not paged. */
-export function pagedListFor(tab: WorkTab, filter: WorkFilter): PagedWants | null {
-  if (tab !== 'hiring') return null;
-  return filter === 'mine' ? 'myWants' : 'wants';
+/** The paged lists the person reaches by scrolling the list on screen. */
+export function pagedListsFor(tab: WorkTab, filter: WorkFilter): PagedList[] {
+  if (tab === 'hiring') return filter === 'mine' ? ['myWants'] : ['jobs', 'wants'];
+  return filter === 'mine' ? ['myOffers'] : ['offers'];
 }
 
 /** Where the next page of `list` starts, or null when it has none to read. */
-export function nextCursor(state: BoardState, list: PagedWants): string | null {
-  return list === 'wants' ? state.wantsNext : state.myWantsNext;
+export function nextCursor(state: Pick<BoardState, 'next'>, list: PagedList): string | null {
+  return state.next[list];
 }
 
+/** A page of any paged list, as the board appends it. */
+export type AnyPage = ItemPage<HumanJob> | ItemPage<WantView> | ItemPage<MarketOffer>;
+
 /** Read the next page of `list`, starting at `cursor`. Null when the read failed. */
-export async function readMoreWants(readers: BoardReaders, list: PagedWants, cursor: string): Promise<WantPage | null> {
-  return readWantPage(list === 'wants' ? readers.wantPage : readers.myWantPage, cursor).catch(() => null);
+export async function readMore(readers: BoardReaders, list: PagedList, cursor: string, myId: string | null): Promise<AnyPage | null> {
+  try {
+    switch (list) {
+      case 'jobs': {
+        const page = await readJobPage(readers, cursor);
+        return { items: page.jobs, next: page.next };
+      }
+      case 'wants':
+      case 'myWants': {
+        const page = await readWantPage(list === 'wants' ? readers.wantPage : readers.myWantPage, cursor);
+        return { items: page.wants, next: page.next };
+      }
+      case 'offers':
+        return await readOfferPage(readers.offerPage, cursor);
+      case 'myOffers':
+        if (myId === null) return null;
+        return await readOfferPage((c) => readers.myOfferPage(myId, c), cursor);
+    }
+  } catch {
+    return null;
+  }
+}
+
+/** `more` added after `have`, each item once (by `idOf`), in the order read. */
+function appendById<T>(have: readonly T[], more: readonly T[], idOf: (item: T) => string): T[] {
+  const seen = new Set(have.map(idOf));
+  const out = [...have];
+  for (const item of more) {
+    const id = idOf(item);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push(item);
+  }
+  return out;
 }
 
 /**
@@ -213,35 +307,32 @@ export async function readMoreWants(readers: BoardReaders, list: PagedWants, cur
  * on (a load started the list over meanwhile, or the viewer changed) is dropped. A failed read keeps
  * the list and its cursor, so the same page can be asked for again.
  */
-export function applyMoreWants(
-  prev: BoardState, list: PagedWants, cursor: string, page: WantPage | null, myId: string | null,
-): BoardState {
+export function applyMore(prev: BoardState, list: PagedList, cursor: string, page: AnyPage | null, myId: string | null): BoardState {
   if (nextCursor(prev, list) !== cursor) return prev;
-  if (list === 'myWants' && prev.owner !== myId) return prev;
-  if (page === null) {
-    return { ...prev, failed: { ...prev.failed, [list === 'wants' ? 'moreWants' : 'moreMyWants']: true } };
-  }
-  if (list === 'wants') {
-    return {
-      ...prev,
-      wants: appendWants(prev.wants ?? [], page.wants),
-      wantsNext: page.next,
-      wantPages: prev.wantPages + 1,
-      failed: { ...prev.failed, moreWants: false },
-    };
-  }
-  return {
-    ...prev,
-    myWants: appendWants(prev.myWants, page.wants),
-    myWantsNext: page.next,
-    myWantPages: prev.myWantPages + 1,
-    failed: { ...prev.failed, moreMyWants: false },
+  if (OWN_LISTS.has(list) && prev.owner !== myId) return prev;
+  if (page === null) return { ...prev, failed: { ...prev.failed, [MORE_FLAG[list]]: true } };
+  const moved = {
+    next: { ...prev.next, [list]: page.next },
+    pages: { ...prev.pages, [list]: prev.pages[list] + 1 },
+    failed: { ...prev.failed, [MORE_FLAG[list]]: false },
   };
+  switch (list) {
+    case 'jobs':
+      return { ...prev, ...moved, jobs: appendById(prev.jobs ?? [], page.items as HumanJob[], (j) => j.job_id) };
+    case 'wants':
+      return { ...prev, ...moved, wants: appendWants(prev.wants ?? [], page.items as WantView[]) };
+    case 'myWants':
+      return { ...prev, ...moved, myWants: appendWants(prev.myWants, page.items as WantView[]) };
+    case 'offers':
+      return { ...prev, ...moved, offers: appendById(prev.offers ?? [], page.items as MarketOffer[], (o) => o.offer_id) };
+    case 'myOffers':
+      return { ...prev, ...moved, myOffers: appendById(prev.myOffers, page.items as MarketOffer[], (o) => o.offer_id) };
+  }
 }
 
 /** Whether the latest read of a further page of `list` failed. */
-export function moreFailed(failed: BoardFailures, list: PagedWants): boolean {
-  return list === 'wants' ? failed.moreWants : failed.moreMyWants;
+export function moreFailed(failed: BoardFailures, list: PagedList): boolean {
+  return failed[MORE_FLAG[list]];
 }
 
 /** The open wants the Hiring list shows: the featured ones (wherever they are in the pages) and every page read. */
@@ -271,4 +362,20 @@ export function nearListEnd(
 export function boardFailed(failed: BoardFailures, tab: WorkTab, filter: WorkFilter): boolean {
   if (tab === 'hiring') return filter === 'mine' ? failed.myJobs || failed.myWants : failed.jobs || failed.wants;
   return filter === 'mine' ? failed.myOffers : failed.offers;
+}
+
+/** A want as the relay serves it: a PVT ceiling, a USDC ceiling, both or neither. */
+export type WantMoneyFields = Pick<WantView, 'budget_max_pvt'> & { budget_max_usdc?: number | null };
+
+/**
+ * The copy key and values of a want card's money line: the ceilings the want carries, in the
+ * currencies it names (PVT, USDC, or both). A want that names only USDC never reads as a PVT post.
+ */
+export function wantMoney(want: WantMoneyFields): { key: string; values?: Record<string, string> } {
+  const pvt = wantCeilingPvt(want);
+  const usdc = formatUsdcAmount(want.budget_max_usdc ?? null);
+  if (pvt && usdc) return { key: 'work.openToOffersUpToBoth', values: { pvt, usdc } };
+  if (usdc) return { key: 'work.openToOffersUpToAmount', values: { amount: usdc } };
+  if (pvt) return { key: 'work.openToOffersUpTo', values: { amount: pvt } };
+  return { key: 'work.openToOffers' };
 }

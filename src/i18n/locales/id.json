@@ -5339,7 +5339,9 @@
     "confirmCommonsAction": "Konfirmasi di Commons",
     "commonsPrice": "Mencakup 7 hari posting dan kirim pesan. {{pvt}} PVT itu dimusnahkan, tidak diberikan kepada siapa pun.",
     "commonsPriceIfNeeded": "Gratis jika Anda sudah punya percakapan atau pekerjaan dengan orang ini. Jika belum, {{pvt}} PVT mencakup 7 hari saling kirim pesan, dan PVT itu dimusnahkan, tidak diberikan kepada siapa pun.",
-    "priceChanged": "Jumlahnya berubah. Tutup jendela ini dan periksa jumlah baru."
+    "priceChanged": "Jumlahnya berubah. Tutup jendela ini dan periksa jumlah baru.",
+    "priceUnavailable": "Tidak dapat membaca harga saat ini dari Provian. Tidak ada yang ditagih. Coba lagi sebentar lagi.",
+    "presentPriceChanged": "Harganya sekarang {{fee}} PVT. Tidak ada yang ditagih. Periksa jumlah baru lalu ketuk lagi."
   },
   "webApp": {
     "unlock": {
@@ -5516,6 +5518,8 @@
     "payLabel": "Berapa yang akan Anda bayar?",
     "openToOffers": "Terbuka untuk tawaran",
     "openToOffersUpTo": "Terbuka untuk tawaran · hingga {{amount}} PVT",
+    "openToOffersUpToAmount": "Terbuka untuk tawaran · hingga {{amount}}",
+    "openToOffersUpToBoth": "Terbuka untuk tawaran · hingga {{pvt}} PVT atau {{usdc}}",
     "skillLabel": "Apa yang bisa Anda kerjakan?",
     "skillPlaceholder": "Saya memeriksa kode untuk mencari celah keamanan",
     "chargeLabel": "Berapa tarif Anda?",
@@ -5533,6 +5537,7 @@
     "errAmountPvtWhole": "Masukkan bilangan bulat PVT di atas nol, atau aktifkan Terbuka untuk tawaran.",
     "errAmountPvt": "Masukkan jumlah PVT di atas nol.",
     "errAmountUsd": "Masukkan jumlah dolar di atas nol, maksimal ${{max}}.",
+    "errChooseCurrency": "Pilih PVT atau USDC untuk jumlahnya.",
     "message": "Kirim pesan",
     "hire": "Rekrut",
     "boostFrom": "Sorot · mulai {{pvt}} PVT",

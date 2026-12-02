@@ -10,6 +10,7 @@
 import express, { type Request, type Response, type RequestHandler } from 'express';
 import type { Firestore } from 'firebase-admin/firestore';
 import type { RedisCache } from '../cache';
+import { rateLimitIpKey } from '../rate-limit-bucket';
 import {
     PasskeyBackupError,
     deletePasskeyBackups,
@@ -39,7 +40,8 @@ export function createPasskeyBackupRouter(deps: PasskeyBackupRouterDeps): expres
     const { db, cache, authenticate } = deps;
     const router = express.Router();
 
-    const clientIp = (req: Request): string => req.ip || req.socket.remoteAddress || 'unknown';
+    // An IPv6 client by its /64, as the main limiter keys it.
+    const clientIp = (req: Request): string => rateLimitIpKey(req.ip || req.socket.remoteAddress || 'unknown');
 
     router.put('/', authenticate, async (req: Request, res: Response) => {
         try {

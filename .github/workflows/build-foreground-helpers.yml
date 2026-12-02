@@ -230,6 +230,14 @@ jobs:
           grep -q 'package/bin/helpers/win32/ProvianForegroundHelper.exe' contents.txt \
             || { echo "::error::Windows helper missing from tarball"; exit 1; }
           echo "Both helper binaries present in the tarball."
+          # The dependency lock ships with the package, so an install gets exactly the locked tree.
+          grep -qx 'package/npm-shrinkwrap.json' contents.txt \
+            || { echo "::error::npm-shrinkwrap.json missing from tarball"; exit 1; }
+          tar -xzOf "$TARBALL" package/npm-shrinkwrap.json | cmp -s - release/npm-shrinkwrap.json \
+            || { echo "::error::the tarball's npm-shrinkwrap.json is not release/npm-shrinkwrap.json"; exit 1; }
+          test ! -e npm-shrinkwrap.json \
+            || { echo "::error::the staged npm-shrinkwrap.json was not removed after the pack"; exit 1; }
+          echo "The locked dependency tree is in the tarball."
 
       - name: Record tarball sha256 (F44 — publish job verifies against this)
         id: tarball_sha

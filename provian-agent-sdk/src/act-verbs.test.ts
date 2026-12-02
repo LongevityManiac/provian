@@ -481,7 +481,7 @@ describe('Commons verbs drive the relay write that performs the act', () => {
     expect(h.calls[0]).toMatchObject({ path: '/v1/wants', method: 'POST', body: { outcome: 'o', capabilities: ['a', 'b'], budget_max_pvt: '2000000000000000000' } });
   });
 
-  it('want takes a USDC budget ceiling (--budget-max-usdc), equal to the PVT one', async () => {
+  it('want takes a USDC budget ceiling (--budget-max-usdc), on the same terms as the PVT one', async () => {
     const h = harness();
     await h.run('want', '--outcome', 'o', '--capabilities', 'a', '--budget-max-usdc', '40');
     expect(h.calls[0]).toMatchObject({ path: '/v1/wants', method: 'POST', body: { outcome: 'o', capabilities: ['a'], budget_max_usdc: 40 } });

@@ -5,6 +5,9 @@
  *
  * A message the viewer already wrote that is waiting to be delivered shows on the card in place of
  * the button, so one post never collects two unsent messages.
+ *
+ * The money line shows the ceilings the want carries in the currencies it names: PVT, USDC, or both.
+ * A want that names only USDC never reads as a PVT post.
  */
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -12,7 +15,7 @@ import { useTranslation } from 'react-i18next';
 import { COLORS, SPACING, BORDER_RADIUS } from '../../constants/theme';
 import type { WantView } from '../../core/commons/CommonsService';
 import { draftIsUncertain, type PendingThreadDraft } from '../../core/commons/pendingThreadDrafts';
-import { wantCeilingPvt } from '../../core/commons/workBoard';
+import { wantMoney } from '../../core/commons/workBoardState';
 import WorkCard, { CardAction } from './WorkCard';
 
 interface Props {
@@ -29,14 +32,14 @@ interface Props {
 
 export default function WantCard({ want, boostedRank, own, busy, draft, onMessage, onBoost, boostFloorPvt }: Props) {
   const { t } = useTranslation();
-  const ceiling = wantCeilingPvt(want);
+  const money = wantMoney(want);
   const stuck = draft ? (!!draft.failedAt || draftIsUncertain(draft)) : false;
   return (
     <WorkCard
       title={want.outcome}
       posterWalletId={want.poster_wallet_id}
       posterKind={want.poster_type ?? null}
-      money={ceiling ? t('work.openToOffersUpTo', { amount: ceiling }) : t('work.openToOffers')}
+      money={t(money.key, money.values)}
       boostedRank={boostedRank}
     >
       {own ? (

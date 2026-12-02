@@ -1159,7 +1159,7 @@ export function buildOpenAPISpec(): Record<string, unknown> {
                 schema: {
                   type: 'object',
                   required: ['capabilities', 'description', 'availability'],
-                  description: 'Quote an hourly rate in USDC (hourly_rate_usdc), in PVT (hourly_rate_pvt), or both. The two stand equal; neither is a default.',
+                  description: 'Quote an hourly rate in USDC (hourly_rate_usdc), in PVT (hourly_rate_pvt), or both, accepted on the same terms, with no value equivalence; neither is a default.',
                   properties: {
                     capabilities: { type: 'array', items: { type: 'string' }, maxItems: 20 },
                     description: { type: 'string', maxLength: 1000 },

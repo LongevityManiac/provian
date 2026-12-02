@@ -12,6 +12,7 @@ import { Router, Request, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import type { Firestore } from 'firebase-admin/firestore';
 import { send } from '../email';
+import { rateLimitIpKey } from '../rate-limit-bucket';
 
 interface NotifyRouterDeps {
   db: Firestore;
@@ -72,7 +73,7 @@ export function createNotifyRouter(deps: NotifyRouterDeps): Router {
       // its own limiter key (2026-10-17).
       const ip = req.ip || 'unknown';
 
-      const ipRate = await cache.checkRateLimit(`notify:ip:${ip}`, 20, 3600);
+      const ipRate = await cache.checkRateLimit(`notify:ip:${rateLimitIpKey(ip)}`, 20, 3600);
       if (!ipRate.allowed) {
         res.status(429).json({ error: 'Too many requests. Please try again later.' });
         return;

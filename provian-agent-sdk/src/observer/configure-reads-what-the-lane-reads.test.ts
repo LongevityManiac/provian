@@ -22,6 +22,7 @@ import { sqliteAvailability } from './plugins/transcript/record-store';
 import { TranscriptPlugin } from './plugins/transcript/TranscriptPlugin';
 import { ProgramWitnessRegistry } from './program-witness';
 import type { ProvianObserver } from './ProvianObserver';
+import { liveAt } from './described-lane.test-support';
 
 const stamp = 1792800000000;
 const homes: string[] = [];
@@ -44,7 +45,7 @@ function home(): { h: string; root: string; registryFile: string } {
 }
 const program = (session: SessionDescription) => ({ program: 'demo', processNames: ['demo'], lane: 'transcript' as const, session: { ...session, atomicResponses: false } });
 async function lane(h: string, registryFile: string, now: number): Promise<TranscriptPlugin> {
-    const p = new TranscriptPlugin({ home: h, registry: new ProgramWitnessRegistry(registryFile), now: () => now });
+    const p = new TranscriptPlugin({ home: h, registry: new ProgramWitnessRegistry(registryFile), now: () => now, ...liveAt(now, 'demo') });
     await p.init(observer);
     await p.start();
     return p;

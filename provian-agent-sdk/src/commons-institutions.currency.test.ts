@@ -1,5 +1,6 @@
 /**
- * Commons payments: USDC and PVT are equal, and the amount field decides the currency.
+ * Commons payments: USDC and PVT are accepted on the same terms (no value equivalence), and the amount
+ * field decides the currency.
  * Mirrors the relay's rule (provian-backend core/agent-bank/payment-currency.ts).
  *
  * RED control: `oldEscrowDefault` is the pre-change SDK/relay behaviour (currency

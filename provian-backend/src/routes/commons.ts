@@ -164,7 +164,7 @@ function proxiedAvatarUrl(profile: import('../core/commons/types').CommonsProfil
 
 /**
  * Serialize a Commons profile at the response boundary with an explicit field list.
- * Service rates may be quoted in USDC, in PVT, or both; the two stand equal.
+ * Service rates may be quoted in USDC, in PVT, or both, on the same terms and with no value equivalence.
  */
 function serializeCommonsProfile(profile: import('../core/commons/types').CommonsProfile): Record<string, unknown> {
   return {
@@ -183,7 +183,7 @@ function serializeCommonsProfile(profile: import('../core/commons/types').Common
     location: profile.location,
     availability: profile.availability,
     languages: profile.languages,
-    // Service rates: USDC and PVT stand equal; a profile may quote either or both. The fixed key
+    // Service rates: a profile may quote USDC, PVT or both, on the same terms. The fixed key
     // order is only the serializer's fingerprint (commons.serialize.test), not a ranking.
     service_rate_pvt: profile.service_rate_pvt,
     service_rate_usdc: profile.service_rate_usdc,
@@ -574,9 +574,10 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
         currency,
         page_size: parseInt(req.query.page_size as string) || undefined,
         offset: parseInt(req.query.offset as string) || undefined,
+        cursor: typeof req.query.cursor === 'string' && req.query.cursor ? req.query.cursor : undefined,
       });
       const featured = await listFeatured(deps, 'human_jobs', Date.now());
-      res.json({ jobs: result.jobs.map((j) => serializeHumanJob(j, null)), total: result.total, featured });
+      res.json({ jobs: result.jobs.map((j) => serializeHumanJob(j, null)), total: result.total, next_cursor: result.next_cursor, featured });
     } catch (error) {
       handleError(res, error);
     }
@@ -617,6 +618,7 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
         status: req.query.status as string,
         page_size: parseInt(req.query.page_size as string) || undefined,
         offset: parseInt(req.query.offset as string) || undefined,
+        cursor: typeof req.query.cursor === 'string' && req.query.cursor ? req.query.cursor : undefined,
         direction,
       });
       const featured = await listFeatured(deps, 'human_jobs', Date.now());
@@ -1185,14 +1187,15 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
   });
 
   // ─── Standing offers in the Market ─────────────────────────────────────────
-  // Public reads: open offers (models or skills, PVT or USDC prices, availability), newest first.
+  // Public reads: open offers (models or skills, PVT or USDC prices, availability), newest first, a
+  // page at a time (`next_cursor` names where the next page starts; null at the end).
   router.get('/market/offers', async (req, res) => {
     try {
-      const offers = await listMarketOffers(deps.db, {
+      const page = await listMarketOffers(deps.db, {
         offer_kind: req.query.offer_kind, model: req.query.model, currency: req.query.currency,
-        poster_wallet_id: req.query.poster_wallet_id, limit: req.query.limit,
+        poster_wallet_id: req.query.poster_wallet_id, limit: req.query.limit, cursor: req.query.cursor,
       });
-      res.json({ offers });
+      res.json({ offers: page.offers, next_cursor: page.next_cursor });
     } catch (error) {
       handleError(res, error);
     }
@@ -1223,7 +1226,7 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
     try {
       const auth = await requireAuth(req, res);
       if (!auth) return;
-      res.json(await setMarketOfferStatus(deps.db, auth.walletId, req.params.offerId, req.body?.status));
+      res.json(await setMarketOfferStatus(deps, auth.walletId, auth.agentId, auth.actorAddress, req.params.offerId, req.body?.status));
     } catch (error) {
       handleError(res, error);
     }

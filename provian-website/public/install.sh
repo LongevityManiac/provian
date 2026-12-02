@@ -250,27 +250,6 @@ if [ -z "${NODE_EXTRA_CA_CERTS:-}" ] && [ "$(uname -s 2>/dev/null)" = "Linux" ];
   done
 fi
 
-if [ "$MODE" = device ]; then
-  # --- Register this computer + install the daemon -----------------------------
-  # register-device full setup: register device -> write ~/.provian/credentials ->
-  # install the global git hook -> start the observer. The one-time token travels
-  # by env (PROVIAN_SETUP_TOKEN), never argv, so it never enters the process list.
-  say 'Registering this computer with Provian...'
-  # --skip-llm-session-consent: this rail runs non-interactively (curl | sh has no
-  # TTY), so without it register-device fail-closes LLM session capture to OFF and
-  # the daemon witnesses only git — never AI sessions. The flag auto-accepts capture
-  # (consent is disclosed on the phone's "Connect a computer" screen before this
-  # command is ever shown) and still prints the macOS permission deep-links the
-  # foreground helper needs. One paste must enable 100% of intended capture.
-  if ! PROVIAN_SETUP_TOKEN="$SETUP_TOKEN" PROVIAN_RELAY_URL="$RELAY_URL" \
-       npx -y @provian/agent-sdk@latest register-device --yes --skip-llm-session-consent; then
-    say ''
-    say 'Provian setup could not finish. Generate a fresh command in the Provian app and paste it again.'
-    exit 1
-  fi
-  exit 0
-fi
-
 # --- Fetch the onboarding bundle and check Provian's release signature ---------
 # The bundle runs only after it matches a release manifest signed by Provian's release key,
 # and that key is written into this script, never fetched: the server that hands out the
@@ -389,6 +368,28 @@ esac
 mv -f "$RELEASE_WORK/agent.js" "$BUNDLE"
 printf '%s\n' "$RELEASE_VERSION" > "$PROVIAN_HOME/release-version"
 rm -rf "$RELEASE_WORK"
+
+if [ "$MODE" = device ]; then
+  # --- Register this computer + install the daemon -----------------------------
+  # The bundle passed the release check above. Its register-device verb does the full
+  # setup: register device -> write ~/.provian/credentials -> install the global git
+  # hook -> start the observer from this same bundle. The one-time token travels by
+  # env (PROVIAN_SETUP_TOKEN), never argv, so it never enters the process list.
+  say 'Registering this computer with Provian...'
+  # --skip-llm-session-consent: this rail runs non-interactively (curl | sh has no
+  # TTY), so without it register-device fail-closes LLM session capture to OFF and
+  # the daemon witnesses only git — never AI sessions. The flag auto-accepts capture
+  # (consent is disclosed on the phone's "Connect a computer" screen before this
+  # command is ever shown) and still prints the macOS permission deep-links the
+  # foreground helper needs. One paste must enable 100% of intended capture.
+  if ! PROVIAN_SETUP_TOKEN="$SETUP_TOKEN" PROVIAN_RELAY_URL="$RELAY_URL" PROVIAN_BUNDLE_PATH="$BUNDLE" \
+       node "$BUNDLE" register-device --yes --skip-llm-session-consent; then
+    say ''
+    say 'Provian setup could not finish. Generate a fresh command in the Provian app and paste it again.'
+    exit 1
+  fi
+  exit 0
+fi
 
 # The bundle has passed the release check. Tokens travel by environment, never argv,
 # so a one-time code never shows in the process list.

@@ -235,3 +235,29 @@ describe('createEscrow - the amount field decides the currency (no default)', ()
     expect(mockGeneratePE).not.toHaveBeenCalled();
   });
 });
+
+describe('createEscrow - amount ceilings: USDC has one, PVT has none', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    process.env.ESCROW_CONTRACT_ADDRESS_BASE = '0x' + '11'.repeat(20);
+    process.env.ENABLE_PVT_PRINCIPAL = 'true';
+  });
+  const pvt = (whole: bigint): CreateEscrowRequest => ({
+    ...BODY, currency: 'pvt', amount_usdc: undefined, amount_pvt: (whole * 10n ** 18n).toString(),
+  });
+
+  it('accepts a PVT escrow far above the USDC ceiling (nothing converts PVT into dollars)', async () => {
+    const { deps, setMock } = makeDeps();
+    const doc = await createEscrow(deps, pvt(10_000_000n));
+    expect(setMock).toHaveBeenCalledTimes(1);
+    expect(doc.amount_pvt).toBe((10_000_000n * 10n ** 18n).toString());
+  });
+
+  it('RED: still refuses a USDC escrow above its ceiling, and a zero PVT escrow, before any write', async () => {
+    const { deps, setMock } = makeDeps();
+    await expect(createEscrow(deps, { ...BODY, amount_usdc: 10_000.01 })).rejects.toThrow(/amount_usdc must be between 0 and 10000/);
+    await expect(createEscrow(deps, pvt(0n))).rejects.toThrow(/amount_pvt must be > 0/);
+    expect(setMock).not.toHaveBeenCalled();
+    expect(mockGeneratePE).not.toHaveBeenCalled();
+  });
+});

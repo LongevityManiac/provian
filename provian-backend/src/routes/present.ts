@@ -41,6 +41,7 @@ import {
   PRESENTATION_FLOOR_BY_TIER,
 } from '../core/commons/burn-consumption';
 import type { Firestore } from 'firebase-admin/firestore';
+import { rateLimitIpKey } from '../rate-limit-bucket';
 
 /** Minimal rate-limiter surface (the RedisCache method the middleware uses). */
 export interface PresentRateLimiter {
@@ -145,7 +146,7 @@ export function createPresentRouter(deps: PresentRouterDeps = {}): Router {
       // Redis error (tree convention); the proof-count cap in verifyPresentation
       // bounds each request regardless.
       if (deps.cache) {
-        const ip = req.ip || req.socket.remoteAddress || 'unknown';
+        const ip = rateLimitIpKey(req.ip || req.socket.remoteAddress || 'unknown'); // an IPv6 client by its /64
         try {
           const rl = await deps.cache.checkRateLimit(`rl:present-verify:ip:${ip}`, PRESENT_VERIFY_IP_LIMIT_PER_MIN, 60);
           if (!rl.allowed) {

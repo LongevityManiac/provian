@@ -1,3 +1,4 @@
+import { checkDeviceLaneFence, type FencedLane } from './device-lane-fence';
 import { memoizeMonetaryActivationForBatch } from '../pvt/policy/runtime-monetary-policy';
 import { NoveltyCounterConflictError, isNoveltyCounterCreateCollision } from './batch-pricing-counters';
 import { primeBatchCommitClaims, mintOnceClaimDocId, isSparseClaimCollision } from '../pvt/mint-once-claim';
@@ -57,6 +58,8 @@ export type LaneActMapping =
     readonly walletId?: string | null;
     /** Model id(s) and token counts the act's lane observed (record-only; kept on the batch record). */
     readonly modelUsage?: ModelUsage | null;
+    /** The device lane this act holds against the device's other model-response lane (`device-lane-fence.ts`). */
+    readonly laneFence?: { readonly deviceId: string; readonly lane: FencedLane } | null;
   }
   | { readonly ok: false; readonly reason: string };
 
@@ -313,8 +316,19 @@ async function ingestMeterBatchAttempt(
     const recordOnlyReason = accrualEndedAt(nowMs)
       ? ACCRUAL_ENDED_REASON
       : tooOld ? 'meter_act_older_than_30_days' : null;
+    // One machine, one model-response lane: an act that overlaps the device's other lane in time
+    // records and never mints. An act that cannot mint anyway moves no boundary. Unknown = block.
+    let deviceLaneOverlap = false;
+    if (mapping.laneFence && recordOnlyReason === null) {
+      try {
+        deviceLaneOverlap = await checkDeviceLaneFence(db, { ...mapping.laneFence, atMs: act.timestamp });
+      } catch {
+        deviceLaneOverlap = true;
+      }
+    }
     await recordPEAccrual({
       ...mapping.params,
+      ...(deviceLaneOverlap ? { deviceLaneOverlap: true } : {}),
       peId: relayPeId,
       peHash: act.pe_hash,
       timestamp: act.timestamp,

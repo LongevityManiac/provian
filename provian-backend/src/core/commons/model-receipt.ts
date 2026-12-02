@@ -7,14 +7,23 @@
  * time, the model ids and the token counts (`meter_batches_v1.model_usage_acts`). A PE counts only
  * when its batch's actor is the worker and its time falls inside the window. A delivery may name the
  * PEs it links (`model_receipt_pe_ids`); a named PE that is not the worker's, or falls outside the
- * window, is not counted. With no list, every such PE of the worker in the window is linked.
+ * window, is not counted. With no list, every such PE of the worker in the window is linked, except
+ * a person's AI chat sessions (`ai_conversation`, the app's Chat): a conversation is linked only when
+ * the worker names it.
  *
  * The receipt carries model ids and token counts only, never content, and is public: on the job and,
- * as the worker's track record, on its Market profile.
+ * as the worker's track record, on its Market profile. The track record shows completed hires only,
+ * and never a hidden one.
+ *
+ * A worker's batch can land after its delivery (up to {@link MODEL_RECEIPT_BATCH_LAG_MS} later). The
+ * delivery therefore marks its receipt for one more read once that lag has passed
+ * (`model_receipt_refresh_at`), and {@link refreshDueModelReceipts} makes that read; a read that fails
+ * keeps the mark and is made again on the next run.
  */
 import type { Firestore } from 'firebase-admin/firestore';
 import { isAgentPartyId } from './speech-window';
 import type { MeterModelUsageAct } from '../meter/meter-commit';
+import { isHiddenPrelaunchTest } from './public-visibility';
 
 export interface ModelReceiptModel {
   readonly model: string;
@@ -43,6 +52,16 @@ export const MODEL_RECEIPT_MAX_DAYS = 62;
 export const MODEL_RECEIPT_MAX_NAMED_PES = 2000;
 /** Batch records accepted up to this long after delivery still carry PEs made before it. */
 export const MODEL_RECEIPT_BATCH_LAG_MS = 2 * 24 * 60 * 60 * 1000;
+
+/**
+ * The act types a person's delivery never links unless it names them: the app's AI chat sessions. A
+ * person's conversations are their own; a public receipt shows one only when the person chose it.
+ */
+export const PERSON_CHAT_ACTION_TYPES: ReadonlySet<string> = new Set(['ai_conversation']);
+/** The most completed hires a public track record reads (the newest). */
+export const MARKET_TRACK_RECORD_MAX_JOBS = 50;
+/** The most receipts one refresh run re-reads. The rest wait for the next run. */
+export const MODEL_RECEIPT_REFRESH_BATCH = 100;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const dayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
@@ -77,12 +96,16 @@ export function parseNamedReceiptPes(raw: unknown): string[] | null {
   return unique;
 }
 
-/** Fold the linked acts into a receipt. Pure. */
+/**
+ * Fold the linked acts into a receipt. Pure. `autoLinkExcludes` names the act types that link only
+ * when named (a person's chat sessions); with a named list it has no effect.
+ */
 export function foldModelReceipt(
   acts: readonly MeterModelUsageAct[],
   window: { fromMs: number; toMs: number },
   named: readonly string[] | null,
   nowMs: number,
+  autoLinkExcludes: ReadonlySet<string> = new Set<string>(),
 ): ModelReceipt {
   const wanted = named ? new Set(named) : null;
   const seen = new Set<string>();
@@ -92,6 +115,7 @@ export function foldModelReceipt(
     if (seen.has(act.pe_id)) continue;
     if (act.ts < window.fromMs || act.ts > window.toMs) continue;
     if (wanted && !wanted.has(act.pe_id)) continue;
+    if (!wanted && autoLinkExcludes.has(act.action_type)) continue;
     seen.add(act.pe_id);
     pes += 1;
     if (act.input_tokens === null || act.output_tokens === null) withoutCounts += 1;
@@ -148,7 +172,12 @@ export async function buildModelReceipt(
 ): Promise<ModelReceipt> {
   const actors = await workerActorIds(db, workerId);
   const acts = await readWorkerModelUsage(db, actors, window, nowMs);
-  return foldModelReceipt(acts, window, named, nowMs);
+  return foldModelReceipt(acts, window, named, nowMs, autoLinkExcludesFor(workerId));
+}
+
+/** What a worker's delivery leaves out when it names no PEs: a person's chat sessions; nothing for an agent. */
+export function autoLinkExcludesFor(workerId: string): ReadonlySet<string> {
+  return isAgentPartyId(workerId) ? new Set<string>() : PERSON_CHAT_ACTION_TYPES;
 }
 
 /** A worker's public track record: its delivered jobs' receipts (models and token counts only). */
@@ -187,8 +216,86 @@ export function foldTrackRecord(jobs: ReadonlyArray<{ job_id: string; title: str
   };
 }
 
-/** Read a worker's track record from its delivered hires. */
+/** The job fields a track record reads. */
+type TrackRecordJob = {
+  job_id: string; title: string; status?: unknown; public_visibility?: unknown; delivered_at?: number; model_receipt?: ModelReceipt | null;
+};
+
+/**
+ * Whether a job counts toward a public track record: completed work (paid out to the worker), never a
+ * hidden one. A refunded, disputed or still-open hire is not completed work.
+ */
+export function countsTowardTrackRecord(job: { status?: unknown; public_visibility?: unknown }): boolean {
+  return job.status === 'completed' && !isHiddenPrelaunchTest(job);
+}
+
+/**
+ * Read a worker's public track record: the receipts of its newest completed hires, at most
+ * {@link MARKET_TRACK_RECORD_MAX_JOBS} of them. The query asks for completed hires only, newest
+ * delivery first, so a read costs at most that many documents however many hires the worker has.
+ */
 export async function readMarketTrackRecord(db: Firestore, workerId: string): Promise<MarketTrackRecord> {
-  const snap = await db.collection('commons_human_jobs').where('accepted_applicant_wallet_id', '==', workerId).limit(300).get();
-  return foldTrackRecord(snap.docs.map((d) => d.data() as { job_id: string; title: string; delivered_at?: number; model_receipt?: ModelReceipt | null }));
+  const snap = await db.collection('commons_human_jobs')
+    .where('accepted_applicant_wallet_id', '==', workerId)
+    .where('status', '==', 'completed')
+    .orderBy('delivered_at', 'desc')
+    .limit(MARKET_TRACK_RECORD_MAX_JOBS)
+    .select('job_id', 'title', 'status', 'public_visibility', 'delivered_at', 'model_receipt')
+    .get();
+  return foldTrackRecord(snap.docs.map((d) => d.data() as TrackRecordJob).filter(countsTowardTrackRecord));
+}
+
+export interface ModelReceiptRefreshReport {
+  scanned: number;
+  refreshed: number;
+  failures: number;
+}
+
+/**
+ * Re-read every receipt whose batch-lag window has closed (`model_receipt_refresh_at` has passed), so
+ * a batch the worker sent after its delivery — or after a quick confirmation — is on the receipt. A
+ * receipt read once the window has closed is final, and its mark is removed. A read that fails, or a
+ * delivery that changed meanwhile, keeps its own mark for the next run.
+ */
+export async function refreshDueModelReceipts(
+  deps: { db: Firestore },
+  nowMs: number = Date.now(),
+): Promise<ModelReceiptRefreshReport> {
+  const report: ModelReceiptRefreshReport = { scanned: 0, refreshed: 0, failures: 0 };
+  const { FieldValue } = await import('firebase-admin/firestore');
+  const due = await deps.db.collection('commons_human_jobs')
+    .where('model_receipt_refresh_at', '<=', nowMs)
+    .orderBy('model_receipt_refresh_at', 'asc')
+    .limit(MODEL_RECEIPT_REFRESH_BATCH)
+    .get();
+  for (const doc of due.docs) {
+    report.scanned++;
+    try {
+      const job = doc.data() as {
+        accepted_applicant_wallet_id?: string; delivered_at?: number; model_receipt?: ModelReceipt | null;
+        model_receipt_pe_ids?: string[] | null; model_receipt_refresh_at?: number;
+      };
+      const worker = job.accepted_applicant_wallet_id;
+      const window = job.model_receipt?.window;
+      if (!worker || typeof job.delivered_at !== 'number' || !window) {
+        // Nothing to re-read (no worker, delivery or window on the job): the mark is cleared.
+        await doc.ref.update({ model_receipt_refresh_at: FieldValue.delete() });
+        continue;
+      }
+      const refreshed = await buildModelReceipt(deps.db, worker, { fromMs: window.from_ms, toMs: window.to_ms },
+        job.model_receipt_pe_ids ?? null, nowMs);
+      const applied = await deps.db.runTransaction(async (txn) => {
+        const fresh = (await txn.get(doc.ref)).data() as typeof job | undefined;
+        // A newer delivery carries its own window and mark; this read is for the one before it.
+        if (!fresh || fresh.delivered_at !== job.delivered_at || fresh.model_receipt_refresh_at !== job.model_receipt_refresh_at) return false;
+        txn.update(doc.ref, { model_receipt: refreshed, model_receipt_refresh_at: FieldValue.delete() });
+        return true;
+      });
+      if (applied) report.refreshed++;
+    } catch (err) {
+      report.failures++;
+      console.warn(`[model-receipt] refresh of ${doc.id} failed; it is read again on the next run:`, (err as Error).message);
+    }
+  }
+  return report;
 }

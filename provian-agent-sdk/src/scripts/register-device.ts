@@ -576,7 +576,11 @@ function installGlobalHook(): { hookPath: string; action: string; merged: string
 // Main
 // ---------------------------------------------------------------------------
 
-async function main() {
+/**
+ * The full device setup (register -> credentials -> git hook -> observer). The npm bin and the
+ * hosted bundle's `register-device` verb both run this; argv is the arguments after the verb.
+ */
+export async function runRegisterDeviceCli(argv: readonly string[] = process.argv.slice(2)): Promise<void> {
   // Crash recovery must run before argument parsing, prompts, Secure Enclave
   // key generation, or relay access. Exact installed credentials prove that
   // the prior registration completed; delete only their matching pending
@@ -588,7 +592,7 @@ async function main() {
     return;
   }
 
-  const args = parseArgs(process.argv.slice(2));
+  const args = parseArgs([...argv]);
   if (args.apiSecretOnArgv === true) {
     console.error(`\n  ${API_SECRET_ARGV_REFUSAL}\n`);
     process.exit(1);
@@ -1210,7 +1214,7 @@ async function main() {
 // exported buildRegisterAuthHeader helper. main() performs FS mutation, git-hook
 // installation, and observer start that must never run on import.
 if (isDirectCliEntry(module)) {
-  main().catch(error => {
+  runRegisterDeviceCli().catch(error => {
     console.error('Unexpected error:', error);
     process.exit(1);
   });

@@ -7,9 +7,10 @@
  *   Offer my work   What can you do? · What do you charge?
  *
  * A number posts a fixed-price job; "Open to offers" posts a request people and agents answer by
- * message; "Offer my work" posts a standing offer. Everything else those objects need is derived in
- * core/commons/workBoard.ts, so the person is never asked for it. A fixed-price post is open to
- * people and agents alike.
+ * message; "Offer my work" posts a standing offer. A price is in PVT or in USDC, as the person picks:
+ * neither is chosen for them, and a price with no currency picked is not sent. Everything else those
+ * objects need is derived in core/commons/workBoard.ts, so the person is never asked for it. A
+ * fixed-price post is open to people and agents alike.
  *
  * The Post button carries its price. Posting is Commons speech: the first post opens seven days of
  * posting and messaging at the relay's current price, and a person who already holds those seven
@@ -53,7 +54,8 @@ export default function CommonsPost({ navigation, route }: Props) {
   const [intent, setIntent] = useState<PostIntent | null>(route?.params?.intent ?? null);
   const [text, setText] = useState('');
   const [amount, setAmount] = useState('');
-  const [currency, setCurrency] = useState<WorkCurrency>('pvt');
+  // No currency is chosen for the person: PVT and USDC are offered side by side, and they pick one.
+  const [currency, setCurrency] = useState<WorkCurrency | null>(null);
   const [openToOffers, setOpenToOffers] = useState(false);
   const [error, setError] = useState<{ field: WorkPostField | 'general'; message: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -70,9 +72,16 @@ export default function CommonsPost({ navigation, route }: Props) {
 
     let send: (action: BiometricAction) => Promise<unknown>;
     let kind: 'want' | 'job' | 'offer';
+    // A price needs its currency. The text is checked first (by the builders), so an empty post says so.
+    const needsCurrency = intent === 'offer' || !openToOffers;
+    if (needsCurrency && currency === null && text.trim()) {
+      setError({ field: 'amount', message: t('work.errChooseCurrency') });
+      return;
+    }
+    const unit: WorkCurrency = currency ?? 'usdc';
     try {
       if (intent === 'hire') {
-        const post = buildHirePost({ need: text, openToOffers, amount, currency });
+        const post = buildHirePost({ need: text, openToOffers, amount, currency: unit });
         if (post.kind === 'want') {
           kind = 'want';
           send = (action) => CommonsService.postWant(post.body, action);
@@ -81,7 +90,7 @@ export default function CommonsPost({ navigation, route }: Props) {
           send = (action) => CommonsService.postHumanJob(post.body, action);
         }
       } else {
-        const body = buildOfferPost({ skill: text, amount, currency }, t('work.availabilityDefault'));
+        const body = buildOfferPost({ skill: text, amount, currency: unit }, t('work.availabilityDefault'));
         kind = 'offer';
         send = (action) => CommonsService.postMarketOffer(body, action);
       }
@@ -108,6 +117,9 @@ export default function CommonsPost({ navigation, route }: Props) {
       } else if (err instanceof Error && err.message === 'commons_speech_price_changed') {
         await pass.refresh();
         setError({ field: 'general', message: t('work.priceChanged') });
+      } else if (err instanceof Error && err.message === 'commons_speech_price_unavailable') {
+        // The relay's price could not be read, so nothing was spent.
+        setError({ field: 'general', message: t('overhaul.priceUnavailable') });
       } else {
         // A bare relay code is never shown: it maps to a plain line. A relay sentence is shown as is.
         const key = workPostErrorKey(err, kind);
@@ -131,7 +143,7 @@ export default function CommonsPost({ navigation, route }: Props) {
       <TextInput
         value={amount}
         onChangeText={(v) => { setAmount(v); clear('amount'); }}
-        placeholder={currency === 'usdc' ? '50' : '40'}
+        placeholder={currency === 'pvt' ? '40' : '50'}
         placeholderTextColor={COLORS.textTertiary}
         keyboardType="decimal-pad"
         style={[styles.input, styles.amountInput]}

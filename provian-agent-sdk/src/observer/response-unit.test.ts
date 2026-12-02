@@ -6,6 +6,7 @@ import {ProgramProxyTurns} from './plugins/model-proxy/program-turns';
 import {OTelPlugin,TRACE_IDLE_FLUSH_MS,type ParsedOtlpSpan} from './plugins/OTelPlugin';
 import type {ProvianObserver} from './ProvianObserver';
 import type {ModelTurnObservation} from './plugins/model-proxy/parse';
+import { liveAt } from './described-lane.test-support';
 const stamp=1791480000000,homes:string[]=[];
 const home=()=>{const h=fs.mkdtempSync(path.join(os.tmpdir(),'response-unit-'));homes.push(h);return h;};
 afterEach(()=>{for(const h of homes.splice(0))fs.rmSync(h,{recursive:true,force:true});});
@@ -19,7 +20,7 @@ function setup(fragmented=false){
  const registryFile=path.join(h,'.provian','program-witnesses.json'),raw={program:'demo',processNames:['demo'],lane:'transcript',session:spec};
  configureProgram(raw,registryFile,stamp);return {h,root,file,raw,registryFile,registry:new ProgramWitnessRegistry(registryFile)};
 }
-async function read(f:ReturnType<typeof setup>){const p=new TranscriptPlugin({home:f.h,registry:f.registry,now:()=>stamp+5000});await p.init(observer);await p.start();return p;}
+async function read(f:ReturnType<typeof setup>){const p=new TranscriptPlugin({home:f.h,registry:f.registry,now:()=>stamp+5000,...liveAt(stamp,'demo','other')});await p.init(observer);await p.start();return p;}
 const span=(id:string,attributes:Record<string,unknown>,parent=''):ParsedOtlpSpan=>({name:id,traceId:'recorded-session',spanId:id,parentSpanId:parent,startTimeUnixMs:stamp+1,endTimeUnixMs:stamp+10,status:'ok',spanKind:null,attributes,resourceAttributes:{},scopeName:null});
 const quiet=(p:OTelPlugin)=>{for(const t of (p as unknown as {traces:Map<string,{lastSeenAtMs:number}>}).traces.values())t.lastSeenAtMs=Date.now()-TRACE_IDLE_FLUSH_MS-1;p.tick(null);};
 describe(' one PE per tool-calling MODEL RESPONSE, all lanes',()=>{

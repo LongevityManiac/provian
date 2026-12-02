@@ -1,6 +1,6 @@
 # Provian Privacy Policy
 
-**Last Updated: November 30, 2026**
+**Last Updated: December 1, 2026**
 
 Provian Technologies LLC ("Provian," "Company," "we," "us," or "our") is committed to protecting your privacy. This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you use the Provian application on iPhone, Android and the web at app.provian.ai, and related services (the "Service").
 
@@ -321,6 +321,10 @@ PE Archive payments are submitted on-chain through Coinbase's x402 facilitator, 
 ### 7.12 Code Forges
 
 If you connect a GitHub, GitLab, or Bitbucket account as a code witness, that forge sends Provian the signed event metadata described in Section 4.13. Please review the forge's privacy policy.
+
+### 7.13 Apple App Store Lookup (Web App)
+
+The web app asks Apple's public lookup service (itunes.apple.com) whether the Provian iPhone app is on the App Store, so it can offer the App Store listing once there is one. In a browser on an iPhone or iPad it asks when Home opens, and on any device it asks when you open the page for adding your phone. The request names only the Provian app's bundle identifier and carries no cookies, no referrer, and nothing about you or your wallet. Because your browser sends it directly to Apple, Apple receives your IP address and the standard headers your browser sends with any web request. The answer is kept in your browser's local storage, for a week when the app is listed and for an hour when it is not, and the web app does not ask again while that answer is fresh. Please review Apple's privacy policy.
 
 ## 8. Data Storage and Security
 

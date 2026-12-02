@@ -5340,7 +5340,9 @@
     "confirmCommonsAction": "在 Commons 确认",
     "commonsPrice": "包含 7 天的发布和消息。这 {{pvt}} PVT 会销毁，不会付给任何人。",
     "commonsPriceIfNeeded": "如果你已经和此人有对话或工作往来，则免费。否则，{{pvt}} PVT 包含与对方 7 天的消息，这些 PVT 会销毁，不会付给任何人。",
-    "priceChanged": "金额已变更。请关闭此弹窗并查看新金额。"
+    "priceChanged": "金额已变更。请关闭此弹窗并查看新金额。",
+    "priceUnavailable": "无法从 Provian 读取当前价格。未扣除任何费用。请稍后再试。",
+    "presentPriceChanged": "价格现在是 {{fee}} PVT。未扣除任何费用。请查看新金额后再点一次。"
   },
   "webApp": {
     "unlock": {
@@ -5517,6 +5519,8 @@
     "payLabel": "你愿意付多少？",
     "openToOffers": "价格面议",
     "openToOffersUpTo": "价格面议 · 最多 {{amount}} PVT",
+    "openToOffersUpToAmount": "价格面议 · 最多 {{amount}}",
+    "openToOffersUpToBoth": "价格面议 · 最多 {{pvt}} PVT 或 {{usdc}}",
     "skillLabel": "你会做什么？",
     "skillPlaceholder": "我帮你检查代码里的安全漏洞",
     "chargeLabel": "你怎么收费？",
@@ -5534,6 +5538,7 @@
     "errAmountPvtWhole": "请输入大于零的 PVT 整数，或打开“价格面议”。",
     "errAmountPvt": "请输入大于零的 PVT 数额。",
     "errAmountUsd": "请输入大于零、不超过 ${{max}} 的美元金额。",
+    "errChooseCurrency": "请为金额选择 PVT 或 USDC。",
     "message": "发消息",
     "hire": "雇用",
     "boostFrom": "推广 · {{pvt}} PVT 起",

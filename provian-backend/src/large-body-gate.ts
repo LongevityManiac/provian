@@ -19,9 +19,13 @@
  *    bucketed together with its transport IP, so nobody can spend another's allowance.
  * 4. A per-instance slot must be free for the route group (503 with Retry-After when all
  *    are taken), so even an authenticated flood cannot exhaust memory. The slot is held
- *    until the response closes.
+ *    until the handler is done with the body: until it ends its response, or, if the client
+ *    hung up first, until its handler has settled. A hang-up alone does not free the memory
+ *    the handler still holds.
  * 5. Only then is the body read, with the route's own maximum enforced while streaming
- *    (with or without a Content-Length).
+ *    (with or without a Content-Length), and at no less than the route's minimum receive
+ *    rate: a body that trickles in slower is refused (408) and its connection closed, so a
+ *    slot cannot be held by sending a few bytes at a time.
  *
  * Full authentication still runs on the route after the body is read, as before; this
  * gate only decides whether reading the body is allowed at all. Every refusal closes the
@@ -33,6 +37,7 @@ import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import type { IncomingMessage, ServerResponse } from 'http';
 import type { RateLimitResult } from './memory-rate-limiter';
 import { rateLimitIpKey } from './rate-limit-bucket';
+import { REQUEST_DEADLINE_MS, whenHandlerDone } from './instance-health';
 
 /** The relay's default JSON limit: the authenticated ciphertext of a 100 KB logical request. */
 export const SMALL_JSON_BODY_LIMIT_BYTES = 220 * 1024;
@@ -40,6 +45,17 @@ export const SMALL_JSON_BODY_LIMIT_BYTES = 220 * 1024;
 export const LARGE_BODY_PRINCIPAL_LIMIT_PER_MIN = 60;
 /** Large bodies one transport IP (IPv6 by /64) may send per minute. */
 export const LARGE_BODY_IP_LIMIT_PER_MIN = 120;
+
+/** A large body must arrive at no less than this average rate once its grace period is over. */
+export const LARGE_BODY_MIN_BYTES_PER_SECOND = 16 * 1024;
+export const LARGE_BODY_RATE_GRACE_MS = 10_000;
+
+export interface ReceiveRate {
+  minBytesPerSecond: number;
+  graceMs: number;
+  /** How often the rate is checked; one second unless a test needs it faster. */
+  checkEveryMs?: number;
+}
 
 export type LargeBodyPrecheck =
   | { ok: true; principal: string; verified: boolean }
@@ -75,6 +91,8 @@ export interface LargeJsonBodyOptions {
   bucket: string;
   /** Charge the caller's transport IP before the credential check (off for fixed-address webhooks). */
   chargeIp?: boolean;
+  /** The minimum receive rate for a body read under a slot. */
+  receiveRate?: ReceiveRate;
 }
 
 function declaredLength(req: Request): number | null | 'none' {
@@ -133,9 +151,55 @@ export function largeJsonBody(options: LargeJsonBodyOptions): RequestHandler {
       refuse(res, 503, 'Authentication service temporarily unavailable', 5);
       return;
     }
-    const done = release;
-    res.once('close', done);
-    res.once('finish', done);
+    holdSlotUntilHandlerDone(res, release);
+    enforceReceiveRate(req, res, options.receiveRate ?? { minBytesPerSecond: LARGE_BODY_MIN_BYTES_PER_SECOND, graceMs: LARGE_BODY_RATE_GRACE_MS });
     large(req, res, next);
   };
+}
+
+/**
+ * Frees the slot when the handler is done with the body. If the client hung up and the
+ * handler never settles, the request deadline retires the process; the fallback release
+ * only keeps a slot from outliving that bound on a path the deadline does not cover.
+ */
+function holdSlotUntilHandlerDone(res: Response, release: () => void): void {
+  let fallback: NodeJS.Timeout | undefined;
+  whenHandlerDone(res, () => {
+    if (fallback) clearTimeout(fallback);
+    release();
+  });
+  res.once('close', () => {
+    if (res.writableEnded) return;
+    fallback = setTimeout(release, REQUEST_DEADLINE_MS);
+    fallback.unref();
+  });
+}
+
+/**
+ * Refuses a body that arrives slower than the minimum rate. Counts the bytes the socket has
+ * read, so the body parser's own reading is untouched.
+ */
+function enforceReceiveRate(req: Request, res: Response, rate: ReceiveRate): void {
+  const socket = req.socket;
+  if (req.complete || !socket) return;
+  const startedAt = Date.now();
+  const startBytes = socket.bytesRead;
+  const timer = setInterval(() => {
+    if (req.complete) { stop(); return; }
+    const overGrace = Date.now() - startedAt - rate.graceMs;
+    if (overGrace <= 0) return;
+    if (socket.bytesRead - startBytes >= (rate.minBytesPerSecond * overGrace) / 1000) return;
+    stop();
+    if (!res.headersSent) {
+      res.set('Connection', 'close');
+      res.status(408).json({ error: 'request_body_too_slow' });
+    }
+    req.destroy();
+  }, rate.checkEveryMs ?? 1_000);
+  timer.unref();
+  const stop = (): void => { clearInterval(timer); };
+  req.once('end', stop);
+  req.once('aborted', stop);
+  res.once('close', stop);
+  res.once('finish', stop);
 }

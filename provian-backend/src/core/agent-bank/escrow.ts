@@ -174,15 +174,9 @@ export async function createEscrow(
     } catch (err) {
       throw new ValidationError((err as Error).message);
     }
-    // Phase 1 launch limit mirrors USDC's $10K cap. Convert with a 1:1
-    // sanity rate (1 PVT == $1) until governance sets policy. This is a
-    // soft API-layer guardrail on launch, not a contract-layer constraint.
-    const maxPvtWei = BigInt(SAFETY_LIMITS.MAX_ESCROW_AMOUNT_USD) * (10n ** 18n);
-    if (amountPvtWei > maxPvtWei) {
-      throw new ValidationError(
-        `amount_pvt must be ≤ ${SAFETY_LIMITS.MAX_ESCROW_AMOUNT_USD} PVT (atomic ≤ ${maxPvtWei.toString()})`,
-      );
-    }
+    // A PVT escrow has no amount ceiling. The USDC ceiling above is a dollar limit, and PVT is never
+    // priced in dollars, so nothing here converts one into the other. Anything the Commons lets a
+    // person post in PVT can therefore be hired at its listed price.
     // 0.5% fee in PVT atomic units. 1000 = bps denominator * 2 since 5/1000 = 0.5%.
     feePvtWei = (amountPvtWei * 5n) / 1000n;
     netToRecipientPvtWei = amountPvtWei - feePvtWei;

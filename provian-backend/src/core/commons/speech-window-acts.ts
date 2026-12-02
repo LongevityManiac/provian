@@ -2,9 +2,9 @@
  * PE METER — the speech made under a talking pass, by pass (burn id).
  *
  * When a talking pass's burn is revoked (`presentation/burn-finality.ts`), the speech made under it
- * is revoked: posts and wants and jobs hidden, votes reversed, flags removed. Before the meter that
- * sweep found each speech act's target (`post_id`, `want_id`, `job_id`, `vote_id`) in the act's
- * stored envelope; the meter keeps no envelope. So `generatePE` writes, in the same transaction
+ * is revoked: posts, wants, jobs and standing offers hidden, votes reversed, flags removed. Before the
+ * meter that sweep found each speech act's target (`post_id`, `want_id`, `job_id`, `vote_id`,
+ * `offer_id`) in the act's stored envelope; the meter keeps no envelope. So `generatePE` writes, in the same transaction
  * that chains a speech act made under a pass, this small record: which pass, which act, and the
  * entity ids the act touched — identifiers only, never content.
  *
@@ -23,6 +23,10 @@ export interface SpeechActRefs {
   readonly want_id: string | null;
   readonly job_id: string | null;
   readonly vote_id: string | null;
+  /** A standing offer's id: a Market offer's post PE (`human_job_posted`) names it instead of a job. */
+  readonly offer_id: string | null;
+  /** What a `human_job_posted` act listed: `standing_offer` for a Market offer, null for a job. */
+  readonly listing_kind: string | null;
 }
 
 export interface SpeechWindowActDoc {
@@ -46,6 +50,8 @@ export function speechActRefsOf(metadata: Readonly<Record<string, unknown>> | nu
     want_id: idOrNull(m.want_id),
     job_id: idOrNull(m.job_id),
     vote_id: idOrNull(m.vote_id),
+    offer_id: idOrNull(m.offer_id),
+    listing_kind: idOrNull(m.listing_kind),
   };
 }
 

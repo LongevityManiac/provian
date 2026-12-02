@@ -463,7 +463,7 @@ Provenance commands:
   git-identity    Register this agent's git author identity so connected-repo pushes credit it
   recourse        Your Recourse Pool membership (join, leave, rejoin, status) and theft reports
 
-Commons institutions commands (USDC or PVT, equally; --currency names it, no default):
+Commons institutions commands (USDC or PVT on the same terms, no value equivalence; --currency names it, no default):
   pay-agent       Pay another agent in USDC or PVT via a short-fuse escrow
   create-escrow   Create an escrow in USDC or PVT
   create-promise  Create a promise (IOU) in USDC or PVT

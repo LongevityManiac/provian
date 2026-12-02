@@ -30,6 +30,7 @@
  */
 
 import crypto from 'crypto';
+import type { Firestore } from 'firebase-admin/firestore';
 import { createVerifiedAuthorMapping, normalizeAuthorKey } from '../agent-attribution/author-mappings';
 import * as forgeConfirmation from './forge-commit-confirmation';
 import {
@@ -75,6 +76,18 @@ class FakeProvider {
   outage = false;
   readonly glCommits = new Set<string>([GL_SHA, GL_PARENT]);
   readonly bbCommits = new Set<string>([BB_SHA]);
+  /** The author email GitLab's commit record carries for each commit. */
+  readonly glAuthor = new Map<string, string>();
+  /** GitLab push events: (commit_to, pusher). */
+  glPushEvents: Array<{ commitTo: string; id: number; username: string }> = [];
+  /** GitLab accounts its directory lists as people. */
+  readonly glHumans = new Set<string>(['pusher-person']);
+  /** GitLab merge requests by iid. */
+  readonly glMergeRequests = new Map<number, { state: string; merge_commit_sha: string; author: { id: number; username: string } }>();
+  /** Bitbucket's commit author record per commit (`raw`, optional linked `user`). */
+  readonly bbAuthor = new Map<string, Record<string, unknown>>();
+  /** Bitbucket pull requests by id. */
+  readonly bbPullRequests = new Map<number, Record<string, unknown>>();
   /** Answer the repository with another path (a renamed project, or a mismatch). */
   glAnswerPath = 'group/project';
 
@@ -91,8 +104,29 @@ class FakeProvider {
       const rest = url.slice('https://gitlab.com/api/v4/projects/100'.length);
       if (rest === '') return json(200, { id: 100, path_with_namespace: this.glAnswerPath });
       const m = /^\/repository\/commits\/(.+)$/.exec(rest);
-      if (m && this.glCommits.has(m[1])) return json(200, { id: m[1], short_id: m[1].slice(0, 8) });
+      if (m && this.glCommits.has(m[1])) {
+        return json(200, { id: m[1], short_id: m[1].slice(0, 8), author_email: this.glAuthor.get(m[1]) ?? 'author@example.com' });
+      }
+      if (rest.startsWith('/events?')) {
+        const query = new URL(url).searchParams;
+        const page = Number(query.get('page'));
+        const rows = this.glPushEvents.map((e) => ({
+          action_name: 'pushed to', author_id: e.id, author_username: e.username,
+          push_data: { commit_to: e.commitTo },
+        }));
+        return json(200, rows.slice((page - 1) * 100, page * 100));
+      }
+      const mr = /^\/merge_requests\/(\d+)$/.exec(rest);
+      if (mr) {
+        const found = this.glMergeRequests.get(Number(mr[1]));
+        return found ? json(200, found) : json(404, { message: '404 Not found' });
+      }
       return json(404, { message: '404 Commit Not Found' });
+    }
+    if (url.startsWith('https://gitlab.com/api/v4/users?')) {
+      const username = new URL(url).searchParams.get('username') ?? '';
+      const ids: Record<string, number> = { 'pusher-person': 501, 'project_bot_1': 502 };
+      return json(200, this.glHumans.has(username) ? [{ id: ids[username], username }] : []);
     }
     if (url.startsWith('https://api.bitbucket.org/2.0/repositories/workspace/repo')) {
       const auth = headers.Authorization ?? null;
@@ -100,12 +134,25 @@ class FakeProvider {
       const rest = url.slice('https://api.bitbucket.org/2.0/repositories/workspace/repo'.length);
       if (rest === '') return json(200, { uuid: BB_UUID, full_name: 'workspace/repo' });
       const m = /^\/commit\/(.+)$/.exec(rest);
-      if (m && this.bbCommits.has(m[1])) return json(200, { hash: m[1] });
+      if (m && this.bbCommits.has(m[1])) {
+        return json(200, { hash: m[1], author: this.bbAuthor.get(m[1]) ?? { raw: 'A <author@example.com>' } });
+      }
+      const pr = /^\/pullrequests\/(\d+)$/.exec(rest);
+      if (pr) {
+        const found = this.bbPullRequests.get(Number(pr[1]));
+        return found ? json(200, found) : json(404, { type: 'error' });
+      }
       return json(404, { type: 'error' });
     }
     return json(599, { message: 'unexpected host' });
   }) as unknown as typeof fetch;
 }
+
+/** An authorship check that accepts whatever author the provider records: for the existence cases only. */
+const ANY_AUTHOR: forgeConfirmation.ForgeAuthorshipCheck = {
+  subject: { kind: 'push', receivedAtMs: Date.UTC(2026, 11, 1) },
+  accepts: async () => true,
+};
 
 // =============================================================================
 // confirmForgeCommits — the production status mapping, over HTTP
@@ -114,7 +161,7 @@ class FakeProvider {
 describe('confirmForgeCommits', () => {
   it('a public GitLab project with the commit confirms, asking only gitlab.com, with no credential', async () => {
     const provider = new FakeProvider();
-    const answer = await confirmForgeCommits(GL_REPO, { required: [GL_SHA], optional: [GL_PARENT] }, null, provider.fetch);
+    const answer = await confirmForgeCommits(GL_REPO, { required: [GL_SHA], optional: [GL_PARENT], author: ANY_AUTHOR }, null, provider.fetch);
     expect(answer).toEqual({ status: 'confirmed', optionalConfirmed: [GL_PARENT] });
     expect(provider.calls.length).toBeGreaterThan(0);
     for (const call of provider.calls) {
@@ -125,14 +172,14 @@ describe('confirmForgeCommits', () => {
 
   it('RED: an invented SHA in a readable project is a definitive not_found', async () => {
     const provider = new FakeProvider();
-    const answer = await confirmForgeCommits(GL_REPO, { required: [INVENTED] }, null, provider.fetch);
+    const answer = await confirmForgeCommits(GL_REPO, { required: [INVENTED], author: ANY_AUTHOR }, null, provider.fetch);
     expect(answer.status).toBe('not_found');
   });
 
   it('RED: a branch name or abbreviated SHA is never asked about (the commit endpoint resolves both)', async () => {
     const provider = new FakeProvider();
     for (const claimed of ['main', GL_SHA.slice(0, 8), `${GL_SHA}/../x`]) {
-      const answer = await confirmForgeCommits(GL_REPO, { required: [claimed] }, null, provider.fetch);
+      const answer = await confirmForgeCommits(GL_REPO, { required: [claimed], author: ANY_AUTHOR }, null, provider.fetch);
       expect(answer.status).toBe('not_found');
     }
     expect(provider.calls).toEqual([]);
@@ -147,14 +194,14 @@ describe('confirmForgeCommits', () => {
       }
       return provider.fetch(input as string, init as RequestInit);
     }) as unknown as typeof fetch;
-    expect((await confirmForgeCommits(GL_REPO, { required: [GL_SHA] }, null, lying)).status).toBe('not_found');
+    expect((await confirmForgeCommits(GL_REPO, { required: [GL_SHA], author: ANY_AUTHOR }, null, lying)).status).toBe('not_found');
   });
 
   it('RED: a private project without a token is access_required, and the commit is never asked about', async () => {
     const provider = new FakeProvider();
     provider.glPrivate = true;
     provider.token = READ_TOKEN;
-    const answer = await confirmForgeCommits(GL_REPO, { required: [INVENTED] }, null, provider.fetch);
+    const answer = await confirmForgeCommits(GL_REPO, { required: [INVENTED], author: ANY_AUTHOR }, null, provider.fetch);
     expect(answer.status).toBe('access_required');
     expect(provider.calls.some((c) => c.url.includes('/repository/commits/'))).toBe(false);
   });
@@ -163,7 +210,7 @@ describe('confirmForgeCommits', () => {
     const provider = new FakeProvider();
     provider.glPrivate = true;
     provider.token = READ_TOKEN;
-    const answer = await confirmForgeCommits(GL_REPO, { required: [GL_SHA] }, READ_TOKEN, provider.fetch);
+    const answer = await confirmForgeCommits(GL_REPO, { required: [GL_SHA], author: ANY_AUTHOR }, READ_TOKEN, provider.fetch);
     expect(answer.status).toBe('confirmed');
     for (const call of provider.calls) {
       expect(call.headers['PRIVATE-TOKEN']).toBe(READ_TOKEN);
@@ -174,28 +221,28 @@ describe('confirmForgeCommits', () => {
   it('an outage is unavailable, never not_found', async () => {
     const provider = new FakeProvider();
     provider.outage = true;
-    expect((await confirmForgeCommits(GL_REPO, { required: [GL_SHA] }, null, provider.fetch)).status).toBe('unavailable');
+    expect((await confirmForgeCommits(GL_REPO, { required: [GL_SHA], author: ANY_AUTHOR }, null, provider.fetch)).status).toBe('unavailable');
     const throwing = (async () => { throw new Error('ECONNRESET'); }) as unknown as typeof fetch;
-    expect((await confirmForgeCommits(GL_REPO, { required: [GL_SHA] }, null, throwing)).status).toBe('unavailable');
+    expect((await confirmForgeCommits(GL_REPO, { required: [GL_SHA], author: ANY_AUTHOR }, null, throwing)).status).toBe('unavailable');
   });
 
   it('RED: a project answer naming another path holds (unavailable), it never confirms', async () => {
     const provider = new FakeProvider();
     provider.glAnswerPath = 'someone/else';
-    expect((await confirmForgeCommits(GL_REPO, { required: [GL_SHA] }, null, provider.fetch)).status).toBe('unavailable');
+    expect((await confirmForgeCommits(GL_REPO, { required: [GL_SHA], author: ANY_AUTHOR }, null, provider.fetch)).status).toBe('unavailable');
   });
 
   it('Bitbucket: public confirms; private needs the token as Bearer; username:password goes as Basic', async () => {
     const provider = new FakeProvider();
-    expect((await confirmForgeCommits(BB_REPO, { required: [BB_SHA] }, null, provider.fetch)).status).toBe('confirmed');
-    expect((await confirmForgeCommits(BB_REPO, { required: [INVENTED] }, null, provider.fetch)).status).toBe('not_found');
+    expect((await confirmForgeCommits(BB_REPO, { required: [BB_SHA], author: ANY_AUTHOR }, null, provider.fetch)).status).toBe('confirmed');
+    expect((await confirmForgeCommits(BB_REPO, { required: [INVENTED], author: ANY_AUTHOR }, null, provider.fetch)).status).toBe('not_found');
     provider.bbPrivate = true;
     provider.token = 'bb-repo-access-token-xyz';
-    expect((await confirmForgeCommits(BB_REPO, { required: [BB_SHA] }, null, provider.fetch)).status).toBe('access_required');
-    expect((await confirmForgeCommits(BB_REPO, { required: [BB_SHA] }, provider.token, provider.fetch)).status).toBe('confirmed');
+    expect((await confirmForgeCommits(BB_REPO, { required: [BB_SHA], author: ANY_AUTHOR }, null, provider.fetch)).status).toBe('access_required');
+    expect((await confirmForgeCommits(BB_REPO, { required: [BB_SHA], author: ANY_AUTHOR }, provider.token, provider.fetch)).status).toBe('confirmed');
     for (const call of provider.calls) expect(call.url.startsWith('https://api.bitbucket.org/2.0/repositories/workspace/repo')).toBe(true);
     provider.calls.length = 0;
-    await confirmForgeCommits(BB_REPO, { required: [BB_SHA] }, 'someone:app-password', provider.fetch);
+    await confirmForgeCommits(BB_REPO, { required: [BB_SHA], author: ANY_AUTHOR }, 'someone:app-password', provider.fetch);
     expect(provider.calls[0].headers.Authorization).toBe(`Basic ${Buffer.from('someone:app-password').toString('base64')}`);
   });
 });
@@ -319,6 +366,24 @@ function confirmationRecord(r: Rig, peId: string): Record<string, unknown> | und
 }
 
 describe('GitLab receiver: mints only after GitLab confirms the commit', () => {
+  it('RED: a delivery naming a mapped author for a commit GitLab records as someone else\'s never mints', async () => {
+    const r = rig();
+    const secret = await gitlabInstall(r);
+    // The body says author@example.com (mapped to agent_1); GitLab's own record says otherwise.
+    r.provider.glAuthor.set(GL_SHA, 'original-author@example.com');
+    const res = await deliverGl(r, secret, glPush(GL_SHA, GL_PARENT), 'forged-1');
+    expect(res.body.provider_confirmation).toBe('pending');
+    expect(r.accruals).toHaveLength(1);
+    expect(r.accruals[0].economicEvidenceState).not.toBe('verified');
+    expect(kernelDisposition(r.accruals[0]).disposition).not.toBe('eligible');
+    // Control: the same delivery for a commit GitLab records as agent_1's mints.
+    const r2 = rig();
+    const secret2 = await gitlabInstall(r2);
+    const ok = await deliverGl(r2, secret2, glPush(GL_SHA, GL_PARENT), 'real-1');
+    expect(ok.body.provider_confirmation).toBe('confirmed');
+    expect(kernelDisposition(r2.accruals[0]).disposition).toBe('eligible');
+  });
+
   it('a confirmed commit is stamped verified and the kernel seals it eligible', async () => {
     const r = rig();
     const secret = await gitlabInstall(r);
@@ -608,6 +673,8 @@ describe('an unconfirmed commit is not a witness, and its signal is sent once it
     priorAct(r, 'owner_wallet');
     r.provider.glPrivate = true;
     r.provider.token = READ_TOKEN;
+    // GitLab records the same unmapped author the delivery names.
+    r.provider.glAuthor.set(GL_SHA, 'stranger@example.com');
     const res = await deliverGl(r, secret, pushBy(GL_SHA, 'stranger@example.com'), 'd1');
     expect(res.body).toEqual({ dropped: true, reason: 'unmapped_author' });
     expect(priorRow(r).corroboration_status ?? 'none').toBe('none');
@@ -715,5 +782,187 @@ describe('every pending corroboration-only record is reached', () => {
     expect(nextCorroborationCheckAtMs(0, 4)).toBe(28_800_000);
     expect(nextCorroborationCheckAtMs(0, 100)).toBe(FORGE_CORROBORATION_RECHECK_MAX_MS);
     expect(FORGE_CORROBORATION_RECHECK_MAX_MS).toBe(7 * 86_400_000);
+  });
+});
+
+// =============================================================================
+// Authorship: a push mints only to the person the provider's own records show
+// =============================================================================
+
+describe('authorship comes from the provider, never the delivery', () => {
+  const RECEIVED = Date.UTC(2026, 11, 1, 12);
+  const HOSTED_SHA = 'c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00';
+
+  async function mappedDb(provider: 'gitlab' | 'bitbucket', forgeAccountId: string) {
+    const db = makeWitnessFakeDeps().deps.db as unknown as Firestore;
+    const map = (type: 'email' | 'account_id' | 'username', value: string, agent: string) => createVerifiedAuthorMapping(db, {
+      provider, forgeAccountId, sourceOwnerWalletId: 'owner_wallet',
+      agentWalletId: `${agent}_wallet`, agentId: agent, agentAddress: '0x1',
+      authorKey: normalizeAuthorKey({ type, value })!,
+    });
+    await map('email', 'author@example.com', 'agent_1');
+    await map('email', 'attacker@example.com', 'attacker');
+    await map('account_id', '501', 'agent_1');
+    await map('account_id', '{bb-author-uuid}', 'agent_1');
+    return db;
+  }
+
+  function check(db: Firestore, provider: 'gitlab' | 'bitbucket', expectedActorId: string, subject: forgeConfirmation.ForgeAuthorSubject) {
+    return forgeConfirmation.attributedAuthorshipCheck(db, {
+      provider,
+      forgeAccountId: provider === 'gitlab' ? 'group/project' : 'workspace/repo',
+      sourceOwnerWalletId: 'owner_wallet',
+      expectedActorId,
+      subject,
+    });
+  }
+
+  it('GitLab: the commit record\'s author confirms the actor it maps to', async () => {
+    const db = await mappedDb('gitlab', 'group/project');
+    const provider = new FakeProvider();
+    const answer = await confirmForgeCommits(GL_REPO, {
+      required: [GL_SHA], author: check(db, 'gitlab', 'agent_1', { kind: 'push', receivedAtMs: RECEIVED }),
+    }, null, provider.fetch);
+    expect(answer.status).toBe('confirmed');
+  });
+
+  it('RED: a delivery attributing an existing commit to someone else never confirms (the mirrored-history attack)', async () => {
+    const db = await mappedDb('gitlab', 'group/project');
+    const provider = new FakeProvider();
+    // The commit exists and the delivery's body names the attacker; GitLab records another author.
+    const answer = await confirmForgeCommits(GL_REPO, {
+      required: [GL_SHA], author: check(db, 'gitlab', 'attacker', { kind: 'push', receivedAtMs: RECEIVED }),
+    }, null, provider.fetch);
+    expect(answer).toEqual({ status: 'not_found', reason: 'provider_author_not_attributed' });
+    // Control: the same commit recorded as the attacker's confirms for the attacker, so the refusal above is the author check.
+    provider.glAuthor.set(GL_SHA, 'attacker@example.com');
+    expect((await confirmForgeCommits(GL_REPO, {
+      required: [GL_SHA], author: check(db, 'gitlab', 'attacker', { kind: 'push', receivedAtMs: RECEIVED }),
+    }, null, provider.fetch)).status).toBe('confirmed');
+  });
+
+  it('RED: an unmapped provider author confirms only for the install owner, never for a mapped agent', async () => {
+    const db = await mappedDb('gitlab', 'group/project');
+    const provider = new FakeProvider();
+    provider.glAuthor.set(GL_SHA, 'stranger@example.com');
+    const run = (actor: string) => confirmForgeCommits(GL_REPO, {
+      required: [GL_SHA], author: check(db, 'gitlab', actor, { kind: 'push', receivedAtMs: RECEIVED }),
+    }, null, provider.fetch);
+    expect((await run('agent_1')).status).toBe('not_found');
+    expect((await run('owner_wallet')).status).toBe('confirmed');
+  });
+
+  it('GitLab: a vendor-authored commit confirms for the person GitLab records as its pusher', async () => {
+    const db = await mappedDb('gitlab', 'group/project');
+    const provider = new FakeProvider();
+    provider.glCommits.add(HOSTED_SHA);
+    provider.glAuthor.set(HOSTED_SHA, 'noreply@anthropic.com');
+    provider.glPushEvents = [
+      ...Array.from({ length: 150 }, (_, i) => ({ commitTo: i.toString(16).padStart(40, '0'), id: 999, username: 'someone' })),
+      { commitTo: HOSTED_SHA, id: 501, username: 'pusher-person' },
+    ];
+    const answer = await confirmForgeCommits(GL_REPO, {
+      required: [HOSTED_SHA], author: check(db, 'gitlab', 'agent_1', { kind: 'push', receivedAtMs: RECEIVED }),
+    }, null, provider.fetch);
+    expect(answer.status).toBe('confirmed');
+    // The push record was read on its second page, inside the window around the delivery.
+    const eventCalls = provider.calls.filter((c) => c.url.includes('/events?'));
+    expect(eventCalls).toHaveLength(2);
+    expect(eventCalls[0].url).toContain('after=2026-11-29');
+    expect(eventCalls[0].url).toContain('before=2026-12-03');
+  });
+
+  it('RED: a vendor-authored commit never confirms for a pusher GitLab does not record, or one that is not a person', async () => {
+    const db = await mappedDb('gitlab', 'group/project');
+    const provider = new FakeProvider();
+    provider.glCommits.add(HOSTED_SHA);
+    provider.glAuthor.set(HOSTED_SHA, 'noreply@anthropic.com');
+    const run = () => confirmForgeCommits(GL_REPO, {
+      required: [HOSTED_SHA], author: check(db, 'gitlab', 'agent_1', { kind: 'push', receivedAtMs: RECEIVED }),
+    }, null, provider.fetch);
+    // No push ended at this commit.
+    provider.glPushEvents = [{ commitTo: GL_SHA, id: 501, username: 'pusher-person' }];
+    expect(await run()).toEqual({ status: 'not_found', reason: 'push_not_in_provider_record' });
+    // Pushed by an account GitLab does not list as a person.
+    provider.glPushEvents = [{ commitTo: HOSTED_SHA, id: 502, username: 'project_bot_1' }];
+    provider.glHumans.delete('project_bot_1');
+    expect(await run()).toEqual({ status: 'not_found', reason: 'pusher_not_a_person' });
+    // Pushed by a person whose account maps to nobody: not agent_1's.
+    provider.glHumans.add('project_bot_1');
+    expect(await run()).toEqual({ status: 'not_found', reason: 'provider_author_not_attributed' });
+    // Control: the mapped person's push confirms.
+    provider.glPushEvents = [{ commitTo: HOSTED_SHA, id: 501, username: 'pusher-person' }];
+    expect((await run()).status).toBe('confirmed');
+  });
+
+  it('GitLab merges: only a merge request merged as exactly this commit, credited to its recorded author', async () => {
+    const db = await mappedDb('gitlab', 'group/project');
+    const provider = new FakeProvider();
+    const run = (actor: string) => confirmForgeCommits(GL_REPO, {
+      required: [GL_SHA], author: check(db, 'gitlab', actor, { kind: 'merge', number: 7 }),
+    }, null, provider.fetch);
+    expect((await run('agent_1')).status).toBe('not_found'); // no such merge request
+    provider.glMergeRequests.set(7, { state: 'opened', merge_commit_sha: GL_SHA, author: { id: 501, username: 'pusher-person' } });
+    expect(await run('agent_1')).toEqual({ status: 'not_found', reason: 'merge_request_not_merged_as_this_commit' });
+    provider.glMergeRequests.set(7, { state: 'merged', merge_commit_sha: GL_PARENT, author: { id: 501, username: 'pusher-person' } });
+    expect(await run('agent_1')).toEqual({ status: 'not_found', reason: 'merge_request_not_merged_as_this_commit' });
+    provider.glMergeRequests.set(7, { state: 'merged', merge_commit_sha: GL_SHA, author: { id: 501, username: 'pusher-person' } });
+    expect((await run('attacker')).status).toBe('not_found');
+    expect((await run('agent_1')).status).toBe('confirmed');
+  });
+
+  it('Bitbucket: the commit record\'s linked account confirms; another actor never does', async () => {
+    const db = await mappedDb('bitbucket', 'workspace/repo');
+    const provider = new FakeProvider();
+    provider.bbAuthor.set(BB_SHA, { raw: 'Someone <unmapped@example.com>', user: { uuid: '{bb-author-uuid}', nickname: 'x' } });
+    const run = (actor: string) => confirmForgeCommits(BB_REPO, {
+      required: [BB_SHA], author: check(db, 'bitbucket', actor, { kind: 'push', receivedAtMs: RECEIVED }),
+    }, null, provider.fetch);
+    expect((await run('agent_1')).status).toBe('confirmed');
+    expect((await run('attacker')).status).toBe('not_found');
+  });
+
+  it('RED: a Bitbucket push by a vendor identity stays held (Bitbucket records no pusher), never confirmed', async () => {
+    const db = await mappedDb('bitbucket', 'workspace/repo');
+    const provider = new FakeProvider();
+    provider.bbAuthor.set(BB_SHA, { raw: 'Claude <noreply@anthropic.com>' });
+    const answer = await confirmForgeCommits(BB_REPO, {
+      required: [BB_SHA], author: check(db, 'bitbucket', 'agent_1', { kind: 'push', receivedAtMs: RECEIVED }),
+    }, null, provider.fetch);
+    expect(answer).toEqual({ status: 'unavailable', reason: 'provider_records_no_pusher' });
+  });
+
+  it('Bitbucket merges: a pull request merged as this commit (12+ character prefix), credited to its author', async () => {
+    const db = await mappedDb('bitbucket', 'workspace/repo');
+    const provider = new FakeProvider();
+    const run = (actor: string) => confirmForgeCommits(BB_REPO, {
+      required: [BB_SHA], author: check(db, 'bitbucket', actor, { kind: 'merge', number: 3 }),
+    }, null, provider.fetch);
+    provider.bbPullRequests.set(3, { state: 'MERGED', merge_commit: { hash: BB_SHA.slice(0, 8) }, author: { uuid: '{bb-author-uuid}' } });
+    expect((await run('agent_1')).status).toBe('not_found'); // an 8-character prefix is not enough
+    provider.bbPullRequests.set(3, { state: 'OPEN', merge_commit: { hash: BB_SHA.slice(0, 12) }, author: { uuid: '{bb-author-uuid}' } });
+    expect((await run('agent_1')).status).toBe('not_found');
+    provider.bbPullRequests.set(3, { state: 'MERGED', merge_commit: { hash: BB_SHA.slice(0, 12) }, author: { uuid: '{bb-author-uuid}' } });
+    expect((await run('attacker')).status).toBe('not_found');
+    expect((await run('agent_1')).status).toBe('confirmed');
+  });
+
+  it('RED: a held delivery whose sealed actor is not the provider\'s author is refuted when the resolver asks', async () => {
+    const db = await mappedDb('gitlab', 'group/project');
+    const provider = new FakeProvider();
+    const held = (economicActor: string, extra: Partial<ForgeCommitConfirmationRecord> = {}): ForgeCommitConfirmationRecord => ({
+      schema_version: 'forge-commit-confirmation/v1', pe_id: 'pe_held', action_type: 'service:gitlab_push',
+      provider: 'gitlab', installation_id: '100', project_path: 'group/project', commit_sha: GL_SHA,
+      install_user_id: 'owner_wallet', economic_actor_id: economicActor, held_reason: 'unavailable',
+      created_at_ms: RECEIVED, delivery_id: 'd', corroboration_owner_id: economicActor, corroboration_state: 'pending',
+      sweep_state: null, corroboration_check_due_at_ms: null, ...extra,
+    });
+    const confirmHeld = (record: ForgeCommitConfirmationRecord) =>
+      forgeConfirmation.confirmHeldForgeCommit(db, record, provider.fetch);
+    expect((await confirmHeld(held('attacker'))).status).toBe('not_found');
+    expect((await confirmHeld(held('agent_1'))).status).toBe('confirmed');
+    // A merge held without the merge's number cannot be attributed: it stays held.
+    expect(await confirmHeld(held('agent_1', { action_type: 'service:gitlab_mr_merged' })))
+      .toEqual({ status: 'unavailable', reason: 'merge_number_not_recorded' });
   });
 });

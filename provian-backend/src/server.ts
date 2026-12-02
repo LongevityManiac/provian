@@ -42,6 +42,7 @@ import { cache } from './cache';
 import type { ConnectionTokenBeneficiaryLink } from './cache';
 import { createPreAuthRateLimitMiddleware } from './pre-auth-rate-limit';
 import { largeJsonBody, LargeBodySlots, type LargeBodyPrecheck } from './large-body-gate';
+import { rateLimitIpKey } from './rate-limit-bucket';
 import { precheckWalletAuthToken } from './routes/middleware/wallet-auth';
 import type { IncomingMessage, ServerResponse } from 'http';
 import { lookupRecoveryUser, type RecoveryLookupDb } from './routes/recovery-user-select';
@@ -397,7 +398,11 @@ const captureRawBody = (req: IncomingMessage, _res: ServerResponse, buf: Buffer)
 const checkLargeBodyRate = (key: string, limit: number, windowSeconds: number) => cache.checkRateLimit(key, limit, windowSeconds);
 const hasDeviceCredential = (req: Request): boolean => /^(DeviceKey|DeviceSignature|Basic) /.test(req.headers.authorization ?? '');
 const precheckDevice = async (req: Request): Promise<LargeBodyPrecheck> => {
-  const checked = await precheckDeviceCredential(db, req.headers.authorization);
+  const checked = await precheckDeviceCredential(db, req.headers.authorization, {
+    method: req.method,
+    path: (req.originalUrl || req.url).split('?')[0],
+    signatureHeader: req.headers['x-provian-signature'],
+  });
   return checked.ok ? { ok: true, principal: `device:${checked.deviceId}`, verified: checked.verified } : checked;
 };
 const hasWalletCredential = (req: Request): boolean => {
@@ -436,14 +441,17 @@ app.use('/v1/archive/mobile/parts', largeJsonBody({
   hasCredential: hasWalletCredential, precheck: precheckWallet, checkRateLimit: checkLargeBodyRate, verify: captureRawBody,
 }));
 // Alchemy address-activity deliveries: a Solana delivery carries whole transactions. The webhook
-// signs the exact bytes, so before the body nothing names a principal: a large delivery must carry
-// a well-formed signature header and is bucketed by its transport IP; the signature itself is
-// verified over the body on the route.
+// signs the exact bytes (an HMAC over the body), so before the body nothing can be verified: a
+// large delivery must carry a well-formed signature header and is bucketed by its transport IP;
+// the signature itself is verified over the body on the route. Alchemy sends from data centres,
+// so its body must arrive at a data-centre rate: a sender that cannot keep that up is cut off
+// within seconds and cannot hold one of these slots by trickling.
+const ALCHEMY_BODY_RECEIVE_RATE = { minBytesPerSecond: 128 * 1024, graceMs: 5_000 };
 app.use('/v1/alchemy/address-activity', largeJsonBody({
   limitBytes: 4 * 1024 * 1024, bucket: 'alchemy', slots: alchemyBodySlots,
   hasCredential: (req) => /^[0-9a-f]{64}$/i.test(String(req.headers['x-alchemy-signature'] ?? '')),
   precheck: async () => ({ ok: true, principal: 'alchemy-webhook', verified: false }),
-  checkRateLimit: checkLargeBodyRate, verify: captureRawBody,
+  checkRateLimit: checkLargeBodyRate, verify: captureRawBody, receiveRate: ALCHEMY_BODY_RECEIVE_RATE,
 }));
 app.use(express.json({ inflate: false,
   limit: '220kb', // authenticated ciphertext of the former 100 KB logical request
@@ -1436,7 +1444,7 @@ app.post('/v1/users', async (req: Request, res: Response) => {
     // comfortably covers reinstalls and a shared NAT while bounding a flood.
     const usersClientIp = req.ip || req.socket.remoteAddress || 'unknown';
     try {
-      const usersIpRate = await cache.checkRateLimit(`rl:users-create:ip:${usersClientIp}`, 60, 3600);
+      const usersIpRate = await cache.checkRateLimit(`rl:users-create:ip:${rateLimitIpKey(usersClientIp)}`, 60, 3600);
       if (!usersIpRate.allowed) {
         res.set('Retry-After', String(usersIpRate.retryAfter || 3600));
         return res.status(429).json({ error: 'Too many account creations from this network. Try again later.' });
@@ -1571,7 +1579,7 @@ app.post('/v1/users/recover', async (req: Request, res: Response) => {
     // /v1/wallet/agent/create per-IP shape (req.ip behind the Cloud Run edge).
     const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
     {
-      const ipRes = await cache.checkRateLimitStrict(`recover:ip:${clientIp}`, 20, 3600);
+      const ipRes = await cache.checkRateLimitStrict(`recover:ip:${rateLimitIpKey(clientIp)}`, 20, 3600);
       if (ipRes.error === 'rate_limit_unavailable') {
         return res.status(503).json({ error: 'recovery_temporarily_unavailable' });
       }
@@ -4583,16 +4591,22 @@ app.post('/v1/internal/scheduler/standing-reconcile', async (req, res) => {
     // A hire that was never funded and can no longer be is closed and the job reopened.
     const { closeUnfundedHires } = await import('./core/commons/human-jobs');
     const unfunded_hires = await closeUnfundedHires(agentBankDeps).catch(sweepFailed('unfunded_hires'));
+    // A delivery's model receipt is read again once the worker's late meter batches can have
+    // arrived; a read that fails keeps its mark and is tried on the next run.
+    const { refreshDueModelReceipts } = await import('./core/commons/model-receipt');
+    const model_receipts = await refreshDueModelReceipts(agentBankDeps).catch(sweepFailed('model_receipts'));
 
     // PE METER: the adverse-row reconcile over `pe_history` is RETIRED — the meter's batch commit
     // counts every fresh act into `actor_stats_v1` in the same transaction as its act key, so there
     // is no lost bump to repair and no history to read (`actor-stats-backfill.ts`).
-    const failed = hire_disputes.failures > 0 || challenges.failures > 0 || unfunded_hires.failures > 0;
+    const failed = hire_disputes.failures > 0 || challenges.failures > 0 || unfunded_hires.failures > 0
+      || model_receipts.failures > 0;
     res.status(failed ? 500 : 200).json({
       standing_reconcile: 'retired_pe_meter_counts_in_commit',
       hire_disputes,
       challenges,
       unfunded_hires,
+      model_receipts,
     });
   } catch (error) {
     console.error('[Scheduler] Standing reconcile error:', error);

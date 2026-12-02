@@ -18,6 +18,7 @@ import { configureProgram, parseProgramDescription, ProgramWitnessRegistry, type
 import { sqliteAvailability } from './plugins/transcript/record-store';
 import { TranscriptPlugin } from './plugins/transcript/TranscriptPlugin';
 import type { ProvianObserver } from './ProvianObserver';
+import { liveAt } from './described-lane.test-support';
 
 const stamp = 1792800000000;
 const homes: string[] = [];
@@ -64,7 +65,7 @@ const archive = (db: Db, session: string, lastSeq: number, listed = true): void 
   if (listed) db.prepare('INSERT INTO cold_archives (session_id, last_seq, archived_at) VALUES (?, ?, ?)').run(session, lastSeq, stamp);
 };
 async function pass(h: string, registryFile: string, now: number): Promise<{ pes: number; broken: string[] }> {
-  const p = new TranscriptPlugin({ home: h, registry: new ProgramWitnessRegistry(registryFile), now: () => now });
+  const p = new TranscriptPlugin({ home: h, registry: new ProgramWitnessRegistry(registryFile), now: () => now, ...liveAt(now, 'demo') });
   await p.init(observer);
   await p.start();
   // The observer acknowledges each drained PE once it is persisted; an unacknowledged one is re-queued.

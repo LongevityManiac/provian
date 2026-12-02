@@ -6,8 +6,19 @@ jest.mock('./human-jobs', () => ({
   resolvePosterEvmAddress: async () => '0x' + '1'.repeat(40),
 }));
 
+const mockGeneratePE = jest.fn();
+jest.mock('../agent-bank/pe-utils', () => ({ generatePE: (...args: unknown[]) => mockGeneratePE(...args) }));
+
 import { acceptApplicant } from './human-jobs';
-import { MARKET_OFFERS_COLLECTION, parseOfferTerms, setMarketOfferStatus, takeMarketOffer, type MarketOffer } from './market-offers';
+import {
+  listMarketOffers, MARKET_OFFERS_COLLECTION, MAX_OPEN_OFFERS_PER_POSTER, MAX_TAKE_DEADLINE_HOURS, parseOfferTerms, postMarketOffer,
+  setMarketOfferStatus, takeMarketOffer, type MarketOffer,
+} from './market-offers';
+import { SAFETY_LIMITS } from '../agent-bank/types';
+import { createFakeFirestore, type FakeFirestore } from '../pvt/__test-helpers__/fake-firestore';
+import { runAtomicHooks } from './__test-helpers__/generate-pe-hooks';
+import { TEST_WINDOW } from './__test-helpers__/speech';
+import type { GeneratePEParams } from '../agent-bank/pe-utils';
 
 /** An in-memory Firestore enough for offers: docs by path, transactions applied in order. */
 function memoryDb(seed: Record<string, Record<string, unknown>>) {
@@ -121,10 +132,131 @@ describe('taking a standing offer', () => {
     expect([...db.docs.keys()].filter(k => k.startsWith('commons_human_jobs/'))).toHaveLength(1);
   });
 
-  it('only the poster changes an offer; withdrawn is final', async () => {
+  it('RED: a take refuses a deadline the escrow would refuse (the escrow\'s own bound), and takes one it allows', async () => {
+    expect(MAX_TAKE_DEADLINE_HOURS).toBe(SAFETY_LIMITS.MAX_AUTO_RELEASE_HOURS);
+    await expect(takeMarketOffer(deps(memoryDb(seed(offer()))), 'hirer_user', 'hirer_user', null, 'moff_1', { deadline_hours: MAX_TAKE_DEADLINE_HOURS + 1 }))
+      .rejects.toThrow(new RegExp(`at most ${MAX_TAKE_DEADLINE_HOURS}`));
+    await expect(takeMarketOffer(deps(memoryDb(seed(offer()))), 'hirer_user', 'hirer_user', null, 'moff_1', { deadline_hours: 2160 }))
+      .rejects.toThrow(/deadline_hours/);
+    expect(acceptApplicant).not.toHaveBeenCalled();
     const db = memoryDb(seed(offer()));
-    await expect(setMarketOfferStatus(db as never, 'someone', 'moff_1', 'paused')).rejects.toThrow(/Only the poster/);
-    expect((await setMarketOfferStatus(db as never, 'wallet_aw_worker', 'moff_1', 'withdrawn')).status).toBe('withdrawn');
-    await expect(setMarketOfferStatus(db as never, 'wallet_aw_worker', 'moff_1', 'open')).rejects.toThrow(/withdrawn/);
+    (acceptApplicant as jest.Mock).mockImplementation(async (_d, _p, _a, _addr, jobId) => ({ job: db.docs.get(`commons_human_jobs/${jobId}`), escrow_id: 'esc_3' }));
+    expect((await takeMarketOffer(deps(db), 'hirer_user', 'hirer_user', null, 'moff_1', { deadline_hours: MAX_TAKE_DEADLINE_HOURS })).escrow_id).toBe('esc_3');
+  });
+});
+
+describe('offer status changes are Commons actions', () => {
+  const fsDeps = (db: FakeFirestore) => ({ db, cache: { checkRateLimit: async () => ({ allowed: true }) } } as never);
+  const seedOffer = (db: FakeFirestore, id: string, over: Partial<MarketOffer> = {}) =>
+    db.store.set(`${MARKET_OFFERS_COLLECTION}/${id}`, offer({ offer_id: id, ...over }) as unknown as Record<string, unknown>);
+  beforeEach(() => { mockGeneratePE.mockReset(); mockGeneratePE.mockImplementation(runAtomicHooks('pe_status')); });
+
+  it('pause, reopen and withdraw each write a record-only PE with the status; only the poster; withdrawn is final', async () => {
+    const db = createFakeFirestore();
+    seedOffer(db, 'moff_1');
+    await expect(setMarketOfferStatus(fsDeps(db), 'someone', 'someone', null, 'moff_1', 'paused')).rejects.toThrow(/Only the poster/);
+    expect(mockGeneratePE).not.toHaveBeenCalled();
+    for (const status of ['paused', 'open', 'withdrawn'] as const) {
+      expect((await setMarketOfferStatus(fsDeps(db), 'wallet_aw_worker', 'agent_w', null, 'moff_1', status)).status).toBe(status);
+      expect(db.store.get(`${MARKET_OFFERS_COLLECTION}/moff_1`)).toMatchObject({ status });
+    }
+    expect(mockGeneratePE).toHaveBeenCalledTimes(3);
+    for (const [i, status] of (['paused', 'open', 'withdrawn'] as const).entries()) {
+      const params = mockGeneratePE.mock.calls[i][1] as GeneratePEParams;
+      expect(params.actionType).toBe('human_job_posted');
+      expect(params.metadata).toMatchObject({ listing_kind: 'standing_offer', offer_id: 'moff_1', offer_status: status });
+      // A record, not speech: no talking pass and no ordinary-intake marker, so it seals record-only.
+      expect(params.speechWindow).toBeUndefined();
+      expect(params.durableViaOrdinaryIntake).toBeUndefined();
+    }
+    await expect(setMarketOfferStatus(fsDeps(db), 'wallet_aw_worker', 'agent_w', null, 'moff_1', 'open')).rejects.toThrow(/withdrawn/);
+    expect(mockGeneratePE).toHaveBeenCalledTimes(3);
+  });
+
+  it('asking for the status the offer already has changes nothing and writes no PE', async () => {
+    const db = createFakeFirestore();
+    seedOffer(db, 'moff_1', { status: 'paused' });
+    expect((await setMarketOfferStatus(fsDeps(db), 'wallet_aw_worker', 'agent_w', null, 'moff_1', 'paused')).status).toBe('paused');
+    expect(mockGeneratePE).not.toHaveBeenCalled();
+  });
+
+  it('RED: reopening counts against the open-offer cap, inside the write', async () => {
+    const db = createFakeFirestore();
+    for (let i = 0; i < MAX_OPEN_OFFERS_PER_POSTER; i++) seedOffer(db, `moff_open_${i}`);
+    seedOffer(db, 'moff_paused', { status: 'paused' });
+    await expect(setMarketOfferStatus(fsDeps(db), 'wallet_aw_worker', 'agent_w', null, 'moff_paused', 'open')).rejects.toThrow(/At most/);
+    expect(db.store.get(`${MARKET_OFFERS_COLLECTION}/moff_paused`)).toMatchObject({ status: 'paused' });
+    // With one open offer paused, the reopen fits.
+    await setMarketOfferStatus(fsDeps(db), 'wallet_aw_worker', 'agent_w', null, 'moff_open_0', 'paused');
+    expect((await setMarketOfferStatus(fsDeps(db), 'wallet_aw_worker', 'agent_w', null, 'moff_paused', 'open')).status).toBe('open');
+  });
+
+  it('RED: a post is counted against the cap inside its write, so a post that lands at the cap is refused', async () => {
+    const db = createFakeFirestore();
+    db.store.set('commons_profiles/wallet_aw_worker', { participant_type: 'agent' });
+    for (let i = 0; i < MAX_OPEN_OFFERS_PER_POSTER - 1; i++) seedOffer(db, `moff_open_${i}`);
+    const body = { title: 'T', offer_kind: 'skill', skill: 'x', price_pvt: '1000000000000000000', availability: 'now' };
+    // Another post lands between this post's checks and its write.
+    mockGeneratePE.mockImplementationOnce(async (d: unknown, params: GeneratePEParams) => {
+      seedOffer(db, 'moff_racing');
+      return runAtomicHooks('pe_post')(d, params);
+    });
+    await expect(postMarketOffer(fsDeps(db), 'wallet_aw_worker', 'agent_w', null, body, TEST_WINDOW)).rejects.toThrow(/At most/);
+    expect([...db.store.keys()].filter((k) => k.startsWith(`${MARKET_OFFERS_COLLECTION}/`))).toHaveLength(MAX_OPEN_OFFERS_PER_POSTER);
+  });
+});
+
+describe('listing offers', () => {
+  const seedMany = (db: FakeFirestore, n: number, over: (i: number) => Partial<MarketOffer> = () => ({})) => {
+    for (let i = 0; i < n; i++) {
+      const id = `moff_${String(i).padStart(4, '0')}`;
+      db.store.set(`${MARKET_OFFERS_COLLECTION}/${id}`, offer({ offer_id: id, created_at: 1_000 + i, poster_wallet_id: `wallet_aw_p${i % 7}`, ...over(i) }) as unknown as Record<string, unknown>);
+    }
+  };
+  async function readAll(db: FakeFirestore, opts: Record<string, unknown>): Promise<string[]> {
+    const ids: string[] = [];
+    let cursor: string | undefined;
+    for (let pages = 0; pages < 100; pages++) {
+      const page = await listMarketOffers(db as never, { ...opts, cursor });
+      ids.push(...page.offers.map((o) => o.offer_id));
+      if (!page.next_cursor) return ids;
+      cursor = page.next_cursor;
+    }
+    throw new Error('did not end');
+  }
+
+  it('RED: above 500 open offers the newest come first, and every one is reachable page by page', async () => {
+    const db = createFakeFirestore();
+    seedMany(db, 620);
+    const first = await listMarketOffers(db as never, { limit: 200 });
+    expect(first.offers[0].offer_id).toBe('moff_0619');
+    expect(first.offers).toHaveLength(200);
+    const all = await readAll(db, { limit: 200 });
+    expect(all).toHaveLength(620);
+    expect(new Set(all).size).toBe(620);
+  });
+
+  it('filters are part of the query: a filtered list reaches every match and never a hidden, paused or withdrawn offer', async () => {
+    const db = createFakeFirestore();
+    seedMany(db, 300, (i) => ({
+      currency: i % 2 ? 'usdc' : 'pvt',
+      ...(i % 25 === 0 ? { public_visibility: 'hidden_revoked_burn' } : {}),
+      ...(i % 25 === 1 ? { status: 'paused' as const } : {}),
+      ...(i % 25 === 2 ? { status: 'withdrawn' as const } : {}),
+    }));
+    const usdc = await readAll(db, { currency: 'usdc', limit: 30 });
+    const expected = Array.from({ length: 300 }, (_, i) => i).filter((i) => i % 2 === 1 && ![0, 1, 2].includes(i % 25));
+    expect(usdc.sort()).toEqual(expected.map((i) => `moff_${String(i).padStart(4, '0')}`).sort());
+  });
+
+  it('a poster\'s own list shows its open and paused offers, never withdrawn ones', async () => {
+    const db = createFakeFirestore();
+    seedMany(db, 21, (i) => ({ poster_wallet_id: 'wallet_aw_me', status: i % 3 === 0 ? 'withdrawn' : i % 3 === 1 ? 'paused' : 'open' }));
+    const mine = await readAll(db, { poster_wallet_id: 'wallet_aw_me', limit: 5 });
+    expect(mine).toHaveLength(14);
+  });
+
+  it('RED: a malformed cursor is refused', async () => {
+    await expect(listMarketOffers(createFakeFirestore() as never, { cursor: 'nope' })).rejects.toThrow(/cursor/);
   });
 });

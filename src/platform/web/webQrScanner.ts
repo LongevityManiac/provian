@@ -42,38 +42,149 @@ export function qrWorkerSource(decoderUrl: string): string {
 type Pending = { resolve: (value: BarcodeScanningResult | null) => void; reject: (reason: Error) => void };
 type Decode = (image: ImageData) => Promise<BarcodeScanningResult | null>;
 
+/** How many decoder workers a page may start before the scanner gives up. */
+export const QR_WORKER_MAX_STARTS = 3;
+/** The wait before the first restart after a worker fails; each later restart waits twice as long. */
+export const QR_WORKER_RETRY_BASE_MS = 1_000;
+
+/**
+ * The scanner's terminal state: every allowed worker failed, so no further worker is started and
+ * the scan loop stops. The caller sees it once through `onError`.
+ */
+export class QrDecoderUnavailableError extends Error {
+  constructor(reason: string) {
+    super(`QR decoder unavailable: ${reason}. Reload the page to try again.`);
+    this.name = 'QrDecoderUnavailableError';
+  }
+}
+
+/** The part of a Worker the decoder uses. */
+export interface QrWorkerLike {
+  onmessage: ((e: MessageEvent<BarcodeScanningResult | null>) => void) | null;
+  onerror: ((e: ErrorEvent) => void) | null;
+  postMessage(image: ImageData): void;
+  terminate(): void;
+}
+
+export interface QrDecoderDeps {
+  /** Starts one worker; throws when the browser refuses it. `release` frees what the start allocated. */
+  startWorker: () => { worker: QrWorkerLike; release: () => void };
+  now: () => number;
+}
+
+/**
+ * One worker at a time. A worker that fails rejects the frames it held and is replaced only after a
+ * backoff (frames in the wait decode to nothing). After `QR_WORKER_MAX_STARTS` failed workers the
+ * decoder is terminal: every call rejects with `QrDecoderUnavailableError` and no worker is started.
+ */
+export function createQrDecoder(deps: QrDecoderDeps): Decode {
+  let active: Decode | null = null;
+  let failures = 0;
+  let retryAt = 0;
+  let lastReason = 'worker error';
+
+  const fail = (reason: string): Error => {
+    failures += 1;
+    lastReason = reason;
+    retryAt = deps.now() + QR_WORKER_RETRY_BASE_MS * 2 ** (failures - 1);
+    return failures >= QR_WORKER_MAX_STARTS
+      ? new QrDecoderUnavailableError(reason)
+      : new Error(`QR decoder failed: ${reason}`);
+  };
+
+  const start = (): Decode | Error => {
+    let started: { worker: QrWorkerLike; release: () => void };
+    try {
+      started = deps.startWorker();
+    } catch (error) {
+      return fail(error instanceof Error && error.message ? error.message : 'worker refused');
+    }
+    const { worker, release } = started;
+    const pending: Pending[] = [];
+    worker.onmessage = (e) => {
+      pending.shift()?.resolve(e.data);
+    };
+    const decode: Decode = (image) =>
+      new Promise((resolve, reject) => {
+        pending.push({ resolve, reject });
+        worker.postMessage(image);
+      });
+    worker.onerror = (e) => {
+      e.preventDefault();
+      worker.terminate();
+      release();
+      if (active === decode) active = null;
+      const error = fail(e.message || 'worker error');
+      for (const p of pending.splice(0)) p.reject(error);
+    };
+    return decode;
+  };
+
+  return (image) => {
+    if (failures >= QR_WORKER_MAX_STARTS) return Promise.reject(new QrDecoderUnavailableError(lastReason));
+    if (!active) {
+      if (failures > 0 && deps.now() < retryAt) return Promise.resolve(null);
+      const started = start();
+      if (started instanceof Error) return Promise.reject(started);
+      active = started;
+    }
+    return active(image);
+  };
+}
+
 let decoder: Decode | null = null;
 
-/** One worker for the page, started on the first frame scanned. A failed worker is replaced on the next frame. */
+/** The page's decoder, created on the first frame scanned. */
 function getDecoder(): Decode {
   if (decoder) return decoder;
   if (typeof window === 'undefined' || typeof Worker === 'undefined') {
     return async () => {
-      throw new Error('QR scanning needs a browser');
+      throw new QrDecoderUnavailableError('QR scanning needs a browser');
     };
   }
   const source = qrWorkerSource(`${window.location.origin}${JSQR_PATH}`);
-  const workerUrl = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
-  const worker = new Worker(workerUrl);
-  const pending: Pending[] = [];
-  worker.onmessage = (e: MessageEvent<BarcodeScanningResult | null>) => {
-    pending.shift()?.resolve(e.data);
-  };
-  worker.onerror = (e: ErrorEvent) => {
-    e.preventDefault();
-    worker.terminate();
-    URL.revokeObjectURL(workerUrl);
-    if (decoder === decode) decoder = null;
-    const error = new Error(`QR decoder failed: ${e.message || 'worker error'}`);
-    for (const p of pending.splice(0)) p.reject(error);
-  };
-  const decode: Decode = (image) =>
-    new Promise((resolve, reject) => {
-      pending.push({ resolve, reject });
-      worker.postMessage(image);
-    });
-  decoder = decode;
-  return decode;
+  decoder = createQrDecoder({
+    startWorker: () => {
+      const workerUrl = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+      try {
+        return { worker: new Worker(workerUrl), release: () => URL.revokeObjectURL(workerUrl) };
+      } catch (error) {
+        URL.revokeObjectURL(workerUrl);
+        throw error;
+      }
+    },
+    now: () => Date.now(),
+  });
+  return decoder;
+}
+
+type ScanCallbacks = {
+  onScanned?: (scanningResult: { nativeEvent: BarcodeScanningResult }) => void;
+  onError?: MountErrorListener;
+};
+
+/**
+ * One frame of the scan loop: capture, decode, report. Returns false when the loop must stop: the
+ * decoder is terminal (reported once through `onError`) or there is no one to report a code to.
+ */
+export async function scanFrame(
+  capture: () => ImageData | null,
+  decode: Decode,
+  isRunning: () => boolean,
+  { onScanned, onError }: ScanCallbacks,
+): Promise<boolean> {
+  if (!onScanned) return false;
+  try {
+    const image = capture();
+    if (image) {
+      const result = await decode(image);
+      if (isRunning() && result?.data) onScanned({ nativeEvent: result });
+    }
+    return true;
+  } catch (error) {
+    onError?.({ nativeEvent: { message: error instanceof Error ? error.message : String(error) } });
+    return !(error instanceof QrDecoderUnavailableError);
+  }
 }
 
 /** Same contract as expo-camera's `useWebQRScanner`, which ExpoCamera.web calls. */
@@ -110,27 +221,27 @@ export function useWebQRScanner(
 
     const scanAsync = async (): Promise<void> => {
       const { captureOptions: options, onScanned: scanned, onError: failed } = latest.current;
-      if (!isRunning.current || !scanned) {
+      if (!isRunning.current) {
         stop();
         return;
       }
-      try {
-        const image = captureImageData(video.current, options);
-        if (image) {
-          const result = await getDecoder()(image);
-          if (isRunning.current && result?.data) scanned({ nativeEvent: result });
-        }
-      } catch (error) {
-        failed?.({ nativeEvent: { message: error instanceof Error ? error.message : String(error) } });
-      } finally {
-        const every = latest.current.interval;
-        if (every === 0) {
-          stop();
-        } else if (isRunning.current) {
-          timeout.current = setTimeout(() => {
-            void scanAsync();
-          }, !every || every < 0 ? 16 : every);
-        }
+      const keepGoing = await scanFrame(
+        () => captureImageData(video.current, options),
+        getDecoder(),
+        () => isRunning.current,
+        { onScanned: scanned, onError: failed },
+      );
+      if (!keepGoing) {
+        stop();
+        return;
+      }
+      const every = latest.current.interval;
+      if (every === 0) {
+        stop();
+      } else if (isRunning.current) {
+        timeout.current = setTimeout(() => {
+          void scanAsync();
+        }, !every || every < 0 ? 16 : every);
       }
     };
 

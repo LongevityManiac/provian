@@ -1,6 +1,7 @@
 import {openPrivatePricing} from './private-pricing';
 import { parseModelUsage, type ModelUsage } from '../provenance/model-usage';
 import { isReplicationPackHash } from '../pvt/policy/replication-pack';
+import { fencedLaneOf } from './device-lane-fence';
 /**
  * PE METER — a device batch's act, turned into the accrual's pricing inputs.
  *
@@ -358,7 +359,11 @@ export async function deviceActToAccrualParams(
     witnessedAtMs: lane.receivedAtMs,
   };
   const modelUsage = parseModelUsage(metadata?.model_usage) ?? null;
-  return { ok: true, params, walletId: device.owner_wallet_id ?? null, ...(note ? { note } : {}), ...(modelUsage ? { modelUsage } : {}) };
+  const fencedLane = lane.bodyBound && device.device_id ? fencedLaneOf(actionType, metadata?.tool) : null;
+  return {
+    ok: true, params, walletId: device.owner_wallet_id ?? null, ...(note ? { note } : {}), ...(modelUsage ? { modelUsage } : {}),
+    ...(fencedLane !== null ? { laneFence: { deviceId: device.device_id as string, lane: fencedLane } } : {}),
+  };
 }
 
 /** The lineage registry row to write with the batch commit (null when no act touched it). */

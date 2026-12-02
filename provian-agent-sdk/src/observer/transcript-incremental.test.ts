@@ -10,6 +10,7 @@ import { configureProgram, ProgramWitnessRegistry, sourceCheckpoint, recordSourc
 import { TranscriptPlugin, TRANSCRIPT_STAMP_SETTLE_MS } from './plugins/transcript/TranscriptPlugin';
 import type { ProvianObserver } from './ProvianObserver';
 import type { PluginPE } from './types';
+import { liveAt } from './described-lane.test-support';
 
 const stamp = 1791480000000;
 const homes: string[] = [];
@@ -33,7 +34,7 @@ function setup(files = 1) {
   return { h, root, spec, file: paths[0], paths, registry: new ProgramWitnessRegistry(registryFile) };
 }
 async function lane(f: ReturnType<typeof setup>, stampSettleMs = 0): Promise<TranscriptPlugin> {
-  const p = new TranscriptPlugin({ home: f.h, registry: f.registry, now: () => stamp + 5000, stampSettleMs });
+  const p = new TranscriptPlugin({ home: f.h, registry: f.registry, now: () => stamp + 5000, stampSettleMs, ...liveAt(stamp, 'demo') });
   await p.init(observer); await p.start(); return p;
 }
 /** Drain and acknowledge, as the observer does after a successful submission. */
@@ -110,7 +111,7 @@ describe('transcript lane — a pass costs what changed, and mints each response
     await p.stop();
   });
 
-  it('a file rewritten in place to a longer length is read whole: old responses do not repeat, the new one mints once', async () => {
+  it('a file rewritten in place to a longer length is read whole: nothing in the rewrite mints, a response appended after it mints once', async () => {
     const f = setup();
     const a = response('a'), b = response('b'), c = response('c');
     fs.appendFileSync(f.file, a + b);
@@ -118,10 +119,15 @@ describe('transcript lane — a pass costs what changed, and mints each response
     expect(take(p)).toHaveLength(2);
     await p.rescan();
     // Same inode, new leading bytes, larger size: only the prefix hash can tell this from an append.
+    // RED: a record edited into the rewrite (c, within what the lane had read) never mints.
     const rewritten = b + a + c;
     fs.writeFileSync(f.file, rewritten);
     await p.rescan();
     expect(p.lastScan().bytesParsed).toBe(Buffer.byteLength(rewritten));
+    expect(take(p)).toEqual([]);
+    // Control: a response appended after the rewrite mints once.
+    fs.appendFileSync(f.file, response('d'));
+    await p.rescan();
     const pes = take(p);
     expect(pes).toHaveLength(1);
     await p.rescan();
@@ -193,7 +199,7 @@ describe('transcript lane — a pass costs what changed, and mints each response
   it('tick starts a pass without blocking, never overlaps one, and the event loop turns while it runs', async () => {
     const f = setup(8);
     let clock = stamp + 5000;
-    const p = new TranscriptPlugin({ home: f.h, registry: f.registry, now: () => clock, stampSettleMs: 0 });
+    const p = new TranscriptPlugin({ home: f.h, registry: f.registry, now: () => clock, stampSettleMs: 0, ...liveAt(stamp, 'demo') });
     await p.init(observer); await p.start(); take(p);
     for (const file of f.paths) fs.appendFileSync(file, response('tick-' + path.basename(file)));
     clock += 5000;

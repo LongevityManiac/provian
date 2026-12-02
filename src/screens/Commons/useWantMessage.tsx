@@ -139,6 +139,9 @@ export function useWantMessage(params: { myId: string | null; navigation: Naviga
             const price = await currentSpeechWindowPrice().catch(() => PRESENTATION_FLOOR_PVT);
             setPassPrice(price);
             setPassNote(moved ? t('work.priceMoved', { pvt: price }) : null);
+          } else if (err instanceof Error && err.message === 'commons_speech_price_unavailable') {
+            // The price could not be read at the charge: nothing was burned and the message was not sent.
+            Alert.alert(t('common.errorTitle'), t('overhaul.priceUnavailable'));
           } else {
             Alert.alert(t('common.errorTitle'), errorDisplayCopy(err instanceof Error ? err.message : t('commons.threadSendFailed')));
           }

@@ -37,7 +37,7 @@ import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import type { ObserverPlugin } from '../PluginInterface';
+import type { ObserverPlugin, PECommitOutcome } from '../PluginInterface';
 import type { ProvianObserver } from '../../ProvianObserver';
 import type { PluginContribution, PluginPE, SessionState } from '../../types';
 import type { InputOrigin } from '../../../input-origins';
@@ -97,11 +97,32 @@ export const CHAT_TURN_SETTLE_MS = 45_000;
 /** Whose models a desktop chat provider's turns are, as the turn lanes name them. */
 const CHAT_MODEL_PROVIDER: Readonly<Record<string, string>> = { claude: 'anthropic', chatgpt: 'openai', gemini: 'gemini' };
 
-/** True when the machine's turn lanes minted this chat's time as the same provider's tool-calling turns. */
-export function chatCoveredByTurns(chatProvider: string, windowStart: number, windowEnd: number, turns: ReadonlyArray<{ provider: string | null; at: number }>): boolean {
+/** A session host that is a provider's desktop app (`claude-desktop`, `codex-desktop`), as a session store names it. */
+const DESKTOP_HOST = /(^|-)desktop($|-)/;
+
+/**
+ * True when this chat is the same exchange as tool-calling turns the machine's turn lanes minted, so it
+ * is not minted again as a conversation: the chat was in the provider's own desktop app (never a browser
+ * tab), and in its time that app's own sessions (their store names the desktop app as their host) ran
+ * the same provider's tool-calling turns. A turn another program ran (a CLI in a terminal, another
+ * harness through the proxy) is other work, and the chat still mints.
+ */
+export function chatCoveredByTurns(
+  chatProvider: string, windowStart: number, windowEnd: number,
+  turns: ReadonlyArray<{ provider: string | null; at: number; host?: string | null }>,
+  inDesktopApp: boolean,
+): boolean {
   const modelProvider = CHAT_MODEL_PROVIDER[chatProvider];
-  return modelProvider !== undefined && turns.some(t => t.provider === modelProvider && t.at >= windowStart && t.at <= windowEnd + CHAT_TURN_SETTLE_MS);
+  return inDesktopApp && modelProvider !== undefined && turns.some(t =>
+    t.provider === modelProvider && typeof t.host === 'string' && DESKTOP_HOST.test(t.host)
+    && t.at >= windowStart && t.at <= windowEnd + CHAT_TURN_SETTLE_MS);
 }
+
+/** A finished chat on its way to the relay: held for the turn lanes to settle, then decided (kept on disk
+ *  until the relay has it, so a crash after the decision resubmits it under the same key). */
+interface HeldChat { pe: PluginPE; provider: string; decideAt: number; inDesktopApp?: boolean; decided?: boolean }
+/** Foreground changes kept to tell, for a finished chat, whether it was in the provider's desktop app. */
+const FOREGROUND_LOG_MAX = 500;
 
 export interface LLMSessionPluginOptions {
   /** Config file path override. Defaults to ~/.provian/config.json. */
@@ -188,8 +209,12 @@ export class LLMSessionPlugin implements ObserverPlugin {
   private bridgeSource: 'helper' | 'android' | null = null;
   private stateMachine: LLMSessionStateMachine | null = null;
   private queue: PluginPE[] = [];
-  /** Finished chats waiting for the session-file lanes to settle their turns. */
-  private held: Array<{ pe: PluginPE; provider: string; decideAt: number }> = [];
+  /** Finished chats waiting for the session-file lanes to settle their turns, and decided chats the relay does not have yet. */
+  private held: HeldChat[] = [];
+  /** Each foreground change: the provider then in front (null: none) and whether it was its desktop app. */
+  private foregroundLog: Array<{ at: number; provider: string | null; desktopApp: boolean }> = [];
+  /** Whether the provider context resolved last came from a desktop app (bundle id / process name) or a browser URL. */
+  private lastResolvedDesktopApp = false;
 
   /**
    * Prompt 2: the last browser URL seen per provider, set where the URL is in
@@ -230,11 +255,13 @@ export class LLMSessionPlugin implements ObserverPlugin {
     if (this.heldPath) {
       try {
         const saved = JSON.parse(fs.readFileSync(this.heldPath, 'utf8')) as unknown;
-        if (Array.isArray(saved)) this.held = saved.filter((h): h is { pe: PluginPE; provider: string; decideAt: number } =>
+        if (Array.isArray(saved)) this.held = saved.filter((h): h is HeldChat =>
           !!h && typeof h === 'object' && typeof (h as { provider?: unknown }).provider === 'string'
           && typeof (h as { decideAt?: unknown }).decideAt === 'number' && !!(h as { pe?: unknown }).pe);
       } catch { /* none held */ }
     }
+    // A chat decided before a restart that the relay may not have: submitted again under its own key.
+    this.queue = this.held.filter(h => h.decided).map(h => h.pe);
   }
   private readonly heldPath: string | null;
   /** A finished chat waits on disk, so a restart inside its settle window decides it after, not loses it. */
@@ -380,7 +407,7 @@ export class LLMSessionPlugin implements ObserverPlugin {
       // session, so it is still dropped (this is the restored pre- guard, not
       // a new threshold).
       if (!Number.isFinite(o.activeDurationMs) || o.activeDurationMs <= 0) continue;
-      this.held.push({ pe: this.buildPE(o), provider: o.provider, decideAt: now + (this.options.turnSettleMs ?? CHAT_TURN_SETTLE_MS) });
+      this.held.push({ pe: this.buildPE(o), provider: o.provider, decideAt: now + (this.options.turnSettleMs ?? CHAT_TURN_SETTLE_MS), inDesktopApp: this.wasInDesktopApp(o.provider, o.windowStart, o.windowEnd) });
       this.saveHeld();
     }
     this.releaseHeld(now);
@@ -394,21 +421,51 @@ export class LLMSessionPlugin implements ObserverPlugin {
    * desktop app writes those sessions) was minted there; it is not minted again as a conversation.
    */
   private releaseHeld(now: number): void {
-    const due = this.held.filter(h => h.decideAt <= now);
+    const due = this.held.filter(h => !h.decided && h.decideAt <= now);
     if (!due.length) return;
-    this.held = this.held.filter(h => h.decideAt > now);
-    this.saveHeld();
     const ledger = (this.options.turnLedger ?? sharedTurnLedger)();
+    const released: PluginPE[] = [];
     for (const h of due) {
-      if (chatCoveredByTurns(h.provider, h.pe.windowStart, h.pe.windowEnd, ledger.turns())) { this.observer?.log('info', 'desktop chat minted as tool turns', { provider: h.provider }); continue; }
-      this.queue.push(h.pe);
+      // A chat held from an earlier version, with no record of where it was, is taken as in the desktop app.
+      if (chatCoveredByTurns(h.provider, h.pe.windowStart, h.pe.windowEnd, ledger.turns(), h.inDesktopApp ?? true)) {
+        this.held = this.held.filter(x => x !== h);
+        this.observer?.log('info', 'desktop chat minted as tool turns', { provider: h.provider });
+        continue;
+      }
+      h.decided = true;
+      released.push(h.pe);
     }
+    // The decision is on disk before the chat is handed over: a crash after it resubmits the chat under
+    // the same key (the relay answers with the PE it made), never decides it again or loses it.
+    this.saveHeld();
+    this.queue.push(...released);
+  }
+
+  /** Was the provider's desktop app (not a browser tab) in front at any moment of [start, end]? */
+  private wasInDesktopApp(provider: string, start: number, end: number): boolean {
+    const log = this.foregroundLog;
+    for (let i = 0; i < log.length; i++) {
+      const e = log[i];
+      if (e.provider !== provider || !e.desktopApp) continue;
+      const until = log[i + 1]?.at ?? Infinity;
+      if (e.at <= end && until >= start) return true;
+    }
+    return false;
   }
 
   drainPEs(): PluginPE[] {
     const out = this.queue;
     this.queue = [];
     return out;
+  }
+
+  /** A decided chat leaves the disk once the relay has it (or judged it); a failed submission is retried. */
+  onCommitted(pe: PluginPE, outcome: PECommitOutcome): void {
+    if (pe.actionType !== 'ai_conversation') return;
+    if (outcome === 'failed') { this.queue.push(pe); return; }
+    const before = this.held.length;
+    this.held = this.held.filter(h => !(h.decided && h.pe.idempotencyKey === pe.idempotencyKey));
+    if (this.held.length !== before) this.saveHeld();
   }
 
   // --- IPC translation --------------------------------------------------
@@ -419,6 +476,8 @@ export class LLMSessionPlugin implements ObserverPlugin {
     switch (ev.t) {
       case 'foreground_changed': {
         const ctx = this.resolveProviderContext(ev.app.bundle_id, ev.app.process_name, ev.browser_url);
+        this.foregroundLog.push({ at: ev.ts, provider: ctx?.provider ?? null, desktopApp: ctx !== null && this.lastResolvedDesktopApp });
+        if (this.foregroundLog.length > FOREGROUND_LOG_MAX) this.foregroundLog.splice(0, this.foregroundLog.length - FOREGROUND_LOG_MAX);
         this.pendingPage = this.judgePage(ctx, ev.browser_url);
         const input: MachineInput = { t: 'foreground_changed', ts: ev.ts, providerContext: ctx };
         return this.stateMachine.step(input);
@@ -518,6 +577,7 @@ export class LLMSessionPlugin implements ObserverPlugin {
       }
     }
 
+    this.lastResolvedDesktopApp = entry !== null && this.bridgeSource !== 'android';
     if (!entry && browserUrl) {
       entry = matchUrlToProvider(browserUrl, this.catalog);
       if (entry && entry.session_boundary === 'url_session_id') {
@@ -593,6 +653,8 @@ export class LLMSessionPlugin implements ObserverPlugin {
       windowStart: out.windowStart,
       windowEnd: out.windowEnd,
       input_origins: origins,
+      // One finished chat is one submission: resubmitted after a restart under the same key.
+      idempotencyKey: 'dc_' + fingerprint,
       metadata: {
         provider: out.provider,
         surface: 'desktop_foreground',

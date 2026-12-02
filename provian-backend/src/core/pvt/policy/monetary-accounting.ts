@@ -212,6 +212,11 @@ export const MINT_REASON_CODES = [
   // fee / gas / revenue wallets (`core/pvt/provian-service-wallets.ts`) — a service fee is never a
   // price for PVT. Recorded, never minted, on every lane.
   'provian_service_fee',
+  // A device's process-lane act and session-file act for overlapping time: on one machine the
+  // commands an agent runs and the session files that record the responses behind them are two
+  // views of the same work, and only one lane mints it. The later-arriving side of an overlap is
+  // recorded, never minted.
+  'device_lane_overlap_record_only',
   'policy_ineligible',
   'exact_duplicate',
   'cache_unavailable',
@@ -594,6 +599,7 @@ const MINT_REASON_CODES_BY_DISPOSITION: Readonly<
     'speech_window_budget_exhausted',
     'speech_no_live_pass_record_only',
     'provian_service_fee',
+    'device_lane_overlap_record_only',
   ],
   ineligible_terminal: ['policy_ineligible', 'exact_duplicate'],
   pending_cache: ['cache_unavailable'],

@@ -68,6 +68,9 @@ describe('Firestore composite-index drift — Commons queries vs firestore.index
     expect(described).toContain('commons_thread_messages [thread_id ==, created_at DESC, __name__ DESC]');
     expect(described).toContain('commons_wants [capabilities CONTAINS, created_at DESC, __name__ ASC]');
     expect(described).toContain('commons_wants [created_at DESC, __name__ ASC]');
+    // The Market offer list and the public track record (both read only what they return).
+    expect(described).toContain('commons_market_offers [status ==, created_at DESC, __name__ ASC]');
+    expect(described).toContain('commons_human_jobs [accepted_applicant_wallet_id ==, status ==, delivered_at DESC]');
     // forum feed / tree / inbox queries are in the evaluated set.
     expect(described).toContain('commons_forum_posts [parent_post_id ==, hot_score DESC, __name__ ASC]');
     expect(described).toContain('commons_forum_posts [parent_post_id ==, channel ==, score DESC, __name__ ASC]');
@@ -100,7 +103,8 @@ describe('Firestore composite-index drift — Commons queries vs firestore.index
 
     it('RED: an equality filter with no index to merge in is reported (the human-jobs category browse)', () => {
       const missing = findMissingIndexes(shapes, without((ix) => ix.collectionGroup === 'commons_human_jobs' && fieldsOf(ix) === 'category:ASCENDING,posted_at:DESCENDING')).map(describeShape);
-      expect(missing.some((m) => m.startsWith('commons_human_jobs [status ==, category ==, posted_at DESC]'))).toBe(true);
+      // The browse pages by posted_at with the id tie-break in the same direction (implicit in the index).
+      expect(missing.some((m) => m.startsWith('commons_human_jobs [status ==, category ==, posted_at DESC, __name__ DESC]'))).toBe(true);
     });
 
     it('RED: dropping a forum index reports the query it served (feed, tree, inbox)', () => {

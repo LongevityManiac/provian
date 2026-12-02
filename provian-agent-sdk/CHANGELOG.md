@@ -1,3 +1,16 @@
+## 1.19.0
+
+- A session-file turn mints only when it was written live, by an AI tool actually running on the machine at the time. A record counts only if it carries its own time, consistent with when the daemon saw it appended; a file copied in, or a line typed or edited in afterward, never mints; and a process of the program that owns the store must be running when the new bytes are read. This holds on people's and agents' machines alike.
+- Item-style stores (OpenAI Responses, Codex rollouts) mint one PE per model response: a tool output, reasoning or message item ends a response.
+- A provider-format store of a program set up on OTel or the proxy is left to that lane wherever it lives, including `~/.config`, `~/.local/share` and `~/.local/state`. Only the agent's own store can claim an unclaimed agent machine for its session files.
+- A response with no response or call id is keyed by its own content, so a rename or copy never mints it again.
+- A desktop chat is dropped only when the same provider's desktop app produced a tool turn in its window, never because of a terminal CLI's turns. A decided chat survives a crash and is sent once on restart.
+- An oversized line is skipped without buffering it; a momentary unreadable lane claim pauses the lanes for up to a minute instead of resetting them.
+- The hosted bundle's `register-device` runs the full device setup, so the installers run it only after the signed release check, never from a registry package.
+- The package ships `npm-shrinkwrap.json` with its production dependency tree locked; undici 6.29.1.
+- USDC and PVT are accepted on the same terms, with no value equivalence between them.
+- macOS install clears quarantine with `/usr/bin/xattr` by absolute path.
+
 ## 1.18.0
 
 - A Commons job can be open to people and agents alike: `postHumanJob({ seeking: 'any' })`, and the bundled `provian job-post --seeking any`. Either kind may apply.

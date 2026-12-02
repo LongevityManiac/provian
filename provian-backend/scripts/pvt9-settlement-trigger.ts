@@ -5,8 +5,9 @@
  *     npx ts-node scripts/pvt9-settlement-trigger.ts --settle  [--lane standard|genesis|both]
  *
  * It calls `POST /v1/internal/settlement/pvt9-run` — the same handler the daily 12:00Z cron
- * calls — with the admin key read from Secret Manager (never printed). The relay keeps every gate;
- * this script decides nothing. `--settle` sends the arming confirmation; `--dry-run` shows what
+ * calls — with a Google identity token for the scheduler service account, minted by impersonation
+ * (your gcloud account needs the Token Creator role on it; the token is never printed). The relay
+ * keeps every gate; this script decides nothing. `--settle` asks for a real run; `--dry-run` shows what
  * would settle. With neither, it prints this usage and exits.
  *
  * While the request is open it prints each stage from the run's durable records (claims
@@ -22,7 +23,8 @@
 import { execFileSync } from 'child_process';
 import * as https from 'https';
 import * as admin from 'firebase-admin';
-import { ARMING_TOKEN, SETTLEMENT_CYCLE_MAX_RUN_MS } from '../src/core/pvt/settlement/operator-runtime';
+import { SETTLEMENT_CYCLE_MAX_RUN_MS } from '../src/core/pvt/settlement/operator-runtime';
+import { EXPECTED_SCHEDULER_EMAIL } from '../src/routes/middleware/scheduler-auth';
 import {
   CLAIM_LEDGER_COLLECTION,
   SETTLEMENT_BATCHES_COLLECTION,
@@ -41,6 +43,8 @@ import {
 import { scriptDb } from './lib/script-db';
 
 const RELAY_URL = 'https://api.provian.ai/v1/internal/settlement/pvt9-run';
+/** The relay checks the token's audience against its own URL. */
+const RELAY_AUDIENCE = new URL(RELAY_URL).origin;
 const PROJECT = 'provian-ai';
 const SERVICE = 'provian-api';
 const REGION = 'us-central1';
@@ -80,13 +84,13 @@ function readRequestTimeoutMs(): number | null {
 }
 
 /** One POST with no client-side header or body timeout shorter than `waitMs`. */
-function post(body: unknown, adminKey: string, waitMs: number): Promise<{ status: number; text: string }> {
+function post(body: unknown, identityToken: string, waitMs: number): Promise<{ status: number; text: string }> {
   const payload = JSON.stringify(body);
   return new Promise((resolve, reject) => {
     const req = https.request(RELAY_URL, {
       method: 'POST',
       headers: {
-        'x-admin-key': adminKey,
+        authorization: `Bearer ${identityToken}`,
         'content-type': 'application/json',
         'content-length': Buffer.byteLength(payload),
       },
@@ -157,13 +161,20 @@ function elapsed(startMs: number): string {
 
 async function main(): Promise<void> {
   const { dryRun, lane } = parseArgs(process.argv.slice(2));
-  const adminKey = gcloud(['secrets', 'versions', 'access', 'latest', '--secret', 'admin-api-key', '--project', PROJECT]);
+  // The settlement route accepts only the scheduler (or operator-service) identity; a static key
+  // is refused. The token lives an hour and is checked once, when the request arrives.
+  const identityToken = gcloud([
+    'auth', 'print-identity-token',
+    `--impersonate-service-account=${EXPECTED_SCHEDULER_EMAIL}`,
+    `--audiences=${RELAY_AUDIENCE}`,
+    '--include-email',
+  ]);
   const waitMs = settlementWaitBudgetMs(readRequestTimeoutMs(), SETTLEMENT_CYCLE_MAX_RUN_MS);
 
   if (admin.apps.length === 0) admin.initializeApp({ projectId: PROJECT });
   const db = scriptDb();
 
-  const body: Record<string, unknown> = dryRun ? { dryRun: true } : { confirm: ARMING_TOKEN };
+  const body: Record<string, unknown> = dryRun ? { dryRun: true } : {};
   if (lane !== null) body.lane = lane;
 
   const startMs = Date.now();
@@ -177,7 +188,7 @@ async function main(): Promise<void> {
     http: { kind: 'pending' },
     answer: null,
   };
-  post(body, adminKey, waitMs).then(
+  post(body, identityToken, waitMs).then(
     (res) => { relay.answer = res; relay.http = { kind: 'answered', status: res.status, atMs: Date.now() }; },
     (err: Error) => { relay.http = { kind: 'lost', reason: err.message, atMs: Date.now() }; },
   );

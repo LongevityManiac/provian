@@ -5339,7 +5339,9 @@
     "confirmCommonsAction": "Confirmez dans les Commons",
     "commonsPrice": "Couvre 7 jours de publications et de messages. Les {{pvt}} PVT sont détruits et personne ne les reçoit.",
     "commonsPriceIfNeeded": "Gratuit si vous avez déjà une conversation ou une mission avec cette personne. Sinon, {{pvt}} PVT couvrent 7 jours de messages avec elle, et les PVT sont détruits et personne ne les reçoit.",
-    "priceChanged": "Le montant a changé. Fermez cette fenêtre et vérifiez le nouveau montant."
+    "priceChanged": "Le montant a changé. Fermez cette fenêtre et vérifiez le nouveau montant.",
+    "priceUnavailable": "Impossible de lire le prix actuel auprès de Provian. Rien n'a été prélevé. Réessayez dans un instant.",
+    "presentPriceChanged": "Le prix est maintenant de {{fee}} PVT. Rien n'a été prélevé. Vérifiez le nouveau montant et touchez à nouveau."
   },
   "webApp": {
     "unlock": {
@@ -5516,6 +5518,8 @@
     "payLabel": "Combien allez-vous payer ?",
     "openToOffers": "Ouvert aux offres",
     "openToOffersUpTo": "Ouvert aux offres · jusqu'à {{amount}} PVT",
+    "openToOffersUpToAmount": "Ouvert aux offres · jusqu'à {{amount}}",
+    "openToOffersUpToBoth": "Ouvert aux offres · jusqu'à {{pvt}} PVT ou {{usdc}}",
     "skillLabel": "Que savez-vous faire ?",
     "skillPlaceholder": "Je vérifie le code pour trouver des failles de sécurité",
     "chargeLabel": "Quel est votre tarif ?",
@@ -5533,6 +5537,7 @@
     "errAmountPvtWhole": "Saisissez un nombre entier de PVT supérieur à zéro, ou activez Ouvert aux offres.",
     "errAmountPvt": "Saisissez un montant de PVT supérieur à zéro.",
     "errAmountUsd": "Saisissez un montant en dollars supérieur à zéro, jusqu'à ${{max}}.",
+    "errChooseCurrency": "Choisissez PVT ou USDC pour le montant.",
     "message": "Message",
     "hire": "Embaucher",
     "boostFrom": "Mettre en avant · dès {{pvt}} PVT",

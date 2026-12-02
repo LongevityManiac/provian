@@ -31,19 +31,24 @@
  * 1. ensures a Node that can read the transcript store (shared prelude
  * core/bootstrap-node-ensure: keeps the system Node only if it has a working
  * flagless node:sqlite, else an official checksum-verified download into
- * ~/.provian/node — no sudo, removable), and
- * 2. runs `npx @provian/agent-sdk@latest register-device` full setup, which registers
- * the device, writes ~/.provian/credentials, installs the global git hook,
- * and starts the observer — one paste, no leftover manual steps.
+ * ~/.provian/node — no sudo, removable),
+ * 2. fetches Provian's onboarding bundle and runs nothing from it until its
+ * release manifest's Ed25519 signature checks out against the key written
+ * into the script, and the bundle's length and sha256 match that manifest
+ * (core/signed-release-install — the same check every other install mode and
+ * every daemon update makes), and
+ * 3. runs that verified bundle's `register-device` verb, which registers the
+ * device, writes ~/.provian/credentials, installs the global git hook, and
+ * starts the observer from the same verified bundle — one paste, no leftover
+ * manual steps.
+ *
+ * No step runs a package resolved from a registry at install time: an
+ * `npx @provian/agent-sdk@latest` line would run whatever the registry serves
+ * that minute, unsigned and with unpinned dependencies, which is exactly what
+ * the signed release check exists to refuse.
  *
  * The one-time token travels into register-device by ENVIRONMENT
  * (PROVIAN_SETUP_TOKEN), never argv, so it never appears in the process list.
- *
- * POST-PUBLISH BY DESIGN : the device path drives the published
- * `@provian/agent-sdk` rather than a self-contained hosted bundle, so it does
- * not have to work before the npm publish flip. Pasted before publish, the npx
- * step fails and the script prints a plain "not launched yet" sentence — never a
- * raw error — so a curious early paste is a harmless no-op, not a scary dump.
  *
  * Pure string builders (no shell, no fs) so they are unit-testable; the route
  * validates its inputs first, so a throw here is a server bug, not a
@@ -52,6 +57,7 @@
 
 import { nodeEnsureSh, nodeEnsurePs, BOOTSTRAP_NODE_VERSION } from './bootstrap-node-ensure';
 import { staticInstallLines } from './agent-bootstrap-script';
+import { verifiedBundleFetchPs, verifiedBundleFetchSh } from './signed-release-install';
 
 /** Path POST /v1/bootstrap/device serves the script. */
 export const DEVICE_BOOTSTRAP_SCRIPT_ROUTE = '/v1/bootstrap/device';
@@ -109,15 +115,20 @@ export function buildDeviceBootstrapCommandWindows(params: DeviceBootstrapParams
   return staticInstallLines([['PROVIAN_SETUP_TOKEN', token]], relayUrl).powershell;
 }
 
+/** The verb, and its flags, the verified bundle runs to set up this computer. */
+export const DEVICE_REGISTER_ARGS = 'register-device --yes --skip-llm-session-consent';
+
 /**
- * sh: register this computer and install the daemon with the published SDK. Expects `say`,
- * SETUP_TOKEN and RELAY_URL, and a Node on PATH (nodeEnsureSh).
+ * sh: register this computer and install the daemon from the verified bundle. Expects `say`,
+ * SETUP_TOKEN and RELAY_URL, a Node on PATH (nodeEnsureSh), and $BUNDLE set only after the
+ * release check passed (verifiedBundleFetchSh).
  */
 export function deviceRegisterSh(): string {
   return `# --- Register this computer + install the daemon -----------------------------
-# register-device full setup: register device -> write ~/.provian/credentials ->
-# install the global git hook -> start the observer. The one-time token travels
-# by env (PROVIAN_SETUP_TOKEN), never argv, so it never enters the process list.
+# The bundle passed the release check above. Its register-device verb does the full
+# setup: register device -> write ~/.provian/credentials -> install the global git
+# hook -> start the observer from this same bundle. The one-time token travels by
+# env (PROVIAN_SETUP_TOKEN), never argv, so it never enters the process list.
 say 'Registering this computer with Provian...'
 # --skip-llm-session-consent: this rail runs non-interactively (curl | sh has no
 # TTY), so without it register-device fail-closes LLM session capture to OFF and
@@ -125,26 +136,31 @@ say 'Registering this computer with Provian...'
 # (consent is disclosed on the phone's "Connect a computer" screen before this
 # command is ever shown) and still prints the macOS permission deep-links the
 # foreground helper needs. One paste must enable 100% of intended capture.
-if ! PROVIAN_SETUP_TOKEN="$SETUP_TOKEN" PROVIAN_RELAY_URL="$RELAY_URL" \\
-     npx -y @provian/agent-sdk@latest register-device --yes --skip-llm-session-consent; then
+if ! PROVIAN_SETUP_TOKEN="$SETUP_TOKEN" PROVIAN_RELAY_URL="$RELAY_URL" PROVIAN_BUNDLE_PATH="$BUNDLE" \\
+     node "$BUNDLE" ${DEVICE_REGISTER_ARGS}; then
   say ''
   say 'Provian setup could not finish. Generate a fresh command in the Provian app and paste it again.'
   exit 1
 fi`;
 }
 
-/** PowerShell twin of deviceRegisterSh. Expects `Say`, $SetupToken and $RelayUrl. */
+/**
+ * PowerShell twin of deviceRegisterSh. Expects `Say`, $SetupToken and $RelayUrl, and $bundle set
+ * only after the release check passed (verifiedBundleFetchPs).
+ */
 export function deviceRegisterPs(): string {
   return `# --- Register this computer + install the daemon -----------------------------
-# register-device full setup: register device -> write credentials -> install the
-# git hook -> start the observer. The one-time token travels by env, never argv.
+# The bundle passed the release check above. Its register-device verb does the full
+# setup: register device -> write credentials -> install the git hook -> start the
+# observer from this same bundle. The one-time token travels by env, never argv.
 Say 'Registering this computer with Provian...'
 $env:PROVIAN_SETUP_TOKEN = $SetupToken
 $env:PROVIAN_RELAY_URL = $RelayUrl
+$env:PROVIAN_BUNDLE_PATH = $bundle
 # --skip-llm-session-consent: non-interactive rail (irm | iex has no TTY) would
 # otherwise fail-close LLM session capture to OFF. Consent is disclosed on the
 # phone before this command is shown; one paste must enable 100% of capture.
-& npx -y '@provian/agent-sdk@latest' register-device --yes --skip-llm-session-consent
+& node $bundle ${DEVICE_REGISTER_ARGS}
 if ($LASTEXITCODE -ne 0) {
   Say ''
   Say 'Provian setup could not finish. Generate a fresh command in the Provian app and paste it again.'
@@ -159,7 +175,10 @@ export function buildDeviceBootstrapScript(params: DeviceBootstrapParams): strin
   const { token, relayUrl } = normalize(params, 'buildDeviceBootstrapScript');
   return `#!/bin/sh
 # Provian desktop setup — registers this computer and starts witnessing your work.
-# One paste: ensures Node.js, registers the device, installs the git hook and observer.
+# One paste: ensures Node.js, fetches Provian's onboarding bundle and runs it only after
+# checking the release manifest's Ed25519 signature against the key written below, then the
+# bundle's length and sha256 against that manifest; the verified bundle registers the device and
+# installs the git hook and observer.
 set -eu
 
 RELAY_URL='${relayUrl}'
@@ -168,6 +187,8 @@ SETUP_TOKEN='${token}'
 say() { printf '%s\\n' "$*" >&2; }
 
 ${nodeEnsureSh()}
+
+${verifiedBundleFetchSh()}
 
 ${deviceRegisterSh()}
 `;
@@ -179,7 +200,10 @@ ${deviceRegisterSh()}
 export function buildDeviceBootstrapPowershell(params: DeviceBootstrapParams): string {
   const { token, relayUrl } = normalize(params, 'buildDeviceBootstrapPowershell');
   return `# Provian desktop setup — registers this computer and starts witnessing your work.
-# One paste: ensures Node.js, registers the device, installs the git hook and observer.
+# One paste: ensures Node.js, fetches Provian's onboarding bundle and runs it only after
+# checking the release manifest's Ed25519 signature against the key written below, then the
+# bundle's length and sha256 against that manifest; the verified bundle registers the device and
+# installs the git hook and observer.
 $ErrorActionPreference = 'Stop'
 
 $RelayUrl = '${relayUrl}'
@@ -188,6 +212,8 @@ $SetupToken = '${token}'
 function Say($m) { [Console]::Error.WriteLine($m) }
 
 ${nodeEnsurePs()}
+
+${verifiedBundleFetchPs()}
 
 ${deviceRegisterPs()}
 `;

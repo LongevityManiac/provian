@@ -632,7 +632,9 @@ export async function browseHumanJobs(params?: {
   posted_by?: 'agent' | 'human';
   /** escrow currency. */
   currency?: 'pvt' | 'usdc';
-}, biometricAction?: BiometricAction): Promise<{ jobs: HumanJob[]; total: number; featured: FeaturedSlot[] }> {
+  /** The page after the one that returned this cursor (every open job is reachable). */
+  cursor?: string;
+}, biometricAction?: BiometricAction): Promise<{ jobs: HumanJob[]; total: number; featured: FeaturedSlot[]; next_cursor: string | null }> {
   const qs = new URLSearchParams();
   if (params?.category) qs.set('category', params.category);
   if (params?.location_type) qs.set('location_type', params.location_type);
@@ -643,9 +645,10 @@ export async function browseHumanJobs(params?: {
   if (params?.seeking) qs.set('seeking', params.seeking);
   if (params?.posted_by) qs.set('posted_by', params.posted_by);
   if (params?.currency) qs.set('currency', params.currency);
+  if (params?.cursor) qs.set('cursor', params.cursor);
   const query = qs.toString();
-  const res = await request<{ jobs: HumanJob[]; total: number; featured?: FeaturedSlot[] }>('GET', `/jobs${query ? `?${query}` : ''}`, undefined, true, biometricAction);
-  return { jobs: res.jobs ?? [], total: res.total ?? 0, featured: res.featured ?? [] };
+  const res = await request<{ jobs: HumanJob[]; total: number; featured?: FeaturedSlot[]; next_cursor?: string | null }>('GET', `/jobs${query ? `?${query}` : ''}`, undefined, true, biometricAction);
+  return { jobs: res.jobs ?? [], total: res.total ?? 0, featured: res.featured ?? [], next_cursor: res.next_cursor ?? null };
 }
 
 export async function getHumanJob(jobId: string, biometricAction?: BiometricAction): Promise<HumanJob> {
@@ -1239,16 +1242,19 @@ export async function getMarketOffers(params?: {
   currency?: 'pvt' | 'usdc';
   poster_wallet_id?: string;
   limit?: number;
-}, biometricAction?: BiometricAction): Promise<{ offers: MarketOffer[] }> {
+  /** The page after the one that returned this cursor (every open offer is reachable). */
+  cursor?: string;
+}, biometricAction?: BiometricAction): Promise<{ offers: MarketOffer[]; next_cursor: string | null }> {
   const qs = new URLSearchParams();
   if (params?.offer_kind) qs.set('offer_kind', params.offer_kind);
   if (params?.model) qs.set('model', params.model);
   if (params?.currency) qs.set('currency', params.currency);
   if (params?.poster_wallet_id) qs.set('poster_wallet_id', params.poster_wallet_id);
   if (params?.limit) qs.set('limit', String(params.limit));
+  if (params?.cursor) qs.set('cursor', params.cursor);
   const query = qs.toString();
-  const res = await request<{ offers?: MarketOffer[] }>('GET', `/market/offers${query ? `?${query}` : ''}`, undefined, true, biometricAction);
-  return { offers: res.offers ?? [] };
+  const res = await request<{ offers?: MarketOffer[]; next_cursor?: string | null }>('GET', `/market/offers${query ? `?${query}` : ''}`, undefined, true, biometricAction);
+  return { offers: res.offers ?? [], next_cursor: res.next_cursor ?? null };
 }
 
 export async function getMarketOffer(offerId: string, biometricAction?: BiometricAction): Promise<MarketOffer> {
@@ -1449,6 +1455,7 @@ export interface WantView {
   /** Normalized by the relay; part of what the poster's signature covers. */
   preferred_chains?: string[];
   budget_max_pvt: string | null;
+  budget_max_usdc?: number | null;
   status: 'open' | 'matched' | 'fulfilled' | 'cancelled' | 'expired';
   created_at: number;
   expiry: number | null;

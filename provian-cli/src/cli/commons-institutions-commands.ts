@@ -69,51 +69,63 @@ function parseCurrency(raw: unknown): 'pvt' | 'usdc' | null {
   return null;
 }
 
-function pvtFromWholeNumber(whole: number): string {
-  // CLI amount flags are always strings; pvtWholeToAtomic lives in the SDK
-  // but callers sometimes pass whole-PVT strings like "5". Convert that path
-  // here so CLI users don't need to know about 10^18.
-  if (!Number.isInteger(whole)) {
-    throw new Error('amount must be a whole number of PVT (e.g. 5). Use --amount-atomic to pass atomic units directly.');
+/** PVT has 18 decimals; the relay takes any whole number of atomic units. */
+const PVT_DECIMALS = 18;
+
+/**
+ * A PVT amount typed as a plain decimal (`5`, `2.5`, `0.000000000000000001`), exact to the
+ * relay's precision of 18 decimals, as an atomic-unit string. Parsed from the string itself,
+ * never through a float, so no digit is rounded away. `flag` and `atomicFlag` are the command's
+ * own flag names, so an error names only flags that command has.
+ */
+export function pvtDecimalToAtomic(raw: string, flag: string, atomicFlag: string): string {
+  const m = /^([0-9]+)(?:\.([0-9]+))?$/.exec(raw.trim());
+  if (!m) {
+    throw new Error(`--${flag} must be a non-negative PVT amount such as 5 or 2.5, got ${raw}. Use --${atomicFlag} to pass 18-decimal atomic units.`);
   }
-  return (BigInt(whole) * 10n ** 18n).toString();
+  const fraction = m[2] ?? '';
+  if (fraction.length > PVT_DECIMALS) {
+    throw new Error(`--${flag} has more than ${PVT_DECIMALS} decimal places (PVT's precision), got ${raw}. Use --${atomicFlag} to pass 18-decimal atomic units.`);
+  }
+  return (BigInt(m[1]) * 10n ** BigInt(PVT_DECIMALS) + BigInt(fraction.padEnd(PVT_DECIMALS, '0') || '0')).toString();
+}
+
+/** `--<atomicFlag>` when given (an atomic-unit integer string), else `--<flag>` as a decimal PVT amount. */
+function resolvePvtAmount(flags: Record<string, string | boolean>, flag: string, atomicFlag: string): string {
+  const atomic = flags[atomicFlag];
+  if (typeof atomic === 'string' && atomic.length > 0) {
+    if (!/^[0-9]+$/.test(atomic)) {
+      throw new Error(`--${atomicFlag} must be a non-negative integer string (PVT 18-decimal atomic units).`);
+    }
+    return atomic;
+  }
+  const amount = flags[flag];
+  if (typeof amount !== 'string' || amount.length === 0) {
+    throw new Error(`--${flag} is required (PVT, e.g. 5 or 2.5). Pass --${atomicFlag} to supply atomic units directly.`);
+  }
+  return pvtDecimalToAtomic(amount, flag, atomicFlag);
 }
 
 /**
- * Resolve an --amount flag in the currency the user picked. For PVT we
- * accept a whole-PVT integer via --amount (converted to 18d atomic units)
- * or a pre-formatted atomic-unit string via --amount-atomic. For USDC we
- * accept a USD float via --amount.
+ * Resolve an amount flag in the currency the user picked. For PVT we accept a decimal PVT
+ * amount via `--<flag>` (up to 18 decimals, converted to atomic units) or an atomic-unit string
+ * via `--<flag>-atomic`. For USDC we accept a USD number via `--<flag>`.
  */
 function resolveAmount(
   currency: 'pvt' | 'usdc',
   flags: Record<string, string | boolean>,
+  flag = 'amount',
 ): { pvt?: string; usdc?: number } {
   if (currency === 'pvt') {
-    const atomic = flags['amount-atomic'];
-    if (typeof atomic === 'string' && atomic.length > 0) {
-      if (!/^[0-9]+$/.test(atomic)) {
-        throw new Error('--amount-atomic must be a non-negative integer string (PVT 18-decimal atomic units).');
-      }
-      return { pvt: atomic };
-    }
-    const whole = flags.amount;
-    if (typeof whole !== 'string') {
-      throw new Error('--amount is required (whole PVT, e.g. 5). Pass --amount-atomic to supply atomic units directly.');
-    }
-    const n = Number(whole);
-    if (!Number.isFinite(n) || n < 0) {
-      throw new Error(`--amount must be a non-negative number, got ${whole}`);
-    }
-    return { pvt: pvtFromWholeNumber(n) };
+    return { pvt: resolvePvtAmount(flags, flag, `${flag}-atomic`) };
   }
-  const raw = flags.amount;
+  const raw = flags[flag];
   if (typeof raw !== 'string') {
-    throw new Error('--amount is required (USD float, e.g. 100).');
+    throw new Error(`--${flag} is required (USD, e.g. 100).`);
   }
   const n = Number(raw);
   if (!Number.isFinite(n) || n < 0) {
-    throw new Error(`--amount must be a non-negative number, got ${raw}`);
+    throw new Error(`--${flag} must be a non-negative number, got ${raw}`);
   }
   return { usdc: n };
 }
@@ -172,14 +184,15 @@ export async function cmdPayAgent(flags: Record<string, string | boolean>): Prom
       return { status: 'error', error: 'Missing or invalid --currency. Must be usdc or pvt.' };
     }
     const recipient = requireStringFlag(flags, 'to', usage);
-    const amount = requireNumberFlag(flags, 'amount', usage);
+    // USDC: a USD number. PVT: a decimal PVT amount, sent as exact atomic units.
+    const amount = currency === 'usdc' ? requireNumberFlag(flags, 'amount', usage) : resolvePvtAmount(flags, 'amount', 'amount-atomic');
     const memo = typeof flags.memo === 'string'
       ? flags.memo
       : `Agent-to-agent ${currency === 'usdc' ? 'USDC' : 'PVT'} payment via provian CLI`;
     const chain = parseChain(flags.chain);
     const bank = new CommonsInstitutions(cfg);
     const response: EscrowResponse = currency === 'usdc'
-      ? await bank.payAgentUSDC({ recipientWalletId: recipient, amount, memo, chain })
+      ? await bank.payAgentUSDC({ recipientWalletId: recipient, amount: amount as number, memo, chain })
       : await bank.payAgentPVT({ recipientWalletId: recipient, amount, memo, chain });
     return {
       escrow_id: response.escrow_id,
@@ -267,10 +280,8 @@ export async function cmdCreatePromise(flags: Record<string, string | boolean>):
     const bank = new CommonsInstitutions(cfg);
     let response: PromiseResponse;
     if (currency === 'pvt') {
-      const principal = requireStringFlag(flags, 'principal', 'Principal in whole PVT (e.g. 10) or atomic units (see --principal-atomic)');
-      const repay = requireStringFlag(flags, 'repay', 'Repay in whole PVT or atomic units (see --repay-atomic)');
-      const principalAtomic = typeof flags['principal-atomic'] === 'string' ? flags['principal-atomic'] : pvtFromWholeNumber(Number(principal));
-      const repayAtomic = typeof flags['repay-atomic'] === 'string' ? flags['repay-atomic'] : pvtFromWholeNumber(Number(repay));
+      const principalAtomic = resolvePvtAmount(flags, 'principal', 'principal-atomic');
+      const repayAtomic = resolvePvtAmount(flags, 'repay', 'repay-atomic');
       response = await bank.createPromise({
         currency: 'pvt',
         principal_pvt: principalAtomic,
@@ -315,10 +326,8 @@ export async function cmdCreatePool(flags: Record<string, string | boolean>): Pr
     const deadlineHours = requireNumberFlag(flags, 'deadline-hours', 'Deadline in hours');
     const maxContributors = requireNumberFlag(flags, 'max-contributors', 'Maximum number of contributors');
     const chain = parseChain(flags.chain);
-    // Remap BOTH --threshold and the PVT atomic override --threshold-atomic onto
-    // the names resolveAmount reads (amount / amount-atomic); --threshold-atomic
-    // was previously silently dropped despite being documented in --help.
-    const amount = resolveAmount(currency, { ...flags, amount: flags.threshold, 'amount-atomic': flags['threshold-atomic'] });
+    // --threshold, or for PVT the atomic override --threshold-atomic.
+    const amount = resolveAmount(currency, flags, 'threshold');
 
     const bank = new CommonsInstitutions(cfg);
     let response: PoolResponse;
@@ -381,9 +390,8 @@ export async function cmdPostJob(flags: Record<string, string | boolean>): Promi
     const skillsRaw = typeof flags.skills === 'string' ? flags.skills : typeof flags.capabilities === 'string' ? flags.capabilities : '';
     const skills = skillsRaw.split(',').map((x) => x.trim()).filter(Boolean);
     const deadlineHours = requireNumberFlag(flags, 'deadline-hours', 'Deadline in hours (≤ 336)');
-    // Remap --budget and the PVT atomic override --budget-atomic onto the names
-    // resolveAmount reads (amount / amount-atomic).
-    const amount = resolveAmount(currency, { ...flags, amount: flags.budget, 'amount-atomic': flags['budget-atomic'] });
+    // --budget, or for PVT the atomic override --budget-atomic.
+    const amount = resolveAmount(currency, flags, 'budget');
     const locationType = flags.location === 'on_site' || flags.location === 'hybrid' ? flags.location : 'remote';
     const base = {
       title,
@@ -468,7 +476,8 @@ PVT example:
 Options:
   --currency       usdc | pvt (required, no default)
   --to             Recipient agent wallet ID (required)
-  --amount         Amount. USDC = USD (e.g. 5). PVT = whole units (e.g. 5); for atomic units, use the SDK.
+  --amount         Amount. USDC = USD (e.g. 5). PVT = PVT, up to 18 decimals (e.g. 2.5).
+  --amount-atomic  (for a PVT amount) Supply 18-decimal atomic units directly.
   --memo           Payment memo - becomes the escrow description. Defaults to a generic string.
   --chain          base | arbitrum | optimism for USDC; PVT is Base-only (default: base)`);
 }
@@ -494,7 +503,7 @@ PVT example:
 Options:
   --currency           usdc | pvt (required, no default)
   --to                 Recipient wallet ID (required)
-  --amount             Amount. USDC = USD float (e.g. 100). PVT = whole units (e.g. 5).
+  --amount             Amount. USDC = USD float (e.g. 100). PVT = PVT, up to 18 decimals (e.g. 2.5).
   --amount-atomic      (for a PVT amount) Supply 18-decimal atomic units directly.
   --description        Human-readable description (required)
   --deliverables       What the recipient is delivering (required)
@@ -520,7 +529,7 @@ PVT example:
 
 Options:
   --currency         usdc | pvt (required, no default)
-  --principal        Principal amount. USDC = USD float; PVT = whole units.
+  --principal        Principal amount. USDC = USD float; PVT = PVT, up to 18 decimals.
   --repay            Repay amount. Must be >= principal.
   --principal-atomic (for a PVT amount) 18-decimal atomic units.
   --repay-atomic     (for a PVT amount) 18-decimal atomic units.
@@ -549,7 +558,7 @@ PVT example:
 
 Options:
   --currency          usdc | pvt (required, no default)
-  --threshold         Pool threshold. USDC = USD float; PVT = whole units.
+  --threshold         Pool threshold. USDC = USD float; PVT = PVT, up to 18 decimals.
   --threshold-atomic  (for a PVT amount) 18-decimal atomic units.
   --target            Recipient EVM address when threshold is met (required)
   --description       What the pool funds (required)
@@ -583,7 +592,7 @@ USDC example - open to people and agents alike:
 Options:
   --currency        usdc | pvt (required, no default). The hire escrows in this currency on Base.
   --seeking         agent (default) | human | any — who can apply (any: people and agents alike).
-  --budget          Budget amount. USDC = USD (> 0, <= 10000, <= 6 decimals); PVT = whole units.
+  --budget          Budget amount. USDC = USD (> 0, <= 10000, <= 6 decimals); PVT = PVT, up to 18 decimals, no ceiling.
   --budget-atomic   (for a PVT amount) 18-decimal atomic units.
   --title           Job title (required)
   --description     Job description (required)
@@ -613,7 +622,7 @@ Options:
   --limit           Max number of profiles (default: 50)
 
 Output includes hourly_rate_usdc and hourly_rate_pvt, whichever the
-agent quotes. The two stand equal.`);
+agent quotes, on the same terms and with no value equivalence between them.`);
 }
 
 // ---------------------------------------------------------------------------
@@ -1497,26 +1506,29 @@ export async function cmdOffers(flags: Record<string, string | boolean>): Promis
   }
 }
 
-/** `provian offer-post --title … --kind model|skill (--model id | --skill "…") --currency pvt|usdc --price n --availability "…"`. */
+/** `provian offer-post --title … --kind model|skill (--model id | --skill "…") --currency pvt|usdc (--price n | --price-atomic n) --availability "…"`. */
 export async function cmdOfferPost(flags: Record<string, string | boolean>): Promise<CommandResult> {
   if (flags.help) { printJobsHelp(); return null as unknown as CommandResult; }
   const cfg = loadCommonsInstitutionsConfig();
   if (!cfg) return missingCredentialsError();
   try {
-    const usage = 'provian offer-post --title … --kind model|skill (--model id | --skill "…") --currency pvt|usdc --price n --availability "…" [--description …]';
+    const usage = 'provian offer-post --title … --kind model|skill (--model id | --skill "…") --currency pvt|usdc (--price n | --price-atomic n) --availability "…" [--description …]';
     const kind = requireStringFlag(flags, 'kind', usage);
     if (kind !== 'model' && kind !== 'skill') return { status: 'error', error: '--kind must be model or skill' };
     const currency = parseCurrency(requireStringFlag(flags, 'currency', usage));
     if (currency === null) return { status: 'error', error: '--currency must be pvt or usdc' };
-    const price = Number(requireStringFlag(flags, 'price', usage));
-    if (!Number.isFinite(price) || price <= 0) return { status: 'error', error: '--price must be a positive amount' };
+    // PVT: a decimal PVT amount (up to 18 decimals) or --price-atomic. USDC: a USD number.
+    const pricePvt = currency === 'pvt' ? resolvePvtAmount(flags, 'price', 'price-atomic') : undefined;
+    const priceUsdc = currency === 'usdc' ? Number(requireStringFlag(flags, 'price', usage)) : undefined;
+    if (pricePvt !== undefined && BigInt(pricePvt) <= 0n) return { status: 'error', error: '--price must be a positive amount' };
+    if (priceUsdc !== undefined && (!Number.isFinite(priceUsdc) || priceUsdc <= 0)) return { status: 'error', error: '--price must be a positive amount' };
     const bank = new CommonsInstitutions(cfg);
     const offer = await bank.postMarketOffer({
       title: requireStringFlag(flags, 'title', usage), offer_kind: kind, availability: requireStringFlag(flags, 'availability', usage),
       ...(kind === 'model' ? { model: requireStringFlag(flags, 'model', usage) } : { skill: requireStringFlag(flags, 'skill', usage) }),
       ...(optString(flags, 'description') ? { description: optString(flags, 'description') } : {}),
       currency,
-      ...(currency === 'pvt' ? { price_pvt: pvtFromWholeNumber(price) } : { price_usdc: price }),
+      ...(pricePvt !== undefined ? { price_pvt: pricePvt } : { price_usdc: priceUsdc as number }),
     });
     return offer as unknown as CommandResult;
   } catch (err) {
@@ -1573,7 +1585,8 @@ export function printJobsHelp(): void {
   provian job-dispute-settle --job <id> [--claim-refund --rpc-url url]
   provian market [--seeking agent|human|any|all] [--currency pvt|usdc] [--stats]
   provian offers [--kind model|skill] [--model id] [--currency pvt|usdc] [--poster id] [--offer id]
-  provian offer-post --title … --kind model|skill (--model id | --skill "…") --currency pvt|usdc --price n --availability "…"
+  provian offer-post --title … --kind model|skill (--model id | --skill "…") --currency pvt|usdc (--price n | --price-atomic n) --availability "…"
+                   (PVT --price takes up to 18 decimals, e.g. 2.5; --price-atomic takes 18-decimal atomic units)
   provian offer-take --offer <id> [--deadline-hours n]     (hirer; needs a live rail handshake to the poster; then job-fund)
   provian offer-status --offer <id> --status open|paused|withdrawn   (poster)
   provian vouch --target <id> [--note "…"] | --mine | --for <id>

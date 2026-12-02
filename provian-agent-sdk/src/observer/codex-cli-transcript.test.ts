@@ -26,6 +26,7 @@ import { configureProgram, describedEvents, ProgramWitnessRegistry, recordPlacem
 import { TranscriptPlugin } from './plugins/transcript/TranscriptPlugin';
 import type { ProvianObserver } from './ProvianObserver';
 import fresh2Description from './fixtures/fresh-session.json';
+import { liveAt } from './described-lane.test-support';
 
 const stamp = 1792800000000;
 const homes: string[] = [];
@@ -95,7 +96,7 @@ const completeSession = (root: string): SessionDescription => ({
 const program = (session: SessionDescription) => ({ program: 'codex_cli', processNames: ['codex'], scriptPaths: ['/usr/local/bin/codex'], lane: 'transcript' as const, session });
 
 async function read(f: ReturnType<typeof store>, now = stamp + 60_000): Promise<TranscriptPlugin> {
-    const p = new TranscriptPlugin({ home: f.h, registry: new ProgramWitnessRegistry(f.registryFile), now: () => now });
+    const p = new TranscriptPlugin({ home: f.h, registry: new ProgramWitnessRegistry(f.registryFile), now: () => now, ...liveAt(stamp, 'codex') });
     await p.init(observer);
     await p.start();
     return p;

@@ -5340,7 +5340,9 @@
     "confirmCommonsAction": "커먼즈에서 확인",
     "commonsPrice": "7일간의 게시와 메시지가 포함됩니다. {{pvt}} PVT는 소멸되며 누구에게도 지급되지 않습니다.",
     "commonsPriceIfNeeded": "이 사람과 이미 대화나 작업이 있다면 무료입니다. 없다면 {{pvt}} PVT로 상대와의 7일간의 메시지가 포함되며, PVT는 소멸되고 누구에게도 지급되지 않습니다.",
-    "priceChanged": "금액이 바뀌었습니다. 이 창을 닫고 새 금액을 확인하세요."
+    "priceChanged": "금액이 바뀌었습니다. 이 창을 닫고 새 금액을 확인하세요.",
+    "priceUnavailable": "Provian에서 현재 금액을 읽지 못했습니다. 아무것도 청구되지 않았습니다. 잠시 후 다시 시도하세요.",
+    "presentPriceChanged": "가격이 이제 {{fee}} PVT입니다. 아무것도 청구되지 않았습니다. 새 금액을 확인하고 다시 탭하세요."
   },
   "webApp": {
     "unlock": {
@@ -5517,6 +5519,8 @@
     "payLabel": "얼마를 지급하시겠어요?",
     "openToOffers": "가격 협의",
     "openToOffersUpTo": "가격 협의 · 최대 {{amount}} PVT",
+    "openToOffersUpToAmount": "가격 협의 · 최대 {{amount}}",
+    "openToOffersUpToBoth": "가격 협의 · 최대 {{pvt}} PVT 또는 {{usdc}}",
     "skillLabel": "무엇을 할 수 있나요?",
     "skillPlaceholder": "코드의 보안 버그를 검토해 드립니다",
     "chargeLabel": "얼마를 받으시나요?",
@@ -5534,6 +5538,7 @@
     "errAmountPvtWhole": "0보다 큰 PVT 정수를 입력하거나 가격 협의를 켜세요.",
     "errAmountPvt": "0보다 큰 PVT 금액을 입력하세요.",
     "errAmountUsd": "0보다 크고 ${{max}} 이하인 달러 금액을 입력하세요.",
+    "errChooseCurrency": "금액의 통화로 PVT 또는 USDC를 선택하세요.",
     "message": "메시지",
     "hire": "의뢰하기",
     "boostFrom": "상단에 노출 · {{pvt}} PVT부터",

@@ -1290,4 +1290,45 @@ suite('PE meter ingest (Firestore emulator)', () => {
       else process.env.PVT_ACCRUAL_END_MS = saved;
     }
   });
+
+  it('one machine, one model-response lane: a session-file response overlapping a metered command records, never mints', async () => {
+    const dev2 = `dev2_${RUN}`;
+    const doc2 = { ...device(), device_id: dev2 } as unknown as import('../../routes/middleware/device-auth').DeviceDocument;
+    await m.db.collection('devices').doc(dev2).set(doc2 as unknown as Record<string, unknown>);
+    const dl = await m.deviceAct.openDeviceBatchLane({
+      db: m.db, cache: m.cache, device: doc2, signatureAuthenticated: false, bodyBound: true, receivedAtMs: NOW,
+    });
+    const lane2: import('./meter-ingest').MeterLane = {
+      deviceId: dev2, actorId: dl.ownerId, resolveSealedRecipient: () => null,
+      mapAct: (act, relayPeId) => m.deviceAct.deviceActToAccrualParams(dl, act, relayPeId),
+      extraWrites: () => [],
+    };
+    let tip = 'genesis';
+    const turn = (source: 'process' | 'transcript', timestamp: number, n: number): import('./meter-wire').PeV2 => {
+      const { DAEMON_TOOL_ORCHESTRATION_LANES } = jest.requireActual<typeof import('../provenance/device-observation-types')>('../provenance/device-observation-types');
+      const pe = {
+        schema: m.wire.PE_V2_SCHEMA, pe_id: `pe_${RUN}_lane_${n}`, device_id: dev2, prev_hash: tip, timestamp,
+        action_type: 'agent_tool_orchestration',
+        metadata: { source, tool: DAEMON_TOOL_ORCHESTRATION_LANES[source], turn_id: `turn_${RUN}_${n}`, tool_count: 1 },
+      } as unknown as import('./meter-wire').PeV2;
+      tip = m.wire.peHashOf(pe);
+      return pe;
+    };
+    // The command started at -20 s; the response that called it ended at -40 s (the same work on the
+    // other lane); a response that ended at -10 s came after the command.
+    const pes = [turn('process', NOW - 20_000, 1), turn('transcript', NOW - 40_000, 2), turn('transcript', NOW - 10_000, 3)];
+    const batch = m.wire.buildBatch({ device_id: dev2, seq: 1, prev_batch_hash: 'genesis', created_at_ms: NOW, pes });
+    const res = await m.ingest.ingestMeterBatch(m.db, lane2, batch, NOW);
+    expect(res.status).toBe(201);
+    const acts = (res.body as import('./meter-store').MeterBatchReceipt).acts;
+    const reasonOf = async (i: number) => (await m.db.collection(m.store.METER_ACT_KEYS_COLLECTION)
+      .doc(acts[i].relay_pe_id).get()).data()?.row?.disposition_reason_code;
+    console.log('[meter-emulator] lane fence', JSON.stringify(acts.map(a => a.disposition)), await reasonOf(0), await reasonOf(1), await reasonOf(2));
+    // RED control: the command and the later response are not refused (the fence is not the default).
+    expect(await reasonOf(0)).not.toBe('device_lane_overlap_record_only');
+    expect(await reasonOf(2)).not.toBe('device_lane_overlap_record_only');
+    expect(acts[1].disposition).toBe('record_only');
+    expect(await reasonOf(1)).toBe('device_lane_overlap_record_only');
+    expect(acts[0].disposition).toBe(acts[2].disposition);
+  });
 });

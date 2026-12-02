@@ -1,0 +1,10 @@
+{
+  "name": "provian-emulator-tools",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The Firestore emulator's command-line tools, installed from the lockfile beside this file (npm ci) so the nightly emulator jobs run a locked dependency tree.",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "firebase-tools": "15.8.0"
+  }
+}

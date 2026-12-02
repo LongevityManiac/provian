@@ -5,6 +5,7 @@ import { TranscriptPlugin } from './plugins/transcript/TranscriptPlugin';
 import { claimAgentLane, readAgentLaneRecord, moveAgentLaneToSessionFiles } from './agent-lane-claim';
 import type { SessionLaneClaim } from './agent-lane-wiring';
 import type { ProvianObserver } from './ProvianObserver';
+import { liveAt } from './described-lane.test-support';
 
 const stamp = 1791480000000, homes: string[] = [];
 afterEach(() => { for (const h of homes.splice(0)) fs.rmSync(h, { recursive: true, force: true }); });
@@ -29,7 +30,7 @@ const lane = (claimFile: string, cutAt: number): SessionLaneClaim => ({
   moveHere: () => moveAgentLaneToSessionFiles(claimFile, () => cutAt),
 });
 async function read(m: ReturnType<typeof agentMachine>, agentLane: SessionLaneClaim): Promise<TranscriptPlugin> {
-  const p = new TranscriptPlugin({ home: m.h, registry: m.registry, now: () => stamp + 60_000, agentLane });
+  const p = new TranscriptPlugin({ home: m.h, registry: m.registry, now: () => stamp + 60_000, agentLane, ...liveAt(stamp, 'agent-harness') });
   await p.init(observer); await p.start(); return p;
 }
 

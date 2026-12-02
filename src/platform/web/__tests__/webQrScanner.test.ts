@@ -11,7 +11,11 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('expo-camera/build/web/WebCameraUtils', () => ({ captureImageData: vi.fn() }));
 
-import { JSQR_PATH, JSQR_VERSION, qrWorkerSource } from '../webQrScanner';
+import {
+  JSQR_PATH, JSQR_VERSION, QR_WORKER_MAX_STARTS, QR_WORKER_RETRY_BASE_MS, QrDecoderUnavailableError,
+  createQrDecoder, qrWorkerSource, scanFrame,
+} from '../webQrScanner';
+import type { QrWorkerLike } from '../webQrScanner';
 
 const require = createRequire(import.meta.url);
 const repoRoot = path.resolve(__dirname, '../../../..');
@@ -113,5 +117,108 @@ describe('web QR scanner', () => {
       const other = path.join(repoRoot, 'node_modules/some-pkg/build/Other.web.js');
       expect(config.resolver.resolveRequest(ctx(other), './web/useWebQRScanner', 'web')).toBe(fallback);
     });
+  });
+});
+
+/** A worker that fails on its first message, as one whose decoder script is refused does. */
+class FailingWorker implements QrWorkerLike {
+  onmessage: QrWorkerLike['onmessage'] = null;
+  onerror: QrWorkerLike['onerror'] = null;
+  terminated = false;
+  postMessage(): void {
+    queueMicrotask(() => this.onerror?.({ message: 'importScripts failed', preventDefault: () => undefined } as unknown as ErrorEvent));
+  }
+  terminate(): void { this.terminated = true; }
+}
+
+/** A worker that answers every frame with no code. */
+class QuietWorker implements QrWorkerLike {
+  onmessage: QrWorkerLike['onmessage'] = null;
+  onerror: QrWorkerLike['onerror'] = null;
+  postMessage(): void {
+    queueMicrotask(() => this.onmessage?.({ data: null } as MessageEvent<null>));
+  }
+  terminate(): void {}
+}
+
+const frame = { data: new Uint8ClampedArray(4), width: 1, height: 1 } as unknown as ImageData;
+
+function harness(make: () => QrWorkerLike) {
+  const clock = { t: 0 };
+  const workers: QrWorkerLike[] = [];
+  let released = 0;
+  const decode = createQrDecoder({
+    startWorker: () => { const w = make(); workers.push(w); return { worker: w, release: () => { released += 1; } }; },
+    now: () => clock.t,
+  });
+  return { decode, clock, workers, released: () => released };
+}
+
+/** Scans `frames` frames, 16 ms apart, the way the hook's loop does, until the loop stops. */
+async function scanLoop(decode: (i: ImageData) => Promise<unknown>, clock: { t: number }, frames: number) {
+  const errors: string[] = [];
+  let ran = 0;
+  for (; ran < frames; ran++) {
+    const keepGoing = await scanFrame(() => frame, decode as never, () => true, {
+      onScanned: () => undefined,
+      onError: (e) => { errors.push(e.nativeEvent.message); },
+    });
+    if (!keepGoing) { ran += 1; break; }
+    clock.t += 16;
+  }
+  return { errors, ran };
+}
+
+describe('a failing decoder worker is not respawned every frame', () => {
+  it('a failed worker is replaced only after the backoff, and at most QR_WORKER_MAX_STARTS are started', async () => {
+    const { decode, clock, workers, released } = harness(() => new FailingWorker());
+    const { errors, ran } = await scanLoop(decode, clock, 100_000);
+    expect(workers).toHaveLength(QR_WORKER_MAX_STARTS);
+    expect(workers.every((w) => (w as FailingWorker).terminated)).toBe(true);
+    expect(released()).toBe(QR_WORKER_MAX_STARTS);
+    // one report per failed worker; the last one is terminal, and the loop stopped there
+    expect(errors).toHaveLength(QR_WORKER_MAX_STARTS);
+    expect(errors[errors.length - 1]).toMatch(/^QR decoder unavailable: importScripts failed/);
+    expect(ran).toBeLessThan(100_000);
+    // the waits between restarts: the base, then twice it
+    expect(clock.t).toBeGreaterThanOrEqual(QR_WORKER_RETRY_BASE_MS + 2 * QR_WORKER_RETRY_BASE_MS);
+  });
+
+  it('terminal: every later call rejects with QrDecoderUnavailableError and starts no worker', async () => {
+    const { decode, clock, workers } = harness(() => new FailingWorker());
+    await scanLoop(decode, clock, 100_000);
+    clock.t += 10 * 60_000;
+    await expect(decode(frame)).rejects.toBeInstanceOf(QrDecoderUnavailableError);
+    expect(workers).toHaveLength(QR_WORKER_MAX_STARTS);
+  });
+
+  it('a worker the browser refuses to start counts as a failure too', async () => {
+    const clock = { t: 0 };
+    let starts = 0;
+    const decode = createQrDecoder({ startWorker: () => { starts += 1; throw new Error('blocked by policy'); }, now: () => clock.t });
+    const { errors } = await scanLoop(decode, clock, 100_000);
+    expect(starts).toBe(QR_WORKER_MAX_STARTS);
+    expect(errors[errors.length - 1]).toMatch(/^QR decoder unavailable: blocked by policy/);
+  });
+
+  it('RED control: a healthy worker is started once and the loop keeps scanning', async () => {
+    const { decode, clock, workers } = harness(() => new QuietWorker());
+    const { errors, ran } = await scanLoop(decode, clock, 500);
+    expect(workers).toHaveLength(1);
+    expect(errors).toEqual([]);
+    expect(ran).toBe(500);
+  });
+
+  it('RED control: without the backoff and cap (a fresh decoder per frame), every frame would start a worker', async () => {
+    // The shape the bound replaces: a failed worker is dropped and the next frame starts another.
+    const clock = { t: 0 };
+    const workers: QrWorkerLike[] = [];
+    const respawnEveryFrame = (image: ImageData) => createQrDecoder({
+      startWorker: () => { const w = new FailingWorker(); workers.push(w); return { worker: w, release: () => undefined }; },
+      now: () => clock.t,
+    })(image);
+    const { ran } = await scanLoop(respawnEveryFrame, clock, 200);
+    expect(ran).toBe(200);
+    expect(workers).toHaveLength(200);
   });
 });

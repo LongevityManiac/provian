@@ -15,7 +15,9 @@
  *
  * The claim is a small file. A first claim is written with an exclusive create; the move replaces the
  * file whole with a rename. A claim that cannot be read is held by neither lane: nothing mints until it
- * is fixed (unknown = block).
+ * is fixed (unknown = block). A read that fails for a moment (a busy or interrupted filesystem call) is
+ * tried again at once; a lane that still cannot read it pauses (reads and mints nothing, and keeps
+ * where it had read to) for AGENT_LANE_UNREADABLE_GRACE_MS before it stands down.
  */
 import fs from 'fs';
 import os from 'os';
@@ -33,11 +35,22 @@ export interface AgentLaneRecord {
 
 export const agentLanePath = (home = os.homedir()): string => path.join(home, '.provian', 'agent-lane.json');
 
+/** How long a session-file lane pauses on a claim it cannot read before it stands down (forgets where
+ *  it had read to and reads on only from when the claim reads again). */
+export const AGENT_LANE_UNREADABLE_GRACE_MS = 60_000;
+/** Filesystem errors that say "try again", not "this claim is damaged". */
+const TRANSIENT_READ_ERRORS = new Set(['EAGAIN', 'EBUSY', 'EINTR', 'EMFILE', 'ENFILE', 'EIO', 'ETIMEDOUT']);
+
 /** The claim, 'unreadable' for a damaged claim, or null when none is held. */
 export function readAgentLaneRecord(file = agentLanePath()): AgentLaneRecord | 'unreadable' | null {
-  let raw: string;
-  try { raw = fs.readFileSync(file, 'utf8'); } catch (err) {
-    return (err as NodeJS.ErrnoException).code === 'ENOENT' ? null : 'unreadable';
+  let raw = '';
+  for (let attempt = 0; ; attempt++) {
+    try { raw = fs.readFileSync(file, 'utf8'); break; } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT') return null;
+      if (attempt < 2 && code !== undefined && TRANSIENT_READ_ERRORS.has(code)) continue;
+      return 'unreadable';
+    }
   }
   try {
     const parsed = JSON.parse(raw) as { lane?: unknown; cut_ms?: unknown };

@@ -5339,7 +5339,9 @@
     "confirmCommonsAction": "Xác nhận trong Commons",
     "commonsPrice": "Bao gồm 7 ngày đăng bài và nhắn tin. {{pvt}} PVT sẽ bị hủy, không trả cho ai.",
     "commonsPriceIfNeeded": "Miễn phí nếu bạn đã có cuộc trò chuyện hoặc công việc với người này. Nếu chưa, {{pvt}} PVT bao gồm 7 ngày nhắn tin với họ, và số PVT này sẽ bị hủy, không trả cho ai.",
-    "priceChanged": "Số tiền đã thay đổi. Hãy đóng cửa sổ này và kiểm tra số tiền mới."
+    "priceChanged": "Số tiền đã thay đổi. Hãy đóng cửa sổ này và kiểm tra số tiền mới.",
+    "priceUnavailable": "Không đọc được giá hiện tại từ Provian. Chưa có khoản nào bị trừ. Hãy thử lại sau giây lát.",
+    "presentPriceChanged": "Giá hiện là {{fee}} PVT. Chưa có khoản nào bị trừ. Hãy kiểm tra số tiền mới và chạm lại."
   },
   "webApp": {
     "unlock": {
@@ -5516,6 +5518,8 @@
     "payLabel": "Bạn sẽ trả bao nhiêu?",
     "openToOffers": "Giá thỏa thuận",
     "openToOffersUpTo": "Giá thỏa thuận · tối đa {{amount}} PVT",
+    "openToOffersUpToAmount": "Giá thỏa thuận · tối đa {{amount}}",
+    "openToOffersUpToBoth": "Giá thỏa thuận · tối đa {{pvt}} PVT hoặc {{usdc}}",
     "skillLabel": "Bạn có thể làm gì?",
     "skillPlaceholder": "Tôi kiểm tra mã để tìm lỗi bảo mật",
     "chargeLabel": "Bạn lấy giá bao nhiêu?",
@@ -5533,6 +5537,7 @@
     "errAmountPvtWhole": "Nhập số PVT nguyên lớn hơn 0, hoặc bật Giá thỏa thuận.",
     "errAmountPvt": "Nhập số PVT lớn hơn 0.",
     "errAmountUsd": "Nhập số đô la lớn hơn 0, tối đa ${{max}}.",
+    "errChooseCurrency": "Chọn PVT hoặc USDC cho số tiền.",
     "message": "Nhắn tin",
     "hire": "Thuê",
     "boostFrom": "Đẩy lên · từ {{pvt}} PVT",

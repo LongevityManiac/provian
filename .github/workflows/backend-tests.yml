@@ -120,8 +120,9 @@ jobs:
   # so the full suite above never ran them; two sat red on master for three weeks before anyone
   # noticed. Here every one of them runs against a local Firestore emulator, nightly and on
   # dispatch, so a break shows the next morning. meter-cost (a long Atlas-sized cost simulation)
-  # runs in its own job below, so its length does not set this job's bound. The suites run in band:
-  # one emulator, one suite at a time.
+  # runs in its own job, meter-cost below, so its length does not set this job's bound. The suites
+  # run in band: one emulator, one suite at a time. The emulator's tools install from the lockfile
+  # in .github/emulator-tools (npm ci), never from a floating npx resolution.
   emulator-suites:
     if: >
       github.event_name == 'schedule'
@@ -138,7 +139,9 @@ jobs:
         with:
           node-version: '20'
           cache: npm
-          cache-dependency-path: provian-backend/package-lock.json
+          cache-dependency-path: |
+            provian-backend/package-lock.json
+            .github/emulator-tools/package-lock.json
 
       # The Firestore emulator needs Java 21 or later.
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
@@ -149,6 +152,12 @@ jobs:
       - name: Install
         working-directory: provian-backend
         run: npm ci --no-audit --no-fund
+
+      # firebase-tools and its whole dependency tree, exactly as the committed lockfile pins them.
+      # No install script runs: the emulator needs only the CLI, which fetches its own jar.
+      - name: Install the emulator tools (locked)
+        working-directory: .github/emulator-tools
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Bundle the jurisdiction database
         working-directory: provian-backend
@@ -162,9 +171,71 @@ jobs:
         # commons-delivery runs only when asked for by name.
         env:
           COMMONS_DELIVERY_EMULATOR: '1'
-        run: >
-          npx --yes firebase-tools@15.8.0 emulators:exec --only firestore --project demo-provian-emulator
-          "npx jest --silent --runInBand --testPathPattern '^(?!.*meter-cost).*\\.emulator\\.test\\.ts$'"
+        # jest runs on this job's Node 20 by absolute path, whatever node the emulator's shell finds.
+        run: |
+          NODE20="$(command -v node)"
+          "$NODE20" -e "if (!process.versions.node.startsWith('20.')) { console.error('jest must run on Node 20, not ' + process.version); process.exit(1); }"
+          "$GITHUB_WORKSPACE/.github/emulator-tools/node_modules/.bin/firebase" emulators:exec --only firestore --project demo-provian-emulator \
+            "\"$NODE20\" node_modules/jest/bin/jest.js --silent --runInBand --testPathPattern '^(?!.*meter-cost).*\\.emulator\\.test\\.ts$'"
+
+  # The meter's measured Firestore cost of one Atlas-sized agent, simulated day by day against a
+  # local emulator (core/meter/meter-cost.emulator.test.ts), with every one of its checks: no op
+  # count grows with history, nothing per act is kept forever, every act earns and every sealed copy
+  # is drained. METER_COST_DAYS=42 is the fewest days that still cover what the run exists to see:
+  # the daily settlement, and the TTL sweep removing day 0's act keys (31-day lifetime) at day 32 and
+  # its 32-day actor day totals at day 33, with the steady window the growth check compares (days
+  # DAYS-9..DAYS-1) starting at day 33, after both.
+  meter-cost:
+    if: >
+      github.event_name == 'schedule'
+      || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    # 42 simulated days took 1417 s and 1531 s locally (about 25 min). Three times that would be 77
+    # minutes, over the 60-minute cap every job keeps, so the bound is the cap itself.
+    timeout-minutes: 60
+    name: meter cost simulation (Firestore emulator)
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: |
+            provian-backend/package-lock.json
+            .github/emulator-tools/package-lock.json
+
+      # The Firestore emulator needs Java 21 or later.
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install
+        working-directory: provian-backend
+        run: npm ci --no-audit --no-fund
+
+      - name: Install the emulator tools (locked)
+        working-directory: .github/emulator-tools
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Bundle the jurisdiction database
+        working-directory: provian-backend
+        run: node scripts/bundle-jurisdiction-data.mjs
+
+      - name: Resolve root scripts against backend dependencies
+        run: ln -s provian-backend/node_modules node_modules
+
+      - name: Meter cost simulation
+        working-directory: provian-backend
+        env:
+          METER_COST_DAYS: '42'
+        # jest runs on this job's Node 20 by absolute path, whatever node the emulator's shell finds.
+        run: |
+          NODE20="$(command -v node)"
+          "$NODE20" -e "if (!process.versions.node.startsWith('20.')) { console.error('jest must run on Node 20, not ' + process.version); process.exit(1); }"
+          "$GITHUB_WORKSPACE/.github/emulator-tools/node_modules/.bin/firebase" emulators:exec --only firestore --project demo-cost \
+            "\"$NODE20\" node_modules/jest/bin/jest.js --silent --runInBand src/core/meter/meter-cost.emulator.test.ts"
 
   full-suite:
     if: >

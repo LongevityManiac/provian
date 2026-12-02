@@ -53,7 +53,7 @@ export async function registerCapabilities(
   if (!['available', 'busy', 'offline'].includes(body.availability)) {
     throw new ValidationError('availability must be available, busy, or offline');
   }
-  // A listing quotes its hourly rate in USDC, in PVT, or in both; the two stand equal.
+  // A listing quotes its hourly rate in USDC, in PVT, or in both, accepted on the same terms, with no value equivalence.
   // An explicit `currency` names the one rate the listing quotes, so the other is refused.
   if (body.currency !== undefined && body.currency !== null) {
     paymentCurrencyFromAmounts(

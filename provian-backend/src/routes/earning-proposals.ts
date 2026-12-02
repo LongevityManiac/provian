@@ -15,13 +15,15 @@
 
 import { Router, type Request, type Response } from 'express';
 import type { AgentBankDeps } from '../core/agent-bank/types';
+import { rateLimitIpKey } from '../rate-limit-bucket';
 import {
   projectEarningType,
   projectEarningTypes,
 } from '../core/pvt/policy/earning-type-projection';
 
+/** The caller's rate-limit address: an IPv6 client by its /64, as the main limiter keys it. */
 function clientIpOf(req: Request): string {
-  return req.ip || req.socket.remoteAddress || 'unknown';
+  return rateLimitIpKey(req.ip || req.socket.remoteAddress || 'unknown');
 }
 
 export function createEarningProposalRouter(deps: AgentBankDeps): Router {

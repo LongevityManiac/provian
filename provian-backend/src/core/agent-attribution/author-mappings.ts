@@ -113,7 +113,7 @@ function sha256(input: string): string {
   return crypto.createHash('sha256').update(input).digest('hex');
 }
 
-function extractEmail(value: string): string | null {
+export function extractEmail(value: string): string | null {
   const direct = normalizeAuthorKey({ type: 'email', value });
   if (direct) return direct.value;
 
@@ -628,7 +628,7 @@ export function attributionMetadata(
 // Shared vendor identities are exact email addresses, never a domain or display name.
 const HOSTED_COMMIT_AUTHORS = new Set(['noreply@anthropic.com', 'cursoragent@cursor.com']);
 
-function isHostedCommitAuthor(email: unknown): boolean {
+export function isHostedCommitAuthor(email: unknown): boolean {
   return typeof email === 'string' && HOSTED_COMMIT_AUTHORS.has(email.trim().toLowerCase());
 }
 

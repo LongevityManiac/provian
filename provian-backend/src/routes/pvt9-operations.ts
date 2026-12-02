@@ -2,7 +2,8 @@
  * settlement runtime — the two PVT9 operational routes.
  *
  * POST /v1/internal/scheduler/pvt9-epoch-keeper scheduler auth ON A TIMER (every 20 min)
- * POST /v1/internal/settlement/pvt9-run scheduler OR admin auth ON A TIMER (daily, per-payee interval)
+ * POST /v1/internal/settlement/pvt9-run scheduler auth ON A TIMER (daily, per-payee interval)
+ * POST /v1/internal/settlement/meter-dedupe-prepare scheduler auth only (operator-run migration step)
  *
  * ── THE TWO CLOCKS — STILL DECOUPLED ─────────────────────────────────────────
  * They remain two different kinds of thing on two different cadences; gave the
@@ -15,13 +16,12 @@
  * `EpochMismatch`. An unscheduled keeper is the same as no keeper.
  *
  * SETTLEMENT issues PVT (the daily runner, `0 12 * * *`, / — the operator-approved: automatic,
- * unattended, from the first mint on). It has TWO ways in:
- * - SCHEDULER auth — the scheduled runs (daily both-lanes, daily Genesis-only). Same OIDC/secret gate as the keeper, so the
- * arming token stays out of scheduler config. The standing gate is `PVT9_SETTLEMENT_ARMED`
- * in the ENVIRONMENT, which still refuses an unarmed deploy. Idempotent, so a retry can't
- * double-mint.
- * - ADMIN auth (unchanged) — the hand run: admin key + armed env + the token echoed in the
- * BODY. The "a person types this string" gate is preserved for manual settlement.
+ * unattended, from the first mint on). Its one way in is a verified Google identity token for
+ * the scheduler or the operator service (the same gate as the keeper): the scheduled runs
+ * (daily both-lanes, daily Genesis-only) and the operator console's dry runs and hand runs. An
+ * operator running it from a terminal mints the scheduler identity's token. The standing gate
+ * is `PVT9_SETTLEMENT_ARMED` in the ENVIRONMENT, which still refuses an unarmed deploy.
+ * Idempotent, so a retry can't double-mint.
  * The keeper NEVER settles and settlement NEVER advances an epoch — the split is intact.
  *
  * ── WHAT THESE ROUTES DO NOT DO ──────────────────────────────────────────────
@@ -33,12 +33,10 @@
 
 import { Router, type Request, type Response } from 'express';
 import type { Firestore } from 'firebase-admin/firestore';
-import { safeSecretCompare } from './middleware/admin-secret';
 import { seedPayeeSettlementClocks } from '../core/pvt/settlement/seed-payee-settlement-clocks';
 import { legacySettlementTimeReader } from '../core/pvt/settlement/operator-runtime';
 import { carryOccurrenceDigests } from '../core/meter/carry-occurrence-digests';
 import {
-  ARMING_TOKEN,
   OperatorRefusal,
   runEpochKeeperRuntime,
   runSettlement,
@@ -54,22 +52,13 @@ export const SETTLEMENT_RUN_PATH = '/v1/internal/settlement/pvt9-run';
 // first-class in scheduler-jobs.json and independently reconcile-pinned. Serves the
 // SAME handler as the both-lanes path with the lane forced to 'genesis'.
 export const SETTLEMENT_GENESIS_RUN_PATH = '/v1/internal/settlement/pvt9-genesis-run';
+export const METER_DEDUPE_PREPARE_PATH = '/v1/internal/settlement/meter-dedupe-prepare';
 
 export interface Pvt9OperationsDeps {
   readonly db: Firestore;
   /** Cloud Scheduler OIDC / shared-secret check, supplied by `server.ts`. */
   readonly authenticateScheduler: (req: Request) => Promise<boolean>;
   readonly log?: (message: string) => void;
-}
-
-function authenticateOperator(req: Request, res: Response): boolean {
-  const key = (req.headers['x-admin-key'] || req.headers['x-admin-secret']) as string | undefined;
-  const expected = process.env.ADMIN_API_KEY || process.env.AGENT_BANK_ADMIN_SECRET;
-  if (!safeSecretCompare(key, expected)) {
-    res.status(401).json({ error: 'admin_auth_failed' });
-    return false;
-  }
-  return true;
 }
 
 function refusalStatus(reason: OperatorRefusal['reason']): number {
@@ -95,8 +84,13 @@ export function createPvt9OperationsRouter(deps: Pvt9OperationsDeps): Router {
   const db = deps.db as unknown as SettlementDb;
   const log = deps.log ?? ((message: string) => console.log(message));
 
-  router.post('/v1/internal/settlement/meter-dedupe-prepare', async (req: Request, res: Response) => {
-    if (!await deps.authenticateScheduler(req) && !authenticateOperator(req, res)) return;
+  // Scheduler identity only (an operator runs it by minting that identity's token). The static
+  // admin key is not accepted: it never expires, and this route rewrites settlement clocks.
+  router.post(METER_DEDUPE_PREPARE_PATH, async (req: Request, res: Response) => {
+    if (!await deps.authenticateScheduler(req)) {
+      res.status(403).json({ error: 'Unauthorized' });
+      return;
+    }
     try {
       const phase = (req.body as { phase?: unknown } | undefined)?.phase;
       if (phase !== 'capture' && phase !== 'finalize') { res.status(400).json({ error: 'occurrence_carry_phase_required' }); return; }
@@ -166,20 +160,13 @@ export function createPvt9OperationsRouter(deps: Pvt9OperationsDeps): Router {
   });
 
   /**
-   * The settlement run. TWO authenticated ways in — deliberately different postures:
-   *
-   * 1. SCHEDULER auth : the daily automatic run (Cloud Scheduler,
-   * `provian-pvt9-settlement`, `0 12 * * *`, ). Same auth the epoch keeper uses
-   * (OIDC / shared secret), so the arming token never lives in scheduler
-   * config. A scheduled call fires a REAL settlement — the standing gate is the
-   * `PVT9_SETTLEMENT_ARMED` env inside runSettlement, which still refuses an
-   * unarmed deploy. Idempotent (mint-once by claim_key), so a Scheduler retry
-   * cannot double-mint. Tried FIRST so a scheduled call needs neither the admin
-   * key nor the body token.
-   * 2. ADMIN auth (UNCHANGED): the manual operator route. Admin key + armed env +
-   * the arming token echoed in the body for a real run; `{"dryRun" true}` is a
-   * keyless read of what would settle. This path is exactly as safe as before —
-   * the "a person typing this string" gate is preserved for hand runs.
+   * The settlement run. Scheduler or operator-service identity only (OIDC: signature, issuer,
+   * audience, exact email, verified email); there is no static-key way in, because a static key
+   * never expires. A real run is gated by the `PVT9_SETTLEMENT_ARMED` env inside runSettlement,
+   * which refuses an unarmed deploy, and is idempotent (mint-once by claim_key), so a retry
+   * cannot double-mint. `{"dryRun": true}` is a read of what would settle; a scheduled job sends
+   * no dryRun, so it always settles, and any dryRun value that is not a boolean is refused
+   * rather than run.
    */
   const handleSettlementRun = async (
     req: Request,
@@ -195,83 +182,43 @@ export function createPvt9OperationsRouter(deps: Pvt9OperationsDeps): Router {
     const lane: 'both' | 'genesis' | 'standard' =
       forcedLane ?? (rawLane === 'genesis' || rawLane === 'standard' ? rawLane : 'both');
 
-    // (1) Scheduled automatic path. A valid Cloud Scheduler identity fires a real run.
-    if (await deps.authenticateScheduler(req)) {
-      try {
-        const result = await runSettlement({ db, dryRun: false, log, lane });
-        const summary = summarizeSettlementRun(result);
-        // a partial settlement stop is NO LONGER silent. A run that stopped
-        // for a non-benign reason (e.g. `resumption_abort`) left eligible backlog
-        // unsettled; page it loudly at console.error and carry `alarm:true` in the
-        // response, instead of the prior console.log INFO + 200 that let a stuck
-        // scheduled cron accumulate a backlog invisibly. Observability only.
-        const alarm = settlementRunNeedsAlarm(result);
-        if (alarm) {
-          console.error(
-            `[pvt9-settlement-run] SCHEDULED ALARM — settlement STOPPED `
-            + `(${result.settlement?.stopReason}); eligible backlog left unsettled: `
-            + `${JSON.stringify(summary)}`,
-          );
-        } else {
-          console.log(`[pvt9-settlement-run] SCHEDULED ${JSON.stringify(summary)}`);
-        }
-        res.json({ ...summary, alarm });
-      } catch (error) {
-        if (error instanceof OperatorRefusal) {
-          console.error(`[pvt9-settlement-run] SCHEDULED REFUSED (${error.reason}): ${error.message}`);
-          res.status(refusalStatus(error.reason))
-            .json({ error: error.reason, message: error.message });
-          return;
-        }
-        console.error('[pvt9-settlement-run] SCHEDULED FAILED:', error);
-        res.status(500).json({ error: 'settlement_run_failed' });
-      }
+    if (!await deps.authenticateScheduler(req)) {
+      res.status(403).json({ error: 'Unauthorized' });
       return;
     }
-
-    // (2) Manual operator path — UNCHANGED. Admin auth + armed env + body token.
-    if (!authenticateOperator(req, res)) return;
-
-    const body = (req.body ?? {}) as { dryRun?: unknown; confirm?: unknown };
-    const dryRun = body.dryRun === true;
-
-    if (!dryRun && body.confirm !== ARMING_TOKEN) {
-      // The environment alone must never be enough for a HAND run. A deploy that
-      // carries the arming token is a deploy, not a decision to settle; the manual
-      // decision is a person typing this string. (The scheduler path above is the
-      // deliberately-automated exception, gated by a verified Cloud Scheduler identity.)
-      res.status(400).json({
-        error: 'confirmation_required',
-        message: `Settling requires "confirm": "${ARMING_TOKEN}" in the request body, `
-          + 'in addition to the armed environment. Use {"dryRun": true} to see what would settle.',
-      });
+    const requested = (req.body as { dryRun?: unknown } | undefined)?.dryRun;
+    if (requested !== undefined && typeof requested !== 'boolean') {
+      // An unreadable dry-run request must never become a real run.
+      res.status(400).json({ error: 'dry_run_must_be_boolean' });
       return;
     }
-
+    const dryRun = requested === true;
     try {
       const result = await runSettlement({ db, dryRun, log, lane });
       const summary = summarizeSettlementRun(result);
-      // same loud alarm as the scheduled path — a non-benign settlement
-      // stop pages at console.error + carries `alarm:true`, never a silent 200.
+      // A run that stopped for a non-benign reason (e.g. `resumption_abort`) left eligible
+      // backlog unsettled: page it loudly at console.error and carry `alarm:true` in the
+      // response, so a stuck run never accumulates a backlog invisibly. The alarm policy
+      // matches the 'SCHEDULED ALARM' text. Observability only.
       const alarm = settlementRunNeedsAlarm(result);
       if (alarm) {
         console.error(
-          `[pvt9-settlement-run] ALARM — settlement STOPPED `
+          `[pvt9-settlement-run] SCHEDULED ALARM — settlement STOPPED `
           + `(${result.settlement?.stopReason}); eligible backlog left unsettled: `
           + `${JSON.stringify(summary)}`,
         );
       } else {
-        console.log(`[pvt9-settlement-run] ${JSON.stringify(summary)}`);
+        console.log(`[pvt9-settlement-run] ${dryRun ? 'DRY RUN' : 'SCHEDULED'} ${JSON.stringify(summary)}`);
       }
       res.json({ ...summary, alarm });
     } catch (error) {
       if (error instanceof OperatorRefusal) {
-        console.error(`[pvt9-settlement-run] REFUSED (${error.reason}): ${error.message}`);
+        console.error(`[pvt9-settlement-run] SCHEDULED REFUSED (${error.reason}): ${error.message}`);
         res.status(refusalStatus(error.reason))
           .json({ error: error.reason, message: error.message });
         return;
       }
-      console.error('[pvt9-settlement-run] FAILED:', error);
+      console.error('[pvt9-settlement-run] SCHEDULED FAILED:', error);
       res.status(500).json({ error: 'settlement_run_failed' });
     }
   };

@@ -244,7 +244,7 @@ const REVIEWED_REPIN_VERIFIERS = Object.freeze({
 // Advisory handshake invalidation and notify-only events never roll back an
 // economic transition or alter counters when delivery fails.
 const REVIEWED_EXTERNAL_VALUE_BACKEND_PINS = Object.freeze({
-  'provian-backend/src/core/agent-bank/escrow.ts': '1607643f316dbc95c32725029e06a4acb74fa68d70f0c3372b4df08c61fbcbfe',
+  'provian-backend/src/core/agent-bank/escrow.ts': 'b31224a272faa954dc6b1e03cc1736027058cc835eb7ce23dbc8e2178b17d901',
   'provian-backend/src/core/agent-bank/scheduler.ts': '3b3c72c5f347bbf91020785966095ef7d30c81f3a6de99be8c80a4474a0a824b',
 });
 const HISTORICAL_EXTERNAL_VALUE_BACKEND = Object.keys(REVIEWED_EXTERNAL_VALUE_BACKEND_PINS);
@@ -949,6 +949,13 @@ function auditExternalValueIsolation(overlay) {
       // only REFUSE a mint (Σ speech points < the burn, strictly). Value-free on the same reading
       // as `durableReplaySource` beside it: a window can lower a row's disposition, never raise it.
       'speechWindow',
+      // One machine, one model-response lane: `deviceLaneOverlap` is a FLAG the meter intake sets
+      // when a device's process-lane command and session-file response overlap in time
+      // (`core/meter/device-lane-fence.ts`). It carries no amount, rate, weight, cap, split,
+      // address or disposition and cannot make an action type eligible; it can only lower a row
+      // to record_only (`device_lane_overlap_record_only`) — value-free on the same reading as
+      // `speechWindow` beside it.
+      'deviceLaneOverlap',
       'durableTestCrashAt',
       // PE METER (: the relay is a meter, not an archive). `meter` = the signed
       // batch an act arrived in (batch hash, device id, the device's own pe id / pe_hash / prev

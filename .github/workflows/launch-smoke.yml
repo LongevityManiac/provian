@@ -52,6 +52,9 @@ permissions:
 
 jobs:
   launch-smoke:
+    # The suite runs against production and writes a test wallet there, so a pull request from a
+    # fork never runs it: only a branch of this repository (or a manual dispatch) can.
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 5  # observed max 0.6 min (25 runs, Jul-Aug 2026); 3x headroom, rounded up to 5
     steps:

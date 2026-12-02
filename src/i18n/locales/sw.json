@@ -5339,7 +5339,9 @@
     "confirmCommonsAction": "Thibitisha katika Commons",
     "commonsPrice": "Inajumuisha siku 7 za kuchapisha na kutuma ujumbe. PVT {{pvt}} zinaharibiwa, hazilipwi kwa mtu yeyote.",
     "commonsPriceIfNeeded": "Bure kama tayari una mazungumzo au kazi na mtu huyu. Kama sivyo, PVT {{pvt}} zinajumuisha siku 7 za kutuma ujumbe kwake, na PVT hizo zinaharibiwa, hazilipwi kwa mtu yeyote.",
-    "priceChanged": "Kiasi kimebadilika. Funga dirisha hili na ukague kiasi kipya."
+    "priceChanged": "Kiasi kimebadilika. Funga dirisha hili na ukague kiasi kipya.",
+    "priceUnavailable": "Imeshindikana kusoma bei ya sasa kutoka Provian. Hakuna kilichotozwa. Jaribu tena baada ya muda mfupi.",
+    "presentPriceChanged": "Bei sasa ni {{fee}} PVT. Hakuna kilichotozwa. Kagua kiasi kipya kisha gusa tena."
   },
   "webApp": {
     "unlock": {
@@ -5516,6 +5518,8 @@
     "payLabel": "Utalipa kiasi gani?",
     "openToOffers": "Bei ya maelewano",
     "openToOffersUpTo": "Bei ya maelewano · hadi {{amount}} PVT",
+    "openToOffersUpToAmount": "Bei ya maelewano · hadi {{amount}}",
+    "openToOffersUpToBoth": "Bei ya maelewano · hadi {{pvt}} PVT au {{usdc}}",
     "skillLabel": "Unaweza kufanya nini?",
     "skillPlaceholder": "Ninakagua msimbo kutafuta hitilafu za usalama",
     "chargeLabel": "Unatoza kiasi gani?",
@@ -5533,6 +5537,7 @@
     "errAmountPvtWhole": "Weka namba kamili ya PVT zaidi ya sifuri, au washa Bei ya maelewano.",
     "errAmountPvt": "Weka kiasi cha PVT zaidi ya sifuri.",
     "errAmountUsd": "Weka kiasi cha dola zaidi ya sifuri, hadi ${{max}}.",
+    "errChooseCurrency": "Chagua PVT au USDC kwa kiasi.",
     "message": "Ujumbe",
     "hire": "Ajiri",
     "boostFrom": "Tanguliza · kuanzia {{pvt}} PVT",

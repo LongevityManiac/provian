@@ -22,7 +22,9 @@ import { privateRetentionCollection } from '../provenance/private-retention';
  * (b) the poster's CONFIRMATION exists — `completeHumanJob` stamps
  * `poster_confirmed_at` and pins `confirmation_pe_id`, the poster's
  * `human_job_completed` PE — and that PE binds back: same job id, the
- * poster's wallet, a different economic actor than the deliverer;
+ * poster's wallet, a different economic actor than the deliverer; and the
+ * delivery the confirmation approved (`confirmed_completion_pe_id`, pinned
+ * with it) is THIS PE (a confirmation made before that pin existed names none);
  * (c) the poster is a DISTINCT OWNER from the deliverer — the SAME
  * `detectSameOwnerTransfer` the record path runs ("the same-
  * owner fence + a distinct real counterparty is the ENTIRE anti-self-
@@ -141,6 +143,8 @@ interface HumanJobFacts {
   readonly escrow_id: string | null;
   readonly poster_confirmed_at: number | null;
   readonly confirmation_pe_id: string | null;
+  /** The delivery PE the confirmation approved; null on a confirmation made before it was pinned. */
+  readonly confirmed_completion_pe_id: string | null;
 }
 
 /** The sealed-envelope fields this verifier reads (`agent-bank/pe-utils.ts::buildStoredDoc`). */
@@ -209,6 +213,7 @@ function readJob(data: Record<string, unknown> | undefined): HumanJobFacts | nul
       ? data.poster_confirmed_at
       : null,
     confirmation_pe_id: str(data.confirmation_pe_id),
+    confirmed_completion_pe_id: str(data.confirmed_completion_pe_id),
   };
 }
 
@@ -365,6 +370,10 @@ async function verifyHumanJobDelivery(
   // (3) THE COUNTERPARTY CONFIRMATION — absent means not yet, never refused.
   if (job.poster_confirmed_at === null || job.confirmation_pe_id === null) {
     return { kind: 'awaiting', reason: 'awaiting_counterparty_confirmation' };
+  }
+  // The confirmation approves one delivery: the one pinned with it. Any other delivery PE is not it.
+  if (job.confirmed_completion_pe_id !== null && job.confirmed_completion_pe_id !== row.peId) {
+    return refuse('confirmation_approved_another_delivery');
   }
   const confirmation = await readActFacts(db, job.confirmation_pe_id);
   if (confirmation === null) return refuse('confirmation_envelope_missing_or_malformed');

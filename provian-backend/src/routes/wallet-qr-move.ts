@@ -14,6 +14,7 @@
 import express, { type Request, type Response } from 'express';
 import type { Firestore } from 'firebase-admin/firestore';
 import type { RedisCache } from '../cache';
+import { rateLimitIpKey } from '../rate-limit-bucket';
 import {
     HandoffError,
     cancelHandoff,
@@ -44,7 +45,8 @@ type Action = keyof typeof HANDOFF_RATE_LIMITS;
 export function createWalletHandoffRouter(deps: WalletHandoffRouterDeps): express.Router {
     const { db, cache } = deps;
     const router = express.Router();
-    const clientIp = (req: Request): string => req.ip || req.socket.remoteAddress || 'unknown';
+    // An IPv6 client by its /64, as the main limiter keys it.
+    const clientIp = (req: Request): string => rateLimitIpKey(req.ip || req.socket.remoteAddress || 'unknown');
 
     const handle = (action: Action, run: (body: Record<string, unknown>) => Promise<unknown>) =>
         async (req: Request, res: Response): Promise<void> => {

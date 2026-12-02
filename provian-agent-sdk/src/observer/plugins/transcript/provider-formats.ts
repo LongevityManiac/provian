@@ -37,14 +37,29 @@ export interface RecognizedResponse {
 }
 
 export type RecordReading =
-  | { kind: 'response'; response: RecognizedResponse; cwd: string | null }
+  | { kind: 'response'; response: RecognizedResponse; cwd: string | null; host: string | null }
   /** Usage the store saved apart from its response (read for the response it follows). */
   | { kind: 'usage'; inputTokens: number | null; outputTokens: number | null }
-  | { kind: 'other'; model: string | null; cwd: string | null };
+  /** Any other record. `boundary`: it holds an output item that is not a tool call (a tool's output,
+   *  reasoning, a message), so a response saved item by item that was calling tools has ended. */
+  | { kind: 'other'; model: string | null; cwd: string | null; host: string | null; boundary: boolean };
 
 const MAX_DEPTH = 4;
 const MAX_NODES = 400;
 const RESPONSES_ITEM_TYPES = new Set(['function_call', 'custom_tool_call', 'local_shell_call']);
+/** Output items that end a response saved item by item: what follows them is another response. */
+const RESPONSES_BOUNDARY_TYPES = new Set(['function_call_output', 'custom_tool_call_output', 'local_shell_call_output', 'reasoning', 'message']);
+
+/**
+ * The program that hosted the session, as the store names it: Claude Code's `entrypoint` (`cli`,
+ * `claude-desktop`, …) or a Codex rollout's `originator` (`codex_cli_rs`, `Codex Desktop`, …). A short
+ * name kept on this machine only (the desktop-chat lane reads it), never sent.
+ */
+export function hostName(v: unknown): string | null {
+  if (typeof v !== 'string' || !v || v.length > 64) return null;
+  const n = v.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  return n || null;
+}
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const str = (v: unknown): string | null => typeof v === 'string' && v.length > 0 ? v : null;
@@ -119,10 +134,10 @@ function usageOf(o: Record<string, unknown>): { input: number | null; output: nu
  * breadth-first walk meets (a record carrying two would be read as its first, never as two).
  */
 export function readProviderRecord(record: unknown): RecordReading {
-  if (!isObj(record)) return { kind: 'other', model: null, cwd: null };
+  if (!isObj(record)) return { kind: 'other', model: null, cwd: null, host: null, boundary: false };
   const queue: Array<{ v: unknown; depth: number; key: string }> = [{ v: record, depth: 0, key: '' }];
   const usages: Array<{ key: string; input: number | null; output: number | null }> = [];
-  let model: string | null = null, cwd: string | null = null, nodes = 0;
+  let model: string | null = null, cwd: string | null = null, host: string | null = null, boundary = false, nodes = 0;
   while (queue.length && nodes < MAX_NODES) {
     const { v, depth, key } = queue.shift()!;
     nodes++;
@@ -134,9 +149,11 @@ export function readProviderRecord(record: unknown): RecordReading {
     if (depth <= 2) {
       model ??= modelIdOrNull(v.model);
       if (cwd === null && typeof v.cwd === 'string' && (v.cwd.startsWith('/') || /^[A-Za-z]:[\\/]/.test(v.cwd))) cwd = v.cwd;
+      host ??= hostName(v.entrypoint) ?? hostName(v.originator);
+      if (typeof v.type === 'string' && RESPONSES_BOUNDARY_TYPES.has(v.type)) boundary = true;
     }
     const response = recognizeResponseObject(v);
-    if (response) return { kind: 'response', response, cwd };
+    if (response) return { kind: 'response', response, cwd, host };
     const usage = usageOf(v);
     if (usage) { usages.push({ key, ...usage }); continue; }
     if (depth < MAX_DEPTH) for (const [k, child] of Object.entries(v)) if (child && typeof child === 'object') queue.push({ v: child, depth: depth + 1, key: k });
@@ -147,5 +164,5 @@ export function readProviderRecord(record: unknown): RecordReading {
     const chosen = distinct.length === 1 ? distinct[0] : usages.find(u => /last/i.test(u.key));
     if (chosen) return { kind: 'usage', inputTokens: chosen.input, outputTokens: chosen.output };
   }
-  return { kind: 'other', model, cwd };
+  return { kind: 'other', model, cwd, host, boundary };
 }

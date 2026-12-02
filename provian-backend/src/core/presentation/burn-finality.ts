@@ -636,10 +636,18 @@ async function revokeSpeechAct(
     case 'want_posted':
       await hide(COMMONS_WANTS_COLLECTION, str(meta.want_id), 'open');
       return;
-    case 'human_job_posted':
-      if (meta.listing_kind === 'standing_offer') { await hide(MARKET_OFFERS_COLLECTION, str(meta.offer_id), 'open'); return; }
-      await hide(COMMONS_COLLECTIONS.HUMAN_JOBS, str(meta.job_id), 'open');
+    case 'human_job_posted': {
+      // A standing offer is hidden whatever its status: a paused offer could be reopened, and a hire
+      // already taken from it is its own job, which hiding the offer never touches.
+      if (meta.listing_kind === 'standing_offer') { await hide(MARKET_OFFERS_COLLECTION, str(meta.offer_id)); return; }
+      const jobId = str(meta.job_id);
+      if (jobId) { await hide(COMMONS_COLLECTIONS.HUMAN_JOBS, jobId, 'open'); return; }
+      // A record written before it carried the listing kind names neither id. The offer that act
+      // posted is the one whose own post PE is this act (an exact match on the offer's `pe_id`).
+      const offers = await db.collection(MARKET_OFFERS_COLLECTION).where('pe_id', '==', peId).limit(1).get();
+      if (!offers.empty) await hide(MARKET_OFFERS_COLLECTION, offers.docs[0].id);
       return;
+    }
     case 'commons_vote_cast': {
       const voteId = str(meta.vote_id);
       const postId = str(meta.post_id);
