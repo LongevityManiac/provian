@@ -216,6 +216,7 @@ export default function CommonsPost({ navigation, route }: Props) {
                   />
                 )}
                 {pass.ready && coveredLine ? <Text style={styles.covers}>{coveredLine}</Text> : null}
+                {pass.ready && !pass.covered && pass.price !== null ? <Text style={styles.covers}>{t('pass.destroyed')}</Text> : null}
               </View>
             </>
           )}

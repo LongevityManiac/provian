@@ -155,13 +155,33 @@ describe('the presenter screen uses these words', () => {
     // the gate's "presenting burns" note is not shown on a pass
     expect(SCREEN).toContain("{passKind ? null : <Text style={styles.burnNote}>{t('trustLayer.presenter.burnCost', { fee })}</Text>}");
     // every other presenter string that says burn is behind a pass check
-    // every line of the screen that names one of them also names the pass check
-    const burnKeys = ['burnReverted', 'burnRevoked', 'burnUsedTitle', 'burnUsedBody', 'feeLabelSaved', 'stageBurning', 'stageFinalizing', 'needAtLeast', 'useSavedTitle', 'confirmBurn', 'btnPresent', 'btnPresentSaved', 'burnCost'];
-    const lines = SCREEN.split('\n');
+    // each use of a presenter string that says burn is the "else" of its own pass check: the exact
+    // guarded expression is in the screen, and the string is used nowhere outside those expressions
+    const GUARDED = [
+      "notCompletedTitle = passKind ? t('pass.notCompletedTitle') : t('trustLayer.presenter.notCompletedTitle')",
+      "passKind ? t('pass.reverted') : t('trustLayer.presenter.burnReverted')",
+      "passKind ? t('pass.revoked') : t('trustLayer.presenter.burnRevoked')",
+      "passKind ? t('pass.unusable') : unusableBurnMessage()",
+      "passKind ? t('pass.usedTitle') : t('trustLayer.presenter.burnUsedTitle')",
+      "passKind ? t('pass.usedBody', { fee }) : t('trustLayer.presenter.burnUsedBody', { fee })",
+      "(passKind ? t('pass.stillFinalizing') : e.message)",
+      "t(passKind ? 'pass.notCompletedSaved' : 'trustLayer.presenter.notCompletedSaved',",
+      "passKind ? t('pass.savedTitle') : t('trustLayer.presenter.useSavedTitle')",
+      "passBody ? t('pass.confirmBtn', { fee }) : t('trustLayer.presenter.confirmBurn', { fee })",
+      "{passKind ? null : <Text style={styles.burnNote}>{t('trustLayer.presenter.burnCost', { fee })}</Text>}",
+      "passKind ? t(savedBurn ? 'pass.feeLabelSaved' : 'pass.feeLabel') : savedBurn ? t('trustLayer.presenter.feeLabelSaved') : t('trustLayer.presenter.feeLabel')",
+      "t(passKind ? 'pass.needAtLeast' : 'trustLayer.presenter.needAtLeast', { fee })",
+      "passKind ? (stage === 'burning' ? t('pass.stageDestroying', { fee }) : t('pass.stageFinalizing')) : stage === 'burning' ? t('trustLayer.presenter.stageBurning', { fee }) : t('trustLayer.presenter.stageFinalizing', { fee })",
+      "passKind ? t(passButton(passKind, fee, savedBurn).key, passButton(passKind, fee, savedBurn).params) : savedBurn ? t('trustLayer.presenter.btnPresentSaved') : t('trustLayer.presenter.btnPresent', { fee })",
+    ];
+    for (const fragment of GUARDED) expect({ fragment, present: SCREEN.split(fragment).length - 1 }).toEqual({ fragment, present: 1 });
+    const burnKeys = ['notCompletedTitle', 'burnReverted', 'burnRevoked', 'burnUsedTitle', 'burnUsedBody', 'notCompletedSaved', 'useSavedTitle', 'confirmBurn', 'burnCost', 'feeLabelSaved', 'needAtLeast', 'stageBurning', 'stageFinalizing', 'btnPresentSaved', 'btnPresent'];
+    const count = (text: string, key: string) => text.split(`'trustLayer.presenter.${key}'`).length - 1;
     for (const key of burnKeys) {
-      const using = lines.filter((l) => l.includes(`'trustLayer.presenter.${key}'`));
-      expect({ key, uses: using.length > 0 }).toEqual({ key, uses: true });
-      for (const line of using) expect({ key, line: line.trim(), guarded: /passKind|passBody/.test(line) }).toEqual({ key, line: line.trim(), guarded: true });
+      const inGuards = GUARDED.reduce((n, fragment) => n + count(fragment, key), 0);
+      expect({ key, inGuards: inGuards > 0, outside: count(SCREEN, key) - inGuards }).toEqual({ key, inGuards: true, outside: 0 });
     }
+    // the burn helpers' own messages are reached only through those guards
+    expect(SCREEN.split('unusableBurnMessage()').length - 1).toBe(1);
   });
 });

@@ -177,7 +177,7 @@ export function useWantMessage(params: { myId: string | null; navigation: Naviga
               <Text style={styles.submitText}>{passPrice !== null ? t('work.sendPriced', { pvt: passPrice }) : t('work.send')}</Text>
             )}
           </ActionTouchable>
-          {passPrice !== null ? <Text style={styles.covers}>{t('work.postCovers')}</Text> : null}
+          {passPrice !== null ? <Text style={styles.covers}>{t('work.postCovers')} {t('pass.destroyed')}</Text> : null}
         </ScrollView>
       </KeyboardAvoidingView>
     </Modal>

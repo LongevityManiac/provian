@@ -11,6 +11,13 @@ const BOARD = read('CommonsWorkBoard.tsx');
 const TAB = read('tabs/CommonsWorkTab.tsx');
 const POST = read('CommonsPost.tsx');
 const SHEET = read('../../components/commons/CommonsWriteSheet.tsx');
+
+describe('the write sheet\'s button follows the write', () => {
+  it('a conditional write (a first message) names no price on its button', () => {
+    expect(SHEET).toContain('label={writeButtonLabel(request.label, price, request.conditional)}');
+    expect(SHEET.split('writeButtonLabel(').length - 1).toBe(2); // the helper and its one use
+  });
+});
 const JOB_CARD = read('../../components/commons/JobCard.tsx');
 const WANT_CARD = read('../../components/commons/WantCard.tsx');
 const OFFER_CARD = read('../../components/commons/OfferCard.tsx');
@@ -285,7 +292,9 @@ describe('Message without a pass speaks the board\'s words', () => {
   const MESSAGE = read('useWantMessage.tsx');
   it('the price is on the Send button with the board\'s line under it, opened for posting and messaging', () => {
     expect(MESSAGE).toContain("t('work.sendPriced', { pvt: passPrice })");
-    expect(MESSAGE).toContain("{passPrice !== null ? <Text style={styles.covers}>{t('work.postCovers')}</Text> : null}");
+    expect(MESSAGE).toContain("{passPrice !== null ? <Text style={styles.covers}>{t('work.postCovers')} {t('pass.destroyed')}</Text> : null}");
+    // the Post screen says the same under its priced button
+    expect(read('CommonsPost.tsx')).toContain("{pass.ready && !pass.covered && pass.price !== null ? <Text style={styles.covers}>{t('pass.destroyed')}</Text> : null}");
     expect(MESSAGE).toContain("await openApprovedSpeechWindow(wallet, 'provian:commons', passPrice, biometricAction);");
     // no detour to the burn screen
     expect(MESSAGE).not.toContain('offerSpeechWindow');
