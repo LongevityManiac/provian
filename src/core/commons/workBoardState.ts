@@ -143,22 +143,11 @@ export async function readBoard(
 }
 
 /**
- * A first page over the pages already read. On a fresh load (`reset`, or nothing past the first page
- * yet) the first page is the list. Otherwise the pages read further down stay below it and the list
- * goes on where it was, so coming back to the board does not drop what the person scrolled to.
+ * The board after a load. `myId` is the wallet the load was made for. A load that read a list's first
+ * page starts that list over from it: pages read further down earlier are dropped, so a request that
+ * closed since is never shown as open, and scrolling reads them again.
  */
-function overFirstPage(
-  have: readonly WantView[] | null, pages: number, next: string | null, first: WantPage, reset: boolean,
-): { list: WantView[]; next: string | null; pages: number } {
-  if (reset || pages <= 1 || have === null) return { list: first.wants, next: first.next, pages: 1 };
-  return { list: appendWants(first.wants, have), next, pages };
-}
-
-/**
- * The board after a load. `myId` is the wallet the load was made for. `reset` (a pull to refresh)
- * starts every paged list over at its first page.
- */
-export function applyBoardLoad(prev: BoardState, load: BoardLoad, myId: string | null, reset: boolean = false): BoardState {
+export function applyBoardLoad(prev: BoardState, load: BoardLoad, myId: string | null): BoardState {
   // Another wallet's own posts are never carried over as this wallet's.
   const sameOwner = prev.owner === myId;
   const keptMyJobs = sameOwner ? prev.myJobs : EMPTY_BOARD.myJobs;
@@ -167,12 +156,12 @@ export function applyBoardLoad(prev: BoardState, load: BoardLoad, myId: string |
     ? { list: prev.myWants, next: prev.myWantsNext, pages: prev.myWantPages }
     : { list: EMPTY_BOARD.myWants, next: null, pages: 0 };
   const wants = load.wants
-    ? overFirstPage(prev.wants, prev.wantPages, prev.wantsNext, load.wants, reset)
+    ? { list: load.wants.wants, next: load.wants.next, pages: 1 }
     : { list: prev.wants ?? [], next: prev.wantsNext, pages: prev.wantPages };
   const mine = myId === null
     ? { list: EMPTY_BOARD.myWants, next: null, pages: 0 }
     : load.myWants
-      ? overFirstPage(kept.list, kept.pages, kept.next, load.myWants, reset || !sameOwner)
+      ? { list: load.myWants.wants, next: load.myWants.next, pages: 1 }
       : kept;
   return {
     owner: myId,

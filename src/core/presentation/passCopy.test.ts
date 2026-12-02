@@ -115,6 +115,8 @@ describe('pass words, in all 12 languages', () => {
     const en = load('en.json');
     expect(get(en, 'pass.destroyed')).toBe('The PVT is destroyed, not paid to anyone.');
     expect(get(en, 'pass.alwaysFree')).toMatch(/already have a conversation or job with/);
+    // the first-message sheet is shown before the relay says whether a pass is needed: it says it is free inside a relationship
+    expect(get(en, 'overhaul.commonsPriceIfNeeded')).toMatch(/^Free if you already have a conversation or job with this person\. If not, /);
     for (const key of passKeys()) expect({ key, paid: /\bpaid to (?!anyone)|\bpay(s)? (?!to)/i.test(get(en, key)) && key !== 'help.faq.isProvianFreeA' }).toEqual({ key, paid: false });
   });
 

@@ -237,15 +237,17 @@ describe('open requests a page at a time', () => {
     expect(applyMoreWants(opened, 'myWants', 'mc1', page(['x'], null), 'wallet_other')).toBe(opened);
   });
 
-  it('coming back keeps what was scrolled to and goes on from there; a pull to refresh starts over', () => {
+  it('RED: a load starts the list over from its first page, so a request that closed since is never shown as open', () => {
     const scrolled = applyMoreWants(opened, 'wants', 'c1', page(['w3'], 'c2'), ME);
-    const back = applyBoardLoad(scrolled, { ...OK, wants: page(['w0', 'w1', 'w2'], 'c1'), myWants: page(['m1'], 'mc1') }, ME);
-    expect(ids(back.wants)).toEqual(['w0', 'w1', 'w2', 'w3']);
-    expect(nextCursor(back, 'wants')).toBe('c2');
-    const refreshed = applyBoardLoad(scrolled, { ...OK, wants: page(['w0', 'w1', 'w2'], 'c1'), myWants: page(['m1'], 'mc1') }, ME, true);
-    expect(ids(refreshed.wants)).toEqual(['w0', 'w1', 'w2']);
-    expect(nextCursor(refreshed, 'wants')).toBe('c1');
-    expect(refreshed.wantPages).toBe(1);
+    const mineScrolled = applyMoreWants(scrolled, 'myWants', 'mc1', page(['m2'], null), ME);
+    expect(ids(mineScrolled.wants)).toEqual(['w1', 'w2', 'w3']);
+    // w1 and m1 closed while the person was away; the new first pages no longer hold them
+    const back = applyBoardLoad(mineScrolled, { ...OK, wants: page(['w2', 'w3'], 'c1'), myWants: page(['m2'], null) }, ME);
+    expect(ids(back.wants)).toEqual(['w2', 'w3']);
+    expect(ids(back.myWants)).toEqual(['m2']);
+    expect(nextCursor(back, 'wants')).toBe('c1');
+    expect(back.wantPages).toBe(1);
+    expect(back.myWantPages).toBe(1);
   });
 
   it('a boosted request shows wherever its page is, once', () => {

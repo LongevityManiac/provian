@@ -105,16 +105,16 @@ export default function CommonsWorkBoard({ navigation, route, embedded = false }
   const boardRef = useRef(board);
   boardRef.current = board;
 
-  const load = useCallback(async (reset: boolean = false) => {
+  const load = useCallback(async () => {
     const loaded = await readBoard(BOARD_READERS, myId, (read, err) => console.log(`[CommonsWorkBoard] ${read} load error:`, err));
-    setBoard((prev) => applyBoardLoad(prev, loaded, myId, reset));
+    setBoard((prev) => applyBoardLoad(prev, loaded, myId));
   }, [myId]);
 
   useFocusEffect(useCallback(() => { void load(); }, [load]));
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await load(true);
+    await load();
     setRefreshing(false);
   };
 

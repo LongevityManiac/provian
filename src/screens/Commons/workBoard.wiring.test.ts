@@ -124,7 +124,7 @@ describe('a read that failed is never shown as nothing', () => {
   // The rules themselves are run in workBoardState.test.ts; this pins that the board uses them.
   it('the board keeps its lists through the tested state rules, and draws the failure they report', () => {
     expect(BOARD).toContain('const loaded = await readBoard(BOARD_READERS, myId,');
-    expect(BOARD).toContain('setBoard((prev) => applyBoardLoad(prev, loaded, myId, reset));');
+    expect(BOARD).toContain('setBoard((prev) => applyBoardLoad(prev, loaded, myId));');
     expect(BOARD).toContain('const failed = boardFailed(board.failed, tab, filter);');
     expect(BOARD).toContain('{failed ? <LoadFailed onRetry={() => { void load(); }} /> : null}');
     expect(BOARD).toContain('{list.length === 0 && !failed && !hasMore ? (');
@@ -153,8 +153,7 @@ describe('a read that failed is never shown as nothing', () => {
     expect(BOARD).toContain('onContentSizeChange={onContentSizeChange}');
     expect(BOARD).toContain('const page = await readMoreWants(BOARD_READERS, list, cursor);');
     expect(BOARD).toContain('{hasMore && moreLoadFailed ? <LoadFailed onRetry={() => { void loadMore(); }} /> : null}');
-    // a pull to refresh starts the pages over; coming back to the board does not
-    expect(BOARD).toContain('await load(true);');
+    // every load (coming back, a pull to refresh) starts the list over from its first page
     expect(BOARD).toContain('useFocusEffect(useCallback(() => { void load(); }, [load]));');
     // no read of the whole list is left
     expect(read('../../core/commons/workBoard.ts')).not.toMatch(/readOpenWants|WANT_PAGE_LIMIT|want_list_too_long/);
