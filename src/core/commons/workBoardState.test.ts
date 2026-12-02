@@ -250,6 +250,13 @@ describe('open requests a page at a time', () => {
     expect(back.myWantPages).toBe(1);
   });
 
+  it('RED: a featured request from an earlier load is not kept when this load\'s featured read fails', () => {
+    const withBoost = applyBoardLoad(EMPTY_BOARD, { ...OK, wants: page(['w1'], null), featuredWants: { featured: [slot('old')], wants: [want('old')] } }, ME);
+    expect(ids(boardWants(withBoost))).toEqual(['old', 'w1']);
+    const featuredFailed = applyBoardLoad(withBoost, { ...OK, wants: page(['w1'], null), featuredWants: null }, ME);
+    expect(ids(boardWants(featuredFailed))).toEqual(['w1']);
+  });
+
   it('a boosted request shows wherever its page is, once', () => {
     const withBoost = applyBoardLoad(EMPTY_BOARD, { ...OK, wants: page(['w1', 'w2'], 'c1'), featuredWants: { featured: [slot('old')], wants: [want('old'), want('w2')] } }, ME);
     expect(ids(boardWants(withBoost))).toEqual(['old', 'w2', 'w1']);

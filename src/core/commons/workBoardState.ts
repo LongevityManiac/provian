@@ -171,7 +171,8 @@ export function applyBoardLoad(prev: BoardState, load: BoardLoad, myId: string |
     wantsNext: wants.next,
     wantPages: wants.pages,
     featuredWants: load.featuredWants ? load.featuredWants.featured : prev.featuredWants,
-    featuredWantViews: load.featuredWants ? load.featuredWants.wants : prev.featuredWantViews,
+    // A featured want shown from an earlier load could have closed since: a failed featured read shows none.
+    featuredWantViews: load.featuredWants ? load.featuredWants.wants : [],
     offers: load.offers ?? prev.offers ?? [],
     myJobs: myId === null ? EMPTY_BOARD.myJobs : load.myJobs ?? keptMyJobs,
     myWants: mine.list,

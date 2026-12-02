@@ -17,6 +17,13 @@ describe('the write sheet\'s button follows the write', () => {
     expect(SHEET).toContain('label={writeButtonLabel(request.label, price, request.conditional)}');
     expect(SHEET.split('writeButtonLabel(').length - 1).toBe(2); // the helper and its one use
   });
+  it('a first message reaches the sheet as conditional, and the sheet says it is free inside a relationship', () => {
+    // the message screen marks every first message conditional
+    expect(read('CommonsThread.tsx')).toContain("}, { mayNeedSpeechWindow: !threadId, conditional: true });");
+    // the sheet carries the flag to its request, and picks the conditional line by it
+    expect(SHEET).toContain('label, needsProfile, price, conditional: options.conditional === true,');
+    expect(SHEET).toContain("{t(request?.conditional ? 'overhaul.commonsPriceIfNeeded' : 'overhaul.commonsPrice', { pvt: price })}");
+  });
 });
 const JOB_CARD = read('../../components/commons/JobCard.tsx');
 const WANT_CARD = read('../../components/commons/WantCard.tsx');
