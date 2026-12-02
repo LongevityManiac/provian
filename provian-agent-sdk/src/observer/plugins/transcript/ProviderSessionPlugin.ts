@@ -70,7 +70,7 @@ import type { ObservedToolCall } from '../model-proxy/parse';
 import { readLauncherRecord } from '../process-lane/launcher';
 import type { SessionLaneClaim } from '../../agent-lane-wiring';
 import { AGENT_LANE_UNREADABLE_GRACE_MS } from '../../agent-lane-claim';
-import { defaultProcessLister, runningNames, fileBirthMs, ProgramSightings, sightingsVerdict, LIVE_CLOCK_SKEW_MS, LIVE_WRITE_LAG_MS, type LivenessRefusal, type ProcessLister, type SightingsState } from '../../running-programs';
+import { defaultProcessLister, runningNames, fileBirthMs, ProgramSightings, sightingsVerdict, LIVE_CLOCK_SKEW_MS, LIVE_WRITE_LAG_MS, SIGHTING_MAX_WATCHED, type LivenessRefusal, type ProcessLister, type SightingsState } from '../../running-programs';
 
 export const PROVIDER_SESSION_LANE_TOOL = 'provian:transcript';
 export const PROVIDER_SESSION_POLL_MS = 5_000;
@@ -198,6 +198,33 @@ export function storeNames(file: string, roots: readonly string[]): string[] {
     return names.map(norm).filter(Boolean);
   }
   return [];
+}
+
+/**
+ * Every program name the roots give, as `storeNames` gives it to a store there: each program's own
+ * directory inside a shared directory, and the program a home dot-directory names. These are the names
+ * the lane looks for in the process table each pass, so a store that appears anywhere under a root
+ * finds its program already watched when its first record was written.
+ */
+export async function programDirNames(roots: readonly string[], limit: number): Promise<string[]> {
+  const out = new Set<string>();
+  const add = (names: readonly string[]) => { for (const n of names) if (out.size < limit) out.add(n); };
+  const children = async (dir: string): Promise<string[]> => {
+    try { return (await fs.promises.readdir(dir, { withFileTypes: true })).filter(e => e.isDirectory() && !SKIP_DIRS.has(e.name)).map(e => e.name); } catch { return []; }
+  };
+  for (const root of roots) {
+    if (out.size >= limit) break;
+    const top = path.basename(root);
+    const shared = top === 'Application Support' || /AppData/i.test(root) || top === '.config';
+    if (shared) {
+      for (const c of await children(root)) add(storeNames(path.join(root, c, 'x.jsonl'), roots));
+    } else if (top === '.local') {
+      for (const sub of ['share', 'state']) for (const c of await children(path.join(root, sub))) add(storeNames(path.join(root, sub, c, 'x.jsonl'), roots));
+    } else {
+      add(storeNames(path.join(root, 'x.jsonl'), roots));
+    }
+  }
+  return [...out];
 }
 
 /** A store's label for the PE: its program's name where its location gives one, else the root it lives under. Not a catalog. */
@@ -401,11 +428,11 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   }
 
   /** One read of the process table this pass: which watched programs (the names of the stores this lane
-   *  knows, and of the program directories it walks) are running. */
-  private observePrograms(roots: readonly string[]): void {
+   *  knows, and every program directory under its roots, listed again each pass) are running. */
+  private async observePrograms(roots: readonly string[]): Promise<void> {
     const names = new Set<string>();
-    for (const f of this.files) for (const n of storeNames(f, roots)) names.add(n);
-    for (const r of roots) for (const n of storeNames(path.join(r, 'store', 'x.jsonl'), roots)) names.add(n);
+    for (const f of this.files) for (const n of storeNames(f, roots)) if (names.size < SIGHTING_MAX_WATCHED) names.add(n);
+    for (const n of await programDirNames(roots, SIGHTING_MAX_WATCHED)) if (names.size < SIGHTING_MAX_WATCHED) names.add(n);
     if (!names.size) return;
     let procs: ReturnType<ProcessLister> = null;
     try { procs = this.listProcesses(); } catch { procs = null; }
@@ -452,7 +479,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     if (this.now() - this.lastDiscovery >= PROVIDER_SESSION_DISCOVERY_MS) await this.discover();
     else await this.relistStoreDirs();
     const roots = this.roots();
-    this.observePrograms(roots);
+    await this.observePrograms(roots);
     // Read every poll, so a program described or set up on another lane leaves this lane at once.
     const described = this.describedRoots();
     const otherLane = this.otherLaneNames();

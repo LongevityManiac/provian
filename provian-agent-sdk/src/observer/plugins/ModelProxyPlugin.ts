@@ -18,7 +18,7 @@ import {
 } from './model-proxy/parse';
 import { screenBrowserAndHost } from './loopback-guard';
 import { ProgramWitnessRegistry } from '../program-witness';
-import { ProgramProxyTurns } from './model-proxy/program-turns';
+import { ProgramProxyTurns, requestHost } from './model-proxy/program-turns';
 import { PeerAttributor } from '../peer-process';
 import { listenWithRetry } from './port-retry';
 
@@ -227,6 +227,7 @@ export class ModelProxyPlugin implements ObserverPlugin {
       headers[k] = Array.isArray(v) ? v.join(', ') : v;
     }
     headers['host'] = upstreamUrl.host;
+    const host = requestHost(req.headers);
 
     const started = Date.now();
     const transport = upstreamUrl.protocol === 'http:' ? http : https;
@@ -320,7 +321,7 @@ export class ModelProxyPlugin implements ObserverPlugin {
             // origin classification. Absent when the request overflowed the cap.
             const reqJson = reqOverflow ? null : safeParseJson(decodeBody(Buffer.concat(reqChunks), reqContentEncoding));
             const toolSchemas = parseRequestToolSchemas(reqJson);
-            this.onTurn(route, observed, started, endedAt, toolSchemas, `sha256:${responseHash.digest('hex')}`, harness);
+            this.onTurn(route, observed, started, endedAt, toolSchemas, `sha256:${responseHash.digest('hex')}`, harness, host);
           } catch (error) { this.observer.log('warn', 'model proxy: observation failed', { error: String(error) }); } });
         });
         upRes.on('error', () => { try { res.end(); } catch { /* ok */ } });
@@ -347,7 +348,7 @@ export class ModelProxyPlugin implements ObserverPlugin {
   }
 
   private onTurn(route: ResolvedRoute, observed: ModelTurnObservation, startedMs: number, endedMs: number,
-    schemas: RequestToolSchemas | undefined, digest: string, program: string | null): void {
+    schemas: RequestToolSchemas | undefined, digest: string, program: string | null, host: string | null = null): void {
     if (!this.programs.allows(program, 'model_proxy')) return;
     if (!observed.recognized) { this.fingerprint(route, 'POST'); return; }
     this.turnsEverSeen = true; this.lastTurnAtMs = endedMs;
@@ -355,7 +356,7 @@ export class ModelProxyPlugin implements ObserverPlugin {
     if(observed.toolCalls.length) this.programs.captured?.(program!,'model_proxy',endedMs);
     if (observed.toolCalls.length) this.observer.log('info','model proxy: tool turn witnessed',{program,tool_count:observed.toolCalls.length});
     this.turns.observe(program!, observed, { start: startedMs, end: endedMs,
-      witness: this.observer.observerDeviceWitness?.() ?? null, schemas, digest });
+      witness: this.observer.observerDeviceWitness?.() ?? null, schemas, digest, host });
   }
 
   private fingerprint(route: ResolvedRoute, method: string): void {

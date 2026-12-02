@@ -45,7 +45,7 @@ const openclawSpec = (root: string): SessionDescription => ({
 /** OpenClaw's gateway process, as `ps` shows it on the agent's machine. */
 const gateway: RunningProcess = { pid: 4242, comm: 'openclaw-gateway', exe: '/usr/bin/node', argv: ['openclaw-gateway'] };
 
-function openclawStore() {
+function openclawStore(identity: (home: string) => { processNames: string[]; scriptPaths?: string[] } = () => ({ processNames: ['openclaw'] })) {
   const h = fs.mkdtempSync(path.join(os.tmpdir(), 'described-live-')); homes.push(h);
   const root = path.join(h, '.openclaw', 'agents', 'main', 'sessions'); fs.mkdirSync(root, { recursive: true });
   const file = path.join(root, 'session.jsonl');
@@ -53,7 +53,7 @@ function openclawStore() {
   fs.writeFileSync(file, fixtureLines().slice(0, 6).map(r => JSON.stringify(r)).join('\n') + '\n');
   const registryFile = path.join(h, '.provian', 'program-witnesses.json');
   // Described half an hour ago, so a record the rule refuses is still after setup.
-  configureProgram({ program: 'openclaw', processNames: ['openclaw'], lane: 'transcript', session: openclawSpec(root) }, registryFile, Date.now() - 30 * 60_000);
+  configureProgram({ program: 'openclaw', ...identity(h), lane: 'transcript', session: openclawSpec(root) }, registryFile, Date.now() - 30 * 60_000);
   return { h, root, file, registry: new ProgramWitnessRegistry(registryFile) };
 }
 
@@ -109,6 +109,43 @@ describe('the described lane mints only what was written live', () => {
     table = [{ pid: 2, comm: 'openclaw', exe: '/usr/local/bin/openclaw', argv: ['/usr/local/bin/openclaw', 'gateway'] }];
     await pass(p);
     fs.appendFileSync(f.file, assistantLine(1, Date.now(), 'back'));
+    expect(await pass(p)).toHaveLength(1);
+    await p.stop();
+  });
+
+  it('RED: a program described as a node script is not running because node_exporter, node-red or another node script is; its gateway running its script is', async () => {
+    // Atlas's description: the gateway is a node process whose script lives in the openclaw package.
+    const pkg = (home: string) => path.join(home, '.local', 'lib', 'node_modules', 'openclaw');
+    const f = openclawStore(home => ({ processNames: ['openclaw', 'node'], scriptPaths: [pkg(home)] }));
+    table = [
+      { pid: 11, comm: 'node_exporter', exe: '/usr/local/bin/node_exporter', argv: ['/usr/local/bin/node_exporter', '--web.listen-address=:9100'] },
+      { pid: 12, comm: 'node-red', exe: '/usr/bin/node', argv: ['node-red', '/usr/lib/node_modules/node-red/red.js'] },
+      { pid: 13, comm: 'node', exe: '/usr/bin/node', argv: ['node', '/srv/app/server.js'] },
+      { pid: 14, comm: 'node.js', exe: '/opt/node.js', argv: ['/opt/node.js'] },
+    ];
+    const p = await lane(f);
+    fs.appendFileSync(f.file, assistantLine(0, Date.now(), 'exporter'));
+    expect(await pass(p)).toEqual([]);
+    expect(p.captureHealth().refusedNotLive).toEqual({ program_not_running: 1 });
+    // Control: Atlas's gateway (its thread named MainThread, argv[0] retitled, its script in the package) makes the next append live.
+    table = [...table, { pid: 4243, comm: 'MainThread', exe: '/usr/bin/node', argv: ['openclaw-gateway', path.join(pkg(f.h), 'dist', 'index.js'), 'gateway'] }];
+    await pass(p);
+    fs.appendFileSync(f.file, assistantLine(1, Date.now(), 'atlas'));
+    expect(await pass(p)).toHaveLength(1);
+    await p.stop();
+  });
+
+  it('a node process running the described script counts by its script alone (no program name in it); RED: the same script path outside the package does not', async () => {
+    const pkg = (home: string) => path.join(home, '.local', 'lib', 'node_modules', 'openclaw');
+    const f = openclawStore(home => ({ processNames: ['openclaw', 'node'], scriptPaths: [pkg(home)] }));
+    table = [{ pid: 21, comm: 'MainThread', exe: '/usr/bin/node', argv: ['node', path.join(path.dirname(pkg(f.h)), 'openclaw-fork', 'dist', 'index.js')] }];
+    const p = await lane(f);
+    fs.appendFileSync(f.file, assistantLine(0, Date.now(), 'fork'));
+    expect(await pass(p)).toEqual([]);
+    expect(p.captureHealth().refusedNotLive).toEqual({ program_not_running: 1 });
+    table = [{ pid: 22, comm: 'MainThread', exe: '/usr/bin/node', argv: ['node', path.join(pkg(f.h), 'dist', 'index.js'), 'gateway'] }];
+    await pass(p);
+    fs.appendFileSync(f.file, assistantLine(1, Date.now(), 'script'));
     expect(await pass(p)).toHaveLength(1);
     await p.stop();
   });

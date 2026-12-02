@@ -9,6 +9,23 @@ import { hash, writeLocal } from '../../program-witness';
 import { classifyModelTurn } from './turn-pe';
 import { ledgerBeside, responseClaimKeys, type TurnLedger } from '../../turn-ledger';
 import { turnLineageMarkers } from '../../turn-lineage';
+import { hostName } from '../transcript/provider-formats';
+
+/**
+ * The program that hosted a request, as the request names it, the same name the program's session
+ * store gives (kept on this machine only): Claude Code's user agent carries its entrypoint
+ * (`claude-cli/<version> (external, claude-desktop, …)`), Codex's `originator` header its originator.
+ * The desktop-chat lane reads it, so an exchange in a provider's desktop app mints as its tool turns or
+ * as a chat, never as both. Null when the request names none.
+ */
+export function requestHost(headers: Readonly<Record<string, string | readonly string[] | undefined>>): string | null {
+  const one = (v: string | readonly string[] | undefined): string | null => typeof v === 'string' ? v : Array.isArray(v) && typeof v[0] === 'string' ? v[0] : null;
+  const ua = one(headers['user-agent']);
+  const m = ua ? /^claude-cli\/\S+ \(external, ([^,)]+)/.exec(ua) : null;
+  if (m) return hostName(m[1].trim());
+  return hostName(one(headers['originator']));
+}
+
 interface Journal { serial: number; pending: Record<string, PluginPE>; responses: Record<string, boolean> }
 export class ProgramProxyTurns {
   private state: Journal;
@@ -18,7 +35,7 @@ export class ProgramProxyTurns {
     this.queue = Object.values(this.state.pending);
   }
   private save(): void { writeLocal(this.file, this.state); }
-  observe(program: string, obs: ModelTurnObservation, ctx: { start: number; end: number; witness: OriginWitness | null; schemas?: RequestToolSchemas; digest: string }): void {
+  observe(program: string, obs: ModelTurnObservation, ctx: { start: number; end: number; witness: OriginWitness | null; schemas?: RequestToolSchemas; digest: string; host?: string | null }): void {
     const response = obs.responseId ? hash(program + ':' + obs.provider + ':' + obs.responseId) : null;
     if (response && this.state.responses[response]) return;
     const cls = classifyModelTurn(obs, { witness: ctx.witness, toolSchemas: ctx.schemas, responseDigest: ctx.digest,
@@ -32,7 +49,7 @@ export class ProgramProxyTurns {
     const callIds = obs.toolCalls.map(c => c.id).filter((id): id is string => !!id);
     const claimKeys = responseClaimKeys(obs.provider, obs.responseId, callIds);
     const turnId = callIds.length ? cls.turnId : key;
-    if (!this.ledger().claim(claimKeys.length ? claimKeys : ['p:' + key], { turn_id: turnId, at: ctx.end, provider: obs.provider, ...turnLineageMarkers(obs.toolCalls, null) })) {
+    if (!this.ledger().claim(claimKeys.length ? claimKeys : ['p:' + key], { turn_id: turnId, at: ctx.end, provider: obs.provider, host: ctx.host ?? null, ...turnLineageMarkers(obs.toolCalls, null) })) {
       if (response) { this.state.responses[response] = true; this.save(); }
       return;
     }

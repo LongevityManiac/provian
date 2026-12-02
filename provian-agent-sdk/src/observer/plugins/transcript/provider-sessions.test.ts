@@ -7,7 +7,7 @@ import { readProviderRecord } from './provider-formats';
 import { ProviderSessionPlugin, RESPONSE_SETTLE_MS, PROVIDER_SESSION_DISCOVERY_MS, PROVIDER_SESSION_POLL_MS, PROVIDER_SESSION_MAX_RECORD_BYTES, processLaneOwnsMachine, processLaneOwnsFromDisk, storeNames, storeLabel } from './ProviderSessionPlugin';
 import { TurnLedger, responseClaimKeys } from '../../turn-ledger';
 import { claimAgentLane, readAgentLane, readAgentLaneRecord, moveAgentLaneToSessionFiles, AGENT_LANE_UNREADABLE_GRACE_MS } from '../../agent-lane-claim';
-import { LIVE_WRITE_LAG_MS, type ProcessLister, type RunningProcess } from '../../running-programs';
+import { LIVE_WRITE_LAG_MS, SIGHTING_MERGE_GAP_MS, type ProcessLister, type RunningProcess } from '../../running-programs';
 import { wireAgentLane } from '../../agent-lane-wiring';
 import { setOriginPrivacySecret } from '../../origin-privacy';
 import { commitLineage, turnLineageMarkers } from '../../turn-lineage';
@@ -219,6 +219,72 @@ describe('ProviderSessionPlugin — any session store, once', () => {
       expect(await settle(p)).toHaveLength(1);
       fs.writeFileSync(path.join(fooRoot(), 'two.jsonl'), assistant('msg_two', clock + 1, [call('toolu_two')]) + '\n');
       expect(await settle(p)).toHaveLength(1); // well inside the discovery interval
+    });
+
+    for (const shared of ['.config', '.dot']) {
+      it(`the first session of a program under ${shared} mints when written live: the program's name is watched before any store of it is found; RED: not while it is not running`, async () => {
+        const top = path.join(dir, shared);
+        fs.mkdirSync(top, { recursive: true });
+        const prog = shared === '.config' ? 'newapp' : 'dot';
+        let up = true;
+        let birth = 0;
+        const p = await make({ roots: () => [top], birthMs: () => birth,
+          processes: () => [{ pid: 1, comm: 'zsh', argv: ['zsh'] }, ...(up ? [{ pid: 2, comm: prog, argv: [prog] }] : [])] });
+        await p.start();
+        const t0 = clock;
+        clock += PROVIDER_SESSION_POLL_MS; await p.rescan();
+        const sub = shared === '.config' ? path.join(top, 'newapp', 's') : path.join(top, 's');
+        fs.mkdirSync(sub, { recursive: true });
+        birth = clock;
+        fs.writeFileSync(path.join(sub, 'a.jsonl'), assistant('msg_first', clock + 1, [call('toolu_first')]) + '\n');
+        // The passes after the write see the program; the store itself is found only at the next discovery.
+        for (let i = 0; i < 3; i++) { clock += PROVIDER_SESSION_POLL_MS; await p.rescan(); }
+        expect(p.drainPEs()).toHaveLength(0);
+        clock = t0 + PROVIDER_SESSION_DISCOVERY_MS + PROVIDER_SESSION_POLL_MS; await p.rescan();
+        const pes = await settle(p);
+        expect(pes).toHaveLength(1);
+        expect(pes[0].metadata?.harness).toBe(prog);
+        expect(p.captureHealth().refusedNotLive).toEqual({});
+        // RED: the same program's next session, written while no process of it runs, never mints.
+        up = false;
+        clock += PROVIDER_SESSION_POLL_MS; await p.rescan();
+        const sub2 = shared === '.config' ? path.join(top, 'newapp', 't') : path.join(top, 't');
+        fs.mkdirSync(sub2, { recursive: true });
+        birth = clock;
+        fs.writeFileSync(path.join(sub2, 'b.jsonl'), assistant('msg_second', clock + 1, [call('toolu_second')]) + '\n');
+        const t1 = clock;
+        for (let i = 0; i < 3; i++) { clock += PROVIDER_SESSION_POLL_MS; await p.rescan(); }
+        clock = t1 + PROVIDER_SESSION_DISCOVERY_MS + PROVIDER_SESSION_POLL_MS; await p.rescan();
+        expect(await settle(p)).toHaveLength(0);
+        expect(p.captureHealth().refusedNotLive).toEqual({ program_not_running: 1 });
+      });
+    }
+
+    it('RED: a record written while the daemon was not running never mints, though its program was running at the last read before and the first read after; one written in a gap no longer than the merge gap does', async () => {
+      fs.mkdirSync(fooRoot(), { recursive: true });
+      const file = path.join(fooRoot(), 'a.jsonl');
+      fs.writeFileSync(file, '');
+      const p = await makeFoo();
+      await p.start();
+      await p.rescan();
+      await p.stop();
+      // Daemon down two hours; `foo` runs at the read before and at the read after.
+      const down = clock;
+      clock += 2 * 3_600_000;
+      fs.appendFileSync(file, assistant('msg_gap', down + 3_600_000, [call('toolu_gap')]) + '\n');
+      const q = await makeFoo();
+      await q.start();
+      expect(await settle(q)).toHaveLength(0);
+      expect(q.captureHealth().refusedNotLive).toEqual({ program_not_observed: 1 });
+      await q.stop();
+      // Control: down for less than the merge gap, a record written meanwhile mints.
+      const short = clock;
+      clock += SIGHTING_MERGE_GAP_MS / 2;
+      fs.appendFileSync(file, assistant('msg_short_gap', short + SIGHTING_MERGE_GAP_MS / 4, [call('toolu_short_gap')]) + '\n');
+      const r = await makeFoo();
+      await r.start();
+      expect(await settle(r)).toHaveLength(1);
+      expect(r.captureHealth().refusedNotLive).toEqual({});
     });
 
     it('RED: a process table that cannot be read never refuses a response for good: it waits, and mints once the table reads', async () => {

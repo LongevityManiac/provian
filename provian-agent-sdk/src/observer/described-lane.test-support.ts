@@ -12,6 +12,10 @@ export function liveAt(stamp: number, ...programs: string[]): { processes: () =>
   return {
     processes: () => programs.map((name, i) => ({ pid: 900_000 + i, comm: name, argv: [name] })),
     fileTimes: () => ({ birthMs: stamp, mtimeMs: stamp }),
-    sightings: { observed: [[...span]], seen: Object.fromEntries(programs.map(name => [name, [[span[0], span[1], 0] as [number, number, number]]])) },
+    sightings: {
+      observed: [[...span]],
+      seen: Object.fromEntries(programs.map(name => [name, [[span[0], span[1], 0] as [number, number, number]]])),
+      watched: Object.fromEntries(programs.map(name => [name, [[...span] as [number, number]]])),
+    },
   };
 }

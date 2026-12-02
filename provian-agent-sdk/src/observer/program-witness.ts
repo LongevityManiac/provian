@@ -457,7 +457,8 @@ export class ProgramWitnessRegistry {
 function processIdentity(p: PeerProcessEntry): { names: string[]; candidates: string[] } {
   const argv = p.argv ?? commandArguments(p.args);
   const executable=p.exe ?? argv[0] ?? '';
-  const names=[path.basename(executable).replace(/\.exe$/i,''),path.basename(argv[0] ?? '').replace(/\.exe$/i,'')];
+  // Either separator ends a directory: a Windows path names its program the same on every platform.
+  const names=[path.win32.basename(executable).replace(/\.exe$/i,''),path.win32.basename(argv[0] ?? '').replace(/\.exe$/i,'')];
   // Only the executable or the runtime's script operand names a program.
   // Prompt text and later option arguments can never impersonate that script.
   let script: string | undefined;
@@ -476,8 +477,11 @@ function processIdentity(p: PeerProcessEntry): { names: string[]; candidates: st
 }
 
 function identityIsProgram(x: Pick<ProgramWitness, 'processNames' | 'scriptPaths'>, id: { names: string[]; candidates: string[] }): boolean {
-  return x.processNames.some(n=>id.names.includes(n)) && (!x.scriptPaths?.length || x.scriptPaths.some(root=>id.candidates.some(candidate=>candidate===root || candidate.startsWith(root+path.sep))));
+  return x.processNames.some(n=>id.names.includes(n)) && (!x.scriptPaths?.length || x.scriptPaths.some(root=>id.candidates.some(candidate=>candidate===root || candidate.startsWith(root+path.sep) || (windowsRoot(root) && candidate.startsWith(root+'\\')))));
 }
+
+/** A drive or UNC path: one a Windows command line names with backslashes, on whichever platform reads it. */
+const windowsRoot = (root: string): boolean => /^[A-Za-z]:\\|^\\\\/.test(root);
 
 /** True when this process is one of the program's, by the test `identify` applies to each program. */
 export function processIsProgram(program: Pick<ProgramWitness, 'processNames' | 'scriptPaths'>, p: PeerProcessEntry): boolean {

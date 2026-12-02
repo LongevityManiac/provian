@@ -41,8 +41,7 @@ import { sharedTurnLedger, ledgerBeside, responseClaimKeys, type TurnLedger } fr
 import { turnLineageMarkers } from '../../turn-lineage';
 import type { SessionLaneClaim } from '../../agent-lane-wiring';
 import { AGENT_LANE_UNREADABLE_GRACE_MS } from '../../agent-lane-claim';
-import { processIsProgram } from '../../program-witness';
-import { defaultProcessLister, runningNames, fileBirthMs, ProgramSightings, sightingsVerdict, LIVE_CLOCK_SKEW_MS, LIVE_WRITE_LAG_MS, type LivenessRefusal, type ProcessLister, type SightingsState } from '../../running-programs';
+import { defaultProcessLister, describedProgramRunning, fileBirthMs, ProgramSightings, sightingsVerdict, LIVE_CLOCK_SKEW_MS, LIVE_WRITE_LAG_MS, type LivenessRefusal, type ProcessLister, type SightingsState } from '../../running-programs';
 interface Response { program?:string; key:string; start:number; end:number; calls:string[]; names:string[]; model?:string|null; input?:number|null; output?:number|null; provider?:string|null; responseId?:string|null; files?:string[]; cwd?:string|null; origins:NonNullable<PluginPE['input_origins']>; invocations:Record<string,LinkSpendInvocation>; fingerprints:string[];output_digests?:NonNullable<PluginPE['output_digests']>;
  /** Why a record of this response was not written live (absent: every one was). */
  refusal?:LivenessRefusal;
@@ -142,10 +141,7 @@ export class TranscriptPlugin implements ObserverPlugin {
   try{procs=this.listProcesses();}catch{procs=null;}
   if(procs===null){this.tableUnreadable++;this.sightings.record(this.now(),null);return;}
   const running=new Map<string,boolean>();
-  for(const p of programs){
-   const byIdentity=procs.some(e=>e.pid!==process.pid&&processIsProgram(p,{pid:e.pid,args:e.argv.join(' '),argv:e.argv,...(e.exe?{exe:e.exe}:{})}));
-   running.set(p.program,byIdentity||[...runningNames([p.program,...p.processNames],procs).values()].some(Boolean));
-  }
+  for(const p of programs)running.set(p.program,describedProgramRunning(p,procs));
   this.sightings.record(this.now(),running);
  }
  /** Whether one tool-call record's own time shows it written live (null: it does). The program-running
