@@ -81,10 +81,31 @@ Set-Content -Path (Join-Path $Out 'start-watcher.ps1') -Value $startWatcher
 $WindowsLog = Join-Path $Out 'windows.tsv'
 $StartsLog = Join-Path $Out 'starts.tsv'
 New-Item -ItemType File -Force $WindowsLog, $StartsLog | Out-Null
-Start-Process pwsh -WindowStyle Hidden -ArgumentList @('-NoProfile', '-File', (Join-Path $Out 'window-watcher.ps1'), $WindowsLog, $Stop)
+# The window watcher must look at the signed-in user's desktop, where a scheduled task's windows
+# appear; the job itself runs on its own window station and sees none of them. So it runs as an
+# interactive scheduled task, under a headless console host so it shows nothing itself.
+$pwshExe = (Get-Command pwsh).Source
+$conhostExe = Join-Path $env:SystemRoot 'System32\conhost.exe'
+$watchArgs = "--headless `"$pwshExe`" -NoProfile -File `"$(Join-Path $Out 'window-watcher.ps1')`" `"$WindowsLog`" `"$Stop`""
+$watchXml = @"
+<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <Principals><Principal id="Author"><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
+  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><Hidden>true</Hidden><ExecutionTimeLimit>PT0S</ExecutionTimeLimit></Settings>
+  <Actions Context="Author"><Exec><Command>$([System.Security.SecurityElement]::Escape($conhostExe))</Command><Arguments>$([System.Security.SecurityElement]::Escape($watchArgs))</Arguments></Exec></Actions>
+</Task>
+"@
+$watchFile = Join-Path $Out 'watcher-task.xml'
+[System.IO.File]::WriteAllText($watchFile, $watchXml, [System.Text.Encoding]::Unicode)
+schtasks /Create /TN ProvianProofWindowWatcher /XML $watchFile /F | Out-Null
+schtasks /Run /TN ProvianProofWindowWatcher | Out-Null
 Start-Process pwsh -WindowStyle Hidden -ArgumentList @('-NoProfile', '-File', (Join-Path $Out 'start-watcher.ps1'), $StartsLog, $Stop)
-Start-Sleep -Seconds 8
+Start-Sleep -Seconds 10
+# Control: the watcher sees the user's desktop (its taskbar), or nothing it reports means anything.
+$desktop = @(Get-Content $WindowsLog | Where-Object { $_ -match "`tbaseline`t" -and ($_ -match "`tShell_TrayWnd`t" -or $_ -match "`tProgman`t") })
 Log "session: $([System.Diagnostics.Process]::GetCurrentProcess().SessionId) user: $env:USERNAME"
+$summary0 = [ordered]@{ watcher_sees_desktop = ($desktop.Count -gt 0) }
+if ($desktop.Count -eq 0) { Log 'INCONCLUSIVE: the window watcher cannot see the signed-in desktop (no taskbar)'; $summary0.verdict = 'inconclusive'; $summary0 | ConvertTo-Json | Set-Content (Join-Path $Out 'summary.json'); New-Item $Stop | Out-Null; exit 2 }
 
 function NewWindowsSince([datetime]$since) {
   @(Get-Content $WindowsLog | Where-Object { $_ -match "`tnew`t" } | ForEach-Object {
@@ -122,7 +143,7 @@ function KillObservers {
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 }
 
-$summary = [ordered]@{}
+$summary = [ordered]@{ watcher_sees_desktop = $true }
 
 # ---- fake device (a relay nobody answers) ----
 $prov = Join-Path $HOME '.provian'
@@ -310,5 +331,6 @@ $summary.verdict = if ($fail.Count -eq 0) { 'pass' } else { 'fail' }
 $summary | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $Out 'summary.json')
 Get-Content (Join-Path $Out 'summary.json')
 schtasks /Delete /TN $TaskName /F | Out-Null
+schtasks /Delete /TN ProvianProofWindowWatcher /F | Out-Null
 KillObservers
 if ($fail.Count -gt 0) { exit 1 }
