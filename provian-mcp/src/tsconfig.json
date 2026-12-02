@@ -1,0 +1,7 @@
+{
+  "//": "Vitest's TypeScript transform looks up the nearest tsconfig for each file and, on Windows, fails on a test file the package config excludes. This one covers src for tests only; the build uses ../tsconfig.json.",
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "noEmit": true },
+  "include": ["./**/*"],
+  "exclude": []
+}
