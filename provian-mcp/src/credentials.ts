@@ -18,6 +18,7 @@ import * as path from 'path';
 import { homedir, platform as osPlatform } from 'os';
 import { randomBytes } from 'crypto';
 import type { ToolAuth } from './core/types';
+import { flushOpenFlags, fsyncDirectory } from './durable-sync';
 
 export const AGENT_CREDS_PATH = path.join(homedir(), '.provian', 'agent-credentials.json');
 
@@ -153,7 +154,7 @@ export function persistAgentCredentials(
     try {
       fs.renameSync(temp, credsPath);
       fs.chmodSync(credsPath, 0o600);
-      const installedFd = fs.openSync(credsPath, 'r');
+      const installedFd = fs.openSync(credsPath, flushOpenFlags());
       try {
         const installed = fs.fstatSync(installedFd);
         if (!installed.isFile()
@@ -162,8 +163,7 @@ export function persistAgentCredentials(
         }
         fs.fsyncSync(installedFd);
       } finally { fs.closeSync(installedFd); }
-      const directoryFd = fs.openSync(path.dirname(credsPath), 'r');
-      try { fs.fsyncSync(directoryFd); } finally { fs.closeSync(directoryFd); }
+      fsyncDirectory(path.dirname(credsPath), fs);
     } finally {
       try { fs.unlinkSync(temp); } catch { /* renamed */ }
     }

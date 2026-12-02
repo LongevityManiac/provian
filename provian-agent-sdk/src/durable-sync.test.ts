@@ -6,7 +6,8 @@ import { describe, it, expect } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { fsyncDirectory, fsyncFile, flushOpenFlags, replacePrivateFileDurably } from './durable-sync';
+import { fsyncDirectory, fsyncFile, flushOpenFlags } from './durable-sync';
+import { atomicReplacePrivateFile } from './durable-private-file';
 
 describe('durable-sync', () => {
   it('Windows: a file is flushed through a writable handle; elsewhere read-only (RED: read-only on Windows)', () => {
@@ -32,50 +33,51 @@ describe('durable-sync', () => {
     expect(fs.readFileSync(file, 'utf8')).toBe('x');
   });
 
-  it('no durable write in the SDK flushes a directory or a read-only handle except through here', () => {
-    const roots = [path.join(__dirname)];
+  it('no durable write on a user\'s machine (SDK, local MCP) flushes a directory or a read-only handle unguarded', () => {
+    const roots = [__dirname, path.resolve(__dirname, '../../provian-mcp/src')];
     const offenders: string[] = [];
     let scanned = 0;
+    // A read-only open flushed at once (Windows refuses it: EPERM), sync and async forms.
+    const syncForm = /fs\.openSync\((?:[^()]|\([^()]*\))*,\s*'r'\);\s*try \{ fs\.fsyncSync/g;
+    const asyncForm = /await open\((?:[^()]|\([^()]*\))*,\s*(?:'r'|constants\.O_RDONLY)\);\s*try \{ await \w+\.sync\(\)/g;
     const walk = (d: string) => {
       for (const e of fs.readdirSync(d, { withFileTypes: true })) {
         const p = path.join(d, e.name);
-        if (e.isDirectory()) { walk(p); continue; }
+        if (e.isDirectory()) { if (e.name !== 'node_modules') walk(p); continue; }
         if (!p.endsWith('.ts') || p.endsWith('.test.ts') || p.endsWith('durable-sync.ts')) continue;
         scanned++;
         const s = fs.readFileSync(p, 'utf8');
-        // A read-only open immediately flushed (the pattern Windows refuses).
-        if (/fs\.openSync\((?:[^()]|\([^()]*\))*,\s*'r'\);\s*try \{ fs\.fsyncSync/.test(s)) offenders.push(path.relative(__dirname, p));
+        // A read-only handle kept and flushed a few lines later (open, check, flush).
+        for (const m of s.matchAll(/const (\w+) = fs\.openSync\((?:[^()]|\([^()]*\))*,\s*'r'\);/g)) {
+          const after = s.slice((m.index ?? 0) + m[0].length, (m.index ?? 0) + m[0].length + 800);
+          if (after.includes(`fs.fsyncSync(${m[1]})`)) offenders.push(path.relative(path.resolve(__dirname, '../..'), p));
+        }
+        for (const re of [syncForm, asyncForm]) {
+          for (const m of s.matchAll(re)) {
+            // Allowed only behind a Windows guard just above it.
+            if (!/win32|windows/.test(s.slice(Math.max(0, (m.index ?? 0) - 300), m.index))) offenders.push(path.relative(path.resolve(__dirname, '../..'), p));
+          }
+        }
       }
     };
     roots.forEach(walk);
-    expect(scanned).toBeGreaterThan(100);
-    // Byte-frozen files keep their bytes; these two still flush that way (on Windows they fail
-    // there: the frozen helper is replaced on the observer's paths, see below).
-    expect(offenders.sort()).toEqual(['durable-private-file.ts', 'scripts/pending-device-registration.ts']);
-    // RED: the pattern the scan looks for is the one the old code had.
-    const scan = /fs\.openSync\((?:[^()]|\([^()]*\))*,\s*'r'\);\s*try \{ fs\.fsyncSync/;
-    expect(scan.test("const d = fs.openSync(dir, 'r');\n try { fs.fsyncSync(d); } finally { fs.closeSync(d); }")).toBe(true);
-    expect(scan.test("const d = fs.openSync(path.dirname(file), 'r'); try { fs.fsyncSync(d); } finally { fs.closeSync(d); }")).toBe(true);
+    expect(scanned).toBeGreaterThan(150);
+    expect(offenders).toEqual([]);
+    // RED: the open-check-flush form the keystore and MCP credentials had.
+    const kept = "const installedFd = fs.openSync(filePath, 'r');\n try { const st = fs.fstatSync(installedFd); fs.fsyncSync(installedFd); } finally {}";
+    expect(/const (\w+) = fs\.openSync\((?:[^()]|\([^()]*\))*,\s*'r'\);/.exec(kept)?.[1]).toBe('installedFd');
+    // RED: both forms, unguarded, are caught.
+    const old = "const d = fs.openSync(path.dirname(file), 'r'); try { fs.fsyncSync(d); } finally { fs.closeSync(d); }";
+    expect([...old.matchAll(syncForm)].length).toBe(1);
+    expect([..."const parent = await open(dir, 'r');\n try { await parent.sync(); } finally {}".matchAll(asyncForm)].length).toBe(1);
   });
 
-  it('replaces a private file in place on both paths, leaving no temp file (the Windows path flushes no directory)', () => {
-    for (const platform of ['win32', 'darwin'] as const) {
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'durable-replace-'));
-      const file = path.join(dir, 'head.json');
-      replacePrivateFileDurably(file, '{"a":1}', platform);
-      replacePrivateFileDurably(file, '{"a":2}', platform);
-      expect(fs.readFileSync(file, 'utf8')).toBe('{"a":2}');
-      expect(fs.readdirSync(dir)).toEqual(['head.json']);
-      if (process.platform !== 'win32') expect(fs.statSync(file).mode & 0o777).toBe(0o600);
-    }
-  });
-
-  it('the observer\'s own durable writes go through the Windows-safe replace', () => {
-    for (const f of ['meter/pe-store.ts', 'meter/export.ts', 'observer/session-ordinal-store.ts']) {
-      const s = fs.readFileSync(path.join(__dirname, f), 'utf8');
-      expect(s).toMatch(/replacePrivateFileDurably as atomicReplacePrivateFile \} from '[./]+durable-sync'/);
-      // RED: not the posix-only helper directly.
-      expect(s).not.toMatch(/from '[./]+durable-private-file'/);
-    }
+  it('replaces a private file durably on this platform, leaving no temp file', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'durable-replace-'));
+    const file = path.join(dir, 'head.json');
+    atomicReplacePrivateFile(file, '{"a":1}');
+    atomicReplacePrivateFile(file, '{"a":2}');
+    expect(fs.readFileSync(file, 'utf8')).toBe('{"a":2}');
+    expect(fs.readdirSync(dir)).toEqual(['head.json']);
   });
 });

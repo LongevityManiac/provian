@@ -2,7 +2,8 @@ name: Observer quiet proof (Windows)
 
 # Shows, on a real Windows desktop session, that the observer never opens a window (at start, on
 # the every-minute task check, or from anything it runs), does not keep starting programs, and
-# what CPU it uses idle and while a simulated AI tool is busy. Manual dispatch only: it is a proof
+# what CPU it uses idle and while a simulated AI tool is busy; and that every durable file write
+# the SDK and the local MCP server make succeeds on Windows. Manual dispatch only: it is a proof
 # run for a release, not a per-change gate.
 
 on:
@@ -34,6 +35,16 @@ jobs:
       - name: The process reader's tests on Windows (the real PowerShell reader)
         working-directory: provian-agent-sdk
         run: npx vitest run src/observer/process-table.test.ts src/observer/procs-helper-win32.test.ts src/quiet-child.test.ts
+
+      - name: The SDK's durable writes on Windows (keystore, registration, nonce journal, PE store)
+        working-directory: provian-agent-sdk
+        run: npx vitest run src/windows-durable-writes.test.ts src/durable-sync.test.ts
+
+      - name: The local MCP server's durable writes on Windows (credentials, registrations)
+        working-directory: provian-mcp
+        run: |
+          npm install --no-audit --no-fund
+          npx vitest run src/windows-durable-writes.test.ts
 
       - name: Prove
         working-directory: provian-agent-sdk

@@ -1,5 +1,6 @@
 ## 1.7.1
 
+- Windows: saving agent credentials, a pending device registration and a pending agent wallet registration works. Windows cannot flush a directory or a read-only handle (EPERM); directories are no longer flushed on Windows (NTFS journals the rename) and files are flushed through a writable handle.
 - `post_job` says USDC and PVT are accepted on the same terms, with no value equivalence between them.
 
 ## 1.7.0

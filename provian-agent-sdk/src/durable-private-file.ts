@@ -1,10 +1,14 @@
 import { randomBytes } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
+import { flushOpenFlags, fsyncDirectory } from './durable-sync';
 
 /**
  * Atomically replace a private local state file and do not return until both
  * the file contents/metadata and containing-directory rename are fsynced.
+ *
+ * On Windows the file is flushed through a writable handle and the directory is not flushed:
+ * Windows refuses both read-only and directory flushes, and NTFS journals the rename.
  *
  * This is for restart-critical non-secret markers. Secret-bearing formats may
  * layer encryption on top, but must retain the same temp -> fsync -> rename ->
@@ -24,7 +28,7 @@ export function atomicReplacePrivateFile(filePath: string, contents: string): vo
     }
     fs.renameSync(tempPath, filePath);
     if (process.platform !== 'win32') fs.chmodSync(filePath, 0o600);
-    const installedFd = fs.openSync(filePath, 'r');
+    const installedFd = fs.openSync(filePath, flushOpenFlags());
     try {
       const installed = fs.fstatSync(installedFd);
       if (!installed.isFile()
@@ -33,8 +37,7 @@ export function atomicReplacePrivateFile(filePath: string, contents: string): vo
       }
       fs.fsyncSync(installedFd);
     } finally { fs.closeSync(installedFd); }
-    const directoryFd = fs.openSync(directory, 'r');
-    try { fs.fsyncSync(directoryFd); } finally { fs.closeSync(directoryFd); }
+    fsyncDirectory(directory, fs);
   } finally {
     try { fs.unlinkSync(tempPath); } catch { /* renamed or already removed */ }
   }

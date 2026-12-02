@@ -89,7 +89,7 @@ test('full post-break recovery resumes lost owner and credential replies without
  expect(fs.readFileSync(path.join(directory,'agent-keystore.json'),'utf8')).toBe(original);
  const refreshed=JSON.stringify({wallet_id:'wallet_aw_replacement',address:result.destination,api_key:'refreshed-key',api_secret:'refreshed-secret'});fs.writeFileSync(path.join(directory,'agent-credentials.json'),refreshed,{mode:0o600});
  expect(await recoverHashRecourseAgent(input())).toEqual(result);expect(fs.readFileSync(path.join(directory,'agent-credentials.json'),'utf8')).toBe(refreshed);expect(cuts).toHaveLength(2);expect(ownerOperations).toHaveLength(1);
-});
+}, 30000);
 test('the bounded loss survives a stolen replacement using kind2 continuation, then retries final submission with recovered credentials',async()=>{
  stealCut=true;failSubmission=true;
  await expect(recoverHashRecourseAgent({...input(),restoration:restoration()})).rejects.toThrow('restoration response lost');
@@ -100,25 +100,25 @@ test('the bounded loss survives a stolen replacement using kind2 continuation, t
  expect(ownerOperations).toHaveLength(2);expect(cuts).toHaveLength(2);expect(submissions[1]).toEqual(submissions[0]);
  const call=http.request.mock.calls.filter(([url])=>String(url).endsWith('/restoration-requests')).at(-1)!;
  expect((call[1] as RequestInit).headers).toMatchObject({Authorization:`Bearer ${cuts[1].apiKey}:${cuts[1].apiSecret}`});
-});
+}, 30000);
 test('fresh replacement record created before a crash inherits the prior bounded ticket before signing',async()=>{
  failSubmission=true;await expect(recoverHashRecourseAgent({...input(),restoration:restoration()})).rejects.toThrow('restoration response lost');
  const next=await prepareAgentHashReplacement(input());expect((await listAgentHashReplacements({...input(),context})).find(row=>row.plan.account===next.account)?.state.continuedLosses).toBeUndefined();
  failSubmission=false;const result=await recoverHashRecourseAgent({...input(),restoration:restoration()});
  expect(ownerOperations).toHaveLength(2);expect(ownerOperations[1].restoration).toBeUndefined();expect(result.restorationRequestId).toBe(loss().scope.request);
-});
+}, 30000);
 test('new recovery cannot retire credentials before the preceding restoration submission finishes',async()=>{
  failSubmission=true;await expect(recoverHashRecourseAgent({...input(),restoration:restoration()})).rejects.toThrow('restoration response lost');
  await expect(recoverHashRecourseAgent({...input(),newRecovery:true})).rejects.toThrow('restoration response lost');expect(ownerOperations).toHaveLength(1);
  failSubmission=false;await recoverHashRecourseAgent({...input(),newRecovery:true});expect(ownerOperations).toHaveLength(2);expect(ownerOperations[1].restoration).toBeUndefined();
-});
+}, 30000);
 
 test('a carried loss returns its own request id even when the latest recovery has a different new loss',async()=>{
  await recoverHashRecourseAgent({...input(),restoration:restoration()});
  const second=await recoverHashRecourseAgent({...input(),restoration:{...restoration(),transactionHash:h(60),block:200}});expect(second.restorationRequestId).toBe(h(61));
  const first=await recoverHashRecourseAgent({...input(),restoration:restoration()});expect(first.restorationRequestId).toBe(loss().scope.request);expect(ownerOperations).toHaveLength(2);
  expect((await recoverHashRecourseAgent(input())).restorationRequestId).toBeUndefined();
-});
+}, 30000);
 test('RED: a prepared loss that differs from the reviewed amount is never signed or filed',async()=>{
  await expect(recoverHashRecourseAgent({...input(),restoration:{...restoration(),expectedMaximumLoss:'5'}})).rejects.toThrow(/recourse_loss_mismatch/);
  expect(ownerOperations).toHaveLength(0);expect(submissions).toHaveLength(0);

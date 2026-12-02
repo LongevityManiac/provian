@@ -54,7 +54,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { homedir } from 'os';
-import { replacePrivateFileDurably as atomicReplacePrivateFile } from '../durable-sync';
+import { atomicReplacePrivateFile } from '../durable-private-file';
 import { withFileLockSync } from './file-lock';
 import {
   METER_GENESIS_PREV_HASH,

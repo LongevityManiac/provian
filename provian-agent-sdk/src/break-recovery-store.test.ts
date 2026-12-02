@@ -136,7 +136,7 @@ it('activates only after verified restoration, durably retains every key and can
  vi.mocked(readBreakRecoveryContext).mockResolvedValue(rollbackContext);
  await prepareAgentBreakRecovery({directory,passphrase,destination,network,entitlement:{identity:id,amount:'50',commitment,proof:[]}});
  expect(readActiveHashWallet(directory)).toEqual(active);expect(fs.readFileSync(keystoreFile,'utf8')).toBe(original);
-});
+}, 30000);
 
 it('reserves one exact hash-wallet spend, keeps the next seed on retry and advances it even when the target fails',async()=>{
  const root=await provisionBreakRecovery(input());

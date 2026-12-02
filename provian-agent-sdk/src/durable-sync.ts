@@ -1,7 +1,4 @@
 import * as fs from 'fs';
-import * as path from 'path';
-import { randomBytes } from 'crypto';
-import { atomicReplacePrivateFile } from './durable-private-file';
 
 /** The file operations a flush uses; callers pass their own `fs` (a test's fault injection reaches it). */
 export type SyncIo = Pick<typeof fs, 'openSync' | 'fsyncSync' | 'closeSync'>;
@@ -28,27 +25,3 @@ export function fsyncFile(file: string, io: SyncIo = fs, platform: NodeJS.Platfo
   try { io.fsyncSync(fd); } finally { io.closeSync(fd); }
 }
 
-/**
- * Atomically replace a private state file, durably. Everywhere but Windows this is the established
- * `atomicReplacePrivateFile` (temp → fsync → rename → file fsync → directory fsync). On Windows the
- * same order runs without the two flushes Windows refuses: the installed file is flushed through a
- * writable handle, and the directory is not flushed (NTFS journals the rename).
- */
-export function replacePrivateFileDurably(filePath: string, contents: string, platform: NodeJS.Platform = process.platform): void {
-  if (platform !== 'win32') { atomicReplacePrivateFile(filePath, contents); return; }
-  const directory = path.dirname(filePath);
-  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const tempPath = `${filePath}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`;
-  try {
-    const tempFd = fs.openSync(tempPath, 'wx', 0o600);
-    try { fs.writeFileSync(tempFd, contents, 'utf8'); fs.fsyncSync(tempFd); } finally { fs.closeSync(tempFd); }
-    fs.renameSync(tempPath, filePath);
-    const installedFd = fs.openSync(filePath, flushOpenFlags(platform));
-    try {
-      if (!fs.fstatSync(installedFd).isFile()) throw new Error(`Durable private file ${filePath} is not a regular file`);
-      fs.fsyncSync(installedFd);
-    } finally { fs.closeSync(installedFd); }
-  } finally {
-    try { fs.unlinkSync(tempPath); } catch { /* renamed or already removed */ }
-  }
-}

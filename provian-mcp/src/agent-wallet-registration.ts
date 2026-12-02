@@ -17,6 +17,7 @@ import {
   generateAgentKeyPair,
 } from './core/crypto';
 import type { PendingAgentWalletRegistration } from './core/types';
+import { fsyncDirectory } from './durable-sync';
 
 export interface AgentWalletRegistrationContext {
   relay_url: string;
@@ -325,20 +326,14 @@ function atomicCreate(filePath: string, value: unknown): void {
   }
   try {
     fs.linkSync(temp, filePath);
-    const dirFd = fs.openSync(path.dirname(filePath), 'r');
-    try { fs.fsyncSync(dirFd); } finally { fs.closeSync(dirFd); }
+    fsyncDirectory(path.dirname(filePath), fs);
   } finally {
     try { fs.unlinkSync(temp); } catch { /* linked */ }
   }
 }
 
 function fsyncParentDirectory(filePath: string): void {
-  const directoryFd = fs.openSync(path.dirname(filePath), 'r');
-  try {
-    fs.fsyncSync(directoryFd);
-  } finally {
-    fs.closeSync(directoryFd);
-  }
+  fsyncDirectory(path.dirname(filePath), fs);
 }
 
 function unlinkDurably(filePath: string): void {

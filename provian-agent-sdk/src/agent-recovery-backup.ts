@@ -7,7 +7,7 @@ import { tryAcquireFileLock } from './meter/file-lock';
 import { atomicReplacePrivateFile } from './durable-private-file';
 import { durableDirectory } from './durable-directory';
 import { validateAgentHashBackup } from './break-recovery-store';
-import { fsyncDirectory, fsyncFile } from './durable-sync';
+import { fsyncDirectory } from './durable-sync';
 
 const aad = Buffer.from('provian.agent-recovery-backup/v1');
 const rootFiles = new Set(['agent-keystore.json', 'agent-keystore.retired.json', 'agent-credentials.json',
@@ -155,7 +155,7 @@ export async function importAgentRecoveryBackup(supplied: { source: string; dire
     if (JSON.stringify(capture(staging)) !== JSON.stringify(payload.files)) throw Error('recovery_backup_readback_failed');
     const directories = new Set([staging, ...Object.keys(payload.files).map(name => path.dirname(path.join(staging, name)))]);
     for (const saved of [...directories].sort((a, b) => b.length - a.length)) {
-      fsyncFile(saved, fs);
+      fsyncDirectory(saved, fs);
     }
     fs.renameSync(staging, directory);
     fsyncDirectory(parent, fs);

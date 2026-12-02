@@ -49,12 +49,31 @@ describe('buildWindowsObserverTaskXml', () => {
     expect(rewriteWindowsTaskIfLoud({ command: 'node.exe', args: [] }, () => null, () => { throw new Error('nothing installed'); })).toBe('not_installed');
     expect(rewriteWindowsTaskIfLoud({ command: 'node.exe', args: [] }, () => loud, () => { /* schtasks refused: unchanged */ })).toBe('failed');
   });
-  it('the daemon rewrites a loud task only once the private Node runtime is in place, which the quiet task starts (RED: before it)', async () => {
+  it('the daemon rewrites a loud task before anything that can exit, once the runtime is on disk, and again after a first fetch (RED: after the lock or credentials only)', async () => {
     const fsm = await import('fs'); const pathm = await import('path');
     const src = fsm.readFileSync(pathm.join(__dirname, 'run-daemon.ts'), 'utf8');
-    const order = (text: string) => text.indexOf('await prepareNodeRuntimeAtStart()') < text.indexOf('rewriteWindowsTaskIfLoud()') && text.indexOf('await prepareNodeRuntimeAtStart()') > 0;
-    expect(order(src)).toBe(true);
-    expect(order('rewriteWindowsTaskIfLoud(); const healed = await prepareNodeRuntimeAtStart();')).toBe(false);
+    const body = src.slice(src.indexOf('export async function runObserverDaemon'));
+    const early = body.indexOf('fs.existsSync(resolveStoreCapableNodeBin()) && rewriteLoudWindowsTask(args)');
+    const claim = body.indexOf('await claimMachineAtStart()');
+    const creds = body.indexOf('const creds = loadCredentials()');
+    const prepare = body.indexOf('await prepareNodeRuntimeAtStart()');
+    const late = body.indexOf('if (rewriteLoudWindowsTask(args)) { releaseClaim(); process.exit(0); }');
+    expect(early).toBeGreaterThan(0);
+    expect([early < claim, early < creds, prepare < late]).toEqual([true, true, true]);
+    // RED: the late call alone sits after the claim and the credentials check.
+    expect([late < claim, late < creds]).toEqual([false, false]);
+  });
+  it('rewriteLoudWindowsTask: only on Windows, never on the quiet task\'s own start; a failed rewrite says so', async () => {
+    const { rewriteLoudWindowsTask } = await import('./run-daemon.js');
+    const lines: string[] = [];
+    const deps = (r: 'rewritten' | 'quiet' | 'failed' | 'not_installed', platform: NodeJS.Platform = 'win32') => ({ platform, rewrite: () => r, log: (l: string) => { lines.push(l); } });
+    expect(rewriteLoudWindowsTask({}, deps('rewritten'))).toBe(true);
+    expect(rewriteLoudWindowsTask({}, deps('rewritten', 'darwin'))).toBe(false);
+    expect(rewriteLoudWindowsTask({ supervisor: 'scheduled_task' }, deps('rewritten'))).toBe(false);
+    expect(rewriteLoudWindowsTask({ ensureRunning: true }, deps('rewritten'))).toBe(false);
+    expect(rewriteLoudWindowsTask({}, deps('failed'))).toBe(false);
+    expect(rewriteLoudWindowsTask({}, deps('quiet'))).toBe(false);
+    expect(lines.some((l) => l.includes('could not be rewritten'))).toBe(true);
   });
 
   it('runs unelevated (per-user), so no admin rights are needed', () => {

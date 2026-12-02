@@ -43,8 +43,11 @@ export function fileNonceStore(directory = process.env.PROVIAN_NONCE_STORE_DIR ?
         catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
         finally { await unlink(temporary); }
         if (!committed) continue;
-        const parent = await open(dir, 'r');
-        try { await parent.sync(); } finally { await parent.close(); }
+        // Windows cannot flush a directory (NTFS journals the link); elsewhere the new name is synced.
+        if (process.platform !== 'win32') {
+          const parent = await open(dir, 'r');
+          try { await parent.sync(); } finally { await parent.close(); }
+        }
         // The head is an acceleration hint only; readers walk immutable successor names.
         const head = join(dir, `head-${randomUUID()}`);
         await writeFile(head, String(revision + 1), { mode: 0o600 });

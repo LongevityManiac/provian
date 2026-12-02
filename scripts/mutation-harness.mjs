@@ -766,7 +766,7 @@ const MUTATION_SETS = {
         find: '!allowed(name) || ', replace: '',
         expectedKilledBy: 'authenticated path traversal and forged curve headers are refused before creating a destination' },
       { id: 'AGENT-BACKUP-DIRECTORY-BARRIER', description: 'publish restored state without syncing nested directory entries',
-        find: "const fd = fs.openSync(saved, 'r'); try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }", replace: '',
+        find: 'fsyncDirectory(saved, fs);', replace: '',
         expectedKilledBy: 'nested directory durability failure leaves the restored directory unpublished' },
       { id: 'AGENT-BACKUP-ACTIVE-EXPORT', description: 'export an active wallet without its matching encrypted key record',
         find: 'validateAgentHashBackup(directory, input.localPassphrase);', replace: '',

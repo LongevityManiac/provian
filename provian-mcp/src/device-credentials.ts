@@ -17,6 +17,7 @@ import * as path from 'path';
 import { homedir } from 'os';
 import { createHash, randomBytes, randomUUID } from 'crypto';
 import type { DeviceAuth, PendingDeviceRegistration } from './core/types';
+import { fsyncDirectory } from './durable-sync';
 
 export const DEVICE_CREDS_PATH = path.join(homedir(), '.provian', 'credentials');
 export const MCP_PENDING_DEVICE_REGISTRATION_PATH = path.join(
@@ -91,8 +92,7 @@ function readPrivateText(filePath: string, label: string): string {
 }
 
 function fsyncParentDirectory(filePath: string): void {
-  const directoryFd = fs.openSync(path.dirname(filePath), 'r');
-  try { fs.fsyncSync(directoryFd); } finally { fs.closeSync(directoryFd); }
+  fsyncDirectory(path.dirname(filePath), fs);
 }
 
 function pendingContextHash(context: {
@@ -198,8 +198,7 @@ export function loadOrCreatePendingDeviceRegistration(
         deviceSecret: winner.device_secret,
       };
     }
-    const directoryFd = fs.openSync(path.dirname(pendingPath), 'r');
-    try { fs.fsyncSync(directoryFd); } finally { fs.closeSync(directoryFd); }
+    fsyncDirectory(path.dirname(pendingPath), fs);
   } catch (error) {
     try { fs.unlinkSync(temporaryPath); } catch { /* no partial temp file */ }
     throw error;

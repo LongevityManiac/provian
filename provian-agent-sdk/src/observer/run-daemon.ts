@@ -57,7 +57,7 @@ import {
 } from './service';
 import * as fs from 'fs';
 import { spawn } from '../quiet-child';
-import { ensureStoreCapableNodeRuntime, SELFHEAL_FROM_ENV, SELFHEAL_GUARD_ENV } from './node-runtime-heal';
+import { ensureStoreCapableNodeRuntime, resolveStoreCapableNodeBin, SELFHEAL_FROM_ENV, SELFHEAL_GUARD_ENV } from './node-runtime-heal';
 import { provianNodeBin } from './provian-node';
 import { applyRuntimeEnvAtEntry, RUNTIME_ENV_REEXEC_GUARD } from '../runtime-env';
 import { defaultPeOutboxDir } from '../pe-outbox';
@@ -248,6 +248,11 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
   // The Windows task passes `--supervisor scheduled_task`: a self-update then exits for the task to
   // restart it, inside the task's headless console, instead of starting a successor outside it.
   if (process.platform === 'win32' && args.supervisor === WINDOWS_TASK_SUPERVISOR) process.env[SUPERVISOR_ENV] = WINDOWS_TASK_SUPERVISOR;
+  // A Windows task written before the quiet one ran the observer in a visible console. Rewrite it
+  // first thing, before anything that can exit (a held lock, missing credentials), so every tick of
+  // the old task retries; and only once the private Node runtime the quiet task starts is on disk
+  // (a start that must fetch it rewrites after the fetch, below).
+  if (process.platform === 'win32' && fs.existsSync(resolveStoreCapableNodeBin()) && rewriteLoudWindowsTask(args)) process.exit(0);
   // (F): a detached successor started by a self-update waits for its
   // predecessor to exit before it looks at the pidfile.
   //: claim the machine ATOMICALLY before anything
@@ -303,19 +308,8 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
   // onto the checksum-verified private installer Node22 before capture begins.
   // A failed fetch/handover stops startup. The healed child re-points old units.
   const healedFromNode = await prepareNodeRuntimeAtStart();
-  // A Windows task written before the quiet one ran the observer in a visible console. Rewrite it,
-  // and when this daemon is not the quiet task's own, exit: the task's next minute tick starts it with
-  // no window. (A daemon already started by the quiet task is left running.) This comes after the
-  // private Node runtime is in place, because the quiet task starts that runtime.
-  if (process.platform === 'win32' && !args.ensureRunning && args.supervisor !== WINDOWS_TASK_SUPERVISOR) {
-    const rewritten = rewriteWindowsTaskIfLoud();
-    if (rewritten === 'rewritten') {
-      console.log('[observer] the Windows task now starts the observer with no window; it restarts it within a minute');
-      releaseClaim();
-      process.exit(0);
-    }
-    if (rewritten === 'failed') console.warn('[observer] the Windows task still opens a window and could not be rewritten; the next start tries again');
-  }
+  // The loud-task rewrite again, for a first start that had to fetch the private runtime first.
+  if (rewriteLoudWindowsTask(args)) { releaseClaim(); process.exit(0); }
 
   const ownerType = creds.ownerType ?? 'human';
   const isAgentDevice = ownerType === 'agent';
@@ -658,6 +652,23 @@ function isExecutable(p: string): boolean {
  * environment so nothing this daemon starts (a self-update successor) inherits
  * the loop guard and skips its own heal.
  */
+/**
+ * On Windows, rewrite a task left by an earlier release (it opened a console window) to the quiet
+ * one. True when it was rewritten: this daemon, started by the loud task, then exits and the quiet
+ * task's next minute tick starts the observer with no window. Never on the quiet task's own start.
+ */
+export function rewriteLoudWindowsTask(
+  args: { ensureRunning?: boolean; supervisor?: string },
+  deps: { platform?: NodeJS.Platform; rewrite?: () => ReturnType<typeof rewriteWindowsTaskIfLoud>; log?: (line: string) => void } = {},
+): boolean {
+  if ((deps.platform ?? process.platform) !== 'win32' || args.ensureRunning || args.supervisor === WINDOWS_TASK_SUPERVISOR) return false;
+  const log = deps.log ?? ((line: string) => console.log(line));
+  const rewritten = (deps.rewrite ?? (() => rewriteWindowsTaskIfLoud()))();
+  if (rewritten === 'rewritten') { log('[observer] the Windows task now starts the observer with no window; it restarts it within a minute'); return true; }
+  if (rewritten === 'failed') log('[observer] the Windows task still opens a window and could not be rewritten; the next start tries again');
+  return false;
+}
+
 export async function prepareNodeRuntimeAtStart(
   deps: { env?: NodeJS.ProcessEnv; ensure?: (env: NodeJS.ProcessEnv) => Promise<void> } = {},
 ): Promise<string | null> {

@@ -16,7 +16,7 @@
 - macOS install clears quarantine with `/usr/bin/xattr` by absolute path.
 - The observer runs out of sight on Windows and macOS. On Windows the scheduled task starts it through a headless console host, so no console window appears at login or on the every-minute check, and every program the SDK starts is created hidden. On macOS `git` is never run where only Apple's stub is installed (it would open the developer-tools dialog). An existing Windows task that still opens a window is rewritten on the observer's next start.
 - The observer no longer starts `ps`, `lsof`, `netstat` or PowerShell over and over. One long-lived reader per machine (a small signed helper on macOS, one hidden PowerShell on Windows) answers every process-list, process-stat and socket-owner question, sending only what changed since the last read.
-- Windows: the PE store and every durable file write work again. Windows cannot flush a directory or a read-only handle (EPERM), which stopped the observer from recording PEs there; directories are no longer flushed on Windows (NTFS journals the rename) and files are flushed through a writable handle.
+- Windows: every durable file write the SDK makes works again: the PE store and its export, the agent keystore and its retired copies, key rotation, recovery backups, wallet and device registration files, the signer's nonce journal, private state directories and the observer's own state. Windows cannot flush a directory or a read-only handle (EPERM), which stopped the observer from recording PEs and these writes from completing there; directories are no longer flushed on Windows (NTFS journals the rename) and files are flushed through a writable handle.
 
 ## 1.18.0
 

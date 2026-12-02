@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'crypto';
 import * as fs from 'fs';
 import { homedir } from 'os';
 import * as path from 'path';
+import { fsyncDirectory } from '../durable-sync';
 
 export const DEFAULT_PENDING_DEVICE_REGISTRATION_PATH = path.join(
   homedir(), '.provian', 'pending-device-registration.json',
@@ -223,8 +224,7 @@ function baseContextMatches(
 }
 
 function fsyncParentDirectory(filePath: string): void {
-  const directoryFd = fs.openSync(path.dirname(filePath), 'r');
-  try { fs.fsyncSync(directoryFd); } finally { fs.closeSync(directoryFd); }
+  fsyncDirectory(path.dirname(filePath), fs);
 }
 
 function createPendingFile(filePath: string, pending: PendingDeviceRegistration): void {

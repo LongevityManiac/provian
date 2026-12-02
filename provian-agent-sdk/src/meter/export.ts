@@ -29,7 +29,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { replacePrivateFileDurably as atomicReplacePrivateFile } from '../durable-sync';
+import { atomicReplacePrivateFile } from '../durable-private-file';
 import { actLeafOf, actRecordOf, batchLeafOf, merkleRootOf, PE_V2_SCHEMA, type ActInclusionProof, type PeV2 } from '../meter-wire';
 import {
   chainOrderOf,
