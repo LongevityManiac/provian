@@ -46,6 +46,7 @@ import { stripTier3Fields } from '../core/commons/publication';
 import { isAgentRecordDiscoveryAdmissible } from './middleware/public-launch-gate';
 import { PE_CATEGORIES } from '../core/pvt/pe-weight-framework';
 import { ELIGIBILITY_DISCLAIMER } from '../core/pvt/estimate';
+import { rateLimitIpKey } from '../rate-limit-bucket';
 import {
   getPublicApiBaseUrl,
   makeAgentProfileUrl,
@@ -588,7 +589,7 @@ export function createAgentRecordRouter(deps: AgentRecordDeps): Router {
       const identifier = gateAndValidate(req, res);
       if (identifier === null) return;
 
-      const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+      const clientIp = rateLimitIpKey(req.ip || req.socket.remoteAddress || 'unknown'); // an IPv6 client by its /64
       const rateLimit = await cache.checkRateLimit(`rl:agent-record:${clientIp}`, 60, 60);
       if (!rateLimit.allowed) {
         res.status(429).json({ error: 'Rate limit exceeded', retry_after: rateLimit.retryAfter });
@@ -608,7 +609,7 @@ export function createAgentRecordRouter(deps: AgentRecordDeps): Router {
       const identifier = gateAndValidate(req, res);
       if (identifier === null) return;
 
-      const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+      const clientIp = rateLimitIpKey(req.ip || req.socket.remoteAddress || 'unknown'); // an IPv6 client by its /64
       const rateLimit = await cache.checkRateLimit(`rl:agent-badge:${clientIp}`, 120, 60);
       if (!rateLimit.allowed) {
         res.status(429).json({ error: 'Rate limit exceeded', retry_after: rateLimit.retryAfter });

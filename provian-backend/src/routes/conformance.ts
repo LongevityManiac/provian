@@ -18,6 +18,7 @@ import { getEffectiveAttestationMultipliers } from '../core/pvt/pe-weight-framew
 import { isValidPolicyActionType } from '../core/pvt/policy/action-type-syntax';
 import { DEVICE_OBSERVATION_ACTION_TYPES } from '../core/provenance/device-observation-types';
 import { isSafePETimestamp } from '../pe-validation';
+import { rateLimitIpKey } from '../rate-limit-bucket';
 
 /**
  * HMAC-SHA256 over the canonical (sorted-keys) JSON of the badge body.
@@ -410,7 +411,7 @@ export function createConformanceRouter(cache: RedisCache): Router {
   router.post('/validate', async (req: Request, res: Response) => {
     try {
       // Rate limit: 60/hour per IP
-      const ip = req.ip || req.socket.remoteAddress || 'unknown';
+      const ip = rateLimitIpKey(req.ip || req.socket.remoteAddress || 'unknown'); // an IPv6 client by its /64
       const rateLimit = await cache.checkRateLimit(`rl:conformance:${ip}`, 60, 3600);
       if (!rateLimit.allowed) {
         res.status(429).json({ error: 'Rate limit exceeded (60/hour)', retry_after: rateLimit.retryAfter });

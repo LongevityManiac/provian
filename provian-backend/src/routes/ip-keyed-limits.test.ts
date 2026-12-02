@@ -137,3 +137,50 @@ describe('the remaining per-IP limits key an IPv6 client by its /64', () => {
     expectSlash64(await keysFor(cache, () => request(app).post('/join').send({})), 'rl:handoff:join:ip:');
   });
 });
+
+/**
+ * Every `req.ip` read in the routes and server either goes straight into `rateLimitIpKey`, or
+ * is one of the reads named here, each of which is keyed by /64 further down (or is not a limiter
+ * key at all). A new full-address limiter key fails this scan.
+ */
+const RAW_IP_READS_KEYED_LATER: Readonly<Record<string, number>> = {
+  'routes/enterprise.ts': 1, // `enterprise:ip:${rateLimitIpKey(ip)}`; the stored audit keeps the full address
+  'routes/notify.ts': 1, // `notify:ip:${rateLimitIpKey(ip)}`
+  'routes/mcp.ts': 1, // mcpRateLimitBuckets keys it by /64
+  'server.ts': 4, // users-create and recover wrap it in rateLimitIpKey; the on-ramp and location reads are not limiter keys
+};
+
+function rawIpReads(source: string): number {
+  let count = 0;
+  for (const line of source.split('\n')) {
+    if (/^\s*(\/\/|\*|\/\*)/.test(line)) continue; // comments are not reads
+    const reads = line.match(/\breq\.ip\b/g)?.length ?? 0;
+    const keyed = line.match(/rateLimitIpKey\(req\.ip\b/g)?.length ?? 0;
+    count += reads - keyed;
+  }
+  return count;
+}
+
+describe('no per-IP limiter keys a full IPv6 address', () => {
+  const srcDir = path.join(__dirname, '..');
+  const files = [
+    'server.ts',
+    ...fs.readdirSync(__dirname).filter((f) => f.endsWith('.ts') && !f.includes('.test.')).map((f) => `routes/${f}`),
+  ];
+
+  it('every raw req.ip read in the routes and server is a named one', () => {
+    let keyedSites = 0;
+    for (const file of files) {
+      const source = fs.readFileSync(path.join(srcDir, file), 'utf8');
+      keyedSites += source.match(/rateLimitIpKey\(req\.ip\b/g)?.length ?? 0;
+      expect({ file, raw: rawIpReads(source) }).toEqual({ file, raw: RAW_IP_READS_KEYED_LATER[file] ?? 0 });
+    }
+    expect(keyedSites).toBeGreaterThan(20); // the scan reached the keyed sites, not an empty tree
+  });
+
+  it('RED control: a full-address limiter key is counted as a raw read', () => {
+    expect(rawIpReads("const limited = await checkRateLimitStrict(`computer-pairing:start:${req.ip}`, 10, 60);")).toBe(1);
+    expect(rawIpReads("const ip = rateLimitIpKey(req.ip || req.socket.remoteAddress || 'unknown');")).toBe(0);
+    expect(rawIpReads('// req.ip resolves to the client hop')).toBe(0);
+  });
+});

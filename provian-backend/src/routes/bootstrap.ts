@@ -67,6 +67,7 @@ import {
 } from '../core/device-bootstrap-script';
 import { resolveRelayUrl } from '../core/setup-command';
 import { DEFAULT_INSTALL_RELAY_URL, INSTALL_PS1_URL, INSTALL_SH_URL } from '../core/signed-release-install';
+import { rateLimitIpKey } from '../rate-limit-bucket';
 
 export interface BootstrapRouterDeps {
   /** Reads connection codes for GET /agent/code. Serving a script never touches it. */
@@ -200,7 +201,7 @@ export function createBootstrapRouter(deps: BootstrapRouterDeps): Router {
    * the code check has its own, so an install's two requests never halve what one address gets.
    */
   const withinRateLimit = async (req: Request, res: Response, bucket = 'bootstrap'): Promise<boolean> => {
-    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    const clientIp = rateLimitIpKey(req.ip || req.socket.remoteAddress || 'unknown'); // an IPv6 client by its /64
     const minuteLimit = await cache.checkRateLimit(`rl:${bucket}-min:${clientIp}`, 20, 60);
     if (!minuteLimit.allowed) {
       shError(res, 429, 'Too many requests. Wait a minute and paste the command again.');

@@ -6,6 +6,7 @@ import {
   buildDeviceBootstrapCommandWindows,
 } from '../core/device-bootstrap-script';
 import { resolveRelayUrl } from '../core/setup-command';
+import { rateLimitIpKey } from '../rate-limit-bucket';
 
 const COLLECTION = 'computer_pairings';
 const PAIRING_TIME_MS = 15 * 60_000;
@@ -62,7 +63,7 @@ export function createComputerPairingRouter({ db, authenticate, checkRateLimitSt
       }
       const browserHash = hash(key);
       const code = browserHash.slice(0, 12);
-      const limited = await checkRateLimitStrict(`computer-pairing:start:${req.ip}`, 10, 60);
+      const limited = await checkRateLimitStrict(`computer-pairing:start:${rateLimitIpKey(req.ip || req.socket.remoteAddress || 'unknown')}`, 10, 60);
       if (limited.error) return res.status(503).json({ error: 'temporarily_unavailable' });
       if (!limited.allowed) return res.status(429).json({ error: 'try_later' });
 

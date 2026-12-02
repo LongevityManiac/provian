@@ -150,15 +150,15 @@ describe('one machine, one model-response lane', () => {
   it('the fence keeps a command and the response behind it from both minting, whichever arrives first', async () => {
     // Command first (it started at 20), then a response that ended at 10: the response overlaps.
     expect(await checkDeviceLaneFence(db(), { deviceId: 'dev_a', lane: 'process', atMs: 20 })).toBe(false);
-    expect(await checkDeviceLaneFence(db(), { deviceId: 'dev_a', lane: 'session_files', atMs: 10 })).toBe(true);
+    expect(await checkDeviceLaneFence(db(), { deviceId: 'dev_a', lane: 'response', atMs: 10 })).toBe(true);
     // Response first (ended at 10), then a command that started at 20: the command overlaps.
-    expect(await checkDeviceLaneFence(db(), { deviceId: 'dev_b', lane: 'session_files', atMs: 10 })).toBe(false);
+    expect(await checkDeviceLaneFence(db(), { deviceId: 'dev_b', lane: 'response', atMs: 10 })).toBe(false);
     expect(await checkDeviceLaneFence(db(), { deviceId: 'dev_b', lane: 'process', atMs: 20 })).toBe(true);
   });
 
   it('a clean move from the process lane to the session files passes on both sides of the cut', async () => {
     for (const t of [1, 2, 3]) expect(await checkDeviceLaneFence(db(), { deviceId: 'dev_c', lane: 'process', atMs: t })).toBe(false);
-    for (const t of [5, 6, 7]) expect(await checkDeviceLaneFence(db(), { deviceId: 'dev_c', lane: 'session_files', atMs: t })).toBe(false);
+    for (const t of [5, 6, 7]) expect(await checkDeviceLaneFence(db(), { deviceId: 'dev_c', lane: 'response', atMs: t })).toBe(false);
     // After the move, a command again (the claim file rewritten back) is the same machine's second lane.
     expect(await checkDeviceLaneFence(db(), { deviceId: 'dev_c', lane: 'process', atMs: 8 })).toBe(true);
     // A late-arriving command from before the move still passes.
@@ -166,24 +166,28 @@ describe('one machine, one model-response lane', () => {
   });
 
   it('RED control: one lane alone never meets the fence, and devices never share a fence', async () => {
-    for (const t of [50, 10, 30]) expect(await checkDeviceLaneFence(db(), { deviceId: 'dev_d', lane: 'session_files', atMs: t })).toBe(false);
+    for (const t of [50, 10, 30]) expect(await checkDeviceLaneFence(db(), { deviceId: 'dev_d', lane: 'response', atMs: t })).toBe(false);
     for (const t of [50, 10, 30]) expect(await checkDeviceLaneFence(db(), { deviceId: 'dev_e', lane: 'process', atMs: t })).toBe(false);
-    expect(mockDb.store.get(`${DEVICE_LANE_FENCES_COLLECTION}/dev_d`)).toMatchObject({ first_session_at_ms: 10 });
+    expect(mockDb.store.get(`${DEVICE_LANE_FENCES_COLLECTION}/dev_d`)).toMatchObject({ first_response_at_ms: 10 });
     expect(mockDb.store.get(`${DEVICE_LANE_FENCES_COLLECTION}/dev_e`)).toMatchObject({ last_process_at_ms: 50 });
   });
 
   it('an overlapping act moves no boundary', async () => {
     await checkDeviceLaneFence(db(), { deviceId: 'dev_f', lane: 'process', atMs: 20 });
-    expect(await checkDeviceLaneFence(db(), { deviceId: 'dev_f', lane: 'session_files', atMs: 5 })).toBe(true);
+    expect(await checkDeviceLaneFence(db(), { deviceId: 'dev_f', lane: 'response', atMs: 5 })).toBe(true);
     // The refused response did not become the device's session boundary: a later command still passes.
     expect(await checkDeviceLaneFence(db(), { deviceId: 'dev_f', lane: 'process', atMs: 25 })).toBe(false);
   });
 
   it('only the process and session-file daemon lanes are fenced, by the tags the relay binds to the daemon', () => {
     expect(fencedLaneOf('agent_tool_orchestration', DAEMON_TOOL_ORCHESTRATION_LANES.process)).toBe('process');
-    expect(fencedLaneOf('agent_tool_orchestration', DAEMON_TOOL_ORCHESTRATION_LANES.transcript)).toBe('session_files');
-    expect(fencedLaneOf('agent_tool_orchestration', DAEMON_TOOL_ORCHESTRATION_LANES.otel)).toBeNull();
-    expect(fencedLaneOf('agent_tool_orchestration', DAEMON_TOOL_ORCHESTRATION_LANES.model_proxy)).toBeNull();
+    expect(fencedLaneOf('agent_tool_orchestration', DAEMON_TOOL_ORCHESTRATION_LANES.transcript)).toBe('response');
+    // The model proxy and OTel see the same responses as session files: the process lane is
+    // inert beside any of them.
+    expect(fencedLaneOf('agent_tool_orchestration', DAEMON_TOOL_ORCHESTRATION_LANES.otel)).toBe('response');
+    expect(fencedLaneOf('agent_tool_orchestration', DAEMON_TOOL_ORCHESTRATION_LANES.model_proxy)).toBe('response');
+    expect(fencedLaneOf('agent_tool_orchestration', 'provian:something_else')).toBeNull();
+    expect(fencedLaneOf('agent_tool_orchestration', undefined)).toBeNull();
     expect(fencedLaneOf('ai_conversation', DAEMON_TOOL_ORCHESTRATION_LANES.transcript)).toBeNull();
   });
 });

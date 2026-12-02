@@ -187,6 +187,7 @@ import { computeActorVocabulary, isVocabularyUnavailableError, selfViewOfVocabul
 import { encodePresentationToken } from '../core/presentation/types';
 import { buildApprovalRequest, toAgentFacingRequest, type ApprovalRequestStatus } from '../core/pe/human-approval-request';
 import { writeApprovalRequest, listRequestsForAgent, pushApprovalRequestToHuman } from '../core/pe/human-approval-request-store';
+import { rateLimitIpKey } from '../rate-limit-bucket';
 import {
   buildPresentationRequest,
   toAgentFacingRequest as toAgentFacingPresentationRequest,
@@ -1154,7 +1155,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
       }
 
       // IP rate limit: 10/min, 100/hr (mirrors /create)
-      const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+      const clientIp = rateLimitIpKey(req.ip || req.socket.remoteAddress || 'unknown'); // an IPv6 client by its /64
       const minuteLimit = await cache.checkRateLimit(`rl:aw-pop-min:${clientIp}`, 10, 60);
       if (!minuteLimit.allowed) {
         res.status(429).json({ error: 'Rate limit exceeded.', retry_after: minuteLimit.retryAfter });
@@ -1488,7 +1489,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
       }
 
       // --- Rate limit: 10/min, 100/hr per IP ---
-      const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+      const clientIp = rateLimitIpKey(req.ip || req.socket.remoteAddress || 'unknown'); // an IPv6 client by its /64
       const minuteLimit = await cache.checkRateLimit(
         `rl:aw-create:min:${clientIp}`, 10, 60,
       );
@@ -3717,7 +3718,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
       // endpoint is reachable in all environments, throttle per IP so it can't
       // be abused as a probe/DoS surface (the invite_id is already an
       // unguessable UUID, so this is anti-abuse, not the primary guard).
-      const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+      const clientIp = rateLimitIpKey(req.ip || req.socket.remoteAddress || 'unknown'); // an IPv6 client by its /64
       const minuteLimit = await cache.checkRateLimit(`rl:aw-invite-min:${clientIp}`, 20, 60);
       if (!minuteLimit.allowed) {
         res.status(429).json({ error: 'Rate limit exceeded.', retry_after: minuteLimit.retryAfter });

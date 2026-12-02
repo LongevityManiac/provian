@@ -16,6 +16,7 @@ import { isWitnessClass, WITNESS_CLASSES } from '../core/pvt/policy/evidence-cla
 import type { Firestore } from 'firebase-admin/firestore';
 import type { RedisCache } from '../cache';
 import { publicDiscoveryGate } from './middleware/public-launch-gate';
+import { rateLimitIpKey } from '../rate-limit-bucket';
 import {
   estimatePVT,
   VALID_ESTIMATE_ATTESTATION_TIERS,
@@ -65,7 +66,7 @@ export function createPVTEstimateRouter(deps: PVTEstimateRouterDeps): Router {
   // route LAUNCH_GATE instead of OPEN.
   router.get('/estimate', publicDiscoveryGate(), async (req: Request, res: Response) => {
     try {
-      const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+      const clientIp = rateLimitIpKey(req.ip || req.socket.remoteAddress || 'unknown'); // an IPv6 client by its /64
       const rateLimit = await cache.checkRateLimit(`rl:pvt-estimate:${clientIp}`, 60, 60);
       if (!rateLimit.allowed) {
         res.status(429).json({ error: 'Rate limit exceeded', retry_after: rateLimit.retryAfter });

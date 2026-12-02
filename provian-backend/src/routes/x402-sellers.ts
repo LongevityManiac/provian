@@ -12,6 +12,7 @@
 import { Router, type Request, type Response } from 'express';
 import type { Firestore } from 'firebase-admin/firestore';
 import type { RedisCache } from '../cache';
+import { rateLimitIpKey } from '../rate-limit-bucket';
 import {
   X402_SELLERS_MAX_PAGE,
   isX402SellerChain,
@@ -23,7 +24,7 @@ export function createX402SellersRouter(deps: { readonly db: Firestore; readonly
   const router = Router();
   router.get('/sellers', async (req: Request, res: Response) => {
     try {
-      const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+      const clientIp = rateLimitIpKey(req.ip || req.socket.remoteAddress || 'unknown'); // an IPv6 client by its /64
       const rateLimit = await deps.cache.checkRateLimit(`rl:x402sellers:${clientIp}`, 60, 60);
       if (!rateLimit.allowed) {
         res.status(429).json({ error: 'Rate limit exceeded', retry_after: rateLimit.retryAfter });

@@ -6,6 +6,7 @@ import { acceptPrGatePresentation, issuePrGateChallenge, prGateId, PrGateError, 
   PR_GATE_PRICE_ATOMIC, readGitHubPr, isPrGateOwner, resolvePrAuthor, syncPrGate, type PrGateRow, type PrGateDeps } from '../core/witnesses/github-pr-gate';
 import type { PresentRateLimiter } from './present';
 import { enqueueGitHubTask, type GitHubTask } from '../core/witnesses/github-task-queue';
+import { rateLimitIpKey } from '../rate-limit-bucket';
 
 export function createGitHubPrGateRouter(db: Firestore, cache: PresentRateLimiter, overrides?: Partial<PrGateDeps>,
   enqueue: (task: GitHubTask) => Promise<void> = enqueueGitHubTask): Router {
@@ -14,7 +15,7 @@ export function createGitHubPrGateRouter(db: Firestore, cache: PresentRateLimite
   router.use(async (req, res, next) => {
     if (process.env.GITHUB_PR_GATE_ENABLED !== 'true') { res.status(503).json({ error: 'pr_gate_unavailable' }); return; }
     try {
-      const limit = await cache.checkRateLimit(`pr-gate:${req.ip}`, 30, 60);
+      const limit = await cache.checkRateLimit(`pr-gate:${rateLimitIpKey(req.ip || req.socket.remoteAddress || 'unknown')}`, 30, 60);
       if (!limit.allowed) { res.status(429).json({ error: 'rate_limited' }); return; }
       res.set('Cache-Control', 'no-store'); next();
     } catch { res.status(503).json({ error: 'pr_gate_unavailable' }); }

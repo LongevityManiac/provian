@@ -24,6 +24,7 @@ import { Router, type Request, type Response } from 'express';
 import type { Firestore } from 'firebase-admin/firestore';
 import type { RedisCache } from '../cache';
 import { suppressEmail, verifyUnsubscribeToken } from '../core/email/suppression';
+import { rateLimitIpKey } from '../rate-limit-bucket';
 
 export interface UnsubscribeRouterDeps {
   db: Firestore;
@@ -80,7 +81,7 @@ export function createUnsubscribeRouter(deps: UnsubscribeRouterDeps): Router {
   // brute-force probing. Never fail the unsubscribe on a rate-limit read error.
   async function rateLimited(req: Request): Promise<boolean> {
     try {
-      const ip = req.ip || req.socket.remoteAddress || 'unknown';
+      const ip = rateLimitIpKey(req.ip || req.socket.remoteAddress || 'unknown'); // an IPv6 client by its /64
       const result = await cache.checkRateLimit(`rl:unsubscribe:${ip}`, 30, 60);
       return !result.allowed;
     } catch {

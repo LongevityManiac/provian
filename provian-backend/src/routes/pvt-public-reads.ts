@@ -75,6 +75,7 @@ import {
 import { readAggregateMintStatusCounts, readEconomicAccrualProjection } from '../core/pvt/policy/economic-aggregate-read';
 import { currentProtocolDeployment } from '../core/protocol/runtime';
 import { requireConfiguredPvt9Runtime } from '../core/pvt/pvt9-base-config.generated';
+import { rateLimitIpKey } from '../rate-limit-bucket';
 
 /** The one mount path. Exported so the mount and its tests cannot disagree. */
 export const PVT_PUBLIC_READ_MOUNT_PATH = '/v1/pvt';
@@ -122,7 +123,7 @@ const LEGACY_BALANCE_TOKEN = '0x8811441914381143b9408c5C32247367F86F173A';
 function createPerIpLimiter(cache: RedisCache, bucket: string): RequestHandler {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+      const clientIp = rateLimitIpKey(req.ip || req.socket.remoteAddress || 'unknown'); // an IPv6 client by its /64
       const rateLimit = await cache.checkRateLimit(
         `rl:${bucket}:${clientIp}`, RATE_LIMIT_PER_MINUTE, RATE_LIMIT_WINDOW_S,
       );

@@ -40,6 +40,7 @@ import {
 import { loadBondSignal, type BondSignal } from './agent-profile';
 import { stripTier3Fields } from '../core/commons/publication';
 import { getPublicApiBaseUrl } from '../provenance-links';
+import { rateLimitIpKey } from '../rate-limit-bucket';
 
 interface ReputationDeps {
   db: Firestore;
@@ -168,7 +169,7 @@ export function createReputationRouter(deps: ReputationDeps): Router {
         return;
       }
 
-      const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+      const clientIp = rateLimitIpKey(req.ip || req.socket.remoteAddress || 'unknown'); // an IPv6 client by its /64
       const rateLimit = await cache.checkRateLimit(`rl:reputation:${clientIp}`, 60, 60);
       if (!rateLimit.allowed) {
         res.status(429).json({ error: 'Rate limit exceeded', retry_after: rateLimit.retryAfter });

@@ -10,6 +10,7 @@ import { Router, Request, Response } from 'express';
 import { getLeaderboard, getAgentProfile } from '../core/agent-wallet/leaderboard';
 import type { RouterDeps } from '../core/agent-wallet/types';
 import { publicDiscoveryGate } from './middleware/public-launch-gate';
+import { rateLimitIpKey } from '../rate-limit-bucket';
 
 export function createAgentLeaderboardRouter(deps: RouterDeps): Router {
   const { db, cache } = deps;
@@ -34,7 +35,7 @@ export function createAgentLeaderboardRouter(deps: RouterDeps): Router {
   router.get('/leaderboard', gate, async (req: Request, res: Response) => {
     try {
       // Rate limit: 60/min per IP
-      const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+      const clientIp = rateLimitIpKey(req.ip || req.socket.remoteAddress || 'unknown'); // an IPv6 client by its /64
       const rateLimit = await cache.checkRateLimit(
         `rl:leaderboard:${clientIp}`, 60, 60,
       );
@@ -63,7 +64,7 @@ export function createAgentLeaderboardRouter(deps: RouterDeps): Router {
       const { agent_id } = req.params;
 
       // Rate limit: 60/min per IP
-      const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+      const clientIp = rateLimitIpKey(req.ip || req.socket.remoteAddress || 'unknown'); // an IPv6 client by its /64
       const rateLimit = await cache.checkRateLimit(
         `rl:agent-profile:${clientIp}`, 60, 60,
       );

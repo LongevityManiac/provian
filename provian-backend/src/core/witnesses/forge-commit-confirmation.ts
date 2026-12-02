@@ -389,25 +389,36 @@ function utcDay(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
+/** GitLab keeps a project's events for three years; a push older than that cannot be read. */
+const GITLAB_EVENT_RETENTION_MS = 3 * 365 * DAY_MS;
+
 /**
  * The account GitLab records as having pushed `sha` first: the earliest push
- * event of the project that ended at that commit, read oldest first around the
- * delivery's arrival, when that account is a person in GitLab's own directory.
- * A later push of the same commit (a fast-forward merge, a branch created at
- * it) never displaces the person who pushed it.
+ * event of the project that ended at that commit, read oldest first from the
+ * commit's own creation (a push cannot come before the commit exists) through
+ * the delivery's arrival, when that account is a person in GitLab's own
+ * directory. A later push of the same commit (a fast-forward merge, a branch
+ * created at it) never displaces the person who pushed it, however long after
+ * it comes. A commit older than GitLab's event history stays held.
  */
 async function gitLabPusherOf(
   repo: ForgeRepoRef,
   sha: string,
+  committedAtMs: number,
   receivedAtMs: number,
   token: string | null,
   fetchImpl: FetchImpl,
 ): Promise<IdentityAnswer> {
   const base = repoUrl(repo);
   if (base === null || !Number.isFinite(receivedAtMs)) return { status: 'unavailable', reason: 'push_record_reference_invalid' };
-  // `after` and `before` are exclusive dates: the window covers the day before
-  // the delivery arrived through the day after it.
-  const after = utcDay(receivedAtMs - 2 * DAY_MS);
+  if (!Number.isFinite(committedAtMs)) return { status: 'unavailable', reason: 'commit_date_not_recorded' };
+  // `after` and `before` are exclusive dates. The window opens a day before the
+  // commit was made (clock skew) and closes the day after the delivery arrived.
+  const fromMs = Math.min(committedAtMs, receivedAtMs) - 2 * DAY_MS;
+  if (fromMs < receivedAtMs - GITLAB_EVENT_RETENTION_MS) {
+    return { status: 'unavailable', reason: 'push_history_beyond_provider_retention' };
+  }
+  const after = utcDay(fromMs);
   const before = utcDay(receivedAtMs + 2 * DAY_MS);
   for (let page = 1; page <= PUSH_EVENT_MAX_PAGES; page += 1) {
     let result: CallResult;
@@ -507,7 +518,10 @@ async function providerIdentity(
   if (repo.provider === 'gitlab') {
     const email = typeof body.author_email === 'string' ? body.author_email : null;
     if (email === null) return { status: 'not_found', reason: 'commit_author_not_recorded' };
-    if (isHostedCommitAuthor(email)) return gitLabPusherOf(repo, sha, subject.receivedAtMs, token, fetchImpl);
+    if (isHostedCommitAuthor(email)) {
+      const committedAtMs = typeof body.committed_date === 'string' ? Date.parse(body.committed_date) : Number.NaN;
+      return gitLabPusherOf(repo, sha, committedAtMs, subject.receivedAtMs, token, fetchImpl);
+    }
     pushIdentity(candidates, 'email', email);
   } else {
     const author = record(body.author);

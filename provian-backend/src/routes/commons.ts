@@ -125,6 +125,7 @@ import {
 import { makeAgentProvenanceUrl } from '../provenance-links';
 import { isTestPlatformWallet } from '../core/pvt/genesis-award-state-machine';
 import { isHiddenPrelaunchTest } from '../core/commons/public-visibility';
+import { rateLimitIpKey } from '../rate-limit-bucket';
 
 function handleError(res: Response, error: unknown): void {
   if (error instanceof SpeechWindowRequiredError) {
@@ -352,7 +353,7 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
   // once per window however often the registry is opened.
   router.get('/avatar/:walletId', async (req, res) => {
     try {
-      const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+      const clientIp = rateLimitIpKey(req.ip || req.socket.remoteAddress || 'unknown'); // an IPv6 client by its /64
       const rateLimit = await deps.cache.checkRateLimit(`rl:commons-avatar:${clientIp}`, AVATAR_RATE_LIMIT_PER_MIN, 60);
       if (!rateLimit.allowed) {
         res.status(429).json({ error: 'Rate limit exceeded', retry_after: rateLimit.retryAfter });

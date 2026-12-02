@@ -78,8 +78,10 @@ class FakeProvider {
   readonly bbCommits = new Set<string>([BB_SHA]);
   /** The author email GitLab's commit record carries for each commit. */
   readonly glAuthor = new Map<string, string>();
-  /** GitLab push events: (commit_to, pusher). */
-  glPushEvents: Array<{ commitTo: string; id: number; username: string }> = [];
+  /** GitLab push events: (commit_to, pusher, when; default the test's delivery day). */
+  glPushEvents: Array<{ commitTo: string; id: number; username: string; atMs?: number }> = [];
+  /** When GitLab records each commit as made (default the day before the delivery). */
+  readonly glCommittedAt = new Map<string, string | null>();
   /** GitLab accounts its directory lists as people. */
   readonly glHumans = new Set<string>(['pusher-person']);
   /** GitLab merge requests by iid. */
@@ -105,13 +107,25 @@ class FakeProvider {
       if (rest === '') return json(200, { id: 100, path_with_namespace: this.glAnswerPath });
       const m = /^\/repository\/commits\/(.+)$/.exec(rest);
       if (m && this.glCommits.has(m[1])) {
-        return json(200, { id: m[1], short_id: m[1].slice(0, 8), author_email: this.glAuthor.get(m[1]) ?? 'author@example.com' });
+        const committed = this.glCommittedAt.has(m[1]) ? this.glCommittedAt.get(m[1]) : '2026-11-30T12:00:00.000Z';
+        return json(200, {
+          id: m[1], short_id: m[1].slice(0, 8), author_email: this.glAuthor.get(m[1]) ?? 'author@example.com',
+          ...(committed === null ? {} : { committed_date: committed }),
+        });
       }
       if (rest.startsWith('/events?')) {
         const query = new URL(url).searchParams;
         const page = Number(query.get('page'));
         // `glPushEvents` is in push order; GitLab answers newest first unless asked `sort=asc`.
-        const ordered = query.get('sort') === 'asc' ? this.glPushEvents : [...this.glPushEvents].reverse();
+        // `after` and `before` are exclusive dates, as GitLab applies them.
+        const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+        const after = query.get('after');
+        const before = query.get('before');
+        const inWindow = this.glPushEvents.filter((e) => {
+          const d = day(e.atMs ?? Date.UTC(2026, 11, 1, 12));
+          return (after === null || d > after) && (before === null || d < before);
+        });
+        const ordered = query.get('sort') === 'asc' ? inWindow : [...inWindow].reverse();
         const rows = ordered.map((e) => ({
           action_name: 'pushed to', author_id: e.id, author_username: e.username,
           push_data: { commit_to: e.commitTo },
@@ -870,8 +884,50 @@ describe('authorship comes from the provider, never the delivery', () => {
     // The push record was read on its second page, inside the window around the delivery.
     const eventCalls = provider.calls.filter((c) => c.url.includes('/events?'));
     expect(eventCalls).toHaveLength(2);
-    expect(eventCalls[0].url).toContain('after=2026-11-29');
+    // The window opens two days before the commit was made (2026-11-30) and closes after the delivery.
+    expect(eventCalls[0].url).toContain('after=2026-11-28');
     expect(eventCalls[0].url).toContain('before=2026-12-03');
+  });
+
+  it('RED: a first push days before the delivery is still the first push; a later push of the commit never takes it', async () => {
+    const db = await mappedDb('gitlab', 'group/project');
+    const provider = new FakeProvider();
+    provider.glCommits.add(HOSTED_SHA);
+    provider.glAuthor.set(HOSTED_SHA, 'noreply@anthropic.com');
+    provider.glHumans.add('project_bot_1');
+    // Made and pushed on Monday by an account mapped to nobody; on Friday the mapped person
+    // fast-forwards a branch to it, and that delivery is the one being confirmed.
+    provider.glCommittedAt.set(HOSTED_SHA, '2026-11-23T09:00:00.000Z');
+    provider.glPushEvents = [
+      { commitTo: HOSTED_SHA, id: 502, username: 'project_bot_1', atMs: Date.UTC(2026, 10, 23, 10) },
+      { commitTo: HOSTED_SHA, id: 501, username: 'pusher-person', atMs: RECEIVED },
+    ];
+    const run = () => confirmForgeCommits(GL_REPO, {
+      required: [HOSTED_SHA], author: check(db, 'gitlab', 'agent_1', { kind: 'push', receivedAtMs: RECEIVED }),
+    }, null, provider.fetch);
+    expect(await run()).toEqual({ status: 'not_found', reason: 'provider_author_not_attributed' });
+    expect(provider.calls.find((c) => c.url.includes('/events?'))?.url).toContain('after=2026-11-21');
+    // Control: when the mapped person's push is the first one, it confirms.
+    provider.glPushEvents = [provider.glPushEvents[1]];
+    expect((await run()).status).toBe('confirmed');
+  });
+
+  it('a vendor-authored commit with no recorded date, or older than GitLab keeps push history, stays held', async () => {
+    const db = await mappedDb('gitlab', 'group/project');
+    const provider = new FakeProvider();
+    provider.glCommits.add(HOSTED_SHA);
+    provider.glAuthor.set(HOSTED_SHA, 'noreply@anthropic.com');
+    provider.glPushEvents = [{ commitTo: HOSTED_SHA, id: 501, username: 'pusher-person' }];
+    const run = () => confirmForgeCommits(GL_REPO, {
+      required: [HOSTED_SHA], author: check(db, 'gitlab', 'agent_1', { kind: 'push', receivedAtMs: RECEIVED }),
+    }, null, provider.fetch);
+    provider.glCommittedAt.set(HOSTED_SHA, null);
+    expect(await run()).toEqual({ status: 'unavailable', reason: 'commit_date_not_recorded' });
+    provider.glCommittedAt.set(HOSTED_SHA, '2022-06-01T00:00:00.000Z');
+    expect(await run()).toEqual({ status: 'unavailable', reason: 'push_history_beyond_provider_retention' });
+    // Control: a commit inside the history confirms.
+    provider.glCommittedAt.set(HOSTED_SHA, '2026-11-30T00:00:00.000Z');
+    expect((await run()).status).toBe('confirmed');
   });
 
   it('RED: a vendor-authored commit never confirms for a pusher GitLab does not record, or one that is not a person', async () => {
