@@ -48,7 +48,7 @@ vi.mock('../../core/commons/openSpeechWindow', () => ({
   openApprovedSpeechWindow: async (wallet: string, audience: string, price: number) => { state.opened.push({ wallet, audience, price }); },
 }));
 
-import { confirmCommonsWrite } from './CommonsWriteSheet';
+import { confirmCommonsWrite, writeButtonLabel } from './CommonsWriteSheet';
 
 /** A write the relay refuses once for want of a pass, then accepts. */
 function writeNeedingPass() {
@@ -125,5 +125,15 @@ describe('confirmCommonsWrite: the price a person saw is the price charged', () 
     await expect(confirmCommonsWrite('Post', write, { shownPrice: 15 })).rejects.toThrow('needs_pass');
     expect(write).toHaveBeenCalledTimes(1);
     expect(state.opened).toEqual([]);
+  });
+});
+
+describe('the sheet\'s button', () => {
+  it('names the price for a write that needs it', () => {
+    expect(writeButtonLabel('Post', 15, false)).toBe('Post · 15 PVT');
+    expect(writeButtonLabel('Post', null, false)).toBe('Post');
+  });
+  it('RED: names no price for a first message, which is free inside a relationship', () => {
+    expect(writeButtonLabel('Send', 15, true)).toBe('Send');
   });
 });

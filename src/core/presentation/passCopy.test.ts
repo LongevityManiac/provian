@@ -120,6 +120,20 @@ describe('pass words, in all 12 languages', () => {
     for (const key of passKeys()) expect({ key, paid: /\bpaid to (?!anyone)|\bpay(s)? (?!to)/i.test(get(en, key)) && key !== 'help.faq.isProvianFreeA' }).toEqual({ key, paid: false });
   });
 
+  it('RED: in every language, the first-message line says it is free inside a relationship', () => {
+    const FREE: Record<string, RegExp> = {
+      en: /^Free if/, es: /^Gratis si/, pt: /^Grátis se/, fr: /^Gratuit si/, ja: /無料/, zh: /免费/, ko: /무료/,
+      hi: /मुफ़्त/, vi: /^Miễn phí/, tl: /^Libre/, sw: /^Bure/, id: /^Gratis jika/,
+    };
+    for (const f of files) {
+      const lang = f.replace('.json', '');
+      expect({ lang, free: FREE[lang].test(get(load(f), 'overhaul.commonsPriceIfNeeded')) }).toEqual({ lang, free: true });
+      // the wording that stated the charge as certain does not pass
+      const certain = JSON.parse(execFileSync('git', ['show', `f0d8a10f:src/i18n/locales/${f}`], { cwd: ROOT, encoding: 'utf8' })) as Tree;
+      expect({ lang, caught: !FREE[lang].test(get(certain, 'overhaul.commonsPriceIfNeeded')) }).toEqual({ lang, caught: true });
+    }
+  });
+
   it('RED: the detector catches the old wording in every language', () => {
     for (const f of files) {
       const lang = f.replace('.json', '');
@@ -141,13 +155,13 @@ describe('the presenter screen uses these words', () => {
     // the gate's "presenting burns" note is not shown on a pass
     expect(SCREEN).toContain("{passKind ? null : <Text style={styles.burnNote}>{t('trustLayer.presenter.burnCost', { fee })}</Text>}");
     // every other presenter string that says burn is behind a pass check
-    const burnKeys = ['burnReverted', 'burnRevoked', 'burnUsedTitle', 'burnUsedBody', 'feeLabelSaved', 'stageBurning', 'needAtLeast', 'useSavedTitle', 'confirmBurn', 'btnPresent', 'btnPresentSaved'];
+    // every line of the screen that names one of them also names the pass check
+    const burnKeys = ['burnReverted', 'burnRevoked', 'burnUsedTitle', 'burnUsedBody', 'feeLabelSaved', 'stageBurning', 'stageFinalizing', 'needAtLeast', 'useSavedTitle', 'confirmBurn', 'btnPresent', 'btnPresentSaved', 'burnCost'];
+    const lines = SCREEN.split('\n');
     for (const key of burnKeys) {
-      const at = SCREEN.indexOf(`trustLayer.presenter.${key}`);
-      expect({ key, found: at > 0 }).toEqual({ key, found: true });
-      const line = SCREEN.slice(SCREEN.lastIndexOf('\n', at), SCREEN.indexOf('\n', at));
-      const before = SCREEN.slice(Math.max(0, at - 400), at);
-      expect({ key, guarded: /passKind|passBody/.test(line) || /passKind|passBody/.test(before.slice(before.lastIndexOf('Alert.alert(') >= 0 ? before.lastIndexOf('Alert.alert(') : 0)) }).toEqual({ key, guarded: true });
+      const using = lines.filter((l) => l.includes(`'trustLayer.presenter.${key}'`));
+      expect({ key, uses: using.length > 0 }).toEqual({ key, uses: true });
+      for (const line of using) expect({ key, line: line.trim(), guarded: /passKind|passBody/.test(line) }).toEqual({ key, line: line.trim(), guarded: true });
     }
   });
 });

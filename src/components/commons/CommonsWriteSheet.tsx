@@ -33,6 +33,14 @@ let requestInFlight = false;
  * without this sheet: the person has seen the amount once and is not asked twice. A different price,
  * a price the relay did not answer with, or a missing profile still opens the sheet.
  */
+/**
+ * The sheet's button. A conditional write (a first message, free inside a relationship) may cost
+ * nothing, so its button names no price; the line above it says when the price applies.
+ */
+export function writeButtonLabel(label: string, price: number | null, conditional: boolean): string {
+    return price === null || conditional ? label : `${label} · ${price} PVT`;
+}
+
 export async function confirmCommonsWrite<T>(
     label: string, write: (action: BiometricAction) => Promise<T>,
     options: { mayNeedSpeechWindow?: boolean; conditional?: boolean; shownPrice?: number | null } = {},
@@ -152,7 +160,7 @@ export function CommonsWriteHost() {
                     </Text>}
                     {error && <Text style={styles.error} accessibilityRole="alert">{error}</Text>}
                     {busy && <ActivityIndicator color={COLORS.primary} />}
-                    {!!request && <PrimaryAction label={price === null ? request.label : `${request.label} · ${price} PVT`}
+                    {!!request && <PrimaryAction label={writeButtonLabel(request.label, price, request.conditional)}
                         onPress={() => { void run(); }} disabled={busy || (needsProfile && (!name.trim() || !agreed))} />}
                 </ScrollView>
             </KeyboardAvoidingView>

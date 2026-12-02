@@ -1055,9 +1055,7 @@ export default function HumanPresentmentScreen(): React.ReactElement {
                         {!canAfford && !savedBurn && balance !== null && <Text style={styles.err}>{t(passKind ? 'pass.needAtLeast' : 'trustLayer.presenter.needAtLeast', { fee })}</Text>}
                         {stage && (
                             <Text style={styles.burnNote}>
-                                {passKind
-                                    ? (stage === 'burning' ? t('pass.stageDestroying', { fee }) : t('pass.stageFinalizing'))
-                                    : stage === 'burning' ? t('trustLayer.presenter.stageBurning', { fee }) : t('trustLayer.presenter.stageFinalizing', { fee })}
+                                {passKind ? (stage === 'burning' ? t('pass.stageDestroying', { fee }) : t('pass.stageFinalizing')) : stage === 'burning' ? t('trustLayer.presenter.stageBurning', { fee }) : t('trustLayer.presenter.stageFinalizing', { fee })}
                             </Text>
                         )}
 
