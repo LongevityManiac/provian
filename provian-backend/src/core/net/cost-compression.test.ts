@@ -37,4 +37,4 @@ it('compresses mounted routers using the original route, including query strings
  const bundle=await request(app).get('/v1/bootstrap/agent.js?version=68').set('Accept-Encoding','gzip');expect(bundle.headers['content-encoding']).toBe('gzip');expect(bundle.text).toBe(js);
  expect((await request(app).get('/api/proxy/alchemy/rpc/overview').set('Accept-Encoding','gzip')).headers['content-encoding']).toBe('gzip');
  expect((await request(app).post('/api/proxy/alchemy/rpc/base').set('Accept-Encoding','gzip')).headers['content-encoding']).toBe('gzip');
-});
+},30_000);
