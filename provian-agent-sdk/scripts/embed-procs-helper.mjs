@@ -11,7 +11,8 @@ if (!binPath || !srcPath || !outPath) {
   process.exit(2);
 }
 const bin = readFileSync(binPath);
-const src = readFileSync(srcPath);
+// Line endings as committed (LF): a Windows checkout's CRLF copy hashes the same.
+const src = readFileSync(srcPath, 'utf8').replace(/\r\n/g, '\n');
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 const b64 = bin.toString('base64');
 const lines = b64.match(/.{1,120}/g) ?? [];

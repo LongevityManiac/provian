@@ -24,8 +24,11 @@ const ASK_BUDGET_MS = 10_000;
 
 describe('the embedded macOS helper', () => {
   it('was built from the C source in the tree (RED: an edited source without a rebuild fails here)', () => {
-    const src = fs.readFileSync(path.resolve(__dirname, '../../native/darwin/procs-helper/provian-procs.c'));
+    // As committed (LF): a Windows checkout's CRLF copy is the same source.
+    const src = fs.readFileSync(path.resolve(__dirname, '../../native/darwin/procs-helper/provian-procs.c'), 'utf8').replace(/\r\n/g, '\n');
     expect(createHash('sha256').update(src).digest('hex')).toBe(PROCS_HELPER_DARWIN_SOURCE_SHA256);
+    // RED: the same source with CRLF line endings, unnormalized, would not match.
+    expect(createHash('sha256').update(src.replace(/\n/g, '\r\n')).digest('hex')).not.toBe(PROCS_HELPER_DARWIN_SOURCE_SHA256);
   });
 
   it('is written once under its own hash, and a tampered copy is replaced', () => {
