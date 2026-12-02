@@ -136,5 +136,16 @@ describe('the presenter screen uses these words', () => {
     expect(SCREEN).toContain('passButton(passKind, fee, savedBurn)');
     // the hire and vouch confirmation no longer borrows the Boost button
     expect(SCREEN).not.toContain("t('commons.featureBurn'");
+    // the gate's "presenting burns" note is not shown on a pass
+    expect(SCREEN).toContain("{passKind ? null : <Text style={styles.burnNote}>{t('trustLayer.presenter.burnCost', { fee })}</Text>}");
+    // every other presenter string that says burn is behind a pass check
+    const burnKeys = ['burnReverted', 'burnRevoked', 'burnUsedTitle', 'burnUsedBody', 'feeLabelSaved', 'stageBurning', 'needAtLeast', 'useSavedTitle', 'confirmBurn', 'btnPresent', 'btnPresentSaved'];
+    for (const key of burnKeys) {
+      const at = SCREEN.indexOf(`trustLayer.presenter.${key}`);
+      expect({ key, found: at > 0 }).toEqual({ key, found: true });
+      const line = SCREEN.slice(SCREEN.lastIndexOf('\n', at), SCREEN.indexOf('\n', at));
+      const before = SCREEN.slice(Math.max(0, at - 400), at);
+      expect({ key, guarded: /passKind|passBody/.test(line) || /passKind|passBody/.test(before.slice(before.lastIndexOf('Alert.alert(') >= 0 ? before.lastIndexOf('Alert.alert(') : 0)) }).toEqual({ key, guarded: true });
+    }
   });
 });

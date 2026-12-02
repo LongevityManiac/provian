@@ -959,8 +959,9 @@ export default function HumanPresentmentScreen(): React.ReactElement {
                             </View>
                         )}
 
-                        {/* §2.4: presenting consumes a single-use on-chain burn of the tier floor. */}
-                        <Text style={styles.burnNote}>{t('trustLayer.presenter.burnCost', { fee })}</Text>
+                        {/* §2.4: presenting consumes a single-use on-chain burn of the tier floor. A pass says its
+                            price and what it covers in its own words above; this note is for a gate's presentation. */}
+                        {passKind ? null : <Text style={styles.burnNote}>{t('trustLayer.presenter.burnCost', { fee })}</Text>}
 
                         {tier === 'reputation' ? (
                             <View style={styles.disclosureCard}>
