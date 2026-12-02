@@ -164,4 +164,14 @@ describe('meter-cost growth check', () => {
     expect(seriesGrows([300, 100, 100, 100, 100, 100, 100, 100, 200], false)).toBe(false);
     expect(seriesGrows([300, 100, 100, 100, 100, 100, 100, 100, 301], false)).toBe(true);
   });
+
+  it('opGrowth compares the whole window, its first day included', () => {
+    const at = (x: number[], phase: string, coll: string) => x.map((v): Record<string, OpCounts> => ({ [phase]: { [coll]: { reads: v } } }));
+    const nine = Array.from({ length: 9 }, (_, i) => i);
+    // The window's maximum is its first day: the last day under it is not growth.
+    expect(opGrowth(at([15, 13, 13, 13, 13, 13, 13, 13, 14], 'ingest', 'x'), ['ingest'], nine)).toEqual([]);
+    // RED: the mailbox reads' floor is the window's first day: past twice it is growth.
+    expect(opGrowth(at([100, 150, 150, 150, 150, 150, 150, 150, 250], 'phone_mailbox', 'pe_mailbox_v1'), ['phone_mailbox'], nine))
+      .toEqual(['phone_mailbox:pe_mailbox_v1:reads 150->250']);
+  });
 });
