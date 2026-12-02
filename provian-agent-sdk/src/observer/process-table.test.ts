@@ -8,15 +8,19 @@ import { PassThrough } from 'stream';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { execFileSync } from '../quiet-child';
+import { execFileSync, spawn } from '../quiet-child';
+import { SIGHTING_MERGE_GAP_MS } from './running-programs';
 import {
-  ProcessTable, SpawnedHelperLink, materializeDarwinHelper, parseTableAnswer, psLstart, psWords, sharedProcessTable, stopSharedProcessTable,
+  ProcessTable, SpawnedHelperLink, RESTART_FIRST_MS, materializeDarwinHelper, parseTableAnswer, psLstart, psWords, sharedProcessTable, stopSharedProcessTable,
   type HelperLink,
 } from './process-table';
 import { PROCS_HELPER_DARWIN_SHA256, PROCS_HELPER_DARWIN_SOURCE_SHA256 } from './procs-helper-darwin.generated';
 import { macTableSnapshot, parseMacPs } from './plugins/process-lane/snapshot';
 
 afterAll(() => stopSharedProcessTable());
+
+/** Time a restarted helper may take to answer its first read (PowerShell's start-up on a slow machine). */
+const ASK_BUDGET_MS = 10_000;
 
 describe('the embedded macOS helper', () => {
   it('was built from the C source in the tree (RED: an edited source without a rebuild fails here)', () => {
@@ -86,7 +90,7 @@ describe('ProcessTable', () => {
 
   it('parses Windows rows by image name and command line', () => {
     expect(parseTableAnswer({ procs: [{ pid: 9, ppid: 4, name: 'node.exe', exe: 'C:\\node.exe', cmd: 'node x.js' }, { pid: 0 }] }, 'win32'))
-      .toEqual([{ pid: 9, ppid: 4, uid: null, startSec: null, comm: 'node.exe', path: 'C:\\node.exe', argv: [], cmdline: 'node x.js' }]);
+      .toEqual([{ pid: 9, ppid: 4, pgid: null, uid: null, startSec: null, comm: 'node.exe', path: 'C:\\node.exe', argv: [], cmdline: 'node x.js' }]);
   });
 });
 
@@ -127,15 +131,20 @@ describe('SpawnedHelperLink', () => {
     expect(await link.ask('P', [0])).toBeNull();
     for (let i = 0; i < 20; i++) expect(await link.ask('P', [0])).toBeNull();
     expect(f.started.length).toBe(1);
-    clock = 60_000;
+    clock = RESTART_FIRST_MS;
     await link.ask('P', [0]);
     expect(f.started.length).toBe(2);
-    clock = 60_000 + 60_000;
+    clock = 2 * RESTART_FIRST_MS;
     await link.ask('P', [0]);
-    expect(f.started.length).toBe(2); // the wait doubled to two minutes
-    clock = 60_000 + 120_000;
+    expect(f.started.length).toBe(2); // the wait doubled
+    clock = 3 * RESTART_FIRST_MS;
     await link.ask('P', [0]);
     expect(f.started.length).toBe(3);
+  });
+
+  it('a helper that died once is back well inside the gap that ends a program sighting', () => {
+    // A restart slower than this would read a program that ran throughout as not running.
+    expect(RESTART_FIRST_MS * 2 + ASK_BUDGET_MS).toBeLessThan(SIGHTING_MERGE_GAP_MS);
   });
 });
 
@@ -150,6 +159,9 @@ describe.runIf(process.platform === 'darwin')('macOS: the real helper reads what
     expect(psLstart(me.startSec!)).toBe(lstart);
     const args = execFileSync('/bin/ps', ['-o', 'args=', '-p', String(process.pid)], { encoding: 'utf8', env }).trim();
     expect(psWords(me)).toEqual(args.split(/\s+/).filter(Boolean));
+    // Parent and process group, as the lock guard's stray check reads them.
+    const [ppid, pgid] = execFileSync('/bin/ps', ['-o', 'ppid=,pgid=', '-p', String(process.pid)], { encoding: 'utf8', env }).trim().split(/\s+/).map(Number);
+    expect([me.ppid, me.pgid]).toEqual([ppid, pgid]);
     // The process lane's snapshot keys this process exactly as its `ps` parser does.
     const psLine = execFileSync('/bin/ps', ['-o', 'pid=,ppid=,uid=,lstart=,command=', '-p', String(process.pid)], { encoding: 'utf8', env });
     const fromPs = [...parseMacPs(psLine, 0).procs.values()][0];
@@ -168,5 +180,54 @@ describe.runIf(process.platform === 'darwin')('macOS: the real helper reads what
     expect(await t.owner(client.localPort!, port)).toBe(process.pid);
     client.destroy();
     await new Promise<void>((r) => server.close(() => r()));
+  });
+
+  /** The helper binary itself, asked line by line; extra args set its re-read timing. */
+  function rawHelper(args: string[]) {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'procs-'));
+    const child = spawn(materializeDarwinHelper(home)!, args, { stdio: ['pipe', 'pipe', 'ignore'] });
+    let buf = ''; const waiting: Array<(m: Record<string, unknown>) => void> = [];
+    child.stdout!.on('data', (b: Buffer) => {
+      buf += b.toString();
+      for (let i = buf.indexOf('\n'); i >= 0; i = buf.indexOf('\n')) { const line = buf.slice(0, i); buf = buf.slice(i + 1); waiting.shift()?.(JSON.parse(line)); }
+    });
+    let id = 0;
+    const ask = (line: string) => new Promise<Record<string, unknown>>((r) => { waiting.push(r); child.stdin!.write(`${line.replace('#', String(++id))}\n`); });
+    return { ask, stop: () => child.kill() };
+  }
+  const argvOf = (m: Record<string, unknown>, pid: number) => ((m.procs as Array<{ pid: number; argv: string[] }>).find((r) => r.pid === pid))?.argv;
+
+  it('a process that execs another program is read again at once, however old (RED: nothing else is re-read)', async () => {
+    // Never "young", re-read only hourly: only the exec rule can show the new program.
+    const h = rawHelper(['0', '3600']);
+    const sh = spawn('/bin/sh', ['-c', 'sleep 1; exec /bin/sleep 4'], { stdio: 'ignore' });
+    try {
+      await new Promise((r) => setTimeout(r, 200));
+      const full = await h.ask('P # 0');
+      expect(argvOf(full, sh.pid!)).toEqual(['/bin/sh', '-c', 'sleep 1; exec /bin/sleep 4']);
+      await new Promise((r) => setTimeout(r, 1_500));
+      const delta = await h.ask(`P # ${full.gen}`);
+      expect(delta.full).toBeUndefined();
+      expect(argvOf(delta, sh.pid!)).toEqual(['/bin/sleep', '4']);
+      // RED: an unchanged process is not in the delta (the update came from the exec, not a refresh).
+      expect(argvOf(delta, process.pid)).toBeUndefined();
+    } finally { sh.kill(); h.stop(); }
+  });
+
+  it('words with tabs, newlines, control and non-ASCII bytes read exactly as ps prints them', async () => {
+    const odd = ['h\u00e9llo', 'a\nb', 'x\ty', 'c\u0001d', 'back\\slash', 'del\u007f', '', 'z'];
+    const p = spawn('/usr/bin/perl', ['-e', 'sleep 5', ...odd], { stdio: 'ignore' });
+    try {
+      await new Promise((r) => setTimeout(r, 300));
+      const snap = await sharedProcessTable('darwin')!.read();
+      const row = snap!.rows.find((r) => r.pid === p.pid)!;
+      const env = { ...process.env, LC_ALL: 'C', LANG: 'C' };
+      const args = execFileSync('/bin/ps', ['-o', 'args=', '-p', String(p.pid)], { encoding: 'utf8', env }).trim();
+      expect(psWords(row)).toEqual(args.split(/\s+/).filter(Boolean));
+      // RED: the raw words would split at the newline and the tab.
+      expect(['/usr/bin/perl', '-e', 'sleep 5', ...odd].join(' ').split(/\s+/).filter(Boolean)).not.toEqual(args.split(/\s+/).filter(Boolean));
+      const comm = execFileSync('/bin/ps', ['-o', 'comm=', '-p', String(p.pid)], { encoding: 'utf8', env }).trim();
+      expect(row.comm).toBe(comm);
+    } finally { p.kill(); }
   });
 });

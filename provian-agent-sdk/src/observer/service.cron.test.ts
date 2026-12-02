@@ -455,8 +455,12 @@ describe('the lock holder stops an older release\'s daemon left beside it ( : a 
     const src = fsm.readFileSync(pathm.join(__dirname, 'run-daemon.ts'), 'utf8');
     expect(src).toMatch(/onStraysStopped: \(\) => \{ modelProxyPlugin\?\.rebindIfWaiting\(\); otelPlugin\?\.rebindIfWaiting\(\); \}/);
   });
-  it('the real process table lists this process with its age; ps elapsed times parse (RED: an unreadable one is 0)', async () => {
-    const { listOwnProcesses, parseEtime } = await import('./service.js');
+  it('the real process table lists this process with its age', async () => {
+    const { listOwnProcesses } = await import('./service.js');
+    if (process.platform === 'darwin') {
+      const { sharedProcessTable } = await import('./process-table.js');
+      await sharedProcessTable('darwin')!.read();
+    }
     const listed = listOwnProcesses();
     const me = listed.find((p) => p.pid === process.pid);
     // Something of this user's started before this test run (its shell, the runner): ages are read.
@@ -466,10 +470,31 @@ describe('the lock holder stops an older release\'s daemon left beside it ( : a 
     expect(me!.pgid).toBeGreaterThan(1);
     expect(me!.ageMs).toBeGreaterThanOrEqual(0);
     expect(me!.command).toContain('node');
-    expect(parseEtime('05:55')).toBe(355_000);
-    expect(parseEtime('01:02:03')).toBe(3_723_000);
-    expect(parseEtime('2-01:00:00')).toBe(2 * 86_400_000 + 3_600_000);
-    expect(parseEtime('garbage')).toBe(0);
+  });
+  it.runIf(process.platform === 'darwin')('macOS lists from the shared table and asks it for a read a minute (RED: an unread table lists nothing)', async () => {
+    const { listOwnProcesses } = await import('./service.js');
+    const wants: Array<[string, number]> = [];
+    const row = { pid: 4242, ppid: 1, pgid: 4242, uid: process.getuid!(), startSec: 1_000, comm: 'node', path: null, argv: ['node', '/x/agent.js', 'observe'], cmdline: null };
+    const table = (snap: { at: number; rows: typeof row[] } | null) => ({ want: (r: string, ms: number) => { wants.push([r, ms]); }, latest: () => snap });
+    expect(listOwnProcesses({ table: table(null) })).toEqual([]);
+    const listed = listOwnProcesses({ table: table({ at: 1_000_000 + 5_000, rows: [row] }) });
+    expect(listed).toEqual([{ pid: 4242, ppid: 1, pgid: 4242, ageMs: 5_000, command: 'node\0/x/agent.js\0observe' }]);
+    expect(wants).toEqual([['own-processes', 60_000], ['own-processes', 60_000]]);
+  });
+  it('table rows: another user, an unknown parent or group are left out; an unknown start is age 0 (never a stray)', async () => {
+    const { ownProcessesFromTable } = await import('./service.js');
+    const base = { ppid: 1, pgid: 10, uid: 501, startSec: 100, comm: 'node', path: null, argv: ['node', 'a.js'], cmdline: null };
+    const out = ownProcessesFromTable({ at: 200_000, rows: [
+      { ...base, pid: 10 },
+      { ...base, pid: 11, uid: 0 },
+      { ...base, pid: 12, ppid: null },
+      { ...base, pid: 13, pgid: null },
+      { ...base, pid: 14, startSec: null },
+      { ...base, pid: 15, argv: [] },
+    ] }, 501);
+    expect(out.map((p) => [p.pid, p.ageMs, p.command])).toEqual([[10, 100_000, 'node\0a.js'], [14, 0, 'node\0a.js'], [15, 100_000, 'node']]);
+    // RED: with no uid known every user's rows are kept.
+    expect(ownProcessesFromTable({ at: 200_000, rows: [{ ...base, pid: 11, uid: 0 }] }, null)).toHaveLength(1);
   });
 });
 

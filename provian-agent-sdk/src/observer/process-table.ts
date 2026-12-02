@@ -29,6 +29,8 @@ import { procsHelperWin32EncodedCommand } from './procs-helper-win32';
 export interface TableRow {
   readonly pid: number;
   readonly ppid: number | null;
+  /** macOS only: the process group. */
+  readonly pgid: number | null;
   /** macOS only. */
   readonly uid: number | null;
   /** macOS only: the start time, whole seconds since the epoch (what `ps -o lstart` prints). */
@@ -61,7 +63,7 @@ export interface HelperLink {
 /** How long one answer may take. */
 const ASK_TIMEOUT_MS = 10_000;
 /** The first wait before a helper that died or would not start is started again; it doubles, to at most an hour. */
-const RESTART_FIRST_MS = 60_000;
+export const RESTART_FIRST_MS = 2_000;
 const RESTART_MAX_MS = 60 * 60_000;
 /** A helper that ran this long resets the backoff. */
 const HEALTHY_AFTER_MS = 10 * 60_000;
@@ -229,11 +231,11 @@ export function parseTableAnswer(msg: Record<string, unknown> | null, platform: 
     if (pid === null || pid <= 0) continue;
     if (platform === 'win32') {
       const name = str(r.name) ?? '';
-      rows.push({ pid, ppid: int(r.ppid), uid: null, startSec: null, comm: name, path: str(r.exe), argv: [], cmdline: str(r.cmd) });
+      rows.push({ pid, ppid: int(r.ppid), pgid: null, uid: null, startSec: null, comm: name, path: str(r.exe), argv: [], cmdline: str(r.cmd) });
     } else {
       const argv = Array.isArray(r.argv) ? r.argv.filter((w): w is string => typeof w === 'string') : [];
       rows.push({
-        pid, ppid: int(r.ppid), uid: int(r.uid), startSec: int(r.start), comm: str(r.comm) ?? '', path: str(r.path), argv, cmdline: null,
+        pid, ppid: int(r.ppid), pgid: int(r.pgid), uid: int(r.uid), startSec: int(r.start), comm: str(r.comm) ?? '', path: str(r.path), argv, cmdline: null,
         ...(int(r.rssKb) !== null ? { rssKb: int(r.rssKb)! } : {}),
         ...(int(r.cpuMs) !== null ? { cpuMs: int(r.cpuMs)! } : {}),
       });

@@ -1,0 +1,56 @@
+name: Observer quiet proof (Windows)
+
+# Shows, on a real Windows desktop session, that the observer never opens a window (at start, on
+# the every-minute task check, or from anything it runs), does not keep starting programs, and
+# what CPU it uses idle and while a simulated AI tool is busy. Manual dispatch only: it is a proof
+# run for a release, not a per-change gate.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prove:
+    name: Observer runs out of sight
+    runs-on: windows-latest
+    timeout-minutes: 40  # ~16 min of measured phases plus setup; first run, sized with headroom
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '20'
+
+      - name: Install and build the SDK
+        working-directory: provian-agent-sdk
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+
+      - name: The process reader's tests on Windows (the real PowerShell reader)
+        working-directory: provian-agent-sdk
+        run: npx vitest run src/observer/process-table.test.ts src/observer/procs-helper-win32.test.ts src/quiet-child.test.ts
+
+      - name: Prove
+        working-directory: provian-agent-sdk
+        shell: pwsh
+        run: pwsh -NoProfile -File scripts/windows-quiet-proof.ps1 -Out "$env:RUNNER_TEMP\quiet-proof"
+
+      - name: Summary
+        if: always()
+        shell: pwsh
+        run: |
+          $s = Join-Path $env:RUNNER_TEMP 'quiet-proof\summary.json'
+          if (Test-Path $s) { "``````json`n$(Get-Content $s -Raw)`n``````" | Add-Content $env:GITHUB_STEP_SUMMARY }
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: observer-quiet-proof-windows
+          path: ${{ runner.temp }}/quiet-proof
+          retention-days: 14

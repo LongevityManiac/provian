@@ -17,7 +17,7 @@
  * A table that cannot be read is `null`: the lanes then decide nothing until it reads (unknown = block).
  */
 import path from 'path';
-import { sharedProcessTable, psWords } from './process-table';
+import { sharedProcessTable, psWords, type TableSnapshot } from './process-table';
 import { defaultSnapshotReader } from './plugins/process-lane/snapshot';
 import { launcherNames } from './plugins/process-lane/ProcessLanePlugin';
 import { processIsProgram, type ProgramWitness } from './program-witness';
@@ -36,26 +36,6 @@ export interface RunningProcess {
 /** The machine's processes, or null when the process table cannot be read. */
 export type ProcessLister = () => readonly RunningProcess[] | null;
 
-/** `ps -A -o pid=,<col>=` → pid → the rest of the line. */
-export function parsePsColumn(text: string): Map<number, string> {
-  const out = new Map<number, string>();
-  for (const line of text.split('\n')) {
-    const m = /^\s*(\d+)\s+(.*\S)\s*$/.exec(line);
-    if (m) out.set(Number(m[1]), m[2]);
-  }
-  return out;
-}
-
-/** `tasklist /fo csv /nh` → one process per row (image name and pid). */
-export function parseTasklistCsv(text: string): RunningProcess[] {
-  const out: RunningProcess[] = [];
-  for (const line of text.split(/\r?\n/)) {
-    const m = /^"([^"]*)","(\d+)"/.exec(line.trim());
-    if (m) out.push({ pid: Number(m[2]), comm: m[1], exe: m[1], argv: [m[1]] });
-  }
-  return out;
-}
-
 export { windowsArgv } from './windows-argv';
 import { windowsArgv } from './windows-argv';
 
@@ -64,66 +44,6 @@ import { windowsArgv } from './windows-argv';
 export function win32Process(pid: number, name: string, exePath: string | null, commandLine: string | null): RunningProcess {
   const argv = commandLine && commandLine.trim() ? windowsArgv(commandLine) : [name];
   return { pid, comm: name, exe: exePath || name, argv: argv.length ? argv : [name] };
-}
-
-/** PowerShell's `Get-CimInstance Win32_Process | ConvertTo-Json` (one object or an array). */
-export function parseWin32ProcessJson(text: string): RunningProcess[] | null {
-  let raw: unknown;
-  try { raw = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { return null; }
-  const rows = Array.isArray(raw) ? raw : raw && typeof raw === 'object' ? [raw] : null;
-  if (!rows) return null;
-  const out: RunningProcess[] = [];
-  const str = (v: unknown): string | null => typeof v === 'string' ? v : null;
-  for (const r of rows) {
-    if (!r || typeof r !== 'object') continue;
-    const o = r as Record<string, unknown>;
-    const pid = typeof o.ProcessId === 'number' ? o.ProcessId : Number(o.ProcessId);
-    const name = str(o.Name);
-    if (!Number.isInteger(pid) || pid < 0 || !name) continue;
-    out.push(win32Process(pid, name, str(o.ExecutablePath), str(o.CommandLine)));
-  }
-  return out;
-}
-
-/** `wmic process get ProcessId,Name,ExecutablePath,CommandLine /format:list`: `Key=value` lines, a blank
- *  line between processes (a command line never spans lines). */
-export function parseWmicList(text: string): RunningProcess[] {
-  const out: RunningProcess[] = [];
-  let row: Record<string, string> = {};
-  const flush = () => {
-    const pid = Number(row.ProcessId);
-    if (row.ProcessId !== undefined && Number.isInteger(pid) && pid >= 0 && row.Name) out.push(win32Process(pid, row.Name, row.ExecutablePath ?? null, row.CommandLine ?? null));
-    row = {};
-  };
-  for (const line of text.split(/\r*\n/)) {
-    const m = /^(CommandLine|ExecutablePath|Name|ProcessId)=(.*)$/.exec(line);
-    if (m) { if (m[1] in row) flush(); row[m[1]] = m[2]; } else if (!line.trim()) flush();
-  }
-  flush();
-  return out;
-}
-
-/** Runs one Windows command and returns its output (throws when it cannot run or fails). */
-export type WindowsRunner = (file: string, args: readonly string[]) => string;
-
-const WIN32_PROCESS_PS = '[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-CimInstance -ClassName Win32_Process | Select-Object ProcessId,Name,ExecutablePath,CommandLine | ConvertTo-Json -Compress';
-
-/** The Windows process table: Win32_Process through PowerShell, else wmic, else tasklist's image names; null when none reads. */
-export function windowsProcessLister(run: WindowsRunner, self: number = process.pid): ProcessLister {
-  const attempts: Array<() => RunningProcess[] | null> = [
-    () => parseWin32ProcessJson(run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', WIN32_PROCESS_PS])),
-    () => parseWmicList(run('wmic', ['process', 'get', 'ProcessId,Name,ExecutablePath,CommandLine', '/format:list'])),
-    () => parseTasklistCsv(run('tasklist', ['/fo', 'csv', '/nh'])),
-  ];
-  return () => {
-    for (const attempt of attempts) {
-      let procs: RunningProcess[] | null = null;
-      try { procs = attempt(); } catch { procs = null; }
-      const out = procs?.filter(p => p.pid !== self) ?? [];
-      if (out.length) return out;
-    }
-    return null;
-  };
 }
 
 /** How often the shared table is read while a session-file lane is looking, and how old a read it accepts. */
@@ -173,20 +93,26 @@ function osProcessLister(platform: NodeJS.Platform): ProcessLister {
       table.want('running-programs', LIVENESS_READ_MS);
       const snap = table.latest(LIVENESS_FRESH_MS);
       if (!snap) return null;
-      const out: RunningProcess[] = [];
-      for (const r of snap.rows) {
-        if (r.pid === self) continue;
-        // macOS rows read as `ps -o comm=` (the executable) and `ps -o args=` (words) gave them.
-        out.push(platform === 'darwin'
-          ? { pid: r.pid, comm: path.basename(r.comm), exe: r.comm, argv: psWords(r) }
-          : win32Process(r.pid, r.comm, r.path, r.cmdline));
-      }
+      const out = processesFromTable(snap, platform, self);
       if (!out.length) return null;
       tableReadAt.set(out, snap.at);
       return out;
     };
   }
   return () => null;
+}
+
+/** A table read → the processes the lanes see (this daemon left out). */
+export function processesFromTable(snap: TableSnapshot, platform: 'darwin' | 'win32', self: number = process.pid): RunningProcess[] {
+  const out: RunningProcess[] = [];
+  for (const r of snap.rows) {
+    if (r.pid === self) continue;
+    // macOS rows read as `ps -o comm=` (the executable) and `ps -o args=` (words) gave them.
+    out.push(platform === 'darwin'
+      ? { pid: r.pid, comm: path.basename(r.comm), exe: r.comm, argv: psWords(r) }
+      : win32Process(r.pid, r.comm, r.path, r.cmdline));
+  }
+  return out;
 }
 
 /** The names a process goes by, as the process lane derives a launcher's (generic runtimes left out). */

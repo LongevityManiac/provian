@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ProgramSightings, SIGHTING_MERGE_GAP_MS, sightingsVerdict, windowsArgv, windowsProcessLister, parseWmicList, runningNames, describedProgramRunning, type WindowsRunner } from './running-programs';
+import { ProgramSightings, SIGHTING_MERGE_GAP_MS, sightingsVerdict, windowsArgv, processesFromTable, runningNames, describedProgramRunning } from './running-programs';
 import { processIsProgram } from './program-witness';
 import { tableLookup } from './peer-process';
 import { ProcessTable } from './process-table';
@@ -59,17 +59,15 @@ describe('program sightings', () => {
 describe('the Windows process table', () => {
   const CLAUDE_NPM = String.raw`"C:\Program Files\nodejs\node.exe" C:\Users\ana\AppData\Roaming\npm\node_modules\@anthropic-ai\claude-code\cli.js --resume`;
   const OPENCLAW = String.raw`"C:\Program Files\nodejs\node.exe" --max-old-space-size=4096 "C:\Users\ana\AppData\Roaming\npm\node_modules\openclaw\dist\index.js" gateway`;
-  const psJson = JSON.stringify([
-    { ProcessId: 4, Name: 'System', ExecutablePath: null, CommandLine: null },
-    { ProcessId: 812, Name: 'node.exe', ExecutablePath: String.raw`C:\Program Files\nodejs\node.exe`, CommandLine: CLAUDE_NPM },
-    { ProcessId: 913, Name: 'node.exe', ExecutablePath: String.raw`C:\Program Files\nodejs\node.exe`, CommandLine: OPENCLAW },
-    { ProcessId: 1001, Name: 'codex.exe', ExecutablePath: String.raw`C:\Users\ana\bin\codex.exe`, CommandLine: String.raw`C:\Users\ana\bin\codex.exe` },
-  ]);
-  const tasklist = '"System","4","Services","0","152 K"\r\n"node.exe","812","Console","1","90,000 K"\r\n"node.exe","913","Console","1","80,000 K"\r\n';
-  const fake = (out: Record<string, string | Error>): { run: WindowsRunner; calls: string[] } => {
-    const calls: string[] = [];
-    return { calls, run: (file) => { calls.push(file); const v = out[file]; if (v === undefined || v instanceof Error) throw v ?? new Error('not found'); return v; } };
-  };
+  // Rows as the shared table's Windows reader (Win32_Process) gives them.
+  const row = (pid: number, comm: string, path: string | null, cmdline: string | null) => ({ pid, ppid: 1, pgid: null, uid: null, startSec: null, comm, path, argv: [], cmdline });
+  const rows = [
+    row(4, 'System', null, null),
+    row(812, 'node.exe', String.raw`C:\Program Files\nodejs\node.exe`, CLAUDE_NPM),
+    row(913, 'node.exe', String.raw`C:\Program Files\nodejs\node.exe`, OPENCLAW),
+    row(1001, 'codex.exe', String.raw`C:\Users\ana\bin\codex.exe`, String.raw`C:\Users\ana\bin\codex.exe`),
+  ];
+  const fromTable = (rs: typeof rows, self = -1) => processesFromTable({ at: 0, rows: rs }, 'win32', self);
   const openclaw = { program: 'openclaw', processNames: ['openclaw', 'node'], scriptPaths: [String.raw`C:\Users\ana\AppData\Roaming\npm\node_modules\openclaw`] };
 
   it('splits a command line as Windows programs split their own', () => {
@@ -78,40 +76,20 @@ describe('the Windows process table', () => {
     expect(windowsArgv('   ')).toEqual([]);
   });
 
-  it('reads each process\'s command line, so Claude Code from npm and a described node script are seen; RED: tasklist\'s image names alone see neither', () => {
-    const { run, calls } = fake({ 'powershell.exe': psJson, tasklist });
-    const procs = windowsProcessLister(run, -1)();
-    expect(calls).toEqual(['powershell.exe']);
-    expect(procs).not.toBeNull();
-    expect(runningNames(['claude', 'codex'], procs!)).toEqual(new Map([['claude', true], ['codex', true]]));
-    expect(describedProgramRunning(openclaw, procs!)).toBe(true);
-    expect(procs!.some(p => processIsProgram(openclaw, { pid: p.pid, args: p.argv.join(' '), argv: p.argv, ...(p.exe ? { exe: p.exe } : {}) }))).toBe(true);
-    // RED: with image names only (PowerShell and wmic unavailable), a node.exe is only node.
-    const names = windowsProcessLister(fake({ tasklist }).run, -1)();
-    expect(names).not.toBeNull();
-    expect(runningNames(['claude'], names!).get('claude')).toBe(false);
-    expect(describedProgramRunning(openclaw, names!)).toBe(false);
+  it('reads each process\'s command line, so Claude Code from npm and a described node script are seen; RED: image names alone see neither', () => {
+    const procs = fromTable(rows);
+    expect(runningNames(['claude', 'codex'], procs)).toEqual(new Map([['claude', true], ['codex', true]]));
+    expect(describedProgramRunning(openclaw, procs)).toBe(true);
+    expect(procs.some(p => processIsProgram(openclaw, { pid: p.pid, args: p.argv.join(' '), argv: p.argv, ...(p.exe ? { exe: p.exe } : {}) }))).toBe(true);
+    // RED: with no command line (another user's process), a node.exe is only node.
+    const names = fromTable(rows.map(r => ({ ...r, cmdline: null })));
+    expect(runningNames(['claude'], names).get('claude')).toBe(false);
+    expect(describedProgramRunning(openclaw, names)).toBe(false);
   });
 
-  it('falls back to wmic\'s list where PowerShell cannot run', () => {
-    const wmic = [
-      '', '', 'CommandLine=', 'ExecutablePath=', 'Name=System', 'ProcessId=4', '', '',
-      `CommandLine=${CLAUDE_NPM}`, String.raw`ExecutablePath=C:\Program Files\nodejs\node.exe`, 'Name=node.exe', 'ProcessId=812', '', '',
-    ].join('\r\r\n');
-    expect(parseWmicList(wmic).map(p => [p.pid, p.argv.length])).toEqual([[4, 1], [812, 3]]);
-    const { run, calls } = fake({ 'powershell.exe': new Error('blocked by policy'), wmic, tasklist });
-    const procs = windowsProcessLister(run, -1)();
-    expect(calls).toEqual(['powershell.exe', 'wmic']);
-    expect(runningNames(['claude'], procs!).get('claude')).toBe(true);
-  });
-
-  it('RED: a table nothing can read is null (decisions wait), and the daemon is never one of the processes', () => {
-    expect(windowsProcessLister(fake({}).run, -1)()).toBeNull();
-    expect(windowsProcessLister(fake({ 'powershell.exe': 'not json', wmic: '', tasklist: '' }).run, -1)()).toBeNull();
-    const procs = windowsProcessLister(fake({ 'powershell.exe': psJson }).run, 812)();
-    expect(procs!.map(p => p.pid)).toEqual([4, 913, 1001]);
-    // A single process comes back from PowerShell as one object, not an array.
-    expect(windowsProcessLister(fake({ 'powershell.exe': JSON.stringify({ ProcessId: 1001, Name: 'codex.exe', ExecutablePath: null, CommandLine: null }) }).run, -1)()!.map(p => p.argv)).toEqual([['codex.exe']]);
+  it('the daemon is never one of the processes; a process with no command line is its image name', () => {
+    expect(fromTable(rows, 812).map(p => p.pid)).toEqual([4, 913, 1001]);
+    expect(fromTable([row(1001, 'codex.exe', null, null)]).map(p => p.argv)).toEqual([['codex.exe']]);
   });
 });
 

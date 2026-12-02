@@ -15,6 +15,7 @@ import { getProvianDir } from '../scripts/credentials';
 import { OTLP_DEFAULT_PORT } from './plugins/OTelPlugin';
 import { resolveRuntimeTarget, SourceTreeRefusal, type RuntimeProbe } from './runtime-install';
 import { resolveStoreCapableNodeBin } from './node-runtime-heal';
+import { sharedProcessTable, type ProcessTable, type TableSnapshot } from './process-table';
 import {
   installRestartHook, uninstallRestartHook, resolveRestartHookOptOut, restartHookInstalled,
   probeCronDaemon, probeInstallShellSourcesRc, recordInstallShellProbe, resolveRestartMechanism,
@@ -325,8 +326,8 @@ export interface ListedProcess {
   readonly command: string;
 }
 
-/** Every process of this user: /proc on Linux, `ps` elsewhere. Empty when the table cannot be read. */
-export function listOwnProcesses(): ListedProcess[] {
+/** Every process of this user: /proc on Linux, the shared process table on macOS. Empty when it cannot be read. */
+export function listOwnProcesses(deps: { table?: Pick<ProcessTable, 'want' | 'latest'> | null } = {}): ListedProcess[] {
   const uid = typeof process.getuid === 'function' ? process.getuid() : null;
   if (process.platform === 'linux') {
     const out: ListedProcess[] = [];
@@ -346,21 +347,31 @@ export function listOwnProcesses(): ListedProcess[] {
     return out;
   }
   if (process.platform === 'win32') return [];
-  try {
-    const text = execFileSync('ps', ['-x', '-o', 'pid=,ppid=,pgid=,uid=,etime=,command='], {
-      encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 4000, env: { ...process.env, LC_ALL: 'C', LANG: 'C' },
-    });
-    const out: ListedProcess[] = [];
-    for (const line of text.split('\n')) {
-      const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line);
-      if (!m) continue;
-      if (uid !== null && Number(m[4]) !== uid) continue;
-      out.push({ pid: Number(m[1]), ppid: Number(m[2]), pgid: Number(m[3]), ageMs: parseEtime(m[5]), command: m[6] });
-    }
-    return out;
-  } catch {
-    return [];
+  if (process.platform !== 'darwin') return [];
+  // macOS: the shared process table (one long-lived reader), never `ps`. The lock guard asks every
+  // minute, so the table is read about once a minute while it does; a table not read yet lists nothing.
+  const table = deps.table === undefined ? sharedProcessTable('darwin') : deps.table;
+  if (!table) return [];
+  table.want('own-processes', OWN_PROCESSES_READ_MS);
+  const snap = table.latest(OWN_PROCESSES_FRESH_MS);
+  return snap ? ownProcessesFromTable(snap, uid) : [];
+}
+
+/** The lock guard's minute-by-minute view of this user's processes. */
+const OWN_PROCESSES_READ_MS = 60_000;
+const OWN_PROCESSES_FRESH_MS = 150_000;
+
+/** Rows of the shared table → this user's processes, aged at the table's read time. */
+export function ownProcessesFromTable(snap: TableSnapshot, uid: number | null): ListedProcess[] {
+  const out: ListedProcess[] = [];
+  for (const r of snap.rows) {
+    if (uid !== null && r.uid !== uid) continue;
+    if (r.ppid === null || r.pgid === null) continue;
+    // An unknown start reads as just started, so it is never taken for a stray.
+    const ageMs = r.startSec === null ? 0 : Math.max(0, snap.at - r.startSec * 1000);
+    out.push({ pid: r.pid, ppid: r.ppid, pgid: r.pgid, ageMs, command: r.argv.length > 0 ? r.argv.join('\0') : r.comm });
   }
+  return out;
 }
 
 /**
@@ -371,14 +382,6 @@ export function parseProcStat(stat: string, uptimeS: number): { ppid: number; pg
   const rest = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
   const startTicks = Number(rest[19]);
   return { ppid: Number(rest[1]), pgid: Number(rest[2]), ageMs: Math.max(0, (uptimeS - startTicks / 100) * 1000) };
-}
-
-/** `ps` elapsed time: [[dd-]hh:]mm:ss → ms (0 when unreadable). */
-export function parseEtime(etime: string): number {
-  const m = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(etime.trim());
-  if (!m) return 0;
-  const [d, h, mi, s] = [m[1], m[2], m[3], m[4]].map((x) => Number(x ?? 0));
-  return (((d * 24 + h) * 60 + mi) * 60 + s) * 1000;
 }
 
 /** A live observer daemon (not a zombie, not a stranger that reused the pid). */

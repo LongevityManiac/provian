@@ -5,11 +5,14 @@
  * with one JSON line on stdout. It never starts another program, opens no window and holds no
  * network connection. It reads only what `ps` and `lsof` would show the same user.
  *
- *   P <id> <gen> [<pid> ...] the process table: pid, ppid, uid, start time, `ps` comm, executable
+ *   P <id> <gen> [<pid> ...] the process table: pid, ppid, pgid, uid, start time, `ps` comm, executable
  *                            path, argv. Sent whole ("full") unless the caller holds generation
  *                            <gen>, then only what changed and the pids that went away. The listed
  *                            pids also get resident memory (KiB) and CPU time (ms).
  *   O <id> <client> <server> the pid owning the loopback TCP connection client port -> server port
+ *
+ * The command's words and comm are encoded as `ps` encodes them (strvis: tab, newline, control and
+ * non-ASCII bytes escaped), so a word reads the same as it did under `ps`.
  *
  * It exits when stdin closes (the observer went away).
  */
@@ -26,6 +29,7 @@
 #include <sys/types.h>
 #include <time.h>
 #include <unistd.h>
+#include <vis.h>
 
 static char *argbuf;
 static int argmax;
@@ -76,19 +80,32 @@ static void bstr(buf_t *b, const char *s, size_t n) {
   }
   bput(b, "\"", 1);
 }
-static void bfmt(buf_t *b, const char *fmt, long long a, long long c, unsigned long long d, long long e) {
-  char t[160]; int k = snprintf(t, sizeof t, fmt, a, c, d, e); if (k > 0) bput(b, t, (size_t)k);
+/* A word as `ps` prints it: escaped with strvis(VIS_TAB | VIS_NL | VIS_NOSLASH). */
+static void bvstr(buf_t *b, const char *s, size_t n) {
+  size_t cap = 4 * n + 1;
+  char *d = malloc(cap);
+  if (!d) { bstr(b, "", 0); return; }
+  /* strvisx (macOS 10.0+, unlike strnvisx) writes at most 4n+1 bytes: exactly `cap`. */
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+  int k = strvisx(d, s, n, VIS_TAB | VIS_NL | VIS_NOSLASH);
+#pragma clang diagnostic pop
+  bstr(b, d, k < 0 ? 0 : (size_t)k);
+  free(d);
+}
+static void bfmt(buf_t *b, const char *fmt, long long a, long long c, long long g, unsigned long long d, long long e) {
+  char t[192]; int k = snprintf(t, sizeof t, fmt, a, c, g, d, e); if (k > 0) bput(b, t, (size_t)k);
 }
 
 /* One process as last read. `json` is its object without the closing brace. */
-typedef struct { pid_t pid; long start; int zombie; time_t argv_at; buf_t json; int seen; } ent_t;
+typedef struct { pid_t pid; long start; int zombie; char comm[MAXCOMLEN + 1]; time_t argv_at; buf_t json; int seen; } ent_t;
 static ent_t *ents; static size_t nents, capents;
 static unsigned long long gen;
 
 /* Arguments are read again for a process younger than this, and for every process this often:
- * a program may retitle itself (process.title) after it starts. */
-#define YOUNG_SECS 60
-#define REFRESH_SECS 60
+ * a program may retitle itself (process.title) after it starts. A process whose name changed has
+ * exec'd another program and is read again at once. (Both can be set on the command line, for tests.) */
+static long young_secs = 60, refresh_secs = 60;
 
 static ent_t *find(pid_t pid) {
   size_t lo = 0, hi = nents;
@@ -111,23 +128,23 @@ static void build(buf_t *b, struct kinfo_proc *k) {
   int nw = zombie ? 1 : read_argv(pid, words, MAX_WORDS, lens);
   if (zombie) { words[0] = defunct; lens[0] = sizeof defunct - 1; }
   b->n = 0;
-  bfmt(b, "{\"pid\":%lld,\"ppid\":%lld,\"uid\":%llu,\"start\":%lld,", pid, k->kp_eproc.e_ppid,
-       k->kp_eproc.e_ucred.cr_uid, (long long)k->kp_proc.p_starttime.tv_sec);
+  bfmt(b, "{\"pid\":%lld,\"ppid\":%lld,\"pgid\":%lld,\"uid\":%llu,\"start\":%lld,", pid, k->kp_eproc.e_ppid,
+       (long long)k->kp_eproc.e_pgid, k->kp_eproc.e_ucred.cr_uid, (long long)k->kp_proc.p_starttime.tv_sec);
   /* "comm" as `ps -o comm` shows it: the command's first word, else the executable. */
   bput(b, "\"comm\":", 7);
-  if (nw > 0) bstr(b, words[0], lens[0]);
-  else if (plen > 0) bstr(b, path, (size_t)plen);
-  else bstr(b, k->kp_proc.p_comm, clen);
+  if (nw > 0) bvstr(b, words[0], lens[0]);
+  else if (plen > 0) bvstr(b, path, (size_t)plen);
+  else bvstr(b, k->kp_proc.p_comm, clen);
   bput(b, ",\"path\":", 8);
   if (plen > 0) bstr(b, path, (size_t)plen); else bput(b, "null", 4);
   bput(b, ",\"argv\":[", 9);
   if (nw >= 0) {
-    for (int w = 0; w < nw; w++) { if (w) bput(b, ",", 1); bstr(b, words[w], lens[w]); }
+    for (int w = 0; w < nw; w++) { if (w) bput(b, ",", 1); bvstr(b, words[w], lens[w]); }
   } else {
     /* What ps shows for arguments it cannot read: the process's name in parentheses. */
     char shown[64];
     int n = snprintf(shown, sizeof shown, "(%.*s)", (int)clen, k->kp_proc.p_comm);
-    bstr(b, shown, (size_t)(n < 0 ? 0 : n));
+    bvstr(b, shown, (size_t)(n < 0 ? 0 : n));
   }
   bput(b, "]", 1);
 }
@@ -185,7 +202,10 @@ ok:;
     int zombie = k->kp_proc.p_stat == SZOMB;
     ent_t *old = find(pid);
     ent_t *e = &next[nn];
-    int reread = !old || old->start != start || old->zombie != zombie || now - start < YOUNG_SECS || now - old->argv_at >= REFRESH_SECS;
+    char comm[MAXCOMLEN + 1] = {0};
+    memcpy(comm, k->kp_proc.p_comm, strnlen(k->kp_proc.p_comm, MAXCOMLEN));
+    int reread = !old || old->start != start || old->zombie != zombie || strcmp(old->comm, comm) != 0
+      || now - start < young_secs || now - old->argv_at >= refresh_secs;
     if (old) { old->seen = 1; e->json = old->json; old->json = (buf_t){0}; e->argv_at = old->argv_at; }
     if (reread) {
       buf_t fresh = {0};
@@ -195,7 +215,7 @@ ok:;
       e->json = fresh;
       e->argv_at = now;
     }
-    e->pid = pid; e->start = start; e->zombie = zombie;
+    e->pid = pid; e->start = start; e->zombie = zombie; memcpy(e->comm, comm, sizeof comm);
     nn++;
   }
   gen++;
@@ -255,8 +275,9 @@ static pid_t owner(int client, int server) {
   return found;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
   signal(SIGPIPE, SIG_DFL);
+  if (argc >= 3) { young_secs = atol(argv[1]); refresh_secs = atol(argv[2]); if (refresh_secs <= 0) refresh_secs = 60; }
   int mib[2] = { CTL_KERN, KERN_ARGMAX };
   size_t size = sizeof argmax;
   if (sysctl(mib, 2, &argmax, &size, NULL, 0) != 0 || argmax <= 0) argmax = 1 << 20;

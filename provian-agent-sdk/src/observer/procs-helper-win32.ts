@@ -7,8 +7,10 @@
  *   O <id> <client> <server> the pid owning the loopback TCP connection client port -> server port
  *
  * It starts no other program. Each process's command line is read from Win32_Process once and kept
- * by pid (and image name, so a reused pid under another name is read again); every later read lists
- * the live processes through .NET alone. It exits when stdin closes.
+ * by pid, image name and start time, so a pid reused by a new process is read again; every later
+ * read lists the live processes through .NET alone. A process Win32_Process did not answer for (WMI
+ * busy, a quota error) is listed without its command line and asked again after 30 seconds, never
+ * kept that way. It exits when stdin closes.
  */
 export const PROCS_HELPER_WIN32_SCRIPT = String.raw`
 $ErrorActionPreference = 'SilentlyContinue'
@@ -20,25 +22,31 @@ $in = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), $utf8)
 function Send([string]$s) { $b = $utf8.GetBytes($s + [char]10); $out.Write($b, 0, $b.Length); $out.Flush() }
 function J($s) { if ($null -eq $s) { 'null' } else { '"' + [System.Web.HttpUtility]::JavaScriptStringEncode([string]$s) + '"' } }
 $cache = @{}
+$retryTicks = 30 * 10000000
+function StartKey($p) { try { $t = $p.StartTime; if ($null -eq $t) { '' } else { [string]$t.ToUniversalTime().Ticks } } catch { '' } }
 function Row($r) { '{"pid":' + [int]$r.ProcessId + ',"ppid":' + [int]$r.ParentProcessId + ',"name":' + (J $r.Name) + ',"exe":' + (J $r.ExecutablePath) + ',"cmd":' + (J $r.CommandLine) + '}' }
 function Procs([string]$id) {
   $live = [System.Diagnostics.Process]::GetProcesses()
   if ($null -eq $live -or $live.Count -eq 0) { Send ('{"id":' + $id + ',"error":"unreadable"}'); return }
+  $now = [DateTime]::UtcNow.Ticks
   $seen = @{}
+  $keys = @{}
   $miss = New-Object 'System.Collections.Generic.List[int]'
   foreach ($p in $live) {
     if ($p.Id -le 0) { continue }
     $seen[$p.Id] = $p.ProcessName
+    $keys[$p.Id] = $p.ProcessName + '|' + (StartKey $p)
     $c = $cache[$p.Id]
-    if ($null -eq $c -or $c.n -ne $p.ProcessName) { $miss.Add($p.Id) }
+    if ($null -eq $c -or $c.k -ne $keys[$p.Id] -or ($c.x -gt 0 -and $now -ge $c.x)) { $miss.Add($p.Id) }
   }
   foreach ($k in @($cache.Keys)) { if (-not $seen.ContainsKey($k)) { $cache.Remove($k) } }
   if ($miss.Count -gt 0) {
     if ($miss.Count -gt 40) { $rows = Get-CimInstance -ClassName Win32_Process }
     else { $rows = Get-CimInstance -ClassName Win32_Process -Filter (($miss | ForEach-Object { 'ProcessId=' + $_ }) -join ' OR ') }
-    foreach ($r in $rows) { $k = [int]$r.ProcessId; if ($seen.ContainsKey($k)) { $cache[$k] = @{ n = $seen[$k]; j = (Row $r) } } }
+    $got = @{}
+    foreach ($r in $rows) { $k = [int]$r.ProcessId; if ($seen.ContainsKey($k)) { $got[$k] = $true; $cache[$k] = @{ k = $keys[$k]; x = 0; j = (Row $r) } } }
     foreach ($k in $miss) {
-      if (-not $cache.ContainsKey($k)) { $cache[$k] = @{ n = $seen[$k]; j = ('{"pid":' + $k + ',"ppid":null,"name":' + (J ($seen[$k] + '.exe')) + ',"exe":null,"cmd":null}') } }
+      if (-not $got.ContainsKey($k)) { $cache[$k] = @{ k = $keys[$k]; x = $now + $retryTicks; j = ('{"pid":' + $k + ',"ppid":null,"name":' + (J ($seen[$k] + '.exe')) + ',"exe":null,"cmd":null}') } }
     }
   }
   $parts = foreach ($k in $seen.Keys) { $cache[$k].j }
