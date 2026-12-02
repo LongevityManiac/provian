@@ -1097,14 +1097,65 @@ describe('authorship comes from the provider, never the delivery', () => {
     expect((await run('attacker')).status).toBe('not_found');
   });
 
-  it('RED: a Bitbucket push by a vendor identity stays held (Bitbucket records no pusher), never confirmed', async () => {
+  it('Bitbucket: a vendor-authored push is credited to the mapped person the signed delivery names as pusher, once Bitbucket confirms the commit', async () => {
     const db = await mappedDb('bitbucket', 'workspace/repo');
     const provider = new FakeProvider();
     provider.bbAuthor.set(BB_SHA, { raw: 'Claude <noreply@anthropic.com>' });
-    const answer = await confirmForgeCommits(BB_REPO, {
-      required: [BB_SHA], author: check(db, 'bitbucket', 'agent_1', { kind: 'push', receivedAtMs: RECEIVED }),
+    const person = forgeConfirmation.bitbucketDeliveredPusher({ type: 'user', uuid: '{bb-author-uuid}', nickname: 'pusher' });
+    expect(person).not.toBeNull();
+    const run = (actor: string, deliveredPusher: forgeConfirmation.BitbucketDeliveredPusher | null | undefined) =>
+      confirmForgeCommits(BB_REPO, {
+        required: [BB_SHA],
+        author: check(db, 'bitbucket', actor, {
+          kind: 'push', receivedAtMs: RECEIVED, ...(deliveredPusher !== undefined ? { deliveredPusher } : {}),
+        }),
+      }, null, provider.fetch);
+    expect((await run('agent_1', person)).status).toBe('confirmed');
+    // RED: the same pusher never confirms for another actor.
+    expect(await run('attacker', person)).toEqual({ status: 'not_found', reason: 'provider_author_not_attributed' });
+    // RED: an unmapped person pushing is not the mapped agent.
+    const stranger = forgeConfirmation.bitbucketDeliveredPusher({ type: 'user', uuid: '{other-person-uuid}' });
+    expect(await run('agent_1', stranger)).toEqual({ status: 'not_found', reason: 'provider_author_not_attributed' });
+    // RED: bot, app and team pushers are no one, even carrying a mapped id.
+    for (const type of ['app_user', 'team', 'bot', undefined]) {
+      expect(forgeConfirmation.bitbucketDeliveredPusher({ type, uuid: '{bb-author-uuid}' })).toBeNull();
+    }
+    expect(await run('agent_1', null)).toEqual({ status: 'not_found', reason: 'pusher_not_a_person' });
+    // RED: a record held before deliveries kept the pusher stays held.
+    expect(await run('agent_1', undefined)).toEqual({ status: 'unavailable', reason: 'delivered_pusher_not_recorded' });
+    // RED: a commit Bitbucket does not have is never credited to the pusher.
+    const missing = await confirmForgeCommits(BB_REPO, {
+      required: ['e'.repeat(40)],
+      author: check(db, 'bitbucket', 'agent_1', { kind: 'push', receivedAtMs: RECEIVED, deliveredPusher: person }),
     }, null, provider.fetch);
-    expect(answer).toEqual({ status: 'unavailable', reason: 'provider_records_no_pusher' });
+    expect(missing.status).not.toBe('confirmed');
+    // RED: the delivered pusher is used only for a vendor author; a person's own commit credits that author.
+    provider.bbAuthor.set(BB_SHA, { raw: 'Attacker <attacker@example.com>' });
+    expect((await run('agent_1', person)).status).toBe('not_found');
+  });
+
+  it('Bitbucket: the hourly resolver credits the pusher kept on the held record', async () => {
+    const db = await mappedDb('bitbucket', 'workspace/repo');
+    const provider = new FakeProvider();
+    provider.bbAuthor.set(BB_SHA, { raw: 'Claude <noreply@anthropic.com>' });
+    const held = (extra: Partial<ForgeCommitConfirmationRecord>): ForgeCommitConfirmationRecord => ({
+      schema_version: 'forge-commit-confirmation/v1', pe_id: 'pe_held', action_type: 'service:bitbucket_push',
+      provider: 'bitbucket', installation_id: BB_REPO.installationId, project_path: 'workspace/repo', commit_sha: BB_SHA,
+      install_user_id: 'owner_wallet', economic_actor_id: 'agent_1', held_reason: 'unavailable', created_at_ms: RECEIVED,
+      delivery_id: 'd1', corroboration_owner_id: 'agent_1', corroboration_state: 'pending', sweep_state: null,
+      corroboration_check_due_at_ms: null, ...extra,
+    });
+    const kept = held({ delivered_pusher: { account_id: null, uuid: '{bb-author-uuid}', nickname: 'pusher' } });
+    expect(forgeConfirmation.isConfirmationRecord(kept, 'pe_held')).toBe(true);
+    expect((await forgeConfirmation.confirmHeldForgeCommit(db, kept, provider.fetch)).status).toBe('confirmed');
+    // RED: a record without the pusher stays held; a non-person pusher is refused.
+    expect(await forgeConfirmation.confirmHeldForgeCommit(db, held({}), provider.fetch))
+      .toEqual({ status: 'unavailable', reason: 'delivered_pusher_not_recorded' });
+    expect(await forgeConfirmation.confirmHeldForgeCommit(db, held({ delivered_pusher: null }), provider.fetch))
+      .toEqual({ status: 'not_found', reason: 'pusher_not_a_person' });
+    // RED: a malformed kept pusher, or one on a GitLab record, is not a record at all.
+    expect(forgeConfirmation.isConfirmationRecord(held({ delivered_pusher: { account_id: null, uuid: null, nickname: 'x' } }), 'pe_held')).toBe(false);
+    expect(forgeConfirmation.isConfirmationRecord({ ...kept, provider: 'gitlab', action_type: 'service:gitlab_push' }, 'pe_held')).toBe(false);
   });
 
   it('Bitbucket merges: a pull request merged as this commit (12+ character prefix), credited to its author', async () => {

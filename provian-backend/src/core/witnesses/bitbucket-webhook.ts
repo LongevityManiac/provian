@@ -528,6 +528,10 @@ export async function handleBitbucketWebhook(
   const receivedAtMs = Date.now();
   const mergeNumber = forgeConfirmation.isForgeMergeActionType(synthesized.actionType)
     && typeof synthesized.metadata.pr_id === 'number' ? synthesized.metadata.pr_id as number : null;
+  // Bitbucket's API records no pusher: for a vendor-authored commit, the person
+  // the signed delivery names as its actor is credited once Bitbucket confirms
+  // the commit is in this repository.
+  const deliveredPusher = mergeNumber === null ? forgeConfirmation.bitbucketDeliveredPusher(payload.actor) : null;
   // (8c) Provider confirmation: does Bitbucket have this commit in this
   // repository? The UUID and proven path are the registration's, checked
   // above. Asked only when something depends on the answer (a PE to record, or
@@ -546,7 +550,7 @@ export async function handleBitbucketWebhook(
           expectedActorId: targetAgentId,
           subject: mergeNumber !== null
             ? { kind: 'merge', number: mergeNumber }
-            : { kind: 'push', receivedAtMs: receivedAtMs },
+            : { kind: 'push', receivedAtMs: receivedAtMs, deliveredPusher },
         }),
       },
       forgeConfirmation.installReadToken(install),
@@ -623,7 +627,7 @@ export async function handleBitbucketWebhook(
         corroboration_state: 'pending',
         sweep_state: peId ? null : 'corroboration_only_pending',
         corroboration_check_due_at_ms: peId ? null : recordedAtMs,
-        ...(mergeNumber !== null ? { merge_number: mergeNumber } : {}),
+        ...(mergeNumber !== null ? { merge_number: mergeNumber } : { delivered_pusher: deliveredPusher }),
       });
     } catch (err) {
       // Fail closed: without its record the held PE is never confirmed, so it never mints.

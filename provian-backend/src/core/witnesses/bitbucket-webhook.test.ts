@@ -624,4 +624,31 @@ it('credits a hosted commit only to the authenticated human actor', async () => 
   expect(enqueued).toHaveLength(0);
   expect((await deliver('hosted-human', 'noreply@anthropic.com', 'user')).body.pe_id).toBeDefined();
   expect(enqueued.map(act => act.intake.actor_id)).toEqual(['pusher-id']);
+  // The confirmation asks Bitbucket about the commit and credits the person the signed delivery named.
+  const subject = confirmSpy.mock.calls[confirmSpy.mock.calls.length - 1][1].author.subject;
+  expect(subject).toMatchObject({ kind: 'push', deliveredPusher: { account_id: '777', uuid: null, nickname: 'pusher' } });
+});
+
+it('a held vendor-authored Bitbucket push keeps the delivered pusher for the hourly resolver; a bot actor keeps none', async () => {
+  confirmSpy.mockResolvedValue({ status: 'unavailable', reason: 'commit_lookup_failed' });
+  const { deps } = makeFakeDeps();
+  const { doc: install } = await createServiceInstall(deps.db, {
+    user_id: 'owner-wallet', provider: 'bitbucket', installation_id: REPO_UUID, control_proof: PROVEN,
+  });
+  await createVerifiedAuthorMapping(deps.db, {
+    provider: 'bitbucket', forgeAccountId: 'workspace/repo', sourceOwnerWalletId: 'owner-wallet',
+    agentWalletId: 'pusher-wallet', agentId: 'pusher-id', agentAddress: '0x1',
+    authorKey: normalizeAuthorKey({ type: 'account_id', value: '777' })!,
+  });
+  const rawBody = JSON.stringify(makePushPayload({
+    actor: { type: 'user', account_id: '777', nickname: 'pusher' },
+    push: { changes: [{ new: { type: 'branch', name: 'main', target: {
+      hash: PUSH_SHA, author: { raw: 'Claude <noreply@anthropic.com>' },
+    } } }] },
+  }));
+  const res = await handleBitbucketWebhook(deps, { rawBody, signatureHeader: sign(rawBody, install.webhook_secret!),
+    eventKey: 'repo:push', deliveryId: 'held-1', config: CONFIG_ENABLED });
+  expect(res.body.provider_confirmation).toBe('pending');
+  const held = await forgeConfirmation.readForgeCommitConfirmation(deps.db as never, res.body.pe_id as string);
+  expect(held?.delivered_pusher).toEqual({ account_id: '777', uuid: null, nickname: 'pusher' });
 });

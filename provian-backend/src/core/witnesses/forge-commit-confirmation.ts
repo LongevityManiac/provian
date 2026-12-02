@@ -15,8 +15,11 @@
  * pull-request record shows, for exactly that merge commit. The identity the
  * provider returns is resolved through the same install-scoped author mappings
  * a delivery uses; anything else is refused. Bitbucket's API records no pusher,
- * so a Bitbucket push whose author is a shared vendor identity stays held and
- * never mints. Until it is confirmed the PE records and does not mint (it
+ * so for a Bitbucket push whose author is a shared vendor identity the pusher
+ * is the person account the signed push delivery names as its actor (a
+ * Bitbucket `user`; a team, app or access-token actor is no one), credited only
+ * once Bitbucket's own commit record confirms the commit is in that repository
+ * and names that vendor identity as its author. Until it is confirmed the PE records and does not mint (it
  * seals `pending_evidence`, the hold the pending-evidence resolver sweeps
  * hourly). A confirmation that succeeds later releases the sealed value; a
  * definitive "this commit does not exist" from a repository the relay can read
@@ -125,9 +128,51 @@ export type ForgeAuthorSubject =
    * about (default PUSH_ANCESTRY_MAX_CHECKS); a webhook asks fewer so it answers
    * promptly, and a push past its bound is held for the hourly resolver.
    */
-  | { readonly kind: 'push'; readonly receivedAtMs: number; readonly headChecks?: number }
+  | {
+    readonly kind: 'push';
+    readonly receivedAtMs: number;
+    readonly headChecks?: number;
+    /**
+     * Bitbucket only: the person account the signed push delivery names as its
+     * actor, or null when the actor is not a person. Bitbucket's API records no
+     * pusher, so a vendor-authored Bitbucket commit is credited to this account
+     * once Bitbucket confirms the commit. Absent (a record held before the
+     * delivery's pusher was kept): such a commit stays held.
+     */
+    readonly deliveredPusher?: BitbucketDeliveredPusher | null;
+  }
   /** A GitLab merge request (iid) or Bitbucket pull request (id) that must be merged as exactly the confirmed commit. */
   | { readonly kind: 'merge'; readonly number: number };
+
+/** The Bitbucket person account a signed push delivery names as its actor. */
+export interface BitbucketDeliveredPusher {
+  readonly account_id: string | null;
+  readonly uuid: string | null;
+  readonly nickname: string | null;
+}
+
+/**
+ * The pusher a signed Bitbucket push delivery names: its `actor`, when that is a
+ * person account (`type: 'user'`) with an account id or UUID. A team, an app or
+ * an access token's bot actor is no person, and answers null.
+ */
+export function bitbucketDeliveredPusher(actor: unknown): BitbucketDeliveredPusher | null {
+  const a = record(actor);
+  if (a.type !== 'user') return null;
+  // The same fields intake maps by (extractBitbucketAuthorKeyCandidates), bounded.
+  const field = (v: unknown): string | null =>
+    (typeof v === 'string' && v.trim().length > 0 && v.length <= 255 && !/[\u0000-\u001f]/.test(v) ? v : null);
+  const pusher = { account_id: field(a.account_id), uuid: field(a.uuid), nickname: field(a.nickname) };
+  return pusher.account_id === null && pusher.uuid === null ? null : pusher;
+}
+
+function isDeliveredPusher(value: unknown): value is BitbucketDeliveredPusher | null {
+  if (value === null) return true;
+  if (typeof value !== 'object') return false;
+  const v = value as Record<string, unknown>;
+  const ok = (x: unknown): boolean => x === null || typeof x === 'string';
+  return ok(v.account_id) && ok(v.uuid) && ok(v.nickname) && (typeof v.account_id === 'string' || typeof v.uuid === 'string');
+}
 
 /**
  * The authorship half of a confirmation: what to ask the provider, and whether
@@ -593,9 +638,22 @@ async function providerIdentity(
     const author = record(body.author);
     const raw = typeof author.raw === 'string' ? author.raw : null;
     const email = raw === null ? null : extractEmail(raw);
-    // Bitbucket records no pusher for a push, so a vendor-authored commit cannot
-    // be attributed to the person who pushed it: it stays held, never minted.
-    if (isHostedCommitAuthor(email)) return { status: 'unavailable', reason: 'provider_records_no_pusher' };
+    // Bitbucket records no pusher for a push. A vendor-authored commit Bitbucket
+    // has just confirmed is credited to the person account the signed push
+    // delivery names as its actor; an actor that is not a person is no one.
+    if (isHostedCommitAuthor(email)) {
+      if (subject.kind !== 'push' || subject.deliveredPusher === undefined) {
+        return { status: 'unavailable', reason: 'delivered_pusher_not_recorded' };
+      }
+      const pusher = subject.deliveredPusher;
+      if (pusher === null) return { status: 'not_found', reason: 'pusher_not_a_person' };
+      pushIdentity(candidates, 'account_id', pusher.account_id);
+      pushIdentity(candidates, 'account_id', pusher.uuid);
+      pushIdentity(candidates, 'username', pusher.nickname);
+      return candidates.length > 0
+        ? { status: 'identified', candidates }
+        : { status: 'not_found', reason: 'pusher_not_identified' };
+    }
     const account = record(author.user);
     pushIdentity(candidates, 'account_id', account.account_id);
     pushIdentity(candidates, 'account_id', account.uuid);
@@ -758,6 +816,12 @@ export interface ForgeCommitConfirmationRecord {
    * provider record whose author the confirmation checks. Absent on a push.
    */
   readonly merge_number?: number;
+  /**
+   * A Bitbucket push only: the person account the signed delivery named as its
+   * actor (null when the actor was not a person). Absent on a record written
+   * before deliveries kept it; a vendor-authored commit on such a record stays held.
+   */
+  readonly delivered_pusher?: BitbucketDeliveredPusher | null;
 }
 
 /** The merge action types: their authorship is the provider's merge-request / pull-request record. */
@@ -800,7 +864,8 @@ export function isConfirmationRecord(value: unknown, peId: string | null): value
     && typeof r.commit_sha === 'string'
     && typeof r.install_user_id === 'string'
     && typeof r.economic_actor_id === 'string'
-    && (r.merge_number === undefined || (typeof r.merge_number === 'number' && Number.isSafeInteger(r.merge_number)));
+    && (r.merge_number === undefined || (typeof r.merge_number === 'number' && Number.isSafeInteger(r.merge_number)))
+    && (r.delivered_pusher === undefined || (r.provider === 'bitbucket' && isDeliveredPusher(r.delivered_pusher)));
 }
 
 /**
@@ -871,7 +936,11 @@ export async function confirmHeldForgeCommit(
   }
   const subject: ForgeAuthorSubject = merge
     ? { kind: 'merge', number: record.merge_number as number }
-    : { kind: 'push', receivedAtMs: record.created_at_ms };
+    : {
+      kind: 'push',
+      receivedAtMs: record.created_at_ms,
+      ...(record.delivered_pusher !== undefined ? { deliveredPusher: record.delivered_pusher } : {}),
+    };
   return confirmForgeCommits(
     { provider: record.provider, installationId: record.installation_id, projectPath: record.project_path },
     {
