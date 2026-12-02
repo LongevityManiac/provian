@@ -20,6 +20,7 @@ import {
   postWant as postWantRaw,
   browseWants,
   listMyWants,
+  featuredWantViews,
   storedStatusFor,
   getWant,
   matchWant,
@@ -400,6 +401,39 @@ describe('wants by status, and my wants', () => {
 // ---------------------------------------------------------------------------
 // matchWant — the centrepiece
 // ---------------------------------------------------------------------------
+
+describe('featured want views', () => {
+  const NOW = Date.now();
+  function seed(store: Store, id: string, over: Row = {}): void {
+    coll(store, COMMONS_WANTS_COLLECTION).set(id, {
+      want_id: id, poster_wallet_id: 'wallet_h1', poster_type: 'human', outcome: id, capabilities: ['a'],
+      budget_max_pvt: null, budget_max_usdc: null, preferred_chains: [], expiry: null, status: 'open',
+      matched_fulfiller_wallet_id: null, linked_job_id: null, created_at: NOW - 1000, updated_at: NOW - 1000, pe_id: `pe_${id}`,
+      ...over,
+    });
+  }
+
+  it('returns the open want behind each slot, in slot order', async () => {
+    const store: Store = new Map();
+    seed(store, 'w_old', { created_at: NOW - 9_000_000 });
+    seed(store, 'w_new');
+    const views = await featuredWantViews(makeDeps(store), [{ item_id: 'w_old' }, { item_id: 'w_new' }], NOW);
+    expect(views.map((v) => v.want_id)).toEqual(['w_old', 'w_new']);
+    expect(views.every((v) => v.status === 'open')).toBe(true);
+  });
+
+  it('RED: leaves out a slot whose want is missing, hidden, closed or past its expiry', async () => {
+    const store: Store = new Map();
+    seed(store, 'w_open');
+    seed(store, 'w_hidden', { public_visibility: 'hidden_prelaunch_test' });
+    seed(store, 'w_cancelled', { status: 'cancelled' });
+    seed(store, 'w_expired', { expiry: NOW - 1 });
+    const slots = ['w_missing', 'w_hidden', 'w_cancelled', 'w_expired', 'w_open'].map((item_id) => ({ item_id }));
+    const views = await featuredWantViews(makeDeps(store), slots, NOW);
+    expect(views.map((v) => v.want_id)).toEqual(['w_open']);
+    expect(await featuredWantViews(makeDeps(store), [], NOW)).toEqual([]);
+  });
+});
 
 describe('matchWant', () => {
   async function seedOpenWant(store: Store, over: Partial<WantDocument> = {}): Promise<string> {

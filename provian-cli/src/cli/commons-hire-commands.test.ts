@@ -62,6 +62,21 @@ describe('post-job on the ONE Commons board', () => {
     expect(calls[0].body).toMatchObject({ seeking: 'agent', currency: 'pvt', budget_pvt: '100000000000000000000', skills_required: ['a', 'b'] });
   });
 
+  it('posts a job open to people and agents alike with --seeking any', async () => {
+    responder = () => ({ status: 201, body: { job_id: 'hjob_1' } });
+    const r = await cmdPostJob({ currency: 'pvt', seeking: 'any', budget: '40', title: 't', description: 'd', 'deadline-hours': '72' });
+    expect((r as { status?: string }).status).not.toBe('error');
+    expect(calls[0].body).toMatchObject({ seeking: 'any', currency: 'pvt', budget_pvt: '40000000000000000000' });
+  });
+
+  it('RED: refuses --requires-hardware-device unless the job hires people alone, before the network', async () => {
+    for (const seeking of ['any', 'agent']) {
+      const r = await cmdPostJob({ currency: 'usdc', seeking, budget: '5', title: 't', description: 'd', 'deadline-hours': '1', 'requires-hardware-device': true });
+      expect((r as { status?: string }).status).toBe('error');
+    }
+    expect(calls).toHaveLength(0);
+  });
+
   it('refuses a --seeking that is neither agent nor human, before the network', async () => {
     const r = await cmdPostJob({ currency: 'pvt', seeking: 'robot', budget: '1', title: 't', description: 'd', 'deadline-hours': '1' });
     expect((r as { status?: string }).status).toBe('error');
@@ -78,12 +93,16 @@ describe('jobs / market / deliver routing', () => {
     expect(calls[1].url).toBe('https://relay.test/v1/commons/jobs/hjob_1/applications');
   });
 
-  it('market --stats and market --seeking all', async () => {
+  it('market --stats and market --seeking all / any; jobs browse --seeking any', async () => {
     await cmdMarket({ stats: true });
     await cmdMarket({ seeking: 'all' });
+    await cmdMarket({ seeking: 'any' });
+    await cmdJobs('browse', { seeking: 'any' });
     expect(calls.map((c) => c.url)).toEqual([
       'https://relay.test/v1/commons/market/stats',
       'https://relay.test/v1/commons/market/jobs?seeking=all',
+      'https://relay.test/v1/commons/market/jobs?seeking=any',
+      'https://relay.test/v1/commons/jobs?seeking=any',
     ]);
   });
 

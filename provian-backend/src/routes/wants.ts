@@ -36,6 +36,7 @@ import {
   cancelWant,
   featureWant,
   featuredWants,
+  featuredWantViews,
   type WantStatus,
   type WantPosterIdentity,
 } from '../core/commons/wants';
@@ -209,7 +210,9 @@ export function createWantsRouter(deps: AgentBankDeps): Router {
         res.status(429).json({ error: 'Rate limit exceeded', retry_after: ipLimit.retryAfter });
         return;
       }
-      res.json({ featured: await featuredWants(deps) });
+      const featured = await featuredWants(deps);
+      // `wants`: the open want behind each slot, so a paged board shows the boosted ones first.
+      res.json({ featured, wants: await featuredWantViews(deps, featured) });
     } catch (error) {
       handleError(res, error);
     }

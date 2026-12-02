@@ -1468,7 +1468,8 @@ export async function listMyWants(query: Record<string, string> = {}, biometricA
   const qs = new URLSearchParams(query).toString();
   return familyRequest('/v1/wants', 'GET', `/mine${qs ? `?${qs}` : ''}`, undefined, biometricAction);
 }
-export async function featuredWants(biometricAction?: BiometricAction): Promise<{ featured: FeaturedSlot[] }> {
+/** The ranked featured slots and, from current relays, the open want behind each (`wants`). */
+export async function featuredWants(biometricAction?: BiometricAction): Promise<{ featured: FeaturedSlot[]; wants?: WantView[] }> {
   return familyRequest('/v1/wants', 'GET', '/featured', undefined, biometricAction);
 }
 export async function postWant(body: { outcome: string; capabilities: string[]; budget_max_pvt?: string; expiry?: number }, biometricAction?: BiometricAction): Promise<WantView> {

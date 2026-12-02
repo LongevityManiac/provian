@@ -12,8 +12,9 @@ import {
   deriveCapabilities,
   deriveTitle,
   visibleCharacters,
-  readOpenWants,
-  WANT_PAGE_LIMIT,
+  readWantPage,
+  appendWants,
+  WANT_PAGE_SIZE,
   HIRE_SEEKING,
   FALLBACK_CAPABILITY,
   filterHiring,
@@ -439,50 +440,43 @@ describe('workPostErrorKey — never a raw relay code', () => {
   });
 });
 
-describe('readOpenWants — every open want, to the end of the relay\'s pages', () => {
+describe('readWantPage — one page of open requests at a time', () => {
   const want = (id: string, status = 'open'): WantView => ({ want_id: id, status } as WantView);
 
-  it('follows the relay\'s cursor to the end and keeps each want once', async () => {
+  it('asks for one page of open wants from where the last one ended, and says where the next starts', async () => {
     const queries: Array<Record<string, string>> = [];
-    const pages: Record<string, { wants: WantView[]; next_cursor: string | null }> = {
-      '': { wants: [want('a')], next_cursor: 'c1' },
-      c1: { wants: [want('b'), want('c')], next_cursor: 'c2' },
-      c2: { wants: [want('c'), want('d')], next_cursor: null },
-    };
-    const wants = await readOpenWants(async (query) => { queries.push(query); return pages[query.cursor ?? '']; });
-    expect(wants.map((w) => w.want_id)).toEqual(['a', 'b', 'c', 'd']);
+    const first = await readWantPage(async (query) => { queries.push(query); return { wants: [want('a')], next_cursor: 'c1' }; });
+    const second = await readWantPage(async (query) => { queries.push(query); return { wants: [want('b')], next_cursor: null }; }, first.next);
+    expect(first).toEqual({ wants: [want('a')], next: 'c1' });
+    expect(second).toEqual({ wants: [want('b')], next: null });
     expect(queries).toEqual([
-      { status: 'open', limit: '100' },
-      { status: 'open', limit: '100', cursor: 'c1' },
-      { status: 'open', limit: '100', cursor: 'c2' },
+      { status: 'open', limit: String(WANT_PAGE_SIZE) },
+      { status: 'open', limit: String(WANT_PAGE_SIZE), cursor: 'c1' },
     ]);
   });
 
-  it('RED: reads past five pages (the board no longer stops at the newest 500)', async () => {
+  it('RED: one read is one page, however long the list is', async () => {
     let calls = 0;
-    const twelvePages = async () => {
-      calls += 1;
-      return { wants: [want(`w${calls}`)], next_cursor: calls < 12 ? `c${calls}` : null };
-    };
-    const wants = await readOpenWants(twelvePages);
-    expect(wants).toHaveLength(12);
-    expect(wants[11].want_id).toBe('w12');
+    const endless = async () => { calls += 1; return { wants: [want(`w${calls}`)], next_cursor: `c${calls}` }; };
+    const page = await readWantPage(endless);
+    expect(calls).toBe(1);
+    expect(page).toEqual({ wants: [want('w1')], next: 'c1' });
   });
 
   it('RED: a want that is not open is never shown as open, whatever the page held', async () => {
-    const wants = await readOpenWants(async () => ({ wants: [want('a'), want('b', 'cancelled'), want('c', 'expired')], next_cursor: null }));
-    expect(wants.map((w) => w.want_id)).toEqual(['a']);
+    const page = await readWantPage(async () => ({ wants: [want('a'), want('b', 'cancelled'), want('c', 'expired')], next_cursor: null }));
+    expect(page.wants.map((w) => w.want_id)).toEqual(['a']);
   });
 
-  it('RED: a list it cannot finish fails; it never returns the part it got', async () => {
-    let calls = 0;
-    const endless = async () => { calls += 1; return { wants: [want(`w${calls}`)], next_cursor: `c${calls}` }; };
-    await expect(readOpenWants(endless)).rejects.toThrow('want_list_too_long');
-    expect(calls).toBe(WANT_PAGE_LIMIT);
-    const stuck = async () => ({ wants: [want('a')], next_cursor: 'same' });
-    await expect(readOpenWants(stuck)).rejects.toThrow('want_cursor_repeated');
-    let n = 0;
-    const failing = async () => { n += 1; if (n === 2) throw new Error('offline'); return { wants: [want('a')], next_cursor: 'c' }; };
-    await expect(readOpenWants(failing)).rejects.toThrow('offline');
+  it('RED: a cursor that does not move fails the read, and a failed page fails it', async () => {
+    await expect(readWantPage(async () => ({ wants: [want('a')], next_cursor: 'same' }), 'same')).rejects.toThrow('want_cursor_repeated');
+    await expect(readWantPage(async () => { throw new Error('offline'); })).rejects.toThrow('offline');
+  });
+
+  it('appendWants keeps each want once, in the order read, without changing its inputs', () => {
+    const have = [want('a'), want('b')];
+    const out = appendWants(have, [want('b'), want('c')]);
+    expect(out.map((w) => w.want_id)).toEqual(['a', 'b', 'c']);
+    expect(have.map((w) => w.want_id)).toEqual(['a', 'b']);
   });
 });

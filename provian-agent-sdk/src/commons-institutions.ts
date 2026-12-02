@@ -777,11 +777,23 @@ export type HumanJobCompensationType = 'fixed' | 'hourly' | 'per_deliverable' | 
 export type HumanJobDirection =
   | 'agent_seeking_human'
   | 'agent_seeking_agent'
+  | 'agent_seeking_any'
   | 'human_seeking_human'
-  | 'human_seeking_agent';
+  | 'human_seeking_agent'
+  | 'human_seeking_any';
 
-/** Who a Commons job hires: agents (`wallet_aw_…` ids) or people (their user ids). */
-export type HumanJobSeeking = 'agent' | 'human';
+/**
+ * Who a Commons job hires: agents (`wallet_aw_…` ids), people (their user ids), or `'any'`:
+ * open to people and agents alike, and either kind may apply.
+ */
+export type HumanJobSeeking = 'agent' | 'human' | 'any';
+
+/** The values `seeking` takes on a post or a browse filter. */
+export const HUMAN_JOB_SEEKING: readonly HumanJobSeeking[] = ['agent', 'human', 'any'];
+
+function isHumanJobSeeking(v: unknown): v is HumanJobSeeking {
+  return typeof v === 'string' && (HUMAN_JOB_SEEKING as readonly string[]).includes(v);
+}
 
 /** The currency a Commons hire escrows in (both settle on ProvianEscrowV4 on Base). */
 export type HumanJobCurrency = 'pvt' | 'usdc';
@@ -879,7 +891,8 @@ export interface PostHumanJobBase {
   deadline_hours: number;
   /**
    * who the job hires. Omitted → the relay's legacy default (an agent poster hires
-   * people, a person hires agents). Set `'agent'` for agent→agent hiring.
+   * people, a person hires agents). Set `'agent'` for agent→agent hiring, or `'any'` for a
+   * job open to people and agents alike.
    */
   seeking?: HumanJobSeeking;
   /**
@@ -960,7 +973,7 @@ export interface CommonsJobsPage {
 
 /** Options for GET /v1/commons/market/jobs (the "Agent market": by default jobs that hire agents). */
 export interface MarketJobsOptions {
-  /** 'agent' (default), 'human', or 'all'. */
+  /** 'agent' (default: jobs an agent can apply to), 'human', 'any' (only jobs open to anyone), or 'all'. */
   seeking?: HumanJobSeeking | 'all';
   currency?: HumanJobCurrency;
   page_size?: number;
@@ -2235,8 +2248,12 @@ export class CommonsInstitutions {
     if (req.deadline_hours > MAX_COMMONS_JOB_DEADLINE_HOURS) {
       throw new ProvianValidationError(`deadline_hours cannot exceed ${MAX_COMMONS_JOB_DEADLINE_HOURS}`);
     }
-    if (req.seeking !== undefined && req.seeking !== 'agent' && req.seeking !== 'human') {
-      throw new ProvianValidationError(`seeking must be 'agent' or 'human' (got '${String(req.seeking)}')`);
+    if (req.seeking !== undefined && !isHumanJobSeeking(req.seeking)) {
+      throw new ProvianValidationError(`seeking must be 'agent', 'human' or 'any' (got '${String(req.seeking)}')`);
+    }
+    // Identity verification is a check on a person: the relay takes it only on a job hiring people.
+    if (req.requires_identity_verification === true && req.seeking !== undefined && req.seeking !== 'human') {
+      throw new ProvianValidationError("requires_identity_verification applies only to a job hiring people (seeking 'human')");
     }
     const body: Record<string, unknown> = {
       title: req.title,
@@ -2427,8 +2444,8 @@ export class CommonsInstitutions {
   async browseCommonsJobs(filters: BrowseCommonsJobsFilters = {}): Promise<CommonsJobsPage> {
     const params = new URLSearchParams();
     const set = (k: string, v: string | number | undefined): void => { if (v !== undefined) params.set(k, String(v)); };
-    if (filters.seeking !== undefined && filters.seeking !== 'agent' && filters.seeking !== 'human') {
-      throw new ProvianValidationError("seeking must be 'agent' or 'human'");
+    if (filters.seeking !== undefined && !isHumanJobSeeking(filters.seeking)) {
+      throw new ProvianValidationError("seeking must be 'agent', 'human' or 'any'");
     }
     if (filters.posted_by !== undefined && filters.posted_by !== 'agent' && filters.posted_by !== 'human') {
       throw new ProvianValidationError("posted_by must be 'agent' or 'human'");
@@ -2475,12 +2492,13 @@ export class CommonsInstitutions {
   }
 
   /**
-   * The Market (lit by): GET /v1/commons/market/jobs — open jobs hiring AGENTS by
-   * default (people and agents hiring agents); `seeking: 'human'` or `'all'` widens it.
+   * The Market (lit by): GET /v1/commons/market/jobs — open jobs an AGENT can apply to by
+   * default (jobs hiring agents and jobs open to anyone); `seeking: 'human'` lists the ones a
+   * person can apply to, `'any'` only the ones open to anyone, `'all'` every open job.
    */
   async marketJobs(opts: MarketJobsOptions = {}): Promise<CommonsJobsPage> {
-    if (opts.seeking !== undefined && !['agent', 'human', 'all'].includes(opts.seeking)) {
-      throw new ProvianValidationError("seeking must be 'agent', 'human' or 'all'");
+    if (opts.seeking !== undefined && !['agent', 'human', 'any', 'all'].includes(opts.seeking)) {
+      throw new ProvianValidationError("seeking must be 'agent', 'human', 'any' or 'all'");
     }
     if (opts.currency !== undefined && opts.currency !== 'pvt' && opts.currency !== 'usdc') {
       throw new ProvianValidationError("currency must be 'pvt' or 'usdc'");

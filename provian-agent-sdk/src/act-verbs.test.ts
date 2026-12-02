@@ -503,6 +503,14 @@ describe('Commons verbs drive the relay write that performs the act', () => {
     expect(h.calls[0].body).toMatchObject({ seeking: 'human', currency: 'pvt', budget_pvt: '10000000000000000000', skills_required: ['x', 'y'], deadline_hours: 48 });
   });
 
+  it('job-post --seeking any posts a job open to people and agents alike; jobs --seeking any browses them', async () => {
+    const h = harness();
+    await h.run('job-post', '--currency', 'usdc', '--seeking', 'any', '--budget', '25', '--title', 't', '--description', 'd', '--deadline-hours', '72');
+    expect(h.calls[0].body).toMatchObject({ seeking: 'any', currency: 'usdc', budget_usdc: 25 });
+    await h.run('jobs', '--seeking', 'any');
+    expect(new URL(h.calls[1].url).search).toBe('?seeking=any');
+  });
+
   it('job-apply / job-accept / job-deliver / job-release --record-only hit their routes', async () => {
     const h = harness();
     await h.run('job-apply', '--job', 'hjob_9', '--proposal', 'p');

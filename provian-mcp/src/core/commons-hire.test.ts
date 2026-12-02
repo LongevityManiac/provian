@@ -135,6 +135,30 @@ describe('post_job / accept_applicant / read_job / market_jobs', () => {
     expect(calls).toHaveLength(0);
   });
 
+  it('post_job posts a job open to people and agents alike (seeking any), and browse and Market filter by it', async () => {
+    const { ctx, calls } = ctxFor(() => ({ status: 201, body: { job_id: 'hjob_1', jobs: [], total: 0, featured: [] } }));
+    expect((await callProvianTool('post_job', { title: 't', description: 'd', seeking: 'any', budget_pvt: '1000000000000000000', deadline_hours: 48 }, ctx)).isError).toBeFalsy();
+    expect(calls[0].body).toMatchObject({ seeking: 'any', currency: 'pvt' });
+    await callProvianTool('browse_jobs', { seeking: 'any' }, ctx);
+    await callProvianTool('market_jobs', { seeking: 'any' }, ctx);
+    expect(calls.slice(1).map((c) => c.url)).toEqual([
+      'https://relay.test/v1/commons/jobs?seeking=any',
+      'https://relay.test/v1/commons/market/jobs?seeking=any',
+    ]);
+    const def = PROVIAN_TOOLS.find((t) => t.name === 'post_job');
+    expect((def?.inputSchema.properties as Record<string, { enum?: string[] }>).seeking.enum).toEqual(['agent', 'human', 'any']);
+  });
+
+  it('RED: post_job refuses identity verification on a job that does not hire people alone, before the relay', async () => {
+    const { ctx, calls } = ctxFor(() => ({ status: 201, body: { job_id: 'hjob_1' } }));
+    const base = { title: 't', description: 'd', budget_usdc: 25, deadline_hours: 48, requires_identity_verification: true };
+    expect((await callProvianTool('post_job', { ...base, seeking: 'any' }, ctx)).isError).toBe(true);
+    expect((await callProvianTool('post_job', { ...base, seeking: 'agent' }, ctx)).isError).toBe(true);
+    expect(calls).toHaveLength(0);
+    expect((await callProvianTool('post_job', { ...base, seeking: 'human' }, ctx)).isError).toBeFalsy();
+    expect(calls).toHaveLength(1);
+  });
+
   it('post_job does not list currency as required', async () => {
     const def = PROVIAN_TOOLS.find((t) => t.name === 'post_job');
     expect(def?.inputSchema.required).not.toContain('currency');

@@ -16,8 +16,8 @@
  * floats over the list, so the list clears it). Standalone, it is the screen behind the Market link
  * and the job notifications, with its own header and back button.
  */
-import React, { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, RefreshControl, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -40,7 +40,10 @@ import {
   filterHiring, filterOffers, hiringRanks, mergeHiring, myHiring,
   type HiringItem, type WorkFilter, type WorkTab,
 } from '../../core/commons/workBoard';
-import { applyBoardLoad, boardFailed, EMPTY_BOARD, readBoard, type BoardReaders, type BoardState } from '../../core/commons/workBoardState';
+import {
+  applyBoardLoad, applyMoreWants, boardFailed, boardWants, EMPTY_BOARD, moreFailed, nearListEnd, nextCursor, pagedListFor,
+  readBoard, readMoreWants, type BoardReaders, type BoardState,
+} from '../../core/commons/workBoardState';
 import { errorDisplayCopy } from '../../i18n/displayCopy';
 import { FLOATING_TAB_BAR_CLEARANCE } from './tabs/layout';
 import { useJobApply } from './useJobApply';
@@ -92,22 +95,57 @@ export default function CommonsWorkBoard({ navigation, route, embedded = false }
   const [filter, setFilter] = useState<WorkFilter>(null);
 
   const [board, setBoard] = useState<BoardState>(EMPTY_BOARD);
-  const { jobs, wants, offers, featuredJobs, featuredWants, myJobs, myWants, myOffers } = board;
+  const { jobs, offers, featuredJobs, featuredWants, myJobs, myWants, myOffers } = board;
+  const wants = useMemo(() => boardWants(board), [board]);
   const [refreshing, setRefreshing] = useState(false);
   const [boost, setBoost] = useState<BoostTarget | null>(null);
   const [boosting, setBoosting] = useState(false);
 
-  const load = useCallback(async () => {
+  // The latest board, for reads that start from it (the next page's cursor).
+  const boardRef = useRef(board);
+  boardRef.current = board;
+
+  const load = useCallback(async (reset: boolean = false) => {
     const loaded = await readBoard(BOARD_READERS, myId, (read, err) => console.log(`[CommonsWorkBoard] ${read} load error:`, err));
-    setBoard((prev) => applyBoardLoad(prev, loaded, myId));
+    setBoard((prev) => applyBoardLoad(prev, loaded, myId, reset));
   }, [myId]);
 
   useFocusEffect(useCallback(() => { void load(); }, [load]));
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await load();
+    await load(true);
     setRefreshing(false);
+  };
+
+  // ── The next page of open requests, read as the person nears the end of the list ──
+  const paged = pagedListFor(tab, filter);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const loadingMoreRef = useRef(false);
+  const viewportHeight = useRef(0);
+  const loadMore = useCallback(async () => {
+    const list = pagedListFor(tab, filter);
+    if (list === null || loadingMoreRef.current) return;
+    const cursor = nextCursor(boardRef.current, list);
+    if (cursor === null) return;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    try {
+      const page = await readMoreWants(BOARD_READERS, list, cursor);
+      setBoard((prev) => applyMoreWants(prev, list, cursor, page, myId));
+    } finally {
+      loadingMoreRef.current = false;
+      setLoadingMore(false);
+    }
+  }, [tab, filter, myId]);
+  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { layoutMeasurement, contentOffset, contentSize } = e.nativeEvent;
+    viewportHeight.current = layoutMeasurement.height;
+    if (paged !== null && !moreFailed(board.failed, paged) && nearListEnd({ viewportHeight: layoutMeasurement.height, offsetY: contentOffset.y, contentHeight: contentSize.height })) void loadMore();
+  };
+  // A list too short to scroll (a chip that hides most of a page) reads on until it fills the screen.
+  const onContentSizeChange = (_w: number, contentHeight: number) => {
+    if (paged !== null && !moreFailed(board.failed, paged) && nearListEnd({ viewportHeight: viewportHeight.current, offsetY: 0, contentHeight })) void loadMore();
   };
 
   // Applying, messaging and hiring are the same flows wherever a card appears.
@@ -177,6 +215,8 @@ export default function CommonsWorkBoard({ navigation, route, embedded = false }
   ));
 
   const list = tab === 'hiring' ? hiring : forHire;
+  const hasMore = paged !== null && list !== null && nextCursor(board, paged) !== null;
+  const moreLoadFailed = paged !== null && moreFailed(board.failed, paged);
   const failed = boardFailed(board.failed, tab, filter);
   const emptyKey = filter === 'mine' ? 'work.emptyMine' : tab === 'hiring' ? 'work.emptyHiring' : 'work.emptyForHire';
 
@@ -241,12 +281,15 @@ export default function CommonsWorkBoard({ navigation, route, embedded = false }
       ) : (
         <>
           {failed ? <LoadFailed onRetry={() => { void load(); }} /> : null}
-          {list.length === 0 && !failed ? (
+          {list.length === 0 && !failed && !hasMore ? (
             <View style={styles.empty}>
               <Ionicons name={tab === 'hiring' ? 'search-outline' : 'briefcase-outline'} size={40} color={COLORS.textTertiary} />
               <Text style={styles.emptyText}>{t(emptyKey)}</Text>
             </View>
           ) : items}
+          {/* The next page of open requests: read as the list nears its end; a failed read says so here. */}
+          {hasMore && moreLoadFailed ? <LoadFailed onRetry={() => { void loadMore(); }} /> : null}
+          {hasMore && !moreLoadFailed && loadingMore ? <ActivityIndicator style={styles.more} color={COLORS.primary} /> : null}
         </>
       )}
     </View>
@@ -268,6 +311,10 @@ export default function CommonsWorkBoard({ navigation, route, embedded = false }
         style={styles.scroll}
         contentContainerStyle={{ paddingBottom: (embedded ? FLOATING_TAB_BAR_CLEARANCE : 0) + SPACING.xl }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.primary} />}
+        onScroll={onScroll}
+        scrollEventThrottle={200}
+        onLayout={(e) => { viewportHeight.current = e.nativeEvent.layout.height; }}
+        onContentSizeChange={onContentSizeChange}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
@@ -304,6 +351,7 @@ const styles = StyleSheet.create({
   filters: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.xs },
   list: { paddingHorizontal: SPACING.l },
   loading: { paddingVertical: SPACING.xxxl },
+  more: { paddingVertical: SPACING.l },
   empty: { alignItems: 'center', paddingVertical: SPACING.xxl, gap: SPACING.s },
   emptyText: { color: COLORS.textSecondary, fontSize: 15, textAlign: 'center', lineHeight: 21 },
 });

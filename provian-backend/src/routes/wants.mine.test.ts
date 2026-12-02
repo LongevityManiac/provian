@@ -22,6 +22,8 @@ jest.mock('../core/commons/wants', () => ({
   ...jest.requireActual('../core/commons/wants'),
   listMyWants: (...args: unknown[]) => mockListMyWants(...args),
   getWant: (...args: unknown[]) => mockGetWant(...args),
+  featuredWants: async () => [{ rank: 1, item_id: 'want_boosted' }],
+  featuredWantViews: async (_deps: unknown, slots: { item_id: string }[]) => slots.map((s) => ({ want_id: s.item_id, status: 'open' })),
 }));
 
 import { createWantsRouter } from './wants';
@@ -82,5 +84,13 @@ describe('GET /v1/wants/mine', () => {
     expect(res.status).toBe(200);
     expect(mockGetWant).toHaveBeenCalledTimes(1);
     expect(mockListMyWants).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /v1/wants/featured', () => {
+  it('answers the ranked slots and the open want behind each, so a paged board shows them first', async () => {
+    const res = await request(app()).get('/v1/wants/featured');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ featured: [{ rank: 1, item_id: 'want_boosted' }], wants: [{ want_id: 'want_boosted', status: 'open' }] });
   });
 });

@@ -2,7 +2,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { FeaturedSlot, HumanJob, MarketOffer, WantView } from './CommonsService';
 import {
-  applyBoardLoad, boardFailed, EMPTY_BOARD, readBoard,
+  applyBoardLoad, applyMoreWants, boardFailed, boardWants, EMPTY_BOARD, moreFailed, nearListEnd, nextCursor, NO_FAILURES,
+  pagedListFor, readBoard, readMoreWants,
   type BoardFailures, type BoardLoad, type BoardReaders, type BoardState,
 } from './workBoardState';
 
@@ -14,14 +15,14 @@ const slot = (id: string): FeaturedSlot => ({ target_id: id } as unknown as Feat
 const ME = 'wallet_me';
 const OK: BoardLoad = {
   jobs: { jobs: [job('j1')], featured: [slot('j1')] },
-  wants: [want('w1')],
-  featuredWants: [slot('w1')],
+  wants: { wants: [want('w1')], next: null },
+  featuredWants: { featured: [slot('w1')], wants: [] },
   myJobs: { posted: [job('mine')], assigned: [] },
-  myWants: [want('my-want')],
+  myWants: { wants: [want('my-want')], next: null },
   offers: [offer('o1')],
   myOffers: [offer('my-offer')],
 };
-const NONE_FAILED: BoardFailures = { jobs: false, wants: false, myJobs: false, myWants: false, offers: false, myOffers: false };
+const NONE_FAILED: BoardFailures = NO_FAILURES;
 
 function readers(over: Partial<BoardReaders> = {}): BoardReaders {
   return {
@@ -68,22 +69,24 @@ describe('readBoard — each read settles on its own', () => {
     }
   });
 
-  it('RED: a want page that fails part-way fails the want read: a short list is never returned', async () => {
-    let page = 0;
-    const wantPage = async () => {
-      page += 1;
-      if (page === 2) throw new Error('offline');
-      return { wants: [want(`w${page}`)], next_cursor: 'more' };
-    };
-    const load = await readBoard(readers({ wantPage }), ME);
-    expect(load.wants).toBeNull();
-    expect(load.jobs).not.toBeNull();
+  it('RED: opening reads one page of open requests, and of the viewer\'s own, however many exist', async () => {
+    let served = 0;
+    const thousandPages = vi.fn(async () => { served += 1; return { wants: [want(`w${served}`)], next_cursor: `c${served}` }; });
+    const myThousand = vi.fn(async () => ({ wants: [want('my-1')], next_cursor: 'm1' }));
+    const load = await readBoard(readers({ wantPage: thousandPages, myWantPage: myThousand }), ME);
+    expect(thousandPages).toHaveBeenCalledTimes(1);
+    expect(myThousand).toHaveBeenCalledTimes(1);
+    expect(load.wants).toEqual({ wants: [want('w1')], next: 'c1' });
+    expect(load.myWants).toEqual({ wants: [want('my-1')], next: 'm1' });
   });
 
-  it('a failed featured-order read leaves the wants themselves', async () => {
+  it('a failed featured-order read leaves the wants themselves; a current relay\'s featured wants come along', async () => {
     const load = await readBoard(readers({ featuredWants: offline }), ME);
     expect(load.featuredWants).toBeNull();
-    expect(load.wants).toEqual([want('w1')]);
+    expect(load.wants).toEqual({ wants: [want('w1')], next: null });
+    const closed = { want_id: 'old-closed', status: 'cancelled' } as WantView;
+    const withViews = await readBoard(readers({ featuredWants: async () => ({ featured: [slot('old')], wants: [want('old'), closed] }) }), ME);
+    expect(withViews.featuredWants).toEqual({ featured: [slot('old')], wants: [want('old')] });
   });
 });
 
@@ -94,10 +97,10 @@ describe('applyBoardLoad — a failed read keeps what was shown and says it fail
     expect(loaded).toEqual({
       owner: ME,
       jobs: [job('j1')], featuredJobs: [slot('j1')],
-      wants: [want('w1')], featuredWants: [slot('w1')],
+      wants: [want('w1')], wantsNext: null, wantPages: 1, featuredWants: [slot('w1')], featuredWantViews: [],
       offers: [offer('o1')],
       myJobs: { posted: [job('mine')], assigned: [] },
-      myWants: [want('my-want')],
+      myWants: [want('my-want')], myWantsNext: null, myWantPages: 1,
       myOffers: [offer('my-offer')],
       failed: NONE_FAILED,
     } satisfies BoardState);
@@ -106,7 +109,7 @@ describe('applyBoardLoad — a failed read keeps what was shown and says it fail
   it('RED: every failed read is flagged, and its list keeps what was on screen', () => {
     const allFailed: BoardLoad = { jobs: null, wants: null, featuredWants: null, myJobs: null, myWants: null, offers: null, myOffers: null };
     const after = applyBoardLoad(loaded, allFailed, ME);
-    expect(after.failed).toEqual({ jobs: true, wants: true, myJobs: true, myWants: true, offers: true, myOffers: true });
+    expect(after.failed).toEqual({ ...NONE_FAILED, jobs: true, wants: true, myJobs: true, myWants: true, offers: true, myOffers: true });
     expect({ ...after, failed: NONE_FAILED }).toEqual(loaded);
   });
 
@@ -132,7 +135,7 @@ describe('applyBoardLoad — a failed read keeps what was shown and says it fail
   });
 
   it('a read that answers with nothing is an empty list, not a failure', () => {
-    const after = applyBoardLoad(loaded, { ...OK, myJobs: { posted: [], assigned: [] }, myWants: [], myOffers: [], wants: [] }, ME);
+    const after = applyBoardLoad(loaded, { ...OK, myJobs: { posted: [], assigned: [] }, myWants: { wants: [], next: null }, myOffers: [], wants: { wants: [], next: null } }, ME);
     expect(after.myJobs).toEqual({ posted: [], assigned: [] });
     expect(after.myWants).toEqual([]);
     expect(after.myOffers).toEqual([]);
@@ -192,5 +195,83 @@ describe('boardFailed — a list is marked failed only by a read that feeds it',
     for (const tab of ['hiring', 'forHire'] as const) {
       for (const filter of [null, 'people', 'agents', 'mine'] as const) expect(boardFailed(NONE_FAILED, tab, filter)).toBe(false);
     }
+  });
+});
+
+describe('open requests a page at a time', () => {
+  const page = (ids: string[], next: string | null) => ({ wants: ids.map(want), next });
+  const opened = applyBoardLoad(EMPTY_BOARD, { ...OK, wants: page(['w1', 'w2'], 'c1'), myWants: page(['m1'], 'mc1') }, ME);
+  const ids = (list: readonly WantView[] | null) => (list ?? []).map((w) => w.want_id);
+
+  it('scrolling on reads the next page and adds it below; the list ends where the relay says', () => {
+    const two = applyMoreWants(opened, 'wants', 'c1', page(['w3', 'w2'], 'c2'), ME);
+    expect(ids(two.wants)).toEqual(['w1', 'w2', 'w3']);
+    expect(nextCursor(two, 'wants')).toBe('c2');
+    const end = applyMoreWants(two, 'wants', 'c2', page(['w4'], null), ME);
+    expect(ids(end.wants)).toEqual(['w1', 'w2', 'w3', 'w4']);
+    expect(nextCursor(end, 'wants')).toBeNull();
+    expect(end.wantPages).toBe(3);
+    const mine = applyMoreWants(opened, 'myWants', 'mc1', page(['m2'], null), ME);
+    expect(ids(mine.myWants)).toEqual(['m1', 'm2']);
+    expect(ids(mine.wants)).toEqual(['w1', 'w2']);
+  });
+
+  it('RED: a long list never reads as failed; only a page that did not load says so, with its cursor kept for a retry', () => {
+    let state = opened;
+    for (let i = 1; i <= 40; i += 1) state = applyMoreWants(state, 'wants', `c${i}`, page([`p${i}`], `c${i + 1}`), ME);
+    expect(state.wants).toHaveLength(42);
+    expect(boardFailed(state.failed, 'hiring', null)).toBe(false);
+    expect(moreFailed(state.failed, 'wants')).toBe(false);
+    const failedMore = applyMoreWants(state, 'wants', 'c41', null, ME);
+    expect(moreFailed(failedMore.failed, 'wants')).toBe(true);
+    expect(boardFailed(failedMore.failed, 'hiring', null)).toBe(false);
+    expect(failedMore.wants).toBe(state.wants);
+    expect(nextCursor(failedMore, 'wants')).toBe('c41');
+    const retried = applyMoreWants(failedMore, 'wants', 'c41', page(['p41'], null), ME);
+    expect(moreFailed(retried.failed, 'wants')).toBe(false);
+    expect(retried.wants).toHaveLength(43);
+  });
+
+  it('RED: a page that no longer follows on is dropped (a load started over, or the wallet changed)', () => {
+    expect(applyMoreWants(opened, 'wants', 'stale', page(['x'], 'c9'), ME)).toBe(opened);
+    expect(applyMoreWants(opened, 'myWants', 'mc1', page(['x'], null), 'wallet_other')).toBe(opened);
+  });
+
+  it('coming back keeps what was scrolled to and goes on from there; a pull to refresh starts over', () => {
+    const scrolled = applyMoreWants(opened, 'wants', 'c1', page(['w3'], 'c2'), ME);
+    const back = applyBoardLoad(scrolled, { ...OK, wants: page(['w0', 'w1', 'w2'], 'c1'), myWants: page(['m1'], 'mc1') }, ME);
+    expect(ids(back.wants)).toEqual(['w0', 'w1', 'w2', 'w3']);
+    expect(nextCursor(back, 'wants')).toBe('c2');
+    const refreshed = applyBoardLoad(scrolled, { ...OK, wants: page(['w0', 'w1', 'w2'], 'c1'), myWants: page(['m1'], 'mc1') }, ME, true);
+    expect(ids(refreshed.wants)).toEqual(['w0', 'w1', 'w2']);
+    expect(nextCursor(refreshed, 'wants')).toBe('c1');
+    expect(refreshed.wantPages).toBe(1);
+  });
+
+  it('a boosted request shows wherever its page is, once', () => {
+    const withBoost = applyBoardLoad(EMPTY_BOARD, { ...OK, wants: page(['w1', 'w2'], 'c1'), featuredWants: { featured: [slot('old')], wants: [want('old'), want('w2')] } }, ME);
+    expect(ids(boardWants(withBoost))).toEqual(['old', 'w2', 'w1']);
+    expect(boardWants(EMPTY_BOARD)).toBeNull();
+  });
+
+  it('readMoreWants reads one page from the cursor; a failed read is null', async () => {
+    const wantPage = vi.fn(async (q: Record<string, string>) => ({ wants: [want(`after-${q.cursor}`)], next_cursor: null }));
+    expect(await readMoreWants(readers({ wantPage }), 'wants', 'c1')).toEqual({ wants: [want('after-c1')], next: null });
+    expect(wantPage).toHaveBeenCalledTimes(1);
+    expect(await readMoreWants(readers({ myWantPage: offline }), 'myWants', 'mc1')).toBeNull();
+  });
+
+  it('Hiring is paged (the public list, or Mine\'s own); For hire is not', () => {
+    expect(pagedListFor('hiring', null)).toBe('wants');
+    expect(pagedListFor('hiring', 'people')).toBe('wants');
+    expect(pagedListFor('hiring', 'mine')).toBe('myWants');
+    expect(pagedListFor('forHire', null)).toBeNull();
+  });
+
+  it('the next page is read near the end of the list, not before; an unmeasured view reads nothing', () => {
+    expect(nearListEnd({ viewportHeight: 800, offsetY: 0, contentHeight: 5000 })).toBe(false);
+    expect(nearListEnd({ viewportHeight: 800, offsetY: 3700, contentHeight: 5000 })).toBe(true);
+    expect(nearListEnd({ viewportHeight: 800, offsetY: 0, contentHeight: 900 })).toBe(true);
+    expect(nearListEnd({ viewportHeight: 0, offsetY: 0, contentHeight: 900 })).toBe(false);
   });
 });

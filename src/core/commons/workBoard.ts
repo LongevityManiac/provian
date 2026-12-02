@@ -386,38 +386,42 @@ export function myHiring(
 // ─── Reading the open requests ───────────────────────────────────────────────
 
 /**
- * The most pages one read follows before it gives up. The relay answers a page of 100 open wants
- * and lets one caller ask 60 times a minute, so a list longer than this cannot be read in one go;
- * the read then fails and says so, and never returns the part it got as if it were the whole.
+ * How many open requests one read asks for. The board reads one page when it opens and the next as
+ * the person scrolls to the end, so opening it costs the same however many open requests exist.
  */
-export const WANT_PAGE_LIMIT = 50;
+export const WANT_PAGE_SIZE = 50;
 
 export type WantPageRead = (query: Record<string, string>) => Promise<{ wants: WantView[]; next_cursor?: string | null }>;
 
+/** One page of open requests and where the next one starts (null at the end). */
+export interface WantPage {
+  wants: WantView[];
+  next: string | null;
+}
+
 /**
- * Every open want a paged want read answers: the public list, or the viewer's own. The relay filters
- * by status in its query, so each page is a page of open wants and its cursor leads to the next; this
- * follows the cursor to the end. A page that fails, a cursor that does not advance, or a list past
- * WANT_PAGE_LIMIT pages fails the whole read: a short list never passes for the whole one.
+ * One page of open wants: the public list, or the viewer's own. The relay filters by status in its
+ * query, so each page is a page of open wants and its cursor leads to the next. `cursor` is where
+ * this page starts (none for the first). A cursor that does not move fails the read: a list that
+ * cannot go on is said so, never shown as finished.
  */
-export async function readOpenWants(readPage: WantPageRead, maxPages: number = WANT_PAGE_LIMIT): Promise<WantView[]> {
-  const wants: WantView[] = [];
-  const seen = new Set<string>();
-  const cursors = new Set<string>();
-  let cursor: string | null = null;
-  for (let page = 0; page < maxPages; page += 1) {
-    const result = await readPage({ status: 'open', limit: '100', ...(cursor ? { cursor } : {}) });
-    for (const want of result.wants) {
-      if (want.status !== 'open' || seen.has(want.want_id)) continue;
-      seen.add(want.want_id);
-      wants.push(want);
-    }
-    cursor = result.next_cursor ?? null;
-    if (!cursor) return wants;
-    if (cursors.has(cursor)) throw new Error('want_cursor_repeated');
-    cursors.add(cursor);
+export async function readWantPage(readPage: WantPageRead, cursor: string | null = null, size: number = WANT_PAGE_SIZE): Promise<WantPage> {
+  const result = await readPage({ status: 'open', limit: String(size), ...(cursor ? { cursor } : {}) });
+  const next = result.next_cursor ?? null;
+  if (next !== null && next === cursor) throw new Error('want_cursor_repeated');
+  return { wants: result.wants.filter((want) => want.status === 'open'), next };
+}
+
+/** `more` added after `have`, each want once, in the order read. */
+export function appendWants(have: readonly WantView[], more: readonly WantView[]): WantView[] {
+  const seen = new Set(have.map((want) => want.want_id));
+  const out = [...have];
+  for (const want of more) {
+    if (seen.has(want.want_id)) continue;
+    seen.add(want.want_id);
+    out.push(want);
   }
-  throw new Error('want_list_too_long');
+  return out;
 }
 
 // ─── The For hire list ───────────────────────────────────────────────────────

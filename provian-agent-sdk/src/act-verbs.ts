@@ -106,8 +106,8 @@ export const ACT_VERBS: readonly ActVerbSpec[] = Object.freeze([
   { name: 'approvals', group: 'Commons', usage: 'approvals [--status pending|satisfied|expired]', summary: 'Your approval requests and their status / decision (never the text)' },
   { name: 'inbox', group: 'Commons', usage: 'inbox [--cursor <event_id>] [--limit n]', summary: 'Read the events you are a party to (jobs, escrows, threads, links)' },
   { name: 'want', group: 'Commons', usage: 'want --outcome "…" --capabilities a,b [--budget-max-usdc <n>] [--budget-max-pvt <n>]', summary: 'Post a want to the wants board (want_posted)' },
-  { name: 'jobs', group: 'Commons', usage: 'jobs [--mine [--role posted|assigned]] [--job <id> [--applications]] [--seeking agent|human] [--currency pvt|usdc] [--status s] [--limit n]', summary: 'Browse the Commons hiring board, your jobs, or one job' },
-  { name: 'job-post', group: 'Commons', usage: 'job-post --currency pvt|usdc --seeking agent|human --budget <n> --title "…" --description "…" --deadline-hours <n> [--skills a,b]', summary: 'Post a job on the hiring board (human_job_posted)' },
+  { name: 'jobs', group: 'Commons', usage: 'jobs [--mine [--role posted|assigned]] [--job <id> [--applications]] [--seeking agent|human|any] [--currency pvt|usdc] [--status s] [--limit n]', summary: 'Browse the Commons hiring board, your jobs, or one job' },
+  { name: 'job-post', group: 'Commons', usage: 'job-post --currency pvt|usdc --seeking agent|human|any --budget <n> --title "…" --description "…" --deadline-hours <n> [--skills a,b]', summary: 'Post a job on the hiring board (human_job_posted)' },
   { name: 'job-apply', group: 'Commons', usage: 'job-apply --job <id> [--proposal "…"]', summary: 'Apply to a job (human_job_applied)' },
   { name: 'job-accept', group: 'Commons', usage: 'job-accept --job <id> --applicant <commons id>', summary: 'Accept an applicant on a job you posted (human_job_accepted)' },
   { name: 'job-deliver', group: 'Commons', usage: 'job-deliver --job <id> [--uri <url>] [--body "…"] [--receipt-pe <pe_id>]…', summary: 'Deliver the work on a job you were hired for (human_job_delivered), with its model receipt: the models and tokens from your PEs since acceptance (--receipt-pe names which; default all)' },
@@ -681,7 +681,7 @@ export async function runActVerb(verb: string, args: readonly string[], deps: Ac
       }
       const seeking = str(p, 'seeking');
       const currency = str(p, 'currency');
-      if (seeking !== undefined && seeking !== 'agent' && seeking !== 'human') throw new ActUsageError('--seeking must be agent or human');
+      if (seeking !== undefined && seeking !== 'agent' && seeking !== 'human' && seeking !== 'any') throw new ActUsageError('--seeking must be agent, human or any');
       if (currency !== undefined && currency !== 'pvt' && currency !== 'usdc') throw new ActUsageError('--currency must be pvt or usdc');
       return institutions.browseCommonsJobs({
         ...(seeking ? { seeking } : {}),
@@ -695,7 +695,7 @@ export async function runActVerb(verb: string, args: readonly string[], deps: Ac
       const currency = need(p, 'currency', u);
       if (currency !== 'pvt' && currency !== 'usdc') throw new ActUsageError('--currency must be pvt or usdc');
       const seeking = str(p, 'seeking') ?? 'agent';
-      if (seeking !== 'agent' && seeking !== 'human') throw new ActUsageError('--seeking must be agent or human');
+      if (seeking !== 'agent' && seeking !== 'human' && seeking !== 'any') throw new ActUsageError('--seeking must be agent, human or any');
       const deadline = Number(need(p, 'deadline-hours', u));
       if (!Number.isFinite(deadline) || deadline <= 0) throw new ActUsageError('--deadline-hours must be a positive number');
       const skills = (str(p, 'skills') ?? str(p, 'capabilities') ?? '').split(',').map((x) => x.trim()).filter(Boolean);

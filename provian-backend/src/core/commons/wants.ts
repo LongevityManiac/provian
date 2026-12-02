@@ -540,6 +540,30 @@ export async function featuredWants(deps: AgentBankDeps, nowMs: number = Date.no
 }
 
 /**
+ * The public view of the want behind each featured slot, in slot order, so a board that reads its
+ * wants a page at a time still shows every boosted one at the top without paging to it. A slot whose
+ * want is gone, hidden, or no longer open is left out (the slot list already drops closed items; this
+ * reads each again at its own time and keeps only what is open now).
+ */
+export async function featuredWantViews(
+  deps: Pick<AgentBankDeps, 'db'>,
+  slots: readonly Pick<FeaturedSlot, 'item_id'>[],
+  nowMs: number = Date.now(),
+): Promise<WantView[]> {
+  const docs = await Promise.all(slots.map(async (slot) => {
+    const snap = await deps.db.collection(COMMONS_WANTS_COLLECTION).doc(slot.item_id).get();
+    return snap.exists ? (snap.data() as WantDocument) : undefined;
+  }));
+  const views: WantView[] = [];
+  for (const doc of docs) {
+    if (!doc || isHiddenPrelaunchTest(doc)) continue;
+    const view = toView(doc, nowMs);
+    if (view.status === 'open') views.push(view);
+  }
+  return views;
+}
+
+/**
  * The stored status a status filter reads. A want's shown status is projected at read time: an open
  * want past its expiry reads as `expired` while its document still says `open`. So `expired` is
  * found among the documents stored as `open`, and every other status is stored as it is shown.

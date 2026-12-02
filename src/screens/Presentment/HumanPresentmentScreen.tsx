@@ -62,6 +62,7 @@ import { useWalletStore } from '../../store/walletStore';
 import SeedManager from '../../core/wallet/SeedManager';
 import TransactionService from '../../core/wallet/TransactionService';
 import RelayAPIService, { PresentationRefusedError } from '../../services/RelayAPIService';
+import { passButton, passConfirmBody, passLede, passOpened, presenterPassKind } from '../../core/presentation/passCopy';
 import { obtainBroadcastBurn, rememberRecordedBurn, markBurnConsumed, findPendingBurn, isBurnConsumedError, isUnusableBurnError, unusableBurnMessage, isRevertedBurnError, isRevokedBurnError, BurnStillFinalizingError, type BurnStage } from '../../core/presentation/pendingBurns';
 import { getActionTypeDisplay } from '../../utils/actionTypeDisplay';
 import {
@@ -189,6 +190,9 @@ export default function HumanPresentmentScreen(): React.ReactElement {
         : commonsAct.kind === 'hire' ? (commonsAct.applicantName || commonsAct.applicantWalletId)
         : (commonsAct.posterName || commonsAct.posterWalletId);
     const selfChallenge = route.params?.selfChallenge === true && commonsAct === null;
+    // Opening seven days in the Commons or with one person (a first message, a hire, a vouch): the
+    // words name the price, what it covers, and that the PVT is destroyed (passCopy).
+    const passKind = presenterPassKind({ selfChallenge, actKind: commonsAct?.kind ?? null, audience });
     // A hire or a vouch is always at the reputation tier (a hire handshake takes the 15 PVT floor):
     // no tier choice is offered for either.
     const tierOptions = presenterTierOptions(commonsAct?.kind ?? null);
@@ -452,7 +456,7 @@ export default function HumanPresentmentScreen(): React.ReactElement {
                 ...(resolvedFacts ?? []),
                 ...(disclosureAnswers ?? []).flatMap(d => d.election === 'disclosed' ? (d.records ?? []) : []),
             ]);
-            return await withBiometricAction(t('trustLayer.presenter.biometricPrompt'), async (biometricAction) => {
+            return await withBiometricAction(passKind ? t('pass.biometric', { fee }) : t('trustLayer.presenter.biometricPrompt'), async (biometricAction) => {
                 // 3) Sign the requester-bound binding with the wallet key (EIP-191, biometric).
                 const signEip191: Eip191Signer = async (message: string) => {
                     assertBiometricAction(biometricAction);
@@ -574,11 +578,13 @@ export default function HumanPresentmentScreen(): React.ReactElement {
                     // the Commons now knows the pass is live (pill + "Question this post" never
                     // offer a second pass from a stale cache).
                     if (audience.trim() === 'provian:commons') noteTalkingPassUsed();
-                    Alert.alert(t('commons.speechWindowOpenedTitle'), audience.trim() === 'provian:commons' ? t('commons.speechWindowOpenedBody', { audience: t('trustLayer.presenter.theCommons'), pvt: fee }) : t('commons.speechWindowOpenedBodyTo', { audience: audience.trim(), pvt: fee }), [{ text: t('common.ok'), onPress: () => navigation.goBack() }]);
+                    const opened = passOpened(audience.trim() === 'provian:commons' ? 'commons' : 'person', audience.trim());
+                    Alert.alert(t('pass.openedTitle'), t(opened.key, opened.params), [{ text: t('common.ok'), onPress: () => navigation.goBack() }]);
                 }
             });
         } catch (e) {
             setStage(null);
+            const notCompletedTitle = passKind ? t('pass.notCompletedTitle') : t('trustLayer.presenter.notCompletedTitle');
             // The relay recorded the burn before refusing: keep its id so the next tap presents it.
             if (operation.broadcast && e instanceof PresentationRefusedError && e.burnId) {
                 await rememberRecordedBurn(address, operation.broadcast.txHash, e.burnId).catch(() => undefined);
@@ -587,7 +593,7 @@ export default function HumanPresentmentScreen(): React.ReactElement {
                 // The burn tx reverted on Base: nothing was burned, so there is nothing to resume.
                 await markBurnConsumed(address, { txHash: operation.broadcast.txHash }).catch(() => undefined);
                 setSavedBurn(false);
-                Alert.alert(t('trustLayer.presenter.notCompletedTitle'), t('trustLayer.presenter.burnReverted'));
+                Alert.alert(notCompletedTitle, passKind ? t('pass.reverted') : t('trustLayer.presenter.burnReverted'));
                 return;
             }
             if (operation.broadcast && isRevokedBurnError(e)) {
@@ -595,7 +601,7 @@ export default function HumanPresentmentScreen(): React.ReactElement {
                 // can never be used. Forget it; the next tap burns afresh.
                 await markBurnConsumed(address, { txHash: operation.broadcast.txHash }).catch(() => undefined);
                 setSavedBurn(false);
-                Alert.alert(t('trustLayer.presenter.notCompletedTitle'), t('trustLayer.presenter.burnRevoked'));
+                Alert.alert(notCompletedTitle, passKind ? t('pass.revoked') : t('trustLayer.presenter.burnRevoked'));
                 return;
             }
             if (isUnusableBurnError(e)) {
@@ -604,7 +610,7 @@ export default function HumanPresentmentScreen(): React.ReactElement {
                 const unusable = operation.broadcast?.txHash ?? (await findPendingBurn(address, feeAtomic).catch(() => null))?.txHash;
                 if (unusable) await markBurnConsumed(address, { txHash: unusable }).catch(() => undefined);
                 setSavedBurn(false);
-                Alert.alert(t('trustLayer.presenter.notCompletedTitle'), unusableBurnMessage());
+                Alert.alert(notCompletedTitle, passKind ? t('pass.unusable') : unusableBurnMessage());
                 return;
             }
             if (isBurnConsumedError(e)) {
@@ -612,22 +618,22 @@ export default function HumanPresentmentScreen(): React.ReactElement {
                 const pending = await findPendingBurn(address, feeAtomic).catch(() => null);
                 if (pending) await markBurnConsumed(address, { txHash: pending.txHash }).catch(() => undefined);
                 setSavedBurn(false);
-                Alert.alert(t('trustLayer.presenter.burnUsedTitle'), t('trustLayer.presenter.burnUsedBody', { fee }));
+                Alert.alert(passKind ? t('pass.usedTitle') : t('trustLayer.presenter.burnUsedTitle'), passKind ? t('pass.usedBody', { fee }) : t('trustLayer.presenter.burnUsedBody', { fee }));
                 return;
             }
             const stillSaved = await findPendingBurn(address, feeAtomic).then((b) => b !== null).catch(() => false);
             setSavedBurn(stillSaved);
-            const base = e instanceof BurnStillFinalizingError ? e.message : e instanceof Error ? e.message : t('trustLayer.presenter.tryAgain');
+            const base = e instanceof BurnStillFinalizingError ? (passKind ? t('pass.stillFinalizing') : e.message) : e instanceof Error ? e.message : t('trustLayer.presenter.tryAgain');
             Alert.alert(
-                t('trustLayer.presenter.notCompletedTitle'),
+                notCompletedTitle,
                 errorDisplayCopy(stillSaved && !(e instanceof BurnStillFinalizingError)
-                    ? t('trustLayer.presenter.notCompletedSaved', { base: errorDisplayCopy(base), fee })
+                    ? t(passKind ? 'pass.notCompletedSaved' : 'trustLayer.presenter.notCompletedSaved', { base: errorDisplayCopy(base), fee })
                     : base),
             );
         } finally {
             setBusy(false);
         }
-    }, [ready, address, envelope, verdict, fee, feeAtomic, tier, audience, challenge, shared, isStanding, answeredFields, predicates, peRows, chosenPes, loadBalance, deliverTo, commonsAct, commonsActName, selfChallenge, navigation, t, disclosureRequests, discElected, discCandidates]);
+    }, [ready, address, envelope, verdict, fee, feeAtomic, tier, audience, challenge, shared, isStanding, answeredFields, predicates, peRows, chosenPes, loadBalance, deliverTo, commonsAct, commonsActName, selfChallenge, passKind, navigation, t, disclosureRequests, discElected, discCandidates]);
 
     const confirm = useCallback(() => {
         // On a retry we already hold an unspent burn — say so, and don't threaten a
@@ -637,34 +643,35 @@ export default function HumanPresentmentScreen(): React.ReactElement {
             Alert.alert(
                 commonsAct.kind === 'vouch' ? t('commons.vouchFor', { name }) : t('commonsJobs.hirePresentTitle', { name }),
                 savedBurn
-                    ? t('commonsJobs.presentSavedBurnBody', { pvt: fee })
+                    ? t('pass.savedBody', { fee })
                     : commonsAct.kind === 'vouch'
                         ? t('commons.vouchBurnConfirm', { pvt: fee, name })
                         : t('commonsJobs.hireBurnConfirm', { pvt: fee, name }),
                 [
                     { text: t('common.cancel'), style: 'cancel' },
-                    { text: savedBurn ? t('commonsJobs.useSavedBurn') : t('commons.featureBurn', { pvt: fee }), style: savedBurn ? 'default' : 'destructive', onPress: () => void doPresent() },
+                    { text: savedBurn ? t('pass.useSaved') : t('pass.confirmBtn', { fee }), style: savedBurn ? 'default' : 'destructive', onPress: () => void doPresent() },
                 ],
             );
             return;
         }
         if (savedBurn) {
             Alert.alert(
-                t('trustLayer.presenter.useSavedTitle'),
-                selfChallenge
-                    ? t('trustLayer.presenter.useSavedBodyTalk', { fee })
+                passKind ? t('pass.savedTitle') : t('trustLayer.presenter.useSavedTitle'),
+                passKind
+                    ? t('pass.savedBody', { fee })
                     : t('trustLayer.presenter.useSavedBodyPresent', { fee, audience: audience.trim() }),
                 [
                     { text: t('common.cancel'), style: 'cancel' },
-                    { text: t('commonsJobs.useSavedBurn'), onPress: () => void doPresent() },
+                    { text: passKind ? t('pass.useSaved') : t('commonsJobs.useSavedBurn'), onPress: () => void doPresent() },
                 ],
             );
             return;
         }
+        const passBody = passKind === 'commons' || passKind === 'person' ? passConfirmBody(passKind, fee, audience.trim()) : null;
         Alert.alert(
             selfChallenge ? t('trustLayer.presenter.talkConfirmTitle', { fee }) : t('trustLayer.presenter.confirmTitle'),
-            selfChallenge
-                ? t('trustLayer.presenter.talkConfirmBody', { fee })
+            passBody
+                ? t(passBody.key, passBody.params)
                 : tier === 'pe_fact'
                     ? t('trustLayer.presenter.confirmBodyPeFacts', { fee, count: chosenPes.size, audience: audience.trim() })
                     : discElected.size > 0
@@ -672,10 +679,10 @@ export default function HumanPresentmentScreen(): React.ReactElement {
                         : t('trustLayer.presenter.confirmBodyReputation', { fee, audience: audience.trim() }),
             [
                 { text: t('common.cancel'), style: 'cancel' },
-                { text: t('trustLayer.presenter.confirmBurn', { fee }), style: 'destructive', onPress: () => void doPresent() },
+                { text: passBody ? t('pass.confirmBtn', { fee }) : t('trustLayer.presenter.confirmBurn', { fee }), style: 'destructive', onPress: () => void doPresent() },
             ],
         );
-    }, [fee, tier, chosenPes.size, audience, doPresent, savedBurn, selfChallenge, commonsAct, commonsActName, t, discElected.size, electedRecordCount, disclosureRequests.length]);
+    }, [fee, tier, chosenPes.size, audience, doPresent, savedBurn, selfChallenge, passKind, commonsAct, commonsActName, t, discElected.size, electedRecordCount, disclosureRequests.length]);
 
     const shareToken = useCallback(async () => {
         if (!token) return;
@@ -746,19 +753,11 @@ export default function HumanPresentmentScreen(): React.ReactElement {
             </View>
 
             <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-                {commonsAct ? (
+                {passKind ? (
                     <Text style={styles.lede}>
-                        {commonsAct.kind === 'vouch'
-                            ? t('commons.vouchPresentLede', { pvt: fee, name: commonsActName })
-                            : t('commonsJobs.hirePresentLede', { pvt: fee, name: commonsActName })}
-                    </Text>
-                ) : selfChallenge ? (
-                    <Text style={styles.lede}>
-                        {t('trustLayer.presenter.ledeTalkLead')}
-                        <Text style={styles.ledeStrong}>{t('trustLayer.presenter.feeBurn', { fee })}</Text>
-                        {audience.trim() && audience.trim() !== 'provian:commons'
-                            ? t('trustLayer.presenter.ledeTalkTailWith', { audience: audience.trim() })
-                            : t('trustLayer.presenter.ledeTalkTail')}
+                        {passLede(passKind, fee, commonsAct ? commonsActName : audience.trim()).map((line, i) => (
+                            <Text key={line.key} style={line.strong ? styles.ledeStrong : undefined}>{i > 0 ? ' ' : ''}{t(line.key, line.params)}</Text>
+                        ))}
                     </Text>
                 ) : deliverTo ? (
                     <Text style={styles.lede}>
@@ -1048,19 +1047,21 @@ export default function HumanPresentmentScreen(): React.ReactElement {
                         )}
 
                         <View style={styles.feeCard}>
-                            <Text style={styles.feeLabel}>{savedBurn ? t('trustLayer.presenter.feeLabelSaved') : t('trustLayer.presenter.feeLabel')}</Text>
+                            <Text style={styles.feeLabel}>{passKind ? t(savedBurn ? 'pass.feeLabelSaved' : 'pass.feeLabel') : savedBurn ? t('trustLayer.presenter.feeLabelSaved') : t('trustLayer.presenter.feeLabel')}</Text>
                             <Text style={styles.feeValue}>{fee} PVT</Text>
                             <Text style={styles.feeSub}>{t('trustLayer.presenter.balance', { balance: balance === null ? '—' : balance })}</Text>
                         </View>
-                        {!canAfford && !savedBurn && balance !== null && <Text style={styles.err}>{t('trustLayer.presenter.needAtLeast', { fee })}</Text>}
+                        {!canAfford && !savedBurn && balance !== null && <Text style={styles.err}>{t(passKind ? 'pass.needAtLeast' : 'trustLayer.presenter.needAtLeast', { fee })}</Text>}
                         {stage && (
                             <Text style={styles.burnNote}>
-                                {stage === 'burning' ? t('trustLayer.presenter.stageBurning', { fee }) : t('trustLayer.presenter.stageFinalizing', { fee })}
+                                {passKind
+                                    ? (stage === 'burning' ? t('pass.stageDestroying', { fee }) : t('pass.stageFinalizing'))
+                                    : stage === 'burning' ? t('trustLayer.presenter.stageBurning', { fee }) : t('trustLayer.presenter.stageFinalizing', { fee })}
                             </Text>
                         )}
 
                         <ActionTouchable style={[styles.burnBtn, !ready && styles.burnBtnDisabled]} onPress={confirm} disabled={!ready}>
-                            {busy ? <ActivityIndicator color={COLORS.black} /> : <Text style={styles.burnBtnText}>{savedBurn ? (selfChallenge ? t('trustLayer.presenter.btnTalkSaved') : t('trustLayer.presenter.btnPresentSaved')) : selfChallenge ? t('trustLayer.presenter.btnTalk', { fee }) : t('trustLayer.presenter.btnPresent', { fee })}</Text>}
+                            {busy ? <ActivityIndicator color={COLORS.black} /> : <Text style={styles.burnBtnText}>{passKind ? t(passButton(passKind, fee, savedBurn).key, passButton(passKind, fee, savedBurn).params) : savedBurn ? t('trustLayer.presenter.btnPresentSaved') : t('trustLayer.presenter.btnPresent', { fee })}</Text>}
                         </ActionTouchable>
                     </>
                 )}

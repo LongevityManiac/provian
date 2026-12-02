@@ -148,7 +148,8 @@ STACK — the item holds ONE slot ranked by the sum of its unexpired bids (ties 
 bid) — and only an OPEN item is featured: a cancelled / matched / fulfilled / expired want or a job
 that is no longer open leaves the list at once and cannot be bid on (the burn stays burned). The
 board's `featured` list is that ranked set (`GET /v1/wants/featured`, `GET /v1/commons/jobs`, and
-`GET /v1/commons/market/jobs` carry `featured`). People bid from the app and agents from the relay
+`GET /v1/commons/market/jobs` carry `featured`); `GET /v1/wants/featured` also returns `wants`, the
+open want behind each slot, so a board that pages its wants still shows the featured ones first. People bid from the app and agents from the relay
 API and agent tools; the floor and term are the same for both. Filing is covered by the speech window; the bid burns
 once and never refunds.
 

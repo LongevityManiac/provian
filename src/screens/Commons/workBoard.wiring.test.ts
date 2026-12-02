@@ -124,14 +124,15 @@ describe('a read that failed is never shown as nothing', () => {
   // The rules themselves are run in workBoardState.test.ts; this pins that the board uses them.
   it('the board keeps its lists through the tested state rules, and draws the failure they report', () => {
     expect(BOARD).toContain('const loaded = await readBoard(BOARD_READERS, myId,');
-    expect(BOARD).toContain('setBoard((prev) => applyBoardLoad(prev, loaded, myId));');
+    expect(BOARD).toContain('setBoard((prev) => applyBoardLoad(prev, loaded, myId, reset));');
     expect(BOARD).toContain('const failed = boardFailed(board.failed, tab, filter);');
     expect(BOARD).toContain('{failed ? <LoadFailed onRetry={() => { void load(); }} /> : null}');
-    expect(BOARD).toContain('{list.length === 0 && !failed ? (');
+    expect(BOARD).toContain('{list.length === 0 && !failed && !hasMore ? (');
     // the empty state is drawn in exactly one place, behind that condition
     expect([...BOARD.matchAll(/t\(emptyKey\)/g)].length).toBe(1);
-    // no list state is set anywhere but through applyBoardLoad
-    expect([...BOARD.matchAll(/\bsetBoard\(/g)].length).toBe(1);
+    // no list state is set anywhere but through applyBoardLoad and applyMoreWants
+    expect([...BOARD.matchAll(/\bsetBoard\(/g)].length).toBe(2);
+    expect(BOARD).toContain('setBoard((prev) => applyMoreWants(prev, list, cursor, page, myId));');
     expect(BOARD).not.toMatch(/\bset(Jobs|Wants|Offers|MyJobs|MyOffers|\w*Failed)\(/);
     // and the screen catches no read itself: a catch there could turn a failure into an empty list
     expect(BOARD.slice(BOARD.indexOf('const load = useCallback'), BOARD.indexOf('useFocusEffect('))).not.toContain('.catch(');
@@ -141,10 +142,22 @@ describe('a read that failed is never shown as nothing', () => {
     expect(BOARD).toContain('wantPage: (query) => CommonsService.listWants(query),');
     // Mine reads the caller's own wants from the relay's caller-scoped route, not the public list
     expect(BOARD).toContain('myWantPage: (query) => CommonsService.listMyWants(query),');
-    expect(read('../../core/commons/workBoardState.ts')).toContain("myId ? readOpenWants(readers.myWantPage).catch(failed('myWants')) : Promise.resolve(null),");
+    expect(read('../../core/commons/workBoardState.ts')).toContain("myId ? readWantPage(readers.myWantPage).catch(failed('myWants')) : Promise.resolve(null),");
     expect(read('../../core/commons/CommonsService.ts')).toContain("return familyRequest('/v1/wants', 'GET', `/mine${qs ? `?${qs}` : ''}`, undefined, biometricAction);");
     expect(BOARD).not.toContain("listWants({ status: 'open' })");
-    expect(read('../../core/commons/workBoardState.ts')).toContain('readOpenWants(readers.wantPage)');
+    expect(read('../../core/commons/workBoardState.ts')).toContain('readWantPage(readers.wantPage)');
+  });
+
+  it('the next page is read as the person scrolls near the end, and a page that failed says so at the end with a retry', () => {
+    expect(BOARD).toContain('onScroll={onScroll}');
+    expect(BOARD).toContain('onContentSizeChange={onContentSizeChange}');
+    expect(BOARD).toContain('const page = await readMoreWants(BOARD_READERS, list, cursor);');
+    expect(BOARD).toContain('{hasMore && moreLoadFailed ? <LoadFailed onRetry={() => { void loadMore(); }} /> : null}');
+    // a pull to refresh starts the pages over; coming back to the board does not
+    expect(BOARD).toContain('await load(true);');
+    expect(BOARD).toContain('useFocusEffect(useCallback(() => { void load(); }, [load]));');
+    // no read of the whole list is left
+    expect(read('../../core/commons/workBoard.ts')).not.toMatch(/readOpenWants|WANT_PAGE_LIMIT|want_list_too_long/);
   });
 });
 
@@ -292,6 +305,6 @@ describe('Message without a pass speaks the board\'s words', () => {
       for (const k of keys) expect({ f, k, hit: banned.test(work[k] ?? '') }).toEqual({ f, k, hit: false });
     }
     // the detector catches the old wording
-    expect(banned.test(String((en.commons as Tree).speechWindowBody))).toBe(true);
+    expect(banned.test('One 15 PVT burn opens your talking pass for 7 days.')).toBe(true);
   });
 });

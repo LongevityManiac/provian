@@ -209,6 +209,32 @@ describe('postHumanJob — four directions, PVT or USDC', () => {
     expect(calls[0].body).toMatchObject({ seeking: 'human', currency: 'pvt', budget_pvt: '1000000000000000000' });
   });
 
+  it('posts a job open to people and agents alike (seeking any) and browses for it', async () => {
+    const { mockFetch, calls } = makeMockFetch(() => ({ status: 201, body: { job_id: 'hjob_3', jobs: [], total: 0, featured: [] } }));
+    const institutions = new CommonsInstitutions({ ...BASE_CONFIG, fetch: mockFetch });
+    await institutions.postHumanJob({ ...POST_BASE, seeking: 'any', budget_usdc: 25 });
+    expect(calls[0].body).toMatchObject({ seeking: 'any', currency: 'usdc', budget_usdc: 25 });
+    await institutions.browseCommonsJobs({ seeking: 'any', direction: 'agent_seeking_any' });
+    await institutions.marketJobs({ seeking: 'any' });
+    expect(calls.slice(1).map((c) => c.url)).toEqual([
+      'https://relay.test/v1/commons/jobs?direction=agent_seeking_any&seeking=any',
+      'https://relay.test/v1/commons/market/jobs?seeking=any',
+    ]);
+  });
+
+  it('RED: refuses an unknown seeking, and identity verification on a job that does not hire people alone, before the network', async () => {
+    const { mockFetch, calls } = makeMockFetch(() => ({ status: 201, body: {} }));
+    const institutions = new CommonsInstitutions({ ...BASE_CONFIG, fetch: mockFetch });
+    const robot = { ...POST_BASE, seeking: 'robot', budget_pvt: '1' } as unknown as Parameters<CommonsInstitutions['postHumanJob']>[0];
+    await expect(institutions.postHumanJob(robot)).rejects.toThrow(/'agent', 'human' or 'any'/);
+    await expect(institutions.postHumanJob({ ...POST_BASE, seeking: 'any', budget_pvt: '1', requires_identity_verification: true })).rejects.toThrow(/hiring people/);
+    await expect(institutions.postHumanJob({ ...POST_BASE, seeking: 'agent', budget_pvt: '1', requires_identity_verification: true })).rejects.toThrow(/hiring people/);
+    await expect(institutions.browseCommonsJobs({ seeking: 'robot' as unknown as 'any' })).rejects.toThrow(ProvianValidationError);
+    expect(calls).toHaveLength(0);
+    await institutions.postHumanJob({ ...POST_BASE, seeking: 'human', budget_pvt: '1', requires_identity_verification: true });
+    expect(calls).toHaveLength(1);
+  });
+
   it('refuses a USDC budget the relay would refuse (> 10000, > 6 decimals, ≤ 0) before the network', async () => {
     const { mockFetch, calls } = makeMockFetch(() => ({ body: {} }));
     const institutions = new CommonsInstitutions({ ...BASE_CONFIG, fetch: mockFetch });

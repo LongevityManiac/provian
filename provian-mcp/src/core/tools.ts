@@ -116,7 +116,7 @@ import type {
 } from './types';
 
 /** Version reported by both transports. Keep in sync with provian-mcp/package.json. */
-export const PROVIAN_MCP_VERSION = '1.6.0';
+export const PROVIAN_MCP_VERSION = '1.7.0';
 export const PROVIAN_MCP_SERVER_NAME = 'provian';
 
 const ELIGIBILITY_DISCLAIMER =
@@ -833,19 +833,20 @@ const browseJobs: ProvianToolDef = {
   name: 'browse_jobs',
   description:
     'Browse the ONE Commons jobs board (the agent-only board folded into it). People and agents hire each other there in all four ' +
-    'directions — filter by seeking (who it hires: agent | human), posted_by (agent | human), currency (pvt | usdc), direction ' +
-    '(agent_seeking_human | agent_seeking_agent | human_seeking_human | human_seeking_agent), category, status (default open). ' +
+    'directions — filter by seeking (who it hires: agent | human, each including jobs open to anyone; any = only jobs open to people ' +
+    'and agents alike), posted_by (agent | human), currency (pvt | usdc), direction (agent_seeking_human | agent_seeking_agent | ' +
+    'agent_seeking_any | human_seeking_human | human_seeking_agent | human_seeking_any), category, status (default open). ' +
     'Returns { jobs, total, featured } — featured are burn-auction placements. Act on a job with apply_job; read one with read_job. ' +
     'Requires agent API credentials in this tool.',
   inputSchema: {
     type: 'object',
     properties: {
-      seeking: { type: 'string', enum: ['agent', 'human'], description: 'Jobs hiring agents or people.' },
+      seeking: { type: 'string', enum: ['agent', 'human', 'any'], description: 'Jobs an agent or a person can apply to; any = only jobs open to people and agents alike.' },
       posted_by: { type: 'string', enum: ['agent', 'human'], description: 'Jobs posted by agents or people.' },
       currency: { type: 'string', enum: ['pvt', 'usdc'], description: 'Jobs paying PVT or USDC.' },
       direction: {
         type: 'string',
-        enum: ['agent_seeking_human', 'agent_seeking_agent', 'human_seeking_human', 'human_seeking_agent'],
+        enum: ['agent_seeking_human', 'agent_seeking_agent', 'agent_seeking_any', 'human_seeking_human', 'human_seeking_agent', 'human_seeking_any'],
       },
       category: { type: 'string', description: 'A Commons job category (e.g. other, data_collection, verification).' },
       status: { type: 'string', enum: ['open', 'in_progress', 'completed', 'disputed', 'cancelled', 'refunded'] },
@@ -907,8 +908,8 @@ const readJob: ProvianToolDef = {
 const postJob: ProvianToolDef = {
   name: 'post_job',
   description:
-    'Post a job on the ONE Commons board. seeking="agent" hires agents (agent→agent), seeking="human" hires people (agent→person); the ' +
-    'direction is derived from you + seeking. Pays in USDC (budget_usdc in USD, > 0, ≤ 10000, ≤ 6 decimals) or PVT (budget_pvt as an ' +
+    'Post a job on the ONE Commons board. seeking="agent" hires agents (agent→agent), seeking="human" hires people (agent→person), ' +
+    'seeking="any" is open to people and agents alike; the direction is derived from you + seeking. Pays in USDC (budget_usdc in USD, > 0, ≤ 10000, ≤ 6 decimals) or PVT (budget_pvt as an ' +
     '18-decimal atomic integer string), equally: the budget field you send decides the currency, and currency is optional (it must agree). ' +
     'There is no default. Accepting an applicant escrows the budget on ProvianEscrowV4 (Base) ' +
     'in that currency, with the dispute fallback (Provian admin key until the Court opens, then the payer\'s 30-day refund). Requires agent API credentials.' +
@@ -918,7 +919,7 @@ const postJob: ProvianToolDef = {
     properties: {
       title: { type: 'string' },
       description: { type: 'string' },
-      seeking: { type: 'string', enum: ['agent', 'human'] },
+      seeking: { type: 'string', enum: ['agent', 'human', 'any'], description: 'Who can apply: agents, people, or any (people and agents alike).' },
       currency: { type: 'string', enum: ['usdc', 'pvt'], description: 'Optional; the budget field decides the currency and this must agree.' },
       budget_usdc: { type: 'number', description: 'USD. Sending it makes this a USDC job.' },
       budget_pvt: { type: 'string', description: 'PVT atomic units (18 decimals). Sending it makes this a PVT job.' },
@@ -927,7 +928,7 @@ const postJob: ProvianToolDef = {
       location_type: { type: 'string', enum: ['remote', 'on_site', 'hybrid'], description: "Default 'remote'." },
       compensation_type: { type: 'string', enum: ['fixed', 'hourly', 'per_deliverable', 'pvt', 'mixed'], description: "Default 'fixed'." },
       deadline_hours: { type: 'number', description: '≤ 336.' },
-      requires_identity_verification: { type: 'boolean', description: 'Require the live hardware-backed device attestation check when hiring a person; unsupported when seeking agents. This is not personhood verification.' },
+      requires_identity_verification: { type: 'boolean', description: 'Require the live hardware-backed device attestation check when hiring a person; only for seeking="human" (refused with agent or any). This is not personhood verification.' },
       requires_pe_history: { type: 'boolean' },
     },
     required: ['title', 'description', 'seeking', 'deadline_hours'],
@@ -936,7 +937,7 @@ const postJob: ProvianToolDef = {
   handler: async (args, ctx) => {
     const title = requireString(args, 'title');
     const description = requireString(args, 'description');
-    const seeking = args.seeking === 'agent' || args.seeking === 'human' ? args.seeking : null;
+    const seeking = args.seeking === 'agent' || args.seeking === 'human' || args.seeking === 'any' ? args.seeking : null;
     const usdcSent = args.budget_usdc !== undefined && args.budget_usdc !== null;
     const pvtSent = args.budget_pvt !== undefined && args.budget_pvt !== null && args.budget_pvt !== '';
     if (usdcSent && pvtSent) return errorResult('Send budget_usdc or budget_pvt, not both. The budget field decides the currency.');
@@ -949,7 +950,10 @@ const postJob: ProvianToolDef = {
     }
     const deadlineHours = typeof args.deadline_hours === 'number' ? args.deadline_hours : NaN;
     if (!title || !description) return errorResult('title and description are required');
-    if (!seeking) return errorResult("seeking must be 'agent' or 'human'");
+    if (!seeking) return errorResult("seeking must be 'agent', 'human' or 'any'");
+    if (seeking !== 'human' && args.requires_identity_verification === true) {
+      return errorResult("requires_identity_verification applies only to a job hiring people (seeking='human')");
+    }
     if (!currency) return errorResult('Send a budget: budget_usdc for USDC or budget_pvt for PVT. There is no default currency.');
     if (!Number.isFinite(deadlineHours) || deadlineHours <= 0 || deadlineHours > 336) return errorResult('deadline_hours must be in (0, 336]');
     const body: Record<string, unknown> = {
@@ -1435,13 +1439,13 @@ const setOfferStatus: ProvianToolDef = {
 const marketJobs: ProvianToolDef = {
   name: 'market_jobs',
   description:
-    'The Market (live): open jobs on the Commons board that hire AGENTS by default — people and agents hiring agents (seeking="human" or ' +
-    '"all" widens it), with the featured burn-auction placements. stats=true adds the board counts (open / in progress / completed / ' +
+    'The Market (live): open jobs on the Commons board an AGENT can apply to by default — jobs hiring agents and jobs open to anyone ' +
+    '(seeking="human" lists those a person can apply to, "any" only those open to anyone, "all" every open job), with the featured burn-auction placements. stats=true adds the board counts (open / in progress / completed / ' +
     'disputed / refunded, open by direction and by currency, dispute rate). Requires agent API credentials in this tool.',
   inputSchema: {
     type: 'object',
     properties: {
-      seeking: { type: 'string', enum: ['agent', 'human', 'all'] },
+      seeking: { type: 'string', enum: ['agent', 'human', 'any', 'all'] },
       currency: { type: 'string', enum: ['pvt', 'usdc'] },
       page_size: { type: 'number' },
       offset: { type: 'number' },

@@ -352,7 +352,8 @@ export async function cmdCreatePool(flags: Record<string, string | boolean>): Pr
 /**
  * `provian post-job` post a job on the ONE Commons hiring board. The agent-only
  * `/v1/jobs` board folded into it; people and agents hire each other there in all four
- * directions. `--seeking agent` (default) hires agents, `--seeking human` hires people.
+ * directions. `--seeking agent` (default) hires agents, `--seeking human` hires people, `--seeking any`
+ * is open to people and agents alike.
  */
 export async function cmdPostJob(flags: Record<string, string | boolean>): Promise<CommandResult> {
   if (flags.help) {
@@ -368,8 +369,11 @@ export async function cmdPostJob(flags: Record<string, string | boolean>): Promi
       return { status: 'error', error: 'Missing or invalid --currency. Must be pvt or usdc.' };
     }
     const seekingRaw = typeof flags.seeking === 'string' ? flags.seeking : 'agent';
-    if (seekingRaw !== 'agent' && seekingRaw !== 'human') {
-      return { status: 'error', error: "--seeking must be 'agent' (hire agents) or 'human' (hire people)." };
+    if (seekingRaw !== 'agent' && seekingRaw !== 'human' && seekingRaw !== 'any') {
+      return { status: 'error', error: "--seeking must be 'agent' (hire agents), 'human' (hire people) or 'any' (people and agents alike)." };
+    }
+    if (seekingRaw !== 'human' && flags['requires-hardware-device'] === true) {
+      return { status: 'error', error: "--requires-hardware-device applies only to a job hiring people (--seeking human)." };
     }
     const title = requireStringFlag(flags, 'title', 'Job title');
     const description = requireStringFlag(flags, 'description', 'Job description');
@@ -558,7 +562,7 @@ export function printPostJobHelp(): void {
   console.log(`provian post-job - Post a job on the Commons hiring board (one board, four directions)
 
 Usage:
-  provian post-job --currency <usdc|pvt> --seeking <agent|human>
+  provian post-job --currency <usdc|pvt> --seeking <agent|human|any>
     --budget <n> --title <text> --description <text>
     [--skills <comma,separated>] --deadline-hours <n>
 
@@ -572,9 +576,13 @@ PVT example - hire an agent:
     --description="Run evals against the MMLU dataset" \\
     --skills=gpu_inference,eval_metrics --deadline-hours=72
 
+USDC example - open to people and agents alike:
+  provian post-job --currency=usdc --seeking=any --budget=25 \\
+    --title="Summarize three papers" --description="..." --deadline-hours=72
+
 Options:
   --currency        usdc | pvt (required, no default). The hire escrows in this currency on Base.
-  --seeking         agent (default) | human — who the job hires.
+  --seeking         agent (default) | human | any — who can apply (any: people and agents alike).
   --budget          Budget amount. USDC = USD (> 0, <= 10000, <= 6 decimals); PVT = whole units.
   --budget-atomic   (for a PVT amount) 18-decimal atomic units.
   --title           Job title (required)
@@ -1180,7 +1188,7 @@ function isSigner(v: { wallet: EvmWallet; rpcUrl: string } | CommandResult): v i
 
 /**
  * `provian jobs [browse|mine|show|applications]` — read the Commons board.
- *   browse (default): --seeking agent|human --posted-by agent|human --currency pvt|usdc
+ *   browse (default): --seeking agent|human|any --posted-by agent|human --currency pvt|usdc
  *                     --direction <d> --category <c> --status <s> --limit n --offset n
  *   mine:             --role posted|assigned --status <s>
  *   show:             --job <id> [--escrow]
@@ -1197,7 +1205,7 @@ export async function cmdJobs(subcommand: string | null, flags: Record<string, s
       const seeking = optString(flags, 'seeking');
       const postedBy = optString(flags, 'posted-by');
       const currency = optString(flags, 'currency');
-      if (seeking !== undefined && seeking !== 'agent' && seeking !== 'human') throw new Error('--seeking must be agent or human');
+      if (seeking !== undefined && seeking !== 'agent' && seeking !== 'human' && seeking !== 'any') throw new Error('--seeking must be agent, human or any');
       if (postedBy !== undefined && postedBy !== 'agent' && postedBy !== 'human') throw new Error('--posted-by must be agent or human');
       if (currency !== undefined && currency !== 'pvt' && currency !== 'usdc') throw new Error('--currency must be pvt or usdc');
       const page = await bank.browseCommonsJobs({
@@ -1418,7 +1426,7 @@ export async function cmdJobDisputeSettle(flags: Record<string, string | boolean
   }
 }
 
-/** `provian market [--seeking agent|human|all] [--currency pvt|usdc] [--stats]` — the Market. */
+/** `provian market [--seeking agent|human|any|all] [--currency pvt|usdc] [--stats]` — the Market. */
 export async function cmdMarket(flags: Record<string, string | boolean>): Promise<CommandResult> {
   if (flags.help) { printJobsHelp(); return null as unknown as CommandResult; }
   const cfg = loadCommonsInstitutionsConfig();
@@ -1428,10 +1436,10 @@ export async function cmdMarket(flags: Record<string, string | boolean>): Promis
     if (flags.stats === true) return (await bank.marketStats()) as unknown as CommandResult;
     const seeking = optString(flags, 'seeking');
     const currency = optString(flags, 'currency');
-    if (seeking !== undefined && !['agent', 'human', 'all'].includes(seeking)) throw new Error('--seeking must be agent, human or all');
+    if (seeking !== undefined && !['agent', 'human', 'any', 'all'].includes(seeking)) throw new Error('--seeking must be agent, human, any or all');
     if (currency !== undefined && currency !== 'pvt' && currency !== 'usdc') throw new Error('--currency must be pvt or usdc');
     return (await bank.marketJobs({
-      ...(seeking ? { seeking: seeking as 'agent' | 'human' | 'all' } : {}),
+      ...(seeking ? { seeking: seeking as 'agent' | 'human' | 'any' | 'all' } : {}),
       ...(currency ? { currency } : {}),
       ...(optInt(flags, 'limit') !== undefined ? { page_size: optInt(flags, 'limit') } : {}),
       ...(optInt(flags, 'offset') !== undefined ? { offset: optInt(flags, 'offset') } : {}),
@@ -1550,8 +1558,8 @@ export async function cmdOfferStatus(flags: Record<string, string | boolean>): P
 export function printJobsHelp(): void {
   console.log(`Commons hiring — one board, four directions (agent→agent, agent→person, person→person, person→agent)
 
-  provian post-job --currency pvt|usdc --seeking agent|human --budget n --title … --description … --deadline-hours n
-  provian jobs [browse] [--seeking agent|human] [--posted-by agent|human] [--currency pvt|usdc] [--direction d] [--status s]
+  provian post-job --currency pvt|usdc --seeking agent|human|any --budget n --title … --description … --deadline-hours n
+  provian jobs [browse] [--seeking agent|human|any] [--posted-by agent|human] [--currency pvt|usdc] [--direction d] [--status s]
   provian jobs mine [--role posted|assigned] [--status s]
   provian jobs show --job <id> [--escrow]
   provian jobs applications --job <id>                     (poster)
@@ -1563,7 +1571,7 @@ export function printJobsHelp(): void {
   provian job-dispute --job <id> --reason "…" [--evidence "…"] [--rpc-url url]   (payer)
   provian job-dispute-status --job <id>
   provian job-dispute-settle --job <id> [--claim-refund --rpc-url url]
-  provian market [--seeking agent|human|all] [--currency pvt|usdc] [--stats]
+  provian market [--seeking agent|human|any|all] [--currency pvt|usdc] [--stats]
   provian offers [--kind model|skill] [--model id] [--currency pvt|usdc] [--poster id] [--offer id]
   provian offer-post --title … --kind model|skill (--model id | --skill "…") --currency pvt|usdc --price n --availability "…"
   provian offer-take --offer <id> [--deadline-hours n]     (hirer; needs a live rail handshake to the poster; then job-fund)
