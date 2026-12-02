@@ -80,6 +80,10 @@ class FakeProvider {
   readonly glAuthor = new Map<string, string>();
   /** GitLab push events: (commit_to, pusher, when; default the test's delivery day). */
   glPushEvents: Array<{ commitTo: string; id: number; username: string; atMs?: number }> = [];
+  /** Commits each pushed head contains besides itself (GitLab's history, for merge_base). */
+  readonly glContains = new Map<string, Set<string>>();
+  /** Heads GitLab can no longer answer about (removed by a force push). */
+  readonly glGoneHeads = new Set<string>();
   /** When GitLab records each commit as made (default the day before the delivery). */
   readonly glCommittedAt = new Map<string, string | null>();
   /** GitLab accounts its directory lists as people. */
@@ -131,6 +135,12 @@ class FakeProvider {
           push_data: { commit_to: e.commitTo },
         }));
         return json(200, rows.slice((page - 1) * 100, page * 100));
+      }
+      if (rest.startsWith('/repository/merge_base?')) {
+        const [a, b] = new URL(url).searchParams.getAll('refs[]');
+        if (this.glGoneHeads.has(b)) return json(404, { message: '404 Not found' });
+        const contains = a === b || (this.glContains.get(b)?.has(a) ?? false);
+        return json(200, { id: contains ? a : GL_PARENT });
       }
       const mr = /^\/merge_requests\/(\d+)$/.exec(rest);
       if (mr) {
@@ -909,6 +919,32 @@ describe('authorship comes from the provider, never the delivery', () => {
     expect(provider.calls.find((c) => c.url.includes('/events?'))?.url).toContain('after=2026-11-21');
     // Control: when the mapped person's push is the first one, it confirms.
     provider.glPushEvents = [provider.glPushEvents[1]];
+    expect((await run()).status).toBe('confirmed');
+  });
+
+  it('RED: a commit first pushed inside a push of several commits keeps that first pusher', async () => {
+    const db = await mappedDb('gitlab', 'group/project');
+    const provider = new FakeProvider();
+    const LATER = 'beefbeefbeefbeefbeefbeefbeefbeefbeefbeef';
+    provider.glCommits.add(HOSTED_SHA);
+    provider.glAuthor.set(HOSTED_SHA, 'noreply@anthropic.com');
+    // A bot (not a person) pushed HOSTED_SHA and then LATER in one push, recorded under LATER;
+    // afterwards the mapped person created a branch at HOSTED_SHA.
+    provider.glContains.set(LATER, new Set([HOSTED_SHA]));
+    provider.glPushEvents = [
+      { commitTo: LATER, id: 502, username: 'project_bot_1', atMs: Date.UTC(2026, 10, 30, 13) },
+      { commitTo: HOSTED_SHA, id: 501, username: 'pusher-person', atMs: RECEIVED },
+    ];
+    const run = () => confirmForgeCommits(GL_REPO, {
+      required: [HOSTED_SHA], author: check(db, 'gitlab', 'agent_1', { kind: 'push', receivedAtMs: RECEIVED }),
+    }, null, provider.fetch);
+    expect(await run()).toEqual({ status: 'not_found', reason: 'pusher_not_a_person' });
+    // A head GitLab can no longer answer about leaves it held.
+    provider.glGoneHeads.add(LATER);
+    expect(await run()).toEqual({ status: 'unavailable', reason: 'push_ancestry_unreadable' });
+    // Control: the earlier push did not contain the commit, so the person's push is the first.
+    provider.glGoneHeads.delete(LATER);
+    provider.glContains.delete(LATER);
     expect((await run()).status).toBe('confirmed');
   });
 

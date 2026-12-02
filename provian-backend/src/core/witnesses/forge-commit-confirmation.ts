@@ -136,6 +136,8 @@ export interface ForgeAuthorshipCheck {
 
 /** How many pages of GitLab push events (100 each) are read to find one push. */
 const PUSH_EVENT_MAX_PAGES = 10;
+/** How many earlier pushes' heads one confirmation may ask GitLab about before it holds. */
+const PUSH_ANCESTRY_MAX_CHECKS = 200;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const GITLAB_API = 'https://gitlab.com/api/v4';
@@ -389,6 +391,35 @@ function utcDay(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
+/**
+ * Whether `head` contains `sha` in GitLab's own history: their merge base is
+ * `sha` itself. Anything GitLab cannot answer (a head since removed, an outage)
+ * is unknown, and the caller holds.
+ */
+async function gitLabHeadContains(
+  base: string,
+  sha: string,
+  head: string,
+  repo: ForgeRepoRef,
+  token: string | null,
+  fetchImpl: FetchImpl,
+): Promise<'yes' | 'no' | 'unknown'> {
+  let result: CallResult;
+  try {
+    result = await getJson(
+      `${base}/repository/merge_base?refs[]=${sha}&refs[]=${head}`,
+      authHeaders(repo.provider, token),
+      fetchImpl,
+    );
+  } catch {
+    return 'unknown';
+  }
+  if (result.status !== 200) return 'unknown';
+  const id = record(result.body).id;
+  if (typeof id !== 'string' || !/^[0-9a-f]{40}$/i.test(id)) return 'unknown';
+  return id.toLowerCase() === sha ? 'yes' : 'no';
+}
+
 /** GitLab keeps a project's events for three years; a push older than that cannot be read. */
 const GITLAB_EVENT_RETENTION_MS = 3 * 365 * DAY_MS;
 
@@ -420,6 +451,7 @@ async function gitLabPusherOf(
   }
   const after = utcDay(fromMs);
   const before = utcDay(receivedAtMs + 2 * DAY_MS);
+  const headsAsked = new Map<string, 'yes' | 'no' | 'unknown'>();
   for (let page = 1; page <= PUSH_EVENT_MAX_PAGES; page += 1) {
     let result: CallResult;
     try {
@@ -436,7 +468,22 @@ async function gitLabPusherOf(
     for (const raw of result.body) {
       const event = record(raw);
       const commitTo = record(event.push_data).commit_to;
-      if (typeof commitTo !== 'string' || commitTo.toLowerCase() !== sha) continue;
+      // A branch deletion carries no head.
+      if (typeof commitTo !== 'string' || !/^[0-9a-f]{40}$/i.test(commitTo) || /^0+$/.test(commitTo)) continue;
+      if (commitTo.toLowerCase() !== sha) {
+        // GitLab records a push of several commits under its last one. The first push
+        // whose head already contains the commit is the push that put it on GitLab, so
+        // a later push that ends exactly at the commit never displaces it.
+        const head = commitTo.toLowerCase();
+        let contains = headsAsked.get(head);
+        if (contains === undefined) {
+          if (headsAsked.size >= PUSH_ANCESTRY_MAX_CHECKS) return { status: 'unavailable', reason: 'push_record_search_bounded' };
+          contains = await gitLabHeadContains(base, sha, head, repo, token, fetchImpl);
+          headsAsked.set(head, contains);
+        }
+        if (contains === 'unknown') return { status: 'unavailable', reason: 'push_ancestry_unreadable' };
+        if (contains === 'no') continue;
+      }
       const id = event.author_id;
       const username = typeof event.author_username === 'string' ? event.author_username : record(event.author).username;
       if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0
