@@ -120,7 +120,12 @@ type FetchImpl = typeof fetch;
 /** What the provider is asked to attribute: a pushed commit, or a merged merge request / pull request. */
 export type ForgeAuthorSubject =
   /** The pushed commit's author; `receivedAtMs` places the provider's push record when the author is a vendor identity. */
-  | { readonly kind: 'push'; readonly receivedAtMs: number }
+  /**
+   * `headChecks` bounds how many earlier pushes' heads one check may ask GitLab
+   * about (default PUSH_ANCESTRY_MAX_CHECKS); a webhook asks fewer so it answers
+   * promptly, and a push past its bound is held for the hourly resolver.
+   */
+  | { readonly kind: 'push'; readonly receivedAtMs: number; readonly headChecks?: number }
   /** A GitLab merge request (iid) or Bitbucket pull request (id) that must be merged as exactly the confirmed commit. */
   | { readonly kind: 'merge'; readonly number: number };
 
@@ -138,6 +143,8 @@ export interface ForgeAuthorshipCheck {
 const PUSH_EVENT_MAX_PAGES = 10;
 /** How many earlier pushes' heads one confirmation may ask GitLab about before it holds. */
 const PUSH_ANCESTRY_MAX_CHECKS = 200;
+/** The head checks a webhook delivery makes before it holds the push for the hourly resolver. */
+export const INTAKE_PUSH_HEAD_CHECKS = 10;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const GITLAB_API = 'https://gitlab.com/api/v4';
@@ -244,7 +251,8 @@ async function getJson(url: string, headers: Record<string, string>, fetchImpl: 
     fetchImpl,
   });
   let body: unknown = null;
-  if (response.status === 200) {
+  // 404 bodies are read too: GitLab says why ("Merge Base Not Found" is an answer).
+  if (response.status === 200 || response.status === 404) {
     try {
       body = await response.json();
     } catch {
@@ -414,6 +422,9 @@ async function gitLabHeadContains(
   } catch {
     return 'unknown';
   }
+  // GitLab answers 404 "Merge Base Not Found" when the two share no history: a
+  // definite no. An unknown ref (400) or any other answer is unknown.
+  if (result.status === 404 && /merge base not found/i.test(String(record(result.body).message ?? ''))) return 'no';
   if (result.status !== 200) return 'unknown';
   const id = record(result.body).id;
   if (typeof id !== 'string' || !/^[0-9a-f]{40}$/i.test(id)) return 'unknown';
@@ -437,6 +448,7 @@ async function gitLabPusherOf(
   sha: string,
   committedAtMs: number,
   receivedAtMs: number,
+  headChecks: number,
   token: string | null,
   fetchImpl: FetchImpl,
 ): Promise<IdentityAnswer> {
@@ -467,9 +479,15 @@ async function gitLabPusherOf(
     if (!Array.isArray(result.body)) return { status: 'unavailable', reason: 'push_record_unreadable' };
     for (const raw of result.body) {
       const event = record(raw);
-      const commitTo = record(event.push_data).commit_to;
-      // A branch deletion carries no head.
-      if (typeof commitTo !== 'string' || !/^[0-9a-f]{40}$/i.test(commitTo) || /^0+$/.test(commitTo)) continue;
+      const pushData = record(event.push_data);
+      const commitTo = pushData.commit_to;
+      // A branch or tag deletion carries no head and pushed nothing.
+      if (pushData.action === 'removed') continue;
+      // Any other push without a readable head (GitLab records one push of many
+      // refs as a single event with no head) may have carried the commit: hold.
+      if (typeof commitTo !== 'string' || !/^[0-9a-f]{40}$/i.test(commitTo) || /^0+$/.test(commitTo)) {
+        return { status: 'unavailable', reason: 'push_record_without_head' };
+      }
       if (commitTo.toLowerCase() !== sha) {
         // GitLab records a push of several commits under its last one. The first push
         // whose head already contains the commit is the push that put it on GitLab, so
@@ -477,7 +495,7 @@ async function gitLabPusherOf(
         const head = commitTo.toLowerCase();
         let contains = headsAsked.get(head);
         if (contains === undefined) {
-          if (headsAsked.size >= PUSH_ANCESTRY_MAX_CHECKS) return { status: 'unavailable', reason: 'push_record_search_bounded' };
+          if (headsAsked.size >= headChecks) return { status: 'unavailable', reason: 'push_record_search_bounded' };
           contains = await gitLabHeadContains(base, sha, head, repo, token, fetchImpl);
           headsAsked.set(head, contains);
         }
@@ -567,7 +585,8 @@ async function providerIdentity(
     if (email === null) return { status: 'not_found', reason: 'commit_author_not_recorded' };
     if (isHostedCommitAuthor(email)) {
       const committedAtMs = typeof body.committed_date === 'string' ? Date.parse(body.committed_date) : Number.NaN;
-      return gitLabPusherOf(repo, sha, committedAtMs, subject.receivedAtMs, token, fetchImpl);
+      const headChecks = Math.min(PUSH_ANCESTRY_MAX_CHECKS, Math.max(0, Math.floor(subject.headChecks ?? PUSH_ANCESTRY_MAX_CHECKS)));
+      return gitLabPusherOf(repo, sha, committedAtMs, subject.receivedAtMs, headChecks, token, fetchImpl);
     }
     pushIdentity(candidates, 'email', email);
   } else {

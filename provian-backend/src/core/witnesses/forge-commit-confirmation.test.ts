@@ -35,6 +35,7 @@ import { createVerifiedAuthorMapping, normalizeAuthorKey } from '../agent-attrib
 import * as forgeConfirmation from './forge-commit-confirmation';
 import {
   FORGE_COMMIT_CONFIRMATIONS_COLLECTION,
+  INTAKE_PUSH_HEAD_CHECKS,
   confirmForgeCommits,
   openForgeReadToken,
   sealForgeReadToken,
@@ -79,11 +80,13 @@ class FakeProvider {
   /** The author email GitLab's commit record carries for each commit. */
   readonly glAuthor = new Map<string, string>();
   /** GitLab push events: (commit_to, pusher, when; default the test's delivery day). */
-  glPushEvents: Array<{ commitTo: string; id: number; username: string; atMs?: number }> = [];
+  glPushEvents: Array<{ commitTo: string | null; id: number; username: string; atMs?: number; action?: string }> = [];
   /** Commits each pushed head contains besides itself (GitLab's history, for merge_base). */
   readonly glContains = new Map<string, Set<string>>();
   /** Heads GitLab can no longer answer about (removed by a force push). */
   readonly glGoneHeads = new Set<string>();
+  /** Heads that share no history with any other commit here (an orphan branch). */
+  readonly glUnrelatedHeads = new Set<string>();
   /** When GitLab records each commit as made (default the day before the delivery). */
   readonly glCommittedAt = new Map<string, string | null>();
   /** GitLab accounts its directory lists as people. */
@@ -132,13 +135,17 @@ class FakeProvider {
         const ordered = query.get('sort') === 'asc' ? inWindow : [...inWindow].reverse();
         const rows = ordered.map((e) => ({
           action_name: 'pushed to', author_id: e.id, author_username: e.username,
-          push_data: { commit_to: e.commitTo },
+          // GitLab records one push of many refs as a single event with no head.
+          push_data: e.commitTo === null
+            ? { ...(e.action ? { action: e.action } : { ref_count: 4 }), commit_to: null }
+            : { action: e.action ?? 'pushed', commit_to: e.commitTo },
         }));
         return json(200, rows.slice((page - 1) * 100, page * 100));
       }
       if (rest.startsWith('/repository/merge_base?')) {
         const [a, b] = new URL(url).searchParams.getAll('refs[]');
-        if (this.glGoneHeads.has(b)) return json(404, { message: '404 Not found' });
+        if (this.glGoneHeads.has(b)) return json(400, { message: '400 Bad request - Unknown ref' });
+        if (this.glUnrelatedHeads.has(b)) return json(404, { message: '404 Merge Base Not Found' });
         const contains = a === b || (this.glContains.get(b)?.has(a) ?? false);
         return json(200, { id: contains ? a : GL_PARENT });
       }
@@ -884,7 +891,7 @@ describe('authorship comes from the provider, never the delivery', () => {
     provider.glCommits.add(HOSTED_SHA);
     provider.glAuthor.set(HOSTED_SHA, 'noreply@anthropic.com');
     provider.glPushEvents = [
-      ...Array.from({ length: 150 }, (_, i) => ({ commitTo: i.toString(16).padStart(40, '0'), id: 999, username: 'someone' })),
+      ...Array.from({ length: 150 }, (_, i) => ({ commitTo: (i + 1).toString(16).padStart(40, '0'), id: 999, username: 'someone' })),
       { commitTo: HOSTED_SHA, id: 501, username: 'pusher-person' },
     ];
     const answer = await confirmForgeCommits(GL_REPO, {
@@ -946,6 +953,52 @@ describe('authorship comes from the provider, never the delivery', () => {
     provider.glGoneHeads.delete(LATER);
     provider.glContains.delete(LATER);
     expect((await run()).status).toBe('confirmed');
+  });
+
+  it('RED: a push GitLab records without a head holds; a deletion and an orphan branch are not the first push', async () => {
+    const db = await mappedDb('gitlab', 'group/project');
+    const provider = new FakeProvider();
+    const ORPHAN = 'feedfeedfeedfeedfeedfeedfeedfeedfeedfeed';
+    provider.glCommits.add(HOSTED_SHA);
+    provider.glAuthor.set(HOSTED_SHA, 'noreply@anthropic.com');
+    const early = Date.UTC(2026, 10, 30, 13);
+    const personPush = { commitTo: HOSTED_SHA, id: 501, username: 'pusher-person', atMs: RECEIVED };
+    const run = () => confirmForgeCommits(GL_REPO, {
+      required: [HOSTED_SHA], author: check(db, 'gitlab', 'agent_1', { kind: 'push', receivedAtMs: RECEIVED }),
+    }, null, provider.fetch);
+    // Someone pushed several refs at once before the person's push: GitLab cannot say what it held.
+    provider.glPushEvents = [{ commitTo: null, id: 502, username: 'project_bot_1', atMs: early }, personPush];
+    expect(await run()).toEqual({ status: 'unavailable', reason: 'push_record_without_head' });
+    // A branch deletion pushed nothing.
+    provider.glPushEvents = [{ commitTo: null, action: 'removed', id: 502, username: 'project_bot_1', atMs: early }, personPush];
+    expect((await run()).status).toBe('confirmed');
+    // An orphan branch shares no history with the commit: GitLab's "no merge base" is a no.
+    provider.glUnrelatedHeads.add(ORPHAN);
+    provider.glPushEvents = [{ commitTo: ORPHAN, id: 502, username: 'project_bot_1', atMs: early }, personPush];
+    expect((await run()).status).toBe('confirmed');
+  });
+
+  it('RED: a search past its head budget holds; a webhook asks about fewer earlier pushes than the resolver', async () => {
+    const db = await mappedDb('gitlab', 'group/project');
+    const provider = new FakeProvider();
+    provider.glCommits.add(HOSTED_SHA);
+    provider.glAuthor.set(HOSTED_SHA, 'noreply@anthropic.com');
+    const others = (n: number) => Array.from({ length: n }, (_, i) => ({
+      commitTo: (i + 1).toString(16).padStart(40, '0'), id: 999, username: 'someone', atMs: Date.UTC(2026, 10, 30, 13),
+    }));
+    const run = (headChecks?: number) => confirmForgeCommits(GL_REPO, {
+      required: [HOSTED_SHA],
+      author: check(db, 'gitlab', 'agent_1', { kind: 'push', receivedAtMs: RECEIVED, ...(headChecks === undefined ? {} : { headChecks }) }),
+    }, null, provider.fetch);
+    provider.glPushEvents = [...others(INTAKE_PUSH_HEAD_CHECKS + 1), { commitTo: HOSTED_SHA, id: 501, username: 'pusher-person' }];
+    expect(await run(INTAKE_PUSH_HEAD_CHECKS)).toEqual({ status: 'unavailable', reason: 'push_record_search_bounded' });
+    expect((await run()).status).toBe('confirmed'); // the resolver's default budget reaches it
+    // Exactly the budget still answers.
+    provider.glPushEvents = [...others(INTAKE_PUSH_HEAD_CHECKS), { commitTo: HOSTED_SHA, id: 501, username: 'pusher-person' }];
+    expect((await run(INTAKE_PUSH_HEAD_CHECKS)).status).toBe('confirmed');
+    // The default budget is bounded too.
+    provider.glPushEvents = [...others(201), { commitTo: HOSTED_SHA, id: 501, username: 'pusher-person' }];
+    expect(await run()).toEqual({ status: 'unavailable', reason: 'push_record_search_bounded' });
   });
 
   it('a vendor-authored commit with no recorded date, or older than GitLab keeps push history, stays held', async () => {

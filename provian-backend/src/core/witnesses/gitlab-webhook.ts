@@ -523,7 +523,8 @@ export async function handleGitLabWebhook(
           expectedActorId: targetAgentId,
           subject: mergeNumber !== null
             ? { kind: 'merge', number: mergeNumber }
-            : { kind: 'push', receivedAtMs: receivedAtMs },
+            // A webhook asks about few earlier pushes; a longer search is the hourly resolver's.
+            : { kind: 'push', receivedAtMs: receivedAtMs, headChecks: forgeConfirmation.INTAKE_PUSH_HEAD_CHECKS },
         }),
       },
       forgeConfirmation.installReadToken(install),
