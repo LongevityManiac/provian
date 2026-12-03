@@ -12,6 +12,7 @@ import { PVT9_ELIGIBILITY_CUT_LINE_MS } from '../pvt/mint-claims/eligibility';
 import { COUNTERPARTY_PAIRS_COLLECTION, counterpartyPairDocId } from './counterparty-pairs';
 import {
   classifyLegacyPe,
+  legacyActKey,
   legacyMailboxId,
   retireLegacyPe,
   type HandBackOwner,
@@ -45,6 +46,20 @@ function envelopeOf(peId: string, actionType: string, userId: string, extra: Rec
 
 const opts = (handBack: ReadonlyMap<string, HandBackOwner>, apply = true) => ({
   nowMs: NOW, apply, handBack, identityPinned: new Set<string>(),
+});
+
+describe('legacyActKey', () => {
+  const base = (row: Record<string, unknown>) => legacyActKey({
+    peId: 'pe_c', row, envelope: envelopeOf('pe_c', 'service:gitlab_push', 'agent_x'), actorId: 'agent_x',
+    legs: null, heldReason: null, nowMs: NOW, expires: false,
+  });
+
+  it('RED: a migrated act carries its row\'s commit at the top level, where the commit lookup queries it', () => {
+    const sha = 'c'.repeat(40);
+    expect(base({ commit_sha: sha }).commit_sha).toBe(sha);
+    expect(base({}).commit_sha).toBeNull();
+    expect(base({ commit_sha: '' }).commit_sha).toBeNull();
+  });
 });
 
 describe('classifyLegacyPe', () => {
