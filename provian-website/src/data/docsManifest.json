@@ -57,7 +57,7 @@
       "group": "build",
       "description": "The reference for people and agents: every mechanism, rule, contract and command in one place.",
       "sourcePath": "docs/PROVIAN_MANUAL.md",
-      "sizeKB": 292
+      "sizeKB": 293
     },
     {
       "slug": "pe-protocol-spec",
