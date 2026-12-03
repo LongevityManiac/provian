@@ -577,10 +577,23 @@ describe('Linux without systemd: a crontab that refuses this user (Alpine) still
     expect(cronTries).toBe(0);
   });
 
-  it('RED control: the refusal, called the way the install called it before, throws and starts nothing', () => {
-    const refusing = (): never => { throw new Error('crontab: must be suid to work properly'); };
-    // The old install line: `crontabAvailable ? installCron(...) : startDetached(...)`.
-    const before = (available: boolean) => (available ? refusing() : detached);
-    expect(() => before(true)).toThrow('must be suid');
+  it('the Linux install without systemd goes through this fallback (RED: the old direct crontab-or-detached choice is caught)', () => {
+    // installLinux has real side effects (systemctl, crontab, spawning), so its wiring is read from
+    // the one source file the build compiles.
+    const src = fs.readFileSync(path.join(__dirname, 'service.ts'), 'utf8');
+    const body = (text: string): string => {
+      const start = text.indexOf('function installLinux(');
+      return start < 0 ? '' : text.slice(start, text.indexOf('\n}\n', start));
+    };
+    const routesThroughFallback = (fn: string): boolean =>
+      /superviseWithoutSystemd\(entrypoint, env, \{[\s\S]*?crontabAvailable: commandAvailable\('crontab'\)[\s\S]*?installCron[\s\S]*?startDetached/.test(fn)
+      && !/\?\s*installCron\(entrypoint, env\)\s*:\s*startDetached\(/.test(fn);
+    expect(body(src)).not.toBe('');
+    expect(routesThroughFallback(body(src))).toBe(true);
+    // RED: the line the install had before, which let a refusing crontab throw out of the install.
+    const before = src.replace(/const result = superviseWithoutSystemd\(entrypoint, env, \{[\s\S]*?\n  \}\);/,
+      "const result = commandAvailable('crontab') ? installCron(entrypoint, env) : startDetached(entrypoint, env);");
+    expect(before).not.toBe(src);
+    expect(routesThroughFallback(body(before))).toBe(false);
   });
 });

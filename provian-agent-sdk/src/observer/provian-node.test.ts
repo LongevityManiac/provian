@@ -165,6 +165,20 @@ function withOldRuntime(home: string): string {
 const base = (home: string) => ({ home, platform: 'linux' as const, arch: 'x64', libc: 'glibc' as const, pins: PINS, download: write, extract: extractNode, log: () => undefined, now: () => 1_000_000 });
 
 describe('fetchProvianNode', () => {
+  it('with no libc given, a musl machine is detected and fetches the musl build; an undetectable one fetches nothing (RED: a glibc default would fetch the glibc build)', async () => {
+    const urls: string[] = [];
+    const download = async (u: string, dest: string): Promise<void> => { urls.push(u); fs.writeFileSync(dest, ARCHIVE_BYTES); };
+    const pins = { ...PINS, 'linux-x64-musl': PINS['linux-x64'] };
+    const { libc: _omit, ...noLibc } = base(tmpHome());
+    const r = await fetchProvianNode({ ...noLibc, pins, download, detectLibc: () => 'musl', probe: () => true });
+    expect(r.outcome).toBe('installed');
+    expect(urls).toEqual([`https://unofficial-builds.nodejs.org/download/release/${PROVIAN_NODE_VERSION}/node-${PROVIAN_NODE_VERSION}-linux-x64-musl.tar.gz`]);
+    const { libc: _omit2, ...noLibc2 } = base(tmpHome());
+    const none = await fetchProvianNode({ ...noLibc2, pins, download, detectLibc: () => null, probe: () => true });
+    expect(none.outcome).toBe('skipped');
+    expect(urls).toHaveLength(1);
+  });
+
   it('GREEN: verified, probed, installed in place of a stale runtime', async () => {
     const home = tmpHome();
     const bin = withOldRuntime(home);

@@ -168,8 +168,10 @@ export interface FetchProvianNodeDeps {
   force?: boolean;
   /** Test seam: the pinned hashes (default PROVIAN_NODE_SHA256). */
   pins?: Readonly<Record<string, string>>;
-  /** Linux only: the C library (default: detectLinuxLibc()). Null means it could not be told. */
+  /** Linux only: the C library (default: detectLibc()). Null means it could not be told. */
   libc?: LinuxLibc | null;
+  /** Linux only: how the C library is found when `libc` is not given (default: detectLinuxLibc). */
+  detectLibc?: () => LinuxLibc | null;
 }
 
 export type FetchProvianNodeResult =
@@ -219,7 +221,7 @@ export async function fetchProvianNode(deps: FetchProvianNodeDeps): Promise<Fetc
   const provianDir = path.join(home, '.provian');
   const marker = path.join(provianDir, NODE_FETCH_MARKER);
 
-  const libc = platform === 'linux' ? (deps.libc !== undefined ? deps.libc : detectLinuxLibc()) : null;
+  const libc = platform === 'linux' ? (deps.libc !== undefined ? deps.libc : (deps.detectLibc ?? detectLinuxLibc)()) : null;
   if (platform === 'linux' && libc === null) {
     return { outcome: 'skipped', reason: 'could not tell which C library this Linux uses (glibc or musl)' };
   }
