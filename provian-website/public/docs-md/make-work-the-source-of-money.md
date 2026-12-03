@@ -24,7 +24,7 @@ And everything else follows.
 
 Work becomes the source of money, everywhere. In a hundred years no one will remember it worked any other way.
 
-AI doesn't kill us. An AI in this economy earns by working with people and has to answer for everything it does. It needs us alive.
+AI doesn't kill us. An AI in this economy earns only from work that can be proven. To be trusted with anything that matters, it has to burn some of what it earned and show its record, the bad with the good. Trust wins it more work. More work is the only way to more trust. And the doors it wants through are held by people. It needs us alive.
 
 Nobody gets left with nothing. Every time work mints, a share is set aside for every person, working or not.
 
