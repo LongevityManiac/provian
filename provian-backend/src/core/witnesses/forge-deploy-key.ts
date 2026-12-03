@@ -49,6 +49,7 @@ import { Timestamp, type Firestore } from 'firebase-admin/firestore';
 import { CONNECT_TTL_MS } from './github-connect';
 import { forgeKnownHostsFile } from './forge-known-hosts';
 import type { ServiceInstallControlProof } from './service-installs';
+import { parseLsRemoteHeads } from './bitbucket-ref-heads';
 
 // The OpenSSH private-key armor, assembled so the repository's secret scan never sees a key header
 // in source (the relay only ever writes generated keys into a 0600 temp file).
@@ -470,6 +471,52 @@ export async function runForgeProbe(
   }
 }
 
+/** A Bitbucket repository's every branch and tag head, read with the registration's own key (null when it could not be read). */
+export type RefLister = (request: ProbeRequest) => Promise<string[] | null>;
+
+/** The most output a ref listing may produce (a repository with very many refs is snapshotted from the API instead). */
+const REF_LIST_MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
+
+/**
+ * Bitbucket only: `git ls-remote --heads --tags` with the attempt's key, the
+ * snapshot of the repository's heads the relay keeps from registration on
+ * (bitbucket-ref-heads.ts). Same pinned host, same fixed invocation shape as
+ * the read probe; best-effort (null on any failure).
+ */
+export async function runForgeRefList(
+  request: ProbeRequest,
+  exec: ExecFileFn = realExecFile,
+): Promise<string[] | null> {
+  if (request.provider !== 'bitbucket') return null;
+  const dir = await mkdtemp(join(tmpdir(), 'provian-dk-'));
+  try {
+    const keyFile = join(dir, 'id_ed25519');
+    const knownHostsFile = join(dir, 'known_hosts');
+    await writeFile(keyFile, request.privateKeyOpenSsh, { mode: 0o600 });
+    await writeFile(knownHostsFile, forgeKnownHostsFile(), { mode: 0o600 });
+    let invocation: ProbeInvocation;
+    try {
+      invocation = buildLsRemoteInvocation({ provider: request.provider, repoPath: request.repoPath, keyFile, knownHostsFile, homeDir: dir });
+    } catch {
+      return null;
+    }
+    const args = ['ls-remote', '--heads', '--tags', '--', `git@${FORGE_SSH_HOSTS.bitbucket}:${request.repoPath}.git`];
+    return await new Promise<string[] | null>((resolve) => {
+      exec(invocation.file, args, {
+        env: invocation.env,
+        timeout: PROBE_TIMEOUT_MS * 3,
+        maxBuffer: REF_LIST_MAX_OUTPUT_BYTES,
+        killSignal: 'SIGKILL',
+        windowsHide: true,
+        shell: false,
+        input: '',
+      }, (error, stdout) => resolve(error === null ? parseLsRemoteHeads(stdout) : null));
+    });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 // -----------------------------------------------------------------------------
 // The proof
 // -----------------------------------------------------------------------------
@@ -568,7 +615,8 @@ export async function beginDeployKeyAttempt(
 }
 
 export type VerifyDeployKeyResult =
-  | { ok: true; proof: ServiceInstallControlProof }
+  /** `refHeads`: Bitbucket only, the repository's heads read with the same key (null when not read). */
+  | { ok: true; proof: ServiceInstallControlProof; refHeads?: string[] | null }
   | { ok: false; reason: DeployKeyRefusal | 'attempt_not_found' | 'attempt_expired' | 'attempt_consumed' };
 
 /**
@@ -586,6 +634,8 @@ export async function verifyDeployKeyAttempt(
     installationId: string;
     projectPath: string;
     runner?: ProbeRunner;
+    /** Bitbucket: read the heads snapshot with the attempt's key (default: real `git ls-remote`, unless a test runner is injected). */
+    listRefs?: RefLister | null;
     now?: () => number;
   },
 ): Promise<VerifyDeployKeyResult> {
@@ -624,8 +674,19 @@ export async function verifyDeployKeyAttempt(
     return true;
   });
   if (!consumed) return { ok: false, reason: 'attempt_consumed' };
+  // The key is still in hand (only this call has it now): read the repository's heads with it.
+  const lister = input.listRefs !== undefined ? input.listRefs : (input.runner ? null : runForgeRefList);
+  let refHeads: string[] | null = null;
+  if (input.provider === 'bitbucket' && lister !== null) {
+    try {
+      refHeads = await lister({ provider: input.provider, repoPath: input.projectPath, privateKeyOpenSsh: attempt.private_key });
+    } catch {
+      refHeads = null;
+    }
+  }
   return {
     ok: true,
+    ...(input.provider === 'bitbucket' ? { refHeads } : {}),
     proof: {
       method: 'deploy_key',
       key_fingerprint: attempt.key_fingerprint,

@@ -57,6 +57,8 @@ import {
   type AuthorKeyCandidate,
 } from '../agent-attribution/author-mappings';
 import { claimForgeCommit, deliveryHolderKey } from './forge-commit-ledger';
+import { holdForgePushRange, type ForgePushRangeRecord, type ForgePushRangeStep } from './forge-push-ranges';
+import { fetchGitHubCompareCommits, mintGitHubRepoReadToken, type GitHubRequestFn } from './github-push-range';
 
 // -----------------------------------------------------------------------------
 // Constants
@@ -606,7 +608,7 @@ export async function handleGitHubWebhook(
   // what scopes author mappings and authorizes explicit contributor
   // registration — it must only ever derive from a signature-verified
   // delivery, which is why it sits behind steps 2/5 and never in the connect
-  // flow (the relay holds no GitHub App private key by design, so the
+  // flow (the connect flow never asks GitHub who owns the installation, so the
   // webhook is the only trustworthy source). Idempotent; before dedup so a
   // retried first delivery still teaches a row the initial attempt missed.
   const repoOwner = extractRepositoryOwnerAccount(payload);
@@ -653,12 +655,24 @@ export async function handleGitHubWebhook(
   if (push !== null) {
     if (push.truncated) {
       // GitHub lists at most 2048 commits per delivery. The ones listed are each
-      // witnessed below; one the delivery does not list is never named, so it
-      // records nothing here (a local observer still witnesses it).
+      // witnessed below; the rest of the push is kept as a range the hourly sweep
+      // reads from GitHub's own compare (expandHeldGitHubRange): never cut short.
       bumpOpsCounter('gitwitness.push_commit_list_truncated');
-      console.warn('[GitHubWebhook] push_commit_list_truncated', {
-        delivery_id: input.deliveryId, installation_id: installationId, listed: push.events.length,
-      });
+      const range = gitHubRangeOf(payload, repoOwner);
+      if (range !== null) {
+        await holdForgePushRange(deps.db, {
+          provider: PROVIDER, installation_id: installationId, project_path: range.fullName, install_user_id: install.user_id,
+          delivery_id: input.deliveryId as string, branch: range.branch, tip_sha: range.after, base_sha: range.before,
+          repository_id: range.repositoryId, default_branch: range.defaultBranch, pusher: range.pusher,
+          // The commits the delivery listed carry GitHub's own `distinct` answer: never re-read.
+          exclude_shas: push.events.map((event) => event.commitSha),
+          received_at_ms: input.durable?.receivedAt ?? Date.now(), reason: 'delivery_list_truncated',
+        });
+      } else {
+        console.warn('[GitHubWebhook] push_commit_list_truncated', {
+          delivery_id: input.deliveryId, installation_id: installationId, listed: push.events.length, reason: 'range_unreadable',
+        });
+      }
     }
     const recorded: Array<{ commit_sha: string; pe_id: string; pe_hash: string | undefined }> = [];
     let notIntroduced = 0;
@@ -720,6 +734,99 @@ interface GitHubDeliveryContext {
   readonly installationId: string;
   readonly repoOwner: { id: string; login: string | null; type: string | null } | null;
   ownerCaptureTried: boolean;
+  /**
+   * A held range read later: its commits claim the ledger under their own key, and a
+   * commit the range already holds (a retried page) records nothing a second time.
+   */
+  readonly rangeExpansion?: boolean;
+}
+
+/** A truncated push's range, from the signed delivery: the tip, its base, and whose push it was. */
+function gitHubRangeOf(
+  payload: Record<string, unknown>,
+  repoOwner: { id: string; login: string | null; type: string | null } | null,
+): {
+  fullName: string; branch: string; after: string; before: string | null; repositoryId: number | null;
+  defaultBranch: string | null; pusher: ForgePushRangeRecord['pusher'];
+} | null {
+  const repository = objectOf(payload.repository);
+  const sender = objectOf(payload.sender);
+  const after = typeof payload.after === 'string' ? payload.after.toLowerCase() : null;
+  const ref = typeof payload.ref === 'string' ? payload.ref : null;
+  const fullName = typeof repository.full_name === 'string' ? repository.full_name : null;
+  if (after === null || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(after) || ref === null || fullName === null) return null;
+  const before = typeof payload.before === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(payload.before)
+    && !/^0+$/.test(payload.before) ? payload.before.toLowerCase() : null;
+  const text = (x: unknown): string | null => (typeof x === 'string' && x.length <= 256 ? x : null);
+  return {
+    fullName,
+    branch: ref.replace(/^refs\/heads\//, ''),
+    after,
+    before,
+    repositoryId: typeof repository.id === 'number' && Number.isSafeInteger(repository.id) ? repository.id : null,
+    defaultBranch: text(repository.default_branch),
+    pusher: {
+      sender_id: typeof sender.id === 'number' && Number.isSafeInteger(sender.id) ? sender.id : null,
+      sender_login: text(sender.login),
+      sender_type: text(sender.type),
+      owner_id: repoOwner?.id ?? null,
+      owner_login: repoOwner?.login ?? null,
+      owner_type: repoOwner?.type ?? null,
+    },
+  };
+}
+
+/**
+ * The hourly sweep's step for one held GitHub range: the push's commits GitHub's
+ * compare lists, from the page where the last read stopped, each recorded as
+ * intake records a listed commit. The commits the delivery listed already hold the
+ * ledger, so they record nothing here.
+ */
+export async function expandHeldGitHubRange(
+  deps: AgentBankDeps,
+  range: ForgePushRangeRecord,
+  options: { readonly request?: GitHubRequestFn; readonly env?: NodeJS.ProcessEnv } = {},
+): Promise<ForgePushRangeStep> {
+  const install = await getServiceInstallByInstallationId(deps.db, PROVIDER, range.installation_id);
+  if (install === null || install.revoked_at !== null || install.user_id !== range.install_user_id) {
+    return { kind: 'abandon', reason: 'install_changed' };
+  }
+  const base = range.base_sha ?? range.default_branch;
+  if (base === null) return { kind: 'retry', reason: 'compare_base_unknown' };
+  const token = await mintGitHubRepoReadToken(range.installation_id, range.repository_id, options);
+  const startPage = range.resume !== null && /^[1-9][0-9]{0,5}$/.test(range.resume) ? Number(range.resume) : 1;
+  const listed = await fetchGitHubCompareCommits(
+    { fullName: range.project_path, base, head: range.tip_sha, token, startPage }, options.request);
+  if (listed.status !== 'listed') return { kind: 'retry', reason: token === null ? `${listed.reason}_without_token` : listed.reason };
+  const pusher = range.pusher;
+  const sender = { id: pusher.sender_id, login: pusher.sender_login, type: pusher.sender_type };
+  const repoOwner = typeof pusher.owner_id === 'string'
+    ? { id: pusher.owner_id, login: typeof pusher.owner_login === 'string' ? pusher.owner_login : null, type: typeof pusher.owner_type === 'string' ? pusher.owner_type : null }
+    : null;
+  const payload: Record<string, unknown> = {
+    after: range.tip_sha, before: range.base_sha, ref: `refs/heads/${range.branch}`, sender,
+    repository: { full_name: range.project_path },
+    // The commits the delivery listed were witnessed (or refused) under GitHub's own `distinct`
+    // answer; the rest of the compare are the push's commits the delivery could not list.
+    commits: listed.commits.filter((c) => !range.exclude_shas.includes(c.id))
+      .map((c) => ({ id: c.id, distinct: true, author: { email: c.author.email, username: c.author.username } })),
+  };
+  const synthesized = synthesizeGitHubPushCommits(payload);
+  const context: GitHubDeliveryContext = {
+    deps,
+    input: { rawBody: '', signatureHeader: undefined, eventType: 'push', deliveryId: `${range.delivery_id}~range`,
+      config: { enabled: true, webhookSecret: null, appSlug: null } },
+    payload, install, installationId: range.installation_id, repoOwner, ownerCaptureTried: false, rangeExpansion: true,
+  };
+  let recorded = 0;
+  for (const event of synthesized?.events ?? []) {
+    const candidates = extractGitHubAuthorKeyCandidates({ after: event.commitSha, head_commit: event.commit, sender });
+    const outcome = await recordGitHubWitness(context, event, candidates, event.commitSha,
+      isUnmappedGitHubBot('push', { head_commit: event.commit }), true);
+    if (outcome.kind === 'recorded') recorded += 1;
+  }
+  if (!listed.complete && listed.nextPage !== null) return { kind: 'progress', recorded, resume: String(listed.nextPage) };
+  return { kind: 'done', recorded };
 }
 
 type CommitWitnessOutcome =
@@ -827,7 +934,7 @@ async function recordGitHubWitness(
       repo: String(synthesized.metadata.repo ?? ''),
       actorId: ownerId,
     });
-    if (claim === 'held_by_other') {
+    if (claim === 'held_by_other' || (context.rangeExpansion === true && claim === 'already_held')) {
       bumpOpsCounter('gitwitness.commit_already_witnessed');
       return { kind: 'already_witnessed', ownerId };
     }

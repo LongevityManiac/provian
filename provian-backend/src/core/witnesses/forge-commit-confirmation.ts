@@ -22,7 +22,8 @@
  * and names that vendor identity as its author. A push's commit also counts only
  * when that push introduced it: GitLab's own push events must show its first push
  * after registration; Bitbucket's own commit graph must show it reachable from the
- * pushed tip and from no other branch or tag head (nor the branch's pre-push tip).
+ * pushed tip and from none of the heads the relay recorded for the repository
+ * (bitbucket-ref-heads.ts), asked by the receiver or the push-range sweep.
  * Until it is confirmed the PE records and does not mint (it
  * seals `pending_evidence`, the hold the pending-evidence resolver sweeps
  * hourly). A confirmation that succeeds later releases the sealed value; a
@@ -156,34 +157,28 @@ export type ForgeAuthorSubject =
      */
     readonly registeredAtMs?: number;
     /**
-     * Bitbucket only: the branch update the push delivered, so Bitbucket itself can
-     * say which commits it introduced (see `fetchBitbucketIntroducedCommits`).
-     * Bitbucket's API records no push, so a commit counts only when it is reachable
-     * from the pushed tip and from no other ref the repository has.
+     * Bitbucket only: the receiver (or the push-range sweep) already had Bitbucket's
+     * own commit graph list this commit as one the push introduced (see
+     * `fetchBitbucketIntroducedCommits`). Bitbucket records no push, so nothing else
+     * can show it; without it a Bitbucket push commit stays held.
      */
-    readonly introduction?: BitbucketPushIntroduction;
-    /** Bitbucket only: the receiver already had Bitbucket list this commit as one the push introduced. */
     readonly introducedByPush?: boolean;
   }
   /** A GitLab merge request (iid) or Bitbucket pull request (id) that must be merged as exactly the confirmed commit. */
   | { readonly kind: 'merge'; readonly number: number };
 
-/** One branch update a Bitbucket push delivered, and every branch the same delivery updated. */
-export interface BitbucketPushIntroduction {
-  /** The branch's new tip. */
+/**
+ * What a Bitbucket push introduced is asked of Bitbucket's own commit graph: the
+ * commits reachable from the pushed tip and from none of `excludeShas`. The
+ * relay builds the exclusions itself, from every branch and tag head it has
+ * recorded for the repository (see bitbucket-ref-heads.ts); a delivery's own
+ * `old` tips may only add to them.
+ */
+export interface BitbucketIntroductionQuery {
   readonly newSha: string;
-  /** The tips of every branch this delivery updated, before the push (null for a new branch). */
-  readonly oldShas: readonly string[];
-  /** The names of every branch this delivery updated. */
-  readonly updatedBranches: readonly string[];
-}
-
-function isIntroduction(value: unknown): value is BitbucketPushIntroduction {
-  if (value === null || typeof value !== 'object') return false;
-  const v = value as Record<string, unknown>;
-  return typeof v.newSha === 'string' && FULL_SHA_RE.test(v.newSha)
-    && Array.isArray(v.oldShas) && v.oldShas.every((x) => typeof x === 'string' && FULL_SHA_RE.test(x))
-    && Array.isArray(v.updatedBranches) && v.updatedBranches.every((x) => typeof x === 'string' && x.length > 0 && x.length <= 255);
+  readonly excludeShas: readonly string[];
+  /** Resume an earlier, bounded listing at Bitbucket's own next page. */
+  readonly startUrl?: string | null;
 }
 
 /** The Bitbucket person account a signed push delivery names as its actor (intake's reading). */
@@ -649,8 +644,8 @@ async function gitLabPusherOf(
   }
   if (!human) return { status: 'not_found', reason: 'pusher_not_a_person' };
   const candidates: AuthorKeyCandidate[] = [];
+  // The numeric id alone: a GitLab username can be changed and re-taken.
   pushIdentity(candidates, 'account_id', id);
-  pushIdentity(candidates, 'username', username);
   return { status: 'identified', candidates };
 }
 
@@ -725,7 +720,6 @@ async function providerIdentity(
       if (!merged) return { status: 'not_found', reason: 'merge_request_not_merged_as_this_commit' };
       const author = record(body.author);
       pushIdentity(candidates, 'account_id', author.id);
-      pushIdentity(candidates, 'username', author.username);
     } else {
       // Bitbucket reports a merge commit by a hash prefix of at least 12 characters.
       const hash = record(body.merge_commit).hash;
@@ -735,7 +729,6 @@ async function providerIdentity(
       const author = record(body.author);
       pushIdentity(candidates, 'account_id', author.account_id);
       pushIdentity(candidates, 'account_id', author.uuid);
-      pushIdentity(candidates, 'username', author.nickname);
     }
     return candidates.length > 0
       ? { status: 'identified', candidates }
@@ -771,16 +764,9 @@ async function providerIdentity(
     // ref of the repository (a replayed SHA, a branch moved onto existing work) is
     // not this push's. Bitbucket records no push, so Bitbucket's own commit graph
     // answers. Unknown is held, never minted.
-    if (subject.introducedByPush !== true) {
-      if (subject.introduction === undefined) return { status: 'not_found', reason: 'introduction_not_recorded' };
-      const introduced = await fetchBitbucketIntroducedCommits(repo, subject.introduction, token, fetchImpl);
-      if (introduced.status !== 'listed') return { status: 'unavailable', reason: introduced.reason };
-      if (!introduced.commits.some((c) => c.sha === sha)) {
-        return introduced.complete
-          ? { status: 'not_found', reason: 'commit_not_introduced_by_push' }
-          : { status: 'unavailable', reason: 'push_range_search_bounded' };
-      }
-    }
+    // A record without that answer (one held before deliveries kept it) stays held:
+    // unknown is never minted, and never refused for good either.
+    if (subject.introducedByPush !== true) return { status: 'unavailable', reason: 'introduction_not_recorded' };
     // Bitbucket records no pusher for a push. A vendor-authored commit Bitbucket
     // has just confirmed is credited to the person account the signed push
     // delivery names as its actor; an actor that is not a person is no one.
@@ -798,8 +784,8 @@ async function providerIdentity(
     }
     const account = record(author.user);
     pushIdentity(candidates, 'account_id', account.account_id);
+    // Bitbucket's resolved account (its permanent ids), never the owner-chosen nickname.
     pushIdentity(candidates, 'account_id', account.uuid);
-    pushIdentity(candidates, 'username', account.nickname);
     pushIdentity(candidates, 'email', email);
   }
   return candidates.length > 0
@@ -904,18 +890,44 @@ export interface ProviderPushCommit {
 }
 
 export type ProviderPushCommits =
-  | { readonly status: 'listed'; readonly commits: readonly ProviderPushCommit[]; readonly complete: boolean }
-  | { readonly status: 'unavailable'; readonly reason: string };
+  | {
+    readonly status: 'listed';
+    readonly commits: readonly ProviderPushCommit[];
+    readonly complete: boolean;
+    /** Where a bounded read resumes (Bitbucket: its own next-page URL; GitLab: a page number). */
+    readonly next?: string | null;
+  }
+  | { readonly status: 'unavailable'; readonly reason: string; readonly notFound?: boolean };
 
-/** How many pages (100 commits each) of a Bitbucket push range are read. */
+/** How many pages (100 commits each) of a push range are read in one call (later calls resume). */
 const PUSH_RANGE_MAX_PAGES = 10;
 
+/** GitLab: the project's default branch and the commit it points at, or null when it has none. */
+async function gitLabDefaultBranch(
+  base: string,
+  headers: Record<string, string>,
+  fetchImpl: FetchImpl,
+): Promise<{ status: 'ok'; name: string | null; head: string | null } | { status: 'unavailable'; reason: string }> {
+  const project = await getJson(base, headers, fetchImpl);
+  if (project.status !== 200) return { status: 'unavailable', reason: statusReason('push_range_project', project.status) };
+  const name = record(project.body).default_branch;
+  if (typeof name !== 'string' || name.length === 0) return { status: 'ok', name: null, head: null };
+  const branch = await getJson(`${base}/repository/branches/${encodeURIComponent(name)}`, headers, fetchImpl);
+  if (branch.status !== 200) return { status: 'unavailable', reason: statusReason('push_range_branch', branch.status) };
+  const head = record(record(branch.body).commit).id;
+  return { status: 'ok', name, head: typeof head === 'string' && FULL_SHA_RE.test(head.toLowerCase()) ? head.toLowerCase() : null };
+}
+
 /**
- * The commits between `fromSha` (exclusive) and `toSha` on the provider, when a
- * delivery lists fewer than the push carried (GitLab lists at most 20, Bitbucket
- * at most 5 per branch). Every commit returned is still confirmed on its own
- * before it records anything; this only names them. A range with no `from` (a
- * new branch) is not read: its commits are whatever the delivery lists.
+ * GitLab: the commits a push carried, when its delivery lists fewer than it
+ * carried (GitLab lists at most 20). With a `from` (an existing branch moved
+ * forward), GitLab's compare of `from..to`. A new branch has no `from`: its
+ * commits are those not on the project's default branch (`default..to`), and
+ * when the push created the default branch itself (the first push to an empty
+ * project), the whole history of `to`, read page by page (`startPage` resumes a
+ * bounded read). Every commit returned is still confirmed on its own (first
+ * pushed after registration, authored by the attributed person) before it
+ * records; this only names them.
  */
 export async function fetchProviderPushCommits(
   repo: ForgeRepoRef,
@@ -923,106 +935,140 @@ export async function fetchProviderPushCommits(
   toSha: string,
   token: string | null,
   fetchImpl: FetchImpl = guardedFetch,
+  startPage = 1,
 ): Promise<ProviderPushCommits> {
-  const base = repoUrl(repo);
+  const base = repo.provider === 'gitlab' ? repoUrl(repo) : null;
   const to = toSha.toLowerCase();
-  const from = fromSha === null ? null : fromSha.toLowerCase();
-  if (base === null || !FULL_SHA_RE.test(to)) return { status: 'unavailable', reason: 'push_range_reference_invalid' };
-  if (from === null || !FULL_SHA_RE.test(from) || /^0+$/.test(from)) {
-    return { status: 'unavailable', reason: 'push_range_has_no_base' };
+  const from = fromSha === null || /^0+$/.test(fromSha) ? null : fromSha.toLowerCase();
+  if (base === null || !FULL_SHA_RE.test(to) || (from !== null && !FULL_SHA_RE.test(from))) {
+    return { status: 'unavailable', reason: 'push_range_reference_invalid' };
   }
   const headers = authHeaders(repo.provider, token);
   const commits: ProviderPushCommit[] = [];
-  const add = (raw: unknown, idField: 'id' | 'hash'): void => {
+  const add = (raw: unknown): void => {
     const body = record(raw);
-    const sha = typeof body[idField] === 'string' ? (body[idField] as string).toLowerCase() : null;
+    const sha = typeof body.id === 'string' ? body.id.toLowerCase() : null;
     if (sha !== null && FULL_SHA_RE.test(sha) && !commits.some((c) => c.sha === sha)) commits.push({ sha, body });
   };
+  const compare = async (fromRef: string): Promise<ProviderPushCommits | null> => {
+    const result = await getJson(`${base}/repository/compare?from=${encodeURIComponent(fromRef)}&to=${to}&straight=true`, headers, fetchImpl);
+    if (result.status !== 200) return { status: 'unavailable', reason: statusReason('push_range', result.status) };
+    const list = record(result.body).commits;
+    if (!Array.isArray(list)) return { status: 'unavailable', reason: 'push_range_unreadable' };
+    for (const raw of list) add(raw);
+    return null;
+  };
   try {
-    if (repo.provider === 'gitlab') {
-      const result = await getJson(`${base}/repository/compare?from=${from}&to=${to}&straight=true`, headers, fetchImpl);
-      if (result.status !== 200) return { status: 'unavailable', reason: statusReason('push_range', result.status) };
-      const list = record(result.body).commits;
-      if (!Array.isArray(list)) return { status: 'unavailable', reason: 'push_range_unreadable' };
-      for (const raw of list) add(raw, 'id');
-      return { status: 'listed', commits, complete: true };
+    if (from !== null) {
+      const failed = await compare(from);
+      return failed ?? { status: 'listed', commits, complete: true, next: null };
     }
-    let url: string | null = `${base}/commits?include=${to}&exclude=${from}&pagelen=100`;
-    for (let page = 0; page < PUSH_RANGE_MAX_PAGES && url !== null; page += 1) {
-      const result = await getJson(url, headers, fetchImpl);
-      if (result.status !== 200) return { status: 'unavailable', reason: statusReason('push_range', result.status) };
-      const body = record(result.body);
-      if (!Array.isArray(body.values)) return { status: 'unavailable', reason: 'push_range_unreadable' };
-      for (const raw of body.values) add(raw, 'hash');
-      // Only the provider's own next page is followed, and only on its own host.
-      url = typeof body.next === 'string' && body.next.startsWith(`${BITBUCKET_API}/`) ? body.next : null;
+    const defaultBranch = await gitLabDefaultBranch(base, headers, fetchImpl);
+    if (defaultBranch.status !== 'ok') return defaultBranch;
+    if (defaultBranch.name !== null && defaultBranch.head !== null && defaultBranch.head !== to && startPage === 1) {
+      const failed = await compare(defaultBranch.name);
+      if (failed !== null) return failed;
+      if (commits.length > 0) return { status: 'listed', commits, complete: true, next: null };
     }
-    return { status: 'listed', commits, complete: url === null };
+    // The push created the default branch (or the branch holds nothing beyond it):
+    // read the history of `to` itself.
+    let page = startPage;
+    for (let read = 0; read < PUSH_RANGE_MAX_PAGES; read += 1, page += 1) {
+      const result = await getJson(`${base}/repository/commits?ref_name=${to}&per_page=100&page=${page}`, headers, fetchImpl);
+      if (result.status !== 200) return { status: 'unavailable', reason: statusReason('push_range', result.status) };
+      if (!Array.isArray(result.body)) return { status: 'unavailable', reason: 'push_range_unreadable' };
+      for (const raw of result.body) add(raw);
+      if (result.body.length < 100) return { status: 'listed', commits, complete: true, next: null };
+    }
+    return { status: 'listed', commits, complete: false, next: String(page) };
   } catch {
     return { status: 'unavailable', reason: 'push_range_lookup_failed' };
   }
 }
 
 /** How many pages (100 refs each) of a Bitbucket repository's branches and tags are read. */
-const REFS_MAX_PAGES = 20;
+const REFS_MAX_PAGES = 50;
 
 /**
- * The commits a Bitbucket push introduced to the repository, from Bitbucket's own
- * commit graph: every commit reachable from the pushed tip and from no other ref
- * the repository has (every other branch and tag head, and the pre-push tip of
- * every branch the same delivery updated). A replayed SHA already reachable from
- * another branch, and a branch created at or moved onto existing work, introduce
- * nothing; a person's older commit pushed for the first time is introduced. The
- * branches the same delivery updated are not excluded, so a commit two of them
- * carry is listed for each and the receiver counts it once.
+ * Every branch and tag head of a Bitbucket repository, from Bitbucket's API: the
+ * snapshot the relay keeps of a repository it has not yet recorded heads for (at
+ * registration, when a read token is given, or by the one-time backfill).
  */
-export async function fetchBitbucketIntroducedCommits(
+export async function fetchBitbucketRefHeads(
   repo: ForgeRepoRef,
-  introduction: BitbucketPushIntroduction,
   token: string | null,
   fetchImpl: FetchImpl = guardedFetch,
-): Promise<ProviderPushCommits> {
+): Promise<{ status: 'listed'; heads: string[] } | { status: 'unavailable'; reason: string }> {
   const base = repo.provider === 'bitbucket' ? repoUrl(repo) : null;
-  const tip = introduction.newSha.toLowerCase();
-  if (base === null || !FULL_SHA_RE.test(tip)) return { status: 'unavailable', reason: 'push_range_reference_invalid' };
+  if (base === null) return { status: 'unavailable', reason: 'refs_reference_invalid' };
   const headers = authHeaders(repo.provider, token);
-  const updated = new Set(introduction.updatedBranches);
-  const exclude = new Set<string>();
-  for (const old of introduction.oldShas) if (FULL_SHA_RE.test(old.toLowerCase())) exclude.add(old.toLowerCase());
-  const answer = (status: number): ProviderPushCommits =>
-    ({ status: 'unavailable', reason: statusReason(status === 401 || status === 403 || status === 404 ? 'push_range_access' : 'push_range', status) });
+  const heads = new Set<string>();
   try {
     let url: string | null = `${base}/refs?pagelen=100`;
-    let pages = 0;
-    for (; url !== null && pages < REFS_MAX_PAGES; pages += 1) {
+    for (let pages = 0; url !== null && pages < REFS_MAX_PAGES; pages += 1) {
       const result = await getJson(url, headers, fetchImpl);
-      if (result.status !== 200) return answer(result.status);
+      if (result.status !== 200) return { status: 'unavailable', reason: statusReason('refs', result.status) };
       const body = record(result.body);
       if (!Array.isArray(body.values)) return { status: 'unavailable', reason: 'refs_unreadable' };
       for (const raw of body.values) {
-        const ref = record(raw);
-        const hash = record(ref.target).hash;
-        if (typeof hash !== 'string' || !FULL_SHA_RE.test(hash.toLowerCase())) continue;
-        if (ref.type === 'branch' && typeof ref.name === 'string' && updated.has(ref.name)) continue;
-        exclude.add(hash.toLowerCase());
+        const hash = record(record(raw).target).hash;
+        if (typeof hash === 'string' && FULL_SHA_RE.test(hash.toLowerCase())) heads.add(hash.toLowerCase());
       }
       url = typeof body.next === 'string' && body.next.startsWith(`${BITBUCKET_API}/`) ? body.next : null;
     }
     if (url !== null) return { status: 'unavailable', reason: 'refs_search_bounded' };
-    if (exclude.has(tip)) return { status: 'listed', commits: [], complete: true };
-    // POST carries include/exclude in the body, so any number of refs fits.
-    const form = new URLSearchParams();
-    form.append('include', tip);
-    for (const sha of exclude) form.append('exclude', sha);
-    const commits: ProviderPushCommit[] = [];
-    let next: string | null = `${base}/commits?pagelen=100`;
+    return { status: 'listed', heads: [...heads].sort() };
+  } catch {
+    return { status: 'unavailable', reason: 'refs_lookup_failed' };
+  }
+}
+
+/**
+ * The commits a Bitbucket push introduced, from Bitbucket's own commit graph:
+ * every commit reachable from the pushed tip and from none of the exclusions
+ * (every head the relay has recorded for the repository, and the pre-push tips
+ * the delivery names). A replayed SHA already reachable from a recorded head,
+ * and a branch created at or moved onto existing work, introduce nothing; a
+ * person's older commit pushed for the first time is introduced. A bounded read
+ * returns Bitbucket's own `next` page, so a later call resumes it. A 404 is
+ * `not_found`: the tip, or one of the exclusions, is not in the repository.
+ */
+export async function fetchBitbucketIntroducedCommits(
+  repo: ForgeRepoRef,
+  query: BitbucketIntroductionQuery,
+  token: string | null,
+  fetchImpl: FetchImpl = guardedFetch,
+): Promise<ProviderPushCommits> {
+  const base = repo.provider === 'bitbucket' ? repoUrl(repo) : null;
+  const tip = query.newSha.toLowerCase();
+  if (base === null || !FULL_SHA_RE.test(tip)) return { status: 'unavailable', reason: 'push_range_reference_invalid' };
+  const exclude = new Set<string>();
+  for (const sha of query.excludeShas) {
+    const lower = sha.toLowerCase();
+    if (!FULL_SHA_RE.test(lower)) return { status: 'unavailable', reason: 'push_range_reference_invalid' };
+    exclude.add(lower);
+  }
+  if (exclude.has(tip)) return { status: 'listed', commits: [], complete: true, next: null };
+  const start = query.startUrl ?? null;
+  if (start !== null && !start.startsWith(`${base}/commits?`)) return { status: 'unavailable', reason: 'push_range_reference_invalid' };
+  const headers = authHeaders(repo.provider, token);
+  // POST carries include/exclude in the body, so any number of heads fits.
+  const form = new URLSearchParams();
+  form.append('include', tip);
+  for (const sha of exclude) form.append('exclude', sha);
+  const commits: ProviderPushCommit[] = [];
+  try {
+    let next: string | null = start ?? `${base}/commits?pagelen=100`;
     for (let page = 0; next !== null && page < PUSH_RANGE_MAX_PAGES; page += 1) {
       const response = await fetchBounded(next, {
         method: 'POST',
         headers: { ...headers, 'Content-Type': 'application/x-www-form-urlencoded' },
         body: form.toString(),
       }, { deadlineMs: CALL_DEADLINE_MS, maxBytes: CALL_MAX_BYTES, fetchImpl });
-      if (response.status !== 200) return answer(response.status);
+      if (response.status === 404) return { status: 'unavailable', reason: 'push_range_reference_not_found', notFound: true };
+      if (response.status !== 200) {
+        return { status: 'unavailable', reason: statusReason(response.status === 401 || response.status === 403 ? 'push_range_access' : 'push_range', response.status) };
+      }
       let body: Record<string, unknown>;
       try { body = record(await response.json()); } catch { return { status: 'unavailable', reason: 'push_range_unreadable' }; }
       if (!Array.isArray(body.values)) return { status: 'unavailable', reason: 'push_range_unreadable' };
@@ -1031,11 +1077,29 @@ export async function fetchBitbucketIntroducedCommits(
         const sha = typeof commit.hash === 'string' ? commit.hash.toLowerCase() : null;
         if (sha !== null && FULL_SHA_RE.test(sha) && !commits.some((c) => c.sha === sha)) commits.push({ sha, body: commit });
       }
-      next = typeof body.next === 'string' && body.next.startsWith(`${BITBUCKET_API}/`) ? body.next : null;
+      next = typeof body.next === 'string' && body.next.startsWith(`${base}/commits?`) ? body.next : null;
     }
-    return { status: 'listed', commits, complete: next === null };
+    return { status: 'listed', commits, complete: next === null, next };
   } catch {
     return { status: 'unavailable', reason: 'push_range_lookup_failed' };
+  }
+}
+
+/** Whether `sha` is a commit in this Bitbucket repository (true / false), or null when unknown. */
+export async function bitbucketCommitExists(
+  repo: ForgeRepoRef,
+  sha: string,
+  token: string | null,
+  fetchImpl: FetchImpl = guardedFetch,
+): Promise<boolean | null> {
+  const base = repo.provider === 'bitbucket' ? repoUrl(repo) : null;
+  if (base === null || !FULL_SHA_RE.test(sha.toLowerCase())) return null;
+  try {
+    const result = await getJson(`${base}/commit/${sha.toLowerCase()}`, authHeaders(repo.provider, token), fetchImpl);
+    if (result.status === 200) return typeof record(result.body).hash === 'string' && (record(result.body).hash as string).toLowerCase() === sha.toLowerCase();
+    return result.status === 404 ? false : null;
+  } catch {
+    return null;
   }
 }
 
@@ -1120,8 +1184,6 @@ export interface ForgeCommitConfirmationRecord {
   readonly registered_at_ms?: number;
   /** A Bitbucket push only: Bitbucket listed this commit as one the push introduced, at intake. */
   readonly introduced_by_push?: boolean;
-  /** A Bitbucket push only, when intake could not ask: the branch update, so the resolver asks Bitbucket. */
-  readonly push_introduction?: BitbucketPushIntroduction;
 }
 
 /** The merge action types: their authorship is the provider's merge-request / pull-request record. */
@@ -1167,8 +1229,7 @@ export function isConfirmationRecord(value: unknown, peId: string | null): value
     && (r.merge_number === undefined || (typeof r.merge_number === 'number' && Number.isSafeInteger(r.merge_number)))
     && (r.delivered_pusher === undefined || (r.provider === 'bitbucket' && isDeliveredPusher(r.delivered_pusher)))
     && (r.registered_at_ms === undefined || (typeof r.registered_at_ms === 'number' && Number.isFinite(r.registered_at_ms)))
-    && (r.introduced_by_push === undefined || (r.provider === 'bitbucket' && typeof r.introduced_by_push === 'boolean'))
-    && (r.push_introduction === undefined || (r.provider === 'bitbucket' && isIntroduction(r.push_introduction)));
+    && (r.introduced_by_push === undefined || (r.provider === 'bitbucket' && typeof r.introduced_by_push === 'boolean'));
 }
 
 /**
@@ -1264,7 +1325,6 @@ export async function confirmHeldForgeCommit(
       // A corroboration-only record mints nothing, so whether the push introduced the
       // commit is not its question: it asks only that the commit exists and whose it is.
       ...(record.introduced_by_push === true || record.pe_id === null ? { introducedByPush: true } : {}),
-      ...(record.push_introduction !== undefined ? { introduction: record.push_introduction } : {}),
     };
   const answer = await confirmForgeCommits(
     { provider: record.provider, installationId: record.installation_id, projectPath: record.project_path },

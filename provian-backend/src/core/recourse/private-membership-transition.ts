@@ -36,6 +36,12 @@ export interface PrivateMembershipTransition {
   readonly closure: Position | null;
   /** Relay time the transition was begun or its consents last opened (absent on older rows). */
   readonly openedAtMs?: number;
+  /**
+   * Relay time until which a consent challenge handed out for this transition may still be signed
+   * and queued: the latest challenge's expiry, or its issue time plus the signing window, whichever
+   * is later. Moved forward every time a challenge is issued.
+   */
+  readonly signableUntilMs?: number;
   /** Set when a join or renewal that nothing signed lapsed (its status is then `superseded`). */
   readonly lapsedUnsigned?: true;
 }
@@ -464,8 +470,9 @@ export async function rolloverPrivateMembershipTransition(db: Firestore, id: str
  * (never a departure), not turned into a departure, still waiting for consents, with no consent
  * recorded on any address, and no consent operation queued, submitted or confirmed for it (a
  * failed one was refused or reverted). Such a change cannot alter what any payee is owed, so it
- * must not hold anyone's payout. It lapses once its consents' signing window has passed since it
- * was begun or last opened; a row from before that time was recorded has passed it.
+ * must not hold anyone's payout. It lapses only once no challenge handed out for it can still be
+ * signed: its signing window has passed since it was begun or last opened, and since the latest
+ * challenge was issued (`signableUntilMs`). A row from before those times were recorded has passed them.
  */
 export function isUnsignedLapsableTransition(operation: PrivateMembershipTransition | undefined, ownerIdentity: string,
   consentOperationStatuses: readonly unknown[], nowMs: number): boolean {
@@ -478,7 +485,39 @@ export function isUnsignedLapsableTransition(operation: PrivateMembershipTransit
   const opened = operation.openedAtMs;
   if (typeof opened === 'number' && Number.isFinite(opened)
     && nowMs - opened < MEMBERSHIP_CONSENT_SIGNING_WINDOW_SECONDS * 1000) return false;
+  const signable = operation.signableUntilMs;
+  if (typeof signable === 'number' && Number.isFinite(signable) && nowMs <= signable) return false;
   return true;
+}
+
+/** Raised when challenges are asked for on a change that is no longer open (it lapsed or finished). */
+export const MEMBERSHIP_TRANSITION_NOT_OPEN = 'recourse_membership_transition_not_open';
+
+/**
+ * Record that consent challenges were just handed out for transition `id`, before they are returned:
+ * `signableUntilMs` moves forward to the later of their latest expiry and now plus the signing
+ * window, so the change cannot lapse while any of them can still be signed. It runs in a transaction
+ * that reads the transition and the owner, so it serializes with a lapse: if the change lapsed first,
+ * this refuses and no challenge is handed out.
+ */
+export async function markMembershipChallengesIssued(db: Firestore, id: string, expiresAtSeconds: readonly string[],
+  nowMs: number = Date.now()): Promise<void> {
+  const latestExpiryMs = expiresAtSeconds.reduce((max, value) => {
+    const seconds = /^[0-9]{1,15}$/.test(value) ? Number(value) : NaN;
+    return Number.isSafeInteger(seconds) ? Math.max(max, seconds * 1000) : max;
+  }, 0);
+  const signableUntilMs = Math.max(latestExpiryMs, nowMs + MEMBERSHIP_CONSENT_SIGNING_WINDOW_SECONDS * 1000);
+  await db.runTransaction(async tx => {
+    const ref = db.collection(PRIVATE_MEMBERSHIP_TRANSITIONS).doc(id);
+    const row = await tx.get(ref);
+    const operation = row.exists ? row.data() as PrivateMembershipTransition : undefined;
+    if (!operation) throw Error(MEMBERSHIP_TRANSITION_NOT_OPEN);
+    const owner = await tx.get(db.collection(R.owners).doc(operation.ownerIdentity));
+    if (owner.get('membershipTransition') !== id || operation.lapsedUnsigned
+      || (operation.status !== 'preparing' && operation.status !== 'consenting')) throw Error(MEMBERSHIP_TRANSITION_NOT_OPEN);
+    const prior = operation.signableUntilMs;
+    if (typeof prior !== 'number' || !Number.isFinite(prior) || prior < signableUntilMs) tx.update(ref, { signableUntilMs });
+  });
 }
 
 /**

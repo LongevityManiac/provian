@@ -1231,13 +1231,27 @@ const releaseJob: ProvianToolDef = {
     const pins = hireDeployment(await currentProtocolDeployment());
     const pinned = checkPinnedEscrow(e, pins);
     if ('refusal' in pinned) return errorResult(pinned.refusal);
-    if (e.status !== 'funded') return errorResult(`only a funded escrow can be released (escrow is '${String(e.status)}')`);
+    if (e.status !== 'funded' && e.status !== 'completed') return errorResult(`only a funded escrow can be released (escrow is '${String(e.status)}')`);
     if (typeof e.onchain_escrow_id !== 'string' || !BYTES32.test(e.onchain_escrow_id)) return errorResult('the escrow has no on-chain escrow id yet (not funded) — nothing to release');
     const me = localAgentAddress(ctx);
-    if (me && me.toLowerCase() !== lower(e.depositor_address)) return errorResult(`only the depositor ${String(e.depositor_address)} can release before auto-release; this machine's agent is ${me}`);
+    if (e.status === 'funded' && me && me.toLowerCase() !== lower(e.depositor_address)) return errorResult(`only the depositor ${String(e.depositor_address)} can release before auto-release; this machine's agent is ${me}`);
     // The relay confirms the reviewed delivery before any release is planned: a changed delivery stops here.
     const confirmed = await confirm();
     if (confirmed.status !== 200 && confirmed.status !== 201) return relayErrorResult('Release job (confirm the reviewed delivery)', confirmed);
+    // Already released (past auto_release_at the relay's confirmation releases it itself, or the keeper
+    // did): the worker is paid, and a releaseEscrow now would revert. No call to sign.
+    const job = (typeof confirmed.body === 'object' && confirmed.body !== null ? confirmed.body : {}) as { status?: unknown; payment_released?: unknown };
+    const after = e.status === 'completed' || job.payment_released === true || job.status === 'completed' ? null : await readHireEscrow(ctx, jobId);
+    if (after === null || (!('error' in after) && after.escrow.status === 'completed')) {
+      return jsonResult({
+        job_id: jobId,
+        delivery_pe_id: deliveryPeId,
+        settled: true,
+        calls: [],
+        job: confirmed.body,
+        next_step: 'The escrow is already released to the hired party (the auto-release); there is nothing to sign.',
+      });
+    }
     return jsonResult({
       job_id: jobId,
       delivery_pe_id: deliveryPeId,

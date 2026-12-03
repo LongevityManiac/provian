@@ -11,6 +11,18 @@ import { resolve } from 'node:path';
 
 const RULES = readFileSync(resolve(__dirname, '../../../../android/app/proguard-rules.pro'), 'utf8');
 
+/** `expo prebuild` rewrites the ProGuard file from app.json's expo-build-properties `extraProguardRules`. */
+function prebuildRules(): string {
+    const appJson = JSON.parse(readFileSync(resolve(__dirname, '../../../../app.json'), 'utf8')) as { expo: { plugins: unknown[] } };
+    for (const plugin of appJson.expo.plugins) {
+        if (Array.isArray(plugin) && plugin[0] === 'expo-build-properties') {
+            const rules = (plugin[1] as { android?: { extraProguardRules?: string } }).android?.extraProguardRules;
+            if (typeof rules === 'string') return rules;
+        }
+    }
+    return '';
+}
+
 const REQUIRED: Array<[string, RegExp]> = [
     ['generic signatures and annotations kept', /^-keepattributes\s+[^\n]*\bSignature\b[^\n]*\bRuntimeVisibleAnnotations\b/m],
     ['Drive model classes kept whole', /^-keep class com\.google\.api\.services\.drive\.\*\* \{ \*; \}/m],
@@ -27,6 +39,10 @@ export function missingDriveRules(rules: string): string[] {
 describe('Android release shrinking keeps the Drive client working', () => {
     it('the app ProGuard file keeps the Drive model and the API client', () => {
         expect(missingDriveRules(RULES)).toEqual([]);
+    });
+
+    it('a regenerated Android project keeps them too (app.json carries the same rules)', () => {
+        expect(missingDriveRules(prebuildRules())).toEqual([]);
     });
 
     it('RED: a file without them, or with them commented out, is caught', () => {

@@ -62,6 +62,29 @@ export interface RepairDeps {
   probe?: RuntimeProbe;
   /** OpenClaw OTel enablement (injectable for tests). */
   enableOtel?: typeof enableOpenClawOtel;
+  /**
+   * Restarts the observer service on the entrypoint just installed (`restartService` in service.ts).
+   * Called only when the repair re-pointed the service, so the daemon that was running (an npm or npx
+   * package, say) is replaced by the new target; installing alone leaves a running systemd unit or
+   * Windows task on its old process.
+   */
+  restartService?: (o: { env?: Record<string, string>; entrypoint?: { command: string; args: string[] } }) => { method: string };
+  /** The service definitions whose change means the service was re-pointed (tests); default the launchd
+   *  plist, the systemd unit and the Windows task definition. */
+  serviceArtifacts?: string[];
+}
+
+/** The files that define the observer service on each platform. */
+export function serviceArtifactPaths(home: string = homedir()): string[] {
+  return [
+    path.join(home, 'Library', 'LaunchAgents', 'ai.provian.observer.plist'),
+    path.join(home, '.config', 'systemd', 'user', 'provian-observer.service'),
+    path.join(home, '.provian', 'observer-task.xml'),
+  ];
+}
+
+function readAll(files: readonly string[]): string {
+  return files.map((f) => { try { return fs.readFileSync(f, 'utf-8'); } catch { return '\0absent'; } }).join('\0\0');
 }
 
 /**
@@ -136,10 +159,14 @@ export async function repairInstall(deps: RepairDeps): Promise<RepairOutcome> {
   if (!deps.execPath) await ensureInstallerNodeAvailable();
   const execPath = deps.execPath ?? resolveStoreCapableNodeBin();
 
-  const svc = deps.installService({
+  const serviceFiles = deps.serviceArtifacts ?? serviceArtifactPaths();
+  const serviceBefore = readAll(serviceFiles);
+  const serviceOptions = {
     env: { OTEL_EXPORTER_OTLP_ENDPOINT: `http://localhost:${deps.otlpPort}` },
     entrypoint: { command: execPath, args: target.observerArgs },
-  });
+  };
+  let svc = deps.installService(serviceOptions);
+  const repointed = readAll(serviceFiles) !== serviceBefore;
 
   let hookPath: string | null = null;
   let hookAction: string | null = null;
@@ -176,6 +203,17 @@ export async function repairInstall(deps: RepairDeps): Promise<RepairOutcome> {
   const grokHooks: GrokHookRemoval = (deps.removeGrokHooks ?? (() => removeGrokHooks()))();
   if (grokHooks === 'foreign') notes.push('~/.grok/hooks/provian.json is not Provian\'s; left in place');
   if (grokHooks === 'error') notes.push('the retired Provian Grok hook file could not be removed');
+
+  // Re-pointed: restart LAST, so the daemon that was running (which may be this repair's own parent,
+  // and whose stop may end this process) is replaced by the new target after everything else is done.
+  if (deps.restartService && repointed) {
+    try {
+      svc = deps.restartService(serviceOptions);
+      notes.push('the observer service was re-pointed and restarted on the new runtime');
+    } catch (err) {
+      notes.push(`the observer service was re-pointed but could not be restarted (${(err as Error).message}); it runs the new runtime from its next start`);
+    }
+  }
 
   // Re-read what we just wrote and resolve every path it names.
   const baked = readBakedPaths(artifacts);

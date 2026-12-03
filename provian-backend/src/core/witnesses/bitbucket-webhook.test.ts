@@ -21,24 +21,38 @@ import type { BitbucketAppConfig } from './bitbucket-app-config';
 import { createServiceInstall, revokeOwnedServiceInstalls } from './service-installs';
 import { makeWitnessFakeDeps, type WitnessStagedAct } from './__test-helpers__/witness-fake-deps';
 import * as forgeConfirmation from './forge-commit-confirmation';
+import * as refHeads from './bitbucket-ref-heads';
 
 // Every delivery now asks the provider whether its commit exists. These suites
 // cover the receiver's other invariants, so the provider confirms by default;
 // forge-commit-confirmation.test.ts drives every provider answer, with its RED
 // controls, through the real confirmation code.
-// Bitbucket's commit graph is never asked here (no network): the receiver falls back to
-// the commits the delivery lists, held for the confirmation step to check.
+// Bitbucket's commit graph is never asked here (no network). Every repository has a
+// recorded heads snapshot, and the graph answers that each push introduced exactly its
+// tip, authored as `graphAuthors` says (default: the mapped fixture author).
+// forge-commit-once.test.ts drives the real graph question and the heads record.
 let confirmSpy: jest.SpiedFunction<typeof forgeConfirmation.confirmForgeCommits>;
 let introducedSpy: jest.SpiedFunction<typeof forgeConfirmation.fetchBitbucketIntroducedCommits>;
+let headsSpy: jest.SpiedFunction<typeof refHeads.readBitbucketRefHeads>;
+const graphAuthors = new Map<string, Record<string, unknown>>();
 beforeEach(() => {
+  graphAuthors.clear();
   confirmSpy = jest.spyOn(forgeConfirmation, 'confirmForgeCommits')
     .mockResolvedValue({ status: 'confirmed', optionalConfirmed: [] });
   introducedSpy = jest.spyOn(forgeConfirmation, 'fetchBitbucketIntroducedCommits')
-    .mockResolvedValue({ status: 'unavailable', reason: 'push_range_lookup_failed' });
+    .mockImplementation(async (_repo, query) => ({
+      status: 'listed', complete: true, next: null,
+      commits: [{ sha: query.newSha, body: { hash: query.newSha, author: graphAuthors.get(query.newSha) ?? { raw: 'Author <author@example.com>' } } }],
+    }));
+  headsSpy = jest.spyOn(refHeads, 'readBitbucketRefHeads').mockImplementation(async (_db, projectPath, repoUuid) => ({
+    schema_version: 'bitbucket-ref-heads/v1', project_path: projectPath, repo_uuid: repoUuid,
+    snapshot_heads: [], snapshot_at_ms: 0, snapshot_source: 'registration_ssh', heads: [], updated_at_ms: 0,
+  }));
 });
 afterEach(() => {
   confirmSpy.mockRestore();
   introducedSpy.mockRestore();
+  headsSpy.mockRestore();
 });
 
 /** A registration that proved control of the project by deploy key (what the registration route records). */
@@ -617,6 +631,7 @@ it('credits a hosted commit only to the authenticated human actor', async () => 
     authorKey: normalizeAuthorKey({ type: 'email', value: 'owner@example.com' })!,
   });
   const deliver = (id: string, email: string, type: string) => {
+    graphAuthors.set(PUSH_SHA, { raw: `Author <${email}>` });
     const rawBody = JSON.stringify(makePushPayload({
       actor: { type, account_id: '777', nickname: 'pusher' },
       push: { changes: [{ new: { type: 'branch', name: 'main', target: {
@@ -647,6 +662,7 @@ it('a held vendor-authored Bitbucket push keeps the delivered pusher for the hou
     agentWalletId: 'pusher-wallet', agentId: 'pusher-id', agentAddress: '0x1',
     authorKey: normalizeAuthorKey({ type: 'account_id', value: '777' })!,
   });
+  graphAuthors.set(PUSH_SHA, { raw: 'Claude <noreply@anthropic.com>' });
   const rawBody = JSON.stringify(makePushPayload({
     actor: { type: 'user', account_id: '777', nickname: 'pusher' },
     push: { changes: [{ new: { type: 'branch', name: 'main', target: {

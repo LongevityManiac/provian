@@ -588,22 +588,29 @@ function hashesOf(keys: readonly AuthorKeyCandidate[]): Set<string> {
   return out;
 }
 
-/** The author-key hashes a GitHub identity link proves: the account id, its login, and the emails GitHub verified. */
+/**
+ * The author-key hashes a GitHub identity link proves: the account id and the
+ * emails GitHub verified. Only identifiers the forge never reassigns are proof
+ * keys; a login can be renamed and taken by someone else, so it proves nothing.
+ */
 function gitHubLinkKeys(link: Record<string, unknown>): Set<string> {
   const keys: AuthorKeyCandidate[] = [];
   if (typeof link.github_id === 'string') keys.push({ type: 'account_id', value: link.github_id });
-  if (typeof link.github_login === 'string') keys.push({ type: 'username', value: link.github_login });
   const hashes = hashesOf(keys);
   for (const hash of linkEmailHashes(link)) hashes.add(hash);
   return hashes;
 }
 
-/** The author-key hashes a GitLab/Bitbucket identity link proves. */
+/**
+ * The author-key hashes a GitLab/Bitbucket identity link proves: the account's
+ * permanent ids (GitLab's numeric id; Bitbucket's account id and UUID) and its
+ * confirmed emails. A GitLab username or Bitbucket nickname is chosen by its
+ * owner, can be changed, and can then be taken by someone else: never a proof key.
+ */
 function forgeLinkKeys(link: Record<string, unknown>): Set<string> {
   const keys: AuthorKeyCandidate[] = [];
   if (typeof link.account_id === 'string') keys.push({ type: 'account_id', value: link.account_id });
   if (typeof link.uuid === 'string') keys.push({ type: 'account_id', value: link.uuid });
-  if (typeof link.username === 'string') keys.push({ type: 'username', value: link.username });
   const hashes = hashesOf(keys);
   for (const hash of linkEmailHashes(link)) hashes.add(hash);
   return hashes;
@@ -676,7 +683,8 @@ async function accountHeldByOneWallet(
  * identity (an email, a login, an account id) maps only to a wallet that proved
  * it: the forge itself said, to that wallet's own credential, that the account
  * is theirs and the email is one it confirmed. A key no live link proves — and
- * every `signature_key` — proves nothing.
+ * every `signature_key` and every `username` (owner-chosen, renameable, re-takeable)
+ * — proves nothing.
  */
 export async function provenAccountForKey(
   db: Firestore,
@@ -684,7 +692,7 @@ export async function provenAccountForKey(
   walletId: string,
   authorKey: NormalizedAuthorKey,
 ): Promise<string | null> {
-  if (authorKey.type === 'signature_key') return null;
+  if (authorKey.type === 'signature_key' || authorKey.type === 'username') return null;
   for (const account of await provenAccountsOf(db, provider, walletId)) {
     if (!account.keyHashes.has(authorKey.hash)) continue;
     if (await accountHeldByOneWallet(db, provider, account.accountId, walletId)) return account.accountId;
@@ -886,6 +894,7 @@ export function extractGitHubAuthorKeyCandidates(payload: Record<string, unknown
   pushCandidate(candidates, 'email', author.email);
   pushCandidate(candidates, 'username', author.username);
   pushCandidate(candidates, 'username', asRecord(asRecord(payload.pull_request).user).login);
+  pushCandidate(candidates, 'account_id', asRecord(asRecord(payload.pull_request).user).id);
   return dedupeCandidates(candidates);
 }
 
@@ -925,15 +934,13 @@ export function extractGitLabAuthorKeyCandidates(
     const sender = verifiedHumanPusher ? gitLabHostedPusher(payload) : null;
     if (!sender) return [];
     pushCandidate(candidates, 'account_id', sender.id);
-    pushCandidate(candidates, 'username', sender.username);
     pushCandidate(candidates, 'email', payload.user_email);
     return dedupeCandidates(candidates);
   }
 
+  // A GitLab username can be changed and re-taken: only the numeric id and email identify.
   pushCandidate(candidates, 'email', email);
-  pushCandidate(candidates, 'username', author.username);
   const attrs = asRecord(payload.object_attributes);
-  pushCandidate(candidates, 'username', attrs.author_username);
   pushCandidate(candidates, 'account_id', attrs.author_id);
   return dedupeCandidates(candidates);
 }
@@ -967,7 +974,7 @@ export function bitbucketPusherCandidates(pusher: BitbucketPusher): AuthorKeyCan
   const candidates: AuthorKeyCandidate[] = [];
   pushCandidate(candidates, 'account_id', pusher.account_id);
   pushCandidate(candidates, 'account_id', pusher.uuid);
-  pushCandidate(candidates, 'username', pusher.nickname);
+  // Never the nickname: owner-chosen and not unique, so it identifies no one.
   return dedupeCandidates(candidates);
 }
 
@@ -991,7 +998,6 @@ export function extractBitbucketCommitAuthorKeyCandidates(
   const account = asRecord(author.user);
   pushCandidate(candidates, 'account_id', account.account_id);
   pushCandidate(candidates, 'account_id', account.uuid);
-  pushCandidate(candidates, 'username', account.nickname);
   pushCandidate(candidates, 'email', email);
   return dedupeCandidates(candidates);
 }
@@ -1022,6 +1028,5 @@ export function extractBitbucketAuthorKeyCandidates(
   const author = asRecord(asRecord(payload.pullrequest).author);
   pushCandidate(candidates, 'account_id', author.account_id);
   pushCandidate(candidates, 'account_id', author.uuid);
-  pushCandidate(candidates, 'username', author.nickname);
   return dedupeCandidates(candidates);
 }

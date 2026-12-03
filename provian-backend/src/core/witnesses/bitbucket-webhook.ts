@@ -4,11 +4,12 @@
  * The Bitbucket equivalent of github-webhook.ts / gitlab-webhook.ts. Receives
  * a Bitbucket webhook delivery, verifies the `X-Hub-Signature` HMAC over the
  * raw body, dedups, asks Bitbucket's own commit graph which commits the push
- * introduced (reachable from the pushed tip and from no other branch or tag
- * head), submits one PE per introduced commit via the standard relay path, and
- * triggers cross-witness corroboration via CorroborationManager. When Bitbucket
- * cannot be asked, the commits the delivery lists are recorded held, never
- * minted, until the confirmation step can ask.
+ * introduced (reachable from the pushed tip and from none of the heads the relay
+ * recorded for the repository: bitbucket-ref-heads.ts), submits one PE per
+ * introduced commit via the standard relay path, and triggers cross-witness
+ * corroboration via CorroborationManager. A repository with no recorded heads,
+ * or a question Bitbucket cannot answer now, keeps the push as a range the
+ * hourly sweep reads later (forge-push-ranges.ts); nothing mints until then.
  *
  * **Auth model:** Bitbucket signs each delivery with HMAC-SHA256 over the raw
  * body keyed by the per-webhook secret, sent as `X-Hub-Signature: sha256=<hex>`
@@ -81,6 +82,17 @@ import {
   resolveForgeAttribution,
 } from '../agent-attribution/author-mappings';
 import { claimForgeCommit, deliveryHolderKey, forgeCommitHeldByOther } from './forge-commit-ledger';
+import {
+  BITBUCKET_RECORDED_HEADS_MAX,
+  bitbucketCommitParents,
+  readBitbucketRefHeads,
+  recordBitbucketPushedHeads,
+} from './bitbucket-ref-heads';
+import {
+  holdForgePushRange,
+  type ForgePushRangeRecord,
+  type ForgePushRangeStep,
+} from './forge-push-ranges';
 
 const PROVIDER = 'bitbucket' as const;
 const DELIVERIES_COLLECTION = 'witness_webhook_deliveries';
@@ -525,75 +537,185 @@ export async function handleBitbucketWebhook(
   };
 
   if (pushCommits !== null) {
-    // The commits this push introduced, from Bitbucket's own commit graph: reachable
-    // from each pushed tip and from no other ref. The delivery's own lists (five per
-    // branch, and possibly holding older work) only name candidates when Bitbucket
-    // cannot be asked now; those are held until it answers.
-    const updatedBranches = pushCommits.ranges.map((range) => range.branch);
+    // What the push introduced is Bitbucket's own commit graph asked against the
+    // heads the RELAY recorded for this repository (bitbucket-ref-heads.ts), never
+    // the delivery's word: its `old` tips only add exclusions. A repository with no
+    // recorded heads yet, an unanswered or bounded question: the range is kept and
+    // read later (forge-push-ranges.ts), never cut short, never minted unasked.
+    const recordedHeads = await readBitbucketRefHeads(deps.db, deliveredPath as string, repo.uuid);
     const oldShas = pushCommits.ranges.flatMap((range) => (range.oldSha === null ? [] : [range.oldSha]));
-    const events: Array<{ event: BitbucketPushCommitEvent; introduction: forgeConfirmation.BitbucketPushIntroduction | null }> = [];
-    const seen = new Set<string>();
-    const add = (event: BitbucketPushCommitEvent | null, introduction: forgeConfirmation.BitbucketPushIntroduction | null): void => {
-      if (event === null || seen.has(event.commitSha)) return;
-      seen.add(event.commitSha);
-      events.push({ event, introduction });
-    };
+    const excludeShas = [...new Set([...(recordedHeads?.heads ?? []), ...oldShas])];
+    const tally = newRangeTally();
     for (const range of pushCommits.ranges) {
-      const introduction = { newSha: range.newSha, oldShas, updatedBranches };
-      const introduced = await forgeConfirmation.fetchBitbucketIntroducedCommits(
-        { provider: PROVIDER, installationId: repo.uuid, projectPath: deliveredPath as string },
-        introduction, forgeConfirmation.installReadToken(install),
-      );
-      if (introduced.status === 'listed') {
-        for (const commit of introduced.commits) add(bitbucketCommitEvent(repo, range.branch, range.newSha, commit.body), null);
-        if (!introduced.complete) {
-          console.warn('[BitbucketWebhook] push_commit_list_truncated', {
-            delivery_id: input.deliveryId, repo_uuid: repo.uuid, reason: 'range_incomplete',
-          });
-        }
+      const hold = (reason: string, exclusions: readonly string[], headsRecorded: boolean, resume: string | null) => holdForgePushRange(deps.db, {
+        provider: PROVIDER, installation_id: repo.uuid, project_path: deliveredPath as string, install_user_id: install.user_id,
+        delivery_id: input.deliveryId as string, branch: range.branch, tip_sha: range.newSha,
+        exclude_shas: exclusions, heads_recorded: headsRecorded, resume,
+        pusher: bitbucketRangePusher(payload.actor), received_at_ms: Date.now(), reason,
+      });
+      if (recordedHeads === null) {
+        await hold('ref_record_missing', oldShas, false, null);
+        tally.held += 1;
         continue;
       }
-      for (const event of pushCommits.events) {
-        if (event.metadata.branch === range.branch && event.metadata.push_head_sha === range.newSha) add(event, introduction);
-      }
+      const step = await readBitbucketRange(context, { branch: range.branch, tip: range.newSha, excludeShas, resume: null }, tally);
+      if (step.kind === 'progress') await hold('bounded_read', excludeShas, true, step.resume);
+      else if (step.kind === 'retry') await hold(step.reason, step.excludeShas ?? excludeShas, true, null);
+      if (step.kind === 'progress' || step.kind === 'retry') tally.held += 1;
     }
-    const recorded: Array<{ commit_sha: string; pe_id: string; provider_confirmation: string }> = [];
-    let alreadyWitnessed = 0;
-    let replayed = 0;
-    for (const { event, introduction } of events) {
-      const outcome = await recordBitbucketWitness(context, event,
-        extractBitbucketCommitAuthorKeyCandidates(event.commit, payload.actor), null, introduction);
-      if (outcome.kind === 'recorded') recorded.push({ commit_sha: event.commitSha, pe_id: outcome.peId, provider_confirmation: outcome.confirmation });
-      if (outcome.kind === 'already_witnessed') alreadyWitnessed += 1;
-      if (outcome.kind === 'replayed') replayed += 1;
-    }
+    const recorded = tally.recorded;
     if (recorded.length === 0) {
+      if (tally.held > 0) return { status: 200, body: { held: true, reason: 'push_range_held' } };
       // Every commit this delivery names was recorded by an earlier delivery of the
       // same event: a replay under a fresh delivery id, acknowledged, recording nothing.
-      if (events.length > 0 && replayed === events.length) {
+      if (tally.seen.size > 0 && tally.replayed === tally.seen.size) {
         return { status: 200, body: { idempotent: true, reason: 'commit_event_already_recorded' } };
       }
       return {
         status: 200,
-        body: { dropped: true, reason: events.length === 0 ? 'no_commit_introduced_by_push'
-          : alreadyWitnessed > 0 ? 'commit_already_witnessed' : 'unmapped_author' },
+        body: { dropped: true, reason: tally.seen.size === 0 ? 'no_commit_introduced_by_push'
+          : tally.alreadyWitnessed > 0 ? 'commit_already_witnessed' : 'unmapped_author' },
       };
     }
     const last = recorded[recorded.length - 1];
-    return { status: 200, body: { pe_id: last.pe_id, provider_confirmation: last.provider_confirmation, commits: recorded } };
+    return {
+      status: 200,
+      body: { pe_id: last.pe_id, provider_confirmation: last.provider_confirmation, commits: recorded, ...(tally.held > 0 ? { held: true } : {}) },
+    };
   }
 
   const synthesized = single as SynthesizedEvent;
   const mergeNumber = forgeConfirmation.isForgeMergeActionType(synthesized.actionType)
     && typeof synthesized.metadata.pr_id === 'number' ? synthesized.metadata.pr_id as number : null;
   const outcome = await recordBitbucketWitness(context, synthesized,
-    extractBitbucketAuthorKeyCandidates({ pullrequest: payload.pullrequest }, synthesized.commitSha), mergeNumber, null);
+    extractBitbucketAuthorKeyCandidates({ pullrequest: payload.pullrequest }, synthesized.commitSha), mergeNumber);
   if (outcome.kind === 'recorded') {
     return { status: 200, body: { pe_id: outcome.peId, pe_hash: outcome.peHash, provider_confirmation: outcome.confirmation } };
   }
   if (outcome.kind === 'replayed') return { status: 200, body: { idempotent: true, reason: 'commit_event_already_recorded' } };
   if (outcome.kind === 'already_witnessed') return { status: 200, body: { dropped: true, reason: 'commit_already_witnessed' } };
   return { status: 200, body: { dropped: true, reason: 'unmapped_author' } };
+}
+
+/** What one push delivery (or one held range) recorded, across all its branches. */
+interface RangeTally {
+  readonly recorded: Array<{ commit_sha: string; pe_id: string; provider_confirmation: string }>;
+  readonly seen: Set<string>;
+  alreadyWitnessed: number;
+  replayed: number;
+  held: number;
+}
+
+function newRangeTally(): RangeTally {
+  return { recorded: [], seen: new Set(), alreadyWitnessed: 0, replayed: 0, held: 0 };
+}
+
+/** The delivery's actor, kept with a held range exactly as intake reads it (a person account, or no one). */
+function bitbucketRangePusher(actor: unknown): ForgePushRangeRecord['pusher'] {
+  const a = (actor ?? {}) as Record<string, unknown>;
+  const field = (x: unknown): string | null => (typeof x === 'string' && x.length <= 256 ? x : null);
+  return { type: field(a.type), account_id: field(a.account_id), uuid: field(a.uuid), nickname: field(a.nickname) };
+}
+
+/** How many recorded heads a 404 is checked against, one by one, for one Bitbucket no longer has. */
+const MISSING_HEAD_CHECKS_MAX = 50;
+
+/**
+ * Ask Bitbucket which commits the push to `tip` introduced, measured against
+ * `excludeShas`, and record each (once across the delivery). A head Bitbucket no
+ * longer has (garbage-collected after a force push) makes the whole question a
+ * 404: such heads are found, dropped from the record, and the question asked
+ * again; a tip Bitbucket does not have introduces nothing.
+ */
+async function readBitbucketRange(
+  context: BitbucketDeliveryContext,
+  query: { readonly branch: string; readonly tip: string; readonly excludeShas: readonly string[]; readonly resume: string | null },
+  tally: RangeTally,
+): Promise<ForgePushRangeStep> {
+  const { deps, install, repoUuid, deliveredPath } = context;
+  // A record that can take no more heads could not remember this tip: hold (fail closed).
+  const current = await readBitbucketRefHeads(deps.db, deliveredPath, repoUuid);
+  if (current !== null && current.heads.length >= BITBUCKET_RECORDED_HEADS_MAX) return { kind: 'retry', reason: 'ref_record_full' };
+  const repoRef = { provider: PROVIDER, installationId: repoUuid, projectPath: deliveredPath };
+  const token = forgeConfirmation.installReadToken(install);
+  let exclusions = [...query.excludeShas];
+  let listed = await forgeConfirmation.fetchBitbucketIntroducedCommits(repoRef,
+    { newSha: query.tip, excludeShas: exclusions, startUrl: query.resume }, token);
+  if (listed.status === 'unavailable' && listed.notFound === true) {
+    const tipExists = await forgeConfirmation.bitbucketCommitExists(repoRef, query.tip, token);
+    if (tipExists === false) return { kind: 'done', recorded: 0 };
+    if (tipExists === null) return { kind: 'retry', reason: 'push_range_reference_unknown' };
+    if (exclusions.length > MISSING_HEAD_CHECKS_MAX) return { kind: 'retry', reason: 'recorded_head_missing' };
+    const missing: string[] = [];
+    for (const head of exclusions) {
+      const exists = await forgeConfirmation.bitbucketCommitExists(repoRef, head, token);
+      if (exists === null) return { kind: 'retry', reason: 'push_range_reference_unknown' };
+      if (!exists) missing.push(head);
+    }
+    if (missing.length === 0) return { kind: 'retry', reason: 'push_range_reference_not_found' };
+    // A head Bitbucket no longer has excludes nothing it still has: drop it.
+    await recordBitbucketPushedHeads(deps.db, { projectPath: deliveredPath, repoUuid, tips: [], missing });
+    exclusions = exclusions.filter((head) => !missing.includes(head));
+    listed = await forgeConfirmation.fetchBitbucketIntroducedCommits(repoRef,
+      { newSha: query.tip, excludeShas: exclusions, startUrl: query.resume }, token);
+  }
+  if (listed.status !== 'listed') return { kind: 'retry', reason: listed.reason, excludeShas: exclusions };
+  const repo = { uuid: repoUuid, fullName: deliveredPath };
+  const ancestors: string[] = [];
+  let recordedHere = 0;
+  for (const commit of listed.commits) {
+    ancestors.push(...bitbucketCommitParents(commit.body));
+    if (tally.seen.has(commit.sha)) continue;
+    tally.seen.add(commit.sha);
+    const event = bitbucketCommitEvent(repo, query.branch, query.tip, commit.body);
+    if (event === null) continue;
+    const outcome = await recordBitbucketWitness(context, event,
+      extractBitbucketCommitAuthorKeyCandidates(event.commit, context.payload.actor), null);
+    if (outcome.kind === 'recorded') {
+      tally.recorded.push({ commit_sha: event.commitSha, pe_id: outcome.peId, provider_confirmation: outcome.confirmation });
+      recordedHere += 1;
+    }
+    if (outcome.kind === 'already_witnessed') tally.alreadyWitnessed += 1;
+    if (outcome.kind === 'replayed') tally.replayed += 1;
+  }
+  // The tip Bitbucket answered for is a head the relay has now seen: a later push
+  // (or a replay of this one) is measured against it. Its ancestors add nothing.
+  await recordBitbucketPushedHeads(deps.db, { projectPath: deliveredPath, repoUuid, tips: [query.tip], ancestors });
+  if (!listed.complete && typeof listed.next === 'string') return { kind: 'progress', recorded: recordedHere, resume: listed.next };
+  return { kind: 'done', recorded: recordedHere };
+}
+
+/**
+ * The hourly sweep's step for one held Bitbucket range: the same question intake
+ * would have asked, with the exclusions as they stood when the delivery arrived.
+ * A range held while the repository had no recorded heads is asked only against
+ * a snapshot taken before the delivery arrived; otherwise it stays held.
+ */
+export async function expandHeldBitbucketRange(
+  deps: AgentBankDeps,
+  range: ForgePushRangeRecord,
+): Promise<ForgePushRangeStep> {
+  const install = await getProvenServiceInstallByProjectPath(deps.db, PROVIDER, range.project_path);
+  if (install === null || install.revoked_at !== null || install.user_id !== range.install_user_id
+    || install.installation_id !== range.installation_id || !installControlProven(install)) {
+    return { kind: 'abandon', reason: 'install_changed' };
+  }
+  let excludeShas = [...range.exclude_shas];
+  if (!range.heads_recorded) {
+    const heads = await readBitbucketRefHeads(deps.db, range.project_path, range.installation_id);
+    if (heads === null) return { kind: 'retry', reason: 'ref_record_missing' };
+    if (heads.snapshot_at_ms > range.received_at_ms) return { kind: 'retry', reason: 'ref_snapshot_after_push' };
+    excludeShas = [...new Set([...excludeShas, ...heads.snapshot_heads])];
+  }
+  const context: BitbucketDeliveryContext = {
+    deps, install, repoUuid: range.installation_id, deliveredPath: range.project_path,
+    eventKey: 'repo:push', deliveryId: range.delivery_id, payload: { actor: range.pusher },
+  };
+  const step = await readBitbucketRange(context,
+    { branch: range.branch, tip: range.tip_sha, excludeShas, resume: range.resume }, newRangeTally());
+  return step.kind === 'retry'
+    ? { ...step, excludeShas: step.excludeShas ?? excludeShas, headsRecorded: true }
+    : step;
 }
 
 interface BitbucketDeliveryContext {
@@ -616,21 +738,15 @@ type BitbucketWitnessOutcome =
  * Attribute, confirm and record ONE commit (a pushed commit or a merge). The
  * commit records only when Bitbucket confirms it exists in this repository,
  * that its author (or, for a shared vendor author, the delivery's person
- * actor) is the attributed actor, and, for a push, that the commit was made at
- * or after this install's registration; and only when no other forge witness
- * holds the commit already.
+ * actor) is the attributed actor (a push commit is always one Bitbucket's graph
+ * listed as introduced); and only when no other witness holds the commit already.
  */
 async function recordBitbucketWitness(
   context: BitbucketDeliveryContext,
   synthesized: SynthesizedEvent,
   candidates: ReturnType<typeof extractBitbucketAuthorKeyCandidates>,
+  /** A merge's pull request; null for a push commit (always one Bitbucket's graph listed as introduced). */
   mergeNumber: number | null,
-  /**
-   * A push commit whose introduction Bitbucket could not be asked about at intake:
-   * the branch update to ask about later. Null when Bitbucket already listed the
-   * commit as introduced by this push (or for a merge).
-   */
-  introduction: forgeConfirmation.BitbucketPushIntroduction | null,
 ): Promise<BitbucketWitnessOutcome> {
   const { deps, install, repoUuid, deliveredPath } = context;
   const scope = installForgeAccountScope(install) as string;
@@ -689,8 +805,7 @@ async function recordBitbucketWitness(
           subject: mergeNumber !== null
             ? { kind: 'merge', number: mergeNumber }
             : {
-              kind: 'push', receivedAtMs, deliveredPusher,
-              ...(introduction === null || !willRecord ? { introducedByPush: true } : { introduction }),
+              kind: 'push', receivedAtMs, deliveredPusher, introducedByPush: true,
             },
           requireAttribution: willRecord,
         }),
@@ -773,7 +888,7 @@ async function recordBitbucketWitness(
           ? { merge_number: mergeNumber }
           : {
             delivered_pusher: deliveredPusher,
-            ...(introduction === null ? { introduced_by_push: true } : { push_introduction: introduction }),
+            introduced_by_push: true,
           }),
       });
     } catch (err) {

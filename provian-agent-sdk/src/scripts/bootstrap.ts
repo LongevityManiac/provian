@@ -255,11 +255,12 @@ async function main(): Promise<void> {
   // they resolve. Identity is untouched: no wallet, no credentials, no PE.
   if (verb === 'repair') {
     const { repairInstall, renderRepairOutcome } = await import('../repair-install.js');
-    const { installService } = await import('../observer/service.js');
+    const { installService, restartService } = await import('../observer/service.js');
     const { installGlobal } = await import('../hook-install.js');
     const { OTLP_DEFAULT_PORT } = await import('../observer/plugins/OTelPlugin.js');
     const outcome = await repairInstall({
       installService,
+      restartService,
       installGlobalHook: installGlobal,
       otlpPort: OTLP_DEFAULT_PORT,
     });

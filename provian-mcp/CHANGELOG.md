@@ -1,6 +1,7 @@
 ## Unreleased
 
 - Breaking: `release_job` requires `delivery_pe_id`, the job's `completion_pe_id` for the delivery you reviewed. The plan step has the relay confirm that delivery before it returns the `releaseEscrow` call (a changed delivery is refused and no plan is returned); the record step sends it too.
+- `release_job` returns `settled: true` with no calls when the escrow was already released (the auto-release), instead of a `releaseEscrow` call that would revert.
 
 ## 1.7.1
 

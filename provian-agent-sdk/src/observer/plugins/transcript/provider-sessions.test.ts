@@ -16,10 +16,10 @@ import { ProgramWitnessRegistry } from '../../program-witness';
 import type { PluginPE } from '../../types';
 import { KNOWN_AI_TOOLS, type AiToolIdentity } from '../../ai-tools';
 
-/** The made-up tools these tests' stores belong to (`~/.sometool` is the `sometool` tool's), beside the known ones. */
+/** The made-up tools these tests' stores belong to (`~/.sometool` is the `sometool` tool's, installed in `/opt/sometool/`), beside the known ones. */
 const TEST_TOOLS: readonly AiToolIdentity[] = [
   ...KNOWN_AI_TOOLS,
-  ...['sometool', 'foo', 'newapp', 'dot', 'someapp', 'othercli'].map((n) => ({ tool: n, stores: [n], executables: n === 'foo' ? [n, 'foo-gateway'] : [n], packages: [] })),
+  ...['sometool', 'foo', 'newapp', 'dot', 'someapp', 'othercli'].map((n) => ({ tool: n, stores: [n], executables: n === 'foo' ? [n, 'foo-gateway'] : [n], installDirs: [`/opt/${n}/`], packages: [] })),
 ];
 
 const SENTINEL = 'PRIVACY_SENTINEL_DO_NOT_EMIT';
@@ -78,7 +78,7 @@ function fakeObserver(): never {
 }
 
 /** A process table holding one process of each named program (the daemon is never one). */
-const running = (...names: string[]) => (): RunningProcess[] => names.map((n, i) => ({ pid: 900_000 + i, comm: n, argv: [n] }));
+const running = (...names: string[]) => (): RunningProcess[] => names.map((n, i) => ({ pid: 900_000 + i, comm: n, realExe: `/opt/${n}/bin/${n}`, argv: [n] }));
 
 describe('ProviderSessionPlugin — any session store, once', () => {
   let dir: string, root: string, statePath: string, clock: number;
@@ -186,14 +186,14 @@ describe('ProviderSessionPlugin — any session store, once', () => {
       fs.mkdirSync(fooRoot(), { recursive: true });
       const file = path.join(fooRoot(), 'a.jsonl');
       fs.writeFileSync(file, '');
-      let table: RunningProcess[] | null = [{ pid: 1, comm: 'bar', argv: ['/usr/bin/bar'] }, { pid: process.pid, comm: 'foo', argv: ['foo'] }];
+      let table: RunningProcess[] | null = [{ pid: 1, comm: 'bar', realExe: '/opt/bar/bin/bar', argv: ['/usr/bin/bar'] }, { pid: process.pid, comm: 'foo', realExe: '/opt/foo/bin/foo', argv: ['foo'] }];
       const p = await makeFoo(() => table);
       await p.rescan();
       fs.appendFileSync(file, assistant('msg_a', clock + 1, [call('toolu_a')]) + '\n');
       expect(await settle(p)).toHaveLength(0); // `bar` is another program; the daemon itself never counts
       expect(p.captureHealth().refusedNotLive).toEqual({ program_not_running: 1 });
       // Control: `foo-gateway` (a name that begins with the program's) runs; its append mints.
-      table = [{ pid: 2, comm: 'foo-gateway', argv: ['/opt/foo/bin/foo-gateway'] }];
+      table = [{ pid: 2, comm: 'foo-gateway', realExe: '/opt/foo/bin/foo-gateway', argv: ['/opt/foo/bin/foo-gateway'] }];
       clock += PROVIDER_SESSION_POLL_MS; await p.rescan();
       fs.appendFileSync(file, assistant('msg_c', clock + 1, [call('toolu_c')]) + '\n');
       expect(await settle(p)).toHaveLength(1);
@@ -202,7 +202,7 @@ describe('ProviderSessionPlugin — any session store, once', () => {
     it('a short session that starts and ends between two discoveries mints: the program was seen running when its records were written', async () => {
       fs.mkdirSync(fooRoot(), { recursive: true });
       let up = true;
-      const p = await makeFoo(() => [{ pid: 1, comm: 'zsh', argv: ['zsh'] }, ...(up ? [{ pid: 2, comm: 'foo', argv: ['foo'] }] : [])]);
+      const p = await makeFoo(() => [{ pid: 1, comm: 'zsh', realExe: '/opt/zsh/bin/zsh', argv: ['zsh'] }, ...(up ? [{ pid: 2, comm: 'foo', realExe: '/opt/foo/bin/foo', argv: ['foo'] }] : [])]);
       await p.start();
       // A new session file in a directory no store has been found in yet: found only at the next discovery.
       fs.mkdirSync(path.join(fooRoot(), 'fresh'));
@@ -236,7 +236,7 @@ describe('ProviderSessionPlugin — any session store, once', () => {
         let up = true;
         let birth = 0;
         const p = await make({ roots: () => [top], birthMs: () => birth,
-          processes: () => [{ pid: 1, comm: 'zsh', argv: ['zsh'] }, ...(up ? [{ pid: 2, comm: prog, argv: [prog] }] : [])] });
+          processes: () => [{ pid: 1, comm: 'zsh', realExe: '/opt/zsh/bin/zsh', argv: ['zsh'] }, ...(up ? [{ pid: 2, comm: prog, realExe: `/opt/${prog}/bin/${prog}`, argv: [prog] }] : [])] });
         await p.start();
         const t0 = clock;
         clock += PROVIDER_SESSION_POLL_MS; await p.rescan();
@@ -298,7 +298,7 @@ describe('ProviderSessionPlugin — any session store, once', () => {
       fs.mkdirSync(fooRoot(), { recursive: true });
       const file = path.join(fooRoot(), 'a.jsonl');
       fs.writeFileSync(file, '');
-      let table: RunningProcess[] | null = [{ pid: 2, comm: 'foo', argv: ['foo'] }];
+      let table: RunningProcess[] | null = [{ pid: 2, comm: 'foo', realExe: '/opt/foo/bin/foo', argv: ['foo'] }];
       const p = await makeFoo(() => table);
       await p.rescan();
       table = null;
@@ -314,7 +314,7 @@ describe('ProviderSessionPlugin — any session store, once', () => {
       await q.start();
       clock += RESPONSE_SETTLE_MS; await q.rescan();
       expect(q.drainPEs()).toHaveLength(0);
-      table = [{ pid: 2, comm: 'foo', argv: ['foo'] }];
+      table = [{ pid: 2, comm: 'foo', realExe: '/opt/foo/bin/foo', argv: ['foo'] }];
       clock += PROVIDER_SESSION_POLL_MS; await q.rescan();
       expect(q.drainPEs()).toHaveLength(1);
       health = q.captureHealth();
@@ -344,7 +344,7 @@ describe('ProviderSessionPlugin — any session store, once', () => {
     it('RED: a real session copied into a new file mints nothing; a session written live into a new file does', async () => {
       const store = path.join(dir, '.claude', 'projects', '-work-repo');
       fs.mkdirSync(store, { recursive: true });
-      const p = await make({ roots: () => [path.join(dir, '.claude')], processes: () => [{ pid: 7, comm: 'claude', exe: '/Users/u/Library/Application Support/Claude/claude-code/2.1.330/x/claude.app/Contents/MacOS/claude', argv: ['/Users/u/Library/Application', 'Support/Claude/claude-code/2.1.330/x/claude.app/Contents/MacOS/claude'] }] });
+      const p = await make({ roots: () => [path.join(dir, '.claude')], processes: () => [{ pid: 7, comm: 'claude', realExe: '/Users/u/Library/Application Support/Claude/claude-code/2.1.330/x/claude.app/Contents/MacOS/claude', exe: '/Users/u/Library/Application Support/Claude/claude-code/2.1.330/x/claude.app/Contents/MacOS/claude', argv: ['/Users/u/Library/Application', 'Support/Claude/claude-code/2.1.330/x/claude.app/Contents/MacOS/claude'] }] });
       await p.rescan();
       // `cp` gives the copy a new birth time; its records keep their old ones.
       fs.writeFileSync(path.join(store, 'copied.jsonl'), fs.readFileSync(FIXTURE));
@@ -437,7 +437,7 @@ describe('ProviderSessionPlugin — any session store, once', () => {
     it('a Codex rollout mints one PE per model response, each with its own usage; RED: never one PE for a whole turn of responses', async () => {
       const store = path.join(dir, '.codex', 'sessions', '2026', '12', '01');
       fs.mkdirSync(store, { recursive: true });
-      const p = await make({ roots: () => [path.join(dir, '.codex')], processes: () => [{ pid: 9, comm: 'codex', exe: '/usr/local/lib/node_modules/@openai/codex/vendor/x86_64-unknown-linux-musl/codex/codex', argv: ['codex'] }] });
+      const p = await make({ roots: () => [path.join(dir, '.codex')], processes: () => [{ pid: 9, comm: 'codex', realExe: '/usr/local/lib/node_modules/@openai/codex/vendor/x86_64-unknown-linux-musl/codex/codex', exe: '/usr/local/lib/node_modules/@openai/codex/vendor/x86_64-unknown-linux-musl/codex/codex', argv: ['codex'] }] });
       await p.rescan();
       const line = (at: number, type: string, payload: unknown) => JSON.stringify({ timestamp: iso(at), type, payload }) + '\n';
       const t = clock + 100;

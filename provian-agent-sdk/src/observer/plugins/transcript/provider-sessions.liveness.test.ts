@@ -25,10 +25,15 @@ const assistant = (id: string, at: number, callId: string): string =>
   JSON.stringify({ type: 'assistant', timestamp: iso(at), message: { id, type: 'message', role: 'assistant', model: 'm', content: [{ type: 'tool_use', id: callId, name: 'Bash', input: {} }], usage: { input_tokens: 1, output_tokens: 1 } } });
 
 const ZSH: RunningProcess = { pid: 10, comm: 'zsh', exe: '/bin/zsh', argv: ['-zsh'] };
-const LAUNCHD: RunningProcess = { pid: 1, comm: 'launchd', exe: '/sbin/launchd', argv: ['/sbin/launchd'], startMs: 0 };
-const SYSTEMD: RunningProcess = { pid: 2, comm: 'systemd', exe: '/usr/lib/systemd/systemd', argv: ['/sbin/init'], startMs: 0 };
-const EXPLORER: RunningProcess = { pid: 3, comm: 'explorer.exe', exe: 'C:\\Windows\\explorer.exe', argv: ['C:\\Windows\\Explorer.EXE'], startMs: 0 };
-const claude = (startMs: number, pid = 4242): RunningProcess => ({ pid, comm: 'claude', exe: '/home/u/.local/share/claude/versions/2.1.0', argv: ['claude', '-p', 'fix the test'], startMs });
+const LAUNCHD: RunningProcess = { pid: 1, comm: 'launchd', exe: '/sbin/launchd', realExe: '/sbin/launchd', argv: ['/sbin/launchd'], startMs: 0 };
+const SYSTEMD: RunningProcess = { pid: 2, comm: 'systemd', exe: '/usr/lib/systemd/systemd', realExe: '/usr/lib/systemd/systemd', argv: ['/sbin/init'], startMs: 0 };
+const EXPLORER: RunningProcess = { pid: 3, comm: 'explorer.exe', exe: 'C:\\Windows\\explorer.exe', realExe: 'C:\\Windows\\explorer.exe', argv: ['C:\\Windows\\Explorer.EXE'], startMs: 0 };
+const CLAUDE_BIN = '/home/u/.local/share/claude/versions/2.1.0';
+const claude = (startMs: number, pid = 4242): RunningProcess => ({ pid, comm: 'claude', exe: CLAUDE_BIN, realExe: CLAUDE_BIN, argv: ['claude', '-p', 'fix the test'], startMs });
+/** `exec -a claude sleep 999`: argv[0] and the short name say claude; the executable is sleep. */
+const EXEC_A: RunningProcess = { pid: 5, comm: 'claude', exe: 'claude', realExe: '/bin/sleep', argv: ['claude', '999'], startMs: 0 };
+/** A renamed copy of any binary: `cp /bin/sleep ~/bin/claude`. */
+const RENAMED: RunningProcess = { pid: 6, comm: 'claude', exe: '/home/u/bin/claude', realExe: '/home/u/bin/claude', argv: ['/home/u/bin/claude', '999'], startMs: 0 };
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-live-'));
@@ -48,18 +53,43 @@ async function settle(p: ProviderSessionPlugin): Promise<PluginPE[]> {
 }
 
 describe('a known AI tool\'s identity, never a directory\'s name', () => {
-  it('recognizes AI tools by executable or package, never launchd, systemd or explorer', () => {
+  it('recognizes AI tools by the real executable in their own install layout, never launchd, systemd, explorer, argv[0] or a bare file name', () => {
     expect(processAiTool(claude(0))).toBe('claude');
-    expect(processAiTool({ comm: 'node', exe: '/usr/bin/node', argv: ['node', '--env-file', '.env', '/usr/lib/node_modules/@anthropic-ai/claude-code/cli.js'] })).toBe('claude');
-    expect(processAiTool({ comm: 'node.exe', exe: 'C:\\Program Files\\nodejs\\node.exe', argv: ['node', 'C:\\Users\\Pat Doe\\AppData\\Roaming\\npm\\node_modules\\@openai\\codex\\bin\\codex.js', 'exec'] })).toBe('codex');
-    expect(processAiTool({ comm: 'codex', exe: '/opt/homebrew/bin/codex', argv: ['codex', 'exec', 'x'] })).toBe('codex');
+    const pkg = (p: string) => p; // script paths given are already real
+    expect(processAiTool({ realExe: '/usr/bin/node', argv: ['node', '--env-file', '.env', '/usr/lib/node_modules/@anthropic-ai/claude-code/cli.js'] }, undefined, pkg)).toBe('claude');
+    expect(processAiTool({ realExe: 'C:\\Program Files\\nodejs\\node.exe', argv: ['node', 'C:\\Users\\Pat Doe\\AppData\\Roaming\\npm\\node_modules\\@openai\\codex\\bin\\codex.js', 'exec'] }, undefined, pkg)).toBe('codex');
+    expect(processAiTool({ realExe: '/usr/lib/node_modules/@openai/codex/vendor/x86_64-unknown-linux-musl/codex/codex', argv: ['codex', 'exec', 'x'] })).toBe('codex');
+    expect(processAiTool({ realExe: '/opt/homebrew/Caskroom/claude-code/2.1.0/claude', argv: ['claude'] })).toBe('claude');
     for (const p of [LAUNCHD, SYSTEMD, EXPLORER, ZSH]) expect(processAiTool(p)).toBeNull();
-    // A runtime's option value inside a tool's package is not the tool.
-    expect(processAiTool({ comm: 'node', exe: '/usr/bin/node', argv: ['node', '-r', '/usr/lib/node_modules/@anthropic-ai/claude-code/x.js', '/tmp/fake.js'] })).toBeNull();
+    // RED: the two spoofs — argv[0] (`exec -a claude sleep`) and a renamed copy of a binary.
+    expect(processAiTool(EXEC_A)).toBeNull();
+    expect(processAiTool(RENAMED)).toBeNull();
+    // A process title or argv[0] with no executable path from the OS is unknown, never a tool.
+    expect(processAiTool({ argv: ['claude'] })).toBeNull();
+    // A runtime's option value inside a tool's package is not the tool, nor is a script elsewhere.
+    expect(processAiTool({ realExe: '/usr/bin/node', argv: ['node', '-r', '/usr/lib/node_modules/@anthropic-ai/claude-code/x.js', '/tmp/fake.js'] }, undefined, pkg)).toBeNull();
+    expect(processAiTool({ realExe: '/usr/bin/node', argv: ['claude'] }, undefined, pkg)).toBeNull();
+    // An npm bin symlink resolves into the package.
+    expect(processAiTool({ realExe: '/usr/bin/node', argv: ['node', '/usr/local/bin/claude'] }, undefined, (p) => p === '/usr/local/bin/claude' ? '/usr/local/lib/node_modules/@anthropic-ai/claude-code/cli.js' : p)).toBe('claude');
     expect(aiToolsForStore(['launchd'])).toEqual([]);
     expect(aiToolsForStore(['systemd'])).toEqual([]);
     expect(aiToolsForStore(['explorer'])).toEqual([]);
     expect(aiToolsForStore(['claude'])).toEqual(['claude']);
+  });
+
+  it('RED: records written into ~/.claude while only `exec -a claude sleep` and a renamed copy run mint nothing', async () => {
+    const root = path.join(dir, '.claude');
+    fs.mkdirSync(path.join(root, 'projects', 'p'), { recursive: true });
+    table = [ZSH, EXEC_A, RENAMED];
+    const p = plugin([root]);
+    await p.init(observer);
+    await p.start();
+    clock += PROVIDER_SESSION_POLL_MS; await p.rescan();
+    birth = clock;
+    fs.writeFileSync(path.join(root, 'projects', 'p', 'a.jsonl'), assistant('msg_s1', clock + 1, 'toolu_s1') + '\n' + assistant('msg_s2', clock + 2, 'toolu_s2') + '\n');
+    clock += PROVIDER_SESSION_DISCOVERY_MS; await p.rescan();
+    expect(await settle(p)).toHaveLength(0);
+    expect(p.captureHealth().refusedNotLive).toEqual({ program_not_running: 2 });
   });
 
   it('RED: hand-written records in ~/.launchd, ~/.systemd and %USERPROFILE%\\.explorer mint nothing while those programs run', async () => {

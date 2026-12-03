@@ -18,6 +18,7 @@ import {
   type ServiceInstallDocument,
 } from './service-installs';
 import {
+  fetchBitbucketRefHeads,
   installHasReadToken,
   isPlausibleReadToken,
   probeForgeRepo,
@@ -27,6 +28,7 @@ import {
   type RepoProbe,
 } from './forge-commit-confirmation';
 import { proveForgeIdentity } from './forge-identity';
+import { readBitbucketRefHeads, recordBitbucketRefSnapshot } from './bitbucket-ref-heads';
 
 export type RepoProbeFn = (repo: ForgeRepoRef, token: string | null) => Promise<RepoProbe>;
 export type ProveIdentityFn = typeof proveForgeIdentity;
@@ -115,6 +117,8 @@ export async function setInstallReadToken(
     readonly probe?: RepoProbeFn;
     /** Test seam: how the token's owner is read from the forge (default: forge-identity.ts). */
     readonly proveIdentity?: ProveIdentityFn;
+    /** Test seam: a Bitbucket repository's heads read with the token (default: its `/refs`, off when `probe` is injected). */
+    readonly readRefHeads?: ((repo: ForgeRepoRef, token: string) => Promise<string[] | null>) | null;
   },
 ): Promise<ReadAccessAnswer> {
   if (!isPlausibleReadToken(params.token)) {
@@ -141,6 +145,28 @@ export async function setInstallReadToken(
     { userId: params.userId, installationId: params.installationId },
     { read_token_sealed: sealForgeReadToken(repo.provider, repo.projectPath, params.token), read_token_set_at: params.nowMs });
   if (!written) return { status: 404, body: { error: 'install_not_found' } };
+  // A Bitbucket repository the relay holds no heads for (registered before it kept
+  // them, or a private one) gets its snapshot now, with the token just given:
+  // until then its pushes are held. An existing record only gains heads.
+  if (repo.provider === 'bitbucket') {
+    const readHeads = params.readRefHeads !== undefined ? params.readRefHeads
+      : params.probe ? null
+        : async (target: ForgeRepoRef, token: string) => {
+          const answer = await fetchBitbucketRefHeads(target, token);
+          return answer.status === 'listed' ? answer.heads : null;
+        };
+    try {
+      const existing = await readBitbucketRefHeads(db, repo.projectPath, repo.installationId);
+      const heads = existing === null && readHeads !== null ? await readHeads(repo, params.token) : null;
+      if (heads !== null) {
+        await recordBitbucketRefSnapshot(db, {
+          projectPath: repo.projectPath, repoUuid: repo.installationId, heads, source: 'api', nowMs: params.nowMs,
+        });
+      }
+    } catch (err) {
+      console.warn('[ForgeReadAccess] ref snapshot not recorded:', err instanceof Error ? err.message : 'unknown');
+    }
+  }
   // When the token is the owner's own personal token, the forge also says whose
   // account it is: that proves the owner's identity, so the owner's own commits
   // in their projects credit them. A project or repository token answers as no

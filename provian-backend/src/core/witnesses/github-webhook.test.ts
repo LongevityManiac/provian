@@ -1002,7 +1002,7 @@ describe('handleGitHubWebhook - re-install never orphans author mappings', () =>
       agentWalletId: 'wallet_aw_atlas',
       agentId: 'atlas',
       agentAddress: '0xatlas',
-      authorKey: normalizeAuthorKey({ type: 'username', value: 'octocat' })!,
+      authorKey: normalizeAuthorKey({ type: 'email', value: 'octocat@users.noreply.github.com' })!,
     });
     const before = JSON.stringify(
       [...(store.get('agent_author_mappings')!.values())][0],

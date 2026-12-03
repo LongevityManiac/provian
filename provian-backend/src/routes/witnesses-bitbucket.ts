@@ -48,7 +48,10 @@ import {
   normalizeProjectPath,
   verifyDeployKeyAttempt,
   type ProbeRunner,
+  type RefLister,
 } from '../core/witnesses/forge-deploy-key';
+import { recordBitbucketRefSnapshot } from '../core/witnesses/bitbucket-ref-heads';
+import { fetchBitbucketRefHeads } from '../core/witnesses/forge-commit-confirmation';
 import { generatePE } from '../core/agent-bank/pe-utils';
 import {
   clearInstallReadToken,
@@ -104,6 +107,10 @@ export interface WitnessesBitbucketRouterOptions {
   probeRepo?: RepoProbeFn;
   /** Test seam: how a read token's owner is read from the forge (default: forge-identity.ts). */
   proveIdentity?: ProveIdentityFn;
+  /** Test seam: the heads snapshot read with the registration's key (default: `git ls-remote`, off when `runProbe` is injected). */
+  listRefs?: RefLister | null;
+  /** Test seam: the heads snapshot read from Bitbucket's API (default: its `/refs`, off when `runProbe` is injected). */
+  readRefHeads?: ((projectPath: string, repoUuid: string) => Promise<string[] | null>) | null;
 }
 
 /**
@@ -192,6 +199,7 @@ export function createWitnessesBitbucketRouter(deps: AgentBankDeps, options: Wit
       installationId,
       projectPath,
       ...(options.runProbe ? { runner: options.runProbe } : {}),
+      ...(options.listRefs !== undefined ? { listRefs: options.listRefs } : {}),
       now,
     });
     if (!verified.ok) {
@@ -221,6 +229,27 @@ export function createWitnessesBitbucketRouter(deps: AgentBankDeps, options: Wit
     // repository needs nothing; a private one needs the owner's read token.
     const visibility = await recordRepoVisibility(deps.db, doc, options.probeRepo);
     const readAccessRequired = visibility !== 'public';
+    // The relay's own record of the repository's heads starts now: what a later push
+    // introduced is measured against it, never against the delivery's word. Read
+    // with the registration's key, or (a public repository) from Bitbucket's API.
+    // Without it the repository's pushes are held until a read token gives one.
+    const readHeads = options.readRefHeads !== undefined ? options.readRefHeads
+      : options.runProbe ? null
+        : async (path: string, uuid: string) => {
+          const answer = await fetchBitbucketRefHeads({ provider: PROVIDER, installationId: uuid, projectPath: path }, null);
+          return answer.status === 'listed' ? answer.heads : null;
+        };
+    try {
+      const sshHeads = verified.refHeads ?? null;
+      const heads = sshHeads ?? (visibility === 'public' && readHeads !== null ? await readHeads(projectPath, installationId) : null);
+      if (heads !== null) {
+        await recordBitbucketRefSnapshot(deps.db, {
+          projectPath, repoUuid: installationId, heads, source: sshHeads !== null ? 'registration_ssh' : 'api', nowMs: now(),
+        });
+      }
+    } catch (err) {
+      console.warn('[BitbucketWitness] ref snapshot not recorded:', err instanceof Error ? err.message : 'unknown');
+    }
 
     let peId: string | null = null;
     if (!existing || heldByOther) {

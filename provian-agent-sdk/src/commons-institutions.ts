@@ -1134,9 +1134,17 @@ export interface ReleaseCommonsJobParams extends CommonsJobChainOpts {
 
 export interface ReleaseCommonsJobResult {
   jobId: string;
-  releaseTxHash: string;
+  /**
+   * The releaseEscrow transaction, or null when the escrow had already been released when this ran
+   * (the auto-release after `auto_release_at`, which the relay's confirmation itself can perform):
+   * the worker was paid and nothing was sent.
+   */
+  releaseTxHash: string | null;
   job: HumanJobResponse;
 }
+
+/** ProvianEscrowV4 `Status.Completed`: the escrow has been released to the recipient. */
+const ESCROW_STATUS_COMPLETED = 2;
 
 export interface DisputeCommonsJobParams extends CommonsJobChainOpts {
   /** 1–1000 chars. */
@@ -2853,17 +2861,37 @@ export class CommonsInstitutions {
     const escrow = await this.getCommonsJobEscrow(jobId);
     if (commonsEscrowChain(escrow) === 'base') await currentProtocolDeployment();
     const target = resolveCommonsEscrowTarget(escrow, wallet, { requireDepositor: true, action: 'release' });
-    if (escrow.status !== 'funded') {
+    if (escrow.status !== 'funded' && escrow.status !== 'completed') {
       throw new ProvianValidationError(`only a funded escrow can be released (escrow is '${escrow.status}')`);
     }
     // Confirm the reviewed delivery before anything is signed: a changed delivery throws here.
-    await this.completeHumanJob(jobId, deliveryPeId);
+    // After auto_release_at the relay's confirmation can itself release the escrow.
+    const confirmed = await this.completeHumanJob(jobId, deliveryPeId);
+    // Already released (the relay recorded it, or the chain says so): the worker is paid; nothing to send.
+    const released = async (): Promise<boolean> => {
+      try {
+        const onchain = await readOnchainHireEscrow({
+          chain: target.chain, escrowAddress: target.escrowAddress, onchainEscrowId: target.onchainEscrowId,
+          transport: params.transport, rpcUrl: params.rpcUrl,
+        });
+        return onchain.status === ESCROW_STATUS_COMPLETED;
+      } catch {
+        return false; // unreadable: the release below decides, and a revert is checked again
+      }
+    };
+    const alreadySettled = (job: HumanJobResponse): boolean => job.payment_released === true || job.status === 'completed';
+    if (escrow.status === 'completed' || alreadySettled(confirmed) || await released()) {
+      const job = alreadySettled(confirmed) ? confirmed : await this.completeHumanJob(jobId, deliveryPeId);
+      return { jobId, releaseTxHash: null, job };
+    }
     const tx = await sendTransaction(wallet, {
       to: target.escrowAddress, data: encodeReleaseEscrow(target.onchainEscrowId), chain: target.chain,
       rpcUrl: params.rpcUrl, transport: params.transport, gas: params.gas,
       maxFeePerGas: params.maxFeePerGas, maxPriorityFeePerGas: params.maxPriorityFeePerGas,
     });
     if (await waitForReceipt({ chain: target.chain, hash: tx.hash as `0x${string}`, transport: params.transport, rpcUrl: params.rpcUrl, confirmations: params.confirmations ?? 1 }) === 'reverted') {
+      // Released by someone else in between (the auto-release): the worker is paid all the same.
+      if (await released()) return { jobId, releaseTxHash: null, job: await this.completeHumanJob(jobId, deliveryPeId) };
       throw new EvmSignerError(`releaseEscrow ${tx.hash} reverted on-chain; the escrow was not released`, 'ESCROW_RELEASE_REVERTED');
     }
     const job = await this.completeHumanJob(jobId, deliveryPeId);

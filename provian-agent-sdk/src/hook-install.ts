@@ -509,6 +509,26 @@ function readPrevHooksPath(prevFile: string): string | null {
   return v.length > 0 ? v : null;
 }
 
+/** A hook's content as it runs: no blank lines, no trailing spaces (how two copies are compared). */
+function hookBody(content: string): string {
+  return content.replace(/\r\n/g, '\n').split('\n').map((l) => l.replace(/[ \t]+$/, '')).filter((l) => l !== '').join('\n');
+}
+
+/**
+ * A post-commit an older install wrote, without the Provian section it appended — the section came
+ * with its own `#!/bin/sh` line, which goes with it. Null when nothing but shebangs and blank lines
+ * remains (the install had no earlier post-commit to keep).
+ */
+export function withoutProvianSection(content: string): string | null {
+  const block = markerBlock(content);
+  if (block === null) return content;
+  const at = content.indexOf(block);
+  const before = content.slice(0, at).replace(/(?:^|\n)#!\/bin\/sh[ \t]*\n?$/, '');
+  const rest = (before + content.slice(at + block.length)).replace(/\s+$/, '');
+  const meaningful = rest.split('\n').some((l) => l.trim() !== '' && !l.startsWith('#!'));
+  return meaningful ? `${rest}\n` : null;
+}
+
 /**
  * Write the dispatcher for every hook name into `targetDir`. A hook already there
  * that Provian did not write (an older install copied the user's earlier global
@@ -528,14 +548,12 @@ export function writeGlobalDispatchers(targetDir: string, capture: string, chain
     try { mode = fs.statSync(file).mode & 0o777; } catch { /* absent */ }
     if (content !== null && !content.includes(DISPATCH_MARKER)) {
       if (name === 'post-commit' && hasProvianSection(content)) {
-        // An older global post-commit: whatever sits outside the Provian section.
-        const block = markerBlock(content) ?? '';
-        const rest = content.replace(block, '').trim();
-        content = rest === '' || rest === '#!/bin/sh' ? null : `${rest}\n`;
+        // An older global post-commit: whatever sits outside the Provian section (and its own shebang).
+        content = withoutProvianSection(content);
       }
       if (content !== null) {
         const chained = chainDir === null ? null : readOrNull(path.join(chainDir, name));
-        if (chained === null || chained.trim() !== content.trim()) {
+        if (chained === null || hookBody(chained) !== hookBody(content)) {
           const keptFile = path.join(keptDir, name);
           if (!fs.existsSync(keptFile)) {
             fs.mkdirSync(keptDir, { recursive: true });
@@ -620,9 +638,9 @@ export function uninstallGlobal(
       fs.unlinkSync(file);
       removed.push(name);
     } else if (name === 'post-commit' && hasProvianSection(content)) {
-      const rest = content.replace(markerBlock(content) ?? '', '').trim();
-      if (rest === '' || rest === '#!/bin/sh') fs.unlinkSync(file);
-      else fs.writeFileSync(file, `${rest}\n`, { mode: 0o755 });
+      const rest = withoutProvianSection(content);
+      if (rest === null) fs.unlinkSync(file);
+      else fs.writeFileSync(file, rest, { mode: 0o755 });
       removed.push(name);
     }
   }

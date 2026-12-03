@@ -17,12 +17,16 @@
  */
 import crypto from 'crypto';
 import type { Firestore } from 'firebase-admin/firestore';
-import { handleGitHubWebhook, synthesizeGitHubPushCommits, GITHUB_PUSH_COMMIT_LIST_MAX } from './github-webhook';
+import { expandHeldGitHubRange, handleGitHubWebhook, synthesizeGitHubPushCommits, GITHUB_PUSH_COMMIT_LIST_MAX } from './github-webhook';
 import { handleGitLabWebhook } from './gitlab-webhook';
 import { handleBitbucketWebhook } from './bitbucket-webhook';
 import * as forgeConfirmation from './forge-commit-confirmation';
 import { createServiceInstall } from './service-installs';
 import { FORGE_COMMIT_LEDGER_COLLECTION, claimForgeCommit } from './forge-commit-ledger';
+import { BITBUCKET_REF_HEADS_COLLECTION, readBitbucketRefHeads, recordBitbucketRefSnapshot } from './bitbucket-ref-heads';
+import { FORGE_PUSH_RANGES_COLLECTION, type ForgePushRangeRecord } from './forge-push-ranges';
+import { sweepForgePushRanges } from './forge-push-range-sweep';
+import type { ForgeCommitConfirmationRecord } from './forge-commit-confirmation';
 import { makeWitnessFakeDeps } from './__test-helpers__/witness-fake-deps';
 import { makeMeterActKeyDoc } from '../../__test-helpers__/pe-doc-fixtures';
 import { proveForgeAccountForTest, createProvenAuthorMapping } from './__test-helpers__/prove-identity';
@@ -163,9 +167,80 @@ describe('GitHub: one witness per commit a push introduces', () => {
       return JSON.stringify(body);
     };
     expect((await deliverGh(deps, org(sha(60)), 'd-org-0')).body.reason).toBe('unmapped_author');
+    // RED: a link whose login matches proves nothing (a login can be renamed and re-taken).
     await proveForgeAccountForTest(deps.db, 'github', 'user_1', { accountId: '7001', username: 'dev' });
+    expect((await deliverGh(deps, org(sha(62)), 'd-org-login')).body.reason).toBe('unmapped_author');
+    // The commit's email GitHub verified for the account proves it.
+    await proveForgeAccountForTest(deps.db, 'github', 'user_1', { accountId: '7001', username: 'dev', emails: ['dev@users.noreply.github.com'] });
     await deliverGh(deps, org(sha(61)), 'd-org-1');
     expect(commitActs(enqueued, 'service:github_commit')).toEqual([['user_1', sha(61)]]);
+  });
+
+  it('a push GitHub listed only 2048 commits of is completed from GitHub\'s compare; the listed ones are never re-read', async () => {
+    const { deps, store, enqueued } = makeWitnessFakeDeps();
+    await createServiceInstall(deps.db as never, { user_id: 'user_1', provider: 'github', installation_id: '42' });
+    seedOwnerWallet(store, 'wallet_user_1', 'user_1');
+    // The delivery lists 2048 commits GitHub says are not new (a merge of existing work), and the
+    // push also carries 2 new commits the delivery could not list.
+    const listed = Array.from({ length: GITHUB_PUSH_COMMIT_LIST_MAX }, (_, i) => ({ id: sha(0x10000 + i), distinct: false }));
+    const extra = [sha(0x20001), sha(0x20002)];
+    const body = JSON.parse(ghPush({ installation: 42, commits: listed }));
+    body.after = extra[1];
+    body.repository.id = 555;
+    body.repository.default_branch = 'main';
+    const res = await deliverGh(deps, JSON.stringify(body), 'd-big');
+    expect(res.body.reason).toBe('no_commit_introduced_by_push');
+    const held = [...store.get(FORGE_PUSH_RANGES_COLLECTION)!.values()] as unknown as ForgePushRangeRecord[];
+    expect(held).toHaveLength(1);
+    expect(held[0]).toMatchObject({ provider: 'github', tip_sha: extra[1], base_sha: 'b'.repeat(40), repository_id: 555 });
+    expect(held[0].exclude_shas).toHaveLength(GITHUB_PUSH_COMMIT_LIST_MAX);
+    // GitHub: an installation token for exactly this repository, then the compare, 100 per page.
+    const compare = [...listed.map((c) => c.id), ...extra];
+    const calls: string[] = [];
+    const request = async (method: string, path: string, token: string, payload?: unknown) => {
+      calls.push(`${method} ${path.split('?')[0]}`);
+      if (method === 'POST') {
+        expect(payload).toEqual({ repository_ids: [555], permissions: { contents: 'read', metadata: 'read' } });
+        return { token: 'ghs_installation', expires_at: '2099-01-01T00:00:00Z' };
+      }
+      expect(token).toBe('ghs_installation');
+      const page = Number(new URL(`https://x${path}`).searchParams.get('page'));
+      return { commits: compare.slice((page - 1) * 100, page * 100).map((id) => ({
+        sha: id, commit: { author: { email: 'octocat@users.noreply.github.com' } }, author: { login: 'octocat' },
+      })) };
+    };
+    const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const env = { GITHUB_APP_PRIVATE_KEY: privateKey.export({ type: 'pkcs1', format: 'pem' }).toString(), GITHUB_APP_ID: '4570525' };
+    const expanders = { github: (d: never, r: ForgePushRangeRecord) => expandHeldGitHubRange(d, r, { request, env }) };
+    let clock = Date.now();
+    let swept = { done: 0, progressed: 0 };
+    for (let i = 0; i < 5 && swept.done === 0; i += 1) {
+      clock += 1000;
+      swept = await sweepForgePushRanges(deps as never, { nowMs: clock, expanders: expanders as never });
+    }
+    expect(swept.done).toBe(1);
+    expect(calls.filter((c) => c.startsWith('GET')).length).toBe(21);
+    // Only the 2 the delivery could not list mint; the 2048 GitHub called not new stay unminted.
+    expect(commitActs(enqueued, 'service:github_commit').map(([, c]) => c).sort()).toEqual(extra);
+  });
+
+  it('a held GitHub range without an installation token stays held when GitHub refuses the anonymous read', async () => {
+    const { deps, store } = makeWitnessFakeDeps();
+    await createServiceInstall(deps.db as never, { user_id: 'user_1', provider: 'github', installation_id: '42' });
+    seedOwnerWallet(store, 'wallet_user_1', 'user_1');
+    const listed = Array.from({ length: GITHUB_PUSH_COMMIT_LIST_MAX }, (_, i) => ({ id: sha(0x30000 + i), distinct: false }));
+    const body = JSON.parse(ghPush({ installation: 42, commits: listed }));
+    body.repository.id = 556;
+    await deliverGh(deps, JSON.stringify(body), 'd-private');
+    const request = async (_m: string, _p: string, token: string) => {
+      if (!token) throw Object.assign(new Error('github_pr_api_404'), { status: 404 });
+      return { commits: [] };
+    };
+    const expanders = { github: (d: never, r: ForgePushRangeRecord) => expandHeldGitHubRange(d, r, { request, env: {} }) };
+    const swept = await sweepForgePushRanges(deps as never, { nowMs: Date.now() + 1000, expanders: expanders as never });
+    expect(swept.retried).toBe(1);
+    const held = [...store.get(FORGE_PUSH_RANGES_COLLECTION)!.values()] as unknown as ForgePushRangeRecord[];
+    expect(held[0]).toMatchObject({ state: 'pending', last_reason: 'compare_http_404_without_token' });
   });
 
   it('a delivery listing GitHub\'s maximum is marked truncated; one below it is not', () => {
@@ -191,6 +266,10 @@ class FakeForge {
   readonly bb = new Map<string, FakeCommit>();
   glEvents: Array<Record<string, unknown>> = [];
   glCompare: string[] = [];
+  /** GitLab's default branch, its head, and the history `ref_name` reads (newest first). */
+  glDefaultHead: string = sha(900);
+  glHistory: string[] = [];
+  glOutage = false;
   bbRefs: Array<{ type: string; name: string; target: { hash: string } }> = [];
   readonly bbParents = new Map<string, string[]>();
   bbOutage = false;
@@ -200,7 +279,13 @@ class FakeForge {
     const glBase = 'https://gitlab.com/api/v4/projects/100';
     if (url.startsWith(glBase)) {
       const rest = url.slice(glBase.length);
-      if (rest === '') return json(200, { id: 100, path_with_namespace: 'group/project' });
+      if (rest === '') return json(200, { id: 100, path_with_namespace: 'group/project', default_branch: 'main' });
+      if (rest === '/repository/branches/main') return json(200, { name: 'main', commit: { id: this.glDefaultHead } });
+      if (rest.startsWith('/repository/commits?')) {
+        if (this.glOutage) return json(503, { message: 'unavailable' });
+        const page = Number(new URL(url).searchParams.get('page') ?? '1');
+        return json(200, this.glHistory.slice((page - 1) * 100, page * 100).map((id) => ({ id, author_email: this.gl.get(id)?.email })));
+      }
       const m = /^\/repository\/commits\/([0-9a-f]+)$/.exec(rest);
       if (m) {
         const c = this.gl.get(m[1]);
@@ -208,6 +293,7 @@ class FakeForge {
       }
       if (rest.startsWith('/events?')) return json(200, new URL(url).searchParams.get('page') === '1' ? this.glEvents : []);
       if (rest.startsWith('/repository/compare?')) {
+        if (this.glOutage) return json(503, { message: 'unavailable' });
         return json(200, { commits: this.glCompare.map((id) => ({ id, author_email: this.gl.get(id)?.email })) });
       }
       if (rest.startsWith('/repository/merge_base?')) {
@@ -231,7 +317,8 @@ class FakeForge {
         if (this.bbOutage) return json(503, { type: 'error' });
         // Bitbucket's commit graph: reachable from `include`, not from any `exclude`.
         const form = new URLSearchParams(String(init.body));
-        if (!this.bb.has(form.get('include') ?? '')) return json(404, { type: 'error' });
+        // Like Bitbucket: a tip or an exclusion it does not have is a 404.
+        if ([form.get('include') ?? '', ...form.getAll('exclude')].some((c) => !this.bb.has(c))) return json(404, { type: 'error' });
         const reach = (from: string): Set<string> => {
           const seen = new Set<string>(); const stack = [from];
           while (stack.length) { const c = stack.pop()!; if (seen.has(c)) continue; seen.add(c); stack.push(...(this.bbParents.get(c) ?? [])); }
@@ -239,7 +326,10 @@ class FakeForge {
         };
         const excluded = new Set<string>(); for (const x of form.getAll('exclude')) for (const c of reach(x)) excluded.add(c);
         const values = [...reach(form.get('include') ?? '')].filter((c) => this.bb.has(c) && !excluded.has(c))
-          .map((hash) => ({ hash, date: this.bb.get(hash)!.date, author: { raw: `A <${this.bb.get(hash)!.email}>` } }));
+          .map((hash) => ({
+            hash, date: this.bb.get(hash)!.date, parents: (this.bbParents.get(hash) ?? []).map((p) => ({ hash: p })),
+            author: { raw: `A <${this.bb.get(hash)!.email}>`, ...(this.bb.get(hash)!.user ? { user: this.bb.get(hash)!.user } : {}) },
+          }));
         return json(200, { values });
       }
       return json(404, { type: 'error' });
@@ -253,9 +343,12 @@ function useForge(forge: FakeForge): void {
   const confirm = forgeConfirmation.confirmForgeCommits;
   const range = forgeConfirmation.fetchProviderPushCommits;
   const introduced = forgeConfirmation.fetchBitbucketIntroducedCommits;
+  const exists = forgeConfirmation.bitbucketCommitExists;
   spies = [
+    jest.spyOn(forgeConfirmation, 'bitbucketCommitExists').mockImplementation((repo, commit, token) => exists(repo, commit, token, forge.fetch)),
     jest.spyOn(forgeConfirmation, 'confirmForgeCommits').mockImplementation((repo, commits, token) => confirm(repo, commits, token, forge.fetch)),
-    jest.spyOn(forgeConfirmation, 'fetchProviderPushCommits').mockImplementation((repo, from, to, token) => range(repo, from, to, token, forge.fetch)),
+    jest.spyOn(forgeConfirmation, 'fetchProviderPushCommits')
+      .mockImplementation((repo, from, to, token, _fetch, startPage) => range(repo, from, to, token, forge.fetch, startPage)),
     jest.spyOn(forgeConfirmation, 'fetchBitbucketIntroducedCommits').mockImplementation((repo, intro, token) => introduced(repo, intro, token, forge.fetch)),
   ];
 }
@@ -351,6 +444,48 @@ describe('GitLab: a person\'s own commits, each confirmed, each once', () => {
     await r.deliver([{ id: sha(13), email: 'owner@example.com' }], 'd-trunc-2', { total_commits_count: 3 });
     expect(commitActs(r.enqueued, 'service:gitlab_push')).toHaveLength(3);
   });
+
+  const many = (from: number, count: number) => Array.from({ length: count }, (_, i) => sha(from + i));
+
+  it('a new branch with more than 20 commits is read against the default branch: none is lost', async () => {
+    const r = await gitlabRig();
+    await proveForgeAccountForTest(r.deps.db, 'gitlab', 'wallet_owner', { accountId: '501', emails: ['owner@example.com'] });
+    const all = many(0x100, 25);
+    for (const id of all) r.forge.gl.set(id, { email: 'owner@example.com', date: AFTER_REG });
+    r.forge.glCompare = all;
+    // GitLab lists the 20 newest; `before` is the zero SHA for a new branch.
+    await r.deliver(all.slice(5).map((id) => ({ id, email: 'owner@example.com' })), 'd-new-branch',
+      { before: '0'.repeat(40), total_commits_count: 25 });
+    expect(commitActs(r.enqueued, 'service:gitlab_push').map(([, c]) => c).sort()).toEqual([...all].sort());
+  });
+
+  it('a push that created the default branch is read from its own history, page by page', async () => {
+    const r = await gitlabRig();
+    await proveForgeAccountForTest(r.deps.db, 'gitlab', 'wallet_owner', { accountId: '501', emails: ['owner@example.com'] });
+    const all = many(0x300, 130);
+    for (const id of all) r.forge.gl.set(id, { email: 'owner@example.com', date: AFTER_REG });
+    r.forge.glHistory = [...all].reverse();
+    r.forge.glDefaultHead = all[all.length - 1];
+    await r.deliver(all.slice(110).map((id) => ({ id, email: 'owner@example.com' })), 'd-initial',
+      { before: '0'.repeat(40), total_commits_count: 130 });
+    expect(commitActs(r.enqueued, 'service:gitlab_push')).toHaveLength(130);
+  });
+
+  it('when GitLab cannot list the rest, the push is kept as a range and read later (RED: before the sweep only the listed 20 minted)', async () => {
+    const r = await gitlabRig();
+    await proveForgeAccountForTest(r.deps.db, 'gitlab', 'wallet_owner', { accountId: '501', emails: ['owner@example.com'] });
+    const all = many(0x500, 24);
+    for (const id of all) r.forge.gl.set(id, { email: 'owner@example.com', date: AFTER_REG });
+    r.forge.glCompare = all;
+    r.forge.glOutage = true;
+    const res = await r.deliver(all.slice(4).map((id) => ({ id, email: 'owner@example.com' })), 'd-outage', { total_commits_count: 24 });
+    expect(res.body.held).toBe(true);
+    expect(commitActs(r.enqueued, 'service:gitlab_push')).toHaveLength(20);
+    r.forge.glOutage = false;
+    const swept = await sweepForgePushRanges(r.deps as never, { nowMs: Date.now() + 1000 });
+    expect(swept).toMatchObject({ done: 1, recorded: 4 });
+    expect(commitActs(r.enqueued, 'service:gitlab_push').map(([, c]) => c).sort()).toEqual([...all].sort());
+  });
 });
 
 // =============================================================================
@@ -377,16 +512,23 @@ async function bitbucketRig() {
       signatureHeader: `sha256=${crypto.createHmac('sha256', doc.webhook_secret!).update(rawBody).digest('hex')}`,
     });
   };
+  /** The relay's own heads record for the repository (as registration takes it). */
+  const snapshot = (heads: string[], atMs = Date.now()) => recordBitbucketRefSnapshot(rig.deps.db as never, {
+    projectPath: 'workspace/repo', repoUuid: BB_UUID, heads, source: 'registration_ssh', nowMs: atMs,
+  });
+  // Each sweep runs two days after the last, past any backoff.
+  let clock = Date.now();
+  const sweep = () => { clock += 2 * 24 * 3600 * 1000; return sweepForgePushRanges(rig.deps as never, { nowMs: clock }); };
   const change = (branch: string, oldSha: string | null, newSha: string, listed: string[], truncated = false) => ({
     new: { type: 'branch', name: branch, target: { hash: newSha } },
     old: oldSha === null ? null : { type: 'branch', name: branch, target: { hash: oldSha } },
     commits: listed.map((hash) => ({ hash, author: { raw: `A <${forge.bb.get(hash)?.email ?? 'owner@example.com'}>` } })),
     truncated, closed: false,
   });
-  return { ...rig, forge, deliver, change };
+  return { ...rig, forge, deliver, change, snapshot, sweep };
 }
 
-describe('Bitbucket: every branch, every commit the push introduced, never a bare tip', () => {
+describe('Bitbucket: every commit the push introduced, measured against the heads the relay recorded', () => {
   /** `main` at `head`, whose history is `chain` (oldest first). */
   function history(r: Awaited<ReturnType<typeof bitbucketRig>>, chain: number[], date = AFTER_REG): void {
     chain.forEach((n, i) => {
@@ -394,64 +536,165 @@ describe('Bitbucket: every branch, every commit the push introduced, never a bar
       if (i > 0) r.forge.bbParents.set(sha(n), [sha(chain[i - 1])]);
     });
   }
+  const ranges = (r: Awaited<ReturnType<typeof bitbucketRig>>) =>
+    [...(r.store.get(FORGE_PUSH_RANGES_COLLECTION)?.values() ?? [])] as unknown as ForgePushRangeRecord[];
 
   it('a push updating two branches mints each branch\'s new commit once (RED: the first branch alone was one)', async () => {
     const r = await bitbucketRig();
     history(r, [20, 21]);
     r.forge.bb.set(sha(22), { email: 'owner@example.com', date: AFTER_REG });
     r.forge.bbParents.set(sha(22), [sha(20)]);
-    r.forge.bbRefs = [{ type: 'branch', name: 'main', target: { hash: sha(21) } }, { type: 'branch', name: 'dev', target: { hash: sha(22) } },
-      { type: 'branch', name: 'stable', target: { hash: sha(20) } }];
+    await r.snapshot([sha(20)]);
     await r.deliver([r.change('main', sha(20), sha(21), [sha(21)]), r.change('dev', sha(20), sha(22), [sha(22)])], 'd1');
     expect(commitActs(r.enqueued, 'service:bitbucket_push')).toEqual([['owner-user', sha(21)], ['owner-user', sha(22)]]);
   });
 
-  it('RED control: a replayed historical SHA already reachable from main mints 0, whatever the delivery lists', async () => {
+  it('RED control: a forged `old: null` replay of main\'s history mints 0; without the relay\'s record it would have minted', async () => {
     const r = await bitbucketRig();
     history(r, [23, 24, 25]);
-    r.forge.bbRefs = [{ type: 'branch', name: 'main', target: { hash: sha(25) } }];
-    // The registrant replays old work on a "new" branch; the delivery even lists the commits.
-    const replay = await r.deliver([r.change('replay', null, sha(24), [sha(24), sha(23)])], 'd-replay');
+    await r.snapshot([sha(25)]);
+    // The registrant forges a delivery: main "created" (old: null) at an old commit, listing old work.
+    const replay = await r.deliver([r.change('main', null, sha(24), [sha(24), sha(23)])], 'd-replay');
     expect(replay.body).toEqual({ dropped: true, reason: 'no_commit_introduced_by_push' });
     // A branch moved onto existing work, listing nothing, introduces nothing either.
     expect((await r.deliver([r.change('release', sha(23), sha(25), [])], 'd-move')).body.reason).toBe('no_commit_introduced_by_push');
     expect(r.enqueued).toHaveLength(0);
+    // RED: measured only against what the delivery says (no recorded heads), the same tip "introduces" old work.
+    const unguarded = await forgeConfirmation.fetchBitbucketIntroducedCommits(
+      { provider: 'bitbucket', installationId: BB_UUID, projectPath: 'workspace/repo' },
+      { newSha: sha(24), excludeShas: [] }, null, r.forge.fetch);
+    expect(unguarded.status === 'listed' ? unguarded.commits.map((c) => c.sha).sort() : unguarded).toEqual([sha(23), sha(24)]);
+  });
+
+  it('a delivery\'s `old` only adds exclusions: naming a branch as "updated" never lets its recorded head back in', async () => {
+    const r = await bitbucketRig();
+    history(r, [40, 41]);
+    r.forge.bb.set(sha(42), { email: 'owner@example.com', date: AFTER_REG });
+    r.forge.bbParents.set(sha(42), [sha(41)]);
+    await r.snapshot([sha(41)]);
+    // A real push 41 -> 42 mints 42 and records 42 as a head.
+    await r.deliver([r.change('main', sha(41), sha(42), [sha(42)])], 'd-real');
+    expect(commitActs(r.enqueued, 'service:bitbucket_push')).toEqual([['owner-user', sha(42)]]);
+    const heads = await readBitbucketRefHeads(r.deps.db as never, 'workspace/repo', BB_UUID);
+    // 41 is an ancestor of the recorded 42: the record keeps only 42.
+    expect(heads?.heads).toEqual([sha(42)]);
+    // A forged delivery claiming main went from an unrelated commit to 42 mints nothing new.
+    expect((await r.deliver([r.change('main', sha(40), sha(42), [sha(42), sha(41)])], 'd-forged')).body.reason)
+      .toBe('no_commit_introduced_by_push');
   });
 
   it('an old-dated commit a push introduces for the first time mints once; a second push of it mints nothing', async () => {
     const r = await bitbucketRig();
     history(r, [26]);
+    await r.snapshot([sha(26)]);
     // Committed long before the repository was connected, pushed for the first time now.
     r.forge.bb.set(sha(27), { email: 'owner@example.com', date: BEFORE_REG });
     r.forge.bbParents.set(sha(27), [sha(26)]);
-    r.forge.bbRefs = [{ type: 'branch', name: 'main', target: { hash: sha(26) } }, { type: 'branch', name: 'feature', target: { hash: sha(27) } }];
     const first = await r.deliver([r.change('feature', null, sha(27), [sha(27)])], 'd-first');
     expect(first.body.provider_confirmation).toBe('confirmed');
-    // Main fast-forwards onto it: reachable from feature now, so introduced by nothing new.
-    r.forge.bbRefs = [{ type: 'branch', name: 'main', target: { hash: sha(27) } }, { type: 'branch', name: 'feature', target: { hash: sha(27) } }];
+    // Main fast-forwards onto it: 27 is a head the relay recorded, so nothing new is introduced.
     expect((await r.deliver([r.change('main', sha(26), sha(27), [sha(27)])], 'd-ff')).body.reason).toBe('no_commit_introduced_by_push');
     expect(commitActs(r.enqueued, 'service:bitbucket_push')).toEqual([['owner-user', sha(27)]]);
   });
 
-  it('when Bitbucket cannot be asked, the listed commits are held, never minted', async () => {
+  it('a repository with no recorded heads holds its pushes; a snapshot taken after the push never releases them (RED: one taken before does)', async () => {
     const r = await bitbucketRig();
-    history(r, [28]);
+    history(r, [50, 51]);
+    const res = await r.deliver([r.change('main', sha(50), sha(51), [sha(51)])], 'd-nosnap');
+    expect(res.body).toEqual({ held: true, reason: 'push_range_held' });
+    expect(r.enqueued).toHaveLength(0);
+    expect(ranges(r)[0]).toMatchObject({ heads_recorded: false, exclude_shas: [sha(50)], tip_sha: sha(51) });
+    // The backfill snapshots the repository now (main at 51): too late to measure this push by.
+    await r.snapshot([sha(51)]);
+    expect((await r.sweep()).retried).toBe(1);
+    expect(ranges(r)[0]).toMatchObject({ state: 'pending', last_reason: 'ref_snapshot_after_push' });
+    expect(r.enqueued).toHaveLength(0);
+    // RED: a snapshot from before the push arrived measures it, and the push mints once.
+    r.store.get(BITBUCKET_REF_HEADS_COLLECTION)!.clear();
+    await r.snapshot([sha(50)], ranges(r)[0].received_at_ms - 1000);
+    expect((await r.sweep()).done).toBe(1);
+    expect(commitActs(r.enqueued, 'service:bitbucket_push')).toEqual([['owner-user', sha(51)]]);
+  });
+
+  it('when Bitbucket cannot be asked, the push is kept as a range and read later; nothing mints until then', async () => {
+    const r = await bitbucketRig();
+    history(r, [28, 29]);
+    await r.snapshot([sha(28)]);
     r.forge.bbOutage = true;
-    const res = await r.deliver([r.change('main', null, sha(28), [sha(28)])], 'd-outage');
-    expect(res.body.provider_confirmation).toBe('pending');
-    expect(r.enqueued[0].pe.metadata).toMatchObject({ verified: false });
-    const held = await forgeConfirmation.readForgeCommitConfirmation(r.deps.db as never, String(res.body.pe_id));
-    expect(held?.push_introduction).toEqual({ newSha: sha(28), oldShas: [], updatedBranches: ['main'] });
+    const res = await r.deliver([r.change('main', sha(28), sha(29), [sha(29)])], 'd-outage');
+    expect(res.body).toEqual({ held: true, reason: 'push_range_held' });
+    expect(r.enqueued).toHaveLength(0);
+    expect(ranges(r)[0]).toMatchObject({ heads_recorded: true, exclude_shas: [sha(28)] });
+    expect((await r.sweep()).retried).toBe(1);
+    r.forge.bbOutage = false;
+    expect((await r.sweep()).done).toBe(1);
+    expect(commitActs(r.enqueued, 'service:bitbucket_push')).toEqual([['owner-user', sha(29)]]);
+    // Read once: the closed range never records again.
+    expect((await r.sweep()).scanned).toBe(0);
+  });
+
+  it('RED: a held range whose install was revoked (or changed hands) credits no one', async () => {
+    const r = await bitbucketRig();
+    history(r, [90, 91]);
+    await r.snapshot([sha(90)]);
+    r.forge.bbOutage = true;
+    await r.deliver([r.change('main', sha(90), sha(91), [sha(91)])], 'd-revoked');
+    r.forge.bbOutage = false;
+    for (const doc of r.store.get('service_installs')!.values()) doc.revoked_at = Date.now();
+    expect((await r.sweep()).abandoned).toBe(1);
+    expect(r.enqueued).toHaveLength(0);
+    expect(ranges(r)[0]).toMatchObject({ state: 'done', last_reason: 'install_changed' });
+  });
+
+  it('a recorded head Bitbucket no longer has (garbage-collected) is dropped, and the push is still measured', async () => {
+    const r = await bitbucketRig();
+    history(r, [60, 61]);
+    await r.snapshot([sha(60), sha(69)]); // 69: a force-pushed-away head Bitbucket has since collected
+    await r.deliver([r.change('main', sha(60), sha(61), [sha(61)])], 'd-gc');
+    expect(commitActs(r.enqueued, 'service:bitbucket_push')).toEqual([['owner-user', sha(61)]]);
+    expect((await readBitbucketRefHeads(r.deps.db as never, 'workspace/repo', BB_UUID))?.heads).toEqual([sha(61)]);
+  });
+
+  it('a push of more than five commits is read in full from Bitbucket\'s own graph', async () => {
+    const r = await bitbucketRig();
+    history(r, [30, 31, 32, 33, 34, 35, 36]);
+    await r.snapshot([sha(30)]);
+    await r.deliver([r.change('main', sha(30), sha(36), [36, 35, 34, 33, 32].map(sha), true)], 'd-trunc');
+    expect(commitActs(r.enqueued, 'service:bitbucket_push').map(([, c]) => c).sort()).toEqual([31, 32, 33, 34, 35, 36].map(sha));
+  });
+
+  it('RED control: a nickname proves nothing — a stranger who sets theirs to the victim\'s never earns the victim\'s commit', async () => {
+    const r = await bitbucketRig();
+    history(r, [70]);
+    await r.snapshot([sha(70)]);
+    // The install owner proves an account whose nickname they set to the victim's.
+    await proveForgeAccountForTest(r.deps.db, 'bitbucket', 'wallet_owner', { accountId: '557058:attacker', username: 'victim-nick' });
+    r.forge.bb.set(sha(71), { email: 'victim@example.com', date: AFTER_REG,
+      user: { account_id: '557058:victim', uuid: '{11111111-2222-3333-4444-555555555555}', nickname: 'victim-nick' } });
+    r.forge.bbParents.set(sha(71), [sha(70)]);
+    expect((await r.deliver([r.change('main', sha(70), sha(71), [sha(71)])], 'd-nick')).body.reason).toBe('unmapped_author');
+    expect(r.enqueued).toHaveLength(0);
+    expect(await identityProvenByWallet(r.deps.db as never, 'bitbucket', 'wallet_owner',
+      normalizeAuthorKey({ type: 'username', value: 'victim-nick' })!)).toBe(false);
+    // Control: the account Bitbucket resolved the commit to (its permanent id) does credit its prover.
+    r.forge.bb.set(sha(72), { email: 'other@example.com', date: AFTER_REG,
+      user: { account_id: '557058:owner', uuid: '{66666666-2222-3333-4444-555555555555}', nickname: 'victim-nick' } });
+    r.forge.bbParents.set(sha(72), [sha(71)]);
+    await r.deliver([r.change('main', sha(71), sha(72), [sha(72)])], 'd-own');
+    expect(commitActs(r.enqueued, 'service:bitbucket_push')).toEqual([['owner-user', sha(72)]]);
   });
 
   it('a held commit another actor\'s device witnessed meanwhile never confirms (RED: without that act it confirms)', async () => {
     const r = await bitbucketRig();
     history(r, [29]);
-    r.forge.bbOutage = true;
-    const res = await r.deliver([r.change('main', null, sha(29), [sha(29)])], 'd-held');
-    const held = (await forgeConfirmation.readForgeCommitConfirmation(r.deps.db as never, String(res.body.pe_id)))!;
-    r.forge.bbOutage = false;
-    r.forge.bbRefs = [{ type: 'branch', name: 'main', target: { hash: sha(29) } }];
+    const held: ForgeCommitConfirmationRecord = {
+      schema_version: 'forge-commit-confirmation/v1', pe_id: 'pe_held', action_type: 'service:bitbucket_push',
+      provider: 'bitbucket', installation_id: BB_UUID, project_path: 'workspace/repo', commit_sha: sha(29),
+      install_user_id: 'wallet_owner', economic_actor_id: 'owner-user', held_reason: 'unavailable', created_at_ms: Date.now(),
+      delivery_id: 'd-held', corroboration_owner_id: 'owner-user', corroboration_state: 'pending', sweep_state: null,
+      corroboration_check_due_at_ms: null, delivered_pusher: { account_id: '557058:owner', uuid: null, nickname: null },
+      introduced_by_push: true,
+    };
     r.store.set('meter_act_keys_v1', r.store.get('meter_act_keys_v1') ?? new Map());
     r.store.get('meter_act_keys_v1')!.set('pe_device_a', makeMeterActKeyDoc({
       peId: 'pe_device_a', actorId: 'person-a', peHash: 'h', actionType: 'coding_session', commitSha: sha(29),
@@ -462,12 +705,22 @@ describe('Bitbucket: every branch, every commit the push introduced, never a bar
     expect((await forgeConfirmation.confirmHeldForgeCommit(r.deps.db as never, held, r.forge.fetch)).status).toBe('confirmed');
   });
 
-  it('a push of more than five commits is read in full from Bitbucket\'s own graph', async () => {
+  it('a push held before deploy (no introduction recorded) stays held, never refused for good', async () => {
     const r = await bitbucketRig();
-    history(r, [30, 31, 32, 33, 34, 35, 36]);
-    r.forge.bbRefs = [{ type: 'branch', name: 'main', target: { hash: sha(36) } }];
-    await r.deliver([r.change('main', sha(30), sha(36), [36, 35, 34, 33, 32].map(sha), true)], 'd-trunc');
-    expect(commitActs(r.enqueued, 'service:bitbucket_push').map(([, c]) => c).sort()).toEqual([31, 32, 33, 34, 35, 36].map(sha));
+    history(r, [80]);
+    const legacy: ForgeCommitConfirmationRecord = {
+      schema_version: 'forge-commit-confirmation/v1', pe_id: 'pe_legacy', action_type: 'service:bitbucket_push',
+      provider: 'bitbucket', installation_id: BB_UUID, project_path: 'workspace/repo', commit_sha: sha(80),
+      install_user_id: 'wallet_owner', economic_actor_id: 'owner-user', held_reason: 'unavailable', created_at_ms: Date.now(),
+      delivery_id: 'd-legacy', corroboration_owner_id: 'owner-user', corroboration_state: 'pending', sweep_state: null,
+      corroboration_check_due_at_ms: null, delivered_pusher: { account_id: '557058:owner', uuid: null, nickname: null },
+    };
+    expect(forgeConfirmation.isConfirmationRecord(legacy, 'pe_legacy')).toBe(true);
+    expect(await forgeConfirmation.confirmHeldForgeCommit(r.deps.db as never, legacy, r.forge.fetch))
+      .toEqual({ status: 'unavailable', reason: 'introduction_not_recorded' });
+    // Control: the same record with the introduction recorded confirms.
+    expect((await forgeConfirmation.confirmHeldForgeCommit(r.deps.db as never, { ...legacy, introduced_by_push: true }, r.forge.fetch)).status)
+      .toBe('confirmed');
   });
 });
 
@@ -515,6 +768,10 @@ describe('the per-commit ledger and identity proofs', () => {
     await proveForgeAccountForTest(db, 'gitlab', 'wallet_b', { accountId: '900', emails: ['dev@example.com'] });
     expect(await identityProvenByWallet(db, 'gitlab', 'wallet_a', email)).toBe(false);
     expect(await identityProvenByWallet(db, 'gitlab', 'wallet_b', email)).toBe(false);
+    // RED: a GitLab username (changeable, re-takeable) is never a proof key, even on the account that holds it now.
+    await proveForgeAccountForTest(db, 'gitlab', 'wallet_c', { accountId: '901', username: 'dev-login' });
+    expect(await identityProvenByWallet(db, 'gitlab', 'wallet_c', normalizeAuthorKey({ type: 'username', value: 'dev-login' })!)).toBe(false);
+    expect(await identityProvenByWallet(db, 'gitlab', 'wallet_c', normalizeAuthorKey({ type: 'account_id', value: '901' })!)).toBe(true);
     // A signature key has no forge proof at all.
     const key = normalizeAuthorKey({ type: 'signature_key', value: 'ab'.repeat(20) })!;
     await createProvenAuthorMapping(db, {

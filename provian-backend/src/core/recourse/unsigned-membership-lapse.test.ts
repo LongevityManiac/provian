@@ -16,6 +16,8 @@ import {
   MEMBERSHIP_CONSENT_SIGNING_WINDOW_SECONDS,
   isUnsignedLapsableTransition,
   lapseUnsignedMembershipTransition,
+  markMembershipChallengesIssued,
+  MEMBERSHIP_TRANSITION_NOT_OPEN,
   type PrivateMembershipTransition,
 } from './private-membership-transition';
 import { MEMBERSHIP_CONSENT_OPERATIONS } from './membership-operation-identifiers';
@@ -124,5 +126,24 @@ describe('isUnsignedLapsableTransition', () => {
     expect(isUnsignedLapsableTransition(transition({ bindings: [{ ...transition().bindings[0], departure: POSITION }] }), OWNER, [], NOW)).toBe(false);
     expect(isUnsignedLapsableTransition(transition(), OWNER, ['failed', 'queued'], NOW)).toBe(false);
     expect(isUnsignedLapsableTransition(transition({ openedAtMs: NOW }), OWNER, [], NOW)).toBe(false);
+  });
+});
+
+describe('markMembershipChallengesIssued', () => {
+  it('moves the signable time to the latest challenge expiry or now plus the window, and never back', async () => {
+    const { fake, db } = seed(transition());
+    await markMembershipChallengesIssued(db, TID, [String(Math.floor(NOW / 1000) + 10 * MEMBERSHIP_CONSENT_SIGNING_WINDOW_SECONDS)], NOW);
+    const later = Math.floor(NOW / 1000) * 1000 + 10 * WINDOW_MS;
+    expect(fake.store.get(`${PRIVATE_MEMBERSHIP_TRANSITIONS}/${TID}`)?.signableUntilMs).toBe(later);
+    expect(await lapseUnsignedMembershipTransition(db, OWNER, later)).toBe(false);
+    await markMembershipChallengesIssued(db, TID, ['1'], NOW);
+    expect(fake.store.get(`${PRIVATE_MEMBERSHIP_TRANSITIONS}/${TID}`)?.signableUntilMs).toBe(later);
+    expect(await lapseUnsignedMembershipTransition(db, OWNER, later + 1)).toBe(true);
+  });
+
+  it('RED: a change that already lapsed hands out no challenge', async () => {
+    const { db } = seed(transition());
+    expect(await lapseUnsignedMembershipTransition(db, OWNER, NOW)).toBe(true);
+    await expect(markMembershipChallengesIssued(db, TID, [], NOW)).rejects.toThrow(MEMBERSHIP_TRANSITION_NOT_OPEN);
   });
 });

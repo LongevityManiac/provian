@@ -30,6 +30,7 @@ const JOB = {
   poster_wallet_id: 'poster_1',
   accepted_applicant_wallet_id: 'worker_1',
   status: 'in_progress',
+  completion_pe_id: 'pe_delivery_1',
   deliverable: { uri: URI, body: BODY, sha256: SHA, delivered_at: 1_800_000_000_000 },
 } as unknown as HumanJob;
 
@@ -125,7 +126,8 @@ describe('a deliverable is readable by the job\'s parties only', () => {
     mockViewer = viewer;
     const out = await call(router, '/jobs/:jobId/deliverable', { jobId: 'hjob_1' });
     expect(out.status).toBe(200);
-    expect(out.body).toEqual({ job_id: 'hjob_1', deliverable: JOB.deliverable });
+    // The delivery the body belongs to: what the poster's client names when it confirms.
+    expect(out.body).toEqual({ job_id: 'hjob_1', completion_pe_id: 'pe_delivery_1', deliverable: JOB.deliverable });
   });
 
   it('the poster reads the body through /jobs/mine (authenticated, viewer = the poster)', async () => {

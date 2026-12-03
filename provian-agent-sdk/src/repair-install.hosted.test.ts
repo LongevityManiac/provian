@@ -38,8 +38,10 @@ beforeEach(() => {
 });
 afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
 
-function deps(f: ReleaseFetchers, installed: Array<{ command: string; args: string[] }>) {
+function deps(f: ReleaseFetchers, installed: Array<{ command: string; args: string[] }>, restarted: Array<{ command: string; args: string[] }> = []) {
   return {
+    restartService: (o: { entrypoint?: { command: string; args: string[] } }) => { restarted.push(o.entrypoint!); return { method: 'launchd' }; },
+    serviceArtifacts: [plistPath],
     installService: (o: { entrypoint?: { command: string; args: string[] } }) => {
       installed.push(o.entrypoint!);
       fs.writeFileSync(plistPath, plist(o.entrypoint!.args));
@@ -106,5 +108,25 @@ describe('repair moves a package install onto the signed hosted runtime', () => 
     expect(bakedNeedsHostedBundle(['/Users/a/.provian/agent.js'], exists)).toBe(false);
     expect(bakedNeedsHostedBundle(['/opt/gone/present-not.js'], exists)).toBe(true);
     expect(bakedNeedsHostedBundle([], exists)).toBe(true);
+  });
+
+  it('a repair that re-points the service restarts it on the new target (so the running package daemon is replaced); one that changes nothing does not', async () => {
+    const installed: Array<{ command: string; args: string[] }> = [];
+    const restarted: Array<{ command: string; args: string[] }> = [];
+    const first = await repairInstall(deps(fetchers(), installed, restarted) as never);
+    expect(first.refused).toBeUndefined();
+    expect(restarted).toEqual([{ command: '/usr/local/bin/node', args: [fs.realpathSync(target), 'observe'] }]);
+    expect(first.notes.join(' ')).toContain('restarted');
+    // RED control: the same repair again finds the service already on the bundle and restarts nothing.
+    const again = await repairInstall(deps(fetchers(), installed, restarted) as never);
+    expect(again.refused).toBeUndefined();
+    expect(installed).toHaveLength(2);
+    expect(restarted).toHaveLength(1);
+  });
+
+  it('a refused repair never restarts anything', async () => {
+    const restarted: Array<{ command: string; args: string[] }> = [];
+    await repairInstall(deps(fetchers(Buffer.from('tampered')), [], restarted) as never);
+    expect(restarted).toEqual([]);
   });
 });

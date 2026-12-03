@@ -18,7 +18,7 @@ export async function runRepairCli(argv: string[] = process.argv.slice(2)): Prom
     return 0;
   }
   const { repairInstall, renderRepairOutcome } = await import('../repair-install.js');
-  const { installService } = await import('../observer/service.js');
+  const { installService, restartService } = await import('../observer/service.js');
   const { installGlobal } = await import('../hook-install.js');
   const { OTLP_DEFAULT_PORT } = await import('../observer/plugins/OTelPlugin.js');
   const { relayReleaseFetchers } = await import('../observer/hosted-runtime.js');
@@ -28,6 +28,7 @@ export async function runRepairCli(argv: string[] = process.argv.slice(2)): Prom
   try { relayUrl = loadCredentials()?.relayUrl || relayUrl; } catch { /* no credentials: the default relay */ }
   const outcome = await repairInstall({
     installService,
+    restartService,
     installGlobalHook: installGlobal,
     otlpPort: OTLP_DEFAULT_PORT,
     hostedBundle: { fetchers: () => relayReleaseFetchers(relayUrl) },

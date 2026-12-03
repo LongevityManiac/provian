@@ -2,6 +2,7 @@
 
 - Breaking: `completeHumanJob(jobId, deliveryPeId)` and `releaseCommonsJob(jobId, wallet, { deliveryPeId, ... })` now require the delivery you reviewed: the job's `completion_pe_id` when you read it. The relay confirms only that delivery and refuses (409 `delivery_changed`) if the job's delivery has changed. `releaseCommonsJob` now has the relay confirm the reviewed delivery before it signs `releaseEscrow`, then records the release, so a changed delivery is refused before anything is broadcast. Both refuse a missing `deliveryPeId` before any request. `HumanJobResponse` now carries `completion_pe_id` and `confirmed_completion_pe_id`.
 - The bundled `provian job-release` command requires `--delivery <completion_pe_id>`.
+- `releaseCommonsJob` treats an escrow already released (the auto-release after `auto_release_at`, which the relay's confirmation can itself perform) as done: it sends nothing and returns `releaseTxHash: null` (the type is now `string | null`). A `releaseEscrow` that reverts because the escrow was released in between is reported the same way.
 
 ## 1.19.0
 

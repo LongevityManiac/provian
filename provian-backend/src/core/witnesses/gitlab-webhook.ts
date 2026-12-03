@@ -72,6 +72,7 @@ import {
   resolveForgeAttribution,
 } from '../agent-attribution/author-mappings';
 import { claimForgeCommit, deliveryHolderKey, forgeCommitHeldByOther } from './forge-commit-ledger';
+import { holdForgePushRange, type ForgePushRangeRecord, type ForgePushRangeStep } from './forge-push-ranges';
 
 const PROVIDER = 'gitlab' as const;
 const DELIVERIES_COLLECTION = 'witness_webhook_deliveries';
@@ -495,7 +496,7 @@ export async function handleGitLabWebhook(
   }
 
   const context: GitLabDeliveryContext = {
-    deps, input, install, projectId: project.id, deliveredPath: deliveredPath as string,
+    deps, install, projectId: project.id, deliveredPath: deliveredPath as string,
     eventType: input.eventType, deliveryId: input.deliveryId,
   };
 
@@ -506,9 +507,12 @@ export async function handleGitLabWebhook(
       const body = raw as Record<string, unknown>;
       if (body && typeof body.id === 'string') commitBodies.set(body.id.toLowerCase(), body);
     }
+    let rangeHeld = false;
     if (pushCommits.truncated) {
       // GitLab lists at most 20 commits. The rest of the push is read from GitLab
-      // itself; each commit is still confirmed on its own before it records.
+      // itself (a new branch: against the default branch); each commit is still
+      // confirmed on its own before it records. What cannot be read now is kept
+      // as a range and read later: a push is never cut short.
       const listed = await forgeConfirmation.fetchProviderPushCommits(
         { provider: PROVIDER, installationId: project.id, projectPath: deliveredPath as string },
         pushCommits.before, pushCommits.after, forgeConfirmation.installReadToken(install),
@@ -516,18 +520,21 @@ export async function handleGitLabWebhook(
       if (listed.status === 'listed') {
         for (const commit of listed.commits) {
           if (events.some((event) => event.commitSha === commit.sha)) continue;
-          // GitLab's compare entry carries the author's email, as a delivery's commit does.
-          const body: Record<string, unknown> = { id: commit.sha, author: { email: commit.body.author_email } };
+          const body = gitLabListedCommitBody(commit);
           const event = gitLabCommitEvent({ id: project.id, fullName: pushCommits.projectPath }, pushCommits.branch,
             pushCommits.after, pushCommits.totalCommits, body, null);
           if (event) { events.push(event); commitBodies.set(commit.sha, body); }
         }
       }
       if (listed.status !== 'listed' || !listed.complete) {
-        console.warn('[GitLabWebhook] push_commit_list_truncated', {
-          delivery_id: input.deliveryId, project_id: project.id, listed: events.length,
-          reason: listed.status === 'listed' ? 'range_incomplete' : listed.reason,
+        await holdForgePushRange(deps.db, {
+          provider: PROVIDER, installation_id: project.id, project_path: deliveredPath as string, install_user_id: install.user_id,
+          delivery_id: input.deliveryId, branch: pushCommits.branch, tip_sha: pushCommits.after, base_sha: pushCommits.before,
+          resume: listed.status === 'listed' ? listed.next ?? null : null,
+          pusher: gitLabRangePusher(payload, humanPusher), received_at_ms: Date.now(),
+          reason: listed.status === 'listed' ? 'bounded_read' : listed.reason,
         });
+        rangeHeld = true;
       }
     }
     const recorded: Array<{ commit_sha: string; pe_id: string; provider_confirmation: string }> = [];
@@ -545,6 +552,7 @@ export async function handleGitLabWebhook(
       if (outcome.kind === 'replayed') replayed += 1;
     }
     if (recorded.length === 0) {
+      if (rangeHeld) return { status: 200, body: { held: true, reason: 'push_range_held' } };
       // Every commit this delivery names was recorded by an earlier delivery of the
       // same event: a replay under a fresh delivery id, acknowledged, recording nothing.
       if (events.length > 0 && replayed === events.length) {
@@ -557,7 +565,10 @@ export async function handleGitLabWebhook(
       };
     }
     const last = recorded[recorded.length - 1];
-    return { status: 200, body: { pe_id: last.pe_id, provider_confirmation: last.provider_confirmation, commits: recorded } };
+    return {
+      status: 200,
+      body: { pe_id: last.pe_id, provider_confirmation: last.provider_confirmation, commits: recorded, ...(rangeHeld ? { held: true } : {}) },
+    };
   }
 
   const synthesized = single as SynthesizedEvent;
@@ -571,6 +582,61 @@ export async function handleGitLabWebhook(
   if (outcome.kind === 'replayed') return { status: 200, body: { idempotent: true, reason: 'commit_event_already_recorded' } };
   if (outcome.kind === 'already_witnessed') return { status: 200, body: { dropped: true, reason: 'commit_already_witnessed' } };
   return { status: 200, body: { dropped: true, reason: 'unmapped_author' } };
+}
+
+/** A commit GitLab listed for a range (compare entry or history entry), shaped as a delivery's commit: its author's email. */
+function gitLabListedCommitBody(commit: forgeConfirmation.ProviderPushCommit): Record<string, unknown> {
+  return { id: commit.sha, author: { email: commit.body.author_email } };
+}
+
+/** The delivery's pusher fields, kept with a held range exactly as intake attributes by. */
+function gitLabRangePusher(payload: Record<string, unknown>, humanPusher: boolean): ForgePushRangeRecord['pusher'] {
+  const id = typeof payload.user_id === 'number' && Number.isSafeInteger(payload.user_id) ? payload.user_id : null;
+  const text = (x: unknown): string | null => (typeof x === 'string' && x.length <= 256 ? x : null);
+  return { user_id: id, user_username: text(payload.user_username), user_email: text(payload.user_email), human: humanPusher };
+}
+
+/**
+ * The hourly sweep's step for one held GitLab range: the rest of the push read
+ * from GitLab, and each commit recorded exactly as intake would have (the
+ * replay guard skips the commits intake already recorded).
+ */
+export async function expandHeldGitLabRange(
+  deps: AgentBankDeps,
+  range: ForgePushRangeRecord,
+): Promise<ForgePushRangeStep> {
+  const install = await getProvenServiceInstallByProjectPath(deps.db, PROVIDER, range.project_path);
+  if (install === null || install.revoked_at !== null || install.user_id !== range.install_user_id
+    || install.installation_id !== range.installation_id || !installControlProven(install)) {
+    return { kind: 'abandon', reason: 'install_changed' };
+  }
+  const startPage = range.resume !== null && /^[1-9][0-9]{0,5}$/.test(range.resume) ? Number(range.resume) : 1;
+  const listed = await forgeConfirmation.fetchProviderPushCommits(
+    { provider: PROVIDER, installationId: range.installation_id, projectPath: range.project_path },
+    range.base_sha, range.tip_sha, forgeConfirmation.installReadToken(install), undefined, startPage,
+  );
+  if (listed.status !== 'listed') return { kind: 'retry', reason: listed.reason };
+  const context: GitLabDeliveryContext = {
+    deps, install, projectId: range.installation_id, deliveredPath: range.project_path,
+    eventType: 'Push Hook', deliveryId: range.delivery_id,
+  };
+  const pusher = range.pusher;
+  let recorded = 0;
+  for (const commit of listed.commits) {
+    const body = gitLabListedCommitBody(commit);
+    const event = gitLabCommitEvent({ id: range.installation_id, fullName: range.project_path }, range.branch,
+      range.tip_sha, listed.commits.length, body, null);
+    if (event === null) continue;
+    const commitPayload = {
+      after: event.commitSha, commits: [body],
+      user_id: pusher.user_id, user_username: pusher.user_username, user_email: pusher.user_email,
+    };
+    const outcome = await recordGitLabWitness(context, event,
+      extractGitLabAuthorKeyCandidates(commitPayload, pusher.human === true), null);
+    if (outcome.kind === 'recorded') recorded += 1;
+  }
+  if (!listed.complete && typeof listed.next === 'string') return { kind: 'progress', recorded, resume: listed.next };
+  return { kind: 'done', recorded };
 }
 
 /** The delivery fields one commit's attribution reads, as if the push carried only that commit. */
@@ -588,7 +654,6 @@ function perCommitPayload(payload: Record<string, unknown>, commitSha: string): 
 
 interface GitLabDeliveryContext {
   readonly deps: AgentBankDeps;
-  readonly input: GitLabWebhookInput;
   readonly install: ServiceInstallDocument;
   readonly projectId: string;
   readonly deliveredPath: string;

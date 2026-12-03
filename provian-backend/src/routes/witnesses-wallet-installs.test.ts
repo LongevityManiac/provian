@@ -52,6 +52,7 @@ import {
   BITBUCKET_CANARIES,
   type ProbeRequest,
   type ProbeRunner,
+  type RefLister,
 } from '../core/witnesses/forge-deploy-key';
 import { fingerprintOfPrivateKey } from '../core/witnesses/__test-helpers__/openssh-key';
 import { createWitnessesGitLabRouter } from './witnesses-gitlab';
@@ -118,9 +119,13 @@ interface FakeStore {
   walletsByUser: Record<string, string>; // user_id -> wallet doc id
   installs: Record<string, any>; // doc id ({provider}_{installation_id}) -> row
   attempts: Record<string, any>; // deploy-key attempts by doc id
+  refHeads?: Record<string, any>; // Bitbucket heads records by doc id
 }
 
-function buildApp(store: FakeStore, forge: FakeForge = new FakeForge(), now: () => number = Date.now): express.Express {
+function buildApp(
+  store: FakeStore, forge: FakeForge = new FakeForge(), now: () => number = Date.now,
+  bitbucketHeads: { listRefs?: RefLister | null; readRefHeads?: ((path: string, uuid: string) => Promise<string[] | null>) | null } = {},
+): express.Express {
   const mapCollection = (rows: Record<string, any>) => ({
     doc: (id: string) => ({
       async get() {
@@ -169,6 +174,7 @@ function buildApp(store: FakeStore, forge: FakeForge = new FakeForge(), now: () 
         };
       }
       if (name === 'forge_deploy_key_attempts_v1') return mapCollection(store.attempts);
+      if (name === 'bitbucket_ref_heads_v1') return mapCollection(store.refHeads ??= {});
       throw new Error(`unexpected collection ${name}`);
     },
   };
@@ -189,7 +195,7 @@ function buildApp(store: FakeStore, forge: FakeForge = new FakeForge(), now: () 
   const app = express();
   app.use(express.json());
   app.use('/v1/witnesses', createWitnessesGitLabRouter(deps, { runProbe: forge.runner, now, probeRepo: forge.probeRepo }));
-  app.use('/v1/witnesses', createWitnessesBitbucketRouter(deps, { runProbe: forge.runner, now, probeRepo: forge.probeRepo }));
+  app.use('/v1/witnesses', createWitnessesBitbucketRouter(deps, { runProbe: forge.runner, now, probeRepo: forge.probeRepo, ...bitbucketHeads }));
   // A project token answers to the forge as no person: it proves no identity.
   const proveIdentity = async () => ({ ok: false as const, status: 403 as const, error: 'forge_account_not_a_person' });
   app.use('/v1/witnesses', createWitnessesInstallsRouter(deps, { probeRepo: forge.probeRepo, now, proveIdentity }));
@@ -322,6 +328,24 @@ describe('wallet-auth forge install routes', () => {
     expect(res.body.webhook_secret).toMatch(/^[0-9a-f]{64}$/);
     expect(res.body.webhook_secret_already_issued).toBe(false);
     expect(installFor(store, 'bitbucket', 'workspace/repo').user_id).toBe('wallet_1');
+  });
+
+  it('bitbucket: registration records the repository\'s heads read with the registration\'s own key (RED: none read, none recorded)', async () => {
+    const heads = ['a'.repeat(40), 'b'.repeat(40)];
+    const seen: string[] = [];
+    const store = freshStore();
+    const forge = new FakeForge();
+    const app = buildApp(store, forge, Date.now, { listRefs: async (request) => { seen.push(request.repoPath); return heads; } });
+    expect((await register(app, forge, 'user_1', 'bitbucket', REPO_UUID, 'workspace/repo')).status).toBe(200);
+    expect(seen).toEqual(['workspace/repo']);
+    const records = Object.values(store.refHeads ?? {}) as Array<Record<string, unknown>>;
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ project_path: 'workspace/repo', repo_uuid: REPO_UUID_NORM, heads, snapshot_heads: heads, snapshot_source: 'registration_ssh' });
+    // RED: nothing read (the listing failed, a private repository) records nothing: its pushes are held.
+    const bare = freshStore();
+    const bareApp = buildApp(bare, forge, Date.now, { listRefs: async () => null, readRefHeads: async () => null });
+    expect((await register(bareApp, forge, 'user_1', 'bitbucket', REPO_UUID, 'workspace/repo')).status).toBe(200);
+    expect(Object.keys(bare.refHeads ?? {})).toHaveLength(0);
   });
 
   it('GET /installs lists across providers and NEVER carries webhook_secret', async () => {

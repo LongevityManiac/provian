@@ -108,7 +108,8 @@ it.each(['deliver_job', 'release_job'])('%s preserves a committed party-facing 2
   const body = { job_id: 'fixture', description: '語'.repeat(5000), deliverable: { body: '語'.repeat(20_000), sha256: 'a'.repeat(64) } };
   let committed = false;
   const app = mounted(async (_input, init) => { expect(init?.method).toBe('POST'); committed = true; return json(body); });
-  const out = success(await post(app, rpc(name, { job_id: 'fixture', step: 'record', deliverable_body: body.deliverable.body })));
+  // release_job names the delivery the poster reviewed.
+  const out = success(await post(app, rpc(name, { job_id: 'fixture', step: 'record', deliverable_body: body.deliverable.body, ...(name === 'release_job' ? { delivery_pe_id: 'pe_fixture' } : {}) })));
   expect(committed).toBe(true); expect(out).toEqual(body);
 });
 

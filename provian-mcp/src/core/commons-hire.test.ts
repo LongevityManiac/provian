@@ -276,12 +276,30 @@ describe('fund_job — plan (unsigned calls) then record', () => {
 
 describe('release_job / dispute_job / read_job_dispute / settle_job_dispute', () => {
   it('release plan confirms the reviewed delivery, then returns releaseEscrow(onchain id); record POSTs /complete with it', async () => {
-    const { ctx, calls } = ctxFor((c) => ({ body: c.url.endsWith('/escrow') ? escrow({ status: 'funded', onchain_escrow_id: ID }) : { status: 'completed' } }));
+    const { ctx, calls } = ctxFor((c) => ({ body: c.url.endsWith('/escrow') ? escrow({ status: 'funded', onchain_escrow_id: ID }) : { status: 'in_progress', payment_release_pending: true } }));
     const plan = parse(await callProvianTool('release_job', { job_id: 'hjob_1', delivery_pe_id: 'pe_reviewed' }, ctx));
     expect((plan.calls as Array<{ data: string; to: string }>)[0]).toMatchObject({ data: VIEM.release, to: COMMONS_HIRE_BASE_PINS.escrow });
-    expect(calls.at(-1)).toMatchObject({ method: 'POST', url: 'https://relay.test/v1/commons/jobs/hjob_1/complete', body: { delivery_pe_id: 'pe_reviewed' } });
+    expect(calls.find((c) => c.method === 'POST')).toMatchObject({ url: 'https://relay.test/v1/commons/jobs/hjob_1/complete', body: { delivery_pe_id: 'pe_reviewed' } });
     await callProvianTool('release_job', { job_id: 'hjob_1', delivery_pe_id: 'pe_reviewed', step: 'record' }, ctx);
     expect(calls.at(-1)).toMatchObject({ method: 'POST', url: 'https://relay.test/v1/commons/jobs/hjob_1/complete', body: { delivery_pe_id: 'pe_reviewed' } });
+  });
+
+  // Mutation that reddens it: drop the already-released check after confirm() — the plan would hand
+  // out a releaseEscrow that reverts on an escrow the auto-release already paid out.
+  it('RED: auto-released at the confirmation (past auto_release_at) — the plan has no release call and says it is settled', async () => {
+    const { ctx } = ctxFor((c) => ({ body: c.url.endsWith('/escrow') ? escrow({ status: 'funded', onchain_escrow_id: ID }) : { status: 'completed', payment_released: true } }));
+    const out = parse(await callProvianTool('release_job', { job_id: 'hjob_1', delivery_pe_id: 'pe_reviewed' }, ctx));
+    expect(out).toMatchObject({ settled: true, calls: [] });
+    expect(JSON.stringify(out)).not.toContain(VIEM.release);
+  });
+
+  it('RED: released by the keeper (the escrow reads completed after the confirmation) — no release call', async () => {
+    let reads = 0;
+    const { ctx } = ctxFor((c) => (c.url.endsWith('/escrow')
+      ? { body: escrow({ status: (reads += 1) === 1 ? 'funded' : 'completed', onchain_escrow_id: ID }) }
+      : { body: { status: 'in_progress', payment_release_pending: true } }));
+    const out = parse(await callProvianTool('release_job', { job_id: 'hjob_1', delivery_pe_id: 'pe_reviewed' }, ctx));
+    expect(out).toMatchObject({ settled: true, calls: [] });
   });
 
   // Mutation that reddens it: drop the confirm() call before the plan — a release would be planned

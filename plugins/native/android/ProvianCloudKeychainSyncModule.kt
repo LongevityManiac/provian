@@ -17,12 +17,15 @@ import android.content.Intent
 import android.util.Log
 import com.facebook.react.bridge.*
 import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.google.android.gms.auth.api.signin.GoogleSignInAccount
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.Scope
 import com.google.api.client.googleapis.extensions.android.gms.auth.GoogleAccountCredential
+import com.google.api.client.googleapis.extensions.android.gms.auth.GoogleAuthIOException
+import com.google.api.client.googleapis.extensions.android.gms.auth.UserRecoverableAuthIOException
 import com.google.api.client.http.ByteArrayContent
 import com.google.api.client.http.javanet.NetHttpTransport
 import com.google.api.client.json.gson.GsonFactory
@@ -86,12 +89,30 @@ class ProvianCloudKeychainSyncModule(private val reactContext: ReactApplicationC
 
     // ─── Drive client ──────────────────────────────────────────────────────
 
+    private val driveScope = Scope(DriveScopes.DRIVE_APPDATA)
+
+    private fun signInOptions(): GoogleSignInOptions =
+        GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+            .requestEmail()
+            .requestScopes(driveScope)
+            .build()
+
+    /**
+     * The signed-in Google account, only when it has granted Provian its Drive app folder. An
+     * account that signed in without the Drive scope (or whose grant was removed) counts as not
+     * signed in, so the next sign-in asks for the scope again.
+     */
+    private fun driveAccount(): GoogleSignInAccount? {
+        val account = GoogleSignIn.getLastSignedInAccount(reactContext) ?: return null
+        return if (GoogleSignIn.hasPermissions(account, driveScope)) account else null
+    }
+
     /**
      * Build a Drive client for the currently signed-in account. Returns null
-     * if no account is signed in; callers should fall through to requestSignIn().
+     * if no account is signed in with the Drive scope; callers fall through to requestSignIn().
      */
     private fun getDriveService(): Drive? {
-        val account = GoogleSignIn.getLastSignedInAccount(reactContext) ?: return null
+        val account = driveAccount() ?: return null
         val credential = GoogleAccountCredential.usingOAuth2(
             reactContext,
             listOf(DriveScopes.DRIVE_APPDATA),
@@ -119,13 +140,31 @@ class ProvianCloudKeychainSyncModule(private val reactContext: ReactApplicationC
             promise.reject("NO_ACTIVITY", "Cannot show Google sign-in: no current activity")
             return
         }
-        val options = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
-            .requestEmail()
-            .requestScopes(Scope(DriveScopes.DRIVE_APPDATA))
-            .build()
-        val client = GoogleSignIn.getClient(activity, options)
-        pendingSignIn = PendingSignIn(promise, retry)
-        activity.startActivityForResult(client.signInIntent, REQ_SIGN_IN)
+        // The sign-in screen is an Activity: start it on the main thread whichever thread asked.
+        activity.runOnUiThread {
+            val client = GoogleSignIn.getClient(activity, signInOptions())
+            // A second request while one is open would orphan the first promise: refuse it instead.
+            pendingSignIn?.let { it.promise.reject("SIGN_IN_SUPERSEDED", "Another Google sign-in started") }
+            pendingSignIn = PendingSignIn(promise, retry)
+            activity.startActivityForResult(client.signInIntent, REQ_SIGN_IN)
+        }
+    }
+
+    /**
+     * A Drive call refused because Google needs the person again (the Drive grant was removed in
+     * their Google account, or the token can no longer be refreshed). Never "no backup": the
+     * caller is told to sign in again, and chooseAccount() asks Google for the grant afresh.
+     */
+    private fun isAuthFailure(e: Throwable): Boolean =
+        e is UserRecoverableAuthIOException || e is GoogleAuthIOException ||
+            (e.cause?.let { it is UserRecoverableAuthIOException || it is GoogleAuthIOException } ?: false)
+
+    private fun rejectDrive(promise: Promise, code: String, what: String, e: Exception) {
+        if (isAuthFailure(e)) {
+            promise.reject("AUTH_REQUIRED", "Google Drive access must be granted again: sign in to Google Drive again", e)
+        } else {
+            promise.reject(code, what + ": " + e.message, e)
+        }
     }
 
     override fun onActivityResult(
@@ -138,7 +177,12 @@ class ProvianCloudKeychainSyncModule(private val reactContext: ReactApplicationC
         val pending = pendingSignIn ?: return
         pendingSignIn = null
         try {
-            GoogleSignIn.getSignedInAccountFromIntent(data).getResult(ApiException::class.java)
+            val account = GoogleSignIn.getSignedInAccountFromIntent(data).getResult(ApiException::class.java)
+            if (account == null || !GoogleSignIn.hasPermissions(account, driveScope)) {
+                // Signed in, but the Drive app folder was not granted on the consent screen.
+                pending.promise.reject("DRIVE_SCOPE_DENIED", "Google Drive access was not granted")
+                return
+            }
             // Sign-in succeeded; retry the original operation on the background thread.
             executor.execute(pending.retry)
         } catch (e: ApiException) {
@@ -183,7 +227,7 @@ class ProvianCloudKeychainSyncModule(private val reactContext: ReactApplicationC
                 keys.forEach { result.pushString(it) }
                 promise.resolve(result)
             } catch (e: Exception) {
-                promise.reject("LIST_ERROR", "Drive list failed: " + e.message, e)
+                rejectDrive(promise, "LIST_ERROR", "Drive list failed", e)
             }
         }
     }
@@ -222,7 +266,7 @@ class ProvianCloudKeychainSyncModule(private val reactContext: ReactApplicationC
             promise.resolve(true)
         } catch (e: Exception) {
             Log.w(TAG, "Drive store failed", e)
-            promise.reject("STORE_ERROR", "Drive store failed: " + e.message, e)
+            rejectDrive(promise, "STORE_ERROR", "Drive store failed", e)
         }
     }
 
@@ -247,7 +291,7 @@ class ProvianCloudKeychainSyncModule(private val reactContext: ReactApplicationC
             promise.resolve(String(out.toByteArray(), Charsets.UTF_8))
         } catch (e: Exception) {
             Log.w(TAG, "Drive retrieve failed", e)
-            promise.reject("READ_ERROR", "Drive retrieve failed: " + e.message, e)
+            rejectDrive(promise, "READ_ERROR", "Drive retrieve failed", e)
         }
     }
 
@@ -268,7 +312,7 @@ class ProvianCloudKeychainSyncModule(private val reactContext: ReactApplicationC
             promise.resolve(true)
         } catch (e: Exception) {
             Log.w(TAG, "Drive delete failed", e)
-            promise.reject("DELETE_ERROR", "Drive delete failed: " + e.message, e)
+            rejectDrive(promise, "DELETE_ERROR", "Drive delete failed", e)
         }
     }
 
@@ -338,8 +382,7 @@ class ProvianCloudKeychainSyncModule(private val reactContext: ReactApplicationC
                 promise.resolve(false)
                 return
             }
-            val account = GoogleSignIn.getLastSignedInAccount(reactContext)
-            promise.resolve(account != null)
+            promise.resolve(driveAccount() != null)
         } catch (e: Exception) {
             Log.w(TAG, "isSyncVerified failed", e)
             promise.resolve(false)
@@ -383,8 +426,7 @@ class ProvianCloudKeychainSyncModule(private val reactContext: ReactApplicationC
      */
     @ReactMethod
     fun signIn(promise: Promise) {
-        val existing = GoogleSignIn.getLastSignedInAccount(reactContext)
-        if (existing != null) {
+        if (driveAccount() != null) {
             promise.resolve(true)
             return
         }
@@ -397,6 +439,38 @@ class ProvianCloudKeychainSyncModule(private val reactContext: ReactApplicationC
         }
         activity.runOnUiThread {
             requestSignIn(promise) { promise.resolve(true) }
+        }
+    }
+
+    /**
+     * Use another Google account, or grant the Drive app folder again: signs Provian out of the
+     * current Google account (only Provian's sign-in; the account stays on the phone and other
+     * devices keep their access), then opens Google's account chooser and consent screen. Resolves true once an account with the Drive
+     * app folder is signed in; rejects on cancel, like signIn().
+     */
+    @ReactMethod
+    fun chooseAccount(promise: Promise) {
+        val activity = reactApplicationContext.currentActivity
+        if (activity == null) {
+            promise.reject("NO_ACTIVITY", "Cannot show Google sign-in: no current activity")
+            return
+        }
+        activity.runOnUiThread {
+            // Signed out, Google's sign-in shows the account chooser, and asks for the Drive folder
+            // again when the chosen account has not granted it (or its grant was removed).
+            GoogleSignIn.getClient(activity, signInOptions()).signOut().addOnCompleteListener {
+                requestSignIn(promise) { promise.resolve(true) }
+            }
+        }
+    }
+
+    /** Sign Provian out of its Google account (the account itself stays on the phone). */
+    @ReactMethod
+    fun signOut(promise: Promise) {
+        val client = GoogleSignIn.getClient(reactContext, signInOptions())
+        client.signOut().addOnCompleteListener { task ->
+            if (task.isSuccessful) promise.resolve(true)
+            else promise.reject("SIGN_OUT_FAILED", "Google sign-out failed", task.exception)
         }
     }
 }

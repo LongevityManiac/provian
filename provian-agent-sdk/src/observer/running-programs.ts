@@ -33,6 +33,9 @@ export interface RunningProcess {
   readonly argv: readonly string[];
   /** When the OS says this process started, ms since the epoch (absent when the OS does not say). */
   readonly startMs?: number;
+  /** The executable's real path as the OS reports it (Linux `/proc/<pid>/exe`, macOS proc_pidpath,
+   *  Windows ExecutablePath) — never a name the process gave itself. Absent when the OS does not say. */
+  readonly realExe?: string;
 }
 
 /** The machine's processes, or null when the process table cannot be read. */
@@ -45,7 +48,7 @@ import { windowsArgv } from './windows-argv';
  *  protected process) leaves the image name as the only word. */
 export function win32Process(pid: number, name: string, exePath: string | null, commandLine: string | null, startSec: number | null = null): RunningProcess {
   const argv = commandLine && commandLine.trim() ? windowsArgv(commandLine) : [name];
-  return { pid, comm: name, exe: exePath || name, argv: argv.length ? argv : [name], ...(startSec !== null ? { startMs: startSec * 1000 } : {}) };
+  return { pid, comm: name, exe: exePath || name, argv: argv.length ? argv : [name], ...(startSec !== null ? { startMs: startSec * 1000 } : {}), ...(exePath ? { realExe: exePath } : {}) };
 }
 
 /** How often the shared table is read while a session-file lane is looking, and how old a read it accepts. */
@@ -85,7 +88,7 @@ function osProcessLister(platform: NodeJS.Platform): ProcessLister {
         // A /proc that lists nothing is not a machine with no processes: it cannot be read.
         return procs.length ? procs.map(p => {
           const startMs = processStartedAtMs(p.startKey, 'linux');
-          return { pid: p.pid, ...(p.comm ? { comm: p.comm } : {}), ...(p.exe ? { exe: p.exe } : {}), argv: p.argv, ...(startMs !== null ? { startMs } : {}) };
+          return { pid: p.pid, ...(p.comm ? { comm: p.comm } : {}), ...(p.exe ? { exe: p.exe, realExe: p.exe } : {}), argv: p.argv, ...(startMs !== null ? { startMs } : {}) };
         }) : null;
       } catch { return null; }
     };
@@ -115,7 +118,7 @@ export function processesFromTable(snap: TableSnapshot, platform: 'darwin' | 'wi
     // macOS rows read as `ps -o comm=` (the executable) and `ps -o args=` (words) gave them in a UTF-8
     // locale: the bytes as they are, so a described program's script path matches its own spelling.
     out.push(platform === 'darwin'
-      ? { pid: r.pid, comm: path.basename(r.comm), exe: r.comm, argv: rawWords(r), ...(r.startSec !== null ? { startMs: r.startSec * 1000 } : {}) }
+      ? { pid: r.pid, comm: path.basename(r.comm), exe: r.comm, argv: rawWords(r), ...(r.startSec !== null ? { startMs: r.startSec * 1000 } : {}), ...(r.path ? { realExe: r.path } : {}) }
       : win32Process(r.pid, r.comm, r.path, r.cmdline, r.startSec));
   }
   return out;

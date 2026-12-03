@@ -5,6 +5,7 @@ import { isIP } from 'node:net';
 import type { LookupFunction } from 'node:net';
 import { buildConnector } from 'undici';
 import { lookup } from 'node:dns/promises';
+import { readCredentialsFile } from './scripts/credentials';
 import type { HostResolver } from './egress-guard';
 
 export function pinnedLookup(hostname: string, addresses: readonly string[]): LookupFunction {
@@ -68,18 +69,39 @@ async function resolveProxyAddresses(hostname: string, resolveHost?: HostResolve
 /** Proxy answers to an IP-literal CONNECT that mean "name the host" (a hostname-filtering proxy). */
 const HOSTNAME_ONLY_REFUSALS = new Set([400, 403]);
 
+/** Provian's own fixed hosts. */
+const FIRST_PARTY_HOSTS: readonly string[] = ['provian.ai', 'api.provian.ai'];
+
+function hostOf(url: string | undefined): string | null {
+  if (!url) return null;
+  try { return new URL(url).hostname.toLowerCase().replace(/\.$/, ''); } catch { return null; }
+}
+
+/**
+ * The hosts a tunnel may be asked for by name: Provian's own fixed hosts and the relay this device is
+ * configured for (its credentials file, else PROVIAN_RELAY_URL). None of them is chosen by a target
+ * a caller, a tool or a web page names.
+ */
+export function firstPartyTunnelHosts(): Set<string> {
+  const out = new Set(FIRST_PARTY_HOSTS);
+  const env = hostOf(process.env.PROVIAN_RELAY_URL);
+  if (env) out.add(env);
+  try {
+    const fromFile = hostOf(readCredentialsFile()?.relayUrl);
+    if (fromFile) out.add(fromFile);
+  } catch { /* no credentials file */ }
+  return out;
+}
+
 /**
  * The target is approved and the proxy socket pinned. CONNECT names the approved target IP, so the
- * proxy never resolves the destination. A proxy that filters by hostname refuses an IP-literal
- * CONNECT (400 or 403); then, for an https:// target only, the tunnel is asked for once more by the
- * approved hostname, and the request is sent only after TLS on that tunnel has verified a
- * publicly trusted certificate for that exact hostname (SNI and certificate check on the name the
- * guard approved). Wherever the proxy's own resolution leads, no request byte reaches a host that
- * cannot prove it is that name — a private or internal host cannot — so the guard's refusal of
- * private targets holds. A plain http:// target is never tunnelled by name (nothing would
- * authenticate the far end), and an IP-literal target is always CONNECTed by its IP.
+ * proxy never resolves the destination and the guard's refusal of private targets holds for every
+ * target. A proxy that filters by hostname refuses an IP-literal CONNECT (400 or 403). Only for
+ * Provian's own relay (`firstPartyTunnelHosts`, never a host a caller chose) over https is the tunnel
+ * then asked for once more by name, with TLS verifying that exact name before any request byte is
+ * sent. Every other target stays IP-only and is refused with a reason that names the proxy.
  */
-export async function pinnedConnector(url: URL, addresses: readonly string[], resolveHost?: HostResolver): Promise<buildConnector.connector> {
+export async function pinnedConnector(url: URL, addresses: readonly string[], resolveHost?: HostResolver, firstParty: ReadonlySet<string> = firstPartyTunnelHosts()): Promise<buildConnector.connector> {
   const direct = buildConnector({ lookup: pinnedLookup(url.hostname, addresses) });
   const proxyValue = proxyFor(url);
   if (!proxyValue) return direct;
@@ -88,7 +110,7 @@ export async function pinnedConnector(url: URL, addresses: readonly string[], re
   const proxyIps = await resolveProxyAddresses(proxy.hostname, resolveHost);
   if (proxyIps.length === 0) throw new Error('egress proxy refused');
   const bare = url.hostname.replace(/^\[|\]$/g, '');
-  const byNameAllowed = url.protocol === 'https:' && isIP(bare) === 0;
+  const byNameAllowed = url.protocol === 'https:' && isIP(bare) === 0 && firstParty.has(bare.toLowerCase().replace(/\.$/, ''));
   return (options, callback) => {
     const address = addresses[0], port = options.port || (url.protocol === 'https:' ? '443' : '80');
     const ipAuthority = `${isIP(address) === 6 ? `[${address}]` : address}:${port}`;
@@ -116,7 +138,9 @@ export async function pinnedConnector(url: URL, addresses: readonly string[], re
             tunnel(`${url.hostname}:${port}`, true);
             return;
           }
-          fail(new Error('egress proxy tunnel refused'));
+          fail(new Error(!byName && HOSTNAME_ONLY_REFUSALS.has(response.statusCode ?? 0)
+            ? `egress proxy tunnel refused: the proxy refused a CONNECT to the approved IP address (HTTP ${response.statusCode}); it appears to allow only hostnames, which Provian sends only for its own relay`
+            : 'egress proxy tunnel refused'));
           return;
         }
         // An IP-literal target (the DNS-over-HTTPS resolvers) sends no SNI (RFC 6066) and is

@@ -48,7 +48,10 @@ export async function proveForgeAccountForTest(
   });
 }
 
-/** Prove exactly one author key for `walletId` (a synthetic account carries it when the key is not an account id). */
+/**
+ * Prove exactly one author key for `walletId` (a synthetic account carries it when the key is not an
+ * account id). A username is never provable (owner-chosen, renameable), so nothing is written for one.
+ */
 export async function proveAuthorKeyForTest(
   db: DbLike,
   provider: ServiceInstallProvider,
@@ -60,8 +63,6 @@ export async function proveAuthorKeyForTest(
     await proveForgeAccountForTest(db, provider, walletId, key.value.startsWith('{')
       ? { accountId: synthetic, uuid: key.value }
       : { accountId: key.value });
-  } else if (key.type === 'username') {
-    await proveForgeAccountForTest(db, provider, walletId, { accountId: provider === 'github' ? String(parseInt(key.hash.slice(0, 8), 16)) : synthetic, username: key.value });
   } else if (key.type === 'email') {
     await proveForgeAccountForTest(db, provider, walletId, { accountId: provider === 'github' ? String(parseInt(key.hash.slice(0, 8), 16)) : synthetic, emails: [key.value] });
   }

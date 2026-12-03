@@ -217,3 +217,29 @@ test('confirmed recovery at a new month refreshes the replacement before rolling
  expect(resumed.challenges.every(c=>c.admissionMonth===String(utcCalendarMonth(now+32*86400)))).toBe(true);
  expect(f.fake.store.get(`${T}/${initial.id}`)!.bindingSetVersion).toBe(3);
 });
+
+test('RED: a join being signed is never lapsed while a challenge just handed out can still be signed', async () => {
+  const { lapseUnsignedMembershipTransition, MEMBERSHIP_CONSENT_SIGNING_WINDOW_SECONDS } = jest.requireActual<typeof import('./private-membership-transition')>('./private-membership-transition');
+  const WINDOW = MEMBERSHIP_CONSENT_SIGNING_WINDOW_SECONDS * 1000;
+  const clock = jest.spyOn(Date, 'now');
+  try {
+    let t = 1_800_000_000_000;
+    clock.mockImplementation(() => t);
+    const f = fixture(), view = await prepareMembershipTransition(f.db, owner, { kind: 'join' });
+    expect(view.challenges).toHaveLength(2);
+    // Long after the join was opened, the app asks again and is handed fresh challenges.
+    t += 10 * WINDOW;
+    expect((await prepareMembershipTransition(f.db, owner, { id: view.id })).challenges).toHaveLength(2);
+    // Moments later a settlement run checks this payee: the challenges can still be signed, so it holds.
+    t += WINDOW - 1_000;
+    expect(await lapseUnsignedMembershipTransition(f.db, owner, t)).toBe(false);
+    expect(f.fake.store.get(`${R.owners}/${owner}`)?.membershipTransition).toBe(view.id);
+    // Once no handed-out challenge can be signed and nothing was, it lapses.
+    t += 2_000;
+    expect(await lapseUnsignedMembershipTransition(f.db, owner, t)).toBe(true);
+    // A lapsed change hands out no further challenge.
+    expect((await prepareMembershipTransition(f.db, owner, { id: view.id })).challenges).toHaveLength(0);
+  } finally {
+    clock.mockRestore();
+  }
+});

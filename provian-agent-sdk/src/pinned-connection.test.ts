@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import * as http from 'node:http';
 import * as net from 'node:net';
-import { pinnedConnector } from './pinned-connection';
+import { firstPartyTunnelHosts, pinnedConnector } from './pinned-connection';
 import { validateEgressTarget } from './egress-guard';
 
 // The synthetic proxy's loopback listener stands in for the operator's proxy host; its name is
@@ -45,9 +45,8 @@ describe('pinned forward proxy', () => {
     expect((await validateEgressTarget('https://127.0.0.1/')).ok).toBe(false);
   });
 
-  it('a hostname-filtering proxy (403 to an IP CONNECT) is asked once by the approved name, and the request goes only over TLS that verifies that name', async () => {
-    // The far end the proxy reaches by name: a plain TCP listener (an internal host, say) that records
-    // what it receives. It cannot prove it is seller.example, so no request byte may reach it.
+  it('a hostname-filtering proxy: only Provian\'s own relay is asked again by name (over TLS verifying that name); any other target stays IP-only', async () => {
+    // The far end the proxy reaches by name: a plain TCP listener that records what it receives.
     const received: Buffer[] = [];
     const inside = net.createServer((sock) => { sock.on('data', (d) => { received.push(d); sock.end(); }); });
     await new Promise<void>(resolve => inside.listen(0, '127.0.0.1', resolve));
@@ -65,24 +64,43 @@ describe('pinned forward proxy', () => {
     vi.stubEnv('HTTPS_PROXY', `http://proxy.fixture:${port}`); vi.stubEnv('https_proxy', '');
     vi.stubEnv('HTTP_PROXY', `http://proxy.fixture:${port}`); vi.stubEnv('http_proxy', '');
     vi.stubEnv('NO_PROXY', ''); vi.stubEnv('no_proxy', '');
+    const firstParty = new Set(['provian.ai', 'api.provian.ai', 'relay.fixture.example']);
+    const open = (c: Awaited<ReturnType<typeof pinnedConnector>>, hostname: string, protocol: string, p: string) =>
+      new Promise((resolve, reject) => c({ hostname, protocol, port: p }, (error, socket) => error ? reject(error) : resolve(socket)));
     try {
-      const connector = await pinnedConnector(new URL('https://seller.example/'), ['93.184.216.34'], fixtureResolver);
-      await expect(new Promise((resolve, reject) => connector({ hostname: 'seller.example', protocol: 'https:', port: '443' }, (error, socket) => error ? reject(error) : resolve(socket)))).rejects.toThrow();
-      expect(tunnels).toEqual(['93.184.216.34:443', 'seller.example:443']);
-      // What reached the far end is a TLS ClientHello naming seller.example — never an HTTP request.
+      // RED: an arbitrary target (an internal host could hold a trusted cert for its own name) is never asked for by name.
+      const arbitrary = await pinnedConnector(new URL('https://seller.example/'), ['93.184.216.34'], fixtureResolver, firstParty);
+      await expect(open(arbitrary, 'seller.example', 'https:', '443')).rejects.toThrow(/refused a CONNECT to the approved IP address \(HTTP 403\)/);
+      expect(tunnels).toEqual(['93.184.216.34:443']);
+      expect(received).toEqual([]);
+
+      // The configured relay: asked again by name; what reaches the far end is a TLS ClientHello naming it, never a request.
+      tunnels.length = 0;
+      const relay = await pinnedConnector(new URL('https://relay.fixture.example/'), ['93.184.216.34'], fixtureResolver, firstParty);
+      await expect(open(relay, 'relay.fixture.example', 'https:', '443')).rejects.toThrow();
+      expect(tunnels).toEqual(['93.184.216.34:443', 'relay.fixture.example:443']);
       const bytes = Buffer.concat(received);
-      expect(bytes[0]).toBe(0x16); // TLS handshake record
-      expect(bytes.includes(Buffer.from('seller.example'))).toBe(true);
+      expect(bytes[0]).toBe(0x16);
+      expect(bytes.includes(Buffer.from('relay.fixture.example'))).toBe(true);
       expect(bytes.includes(Buffer.from('GET '))).toBe(false);
 
-      // RED control: a plain http:// target is never tunnelled by name (nothing would authenticate the far end).
+      // RED: the relay over plain http is never tunnelled by name.
       tunnels.length = 0;
-      const plain = await pinnedConnector(new URL('http://seller.example/'), ['93.184.216.34'], fixtureResolver);
-      await expect(new Promise((resolve, reject) => plain({ hostname: 'seller.example', protocol: 'http:', port: '80' }, (error, socket) => error ? reject(error) : resolve(socket)))).rejects.toThrow('tunnel refused');
+      const plain = await pinnedConnector(new URL('http://relay.fixture.example/'), ['93.184.216.34'], fixtureResolver, firstParty);
+      await expect(open(plain, 'relay.fixture.example', 'http:', '80')).rejects.toThrow('tunnel refused');
       expect(tunnels).toEqual(['93.184.216.34:80']);
     } finally {
       await new Promise<void>(resolve => proxy.close(() => resolve()));
       await new Promise<void>(resolve => inside.close(() => resolve()));
     }
+  });
+
+  it('the hosts asked for by name are Provian\'s fixed hosts and the configured relay only', () => {
+    vi.stubEnv('PROVIAN_RELAY_URL', 'https://relay.fixture.example/v1');
+    const hosts = firstPartyTunnelHosts();
+    expect(hosts.has('api.provian.ai')).toBe(true);
+    expect(hosts.has('provian.ai')).toBe(true);
+    expect(hosts.has('relay.fixture.example')).toBe(true);
+    expect(hosts.has('seller.example')).toBe(false);
   });
 });

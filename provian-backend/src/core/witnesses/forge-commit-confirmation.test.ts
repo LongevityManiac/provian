@@ -44,6 +44,8 @@ import {
 } from './forge-commit-confirmation';
 import { handleGitLabWebhook } from './gitlab-webhook';
 import { FORGE_COMMIT_LEDGER_COLLECTION } from './forge-commit-ledger';
+import { recordBitbucketRefSnapshot } from './bitbucket-ref-heads';
+import { FORGE_PUSH_RANGES_COLLECTION } from './forge-push-ranges';
 import { handleBitbucketWebhook } from './bitbucket-webhook';
 import { createServiceInstall } from './service-installs';
 import { setInstallReadToken } from './forge-read-access';
@@ -352,8 +354,10 @@ interface Rig {
 
 const realConfirm = forgeConfirmation.confirmForgeCommits;
 const realIntroduced = forgeConfirmation.fetchBitbucketIntroducedCommits;
+const realExists = forgeConfirmation.bitbucketCommitExists;
 let confirmSpy: jest.SpiedFunction<typeof forgeConfirmation.confirmForgeCommits> | null = null;
 let introducedSpy: jest.SpiedFunction<typeof forgeConfirmation.fetchBitbucketIntroducedCommits> | null = null;
+let existsSpy: jest.SpiedFunction<typeof forgeConfirmation.bitbucketCommitExists> | null = null;
 
 function rig(): Rig {
   const { deps, store } = makeWitnessFakeDeps();
@@ -368,6 +372,8 @@ function rig(): Rig {
     .mockImplementation((repo, commits, token) => realConfirm(repo, commits, token, provider.fetch));
   introducedSpy = jest.spyOn(forgeConfirmation, 'fetchBitbucketIntroducedCommits')
     .mockImplementation((repo, introduction, token) => realIntroduced(repo, introduction, token, provider.fetch));
+  existsSpy = jest.spyOn(forgeConfirmation, 'bitbucketCommitExists')
+    .mockImplementation((repo, commit, token) => realExists(repo, commit, token, provider.fetch));
   return { deps, store, accruals, provider };
 }
 
@@ -376,6 +382,8 @@ afterEach(() => {
   confirmSpy = null;
   introducedSpy?.mockRestore();
   introducedSpy = null;
+  existsSpy?.mockRestore();
+  existsSpy = null;
 });
 
 /** The kernel's disposition for the accrual a receiver made (as pvt-accrual derives evidence state). */
@@ -618,6 +626,10 @@ describe('Bitbucket receiver: mints only after Bitbucket confirms the commit', (
       agentWalletId: 'agent_wallet', agentId: 'agent_1', agentAddress: '0x1',
       authorKey: normalizeAuthorKey({ type: 'email', value: 'author@example.com' })!,
     });
+    // The relay's own record of the repository's heads (taken at registration).
+    await recordBitbucketRefSnapshot(r.deps.db, {
+      projectPath: 'workspace/repo', repoUuid: BB_UUID_NORM, heads: ['2'.repeat(40)], source: 'registration_ssh',
+    });
     return doc.webhook_secret as string;
   }
   function bbPush(sha: string): string {
@@ -648,35 +660,28 @@ describe('Bitbucket receiver: mints only after Bitbucket confirms the commit', (
     expect(origins.some((o) => o.origin_identifier.startsWith('commit:'))).toBe(false);
   });
 
-  it('RED: an invented SHA is held at pending_evidence with its confirmation record', async () => {
+  it('RED: an invented SHA (a tip Bitbucket does not have) introduces nothing and records nothing', async () => {
     const r = rig();
     const secret = await bitbucketInstall(r);
     const res = await deliverBb(r, secret, bbPush(INVENTED), 'b1');
-    expect(res.body.provider_confirmation).toBe('pending');
-    expect(kernelDisposition(r.accruals[0]).disposition).toBe('pending_evidence');
-    expect(confirmationRecord(r, String(res.body.pe_id))).toMatchObject({
-      provider: 'bitbucket', installation_id: BB_UUID_NORM, commit_sha: INVENTED, held_reason: 'not_found',
-    });
-    // Not a witness until confirmed: the accrual claims no commit.
-    expect(r.accruals[0].commitSha).toBeNull();
-    expect(r.accruals[0].economicCanonicalEventId).toBe(INVENTED);
-    expect(confirmationRecord(r, String(res.body.pe_id))).toMatchObject({
-      delivery_id: 'b1', corroboration_owner_id: 'agent_1', corroboration_state: 'pending', sweep_state: null,
-    });
+    expect(res.body).toEqual({ dropped: true, reason: 'no_commit_introduced_by_push' });
+    expect(r.accruals).toHaveLength(0);
+    expect(r.store.get(FORGE_PUSH_RANGES_COLLECTION)?.size ?? 0).toBe(0);
   });
 
-  it('RED: a private repository without a token is held; a replay under a fresh id records nothing', async () => {
+  it('RED: a private repository without a token keeps the push as a range, minting nothing, until it can be read', async () => {
     const r = rig();
     const secret = await bitbucketInstall(r);
     r.provider.bbPrivate = true;
     r.provider.token = 'bb-token';
     const body = bbPush(BB_SHA);
     const res = await deliverBb(r, secret, body, 'b1');
-    expect(res.body.provider_confirmation).toBe('pending');
-    expect(confirmationRecord(r, String(res.body.pe_id))?.held_reason).toBe('access_required');
-    const replay = await deliverBb(r, secret, body, 'b2-fresh');
-    expect(replay.body).toEqual({ idempotent: true, reason: 'commit_event_already_recorded' });
-    expect(r.accruals).toHaveLength(1);
+    expect(res.body).toEqual({ held: true, reason: 'push_range_held' });
+    expect(r.accruals).toHaveLength(0);
+    const ranges = [...r.store.get(FORGE_PUSH_RANGES_COLLECTION)!.values()] as Array<Record<string, unknown>>;
+    expect(ranges).toHaveLength(1);
+    expect(ranges[0]).toMatchObject({ provider: 'bitbucket', tip_sha: BB_SHA, heads_recorded: true, state: 'pending' });
+    expect(ranges[0].exclude_shas).toEqual(['2'.repeat(40)]);
   });
 });
 
@@ -910,7 +915,7 @@ describe('authorship comes from the provider, never the delivery', () => {
       sourceOwnerWalletId: 'owner_wallet',
       expectedActorId,
       // This suite is about authorship: a Bitbucket push here is one Bitbucket listed as introduced.
-      subject: provider === 'bitbucket' && subject.kind === 'push' && subject.introduction === undefined
+      subject: provider === 'bitbucket' && subject.kind === 'push' && subject.introducedByPush === undefined
         ? { ...subject, introducedByPush: true } : subject,
       requireAttribution,
     });

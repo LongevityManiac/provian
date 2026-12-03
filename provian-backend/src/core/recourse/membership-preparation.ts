@@ -5,7 +5,8 @@ import { currentProtocolDeployment } from '../protocol/runtime';
 import { RECOURSE_COLLECTIONS as R } from './ownership';
 import { PRIVATE_MEMBERSHIP_COLLECTIONS as C, releaseRevokedPrivateDebit, type PrivateMembershipReservation } from './private-membership-reservation';
 import { PRIVATE_MEMBERSHIP_TRANSITIONS as T, beginPrivateMembershipTransition, openPrivateMembershipConsents,
-  rolloverPrivateMembershipTransition, refreshRecoveredMembershipTransition, replaceAdmissionWithDeparture, nextPrivateAddressConsent, type PrivateMembershipTransition } from './private-membership-transition';
+  rolloverPrivateMembershipTransition, refreshRecoveredMembershipTransition, replaceAdmissionWithDeparture, nextPrivateAddressConsent,
+  markMembershipChallengesIssued, type PrivateMembershipTransition } from './private-membership-transition';
 import { reconcilePrivateMembershipDomain } from './private-membership-domain';
 import { reconcilePrivateMembershipThrough, reconcilePrivateMembershipReceipt } from './private-membership-reconcile';
 import { reconcileMembershipDebit } from './membership-debit-revocation';
@@ -164,5 +165,7 @@ export async function prepareMembershipTransition(db: Firestore, ownerIdentity: 
     }
   }
   if ((await currentProtocolDeployment({ fresh: true })).manifestHash !== deployment.manifestHash) throw Error('recourse_membership_retired');
+  // A challenge handed out keeps the change open until it can no longer be signed.
+  if (challenges.length > 0) await markMembershipChallengesIssued(db, operation.id, challenges.map(c => c.consent.expiresAt));
   return { id: operation.id, kind: operation.kind, status: operation.status, challenges, pending };
 }

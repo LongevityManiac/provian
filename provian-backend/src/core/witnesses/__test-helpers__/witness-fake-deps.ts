@@ -167,6 +167,20 @@ export function makeWitnessFakeDeps(): {
         });
         return { ...query(null), orderBy: (field: string) => query(field) };
       },
+      // A whole-collection scan in document-id order, paged (`limit` + `startAfter(id)`), as a
+      // backfill reads a collection page by page.
+      limit: (n: number) => {
+        const page = (after: string | null) => ({
+          get: async () => {
+            const out: WitnessDocSnap[] = [...docs].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+              .filter(([id]) => after === null || id > after).slice(0, n)
+              .map(([id, v]) => ({ exists: true, id, data: () => v }));
+            return { empty: out.length === 0, docs: out };
+          },
+          startAfter: (id: string) => page(id),
+        });
+        return page(null);
+      },
     };
   }
 

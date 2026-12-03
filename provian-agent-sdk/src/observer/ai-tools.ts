@@ -5,15 +5,26 @@
  * A session-file turn mints only when an AI tool running on this machine wrote it live. A store is
  * read for a mint only when its location belongs to one of these tools (`~/.claude` is Claude Code's,
  * `~/.codex` is Codex's), and a record in it is live only while a process OF THAT TOOL was running.
- * A process is that tool by its real identity: its executable's own name (as the OS gives it, or as
- * the program was started) is one of the tool's executables, or a runtime (Node, Bun, Deno, Python)
- * runs a script inside the tool's own package. A directory named after some other always-running
- * program (`~/.launchd`, `~/.systemd`, `%USERPROFILE%\.explorer`) belongs to no tool, so nothing
- * hand-written there ever mints.
+ *
+ * A process is that tool only by the executable the OS says it runs (Linux `/proc/<pid>/exe`, macOS
+ * proc_pidpath, Windows ExecutablePath), never by a name it gives itself (argv[0], its process title,
+ * `exec -a`) and never by a bare file name: the executable must sit in the tool's own install layout
+ * (its versions directory, its package manager's directory for it, its app bundle), or be a JavaScript
+ * or Python runtime running a script whose real path is inside the tool's own package. A copy of
+ * `sleep` named `claude`, or a process started as `exec -a claude`, is no tool. A directory named after
+ * some other always-running program (`~/.launchd`, `~/.systemd`, `%USERPROFILE%\.explorer`) belongs
+ * to no tool, so nothing hand-written there ever mints.
+ *
+ * What this cannot tell apart: the genuine tool binary running (or a file placed by the machine's own
+ * user inside the tool's install layout) while that user hand-writes its session file. No unprivileged
+ * observer can see which process wrote a file. A tool that overwrites its own command line (an npm
+ * install that sets its process title) shows no script to check and is not recognized that way; its
+ * native install is.
  *
  * A tool that is not listed here is witnessed the other ways: described for the transcript lane,
  * through the model proxy, through OTel, or (on an agent's own machine) the process lane.
  */
+import * as fs from 'fs';
 import path from 'path';
 import { runtimeScriptIndex } from './program-witness';
 
@@ -24,39 +35,54 @@ export interface AiToolIdentity {
   readonly stores: readonly string[];
   /** Its own executables' base names, lower case, without `.exe`. */
   readonly executables: readonly string[];
-  /** Path fragments (lower case, `/` separators) of its package, for a runtime running its script. */
+  /** Path fragments (lower case, `/` separators) of the directories its native executable is installed in. */
+  readonly installDirs: readonly string[];
+  /** Path fragments of its package directory: a runtime's script, or a native executable shipped inside it. */
   readonly packages: readonly string[];
 }
 
+const brew = (name: string): string[] => [`/cellar/${name}/`, `/caskroom/${name}/`];
+
 export const KNOWN_AI_TOOLS: readonly AiToolIdentity[] = [
-  { tool: 'claude', stores: ['claude'], executables: ['claude'], packages: ['/node_modules/@anthropic-ai/claude-code/'] },
-  { tool: 'codex', stores: ['codex'], executables: ['codex'], packages: ['/node_modules/@openai/codex/'] },
-  { tool: 'openclaw', stores: ['openclaw'], executables: ['openclaw', 'openclaw-gateway'], packages: ['/node_modules/openclaw/'] },
-  { tool: 'gemini', stores: ['gemini'], executables: ['gemini'], packages: ['/node_modules/@google/gemini-cli/'] },
-  { tool: 'qwen', stores: ['qwen'], executables: ['qwen'], packages: ['/node_modules/@qwen-code/qwen-code/'] },
-  { tool: 'grok', stores: ['grok'], executables: ['grok'], packages: ['/node_modules/@vibe-kit/grok-cli/'] },
-  { tool: 'opencode', stores: ['opencode'], executables: ['opencode'], packages: ['/node_modules/opencode-ai/'] },
-  { tool: 'copilot', stores: ['copilot'], executables: ['copilot'], packages: ['/node_modules/@github/copilot/'] },
-  { tool: 'cursor', stores: ['cursor'], executables: ['cursor-agent'], packages: [] },
-  { tool: 'factory', stores: ['factory'], executables: ['droid'], packages: [] },
-  { tool: 'amp', stores: ['amp'], executables: ['amp'], packages: ['/node_modules/@sourcegraph/amp/'] },
-  { tool: 'goose', stores: ['goose'], executables: ['goose'], packages: [] },
-  { tool: 'crush', stores: ['crush'], executables: ['crush'], packages: [] },
-  { tool: 'kimi', stores: ['kimi'], executables: ['kimi'], packages: ['/kimi_cli/'] },
-  { tool: 'pi', stores: ['pi'], executables: [], packages: ['/node_modules/@mariozechner/pi-coding-agent/'] },
+  { tool: 'claude', stores: ['claude'], executables: ['claude'],
+    installDirs: ['/.local/share/claude/versions/', '/.claude/local/', '/application support/claude/claude-code/', '/appdata/roaming/claude/claude-code/', '/anthropic.claude-code-', ...brew('claude-code')],
+    packages: ['/node_modules/@anthropic-ai/claude-code/'] },
+  { tool: 'codex', stores: ['codex'], executables: ['codex'],
+    installDirs: ['/codex.app/contents/', '/.cargo/bin/', '/openai.chatgpt-', ...brew('codex')],
+    packages: ['/node_modules/@openai/codex/', '/node_modules/@openai/codex-'] },
+  { tool: 'openclaw', stores: ['openclaw'], executables: ['openclaw', 'openclaw-gateway'], installDirs: brew('openclaw'), packages: ['/node_modules/openclaw/'] },
+  { tool: 'gemini', stores: ['gemini'], executables: ['gemini'], installDirs: brew('gemini-cli'), packages: ['/node_modules/@google/gemini-cli/'] },
+  { tool: 'qwen', stores: ['qwen'], executables: ['qwen'], installDirs: brew('qwen-code'), packages: ['/node_modules/@qwen-code/qwen-code/'] },
+  { tool: 'grok', stores: ['grok'], executables: ['grok'], installDirs: ['/.grok/bin/', ...brew('grok')], packages: ['/node_modules/@vibe-kit/grok-cli/'] },
+  { tool: 'opencode', stores: ['opencode'], executables: ['opencode'], installDirs: ['/.opencode/bin/', ...brew('opencode')], packages: ['/node_modules/opencode-ai/'] },
+  { tool: 'copilot', stores: ['copilot'], executables: ['copilot'], installDirs: brew('copilot-cli'), packages: ['/node_modules/@github/copilot/'] },
+  { tool: 'cursor', stores: ['cursor'], executables: ['cursor-agent'], installDirs: ['/.local/share/cursor-agent/versions/'], packages: ['/.local/share/cursor-agent/versions/'] },
+  { tool: 'factory', stores: ['factory'], executables: ['droid'], installDirs: ['/.factory/bin/'], packages: [] },
+  { tool: 'amp', stores: ['amp'], executables: ['amp'], installDirs: ['/.amp/bin/'], packages: ['/node_modules/@sourcegraph/amp/'] },
+  { tool: 'goose', stores: ['goose'], executables: ['goose'], installDirs: brew('block-goose-cli'), packages: [] },
+  { tool: 'crush', stores: ['crush'], executables: ['crush'], installDirs: brew('crush'), packages: [] },
+  { tool: 'kimi', stores: ['kimi'], executables: ['kimi'], installDirs: ['/uv/tools/kimi-cli/'], packages: ['/site-packages/kimi_cli/'] },
+  { tool: 'pi', stores: ['pi'], executables: [], installDirs: [], packages: ['/node_modules/@mariozechner/pi-coding-agent/'] },
 ];
 
-/** The process fields the identity reads (a `RunningProcess`). */
+/** The process fields the identity reads (a `RunningProcess`). Only `realExe` names the executable. */
 export interface ToolProcess {
-  readonly comm?: string;
-  readonly exe?: string;
+  readonly realExe?: string;
   readonly argv: readonly string[];
 }
 
 const RUNTIMES = /^(node|nodejs|bun|deno|python[0-9.]*w?)$/;
+/** A native binary kept under its version number (`~/.local/share/claude/versions/2.1.0`). */
+const VERSION_NAMED = /^\d+\.\d+\.\d+([-.+][0-9a-z.-]*)?$/;
 
-function baseName(s: string): string {
-  return path.win32.basename(s).toLowerCase().replace(/\.exe$/, '');
+/** A path as compared here: `/` separators, lower case, with a leading `/` (a Windows drive path too). */
+function normPath(p: string): string {
+  const n = p.replace(/\\/g, '/').toLowerCase();
+  return n.startsWith('/') ? n : `/${n}`;
+}
+
+function baseName(p: string): string {
+  return path.posix.basename(normPath(p)).replace(/\.exe$/, '');
 }
 
 /** The tools whose session files live in a store with these names (empty: no tool's). */
@@ -78,17 +104,36 @@ function runtimeScript(argv: readonly string[], runtime: string): string | null 
   return at === undefined ? null : argv[at] ?? null;
 }
 
-/** Which tool this process is, by its executable or its runtime's script (null: none of them). */
-export function processAiTool(p: ToolProcess, tools: readonly AiToolIdentity[] = KNOWN_AI_TOOLS): string | null {
-  const names = new Set<string>();
-  for (const n of [p.comm, p.exe, p.argv[0]]) if (n) names.add(baseName(n));
-  for (const t of tools) if (t.executables.some((e) => names.has(e))) return t.tool;
-  const runtime = [...names].find((n) => RUNTIMES.test(n));
-  if (!runtime) return null;
-  const script = runtimeScript(p.argv, runtime);
-  if (!script) return null;
-  const norm = '/' + script.replace(/\\/g, '/').toLowerCase();
-  for (const t of tools) if (t.packages.some((pk) => norm.includes(pk))) return t.tool;
+const realpathCache = new Map<string, string>();
+/** A script's real path (an npm bin is a symlink into its package); the path as given when it cannot be resolved. */
+export function scriptRealPath(p: string): string {
+  const hit = realpathCache.get(p);
+  if (hit !== undefined) return hit;
+  let out = p;
+  try { out = fs.realpathSync(p); } catch { /* gone, or not on this filesystem */ }
+  if (realpathCache.size > 2_000) realpathCache.clear();
+  realpathCache.set(p, out);
+  return out;
+}
+
+/** Which tool this process is, by the executable the OS says it runs (null: none of them, or unknown). */
+export function processAiTool(
+  p: ToolProcess,
+  tools: readonly AiToolIdentity[] = KNOWN_AI_TOOLS,
+  realpath: (p: string) => string = scriptRealPath,
+): string | null {
+  if (!p.realExe) return null;
+  const exe = normPath(p.realExe);
+  const base = baseName(p.realExe);
+  for (const t of tools) {
+    const named = t.executables.includes(base) || VERSION_NAMED.test(base);
+    if (named && [...t.installDirs, ...t.packages].some((d) => exe.includes(d))) return t.tool;
+  }
+  if (!RUNTIMES.test(base)) return null;
+  const script = runtimeScript(p.argv, base);
+  if (!script || !(path.isAbsolute(script) || path.win32.isAbsolute(script))) return null;
+  const real = normPath(realpath(script));
+  for (const t of tools) if (t.packages.some((pk) => real.includes(pk))) return t.tool;
   return null;
 }
 

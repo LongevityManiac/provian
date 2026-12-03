@@ -16,8 +16,11 @@ import {
   GIT_HOOK_NAMES,
   HOOK_END_MARKER,
   HOOK_START_MARKER,
+  composePostCommit,
   healGlobalHook,
   installGlobal,
+  KEPT_HOOKS_SUBDIR,
+  withoutProvianSection,
   uninstallGlobal,
   type GitConfigIO,
 } from './hook-install';
@@ -212,5 +215,66 @@ describe.skipIf(!hasGit)('global hooks dispatcher — a repo\'s own hooks run ex
     expect(fs.readFileSync(path.join(tmp, 'prior.log'), 'utf-8')).toBe('prior\n');
     expect(fs.readFileSync(path.join(tmp, 'own.log'), 'utf-8')).toBe('user-own\n');
     expect(fs.readFileSync(captureLog, 'utf-8')).toBe('captured\n');
+  });
+
+  /**
+   * The exact bytes the install before the dispatcher wrote: it copied the prior global hooks in
+   * (never over an existing file), then composed the old template's section into post-commit.
+   */
+  function oldInstall(prior: string | null): void {
+    const oldTemplate = fs.readFileSync(path.join(__dirname, '__test-helpers__', 'post-commit-template-before-dispatch.txt'), 'utf-8');
+    const reportCmd = `PROVIAN_NODE=sh; sh -c 'echo captured >> "$0"' '${captureLog}'`;
+    const section = oldTemplate.replace('{{REPORT_PE_CMD}}', reportCmd);
+    fs.mkdirSync(target, { recursive: true });
+    if (prior) {
+      for (const f of fs.readdirSync(prior)) {
+        const dest = path.join(target, f);
+        if (fs.existsSync(dest)) continue;
+        fs.copyFileSync(path.join(prior, f), dest);
+        fs.chmodSync(dest, fs.statSync(path.join(prior, f)).mode);
+      }
+      fs.writeFileSync(prevFile, prior);
+    }
+    const file = path.join(target, 'post-commit');
+    const existing = fs.existsSync(file) ? fs.readFileSync(file, 'utf-8') : null;
+    fs.writeFileSync(file, composePostCommit(existing, section), { mode: 0o755 });
+    git(['config', '--global', 'core.hooksPath', target], { cwd: tmp });
+  }
+  const waitFor = async (file: string, want: string): Promise<string> => {
+    for (let i = 0; i < 100; i++) {
+      const got = fs.existsSync(file) ? fs.readFileSync(file, 'utf-8') : '';
+      if (got === want) return got;
+      await new Promise((r) => setTimeout(r, 30));
+    }
+    return fs.existsSync(file) ? fs.readFileSync(file, 'utf-8') : '';
+  };
+
+  it('migrating the exact bytes an older install wrote over a prior global post-commit: the prior post-commit runs once, and nothing is kept twice', async () => {
+    const prior = path.join(tmp, 'prior-hooks');
+    hook(path.join(prior, 'post-commit'), `echo prior-post >> '${path.join(tmp, 'prior-post.log')}'`);
+    hook(path.join(prior, 'pre-commit'), `echo prior-pre >> '${path.join(tmp, 'prior-pre.log')}'`);
+    oldInstall(prior);
+    expect(fs.readFileSync(path.join(target, 'post-commit'), 'utf-8')).toMatch(/prior-post[\s\S]*\n#!\/bin\/sh\n# --- Provian PE Hook Start ---/);
+    expect(healGlobalHook({ hooksDir: target, git: realScopedGit(), prevFile, exists: () => true })).toBe('healed');
+    expect(fs.existsSync(path.join(target, KEPT_HOOKS_SUBDIR))).toBe(false);
+    expect(commit('x').status).toBe(0);
+    expect(fs.readFileSync(path.join(tmp, 'prior-post.log'), 'utf-8')).toBe('prior-post\n');
+    expect(fs.readFileSync(path.join(tmp, 'prior-pre.log'), 'utf-8')).toBe('prior-pre\n');
+    expect(await waitFor(captureLog, 'captured\n')).toBe('captured\n');
+  });
+
+  it('migrating the exact bytes an older install wrote with no prior post-commit keeps no bogus hook', async () => {
+    oldInstall(null);
+    expect(fs.readFileSync(path.join(target, 'post-commit'), 'utf-8').startsWith('#!/bin/sh\n\n#!/bin/sh\n# --- Provian PE Hook Start ---')).toBe(true);
+    expect(healGlobalHook({ hooksDir: target, git: realScopedGit(), prevFile, exists: () => true })).toBe('healed');
+    expect(fs.existsSync(path.join(target, KEPT_HOOKS_SUBDIR))).toBe(false);
+    expect(commit('x').status).toBe(0);
+    expect(await waitFor(captureLog, 'captured\n')).toBe('captured\n');
+  });
+
+  it('withoutProvianSection: the old section goes with its own shebang; a hook of shebangs and blank lines is nothing', () => {
+    const block = `${HOOK_START_MARKER}\necho x\n${HOOK_END_MARKER}`;
+    expect(withoutProvianSection(`#!/bin/sh\n\n#!/bin/sh\n${block}\n\n`)).toBeNull();
+    expect(withoutProvianSection(`#!/bin/bash\necho mine\n\n#!/bin/sh\n${block}\n\n`)).toBe('#!/bin/bash\necho mine\n');
   });
 });

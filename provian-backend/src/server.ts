@@ -5171,7 +5171,10 @@ app.post('/v1/internal/scheduler/pending-evidence-resolve', async (req, res) => 
     // The commit signals still due: deliveries that recorded no PE (confirmed now
     // or later), and any confirmed signal a crash left unsent.
     const forgeCorroboration = await sweepForgeCorroborationRecords(agentBankDeps);
-    res.json({ ...result, forge_corroboration: forgeCorroboration });
+    // Pushes read only in part at intake: the rest read from the provider now.
+    const { sweepForgePushRanges } = await import('./core/witnesses/forge-push-range-sweep');
+    const forgePushRanges = await sweepForgePushRanges(agentBankDeps);
+    res.json({ ...result, forge_corroboration: forgeCorroboration, forge_push_ranges: forgePushRanges });
   } catch (error) {
     console.error('[Scheduler] Pending-evidence resolve error:', error);
     res.status(500).json({ error: 'Internal server error' });
