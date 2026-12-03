@@ -153,12 +153,43 @@ export type GitHubDistinctAnswer =
   | { readonly status: 'unprovable'; readonly reason: string };
 
 /**
+ * Best effort, at intake: the sha of every branch and tag head of the repository
+ * other than `branch`, read with a read-only installation token. Null when no
+ * token can be minted or the heads cannot be read in full; never throws.
+ */
+export async function snapshotGitHubRefHeads(
+  params: {
+    readonly installationId: string;
+    readonly repositoryId: number | null;
+    readonly fullName: string;
+    readonly branch: string;
+  },
+  options: { readonly env?: NodeJS.ProcessEnv; readonly request?: GitHubRequestFn } = {},
+): Promise<string[] | null> {
+  if (!REPO_NAME_RE.test(params.fullName)) return null;
+  try {
+    const token = await mintGitHubRepoReadToken(params.installationId, params.repositoryId, options);
+    if (token === null) return null;
+    const heads = await listRefHeads(params.fullName, token, options.request ?? defaultRequest, { calls: DISTINCT_MAX_CALLS });
+    if (heads === null) return null;
+    const own = `refs/heads/${params.branch}`;
+    return [...new Set(heads.filter((h) => h.ref !== own).map((h) => h.sha))].sort();
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Which of `candidates` (commits a push carried beyond what its delivery listed)
- * are reachable from no other branch or tag head of the repository: GitHub's
- * compare of each other head against the pushed tip lists exactly the commits
- * the tip has and that head does not. A commit any other head already has is not
- * new to the repository and is dropped. Bounded: a repository with too many
- * heads, or answers too long to read within the call budget, is `unprovable`.
+ * are new to the repository. A candidate is dropped when it is reachable from:
+ * - any other branch or tag head of the repository now, or any head read when the
+ *   push arrived (`extraHeads`; a branch deleted since still counts), or
+ * - any commit the delivery itself listed as not new (`knownInRepo`, GitHub's own
+ *   `distinct: false`): everything such a commit descends from is already in the
+ *   repository too.
+ * GitHub's compare of each base against the pushed tip lists exactly the commits
+ * the tip has and that base does not. Bounded: a repository with too many heads,
+ * or answers too long to read within the call budget, is `unprovable`.
  */
 export async function provenDistinctCommits(
   params: {
@@ -167,39 +198,67 @@ export async function provenDistinctCommits(
     readonly tip: string;
     readonly token: string | null;
     readonly candidates: readonly string[];
+    readonly extraHeads?: readonly string[];
+    readonly knownInRepo?: readonly string[];
   },
   request: GitHubRequestFn = defaultRequest,
 ): Promise<GitHubDistinctAnswer> {
   if (!REPO_NAME_RE.test(params.fullName)) return { status: 'unprovable', reason: 'compare_reference_invalid' };
+  const tip = params.tip.toLowerCase();
   const budget = { calls: DISTINCT_MAX_CALLS };
   let distinct = new Set(params.candidates.map((c) => c.toLowerCase()));
   if (distinct.size === 0) return { status: 'proven', distinct };
+  const known = [...new Set((params.knownInRepo ?? []).map((k) => k.toLowerCase()).filter((k) => FULL_SHA_RE.test(k)))];
+  // The tip itself already in the repository: so is every commit of the push.
+  if (known.includes(tip)) return { status: 'proven', distinct: new Set() };
+
+  /** The commits the tip has that `base` does not; 'none' when the tip has nothing beyond it. */
+  const beyond = async (base: string): Promise<Set<string> | 'none' | { unprovable: string }> => {
+    const out = new Set<string>();
+    for (let page = 1; ; page += 1) {
+      if (budget.calls <= 0) return { unprovable: 'distinctness_budget_exhausted' };
+      budget.calls -= 1;
+      const body = objectOf(await request('GET',
+        `/repos/${params.fullName}/compare/${base}...${tip}?per_page=100&page=${page}`, params.token ?? ''));
+      if (body.status === 'identical' || body.status === 'behind') return 'none';
+      const list = Array.isArray(body.commits) ? body.commits : null;
+      if (list === null) return { unprovable: 'compare_unreadable' };
+      for (const raw of list) {
+        const sha = objectOf(raw).sha;
+        if (typeof sha === 'string') out.add(sha.toLowerCase());
+      }
+      if (list.length < 100) return out;
+    }
+  };
+
   try {
+    // The delivery's own evidence first, newest listed first: a listed commit another
+    // already answered for (reachable from it) adds nothing and is not asked about.
+    const answered = new Set<string>();
+    for (const commit of [...known].reverse()) {
+      if (answered.has(commit)) continue;
+      answered.add(commit);
+      const notIn = await beyond(commit);
+      if (notIn === 'none') return { status: 'proven', distinct: new Set() };
+      if (!(notIn instanceof Set)) return { status: 'unprovable', reason: notIn.unprovable };
+      for (const other of known) if (!notIn.has(other)) answered.add(other);
+      distinct = new Set([...distinct].filter((c) => notIn.has(c)));
+      if (distinct.size === 0) return { status: 'proven', distinct };
+    }
+
     const heads = await listRefHeads(params.fullName, params.token, request, budget);
     if (heads === null) return { status: 'unprovable', reason: 'too_many_refs' };
     const own = `refs/heads/${params.branch}`;
-    const checked = new Set<string>();
-    for (const head of heads) {
-      if (head.ref === own || checked.has(head.sha)) continue;
-      checked.add(head.sha);
-      if (head.sha === params.tip.toLowerCase()) return { status: 'proven', distinct: new Set() };
-      // The commits the tip has that this head does not; every other candidate is this head's already.
-      const notInHead = new Set<string>();
-      for (let page = 1; ; page += 1) {
-        if (budget.calls <= 0) return { status: 'unprovable', reason: 'distinctness_budget_exhausted' };
-        budget.calls -= 1;
-        const body = objectOf(await request('GET',
-          `/repos/${params.fullName}/compare/${head.sha}...${params.tip.toLowerCase()}?per_page=100&page=${page}`, params.token ?? ''));
-        if (body.status === 'identical' || body.status === 'behind') return { status: 'proven', distinct: new Set() };
-        const list = Array.isArray(body.commits) ? body.commits : null;
-        if (list === null) return { status: 'unprovable', reason: 'compare_unreadable' };
-        for (const raw of list) {
-          const sha = objectOf(raw).sha;
-          if (typeof sha === 'string') notInHead.add(sha.toLowerCase());
-        }
-        if (list.length < 100) break;
-      }
-      distinct = new Set([...distinct].filter((c) => notInHead.has(c)));
+    const bases = [...new Set([
+      ...heads.filter((h) => h.ref !== own).map((h) => h.sha),
+      ...(params.extraHeads ?? []).map((h) => h.toLowerCase()).filter((h) => FULL_SHA_RE.test(h)),
+    ])];
+    for (const base of bases) {
+      if (base === tip) return { status: 'proven', distinct: new Set() };
+      const notIn = await beyond(base);
+      if (notIn === 'none') return { status: 'proven', distinct: new Set() };
+      if (!(notIn instanceof Set)) return { status: 'unprovable', reason: notIn.unprovable };
+      distinct = new Set([...distinct].filter((c) => notIn.has(c)));
       if (distinct.size === 0) return { status: 'proven', distinct };
     }
     return { status: 'proven', distinct };

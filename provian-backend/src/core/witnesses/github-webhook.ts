@@ -58,6 +58,7 @@ import {
 } from '../agent-attribution/author-mappings';
 import { claimForgeCommit, deliveryHolderKey, forgeCommitHolderPe, recordForgeCommitPe } from './forge-commit-ledger';
 import { holdForgePushRange, type ForgePushRangeRecord, type ForgePushRangeStep } from './forge-push-ranges';
+import * as githubPushRange from './github-push-range';
 import { fetchGitHubCompareCommits, mintGitHubRepoReadToken, provenDistinctCommits, type GitHubRequestFn } from './github-push-range';
 
 // -----------------------------------------------------------------------------
@@ -660,12 +661,25 @@ export async function handleGitHubWebhook(
       bumpOpsCounter('gitwitness.push_commit_list_truncated');
       const range = gitHubRangeOf(payload, repoOwner);
       if (range !== null) {
+        // The other heads as they stand now, so a branch deleted before the sweep reads
+        // the range (a merged pull request's head) still counts. Best effort, bounded.
+        const intakeHeads = await Promise.race([
+          githubPushRange.snapshotGitHubRefHeads({
+            installationId, repositoryId: range.repositoryId, fullName: range.fullName, branch: range.branch,
+          }),
+          new Promise<null>((resolve) => { setTimeout(() => resolve(null), INTAKE_HEADS_TIMEOUT_MS).unref?.(); }),
+        ]);
         await holdForgePushRange(deps.db, {
           provider: PROVIDER, installation_id: installationId, project_path: range.fullName, install_user_id: install.user_id,
           delivery_id: input.deliveryId as string, branch: range.branch, tip_sha: range.after, base_sha: range.before,
           repository_id: range.repositoryId, default_branch: range.defaultBranch, pusher: range.pusher,
           // The commits the delivery listed carry GitHub's own `distinct` answer: never re-read.
           exclude_shas: push.events.map((event) => event.commitSha),
+          // The listed commits GitHub called not new, in the delivery's order: what they
+          // descend from is in the repository already, so no commit beyond the list it
+          // reaches can mint.
+          known_shas: push.events.filter((event) => !event.distinct).map((event) => event.commitSha),
+          intake_heads: intakeHeads,
           received_at_ms: input.durable?.receivedAt ?? Date.now(), reason: 'delivery_list_truncated',
         });
       } else {
@@ -742,6 +756,9 @@ interface GitHubDeliveryContext {
   readonly range?: { readonly key: string; readonly receivedAtMs: number };
 }
 
+/** How long intake waits for the repository's other heads before holding the range without them. */
+const INTAKE_HEADS_TIMEOUT_MS = 4000;
+
 /** A truncated push's range, from the signed delivery: the tip, its base, and whose push it was. */
 function gitHubRangeOf(
   payload: Record<string, unknown>,
@@ -801,11 +818,15 @@ export async function expandHeldGitHubRange(
   if (listed.status !== 'listed') return { kind: 'retry', reason: token === null ? `${listed.reason}_without_token` : listed.reason };
   if (!listed.complete) return { kind: 'abandon', reason: 'push_too_large_to_read' };
   // The commits the delivery listed were witnessed (or refused) under GitHub's own `distinct`
-  // answer. A commit beyond its list mints only when it is proven new to the repository: on
-  // no other branch or tag head (a push that moved main onto an existing branch adds nothing).
-  const beyond = listed.commits.filter((c) => !range.exclude_shas.includes(c.id));
+  // answer. A commit beyond its list mints only when it is proven new to the repository:
+  // reachable from no commit the delivery called not new, and from no other branch or tag
+  // head, now or when the push arrived (a push that moved main onto an existing branch adds
+  // nothing, even if that branch is deleted before this read).
+  const excluded = new Set(range.exclude_shas);
+  const beyond = listed.commits.filter((c) => !excluded.has(c.id));
   const proven = await provenDistinctCommits({
     fullName: range.project_path, branch: range.branch, tip: range.tip_sha, token, candidates: beyond.map((c) => c.id),
+    knownInRepo: range.known_shas ?? [], extraHeads: range.intake_heads ?? [],
   }, options.request);
   if (proven.status !== 'proven') return { kind: 'abandon', reason: `distinctness_unprovable:${proven.reason}` };
   const pusher = range.pusher;

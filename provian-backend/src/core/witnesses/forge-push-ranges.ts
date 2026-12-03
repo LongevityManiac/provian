@@ -59,6 +59,13 @@ export interface ForgePushRangeRecord {
   /** GitHub only: the repository's numeric id and default branch, from the signed delivery. */
   readonly repository_id: number | null;
   readonly default_branch: string | null;
+  /**
+   * GitHub only: the listed commits the delivery itself called not new (`distinct:
+   * false`). Everything they descend from is already in the repository.
+   */
+  readonly known_shas?: readonly string[];
+  /** GitHub only: the other branch and tag heads read when the push arrived (best effort; null if unread). */
+  readonly intake_heads?: readonly string[] | null;
   readonly received_at_ms: number;
   readonly created_at_ms: number;
   readonly state: 'pending' | 'done';
@@ -87,6 +94,9 @@ export function isForgePushRangeRecord(value: unknown): value is ForgePushRangeR
     && typeof v.heads_recorded === 'boolean'
     && (v.resume === null || str(v.resume))
     && v.pusher !== null && typeof v.pusher === 'object'
+    && (v.known_shas === undefined || (Array.isArray(v.known_shas) && v.known_shas.every((x) => typeof x === 'string' && FULL_SHA_RE.test(x))))
+    && (v.intake_heads === undefined || v.intake_heads === null
+      || (Array.isArray(v.intake_heads) && v.intake_heads.every((x) => typeof x === 'string' && FULL_SHA_RE.test(x))))
     && typeof v.received_at_ms === 'number' && Number.isFinite(v.received_at_ms)
     && (v.state === 'pending' || v.state === 'done')
     && typeof v.attempts === 'number';
@@ -96,7 +106,9 @@ export function isForgePushRangeRecord(value: unknown): value is ForgePushRangeR
 export async function holdForgePushRange(
   db: Firestore,
   params: Omit<ForgePushRangeRecord, 'schema_version' | 'state' | 'attempts' | 'due_at_ms' | 'last_reason' | 'created_at_ms' | 'resume'
-    | 'repository_id' | 'default_branch' | 'exclude_shas' | 'heads_recorded' | 'base_sha'> & {
+    | 'repository_id' | 'default_branch' | 'exclude_shas' | 'heads_recorded' | 'base_sha' | 'known_shas' | 'intake_heads'> & {
+    readonly known_shas?: readonly string[];
+    readonly intake_heads?: readonly string[] | null;
     readonly base_sha?: string | null;
     readonly exclude_shas?: readonly string[];
     readonly heads_recorded?: boolean;
@@ -126,6 +138,11 @@ export async function holdForgePushRange(
     pusher: params.pusher,
     repository_id: params.repository_id ?? null,
     default_branch: params.default_branch ?? null,
+    ...(params.provider === 'github' ? {
+      known_shas: [...new Set((params.known_shas ?? []).map((x) => x.toLowerCase()))],
+      intake_heads: params.intake_heads === undefined || params.intake_heads === null
+        ? null : [...new Set(params.intake_heads.map((x) => x.toLowerCase()))].sort(),
+    } : {}),
     received_at_ms: params.received_at_ms,
     created_at_ms: nowMs,
     state: 'pending',

@@ -1,6 +1,6 @@
 # @provian/cli release notes
 
-## Unreleased
+## 1.12.0
 
 - Breaking: `job-release` requires `--delivery <completion_pe_id>`, the delivery you reviewed. The relay confirms that delivery before the release is signed and refuses if the job's delivery has changed; `--record-only` sends it too. Needs `@provian/agent-sdk` with the same change.
 

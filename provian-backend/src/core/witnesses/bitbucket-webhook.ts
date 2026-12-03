@@ -83,9 +83,8 @@ import {
 } from '../agent-attribution/author-mappings';
 import { claimForgeCommit, deliveryHolderKey, forgeCommitHeldByOther, recordForgeCommitPe } from './forge-commit-ledger';
 import {
-  BITBUCKET_RECORDED_HEADS_MAX,
   bitbucketCommitParents,
-  bitbucketRecordSize,
+  bitbucketRecordFull,
   bitbucketReplacementHeads,
   readBitbucketRefHeads,
   recordBitbucketPushedHeads,
@@ -671,7 +670,7 @@ async function readBitbucketRange(
   const { deps, install, repoUuid, deliveredPath } = context;
   // A record that can take no more heads could not remember this tip: hold (fail closed).
   const current = await readBitbucketRefHeads(deps.db, deliveredPath, repoUuid);
-  if (current !== null && bitbucketRecordSize(current) >= BITBUCKET_RECORDED_HEADS_MAX) return { kind: 'retry', reason: 'ref_record_full' };
+  if (current !== null && bitbucketRecordFull(current)) return { kind: 'retry', reason: 'ref_record_full' };
   const repoRef = { provider: PROVIDER, installationId: repoUuid, projectPath: deliveredPath };
   const token = forgeConfirmation.installReadToken(install);
   let exclusions = [...new Set(query.excludeShas.map((x) => x.toLowerCase()))];
@@ -685,13 +684,15 @@ async function readBitbucketRange(
     }
     const found = await findMissingHeads(repoRef, query.tip, exclusions, token);
     if (found.missing.length > 0) {
-      // Out of the record too, so every later question starts from what still exists.
+      // The heads standing in for them are read from the record as it was, then the
+      // record drops them too, so every later question starts from what still exists.
+      const before = await readBitbucketRefHeads(deps.db, deliveredPath, repoUuid);
+      const replacements = before === null ? [] : bitbucketReplacementHeads(before, found.missing);
       await recordBitbucketPushedHeads(deps.db, { projectPath: deliveredPath, repoUuid, missing: found.missing });
-      const record = await readBitbucketRefHeads(deps.db, deliveredPath, repoUuid);
       const gone = new Set(found.missing);
       exclusions = [...new Set([
         ...exclusions.filter((head) => !gone.has(head)),
-        ...(record === null ? [] : bitbucketReplacementHeads(record, found.missing)),
+        ...replacements.filter((head) => !gone.has(head)),
       ])];
     }
     if (!found.finished || found.missing.length === 0 || round >= 3) {

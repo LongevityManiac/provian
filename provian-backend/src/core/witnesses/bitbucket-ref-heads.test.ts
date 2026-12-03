@@ -4,7 +4,10 @@
  */
 import type { Firestore } from 'firebase-admin/firestore';
 import {
+  BITBUCKET_COVERED_CHAIN_MAX,
   BITBUCKET_RECORDED_HEADS_MAX,
+  applyBitbucketHeadChanges,
+  bitbucketRecordSize,
   bitbucketReplacementHeads,
   parseLsRemoteHeads,
   readBitbucketRefHeads,
@@ -58,6 +61,65 @@ describe('the Bitbucket heads record', () => {
     expect(bitbucketReplacementHeads(record!, [sha(4), sha(3)])).toEqual([sha(1)]);
     await recordBitbucketPushedHeads(db, { projectPath: PATH, repoUuid: UUID, missing: [sha(4), sha(3)] });
     expect((await readBitbucketRefHeads(db, PATH, UUID))?.heads).toEqual([sha(1), sha(2)]);
+  });
+
+  it('RED control: 10,000 forward pushes on one branch keep the record at most 1 + the chain bound, newest covered first', async () => {
+    const { deps } = makeWitnessFakeDeps();
+    const db = deps.db as unknown as Firestore;
+    await recordBitbucketRefSnapshot(db, { projectPath: PATH, repoUuid: UUID, heads: [sha(0x10000)], source: 'api' });
+    let maxSize = 0;
+    for (let i = 1; i <= 10_000; i += 1) {
+      expect(await recordBitbucketPushedHeads(db, {
+        projectPath: PATH, repoUuid: UUID, tip: sha(0x10000 + i), ancestors: [sha(0x10000 + i - 1)],
+      })).toBe('recorded');
+      maxSize = Math.max(maxSize, bitbucketRecordSize((await readBitbucketRefHeads(db, PATH, UUID))!));
+    }
+    const record = await readBitbucketRefHeads(db, PATH, UUID);
+    expect(record?.heads).toEqual([sha(0x10000 + 10_000)]);
+    // Newest first: the 32 pushes before the tip, in order.
+    expect(record?.covered[sha(0x10000 + 10_000)]).toEqual(
+      Array.from({ length: BITBUCKET_COVERED_CHAIN_MAX }, (_, i) => sha(0x10000 + 10_000 - 1 - i)));
+    expect(record?.covered_direct).toEqual({ [sha(0x10000 + 10_000)]: 1 });
+    expect(maxSize).toBe(1 + BITBUCKET_COVERED_CHAIN_MAX);
+    // The tip disappears: the next head comes back with the rest beneath it, and so on.
+    expect(bitbucketReplacementHeads(record!, [sha(0x10000 + 10_000)])).toEqual([sha(0x10000 + 9_999)]);
+    await recordBitbucketPushedHeads(db, { projectPath: PATH, repoUuid: UUID, missing: [sha(0x10000 + 10_000)] });
+    const after = await readBitbucketRefHeads(db, PATH, UUID);
+    expect(after?.heads).toEqual([sha(0x10000 + 9_999)]);
+    expect(after?.covered[sha(0x10000 + 9_999)]).toHaveLength(BITBUCKET_COVERED_CHAIN_MAX - 1);
+    expect(after?.covered[sha(0x10000 + 9_999)]?.[0]).toBe(sha(0x10000 + 9_998));
+  });
+
+  it('a tip covering heads that cover others merges their lists (bounded); if it disappears, every head it covered directly comes back', () => {
+    // A covers a1..a40 (a chain, bounded to 32); B covers b1; T (a merge) then covers A and B.
+    let state = { heads: [sha(0xa00)], covered: {}, covered_direct: {} } as Parameters<typeof applyBitbucketHeadChanges>[0];
+    for (let i = 1; i <= 40; i += 1) {
+      state = applyBitbucketHeadChanges(state, { tip: sha(0xa00 + i), ancestors: [sha(0xa00 + i - 1)] })!;
+    }
+    state = applyBitbucketHeadChanges({ ...state, heads: [...state.heads, sha(0xb00)] }, { tip: sha(0xb01), ancestors: [sha(0xb00)] })!;
+    expect(state.heads).toEqual([sha(0xa00 + 40), sha(0xb01)]);
+    state = applyBitbucketHeadChanges(state, { tip: sha(0xc00), ancestors: [sha(0xa00 + 40), sha(0xb01)] })!;
+    expect(state.heads).toEqual([sha(0xc00)]);
+    const list = state.covered[sha(0xc00)];
+    expect(list).toHaveLength(BITBUCKET_COVERED_CHAIN_MAX);
+    expect(list.slice(0, 2)).toEqual([sha(0xa00 + 40), sha(0xb01)]);
+    expect(state.covered_direct[sha(0xc00)]).toBe(2);
+    expect(bitbucketRecordSize(state)).toBeLessThanOrEqual(state.heads.length * (1 + BITBUCKET_COVERED_CHAIN_MAX));
+    // T is collected: both heads it covered directly return; the rest stays beneath the first.
+    const back = applyBitbucketHeadChanges(state, { missing: [sha(0xc00)] })!;
+    expect(back.heads).toEqual([sha(0xa00 + 40), sha(0xb01)].sort());
+    expect(back.covered[sha(0xa00 + 40)]?.[0]).toBe(sha(0xa00 + 39));
+    // A head gone inside a list: the next one slides in for it.
+    const both = applyBitbucketHeadChanges(state, { missing: [sha(0xc00), sha(0xa00 + 40)] })!;
+    expect(both.heads).toEqual([sha(0xa00 + 39), sha(0xb01)].sort());
+  });
+
+  it('a tip covering more heads than a list keeps leaves the excess in the frontier (nothing let go)', () => {
+    const many = Array.from({ length: BITBUCKET_COVERED_CHAIN_MAX + 5 }, (_, i) => sha(0xd00 + i));
+    const state = applyBitbucketHeadChanges({ heads: many, covered: {}, covered_direct: {} }, { tip: sha(0xdff), ancestors: many })!;
+    expect(state.heads).toHaveLength(1 + 5);
+    expect(state.covered[sha(0xdff)]).toHaveLength(BITBUCKET_COVERED_CHAIN_MAX);
+    expect(new Set([...state.heads, ...state.covered[sha(0xdff)]])).toEqual(new Set([...many, sha(0xdff)]));
   });
 
   it('RED: a record past its bound takes no more heads (its pushes are then held), never silently drops one', async () => {

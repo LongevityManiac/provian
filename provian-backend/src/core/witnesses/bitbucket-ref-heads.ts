@@ -18,10 +18,16 @@
  *   branch to: what a push is measured against. A recorded head that is an
  *   ancestor of a newer recorded tip (a parent of a commit the push introduced)
  *   adds nothing to the question while that tip exists, so it leaves the frontier
- *   but is never forgotten: it is kept under the tip that covers it (`covered`).
+ *   but is kept under the tip that covers it (`covered`, newest first).
  * - A head Bitbucket no longer has (garbage-collected after a force push) leaves
- *   the frontier, and the heads it covered return to it: exclusion coverage is
- *   never lost, only re-expressed by the heads that still exist.
+ *   the frontier, and the heads it covered directly return to it, each keeping
+ *   what was covered beneath it: exclusion coverage is re-expressed by the heads
+ *   that still exist.
+ * - BOUNDED. Only a frontier head has a covered list, and each list keeps at most
+ *   the most recent {@link BITBUCKET_COVERED_CHAIN_MAX} entries, so the record is
+ *   never larger than its frontier times (1 + that bound), however many pushes a
+ *   branch takes. A tip covering several heads at once keeps any beyond the bound
+ *   in the frontier, so a head is only ever let go from the old end of a chain.
  *
  * The snapshot is kept apart (`snapshot_heads`, `snapshot_at_ms`): a push held
  * while the repository had no snapshot can later be asked about against a
@@ -32,8 +38,11 @@ import type { Firestore } from 'firebase-admin/firestore';
 
 export const BITBUCKET_REF_HEADS_COLLECTION = 'bitbucket_ref_heads_v1';
 
-/** A record past this many heads takes no more: its repository's pushes are held (fail closed). */
+/** A record past this many heads in all takes no more: its repository's pushes are held (fail closed). */
 export const BITBUCKET_RECORDED_HEADS_MAX = 5000;
+
+/** The most covered heads one frontier head keeps (newest first); older ones are let go. */
+export const BITBUCKET_COVERED_CHAIN_MAX = 32;
 
 const FULL_SHA_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
@@ -47,8 +56,17 @@ export interface BitbucketRefHeadsRecord {
   readonly snapshot_source: 'registration_ssh' | 'api' | 'backfill';
   /** The heads a push is measured against now (snapshot + processed tips, compacted). */
   readonly heads: readonly string[];
-  /** Recorded heads a frontier head covers (its ancestors), restored if it disappears. */
+  /**
+   * For a frontier head: the recorded heads it covers (its ancestors), newest first,
+   * at most {@link BITBUCKET_COVERED_CHAIN_MAX}. Restored if the head disappears.
+   */
   readonly covered: Readonly<Record<string, readonly string[]>>;
+  /**
+   * How many leading entries of each covered list the head covered directly (each a
+   * frontier head when it was covered); these return together if it disappears,
+   * the rest stay beneath the first of them.
+   */
+  readonly covered_direct: Readonly<Record<string, number>>;
   readonly updated_at_ms: number;
 }
 
@@ -64,47 +82,170 @@ function cleanHeads(heads: readonly unknown[]): string[] {
   return [...out].sort();
 }
 
+/** Valid full shas, deduplicated, ORDER KEPT (a covered list is newest first). */
+function orderedHeads(heads: readonly unknown[]): string[] {
+  const out = new Set<string>();
+  for (const head of heads) {
+    if (typeof head === 'string' && FULL_SHA_RE.test(head.toLowerCase())) out.add(head.toLowerCase());
+  }
+  return [...out];
+}
+
 function isRecord(value: unknown, projectPath: string, repoUuid: string): value is BitbucketRefHeadsRecord {
   if (value === null || typeof value !== 'object') return false;
   const v = value as Record<string, unknown>;
-  return v.schema_version === 'bitbucket-ref-heads/v1'
+  if (!(v.schema_version === 'bitbucket-ref-heads/v1'
     && v.project_path === projectPath && v.repo_uuid === repoUuid.toLowerCase()
     && Array.isArray(v.snapshot_heads) && Array.isArray(v.heads)
     && typeof v.snapshot_at_ms === 'number' && Number.isFinite(v.snapshot_at_ms)
-    && cleanHeads(v.heads).length === v.heads.length
-    && v.covered !== null && typeof v.covered === 'object' && !Array.isArray(v.covered)
-    && Object.entries(v.covered as Record<string, unknown>).every(([head, list]) =>
-      FULL_SHA_RE.test(head) && Array.isArray(list) && cleanHeads(list).length === list.length);
+    && cleanHeads(v.heads).length === v.heads.length)) return false;
+  const frontier = new Set(v.heads as string[]);
+  const covered = v.covered;
+  const direct = v.covered_direct;
+  if (covered === null || typeof covered !== 'object' || Array.isArray(covered)) return false;
+  if (direct === null || typeof direct !== 'object' || Array.isArray(direct)) return false;
+  const coveredOk = Object.entries(covered as Record<string, unknown>).every(([head, list]) =>
+    frontier.has(head) && Array.isArray(list) && list.length <= BITBUCKET_COVERED_CHAIN_MAX
+    && orderedHeads(list).length === list.length);
+  const directOk = Object.entries(direct as Record<string, unknown>).every(([head, n]) => {
+    const list = (covered as Record<string, unknown>)[head];
+    return Array.isArray(list) && typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 && n <= list.length;
+  });
+  return coveredOk && directOk;
 }
 
-/** How many heads a record carries in all (frontier + every covered list): its size bound. */
+/** How many heads a record carries in all (frontier + every covered list): its size. */
 export function bitbucketRecordSize(record: Pick<BitbucketRefHeadsRecord, 'heads' | 'covered'>): number {
   return record.heads.length + Object.values(record.covered).reduce((n, list) => n + list.length, 0);
 }
 
 /**
- * The heads that stand in for `missing` ones: each missing head's covered ancestors,
- * followed down through any of them that are missing too. Exclusion coverage is
- * re-expressed, never dropped.
+ * The heads a record can never let go of: its frontier and every directly covered
+ * head (older covered entries may be trimmed). At the bound, the record takes no
+ * more and its repository's pushes are held.
  */
-export function bitbucketReplacementHeads(
-  record: Pick<BitbucketRefHeadsRecord, 'covered'>,
-  missing: readonly string[],
-): string[] {
-  const gone = new Set(missing.map((m) => m.toLowerCase()));
-  const out = new Set<string>();
-  const stack = [...gone];
-  const seen = new Set<string>();
-  while (stack.length > 0) {
-    const head = stack.pop() as string;
-    if (seen.has(head)) continue;
-    seen.add(head);
-    for (const ancestor of record.covered[head] ?? []) {
-      if (gone.has(ancestor)) stack.push(ancestor);
-      else out.add(ancestor);
-    }
+export function bitbucketRecordFull(record: Pick<BitbucketRefHeadsRecord, 'heads' | 'covered_direct'>): boolean {
+  const direct = Object.values(record.covered_direct).reduce((n, k) => n + k, 0);
+  return record.heads.length + direct >= BITBUCKET_RECORDED_HEADS_MAX;
+}
+
+type HeadState = Pick<BitbucketRefHeadsRecord, 'heads' | 'covered' | 'covered_direct'>;
+
+/**
+ * The record's heads after a push was asked about (pure). `missing`: heads Bitbucket
+ * no longer has — each leaves the frontier and every list, and a frontier head
+ * among them gives back the heads it covered directly (the next ones slide in for
+ * any of those that are gone too), the first of them keeping the rest of its list.
+ * `tip`: the tip Bitbucket answered for — every frontier head among `ancestors` goes
+ * under it, its own list merged in, newest first, bounded. Returns null when the
+ * record could not hold the result.
+ */
+export function applyBitbucketHeadChanges(
+  record: HeadState,
+  params: { readonly tip?: string | null; readonly ancestors?: readonly string[]; readonly missing?: readonly string[] },
+): HeadState | null {
+  const tip = typeof params.tip === 'string' && FULL_SHA_RE.test(params.tip.toLowerCase()) ? params.tip.toLowerCase() : null;
+  const gone = new Set(cleanHeads(params.missing ?? []).filter((m) => m !== tip));
+  const heads = new Set(record.heads);
+  const chains = new Map<string, string[]>();
+  const direct = new Map<string, number>();
+  for (const head of heads) {
+    const list = (record.covered[head] ?? []).filter((h) => !gone.has(h) && h !== head);
+    if (list.length === 0) continue;
+    chains.set(head, list);
+    direct.set(head, Math.min(list.length, Math.max(0, record.covered_direct[head] ?? 0)));
   }
-  return [...out].sort();
+  const giveTo = (head: string, list: readonly string[], listDirect: number): void => {
+    const own = chains.get(head) ?? [];
+    const ownDirect = direct.get(head) ?? 0;
+    const merged = orderedHeads([...own.slice(0, ownDirect), ...list.slice(0, listDirect), ...own.slice(ownDirect), ...list.slice(listDirect)])
+      .filter((h) => h !== head);
+    const mergedDirect = Math.min(merged.length, ownDirect + listDirect);
+    if (merged.length === 0) return;
+    chains.set(head, merged);
+    direct.set(head, mergedDirect);
+  };
+
+  // A head that is gone: out of the frontier, the heads it covered directly back in.
+  for (const head of [...gone].sort()) {
+    if (!heads.has(head)) continue;
+    heads.delete(head);
+    const list = chains.get(head) ?? [];
+    const k = direct.get(head) ?? 0;
+    chains.delete(head);
+    direct.delete(head);
+    if (list.length === 0) continue;
+    const restored = list.slice(0, Math.max(1, k));
+    const rest = list.slice(restored.length);
+    for (const back of restored) heads.add(back);
+    // The rest of the list stays beneath the first head restored; "restore the next" if it goes too.
+    if (rest.length > 0) giveTo(restored[0], rest, Math.min(1, rest.length));
+  }
+
+  if (tip !== null) {
+    const ancestors = new Set(cleanHeads(params.ancestors ?? []).filter((a) => a !== tip));
+    const nowCovered = [...heads].filter((h) => ancestors.has(h)).sort();
+    const ownList = chains.get(tip) ?? [];
+    const ownDirect = direct.get(tip) ?? 0;
+    const directHeads = orderedHeads([...nowCovered, ...ownList.slice(0, ownDirect)]);
+    // A tip covering more heads than a list keeps leaves the excess in the frontier.
+    const taken = directHeads.slice(0, BITBUCKET_COVERED_CHAIN_MAX);
+    for (const stay of directHeads.slice(BITBUCKET_COVERED_CHAIN_MAX)) heads.add(stay);
+    const beneath: string[] = [];
+    for (const head of taken) {
+      if (nowCovered.includes(head)) {
+        beneath.push(...(chains.get(head) ?? []));
+        heads.delete(head);
+        chains.delete(head);
+        direct.delete(head);
+      }
+    }
+    const list = orderedHeads([...taken, ...beneath, ...ownList.slice(ownDirect)]).filter((h) => h !== tip);
+    chains.delete(tip);
+    direct.delete(tip);
+    if (list.length > 0) {
+      chains.set(tip, list);
+      direct.set(tip, Math.min(list.length, taken.length));
+    }
+    heads.add(tip);
+  }
+
+  // Bounded: each list at most the chain bound, never cut below its direct heads.
+  for (const [head, list] of chains) {
+    if (!heads.has(head)) { chains.delete(head); direct.delete(head); continue; }
+    const d = direct.get(head) ?? 0;
+    chains.set(head, list.slice(0, Math.max(d, BITBUCKET_COVERED_CHAIN_MAX)));
+  }
+  const frontier = cleanHeads([...heads]);
+  const directSum = [...direct.values()].reduce((n, k) => n + k, 0);
+  if (frontier.length + directSum > BITBUCKET_RECORDED_HEADS_MAX) return null;
+  // In all at most the record bound: trim the old ends of the longest lists first.
+  let cap = BITBUCKET_COVERED_CHAIN_MAX;
+  const sizeAt = (c: number): number => frontier.length
+    + [...chains].reduce((n, [head, list]) => n + Math.max(direct.get(head) ?? 0, Math.min(list.length, c)), 0);
+  while (cap > 0 && sizeAt(cap) > BITBUCKET_RECORDED_HEADS_MAX) cap -= 1;
+  const covered: Record<string, string[]> = {};
+  const coveredDirect: Record<string, number> = {};
+  for (const head of [...chains.keys()].sort()) {
+    const d = direct.get(head) ?? 0;
+    const list = (chains.get(head) as string[]).slice(0, Math.max(d, cap));
+    if (list.length === 0) continue;
+    covered[head] = list;
+    coveredDirect[head] = Math.min(d, list.length);
+  }
+  return { heads: frontier, covered, covered_direct: coveredDirect };
+}
+
+/**
+ * The heads that would stand in for `missing` ones (pure): what
+ * {@link applyBitbucketHeadChanges} returns to the frontier. Read from the record
+ * as it stood BEFORE they were dropped.
+ */
+export function bitbucketReplacementHeads(record: HeadState, missing: readonly string[]): string[] {
+  const next = applyBitbucketHeadChanges(record, { missing });
+  if (next === null) return [];
+  const before = new Set(record.heads);
+  return next.heads.filter((h) => !before.has(h));
 }
 
 /** The repository's record, or null when the relay has none (its pushes are then held). */
@@ -150,14 +291,16 @@ export async function recordBitbucketRefSnapshot(
         snapshot_source: params.source,
         heads,
         covered: {},
+        covered_direct: {},
         updated_at_ms: nowMs,
       };
       txn.set(ref, record);
       return 'created';
     }
     const merged = cleanHeads([...existing.heads, ...heads]);
-    if (bitbucketRecordSize({ heads: merged, covered: existing.covered }) > BITBUCKET_RECORDED_HEADS_MAX) return 'full';
-    txn.set(ref, { ...existing, heads: merged, updated_at_ms: nowMs });
+    const next = applyBitbucketHeadChanges({ ...existing, heads: merged }, {});
+    if (next === null) return 'full';
+    txn.set(ref, { ...existing, ...next, updated_at_ms: nowMs });
     return 'merged';
   });
 }
@@ -166,8 +309,9 @@ export async function recordBitbucketRefSnapshot(
  * After a push was asked about: add the tip Bitbucket answered for, move every
  * frontier head that is an ancestor of it (`ancestors`: parents of commits the push
  * introduced) under the tip as covered, and replace each head Bitbucket said it no
- * longer has (`missing`) by the heads it covered. Never creates a record (a
- * repository without a snapshot stays without one), never forgets a head.
+ * longer has (`missing`) by the heads it covered (see
+ * {@link applyBitbucketHeadChanges}). Never creates a record (a repository without
+ * a snapshot stays without one).
  */
 export async function recordBitbucketPushedHeads(
   db: Firestore,
@@ -181,31 +325,13 @@ export async function recordBitbucketPushedHeads(
   },
 ): Promise<'recorded' | 'no_record' | 'full'> {
   const nowMs = params.nowMs ?? Date.now();
-  const tip = typeof params.tip === 'string' && FULL_SHA_RE.test(params.tip.toLowerCase()) ? params.tip.toLowerCase() : null;
-  const missing = cleanHeads(params.missing ?? []).filter((m) => m !== tip);
   const ref = db.collection(BITBUCKET_REF_HEADS_COLLECTION).doc(bitbucketRefHeadsDocId(params.projectPath, params.repoUuid));
   return db.runTransaction(async (txn) => {
     const snap = await txn.get(ref);
     const existing: unknown = snap.exists ? snap.data() : null;
     if (!isRecord(existing, params.projectPath, params.repoUuid)) return 'no_record';
-    const covered: Record<string, string[]> = Object.fromEntries(
-      Object.entries(existing.covered).map(([head, list]) => [head, [...list]]));
-    let heads = new Set(existing.heads);
-    // A head that is gone: out of the frontier, its covered heads back in (its entry kept).
-    if (missing.length > 0) {
-      const gone = new Set(missing);
-      heads = new Set([...heads].filter((h) => !gone.has(h)));
-      for (const replacement of bitbucketReplacementHeads({ covered }, missing)) heads.add(replacement);
-    }
-    if (tip !== null) {
-      const ancestors = new Set(cleanHeads(params.ancestors ?? []).filter((a) => a !== tip));
-      const nowCovered = [...heads].filter((h) => ancestors.has(h));
-      for (const head of nowCovered) heads.delete(head);
-      if (nowCovered.length > 0) covered[tip] = cleanHeads([...(covered[tip] ?? []), ...nowCovered]);
-      heads.add(tip);
-    }
-    const next = { heads: cleanHeads([...heads]), covered };
-    if (bitbucketRecordSize(next) > BITBUCKET_RECORDED_HEADS_MAX) return 'full';
+    const next = applyBitbucketHeadChanges(existing, { tip: params.tip, ancestors: params.ancestors, missing: params.missing });
+    if (next === null) return 'full';
     txn.set(ref, { ...existing, ...next, updated_at_ms: nowMs });
     return 'recorded';
   });

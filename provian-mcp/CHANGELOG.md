@@ -1,4 +1,7 @@
-## Unreleased
+## 1.8.0
+
+- The egress environment applies the system's trusted certificates on macOS and Windows too, so a TLS-inspecting proxy works without extra setup.
+- The Recourse commands it prints on Windows use `provian.cmd`, which runs in PowerShell and cmd.
 
 - Breaking: `release_job` requires `delivery_pe_id`, the job's `completion_pe_id` for the delivery you reviewed. The plan step has the relay confirm that delivery before it returns the `releaseEscrow` call (a changed delivery is refused and no plan is returned); the record step sends it too.
 - `release_job` returns `settled: true` with no calls when the escrow was already released (the auto-release), instead of a `releaseEscrow` call that would revert.
