@@ -40,7 +40,7 @@ export function webAppInviteUrl(invite: CarriedInvite | null): string | null {
 
 /**
  * Whether "Open in app" (the provian:// link) can work on this device. Only the Android app is in
- * a store today; the iPhone app is awaiting App Store approval, so on an iPhone or iPad (and on a
+ * a store today; the iPhone app is still in App Store review, so on an iPhone or iPad (and on a
  * computer, which has no Provian app) a provian:// link fails in the browser.
  */
 export function canOpenNativeApp(device: 'iphone' | 'ipad' | 'android' | 'computer' | null): boolean {

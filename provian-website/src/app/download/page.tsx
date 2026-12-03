@@ -32,22 +32,8 @@ export default function DownloadPage() {
           needed.
         </p>
 
-        {/* Store-review note: belongs with the pending App Store card below. */}
-        <div className="mt-10 max-w-3xl border-l-2 border-provian-blue/50 pl-6">
-          <h2 className="font-display text-2xl font-semibold tracking-[-0.02em] md:text-3xl">
-            Ready when we were. In the stores when they say so.
-          </h2>
-          <p className="mt-4 leading-7 text-text-secondary">
-            We didn&rsquo;t launch Provian on a date or for a deadline. We launched it when it was
-            ready. It&rsquo;s ready, so it&rsquo;s live.
-          </p>
-          <p className="mt-4 leading-7 text-text-secondary">
-            Android is available on Google Play. The iPhone app is
-            awaiting App Store approval. Leave your email and we&rsquo;ll tell you when it&rsquo;s live.
-          </p>
-        </div>
-
-        <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        {/* The App Store card carries the iPhone review status; Google Play and the web app sit beside it. */}
+        <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           <PendingStoreCard platform="ios_app_store" footer={<AddYourPhoneLink />} />
           <div className="glass flex flex-col p-7">
             <h2 className="font-display text-2xl font-semibold tracking-[-0.02em]">Google Play</h2>

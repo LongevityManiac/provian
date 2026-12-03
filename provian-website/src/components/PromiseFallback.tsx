@@ -4,9 +4,10 @@
 // Renders both app targets on the server (so no-JS / crawlers see everything),
 // then emphasises the one that matches the visitor's device once JS runs.
 //
-// The promise rides this page's URL (ciphertext in `?d=`, key in `#k=`). "Use it now" carries both
-// into the web app's fragment, so on an iPhone (whose app is awaiting App Store approval) or a
-// computer the promise opens in Provian at app.provian.ai, where the phone app would open it.
+// The promise rides this page's URL (ciphertext in `?d=`, key in `#k=`). The App Store card's
+// "Use Provian in your browser" carries both into the web app's fragment, so on an iPhone (whose
+// app is still in App Store review) or a computer the promise opens in Provian at app.provian.ai,
+// where the phone app would open it.
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { Smartphone, ArrowUpRight } from 'lucide-react'
@@ -44,12 +45,6 @@ export function PromiseFallback() {
           Get it on Google Play
         </a>
       </div>
-      {device === 'computer' && webAppHref && (
-        <a href={webAppHref} className="btn-ghost mt-5 inline-flex">
-          Open it in Provian in this browser
-          <ArrowUpRight size={16} />
-        </a>
-      )}
       <p className="mt-5 text-sm leading-6 text-text-muted">
         {device === 'android'
           ? 'Already have Provian? Open this link on your phone and it launches the app automatically. '
