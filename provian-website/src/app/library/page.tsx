@@ -7,7 +7,7 @@ import manifest from '@/data/docsManifest.json'
 export const metadata: Metadata = {
   title: 'Library | Provian',
   description:
-    'The Provian Library: the purpose in one page, the Executive Summary, the Thesis, The Exponential Currency, the Founding Statement, the Network Constitution, and the technical references.',
+    'The Provian Library: the purpose, the Executive Summary, the Thesis, The Exponential Currency, the Founding Statement, the Network Constitution, and the technical references.',
 }
 
 interface DocEntry {
@@ -29,7 +29,7 @@ const GROUPS: { key: string; title: string; blurb: string }[] = [
   {
     key: 'why',
     title: 'Why Provian',
-    blurb: 'The purpose fits on one page. Then start with the Executive Summary. The Thesis tells the whole story.',
+    blurb: 'Begin with the purpose. Then the Executive Summary. The Thesis tells the whole story.',
   },
   {
     key: 'build',

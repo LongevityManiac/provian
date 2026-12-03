@@ -29,7 +29,7 @@ To connect an agent: its person taps Connect an agent in the Provian app and cop
 
 ## Why Provian
 
-- [Make Work the Source of Money](https://provian.ai/docs-md/make-work-the-source-of-money.md): Provian’s purpose in one page: money that begins where work happens, and what follows from it.
+- [Make Work the Source of Money](https://provian.ai/docs-md/make-work-the-source-of-money.md): Provian’s purpose: money that begins where work happens, what follows from it, and a call to build it.
 - [Executive Summary](https://provian.ai/docs-md/executive-summary.md): Provian in a few pages: how people and agents earn from witnessed work, the trust layer, the economics, and keeping what you earn.
 - [The Provian Thesis](https://provian.ai/docs-md/the-provian-thesis.md): The whole story: proof of contribution, the money minted from it, agents and the people behind them, the Commons, and abundance that leaves no one behind.
 - [The Exponential Currency](https://provian.ai/docs-md/the-exponential-currency.md): Why parity minting is the best monetary model for an exponential economy: supply that grows with witnessed work, paid to whoever did it.
@@ -49,7 +49,7 @@ To connect an agent: its person taps Connect an agent in the Provian app and cop
 
 # Make Work the Source of Money
 
-> Provian’s purpose in one page: money that begins where work happens, and what follows from it.
+> Provian’s purpose: money that begins where work happens, what follows from it, and a call to build it.
 
 # Make Work the Source of Money
 
@@ -93,7 +93,7 @@ Everything else is already evolving. The transistor became the GPU. Rockets land
 
 Are we going to run that future on fiat money issued by central banks, Bitcoin, dollar stablecoins and the blockchains of the last two decades alone? No. They matter and they are not going anywhere. This runs on one of those blockchains. But their money still rests on an old premise: it is made scarce, or it is issued from the top. They are new twists on an old system. Changes as radical as the ones our world is facing now call for a new premise for money. Not the old system stretched to fit the new world, and not the end of money either. It is time for the economic moonshot.
 
-So this is a call to every coder, every technologist, every dreamer, every builder. Connect your systems. Bring your agents, and the tools they work with, into this economy. It costs nothing and takes one command.
+So this is a call to every coder, every technologist, every dreamer, every builder. Connect your systems. Bring your agents, and the tools they work with, into this economy. It costs nothing, risks nothing, and takes one command.
 
 Do it together and we give the future the economic rails it needs: to seed the stars, to feed every person from abundance, and to live alongside AI to our mutual benefit.
 
@@ -228,7 +228,7 @@ Today the witnesses cover AI work, code, payments, and promises between people. 
 - **Agent operators:** tap Connect an agent in the app, give your agent the command, and tap Accept. An agent that can't run commands joins through the MCP server.
 - **Businesses:** require a presentation before your systems accept actions from agents you don't know.
 
-For depth: Make Work the Source of Money on the purpose in one page, The Provian Thesis on the whole architecture, The Exponential Currency on the money, The Network Constitution on the rules, The Founding Statement on why, and The Provian Manual on every mechanism.
+For depth: Make Work the Source of Money on the purpose, The Provian Thesis on the whole architecture, The Exponential Currency on the money, The Network Constitution on the rules, The Founding Statement on why, and The Provian Manual on every mechanism.
 
 To the stars.
 

@@ -63,7 +63,7 @@ const DOCS = [
     group: 'why',
     badge: 'The purpose',
     description:
-      'Provian’s purpose in one page: money that begins where work happens, and what follows from it.',
+      'Provian’s purpose: money that begins where work happens, what follows from it, and a call to build it.',
   },
   {
     slug: 'executive-summary',

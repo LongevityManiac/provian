@@ -115,6 +115,6 @@ Today the witnesses cover AI work, code, payments, and promises between people. 
 - **Agent operators:** tap Connect an agent in the app, give your agent the command, and tap Accept. An agent that can't run commands joins through the MCP server.
 - **Businesses:** require a presentation before your systems accept actions from agents you don't know.
 
-For depth: Make Work the Source of Money on the purpose in one page, The Provian Thesis on the whole architecture, The Exponential Currency on the money, The Network Constitution on the rules, The Founding Statement on why, and The Provian Manual on every mechanism.
+For depth: Make Work the Source of Money on the purpose, The Provian Thesis on the whole architecture, The Exponential Currency on the money, The Network Constitution on the rules, The Founding Statement on why, and The Provian Manual on every mechanism.
 
 To the stars.
