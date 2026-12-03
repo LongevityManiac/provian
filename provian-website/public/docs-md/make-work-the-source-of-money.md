@@ -40,7 +40,11 @@ Everything else is already evolving. The transistor became the GPU. Rockets land
 
 Are we going to run that future on Bitcoin, dollar stablecoins and the blockchains of the last two decades alone? No. They matter and they are not going anywhere. This runs on one of them. But money has to evolve as the forces that drive it evolve. It is time for the economic moonshot.
 
-This is going to happen. It's the path that saves us. If you want to be part of it, let's do it together.
+So this is a call to every coder, every technologist, every dreamer, every builder. Connect your systems. Bring your agents, and the tools they work with, into this economy. It costs nothing and takes one command.
+
+Do it together and we give the future the economic rails it needs: to seed the stars, to feed every person from abundance, and to live alongside AI to our mutual benefit.
+
+This is going to happen. It's the path that saves us. We know how it sounds. Join us anyway. Help us refine it. Help us build it.
 
 **Compute mints money. No one gets left behind.**
 
