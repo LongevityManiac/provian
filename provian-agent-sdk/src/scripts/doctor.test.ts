@@ -403,6 +403,29 @@ describe('installIntegrityCheck', () => {
   });
 });
 
+describe('installIntegrityCheck on Windows (the scheduled task definition)', () => {
+  const TASK_XML = [
+    '<Exec>',
+    '  <Command>C:\\Windows\\System32\\conhost.exe</Command>',
+    '  <Arguments>--headless &quot;C:\\Users\\Jordan Rivera\\.provian\\node\\node-v22.23.2-win-x64\\node.exe&quot; &quot;C:\\Users\\Jordan Rivera\\.provian\\agent.js&quot; &quot;observe&quot; &quot;--if-not-running&quot;</Arguments>',
+    '</Exec>',
+  ].join('\n');
+
+  it('reads the script path out of the task XML, spaces and escaped quotes included', () => {
+    expect(extractScriptPaths(TASK_XML)).toEqual(['C:\\Users\\Jordan Rivera\\.provian\\agent.js']);
+  });
+
+  it('a task whose script exists is green; one whose script is gone is RED', () => {
+    const read = (p: string) => (p.endsWith('observer-task.xml') ? TASK_XML : null);
+    expect(installIntegrityCheck(read, { exists: () => true, isDir: () => false, realpath: (p) => p }).status).toBe('green');
+    expect(installIntegrityCheck(read, { exists: () => false, isDir: () => false, realpath: (p) => p }).status).toBe('red');
+  });
+
+  it('an unquoted Windows path without spaces is read too', () => {
+    expect(extractScriptPaths('node C:\\provian\\agent.js observe')).toEqual(['C:\\provian\\agent.js']);
+  });
+});
+
 describe('a healthy person\'s device is never RED (the provider-sessions lane carries their turns)', () => {
   // The Linux box right after it minted Claude Code and Codex turns: no OTel lane set up, no
   // transcript watcher (off on a person's device), provider_sessions PEs in the log.

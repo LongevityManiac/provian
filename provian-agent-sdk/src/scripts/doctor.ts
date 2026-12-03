@@ -278,6 +278,8 @@ export function installIntegrityCheck(
     path.join(homedir(), 'Library', 'LaunchAgents', 'ai.provian.observer.plist'),
     path.join(homedir(), '.config', 'systemd', 'user', 'provian-observer.service'),
     path.join(homedir(), '.provian', 'hooks', 'post-commit'),
+    // The Windows scheduled task's definition, kept beside the install.
+    path.join(homedir(), '.provian', 'observer-task.xml'),
   ];
   const referenced: string[] = [];
   for (const a of artifacts) {

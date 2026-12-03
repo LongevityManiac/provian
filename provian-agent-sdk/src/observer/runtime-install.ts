@@ -186,8 +186,18 @@ export function checkBakedTargets(paths: string[], probe: RuntimeProbe = realPro
 /** Every `node <script>` path referenced by a launchd plist / systemd unit / hook file. */
 export function extractScriptPaths(content: string): string[] {
   const out = new Set<string>();
+  // The Windows task XML escapes its quotes (&quot;); read it as the command line it holds.
+  const text = content.replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
   // launchd: <string>/abs/path.js</string>; systemd/hook: single- or double-quoted paths.
-  for (const m of content.matchAll(/["'>\s]((?:\/[^"'<>\s]+?)\.(?:js|cjs|mjs))["'<\s]/g)) {
+  for (const m of text.matchAll(/["'>\s]((?:\/[^"'<>\s]+?)\.(?:js|cjs|mjs))["'<\s]/g)) {
+    out.add(m[1]);
+  }
+  // Windows: a quoted drive path may contain spaces (C:\Users\Pat Lee\.provian\agent.js).
+  for (const m of text.matchAll(/"([A-Za-z]:\\[^"<>]+?\.(?:js|cjs|mjs))"/g)) {
+    out.add(m[1]);
+  }
+  // Windows: an unquoted drive path (no spaces).
+  for (const m of text.matchAll(/(?:^|[\s>])([A-Za-z]:\\[^"'<>\s]+?\.(?:js|cjs|mjs))(?=["'<\s]|$)/gm)) {
     out.add(m[1]);
   }
   return [...out];

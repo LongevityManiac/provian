@@ -1,3 +1,8 @@
+## 1.20.1
+
+- Windows: the observer's process reader uses a small fraction of the CPU it did. Each process's start time is read once and checked again every 30 seconds, instead of on every pass (most of the cost was processes Windows will not open for a standard user).
+- Windows: `doctor` reads the scheduled task's own definition, including a path with a space in the user name, so a working install no longer reads as "no service found".
+
 ## 1.20.0
 
 - Installing Provian never changes how a repo's own git hooks run. The global hooks directory now holds a dispatcher for every hook name git runs; each passes its arguments, input and exit code to the hook git would have run without Provian (an earlier global `core.hooksPath`, else the repo's own hooks), so a failing `pre-commit` still blocks and `pre-push` (git-lfs) still runs. Uninstall restores the earlier value. Older installs migrate on the observer's next start without running a hook twice.

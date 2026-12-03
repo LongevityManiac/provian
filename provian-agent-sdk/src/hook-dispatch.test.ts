@@ -209,7 +209,7 @@ describe.skipIf(!hasGit)('global hooks dispatcher — a repo\'s own hooks run ex
     git(['config', '--global', 'core.hooksPath', target], { cwd: tmp });
     hook(path.join(repo, '.git', 'hooks', 'pre-commit'), 'exit 1');
 
-    const healed = healGlobalHook({ hooksDir: target, git: realScopedGit(), prevFile, exists: () => true });
+    const healed = healGlobalHook({ hooksDir: target, git: realScopedGit(), prevFile, exists: () => true, section: SECTION() });
     expect(healed).toBe('healed');
     expect(commit('x').status).toBe(0);
     expect(fs.readFileSync(path.join(tmp, 'prior.log'), 'utf-8')).toBe('prior\n');
@@ -255,7 +255,7 @@ describe.skipIf(!hasGit)('global hooks dispatcher — a repo\'s own hooks run ex
     hook(path.join(prior, 'pre-commit'), `echo prior-pre >> '${path.join(tmp, 'prior-pre.log')}'`);
     oldInstall(prior);
     expect(fs.readFileSync(path.join(target, 'post-commit'), 'utf-8')).toMatch(/prior-post[\s\S]*\n#!\/bin\/sh\n# --- Provian PE Hook Start ---/);
-    expect(healGlobalHook({ hooksDir: target, git: realScopedGit(), prevFile, exists: () => true })).toBe('healed');
+    expect(healGlobalHook({ hooksDir: target, git: realScopedGit(), prevFile, exists: () => true, section: SECTION() })).toBe('healed');
     expect(fs.existsSync(path.join(target, KEPT_HOOKS_SUBDIR))).toBe(false);
     expect(commit('x').status).toBe(0);
     expect(fs.readFileSync(path.join(tmp, 'prior-post.log'), 'utf-8')).toBe('prior-post\n');
@@ -266,7 +266,7 @@ describe.skipIf(!hasGit)('global hooks dispatcher — a repo\'s own hooks run ex
   it('migrating the exact bytes an older install wrote with no prior post-commit keeps no bogus hook', async () => {
     oldInstall(null);
     expect(fs.readFileSync(path.join(target, 'post-commit'), 'utf-8').startsWith('#!/bin/sh\n\n#!/bin/sh\n# --- Provian PE Hook Start ---')).toBe(true);
-    expect(healGlobalHook({ hooksDir: target, git: realScopedGit(), prevFile, exists: () => true })).toBe('healed');
+    expect(healGlobalHook({ hooksDir: target, git: realScopedGit(), prevFile, exists: () => true, section: SECTION() })).toBe('healed');
     expect(fs.existsSync(path.join(target, KEPT_HOOKS_SUBDIR))).toBe(false);
     expect(commit('x').status).toBe(0);
     expect(await waitFor(captureLog, 'captured\n')).toBe('captured\n');
@@ -300,7 +300,7 @@ describe.skipIf(!hasGit)('global hooks dispatcher — a repo\'s own hooks run ex
       for (let i = 1; i < runs; i++) oldSetupHookRerun(file, section);
       const stacked = fs.readFileSync(file, 'utf-8');
       expect(stacked.slice(0, stacked.indexOf(HOOK_START_MARKER)).match(/#!\/bin\/sh/g)?.length).toBe(runs + 1); // the user's own, plus one per run
-      expect(healGlobalHook({ hooksDir: target, git: realScopedGit(), prevFile, exists: () => true })).toBe('healed');
+      expect(healGlobalHook({ hooksDir: target, git: realScopedGit(), prevFile, exists: () => true, section: SECTION() })).toBe('healed');
       expect(fs.existsSync(path.join(target, KEPT_HOOKS_SUBDIR))).toBe(false);
       expect(commit('x').status).toBe(0);
       expect(fs.readFileSync(path.join(tmp, 'user.log'), 'utf-8')).toBe('USER\n');
