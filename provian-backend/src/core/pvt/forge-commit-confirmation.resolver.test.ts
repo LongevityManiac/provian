@@ -53,11 +53,7 @@ import {
 import { METER_ACT_KEYS_COLLECTION, METER_HELD_ACTS_COLLECTION } from '../meter/meter-store';
 import { CLAIM_LEDGER_COLLECTION, claimKeyOf } from './settlement/durable-settlement-store';
 import { actKeyCommitOrigins, actKeyCommitSha } from '../meter/meter-act-key';
-import {
-  ACT_KEY_COMMIT_SHA_SCAN_UNTIL_MS,
-  findCommitOriginsBySha,
-  findPEsByCommitSha,
-} from '../witnesses/pe-lookup';
+import { findCommitOriginsBySha, findPEsByCommitSha } from '../witnesses/pe-lookup';
 import type { Firestore } from 'firebase-admin/firestore';
 
 const POLICY = materializeProposedMonetaryPolicy(0);
@@ -565,17 +561,12 @@ describe('a released forge act is found by later witnesses exactly as an intake-
     expect(key.commit_sha).toBe(actKeyCommitSha({ commit_sha: SHA }));
     expect(key.side.commitOrigins).toEqual(actKeyCommitOrigins(SHA, undefined, HELD_ORIGINS));
 
-    // Past the scan of pre-index keys, only the indexed field finds an act: a later GitHub delivery
-    // of the same commit still finds this one, and its origins.
-    const clock = jest.spyOn(Date, 'now').mockReturnValue(ACT_KEY_COMMIT_SHA_SCAN_UNTIL_MS + 1);
-    try {
-      const found = await findPEsByCommitSha(asDb(db), SHA, 'github');
-      expect(found.map((m) => m.envelopeId)).toEqual(['pe_meter']);
-      expect(found[0]).toMatchObject({ userId: ACTOR, hash: 'b'.repeat(64) });
-      expect(await findCommitOriginsBySha(asDb(db), SHA)).toEqual(HELD_ORIGINS);
-    } finally {
-      clock.mockRestore();
-    }
+    // Only the indexed field finds an act: a later GitHub delivery of the same commit still finds
+    // this one, and its origins.
+    const found = await findPEsByCommitSha(asDb(db), SHA, 'github');
+    expect(found.map((m) => m.envelopeId)).toEqual(['pe_meter']);
+    expect(found[0]).toMatchObject({ userId: ACTOR, hash: 'b'.repeat(64) });
+    expect(await findCommitOriginsBySha(asDb(db), SHA)).toEqual(HELD_ORIGINS);
   });
 
   it('an unconfirmed forge commit keeps its origins at seal; an act with no commit keeps none', () => {
