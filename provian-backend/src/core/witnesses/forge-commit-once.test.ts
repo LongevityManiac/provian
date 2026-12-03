@@ -186,17 +186,25 @@ describe('GitHub: one witness per commit a push introduces', () => {
     expect(commitActs(enqueued, 'service:github_commit')).toEqual([['user_1', sha(61)]]);
   });
 
-  /** A truncated GitHub push delivery: `listed` (all not distinct) ending at `tip`, from `before`. */
-  async function bigPush(installation: number, listed: string[], tip: string, deliveryId: string) {
+  /**
+   * A truncated GitHub push delivery: `listed` ending at `tip`, from `before`. Each listed
+   * commit is new (`distinct`) unless `notNew` names it; listed commits are another
+   * person's (unmapped), so only what a range reads can mint here.
+   */
+  async function bigPush(installation: number, listed: string[], tip: string, deliveryId: string,
+    notNew: (id: string) => boolean = () => false) {
     const { deps, store, enqueued } = makeWitnessFakeDeps();
     await createServiceInstall(deps.db as never, { user_id: 'user_1', provider: 'github', installation_id: String(installation) });
     seedOwnerWallet(store, 'wallet_user_1', 'user_1');
-    const body = JSON.parse(ghPush({ installation, commits: listed.map((id) => ({ id, distinct: false })) }));
+    const body = JSON.parse(ghPush({ installation, commits: listed.map((id) => ({
+      id, distinct: !notNew(id), username: 'stranger', email: 'stranger@example.com',
+    })) }));
     body.after = tip;
     body.repository.id = 555;
     body.repository.default_branch = 'main';
     const res = await deliverGh(deps, JSON.stringify(body), deliveryId);
-    return { deps, store, enqueued, res };
+    const held = () => [...(store.get(FORGE_PUSH_RANGES_COLLECTION)?.values() ?? [])] as unknown as ForgePushRangeRecord[];
+    return { deps, store, enqueued, res, held };
   }
 
   /**
@@ -228,9 +236,14 @@ describe('GitHub: one witness per commit a push introduces', () => {
       const at = params.compare.indexOf(base);
       const list = base === 'b'.repeat(40) ? params.compare
         : params.notInHead?.[base] ?? (at >= 0 ? params.compare.slice(at + 1) : params.compare);
-      return { status: 'ahead', commits: page(list, path).map((id) => ({
-        sha: id, commit: { author: { email: 'octocat@users.noreply.github.com' } }, author: { login: 'octocat' },
-      })) };
+      return { status: 'ahead', commits: page(list, path).map((id) => {
+        // A linear history: each commit's parent is the one before it on the push.
+        const at = params.compare.indexOf(id);
+        return {
+          sha: id, commit: { author: { email: 'octocat@users.noreply.github.com' } }, author: { login: 'octocat' },
+          parents: [{ sha: at > 0 ? params.compare[at - 1] : 'b'.repeat(40) }],
+        };
+      }) };
     };
     return { request, calls };
   }
@@ -241,109 +254,109 @@ describe('GitHub: one witness per commit a push introduces', () => {
   const ghExpanders = (request: GitHubRequestFn, env: NodeJS.ProcessEnv) =>
     ({ github: (d: never, r: ForgePushRangeRecord) => expandHeldGitHubRange(d, r, { request, env }) }) as never;
 
-  it('a push GitHub listed only 2048 commits of is completed from GitHub\'s compare; the listed ones are never re-read', async () => {
-    // The delivery lists 2048 commits GitHub says are not new; the push also carries 2 new
-    // commits it could not list, on no other branch.
-    const listed = Array.from({ length: GITHUB_PUSH_COMMIT_LIST_MAX }, (_, i) => sha(0x10000 + i));
+  const sweepGh = (deps: unknown, request: GitHubRequestFn) =>
+    sweepForgePushRanges(deps as never, { nowMs: Date.now() + 1000, expanders: ghExpanders(request, appEnv()) });
+  /** With the heads read at intake answered as `heads` (null: not read). */
+  async function withIntakeHeads<T>(heads: string[] | null, run: () => Promise<T>): Promise<T> {
+    const spy = jest.spyOn(githubPushRange, 'snapshotGitHubRefHeads').mockResolvedValue(heads);
+    try { return await run(); } finally { spy.mockRestore(); }
+  }
+  const linear = (base: number, n: number) => Array.from({ length: n }, (_, i) => sha(base + i));
+
+  it('the commits beyond a delivery\'s list that descend from a listed new commit mint, read from GitHub\'s compare', async () => {
+    // GitHub listed the oldest 2048 (all new); the 2 newest it could not list descend from them.
+    const listed = linear(0x10000, GITHUB_PUSH_COMMIT_LIST_MAX);
     const extra = [sha(0x20001), sha(0x20002)];
-    const { deps, store, enqueued, res } = await bigPush(42, listed, extra[1], 'd-big');
-    expect(res.body.reason).toBe('no_commit_introduced_by_push');
-    const held = [...store.get(FORGE_PUSH_RANGES_COLLECTION)!.values()] as unknown as ForgePushRangeRecord[];
-    expect(held).toHaveLength(1);
-    expect(held[0]).toMatchObject({ provider: 'github', tip_sha: extra[1], base_sha: 'b'.repeat(40), repository_id: 555 });
-    expect(held[0].exclude_shas).toHaveLength(GITHUB_PUSH_COMMIT_LIST_MAX);
-    // `release` is an older branch: the tip's commits beyond it are the whole push.
-    const gh = fakeGitHub({
-      compare: [...listed, ...extra], tip: extra[1],
-      heads: [{ ref: 'refs/heads/main', sha: extra[1] }, { ref: 'refs/heads/release', sha: 'f'.repeat(40) }],
-    });
-    const swept = await sweepForgePushRanges(deps as never, { nowMs: Date.now() + 1000, expanders: ghExpanders(gh.request, appEnv()) });
-    expect(swept).toMatchObject({ done: 1, recorded: 2 });
-    // Only the 2 the delivery could not list mint; the 2048 GitHub called not new stay unminted.
+    const { deps, enqueued, held } = await bigPush(42, listed, extra[1], 'd-big');
+    expect(held()).toHaveLength(1);
+    expect(held()[0]).toMatchObject({ provider: 'github', tip_sha: extra[1], base_sha: 'b'.repeat(40), repository_id: 555, intake_heads: null });
+    expect(held()[0].exclude_shas).toHaveLength(GITHUB_PUSH_COMMIT_LIST_MAX);
+    expect(held()[0].known_shas).toEqual([]);
+    // No heads were read at intake: descendants of a new commit need none.
+    const gh = fakeGitHub({ compare: [...listed, ...extra], tip: extra[1], heads: [{ ref: 'refs/heads/main', sha: extra[1] }] });
+    expect(await sweepGh(deps, gh.request)).toMatchObject({ done: 1, recorded: 2 });
     expect(commitActs(enqueued, 'service:github_commit').map(([, c]) => c).sort()).toEqual(extra);
   });
 
-  it('RED control: main fast-forwarded onto an unminted 2100-commit branch that is then deleted mints 0 (the delivery called its commits not new)', async () => {
-    // GitHub lists the newest 2048 commits, every one not new: `feature` had them all.
-    const all = Array.from({ length: 2100 }, (_, i) => sha(0x50000 + i));
+  it('RED control: commits beyond the list that are older than it (not descendants), with no heads read at intake, mint 0', async () => {
+    // GitHub listed the newest 2048 (all new); the 52 older ones might be anywhere already.
+    const all = linear(0x30000, 2100);
     const tip = all[all.length - 1];
-    const { deps, enqueued } = await bigPush(44, all.slice(all.length - GITHUB_PUSH_COMMIT_LIST_MAX), tip, 'd-autodelete');
-    // `feature` was deleted with its merged pull request before the sweep: main is the only head left.
+    const { deps, enqueued, held } = await bigPush(43, all.slice(52), tip, 'd-older');
     const gh = fakeGitHub({ compare: all, tip, heads: [{ ref: 'refs/heads/main', sha: tip }] });
-    const swept = await sweepForgePushRanges(deps as never, { nowMs: Date.now() + 1000, expanders: ghExpanders(gh.request, appEnv()) });
-    expect(swept).toMatchObject({ done: 1, recorded: 0 });
+    expect(await sweepGh(deps, gh.request)).toMatchObject({ abandoned: 1, recorded: 0 });
     expect(commitActs(enqueued, 'service:github_commit')).toHaveLength(0);
+    expect(held()[0]).toMatchObject({ state: 'done', last_reason: 'heads_not_read_at_intake' });
   });
 
-  it('a commit the delivery called not new excludes exactly what it descends from, asked once for a whole run of them', async () => {
-    const all = Array.from({ length: 100 }, (_, i) => sha(0x70000 + i));
-    const tip = all[99];
-    const gh = fakeGitHub({ compare: all, tip, heads: [{ ref: 'refs/heads/main', sha: tip }] });
-    const proven = await provenDistinctCommits({
-      fullName: 'octocat/repo', branch: 'main', tip, token: 'ghs_installation',
-      candidates: all.slice(50, 70), knownInRepo: all.slice(0, 60),
-    }, gh.request);
-    expect(proven.status === 'proven' ? [...proven.distinct].sort() : proven).toEqual(all.slice(60, 70));
-    // One compare for the newest of the 60 (it reaches the other 59), then the heads.
-    expect(gh.calls.filter((c) => c.includes('/compare/'))).toHaveLength(1);
-  });
-
-  it('RED control: a branch the push moved onto, deleted before the sweep, still counts: its head was read at intake', async () => {
-    // GitHub lists the oldest 2048 here (not new); the 52 beyond it are on `feature` too.
-    const all = Array.from({ length: 2100 }, (_, i) => sha(0x60000 + i));
+  it('older commits beyond the list mint when the heads were read at intake and no head (then or now) has them; a branch deleted since still counts', async () => {
+    const all = linear(0x40000, 2100);
     const tip = all[all.length - 1];
-    const snapshot = jest.spyOn(githubPushRange, 'snapshotGitHubRefHeads').mockResolvedValue([tip]);
-    try {
-      const { deps, store, enqueued } = await bigPush(45, all.slice(0, GITHUB_PUSH_COMMIT_LIST_MAX), tip, 'd-intake-heads');
-      expect(snapshot).toHaveBeenCalledWith(expect.objectContaining({ branch: 'main', repositoryId: 555 }));
-      const held = [...store.get(FORGE_PUSH_RANGES_COLLECTION)!.values()][0] as unknown as ForgePushRangeRecord;
-      expect(held.intake_heads).toEqual([tip]);
-      expect(held.known_shas).toHaveLength(GITHUB_PUSH_COMMIT_LIST_MAX);
-      const gh = fakeGitHub({ compare: all, tip, heads: [{ ref: 'refs/heads/main', sha: tip }] });
-      const swept = await sweepForgePushRanges(deps as never, { nowMs: Date.now() + 1000, expanders: ghExpanders(gh.request, appEnv()) });
-      expect(swept).toMatchObject({ done: 1, recorded: 0 });
-      expect(commitActs(enqueued, 'service:github_commit')).toHaveLength(0);
-    } finally {
-      snapshot.mockRestore();
+    // Read at intake, no other head: the 52 are proven new.
+    const fresh = await withIntakeHeads([], () => bigPush(44, all.slice(52), tip, 'd-heads-read'));
+    expect(fresh.held()[0].intake_heads).toEqual([]);
+    const gh = fakeGitHub({ compare: all, tip, heads: [{ ref: 'refs/heads/main', sha: tip }] });
+    expect(await sweepGh(fresh.deps, gh.request)).toMatchObject({ done: 1, recorded: 52 });
+    // RED control: `feature` had the 52 when the push arrived, and was deleted before the sweep.
+    const merged = await withIntakeHeads([all[51]], () => bigPush(45, all.slice(52), tip, 'd-feature-deleted'));
+    expect(await sweepGh(merged.deps, gh.request)).toMatchObject({ abandoned: 0, recorded: 0 });
+    expect(commitActs(merged.enqueued, 'service:github_commit')).toHaveLength(0);
+  });
+
+  it('RED control: any listed commit GitHub called not new closes the range minting 0, whichever end of the push was listed', async () => {
+    const all = linear(0x50000, 2100);
+    const tip = all[all.length - 1];
+    const gh = fakeGitHub({ compare: all, tip, heads: [{ ref: 'refs/heads/main', sha: tip }] });
+    const cases: Array<[string, string[], (id: string) => boolean]> = [
+      // The oldest listed, one commit not new; the 52 beyond descend from the list.
+      ['oldest-one', all.slice(0, GITHUB_PUSH_COMMIT_LIST_MAX), (id) => id === all[0]],
+      // The newest listed, one commit not new; the 52 beyond are older.
+      ['newest-one', all.slice(52), (id) => id === all[1000]],
+      // Main fast-forwarded onto an unminted `feature` deleted before the sweep: every listed commit not new.
+      ['autodelete-newest', all.slice(52), () => true],
+      ['autodelete-oldest', all.slice(0, GITHUB_PUSH_COMMIT_LIST_MAX), () => true],
+    ];
+    for (const [name, listed, notNew] of cases) {
+      const { deps, enqueued, held } = await withIntakeHeads([], () => bigPush(46, listed, tip, `d-${name}`, notNew));
+      expect(await sweepGh(deps, gh.request)).toMatchObject({ abandoned: 1, recorded: 0 });
+      expect([name, commitActs(enqueued, 'service:github_commit')]).toEqual([name, []]);
+      expect(held()[0]).toMatchObject({ state: 'done', last_reason: 'listed_commit_not_new' });
     }
   });
 
-  it('RED control: main fast-forwarded onto an existing 2100-commit branch mints 0 (without the head check it minted the overflow)', async () => {
-    const all = Array.from({ length: 2100 }, (_, i) => sha(0x40000 + i));
+  it('RED control: main fast-forwarded onto an existing 2100-commit branch: no other head means nothing proven old (the head check is what excludes)', async () => {
+    const all = linear(0x60000, 2100);
     const tip = all[all.length - 1];
-    const listed = all.slice(0, GITHUB_PUSH_COMMIT_LIST_MAX);
-    const { deps, store, enqueued } = await bigPush(43, listed, tip, 'd-ff');
-    // `feature` already points at the tip: every commit of the push was already in the repository.
-    const gh = fakeGitHub({ compare: all, tip, heads: [{ ref: 'refs/heads/main', sha: tip }, { ref: 'refs/heads/feature', sha: tip }] });
-    const swept = await sweepForgePushRanges(deps as never, { nowMs: Date.now() + 1000, expanders: ghExpanders(gh.request, appEnv()) });
-    expect(swept).toMatchObject({ done: 1, recorded: 0 });
-    expect(commitActs(enqueued, 'service:github_commit')).toHaveLength(0);
-    expect(([...store.get(FORGE_PUSH_RANGES_COLLECTION)!.values()][0] as unknown as ForgePushRangeRecord).state).toBe('done');
-    // RED: had the branch not been there (no other head), the 52 commits beyond the list would mint.
-    const proven = await provenDistinctCommits({
-      fullName: 'octocat/repo', branch: 'main', tip, token: 'ghs_installation', candidates: all.slice(GITHUB_PUSH_COMMIT_LIST_MAX),
+    const candidates = all.slice(0, 52);
+    const withFeature = await provenDistinctCommits({
+      fullName: 'octocat/repo', branch: 'main', tip, token: 'ghs_installation', candidates,
+    }, fakeGitHub({ compare: all, tip, heads: [{ ref: 'refs/heads/main', sha: tip }, { ref: 'refs/heads/feature', sha: tip }] }).request);
+    expect(withFeature.status === 'proven' ? withFeature.distinct.size : withFeature).toBe(0);
+    const fromIntake = await provenDistinctCommits({
+      fullName: 'octocat/repo', branch: 'main', tip, token: 'ghs_installation', candidates, extraHeads: [tip],
     }, fakeGitHub({ compare: all, tip, heads: [{ ref: 'refs/heads/main', sha: tip }] }).request);
-    expect(proven.status === 'proven' ? proven.distinct.size : proven).toBe(52);
+    expect(fromIntake.status === 'proven' ? fromIntake.distinct.size : fromIntake).toBe(0);
+    const none = await provenDistinctCommits({
+      fullName: 'octocat/repo', branch: 'main', tip, token: 'ghs_installation', candidates,
+    }, fakeGitHub({ compare: all, tip, heads: [{ ref: 'refs/heads/main', sha: tip }] }).request);
+    expect(none.status === 'proven' ? none.distinct.size : none).toBe(52);
   });
 
-  it('a range whose commits cannot be proven new within the bound (too many heads) is closed, minting nothing', async () => {
-    const listed = Array.from({ length: GITHUB_PUSH_COMMIT_LIST_MAX }, (_, i) => sha(0x50000 + i));
-    const tip = sha(0x5ffff);
-    const { deps, store, enqueued } = await bigPush(44, listed, tip, 'd-many');
-    const heads = Array.from({ length: 120 }, (_, i) => ({ ref: `refs/heads/b${i}`, sha: sha(0x60000 + i) }));
-    const gh = fakeGitHub({ compare: [...listed, tip], tip, heads });
-    const swept = await sweepForgePushRanges(deps as never, { nowMs: Date.now() + 1000, expanders: ghExpanders(gh.request, appEnv()) });
-    expect(swept.abandoned).toBe(1);
+  it('a range whose older commits cannot be proven new within the bound (too many heads) is closed, minting nothing', async () => {
+    const all = linear(0x70000, 2100);
+    const tip = all[all.length - 1];
+    const { deps, enqueued, held } = await withIntakeHeads([], () => bigPush(47, all.slice(52), tip, 'd-many'));
+    const heads = Array.from({ length: 120 }, (_, i) => ({ ref: `refs/heads/b${i}`, sha: sha(0x80000 + i) }));
+    const gh = fakeGitHub({ compare: all, tip, heads });
+    expect((await sweepGh(deps, gh.request)).abandoned).toBe(1);
     expect(enqueued).toHaveLength(0);
-    expect([...store.get(FORGE_PUSH_RANGES_COLLECTION)!.values()][0]).toMatchObject({
-      state: 'done', last_reason: 'distinctness_unprovable:too_many_refs',
-    });
+    expect(held()[0]).toMatchObject({ state: 'done', last_reason: 'distinctness_unprovable:too_many_refs' });
   });
 
   it('a crash between a range commit\'s ledger claim and its PE is finished on the next read, once (RED: skipping a held claim lost it)', async () => {
-    const listed = Array.from({ length: GITHUB_PUSH_COMMIT_LIST_MAX }, (_, i) => sha(0x70000 + i));
-    const extra = sha(0x7ffff);
-    const { deps, enqueued } = await bigPush(45, listed, extra, 'd-crash');
+    const listed = linear(0x90000, GITHUB_PUSH_COMMIT_LIST_MAX);
+    const extra = sha(0x9ffff);
+    const { deps, enqueued } = await bigPush(48, listed, extra, 'd-crash');
     const gh = fakeGitHub({ compare: [...listed, extra], tip: extra, heads: [{ ref: 'refs/heads/main', sha: extra }] });
     const env = appEnv();
     const crash = jest.spyOn(peUtils, 'generatePE').mockRejectedValueOnce(new Error('process died'));
@@ -365,7 +378,9 @@ describe('GitHub: one witness per commit a push introduces', () => {
     const { deps, store } = makeWitnessFakeDeps();
     await createServiceInstall(deps.db as never, { user_id: 'user_1', provider: 'github', installation_id: '42' });
     seedOwnerWallet(store, 'wallet_user_1', 'user_1');
-    const listed = Array.from({ length: GITHUB_PUSH_COMMIT_LIST_MAX }, (_, i) => ({ id: sha(0x30000 + i), distinct: false }));
+    const listed = Array.from({ length: GITHUB_PUSH_COMMIT_LIST_MAX }, (_, i) => ({
+      id: sha(0x30000 + i), distinct: true, username: 'stranger', email: 'stranger@example.com',
+    }));
     const body = JSON.parse(ghPush({ installation: 42, commits: listed }));
     body.repository.id = 556;
     await deliverGh(deps, JSON.stringify(body), 'd-private');

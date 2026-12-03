@@ -61,7 +61,7 @@ export interface ForgePushRangeRecord {
   readonly default_branch: string | null;
   /**
    * GitHub only: the listed commits the delivery itself called not new (`distinct:
-   * false`). Everything they descend from is already in the repository.
+   * false`). With any, no commit beyond the list mints.
    */
   readonly known_shas?: readonly string[];
   /** GitHub only: the other branch and tag heads read when the push arrived (best effort; null if unread). */

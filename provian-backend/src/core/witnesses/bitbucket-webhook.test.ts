@@ -46,7 +46,7 @@ beforeEach(() => {
     }));
   headsSpy = jest.spyOn(refHeads, 'readBitbucketRefHeads').mockImplementation(async (_db, projectPath, repoUuid) => ({
     schema_version: 'bitbucket-ref-heads/v1', project_path: projectPath, repo_uuid: repoUuid,
-    snapshot_heads: [], snapshot_at_ms: 0, snapshot_source: 'registration_ssh', heads: [], covered: {}, covered_direct: {}, updated_at_ms: 0,
+    snapshot_heads: [], snapshot_at_ms: 0, snapshot_source: 'registration_ssh', heads: [], covered: {}, covered_sizes: {}, updated_at_ms: 0,
   }));
 });
 afterEach(() => {

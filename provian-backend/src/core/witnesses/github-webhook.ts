@@ -59,7 +59,9 @@ import {
 import { claimForgeCommit, deliveryHolderKey, forgeCommitHolderPe, recordForgeCommitPe } from './forge-commit-ledger';
 import { holdForgePushRange, type ForgePushRangeRecord, type ForgePushRangeStep } from './forge-push-ranges';
 import * as githubPushRange from './github-push-range';
-import { fetchGitHubCompareCommits, mintGitHubRepoReadToken, provenDistinctCommits, type GitHubRequestFn } from './github-push-range';
+import {
+  descendantsWithin, fetchGitHubCompareCommits, mintGitHubRepoReadToken, provenDistinctCommits, type GitHubRequestFn,
+} from './github-push-range';
 
 // -----------------------------------------------------------------------------
 // Constants
@@ -675,9 +677,7 @@ export async function handleGitHubWebhook(
           repository_id: range.repositoryId, default_branch: range.defaultBranch, pusher: range.pusher,
           // The commits the delivery listed carry GitHub's own `distinct` answer: never re-read.
           exclude_shas: push.events.map((event) => event.commitSha),
-          // The listed commits GitHub called not new, in the delivery's order: what they
-          // descend from is in the repository already, so no commit beyond the list it
-          // reaches can mint.
+          // The listed commits GitHub called not new: with any, no commit beyond the list mints.
           known_shas: push.events.filter((event) => !event.distinct).map((event) => event.commitSha),
           intake_heads: intakeHeads,
           received_at_ms: input.durable?.receivedAt ?? Date.now(), reason: 'delivery_list_truncated',
@@ -811,6 +811,12 @@ export async function expandHeldGitHubRange(
   }
   const base = range.base_sha ?? range.default_branch;
   if (base === null) return { kind: 'abandon', reason: 'compare_base_unknown' };
+  // A delivery that called any listed commit not new: nothing beyond its list is proven new
+  // (whichever end of the push GitHub listed, those commits may be what the rest descends from).
+  const known = range.known_shas;
+  if (known === undefined || known.length > 0) {
+    return { kind: 'abandon', reason: known === undefined ? 'delivery_evidence_missing' : 'listed_commit_not_new' };
+  }
   const token = await mintGitHubRepoReadToken(range.installation_id, range.repository_id, options);
   // The whole push, in one read (a push larger than the compare bound is never guessed at).
   const listed = await fetchGitHubCompareCommits(
@@ -818,17 +824,37 @@ export async function expandHeldGitHubRange(
   if (listed.status !== 'listed') return { kind: 'retry', reason: token === null ? `${listed.reason}_without_token` : listed.reason };
   if (!listed.complete) return { kind: 'abandon', reason: 'push_too_large_to_read' };
   // The commits the delivery listed were witnessed (or refused) under GitHub's own `distinct`
-  // answer. A commit beyond its list mints only when it is proven new to the repository:
-  // reachable from no commit the delivery called not new, and from no other branch or tag
-  // head, now or when the push arrived (a push that moved main onto an existing branch adds
-  // nothing, even if that branch is deleted before this read).
+  // answer. Which end of a long push GitHub lists is not relied on, so a commit beyond the
+  // list mints only on proof it is new to the repository:
+  // - never when the delivery called any listed commit not new (checked above);
+  // - a descendant of a listed commit (each new, by the rule above) is new itself;
+  // - any other only when the heads were read at intake, and neither those heads nor the
+  //   heads now reach it (a branch merged and deleted before this read still counts).
   const excluded = new Set(range.exclude_shas);
   const beyond = listed.commits.filter((c) => !excluded.has(c.id));
-  const proven = await provenDistinctCommits({
-    fullName: range.project_path, branch: range.branch, tip: range.tip_sha, token, candidates: beyond.map((c) => c.id),
-    knownInRepo: range.known_shas ?? [], extraHeads: range.intake_heads ?? [],
-  }, options.request);
-  if (proven.status !== 'proven') return { kind: 'abandon', reason: `distinctness_unprovable:${proven.reason}` };
+  const descendants = descendantsWithin(listed.commits, excluded);
+  const newCommits = new Set(beyond.filter((c) => descendants.has(c.id)).map((c) => c.id));
+  const rest = beyond.filter((c) => !newCommits.has(c.id));
+  let restReason: string | null = null;
+  if (rest.length > 0) {
+    if (range.intake_heads === undefined || range.intake_heads === null) {
+      restReason = 'heads_not_read_at_intake';
+    } else {
+      const proven = await provenDistinctCommits({
+        fullName: range.project_path, branch: range.branch, tip: range.tip_sha, token,
+        candidates: rest.map((c) => c.id), extraHeads: range.intake_heads,
+      }, options.request);
+      if (proven.status === 'proven') for (const id of proven.distinct) newCommits.add(id);
+      else restReason = `distinctness_unprovable:${proven.reason}`;
+    }
+  }
+  if (restReason !== null) {
+    console.warn('[GitHubWebhook] push_range_commits_unproven', {
+      delivery_id: range.delivery_id, installation_id: range.installation_id, unproven: rest.length, reason: restReason,
+    });
+    // Nothing proven new: closed with the reason, minting nothing.
+    if (newCommits.size === 0) return { kind: 'abandon', reason: restReason };
+  }
   const pusher = range.pusher;
   const sender = { id: pusher.sender_id, login: pusher.sender_login, type: pusher.sender_type };
   const repoOwner = typeof pusher.owner_id === 'string'
@@ -837,7 +863,7 @@ export async function expandHeldGitHubRange(
   const payload: Record<string, unknown> = {
     after: range.tip_sha, before: range.base_sha, ref: `refs/heads/${range.branch}`, sender,
     repository: { full_name: range.project_path },
-    commits: beyond.filter((c) => proven.distinct.has(c.id))
+    commits: beyond.filter((c) => newCommits.has(c.id))
       .map((c) => ({ id: c.id, distinct: true, author: { email: c.author.email, username: c.author.username } })),
   };
   const synthesized = synthesizeGitHubPushCommits(payload);

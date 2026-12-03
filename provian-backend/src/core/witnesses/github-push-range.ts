@@ -64,6 +64,8 @@ export async function mintGitHubRepoReadToken(
 export interface GitHubCompareCommit {
   readonly id: string;
   readonly author: { readonly email: string | null; readonly username: string | null };
+  /** The commit's parents, as GitHub's compare names them. */
+  readonly parents: readonly string[];
 }
 
 export type GitHubCompareAnswer =
@@ -103,12 +105,17 @@ export async function fetchGitHubCompareCommits(
         if (sha === null || !FULL_SHA_RE.test(sha) || commits.some((c) => c.id === sha)) continue;
         const gitAuthor = objectOf(objectOf(entry.commit).author);
         const account = objectOf(entry.author);
+        const parents = (Array.isArray(entry.parents) ? entry.parents : [])
+          .map((p) => objectOf(p).sha)
+          .filter((p): p is string => typeof p === 'string' && FULL_SHA_RE.test(p.toLowerCase()))
+          .map((p) => p.toLowerCase());
         commits.push({
           id: sha,
           author: {
             email: typeof gitAuthor.email === 'string' ? gitAuthor.email : null,
             username: typeof account.login === 'string' ? account.login : null,
           },
+          parents,
         });
       }
       if (list.length < 100) return { status: 'listed', commits, complete: true, nextPage: null };
@@ -148,6 +155,25 @@ async function listRefHeads(
   return heads.length > DISTINCT_MAX_REFS + 1 ? null : heads;
 }
 
+/**
+ * The commits of `commits` (a push's compare) that descend from one of `roots`,
+ * by the parents GitHub's compare names. A descendant of a commit new to the
+ * repository is new itself: the repository holds every ancestor of what it holds.
+ */
+export function descendantsWithin(commits: readonly GitHubCompareCommit[], roots: ReadonlySet<string>): Set<string> {
+  const reached = new Set<string>();
+  const isRootOrReached = (sha: string): boolean => roots.has(sha) || reached.has(sha);
+  // To a fixpoint: compare lists oldest first, but nothing here relies on that order.
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const commit of commits) {
+      if (reached.has(commit.id)) continue;
+      if (commit.parents.some(isRootOrReached)) { reached.add(commit.id); changed = true; }
+    }
+  }
+  return reached;
+}
+
 export type GitHubDistinctAnswer =
   | { readonly status: 'proven'; readonly distinct: ReadonlySet<string> }
   | { readonly status: 'unprovable'; readonly reason: string };
@@ -181,15 +207,11 @@ export async function snapshotGitHubRefHeads(
 
 /**
  * Which of `candidates` (commits a push carried beyond what its delivery listed)
- * are new to the repository. A candidate is dropped when it is reachable from:
- * - any other branch or tag head of the repository now, or any head read when the
- *   push arrived (`extraHeads`; a branch deleted since still counts), or
- * - any commit the delivery itself listed as not new (`knownInRepo`, GitHub's own
- *   `distinct: false`): everything such a commit descends from is already in the
- *   repository too.
- * GitHub's compare of each base against the pushed tip lists exactly the commits
- * the tip has and that base does not. Bounded: a repository with too many heads,
- * or answers too long to read within the call budget, is `unprovable`.
+ * are reachable from no other branch or tag head of the repository now, nor from
+ * any head read when the push arrived (`extraHeads`; a branch deleted since still
+ * counts). GitHub's compare of each head against the pushed tip lists exactly the
+ * commits the tip has and that head does not. Bounded: a repository with too many
+ * heads, or answers too long to read within the call budget, is `unprovable`.
  */
 export async function provenDistinctCommits(
   params: {
@@ -199,7 +221,6 @@ export async function provenDistinctCommits(
     readonly token: string | null;
     readonly candidates: readonly string[];
     readonly extraHeads?: readonly string[];
-    readonly knownInRepo?: readonly string[];
   },
   request: GitHubRequestFn = defaultRequest,
 ): Promise<GitHubDistinctAnswer> {
@@ -208,44 +229,7 @@ export async function provenDistinctCommits(
   const budget = { calls: DISTINCT_MAX_CALLS };
   let distinct = new Set(params.candidates.map((c) => c.toLowerCase()));
   if (distinct.size === 0) return { status: 'proven', distinct };
-  const known = [...new Set((params.knownInRepo ?? []).map((k) => k.toLowerCase()).filter((k) => FULL_SHA_RE.test(k)))];
-  // The tip itself already in the repository: so is every commit of the push.
-  if (known.includes(tip)) return { status: 'proven', distinct: new Set() };
-
-  /** The commits the tip has that `base` does not; 'none' when the tip has nothing beyond it. */
-  const beyond = async (base: string): Promise<Set<string> | 'none' | { unprovable: string }> => {
-    const out = new Set<string>();
-    for (let page = 1; ; page += 1) {
-      if (budget.calls <= 0) return { unprovable: 'distinctness_budget_exhausted' };
-      budget.calls -= 1;
-      const body = objectOf(await request('GET',
-        `/repos/${params.fullName}/compare/${base}...${tip}?per_page=100&page=${page}`, params.token ?? ''));
-      if (body.status === 'identical' || body.status === 'behind') return 'none';
-      const list = Array.isArray(body.commits) ? body.commits : null;
-      if (list === null) return { unprovable: 'compare_unreadable' };
-      for (const raw of list) {
-        const sha = objectOf(raw).sha;
-        if (typeof sha === 'string') out.add(sha.toLowerCase());
-      }
-      if (list.length < 100) return out;
-    }
-  };
-
   try {
-    // The delivery's own evidence first, newest listed first: a listed commit another
-    // already answered for (reachable from it) adds nothing and is not asked about.
-    const answered = new Set<string>();
-    for (const commit of [...known].reverse()) {
-      if (answered.has(commit)) continue;
-      answered.add(commit);
-      const notIn = await beyond(commit);
-      if (notIn === 'none') return { status: 'proven', distinct: new Set() };
-      if (!(notIn instanceof Set)) return { status: 'unprovable', reason: notIn.unprovable };
-      for (const other of known) if (!notIn.has(other)) answered.add(other);
-      distinct = new Set([...distinct].filter((c) => notIn.has(c)));
-      if (distinct.size === 0) return { status: 'proven', distinct };
-    }
-
     const heads = await listRefHeads(params.fullName, params.token, request, budget);
     if (heads === null) return { status: 'unprovable', reason: 'too_many_refs' };
     const own = `refs/heads/${params.branch}`;
@@ -255,10 +239,23 @@ export async function provenDistinctCommits(
     ])];
     for (const base of bases) {
       if (base === tip) return { status: 'proven', distinct: new Set() };
-      const notIn = await beyond(base);
-      if (notIn === 'none') return { status: 'proven', distinct: new Set() };
-      if (!(notIn instanceof Set)) return { status: 'unprovable', reason: notIn.unprovable };
-      distinct = new Set([...distinct].filter((c) => notIn.has(c)));
+      // The commits the tip has that this head does not; every other candidate is this head's already.
+      const notInHead = new Set<string>();
+      for (let page = 1; ; page += 1) {
+        if (budget.calls <= 0) return { status: 'unprovable', reason: 'distinctness_budget_exhausted' };
+        budget.calls -= 1;
+        const body = objectOf(await request('GET',
+          `/repos/${params.fullName}/compare/${base}...${tip}?per_page=100&page=${page}`, params.token ?? ''));
+        if (body.status === 'identical' || body.status === 'behind') return { status: 'proven', distinct: new Set() };
+        const list = Array.isArray(body.commits) ? body.commits : null;
+        if (list === null) return { status: 'unprovable', reason: 'compare_unreadable' };
+        for (const raw of list) {
+          const sha = objectOf(raw).sha;
+          if (typeof sha === 'string') notInHead.add(sha.toLowerCase());
+        }
+        if (list.length < 100) break;
+      }
+      distinct = new Set([...distinct].filter((c) => notInHead.has(c)));
       if (distinct.size === 0) return { status: 'proven', distinct };
     }
     return { status: 'proven', distinct };
