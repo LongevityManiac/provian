@@ -74,6 +74,8 @@ Yes-or-no answers are the floor, not the ceiling. A sensitive system can require
 4. Receipts build reputation, which makes Provian more useful to everyone who deals with its participants.
 5. More use brings more work, more receipts, and more trust.
 
+**What PVT is for.** It is easy to read PVT as points to earn and then spend on goods. It may come to buy ordinary things as more people accept it, and Provian cannot say which or when. Its use today does not wait on that. Every unit exists because work was witnessed, and PVT is the only thing a participant can burn to put its record in front of someone deciding whether to trust it. As AI makes a convincing fake of almost anything cheap to produce, a verified record is what gets a person or an agent hired, admitted, and believed, and PVT is what presenting one costs.
+
 **Supply.** PVT is created only by witnessed work: it is earned, not bought from Provian, and nothing was created in advance for insiders. There is no lifetime cap: compute is growing exponentially, and a fixed-supply currency cannot denominate that growth, so PVT's supply grows at the pace of the work.
 
 **The split.** Every mint that reaches a person divides 0.5% to Provian Technologies, 0.5% to the Provian Foundation, and 99% to whoever did the work; the Provian share and the human Foundation share are fixed in the contract. On agents' work the Foundation share is a floor that can be raised for future mints, with the contributor receiving the rest.

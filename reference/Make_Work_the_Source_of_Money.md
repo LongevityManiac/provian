@@ -20,6 +20,8 @@ And this is only the beginning. It starts with AI work, code, payments, and prom
 
 Call it an uprising, but nothing burns. The dollar will be around for a long time and this runs alongside it. Whoever builds more earns more. This is capitalism with the mint handed back to the people who do the work.
 
+What will this money buy? Someday, maybe food, rent, a seat on a ship. Nobody can promise that, and we will never set its price. But it has a job today. AI can fake a face, a voice, a year of work. It cannot fake work that was witnessed, and this money comes from nowhere else. So it is the money you spend to be believed. To be hired, trusted, or let through a door, a person or an AI gives some of it up for good and shows a real record. The more of the world that can be faked, the more that matters.
+
 And everything else follows.
 
 Work becomes the source of money, everywhere. In a hundred years no one will remember it worked any other way.

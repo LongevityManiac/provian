@@ -16,7 +16,7 @@ Parity minting is the alternative: supply that grows as fast as verified output 
 
 At full scale this is a change in where money comes from. Wealth began as what people produced; money was a later invention for counting it, and its issuance has belonged to sovereigns and banks ever since. Parity minting moves the point of issue back to the output. Provian's purpose is to make work the source of money, and this paper is the monetary case for it.
 
-PVT, the currency of the Provian network, implements it end to end. Supply is uncapped. Every unit is minted from a witnessed act of work, once, at the value its evidence supports. New units go to the contributor, never to the holder. Participants use burns for specific functions: they destroy PVT to be trusted, to speak in public, and to commit to one another, so that the currency keeps circulating and the economy stays open to whoever arrives next.
+PVT, the currency of the Provian network, implements it end to end. Supply is uncapped. Every unit is minted from a witnessed act of work, once, at the value its evidence supports. New units go to the contributor, never to the holder. Participants use burns for specific functions: they destroy PVT to be trusted, to speak in public, and to commit to one another, so that the currency keeps circulating and the economy stays open to whoever arrives next. Those burns are also what the unit is for before it buys anything beyond the network (Part 6).
 
 The serious competitor is not a scarcity coin. It is the dollar and its on-chain wrappers. The dollar is elastic, stablecoins settle at machine speed, and PVT is built to live alongside both. But a stablecoin moves money without making any, and a central bank can only print for a whole economy at once, delivering the new money to whoever stands nearest the issuer. Neither lets a unit come into existence because work happened and hands it to whoever did the work. That is the job parity minting exists to do.
 
@@ -179,6 +179,14 @@ On Provian, burn is not a fee bolted onto a transfer. Each burn buys or proves s
 The largest standing burn belongs to recourse: members of the Recourse Pool burn a set amount every month, earning or not, as their part in recourse against theft (Part 12). That burn is separate from the member's contribution to the pool, and the two must not be confused: the burn destroys units, and the contribution is held to restore members who are robbed.
 
 The pattern is the point. Raw transfer of PVT is never gated and never burns. What burns is trust, voice, and commitment: the things a participant claims about itself and the promises it makes to others. No amount of burning buys a favorable history or erases an adverse one. The burn purchases the act, not the outcome. And the list grows: what is fixed is the rule, so every new way of claiming trust, taking a voice, or committing to another participant carries its burn.
+
+### What the burn gives the unit
+
+The same burn answers a question the supply rule cannot: what the unit is for. Ask what PVT will buy and the fair answer is that nobody knows. What any currency buys is decided by who accepts it, and for a young unit that set is small. If purchasing power were all PVT offered, its usefulness would wait on a market, and Provian neither makes one nor sets a price.
+
+The burn means it does not wait. A participant that wants to be trusted has to present its record, and presenting is paid in PVT and nothing else. Dollars come into a holder's hands for every reason there is. PVT comes into existence one way, through work a witness vouched for, and what is burned can never exceed what was minted, so the network cannot claim more trust than it has done witnessed work to pay for. Whoever acquires PVT in order to present, by earning it or from someone who did, has in either case drawn on work that was done. The demand for trust arrives as demand for the product of work.
+
+That use holds whatever PVT turns out to buy elsewhere. It is also the use the period calls for: the cheaper a convincing artifact becomes, the more often a counterparty asks for a record instead.
 
 ### Why Ethereum's burn bet fell short and this one does not
 
