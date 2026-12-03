@@ -17,7 +17,7 @@
   "consentScreen.linkConstitution": "ネットワーク憲法を読む",
   "commonsGovernance.constitutionTitle": "Provianネットワーク憲法",
   "recovery.cloudRecoveryDesc": "クラウドバックアップを設定済みなら、同じクラウドアカウントとバックアップ用パスワードで、新しいデバイスに復元できます。",
-  "cloudBackupConfirm.doneSubtitleIos": "暗号化されたウォレットのバックアップをiCloud Keychainに保存しました。Keychain同期が有効なら、同じAppleアカウントとバックアップ用パスワードで別のデバイスに復元できます。",
+  "cloudBackupConfirm.doneSubtitleIos": "暗号化されたウォレットのバックアップをiCloud Keychainに保存しました。Keychain同期が有効なら、同じAppleアカウントとバックアップ用パスワードで別のデバイスに復元できます。バックアップのパスワードは大切に保管してください。忘れると、Provian を含め誰もバックアップを開けません。",
   "visionScreen.closingText": "証明が価値を生み、価値がさらなる証明を生む。",
   "visionScreen.closingCta": "ウォレットを作成しましょう。すでにしていることを接続しましょう。約束を守りましょう。誰かの信頼に値する存在になりましょう。",
   "visionScreen.footerNote": "あなたが所有する証明のためのオープンスタンダード。あなたの仕事がPVTを鋳造します。",

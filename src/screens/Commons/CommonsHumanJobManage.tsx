@@ -168,7 +168,8 @@ export default function CommonsHumanJobManage({ navigation, route }: Props) {
       if ((isPoster || isHired) && fresh.deliverable) {
         const d = await CommonsService.getHumanJobDeliverable(jobId).catch(() => null);
         if (d?.deliverable) {
-          setJob({ ...fresh, deliverable: d.deliverable });
+          // The delivery shown is the one this deliverable belongs to: a confirmation names that one.
+          setJob({ ...fresh, deliverable: d.deliverable, ...(typeof d.completion_pe_id === 'string' ? { completion_pe_id: d.completion_pe_id } : {}) });
           // the poster SEES the deliverer's signed deliverable; it is captured
           // (hash-checked) for this phone's next PE. The deliverer's own view captures nothing.
           if (isPoster && fresh.accepted_applicant_wallet_id) {
@@ -426,6 +427,9 @@ export default function CommonsHumanJobManage({ navigation, route }: Props) {
   // ── Poster: release payment — releaseEscrow on-chain from the payer's key, then /complete ──
   const handleComplete = () => {
     if (!jobId || !job) return;
+    // The delivery on screen: the confirmation and the release apply to this one only.
+    const reviewedDeliveryPeId = job.completion_pe_id;
+    if (!reviewedDeliveryPeId) return;
     Alert.alert(
       t('commonsJobs.releaseTitle'),
       t('commonsJobs.releaseReview', { amount: formatHumanJobCompensation(job), to: escrow ? shortAddress(escrow.recipient_address) : '' }),
@@ -438,14 +442,18 @@ export default function CommonsHumanJobManage({ navigation, route }: Props) {
             actionInFlight.current = true;
             setBusy(true);
             try {
-              const out = await releaseJobPayment(jobId, t('commonsJobs.biometricRelease'));
+              const out = await releaseJobPayment(jobId, reviewedDeliveryPeId, t('commonsJobs.biometricRelease'));
               Alert.alert(
                 t('commonsHumanJobManage.doneTitle'),
                 out.pending ? t('commonsJobs.releasePendingMessage') : t('commonsJobs.releaseDoneMessage'),
               );
               await load();
             } catch (err) {
-              showError(err, 'commonsHumanJobManage.actionFailed');
+              if (CommonsService.isDeliveryChangedError(err)) {
+                Alert.alert(t('commonsJobs.releaseTitle'), t('commonsJobs.deliveryChangedMessage'));
+              } else {
+                showError(err, 'commonsHumanJobManage.actionFailed');
+              }
               await load();
             } finally {
               actionInFlight.current = false;

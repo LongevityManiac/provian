@@ -59,7 +59,7 @@ import { stashProtectedNav, consumeProtectedNav } from './pendingProtectedNav';
 import { openBehindLock, type LockAwareNavigation } from './openBehindLock';
 import { startPhoneMeter } from '../core/meter/phoneMeterRuntime';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { deepLinkValidator, matchesPath, isPromiseImportLink } from '../core/navigation/deepLinkValidator';
+import { deepLinkValidator, matchesPath, isPromiseImportLink, isWebAppLink } from '../core/navigation/deepLinkValidator';
 import PromiseService from '../core/promises/PromiseService';
 
 import ExitStrategyInfoScreen from '../screens/Settings/Export/ExitStrategyInfoScreen';
@@ -251,6 +251,13 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
                 // and the ciphertext in `?d=...`, neither of which may be logged.
                 console.warn('[AppNavigator] Rejected invalid deep link:', url.split('#')[0].split('?')[0]);
                 return;
+            }
+
+            // Web app: a promise or invitation opened from app.provian.ai's own URL. Its fragment
+            // carries the promise key or the invite, so take it out of the address bar and the
+            // browser history at once; a reload then starts at the wallet as usual.
+            if (Platform.OS === 'web' && isWebAppLink(parsed) && typeof window !== 'undefined') {
+                window.history.replaceState(null, '', '/');
             }
 
             // C3: E2E-encrypted remote promise import. The decryption key rides

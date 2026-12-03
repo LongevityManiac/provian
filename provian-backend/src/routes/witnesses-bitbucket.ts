@@ -56,6 +56,7 @@ import {
   readAccessView,
   recordRepoVisibility,
   setInstallReadToken,
+  type ProveIdentityFn,
   type RepoProbeFn,
 } from '../core/witnesses/forge-read-access';
 import { createDeviceAuthMiddleware } from './middleware/device-auth';
@@ -101,6 +102,8 @@ export interface WitnessesBitbucketRouterOptions {
   now?: () => number;
   /** Test seam: how the relay reads the repository through the provider's API (default: forge-commit-confirmation.ts). */
   probeRepo?: RepoProbeFn;
+  /** Test seam: how a read token's owner is read from the forge (default: forge-identity.ts). */
+  proveIdentity?: ProveIdentityFn;
 }
 
 /**
@@ -397,6 +400,7 @@ export function createWitnessesBitbucketRouter(deps: AgentBankDeps, options: Wit
         token: (req.body as Record<string, unknown> | undefined)?.token,
         nowMs: now(),
         ...(options.probeRepo ? { probe: options.probeRepo } : {}),
+        ...(options.proveIdentity ? { proveIdentity: options.proveIdentity } : {}),
       });
       return res.status(result.status).json(result.body);
     }),

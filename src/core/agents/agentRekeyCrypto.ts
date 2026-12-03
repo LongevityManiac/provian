@@ -7,7 +7,7 @@
  * Depends only on @noble + ethers — no RN, no storage, no network.
  */
 
-import { installLineSh } from './installLines';
+import { installLinePs, installLineSh } from './installLines';
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils';
 import { ethers } from 'ethers';
@@ -49,9 +49,11 @@ export function recoveryRekeyMessage(walletId: string, newAddress: string, times
 }
 
 export interface AgentRekeyInstructions {
-  /** The command to run on the agent machine — carries NO key/credentials, safe to
-   *  copy and safe in the shell history. */
+  /** The command to run on a macOS / Linux agent machine (sh) — carries NO key/credentials,
+   *  safe to copy and safe in the shell history. */
   command: string;
+  /** The same restore for a Windows agent machine (PowerShell, install.ps1) — also keyless. */
+  windowsCommand: string;
   /** The JSON payload (new key + rotated credentials), shown SEPARATELY and masked;
    *  pasted into the command's hidden prompt, never riding the command itself. */
   payload: string;
@@ -83,9 +85,9 @@ export function buildAgentRekeyCommand(params: {
   });
   // The website's static installer in restore mode: no file in a shared directory, and
   // the bundle runs only after its signed release manifest checks out (see agentRecovery).
-  const command = [
-    '# Run on the agent machine. It will ask you to paste the recovery payload.',
-    installLineSh([['PROVIAN_RESTORE_WALLET_ID', params.walletId]], relay),
-  ].join('\n');
-  return { command, payload };
+  const header = '# Run on the agent machine. It will ask you to paste the recovery payload.';
+  const env: [string, string][] = [['PROVIAN_RESTORE_WALLET_ID', params.walletId]];
+  const command = [header, installLineSh(env, relay)].join('\n');
+  const windowsCommand = [header, installLinePs(env, relay)].join('\n');
+  return { command, windowsCommand, payload };
 }

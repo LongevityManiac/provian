@@ -52,6 +52,9 @@ const topic = (a: string): string => `0x${a.toLowerCase().replace(/^0x/, '').pad
 function receiptAt(block: number, token: string) {
   return {
     hash: TX,
+    // The burner's own burn(amount) call on the token.
+    from: BURNER,
+    to: token,
     status: 1,
     blockNumber: block,
     blockHash: `0x${'b'.repeat(64)}`,

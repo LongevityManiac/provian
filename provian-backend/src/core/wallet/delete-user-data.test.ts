@@ -139,6 +139,9 @@ function policyClasses(user: string): Array<[string, Expect, string]> {
     [`user_preferences/${user}`, 'gone', '§11.2 settings'],
     [`devices/${user}_mac`, 'revoked', '§4.2 registered computer (owner_user_id)'],
     [`service_installs/github_${user}`, 'revoked', '§4.13 code-witness install'],
+    [`github_wallet_links_v1/9${user}_${hw}`, 'gone', '§4.13 proven GitHub account'],
+    [`forge_identity_links_v1/gitlab_${user}`, 'gone', '§4.13 proven GitLab account (email hashes)'],
+    [`github_identity_sessions_v1/state_${user}`, 'gone', '§4.13 GitHub sign-in in progress'],
     [`setup_tokens/${user}_token`, 'gone', '§4.1 device invitation'],
     [`human_proven_addresses/0x${user === 'u1' ? 'a1' : 'b2'}${'0'.repeat(38)}`, 'gone', '§4.15 proven wallet'],
     [`solana_proven_addresses/Sol${user}`, 'gone', '§4.15 proven Solana wallet'],
@@ -169,6 +172,8 @@ function policyClasses(user: string): Array<[string, Expect, string]> {
     [`commons_human_jobs/${user}_job`, 'kept', '§9 job records are kept'],
     [`commons_forum_posts/${user}_post`, 'kept', '§4.7 public forum post'],
     [`archive_accounts_v1/${user}`, 'kept', '§9 paid PE Archive index'],
+    // One entry per commit (which witness holds it), not a personal record: kept.
+    [`forge_commit_witnesses_v1/c_${user}`, 'kept', '§9 a commit earns once'],
   ];
 }
 
@@ -189,6 +194,10 @@ function seedUser(fake: FakeFirestore, user: string): void {
   set(`user_preferences/${user}`, { notifications: { announcements: false } });
   set(`devices/${user}_mac`, { device_id: `${user}_mac`, owner_type: 'human', owner_user_id: user, owner_wallet_id: hw, status: 'active' });
   set(`service_installs/github_${user}`, { user_id: user, provider: 'github', installation_id: user, installed_at: T0, revoked_at: null });
+  set(`github_wallet_links_v1/9${user}_${hw}`, { github_id: `9${user}`, github_login: user, wallet_id: hw, verified_email_hashes: ['h'], revoked_at: null });
+  set(`forge_identity_links_v1/gitlab_${user}`, { provider: 'gitlab', account_id: `5${user}`, username: user, wallet_id: hw, verified_email_hashes: ['h'], revoked_at: null });
+  set(`github_identity_sessions_v1/state_${user}`, { wallet_id: hw, status: 'completed', github_login: user });
+  set(`forge_commit_witnesses_v1/c_${user}`, { holder_key: 'github:d:x', actor_id: user });
   set(`setup_tokens/${user}_token`, { user_id: user, type: 'device_registration', used: false, expires_at: T0 });
   set(`human_proven_addresses/0x${user === 'u1' ? 'a1' : 'b2'}${'0'.repeat(38)}`, { user_id: user, wallet_id: hw });
   set(`solana_proven_addresses/Sol${user}`, { user_id: user, owner_type: 'human', wallet_id: hw });

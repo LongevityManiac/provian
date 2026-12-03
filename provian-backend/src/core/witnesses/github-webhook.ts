@@ -45,7 +45,7 @@ import type { GitHubAppConfig } from './github-app-config';
 import { GitHubPrApi, isPrGateRepository, objectOf, PR_GATE_REPOSITORIES } from './github-pr-api';
 import { revokeGitHubIdentity } from './github-identity-link';
 import { approvePrMerge, mergeApprovedPr, syncPrGate } from './github-pr-gate';
-import { findPEsByCommitSha, findCommitOriginsBySha } from './pe-lookup';
+import { commitWitnessedForAnotherActor, findPEsByCommitSha, findCommitOriginsBySha } from './pe-lookup';
 import {
   attributionMetadata,
   createOwnerCaptureMapping,
@@ -53,7 +53,10 @@ import {
   extractGitHubSenderKeyCandidates,
   normalizeAuthorKey,
   resolveAgentAuthorAttribution,
+  resolveOwnerIdentityAttribution,
+  type AuthorKeyCandidate,
 } from '../agent-attribution/author-mappings';
+import { claimForgeCommit, deliveryHolderKey } from './forge-commit-ledger';
 
 // -----------------------------------------------------------------------------
 // Constants
@@ -104,8 +107,9 @@ export interface GitHubWebhookInput {
   /** Internal durable worker context, never read from an HTTP payload. */
   durable?: {
     receivedAt: number;
-    preparedPE?: GeneratePEParams;
-    preparePE: (params: GeneratePEParams) => Promise<GeneratePEParams>;
+    /** The frozen PE input already prepared for this witness (`event`, or a commit sha), if any. */
+    prepared: (key: string) => GeneratePEParams | undefined;
+    preparePE: (params: GeneratePEParams, key: string) => Promise<GeneratePEParams>;
   };
 }
 
@@ -287,68 +291,101 @@ export function synthesizeGenericGitHubEvent(
   };
 }
 
-function synthesizePush(payload: Record<string, unknown>): SynthesizedEvent | null {
+/** GitHub lists at most this many commits in one push delivery. */
+export const GITHUB_PUSH_COMMIT_LIST_MAX = 2048;
+
+/** One commit a push delivery lists, synthesized as its own witness. */
+export interface GitHubPushCommitEvent extends SynthesizedEvent {
+  readonly commitSha: string;
+  /**
+   * GitHub's own statement that this push is the first time the commit reached
+   * this repository (`commits[].distinct`). Only such a commit is work the push
+   * introduced; a commit already in the repository (a branch moved onto it, a
+   * fast-forward, a second person pushing it) earns nothing new. Absent = false.
+   */
+  readonly distinct: boolean;
+  /** The commit object exactly as the signed delivery lists it (author identity is read from it). */
+  readonly commit: Record<string, unknown>;
+}
+
+export interface GitHubPushCommits {
+  readonly events: readonly GitHubPushCommitEvent[];
+  /** The delivery lists GitHub's maximum, so the push may carry more commits than it lists. */
+  readonly truncated: boolean;
+}
+
+/**
+ * Every commit a GitHub push delivery lists, each as its own witness, oldest first
+ * (GitHub's order). The signed delivery is GitHub's own record: `distinct` says
+ * whether the commit is new to the repository, and each commit carries its own
+ * author. Null when the delivery lacks the push structure (no ref, repository or
+ * commit list); a push that lists no commit (a ref created at, or moved onto,
+ * existing work) yields no events.
+ */
+export function synthesizeGitHubPushCommits(payload: Record<string, unknown>): GitHubPushCommits | null {
   const after = typeof payload.after === 'string' ? payload.after : null;
   const ref = typeof payload.ref === 'string' ? payload.ref : null;
   const repository = payload.repository as Record<string, unknown> | undefined;
   const fullName = repository && typeof repository.full_name === 'string' ? repository.full_name : null;
-  const headCommit = payload.head_commit as Record<string, unknown> | undefined;
   const commits = Array.isArray(payload.commits) ? payload.commits : null;
-
-  if (!after || !ref || !fullName || !headCommit || !commits) return null;
-
-  // Aggregate file/line counts across the commits in the push. GitHub
-  // includes per-commit added/removed/modified arrays.
-  let addedFiles = 0;
-  let removedFiles = 0;
-  let modifiedFiles = 0;
-  for (const c of commits) {
-    const cm = c as Record<string, unknown>;
-    if (Array.isArray(cm.added)) addedFiles += cm.added.length;
-    if (Array.isArray(cm.removed)) removedFiles += cm.removed.length;
-    if (Array.isArray(cm.modified)) modifiedFiles += cm.modified.length;
-  }
-  const totalFilesChanged = addedFiles + removedFiles + modifiedFiles;
-  if (totalFilesChanged === 0 && commits.length === 0) return null;
+  if (!after || !ref || !fullName || !commits) return null;
 
   const branch = ref.replace(/^refs\/heads\//, '');
-  const shortSha = after.slice(0, 7);
-  const description =
-    `push ${shortSha} to ${fullName}/${branch}: ${commits.length} commit(s) across ${totalFilesChanged} files`;
-
-  // Prompt 2 — origins this push consumed: the repo, the PARENT (`before`)
-  // commit (dropped until now, even though the payload always carries it), and
-  // the head commit's URL domain. All PUBLIC, resolvable facts; the HMAC-verified
-  // webhook is the voucher → forge_webhook witness.
   const before = typeof payload.before === 'string' ? payload.before : null;
-  const headUrl = typeof headCommit.url === 'string' ? headCommit.url : null;
   const forgeWitness = forgeWebhookWitness('github_app');
-  const relay_derived_origins = [resolvableOrigin(`repo:${fullName}`, forgeWitness)];
-  // `before` is all-zeros for a brand-new branch (no parent) — exclude that.
-  if (before && /^[0-9a-f]{7,64}$/i.test(before) && !/^0+$/.test(before)) {
-    relay_derived_origins.push(resolvableOrigin(`commit:${before.toLowerCase()}`, forgeWitness));
+  const events: GitHubPushCommitEvent[] = [];
+  const seen = new Set<string>();
+  for (const raw of commits) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    const commit = raw as Record<string, unknown>;
+    const id = typeof commit.id === 'string' ? commit.id.toLowerCase() : null;
+    if (!id || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(id) || seen.has(id)) continue;
+    seen.add(id);
+    const added = Array.isArray(commit.added) ? commit.added.length : 0;
+    const removed = Array.isArray(commit.removed) ? commit.removed.length : 0;
+    const modified = Array.isArray(commit.modified) ? commit.modified.length : 0;
+    const files = added + removed + modified;
+    const description = `push ${id.slice(0, 7)} to ${fullName}/${branch}: commit ${events.length + 1} of ${commits.length} across ${files} files`;
+    // Prompt 2 — origins this commit consumed: the repository, and for the first
+    // commit the push lists, the push's PARENT (`before`) commit. All public,
+    // resolvable facts; the signed webhook is the voucher → forge_webhook witness.
+    const relay_derived_origins = [resolvableOrigin(`repo:${fullName}`, forgeWitness)];
+    if (events.length === 0 && before && /^[0-9a-f]{7,64}$/i.test(before) && !/^0+$/.test(before)) {
+      relay_derived_origins.push(resolvableOrigin(`commit:${before.toLowerCase()}`, forgeWitness));
+    }
+    const input_origins = [...relay_derived_origins];
+    if (typeof commit.url === 'string') input_origins.push(...urlOrigins(commit.url, forgeWitness));
+    events.push({
+      actionType: 'service:github_commit',
+      description,
+      commitSha: id,
+      distinct: commit.distinct === true,
+      commit,
+      input_origins,
+      relay_derived_origins,
+      metadata: {
+        commit_sha: id,
+        repo: fullName,
+        branch,
+        push_head_sha: after.toLowerCase(),
+        commits_in_push: commits.length,
+        files_added: added,
+        files_removed: removed,
+        files_modified: modified,
+        files_changed: files,
+        synthesized_description: description,
+      },
+    });
   }
-  const input_origins = [...relay_derived_origins];
-  if (headUrl) input_origins.push(...urlOrigins(headUrl, forgeWitness));
+  return { events, truncated: commits.length >= GITHUB_PUSH_COMMIT_LIST_MAX };
+}
 
-  return {
-    actionType: 'service:github_commit',
-    description,
-    commitSha: after,
-    input_origins,
-    relay_derived_origins,
-    metadata: {
-      commit_sha: after,
-      repo: fullName,
-      branch,
-      commits_in_push: commits.length,
-      files_added: addedFiles,
-      files_removed: removedFiles,
-      files_modified: modifiedFiles,
-      files_changed: totalFilesChanged,
-      synthesized_description: description,
-    },
-  };
+/** The pushed head commit's own witness (the commit the push ended at), or null. */
+function synthesizePush(payload: Record<string, unknown>): SynthesizedEvent | null {
+  const push = synthesizeGitHubPushCommits(payload);
+  const after = typeof payload.after === 'string' ? payload.after.toLowerCase() : null;
+  if (!push || !after || !payload.head_commit) return null;
+  return push.events.find((event) => event.commitSha === after) ?? null;
 }
 
 function synthesizePullRequestMerged(payload: Record<string, unknown>): SynthesizedEvent | null {
@@ -593,9 +630,10 @@ export async function handleGitHubWebhook(
   // payload doesn't carry enough structure to produce a real
   // description, we acknowledge 200 (GitHub stops retrying) but emit
   // NO PE - placeholders would hit the relay blocklist or be down-
-  // weighted to nothing.
-  const synthesized = synthesizeFromGitHubPayload(input.eventType, payload);
-  if (!synthesized) {
+  // weighted to nothing. A push is one witness PER COMMIT it lists.
+  const push = input.eventType === 'push' ? synthesizeGitHubPushCommits(payload) : null;
+  const single = input.eventType === 'push' ? null : synthesizeFromGitHubPayload(input.eventType, payload);
+  if (input.eventType === 'push' ? push === null : single === null) {
     const expected = isExpectedNonEarningGitHubEvent(input.eventType, payload);
     bumpOpsCounter(expected ? 'gitwitness.ignored_non_earning_event' : 'gitwitness.dropped_invalid_earning_event');
     // Structured log without payload echo
@@ -608,13 +646,107 @@ export async function handleGitHubWebhook(
     return { status: 200, body: { dropped: true, reason: 'unsynthesizable_or_unsupported_event' } };
   }
 
-  // Resolve the exact commit's author, or the signed human sender for a shared
-  // hosted author. The repository owner only supplies the mapping scope.
+  const context: GitHubDeliveryContext = {
+    deps, input, payload, install, installationId, repoOwner, ownerCaptureTried: false,
+  };
+
+  if (push !== null) {
+    if (push.truncated) {
+      // GitHub lists at most 2048 commits per delivery. The ones listed are each
+      // witnessed below; one the delivery does not list is never named, so it
+      // records nothing here (a local observer still witnesses it).
+      bumpOpsCounter('gitwitness.push_commit_list_truncated');
+      console.warn('[GitHubWebhook] push_commit_list_truncated', {
+        delivery_id: input.deliveryId, installation_id: installationId, listed: push.events.length,
+      });
+    }
+    const recorded: Array<{ commit_sha: string; pe_id: string; pe_hash: string | undefined }> = [];
+    let notIntroduced = 0;
+    let alreadyWitnessed = 0;
+    for (const event of push.events) {
+      // A commit the push did not introduce (GitHub: not distinct) records nothing; its
+      // author is still resolved so the corroboration below names the right owner.
+      if (!event.distinct) bumpOpsCounter('gitwitness.commit_not_introduced_by_push');
+      const candidates = extractGitHubAuthorKeyCandidates({
+        after: event.commitSha, head_commit: event.commit, sender: payload.sender,
+      });
+      const outcome = await recordGitHubWitness(context, event, candidates, event.commitSha,
+        isUnmappedGitHubBot('push', { head_commit: event.commit }), event.distinct);
+      if (outcome.kind === 'recorded') recorded.push({ commit_sha: event.commitSha, pe_id: outcome.peId, pe_hash: outcome.peHash });
+      if (outcome.kind === 'not_introduced') notIntroduced += 1;
+      if (outcome.kind === 'already_witnessed') alreadyWitnessed += 1;
+      // Corroboration of the same owner's other PEs fires for every commit the
+      // push lists, minted here or not: it is a mint-free signal, never suppressed.
+      await corroborateGitHubCommit(context, event.commitSha,
+        outcome.kind === 'recorded' ? outcome.peId : undefined, outcome.ownerId);
+    }
+    if (recorded.length === 0) {
+      const reason = push.events.length === 0 || notIntroduced === push.events.length
+        ? 'no_commit_introduced_by_push'
+        : alreadyWitnessed > 0 && alreadyWitnessed + notIntroduced === push.events.length
+          ? 'commit_already_witnessed'
+          : 'unmapped_author';
+      return { status: 200, body: { dropped: true, reason } };
+    }
+    return {
+      status: 200,
+      body: { pe_id: recorded[recorded.length - 1].pe_id, pe_hash: recorded[recorded.length - 1].pe_hash, commits: recorded },
+    };
+  }
+
+  // A merged PR or a generic forge event: one witness. A merge is a commit, so it
+  // shares the one-witness-per-commit ledger with the push that landed it.
+  const synthesized = single as SynthesizedEvent;
   const candidates = synthesized.commitSha === null
     ? extractGitHubSenderKeyCandidates(payload)
-    : extractGitHubAuthorKeyCandidates(input.eventType === 'push'
-      ? { after: payload.after, head_commit: payload.head_commit, sender: payload.sender }
-      : { pull_request: payload.pull_request });
+    : extractGitHubAuthorKeyCandidates({ pull_request: payload.pull_request });
+  const key = synthesized.commitSha === null ? 'event' : synthesized.commitSha.toLowerCase();
+  const outcome = await recordGitHubWitness(context, synthesized, candidates, key,
+    isUnmappedGitHubBot(input.eventType, payload), true);
+  if (synthesized.commitSha) {
+    await corroborateGitHubCommit(context, synthesized.commitSha,
+      outcome.kind === 'recorded' ? outcome.peId : undefined, outcome.ownerId);
+  }
+  if (outcome.kind === 'recorded') return { status: 200, body: { pe_id: outcome.peId, pe_hash: outcome.peHash } };
+  if (outcome.kind === 'already_witnessed') return { status: 200, body: { dropped: true, reason: 'commit_already_witnessed' } };
+  return { status: 200, body: { dropped: true, reason: 'unmapped_author' } };
+}
+
+interface GitHubDeliveryContext {
+  readonly deps: AgentBankDeps;
+  readonly input: GitHubWebhookInput;
+  readonly payload: Record<string, unknown>;
+  readonly install: { readonly user_id: string };
+  readonly installationId: string;
+  readonly repoOwner: { id: string; login: string | null; type: string | null } | null;
+  ownerCaptureTried: boolean;
+}
+
+type CommitWitnessOutcome =
+  | { readonly kind: 'recorded'; readonly peId: string; readonly peHash: string | undefined; readonly ownerId: string }
+  | { readonly kind: 'already_witnessed'; readonly ownerId: string }
+  | { readonly kind: 'unmapped'; readonly ownerId: string }
+  | { readonly kind: 'not_introduced'; readonly ownerId: string };
+
+/**
+ * Attribute one witness (a pushed commit, a merge, or a generic event) and record
+ * it. A commit records only when no other witness, from any forge, repository or
+ * person, holds it (forge-commit-ledger.ts): every commit mints once.
+ */
+async function recordGitHubWitness(
+  context: GitHubDeliveryContext,
+  synthesized: SynthesizedEvent,
+  candidates: AuthorKeyCandidate[],
+  durableKey: string,
+  bot: boolean,
+  /** Whether the delivery introduced this witness (a push's commit GitHub calls distinct). */
+  introduced: boolean,
+): Promise<CommitWitnessOutcome> {
+  const { deps, input, install, installationId, repoOwner } = context;
+  const preparedPE = input.durable?.prepared(durableKey);
+
+  // Resolve the exact commit's author, or the signed human sender for a shared
+  // hosted author. The repository owner only supplies the mapping scope.
   let attribution = repoOwner
     ? await resolveAgentAuthorAttribution(deps.db, {
       provider: PROVIDER,
@@ -635,14 +767,14 @@ export async function handleGitHubWebhook(
   // The REBIND leg: when resolution returns a 'repo_owner_capture' mapping
   // pointing at a wallet that is NOT the current install owner, the install
   // was re-pointed since capture — owner-capture mappings follow the CURRENT
-  // owner (conductor decision 4), so re-run capture (which rebinds inside
-  // createOwnerCaptureMapping) and re-resolve. Explicit
-  // 'agent_wallet_signature' mappings are never rebound.
+  // owner, so re-run capture (which rebinds inside createOwnerCaptureMapping)
+  // and re-resolve. Explicit 'agent_wallet_signature' mappings are never rebound.
   const staleOwnerCapture = attribution !== null
     && attribution.verifiedBy === 'repo_owner_capture'
     && attribution.agentWalletId !== install.user_id;
   if (repoOwner && (!attribution || staleOwnerCapture)) {
-    const captured = await maybeCaptureRepoOwner(deps, install.user_id, repoOwner);
+    const captured = context.ownerCaptureTried || await maybeCaptureRepoOwner(deps, install.user_id, repoOwner);
+    context.ownerCaptureTried = true;
     if (captured) {
       attribution = await resolveAgentAuthorAttribution(deps.db, {
         provider: PROVIDER,
@@ -652,85 +784,22 @@ export async function handleGitHubWebhook(
       });
     }
   }
+  // (8b) The install owner's own proven GitHub account (the GitHub sign-in link):
+  // their own commit in a repository they connected, an organization's included,
+  // credits them. Only the owner's own proven keys match.
+  if (repoOwner && !attribution) {
+    attribution = await resolveOwnerIdentityAttribution(deps.db, {
+      provider: PROVIDER, forgeAccountId: repoOwner.id, ownerWalletId: install.user_id, candidates,
+    });
+  }
+  const ownerId = preparedPE?.agentId ?? attribution?.agentId ?? install.user_id;
+  if (!introduced) return { kind: 'not_introduced', ownerId };
 
-  // (9) Record to the AUTHOR's wallet — only when attribution resolved. attestation
-  // tier is software by construction (no device key on this path). service:* is
-  // external_proof_priced; : this software-tier
-  // witness EARNS the family's software discount — 3.0x weight x 0.8x software = 2.4x,
-  // eligible — priced down by novelty decay, and chain-verified corroboration lifts it
-  // to the family's flat 1.0x (the full 3.0x). A bare relay submission carrying no
-  // server-verified binding still floors at pending_evidence via the evidence gate.
-  // Step (10)'s cross-witness corroboration below remains a provenance record on the
-  // target PE.
-  let peId: string | undefined;
-  let peHash: string | undefined;
-  const preparedPE = input.durable?.preparedPE;
-  if (attribution || preparedPE) {
-    // Prompt 2 — ORDER-INDEPENDENCE (device-first): if a device `coding_session`
-    // for this commit already recorded (the common order — the local hook fires
-    // on commit, the webhook arrives seconds later), union its rich origins
-    // (parent, deps, files) into THIS forge PE's canonical origins so the
-    // mint-winner carries the union. The forge-first order is unioned at
-    // corroboration time (commit-takeover.ts). Best-effort; never blocks the seal.
-    let unionedOrigins = synthesized.input_origins;
-    if (synthesized.commitSha) {
-      try {
-        const prior = await findCommitOriginsBySha(deps.db, synthesized.commitSha);
-        if (prior.length > 0) unionedOrigins = mergeInputOrigins(synthesized.input_origins, prior);
-      } catch (err) {
-        console.warn('[github-webhook] prior-commit origin union failed (non-blocking):', err);
-      }
-    }
-    const candidate: GeneratePEParams = preparedPE ?? {
-      walletId: attribution!.agentWalletId,
-      agentId: attribution!.agentId,
-      actorAddress: attribution!.agentAddress,
-      actionType: synthesized.actionType,
-      // Prompt 2: the resolvable origins the webhook witnessed (repo, parent
-      // commit, URL) UNIONED with any prior same-commit device origins; generatePE
-      // normalizes + hashes them on the canonical doc.
-      input_origins: unionedOrigins,
-      // Fact-base fixes item 4 (2026-09-23): the HMAC-verified webhook witnesses EXACTLY the origins
-      // the relay derived from it (repo, parent commit) — never the unioned device origins or the
-      // forge's own URL host.
-      ...(synthesized.relay_derived_origins && synthesized.relay_derived_origins.length > 0
-        ? { relayObservation: { witness: relayObservationWitness(RELAY_WITNESS_FORGE_WEBHOOK, 'github_app'), derivedOrigins: synthesized.relay_derived_origins } }
-        : {}),
-      // Audit 2026-08-05 (finding 11): route the verified webhook witness through the durable
-      // ordinary intake (crash-recoverable seal), and stamp verified — the HMAC-authenticated
-      // webhook IS a trusted server verification that the commit happened. Both remain
-      // SEPARATE necessary conditions (pe-utils, /). (3b) made the service:*
-      // rows lineage-optional; prices the software-tier verified emit
-      // at the family's 0.8x software discount (eligible, 2.4x after the 3.0x weight), with
-      // chain-verified corroboration lifting to the flat 1.0x. This receiver stays gated on
-      // loadGitHubAppConfig().enabled (GITHUB_APP_WEBHOOK_SECRET).
-      durableViaOrdinaryIntake: true,
-      // : the HMAC-verified webhook is the forge witness (explicit — a generic
-      // event carries no commit for the identifier-type derivation to read). A non-commit event's
-      // mint-once anchor is its own GitHub identity (canonicalEventId), never the delivery id.
-      witnessClass: 'forge_witnessed',
-      ...(synthesized.canonicalEventId ? { observedCanonicalEventId: synthesized.canonicalEventId } : {}),
-      metadata: {
-        ...synthesized.metadata,
-        verified: true,
-        delivery_id: input.deliveryId,
-        installation_id: installationId,
-        witness: 'github_webhook',
-        attribution: attributionMetadata(PROVIDER, install.user_id, attribution!),
-      },
-    };
-    const params = input.durable ? await input.durable.preparePE(candidate) : candidate;
-    const generated = await generatePE(deps, params);
-    peId = generated.peId;
-    peHash = generated.peHash;
-  } else {
+  if (!attribution && !preparedPE) {
     // No attributable author — hold, do not mint. Ack 200 so GitHub stops retrying;
     // the delivery was already deduped (step 6), so this drop is forward-only per
     // delivery (a mapping added later does not retro-mint an old redelivery). No
     // payload echo in the log (matches the unsynthesizable drop).
-    // Ops observability (Part D): this is the exact 08-16 breakage class — a commit that
-    // should mint silently dropped for want of an author mapping. Count it (structure-only).
-    const bot = isUnmappedGitHubBot(input.eventType, payload);
     bumpOpsCounter(bot ? 'gitwitness.unmapped_bot_actor' : 'gitwitness.dropped_unmapped_author');
     console[bot ? 'info' : 'warn']('[GitHubWebhook] attribution_outcome', {
       outcome: bot ? 'unmapped_bot_actor' : 'unmapped_author',
@@ -738,66 +807,120 @@ export async function handleGitHubWebhook(
       delivery_id: input.deliveryId,
       installation_id: installationId,
     });
+    return { kind: 'unmapped', ownerId };
   }
 
-  // (10) Bidirectional cross-witness corroboration via the LIVE CorroborationManager
-  // path (GATE 0 decision: one corroboration mechanism, not two). This fires WHETHER
-  // OR NOT we minted, because it only emits mint-free signals against prior PEs for
-  // the same commit hash — so an unmapped author's commit still corroborates that
-  // author's own device-witness (daemon) PE. corroboratingParty is `'github_app'`
-  // (a system actor), distinct from any user wallet id, so the self-corroboration
-  // guard doesn't reject the cross-witness case.
+  // One witness per commit: the first delivery to record it holds it; a later
+  // push of the same commit (another branch, another person, another fork) and
+  // a merge event naming a commit a push already recorded earn nothing new.
   if (synthesized.commitSha) {
-    // findPEsByCommitSha reads provenance_envelopes (the only collection with
-    // both metadata.commit_sha AND the canonical hash) and returns the hash +
-    // chain owner, so no second read is needed. CorroborationManager validates
-    // the target against pe_history.peHash (== this hash) and writes the status
-    // back there.
-    // F25 (S2 2026-09-10): scope the corroboration to the owner THIS delivery
-    // attributes the commit to. The forge witness names an owner — the verified
-    // commit-author's agent when mapped, else the install owner whose repo the
-    // commit landed in — and the device witness is the target PE's chain owner;
-    // both must name the SAME owner before a status is written. Without this,
-    // any GitHub App installer could lift ANY wallet's PE that merely names a
-    // commit SHA to the corroborated tier by pushing that commit to their own
-    // repo (a cross-wallet grant). Unmatched owner ⇒ skip (Unknown = Block).
-    //
-    // Compare in the AGENT-ID namespace: findPEsByCommitSha returns match.userId
-    // as the target PE's stored `user_id`, which generatePE sets to the agent_id
-    // (buildStoredDoc: user_id = agentId), and agent device-witness PEs likewise
-    // store user_id = the chain owner = agent_id. So the attributed owner is
-    // attribution.agentId (the agent_id), NOT agentWalletId (the wallets doc id, a
-    // different namespace) — comparing agentWalletId would mismatch EVERY mapped
-    // agent's own PE and over-suppress its legitimate corroboration (Sec. Invariant
-    // #8). The unmapped fallback is install.user_id, unchanged.
-    const attributedOwner = preparedPE?.agentId ?? attribution?.agentId ?? install.user_id;
-    const matches = await findPEsByCommitSha(deps.db, synthesized.commitSha, PROVIDER);
-    for (const match of matches) {
-      if (peId && match.envelopeId === peId) continue; // skip the PE we just created
-      if (!match.hash) continue; // can't emit a corroboration without a target hash
-      if (match.userId !== attributedOwner) continue; // F25: same-owner (agent-id namespace)
-      await emitBackendCorroboration(deps, {
-        targetPeId: match.envelopeId,
-        targetPeHash: match.hash,
-        signalType: 'github_webhook_attestation',
-        corroboratingParty: 'github_app',
-        evidence: `delivery=${input.deliveryId},commit=${synthesized.commitSha}`,
-        evidenceRef: input.deliveryId,
-        walletId: match.userId,
-        agentId: match.agentId,
-        actorAddress: '',
-        ...(input.durable ? {
-          peIdOverride: `pe_ghc_${crypto.createHash('sha256').update(`${input.deliveryId}:${match.envelopeId}`).digest('hex')}`,
-          timestampOverride: input.durable.receivedAt,
-        } : {}),
-      });
+    // A commit another actor's witness (a device, or any forge) already recorded is
+    // that actor's: it never mints a second time for someone else.
+    if (!preparedPE && await commitWitnessedForAnotherActor(deps.db, synthesized.commitSha, ownerId)) {
+      bumpOpsCounter('gitwitness.commit_already_witnessed');
+      return { kind: 'already_witnessed', ownerId };
+    }
+    const claim = await claimForgeCommit(deps.db, {
+      commitSha: synthesized.commitSha,
+      holderKey: deliveryHolderKey(PROVIDER, input.deliveryId as string, synthesized.commitSha),
+      provider: PROVIDER,
+      repo: String(synthesized.metadata.repo ?? ''),
+      actorId: ownerId,
+    });
+    if (claim === 'held_by_other') {
+      bumpOpsCounter('gitwitness.commit_already_witnessed');
+      return { kind: 'already_witnessed', ownerId };
     }
   }
 
-  if (!peId) {
-    return { status: 200, body: { dropped: true, reason: 'unmapped_author' } };
+  // (9) Record to the AUTHOR's wallet. attestation tier is software by
+  // construction (no device key on this path). service:* is
+  // external_proof_priced: this software-tier witness EARNS the family's software
+  // discount — 3.0x weight x 0.8x software = 2.4x — priced down by novelty decay,
+  // and chain-verified corroboration lifts it to the family's flat 1.0x.
+  //
+  // Prompt 2 — ORDER-INDEPENDENCE (device-first): if a device `coding_session`
+  // for this commit already recorded, union its rich origins into THIS forge PE's
+  // canonical origins so the mint-winner carries the union. Best-effort.
+  let unionedOrigins = synthesized.input_origins;
+  if (synthesized.commitSha && !preparedPE) {
+    try {
+      const prior = await findCommitOriginsBySha(deps.db, synthesized.commitSha);
+      if (prior.length > 0) unionedOrigins = mergeInputOrigins(synthesized.input_origins, prior);
+    } catch (err) {
+      console.warn('[github-webhook] prior-commit origin union failed (non-blocking):', err);
+    }
   }
-  return { status: 200, body: { pe_id: peId, pe_hash: peHash } };
+  const candidate: GeneratePEParams = preparedPE ?? {
+    walletId: attribution!.agentWalletId,
+    agentId: attribution!.agentId,
+    actorAddress: attribution!.agentAddress,
+    actionType: synthesized.actionType,
+    input_origins: unionedOrigins,
+    // The signed webhook witnesses EXACTLY the origins the relay derived from it
+    // (repo, parent commit) — never the unioned device origins or the forge's own URL host.
+    ...(synthesized.relay_derived_origins && synthesized.relay_derived_origins.length > 0
+      ? { relayObservation: { witness: relayObservationWitness(RELAY_WITNESS_FORGE_WEBHOOK, 'github_app'), derivedOrigins: synthesized.relay_derived_origins } }
+      : {}),
+    // The verified webhook witness goes through the durable ordinary intake
+    // (crash-recoverable seal), stamped verified: the signed webhook IS a trusted
+    // server verification that the commit happened.
+    durableViaOrdinaryIntake: true,
+    // The signed webhook is the forge witness. A non-commit event's mint-once
+    // anchor is its own GitHub identity (canonicalEventId), never the delivery id.
+    witnessClass: 'forge_witnessed',
+    ...(synthesized.canonicalEventId ? { observedCanonicalEventId: synthesized.canonicalEventId } : {}),
+    metadata: {
+      ...synthesized.metadata,
+      verified: true,
+      delivery_id: input.deliveryId,
+      installation_id: installationId,
+      witness: 'github_webhook',
+      attribution: attributionMetadata(PROVIDER, install.user_id, attribution!),
+    },
+  };
+  const params = input.durable ? await input.durable.preparePE(candidate, durableKey) : candidate;
+  const generated = await generatePE(deps, params);
+  return { kind: 'recorded', peId: generated.peId, peHash: generated.peHash, ownerId };
+}
+
+/**
+ * (10) Bidirectional cross-witness corroboration via the LIVE CorroborationManager
+ * path. Fires WHETHER OR NOT this delivery minted, because it only emits mint-free
+ * signals against prior PEs for the same commit hash. Scoped to the owner THIS
+ * delivery attributes the commit to (the verified commit-author's agent when
+ * mapped, else the install owner), compared in the AGENT-ID namespace: both
+ * witnesses must name the SAME owner before a status is written, so no installer
+ * can lift a foreign PE by pushing its commit to their own repository.
+ */
+async function corroborateGitHubCommit(
+  context: GitHubDeliveryContext,
+  commitSha: string,
+  peId: string | undefined,
+  attributedOwner: string,
+): Promise<void> {
+  const { deps, input } = context;
+  const matches = await findPEsByCommitSha(deps.db, commitSha, PROVIDER);
+  for (const match of matches) {
+    if (peId && match.envelopeId === peId) continue; // skip the PE we just created
+    if (!match.hash) continue; // can't emit a corroboration without a target hash
+    if (match.userId !== attributedOwner) continue; // same owner (agent-id namespace)
+    await emitBackendCorroboration(deps, {
+      targetPeId: match.envelopeId,
+      targetPeHash: match.hash,
+      signalType: 'github_webhook_attestation',
+      corroboratingParty: 'github_app',
+      evidence: `delivery=${input.deliveryId},commit=${commitSha}`,
+      evidenceRef: input.deliveryId as string,
+      walletId: match.userId,
+      agentId: match.agentId,
+      actorAddress: '',
+      ...(input.durable ? {
+        peIdOverride: `pe_ghc_${crypto.createHash('sha256').update(`${input.deliveryId}:${match.envelopeId}`).digest('hex')}`,
+        timestampOverride: input.durable.receivedAt,
+      } : {}),
+    });
+  }
 }
 
 /**

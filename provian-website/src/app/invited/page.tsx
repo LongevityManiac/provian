@@ -10,6 +10,8 @@ import { FILMS } from '@/lib/genesis'
 import { INVITEE_LINE } from '@/lib/genesisCopy'
 import { PendingStoreCard } from '@/components/PendingStoreCard'
 import { copyInviteThenGo, playStoreUrl, readInviteFromSearch, type CarriedInvite } from '@/lib/inviteCarry'
+import { canOpenNativeApp, webAppInviteUrl } from '@/lib/webAppLinks'
+import { visitorDevice, type VisitorDevice } from '@/components/WebAppCard'
 
 interface InviteData {
   agent_name?: string
@@ -18,24 +20,23 @@ interface InviteData {
 }
 
 export default function InvitedPage() {
-  const [inviteId, setInviteId] = useState<string>('')
-  const [agentWallet, setAgentWallet] = useState<string>('')
   const [inviteData, setInviteData] = useState<InviteData | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   // The shape-checked invite this page carries across the install (clipboard + Play referrer),
   // so the app credits the agent on first launch without this link being reopened.
   const [carried, setCarried] = useState<CarriedInvite | null>(null)
+  // "Open in app" uses provian://, which only works where the app can be installed (Android today);
+  // everywhere else the invitation opens in the web app.
+  const [device, setDevice] = useState<VisitorDevice | null>(null)
 
   useEffect(() => {
+    setDevice(visitorDevice(navigator.userAgent || '', navigator.maxTouchPoints || 0))
     // Read URL params
     const params = new URLSearchParams(window.location.search)
     const shaped = readInviteFromSearch(window.location.search)
     setCarried(shaped?.kind === 'agent' ? shaped : null)
     const invite = params.get('invite') || ''
     const wallet = params.get('agent_wallet') || ''
-
-    setInviteId(invite)
-    setAgentWallet(wallet)
 
     // Attempt to fetch invite details (graceful fallback if API is unavailable)
     if (invite && wallet) {
@@ -59,9 +60,12 @@ export default function InvitedPage() {
     }
   }, [])
 
-  const deepLink = inviteId && agentWallet
-    ? `provian://link?invite=${inviteId}&agent_wallet=${agentWallet}`
+  // Only a shape-checked invitation is carried into a link.
+  const deepLink = carried
+    ? `provian://link?invite=${carried.inviteId}&agent_wallet=${carried.agentWalletId}`
     : 'provian://link'
+  // The same invitation in the web app (app.provian.ai), in its URL fragment.
+  const webAppHref = webAppInviteUrl(carried)
 
   const androidUrl = playStoreUrl(carried)
 
@@ -267,7 +271,7 @@ export default function InvitedPage() {
               </h2>
 
               <p className="relative text-text-secondary font-body mb-10 max-w-xl mx-auto">
-                Download Provian and open it: it picks up this invitation by itself (if your phone asks to let Provian paste, allow it). Complete onboarding, and from then on your share of what your agent&rsquo;s work mints comes to your wallet.
+                On Android, download Provian and open it: it picks up this invitation by itself (if your phone asks to let Provian paste, allow it). On an iPhone or a computer, use Provian in your browser: the button below opens this invitation there. Complete onboarding, and from then on your share of what your agent&rsquo;s work mints comes to your wallet.
               </p>
 
               <div className="relative flex flex-col sm:flex-row items-center justify-center gap-4">
@@ -282,17 +286,19 @@ export default function InvitedPage() {
                   Get it on Google Play
                 </a>
 
-                <PendingStoreCard platform="ios_app_store" className="glass w-full p-6 sm:max-w-sm" />
+                <PendingStoreCard platform="ios_app_store" webAppHref={webAppHref} className="glass w-full p-6 sm:max-w-sm" />
               </div>
 
-              {inviteId && agentWallet && (
+              {carried && device !== null && (
                 <div className="relative mt-6">
                   <div className="glow-line mb-6" />
                   <a
-                    href={deepLink}
+                    href={canOpenNativeApp(device) ? deepLink : webAppHref ?? undefined}
                     className="btn-ghost inline-flex"
                   >
-                    Already have Provian? Open in app
+                    {canOpenNativeApp(device)
+                      ? 'Already have Provian? Open in app'
+                      : 'Use Provian in your browser? Open it there'}
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
                       <polyline points="15 3 21 3 21 9" />

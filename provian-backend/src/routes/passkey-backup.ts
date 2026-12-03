@@ -1,7 +1,7 @@
 /**
  * /v1/passkey-backup — the web app's passkey backup of a wallet seed (core/wallet/passkey-backup.ts).
  *
- *   PUT    /            wallet auth   store or replace this account's backup for one passkey
+ *   PUT    /            wallet auth   store or refresh this account's backup for one synced passkey (with its assertion)
  *   GET    /            wallet auth   which passkeys hold a backup (no envelopes)
  *   DELETE /            wallet auth   erase every passkey backup of this account
  *   POST   /challenge   none          a single-use challenge (5 minutes) for the passkey to sign

@@ -33,7 +33,7 @@ export interface TableRow {
   readonly pgid: number | null;
   /** macOS only. */
   readonly uid: number | null;
-  /** macOS only: the start time, whole seconds since the epoch (what `ps -o lstart` prints). */
+  /** The start time, whole seconds since the epoch (macOS: what `ps -o lstart` prints; Windows: the process's StartTime). */
   readonly startSec: number | null;
   /** macOS: as `ps -o comm` shows it (the command's first word, else the executable). Windows: the image name. */
   readonly comm: string;
@@ -235,7 +235,7 @@ export function parseTableAnswer(msg: Record<string, unknown> | null, platform: 
     if (pid === null || pid <= 0) continue;
     if (platform === 'win32') {
       const name = str(r.name) ?? '';
-      rows.push({ pid, ppid: int(r.ppid), pgid: null, uid: null, startSec: null, comm: name, path: str(r.exe), argv: [], cmdline: str(r.cmd) });
+      rows.push({ pid, ppid: int(r.ppid), pgid: null, uid: null, startSec: int(r.start), comm: name, path: str(r.exe), argv: [], cmdline: str(r.cmd) });
     } else {
       const argv = Array.isArray(r.argv) ? r.argv.filter((w): w is string => typeof w === 'string') : [];
       const vargv = Array.isArray(r.vargv) ? r.vargv.filter((w): w is string => typeof w === 'string') : null;

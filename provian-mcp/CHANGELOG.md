@@ -1,3 +1,7 @@
+## Unreleased
+
+- Breaking: `release_job` requires `delivery_pe_id`, the job's `completion_pe_id` for the delivery you reviewed. The plan step has the relay confirm that delivery before it returns the `releaseEscrow` call (a changed delivery is refused and no plan is returned); the record step sends it too.
+
 ## 1.7.1
 
 - Windows: saving agent credentials, a pending device registration and a pending agent wallet registration works. Windows cannot flush a directory or a read-only handle (EPERM); directories are no longer flushed on Windows (NTFS journals the rename) and files are flushed through a writable handle.

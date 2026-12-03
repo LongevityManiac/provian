@@ -55,6 +55,7 @@ import {
   PID_FILE, OBSERVER_LOG, SUPERVISOR_ENV, LAUNCHD_LABEL, writePidFile, isZombie, isObserverProcess, isLiveObserver, observerLockHolder, listOwnProcesses, type ListedProcess, publishSessionOtelEndpoint, claimObserverLock,
   releaseObserverLock, removeOwnPidFile, repointServiceNode, rewriteWindowsTaskIfLoud, WINDOWS_TASK_SUPERVISOR,
 } from './service';
+import { healWindowsStartupOnce } from './service';
 import * as fs from 'fs';
 import { spawn } from '../quiet-child';
 import { ensureStoreCapableNodeRuntime, resolveStoreCapableNodeBin, SELFHEAL_FROM_ENV, SELFHEAL_GUARD_ENV } from './node-runtime-heal';
@@ -82,9 +83,12 @@ import {
   runSelfUpdateOnce,
   isTransientSelfUpdateOutcome,
   RELEASE_RETRY_INTERVAL_MS,
+  selfUpdateOptedOut,
+  SELF_UPDATE_ENABLE_ENV,
   type SelfUpdateConfig,
 } from './self-update';
 import { buildSelfUpdateIO } from './self-update-io';
+import { moveToHostedBundle, runsFromPackage } from './hosted-runtime';
 import { PeerAttributor } from './peer-process';
 import { ProgramWitnessRegistry } from './program-witness';
 import { cliCommand, HOSTED_BUNDLE } from '../cli-command';
@@ -248,6 +252,9 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
   // The Windows task passes `--supervisor scheduled_task`: a self-update then exits for the task to
   // restart it, inside the task's headless console, instead of starting a successor outside it.
   if (process.platform === 'win32' && args.supervisor === WINDOWS_TASK_SUPERVISOR) process.env[SUPERVISOR_ENV] = WINDOWS_TASK_SUPERVISOR;
+  // Started at login from the Run key (Task Scheduler refused the task): nothing restarts it within
+  // the session, so a self-update starts its own successor.
+  if (process.platform === 'win32' && args.supervisor === 'detached') process.env[SUPERVISOR_ENV] = 'detached';
   // A Windows task written before the quiet one ran the observer in a visible console. Rewrite it
   // first thing, before anything that can exit (a held lock, missing credentials), so every tick of
   // the old task retries; and only once the private Node runtime the quiet task starts is on disk
@@ -558,6 +565,8 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
     // a daemon healed onto ~/.provian/node re-points the service units
     // still baked with the node it came from, so the next restart starts there.
     repointUnitsAfterHeal(healedFromNode, process.execPath);
+    // Windows: an install that never got a login start registers one now (once a day at most).
+    healWindowsStartupOnce();
     startCaptureHealthHeartbeat(observer, transcriptPlugin, otelPlugin, modelProxyPlugin, processLanePlugin, undefined, { providerSessions: providerSessionPlugin });
     // daemon self-update — DEFAULT ON, opt-out (PROVIAN_SELF_UPDATE=0;
     // the operator , close). The fix lands on every machine with no user
@@ -567,6 +576,12 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
     // Only the hosted bundle is a swappable entry; an npm install's start-observer.js is not.
     const selfUpdate = resolveSelfUpdateConfig(process.env, selfUpdateEntryFor(HOSTED_BUNDLE, process.argv[1]));
     if (selfUpdate) startSelfUpdateLoop(observer, selfUpdate);
+    else if (runsFromPackage(process.argv[1], HOSTED_BUNDLE) && !selfUpdateOptedOut(process.env[SELF_UPDATE_ENABLE_ENV])) {
+      // A package install (npm, or npx's cache) cannot update itself: it moves onto the signed
+      // hosted bundle in ~/.provian, which does.
+      void moveToHostedBundle({ fetchers: { fetchManifest: () => observer.fetchReleaseManifest(), fetchBundle: () => observer.fetchReleaseBundle() } })
+        .catch(() => undefined);
+    }
   } catch (err) {
     console.error(`[observer] startup error: ${(err as Error).message}`);
     // A daemon that failed to come up has no listening shim.

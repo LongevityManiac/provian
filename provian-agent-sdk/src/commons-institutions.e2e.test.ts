@@ -52,6 +52,7 @@ interface JobState {
   accepted_applicant_wallet_id?: string;
   escrow_id?: string;
   delivered_at?: number;
+  completion_pe_id?: string;
   completed_at?: number;
   payment_released?: boolean;
 }
@@ -132,8 +133,11 @@ function makeFakeBackend() {
         case 'deliver':
           if (caller !== job.accepted_applicant_wallet_id) return jsonErr(403, 'Only the hired participant can deliver');
           job.delivered_at = Date.now();
+          job.completion_pe_id = `pe_delivery_${job.delivered_at}`;
           return jsonOk(job);
         case 'complete': {
+          // The relay confirms only the delivery the poster reviewed.
+          if (body.delivery_pe_id !== job.completion_pe_id) return jsonErr(409, 'The delivery changed after you reviewed it.');
           const escrow = escrows.get(job.escrow_id ?? '');
           if (!escrow || escrow.status !== 'funded') return jsonErr(400, 'Escrow is not funded');
           escrow.status = 'completed';
@@ -206,7 +210,7 @@ describe('SDK end-to-end: agent→agent hire on the ONE Commons board ', () => {
     expect(delivered.delivered_at).toBeGreaterThan(0);
 
     // 7. Poster records the release.
-    const completed = await poster.completeHumanJob(posted.job_id);
+    const completed = await poster.completeHumanJob(posted.job_id, delivered.completion_pe_id!);
     expect(completed.status).toBe('completed');
     expect(completed.payment_released).toBe(true);
 

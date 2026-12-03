@@ -32,20 +32,28 @@ export const HOSTED_BUNDLE: boolean =
 export const HOSTED_CLI_PREFIX = '"$HOME/.provian/bin/provian"';
 
 /**
+ * The same wrapper on Windows: `provian.cmd`, called with PowerShell's call operator so the line
+ * pastes into PowerShell as printed (`$HOME` expands there). The installer also puts the folder on
+ * the user's PATH, so `provian <verb>` works in a new PowerShell or cmd window.
+ */
+export const HOSTED_CLI_PREFIX_WINDOWS = '& "$HOME\\.provian\\bin\\provian.cmd"';
+
+/**
  * The npm package's command prefix. Gated on `HOSTED_BUNDLE` itself (not only on the `hosted`
  * parameter) so the literal folds away in the bundle, where the parameter is not a constant.
  */
 const NPM_CLI_PREFIX: string = HOSTED_BUNDLE ? HOSTED_CLI_PREFIX : 'npx @provian/agent-sdk@latest';
 const NPM_UPGRADE_COMMAND: string = HOSTED_BUNDLE ? '' : 'npm i @provian/agent-sdk@latest';
 
-/** The command prefix for this runtime. */
-export function cliPrefix(hosted: boolean = HOSTED_BUNDLE): string {
-  return hosted ? HOSTED_CLI_PREFIX : NPM_CLI_PREFIX;
+/** The command prefix for this runtime (and, for the hosted wrapper, this platform). */
+export function cliPrefix(hosted: boolean = HOSTED_BUNDLE, plat: NodeJS.Platform = process.platform): string {
+  if (!hosted) return NPM_CLI_PREFIX;
+  return plat === 'win32' ? HOSTED_CLI_PREFIX_WINDOWS : HOSTED_CLI_PREFIX;
 }
 
 /** `<prefix> <sub>` — e.g. `cliCommand('doctor')`. */
-export function cliCommand(sub: string, hosted: boolean = HOSTED_BUNDLE): string {
-  return `${cliPrefix(hosted)} ${sub}`;
+export function cliCommand(sub: string, hosted: boolean = HOSTED_BUNDLE, plat: NodeJS.Platform = process.platform): string {
+  return `${cliPrefix(hosted, plat)} ${sub}`;
 }
 
 /**

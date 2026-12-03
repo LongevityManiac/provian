@@ -13,6 +13,7 @@ const locales = readdirSync(LOCALES_DIR).filter(f => /^[a-z]{2}\.json$/.test(f))
 const KEYS = [
     'webApp.backup.recommendedApple', 'webApp.backup.passkeyDesc',
     'webApp.homeScreen.beforeWallet', 'webApp.homeScreen.withWallet', 'webApp.homeScreen.hide',
+    'webApp.homeScreen.macBeforeWallet', 'webApp.homeScreen.macWithWallet',
     'webApp.appStore.title', 'webApp.appStore.body', 'webApp.appStore.open',
 ];
 
@@ -63,7 +64,7 @@ describe('iPhone web app copy', () => {
         expect(backup).toContain('backupOrder(passkeyOk, apple)');
         expect(backup).not.toContain('isMacBrowser');
         const hint = readFileSync(resolve(ROOT, 'src/platform/WebHomeScreenHint.web.tsx'), 'utf8');
-        expect(hint).toContain('homeScreenHintKey(isIosSafari(), isHomeScreenApp(), walletHere)');
+        expect(hint).toContain('homeScreenHintKey(safariKind(), isHomeScreenApp(), walletHere)');
         const card = readFileSync(resolve(ROOT, 'src/platform/WebAppStoreCard.web.tsx'), 'utf8');
         expect(card).toContain("navigation.navigate('AddYourPhone')");
         expect(card).toContain('Linking.openURL(listing)');
@@ -112,7 +113,7 @@ describe('iPhone web app copy', () => {
         expect(card).toContain("iphoneNow: 'Use Provian on your iPhone now'");
         const pending = readFileSync(resolve(ROOT, 'provian-website/src/components/PendingStoreCard.tsx'), 'utf8');
         // The button sits where the App Store button goes, above the email signup.
-        expect(pending.indexOf("platform === 'ios_app_store' && <IosUseNow />")).toBeGreaterThan(-1);
-        expect(pending.indexOf("platform === 'ios_app_store' && <IosUseNow />")).toBeLessThan(pending.indexOf('<NotifyForm'));
+        expect(pending.indexOf("platform === 'ios_app_store' && <IosUseNow href={webAppHref} />")).toBeGreaterThan(-1);
+        expect(pending.indexOf("platform === 'ios_app_store' && <IosUseNow href={webAppHref} />")).toBeLessThan(pending.indexOf('<NotifyForm'));
     });
 });

@@ -1,3 +1,4 @@
+import { createProvenAuthorMapping } from '../witnesses/__test-helpers__/prove-identity';
 /**
  * author-mappings unit tests — the 2026-08-16 forge-account re-key.
  *
@@ -139,7 +140,7 @@ describe('mappingDocId', () => {
 describe('createVerifiedAuthorMapping', () => {
   it('persists the forge scope on the doc', async () => {
     const { db } = makeFakeDb();
-    const doc = await createVerifiedAuthorMapping(db, explicitParams());
+    const doc = await createProvenAuthorMapping(db, explicitParams());
     expect(doc.forge_account_id).toBe(FORGE_A);
     expect(doc.forge_account_login).toBe('octocat');
     expect(doc.verified_by).toBe('agent_wallet_signature');
@@ -151,16 +152,16 @@ describe('createVerifiedAuthorMapping', () => {
   // granularity.
   it('rejects binding the same identity on the same forge account to a different wallet', async () => {
     const { db } = makeFakeDb();
-    await createVerifiedAuthorMapping(db, explicitParams());
+    await createProvenAuthorMapping(db, explicitParams());
     await expect(
-      createVerifiedAuthorMapping(db, explicitParams({ agentWalletId: 'wallet_other' })),
+      createProvenAuthorMapping(db, explicitParams({ agentWalletId: 'wallet_other' })),
     ).rejects.toThrow('author_key_already_mapped');
   });
 
   it('allows the same identity on a DIFFERENT forge account (scope is per forge account)', async () => {
     const { db, store } = makeFakeDb();
-    await createVerifiedAuthorMapping(db, explicitParams());
-    await createVerifiedAuthorMapping(db, explicitParams({
+    await createProvenAuthorMapping(db, explicitParams());
+    await createProvenAuthorMapping(db, explicitParams({
       forgeAccountId: FORGE_B, agentWalletId: 'wallet_other', agentId: 'other',
     }));
     expect(store.get('agent_author_mappings')!.size).toBe(2);
@@ -294,7 +295,7 @@ describe('createOwnerCaptureMapping', () => {
   it('never clobbers or rebinds an explicit agent_wallet_signature mapping', async () => {
     const { db, store } = makeFakeDb();
     seedWallet(store, 'wallet_B');
-    const explicit = await createVerifiedAuthorMapping(db, explicitParams({ authorKey: OCTOCAT_USER }));
+    const explicit = await createProvenAuthorMapping(db, explicitParams({ authorKey: OCTOCAT_USER }));
     const fromCapture = await capture(db, 'wallet_B');
     expect(fromCapture).toEqual(explicit);
     expect(fromCapture!.verified_by).toBe('agent_wallet_signature');
@@ -309,7 +310,7 @@ describe('createOwnerCaptureMapping', () => {
 describe('resolveAgentAuthorAttribution', () => {
   it('resolves by forge account with NO owner-wallet condition (a re-point cannot orphan)', async () => {
     const { db } = makeFakeDb();
-    await createVerifiedAuthorMapping(db, explicitParams()); // vouched by wallet_A
+    await createProvenAuthorMapping(db, explicitParams()); // vouched by wallet_A
     // The delivering install is now owned by wallet_B — the mapping still matches.
     const resolved = await resolveAgentAuthorAttribution(db, {
       provider: 'github',
@@ -327,7 +328,7 @@ describe('resolveAgentAuthorAttribution', () => {
   // does NOT resolve under a different forge account.
   it('does NOT resolve under a different forge account', async () => {
     const { db } = makeFakeDb();
-    await createVerifiedAuthorMapping(db, explicitParams());
+    await createProvenAuthorMapping(db, explicitParams());
     const resolved = await resolveAgentAuthorAttribution(db, {
       provider: 'github',
       forgeAccountId: FORGE_B,
@@ -377,7 +378,7 @@ describe('resolveAgentAuthorAttribution', () => {
   // surfaces (no controls added there per the run constraints).
   it('does NOT cross-match the same forge id under a different provider', async () => {
     const { db } = makeFakeDb();
-    await createVerifiedAuthorMapping(db, explicitParams({ forgeAccountId: 'proj_9' }));
+    await createProvenAuthorMapping(db, explicitParams({ forgeAccountId: 'proj_9' }));
     const resolved = await resolveAgentAuthorAttribution(db, {
       provider: 'gitlab',
       forgeAccountId: 'proj_9',
@@ -389,7 +390,7 @@ describe('resolveAgentAuthorAttribution', () => {
 
   it('skips revoked mappings', async () => {
     const { db } = makeFakeDb();
-    const doc = await createVerifiedAuthorMapping(db, explicitParams());
+    const doc = await createProvenAuthorMapping(db, explicitParams());
     await revokeAuthorMapping(db, { mappingId: doc.mapping_id, callerWalletId: 'wallet_A' });
     const resolved = await resolveAgentAuthorAttribution(db, {
       provider: 'github',
@@ -408,7 +409,7 @@ describe('resolveAgentAuthorAttribution', () => {
 describe('revokeAuthorMapping authority', () => {
   async function seedMappingVouchedByDeadWallet(db: any): Promise<AgentAuthorMappingDocument> {
     // wallet_dead vouched the mapping, then the install was re-pointed away.
-    return createVerifiedAuthorMapping(db, explicitParams({ sourceOwnerWalletId: 'wallet_dead' }));
+    return createProvenAuthorMapping(db, explicitParams({ sourceOwnerWalletId: 'wallet_dead' }));
   }
 
   it('the original vouching wallet may revoke', async () => {
@@ -436,7 +437,7 @@ describe('revokeAuthorMapping authority', () => {
 
   it('the gitlab installation_id-scope claim is refused the same way', async () => {
     const { db } = makeFakeDb();
-    const doc = await createVerifiedAuthorMapping(db, explicitParams({
+    const doc = await createProvenAuthorMapping(db, explicitParams({
       provider: 'gitlab', forgeAccountId: 'proj_9', sourceOwnerWalletId: 'wallet_dead',
     }));
     await createServiceInstall(db, { user_id: 'wallet_B', provider: 'gitlab', installation_id: 'proj_9' });

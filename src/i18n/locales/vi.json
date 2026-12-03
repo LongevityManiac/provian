@@ -1290,7 +1290,7 @@
         "identityComplete": "Đã liên kết danh tính GitHub."
       },
       "gitlab": {
-        "explainer": "Đăng ký dự án GitLab của bạn để các lượt gửi webhook của nó được quy về ví này. Bạn nhận một mã bí mật dùng một lần để dán vào cài đặt webhook của dự án; GitLab sau đó xác nhận mọi lượt gửi bằng mã này.",
+        "explainer": "Đăng ký dự án GitLab của bạn để các commit mới của nó có thể sinh thu nhập cho các tác giả đã được chứng minh. Bạn nhận một bí mật dùng một lần để dán vào phần cài đặt webhook của dự án — sau đó GitLab xác nhận mọi lần gửi bằng nó.",
         "inputLabel": "ID dự án GitLab",
         "inputPlaceholder": "vd: 42714038",
         "inputHelp": "Trên trang GitLab của dự án: menu ba chấm > Copy project ID. Chỉ gồm chữ số.",
@@ -1304,7 +1304,7 @@
         "readTokenHelp": "Trong GitLab: Settings > Access tokens > Add new token, vai trò Reporter, phạm vi read_api. Relay chỉ dùng nó để xác nhận commit, lưu ở dạng mã hóa và không bao giờ hiển thị lại."
       },
       "bitbucket": {
-        "explainer": "Đăng ký kho mã Bitbucket của bạn để các lượt gửi webhook của nó được quy về ví này. Bạn nhận một mã bí mật dùng một lần để dán vào cài đặt webhook của kho; Bitbucket sau đó ký mọi lượt gửi bằng mã này.",
+        "explainer": "Đăng ký kho Bitbucket của bạn để các commit mới của nó có thể sinh thu nhập cho các tác giả đã được chứng minh. Bạn nhận một bí mật dùng một lần để dán vào phần cài đặt webhook của kho — sau đó Bitbucket ký mọi lần gửi bằng nó.",
         "inputLabel": "UUID kho mã Bitbucket",
         "inputPlaceholder": "{a1b2c3d4-e5f6-a7b8-c9d0-e1f2a3b4c5d6}",
         "inputHelp": "Tìm trong Repository settings hoặc qua Bitbucket API: trường {uuid} của kho mã. Dấu ngoặc nhọn không bắt buộc.",
@@ -1320,7 +1320,7 @@
       "contributors": {
         "openCta": "Người đóng góp",
         "title": "Người đóng góp",
-        "subtitle": "Commit trong kho này được ghi nhận cho tác giả git. Đăng ký tác nhân đóng góp để push của tác nhân được ghi nhận cho ví của nó. Commit của bạn được ghi nhận tự động.",
+        "subtitle": "Các commit ở đây được ghi cho tác giả git có tài khoản trên nền tảng đã được chứng minh với một ví. Một tác tử cộng tác chứng minh tài khoản nền tảng của chính nó trước; hãy đăng ký nó để các lần push của nó được ghi vào ví của nó. Trên GitHub, commit của chính bạn được ghi tự động. Trên GitLab và Bitbucket, commit được ghi cho bạn khi tài khoản của bạn đã được chứng minh: hãy đưa cho relay mã truy cập cá nhân của chính bạn làm mã đọc.",
         "listTitle": "Danh tính đã đăng ký",
         "empty": "Chưa có danh tính người đóng góp nào được đăng ký.",
         "loadError": "Không tải được người đóng góp. Kéo xuống để thử lại.",
@@ -1351,10 +1351,27 @@
         "errorGeneric": "Đã xảy ra lỗi. Vui lòng thử lại.",
         "mintNote": "Đăng ký là xác định nguồn đóng góp, không phải hoạt động và không đúc riêng. Push đã xác minh đúc PVT một lần theo giá trị được chứng cứ hỗ trợ tốt nhất."
       },
+      "identity": {
+        "title": "Chứng minh tài khoản này là của bạn",
+        "gitlab": {
+          "explainer": "Các commit của chính bạn sẽ đem lại thu nhập cho bạn khi GitLab xác nhận tài khoản là của bạn, cho cả dự án công khai lẫn riêng tư. Hãy tạo một personal access token của GitLab chỉ với phạm vi read_user và dán vào đây. Bạn có thể xóa token trên GitLab ngay khi xong."
+        },
+        "bitbucket": {
+          "explainer": "Các commit của chính bạn sẽ đem lại thu nhập cho bạn khi Bitbucket xác nhận tài khoản là của bạn, cho cả kho công khai lẫn riêng tư. Hãy tạo một API token của Bitbucket chỉ với phạm vi read:user:bitbucket và dán vào đây theo dạng your-Atlassian-email:token. Bạn có thể thu hồi token trên Bitbucket ngay khi xong."
+        },
+        "privacy": "Với token này, Provian hỏi forge tài khoản thuộc về ai và những địa chỉ email nào đã được xác nhận. Provian chỉ giữ một mã băm một chiều của mỗi địa chỉ đã xác nhận và không bao giờ giữ token, và điện thoại này cũng không lưu nó.",
+        "label": "Token cá nhân",
+        "cta": "Chứng minh tài khoản của tôi",
+        "proven": "Đã chứng minh là {{username}}. Các commit được tạo bằng những địa chỉ email đã xác nhận của tài khoản này giờ có thể đem lại thu nhập cho bạn.",
+        "noEmails": "Đã chứng minh là {{username}}, nhưng không đọc được địa chỉ email đã xác nhận nào. Commit được đối chiếu theo email của tác giả, vì vậy hãy cấp cho token quyền đọc địa chỉ email của bạn rồi chứng minh lại.",
+        "refused": "Forge đã từ chối token đó. Hãy kiểm tra rằng nó thuộc tài khoản của chính bạn và có phạm vi nêu ở trên, rồi thử lại.",
+        "notPerson": "Token đó thuộc về tài khoản bot, dự án hoặc nhóm, không phải một người. Hãy dùng token từ tài khoản của chính bạn.",
+        "invalid": "Đó không giống một token."
+      },
       "readAccess": {
         "needed": "Riêng tư: các lần push được ghi lại nhưng chưa được đúc cho đến khi bạn cấp cho relay quyền đọc.",
         "given": "Đã cấp quyền đọc: các lần push được xác nhận và được đúc.",
-        "public": "Công khai: các lần push được xác nhận và được đúc.",
+        "public": "Công khai: mỗi commit mới được xác nhận với nền tảng và được đúc cho tác giả đã được chứng minh.",
         "addCta": "Cấp quyền đọc",
         "saveCta": "Lưu token",
         "remove": "Gỡ quyền truy cập",
@@ -1882,7 +1899,9 @@
     "backupForWallet": "Ví {{addressStart}}…{{addressEnd}}",
     "earlierBackupLabel": "Bản sao lưu cũ (không ghi ví)",
     "chooseAnotherBackup": "Chọn bản sao lưu khác",
-    "restoreFailedPlain": "Không thể đọc bản sao lưu từ đám mây. Kiểm tra kết nối và thử lại, hoặc khôi phục bằng cụm từ khôi phục."
+    "restoreFailedPlain": "Không thể đọc bản sao lưu từ đám mây. Kiểm tra kết nối và thử lại, hoặc khôi phục bằng cụm từ khôi phục.",
+    "titleReadFailed": "Không thể đọc bản sao lưu của bạn",
+    "useAnotherGoogleAccount": "Dùng tài khoản Google khác"
   },
   "importRecovery": {
     "title": "Khôi phục từ cụm từ khôi phục",
@@ -2522,7 +2541,13 @@
     "providerNotInCatalog": "Nhà cung cấp \"{{providerId}}\" không có trong danh mục.",
     "failedToLoad": "Không tải được",
     "restoreVoice": "Giọng nói đã dừng khi bạn rời đi. Chạm để bật lại micrô.",
-    "retry": "Thử lại"
+    "retry": "Thử lại",
+    "mediaPromptMicrophone": "Cho phép {{provider}} dùng micrô của bạn?",
+    "mediaPromptCamera": "Cho phép {{provider}} dùng camera của bạn?",
+    "mediaPromptBoth": "Cho phép {{provider}} dùng micrô và camera của bạn?",
+    "mediaPromptBody": "Chỉ trang của chính {{provider}} mới được hỏi, và chỉ khi cuộc trò chuyện này đang mở.",
+    "mediaAllow": "Cho phép",
+    "mediaDeny": "Không cho phép"
   },
   "claims": {
     "headerTitle": "Khiếu nại",
@@ -2543,11 +2568,6 @@
   },
   "cloudBackupConfirm": {
     "titleEnter": "Đặt mật khẩu sao lưu",
-    "otherWalletTitle": "Đã có bản sao lưu của một ví khác",
-    "otherWalletMessage": "Tài khoản đám mây này đã có bản sao lưu của ví {{address}}. \"Giữ cả hai\" sao lưu ví này riêng và giữ nguyên bản sao lưu kia, để cả hai ví đều khôi phục được. \"Thay bản sao lưu\" sẽ ghi đè lên nó, và ví đó sẽ không thể khôi phục từ đám mây nữa.",
-    "otherWalletMessageUnknown": "Tài khoản đám mây này đã có bản sao lưu của một ví khác. \"Giữ cả hai\" sao lưu ví này riêng và giữ nguyên bản sao lưu kia, để cả hai ví đều khôi phục được. \"Thay bản sao lưu\" sẽ ghi đè lên nó, và ví đó sẽ không thể khôi phục từ đám mây nữa.",
-    "keepBothBackups": "Giữ cả hai",
-    "replaceBackup": "Thay bản sao lưu",
     "subtitleEnter": "Provian tạo một bản sao được mã hóa của ví bạn và lưu trữ nó trong {{location}}. Chỉ mật khẩu này mới có thể mở khóa nó. Provian không thể đọc nó, không thể đặt lại mật khẩu này, và không thể khôi phục ví thay cho bạn. Bạn sẽ cần mật khẩu này để khôi phục ví trên một thiết bị mới.",
     "locationIos": "iCloud Keychain của bạn",
     "locationAndroid": "Google Drive của bạn (trong một thư mục ẩn, chỉ dành cho ứng dụng)",
@@ -2562,8 +2582,8 @@
     "titleCreating": "Đang tạo bản sao lưu…",
     "subtitleCreating": "Đang mã hóa siêu dữ liệu ví bằng mật khẩu của bạn và đồng bộ lên {{cloudName}}. Việc này có thể mất vài phút trên các điện thoại cũ, hãy giữ ứng dụng mở.",
     "titleDone": "Sao lưu hoàn tất",
-    "doneSubtitleIos": "Bản sao lưu ví đã mã hóa của bạn được lưu vào iCloud Keychain. Khi bật đồng bộ Keychain, khôi phục trên thiết bị khác bằng cùng tài khoản Apple và mật khẩu sao lưu của bạn.",
-    "doneSubtitleAndroid": "Ví của bạn được sao lưu lên Google Drive. Nếu bạn mất điện thoại này hoặc có một chiếc mới, hãy đăng nhập vào cùng tài khoản Google và ví của bạn sẽ đang chờ.",
+    "doneSubtitleIos": "Bản sao lưu ví đã mã hóa của bạn được lưu vào iCloud Keychain. Khi bật đồng bộ Keychain, khôi phục trên thiết bị khác bằng cùng tài khoản Apple và mật khẩu sao lưu của bạn. Hãy giữ kỹ mật khẩu sao lưu: nếu quên, không ai mở được bản sao lưu, kể cả Provian.",
+    "doneSubtitleAndroid": "Ví của bạn được sao lưu lên Google Drive. Nếu bạn mất điện thoại này hoặc có một chiếc mới, hãy đăng nhập vào cùng tài khoản Google và ví của bạn sẽ đang chờ. Hãy giữ kỹ mật khẩu sao lưu: nếu quên, không ai mở được bản sao lưu, kể cả Provian.",
     "errorMinLength": "Mật khẩu sao lưu phải có ít nhất {{min}} ký tự.",
     "errorMismatch": "Các mục nhập không khớp. Vui lòng thử lại.",
     "errorBackupFailed": "Sao lưu thất bại.",
@@ -3762,6 +3782,7 @@
     "releaseReview": "Giải ngân {{amount}} từ ký quỹ cho {{to}}? Ví của bạn ký một giao dịch. Không thể hoàn tác.",
     "releaseDoneMessage": "Đã giải ngân. Công việc hoàn tất.",
     "releasePendingMessage": "Giao dịch giải ngân đã được gửi. Công việc sẽ cập nhật khi giải ngân hiển thị trên chuỗi.",
+    "deliveryChangedMessage": "Bàn giao đã thay đổi sau khi bạn xem xét. Chưa có khoản nào được giải ngân. Hãy xem bàn giao mới rồi giải ngân lại.",
     "releasePendingPoster": "Giải ngân đang chờ xử lý: công việc sẽ cập nhật khi giao dịch hiển thị trên chuỗi.",
     "releasePendingWorker": "Bên trả đã xác nhận công việc. Giải ngân đang chờ xử lý, và công việc sẽ cập nhật khi giao dịch hiển thị trên chuỗi.",
     "releaseCheckAgain": "Kiểm tra giải ngân",
@@ -5376,25 +5397,27 @@
       "passkeyCancelled": "Khóa truy cập chưa được tạo. Hãy thử lại.",
       "noPasskeys": "Trình duyệt này không dùng được khóa truy cập. Hãy mở Provian trong phiên bản mới của Safari, Chrome, Edge hoặc Firefox.",
       "failed": "Không thể thiết lập khóa truy cập: {{message}}",
-      "noPrf": "Khóa truy cập này không thể bảo vệ ví trên trình duyệt này. Hãy lưu khóa truy cập vào iCloud Keychain, Google Password Manager hoặc một trình quản lý mật khẩu hỗ trợ mã hóa bằng khóa truy cập, trên phiên bản Chrome, Safari hoặc Edge hiện tại, rồi thử lại."
+      "noPrf": "Khóa truy cập này không thể bảo vệ ví trên trình duyệt này. Hãy lưu khóa truy cập vào iCloud Keychain, Google Password Manager hoặc một trình quản lý mật khẩu hỗ trợ mã hóa bằng khóa truy cập, trên phiên bản Chrome, Safari hoặc Edge hiện tại, rồi thử lại.",
+      "prfUnsupported": "Trình duyệt này không thể dùng khóa truy cập để bảo vệ ví vì không hỗ trợ mã hóa bằng khóa truy cập. Hãy mở Provian trong phiên bản hiện tại của Safari, Chrome hoặc Edge.",
+      "useCreatedPasskey": "Tiếp tục với khóa truy cập bạn đã tạo"
     },
     "backup": {
       "title": "Sao lưu ví của bạn",
       "doneTitle": "Ví của bạn đã được sao lưu",
       "body": "Hãy chọn một cách sao lưu trước khi dùng ví. Nếu không sao lưu, mất trình duyệt này nghĩa là mất ví.",
       "passkeyTitle": "Sao lưu bằng khóa truy cập",
-      "passkeyDesc": "Provian lưu cụm từ khôi phục của bạn ở dạng mã hóa bằng khóa truy cập và mã PIN của bạn. Provian không bao giờ mở được bản này. Ở bất cứ đâu bạn mở Provian trên web, khóa truy cập và mã PIN sẽ khôi phục ví của bạn.",
+      "passkeyDesc": "Provian lưu cụm từ khôi phục của bạn ở dạng mã hóa bằng khóa truy cập và mã PIN của bạn. Provian không bao giờ mở được bản này. Ở bất cứ đâu bạn mở Provian trên web, khóa truy cập và mã PIN sẽ khôi phục ví của bạn. Nếu bạn quên mã PIN, không ai mở được bản sao lưu này, kể cả Provian.",
       "driveTitle": "Sao lưu lên Google Drive",
-      "driveDesc": "Cụm từ khôi phục của bạn được mã hóa bằng mật khẩu sao lưu do bạn chọn và lưu trong một thư mục Provian riêng tư trên Google Drive. Có thể khôi phục trên Android và trên web.",
+      "driveDesc": "Cụm từ khôi phục của bạn được mã hóa bằng mật khẩu sao lưu do bạn chọn và lưu trong một thư mục Provian riêng tư trên Google Drive. Có thể khôi phục trên Android và trên web. Nếu bạn quên mật khẩu sao lưu, không ai mở được bản sao lưu này, kể cả Provian.",
       "phraseTitle": "Chép lại cụm từ khôi phục",
       "phraseDesc": "Chép 12 từ của bạn ra giấy và cất ở nơi an toàn.",
       "recommended": "Khuyến nghị",
       "recommendedApple": "Khuyến nghị trên thiết bị Apple",
       "passkeyPrompt": "Sao lưu ví của bạn bằng khóa truy cập",
       "googleNotSignedIn": "Bạn chưa đăng nhập Google Drive. Hãy thử lại và chọn tài khoản Google của bạn.",
-      "otherWalletMessage": "Google Drive này đã có bản sao lưu của một ví Provian khác. Giữ cả hai bản sao lưu, hay thay bằng bản sao lưu của ví này?",
       "failed": "Sao lưu chưa hoàn tất: {{message}}",
-      "note": "Bạn có thể thêm cách sao lưu khác sau trong Cài đặt."
+      "note": "Bạn có thể thêm cách sao lưu khác sau trong Cài đặt.",
+      "passkeyNotSynced": "Khóa truy cập này chỉ có trên thiết bị này, nên không thể giữ bản sao lưu của bạn: mất thiết bị này sẽ mất cả ví lẫn bản sao lưu. Hãy sao lưu vào Google Drive hoặc ghi lại cụm từ khôi phục."
     },
     "restore": {
       "optionTitle": "Khôi phục bằng khóa truy cập",
@@ -5450,7 +5473,9 @@
     "homeScreen": {
       "beforeWallet": "Thêm Provian vào Màn hình chính trước khi tạo ví để ví ở lại trên thiết bị này: chạm Chia sẻ (trong ••• trên iPhone đời mới), rồi Thêm vào MH chính.",
       "withWallet": "Thêm Provian vào Màn hình chính để ví của bạn ở lại trên thiết bị này: chạm Chia sẻ (trong ••• trên iPhone đời mới), rồi Thêm vào MH chính, và khôi phục ví ở đó một lần bằng bản sao lưu.",
-      "hide": "Ẩn"
+      "hide": "Ẩn",
+      "macBeforeWallet": "Thêm Provian vào Dock trước khi tạo ví để Safari giữ ví trên máy Mac này: chọn Tệp, rồi Thêm vào Dock.",
+      "macWithWallet": "Thêm Provian vào Dock để Safari giữ ví của bạn trên máy Mac này: chọn Tệp, rồi Thêm vào Dock, và khôi phục ví ở đó một lần bằng bản sao lưu."
     },
     "appStore": {
       "title": "Provian đã có trên App Store",

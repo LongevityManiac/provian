@@ -131,7 +131,7 @@ describe('completeHumanJob — the poster\'s confirmation is corroboration, not 
       completion_pe_id: 'pe_delivered',
       // No escrow: the off-chain path is the only path for this job.
     });
-    await completeHumanJob(deps, 'poster', 'poster', '0xposter', 'hjob_1');
+    await completeHumanJob(deps, 'poster', 'poster', '0xposter', 'hjob_1', 'pe_delivered');
     expect(mockGeneratePE).toHaveBeenCalledTimes(1);
     const params = mockGeneratePE.mock.calls[0][1] as GeneratePEParams;
     expect(params.actionType).toBe('human_job_completed');
@@ -152,7 +152,7 @@ describe('completeHumanJob — the poster\'s confirmation is corroboration, not 
       completion_pe_id: 'pe_delivered',
       poster_confirmed_at: 111, confirmation_pe_id: 'pe_first',
     });
-    await completeHumanJob(deps, 'poster', 'poster', '0xposter', 'hjob_1');
+    await completeHumanJob(deps, 'poster', 'poster', '0xposter', 'hjob_1', 'pe_delivered');
     expect(mockGeneratePE).not.toHaveBeenCalled();
     expect(held.confirmation_pe_id).toBe('pe_first');
   });
@@ -200,7 +200,7 @@ describe('a confirmed delivery stands: the confirmation, the delivery shown and 
   it('the confirmation pins, and its PE names, the delivery the poster was shown', async () => {
     mockGeneratePE.mockImplementation(runAtomicHooks('pe_confirmation'));
     const { deps, held } = makeJobDeps({ ...inProgress, completion_pe_id: 'pe_delivered' });
-    await completeHumanJob(deps, 'poster', 'poster', '0xposter', 'hjob_1');
+    await completeHumanJob(deps, 'poster', 'poster', '0xposter', 'hjob_1', 'pe_delivered');
     const params = mockGeneratePE.mock.calls[0][1] as GeneratePEParams;
     expect(params.metadata).toMatchObject({ job_id: 'hjob_1', completion_pe_id: 'pe_delivered' });
     expect(held).toMatchObject({ confirmation_pe_id: 'pe_confirmation', confirmed_completion_pe_id: 'pe_delivered' });
@@ -212,9 +212,119 @@ describe('a confirmed delivery stands: the confirmation, the delivery shown and 
       Object.assign(held, { completion_pe_id: 'pe_replaced' });
       return runAtomicHooks('pe_confirmation')(d, params);
     });
-    await expect(completeHumanJob(deps, 'poster', 'poster', '0xposter', 'hjob_1')).rejects.toThrow(/delivery changed/);
+    await expect(completeHumanJob(deps, 'poster', 'poster', '0xposter', 'hjob_1', 'pe_shown')).rejects.toThrow(/delivery changed/);
     expect(held.poster_confirmed_at).toBeUndefined();
     expect(held.confirmed_completion_pe_id).toBeUndefined();
+  });
+});
+
+describe('a confirmation applies only to the delivery the poster reviewed', () => {
+  const inProgress = {
+    job_id: 'hjob_1', status: 'in_progress',
+    poster_wallet_id: 'poster', poster_address: '0xposter',
+    accepted_applicant_wallet_id: 'worker',
+  };
+
+  it('RED: a revised delivery accepted before the confirmation is read refuses it; nothing is recorded or pinned', async () => {
+    // The poster's screen showed pe_original; the worker revised to pe_revised before the confirmation.
+    const { deps, held, patches } = makeJobDeps({ ...inProgress, completion_pe_id: 'pe_revised' });
+    await expect(completeHumanJob(deps, 'poster', 'poster', '0xposter', 'hjob_1', 'pe_original'))
+      .rejects.toMatchObject({ status: 409, code: 'delivery_changed' });
+    expect(mockGeneratePE).not.toHaveBeenCalled();
+    expect(patches).toEqual([]);
+    expect(held.poster_confirmed_at).toBeUndefined();
+    expect(held.confirmed_completion_pe_id).toBeUndefined();
+  });
+
+  it.each([undefined, null, '', 42, 'pe with spaces'])('RED: a confirmation that names no reviewed delivery (%p) is refused when the job\'s deliveries are not counted', async (reviewed) => {
+    const { deps, patches } = makeJobDeps({ ...inProgress, completion_pe_id: 'pe_delivered' });
+    await expect(completeHumanJob(deps, 'poster', 'poster', '0xposter', 'hjob_1', reviewed))
+      .rejects.toMatchObject({ status: 400, code: 'reviewed_delivery_required' });
+    expect(mockGeneratePE).not.toHaveBeenCalled();
+    expect(patches).toEqual([]);
+  });
+
+  it('RED: a re-confirm naming a delivery other than the one confirmed is refused', async () => {
+    const { deps, patches } = makeJobDeps({
+      ...inProgress, completion_pe_id: 'pe_first', poster_confirmed_at: 111, confirmation_pe_id: 'pe_confirm',
+      confirmed_completion_pe_id: 'pe_first',
+    });
+    await expect(completeHumanJob(deps, 'poster', 'poster', '0xposter', 'hjob_1', 'pe_other'))
+      .rejects.toMatchObject({ status: 409, code: 'delivery_changed' });
+    expect(patches).toEqual([]);
+    // Control: the confirmed delivery itself is accepted (idempotent, no second PE).
+    await completeHumanJob(deps, 'poster', 'poster', '0xposter', 'hjob_1', 'pe_first');
+    expect(mockGeneratePE).not.toHaveBeenCalled();
+  });
+
+  it('control: the delivery the poster reviewed is confirmed and pinned', async () => {
+    mockGeneratePE.mockImplementation(runAtomicHooks('pe_confirmation'));
+    const { deps, held } = makeJobDeps({ ...inProgress, completion_pe_id: 'pe_reviewed' });
+    await completeHumanJob(deps, 'poster', 'poster', '0xposter', 'hjob_1', 'pe_reviewed');
+    expect(held).toMatchObject({ confirmation_pe_id: 'pe_confirmation', confirmed_completion_pe_id: 'pe_reviewed' });
+  });
+});
+
+describe('a client that does not name the delivery: accepted only for a job with exactly one delivery ever', () => {
+  const inProgress = {
+    job_id: 'hjob_1', status: 'in_progress',
+    poster_wallet_id: 'poster', poster_address: '0xposter',
+    accepted_applicant_wallet_id: 'worker',
+  };
+
+  it('every delivery is counted from the first; one replacing an uncounted delivery makes the count unknown', async () => {
+    const fresh = makeJobDeps({ ...inProgress });
+    mockGeneratePE.mockImplementationOnce(runAtomicHooks('pe_first'));
+    await deliverHumanJob(fresh.deps, 'worker', 'agent_worker', '0xworker', 'hjob_1', { deliverable_body: 'first' });
+    expect(fresh.held).toMatchObject({ completion_pe_id: 'pe_first', delivery_count: 1 });
+    mockGeneratePE.mockImplementationOnce(runAtomicHooks('pe_second'));
+    await deliverHumanJob(fresh.deps, 'worker', 'agent_worker', '0xworker', 'hjob_1', { deliverable_body: 'revised' });
+    expect(fresh.held).toMatchObject({ completion_pe_id: 'pe_second', delivery_count: 2 });
+    const uncounted = makeJobDeps({ ...inProgress, completion_pe_id: 'pe_before_counting' });
+    await deliverHumanJob(uncounted.deps, 'worker', 'agent_worker', '0xworker', 'hjob_1', { deliverable_body: 'revised' });
+    expect(uncounted.held.delivery_count).toBeNull();
+  });
+
+  it('control: a job delivered once, confirmed by a client that names nothing, confirms and pins that delivery', async () => {
+    mockGeneratePE.mockImplementation(runAtomicHooks('pe_confirmation'));
+    const { deps, held } = makeJobDeps({ ...inProgress, completion_pe_id: 'pe_only', delivery_count: 1 });
+    await completeHumanJob(deps, 'poster', 'poster', '0xposter', 'hjob_1', undefined);
+    expect(held).toMatchObject({ confirmation_pe_id: 'pe_confirmation', confirmed_completion_pe_id: 'pe_only' });
+  });
+
+  it('RED: a job with a revision, confirmed by a client that names nothing, is refused and nothing is recorded', async () => {
+    const { deps, held, patches } = makeJobDeps({ ...inProgress });
+    mockGeneratePE.mockImplementationOnce(runAtomicHooks('pe_first'));
+    await deliverHumanJob(deps, 'worker', 'agent_worker', '0xworker', 'hjob_1', { deliverable_body: 'first' });
+    mockGeneratePE.mockImplementationOnce(runAtomicHooks('pe_revised'));
+    await deliverHumanJob(deps, 'worker', 'agent_worker', '0xworker', 'hjob_1', { deliverable_body: 'revised' });
+    const written = patches.length;
+    await expect(completeHumanJob(deps, 'poster', 'poster', '0xposter', 'hjob_1', undefined))
+      .rejects.toMatchObject({ status: 400, code: 'reviewed_delivery_required' });
+    expect(mockGeneratePE).toHaveBeenCalledTimes(2);
+    expect(patches).toHaveLength(written);
+    expect(held.poster_confirmed_at).toBeUndefined();
+  });
+
+  it.each([
+    ['its deliveries predate counting', {}],
+    ['a delivery replaced an uncounted one', { delivery_count: null }],
+    ['it has had two deliveries', { delivery_count: 2 }],
+    ['the count is not a number', { delivery_count: '1' }],
+  ])('RED: unknown = block — a client naming nothing is refused when %s', async (_why, over) => {
+    const { deps, patches } = makeJobDeps({ ...inProgress, completion_pe_id: 'pe_current', ...over });
+    await expect(completeHumanJob(deps, 'poster', 'poster', '0xposter', 'hjob_1', undefined))
+      .rejects.toMatchObject({ status: 400, code: 'reviewed_delivery_required' });
+    expect(mockGeneratePE).not.toHaveBeenCalled();
+    expect(patches).toEqual([]);
+  });
+
+  it('a client that names a delivery is always checked against it, whatever the count', async () => {
+    const { deps } = makeJobDeps({ ...inProgress, completion_pe_id: 'pe_current', delivery_count: 1 });
+    await expect(completeHumanJob(deps, 'poster', 'poster', '0xposter', 'hjob_1', 'pe_other'))
+      .rejects.toMatchObject({ status: 409, code: 'delivery_changed' });
+    await expect(completeHumanJob(deps, 'poster', 'poster', '0xposter', 'hjob_1', null))
+      .rejects.toMatchObject({ status: 400, code: 'reviewed_delivery_required' });
   });
 });
 

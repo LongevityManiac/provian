@@ -35,7 +35,7 @@ afterEach(() => { if (dir) fs.rmSync(dir, { recursive: true, force: true }); });
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'provian-hook-')); });
 
 /** A GitConfigIO backed by an in-memory config map, rooted at `dir`. */
-function fakeGit(cfg: { local?: Record<string, string>; global?: Record<string, string> }): GitConfigIO {
+function fakeGit(cfg: { local?: Record<string, string>; global?: Record<string, string>; system?: Record<string, string> }): GitConfigIO {
   return {
     repoRoot: () => dir,
     get: (scope, key) => (cfg[scope]?.[key] ?? null),
@@ -149,8 +149,8 @@ describe('installIntoRepo — the custom-hooksPath repo (real .githooks layout)'
 });
 
 // ---------------------------------------------------------------------------
-describe('installGlobal — merges prior global hooks (hole A)', () => {
-  it('copies the user’s prior global hooks into the target before setting core.hooksPath', () => {
+describe('installGlobal — chains to the prior global hooks path (hole A)', () => {
+  it('writes a dispatcher that chains to the prior path, and remembers it for uninstall', () => {
     const prior = path.join(dir, 'prior-hooks');
     const target = path.join(dir, 'provian-hooks');
     fs.mkdirSync(prior, { recursive: true });
@@ -160,10 +160,10 @@ describe('installGlobal — merges prior global hooks (hole A)', () => {
     const git = fakeGit(cfg);
     const res = installGlobal({ git, section: SECTION, targetDir: target, prevFile: path.join(dir, '.prev') });
 
-    // The prior pre-commit was merged (still runs under the new path)...
-    expect(res.merged).toContain('pre-commit');
-    expect(fs.existsSync(path.join(target, 'pre-commit'))).toBe(true);
-    // ...our post-commit is installed...
+    // Nothing is copied: the dispatcher runs the prior hook where it lives.
+    expect(res.merged).toEqual([]);
+    expect(fs.readFileSync(path.join(target, 'pre-commit'), 'utf-8')).toContain(`provian_previous='${prior}'`);
+    // ...our post-commit carries the capture...
     expect(fs.readFileSync(path.join(target, 'post-commit'), 'utf-8')).toContain('echo provian-pe');
     // ...core.hooksPath now points at us...
     expect(cfg.global['core.hooksPath']).toBe(target);

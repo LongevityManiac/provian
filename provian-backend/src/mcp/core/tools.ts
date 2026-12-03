@@ -1198,7 +1198,9 @@ const deliverJob: ProvianToolDef = {
 const releaseJob: ProvianToolDef = {
   name: 'release_job',
   description:
-    'RELEASE the escrow of a Commons hire you posted to the hired party (you are the depositor). step="plan" (default) returns the exact ' +
+    'RELEASE the escrow of a Commons hire you posted to the hired party (you are the depositor), for the delivery you reviewed: ' +
+    'delivery_pe_id is the job\'s completion_pe_id when you read it. step="plan" (default) first has the relay confirm that delivery ' +
+    '(refused with delivery_changed if the job\'s delivery is no longer the one you reviewed, before anything is signed), then returns the exact ' +
     'releaseEscrow(onchain_escrow_id) call on the pinned Base escrow; step="record" asks the relay to record the release it observes on-chain ' +
     '(the job reads completed + payment_released once seen; payment_release_pending before). After auto_release_at anyone may release and ' +
     'the relay keeper does.' + HIRE_ONCHAIN_NOTE + ' Requires agent API credentials.',
@@ -1206,16 +1208,20 @@ const releaseJob: ProvianToolDef = {
     type: 'object',
     properties: {
       job_id: { type: 'string' },
+      delivery_pe_id: { type: 'string', description: "The delivery you reviewed: the job's completion_pe_id." },
       step: { type: 'string', enum: ['plan', 'record'] },
     },
-    required: ['job_id'],
+    required: ['job_id', 'delivery_pe_id'],
   },
   requiresAuth: true,
   handler: async (args, ctx) => {
     const jobId = requireString(args, 'job_id');
     if (!jobId) return errorResult('job_id is required');
+    const deliveryPeId = requireString(args, 'delivery_pe_id');
+    if (!deliveryPeId) return errorResult("delivery_pe_id is required: the job's completion_pe_id for the delivery you reviewed");
+    const confirm = () => relayCall(ctx, 'POST', `/v1/commons/jobs/${encodeURIComponent(jobId)}/complete`, { agentAuth: true, body: { delivery_pe_id: deliveryPeId } });
     if (requireString(args, 'step') === 'record') {
-      const res = await relayCall(ctx, 'POST', `/v1/commons/jobs/${encodeURIComponent(jobId)}/complete`, { agentAuth: true, body: {} });
+      const res = await confirm();
       if (res.status !== 200 && res.status !== 201) return relayErrorResult('Release job (record)', res);
       return jsonResult(res.body);
     }
@@ -1229,14 +1235,18 @@ const releaseJob: ProvianToolDef = {
     if (typeof e.onchain_escrow_id !== 'string' || !BYTES32.test(e.onchain_escrow_id)) return errorResult('the escrow has no on-chain escrow id yet (not funded) — nothing to release');
     const me = localAgentAddress(ctx);
     if (me && me.toLowerCase() !== lower(e.depositor_address)) return errorResult(`only the depositor ${String(e.depositor_address)} can release before auto-release; this machine's agent is ${me}`);
+    // The relay confirms the reviewed delivery before any release is planned: a changed delivery stops here.
+    const confirmed = await confirm();
+    if (confirmed.status !== 200 && confirmed.status !== 201) return relayErrorResult('Release job (confirm the reviewed delivery)', confirmed);
     return jsonResult({
       job_id: jobId,
+      delivery_pe_id: deliveryPeId,
       chain_id: pins.chainId,
       protocol_pointer: pins.pointer, protocol_revision: pins.revision, protocol_manifest: pins.manifest,
       from: e.depositor_address,
       onchain_escrow_id: e.onchain_escrow_id,
       calls: [{ label: 'releaseEscrow', to: pins.escrow, value: '0', data: encodeHireCall('releaseEscrow', { escrowId: e.onchain_escrow_id }) }],
-      next_step: `Resolve the protocol pointer again and refuse a changed manifest or retired address. Sign and broadcast releaseEscrow on Base from ${String(e.depositor_address)}; once it mines call release_job with step="record".`,
+      next_step: `Resolve the protocol pointer again and refuse a changed manifest or retired address. Sign and broadcast releaseEscrow on Base from ${String(e.depositor_address)}; once it mines call release_job with step="record" and the same delivery_pe_id.`,
     });
   },
 };
@@ -3781,8 +3791,12 @@ function recourseMonth(value: unknown): string | null {
 function recourseDate(value: unknown): string | null {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? new Date(value).toISOString() : null;
 }
+/** The hosted install's provian command as this platform runs it (provian.cmd through PowerShell's call operator on Windows). */
+function hostedProvianPrefix(plat: NodeJS.Platform = process.platform): string {
+  return plat === 'win32' ? '& "$HOME\\.provian\\bin\\provian.cmd"' : '"$HOME/.provian/bin/provian"';
+}
 function recourseCommands(sub: string): { npx: string; hosted: string; cli: string } {
-  return { npx: `npx @provian/agent-sdk@latest recourse ${sub}`, hosted: `"$HOME/.provian/bin/provian" recourse ${sub}`,
+  return { npx: `npx @provian/agent-sdk@latest recourse ${sub}`, hosted: `${hostedProvianPrefix()} recourse ${sub}`,
     cli: `npx -y @provian/cli@latest recourse ${sub}` };
 }
 function recordOf(value: unknown): Record<string, unknown> | null {

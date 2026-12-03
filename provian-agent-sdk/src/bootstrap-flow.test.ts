@@ -468,10 +468,12 @@ describe('renderBootstrapOutcome — a link that did not file is a FAILURE, not 
       }
     });
 
-    it('Windows (no sh wrapper): the PowerShell form calls the runtime by absolute path, never a bare `node`', () => {
-      expect(hostedProvianCommand('win32', 'C:\\Users\\bot\\.provian\\node\\node.exe'))
-        .toBe('& "C:\\Users\\bot\\.provian\\node\\node.exe" "$HOME/.provian/agent.js"');
-      expect(hostedProvianCommand('linux', '/x/node')).toBe(AGENT_PROVIAN_COMMAND_HOSTED);
+    it('Windows: the PowerShell form calls the provian.cmd wrapper with the call operator, never a POSIX path or a bare `node`', () => {
+      expect(hostedProvianCommand('win32')).toBe('& "$HOME\\.provian\\bin\\provian.cmd"');
+      expect(hostedProvianCommand('linux')).toBe(AGENT_PROVIAN_COMMAND_HOSTED);
+      // RED control: the POSIX wrapper is a document to PowerShell, and a quoted path with no `&` is a string.
+      expect(hostedProvianCommand('win32')).not.toBe(AGENT_PROVIAN_COMMAND_HOSTED);
+      expect(hostedProvianCommand('win32').startsWith('& ')).toBe(true);
     });
 
     it('a machine whose harness sessions Provian reads is told they are recorded from their own records', () => {
@@ -583,7 +585,10 @@ describe('defaultBootstrapDeps.registerDevice wire shape', () => {
   });
 
   it('RED CONTROL: a non-2xx response throws (registration failure is never silent)', async () => {
-    await expect(capture({ status: 400 })).rejects.toThrow(/device registration failed \(400\)/);
+    // A temp credentials path: the real ~/.provian/credentials of the machine running the suite
+    // must not decide this (a person's own device there is, rightly, never replaced).
+    const dir = mkdtempSync(join(tmpdir(), 'provian-reg-400-'));
+    await expect(capture({ status: 400, credsPath: join(dir, 'credentials') })).rejects.toThrow(/device registration failed \(400\)/);
   });
 
   // ── F-A3-1 — the credential handoff (the sweep's HIGH silent gap) ──────────

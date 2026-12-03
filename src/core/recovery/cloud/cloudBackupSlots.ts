@@ -4,9 +4,9 @@
  * One iCloud / Google account can back up more than one wallet. The PRIMARY key
  * (`provian_cloud_backup_v2`) holds the first wallet backed up on the account — every build
  * since the v2 backup reads and writes it. A wallet whose account's primary already holds
- * ANOTHER wallet's backup, and whose owner chose to KEEP that backup, is written to its own
- * key, `provian_cloud_backup_v2__<address>`, so both wallets stay recoverable. Replacing the
- * primary stays possible, as the owner's explicit choice.
+ * ANOTHER wallet's backup (or one that does not say whose it is) is written to its own key,
+ * `provian_cloud_backup_v2__<address>`, so both wallets stay recoverable. A backup never
+ * replaces another wallet's backup; only a wallet's own older backup is overwritten.
  *
  * Dependency-light (no native module, no React Native) so the decisions are testable on both
  * platform backends; CloudBackupV2.ts does the I/O.
@@ -61,39 +61,25 @@ export function backupOwnerOf(raw: string | null): string | null {
     }
 }
 
-/**
- * What the owner said when the primary holds another wallet's backup: keep that backup (this
- * wallet gets its own key) or replace it. Undefined = not asked yet.
- */
-export type OtherWalletBackupChoice = 'keep' | 'replace';
-
-export type BackupTarget =
-    | { kind: 'write'; key: string }
-    /** The primary holds another wallet's backup and the owner has not chosen Keep or Replace. */
-    | { kind: 'ask'; existingWalletAddress: string | null };
+export type BackupTarget = { kind: 'write'; key: string };
 
 /**
- * Where this wallet's backup is written.
+ * Where this wallet's backup is written. Never over another wallet's backup:
  *  - the primary when it is empty or already this wallet's (a re-backup);
- *  - this wallet's own key when it already has one (a re-backup — never asks again);
- *  - otherwise the primary holds another wallet's backup (or one that does not say whose):
- *    Keep → this wallet's own key, the primary untouched; Replace → the primary; no choice → ask.
+ *  - otherwise this wallet's own key: the primary holds another wallet's backup, or one that does
+ *    not say whose it is (an unreadable blob counts: it is somebody's), and stays untouched.
  */
 export function resolveBackupTarget(input: {
     address: string;
     primaryRaw: string | null;
     walletKeyRaw: string | null;
-    choice?: OtherWalletBackupChoice;
 }): BackupTarget {
     const me = input.address.toLowerCase();
     // Anything in the primary counts as in use — an unreadable blob is still somebody's.
     const primaryInUse = input.primaryRaw !== null && input.primaryRaw !== '';
     const primaryOwner = backupOwnerOf(input.primaryRaw);
     if (!primaryInUse || primaryOwner === me) return { kind: 'write', key: PRIMARY_BACKUP_KEY };
-    if (isV2Backup(input.walletKeyRaw)) return { kind: 'write', key: walletBackupKey(me) };
-    if (input.choice === 'keep') return { kind: 'write', key: walletBackupKey(me) };
-    if (input.choice === 'replace') return { kind: 'write', key: PRIMARY_BACKUP_KEY };
-    return { kind: 'ask', existingWalletAddress: primaryOwner };
+    return { kind: 'write', key: walletBackupKey(me) };
 }
 
 /** One backup the cloud account holds. */

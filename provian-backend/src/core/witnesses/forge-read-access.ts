@@ -26,8 +26,10 @@ import {
   type ForgeRepoRef,
   type RepoProbe,
 } from './forge-commit-confirmation';
+import { proveForgeIdentity } from './forge-identity';
 
 export type RepoProbeFn = (repo: ForgeRepoRef, token: string | null) => Promise<RepoProbe>;
+export type ProveIdentityFn = typeof proveForgeIdentity;
 
 export interface ReadAccessAnswer {
   readonly status: number;
@@ -111,6 +113,8 @@ export async function setInstallReadToken(
     readonly token: unknown;
     readonly nowMs: number;
     readonly probe?: RepoProbeFn;
+    /** Test seam: how the token's owner is read from the forge (default: forge-identity.ts). */
+    readonly proveIdentity?: ProveIdentityFn;
   },
 ): Promise<ReadAccessAnswer> {
   if (!isPlausibleReadToken(params.token)) {
@@ -137,7 +141,23 @@ export async function setInstallReadToken(
     { userId: params.userId, installationId: params.installationId },
     { read_token_sealed: sealForgeReadToken(repo.provider, repo.projectPath, params.token), read_token_set_at: params.nowMs });
   if (!written) return { status: 404, body: { error: 'install_not_found' } };
-  return { status: 200, body: { read_token_set: true, installation_id: params.installationId } };
+  // When the token is the owner's own personal token, the forge also says whose
+  // account it is: that proves the owner's identity, so the owner's own commits
+  // in their projects credit them. A project or repository token answers as no
+  // person and proves nothing. Best-effort: the read access stands either way.
+  let identityProven = false;
+  try {
+    const proof = await (params.proveIdentity ?? proveForgeIdentity)(db, {
+      provider: repo.provider, walletId: params.userId, token: params.token, nowMs: params.nowMs,
+    });
+    identityProven = proof.ok;
+  } catch {
+    identityProven = false;
+  }
+  return {
+    status: 200,
+    body: { read_token_set: true, installation_id: params.installationId, identity_proven: identityProven },
+  };
 }
 
 /** Remove the caller's read token. Idempotent. */

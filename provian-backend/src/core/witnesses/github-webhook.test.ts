@@ -1,3 +1,4 @@
+import { createProvenAuthorMapping, proveAuthorKeyForTest } from './__test-helpers__/prove-identity';
 /**
  * github-webhook handler tests.
  *
@@ -108,6 +109,8 @@ function makePushPayload(overrides: Record<string, unknown> = {}): Record<string
     commits: [
       {
         id: 'abc1234567890abc1234567890abc1234567890a',
+        // GitHub's own statement that this push first brought the commit to the repository.
+        distinct: true,
         added: ['x.ts'], removed: [], modified: ['y.ts'],
         author: { email: 'octocat@users.noreply.github.com', username: 'octocat' },
       },
@@ -623,6 +626,8 @@ describe('handleGitHubWebhook - status code matrix', () => {
       verified_by: 'agent_wallet_signature',
       status: 'active',
     });
+    // The credited agent proved the identity on GitHub (its sign-in link verified the address).
+    await proveAuthorKeyForTest(deps.db, 'github', 'wallet_aw_atlas', atlasKey);
 
     const payload = makePushPayload({
       head_commit: {
@@ -633,6 +638,7 @@ describe('handleGitHubWebhook - status code matrix', () => {
       commits: [
         {
           id: 'abc1234567890abc1234567890abc1234567890a',
+          distinct: true,
           added: ['x.ts'],
           removed: [],
           modified: ['y.ts'],
@@ -686,6 +692,7 @@ describe('handleGitHubWebhook - status code matrix', () => {
       },
       commits: [{
         id: 'abc1234567890abc1234567890abc1234567890a',
+        distinct: true,
         added: ['z.ts'], removed: [], modified: [],
         author: { email: 'stranger@example.com', username: 'stranger' },
       }],
@@ -716,6 +723,7 @@ describe('handleGitHubWebhook - status code matrix', () => {
       },
       commits: [{
         id: 'abc1234567890abc1234567890abc1234567890a',
+        distinct: true,
         added: ['z.ts'], removed: [], modified: [],
         author: { email: 'stranger@example.com', username: 'stranger' },
       }],
@@ -829,7 +837,7 @@ describe('handleGitHubWebhook - status code matrix', () => {
         author: { email: 'stranger@example.com', username: 'stranger' },
       },
       commits: [{
-        id: 'abc1234567890abc1234567890abc1234567890a', added: ['s.ts'], removed: [], modified: [],
+        id: 'abc1234567890abc1234567890abc1234567890a', distinct: true, added: ['s.ts'], removed: [], modified: [],
         author: { email: 'stranger@example.com', username: 'stranger' },
       }],
       pusher: { name: 'octocat', email: 'octocat@users.noreply.github.com' },
@@ -867,6 +875,7 @@ describe('handleGitHubWebhook - re-install never orphans author mappings', () =>
       },
       commits: [{
         id: 'abc1234567890abc1234567890abc1234567890a',
+        distinct: true,
         added: ['a.ts'], removed: [], modified: [],
         author: { email: 'atlas@example.com', username: 'atlasbot' },
       }],
@@ -875,7 +884,7 @@ describe('handleGitHubWebhook - re-install never orphans author mappings', () =>
   }
 
   async function seedExplicitAtlasMapping(deps: any, forgeAccountId: string): Promise<void> {
-    await createVerifiedAuthorMapping(deps.db, {
+    await createProvenAuthorMapping(deps.db, {
       provider: 'github',
       forgeAccountId,
       forgeAccountLogin: 'octocat',
@@ -949,16 +958,21 @@ describe('handleGitHubWebhook - re-install never orphans author mappings', () =>
     // Era 2: reinstall (new installation_id) bound to wallet_B (the 08-13 shape).
     await createServiceInstall(deps.db, { user_id: 'wallet_B', provider: 'github', installation_id: '777' });
     seedOwnerWallet(store, 'wallet_B');
-    const body2 = JSON.stringify(makePushPayload({ installation: { id: 777, node_id: 'MDIz' } }));
+    // Era 2's push carries a NEW commit by the owner (the era-1 commit already earned once).
+    const era2Sha = 'bcd2345678901bcd2345678901bcd2345678901b';
+    const era2Commit = { id: era2Sha, distinct: true, added: ['z.ts'], removed: [], modified: [],
+      author: { email: 'octocat@users.noreply.github.com', username: 'octocat' } };
+    const body2 = JSON.stringify(makePushPayload({
+      installation: { id: 777, node_id: 'MDIz' }, after: era2Sha,
+      head_commit: { ...era2Commit, message: 'more' }, commits: [era2Commit],
+    }));
     const result = await handleGitHubWebhook(deps, {
       rawBody: body2, signatureHeader: signPayload(body2, CONFIG_ENABLED.webhookSecret!),
       eventType: 'push', deliveryId: 'd-era2', config: CONFIG_ENABLED,
     });
     expect(result.status).toBe(200);
     expect(result.body.dropped).toBeUndefined();
-    // Same commit sha in both eras, so era 2 also (correctly) emits a
-    // cross-witness corroboration_signal PE against the era-1 PE — count only
-    // the commit PEs here.
+    // Count only the commit PEs here.
     const commitPEs = enqueued.filter((e) => e.pe.action_type === 'service:github_commit');
     expect(commitPEs).toHaveLength(2);
     expect(commitPEs[1].pe.wallet_id).toBe('wallet_B');
@@ -980,7 +994,7 @@ describe('handleGitHubWebhook - re-install never orphans author mappings', () =>
     const { deps, enqueued, store } = makeFakeDeps();
     await createServiceInstall(deps.db, { user_id: 'wallet_A', provider: 'github', installation_id: '42' });
     // The owner's own identity (octocat) is EXPLICITLY routed to an agent wallet.
-    await createVerifiedAuthorMapping(deps.db, {
+    await createProvenAuthorMapping(deps.db, {
       provider: 'github',
       forgeAccountId: OWNER_ACCOUNT_ID,
       forgeAccountLogin: 'octocat',
@@ -1258,6 +1272,7 @@ describe('handleGitHubWebhook - cross-witness corroboration via CorroborationMan
       author_key_type: 'email', author_key: 'atlas@example.com', author_key_hash: 'hash_atlas',
       verified_by: 'agent_wallet_signature', status: 'active',
     });
+    await proveAuthorKeyForTest(deps.db, 'github', 'wallet_aw_atlas', atlasKey);
 
     // Atlas's OWN prior device-witness PE for the commit — user_id is the AGENT ID.
     const sha = 'abc1234567890abc1234567890abc1234567890a';
@@ -1269,7 +1284,7 @@ describe('handleGitHubWebhook - cross-witness corroboration via CorroborationMan
 
     const payload = makePushPayload({
       head_commit: { id: sha, message: 'fix', author: { email: 'Atlas@Example.com', username: 'Atlas' } },
-      commits: [{ id: sha, added: ['x.ts'], removed: [], modified: ['y.ts'], author: { email: 'Atlas@Example.com', username: 'Atlas' } }],
+      commits: [{ id: sha, distinct: true, added: ['x.ts'], removed: [], modified: ['y.ts'], author: { email: 'Atlas@Example.com', username: 'Atlas' } }],
     });
     const body = JSON.stringify(payload);
     const result = await handleGitHubWebhook(deps, {
@@ -1286,24 +1301,26 @@ describe('handleGitHubWebhook - cross-witness corroboration via CorroborationMan
   });
 });
 
-it('resolves Claude cloud pushes to the signed human sender on both branches, with the same wallet and SHA', async () => {
+it('a Claude cloud commit credits the signed human sender once, however many branches carry it', async () => {
   const { deps, store, enqueued } = makeFakeDeps();
   await createServiceInstall(deps.db, { user_id: 'install-owner', provider: 'github', installation_id: '42' });
   seedOwnerWallet(store, 'install-owner');
   for (const [id, wallet] of [['777', 'cloud-wallet'], ['778', 'bot-wallet']]) {
-    await createVerifiedAuthorMapping(deps.db, {
+    await createProvenAuthorMapping(deps.db, {
       provider: 'github', forgeAccountId: OWNER_ACCOUNT_ID, sourceOwnerWalletId: 'install-owner',
       agentWalletId: wallet, agentId: wallet, agentAddress: '0x1',
       authorKey: normalizeAuthorKey({ type: 'account_id', value: id })!,
     });
   }
   const sha = '10f120c851a802a71699ff2ce9ccffbb92b0fed5';
-  const deliver = (branch: string, sender: { id: number; login: string; type: string }, email = 'noreply@anthropic.com') => {
-    const head = { id: sha, message: 'A cloud edit\n\nClaude-Session: example',
+  const deliver = (branch: string, sender: { id: number; login: string; type: string }, email = 'noreply@anthropic.com',
+    distinct = true) => {
+    const head = { id: sha, distinct, message: 'A cloud edit\n\nClaude-Session: example',
       author: { name: 'Claude', email, username: email === 'noreply@anthropic.com' ? 'claude' : 'collaborator' } };
     const rawBody = JSON.stringify(makePushPayload({
       after: sha, ref: `refs/heads/${branch}`, sender, pusher: { name: sender.login }, head_commit: head,
-      commits: [{ id: 'a'.repeat(40), author: { username: 'octocat' } }, head],
+      // An earlier commit already in the repository: GitHub lists it as not distinct, and it earns nothing.
+      commits: [{ id: 'a'.repeat(40), distinct: false, author: { username: 'octocat' } }, head],
     }));
     return handleGitHubWebhook(deps, { rawBody, eventType: 'push', config: CONFIG_ENABLED,
       signatureHeader: signPayload(rawBody, CONFIG_ENABLED.webhookSecret!), deliveryId: branch });
@@ -1313,9 +1330,11 @@ it('resolves Claude cloud pushes to the signed human sender on both branches, wi
   expect((await deliver('bot', { id: 778, login: 'vendor[bot]', type: 'Bot' })).body.reason).toBe('unmapped_author');
   expect(enqueued).toHaveLength(0);
   expect((await deliver('master', human)).body.pe_id).toBeDefined();
-  expect((await deliver('prod', human)).body.pe_id).toBeDefined();
-  expect(enqueued).toHaveLength(2); // Neither branch can corroborate the same forge's act.
+  // A second branch carrying the same commit (GitHub: not distinct) earns nothing new.
+  expect((await deliver('prod', human, 'noreply@anthropic.com', false)).body.reason).toBe('no_commit_introduced_by_push');
+  // RED: even a delivery claiming the commit is new to its branch cannot mint it again.
+  expect((await deliver('prod-2', human)).body.reason).toBe('commit_already_witnessed');
   expect(enqueued.filter(act => act.pe.action_type === 'service:github_commit').map(act =>
     [act.intake.actor_id, (act.pe.metadata as Record<string, unknown>).commit_sha]))
-    .toEqual([['cloud-wallet', sha], ['cloud-wallet', sha]]);
+    .toEqual([['cloud-wallet', sha]]);
 });

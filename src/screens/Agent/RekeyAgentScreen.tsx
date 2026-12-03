@@ -53,6 +53,7 @@ import {
     type AgentOnboardingErrorMessage,
 } from '../../core/agents/agentOnboardingErrors';
 import BackButton from '../../components/BackButton';
+import RestoreOsToggle, { restoreCommandFor, type RestoreOs } from './RestoreOsToggle';
 
 type Phase = 'confirm' | 'gating' | 'running' | 'ready' | 'error';
 
@@ -66,7 +67,9 @@ const RekeyAgentScreen = (): React.JSX.Element => {
     const agentName = route.params?.agentName;
 
     const [phase, setPhase] = useState<Phase>('confirm');
-    const [command, setCommand] = useState<string | null>(null);
+    const [commands, setCommands] = useState<{ command: string; windowsCommand: string } | null>(null);
+    const [os, setOs] = useState<RestoreOs>('unix');
+    const command = commands ? restoreCommandFor(os, commands) : null;
     const [payloadRevealed, setPayloadRevealed] = useState(false);
     // The payload (new key + rotated API credentials) is shown exactly once: the credentials are
     // not escrowed, so it neither times out nor drops on background (a phone locked on the way to
@@ -129,7 +132,7 @@ const RekeyAgentScreen = (): React.JSX.Element => {
                     await completeRekey(walletId);
                     setNewAddress(result.newAddress);
                     setSweep(result.sweep);
-                    setCommand(result.command);
+                    setCommands({ command: result.command, windowsCommand: result.windowsCommand });
                     holdPayload(result.payload);
                     setPayloadRevealed(false);
                     setPhase('ready');
@@ -289,6 +292,8 @@ const RekeyAgentScreen = (): React.JSX.Element => {
                                 {t('rekeyAgent.step1Title')}
                             </Text>
                             <Text style={styles.stepBody}>{t('rekeyAgent.step1Body')}</Text>
+
+                            <RestoreOsToggle os={os} onChange={setOs} />
 
                             <ActionTouchable style={styles.cmdBlock} onPress={onCopy} activeOpacity={0.7}>
                                 <Text style={styles.cmdText} selectable>{command}</Text>

@@ -58,6 +58,7 @@
 import { nodeEnsureSh, nodeEnsurePs, BOOTSTRAP_NODE_VERSION } from './bootstrap-node-ensure';
 import { staticInstallLines } from './agent-bootstrap-script';
 import { verifiedBundleFetchPs, verifiedBundleFetchSh } from './signed-release-install';
+import { PS_STOP, provianCommandOnPathPs, psInstallFrame } from './powershell-install-frame';
 
 /** Path POST /v1/bootstrap/device serves the script. */
 export const DEVICE_BOOTSTRAP_SCRIPT_ROUTE = '/v1/bootstrap/device';
@@ -145,7 +146,7 @@ fi`;
 }
 
 /**
- * PowerShell twin of deviceRegisterSh. Expects `Say`, $SetupToken and $RelayUrl, and $bundle set
+ * PowerShell twin of deviceRegisterSh. Runs inside psInstallFrame. Expects `Say`, $SetupToken and $RelayUrl, and $bundle set
  * only after the release check passed (verifiedBundleFetchPs).
  */
 export function deviceRegisterPs(): string {
@@ -164,7 +165,7 @@ $env:PROVIAN_BUNDLE_PATH = $bundle
 if ($LASTEXITCODE -ne 0) {
   Say ''
   Say 'Provian setup could not finish. Generate a fresh command in the Provian app and paste it again.'
-  exit 1
+  ${PS_STOP}
 }`;
 }
 
@@ -199,22 +200,19 @@ ${deviceRegisterSh()}
  */
 export function buildDeviceBootstrapPowershell(params: DeviceBootstrapParams): string {
   const { token, relayUrl } = normalize(params, 'buildDeviceBootstrapPowershell');
-  return `# Provian desktop setup — registers this computer and starts witnessing your work.
+  return psInstallFrame(`# Provian desktop setup — registers this computer and starts witnessing your work.
 # One paste: ensures Node.js, fetches Provian's onboarding bundle and runs it only after
 # checking the release manifest's Ed25519 signature against the key written below, then the
 # bundle's length and sha256 against that manifest; the verified bundle registers the device and
-# installs the git hook and observer.
-$ErrorActionPreference = 'Stop'
-
-$RelayUrl = '${relayUrl}'
+# installs the git hook and observer.`, `$RelayUrl = '${relayUrl}'
 $SetupToken = '${token}'
-
-function Say($m) { [Console]::Error.WriteLine($m) }
 
 ${nodeEnsurePs()}
 
 ${verifiedBundleFetchPs()}
 
+${provianCommandOnPathPs()}
+
 ${deviceRegisterPs()}
-`;
+`);
 }

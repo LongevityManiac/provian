@@ -99,4 +99,20 @@ describe('agentRekeyCrypto', () => {
     expect(command).not.toContain('pvns_supersecret');
     expect(command).not.toContain('private_key');
   });
+
+  it('buildAgentRekeyCommand : Windows gets the install.ps1 line, keyless', () => {
+    const { windowsCommand } = buildAgentRekeyCommand({
+      walletId: 'wallet_aw_x', privateKeyHex: 'b'.repeat(64),
+      apiKey: 'pvn_live_0123456789abcde', apiSecret: 'pvns_supersecret', relayUrl: 'https://api.example/',
+    });
+    expect(windowsCommand.split('\n')[1]).toBe(
+      "$env:PROVIAN_RESTORE_WALLET_ID='wallet_aw_x'; $env:PROVIAN_RELAY_URL='https://api.example'; irm https://provian.ai/install.ps1 | iex",
+    );
+    // RED CONTROL: no POSIX install.sh form, and no key or credential in the Windows command.
+    expect(windowsCommand).not.toContain('install.sh');
+    expect(windowsCommand).not.toMatch(/(^|[\s|])PROVIAN_RESTORE_WALLET_ID=/);
+    expect(windowsCommand).not.toContain('b'.repeat(64));
+    expect(windowsCommand).not.toContain('pvns_supersecret');
+    expect(windowsCommand).not.toContain('private_key');
+  });
 });

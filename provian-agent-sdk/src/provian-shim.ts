@@ -3,6 +3,12 @@
  * `"$HOME/.provian/bin/provian" <verb>` from its shell instead of `<node> ~/.provian/agent.js <verb>`
  *.
  *
+ * On Windows the wrapper is `~\.provian\bin\provian.cmd`, which runs the same way in PowerShell
+ * and in cmd (the installer puts `~\.provian\bin` on the user's PATH, so `provian <verb>` works in
+ * a new window, and `& "$HOME\.provian\bin\provian.cmd" <verb>` works anywhere). No `.ps1` is
+ * written: PowerShell's default execution policy refuses to run one. A POSIX `provian` file an
+ * earlier install wrote there is removed, since Windows cannot run it.
+ *
  * The wrapper execs an ABSOLUTE node — the runtime that wrote it (`process.execPath`), exactly as
  * the git hook bakes its node (`hook-install.ts::resolveReportPeCmd`). A hosted box may have no
  * `node` on PATH at all: the bootstrap prelude fetches a private runtime to
@@ -20,8 +26,8 @@ import * as path from 'path';
 import { homedir } from 'os';
 import { resolveStoreCapableNodeBin } from './observer/node-runtime-heal';
 
-export function provianShimPath(home: string = homedir()): string {
-  return path.join(home, '.provian', 'bin', 'provian');
+export function provianShimPath(home: string = homedir(), plat: NodeJS.Platform = process.platform): string {
+  return path.join(home, '.provian', 'bin', plat === 'win32' ? 'provian.cmd' : 'provian');
 }
 
 /** Set by the wrapper on a command the agent typed (see the `observe` verb in bootstrap.ts). */
@@ -53,6 +59,29 @@ export function provianShimContent(bundlePath: string, nodeBin: string): string 
   ].join('\n');
 }
 
+/**
+ * A path inside a cmd double-quoted string: `"` cannot occur in a Windows path, and `%` is the
+ * only character cmd still expands there (doubled, it is a literal percent).
+ */
+const cmdQuote = (s: string): string => `"${s.replace(/%/g, '%%')}"`;
+
+/**
+ * The Windows wrapper's exact bytes (pure). `setlocal` keeps the marker out of the caller's cmd
+ * session; the exit code is node's.
+ */
+export function provianCmdShimContent(bundlePath: string, nodeBin: string): string {
+  return [
+    '@echo off',
+    'rem Provian agent verbs: `provian help` lists them. Written by the Provian install; safe to delete.',
+    'rem Marks a command the agent typed: `observe` through this wrapper starts the daemon detached and returns.',
+    'setlocal',
+    `set "${SHIM_ENV}=1"`,
+    `${cmdQuote(nodeBin)} ${cmdQuote(bundlePath)} %*`,
+    'exit /b %ERRORLEVEL%',
+    '',
+  ].join('\r\n');
+}
+
 export type ShimOutcome = 'installed' | 'updated' | 'unchanged' | 'skipped' | 'error';
 
 /**
@@ -67,13 +96,15 @@ export function ensureProvianShim(
   // the store-capable node (the running one when it can read the harness
   // stores, else ~/.provian/node), never a Node 20 that happened to run the writer.
   nodeBin: string = resolveStoreCapableNodeBin(),
+  plat: NodeJS.Platform = process.platform,
 ): ShimOutcome {
   try {
     const hosted = path.join(home, '.provian', 'agent.js');
     if (!bundlePath || path.resolve(bundlePath) !== path.resolve(hosted)) return 'skipped';
-    if (!nodeBin || !path.isAbsolute(nodeBin)) return 'error';
-    const target = provianShimPath(home);
-    const content = provianShimContent(hosted, nodeBin);
+    if (!nodeBin || !(plat === 'win32' ? path.win32.isAbsolute(nodeBin) : path.isAbsolute(nodeBin))) return 'error';
+    const target = provianShimPath(home, plat);
+    const content = plat === 'win32' ? provianCmdShimContent(hosted, nodeBin) : provianShimContent(hosted, nodeBin);
+    if (plat === 'win32') removeStalePosixShim(home);
     let existing: string | null = null;
     try { existing = fs.readFileSync(target, 'utf8'); } catch { existing = null; }
     if (existing === content) return 'unchanged';
@@ -86,4 +117,13 @@ export function ensureProvianShim(
   } catch {
     return 'error';
   }
+}
+
+/** Windows: remove the POSIX wrapper an earlier install wrote (only Provian's own). */
+function removeStalePosixShim(home: string): void {
+  const stale = path.join(home, '.provian', 'bin', 'provian');
+  try {
+    const text = fs.readFileSync(stale, 'utf8');
+    if (text.startsWith('#!/bin/sh') && text.includes(`${SHIM_ENV}=1 exec `)) fs.unlinkSync(stale);
+  } catch { /* absent */ }
 }

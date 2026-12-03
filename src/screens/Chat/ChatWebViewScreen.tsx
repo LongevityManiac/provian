@@ -28,7 +28,8 @@ import { errorDisplayCopy } from '../../i18n/displayCopy';
  *
  * Voice: the provider's own voice feature runs inside the WebView. The page
  * may use the microphone (iOS grants the provider's own host after the OS
- * permission) and play its replies; nothing here times, records or reads the
+ * permission; on Android the app asks the person first, and only the chat's
+ * own provider page may ask) and play its replies; nothing here times, records or reads the
  * audio. When the app leaves the screen the OS stops the page's microphone,
  * and voice stops; coming back offers one tap that reopens the page with a
  * working microphone.
@@ -43,8 +44,12 @@ import { errorDisplayCopy } from '../../i18n/displayCopy';
  *
  * M6 gates the entire capture pipeline on `mobileChatConsent`. When the
  * consent value is not `true` (declined, never-set, or still loading on
- * first mount), the WebView renders with no injected script, no
- * onMessage handler, and no state-machine / emitter instantiation. The
+ * first mount), the WebView renders with no capture script, no capture
+ * message handling, and no state-machine / emitter instantiation (Android
+ * keeps only the camera/microphone gate, which captures nothing).
+ *
+ * Where it goes: the WebView's own page stays on the provider's sites and
+ * their sign-in pages (chatOrigins.ts); any other page opens in the browser. The
  * provider is still browsable in the wrapper; only the capture side is
  * bypassed. Consent is re-read on every focus so toggling the Settings
  * row mid-session takes effect on the next mount. See design notes
@@ -63,6 +68,8 @@ import {
     StatusBar,
     AppState,
     Keyboard,
+    Alert,
+    Linking,
     type AppStateStatus,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -116,6 +123,16 @@ import {
 } from '../../core/capture/chatScreenSignals';
 import { MarkerHealthReporter } from '../../core/capture/markerHealth';
 import RelayAPIService from '../../services/RelayAPIService';
+import {
+    MEDIA_GATE_SCRIPT,
+    decideChatLoad,
+    grantedMediaResources,
+    mediaCaptureOriginsFor,
+    mediaAllowedFor,
+    mediaAnswerScript,
+    parseMediaRequest,
+    type MediaRequest,
+} from './chatOrigins';
 
 /** How long the "turn the microphone back on" bar stays after returning to the app. */
 const RESTORE_VOICE_BAR_MS = 20_000;
@@ -237,10 +254,93 @@ const ChatWebViewScreen: React.FC = () => {
         () => (captureEnabled ? createOnMessageHandler() : undefined),
         [captureEnabled],
     );
+    // --- Camera and microphone (Android) ---------------------------------
+    //
+    // Android's WebView hands the camera and microphone to any page once the app holds the
+    // permission, so the page's requests go through a gate script and the app asks the person
+    // first, and only for this chat's own provider page. Each kind (microphone, camera) is asked
+    // once while the chat is open. iOS asks for any other host itself.
+    //
+    // The native WebView enforces the same rule (patches/react-native-webview+*.patch): it grants
+    // the camera or microphone only to an origin in `mediaCaptureAllowedOrigins`, and only for a
+    // resource in `mediaCaptureGrantedResources`; everything else is denied. So a yes is passed to
+    // the WebView first, and the page is told to go ahead only after that prop has been applied.
+    const mediaGranted = useRef({ microphone: false, camera: false });
+    const [mediaGrants, setMediaGrants] = useState<string[]>([]);
+    const pendingAllowed = useRef<string[]>([]);
+    const mediaOrigins = useMemo(() => (entry ? mediaCaptureOriginsFor(entry) : []), [entry]);
+    const answerMedia = useCallback((id: string, allow: boolean): void => {
+        webViewRef.current?.injectJavaScript(mediaAnswerScript(id, allow));
+    }, []);
+    useEffect(() => {
+        if (pendingAllowed.current.length === 0) return;
+        const ids = pendingAllowed.current;
+        pendingAllowed.current = [];
+        // After the commit that carried the new grant to the WebView.
+        const timer = setTimeout(() => ids.forEach((id) => answerMedia(id, true)), 50);
+        return () => clearTimeout(timer);
+    }, [mediaGrants, answerMedia]);
+    const handleMediaRequest = useCallback((request: MediaRequest, pageUrl: string | undefined): void => {
+        if (!entry || !mediaAllowedFor(pageUrl, entry, PROVIDER_CATALOG)) {
+            answerMedia(request.id, false);
+            return;
+        }
+        const granted = mediaGranted.current;
+        if ((!request.microphone || granted.microphone) && (!request.camera || granted.camera)) {
+            answerMedia(request.id, true);
+            return;
+        }
+        const name = providerTitle(entry.provider);
+        const titleKey = request.microphone && request.camera
+            ? 'chatWebView.mediaPromptBoth'
+            : request.camera ? 'chatWebView.mediaPromptCamera' : 'chatWebView.mediaPromptMicrophone';
+        let answered = false;
+        const answer = (allow: boolean): void => {
+            if (answered) return;
+            answered = true;
+            if (!allow) {
+                answerMedia(request.id, false);
+                return;
+            }
+            if (request.microphone) granted.microphone = true;
+            if (request.camera) granted.camera = true;
+            pendingAllowed.current.push(request.id);
+            setMediaGrants(grantedMediaResources(granted));
+        };
+        Alert.alert(
+            t(titleKey, { provider: name }),
+            t('chatWebView.mediaPromptBody', { provider: name }),
+            [
+                { text: t('chatWebView.mediaDeny'), style: 'cancel', onPress: () => answer(false) },
+                { text: t('chatWebView.mediaAllow'), onPress: () => answer(true) },
+            ],
+            { cancelable: true, onDismiss: () => answer(false) },
+        );
+    }, [entry, answerMedia, t]);
+    const gateMedia = Platform.OS === 'android';
+
+    // The WebView's own page stays on the provider's sites and their sign-in pages; any other
+    // page opens in the browser, outside the app.
+    const onShouldStartLoadWithRequest = useCallback(
+        (request: { url: string; isTopFrame?: boolean }): boolean => {
+            if (!entry) return false;
+            if (decideChatLoad(request, entry.provider) === 'load') return true;
+            void Linking.openURL(request.url).catch(() => undefined);
+            return false;
+        },
+        [entry],
+    );
+
     const onMessage = useMemo(() => {
-        if (!metricsOnMessage) return undefined;
-        return (event: { nativeEvent: { data: string } }): void => {
+        if (!metricsOnMessage && !gateMedia) return undefined;
+        return (event: { nativeEvent: { data: string; url?: string } }): void => {
             const raw = event?.nativeEvent?.data;
+            const media = gateMedia && typeof raw === 'string' ? parseMediaRequest(raw) : null;
+            if (media) {
+                handleMediaRequest(media, event.nativeEvent.url);
+                return;
+            }
+            if (!metricsOnMessage) return;
             const msg = typeof raw === 'string' && entry ? parseTurnWatcherMessage(raw, entry.provider) : null;
             if (!msg) {
                 metricsOnMessage(event);
@@ -255,7 +355,7 @@ const ChatWebViewScreen: React.FC = () => {
             if (effect.pathVerdict) gateRef.current?.verdict(effect.pathVerdict.path, effect.pathVerdict.created);
             if (effect.markerVerdict) void getMarkerHealthReporter().report(effect.markerVerdict);
         };
-    }, [metricsOnMessage, stepMachine, entry]);
+    }, [metricsOnMessage, stepMachine, entry, gateMedia, handleMediaRequest]);
 
     const close = useCallback(() => {
         navigation.goBack();
@@ -415,6 +515,10 @@ const ChatWebViewScreen: React.FC = () => {
                     ref={webViewRef}
                     source={{ uri }}
                     originWhitelist={['https://*']}
+                    onShouldStartLoadWithRequest={onShouldStartLoadWithRequest}
+                    injectedJavaScriptBeforeContentLoaded={gateMedia ? MEDIA_GATE_SCRIPT : undefined}
+                    mediaCaptureAllowedOrigins={mediaOrigins}
+                    mediaCaptureGrantedResources={mediaGrants}
                     javaScriptEnabled
                     sharedCookiesEnabled
                     thirdPartyCookiesEnabled
@@ -434,7 +538,8 @@ const ChatWebViewScreen: React.FC = () => {
                     onNavigationStateChange={handleNavigationStateChange}
                     keyboardDisplayRequiresUserAction={false}
                     // The provider's own voice: the page may use the microphone (iOS grants the
-                    // provider's own host once the OS permission is given) and play its replies.
+                    // provider's own host once the OS permission is given; Android asks the
+                    // person through the gate above) and play its replies.
                     mediaCapturePermissionGrantType="grantIfSameHostElsePrompt"
                     allowsInlineMediaPlayback
                     mediaPlaybackRequiresUserAction={false}

@@ -5,7 +5,7 @@
  * shows it can answer the other way.
  */
 import { describe, expect, it } from 'vitest';
-import { isAppleBrowser, isHandheldBrowser, isHomeScreenApp, isIosBrowser, isIosSafari, type DeviceNavigator } from '../webDevice';
+import { isAppleBrowser, isHandheldBrowser, isHomeScreenApp, isIosBrowser, isIosSafari, isMacSafari, safariKind, type DeviceNavigator } from '../webDevice';
 import { backupOrder, homeScreenHintKey, restoreQrLast } from '../webDeviceChoices';
 
 const UA = {
@@ -92,9 +92,21 @@ describe('choices by device', () => {
         expect(restoreQrLast(false, true)).toBe(false);
     });
     it('the Home Screen line: iOS Safari only, never inside the Home Screen app', () => {
-        expect(homeScreenHintKey(true, false, false)).toBe('webApp.homeScreen.beforeWallet');
-        expect(homeScreenHintKey(true, false, true)).toBe('webApp.homeScreen.withWallet');
-        expect(homeScreenHintKey(true, true, true)).toBeNull();
-        expect(homeScreenHintKey(false, false, false)).toBeNull();
+        expect(homeScreenHintKey('ios', false, false)).toBe('webApp.homeScreen.beforeWallet');
+        expect(homeScreenHintKey('ios', false, true)).toBe('webApp.homeScreen.withWallet');
+        expect(homeScreenHintKey('ios', true, true)).toBeNull();
+        expect(homeScreenHintKey(null, false, false)).toBeNull();
+    });
+    it('the Dock line: Safari on a Mac (which also clears storage after seven days away), never inside the Dock app', () => {
+        expect(homeScreenHintKey(safariKind(mac), false, false)).toBe('webApp.homeScreen.macBeforeWallet');
+        expect(homeScreenHintKey(safariKind(mac), false, true)).toBe('webApp.homeScreen.macWithWallet');
+        expect(homeScreenHintKey(safariKind(mac), true, true)).toBeNull();
+        // RED: Chrome on a Mac, the iPad that reports a Mac, Windows and Android get no Dock line.
+        expect(isMacSafari(mac)).toBe(true);
+        expect([macChrome, ipad, iphone, windows, android].map(n => isMacSafari(n))).toEqual([false, false, false, false, false]);
+        expect([mac, ipad, iphone, macChrome, windows].map(n => safariKind(n))).toEqual(['mac', 'ios', 'ios', null, null]);
+        const edge = nav('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0', { platform: 'MacIntel' });
+        const firefox = nav('Mozilla/5.0 (Macintosh; Intel Mac OS X 14.5; rv:133.0) Gecko/20100101 Firefox/133.0', { platform: 'MacIntel' });
+        expect([edge, firefox].map(n => safariKind(n))).toEqual([null, null]);
     });
 });

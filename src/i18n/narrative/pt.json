@@ -17,7 +17,7 @@
   "consentScreen.linkConstitution": "Leia a Constituição da Rede",
   "commonsGovernance.constitutionTitle": "A Constituição da Rede",
   "recovery.cloudRecoveryDesc": "Com o backup na nuvem configurado, restaure em um novo dispositivo usando a mesma conta de nuvem e sua senha de backup.",
-  "cloudBackupConfirm.doneSubtitleIos": "O backup criptografado da sua carteira está salvo no iCloud Keychain. Com a sincronização do Keychain ativada, restaure em outro dispositivo usando a mesma conta Apple e sua senha de backup.",
+  "cloudBackupConfirm.doneSubtitleIos": "O backup criptografado da sua carteira está salvo no iCloud Keychain. Com a sincronização do Keychain ativada, restaure em outro dispositivo usando a mesma conta Apple e sua senha de backup. Guarde bem sua senha do backup: se você a esquecer, ninguém consegue abrir o backup, nem a Provian.",
   "visionScreen.closingText": "A prova cria valor. O valor cria mais prova.",
   "visionScreen.closingCta": "Crie sua carteira. Conecte o que você já faz. Cumpra sua palavra. Mereça a confiança de alguém.",
   "visionScreen.footerNote": "Um padrão aberto para a prova que é sua. Seu trabalho cunha PVT.",

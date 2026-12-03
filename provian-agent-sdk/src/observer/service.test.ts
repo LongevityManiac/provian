@@ -8,10 +8,11 @@ describe('buildWindowsObserverTaskXml', () => {
     ['C:\\Users\\me\\.provian\\node\\start-observer.js', '--if-not-running'],
     'C:\\Users\\me',
     CONHOST,
+    'DESKTOP-1\\Pat Lee',
   );
 
   it('auto-starts at every logon, hidden, and survives failure (reboot-persistent)', () => {
-    expect(XML).toContain('<LogonTrigger><Enabled>true</Enabled></LogonTrigger>');
+    expect(XML).toContain('<LogonTrigger><Enabled>true</Enabled><UserId>DESKTOP-1\\Pat Lee</UserId></LogonTrigger>');
     expect(XML).toContain('<Hidden>true</Hidden>');
     expect(XML).toContain('<RestartOnFailure>');
     expect(XML).toContain('<StartWhenAvailable>true</StartWhenAvailable>');

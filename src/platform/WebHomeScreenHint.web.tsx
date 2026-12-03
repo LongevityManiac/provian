@@ -1,7 +1,7 @@
 /**
- * Web app in Safari on an iPhone or iPad: one line at the top asking the person to add Provian to
- * their Home Screen. Safari clears a site's storage after seven days of browsing without a visit to
- * it, and the wallet's vault lives in that storage; a Home Screen web app has storage of its own
+ * Web app in Safari on an iPhone or iPad, or on a Mac: one line at the top asking the person to add
+ * Provian to their Home Screen (iPhone, iPad) or their Dock (Mac). Safari clears a site's storage after seven days of browsing without a visit to
+ * it, and the wallet's vault lives in that storage; a Home Screen or Dock web app has storage of its own
  * that this does not touch. That storage is separate from Safari's, so a wallet made in a Safari tab
  * is not in the Home Screen app: before a wallet exists the line says to add Provian first; once
  * one exists here it says to restore it once from its backup in the Home Screen app.
@@ -15,7 +15,7 @@ import { useTranslation } from 'react-i18next';
 import { ActionPressable } from '../components/ScreenActions';
 import { COLORS, SPACING } from '../constants/theme';
 import { hasVault, onVaultChange } from './web/webVault';
-import { isHomeScreenApp, isIosSafari } from './web/webDevice';
+import { isHomeScreenApp, safariKind } from './web/webDevice';
 import { homeScreenHintKey } from './web/webDeviceChoices';
 
 export default function WebHomeScreenHint(): React.ReactElement | null {
@@ -23,7 +23,7 @@ export default function WebHomeScreenHint(): React.ReactElement | null {
     const [walletHere, setWalletHere] = useState(() => hasVault());
     const [hidden, setHidden] = useState(false);
     useEffect(() => onVaultChange(() => setWalletHere(hasVault())), []);
-    const key = homeScreenHintKey(isIosSafari(), isHomeScreenApp(), walletHere);
+    const key = homeScreenHintKey(safariKind(), isHomeScreenApp(), walletHere);
     if (!key || hidden) return null;
     return (
         <View style={styles.bar} accessibilityRole="alert" testID="web-home-screen-hint">

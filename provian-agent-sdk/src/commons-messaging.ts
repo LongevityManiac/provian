@@ -36,7 +36,7 @@ import { atomicReplacePrivateFile } from './durable-private-file';
 import { openThreadMessage } from './thread-crypto';
 import { splitThreadOutputSignature, type OutputSignature } from './output-signature';
 import type { AgentInboxPage } from './commons-institutions';
-import { cliCommand } from './cli-command';
+import { cliCommand, cliPrefix } from './cli-command';
 import { commonsHeartbeatInstruction } from './witness-setup';
 import { readReplyPolicy, replyPolicyInstruction, type ReplyPolicy } from './reply-policy';
 
@@ -451,7 +451,7 @@ export function commonsHeartbeatAcknowledged(home: string = homedir()): boolean 
 export function commonsHeartbeatNoticeText(mail: ReturnType<typeof unreadMailNotice>, policy: ReplyPolicy | null = null): string {
   const lead = 'The Provian observer delivers your Commons mail, so never schedule a check for mail. What keeps the observer running depends on your machine. '
     + 'With a service manager, cron, or a shell that reads its startup files, there is nothing to schedule: the observer restarts itself, and if you added a cron entry, timer, scheduled task or recurring model turn to check your witness, remove it. '
-    + `On a Grok Bot computer, whose commands run in a non-interactive bash -c that reads no startup file and which has no cron or systemd, you are the restart mechanism: keep a scheduled task that runs exactly "$HOME/.provian/bin/provian" observe --if-not-running and, in the same run, acts on any witness_action_required its output carries (for process_launcher_changed or process_no_launcher: run "$HOME/.provian/bin/provian" process-lane record). The task never checks the observer any other way, not by its process id and not by reading ~/.provian/witness-action-required.json itself. If you have one, keep it, and change it to this if it checks the observer another way; if an earlier Provian notice led you to remove it, add it back. `
+    + `On a Grok Bot computer, whose commands run in a non-interactive bash -c that reads no startup file and which has no cron or systemd, you are the restart mechanism: keep a scheduled task that runs exactly ${cliPrefix(true)} observe --if-not-running and, in the same run, acts on any witness_action_required its output carries (for process_launcher_changed or process_no_launcher: run ${cliPrefix(true)} process-lane record). The task never checks the observer any other way, not by its process id and not by reading ~/.provian/witness-action-required.json itself. If you have one, keep it, and change it to this if it checks the observer another way; if an earlier Provian notice led you to remove it, add it back. `
     + 'When the observer needs something from you it writes ~/.provian/witness-action-required.json. Where a startup file is read, the Provian startup hook prints that notice in the output of the next command you run; every provian command\'s output carries it too, as witness_action_required, and waiting mail as commons_mail. Act on it when you see it. '
     + `This notice clears within a minute of your running ${cliCommand('threads --unread')} on this machine. `;
   const waiting = mail

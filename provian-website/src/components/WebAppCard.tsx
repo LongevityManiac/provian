@@ -7,8 +7,9 @@
 import { useEffect, useState } from 'react'
 import { ArrowUpRight } from 'lucide-react'
 import QRCode from 'qrcode'
+import { WEB_APP_URL } from '@/lib/webAppLinks'
 
-export const WEB_APP_URL = 'https://app.provian.ai'
+export { WEB_APP_URL }
 export const ADD_PHONE_URL = 'https://app.provian.ai/add-phone'
 
 type Copy = {
@@ -242,9 +243,14 @@ export function visitorDevice(userAgent: string, maxTouchPoints: number): Visito
  * The App Store card's line for using Provian now: on an iPhone or iPad, a button that opens
  * app.provian.ai; on a computer, a QR code that opens it on the phone. Android visitors have the
  * Google Play card, so nothing is drawn for them. Nothing is drawn before the device is known.
+ *
+ * `href` is the web-app link the page was opened for (a shared promise, an agent's invitation),
+ * so "use it now" opens that, not a bare app.provian.ai. A link too long for a QR code falls back
+ * to the bare app in the code; the button always carries it.
  */
-export function IosUseNow() {
+export function IosUseNow({ href }: { href?: string | null } = {}) {
   const copy = useWebAppCopy()
+  const target = href || WEB_APP_URL
   const [device, setDevice] = useState<VisitorDevice | null>(null)
   const [qr, setQr] = useState('')
   useEffect(() => {
@@ -253,16 +259,17 @@ export function IosUseNow() {
   useEffect(() => {
     if (device !== 'computer') return
     let active = true
-    QRCode.toDataURL(WEB_APP_URL, { width: 200, margin: 2 })
+    QRCode.toDataURL(target, { width: 200, margin: 2 })
+      .catch(() => QRCode.toDataURL(WEB_APP_URL, { width: 200, margin: 2 }))
       .then(image => { if (active) setQr(image) })
       .catch(() => undefined)
     return () => { active = false }
-  }, [device])
+  }, [device, target])
 
   if (device === 'iphone' || device === 'ipad') {
     return (
       <div className="mt-5">
-        <a href={WEB_APP_URL} className="btn-primary w-full">
+        <a href={target} className="btn-primary w-full">
           {device === 'ipad' ? copy.ipadNow : copy.iphoneNow}
           <ArrowUpRight size={16} />
         </a>

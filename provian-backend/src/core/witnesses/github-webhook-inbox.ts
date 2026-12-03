@@ -13,6 +13,25 @@ export const GITHUB_INBOX = 'github_webhook_inbox_v1';
 const LEASE_MS = 30 * 60_000; // longer than Cloud Run's maximum request duration
 const RETENTION_MS = 90 * 86_400_000;
 const digest = (value: string) => crypto.createHash('sha256').update(value).digest('hex');
+const PREPARED_KEY_RE = /^(?:event|[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+/**
+ * The frozen PE input for one witness of a receipt. A receipt prepared before a push
+ * became one witness per commit holds a single `prepared_pe`: it stands for the commit it
+ * names (or the single non-commit event), so a retry of such a receipt reuses it.
+ */
+function preparedFor(row: Record<string, unknown>, key: string): GeneratePEParams | undefined {
+  const map = row.prepared_pes;
+  if (map && typeof map === 'object' && !Array.isArray(map)) {
+    const hit = (map as Record<string, unknown>)[key];
+    if (hit && typeof hit === 'object') return hit as GeneratePEParams;
+  }
+  const legacy = row.prepared_pe as GeneratePEParams | undefined;
+  if (!legacy || typeof legacy !== 'object') return undefined;
+  const sha = (legacy.metadata as Record<string, unknown> | undefined)?.commit_sha;
+  if (typeof sha === 'string') return sha.toLowerCase() === key ? legacy : undefined;
+  return key === 'event' ? legacy : undefined;
+}
 
 export async function acceptGitHubWebhook(deps: Pick<AgentBankDeps, 'db'>, input: GitHubWebhookInput,
   enqueue: (task: GitHubTask) => Promise<void> = enqueueGitHubTask): Promise<GitHubWebhookResult> {
@@ -88,12 +107,17 @@ export async function processGitHubReceipt(deps: AgentBankDeps, id: string,
     const result = await handleGitHubWebhook(deps, {
       rawBody: row.raw_body, eventType: row.event_type, deliveryId: row.delivery_id, signatureHeader, config,
       durable: {
-        receivedAt: row.received_at, preparedPE: row.prepared_pe,
-        preparePE: async params => {
-          if (row.prepared_pe) return row.prepared_pe as GeneratePEParams;
-          const prepared = JSON.parse(JSON.stringify({ ...params, peIdOverride: `pe_gh_${id}`, timestampOverride: row.received_at }));
-          await ownedWrite({ prepared_pe: prepared });
-          row.prepared_pe = prepared;
+        receivedAt: row.received_at,
+        prepared: key => preparedFor(row, key),
+        // One frozen PE input per witness: `event` for a single-witness delivery, the commit
+        // sha for each commit a push lists. A retry reuses each one exactly, PE id included.
+        preparePE: async (params, key) => {
+          const existing = preparedFor(row, key);
+          if (existing) return existing;
+          if (!PREPARED_KEY_RE.test(key)) throw new Error('github_prepared_key_invalid');
+          const prepared = JSON.parse(JSON.stringify({ ...params, peIdOverride: key === 'event' ? `pe_gh_${id}` : `pe_gh_${id}_${key}`, timestampOverride: row.received_at }));
+          await ownedWrite({ [`prepared_pes.${key}`]: prepared });
+          row.prepared_pes = { ...(row.prepared_pes ?? {}), [key]: prepared };
           return prepared;
         },
       },
@@ -109,7 +133,7 @@ export async function processGitHubReceipt(deps: AgentBankDeps, id: string,
       if (install) await checkAndMarkDelivery(deps, { userId: install.user_id, provider: 'github', deliveryId: row.delivery_id });
     }
     await ownedWrite({ status: 'done', completed_at: Date.now(), available_at: Number.MAX_SAFE_INTEGER,
-      result: result.body, raw_body: FieldValue.delete(), prepared_pe: FieldValue.delete(), expire_at: Timestamp.fromMillis(Date.now() + RETENTION_MS) });
+      result: result.body, raw_body: FieldValue.delete(), prepared_pe: FieldValue.delete(), prepared_pes: FieldValue.delete(), expire_at: Timestamp.fromMillis(Date.now() + RETENTION_MS) });
     bumpOpsCounter('gitwitness.processed');
     return true;
   } catch {

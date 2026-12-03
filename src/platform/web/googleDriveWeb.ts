@@ -81,6 +81,10 @@ export async function signIn(): Promise<boolean> {
     if (tokenValid()) return true;
     if (!popupAllowedNow()) return false;
     const oauth = googleOAuth() ?? await preloadGoogleIdentity();
+    return requestToken(oauth, '');
+}
+
+function requestToken(oauth: GoogleOAuth2, prompt: string): Promise<boolean> {
     return new Promise<boolean>((resolve, reject) => {
         const client = oauth.initTokenClient({
             client_id: GOOGLE_WEB_CLIENT_ID,
@@ -95,8 +99,19 @@ export async function signIn(): Promise<boolean> {
             },
             error_callback: (error) => reject(new DriveSignInError(error.type === 'popup_closed' ? 'google_sign_in_cancelled' : (error.message ?? 'google_sign_in_failed'))),
         });
-        client.requestAccessToken({ prompt: '' });
+        client.requestAccessToken({ prompt });
     });
+}
+
+/**
+ * Use another Google account, or grant Drive access again: drops the token and opens Google's
+ * account chooser and consent screen. Call from a click; outside one it resolves false.
+ */
+export async function chooseAccount(): Promise<boolean> {
+    token = null;
+    if (!popupAllowedNow()) return false;
+    const oauth = googleOAuth() ?? await preloadGoogleIdentity();
+    return requestToken(oauth, 'select_account consent');
 }
 
 export function signOut(): void {
@@ -190,5 +205,11 @@ export const googleDriveWeb = {
     },
     async signIn(): Promise<boolean> {
         return signIn();
+    },
+    async chooseAccount(): Promise<boolean> {
+        return chooseAccount();
+    },
+    async preload(): Promise<unknown> {
+        return preloadGoogleIdentity();
     },
 };

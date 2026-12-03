@@ -9,7 +9,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { spawn, type ChildProcess } from 'child_process';
-import { claimObserverLock, isObserverProcess } from './service';
+import { claimObserverLock, isObserverProcess, machineBootAtMs, pidRecordedAtMs } from './service';
 import { buildCaptureHealthReport } from './capture-health';
 
 const kids: ChildProcess[] = [];
@@ -33,9 +33,34 @@ describe('isObserverProcess', () => {
     expect(isObserverProcess(1, () => '/usr/bin/python3\0/opt/observer/run.py\0')).toBe(false);
   });
 
-  it('an unreadable command line answers true (never steal a live lock without evidence)', () => {
-    expect(isObserverProcess(1, () => null)).toBe(true);
-    expect(isObserverProcess(1, () => { throw new Error('EPERM'); })).toBe(true);
+  it('an unreadable command line is ours only when its pidfile was written since this boot', () => {
+    const boot = 1_000_000_000;
+    const thisBoot = { recordedAtMs: () => boot + 5 * 60_000, bootAtMs: () => boot };
+    expect(isObserverProcess(1, () => null, thisBoot)).toBe(true);
+    expect(isObserverProcess(1, () => { throw new Error('EPERM'); }, thisBoot)).toBe(true);
+  });
+
+  it('RED control: an unreadable command line is NOT ours when its pidfile predates this boot, or nothing names it', () => {
+    const boot = 1_000_000_000;
+    // The Windows reboot case: the pidfile from the last session names a pid some other process now has.
+    expect(isObserverProcess(1, () => null, { recordedAtMs: () => boot - 3_600_000, bootAtMs: () => boot })).toBe(false);
+    // Unknown is not "yes": no file names the pid, or the boot time cannot be read.
+    expect(isObserverProcess(1, () => null, { recordedAtMs: () => null, bootAtMs: () => boot })).toBe(false);
+    expect(isObserverProcess(1, () => null, { recordedAtMs: () => boot + 1, bootAtMs: () => null })).toBe(false);
+    expect(isObserverProcess(1, () => null, { recordedAtMs: () => { throw new Error('EACCES'); }, bootAtMs: () => boot })).toBe(false);
+  });
+
+  it('pidRecordedAtMs reads only files that name exactly this pid; machineBootAtMs is now minus uptime', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'provian-pidrec-'));
+    const a = path.join(dir, 'observer.pid');
+    const b = path.join(dir, 'lock-pid');
+    fs.writeFileSync(a, '4242');
+    fs.writeFileSync(b, '999');
+    expect(pidRecordedAtMs(4242, [a, b])).toBe(fs.statSync(a).mtimeMs);
+    expect(pidRecordedAtMs(999, [a, b])).toBe(fs.statSync(b).mtimeMs);
+    expect(pidRecordedAtMs(7, [a, b, path.join(dir, 'absent')])).toBeNull();
+    expect(machineBootAtMs(10_000_000, 100)).toBe(9_900_000);
+    expect(machineBootAtMs(10_000_000, 0)).toBeNull();
   });
 
   it('reads a real process: a stranger is not ours, a process started as `… agent.js observe` is', async () => {

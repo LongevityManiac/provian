@@ -52,21 +52,4 @@ mkdir -p "$PROVIAN_DIR"
 if [ -n "$COMMIT_SHA" ]; then
   ({{REPORT_PE_CMD}} --hook post-commit --commit-sha "$COMMIT_SHA" >>"$HOOK_LOG" 2>&1 &)
 fi
-
-# Composition (WS3): chain to the repo's OWN .git/hooks/post-commit that a global
-# core.hooksPath diverted git away from — but ONLY when this hook is running as
-# the GLOBAL Provian hook (~/.provian/hooks). When Provian was appended INTO a
-# repo's own hooksPath (Husky / lefthook / .githooks), git already ran that path's
-# other content, so chaining here would DOUBLE-run it. Never run a post-commit that
-# carries our marker (no self- or mutual-recursion), and a chained hook's failure
-# never fails the commit (post-commit is advisory).
-PROVIAN_HOOK_DIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
-if [ "$PROVIAN_HOOK_DIR" = "$HOME/.provian/hooks" ]; then
-  PROVIAN_REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null)
-  PROVIAN_DEFAULT_HOOK="$PROVIAN_REPO_ROOT/.git/hooks/post-commit"
-  if [ -n "$PROVIAN_REPO_ROOT" ] && [ -x "$PROVIAN_DEFAULT_HOOK" ] && \
-     ! grep -q "Provian PE Hook Start" "$PROVIAN_DEFAULT_HOOK" 2>/dev/null; then
-    "$PROVIAN_DEFAULT_HOOK" || true
-  fi
-fi
 # --- Provian PE Hook End ---

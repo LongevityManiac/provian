@@ -107,7 +107,21 @@ export function createStorePurchaseRouter(deps: StorePurchaseRouterDeps): Router
       res.status(404).json({ error: 'no_held_settle_now', credited: false });
       return;
     }
-    respond(res, await redeemHeldSettleNow(deps.storeDeps(), held[0]));
+    // Oldest first. Each is asked about with its store again; one the store refunded is revoked
+    // and one it cannot answer about now stays held — neither keeps the next purchase from being used.
+    const storeDeps = deps.storeDeps();
+    let first: StoreRedeemResult | null = null;
+    for (const key of held) {
+      const result = await redeemHeldSettleNow(storeDeps, key);
+      first ??= result;
+      const purchaseSpecific = result.kind === 'denied'
+        || (result.kind === 'held' && typeof result.transaction.held_reason === 'string' && result.transaction.held_reason.startsWith('store_'));
+      if (!purchaseSpecific) {
+        respond(res, result);
+        return;
+      }
+    }
+    respond(res, first!);
   }));
 
   return router;

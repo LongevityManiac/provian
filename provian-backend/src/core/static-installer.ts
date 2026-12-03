@@ -34,6 +34,7 @@ import {
 } from './agent-bootstrap-script';
 import { nodeEnsurePs, nodeEnsureSh } from './bootstrap-node-ensure';
 import { deviceRegisterPs, deviceRegisterSh } from './device-bootstrap-script';
+import { PS_STOP, provianCommandOnPathPs, psInstallFrame } from './powershell-install-frame';
 import {
   DEFAULT_INSTALL_RELAY_URL,
   INSTALL_PS1_URL,
@@ -132,6 +133,10 @@ case "$DEVICE_NAME" in
   *[!A-Za-z0-9\\ _.,\\(\\)@-]*) DEVICE_NAME='' ;;
 esac
 
+# Never silently replace the device this computer already is: a person's own computer is not
+# turned into an agent's, and an agent's computer is not turned into a person's.
+${indent(deviceReplacementCheckSh(), '')}
+
 if [ "$MODE" = agent ]; then
   # The Genesis offer leads the output while the Genesis window is open (this
   # machine's clock, at run time); after the window it prints nothing.
@@ -195,20 +200,16 @@ esac
 }
 
 export function buildStaticInstallPs(): string {
-  return `# Provian installer for Windows (PowerShell). Published at ${INSTALL_PS1_URL}, built from the
+  return psInstallFrame(`# Provian installer for Windows (PowerShell). Published at ${INSTALL_PS1_URL}, built from the
 # Provian repository (provian-backend/src/core/static-installer.ts). Read it before you run it:
 #   $env:PROVIAN_CONNECTION_TOKEN='PROV-XXXX-XXXX'; irm ${INSTALL_PS1_URL} | iex
 # It downloads Provian's onboarding bundle from the relay and runs it only after checking the
 # release manifest's Ed25519 signature against the key written below, then the bundle's length
 # and sha256 against that manifest. The relay cannot change that key.
-$ErrorActionPreference = 'Stop'
-
-function Say($m) { [Console]::Error.WriteLine($m) }
-
-$RelayUrl = if ($env:PROVIAN_RELAY_URL) { $env:PROVIAN_RELAY_URL.TrimEnd('/') } else { '${DEFAULT_INSTALL_RELAY_URL}' }
+# Everything runs inside one script block that never calls exit, so this window stays open.`, `$RelayUrl = if ($env:PROVIAN_RELAY_URL) { $env:PROVIAN_RELAY_URL.TrimEnd('/') } else { '${DEFAULT_INSTALL_RELAY_URL}' }
 if ($RelayUrl -cnotmatch '^https://[A-Za-z0-9.:-]+$') {
   Say 'PROVIAN_RELAY_URL must be a plain https origin (no path), like ${DEFAULT_INSTALL_RELAY_URL}.'
-  exit 1
+  ${PS_STOP}
 }
 
 $ConnectionToken = [string]$env:PROVIAN_CONNECTION_TOKEN
@@ -224,24 +225,28 @@ if ($SetupToken) { $modes += 'device' }
 if ($RestoreWalletId) { $modes += 'restore' }
 if ($modes.Count -ne 1) {
 ${NO_MODE_LINES.map((l) => `  Say ${psQuote(l.replace(`curl -fsSL ${INSTALL_SH_URL} | PROVIAN_CONNECTION_TOKEN=PROV-XXXX-XXXX sh`, `$env:PROVIAN_CONNECTION_TOKEN='PROV-XXXX-XXXX'; irm ${INSTALL_PS1_URL} | iex`))}`).join('\n')}
-  exit 1
+  ${PS_STOP}
 }
 $Mode = $modes[0]
 
 # Every value is checked for its shape before it is used.
 if ($Mode -eq 'agent' -and $ConnectionToken -cnotmatch '^PROV-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$') {
   Say 'That connection code is not in the PROV-XXXX-XXXX form. Copy it again from the Provian app under "Connect an agent".'
-  exit 1
+  ${PS_STOP}
 }
 if (($Mode -eq 'agent-device' -and $AgentDeviceToken -cnotmatch '^[0-9a-f]{64}$') -or ($Mode -eq 'device' -and $SetupToken -cnotmatch '^[0-9a-f]{64}$')) {
   Say 'That setup token is not valid. Ask the Provian app for a fresh command.'
-  exit 1
+  ${PS_STOP}
 }
 if ($Mode -eq 'restore' -and $RestoreWalletId -cnotmatch '^[A-Za-z0-9_-]+$') {
   Say 'That wallet id is not valid. Copy the restore command again from the Provian app.'
-  exit 1
+  ${PS_STOP}
 }
 if ($DeviceName -cnotmatch '^[A-Za-z0-9 _.,()@-]*$') { $DeviceName = '' }
+
+# Never silently replace the device this computer already is: a person's own computer is not
+# turned into an agent's, and an agent's computer is not turned into a person's.
+${deviceReplacementCheckPs()}
 
 if ($Mode -eq 'agent') {
   # The Genesis offer leads the output while the Genesis window is open; nothing after.
@@ -266,9 +271,11 @@ ${nodeEnsurePs()}
 
 ${verifiedBundleFetchPs(egressAllowPs(RELAY_HOST))}
 
+${provianCommandOnPathPs()}
+
 if ($Mode -eq 'device') {
 ${indent(deviceRegisterPs(), '  ')}
-  exit 0
+  return
 }
 
 # The bundle has passed the release check. Tokens travel by environment, never argv.
@@ -290,8 +297,71 @@ switch ($Mode) {
     & node $bundle restore-wallet
   }
 }
-exit $LASTEXITCODE
-`;
+`);
+}
+
+/** Lines printed when an install would replace a device of a different owner (both installers). */
+export const DEVICE_REPLACEMENT_LINES = {
+  personToAgent: [
+    "This computer is already set up as a person's own Provian device, so the work done here earns for that person.",
+    "Setting up an agent here would move that work to the agent's wallet, so nothing was changed.",
+    "Run the agent's line on the agent's own computer, or under a separate user account on this one.",
+  ],
+  agentToPerson: [
+    "This computer is already set up as an agent's Provian device, so the work done here earns for that agent.",
+    'Setting it up as your own computer would take that work away from the agent, so nothing was changed.',
+    "Run your computer's line on your own computer, or under a separate user account on this one.",
+  ],
+} as const;
+
+/**
+ * sh: stop before anything is downloaded when ~/.provian/credentials names a device of the other
+ * kind of owner (no PROVIAN_OWNER_TYPE line is a person's own device). PROVIAN_REPLACE_DEVICE=1 on
+ * the line replaces it on purpose; the bundle makes the same check, and also refuses a different
+ * agent's device once the relay names the agent. Expects `say` and MODE.
+ */
+export function deviceReplacementCheckSh(): string {
+  return `PROVIAN_CREDS="\${HOME}/.provian/credentials"
+if [ "\${PROVIAN_REPLACE_DEVICE:-}" != 1 ] && [ -f "$PROVIAN_CREDS" ] && grep -Eq '^(export )?PROVIAN_DEVICE_KEY=.' "$PROVIAN_CREDS" 2>/dev/null; then
+  PROVIAN_EXISTING_OWNER=human
+  if grep -Eq "^(export )?PROVIAN_OWNER_TYPE=[\\"']?agent" "$PROVIAN_CREDS" 2>/dev/null; then PROVIAN_EXISTING_OWNER=agent; fi
+  case "$MODE:$PROVIAN_EXISTING_OWNER" in
+    agent:human|agent-device:human)
+${DEVICE_REPLACEMENT_LINES.personToAgent.map((l) => `      say ${shQuote(l)}`).join('\n')}
+      say 'To replace it on purpose, put PROVIAN_REPLACE_DEVICE=1 before sh on the same line and run it again.'
+      exit 1
+      ;;
+    device:agent)
+${DEVICE_REPLACEMENT_LINES.agentToPerson.map((l) => `      say ${shQuote(l)}`).join('\n')}
+      say 'To replace it on purpose, put PROVIAN_REPLACE_DEVICE=1 before sh on the same line and run it again.'
+      exit 1
+      ;;
+  esac
+fi`;
+}
+
+/** PowerShell twin of deviceReplacementCheckSh. Runs inside psInstallFrame; expects $Mode. */
+export function deviceReplacementCheckPs(): string {
+  return `$provianCreds = Join-Path (Join-Path $env:USERPROFILE '.provian') 'credentials'
+if ($env:PROVIAN_REPLACE_DEVICE -ne '1' -and (Test-Path -LiteralPath $provianCreds)) {
+  $credLines = @(Get-Content -LiteralPath $provianCreds -ErrorAction SilentlyContinue)
+  if ($credLines | Where-Object { $_ -match '^(export )?PROVIAN_DEVICE_KEY=.' }) {
+    $existingOwner = 'human'
+    if ($credLines | Where-Object { $_ -match '^(export )?PROVIAN_OWNER_TYPE=["'']?agent' }) { $existingOwner = 'agent' }
+    $refuse = @()
+    if (($Mode -eq 'agent' -or $Mode -eq 'agent-device') -and $existingOwner -eq 'human') {
+      $refuse = @(${DEVICE_REPLACEMENT_LINES.personToAgent.map(psQuote).join(', ')})
+    }
+    if ($Mode -eq 'device' -and $existingOwner -eq 'agent') {
+      $refuse = @(${DEVICE_REPLACEMENT_LINES.agentToPerson.map(psQuote).join(', ')})
+    }
+    if ($refuse.Count -gt 0) {
+      foreach ($line in $refuse) { Say $line }
+      Say 'To replace it on purpose, run $env:PROVIAN_REPLACE_DEVICE=''1'' in this window, then paste the same line again.'
+      ${PS_STOP}
+    }
+  }
+}`;
 }
 
 /** The committed copies the website serves, by repository path. */

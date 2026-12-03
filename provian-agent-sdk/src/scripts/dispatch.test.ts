@@ -12,6 +12,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import * as path from 'path';
+import * as fs from 'fs';
 import {
   DISPATCHER_BIN,
   buildUsage,
@@ -106,9 +107,16 @@ describe('the real package.json contract (what npx will actually resolve)', () =
     // register-device rides in relay email templates (connect-agent was retired by)
     // (provian-backend server.ts email-command, agent-wallet device-invite);
     // the rest appear throughout QUICK_START / READMEs / help strings.
-    for (const cmd of ['onboard', 'register-device', 'invite-device', 'create-agent-wallet', 'report-pe']) {
+    // `repair` is the printed fix for a package install (re-points it at the self-updating runtime).
+    for (const cmd of ['onboard', 'register-device', 'invite-device', 'create-agent-wallet', 'report-pe', 'repair']) {
       expect(bins, `bin "${cmd}" missing — emailed/documented npx commands would break`).toHaveProperty(cmd);
     }
+  });
+
+  it('`repair` dispatches to its own script, which exists in the source', () => {
+    const r = resolveDispatch(manifest, PACKAGE_ROOT, ['repair']);
+    expect(r.kind === 'run' && r.scriptPath).toBe(path.join(PACKAGE_ROOT, 'dist', 'scripts', 'repair.js'));
+    expect(fs.existsSync(path.join(PACKAGE_ROOT, 'src', 'scripts', 'repair.ts'))).toBe(true);
   });
 
   it('resolves a real command to a script path inside dist/', () => {

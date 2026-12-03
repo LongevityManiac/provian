@@ -19,7 +19,11 @@
  * is the person account the signed push delivery names as its actor (a
  * Bitbucket `user`; a team, app or access-token actor is no one), credited only
  * once Bitbucket's own commit record confirms the commit is in that repository
- * and names that vendor identity as its author. Until it is confirmed the PE records and does not mint (it
+ * and names that vendor identity as its author. A push's commit also counts only
+ * when that push introduced it: GitLab's own push events must show its first push
+ * after registration; Bitbucket's own commit graph must show it reachable from the
+ * pushed tip and from no other branch or tag head (nor the branch's pre-push tip).
+ * Until it is confirmed the PE records and does not mint (it
  * seals `pending_evidence`, the hold the pending-evidence resolver sweeps
  * hourly). A confirmation that succeeds later releases the sealed value; a
  * definitive "this commit does not exist" from a repository the relay can read
@@ -73,9 +77,11 @@ import {
   extractEmail,
   isHostedCommitAuthor,
   type BitbucketPusher,
-  resolveAgentAuthorAttribution,
+  resolveForgeAttribution,
   type AuthorKeyCandidate,
 } from '../agent-attribution/author-mappings';
+import { claimForgeCommit, heldPeHolderKey } from './forge-commit-ledger';
+import { commitWitnessedForAnotherActor } from './pe-lookup';
 import { gitLabAccountIsHuman } from './gitlab-human-account';
 import {
   getProvenServiceInstallByProjectPath,
@@ -143,9 +149,42 @@ export type ForgeAuthorSubject =
      * delivery's pusher was kept): such a commit stays held.
      */
     readonly deliveredPusher?: BitbucketDeliveredPusher | null;
+    /**
+     * GitLab only: when the install that delivered the push was registered. A
+     * commit counts only when a push after registration introduced it: no push
+     * GitLab recorded before this time carried it.
+     */
+    readonly registeredAtMs?: number;
+    /**
+     * Bitbucket only: the branch update the push delivered, so Bitbucket itself can
+     * say which commits it introduced (see `fetchBitbucketIntroducedCommits`).
+     * Bitbucket's API records no push, so a commit counts only when it is reachable
+     * from the pushed tip and from no other ref the repository has.
+     */
+    readonly introduction?: BitbucketPushIntroduction;
+    /** Bitbucket only: the receiver already had Bitbucket list this commit as one the push introduced. */
+    readonly introducedByPush?: boolean;
   }
   /** A GitLab merge request (iid) or Bitbucket pull request (id) that must be merged as exactly the confirmed commit. */
   | { readonly kind: 'merge'; readonly number: number };
+
+/** One branch update a Bitbucket push delivered, and every branch the same delivery updated. */
+export interface BitbucketPushIntroduction {
+  /** The branch's new tip. */
+  readonly newSha: string;
+  /** The tips of every branch this delivery updated, before the push (null for a new branch). */
+  readonly oldShas: readonly string[];
+  /** The names of every branch this delivery updated. */
+  readonly updatedBranches: readonly string[];
+}
+
+function isIntroduction(value: unknown): value is BitbucketPushIntroduction {
+  if (value === null || typeof value !== 'object') return false;
+  const v = value as Record<string, unknown>;
+  return typeof v.newSha === 'string' && FULL_SHA_RE.test(v.newSha)
+    && Array.isArray(v.oldShas) && v.oldShas.every((x) => typeof x === 'string' && FULL_SHA_RE.test(x))
+    && Array.isArray(v.updatedBranches) && v.updatedBranches.every((x) => typeof x === 'string' && x.length > 0 && x.length <= 255);
+}
 
 /** The Bitbucket person account a signed push delivery names as its actor (intake's reading). */
 export type BitbucketDeliveredPusher = BitbucketPusher;
@@ -464,35 +503,44 @@ async function gitLabHeadContains(
 /** GitLab keeps a project's events for three years; a push older than that cannot be read. */
 const GITLAB_EVENT_RETENTION_MS = 3 * 365 * DAY_MS;
 
+type FirstPush =
+  /** The earliest push event whose head contains the commit. */
+  | { readonly status: 'found'; readonly createdAtMs: number; readonly event: Record<string, unknown> }
+  /** No push in the window carried the commit. */
+  | { readonly status: 'none' }
+  /**
+   * A push that names no head (GitLab records a push of many refs that way) may have
+   * carried it. Here and on `found`, `createdAtMs` is NaN when GitLab's event carries
+   * no readable time; a caller that needs the time holds.
+   */
+  | { readonly status: 'ambiguous'; readonly createdAtMs: number }
+  /** The search reached its bound before it could answer. */
+  | { readonly status: 'bounded' }
+  | { readonly status: 'access_required'; readonly reason: string }
+  | { readonly status: 'not_found'; readonly reason: string }
+  | { readonly status: 'unavailable'; readonly reason: string };
+
 /**
- * The account GitLab records as having pushed `sha` first: the earliest push
- * event of the project that ended at that commit, read oldest first from the
- * commit's own creation (a push cannot come before the commit exists) through
- * the delivery's arrival, when that account is a person in GitLab's own
- * directory. A later push of the same commit (a fast-forward merge, a branch
- * created at it) never displaces the person who pushed it, however long after
- * it comes. A commit older than GitLab's event history stays held.
+ * The earliest push GitLab recorded, between `fromMs` and `toMs`, whose head
+ * contains `sha`: read oldest first, since a push cannot come before the commit
+ * exists. A tag push introduces no branch work and a deletion pushes nothing, so
+ * neither is a candidate. A later push of the same commit (a fast-forward, a
+ * branch created at it) never displaces the push that first carried it.
  */
-async function gitLabPusherOf(
+async function gitLabFirstPush(
   repo: ForgeRepoRef,
   sha: string,
-  committedAtMs: number,
-  receivedAtMs: number,
+  fromMs: number,
+  toMs: number,
   headChecks: number,
   token: string | null,
   fetchImpl: FetchImpl,
-): Promise<IdentityAnswer> {
+): Promise<FirstPush> {
   const base = repoUrl(repo);
-  if (base === null || !Number.isFinite(receivedAtMs)) return { status: 'unavailable', reason: 'push_record_reference_invalid' };
-  if (!Number.isFinite(committedAtMs)) return { status: 'unavailable', reason: 'commit_date_not_recorded' };
-  // `after` and `before` are exclusive dates. The window opens a day before the
-  // commit was made (clock skew) and closes the day after the delivery arrived.
-  const fromMs = Math.min(committedAtMs, receivedAtMs) - 2 * DAY_MS;
-  if (fromMs < receivedAtMs - GITLAB_EVENT_RETENTION_MS) {
-    return { status: 'unavailable', reason: 'push_history_beyond_provider_retention' };
-  }
+  if (base === null) return { status: 'unavailable', reason: 'push_record_reference_invalid' };
+  // `after` and `before` are exclusive dates.
   const after = utcDay(fromMs);
-  const before = utcDay(receivedAtMs + 2 * DAY_MS);
+  const before = utcDay(toMs + 2 * DAY_MS);
   const headsAsked = new Map<string, 'yes' | 'no' | 'unknown'>();
   for (let page = 1; page <= PUSH_EVENT_MAX_PAGES; page += 1) {
     let result: CallResult;
@@ -505,7 +553,13 @@ async function gitLabPusherOf(
     } catch {
       return { status: 'unavailable', reason: 'push_record_lookup_failed' };
     }
-    if (result.status !== 200) return callAnswer('push_events', result.status);
+    if (result.status !== 200) {
+      if (result.status === 404) return { status: 'not_found', reason: statusReason('push_events', 404) };
+      if (result.status === 401 || result.status === 403) {
+        return { status: 'access_required', reason: statusReason('push_events', result.status) };
+      }
+      return { status: 'unavailable', reason: statusReason('push_events', result.status) };
+    }
     if (!Array.isArray(result.body)) return { status: 'unavailable', reason: 'push_record_unreadable' };
     for (const raw of result.body) {
       const event = record(raw);
@@ -513,46 +567,130 @@ async function gitLabPusherOf(
       const commitTo = pushData.commit_to;
       // A branch or tag deletion carries no head and pushed nothing.
       if (pushData.action === 'removed') continue;
-      // Any other push without a readable head (GitLab records one push of many
-      // refs as a single event with no head) may have carried the commit: hold.
+      // A tag names a commit; it never introduces branch work.
+      if (pushData.ref_type === 'tag') continue;
+      const createdAtMs = typeof event.created_at === 'string' ? Date.parse(event.created_at) : Number.NaN;
+      // A push without a readable head (GitLab records one push of many refs as a
+      // single event with no head) may have carried the commit.
       if (typeof commitTo !== 'string' || !/^[0-9a-f]{40}$/i.test(commitTo) || /^0+$/.test(commitTo)) {
-        return { status: 'unavailable', reason: 'push_record_without_head' };
+        return { status: 'ambiguous', createdAtMs };
       }
       if (commitTo.toLowerCase() !== sha) {
         // GitLab records a push of several commits under its last one. The first push
-        // whose head already contains the commit is the push that put it on GitLab, so
-        // a later push that ends exactly at the commit never displaces it.
+        // whose head already contains the commit is the push that put it on GitLab.
         const head = commitTo.toLowerCase();
         let contains = headsAsked.get(head);
         if (contains === undefined) {
-          if (headsAsked.size >= headChecks) return { status: 'unavailable', reason: 'push_record_search_bounded' };
+          if (headsAsked.size >= headChecks) return { status: 'bounded' };
           contains = await gitLabHeadContains(base, sha, head, repo, token, fetchImpl);
           headsAsked.set(head, contains);
         }
         if (contains === 'unknown') return { status: 'unavailable', reason: 'push_ancestry_unreadable' };
         if (contains === 'no') continue;
       }
-      const id = event.author_id;
-      const username = typeof event.author_username === 'string' ? event.author_username : record(event.author).username;
-      if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0
-        || typeof username !== 'string' || !/^[a-z0-9_.-]{1,255}$/i.test(username)) {
-        return { status: 'not_found', reason: 'pusher_not_identified' };
-      }
-      let human: boolean;
-      try {
-        human = await gitLabAccountIsHuman({ id, username }, fetchImpl);
-      } catch {
-        return { status: 'unavailable', reason: 'pusher_account_lookup_failed' };
-      }
-      if (!human) return { status: 'not_found', reason: 'pusher_not_a_person' };
-      const candidates: AuthorKeyCandidate[] = [];
-      pushIdentity(candidates, 'account_id', id);
-      pushIdentity(candidates, 'username', username);
-      return { status: 'identified', candidates };
+      return { status: 'found', createdAtMs, event };
     }
-    if (result.body.length < 100) return { status: 'not_found', reason: 'push_not_in_provider_record' };
+    if (result.body.length < 100) return { status: 'none' };
   }
-  return { status: 'unavailable', reason: 'push_record_search_bounded' };
+  return { status: 'bounded' };
+}
+
+/**
+ * The account GitLab records as having pushed `sha` first, when that account is
+ * a person in GitLab's own directory and that push came after the install's
+ * registration. A commit older than GitLab's event history, a first push whose
+ * pusher GitLab did not record, and a search that ran to its full bound are
+ * definitive refusals (non-minting); a webhook's short search that reaches its
+ * bound holds the push for the hourly resolver's full one.
+ */
+async function gitLabPusherOf(
+  repo: ForgeRepoRef,
+  sha: string,
+  committedAtMs: number,
+  receivedAtMs: number,
+  registeredAtMs: number | undefined,
+  headChecks: number,
+  token: string | null,
+  fetchImpl: FetchImpl,
+): Promise<IdentityAnswer> {
+  if (!Number.isFinite(receivedAtMs)) return { status: 'unavailable', reason: 'push_record_reference_invalid' };
+  if (!Number.isFinite(committedAtMs)) return { status: 'unavailable', reason: 'commit_date_not_recorded' };
+  // The window opens a day before the commit was made (clock skew) and closes
+  // the day after the delivery arrived.
+  const fromMs = Math.min(committedAtMs, receivedAtMs) - 2 * DAY_MS;
+  if (fromMs < receivedAtMs - GITLAB_EVENT_RETENTION_MS) {
+    return { status: 'not_found', reason: 'push_history_beyond_provider_retention' };
+  }
+  const first = await gitLabFirstPush(repo, sha, fromMs, receivedAtMs, headChecks, token, fetchImpl);
+  if (first.status === 'bounded') {
+    return headChecks >= PUSH_ANCESTRY_MAX_CHECKS
+      ? { status: 'not_found', reason: 'push_record_search_bounded' }
+      : { status: 'unavailable', reason: 'push_record_search_bounded' };
+  }
+  if (first.status === 'none') return { status: 'not_found', reason: 'push_not_in_provider_record' };
+  if (first.status === 'ambiguous') return { status: 'not_found', reason: 'pusher_not_recorded' };
+  if (first.status !== 'found') return first;
+  if (registeredAtMs !== undefined) {
+    if (!Number.isFinite(first.createdAtMs)) return { status: 'unavailable', reason: 'push_record_unreadable' };
+    if (first.createdAtMs < registeredAtMs) return { status: 'not_found', reason: 'commit_pushed_before_registration' };
+  }
+  const event = first.event;
+  const id = event.author_id;
+  const username = typeof event.author_username === 'string' ? event.author_username : record(event.author).username;
+  if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0
+    || typeof username !== 'string' || !/^[a-z0-9_.-]{1,255}$/i.test(username)) {
+    return { status: 'not_found', reason: 'pusher_not_identified' };
+  }
+  let human: boolean;
+  try {
+    human = await gitLabAccountIsHuman({ id, username }, fetchImpl);
+  } catch {
+    return { status: 'unavailable', reason: 'pusher_account_lookup_failed' };
+  }
+  if (!human) return { status: 'not_found', reason: 'pusher_not_a_person' };
+  const candidates: AuthorKeyCandidate[] = [];
+  pushIdentity(candidates, 'account_id', id);
+  pushIdentity(candidates, 'username', username);
+  return { status: 'identified', candidates };
+}
+
+/**
+ * Whether a push after registration introduced `sha` on GitLab: no push the
+ * provider recorded before registration carried it. A commit made well after
+ * registration (by the date its id binds) cannot have been pushed before it.
+ * Null when it was introduced after registration; otherwise the refusal, or
+ * the reason it cannot be told yet.
+ */
+async function gitLabIntroducedAfterRegistration(
+  repo: ForgeRepoRef,
+  sha: string,
+  committedAtMs: number,
+  registeredAtMs: number,
+  headChecks: number,
+  token: string | null,
+  fetchImpl: FetchImpl,
+): Promise<IdentityAnswer | null> {
+  if (!Number.isFinite(committedAtMs)) return { status: 'unavailable', reason: 'commit_date_not_recorded' };
+  if (committedAtMs - 2 * DAY_MS >= registeredAtMs) return null;
+  const fromMs = committedAtMs - 2 * DAY_MS;
+  if (fromMs < registeredAtMs - GITLAB_EVENT_RETENTION_MS) {
+    return { status: 'not_found', reason: 'push_history_beyond_provider_retention' };
+  }
+  const first = await gitLabFirstPush(repo, sha, fromMs, registeredAtMs, headChecks, token, fetchImpl);
+  if (first.status === 'none') return null;
+  if (first.status === 'found' || first.status === 'ambiguous') {
+    if (!Number.isFinite(first.createdAtMs)) return { status: 'unavailable', reason: 'push_record_unreadable' };
+    if (first.createdAtMs >= registeredAtMs) return null;
+    return first.status === 'found'
+      ? { status: 'not_found', reason: 'commit_pushed_before_registration' }
+      : { status: 'not_found', reason: 'push_record_ambiguous_before_registration' };
+  }
+  if (first.status === 'bounded') {
+    return headChecks >= PUSH_ANCESTRY_MAX_CHECKS
+      ? { status: 'not_found', reason: 'push_record_search_bounded' }
+      : { status: 'unavailable', reason: 'push_record_search_bounded' };
+  }
+  return first;
 }
 
 /** The identity the provider records for the subject, read only from its API. */
@@ -613,16 +751,36 @@ async function providerIdentity(
   if (repo.provider === 'gitlab') {
     const email = typeof body.author_email === 'string' ? body.author_email : null;
     if (email === null) return { status: 'not_found', reason: 'commit_author_not_recorded' };
+    const committedAtMs = typeof body.committed_date === 'string' ? Date.parse(body.committed_date) : Number.NaN;
+    const headChecks = Math.min(PUSH_ANCESTRY_MAX_CHECKS, Math.max(0, Math.floor(subject.headChecks ?? PUSH_ANCESTRY_MAX_CHECKS)));
     if (isHostedCommitAuthor(email)) {
-      const committedAtMs = typeof body.committed_date === 'string' ? Date.parse(body.committed_date) : Number.NaN;
-      const headChecks = Math.min(PUSH_ANCESTRY_MAX_CHECKS, Math.max(0, Math.floor(subject.headChecks ?? PUSH_ANCESTRY_MAX_CHECKS)));
-      return gitLabPusherOf(repo, sha, committedAtMs, subject.receivedAtMs, headChecks, token, fetchImpl);
+      return gitLabPusherOf(repo, sha, committedAtMs, subject.receivedAtMs, subject.registeredAtMs,
+        headChecks, token, fetchImpl);
+    }
+    if (subject.registeredAtMs !== undefined) {
+      const refused = await gitLabIntroducedAfterRegistration(
+        repo, sha, committedAtMs, subject.registeredAtMs, headChecks, token, fetchImpl);
+      if (refused !== null) return refused;
     }
     pushIdentity(candidates, 'email', email);
   } else {
     const author = record(body.author);
     const raw = typeof author.raw === 'string' ? author.raw : null;
     const email = raw === null ? null : extractEmail(raw);
+    // Only work the push introduced counts: a commit already reachable from another
+    // ref of the repository (a replayed SHA, a branch moved onto existing work) is
+    // not this push's. Bitbucket records no push, so Bitbucket's own commit graph
+    // answers. Unknown is held, never minted.
+    if (subject.introducedByPush !== true) {
+      if (subject.introduction === undefined) return { status: 'not_found', reason: 'introduction_not_recorded' };
+      const introduced = await fetchBitbucketIntroducedCommits(repo, subject.introduction, token, fetchImpl);
+      if (introduced.status !== 'listed') return { status: 'unavailable', reason: introduced.reason };
+      if (!introduced.commits.some((c) => c.sha === sha)) {
+        return introduced.complete
+          ? { status: 'not_found', reason: 'commit_not_introduced_by_push' }
+          : { status: 'unavailable', reason: 'push_range_search_bounded' };
+      }
+    }
     // Bitbucket records no pusher for a push. A vendor-authored commit Bitbucket
     // has just confirmed is credited to the person account the signed push
     // delivery names as its actor; an actor that is not a person is no one.
@@ -735,6 +893,153 @@ async function confirmCommitsExist(
 }
 
 // -----------------------------------------------------------------------------
+// The commits a push introduced, read from the provider when a delivery lists only some
+// -----------------------------------------------------------------------------
+
+/** One commit the provider lists for a push's range, with the author fields its record carries. */
+export interface ProviderPushCommit {
+  readonly sha: string;
+  /** The commit object exactly as the provider answered (GitLab compare entry / Bitbucket commit). */
+  readonly body: Record<string, unknown>;
+}
+
+export type ProviderPushCommits =
+  | { readonly status: 'listed'; readonly commits: readonly ProviderPushCommit[]; readonly complete: boolean }
+  | { readonly status: 'unavailable'; readonly reason: string };
+
+/** How many pages (100 commits each) of a Bitbucket push range are read. */
+const PUSH_RANGE_MAX_PAGES = 10;
+
+/**
+ * The commits between `fromSha` (exclusive) and `toSha` on the provider, when a
+ * delivery lists fewer than the push carried (GitLab lists at most 20, Bitbucket
+ * at most 5 per branch). Every commit returned is still confirmed on its own
+ * before it records anything; this only names them. A range with no `from` (a
+ * new branch) is not read: its commits are whatever the delivery lists.
+ */
+export async function fetchProviderPushCommits(
+  repo: ForgeRepoRef,
+  fromSha: string | null,
+  toSha: string,
+  token: string | null,
+  fetchImpl: FetchImpl = guardedFetch,
+): Promise<ProviderPushCommits> {
+  const base = repoUrl(repo);
+  const to = toSha.toLowerCase();
+  const from = fromSha === null ? null : fromSha.toLowerCase();
+  if (base === null || !FULL_SHA_RE.test(to)) return { status: 'unavailable', reason: 'push_range_reference_invalid' };
+  if (from === null || !FULL_SHA_RE.test(from) || /^0+$/.test(from)) {
+    return { status: 'unavailable', reason: 'push_range_has_no_base' };
+  }
+  const headers = authHeaders(repo.provider, token);
+  const commits: ProviderPushCommit[] = [];
+  const add = (raw: unknown, idField: 'id' | 'hash'): void => {
+    const body = record(raw);
+    const sha = typeof body[idField] === 'string' ? (body[idField] as string).toLowerCase() : null;
+    if (sha !== null && FULL_SHA_RE.test(sha) && !commits.some((c) => c.sha === sha)) commits.push({ sha, body });
+  };
+  try {
+    if (repo.provider === 'gitlab') {
+      const result = await getJson(`${base}/repository/compare?from=${from}&to=${to}&straight=true`, headers, fetchImpl);
+      if (result.status !== 200) return { status: 'unavailable', reason: statusReason('push_range', result.status) };
+      const list = record(result.body).commits;
+      if (!Array.isArray(list)) return { status: 'unavailable', reason: 'push_range_unreadable' };
+      for (const raw of list) add(raw, 'id');
+      return { status: 'listed', commits, complete: true };
+    }
+    let url: string | null = `${base}/commits?include=${to}&exclude=${from}&pagelen=100`;
+    for (let page = 0; page < PUSH_RANGE_MAX_PAGES && url !== null; page += 1) {
+      const result = await getJson(url, headers, fetchImpl);
+      if (result.status !== 200) return { status: 'unavailable', reason: statusReason('push_range', result.status) };
+      const body = record(result.body);
+      if (!Array.isArray(body.values)) return { status: 'unavailable', reason: 'push_range_unreadable' };
+      for (const raw of body.values) add(raw, 'hash');
+      // Only the provider's own next page is followed, and only on its own host.
+      url = typeof body.next === 'string' && body.next.startsWith(`${BITBUCKET_API}/`) ? body.next : null;
+    }
+    return { status: 'listed', commits, complete: url === null };
+  } catch {
+    return { status: 'unavailable', reason: 'push_range_lookup_failed' };
+  }
+}
+
+/** How many pages (100 refs each) of a Bitbucket repository's branches and tags are read. */
+const REFS_MAX_PAGES = 20;
+
+/**
+ * The commits a Bitbucket push introduced to the repository, from Bitbucket's own
+ * commit graph: every commit reachable from the pushed tip and from no other ref
+ * the repository has (every other branch and tag head, and the pre-push tip of
+ * every branch the same delivery updated). A replayed SHA already reachable from
+ * another branch, and a branch created at or moved onto existing work, introduce
+ * nothing; a person's older commit pushed for the first time is introduced. The
+ * branches the same delivery updated are not excluded, so a commit two of them
+ * carry is listed for each and the receiver counts it once.
+ */
+export async function fetchBitbucketIntroducedCommits(
+  repo: ForgeRepoRef,
+  introduction: BitbucketPushIntroduction,
+  token: string | null,
+  fetchImpl: FetchImpl = guardedFetch,
+): Promise<ProviderPushCommits> {
+  const base = repo.provider === 'bitbucket' ? repoUrl(repo) : null;
+  const tip = introduction.newSha.toLowerCase();
+  if (base === null || !FULL_SHA_RE.test(tip)) return { status: 'unavailable', reason: 'push_range_reference_invalid' };
+  const headers = authHeaders(repo.provider, token);
+  const updated = new Set(introduction.updatedBranches);
+  const exclude = new Set<string>();
+  for (const old of introduction.oldShas) if (FULL_SHA_RE.test(old.toLowerCase())) exclude.add(old.toLowerCase());
+  const answer = (status: number): ProviderPushCommits =>
+    ({ status: 'unavailable', reason: statusReason(status === 401 || status === 403 || status === 404 ? 'push_range_access' : 'push_range', status) });
+  try {
+    let url: string | null = `${base}/refs?pagelen=100`;
+    let pages = 0;
+    for (; url !== null && pages < REFS_MAX_PAGES; pages += 1) {
+      const result = await getJson(url, headers, fetchImpl);
+      if (result.status !== 200) return answer(result.status);
+      const body = record(result.body);
+      if (!Array.isArray(body.values)) return { status: 'unavailable', reason: 'refs_unreadable' };
+      for (const raw of body.values) {
+        const ref = record(raw);
+        const hash = record(ref.target).hash;
+        if (typeof hash !== 'string' || !FULL_SHA_RE.test(hash.toLowerCase())) continue;
+        if (ref.type === 'branch' && typeof ref.name === 'string' && updated.has(ref.name)) continue;
+        exclude.add(hash.toLowerCase());
+      }
+      url = typeof body.next === 'string' && body.next.startsWith(`${BITBUCKET_API}/`) ? body.next : null;
+    }
+    if (url !== null) return { status: 'unavailable', reason: 'refs_search_bounded' };
+    if (exclude.has(tip)) return { status: 'listed', commits: [], complete: true };
+    // POST carries include/exclude in the body, so any number of refs fits.
+    const form = new URLSearchParams();
+    form.append('include', tip);
+    for (const sha of exclude) form.append('exclude', sha);
+    const commits: ProviderPushCommit[] = [];
+    let next: string | null = `${base}/commits?pagelen=100`;
+    for (let page = 0; next !== null && page < PUSH_RANGE_MAX_PAGES; page += 1) {
+      const response = await fetchBounded(next, {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: form.toString(),
+      }, { deadlineMs: CALL_DEADLINE_MS, maxBytes: CALL_MAX_BYTES, fetchImpl });
+      if (response.status !== 200) return answer(response.status);
+      let body: Record<string, unknown>;
+      try { body = record(await response.json()); } catch { return { status: 'unavailable', reason: 'push_range_unreadable' }; }
+      if (!Array.isArray(body.values)) return { status: 'unavailable', reason: 'push_range_unreadable' };
+      for (const raw of body.values) {
+        const commit = record(raw);
+        const sha = typeof commit.hash === 'string' ? commit.hash.toLowerCase() : null;
+        if (sha !== null && FULL_SHA_RE.test(sha) && !commits.some((c) => c.sha === sha)) commits.push({ sha, body: commit });
+      }
+      next = typeof body.next === 'string' && body.next.startsWith(`${BITBUCKET_API}/`) ? body.next : null;
+    }
+    return { status: 'listed', commits, complete: next === null };
+  } catch {
+    return { status: 'unavailable', reason: 'push_range_lookup_failed' };
+  }
+}
+
+// -----------------------------------------------------------------------------
 // The held PE's confirmation record
 // -----------------------------------------------------------------------------
 
@@ -806,6 +1111,17 @@ export interface ForgeCommitConfirmationRecord {
    * before deliveries kept it; a vendor-authored commit on such a record stays held.
    */
   readonly delivered_pusher?: BitbucketDeliveredPusher | null;
+  /**
+   * A GitLab push only: when the install that delivered it was registered (`installed_at`).
+   * Only work a push after registration introduced counts. Absent on a record
+   * written before deliveries kept it: the install's own registration time is read
+   * when the same install still holds the project, and otherwise the push stays held.
+   */
+  readonly registered_at_ms?: number;
+  /** A Bitbucket push only: Bitbucket listed this commit as one the push introduced, at intake. */
+  readonly introduced_by_push?: boolean;
+  /** A Bitbucket push only, when intake could not ask: the branch update, so the resolver asks Bitbucket. */
+  readonly push_introduction?: BitbucketPushIntroduction;
 }
 
 /** The merge action types: their authorship is the provider's merge-request / pull-request record. */
@@ -849,14 +1165,20 @@ export function isConfirmationRecord(value: unknown, peId: string | null): value
     && typeof r.install_user_id === 'string'
     && typeof r.economic_actor_id === 'string'
     && (r.merge_number === undefined || (typeof r.merge_number === 'number' && Number.isSafeInteger(r.merge_number)))
-    && (r.delivered_pusher === undefined || (r.provider === 'bitbucket' && isDeliveredPusher(r.delivered_pusher)));
+    && (r.delivered_pusher === undefined || (r.provider === 'bitbucket' && isDeliveredPusher(r.delivered_pusher)))
+    && (r.registered_at_ms === undefined || (typeof r.registered_at_ms === 'number' && Number.isFinite(r.registered_at_ms)))
+    && (r.introduced_by_push === undefined || (r.provider === 'bitbucket' && typeof r.introduced_by_push === 'boolean'))
+    && (r.push_introduction === undefined || (r.provider === 'bitbucket' && isIntroduction(r.push_introduction)));
 }
 
 /**
  * The authorship check a delivery's attribution implies: the identity the
- * provider records must resolve, through the install-scoped author mappings, to
- * the same economic actor the delivery was attributed to (a mapped agent, or
- * the install's owner when no mapping matches).
+ * provider records must resolve, through the install-scoped proven author
+ * mappings or the install owner's own proven identity, to the same economic
+ * actor the delivery was attributed to. A check behind a PE that would mint
+ * (`requireAttribution`) accepts only a provider identity that resolves: an
+ * author nobody proved is nobody's, never the install owner's by default. A
+ * corroboration-only check (no PE) names the install owner when nothing resolves.
  */
 export function attributedAuthorshipCheck(
   db: Firestore,
@@ -868,17 +1190,20 @@ export function attributedAuthorshipCheck(
     /** The economic actor the PE is (or would be) sealed to. */
     readonly expectedActorId: string;
     readonly subject: ForgeAuthorSubject;
+    /** True for a check behind a recorded PE: the provider's author must resolve. */
+    readonly requireAttribution: boolean;
   },
 ): ForgeAuthorshipCheck {
   return {
     subject: params.subject,
     accepts: async (candidates) => {
-      const resolved = await resolveAgentAuthorAttribution(db, {
+      const resolved = await resolveForgeAttribution(db, {
         provider: params.provider,
         forgeAccountId: params.forgeAccountId,
         sourceOwnerWalletId: params.sourceOwnerWalletId,
         candidates: [...candidates],
       });
+      if (resolved === null && params.requireAttribution) return false;
       return (resolved?.agentId ?? params.sourceOwnerWalletId) === params.expectedActorId;
     },
   };
@@ -912,11 +1237,22 @@ export async function confirmHeldForgeCommit(
     && install.revoked_at === null
     ? installReadToken(install)
     : null;
+  const sameInstall = install !== null
+    && install.user_id === record.install_user_id
+    && install.installation_id === record.installation_id
+    && install.revoked_at === null;
   const merge = isForgeMergeActionType(record.action_type);
   // A merge held before its record carried the merge's number cannot be
   // attributed by the provider: it stays held, never minted.
   if (merge && typeof record.merge_number !== 'number') {
     return { status: 'unavailable', reason: 'merge_number_not_recorded' };
+  }
+  const gitlabPush = !merge && record.provider === 'gitlab';
+  const registeredAtMs = gitlabPush
+    ? record.registered_at_ms ?? (sameInstall && install !== null ? install.installed_at : undefined)
+    : undefined;
+  if (gitlabPush && record.pe_id !== null && typeof registeredAtMs !== 'number') {
+    return { status: 'unavailable', reason: 'registration_time_not_recorded' };
   }
   const subject: ForgeAuthorSubject = merge
     ? { kind: 'merge', number: record.merge_number as number }
@@ -924,8 +1260,13 @@ export async function confirmHeldForgeCommit(
       kind: 'push',
       receivedAtMs: record.created_at_ms,
       ...(record.delivered_pusher !== undefined ? { deliveredPusher: record.delivered_pusher } : {}),
+      ...(typeof registeredAtMs === 'number' ? { registeredAtMs } : {}),
+      // A corroboration-only record mints nothing, so whether the push introduced the
+      // commit is not its question: it asks only that the commit exists and whose it is.
+      ...(record.introduced_by_push === true || record.pe_id === null ? { introducedByPush: true } : {}),
+      ...(record.push_introduction !== undefined ? { introduction: record.push_introduction } : {}),
     };
-  return confirmForgeCommits(
+  const answer = await confirmForgeCommits(
     { provider: record.provider, installationId: record.installation_id, projectPath: record.project_path },
     {
       required: [record.commit_sha],
@@ -935,9 +1276,26 @@ export async function confirmHeldForgeCommit(
         sourceOwnerWalletId: record.install_user_id,
         expectedActorId: record.economic_actor_id,
         subject,
+        requireAttribution: record.pe_id !== null,
       }),
     },
     token,
     fetchImpl,
   );
+  // A held PE the provider confirmed takes the commit's one forge witness now;
+  // a commit another witness already holds earns nothing here, for good.
+  if (answer.status === 'confirmed' && record.pe_id !== null && isFullCommitSha(record.commit_sha)) {
+    if (await commitWitnessedForAnotherActor(db, record.commit_sha, record.economic_actor_id)) {
+      return { status: 'not_found', reason: 'commit_witnessed_for_another_actor' };
+    }
+    const claim = await claimForgeCommit(db, {
+      commitSha: record.commit_sha,
+      holderKey: heldPeHolderKey(record.pe_id),
+      provider: record.provider,
+      repo: record.project_path,
+      actorId: record.economic_actor_id,
+    });
+    if (claim === 'held_by_other') return { status: 'not_found', reason: 'commit_already_witnessed' };
+  }
+  return answer;
 }

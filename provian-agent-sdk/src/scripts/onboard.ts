@@ -365,7 +365,8 @@ export async function runOnboard(args: OnboardArgs, io: OnboardIO): Promise<numb
 
   let result: BootstrapResult;
   try {
-    result = await io.runBootstrap(input, io.deps());
+    // The check already named whose code this is (or no one, on a resume): not asked twice.
+    result = await io.runBootstrap({ ...input, codeIssuer: check.issuer ?? null }, io.deps());
   } catch (error) {
     // describeSetupFailure builds its lines from the error's codes and the relay's own message,
     // masks secrets, and gives connection advice only when the network path itself failed.

@@ -16,27 +16,46 @@ class MemoryStorage {
     clear(): void { this.map.clear(); }
 }
 
+/** Authenticator data whose flags byte is `flags` (0x18 = backup eligible + backed up). */
+const authData = (flags: number): Uint8Array => { const d = new Uint8Array(37); d[32] = flags; return d; };
+const SYNCED = 0x05 | 0x18;
+const DEVICE_BOUND = 0x05;
+
 const passkeyState = vi.hoisted(() => ({
     prf: new Uint8Array(32).fill(7) as Uint8Array | null,
+    /** PRF at creation; null makes the vault ask the passkey again (get). */
+    createPrf: undefined as Uint8Array | null | undefined,
     credentialId: new Uint8Array(16).fill(3),
+    flags: 0x05 | 0x18,
+    getCancels: 0,
     calls: [] as string[],
+    forgotten: [] as Uint8Array[],
 }));
 
-vi.mock('../passkey', () => ({
-    PRF_SALT: new Uint8Array(32),
-    PasskeyUnavailableError: class extends Error {},
-    PasskeyCancelledError: class extends Error {},
-    webAuthnAvailable: () => true,
-    rpId: () => 'app.provian.ai',
-    createPasskey: async () => {
-        passkeyState.calls.push('create');
-        return { credentialId: passkeyState.credentialId, prf: passkeyState.prf, publicKeySpki: new Uint8Array([1, 2, 3]), publicKeyAlgorithm: -7 };
-    },
-    getPasskey: async () => {
-        passkeyState.calls.push('get');
-        return { credentialId: passkeyState.credentialId, prf: passkeyState.prf, authenticatorData: new Uint8Array(37), clientDataJSON: new Uint8Array(2), signature: new Uint8Array(70) };
-    },
-}));
+vi.mock('../passkey', () => {
+    class PasskeyCancelledError extends Error {}
+    const synced = (d: Uint8Array) => d.length >= 37 && (d[32] & 0x08) !== 0 && (d[32] & 0x10) !== 0;
+    const data = () => { const d = new Uint8Array(37); d[32] = passkeyState.flags; return d; };
+    return {
+        PRF_SALT: new Uint8Array(32),
+        PasskeyUnavailableError: class extends Error {},
+        PasskeyCancelledError,
+        webAuthnAvailable: () => true,
+        rpId: () => 'app.provian.ai',
+        passkeyIsSynced: synced,
+        forgetUnusablePasskey: async (id: Uint8Array) => { passkeyState.forgotten.push(id); return true; },
+        createPasskey: async () => {
+            passkeyState.calls.push('create');
+            const prf = passkeyState.createPrf === undefined ? passkeyState.prf : passkeyState.createPrf;
+            return { credentialId: passkeyState.credentialId, prf, publicKeySpki: new Uint8Array([1, 2, 3]), publicKeyAlgorithm: -7, synced: synced(data()) };
+        },
+        getPasskey: async () => {
+            passkeyState.calls.push('get');
+            if (passkeyState.getCancels > 0) { passkeyState.getCancels -= 1; throw new PasskeyCancelledError('cancelled'); }
+            return { credentialId: passkeyState.credentialId, prf: passkeyState.prf, authenticatorData: data(), clientDataJSON: new Uint8Array(2), signature: new Uint8Array(70) };
+        },
+    };
+});
 
 vi.mock('../webKv', async (importOriginal) => {
     const real = await importOriginal<typeof import('../webKv')>();
@@ -53,12 +72,22 @@ const backup = await import('../passkeyBackup');
 const MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 const ADDRESS = '0x9858EfFD232B4033E47d90003D41EC34EcaEda94';
 
+const persistCalls = { count: 0 };
+
 beforeEach(() => {
     vi.stubGlobal('window', { localStorage: new MemoryStorage() });
+    vi.stubGlobal('navigator', { storage: { persisted: async () => false, persist: async () => { persistCalls.count += 1; return true; } } });
+    persistCalls.count = 0;
     passkeyState.prf = new Uint8Array(32).fill(7);
+    passkeyState.createPrf = undefined;
+    passkeyState.flags = SYNCED;
+    passkeyState.getCancels = 0;
     passkeyState.calls = [];
+    passkeyState.forgotten = [];
     vault.lockVault();
 });
+
+const proof = (flags = SYNCED) => ({ credentialId: passkeyState.credentialId, prf: passkeyState.prf, authenticatorData: authData(flags), clientDataJSON: new Uint8Array(2), signature: new Uint8Array(70) });
 
 describe('browser vault', () => {
     it('stores the seed sealed and opens it again with the passkey and PIN', async () => {
@@ -88,12 +117,38 @@ describe('browser vault', () => {
         await expect(vault.unlockVault('246813')).rejects.toBeInstanceOf(vault.WrongPinError);
     });
 
-    it('RED: a passkey without PRF is refused and no vault is written', async () => {
+    it('RED: a passkey without PRF is refused, reported to its provider as unusable, and no vault is written', async () => {
         passkeyState.prf = null;
         await expect(vault.createVault('246813', 'Provian wallet')).rejects.toBeInstanceOf(vault.PasskeyNoPrfError);
         expect(vault.hasVault()).toBe(false);
         expect(vault.isVaultOpen()).toBe(false);
         expect(backup.canMakePasskeyBackup()).toBe(false);
+        expect(passkeyState.forgotten).toEqual([passkeyState.credentialId]);
+        expect(vault.hasUnfinishedPasskey()).toBe(false);
+    });
+
+    it('RED: a retry after the PRF prompt was cancelled asks the same passkey again instead of making another', async () => {
+        passkeyState.createPrf = null;
+        passkeyState.getCancels = 1;
+        await expect(vault.createVault('246813', 'Provian wallet')).rejects.toThrow();
+        expect(vault.hasVault()).toBe(false);
+        expect(vault.hasUnfinishedPasskey()).toBe(true);
+        await vault.createVault('246813', 'Provian wallet');
+        expect(passkeyState.calls.filter(c => c === 'create')).toHaveLength(1);
+        expect(passkeyState.calls).toEqual(['create', 'get', 'get']);
+        expect(vault.hasVault()).toBe(true);
+        expect(vault.hasUnfinishedPasskey()).toBe(false);
+        expect(passkeyState.forgotten).toEqual([]);
+    });
+
+    it('asks the browser to keep its storage when the vault is made and opened', async () => {
+        await vault.createVault('246813', 'Provian wallet');
+        expect(persistCalls.count).toBe(1);
+        vault.lockVault();
+        await vault.unlockVault('246813');
+        expect(persistCalls.count).toBe(2);
+        vi.stubGlobal('navigator', {});
+        await expect(vault.requestPersistentStorage()).resolves.toBe(false);
     });
 
     it('RED: a vault cannot be opened by a passkey answer that carries no PRF secret', async () => {
@@ -118,7 +173,7 @@ describe('passkey backup', () => {
     it('a backup made in one browser opens in another with the same passkey and PIN', async () => {
         await vault.createVault('246813', 'Provian wallet');
         let stored: Record<string, unknown> | null = null;
-        await backup.makePasskeyBackup({ storePasskeyBackup: async (body) => { stored = body; } }, MNEMONIC, ADDRESS);
+        await backup.makePasskeyBackup({ storePasskeyBackup: async (body) => { stored = body; } }, MNEMONIC, ADDRESS, proof());
         expect(stored).not.toBeNull();
         const body = stored as unknown as { envelope: PasskeyBackupEnvelope; wallet_address: string; rp_id: string };
         expect(JSON.stringify(body)).not.toContain('abandon');
@@ -127,6 +182,8 @@ describe('passkey backup', () => {
         // The envelope shape the relay validates.
         expect(body.envelope.iv).toHaveLength(16);
         expect(body.envelope.pin_salt.length).toBeGreaterThanOrEqual(24);
+        // The passkey's own answer goes with it, for the relay to check the signed sync flags.
+        expect((stored as unknown as { assertion: { authenticator_data: string } }).assertion.authenticator_data).toBeTruthy();
 
         // A different browser: nothing local, the same passkey.
         vi.stubGlobal('window', { localStorage: new MemoryStorage() });
@@ -136,7 +193,7 @@ describe('passkey backup', () => {
             passkeyBackupChallenge: async () => 'challenge',
             fetchPasskeyBackup: async () => ({ wallet_address: body.wallet_address, envelope: body.envelope as unknown as Record<string, unknown> }),
         };
-        const assertion = { credentialId: passkeyState.credentialId, prf: passkeyState.prf, authenticatorData: new Uint8Array(37), clientDataJSON: new Uint8Array(2), signature: new Uint8Array(70) };
+        const assertion = proof();
         const opened = await backup.fetchAndOpenPasskeyBackup(relay, assertion, '246813');
         expect(opened).toEqual({ mnemonic: MNEMONIC, walletAddress: ADDRESS.toLowerCase(), publicKey: null });
         // Without the passkey's public key this browser could not refresh the backup; with it, it can.
@@ -166,6 +223,34 @@ describe('passkey backup', () => {
         };
         const assertion = { credentialId: new Uint8Array(16), prf: new Uint8Array(32).fill(7), authenticatorData: new Uint8Array(37), clientDataJSON: new Uint8Array(2), signature: new Uint8Array(70) };
         await expect(backup.fetchAndOpenPasskeyBackup(relay, assertion, '246813')).rejects.toThrow('passkey_backup_wallet_mismatch');
+    });
+});
+
+describe('a passkey backup needs a synced passkey', () => {
+    it('RED: a passkey kept on this device only is refused before anything is sent', async () => {
+        passkeyState.flags = DEVICE_BOUND;
+        await vault.createVault('246813', 'Provian wallet');
+        // Known at creation: no passkey backup is offered, and the screen can say why.
+        expect(backup.canMakePasskeyBackup()).toBe(false);
+        expect(backup.passkeyBackupRefusedAsDeviceBound()).toBe(true);
+        const store = vi.fn(async () => undefined);
+        await expect(backup.makePasskeyBackup({ storePasskeyBackup: store }, MNEMONIC, ADDRESS, proof(DEVICE_BOUND))).rejects.toBeInstanceOf(backup.PasskeyNotSyncedError);
+        await expect(backup.assertForBackup('Y2hhbGxlbmdl')).rejects.toBeInstanceOf(backup.PasskeyNotSyncedError);
+        // Eligible but not backed up now is not synced either.
+        await expect(backup.makePasskeyBackup({ storePasskeyBackup: store }, MNEMONIC, ADDRESS, proof(0x05 | 0x08))).rejects.toBeInstanceOf(backup.PasskeyNotSyncedError);
+        expect(store).not.toHaveBeenCalled();
+    });
+
+    it('a synced passkey makes the backup, and its answer says so for the vault too', async () => {
+        await vault.createVault('246813', 'Provian wallet');
+        expect(backup.canMakePasskeyBackup()).toBe(true);
+        const assertion = await backup.assertForBackup('Y2hhbGxlbmdl');
+        const store = vi.fn(async () => undefined);
+        await backup.makePasskeyBackup({ storePasskeyBackup: store }, MNEMONIC, ADDRESS, assertion);
+        expect(store).toHaveBeenCalledTimes(1);
+        // Another passkey's answer is not this vault's proof.
+        await expect(backup.makePasskeyBackup({ storePasskeyBackup: store }, MNEMONIC, ADDRESS, { ...assertion, credentialId: new Uint8Array(16).fill(9) }))
+            .rejects.toThrow('passkey_backup_wrong_passkey');
     });
 });
 

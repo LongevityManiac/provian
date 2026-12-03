@@ -61,6 +61,7 @@ suite('store purchases on the Firestore emulator', () => {
   const deps = (presented: VerifiedStorePurchase, payout: (() => PayoutDeps | null) = () => null): StorePurchaseDeps => ({
     db, now: () => Date.now(), acceptSandbox: false, payout,
     verifyAppStore: async () => presented, verifyPlay: async () => presented, acknowledgePlay: async () => true,
+    recheckPurchase: async () => presented,
   });
 
   it('one Archive purchase, presented five times at once, adds exactly one GB', async () => {
@@ -98,7 +99,7 @@ suite('store purchases on the Firestore emulator', () => {
     });
     const payout = (): PayoutDeps => ({
       db, chain: { gasPriceWei: async () => 0n, l1FeeUpperBoundWei: async () => 0n } as unknown as PayoutDeps['chain'],
-      ethUsd: async () => 3000, settle: async () => ({ kind: 'nothing', cycleId: null }), withGasKeyLease: async (fn) => fn(),
+      ethUsd: async () => 3000, payeeHold: async () => null, settle: async () => ({ kind: 'nothing', cycleId: null }), withGasKeyLease: async (fn) => fn(),
       now: () => Date.now(), sleep: async () => undefined, log: () => undefined,
     });
     const key = storeTransactionKey('app_store', tx);
@@ -125,7 +126,7 @@ suite('store purchases on the Firestore emulator', () => {
     }
     const payout = (): PayoutDeps => ({
       db, chain: { gasPriceWei: async () => 0n, l1FeeUpperBoundWei: async () => 0n } as unknown as PayoutDeps['chain'],
-      ethUsd: async () => 3000, settle: async () => ({ kind: 'nothing', cycleId: null }), withGasKeyLease: async (fn) => fn(),
+      ethUsd: async () => 3000, payeeHold: async () => null, settle: async () => ({ kind: 'nothing', cycleId: null }), withGasKeyLease: async (fn) => fn(),
       now: () => Date.now(), sleep: async () => undefined, log: () => undefined,
     });
     const results = await Promise.all(keys.map((k) => asProductionRetries(() => redeemHeldSettleNow(deps(purchase(user, SETTLE, 'unused'), payout), k))));

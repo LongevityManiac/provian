@@ -2,7 +2,8 @@ import { describe, it, expect, afterEach } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { configureProgram, ProgramWitnessRegistry, writeLocal, type SessionDescription } from './program-witness';
+import { configureProgram, ProgramWitnessRegistry, runtimeScriptIndex, writeLocal, type SessionDescription } from './program-witness';
+import { windowsArgv } from './windows-argv';
 import { TranscriptPlugin } from './plugins/transcript/TranscriptPlugin';
 import { ModelProxyPlugin } from './plugins/ModelProxyPlugin';
 import { ProgramProxyTurns } from './plugins/model-proxy/program-turns';
@@ -200,5 +201,49 @@ describe(' program socket identity RED controls',()=>{
   expect(f.registry.identify({pid:1,exe:'/usr/bin/node',args:'node --require /opt/agent.js /opt/unassigned.js'})).toBeNull();
   expect(f.registry.identify({pid:1,exe:'/usr/bin/node',args:'node --eval /opt/agent.js'})).toBeNull();
   expect(f.registry.identify({pid:1,exe:'/usr/bin/node',args:'node placeholder',argv:['node','/Users/me/Agent Program/index.js']})).toBe('demo');
+ });
+});
+
+describe('a runtime\'s script operand follows the runtime\'s own option grammar', () => {
+ it('node --env-file <file> <script> names the script, never the env file, on Linux, macOS and Windows argv', () => {
+  const f = fixture('model_proxy');
+  configureProgram({ ...f.raw, processNames: ['node'], scriptPaths: ['/opt/agent', '/Users/me/My Agent'] }, f.registryFile, stamp);
+  // Linux: argv straight from /proc.
+  expect(f.registry.identify({ pid: 1, exe: '/usr/bin/node', args: '', argv: ['node', '--env-file', '/opt/agent.env', '/opt/agent/index.js', '--port', '8080'] })).toBe('demo');
+  // macOS: one command-line string, a script path with a space in it.
+  expect(f.registry.identify({ pid: 1, exe: '/usr/local/bin/node', args: 'node --env-file /Users/me/.env /Users/me/My Agent/index.js --port 8080' })).toBe('demo');
+  // Windows: the command line split as Windows splits it.
+  const win = windowsArgv('"C:\\Program Files\\nodejs\\node.exe" --env-file "C:\\Users\\me\\my env.txt" "C:\\Program Files\\My Agent\\index.js" --port 8080');
+  const at = runtimeScriptIndex(win, 'node.exe');
+  expect(at).toBeDefined();
+  expect(win[at!]).toBe('C:\\Program Files\\My Agent\\index.js');
+  // RED: the old fixed-list parse stopped at the env file's path.
+  expect(win[at!]).not.toBe('C:\\Users\\me\\my env.txt');
+  // The inline form and the -- terminator.
+  expect(f.registry.identify({ pid: 1, exe: '/usr/bin/node', args: '', argv: ['node', '--env-file=/opt/agent.env', '/opt/agent/index.js'] })).toBe('demo');
+  expect(f.registry.identify({ pid: 1, exe: '/usr/bin/node', args: '', argv: ['node', '--title', 'x', '--', '/opt/agent/index.js'] })).toBe('demo');
+ });
+
+ it('RED: the value of an option is never the script, and a script that is not the program\'s is never it', () => {
+  const f = fixture('model_proxy');
+  configureProgram({ ...f.raw, processNames: ['node'], scriptPaths: ['/opt/agent'] }, f.registryFile, stamp);
+  // The env file sits under the program's root, the script does not: not the program.
+  expect(f.registry.identify({ pid: 1, exe: '/usr/bin/node', args: '', argv: ['node', '--env-file', '/opt/agent/.env', '/tmp/other.js'] })).toBeNull();
+  expect(f.registry.identify({ pid: 1, exe: '/usr/bin/node', args: '', argv: ['node', '-r', '/opt/agent/hook.js', '/tmp/other.js'] })).toBeNull();
+  expect(f.registry.identify({ pid: 1, exe: '/usr/bin/node', args: '', argv: ['node', '--eval', 'x', '/opt/agent/index.js'] })).toBeNull();
+ });
+
+ it('runtimeScriptIndex: separate and inline values, --, -e/--run, and python -c/-m', () => {
+  expect(runtimeScriptIndex(['node', '--env-file', 'a.env', 's.js'], 'node')).toBe(3);
+  expect(runtimeScriptIndex(['node', '--env-file=a.env', 's.js'], 'node')).toBe(2);
+  expect(runtimeScriptIndex(['node', '-C', 'dev', '--max-old-space-size', '4096', 's.js'], 'NODE.EXE')).toBe(5);
+  expect(runtimeScriptIndex(['node', '--check', 's.js'], 'node')).toBe(2);
+  expect(runtimeScriptIndex(['node', '--', '-weird.js'], 'node')).toBe(2);
+  expect(runtimeScriptIndex(['node', '-e', 'code', 's.js'], 'node')).toBeUndefined();
+  expect(runtimeScriptIndex(['node', '--run', 'build'], 'node')).toBeUndefined();
+  expect(runtimeScriptIndex(['python3', '-u', '-W', 'ignore', 'agent.py'], 'python3')).toBe(4);
+  expect(runtimeScriptIndex(['python3', '-m', 'agent'], 'python3')).toBeUndefined();
+  expect(runtimeScriptIndex(['python3', '-c', 'x', 'agent.py'], 'python3')).toBeUndefined();
+  expect(runtimeScriptIndex(['ruby', 'x.rb'], 'ruby')).toBeUndefined();
  });
 });

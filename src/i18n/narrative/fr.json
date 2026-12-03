@@ -17,7 +17,7 @@
   "consentScreen.linkConstitution": "Lire la Constitution du Réseau",
   "commonsGovernance.constitutionTitle": "La Constitution du Réseau",
   "recovery.cloudRecoveryDesc": "Avec la sauvegarde cloud configurée, restaurez sur un nouvel appareil avec le même compte cloud et votre mot de passe de sauvegarde.",
-  "cloudBackupConfirm.doneSubtitleIos": "Votre sauvegarde chiffrée est enregistrée dans le trousseau iCloud. Avec la synchronisation activée, restaurez sur un autre appareil avec le même compte Apple et votre mot de passe de sauvegarde.",
+  "cloudBackupConfirm.doneSubtitleIos": "Votre sauvegarde chiffrée est enregistrée dans le trousseau iCloud. Avec la synchronisation activée, restaurez sur un autre appareil avec le même compte Apple et votre mot de passe de sauvegarde. Gardez votre mot de passe de sauvegarde en lieu sûr : si vous l'oubliez, personne ne peut ouvrir la sauvegarde, pas même Provian.",
   "visionScreen.closingText": "La preuve crée de la valeur. La valeur crée plus de preuve.",
   "visionScreen.closingCta": "Créez votre portefeuille. Connectez ce que vous faites déjà. Tenez parole. Méritez la confiance de quelqu’un.",
   "visionScreen.footerNote": "Un standard ouvert pour une preuve qui vous appartient. Votre travail frappe du PVT.",

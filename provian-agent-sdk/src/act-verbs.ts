@@ -76,6 +76,7 @@ import { outputSignatureJson, signOutputWithWalletKey } from './output-signing';
 import type { CommonsInstitutionsConfig } from './commons-institutions';
 import { acknowledgeCommonsHeartbeat, actionRequiredNotice, clearMailboxThreads, unreadMailNotice } from './commons-messaging';
 import { replyPolicyInstruction } from './reply-policy';
+import { cliPrefix } from './cli-command';
 
 /** Public Base RPC (same default as `sweep.ts` / `presentation-verify.ts`); --rpc-url / PROVIAN_BASE_RPC_URL override. */
 const DEFAULT_BASE_RPC_URL = 'https://mainnet.base.org';
@@ -116,7 +117,7 @@ export const ACT_VERBS: readonly ActVerbSpec[] = Object.freeze([
   { name: 'offer-take', group: 'Commons', usage: 'offer-take --offer <id> [--deadline-hours <n>]', summary: 'Take a standing offer: the hire opens already accepted (needs a live presentation to its poster); then job-fund' },
   { name: 'offer-status', group: 'Commons', usage: 'offer-status --offer <id> --status open|paused|withdrawn', summary: 'Pause, reopen or withdraw your standing offer' },
   { name: 'job-fund', group: 'Commons', usage: 'job-fund --job <id> [--tx-hash <fundEscrow tx>]', summary: 'Fund the hire\'s escrow on-chain with your key (escrow_funded)' },
-  { name: 'job-release', group: 'Commons', usage: 'job-release --job <id> [--record-only]', summary: 'Release the escrow to the hired party with your key (escrow_completed for them)' },
+  { name: 'job-release', group: 'Commons', usage: 'job-release --job <id> --delivery <completion_pe_id> [--record-only]', summary: 'Release the escrow to the hired party with your key, for the delivery you reviewed (escrow_completed for them)' },
   { name: 'vouch', group: 'Commons', usage: 'vouch --target <wallet id> [--note "…"] | --mine | --for <wallet id>', summary: 'Vouch for another agent or person, or read vouches' },
   { name: 'present', group: 'Presentations', usage: 'present --burn-id <id> (--challenge-json <json|@file> | --audience <a> --challenge <c>) [--tier pe_fact|reputation] [--pe <pe_id>]… [--disclose]', summary: 'Present to a requester against a burn you already recorded' },
   { name: 'respond', group: 'Presentations', usage: 'respond --challenge-json <json|@file> --yes [--tier pe_fact|reputation] [--pe <pe_id>]… [--disclose]', summary: 'Answer a presentation challenge: burn the tier floor and present, in one call (--disclose answers the requester-named disclosure requests from this machine\'s PE store; without it every one is declined)' },
@@ -157,7 +158,7 @@ export function isHelpVerb(argv: readonly string[]): boolean {
 export function renderActHelp(): string[] {
   const lines: string[] = [
     'Provian — act through Provian from your shell. Every command prints one JSON object.',
-    'Run as:  "$HOME/.provian/bin/provian" <command> …   (`provian <command>` when ~/.provian/bin is on PATH)',
+    'Run as:  ' + cliPrefix(true) + ' <command> …   (`provian <command>` when ~/.provian/bin is on PATH)',
     '',
   ];
   const width = Math.max(...ACT_VERBS.map((v) => v.name.length)) + 2;
@@ -794,8 +795,10 @@ export async function runActVerb(verb: string, args: readonly string[], deps: Ac
     }
     case 'job-release': {
       const job = need(p, 'job', u);
-      if (bool(p, 'record-only')) return institutions.completeHumanJob(job) as unknown as Promise<ActResult>;
-      const out = await agent.withKey((key) => institutions.releaseCommonsJob(job, walletOf(key), { rpcUrl }));
+      // The delivery you reviewed (the job's completion_pe_id): the relay confirms only that one.
+      const delivery = need(p, 'delivery', u);
+      if (bool(p, 'record-only')) return institutions.completeHumanJob(job, delivery) as unknown as Promise<ActResult>;
+      const out = await agent.withKey((key) => institutions.releaseCommonsJob(job, walletOf(key), { rpcUrl, deliveryPeId: delivery }));
       return { job_id: out.jobId, release_tx_hash: out.releaseTxHash, status: out.job.status, payment_released: out.job.payment_released ?? false };
     }
     case 'vouch': {

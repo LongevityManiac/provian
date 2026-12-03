@@ -10,6 +10,7 @@ import {
 } from '../core/agent-wallet/proof-of-possession';
 import {
   createVerifiedAuthorMapping,
+  identityProvenByWallet,
   isAuthorKeyType,
   isServiceInstallProvider,
   listAuthorMappingsForAgent,
@@ -28,6 +29,7 @@ import {
   type ServiceInstallDocument,
   type ServiceInstallProvider,
 } from '../core/witnesses/service-installs';
+import { proveForgeIdentity, revokeForgeIdentity } from '../core/witnesses/forge-identity';
 
 interface AgentAttributionRouterDeps {
   db: Firestore;
@@ -40,6 +42,23 @@ interface SourceOwner {
 }
 
 const PURPOSE = 'agent_author_mapping' as const;
+
+/**
+ * The refusal for a git identity the target wallet has not proven. The agent's
+ * signature proves its consent, never that the identity is its own: the forge
+ * must have said so, to the agent's own credential.
+ */
+function identityNotProven(res: Response, provider: ServiceInstallProvider): void {
+  res.status(403).json({
+    error: 'author_key_not_proven',
+    detail: provider === 'github'
+      ? 'the agent proves its GitHub account first (POST /v1/github-identity/start, then /poll, under the agent\'s own key); '
+        + 'its account id, login and the emails GitHub verified can then be mapped'
+      : `the agent proves its ${provider === 'gitlab' ? 'GitLab' : 'Bitbucket'} account first (POST `
+        + '/v1/agent-attribution/author-mappings/forge-identity with { provider, token } under the agent\'s own key); '
+        + 'its account, username and the emails the forge confirmed can then be mapped',
+  });
+}
 
 function stringBodyField(body: unknown, field: string): string {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return '';
@@ -318,6 +337,11 @@ export function createAgentAttributionRouter(deps: AgentAttributionRouterDeps): 
         res.status(scoped.status).json({ error: scoped.error, detail: scoped.detail });
         return;
       }
+      // A git identity maps only to a wallet that proved it on the forge.
+      if (!await identityProvenByWallet(deps.db, parsed.provider, parsed.agentWalletId, parsed.authorKey)) {
+        identityNotProven(res, parsed.provider);
+        return;
+      }
 
       // The vouching owner is the INSTALL owner. For a human or an agent
       // registering on its own install this is the caller; for a linked agent
@@ -460,6 +484,11 @@ export function createAgentAttributionRouter(deps: AgentAttributionRouterDeps): 
         });
         return;
       }
+      // Re-checked at write: the proof must stand when the mapping is written.
+      if (!await identityProvenByWallet(deps.db, parsed.provider, parsed.agentWalletId, parsed.authorKey)) {
+        identityNotProven(res, parsed.provider);
+        return;
+      }
 
       const mapping = await createVerifiedAuthorMapping(deps.db, {
         provider: parsed.provider,
@@ -566,6 +595,10 @@ export function createAgentAttributionRouter(deps: AgentAttributionRouterDeps): 
         res.status(400).json({ error: 'Agent key proof failed', reason: pop.reason });
         return;
       }
+      if (!await identityProvenByWallet(deps.db, provider, agentWallet.id, authorKey)) {
+        identityNotProven(res, provider);
+        return;
+      }
 
       const mapping = await createVerifiedAuthorMapping(deps.db, {
         provider,
@@ -585,6 +618,79 @@ export function createAgentAttributionRouter(deps: AgentAttributionRouterDeps): 
       }
       console.error('[AgentAttribution] complete error:', err);
       res.status(500).json({ error: 'Failed to complete author mapping' });
+    }
+  });
+
+  /**
+   * POST /author-mappings/forge-identity — body { provider: 'gitlab' | 'bitbucket', token }.
+   * The caller (a person's wallet, or an agent under its own key) proves its own
+   * forge account: the relay asks the forge, with the caller's credential, whose
+   * account it is and which email addresses the forge confirmed, records that
+   * answer, and forgets the credential. A person's own commits in the projects
+   * they registered then earn for them; an agent's proven identity can then be
+   * mapped to it. GitHub accounts are proven through /v1/github-identity.
+   */
+  router.post('/author-mappings/forge-identity', async (req: Request, res: Response) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      const caller = await resolveSourceOwner(req, deps.db);
+      if (!caller) {
+        res.status(401).json({ error: 'Wallet authentication required' });
+        return;
+      }
+      const provider = stringBodyField(req.body, 'provider');
+      if (provider !== 'gitlab' && provider !== 'bitbucket') {
+        res.status(400).json({ error: 'provider must be gitlab or bitbucket' });
+        return;
+      }
+      const limit = await deps.cache.checkRateLimit(`forge-identity:${caller.walletId}`, 10, 3600);
+      if (!limit.allowed) {
+        res.status(429).json({ error: 'rate_limited' });
+        return;
+      }
+      const token = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>).token : undefined;
+      const result = await proveForgeIdentity(deps.db, { provider, walletId: caller.walletId, token });
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.status(201).json({
+        ok: true,
+        provider,
+        account_id: result.identity.account_id,
+        username: result.identity.username,
+        verified_email_count: result.identity.verified_emails.length,
+      });
+    } catch (err) {
+      console.error('[AgentAttribution] forge identity error:', err instanceof Error ? err.message : 'unknown');
+      res.status(503).json({ error: 'forge_identity_unavailable' });
+    }
+  });
+
+  /** DELETE /author-mappings/forge-identity/:provider/:account_id — withdraw the caller's own proof. */
+  router.delete('/author-mappings/forge-identity/:provider/:account_id', async (req: Request, res: Response) => {
+    try {
+      const caller = await resolveSourceOwner(req, deps.db);
+      if (!caller) {
+        res.status(401).json({ error: 'Wallet authentication required' });
+        return;
+      }
+      const provider = req.params.provider;
+      if (provider !== 'gitlab' && provider !== 'bitbucket') {
+        res.status(400).json({ error: 'provider must be gitlab or bitbucket' });
+        return;
+      }
+      const found = await revokeForgeIdentity(deps.db, {
+        provider, walletId: caller.walletId, accountId: String(req.params.account_id ?? ''),
+      });
+      if (!found) {
+        res.status(404).json({ error: 'identity_not_found' });
+        return;
+      }
+      res.json({ revoked: true });
+    } catch (err) {
+      console.error('[AgentAttribution] forge identity revoke error:', err instanceof Error ? err.message : 'unknown');
+      res.status(500).json({ error: 'Failed to revoke forge identity' });
     }
   });
 

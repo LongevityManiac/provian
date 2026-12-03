@@ -6,9 +6,10 @@
  *
  * Order of operations — nothing is charged unless the settlement is coverable right now:
  * 1. QUOTE: the payee must have settleable earnings (ready meter claims or registered unsettled
- * standard-lane rows), and the estimated gas for the charge plus the settlement must be at or
- * below the fee. Any miss answers without a charge (`nothing_to_pay` / `waits_for_gas`).
- * Recovery escrow is not a condition: it never holds earnings.
+ * standard-lane rows), must not be withheld from settlement right now (a Recourse membership
+ * change with something signed in flight), and the estimated gas for the charge plus the
+ * settlement must be at or below the fee. Any miss answers without a charge (`nothing_to_pay` /
+ * `payee_held` / `waits_for_gas`). Recovery escrow is not a condition: it never holds earnings.
  * 2. CHARGE: the x402 payment's terms are checked (exact $1, Base USDC, to the revenue
  * wallet), its EIP-712 signer must be `from`, its nonce unused and its balance sufficient;
  * then USDC's own `transferWithAuthorization` moves the fee payer → revenue wallet. The
@@ -22,14 +23,16 @@
  * cycle id — run by the sweep (`/v1/internal/scheduler/payout-sweep`, every 10 minutes) or an
  * app's "check again" (`/v1/payout/:id/advance`). If the signer is busy, gas rose above the
  * fee, or the run stopped, the request stays `charged` with a waiting reason and the next
- * sweep retries. Earnings are never lost either way: anything a payout does not settle
- * settles when due in the daily run.
+ * sweep retries. A paid request closes only once a run has settled something for it: one that
+ * finds nothing to settle (the daily run settled it first) stays open, and the next earnings
+ * that become ready are settled under it. Earnings are never lost either way: anything a payout
+ * does not settle settles when due in the daily run.
  *
  * No request limit. The fee is never a price for PVT: it is the same $1 whatever the payee is
  * owed, and the payout mints nothing that the payee had not already earned.
  */
 import { createHash, randomBytes } from 'crypto';
-import type { Firestore } from 'firebase-admin/firestore';
+import { FieldPath, type Firestore } from 'firebase-admin/firestore';
 import { METER_PENDING_CLAIMS_COLLECTION, type MeterPendingClaim } from '../meter/meter-store';
 import { isDemotionHeld } from '../meter/meter-demotion-hold';
 import { isCarriedOverLegacyClaim } from '../meter/meter-settlement';
@@ -232,6 +235,13 @@ function withCycleProgress(
   return out;
 }
 
+/** How many claims the request's settlement runs have settled so far. */
+function settledClaims(cycles: Readonly<Record<string, CycleTotals>> | null | undefined): number {
+  let claims = 0;
+  for (const c of Object.values(cycles ?? {})) claims += c.claims_settled;
+  return claims;
+}
+
 /** Everything a request's settlement runs settled, across the cycles they ran under. */
 function settlementTotal(cycles: Readonly<Record<string, CycleTotals>>, cycleId: string | null): NonNullable<PayoutRequestDoc['settlement']> {
   let claims = 0;
@@ -249,6 +259,11 @@ export interface PayoutDeps {
   readonly db: Firestore;
   readonly chain: PayoutChain;
   readonly ethUsd: () => Promise<number | null>;
+  /**
+   * Why this payee cannot be settled right now (null when it can): a Recourse membership change
+   * with something signed in flight. Checked before anything is charged.
+   */
+  readonly payeeHold: (payee: string) => Promise<string | null>;
   readonly settle: (payee: string, requestId: string) => Promise<PayoutSettleOutcome>;
   /** Serialises the payout gas key's transactions across instances (a nonce lease). */
   readonly withGasKeyLease: <T>(fn: () => Promise<T>) => Promise<T | 'lease_busy'>;
@@ -260,11 +275,15 @@ export interface PayoutDeps {
 export type PayoutPrecheck =
   | { readonly kind: 'ok'; readonly work: ReadyWork; readonly gas: GasQuote }
   | { readonly kind: 'nothing_to_pay' }
+  | { readonly kind: 'payee_held'; readonly reason: string }
   | { readonly kind: 'waits_for_gas'; readonly gas: GasQuote };
 
 export async function precheckPayout(deps: PayoutDeps, payee: string): Promise<PayoutPrecheck> {
   const work = await readReadyWork(deps.db, payee, deps.now());
   if (work.claims === 0 || work.pointsAtomic === 0n) return { kind: 'nothing_to_pay' };
+  // A payee settlement would withhold is never charged for: the fee buys a settlement now.
+  const hold = await deps.payeeHold(payee);
+  if (hold !== null) return { kind: 'payee_held', reason: hold };
   const gas = await quotePayoutGas(deps.chain, await deps.ethUsd(), work);
   if (!gas.covered) return { kind: 'waits_for_gas', gas };
   return { kind: 'ok', work, gas };
@@ -273,6 +292,7 @@ export async function precheckPayout(deps: PayoutDeps, payee: string): Promise<P
 export type PayoutResponse =
   | { readonly kind: 'payment_required'; readonly error?: string; readonly work?: ReadyWork; readonly gas?: GasQuote }
   | { readonly kind: 'nothing_to_pay' }
+  | { readonly kind: 'payee_held'; readonly reason: string }
   | { readonly kind: 'waits_for_gas'; readonly costUsd: number }
   | { readonly kind: 'not_your_request' }
   | { readonly kind: 'request'; readonly request: PayoutRequestDoc };
@@ -382,6 +402,7 @@ export async function requestPayout(
     // Coverable now, or nothing is charged.
     const pre = await precheckPayout(deps, payee);
     if (pre.kind === 'nothing_to_pay') return { kind: 'nothing_to_pay' };
+    if (pre.kind === 'payee_held') return { kind: 'payee_held', reason: pre.reason };
     if (pre.kind === 'waits_for_gas') return { kind: 'waits_for_gas', costUsd: pre.gas.costUsd };
 
     if (await deps.chain.authorizationUsed(payment.authorization.from, payment.authorization.nonce)) {
@@ -453,6 +474,7 @@ export async function requestPayout(
   // No payment yet: quote, or say why there is nothing to buy right now.
   const pre = await precheckPayout(deps, payee);
   if (pre.kind === 'nothing_to_pay') return { kind: 'nothing_to_pay' };
+  if (pre.kind === 'payee_held') return { kind: 'payee_held', reason: pre.reason };
   if (pre.kind === 'waits_for_gas') return { kind: 'waits_for_gas', costUsd: pre.gas.costUsd };
   return { kind: 'payment_required', work: pre.work, gas: pre.gas };
 }
@@ -496,6 +518,13 @@ export async function advancePayout(
       await patchRequestIf(deps.db, requestId, ['charged'], { waiting_reason: 'demotion_hold', updated_at_ms: deps.now() });
       return (await readRequest(deps.db, requestId))!;
     }
+    // Nothing ready and nothing settled for this request yet (the daily run settled what it was
+    // paid for first): it stays open, without running a settlement, until earnings are ready again.
+    const priorProgress = request.settlement_progress;
+    if (work.claims === 0 && request.state === 'charged' && settledClaims(priorProgress) === 0) {
+      await patchRequestIf(deps.db, requestId, ['charged'], { waiting_reason: 'nothing_ready', updated_at_ms: deps.now() });
+      return (await readRequest(deps.db, requestId))!;
+    }
     if (work.claims > 0) {
       const gas = await quotePayoutGas(deps.chain, await deps.ethUsd(), work);
       if (!gas.covered) {
@@ -520,6 +549,12 @@ export async function advancePayout(
         state: 'charged', waiting_reason: outcome.reason, updated_at_ms: deps.now(),
         ...(outcome.progress !== undefined ? { settlement_progress: withCycleProgress(prior, outcome.progress) } : {}),
       });
+    } else if (outcome.kind === 'nothing' && settledClaims(prior) === 0) {
+      // A paid request is never closed without paying out: nothing settled under it yet, so it
+      // stays open and the next earnings that become ready are settled under it.
+      await patchUnderLease(deps.db, requestId, lease, {
+        state: 'charged', waiting_reason: 'nothing_settled', updated_at_ms: deps.now(),
+      });
     } else {
       const cycles = withCycleProgress(prior, outcome.kind === 'settled' ? outcome : undefined);
       await patchUnderLease(deps.db, requestId, lease, {
@@ -535,21 +570,53 @@ export async function advancePayout(
   return request;
 }
 
-/** The sweep: finish every charged-but-unsettled request, oldest first, a bounded number per run. */
+/** Where the payout sweep resumes: the last open request it examined, in creation order. */
+export const PAYOUT_SWEEP_CURSOR_COLLECTION = 'pvt_payout_sweep_cursor_v1';
+
+const OPEN_PAYOUT_STATES: readonly PayoutState[] = ['charging', 'charge_unconfirmed', 'charged', 'settling'];
+
+/**
+ * The sweep: advance open requests a bounded number per run, in creation order, RESUMING after the
+ * last request the previous run examined and wrapping to the oldest at the end. Requests that keep
+ * waiting (a payee withheld, gas above the fee) therefore never starve the ones behind them: every
+ * open request is examined within ceil(open / limit) runs, the oldest first in each pass.
+ */
 export async function sweepPayouts(deps: PayoutDeps, limit = 10): Promise<{ examined: number; settled: number; waiting: number }> {
-  const states: PayoutState[] = ['charging', 'charge_unconfirmed', 'charged', 'settling'];
-  // Oldest first, decided by the query: an unordered read bounded by a limit returns an arbitrary
-  // subset, and a backlog larger than it could leave the oldest paid requests unexamined run after
-  // run. Firestore breaks ties on the creation time by document id, so the order is total.
-  const snap = await deps.db.collection(PAYOUT_REQUESTS_COLLECTION)
-    .where('state', 'in', states).orderBy('created_at_ms', 'asc').limit(limit).get();
-  const pending = snap.docs.map((d) => d.data() as PayoutRequestDoc);
+  const open = () => deps.db.collection(PAYOUT_REQUESTS_COLLECTION)
+    .where('state', 'in', [...OPEN_PAYOUT_STATES]).orderBy('created_at_ms', 'asc').orderBy(FieldPath.documentId(), 'asc');
+  const cursorRef = deps.db.collection(PAYOUT_SWEEP_CURSOR_COLLECTION).doc('cursor');
+  const cursor = (await cursorRef.get()).data() as { created_at_ms?: unknown; request_id?: unknown } | undefined;
+  const after = cursor !== undefined && typeof cursor.created_at_ms === 'number' && typeof cursor.request_id === 'string'
+    ? { createdAtMs: cursor.created_at_ms, requestId: cursor.request_id }
+    : null;
+  const pending: PayoutRequestDoc[] = [];
+  if (after !== null) {
+    const snap = await open().startAfter(after.createdAtMs, after.requestId).limit(limit).get();
+    pending.push(...snap.docs.map((d) => d.data() as PayoutRequestDoc));
+  }
+  if (pending.length < limit) {
+    // Wrap to the oldest, never examining a request twice in one run.
+    const seen = new Set(pending.map((r) => r.request_id));
+    const snap = await open().limit(limit).get();
+    for (const d of snap.docs) {
+      const r = d.data() as PayoutRequestDoc;
+      if (pending.length >= limit || seen.has(r.request_id)) continue;
+      pending.push(r);
+    }
+  }
   let settled = 0;
   let waiting = 0;
   for (const request of pending) {
-    const after = await advancePayout(deps, request.request_id);
-    if (after.state === 'settled') settled += 1;
-    else waiting += 1;
+    // One request that fails to advance is retried on its next turn; it never stops the sweep.
+    try {
+      const advanced = await advancePayout(deps, request.request_id);
+      if (advanced.state === 'settled') settled += 1;
+      else waiting += 1;
+    } catch (error) {
+      waiting += 1;
+      deps.log(`advance ${request.request_id} failed: ${error instanceof Error ? error.message.slice(0, 200) : 'unknown'}`);
+    }
+    await cursorRef.set({ created_at_ms: request.created_at_ms, request_id: request.request_id, updated_at_ms: deps.now() });
   }
   return { examined: pending.length, settled, waiting };
 }

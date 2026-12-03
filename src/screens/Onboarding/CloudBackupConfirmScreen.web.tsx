@@ -4,10 +4,13 @@
  *   1. Passkey backup — the seed encrypted under the passkey's secret and the PIN, stored by
  *      Provian, which can never open it. Restore on another computer with the passkey and PIN.
  *      Offered first and recommended on every Apple device, Mac, iPhone and iPad (iCloud Keychain
- *      syncs the passkey to the person's other devices).
+ *      syncs the passkey to the person's other devices). Only a synced passkey can carry it: one
+ *      kept on this device alone is refused (by the relay, from the passkey's signed answer) and
+ *      the screen says so, leaving the other two.
  *   2. Google Drive — the same app folder and format the Android app uses, encrypted with a backup
  *      password of its own under the Drive rule (at least 10 characters, not only digits; the same
- *      validator as the Android app), with the memory-hard KDF.
+ *      validator as the Android app), with the memory-hard KDF. When the Drive already holds
+ *      another wallet's backup, this wallet's goes beside it: a backup never replaces another's.
  *   3. The recovery phrase, written down (PhraseBackupScreen).
  * Same continuation as the phone screen: back to Settings, into the app after a restore, or on to
  * Attestation during onboarding.
@@ -25,10 +28,17 @@ import { COLORS, SPACING, BORDER_RADIUS } from '../../constants/theme';
 import { withBiometricAction } from '../../core/security/biometricAction';
 import SeedManager from '../../core/wallet/SeedManager';
 import RelayAPIService from '../../services/RelayAPIService';
-import { createCloudBackup, CloudBackupBelongsToOtherWalletError } from '../../core/recovery/cloud/CloudBackupV2';
+import { createCloudBackup } from '../../core/recovery/cloud/CloudBackupV2';
 import { clearBackupRequired } from '../../core/recovery/cloud/backupRequirement';
-import { signInForRecovery } from '../../core/recovery/cloud/ProvianCloudKeychainSync';
-import { canMakePasskeyBackup, makePasskeyBackup } from '../../platform/web/passkeyBackup';
+import { chooseCloudAccount, signInForRecovery } from '../../core/recovery/cloud/ProvianCloudKeychainSync';
+import {
+    assertForBackup,
+    canMakePasskeyBackup,
+    makePasskeyBackup,
+    passkeyBackupRefusedAsDeviceBound,
+    PasskeyNotSyncedError,
+} from '../../platform/web/passkeyBackup';
+import { PasskeyCancelledError } from '../../platform/web/passkey';
 import { preloadGoogleIdentity } from '../../platform/web/googleDriveWeb';
 import {
     BACKUP_PASSWORD_MAX_LENGTH,
@@ -36,11 +46,13 @@ import {
     driveBackupPasswordProblem,
     driveBackupPasswordProblemKey,
 } from '../../core/recovery/cloud/backupPassword';
-import { webConfirm } from '../../platform/web/webAlert';
 import { isAppleBrowser } from '../../platform/web/webDevice';
 import { backupOrder, type BackupMethod } from '../../platform/web/webDeviceChoices';
 
 export const PASSKEY_BACKUP_MARK = '@provian_web_passkey_backup_v1';
+
+/** A relay challenge lives five minutes; one is kept ready so the passkey sheet opens inside the click. */
+const CHALLENGE_REFRESH_MS = 4 * 60 * 1000;
 
 type Method = BackupMethod;
 
@@ -54,9 +66,21 @@ const CloudBackupConfirmScreen = ({ navigation, route }: { navigation: any; rout
     const [drivePassword, setDrivePassword] = useState('');
     const [driveConfirm, setDriveConfirm] = useState('');
     const [driveOpen, setDriveOpen] = useState(false);
+    const [challenge, setChallenge] = useState<string | null>(null);
     const passkeyOk = canMakePasskeyBackup();
+    const passkeyDeviceBound = passkeyBackupRefusedAsDeviceBound();
+
+    const refreshChallenge = () => {
+        RelayAPIService.passkeyBackupChallenge().then(setChallenge, () => setChallenge(null));
+    };
 
     useEffect(() => { preloadGoogleIdentity().catch(() => undefined); }, []);
+    useEffect(() => {
+        if (!passkeyOk) return undefined;
+        refreshChallenge();
+        const timer = setInterval(refreshChallenge, CHALLENGE_REFRESH_MS);
+        return () => clearInterval(timer);
+    }, [passkeyOk]);
 
     const apple = isAppleBrowser();
     const order = backupOrder(passkeyOk, apple);
@@ -88,22 +112,31 @@ const CloudBackupConfirmScreen = ({ navigation, route }: { navigation: any; rout
         setBusy('passkey');
         setError(null);
         try {
+            // The passkey answers a relay challenge first, inside the click (Safari shows the sheet
+            // only there). Its signed answer tells the relay whether the passkey is synced.
+            const current = challenge ?? await RelayAPIService.passkeyBackupChallenge();
+            setChallenge(null);
+            const proof = await assertForBackup(current);
             await withBiometricAction(t('webApp.backup.passkeyPrompt'), async (action) => {
                 const mnemonic = await SeedManager.getMnemonic(action);
                 if (!mnemonic) throw new Error('seed_unavailable');
                 const address = await SeedManager.getEVMAddress(action);
-                await makePasskeyBackup({ storePasskeyBackup: (body) => RelayAPIService.storePasskeyBackup(body, action) }, mnemonic, address);
+                await makePasskeyBackup({ storePasskeyBackup: (body) => RelayAPIService.storePasskeyBackup(body, action) }, mnemonic, address, proof);
                 await AsyncStorage.setItem(PASSKEY_BACKUP_MARK, address.toLowerCase());
             });
             await finish();
         } catch (err) {
             setBusy(null);
-            setError(t('webApp.backup.failed', { message: err instanceof Error ? err.message : String(err) }));
+            refreshChallenge();
+            const message = err instanceof Error ? err.message : String(err);
+            if (err instanceof PasskeyNotSyncedError || message === 'passkey_not_synced') setError(t('webApp.backup.passkeyNotSynced'));
+            else if (err instanceof PasskeyCancelledError) setError(t('webApp.vault.passkeyCancelled'));
+            else setError(t('webApp.backup.failed', { message }));
         }
     };
 
-    const backUpToDrive = async (choice?: 'keep' | 'replace') => {
-        if (busy && !choice) return;
+    const backUpToDrive = async () => {
+        if (busy) return;
         const backupPin = currentDrivePassword();
         if (!backupPin) return;
         setBusy('drive');
@@ -111,21 +144,23 @@ const CloudBackupConfirmScreen = ({ navigation, route }: { navigation: any; rout
         try {
             // The Google popup opens only from the click, so sign in before anything else.
             if (!(await signInForRecovery())) throw new Error(t('webApp.backup.googleNotSignedIn'));
-            await createCloudBackup(backupPin, undefined, { keepExisting: choice === 'keep', replaceExisting: choice === 'replace' });
+            // Beside any other wallet's backup in this Drive, never over it.
+            await createCloudBackup(backupPin);
             await AsyncStorage.setItem('@provian_cloud_backup_enabled', 'true');
             await finish();
         } catch (err) {
             setBusy(null);
-            if (err instanceof CloudBackupBelongsToOtherWalletError) {
-                const keep = await webConfirm({
-                    title: t('cloudBackupConfirm.otherWalletTitle'),
-                    message: t('webApp.backup.otherWalletMessage'),
-                    confirm: t('cloudBackupConfirm.keepBothBackups'),
-                    cancel: t('cloudBackupConfirm.replaceBackup'),
-                });
-                void backUpToDrive(keep ? 'keep' : 'replace');
-                return;
-            }
+            setError(t('webApp.backup.failed', { message: err instanceof Error ? err.message : String(err) }));
+        }
+    };
+
+    // Another Google account, or Drive access granted again: Google's chooser opens from the click.
+    const chooseGoogleAccount = async () => {
+        if (busy) return;
+        setError(null);
+        try {
+            if (!(await chooseCloudAccount())) setError(t('webApp.backup.googleNotSignedIn'));
+        } catch (err) {
             setError(t('webApp.backup.failed', { message: err instanceof Error ? err.message : String(err) }));
         }
     };
@@ -164,6 +199,9 @@ const CloudBackupConfirmScreen = ({ navigation, route }: { navigation: any; rout
             <ActionTouchable style={styles.driveButton} onPress={() => { void backUpToDrive(); }} disabled={busy !== null} accessibilityRole="button">
                 {busy === 'drive' ? <ActivityIndicator color={COLORS.onPrimary} /> : <Text style={styles.driveButtonText}>{t('driveBackup.webBackUpButton')}</Text>}
             </ActionTouchable>
+            <ActionTouchable style={styles.linkButton} onPress={() => { void chooseGoogleAccount(); }} disabled={busy !== null} accessibilityRole="button">
+                <Text style={styles.linkText}>{t('cloudRecovery.useAnotherGoogleAccount')}</Text>
+            </ActionTouchable>
         </View>
     );
 
@@ -174,6 +212,7 @@ const CloudBackupConfirmScreen = ({ navigation, route }: { navigation: any; rout
                 <View style={styles.icon}><Ionicons name={done ? 'checkmark-circle' : 'shield-checkmark'} size={44} color={done ? COLORS.success : COLORS.primary} /></View>
                 <Text style={styles.title} accessibilityRole="header">{done ? t('webApp.backup.doneTitle') : t('webApp.backup.title')}</Text>
                 {!done && <Text style={styles.body}>{t('webApp.backup.body')}</Text>}
+                {!done && passkeyDeviceBound && <Text style={styles.note}>{t('webApp.backup.passkeyNotSynced')}</Text>}
                 {!done && order.map((method, index) => (
                     <React.Fragment key={method}>
                         {card(method, index)}
@@ -198,6 +237,8 @@ const styles = StyleSheet.create({
     drivePanel: { backgroundColor: COLORS.surface, borderRadius: BORDER_RADIUS.l, padding: SPACING.m, marginBottom: SPACING.m, borderWidth: 1, borderColor: COLORS.primary },
     driveButton: { backgroundColor: COLORS.primary, borderRadius: BORDER_RADIUS.xl, paddingVertical: SPACING.m, alignItems: 'center', marginTop: SPACING.m },
     driveButtonText: { color: COLORS.onPrimary, fontSize: 16, fontFamily: 'Inter_600SemiBold' },
+    linkButton: { alignItems: 'center', paddingVertical: SPACING.s, marginTop: SPACING.s },
+    linkText: { color: COLORS.primary, fontSize: 14, fontFamily: 'Inter_600SemiBold' },
     card: { backgroundColor: COLORS.surface, borderRadius: BORDER_RADIUS.l, padding: SPACING.m, marginBottom: SPACING.m, borderWidth: 1, borderColor: COLORS.surfaceHighlight },
     cardRow: { flexDirection: 'row', alignItems: 'center' },
     cardIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: COLORS.primaryMuted, alignItems: 'center', justifyContent: 'center', marginRight: SPACING.m },

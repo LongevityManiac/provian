@@ -1,5 +1,5 @@
 import { type BiometricAction } from '../security/biometricAction';
-import { installLineSh } from './installLines';
+import { installLinePs, installLineSh } from './installLines';
 /**
  * agentRecovery — orchestration for the phone side of non-custodial agent-key
  * recovery (the two-touch onboarding). Pure-ish glue over the crypto core
@@ -125,9 +125,11 @@ export async function recoverAgentKeyHex(params: {
  * not raw-key display: the human copies a runnable command, not a naked key.
  */
 export interface AgentRestoreInstructions {
-    /** The command to run on the agent machine — carries NO key, safe to copy and
-     *  safe in the shell history. */
+    /** The command to run on a macOS / Linux agent machine (sh) — carries NO key, safe to
+     *  copy and safe in the shell history. */
     command: string;
+    /** The same restore for a Windows agent machine (PowerShell, install.ps1) — also keyless. */
+    windowsCommand: string;
     /** The recovered key, shown SEPARATELY and masked. The operator pastes it into
      *  the command's hidden prompt; it never rides the command itself. */
     key: string;
@@ -151,9 +153,11 @@ export function buildAgentRestoreCommand(params: {
     // ~/.provian, and runs it only after the release manifest's signature checks out
     // against the key written into the installer, then the bundle's length and sha256.
     // Only then does the bundle's restore-wallet ask for the recovered key.
-    const command = [
-        `# Run on the NEW agent machine. It will ask you to paste the recovery key.`,
-        installLineSh([['PROVIAN_RESTORE_WALLET_ID', params.walletId]], relay),
-    ].join('\n');
-    return { command, key: params.recoveredKeyHex.replace(/^0x/, '') };
+    // Windows gets the same installer's PowerShell twin, which asks for the key at a hidden
+    // prompt in the console the same way.
+    const header = `# Run on the NEW agent machine. It will ask you to paste the recovery key.`;
+    const env: [string, string][] = [['PROVIAN_RESTORE_WALLET_ID', params.walletId]];
+    const command = [header, installLineSh(env, relay)].join('\n');
+    const windowsCommand = [header, installLinePs(env, relay)].join('\n');
+    return { command, windowsCommand, key: params.recoveredKeyHex.replace(/^0x/, '') };
 }

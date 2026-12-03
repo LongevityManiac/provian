@@ -79,6 +79,7 @@ import {
   getHumanJobEscrowFunding,
   deliverHumanJob,
   completeHumanJob,
+  DeliveryReviewError,
   rateHumanJob,
   getHumanJobStats,
   getMyHumanJobs,
@@ -133,6 +134,8 @@ function handleError(res: Response, error: unknown): void {
     res.status(error.status).json(error.body());
   } else if (error instanceof RailHandshakeError) {
     res.status(error.status).json({ error: error.message, reason: error.reason });
+  } else if (error instanceof DeliveryReviewError) {
+    res.status(error.status).json({ error: error.message, code: error.code });
   } else if (error instanceof JobDisputeConflictError) {
     res.status(error.status).json({ error: error.message, code: error.code, ...error.details });
   } else if (error instanceof OutputSignatureUnverifiableError) {
@@ -1389,7 +1392,8 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
       if (auth.walletId !== job.poster_wallet_id && auth.walletId !== job.accepted_applicant_wallet_id) {
         throw new ForbiddenError('Only the poster and the hired party can read the deliverable');
       }
-      res.json({ job_id: job.job_id, deliverable: job.deliverable ?? null });
+      // The delivery this deliverable belongs to: a poster's client confirms by naming it.
+      res.json({ job_id: job.job_id, completion_pe_id: job.completion_pe_id ?? null, deliverable: job.deliverable ?? null });
     } catch (error) {
       handleError(res, error);
     }
@@ -1496,9 +1500,11 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
     try {
       const auth = await requireAuth(req, res);
       if (!auth) return;
+      // The delivery the poster reviewed; a confirmation of any other delivery is refused.
+      const body = (req.body ?? {}) as { delivery_pe_id?: unknown };
       const job = await completeHumanJob(
         deps, auth.walletId, auth.agentId, auth.actorAddress,
-        req.params.jobId,
+        req.params.jobId, body.delivery_pe_id,
       );
       if (job.status === 'completed' || job.payment_released) {
         await notifyJobCounterparty(deps, {

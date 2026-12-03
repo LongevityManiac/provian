@@ -1291,7 +1291,7 @@
         "identityComplete": "GitHub 身份已关联。"
       },
       "gitlab": {
-        "explainer": "注册你的 GitLab 项目，让它的 webhook 投递归属到这个钱包。你会获得一个一次性密钥，粘贴到项目的 webhook 设置中，之后 GitLab 会用它确认每次投递。",
+        "explainer": "注册你的 GitLab 项目，让它的新提交能为已证明的作者带来收益。你会获得一个一次性密钥，粘贴到项目的 webhook 设置中——此后 GitLab 用它确认每次投递。",
         "inputLabel": "GitLab 项目 ID",
         "inputPlaceholder": "例如 42714038",
         "inputHelp": "在项目的 GitLab 页面：三点菜单 > 复制项目 ID。只填数字。",
@@ -1305,7 +1305,7 @@
         "readTokenHelp": "在 GitLab 中：Settings > Access tokens > Add new token，角色 Reporter，范围 read_api。中继只用它来确认提交，加密存储，且不会再次显示。"
       },
       "bitbucket": {
-        "explainer": "注册你的 Bitbucket 仓库，让它的 webhook 投递归属到这个钱包。你会获得一个一次性密钥，粘贴到仓库的 webhook 设置中，之后 Bitbucket 会用它对每次投递签名。",
+        "explainer": "注册你的 Bitbucket 仓库，让它的新提交能为已证明的作者带来收益。你会获得一个一次性密钥，粘贴到仓库的 webhook 设置中——此后 Bitbucket 用它为每次投递签名。",
         "inputLabel": "Bitbucket 仓库 UUID",
         "inputPlaceholder": "{a1b2c3d4-e5f6-a7b8-c9d0-e1f2a3b4c5d6}",
         "inputHelp": "在仓库设置（Repository settings）中或通过 Bitbucket API 查找，即该仓库的 {uuid}。花括号可加可不加。",
@@ -1321,7 +1321,7 @@
       "contributors": {
         "openCta": "贡献者",
         "title": "贡献者",
-        "subtitle": "本仓库的提交归属于其 git 作者。注册贡献智能体，让智能体的推送归属于它的钱包。你自己的提交会自动归属于你。",
+        "subtitle": "这里的提交记在其代码托管平台账号已向某个钱包证明的 git 作者名下。贡献者智能体先证明自己的平台账号；注册后，它的推送会记入它的钱包。在 GitHub 上，你自己的提交会自动记在你名下。在 GitLab 和 Bitbucket 上，你的账号经证明后提交才记在你名下：把你自己的个人访问令牌作为读取令牌交给中继。",
         "listTitle": "已注册身份",
         "empty": "尚未注册贡献者身份。",
         "loadError": "无法加载贡献者。下拉重试。",
@@ -1352,10 +1352,27 @@
         "errorGeneric": "出现了问题。请重试。",
         "mintNote": "注册用于确认归属，不是工作行为，不会单独铸造。经验证的推送按证据最充分支持的价值铸造一次 PVT。"
       },
+      "identity": {
+        "title": "证明这个账户属于你",
+        "gitlab": {
+          "explainer": "GitLab 确认账户属于你后，无论公开还是私有项目，你自己的提交都会为你带来收益。请创建一个只带 read_user 范围的 GitLab 个人访问令牌，并粘贴到这里。完成后即可在 GitLab 上删除该令牌。"
+        },
+        "bitbucket": {
+          "explainer": "Bitbucket 确认账户属于你后，无论公开还是私有仓库，你自己的提交都会为你带来收益。请创建一个只带 read:user:bitbucket 范围的 Bitbucket API 令牌，并以 your-Atlassian-email:token 的形式粘贴到这里。完成后即可在 Bitbucket 上撤销该令牌。"
+        },
+        "privacy": "Provian 会用这个令牌询问代码托管平台该账户属于谁、哪些电子邮件地址已经确认。Provian 只保留每个已确认地址的单向哈希，从不保留令牌，这部手机也不会保存它。",
+        "label": "个人令牌",
+        "cta": "证明我的账户",
+        "proven": "已证明为 {{username}}。用其已确认电子邮件地址做出的提交现在可以为你带来收益。",
+        "noEmails": "已证明为 {{username}}，但无法读取任何已确认的电子邮件地址。提交按作者的电子邮件匹配，请给令牌读取你电子邮件地址的权限，然后重新证明。",
+        "refused": "代码托管平台拒绝了该令牌。请确认它属于你自己的账户并具有上述范围，然后重试。",
+        "notPerson": "该令牌属于机器人、项目或团队账户，而不是个人。请使用你自己账户的令牌。",
+        "invalid": "这看起来不像令牌。"
+      },
       "readAccess": {
         "needed": "私有：在你授予中继读取权限之前，推送会被记录但不会铸造。",
         "given": "已授予读取权限：推送会被确认并铸造。",
-        "public": "公开：推送会被确认并铸造。",
+        "public": "公开：每个新提交都会经平台确认，并为其已证明的作者铸造。",
         "addCta": "授予读取权限",
         "saveCta": "保存令牌",
         "remove": "移除权限",
@@ -1883,7 +1900,9 @@
     "backupForWallet": "钱包 {{addressStart}}…{{addressEnd}}",
     "earlierBackupLabel": "较早的备份（未记录钱包）",
     "chooseAnotherBackup": "选择其他备份",
-    "restoreFailedPlain": "无法从云端读取备份。请检查网络连接后重试，或使用恢复助记词恢复。"
+    "restoreFailedPlain": "无法从云端读取备份。请检查网络连接后重试，或使用恢复助记词恢复。",
+    "titleReadFailed": "无法读取你的备份",
+    "useAnotherGoogleAccount": "使用其他 Google 账号"
   },
   "importRecovery": {
     "title": "从恢复助记词还原",
@@ -2523,7 +2542,13 @@
     "providerNotInCatalog": "供应商 “{{providerId}}” 不在目录中。",
     "failedToLoad": "加载失败",
     "restoreVoice": "你离开时语音已停止。轻点即可重新打开麦克风。",
-    "retry": "重试"
+    "retry": "重试",
+    "mediaPromptMicrophone": "允许 {{provider}} 使用你的麦克风？",
+    "mediaPromptCamera": "允许 {{provider}} 使用你的相机？",
+    "mediaPromptBoth": "允许 {{provider}} 使用你的麦克风和相机？",
+    "mediaPromptBody": "只有 {{provider}} 自己的页面可以请求，而且只在这个聊天打开期间。",
+    "mediaAllow": "允许",
+    "mediaDeny": "不允许"
   },
   "claims": {
     "headerTitle": "索赔",
@@ -2544,11 +2569,6 @@
   },
   "cloudBackupConfirm": {
     "titleEnter": "设置备份密码",
-    "otherWalletTitle": "已存在另一个钱包的备份",
-    "otherWalletMessage": "此云账户已保存钱包 {{address}} 的备份。“两者都保留”会单独备份此钱包并保持该备份不变，两个钱包都可以恢复。“替换备份”会覆盖它，该钱包将无法再从云端恢复。",
-    "otherWalletMessageUnknown": "此云账户已保存另一个钱包的备份。“两者都保留”会单独备份此钱包并保持该备份不变，两个钱包都可以恢复。“替换备份”会覆盖它，该钱包将无法再从云端恢复。",
-    "keepBothBackups": "两者都保留",
-    "replaceBackup": "替换备份",
     "subtitleEnter": "Provian 会创建你钱包的加密副本，并将其存储到{{location}}。只有此密码才能解锁它。Provian 无法读取它，无法重置此密码，也无法替你恢复钱包。在新设备上恢复钱包时，你将需要此密码。",
     "locationIos": "你的 iCloud 钥匙串",
     "locationAndroid": "你的 Google Drive（一个隐藏的、仅供应用访问的文件夹）",
@@ -2563,8 +2583,8 @@
     "titleCreating": "正在创建备份…",
     "subtitleCreating": "正在使用你的密码加密钱包元数据并同步到 {{cloudName}}。在较旧的手机上这可能需要几分钟，请保持应用打开。",
     "titleDone": "备份完成",
-    "doneSubtitleIos": "加密钱包备份已保存至 iCloud 钥匙串。启用钥匙串同步后，使用同一 Apple 账户和备份密码，即可在另一台设备上恢复。",
-    "doneSubtitleAndroid": "你的钱包已备份到 Google Drive。如果你丢失了这部手机或换了新手机，只需登录同一个 Google 账户，你的钱包就会在那里等着你。",
+    "doneSubtitleIos": "加密钱包备份已保存至 iCloud 钥匙串。启用钥匙串同步后，使用同一 Apple 账户和备份密码，即可在另一台设备上恢复。请妥善保管备份密码：一旦忘记，任何人都无法打开备份，Provian 也不例外。",
+    "doneSubtitleAndroid": "你的钱包已备份到 Google Drive。如果你丢失了这部手机或换了新手机，只需登录同一个 Google 账户，你的钱包就会在那里等着你。请妥善保管备份密码：一旦忘记，任何人都无法打开备份，Provian 也不例外。",
     "errorMinLength": "备份密码必须至少包含 {{min}} 个字符。",
     "errorMismatch": "两次输入不一致。请重试。",
     "errorBackupFailed": "备份失败。",
@@ -3763,6 +3783,7 @@
     "releaseReview": "要从Escrow中把 {{amount}} 放给 {{to}} 吗？你的钱包会签署一笔交易。此操作无法撤销。",
     "releaseDoneMessage": "已放款，工作完成。",
     "releasePendingMessage": "放款交易已发送。链上确认后，工作状态会更新。",
+    "deliveryChangedMessage": "你审阅之后交付内容已更改。尚未放款。请先查看新的交付内容，再重新放款。",
     "releasePendingPoster": "放款处理中：链上确认后，工作状态会更新。",
     "releasePendingWorker": "付款方已确认工作。放款处理中，链上确认后工作状态会更新。",
     "releaseCheckAgain": "查看放款",
@@ -5377,25 +5398,27 @@
       "passkeyCancelled": "未创建通行密钥。请重试。",
       "noPasskeys": "此浏览器无法使用通行密钥。请在最新版本的 Safari、Chrome、Edge 或 Firefox 中打开 Provian。",
       "failed": "无法设置通行密钥：{{message}}",
-      "noPrf": "此通行密钥无法在此浏览器中保护钱包。请在最新版 Chrome、Safari 或 Edge 中，将通行密钥保存到 iCloud 钥匙串、Google 密码管理器或支持通行密钥加密的密码管理器，然后重试。"
+      "noPrf": "此通行密钥无法在此浏览器中保护钱包。请在最新版 Chrome、Safari 或 Edge 中，将通行密钥保存到 iCloud 钥匙串、Google 密码管理器或支持通行密钥加密的密码管理器，然后重试。",
+      "prfUnsupported": "这个浏览器不支持通行密钥加密，因此无法用通行密钥保护钱包。请在最新版的 Safari、Chrome 或 Edge 中打开 Provian。",
+      "useCreatedPasskey": "继续使用你创建的通行密钥"
     },
     "backup": {
       "title": "备份你的钱包",
       "doneTitle": "你的钱包已备份",
       "body": "使用钱包前，请先选择一种备份方式。如果没有备份，丢失此浏览器就意味着丢失钱包。",
       "passkeyTitle": "用通行密钥备份",
-      "passkeyDesc": "Provian 保存用你的通行密钥和 PIN 加密的恢复助记词。Provian 永远无法打开它。无论你在哪里打开网页版 Provian，你的通行密钥和 PIN 都可以恢复你的钱包。",
+      "passkeyDesc": "Provian 保存用你的通行密钥和 PIN 加密的恢复助记词。Provian 永远无法打开它。无论你在哪里打开网页版 Provian，你的通行密钥和 PIN 都可以恢复你的钱包。如果忘记 PIN，任何人都无法打开这份备份，Provian 也不例外。",
       "driveTitle": "备份到 Google Drive",
-      "driveDesc": "你的恢复短语会用你自己设定的备份密码加密，并保存在你 Google Drive 中一个私密的 Provian 文件夹里。可在 Android 和网页上恢复。",
+      "driveDesc": "你的恢复短语会用你自己设定的备份密码加密，并保存在你 Google Drive 中一个私密的 Provian 文件夹里。可在 Android 和网页上恢复。如果忘记备份密码，任何人都无法打开这份备份，Provian 也不例外。",
       "phraseTitle": "抄写你的恢复助记词",
       "phraseDesc": "把 12 个单词抄在纸上，并存放在安全的地方。",
       "recommended": "推荐",
       "recommendedApple": "在 Apple 设备上推荐",
       "passkeyPrompt": "用你的通行密钥备份钱包",
       "googleNotSignedIn": "未登录 Google Drive。请重试并选择你的 Google 账户。",
-      "otherWalletMessage": "此 Google Drive 中已有另一个 Provian 钱包的备份。保留两份备份，还是用此钱包的备份替换它？",
       "failed": "备份未完成：{{message}}",
-      "note": "你之后可以在设置中添加其他备份。"
+      "note": "你之后可以在设置中添加其他备份。",
+      "passkeyNotSynced": "这个通行密钥只保存在这台设备上，因此不能存放你的备份：一旦丢失这台设备，钱包和备份会一起丢失。请改为备份到 Google 云端硬盘，或抄下你的恢复助记词。"
     },
     "restore": {
       "optionTitle": "用通行密钥恢复",
@@ -5451,7 +5474,9 @@
     "homeScreen": {
       "beforeWallet": "创建钱包之前，先把 Provian 添加到主屏幕，钱包就会留在这台设备上：轻点“共享”（较新的 iPhone 在 ••• 里），再选“添加到主屏幕”。",
       "withWallet": "把 Provian 添加到主屏幕，钱包就会留在这台设备上：轻点“共享”（较新的 iPhone 在 ••• 里），再选“添加到主屏幕”，然后在那里用你的备份恢复一次钱包。",
-      "hide": "隐藏"
+      "hide": "隐藏",
+      "macBeforeWallet": "创建钱包之前，先把 Provian 添加到程序坞，Safari 就会把它留在这台 Mac 上：选择“文件”，再选“添加到程序坞”。",
+      "macWithWallet": "把 Provian 添加到程序坞，Safari 就会把你的钱包留在这台 Mac 上：选择“文件”，再选“添加到程序坞”，然后在那里用备份恢复一次钱包。"
     },
     "appStore": {
       "title": "Provian 已登陆 App Store",

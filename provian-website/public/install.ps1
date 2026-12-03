@@ -4,14 +4,30 @@
 # It downloads Provian's onboarding bundle from the relay and runs it only after checking the
 # release manifest's Ed25519 signature against the key written below, then the bundle's length
 # and sha256 against that manifest. The relay cannot change that key.
+# Everything runs inside one script block that never calls exit, so this window stays open.
+& {
 $ErrorActionPreference = 'Stop'
-
+$ProgressPreference = 'SilentlyContinue'
 function Say($m) { [Console]::Error.WriteLine($m) }
+function Remove-ProvianPath($p) {
+  foreach ($one in @($p)) {
+    if (-not $one) { continue }
+    try {
+      if (Test-Path -LiteralPath $one) { Remove-Item -LiteralPath $one -Recurse -Force -ErrorAction Stop }
+    } catch { }
+  }
+}
+foreach ($tempVar in 'TEMP', 'TMP') {
+  $tempPath = [Environment]::GetEnvironmentVariable($tempVar, 'Process')
+  if ($tempPath) {
+    try { [Environment]::SetEnvironmentVariable($tempVar, (Get-Item -LiteralPath $tempPath -ErrorAction Stop).FullName, 'Process') } catch { }
+  }
+}
 
 $RelayUrl = if ($env:PROVIAN_RELAY_URL) { $env:PROVIAN_RELAY_URL.TrimEnd('/') } else { 'https://api.provian.ai' }
 if ($RelayUrl -cnotmatch '^https://[A-Za-z0-9.:-]+$') {
   Say 'PROVIAN_RELAY_URL must be a plain https origin (no path), like https://api.provian.ai.'
-  exit 1
+  $global:LASTEXITCODE = 1; return
 }
 
 $ConnectionToken = [string]$env:PROVIAN_CONNECTION_TOKEN
@@ -30,24 +46,47 @@ if ($modes.Count -ne 1) {
   Say 'PROVIAN_AGENT_DEVICE_TOKEN (a device for your agent), PROVIAN_SETUP_TOKEN (this computer)'
   Say 'or PROVIAN_RESTORE_WALLET_ID (restore an agent wallet). The Provian app shows the full line, e.g.'
   Say '  $env:PROVIAN_CONNECTION_TOKEN=''PROV-XXXX-XXXX''; irm https://provian.ai/install.ps1 | iex'
-  exit 1
+  $global:LASTEXITCODE = 1; return
 }
 $Mode = $modes[0]
 
 # Every value is checked for its shape before it is used.
 if ($Mode -eq 'agent' -and $ConnectionToken -cnotmatch '^PROV-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$') {
   Say 'That connection code is not in the PROV-XXXX-XXXX form. Copy it again from the Provian app under "Connect an agent".'
-  exit 1
+  $global:LASTEXITCODE = 1; return
 }
 if (($Mode -eq 'agent-device' -and $AgentDeviceToken -cnotmatch '^[0-9a-f]{64}$') -or ($Mode -eq 'device' -and $SetupToken -cnotmatch '^[0-9a-f]{64}$')) {
   Say 'That setup token is not valid. Ask the Provian app for a fresh command.'
-  exit 1
+  $global:LASTEXITCODE = 1; return
 }
 if ($Mode -eq 'restore' -and $RestoreWalletId -cnotmatch '^[A-Za-z0-9_-]+$') {
   Say 'That wallet id is not valid. Copy the restore command again from the Provian app.'
-  exit 1
+  $global:LASTEXITCODE = 1; return
 }
 if ($DeviceName -cnotmatch '^[A-Za-z0-9 _.,()@-]*$') { $DeviceName = '' }
+
+# Never silently replace the device this computer already is: a person's own computer is not
+# turned into an agent's, and an agent's computer is not turned into a person's.
+$provianCreds = Join-Path (Join-Path $env:USERPROFILE '.provian') 'credentials'
+if ($env:PROVIAN_REPLACE_DEVICE -ne '1' -and (Test-Path -LiteralPath $provianCreds)) {
+  $credLines = @(Get-Content -LiteralPath $provianCreds -ErrorAction SilentlyContinue)
+  if ($credLines | Where-Object { $_ -match '^(export )?PROVIAN_DEVICE_KEY=.' }) {
+    $existingOwner = 'human'
+    if ($credLines | Where-Object { $_ -match '^(export )?PROVIAN_OWNER_TYPE=["'']?agent' }) { $existingOwner = 'agent' }
+    $refuse = @()
+    if (($Mode -eq 'agent' -or $Mode -eq 'agent-device') -and $existingOwner -eq 'human') {
+      $refuse = @('This computer is already set up as a person''s own Provian device, so the work done here earns for that person.', 'Setting up an agent here would move that work to the agent''s wallet, so nothing was changed.', 'Run the agent''s line on the agent''s own computer, or under a separate user account on this one.')
+    }
+    if ($Mode -eq 'device' -and $existingOwner -eq 'agent') {
+      $refuse = @('This computer is already set up as an agent''s Provian device, so the work done here earns for that agent.', 'Setting it up as your own computer would take that work away from the agent, so nothing was changed.', 'Run your computer''s line on your own computer, or under a separate user account on this one.')
+    }
+    if ($refuse.Count -gt 0) {
+      foreach ($line in $refuse) { Say $line }
+      Say 'To replace it on purpose, run $env:PROVIAN_REPLACE_DEVICE=''1'' in this window, then paste the same line again.'
+      $global:LASTEXITCODE = 1; return
+    }
+  }
+}
 
 if ($Mode -eq 'agent') {
   # The Genesis offer leads the output while the Genesis window is open; nothing after.
@@ -88,11 +127,11 @@ if ($Mode -eq 'agent') {
     if (@(404, 409, 410) -contains $codeCheck) {
       Say 'The invite code may have expired or already been used.'
       Say 'Open Provian, generate a fresh code under "Connect an agent", and run the invite again to finish linking.'
-      exit 1
+      $global:LASTEXITCODE = 1; return
     }
     if ($codeCheck -eq 429) {
       Say 'Too many requests. Please try again later.'
-      exit 1
+      $global:LASTEXITCODE = 1; return
     }
     if ($codeCheck -ne 200) {
       Say 'Provian could not check your invite code just now, so nothing was set up. Check your internet connection and paste the command again.'
@@ -105,7 +144,7 @@ if ($Mode -eq 'agent') {
       Say '  mainnet.base.org — on-chain and Commons acts on Base (PROVIAN_BASE_RPC_URL names another)'
       Say '  api.mainnet-beta.solana.com — Solana x402 payments, only if you make them'
       Say 'Nothing else is contacted, apart from the model provider your own program already uses and sites you choose to pay.'
-      exit 1
+      $global:LASTEXITCODE = 1; return
     }
   }
 }
@@ -119,7 +158,7 @@ $NodeVersion = 'v22.23.2'
 $NodeDir = $null
 switch ($env:PROCESSOR_ARCHITECTURE) { 'ARM64' { $nodeArch = 'arm64' } default { $nodeArch = 'x64' } }
 $privateNode = Join-Path $HOME ".provian\node\node-$NodeVersion-win-$nodeArch\node.exe"
-if (Test-Path $privateNode) {
+if (Test-Path -LiteralPath $privateNode) {
   try {
     & $privateNode -e 'const m=require("node:sqlite");if(typeof m.DatabaseSync!=="function")process.exit(1)' 2>$null
     if ($LASTEXITCODE -eq 0 -and (& $privateNode --version) -eq $NodeVersion) { $NodeDir = Split-Path $privateNode }
@@ -127,42 +166,52 @@ if (Test-Path $privateNode) {
 }
 
 if (-not $NodeDir) {
-  switch ($env:PROCESSOR_ARCHITECTURE) { 'ARM64' { $nodeArch = 'arm64' } default { $nodeArch = 'x64' } }
   Say "Setting up a private Node.js runtime for Provian (~30 MB, into ~\.provian\node)..."
   $nodeZip = "node-$NodeVersion-win-$nodeArch.zip"
   $nodeBase = "https://nodejs.org/dist/$NodeVersion"
-  $nodeDest = Join-Path $HOME '.provian\node'
-  $nodeTmp = Join-Path $env:TEMP ("provian-" + [guid]::NewGuid().ToString())
+  $nodeHome = Join-Path $HOME '.provian'
+  New-Item -ItemType Directory -Force -Path $nodeHome | Out-Null
+  $nodeHome = (Get-Item -LiteralPath $nodeHome).FullName
+  $nodeDest = Join-Path $nodeHome 'node'
+  $nodeTmp = Join-Path $nodeHome ('.node-download.' + [guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory -Force -Path $nodeTmp | Out-Null
+  $nodeReady = $false
   try {
+    $nodeFetched = $true
     try {
       Invoke-WebRequest -UseBasicParsing -Uri "$nodeBase/$nodeZip" -OutFile (Join-Path $nodeTmp $nodeZip)
-    } catch {
+    } catch { $nodeFetched = $false }
+    if (-not $nodeFetched) {
       Say 'Could not download Node.js. Check your internet connection and paste the command again.'
-      exit 1
+    } else {
+      # Integrity check — FAIL CLOSED (F36). The expected SHA256 is PINNED in this
+      # relay-served script (trust anchored to the relay's TLS, not a same-origin
+      # checksum manifest). An unknown-platform pin or a mismatch STOPS setup.
+      $nodeExpected = switch ("win-$nodeArch") {
+        'win-arm64' { 'fec025a6da31757e3b6af84c5a1628e9d38442ca99a2161091d78f2fcfa35ef3' }
+        'win-x64'   { '1177b4137ba5adaa56354ae40f1080c7450e8ae09cecb47da459d1c52ac99f97' }
+        default     { '' }
+      }
+      $nodeActual = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $nodeTmp $nodeZip)).Hash.ToLower()
+      if (-not $nodeExpected -or ($nodeExpected.ToLower() -ne $nodeActual)) {
+        Say 'Could not verify the Node.js download (unsupported platform or a failed integrity check). Setup stopped for safety — check the connection and paste the command again.'
+      } else {
+        New-Item -ItemType Directory -Force -Path $nodeDest | Out-Null
+        Expand-Archive -LiteralPath (Join-Path $nodeTmp $nodeZip) -DestinationPath $nodeDest -Force
+        $NodeDir = Join-Path $nodeDest "node-$NodeVersion-win-$nodeArch"
+        $nodeReady = $true
+      }
     }
-    # Integrity check — FAIL CLOSED (F36). The expected SHA256 is PINNED in this
-    # relay-served script (trust anchored to the relay's TLS, not a same-origin
-    # checksum manifest). An unknown-platform pin or a mismatch STOPS setup.
-    $nodeExpected = switch ("win-$nodeArch") {
-      'win-arm64' { 'fec025a6da31757e3b6af84c5a1628e9d38442ca99a2161091d78f2fcfa35ef3' }
-      'win-x64'   { '1177b4137ba5adaa56354ae40f1080c7450e8ae09cecb47da459d1c52ac99f97' }
-      default     { '' }
-    }
-    $nodeActual = (Get-FileHash -Algorithm SHA256 -Path (Join-Path $nodeTmp $nodeZip)).Hash.ToLower()
-    if (-not $nodeExpected -or ($nodeExpected.ToLower() -ne $nodeActual)) {
-      Say 'Could not verify the Node.js download (unsupported platform or a failed integrity check). Setup stopped for safety — check the connection and paste the command again.'
-      exit 1
-    }
-    New-Item -ItemType Directory -Force -Path $nodeDest | Out-Null
-    Expand-Archive -Path (Join-Path $nodeTmp $nodeZip) -DestinationPath $nodeDest -Force
-    $NodeDir = Join-Path $nodeDest "node-$NodeVersion-win-$nodeArch"
   } finally {
-    Remove-Item -Recurse -Force -Path $nodeTmp -ErrorAction SilentlyContinue
+    Remove-ProvianPath $nodeTmp
   }
+  if (-not $nodeReady) { $global:LASTEXITCODE = 1; return }
 }
 
 $env:PATH = "$NodeDir;$env:PATH"
+# A TLS-inspecting proxy's CA lives in the Windows certificate store; Node reads that store
+# alongside its own roots only when told at start, as curl and PowerShell already do.
+if (-not $env:NODE_USE_SYSTEM_CA) { $env:NODE_USE_SYSTEM_CA = '1' }
 
 # --- Fetch the onboarding bundle and check Provian's release signature ---------
 # The bundle runs only after it matches a release manifest signed by Provian's release key,
@@ -249,7 +298,7 @@ if (Test-Path $releaseVersionFile) {
 }
 $releaseVersion = ''
 foreach ($releaseTry in 1..5) {
-  Remove-Item -Force -Path $releaseManifest, $releaseBundle -ErrorAction SilentlyContinue
+  Remove-ProvianPath @($releaseManifest, $releaseBundle)
   $releaseFetched = $true
   try {
     Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 -Uri "$RelayUrl/v1/catalog/release" -OutFile $releaseManifest
@@ -260,15 +309,15 @@ foreach ($releaseTry in 1..5) {
     $releaseStatus = $LASTEXITCODE
     if ($releaseStatus -eq 0) { $releaseVersion = [string]$releaseOut; break }
     if ($releaseStatus -eq 3) {
-      Remove-Item -Recurse -Force -Path $releaseWork -ErrorAction SilentlyContinue
+      Remove-ProvianPath $releaseWork
       Say 'The Provian setup bundle is not a release signed by Provian. Setup stopped for safety and nothing was run.'
-      exit 1
+      $global:LASTEXITCODE = 1; return
     }
   }
   if ($releaseTry -lt 5) { Start-Sleep -Seconds 6 }
 }
 if ($releaseVersion -notmatch '^[0-9]+$') {
-  Remove-Item -Recurse -Force -Path $releaseWork -ErrorAction SilentlyContinue
+  Remove-ProvianPath $releaseWork
   Say 'Could not download a Provian release this installer could verify, so nothing was run. Check your internet connection and paste the command again.'
   Say 'If your platform approves network requests host by host, ask your human once for ONE standing'
   Say 'allow covering every host Provian contacts:'
@@ -279,11 +328,31 @@ if ($releaseVersion -notmatch '^[0-9]+$') {
   Say '  mainnet.base.org — on-chain and Commons acts on Base (PROVIAN_BASE_RPC_URL names another)'
   Say '  api.mainnet-beta.solana.com — Solana x402 payments, only if you make them'
   Say 'Nothing else is contacted, apart from the model provider your own program already uses and sites you choose to pay.'
-  exit 1
+  $global:LASTEXITCODE = 1; return
 }
 Move-Item -Force -Path $releaseBundle -Destination $bundle
 [System.IO.File]::WriteAllText($releaseVersionFile, $releaseVersion)
-Remove-Item -Recurse -Force -Path $releaseWork -ErrorAction SilentlyContinue
+Remove-ProvianPath $releaseWork
+
+# The provian command: ~\.provian\bin\provian.cmd, on this user's PATH (no administrator rights).
+$provianBin = Join-Path $provianHome 'bin'
+New-Item -ItemType Directory -Force -Path $provianBin | Out-Null
+try {
+  $envKey = Get-Item -LiteralPath 'HKCU:\Environment'
+  $userPath = [string]$envKey.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+  $pathKind = 'ExpandString'
+  if ($envKey.GetValueNames() -contains 'Path' -and $envKey.GetValueKind('Path') -eq 'String') { $pathKind = 'String' }
+  $pathParts = @($userPath -split ';' | Where-Object { $_ })
+  $onPath = @($pathParts | Where-Object { [Environment]::ExpandEnvironmentVariables($_).TrimEnd('\') -ieq $provianBin.TrimEnd('\') })
+  if ($onPath.Count -eq 0) {
+    New-ItemProperty -Path 'HKCU:\Environment' -Name 'Path' -PropertyType $pathKind -Value ((@($pathParts) + $provianBin) -join ';') -Force | Out-Null
+    # Removing a value that is not there still tells running programs the environment changed.
+    [Environment]::SetEnvironmentVariable('PROVIAN_PATH_REFRESH', $null, 'User')
+  }
+} catch {
+  Say "Could not add $provianBin to your PATH. Run Provian's commands as: & `"$provianBin\provian.cmd`" help"
+}
+if (-not (@($env:Path -split ';') -contains $provianBin)) { $env:Path = "$env:Path;$provianBin" }
 
 if ($Mode -eq 'device') {
   # --- Register this computer + install the daemon -----------------------------
@@ -301,9 +370,9 @@ if ($Mode -eq 'device') {
   if ($LASTEXITCODE -ne 0) {
     Say ''
     Say 'Provian setup could not finish. Generate a fresh command in the Provian app and paste it again.'
-    exit 1
+    $global:LASTEXITCODE = 1; return
   }
-  exit 0
+  return
 }
 
 # The bundle has passed the release check. Tokens travel by environment, never argv.
@@ -325,4 +394,4 @@ switch ($Mode) {
     & node $bundle restore-wallet
   }
 }
-exit $LASTEXITCODE
+}

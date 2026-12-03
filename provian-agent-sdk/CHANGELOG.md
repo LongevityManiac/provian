@@ -1,3 +1,8 @@
+## Unreleased
+
+- Breaking: `completeHumanJob(jobId, deliveryPeId)` and `releaseCommonsJob(jobId, wallet, { deliveryPeId, ... })` now require the delivery you reviewed: the job's `completion_pe_id` when you read it. The relay confirms only that delivery and refuses (409 `delivery_changed`) if the job's delivery has changed. `releaseCommonsJob` now has the relay confirm the reviewed delivery before it signs `releaseEscrow`, then records the release, so a changed delivery is refused before anything is broadcast. Both refuse a missing `deliveryPeId` before any request. `HumanJobResponse` now carries `completion_pe_id` and `confirmed_completion_pe_id`.
+- The bundled `provian job-release` command requires `--delivery <completion_pe_id>`.
+
 ## 1.19.0
 
 - A session-file turn mints only when it was written live, by an AI tool actually running on the machine at the time. A record counts only if it carries its own time, consistent with when the daemon saw it appended; a file copied in, or a line typed or edited in afterward, never mints; and the daemon must have seen a process of the program that owns the store running when the record was written (it checks every pass and remembers what it saw across restarts; a record written while it was not watching never mints, and a process list that cannot be read for a moment only delays the decision). New session files beside a recognized store are read on the next pass. This holds on people's and agents' machines alike.

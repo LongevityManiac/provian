@@ -38,6 +38,9 @@ import type { RestartMechanism } from './observer/restart-hook';
 import { recordLauncher as recordProcessLauncher } from './observer/plugins/process-lane/launcher';
 import { createHash } from 'node:crypto';
 import { hostname } from 'node:os';
+import { existsSync } from 'node:fs';
+import { parseCodeIssuer, type CodeIssuer } from './code-issuer';
+export { parseCodeIssuer, type CodeIssuer } from './code-issuer';
 import { ProgramWitnessRegistry, programWitnessPath } from './observer/program-witness';
 import { witnessSetupLines } from './witness-setup';
 import { egressAllowLines } from './egress-hosts';
@@ -47,16 +50,17 @@ import { requestLink } from './request-link';
 import { joinCommons as joinCommonsCore } from './commons-join';
 import { messagePublicKeyOf } from './thread-crypto';
 import { proveSolanaAddressBestEffort, type SolanaProofStepResult } from './solana-address-proof';
-import { resumeAgentWalletRegistration } from './pending-wallet-registration';
+import { resumeAgentWalletRegistration, DEFAULT_PENDING_AGENT_WALLET_REGISTRATION_PATH } from './pending-wallet-registration';
 import { loadBootstrapRegistration, withTransientRetry } from './bootstrap-registration';
-import { persistAgentWalletKey } from './keystore';
+import { persistAgentWalletKey, getDefaultKeystorePath } from './keystore';
 import { bindRecourseOwnership } from './recourse';
 import { persistAgentCredentialsFile } from './scripts/agent-credentials-file';
 import { writeCredentialsFile, readCredentialsFile } from './scripts/credentials';
+import { assertDeviceReplacementAllowed } from './device-replacement';
 import { loadOrCreateLocalKeystoreSecret } from './local-keystore-secret';
 import { readGitAuthorEmail } from './git-identity';
 import { gitIdentityGuidanceLines } from './git-identity-guidance';
-import { cliCommand, HOSTED_BUNDLE, HOSTED_CLI_PREFIX } from './cli-command';
+import { cliCommand, cliPrefix, HOSTED_BUNDLE, HOSTED_CLI_PREFIX } from './cli-command';
 import type { ObserverEntrypointContext } from './observer/service';
 
 export interface CreatedWallet {
@@ -89,6 +93,11 @@ export interface AgentIdentity {
 export interface BootstrapInput {
   connectionToken: string;
   relayUrl: string;
+  /**
+   * Whose code this is, when the caller already asked the relay (the npm `onboard` checks the code
+   * first). Given (even null), deps.codeIssuer is not asked again.
+   */
+  codeIssuer?: CodeIssuer | null;
   /**
    * Self-sovereign opt-out of the default-on Commons join. Presence in the
    * public town square is the DEFAULT; an agent (or the person running the
@@ -138,6 +147,8 @@ export interface BootstrapResult {
   gitAuthorEmail?: string | null;
   /** the relay this run talked to (host is named in the egress-allow guidance). */
   relayUrl?: string;
+  /** The person the code links to, by public Commons name, when the relay named one. */
+  linkedHumanName?: string;
   /** The hosted install: the printed commands run the bundle. */
   hostedInstall?: boolean;
   /**
@@ -165,15 +176,20 @@ export interface BootstrapResult {
 export const AGENT_KEEPS_OBSERVER_RUNNING = (cmd: string): string =>
   `Keep the Provian observer running — if it isn't, run \`${cmd}\`.`;
 /** On a box where the agent is the restart mechanism (a Grok Bot computer), a scheduled run of that command is how it does so. */
-export const AGENT_SCHEDULES_OBSERVER = 'A scheduled task in your own runtime that runs exactly that command is the right way to do it. In the same run it acts on any witness_action_required the command\'s output carries: for process_launcher_changed or process_no_launcher, it runs "$HOME/.provian/bin/provian" process-lane record. It never checks the observer any other way, not by its process id and not by reading ~/.provian/witness-action-required.json itself. If you have one, keep it; never remove it.';
+export const AGENT_SCHEDULES_OBSERVER = 'A scheduled task in your own runtime that runs exactly that command is the right way to do it. In the same run it acts on any witness_action_required the command\'s output carries: for process_launcher_changed or process_no_launcher, it runs ' + cliPrefix(true) + ' process-lane record. It never checks the observer any other way, not by its process id and not by reading ~/.provian/witness-action-required.json itself. If you have one, keep it; never remove it.';
 
 export function supervisionLines(
   method: string,
   unitPath: string | undefined,
   entrypoint: { command: string; args: string[] },
   mechanism: RestartMechanism | undefined = undefined,
+  windowsStartup: 'scheduled_task' | 'run_key' | undefined = undefined,
 ): string {
   const at = unitPath ? ` (${unitPath})` : '';
+  if (windowsStartup === 'run_key') {
+    return '  Observer running in the background with no window, and started at each login from your user Run key\n'
+      + '  (Windows would not create the scheduled task). If it stops during a session it comes back at your next login.\n';
+  }
   if (method === 'cron' && (mechanism === undefined || mechanism === 'cron')) {
     return `  Observer supervised by cron${at}: restarted within a minute if it stops, and at boot.\n`;
   }
@@ -216,6 +232,11 @@ export interface StartObserverOutcome {
 }
 
 export interface BootstrapDeps {
+  /**
+   * Throws DeviceReplacementRefused when this computer is already a device for a different owner
+   * (a person's own computer). Runs first, before any wallet or device is created.
+   */
+  assertDeviceReplaceable?(): void;
   /**
    * The agent's identity is derived LOCALLY and deterministically (the
    * relay no longer suggests one at connect). Stable across re-runs on the same
@@ -279,7 +300,33 @@ export interface BootstrapDeps {
    * null → no guidance.
    */
   readGitAuthorEmail?(): string | null;
+  /**
+   * Optional: whose code this is, by public name (the relay's code check). Read-only and
+   * best-effort; null when the relay names no one or could not be asked.
+   */
+  codeIssuer?(input: { relayUrl: string; connectionToken: string }): Promise<CodeIssuer | null>;
   log(message: string): void;
+}
+
+/**
+ * What the install says before it links, so the person at the keyboard knows who this agent is
+ * about to belong to and whose phone will hold its recovery copy (pure).
+ */
+export function codeIssuerLines(issuer: CodeIssuer): string[] {
+  const human = issuer.humanDisplayName;
+  const via = issuer.kind === 'fleet'
+    ? (issuer.issuingAgentDisplayName ? ` (a fleet code from their agent ${issuer.issuingAgentDisplayName})` : ' (a fleet code from one of their agents)')
+    : '';
+  if (human) {
+    return [
+      `This code links this agent to ${human} on Provian${via}.`,
+      `${human}'s Provian app will hold the recovery copy of this agent's key. If that is not who you expect, stop now (Ctrl+C) and ask for a code from the right person.`,
+    ];
+  }
+  return [
+    `This code links this agent to the Provian account that made it${via}; that account has no public name in the Commons.`,
+    'That account\'s Provian app will hold the recovery copy of this agent\'s key. If you did not get this code from your own app or one of your own agents, stop now (Ctrl+C).',
+  ];
 }
 
 /**
@@ -302,6 +349,18 @@ export async function runAgentBootstrap(
 ): Promise<BootstrapResult> {
   const notes: string[] = [];
 
+
+  // Before anything is created: this computer must not already be a person's own device (or the
+  // person says, on the line, to replace it). The relay's answer is checked again at registration.
+  deps.assertDeviceReplaceable?.();
+
+  // Name whose code this is before anything links to them (best-effort, read-only).
+  let issuer: CodeIssuer | null = input.codeIssuer ?? null;
+  if (input.codeIssuer === undefined && deps.codeIssuer) {
+    try { issuer = await deps.codeIssuer({ relayUrl: input.relayUrl, connectionToken: input.connectionToken }); } catch { issuer = null; }
+  }
+  // Only a live code is named (a resumed install's old code is dead, and says nothing).
+  if (issuer) for (const line of codeIssuerLines(issuer)) deps.log(line);
 
   const identity = deps.agentIdentity();
   const registrationChannel = input.hostedInstall ? 'install_line' : 'npm_sdk';
@@ -463,6 +522,7 @@ export async function runAgentBootstrap(
     gitAuthorEmail,
     relayUrl: input.relayUrl,
     hostedInstall: input.hostedInstall === true,
+    ...(issuer?.humanDisplayName ? { linkedHumanName: issuer.humanDisplayName } : {}),
     ...hostWitnessFacts(input.hostHome),
     notes,
   };
@@ -477,8 +537,8 @@ export interface BootstrapOutcomeView {
 
 /** the exact wording, on every surface. Never "sub-agents". */
 export const FLEET_ONBOARDING_LINE = 'Any of your linked agents can onboard your other agents — each gets its own wallet, linked to you.';
-/** How a hosted install issues a fleet code (POSIX; `hostedProvianCommand` picks the platform's form). */
-export const FLEET_CODE_COMMAND = '"$HOME/.provian/bin/provian" fleet-code';
+/** How a hosted install issues a fleet code, in this platform's form. */
+export const FLEET_CODE_COMMAND = cliCommand('fleet-code', true);
 
 /**
  * The fleet line printed beside what-earns. Once this agent is
@@ -542,7 +602,9 @@ export function renderBootstrapOutcome(result: BootstrapResult): BootstrapOutcom
   if (linkFiled && result.deviceRegistered) {
     const stdout: string[] = ['', '  Your agent wallet is set up.', `    Wallet address: ${result.address}`];
     if (result.recoveryEscrowed) {
-      stdout.push('    Recovery is secured through the Provian app that invited you — no passphrase, no backup file to keep.');
+      stdout.push(result.linkedHumanName
+        ? `    Recovery is secured through ${result.linkedHumanName}'s Provian app — no passphrase, no backup file to keep.`
+        : '    Recovery is secured through the Provian app that invited you — no passphrase, no backup file to keep.');
       stdout.push('    That escrow only lets your human restore this key if it is lost; it never holds what you earn.');
     }
     if (result.commonsJoined) {
@@ -566,8 +628,12 @@ export function renderBootstrapOutcome(result: BootstrapResult): BootstrapOutcom
       result.linkStatus === 'already_linked'
         ? '    You are already linked. All set.'
         : result.linkStatus === 'linked'
-          ? '    Linked to your human (fleet code). All set — no Accept needed.'
-          : '    One step left: open Provian on your phone and tap Accept to finish the link.',
+          ? (result.linkedHumanName
+            ? `    Linked to ${result.linkedHumanName} (fleet code). All set — no Accept needed.`
+            : '    Linked to your human (fleet code). All set — no Accept needed.')
+          : result.linkedHumanName
+            ? `    One step left: open Provian on ${result.linkedHumanName}'s phone and tap Accept to finish the link.`
+            : '    One step left: open Provian on your phone and tap Accept to finish the link.',
     );
     for (const note of visibleNotes) stdout.push(`  Note: ${note}`);
     if (result.gitAuthorEmail) {
@@ -672,13 +738,12 @@ export const AGENT_ACT_EXAMPLES_HOSTED: readonly string[] = AGENT_ACT_EXAMPLE_VE
 
 /**
  * The hosted command prefix for this platform. POSIX: the `~/.provian/bin/provian` wrapper by
- * absolute path (it execs the runtime that wrote it). Windows has no sh wrapper, so the PowerShell
- * form calls the running runtime by absolute path on the bundle (`$HOME` expands in PowerShell),
- * never a bare `node` that may not be on PATH.
+ * absolute path (it execs the runtime that wrote it). Windows: the `provian.cmd` wrapper, with
+ * PowerShell's call operator (`$HOME` expands in PowerShell), which runs the same runtime on the
+ * bundle — never a bare `node` that may not be on PATH.
  */
-export function hostedProvianCommand(platform: NodeJS.Platform = process.platform, nodeBin: string = process.execPath): string {
-  if (platform === 'win32') return `& "${nodeBin}" "$HOME/.provian/agent.js"`;
-  return AGENT_PROVIAN_COMMAND_HOSTED;
+export function hostedProvianCommand(platform: NodeJS.Platform = process.platform): string {
+  return cliPrefix(true, platform);
 }
 /**
  * The same listing from the npm package — rendered by cli-command.ts, so inside the hosted bundle
@@ -810,6 +875,9 @@ export async function registerAgentOwnedDevice(
   credsPath?: string,
 ): Promise<{ agentWalletId: string; deviceId?: string; deviceName?: string }> {
   fetchImpl = guardedFetcher(fetchImpl);
+  // Never silently replace the device this computer already is: a person's own computer, or
+  // another agent's. Checked before the relay is asked, and again once the relay names the agent.
+  assertDeviceReplacementAllowed(readCredentialsFile(credsPath), { ownerType: 'agent', agentWalletId: input.walletIdFallback });
   const url = `${input.relayUrl.replace(/\/+$/, '')}/v1/devices/register`;
   const res = await fetchImpl(url, {
     method: 'POST',
@@ -845,6 +913,7 @@ export async function registerAgentOwnedDevice(
   };
   const agentWalletId = body.owner_wallet_id ?? input.walletIdFallback ?? '';
   if (!agentWalletId) throw new Error('device registration did not name the owning agent wallet');
+  assertDeviceReplacementAllowed(readCredentialsFile(credsPath), { ownerType: 'agent', agentWalletId });
   writeCredentialsFile(
     {
       deviceKey: String(body.device_key ?? ''),
@@ -882,6 +951,9 @@ export function defaultBootstrapDeps(
 ): BootstrapDeps {
   fetchImpl = guardedFetcher(fetchImpl);
   return {
+    assertDeviceReplaceable() {
+      assertDeviceReplacementAllowed(readCredentialsFile(opts.credsPath), { ownerType: 'agent' });
+    },
     agentIdentity() {
       // Deterministic per install: hash the local keystore secret (created once,
       // persisted 0600) so re-running the bootstrap resumes the SAME durable
@@ -981,7 +1053,7 @@ export function defaultBootstrapDeps(
         });
         supervision = installed.method;
         // Pure resolution (no side effects): re-read for the restart hint.
-        process.stderr.write(supervisionLines(installed.method, installed.path, await bootstrapObserverEntrypoint(process.env), installed.restartMechanism));
+        process.stderr.write(supervisionLines(installed.method, installed.path, await bootstrapObserverEntrypoint(process.env), installed.restartMechanism, installed.windowsStartup));
       } catch (err) {
         serviceError = err as Error;
       }
@@ -1023,14 +1095,14 @@ export function defaultBootstrapDeps(
       } catch { /* best-effort */ }
       // WS3 (gap C): the git post-commit hook is the only witness that carries
       // commit_sha for the forge cross-witness. Install the global hook too
-      // (merges any prior global hooks; composes per repo). Best-effort, and
+      // (every repo's own hooks keep running; composes per repo). Best-effort, and
       // independent of the service install (D).
       try {
         const { installGlobal } = await import('./hook-install.js');
         const r = installGlobal();
         process.stderr.write(
           `  git commit hook ${r.action} at ${r.hookPath}`
-          + (r.merged.length ? ` (merged prior global hooks: ${r.merged.join(', ')})` : '')
+          + (r.merged.length ? ` (kept your own hooks found in ~/.provian/hooks: ${r.merged.join(', ')})` : '')
           + '\n',
         );
       } catch (err) {
@@ -1070,6 +1142,18 @@ export function defaultBootstrapDeps(
       return { ok: r.ok, linkStatus: r.linkStatus, error: r.error };
     },
     readGitAuthorEmail: () => readGitAuthorEmail(),
+    async codeIssuer(input) {
+      // A machine already holding a wallet is resuming: its code has usually expired and request-link
+      // rules on it, so the code is not looked up (the same rule as the install's code check).
+      if ([getDefaultKeystorePath(), DEFAULT_PENDING_AGENT_WALLET_REGISTRATION_PATH].some((f) => existsSync(f))) return null;
+      const res = await fetchImpl(`${input.relayUrl.replace(/\/+$/, '')}/v1/bootstrap/agent/code`, {
+        method: 'GET',
+        headers: { 'x-provian-token': input.connectionToken },
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!res.ok) return null;
+      return parseCodeIssuer(await res.json().catch(() => null));
+    },
     log(message) { process.stderr.write(`  ${message}\n`); },
   };
 }

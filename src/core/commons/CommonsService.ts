@@ -659,7 +659,8 @@ export async function getHumanJob(jobId: string, biometricAction?: BiometricActi
  * the deliverable body + URI, for the job's poster and hired party only (the public job read
  * carries just its sha256). 403 for anyone else.
  */
-export async function getHumanJobDeliverable(jobId: string, biometricAction?: BiometricAction): Promise<{ job_id: string; deliverable: HumanJob['deliverable'] | null }> {
+/** The delivery a party can read, with the id of the delivery it belongs to (what a poster confirms). */
+export async function getHumanJobDeliverable(jobId: string, biometricAction?: BiometricAction): Promise<{ job_id: string; completion_pe_id?: string | null; deliverable: HumanJob['deliverable'] | null }> {
   return request('GET', `/jobs/${encodeURIComponent(jobId)}/deliverable`, undefined, true, biometricAction);
 }
 
@@ -1486,8 +1487,18 @@ export async function featureWant(wantId: string, burnId: string, biometricActio
   return familyRequest('/v1/wants', 'POST', `/${encodeURIComponent(wantId)}/feature`, { burn_id: burnId }, biometricAction);
 }
 
-export async function completeHumanJob(jobId: string, biometricAction?: BiometricAction): Promise<HumanJob> {
-  return request('POST', `/jobs/${jobId}/complete`, {}, true, biometricAction);
+/**
+ * The poster's confirmation of the delivery it reviewed: `reviewedDeliveryPeId` is the
+ * `completion_pe_id` of the delivery the screen showed. The relay refuses it (409 `delivery_changed`)
+ * when the job's delivery is no longer that one.
+ */
+export async function completeHumanJob(jobId: string, reviewedDeliveryPeId: string, biometricAction?: BiometricAction): Promise<HumanJob> {
+  return request('POST', `/jobs/${jobId}/complete`, { delivery_pe_id: reviewedDeliveryPeId }, true, biometricAction);
+}
+
+/** The relay refused a confirmation because the delivery is not the one the poster reviewed. */
+export function isDeliveryChangedError(err: unknown): boolean {
+  return err instanceof CommonsError && err.status === 409 && err.code === 'delivery_changed';
 }
 
 export async function rateHumanJob(jobId: string, body: {

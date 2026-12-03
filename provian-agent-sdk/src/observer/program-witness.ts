@@ -465,18 +465,7 @@ function processIdentity(p: PeerProcessEntry): { names: string[]; candidates: st
   const names=[path.win32.basename(executable).replace(/\.exe$/i,''),path.win32.basename(argv[0] ?? '').replace(/\.exe$/i,'')];
   // Only the executable or the runtime's script operand names a program.
   // Prompt text and later option arguments can never impersonate that script.
-  let scriptAt: number | undefined;
-  if (/^(node|nodejs|python[0-9.]*)$/.test(names[0] ?? '')) {
-    const withValue=new Set(['--require','-r','--import','--loader','--experimental-loader','--conditions','-c']);
-    for(let i=1;i<argv.length;i++){
-      const arg=argv[i];
-      if(['-e','--eval','-p','--print','-m'].includes(arg)) break;
-      if(withValue.has(arg)){i++;continue;}
-      if(arg==='--'){scriptAt=i+1;break;}
-      if(arg.startsWith('-'))continue;
-      scriptAt=i;break;
-    }
-  }
+  const scriptAt = runtimeScriptIndex(argv, names[0] ?? '');
   // A command line read as one string (macOS) splits a script path with a space in it, so the
   // script operand is also tried rejoined with each following word: one of those spellings is the
   // whole path, however many arguments come after it.
@@ -486,6 +475,61 @@ function processIdentity(p: PeerProcessEntry): { names: string[]; candidates: st
   }
   const script = scriptAt !== undefined ? argv[scriptAt] : undefined;
   return { names, candidates: [executable,...(script ? [script] : []),...rejoined] };
+}
+
+/**
+ * Node options that take their value as the NEXT argument when not written `--opt=value`
+ * (`node --env-file .env app.js`): the value is never the script. Node's own string, number and
+ * list options, plus the V8 flags that take a value.
+ */
+const NODE_VALUE_OPTIONS = new Set([
+  '-r', '--require', '--import', '--loader', '--experimental-loader', '-C', '--conditions',
+  '--env-file', '--env-file-if-exists', '--input-type', '--inspect-port', '--debug-port', '--title',
+  '--allow-fs-read', '--allow-fs-write', '--cpu-prof-dir', '--cpu-prof-name', '--cpu-prof-interval',
+  '--diagnostic-dir', '--disable-warning', '--dns-result-order', '--es-module-specifier-resolution',
+  '--experimental-default-type', '--experimental-config-file', '--experimental-sea-config', '--experimental-policy',
+  '--policy-integrity', '--heap-prof-dir', '--heap-prof-name', '--heap-prof-interval',
+  '--heapsnapshot-near-heap-limit', '--heapsnapshot-signal', '--icu-data-dir', '--localstorage-file',
+  '--max-http-header-size', '--network-family-autoselection-attempt-timeout', '--openssl-config',
+  '--redirect-warnings', '--report-dir', '--report-directory', '--report-filename', '--report-signal',
+  '--secure-heap', '--secure-heap-min', '--snapshot-blob', '--test-concurrency', '--test-name-pattern',
+  '--test-reporter', '--test-reporter-destination', '--test-shard', '--test-skip-pattern', '--test-timeout',
+  '--test-coverage-include', '--test-coverage-exclude', '--test-isolation', '--experimental-test-isolation',
+  '--tls-cipher-list', '--tls-keylog', '--trace-event-categories', '--trace-event-file-pattern',
+  '--unhandled-rejections', '--use-largepages', '--watch-path', '--watch-kill-signal',
+  '--max-old-space-size', '--max-semi-space-size', '--stack-size', '--stack-trace-limit',
+]);
+/** Node options after which there is no script operand: the code or the package script is the program. */
+const NODE_NO_SCRIPT_OPTIONS = new Set(['-e', '--eval', '-p', '--print', '--run']);
+/** Python options that take their value as the next argument (`-c` and `-m` end the interpreter's own options). */
+const PYTHON_VALUE_OPTIONS = new Set(['-W', '-X', '--check-hash-based-pycs']);
+
+/**
+ * Where a runtime's script operand sits in its argv (undefined: none, e.g. `node -e`), by the
+ * runtime's own option grammar: an option written `--opt=value` is one argument, one that takes a
+ * value as the next argument skips it, `--` ends the options and the argument after it is the script.
+ * `runtime` is the executable's base name (any case, `.exe` already removed or not).
+ */
+export function runtimeScriptIndex(argv: readonly string[], runtime: string): number | undefined {
+  const r = runtime.toLowerCase().replace(/\.exe$/, '');
+  const isNode = /^(node|nodejs)$/.test(r);
+  const isPython = /^python[0-9.]*w?$/.test(r);
+  if (!isNode && !isPython) return undefined;
+  for (let i = 1; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--') return i + 1 < argv.length ? i + 1 : undefined;
+    if (isNode) {
+      if (NODE_NO_SCRIPT_OPTIONS.has(arg)) return undefined;
+      if (NODE_VALUE_OPTIONS.has(arg)) { i++; continue; }
+    } else {
+      if (arg === '-c' || arg === '-m' || (arg.startsWith('-c') && !arg.startsWith('--')) || (arg.startsWith('-m') && !arg.startsWith('--'))) return undefined;
+      if (PYTHON_VALUE_OPTIONS.has(arg)) { i++; continue; }
+    }
+    if (arg === '-') return i; // the script is read from standard input
+    if (arg.startsWith('-')) continue;
+    return i;
+  }
+  return undefined;
 }
 
 function identityIsProgram(x: Pick<ProgramWitness, 'processNames' | 'scriptPaths'>, id: { names: string[]; candidates: string[] }): boolean {

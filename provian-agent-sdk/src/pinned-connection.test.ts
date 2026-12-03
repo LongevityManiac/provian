@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import * as http from 'node:http';
+import * as net from 'node:net';
 import { pinnedConnector } from './pinned-connection';
 import { validateEgressTarget } from './egress-guard';
 
@@ -42,5 +43,46 @@ describe('pinned forward proxy', () => {
     vi.stubEnv('HTTPS_PROXY', 'socks5://proxy.example:1080');
     await expect(pinnedConnector(new URL('https://seller.example/'), ['93.184.216.34'], fixtureResolver)).rejects.toThrow('protocol refused');
     expect((await validateEgressTarget('https://127.0.0.1/')).ok).toBe(false);
+  });
+
+  it('a hostname-filtering proxy (403 to an IP CONNECT) is asked once by the approved name, and the request goes only over TLS that verifies that name', async () => {
+    // The far end the proxy reaches by name: a plain TCP listener (an internal host, say) that records
+    // what it receives. It cannot prove it is seller.example, so no request byte may reach it.
+    const received: Buffer[] = [];
+    const inside = net.createServer((sock) => { sock.on('data', (d) => { received.push(d); sock.end(); }); });
+    await new Promise<void>(resolve => inside.listen(0, '127.0.0.1', resolve));
+    const insidePort = (inside.address() as net.AddressInfo).port;
+    const tunnels: string[] = [];
+    const proxy = http.createServer();
+    proxy.on('connect', (request, socket) => {
+      tunnels.push(request.url!);
+      if (/^\d+\.\d+\.\d+\.\d+:/.test(request.url!)) { socket.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return; }
+      const up = net.connect(insidePort, '127.0.0.1', () => { socket.write('HTTP/1.1 200 Connection Established\r\n\r\n'); up.pipe(socket); socket.pipe(up); });
+      up.on('error', () => socket.destroy());
+    });
+    await new Promise<void>(resolve => proxy.listen(0, '127.0.0.1', resolve));
+    const port = (proxy.address() as net.AddressInfo).port;
+    vi.stubEnv('HTTPS_PROXY', `http://proxy.fixture:${port}`); vi.stubEnv('https_proxy', '');
+    vi.stubEnv('HTTP_PROXY', `http://proxy.fixture:${port}`); vi.stubEnv('http_proxy', '');
+    vi.stubEnv('NO_PROXY', ''); vi.stubEnv('no_proxy', '');
+    try {
+      const connector = await pinnedConnector(new URL('https://seller.example/'), ['93.184.216.34'], fixtureResolver);
+      await expect(new Promise((resolve, reject) => connector({ hostname: 'seller.example', protocol: 'https:', port: '443' }, (error, socket) => error ? reject(error) : resolve(socket)))).rejects.toThrow();
+      expect(tunnels).toEqual(['93.184.216.34:443', 'seller.example:443']);
+      // What reached the far end is a TLS ClientHello naming seller.example — never an HTTP request.
+      const bytes = Buffer.concat(received);
+      expect(bytes[0]).toBe(0x16); // TLS handshake record
+      expect(bytes.includes(Buffer.from('seller.example'))).toBe(true);
+      expect(bytes.includes(Buffer.from('GET '))).toBe(false);
+
+      // RED control: a plain http:// target is never tunnelled by name (nothing would authenticate the far end).
+      tunnels.length = 0;
+      const plain = await pinnedConnector(new URL('http://seller.example/'), ['93.184.216.34'], fixtureResolver);
+      await expect(new Promise((resolve, reject) => plain({ hostname: 'seller.example', protocol: 'http:', port: '80' }, (error, socket) => error ? reject(error) : resolve(socket)))).rejects.toThrow('tunnel refused');
+      expect(tunnels).toEqual(['93.184.216.34:80']);
+    } finally {
+      await new Promise<void>(resolve => proxy.close(() => resolve()));
+      await new Promise<void>(resolve => inside.close(() => resolve()));
+    }
   });
 });

@@ -13,6 +13,7 @@ import { applyRuntimeEnvAtEntry, persistRuntimeEnv, RUNTIME_ENV_REEXEC_GUARD } f
 import { takeShimMarker } from '../provian-shim';
 import { standingEgressAllowLines } from '../bootstrap-flow';
 import { describeSetupFailure, proxyForRelay, proxyVarForRelay } from '../setup-failure';
+import { DeviceReplacementRefused } from '../device-replacement';
 
 function relayHostForMessages(relay: string): string {
   try { return new URL(relay).host || 'api.provian.ai'; } catch { return 'api.provian.ai'; }
@@ -23,6 +24,12 @@ function relayHostForMessages(relay: string): string {
  * path itself failed (— never a connection message when the connection worked).
  */
 function reportSetupFailure(error: unknown, relay: string): void {
+  // This computer is already another owner's device: say so in its own words, nothing else.
+  if (error instanceof DeviceReplacementRefused) {
+    console.error('');
+    for (const line of error.lines) console.error(line);
+    return;
+  }
   const host = relayHostForMessages(relay);
   const failure = describeSetupFailure(error, { relayHost: host, proxy: proxyForRelay(), proxyVar: proxyVarForRelay(), retry: 'paste the command again' });
   console.error('');
@@ -30,6 +37,7 @@ function reportSetupFailure(error: unknown, relay: string): void {
   if (failure.connection) for (const line of standingEgressAllowLines(host, '  ')) console.error(line);
 }
 import { restoreWalletFromStdin, restoreWalletInteractive } from '../restore-wallet-flow';
+import { cliPrefix } from '../cli-command';
 
 /**
  * The verb a bundle invocation selects, or null for the default onboarding flow.
@@ -143,7 +151,7 @@ async function main(): Promise<void> {
     // anything else on the command line is an unknown command — never read as an invite code.
     // (The curl|sh install runs this file with NO arguments; that is the only onboarding entry.)
     if (process.argv.length > 2) {
-      console.error(`  Unknown command: ${process.argv[2]}. Run \`"$HOME/.provian/bin/provian" help\` for the commands.`);
+      console.error(`  Unknown command: ${process.argv[2]}. Run \`${cliPrefix(true)} help\` for the commands.`);
       process.exit(2);
     }
   }

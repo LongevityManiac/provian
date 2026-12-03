@@ -162,7 +162,11 @@ export function createWitnessesGitHubRouter(deps: AgentBankDeps): Router {
     const state = req.query.state;
     const installationId = req.query.installation_id;
     const setupAction = req.query.setup_action;
-    if (typeof setupAction !== 'string' || setupAction !== 'install') {
+    // `install` records a new installation. `update` (the person reconfigured an
+    // installation that already exists, e.g. after it fell out of an earlier
+    // connect) relinks only an installation the same wallet already linked:
+    // the authenticated poll checks that, so nothing new is vouched for here.
+    if (typeof setupAction !== 'string' || (setupAction !== 'install' && setupAction !== 'update')) {
       return res.status(200).type('text/html').send(
         '<!doctype html><meta charset="utf-8"><title>Provian</title>' +
         '<p>No install action to record. You may close this window.</p>',
@@ -176,7 +180,7 @@ export function createWitnessesGitHubRouter(deps: AgentBankDeps): Router {
         '<p>Missing required parameters. You may close this window.</p>',
       );
     }
-    await markPendingCompleted(deps, state, installationId);
+    await markPendingCompleted(deps, state, installationId, setupAction);
     // Generic 200 either way - success or no-op (unknown / expired / already-completed)
     return res.status(200).type('text/html').send(
       '<!doctype html><meta charset="utf-8"><title>Provian</title>' +

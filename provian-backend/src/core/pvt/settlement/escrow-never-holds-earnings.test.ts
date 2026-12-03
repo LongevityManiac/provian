@@ -205,6 +205,7 @@ function payoutDeps(fake: FakeFirestore, gasPriceWei = 6_000_000n): PayoutDeps {
     db: escrowTrapped(fake) as never,
     chain: fakeChain(gasPriceWei),
     ethUsd: async () => 4000,
+    payeeHold: async () => null,
     settle: async () => { throw new Error('precheck must not settle'); },
     withGasKeyLease: async (fn) => fn(),
     now: () => NOW,

@@ -41,7 +41,7 @@ type AlertButton = { text?: string; style?: string; onPress?: () => unknown };
 /** What each relay deletion request resolves to, in order (the last one repeats). */
 type RelayOutcome = 'deleted' | 'account_gone' | 'not_finished' | 'unknown' | 'no_access' | 'throws';
 
-type WebOptions = { os?: 'ios' | 'web'; driveSignIn?: boolean; cloudDeleteThrows?: boolean };
+type WebOptions = { os?: 'ios' | 'web' | 'android'; driveSignIn?: boolean; cloudDeleteThrows?: boolean };
 
 function screen(code = source, relayOutcomes: readonly RelayOutcome[] = ['deleted'], web: WebOptions = {}) {
     const state: unknown[] = [];
@@ -297,6 +297,28 @@ describe('Delete All Data — the web app\'s Google Drive backup', () => {
         expect(s.reset).not.toHaveBeenCalled();
         (last[2] as AlertButton[])[0].onPress!();
         expect(s.reset).toHaveBeenCalledTimes(1);
+    });
+
+    it('Android app: signs in to Google Drive before anything is deleted', async () => {
+        const s = screen(source, ['deleted'], { os: 'android' });
+        await confirmDeletion(s, 'deleteData.deleteEverything');
+        expect(s.order.indexOf('driveSignIn')).toBeGreaterThanOrEqual(0);
+        expect(s.order.indexOf('driveSignIn')).toBeLessThan(s.order.indexOf('deleteWallet'));
+        expect(s.deleteCloudBackup).toHaveBeenCalledTimes(1);
+    });
+
+    it('RED: Android app, a refused Drive sign-in deletes nothing and says why', async () => {
+        const s = screen(source, ['deleted'], { os: 'android', driveSignIn: false });
+        await confirmDeletion(s, 'deleteData.deleteEverything');
+        expect(s.requestDataDeletion).not.toHaveBeenCalled();
+        expect(wiped(s.order)).toEqual([]);
+    });
+
+    it('RED: Android app, a Drive backup that could not be deleted is reported, not passed over', async () => {
+        const s = screen(source, ['deleted'], { os: 'android', cloudDeleteThrows: true });
+        await confirmDeletion(s, 'deleteData.deleteEverything');
+        expect(s.alert.mock.calls.at(-1)?.[1]).toBe('webApp.deleteData.driveNotDeleted');
+        expect(s.reset).not.toHaveBeenCalled();
     });
 
     it('"Keep cloud backup" on the web asks for no Drive sign-in', async () => {

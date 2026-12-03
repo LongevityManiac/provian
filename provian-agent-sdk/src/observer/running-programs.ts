@@ -18,7 +18,7 @@
  */
 import path from 'path';
 import { sharedProcessTable, rawWords, type TableSnapshot } from './process-table';
-import { defaultSnapshotReader } from './plugins/process-lane/snapshot';
+import { defaultSnapshotReader, processStartedAtMs } from './plugins/process-lane/snapshot';
 import { launcherNames } from './plugins/process-lane/ProcessLanePlugin';
 import { processIsProgram, type ProgramWitness } from './program-witness';
 
@@ -31,6 +31,8 @@ export interface RunningProcess {
   readonly exe?: string;
   /** The command line's words (argv[0] first). */
   readonly argv: readonly string[];
+  /** When the OS says this process started, ms since the epoch (absent when the OS does not say). */
+  readonly startMs?: number;
 }
 
 /** The machine's processes, or null when the process table cannot be read. */
@@ -41,9 +43,9 @@ import { windowsArgv } from './windows-argv';
 
 /** One Win32_Process row as the lanes use it: a command line Windows will not show (another user's, a
  *  protected process) leaves the image name as the only word. */
-export function win32Process(pid: number, name: string, exePath: string | null, commandLine: string | null): RunningProcess {
+export function win32Process(pid: number, name: string, exePath: string | null, commandLine: string | null, startSec: number | null = null): RunningProcess {
   const argv = commandLine && commandLine.trim() ? windowsArgv(commandLine) : [name];
-  return { pid, comm: name, exe: exePath || name, argv: argv.length ? argv : [name] };
+  return { pid, comm: name, exe: exePath || name, argv: argv.length ? argv : [name], ...(startSec !== null ? { startMs: startSec * 1000 } : {}) };
 }
 
 /** How often the shared table is read while a session-file lane is looking, and how old a read it accepts. */
@@ -81,7 +83,10 @@ function osProcessLister(platform: NodeJS.Platform): ProcessLister {
       try {
         const procs = [...reader.read().procs.values()].filter(p => p.pid !== self);
         // A /proc that lists nothing is not a machine with no processes: it cannot be read.
-        return procs.length ? procs.map(p => ({ pid: p.pid, ...(p.comm ? { comm: p.comm } : {}), ...(p.exe ? { exe: p.exe } : {}), argv: p.argv })) : null;
+        return procs.length ? procs.map(p => {
+          const startMs = processStartedAtMs(p.startKey, 'linux');
+          return { pid: p.pid, ...(p.comm ? { comm: p.comm } : {}), ...(p.exe ? { exe: p.exe } : {}), argv: p.argv, ...(startMs !== null ? { startMs } : {}) };
+        }) : null;
       } catch { return null; }
     };
   }
@@ -110,8 +115,8 @@ export function processesFromTable(snap: TableSnapshot, platform: 'darwin' | 'wi
     // macOS rows read as `ps -o comm=` (the executable) and `ps -o args=` (words) gave them in a UTF-8
     // locale: the bytes as they are, so a described program's script path matches its own spelling.
     out.push(platform === 'darwin'
-      ? { pid: r.pid, comm: path.basename(r.comm), exe: r.comm, argv: rawWords(r) }
-      : win32Process(r.pid, r.comm, r.path, r.cmdline));
+      ? { pid: r.pid, comm: path.basename(r.comm), exe: r.comm, argv: rawWords(r), ...(r.startSec !== null ? { startMs: r.startSec * 1000 } : {}) }
+      : win32Process(r.pid, r.comm, r.path, r.cmdline, r.startSec));
   }
   return out;
 }
@@ -217,7 +222,8 @@ export type LivenessRefusal =
   | 'no_previous_read'
   | 'no_program_name'
   | 'program_not_running'
-  | 'program_not_observed';
+  | 'program_not_observed'
+  | 'not_an_ai_tool_store';
 
 /**
  * When the daemon saw each program running, so a record is judged by whether a process of its
@@ -287,8 +293,13 @@ export class ProgramSightings {
     return { observed, seen, watched };
   }
 
-  /** One read of the process table at `at`: for each watched program, whether a process of it ran (null: the table could not be read). */
-  record(at: number, running: ReadonlyMap<string, boolean> | null): void {
+  /**
+   * One read of the process table at `at`: for each watched program, whether a process of it ran (null:
+   * the table could not be read). `starts`: the earliest OS start time among a program's running
+   * processes, where the OS gives one; a program first seen now is then running from that moment (never
+   * earlier than the daemon was looking), not from the read before.
+   */
+  record(at: number, running: ReadonlyMap<string, boolean> | null, starts?: ReadonlyMap<string, number>): void {
     if (running === null) return;
     const m = this.pollMs;
     const lastObserved = this.state.observed.at(-1);
@@ -316,11 +327,32 @@ export class ProgramSightings {
       const last = list.at(-1);
       if (last && last[2] === 1 && continuous) { last[1] = at; continue; }
       if (last && last[2] === 1) { last[1] += m; last[2] = 0; }
-      // First seen now: it started some moment since the previous read.
-      list.push([continuous ? prev! : at - m, at, 1]);
+      // First seen now: it started some moment since the previous read, or exactly when the OS says.
+      const since = continuous ? prev! : at - m;
+      const start = starts?.get(name);
+      list.push([start !== undefined && Number.isFinite(start) && start <= at ? Math.max(since, start - LIVE_CLOCK_SKEW_MS) : since, at, 1]);
     }
     this.prune(at);
   }
+
+  /**
+   * When the sighting that covers `t` (a process of one of these programs running) began; null: none
+   * covers it. A time after the latest read is covered by a sighting still open at that read.
+   */
+  coveringFrom(names: readonly string[], t: number): number | null {
+    const lastRead = this.lastRead();
+    let from: number | null = null;
+    for (const n of names) {
+      for (const [a, b, open] of this.state.seen[n] ?? []) {
+        const covers = (t >= a && t <= b) || (open === 1 && lastRead !== null && t > lastRead && t >= a);
+        if (covers && (from === null || a < from)) from = a;
+      }
+    }
+    return from;
+  }
+
+  /** The latest successful read of the process table (null: none yet). */
+  lastRead(): number | null { return this.state.observed.at(-1)?.[1] ?? null; }
 
   /** Was a process of any of these programs running when a record timed `t` was written? */
   verdict(names: readonly string[], t: number): SightingVerdict {

@@ -14,7 +14,8 @@
  * wallet, never submits a PE.
  */
 
-import { checkBakedTargets, extractScriptPaths, resolveRuntimeTarget, realProbe } from './observer/runtime-install';
+import { checkBakedTargets, extractScriptPaths, resolveRuntimeTarget, realProbe, HOSTED_BUNDLE, type RuntimeProbe } from './observer/runtime-install';
+import { installHostedBundle, type ReleaseFetchers } from './observer/hosted-runtime';
 import { ensureInstallerNodeAvailable, resolveStoreCapableNodeBin } from './observer/node-runtime-heal';
 import { enableOpenClawOtel } from './harness-otel-config';
 import { removeGrokHooks, type GrokHookRemoval } from './grok-home';
@@ -23,6 +24,8 @@ import * as path from 'path';
 import { homedir } from 'os';
 
 export interface RepairOutcome {
+  /** Set when repair stopped before changing anything: the hosted runtime could not be verified. */
+  refused?: string;
   runtimeKind: 'bundle' | 'package';
   runtimeRoot: string;
   serviceMethod: string;
@@ -44,6 +47,30 @@ export interface RepairDeps {
   execPath?: string;
   /** Retired Grok hook-file removal (injectable for tests). Default: the real removal. */
   removeGrokHooks?: () => GrokHookRemoval;
+  /**
+   * A repair run from the npm package (`npx @provian/agent-sdk@latest repair`): the release channel
+   * that supplies the signed hosted bundle. When the installed service points at a package script
+   * (npm, npx's cache) or a file that no longer exists, or no bundle is in place yet, the bundle at
+   * `target` (default `~/.provian/agent.js`) is installed or checked against the current signed
+   * release first, and the service and hook are pointed at it. Verification that fails or cannot be
+   * done changes nothing and is reported.
+   */
+  hostedBundle?: { fetchers: () => Promise<ReleaseFetchers>; target?: string; publicKeyHex?: string; versionFile?: string };
+  /** The installed artifacts to read (tests); default `installedArtifactPaths()`. */
+  artifacts?: string[];
+  /** Filesystem probe (tests). */
+  probe?: RuntimeProbe;
+  /** OpenClaw OTel enablement (injectable for tests). */
+  enableOtel?: typeof enableOpenClawOtel;
+}
+
+/**
+ * Whether the installed service and hook need the hosted bundle: one of their baked paths is a
+ * package script (an npm install, or npm's npx cache) or no longer exists, or nothing is baked at all.
+ */
+export function bakedNeedsHostedBundle(baked: readonly string[], probe: RuntimeProbe = realProbe): boolean {
+  if (baked.length === 0) return true;
+  return baked.some((p) => /[\\/]dist[\\/]scripts[\\/][^\\/]+\.js$/.test(p) || !probe.exists(p));
 }
 
 /** The artifacts whose baked paths decide whether this machine can capture. */
@@ -76,7 +103,35 @@ export function readBakedPaths(
  */
 export async function repairInstall(deps: RepairDeps): Promise<RepairOutcome> {
   const notes: string[] = [];
-  const target = resolveRuntimeTarget({ bundlePath: process.env.PROVIAN_BUNDLE_PATH });
+  const probe = deps.probe ?? realProbe;
+  const artifacts = deps.artifacts ?? installedArtifactPaths();
+  let bundlePath = process.env.PROVIAN_BUNDLE_PATH;
+  if (deps.hostedBundle) {
+    const hostedTarget = deps.hostedBundle.target ?? HOSTED_BUNDLE;
+    const before = readBakedPaths(artifacts);
+    if (!probe.exists(hostedTarget) || bakedNeedsHostedBundle(before, probe)) {
+      let fetchers: ReleaseFetchers | null = null;
+      try { fetchers = await deps.hostedBundle.fetchers(); } catch { fetchers = null; }
+      const got = fetchers === null
+        ? { status: 'failed' as const, reason: 'release channel unavailable' }
+        : await installHostedBundle(fetchers, {
+          target: hostedTarget, verifyExisting: true,
+          ...(deps.hostedBundle.publicKeyHex ? { publicKeyHex: deps.hostedBundle.publicKeyHex } : {}),
+          ...(deps.hostedBundle.versionFile ? { versionFile: deps.hostedBundle.versionFile } : {}),
+        });
+      if (got.status === 'failed') {
+        // Unknown = block: nothing is written, nothing re-pointed.
+        return {
+          refused: `the signed Provian runtime could not be installed or verified (${got.reason}); nothing was changed`,
+          runtimeKind: 'package', runtimeRoot: hostedTarget, serviceMethod: 'unchanged', hookPath: null, hookAction: null,
+          stillBroken: checkBakedTargets(before, probe).broken, otelExporter: 'unavailable', grokHooks: 'absent', notes,
+        };
+      }
+      notes.push(got.status === 'installed' ? `installed the signed runtime (release ${got.version}) at ${hostedTarget}` : `verified the signed runtime at ${hostedTarget}`);
+    }
+    if (probe.exists(hostedTarget)) bundlePath = hostedTarget;
+  }
+  const target = resolveRuntimeTarget({ bundlePath, probe });
   // Repair prepares and bakes the pinned installer runtime, even on system Node26.
   if (!deps.execPath) await ensureInstallerNodeAvailable();
   const execPath = deps.execPath ?? resolveStoreCapableNodeBin();
@@ -92,7 +147,7 @@ export async function repairInstall(deps: RepairDeps): Promise<RepairOutcome> {
     const r = deps.installGlobalHook();
     hookPath = r.hookPath;
     hookAction = r.action;
-    if (r.merged.length) notes.push(`merged prior global hooks: ${r.merged.join(', ')}`);
+    if (r.merged.length) notes.push(`kept your own hooks found in ~/.provian/hooks: ${r.merged.join(', ')}`);
   } catch (err) {
     notes.push(`git hook not installed: ${(err as Error).message}`);
   }
@@ -102,7 +157,7 @@ export async function repairInstall(deps: RepairDeps): Promise<RepairOutcome> {
   // receiver was listening. captureContent stays explicitly false.
   let otelExporter: RepairOutcome['otelExporter'] = 'unavailable';
   try {
-    const otel = enableOpenClawOtel();
+    const otel = (deps.enableOtel ?? enableOpenClawOtel)();
     if (otel.changed) {
       otelExporter = 'enabled';
       notes.push(`OpenClaw OTel exporter enabled (backup: ${otel.backupPath}) — restart OpenClaw for it to take effect`);
@@ -123,8 +178,8 @@ export async function repairInstall(deps: RepairDeps): Promise<RepairOutcome> {
   if (grokHooks === 'error') notes.push('the retired Provian Grok hook file could not be removed');
 
   // Re-read what we just wrote and resolve every path it names.
-  const baked = readBakedPaths(installedArtifactPaths());
-  const health = checkBakedTargets(baked, realProbe);
+  const baked = readBakedPaths(artifacts);
+  const health = checkBakedTargets(baked, probe);
   if (baked.length === 0) notes.push('no baked script paths found after repair — nothing was installed');
 
   return {
@@ -141,6 +196,16 @@ export async function repairInstall(deps: RepairDeps): Promise<RepairOutcome> {
 }
 
 export function renderRepairOutcome(o: RepairOutcome): { lines: string[]; exitCode: number } {
+  if (o.refused) {
+    const lines = ['', `  Repair stopped: ${o.refused}.`];
+    for (const n of o.notes) lines.push(`  note: ${n}`);
+    if (o.stillBroken.length > 0) {
+      lines.push('  These baked paths still do not resolve:');
+      for (const p of o.stillBroken) lines.push(`    ${p}`);
+    }
+    lines.push('  Check this machine can reach the relay, then run repair again.');
+    return { lines, exitCode: 1 };
+  }
   const lines = [
     '',
     `  Runtime artifact: ${o.runtimeKind} — ${o.runtimeRoot}`,

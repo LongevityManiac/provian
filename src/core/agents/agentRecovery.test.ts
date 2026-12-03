@@ -228,6 +228,49 @@ describe('buildAgentRestoreCommand — restore instructions shape (key never in 
     });
 });
 
+describe('buildAgentRestoreCommand — Windows gets the PowerShell installer, not install.sh', () => {
+    const KEY = bytesToHex(AGENT_KEY);
+    it('the Windows command is the install.ps1 line with the wallet id in $env:, keyless', () => {
+        const { windowsCommand } = buildAgentRestoreCommand({
+            walletId: 'wallet_aw_abc', recoveredKeyHex: '0x' + KEY, relayUrl: 'https://api.provian.ai/',
+        });
+        expect(windowsCommand.split('\n')[0].startsWith('# ')).toBe(true);
+        expect(windowsCommand.split('\n')[1]).toBe(
+            "$env:PROVIAN_RESTORE_WALLET_ID='wallet_aw_abc'; irm https://provian.ai/install.ps1 | iex",
+        );
+    });
+
+    it('a non-default relay rides $env:PROVIAN_RELAY_URL on Windows too', () => {
+        const { windowsCommand } = buildAgentRestoreCommand({
+            walletId: 'wallet_aw_abc', recoveredKeyHex: KEY, relayUrl: 'https://api.example/',
+        });
+        expect(windowsCommand).toContain("$env:PROVIAN_RELAY_URL='https://api.example'");
+    });
+
+    it('RED CONTROL: the Windows command carries no POSIX shell form and never the key', () => {
+        const { windowsCommand } = buildAgentRestoreCommand({
+            walletId: 'wallet_aw_abc', recoveredKeyHex: KEY, relayUrl: 'https://api.provian.ai',
+        });
+        // The defect this guards: a Windows user handed `curl … install.sh | NAME=value sh`.
+        expect(windowsCommand).not.toContain('install.sh');
+        expect(windowsCommand).not.toMatch(/\bsh$/m);
+        expect(windowsCommand).not.toMatch(/(^|[\s|])PROVIAN_RESTORE_WALLET_ID=/);
+        expect(windowsCommand).not.toContain(KEY);
+        // The guard does see the POSIX form when it is there.
+        const { command } = buildAgentRestoreCommand({
+            walletId: 'wallet_aw_abc', recoveredKeyHex: KEY, relayUrl: 'https://api.provian.ai',
+        });
+        expect(command).toContain('install.sh');
+        expect(command).toMatch(/(^|[\s|])PROVIAN_RESTORE_WALLET_ID=/);
+    });
+
+    it('a wallet id that could carry PowerShell syntax is refused, never rendered', () => {
+        expect(() => buildAgentRestoreCommand({
+            walletId: "w';calc;'", recoveredKeyHex: KEY, relayUrl: 'https://api.provian.ai',
+        })).toThrow();
+    });
+});
+
 describe('item 11 — an escrow sealed to the human\'s ONE recovery key (fleet agents)', () => {
     it('recovers with no stored anchor at all: the secret is re-derived from the seed', async () => {
         h.cloud.clear();

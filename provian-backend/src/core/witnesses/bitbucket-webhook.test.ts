@@ -1,3 +1,4 @@
+import { createProvenAuthorMapping } from './__test-helpers__/prove-identity';
 import { createVerifiedAuthorMapping, normalizeAuthorKey } from '../agent-attribution/author-mappings';
 /**
  * bitbucket-webhook handler tests. Mirrors gitlab-webhook.test.ts / the GitHub
@@ -25,13 +26,19 @@ import * as forgeConfirmation from './forge-commit-confirmation';
 // cover the receiver's other invariants, so the provider confirms by default;
 // forge-commit-confirmation.test.ts drives every provider answer, with its RED
 // controls, through the real confirmation code.
+// Bitbucket's commit graph is never asked here (no network): the receiver falls back to
+// the commits the delivery lists, held for the confirmation step to check.
 let confirmSpy: jest.SpiedFunction<typeof forgeConfirmation.confirmForgeCommits>;
+let introducedSpy: jest.SpiedFunction<typeof forgeConfirmation.fetchBitbucketIntroducedCommits>;
 beforeEach(() => {
   confirmSpy = jest.spyOn(forgeConfirmation, 'confirmForgeCommits')
     .mockResolvedValue({ status: 'confirmed', optionalConfirmed: [] });
+  introducedSpy = jest.spyOn(forgeConfirmation, 'fetchBitbucketIntroducedCommits')
+    .mockResolvedValue({ status: 'unavailable', reason: 'push_range_lookup_failed' });
 });
 afterEach(() => {
   confirmSpy.mockRestore();
+  introducedSpy.mockRestore();
 });
 
 /** A registration that proved control of the project by deploy key (what the registration route records). */
@@ -50,7 +57,7 @@ function makeFakeDeps(): {
 
 function mapFixtureAuthor(db: Parameters<typeof createVerifiedAuthorMapping>[0],
   scope = 'workspace/repo', wallet = 'user_1') {
-  return createVerifiedAuthorMapping(db, {
+  return createProvenAuthorMapping(db, {
     provider: 'bitbucket', forgeAccountId: scope, sourceOwnerWalletId: wallet,
     agentWalletId: wallet, agentId: wallet, agentAddress: '0x1',
     authorKey: normalizeAuthorKey({ type: 'email', value: 'author@example.com' })!,
@@ -599,12 +606,12 @@ it('credits a hosted commit only to the authenticated human actor', async () => 
   const { doc: install } = await createServiceInstall(deps.db, {
     user_id: 'owner-wallet', provider: 'bitbucket', installation_id: REPO_UUID, control_proof: PROVEN,
   });
-  await createVerifiedAuthorMapping(deps.db, {
+  await createProvenAuthorMapping(deps.db, {
     provider: 'bitbucket', forgeAccountId: 'workspace/repo', sourceOwnerWalletId: 'owner-wallet',
     agentWalletId: 'pusher-wallet', agentId: 'pusher-id', agentAddress: '0x1',
     authorKey: normalizeAuthorKey({ type: 'account_id', value: '777' })!,
   });
-  await createVerifiedAuthorMapping(deps.db, {
+  await createProvenAuthorMapping(deps.db, {
     provider: 'bitbucket', forgeAccountId: 'workspace/repo', sourceOwnerWalletId: 'owner-wallet',
     agentWalletId: 'owner-wallet', agentId: 'owner-id', agentAddress: '0x2',
     authorKey: normalizeAuthorKey({ type: 'email', value: 'owner@example.com' })!,
@@ -614,7 +621,7 @@ it('credits a hosted commit only to the authenticated human actor', async () => 
       actor: { type, account_id: '777', nickname: 'pusher' },
       push: { changes: [{ new: { type: 'branch', name: 'main', target: {
         hash: PUSH_SHA, author: { raw: `Author <${email}>` },
-      } }, commits: [{ hash: 'f'.repeat(40), author: { raw: 'Owner <owner@example.com>' } }] }] },
+      } }, commits: [{ hash: PUSH_SHA }, { hash: 'f'.repeat(40), author: { raw: 'Stranger <stranger@example.com>' } }] }] },
     }));
     return handleBitbucketWebhook(deps, { rawBody, signatureHeader: sign(rawBody, install.webhook_secret!),
       eventKey: 'repo:push', deliveryId: id, config: CONFIG_ENABLED });
@@ -635,7 +642,7 @@ it('a held vendor-authored Bitbucket push keeps the delivered pusher for the hou
   const { doc: install } = await createServiceInstall(deps.db, {
     user_id: 'owner-wallet', provider: 'bitbucket', installation_id: REPO_UUID, control_proof: PROVEN,
   });
-  await createVerifiedAuthorMapping(deps.db, {
+  await createProvenAuthorMapping(deps.db, {
     provider: 'bitbucket', forgeAccountId: 'workspace/repo', sourceOwnerWalletId: 'owner-wallet',
     agentWalletId: 'pusher-wallet', agentId: 'pusher-id', agentAddress: '0x1',
     authorKey: normalizeAuthorKey({ type: 'account_id', value: '777' })!,
@@ -644,7 +651,7 @@ it('a held vendor-authored Bitbucket push keeps the delivered pusher for the hou
     actor: { type: 'user', account_id: '777', nickname: 'pusher' },
     push: { changes: [{ new: { type: 'branch', name: 'main', target: {
       hash: PUSH_SHA, author: { raw: 'Claude <noreply@anthropic.com>' },
-    } } }] },
+    } }, commits: [{ hash: PUSH_SHA }] }] },
   }));
   const res = await handleBitbucketWebhook(deps, { rawBody, signatureHeader: sign(rawBody, install.webhook_secret!),
     eventKey: 'repo:push', deliveryId: 'held-1', config: CONFIG_ENABLED });

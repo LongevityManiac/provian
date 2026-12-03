@@ -78,7 +78,10 @@ function topic(address: string): string {
   return '0x' + address.toLowerCase().replace(/^0x/, '').padStart(64, '0');
 }
 
-/** A receipt whose logs include a PVT burn (Transfer from → 0x0). */
+/**
+ * A receipt whose logs include a PVT burn (Transfer from → 0x0). By default the transaction is the
+ * burner's own direct call to the token (`txFrom` = the log's `from`, `txTo` = the log's token).
+ */
 function burnReceipt(
   opts: {
     from?: string;
@@ -86,6 +89,8 @@ function burnReceipt(
     amountWei?: bigint;
     logAddress?: string;
     blockNumber?: number;
+    txFrom?: string;
+    txTo?: string | null;
   } = {},
 ) {
   const from = opts.from ?? AGENT;
@@ -93,6 +98,8 @@ function burnReceipt(
   const amountWei = opts.amountWei ?? ethers.parseUnits('10', 18);
   const logAddress = opts.logAddress ?? PVT;
   return {
+    from: opts.txFrom ?? from,
+    to: opts.txTo === undefined ? logAddress : opts.txTo,
     status: 1,
     blockNumber: opts.blockNumber ?? 100,
     blockHash: `0x${'b'.repeat(64)}`,
@@ -198,7 +205,8 @@ describe('verifyEvmPvtBurn (work package burn substrate)', () => {
   });
 
   it('rejects a burn attributed to the wrong sender', async () => {
-    mockGetTransactionReceipt.mockResolvedValue(burnReceipt({ from: AGENT }));
+    // The caller's own transaction to the token, but the burn log destroys someone else's PVT.
+    mockGetTransactionReceipt.mockResolvedValue(burnReceipt({ from: AGENT, txFrom: '0x3333333333333333333333333333333333333333' }));
     const r = await verifyEvmPvtBurn({
       chainId: BASE,
       txHash: VALID_HASH,
@@ -207,6 +215,54 @@ describe('verifyEvmPvtBurn (work package burn substrate)', () => {
     });
     expect(r.ok).toBe(false);
     expect(r.reason).toBe('no_matching_pvt_burn_log');
+  });
+
+  // ---- CONTROL: a burn counts only as the burner's own direct burn -----
+  describe('a burn is the burner\'s own direct call to the token, so it is counted once', () => {
+    const POOL = '0x92e9c83d0000000000000000000000000000beef';
+    const LANE = '0x4444444444444444444444444444444444444444';
+    const params = { chainId: BASE, txHash: VALID_HASH, expectedFrom: AGENT, expectedAmountWei: ethers.parseUnits('10', 18) };
+
+    it('RED: a Recourse Pool burnFrom of the member (sent by the lane, to the pool) is not the member\'s burn', async () => {
+      // Exactly the log a monthly participation burn or a reversal burn emits: Transfer(member → 0x0) on PVT.
+      mockGetTransactionReceipt.mockResolvedValue(burnReceipt({ txFrom: LANE, txTo: POOL }));
+      const r = await verifyEvmPvtBurn(params);
+      expect(r.ok).toBe(false);
+      expect(r.reason).toBe('burn_not_sent_by_burner');
+    });
+
+    it('RED: the burner\'s own transaction to another contract that burns its PVT is not a direct burn', async () => {
+      mockGetTransactionReceipt.mockResolvedValue(burnReceipt({ txTo: POOL }));
+      const r = await verifyEvmPvtBurn(params);
+      expect(r.ok).toBe(false);
+      expect(r.reason).toBe('burn_not_a_direct_token_call');
+    });
+
+    it('RED: a contract-creation transaction (no target) is not a direct burn', async () => {
+      mockGetTransactionReceipt.mockResolvedValue(burnReceipt({ txTo: null }));
+      const r = await verifyEvmPvtBurn(params);
+      expect(r.ok).toBe(false);
+      expect(r.reason).toBe('burn_not_a_direct_token_call');
+    });
+
+    it('RED: a call to the predecessor token cannot vouch for a burn log on the live token', async () => {
+      mockGetTransactionReceipt.mockResolvedValue(burnReceipt({ txTo: PREDECESSOR }));
+      const r = await verifyEvmPvtBurn(params);
+      expect(r.ok).toBe(false);
+      expect(r.reason).toBe('burn_not_a_direct_token_call');
+    });
+
+    it('RED: the same Recourse burn is refused at inclusion too', async () => {
+      mockInclusion.mockResolvedValue({ receipt: burnReceipt({ txFrom: LANE, txTo: POOL }), blockNumber: 100, blockHash: `0x${'b'.repeat(64)}` });
+      const r = await verifyEvmPvtBurn({ ...params, acceptance: 'inclusion' });
+      expect(r.ok).toBe(false);
+      expect(r.reason).toBe('burn_not_sent_by_burner');
+    });
+
+    it('control: the burner\'s own burn(amount) on the token verifies (sender case does not matter)', async () => {
+      mockGetTransactionReceipt.mockResolvedValue(burnReceipt({ txFrom: AGENT.toUpperCase().replace('0X', '0x'), txTo: PVT.toUpperCase().replace('0X', '0x') }));
+      expect((await verifyEvmPvtBurn(params)).ok).toBe(true);
+    });
   });
 
   // ---- CONTROL 3: fail-closed when PVT-principal is off --------------

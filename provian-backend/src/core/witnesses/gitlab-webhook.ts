@@ -64,13 +64,14 @@ import {
 } from './service-installs';
 import { normalizeProjectPath } from './forge-deploy-key';
 import type { GitLabAppConfig } from './gitlab-app-config';
-import { findPEsByCommitSha, findCommitOriginsBySha } from './pe-lookup';
+import { commitWitnessedForAnotherActor, findPEsByCommitSha, findCommitOriginsBySha } from './pe-lookup';
 import {
   attributionMetadata,
   extractGitLabAuthorKeyCandidates,
   gitLabHostedPusher,
-  resolveAgentAuthorAttribution,
+  resolveForgeAttribution,
 } from '../agent-attribution/author-mappings';
+import { claimForgeCommit, deliveryHolderKey, forgeCommitHeldByOther } from './forge-commit-ledger';
 
 const PROVIDER = 'gitlab' as const;
 const DELIVERIES_COLLECTION = 'witness_webhook_deliveries';
@@ -165,63 +166,102 @@ function getProject(payload: Record<string, unknown>): { id: string; fullName: s
   return { id, fullName };
 }
 
-function synthesizePush(payload: Record<string, unknown>): SynthesizedEvent | null {
+/** GitLab lists at most this many commits in one push delivery (`total_commits_count` counts all). */
+export const GITLAB_PUSH_COMMIT_LIST_MAX = 20;
+
+/** Every commit a GitLab push delivery names, each its own witness. */
+export interface GitLabPushCommits {
+  readonly events: readonly SynthesizedEvent[];
+  /** The push carried more commits than the delivery lists. */
+  readonly truncated: boolean;
+  readonly before: string | null;
+  readonly after: string;
+  readonly branch: string;
+  readonly projectPath: string;
+  readonly projectId: string;
+  readonly totalCommits: number;
+}
+
+function gitLabCommitEvent(
+  project: { id: string; fullName: string },
+  branch: string,
+  after: string,
+  totalCommits: number,
+  commit: Record<string, unknown>,
+  parentSha: string | null,
+): SynthesizedEvent | null {
+  const id = typeof commit.id === 'string' ? commit.id.toLowerCase() : null;
+  if (!id || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(id)) return null;
+  const added = Array.isArray(commit.added) ? commit.added.length : 0;
+  const removed = Array.isArray(commit.removed) ? commit.removed.length : 0;
+  const modified = Array.isArray(commit.modified) ? commit.modified.length : 0;
+  const files = added + removed + modified;
+  const description = `push ${id.slice(0, 8)} to ${project.fullName}/${branch}: one of ${totalCommits} commit(s), ${files} files`;
+  // Prompt 2 — repo + parent commit as resolvable origins, forge_webhook witness.
+  const glWitness = forgeWebhookWitness(`gitlab:${project.id}`);
+  const input_origins = [resolvableOrigin(`repo:${project.fullName}`, glWitness)];
+  if (parentSha) input_origins.push(resolvableOrigin(`commit:${parentSha}`, glWitness));
+  return {
+    actionType: 'service:gitlab_push',
+    description,
+    commitSha: id,
+    input_origins,
+    ...(parentSha ? { parentSha } : {}),
+    metadata: {
+      commit_sha: id,
+      repo: project.fullName,
+      project_id: project.id,
+      branch,
+      push_head_sha: after.toLowerCase(),
+      commits_in_push: totalCommits,
+      files_added: added,
+      files_removed: removed,
+      files_modified: modified,
+      files_changed: files,
+      synthesized_description: description,
+    },
+  };
+}
+
+/**
+ * Every commit a GitLab push delivery lists, each as its own witness. Null when
+ * the delivery lacks the push structure or deletes a branch. The delivery is the
+ * registrant's own claim (the secret is theirs), so each commit is confirmed on
+ * its own with GitLab before it mints.
+ */
+export function synthesizeGitLabPushCommits(payload: Record<string, unknown>): GitLabPushCommits | null {
   const after = typeof payload.after === 'string' ? payload.after : null;
   const ref = typeof payload.ref === 'string' ? payload.ref : null;
   const project = getProject(payload);
   const commits = Array.isArray(payload.commits) ? payload.commits : null;
-
   if (!after || !ref || !project || !commits) return null;
-  // A branch delete pushes the zero-sha as `after`; GitLab also sends
-  // total_commits_count 0. Drop it - nothing was authored.
+  // A branch delete pushes the zero-sha as `after`. Nothing was authored.
   if (/^0+$/.test(after)) return null;
-
-  let addedFiles = 0;
-  let removedFiles = 0;
-  let modifiedFiles = 0;
-  for (const c of commits) {
-    const cm = c as Record<string, unknown>;
-    if (Array.isArray(cm.added)) addedFiles += cm.added.length;
-    if (Array.isArray(cm.removed)) removedFiles += cm.removed.length;
-    if (Array.isArray(cm.modified)) modifiedFiles += cm.modified.length;
-  }
-  const totalFilesChanged = addedFiles + removedFiles + modifiedFiles;
-  if (totalFilesChanged === 0 && commits.length === 0) return null;
-
   const branch = ref.replace(/^refs\/heads\//, '');
-  const shortSha = after.slice(0, 8);
-  const description =
-    `push ${shortSha} to ${project.fullName}/${branch}: ${commits.length} commit(s) across ${totalFilesChanged} files`;
-
-  // Prompt 2 — repo + parent (`before`) commit as resolvable origins, forge_webhook witness.
-  const before = typeof payload.before === 'string' ? payload.before : null;
-  const glWitness = forgeWebhookWitness(`gitlab:${project.id}`);
-  const input_origins = [resolvableOrigin(`repo:${project.fullName}`, glWitness)];
-  if (before && /^[0-9a-f]{7,64}$/i.test(before) && !/^0+$/.test(before)) {
-    input_origins.push(resolvableOrigin(`commit:${before.toLowerCase()}`, glWitness));
+  const before = typeof payload.before === 'string' && /^[0-9a-f]{40,64}$/i.test(payload.before) && !/^0+$/.test(payload.before)
+    ? payload.before.toLowerCase() : null;
+  const counted = typeof payload.total_commits_count === 'number' && Number.isSafeInteger(payload.total_commits_count)
+    ? payload.total_commits_count : commits.length;
+  const totalCommits = Math.max(counted, commits.length);
+  const events: SynthesizedEvent[] = [];
+  for (const raw of commits) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    // The push's `before` is the parent of its only commit; with several it names none of them alone.
+    const event = gitLabCommitEvent(project, branch, after, totalCommits, raw as Record<string, unknown>,
+      commits.length === 1 ? before : null);
+    if (event && !events.some((e) => e.commitSha === event.commitSha)) events.push(event);
   }
-
   return {
-    actionType: 'service:gitlab_push',
-    description,
-    commitSha: after,
-    input_origins,
-    ...(before && /^[0-9a-f]{7,64}$/i.test(before) && !/^0+$/.test(before)
-      ? { parentSha: before.toLowerCase() }
-      : {}),
-    metadata: {
-      commit_sha: after,
-      repo: project.fullName,
-      project_id: project.id,
-      branch,
-      commits_in_push: commits.length,
-      files_added: addedFiles,
-      files_removed: removedFiles,
-      files_modified: modifiedFiles,
-      files_changed: totalFilesChanged,
-      synthesized_description: description,
-    },
+    events, truncated: totalCommits > events.length, before, after: after.toLowerCase(), branch,
+    projectPath: project.fullName, projectId: project.id, totalCommits,
   };
+}
+
+/** The pushed head commit's witness (the commit the push ended at), or null. */
+function synthesizePush(payload: Record<string, unknown>): SynthesizedEvent | null {
+  const push = synthesizeGitLabPushCommits(payload);
+  if (!push) return null;
+  return push.events.find((event) => event.commitSha === push.after) ?? null;
 }
 
 function synthesizeMergeRequestMerged(payload: Record<string, unknown>): SynthesizedEvent | null {
@@ -420,7 +460,10 @@ export async function handleGitLabWebhook(
 
   // Confirm the account type before marking a hosted push so transient forge
   // lookup failures remain retryable. The signed push supplies the identity.
-  const hostedPusher = input.eventType === 'Push Hook' ? gitLabHostedPusher(payload) : null;
+  const pushCommits = input.eventType === 'Push Hook' ? synthesizeGitLabPushCommits(payload) : null;
+  const hostedCommit = pushCommits?.events.find((event) =>
+    gitLabHostedPusher(perCommitPayload(payload, event.commitSha)) !== null);
+  const hostedPusher = hostedCommit ? gitLabHostedPusher(perCommitPayload(payload, hostedCommit.commitSha)) : null;
   let humanPusher = false;
   if (hostedPusher) {
     try {
@@ -440,9 +483,9 @@ export async function handleGitLabWebhook(
     return { status: 200, body: { idempotent: true } };
   }
 
-  // (7) Synthesize or drop.
-  const synthesized = synthesizeFromGitLabPayload(input.eventType, payload);
-  if (!synthesized) {
+  // (7) Synthesize or drop. A push is one witness PER COMMIT it carries.
+  const single = input.eventType === 'Push Hook' ? null : synthesizeFromGitLabPayload(input.eventType, payload);
+  if (pushCommits === null && single === null) {
     console.warn('[GitLabWebhook] dropped_unsynthesizable', {
       event_type: input.eventType,
       delivery_id: input.deliveryId,
@@ -451,86 +494,202 @@ export async function handleGitLabWebhook(
     return { status: 200, body: { dropped: true, reason: 'unsynthesizable_or_unsupported_event' } };
   }
 
-  // (8) Attribution. The PE is submitted through the standard server-side path;
-  // attestation tier is software (no device key on this path). service:* is
-  // external_proof_priced: a confirmed software-tier witness prices at the
-  // family's 0.8x software discount — 3.0x weight x 0.8x = 2.4x — priced down by
-  // novelty decay, with chain-verified corroboration lifting to the flat 1.0x.
-  // Cross-witness mint-once dedup still runs inside recordPEAccrual off
-  // metadata.commit_sha (see commit-mint-claim.ts): if the local observer
-  // already recorded this commit, this PE records as 'corroborated_duplicate'.
-  const attribution = await resolveAgentAuthorAttribution(deps.db, {
+  const context: GitLabDeliveryContext = {
+    deps, input, install, projectId: project.id, deliveredPath: deliveredPath as string,
+    eventType: input.eventType, deliveryId: input.deliveryId,
+  };
+
+  if (pushCommits !== null) {
+    const events: SynthesizedEvent[] = [...pushCommits.events];
+    const commitBodies = new Map<string, Record<string, unknown>>();
+    for (const raw of Array.isArray(payload.commits) ? payload.commits : []) {
+      const body = raw as Record<string, unknown>;
+      if (body && typeof body.id === 'string') commitBodies.set(body.id.toLowerCase(), body);
+    }
+    if (pushCommits.truncated) {
+      // GitLab lists at most 20 commits. The rest of the push is read from GitLab
+      // itself; each commit is still confirmed on its own before it records.
+      const listed = await forgeConfirmation.fetchProviderPushCommits(
+        { provider: PROVIDER, installationId: project.id, projectPath: deliveredPath as string },
+        pushCommits.before, pushCommits.after, forgeConfirmation.installReadToken(install),
+      );
+      if (listed.status === 'listed') {
+        for (const commit of listed.commits) {
+          if (events.some((event) => event.commitSha === commit.sha)) continue;
+          // GitLab's compare entry carries the author's email, as a delivery's commit does.
+          const body: Record<string, unknown> = { id: commit.sha, author: { email: commit.body.author_email } };
+          const event = gitLabCommitEvent({ id: project.id, fullName: pushCommits.projectPath }, pushCommits.branch,
+            pushCommits.after, pushCommits.totalCommits, body, null);
+          if (event) { events.push(event); commitBodies.set(commit.sha, body); }
+        }
+      }
+      if (listed.status !== 'listed' || !listed.complete) {
+        console.warn('[GitLabWebhook] push_commit_list_truncated', {
+          delivery_id: input.deliveryId, project_id: project.id, listed: events.length,
+          reason: listed.status === 'listed' ? 'range_incomplete' : listed.reason,
+        });
+      }
+    }
+    const recorded: Array<{ commit_sha: string; pe_id: string; provider_confirmation: string }> = [];
+    let alreadyWitnessed = 0;
+    let replayed = 0;
+    for (const event of events) {
+      const commitPayload = {
+        after: event.commitSha, commits: [commitBodies.get(event.commitSha) ?? {}],
+        user_id: payload.user_id, user_username: payload.user_username, user_email: payload.user_email,
+      };
+      const outcome = await recordGitLabWitness(context, event,
+        extractGitLabAuthorKeyCandidates(commitPayload, humanPusher), null);
+      if (outcome.kind === 'recorded') recorded.push({ commit_sha: event.commitSha, pe_id: outcome.peId, provider_confirmation: outcome.confirmation });
+      if (outcome.kind === 'already_witnessed') alreadyWitnessed += 1;
+      if (outcome.kind === 'replayed') replayed += 1;
+    }
+    if (recorded.length === 0) {
+      // Every commit this delivery names was recorded by an earlier delivery of the
+      // same event: a replay under a fresh delivery id, acknowledged, recording nothing.
+      if (events.length > 0 && replayed === events.length) {
+        return { status: 200, body: { idempotent: true, reason: 'commit_event_already_recorded' } };
+      }
+      return {
+        status: 200,
+        body: { dropped: true, reason: events.length === 0 ? 'no_commit_introduced_by_push'
+          : alreadyWitnessed > 0 ? 'commit_already_witnessed' : 'unmapped_author' },
+      };
+    }
+    const last = recorded[recorded.length - 1];
+    return { status: 200, body: { pe_id: last.pe_id, provider_confirmation: last.provider_confirmation, commits: recorded } };
+  }
+
+  const synthesized = single as SynthesizedEvent;
+  const mergeNumber = forgeConfirmation.isForgeMergeActionType(synthesized.actionType)
+    && typeof synthesized.metadata.mr_iid === 'number' ? synthesized.metadata.mr_iid as number : null;
+  const outcome = await recordGitLabWitness(context, synthesized,
+    extractGitLabAuthorKeyCandidates({ object_attributes: payload.object_attributes }, humanPusher), mergeNumber);
+  if (outcome.kind === 'recorded') {
+    return { status: 200, body: { pe_id: outcome.peId, pe_hash: outcome.peHash, provider_confirmation: outcome.confirmation } };
+  }
+  if (outcome.kind === 'replayed') return { status: 200, body: { idempotent: true, reason: 'commit_event_already_recorded' } };
+  if (outcome.kind === 'already_witnessed') return { status: 200, body: { dropped: true, reason: 'commit_already_witnessed' } };
+  return { status: 200, body: { dropped: true, reason: 'unmapped_author' } };
+}
+
+/** The delivery fields one commit's attribution reads, as if the push carried only that commit. */
+function perCommitPayload(payload: Record<string, unknown>, commitSha: string): Record<string, unknown> {
+  const commits = Array.isArray(payload.commits) ? payload.commits : [];
+  const commit = commits.find((c) => {
+    const id = (c as Record<string, unknown> | null)?.id;
+    return typeof id === 'string' && id.toLowerCase() === commitSha;
+  });
+  return {
+    after: commitSha, commits: commit ? [{ ...(commit as Record<string, unknown>), id: commitSha }] : [],
+    user_id: payload.user_id, user_username: payload.user_username, user_email: payload.user_email,
+  };
+}
+
+interface GitLabDeliveryContext {
+  readonly deps: AgentBankDeps;
+  readonly input: GitLabWebhookInput;
+  readonly install: ServiceInstallDocument;
+  readonly projectId: string;
+  readonly deliveredPath: string;
+  readonly eventType: string;
+  readonly deliveryId: string;
+}
+
+type GitLabWitnessOutcome =
+  | { readonly kind: 'recorded'; readonly peId: string; readonly peHash: string | undefined; readonly confirmation: 'confirmed' | 'pending' }
+  | { readonly kind: 'already_witnessed' }
+  | { readonly kind: 'replayed' }
+  | { readonly kind: 'unmapped' };
+
+/**
+ * Attribute, confirm and record ONE commit (a pushed commit or a merge). The
+ * commit records only when GitLab confirms it exists in this project, that the
+ * author (or, for a shared vendor author, the person GitLab records as having
+ * first pushed it) is the attributed actor, and, for a push, that no push
+ * GitLab recorded before this install's registration carried it; and only when
+ * no other forge witness holds the commit already.
+ */
+async function recordGitLabWitness(
+  context: GitLabDeliveryContext,
+  synthesized: SynthesizedEvent,
+  candidates: ReturnType<typeof extractGitLabAuthorKeyCandidates>,
+  mergeNumber: number | null,
+): Promise<GitLabWitnessOutcome> {
+  const { deps, install, projectId, deliveredPath } = context;
+  const scope = installForgeAccountScope(install) as string;
+  // (8) Attribution: a proven mapping under this project's scope, or the install
+  // owner's own proven GitLab identity. The scope of a self-serve install is its
+  // proven path: one active registration holds it.
+  const attribution = await resolveForgeAttribution(deps.db, {
     provider: PROVIDER,
-    // The forge-account scope of a self-serve install is its proven path
-    // (installForgeAccountScope): one active registration holds it, so no
-    // other wallet's mappings can attribute this delivery.
-    forgeAccountId: installForgeAccountScope(install) as string,
+    forgeAccountId: scope,
     sourceOwnerWalletId: install.user_id,
-    candidates: extractGitLabAuthorKeyCandidates(input.eventType === 'Push Hook'
-      ? { after: payload.after, commits: payload.commits, user_id: payload.user_id,
-        user_username: payload.user_username, user_email: payload.user_email }
-      : { object_attributes: payload.object_attributes }, humanPusher),
+    candidates,
   });
   const targetWalletId = attribution?.agentWalletId ?? install.user_id;
   const targetAgentId = attribution?.agentId ?? targetWalletId;
+  const holderKey = deliveryHolderKey(PROVIDER, context.deliveryId, synthesized.commitSha);
 
-  // (8b) Replay guard: a delivery that records a PE records it once per event
-  // and commit of this project, whatever delivery id it arrives under (the id
-  // is not covered by the secret, and the attribution fields are the sender's).
   if (attribution) {
+    // (8b) Replay guard: once per event and commit of this project, whatever
+    // delivery id it arrives under (the id is not covered by the secret).
     const commitEventSeen = await checkAndMarkCommitEvent(deps, {
       provider: PROVIDER,
-      installationId: project.id,
-      eventType: input.eventType,
+      installationId: projectId,
+      eventType: context.eventType,
       commitSha: synthesized.commitSha,
     });
-    if (commitEventSeen) {
-      return { status: 200, body: { idempotent: true, reason: 'commit_event_already_recorded' } };
-    }
+    if (commitEventSeen) return { kind: 'replayed' };
   }
+  // One forge witness per commit: a commit another witness holds earns nothing here.
+  // ...and a commit another actor's witness (a device, or any forge) already
+  // recorded is that actor's: it never mints a second time for someone else.
+  const heldElsewhere = attribution !== null
+    && (await forgeCommitHeldByOther(deps.db, synthesized.commitSha, holderKey)
+      || await commitWitnessedForAnotherActor(deps.db, synthesized.commitSha, targetAgentId));
 
-  // The prior PEs this delivery could corroborate. F25 (S2 2026-09-10): scoped
-  // to the owner this delivery attributes the commit to, compared in the
-  // AGENT-ID namespace: match.userId is the target PE's stored user_id
-  // (= agent_id), so the attributed owner is targetAgentId (= attribution.agentId
-  // when mapped, else install.user_id), NOT targetWalletId — comparing the wallet
-  // doc id would over-suppress every mapped agent's own corroboration (Sec.
-  // Invariant #8). Forge + device witness must name the same owner, else any
-  // installer could lift a foreign PE by re-pushing its commit SHA.
+  // The prior PEs this delivery could corroborate, scoped to the owner this
+  // delivery attributes the commit to, compared in the AGENT-ID namespace.
   const corroborationTargets = (await findPEsByCommitSha(deps.db, synthesized.commitSha, PROVIDER))
     .filter((match) => !!match.hash && match.userId === targetAgentId);
 
-  // The delivery names who wrote the commit, but only the provider's own record
-  // decides it: confirmation also checks that the provider attributes the
-  // commit (or the merge) to this same actor.
+  const willRecord = attribution !== null && !heldElsewhere;
   const receivedAtMs = Date.now();
-  const mergeNumber = forgeConfirmation.isForgeMergeActionType(synthesized.actionType)
-    && typeof synthesized.metadata.mr_iid === 'number' ? synthesized.metadata.mr_iid as number : null;
-  // (8c) Provider confirmation: does GitLab have this commit in this project?
-  // The project id and proven path are the registration's, checked above.
-  // Asked only when something depends on the answer (a PE to record, or a PE
-  // to corroborate).
-  const confirmation = attribution !== null || corroborationTargets.length > 0
+  // (8c) Provider confirmation, asked only when something depends on the answer.
+  const confirmation = willRecord || corroborationTargets.length > 0
     ? await forgeConfirmation.confirmForgeCommits(
-      { provider: PROVIDER, installationId: project.id, projectPath: deliveredPath as string },
+      { provider: PROVIDER, installationId: projectId, projectPath: deliveredPath },
       {
         required: [synthesized.commitSha],
         optional: synthesized.parentSha ? [synthesized.parentSha] : [],
         author: forgeConfirmation.attributedAuthorshipCheck(deps.db, {
           provider: PROVIDER,
-          forgeAccountId: installForgeAccountScope(install) as string,
+          forgeAccountId: scope,
           sourceOwnerWalletId: install.user_id,
           expectedActorId: targetAgentId,
           subject: mergeNumber !== null
             ? { kind: 'merge', number: mergeNumber }
             // A webhook asks about few earlier pushes; a longer search is the hourly resolver's.
-            : { kind: 'push', receivedAtMs: receivedAtMs, headChecks: forgeConfirmation.INTAKE_PUSH_HEAD_CHECKS },
+            : {
+              kind: 'push', receivedAtMs, headChecks: forgeConfirmation.INTAKE_PUSH_HEAD_CHECKS,
+              registeredAtMs: install.installed_at,
+            },
+          requireAttribution: willRecord,
         }),
       },
       forgeConfirmation.installReadToken(install),
     )
     : null;
   const confirmed = confirmation !== null && confirmation.status === 'confirmed';
+
+  let recordPE = willRecord;
+  if (recordPE && confirmed) {
+    const claim = await claimForgeCommit(deps.db, {
+      commitSha: synthesized.commitSha, holderKey, provider: PROVIDER, repo: deliveredPath, actorId: targetAgentId,
+    });
+    if (claim === 'held_by_other') recordPE = false;
+  }
   // The parent-commit origin stays only when GitLab confirmed that commit too.
   const confirmedOrigins = (synthesized.input_origins ?? []).filter((origin) =>
     !origin.origin_identifier.startsWith('commit:')
@@ -538,8 +697,7 @@ export async function handleGitLabWebhook(
       && confirmation.optionalConfirmed.includes(origin.origin_identifier.slice('commit:'.length))));
 
   // Prompt 2 — order-independence (device-first): union any prior same-commit
-  // device origins into this forge PE's canonical origins. Forge-first is unioned
-  // at corroboration time (commit-takeover.ts). Best-effort, never blocks.
+  // device origins into this forge PE's canonical origins. Best-effort, never blocks.
   let glUnionedOrigins = confirmedOrigins;
   try {
     const prior = await findCommitOriginsBySha(deps.db, synthesized.commitSha);
@@ -548,41 +706,34 @@ export async function handleGitLabWebhook(
     console.warn('[gitlab-webhook] prior-commit origin union failed (non-blocking):', err);
   }
 
-  const { peId, peHash } = attribution ? await generatePE(deps, {
+  const { peId, peHash } = recordPE ? await generatePE(deps, {
     walletId: targetWalletId,
     agentId: targetAgentId,
     actorAddress: attribution?.agentAddress ?? '',
     actionType: synthesized.actionType,
-    // Prompt 2: resolvable origins (repo, parent commit) the webhook witnessed,
-    // unioned with any prior same-commit device origins (device-first order).
     input_origins: glUnionedOrigins,
     // A per-install secret authenticates this delivery, but its holder could
     // name any repo or commit, so the secret alone witnesses nothing. GitLab's
-    // own confirmation that the commit exists in this project is what stamps
-    // the evidence verified. Without it the PE seals `pending_evidence` bound to
-    // this commit, and mints only when the resolver confirms it.
+    // own confirmation is what stamps the evidence verified. Without it the PE
+    // seals `pending_evidence` bound to this commit, and mints only when the
+    // resolver confirms it.
     durableViaOrdinaryIntake: true,
     // An unconfirmed commit is not a witness of anything yet: the PE takes no
-    // (actor, commit) mint-once slot, reserves none, blocks none, and neither
-    // corroborates nor demotes another PE. Confirmation later resolves the slot
-    // exactly as a confirmed delivery would have now.
+    // (actor, commit) mint-once slot, reserves none, blocks none.
     ...(confirmed ? {} : { observedCanonicalEventId: synthesized.commitSha, commitClaimDeferred: true }),
     metadata: {
       ...synthesized.metadata,
       verified: confirmed,
       provider_confirmation: confirmed ? 'confirmed' : 'pending',
-      delivery_id: input.deliveryId,
-      installation_id: project.id,
+      delivery_id: context.deliveryId,
+      installation_id: projectId,
       witness: 'gitlab_webhook',
       attribution: attributionMetadata(PROVIDER, install.user_id, attribution),
     },
-  }) : {};
+  }) : { peId: undefined, peHash: undefined };
 
   // An unconfirmed delivery that something depends on keeps a durable record of
-  // what to ask GitLab later: a held PE's record (the pending-evidence resolver
-  // confirms it, promotes the PE and sends the corroboration signal), or, when
-  // the delivery recorded no PE but other PEs carry the commit, a
-  // corroboration-only record the corroboration sweep confirms and signals.
+  // what to ask GitLab later.
   if (!confirmed && (peId || corroborationTargets.length > 0)) {
     const recordedAtMs = Date.now();
     try {
@@ -591,19 +742,19 @@ export async function handleGitLabWebhook(
         pe_id: peId ?? null,
         action_type: synthesized.actionType,
         provider: PROVIDER,
-        installation_id: project.id,
-        project_path: deliveredPath as string,
+        installation_id: projectId,
+        project_path: deliveredPath,
         commit_sha: synthesized.commitSha,
         install_user_id: install.user_id,
         economic_actor_id: targetAgentId,
         held_reason: confirmation?.status ?? 'not_asked',
         created_at_ms: recordedAtMs,
-        delivery_id: input.deliveryId,
+        delivery_id: context.deliveryId,
         corroboration_owner_id: targetAgentId,
         corroboration_state: 'pending',
         sweep_state: peId ? null : 'corroboration_only_pending',
         corroboration_check_due_at_ms: peId ? null : recordedAtMs,
-        ...(mergeNumber !== null ? { merge_number: mergeNumber } : {}),
+        ...(mergeNumber !== null ? { merge_number: mergeNumber } : { registered_at_ms: install.installed_at }),
       });
     } catch (err) {
       // Fail closed: without its record the held PE is never confirmed, so it never mints.
@@ -614,11 +765,7 @@ export async function handleGitLabWebhook(
     }
   }
 
-  // (9) Bidirectional cross-witness corroboration via CorroborationManager.
-  // corroboratingParty is the system actor 'gitlab_app' (distinct from the
-  // user's wallet id, so the self-corroboration guard does not reject it).
-  // Only a commit GitLab confirmed corroborates anything: an unconfirmed one is
-  // unverifiable evidence, which is refused rather than sent.
+  // (9) Cross-witness corroboration. Only a commit GitLab confirmed corroborates anything.
   if (confirmed) {
     for (const match of corroborationTargets) {
       if (match.envelopeId === peId) continue;
@@ -627,8 +774,8 @@ export async function handleGitLabWebhook(
         targetPeHash: match.hash as string,
         signalType: 'gitlab_webhook_attestation',
         corroboratingParty: 'gitlab_app',
-        evidence: `delivery=${input.deliveryId},commit=${synthesized.commitSha}`,
-        evidenceRef: input.deliveryId,
+        evidence: `delivery=${context.deliveryId},commit=${synthesized.commitSha}`,
+        evidenceRef: context.deliveryId,
         walletId: match.userId,
         agentId: match.agentId,
         actorAddress: '',
@@ -636,9 +783,7 @@ export async function handleGitLabWebhook(
     }
   }
 
-  if (!peId) return { status: 200, body: { dropped: true, reason: 'unmapped_author' } };
-  return {
-    status: 200,
-    body: { pe_id: peId, pe_hash: peHash, provider_confirmation: confirmed ? 'confirmed' : 'pending' },
-  };
+  if (peId) return { kind: 'recorded', peId, peHash, confirmation: confirmed ? 'confirmed' : 'pending' };
+  if (attribution !== null) return { kind: 'already_witnessed' };
+  return { kind: 'unmapped' };
 }

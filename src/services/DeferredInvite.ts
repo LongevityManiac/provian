@@ -135,6 +135,9 @@ export async function runDeferredInviteCheck(deps: DeferredInviteDeps): Promise<
 
     try {
         if (deps.walletExists()) return 'wallet_exists';
+        // The web app has no install to carry an invite across: provian.ai/invited opens it at
+        // app.provian.ai/link#invite=…&agent_wallet=…, and the deep-link handler captures it from
+        // the page's own URL. Reading the browser clipboard would only add a paste prompt.
         if (deps.platform !== 'android' && deps.platform !== 'ios') return 'unsupported_platform';
         const invite = await findInvite(deps);
         if (invite === null) return 'no_invite';

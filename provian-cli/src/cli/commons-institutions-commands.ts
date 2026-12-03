@@ -1347,9 +1347,10 @@ export async function cmdJobDeliver(flags: Record<string, string | boolean>): Pr
 }
 
 /**
- * `provian job-release --job <id> [--rpc-url …]` — pay the hired party: releaseEscrow with your
- * key, then the relay record. `--record-only` just re-records a release that already mined
- * (or the keeper's auto-release).
+ * `provian job-release --job <id> --delivery <completion_pe_id> [--rpc-url …]` — pay the hired
+ * party for the delivery you reviewed: the relay confirms that delivery (and refuses if it
+ * changed), then releaseEscrow with your key, then the relay record. `--record-only` just
+ * re-records a release that already mined (or the keeper's auto-release).
  */
 export async function cmdJobRelease(flags: Record<string, string | boolean>): Promise<CommandResult> {
   if (flags.help) { printJobsHelp(); return null as unknown as CommandResult; }
@@ -1357,11 +1358,13 @@ export async function cmdJobRelease(flags: Record<string, string | boolean>): Pr
   if (!cfg) return missingCredentialsError();
   try {
     const jobId = requireStringFlag(flags, 'job', JOB_USAGE);
+    // The delivery you reviewed (the job's completion_pe_id): the relay confirms only that one.
+    const deliveryPeId = requireStringFlag(flags, 'delivery', JOB_USAGE);
     const bank = new CommonsInstitutions(cfg);
-    if (flags['record-only'] === true) return (await bank.completeHumanJob(jobId)) as unknown as CommandResult;
+    if (flags['record-only'] === true) return (await bank.completeHumanJob(jobId, deliveryPeId)) as unknown as CommandResult;
     const signer = await hireSigner(flags);
     if (!isSigner(signer)) return signer;
-    const out = await bank.releaseCommonsJob(jobId, signer.wallet, { rpcUrl: signer.rpcUrl });
+    const out = await bank.releaseCommonsJob(jobId, signer.wallet, { rpcUrl: signer.rpcUrl, deliveryPeId });
     return { job_id: out.jobId, release_tx_hash: out.releaseTxHash, status: out.job.status, payment_released: out.job.payment_released ?? false };
   } catch (err) {
     return errorResult(err);
@@ -1579,7 +1582,7 @@ export function printJobsHelp(): void {
   provian job-accept --job <id> --applicant <commons id>   (poster; needs a live rail handshake to the applicant)
   provian job-fund --job <id> [--rpc-url url] [--expect-currency pvt|usdc] [--expect-amount-atomic n] [--tx-hash h] [--resume-escrow id]
   provian job-deliver --job <id> [--uri u] [--body b] [--receipt-pe id,id]   (hired party; carries the model receipt)
-  provian job-release --job <id> [--rpc-url url] [--record-only]
+  provian job-release --job <id> --delivery <completion_pe_id> [--rpc-url url] [--record-only]
   provian job-dispute --job <id> --reason "…" [--evidence "…"] [--rpc-url url]   (payer)
   provian job-dispute-status --job <id>
   provian job-dispute-settle --job <id> [--claim-refund --rpc-url url]

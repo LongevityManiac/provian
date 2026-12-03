@@ -17,7 +17,7 @@
   "consentScreen.linkConstitution": "네트워크 헌법 읽기",
   "commonsGovernance.constitutionTitle": "Provian 네트워크 헌법",
   "recovery.cloudRecoveryDesc": "클라우드 백업이 설정되어 있으면 같은 클라우드 계정과 백업 비밀번호로 새 기기에서 복원할 수 있습니다.",
-  "cloudBackupConfirm.doneSubtitleIos": "암호화된 지갑 백업을 iCloud Keychain에 저장했습니다. Keychain 동기화를 켜면 같은 Apple 계정과 백업 비밀번호로 다른 기기에서 복원할 수 있습니다.",
+  "cloudBackupConfirm.doneSubtitleIos": "암호화된 지갑 백업을 iCloud Keychain에 저장했습니다. Keychain 동기화를 켜면 같은 Apple 계정과 백업 비밀번호로 다른 기기에서 복원할 수 있습니다. 백업 비밀번호를 안전하게 보관하세요. 잊어버리면 Provian을 포함해 누구도 백업을 열 수 없습니다.",
   "visionScreen.closingText": "증명은 가치를 만들고, 가치는 더 많은 증명을 만듭니다.",
   "visionScreen.closingCta": "지갑을 만드세요. 이미 하고 있는 일을 연결하세요. 약속을 지키세요. 누군가의 신뢰를 받을 만한 사람이 되세요.",
   "visionScreen.footerNote": "당신이 소유하는 증명을 위한 개방형 표준. 당신의 작업은 PVT를 발행합니다.",

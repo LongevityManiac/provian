@@ -429,7 +429,8 @@ describe('pass-through — the connection code reaches runAgentBootstrap and, th
     const code = await runOnboard(parseOnboardArgs(['--yes']), io);
     expect(code).toBe(0);
     expect(spy).toHaveBeenCalledTimes(1);
-    expect(spy.mock.calls[0][0]).toEqual({ connectionToken: TOKEN, relayUrl: 'https://relay.test', commonsOptOut: false });
+    // codeIssuer: what the code check named (here no one), so the code is not looked up twice.
+    expect(spy.mock.calls[0][0]).toEqual({ connectionToken: TOKEN, relayUrl: 'https://relay.test', commonsOptOut: false, codeIssuer: null });
     // Identity, not shape: the very deps object, so no local copy of a step can slip in.
     expect(spy.mock.calls[0][1]).toBe(strict.deps);
   });

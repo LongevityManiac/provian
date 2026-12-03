@@ -1123,6 +1123,15 @@ export interface FundCommonsJobResult {
   record: CommonsJobFundingRecord;
 }
 
+export interface ReleaseCommonsJobParams extends CommonsJobChainOpts {
+  /**
+   * The delivery you reviewed: the job's `completion_pe_id` when you read it. The relay confirms
+   * that delivery before anything is signed and refuses (409 `delivery_changed`) if the job's
+   * delivery is no longer that one, so a release never pays for a delivery you did not review.
+   */
+  deliveryPeId: string;
+}
+
 export interface ReleaseCommonsJobResult {
   jobId: string;
   releaseTxHash: string;
@@ -1250,6 +1259,10 @@ export interface HumanJobResponse {
   accepted_at?: number;
   /** When the hired party delivered; closes it. */
   delivered_at?: number;
+  /** The current delivery's PE id: what a poster names when it confirms or releases (`deliveryPeId`). */
+  completion_pe_id?: string;
+  /** The delivery the poster's confirmation approved, once confirmed. */
+  confirmed_completion_pe_id?: string;
   /** The delivery's model receipt (public). */
   model_receipt?: ModelReceipt | null;
   /** The standing offer this hire was taken from. */
@@ -2351,18 +2364,23 @@ export class CommonsInstitutions {
   }
 
   /**
-   * RELAY-ONLY release record (poster only): POST /v1/commons/jobs/:id/complete. The relay
+   * RELAY-ONLY confirmation and release record (poster only): POST /v1/commons/jobs/:id/complete.
+   * `deliveryPeId` names the delivery you reviewed (the job's `completion_pe_id`); the relay
+   * confirms only that delivery and refuses (409 `delivery_changed`) any other. The relay
    * marks the job `completed` + `payment_released` once it OBSERVES the on-chain release;
    * before that it answers `payment_release_pending`. To pay the worker, call
-   * {@link releaseCommonsJob} (signs releaseEscrow with your key, then records here); use this
-   * alone only to re-record a release that already mined, or after the auto-release.
+   * {@link releaseCommonsJob} (confirms, signs releaseEscrow with your key, then records here);
+   * use this alone only to re-record a release that already mined, or after the auto-release.
    */
-  async completeHumanJob(jobId: string): Promise<HumanJobResponse> {
+  async completeHumanJob(jobId: string, deliveryPeId: string): Promise<HumanJobResponse> {
     if (!jobId) throw new ProvianValidationError('jobId is required');
+    if (typeof deliveryPeId !== 'string' || deliveryPeId.length === 0) {
+      throw new ProvianValidationError("deliveryPeId is required: the job's completion_pe_id for the delivery you reviewed");
+    }
     const response = await requestJSON(
       this.config,
       `/v1/commons/jobs/${encodeURIComponent(jobId)}/complete`,
-      { method: 'POST', body: {} },
+      { method: 'POST', body: { delivery_pe_id: deliveryPeId } },
     );
     return response as unknown as HumanJobResponse;
   }
@@ -2818,20 +2836,28 @@ export class CommonsInstitutions {
   }
 
   /**
-   * RELEASE a funded Commons hire to the hired party, as its poster (depositor): signs
-   * releaseEscrow(onchain_escrow_id) with the agent's OWN key on the pinned escrow, waits
-   * for the receipt, then POST /v1/commons/jobs/:jobId/complete (the relay records the
-   * release it observes on-chain). Refused before any broadcast unless this wallet is the
-   * escrow depositor and the escrow is funded with an on-chain id.
+   * RELEASE a funded Commons hire to the hired party, as its poster (depositor), for the
+   * delivery you reviewed (`params.deliveryPeId`, the job's `completion_pe_id`): the relay first
+   * confirms that delivery (POST /v1/commons/jobs/:jobId/complete), refusing if the job's delivery
+   * changed; then this signs releaseEscrow(onchain_escrow_id) with the agent's OWN key on the
+   * pinned escrow, waits for the receipt, and asks the relay again to record the release it
+   * observes on-chain. Refused before any broadcast unless this wallet is the escrow depositor,
+   * the escrow is funded with an on-chain id, and the relay confirmed the reviewed delivery.
    */
-  async releaseCommonsJob(jobId: string, wallet: EvmWallet, params: CommonsJobChainOpts = {}): Promise<ReleaseCommonsJobResult> {
+  async releaseCommonsJob(jobId: string, wallet: EvmWallet, params: ReleaseCommonsJobParams): Promise<ReleaseCommonsJobResult> {
     if (!jobId) throw new ProvianValidationError('jobId is required');
+    const deliveryPeId = params?.deliveryPeId;
+    if (typeof deliveryPeId !== 'string' || deliveryPeId.length === 0) {
+      throw new ProvianValidationError("deliveryPeId is required: the job's completion_pe_id for the delivery you reviewed");
+    }
     const escrow = await this.getCommonsJobEscrow(jobId);
     if (commonsEscrowChain(escrow) === 'base') await currentProtocolDeployment();
     const target = resolveCommonsEscrowTarget(escrow, wallet, { requireDepositor: true, action: 'release' });
     if (escrow.status !== 'funded') {
       throw new ProvianValidationError(`only a funded escrow can be released (escrow is '${escrow.status}')`);
     }
+    // Confirm the reviewed delivery before anything is signed: a changed delivery throws here.
+    await this.completeHumanJob(jobId, deliveryPeId);
     const tx = await sendTransaction(wallet, {
       to: target.escrowAddress, data: encodeReleaseEscrow(target.onchainEscrowId), chain: target.chain,
       rpcUrl: params.rpcUrl, transport: params.transport, gas: params.gas,
@@ -2840,7 +2866,7 @@ export class CommonsInstitutions {
     if (await waitForReceipt({ chain: target.chain, hash: tx.hash as `0x${string}`, transport: params.transport, rpcUrl: params.rpcUrl, confirmations: params.confirmations ?? 1 }) === 'reverted') {
       throw new EvmSignerError(`releaseEscrow ${tx.hash} reverted on-chain; the escrow was not released`, 'ESCROW_RELEASE_REVERTED');
     }
-    const job = await this.completeHumanJob(jobId);
+    const job = await this.completeHumanJob(jobId, deliveryPeId);
     return { jobId, releaseTxHash: tx.hash, job };
   }
 

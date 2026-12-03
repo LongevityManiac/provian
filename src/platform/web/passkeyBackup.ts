@@ -3,16 +3,23 @@
  *
  * Making one: the seed (and the wallet address it derives) is sealed with AES-256-GCM under
  *   HKDF(passkey PRF secret || PBKDF2(PIN, fresh salt)), info 'provian-passkey-backup-v1'
- * and sent to the relay with the passkey's public key. Provian stores ciphertext it can never open.
+ * and sent to the relay with the passkey's public key and a fresh assertion of that passkey over
+ * a relay challenge. Provian stores ciphertext it can never open.
+ *
+ * Only a passkey synced beyond this device can carry the backup: one kept on this device alone
+ * (a security key, a Windows Hello passkey that does not sync) would be lost with the device,
+ * taking the wallet and its backup together. The relay reads the backup-eligible and backed-up
+ * flags from the assertion's signed authenticator data; this side checks the same flags first
+ * so the person is told before anything is sent.
  *
  * Restoring on another computer: one passkey prompt (any Provian passkey on this site) signs the
  * relay's challenge AND yields the PRF secret; the relay checks the signature and returns the
  * envelope; the PIN opens it here. The passkey then becomes this browser's vault passkey too.
  */
 import { pinKeyBytes, deriveAesKey, BACKUP_INFO, PIN_KDF_ITERATIONS, pinIsAcceptable } from './keyDerivation';
-import { getPasskey, rpId, type PasskeyAssertion } from './passkey';
+import { getPasskey, passkeyIsSynced, rpId, type PasskeyAssertion } from './passkey';
 import { fromB64, fromB64Url, fromUtf8, open, seal, toB64, toB64Url, utf8 } from './webKv';
-import { openVaultSecrets, vaultHasPrf, vaultHasPublicKey } from './webVault';
+import { noteVaultPasskeySynced, openVaultSecrets, readVault, vaultHasPrf, vaultHasPublicKey, vaultPasskeySynced } from './webVault';
 
 export interface PasskeyBackupEnvelope {
     v: 1;
@@ -33,10 +40,37 @@ export class PasskeyBackupUnsupportedError extends Error {
 export class PasskeyBackupWrongPinError extends Error {
     constructor() { super('wrong_pin'); this.name = 'PasskeyBackupWrongPinError'; }
 }
+/** The vault's passkey lives on this device only, so it cannot carry the wallet's backup. */
+export class PasskeyNotSyncedError extends Error {
+    constructor() { super('passkey_not_synced'); this.name = 'PasskeyNotSyncedError'; }
+}
 
-/** True when this browser's vault can make a passkey backup: a PRF passkey whose public key it knows. */
+/**
+ * True when this browser's vault can make a passkey backup: a PRF passkey whose public key it
+ * knows, and not one the authenticator said lives on this device only.
+ */
 export function canMakePasskeyBackup(): boolean {
-    return vaultHasPrf() && vaultHasPublicKey();
+    return vaultHasPrf() && vaultHasPublicKey() && vaultPasskeySynced() !== false;
+}
+
+/** The vault's passkey is known to live on this device only (the screen says why there is no passkey backup). */
+export function passkeyBackupRefusedAsDeviceBound(): boolean {
+    return vaultHasPrf() && vaultPasskeySynced() === false;
+}
+
+/**
+ * Ask the vault's passkey to sign a relay challenge for a backup. Call from the click (Safari
+ * shows the passkey sheet only inside one) with a challenge fetched beforehand. Throws
+ * PasskeyNotSyncedError when the answer says the passkey lives on this device only.
+ */
+export async function assertForBackup(challenge: string): Promise<PasskeyAssertion> {
+    const record = readVault();
+    if (!record) throw new Error('vault_missing');
+    const assertion = await getPasskey({ allow: [fromB64Url(record.credentialId)], challenge: fromB64Url(challenge) });
+    const synced = passkeyIsSynced(assertion.authenticatorData);
+    noteVaultPasskeySynced(synced);
+    if (!synced) throw new PasskeyNotSyncedError();
+    return assertion;
 }
 
 export async function sealPasskeyBackup(prf: Uint8Array, pin: string, mnemonic: string, walletAddress: string): Promise<PasskeyBackupEnvelope> {
@@ -69,12 +103,16 @@ export interface PasskeyBackupRelay {
 
 /**
  * Make (or refresh) the passkey backup of the open vault's wallet. `mnemonic` comes from the
- * caller's own seed read; it is sealed here and never leaves the browser in the clear.
+ * caller's own seed read; it is sealed here and never leaves the browser in the clear. `proof` is
+ * the vault passkey's assertion over a relay challenge (assertForBackup); the relay checks it
+ * against the public key and refuses a passkey that is not synced.
  */
-export async function makePasskeyBackup(relay: PasskeyBackupRelay, mnemonic: string, walletAddress: string): Promise<void> {
+export async function makePasskeyBackup(relay: PasskeyBackupRelay, mnemonic: string, walletAddress: string, proof: PasskeyAssertion): Promise<void> {
     const secrets = openVaultSecrets();
     if (!secrets) throw new Error('vault_closed');
     if (!secrets.publicKeySpki || secrets.publicKeyAlgorithm === null) throw new Error('passkey_public_key_unavailable');
+    if (toB64Url(proof.credentialId) !== secrets.credentialId) throw new Error('passkey_backup_wrong_passkey');
+    if (!passkeyIsSynced(proof.authenticatorData)) throw new PasskeyNotSyncedError();
     const envelope = await sealPasskeyBackup(secrets.prf, secrets.pin, mnemonic, walletAddress);
     await relay.storePasskeyBackup({
         credential_id: secrets.credentialId,
@@ -83,6 +121,12 @@ export async function makePasskeyBackup(relay: PasskeyBackupRelay, mnemonic: str
         rp_id: rpId(),
         wallet_address: walletAddress.toLowerCase(),
         envelope,
+        assertion: {
+            credential_id: toB64Url(proof.credentialId),
+            authenticator_data: toB64Url(proof.authenticatorData),
+            client_data_json: toB64Url(proof.clientDataJSON),
+            signature: toB64Url(proof.signature),
+        },
     });
 }
 

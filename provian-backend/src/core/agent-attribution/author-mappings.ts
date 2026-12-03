@@ -13,7 +13,11 @@ export type AuthorMappingStatus = 'active' | 'revoked';
 //   the HMAC-signed install payload asserts the owner's GitHub account. This exists
 //   only so the owner's OWN commits stay attributable after the install-owner
 //   fallback was removed (the owner never signs a challenge for their own identity).
-export type AuthorMappingVerifiedBy = 'agent_wallet_signature' | 'repo_owner_capture';
+// `forge_identity_proof` — the install owner's OWN forge account, read from the
+//   forge with the owner's own credential (an identity link, see
+//   witnesses/forge-identity.ts and witnesses/github-identity-link.ts). Resolved
+//   live from the link, never stored as a mapping row.
+export type AuthorMappingVerifiedBy = 'agent_wallet_signature' | 'repo_owner_capture' | 'forge_identity_proof';
 
 export interface AuthorKeyCandidate {
   type: AuthorKeyType;
@@ -535,6 +539,231 @@ export async function countActiveAuthorMappingsForAgent(
   return typeof snap.size === 'number' ? snap.size : snap.docs.length;
 }
 
+// -----------------------------------------------------------------------------
+// Identity proof: a git identity maps only to a wallet that proved it
+// -----------------------------------------------------------------------------
+
+/**
+ * GitLab and Bitbucket identity links: a forge account the wallet proved by
+ * handing the relay its own credential once (witnesses/forge-identity.ts). The
+ * forge itself answered who the credential belongs to and which email addresses
+ * it has confirmed; the credential is never kept.
+ */
+export const FORGE_IDENTITY_LINKS_COLLECTION = 'forge_identity_links_v1';
+
+/**
+ * GitHub identity links: the GitHub account a wallet proved through GitHub's own
+ * sign-in (witnesses/github-identity-link.ts writes them; this is their one name).
+ */
+export const GITHUB_WALLET_LINKS_COLLECTION = 'github_wallet_links_v1';
+const GITHUB_WALLET_LINKS = GITHUB_WALLET_LINKS_COLLECTION;
+
+/**
+ * The hash a proven email is kept as: the same digest a commit author's email
+ * normalizes to, so the address itself is never stored with the proof.
+ */
+export function provenEmailHash(email: string): string | null {
+  return normalizeAuthorKey({ type: 'email', value: email })?.hash ?? null;
+}
+
+function linkEmailHashes(link: Record<string, unknown>): string[] {
+  const hashes = link.verified_email_hashes;
+  return Array.isArray(hashes) ? hashes.filter((h): h is string => typeof h === 'string' && /^[a-f0-9]{64}$/.test(h)) : [];
+}
+
+const GITHUB_IDENTITY_REVOCATIONS = 'github_identity_revocations_v1';
+
+/** One proven forge account: the author keys it proves, and the account it is. */
+interface ProvenAccount {
+  readonly accountId: string;
+  readonly keyHashes: ReadonlySet<string>;
+}
+
+function hashesOf(keys: readonly AuthorKeyCandidate[]): Set<string> {
+  const out = new Set<string>();
+  for (const key of keys) {
+    const normalized = normalizeAuthorKey(key);
+    if (normalized) out.add(normalized.hash);
+  }
+  return out;
+}
+
+/** The author-key hashes a GitHub identity link proves: the account id, its login, and the emails GitHub verified. */
+function gitHubLinkKeys(link: Record<string, unknown>): Set<string> {
+  const keys: AuthorKeyCandidate[] = [];
+  if (typeof link.github_id === 'string') keys.push({ type: 'account_id', value: link.github_id });
+  if (typeof link.github_login === 'string') keys.push({ type: 'username', value: link.github_login });
+  const hashes = hashesOf(keys);
+  for (const hash of linkEmailHashes(link)) hashes.add(hash);
+  return hashes;
+}
+
+/** The author-key hashes a GitLab/Bitbucket identity link proves. */
+function forgeLinkKeys(link: Record<string, unknown>): Set<string> {
+  const keys: AuthorKeyCandidate[] = [];
+  if (typeof link.account_id === 'string') keys.push({ type: 'account_id', value: link.account_id });
+  if (typeof link.uuid === 'string') keys.push({ type: 'account_id', value: link.uuid });
+  if (typeof link.username === 'string') keys.push({ type: 'username', value: link.username });
+  const hashes = hashesOf(keys);
+  for (const hash of linkEmailHashes(link)) hashes.add(hash);
+  return hashes;
+}
+
+async function liveGitHubLink(db: Firestore, link: Record<string, unknown>): Promise<boolean> {
+  if (link.verified_by !== 'github_user_oauth' || link.revoked_at !== null || typeof link.github_id !== 'string') return false;
+  const revoked = (await db.collection(GITHUB_IDENTITY_REVOCATIONS).doc(link.github_id).get()).data() as
+    Record<string, unknown> | undefined;
+  return Number(link.verified_at) > Number(revoked?.revoked_at ?? 0);
+}
+
+function liveForgeLink(provider: ServiceInstallProvider, link: Record<string, unknown>): boolean {
+  return link.provider === provider && link.verified_by === 'forge_user_token'
+    && link.revoked_at === null && typeof link.account_id === 'string' && link.account_id.length > 0;
+}
+
+/** The forge accounts `walletId` has proven on `provider`, each with the author keys it proves. */
+async function provenAccountsOf(
+  db: Firestore,
+  provider: ServiceInstallProvider,
+  walletId: string,
+): Promise<ProvenAccount[]> {
+  if (!walletId) return [];
+  const accounts: ProvenAccount[] = [];
+  if (provider === 'github') {
+    const snap = await db.collection(GITHUB_WALLET_LINKS).where('wallet_id', '==', walletId).get();
+    for (const doc of snap.docs) {
+      const link = (doc.data() ?? {}) as Record<string, unknown>;
+      if (link.wallet_id !== walletId || !await liveGitHubLink(db, link)) continue;
+      accounts.push({ accountId: link.github_id as string, keyHashes: gitHubLinkKeys(link) });
+    }
+    return accounts;
+  }
+  const snap = await db.collection(FORGE_IDENTITY_LINKS_COLLECTION).where('wallet_id', '==', walletId).get();
+  for (const doc of snap.docs) {
+    const link = (doc.data() ?? {}) as Record<string, unknown>;
+    if (link.wallet_id !== walletId || !liveForgeLink(provider, link)) continue;
+    accounts.push({ accountId: link.account_id as string, keyHashes: forgeLinkKeys(link) });
+  }
+  return accounts;
+}
+
+/** Whether exactly one live wallet holds this forge account (an account proven by two wallets proves neither). */
+async function accountHeldByOneWallet(
+  db: Firestore,
+  provider: ServiceInstallProvider,
+  accountId: string,
+  walletId: string,
+): Promise<boolean> {
+  const holders = new Set<string>();
+  if (provider === 'github') {
+    const snap = await db.collection(GITHUB_WALLET_LINKS).where('github_id', '==', accountId).get();
+    for (const doc of snap.docs) {
+      const link = (doc.data() ?? {}) as Record<string, unknown>;
+      if (typeof link.wallet_id === 'string' && await liveGitHubLink(db, link)) holders.add(link.wallet_id);
+    }
+  } else {
+    const snap = await db.collection(FORGE_IDENTITY_LINKS_COLLECTION).where('account_id', '==', accountId).get();
+    for (const doc of snap.docs) {
+      const link = (doc.data() ?? {}) as Record<string, unknown>;
+      if (typeof link.wallet_id === 'string' && liveForgeLink(provider, link)) holders.add(link.wallet_id);
+    }
+  }
+  return holders.size === 1 && holders.has(walletId);
+}
+
+/**
+ * The proven account of `walletId` that proves `authorKey`, or null. A git
+ * identity (an email, a login, an account id) maps only to a wallet that proved
+ * it: the forge itself said, to that wallet's own credential, that the account
+ * is theirs and the email is one it confirmed. A key no live link proves — and
+ * every `signature_key` — proves nothing.
+ */
+export async function provenAccountForKey(
+  db: Firestore,
+  provider: ServiceInstallProvider,
+  walletId: string,
+  authorKey: NormalizedAuthorKey,
+): Promise<string | null> {
+  if (authorKey.type === 'signature_key') return null;
+  for (const account of await provenAccountsOf(db, provider, walletId)) {
+    if (!account.keyHashes.has(authorKey.hash)) continue;
+    if (await accountHeldByOneWallet(db, provider, account.accountId, walletId)) return account.accountId;
+  }
+  return null;
+}
+
+export async function identityProvenByWallet(
+  db: Firestore,
+  provider: ServiceInstallProvider,
+  walletId: string,
+  authorKey: NormalizedAuthorKey,
+): Promise<boolean> {
+  return (await provenAccountForKey(db, provider, walletId, authorKey)) !== null;
+}
+
+/**
+ * The install OWNER's own commit, attributed through the owner's proven forge
+ * account: the person who registered the repository earns for the commits the
+ * forge records as theirs, on GitHub, GitLab and Bitbucket alike. Only the
+ * owner's own proven keys match; anyone else's commit stays unmapped.
+ */
+export async function resolveOwnerIdentityAttribution(
+  db: Firestore,
+  params: {
+    provider: ServiceInstallProvider;
+    forgeAccountId: string;
+    ownerWalletId: string;
+    candidates: AuthorKeyCandidate[];
+  },
+): Promise<ResolvedAuthorAttribution | null> {
+  const keys = dedupeCandidates(params.candidates)
+    .map(normalizeAuthorKey)
+    .filter((key): key is NormalizedAuthorKey => key !== null);
+  for (const authorKey of keys) {
+    const accountId = await provenAccountForKey(db, params.provider, params.ownerWalletId, authorKey);
+    if (accountId === null) continue;
+    const identity = await resolveOwnerWalletIdentity(db, params.ownerWalletId);
+    if (!identity) return null;
+    return {
+      mode: 'verified_author_mapping',
+      mappingId: `identity_${params.provider}_${sha256(`${params.provider}|${accountId}|${params.ownerWalletId}`).slice(0, 40)}`,
+      provider: params.provider,
+      forgeAccountId: params.forgeAccountId,
+      sourceOwnerWalletId: params.ownerWalletId,
+      agentWalletId: params.ownerWalletId,
+      agentId: identity.userId,
+      agentAddress: identity.address,
+      authorKeyType: authorKey.type,
+      authorKeyHash: authorKey.hash,
+      verifiedBy: 'forge_identity_proof',
+    };
+  }
+  return null;
+}
+
+/**
+ * A delivery's attribution: a proven mapping under the forge-account scope, else
+ * the install owner's own proven identity. The one resolver intake and provider
+ * confirmation both use, so they always name the same actor.
+ */
+export async function resolveForgeAttribution(
+  db: Firestore,
+  params: {
+    provider: ServiceInstallProvider;
+    forgeAccountId: string;
+    sourceOwnerWalletId: string;
+    candidates: AuthorKeyCandidate[];
+  },
+): Promise<ResolvedAuthorAttribution | null> {
+  return await resolveAgentAuthorAttribution(db, params)
+    ?? await resolveOwnerIdentityAttribution(db, {
+      provider: params.provider,
+      forgeAccountId: params.forgeAccountId,
+      ownerWalletId: params.sourceOwnerWalletId,
+      candidates: params.candidates,
+    });
+}
+
 /**
  * Resolve a delivery's author candidates to a verified mapping under the
  * STABLE forge-account scope (2026-08-16 re-key). Deliberately NO owner-wallet
@@ -579,6 +808,11 @@ export async function resolveAgentAuthorAttribution(
     const agentWalletId = stringField(data.agent_wallet_id);
     const agentId = stringField(data.agent_id) || agentWalletId;
     if (!agentWalletId || !agentId) continue;
+    // An agent's signature proves only its consent, never that the identity is
+    // its own: the credited wallet must have proven the identity on the forge.
+    // A mapping whose wallet no longer (or never) proved it attributes nothing.
+    if (data.verified_by === 'agent_wallet_signature'
+      && !await identityProvenByWallet(db, params.provider, agentWalletId, authorKey)) continue;
 
     return {
       mode: 'verified_author_mapping',
@@ -737,6 +971,31 @@ export function bitbucketPusherCandidates(pusher: BitbucketPusher): AuthorKeyCan
   return dedupeCandidates(candidates);
 }
 
+/**
+ * The author-mapping candidates of ONE Bitbucket commit object (a push change's
+ * commit, or a commit Bitbucket's API listed): its author account and email, or,
+ * for a shared vendor author, the person the signed delivery names as its actor.
+ */
+export function extractBitbucketCommitAuthorKeyCandidates(
+  commit: Record<string, unknown>,
+  actor: unknown,
+): AuthorKeyCandidate[] {
+  const candidates: AuthorKeyCandidate[] = [];
+  const author = asRecord(commit.author);
+  const raw = stringField(author.raw);
+  const email = raw && extractEmail(raw);
+  if (isHostedCommitAuthor(email)) {
+    const pusher = bitbucketHostedPusher(actor);
+    return pusher === null ? [] : bitbucketPusherCandidates(pusher);
+  }
+  const account = asRecord(author.user);
+  pushCandidate(candidates, 'account_id', account.account_id);
+  pushCandidate(candidates, 'account_id', account.uuid);
+  pushCandidate(candidates, 'username', account.nickname);
+  pushCandidate(candidates, 'email', email);
+  return dedupeCandidates(candidates);
+}
+
 export function extractBitbucketAuthorKeyCandidates(
   payload: Record<string, unknown>,
   commitSha: string,
@@ -744,25 +1003,20 @@ export function extractBitbucketAuthorKeyCandidates(
   const candidates: AuthorKeyCandidate[] = [];
   const changes = asRecord(payload.push).changes;
   if (Array.isArray(changes)) {
-    const change = changes.map(asRecord).find(change => {
-      const branch = asRecord(change.new);
-      return change.closed !== true && branch.type === 'branch' && asRecord(branch.target).hash === commitSha;
-    });
-    const target = asRecord(asRecord(change?.new).target);
-    const commits = Array.isArray(change?.commits) ? change.commits : [];
-    const included = asRecord(commits.find(c => asRecord(c).hash === commitSha));
-    const author = asRecord(target.author ?? included.author);
-    const raw = stringField(author.raw);
-    const email = raw && extractEmail(raw);
-    if (isHostedCommitAuthor(email)) {
-      const pusher = bitbucketHostedPusher(payload.actor);
-      return pusher === null ? [] : bitbucketPusherCandidates(pusher);
+    // The commit as a change lists it (or as the change's tip names it).
+    for (const change of changes.map(asRecord)) {
+      if (change.closed === true || asRecord(change.new).type !== 'branch') continue;
+      const commits = Array.isArray(change.commits) ? change.commits : [];
+      const listed = commits.map(asRecord).find(c => c.hash === commitSha);
+      const target = asRecord(asRecord(change.new).target);
+      const commit = listed ?? (target.hash === commitSha ? target : null);
+      if (commit === null) continue;
+      if (isHostedCommitAuthor(extractEmail(stringField(asRecord(commit.author).raw) ?? ''))) {
+        return extractBitbucketCommitAuthorKeyCandidates(commit, payload.actor);
+      }
+      candidates.push(...extractBitbucketCommitAuthorKeyCandidates(commit, payload.actor));
+      break;
     }
-    const account = asRecord(author.user);
-    pushCandidate(candidates, 'account_id', account.account_id);
-    pushCandidate(candidates, 'account_id', account.uuid);
-    pushCandidate(candidates, 'username', account.nickname);
-    pushCandidate(candidates, 'email', email);
   }
 
   const author = asRecord(asRecord(payload.pullrequest).author);

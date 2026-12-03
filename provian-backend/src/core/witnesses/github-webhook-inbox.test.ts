@@ -18,7 +18,7 @@ const payload = {
   ref: 'refs/heads/main', before: 'b'.repeat(40), after: 'a'.repeat(40), installation: { id: 42 },
   repository: { full_name: 'octocat/repo', owner: { login: 'octocat', id: 21031067, type: 'User' } },
   head_commit: { id: 'a'.repeat(40), message: 'fix', author: { username: 'octocat', email: 'octocat@users.noreply.github.com' } },
-  commits: [{ id: 'a'.repeat(40), added: ['x.ts'], removed: [], modified: [], author: { username: 'octocat' } }],
+  commits: [{ id: 'a'.repeat(40), distinct: true, added: ['x.ts'], removed: [], modified: [], author: { username: 'octocat' } }],
 };
 afterEach(() => { jest.restoreAllMocks(); jest.clearAllMocks(); __resetOpsCountersForTest(); });
 
@@ -125,7 +125,10 @@ it('preserves the one eligible earning act and chain tip after a seal-before-com
   expect(JSON.stringify([...store.get('meter_act_keys_v1')!.entries()])).toBe(before);
   expect(JSON.stringify([...store.get('pe_chain_tips')!.entries()])).toBe(tip);
   expect(enqueued[0].pe.metadata).toMatchObject({ verified: true, delivery_id: 'receipt-1' });
-  expect((receipt.prepared_pe as { witnessClass: string }).witnessClass).toBe('forge_witnessed');
+  // Each commit a push lists has its own frozen PE input, keyed by the commit.
+  const prepared = (receipt.prepared_pes as Record<string, { witnessClass: string; peIdOverride: string }>)['a'.repeat(40)];
+  expect(prepared.witnessClass).toBe('forge_witnessed');
+  expect(prepared.peIdOverride).toBe(`pe_gh_${id()}_${'a'.repeat(40)}`);
   expect(store.get('meter_act_keys_v1')?.size).toBe(1);
 });
 

@@ -24,6 +24,7 @@ import { ProgramWitnessRegistry, programWitnessPath } from './program-witness';
 
 import { SDK_VERSION } from '../version';
 import { RESTART_MECHANISMS, type RestartMechanism } from './restart-hook';
+import { cliPrefix } from '../cli-command';
 
 export type CaptureVerdict = 'capturing' | 'zero_sources' | 'idle' | 'unknown';
 
@@ -433,7 +434,7 @@ export function isProcessLaneSilent(report: CaptureHealthReport): boolean {
 }
 
 /** The fix the agent runs, once, from its own session, when no launcher is recorded. */
-export const PROCESS_LANE_RECORD_COMMAND = '"$HOME/.provian/bin/provian" process-lane record';
+export const PROCESS_LANE_RECORD_COMMAND = '' + cliPrefix(true) + ' process-lane record';
 
 /** The process lane is this agent's witness and has no launcher record (follow-up). Same order
  * and rule as the relay (`routes/devices.ts`). */

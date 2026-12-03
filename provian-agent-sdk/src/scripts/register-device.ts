@@ -35,6 +35,7 @@ import { createHash, randomUUID } from 'crypto';
 // prior-hook merge, and per-repo composition (replaces this file's former copy).
 import { installGlobal as sharedInstallGlobal } from '../hook-install';
 import { getCredentialsPath, readCredentialsFile, writeCredentialsFile } from './credentials';
+import { deviceReplacementRefusal, type IncomingDeviceOwner } from '../device-replacement';
 import type { DeviceSigningMethod } from './credentials';
 import { installService, restartService, isObserverRunning, publishSessionOtelEndpoint, PID_FILE } from '../observer/service';
 import { detectOTelFramework, detectAgentHarness, OTLP_DEFAULT_PORT } from '../observer/plugins/OTelPlugin';
@@ -509,7 +510,18 @@ function formatWalletId(walletId: string): string {
 async function confirmOverwriteExisting(
   rl: ReturnType<typeof createInterface>,
   skipConfirm: boolean,
+  incoming: IncomingDeviceOwner,
 ): Promise<boolean> {
+  // A device for a different owner (an agent's computer, when this sets up a person's own; a
+  // person's own, when this sets up an agent's) is never replaced by default — not with --yes
+  // either, which only answers the same-owner question below.
+  const refusal = deviceReplacementRefusal(readCredentialsFile(getCredentialsPath()), incoming);
+  if (refusal) {
+    console.log('');
+    for (const line of refusal) console.log(line);
+    console.log('');
+    return false;
+  }
   const existing = await lookupExistingDevice();
   if (!existing) return true; // No creds present, nothing to overwrite
 
@@ -779,10 +791,15 @@ export async function runRegisterDeviceCli(argv?: readonly string[]): Promise<vo
     // -----------------------------------------------------------------------
     // --credentials-only writes the same file, so it asks the same question.
     {
-      const proceed = await confirmOverwriteExisting(rl, skipConfirm);
+      const incoming: IncomingDeviceOwner = ownerType === 'agent'
+        ? { ownerType: 'agent', ...(agentCredsFile?.wallet_id && !isAgentTokenMode ? { agentWalletId: agentCredsFile.wallet_id } : {}) }
+        : { ownerType: 'human' };
+      const proceed = await confirmOverwriteExisting(rl, skipConfirm, incoming);
       if (!proceed) {
         rl.close();
-        process.exit(0);
+        // A refusal to replace another owner's device is a failed setup (the installer says so);
+        // a person who declined the same-owner prompt chose to stop.
+        process.exit(deviceReplacementRefusal(readCredentialsFile(getCredentialsPath()), incoming) ? 1 : 0);
       }
     }
 
@@ -983,6 +1000,17 @@ export async function runRegisterDeviceCli(argv?: readonly string[]): Promise<vo
     // The authoritative response wins in every agent mode; a local wallet-id
     // hint must never relabel credentials for a different economic identity.
     const persistedAgentWalletId = isAgentDevice ? result.owner_wallet_id : undefined;
+    // The relay has now named the owning agent: a device of a DIFFERENT agent is not replaced.
+    if (persistedAgentWalletId) {
+      const refusal = deviceReplacementRefusal(readCredentialsFile(credentialsPath), { ownerType: 'agent', agentWalletId: persistedAgentWalletId });
+      if (refusal) {
+        console.log('');
+        for (const line of refusal) console.log(line);
+        console.log('');
+        rl.close();
+        process.exit(1);
+      }
+    }
 
     writeCredentialsFile({
       deviceKey: result.device_key,
@@ -1039,9 +1067,9 @@ export async function runRegisterDeviceCli(argv?: readonly string[]): Promise<vo
       const { hookPath, action, merged } = installGlobalHook();
       console.log(`  Hook ${action}: ${hookPath}`);
       if (merged.length > 0) {
-        console.log(`  Merged your prior global hooks so they keep running: ${merged.join(', ')}`);
+        console.log(`  Kept your own hooks found in ~/.provian/hooks (they keep running): ${merged.join(', ')}`);
       }
-      console.log('  core.hooksPath set to ~/.provian/hooks/\n');
+      console.log('  core.hooksPath set to ~/.provian/hooks/ (each repo\'s own hooks keep running)\n');
     } catch (hookError) {
       console.error(`  Warning: Could not install git hook: ${(hookError as Error).message}`);
       console.error(`  You can install it manually later: ${hookInstallCommand()}\n`);

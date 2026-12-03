@@ -2,9 +2,11 @@ import crypto from 'crypto';
 import type { Firestore } from 'firebase-admin/firestore';
 import { Timestamp } from 'firebase-admin/firestore';
 import { githubPrRequest, objectOf } from './github-pr-api';
+import { GITHUB_WALLET_LINKS_COLLECTION, provenEmailHash } from '../agent-attribution/author-mappings';
 
-export const GITHUB_WALLET_LINKS = 'github_wallet_links_v1';
-const SESSIONS = 'github_identity_sessions_v1';
+export const GITHUB_WALLET_LINKS = GITHUB_WALLET_LINKS_COLLECTION;
+export const GITHUB_IDENTITY_SESSIONS_COLLECTION = 'github_identity_sessions_v1';
+const SESSIONS = GITHUB_IDENTITY_SESSIONS_COLLECTION;
 export class GitHubIdentityError extends Error {
   constructor(public readonly status: number, message: string) { super(message); }
 }
@@ -71,16 +73,39 @@ export async function pollGitHubIdentity(deps: GitHubIdentityDeps, walletId: str
   const user = objectOf(await (deps.request ?? githubPrRequest)('GET', '/user', result.access_token));
   if (!Number.isSafeInteger(user.id) || typeof user.login !== 'string') throw new GitHubIdentityError(403, 'github_identity_invalid');
   const githubId = String(user.id);
+  // The addresses GitHub itself has verified for this account, so a commit authored
+  // under one of them is provably this person's. Reading them needs the App's
+  // email permission; without it (or on any failure) the link proves the account
+  // and its login only, never an unverified address. Only their hashes are kept.
+  const verifiedEmailHashes = (await readVerifiedGitHubEmails(deps, result.access_token))
+    .map(provenEmailHash).filter((hash): hash is string => hash !== null);
   await deps.db.runTransaction(async (tx) => {
     const current = (await tx.get(ref)).data();
     if (current?.wallet_id !== walletId || current.expires_at <= (deps.now?.() ?? Date.now())) throw new GitHubIdentityError(410, 'identity_session_expired');
     tx.set(deps.db.collection(GITHUB_WALLET_LINKS).doc(`${githubId}_${walletId}`), {
       github_id: githubId, github_login: user.login, wallet_id: walletId, verified_at: now, verified_by: 'github_user_oauth', revoked_at: null,
+      verified_email_hashes: verifiedEmailHashes,
     });
     tx.set(ref, { wallet_id: walletId, status: 'completed', github_id: githubId, github_login: user.login,
       expires_at: session.expires_at, expire_at: Timestamp.fromMillis(session.expires_at) });
   });
   return { status: 'completed', github_id: githubId, github_login: user.login };
+}
+async function readVerifiedGitHubEmails(deps: GitHubIdentityDeps, token: string): Promise<string[]> {
+  try {
+    const rows = await (deps.request ?? githubPrRequest)('GET', '/user/emails', token);
+    if (!Array.isArray(rows)) return [];
+    const emails = new Set<string>();
+    for (const row of rows) {
+      const r = objectOf(row);
+      if (r.verified !== true || typeof r.email !== 'string') continue;
+      const email = r.email.trim().toLowerCase();
+      if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) emails.add(email);
+    }
+    return [...emails].sort();
+  } catch {
+    return [];
+  }
 }
 export async function revokeGitHubIdentity(deps: GitHubIdentityDeps, id: string): Promise<void> {
   if (!/^[0-9]+$/.test(id)) throw new GitHubIdentityError(400, 'invalid_github_identity');

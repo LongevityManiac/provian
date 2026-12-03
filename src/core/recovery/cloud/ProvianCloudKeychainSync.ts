@@ -62,6 +62,16 @@ interface ProvianCloudKeychainSyncNative {
      * implement this method; iCloud Keychain has no equivalent UI gate.
      */
     signIn?(): Promise<boolean>;
+
+    /**
+     * Google Drive (Android app, web app): sign Provian out of its Google account and sign in again
+     * with the account chooser and the Drive consent screen, to use another Google account or to
+     * grant the Drive app folder again. Resolves true once signed in; rejects on cancel.
+     */
+    chooseAccount?(): Promise<boolean>;
+
+    /** Web app: load Google's sign-in ahead of the click that opens it. */
+    preload?(): Promise<unknown>;
 }
 
 const nativeModule: ProvianCloudKeychainSyncNative | null =
@@ -147,9 +157,9 @@ export async function isSyncAvailable(): Promise<boolean> {
 }
 
 /**
- * Trigger Google Drive sign-in (Android only). Resolves true when an account
- * is available; rejects if the user cancels or no activity is present. On
- * iOS this is a no-op that resolves true (iCloud Keychain has no UI gate).
+ * Trigger Google Drive sign-in (Android app and web app; on the web, call it from a click).
+ * Resolves true when an account with Drive access is available; rejects if the user cancels or
+ * no activity is present. On iOS this is a no-op that resolves true (iCloud Keychain has no UI gate).
  *
  * F-04: recovery flows must invoke this before retrieve() on a fresh device
  * install, otherwise retrieve() returns null and the user is told there's no
@@ -165,6 +175,31 @@ export async function signInForRecovery(): Promise<boolean> {
         return false;
     }
     return mod.signIn();
+}
+
+/**
+ * Use another Google account for the Drive backup, or grant Drive access again (Android app and
+ * web app; on the web, call it from a click so the browser lets Google's window open). Rejects
+ * where there is no such choice (iPhone, or an Android build older than this method).
+ */
+export async function chooseCloudAccount(): Promise<boolean> {
+    if (Platform.OS !== 'android' && Platform.OS !== 'web') throw new Error('cloud_account_choice_unsupported');
+    const mod = requireModule();
+    if (!mod.chooseAccount) throw new Error('cloud_account_choice_unsupported');
+    return mod.chooseAccount();
+}
+
+/**
+ * Get the cloud sign-in ready before a click needs it (the web app loads Google's sign-in script;
+ * a browser opens Google's window only inside the click). Never throws; does nothing elsewhere.
+ */
+export function prepareCloudSignIn(): void {
+    nativeModule?.preload?.().catch(() => undefined);
+}
+
+/** Whether this build can switch the Google account its Drive backup uses. */
+export function canChooseCloudAccount(): boolean {
+    return (Platform.OS === 'android' || Platform.OS === 'web') && typeof nativeModule?.chooseAccount === 'function';
 }
 
 /**

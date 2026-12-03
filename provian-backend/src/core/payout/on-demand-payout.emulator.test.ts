@@ -62,6 +62,7 @@ function makeDeps(chain: PayoutChain, settleImpl: (payee: string) => PayoutSettl
     db,
     chain,
     ethUsd: async () => 4000,
+    payeeHold: async () => null,
     settle: async (payee) => { settled.push(payee); return settleImpl(payee); },
     withGasKeyLease: async (fn) => fn(),
     now: () => clock,

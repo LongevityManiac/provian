@@ -37,6 +37,7 @@ import {
   clearInstallReadToken,
   readAccessView,
   setInstallReadToken,
+  type ProveIdentityFn,
   type RepoProbeFn,
 } from '../core/witnesses/forge-read-access';
 import { createWalletOwnerAuthMiddleware } from './middleware/wallet-owner-auth';
@@ -52,6 +53,8 @@ function isProvider(value: unknown): value is ServiceInstallProvider {
 /** Test seam: how the relay reads a repository through the provider's API. */
 export interface WitnessesInstallsRouterOptions {
   probeRepo?: RepoProbeFn;
+  /** Test seam: how a read token's owner is read from the forge (default: forge-identity.ts). */
+  proveIdentity?: ProveIdentityFn;
   now?: () => number;
 }
 
@@ -164,6 +167,7 @@ export function createWitnessesInstallsRouter(
           token: (req.body as Record<string, unknown> | undefined)?.token,
           nowMs: (options.now ?? Date.now)(),
           ...(options.probeRepo ? { probe: options.probeRepo } : {}),
+        ...(options.proveIdentity ? { proveIdentity: options.proveIdentity } : {}),
         });
         return res.status(result.status).json(result.body);
       } catch {

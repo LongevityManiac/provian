@@ -40,6 +40,7 @@ import { defaultSnapshotReader, LinuxLauncherSubtreeReader, scanLinuxLight, read
 import { ProcessActTracker, type ActLedger, type RootClass, type SealedAct } from './acts';
 import { DEFAULT_SEAL_GRACE_MS, KNOWN_HOUSEKEEPING_CAP } from './acts';
 import { launcherFingerprint, launcherFingerprintOf, launcherProgram, launcherRecordKey, matchesTemplate, processLauncherPath, readLauncherRecord, type LauncherRecord } from './launcher';
+import { cliPrefix } from '../../../cli-command';
 
 /** The daemon lane label the relay admits `agent_tool_orchestration` under (parity). */
 export const PROCESS_LANE_SOURCE = 'process';
@@ -288,13 +289,13 @@ export const DISCOVERY_FULL_READ_MS = 2_000;
 const AUDIT_DUE_MARGIN_MS = 60_000;
 export const PROCESS_LANE_ACTION_INSTRUCTION =
   'Your harness changed how it starts your commands, so the Provian process lane cannot recognise them. '
-  + 'From your own harness, as an ordinary command, run "$HOME/.provian/bin/provian" process-lane record. Keep the observer running. Never declare work or submit PEs.';
+  + 'From your own harness, as an ordinary command, run ' + cliPrefix(true) + ' process-lane record. Keep the observer running. Never declare work or submit PEs.';
 export const PROCESS_LANE_INSIDE_COMMAND_INSTRUCTION =
   'Your harness now runs inside one of your own commands, so the Provian process lane cannot recognise your commands. '
-  + 'From your own harness, as an ordinary command, run "$HOME/.provian/bin/provian" process-lane record. Keep the observer running. Never declare work or submit PEs.';
+  + 'From your own harness, as an ordinary command, run ' + cliPrefix(true) + ' process-lane record. Keep the observer running. Never declare work or submit PEs.';
 export const PROCESS_LANE_NOT_SEEN_INSTRUCTION =
   'No running program matches the recorded launcher of your commands, so the Provian process lane is not watching your commands. '
-  + 'From your own harness, as an ordinary command, run "$HOME/.provian/bin/provian" process-lane record. Keep the observer running. Never declare work or submit PEs.';
+  + 'From your own harness, as an ordinary command, run ' + cliPrefix(true) + ' process-lane record. Keep the observer running. Never declare work or submit PEs.';
 /** `process-lane-state.json` format. 2: `launcher_changed` is a flag (shown), with its `cause`; a file
  *  without `v` said `launcher_changed` for an unconfirmed suspicion too. */
 export const PROCESS_LANE_STATE_FILE_VERSION = 2;
@@ -307,7 +308,7 @@ const RESTORABLE_FLAGS: ReadonlySet<string> = new Set<RestorableFlag>(['launcher
  * (a computer set up by a person from the emailed line, or an install whose own record failed). */
 export const PROCESS_LANE_NO_LAUNCHER_INSTRUCTION =
   'No launcher is recorded on this computer, so the Provian process lane witnesses none of your commands. '
-  + 'From your own session, as an ordinary command, run "$HOME/.provian/bin/provian" process-lane record once. Keep the observer running. Never declare work or submit PEs.';
+  + 'From your own session, as an ordinary command, run ' + cliPrefix(true) + ' process-lane record once. Keep the observer running. Never declare work or submit PEs.';
 /** The states that leave the agent an instruction in witness-action-required.json (the flagged ones;
  *  never the unshown suspicion). */
 const ACTION_STATES: ReadonlySet<ProcessLaneState> = new Set<ProcessLaneState>(['launcher_changed', 'launcher_not_seen', 'no_launcher']);

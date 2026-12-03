@@ -45,7 +45,7 @@ beforeEach(() => {
   // each test deterministic. Tests override only the escrow/recovery/sweep branch.
   vi.resetAllMocks();
   vi.mocked(recoveryRekeyMessage).mockReturnValue('msg');
-  vi.mocked(buildAgentRekeyCommand).mockReturnValue({ command: 'CMD', payload: 'PAYLOAD' } as never);
+  vi.mocked(buildAgentRekeyCommand).mockReturnValue({ command: 'CMD', windowsCommand: 'PSCMD', payload: 'PAYLOAD' } as never);
   vi.mocked(sealToAnchor).mockReturnValue(new Uint8Array([1, 2, 3]));
   vi.mocked(fromB64u).mockReturnValue(new Uint8Array([9]));
   vi.mocked(toB64u).mockReturnValue('sealed_b64u');
@@ -86,6 +86,8 @@ describe('rekeyAgent — sweep integration', () => {
     expect(sweepAgentPvt).toHaveBeenCalledWith({ oldKeyHex: OLD_KEY, newAddress: NEW_ADDR, confirmGasPrefund }, undefined);
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.sweep.status).toBe('swept');
+    // Both restore commands reach the screen: sh for macOS / Linux, PowerShell for Windows.
+    if (res.ok) expect([res.command, res.windowsCommand]).toEqual(['CMD', 'PSCMD']);
 
     // RED CONTROL: the recovered old key must never ride out of rekeyAgent. Its only
     // exits are the sweep call and the on-machine restore PAYLOAD (the NEW key). The

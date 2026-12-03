@@ -29,6 +29,7 @@ import { createHash } from 'node:crypto';
 import { hostname } from 'node:os';
 import type { StartObserverOutcome } from './bootstrap-flow';
 import { cliCommand } from './cli-command';
+import { DeviceReplacementRefused } from './device-replacement';
 
 /** The environment variable the relay's agent-device script sets (never argv). */
 export const AGENT_DEVICE_TOKEN_ENV = 'PROVIAN_AGENT_DEVICE_TOKEN';
@@ -85,7 +86,10 @@ export async function runAgentDeviceInstall(
       registrationId: agentDeviceRegistrationId(input.token),
       deviceName: input.deviceName,
     });
-  } catch {
+  } catch (error) {
+    // A refusal to replace this computer's existing device is the person's to read, not a
+    // registration failure: it carries its own lines and nothing was written.
+    if (error instanceof DeviceReplacementRefused) throw error;
     return { registered: false, observerRunning: false, failure: 'registration' };
   }
   try {

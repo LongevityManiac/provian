@@ -17,7 +17,7 @@
   "consentScreen.linkConstitution": "阅读网络宪法",
   "commonsGovernance.constitutionTitle": "Provian 网络宪法",
   "recovery.cloudRecoveryDesc": "配置云备份后，使用同一云账户和备份密码，即可在新设备上恢复。",
-  "cloudBackupConfirm.doneSubtitleIos": "加密钱包备份已保存至 iCloud 钥匙串。启用钥匙串同步后，使用同一 Apple 账户和备份密码，即可在另一台设备上恢复。",
+  "cloudBackupConfirm.doneSubtitleIos": "加密钱包备份已保存至 iCloud 钥匙串。启用钥匙串同步后，使用同一 Apple 账户和备份密码，即可在另一台设备上恢复。请妥善保管备份密码：一旦忘记，任何人都无法打开备份，Provian 也不例外。",
   "visionScreen.closingText": "证明创造价值。价值创造更多证明。",
   "visionScreen.closingCta": "创建你的钱包。连接你已经在做的事。信守你的承诺。成为值得他人信任的人。",
   "visionScreen.footerNote": "一个为你所拥有的证明而设的开放标准。你的工作铸造 PVT。",

@@ -17,7 +17,7 @@
   "consentScreen.linkConstitution": "Đọc Hiến pháp Mạng lưới",
   "commonsGovernance.constitutionTitle": "Hiến pháp của Mạng lưới",
   "recovery.cloudRecoveryDesc": "Khi đã thiết lập sao lưu đám mây, khôi phục trên thiết bị mới bằng cùng tài khoản đám mây và mật khẩu sao lưu của bạn.",
-  "cloudBackupConfirm.doneSubtitleIos": "Bản sao lưu ví đã mã hóa của bạn được lưu vào iCloud Keychain. Khi bật đồng bộ Keychain, khôi phục trên thiết bị khác bằng cùng tài khoản Apple và mật khẩu sao lưu của bạn.",
+  "cloudBackupConfirm.doneSubtitleIos": "Bản sao lưu ví đã mã hóa của bạn được lưu vào iCloud Keychain. Khi bật đồng bộ Keychain, khôi phục trên thiết bị khác bằng cùng tài khoản Apple và mật khẩu sao lưu của bạn. Hãy giữ kỹ mật khẩu sao lưu: nếu quên, không ai mở được bản sao lưu, kể cả Provian.",
   "visionScreen.closingText": "Bằng chứng tạo ra giá trị. Giá trị tạo ra thêm bằng chứng.",
   "visionScreen.closingCta": "Tạo ví của bạn. Kết nối những gì bạn vẫn đang làm. Giữ lời. Xứng đáng với niềm tin của ai đó.",
   "visionScreen.footerNote": "Một chuẩn mở cho bằng chứng bạn sở hữu. Công việc của bạn đúc ra PVT.",

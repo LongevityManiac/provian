@@ -1,6 +1,7 @@
 /**
- * The provider-format session lane: tool-calling model responses found in ANY session store on this
- * machine by the AI providers' own formats — no program description, catalog or setup step.
+ * The provider-format session lane: tool-calling model responses found in the session stores of the
+ * known AI tools on this machine (`ai-tools.ts`), read by the AI providers' own formats — no program
+ * description or setup step.
  *
  * Where it looks: line-delimited JSON files (`.jsonl`) under the home directory's dot-directories and
  * the platform's application-data directories, a bounded walk that skips caches, package trees and
@@ -29,10 +30,15 @@
  *   program may hold a record before writing it) and not after the moment it was read;
  * - bytes the lane already read never count again: a rewritten, replaced or edited store is read on
  *   only from where the lane had read to, whatever its records' times say;
- * - a process of the store's program (its name: `~/.<program>`, or its own directory inside a shared
- *   one), other than this daemon, was running when each record was written: the lane reads the process
- *   table every pass and keeps when it saw each program running (`ProgramSightings`), so a short session
- *   read after it ended still mints. A record written while the daemon was not observing (stopped, or
+ * - the store belongs to a known AI tool (`ai-tools.ts`: `~/.claude` is Claude Code's, `~/.codex` is
+ *   Codex's), and a process OF THAT TOOL, recognized by its own executable or by a runtime running the
+ *   tool's own package (never by a directory's name, so `~/.launchd` or `~/.systemd` belongs to no
+ *   tool), other than this daemon, was running when each record was written: the lane reads the process
+ *   table every pass and keeps when it saw each tool running (`ProgramSightings`), from the moment the
+ *   OS says the process started where it says, so a short headless session read after it ended still
+ *   mints, every response of it. A new store's records may predate its file's birth (a headless run
+ *   writes its file after its first response) back to when that tool's process started, never more than
+ *   LIVE_WRITE_LAG_MS before the birth. A record written while the daemon was not observing (stopped, or
  *   the table unreadable for longer than SIGHTING_MERGE_GAP_MS) has no sighting and never mints. A
  *   response the sightings cannot decide yet (the table not read since, or unreadable) waits, before the
  *   cursor, and is decided on a later pass; it is never refused for that.
@@ -70,7 +76,8 @@ import type { ObservedToolCall } from '../model-proxy/parse';
 import { readLauncherRecord } from '../process-lane/launcher';
 import type { SessionLaneClaim } from '../../agent-lane-wiring';
 import { AGENT_LANE_UNREADABLE_GRACE_MS } from '../../agent-lane-claim';
-import { defaultProcessLister, runningNames, fileBirthMs, processListReadAt, ProgramSightings, sightingsVerdict, LIVE_CLOCK_SKEW_MS, LIVE_WRITE_LAG_MS, SIGHTING_MAX_WATCHED, type LivenessRefusal, type ProcessLister, type SightingsState } from '../../running-programs';
+import { defaultProcessLister, fileBirthMs, processListReadAt, ProgramSightings, sightingsVerdict, LIVE_CLOCK_SKEW_MS, LIVE_WRITE_LAG_MS, type LivenessRefusal, type ProcessLister, type SightingsState } from '../../running-programs';
+import { KNOWN_AI_TOOLS, aiToolsForStore, runningAiTools, type AiToolIdentity } from '../../ai-tools';
 
 export const PROVIDER_SESSION_LANE_TOOL = 'provian:transcript';
 export const PROVIDER_SESSION_POLL_MS = 5_000;
@@ -285,6 +292,8 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   private readonly listProcesses: ProcessLister;
   /** A file's birth time (0: the filesystem gives none). */
   private readonly birthMs: (st: fs.Stats) => number;
+  /** The AI tools whose session files this lane mints from. */
+  private readonly aiTools: readonly AiToolIdentity[];
   /** When the lane saw each watched program running; recorded once per pass. */
   private sightings!: ProgramSightings;
   /** Responses whose records' times the process sightings cannot decide yet, per source, oldest first. */
@@ -310,7 +319,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   /** A tool-calling response was recognized while the process lane held the machine: move it at the end of this pass. */
   private moveDue = false;
 
-  constructor(options: { home?: string; roots?: () => string[]; statePath?: string; now?: () => number; registry?: ProgramWitnessRegistry; ledger?: () => TurnLedger; agentLane?: SessionLaneClaim; processes?: ProcessLister; birthMs?: (st: fs.Stats) => number; sightings?: SightingsState } = {}) {
+  constructor(options: { home?: string; roots?: () => string[]; statePath?: string; now?: () => number; registry?: ProgramWitnessRegistry; ledger?: () => TurnLedger; agentLane?: SessionLaneClaim; processes?: ProcessLister; birthMs?: (st: fs.Stats) => number; sightings?: SightingsState; aiTools?: readonly AiToolIdentity[] } = {}) {
     const home = options.home ?? os.homedir();
     this.statePath = options.statePath ?? path.join(home, '.provian', 'provider-session-state.json');
     this.now = options.now ?? Date.now;
@@ -320,6 +329,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     this.agentLane = options.agentLane ?? null;
     this.listProcesses = options.processes ?? defaultProcessLister();
     this.birthMs = options.birthMs ?? (st => fileBirthMs(st));
+    this.aiTools = options.aiTools ?? KNOWN_AI_TOOLS;
     // The claim cannot be read: read nothing (unknown = block).
     this.standDown = () => this.agentLane?.record() === 'unreadable';
     let loaded: State | null = null;
@@ -427,18 +437,14 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     }
   }
 
-  /** One read of the process table this pass: which watched programs (the names of the stores this lane
-   *  knows, and every program directory under its roots, listed again each pass) are running. */
-  private async observePrograms(roots: readonly string[]): Promise<void> {
-    const names = new Set<string>();
-    for (const f of this.files) for (const n of storeNames(f, roots)) if (names.size < SIGHTING_MAX_WATCHED) names.add(n);
-    for (const n of await programDirNames(roots, SIGHTING_MAX_WATCHED)) if (names.size < SIGHTING_MAX_WATCHED) names.add(n);
-    if (!names.size) return;
+  /** One read of the process table this pass: which AI tools are running, and since when the OS says. */
+  private observePrograms(): void {
     let procs: ReturnType<ProcessLister> = null;
     try { procs = this.listProcesses(); } catch { procs = null; }
     if (procs === null) this.tableUnreadable++;
+    const seen = procs === null ? null : runningAiTools(procs, this.aiTools);
     // A table the shared reader took a moment ago is recorded at the moment it was read.
-    this.sightings.record(Math.min(this.now(), processListReadAt(procs) ?? Infinity), procs === null ? null : runningNames(names, procs));
+    this.sightings.record(Math.min(this.now(), processListReadAt(procs) ?? Infinity), seen?.running ?? null, seen?.starts);
   }
 
   /** Names of programs set up on the OTel or proxy lane: those lanes witness their stores. */
@@ -480,7 +486,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     if (this.now() - this.lastDiscovery >= PROVIDER_SESSION_DISCOVERY_MS) await this.discover();
     else await this.relistStoreDirs();
     const roots = this.roots();
-    await this.observePrograms(roots);
+    this.observePrograms();
     // Read every poll, so a program described or set up on another lane leaves this lane at once.
     const described = this.describedRoots();
     const otherLane = this.otherLaneNames();
@@ -600,9 +606,15 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       const born = birthKnown ? birth >= this.state.watermark : st.mtimeMs >= this.state.watermark;
       fsState = this.state.files[source] = { cursor: born ? 0 : st.size, readTo: born ? 0 : st.size, dev: st.dev, ino: st.ino, tail: '', label: storeLabel(file, roots), seenMtimeMs: st.mtimeMs };
       if (!born) { fsState.tail = this.tailHash(file, st.size); this.stamps.set(source, stamp); return; }
-      firstSight = birthKnown
-        ? { floor: birth - LIVE_CLOCK_SKEW_MS, belowFloor: 'before_file_birth' }
-        : { floor: Math.max(this.state.watermark, this.firstSightFloor ?? this.state.watermark) - LIVE_CLOCK_SKEW_MS, belowFloor: 'before_first_sight' };
+      if (birthKnown) {
+        // Records may predate the file's birth back to when the store's tool process started (a
+        // headless run writes its file after its first response), never more than LIVE_WRITE_LAG_MS.
+        const from = this.sightings.coveringFrom(aiToolsForStore(storeNames(file, roots), this.aiTools), birth);
+        const floor = from === null ? birth - LIVE_CLOCK_SKEW_MS : Math.min(birth - LIVE_CLOCK_SKEW_MS, Math.max(birth - LIVE_WRITE_LAG_MS, from));
+        firstSight = { floor, belowFloor: 'before_file_birth' };
+      } else {
+        firstSight = { floor: Math.max(this.state.watermark, this.firstSightFloor ?? this.state.watermark) - LIVE_CLOCK_SKEW_MS, belowFloor: 'before_first_sight' };
+      }
     }
     const readTo0 = fsState.readTo ?? fsState.cursor;
     if (st.dev !== fsState.dev || st.ino !== fsState.ino || st.size < readTo0 || (fsState.cursor > 0 && this.tailHash(file, fsState.cursor) !== fsState.tail)) {
@@ -782,8 +794,11 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   private decide(source: string, p: Pending): void {
     if (!p.calls.length) return;
     if (p.refusal) { this.notLive(p, p.refusal); return; }
-    const programs = storeNames(this.paths.get(source) ?? '', this.roots());
-    if (!programs.length) { this.notLive(p, 'no_program_name'); return; }
+    const names = storeNames(this.paths.get(source) ?? '', this.roots());
+    if (!names.length) { this.notLive(p, 'no_program_name'); return; }
+    // Only a known AI tool's store, and only while a process of that tool ran.
+    const programs = aiToolsForStore(names, this.aiTools);
+    if (!programs.length) { this.notLive(p, 'not_an_ai_tool_store'); return; }
     const verdict = sightingsVerdict(this.sightings, programs, p.times);
     if (verdict === 'hold') {
       // Not decidable yet (the process table has not been read since, or could not be): decided on a later

@@ -93,13 +93,12 @@ describe('the onboarding paths are wired to the gate', () => {
         expect(src('navigation/afterUnlock.ts')).toMatch(/gate === 'backup'[\s\S]{0,120}name: 'CloudBackupConfirm', params: \{ requiredBeforeApp: true \}/);
     });
 
-    it('the backup screen offers Keep and Replace — every answer ends with this wallet backed up', () => {
-        const s = src('screens/Onboarding/CloudBackupConfirmScreen.tsx');
-        const alert = s.slice(s.indexOf('Alert.alert('), s.indexOf('{ cancelable: false }'));
-        expect(alert).toMatch(/keepBothBackups[\s\S]*createBackupWith\(backupPin, 'keep'\)/);
-        expect(alert).toMatch(/replaceBackup[\s\S]*createBackupWith\(backupPin, 'replace'\)/);
-        // No button that leaves this wallet without a backup (the 2026-10-17 Cancel did).
-        expect(alert).not.toMatch(/common\.cancel/);
-        expect(s).toMatch(/clearBackupRequired\(\)/);
+    it('neither backup screen asks to replace another wallet\'s backup, and each ends with this wallet backed up', () => {
+        for (const file of ['screens/Onboarding/CloudBackupConfirmScreen.tsx', 'screens/Onboarding/CloudBackupConfirmScreen.web.tsx']) {
+            const s = src(file);
+            expect(s, file).not.toMatch(/replaceBackup|replaceExisting|keepExisting|webConfirm|CloudBackupBelongsToOtherWalletError/);
+            expect(s, file).toMatch(/await createCloudBackup\(backupPin\)/);
+            expect(s, file).toMatch(/clearBackupRequired\(\)/);
+        }
     });
 });

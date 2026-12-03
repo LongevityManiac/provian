@@ -75,6 +75,15 @@ rm -rf "$ANDROID_DIR/app/build/generated/assets/react/release" \
   "$ANDROID_DIR/app/build/intermediates/sourcemaps/react/release"
 rm -rf "${TMPDIR:-/tmp}"/metro-* "$REPO_ROOT/node_modules/.cache/metro"
 
+# Native dependency patches (patches/, e.g. the Chat WebView's camera/microphone origin check).
+# `npm ci` / `npm install` applies them through postinstall; applying them again here means a
+# node_modules installed before a patch was added can never build without it. patch-package skips
+# a patch that is already applied and refuses (non-zero) one that does not apply.
+if [[ ! -d "$REPO_ROOT/node_modules" ]]; then
+  (cd "$REPO_ROOT" && npm ci --no-audit --no-fund)
+fi
+(cd "$REPO_ROOT" && npx --no-install patch-package --error-on-fail)
+
 cd "$ANDROID_DIR"
 
 # Gradle reads the keystore from the properties FILE (never argv). The keystore

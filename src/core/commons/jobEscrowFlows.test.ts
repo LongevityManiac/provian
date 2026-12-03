@@ -4,7 +4,7 @@
  * never reaches the chain; a non-lag refusal is not retried; Court is never involved.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { CommonsError, type HumanJob, type JobDisputeView } from './CommonsService';
+import { CommonsError, isDeliveryChangedError, type HumanJob, type JobDisputeView } from './CommonsService';
 import {
   releaseJobPayment,
   disputeJob,
@@ -51,28 +51,45 @@ function deps(overrides: Partial<JobEscrowDeps> = {}): JobEscrowDeps {
   };
 }
 
-describe('releaseJobPayment — sign releaseEscrow, then /complete', () => {
-  it('signs the release on-chain FIRST, then tells the relay', async () => {
+describe('releaseJobPayment — confirm the reviewed delivery, sign releaseEscrow, then record it', () => {
+  it('confirms the reviewed delivery FIRST, then signs the release, then records it, naming that delivery each time', async () => {
     const order: string[] = [];
     const d = deps({
       runAction: vi.fn(async (action) => { order.push(`chain:${action}`); return { txHash: '0xabc', alreadyDone: false, onchainEscrowId: 'x' }; }),
-      complete: vi.fn(async () => { order.push('relay:complete'); return job(); }),
+      complete: vi.fn(async (_jobId: string, delivery: string) => { order.push(`relay:complete:${delivery}`); return job(); }),
     });
-    const out = await releaseJobPayment('hjob_1', 'why', d);
-    expect(order).toEqual(['chain:release', 'relay:complete']);
+    const out = await releaseJobPayment('hjob_1', 'pe_reviewed', 'why', d);
+    expect(order).toEqual(['relay:complete:pe_reviewed', 'chain:release', 'relay:complete:pe_reviewed']);
     expect(out).toMatchObject({ txHash: '0xabc', pending: false });
   });
 
   it('reports payment_release_pending plainly when the relay has not observed the release yet', async () => {
     const d = deps({ complete: vi.fn(async () => job({ status: 'in_progress', payment_released: false, payment_release_pending: true })) });
-    const out = await releaseJobPayment('hjob_1', 'why', d);
+    const out = await releaseJobPayment('hjob_1', 'pe_reviewed', 'why', d);
     expect(out.pending).toBe(true);
   });
 
-  it('RED: a refused on-chain release never reaches /complete', async () => {
-    const d = deps({ runAction: vi.fn(async () => { throw new Error('not funded'); }) });
-    await expect(releaseJobPayment('hjob_1', 'why', d)).rejects.toThrow(/not funded/);
+  it('RED: a delivery that changed after the payer reviewed it is refused before ANY on-chain act', async () => {
+    const changed = new CommonsError('The delivery changed after you reviewed it.', 409, undefined, undefined, 'delivery_changed');
+    const d = deps({ complete: vi.fn(async () => { throw changed; }) });
+    await expect(releaseJobPayment('hjob_1', 'pe_reviewed', 'why', d)).rejects.toBe(changed);
+    expect(isDeliveryChangedError(changed)).toBe(true);
+    expect(d.runAction).not.toHaveBeenCalled();
+    expect(d.complete).toHaveBeenCalledTimes(1);
+  });
+
+  it('RED: with no reviewed delivery nothing reaches the relay or the chain', async () => {
+    const d = deps();
+    await expect(releaseJobPayment('hjob_1', '', 'why', d)).rejects.toThrow(/no delivery/);
+    expect(d.getEscrow).not.toHaveBeenCalled();
     expect(d.complete).not.toHaveBeenCalled();
+    expect(d.runAction).not.toHaveBeenCalled();
+  });
+
+  it('a refused on-chain release records no release (the confirmation of the reviewed delivery stands)', async () => {
+    const d = deps({ runAction: vi.fn(async () => { throw new Error('not funded'); }) });
+    await expect(releaseJobPayment('hjob_1', 'pe_reviewed', 'why', d)).rejects.toThrow(/not funded/);
+    expect(d.complete).toHaveBeenCalledTimes(1);
   });
 });
 

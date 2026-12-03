@@ -14,6 +14,13 @@ import { commitLineage, turnLineageMarkers } from '../../turn-lineage';
 import { chatCoveredByTurns } from '../llm-session/LLMSessionPlugin';
 import { ProgramWitnessRegistry } from '../../program-witness';
 import type { PluginPE } from '../../types';
+import { KNOWN_AI_TOOLS, type AiToolIdentity } from '../../ai-tools';
+
+/** The made-up tools these tests' stores belong to (`~/.sometool` is the `sometool` tool's), beside the known ones. */
+const TEST_TOOLS: readonly AiToolIdentity[] = [
+  ...KNOWN_AI_TOOLS,
+  ...['sometool', 'foo', 'newapp', 'dot', 'someapp', 'othercli'].map((n) => ({ tool: n, stores: [n], executables: n === 'foo' ? [n, 'foo-gateway'] : [n], packages: [] })),
+];
 
 const SENTINEL = 'PRIVACY_SENTINEL_DO_NOT_EMIT';
 const FIXTURE = path.join(__dirname, '__fixtures__', 'claude-code-session.jsonl');
@@ -85,7 +92,7 @@ describe('ProviderSessionPlugin — any session store, once', () => {
   });
   const registry = () => new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json'));
   const make = async (extra: Partial<ConstructorParameters<typeof ProviderSessionPlugin>[0]> = {}): Promise<ProviderSessionPlugin> => {
-    const p = new ProviderSessionPlugin({ roots: () => [root], statePath, now, registry: registry(), processes: running('sometool'), ...extra });
+    const p = new ProviderSessionPlugin({ aiTools: TEST_TOOLS, roots: () => [root], statePath, now, registry: registry(), processes: running('sometool'), ...extra });
     await p.init(fakeObserver());
     return p;
   };
@@ -522,7 +529,7 @@ describe('ProviderSessionPlugin — any session store, once', () => {
     moveHere: () => moveAgentLaneToSessionFiles(file, now),
   });
   const makeOn = async (claimFile: string, state = statePath): Promise<ProviderSessionPlugin> => {
-    const p = new ProviderSessionPlugin({ roots: () => [root], statePath: state, now, agentLane: laneClaim(claimFile), registry: registry(), processes: running('sometool') });
+    const p = new ProviderSessionPlugin({ aiTools: TEST_TOOLS, roots: () => [root], statePath: state, now, agentLane: laneClaim(claimFile), registry: registry(), processes: running('sometool') });
     await p.init(fakeObserver());
     return p;
   };
@@ -540,7 +547,7 @@ describe('ProviderSessionPlugin — any session store, once', () => {
   it('RED: on an unclaimed agent machine a store that is not the agent\'s own never claims it, and mints nothing', async () => {
     const claimFile = path.join(dir, '.provian', 'agent-lane.json');
     const other = path.join(dir, '.othercli'); fs.mkdirSync(path.join(other, 's'), { recursive: true });
-    const p = new ProviderSessionPlugin({ roots: () => [root, other], statePath, now, agentLane: laneClaim(claimFile), registry: registry(), processes: running('sometool', 'othercli') });
+    const p = new ProviderSessionPlugin({ aiTools: TEST_TOOLS, roots: () => [root, other], statePath, now, agentLane: laneClaim(claimFile), registry: registry(), processes: running('sometool', 'othercli') });
     await p.init(fakeObserver());
     fs.writeFileSync(path.join(other, 's', 'run.jsonl'), timed('call_sub', 2) + '\n');
     expect(await settle(p)).toHaveLength(0);
@@ -562,7 +569,7 @@ describe('ProviderSessionPlugin — any session store, once', () => {
       const wiring = wireAgentLane({ claimFile, launcherFile, registry: { programs: () => [] }, platform: 'linux', now, launcherNames: () => [] });
       expect(wiring.sessionLane.hasLauncher?.()).toBe(launcher);
       const state = path.join(d, 'state.json');
-      const p = new ProviderSessionPlugin({ roots: () => [root], statePath: state, now, agentLane: wiring.sessionLane, registry: registry(), processes: running('sometool') });
+      const p = new ProviderSessionPlugin({ aiTools: TEST_TOOLS, roots: () => [root], statePath: state, now, agentLane: wiring.sessionLane, registry: registry(), processes: running('sometool') });
       await p.init(fakeObserver());
       fs.writeFileSync(path.join(root, 'projects', 'p', `s-${launcher}.jsonl`), assistant(`msg_nl_${launcher}`, clock + 1, [call(`toolu_nl_${launcher}`)]) + '\n');
       expect(await settle(p)).toHaveLength(launcher ? 0 : 1);
@@ -623,7 +630,7 @@ describe('ProviderSessionPlugin — any session store, once', () => {
     let reads = 0;
     // The claim reads 'process' when the pass begins and has moved by the time the response closes.
     const moving = { record: () => (++reads <= 2 ? { lane: 'process' as const, cutMs: null } : { lane: 'session_files' as const, cutMs: cutAt }), claim: () => false, isAgentStore: () => true, moveHere: () => null };
-    const p = new ProviderSessionPlugin({ roots: () => [root], statePath, now, agentLane: moving, registry: registry(), processes: running('sometool') });
+    const p = new ProviderSessionPlugin({ aiTools: TEST_TOOLS, roots: () => [root], statePath, now, agentLane: moving, registry: registry(), processes: running('sometool') });
     await p.init(fakeObserver());
     const file = path.join(root, 'projects', 'p', 'mid.jsonl');
     fs.writeFileSync(file, timed('call_mid', 1, cutAt + 1) + '\n');
@@ -676,7 +683,7 @@ describe('ProviderSessionPlugin — any session store, once', () => {
     const cutAt = clock + 5;
     let moved = false;
     const lane = { record: () => (moved ? { lane: 'session_files' as const, cutMs: cutAt } : { lane: 'process' as const, cutMs: null }), claim: () => false, isAgentStore: () => true, moveHere: () => null };
-    const p = new ProviderSessionPlugin({ roots: () => [root], statePath, now, agentLane: lane, registry: registry(), processes: running('sometool') });
+    const p = new ProviderSessionPlugin({ aiTools: TEST_TOOLS, roots: () => [root], statePath, now, agentLane: lane, registry: registry(), processes: running('sometool') });
     await p.init(fakeObserver());
     const file = path.join(root, 'projects', 'p', 'open.jsonl');
     fs.writeFileSync(file, '');
@@ -695,7 +702,7 @@ describe('ProviderSessionPlugin — any session store, once', () => {
     const claimFile = path.join(dir, '.provian', 'agent-lane.json');
     expect(claimAgentLane('process', claimFile)).toBe(true);
     // Not the agent's own store, so only another lane (the described one) moves the machine.
-    const p = new ProviderSessionPlugin({ roots: () => [root], statePath, now, agentLane: { ...laneClaim(claimFile), isAgentStore: () => false }, registry: registry(), processes: running('sometool') });
+    const p = new ProviderSessionPlugin({ aiTools: TEST_TOOLS, roots: () => [root], statePath, now, agentLane: { ...laneClaim(claimFile), isAgentStore: () => false }, registry: registry(), processes: running('sometool') });
     await p.init(fakeObserver());
     const b = path.join(root, 'projects', 'p', 'replaced.jsonl');
     fs.writeFileSync(b, timed('call_old1') + '\n');
@@ -752,7 +759,7 @@ describe('ProviderSessionPlugin — any session store, once', () => {
     expect(claimAgentLane('process', claimFile)).toBe(true);
     const config = path.join(dir, '.config');
     for (const app of ['othercli', 'sometool']) fs.mkdirSync(path.join(config, app, 'projects'), { recursive: true });
-    const p = new ProviderSessionPlugin({ roots: () => [config], statePath, now, agentLane: laneClaim(claimFile), registry: registry(), processes: running('sometool', 'othercli') });
+    const p = new ProviderSessionPlugin({ aiTools: TEST_TOOLS, roots: () => [config], statePath, now, agentLane: laneClaim(claimFile), registry: registry(), processes: running('sometool', 'othercli') });
     await p.init(fakeObserver());
     const other = path.join(config, 'othercli', 'projects', 's.jsonl');
     const own = path.join(config, 'sometool', 'projects', 's.jsonl');
@@ -770,7 +777,7 @@ describe('ProviderSessionPlugin — any session store, once', () => {
     const claimFile = path.join(dir, '.provian', 'agent-lane.json');
     expect(claimAgentLane('process', claimFile)).toBe(true);
     const other = path.join(dir, '.othercli'); fs.mkdirSync(path.join(other, 's'), { recursive: true });
-    const p = new ProviderSessionPlugin({ roots: () => [root, other], statePath, now, agentLane: laneClaim(claimFile), registry: registry(), processes: running('sometool', 'othercli') });
+    const p = new ProviderSessionPlugin({ aiTools: TEST_TOOLS, roots: () => [root, other], statePath, now, agentLane: laneClaim(claimFile), registry: registry(), processes: running('sometool', 'othercli') });
     await p.init(fakeObserver());
     const sub = path.join(other, 's', 'run.jsonl');
     fs.writeFileSync(sub, '');
@@ -789,7 +796,7 @@ describe('ProviderSessionPlugin — any session store, once', () => {
   it('RED: a response closed after the process lane took the machine mid-pass is not minted here', async () => {
     // The pass began with no claim held; the process lane claims during it, so this lane's claim is refused.
     const raced = { record: () => null, claim: () => false, isAgentStore: () => true, moveHere: () => null };
-    const p = new ProviderSessionPlugin({ roots: () => [root], statePath, now, agentLane: raced, registry: registry(), processes: running('sometool') });
+    const p = new ProviderSessionPlugin({ aiTools: TEST_TOOLS, roots: () => [root], statePath, now, agentLane: raced, registry: registry(), processes: running('sometool') });
     await p.init(fakeObserver());
     const file = path.join(root, 'projects', 'p', 'raced.jsonl');
     fs.writeFileSync(file, timed('call_raced') + '\n');

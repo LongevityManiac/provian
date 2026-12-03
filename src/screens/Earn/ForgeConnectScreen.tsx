@@ -22,6 +22,11 @@
  * (a secure field, kept only in this screen's state until it is sent, then
  * cleared). The relay checks it with the provider, stores it encrypted, and
  * never returns it; the owner can replace or remove it.
+ * - Account proof (GitLab / Bitbucket, public and private repositories alike):
+ * the person's own commits earn for them once the forge confirms the account
+ * is theirs. They paste their own token (a secure field, cleared as soon as it
+ * is sent); the relay asks the forge whose account it is and which addresses
+ * it confirmed, keeps only hashes of those addresses, and never keeps the token.
  *
  * All relay calls ride the app's request-bound wallet auth
  * (RelayAPIService.makeAuthenticatedRequest) via the /v1/witnesses wallet
@@ -412,6 +417,7 @@ export default function ForgeConnectScreen({
                     </>
                 ) : (
                     <>
+                        <ForgeIdentityProof provider={provider} />
                         {notConfigured ? (
                             <View style={styles.infoCard}>
                                 <Ionicons name="time-outline" size={18} color={COLORS.textMuted} />
@@ -702,6 +708,89 @@ export default function ForgeConnectScreen({
         </SafeAreaView>
     );
 }
+
+// ─── GitLab / Bitbucket account proof ───────────────────────────────────
+
+/**
+ * The person proves their own GitLab/Bitbucket account, for public and private
+ * repositories alike: their token goes to the relay in one request, the relay asks
+ * the forge whose account it is and which addresses it confirmed, and keeps only
+ * hashes of those addresses. The token lives only in this field's state (a secure
+ * field) and is cleared as soon as it is sent, whatever the answer.
+ */
+const ForgeIdentityProof = ({ provider }: { provider: 'gitlab' | 'bitbucket' }): React.JSX.Element => {
+    const { t } = useTranslation();
+    const [token, setToken] = useState('');
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const [proven, setProven] = useState<{ username: string | null; verifiedEmailCount: number } | null>(null);
+    const submit = async (): Promise<void> => {
+        const value = token.trim();
+        setToken('');
+        if (!/^[\x21-\x7e]{8,512}$/.test(value)) {
+            setError(t('earn.forge.identity.invalid'));
+            return;
+        }
+        setError(null);
+        setSaving(true);
+        const result = await RelayAPIService.proveForgeIdentity(provider, value);
+        setSaving(false);
+        if (!result.ok) {
+            setError(
+                result.code === 'forge_credential_refused' ? t('earn.forge.identity.refused')
+                    : result.code === 'forge_account_not_a_person' ? t('earn.forge.identity.notPerson')
+                        : result.code === 'invalid_forge_credential' ? t('earn.forge.identity.invalid')
+                            : t('earn.forge.genericError'),
+            );
+            return;
+        }
+        setProven({ username: result.username, verifiedEmailCount: result.verifiedEmailCount });
+    };
+    return (
+        <View style={styles.formCard}>
+            <Text style={styles.inputLabel}>{t('earn.forge.identity.title')}</Text>
+            <Text style={styles.infoCardText}>{t(`earn.forge.identity.${provider}.explainer`)}</Text>
+            <Text style={styles.inputHelp}>{t('earn.forge.identity.privacy')}</Text>
+            {proven !== null && (
+                <Text style={proven.verifiedEmailCount > 0 ? styles.infoCardText : styles.inputError}>
+                    {proven.verifiedEmailCount > 0
+                        ? t('earn.forge.identity.proven', { username: proven.username ?? '' })
+                        : t('earn.forge.identity.noEmails', { username: proven.username ?? '' })}
+                </Text>
+            )}
+            <Text style={styles.inputLabel}>{t('earn.forge.identity.label')}</Text>
+            <TextInput
+                style={styles.input}
+                value={token}
+                onChangeText={(v) => {
+                    setToken(v);
+                    setError(null);
+                }}
+                secureTextEntry
+                autoCapitalize="none"
+                autoCorrect={false}
+                textContentType="none"
+                importantForAutofill="no"
+                accessibilityLabel={t('earn.forge.identity.label')}
+            />
+            {error && <Text style={styles.inputError}>{error}</Text>}
+            <ActionTouchable
+                style={[styles.ctaBtn, saving && styles.ctaBtnDisabled]}
+                onPress={submit}
+                disabled={saving}
+                activeOpacity={0.85}
+            >
+                <LinearGradient colors={GRADIENTS.primary} style={styles.ctaGradient}>
+                    {saving ? (
+                        <ActivityIndicator size="small" color={COLORS.onPrimary} />
+                    ) : (
+                        <Text style={styles.ctaText}>{t('earn.forge.identity.cta')}</Text>
+                    )}
+                </LinearGradient>
+            </ActionTouchable>
+        </View>
+    );
+};
 
 // ─── GitHub handoff sub-view ─────────────────────────────────────────────
 

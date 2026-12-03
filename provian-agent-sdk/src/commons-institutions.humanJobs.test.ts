@@ -217,16 +217,22 @@ describe('CommonsInstitutions.completeHumanJob', () => {
     institutions = new CommonsInstitutions({ ...BASE_CONFIG, fetch: mock.mockFetch });
   });
 
-  it('POSTs /v1/commons/jobs/:id/complete with empty body', async () => {
-    const result = await institutions.completeHumanJob('hjob_test_123');
+  it('POSTs /v1/commons/jobs/:id/complete naming the reviewed delivery', async () => {
+    const result = await institutions.completeHumanJob('hjob_test_123', 'pe_reviewed');
     expect(mock.calls[0].url).toBe('https://relay.test/v1/commons/jobs/hjob_test_123/complete');
     expect(mock.calls[0].method).toBe('POST');
-    expect(mock.calls[0].body).toEqual({});
+    expect(mock.calls[0].body).toEqual({ delivery_pe_id: 'pe_reviewed' });
     expect(result.status).toBe('completed');
   });
 
   it('rejects empty jobId', async () => {
-    await expect(institutions.completeHumanJob('')).rejects.toThrow(ProvianValidationError);
+    await expect(institutions.completeHumanJob('', 'pe_reviewed')).rejects.toThrow(ProvianValidationError);
+    expect(mock.calls).toHaveLength(0);
+  });
+
+  it('RED: rejects a confirmation that names no reviewed delivery, before any request', async () => {
+    await expect(institutions.completeHumanJob('hjob_test_123', '')).rejects.toThrow(/deliveryPeId is required/);
+    await expect(institutions.completeHumanJob('hjob_test_123', undefined as unknown as string)).rejects.toThrow(/deliveryPeId is required/);
     expect(mock.calls).toHaveLength(0);
   });
 });

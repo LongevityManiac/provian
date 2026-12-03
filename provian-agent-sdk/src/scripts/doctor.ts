@@ -298,7 +298,7 @@ export function installIntegrityCheck(
     status: health.ok ? 'green' : 'red',
     detail: health.ok
       ? `${health.checked.length} baked path(s) resolve — the service and git hook point at artifacts that exist`
-      : `${health.broken.length} of ${health.checked.length} baked path(s) NO LONGER EXIST. The observer cannot restart and the git hook is silently dead. Re-run the install so the service and hook point at a real artifact.`,
+      : `${health.broken.length} of ${health.checked.length} baked path(s) NO LONGER EXIST. The observer cannot restart and the git hook is silently dead. Run \`${repairCommand()}\` so the service and hook point at a real artifact.`,
   };
 }
 
@@ -408,9 +408,40 @@ export function transcriptPEsRecordedFromLog(logText: string): number {
     if (braceIdx === -1) continue;
     let extra: Record<string, unknown>;
     try { extra = JSON.parse(line.slice(braceIdx)) as Record<string, unknown>; } catch { continue; }
-    if (extra.plugin === 'transcript' && extra.idempotent_replay === false) n += 1;
+    if ((extra.plugin === 'transcript' || extra.plugin === 'provider_sessions') && extra.idempotent_replay === false) n += 1;
   }
   return n;
+}
+
+/** New PEs (never replays) a given plugin submitted in the log window. */
+export function pluginPEsRecordedFromLog(logText: string, plugin: string): number {
+  let n = 0;
+  for (const line of logText.split('\n')) {
+    const idx = line.indexOf('plugin PE submitted');
+    if (idx === -1) continue;
+    const braceIdx = line.indexOf('{', idx);
+    if (braceIdx === -1) continue;
+    let extra: Record<string, unknown>;
+    try { extra = JSON.parse(line.slice(braceIdx)) as Record<string, unknown>; } catch { continue; }
+    if (extra.plugin === plugin && extra.idempotent_replay === false) n += 1;
+  }
+  return n;
+}
+
+/** The plugins the observer's latest `starting observer` line lists (empty when none is in the window). */
+export function observerPluginsFromLog(logText: string): string[] {
+  let latest: string[] = [];
+  for (const line of logText.split('\n')) {
+    const idx = line.indexOf('starting observer');
+    if (idx === -1) continue;
+    const braceIdx = line.indexOf('{', idx);
+    if (braceIdx === -1) continue;
+    try {
+      const extra = JSON.parse(line.slice(braceIdx)) as Record<string, unknown>;
+      if (Array.isArray(extra.plugins)) latest = extra.plugins.filter((x): x is string => typeof x === 'string');
+    } catch { /* not this line */ }
+  }
+  return latest;
 }
 
 /**
@@ -515,9 +546,9 @@ export function localInferenceCheck(probe: LocalInferenceProbe): DoctorCheck {
   }
   const missing = running.map((r) => r.runtime).join(', ');
   const hint = running.map((r) => (
-    r.runtime === 'ollama' ? 'PROVIAN_OLLAMA_LOG=<path to Ollama server.log>'
-      : r.runtime === 'lmstudio' ? 'PROVIAN_LMSTUDIO_LOG=<path to an LM Studio server log>'
-        : 'PROVIAN_LLAMA_SERVER_LOG=<file llama-server stderr is redirected to>'
+    r.runtime === 'ollama' ? envFixLine('PROVIAN_OLLAMA_LOG', '<path to Ollama server.log>')
+      : r.runtime === 'lmstudio' ? envFixLine('PROVIAN_LMSTUDIO_LOG', '<path to an LM Studio server log>')
+        : envFixLine('PROVIAN_LLAMA_SERVER_LOG', '<file llama-server stderr is redirected to>')
   )).join('; ');
   return {
     name: 'local_inference',
@@ -579,8 +610,18 @@ export function harnessEmittingCheck(input: {
   emissionSource: DoctorReport['emission_source'];
   detectedHarness: string | null;
   mirrors: readonly UnwrittenMirror[];
+  /** No activity yet is a fault only on an agent's device (its agent should be working); on a
+   *  person's device it only means no AI tool has been used since the log window began. */
+  idleIsFault?: boolean;
 }): DoctorCheck {
   const { eitherGreen, emissionSource, detectedHarness, mirrors } = input;
+  if (!eitherGreen && input.idleIsFault === false && mirrors.length === 0) {
+    return {
+      name: 'harness_emitting',
+      status: 'skip',
+      detail: 'no AI tool activity in the recent log yet — nothing is wrong; use an AI tool on this machine and each response that calls a tool mints once',
+    };
+  }
   return {
     name: 'harness_emitting',
     // `eitherGreen` is the any-lane-green signal (otel / transcript / process —).
@@ -605,6 +646,11 @@ export function selectDoctorOutcome(input: {
   detectedHarness: string | null;
   /** stores whose harness isn't writing its mirror (see unwrittenMirrors). */
   unwrittenMirrors?: readonly UnwrittenMirror[];
+  /** Whether the OTLP receiver should be listening: an agent's device, or a program set up on the
+   *  OTel lane. On a person's device with none, it is off by design and never a fault. */
+  otelExpected?: boolean;
+  /** Whether no observed activity is a fault (an agent's device); default true. */
+  idleIsFault?: boolean;
 }): { status: 'green' | 'red'; next_step: string | null; next_command: string | null } {
   if (!input.hasCreds) {
     // The hosted install registers the device as part of the install line; there is no separate
@@ -621,7 +667,15 @@ export function selectDoctorOutcome(input: {
         next_command: cliCommand('register-device'),
       };
   }
-  if (!input.receiverReachable) {
+  if (input.otelExpected === false) {
+    if (!input.observerRunning) {
+      return {
+        status: 'red',
+        next_step: 'The observer is not running. Start it, then re-run doctor.',
+        next_command: startObserverCommand(),
+      };
+    }
+  } else if (!input.receiverReachable) {
     return {
       status: 'red',
       next_step: input.observerRunning
@@ -630,7 +684,7 @@ export function selectDoctorOutcome(input: {
       next_command: startObserverCommand(),
     };
   }
-  if (input.provianSide !== 'green') {
+  if (input.otelExpected !== false && input.provianSide !== 'green') {
     return {
       status: 'red',
       next_step: 'The receiver accepted a test span but no PE was produced within the wait window. Check ~/.provian/observer.log; ensure the observer is running with valid credentials.',
@@ -650,6 +704,10 @@ export function selectDoctorOutcome(input: {
       next_command: null,
     };
   }
+  if (noLaneGreen && input.idleIsFault === false) {
+    // A person's device with nothing used yet: armed, not broken.
+    return { status: 'green', next_step: null, next_command: null };
+  }
   if (noLaneGreen) {
     const guidance = harnessEnableGuidance(input.detectedHarness);
     return {
@@ -666,8 +724,22 @@ export function selectDoctorOutcome(input: {
  * How to (re)start the observer here. Hosted: `repair` re-installs the service / detached daemon
  * (and the restart hook) and returns — a foreground `observe` would block the agent's tool call.
  */
-function startObserverCommand(): string {
+function startObserverCommand(plat: NodeJS.Platform = process.platform): string {
+  // Windows: the installer puts `provian` (provian.cmd / provian.ps1) on the user's PATH, and the line
+  // must run as printed in PowerShell.
+  if (HOSTED_BUNDLE && plat === 'win32') return 'provian repair';
   return HOSTED_BUNDLE ? cliCommand('repair') : cliCommand('observe');
+}
+
+/** How to re-point the service and the git hook at a real artifact here. */
+function repairCommand(plat: NodeJS.Platform = process.platform): string {
+  if (HOSTED_BUNDLE) return plat === 'win32' ? 'provian repair' : cliCommand('repair');
+  return cliCommand('register-device');
+}
+
+/** A fix line that sets an environment variable for the observer, in the shell this platform uses. */
+export function envFixLine(name: string, value: string, plat: NodeJS.Platform = process.platform): string {
+  return plat === 'win32' ? `[Environment]::SetEnvironmentVariable('${name}', '${value}', 'User')` : `${name}=${value}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -830,10 +902,31 @@ export function logLaneChecks(tail: string, running: boolean, logCurrent: boolea
       : 'not active in the recent log — agent devices start it with the observer; on a human device it is off by design';
   out.push({
     name: 'transcript_watcher',
-    status: running && logCurrent && watcher.active && !zeroSources ? 'green' : 'red',
+    // Red only for a real fault: a watcher with zero sources, or one that should be running (its
+    // last run had it) while the observer is down or not logging. Not started at all is by design
+    // on a person's device (their AI tools' session files are read by the provider_sessions lane).
+    status: zeroSources ? 'red' : watcher.active ? (running && logCurrent ? 'green' : 'red') : 'skip',
     detail: notLogging
       ? `unknown — the running observer is not writing the log (see observer_log); the last logged run: ${watcherDetail}`
       : running || !watcher.active ? watcherDetail : `not running now (the observer is down); its last run: ${watcherDetail}`,
+  });
+
+  // The provider-session lane: the session files AI tools (Claude Code, Codex, ...) write on this
+  // machine, read in the providers' own formats. On by default on every device.
+  const providerOn = observerPluginsFromLog(tail).includes('provider_sessions');
+  const providerActs = pluginPEsRecordedFromLog(tail, 'provider_sessions');
+  out.push({
+    name: 'provider_sessions',
+    status: running && logCurrent && providerOn ? 'green' : 'skip',
+    detail: notLogging
+      ? 'unknown — the running observer is not writing the log (see observer_log)'
+      : !running
+        ? 'not reading — the lane runs inside the observer, which is down'
+        : providerOn
+          ? (providerActs > 0
+            ? `reading your AI tools' session files — ${providerActs} tool-calling response(s) recorded in the recent log`
+            : "reading your AI tools' session files (Claude Code, Codex and others) — each response that calls a tool mints once; none in the recent log yet")
+          : 'not in the recent log — an observer before this lane existed; it arrives by self-update',
   });
 
   // Lane 5 — the model-endpoint proxy witness lane. Default-on; it does
@@ -1042,6 +1135,27 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorRepo
         : 'no local inference source to witness'),
   });
 
+  // Which lanes this device runs. On a person's device the OTLP receiver listens only for a program
+  // set up on the OTel lane; AI tools' turns come from their session files (provider_sessions).
+  const isAgentDevice = creds.ownerType === 'agent';
+  let otelExpected = isAgentDevice;
+  if (!otelExpected) {
+    try { otelExpected = new ProgramWitnessRegistry(programWitnessPath(options.home ?? homedir())).programs().some((p) => p.lane === 'otel'); } catch { otelExpected = false; }
+  }
+  if (!otelExpected) {
+    checks.push({ name: 'receiver', status: 'skip', detail: 'off — no program on this machine is set up on the OTel lane, so the receiver is not started (by design)' });
+    checks.push({ name: 'provian_pipeline', status: 'skip', detail: 'skipped — the OTel lane is not in use here' });
+    const tailNoOtel = readLogTail(OBSERVER_LOG);
+    checks.push(...logLaneChecks(runLog ?? tailNoOtel, pid != null, logIsCurrent));
+    checks.push(installIntegrityCheck());
+    return finishDoctorReport({
+      checks, pid, accepted: false, provianSide: 'skip', otelEmitting: 'unknown',
+      transcriptEmitting: transcriptEmissionFromLog(tailNoOtel), processEmitting: processEmissionFromLog(tailNoOtel), detectedHarness,
+      localInference, inferenceEmitting, home: options.home ?? homedir(), pidFile: options.pidFile,
+      otelExpected: false, idleIsFault: isAgentDevice,
+    });
+  }
+
   // 3) Provian side — synthetic span → PE.
   log('Sending a test tool-orchestration span to the local receiver…');
   const traceId = randomBytes(16).toString('hex');
@@ -1104,6 +1218,7 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorRepo
   return finishDoctorReport({
     checks, pid, accepted, provianSide, otelEmitting, transcriptEmitting, processEmitting, detectedHarness,
     localInference, inferenceEmitting, home: options.home ?? homedir(), pidFile: options.pidFile,
+    otelExpected: true, idleIsFault: isAgentDevice,
   });
 }
 
@@ -1125,6 +1240,9 @@ export function finishDoctorReport(input: {
   inferenceEmitting: EmissionStatus;
   home: string;
   pidFile?: string;
+  /** See selectDoctorOutcome (defaults keep the agent-device rule). */
+  otelExpected?: boolean;
+  idleIsFault?: boolean;
 }): DoctorReport {
   const { checks, pid, otelEmitting, transcriptEmitting, detectedHarness } = input;
   const processEmitting: EmissionStatus = input.processEmitting ?? 'unknown';
@@ -1141,7 +1259,7 @@ export function finishDoctorReport(input: {
         : transcriptEmitting === 'green' ? 'transcript'
           : processEmitting === 'green' ? 'process'
             : null;
-  checks.push(harnessEmittingCheck({ eitherGreen, emissionSource, detectedHarness, mirrors }));
+  checks.push(harnessEmittingCheck({ eitherGreen, emissionSource, detectedHarness, mirrors, ...(input.idleIsFault !== undefined ? { idleIsFault: input.idleIsFault } : {}) }));
 
   const outcome = selectDoctorOutcome({
     hasCreds: true,
@@ -1153,6 +1271,8 @@ export function finishDoctorReport(input: {
     processEmitting,
     detectedHarness,
     unwrittenMirrors: mirrors,
+    ...(input.otelExpected !== undefined ? { otelExpected: input.otelExpected } : {}),
+    ...(input.idleIsFault !== undefined ? { idleIsFault: input.idleIsFault } : {}),
   });
 
   return {
@@ -1197,7 +1317,9 @@ export function renderReportLines(report: DoctorReport): string[] {
     out.push('');
   }
   if (report.status === 'green') {
-    out.push('  GREEN — capture is working. Your agent is earning from tool calls.');
+    out.push(report.harness_emitting === 'green'
+      ? '  GREEN — capture is working. Your agent is earning from tool calls.'
+      : '  GREEN — Provian is running. Use an AI tool here and each response that calls a tool mints once.');
   } else {
     out.push('  RED — capture is NOT confirmed yet.');
     if (report.next_step) out.push(`  Next: ${report.next_step}`);

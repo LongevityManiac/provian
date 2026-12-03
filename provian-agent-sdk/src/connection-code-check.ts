@@ -17,6 +17,7 @@ import * as fs from 'fs';
 import { isValidConnectionTokenFormat } from './connection-token-format';
 import { getDefaultKeystorePath } from './keystore';
 import { DEFAULT_PENDING_AGENT_WALLET_REGISTRATION_PATH } from './pending-wallet-registration';
+import { parseCodeIssuer, type CodeIssuer } from './code-issuer';
 
 /** MIRRORS AGENT_BOOTSTRAP_CODE_CHECK_ROUTE in provian-backend/src/core/agent-bootstrap-script.ts. */
 export const CONNECTION_CODE_CHECK_ROUTE = '/v1/bootstrap/agent/code';
@@ -27,7 +28,7 @@ const CHECK_TIMEOUT_MS = 30_000;
 
 export type ConnectionCodeCheck =
   /** The code is live, or this machine holds a wallet and request-link rules on the resume. */
-  | { verdict: 'proceed' }
+  | { verdict: 'proceed'; issuer?: CodeIssuer | null }
   | { verdict: 'dead' }
   | { verdict: 'rate_limited' }
   /**
@@ -78,12 +79,19 @@ async function askRelay(
     void res.body?.cancel().catch(() => undefined);
     return { verdict: 'unruled', answered: true, error: Object.assign(new Error('the invite code check did not finish'), { code: `HTTP_${res.status}` }) };
   }
+  let text: string;
   try {
     // The status arrives before the body: a connection dropped after a ruling is no ruling.
-    await res.text();
+    text = await res.text();
   } catch {
     if (signal.aborted) return timedOut();
     return { verdict: 'unruled', error: Object.assign(new Error('the connection dropped before the answer finished'), { code: 'ECONNRESET' }) };
+  }
+  if (ruling.verdict === 'proceed') {
+    // A live code also says whose it is, by public name, so the install can name them.
+    let body: unknown = null;
+    try { body = JSON.parse(text); } catch { body = null; }
+    return { verdict: 'proceed', issuer: parseCodeIssuer(body) };
   }
   return ruling;
 }

@@ -7,6 +7,10 @@
  *                      Mac has no touch screen, an iPad does.
  *   isIosSafari        Safari itself on an iPhone or iPad (not Chrome, Firefox, Edge or another
  *                      browser built on it). Safari's Share menu has Add to Home Screen.
+ *   isMacSafari        Safari itself on a Mac (not Chrome, Edge, Firefox or another browser). Safari
+ *                      on a Mac has File > Add to Dock; like the iPhone, it clears a site's storage
+ *                      after seven days without a visit, and a Dock web app keeps its own.
+ *   safariKind         'ios' or 'mac' for Safari on those devices, null for every other browser.
  *   isHandheldBrowser  a phone or tablet: iPhone, iPad, or Android. It cannot scan a QR code shown
  *                      on its own screen.
  *   isHomeScreenApp    opened from the Home Screen as its own app, not in a browser tab.
@@ -55,6 +59,21 @@ export function isIosSafari(nav: DeviceNavigator | null = currentNavigator()): b
     const ua = nav.userAgent ?? '';
     // Other browsers on iPhone and iPad name themselves; Safari does not.
     return /Safari\//.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS|OPT\/|YaBrowser|DuckDuckGo|GSA\/|Brave/.test(ua);
+}
+
+export function isMacSafari(nav: DeviceNavigator | null = currentNavigator()): boolean {
+    if (!nav || isIosBrowser(nav) || !reportsMac(nav)) return false;
+    const ua = nav.userAgent ?? '';
+    return /Safari\//.test(ua) && /Version\//.test(ua)
+        && !/Chrome\/|Chromium|CriOS|Edg\/|EdgA?\/|Firefox|FxiOS|OPR\/|Brave|YaBrowser|Vivaldi|DuckDuckGo/.test(ua);
+}
+
+export type SafariKind = 'ios' | 'mac' | null;
+
+export function safariKind(nav: DeviceNavigator | null = currentNavigator()): SafariKind {
+    if (isIosSafari(nav)) return 'ios';
+    if (isMacSafari(nav)) return 'mac';
+    return null;
 }
 
 export function isHandheldBrowser(nav: DeviceNavigator | null = currentNavigator()): boolean {

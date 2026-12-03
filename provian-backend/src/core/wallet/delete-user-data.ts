@@ -15,6 +15,8 @@ import { deleteWalletLocation, COMPLIANCE_EVENTS_COLLECTION } from '../jurisdict
 import { SESSION_COLLECTION } from '../jurisdiction/mint-compliance';
 import { DEVICE_AUTH_SECRETS_COLLECTION } from './device-auth-secrets';
 import { PASSKEY_BACKUPS_COLLECTION } from './passkey-backup';
+import { FORGE_IDENTITY_LINKS_COLLECTION, GITHUB_WALLET_LINKS_COLLECTION } from '../agent-attribution/author-mappings';
+import { GITHUB_IDENTITY_SESSIONS_COLLECTION } from '../witnesses/github-identity-link';
 import {
   SERVICE_INSTALLS_COLLECTION,
   revokeOwnedServiceInstalls,
@@ -54,6 +56,11 @@ export const USER_RECORD_DISPOSITIONS: Readonly<Record<string, 'deleted' | 'revo
     [HUMAN_APPROVAL_REQUESTS_COLLECTION]: 'deleted',
     [PRESENTATION_REQUESTS_COLLECTION]: 'deleted',
     [COMMONS_COLLECTIONS.MESSAGE_KEYS]: 'deleted',
+    // The person's proven forge accounts (GitHub sign-in links, GitLab/Bitbucket token proofs)
+    // and any GitHub sign-in still in progress. The per-commit forge ledger is not personal: kept.
+    [GITHUB_WALLET_LINKS_COLLECTION]: 'deleted',
+    [FORGE_IDENTITY_LINKS_COLLECTION]: 'deleted',
+    [GITHUB_IDENTITY_SESSIONS_COLLECTION]: 'deleted',
     devices: 'revoked',
     [SERVICE_INSTALLS_COLLECTION]: 'revoked',
     wallets: 'released',
@@ -175,6 +182,12 @@ export async function deleteUserRelayData(userId: string, deps: DeleteUserDataDe
   for (const ref of await refsWhere(db, APP_OUTPUT_KEYS_COLLECTION, 'owner_user_id', userId)) del(ref);
   for (const ref of await refsWhere(db, HUMAN_APPROVAL_REQUESTS_COLLECTION, 'human_user_id', userId)) del(ref);
   for (const ref of await refsWhere(db, PRESENTATION_REQUESTS_COLLECTION, 'human_user_id', userId)) del(ref);
+  // Proven forge identities are keyed by the human wallet (the account id too, for safety).
+  for (const walletId of new Set([userId, ...humanWallets.docs.map((w) => w.id)])) {
+    for (const name of [GITHUB_WALLET_LINKS_COLLECTION, FORGE_IDENTITY_LINKS_COLLECTION, GITHUB_IDENTITY_SESSIONS_COLLECTION]) {
+      for (const ref of await refsWhere(db, name, 'wallet_id', walletId)) del(ref);
+    }
+  }
   await commitInChunks(db, ops.splice(0));
 
   // The deletion fence and copy traversal cover mutable country/region projections too.

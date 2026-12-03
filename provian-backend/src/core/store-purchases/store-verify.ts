@@ -104,9 +104,27 @@ export async function verifyAppStorePurchase(
     throw error;
   }
   if (claimed.environment === 'sandbox' && !deps.acceptSandbox) return claimed;
-  if (deps.creds === null) throw new StoreVerifyError('store_verification_not_configured', 503);
+  return lookupAppStoreTransaction(deps, claimed.transactionId, claimed.environment);
+}
 
-  const host = claimed.environment === 'production' ? APP_STORE_HOSTS.Production : APP_STORE_HOSTS.Sandbox;
+/**
+ * The App Store's current answer about one transaction id (asked again when a held purchase is
+ * redeemed later, so a refund Apple has recorded since is seen). Apple's signed answer decides.
+ */
+export async function lookupAppStoreTransaction(
+  deps: {
+    readonly creds: AppStoreCredentials | null;
+    readonly fetch: StoreFetch;
+    readonly nowMs: number;
+    readonly trustedRootDer?: Buffer;
+  },
+  transactionId: string,
+  environment: 'production' | 'sandbox',
+): Promise<VerifiedStorePurchase> {
+  if (!/^[0-9]{1,32}$/.test(transactionId)) throw new StoreVerifyError('store_receipt_unverified', 402);
+  if (deps.creds === null) throw new StoreVerifyError('store_verification_not_configured', 503);
+  const claimed = { transactionId };
+  const host = environment === 'production' ? APP_STORE_HOSTS.Production : APP_STORE_HOSTS.Sandbox;
   const res = await deps.fetch(`${host}/inApps/v1/transactions/${claimed.transactionId}`, {
     method: 'GET',
     headers: { Authorization: `Bearer ${appStoreJwt(deps.creds, deps.nowMs)}` },

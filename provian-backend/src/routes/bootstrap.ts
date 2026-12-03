@@ -51,7 +51,7 @@ import * as fs from 'fs';
 import express, { Router, Request, Response } from 'express';
 import type { Firestore } from 'firebase-admin/firestore';
 import { isValidConnectionTokenFormat } from '../core/connection-token-format';
-import { readConnectionCodeStanding, type ConnectionCodeStanding } from '../core/agent-wallet/fleet-code';
+import { readConnectionCodeStanding, resolveConnectionTokenRecord, type ConnectionCodeStanding } from '../core/agent-wallet/fleet-code';
 import {
   buildAgentBootstrapScript,
   buildAgentBootstrapPowershell,
@@ -158,6 +158,53 @@ const CODE_CHECK_RESPONSES: Record<ConnectionCodeStanding, { status: number; bod
   issuer_not_linked: { status: 410, body: { error: 'fleet_code_issuer_not_linked' } },
   used: { status: 409, body: { error: 'connection_token_already_used' } },
 };
+
+/** What a live code's check says about whose code it is: public Commons names only. */
+export interface CodeIssuerPublicNames {
+  kind: 'human' | 'fleet';
+  /** The person the code links to, when they have an active public Commons profile. */
+  human_display_name?: string;
+  /** For a fleet code: the linked agent that issued it, by its public name. */
+  issuing_agent_display_name?: string;
+}
+
+const PUBLIC_NAME_MAX = 100;
+
+function publicName(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  const t = v.replace(/[\u0000-\u001f\u007f]/g, '').trim();
+  return t.length > 0 && t.length <= PUBLIC_NAME_MAX ? t : null;
+}
+
+/**
+ * The public names behind a live code: the issuing person's Commons display name when their
+ * profile is active and public, and, for a fleet code, the issuing agent's public name. Nothing
+ * private (no wallet id, address, email or user id) is returned. Never throws: a read that fails
+ * returns only the kind, and the install then says it could not name the person.
+ */
+export async function readCodeIssuerPublicNames(
+  db: Firestore,
+  cache: BootstrapRouterDeps['cache'],
+  token: string,
+): Promise<CodeIssuerPublicNames | null> {
+  try {
+    const record = await resolveConnectionTokenRecord({ db, cache }, token);
+    if (!record) return null;
+    const out: CodeIssuerPublicNames = { kind: record.kind };
+    const profile = await db.collection('commons_profiles').doc(record.issuerUserId).get();
+    const p = profile.exists ? (profile.data() ?? {}) as Record<string, unknown> : null;
+    const human = p && p.status === 'active' && p.participant_type === 'human' ? publicName(p.display_name) : null;
+    if (human) out.human_display_name = human;
+    if (record.kind === 'fleet' && record.issuedByAgentWalletId) {
+      const agent = await db.collection('agent_wallets').doc(record.issuedByAgentWalletId).get();
+      const name = agent.exists ? publicName((agent.data() ?? {}).display_name) : null;
+      if (name) out.issuing_agent_display_name = name;
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
 
 export function createBootstrapRouter(deps: BootstrapRouterDeps): Router {
   const { db, cache } = deps;
@@ -277,8 +324,12 @@ export function createBootstrapRouter(deps: BootstrapRouterDeps): Router {
         res.status(400).json({ error: 'invalid_connection_token' });
         return;
       }
-      const { status, body } = CODE_CHECK_RESPONSES[await readConnectionCodeStanding({ db, cache }, token, Date.now())];
-      res.status(status).json(body);
+      const standing = await readConnectionCodeStanding({ db, cache }, token, Date.now());
+      const { status, body } = CODE_CHECK_RESPONSES[standing];
+      // A live code also says whose it is, by public Commons name only, so the install can name
+      // the person it links the agent to (and whose phone holds the recovery copy) before linking.
+      const issuer = standing === 'live' ? await readCodeIssuerPublicNames(db, cache, token) : null;
+      res.status(status).json(issuer ? { ...body, issuer } : body);
     } catch (error) {
       console.error('[Bootstrap] code check error:', error);
       res.status(503).set('Cache-Control', 'no-store').json({ error: 'code_check_unavailable' });

@@ -16,6 +16,8 @@ import type { PayoutDeps } from '../payout/on-demand-payout';
 import type { StorePurchaseDeps } from './store-purchase-service';
 import {
   acknowledgePlayPurchase,
+  lookupAppStoreTransaction,
+  StoreVerifyError,
   verifyAppStorePurchase,
   verifyPlayPurchase,
   type AppStoreCredentials,
@@ -80,5 +82,14 @@ export function createStorePurchaseDeps(params: {
     verifyAppStore: (jws) => verifyAppStorePurchase({ creds: appStore, fetch: fetchFn, nowMs: Date.now(), acceptSandbox }, jws),
     verifyPlay: (input) => verifyPlayPurchase({ creds: play, fetch: fetchFn, nowMs: Date.now() }, input),
     acknowledgePlay: (input) => acknowledgePlayPurchase({ creds: play, fetch: fetchFn, nowMs: Date.now() }, input),
+    // A held purchase is asked about again at redemption: Apple by its transaction id, Play by the
+    // token kept with it. A Play purchase held before tokens were kept is asked about when the app
+    // presents it again.
+    recheckPurchase: async (doc) => {
+      if (doc.platform === 'app_store') return lookupAppStoreTransaction({ creds: appStore, fetch: fetchFn, nowMs: Date.now() }, doc.transaction_id, doc.environment);
+      if (typeof doc.play_purchase_token !== 'string') throw new StoreVerifyError('store_recheck_needs_presentation', 409);
+      return verifyPlayPurchase({ creds: play, fetch: fetchFn, nowMs: Date.now() },
+        { productId: doc.product_id, purchaseToken: doc.play_purchase_token, packageName: undefined });
+    },
   };
 }

@@ -15,15 +15,18 @@
  * (D) the Provian hook did not run the repo's OWN post-commit that
  * `core.hooksPath` had diverted git away from.
  *
- * THE MODEL. Provian ADDS its capture without REMOVING any hook git would
- * otherwise run:
+ * THE MODEL. Provian ADDS its capture without REMOVING or CHANGING any hook git
+ * would otherwise run:
  * - Default repo (no core.hooksPath): append into `.git/hooks/post-commit`.
- * - Global capture (global core.hooksPath -> ~/.provian/hooks): the Provian
- * hook CHAINS to the repo's `.git/hooks/post-commit` (the template's
- * self-aware chain block, active only when it runs from ~/.provian/hooks).
- * - Repo with its own core.hooksPath: append into THAT path's post-commit,
- * preserving the file's existing content (marker-based), and NOT chaining to
- * `.git/hooks` (the repo deliberately chose its own path).
+ * - Global capture (global core.hooksPath -> ~/.provian/hooks): that directory
+ * holds a dispatcher for EVERY hook name git runs. Each one passes the call on,
+ * with the same arguments, standard input and exit status, to the hook git would
+ * have run without Provian: the earlier global (or system) core.hooksPath when
+ * one was set, otherwise the repo's own hooks directory. A failing pre-commit
+ * still blocks, commit-msg still edits the message, git-lfs pre-push still
+ * uploads. Only post-commit adds the Provian capture, in a subshell, first.
+ * - Repo with its own core.hooksPath: git never reads the global directory
+ * there; append into THAT path's post-commit, preserving the file's content.
  *
  * The pure decisions (`resolveActiveHooksDir`, `composePostCommit`) carry their
  * own RED negative controls (hook-install.test.ts,).
@@ -52,7 +55,7 @@ export const PREV_HOOKS_PATH_FILE = path.join(os.homedir(), '.provian', '.prev-h
 // ---------------------------------------------------------------------------
 
 export interface GitConfigIO {
-  get(scope: 'global' | 'local', key: string, cwd?: string): string | null;
+  get(scope: 'global' | 'local' | 'system', key: string, cwd?: string): string | null;
   set(scope: 'global' | 'local', key: string, value: string, cwd?: string): void;
   unset(scope: 'global' | 'local', key: string, cwd?: string): void;
   repoRoot(cwd: string): string | null;
@@ -247,31 +250,56 @@ export function shellQuote(value: string): string {
  * preserved) rewritten, and only with a section whose own script EXISTS — never
  * the `npx` fallback, never a path this process merely computed. A hook the user
  * did not install is never created; a repo-local hook is never touched.
+ *
+ * A global directory written before every hook had a dispatcher (a lone
+ * post-commit, sometimes beside copies of the user's earlier global hooks) is
+ * rewritten into the full dispatcher set here too (while the global
+ * `core.hooksPath` points at it), so an installed box stops
+ * silencing its repos' own hooks on the next observer start.
  */
 export function healGlobalHook(
-  opts: { hooksDir?: string; section?: string; exists?: (p: string) => boolean } = {},
+  opts: {
+    hooksDir?: string;
+    section?: string;
+    exists?: (p: string) => boolean;
+    git?: GitConfigIO;
+    prevFile?: string;
+  } = {},
 ): 'healed' | 'current' | 'absent' | 'skipped' {
   const exists = opts.exists ?? realProbe.exists;
-  const hookPath = path.join(opts.hooksDir ?? GLOBAL_HOOKS_DIR, 'post-commit');
+  const hooksDir = opts.hooksDir ?? GLOBAL_HOOKS_DIR;
+  const hookPath = path.join(hooksDir, 'post-commit');
   let existing: string;
   try { existing = fs.readFileSync(hookPath, 'utf-8'); } catch { return 'absent'; }
   const have = markerBlock(existing);
   if (have === null) return 'absent';
+  const git = opts.git ?? realGit;
+  const active = git.get('global', 'core.hooksPath');
+  const needsDispatchers = !existing.includes(DISPATCH_MARKER) && active !== null && samePath(active, hooksDir);
   const haveScripts = extractScriptPaths(have);
   const broken = !have.includes('PROVIAN_NODE=') || haveScripts.length === 0 || !haveScripts.every(exists);
-  if (!broken) return 'current';
-  const section = opts.section ?? buildSection();
-  if (section.includes(NPX_REPORT_PE_FALLBACK)) return 'skipped';
-  // Compare and replace ONLY the marker block: the template carries its own
-  // `#!/bin/sh` ahead of the start marker, so a whole-section compare would call
-  // every hook stale and each heal would stack another shebang line.
-  const want = markerBlock(section);
-  if (want === null) return 'skipped';
-  const wantScripts = extractScriptPaths(want);
-  if (wantScripts.length === 0 || !wantScripts.every(exists)) return 'skipped';
-  if (have === want) return 'current';
-  writeHook(hookPath, composePostCommit(existing, want));
-  return 'healed';
+  let block = have;
+  let outcome: 'healed' | 'current' | 'skipped' = 'current';
+  if (broken) {
+    const section = opts.section ?? buildSection();
+    // Compare and replace ONLY the marker block: the template carries its own
+    // `#!/bin/sh` ahead of the start marker, so a whole-section compare would call
+    // every hook stale and each heal would stack another shebang line.
+    const want = section.includes(NPX_REPORT_PE_FALLBACK) ? null : markerBlock(section);
+    const wantScripts = want === null ? [] : extractScriptPaths(want);
+    if (want === null || wantScripts.length === 0 || !wantScripts.every(exists)) outcome = 'skipped';
+    else if (want !== have) { block = want; outcome = 'healed'; }
+  }
+  if (needsDispatchers) {
+    const prior = readPrevHooksPath(opts.prevFile ?? PREV_HOOKS_PATH_FILE);
+    const usablePrior = prior !== null && isUsableGitConfigPath(prior) && !samePath(prior, hooksDir) ? prior : null;
+    const system = usablePrior === null ? git.get('system', 'core.hooksPath') : null;
+    const chainBase = usablePrior ?? (system !== null && isUsableGitConfigPath(system) && !samePath(system, hooksDir) ? system : null);
+    writeGlobalDispatchers(hooksDir, block, chainBase);
+    return 'healed';
+  }
+  if (outcome === 'healed') writeHook(hookPath, composePostCommit(existing, block));
+  return outcome;
 }
 
 function markerBlock(text: string): string | null {
@@ -334,11 +362,202 @@ export function installIntoRepo(
   return { hookPath, action, hooksDir };
 }
 
+// ---------------------------------------------------------------------------
+// Global capture: a faithful dispatcher for every git hook
+// ---------------------------------------------------------------------------
+
 /**
- * Global install: set global `core.hooksPath` -> ~/.provian/hooks, MERGING the
- * user's prior global hooks into it first (hole A), so their existing global
- * hooks keep running. Non-interactive by construction — used by `--yes`,
- * `register-device`, and the agent bootstrap alike.
+ * Every hook name git looks up in the hooks directory (githooks(5)). While the
+ * global `core.hooksPath` points at Provian's directory, git reads ALL of these
+ * from there and nowhere else, so each one must exist and pass the call on, or a
+ * repo's own hook silently stops running. `fsmonitor-watchman` is absent on
+ * purpose: git runs it only from the path `core.fsmonitor` names, never by lookup.
+ */
+export const GIT_HOOK_NAMES: readonly string[] = [
+  'applypatch-msg', 'pre-applypatch', 'post-applypatch',
+  'pre-commit', 'pre-merge-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit',
+  'pre-rebase', 'post-checkout', 'post-merge', 'pre-push',
+  'pre-receive', 'update', 'proc-receive', 'post-receive', 'post-update',
+  'reference-transaction', 'push-to-checkout', 'pre-auto-gc', 'post-rewrite',
+  'sendemail-validate', 'post-index-change',
+  'p4-changelist', 'p4-prepare-changelist', 'p4-post-changelist', 'p4-pre-submit',
+];
+
+/** The first line after the shebang of every dispatcher Provian writes. */
+export const DISPATCH_MARKER = '# --- Provian hook dispatcher ---';
+
+/** Hooks found in Provian's directory that Provian did not write are kept here and still run. */
+export const KEPT_HOOKS_SUBDIR = '.user-hooks';
+
+/**
+ * What git does for a hook name when the repo has no such hook. For almost every
+ * name that is nothing. Two names change git's behavior by merely existing:
+ * `push-to-checkout` replaces git's built-in "update the checked-out branch if the
+ * tree is clean" step, so without a repo hook the dispatcher performs that step
+ * itself; `proc-receive` is required whenever git calls it, so without a repo hook
+ * it fails just as git would.
+ */
+function noHookDefault(name: string): string {
+  if (name === 'push-to-checkout') {
+    return [
+      'git update-index -q --ignore-submodules --refresh || { echo "Up-to-date check failed" >&2; exit 1; }',
+      'git diff-files --quiet --ignore-submodules -- || { echo "Working directory has unstaged changes" >&2; exit 1; }',
+      'if git rev-parse -q --verify HEAD >/dev/null 2>&1; then',
+      '  git diff-index --quiet --cached --ignore-submodules HEAD -- || { echo "Working directory has staged changes" >&2; exit 1; }',
+      '  git read-tree -u -m HEAD "$1" || { echo "Could not update working tree to new HEAD" >&2; exit 1; }',
+      'else',
+      '  git read-tree -u -m "$1" || { echo "Could not update working tree to new HEAD" >&2; exit 1; }',
+      'fi',
+      'exit 0',
+    ].join('\n');
+  }
+  if (name === 'proc-receive') return 'echo "fail to run proc-receive hook" >&2\nexit 1';
+  return 'exit 0';
+}
+
+/**
+ * The dispatcher git runs for `name`. `chainBase` is the hooks path git used
+ * before Provian (the earlier global, else system, `core.hooksPath`), or null when
+ * git used each repo's own hooks directory. `capture` (post-commit only) is the
+ * Provian marker block; it runs in a subshell so its early exits never skip the
+ * repo's hook.
+ */
+export function buildDispatcher(name: string, chainBase: string | null, capture?: string): string {
+  const base = chainBase === null ? '' : (process.platform === 'win32' ? chainBase.replace(/\\/g, '/') : chainBase);
+  const lines: string[] = [
+    '#!/bin/sh',
+    DISPATCH_MARKER,
+    '# Git reads every hook from this directory while the global core.hooksPath',
+    '# points here. Each hook is passed on, with the same arguments, standard input',
+    '# and exit status, to the hook git would have run without Provian: the earlier',
+    '# hooks path when one was set, otherwise the repo\'s own hooks directory.',
+    `provian_hook_name=${shellQuote(name)}`,
+    `provian_previous=${shellQuote(base)}`,
+  ];
+  if (capture !== undefined) {
+    lines.push('(', capture, ')');
+  }
+  lines.push(
+    'provian_hooks_home=$(cd "$(dirname "$0")" 2>/dev/null && pwd)',
+    'provian_dir=',
+    'if [ -n "$provian_previous" ]; then',
+    '  provian_dir=$provian_previous',
+    '  case $provian_dir in "~/"*) provian_dir="$HOME/${provian_dir#"~/"}" ;; esac',
+    'elif [ -n "$GIT_COMMON_DIR" ]; then',
+    '  provian_dir="$GIT_COMMON_DIR/hooks"',
+    'elif [ -n "$GIT_DIR" ] && [ -d "$GIT_DIR" ]; then',
+    '  provian_common=$GIT_DIR',
+    '  if [ -f "$GIT_DIR/commondir" ]; then',
+    '    IFS= read -r provian_rel < "$GIT_DIR/commondir"',
+    '    case $provian_rel in /*|[A-Za-z]:*) provian_common=$provian_rel ;; *) provian_common="$GIT_DIR/$provian_rel" ;; esac',
+    '  fi',
+    '  provian_dir="$provian_common/hooks"',
+    'else',
+    '  provian_common=$(git rev-parse --git-common-dir 2>/dev/null) && [ -n "$provian_common" ] && provian_dir="$provian_common/hooks"',
+    'fi',
+    'provian_target=',
+    'if [ -n "$provian_dir" ] && [ -f "$provian_dir/$provian_hook_name" ] && [ -x "$provian_dir/$provian_hook_name" ]; then',
+    `  grep -qF ${shellQuote(DISPATCH_MARKER)} "$provian_dir/$provian_hook_name" 2>/dev/null || provian_target="$provian_dir/$provian_hook_name"`,
+    'fi',
+    `provian_own="$provian_hooks_home/${KEPT_HOOKS_SUBDIR}/$provian_hook_name"`,
+    '{ [ -f "$provian_own" ] && [ -x "$provian_own" ]; } || provian_own=',
+  );
+  if (capture !== undefined) {
+    // The capture above already reported this commit: a chained post-commit that
+    // carries a Provian section runs everything else it holds, without reporting twice.
+    lines.push(
+      'for provian_hook in "$provian_own" "$provian_target"; do',
+      `  [ -n "$provian_hook" ] && grep -qF ${shellQuote(HOOK_START_MARKER)} "$provian_hook" 2>/dev/null && { PROVIAN_DISABLE_HOOK=1; export PROVIAN_DISABLE_HOOK; }`,
+      'done',
+    );
+  }
+  lines.push(
+    'if [ -n "$provian_own" ] && [ -n "$provian_target" ]; then',
+    '  provian_stdin=$(mktemp "${TMPDIR:-/tmp}/provian-hook.XXXXXX") || exit 1',
+    '  cat > "$provian_stdin"',
+    '  "$provian_own" "$@" < "$provian_stdin"',
+    '  provian_status=$?',
+    '  if [ "$provian_status" -eq 0 ]; then',
+    '    "$provian_target" "$@" < "$provian_stdin"',
+    '    provian_status=$?',
+    '  fi',
+    '  rm -f "$provian_stdin"',
+    '  exit "$provian_status"',
+    'fi',
+    '[ -n "$provian_own" ] && exec "$provian_own" "$@"',
+    '[ -n "$provian_target" ] && exec "$provian_target" "$@"',
+    noHookDefault(name),
+    '',
+  );
+  return lines.join('\n');
+}
+
+function expandHome(p: string): string {
+  return p === '~' ? os.homedir() : p.startsWith('~/') ? path.join(os.homedir(), p.slice(2)) : p;
+}
+
+function samePath(a: string, b: string): boolean {
+  return path.resolve(expandHome(a)) === path.resolve(expandHome(b));
+}
+
+function readOrNull(file: string): string | null {
+  try { return fs.readFileSync(file, 'utf-8'); } catch { return null; }
+}
+
+function readPrevHooksPath(prevFile: string): string | null {
+  const v = readOrNull(prevFile)?.trim() ?? '';
+  return v.length > 0 ? v : null;
+}
+
+/**
+ * Write the dispatcher for every hook name into `targetDir`. A hook already there
+ * that Provian did not write (an older install copied the user's earlier global
+ * hooks in, or the user added one) is dropped only when it is byte-for-byte the
+ * hook the dispatcher now chains to; otherwise it is kept in `.user-hooks/` and
+ * the dispatcher runs it too. Returns the names kept.
+ */
+export function writeGlobalDispatchers(targetDir: string, capture: string, chainBase: string | null): string[] {
+  fs.mkdirSync(targetDir, { recursive: true });
+  const keptDir = path.join(targetDir, KEPT_HOOKS_SUBDIR);
+  const chainDir = chainBase !== null && path.isAbsolute(expandHome(chainBase)) ? expandHome(chainBase) : null;
+  const kept: string[] = [];
+  for (const name of GIT_HOOK_NAMES) {
+    const file = path.join(targetDir, name);
+    let content = readOrNull(file);
+    let mode = 0o755;
+    try { mode = fs.statSync(file).mode & 0o777; } catch { /* absent */ }
+    if (content !== null && !content.includes(DISPATCH_MARKER)) {
+      if (name === 'post-commit' && hasProvianSection(content)) {
+        // An older global post-commit: whatever sits outside the Provian section.
+        const block = markerBlock(content) ?? '';
+        const rest = content.replace(block, '').trim();
+        content = rest === '' || rest === '#!/bin/sh' ? null : `${rest}\n`;
+      }
+      if (content !== null) {
+        const chained = chainDir === null ? null : readOrNull(path.join(chainDir, name));
+        if (chained === null || chained.trim() !== content.trim()) {
+          const keptFile = path.join(keptDir, name);
+          if (!fs.existsSync(keptFile)) {
+            fs.mkdirSync(keptDir, { recursive: true });
+            fs.writeFileSync(keptFile, content, { mode: mode | 0o700 });
+            fs.chmodSync(keptFile, mode | 0o700);
+          }
+          kept.push(name);
+        }
+      }
+    }
+    writeHook(file, buildDispatcher(name, chainBase, name === 'post-commit' ? capture : undefined));
+  }
+  return kept;
+}
+
+/**
+ * Global install: set global `core.hooksPath` -> ~/.provian/hooks, with a
+ * dispatcher for every hook name there, so every repo's own hooks (or the user's
+ * earlier global hooks path) keep running exactly as before, and post-commit adds
+ * the Provian capture. The earlier global value is remembered for uninstall.
+ * Non-interactive by construction — used by `--yes`, `register-device`, `repair`
+ * and the agent bootstrap alike.
  */
 export function installGlobal(
   opts: {
@@ -352,27 +571,78 @@ export function installGlobal(
   const git = opts.git ?? realGit;
   const targetDir = opts.targetDir ?? GLOBAL_HOOKS_DIR;
   const prevFile = opts.prevFile ?? PREV_HOOKS_PATH_FILE;
-  const prior = git.get('global', 'core.hooksPath');
-  const merged: string[] = [];
-
-  if (prior && path.resolve(prior) !== path.resolve(targetDir) && fs.existsSync(prior)) {
-    // Copy the user's prior global hooks in first (never overwrite ours), so a
-    // prior global pre-commit / post-merge / etc. keeps firing under the new path.
-    fs.mkdirSync(targetDir, { recursive: true });
-    for (const file of fs.readdirSync(prior)) {
-      const src = path.join(prior, file);
-      const dest = path.join(targetDir, file);
-      if (!fs.statSync(src).isFile() || fs.existsSync(dest)) continue;
-      fs.copyFileSync(src, dest);
-      fs.chmodSync(dest, fs.statSync(src).mode);
-      merged.push(file);
+  const current = git.get('global', 'core.hooksPath');
+  let prior: string | null;
+  if (current !== null && samePath(current, targetDir)) {
+    prior = readPrevHooksPath(prevFile);
+  } else {
+    prior = current;
+    if (prior !== null) {
+      fs.mkdirSync(path.dirname(prevFile), { recursive: true });
+      fs.writeFileSync(prevFile, prior, 'utf-8');
+    } else {
+      try { fs.unlinkSync(prevFile); } catch { /* none */ }
     }
-    // Remember the prior path so `--remove` can restore it.
-    fs.mkdirSync(path.dirname(prevFile), { recursive: true });
-    fs.writeFileSync(prevFile, prior, 'utf-8');
   }
+  const usablePrior = prior !== null && isUsableGitConfigPath(prior) && !samePath(prior, targetDir) ? prior : null;
+  const system = usablePrior === null ? git.get('system', 'core.hooksPath') : null;
+  const chainBase = usablePrior ?? (system !== null && isUsableGitConfigPath(system) && !samePath(system, targetDir) ? system : null);
 
-  const { hookPath, action } = installIntoHooksDir(targetDir, opts.section ?? buildSection());
+  const hookPath = path.join(targetDir, 'post-commit');
+  const existing = readOrNull(hookPath);
+  const action: InstallAction = existing === null ? 'created' : hasProvianSection(existing) ? 'updated' : 'appended';
+  const section = opts.section ?? buildSection();
+  const merged = writeGlobalDispatchers(targetDir, markerBlock(section) ?? section, chainBase);
   git.set('global', 'core.hooksPath', targetDir);
   return { hookPath, action, merged };
+}
+
+/**
+ * Undo the global install: the global `core.hooksPath` goes back to the value it
+ * had before Provian (or is unset when there was none), but only while it still
+ * points at Provian's directory; every dispatcher Provian wrote is removed.
+ * Hooks kept in `.user-hooks/` are left where they are and named in the result.
+ */
+export function uninstallGlobal(
+  opts: { git?: GitConfigIO; targetDir?: string; prevFile?: string } = {},
+): { restored: string | null; unset: boolean; removed: string[]; kept: string[]; unusablePrior: boolean } {
+  const git = opts.git ?? realGit;
+  const targetDir = opts.targetDir ?? GLOBAL_HOOKS_DIR;
+  const prevFile = opts.prevFile ?? PREV_HOOKS_PATH_FILE;
+  const removed: string[] = [];
+  let entries: string[] = [];
+  try { entries = fs.readdirSync(targetDir); } catch { /* none */ }
+  for (const name of entries) {
+    const file = path.join(targetDir, name);
+    const content = readOrNull(file);
+    if (content === null) continue;
+    if (content.includes(DISPATCH_MARKER)) {
+      fs.unlinkSync(file);
+      removed.push(name);
+    } else if (name === 'post-commit' && hasProvianSection(content)) {
+      const rest = content.replace(markerBlock(content) ?? '', '').trim();
+      if (rest === '' || rest === '#!/bin/sh') fs.unlinkSync(file);
+      else fs.writeFileSync(file, `${rest}\n`, { mode: 0o755 });
+      removed.push(name);
+    }
+  }
+  let kept: string[] = [];
+  try { kept = fs.readdirSync(path.join(targetDir, KEPT_HOOKS_SUBDIR)); } catch { /* none */ }
+
+  const prior = readPrevHooksPath(prevFile);
+  const current = git.get('global', 'core.hooksPath');
+  let restored: string | null = null;
+  let unset = false;
+  const unusablePrior = prior !== null && !isUsableGitConfigPath(prior);
+  if (current !== null && samePath(current, targetDir)) {
+    if (prior !== null && isUsableGitConfigPath(prior) && !samePath(prior, targetDir)) {
+      git.set('global', 'core.hooksPath', prior);
+      restored = prior;
+    } else {
+      git.unset('global', 'core.hooksPath');
+      unset = true;
+    }
+  }
+  try { fs.unlinkSync(prevFile); } catch { /* none */ }
+  return { restored, unset, removed, kept, unusablePrior };
 }

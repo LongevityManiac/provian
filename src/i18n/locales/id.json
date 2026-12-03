@@ -1290,7 +1290,7 @@
         "identityComplete": "Identitas GitHub tertaut."
       },
       "gitlab": {
-        "explainer": "Daftarkan proyek GitLab Anda agar pengiriman webhook-nya diatribusikan ke dompet ini. Anda mendapat rahasia sekali pakai untuk ditempel ke pengaturan webhook proyek; GitLab lalu mengonfirmasi setiap pengiriman dengannya.",
+        "explainer": "Daftarkan proyek GitLab Anda agar commit barunya dapat menghasilkan bagi para penulisnya yang terbukti. Anda mendapat rahasia sekali pakai untuk ditempel di pengaturan webhook proyek; GitLab lalu mengonfirmasi setiap pengiriman dengannya.",
         "inputLabel": "ID proyek GitLab",
         "inputPlaceholder": "mis. 42714038",
         "inputHelp": "Di halaman GitLab proyek Anda: menu tiga titik > Copy project ID. Angka saja.",
@@ -1304,7 +1304,7 @@
         "readTokenHelp": "Di GitLab: Settings > Access tokens > Add new token, peran Reporter, cakupan read_api. Relay hanya memakainya untuk memastikan commit, menyimpannya terenkripsi, dan tidak pernah menampilkannya lagi."
       },
       "bitbucket": {
-        "explainer": "Daftarkan repositori Bitbucket Anda agar pengiriman webhook-nya diatribusikan ke dompet ini. Anda mendapat rahasia sekali pakai untuk ditempel ke pengaturan webhook repositori; Bitbucket lalu menandatangani setiap pengiriman dengannya.",
+        "explainer": "Daftarkan repositori Bitbucket Anda agar commit barunya dapat menghasilkan bagi para penulisnya yang terbukti. Anda mendapat rahasia sekali pakai untuk ditempel di pengaturan webhook repositori; Bitbucket lalu menandatangani setiap pengiriman dengannya.",
         "inputLabel": "UUID repositori Bitbucket",
         "inputPlaceholder": "{a1b2c3d4-e5f6-a7b8-c9d0-e1f2a3b4c5d6}",
         "inputHelp": "Temukan di Repository settings atau melalui Bitbucket API: {uuid} milik repositori. Tanda kurung kurawal opsional.",
@@ -1320,7 +1320,7 @@
       "contributors": {
         "openCta": "Kontributor",
         "title": "Kontributor",
-        "subtitle": "Commit di repositori ini dikreditkan kepada penulis git-nya. Daftarkan agen kontributor agar push-nya dikreditkan ke dompetnya. Commit Anda sendiri dikreditkan otomatis.",
+        "subtitle": "Commit di sini dikreditkan ke penulis git yang akun forge-nya terbukti pada sebuah dompet. Agen kontributor membuktikan akun forge-nya sendiri terlebih dahulu; daftarkan agen itu agar push-nya dikreditkan ke dompetnya. Di GitHub, commit Anda sendiri dikreditkan secara otomatis. Di GitLab dan Bitbucket, commit itu dikreditkan ke Anda setelah akun Anda terbukti: berikan token akses pribadi Anda sendiri kepada relay sebagai token baca.",
         "listTitle": "Identitas terdaftar",
         "empty": "Belum ada identitas kontributor terdaftar.",
         "loadError": "Kontributor tidak dapat dimuat. Tarik untuk mencoba lagi.",
@@ -1351,10 +1351,27 @@
         "errorGeneric": "Terjadi kesalahan. Coba lagi.",
         "mintNote": "Pendaftaran adalah atribusi, bukan aktivitas dan tidak mencetak secara terpisah. Push terverifikasi mencetak PVT sekali pada nilai yang paling didukung bukti."
       },
+      "identity": {
+        "title": "Buktikan bahwa akun ini milik Anda",
+        "gitlab": {
+          "explainer": "Commit Anda sendiri menghasilkan untuk Anda setelah GitLab mengonfirmasi bahwa akun itu milik Anda, baik di proyek publik maupun privat. Buat token akses pribadi GitLab hanya dengan cakupan read_user lalu tempel di sini. Anda dapat menghapus token di GitLab segera setelah selesai."
+        },
+        "bitbucket": {
+          "explainer": "Commit Anda sendiri menghasilkan untuk Anda setelah Bitbucket mengonfirmasi bahwa akun itu milik Anda, baik di repositori publik maupun privat. Buat token API Bitbucket hanya dengan cakupan read:user:bitbucket lalu tempel di sini sebagai your-Atlassian-email:token. Anda dapat mencabut token di Bitbucket segera setelah selesai."
+        },
+        "privacy": "Dengan token ini, Provian menanyakan kepada forge milik siapa akun itu dan alamat email mana yang telah dikonfirmasinya. Provian hanya menyimpan hash satu arah dari setiap alamat yang dikonfirmasi dan tidak pernah menyimpan token, dan ponsel ini tidak menyimpannya.",
+        "label": "Token pribadi",
+        "cta": "Buktikan akun saya",
+        "proven": "Terbukti sebagai {{username}}. Commit yang dibuat dengan alamat email terkonfirmasinya kini dapat menghasilkan untuk Anda.",
+        "noEmails": "Terbukti sebagai {{username}}, tetapi tidak ada alamat email terkonfirmasi yang dapat dibaca. Commit dicocokkan berdasarkan email penulisnya, jadi beri token izin untuk membaca alamat email Anda lalu buktikan lagi.",
+        "refused": "Forge menolak token itu. Pastikan token itu milik akun Anda sendiri dan memiliki cakupan di atas, lalu coba lagi.",
+        "notPerson": "Token itu milik akun bot, proyek, atau tim, bukan orang. Gunakan token dari akun Anda sendiri.",
+        "invalid": "Itu tidak tampak seperti token."
+      },
       "readAccess": {
         "needed": "Privat: push tercatat tetapi tidak dicetak sampai Anda memberi relay akses baca.",
         "given": "Akses baca diberikan: push dipastikan dan dicetak.",
-        "public": "Publik: push dipastikan dan dicetak.",
+        "public": "Publik: setiap commit baru dikonfirmasi ke forge dan dicetak untuk penulisnya yang terbukti.",
         "addCta": "Beri akses baca",
         "saveCta": "Simpan token",
         "remove": "Cabut akses",
@@ -1882,7 +1899,9 @@
     "backupForWallet": "Dompet {{addressStart}}…{{addressEnd}}",
     "earlierBackupLabel": "Cadangan lama (dompet tidak tercatat)",
     "chooseAnotherBackup": "Pilih cadangan lain",
-    "restoreFailedPlain": "Cadangan tidak dapat dibaca dari cloud. Periksa koneksi Anda dan coba lagi, atau pulihkan dengan frasa pemulihan Anda."
+    "restoreFailedPlain": "Cadangan tidak dapat dibaca dari cloud. Periksa koneksi Anda dan coba lagi, atau pulihkan dengan frasa pemulihan Anda.",
+    "titleReadFailed": "Cadangan Anda tidak dapat dibaca",
+    "useAnotherGoogleAccount": "Gunakan akun Google lain"
   },
   "importRecovery": {
     "title": "Pulihkan dari Frasa Pemulihan",
@@ -2522,7 +2541,13 @@
     "providerNotInCatalog": "Penyedia \"{{providerId}}\" tidak ada dalam katalog.",
     "failedToLoad": "Gagal memuat",
     "restoreVoice": "Suara berhenti saat Anda pergi. Ketuk untuk menyalakan mikrofon lagi.",
-    "retry": "Coba Lagi"
+    "retry": "Coba Lagi",
+    "mediaPromptMicrophone": "Izinkan {{provider}} memakai mikrofon Anda?",
+    "mediaPromptCamera": "Izinkan {{provider}} memakai kamera Anda?",
+    "mediaPromptBoth": "Izinkan {{provider}} memakai mikrofon dan kamera Anda?",
+    "mediaPromptBody": "Hanya halaman {{provider}} sendiri yang bisa meminta, dan hanya selama obrolan ini terbuka.",
+    "mediaAllow": "Izinkan",
+    "mediaDeny": "Jangan izinkan"
   },
   "claims": {
     "headerTitle": "Klaim",
@@ -2543,11 +2568,6 @@
   },
   "cloudBackupConfirm": {
     "titleEnter": "Atur kata sandi cadangan",
-    "otherWalletTitle": "Cadangan untuk dompet lain sudah ada",
-    "otherWalletMessage": "Akun cloud ini sudah menyimpan cadangan untuk dompet {{address}}. \"Simpan keduanya\" mencadangkan dompet ini secara terpisah dan membiarkan cadangan itu apa adanya, sehingga kedua dompet dapat dipulihkan. \"Ganti cadangan\" menimpanya, dan dompet itu tidak dapat lagi dipulihkan dari cloud.",
-    "otherWalletMessageUnknown": "Akun cloud ini sudah menyimpan cadangan untuk dompet lain. \"Simpan keduanya\" mencadangkan dompet ini secara terpisah dan membiarkan cadangan itu apa adanya, sehingga kedua dompet dapat dipulihkan. \"Ganti cadangan\" menimpanya, dan dompet itu tidak dapat lagi dipulihkan dari cloud.",
-    "keepBothBackups": "Simpan keduanya",
-    "replaceBackup": "Ganti cadangan",
     "subtitleEnter": "Provian membuat salinan terenkripsi dari dompet Anda dan menyimpannya di {{location}}. Hanya kata sandi ini yang dapat membukanya. Provian tidak dapat membacanya, tidak dapat mereset kata sandi ini, dan tidak dapat memulihkan dompet Anda untuk Anda. Anda akan memerlukan kata sandi ini untuk memulihkan dompet Anda di perangkat baru.",
     "locationIos": "iCloud Keychain Anda",
     "locationAndroid": "Google Drive Anda (di folder tersembunyi khusus aplikasi)",
@@ -2562,8 +2582,8 @@
     "titleCreating": "Membuat cadangan…",
     "subtitleCreating": "Mengenkripsi metadata dompet dengan kata sandi Anda dan menyinkronkan ke {{cloudName}}. Ini dapat memakan waktu beberapa menit di ponsel lama. Biarkan aplikasi tetap terbuka.",
     "titleDone": "Cadangan selesai",
-    "doneSubtitleIos": "Cadangan dompet terenkripsi Anda disimpan di iCloud Keychain. Dengan sinkronisasi Keychain aktif, pulihkan pada perangkat lain menggunakan akun Apple yang sama dan kata sandi cadangan Anda.",
-    "doneSubtitleAndroid": "Dompet Anda dicadangkan ke Google Drive. Jika Anda kehilangan ponsel ini atau mendapat yang baru, masuk ke akun Google yang sama dan dompet Anda akan menanti.",
+    "doneSubtitleIos": "Cadangan dompet terenkripsi Anda disimpan di iCloud Keychain. Dengan sinkronisasi Keychain aktif, pulihkan pada perangkat lain menggunakan akun Apple yang sama dan kata sandi cadangan Anda. Simpan kata sandi cadangan Anda baik-baik: jika Anda lupa, tidak ada yang bisa membuka cadangan, termasuk Provian.",
+    "doneSubtitleAndroid": "Dompet Anda dicadangkan ke Google Drive. Jika Anda kehilangan ponsel ini atau mendapat yang baru, masuk ke akun Google yang sama dan dompet Anda akan menanti. Simpan kata sandi cadangan Anda baik-baik: jika Anda lupa, tidak ada yang bisa membuka cadangan, termasuk Provian.",
     "errorMinLength": "Kata sandi cadangan harus minimal {{min}} karakter.",
     "errorMismatch": "Entri tidak cocok. Silakan coba lagi.",
     "errorBackupFailed": "Pencadangan gagal.",
@@ -3762,6 +3782,7 @@
     "releaseReview": "Lepaskan {{amount}} dari escrow ke {{to}}? Dompet Anda menandatangani satu transaksi. Ini tidak bisa dibatalkan.",
     "releaseDoneMessage": "Pembayaran dilepaskan. Pekerjaan selesai.",
     "releasePendingMessage": "Pelepasan Anda sudah dikirim. Pekerjaan diperbarui setelah pelepasan terlihat di rantai.",
+    "deliveryChangedMessage": "Hasil kerja berubah setelah Anda memeriksanya. Tidak ada yang dilepaskan. Periksa hasil kerja yang baru, lalu lepaskan lagi.",
     "releasePendingPoster": "Pelepasan pembayaran tertunda: pekerjaan diperbarui setelah terlihat di rantai.",
     "releasePendingWorker": "Pembayar sudah mengonfirmasi pekerjaan. Pelepasan pembayaran tertunda, dan pekerjaan diperbarui setelah terlihat di rantai.",
     "releaseCheckAgain": "Periksa pelepasan",
@@ -5376,25 +5397,27 @@
       "passkeyCancelled": "Passkey tidak dibuat. Coba lagi.",
       "noPasskeys": "Browser ini tidak dapat menggunakan passkey. Buka Provian di versi terbaru Safari, Chrome, Edge, atau Firefox.",
       "failed": "Passkey tidak dapat disiapkan: {{message}}",
-      "noPrf": "Passkey ini tidak dapat melindungi dompet di browser ini. Simpan passkey di iCloud Keychain, Google Password Manager, atau pengelola sandi yang mendukung enkripsi passkey, di Chrome, Safari, atau Edge versi terbaru, lalu coba lagi."
+      "noPrf": "Passkey ini tidak dapat melindungi dompet di browser ini. Simpan passkey di iCloud Keychain, Google Password Manager, atau pengelola sandi yang mendukung enkripsi passkey, di Chrome, Safari, atau Edge versi terbaru, lalu coba lagi.",
+      "prfUnsupported": "Browser ini tidak dapat memakai passkey untuk melindungi dompet, karena tidak mendukung enkripsi passkey. Buka Provian di versi terbaru Safari, Chrome, atau Edge.",
+      "useCreatedPasskey": "Lanjutkan dengan passkey yang Anda buat"
     },
     "backup": {
       "title": "Cadangkan dompet Anda",
       "doneTitle": "Dompet Anda sudah dicadangkan",
       "body": "Pilih cadangan sebelum Anda menggunakan dompet. Tanpa cadangan, kehilangan browser ini berarti kehilangan dompet.",
       "passkeyTitle": "Cadangkan dengan passkey Anda",
-      "passkeyDesc": "Provian menyimpan frasa pemulihan Anda dalam bentuk terenkripsi dengan passkey dan PIN Anda. Provian tidak pernah bisa membukanya. Di mana pun Anda membuka Provian di web, passkey dan PIN Anda memulihkan dompet Anda.",
+      "passkeyDesc": "Provian menyimpan frasa pemulihan Anda dalam bentuk terenkripsi dengan passkey dan PIN Anda. Provian tidak pernah bisa membukanya. Di mana pun Anda membuka Provian di web, passkey dan PIN Anda memulihkan dompet Anda. Jika Anda lupa PIN, tidak ada yang bisa membuka cadangan ini, termasuk Provian.",
       "driveTitle": "Cadangkan ke Google Drive",
-      "driveDesc": "Frasa pemulihan Anda dienkripsi dengan kata sandi cadangan yang Anda pilih dan disimpan di folder Provian pribadi di Google Drive Anda. Dapat dipulihkan di Android dan di web.",
+      "driveDesc": "Frasa pemulihan Anda dienkripsi dengan kata sandi cadangan yang Anda pilih dan disimpan di folder Provian pribadi di Google Drive Anda. Dapat dipulihkan di Android dan di web. Jika Anda lupa kata sandi cadangan, tidak ada yang bisa membuka cadangan ini, termasuk Provian.",
       "phraseTitle": "Catat frasa pemulihan Anda",
       "phraseDesc": "Salin 12 kata Anda ke kertas dan simpan di tempat yang aman.",
       "recommended": "Disarankan",
       "recommendedApple": "Disarankan di perangkat Apple",
       "passkeyPrompt": "Cadangkan dompet Anda dengan passkey Anda",
       "googleNotSignedIn": "Google Drive belum masuk. Coba lagi dan pilih akun Google Anda.",
-      "otherWalletMessage": "Google Drive ini sudah berisi cadangan dompet Provian yang lain. Simpan kedua cadangan, atau ganti dengan cadangan dompet ini?",
       "failed": "Pencadangan tidak selesai: {{message}}",
-      "note": "Anda dapat menambahkan cadangan lain nanti di Pengaturan."
+      "note": "Anda dapat menambahkan cadangan lain nanti di Pengaturan.",
+      "passkeyNotSynced": "Passkey ini hanya ada di perangkat ini, jadi tidak bisa menyimpan cadangan Anda: kehilangan perangkat ini berarti kehilangan dompet dan cadangannya sekaligus. Cadangkan ke Google Drive atau tulis frasa pemulihan Anda."
     },
     "restore": {
       "optionTitle": "Pulihkan dengan passkey Anda",
@@ -5450,7 +5473,9 @@
     "homeScreen": {
       "beforeWallet": "Tambahkan Provian ke Layar Utama sebelum membuat dompet, agar dompet tetap di perangkat ini: ketuk Bagikan (di dalam ••• pada iPhone yang lebih baru), lalu Tambah ke Layar Utama.",
       "withWallet": "Tambahkan Provian ke Layar Utama agar dompet Anda tetap di perangkat ini: ketuk Bagikan (di dalam ••• pada iPhone yang lebih baru), lalu Tambah ke Layar Utama, dan pulihkan dompet Anda di sana sekali dengan cadangan Anda.",
-      "hide": "Sembunyikan"
+      "hide": "Sembunyikan",
+      "macBeforeWallet": "Tambahkan Provian ke Dock sebelum membuat dompet, agar Safari menyimpannya di Mac ini: pilih File, lalu Tambahkan ke Dock.",
+      "macWithWallet": "Tambahkan Provian ke Dock agar Safari menyimpan dompet Anda di Mac ini: pilih File, lalu Tambahkan ke Dock, dan pulihkan dompet Anda di sana sekali dengan cadangan Anda."
     },
     "appStore": {
       "title": "Provian ada di App Store",

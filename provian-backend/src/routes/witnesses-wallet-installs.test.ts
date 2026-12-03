@@ -190,7 +190,9 @@ function buildApp(store: FakeStore, forge: FakeForge = new FakeForge(), now: () 
   app.use(express.json());
   app.use('/v1/witnesses', createWitnessesGitLabRouter(deps, { runProbe: forge.runner, now, probeRepo: forge.probeRepo }));
   app.use('/v1/witnesses', createWitnessesBitbucketRouter(deps, { runProbe: forge.runner, now, probeRepo: forge.probeRepo }));
-  app.use('/v1/witnesses', createWitnessesInstallsRouter(deps, { probeRepo: forge.probeRepo, now }));
+  // A project token answers to the forge as no person: it proves no identity.
+  const proveIdentity = async () => ({ ok: false as const, status: 403 as const, error: 'forge_account_not_a_person' });
+  app.use('/v1/witnesses', createWitnessesInstallsRouter(deps, { probeRepo: forge.probeRepo, now, proveIdentity }));
   return app;
 }
 
@@ -721,7 +723,7 @@ describe('read access for provider confirmation (private repositories)', () => {
     const set = await request(app).post('/v1/witnesses/installs/gitlab/124/read-token')
       .set('Authorization', 'Bearer valid:user_1').send({ token: TOKEN });
     expect(set.status).toBe(200);
-    expect(set.body).toEqual({ read_token_set: true, installation_id: '124' });
+    expect(set.body).toEqual({ read_token_set: true, installation_id: '124', identity_proven: false });
     const row = installFor(store, 'gitlab', 'group/private');
     expect(typeof row.read_token_sealed).toBe('string');
     expect(JSON.stringify(row)).not.toContain(TOKEN);

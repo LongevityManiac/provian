@@ -55,6 +55,7 @@ import {
     type AgentOnboardingErrorMessage,
 } from '../../core/agents/agentOnboardingErrors';
 import BackButton from '../../components/BackButton';
+import RestoreOsToggle, { restoreCommandFor, type RestoreOs } from './RestoreOsToggle';
 
 type Phase = 'gating' | 'loading' | 'ready' | 'hidden' | 'error';
 
@@ -69,7 +70,9 @@ const RecoverAgentScreen = (): React.JSX.Element => {
 
     const [phase, setPhase] = useState<Phase>('gating');
     // The restore command carries no key; the key lives only in the sensitive display below.
-    const [command, setCommand] = useState<string | null>(null);
+    const [commands, setCommands] = useState<{ command: string; windowsCommand: string } | null>(null);
+    const [os, setOs] = useState<RestoreOs>('unix');
+    const command = commands ? restoreCommandFor(os, commands) : null;
     const [keyRevealed, setKeyRevealed] = useState(false);
     const {
         value: recoveredKey,
@@ -81,7 +84,7 @@ const RecoverAgentScreen = (): React.JSX.Element => {
         clipboardClearMs: 60_000,
         onHide: () => {
             setKeyRevealed(false);
-            setCommand(null);
+            setCommands(null);
             setPhase((p) => (p === 'ready' ? 'hidden' : p));
         },
     });
@@ -138,7 +141,7 @@ const RecoverAgentScreen = (): React.JSX.Element => {
                     }, biometricAction);
 
                     const restore = buildAgentRestoreCommand({ walletId, recoveredKeyHex, relayUrl: resolveRelayBaseUrl() });
-                    setCommand(restore.command);
+                    setCommands({ command: restore.command, windowsCommand: restore.windowsCommand });
                     setKeyRevealed(false);
                     holdKey(restore.key);
                     setPhase('ready');
@@ -275,6 +278,8 @@ const RecoverAgentScreen = (): React.JSX.Element => {
                                 {t('recoverAgent.step1Title')}
                             </Text>
                             <Text style={styles.stepBody}>{t('recoverAgent.step1Body')}</Text>
+
+                            <RestoreOsToggle os={os} onChange={setOs} />
 
                             <ActionTouchable style={styles.cmdBlock} onPress={onCopy} activeOpacity={0.7}>
                                 <Text style={styles.cmdText} selectable>{command}</Text>

@@ -15,6 +15,7 @@ import {
     issuePasskeyChallenge,
     listPasskeyBackups,
     storePasskeyBackup,
+    authenticatorDataSaysSynced,
     validateEnvelope,
     verifyAssertionSignature,
 } from './passkey-backup';
@@ -80,12 +81,15 @@ function assertion(key: ReturnType<typeof passkey>, challenge: string, opts: { o
     const clientData = Buffer.from(JSON.stringify({ type: opts.type ?? 'webauthn.get', challenge, origin: opts.origin ?? ORIGIN, crossOrigin: false }));
     const authData = Buffer.concat([
         crypto.createHash('sha256').update(opts.rpId ?? RP_ID).digest(),
-        Buffer.from([opts.flags ?? 0x05]),
+        Buffer.from([opts.flags ?? SYNCED_UV]),
         Buffer.from([0, 0, 0, 7]),
     ]);
     const signature = crypto.sign('sha256', Buffer.concat([authData, crypto.createHash('sha256').update(clientData).digest()]), key.privateKey);
     return { credential_id: key.credentialId, authenticator_data: b64url(authData), client_data_json: b64url(clientData), signature: b64url(signature) };
 }
+
+/** UP + UV + BE + BS: a user-verified answer from a passkey synced beyond its device. */
+const SYNCED_UV = 0x01 | 0x04 | 0x08 | 0x10;
 
 const envelope = () => ({
     v: 1, kdf: 'pbkdf2-sha256+hkdf-sha256', iterations: 600000,
@@ -93,12 +97,19 @@ const envelope = () => ({
     ct: crypto.randomBytes(80).toString('base64'),
 });
 
+/** A store body for `key`, with a fresh assertion of it over a relay challenge. */
+async function storeBody(mem: ReturnType<typeof memoryDb>, key: ReturnType<typeof passkey>, opts: { flags?: number; wallet?: string } = {}) {
+    const { challenge } = await issuePasskeyChallenge(mem.db);
+    return {
+        credential_id: key.credentialId, public_key_spki: key.spki, public_key_alg: -7, rp_id: RP_ID,
+        wallet_address: opts.wallet ?? ADDRESS, envelope: envelope(),
+        assertion: assertion(key, challenge, { flags: opts.flags }),
+    };
+}
+
 async function stored(mem: ReturnType<typeof memoryDb>) {
     const key = passkey();
-    await storePasskeyBackup(mem.db, { userId: 'user_1', accountWalletAddress: ADDRESS, body: {
-        credential_id: key.credentialId, public_key_spki: key.spki, public_key_alg: -7, rp_id: RP_ID,
-        wallet_address: ADDRESS, envelope: envelope(),
-    } });
+    await storePasskeyBackup(mem.db, { userId: 'user_1', accountWalletAddress: ADDRESS, body: await storeBody(mem, key) });
     return key;
 }
 
@@ -172,19 +183,75 @@ describe('passkey backup', () => {
     it('RED: a backup can name only the account\'s own wallet, and a credential stays with its account', async () => {
         const mem = memoryDb();
         const key = passkey();
-        const body = { credential_id: key.credentialId, public_key_spki: key.spki, public_key_alg: -7, rp_id: RP_ID, wallet_address: ADDRESS, envelope: envelope() };
-        await expect(storePasskeyBackup(mem.db, { userId: 'user_1', accountWalletAddress: '0x' + '99'.repeat(20), body }))
+        await expect(storePasskeyBackup(mem.db, { userId: 'user_1', accountWalletAddress: '0x' + '99'.repeat(20), body: await storeBody(mem, key) }))
             .rejects.toMatchObject({ status: 403, code: 'wallet_address_not_this_account' });
-        await storePasskeyBackup(mem.db, { userId: 'user_1', accountWalletAddress: ADDRESS, body });
-        await expect(storePasskeyBackup(mem.db, { userId: 'user_2', accountWalletAddress: ADDRESS, body }))
+        await storePasskeyBackup(mem.db, { userId: 'user_1', accountWalletAddress: ADDRESS, body: await storeBody(mem, key) });
+        await expect(storePasskeyBackup(mem.db, { userId: 'user_2', accountWalletAddress: ADDRESS, body: await storeBody(mem, key) }))
             .rejects.toMatchObject({ status: 409, code: 'credential_belongs_to_another_account' });
+    });
+
+    it('a synced passkey refreshes its own backup; RED: a passkey kept on one device is refused, judged from the signed flags', async () => {
+        const mem = memoryDb();
+        const key = passkey();
+        // Device-bound (no BE, no BS) and eligible-but-not-synced (BE only): both refused, nothing stored.
+        for (const flags of [0x05, 0x05 | 0x08]) {
+            await expect(storePasskeyBackup(mem.db, { userId: 'user_1', accountWalletAddress: ADDRESS, body: await storeBody(mem, key, { flags }) }))
+                .rejects.toMatchObject({ status: 422, code: 'passkey_not_synced' });
+        }
+        expect(mem.col(PASSKEY_BACKUPS_COLLECTION).size).toBe(0);
+        // A body that merely claims to be synced, with the flags left out of the signed data, is refused too.
+        const body = await storeBody(mem, key, { flags: 0x05 });
+        await expect(storePasskeyBackup(mem.db, { userId: 'user_1', accountWalletAddress: ADDRESS, body: { ...body, synced: true, backup_eligible: true } }))
+            .rejects.toMatchObject({ code: 'passkey_not_synced' });
+        // Synced: stored, and refreshed later for the same wallet.
+        await storePasskeyBackup(mem.db, { userId: 'user_1', accountWalletAddress: ADDRESS, body: await storeBody(mem, key) });
+        await storePasskeyBackup(mem.db, { userId: 'user_1', accountWalletAddress: ADDRESS, body: await storeBody(mem, key) });
+        expect(mem.col(PASSKEY_BACKUPS_COLLECTION).size).toBe(1);
+        expect(authenticatorDataSaysSynced(Buffer.alloc(37, 0x18))).toBe(true);
+        expect(authenticatorDataSaysSynced(Buffer.alloc(36, 0x18))).toBe(false);
+    });
+
+    it('RED: storing needs a fresh assertion of the stored key: none, a replayed challenge, another key or another credential are refused', async () => {
+        const mem = memoryDb();
+        const key = passkey();
+        const base = await storeBody(mem, key);
+        const { assertion: _omit, ...noAssertion } = base;
+        await expect(storePasskeyBackup(mem.db, { userId: 'user_1', accountWalletAddress: ADDRESS, body: noAssertion }))
+            .rejects.toMatchObject({ status: 400, code: 'passkey_assertion_required' });
+        await storePasskeyBackup(mem.db, { userId: 'user_1', accountWalletAddress: ADDRESS, body: base });
+        await expect(storePasskeyBackup(mem.db, { userId: 'user_1', accountWalletAddress: ADDRESS, body: base }))
+            .rejects.toMatchObject({ code: 'challenge_unknown_or_expired' });
+        const other = passkey();
+        const { challenge } = await issuePasskeyChallenge(mem.db);
+        const signedByOther = { ...(await storeBody(mem, key)), assertion: assertion({ ...other, credentialId: key.credentialId }, challenge) };
+        await expect(storePasskeyBackup(mem.db, { userId: 'user_1', accountWalletAddress: ADDRESS, body: signedByOther }))
+            .rejects.toMatchObject({ code: 'assertion_signature_invalid' });
+        const wrongCredential = await storeBody(mem, key);
+        await expect(storePasskeyBackup(mem.db, { userId: 'user_1', accountWalletAddress: ADDRESS, body: { ...wrongCredential, assertion: { ...wrongCredential.assertion, credential_id: other.credentialId } } }))
+            .rejects.toMatchObject({ code: 'assertion_credential_mismatch' });
+    });
+
+    it('RED: a passkey\'s backup is never replaced by another wallet\'s, nor its public key swapped', async () => {
+        const mem = memoryDb();
+        const key = passkey();
+        await storePasskeyBackup(mem.db, { userId: 'user_1', accountWalletAddress: ADDRESS, body: await storeBody(mem, key) });
+        const OTHER = '0x' + '34'.repeat(20);
+        await expect(storePasskeyBackup(mem.db, { userId: 'user_1', accountWalletAddress: OTHER, body: await storeBody(mem, key, { wallet: OTHER }) }))
+            .rejects.toMatchObject({ status: 409, code: 'credential_backs_up_another_wallet' });
+        const swapped = passkey();
+        const body = await storeBody(mem, { ...swapped, credentialId: key.credentialId });
+        await expect(storePasskeyBackup(mem.db, { userId: 'user_1', accountWalletAddress: ADDRESS, body }))
+            .rejects.toMatchObject({ status: 409, code: 'public_key_mismatch' });
+        const [record] = [...mem.col(PASSKEY_BACKUPS_COLLECTION).values()];
+        expect(record.wallet_address).toBe(ADDRESS);
+        expect(record.public_key_spki).toBe(key.spki);
     });
 
     it('RED: a localhost RP is refused in production', async () => {
         const mem = memoryDb();
         const key = passkey();
         await expect(storePasskeyBackup(mem.db, { userId: 'user_1', accountWalletAddress: ADDRESS, body: {
-            credential_id: key.credentialId, public_key_spki: key.spki, public_key_alg: -7, rp_id: 'localhost', wallet_address: ADDRESS, envelope: envelope(),
+            ...(await storeBody(mem, key)), rp_id: 'localhost',
         } })).rejects.toMatchObject({ code: 'rp_id_not_allowed' });
     });
 

@@ -11,6 +11,7 @@ import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import { launcherRecordKey, processLaneStatePath, processLauncherPath, readLauncherRecord, recordLauncher } from '../observer/plugins/process-lane/launcher';
+import { cliPrefix } from '../cli-command';
 
 export { processLaneStatePath };
 
@@ -39,7 +40,7 @@ const STATE_TEXT: Record<string, string> = {
   starting: 'starting — a launcher was just recorded; the observer reads it within seconds',
   active: 'active — each command your harness launches seals one PE when it completes',
   inert_other_lane: 'off — this agent has another witness lane (session files, the model proxy or OTel), which witnesses its work',
-  no_launcher: 'flagged — no launcher is recorded, so none of your commands are witnessed; run "$HOME/.provian/bin/provian" process-lane record once from your own session',
+  no_launcher: 'flagged — no launcher is recorded, so none of your commands are witnessed; run ' + cliPrefix(true) + ' process-lane record once from your own session',
   launcher_not_seen: 'flagged — no running program matches the recorded launcher; run `process-lane record` from your own harness',
   launcher_unconfirmed: 'checking — your harness is starting programs that do not start the recorded way; any provian command you run re-records it',
   launcher_changed: 'flagged — your harness changed how it starts commands; run `process-lane record` from your own harness',

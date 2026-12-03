@@ -45,7 +45,7 @@ export {
 } from './agentRekeyCrypto';
 
 export type RekeyResult =
-  | { ok: true; newAddress: string; command: string; payload: string; sweep: AgentSweepResult }
+  | { ok: true; newAddress: string; command: string; windowsCommand: string; payload: string; sweep: AgentSweepResult }
   | { ok: false; code: string };
 
 /**
@@ -124,6 +124,7 @@ export async function rekeyAgent(params: {
     ok: true,
     newAddress: res.new_address,
     command: instructions.command,
+    windowsCommand: instructions.windowsCommand,
     payload: instructions.payload,
     sweep,
   };

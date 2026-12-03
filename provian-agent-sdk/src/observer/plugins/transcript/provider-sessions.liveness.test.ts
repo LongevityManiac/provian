@@ -1,0 +1,175 @@
+/**
+ * The provider-session lane mints a session-file turn only when a known AI tool running on this
+ * machine wrote it live — every turn of a short headless run included — and never a hand-made file,
+ * wherever it sits.
+ */
+import { describe, it, expect, beforeEach } from 'vitest';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { ProviderSessionPlugin, RESPONSE_SETTLE_MS, PROVIDER_SESSION_DISCOVERY_MS, PROVIDER_SESSION_POLL_MS } from './ProviderSessionPlugin';
+import { ProgramWitnessRegistry } from '../../program-witness';
+import { processAiTool, aiToolsForStore } from '../../ai-tools';
+import type { RunningProcess } from '../../running-programs';
+import type { PluginPE } from '../../types';
+
+const observer = { observerDeviceWitness: () => null, log: () => undefined } as never;
+
+let dir: string;
+let clock: number;
+let table: RunningProcess[] | null;
+let birth: number;
+const now = (): number => clock;
+const iso = (ms: number): string => new Date(ms).toISOString();
+const assistant = (id: string, at: number, callId: string): string =>
+  JSON.stringify({ type: 'assistant', timestamp: iso(at), message: { id, type: 'message', role: 'assistant', model: 'm', content: [{ type: 'tool_use', id: callId, name: 'Bash', input: {} }], usage: { input_tokens: 1, output_tokens: 1 } } });
+
+const ZSH: RunningProcess = { pid: 10, comm: 'zsh', exe: '/bin/zsh', argv: ['-zsh'] };
+const LAUNCHD: RunningProcess = { pid: 1, comm: 'launchd', exe: '/sbin/launchd', argv: ['/sbin/launchd'], startMs: 0 };
+const SYSTEMD: RunningProcess = { pid: 2, comm: 'systemd', exe: '/usr/lib/systemd/systemd', argv: ['/sbin/init'], startMs: 0 };
+const EXPLORER: RunningProcess = { pid: 3, comm: 'explorer.exe', exe: 'C:\\Windows\\explorer.exe', argv: ['C:\\Windows\\Explorer.EXE'], startMs: 0 };
+const claude = (startMs: number, pid = 4242): RunningProcess => ({ pid, comm: 'claude', exe: '/home/u/.local/share/claude/versions/2.1.0', argv: ['claude', '-p', 'fix the test'], startMs });
+
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-live-'));
+  clock = Date.now();
+  table = [ZSH];
+  birth = 0;
+});
+
+function plugin(roots: string[], statePath = path.join(dir, '.provian', 'state.json')): ProviderSessionPlugin {
+  return new ProviderSessionPlugin({
+    roots: () => roots, statePath, now, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'pw.json')),
+    processes: () => table, birthMs: () => birth,
+  });
+}
+async function settle(p: ProviderSessionPlugin): Promise<PluginPE[]> {
+  clock += 10; await p.rescan(); clock += RESPONSE_SETTLE_MS; await p.rescan(); return p.drainPEs();
+}
+
+describe('a known AI tool\'s identity, never a directory\'s name', () => {
+  it('recognizes AI tools by executable or package, never launchd, systemd or explorer', () => {
+    expect(processAiTool(claude(0))).toBe('claude');
+    expect(processAiTool({ comm: 'node', exe: '/usr/bin/node', argv: ['node', '--env-file', '.env', '/usr/lib/node_modules/@anthropic-ai/claude-code/cli.js'] })).toBe('claude');
+    expect(processAiTool({ comm: 'node.exe', exe: 'C:\\Program Files\\nodejs\\node.exe', argv: ['node', 'C:\\Users\\Pat Doe\\AppData\\Roaming\\npm\\node_modules\\@openai\\codex\\bin\\codex.js', 'exec'] })).toBe('codex');
+    expect(processAiTool({ comm: 'codex', exe: '/opt/homebrew/bin/codex', argv: ['codex', 'exec', 'x'] })).toBe('codex');
+    for (const p of [LAUNCHD, SYSTEMD, EXPLORER, ZSH]) expect(processAiTool(p)).toBeNull();
+    // A runtime's option value inside a tool's package is not the tool.
+    expect(processAiTool({ comm: 'node', exe: '/usr/bin/node', argv: ['node', '-r', '/usr/lib/node_modules/@anthropic-ai/claude-code/x.js', '/tmp/fake.js'] })).toBeNull();
+    expect(aiToolsForStore(['launchd'])).toEqual([]);
+    expect(aiToolsForStore(['systemd'])).toEqual([]);
+    expect(aiToolsForStore(['explorer'])).toEqual([]);
+    expect(aiToolsForStore(['claude'])).toEqual(['claude']);
+  });
+
+  it('RED: hand-written records in ~/.launchd, ~/.systemd and %USERPROFILE%\\.explorer mint nothing while those programs run', async () => {
+    const roots = ['.launchd', '.systemd', '.explorer'].map((d) => path.join(dir, d));
+    for (const r of roots) fs.mkdirSync(r, { recursive: true });
+    table = [LAUNCHD, SYSTEMD, EXPLORER, ZSH];
+    const p = plugin(roots);
+    await p.init(observer);
+    await p.start();
+    clock += PROVIDER_SESSION_POLL_MS; await p.rescan();
+    birth = clock;
+    for (const [i, r] of roots.entries()) {
+      fs.writeFileSync(path.join(r, 'hand-written.jsonl'), [0, 1, 2].map((k) => assistant(`msg_${i}_${k}`, clock + 1 + k, `toolu_${i}_${k}`)).join('\n') + '\n');
+    }
+    clock += PROVIDER_SESSION_DISCOVERY_MS; await p.rescan();
+    expect(await settle(p)).toHaveLength(0);
+    expect(p.captureHealth().refusedNotLive).toEqual({ not_an_ai_tool_store: 9 });
+  });
+
+  it('RED: a hand-written file in ~/.claude mints nothing while no Claude Code process runs (launchd, systemd and explorer do); the same records written while Claude Code runs mint', async () => {
+    const root = path.join(dir, '.claude');
+    fs.mkdirSync(path.join(root, 'projects', 'p'), { recursive: true });
+    table = [LAUNCHD, SYSTEMD, EXPLORER, ZSH];
+    const p = plugin([root]);
+    await p.init(observer);
+    await p.start();
+    clock += PROVIDER_SESSION_POLL_MS; await p.rescan();
+    birth = clock;
+    fs.writeFileSync(path.join(root, 'projects', 'p', 'a.jsonl'), assistant('msg_a', clock + 1, 'toolu_a') + '\n');
+    clock += PROVIDER_SESSION_DISCOVERY_MS; await p.rescan();
+    expect(await settle(p)).toHaveLength(0);
+    expect(p.captureHealth().refusedNotLive).toEqual({ program_not_running: 1 });
+    // Control: Claude Code running.
+    table = [ZSH, claude(clock - 1_000)];
+    clock += PROVIDER_SESSION_POLL_MS; await p.rescan();
+    fs.appendFileSync(path.join(root, 'projects', 'p', 'a.jsonl'), assistant('msg_b', clock + 1, 'toolu_b') + '\n');
+    expect(await settle(p)).toHaveLength(1);
+  });
+});
+
+describe('short headless runs: every tool-calling response mints, once', () => {
+  it('a 2-second `claude -p` seen in one sample, exited before the next, mints all its responses; a restart and a copy mint nothing more', async () => {
+    const root = path.join(dir, '.claude');
+    const proj = path.join(root, 'projects', 'p');
+    fs.mkdirSync(proj, { recursive: true });
+    const statePath = path.join(dir, '.provian', 'state.json');
+    let p = plugin([root], statePath);
+    await p.init(observer);
+    await p.start();
+    clock += PROVIDER_SESSION_POLL_MS; await p.rescan(); // a sample: not running
+    const S = clock + PROVIDER_SESSION_POLL_MS - 500;
+    clock = S + 500; // the next sample, half a second into the run
+    table = [ZSH, claude(S)];
+    await p.rescan();
+    birth = S + 200;
+    fs.writeFileSync(path.join(proj, 'run.jsonl'), [assistant('msg_1', S + 300, 'toolu_1'), assistant('msg_2', S + 900, 'toolu_2'), assistant('msg_3', S + 1_700, 'toolu_3')].join('\n') + '\n');
+    table = [ZSH]; // exited at S + 2 s, before the next sample
+    clock = S + 500 + PROVIDER_SESSION_DISCOVERY_MS; await p.rescan();
+    const pes = await settle(p);
+    expect(pes.map((x) => x.metadata?.turn_id).length).toBe(3);
+    expect(p.captureHealth().refusedNotLive).toEqual({});
+    for (const pe of pes) p.onCommitted(pe, 'submitted');
+    // A restart reads nothing again; a copy of the run in a new file is the same responses.
+    await p.stop();
+    p = plugin([root], statePath);
+    await p.init(observer);
+    await p.start();
+    table = [ZSH, claude(clock - 100, 4343)];
+    clock += PROVIDER_SESSION_POLL_MS; await p.rescan();
+    birth = clock;
+    fs.copyFileSync(path.join(proj, 'run.jsonl'), path.join(proj, 'copy.jsonl'));
+    expect(await settle(p)).toHaveLength(0);
+  });
+
+  it('a 6-second headless run that writes its session file at exit mints every response (RED: by the file\'s birth alone, the first two were refused)', async () => {
+    const root = path.join(dir, '.claude');
+    const proj = path.join(root, 'projects', 'p');
+    fs.mkdirSync(proj, { recursive: true });
+    const p = plugin([root]);
+    await p.init(observer);
+    await p.start();
+    clock += PROVIDER_SESSION_POLL_MS; await p.rescan();
+    const P0 = clock;
+    const S = P0 + 1_000;
+    table = [ZSH, claude(S)];
+    clock = P0 + PROVIDER_SESSION_POLL_MS; await p.rescan(); // seen once
+    birth = S + 6_000; // the file is written when the run ends
+    fs.writeFileSync(path.join(proj, 'run.jsonl'), [assistant('msg_1', S + 500, 'toolu_1'), assistant('msg_2', S + 2_500, 'toolu_2'), assistant('msg_3', S + 4_500, 'toolu_3')].join('\n') + '\n');
+    table = [ZSH];
+    clock = P0 + 2 * PROVIDER_SESSION_POLL_MS + PROVIDER_SESSION_DISCOVERY_MS; await p.rescan();
+    expect(await settle(p)).toHaveLength(3);
+    expect(p.captureHealth().refusedNotLive).toEqual({});
+  });
+
+  it('RED: a record timed before the tool process started (by the OS) is not live, though after the sample before it', async () => {
+    const root = path.join(dir, '.claude');
+    const proj = path.join(root, 'projects', 'p');
+    fs.mkdirSync(proj, { recursive: true });
+    const p = plugin([root]);
+    await p.init(observer);
+    await p.start();
+    clock += PROVIDER_SESSION_POLL_MS; await p.rescan();
+    const P0 = clock;
+    const S = P0 + 4_000;
+    table = [ZSH, claude(S)];
+    clock = P0 + PROVIDER_SESSION_POLL_MS; await p.rescan();
+    birth = P0 + 100;
+    fs.writeFileSync(path.join(proj, 'early.jsonl'), assistant('msg_early', P0 + 500, 'toolu_early') + '\n' + assistant('msg_live', S + 500, 'toolu_live') + '\n');
+    clock += PROVIDER_SESSION_DISCOVERY_MS; await p.rescan();
+    expect(await settle(p)).toHaveLength(1);
+    expect(p.captureHealth().refusedNotLive).toEqual({ program_not_running: 1 });
+  });
+});

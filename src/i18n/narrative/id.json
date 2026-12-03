@@ -17,7 +17,7 @@
   "consentScreen.linkConstitution": "Baca Konstitusi Jaringan",
   "commonsGovernance.constitutionTitle": "Konstitusi Jaringan Provian",
   "recovery.cloudRecoveryDesc": "Jika cadangan cloud telah disiapkan, pulihkan pada perangkat baru menggunakan akun cloud yang sama dan kata sandi cadangan Anda.",
-  "cloudBackupConfirm.doneSubtitleIos": "Cadangan dompet terenkripsi Anda disimpan di iCloud Keychain. Dengan sinkronisasi Keychain aktif, pulihkan pada perangkat lain menggunakan akun Apple yang sama dan kata sandi cadangan Anda.",
+  "cloudBackupConfirm.doneSubtitleIos": "Cadangan dompet terenkripsi Anda disimpan di iCloud Keychain. Dengan sinkronisasi Keychain aktif, pulihkan pada perangkat lain menggunakan akun Apple yang sama dan kata sandi cadangan Anda. Simpan kata sandi cadangan Anda baik-baik: jika Anda lupa, tidak ada yang bisa membuka cadangan, termasuk Provian.",
   "visionScreen.closingText": "Bukti menciptakan nilai. Nilai menciptakan lebih banyak bukti.",
   "visionScreen.closingCta": "Buat dompet Anda. Hubungkan apa yang sudah Anda lakukan. Tepati kata Anda. Jadilah layak dipercaya seseorang.",
   "visionScreen.footerNote": "Standar terbuka untuk bukti milik Anda. Pekerjaan Anda mencetak PVT.",

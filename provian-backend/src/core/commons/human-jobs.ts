@@ -1000,6 +1000,21 @@ export async function getJobApplications(
 
 // ─── Accept Applicant (triggers escrow) ─────────────────────────────────────
 
+/**
+ * The escrow windows an acceptance creates, in hours: the work is due by the job's own deadline
+ * (at least 24 hours from acceptance; 14 days when the job named none), and the payment releases
+ * itself 72 hours after that, at most 14 days from acceptance. Both are measured from the escrow's
+ * own deadline, so a job accepted after its posted deadline has passed still gets the same positive
+ * windows as any job due within a day.
+ */
+export function humanJobEscrowWindows(deadlineMs: number | null | undefined, nowMs: number): { deadline_hours: number; auto_release_hours: number } {
+  const hoursToDeadline = typeof deadlineMs === 'number' && Number.isFinite(deadlineMs)
+    ? Math.ceil((deadlineMs - nowMs) / (1000 * 60 * 60))
+    : 336; // 14 days default
+  const deadlineHours = Math.max(hoursToDeadline, 24);
+  return { deadline_hours: deadlineHours, auto_release_hours: Math.min(deadlineHours + 72, 336) };
+}
+
 export async function acceptApplicant(
   deps: CommonsDeps,
   walletId: string,
@@ -1054,9 +1069,7 @@ export async function acceptApplicant(
   // currency field existed may carry a legacy USDC compensation_amount; those escrow on
   // the historical USDC contract.
   let escrowId: string | undefined;
-  const deadlineHours = job.deadline
-    ? Math.ceil((job.deadline - Date.now()) / (1000 * 60 * 60))
-    : 336; // 14 days default
+  const { deadline_hours: escrowDeadlineHours, auto_release_hours: escrowAutoReleaseHours } = humanJobEscrowWindows(job.deadline, Date.now());
 
   const jobCurrency = jobCurrencyOf(job);
   if (job.currency === 'usdc') {
@@ -1076,8 +1089,8 @@ export async function acceptApplicant(
       amount_usdc: job.budget_usdc,
       description: `Commons job: ${job.title}`.substring(0, 1000),
       deliverables: job.description.substring(0, 500),
-      deadline_hours: Math.max(deadlineHours, 24),
-      auto_release_hours: Math.min(deadlineHours + 72, 336),
+      deadline_hours: escrowDeadlineHours,
+      auto_release_hours: escrowAutoReleaseHours,
       chain: usdcChain,
     });
     escrowId = escrow.escrow_id;
@@ -1100,8 +1113,8 @@ export async function acceptApplicant(
       amount_pvt: job.budget_pvt,
       description: `Human Job: ${job.title}`,
       deliverables: job.description.substring(0, 500),
-      deadline_hours: Math.max(deadlineHours, 24),
-      auto_release_hours: Math.min(deadlineHours + 72, 336),
+      deadline_hours: escrowDeadlineHours,
+      auto_release_hours: escrowAutoReleaseHours,
       chain: escrowChain,
     });
     escrowId = escrow.escrow_id;
@@ -1116,8 +1129,8 @@ export async function acceptApplicant(
       amount_usdc: job.compensation_amount,
       description: `Human Job: ${job.title}`,
       deliverables: job.description.substring(0, 500),
-      deadline_hours: Math.max(deadlineHours, 24),
-      auto_release_hours: Math.min(deadlineHours + 72, 336),
+      deadline_hours: escrowDeadlineHours,
+      auto_release_hours: escrowAutoReleaseHours,
       chain: 'base',
     });
     escrowId = escrow.escrow_id;
@@ -1448,6 +1461,8 @@ export async function deliverHumanJob(
 
   const jobRef = deps.db.collection(COMMONS_COLLECTIONS.HUMAN_JOBS).doc(jobId);
   const deliveredAt = deliveryAt;
+  // Set from the job as read inside the write's transaction (re-read on a retry).
+  let deliveryCount: number | null = null;
   const { peId } = await generatePE(deps, {
     walletId,
     agentId,
@@ -1486,10 +1501,12 @@ export async function deliverHumanJob(
       if (fresh.accepted_applicant_wallet_id !== walletId) throw new ForbiddenError('Only the accepted applicant can deliver');
       if (fresh.status !== 'in_progress') throw new ValidationError('Job is not in progress');
       if (fresh.poster_confirmed_at) throw new ValidationError(DELIVERY_CONFIRMED_MESSAGE);
+      deliveryCount = nextDeliveryCount(fresh);
     },
     atomicEntityWrite: (txn, generatedPeId) => {
       txn.update(jobRef, {
         completion_pe_id: generatedPeId,
+        delivery_count: deliveryCount,
         delivered_at: deliveredAt,
         model_receipt: modelReceipt,
         model_receipt_pe_ids: namedReceiptPes,
@@ -1513,8 +1530,54 @@ export async function deliverHumanJob(
   return updated.data() as HumanJob;
 }
 
+/**
+ * The job's delivery count once this delivery lands: 1 for its first delivery, one more than a known
+ * count, and `null` (unknown) when it replaces a delivery made before deliveries were counted.
+ */
+export function nextDeliveryCount(job: Pick<HumanJob, 'completion_pe_id' | 'delivery_count'>): number | null {
+  if (!job.completion_pe_id) return 1;
+  const prior = job.delivery_count;
+  return typeof prior === 'number' && Number.isSafeInteger(prior) && prior >= 1 ? prior + 1 : null;
+}
+
 /** Why a delivery is refused once the poster has confirmed one. */
 export const DELIVERY_CONFIRMED_MESSAGE = 'The poster has confirmed the delivery; it can no longer be replaced';
+
+/** Why a confirmation is refused when the job's delivery is not the one the poster reviewed. */
+export const DELIVERY_CHANGED_MESSAGE = 'The delivery changed after you reviewed it. Review the new delivery, then confirm again.';
+
+/**
+ * A confirmation that does not name the delivery the poster reviewed, or names one the job no longer
+ * shows. Nothing is recorded; `code` tells the client to reload and review (`delivery_changed`) or to
+ * send the delivery it showed (`reviewed_delivery_required`).
+ */
+export class DeliveryReviewError extends Error {
+  constructor(readonly status: 400 | 409, readonly code: 'delivery_changed' | 'reviewed_delivery_required', message: string) {
+    super(message);
+    this.name = 'DeliveryReviewError';
+  }
+}
+
+/**
+ * A confirmation from a client that does not name the delivery it showed can stand only for a job
+ * that has had exactly one delivery, ever: the screen can only have shown that one. Proven by the
+ * job's delivery count; a job whose count is unknown (its deliveries predate counting, or one
+ * replaced an uncounted delivery) or above one is refused.
+ */
+function onlyDeliveryEver(job: Pick<HumanJob, 'completion_pe_id' | 'delivery_count'>): string {
+  if (job.delivery_count === 1 && typeof job.completion_pe_id === 'string' && job.completion_pe_id.length > 0) return job.completion_pe_id;
+  throw new DeliveryReviewError(400, 'reviewed_delivery_required',
+    "This job's delivery may have changed. Update the app, review the delivery, then confirm again.");
+}
+
+/** The reviewed delivery's PE id from a confirmation request. Absent or malformed is refused. */
+export function parseReviewedDelivery(value: unknown): string {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 200 || !/^[A-Za-z0-9_:.-]+$/.test(value)) {
+    throw new DeliveryReviewError(400, 'reviewed_delivery_required',
+      "Name the delivery you reviewed (delivery_pe_id: the job's completion_pe_id) to confirm it.");
+  }
+  return value;
+}
 
 /** A confirmation that found the job already confirmed (by a concurrent call): the record stands. */
 class AlreadyConfirmedError extends Error {
@@ -1558,7 +1621,13 @@ export async function completeHumanJob(
   agentId: string,
   actorAddress: string | null,
   jobId: string,
+  // The delivery the poster reviewed: the `completion_pe_id` of the delivery its client showed.
+  // A confirmation applies only to that delivery; any other is refused before anything is recorded.
+  reviewedDeliveryPeId: unknown,
 ): Promise<HumanJob> {
+  // Absent (a client from before the delivery was named) is decided against the job below; anything
+  // sent must name a delivery.
+  const named = reviewedDeliveryPeId === undefined ? null : parseReviewedDelivery(reviewedDeliveryPeId);
   const jobRef = deps.db.collection(COMMONS_COLLECTIONS.HUMAN_JOBS).doc(jobId);
   const jobDoc = await jobRef.get();
   if (!jobDoc.exists) {
@@ -1575,15 +1644,24 @@ export async function completeHumanJob(
   if (!job.completion_pe_id) {
     throw new ValidationError('Work has not been delivered yet');
   }
+  const reviewed = named ?? onlyDeliveryEver(job);
+  // The delivery this call stands for must be the one on the job: the one a confirmation will pin,
+  // or, once confirmed, the one that confirmation already pinned.
+  const standingDelivery = job.poster_confirmed_at
+    ? (job.confirmed_completion_pe_id ?? job.completion_pe_id)
+    : job.completion_pe_id;
+  if (reviewed !== standingDelivery) {
+    throw new DeliveryReviewError(409, 'delivery_changed', DELIVERY_CHANGED_MESSAGE);
+  }
 
   const now = Date.now();
 
   // Confirmation record — once. A re-confirm (e.g. payment still pending from
   // a prior call) must not append a duplicate human_job_completed PE.
   if (!job.poster_confirmed_at) {
-    // The delivery this confirmation approves: the one the poster was shown. It is pinned beside the
+    // The delivery this confirmation approves: the one the poster reviewed. It is pinned beside the
     // confirmation, and a delivery made after it is refused, so the two always stay together.
-    const approvedDeliveryPeId = job.completion_pe_id;
+    const approvedDeliveryPeId = reviewed;
     let confirmed = true;
     try {
       await generatePE(deps, {
@@ -1609,7 +1687,7 @@ export async function completeHumanJob(
           if (fresh.poster_confirmed_at) throw new AlreadyConfirmedError();
           if (fresh.status !== 'in_progress') throw new ValidationError('Job is not in progress');
           if (fresh.completion_pe_id !== approvedDeliveryPeId) {
-            throw new ValidationError('The delivery changed while you were confirming it. Review the new delivery, then confirm again.');
+            throw new DeliveryReviewError(409, 'delivery_changed', DELIVERY_CHANGED_MESSAGE);
           }
         },
         atomicEntityWrite: (txn, confirmationPeId) => {

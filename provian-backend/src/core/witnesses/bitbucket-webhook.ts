@@ -3,10 +3,12 @@
  *
  * The Bitbucket equivalent of github-webhook.ts / gitlab-webhook.ts. Receives
  * a Bitbucket webhook delivery, verifies the `X-Hub-Signature` HMAC over the
- * raw body, dedups, synthesizes a structural description from the payload
- * alone (no callback to Bitbucket - Tier A custody, we hold no token), submits
- * a PE via the standard relay path, and triggers cross-witness corroboration
- * via CorroborationManager.
+ * raw body, dedups, asks Bitbucket's own commit graph which commits the push
+ * introduced (reachable from the pushed tip and from no other branch or tag
+ * head), submits one PE per introduced commit via the standard relay path, and
+ * triggers cross-witness corroboration via CorroborationManager. When Bitbucket
+ * cannot be asked, the commits the delivery lists are recorded held, never
+ * minted, until the confirmation step can ask.
  *
  * **Auth model:** Bitbucket signs each delivery with HMAC-SHA256 over the raw
  * body keyed by the per-webhook secret, sent as `X-Hub-Signature: sha256=<hex>`
@@ -71,12 +73,14 @@ import {
 } from './service-installs';
 import { normalizeProjectPath } from './forge-deploy-key';
 import type { BitbucketAppConfig } from './bitbucket-app-config';
-import { findPEsByCommitSha, findCommitOriginsBySha } from './pe-lookup';
+import { commitWitnessedForAnotherActor, findPEsByCommitSha, findCommitOriginsBySha } from './pe-lookup';
 import {
   attributionMetadata,
   extractBitbucketAuthorKeyCandidates,
-  resolveAgentAuthorAttribution,
+  extractBitbucketCommitAuthorKeyCandidates,
+  resolveForgeAttribution,
 } from '../agent-attribution/author-mappings';
+import { claimForgeCommit, deliveryHolderKey, forgeCommitHeldByOther } from './forge-commit-ledger';
 
 const PROVIDER = 'bitbucket' as const;
 const DELIVERIES_COLLECTION = 'witness_webhook_deliveries';
@@ -194,72 +198,113 @@ export function synthesizeFromBitbucketPayload(
   return null;
 }
 
-function synthesizePush(payload: Record<string, unknown>): SynthesizedEvent | null {
-  const repo = getRepository(payload);
-  const push = payload.push as Record<string, unknown> | undefined;
-  const changes = push && Array.isArray(push.changes) ? push.changes : null;
-  if (!repo || !changes) return null;
+/** Bitbucket lists at most this many commits per branch change in one push delivery. */
+export const BITBUCKET_CHANGE_COMMIT_LIST_MAX = 5;
 
-  // A push delivery can carry multiple branch changes. Use the first branch
-  // change with a non-null `new` target as the representative head commit, and
-  // count commits across all branch changes. Branch/tag deletions have
-  // `closed: true` / `new: null` and are skipped (nothing was authored).
-  let headSha: string | null = null;
-  let branch: string | null = null;
-  let parentSha: string | null = null;
-  let totalCommits = 0;
-  for (const ch of changes) {
-    const c = ch as Record<string, unknown>;
-    if (c.closed === true) continue;
-    const next = c.new as Record<string, unknown> | undefined;
-    if (!next || next.type !== 'branch') continue;
-    const target = next.target as Record<string, unknown> | undefined;
-    const hash = target && typeof target.hash === 'string' ? target.hash : null;
-    const name = typeof next.name === 'string' ? next.name : null;
-    if (!hash || !name) continue;
-    if (/^0+$/.test(hash)) continue;
-    if (headSha === null) {
-      headSha = hash;
-      branch = name;
-      // The branch change's `old` target is the PARENT commit (an origin).
-      const old = c.old as Record<string, unknown> | undefined;
-      const oldTarget = old && old.target as Record<string, unknown> | undefined;
-      parentSha = oldTarget && typeof oldTarget.hash === 'string' ? oldTarget.hash : null;
-    }
-    if (Array.isArray(c.commits)) totalCommits += c.commits.length;
-  }
-  if (!headSha || !branch) return null;
+/** One commit a Bitbucket push names, with the commit object its author is read from. */
+export interface BitbucketPushCommitEvent extends SynthesizedEvent {
+  readonly commit: Record<string, unknown>;
+}
 
-  const shortSha = headSha.slice(0, 8);
-  const description =
-    `push ${shortSha} to ${repo.fullName}/${branch}: ${totalCommits} commit(s)`;
+/** One branch update of a push: the range it moved, and whether the delivery lists all of it. */
+export interface BitbucketBranchRange {
+  readonly branch: string;
+  readonly oldSha: string | null;
+  readonly newSha: string;
+  readonly truncated: boolean;
+}
 
-  // Prompt 2 — repo + parent commit as resolvable origins, forge_webhook witness.
+export interface BitbucketPushCommits {
+  readonly events: readonly BitbucketPushCommitEvent[];
+  readonly ranges: readonly BitbucketBranchRange[];
+}
+
+function fullSha(value: unknown): string | null {
+  return typeof value === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(value) && !/^0+$/.test(value)
+    ? value.toLowerCase() : null;
+}
+
+/** The witness of one commit a Bitbucket push names. */
+export function bitbucketCommitEvent(
+  repo: { uuid: string; fullName: string },
+  branch: string,
+  newSha: string,
+  commit: Record<string, unknown>,
+): BitbucketPushCommitEvent | null {
+  const sha = fullSha(commit.hash);
+  if (sha === null) return null;
+  const description = `push ${sha.slice(0, 8)} to ${repo.fullName}/${branch}`;
+  // Prompt 2 — the repository as a resolvable origin, forge_webhook witness.
   const bbWitness = forgeWebhookWitness(`bitbucket:${repo.uuid ?? repo.fullName}`);
-  const input_origins = [resolvableOrigin(`repo:${repo.fullName}`, bbWitness)];
-  if (parentSha && /^[0-9a-f]{7,64}$/i.test(parentSha) && !/^0+$/.test(parentSha)) {
-    input_origins.push(resolvableOrigin(`commit:${parentSha.toLowerCase()}`, bbWitness));
-  }
-
   return {
     actionType: 'service:bitbucket_push',
     description,
-    commitSha: headSha,
-    input_origins,
-    ...(parentSha && /^[0-9a-f]{7,64}$/i.test(parentSha) && !/^0+$/.test(parentSha)
-      ? { parentSha: parentSha.toLowerCase() }
-      : {}),
+    commitSha: sha,
+    commit,
+    input_origins: [resolvableOrigin(`repo:${repo.fullName}`, bbWitness)],
     metadata: {
-      commit_sha: headSha,
+      commit_sha: sha,
       repo: repo.fullName,
       repo_uuid: repo.uuid,
       branch,
-      commits_in_push: totalCommits,
+      push_head_sha: newSha,
       // Bitbucket's push payload does not enumerate per-file changes; null by design.
       files_changed: null,
       synthesized_description: description,
     },
   };
+}
+
+/**
+ * Every commit a Bitbucket push delivery lists, across EVERY branch it updates,
+ * each as its own witness. A branch's tip is never a stand-in for work: a change
+ * that lists no commit (a branch created at, or moved onto, existing work)
+ * introduces nothing. Bitbucket may list commits that were already in the
+ * repository; each commit is confirmed on its own (made after the install's
+ * registration, authored by the attributed person) and recorded only when no
+ * other witness holds it. Null when the delivery lacks the push structure.
+ */
+export function synthesizeBitbucketPushCommits(payload: Record<string, unknown>): BitbucketPushCommits | null {
+  const repo = getRepository(payload);
+  const push = payload.push as Record<string, unknown> | undefined;
+  const changes = push && Array.isArray(push.changes) ? push.changes : null;
+  if (!repo || !changes) return null;
+  const events: BitbucketPushCommitEvent[] = [];
+  const ranges: BitbucketBranchRange[] = [];
+  for (const ch of changes) {
+    const c = (ch ?? {}) as Record<string, unknown>;
+    // Branch/tag deletions have `closed: true` / `new: null`: nothing was authored.
+    if (c.closed === true) continue;
+    const next = c.new as Record<string, unknown> | undefined;
+    if (!next || next.type !== 'branch') continue;
+    const newSha = fullSha((next.target as Record<string, unknown> | undefined)?.hash);
+    const name = typeof next.name === 'string' ? next.name : null;
+    if (!newSha || !name) continue;
+    const old = c.old as Record<string, unknown> | undefined;
+    const oldSha = fullSha((old?.target as Record<string, unknown> | undefined)?.hash);
+    const commits = Array.isArray(c.commits) ? c.commits : [];
+    const tip = (next.target ?? {}) as Record<string, unknown>;
+    ranges.push({ branch: name, oldSha, newSha, truncated: c.truncated === true });
+    for (const raw of commits) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+      const listed = raw as Record<string, unknown>;
+      // The tip, when the change lists it, is described in full by the change's own
+      // `new.target` (Bitbucket's commit object for it); a listed entry fills in from it.
+      const commit = fullSha(listed.hash) === newSha && listed.author === undefined && tip.author !== undefined
+        ? { ...listed, author: tip.author }
+        : listed;
+      const event = bitbucketCommitEvent(repo, name, newSha, commit);
+      if (event && !events.some((e) => e.commitSha === event.commitSha)) events.push(event);
+    }
+  }
+  if (ranges.length === 0) return null;
+  return { events, ranges };
+}
+
+/** The first branch's newest listed commit (compatibility view of a push), or null. */
+function synthesizePush(payload: Record<string, unknown>): SynthesizedEvent | null {
+  const push = synthesizeBitbucketPushCommits(payload);
+  return push?.events[0] ?? null;
 }
 
 function synthesizePrMerged(payload: Record<string, unknown>): SynthesizedEvent | null {
@@ -462,9 +507,10 @@ export async function handleBitbucketWebhook(
     return { status: 200, body: { idempotent: true } };
   }
 
-  // (7) Synthesize or drop.
-  const synthesized = synthesizeFromBitbucketPayload(input.eventKey, payload);
-  if (!synthesized) {
+  // (7) Synthesize or drop. A push is one witness PER COMMIT, across every branch it updates.
+  const pushCommits = input.eventKey === 'repo:push' ? synthesizeBitbucketPushCommits(payload) : null;
+  const single = input.eventKey === 'repo:push' ? null : synthesizeFromBitbucketPayload(input.eventKey, payload);
+  if (pushCommits === null && single === null) {
     console.warn('[BitbucketWebhook] dropped_unsynthesizable', {
       event_key: input.eventKey,
       delivery_id: input.deliveryId,
@@ -473,97 +519,200 @@ export async function handleBitbucketWebhook(
     return { status: 200, body: { dropped: true, reason: 'unsynthesizable_or_unsupported_event' } };
   }
 
-  // (8) Attribution. The PE is submitted through the standard server-side path;
-  // attestation tier is software (no device key on this path). service:* is
-  // external_proof_priced: a confirmed software-tier witness prices at the
-  // family's 0.8x software discount — 3.0x weight x 0.8x = 2.4x — priced down by
-  // novelty decay, with chain-verified corroboration lifting to the flat 1.0x.
-  // Cross-witness mint-once dedup still runs inside recordPEAccrual off
-  // metadata.commit_sha (see commit-mint-claim.ts): if the local observer
-  // already recorded this commit, this PE records as 'corroborated_duplicate'.
-  const attribution = await resolveAgentAuthorAttribution(deps.db, {
+  const context: BitbucketDeliveryContext = {
+    deps, install, repoUuid: repo.uuid, deliveredPath: deliveredPath as string,
+    eventKey: input.eventKey, deliveryId: input.deliveryId, payload,
+  };
+
+  if (pushCommits !== null) {
+    // The commits this push introduced, from Bitbucket's own commit graph: reachable
+    // from each pushed tip and from no other ref. The delivery's own lists (five per
+    // branch, and possibly holding older work) only name candidates when Bitbucket
+    // cannot be asked now; those are held until it answers.
+    const updatedBranches = pushCommits.ranges.map((range) => range.branch);
+    const oldShas = pushCommits.ranges.flatMap((range) => (range.oldSha === null ? [] : [range.oldSha]));
+    const events: Array<{ event: BitbucketPushCommitEvent; introduction: forgeConfirmation.BitbucketPushIntroduction | null }> = [];
+    const seen = new Set<string>();
+    const add = (event: BitbucketPushCommitEvent | null, introduction: forgeConfirmation.BitbucketPushIntroduction | null): void => {
+      if (event === null || seen.has(event.commitSha)) return;
+      seen.add(event.commitSha);
+      events.push({ event, introduction });
+    };
+    for (const range of pushCommits.ranges) {
+      const introduction = { newSha: range.newSha, oldShas, updatedBranches };
+      const introduced = await forgeConfirmation.fetchBitbucketIntroducedCommits(
+        { provider: PROVIDER, installationId: repo.uuid, projectPath: deliveredPath as string },
+        introduction, forgeConfirmation.installReadToken(install),
+      );
+      if (introduced.status === 'listed') {
+        for (const commit of introduced.commits) add(bitbucketCommitEvent(repo, range.branch, range.newSha, commit.body), null);
+        if (!introduced.complete) {
+          console.warn('[BitbucketWebhook] push_commit_list_truncated', {
+            delivery_id: input.deliveryId, repo_uuid: repo.uuid, reason: 'range_incomplete',
+          });
+        }
+        continue;
+      }
+      for (const event of pushCommits.events) {
+        if (event.metadata.branch === range.branch && event.metadata.push_head_sha === range.newSha) add(event, introduction);
+      }
+    }
+    const recorded: Array<{ commit_sha: string; pe_id: string; provider_confirmation: string }> = [];
+    let alreadyWitnessed = 0;
+    let replayed = 0;
+    for (const { event, introduction } of events) {
+      const outcome = await recordBitbucketWitness(context, event,
+        extractBitbucketCommitAuthorKeyCandidates(event.commit, payload.actor), null, introduction);
+      if (outcome.kind === 'recorded') recorded.push({ commit_sha: event.commitSha, pe_id: outcome.peId, provider_confirmation: outcome.confirmation });
+      if (outcome.kind === 'already_witnessed') alreadyWitnessed += 1;
+      if (outcome.kind === 'replayed') replayed += 1;
+    }
+    if (recorded.length === 0) {
+      // Every commit this delivery names was recorded by an earlier delivery of the
+      // same event: a replay under a fresh delivery id, acknowledged, recording nothing.
+      if (events.length > 0 && replayed === events.length) {
+        return { status: 200, body: { idempotent: true, reason: 'commit_event_already_recorded' } };
+      }
+      return {
+        status: 200,
+        body: { dropped: true, reason: events.length === 0 ? 'no_commit_introduced_by_push'
+          : alreadyWitnessed > 0 ? 'commit_already_witnessed' : 'unmapped_author' },
+      };
+    }
+    const last = recorded[recorded.length - 1];
+    return { status: 200, body: { pe_id: last.pe_id, provider_confirmation: last.provider_confirmation, commits: recorded } };
+  }
+
+  const synthesized = single as SynthesizedEvent;
+  const mergeNumber = forgeConfirmation.isForgeMergeActionType(synthesized.actionType)
+    && typeof synthesized.metadata.pr_id === 'number' ? synthesized.metadata.pr_id as number : null;
+  const outcome = await recordBitbucketWitness(context, synthesized,
+    extractBitbucketAuthorKeyCandidates({ pullrequest: payload.pullrequest }, synthesized.commitSha), mergeNumber, null);
+  if (outcome.kind === 'recorded') {
+    return { status: 200, body: { pe_id: outcome.peId, pe_hash: outcome.peHash, provider_confirmation: outcome.confirmation } };
+  }
+  if (outcome.kind === 'replayed') return { status: 200, body: { idempotent: true, reason: 'commit_event_already_recorded' } };
+  if (outcome.kind === 'already_witnessed') return { status: 200, body: { dropped: true, reason: 'commit_already_witnessed' } };
+  return { status: 200, body: { dropped: true, reason: 'unmapped_author' } };
+}
+
+interface BitbucketDeliveryContext {
+  readonly deps: AgentBankDeps;
+  readonly install: ServiceInstallDocument;
+  readonly repoUuid: string;
+  readonly deliveredPath: string;
+  readonly eventKey: string;
+  readonly deliveryId: string;
+  readonly payload: Record<string, unknown>;
+}
+
+type BitbucketWitnessOutcome =
+  | { readonly kind: 'recorded'; readonly peId: string; readonly peHash: string | undefined; readonly confirmation: 'confirmed' | 'pending' }
+  | { readonly kind: 'already_witnessed' }
+  | { readonly kind: 'replayed' }
+  | { readonly kind: 'unmapped' };
+
+/**
+ * Attribute, confirm and record ONE commit (a pushed commit or a merge). The
+ * commit records only when Bitbucket confirms it exists in this repository,
+ * that its author (or, for a shared vendor author, the delivery's person
+ * actor) is the attributed actor, and, for a push, that the commit was made at
+ * or after this install's registration; and only when no other forge witness
+ * holds the commit already.
+ */
+async function recordBitbucketWitness(
+  context: BitbucketDeliveryContext,
+  synthesized: SynthesizedEvent,
+  candidates: ReturnType<typeof extractBitbucketAuthorKeyCandidates>,
+  mergeNumber: number | null,
+  /**
+   * A push commit whose introduction Bitbucket could not be asked about at intake:
+   * the branch update to ask about later. Null when Bitbucket already listed the
+   * commit as introduced by this push (or for a merge).
+   */
+  introduction: forgeConfirmation.BitbucketPushIntroduction | null,
+): Promise<BitbucketWitnessOutcome> {
+  const { deps, install, repoUuid, deliveredPath } = context;
+  const scope = installForgeAccountScope(install) as string;
+  // (8) Attribution: a proven mapping under this repository's scope, or the
+  // install owner's own proven Bitbucket identity.
+  const attribution = await resolveForgeAttribution(deps.db, {
     provider: PROVIDER,
-    // The forge-account scope of a self-serve install is its proven path
-    // (installForgeAccountScope): one active registration holds it, so no
-    // other wallet's mappings can attribute this delivery.
-    forgeAccountId: installForgeAccountScope(install) as string,
+    forgeAccountId: scope,
     sourceOwnerWalletId: install.user_id,
-    candidates: extractBitbucketAuthorKeyCandidates(input.eventKey === 'repo:push'
-      ? { push: payload.push, actor: payload.actor }
-      : { pullrequest: payload.pullrequest }, synthesized.commitSha),
+    candidates,
   });
   const targetWalletId = attribution?.agentWalletId ?? install.user_id;
   const targetAgentId = attribution?.agentId ?? targetWalletId;
+  const holderKey = deliveryHolderKey(PROVIDER, context.deliveryId, synthesized.commitSha);
 
-  // (8b) Replay guard: a delivery that records a PE records it once per event
-  // and commit of this repository, whatever delivery id it arrives under (the
-  // id is not covered by the signature, and the attribution fields are the
-  // sender's).
   if (attribution) {
+    // (8b) Replay guard: once per event and commit of this repository, whatever
+    // delivery id it arrives under (the id is not covered by the signature).
     const commitEventSeen = await checkAndMarkCommitEvent(deps, {
       provider: PROVIDER,
-      installationId: repo.uuid,
-      eventType: input.eventKey,
+      installationId: repoUuid,
+      eventType: context.eventKey,
       commitSha: synthesized.commitSha,
     });
-    if (commitEventSeen) {
-      return { status: 200, body: { idempotent: true, reason: 'commit_event_already_recorded' } };
-    }
+    if (commitEventSeen) return { kind: 'replayed' };
   }
+  // ...and a commit another actor's witness (a device, or any forge) already
+  // recorded is that actor's: it never mints a second time for someone else.
+  const heldElsewhere = attribution !== null
+    && (await forgeCommitHeldByOther(deps.db, synthesized.commitSha, holderKey)
+      || await commitWitnessedForAnotherActor(deps.db, synthesized.commitSha, targetAgentId));
 
-  // The prior PEs this delivery could corroborate. F25 (S2 2026-09-10): scoped
-  // to the owner this delivery attributes the commit to, compared in the
-  // AGENT-ID namespace: match.userId is the target PE's stored user_id
-  // (= agent_id), so the attributed owner is targetAgentId (= attribution.agentId
-  // when mapped, else install.user_id), NOT targetWalletId — comparing the wallet
-  // doc id would over-suppress every mapped agent's own corroboration (Sec.
-  // Invariant #8). Forge + device witness must name the same owner, else any
-  // installer could lift a foreign PE by re-pushing its commit SHA.
+  // The prior PEs this delivery could corroborate, scoped to the owner this
+  // delivery attributes the commit to, compared in the AGENT-ID namespace.
   const corroborationTargets = (await findPEsByCommitSha(deps.db, synthesized.commitSha, PROVIDER))
     .filter((match) => !!match.hash && match.userId === targetAgentId);
 
-  // The delivery names who wrote the commit, but only the provider's own record
-  // decides it: confirmation also checks that the provider attributes the
-  // commit (or the merge) to this same actor.
+  const willRecord = attribution !== null && !heldElsewhere;
   const receivedAtMs = Date.now();
-  const mergeNumber = forgeConfirmation.isForgeMergeActionType(synthesized.actionType)
-    && typeof synthesized.metadata.pr_id === 'number' ? synthesized.metadata.pr_id as number : null;
   // Bitbucket's API records no pusher: for a vendor-authored commit, the person
   // the signed delivery names as its actor is credited once Bitbucket confirms
   // the commit is in this repository.
-  const deliveredPusher = mergeNumber === null ? forgeConfirmation.bitbucketDeliveredPusher(payload.actor) : null;
-  // (8c) Provider confirmation: does Bitbucket have this commit in this
-  // repository? The UUID and proven path are the registration's, checked
-  // above. Asked only when something depends on the answer (a PE to record, or
-  // a PE to corroborate). The parent commit is not asked about: Bitbucket's
-  // unauthenticated API allowance is small, so the parent-commit origin, which
-  // carries no value, is left out rather than spend a call on it.
-  const confirmation = attribution !== null || corroborationTargets.length > 0
+  const deliveredPusher = mergeNumber === null ? forgeConfirmation.bitbucketDeliveredPusher(context.payload.actor) : null;
+  // (8c) Provider confirmation, asked only when something depends on the answer.
+  // The parent commit is not asked about: Bitbucket's unauthenticated allowance is small.
+  const confirmation = willRecord || corroborationTargets.length > 0
     ? await forgeConfirmation.confirmForgeCommits(
-      { provider: PROVIDER, installationId: repo.uuid, projectPath: deliveredPath as string },
+      { provider: PROVIDER, installationId: repoUuid, projectPath: deliveredPath },
       {
         required: [synthesized.commitSha],
         author: forgeConfirmation.attributedAuthorshipCheck(deps.db, {
           provider: PROVIDER,
-          forgeAccountId: installForgeAccountScope(install) as string,
+          forgeAccountId: scope,
           sourceOwnerWalletId: install.user_id,
           expectedActorId: targetAgentId,
           subject: mergeNumber !== null
             ? { kind: 'merge', number: mergeNumber }
-            : { kind: 'push', receivedAtMs: receivedAtMs, deliveredPusher },
+            : {
+              kind: 'push', receivedAtMs, deliveredPusher,
+              ...(introduction === null || !willRecord ? { introducedByPush: true } : { introduction }),
+            },
+          requireAttribution: willRecord,
         }),
       },
       forgeConfirmation.installReadToken(install),
     )
     : null;
   const confirmed = confirmation !== null && confirmation.status === 'confirmed';
+
+  let recordPE = willRecord;
+  if (recordPE && confirmed) {
+    const claim = await claimForgeCommit(deps.db, {
+      commitSha: synthesized.commitSha, holderKey, provider: PROVIDER, repo: deliveredPath, actorId: targetAgentId,
+    });
+    if (claim === 'held_by_other') recordPE = false;
+  }
   // Every commit the PE names is one Bitbucket confirmed: the parent-commit origin is dropped.
   const confirmedOrigins = (synthesized.input_origins ?? []).filter((origin) =>
     !origin.origin_identifier.startsWith('commit:'));
 
   // Prompt 2 — order-independence (device-first): union any prior same-commit
-  // device origins into this forge PE's canonical origins. Forge-first is unioned
-  // at corroboration time (commit-takeover.ts). Best-effort, never blocks.
+  // device origins into this forge PE's canonical origins. Best-effort, never blocks.
   let bbUnionedOrigins = confirmedOrigins;
   try {
     const prior = await findCommitOriginsBySha(deps.db, synthesized.commitSha);
@@ -572,41 +721,34 @@ export async function handleBitbucketWebhook(
     console.warn('[bitbucket-webhook] prior-commit origin union failed (non-blocking):', err);
   }
 
-  const { peId, peHash } = attribution ? await generatePE(deps, {
+  const { peId, peHash } = recordPE ? await generatePE(deps, {
     walletId: targetWalletId,
     agentId: targetAgentId,
     actorAddress: attribution?.agentAddress ?? '',
     actionType: synthesized.actionType,
-    // Prompt 2: resolvable origins (repo, parent commit) the webhook witnessed,
-    // unioned with any prior same-commit device origins (device-first order).
     input_origins: bbUnionedOrigins,
     // A per-install secret authenticates this delivery, but its holder could
     // name any repo or commit, so the secret alone witnesses nothing. Bitbucket's
-    // own confirmation that the commit exists in this repository is what stamps
-    // the evidence verified. Without it the PE seals `pending_evidence` bound to
-    // this commit, and mints only when the resolver confirms it.
+    // own confirmation is what stamps the evidence verified. Without it the PE
+    // seals `pending_evidence` bound to this commit, and mints only when the
+    // resolver confirms it.
     durableViaOrdinaryIntake: true,
     // An unconfirmed commit is not a witness of anything yet: the PE takes no
-    // (actor, commit) mint-once slot, reserves none, blocks none, and neither
-    // corroborates nor demotes another PE. Confirmation later resolves the slot
-    // exactly as a confirmed delivery would have now.
+    // (actor, commit) mint-once slot, reserves none, blocks none.
     ...(confirmed ? {} : { observedCanonicalEventId: synthesized.commitSha, commitClaimDeferred: true }),
     metadata: {
       ...synthesized.metadata,
       verified: confirmed,
       provider_confirmation: confirmed ? 'confirmed' : 'pending',
-      delivery_id: input.deliveryId,
-      installation_id: repo.uuid,
+      delivery_id: context.deliveryId,
+      installation_id: repoUuid,
       witness: 'bitbucket_webhook',
       attribution: attributionMetadata(PROVIDER, install.user_id, attribution),
     },
-  }) : {};
+  }) : { peId: undefined, peHash: undefined };
 
   // An unconfirmed delivery that something depends on keeps a durable record of
-  // what to ask Bitbucket later: a held PE's record (the pending-evidence resolver
-  // confirms it, promotes the PE and sends the corroboration signal), or, when
-  // the delivery recorded no PE but other PEs carry the commit, a
-  // corroboration-only record the corroboration sweep confirms and signals.
+  // what to ask Bitbucket later.
   if (!confirmed && (peId || corroborationTargets.length > 0)) {
     const recordedAtMs = Date.now();
     try {
@@ -615,19 +757,24 @@ export async function handleBitbucketWebhook(
         pe_id: peId ?? null,
         action_type: synthesized.actionType,
         provider: PROVIDER,
-        installation_id: repo.uuid,
-        project_path: deliveredPath as string,
+        installation_id: repoUuid,
+        project_path: deliveredPath,
         commit_sha: synthesized.commitSha,
         install_user_id: install.user_id,
         economic_actor_id: targetAgentId,
         held_reason: confirmation?.status ?? 'not_asked',
         created_at_ms: recordedAtMs,
-        delivery_id: input.deliveryId,
+        delivery_id: context.deliveryId,
         corroboration_owner_id: targetAgentId,
         corroboration_state: 'pending',
         sweep_state: peId ? null : 'corroboration_only_pending',
         corroboration_check_due_at_ms: peId ? null : recordedAtMs,
-        ...(mergeNumber !== null ? { merge_number: mergeNumber } : { delivered_pusher: deliveredPusher }),
+        ...(mergeNumber !== null
+          ? { merge_number: mergeNumber }
+          : {
+            delivered_pusher: deliveredPusher,
+            ...(introduction === null ? { introduced_by_push: true } : { push_introduction: introduction }),
+          }),
       });
     } catch (err) {
       // Fail closed: without its record the held PE is never confirmed, so it never mints.
@@ -638,11 +785,7 @@ export async function handleBitbucketWebhook(
     }
   }
 
-  // (9) Bidirectional cross-witness corroboration via CorroborationManager.
-  // corroboratingParty is the system actor 'bitbucket_app' (distinct from the
-  // user's wallet id, so the self-corroboration guard does not reject it).
-  // Only a commit Bitbucket confirmed corroborates anything: an unconfirmed one
-  // is unverifiable evidence, which is refused rather than sent.
+  // (9) Cross-witness corroboration. Only a commit Bitbucket confirmed corroborates anything.
   if (confirmed) {
     for (const match of corroborationTargets) {
       if (match.envelopeId === peId) continue;
@@ -651,8 +794,8 @@ export async function handleBitbucketWebhook(
         targetPeHash: match.hash as string,
         signalType: 'bitbucket_webhook_attestation',
         corroboratingParty: 'bitbucket_app',
-        evidence: `delivery=${input.deliveryId},commit=${synthesized.commitSha}`,
-        evidenceRef: input.deliveryId,
+        evidence: `delivery=${context.deliveryId},commit=${synthesized.commitSha}`,
+        evidenceRef: context.deliveryId,
         walletId: match.userId,
         agentId: match.agentId,
         actorAddress: '',
@@ -660,9 +803,7 @@ export async function handleBitbucketWebhook(
     }
   }
 
-  if (!peId) return { status: 200, body: { dropped: true, reason: 'unmapped_author' } };
-  return {
-    status: 200,
-    body: { pe_id: peId, pe_hash: peHash, provider_confirmation: confirmed ? 'confirmed' : 'pending' },
-  };
+  if (peId) return { kind: 'recorded', peId, peHash, confirmation: confirmed ? 'confirmed' : 'pending' };
+  if (attribution !== null) return { kind: 'already_witnessed' };
+  return { kind: 'unmapped' };
 }

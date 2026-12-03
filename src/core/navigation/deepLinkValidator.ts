@@ -46,6 +46,26 @@ const PROMISE_IMPORT_HTTPS_HOST = 'provian.ai';
 const PROMISE_IMPORT_PATH = '/p';
 const PROMISE_IMPORT_HOST = 'promise'; // provian://promise
 
+// The web app (app.provian.ai) opens the same two links the phone app does, from its own URL:
+//   https://app.provian.ai/p#d=<ciphertext>&k=<key>            a shared promise
+//   https://app.provian.ai/link#invite=<id>&agent_wallet=<id>  an agent's invitation
+// Everything rides the fragment, which the browser never sends to app.provian.ai's server. A
+// query string is refused (it would have reached the server), and so is any fragment key or value
+// outside these exact shapes. The fragment's pairs become `params` (the promise key `k` stays only
+// in `fragment`), so the handler reads both forms the same way.
+const WEB_APP_HTTPS_HOST = 'app.provian.ai';
+const WEB_APP_LINK_PATH = '/link';
+const BASE64URL = /^[A-Za-z0-9_-]+$/;
+const PROMISE_KEY = /^[A-Za-z0-9_-]{43}$/; // 32 bytes, base64url, unpadded
+/** Agent invite id (`inv_<uuid>` or `inv_fleet_<hex>`). */
+const AGENT_INVITE_ID = /^inv_[A-Za-z0-9_-]{8,128}$/;
+/** Agent wallet id (`wallet_aw_<uuid>`). */
+const AGENT_WALLET_ID = /^wallet_aw_[A-Za-z0-9-]{8,128}$/;
+const WEB_APP_FORMS: Record<string, Record<string, RegExp>> = {
+    [PROMISE_IMPORT_PATH]: { d: BASE64URL, k: PROMISE_KEY },
+    [WEB_APP_LINK_PATH]: { invite: AGENT_INVITE_ID, agent_wallet: AGENT_WALLET_ID },
+};
+
 /** Exact path match, tolerating one trailing slash (the site exports trailingSlash: true). */
 function isExactPath(pathname: string, path: string): boolean {
     return pathname === path || pathname === `${path}/`;
@@ -154,7 +174,8 @@ function parseQueryPairs(query: string): Array<[string, string]> {
  * Returns a ParsedDeepLink if the URL is valid, or null if it should be rejected.
  *
  * Validates:
- * 1. Scheme is exactly `provian:` (custom) or `https:` (promise import only)
+ * 1. Scheme is exactly `provian:` (custom) or `https:` (provian.ai/p promise import, or the web
+ *    app's own app.provian.ai/p and /link forms)
  * 2. Host matches an expected host exactly
  * 3. Pathname is the exact expected path (not just a prefix/substring)
  */
@@ -176,6 +197,8 @@ export function deepLinkValidator(url: string): ParsedDeepLink | null {
             return null;
         }
         isPromiseImport = host === PROMISE_IMPORT_HOST;
+    } else if (scheme === HTTPS_SCHEME && host === WEB_APP_HTTPS_HOST) {
+        return parseWebAppLink(pathname, query, rawFragment);
     } else if (scheme === HTTPS_SCHEME) {
         const promisePath = isExactPath(pathname, PROMISE_IMPORT_PATH);
 
@@ -217,14 +240,66 @@ export function deepLinkValidator(url: string): ParsedDeepLink | null {
 }
 
 /**
- * True iff this parsed link is the E2E-encrypted promise-import link — either the
- * https universal link (provian.ai/p) or the provian://promise fallback. Used by
+ * The web app's own link (app.provian.ai/p or /link, everything in the fragment), or null. Exact
+ * path; no query; every fragment key exactly once, from that path's allowlist, in its exact shape.
+ */
+function parseWebAppLink(pathname: string, query: string, rawFragment: string): ParsedDeepLink | null {
+    const path = Object.keys(WEB_APP_FORMS).find((p) => isExactPath(pathname, p));
+    if (!path) {
+        console.warn(`[DeepLink] Rejected ${WEB_APP_HTTPS_HOST} link: path="${pathname}"`);
+        return null;
+    }
+    if (query.length > 0) {
+        console.warn(`[DeepLink] Rejected ${WEB_APP_HTTPS_HOST}${path} link carrying a query string`);
+        return null;
+    }
+    const shapes = WEB_APP_FORMS[path];
+    const maxLen = path === PROMISE_IMPORT_PATH ? PROMISE_IMPORT_PARAM_MAX : DEFAULT_PARAM_MAX;
+    if (rawFragment.length > maxLen * 2) return null;
+    const values = new Map<string, string>();
+    for (const pair of rawFragment.split('&')) {
+        const eq = pair.indexOf('=');
+        if (eq <= 0) return null;
+        const key = pair.slice(0, eq);
+        const value = pair.slice(eq + 1);
+        // Own keys only: `__proto__`, `constructor` and the like are not in any allowlist.
+        if (!Object.prototype.hasOwnProperty.call(shapes, key) || values.has(key)) return null;
+        if (value.length > maxLen || !shapes[key].test(value)) return null;
+        values.set(key, value);
+    }
+    if (values.size !== Object.keys(shapes).length) return null;
+
+    const params: Record<string, string> = {};
+    let fragment = '';
+    for (const [key, value] of values) {
+        if (key === 'k') fragment = `k=${value}`;
+        else params[key] = value;
+    }
+    return {
+        scheme: HTTPS_SCHEME,
+        host: WEB_APP_HTTPS_HOST,
+        pathname: path,
+        params,
+        fragment,
+        rawUrl: `${HTTPS_SCHEME}://${WEB_APP_HTTPS_HOST}${path}`,
+    };
+}
+
+/** True iff this parsed link is the web app's own form (app.provian.ai/p or /link). */
+export function isWebAppLink(deepLink: ParsedDeepLink): boolean {
+    return deepLink.scheme === HTTPS_SCHEME && deepLink.host === WEB_APP_HTTPS_HOST;
+}
+
+/**
+ * True iff this parsed link is the E2E-encrypted promise-import link — the
+ * https universal link (provian.ai/p), the web app's app.provian.ai/p, or the
+ * provian://promise fallback. Used by
  * the deep-link handler to route the import without re-deriving the allowlist.
  */
 export function isPromiseImportLink(deepLink: ParsedDeepLink): boolean {
     if (deepLink.scheme === 'https') {
         return (
-            deepLink.host === PROMISE_IMPORT_HTTPS_HOST &&
+            (deepLink.host === PROMISE_IMPORT_HTTPS_HOST || deepLink.host === WEB_APP_HTTPS_HOST) &&
             (deepLink.pathname === PROMISE_IMPORT_PATH || deepLink.pathname === `${PROMISE_IMPORT_PATH}/`)
         );
     }

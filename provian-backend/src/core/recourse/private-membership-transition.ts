@@ -34,7 +34,13 @@ export interface PrivateMembershipTransition {
   readonly departureRequested?: boolean;
   readonly departureCredentials?: readonly unknown[];
   readonly closure: Position | null;
+  /** Relay time the transition was begun or its consents last opened (absent on older rows). */
+  readonly openedAtMs?: number;
+  /** Set when a join or renewal that nothing signed lapsed (its status is then `superseded`). */
+  readonly lapsedUnsigned?: true;
 }
+/** How long a consent payload the relay hands out stays signable, in seconds. */
+export const MEMBERSHIP_CONSENT_SIGNING_WINDOW_SECONDS = 300;
 const fail = (reason: string): never => { throw Error(`recourse_membership_transition_${reason}`); };
 const digest = (value: unknown): string => `0x${createHash('sha256').update(JSON.stringify(value)).digest('hex')}`;
 function portfolio(rows: readonly { data(): FirebaseFirestore.DocumentData | undefined }[]): readonly unknown[] {
@@ -137,7 +143,7 @@ export async function beginPrivateMembershipTransition(db: Firestore, ownerIdent
   const fixedDebitBinding = kind === 'leave' ? undefined : retainedPayer ?? (typeof primary === 'string' && ids.includes(primary) ? primary : [...ids].sort()[0]);
   if (kind !== 'leave' && (typeof fixedDebitBinding !== 'string' || !ids.includes(fixedDebitBinding))) return fail('payer_changed');
   const operation: PrivateMembershipTransition = { ...(kind === 'leave' ? {departureRequested:true} : {}), ...(typeof fixedDebitBinding === 'string' ? { fixedDebitBinding } : {}), id: digest([ownerIdentity, randomUUID()]), ownerIdentity, kind,
-    status: 'preparing', bindingSetVersion: version(owner.get('bindingSetVersion')), portfolioHash: digest(rawPortfolio),
+    status: 'preparing', openedAtMs: Date.now(), bindingSetVersion: version(owner.get('bindingSetVersion')), portfolioHash: digest(rawPortfolio),
     pool: first.pool, kernel: first.kernel, checkpoint: { block: first.block, blockHash: first.blockHash, logIndex: -1,
       timestamp: first.timestamp }, bindings: selected, closure: null };
   await db.runTransaction(async tx => {
@@ -185,7 +191,8 @@ export async function openPrivateMembershipConsents(db: Firestore, id: string): 
     const rejoinPayments = operation.kind === 'join' ? privateRejoinPayments(account?.episode ?? null, month, rules) : [];
     const closure = operation.kind === 'leave' ? { block: pool.block, blockHash: pool.blockHash, logIndex: Number.MAX_SAFE_INTEGER, timestamp: pool.timestamp } : null;
     const complete = operation.kind === 'leave' && operation.bindings.every(b => !b.initiallyJoined || b.departure !== null);
-    const next: PrivateMembershipTransition = { ...operation, closure, admissionMonth: month, rejoinPayments, status: complete ? 'complete' : 'consenting' };
+    const openedAtMs = Date.now();
+    const next: PrivateMembershipTransition = { ...operation, closure, admissionMonth: month, rejoinPayments, openedAtMs, status: complete ? 'complete' : 'consenting' };
     if (account && operation.kind === 'leave') {
       const episode = leavePrivateMembership(account.episode, month, rules);
       const journal = await prepareMembershipJournalAppend(db, tx, { ownerIdentity: op.ownerIdentity, account, episode,
@@ -195,7 +202,7 @@ export async function openPrivateMembershipConsents(db: Firestore, id: string): 
         status: 'closed', position: closure, previousEpisode: account.episode, episode, previousVersion: account.version });
       tx.update(db.collection(C.owners).doc(op.ownerIdentity), { episode, closure, journalHead: journal.head, version: account.version + 1 });
     }
-    tx.update(ref, { status: next.status, closure, admissionMonth: month, rejoinPayments });
+    tx.update(ref, { status: next.status, closure, admissionMonth: month, rejoinPayments, openedAtMs });
     if (complete) tx.update(db.collection(R.owners).doc(operation.ownerIdentity), { membershipTransition: null });
     return next;
   });
@@ -209,14 +216,14 @@ export function nextPrivateAddressConsent(operation: PrivateMembershipTransition
   const row = operation.bindings.find(r => r.binding === binding);
   if (!row) return fail('binding');
   if(operation.kind === 'renew')return row.admission ? null : {binding,account:row.address,nonce:row.nonce,joined:true,
-    revision:current.revision,ruleHash:current.ruleHash,expiresAt:String(current.timestamp+300)};
+    revision:current.revision,ruleHash:current.ruleHash,expiresAt:String(current.timestamp+MEMBERSHIP_CONSENT_SIGNING_WINDOW_SECONDS)};
   if (row.initiallyJoined && !row.departure) return { binding, account: row.address, nonce: row.nonce, joined: false,
-    revision: current.revision, ruleHash: current.ruleHash, expiresAt: String(current.timestamp + 300) };
+    revision: current.revision, ruleHash: current.ruleHash, expiresAt: String(current.timestamp + MEMBERSHIP_CONSENT_SIGNING_WINDOW_SECONDS) };
   if (operation.kind === 'leave' || row.admission) return null;
   if (operation.rejoinPayments?.length && binding !== operation.fixedDebitBinding
     && !operation.bindings.find(b => b.binding === operation.fixedDebitBinding)?.admission) return null;
   return { binding, account: row.address, nonce: String(BigInt(row.nonce) + (row.initiallyJoined ? 1n : 0n)), joined: true,
-    revision: current.revision, ruleHash: current.ruleHash, expiresAt: String(current.timestamp + 300) };
+    revision: current.revision, ruleHash: current.ruleHash, expiresAt: String(current.timestamp + MEMBERSHIP_CONSENT_SIGNING_WINDOW_SECONDS) };
 }
 
 /** Receipts, not signatures, advance an operation. Admission is the LAST
@@ -433,7 +440,7 @@ export async function rolloverPrivateMembershipTransition(db: Firestore, id: str
     return { ...b, nonce: state.consentNonce, generation: state.consentGeneration,
       initiallyJoined: state.addressConsent, departure: null, admission: null };
   });
-  const next: PrivateMembershipTransition = { ...operation, status: 'preparing', bindings,
+  const next: PrivateMembershipTransition = { ...operation, status: 'preparing', bindings, openedAtMs: Date.now(),
     admissionMonth: nowMonth, rejoinPayments: [], checkpoint: { block, blockHash, timestamp: states[0].timestamp, logIndex: -1 } };
   return db.runTransaction(async tx => {
     const current = await tx.get(ref);
@@ -449,5 +456,52 @@ export async function rolloverPrivateMembershipTransition(db: Firestore, id: str
       { ...operation, status: 'superseded', continuedBy: id });
     tx.set(ref, next);
     return next;
+  });
+}
+
+/**
+ * Whether a membership change has nothing signed that could still take effect: a join or renewal
+ * (never a departure), not turned into a departure, still waiting for consents, with no consent
+ * recorded on any address, and no consent operation queued, submitted or confirmed for it (a
+ * failed one was refused or reverted). Such a change cannot alter what any payee is owed, so it
+ * must not hold anyone's payout. It lapses once its consents' signing window has passed since it
+ * was begun or last opened; a row from before that time was recorded has passed it.
+ */
+export function isUnsignedLapsableTransition(operation: PrivateMembershipTransition | undefined, ownerIdentity: string,
+  consentOperationStatuses: readonly unknown[], nowMs: number): boolean {
+  if (!operation || operation.ownerIdentity !== ownerIdentity) return false;
+  if (operation.kind !== 'join' && operation.kind !== 'renew') return false;
+  if (operation.departureRequested) return false;
+  if (operation.status !== 'preparing' && operation.status !== 'consenting') return false;
+  if (!Array.isArray(operation.bindings) || operation.bindings.some(b => b.admission != null || b.departure != null)) return false;
+  if (consentOperationStatuses.some(status => status !== 'failed')) return false;
+  const opened = operation.openedAtMs;
+  if (typeof opened === 'number' && Number.isFinite(opened)
+    && nowMs - opened < MEMBERSHIP_CONSENT_SIGNING_WINDOW_SECONDS * 1000) return false;
+  return true;
+}
+
+/**
+ * A join or renewal that is never signed never holds anyone's payout: once it is
+ * {@link isUnsignedLapsableTransition}, it lapses (kept as a `superseded` record marked
+ * `lapsedUnsigned`) and the owner's open change is cleared, in one transaction that re-reads the
+ * consent queue — so a consent queued meanwhile keeps the change open. A change with anything
+ * signed in flight is left exactly as it is, and still holds. Returns whether it lapsed.
+ */
+export async function lapseUnsignedMembershipTransition(db: Firestore, ownerIdentity: string, nowMs: number = Date.now()): Promise<boolean> {
+  if (!/^0x[0-9a-f]{64}$/.test(ownerIdentity)) return false;
+  const ownerRef = db.collection(R.owners).doc(ownerIdentity);
+  return db.runTransaction(async tx => {
+    const owner = await tx.get(ownerRef);
+    const id: unknown = owner.exists ? owner.get('membershipTransition') : null;
+    if (typeof id !== 'string') return false;
+    const ref = db.collection(PRIVATE_MEMBERSHIP_TRANSITIONS).doc(id);
+    const [row, consents] = await Promise.all([tx.get(ref),
+      tx.get(db.collection(MEMBERSHIP_CONSENT_OPERATIONS).where('request.transitionId', '==', id))]);
+    const operation = row.exists ? row.data() as PrivateMembershipTransition : undefined;
+    if (!isUnsignedLapsableTransition(operation, ownerIdentity, consents.docs.map(d => d.get('status')), nowMs)) return false;
+    tx.update(ref, { status: 'superseded', lapsedUnsigned: true });
+    tx.update(ownerRef, { membershipTransition: null });
+    return true;
   });
 }

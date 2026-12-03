@@ -17,7 +17,7 @@
   "consentScreen.linkConstitution": "Leer la Constitución de la Red",
   "commonsGovernance.constitutionTitle": "La Constitución de la Red",
   "recovery.cloudRecoveryDesc": "Con la copia en la nube configurada, restaura en un dispositivo nuevo usando la misma cuenta en la nube y tu contraseña de respaldo.",
-  "cloudBackupConfirm.doneSubtitleIos": "Tu copia cifrada de la cartera está guardada en el Llavero de iCloud. Con la sincronización activada, puedes restaurarla en otro dispositivo usando la misma cuenta Apple y tu contraseña de respaldo.",
+  "cloudBackupConfirm.doneSubtitleIos": "Tu copia cifrada de la cartera está guardada en el Llavero de iCloud. Con la sincronización activada, puedes restaurarla en otro dispositivo usando la misma cuenta Apple y tu contraseña de respaldo. Guarda bien tu contraseña del respaldo: si la olvidas, nadie puede abrir el respaldo, ni siquiera Provian.",
   "visionScreen.closingText": "La prueba crea valor. El valor crea más prueba.",
   "visionScreen.closingCta": "Crea tu billetera. Conecta lo que ya haces. Cumple tu palabra. Sé digno de la confianza de alguien.",
   "visionScreen.footerNote": "Un estándar abierto para la prueba que te pertenece. Tu trabajo acuña PVT.",

@@ -1,3 +1,5 @@
+import { PS_STOP } from './powershell-install-frame';
+
 /**
  * Shell/PowerShell installers always use the private checksum-verified Node22.
  * A system Node is never kept, even when it supports SQLite. Existing private
@@ -95,6 +97,26 @@ if [ -z "$NODE_DIR" ]; then
     x86_64|amd64)  NODE_ARCH=x64 ;;
     *) say "Provian could not auto-install Node.js for your CPU ($ARCH). This device needs a supported CPU for the private Node.js runtime."; exit 1 ;;
   esac
+  # The pinned Node.js builds are linked against glibc. On a Linux whose C library is not glibc
+  # (Alpine and other musl systems) they cannot start, so stop here and say so, rather than
+  # unpacking a runtime that fails later in a way that reads like a network error.
+  if [ "$NODE_OS" = linux ]; then
+    PROVIAN_LIBC=''
+    if getconf GNU_LIBC_VERSION >/dev/null 2>&1; then PROVIAN_LIBC=glibc; fi
+    if [ -z "$PROVIAN_LIBC" ]; then
+      case "$(ldd --version 2>&1 || true)" in
+        *musl*) PROVIAN_LIBC=musl ;;
+        *GLIBC*|*"GNU libc"*|*"GNU C Library"*) PROVIAN_LIBC=glibc ;;
+      esac
+    fi
+    if [ -z "$PROVIAN_LIBC" ] && [ -f /etc/alpine-release ]; then PROVIAN_LIBC=musl; fi
+    if [ "$PROVIAN_LIBC" != glibc ]; then
+      say 'This Linux does not use the GNU C library (glibc): Alpine and other musl-based systems cannot run the'
+      say 'Node.js runtime Provian installs, so nothing was set up. Install Provian on a glibc-based Linux'
+      say '(Debian, Ubuntu, Fedora, RHEL, Amazon Linux and most others), or in a glibc container such as node:22-bookworm-slim.'
+      exit 1
+    fi
+  fi
 
   say "Setting up a private Node.js runtime for Provian (~40 MB, into ~/.provian/node)..."
   NODE_TARBALL="node-$NODE_VERSION-$NODE_OS-$NODE_ARCH.tar.gz"
@@ -157,6 +179,12 @@ if [ -n "$PROVIAN_PROXY_SET" ]; then
   case ",\${no_proxy:-}," in *,127.0.0.1,*) ;; *) no_proxy="127.0.0.1,localhost,::1\${no_proxy:+,$no_proxy}" ;; esac
   export NODE_USE_ENV_PROXY NO_PROXY no_proxy
 fi
+# macOS keeps a TLS-inspecting proxy's CA in the keychain, not a PEM file: Node reads the
+# keychain alongside its own roots when NODE_USE_SYSTEM_CA is set at start, as curl already does.
+if [ -z "\${NODE_USE_SYSTEM_CA:-}" ] && [ "$(uname -s 2>/dev/null)" = "Darwin" ]; then
+  NODE_USE_SYSTEM_CA=1
+  export NODE_USE_SYSTEM_CA
+fi
 if [ -z "\${NODE_EXTRA_CA_CERTS:-}" ] && [ "$(uname -s 2>/dev/null)" = "Linux" ]; then
   for PROVIAN_CA in "\${SSL_CERT_FILE:-}" "\${CURL_CA_BUNDLE:-}" /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem /etc/ssl/ca-bundle.pem /etc/ssl/cert.pem; do
     if [ -n "$PROVIAN_CA" ] && [ -f "$PROVIAN_CA" ]; then
@@ -169,8 +197,12 @@ fi`;
 }
 
 /**
- * PowerShell Node prelude. Requires a `Say` function and
- * `$ErrorActionPreference = 'Stop'` context. Leaves Node's dir first on $env:PATH.
+ * PowerShell Node prelude. Runs inside psInstallFrame (Say, Remove-ProvianPath, PS_STOP and
+ * `$ErrorActionPreference = 'Stop'`). Leaves Node's dir first on $env:PATH.
+ *
+ * The download is unpacked under ~\.provian, never TEMP: a TEMP given as a short 8.3 path made
+ * PowerShell 5.1 throw while cleaning it up, and ~\.provian is the long profile path on the same
+ * volume as the runtime. The working folder is removed by Remove-ProvianPath, which never throws.
  */
 export function nodeEnsurePs(): string {
   return `# --- Ensure a Node.js that can read the transcript store ---------------------
@@ -182,7 +214,7 @@ $NodeVersion = '${BOOTSTRAP_NODE_VERSION}'
 $NodeDir = $null
 switch ($env:PROCESSOR_ARCHITECTURE) { 'ARM64' { $nodeArch = 'arm64' } default { $nodeArch = 'x64' } }
 $privateNode = Join-Path $HOME ".provian\\node\\node-$NodeVersion-win-$nodeArch\\node.exe"
-if (Test-Path $privateNode) {
+if (Test-Path -LiteralPath $privateNode) {
   try {
     & $privateNode -e 'const m=require("node:sqlite");if(typeof m.DatabaseSync!=="function")process.exit(1)' 2>$null
     if ($LASTEXITCODE -eq 0 -and (& $privateNode --version) -eq $NodeVersion) { $NodeDir = Split-Path $privateNode }
@@ -190,40 +222,50 @@ if (Test-Path $privateNode) {
 }
 
 if (-not $NodeDir) {
-  switch ($env:PROCESSOR_ARCHITECTURE) { 'ARM64' { $nodeArch = 'arm64' } default { $nodeArch = 'x64' } }
   Say "Setting up a private Node.js runtime for Provian (~30 MB, into ~\\.provian\\node)..."
   $nodeZip = "node-$NodeVersion-win-$nodeArch.zip"
   $nodeBase = "https://nodejs.org/dist/$NodeVersion"
-  $nodeDest = Join-Path $HOME '.provian\\node'
-  $nodeTmp = Join-Path $env:TEMP ("provian-" + [guid]::NewGuid().ToString())
+  $nodeHome = Join-Path $HOME '.provian'
+  New-Item -ItemType Directory -Force -Path $nodeHome | Out-Null
+  $nodeHome = (Get-Item -LiteralPath $nodeHome).FullName
+  $nodeDest = Join-Path $nodeHome 'node'
+  $nodeTmp = Join-Path $nodeHome ('.node-download.' + [guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory -Force -Path $nodeTmp | Out-Null
+  $nodeReady = $false
   try {
+    $nodeFetched = $true
     try {
       Invoke-WebRequest -UseBasicParsing -Uri "$nodeBase/$nodeZip" -OutFile (Join-Path $nodeTmp $nodeZip)
-    } catch {
+    } catch { $nodeFetched = $false }
+    if (-not $nodeFetched) {
       Say 'Could not download Node.js. Check your internet connection and paste the command again.'
-      exit 1
+    } else {
+      # Integrity check — FAIL CLOSED (F36). The expected SHA256 is PINNED in this
+      # relay-served script (trust anchored to the relay's TLS, not a same-origin
+      # checksum manifest). An unknown-platform pin or a mismatch STOPS setup.
+      $nodeExpected = switch ("win-$nodeArch") {
+        'win-arm64' { '${BOOTSTRAP_NODE_SHA256['win-arm64']}' }
+        'win-x64'   { '${BOOTSTRAP_NODE_SHA256['win-x64']}' }
+        default     { '' }
+      }
+      $nodeActual = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $nodeTmp $nodeZip)).Hash.ToLower()
+      if (-not $nodeExpected -or ($nodeExpected.ToLower() -ne $nodeActual)) {
+        Say 'Could not verify the Node.js download (unsupported platform or a failed integrity check). Setup stopped for safety — check the connection and paste the command again.'
+      } else {
+        New-Item -ItemType Directory -Force -Path $nodeDest | Out-Null
+        Expand-Archive -LiteralPath (Join-Path $nodeTmp $nodeZip) -DestinationPath $nodeDest -Force
+        $NodeDir = Join-Path $nodeDest "node-$NodeVersion-win-$nodeArch"
+        $nodeReady = $true
+      }
     }
-    # Integrity check — FAIL CLOSED (F36). The expected SHA256 is PINNED in this
-    # relay-served script (trust anchored to the relay's TLS, not a same-origin
-    # checksum manifest). An unknown-platform pin or a mismatch STOPS setup.
-    $nodeExpected = switch ("win-$nodeArch") {
-      'win-arm64' { '${BOOTSTRAP_NODE_SHA256['win-arm64']}' }
-      'win-x64'   { '${BOOTSTRAP_NODE_SHA256['win-x64']}' }
-      default     { '' }
-    }
-    $nodeActual = (Get-FileHash -Algorithm SHA256 -Path (Join-Path $nodeTmp $nodeZip)).Hash.ToLower()
-    if (-not $nodeExpected -or ($nodeExpected.ToLower() -ne $nodeActual)) {
-      Say 'Could not verify the Node.js download (unsupported platform or a failed integrity check). Setup stopped for safety — check the connection and paste the command again.'
-      exit 1
-    }
-    New-Item -ItemType Directory -Force -Path $nodeDest | Out-Null
-    Expand-Archive -Path (Join-Path $nodeTmp $nodeZip) -DestinationPath $nodeDest -Force
-    $NodeDir = Join-Path $nodeDest "node-$NodeVersion-win-$nodeArch"
   } finally {
-    Remove-Item -Recurse -Force -Path $nodeTmp -ErrorAction SilentlyContinue
+    Remove-ProvianPath $nodeTmp
   }
+  if (-not $nodeReady) { ${PS_STOP} }
 }
 
-$env:PATH = "$NodeDir;$env:PATH"`;
+$env:PATH = "$NodeDir;$env:PATH"
+# A TLS-inspecting proxy's CA lives in the Windows certificate store; Node reads that store
+# alongside its own roots only when told at start, as curl and PowerShell already do.
+if (-not $env:NODE_USE_SYSTEM_CA) { $env:NODE_USE_SYSTEM_CA = '1' }`;
 }

@@ -151,3 +151,21 @@ export async function findCommitOriginsBySha(
   }
   return union;
 }
+
+/**
+ * Whether a witness credited to ANOTHER economic actor already recorded `commitSha`
+ * (a device lane act, or any forge's act, on its live act key or a pre-meter envelope).
+ * Every commit mints once whoever witnesses it: a forge witness must never credit a
+ * commit someone else's witness already holds. Compared in the agent-id namespace the
+ * act keys use. A witness for the same actor is not "another": the cross-witness
+ * takeover decides between one actor's own witnesses.
+ */
+export async function commitWitnessedForAnotherActor(
+  db: Firestore,
+  commitSha: string,
+  actorId: string,
+): Promise<boolean> {
+  if (!commitSha) return false;
+  const matches = await findPEsByCommitSha(db, commitSha.toLowerCase());
+  return matches.some((match) => match.userId !== '' && match.userId !== actorId);
+}

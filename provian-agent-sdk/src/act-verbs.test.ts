@@ -212,7 +212,7 @@ const RELAY_SWEEP: Array<[string, string[]]> = [
   ['job-accept', ['--job', 'hjob_1', '--applicant', 'wallet_aw_other']],
   ['job-deliver', ['--job', 'hjob_1', '--uri', 'https://example.com/out']],
   ['job-fund', ['--job', 'hjob_1', '--tx-hash', TX]],
-  ['job-release', ['--job', 'hjob_1', '--record-only']],
+  ['job-release', ['--job', 'hjob_1', '--delivery', 'pe_reviewed', '--record-only']],
   ['vouch', ['--target', 'wallet_aw_other']],
   ['balance', []],
   ['burn', ['--tx-hash', TX, '--amount', '5']],
@@ -516,12 +516,21 @@ describe('Commons verbs drive the relay write that performs the act', () => {
     await h.run('job-apply', '--job', 'hjob_9', '--proposal', 'p');
     await h.run('job-accept', '--job', 'hjob_9', '--applicant', 'wallet_aw_x');
     await h.run('job-deliver', '--job', 'hjob_9', '--body', 'the work');
-    await h.run('job-release', '--job', 'hjob_9', '--record-only');
+    await h.run('job-release', '--job', 'hjob_9', '--delivery', 'pe_reviewed', '--record-only');
     expect(h.calls.map((c) => c.path)).toEqual([
       '/v1/commons/jobs/hjob_9/apply', '/v1/commons/jobs/hjob_9/accept', '/v1/commons/jobs/hjob_9/deliver', '/v1/commons/jobs/hjob_9/complete',
     ]);
     expect(h.calls[0].body).toMatchObject({ cover_note: 'p' });
     expect(JSON.stringify(h.calls[2].body)).toContain('the work');
+    // The release names the delivery the poster reviewed.
+    expect(h.calls[3].body).toEqual({ delivery_pe_id: 'pe_reviewed' });
+  });
+
+  it('RED: job-release without the reviewed delivery is refused before the network', async () => {
+    const h = harness();
+    const r = await h.run('job-release', '--job', 'hjob_9', '--record-only');
+    expect(r.code).toBe(2);
+    expect(h.calls).toHaveLength(0);
   });
 
   it('job-deliver refuses an empty deliverable before the network', async () => {

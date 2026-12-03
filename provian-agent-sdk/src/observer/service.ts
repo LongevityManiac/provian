@@ -10,6 +10,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { execSync, execFileSync, spawn } from '../quiet-child';
+import * as os from 'os';
 import { homedir, platform } from 'os';
 import { getProvianDir } from '../scripts/credentials';
 import { OTLP_DEFAULT_PORT } from './plugins/OTelPlugin';
@@ -46,6 +47,18 @@ export interface ServiceInstallResult {
    * manager, a RUNNING cron, a startup file this box's shell really sources, or the agent.
    */
   restartMechanism?: RestartMechanism;
+  /**
+   * Linux systemd: whether this user's services keep running after logout and start at boot
+   * (`loginctl enable-linger`). Anything but enabled/already means the observer stops at logout.
+   */
+  linger?: LingerOutcome;
+  /**
+   * Windows: the scheduled task could not be created, so the observer starts at login from the
+   * user's Run key instead (still with no window), and nothing restarts it within a session.
+   */
+  windowsStartup?: 'scheduled_task' | 'run_key';
+  /** Plain sentences the installer prints about what this machine could and could not get. */
+  notes?: string[];
 }
 
 export interface ObserverEntrypoint {
@@ -187,20 +200,65 @@ export function isObserverRunning(): number | null {
 }
 
 /**
+ * What says a pid was recorded by THIS boot's daemon when its command line cannot be read
+ * (Windows, where reading another process's command line needs a helper program; a `ps` that
+ * failed): when the pidfile or lock naming it was written, and when this machine booted.
+ */
+export interface PidRecordEvidence {
+  /** When a file naming `pid` (the pidfile, the lock) was last written; null when none names it. */
+  recordedAtMs(pid: number): number | null;
+  /** When this machine booted; null when unknown. */
+  bootAtMs(): number | null;
+}
+
+/** Clock slack between a boot time derived from uptime and a file's mtime. */
+const BOOT_SLACK_MS = 60_000;
+
+/** When this machine booted: now minus its uptime (no program is started to learn it). */
+export function machineBootAtMs(nowMs: number = Date.now(), uptimeS: number = os.uptime()): number | null {
+  return Number.isFinite(uptimeS) && uptimeS > 0 ? nowMs - uptimeS * 1000 : null;
+}
+
+/** The newest mtime among `files` whose content is exactly `pid`; null when none names it. */
+export function pidRecordedAtMs(pid: number, files: readonly string[] = [PID_FILE, path.join(OBSERVER_LOCK_DIR, 'pid')]): number | null {
+  let newest: number | null = null;
+  for (const f of files) {
+    try {
+      if (Number.parseInt(fs.readFileSync(f, 'utf8').trim(), 10) !== pid) continue;
+      const at = fs.statSync(f).mtimeMs;
+      if (newest === null || at > newest) newest = at;
+    } catch { /* absent */ }
+  }
+  return newest;
+}
+
+const DEFAULT_PID_EVIDENCE: PidRecordEvidence = { recordedAtMs: (p) => pidRecordedAtMs(p), bootAtMs: () => machineBootAtMs() };
+
+/**
  * is `pid` an observer daemon — its command line carries the `observe` verb (the hosted
  * bundle, the npm dispatcher) or the npm `start-observer.js` entry? A pidfile and the lock both live
  * under $HOME and survive a reboot, while pids restart from 1, so after a reboot the recorded pid
- * may belong to anything (a shell, the sandbox keeper). Linux reads `/proc/<pid>/cmdline`; elsewhere
- * `ps -p <pid> -o command=`. A command line that cannot be read answers TRUE: never judge a live
- * process not-ours (and steal its lock) without evidence.
+ * may belong to anything (a shell, the sandbox keeper). Linux reads `/proc/<pid>/cmdline`; macOS
+ * `ps -p <pid> -o command=`; Windows reads none (it would take a helper program on every check).
+ *
+ * A command line that cannot be read is not taken as "ours": the pid counts as this daemon only
+ * when the file naming it was written since this machine last booted. A pidfile from before the
+ * last boot names a pid that every process of that boot has since given up, so it is someone
+ * else's now (a reused pid after a reboot used to keep the observer off for the whole session).
  */
 export function isObserverProcess(
   pid: number,
   readCmdline: (pid: number) => string | null = readProcessCmdline,
+  evidence: PidRecordEvidence = DEFAULT_PID_EVIDENCE,
 ): boolean {
   let cmd: string | null;
   try { cmd = readCmdline(pid); } catch { cmd = null; }
-  if (cmd === null) return true;
+  if (cmd === null) {
+    let recorded: number | null = null;
+    let boot: number | null = null;
+    try { recorded = evidence.recordedAtMs(pid); boot = evidence.bootAtMs(); } catch { return false; }
+    return recorded !== null && boot !== null && recorded >= boot - BOOT_SLACK_MS;
+  }
   const argv = cmd.split(/[\0\s]+/).filter((a) => a.length > 0);
   if (argv.length === 0) return false; // a zombie / kernel thread: no command line at all
   // `observe` as a verb (`agent.js observe`), the package's own `observe` bin run through
@@ -265,7 +323,10 @@ export function claimObserverLock(opts: {
   const alive = opts.alive ?? ((p: number) => {
     try { process.kill(p, 0); } catch { return false; }
     // after a reboot the lock's pid may be reused by an unrelated process.
-    return !isZombie(p) && isObserverProcess(p);
+    return !isZombie(p) && isObserverProcess(p, readProcessCmdline, {
+      recordedAtMs: (q) => pidRecordedAtMs(q, [pidPath, PID_FILE]),
+      bootAtMs: () => machineBootAtMs(),
+    });
   });
   const now = opts.nowMs ?? Date.now;
   const pidPath = path.join(lockDir, 'pid');
@@ -463,10 +524,56 @@ export function installService(options: ServiceInstallOptions = {}): ServiceInst
   const env = options.env ?? {};
   const entrypoint = options.entrypoint ?? observerEntrypoint();
   const p = platform();
-  if (p === 'darwin') return installLaunchd(entrypoint, env);
-  if (p === 'linux') return installLinux(entrypoint, env);
-  if (p === 'win32') return installWindows(entrypoint, env);
-  return startDetached(entrypoint, env);
+  const result = p === 'darwin' ? installLaunchd(entrypoint, env)
+    : p === 'linux' ? installLinux(entrypoint, env)
+    : p === 'win32' ? installWindows(entrypoint, env)
+    : startDetached(entrypoint, env);
+  recordServiceState(result);
+  return result;
+}
+
+/**
+ * What the last install or repair got on this machine (~/.provian/service-state.json), so `doctor`
+ * can say it plainly: the systemd linger outcome, the Windows Run-key fallback, and the notes the
+ * installer printed. Never throws.
+ */
+export const SERVICE_STATE_FILE = path.join(homedir(), '.provian', 'service-state.json');
+
+export interface ServiceState {
+  readonly platform: string;
+  readonly method: ServiceInstallResult['method'];
+  readonly linger?: LingerOutcome;
+  readonly windows_startup?: 'scheduled_task' | 'run_key';
+  readonly notes?: readonly string[];
+  readonly at: string;
+}
+
+export function recordServiceState(result: ServiceInstallResult, file: string = SERVICE_STATE_FILE, plat: string = platform()): void {
+  const state: ServiceState = {
+    platform: plat,
+    method: result.method,
+    ...(result.linger ? { linger: result.linger } : {}),
+    ...(result.windowsStartup ? { windows_startup: result.windowsStartup } : {}),
+    ...(result.notes && result.notes.length ? { notes: result.notes } : {}),
+    at: new Date().toISOString(),
+  };
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(file, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
+  } catch { /* best effort: the installer already printed the same */ }
+}
+
+/** The recorded service state, or null. */
+export function readServiceState(file: string = SERVICE_STATE_FILE): ServiceState | null {
+  try {
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as unknown;
+    if (!raw || typeof raw !== 'object') return null;
+    const r = raw as Record<string, unknown>;
+    if (typeof r.method !== 'string' || typeof r.platform !== 'string') return null;
+    return raw as ServiceState;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -629,12 +736,20 @@ function uninstallCron(): void {
 
 export function uninstallService(): void {
   const p = platform();
+  const state = readServiceState();
   if (p === 'darwin') uninstallLaunchd();
-  else if (p === 'linux') { uninstallSystemd(); uninstallCron(); stopDetached(); }
-  else if (p === 'win32') uninstallWindows();
+  else if (p === 'linux') {
+    uninstallSystemd(); uninstallCron(); stopDetached();
+    // Linger is turned back off only when this install turned it on.
+    if (state?.linger === 'enabled') disableLinger();
+  } else if (p === 'win32') uninstallWindows();
   else stopDetached();
   // the shell-startup restart hook (removed on every platform; a no-op where absent).
   try { uninstallRestartHook(); } catch { /* best-effort */ }
+  // The OTLP endpoint the observer published to the whole session points at a receiver that no
+  // longer runs: take it back (only where it still holds the value Provian set).
+  try { unpublishSessionOtelEndpoint(); } catch { /* best-effort */ }
+  try { fs.unlinkSync(SERVICE_STATE_FILE); } catch { /* absent */ }
   removePidFile();
 }
 
@@ -649,6 +764,12 @@ export function uninstallService(): void {
  * stops the live instance first, then (re)installs + starts it.
  */
 export function restartService(options: ServiceInstallOptions = {}): ServiceInstallResult {
+  const result = restartServiceUnrecorded(options);
+  recordServiceState(result);
+  return result;
+}
+
+function restartServiceUnrecorded(options: ServiceInstallOptions): ServiceInstallResult {
   const env = options.env ?? {};
   const entrypoint = options.entrypoint ?? observerEntrypoint();
   const p = platform();
@@ -762,7 +883,84 @@ function installSystemd(entrypoint: ObserverEntrypoint, env: Record<string, stri
   fs.writeFileSync(SYSTEMD_UNIT, unit, { mode: 0o644 });
   execSync('systemctl --user daemon-reload', { stdio: 'inherit' });
   execSync('systemctl --user enable --now provian-observer.service', { stdio: 'inherit' });
-  return { method: 'systemd', path: SYSTEMD_UNIT };
+  // A user service stops at logout and waits for a login after boot unless the user lingers.
+  const user = currentUserName();
+  const linger = ensureLinger(user);
+  const note = lingerNote(linger, user);
+  if (note) process.stderr.write(`\n  ${note}\n\n`);
+  return { method: 'systemd', path: SYSTEMD_UNIT, linger, ...(note ? { notes: [note] } : {}) };
+}
+
+/** This user's login name (for loginctl and the Windows task). */
+export function currentUserName(env: NodeJS.ProcessEnv = process.env): string {
+  try {
+    const name = os.userInfo().username;
+    if (name) return name;
+  } catch { /* fall through */ }
+  return env.USER ?? env.USERNAME ?? env.LOGNAME ?? '';
+}
+
+/**
+ * Whether this user's systemd services keep running after logout and start at boot:
+ * - `already`: linger was on;
+ * - `enabled`: this install turned it on (`loginctl enable-linger`, allowed for one's own user
+ *   without root where polkit permits it, as on most desktop distributions);
+ * - `refused`: loginctl answered but would not turn it on (polkit asked for a password we cannot
+ *   type, or refused); the observer stops at logout and starts at the next login;
+ * - `unavailable`: no loginctl (no logind), or no user name to ask about.
+ */
+export type LingerOutcome = 'already' | 'enabled' | 'refused' | 'unavailable';
+
+export interface LingerDeps {
+  run(args: readonly string[]): { status: number | null; stdout: string };
+}
+
+const realLingerDeps: LingerDeps = {
+  run(args) {
+    try {
+      const stdout = execFileSync('loginctl', ['--no-ask-password', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
+      return { status: 0, stdout: String(stdout) };
+    } catch (err) {
+      const e = err as { status?: number | null; code?: string; stdout?: string };
+      return { status: e.code === 'ENOENT' ? null : (typeof e.status === 'number' ? e.status : 1), stdout: typeof e.stdout === 'string' ? e.stdout : '' };
+    }
+  },
+};
+
+/** Read linger; turn it on when it is off. Never throws. */
+export function ensureLinger(user: string, deps: LingerDeps = realLingerDeps): LingerOutcome {
+  if (!user || !/^[A-Za-z0-9._][A-Za-z0-9._@-]*$/.test(user)) return 'unavailable';
+  const lingering = (): boolean | null => {
+    const r = deps.run(['show-user', user, '--property=Linger', '--value']);
+    if (r.status === null) return null;
+    return r.status === 0 && r.stdout.trim() === 'yes';
+  };
+  const before = lingering();
+  if (before === null) {
+    // `show-user` fails for a user with no session yet; enable-linger still answers.
+    const r = deps.run(['enable-linger', user]);
+    if (r.status === null) return 'unavailable';
+    return r.status === 0 && lingering() === true ? 'enabled' : 'refused';
+  }
+  if (before) return 'already';
+  const r = deps.run(['enable-linger', user]);
+  if (r.status === null) return 'unavailable';
+  return r.status === 0 && lingering() === true ? 'enabled' : 'refused';
+}
+
+/** Turn linger back off (uninstall, only when this install turned it on). Never throws. */
+export function disableLinger(user: string = currentUserName(), deps: LingerDeps = realLingerDeps): void {
+  if (!user || !/^[A-Za-z0-9._][A-Za-z0-9._@-]*$/.test(user)) return;
+  try { deps.run(['disable-linger', user]); } catch { /* best effort */ }
+}
+
+/** What the installer says about linger; null when the observer keeps running after logout. */
+export function lingerNote(outcome: LingerOutcome, user: string): string | null {
+  if (outcome === 'already' || outcome === 'enabled') return null;
+  const who = user || '$USER';
+  return outcome === 'refused'
+    ? `The observer will stop when you log out and start again at your next login: this system would not let Provian keep your services running after logout. To keep it running, run once: sudo loginctl enable-linger ${who}`
+    : `The observer will stop when you log out and start again at your next login (this system has no loginctl to keep user services running after logout).`;
 }
 
 function uninstallSystemd(): void {
@@ -818,8 +1016,20 @@ export function readInstalledWindowsTaskXml(file: string = WINDOWS_TASK_XML): st
 }
 
 /**
+ * The account the Windows task is registered for: this user, as DOMAIN\\name (a local account's
+ * domain is the computer name; a work or school account's is AzureAD or the domain). Null when the
+ * session names no user.
+ */
+export function windowsTaskUserId(env: NodeJS.ProcessEnv = process.env): string | null {
+  const name = (env.USERNAME ?? '').trim();
+  if (!name) return null;
+  const domain = (env.USERDOMAIN ?? '').trim();
+  return domain ? `${domain}\\${name}` : name;
+}
+
+/**
  * Build the Task Scheduler XML for the observer (pure — unit-testable). Runs the
- * observer at every user logon and every minute (WINDOWS_TASK_MINUTE_TRIGGER),
+ * observer at this user's logon and every minute (WINDOWS_TASK_MINUTE_TRIGGER),
  * hidden, restarting on failure. Task Scheduler XML has no clean per-task env
  * element, but the observer reads its credentials from ~/.provian/credentials
  * (file), so no env injection is needed.
@@ -829,22 +1039,28 @@ export function buildWindowsObserverTaskXml(
   args: string[],
   workingDir: string,
   conhost: string = windowsConhostPath(),
+  userId: string | null = windowsTaskUserId(),
 ): string {
   // The observer runs inside a console with no window (`conhost.exe --headless`), so nothing ever
   // appears at logon or on the minute tick; `--supervisor scheduled_task` tells it the task restarts it.
   const quietArgs = args.includes('--supervisor') ? args : [...args, '--supervisor', WINDOWS_TASK_SUPERVISOR];
   const argStr = ['--headless', `"${command}"`, ...quietArgs.map(a => `"${a}"`)].join(' ');
+  // A logon trigger for THIS user (not any user) and a principal that is this user, interactive
+  // and least-privileged: Task Scheduler lets an ordinary user register exactly that for
+  // themselves. A logon trigger with no user means every user's logon, which needs an
+  // administrator, and an ordinary install failed with "Access is denied".
+  const user = userId ? `<UserId>${escapeXml(userId)}</UserId>` : '';
   return `<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
     <Description>Provian Observer — turns your local work into Provenance Envelopes.</Description>
   </RegistrationInfo>
   <Triggers>
-    <LogonTrigger><Enabled>true</Enabled></LogonTrigger>
+    <LogonTrigger><Enabled>true</Enabled>${user}</LogonTrigger>
 ${WINDOWS_TASK_MINUTE_TRIGGER}
   </Triggers>
   <Principals>
-    <Principal id="Author">
+    <Principal id="Author">${userId ? `\n      <UserId>${escapeXml(userId)}</UserId>` : ''}
       <LogonType>InteractiveToken</LogonType>
       <RunLevel>LeastPrivilege</RunLevel>
     </Principal>
@@ -884,17 +1100,138 @@ function installWindows(entrypoint: ObserverEntrypoint, env: Record<string, stri
     );
     // Replace any prior task, register at logon, then start it now.
     try { execSync(`schtasks /Delete /TN "${WINDOWS_TASK_NAME}" /F`, { stdio: 'ignore' }); } catch { /* ok */ }
-    execSync(`schtasks /Create /TN "${WINDOWS_TASK_NAME}" /XML "${WINDOWS_TASK_XML}" /F`, { stdio: 'inherit' });
+    execFileSync('schtasks', ['/Create', '/TN', WINDOWS_TASK_NAME, '/XML', WINDOWS_TASK_XML, '/F'], { stdio: ['ignore', 'ignore', 'pipe'] });
+    // The task now starts it at login; a Run-key start an earlier fallback wrote would be a second.
+    removeWindowsRunKey();
     if (start) { try { execSync(`schtasks /Run /TN "${WINDOWS_TASK_NAME}"`, { stdio: 'ignore' }); } catch { /* ok */ } }
-    return { method: 'scheduled_task', path: WINDOWS_TASK_XML };
-  } catch {
-    // A rewrite (not a setup) never falls back to a detached start: the caller keeps running.
+    return { method: 'scheduled_task', path: WINDOWS_TASK_XML, windowsStartup: 'scheduled_task' };
+  } catch (err) {
+    // A rewrite (not a setup) never falls back: the caller keeps running.
     if (!start) throw new Error('scheduled task could not be written');
-    // If Task Scheduler is unavailable/locked down, don't fail setup: at least
-    // start the observer for this session (it won't survive reboot, but the
-    // device is registered and the git hook is installed either way).
-    return startDetached(entrypoint, env);
+    // Task Scheduler refused (a locked-down machine): start at login from this user's Run key,
+    // through the same headless console (no window), and start it now for this session.
+    const reason = taskSchedulerRefusal(err);
+    const runKey = writeWindowsRunKey(entrypoint);
+    const started = startDetached(entrypoint, env);
+    const note = runKey
+      ? `Windows would not create the Provian scheduled task${reason}, so the observer starts at login from your user Run key instead, with no window. It is running now; if it stops, it comes back at your next login, or run: ${cliCommand('observe --if-not-running')}`
+      : `Windows would not create the Provian scheduled task${reason}, and the Run key could not be written either, so the observer is running now but will not start at your next login. After you sign in again, run: ${cliCommand('repair')}`;
+    process.stderr.write(`\n  ${note}\n\n`);
+    return { ...started, ...(runKey ? { windowsStartup: 'run_key' as const } : {}), notes: [note] };
   }
+}
+
+/** The Run-key value that starts the observer at login when Task Scheduler refused the task. */
+export const WINDOWS_RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
+export const WINDOWS_RUN_VALUE = 'ProvianObserver';
+
+/**
+ * The Run-key command line (pure): the observer inside the headless console host, exactly as the
+ * task starts it, with `--if-not-running` and no task supervisor (a self-update starts its own
+ * successor, since nothing else restarts it within the session).
+ */
+export function buildWindowsRunKeyCommand(entrypoint: ObserverEntrypoint, conhost: string = windowsConhostPath()): string {
+  const args = entrypoint.args.includes('--if-not-running') ? entrypoint.args : [...entrypoint.args, '--if-not-running'];
+  const quiet = args.includes('--supervisor') ? args : [...args, '--supervisor', 'detached'];
+  return [`"${conhost}"`, '--headless', `"${entrypoint.command}"`, ...quiet.map((a) => `"${a}"`)].join(' ');
+}
+
+function taskSchedulerRefusal(err: unknown): string {
+  const stderr = (err as { stderr?: Buffer | string }).stderr;
+  const text = (Buffer.isBuffer(stderr) ? stderr.toString('utf8') : typeof stderr === 'string' ? stderr : '').replace(/\s+/g, ' ').trim();
+  return text ? ` (${text.slice(0, 160)})` : '';
+}
+
+function writeWindowsRunKey(entrypoint: ObserverEntrypoint): boolean {
+  try {
+    execFileSync('reg', ['add', WINDOWS_RUN_KEY, '/v', WINDOWS_RUN_VALUE, '/t', 'REG_SZ', '/d', buildWindowsRunKeyCommand(entrypoint), '/f'], { stdio: 'ignore', timeout: 10_000 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function removeWindowsRunKey(): void {
+  try { execFileSync('reg', ['delete', WINDOWS_RUN_KEY, '/v', WINDOWS_RUN_VALUE, '/f'], { stdio: 'ignore', timeout: 10_000 }); } catch { /* absent */ }
+}
+
+/**
+ * Windows: register the observer's login start with no window and without starting anything now
+ * (the caller is the running daemon): the per-user task, else the Run key. Records the outcome.
+ */
+export function installWindowsStartup(entrypoint: ObserverEntrypoint): ServiceInstallResult {
+  let result: ServiceInstallResult;
+  try {
+    installWindows(entrypoint, {}, false);
+    result = { method: 'scheduled_task', path: WINDOWS_TASK_XML, windowsStartup: 'scheduled_task' };
+  } catch {
+    const runKey = writeWindowsRunKey(entrypoint);
+    const note = runKey
+      ? 'Windows would not create the Provian scheduled task, so the observer now starts at login from your user Run key, with no window.'
+      : `Windows would not create the Provian scheduled task and the Run key could not be written, so the observer will not start at your next login. After you sign in again, run: ${cliCommand('repair')}`;
+    result = { method: 'detached', ...(runKey ? { windowsStartup: 'run_key' as const } : {}), notes: [note] };
+  }
+  recordServiceState(result);
+  return result;
+}
+
+/** Where the daemon notes when it last checked the Windows login start (at most once a day). */
+export const WINDOWS_STARTUP_HEAL_MARKER = path.join(homedir(), '.provian', 'windows-startup-check');
+const WINDOWS_STARTUP_HEAL_EVERY_MS = 24 * 60 * 60 * 1000;
+
+export interface WindowsStartupHealDeps {
+  platform?: NodeJS.Platform;
+  now?: () => number;
+  /** When the check last ran (ms), or null. */
+  lastCheckedAtMs?: () => number | null;
+  markChecked?: (atMs: number) => void;
+  taskExists?: () => boolean;
+  runKeyExists?: () => boolean;
+  install?: () => ServiceInstallResult;
+  log?: (line: string) => void;
+}
+
+/**
+ * A machine whose install never got a login start (an ordinary user's task creation used to fail
+ * with "Access is denied") heals here: once per daemon start, at most once a day, on Windows, when
+ * neither the ProvianObserver task nor the Run-key entry exists, the daemon registers them itself
+ * (task first, Run key if Task Scheduler refuses), with no window and nothing for the person to do.
+ * Never throws.
+ */
+export function healWindowsStartupOnce(deps: WindowsStartupHealDeps = {}): 'not_windows' | 'checked_recently' | 'present' | 'installed' | 'failed' {
+  if ((deps.platform ?? process.platform) !== 'win32') return 'not_windows';
+  const now = (deps.now ?? Date.now)();
+  const last = (deps.lastCheckedAtMs ?? (() => {
+    try { return fs.statSync(WINDOWS_STARTUP_HEAL_MARKER).mtimeMs; } catch { return null; }
+  }))();
+  if (last !== null && now - last >= 0 && now - last < WINDOWS_STARTUP_HEAL_EVERY_MS) return 'checked_recently';
+  const mark = deps.markChecked ?? ((at: number) => {
+    try {
+      fs.mkdirSync(path.dirname(WINDOWS_STARTUP_HEAL_MARKER), { recursive: true, mode: 0o700 });
+      fs.writeFileSync(WINDOWS_STARTUP_HEAL_MARKER, `${new Date(at).toISOString()}\n`, { mode: 0o600 });
+    } catch { /* checked again next start */ }
+  });
+  try {
+    const taskExists = deps.taskExists ?? (() => quietSucceeds('schtasks', ['/Query', '/TN', WINDOWS_TASK_NAME]));
+    const runKeyExists = deps.runKeyExists ?? (() => quietSucceeds('reg', ['query', WINDOWS_RUN_KEY, '/v', WINDOWS_RUN_VALUE]));
+    if (taskExists() || runKeyExists()) { mark(now); return 'present'; }
+    const result = (deps.install ?? (() => installWindowsStartup(observerEntrypoint())))();
+    mark(now);
+    const log = deps.log ?? ((line: string) => console.log(line));
+    if (result.windowsStartup) {
+      log(`[observer] the observer now starts at login (${result.windowsStartup === 'scheduled_task' ? 'scheduled task' : 'user Run key'}), with no window`);
+      return 'installed';
+    }
+    log('[observer] the observer could not be set to start at login; the next start tries again tomorrow');
+    return 'failed';
+  } catch {
+    mark(now);
+    return 'failed';
+  }
+}
+
+function quietSucceeds(file: string, args: string[]): boolean {
+  try { execFileSync(file, args, { stdio: 'ignore', timeout: 10_000 }); return true; } catch { return false; }
 }
 
 /**
@@ -919,6 +1256,7 @@ function uninstallWindows(): void {
   try { execSync(`schtasks /End /TN "${WINDOWS_TASK_NAME}"`, { stdio: 'ignore' }); } catch { /* ok */ }
   try { execSync(`schtasks /Delete /TN "${WINDOWS_TASK_NAME}" /F`, { stdio: 'ignore' }); } catch { /* ok */ }
   try { fs.unlinkSync(WINDOWS_TASK_XML); } catch { /* ok */ }
+  removeWindowsRunKey();
   stopDetached();
 }
 
@@ -1137,6 +1475,114 @@ export function publishSessionOtelEndpoint(
     note: plan.note,
     errors,
   };
+}
+
+/**
+ * One step of taking the published endpoint back: `read` shows what the session holds now, and
+ * `unset` runs only when that still contains the endpoint Provian published (a value the person
+ * set themselves is left alone). A file is removed only when its content is exactly what Provian
+ * wrote.
+ */
+export interface SessionOtelUnpublishStep {
+  read: SessionOtelPublishCommand;
+  unset: SessionOtelPublishCommand;
+}
+
+export interface SessionOtelUnpublishPlan {
+  platform: string;
+  endpoint: string;
+  steps: SessionOtelUnpublishStep[];
+  files: SessionOtelPublishFile[];
+}
+
+/** The undo of buildSessionOtelPublishPlan, per platform (pure). */
+export function buildSessionOtelUnpublishPlan(
+  port: number = OTLP_DEFAULT_PORT,
+  plat: string = platform(),
+  home: string = homedir(),
+): SessionOtelUnpublishPlan {
+  const publish = buildSessionOtelPublishPlan(port, plat, home);
+  const endpoint = publish.endpoint;
+  if (plat === 'darwin') {
+    return {
+      platform: plat, endpoint, files: [],
+      steps: [{
+        read: { command: 'launchctl', args: ['getenv', SESSION_OTEL_ENV_KEY] },
+        unset: { command: 'launchctl', args: ['unsetenv', SESSION_OTEL_ENV_KEY] },
+      }],
+    };
+  }
+  if (plat === 'linux') {
+    return {
+      platform: plat, endpoint, files: publish.files,
+      steps: [{
+        read: { command: 'systemctl', args: ['--user', 'show-environment'] },
+        unset: { command: 'systemctl', args: ['--user', 'unset-environment', SESSION_OTEL_ENV_KEY] },
+      }],
+    };
+  }
+  if (plat === 'win32') {
+    return {
+      platform: plat, endpoint, files: [],
+      steps: [{
+        // setx wrote HKCU\Environment; reg reads and removes exactly that value.
+        read: { command: 'reg', args: ['query', 'HKCU\\Environment', '/v', SESSION_OTEL_ENV_KEY] },
+        unset: { command: 'reg', args: ['delete', 'HKCU\\Environment', '/v', SESSION_OTEL_ENV_KEY, '/f'] },
+      }],
+    };
+  }
+  return { platform: plat, endpoint, steps: [], files: [] };
+}
+
+/** Does `read` output show the variable holding exactly Provian's endpoint (pure)? */
+export function sessionOtelHoldsOurs(readOutput: string, endpoint: string): boolean {
+  const lines = readOutput.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 0);
+  // launchctl getenv prints the bare value; systemctl prints KEY=value lines; reg prints
+  // "KEY    REG_SZ    value".
+  if (lines.length === 1 && lines[0] === endpoint) return true;
+  return lines.some((l) => l === `${SESSION_OTEL_ENV_KEY}=${endpoint}`
+    || (/^\S+\s+REG_(EXPAND_)?SZ\s+/.test(l) && l.split(/\s+/)[0] === SESSION_OTEL_ENV_KEY && l.replace(/^\S+\s+REG_(EXPAND_)?SZ\s+/, '') === endpoint));
+}
+
+export interface SessionOtelUnpublishDeps {
+  run(cmd: SessionOtelPublishCommand): string | null;
+  readFile(p: string): string | null;
+  removeFile(p: string): void;
+}
+
+const realUnpublishDeps: SessionOtelUnpublishDeps = {
+  run(cmd) {
+    try { return String(execFileSync(cmd.command, cmd.args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 })); } catch { return null; }
+  },
+  readFile(p) { try { return fs.readFileSync(p, 'utf8'); } catch { return null; } },
+  removeFile(p) { fs.unlinkSync(p); },
+};
+
+/**
+ * Remove the session-wide OTLP endpoint the observer published (uninstall), on every platform,
+ * only where it still holds Provian's value. Returns what was removed. Never throws.
+ */
+export function unpublishSessionOtelEndpoint(
+  port: number = OTLP_DEFAULT_PORT,
+  plat: string = platform(),
+  home: string = homedir(),
+  deps: SessionOtelUnpublishDeps = realUnpublishDeps,
+): string[] {
+  const plan = buildSessionOtelUnpublishPlan(port, plat, home);
+  const removed: string[] = [];
+  for (const step of plan.steps) {
+    try {
+      const now = deps.run(step.read);
+      if (now === null || !sessionOtelHoldsOurs(now, plan.endpoint)) continue;
+      if (deps.run(step.unset) !== null) removed.push(`${step.unset.command} ${SESSION_OTEL_ENV_KEY}`);
+    } catch { /* best effort */ }
+  }
+  for (const file of plan.files) {
+    try {
+      if (deps.readFile(file.path) === file.content) { deps.removeFile(file.path); removed.push(file.path); }
+    } catch { /* best effort */ }
+  }
+  return removed;
 }
 
 function escapeXml(s: string): string {

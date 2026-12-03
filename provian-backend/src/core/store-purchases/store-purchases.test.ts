@@ -31,17 +31,19 @@ import {
   type VerifiedStorePurchase,
 } from './store-products';
 import {
+  lookupAppStoreTransaction,
   resetPlayTokenCacheForTests,
   StoreVerifyError,
   verifyAppStorePurchase,
   verifyPlayPurchase,
   type StoreFetch,
 } from './store-verify';
-import { appStoreCredentialsFrom, playCredentialsFrom } from './store-runtime';
+import { appStoreCredentialsFrom, createStorePurchaseDeps, playCredentialsFrom } from './store-runtime';
 import {
   redeemStorePurchase,
   redeemHeldSettleNow,
   heldSettleNowKeys,
+  publicStoreTransactionView,
   STORE_TRANSACTIONS_COLLECTION,
   type StorePurchaseDeps,
 } from './store-purchase-service';
@@ -241,6 +243,30 @@ describe("the App Store's own answer decides", () => {
   });
 });
 
+describe('a recorded purchase is asked about again at redemption', () => {
+  const doc = (over: Record<string, unknown>) => ({
+    schema: 'provian.store-transaction.v1' as const, key: 'st_x', transaction_id: '2000000123456789', product_id: SETTLE,
+    kind: 'settle_now' as const, environment: 'production' as const, user_id: 'user_a', wallet: '0x' + 'aa'.repeat(20),
+    state: 'held' as const, held_reason: 'nothing_to_pay', payout_request_id: null, credited_bytes: 0, created_at_ms: NOW, updated_at_ms: NOW,
+    platform: 'app_store' as const, ...over,
+  });
+
+  it("Apple is asked about the transaction id again, and a refund recorded since is reported", async () => {
+    const store = scriptedFetch(() => ({ status: 200, body: { signedTransactionInfo: signJws(chain, appleTx({ revocationDate: NOW })) } }));
+    const p = await lookupAppStoreTransaction({ creds: appStoreCreds, fetch: store.fetch, nowMs: NOW, trustedRootDer: chain.root }, '2000000123456789', 'production');
+    expect(store.calls).toEqual(['https://api.storekit.itunes.apple.com/inApps/v1/transactions/2000000123456789']);
+    expect(p.state).toBe('refunded');
+  });
+
+  it('unknown = no answer: with no store credentials, or a Play purchase held without its token, the relay never answers yes', async () => {
+    const store = scriptedFetch(() => ({ status: 200, body: {} }));
+    const runtime = createStorePurchaseDeps({ db: createFakeFirestore() as unknown as Firestore, env: {}, payout: () => null, fetch: store.fetch });
+    await expect(runtime.recheckPurchase(doc({}))).rejects.toEqual(new StoreVerifyError('store_verification_not_configured', 503));
+    await expect(runtime.recheckPurchase(doc({ platform: 'google_play' }))).rejects.toEqual(new StoreVerifyError('store_recheck_needs_presentation', 409));
+    expect(store.calls).toEqual([]);
+  });
+});
+
 // ─── Google Play ──────────────────────────────────────────────────────────────
 
 describe("Google Play's own answer decides", () => {
@@ -332,12 +358,16 @@ describe('a store purchase is granted once, to the account that made it', () => 
   let fake: FakeFirestore;
   let db: Firestore;
   let presented: VerifiedStorePurchase;
+  /** What the store says about a recorded purchase when it is asked again (null: same as presented). */
+  let storeNow: VerifiedStorePurchase | Error | null;
+  let rechecks: number;
   let acks: number;
 
   const payoutDeps = (): PayoutDeps => ({
     db,
     chain: { gasPriceWei: async () => 0n, l1FeeUpperBoundWei: async () => 0n } as unknown as PayoutDeps['chain'],
     ethUsd: async () => 3000,
+    payeeHold: async () => null,
     settle: async () => ({ kind: 'nothing', cycleId: null }),
     withGasKeyLease: async (fn) => fn(),
     now: () => NOW,
@@ -352,6 +382,11 @@ describe('a store purchase is granted once, to the account that made it', () => 
     acknowledgePlay: async () => { acks += 1; return true; },
     acceptSandbox: false,
     payout: payoutDeps,
+    recheckPurchase: async () => {
+      rechecks += 1;
+      if (storeNow instanceof Error) throw storeNow;
+      return storeNow ?? presented;
+    },
     ...over,
   });
   const redeem = (userId: string, productId: string, d: StorePurchaseDeps = deps()) =>
@@ -362,6 +397,8 @@ describe('a store purchase is granted once, to the account that made it', () => 
     fake = createFakeFirestore();
     db = fake as unknown as Firestore;
     acks = 0;
+    storeNow = null;
+    rechecks = 0;
     for (const u of ['user_a', 'user_b']) {
       await db.collection('wallets').doc(`w_${u}`).set({ user_id: u, type: 'human', address: `0x${(u === 'user_a' ? 'aa' : 'bb').repeat(20)}` });
     }
@@ -438,6 +475,66 @@ describe('a store purchase is granted once, to the account that made it', () => 
     expect(await redeem('user_a', SETTLE)).toMatchObject({ kind: 'credited', replayed: true });
     expect(docs(PAYOUT_REQUESTS_COLLECTION)).toHaveLength(1);
     expect(await heldSettleNowKeys(db, 'user_a')).toHaveLength(0);
+  });
+
+  it('RED: a held Settle now the store has since refunded is revoked when redeemed, never spent', async () => {
+    presented = { ...presented, productId: SETTLE };
+    expect(await redeem('user_a', SETTLE)).toMatchObject({ kind: 'held', transaction: { held_reason: 'nothing_to_pay' } });
+    await db.collection(METER_PENDING_CLAIMS_COLLECTION).doc('c1').set({
+      contributor: '0x' + 'aa'.repeat(20), state: 'pending', claim_key: 'k1', unit: 'payout',
+      record_points_atomic: '1000000000000000000', beneficiary_class: 'human', ready_at_ms: NOW - 1,
+    });
+    // Refunded after it was held: the store's answer now, not the one at purchase, decides.
+    storeNow = { ...presented, state: 'refunded' };
+    const key = storeTransactionKey('app_store', presented.transactionId);
+    expect(await redeemHeldSettleNow(deps(), key)).toEqual({ kind: 'denied', status: 409, error: 'store_purchase_refunded' });
+    expect(rechecks).toBe(1);
+    expect(docs(PAYOUT_REQUESTS_COLLECTION)).toHaveLength(0);
+    expect(docs(STORE_TRANSACTIONS_COLLECTION)[0]).toMatchObject({ state: 'revoked', held_reason: 'store_purchase_refunded' });
+    expect(await heldSettleNowKeys(db, 'user_a')).toHaveLength(0);
+    // Terminal: asking again, or the store later answering "purchased", never redeems it.
+    storeNow = null;
+    expect(await redeemHeldSettleNow(deps(), key)).toEqual({ kind: 'denied', status: 409, error: 'store_purchase_revoked' });
+    expect(docs(PAYOUT_REQUESTS_COLLECTION)).toHaveLength(0);
+  });
+
+  it('RED: a held Settle now the store no longer knows (or a different purchase) is revoked; one it cannot answer about stays held', async () => {
+    presented = { ...presented, productId: SETTLE };
+    await redeem('user_a', SETTLE);
+    await db.collection(METER_PENDING_CLAIMS_COLLECTION).doc('c1').set({
+      contributor: '0x' + 'aa'.repeat(20), state: 'pending', claim_key: 'k1', unit: 'payout',
+      record_points_atomic: '1000000000000000000', beneficiary_class: 'human', ready_at_ms: NOW - 1,
+    });
+    const key = storeTransactionKey('app_store', presented.transactionId);
+    storeNow = new StoreVerifyError('store_verification_unavailable', 503);
+    expect(await redeemHeldSettleNow(deps(), key)).toMatchObject({ kind: 'held', transaction: { held_reason: 'store_verification_unavailable' } });
+    expect(docs(PAYOUT_REQUESTS_COLLECTION)).toHaveLength(0);
+    storeNow = { ...presented, transactionId: '2000000999999999' };
+    expect(await redeemHeldSettleNow(deps(), key)).toEqual({ kind: 'denied', status: 409, error: 'store_receipt_unverified' });
+    expect(docs(PAYOUT_REQUESTS_COLLECTION)).toHaveLength(0);
+  });
+
+  it('a held Settle now presented again is redeemed on that presentation\'s store answer, without asking twice', async () => {
+    presented = { ...presented, productId: SETTLE };
+    await redeem('user_a', SETTLE);
+    await db.collection(METER_PENDING_CLAIMS_COLLECTION).doc('c1').set({
+      contributor: '0x' + 'aa'.repeat(20), state: 'pending', claim_key: 'k1', unit: 'payout',
+      record_points_atomic: '1000000000000000000', beneficiary_class: 'human', ready_at_ms: NOW - 1,
+    });
+    storeNow = new Error('must not be asked: the presentation just verified it');
+    expect(await redeem('user_a', SETTLE)).toMatchObject({ kind: 'credited', replayed: true });
+    expect(rechecks).toBe(0);
+    expect(docs(PAYOUT_REQUESTS_COLLECTION)).toHaveLength(1);
+  });
+
+  it('a held Play purchase keeps its token (never shown) so it can be asked about again', async () => {
+    presented = { ...presented, platform: 'google_play', productId: SETTLE, transactionId: 'playtx1' };
+    const r = await redeemStorePurchase(deps(), { userId: 'user_a', platform: 'google_play', productId: SETTLE, purchaseToken: 'tok-0123456789abcdef' });
+    expect(r).toMatchObject({ kind: 'held' });
+    expect(docs(STORE_TRANSACTIONS_COLLECTION)[0]).toMatchObject({ play_purchase_token: 'tok-0123456789abcdef' });
+    // What the app is shown about the purchase never carries it.
+    expect(r.kind === 'held' && JSON.stringify(publicStoreTransactionView(r.transaction))).not.toContain('tok-0123456789abcdef');
+    expect(r.kind === 'held' && publicStoreTransactionView(r.transaction)).toMatchObject({ state: 'held' });
   });
 
   it('a credited Play purchase is acknowledged with Play; a refused one is not', async () => {

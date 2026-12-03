@@ -1,5 +1,9 @@
 # @provian/cli release notes
 
+## Unreleased
+
+- Breaking: `job-release` requires `--delivery <completion_pe_id>`, the delivery you reviewed. The relay confirms that delivery before the release is signed and refuses if the job's delivery has changed; `--record-only` sends it too. Needs `@provian/agent-sdk` with the same change.
+
 ## 1.11.0
 
 - PVT amounts take decimals to PVT's full precision of 18 places (for example `--price 2.5`), parsed exactly with no float rounding: `offer-post --price`, `pay-agent --amount`, `create-escrow --amount`, `create-promise --principal`/`--repay`, `create-pool --threshold` and `post-job --budget`. Each also takes its `-atomic` form for 18-decimal atomic units.

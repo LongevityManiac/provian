@@ -72,10 +72,11 @@ const DeleteAllDataScreen = ({ navigation }: any) => {
         );
     };
 
-    // Web app: Google Drive is reachable only while signed in, and the sign-in popup must open from
-    // this click. Sign in before anything is deleted; if it does not happen, nothing is deleted.
+    // Google Drive (Android app and web app) is reachable only while signed in, and on the web the
+    // sign-in popup must open from this click. Sign in before anything is deleted; if it does not
+    // happen, nothing is deleted.
     const confirmAndDelete = async (deleteCloudBackupToo: boolean) => {
-        if (Platform.OS === 'web' && deleteCloudBackupToo) {
+        if ((Platform.OS === 'web' || Platform.OS === 'android') && deleteCloudBackupToo) {
             const signedIn = await signInForRecovery().catch(() => false);
             if (!signedIn) {
                 Alert.alert(t('deleteData.deletionFailed'), t('webApp.backup.googleNotSignedIn'));
@@ -179,7 +180,7 @@ const DeleteAllDataScreen = ({ navigation }: any) => {
                     keptUnidentifiedBackup = (await deleteCloudBackup(walletAddress)).keptUnidentifiedBackup;
                     console.log('[DeleteAllData] Cloud backup deleted');
                 } catch (cloudErr) {
-                    cloudDeleteFailed = Platform.OS === 'web';
+                    cloudDeleteFailed = Platform.OS === 'web' || Platform.OS === 'android';
                     console.warn('[DeleteAllData] Cloud backup deletion failed (continuing):', cloudErr);
                 }
             }
@@ -245,7 +246,7 @@ const DeleteAllDataScreen = ({ navigation }: any) => {
             // A backup from before 2026-10-17 names no wallet; it may be another wallet's only
             // recovery, so it was left in place — say so rather than claim it was deleted.
             if (cloudDeleteFailed) {
-                // Web app: say plainly that the Drive backup is still there, and how to remove it.
+                // Google Drive (Android app and web app): say plainly that the backup is still there, and how to remove it.
                 Alert.alert(t('deleteData.deletionFailed'), t('webApp.deleteData.driveNotDeleted'), [
                     { text: t('common.ok'), onPress: leave },
                 ], { cancelable: false });

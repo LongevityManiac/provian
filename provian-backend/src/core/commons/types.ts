@@ -633,6 +633,12 @@ export interface HumanJob {
    * confirmation; a delivery after it is refused, so it always names the job's delivery.
    */
   confirmed_completion_pe_id?: string;
+  /**
+   * How many deliveries this job has had, counted from its first one. `null` when a delivery
+   * replaced one made before deliveries were counted (the count is then unknown); absent on a job
+   * whose deliveries all predate counting.
+   */
+  delivery_count?: number | null;
   /** Mirror of the linked escrow's dispute (record fact; status also flips to 'disputed'). */
   disputed_at?: number;
   /** Set when the job terminated 'refunded' (dispute resolution refunded the poster). */

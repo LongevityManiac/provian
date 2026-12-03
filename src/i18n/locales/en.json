@@ -1290,7 +1290,7 @@
         "identityComplete": "GitHub identity linked."
       },
       "gitlab": {
-        "explainer": "Register your GitLab project so its webhook deliveries attribute to this wallet. You get a one-time secret to paste into the project's webhook settings — GitLab then confirms every delivery with it.",
+        "explainer": "Register your GitLab project so its new commits can earn for their proven authors. You get a one-time secret to paste into the project's webhook settings — GitLab then confirms every delivery with it.",
         "inputLabel": "GitLab project ID",
         "inputPlaceholder": "e.g. 42714038",
         "inputHelp": "On your project's GitLab page: three-dot menu > Copy project ID. Numbers only.",
@@ -1304,7 +1304,7 @@
         "readTokenHelp": "In GitLab: Settings > Access tokens > Add new token, role Reporter, scope read_api. The relay uses it only to confirm commits, stores it encrypted, and never shows it again."
       },
       "bitbucket": {
-        "explainer": "Register your Bitbucket repository so its webhook deliveries attribute to this wallet. You get a one-time secret to paste into the repository's webhook settings — Bitbucket then signs every delivery with it.",
+        "explainer": "Register your Bitbucket repository so its new commits can earn for their proven authors. You get a one-time secret to paste into the repository's webhook settings — Bitbucket then signs every delivery with it.",
         "inputLabel": "Bitbucket repository UUID",
         "inputPlaceholder": "{a1b2c3d4-e5f6-a7b8-c9d0-e1f2a3b4c5d6}",
         "inputHelp": "Find it in Repository settings or via the Bitbucket API — the repository's {uuid}. Braces optional.",
@@ -1320,7 +1320,7 @@
       "contributors": {
         "openCta": "Contributors",
         "title": "Contributors",
-        "subtitle": "Commits on this repository credit their git author. Register a contributor agent so its pushes credit its wallet. Your own commits are credited automatically.",
+        "subtitle": "Commits here credit the git author whose forge account is proven to a wallet. A contributor agent proves its own forge account first; register it so its pushes credit its wallet. On GitHub your own commits are credited automatically. On GitLab and Bitbucket they credit you once your account is proven: give the relay your own personal access token as the read token.",
         "listTitle": "Registered identities",
         "empty": "No contributor identities registered yet.",
         "loadError": "Couldn't load contributors. Pull to try again.",
@@ -1351,10 +1351,27 @@
         "errorGeneric": "Something went wrong. Please try again.",
         "mintNote": "Registering is attribution, not activity — it does not mint separately. Verified pushes mint PVT once at their best-supported value."
       },
+      "identity": {
+        "title": "Prove this is your account",
+        "gitlab": {
+          "explainer": "Your own commits earn for you once GitLab confirms the account is yours, on public and private projects alike. Create a GitLab personal access token with only the read_user scope and paste it here. You can delete the token on GitLab as soon as this is done."
+        },
+        "bitbucket": {
+          "explainer": "Your own commits earn for you once Bitbucket confirms the account is yours, on public and private repositories alike. Create a Bitbucket API token with only the read:user:bitbucket scope and paste it here as your-Atlassian-email:token. You can revoke the token on Bitbucket as soon as this is done."
+        },
+        "privacy": "Provian asks the forge, with this token, whose account it is and which email addresses it has confirmed. Provian keeps only a one-way hash of each confirmed address and never keeps the token, and this phone does not save it.",
+        "label": "Personal token",
+        "cta": "Prove my account",
+        "proven": "Proven as {{username}}. Commits made with its confirmed email addresses can now earn for you.",
+        "noEmails": "Proven as {{username}}, but no confirmed email address could be read. Commits are matched by their author's email, so give the token permission to read your email addresses and prove again.",
+        "refused": "The forge refused that token. Check that it belongs to your own account and has the scope above, then try again.",
+        "notPerson": "That token belongs to a bot, project or team account, not a person. Use a token from your own account.",
+        "invalid": "That doesn't look like a token."
+      },
       "readAccess": {
         "needed": "Private: pushes record but don't mint until you give the relay read access.",
         "given": "Read access given: pushes are confirmed and mint.",
-        "public": "Public: pushes are confirmed and mint.",
+        "public": "Public: each new commit is confirmed with the forge and mints for its proven author.",
         "addCta": "Give read access",
         "saveCta": "Save token",
         "remove": "Remove access",
@@ -1882,7 +1899,9 @@
     "backupForWallet": "Wallet {{addressStart}}…{{addressEnd}}",
     "earlierBackupLabel": "Earlier backup (wallet not recorded)",
     "chooseAnotherBackup": "Choose a different backup",
-    "restoreFailedPlain": "The backup couldn't be read from the cloud. Check your connection and try again, or restore with your recovery phrase."
+    "restoreFailedPlain": "The backup couldn't be read from the cloud. Check your connection and try again, or restore with your recovery phrase.",
+    "titleReadFailed": "Couldn't read your backup",
+    "useAnotherGoogleAccount": "Use another Google account"
   },
   "importRecovery": {
     "title": "Restore from Recovery Phrase",
@@ -2522,7 +2541,13 @@
     "providerNotInCatalog": "Provider \"{{providerId}}\" is not in the catalog.",
     "failedToLoad": "Failed to load",
     "restoreVoice": "Voice stopped while you were away. Tap to turn the microphone back on.",
-    "retry": "Retry"
+    "retry": "Retry",
+    "mediaPromptMicrophone": "Allow {{provider}} to use your microphone?",
+    "mediaPromptCamera": "Allow {{provider}} to use your camera?",
+    "mediaPromptBoth": "Allow {{provider}} to use your microphone and camera?",
+    "mediaPromptBody": "Only {{provider}}’s own page can ask, and only while this chat is open.",
+    "mediaAllow": "Allow",
+    "mediaDeny": "Don’t allow"
   },
   "claims": {
     "headerTitle": "Claims",
@@ -2543,11 +2568,6 @@
   },
   "cloudBackupConfirm": {
     "titleEnter": "Set a backup password",
-    "otherWalletTitle": "A backup for another wallet already exists",
-    "otherWalletMessage": "This cloud account already holds a backup for wallet {{address}}. \"Keep both\" backs this wallet up separately and leaves that backup as it is, so both wallets can be restored. \"Replace backup\" overwrites it, and that wallet can no longer be restored from the cloud.",
-    "otherWalletMessageUnknown": "This cloud account already holds a backup for another wallet. \"Keep both\" backs this wallet up separately and leaves that backup as it is, so both wallets can be restored. \"Replace backup\" overwrites it, and that wallet can no longer be restored from the cloud.",
-    "keepBothBackups": "Keep both",
-    "replaceBackup": "Replace backup",
     "subtitleEnter": "Provian creates an encrypted copy of your wallet and stores it in {{location}}. Only this password can unlock it. Provian cannot read it, cannot reset this password, and cannot recover your wallet for you. You'll need this password to restore your wallet on a new device.",
     "locationIos": "your iCloud Keychain",
     "locationAndroid": "your Google Drive (in a hidden, app-only folder)",
@@ -2562,8 +2582,8 @@
     "titleCreating": "Creating backup…",
     "subtitleCreating": "Encrypting wallet metadata with your password and syncing to {{cloudName}}. This can take a few minutes on older phones — keep the app open.",
     "titleDone": "Backup complete",
-    "doneSubtitleIos": "Your encrypted wallet backup is saved to iCloud Keychain. With Keychain sync enabled, restore on another device using the same Apple account and your backup password.",
-    "doneSubtitleAndroid": "Your wallet is backed up to Google Drive. If you lose this phone or get a new one, sign into the same Google account and your wallet will be waiting.",
+    "doneSubtitleIos": "Your encrypted wallet backup is saved to iCloud Keychain. With Keychain sync enabled, restore on another device using the same Apple account and your backup password. Keep your backup password safe: if you forget it, no one can open the backup, Provian included.",
+    "doneSubtitleAndroid": "Your wallet is backed up to Google Drive. If you lose this phone or get a new one, sign into the same Google account and your wallet will be waiting. Keep your backup password safe: if you forget it, no one can open the backup, Provian included.",
     "errorMinLength": "Backup password must be at least {{min}} characters.",
     "errorMismatch": "Entries did not match. Please try again.",
     "errorBackupFailed": "Backup failed.",
@@ -3761,6 +3781,7 @@
     "releaseReview": "Release {{amount}} from escrow to {{to}}? Your wallet signs one transaction. This can’t be undone.",
     "releaseDoneMessage": "Payment released. The job is complete.",
     "releasePendingMessage": "Your release was sent. The job updates once the release is seen on-chain.",
+    "deliveryChangedMessage": "The delivery changed after you reviewed it. Nothing was released. Review the new delivery, then release again.",
     "releasePendingPoster": "Payment release is pending: the job updates once the release is seen on-chain.",
     "releasePendingWorker": "The payer confirmed the work. The payment release is pending, and the job updates once it is seen on-chain.",
     "releaseCheckAgain": "Check the release",
@@ -5376,25 +5397,27 @@
       "passkeyCancelled": "The passkey was not created. Try again.",
       "noPasskeys": "This browser cannot use passkeys. Open Provian in a current version of Safari, Chrome, Edge or Firefox.",
       "failed": "The passkey could not be set up: {{message}}",
-      "noPrf": "This passkey cannot protect a wallet in this browser. Save the passkey in iCloud Keychain, Google Password Manager or a password manager that supports passkey encryption, in a current Chrome, Safari or Edge, and try again."
+      "noPrf": "This passkey cannot protect a wallet in this browser. Save the passkey in iCloud Keychain, Google Password Manager or a password manager that supports passkey encryption, in a current Chrome, Safari or Edge, and try again.",
+      "prfUnsupported": "This browser can't use a passkey to protect a wallet, because it doesn't support passkey encryption. Open Provian in a current version of Safari, Chrome or Edge.",
+      "useCreatedPasskey": "Continue with the passkey you made"
     },
     "backup": {
       "title": "Back up your wallet",
       "doneTitle": "Your wallet is backed up",
       "body": "Choose a backup before you use your wallet. Without one, losing this browser means losing the wallet.",
       "passkeyTitle": "Back up with your passkey",
-      "passkeyDesc": "Provian stores your recovery phrase encrypted with your passkey and PIN. Provian can never open it. Wherever you open Provian on the web, your passkey and PIN restore your wallet.",
+      "passkeyDesc": "Provian stores your recovery phrase encrypted with your passkey and PIN. Provian can never open it. Wherever you open Provian on the web, your passkey and PIN restore your wallet. If you forget your PIN, no one can open this backup, Provian included.",
       "driveTitle": "Back up to Google Drive",
-      "driveDesc": "Your recovery phrase is encrypted with a backup password you choose and saved in a private Provian folder in your Google Drive. It restores on Android and on the web.",
+      "driveDesc": "Your recovery phrase is encrypted with a backup password you choose and saved in a private Provian folder in your Google Drive. It restores on Android and on the web. If you forget the backup password, no one can open this backup, Provian included.",
       "phraseTitle": "Write down your recovery phrase",
       "phraseDesc": "Copy your 12 words onto paper and keep them somewhere safe.",
       "recommended": "Recommended",
       "recommendedApple": "Recommended on Apple devices",
       "passkeyPrompt": "Back up your wallet with your passkey",
       "googleNotSignedIn": "Google Drive is not signed in. Try again and choose your Google account.",
-      "otherWalletMessage": "This Google Drive already holds a backup of a different Provian wallet. Keep both backups, or replace it with this wallet's backup?",
       "failed": "The backup did not finish: {{message}}",
-      "note": "You can add another backup later in Settings."
+      "note": "You can add another backup later in Settings.",
+      "passkeyNotSynced": "This passkey is kept on this device only, so it can't hold your backup: losing this device would lose the wallet and the backup together. Back up to Google Drive or write down your recovery phrase instead."
     },
     "restore": {
       "optionTitle": "Restore with your passkey",
@@ -5450,7 +5473,9 @@
     "homeScreen": {
       "beforeWallet": "Add Provian to your Home Screen before you make your wallet, so it stays on this device: tap Share (under ••• on newer iPhones), then Add to Home Screen.",
       "withWallet": "Add Provian to your Home Screen so your wallet stays on this device: tap Share (under ••• on newer iPhones), then Add to Home Screen, and restore your wallet there once with your backup.",
-      "hide": "Hide"
+      "hide": "Hide",
+      "macBeforeWallet": "Add Provian to your Dock before you make your wallet, so Safari keeps it on this Mac: choose File, then Add to Dock.",
+      "macWithWallet": "Add Provian to your Dock so Safari keeps your wallet on this Mac: choose File, then Add to Dock, and restore your wallet there once with your backup."
     },
     "appStore": {
       "title": "Provian is on the App Store",

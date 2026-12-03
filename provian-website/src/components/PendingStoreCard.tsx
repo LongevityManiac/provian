@@ -7,11 +7,14 @@ export function PendingStoreCard({
   className = 'glass flex flex-col p-7',
   children,
   footer,
+  webAppHref,
 }: {
   platform: 'ios_app_store' | 'google_play'
   className?: string
   children?: ReactNode
   footer?: ReactNode
+  /** The web-app link "use it now" opens (a shared promise or an invitation); bare app.provian.ai by default. */
+  webAppHref?: string | null
 }) {
   return (
     <div className={className}>
@@ -20,7 +23,7 @@ export function PendingStoreCard({
       </h2>
       <p className="mt-3 text-sm text-text-secondary">Submitted · Pending review</p>
       {/* While the iPhone app is in review: use Provian on the iPhone now, in the web app. */}
-      {platform === 'ios_app_store' && <IosUseNow />}
+      {platform === 'ios_app_store' && <IosUseNow href={webAppHref} />}
       <NotifyForm
         platform={platform}
         cta="Email me when it's live"

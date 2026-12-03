@@ -57,7 +57,8 @@
     "verify-export": "dist/scripts/verify-export.js",
     "witness": "dist/scripts/witness.js",
     "prepare-break-recovery": "dist/scripts/prepare-break-recovery.js",
-    "restore-agent-backup": "dist/scripts/restore-agent-backup.js"
+    "restore-agent-backup": "dist/scripts/restore-agent-backup.js",
+    "repair": "dist/scripts/repair.js"
   },
   "files": [
     "dist",

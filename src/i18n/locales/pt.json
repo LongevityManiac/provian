@@ -1290,7 +1290,7 @@
         "identityComplete": "Identidade do GitHub vinculada."
       },
       "gitlab": {
-        "explainer": "Registre o seu projeto do GitLab para que as entregas de webhook dele sejam atribuídas a esta carteira. Você recebe um segredo de uso único para colar nas configurações de webhook do projeto; o GitLab então confirma cada entrega com ele.",
+        "explainer": "Registre o seu projeto do GitLab para que os commits novos dele possam render para os seus autores comprovados. Você recebe um segredo de uso único para colar nas configurações de webhook do projeto; depois o GitLab confirma cada entrega com ele.",
         "inputLabel": "ID do projeto no GitLab",
         "inputPlaceholder": "ex.: 42714038",
         "inputHelp": "Na página do seu projeto no GitLab: menu de três pontos > Copy project ID. Somente números.",
@@ -1304,7 +1304,7 @@
         "readTokenHelp": "No GitLab: Settings > Access tokens > Add new token, papel Reporter, escopo read_api. O relay o usa apenas para confirmar commits, guarda-o criptografado e nunca o mostra de novo."
       },
       "bitbucket": {
-        "explainer": "Registre o seu repositório do Bitbucket para que as entregas de webhook dele sejam atribuídas a esta carteira. Você recebe um segredo de uso único para colar nas configurações de webhook do repositório; o Bitbucket então assina cada entrega com ele.",
+        "explainer": "Registre o seu repositório do Bitbucket para que os commits novos dele possam render para os seus autores comprovados. Você recebe um segredo de uso único para colar nas configurações de webhook do repositório; depois o Bitbucket assina cada entrega com ele.",
         "inputLabel": "UUID do repositório no Bitbucket",
         "inputPlaceholder": "{a1b2c3d4-e5f6-a7b8-c9d0-e1f2a3b4c5d6}",
         "inputHelp": "Encontre-o em Repository settings ou pela API do Bitbucket: o {uuid} do repositório. As chaves são opcionais.",
@@ -1320,7 +1320,7 @@
       "contributors": {
         "openCta": "Colaboradores",
         "title": "Colaboradores",
-        "subtitle": "Os commits deste repositório são atribuídos ao autor git. Registre um agente colaborador para atribuir os pushes à carteira dele. Seus próprios commits são atribuídos automaticamente.",
+        "subtitle": "Os commits daqui são creditados ao autor git cuja conta na forja está comprovada perante uma carteira. Um agente colaborador comprova primeiro a sua própria conta na forja; registre-o para que os pushes dele sejam creditados na carteira dele. No GitHub, os seus próprios commits são creditados automaticamente. No GitLab e no Bitbucket, eles são creditados a você quando a sua conta está comprovada: entregue ao relay o seu próprio token de acesso pessoal como token de leitura.",
         "listTitle": "Identidades registradas",
         "empty": "Nenhuma identidade de colaborador registrada ainda.",
         "loadError": "Não foi possível carregar os colaboradores. Puxe para tentar novamente.",
@@ -1351,10 +1351,27 @@
         "errorGeneric": "Algo deu errado. Tente novamente.",
         "mintNote": "O registro define atribuição, não é atividade e não emite separadamente. Pushes verificados emitem PVT uma única vez pelo valor mais bem comprovado."
       },
+      "identity": {
+        "title": "Prove que esta conta é sua",
+        "gitlab": {
+          "explainer": "Seus próprios commits rendem para você assim que o GitLab confirma que a conta é sua, em projetos públicos e privados. Crie um token de acesso pessoal do GitLab apenas com o escopo read_user e cole-o aqui. Você pode excluir o token no GitLab assim que terminar."
+        },
+        "bitbucket": {
+          "explainer": "Seus próprios commits rendem para você assim que o Bitbucket confirma que a conta é sua, em repositórios públicos e privados. Crie um token de API do Bitbucket apenas com o escopo read:user:bitbucket e cole-o aqui como your-Atlassian-email:token. Você pode revogar o token no Bitbucket assim que terminar."
+        },
+        "privacy": "Com este token, a Provian pergunta à forja de quem é a conta e quais endereços de e-mail ela confirmou. A Provian guarda apenas um hash de mão única de cada endereço confirmado e nunca guarda o token, e este telefone não o salva.",
+        "label": "Token pessoal",
+        "cta": "Provar minha conta",
+        "proven": "Provado como {{username}}. Commits feitos com os endereços de e-mail confirmados dessa conta já podem render para você.",
+        "noEmails": "Provado como {{username}}, mas nenhum endereço de e-mail confirmado pôde ser lido. Os commits são associados pelo e-mail do autor, então dê ao token permissão para ler seus endereços de e-mail e prove novamente.",
+        "refused": "A forja recusou esse token. Verifique se ele pertence à sua própria conta e tem o escopo indicado acima, e tente de novo.",
+        "notPerson": "Esse token pertence a uma conta de bot, de projeto ou de equipe, não a uma pessoa. Use um token da sua própria conta.",
+        "invalid": "Isso não parece um token."
+      },
       "readAccess": {
         "needed": "Privado: os pushes são registrados, mas não cunhados, até você dar ao relay acesso de leitura.",
         "given": "Acesso de leitura concedido: os pushes são confirmados e cunhados.",
-        "public": "Público: os pushes são confirmados e cunhados.",
+        "public": "Público: cada commit novo é confirmado com a forja e cunhado para o seu autor comprovado.",
         "addCta": "Dar acesso de leitura",
         "saveCta": "Salvar token",
         "remove": "Remover acesso",
@@ -1882,7 +1899,9 @@
     "backupForWallet": "Carteira {{addressStart}}…{{addressEnd}}",
     "earlierBackupLabel": "Backup anterior (carteira não registrada)",
     "chooseAnotherBackup": "Escolher outro backup",
-    "restoreFailedPlain": "Não foi possível ler o backup da nuvem. Verifique sua conexão e tente novamente, ou restaure com sua frase de recuperação."
+    "restoreFailedPlain": "Não foi possível ler o backup da nuvem. Verifique sua conexão e tente novamente, ou restaure com sua frase de recuperação.",
+    "titleReadFailed": "Não foi possível ler seu backup",
+    "useAnotherGoogleAccount": "Usar outra conta do Google"
   },
   "importRecovery": {
     "title": "Restaurar com Frase de Recuperação",
@@ -2522,7 +2541,13 @@
     "providerNotInCatalog": "O provedor \"{{providerId}}\" não está no catálogo.",
     "failedToLoad": "Falha ao carregar",
     "restoreVoice": "A voz parou enquanto você estava fora. Toque para ligar o microfone de novo.",
-    "retry": "Tentar novamente"
+    "retry": "Tentar novamente",
+    "mediaPromptMicrophone": "Permitir que {{provider}} use seu microfone?",
+    "mediaPromptCamera": "Permitir que {{provider}} use sua câmera?",
+    "mediaPromptBoth": "Permitir que {{provider}} use seu microfone e sua câmera?",
+    "mediaPromptBody": "Só a própria página do {{provider}} pode pedir, e só enquanto este chat estiver aberto.",
+    "mediaAllow": "Permitir",
+    "mediaDeny": "Não permitir"
   },
   "claims": {
     "headerTitle": "Reivindicações",
@@ -2543,11 +2568,6 @@
   },
   "cloudBackupConfirm": {
     "titleEnter": "Defina uma senha de backup",
-    "otherWalletTitle": "Já existe um backup de outra carteira",
-    "otherWalletMessage": "Esta conta na nuvem já tem um backup da carteira {{address}}. \"Manter ambos\" faz o backup desta carteira separadamente e deixa aquele backup como está, para que as duas carteiras possam ser restauradas. \"Substituir backup\" sobrescreve-o, e aquela carteira não poderá mais ser restaurada pela nuvem.",
-    "otherWalletMessageUnknown": "Esta conta na nuvem já tem um backup de outra carteira. \"Manter ambos\" faz o backup desta carteira separadamente e deixa aquele backup como está, para que as duas carteiras possam ser restauradas. \"Substituir backup\" sobrescreve-o, e aquela carteira não poderá mais ser restaurada pela nuvem.",
-    "keepBothBackups": "Manter ambos",
-    "replaceBackup": "Substituir backup",
     "subtitleEnter": "A Provian cria uma cópia criptografada da sua carteira e a armazena {{location}}. Somente esta senha pode desbloqueá-la. A Provian não consegue lê-la, não consegue redefinir esta senha e não consegue recuperar sua carteira por você. Você precisará desta senha para restaurar sua carteira em um novo dispositivo.",
     "locationIos": "no seu iCloud Keychain",
     "locationAndroid": "no seu Google Drive (em uma pasta oculta, exclusiva do app)",
@@ -2562,8 +2582,8 @@
     "titleCreating": "Criando backup…",
     "subtitleCreating": "Criptografando os metadados da carteira com sua senha e sincronizando com {{cloudName}}. Isso pode levar alguns minutos em celulares mais antigos; mantenha o app aberto.",
     "titleDone": "Backup concluído",
-    "doneSubtitleIos": "O backup criptografado da sua carteira está salvo no iCloud Keychain. Com a sincronização do Keychain ativada, restaure em outro dispositivo usando a mesma conta Apple e sua senha de backup.",
-    "doneSubtitleAndroid": "Sua carteira tem backup no Google Drive. Se você perder este celular ou trocar de aparelho, entre na mesma conta Google e sua carteira estará esperando por você.",
+    "doneSubtitleIos": "O backup criptografado da sua carteira está salvo no iCloud Keychain. Com a sincronização do Keychain ativada, restaure em outro dispositivo usando a mesma conta Apple e sua senha de backup. Guarde bem sua senha do backup: se você a esquecer, ninguém consegue abrir o backup, nem a Provian.",
+    "doneSubtitleAndroid": "Sua carteira tem backup no Google Drive. Se você perder este celular ou trocar de aparelho, entre na mesma conta Google e sua carteira estará esperando por você. Guarde bem sua senha do backup: se você a esquecer, ninguém consegue abrir o backup, nem a Provian.",
     "errorMinLength": "A senha de backup deve ter pelo menos {{min}} caracteres.",
     "errorMismatch": "As senhas digitadas não coincidem. Tente novamente.",
     "errorBackupFailed": "Falha no backup.",
@@ -3762,6 +3782,7 @@
     "releaseReview": "Liberar {{amount}} da Escrow para {{to}}? Sua carteira assina uma transação. Isso não pode ser desfeito.",
     "releaseDoneMessage": "Pagamento liberado. O trabalho está concluído.",
     "releasePendingMessage": "Sua liberação foi enviada. O trabalho é atualizado quando a liberação aparecer na blockchain.",
+    "deliveryChangedMessage": "A entrega mudou depois que você a revisou. Nada foi liberado. Revise a nova entrega e libere novamente.",
     "releasePendingPoster": "A liberação do pagamento está pendente: o trabalho é atualizado quando ela aparecer na blockchain.",
     "releasePendingWorker": "Quem paga confirmou o trabalho. A liberação do pagamento está pendente, e o trabalho é atualizado quando ela aparecer na blockchain.",
     "releaseCheckAgain": "Verificar a liberação",
@@ -5376,25 +5397,27 @@
       "passkeyCancelled": "A chave de acesso não foi criada. Tente novamente.",
       "noPasskeys": "Este navegador não pode usar chaves de acesso. Abra a Provian em uma versão atual do Safari, Chrome, Edge ou Firefox.",
       "failed": "Não foi possível configurar a chave de acesso: {{message}}",
-      "noPrf": "Esta chave de acesso não pode proteger uma carteira neste navegador. Salve a chave de acesso nas Chaves do iCloud, no Gerenciador de senhas do Google ou em um gerenciador de senhas compatível com criptografia por chave de acesso, em uma versão atual do Chrome, Safari ou Edge, e tente de novo."
+      "noPrf": "Esta chave de acesso não pode proteger uma carteira neste navegador. Salve a chave de acesso nas Chaves do iCloud, no Gerenciador de senhas do Google ou em um gerenciador de senhas compatível com criptografia por chave de acesso, em uma versão atual do Chrome, Safari ou Edge, e tente de novo.",
+      "prfUnsupported": "Este navegador não pode usar uma chave de acesso para proteger uma carteira, porque não oferece criptografia por chave de acesso. Abra o Provian em uma versão atual do Safari, Chrome ou Edge.",
+      "useCreatedPasskey": "Continuar com a chave de acesso criada"
     },
     "backup": {
       "title": "Faça backup da sua carteira",
       "doneTitle": "O backup da sua carteira está feito",
       "body": "Escolha um backup antes de usar sua carteira. Sem ele, perder este navegador significa perder a carteira.",
       "passkeyTitle": "Fazer backup com sua chave de acesso",
-      "passkeyDesc": "A Provian guarda sua frase de recuperação criptografada com sua chave de acesso e seu PIN. A Provian nunca consegue abri-la. Onde quer que você abra o Provian na web, sua chave de acesso e seu PIN restauram sua carteira.",
+      "passkeyDesc": "A Provian guarda sua frase de recuperação criptografada com sua chave de acesso e seu PIN. A Provian nunca consegue abri-la. Onde quer que você abra o Provian na web, sua chave de acesso e seu PIN restauram sua carteira. Se você esquecer seu PIN, ninguém consegue abrir este backup, nem a Provian.",
       "driveTitle": "Fazer backup no Google Drive",
-      "driveDesc": "Sua frase de recuperação é criptografada com uma senha de backup que você escolhe e salva em uma pasta privada da Provian no seu Google Drive. Pode ser restaurada no Android e na web.",
+      "driveDesc": "Sua frase de recuperação é criptografada com uma senha de backup que você escolhe e salva em uma pasta privada da Provian no seu Google Drive. Pode ser restaurada no Android e na web. Se você esquecer a senha do backup, ninguém consegue abrir este backup, nem a Provian.",
       "phraseTitle": "Anote sua frase de recuperação",
       "phraseDesc": "Copie suas 12 palavras no papel e guarde-as em um lugar seguro.",
       "recommended": "Recomendado",
       "recommendedApple": "Recomendado em dispositivos Apple",
       "passkeyPrompt": "Faça backup da sua carteira com sua chave de acesso",
       "googleNotSignedIn": "Você não entrou no Google Drive. Tente novamente e escolha sua conta do Google.",
-      "otherWalletMessage": "Este Google Drive já tem um backup de outra carteira Provian. Manter os dois backups ou substituí-lo pelo backup desta carteira?",
       "failed": "O backup não foi concluído: {{message}}",
-      "note": "Você pode adicionar outro backup depois em Configurações."
+      "note": "Você pode adicionar outro backup depois em Configurações.",
+      "passkeyNotSynced": "Esta chave de acesso fica só neste dispositivo, então não pode guardar seu backup: perder este dispositivo faria perder a carteira e o backup juntos. Faça backup no Google Drive ou anote sua frase de recuperação."
     },
     "restore": {
       "optionTitle": "Restaurar com sua chave de acesso",
@@ -5450,7 +5473,9 @@
     "homeScreen": {
       "beforeWallet": "Adicione o Provian à Tela de Início antes de criar sua carteira, para que ela fique neste dispositivo: toque em Compartilhar (dentro de ••• nos iPhones mais novos) e depois em Adicionar à Tela de Início.",
       "withWallet": "Adicione o Provian à Tela de Início para que sua carteira fique neste dispositivo: toque em Compartilhar (dentro de ••• nos iPhones mais novos), depois em Adicionar à Tela de Início, e restaure lá sua carteira uma vez com seu backup.",
-      "hide": "Ocultar"
+      "hide": "Ocultar",
+      "macBeforeWallet": "Adicione o Provian ao Dock antes de criar sua carteira, para que o Safari a mantenha neste Mac: escolha Arquivo e depois Adicionar ao Dock.",
+      "macWithWallet": "Adicione o Provian ao Dock para que o Safari mantenha sua carteira neste Mac: escolha Arquivo, depois Adicionar ao Dock, e restaure sua carteira lá uma vez com seu backup."
     },
     "appStore": {
       "title": "O Provian está na App Store",

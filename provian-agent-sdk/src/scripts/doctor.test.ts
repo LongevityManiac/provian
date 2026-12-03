@@ -20,6 +20,7 @@ import {
   harnessEmittingCheck,
   finishDoctorReport,
   renderReportLines,
+  envFixLine,
   type DoctorReport,
 } from './doctor';
 import * as fs from 'fs';
@@ -268,7 +269,7 @@ describe('review r1: the run log in the daemon\'s real order, however far back i
     expect(byName(cs, 'model_proxy')?.status).toBe('green');
     // RED control: slicing at the `started` marker (the defect) loses both lines.
     const wrong = tail.slice(tail.lastIndexOf('[observer] started (pid 74180)'));
-    expect(byName(logLaneChecks(wrong, true, true), 'transcript_watcher')?.status).toBe('red');
+    expect(byName(logLaneChecks(wrong, true, true), 'transcript_watcher')?.status).not.toBe('green');
   });
 
   it('a start marker scrolled out of the 512 KB tail is still found (readRunLog scans back)', () => {
@@ -399,5 +400,59 @@ describe('installIntegrityCheck', () => {
     ]);
     // The node binary is not a script path and must not be probed as one.
     expect(extractScriptPaths(PLIST)).not.toContain('/opt/homebrew/bin/node');
+  });
+});
+
+describe('a healthy person\'s device is never RED (the provider-sessions lane carries their turns)', () => {
+  // The Linux box right after it minted Claude Code and Codex turns: no OTel lane set up, no
+  // transcript watcher (off on a person's device), provider_sessions PEs in the log.
+  const LOG = [
+    '[observer info] starting observer {"pid":4242,"targetPid":4242,"plugins":["process","git","provider_sessions","llm","llm_session"]}',
+    '[observer] started (pid 4242)',
+    '[observer info] plugin PE submitted {"plugin":"provider_sessions","action_type":"agent_tool_orchestration","pe_id":"pe_1","idempotent_replay":false}',
+  ].join('\n');
+  const byName = (cs: ReturnType<typeof logLaneChecks>, n: string) => cs.find((c) => c.name === n);
+
+  it('the lane checks: provider_sessions green, transcript watcher skipped by design, nothing red', () => {
+    const cs = logLaneChecks(LOG, true, true);
+    expect(byName(cs, 'provider_sessions')?.status).toBe('green');
+    expect(byName(cs, 'provider_sessions')?.detail).toContain('1 tool-calling response');
+    expect(byName(cs, 'transcript_watcher')?.status).toBe('skip');
+    expect(cs.filter((c) => c.status === 'red').map((c) => c.name)).toEqual([]);
+    expect(transcriptEmissionFromLog(LOG)).toBe('green');
+  });
+
+  it('the report: GREEN with the receiver off by design; RED control: the observer down is RED', () => {
+    const base = {
+      pid: 4242, accepted: false, provianSide: 'skip' as const, otelEmitting: 'unknown' as const,
+      transcriptEmitting: transcriptEmissionFromLog(LOG), processEmitting: 'unknown' as const, detectedHarness: null,
+      localInference: { detected: false, summary: '', runtimes: [], witnessable: false }, inferenceEmitting: 'unknown' as const,
+      home: os.tmpdir(), otelExpected: false, idleIsFault: false,
+    };
+    const r = finishDoctorReport({ ...base, checks: [{ name: 'receiver', status: 'skip', detail: 'off' }, ...logLaneChecks(LOG, true, true)] });
+    expect(r.status).toBe('green');
+    expect(r.checks.filter((c) => c.status === 'red')).toEqual([]);
+    const down = selectDoctorOutcome({ hasCreds: true, observerRunning: false, receiverReachable: false, provianSide: 'skip', harnessEmitting: 'unknown', transcriptEmitting: 'unknown', detectedHarness: null, otelExpected: false, idleIsFault: false });
+    expect(down.status).toBe('red');
+    // RED control: the same device read with the old agent rules (OTel expected) is RED.
+    expect(selectDoctorOutcome({ hasCreds: true, observerRunning: true, receiverReachable: false, provianSide: 'skip', harnessEmitting: 'unknown', transcriptEmitting: 'green', detectedHarness: null }).status).toBe('red');
+  });
+
+  it('no AI tool used yet on a person\'s device is GREEN (not a fault); on an agent\'s device it stays RED', () => {
+    const idle = { hasCreds: true, observerRunning: true, receiverReachable: false, provianSide: 'skip' as const, harnessEmitting: 'unknown' as const, transcriptEmitting: 'unknown' as const, detectedHarness: null, otelExpected: false };
+    expect(selectDoctorOutcome({ ...idle, idleIsFault: false }).status).toBe('green');
+    expect(selectDoctorOutcome({ ...idle, idleIsFault: true }).status).toBe('red');
+    expect(harnessEmittingCheck({ eitherGreen: false, emissionSource: null, detectedHarness: null, mirrors: [], idleIsFault: false }).status).toBe('skip');
+    expect(harnessEmittingCheck({ eitherGreen: false, emissionSource: null, detectedHarness: null, mirrors: [] }).status).toBe('red');
+  });
+
+  it('a GREEN with no activity yet does not claim earning', () => {
+    const lines = renderReportLines({ status: 'green', checks: [], provian_side: 'skip', harness_emitting: 'unknown', otel_emitting: 'unknown', transcript_emitting: 'unknown', process_emitting: 'unknown', emission_source: null, detected_harness: null, local_inference: { detected: false, summary: '', runtimes: [], witnessable: false }, inference_emitting: 'unknown', mirror_unwritten: [], next_step: null, next_command: null });
+    expect(lines.join('\n')).toContain('GREEN — Provian is running');
+  });
+
+  it('on Windows an environment fix line is a PowerShell command', () => {
+    expect(envFixLine('PROVIAN_OLLAMA_LOG', 'C:\\x\\server.log', 'win32')).toBe("[Environment]::SetEnvironmentVariable('PROVIAN_OLLAMA_LOG', 'C:\\x\\server.log', 'User')");
+    expect(envFixLine('PROVIAN_OLLAMA_LOG', '/x', 'linux')).toBe('PROVIAN_OLLAMA_LOG=/x');
   });
 });

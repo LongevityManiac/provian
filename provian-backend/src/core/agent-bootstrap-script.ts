@@ -58,6 +58,7 @@ import {
   verifiedBundleFetchPs,
   verifiedBundleFetchSh,
 } from './signed-release-install';
+import { PS_STOP, provianCommandOnPathPs, psInstallFrame } from './powershell-install-frame';
 
 /** The Genesis window's end in epoch SECONDS (what `date -u +%s` prints). */
 const GENESIS_WINDOW_END_S = Math.floor(GENESIS_WINDOW_END_MS / 1000);
@@ -279,16 +280,16 @@ export function agentCodeCheckPs(relayHost: string): string {
   }
   if (@(404, 409, 410) -contains $codeCheck) {
 ${DEAD_CODE_LINES.map((l) => `    Say ${psQuote(l)}`).join('\n')}
-    exit 1
+    ${PS_STOP}
   }
   if ($codeCheck -eq 429) {
     Say ${psQuote(TOO_MANY_REQUESTS_LINE)}
-    exit 1
+    ${PS_STOP}
   }
   if ($codeCheck -ne 200) {
     Say ${psQuote(CODE_CHECK_UNAVAILABLE_LINE)}
 ${egressAllowPs(relayHost).split('\n').map((l) => `    ${l}`).join('\n')}
-    exit 1
+    ${PS_STOP}
   }
 }`;
 }
@@ -350,13 +351,8 @@ exec node "$BUNDLE"
 export function buildAgentBootstrapPowershell(params: AgentBootstrapScriptParams): string {
   const { token, relayUrl } = normalize(params, 'buildAgentBootstrapPowershell');
 
-  return `# Provian agent onboarding — one command, no package install, no passphrase.
-$ErrorActionPreference = 'Stop'
-
-$RelayUrl = '${relayUrl}'
+  return psInstallFrame('# Provian agent onboarding — one command, no package install, no passphrase.', `$RelayUrl = '${relayUrl}'
 $ConnectionToken = '${token}'
-
-function Say($m) { [Console]::Error.WriteLine($m) }
 
 # The Genesis offer leads the output while the Genesis window is open; nothing after.
 ${genesisOfferPs()}
@@ -375,6 +371,9 @@ ${nodeEnsurePs()}
 # STABLE path so the observer Scheduled Task can run it (node agent.js observe)
 # directly — the bundle is the only Provian artifact on the machine.
 ${verifiedBundleFetchPs(egressAllowPs(new URL(relayUrl).host))}
+
+${provianCommandOnPathPs()}
+
 # The token and relay travel by environment, not argv, so the one-time code never
 # shows up in the process list. PROVIAN_BUNDLE_PATH tells the bundle where its
 # persisted copy lives so it can point the observer service at it.
@@ -382,8 +381,7 @@ $env:PROVIAN_CONNECTION_TOKEN = $ConnectionToken
 $env:PROVIAN_RELAY_URL = $RelayUrl
 $env:PROVIAN_BUNDLE_PATH = $bundle
 & node $bundle
-exit $LASTEXITCODE
-`;
+`);
 }
 
 // ─── "A device for your agent" ────────────────────────────────────────
@@ -482,14 +480,9 @@ exec node "$BUNDLE"
 /** PowerShell agent-device installer (Windows). Same flow as the sh variant. */
 export function buildAgentDeviceBootstrapPowershell(params: AgentDeviceBootstrapScriptParams): string {
   const { token, relayUrl, deviceName } = normalizeAgentDevice(params, 'buildAgentDeviceBootstrapPowershell');
-  return `# Provian — set up this computer as a device for your agent. One command, no package install.
-$ErrorActionPreference = 'Stop'
-
-$RelayUrl = '${relayUrl}'
+  return psInstallFrame('# Provian — set up this computer as a device for your agent. One command, no package install.', `$RelayUrl = '${relayUrl}'
 $AgentDeviceToken = '${token}'
 $DeviceName = '${deviceName}'
-
-function Say($m) { [Console]::Error.WriteLine($m) }
 
 Say 'Setting up this computer for your agent.'
 ${staticInstallerPointerLines().map((l) => `Say ${psQuote(l)}`).join('\n')}
@@ -498,11 +491,13 @@ ${egressAllowPs(new URL(relayUrl).host)}
 ${nodeEnsurePs()}
 
 ${verifiedBundleFetchPs()}
+
+${provianCommandOnPathPs()}
+
 $env:PROVIAN_AGENT_DEVICE_TOKEN = $AgentDeviceToken
 $env:PROVIAN_DEVICE_NAME = $DeviceName
 $env:PROVIAN_RELAY_URL = $RelayUrl
 $env:PROVIAN_BUNDLE_PATH = $bundle
 & node $bundle
-exit $LASTEXITCODE
-`;
+`);
 }

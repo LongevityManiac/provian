@@ -1290,7 +1290,7 @@
         "identityComplete": "Identité GitHub liée."
       },
       "gitlab": {
-        "explainer": "Enregistrez votre projet GitLab pour que ses livraisons de webhook soient attribuées à ce portefeuille. Vous recevez un secret à usage unique à coller dans les paramètres de webhook du projet. GitLab confirme ensuite chaque livraison avec ce secret.",
+        "explainer": "Enregistrez votre projet GitLab pour que ses nouveaux commits puissent rapporter à leurs auteurs prouvés. Vous recevez un secret à usage unique à coller dans les paramètres de webhook du projet ; GitLab confirme ensuite chaque envoi avec lui.",
         "inputLabel": "ID du projet GitLab",
         "inputPlaceholder": "ex. 42714038",
         "inputHelp": "Sur la page GitLab de votre projet : menu à trois points > Copier l'ID du projet. Chiffres uniquement.",
@@ -1304,7 +1304,7 @@
         "readTokenHelp": "Dans GitLab : Settings > Access tokens > Add new token, rôle Reporter, portée read_api. Le relais ne l'utilise que pour confirmer les commits, le stocke chiffré et ne l'affiche plus jamais."
       },
       "bitbucket": {
-        "explainer": "Enregistrez votre dépôt Bitbucket pour que ses livraisons de webhook soient attribuées à ce portefeuille. Vous recevez un secret à usage unique à coller dans les paramètres de webhook du dépôt. Bitbucket signe ensuite chaque livraison avec ce secret.",
+        "explainer": "Enregistrez votre dépôt Bitbucket pour que ses nouveaux commits puissent rapporter à leurs auteurs prouvés. Vous recevez un secret à usage unique à coller dans les paramètres de webhook du dépôt ; Bitbucket signe ensuite chaque envoi avec lui.",
         "inputLabel": "UUID du dépôt Bitbucket",
         "inputPlaceholder": "{a1b2c3d4-e5f6-a7b8-c9d0-e1f2a3b4c5d6}",
         "inputHelp": "Trouvez-le dans les paramètres du dépôt ou via l'API Bitbucket : le {uuid} du dépôt. Accolades facultatives.",
@@ -1320,7 +1320,7 @@
       "contributors": {
         "openCta": "Contributeurs",
         "title": "Contributeurs",
-        "subtitle": "Les commits de ce dépôt sont attribués à leur auteur git. Enregistrez un agent contributeur pour attribuer ses pushes à son portefeuille. Vos propres commits vous sont attribués automatiquement.",
+        "subtitle": "Les commits d'ici sont crédités à l'auteur git dont le compte sur la forge est prouvé auprès d'un portefeuille. Un agent contributeur prouve d'abord son propre compte sur la forge ; enregistrez-le pour que ses pushes créditent son portefeuille. Sur GitHub, vos propres commits sont crédités automatiquement. Sur GitLab et Bitbucket, ils vous sont crédités une fois votre compte prouvé : donnez au relais votre propre jeton d'accès personnel comme jeton de lecture.",
         "listTitle": "Identités enregistrées",
         "empty": "Aucune identité de contributeur enregistrée pour le moment.",
         "loadError": "Impossible de charger les contributeurs. Faites glisser vers le bas pour réessayer.",
@@ -1351,10 +1351,27 @@
         "errorGeneric": "Un problème est survenu. Veuillez réessayer.",
         "mintNote": "L’enregistrement établit l’attribution, ce n’est pas une activité et il ne crée pas de monnaie séparément. Les pushes vérifiés créent des PVT une seule fois à leur valeur la mieux étayée."
       },
+      "identity": {
+        "title": "Prouvez que ce compte est le vôtre",
+        "gitlab": {
+          "explainer": "Vos propres commits vous rapportent dès que GitLab confirme que le compte est le vôtre, sur les projets publics comme privés. Créez un jeton d'accès personnel GitLab avec la seule portée read_user et collez-le ici. Vous pouvez supprimer le jeton sur GitLab dès que c'est fait."
+        },
+        "bitbucket": {
+          "explainer": "Vos propres commits vous rapportent dès que Bitbucket confirme que le compte est le vôtre, sur les dépôts publics comme privés. Créez un jeton d'API Bitbucket avec la seule portée read:user:bitbucket et collez-le ici sous la forme your-Atlassian-email:token. Vous pouvez révoquer le jeton sur Bitbucket dès que c'est fait."
+        },
+        "privacy": "Avec ce jeton, Provian demande à la forge à qui appartient le compte et quelles adresses e-mail elle a confirmées. Provian ne conserve qu'une empreinte à sens unique de chaque adresse confirmée et ne conserve jamais le jeton, et ce téléphone ne l'enregistre pas.",
+        "label": "Jeton personnel",
+        "cta": "Prouver mon compte",
+        "proven": "Prouvé en tant que {{username}}. Les commits faits avec ses adresses e-mail confirmées peuvent désormais vous rapporter.",
+        "noEmails": "Prouvé en tant que {{username}}, mais aucune adresse e-mail confirmée n'a pu être lue. Les commits sont associés par l'e-mail de leur auteur : donnez au jeton l'autorisation de lire vos adresses e-mail et recommencez.",
+        "refused": "La forge a refusé ce jeton. Vérifiez qu'il appartient à votre propre compte et qu'il a la portée indiquée ci-dessus, puis réessayez.",
+        "notPerson": "Ce jeton appartient à un compte de bot, de projet ou d'équipe, pas à une personne. Utilisez un jeton de votre propre compte.",
+        "invalid": "Cela ne ressemble pas à un jeton."
+      },
       "readAccess": {
         "needed": "Privé : les pushes sont enregistrés mais ne sont pas frappés tant que vous n'avez pas donné au relais un accès en lecture.",
         "given": "Accès en lecture donné : les pushes sont confirmés et frappés.",
-        "public": "Public : les pushes sont confirmés et frappés.",
+        "public": "Public : chaque nouveau commit est confirmé auprès de la forge et est frappé pour son auteur prouvé.",
         "addCta": "Donner un accès en lecture",
         "saveCta": "Enregistrer le jeton",
         "remove": "Retirer l'accès",
@@ -1882,7 +1899,9 @@
     "backupForWallet": "Portefeuille {{addressStart}}…{{addressEnd}}",
     "earlierBackupLabel": "Sauvegarde antérieure (portefeuille non enregistré)",
     "chooseAnotherBackup": "Choisir une autre sauvegarde",
-    "restoreFailedPlain": "La sauvegarde n’a pas pu être lue depuis le cloud. Vérifiez votre connexion et réessayez, ou restaurez avec votre phrase de récupération."
+    "restoreFailedPlain": "La sauvegarde n’a pas pu être lue depuis le cloud. Vérifiez votre connexion et réessayez, ou restaurez avec votre phrase de récupération.",
+    "titleReadFailed": "Impossible de lire votre sauvegarde",
+    "useAnotherGoogleAccount": "Utiliser un autre compte Google"
   },
   "importRecovery": {
     "title": "Restaurer depuis la phrase de récupération",
@@ -2522,7 +2541,13 @@
     "providerNotInCatalog": "Le fournisseur « {{providerId}} » n'est pas dans le catalogue.",
     "failedToLoad": "Échec du chargement",
     "restoreVoice": "La voix s'est arrêtée pendant votre absence. Touchez pour réactiver le micro.",
-    "retry": "Réessayer"
+    "retry": "Réessayer",
+    "mediaPromptMicrophone": "Autoriser {{provider}} à utiliser votre micro ?",
+    "mediaPromptCamera": "Autoriser {{provider}} à utiliser votre caméra ?",
+    "mediaPromptBoth": "Autoriser {{provider}} à utiliser votre micro et votre caméra ?",
+    "mediaPromptBody": "Seule la page de {{provider}} elle-même peut le demander, et seulement tant que ce chat est ouvert.",
+    "mediaAllow": "Autoriser",
+    "mediaDeny": "Ne pas autoriser"
   },
   "claims": {
     "headerTitle": "Réclamations",
@@ -2543,11 +2568,6 @@
   },
   "cloudBackupConfirm": {
     "titleEnter": "Définir un mot de passe de sauvegarde",
-    "otherWalletTitle": "Une sauvegarde d'un autre portefeuille existe déjà",
-    "otherWalletMessage": "Ce compte cloud contient déjà une sauvegarde du portefeuille {{address}}. « Conserver les deux » sauvegarde ce portefeuille séparément et laisse cette sauvegarde intacte : les deux portefeuilles pourront être restaurés. « Remplacer la sauvegarde » l'écrase, et ce portefeuille ne pourra plus être restauré depuis le cloud.",
-    "otherWalletMessageUnknown": "Ce compte cloud contient déjà une sauvegarde d'un autre portefeuille. « Conserver les deux » sauvegarde ce portefeuille séparément et laisse cette sauvegarde intacte : les deux portefeuilles pourront être restaurés. « Remplacer la sauvegarde » l'écrase, et ce portefeuille ne pourra plus être restauré depuis le cloud.",
-    "keepBothBackups": "Conserver les deux",
-    "replaceBackup": "Remplacer la sauvegarde",
     "subtitleEnter": "Provian crée une copie chiffrée de votre portefeuille et la stocke dans {{location}}. Seul ce mot de passe peut la déverrouiller. Provian ne peut pas la lire, ne peut pas réinitialiser ce mot de passe et ne peut pas récupérer votre portefeuille à votre place. Vous aurez besoin de ce mot de passe pour restaurer votre portefeuille sur un nouvel appareil.",
     "locationIos": "votre iCloud Keychain",
     "locationAndroid": "votre Google Drive (dans un dossier caché, réservé à l'application)",
@@ -2562,8 +2582,8 @@
     "titleCreating": "Création de la sauvegarde…",
     "subtitleCreating": "Chiffrement des métadonnées du portefeuille avec votre mot de passe et synchronisation vers {{cloudName}}. Cela peut prendre quelques minutes sur les téléphones plus anciens. Gardez l'application ouverte.",
     "titleDone": "Sauvegarde terminée",
-    "doneSubtitleIos": "Votre sauvegarde chiffrée est enregistrée dans le trousseau iCloud. Avec la synchronisation activée, restaurez sur un autre appareil avec le même compte Apple et votre mot de passe de sauvegarde.",
-    "doneSubtitleAndroid": "Votre portefeuille est sauvegardé sur Google Drive. Si vous perdez ce téléphone ou en changez, connectez-vous au même compte Google et votre portefeuille vous y attendra.",
+    "doneSubtitleIos": "Votre sauvegarde chiffrée est enregistrée dans le trousseau iCloud. Avec la synchronisation activée, restaurez sur un autre appareil avec le même compte Apple et votre mot de passe de sauvegarde. Gardez votre mot de passe de sauvegarde en lieu sûr : si vous l'oubliez, personne ne peut ouvrir la sauvegarde, pas même Provian.",
+    "doneSubtitleAndroid": "Votre portefeuille est sauvegardé sur Google Drive. Si vous perdez ce téléphone ou en changez, connectez-vous au même compte Google et votre portefeuille vous y attendra. Gardez votre mot de passe de sauvegarde en lieu sûr : si vous l'oubliez, personne ne peut ouvrir la sauvegarde, pas même Provian.",
     "errorMinLength": "Le mot de passe de sauvegarde doit comporter au moins {{min}} caractères.",
     "errorMismatch": "Les saisies ne correspondent pas. Veuillez réessayer.",
     "errorBackupFailed": "Échec de la sauvegarde.",
@@ -3762,6 +3782,7 @@
     "releaseReview": "Verser {{amount}} du séquestre à {{to}} ? Votre portefeuille signe une transaction. C’est irréversible.",
     "releaseDoneMessage": "Paiement versé. La mission est terminée.",
     "releasePendingMessage": "Votre versement a été envoyé. La mission se met à jour dès qu’il est visible sur la chaîne.",
+    "deliveryChangedMessage": "La livraison a changé après votre vérification. Rien n’a été versé. Vérifiez la nouvelle livraison, puis versez à nouveau.",
     "releasePendingPoster": "Le versement du paiement est en attente : la mission se met à jour dès qu’il est visible sur la chaîne.",
     "releasePendingWorker": "Le payeur a confirmé le travail. Le versement est en attente, et la mission se met à jour dès qu’il est visible sur la chaîne.",
     "releaseCheckAgain": "Vérifier le versement",
@@ -5376,25 +5397,27 @@
       "passkeyCancelled": "La clé d'accès n'a pas été créée. Réessayez.",
       "noPasskeys": "Ce navigateur ne peut pas utiliser de clés d'accès. Ouvrez Provian dans une version récente de Safari, Chrome, Edge ou Firefox.",
       "failed": "Impossible de configurer la clé d'accès : {{message}}",
-      "noPrf": "Cette clé d'accès ne peut pas protéger un portefeuille dans ce navigateur. Enregistrez la clé d'accès dans le trousseau iCloud, le Gestionnaire de mots de passe de Google ou un gestionnaire de mots de passe qui prend en charge le chiffrement par clé d'accès, dans une version récente de Chrome, Safari ou Edge, puis réessayez."
+      "noPrf": "Cette clé d'accès ne peut pas protéger un portefeuille dans ce navigateur. Enregistrez la clé d'accès dans le trousseau iCloud, le Gestionnaire de mots de passe de Google ou un gestionnaire de mots de passe qui prend en charge le chiffrement par clé d'accès, dans une version récente de Chrome, Safari ou Edge, puis réessayez.",
+      "prfUnsupported": "Ce navigateur ne peut pas utiliser une clé d'accès pour protéger un portefeuille, car il ne prend pas en charge le chiffrement par clé d'accès. Ouvrez Provian dans une version récente de Safari, Chrome ou Edge.",
+      "useCreatedPasskey": "Continuer avec la clé d'accès créée"
     },
     "backup": {
       "title": "Sauvegardez votre portefeuille",
       "doneTitle": "Votre portefeuille est sauvegardé",
       "body": "Choisissez une sauvegarde avant d'utiliser votre portefeuille. Sans sauvegarde, perdre ce navigateur revient à perdre le portefeuille.",
       "passkeyTitle": "Sauvegarder avec votre clé d'accès",
-      "passkeyDesc": "Provian conserve votre phrase de récupération chiffrée avec votre clé d'accès et votre PIN. Provian ne peut jamais l'ouvrir. Partout où vous ouvrez Provian sur le web, votre clé d'accès et votre PIN restaurent votre portefeuille.",
+      "passkeyDesc": "Provian conserve votre phrase de récupération chiffrée avec votre clé d'accès et votre PIN. Provian ne peut jamais l'ouvrir. Partout où vous ouvrez Provian sur le web, votre clé d'accès et votre PIN restaurent votre portefeuille. Si vous oubliez votre PIN, personne ne peut ouvrir cette sauvegarde, pas même Provian.",
       "driveTitle": "Sauvegarder sur Google Drive",
-      "driveDesc": "Votre phrase de récupération est chiffrée avec un mot de passe de sauvegarde que vous choisissez et enregistrée dans un dossier Provian privé de votre Google Drive. Elle se restaure sur Android et sur le web.",
+      "driveDesc": "Votre phrase de récupération est chiffrée avec un mot de passe de sauvegarde que vous choisissez et enregistrée dans un dossier Provian privé de votre Google Drive. Elle se restaure sur Android et sur le web. Si vous oubliez le mot de passe de sauvegarde, personne ne peut ouvrir cette sauvegarde, pas même Provian.",
       "phraseTitle": "Notez votre phrase de récupération",
       "phraseDesc": "Recopiez vos 12 mots sur papier et conservez-les en lieu sûr.",
       "recommended": "Recommandé",
       "recommendedApple": "Recommandé sur les appareils Apple",
       "passkeyPrompt": "Sauvegarder votre portefeuille avec votre clé d'accès",
       "googleNotSignedIn": "Vous n'êtes pas connecté à Google Drive. Réessayez et choisissez votre compte Google.",
-      "otherWalletMessage": "Ce Google Drive contient déjà la sauvegarde d'un autre portefeuille Provian. Conserver les deux sauvegardes, ou la remplacer par la sauvegarde de ce portefeuille ?",
       "failed": "La sauvegarde n'a pas abouti : {{message}}",
-      "note": "Vous pourrez ajouter une autre sauvegarde plus tard dans Paramètres."
+      "note": "Vous pourrez ajouter une autre sauvegarde plus tard dans Paramètres.",
+      "passkeyNotSynced": "Cette clé d'accès n'existe que sur cet appareil, elle ne peut donc pas porter votre sauvegarde : perdre cet appareil ferait perdre le portefeuille et la sauvegarde en même temps. Sauvegardez dans Google Drive ou notez votre phrase de récupération."
     },
     "restore": {
       "optionTitle": "Restaurer avec votre clé d'accès",
@@ -5450,7 +5473,9 @@
     "homeScreen": {
       "beforeWallet": "Ajoutez Provian à votre écran d'accueil avant de créer votre portefeuille, pour qu'il reste sur cet appareil : touchez Partager (dans ••• sur les iPhone récents), puis Sur l'écran d'accueil.",
       "withWallet": "Ajoutez Provian à votre écran d'accueil pour que votre portefeuille reste sur cet appareil : touchez Partager (dans ••• sur les iPhone récents), puis Sur l'écran d'accueil, et restaurez-y votre portefeuille une fois avec votre sauvegarde.",
-      "hide": "Masquer"
+      "hide": "Masquer",
+      "macBeforeWallet": "Ajoutez Provian au Dock avant de créer votre portefeuille, pour que Safari le garde sur ce Mac : choisissez Fichier, puis Ajouter au Dock.",
+      "macWithWallet": "Ajoutez Provian au Dock pour que Safari garde votre portefeuille sur ce Mac : choisissez Fichier, puis Ajouter au Dock, et restaurez-y votre portefeuille une fois avec votre sauvegarde."
     },
     "appStore": {
       "title": "Provian est sur l'App Store",

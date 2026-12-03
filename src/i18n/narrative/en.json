@@ -17,7 +17,7 @@
   "consentScreen.linkConstitution": "Read the Network Constitution",
   "commonsGovernance.constitutionTitle": "The Network Constitution",
   "recovery.cloudRecoveryDesc": "With cloud backup configured, restore on a new device using the same cloud account and your backup password.",
-  "cloudBackupConfirm.doneSubtitleIos": "Your encrypted wallet backup is saved to iCloud Keychain. With Keychain sync enabled, restore on another device using the same Apple account and your backup password.",
+  "cloudBackupConfirm.doneSubtitleIos": "Your encrypted wallet backup is saved to iCloud Keychain. With Keychain sync enabled, restore on another device using the same Apple account and your backup password. Keep your backup password safe: if you forget it, no one can open the backup, Provian included.",
   "visionScreen.closingText": "Proof creates value. Value creates more proof.",
   "visionScreen.closingCta": "Create your wallet. Connect what you already do. Keep your word. Be worth someone's trust.",
   "visionScreen.footerNote": "An open standard for proof you own. Your work mints PVT.",

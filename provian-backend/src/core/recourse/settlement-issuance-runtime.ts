@@ -13,6 +13,7 @@ import { readRecoursePoolState } from './pool-state';
 import { RECOURSE_POOL_ABI } from './pool-abi';
 import { readPrivateCalendarRules } from './private-calendar-rules';
 import { reconcileCurrentPrivateMembership } from './membership-preparation';
+import { lapseUnsignedMembershipTransition } from './private-membership-transition';
 import { RECOURSE_COLLECTIONS as R } from './ownership';
 import { PRIVATE_MEMBERSHIP_COLLECTIONS as C, planPrivateIssuance, preparePrivateMembershipReservation, type PrivateMembershipAccount } from './private-membership-reservation';
 import { PRIVATE_ISSUANCE_BATCHES, PRIVATE_ISSUANCE_ADDRESSES } from './issuance-lock';
@@ -44,16 +45,19 @@ async function ownerTransitionPending(db:Firestore,ownerIdentity:string):Promise
 
 /**
  * Whether `address` must be left out of settlement for now: a reason, or null. An address no owner
- * has registered is never withheld. An owner with a membership change open is first reconciled
- * against the chain — a change that has in fact completed is recorded and stops withholding at
- * once — and is withheld only while the change is still open afterwards. A reconciliation that
- * cannot finish leaves the payee withheld: its claims stay unsettled backlog and are offered again
- * on the next run.
+ * has registered is never withheld. A join or renewal that nothing has signed holds no one: it
+ * lapses here (`lapseUnsignedMembershipTransition`) and the payee is paid. An owner with a
+ * membership change that has something signed in flight is first reconciled against the chain — a
+ * change that has in fact completed is recorded and stops withholding at once — and is withheld only
+ * while the change is still open afterwards. A reconciliation that cannot finish leaves the payee
+ * withheld: its claims stay unsettled backlog and are offered again on the next run.
  */
 export async function issuancePayeeHold(db:Firestore,address:string):Promise<string|null>{
   const row=await db.collection(R.addresses).doc(address.toLowerCase()).get();
   const ownerIdentity:unknown=row.exists?row.get('ownerIdentity'):null;
   if(typeof ownerIdentity!=='string'||!await ownerTransitionPending(db,ownerIdentity))return null;
+  try{if(await lapseUnsignedMembershipTransition(db,ownerIdentity)&&!await ownerTransitionPending(db,ownerIdentity))return null;}
+  catch{return MEMBERSHIP_TRANSITION_PENDING;}
   try{await reconcileCurrentPrivateMembership(db,ownerIdentity);}catch{return MEMBERSHIP_TRANSITION_PENDING;}
   return await ownerTransitionPending(db,ownerIdentity)?MEMBERSHIP_TRANSITION_PENDING:null;
 }

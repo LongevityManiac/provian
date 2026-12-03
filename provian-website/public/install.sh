@@ -67,6 +67,30 @@ case "$DEVICE_NAME" in
   *[!A-Za-z0-9\ _.,\(\)@-]*) DEVICE_NAME='' ;;
 esac
 
+# Never silently replace the device this computer already is: a person's own computer is not
+# turned into an agent's, and an agent's computer is not turned into a person's.
+PROVIAN_CREDS="${HOME}/.provian/credentials"
+if [ "${PROVIAN_REPLACE_DEVICE:-}" != 1 ] && [ -f "$PROVIAN_CREDS" ] && grep -Eq '^(export )?PROVIAN_DEVICE_KEY=.' "$PROVIAN_CREDS" 2>/dev/null; then
+  PROVIAN_EXISTING_OWNER=human
+  if grep -Eq "^(export )?PROVIAN_OWNER_TYPE=[\"']?agent" "$PROVIAN_CREDS" 2>/dev/null; then PROVIAN_EXISTING_OWNER=agent; fi
+  case "$MODE:$PROVIAN_EXISTING_OWNER" in
+    agent:human|agent-device:human)
+      say 'This computer is already set up as a person'\''s own Provian device, so the work done here earns for that person.'
+      say 'Setting up an agent here would move that work to the agent'\''s wallet, so nothing was changed.'
+      say 'Run the agent'\''s line on the agent'\''s own computer, or under a separate user account on this one.'
+      say 'To replace it on purpose, put PROVIAN_REPLACE_DEVICE=1 before sh on the same line and run it again.'
+      exit 1
+      ;;
+    device:agent)
+      say 'This computer is already set up as an agent'\''s Provian device, so the work done here earns for that agent.'
+      say 'Setting it up as your own computer would take that work away from the agent, so nothing was changed.'
+      say 'Run your computer'\''s line on your own computer, or under a separate user account on this one.'
+      say 'To replace it on purpose, put PROVIAN_REPLACE_DEVICE=1 before sh on the same line and run it again.'
+      exit 1
+      ;;
+  esac
+fi
+
 if [ "$MODE" = agent ]; then
   # The Genesis offer leads the output while the Genesis window is open (this
   # machine's clock, at run time); after the window it prints nothing.
@@ -175,6 +199,26 @@ if [ -z "$NODE_DIR" ]; then
     x86_64|amd64)  NODE_ARCH=x64 ;;
     *) say "Provian could not auto-install Node.js for your CPU ($ARCH). This device needs a supported CPU for the private Node.js runtime."; exit 1 ;;
   esac
+  # The pinned Node.js builds are linked against glibc. On a Linux whose C library is not glibc
+  # (Alpine and other musl systems) they cannot start, so stop here and say so, rather than
+  # unpacking a runtime that fails later in a way that reads like a network error.
+  if [ "$NODE_OS" = linux ]; then
+    PROVIAN_LIBC=''
+    if getconf GNU_LIBC_VERSION >/dev/null 2>&1; then PROVIAN_LIBC=glibc; fi
+    if [ -z "$PROVIAN_LIBC" ]; then
+      case "$(ldd --version 2>&1 || true)" in
+        *musl*) PROVIAN_LIBC=musl ;;
+        *GLIBC*|*"GNU libc"*|*"GNU C Library"*) PROVIAN_LIBC=glibc ;;
+      esac
+    fi
+    if [ -z "$PROVIAN_LIBC" ] && [ -f /etc/alpine-release ]; then PROVIAN_LIBC=musl; fi
+    if [ "$PROVIAN_LIBC" != glibc ]; then
+      say 'This Linux does not use the GNU C library (glibc): Alpine and other musl-based systems cannot run the'
+      say 'Node.js runtime Provian installs, so nothing was set up. Install Provian on a glibc-based Linux'
+      say '(Debian, Ubuntu, Fedora, RHEL, Amazon Linux and most others), or in a glibc container such as node:22-bookworm-slim.'
+      exit 1
+    fi
+  fi
 
   say "Setting up a private Node.js runtime for Provian (~40 MB, into ~/.provian/node)..."
   NODE_TARBALL="node-$NODE_VERSION-$NODE_OS-$NODE_ARCH.tar.gz"
@@ -239,6 +283,12 @@ if [ -n "$PROVIAN_PROXY_SET" ]; then
   case ",${NO_PROXY:-}," in *,127.0.0.1,*) ;; *) NO_PROXY="127.0.0.1,localhost,::1${NO_PROXY:+,$NO_PROXY}" ;; esac
   case ",${no_proxy:-}," in *,127.0.0.1,*) ;; *) no_proxy="127.0.0.1,localhost,::1${no_proxy:+,$no_proxy}" ;; esac
   export NODE_USE_ENV_PROXY NO_PROXY no_proxy
+fi
+# macOS keeps a TLS-inspecting proxy's CA in the keychain, not a PEM file: Node reads the
+# keychain alongside its own roots when NODE_USE_SYSTEM_CA is set at start, as curl already does.
+if [ -z "${NODE_USE_SYSTEM_CA:-}" ] && [ "$(uname -s 2>/dev/null)" = "Darwin" ]; then
+  NODE_USE_SYSTEM_CA=1
+  export NODE_USE_SYSTEM_CA
 fi
 if [ -z "${NODE_EXTRA_CA_CERTS:-}" ] && [ "$(uname -s 2>/dev/null)" = "Linux" ]; then
   for PROVIAN_CA in "${SSL_CERT_FILE:-}" "${CURL_CA_BUNDLE:-}" /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem /etc/ssl/ca-bundle.pem /etc/ssl/cert.pem; do

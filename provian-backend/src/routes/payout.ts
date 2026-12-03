@@ -2,7 +2,7 @@
  * — on-demand payout routes.
  *
  * POST /v1/payout agent API key. x402: no `PAYMENT-SIGNATURE` → 402 with the $1
- * requirement (or 409 nothing_to_pay, 503 waits_for_gas — nothing
+ * requirement (or 409 nothing_to_pay, 409 payee_held, 503 waits_for_gas — nothing
  * charged); with it → charge, and answer once the charge is decided
  * (202 `charged`;). The settlement of the agent's own address
  * runs from the sweep, never inside the paid request.
@@ -10,6 +10,7 @@
  * wallet address (default: their only one) and the base64 x402 payment
  * the app signed with that wallet's key. Same terms, same flow.
  * GET /v1/payout/:id the requester's own request (agent or person).
+ * POST /v1/payout/:id/advance the requester (agent or person) asks for its own request to be finished now.
  * POST /v1/internal/scheduler/payout-sweep scheduler auth: finish charged requests.
  *
  * The path sits OUTSIDE `/v1/pvt` on purpose: that namespace is the PVT9 runtime boundary's
@@ -65,6 +66,14 @@ function respond(res: Response, outcome: PayoutResponse, resourceUrl: string): v
       res.status(409).json({
         error: 'nothing_to_pay',
         message: 'No earnings are ready to settle for this payee. Nothing was charged.',
+      });
+      return;
+    case 'payee_held':
+      res.setHeader('Retry-After', '600');
+      res.status(409).json({
+        error: 'payee_held',
+        reason: outcome.reason,
+        message: 'This payee cannot be settled until its Recourse membership change completes. Nothing was charged; try again once it has.',
       });
       return;
     case 'waits_for_gas':
@@ -184,18 +193,24 @@ export function createPayoutRouter(deps: PayoutRouterDeps): Router {
     });
   });
 
-  // The app asks the relay to finish a charged request it is watching (idempotent; the sweep does
-  // the same on its schedule).
-  router.post('/v1/payout/:request_id/advance', deps.authenticateWallet, withPayout(async (req, res, payout) => {
+  // The app, or the agent that paid, asks the relay to finish a charged request it is watching
+  // (idempotent; the sweep does the same on its schedule).
+  const advanceOwn = withPayout(async (req, res, payout) => {
     const id = String(req.params.request_id ?? '');
+    const requester = req.agentWallet?.id ?? req.userId;
     const snap = REQUEST_ID.test(id) ? await deps.db.collection(PAYOUT_REQUESTS_COLLECTION).doc(id).get() : null;
     const request = snap?.exists ? (snap.data() as PayoutRequestDoc) : null;
-    if (request === null || request.requested_by !== req.userId) {
+    if (request === null || requester === undefined || request.requested_by !== requester) {
       res.status(404).json({ error: 'not_found' });
       return;
     }
     res.json(publicPayoutView(await advancePayout(payout, id)));
-  }));
+  });
+  router.post('/v1/payout/:request_id/advance', (req, res, next) => {
+    const auth = req.headers.authorization ?? '';
+    const chain = auth.startsWith('Bearer pvn_live_') ? deps.authenticateAgent : deps.authenticateWallet;
+    chain(req, res, () => { void advanceOwn(req, res, next); });
+  });
 
   router.post('/v1/internal/scheduler/payout-sweep', async (req: Request, res: Response) => {
     if (!await deps.authenticateScheduler(req)) {

@@ -21,6 +21,8 @@
  * and Node's crypto verifies Ed25519 on every platform, where sh and PowerShell cannot.
  */
 
+import { PS_STOP } from './powershell-install-frame';
+
 /** Where the relay serves the signed release envelope (`{ manifest, signature }`). */
 export const RELEASE_MANIFEST_ROUTE = '/v1/catalog/release';
 
@@ -188,7 +190,8 @@ rm -rf "$RELEASE_WORK"`;
 }
 
 /**
- * PowerShell twin of verifiedBundleFetchSh. Expects `Say` and $RelayUrl; defines $bundle.
+ * PowerShell twin of verifiedBundleFetchSh. Runs inside psInstallFrame (Say, Remove-ProvianPath,
+ * PS_STOP) and expects $RelayUrl; defines $bundle.
  */
 export function verifiedBundleFetchPs(onFetchFailure = ''): string {
   const verifier = releaseVerifierJs();
@@ -216,7 +219,7 @@ if (Test-Path $releaseVersionFile) {
 }
 $releaseVersion = ''
 foreach ($releaseTry in 1..${RELEASE_FETCH_ATTEMPTS}) {
-  Remove-Item -Force -Path $releaseManifest, $releaseBundle -ErrorAction SilentlyContinue
+  Remove-ProvianPath @($releaseManifest, $releaseBundle)
   $releaseFetched = $true
   try {
     Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 -Uri "$RelayUrl${RELEASE_MANIFEST_ROUTE}" -OutFile $releaseManifest
@@ -227,20 +230,20 @@ foreach ($releaseTry in 1..${RELEASE_FETCH_ATTEMPTS}) {
     $releaseStatus = $LASTEXITCODE
     if ($releaseStatus -eq 0) { $releaseVersion = [string]$releaseOut; break }
     if ($releaseStatus -eq ${VERIFY_EXIT_REFUSED}) {
-      Remove-Item -Recurse -Force -Path $releaseWork -ErrorAction SilentlyContinue
+      Remove-ProvianPath $releaseWork
       Say 'The Provian setup bundle is not a release signed by Provian. Setup stopped for safety and nothing was run.'
-      exit 1
+      ${PS_STOP}
     }
   }
   if ($releaseTry -lt ${RELEASE_FETCH_ATTEMPTS}) { Start-Sleep -Seconds ${RELEASE_FETCH_PAUSE_S} }
 }
 if ($releaseVersion -notmatch '^[0-9]+$') {
-  Remove-Item -Recurse -Force -Path $releaseWork -ErrorAction SilentlyContinue
+  Remove-ProvianPath $releaseWork
   Say 'Could not download a Provian release this installer could verify, so nothing was run. Check your internet connection and paste the command again.'
 ${onFetchFailure.split('\n').filter(Boolean).map((l) => `  ${l}`).join('\n')}
-  exit 1
+  ${PS_STOP}
 }
 Move-Item -Force -Path $releaseBundle -Destination $bundle
 [System.IO.File]::WriteAllText($releaseVersionFile, $releaseVersion)
-Remove-Item -Recurse -Force -Path $releaseWork -ErrorAction SilentlyContinue`;
+Remove-ProvianPath $releaseWork`;
 }

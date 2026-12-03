@@ -1290,7 +1290,7 @@
         "identityComplete": "Naiugnay ang GitHub identity."
       },
       "gitlab": {
-        "explainer": "Irehistro ang iyong GitLab project para ang mga webhook delivery nito ay ma-attribute sa wallet na ito. Makakakuha ka ng isang beses na secret na ipe-paste sa webhook settings ng project; pagkatapos, kinukumpirma ng GitLab ang bawat delivery gamit ito.",
+        "explainer": "I-register ang iyong GitLab project para ang mga bagong commit nito ay kumita para sa mga napatunayang author nito. Makakakuha ka ng isang beses na secret na ipapaste sa webhook settings ng project — pagkatapos ay kinukumpirma ng GitLab ang bawat delivery gamit ito.",
         "inputLabel": "ID ng GitLab project",
         "inputPlaceholder": "hal., 42714038",
         "inputHelp": "Sa GitLab page ng iyong project: menu na may tatlong tuldok > Copy project ID. Mga numero lamang.",
@@ -1304,7 +1304,7 @@
         "readTokenHelp": "Sa GitLab: Settings > Access tokens > Add new token, role Reporter, scope read_api. Ginagamit lang ito ng relay para kumpirmahin ang mga commit, iniimbak nang naka-encrypt, at hindi na ito ipinapakita muli."
       },
       "bitbucket": {
-        "explainer": "Irehistro ang iyong Bitbucket repository para ang mga webhook delivery nito ay ma-attribute sa wallet na ito. Makakakuha ka ng isang beses na secret na ipe-paste sa webhook settings ng repository; pagkatapos, nilalagdaan ng Bitbucket ang bawat delivery gamit ito.",
+        "explainer": "I-register ang iyong Bitbucket repository para ang mga bagong commit nito ay kumita para sa mga napatunayang author nito. Makakakuha ka ng isang beses na secret na ipapaste sa webhook settings ng repository — pagkatapos ay pinipirmahan ng Bitbucket ang bawat delivery gamit ito.",
         "inputLabel": "UUID ng Bitbucket repository",
         "inputPlaceholder": "{a1b2c3d4-e5f6-a7b8-c9d0-e1f2a3b4c5d6}",
         "inputHelp": "Hanapin ito sa Repository settings o sa pamamagitan ng Bitbucket API: ang {uuid} ng repository. Opsyonal ang mga brace.",
@@ -1320,7 +1320,7 @@
       "contributors": {
         "openCta": "Mga kontribyutor",
         "title": "Mga kontribyutor",
-        "subtitle": "Ang mga commit sa repository na ito ay ikinikredito sa git author. Magrehistro ng contributor agent para maikredito ang mga push nito sa wallet nito. Awtomatikong ikinikredito ang sarili mong mga commit.",
+        "subtitle": "Ang mga commit dito ay kinikilala sa git author na ang forge account ay napatunayan sa isang wallet. Unang pinapatunayan ng isang contributor agent ang sarili nitong forge account; i-register ito para ang mga push nito ay mapunta sa wallet nito. Sa GitHub, awtomatikong kinikilala sa iyo ang sarili mong mga commit. Sa GitLab at Bitbucket, kinikilala ang mga ito sa iyo kapag napatunayan na ang account mo: ibigay sa relay ang sarili mong personal access token bilang read token.",
         "listTitle": "Mga nakarehistrong identidad",
         "empty": "Wala pang nakarehistrong identidad ng kontribyutor.",
         "loadError": "Hindi ma-load ang mga kontribyutor. Hilahin pababa para subukang muli.",
@@ -1351,10 +1351,27 @@
         "errorGeneric": "May nangyaring mali. Subukang muli.",
         "mintNote": "Ang pagpaparehistro ay pagtukoy kung kanino ang kontribusyon, hindi aktibidad, at hindi ito hiwalay na nagmi-mint. Ang mga verified push ay nagmi-mint ng PVT nang isang beses sa halagang pinakamatibay na sinusuportahan ng ebidensya."
       },
+      "identity": {
+        "title": "Patunayan na sa iyo ang account na ito",
+        "gitlab": {
+          "explainer": "Kumikita para sa iyo ang sarili mong mga commit kapag kinumpirma ng GitLab na sa iyo ang account, sa pampubliko at pribadong proyekto. Gumawa ng GitLab personal access token na read_user lang ang saklaw at i-paste ito rito. Puwede mong burahin ang token sa GitLab pagkatapos nito."
+        },
+        "bitbucket": {
+          "explainer": "Kumikita para sa iyo ang sarili mong mga commit kapag kinumpirma ng Bitbucket na sa iyo ang account, sa pampubliko at pribadong repository. Gumawa ng Bitbucket API token na read:user:bitbucket lang ang saklaw at i-paste ito rito bilang your-Atlassian-email:token. Puwede mong bawiin ang token sa Bitbucket pagkatapos nito."
+        },
+        "privacy": "Gamit ang token na ito, tinatanong ng Provian sa forge kung kanino ang account at aling mga email address ang nakumpirma nito. Isang one-way hash lang ng bawat nakumpirmang address ang itinatago ng Provian at hindi kailanman itinatago ang token, at hindi rin ito sine-save ng teleponong ito.",
+        "label": "Personal na token",
+        "cta": "Patunayan ang account ko",
+        "proven": "Napatunayan bilang {{username}}. Ang mga commit na ginawa gamit ang mga nakumpirma nitong email address ay maaari nang kumita para sa iyo.",
+        "noEmails": "Napatunayan bilang {{username}}, pero walang nabasang nakumpirmang email address. Itinutugma ang mga commit ayon sa email ng may-akda, kaya bigyan ang token ng pahintulot na basahin ang iyong mga email address at patunayan muli.",
+        "refused": "Tinanggihan ng forge ang token na iyon. Tiyaking sa sarili mong account ito at may saklaw na nasa itaas, saka subukang muli.",
+        "notPerson": "Ang token na iyon ay sa isang bot, proyekto o team account, hindi sa isang tao. Gumamit ng token mula sa sarili mong account.",
+        "invalid": "Mukhang hindi iyan token."
+      },
       "readAccess": {
         "needed": "Pribado: naitatala ang mga push pero hindi nami-mint hangga't hindi mo binibigyan ng read access ang relay.",
         "given": "May read access na: kinukumpirma at nami-mint ang mga push.",
-        "public": "Publiko: kinukumpirma at nami-mint ang mga push.",
+        "public": "Pampubliko: bawat bagong commit ay kinukumpirma sa forge at mina-mint para sa napatunayang author nito.",
         "addCta": "Magbigay ng read access",
         "saveCta": "I-save ang token",
         "remove": "Alisin ang access",
@@ -1882,7 +1899,9 @@
     "backupForWallet": "Wallet {{addressStart}}…{{addressEnd}}",
     "earlierBackupLabel": "Naunang backup (hindi naitala ang wallet)",
     "chooseAnotherBackup": "Pumili ng ibang backup",
-    "restoreFailedPlain": "Hindi mabasa ang backup mula sa cloud. Tingnan ang koneksyon mo at subukan ulit, o mag-restore gamit ang recovery phrase mo."
+    "restoreFailedPlain": "Hindi mabasa ang backup mula sa cloud. Tingnan ang koneksyon mo at subukan ulit, o mag-restore gamit ang recovery phrase mo.",
+    "titleReadFailed": "Hindi mabasa ang backup mo",
+    "useAnotherGoogleAccount": "Gumamit ng ibang Google account"
   },
   "importRecovery": {
     "title": "I-restore mula sa Recovery Phrase",
@@ -2522,7 +2541,13 @@
     "providerNotInCatalog": "Ang provider na \"{{providerId}}\" ay wala sa catalog.",
     "failedToLoad": "Nabigong mag-load",
     "restoreVoice": "Huminto ang voice habang wala ka. I-tap para buksan ulit ang mikropono.",
-    "retry": "Subukan muli"
+    "retry": "Subukan muli",
+    "mediaPromptMicrophone": "Payagan ang {{provider}} na gamitin ang mikropono mo?",
+    "mediaPromptCamera": "Payagan ang {{provider}} na gamitin ang camera mo?",
+    "mediaPromptBoth": "Payagan ang {{provider}} na gamitin ang mikropono at camera mo?",
+    "mediaPromptBody": "Ang sariling page lang ng {{provider}} ang puwedeng humiling, at habang bukas lang ang chat na ito.",
+    "mediaAllow": "Payagan",
+    "mediaDeny": "Huwag payagan"
   },
   "claims": {
     "headerTitle": "Mga Claim",
@@ -2543,11 +2568,6 @@
   },
   "cloudBackupConfirm": {
     "titleEnter": "Magtakda ng backup password",
-    "otherWalletTitle": "May backup na para sa ibang wallet",
-    "otherWalletMessage": "May backup na ang cloud account na ito para sa wallet {{address}}. Ang \"Panatilihin ang dalawa\" ay hiwalay na magba-backup ng wallet na ito at hahayaan ang backup na iyon, kaya maibabalik ang dalawang wallet. Ang \"Palitan ang backup\" ay papatungan ito, at hindi na maibabalik mula sa cloud ang wallet na iyon.",
-    "otherWalletMessageUnknown": "May backup na ang cloud account na ito para sa ibang wallet. Ang \"Panatilihin ang dalawa\" ay hiwalay na magba-backup ng wallet na ito at hahayaan ang backup na iyon, kaya maibabalik ang dalawang wallet. Ang \"Palitan ang backup\" ay papatungan ito, at hindi na maibabalik mula sa cloud ang wallet na iyon.",
-    "keepBothBackups": "Panatilihin ang dalawa",
-    "replaceBackup": "Palitan ang backup",
     "subtitleEnter": "Gumagawa ang Provian ng naka-encrypt na kopya ng wallet mo at iniimbak ito sa {{location}}. Ang password na ito lang ang makakapag-unlock nito. Hindi ito mababasa ng Provian, hindi nito mare-reset ang password na ito, at hindi ka nito matutulungang mabawi ang wallet mo. Kakailanganin mo ang password na ito para i-restore ang wallet mo sa bagong device.",
     "locationIos": "iyong iCloud Keychain",
     "locationAndroid": "iyong Google Drive (sa isang nakatago, app-only na folder)",
@@ -2562,8 +2582,8 @@
     "titleCreating": "Ginagawa ang backup…",
     "subtitleCreating": "Ini-encrypt ang metadata ng wallet gamit ang password mo at sinisync sa {{cloudName}}. Maaari itong tumagal nang ilang minuto sa mga lumang telepono; huwag isara ang app.",
     "titleDone": "Kumpleto na ang backup",
-    "doneSubtitleIos": "Naka-save sa iCloud Keychain ang naka-encrypt na backup ng wallet mo. Kapag naka-enable ang Keychain sync, mag-restore sa ibang device gamit ang parehong Apple account at password ng backup.",
-    "doneSubtitleAndroid": "Naka-backup na ang wallet mo sa Google Drive. Kung mawala ang teleponong ito o kumuha ka ng bago, mag-sign in sa parehong Google account at naroon lang ang wallet mo.",
+    "doneSubtitleIos": "Naka-save sa iCloud Keychain ang naka-encrypt na backup ng wallet mo. Kapag naka-enable ang Keychain sync, mag-restore sa ibang device gamit ang parehong Apple account at password ng backup. Itago nang ligtas ang backup password mo: kapag nakalimutan mo ito, walang makakapagbukas ng backup, pati ang Provian.",
+    "doneSubtitleAndroid": "Naka-backup na ang wallet mo sa Google Drive. Kung mawala ang teleponong ito o kumuha ka ng bago, mag-sign in sa parehong Google account at naroon lang ang wallet mo. Itago nang ligtas ang backup password mo: kapag nakalimutan mo ito, walang makakapagbukas ng backup, pati ang Provian.",
     "errorMinLength": "Ang backup password ay dapat na kahit man lang {{min}} character.",
     "errorMismatch": "Hindi tugma ang mga inilagay. Pakisubukan muli.",
     "errorBackupFailed": "Nabigo ang backup.",
@@ -3762,6 +3782,7 @@
     "releaseReview": "Ilabas ang {{amount}} mula sa escrow papunta kay {{to}}? Pipirma ang wallet mo ng isang transaksyon. Hindi na ito maaaring bawiin.",
     "releaseDoneMessage": "Nailabas na ang bayad. Tapos na ang job.",
     "releasePendingMessage": "Naipadala na ang release mo. Mag-a-update ang job kapag nakita na ang release on-chain.",
+    "deliveryChangedMessage": "Nagbago ang delivery pagkatapos mo itong suriin. Walang na-release. Suriin ang bagong delivery, saka mag-release ulit.",
     "releasePendingPoster": "Nakabinbin ang paglabas ng bayad: mag-a-update ang job kapag nakita na ito on-chain.",
     "releasePendingWorker": "Kinumpirma ng nagbabayad ang trabaho. Nakabinbin ang paglabas ng bayad, at mag-a-update ang job kapag nakita na ito on-chain.",
     "releaseCheckAgain": "Suriin ang release",
@@ -5376,25 +5397,27 @@
       "passkeyCancelled": "Hindi nagawa ang passkey. Subukan muli.",
       "noPasskeys": "Hindi makagamit ng passkey ang browser na ito. Buksan ang Provian sa kasalukuyang bersyon ng Safari, Chrome, Edge o Firefox.",
       "failed": "Hindi ma-set up ang passkey: {{message}}",
-      "noPrf": "Hindi kayang protektahan ng passkey na ito ang isang wallet sa browser na ito. I-save ang passkey sa iCloud Keychain, Google Password Manager o isang password manager na sumusuporta sa passkey encryption, sa kasalukuyang bersyon ng Chrome, Safari o Edge, at subukang muli."
+      "noPrf": "Hindi kayang protektahan ng passkey na ito ang isang wallet sa browser na ito. I-save ang passkey sa iCloud Keychain, Google Password Manager o isang password manager na sumusuporta sa passkey encryption, sa kasalukuyang bersyon ng Chrome, Safari o Edge, at subukang muli.",
+      "prfUnsupported": "Hindi magagamit ng browser na ito ang passkey para protektahan ang wallet, dahil hindi nito sinusuportahan ang passkey encryption. Buksan ang Provian sa kasalukuyang bersyon ng Safari, Chrome o Edge.",
+      "useCreatedPasskey": "Magpatuloy gamit ang passkey na ginawa mo"
     },
     "backup": {
       "title": "I-back up ang wallet mo",
       "doneTitle": "Naka-back up na ang wallet mo",
       "body": "Pumili ng backup bago mo gamitin ang wallet mo. Kung wala nito, kapag nawala ang browser na ito, mawawala rin ang wallet.",
       "passkeyTitle": "Mag-back up gamit ang passkey mo",
-      "passkeyDesc": "Itinatago ng Provian ang recovery phrase mo na naka-encrypt gamit ang passkey at PIN mo. Hindi ito kailanman mabubuksan ng Provian. Saanman mo buksan ang Provian sa web, maibabalik ng passkey at PIN mo ang wallet mo.",
+      "passkeyDesc": "Itinatago ng Provian ang recovery phrase mo na naka-encrypt gamit ang passkey at PIN mo. Hindi ito kailanman mabubuksan ng Provian. Saanman mo buksan ang Provian sa web, maibabalik ng passkey at PIN mo ang wallet mo. Kapag nakalimutan mo ang PIN mo, walang makakapagbukas ng backup na ito, pati ang Provian.",
       "driveTitle": "Mag-back up sa Google Drive",
-      "driveDesc": "Ang iyong recovery phrase ay naka-encrypt gamit ang backup password na pipiliin mo at naka-save sa isang pribadong Provian folder sa iyong Google Drive. Maibabalik ito sa Android at sa web.",
+      "driveDesc": "Ang iyong recovery phrase ay naka-encrypt gamit ang backup password na pipiliin mo at naka-save sa isang pribadong Provian folder sa iyong Google Drive. Maibabalik ito sa Android at sa web. Kapag nakalimutan mo ang backup password, walang makakapagbukas ng backup na ito, pati ang Provian.",
       "phraseTitle": "Isulat ang recovery phrase mo",
       "phraseDesc": "Kopyahin sa papel ang 12 salita mo at itago ang mga ito sa ligtas na lugar.",
       "recommended": "Inirerekomenda",
       "recommendedApple": "Inirerekomenda sa mga Apple device",
       "passkeyPrompt": "I-back up ang wallet mo gamit ang passkey mo",
       "googleNotSignedIn": "Hindi naka-sign in ang Google Drive. Subukan muli at piliin ang Google account mo.",
-      "otherWalletMessage": "May backup na ang Google Drive na ito ng ibang Provian wallet. Panatilihin ang dalawang backup, o palitan ito ng backup ng wallet na ito?",
       "failed": "Hindi natapos ang backup: {{message}}",
-      "note": "Puwede kang magdagdag ng isa pang backup mamaya sa Mga Setting."
+      "note": "Puwede kang magdagdag ng isa pang backup mamaya sa Mga Setting.",
+      "passkeyNotSynced": "Nasa device na ito lang ang passkey na ito, kaya hindi nito mahahawakan ang backup mo: kapag nawala ang device na ito, sabay na mawawala ang wallet at ang backup. Mag-back up sa Google Drive o isulat ang recovery phrase mo sa halip."
     },
     "restore": {
       "optionTitle": "I-restore gamit ang passkey mo",
@@ -5450,7 +5473,9 @@
     "homeScreen": {
       "beforeWallet": "Idagdag ang Provian sa Home Screen bago mo gawin ang wallet mo, para manatili ito sa device na ito: i-tap ang Share (nasa loob ng ••• sa mas bagong iPhone), pagkatapos ang Add to Home Screen.",
       "withWallet": "Idagdag ang Provian sa Home Screen para manatili ang wallet mo sa device na ito: i-tap ang Share (nasa loob ng ••• sa mas bagong iPhone), pagkatapos ang Add to Home Screen, at doon ibalik ang wallet mo nang isang beses gamit ang backup mo.",
-      "hide": "Itago"
+      "hide": "Itago",
+      "macBeforeWallet": "Idagdag ang Provian sa Dock bago mo gawin ang wallet mo, para itago ito ng Safari sa Mac na ito: piliin ang File, pagkatapos ang Add to Dock.",
+      "macWithWallet": "Idagdag ang Provian sa Dock para itago ng Safari ang wallet mo sa Mac na ito: piliin ang File, pagkatapos ang Add to Dock, at i-restore doon nang isang beses ang wallet mo gamit ang backup mo."
     },
     "appStore": {
       "title": "Nasa App Store na ang Provian",

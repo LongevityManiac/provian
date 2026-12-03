@@ -17,7 +17,7 @@ import {
   type PendingConnectDocument,
 } from './github-connect';
 import { makeWitnessFakeDeps, type WitnessStagedAct } from './__test-helpers__/witness-fake-deps';
-import { createServiceInstall, stampServiceInstallForgeAccount } from './service-installs';
+import { createServiceInstall, markServiceInstallRevoked, stampServiceInstallForgeAccount } from './service-installs';
 
 // PE METER (2026-10-03): the shared forge-witness fake (see its header). `enqueued` lists the acts
 // the relay STAGED in their chain-tip transaction (`meter_relay_acts_v1` intakes: identity + the
@@ -331,5 +331,34 @@ describe('install hijack through setup-callback + poll (2026-10-17)', () => {
     expect(await markPendingCompleted(deps, VALID_STATE, '../x')).toBe(false);
     expect(await markPendingCompleted(deps, VALID_STATE, '12a')).toBe(false);
     expect(await markPendingCompleted(deps, VALID_STATE, '42')).toBe(true);
+  });
+});
+
+describe('relink after reconfiguring an existing installation (setup_action=update)', () => {
+  it('relinks a revoked installation for the SAME wallet that linked it', async () => {
+    const { deps, store } = makeFakeDeps();
+    await createServiceInstall(deps.db, { user_id: 'wallet_owner', provider: 'github', installation_id: '555' });
+    await markServiceInstallRevoked(deps.db, 'github', '555');
+    await startPendingConnect(deps, VALID_STATE, 'wallet_owner');
+    expect(await markPendingCompleted(deps, VALID_STATE, '555', 'update')).toBe(true);
+    expect((await pollAndFinalize(deps, VALID_STATE, 'wallet_owner')).status).toBe('completed');
+    const row = store.get('service_installs')!.get('github_555') as Record<string, unknown>;
+    expect(row.user_id).toBe('wallet_owner');
+    expect(row.revoked_at).toBeNull();
+  });
+
+  it('RED: an update never links an installation the caller did not already hold — another wallet\'s, or one never linked', async () => {
+    const { deps, store, enqueued } = makeFakeDeps();
+    await createServiceInstall(deps.db, { user_id: 'wallet_victim', provider: 'github', installation_id: '556' });
+    await markServiceInstallRevoked(deps.db, 'github', '556');
+    await startPendingConnect(deps, VALID_STATE, 'wallet_attacker');
+    await markPendingCompleted(deps, VALID_STATE, '556', 'update');
+    expect((await pollAndFinalize(deps, VALID_STATE, 'wallet_attacker')).status).toBe('expired');
+    expect((store.get('service_installs')!.get('github_556') as Record<string, unknown>).user_id).toBe('wallet_victim');
+    await startPendingConnect(deps, OTHER_VALID_STATE, 'wallet_attacker');
+    await markPendingCompleted(deps, OTHER_VALID_STATE, '557', 'update');
+    expect((await pollAndFinalize(deps, OTHER_VALID_STATE, 'wallet_attacker')).status).toBe('expired');
+    expect(store.get('service_installs')!.has('github_557')).toBe(false);
+    expect(enqueued).toHaveLength(0);
   });
 });

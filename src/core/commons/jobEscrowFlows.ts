@@ -3,8 +3,10 @@
  * tell the relay", with the relay's known lag handled in one place:
  *
  * fund → POST /fund retried while the relay waits for confirmations
- * release → releaseEscrow on-chain, then POST /complete (payment_released, or
- * payment_release_pending until the relay observes the release)
+ * release → POST /complete naming the delivery the payer reviewed (the relay refuses any other
+ * delivery, and its confirmation then pins that one), releaseEscrow on-chain, then
+ * POST /complete again (payment_released, or payment_release_pending until the
+ * relay observes the release)
  * dispute → disputeEscrow on-chain, receipt, then POST /dispute (retried while the relay's
  * chain read still says Funded — 409 onchain_dispute_required)
  * claim → claimDisputeTimeout on-chain (permissionless), then POST /dispute/settle
@@ -27,7 +29,7 @@ import {
 export interface JobEscrowDeps {
   getEscrow: (jobId: string) => Promise<EscrowActionTarget>;
   runAction: (action: EscrowAction, target: EscrowActionTarget, biometricReason: string) => Promise<EscrowActionResult>;
-  complete: (jobId: string) => Promise<HumanJob>;
+  complete: (jobId: string, reviewedDeliveryPeId: string) => Promise<HumanJob>;
   fund: (jobId: string, txHash: string) => Promise<unknown>;
   fileDispute: (jobId: string, body: { reason: string; evidence?: string }) => Promise<JobDisputeView>;
   settleDispute: (jobId: string) => Promise<JobDisputeView>;
@@ -37,7 +39,7 @@ export interface JobEscrowDeps {
 const realDeps = (biometricAction?: BiometricAction): JobEscrowDeps => ({
   getEscrow: (jobId) => CommonsService.getHumanJobEscrowFunding(jobId, biometricAction),
   runAction: (kind, target, reason) => runEscrowActionOnChain(kind, target, reason, biometricAction),
-  complete: (jobId) => CommonsService.completeHumanJob(jobId, biometricAction),
+  complete: (jobId, reviewedDeliveryPeId) => CommonsService.completeHumanJob(jobId, reviewedDeliveryPeId, biometricAction),
   fund: (jobId, txHash) => CommonsService.fundHumanJobEscrow(jobId, txHash, biometricAction),
   fileDispute: (jobId, body) => CommonsService.fileJobDispute(jobId, body, biometricAction),
   settleDispute: (jobId) => CommonsService.settleJobDispute(jobId, biometricAction),
@@ -89,11 +91,22 @@ export interface ReleaseOutcome {
   pending: boolean;
 }
 
-/** Release the payment: releaseEscrow from the payer's own key, then tell the relay. */
-export async function releaseJobPayment(jobId: string, biometricReason: string, overrides?: Partial<JobEscrowDeps>, biometricAction?: BiometricAction): Promise<ReleaseOutcome> {
+/**
+ * Release the payment for the delivery the payer reviewed (`reviewedDeliveryPeId`, the delivery's
+ * `completion_pe_id` as the screen showed it). The relay confirms that delivery first — and refuses
+ * if the job's delivery has changed, before anything is signed — so a payment is never released for
+ * a delivery the payer did not review. Then releaseEscrow from the payer's own key, then the relay
+ * records the release.
+ */
+export async function releaseJobPayment(jobId: string, reviewedDeliveryPeId: string, biometricReason: string, overrides?: Partial<JobEscrowDeps>, biometricAction?: BiometricAction): Promise<ReleaseOutcome> {
+  if (typeof reviewedDeliveryPeId !== 'string' || reviewedDeliveryPeId.length === 0) {
+    throw new Error('There is no delivery to release payment for.');
+  }
   return approvedEscrowAction('release', jobId, biometricReason, overrides, biometricAction, async (d, target) => {
+  // Confirm the reviewed delivery before any on-chain act: a changed delivery throws here.
+  await d.complete(jobId, reviewedDeliveryPeId);
   const result = await d.runAction('release', target, biometricReason);
-  const job = await d.complete(jobId);
+  const job = await d.complete(jobId, reviewedDeliveryPeId);
   return {
     job,
     txHash: result.txHash,

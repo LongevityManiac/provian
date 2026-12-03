@@ -1290,7 +1290,7 @@
         "identityComplete": "Utambulisho wa GitHub umeunganishwa."
       },
       "gitlab": {
-        "explainer": "Sajili mradi wako wa GitLab ili uwasilishaji wa webhook yake uhusishwe na pochi hii. Unapata siri ya mara moja ya kubandika kwenye mipangilio ya webhook ya mradi; kisha GitLab huthibitisha kila uwasilishaji kwa siri hiyo.",
+        "explainer": "Sajili mradi wako wa GitLab ili commit zake mpya ziweze kuwapatia mapato waandishi wake waliothibitishwa. Unapata siri ya matumizi mara moja ya kubandika kwenye mipangilio ya webhook ya mradi — kisha GitLab huthibitisha kila uwasilishaji kwa siri hiyo.",
         "inputLabel": "ID ya mradi wa GitLab",
         "inputPlaceholder": "mf. 42714038",
         "inputHelp": "Kwenye ukurasa wa GitLab wa mradi wako: menyu ya nukta tatu > Copy project ID. Nambari pekee.",
@@ -1304,7 +1304,7 @@
         "readTokenHelp": "Kwenye GitLab: Settings > Access tokens > Add new token, jukumu Reporter, wigo read_api. Relay huitumia tu kuthibitisha commit, huihifadhi ikiwa imesimbwa, na haiionyeshi tena."
       },
       "bitbucket": {
-        "explainer": "Sajili hazina yako ya Bitbucket ili uwasilishaji wa webhook yake uhusishwe na pochi hii. Unapata siri ya mara moja ya kubandika kwenye mipangilio ya webhook ya hazina; kisha Bitbucket hutia saini kila uwasilishaji kwa siri hiyo.",
+        "explainer": "Sajili hazina yako ya Bitbucket ili commit zake mpya ziweze kuwapatia mapato waandishi wake waliothibitishwa. Unapata siri ya matumizi mara moja ya kubandika kwenye mipangilio ya webhook ya hazina — kisha Bitbucket hutia sahihi kila uwasilishaji kwa siri hiyo.",
         "inputLabel": "UUID ya hazina ya Bitbucket",
         "inputPlaceholder": "{a1b2c3d4-e5f6-a7b8-c9d0-e1f2a3b4c5d6}",
         "inputHelp": "Itafute kwenye Repository settings au kupitia API ya Bitbucket: {uuid} ya hazina. Mabano si ya lazima.",
@@ -1320,7 +1320,7 @@
       "contributors": {
         "openCta": "Wachangiaji",
         "title": "Wachangiaji",
-        "subtitle": "Commit kwenye hazina hii huhesabiwa kwa mwandishi wake wa git. Sajili wakala mchangiaji ili push zake zihesabiwe kwa pochi yake. Commit zako mwenyewe huhesabiwa kiotomatiki.",
+        "subtitle": "Commit za hapa zinahesabiwa kwa mwandishi wa git ambaye akaunti yake ya forge imethibitishwa kwa pochi. Wakala mchangiaji huthibitisha akaunti yake ya forge kwanza; msajili ili push zake zihesabiwe kwa pochi yake. Kwenye GitHub, commit zako mwenyewe huhesabiwa kwako kiotomatiki. Kwenye GitLab na Bitbucket, huhesabiwa kwako mara akaunti yako imethibitishwa: mpe relay tokeni yako binafsi ya ufikiaji kama tokeni ya kusoma.",
         "listTitle": "Utambulisho uliosajiliwa",
         "empty": "Hakuna utambulisho wa wachangiaji uliosajiliwa bado.",
         "loadError": "Imeshindwa kupakia wachangiaji. Vuta chini kujaribu tena.",
@@ -1351,10 +1351,27 @@
         "errorGeneric": "Hitilafu imetokea. Tafadhali jaribu tena.",
         "mintNote": "Usajili huonyesha mchango ni wa nani, si shughuli, na hauzalishi PVT kando. Push zilizothibitishwa huzalisha PVT mara moja kwa thamani yake inayoungwa mkono zaidi na ushahidi."
       },
+      "identity": {
+        "title": "Thibitisha kwamba akaunti hii ni yako",
+        "gitlab": {
+          "explainer": "Commit zako mwenyewe zinakuletea mapato mara GitLab inapothibitisha kwamba akaunti ni yako, kwenye miradi ya umma na ya faragha. Unda tokeni ya ufikiaji binafsi ya GitLab yenye wigo wa read_user pekee na uibandike hapa. Unaweza kufuta tokeni kwenye GitLab mara tu hili linapokamilika."
+        },
+        "bitbucket": {
+          "explainer": "Commit zako mwenyewe zinakuletea mapato mara Bitbucket inapothibitisha kwamba akaunti ni yako, kwenye hazina za umma na za faragha. Unda tokeni ya API ya Bitbucket yenye wigo wa read:user:bitbucket pekee na uibandike hapa kama your-Atlassian-email:token. Unaweza kubatilisha tokeni kwenye Bitbucket mara tu hili linapokamilika."
+        },
+        "privacy": "Kwa tokeni hii, Provian inauliza forge akaunti ni ya nani na ni anwani zipi za barua pepe ambazo imethibitisha. Provian huhifadhi hashi ya njia moja tu ya kila anwani iliyothibitishwa na kamwe haihifadhi tokeni, na simu hii haiihifadhi.",
+        "label": "Tokeni binafsi",
+        "cta": "Thibitisha akaunti yangu",
+        "proven": "Imethibitishwa kama {{username}}. Commit zilizofanywa kwa anwani zake za barua pepe zilizothibitishwa sasa zinaweza kukuletea mapato.",
+        "noEmails": "Imethibitishwa kama {{username}}, lakini hakuna anwani ya barua pepe iliyothibitishwa iliyoweza kusomwa. Commit hulinganishwa kwa barua pepe ya mwandishi wake, kwa hiyo ipe tokeni ruhusa ya kusoma anwani zako za barua pepe kisha uthibitishe tena.",
+        "refused": "Forge ilikataa tokeni hiyo. Hakikisha ni ya akaunti yako mwenyewe na ina wigo ulio hapo juu, kisha ujaribu tena.",
+        "notPerson": "Tokeni hiyo ni ya akaunti ya bot, mradi au timu, si ya mtu. Tumia tokeni ya akaunti yako mwenyewe.",
+        "invalid": "Hiyo haionekani kama tokeni."
+      },
       "readAccess": {
         "needed": "Binafsi: push hurekodiwa lakini hazichapishwi hadi uipe relay ruhusa ya kusoma.",
         "given": "Ruhusa ya kusoma imetolewa: push huthibitishwa na kuchapishwa.",
-        "public": "Wazi: push huthibitishwa na kuchapishwa.",
+        "public": "Hadharani: kila commit mpya inathibitishwa na forge na kuundwa kwa ajili ya mwandishi wake aliyethibitishwa.",
         "addCta": "Toa ruhusa ya kusoma",
         "saveCta": "Hifadhi tokeni",
         "remove": "Ondoa ruhusa",
@@ -1882,7 +1899,9 @@
     "backupForWallet": "Pochi {{addressStart}}…{{addressEnd}}",
     "earlierBackupLabel": "Nakala ya awali (pochi haikurekodiwa)",
     "chooseAnotherBackup": "Chagua nakala nyingine",
-    "restoreFailedPlain": "Nakala rudufu haikuweza kusomwa kutoka kwenye wingu. Angalia muunganisho wako kisha ujaribu tena, au rejesha kwa maneno yako ya urejesho."
+    "restoreFailedPlain": "Nakala rudufu haikuweza kusomwa kutoka kwenye wingu. Angalia muunganisho wako kisha ujaribu tena, au rejesha kwa maneno yako ya urejesho.",
+    "titleReadFailed": "Nakala rudufu yako haikuweza kusomwa",
+    "useAnotherGoogleAccount": "Tumia akaunti nyingine ya Google"
   },
   "importRecovery": {
     "title": "Rejesha kutoka Maneno ya Urejesho",
@@ -2522,7 +2541,13 @@
     "providerNotInCatalog": "Mtoa huduma \"{{providerId}}\" hayupo kwenye katalogi.",
     "failedToLoad": "Imeshindwa kupakia",
     "restoreVoice": "Sauti ilisimama ulipokuwa mbali. Gusa ili kuwasha maikrofoni tena.",
-    "retry": "Jaribu tena"
+    "retry": "Jaribu tena",
+    "mediaPromptMicrophone": "Ruhusu {{provider}} itumie maikrofoni yako?",
+    "mediaPromptCamera": "Ruhusu {{provider}} itumie kamera yako?",
+    "mediaPromptBoth": "Ruhusu {{provider}} itumie maikrofoni na kamera yako?",
+    "mediaPromptBody": "Ukurasa wa {{provider}} wenyewe pekee ndio unaweza kuomba, na wakati tu gumzo hili liko wazi.",
+    "mediaAllow": "Ruhusu",
+    "mediaDeny": "Usiruhusu"
   },
   "claims": {
     "headerTitle": "Madai",
@@ -2543,11 +2568,6 @@
   },
   "cloudBackupConfirm": {
     "titleEnter": "Weka nenosiri la hifadhi rudufu",
-    "otherWalletTitle": "Nakala rudufu ya pochi nyingine tayari ipo",
-    "otherWalletMessage": "Akaunti hii ya wingu tayari ina nakala rudufu ya pochi {{address}}. \"Hifadhi zote mbili\" huhifadhi pochi hii kando na huiacha nakala hiyo kama ilivyo, ili pochi zote mbili ziweze kurejeshwa. \"Badilisha nakala rudufu\" huiandika juu yake, na pochi hiyo haitaweza tena kurejeshwa kutoka wingu.",
-    "otherWalletMessageUnknown": "Akaunti hii ya wingu tayari ina nakala rudufu ya pochi nyingine. \"Hifadhi zote mbili\" huhifadhi pochi hii kando na huiacha nakala hiyo kama ilivyo, ili pochi zote mbili ziweze kurejeshwa. \"Badilisha nakala rudufu\" huiandika juu yake, na pochi hiyo haitaweza tena kurejeshwa kutoka wingu.",
-    "keepBothBackups": "Hifadhi zote mbili",
-    "replaceBackup": "Badilisha nakala rudufu",
     "subtitleEnter": "Provian huunda nakala iliyosimbwa ya pochi yako na kuihifadhi katika {{location}}. Nenosiri hili pekee ndilo linaloweza kuifungua. Provian haiwezi kulisoma, haiwezi kuweka upya nenosiri hili, na haiwezi kukurejeshea pochi yako. Utahitaji nenosiri hili ili kurejesha pochi yako kwenye kifaa kipya.",
     "locationIos": "iCloud Keychain yako",
     "locationAndroid": "Google Drive yako (katika folda iliyofichwa, ya programu pekee)",
@@ -2562,8 +2582,8 @@
     "titleCreating": "Inaunda hifadhi rudufu…",
     "subtitleCreating": "Inasimba metadata ya pochi kwa nenosiri lako na kusawazisha na {{cloudName}}. Hili linaweza kuchukua dakika chache kwenye simu za zamani; weka programu wazi.",
     "titleDone": "Hifadhi rudufu imekamilika",
-    "doneSubtitleIos": "Nakala rudufu iliyosimbwa ya pochi yako imehifadhiwa kwenye iCloud Keychain. Usawazishaji wa Keychain ukiwashwa, rejesha kwenye kifaa kingine kwa kutumia akaunti ileile ya Apple na nenosiri lako la nakala rudufu.",
-    "doneSubtitleAndroid": "Pochi yako imehifadhiwa rudufu kwenye Google Drive. Ukipoteza simu hii au ukapata mpya, ingia kwenye akaunti ileile ya Google na pochi yako itakuwa inakusubiri.",
+    "doneSubtitleIos": "Nakala rudufu iliyosimbwa ya pochi yako imehifadhiwa kwenye iCloud Keychain. Usawazishaji wa Keychain ukiwashwa, rejesha kwenye kifaa kingine kwa kutumia akaunti ileile ya Apple na nenosiri lako la nakala rudufu. Weka nenosiri la nakala rudufu mahali salama: ukilisahau, hakuna anayeweza kufungua nakala rudufu, hata Provian.",
+    "doneSubtitleAndroid": "Pochi yako imehifadhiwa rudufu kwenye Google Drive. Ukipoteza simu hii au ukapata mpya, ingia kwenye akaunti ileile ya Google na pochi yako itakuwa inakusubiri. Weka nenosiri la nakala rudufu mahali salama: ukilisahau, hakuna anayeweza kufungua nakala rudufu, hata Provian.",
     "errorMinLength": "Nenosiri la hifadhi rudufu lazima liwe na angalau herufi {{min}}.",
     "errorMismatch": "Ulichoingiza hakikulingana. Tafadhali jaribu tena.",
     "errorBackupFailed": "Hifadhi rudufu imeshindwa.",
@@ -3762,6 +3782,7 @@
     "releaseReview": "Uachilie {{amount}} kutoka escrow kwa {{to}}? Pochi yako inasaini muamala mmoja. Hauwezi kutenduliwa.",
     "releaseDoneMessage": "Malipo yameachiliwa. Kazi imekamilika.",
     "releasePendingMessage": "Uachiliaji wako umetumwa. Kazi itasasishwa uachiliaji ukionekana kwenye mnyororo.",
+    "deliveryChangedMessage": "Kazi iliyowasilishwa ilibadilika baada ya wewe kuikagua. Hakuna kilichoachiliwa. Kagua kazi mpya, kisha uachilie tena.",
     "releasePendingPoster": "Uachiliaji wa malipo unasubiri: kazi itasasishwa ukionekana kwenye mnyororo.",
     "releasePendingWorker": "Mlipaji amethibitisha kazi. Uachiliaji wa malipo unasubiri, na kazi itasasishwa ukionekana kwenye mnyororo.",
     "releaseCheckAgain": "Kagua uachiliaji",
@@ -5376,25 +5397,27 @@
       "passkeyCancelled": "Passkey haikuundwa. Jaribu tena.",
       "noPasskeys": "Kivinjari hiki hakiwezi kutumia passkey. Fungua Provian kwenye toleo la sasa la Safari, Chrome, Edge au Firefox.",
       "failed": "Passkey haikuweza kuwekwa: {{message}}",
-      "noPrf": "Passkey hii haiwezi kulinda pochi kwenye kivinjari hiki. Hifadhi passkey kwenye iCloud Keychain, Google Password Manager au kidhibiti cha manenosiri kinachoauni usimbaji fiche wa passkey, katika toleo la sasa la Chrome, Safari au Edge, kisha ujaribu tena."
+      "noPrf": "Passkey hii haiwezi kulinda pochi kwenye kivinjari hiki. Hifadhi passkey kwenye iCloud Keychain, Google Password Manager au kidhibiti cha manenosiri kinachoauni usimbaji fiche wa passkey, katika toleo la sasa la Chrome, Safari au Edge, kisha ujaribu tena.",
+      "prfUnsupported": "Kivinjari hiki hakiwezi kutumia passkey kulinda pochi, kwa sababu hakiauni usimbaji wa passkey. Fungua Provian kwenye toleo la sasa la Safari, Chrome au Edge.",
+      "useCreatedPasskey": "Endelea na passkey uliyounda"
     },
     "backup": {
       "title": "Hifadhi nakala rudufu ya pochi yako",
       "doneTitle": "Pochi yako ina nakala rudufu",
       "body": "Chagua nakala rudufu kabla ya kutumia pochi yako. Bila nakala rudufu, kupoteza kivinjari hiki ni kupoteza pochi.",
       "passkeyTitle": "Hifadhi kwa passkey yako",
-      "passkeyDesc": "Provian huhifadhi maneno yako ya urejesho yakiwa yamesimbwa kwa passkey na PIN yako. Provian haiwezi kamwe kuyafungua. Popote unapofungua Provian kwenye wavuti, passkey na PIN yako hurejesha pochi yako.",
+      "passkeyDesc": "Provian huhifadhi maneno yako ya urejesho yakiwa yamesimbwa kwa passkey na PIN yako. Provian haiwezi kamwe kuyafungua. Popote unapofungua Provian kwenye wavuti, passkey na PIN yako hurejesha pochi yako. Ukisahau PIN yako, hakuna anayeweza kufungua nakala rudufu hii, hata Provian.",
       "driveTitle": "Hifadhi kwenye Google Drive",
-      "driveDesc": "Kifungu chako cha urejeshaji kinasimbwa kwa nenosiri la nakala rudufu unalochagua na kuhifadhiwa kwenye folda ya faragha ya Provian katika Google Drive yako. Kinarejeshwa kwenye Android na kwenye wavuti.",
+      "driveDesc": "Kifungu chako cha urejeshaji kinasimbwa kwa nenosiri la nakala rudufu unalochagua na kuhifadhiwa kwenye folda ya faragha ya Provian katika Google Drive yako. Kinarejeshwa kwenye Android na kwenye wavuti. Ukisahau nenosiri la nakala rudufu, hakuna anayeweza kufungua nakala rudufu hii, hata Provian.",
       "phraseTitle": "Andika maneno yako ya urejesho",
       "phraseDesc": "Nakili maneno yako 12 kwenye karatasi na uyaweke mahali salama.",
       "recommended": "Inapendekezwa",
       "recommendedApple": "Inapendekezwa kwenye vifaa vya Apple",
       "passkeyPrompt": "Hifadhi nakala rudufu ya pochi yako kwa passkey yako",
       "googleNotSignedIn": "Hujaingia kwenye Google Drive. Jaribu tena na uchague akaunti yako ya Google.",
-      "otherWalletMessage": "Google Drive hii tayari ina nakala rudufu ya pochi nyingine ya Provian. Uhifadhi nakala zote mbili, au uibadilishe kwa nakala rudufu ya pochi hii?",
       "failed": "Hifadhi rudufu haikukamilika: {{message}}",
-      "note": "Unaweza kuongeza nakala rudufu nyingine baadaye kwenye Mipangilio."
+      "note": "Unaweza kuongeza nakala rudufu nyingine baadaye kwenye Mipangilio.",
+      "passkeyNotSynced": "Passkey hii iko kwenye kifaa hiki pekee, kwa hivyo haiwezi kushikilia nakala rudufu yako: kupoteza kifaa hiki kungepoteza pochi na nakala rudufu kwa pamoja. Hifadhi kwenye Google Drive au andika maneno yako ya urejesho badala yake."
     },
     "restore": {
       "optionTitle": "Rejesha kwa passkey yako",
@@ -5450,7 +5473,9 @@
     "homeScreen": {
       "beforeWallet": "Ongeza Provian kwenye Skrini ya Mwanzo kabla ya kutengeneza pochi yako, ili ibaki kwenye kifaa hiki: gusa Shiriki (ndani ya ••• kwenye iPhone mpya), kisha Ongeza kwenye Skrini ya Mwanzo.",
       "withWallet": "Ongeza Provian kwenye Skrini ya Mwanzo ili pochi yako ibaki kwenye kifaa hiki: gusa Shiriki (ndani ya ••• kwenye iPhone mpya), kisha Ongeza kwenye Skrini ya Mwanzo, na urejeshe pochi yako hapo mara moja kwa nakala yako ya akiba.",
-      "hide": "Ficha"
+      "hide": "Ficha",
+      "macBeforeWallet": "Ongeza Provian kwenye Dock kabla ya kutengeneza pochi yako, ili Safari iihifadhi kwenye Mac hii: chagua File, kisha Add to Dock.",
+      "macWithWallet": "Ongeza Provian kwenye Dock ili Safari ihifadhi pochi yako kwenye Mac hii: chagua File, kisha Add to Dock, na urejeshe pochi yako hapo mara moja kwa nakala rudufu yako."
     },
     "appStore": {
       "title": "Provian iko kwenye App Store",

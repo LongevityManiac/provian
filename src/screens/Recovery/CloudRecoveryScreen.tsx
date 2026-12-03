@@ -40,7 +40,14 @@ import { COLORS, SPACING, BORDER_RADIUS, GRADIENTS } from '../../constants/theme
 import * as LocalAuthentication from 'expo-local-authentication';
 import { listCloudBackups, retrieveCloudBackup, CloudBackupPayload, type CloudBackupEntry } from '../../core/recovery/cloud/CloudBackupV2';
 import { PRIMARY_BACKUP_KEY } from '../../core/recovery/cloud/cloudBackupSlots';
-import { isSyncAvailable, signInForRecovery } from '../../core/recovery/cloud/ProvianCloudKeychainSync';
+import { checkCloudRestore } from '../../core/recovery/cloud/cloudRestoreCheck';
+import {
+    canChooseCloudAccount,
+    chooseCloudAccount,
+    isSyncAvailable,
+    prepareCloudSignIn,
+    signInForRecovery,
+} from '../../core/recovery/cloud/ProvianCloudKeychainSync';
 import SeedManager from '../../core/wallet/SeedManager';
 import { restoreActivityHistory } from '../../core/recovery/restoreActivityHistory';
 import { registerRecoveredHumanWallet } from '../../core/recovery/registerRecoveredWallet';
@@ -133,10 +140,15 @@ function formatLockoutRemaining(remainingMs: number): string {
     return minutes + 'm';
 }
 
+// Google Drive holds the backup in the Android app and the web app; both need a Google sign-in.
+const USES_DRIVE = Platform.OS === 'android' || Platform.OS === 'web';
+
 type RecoveryState =
     | 'checking'
-    | 'sign_in_required'   // Android: no Google account signed in for Drive
-    | 'signing_in'         // Android: Google sign-in intent is up
+    | 'sign_in_required'   // Android / web: no Google account signed in for Drive
+    | 'signing_in'         // Android / web: Google sign-in is up
+    // The cloud could not be read: unknown, never "no backup". Retry, another account, or the phrase.
+    | 'read_failed'
     // the cloud account holds more than one wallet's backup — pick which to restore.
     | 'choose_backup'
     | 'enter_pin'
@@ -200,6 +212,8 @@ const CloudRecoveryScreen = ({ navigation }: any) => {
     const [restoringHistory, setRestoringHistory] = useState(false);
 
     useEffect(() => {
+        // Web: load Google's sign-in now, so the Sign in button opens it inside the click.
+        prepareCloudSignIn();
         checkForBackup();
     }, []);
 
@@ -225,30 +239,51 @@ const CloudRecoveryScreen = ({ navigation }: any) => {
     // from length alone. The user taps Decrypt explicitly.
 
     const checkForBackup = async () => {
-        try {
-            // F-04: On Android, Drive recovery requires the user to be signed
-            // into a Google account. If not signed in, show the sign-in CTA
-            // before declaring "no backup found". Without this, fresh-device
-            // recovery silently fails.
-            if (Platform.OS === 'android') {
-                const signedIn = await isSyncAvailable();
-                if (!signedIn) {
-                    setState('sign_in_required');
-                    return;
-                }
-            }
-            // One account can hold more than one wallet's backup : list them all and
-            // ask which to restore when there is a choice.
-            const { entries } = await listCloudBackups();
-            setBackups(entries);
-            if (entries.length === 0) {
-                setState('not_found');
-            } else {
-                setSelectedBackupKey(entries[0].key);
-                setState(entries.length > 1 ? 'choose_backup' : 'enter_pin');
-            }
-        } catch (err) {
+        // Drive recovery (Android, web) requires the user to be signed into a Google account: the
+        // sign-in button shows before anything is read (on the web it opens from that button's
+        // click, as browsers require). A read that fails is never "no backup found" (unknown =
+        // block): the person retries, signs in with another Google account, or uses the phrase.
+        // One account can hold more than one wallet's backup: list them all and ask which to
+        // restore when there is a choice.
+        const check = await checkCloudRestore({ usesDrive: USES_DRIVE, isSignedIn: isSyncAvailable, listBackups: listCloudBackups });
+        if (check.kind === 'sign_in_required') {
+            setState('sign_in_required');
+        } else if (check.kind === 'read_failed') {
+            console.warn('[CloudRecovery] backup read failed:', check.reason);
+            setError(null);
+            setState('read_failed');
+        } else if (check.kind === 'not_found') {
+            setBackups([]);
             setState('not_found');
+        } else {
+            setBackups(check.entries);
+            setSelectedBackupKey(check.entries[0].key);
+            setState(check.entries.length > 1 ? 'choose_backup' : 'enter_pin');
+        }
+    };
+
+    const handleRetryCheck = () => {
+        setError(null);
+        setState('checking');
+        void checkForBackup();
+    };
+
+    // Another Google account, or Drive access granted again (Android, web). From a click.
+    const handleChooseAccount = async () => {
+        setError(null);
+        setState('signing_in');
+        try {
+            const ok = await chooseCloudAccount();
+            if (!ok) {
+                setError(t('cloudRecovery.googleSignInUnavailable'));
+                setState('sign_in_required');
+                return;
+            }
+            setState('checking');
+            await checkForBackup();
+        } catch {
+            setError(t('cloudRecovery.signInFailed'));
+            setState('sign_in_required');
         }
     };
 
@@ -480,6 +515,13 @@ const CloudRecoveryScreen = ({ navigation }: any) => {
             return;
         }
 
+        // Signed out of Drive (the web app's Google sign-in lasts about an hour), a read answers
+        // nothing: sign in again rather than count it as a wrong password.
+        if (USES_DRIVE && !(await isSyncAvailable().catch(() => false))) {
+            setState('sign_in_required');
+            return;
+        }
+
         setState('decrypting');
         try {
             const result = await retrieveCloudBackup(pin, selectedBackupKey);
@@ -589,6 +631,7 @@ const CloudRecoveryScreen = ({ navigation }: any) => {
         state === 'restore_retry' ? t('recovery.historyRestoreTitle') :
         state === 'success' ? (alreadyOnDevice ? t('cloudRecovery.titleAlreadySet') : t('cloudRecovery.titleWalletFound')) :
         state === 'not_found' ? t('cloudRecovery.titleNotFound') :
+        state === 'read_failed' ? t('cloudRecovery.titleReadFailed') :
         t('cloudRecovery.titleFailed');
 
     const stateSubtitle =
@@ -610,9 +653,10 @@ const CloudRecoveryScreen = ({ navigation }: any) => {
                 addressStart: payload?.wallet_address?.slice(0, 8),
                 addressEnd: payload?.wallet_address?.slice(-6),
             })) :
-        state === 'not_found' ? (Platform.OS === 'android'
+        state === 'not_found' ? (USES_DRIVE
             ? t('cloudRecovery.subtitleNotFoundAndroid')
             : t('cloudRecovery.subtitleNotFoundIos')) :
+        state === 'read_failed' ? t('cloudRecovery.restoreFailedPlain') :
         error || t('cloudRecovery.subtitleFailed');
 
     return (
@@ -634,7 +678,7 @@ const CloudRecoveryScreen = ({ navigation }: any) => {
                 <View style={styles.iconContainer}>
                     {state === 'success' ? (
                         <Ionicons name="checkmark-circle" size={56} color="#4CC38A" />
-                    ) : state === 'not_found' ? (
+                    ) : state === 'not_found' || state === 'read_failed' ? (
                         <Ionicons name="cloud-offline" size={56} color="#8B929E" />
                     ) : state === 'overwrite_confirm' || state === 'overwrite_applying' ? (
                         // B-1: red triangle warning for the overwrite gate.
@@ -851,7 +895,7 @@ const CloudRecoveryScreen = ({ navigation }: any) => {
                     <ActivityIndicator size="large" color="#4A8EE8" style={{ marginTop: SPACING.l }} />
                 )}
 
-                {/* Android Drive sign-in CTA (F-04) */}
+                {/* Drive sign-in (Android, web) */}
                 {state === 'sign_in_required' && (
                     <View style={styles.optionsContainer}>
                         {error && (
@@ -906,21 +950,20 @@ const CloudRecoveryScreen = ({ navigation }: any) => {
                     </View>
                 )}
 
-                {/* Not found - show options */}
-                {state === 'not_found' && (
+                {/* Not found, or the cloud could not be read - show options */}
+                {(state === 'not_found' || state === 'read_failed') && (
                     <View style={styles.optionsContainer}>
                         {/*
-                         * Android: the user may land here simply because the
-                         * wrong Google account is signed in. Offer a primary
-                         * "Try again" button so they can sign-in switch and
-                         * re-check without leaving the flow. iOS has no
-                         * equivalent re-check - iCloud Keychain either has
-                         * the item or doesn't.
+                         * Drive (Android, web): the user may land here simply because the
+                         * wrong Google account is signed in, or Drive did not answer. Offer
+                         * "Try again" and "Use another Google account" without leaving the
+                         * flow. A failed read always offers Try again. iCloud Keychain has
+                         * no account to switch.
                          */}
-                        {Platform.OS === 'android' && (
+                        {(USES_DRIVE || state === 'read_failed') && (
                             <ActionTouchable
                                 style={styles.primaryButton}
-                                onPress={() => { setState('checking'); checkForBackup(); }}
+                                onPress={handleRetryCheck}
                                 activeOpacity={0.8}
                             >
                                 <LinearGradient
@@ -932,6 +975,12 @@ const CloudRecoveryScreen = ({ navigation }: any) => {
                                     <Ionicons name="refresh" size={20} color={COLORS.onPrimary} style={{ marginRight: 8 }} />
                                     <Text style={styles.buttonText}>{t('connectAgent.retry')}</Text>
                                 </LinearGradient>
+                            </ActionTouchable>
+                        )}
+
+                        {USES_DRIVE && canChooseCloudAccount() && (
+                            <ActionTouchable style={styles.secondaryButton} onPress={() => { void handleChooseAccount(); }} activeOpacity={0.7}>
+                                <Text style={styles.secondaryButtonText}>{t('cloudRecovery.useAnotherGoogleAccount')}</Text>
                             </ActionTouchable>
                         )}
 
@@ -947,9 +996,12 @@ const CloudRecoveryScreen = ({ navigation }: any) => {
                             </LinearGradient>
                         </ActionTouchable>
 
-                        <ActionTouchable style={styles.secondaryButton} onPress={handleCreateNew} activeOpacity={0.7}>
-                            <Text style={styles.secondaryButtonText}>{t('cloudRecovery.createNewWallet')}</Text>
-                        </ActionTouchable>
+                        {/* A backup that could not be read may well exist: no "create new wallet" beside it. */}
+                        {state === 'not_found' && (
+                            <ActionTouchable style={styles.secondaryButton} onPress={handleCreateNew} activeOpacity={0.7}>
+                                <Text style={styles.secondaryButtonText}>{t('cloudRecovery.createNewWallet')}</Text>
+                            </ActionTouchable>
+                        )}
                     </View>
                 )}
             </KeyboardSafeScrollView>

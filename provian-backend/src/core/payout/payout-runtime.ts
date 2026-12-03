@@ -81,6 +81,8 @@ export function createPayoutDeps(params: {
     sleep: charge.sleep,
     log,
     ethUsd: charge.ethUsd,
+    // Checked before a fee is charged: a payee settlement would withhold is never charged for.
+    payeeHold: (payee) => issuancePayeeHold(db, payee),
     settle: (payee, requestId) => settleOnePayee(db, payee, requestId, log),
     withGasKeyLease: charge.withGasKeyLease,
   };

@@ -44,7 +44,7 @@
 
 import type { AgentBankDeps } from '../agent-bank/types';
 import { generatePE } from '../agent-bank/pe-utils';
-import { createServiceInstall, ServiceInstallOwnedByOtherUserError } from './service-installs';
+import { createServiceInstall, getServiceInstallByInstallationId, ServiceInstallOwnedByOtherUserError } from './service-installs';
 
 // -----------------------------------------------------------------------------
 // Constants
@@ -73,6 +73,12 @@ export interface PendingConnectDocument {
   recorded_install_id?: string;
   /** PE id emitted for the install creation; idempotent partner of recorded_install_id. */
   recorded_pe_id?: string;
+  /**
+   * How GitHub returned the browser: `install` (a new installation) or `update`
+   * (the person reconfigured an installation that already exists). An `update`
+   * relinks only an installation this same wallet already linked before.
+   */
+  setup_action?: 'install' | 'update';
 }
 
 export type PollStatus = 'pending' | 'completed' | 'expired' | 'conflict';
@@ -173,6 +179,7 @@ export async function markPendingCompleted(
   deps: { db: AgentBankDeps['db'] },
   state: string,
   installationId: string,
+  setupAction: 'install' | 'update' = 'install',
 ): Promise<boolean> {
   if (!isValidState(state)) return false;
   if (!installationId || !INSTALLATION_ID_RE.test(installationId)) return false;
@@ -187,6 +194,7 @@ export async function markPendingCompleted(
     tx.update(ref, {
       status: 'completed',
       installation_id: installationId,
+      setup_action: setupAction,
     });
     return true;
   });
@@ -238,6 +246,15 @@ export async function pollAndFinalize(
 
   // Completed but not yet recorded - do it now.
   if (!pending.installation_id) return { status: 'expired' }; // shouldn't happen
+
+  // A relink (`update`) never vouches for an installation by itself: GitHub's
+  // redirect is unauthenticated. It re-activates only an installation this same
+  // wallet already holds a record of, so it can never give the caller an
+  // installation it did not have; anything else reads as expired.
+  if (pending.setup_action === 'update') {
+    const prior = await getServiceInstallByInstallationId(deps.db, 'github', pending.installation_id);
+    if (prior === null || prior.user_id !== authUserId) return { status: 'expired' };
+  }
 
   try {
     await createServiceInstall(deps.db, {

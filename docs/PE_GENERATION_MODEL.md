@@ -139,7 +139,7 @@ The table describes the implemented producer triggers. The "Witness" column iden
 | On-chain transaction | Blockchain (relay re-verification on record; the watcher's chain observation is the financial minting act) | Chain (2) | Actor wallet; a linked agent later uses its sealed configured beneficiary route |
 | Commons protocol action / hiring-board step | Commons backend performs the act | Relay (2) | Actor wallet; a linked agent later uses its sealed configured beneficiary route |
 | Hardware-witnessed work occurrence | `POST /v1/pe/submit-sovereign` with an admitted non-actor `hardware_witness` | Hardware witness (2) | Actor wallet; a linked agent later uses its sealed configured beneficiary route |
-| External-service event (GitHub + GitLab + Bitbucket all LIVE — GitHub App `provian-git-witness` live since, 2026-08-12) | Inbound push-with-signature webhook | Relay-witnessed external (3) | Commit AUTHOR with a mapped wallet (GitHub; unmapped drops); install owner fallback (GitLab/Bitbucket) |
+| External-service event (GitHub + GitLab + Bitbucket all LIVE — GitHub App `provian-git-witness` live since, 2026-08-12) | Inbound push-with-signature webhook | Relay-witnessed external (3) | Commit AUTHOR whose forge identity a wallet proved, on all three forges; each commit a push introduces mints once; an unproven author drops |
 | Linked-wallet on-chain financial activity (every known token on Base: receive / send / swap / x402_payment) | Provian on-chain watcher (Base) | Chain observation (2) | The agent or person that proved the external address |
 | Provider-integrated cloud event (concept; not yet implemented) | Provider-signed event or trusted runtime signature | Relay-witnessed external (3) | User/operator/account mapped by integration |
 

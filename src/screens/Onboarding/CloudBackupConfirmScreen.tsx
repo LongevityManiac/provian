@@ -39,18 +39,16 @@ import {
     Platform,
     ActivityIndicator,
     TextInput,
-    Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { COLORS, SPACING, BORDER_RADIUS, GRADIENTS } from '../../constants/theme';
-import { createCloudBackup, CloudBackupBelongsToOtherWalletError, type OtherWalletBackupChoice } from '../../core/recovery/cloud/CloudBackupV2';
+import { createCloudBackup } from '../../core/recovery/cloud/CloudBackupV2';
 import { clearBackupRequired } from '../../core/recovery/cloud/backupRequirement';
-import { cloudTargetLabel } from '../../core/recovery/cloud/ProvianCloudKeychainSync';
+import { canChooseCloudAccount, chooseCloudAccount, cloudTargetLabel } from '../../core/recovery/cloud/ProvianCloudKeychainSync';
 import { backupFailureKey } from '../../core/recovery/cloud/backupFailureText';
-import { renderOtherWalletBackupMessage } from './otherWalletBackupCopy';
 import KeyboardSafeScrollView from '../../components/KeyboardSafeScrollView';
 import { useTranslation } from 'react-i18next';
 import BackButton from '../../components/BackButton';
@@ -124,18 +122,13 @@ const CloudBackupConfirmScreen = ({ navigation, route }: any) => {
     };
 
     /**
-     * Create the backup. When the cloud account already holds a backup for ANOTHER wallet, the
-     * person chooses: keep it (this wallet is backed up under its own key and both wallets stay
-     * recoverable) or replace it (that wallet loses its cloud recovery). Either way this wallet
-     * ends backed up — there is no third answer that leaves it without one. A re-backup
-     * of this same wallet never asks.
+     * Create the backup. When the cloud account already holds a backup for another wallet, this
+     * wallet's backup goes beside it under its own key: a backup never replaces another wallet's,
+     * so there is nothing to ask. A re-backup of this same wallet updates its own backup.
      */
-    const createBackupWith = async (backupPin: string, choice?: OtherWalletBackupChoice): Promise<void> => {
+    const createBackupWith = async (backupPin: string): Promise<void> => {
         try {
-            await createCloudBackup(backupPin, undefined, {
-                keepExisting: choice === 'keep',
-                replaceExisting: choice === 'replace',
-            });
+            await createCloudBackup(backupPin);
             await AsyncStorage.setItem('@provian_backup_skipped', 'false');
             await AsyncStorage.setItem('@provian_cloud_backup_enabled', 'true');
             await clearBackupRequired().catch(() => undefined);
@@ -154,22 +147,25 @@ const CloudBackupConfirmScreen = ({ navigation, route }: any) => {
                 }
             }, 800);
         } catch (err) {
-            if (err instanceof CloudBackupBelongsToOtherWalletError) {
-                Alert.alert(
-                    t('cloudBackupConfirm.otherWalletTitle'),
-                    errorDisplayCopy(renderOtherWalletBackupMessage(t, err.existingWalletAddress)),
-                    [
-                        { text: t('cloudBackupConfirm.keepBothBackups'), style: 'default', onPress: () => { void createBackupWith(backupPin, 'keep'); } },
-                        { text: t('cloudBackupConfirm.replaceBackup'), style: 'destructive', onPress: () => { void createBackupWith(backupPin, 'replace'); } },
-                    ],
-                    { cancelable: false },
-                );
-                return;
-            }
             // Plain words, never the backup layer's technical message.
             // Wipe PINs and return to enter_pin for retry. We do not retain the
             // PIN across a failure. The user re-enters from scratch.
             resetToEnterPin(t(backupFailureKey(err), { cloudName }));
+        }
+    };
+
+    // Android: back up to another Google account, or grant Drive access again, then try again.
+    const [choosingAccount, setChoosingAccount] = useState(false);
+    const handleChooseAccount = async () => {
+        if (choosingAccount) return;
+        setChoosingAccount(true);
+        try {
+            await chooseCloudAccount();
+            setError(null);
+        } catch {
+            setError(t('cloudBackupConfirm.errorSignIn', { cloudName }));
+        } finally {
+            setChoosingAccount(false);
         }
     };
 
@@ -238,6 +234,17 @@ const CloudBackupConfirmScreen = ({ navigation, route }: any) => {
 
             {/* Offered to everyone, always: iOS cannot tell an app whether iCloud Keychain is on (a
                 synced keychain write succeeds either way), so the phone never decides for the person. */}
+            {USES_DRIVE && error && canChooseCloudAccount() && (
+                <ActionTouchable
+                    style={[styles.secondaryButton, styles.fallbackButton]}
+                    onPress={() => { void handleChooseAccount(); }}
+                    disabled={choosingAccount}
+                    accessibilityRole="button"
+                >
+                    <Text style={styles.secondaryButtonText}>{t('cloudRecovery.useAnotherGoogleAccount')}</Text>
+                </ActionTouchable>
+            )}
+
             <Text style={[styles.hint, styles.fallbackHint]}>{t('cloudBackupConfirm.phraseFallbackHint', { cloudName })}</Text>
             <ActionTouchable
                 style={[styles.secondaryButton, styles.fallbackButton]}

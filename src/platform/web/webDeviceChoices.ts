@@ -4,10 +4,10 @@
  *   backupOrder        the back-up screen's order: on every Apple device (Mac, iPhone, iPad) the
  *                      passkey backup first and recommended (iCloud Keychain syncs the passkey to
  *                      the person's other Apple devices); elsewhere Google Drive first.
- *   homeScreenHintKey  the line asking Safari users on an iPhone or iPad to add Provian to the Home
- *                      Screen: none outside iOS Safari or inside the Home Screen app; before a
+ *   homeScreenHintKey  the line asking Safari users to add Provian to the Home Screen (iPhone, iPad)
+ *                      or the Dock (Mac): none outside Safari or inside the added app; before a
  *                      wallet exists in this tab, "add it first"; once one exists, "add it, then
- *                      restore once from your backup" (the Home Screen app's storage is its own).
+ *                      restore once from your backup" (the added app's storage is its own).
  *   restoreQrLast      "I already have a Provian wallet": in a phone or tablet browser the QR code
  *                      goes below the other options (a phone cannot scan its own screen); on a
  *                      computer it stays first.
@@ -20,10 +20,15 @@ export function backupOrder(passkeyOk: boolean, apple: boolean): BackupMethod[] 
     return apple ? ['passkey', 'drive', 'phrase'] : ['drive', 'passkey', 'phrase'];
 }
 
-export type HomeScreenHintKey = 'webApp.homeScreen.beforeWallet' | 'webApp.homeScreen.withWallet';
+export type HomeScreenHintKey =
+    | 'webApp.homeScreen.beforeWallet'
+    | 'webApp.homeScreen.withWallet'
+    | 'webApp.homeScreen.macBeforeWallet'
+    | 'webApp.homeScreen.macWithWallet';
 
-export function homeScreenHintKey(iosSafari: boolean, homeScreenApp: boolean, walletHere: boolean): HomeScreenHintKey | null {
-    if (!iosSafari || homeScreenApp) return null;
+export function homeScreenHintKey(safari: 'ios' | 'mac' | null, homeScreenApp: boolean, walletHere: boolean): HomeScreenHintKey | null {
+    if (!safari || homeScreenApp) return null;
+    if (safari === 'mac') return walletHere ? 'webApp.homeScreen.macWithWallet' : 'webApp.homeScreen.macBeforeWallet';
     return walletHere ? 'webApp.homeScreen.withWallet' : 'webApp.homeScreen.beforeWallet';
 }
 

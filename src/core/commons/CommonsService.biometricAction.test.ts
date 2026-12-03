@@ -50,10 +50,11 @@ describe('Commons action propagation through actual wallet transport', () => {
             return { txHash: '0xconfirmed', alreadyDone: false, onchainEscrowId: target.onchain_escrow_id };
         });
         vi.mocked(apiFetch).mockImplementation(async url => new Response(JSON.stringify(String(url).endsWith('/escrow') ? target : { status: 'completed', payment_released: true }), { status: 200 }));
-        const result = await releaseJobPayment('job_1', 'Release payment');
+        const result = await releaseJobPayment('job_1', 'pe_reviewed', 'Release payment');
         expect(result.txHash).toBe('0xconfirmed'); expect(result.pending).toBe(false);
         expect(recover).toHaveBeenCalledWith('0x' + '11'.repeat(20), approved);
-        expect(sign).toHaveBeenCalledTimes(1); expect(apiFetch).toHaveBeenCalledTimes(2);
+        // The escrow read, the confirmation of the reviewed delivery, and the release record.
+        expect(sign).toHaveBeenCalledTimes(1); expect(apiFetch).toHaveBeenCalledTimes(3);
         expect(LocalAuthentication.authenticateAsync).toHaveBeenCalledTimes(1);
     });
     it('a cold application recovers credentials under its one approval before sending', async () => {

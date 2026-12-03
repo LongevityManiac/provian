@@ -1,3 +1,4 @@
+import { createProvenAuthorMapping } from './__test-helpers__/prove-identity';
 import * as gitLabAccount from './gitlab-human-account';
 import { createVerifiedAuthorMapping, normalizeAuthorKey } from '../agent-attribution/author-mappings';
 /**
@@ -49,7 +50,7 @@ function makeFakeDeps(): {
 
 function mapFixtureAuthor(db: Parameters<typeof createVerifiedAuthorMapping>[0],
   scope = 'group/project', wallet = 'user_1') {
-  return createVerifiedAuthorMapping(db, {
+  return createProvenAuthorMapping(db, {
     provider: 'gitlab', forgeAccountId: scope, sourceOwnerWalletId: wallet,
     agentWalletId: wallet, agentId: wallet, agentAddress: '0x1',
     authorKey: normalizeAuthorKey({ type: 'email', value: 'author@example.com' })!,
@@ -633,12 +634,12 @@ it('credits a hosted commit only to the verified human pushing account', async (
   const { doc: install } = await createServiceInstall(deps.db, {
     user_id: 'owner-wallet', provider: 'gitlab', installation_id: '100', control_proof: PROVEN,
   });
-  await createVerifiedAuthorMapping(deps.db, {
+  await createProvenAuthorMapping(deps.db, {
     provider: 'gitlab', forgeAccountId: 'group/project', sourceOwnerWalletId: 'owner-wallet',
     agentWalletId: 'pusher-wallet', agentId: 'pusher-id', agentAddress: '0x1',
     authorKey: normalizeAuthorKey({ type: 'account_id', value: '777' })!,
   });
-  await createVerifiedAuthorMapping(deps.db, {
+  await createProvenAuthorMapping(deps.db, {
     provider: 'gitlab', forgeAccountId: 'group/project', sourceOwnerWalletId: 'owner-wallet',
     agentWalletId: 'owner-wallet', agentId: 'owner-id', agentAddress: '0x2',
     authorKey: normalizeAuthorKey({ type: 'email', value: 'owner@example.com' })!,
@@ -649,7 +650,7 @@ it('credits a hosted commit only to the verified human pushing account', async (
     rawBody: JSON.stringify(makePushPayload({
       user_id: 777, user_username: 'pusher', user_email: 'owner@example.com',
       commits: [
-        { id: 'f'.repeat(40), author: { email: 'owner@example.com' } },
+        { id: 'f'.repeat(40), author: { email: 'stranger@example.com' } },
         { id: sha, author: { name: 'pusher', email } },
       ],
     })),

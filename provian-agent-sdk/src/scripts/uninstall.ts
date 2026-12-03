@@ -10,7 +10,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { homedir } from 'os';
-import { execSync } from '../quiet-child';
+import { KEPT_HOOKS_SUBDIR, uninstallGlobal } from '../hook-install';
 import { uninstallService } from '../observer/service';
 import { getProvianDir } from './credentials';
 import { removeGrokHooks } from '../grok-home';
@@ -19,18 +19,21 @@ import { isDirectCliEntry } from './cli-entry';
 import { cliCommand, HOSTED_BUNDLE } from '../cli-command';
 
 function removeGlobalGitHook(): void {
-  const hooksDir = path.join(homedir(), '.provian', 'hooks');
-  const hookPath = path.join(hooksDir, 'post-commit');
-  if (fs.existsSync(hookPath)) {
-    try { fs.unlinkSync(hookPath); } catch { /* ok */ }
-  }
-  // Unset core.hooksPath only if pointing to ours
-  try {
-    const current = execSync('git config --global core.hooksPath', { encoding: 'utf-8' }).trim();
-    if (current === hooksDir) {
-      execSync('git config --global --unset core.hooksPath');
+  // The global core.hooksPath goes back to the value it had before Provian (or is unset when
+  // there was none), so every repo's hooks run exactly as they did before the install.
+  const res = uninstallGlobal();
+  if (res.restored !== null) console.log(`  Restored git core.hooksPath to: ${res.restored}`);
+  if (res.kept.length > 0) {
+    // Hooks the user had in ~/.provian/hooks themselves are moved out before ~/.provian/ is deleted.
+    const from = path.join(homedir(), '.provian', 'hooks', KEPT_HOOKS_SUBDIR);
+    const to = path.join(homedir(), '.provian-kept-hooks');
+    try {
+      fs.renameSync(from, to);
+      console.log(`  Your own hooks from ~/.provian/hooks (${res.kept.join(', ')}) were moved to ${to}`);
+    } catch (err) {
+      console.warn(`  Warning: could not move your own hooks out of ${from}: ${(err as Error).message}`);
     }
-  } catch { /* no global setting */ }
+  }
 }
 
 function removeProvianDir(): void {

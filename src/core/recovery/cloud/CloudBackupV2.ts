@@ -66,7 +66,6 @@ import {
     type WalletBackupStatus,
     backupKeysToDelete,
     type CloudBackupEntry,
-    type OtherWalletBackupChoice,
     rewrapPlan,
     rewrapStagingKey,
 } from './cloudBackupSlots';
@@ -89,7 +88,7 @@ import { deriveHumanAccount, readHumanAccountSelection } from '../../recourse/hu
 // round trip is testable without the native module graph. This file owns
 // device I/O: biometric session, keychain sync, verification, rollback.
 export type { CloudBackupPayload, StoredBackup } from './cloudBackupEnvelope';
-export type { CloudBackupEntry, OtherWalletBackupChoice, WalletBackupStatus } from './cloudBackupSlots';
+export type { CloudBackupEntry, WalletBackupStatus } from './cloudBackupSlots';
 
 // =============================================================================
 // CONSTANTS
@@ -171,35 +170,12 @@ async function markDriveBackupStrong(rootEvm: string | null): Promise<void> {
  *
  * Reads the mnemonic from SeedManager, the wallet address from AsyncStorage,
  * encrypts the whole payload with the PIN-derived key, and stores it in
- * the cloud-synced keychain.
+ * the cloud-synced keychain. It never replaces another wallet's backup: when the account's
+ * primary holds one, this wallet's backup goes under its own key beside it.
  *
  * @param pin - User-chosen PIN (6+ characters)
  */
-/** The cloud account already holds a backup of a DIFFERENT wallet (or one whose owner it cannot tell). */
-export class CloudBackupBelongsToOtherWalletError extends Error {
-    readonly code = 'CLOUD_BACKUP_OTHER_WALLET' as const;
-    constructor(readonly existingWalletAddress: string | null) {
-        super(existingWalletAddress
-            ? `The cloud account already holds a backup for wallet ${existingWalletAddress}`
-            : 'The cloud account already holds a backup whose wallet cannot be identified');
-        this.name = 'CloudBackupBelongsToOtherWalletError';
-    }
-}
-
-export interface CreateCloudBackupOptions {
-    /**
-     * Replace a backup the cloud account holds for ANOTHER wallet (or one it cannot identify).
-     * Never the default: the person confirms, knowing that wallet loses its cloud recovery.
-     */
-    replaceExisting?: boolean;
-    /**
-     * Keep the backup the cloud account holds for ANOTHER wallet and back this wallet up under
-     * its own key : both wallets stay recoverable.
-     */
-    keepExisting?: boolean;
-}
-
-export async function createCloudBackup(pin: string, biometricAction?: BiometricAction, options: CreateCloudBackupOptions = {}): Promise<void> {
+export async function createCloudBackup(pin: string, biometricAction?: BiometricAction): Promise<void> {
     // iCloud Keychain keeps its rule; a new Google Drive backup needs 10+ characters, not only digits.
     if (backupLivesInDrive()) assertDriveBackupPassword(pin);
     else validatePin(pin);
@@ -222,33 +198,24 @@ export async function createCloudBackup(pin: string, biometricAction?: Biometric
         const recourseAccount = await readHumanAccountSelection(rootAccount.evm);
         if (recourseAccount && recourseAccount.evm !== address.toLowerCase()) throw new Error('recourse_backup_account_mismatch');
 
-        // A second wallet created on the same iCloud / Google account used to overwrite the
-        // first wallet's only cloud recovery without a word. The primary is replaced freely only
-        // for its own wallet (a re-backup); when it holds another wallet's backup — or one
-        // written before the owner was recorded — the person chooses: Keep (this wallet gets its
-        // own key, the other backup untouched) or Replace. A wallet that already has its own key
-        // re-backs-up there without asking. A read failure is never taken as "empty"
-        // writing the primary over a backup we could not read could destroy it.
-        // Android: Drive answers `null` to a read while no Google account is signed in, and the
-        // write below then signs in — so the check would see "empty" and the write would land on
-        // the signed-in account's primary, over another wallet's backup. Sign in first so
-        // the check reads the account the write will land on.
-        if (Platform.OS === 'android' && !(await signInForRecovery())) {
+        // A second wallet on the same iCloud / Google account never overwrites the first wallet's
+        // backup. The primary is written only for its own wallet (a re-backup) or when empty;
+        // when it holds another wallet's backup — or one written before the owner was recorded —
+        // this wallet's backup goes under its own key and the other stays untouched. A read
+        // failure is never taken as "empty": writing the primary over a backup we could not
+        // read could destroy it, so a failed read stops the backup.
+        // Google Drive (Android, web) answers `null` to a read while no Google account is signed
+        // in, and the Android write then signs in — so the check would see "empty" and the write
+        // would land on the signed-in account's primary, over another wallet's backup. Sign in
+        // first so the check reads the account the write will land on.
+        if (backupLivesInDrive() && !(await signInForRecovery())) {
             throw new Error('Sign in to Google Drive to back up this wallet.');
         }
-        const choice: OtherWalletBackupChoice | undefined = options.keepExisting === true
-            ? 'keep'
-            : options.replaceExisting === true ? 'replace' : undefined;
-        const target = resolveBackupTarget({
+        const targetKey = resolveBackupTarget({
             address: rootAccount.evm,
             primaryRaw: await retrieveSynced(STORE_KEY),
             walletKeyRaw: await retrieveSynced(walletBackupKey(rootAccount.evm)),
-            choice,
-        });
-        if (target.kind === 'ask') {
-            throw new CloudBackupBelongsToOtherWalletError(target.existingWalletAddress);
-        }
-        const targetKey = target.key;
+        }).key;
 
         const attestation = await KeyManager.getKeyAttestation();
 
@@ -370,8 +337,9 @@ export async function retrieveCloudBackup(pin: string, key: string = STORE_KEY):
 
 /**
  * Every backup the cloud account holds, without decrypting : the primary
- * and each wallet's own key. When the native build cannot enumerate keys, only the primary is
- * known — the caller is told so via `complete: false`.
+ * and each wallet's own key. When the native build cannot enumerate keys (an iPhone build older
+ * than key listing), only the primary is known — the caller is told so via `complete: false`.
+ * A read that fails throws: a backup that could not be read is never reported as absent.
  */
 export async function listCloudBackups(): Promise<{ entries: CloudBackupEntry[]; complete: boolean }> {
     const primaryRaw = await retrieveSynced(STORE_KEY);
@@ -379,12 +347,14 @@ export async function listCloudBackups(): Promise<{ entries: CloudBackupEntry[];
     try {
         keys = await listSyncedKeys();
     } catch (err) {
-        securityLog.warn('CloudBackupV2', `Backup keys could not be listed: ${err instanceof Error ? err.message : String(err)}`);
+        const message = err instanceof Error ? err.message : String(err);
+        if (message !== 'cloud_keychain_list_unsupported') throw err;
+        securityLog.warn('CloudBackupV2', `Backup keys could not be listed: ${message}`);
     }
     const walletKeys: Array<{ key: string; raw: string | null }> = [];
     for (const key of keys ?? []) {
         if (!key.startsWith(WALLET_BACKUP_KEY_PREFIX)) continue;
-        walletKeys.push({ key, raw: await retrieveSynced(key).catch(() => null) });
+        walletKeys.push({ key, raw: await retrieveSynced(key) });
     }
     return { entries: listBackupEntries({ primaryRaw, walletKeys }), complete: keys !== null };
 }
@@ -437,9 +407,9 @@ export async function cloudBackupWalletAddress(): Promise<string | null> {
  * Without an address (no wallet on the device), the primary alone, as before.
  */
 export async function deleteCloudBackup(forWalletAddress?: string): Promise<{ deletedKeys: string[]; keptUnidentifiedBackup: boolean }> {
-    // The web app reads Google Drive only while signed in; signed out, every read is empty, so the
-    // plan below would delete nothing and report success. Refuse instead.
-    if (Platform.OS === 'web' && !(await isSyncAvailable())) throw new Error('cloud_sign_in_required');
+    // Google Drive (Android app and web app) is read only while signed in; signed out, every read is
+    // empty, so the plan below would delete nothing and report success. Refuse instead.
+    if ((Platform.OS === 'web' || Platform.OS === 'android') && !(await isSyncAvailable())) throw new Error('cloud_sign_in_required');
     if (forWalletAddress) forWalletAddress = await backupIdentity(forWalletAddress);
     const plan = forWalletAddress
         ? backupKeysToDelete({

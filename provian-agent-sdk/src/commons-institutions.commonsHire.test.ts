@@ -575,15 +575,39 @@ describe('fundCommonsJob — createEscrow → approve → fundEscrow → POST /f
 // RELEASE
 // ---------------------------------------------------------------------------
 
-describe('releaseCommonsJob — releaseEscrow(onchain id) → POST /complete', () => {
-  it('signs releaseEscrow on the pinned escrow with the recorded on-chain id, then records', async () => {
+describe('releaseCommonsJob — confirm the reviewed delivery → releaseEscrow(onchain id) → POST /complete', () => {
+  it('confirms the reviewed delivery, signs releaseEscrow on the pinned escrow with the recorded on-chain id, then records', async () => {
     const { mockFetch, calls } = makeMockFetch(relayWith(escrowDetails({ status: 'funded', onchain_escrow_id: ONCHAIN_ID }), () => ({ body: { status: 'completed', payment_released: true } })));
     const { transport, sent } = makeMockTransport();
     const institutions = new CommonsInstitutions({ ...BASE_CONFIG, fetch: mockFetch });
-    const out = await institutions.releaseCommonsJob('hjob_1', WALLET, { transport, ...FEES, ...FAST });
+    const out = await institutions.releaseCommonsJob('hjob_1', WALLET, { transport, ...FEES, ...FAST, deliveryPeId: 'pe_reviewed' });
     expect(sent.map((t) => [t.fn, t.to.toLowerCase(), t.args[0]])).toEqual([['releaseEscrow', ESCROW.toLowerCase(), ONCHAIN_ID]]);
-    expect(calls.at(-1)!.url).toBe('https://relay.test/v1/commons/jobs/hjob_1/complete');
+    const completes = calls.filter((c) => c.method === 'POST');
+    expect(completes.map((c) => [c.url, c.body])).toEqual([
+      ['https://relay.test/v1/commons/jobs/hjob_1/complete', { delivery_pe_id: 'pe_reviewed' }],
+      ['https://relay.test/v1/commons/jobs/hjob_1/complete', { delivery_pe_id: 'pe_reviewed' }],
+    ]);
     expect(out.job.payment_released).toBe(true);
+  });
+
+  // Mutation that reddens it: move the first completeHumanJob after sendTransaction (the old
+  // release-then-record order) — a revised delivery would be paid before the relay refused it.
+  it('RED: a delivery that changed after review is refused by the relay before anything is broadcast', async () => {
+    const { mockFetch } = makeMockFetch(relayWith(escrowDetails({ status: 'funded', onchain_escrow_id: ONCHAIN_ID }),
+      () => ({ status: 409, body: { error: 'The delivery changed after you reviewed it.', code: 'delivery_changed' } })));
+    const { transport, sent } = makeMockTransport();
+    const institutions = new CommonsInstitutions({ ...BASE_CONFIG, fetch: mockFetch });
+    await expect(institutions.releaseCommonsJob('hjob_1', WALLET, { transport, ...FAST, deliveryPeId: 'pe_reviewed' })).rejects.toThrow(/delivery changed/);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('RED: refuses a release that names no reviewed delivery, before any request', async () => {
+    const { mockFetch, calls } = makeMockFetch(relayWith(escrowDetails({ status: 'funded', onchain_escrow_id: ONCHAIN_ID })));
+    const { transport, sent } = makeMockTransport();
+    const institutions = new CommonsInstitutions({ ...BASE_CONFIG, fetch: mockFetch });
+    await expect(institutions.releaseCommonsJob('hjob_1', WALLET, { transport, ...FAST, deliveryPeId: '' })).rejects.toThrow(/deliveryPeId is required/);
+    expect(sent).toHaveLength(0);
+    expect(calls).toHaveLength(0);
   });
 
   // Mutation that reddens it: pass requireDepositor:false from releaseCommonsJob (or drop
@@ -593,7 +617,7 @@ describe('releaseCommonsJob — releaseEscrow(onchain id) → POST /complete', (
     const { mockFetch, calls } = makeMockFetch(relayWith(escrowDetails({ status: 'funded', onchain_escrow_id: ONCHAIN_ID, depositor_address: OTHER_ADDRESS })));
     const { transport, sent } = makeMockTransport();
     const institutions = new CommonsInstitutions({ ...BASE_CONFIG, fetch: mockFetch });
-    await expect(institutions.releaseCommonsJob('hjob_1', WALLET, { transport, ...FAST })).rejects.toThrow(/only the escrow depositor/);
+    await expect(institutions.releaseCommonsJob('hjob_1', WALLET, { transport, ...FAST, deliveryPeId: 'pe_reviewed' })).rejects.toThrow(/only the escrow depositor/);
     expect(sent).toHaveLength(0);
     expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0);
   });
@@ -604,7 +628,7 @@ describe('releaseCommonsJob — releaseEscrow(onchain id) → POST /complete', (
     const { mockFetch } = makeMockFetch(relayWith(escrowDetails({ status: 'funded', onchain_escrow_id: null })));
     const { transport, sent } = makeMockTransport();
     const institutions = new CommonsInstitutions({ ...BASE_CONFIG, fetch: mockFetch });
-    await expect(institutions.releaseCommonsJob('hjob_1', WALLET, { transport, ...FAST })).rejects.toThrow(/no on-chain escrow id/);
+    await expect(institutions.releaseCommonsJob('hjob_1', WALLET, { transport, ...FAST, deliveryPeId: 'pe_reviewed' })).rejects.toThrow(/no on-chain escrow id/);
     expect(sent).toHaveLength(0);
   });
 });

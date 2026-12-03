@@ -29,6 +29,7 @@ import { createFakeFirestore, type FakeFirestore } from '../core/pvt/__test-help
 import {
   createVerifiedAuthorMapping,
   normalizeAuthorKey,
+  provenEmailHash,
 } from '../core/agent-attribution/author-mappings';
 
 // -----------------------------------------------------------------------------
@@ -75,6 +76,18 @@ function seedAgentWallet(fake: FakeFirestore): void {
     status: 'active',
     public_key: PUB_HEX,
   });
+  // Atlas proved its own forge accounts: the forges confirmed atlas@example.com to it.
+  fake.store.set('github_wallet_links_v1/4242_wallet_aw_atlas', {
+    github_id: '4242', github_login: 'atlasbot', wallet_id: 'wallet_aw_atlas', verified_at: Date.now(),
+    verified_by: 'github_user_oauth', revoked_at: null, verified_email_hashes: [provenEmailHash('atlas@example.com')],
+  });
+  for (const provider of ['gitlab', 'bitbucket'] as const) {
+    fake.store.set(`forge_identity_links_v1/${provider}_atlas`, {
+      schema_version: 'forge-identity-link/v1', provider, account_id: `${provider}-4242`, uuid: null,
+      username: 'atlasbot', verified_email_hashes: [provenEmailHash('atlas@example.com')], wallet_id: 'wallet_aw_atlas',
+      verified_by: 'forge_user_token', verified_at: Date.now(), revoked_at: null,
+    });
+  }
 }
 
 function seedInstall(
@@ -800,5 +813,46 @@ describe('owner-issued challenge completed by the target agent', () => {
     const humanApp = makeCallerApp(fake, cache, { kind: 'human', userId: HUMAN_USER });
     const humanRevoke = await request(humanApp).delete(`/v1/agent-attribution/author-mappings/${mappingId}`);
     expect(humanRevoke.status).toBe(200);
+  });
+});
+
+// =============================================================================
+// A git identity maps only to a wallet that proved it
+// =============================================================================
+
+describe('author mappings require the agent to have proven the identity on the forge', () => {
+  it('RED: an email the agent never proved is refused at challenge and at write; proving it lets the same request through', async () => {
+    const fake = createFakeFirestore();
+    seedAgentWallet(fake);
+    seedInstall(fake, { provider: 'github', installationId: '777', userId: 'wallet_B', forgeAccountId: FORGE_A });
+    const app = makeApp(fake, makeFakeCache(), 'wallet_B');
+    // Someone else's address: the owner can name it, but no forge ever confirmed it to Atlas.
+    const body = { ...MAPPING_BODY, author_key: 'maintainer@example.org' };
+    const refused = await request(app).post('/v1/agent-attribution/author-mappings/challenge').send(body);
+    expect(refused.status).toBe(403);
+    expect(refused.body.error).toBe('author_key_not_proven');
+    expect([...fake.store.keys()].some((k) => k.startsWith('agent_author_mappings/'))).toBe(false);
+
+    // The proven address goes through, signs, and is written.
+    const challenge = await request(app).post('/v1/agent-attribution/author-mappings/challenge').send(MAPPING_BODY);
+    expect(challenge.status).toBe(200);
+    // Atlas's proof is withdrawn between challenge and write: the write is refused too.
+    fake.store.set('github_identity_revocations_v1/4242', { revoked_at: Date.now() + 1 });
+    const write = await request(app).post('/v1/agent-attribution/author-mappings').send({
+      ...MAPPING_BODY, challenge_id: challenge.body.challenge_id, signature: signMessage(challenge.body.message),
+    });
+    expect(write.status).toBe(403);
+    expect(write.body.error).toBe('author_key_not_proven');
+    expect([...fake.store.keys()].some((k) => k.startsWith('agent_author_mappings/'))).toBe(false);
+  });
+
+  it('a signature key has no forge proof and never maps', async () => {
+    const fake = createFakeFirestore();
+    seedAgentWallet(fake);
+    seedInstall(fake, { provider: 'github', installationId: '777', userId: 'wallet_B', forgeAccountId: FORGE_A });
+    const app = makeApp(fake, makeFakeCache(), 'wallet_B');
+    const res = await request(app).post('/v1/agent-attribution/author-mappings/challenge')
+      .send({ ...MAPPING_BODY, author_key_type: 'signature_key', author_key: 'ab'.repeat(20) });
+    expect(res.status).toBe(403);
   });
 });

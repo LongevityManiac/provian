@@ -1,3 +1,4 @@
+import { createProvenAuthorMapping } from './__test-helpers__/prove-identity';
 /**
  * Provider confirmation for GitLab and Bitbucket commit witnesses.
  *
@@ -42,6 +43,7 @@ import {
   type ForgeRepoRef,
 } from './forge-commit-confirmation';
 import { handleGitLabWebhook } from './gitlab-webhook';
+import { FORGE_COMMIT_LEDGER_COLLECTION } from './forge-commit-ledger';
 import { handleBitbucketWebhook } from './bitbucket-webhook';
 import { createServiceInstall } from './service-installs';
 import { setInstallReadToken } from './forge-read-access';
@@ -81,7 +83,7 @@ class FakeProvider {
   /** The author email GitLab's commit record carries for each commit. */
   readonly glAuthor = new Map<string, string>();
   /** GitLab push events: (commit_to, pusher, when; default the test's delivery day). */
-  glPushEvents: Array<{ commitTo: string | null; id: number; username: string; atMs?: number; action?: string }> = [];
+  glPushEvents: Array<{ commitTo: string | null; id: number; username: string; atMs?: number; action?: string; refType?: string }> = [];
   /** Commits each pushed head contains besides itself (GitLab's history, for merge_base). */
   readonly glContains = new Map<string, Set<string>>();
   /** Heads GitLab can no longer answer about (removed by a force push). */
@@ -98,12 +100,18 @@ class FakeProvider {
   readonly glMergeRequests = new Map<number, { state: string; merge_commit_sha: string; author: { id: number; username: string } }>();
   /** Bitbucket's commit author record per commit (`raw`, optional linked `user`). */
   readonly bbAuthor = new Map<string, Record<string, unknown>>();
+  /** When Bitbucket records each commit as made (default two days before the delivery; null: no date). */
+  readonly bbCommittedAt = new Map<string, string | null>();
+  /** Bitbucket's branches and tags (`/refs`). */
+  bbRefs: Array<{ type: string; name: string; target: { hash: string } }> = [];
+  /** Bitbucket's commit graph for introduction reads: each commit's parents. */
+  readonly bbParents = new Map<string, string[]>();
   /** Bitbucket pull requests by id. */
   readonly bbPullRequests = new Map<number, Record<string, unknown>>();
   /** Answer the repository with another path (a renamed project, or a mismatch). */
   glAnswerPath = 'group/project';
 
-  readonly fetch = (async (input: unknown, init?: { headers?: Record<string, string> }) => {
+  readonly fetch = (async (input: unknown, init?: { headers?: Record<string, string>; body?: unknown }) => {
     const url = String(input);
     const headers = { ...(init?.headers ?? {}) };
     this.calls.push({ url, headers });
@@ -138,10 +146,11 @@ class FakeProvider {
         const ordered = query.get('sort') === 'asc' ? inWindow : [...inWindow].reverse();
         const rows = ordered.map((e) => ({
           action_name: 'pushed to', author_id: e.id, author_username: e.username,
+          created_at: new Date(e.atMs ?? Date.UTC(2026, 11, 1, 12)).toISOString(),
           // GitLab records one push of many refs as a single event with no head.
           push_data: e.commitTo === null
             ? { ...(e.action ? { action: e.action } : { ref_count: 4 }), commit_to: null }
-            : { action: e.action ?? 'pushed', commit_to: e.commitTo },
+            : { action: e.action ?? 'pushed', commit_to: e.commitTo, ref_type: e.refType ?? 'branch' },
         }));
         return json(200, rows.slice((page - 1) * 100, page * 100));
       }
@@ -170,9 +179,29 @@ class FakeProvider {
       if (this.bbPrivate && auth !== `Bearer ${this.token}`) return json(403, { type: 'error' });
       const rest = url.slice('https://api.bitbucket.org/2.0/repositories/workspace/repo'.length);
       if (rest === '') return json(200, { uuid: BB_UUID, full_name: 'workspace/repo' });
+      if (rest.startsWith('/refs?')) return json(200, { values: this.bbRefs });
+      if (rest.startsWith('/commits?') && init?.body !== undefined) {
+        // Bitbucket's graph here: each commit stands alone unless `bbParents` names its parents.
+        const form = new URLSearchParams(String(init.body));
+        // Like Bitbucket, a tip it does not have is a 404, never an empty list.
+        if (!this.bbCommits.has(form.get('include') ?? '')) return json(404, { type: 'error' });
+        const reach = (from: string): Set<string> => {
+          const seen = new Set<string>(); const stack = [from];
+          while (stack.length) { const c = stack.pop()!; if (seen.has(c)) continue; seen.add(c); stack.push(...(this.bbParents.get(c) ?? [])); }
+          return seen;
+        };
+        const excluded = new Set<string>(); for (const x of form.getAll('exclude')) for (const c of reach(x)) excluded.add(c);
+        const values = [...reach(form.get('include') ?? '')].filter((c) => this.bbCommits.has(c) && !excluded.has(c))
+          .map((hash) => ({ hash, author: this.bbAuthor.get(hash) ?? { raw: 'A <author@example.com>' } }));
+        return json(200, { values });
+      }
       const m = /^\/commit\/(.+)$/.exec(rest);
       if (m && this.bbCommits.has(m[1])) {
-        return json(200, { hash: m[1], author: this.bbAuthor.get(m[1]) ?? { raw: 'A <author@example.com>' } });
+        const date = this.bbCommittedAt.has(m[1]) ? this.bbCommittedAt.get(m[1]) : '2026-11-30T12:00:00.000Z';
+        return json(200, {
+          hash: m[1], author: this.bbAuthor.get(m[1]) ?? { raw: 'A <author@example.com>' },
+          ...(date === null ? {} : { date }),
+        });
       }
       const pr = /^\/pullrequests\/(\d+)$/.exec(rest);
       if (pr) {
@@ -187,7 +216,9 @@ class FakeProvider {
 
 /** An authorship check that accepts whatever author the provider records: for the existence cases only. */
 const ANY_AUTHOR: forgeConfirmation.ForgeAuthorshipCheck = {
-  subject: { kind: 'push', receivedAtMs: Date.UTC(2026, 11, 1) },
+  // Existence only: the push is taken as having introduced the commit (Bitbucket's introduction
+  // is its own suite, forge-commit-once.test.ts).
+  subject: { kind: 'push', receivedAtMs: Date.UTC(2026, 11, 1), introducedByPush: true },
   accepts: async () => true,
 };
 
@@ -320,7 +351,9 @@ interface Rig {
 }
 
 const realConfirm = forgeConfirmation.confirmForgeCommits;
+const realIntroduced = forgeConfirmation.fetchBitbucketIntroducedCommits;
 let confirmSpy: jest.SpiedFunction<typeof forgeConfirmation.confirmForgeCommits> | null = null;
+let introducedSpy: jest.SpiedFunction<typeof forgeConfirmation.fetchBitbucketIntroducedCommits> | null = null;
 
 function rig(): Rig {
   const { deps, store } = makeWitnessFakeDeps();
@@ -333,12 +366,16 @@ function rig(): Rig {
   const provider = new FakeProvider();
   confirmSpy = jest.spyOn(forgeConfirmation, 'confirmForgeCommits')
     .mockImplementation((repo, commits, token) => realConfirm(repo, commits, token, provider.fetch));
+  introducedSpy = jest.spyOn(forgeConfirmation, 'fetchBitbucketIntroducedCommits')
+    .mockImplementation((repo, introduction, token) => realIntroduced(repo, introduction, token, provider.fetch));
   return { deps, store, accruals, provider };
 }
 
 afterEach(() => {
   confirmSpy?.mockRestore();
   confirmSpy = null;
+  introducedSpy?.mockRestore();
+  introducedSpy = null;
 });
 
 /** The kernel's disposition for the accrual a receiver made (as pvt-accrual derives evidence state). */
@@ -369,11 +406,20 @@ function kernelDisposition(params: Record<string, unknown>): { disposition: stri
   return { disposition: snapshot.mintDisposition, points: snapshot.recordPointsAtomic };
 }
 
+/** When the fixture installs were registered: before every fixture commit and push. */
+const REGISTERED_AT = Date.UTC(2026, 10, 1);
+
+/** Record the rig's installs as registered at `atMs` (the fixtures' commits are dated late November). */
+function registerInstallsAt(r: Rig, atMs = REGISTERED_AT): void {
+  for (const doc of r.store.get('service_installs')?.values() ?? []) doc.installed_at = atMs;
+}
+
 async function gitlabInstall(r: Rig): Promise<string> {
   const { doc } = await createServiceInstall(r.deps.db, {
     user_id: 'owner_wallet', provider: 'gitlab', installation_id: '100', control_proof: PROVEN_GL,
   });
-  await createVerifiedAuthorMapping(r.deps.db, {
+  registerInstallsAt(r);
+  await createProvenAuthorMapping(r.deps.db, {
     provider: 'gitlab', forgeAccountId: 'group/project', sourceOwnerWalletId: 'owner_wallet',
     agentWalletId: 'agent_wallet', agentId: 'agent_1', agentAddress: '0x1',
     authorKey: normalizeAuthorKey({ type: 'email', value: 'author@example.com' })!,
@@ -490,11 +536,16 @@ describe('GitLab receiver: mints only after GitLab confirms the commit', () => {
         logged.push(args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' '));
       }));
     try {
+      // The owner's own personal token also proves whose account it is.
+      const proveIdentity = jest.fn(async (_db: unknown, _params: { walletId: string; token: unknown }) =>
+        ({ ok: true as const, identity: { provider: 'gitlab' as const, account_id: '501', uuid: null, username: 'owner', verified_emails: [] } }));
       const set = await setInstallReadToken(r.deps.db, {
         userId: 'owner_wallet', provider: 'gitlab', installationId: '100', token: READ_TOKEN, nowMs: 1,
         probe: (repo, token) => forgeConfirmation.probeForgeRepo(repo, token, r.provider.fetch),
+        proveIdentity,
       });
-      expect(set).toEqual({ status: 200, body: { read_token_set: true, installation_id: '100' } });
+      expect(set).toEqual({ status: 200, body: { read_token_set: true, installation_id: '100', identity_proven: true } });
+      expect(proveIdentity).toHaveBeenCalledWith(r.deps.db, expect.objectContaining({ walletId: 'owner_wallet', token: READ_TOKEN }));
       const stored = [...r.store.get('service_installs')!.values()].find((row) => row.provider === 'gitlab')!;
       expect(typeof stored.read_token_sealed).toBe('string');
       expect(JSON.stringify(stored)).not.toContain(READ_TOKEN);
@@ -540,11 +591,17 @@ describe('GitLab receiver: mints only after GitLab confirms the commit', () => {
     const replay = await deliverGl(r, secret, body, 'd2-fresh-uuid');
     expect(replay.body).toEqual({ idempotent: true, reason: 'commit_event_already_recorded' });
     expect(r.accruals).toHaveLength(1);
-    // The replay guard is what stopped it: without its record the replay would record a second PE.
+    // Two guards stop it. Without the replay record, the commit's one forge witness still holds it.
     const deliveries = r.store.get('witness_webhook_deliveries')!;
     const eventKey = [...deliveries.keys()].find((k) => k.startsWith('gitlab_event_'))!;
     deliveries.delete(eventKey);
-    const unguarded = await deliverGl(r, secret, body, 'd3-fresh-uuid');
+    const ledgerOnly = await deliverGl(r, secret, body, 'd3-fresh-uuid');
+    expect(ledgerOnly.body).toEqual({ dropped: true, reason: 'commit_already_witnessed' });
+    expect(r.accruals).toHaveLength(1);
+    // RED: with neither record the replay would record a second PE.
+    deliveries.delete([...deliveries.keys()].find((k) => k.startsWith('gitlab_event_'))!);
+    r.store.get(FORGE_COMMIT_LEDGER_COLLECTION)!.clear();
+    const unguarded = await deliverGl(r, secret, body, 'd4-fresh-uuid');
     expect(unguarded.body.pe_id).toBeDefined();
     expect(r.accruals).toHaveLength(2);
   });
@@ -555,7 +612,8 @@ describe('Bitbucket receiver: mints only after Bitbucket confirms the commit', (
     const { doc } = await createServiceInstall(r.deps.db, {
       user_id: 'owner_wallet', provider: 'bitbucket', installation_id: BB_UUID_NORM, control_proof: PROVEN_BB,
     });
-    await createVerifiedAuthorMapping(r.deps.db, {
+    registerInstallsAt(r);
+    await createProvenAuthorMapping(r.deps.db, {
       provider: 'bitbucket', forgeAccountId: 'workspace/repo', sourceOwnerWalletId: 'owner_wallet',
       agentWalletId: 'agent_wallet', agentId: 'agent_1', agentAddress: '0x1',
       authorKey: normalizeAuthorKey({ type: 'email', value: 'author@example.com' })!,
@@ -832,7 +890,7 @@ describe('authorship comes from the provider, never the delivery', () => {
 
   async function mappedDb(provider: 'gitlab' | 'bitbucket', forgeAccountId: string) {
     const db = makeWitnessFakeDeps().deps.db as unknown as Firestore;
-    const map = (type: 'email' | 'account_id' | 'username', value: string, agent: string) => createVerifiedAuthorMapping(db, {
+    const map = (type: 'email' | 'account_id' | 'username', value: string, agent: string) => createProvenAuthorMapping(db, {
       provider, forgeAccountId, sourceOwnerWalletId: 'owner_wallet',
       agentWalletId: `${agent}_wallet`, agentId: agent, agentAddress: '0x1',
       authorKey: normalizeAuthorKey({ type, value })!,
@@ -844,13 +902,17 @@ describe('authorship comes from the provider, never the delivery', () => {
     return db;
   }
 
-  function check(db: Firestore, provider: 'gitlab' | 'bitbucket', expectedActorId: string, subject: forgeConfirmation.ForgeAuthorSubject) {
+  function check(db: Firestore, provider: 'gitlab' | 'bitbucket', expectedActorId: string, subject: forgeConfirmation.ForgeAuthorSubject,
+    requireAttribution = true) {
     return forgeConfirmation.attributedAuthorshipCheck(db, {
       provider,
       forgeAccountId: provider === 'gitlab' ? 'group/project' : 'workspace/repo',
       sourceOwnerWalletId: 'owner_wallet',
       expectedActorId,
-      subject,
+      // This suite is about authorship: a Bitbucket push here is one Bitbucket listed as introduced.
+      subject: provider === 'bitbucket' && subject.kind === 'push' && subject.introduction === undefined
+        ? { ...subject, introducedByPush: true } : subject,
+      requireAttribution,
     });
   }
 
@@ -878,15 +940,19 @@ describe('authorship comes from the provider, never the delivery', () => {
     }, null, provider.fetch)).status).toBe('confirmed');
   });
 
-  it('RED: an unmapped provider author confirms only for the install owner, never for a mapped agent', async () => {
+  it('RED: an author nobody proved confirms no PE, not even the install owner\'s; only a corroboration-only check names the owner', async () => {
     const db = await mappedDb('gitlab', 'group/project');
     const provider = new FakeProvider();
     provider.glAuthor.set(GL_SHA, 'stranger@example.com');
-    const run = (actor: string) => confirmForgeCommits(GL_REPO, {
-      required: [GL_SHA], author: check(db, 'gitlab', actor, { kind: 'push', receivedAtMs: RECEIVED }),
+    const run = (actor: string, requireAttribution: boolean) => confirmForgeCommits(GL_REPO, {
+      required: [GL_SHA], author: check(db, 'gitlab', actor, { kind: 'push', receivedAtMs: RECEIVED }, requireAttribution),
     }, null, provider.fetch);
-    expect((await run('agent_1')).status).toBe('not_found');
-    expect((await run('owner_wallet')).status).toBe('confirmed');
+    expect((await run('agent_1', true)).status).toBe('not_found');
+    // RED: a held PE sealed to the owner is never confirmed by a stranger's commit.
+    expect((await run('owner_wallet', true)).status).toBe('not_found');
+    // A corroboration-only record (no PE) still names the install owner.
+    expect((await run('owner_wallet', false)).status).toBe('confirmed');
+    expect((await run('agent_1', false)).status).toBe('not_found');
   });
 
   it('GitLab: a vendor-authored commit confirms for the person GitLab records as its pusher', async () => {
@@ -959,7 +1025,7 @@ describe('authorship comes from the provider, never the delivery', () => {
     expect((await run()).status).toBe('confirmed');
   });
 
-  it('RED: a push GitLab records without a head holds; a deletion and an orphan branch are not the first push', async () => {
+  it('RED: a push GitLab records without a head ends the hold, never crediting a guess; a deletion and an orphan branch are not the first push', async () => {
     const db = await mappedDb('gitlab', 'group/project');
     const provider = new FakeProvider();
     const ORPHAN = 'feedfeedfeedfeedfeedfeedfeedfeedfeedfeed';
@@ -970,9 +1036,13 @@ describe('authorship comes from the provider, never the delivery', () => {
     const run = () => confirmForgeCommits(GL_REPO, {
       required: [HOSTED_SHA], author: check(db, 'gitlab', 'agent_1', { kind: 'push', receivedAtMs: RECEIVED }),
     }, null, provider.fetch);
-    // Someone pushed several refs at once before the person's push: GitLab cannot say what it held.
+    // Someone pushed several refs at once before the person's push: GitLab cannot say what it
+    // held, so no one is the first pusher. That is a final answer, not a hold that never ends.
     provider.glPushEvents = [{ commitTo: null, id: 502, username: 'project_bot_1', atMs: early }, personPush];
-    expect(await run()).toEqual({ status: 'unavailable', reason: 'push_record_without_head' });
+    expect(await run()).toEqual({ status: 'not_found', reason: 'pusher_not_recorded' });
+    // A tag push introduces no branch work: it is never the first push, so it holds nothing.
+    provider.glPushEvents = [{ commitTo: 'a'.repeat(40), action: 'created', refType: 'tag', id: 502, username: 'project_bot_1', atMs: early }, personPush];
+    expect((await run()).status).toBe('confirmed');
     // A branch deletion pushed nothing.
     provider.glPushEvents = [{ commitTo: null, action: 'removed', id: 502, username: 'project_bot_1', atMs: early }, personPush];
     expect((await run()).status).toBe('confirmed');
@@ -1004,12 +1074,13 @@ describe('authorship comes from the provider, never the delivery', () => {
     // Exactly the budget still answers.
     provider.glPushEvents = [...others(INTAKE_PUSH_HEAD_CHECKS), { commitTo: HOSTED_SHA, id: 501, username: 'pusher-person' }];
     expect((await run(INTAKE_PUSH_HEAD_CHECKS)).status).toBe('confirmed');
-    // The default budget is bounded too.
+    // The default (resolver) budget is bounded too, and reaching it is a final answer: a busy
+    // project's push is refused for good rather than held forever.
     provider.glPushEvents = [...others(201), { commitTo: HOSTED_SHA, id: 501, username: 'pusher-person' }];
-    expect(await run()).toEqual({ status: 'unavailable', reason: 'push_record_search_bounded' });
+    expect(await run()).toEqual({ status: 'not_found', reason: 'push_record_search_bounded' });
   });
 
-  it('a vendor-authored commit with no recorded date, or older than GitLab keeps push history, stays held', async () => {
+  it('a vendor-authored commit with no recorded date stays held; one older than GitLab keeps push history is refused', async () => {
     const db = await mappedDb('gitlab', 'group/project');
     const provider = new FakeProvider();
     provider.glCommits.add(HOSTED_SHA);
@@ -1021,7 +1092,7 @@ describe('authorship comes from the provider, never the delivery', () => {
     provider.glCommittedAt.set(HOSTED_SHA, null);
     expect(await run()).toEqual({ status: 'unavailable', reason: 'commit_date_not_recorded' });
     provider.glCommittedAt.set(HOSTED_SHA, '2022-06-01T00:00:00.000Z');
-    expect(await run()).toEqual({ status: 'unavailable', reason: 'push_history_beyond_provider_retention' });
+    expect(await run()).toEqual({ status: 'not_found', reason: 'push_history_beyond_provider_retention' });
     // Control: a commit inside the history confirms.
     provider.glCommittedAt.set(HOSTED_SHA, '2026-11-30T00:00:00.000Z');
     expect((await run()).status).toBe('confirmed');
@@ -1151,7 +1222,7 @@ describe('authorship comes from the provider, never the delivery', () => {
       provider: 'bitbucket', installation_id: BB_REPO.installationId, project_path: 'workspace/repo', commit_sha: BB_SHA,
       install_user_id: 'owner_wallet', economic_actor_id: 'agent_1', held_reason: 'unavailable', created_at_ms: RECEIVED,
       delivery_id: 'd1', corroboration_owner_id: 'agent_1', corroboration_state: 'pending', sweep_state: null,
-      corroboration_check_due_at_ms: null, ...extra,
+      corroboration_check_due_at_ms: null, introduced_by_push: true, ...extra,
     });
     const kept = held({ delivered_pusher: { account_id: null, uuid: '{bb-author-uuid}', nickname: 'pusher' } });
     expect(forgeConfirmation.isConfirmationRecord(kept, 'pe_held')).toBe(true);
@@ -1189,7 +1260,7 @@ describe('authorship comes from the provider, never the delivery', () => {
       provider: 'gitlab', installation_id: '100', project_path: 'group/project', commit_sha: GL_SHA,
       install_user_id: 'owner_wallet', economic_actor_id: economicActor, held_reason: 'unavailable',
       created_at_ms: RECEIVED, delivery_id: 'd', corroboration_owner_id: economicActor, corroboration_state: 'pending',
-      sweep_state: null, corroboration_check_due_at_ms: null, ...extra,
+      sweep_state: null, corroboration_check_due_at_ms: null, registered_at_ms: REGISTERED_AT, ...extra,
     });
     const confirmHeld = (record: ForgeCommitConfirmationRecord) =>
       forgeConfirmation.confirmHeldForgeCommit(db, record, provider.fetch);

@@ -2108,6 +2108,37 @@ class RelayAPIService {
         }
     }
 
+    /**
+     * Prove the person's own GitLab/Bitbucket account with their own token. The relay
+     * asks the forge whose account it is and which email addresses it confirmed, keeps
+     * only hashes of those addresses, and never keeps the token. The token is sent in
+     * this one request and nothing on the device keeps it.
+     */
+    async proveForgeIdentity(
+        provider: 'gitlab' | 'bitbucket', token: string, biometricAction?: BiometricAction,
+    ): Promise<{ ok: true; username: string | null; verifiedEmailCount: number } | { ok: false; status: number; code: string }> {
+        try {
+            const response = await this.makeAuthenticatedRequest(
+                '/v1/agent-attribution/author-mappings/forge-identity',
+                { method: 'POST', body: JSON.stringify({ provider, token }) }, undefined, biometricAction
+            );
+            const data = (await response.json().catch(() => ({}))) as {
+                ok?: boolean; username?: unknown; verified_email_count?: unknown; error?: string;
+            };
+            if (!response.ok || data.ok !== true) {
+                return { ok: false, status: response.status, code: data.error || `http_${response.status}` };
+            }
+            return {
+                ok: true,
+                username: typeof data.username === 'string' ? data.username : null,
+                verifiedEmailCount: typeof data.verified_email_count === 'number' ? data.verified_email_count : 0,
+            };
+        } catch {
+            // Never surface the error text: it could carry request details.
+            return { ok: false, status: 0, code: 'network_error' };
+        }
+    }
+
     // -----------------------------------------------------------------------
     // Git identity → wallet mappings (Part 2, owner side). The owner's
     // wallet auth VOUCHES a contributor's registration; the agent signs it.

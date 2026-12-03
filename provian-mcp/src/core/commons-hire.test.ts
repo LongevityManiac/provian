@@ -275,19 +275,38 @@ describe('fund_job — plan (unsigned calls) then record', () => {
 });
 
 describe('release_job / dispute_job / read_job_dispute / settle_job_dispute', () => {
-  it('release plan returns releaseEscrow(onchain id); record POSTs /complete', async () => {
+  it('release plan confirms the reviewed delivery, then returns releaseEscrow(onchain id); record POSTs /complete with it', async () => {
     const { ctx, calls } = ctxFor((c) => ({ body: c.url.endsWith('/escrow') ? escrow({ status: 'funded', onchain_escrow_id: ID }) : { status: 'completed' } }));
-    const plan = parse(await callProvianTool('release_job', { job_id: 'hjob_1' }, ctx));
+    const plan = parse(await callProvianTool('release_job', { job_id: 'hjob_1', delivery_pe_id: 'pe_reviewed' }, ctx));
     expect((plan.calls as Array<{ data: string; to: string }>)[0]).toMatchObject({ data: VIEM.release, to: COMMONS_HIRE_BASE_PINS.escrow });
-    await callProvianTool('release_job', { job_id: 'hjob_1', step: 'record' }, ctx);
-    expect(calls.at(-1)).toMatchObject({ method: 'POST', url: 'https://relay.test/v1/commons/jobs/hjob_1/complete' });
+    expect(calls.at(-1)).toMatchObject({ method: 'POST', url: 'https://relay.test/v1/commons/jobs/hjob_1/complete', body: { delivery_pe_id: 'pe_reviewed' } });
+    await callProvianTool('release_job', { job_id: 'hjob_1', delivery_pe_id: 'pe_reviewed', step: 'record' }, ctx);
+    expect(calls.at(-1)).toMatchObject({ method: 'POST', url: 'https://relay.test/v1/commons/jobs/hjob_1/complete', body: { delivery_pe_id: 'pe_reviewed' } });
+  });
+
+  // Mutation that reddens it: drop the confirm() call before the plan — a release would be planned
+  // for a delivery the relay no longer shows.
+  it('RED: a delivery that changed after review gets no release plan', async () => {
+    const { ctx } = ctxFor((c) => (c.url.endsWith('/escrow')
+      ? { body: escrow({ status: 'funded', onchain_escrow_id: ID }) }
+      : { status: 409, body: { error: 'The delivery changed after you reviewed it.', code: 'delivery_changed' } }));
+    const out = await callProvianTool('release_job', { job_id: 'hjob_1', delivery_pe_id: 'pe_reviewed' }, ctx);
+    expect(out.isError).toBe(true);
+    expect(out.content[0].text).not.toContain(VIEM.release);
+  });
+
+  it('RED: release names no reviewed delivery — refused before any relay call', async () => {
+    const { ctx, calls } = ctxFor(() => ({ body: escrow({ status: 'funded', onchain_escrow_id: ID }) }));
+    expect(String(parse(await callProvianTool('release_job', { job_id: 'hjob_1' }, ctx)).error)).toContain('delivery_pe_id is required');
+    expect(String(parse(await callProvianTool('release_job', { job_id: 'hjob_1', step: 'record' }, ctx)).error)).toContain('delivery_pe_id is required');
+    expect(calls).toHaveLength(0);
   });
 
   // Mutation that reddens it: drop the BYTES32 onchain_escrow_id check in release_job — a plan
   // would be built for an escrow that was never funded.
   it('RED: release refuses an escrow with no on-chain id', async () => {
     const { ctx } = ctxFor(() => ({ body: escrow({ status: 'funded', onchain_escrow_id: null }) }));
-    expect(String(parse(await callProvianTool('release_job', { job_id: 'hjob_1' }, ctx)).error)).toContain('no on-chain escrow id');
+    expect(String(parse(await callProvianTool('release_job', { job_id: 'hjob_1', delivery_pe_id: 'pe_reviewed' }, ctx)).error)).toContain('no on-chain escrow id');
   });
 
   it('dispute plan returns disputeEscrow; record files reason + evidence', async () => {

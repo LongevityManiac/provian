@@ -3,8 +3,13 @@
  * person chooses a PIN and creates a passkey (Touch ID / Face ID / Windows Hello). Then the
  * wrapped screen runs exactly as on the phone, with the passkey prompt where the phone shows
  * Face ID. A browser that already has a vault goes straight to the screen.
+ *
+ * A browser that says it cannot give a passkey its PRF secret is told so before any passkey is
+ * made, so no one creates a passkey that cannot protect a wallet. When an earlier attempt left a
+ * passkey that never gave its secret, the next attempt asks that passkey again instead of making
+ * another (webVault).
  */
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, TextInput, StyleSheet, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -13,8 +18,8 @@ import { ActionTouchable } from '../components/ScreenActions';
 import BackButton from '../components/BackButton';
 import KeyboardSafeScrollView from '../components/KeyboardSafeScrollView';
 import { COLORS, SPACING, BORDER_RADIUS } from '../constants/theme';
-import { createVault, hasVault, PasskeyNoPrfError } from './web/webVault';
-import { PasskeyCancelledError, PasskeyUnavailableError, webAuthnAvailable } from './web/passkey';
+import { createVault, hasUnfinishedPasskey, hasVault, PasskeyNoPrfError } from './web/webVault';
+import { PasskeyCancelledError, PasskeyUnavailableError, prfSupport, webAuthnAvailable } from './web/passkey';
 import { MAX_PIN_LENGTH, MIN_PIN_LENGTH, pinIsAcceptable } from './web/keyDerivation';
 
 type ScreenProps = { navigation: { goBack(): void; canGoBack(): boolean; navigate(name: string): void } } & Record<string, unknown>;
@@ -25,7 +30,15 @@ export function WebVaultSetup({ onDone, onBack }: { onDone: () => void; onBack?:
     const [confirm, setConfirm] = useState('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const supported = webAuthnAvailable();
+    // 'no' only when the browser itself says it has no PRF: then no passkey is offered at all.
+    const [prf, setPrf] = useState<'yes' | 'no' | 'unknown'>('unknown');
+    const [resume, setResume] = useState(hasUnfinishedPasskey());
+    useEffect(() => {
+        let live = true;
+        prfSupport().then(answer => { if (live) setPrf(answer); }, () => undefined);
+        return () => { live = false; };
+    }, []);
+    const supported = webAuthnAvailable() && prf !== 'no';
 
     const create = async () => {
         if (busy) return;
@@ -40,6 +53,7 @@ export function WebVaultSetup({ onDone, onBack }: { onDone: () => void; onBack?:
             onDone();
         } catch (err) {
             setBusy(false);
+            setResume(hasUnfinishedPasskey());
             if (err instanceof PasskeyCancelledError) setError(t('webApp.vault.passkeyCancelled'));
             else if (err instanceof PasskeyUnavailableError) setError(t('webApp.vault.noPasskeys'));
             else if (err instanceof PasskeyNoPrfError) setError(t('webApp.vault.noPrf'));
@@ -55,7 +69,7 @@ export function WebVaultSetup({ onDone, onBack }: { onDone: () => void; onBack?:
                 <Text style={styles.title} accessibilityRole="header">{t('webApp.vault.title')}</Text>
                 <Text style={styles.body}>{t('webApp.vault.body')}</Text>
                 {!supported ? (
-                    <Text style={styles.error}>{t('webApp.vault.noPasskeys')}</Text>
+                    <Text style={styles.error}>{t(webAuthnAvailable() ? 'webApp.vault.prfUnsupported' : 'webApp.vault.noPasskeys')}</Text>
                 ) : (
                     <>
                         <Text style={styles.label}>{t('webApp.vault.pinLabel')}</Text>
@@ -69,7 +83,7 @@ export function WebVaultSetup({ onDone, onBack }: { onDone: () => void; onBack?:
                         <Text style={styles.note}>{t('webApp.vault.pinNote')}</Text>
                         {!!error && <Text style={styles.error} accessibilityLiveRegion="polite">{error}</Text>}
                         <ActionTouchable style={[styles.primary, busy && styles.disabled]} disabled={busy} onPress={() => { void create(); }}>
-                            {busy ? <ActivityIndicator color={COLORS.onPrimary} /> : <Text style={styles.primaryText}>{t('webApp.vault.create')}</Text>}
+                            {busy ? <ActivityIndicator color={COLORS.onPrimary} /> : <Text style={styles.primaryText}>{t(resume ? 'webApp.vault.useCreatedPasskey' : 'webApp.vault.create')}</Text>}
                         </ActionTouchable>
                     </>
                 )}

@@ -1,0 +1,218 @@
+diff --git a/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebChromeClient.java b/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebChromeClient.java
+index 07f73fd..a6cae8f 100644
+--- a/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebChromeClient.java
++++ b/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebChromeClient.java
+@@ -85,6 +85,21 @@ public class RNCWebChromeClient extends WebChromeClient implements LifecycleEven
+         this.mWebView = webView;
+     }
+ 
++    public static final String MEDIA_CAPTURE_MICROPHONE = "microphone";
++    public static final String MEDIA_CAPTURE_CAMERA = "camera";
++
++    /** scheme://host[:port] of a permission request's origin, lowercased; null when either part is missing. */
++    @androidx.annotation.Nullable
++    protected static String mediaCaptureOrigin(@androidx.annotation.Nullable Uri origin) {
++        if (origin == null) return null;
++        String scheme = origin.getScheme();
++        String host = origin.getHost();
++        if (scheme == null || host == null || scheme.isEmpty() || host.isEmpty()) return null;
++        String value = scheme.toLowerCase(java.util.Locale.ROOT) + "://" + host.toLowerCase(java.util.Locale.ROOT);
++        int port = origin.getPort();
++        return port == -1 ? value : value + ":" + port;
++    }
++
+     @Override
+     public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
+ 
+@@ -147,13 +162,20 @@ public class RNCWebChromeClient extends WebChromeClient implements LifecycleEven
+ 
+         grantedPermissions = new ArrayList<>();
+ 
++        // Camera and microphone go only to an origin the app allows (exact scheme://host[:port]),
++        // and only for a resource the app has said yes to. Anything else is denied: unknown = deny.
++        final String requestOrigin = mediaCaptureOrigin(request.getOrigin());
++        final boolean originAllowed = mWebView != null && mWebView.isMediaCaptureOriginAllowed(requestOrigin);
++
+         ArrayList<String> requestedAndroidPermissions = new ArrayList<>();
+         for (String requestedResource : request.getResources()) {
+             String androidPermission = null;
+ 
+             if (requestedResource.equals(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) {
++                if (!originAllowed || !mWebView.isMediaCaptureResourceGranted(MEDIA_CAPTURE_MICROPHONE)) continue;
+                 androidPermission = Manifest.permission.RECORD_AUDIO;
+             } else if (requestedResource.equals(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) {
++                if (!originAllowed || !mWebView.isMediaCaptureResourceGranted(MEDIA_CAPTURE_CAMERA)) continue;
+                 androidPermission = Manifest.permission.CAMERA;
+             } else if(requestedResource.equals(PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID)) {
+                 if (mAllowsProtectedMedia) {
+@@ -180,7 +202,11 @@ public class RNCWebChromeClient extends WebChromeClient implements LifecycleEven
+ 
+         // If all the permissions are already granted, send the response to the WebView synchronously
+         if (requestedAndroidPermissions.isEmpty()) {
+-            request.grant(grantedPermissions.toArray(new String[0]));
++            if (grantedPermissions.isEmpty()) {
++                request.deny();
++            } else {
++                request.grant(grantedPermissions.toArray(new String[0]));
++            }
+             grantedPermissions = null;
+             return;
+         }
+@@ -303,7 +329,11 @@ public class RNCWebChromeClient extends WebChromeClient implements LifecycleEven
+         if (shouldAnswerToPermissionRequest
+                 && permissionRequest != null
+                 && grantedPermissions != null) {
+-            permissionRequest.grant(grantedPermissions.toArray(new String[0]));
++            if (grantedPermissions.isEmpty()) {
++                permissionRequest.deny();
++            } else {
++                permissionRequest.grant(grantedPermissions.toArray(new String[0]));
++            }
+             permissionRequest = null;
+             grantedPermissions = null;
+         }
+diff --git a/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java b/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java
+index 80c6803..e9b97c6 100644
+--- a/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java
++++ b/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java
+@@ -44,7 +44,10 @@ import com.reactnativecommunity.webview.events.TopMessageEvent;
+ import org.json.JSONException;
+ import org.json.JSONObject;
+ 
++import java.util.ArrayList;
++import java.util.HashSet;
+ import java.util.List;
++import java.util.Locale;
+ import java.util.Map;
+ import java.util.Set;
+ 
+@@ -153,6 +156,40 @@ public class RNCWebView extends WebView implements LifecycleEventListener {
+       this.menuCustomItems = menuCustomItems;
+     }
+ 
++    // Camera and microphone: the origins (scheme://host[:port]) that may ever have them, and the
++    // resources ("microphone", "camera") the app has said yes to. Both start empty: unknown = deny.
++    protected List<String> mediaCaptureAllowedOrigins = new ArrayList<>();
++    protected Set<String> mediaCaptureGrantedResources = new HashSet<>();
++
++    public void setMediaCaptureAllowedOrigins(@Nullable List<String> origins) {
++      List<String> next = new ArrayList<>();
++      if (origins != null) {
++        for (String origin : origins) {
++          if (origin != null) next.add(origin.toLowerCase(Locale.ROOT));
++        }
++      }
++      this.mediaCaptureAllowedOrigins = next;
++    }
++
++    public void setMediaCaptureGrantedResources(@Nullable List<String> resources) {
++      Set<String> next = new HashSet<>();
++      if (resources != null) {
++        for (String resource : resources) {
++          if (resource != null) next.add(resource);
++        }
++      }
++      this.mediaCaptureGrantedResources = next;
++    }
++
++    /** Exact scheme://host[:port] match; a null or malformed origin is never allowed. */
++    public boolean isMediaCaptureOriginAllowed(@Nullable String origin) {
++      return origin != null && mediaCaptureAllowedOrigins.contains(origin.toLowerCase(Locale.ROOT));
++    }
++
++    public boolean isMediaCaptureResourceGranted(String resource) {
++      return mediaCaptureGrantedResources.contains(resource);
++    }
++
+     @Override
+     public ActionMode startActionMode(ActionMode.Callback callback, int type) {
+       if(menuCustomItems == null ){
+diff --git a/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewManagerImpl.kt b/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewManagerImpl.kt
+index f83033b..fbfbb6f 100644
+--- a/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewManagerImpl.kt
++++ b/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewManagerImpl.kt
+@@ -651,6 +651,25 @@ class RNCWebViewManagerImpl(private val newArch: Boolean = false) {
+       }
+     }
+ 
++    fun setMediaCaptureAllowedOrigins(viewWrapper: RNCWebViewWrapper, value: ReadableArray?) {
++        viewWrapper.webView.setMediaCaptureAllowedOrigins(readStrings(value))
++    }
++
++    fun setMediaCaptureGrantedResources(viewWrapper: RNCWebViewWrapper, value: ReadableArray?) {
++        viewWrapper.webView.setMediaCaptureGrantedResources(readStrings(value))
++    }
++
++    private fun readStrings(value: ReadableArray?): List<String> {
++        val out = ArrayList<String>()
++        if (value == null) return out
++        for (i in 0 until value.size()) {
++            if (value.getType(i) == com.facebook.react.bridge.ReadableType.String) {
++                value.getString(i)?.let { out.add(it) }
++            }
++        }
++        return out
++    }
++
+     fun setMenuCustomItems(viewWrapper: RNCWebViewWrapper, value: ReadableArray?) {
+         val view = viewWrapper.webView
+         when (value) {
+diff --git a/node_modules/react-native-webview/android/src/newarch/com/reactnativecommunity/webview/RNCWebViewManager.java b/node_modules/react-native-webview/android/src/newarch/com/reactnativecommunity/webview/RNCWebViewManager.java
+index 4709e28..4627eb1 100644
+--- a/node_modules/react-native-webview/android/src/newarch/com/reactnativecommunity/webview/RNCWebViewManager.java
++++ b/node_modules/react-native-webview/android/src/newarch/com/reactnativecommunity/webview/RNCWebViewManager.java
+@@ -220,6 +220,18 @@ public class RNCWebViewManager extends ViewGroupManager<RNCWebViewWrapper>
+         mRNCWebViewManagerImpl.setMediaPlaybackRequiresUserAction(view, value);
+     }
+ 
++    @Override
++    @ReactProp(name = "mediaCaptureAllowedOrigins")
++    public void setMediaCaptureAllowedOrigins(RNCWebViewWrapper view, @Nullable ReadableArray value) {
++        mRNCWebViewManagerImpl.setMediaCaptureAllowedOrigins(view, value);
++    }
++
++    @Override
++    @ReactProp(name = "mediaCaptureGrantedResources")
++    public void setMediaCaptureGrantedResources(RNCWebViewWrapper view, @Nullable ReadableArray value) {
++        mRNCWebViewManagerImpl.setMediaCaptureGrantedResources(view, value);
++    }
++
+     @Override
+     @ReactProp(name = "menuItems")
+     public void setMenuItems(RNCWebViewWrapper view, @Nullable ReadableArray items) {
+diff --git a/node_modules/react-native-webview/android/src/oldarch/com/reactnativecommunity/webview/RNCWebViewManager.java b/node_modules/react-native-webview/android/src/oldarch/com/reactnativecommunity/webview/RNCWebViewManager.java
+index 974337f..1a866b9 100644
+--- a/node_modules/react-native-webview/android/src/oldarch/com/reactnativecommunity/webview/RNCWebViewManager.java
++++ b/node_modules/react-native-webview/android/src/oldarch/com/reactnativecommunity/webview/RNCWebViewManager.java
+@@ -184,6 +184,16 @@ public class RNCWebViewManager extends ViewGroupManager<RNCWebViewWrapper> {
+         mRNCWebViewManagerImpl.setMessagingEnabled(view, value);
+     }
+ 
++    @ReactProp(name = "mediaCaptureAllowedOrigins")
++    public void setMediaCaptureAllowedOrigins(RNCWebViewWrapper view, @Nullable ReadableArray value) {
++        mRNCWebViewManagerImpl.setMediaCaptureAllowedOrigins(view, value);
++    }
++
++    @ReactProp(name = "mediaCaptureGrantedResources")
++    public void setMediaCaptureGrantedResources(RNCWebViewWrapper view, @Nullable ReadableArray value) {
++        mRNCWebViewManagerImpl.setMediaCaptureGrantedResources(view, value);
++    }
++
+     @ReactProp(name = "menuItems")
+     public void setMenuCustomItems(RNCWebViewWrapper view, @Nullable ReadableArray items) {
+         mRNCWebViewManagerImpl.setMenuCustomItems(view, items);
+diff --git a/node_modules/react-native-webview/src/RNCWebViewNativeComponent.ts b/node_modules/react-native-webview/src/RNCWebViewNativeComponent.ts
+index 7f4e6c4..8a285ca 100644
+--- a/node_modules/react-native-webview/src/RNCWebViewNativeComponent.ts
++++ b/node_modules/react-native-webview/src/RNCWebViewNativeComponent.ts
+@@ -146,6 +146,10 @@ export interface NativeProps extends ViewProps {
+   // Android only
+   allowFileAccess?: boolean;
+   allowsProtectedMedia?: boolean;
++  /** Origins (scheme://host[:port]) that may ever get the camera or microphone. Empty = none. */
++  mediaCaptureAllowedOrigins?: ReadonlyArray<string>;
++  /** Resources the app has said yes to: "microphone", "camera". Empty = none. */
++  mediaCaptureGrantedResources?: ReadonlyArray<string>;
+   allowsFullscreenVideo?: boolean;
+   androidLayerType?: WithDefault<'none' | 'software' | 'hardware', 'none'>;
+   cacheMode?: WithDefault<

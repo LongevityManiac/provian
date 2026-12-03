@@ -623,8 +623,10 @@ export interface VerifyEvmPvtBurnParams {
  * Returns ok=true only when ALL of these hold:
  *   - PVT-principal is enabled + configured for the chain (else fail-closed)
  *   - Receipt exists, status === 1, >= minConfirmations
+ *   - The transaction was sent by `expectedFrom` directly to the PVT token
+ *     (the burner's own burn, never a contract burning on their behalf)
  *   - Some receipt log is a Transfer(expectedFrom, 0x0, expectedAmountWei)
- *     emitted by the PVT contract address (case-insensitive on the address,
+ *     emitted by that PVT contract address (case-insensitive on the address,
  *     exact on the amount).
  */
 export async function verifyEvmPvtBurn(
@@ -675,7 +677,7 @@ export async function verifyEvmPvtBurn(
       // One leg without a receipt, a disagreement, or an RPC failure: refused, and retryable.
       return { ok: false, reason: `rpc_error: ${message}` };
     }
-    return matchPvtBurnLog(included.receipt, burnTokens, expectedFrom, expectedAmountWei, {
+    return matchDirectPvtBurn(included.receipt, burnTokens, expectedFrom, expectedAmountWei, {
       blockNumber: included.blockNumber,
       blockHash: included.blockHash,
       confirmations: 1,
@@ -714,11 +716,39 @@ export async function verifyEvmPvtBurn(
     };
   }
 
-  return matchPvtBurnLog(receipt, burnTokens, expectedFrom, expectedAmountWei, {
+  return matchDirectPvtBurn(receipt, burnTokens, expectedFrom, expectedAmountWei, {
     blockNumber: receipt.blockNumber,
     ...(typeof receipt.blockHash === 'string' ? { blockHash: receipt.blockHash.toLowerCase() } : {}),
     confirmations,
   });
+}
+
+/**
+ * A first-party burn is the burner's OWN transaction calling the PVT token directly: sent by
+ * `expectedFrom`, addressed to the token whose log records the burn. Any other transaction that
+ * happens to destroy the burner's PVT — a Recourse Pool membership burn or reversal, or any contract
+ * calling `burnFrom` — was not the burner's act and is never counted as their burn, so one burn can
+ * never be counted for two purposes. The burn log itself must still match exactly
+ * ({@link matchPvtBurnLog}).
+ */
+export function matchDirectPvtBurn(
+  receipt: ethers.TransactionReceipt,
+  burnTokens: readonly PvtBurnTokenAcceptance[],
+  expectedFrom: string,
+  expectedAmountWei: bigint,
+  at: { blockNumber: number; blockHash?: string; confirmations: number },
+): TxVerificationResult {
+  const sender = typeof receipt.from === 'string' ? receipt.from.toLowerCase() : null;
+  const target = typeof receipt.to === 'string' ? receipt.to.toLowerCase() : null;
+  if (sender === null || sender !== expectedFrom.toLowerCase()) {
+    return { ok: false, reason: 'burn_not_sent_by_burner', ...at };
+  }
+  const matched = matchPvtBurnLog(receipt, burnTokens, expectedFrom, expectedAmountWei, at);
+  if (!matched.ok) return matched;
+  if (target === null || target !== matched.tokenAddress) {
+    return { ok: false, reason: 'burn_not_a_direct_token_call', ...at };
+  }
+  return matched;
 }
 
 /**

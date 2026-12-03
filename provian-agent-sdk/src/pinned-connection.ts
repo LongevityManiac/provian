@@ -65,7 +65,20 @@ async function resolveProxyAddresses(hostname: string, resolveHost?: HostResolve
   }
 }
 
-/** The target is approved and the proxy socket pinned; CONNECT names an IP, never remote DNS. */
+/** Proxy answers to an IP-literal CONNECT that mean "name the host" (a hostname-filtering proxy). */
+const HOSTNAME_ONLY_REFUSALS = new Set([400, 403]);
+
+/**
+ * The target is approved and the proxy socket pinned. CONNECT names the approved target IP, so the
+ * proxy never resolves the destination. A proxy that filters by hostname refuses an IP-literal
+ * CONNECT (400 or 403); then, for an https:// target only, the tunnel is asked for once more by the
+ * approved hostname, and the request is sent only after TLS on that tunnel has verified a
+ * publicly trusted certificate for that exact hostname (SNI and certificate check on the name the
+ * guard approved). Wherever the proxy's own resolution leads, no request byte reaches a host that
+ * cannot prove it is that name — a private or internal host cannot — so the guard's refusal of
+ * private targets holds. A plain http:// target is never tunnelled by name (nothing would
+ * authenticate the far end), and an IP-literal target is always CONNECTed by its IP.
+ */
 export async function pinnedConnector(url: URL, addresses: readonly string[], resolveHost?: HostResolver): Promise<buildConnector.connector> {
   const direct = buildConnector({ lookup: pinnedLookup(url.hostname, addresses) });
   const proxyValue = proxyFor(url);
@@ -74,30 +87,45 @@ export async function pinnedConnector(url: URL, addresses: readonly string[], re
   if (!proxy) throw new Error('egress proxy protocol refused');
   const proxyIps = await resolveProxyAddresses(proxy.hostname, resolveHost);
   if (proxyIps.length === 0) throw new Error('egress proxy refused');
+  const bare = url.hostname.replace(/^\[|\]$/g, '');
+  const byNameAllowed = url.protocol === 'https:' && isIP(bare) === 0;
   return (options, callback) => {
-    const agent = proxy.protocol === 'https:' ? new https.Agent({ keepAlive: false }) : new http.Agent({ keepAlive: false });
     const address = addresses[0], port = options.port || (url.protocol === 'https:' ? '443' : '80');
-    const authority = `${isIP(address) === 6 ? `[${address}]` : address}:${port}`;
-    const headers: Record<string, string> = { host: authority };
-    if (proxy.username || proxy.password) headers['proxy-authorization'] = `Basic ${Buffer.from(`${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`).toString('base64')}`;
-    const transport = proxy.protocol === 'https:' ? https : http;
-    const request = transport.request(proxy, { method: 'CONNECT', path: authority, headers, agent, lookup: pinnedLookup(proxy.hostname, proxyIps), timeout: 10_000 });
+    const ipAuthority = `${isIP(address) === 6 ? `[${address}]` : address}:${port}`;
     let finished = false;
     const finish: buildConnector.Callback = (err, socket) => {
       if (finished) return; finished = true;
-      if (err) { agent.destroy(); callback(err, null); }
+      if (err) callback(err, null);
       else callback(null, socket!);
     };
-    request.on('timeout', () => request.destroy(new Error('egress proxy connection timed out')));
-    request.on('error', err => finish(err, null));
-    request.on('connect', (response, socket, head) => {
-      if (response.statusCode !== 200 || head.length) { socket.destroy(); finish(new Error('egress proxy tunnel refused'), null); return; }
-      // An IP-literal target (the DNS-over-HTTPS resolvers) sends no SNI (RFC 6066) and is
-      // verified against the certificate's IP SAN instead.
-      const bare = url.hostname.replace(/^\[|\]$/g, '');
-      if (url.protocol === 'https:') direct({ ...options, httpSocket: socket, ...(isIP(bare) ? {} : { servername: url.hostname }) }, finish);
-      else finish(null, socket);
-    });
-    request.end();
+    const tunnel = (authority: string, byName: boolean): void => {
+      const agent = proxy.protocol === 'https:' ? new https.Agent({ keepAlive: false }) : new http.Agent({ keepAlive: false });
+      const headers: Record<string, string> = { host: authority };
+      if (proxy.username || proxy.password) headers['proxy-authorization'] = `Basic ${Buffer.from(`${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`).toString('base64')}`;
+      const transport = proxy.protocol === 'https:' ? https : http;
+      const request = transport.request(proxy, { method: 'CONNECT', path: authority, headers, agent, lookup: pinnedLookup(proxy.hostname, proxyIps), timeout: 10_000 });
+      const fail = (err: Error): void => { agent.destroy(); finish(err, null); };
+      request.on('timeout', () => request.destroy(new Error('egress proxy connection timed out')));
+      request.on('error', err => fail(err));
+      request.on('connect', (response, socket, head) => {
+        if (response.statusCode !== 200 || head.length) {
+          socket.destroy();
+          // A hostname-filtering proxy: ask once more by the approved name (https only, see above).
+          if (!byName && byNameAllowed && head.length === 0 && HOSTNAME_ONLY_REFUSALS.has(response.statusCode ?? 0)) {
+            agent.destroy();
+            tunnel(`${url.hostname}:${port}`, true);
+            return;
+          }
+          fail(new Error('egress proxy tunnel refused'));
+          return;
+        }
+        // An IP-literal target (the DNS-over-HTTPS resolvers) sends no SNI (RFC 6066) and is
+        // verified against the certificate's IP SAN instead. A tunnel by name always verifies the name.
+        if (url.protocol === 'https:') direct({ ...options, httpSocket: socket, ...(isIP(bare) ? {} : { servername: url.hostname }) }, (err, tls) => err ? fail(err) : finish(null, tls));
+        else finish(null, socket);
+      });
+      request.end();
+    };
+    tunnel(ipAuthority, false);
   };
 }

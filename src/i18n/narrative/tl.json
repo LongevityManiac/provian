@@ -17,7 +17,7 @@
   "consentScreen.linkConstitution": "Basahin ang Konstitusyon ng Network",
   "commonsGovernance.constitutionTitle": "Ang Konstitusyon ng Network",
   "recovery.cloudRecoveryDesc": "Kapag na-set up ang cloud backup, mag-restore sa bagong device gamit ang parehong cloud account at password ng backup.",
-  "cloudBackupConfirm.doneSubtitleIos": "Naka-save sa iCloud Keychain ang naka-encrypt na backup ng wallet mo. Kapag naka-enable ang Keychain sync, mag-restore sa ibang device gamit ang parehong Apple account at password ng backup.",
+  "cloudBackupConfirm.doneSubtitleIos": "Naka-save sa iCloud Keychain ang naka-encrypt na backup ng wallet mo. Kapag naka-enable ang Keychain sync, mag-restore sa ibang device gamit ang parehong Apple account at password ng backup. Itago nang ligtas ang backup password mo: kapag nakalimutan mo ito, walang makakapagbukas ng backup, pati ang Provian.",
   "visionScreen.closingText": "Lumilikha ng halaga ang patunay. Lumilikha ang halaga ng mas maraming patunay.",
   "visionScreen.closingCta": "Gumawa ng wallet mo. Ikonekta ang mga ginagawa mo na. Tuparin ang salita mo. Maging karapat-dapat sa tiwala ng isang tao.",
   "visionScreen.footerNote": "Isang bukas na pamantayan para sa patunay na pagmamay-ari mo. Nagmi-mint ng PVT ang trabaho mo.",

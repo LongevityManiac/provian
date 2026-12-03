@@ -13,7 +13,7 @@ describe('github-webhook synthesizePush — input_origins (Prompt 2)', () => {
     after: '1111222233334444555566667777888899990000',
     repository: { full_name: 'LongevityManiac/provian-wallet', owner: { id: 42, login: 'LongevityManiac', type: 'User' } },
     head_commit: { id: '1111222233334444555566667777888899990000', url: 'https://github.com/LongevityManiac/provian-wallet/commit/1111222233334444555566667777888899990000', added: ['a.ts'], removed: [], modified: ['b.ts'] },
-    commits: [{ added: ['a.ts'], removed: [], modified: ['b.ts'] }],
+    commits: [{ id: '1111222233334444555566667777888899990000', distinct: true, url: 'https://github.com/LongevityManiac/provian-wallet/commit/1111222233334444555566667777888899990000', added: ['a.ts'], removed: [], modified: ['b.ts'] }],
   };
 
   it('captures repo + parent commit + head URL domain as forge_webhook-witnessed origins', () => {

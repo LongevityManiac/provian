@@ -1290,7 +1290,7 @@
         "identityComplete": "Identidad de GitHub vinculada."
       },
       "gitlab": {
-        "explainer": "Registra tu proyecto de GitLab para que sus entregas de webhook se atribuyan a esta billetera. Recibes un secreto de un solo uso para pegarlo en la configuración de webhooks del proyecto; GitLab confirma después cada entrega con él.",
+        "explainer": "Registra tu proyecto de GitLab para que sus commits nuevos puedan generar ganancias para sus autores demostrados. Recibes un secreto de un solo uso para pegarlo en la configuración de webhooks del proyecto; GitLab confirma después cada entrega con él.",
         "inputLabel": "ID del proyecto de GitLab",
         "inputPlaceholder": "ej., 42714038",
         "inputHelp": "En la página de GitLab de tu proyecto: menú de tres puntos > Copiar ID del proyecto. Solo números.",
@@ -1304,7 +1304,7 @@
         "readTokenHelp": "En GitLab: Settings > Access tokens > Add new token, rol Reporter, alcance read_api. El relay lo usa solo para confirmar commits, lo guarda cifrado y nunca vuelve a mostrarlo."
       },
       "bitbucket": {
-        "explainer": "Registra tu repositorio de Bitbucket para que sus entregas de webhook se atribuyan a esta billetera. Recibes un secreto de un solo uso para pegarlo en la configuración de webhooks del repositorio; Bitbucket firma después cada entrega con él.",
+        "explainer": "Registra tu repositorio de Bitbucket para que sus commits nuevos puedan generar ganancias para sus autores demostrados. Recibes un secreto de un solo uso para pegarlo en la configuración de webhooks del repositorio; Bitbucket firma después cada entrega con él.",
         "inputLabel": "UUID del repositorio de Bitbucket",
         "inputPlaceholder": "{a1b2c3d4-e5f6-a7b8-c9d0-e1f2a3b4c5d6}",
         "inputHelp": "Encuéntralo en la configuración del repositorio o mediante la API de Bitbucket: el {uuid} del repositorio. Las llaves son opcionales.",
@@ -1320,7 +1320,7 @@
       "contributors": {
         "openCta": "Colaboradores",
         "title": "Colaboradores",
-        "subtitle": "Los commits de este repositorio se atribuyen a su autor de git. Registra un agente colaborador para que sus pushes se atribuyan a su billetera. Tus propios commits se atribuyen automáticamente.",
+        "subtitle": "Los commits de aquí se atribuyen al autor de git cuya cuenta de la forja está demostrada ante una billetera. Un agente colaborador demuestra primero su propia cuenta de la forja; regístralo para que sus pushes se atribuyan a su billetera. En GitHub tus propios commits se atribuyen automáticamente. En GitLab y Bitbucket se te atribuyen cuando tu cuenta está demostrada: entrega al relay tu propio token de acceso personal como token de lectura.",
         "listTitle": "Identidades registradas",
         "empty": "Aún no hay identidades de colaboradores registradas.",
         "loadError": "No se pudieron cargar los colaboradores. Desliza hacia abajo para reintentar.",
@@ -1351,10 +1351,27 @@
         "errorGeneric": "Algo salió mal. Inténtalo de nuevo.",
         "mintNote": "Registrarse establece la atribución, no es actividad y no acuña por separado. Los pushes verificados acuñan PVT una sola vez con el valor mejor respaldado."
       },
+      "identity": {
+        "title": "Demuestra que esta cuenta es tuya",
+        "gitlab": {
+          "explainer": "Tus propios commits ganan para ti en cuanto GitLab confirma que la cuenta es tuya, tanto en proyectos públicos como privados. Crea un token de acceso personal de GitLab solo con el alcance read_user y pégalo aquí. Puedes eliminar el token en GitLab en cuanto termines."
+        },
+        "bitbucket": {
+          "explainer": "Tus propios commits ganan para ti en cuanto Bitbucket confirma que la cuenta es tuya, tanto en repositorios públicos como privados. Crea un token de API de Bitbucket solo con el alcance read:user:bitbucket y pégalo aquí como your-Atlassian-email:token. Puedes revocar el token en Bitbucket en cuanto termines."
+        },
+        "privacy": "Con este token, Provian pregunta a la forja de quién es la cuenta y qué direcciones de correo ha confirmado. Provian guarda solo un hash unidireccional de cada dirección confirmada y nunca guarda el token, y este teléfono tampoco lo guarda.",
+        "label": "Token personal",
+        "cta": "Demostrar mi cuenta",
+        "proven": "Demostrado como {{username}}. Los commits hechos con sus direcciones de correo confirmadas ya pueden ganar para ti.",
+        "noEmails": "Demostrado como {{username}}, pero no se pudo leer ninguna dirección de correo confirmada. Los commits se asocian por el correo de su autor, así que da al token permiso para leer tus direcciones de correo y vuelve a demostrarlo.",
+        "refused": "La forja rechazó ese token. Comprueba que pertenece a tu propia cuenta y tiene el alcance indicado arriba, y vuelve a intentarlo.",
+        "notPerson": "Ese token pertenece a una cuenta de bot, de proyecto o de equipo, no a una persona. Usa un token de tu propia cuenta.",
+        "invalid": "Eso no parece un token."
+      },
       "readAccess": {
         "needed": "Privado: los pushes se registran pero no se acuñan hasta que des al relay acceso de lectura.",
         "given": "Acceso de lectura concedido: los pushes se confirman y se acuñan.",
-        "public": "Público: los pushes se confirman y se acuñan.",
+        "public": "Público: cada commit nuevo se confirma con la forja y se acuña para su autor demostrado.",
         "addCta": "Dar acceso de lectura",
         "saveCta": "Guardar token",
         "remove": "Quitar acceso",
@@ -1882,7 +1899,9 @@
     "backupForWallet": "Billetera {{addressStart}}…{{addressEnd}}",
     "earlierBackupLabel": "Copia anterior (billetera no registrada)",
     "chooseAnotherBackup": "Elegir otra copia de seguridad",
-    "restoreFailedPlain": "No se pudo leer el respaldo desde la nube. Revisa tu conexión e inténtalo de nuevo, o restaura con tu frase de recuperación."
+    "restoreFailedPlain": "No se pudo leer el respaldo desde la nube. Revisa tu conexión e inténtalo de nuevo, o restaura con tu frase de recuperación.",
+    "titleReadFailed": "No se pudo leer tu respaldo",
+    "useAnotherGoogleAccount": "Usar otra cuenta de Google"
   },
   "importRecovery": {
     "title": "Restaurar desde frase de recuperación",
@@ -2522,7 +2541,13 @@
     "providerNotInCatalog": "El proveedor \"{{providerId}}\" no está en el catálogo.",
     "failedToLoad": "No se pudo cargar",
     "restoreVoice": "La voz se detuvo mientras no estabas. Toca para volver a activar el micrófono.",
-    "retry": "Reintentar"
+    "retry": "Reintentar",
+    "mediaPromptMicrophone": "¿Permitir que {{provider}} use tu micrófono?",
+    "mediaPromptCamera": "¿Permitir que {{provider}} use tu cámara?",
+    "mediaPromptBoth": "¿Permitir que {{provider}} use tu micrófono y tu cámara?",
+    "mediaPromptBody": "Solo la propia página de {{provider}} puede pedirlo, y solo mientras este chat esté abierto.",
+    "mediaAllow": "Permitir",
+    "mediaDeny": "No permitir"
   },
   "claims": {
     "headerTitle": "Reclamaciones",
@@ -2543,11 +2568,6 @@
   },
   "cloudBackupConfirm": {
     "titleEnter": "Establece una contraseña de respaldo",
-    "otherWalletTitle": "Ya existe una copia de seguridad de otra billetera",
-    "otherWalletMessage": "Esta cuenta en la nube ya tiene una copia de seguridad de la billetera {{address}}. «Conservar ambas» guarda esta billetera por separado y deja esa copia como está, para que ambas billeteras puedan restaurarse. «Reemplazar copia» la sobrescribe, y esa billetera ya no podrá restaurarse desde la nube.",
-    "otherWalletMessageUnknown": "Esta cuenta en la nube ya tiene una copia de seguridad de otra billetera. «Conservar ambas» guarda esta billetera por separado y deja esa copia como está, para que ambas billeteras puedan restaurarse. «Reemplazar copia» la sobrescribe, y esa billetera ya no podrá restaurarse desde la nube.",
-    "keepBothBackups": "Conservar ambas",
-    "replaceBackup": "Reemplazar copia",
     "subtitleEnter": "Provian crea una copia cifrada de tu billetera y la guarda en {{location}}. Solo esta contraseña puede desbloquearla. Provian no puede leerla, no puede restablecer esta contraseña ni recuperar tu billetera por ti. Necesitarás esta contraseña para restaurar tu billetera en un dispositivo nuevo.",
     "locationIos": "tu iCloud Keychain",
     "locationAndroid": "tu Google Drive (en una carpeta oculta y exclusiva de la app)",
@@ -2562,8 +2582,8 @@
     "titleCreating": "Creando respaldo…",
     "subtitleCreating": "Cifrando los metadatos de la billetera con tu contraseña y sincronizando con {{cloudName}}. Esto puede tardar unos minutos en teléfonos más antiguos; mantén la app abierta.",
     "titleDone": "Respaldo completo",
-    "doneSubtitleIos": "Tu copia cifrada de la cartera está guardada en el Llavero de iCloud. Con la sincronización activada, puedes restaurarla en otro dispositivo usando la misma cuenta Apple y tu contraseña de respaldo.",
-    "doneSubtitleAndroid": "Tu billetera está respaldada en Google Drive. Si pierdes este teléfono o consigues uno nuevo, inicia sesión en la misma cuenta de Google y tu billetera estará esperándote.",
+    "doneSubtitleIos": "Tu copia cifrada de la cartera está guardada en el Llavero de iCloud. Con la sincronización activada, puedes restaurarla en otro dispositivo usando la misma cuenta Apple y tu contraseña de respaldo. Guarda bien tu contraseña del respaldo: si la olvidas, nadie puede abrir el respaldo, ni siquiera Provian.",
+    "doneSubtitleAndroid": "Tu billetera está respaldada en Google Drive. Si pierdes este teléfono o consigues uno nuevo, inicia sesión en la misma cuenta de Google y tu billetera estará esperándote. Guarda bien tu contraseña del respaldo: si la olvidas, nadie puede abrir el respaldo, ni siquiera Provian.",
     "errorMinLength": "La contraseña de respaldo debe tener al menos {{min}} caracteres.",
     "errorMismatch": "Las entradas no coincidieron. Inténtalo de nuevo.",
     "errorBackupFailed": "Falló el respaldo.",
@@ -3762,6 +3782,7 @@
     "releaseReview": "¿Liberar {{amount}} del depósito a {{to}}? Tu billetera firma una transacción. No se puede deshacer.",
     "releaseDoneMessage": "Pago liberado. El trabajo está completo.",
     "releasePendingMessage": "Tu liberación se envió. El trabajo se actualiza cuando la liberación se ve en la cadena.",
+    "deliveryChangedMessage": "La entrega cambió después de que la revisaste. No se liberó nada. Revisa la nueva entrega y vuelve a liberar.",
     "releasePendingPoster": "La liberación del pago está pendiente: el trabajo se actualiza cuando se ve en la cadena.",
     "releasePendingWorker": "Quien paga confirmó el trabajo. La liberación del pago está pendiente y el trabajo se actualiza cuando se ve en la cadena.",
     "releaseCheckAgain": "Comprobar la liberación",
@@ -5376,25 +5397,27 @@
       "passkeyCancelled": "No se creó la llave de acceso. Inténtalo de nuevo.",
       "noPasskeys": "Este navegador no puede usar llaves de acceso. Abre Provian en una versión actual de Safari, Chrome, Edge o Firefox.",
       "failed": "No se pudo configurar la llave de acceso: {{message}}",
-      "noPrf": "Esta llave de acceso no puede proteger una billetera en este navegador. Guarda la llave de acceso en el Llavero de iCloud, el Gestor de contraseñas de Google o un gestor de contraseñas que admita el cifrado con llaves de acceso, en una versión actual de Chrome, Safari o Edge, e inténtalo de nuevo."
+      "noPrf": "Esta llave de acceso no puede proteger una billetera en este navegador. Guarda la llave de acceso en el Llavero de iCloud, el Gestor de contraseñas de Google o un gestor de contraseñas que admita el cifrado con llaves de acceso, en una versión actual de Chrome, Safari o Edge, e inténtalo de nuevo.",
+      "prfUnsupported": "Este navegador no puede usar una llave de acceso para proteger una billetera, porque no admite el cifrado con llaves de acceso. Abre Provian en una versión actual de Safari, Chrome o Edge.",
+      "useCreatedPasskey": "Continuar con la llave de acceso que creaste"
     },
     "backup": {
       "title": "Respalda tu billetera",
       "doneTitle": "Tu billetera está respaldada",
       "body": "Elige un respaldo antes de usar tu billetera. Sin uno, perder este navegador significa perder la billetera.",
       "passkeyTitle": "Respaldar con tu llave de acceso",
-      "passkeyDesc": "Provian guarda tu frase de recuperación cifrada con tu llave de acceso y tu PIN. Provian nunca puede abrirla. Dondequiera que abras Provian en la web, tu llave de acceso y tu PIN restauran tu billetera.",
+      "passkeyDesc": "Provian guarda tu frase de recuperación cifrada con tu llave de acceso y tu PIN. Provian nunca puede abrirla. Dondequiera que abras Provian en la web, tu llave de acceso y tu PIN restauran tu billetera. Si olvidas tu PIN, nadie puede abrir este respaldo, ni siquiera Provian.",
       "driveTitle": "Respaldar en Google Drive",
-      "driveDesc": "Tu frase de recuperación se cifra con una contraseña de copia de seguridad que tú eliges y se guarda en una carpeta privada de Provian en tu Google Drive. Se puede restaurar en Android y en la web.",
+      "driveDesc": "Tu frase de recuperación se cifra con una contraseña de copia de seguridad que tú eliges y se guarda en una carpeta privada de Provian en tu Google Drive. Se puede restaurar en Android y en la web. Si olvidas la contraseña del respaldo, nadie puede abrirlo, ni siquiera Provian.",
       "phraseTitle": "Anota tu frase de recuperación",
       "phraseDesc": "Copia tus 12 palabras en papel y guárdalas en un lugar seguro.",
       "recommended": "Recomendado",
       "recommendedApple": "Recomendado en dispositivos Apple",
       "passkeyPrompt": "Respalda tu billetera con tu llave de acceso",
       "googleNotSignedIn": "No has iniciado sesión en Google Drive. Inténtalo de nuevo y elige tu cuenta de Google.",
-      "otherWalletMessage": "Este Google Drive ya tiene un respaldo de otra billetera Provian. ¿Conservar ambos respaldos o reemplazarlo con el respaldo de esta billetera?",
       "failed": "El respaldo no se completó: {{message}}",
-      "note": "Puedes agregar otro respaldo más tarde en Configuración."
+      "note": "Puedes agregar otro respaldo más tarde en Configuración.",
+      "passkeyNotSynced": "Esta llave de acceso solo está en este dispositivo, así que no puede guardar tu respaldo: perder este dispositivo haría perder la billetera y el respaldo a la vez. Respalda en Google Drive o anota tu frase de recuperación."
     },
     "restore": {
       "optionTitle": "Restaurar con tu llave de acceso",
@@ -5450,7 +5473,9 @@
     "homeScreen": {
       "beforeWallet": "Agrega Provian a tu pantalla de inicio antes de crear tu billetera, para que se quede en este dispositivo: toca Compartir (dentro de ••• en los iPhone más nuevos) y luego Agregar a inicio.",
       "withWallet": "Agrega Provian a tu pantalla de inicio para que tu billetera se quede en este dispositivo: toca Compartir (dentro de ••• en los iPhone más nuevos), luego Agregar a inicio, y restaura ahí tu billetera una vez con tu respaldo.",
-      "hide": "Ocultar"
+      "hide": "Ocultar",
+      "macBeforeWallet": "Agrega Provian al Dock antes de crear tu billetera, para que Safari la conserve en este Mac: elige Archivo y luego Agregar al Dock.",
+      "macWithWallet": "Agrega Provian al Dock para que Safari conserve tu billetera en este Mac: elige Archivo, luego Agregar al Dock, y restaura allí tu billetera una vez con tu respaldo."
     },
     "appStore": {
       "title": "Provian está en el App Store",

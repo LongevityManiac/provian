@@ -133,12 +133,19 @@ describe('money legs — key intake + record-only paths', () => {
     expect(calls[0]).toMatchObject({ method: 'POST', url: 'https://relay.test/v1/commons/jobs/hjob_1/fund', body: { tx_hash: hash } });
   });
 
-  it('job-release --record-only POSTs /complete; without it and without a key it refuses', async () => {
-    await cmdJobRelease({ job: 'hjob_1', 'record-only': true });
-    expect(calls[0].url).toBe('https://relay.test/v1/commons/jobs/hjob_1/complete');
-    const r = await cmdJobRelease({ job: 'hjob_1' });
+  it('job-release --record-only POSTs /complete naming the reviewed delivery; without it and without a key it refuses', async () => {
+    await cmdJobRelease({ job: 'hjob_1', delivery: 'pe_reviewed', 'record-only': true });
+    expect(calls[0]).toMatchObject({ url: 'https://relay.test/v1/commons/jobs/hjob_1/complete', body: { delivery_pe_id: 'pe_reviewed' } });
+    const r = await cmdJobRelease({ job: 'hjob_1', delivery: 'pe_reviewed' });
     expect((r as { status?: string }).status).toBe('error');
     expect(calls).toHaveLength(1);
+  });
+
+  it('RED: job-release without --delivery is refused before any request', async () => {
+    const r = await cmdJobRelease({ job: 'hjob_1', 'record-only': true });
+    expect((r as { status?: string }).status).toBe('error');
+    expect(String((r as { error?: string }).error)).toContain('--delivery');
+    expect(calls).toHaveLength(0);
   });
 });
 

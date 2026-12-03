@@ -12,8 +12,26 @@
  * the browser's storage be attacked with PIN guesses alone. With PRF every guess needs the
  * authenticator, so the store on disk cannot be attacked offline. Wrong PINs: after five in a row
  * the vault makes the person wait, doubling each time (capped at one hour).
+ *
+ * A browser that says it cannot do PRF is told so before any passkey is made (withWebVault). A
+ * passkey made by an attempt that did not get its PRF secret is asked again on the next attempt
+ * instead of making another one; one that turns out to have no PRF is reported to its provider
+ * as unusable (where the browser can), so tries never pile up stray passkeys.
+ *
+ * The vault asks the browser to keep its storage (navigator.storage.persist), so it is not cleared
+ * to make room; Safari can still clear a site's storage after seven days without a visit, which is
+ * why Safari users are asked to add Provian to the Home Screen or the Dock (WebHomeScreenHint).
  */
-import { createPasskey, getPasskey, PasskeyUnavailableError, type PasskeyAssertion } from './passkey';
+import {
+    createPasskey,
+    forgetUnusablePasskey,
+    getPasskey,
+    passkeyIsSynced,
+    PasskeyCancelledError,
+    PasskeyUnavailableError,
+    type CreatedPasskey,
+    type PasskeyAssertion,
+} from './passkey';
 import { deriveAesKey, pinKeyBytes, pinIsAcceptable, VAULT_INFO } from './keyDerivation';
 import { bufferOf, fromB64, fromB64Url, fromUtf8, open, seal, toB64, toB64Url, utf8, type Sealed } from './webKv';
 
@@ -29,6 +47,12 @@ export interface VaultRecord {
     wrappedDek: Sealed;
     publicKeySpki?: string | null;
     publicKeyAlgorithm?: number | null;
+    /**
+     * Whether the passkey is synced beyond this device (backup-eligible and backed up), as the
+     * authenticator last said; null or absent when it did not say. The vault works either way; a
+     * passkey backup needs a synced passkey.
+     */
+    synced?: boolean | null;
     createdAt: number;
     failures?: number;
     lockedUntil?: number;
@@ -87,6 +111,29 @@ function writeVault(record: VaultRecord): void {
 }
 
 export const hasVault = (): boolean => readVault() !== null;
+
+/**
+ * Ask the browser to keep this site's storage (where the vault lives) instead of clearing it to
+ * make room. Browsers decide for themselves; the answer is not needed for anything. Never throws.
+ */
+export async function requestPersistentStorage(): Promise<boolean> {
+    try {
+        const storage = (globalThis as unknown as { navigator?: { storage?: { persisted?: () => Promise<boolean>; persist?: () => Promise<boolean> } } }).navigator?.storage;
+        if (!storage?.persist) return false;
+        if (storage.persisted && await storage.persisted()) return true;
+        return await storage.persist();
+    } catch {
+        return false;
+    }
+}
+
+/** A passkey made by a vault attempt that ended before its PRF secret was read: asked again next time. */
+let unfinishedPasskey: CreatedPasskey | null = null;
+
+/** Whether the next createVault asks the passkey an earlier attempt made instead of making a new one. */
+export function hasUnfinishedPasskey(): boolean {
+    return unfinishedPasskey !== null;
+}
 export const isVaultOpen = (): boolean => state !== null;
 
 function secretFor(record: VaultRecord, assertion: { prf: Uint8Array | null }): Uint8Array {
@@ -102,22 +149,35 @@ async function kekFor(record: VaultRecord, secret: Uint8Array, pin: string): Pro
 
 /**
  * Create the vault: a new passkey (one prompt) and the PIN. Leaves the vault open.
- * If the passkey returned no PRF at creation, one more passkey prompt fetches it; a passkey that
- * has no PRF at all is refused (PasskeyNoPrfError) and no vault is written.
+ * If the passkey returned no PRF at creation, one more passkey prompt fetches it. If that prompt is
+ * cancelled or fails, the passkey is kept for the next attempt, which asks it again rather than
+ * making another. A passkey that answers with no PRF at all is refused (PasskeyNoPrfError), reported
+ * to its provider as unusable, and no vault is written.
  */
 export async function createVault(pin: string, label: string): Promise<{ credentialId: string; prf: boolean }> {
     if (!pinIsAcceptable(pin)) throw new Error('pin_invalid');
-    const created = await createPasskey(label);
+    const created = unfinishedPasskey ?? await createPasskey(label);
     let prf = created.prf;
+    let synced = created.synced;
     if (!prf) {
+        let answer: PasskeyAssertion;
         try {
-            prf = (await getPasskey({ allow: [created.credentialId] })).prf;
+            answer = await getPasskey({ allow: [created.credentialId] });
         } catch (err) {
             if (err instanceof PasskeyUnavailableError) throw err;
-            prf = null;
+            // Cancelled or failed: the passkey exists; the next attempt asks it again.
+            unfinishedPasskey = created;
+            throw err instanceof PasskeyCancelledError ? err : new PasskeyCancelledError();
         }
+        prf = answer.prf;
+        synced = passkeyIsSynced(answer.authenticatorData);
     }
-    if (!prf) throw new PasskeyNoPrfError();
+    if (!prf) {
+        unfinishedPasskey = null;
+        await forgetUnusablePasskey(created.credentialId);
+        throw new PasskeyNoPrfError();
+    }
+    unfinishedPasskey = null;
     const pinSalt = crypto.getRandomValues(new Uint8Array(32));
     const record: VaultRecord = {
         v: 1,
@@ -127,6 +187,7 @@ export async function createVault(pin: string, label: string): Promise<{ credent
         wrappedDek: { iv: '', ct: '' },
         publicKeySpki: created.publicKeySpki ? toB64(created.publicKeySpki) : null,
         publicKeyAlgorithm: created.publicKeyAlgorithm,
+        synced,
         createdAt: Date.now(),
     };
     const dekRaw = crypto.getRandomValues(new Uint8Array(32));
@@ -134,6 +195,7 @@ export async function createVault(pin: string, label: string): Promise<{ credent
     const dek = await crypto.subtle.importKey('raw', bufferOf(dekRaw), 'AES-GCM', false, ['encrypt', 'decrypt']);
     dekRaw.fill(0);
     writeVault(record);
+    void requestPersistentStorage();
     state = { dek, prf, pin, verifiedAt: Date.now() };
     notify();
     return { credentialId: record.credentialId, prf: record.prf };
@@ -160,6 +222,7 @@ export async function createVaultFromPasskey(
         wrappedDek: { iv: '', ct: '' },
         publicKeySpki: publicKey?.spki ?? null,
         publicKeyAlgorithm: publicKey?.algorithm ?? null,
+        synced: passkeyIsSynced(assertion.authenticatorData),
         createdAt: Date.now(),
     };
     const dekRaw = crypto.getRandomValues(new Uint8Array(32));
@@ -167,6 +230,7 @@ export async function createVaultFromPasskey(
     const dek = await crypto.subtle.importKey('raw', bufferOf(dekRaw), 'AES-GCM', false, ['encrypt', 'decrypt']);
     dekRaw.fill(0);
     writeVault(record);
+    void requestPersistentStorage();
     state = { dek, prf: assertion.prf, pin, verifiedAt: Date.now() };
     notify();
 }
@@ -197,7 +261,10 @@ export async function unlockVault(pin: string, assertion?: PasskeyAssertion): Pr
     }
     const dek = await crypto.subtle.importKey('raw', bufferOf(dekRaw), 'AES-GCM', false, ['encrypt', 'decrypt']);
     dekRaw.fill(0);
-    if (record.failures || record.lockedUntil) writeVault({ ...record, failures: 0, lockedUntil: undefined });
+    // The authenticator says on every answer whether the passkey is synced now; keep the latest.
+    const synced = passkeyIsSynced(passkey.authenticatorData);
+    if (record.failures || record.lockedUntil || record.synced !== synced) writeVault({ ...record, failures: 0, lockedUntil: undefined, synced });
+    void requestPersistentStorage();
     state = { dek, prf: secret, pin, verifiedAt: Date.now() };
     notify();
 }
@@ -237,6 +304,22 @@ export function openVaultSecrets(): { prf: Uint8Array; pin: string; credentialId
 
 export function vaultHasPrf(): boolean {
     return readVault()?.prf === true;
+}
+
+/**
+ * Whether this vault's passkey can carry a passkey backup: false when the authenticator said it
+ * lives on this device only (losing the device would lose the wallet and the backup together);
+ * true when it said it is synced; null when it never said (the relay checks at backup time).
+ */
+export function vaultPasskeySynced(): boolean | null {
+    const synced = readVault()?.synced;
+    return typeof synced === 'boolean' ? synced : null;
+}
+
+/** Record what a fresh passkey answer said about syncing (a passkey backup attempt reads it). */
+export function noteVaultPasskeySynced(synced: boolean): void {
+    const record = readVault();
+    if (record && record.synced !== synced) writeVault({ ...record, synced });
 }
 
 export function vaultHasPublicKey(): boolean {

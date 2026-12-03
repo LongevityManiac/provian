@@ -150,7 +150,7 @@ describe('completeHumanJob — settlement truth', () => {
   it('settles the job when the escrow is already released: completed + payment_released + receipt', async () => {
     const { deps, jobDoc, profileDoc } = makeDeps({ job: baseJob(), escrow: releasedEscrow });
 
-    const result = await completeHumanJob(deps, 'poster', 'agent_poster', '0xposter', 'hjob_1');
+    const result = await completeHumanJob(deps, 'poster', 'agent_poster', '0xposter', 'hjob_1', 'pe_delivered');
 
     expect(result.status).toBe('completed');
     const job = jobDoc.data() as Record<string, unknown>;
@@ -175,7 +175,7 @@ describe('completeHumanJob — settlement truth', () => {
     // Pre-timeout, no depositor release: the bridge fails closed.
     mockCompleteEscrow.mockRejectedValue(new Error('Escrow funds are not yet released on-chain.'));
 
-    const result = await completeHumanJob(deps, 'poster', 'agent_poster', '0xposter', 'hjob_1');
+    const result = await completeHumanJob(deps, 'poster', 'agent_poster', '0xposter', 'hjob_1', 'pe_delivered');
 
     expect(result.status).toBe('in_progress'); // honest: work confirmed, payment pending
     expect(result.payment_release_pending).toBe(true);
@@ -193,7 +193,7 @@ describe('completeHumanJob — settlement truth', () => {
     });
     mockCompleteEscrow.mockRejectedValue(new Error('still pre-timeout'));
 
-    await completeHumanJob(deps, 'poster', 'agent_poster', '0xposter', 'hjob_1');
+    await completeHumanJob(deps, 'poster', 'agent_poster', '0xposter', 'hjob_1', 'pe_delivered');
 
     expect(pePEs('human_job_completed')).toHaveLength(0); // already recorded — no duplicate
     expect(mockCompleteEscrow).toHaveBeenCalledTimes(1); // the bridge is retried
@@ -203,7 +203,7 @@ describe('completeHumanJob — settlement truth', () => {
     const { deps } = makeDeps({ job: baseJob(), escrow: releasedEscrow });
 
     await expect(
-      completeHumanJob(deps, 'worker', 'agent_worker', '0xworker', 'hjob_1'),
+      completeHumanJob(deps, 'worker', 'agent_worker', '0xworker', 'hjob_1', 'pe_delivered'),
     ).rejects.toThrow('Only the job poster can confirm completion');
   });
 
@@ -211,7 +211,7 @@ describe('completeHumanJob — settlement truth', () => {
     const { deps } = makeDeps({ job: baseJob({ completion_pe_id: undefined }), escrow: releasedEscrow });
 
     await expect(
-      completeHumanJob(deps, 'poster', 'agent_poster', '0xposter', 'hjob_1'),
+      completeHumanJob(deps, 'poster', 'agent_poster', '0xposter', 'hjob_1', 'pe_delivered'),
     ).rejects.toThrow('Work has not been delivered yet');
   });
 
@@ -222,7 +222,7 @@ describe('completeHumanJob — settlement truth', () => {
       escrow: { ...releasedEscrow, release_tx_hash: undefined },
     });
 
-    const result = await completeHumanJob(deps, 'poster', 'agent_poster', '0xposter', 'hjob_1');
+    const result = await completeHumanJob(deps, 'poster', 'agent_poster', '0xposter', 'hjob_1', 'pe_delivered');
 
     expect(result.status).toBe('in_progress');
     expect(result.payment_release_pending).toBe(true);

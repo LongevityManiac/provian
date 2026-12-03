@@ -26,6 +26,75 @@ export function webAuthnAvailable(): boolean {
         && !!navigator.credentials?.create;
 }
 
+type ClientCapabilities = Record<string, boolean | undefined>;
+type PublicKeyCredentialStatics = {
+    getClientCapabilities?: () => Promise<ClientCapabilities>;
+    signalUnknownCredential?: (options: { rpId: string; credentialId: string }) => Promise<void>;
+};
+
+function credentialStatics(): PublicKeyCredentialStatics | null {
+    if (typeof window === 'undefined' || typeof window.PublicKeyCredential !== 'function') return null;
+    return window.PublicKeyCredential as unknown as PublicKeyCredentialStatics;
+}
+
+/**
+ * Whether this browser can give a passkey its PRF secret, asked before any passkey is made:
+ * 'no' when the browser says it cannot (a wallet cannot be protected here), 'yes' when it says it
+ * can, 'unknown' when the browser does not say (older browsers; the passkey itself then decides).
+ * A 'yes' is about the browser only: an authenticator without PRF is still refused after it answers.
+ */
+export async function prfSupport(): Promise<'yes' | 'no' | 'unknown'> {
+    const statics = credentialStatics();
+    if (!statics || typeof statics.getClientCapabilities !== 'function') return 'unknown';
+    try {
+        const capabilities = await statics.getClientCapabilities();
+        const prf = capabilities?.['extension:prf'];
+        return prf === true ? 'yes' : prf === false ? 'no' : 'unknown';
+    } catch {
+        return 'unknown';
+    }
+}
+
+/**
+ * Tell the passkey provider that a passkey this site made is of no use (it has no PRF secret), so
+ * it can remove it rather than leave a stray "Provian wallet" passkey behind. Only where the
+ * browser offers it; never throws.
+ */
+export async function forgetUnusablePasskey(credentialId: Uint8Array): Promise<boolean> {
+    const statics = credentialStatics();
+    if (!statics || typeof statics.signalUnknownCredential !== 'function') return false;
+    try {
+        await statics.signalUnknownCredential({ rpId: rpId(), credentialId: toB64Url(credentialId) });
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * The flags byte of WebAuthn authenticator data. `backupEligible` (BE): the passkey can be synced
+ * to the person's other devices (iCloud Keychain, Google Password Manager, a password manager);
+ * `backedUp` (BS): it is synced now. A passkey with neither lives on this one device only.
+ */
+export interface AuthenticatorFlags { userPresent: boolean; userVerified: boolean; backupEligible: boolean; backedUp: boolean }
+
+export function authenticatorFlags(authenticatorData: Uint8Array): AuthenticatorFlags | null {
+    if (authenticatorData.length < 37) return null;
+    const flags = authenticatorData[32];
+    return {
+        userPresent: (flags & 0x01) !== 0,
+        userVerified: (flags & 0x04) !== 0,
+        backupEligible: (flags & 0x08) !== 0,
+        backedUp: (flags & 0x10) !== 0,
+    };
+}
+
+/** Whether a passkey is synced beyond this device (eligible for backup AND backed up now). */
+export function passkeyIsSynced(authenticatorData: Uint8Array): boolean {
+    const flags = authenticatorFlags(authenticatorData);
+    return flags !== null && flags.backupEligible && flags.backedUp;
+}
+
 export async function platformAuthenticatorAvailable(): Promise<boolean> {
     if (!webAuthnAvailable()) return false;
     try {
@@ -60,6 +129,8 @@ export interface CreatedPasskey {
     prf: Uint8Array | null;
     publicKeySpki: Uint8Array | null;
     publicKeyAlgorithm: number | null;
+    /** Synced beyond this device at creation (BE and BS set); null when the browser does not say. */
+    synced: boolean | null;
 }
 
 export async function createPasskey(label: string): Promise<CreatedPasskey> {
@@ -86,11 +157,13 @@ export async function createPasskey(label: string): Promise<CreatedPasskey> {
     const response = credential.response as AuthenticatorAttestationResponse;
     const spki = typeof response.getPublicKey === 'function' ? response.getPublicKey() : null;
     const alg = typeof response.getPublicKeyAlgorithm === 'function' ? response.getPublicKeyAlgorithm() : null;
+    const authData = typeof response.getAuthenticatorData === 'function' ? new Uint8Array(response.getAuthenticatorData()) : null;
     return {
         credentialId: new Uint8Array(credential.rawId),
         prf: prfBytes(credential),
         publicKeySpki: spki ? new Uint8Array(spki) : null,
         publicKeyAlgorithm: alg,
+        synced: authData ? passkeyIsSynced(authData) : null,
     };
 }
 

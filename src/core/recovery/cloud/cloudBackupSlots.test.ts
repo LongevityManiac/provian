@@ -1,6 +1,6 @@
 /**
- * one cloud account, two wallets — Keep must leave the other wallet's backup
- * intact AND finish with this wallet backed up, so both wallets restore. Exercised against an
+ * one cloud account, two wallets — a backup never replaces another wallet's backup: the second
+ * wallet's backup goes beside the first, which stays byte-identical, and both wallets restore. Exercised against an
  * emulation of each platform's native backend:
  * - iOS: iCloud Keychain synchronizable items in one service (account = key), `listKeys`
  * added in;
@@ -27,6 +27,11 @@ class FakeCloud {
     readonly items = new Map<string, string>();
     signedIn = true;
     failVerifyFor: string | null = null;
+    /** Every read fails (Drive unreachable, a revoked grant): never "no backup". */
+    readFails = false;
+    listFails = false;
+    failReadFor: string | null = null;
+    listUnsupported = false;
     signInCalls = 0;
     constructor(readonly os: 'ios' | 'android') {}
     private fileOf(key: string) { return this.os === 'android' ? `provian_backup_${key}.enc` : key; }
@@ -38,6 +43,7 @@ class FakeCloud {
                 return true;
             },
             retrieve: async (key: string) => {
+                if (this.readFails || key === this.failReadFor) throw new Error('Drive retrieve failed: 503');
                 if (this.os === 'android' && !this.signedIn) return null;
                 return this.items.get(this.fileOf(key)) ?? null;
             },
@@ -45,6 +51,8 @@ class FakeCloud {
             verifySync: async (key: string) => key !== this.failVerifyFor && this.items.has(this.fileOf(key)),
             isSyncVerified: async () => this.signedIn,
             listKeys: async () => {
+                if (this.readFails || this.listFails) throw new Error('Drive list failed: 503');
+                if (this.listUnsupported) throw new Error('cloud_keychain_list_unsupported');
                 if (this.os === 'android' && !this.signedIn) throw new Error('Google Drive not signed in');
                 const keys = [...this.items.keys()];
                 return this.os === 'android'
@@ -113,7 +121,7 @@ describe.each(['ios', 'android'] as const)('cloud backup slots on %s ', (os) => 
         asA();
     });
 
-    it('Keep: the other wallet\'s backup stays byte-identical, this wallet is backed up, both restore', async () => {
+    it('a second wallet\'s backup goes beside the first: that one stays byte-identical, both restore', async () => {
         const B = await loadBackup();
         await B.createCloudBackup('pin-aaaa-backup');
         const primaryKey = os === 'android' ? 'provian_backup_provian_cloud_backup_v2.enc' : 'provian_cloud_backup_v2';
@@ -121,11 +129,8 @@ describe.each(['ios', 'android'] as const)('cloud backup slots on %s ', (os) => 
         expect(primaryBefore).toBeDefined();
 
         asB();
-        // Not asked yet: the person must choose; nothing is written.
-        await expect(B.createCloudBackup('pin-bbbb-backup')).rejects.toBeInstanceOf(B.CloudBackupBelongsToOtherWalletError);
-        expect(cloud.items.size).toBe(1);
-
-        await B.createCloudBackup('pin-bbbb-backup', undefined, { keepExisting: true });
+        // Nothing to ask and no way to replace: wallet B is backed up under its own key.
+        await B.createCloudBackup('pin-bbbb-backup');
         expect(cloud.items.get(primaryKey)).toBe(primaryBefore);
         expect(cloud.items.size).toBe(2);
         expect(await B.hasCloudBackup(WALLET_B)).toBe(true);
@@ -140,11 +145,11 @@ describe.each(['ios', 'android'] as const)('cloud backup slots on %s ', (os) => 
         expect(restoredB?.mnemonic).toBe(MNEMONIC_B);
     });
 
-    it('a wallet with its own key re-backs-up there without asking, and the primary is untouched', async () => {
+    it('a wallet with its own key re-backs-up there, and the primary is untouched', async () => {
         const B = await loadBackup();
         await B.createCloudBackup('pin-aaaa-backup');
         asB();
-        await B.createCloudBackup('pin-bbbb-backup', undefined, { keepExisting: true });
+        await B.createCloudBackup('pin-bbbb-backup');
         const snapshot = new Map(cloud.items);
         await B.createCloudBackup('pin-bbbb-new-backup');
         const { entries } = await B.listCloudBackups();
@@ -154,26 +159,65 @@ describe.each(['ios', 'android'] as const)('cloud backup slots on %s ', (os) => 
         expect([...cloud.items.keys()].sort()).toEqual([...snapshot.keys()].sort());
     });
 
-    it('Replace overwrites the primary only on the person\'s say-so', async () => {
+    it('a wallet\'s own older backup is overwritten by its re-backup (the only overwrite there is)', async () => {
+        const B = await loadBackup();
+        await B.createCloudBackup('pin-aaaa-backup');
+        await B.createCloudBackup('pin-aaaa-newer');
+        const { entries } = await B.listCloudBackups();
+        expect(entries).toEqual([{ key: 'provian_cloud_backup_v2', walletAddress: WALLET_A.toLowerCase() }]);
+        expect((await B.retrieveCloudBackup('pin-aaaa-newer'))?.mnemonic).toBe(MNEMONIC_A);
+        // The retired options cannot reach the writer: there is no third argument any more.
+        expect(B.createCloudBackup.length).toBeLessThanOrEqual(2);
+    });
+
+    it('RED: a cloud that cannot be read is never "no backup": the backup and the list both stop', async () => {
+        const B = await loadBackup();
+        await B.createCloudBackup('pin-aaaa-backup');
+        const before = new Map(cloud.items);
+        cloud.readFails = true;
+        asB();
+        await expect(B.createCloudBackup('pin-bbbb-backup')).rejects.toThrow(/retrieve failed/);
+        await expect(B.listCloudBackups()).rejects.toThrow(/failed/);
+        cloud.readFails = false;
+        expect(cloud.items).toEqual(before);
+    });
+
+    it('RED: a listing or one wallet\'s key that fails to read stops the restore list instead of hiding that backup', async () => {
         const B = await loadBackup();
         await B.createCloudBackup('pin-aaaa-backup');
         asB();
-        await B.createCloudBackup('pin-bbbb-backup', undefined, { replaceExisting: true });
-        const { entries } = await B.listCloudBackups();
-        expect(entries).toEqual([{ key: 'provian_cloud_backup_v2', walletAddress: WALLET_B.toLowerCase() }]);
+        await B.createCloudBackup('pin-bbbb-backup');
+        // The primary reads fine; the listing does not: wallet B's backup would silently vanish.
+        cloud.listFails = true;
+        await expect(B.listCloudBackups()).rejects.toThrow(/list failed/);
+        cloud.listFails = false;
+        // The listing works; wallet B's own key does not read.
+        cloud.failReadFor = 'provian_cloud_backup_v2__' + WALLET_B.toLowerCase();
+        await expect(B.listCloudBackups()).rejects.toThrow(/retrieve failed/);
+        cloud.failReadFor = null;
+        expect((await B.listCloudBackups()).entries).toHaveLength(2);
+    });
+
+    it('a build that cannot enumerate keys says so (complete: false) instead of failing', async () => {
+        const B = await loadBackup();
+        await B.createCloudBackup('pin-aaaa-backup');
+        cloud.listUnsupported = true;
+        const { entries, complete } = await B.listCloudBackups();
+        expect(complete).toBe(false);
+        expect(entries.map(e => e.walletAddress)).toEqual([WALLET_A.toLowerCase()]);
     });
 
     it('deleting one wallet\'s backup never deletes the other wallet\'s', async () => {
         const B = await loadBackup();
         await B.createCloudBackup('pin-aaaa-backup');
         asB();
-        await B.createCloudBackup('pin-bbbb-backup', undefined, { keepExisting: true });
+        await B.createCloudBackup('pin-bbbb-backup');
         await B.deleteCloudBackup(WALLET_B);
         expect(await B.hasCloudBackup(WALLET_B)).toBe(false);
         expect((await B.retrieveCloudBackup('pin-aaaa-backup'))?.mnemonic).toBe(MNEMONIC_A);
 
         asB();
-        await B.createCloudBackup('pin-bbbb-backup', undefined, { keepExisting: true });
+        await B.createCloudBackup('pin-bbbb-backup');
         await B.deleteCloudBackup(WALLET_A);
         expect(await B.hasCloudBackup(WALLET_A)).toBe(false);
         expect(await B.hasCloudBackup(WALLET_B)).toBe(true);
@@ -185,7 +229,7 @@ describe.each(['ios', 'android'] as const)('cloud backup slots on %s ', (os) => 
         const before = new Map(cloud.items);
         asB();
         cloud.failVerifyFor = 'provian_cloud_backup_v2__' + WALLET_B.toLowerCase();
-        await expect(B.createCloudBackup('pin-bbbb-backup', undefined, { keepExisting: true })).rejects.toThrow(/did not land/);
+        await expect(B.createCloudBackup('pin-bbbb-backup')).rejects.toThrow(/did not land/);
         expect(cloud.items).toEqual(before);
     });
 
@@ -207,15 +251,14 @@ describe.each(['ios', 'android'] as const)('a pre-2026-10-17 primary that names 
         ciphertext: Buffer.from(JSON.stringify({ pin: 'pin-aaaa-backup', payload: { mnemonic: MNEMONIC_A, wallet_address: WALLET_A } })).toString('base64'),
     }));
 
-    it('a restored wallet is not "backed up" by it, and Keep backs it up while leaving it intact', async () => {
+    it('a restored wallet is not "backed up" by it, and its backup goes beside it, leaving it intact', async () => {
         seedLegacyPrimary();
         const legacy = cloud.items.get(primaryKey());
         const B = await loadBackup();
         expect(await B.hasCloudBackup(WALLET_B)).toBe(false);
         expect(await B.cloudBackupStatus(WALLET_B)).toBe('unidentified');
         asB();
-        await expect(B.createCloudBackup('pin-bbbb-backup')).rejects.toBeInstanceOf(B.CloudBackupBelongsToOtherWalletError);
-        await B.createCloudBackup('pin-bbbb-backup', undefined, { keepExisting: true });
+        await B.createCloudBackup('pin-bbbb-backup');
         expect(await B.hasCloudBackup(WALLET_B)).toBe(true);
         expect(cloud.items.get(primaryKey())).toBe(legacy);
     });
@@ -226,7 +269,7 @@ describe.each(['ios', 'android'] as const)('a pre-2026-10-17 primary that names 
         expect(await B.deleteCloudBackup(WALLET_B)).toEqual({ deletedKeys: [], keptUnidentifiedBackup: true });
         expect(cloud.items.has(primaryKey())).toBe(true);
         asB();
-        await B.createCloudBackup('pin-bbbb-backup', undefined, { keepExisting: true });
+        await B.createCloudBackup('pin-bbbb-backup');
         const result = await B.deleteCloudBackup(WALLET_B);
         expect(result.keptUnidentifiedBackup).toBe(true);
         expect(result.deletedKeys).toEqual(['provian_cloud_backup_v2__' + WALLET_B.toLowerCase()]);
@@ -241,32 +284,34 @@ describe('Android: the ownership check reads the account the write lands on ', (
         asA();
     });
 
-    it('signed out at backup time: it signs in first and asks instead of overwriting the other wallet', async () => {
+    it('signed out at backup time: it signs in first and writes beside the other wallet, never over it', async () => {
         const B = await loadBackup();
         await B.createCloudBackup('pin-aaaa-backup');
         const primary = cloud.items.get('provian_backup_provian_cloud_backup_v2.enc');
         cloud.signedIn = false;
         asB();
-        await expect(B.createCloudBackup('pin-bbbb-backup')).rejects.toBeInstanceOf(B.CloudBackupBelongsToOtherWalletError);
+        await B.createCloudBackup('pin-bbbb-backup');
         expect(cloud.items.get('provian_backup_provian_cloud_backup_v2.enc')).toBe(primary);
+        expect(cloud.items.has('provian_backup_provian_cloud_backup_v2__' + WALLET_B.toLowerCase() + '.enc')).toBe(true);
         expect(cloud.signInCalls).toBeGreaterThan(0);
     });
 });
 
 describe('slot decisions (pure)', () => {
-    it('resolveBackupTarget: empty / own primary / own key / keep / replace / ask', async () => {
+    it('resolveBackupTarget: empty or own primary → primary; anything else → own key, never over another wallet', async () => {
         const S = await import('./cloudBackupSlots');
         const blob = (w: string | null) => JSON.stringify({ version: 2, ciphertext: 'x', ...(w ? { wallet_address: w.toLowerCase() } : {}) });
         const own = S.walletBackupKey(WALLET_B);
         expect(S.resolveBackupTarget({ address: WALLET_B, primaryRaw: null, walletKeyRaw: null })).toEqual({ kind: 'write', key: S.PRIMARY_BACKUP_KEY });
         expect(S.resolveBackupTarget({ address: WALLET_B, primaryRaw: blob(WALLET_B), walletKeyRaw: null })).toEqual({ kind: 'write', key: S.PRIMARY_BACKUP_KEY });
         expect(S.resolveBackupTarget({ address: WALLET_B, primaryRaw: blob(WALLET_A), walletKeyRaw: blob(WALLET_B) })).toEqual({ kind: 'write', key: own });
-        expect(S.resolveBackupTarget({ address: WALLET_B, primaryRaw: blob(WALLET_A), walletKeyRaw: null, choice: 'keep' })).toEqual({ kind: 'write', key: own });
-        expect(S.resolveBackupTarget({ address: WALLET_B, primaryRaw: blob(WALLET_A), walletKeyRaw: null, choice: 'replace' })).toEqual({ kind: 'write', key: S.PRIMARY_BACKUP_KEY });
-        expect(S.resolveBackupTarget({ address: WALLET_B, primaryRaw: blob(WALLET_A), walletKeyRaw: null })).toEqual({ kind: 'ask', existingWalletAddress: WALLET_A.toLowerCase() });
-        // A legacy blob that names nobody, or an unreadable one, is somebody's: ask.
-        expect(S.resolveBackupTarget({ address: WALLET_B, primaryRaw: blob(null), walletKeyRaw: null })).toEqual({ kind: 'ask', existingWalletAddress: null });
-        expect(S.resolveBackupTarget({ address: WALLET_B, primaryRaw: 'garbage', walletKeyRaw: null })).toEqual({ kind: 'ask', existingWalletAddress: null });
+        // RED: another wallet's primary is never the target, whatever the caller passes.
+        expect(S.resolveBackupTarget({ address: WALLET_B, primaryRaw: blob(WALLET_A), walletKeyRaw: null })).toEqual({ kind: 'write', key: own });
+        const legacyChoice = { address: WALLET_B, primaryRaw: blob(WALLET_A), walletKeyRaw: null, choice: 'replace' } as Parameters<typeof S.resolveBackupTarget>[0];
+        expect(S.resolveBackupTarget(legacyChoice)).toEqual({ kind: 'write', key: own });
+        // A legacy blob that names nobody, or an unreadable one, is somebody's: never written over.
+        expect(S.resolveBackupTarget({ address: WALLET_B, primaryRaw: blob(null), walletKeyRaw: null })).toEqual({ kind: 'write', key: own });
+        expect(S.resolveBackupTarget({ address: WALLET_B, primaryRaw: 'garbage', walletKeyRaw: null })).toEqual({ kind: 'write', key: own });
     });
 
     it('backupKeysToDelete never names another wallet\'s primary, nor one that names no wallet', async () => {

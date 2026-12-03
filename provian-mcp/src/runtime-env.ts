@@ -27,6 +27,10 @@
  * the runtime has it, else a supervised child). So a service unit, a cron line
  * or a hook needs to carry nothing — the file is the one source.
  *
+ * macOS and Windows keep extra trust anchors in the OS store, not a PEM file: every entry adds the
+ * store's roots to Node's own in process (applySystemTrustStore), so a TLS-inspecting proxy works
+ * there too.
+ *
  * INVARIANTS.
  * - Destination checks are unchanged: the SDK egress guard still judges the
  * DESTINATION host, never the proxy; bundle hashes and signed-channel
@@ -42,7 +46,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { homedir } from 'os';
-import { spawnSync } from 'child_process';
+import { spawnSync } from './quiet-child';
 
 /** Where the installer records the box's egress environment. */
 export function runtimeEnvPath(home: string = homedir()): string {
@@ -252,6 +256,48 @@ export function decideRuntimeEnv(
   return { env, reexec: changed && !alreadyReexeced, notes };
 }
 
+/**
+ * The parts of `node:tls` the OS trust store needs (Node 22.15+ / 23.5+: `getCACertificates`,
+ * `setDefaultCACertificates`). Absent on an older Node.
+ */
+export interface TlsTrustApi {
+  getCACertificates?: (type: 'default' | 'system') => string[];
+  setDefaultCACertificates?: (certs: string[]) => void;
+}
+
+export type SystemTrustOutcome = 'applied' | 'already' | 'not_this_platform' | 'unsupported' | 'failed';
+
+/**
+ * macOS and Windows keep a TLS-inspecting proxy's CA in the keychain / certificate store, not in a
+ * PEM file NODE_EXTRA_CA_CERTS could name, and Node trusts only its own roots unless told. So on
+ * those two platforms every Provian process adds the OS store's roots to Node's own, in process,
+ * before its first connection: the same anchors curl, browsers and PowerShell already trust there.
+ * Nothing is removed, and nothing is added on Linux, where runtime.env names the system bundle.
+ * A process started with NODE_USE_SYSTEM_CA=1 (the installers set it) already has them.
+ */
+export function applySystemTrustStore(deps: {
+  platform?: NodeJS.Platform;
+  env?: NodeJS.ProcessEnv;
+  tls?: TlsTrustApi;
+} = {}): SystemTrustOutcome {
+  const plat = deps.platform ?? process.platform;
+  if (plat !== 'darwin' && plat !== 'win32') return 'not_this_platform';
+  const env = deps.env ?? process.env;
+  if (env.NODE_USE_SYSTEM_CA === '1') return 'already';
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const tls: TlsTrustApi = deps.tls ?? (require('tls') as TlsTrustApi);
+  if (typeof tls.getCACertificates !== 'function' || typeof tls.setDefaultCACertificates !== 'function') return 'unsupported';
+  try {
+    const own = tls.getCACertificates('default');
+    const system = tls.getCACertificates('system');
+    const merged = [...new Set([...own, ...system])];
+    if (merged.length > own.length) tls.setDefaultCACertificates(merged);
+    return 'applied';
+  } catch {
+    return 'failed';
+  }
+}
+
 export interface ApplyRuntimeEnvDeps {
   env?: NodeJS.ProcessEnv;
   file?: string;
@@ -269,6 +315,8 @@ export interface ApplyRuntimeEnvDeps {
   execve?: ((file: string, args: string[], env: NodeJS.ProcessEnv) => never) | null;
   spawnSync?: typeof spawnSync;
   exit?: (code: number) => never;
+  /** Test seam for the OS trust store step (default: applySystemTrustStore()). */
+  applySystemTrust?: () => SystemTrustOutcome;
 }
 
 /**
@@ -286,6 +334,8 @@ export function applyRuntimeEnvAtEntry(deps: ApplyRuntimeEnvDeps = {}): void {
     for (const [k, v] of Object.entries(decision.env)) {
       if (v !== undefined && current[k] !== v) current[k] = v;
     }
+    // macOS / Windows: the OS trust store's roots beside Node's own (a TLS-inspecting proxy's CA).
+    (deps.applySystemTrust ?? applySystemTrustStore)();
     return;
   }
   const childEnv: NodeJS.ProcessEnv = { ...decision.env, [RUNTIME_ENV_REEXEC_GUARD]: '1' };
