@@ -1356,19 +1356,22 @@
       "identity": {
         "title": "Demuestra que esta cuenta es tuya",
         "gitlab": {
-          "explainer": "Tus propios commits ganan para ti en cuanto GitLab confirma que la cuenta es tuya, tanto en proyectos públicos como privados. Crea un token de acceso personal de GitLab solo con el alcance read_user y pégalo aquí. Puedes eliminar el token en GitLab en cuanto termines."
+          "explainer": "Tus propios commits ganan para ti en cuanto GitLab confirma que la cuenta es tuya, tanto en proyectos públicos como privados. Crea un token de acceso personal de GitLab solo con el alcance read_user y pégalo aquí. Puedes eliminar el token en GitLab en cuanto termines.",
+          "tokenLabel": "Token de acceso personal"
         },
         "bitbucket": {
-          "explainer": "Tus propios commits ganan para ti en cuanto Bitbucket confirma que la cuenta es tuya, tanto en repositorios públicos como privados. Crea un token de API de Bitbucket solo con el alcance read:user:bitbucket y pégalo aquí como your-Atlassian-email:token. Puedes revocar el token en Bitbucket en cuanto termines."
+          "explainer": "Tus propios commits ganan para ti en cuanto Bitbucket confirma que la cuenta es tuya, tanto en repositorios públicos como privados. Crea un token de API de Bitbucket solo con el alcance read:user:bitbucket, luego escribe el correo de tu cuenta de Atlassian y pega el token abajo. Puedes revocar el token en Bitbucket en cuanto termines.",
+          "tokenLabel": "Token de API"
         },
         "privacy": "Con este token, Provian pregunta a la forja de quién es la cuenta y qué direcciones de correo ha confirmado. Provian guarda solo un hash unidireccional de cada dirección confirmada y nunca guarda el token, y este teléfono tampoco lo guarda.",
-        "label": "Token personal",
+        "emailLabel": "Correo de tu cuenta de Atlassian",
         "cta": "Demostrar mi cuenta",
         "proven": "Demostrado como {{username}}. Los commits hechos con sus direcciones de correo confirmadas ya pueden ganar para ti.",
         "noEmails": "Demostrado como {{username}}, pero no se pudo leer ninguna dirección de correo confirmada. Los commits se asocian por el correo de su autor, así que da al token permiso para leer tus direcciones de correo y vuelve a demostrarlo.",
         "refused": "La forja rechazó ese token. Comprueba que pertenece a tu propia cuenta y tiene el alcance indicado arriba, y vuelve a intentarlo.",
         "notPerson": "Ese token pertenece a una cuenta de bot, de proyecto o de equipo, no a una persona. Usa un token de tu propia cuenta.",
-        "invalid": "Eso no parece un token."
+        "invalid": "Eso no parece un token.",
+        "invalidEmail": "Escribe la dirección de correo de tu cuenta de Atlassian."
       },
       "readAccess": {
         "needed": "Privado: los pushes se registran pero no se acuñan hasta que des al relay acceso de lectura.",

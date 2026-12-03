@@ -1356,19 +1356,22 @@
       "identity": {
         "title": "Patunayan na sa iyo ang account na ito",
         "gitlab": {
-          "explainer": "Kumikita para sa iyo ang sarili mong mga commit kapag kinumpirma ng GitLab na sa iyo ang account, sa pampubliko at pribadong proyekto. Gumawa ng GitLab personal access token na read_user lang ang saklaw at i-paste ito rito. Puwede mong burahin ang token sa GitLab pagkatapos nito."
+          "explainer": "Kumikita para sa iyo ang sarili mong mga commit kapag kinumpirma ng GitLab na sa iyo ang account, sa pampubliko at pribadong proyekto. Gumawa ng GitLab personal access token na read_user lang ang saklaw at i-paste ito rito. Puwede mong burahin ang token sa GitLab pagkatapos nito.",
+          "tokenLabel": "Personal access token"
         },
         "bitbucket": {
-          "explainer": "Kumikita para sa iyo ang sarili mong mga commit kapag kinumpirma ng Bitbucket na sa iyo ang account, sa pampubliko at pribadong repository. Gumawa ng Bitbucket API token na read:user:bitbucket lang ang saklaw at i-paste ito rito bilang your-Atlassian-email:token. Puwede mong bawiin ang token sa Bitbucket pagkatapos nito."
+          "explainer": "Kumikita para sa iyo ang sarili mong mga commit kapag nakumpirma ng Bitbucket na iyo ang account, sa pampubliko at pribadong repository. Gumawa ng Bitbucket API token na may read:user:bitbucket scope lamang, pagkatapos ay ilagay ang email ng iyong Atlassian account at i-paste ang token sa ibaba. Maaari mong bawiin ang token sa Bitbucket sa sandaling matapos ito.",
+          "tokenLabel": "API token"
         },
         "privacy": "Gamit ang token na ito, tinatanong ng Provian sa forge kung kanino ang account at aling mga email address ang nakumpirma nito. Isang one-way hash lang ng bawat nakumpirmang address ang itinatago ng Provian at hindi kailanman itinatago ang token, at hindi rin ito sine-save ng teleponong ito.",
-        "label": "Personal na token",
+        "emailLabel": "Email ng Atlassian account",
         "cta": "Patunayan ang account ko",
         "proven": "Napatunayan bilang {{username}}. Ang mga commit na ginawa gamit ang mga nakumpirma nitong email address ay maaari nang kumita para sa iyo.",
         "noEmails": "Napatunayan bilang {{username}}, pero walang nabasang nakumpirmang email address. Itinutugma ang mga commit ayon sa email ng may-akda, kaya bigyan ang token ng pahintulot na basahin ang iyong mga email address at patunayan muli.",
         "refused": "Tinanggihan ng forge ang token na iyon. Tiyaking sa sarili mong account ito at may saklaw na nasa itaas, saka subukang muli.",
         "notPerson": "Ang token na iyon ay sa isang bot, proyekto o team account, hindi sa isang tao. Gumamit ng token mula sa sarili mong account.",
-        "invalid": "Mukhang hindi iyan token."
+        "invalid": "Mukhang hindi iyan token.",
+        "invalidEmail": "Ilagay ang email address ng iyong Atlassian account."
       },
       "readAccess": {
         "needed": "Pribado: naitatala ang mga push pero hindi nami-mint hangga't hindi mo binibigyan ng read access ang relay.",

@@ -1356,19 +1356,22 @@
       "identity": {
         "title": "Prouvez que ce compte est le vôtre",
         "gitlab": {
-          "explainer": "Vos propres commits vous rapportent dès que GitLab confirme que le compte est le vôtre, sur les projets publics comme privés. Créez un jeton d'accès personnel GitLab avec la seule portée read_user et collez-le ici. Vous pouvez supprimer le jeton sur GitLab dès que c'est fait."
+          "explainer": "Vos propres commits vous rapportent dès que GitLab confirme que le compte est le vôtre, sur les projets publics comme privés. Créez un jeton d'accès personnel GitLab avec la seule portée read_user et collez-le ici. Vous pouvez supprimer le jeton sur GitLab dès que c'est fait.",
+          "tokenLabel": "Jeton d'accès personnel"
         },
         "bitbucket": {
-          "explainer": "Vos propres commits vous rapportent dès que Bitbucket confirme que le compte est le vôtre, sur les dépôts publics comme privés. Créez un jeton d'API Bitbucket avec la seule portée read:user:bitbucket et collez-le ici sous la forme your-Atlassian-email:token. Vous pouvez révoquer le jeton sur Bitbucket dès que c'est fait."
+          "explainer": "Vos propres commits vous rapportent dès que Bitbucket confirme que le compte est le vôtre, sur les dépôts publics comme privés. Créez un jeton d'API Bitbucket avec uniquement la portée read:user:bitbucket, puis saisissez l'e-mail de votre compte Atlassian et collez le jeton ci-dessous. Vous pouvez révoquer le jeton sur Bitbucket dès que c'est fait.",
+          "tokenLabel": "Jeton d'API"
         },
         "privacy": "Avec ce jeton, Provian demande à la forge à qui appartient le compte et quelles adresses e-mail elle a confirmées. Provian ne conserve qu'une empreinte à sens unique de chaque adresse confirmée et ne conserve jamais le jeton, et ce téléphone ne l'enregistre pas.",
-        "label": "Jeton personnel",
+        "emailLabel": "E-mail du compte Atlassian",
         "cta": "Prouver mon compte",
         "proven": "Prouvé en tant que {{username}}. Les commits faits avec ses adresses e-mail confirmées peuvent désormais vous rapporter.",
         "noEmails": "Prouvé en tant que {{username}}, mais aucune adresse e-mail confirmée n'a pu être lue. Les commits sont associés par l'e-mail de leur auteur : donnez au jeton l'autorisation de lire vos adresses e-mail et recommencez.",
         "refused": "La forge a refusé ce jeton. Vérifiez qu'il appartient à votre propre compte et qu'il a la portée indiquée ci-dessus, puis réessayez.",
         "notPerson": "Ce jeton appartient à un compte de bot, de projet ou d'équipe, pas à une personne. Utilisez un jeton de votre propre compte.",
-        "invalid": "Cela ne ressemble pas à un jeton."
+        "invalid": "Cela ne ressemble pas à un jeton.",
+        "invalidEmail": "Saisissez l'adresse e-mail de votre compte Atlassian."
       },
       "readAccess": {
         "needed": "Privé : les pushes sont enregistrés mais ne sont pas frappés tant que vous n'avez pas donné au relais un accès en lecture.",

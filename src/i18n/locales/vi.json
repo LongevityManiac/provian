@@ -1356,19 +1356,22 @@
       "identity": {
         "title": "Chứng minh tài khoản này là của bạn",
         "gitlab": {
-          "explainer": "Các commit của chính bạn sẽ đem lại thu nhập cho bạn khi GitLab xác nhận tài khoản là của bạn, cho cả dự án công khai lẫn riêng tư. Hãy tạo một personal access token của GitLab chỉ với phạm vi read_user và dán vào đây. Bạn có thể xóa token trên GitLab ngay khi xong."
+          "explainer": "Các commit của chính bạn sẽ đem lại thu nhập cho bạn khi GitLab xác nhận tài khoản là của bạn, cho cả dự án công khai lẫn riêng tư. Hãy tạo một personal access token của GitLab chỉ với phạm vi read_user và dán vào đây. Bạn có thể xóa token trên GitLab ngay khi xong.",
+          "tokenLabel": "Token truy cập cá nhân"
         },
         "bitbucket": {
-          "explainer": "Các commit của chính bạn sẽ đem lại thu nhập cho bạn khi Bitbucket xác nhận tài khoản là của bạn, cho cả kho công khai lẫn riêng tư. Hãy tạo một API token của Bitbucket chỉ với phạm vi read:user:bitbucket và dán vào đây theo dạng your-Atlassian-email:token. Bạn có thể thu hồi token trên Bitbucket ngay khi xong."
+          "explainer": "Các commit của chính bạn sẽ mang lại thu nhập cho bạn ngay khi Bitbucket xác nhận tài khoản là của bạn, trên cả kho công khai lẫn riêng tư. Tạo một token API Bitbucket chỉ với phạm vi read:user:bitbucket, rồi nhập email tài khoản Atlassian của bạn và dán token bên dưới. Bạn có thể thu hồi token trên Bitbucket ngay khi xong.",
+          "tokenLabel": "Token API"
         },
         "privacy": "Với token này, Provian hỏi forge tài khoản thuộc về ai và những địa chỉ email nào đã được xác nhận. Provian chỉ giữ một mã băm một chiều của mỗi địa chỉ đã xác nhận và không bao giờ giữ token, và điện thoại này cũng không lưu nó.",
-        "label": "Token cá nhân",
+        "emailLabel": "Email tài khoản Atlassian",
         "cta": "Chứng minh tài khoản của tôi",
         "proven": "Đã chứng minh là {{username}}. Các commit được tạo bằng những địa chỉ email đã xác nhận của tài khoản này giờ có thể đem lại thu nhập cho bạn.",
         "noEmails": "Đã chứng minh là {{username}}, nhưng không đọc được địa chỉ email đã xác nhận nào. Commit được đối chiếu theo email của tác giả, vì vậy hãy cấp cho token quyền đọc địa chỉ email của bạn rồi chứng minh lại.",
         "refused": "Forge đã từ chối token đó. Hãy kiểm tra rằng nó thuộc tài khoản của chính bạn và có phạm vi nêu ở trên, rồi thử lại.",
         "notPerson": "Token đó thuộc về tài khoản bot, dự án hoặc nhóm, không phải một người. Hãy dùng token từ tài khoản của chính bạn.",
-        "invalid": "Đó không giống một token."
+        "invalid": "Đó không giống một token.",
+        "invalidEmail": "Nhập địa chỉ email của tài khoản Atlassian của bạn."
       },
       "readAccess": {
         "needed": "Riêng tư: các lần push được ghi lại nhưng chưa được đúc cho đến khi bạn cấp cho relay quyền đọc.",

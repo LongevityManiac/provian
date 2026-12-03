@@ -1357,19 +1357,22 @@
       "identity": {
         "title": "이 계정이 본인의 것임을 증명하세요",
         "gitlab": {
-          "explainer": "GitLab이 계정이 본인의 것임을 확인하면 공개·비공개 프로젝트 모두에서 본인의 커밋이 본인에게 수익이 됩니다. read_user 범위만 있는 GitLab 개인 액세스 토큰을 만들어 여기에 붙여 넣으세요. 완료되면 바로 GitLab에서 토큰을 삭제해도 됩니다."
+          "explainer": "GitLab이 계정이 본인의 것임을 확인하면 공개·비공개 프로젝트 모두에서 본인의 커밋이 본인에게 수익이 됩니다. read_user 범위만 있는 GitLab 개인 액세스 토큰을 만들어 여기에 붙여 넣으세요. 완료되면 바로 GitLab에서 토큰을 삭제해도 됩니다.",
+          "tokenLabel": "개인 액세스 토큰"
         },
         "bitbucket": {
-          "explainer": "Bitbucket이 계정이 본인의 것임을 확인하면 공개·비공개 저장소 모두에서 본인의 커밋이 본인에게 수익이 됩니다. read:user:bitbucket 범위만 있는 Bitbucket API 토큰을 만들어 your-Atlassian-email:token 형식으로 여기에 붙여 넣으세요. 완료되면 바로 Bitbucket에서 토큰을 취소해도 됩니다."
+          "explainer": "Bitbucket이 계정이 본인 것임을 확인하면, 공개·비공개 저장소 모두에서 본인의 커밋이 본인에게 수익이 됩니다. read:user:bitbucket 범위만 가진 Bitbucket API 토큰을 만든 뒤, Atlassian 계정 이메일을 입력하고 아래에 토큰을 붙여 넣으세요. 완료되면 바로 Bitbucket에서 토큰을 취소할 수 있습니다.",
+          "tokenLabel": "API 토큰"
         },
         "privacy": "Provian은 이 토큰으로 포지에 계정이 누구의 것인지, 어떤 이메일 주소가 확인되었는지 묻습니다. Provian은 확인된 주소마다 일방향 해시만 보관하고 토큰은 절대 보관하지 않으며, 이 휴대폰에도 저장되지 않습니다.",
-        "label": "개인 토큰",
+        "emailLabel": "Atlassian 계정 이메일",
         "cta": "내 계정 증명하기",
         "proven": "{{username}}(으)로 증명되었습니다. 확인된 이메일 주소로 만든 커밋이 이제 본인에게 수익이 될 수 있습니다.",
         "noEmails": "{{username}}(으)로 증명되었지만 확인된 이메일 주소를 읽을 수 없었습니다. 커밋은 작성자의 이메일로 대조되므로, 토큰에 이메일 주소 읽기 권한을 주고 다시 증명하세요.",
         "refused": "포지가 그 토큰을 거부했습니다. 본인 계정의 토큰이고 위의 범위가 있는지 확인한 뒤 다시 시도하세요.",
         "notPerson": "그 토큰은 사람이 아닌 봇, 프로젝트 또는 팀 계정의 것입니다. 본인 계정의 토큰을 사용하세요.",
-        "invalid": "토큰처럼 보이지 않습니다."
+        "invalid": "토큰처럼 보이지 않습니다.",
+        "invalidEmail": "Atlassian 계정의 이메일 주소를 입력하세요."
       },
       "readAccess": {
         "needed": "비공개: 릴레이에 읽기 권한을 주기 전까지 푸시는 기록되지만 발행되지 않습니다.",

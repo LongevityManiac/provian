@@ -1356,19 +1356,22 @@
       "identity": {
         "title": "Thibitisha kwamba akaunti hii ni yako",
         "gitlab": {
-          "explainer": "Commit zako mwenyewe zinakuletea mapato mara GitLab inapothibitisha kwamba akaunti ni yako, kwenye miradi ya umma na ya faragha. Unda tokeni ya ufikiaji binafsi ya GitLab yenye wigo wa read_user pekee na uibandike hapa. Unaweza kufuta tokeni kwenye GitLab mara tu hili linapokamilika."
+          "explainer": "Commit zako mwenyewe zinakuletea mapato mara GitLab inapothibitisha kwamba akaunti ni yako, kwenye miradi ya umma na ya faragha. Unda tokeni ya ufikiaji binafsi ya GitLab yenye wigo wa read_user pekee na uibandike hapa. Unaweza kufuta tokeni kwenye GitLab mara tu hili linapokamilika.",
+          "tokenLabel": "Tokeni ya ufikiaji binafsi"
         },
         "bitbucket": {
-          "explainer": "Commit zako mwenyewe zinakuletea mapato mara Bitbucket inapothibitisha kwamba akaunti ni yako, kwenye hazina za umma na za faragha. Unda tokeni ya API ya Bitbucket yenye wigo wa read:user:bitbucket pekee na uibandike hapa kama your-Atlassian-email:token. Unaweza kubatilisha tokeni kwenye Bitbucket mara tu hili linapokamilika."
+          "explainer": "Commits zako mwenyewe zinakuingizia mara tu Bitbucket inapothibitisha kwamba akaunti ni yako, kwenye hazina za umma na za faragha. Unda tokeni ya API ya Bitbucket yenye wigo wa read:user:bitbucket pekee, kisha weka barua pepe ya akaunti yako ya Atlassian na ubandike tokeni hapa chini. Unaweza kubatilisha tokeni kwenye Bitbucket mara tu hili likikamilika.",
+          "tokenLabel": "Tokeni ya API"
         },
         "privacy": "Kwa tokeni hii, Provian inauliza forge akaunti ni ya nani na ni anwani zipi za barua pepe ambazo imethibitisha. Provian huhifadhi hashi ya njia moja tu ya kila anwani iliyothibitishwa na kamwe haihifadhi tokeni, na simu hii haiihifadhi.",
-        "label": "Tokeni binafsi",
+        "emailLabel": "Barua pepe ya akaunti ya Atlassian",
         "cta": "Thibitisha akaunti yangu",
         "proven": "Imethibitishwa kama {{username}}. Commit zilizofanywa kwa anwani zake za barua pepe zilizothibitishwa sasa zinaweza kukuletea mapato.",
         "noEmails": "Imethibitishwa kama {{username}}, lakini hakuna anwani ya barua pepe iliyothibitishwa iliyoweza kusomwa. Commit hulinganishwa kwa barua pepe ya mwandishi wake, kwa hiyo ipe tokeni ruhusa ya kusoma anwani zako za barua pepe kisha uthibitishe tena.",
         "refused": "Forge ilikataa tokeni hiyo. Hakikisha ni ya akaunti yako mwenyewe na ina wigo ulio hapo juu, kisha ujaribu tena.",
         "notPerson": "Tokeni hiyo ni ya akaunti ya bot, mradi au timu, si ya mtu. Tumia tokeni ya akaunti yako mwenyewe.",
-        "invalid": "Hiyo haionekani kama tokeni."
+        "invalid": "Hiyo haionekani kama tokeni.",
+        "invalidEmail": "Weka anwani ya barua pepe ya akaunti yako ya Atlassian."
       },
       "readAccess": {
         "needed": "Binafsi: push hurekodiwa lakini hazichapishwi hadi uipe relay ruhusa ya kusoma.",

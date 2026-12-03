@@ -1356,19 +1356,22 @@
       "identity": {
         "title": "Buktikan bahwa akun ini milik Anda",
         "gitlab": {
-          "explainer": "Commit Anda sendiri menghasilkan untuk Anda setelah GitLab mengonfirmasi bahwa akun itu milik Anda, baik di proyek publik maupun privat. Buat token akses pribadi GitLab hanya dengan cakupan read_user lalu tempel di sini. Anda dapat menghapus token di GitLab segera setelah selesai."
+          "explainer": "Commit Anda sendiri menghasilkan untuk Anda setelah GitLab mengonfirmasi bahwa akun itu milik Anda, baik di proyek publik maupun privat. Buat token akses pribadi GitLab hanya dengan cakupan read_user lalu tempel di sini. Anda dapat menghapus token di GitLab segera setelah selesai.",
+          "tokenLabel": "Token akses pribadi"
         },
         "bitbucket": {
-          "explainer": "Commit Anda sendiri menghasilkan untuk Anda setelah Bitbucket mengonfirmasi bahwa akun itu milik Anda, baik di repositori publik maupun privat. Buat token API Bitbucket hanya dengan cakupan read:user:bitbucket lalu tempel di sini sebagai your-Atlassian-email:token. Anda dapat mencabut token di Bitbucket segera setelah selesai."
+          "explainer": "Commit Anda sendiri menghasilkan untuk Anda begitu Bitbucket mengonfirmasi bahwa akun itu milik Anda, baik di repositori publik maupun privat. Buat token API Bitbucket hanya dengan cakupan read:user:bitbucket, lalu masukkan email akun Atlassian Anda dan tempel token di bawah. Anda bisa mencabut token di Bitbucket segera setelah selesai.",
+          "tokenLabel": "Token API"
         },
         "privacy": "Dengan token ini, Provian menanyakan kepada forge milik siapa akun itu dan alamat email mana yang telah dikonfirmasinya. Provian hanya menyimpan hash satu arah dari setiap alamat yang dikonfirmasi dan tidak pernah menyimpan token, dan ponsel ini tidak menyimpannya.",
-        "label": "Token pribadi",
+        "emailLabel": "Email akun Atlassian",
         "cta": "Buktikan akun saya",
         "proven": "Terbukti sebagai {{username}}. Commit yang dibuat dengan alamat email terkonfirmasinya kini dapat menghasilkan untuk Anda.",
         "noEmails": "Terbukti sebagai {{username}}, tetapi tidak ada alamat email terkonfirmasi yang dapat dibaca. Commit dicocokkan berdasarkan email penulisnya, jadi beri token izin untuk membaca alamat email Anda lalu buktikan lagi.",
         "refused": "Forge menolak token itu. Pastikan token itu milik akun Anda sendiri dan memiliki cakupan di atas, lalu coba lagi.",
         "notPerson": "Token itu milik akun bot, proyek, atau tim, bukan orang. Gunakan token dari akun Anda sendiri.",
-        "invalid": "Itu tidak tampak seperti token."
+        "invalid": "Itu tidak tampak seperti token.",
+        "invalidEmail": "Masukkan alamat email akun Atlassian Anda."
       },
       "readAccess": {
         "needed": "Privat: push tercatat tetapi tidak dicetak sampai Anda memberi relay akses baca.",

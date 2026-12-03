@@ -36,6 +36,7 @@
 import { ActionTouchable } from '../../components/ScreenActions';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+    AccessibilityInfo,
     ActivityIndicator,
     Alert,
     Linking,
@@ -60,6 +61,7 @@ import RelayAPIService, {
 import type { ForgeProvider } from '../../core/earn/EarningSurfaceRegistry';
 import type { ForgeConnectScreenProps } from '../../navigation/types';
 import BackButton from '../../components/BackButton';
+import { forgeIdentityCredential } from './forgeIdentityCredential';
 
 // Mirror the relay's validation so obvious mistakes fail before a round-trip
 // (routes/witnesses-gitlab.ts PROJECT_ID_RE / witnesses-bitbucket.ts REPO_UUID_RE).
@@ -725,20 +727,22 @@ export default function ForgeConnectScreen({
  */
 const ForgeIdentityProof = ({ provider }: { provider: 'gitlab' | 'bitbucket' }): React.JSX.Element => {
     const { t } = useTranslation();
+    const [email, setEmail] = useState('');
     const [token, setToken] = useState('');
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [proven, setProven] = useState<{ username: string | null; verifiedEmailCount: number } | null>(null);
     const submit = async (): Promise<void> => {
-        const value = token.trim();
+        const built = forgeIdentityCredential(provider, email, token);
         setToken('');
-        if (!/^[\x21-\x7e]{8,512}$/.test(value)) {
-            setError(t('earn.forge.identity.invalid'));
+        if (!built.ok) {
+            setError(built.reason === 'invalid_email' ? t('earn.forge.identity.invalidEmail') : t('earn.forge.identity.invalid'));
             return;
         }
         setError(null);
+        setProven(null);
         setSaving(true);
-        const result = await RelayAPIService.proveForgeIdentity(provider, value);
+        const result = await RelayAPIService.proveForgeIdentity(provider, built.credential);
         setSaving(false);
         if (!result.ok) {
             setError(
@@ -749,21 +753,37 @@ const ForgeIdentityProof = ({ provider }: { provider: 'gitlab' | 'bitbucket' }):
             );
             return;
         }
+        const message = result.verifiedEmailCount > 0
+            ? t('earn.forge.identity.proven', { username: result.username ?? '' })
+            : t('earn.forge.identity.noEmails', { username: result.username ?? '' });
         setProven({ username: result.username, verifiedEmailCount: result.verifiedEmailCount });
+        AccessibilityInfo.announceForAccessibility(message);
     };
     return (
         <View style={styles.formCard}>
             <Text style={styles.inputLabel}>{t('earn.forge.identity.title')}</Text>
             <Text style={styles.infoCardText}>{t(`earn.forge.identity.${provider}.explainer`)}</Text>
             <Text style={styles.inputHelp}>{t('earn.forge.identity.privacy')}</Text>
-            {proven !== null && (
-                <Text style={proven.verifiedEmailCount > 0 ? styles.infoCardText : styles.inputError}>
-                    {proven.verifiedEmailCount > 0
-                        ? t('earn.forge.identity.proven', { username: proven.username ?? '' })
-                        : t('earn.forge.identity.noEmails', { username: proven.username ?? '' })}
-                </Text>
+            {provider === 'bitbucket' && (
+                <>
+                    <Text style={styles.inputLabel}>{t('earn.forge.identity.emailLabel')}</Text>
+                    <TextInput
+                        style={styles.input}
+                        value={email}
+                        onChangeText={(v) => {
+                            setEmail(v);
+                            setError(null);
+                        }}
+                        keyboardType="email-address"
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        textContentType="emailAddress"
+                        autoComplete="email"
+                        accessibilityLabel={t('earn.forge.identity.emailLabel')}
+                    />
+                </>
             )}
-            <Text style={styles.inputLabel}>{t('earn.forge.identity.label')}</Text>
+            <Text style={styles.inputLabel}>{t(`earn.forge.identity.${provider}.tokenLabel`)}</Text>
             <TextInput
                 style={styles.input}
                 value={token}
@@ -776,7 +796,7 @@ const ForgeIdentityProof = ({ provider }: { provider: 'gitlab' | 'bitbucket' }):
                 autoCorrect={false}
                 textContentType="none"
                 importantForAutofill="no"
-                accessibilityLabel={t('earn.forge.identity.label')}
+                accessibilityLabel={t(`earn.forge.identity.${provider}.tokenLabel`)}
             />
             {error && <Text style={styles.inputError}>{error}</Text>}
             <ActionTouchable
@@ -793,6 +813,23 @@ const ForgeIdentityProof = ({ provider }: { provider: 'gitlab' | 'bitbucket' }):
                     )}
                 </LinearGradient>
             </ActionTouchable>
+            {proven !== null && (
+                <View
+                    style={[styles.infoCard, styles.resultCard, proven.verifiedEmailCount > 0 ? styles.successCard : styles.warningResultCard]}
+                    accessibilityLiveRegion="polite"
+                >
+                    <Ionicons
+                        name={proven.verifiedEmailCount > 0 ? 'checkmark-circle' : 'alert-circle'}
+                        size={18}
+                        color={proven.verifiedEmailCount > 0 ? COLORS.success : COLORS.warning}
+                    />
+                    <Text style={styles.infoCardText}>
+                        {proven.verifiedEmailCount > 0
+                            ? t('earn.forge.identity.proven', { username: proven.username ?? '' })
+                            : t('earn.forge.identity.noEmails', { username: proven.username ?? '' })}
+                    </Text>
+                </View>
+            )}
         </View>
     );
 };
@@ -997,6 +1034,11 @@ const styles = StyleSheet.create({
     successCard: {
         backgroundColor: COLORS.successMuted,
         borderColor: 'rgba(76,195,138,0.30)',
+    },
+    resultCard: { marginTop: SPACING.m, marginBottom: 0 },
+    warningResultCard: {
+        backgroundColor: COLORS.warningMuted,
+        borderColor: 'rgba(232,168,56,0.45)',
     },
     infoCardTitle: { fontSize: 14, fontWeight: '700', color: COLORS.text, marginBottom: 4 },
     infoCardText: { flex: 1, fontSize: 13, color: COLORS.textSecondary, lineHeight: 19 },

@@ -1357,19 +1357,22 @@
       "identity": {
         "title": "证明这个账户属于你",
         "gitlab": {
-          "explainer": "GitLab 确认账户属于你后，无论公开还是私有项目，你自己的提交都会为你带来收益。请创建一个只带 read_user 范围的 GitLab 个人访问令牌，并粘贴到这里。完成后即可在 GitLab 上删除该令牌。"
+          "explainer": "GitLab 确认账户属于你后，无论公开还是私有项目，你自己的提交都会为你带来收益。请创建一个只带 read_user 范围的 GitLab 个人访问令牌，并粘贴到这里。完成后即可在 GitLab 上删除该令牌。",
+          "tokenLabel": "个人访问令牌"
         },
         "bitbucket": {
-          "explainer": "Bitbucket 确认账户属于你后，无论公开还是私有仓库，你自己的提交都会为你带来收益。请创建一个只带 read:user:bitbucket 范围的 Bitbucket API 令牌，并以 your-Atlassian-email:token 的形式粘贴到这里。完成后即可在 Bitbucket 上撤销该令牌。"
+          "explainer": "Bitbucket 确认账户属于你后，无论公开还是私有仓库，你自己的提交都会为你赚取。创建一个仅含 read:user:bitbucket 范围的 Bitbucket API 令牌，然后输入你的 Atlassian 账户邮箱，并在下方粘贴令牌。完成后即可在 Bitbucket 上撤销该令牌。",
+          "tokenLabel": "API 令牌"
         },
         "privacy": "Provian 会用这个令牌询问代码托管平台该账户属于谁、哪些电子邮件地址已经确认。Provian 只保留每个已确认地址的单向哈希，从不保留令牌，这部手机也不会保存它。",
-        "label": "个人令牌",
+        "emailLabel": "Atlassian 账户邮箱",
         "cta": "证明我的账户",
         "proven": "已证明为 {{username}}。用其已确认电子邮件地址做出的提交现在可以为你带来收益。",
         "noEmails": "已证明为 {{username}}，但无法读取任何已确认的电子邮件地址。提交按作者的电子邮件匹配，请给令牌读取你电子邮件地址的权限，然后重新证明。",
         "refused": "代码托管平台拒绝了该令牌。请确认它属于你自己的账户并具有上述范围，然后重试。",
         "notPerson": "该令牌属于机器人、项目或团队账户，而不是个人。请使用你自己账户的令牌。",
-        "invalid": "这看起来不像令牌。"
+        "invalid": "这看起来不像令牌。",
+        "invalidEmail": "请输入你的 Atlassian 账户邮箱地址。"
       },
       "readAccess": {
         "needed": "私有：在你授予中继读取权限之前，推送会被记录但不会铸造。",

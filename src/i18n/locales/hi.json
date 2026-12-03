@@ -1356,19 +1356,22 @@
       "identity": {
         "title": "साबित करें कि यह खाता आपका है",
         "gitlab": {
-          "explainer": "GitLab के यह पुष्टि करते ही कि खाता आपका है, सार्वजनिक और निजी दोनों प्रोजेक्ट में आपके अपने commits आपके लिए कमाते हैं। केवल read_user scope वाला GitLab personal access token बनाएँ और उसे यहाँ पेस्ट करें। यह पूरा होते ही आप GitLab पर token हटा सकते हैं।"
+          "explainer": "GitLab के यह पुष्टि करते ही कि खाता आपका है, सार्वजनिक और निजी दोनों प्रोजेक्ट में आपके अपने commits आपके लिए कमाते हैं। केवल read_user scope वाला GitLab personal access token बनाएँ और उसे यहाँ पेस्ट करें। यह पूरा होते ही आप GitLab पर token हटा सकते हैं।",
+          "tokenLabel": "व्यक्तिगत ऐक्सेस token"
         },
         "bitbucket": {
-          "explainer": "Bitbucket के यह पुष्टि करते ही कि खाता आपका है, सार्वजनिक और निजी दोनों repositories में आपके अपने commits आपके लिए कमाते हैं। केवल read:user:bitbucket scope वाला Bitbucket API token बनाएँ और उसे यहाँ your-Atlassian-email:token के रूप में पेस्ट करें। यह पूरा होते ही आप Bitbucket पर token रद्द कर सकते हैं।"
+          "explainer": "जैसे ही Bitbucket पुष्टि करता है कि खाता आपका है, आपके अपने commits आपके लिए कमाते हैं, सार्वजनिक और निजी दोनों repositories में। केवल read:user:bitbucket scope वाला एक Bitbucket API token बनाएँ, फिर अपने Atlassian खाते का ईमेल दर्ज करें और token नीचे चिपकाएँ। यह हो जाने के तुरंत बाद आप Bitbucket पर token रद्द कर सकते हैं।",
+          "tokenLabel": "API token"
         },
         "privacy": "इस token से Provian forge से पूछता है कि खाता किसका है और उसने कौन-से ईमेल पते पुष्ट किए हैं। Provian हर पुष्ट पते का केवल एक-तरफ़ा hash रखता है और token कभी नहीं रखता, और यह फ़ोन भी उसे सेव नहीं करता।",
-        "label": "व्यक्तिगत token",
+        "emailLabel": "Atlassian खाते का ईमेल",
         "cta": "मेरा खाता साबित करें",
         "proven": "{{username}} के रूप में साबित हुआ। इसके पुष्ट ईमेल पतों से किए गए commits अब आपके लिए कमा सकते हैं।",
         "noEmails": "{{username}} के रूप में साबित हुआ, लेकिन कोई पुष्ट ईमेल पता पढ़ा नहीं जा सका। Commits उनके लेखक के ईमेल से मिलाए जाते हैं, इसलिए token को अपने ईमेल पते पढ़ने की अनुमति दें और फिर से साबित करें।",
         "refused": "Forge ने वह token अस्वीकार कर दिया। जाँचें कि वह आपके अपने खाते का है और उसमें ऊपर बताया scope है, फिर दोबारा कोशिश करें।",
         "notPerson": "वह token किसी bot, प्रोजेक्ट या टीम खाते का है, किसी व्यक्ति का नहीं। अपने खाते का token इस्तेमाल करें।",
-        "invalid": "यह token जैसा नहीं दिखता।"
+        "invalid": "यह token जैसा नहीं दिखता।",
+        "invalidEmail": "अपने Atlassian खाते का ईमेल पता दर्ज करें।"
       },
       "readAccess": {
         "needed": "निजी: pushes दर्ज होते हैं, लेकिन जब तक आप relay को पढ़ने की अनुमति नहीं देते, मिंट नहीं होते।",

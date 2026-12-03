@@ -1356,19 +1356,22 @@
       "identity": {
         "title": "Prove this is your account",
         "gitlab": {
-          "explainer": "Your own commits earn for you once GitLab confirms the account is yours, on public and private projects alike. Create a GitLab personal access token with only the read_user scope and paste it here. You can delete the token on GitLab as soon as this is done."
+          "explainer": "Your own commits earn for you once GitLab confirms the account is yours, on public and private projects alike. Create a GitLab personal access token with only the read_user scope and paste it here. You can delete the token on GitLab as soon as this is done.",
+          "tokenLabel": "Personal access token"
         },
         "bitbucket": {
-          "explainer": "Your own commits earn for you once Bitbucket confirms the account is yours, on public and private repositories alike. Create a Bitbucket API token with only the read:user:bitbucket scope and paste it here as your-Atlassian-email:token. You can revoke the token on Bitbucket as soon as this is done."
+          "explainer": "Your own commits earn for you once Bitbucket confirms the account is yours, on public and private repositories alike. Create a Bitbucket API token with only the read:user:bitbucket scope, then enter your Atlassian account email and paste the token below. You can revoke the token on Bitbucket as soon as this is done.",
+          "tokenLabel": "API token"
         },
         "privacy": "Provian asks the forge, with this token, whose account it is and which email addresses it has confirmed. Provian keeps only a one-way hash of each confirmed address and never keeps the token, and this phone does not save it.",
-        "label": "Personal token",
+        "emailLabel": "Atlassian account email",
         "cta": "Prove my account",
         "proven": "Proven as {{username}}. Commits made with its confirmed email addresses can now earn for you.",
         "noEmails": "Proven as {{username}}, but no confirmed email address could be read. Commits are matched by their author's email, so give the token permission to read your email addresses and prove again.",
         "refused": "The forge refused that token. Check that it belongs to your own account and has the scope above, then try again.",
         "notPerson": "That token belongs to a bot, project or team account, not a person. Use a token from your own account.",
-        "invalid": "That doesn't look like a token."
+        "invalid": "That doesn't look like a token.",
+        "invalidEmail": "Enter the email address of your Atlassian account."
       },
       "readAccess": {
         "needed": "Private: pushes record but don't mint until you give the relay read access.",
