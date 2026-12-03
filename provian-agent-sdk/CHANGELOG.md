@@ -1,3 +1,9 @@
+## 1.20.2
+
+- Alpine and other musl Linux are supported. Where the C library is musl, the install and the daemon fetch the same pinned Node.js release built for musl (x64 and arm64) from Node's unofficial-builds site (`unofficial-builds.nodejs.org`), checked against a SHA-256 written into the installer and the signed bundle, exactly as the official build is. A Linux whose C library cannot be told is refused before anything downloads.
+- A stock Alpine image needs two packages, installed as root: `apk add --no-cache curl libstdc++`. The installer names them and stops before downloading anything when curl or the C++ runtime is missing.
+- Linux without systemd: a `crontab` that refuses the user (BusyBox's, which must be setuid, for a non-root user on Alpine) no longer fails the install; the observer starts for this boot and the shell startup hook restarts it.
+
 ## 1.20.1
 
 - Windows: the observer's process reader uses a small fraction of the CPU it did. Each process's start time is read once and checked again every 30 seconds, instead of on every pass (most of the cost was processes Windows will not open for a standard user).

@@ -17,7 +17,8 @@ import * as path from 'path';
 import type { SpawnSyncReturns } from 'child_process';
 import {
   PROVIAN_NODE_VERSION, PROVIAN_NODE_SHA256, NODE_FETCH_MARKER, NODE_FETCH_RETRY_MS,
-  fetchProvianNode, nodeDistTarget, provianNodeBin,
+  NODE_MUSL_DIST_BASE, detectLinuxLibc, fetchProvianNode, nodeDistTarget, provianNodeBin,
+  type LibcProbeIo,
 } from './provian-node';
 import { ensureStoreCapableNodeRuntime, SELFHEAL_FROM_ENV, SELFHEAL_GUARD_ENV } from './node-runtime-heal';
 import {
@@ -41,9 +42,23 @@ describe('pin parity with the curl install line (bootstrap-node-ensure.ts)', () 
 
   it('the daemon fetches exactly the build the install line fetches', () => {
     const p = preludePins(src);
-    expect(Object.keys(p.pins).length).toBe(6); // a pass over zero pins is not a pass
+    expect(Object.keys(p.pins).length).toBe(8); // a pass over zero pins is not a pass
     expect(p.version).toBe(PROVIAN_NODE_VERSION);
     expect(p.pins).toEqual(PROVIAN_NODE_SHA256);
+  });
+
+  it('the musl builds come from the same place the install line fetches them', () => {
+    expect(/BOOTSTRAP_NODE_MUSL_BASE\s*=\s*'([^']+)'/.exec(src)?.[1]).toBe(NODE_MUSL_DIST_BASE);
+    expect(Object.keys(PROVIAN_NODE_SHA256).filter((k) => k.endsWith('-musl')).sort()).toEqual(['linux-arm64-musl', 'linux-x64-musl']);
+  });
+
+  it('RED: a prelude whose musl pin or musl origin drifted is caught', () => {
+    const drifted = src.replace(PROVIAN_NODE_SHA256['linux-x64-musl'], '0'.repeat(64));
+    expect(drifted).not.toBe(src);
+    expect(preludePins(drifted).pins).not.toEqual(PROVIAN_NODE_SHA256);
+    const moved = src.replace(`'${NODE_MUSL_DIST_BASE}'`, "'https://example.invalid/node'");
+    expect(moved).not.toBe(src);
+    expect(/BOOTSTRAP_NODE_MUSL_BASE\s*=\s*'([^']+)'/.exec(moved)?.[1]).not.toBe(NODE_MUSL_DIST_BASE);
   });
 
   it('RED: a prelude whose pin drifted is caught', () => {
@@ -63,10 +78,71 @@ describe('layout (mirrors the prelude)', () => {
   });
 
   it('archive per platform; RED: an unpinned platform has none', () => {
-    expect(nodeDistTarget('linux', 'x64')).toEqual({ key: 'linux-x64', file: `node-${PROVIAN_NODE_VERSION}-linux-x64.tar.gz`, kind: 'tar.gz' });
+    const v = PROVIAN_NODE_VERSION;
+    expect(nodeDistTarget('linux', 'x64')).toEqual({
+      key: 'linux-x64', file: `node-${v}-linux-x64.tar.gz`, kind: 'tar.gz', url: `https://nodejs.org/dist/${v}/node-${v}-linux-x64.tar.gz`,
+    });
     expect(nodeDistTarget('win32', 'arm64')?.kind).toBe('zip');
+    expect(nodeDistTarget('win32', 'arm64')?.url).toBe(`https://nodejs.org/dist/${v}/node-${v}-win-arm64.zip`);
     expect(nodeDistTarget('freebsd', 'x64')).toBeNull();
     expect(nodeDistTarget('linux', 'ia32')).toBeNull();
+  });
+
+  it('musl Linux takes the musl build from unofficial-builds, x64 and arm64 alike, each with its own pin', () => {
+    const v = PROVIAN_NODE_VERSION;
+    for (const a of ['x64', 'arm64']) {
+      const t = nodeDistTarget('linux', a, v, 'musl');
+      expect(t).toEqual({
+        key: `linux-${a}-musl`, file: `node-${v}-linux-${a}-musl.tar.gz`, kind: 'tar.gz',
+        url: `https://unofficial-builds.nodejs.org/download/release/${v}/node-${v}-linux-${a}-musl.tar.gz`,
+      });
+      expect(PROVIAN_NODE_SHA256[t!.key]).toMatch(/^[0-9a-f]{64}$/);
+      expect(PROVIAN_NODE_SHA256[t!.key]).not.toBe(PROVIAN_NODE_SHA256[`linux-${a}`]);
+    }
+  });
+
+  it('RED: a glibc Linux never gets the musl build, and a Linux whose C library is unknown gets none', () => {
+    expect(nodeDistTarget('linux', 'x64', PROVIAN_NODE_VERSION, 'glibc')?.url).not.toContain('unofficial-builds');
+    expect(nodeDistTarget('linux', 'x64', PROVIAN_NODE_VERSION, 'glibc')?.key).toBe('linux-x64');
+    expect(nodeDistTarget('linux', 'x64', PROVIAN_NODE_VERSION, null)).toBeNull();
+    // macOS and Windows have no libc choice; the argument never changes them.
+    expect(nodeDistTarget('darwin', 'arm64', PROVIAN_NODE_VERSION, 'musl')?.key).toBe('darwin-arm64');
+  });
+});
+
+describe('detectLinuxLibc', () => {
+  const io = (o: { header?: { glibcVersionRuntime?: unknown } | null; files?: Record<string, string> }): LibcProbeIo => ({
+    reportHeader: () => o.header ?? null,
+    readText: (f) => (o.files && f in o.files ? o.files[f] : null),
+    exists: (f) => Boolean(o.files && f in o.files),
+  });
+  const ALPINE_LDD = '#!/bin/sh\nexec /lib/ld-musl-x86_64.so.1 --list "$@"\n';
+  const DEBIAN_LDD = '#! /bin/bash\n# Copyright (C) 1996-2022 Free Software Foundation, Inc.\n# This file is part of the GNU C Library.\n';
+
+  it('a Node running on glibc says so in its report', () => {
+    expect(detectLinuxLibc(io({ header: { glibcVersionRuntime: '2.36' } }))).toBe('glibc');
+  });
+
+  it('a musl Node (no glibc in its report) is told by ldd, or by /etc/alpine-release', () => {
+    expect(detectLinuxLibc(io({ header: {}, files: { '/usr/bin/ldd': ALPINE_LDD } }))).toBe('musl');
+    expect(detectLinuxLibc(io({ header: {}, files: { '/etc/alpine-release': '3.24.4\n' } }))).toBe('musl');
+    expect(detectLinuxLibc(io({ header: null, files: { '/usr/bin/ldd': DEBIAN_LDD } }))).toBe('glibc');
+  });
+
+  it('RED: nothing that tells the C library is null, never a guess', () => {
+    expect(detectLinuxLibc(io({ header: {}, files: {} }))).toBeNull();
+    expect(detectLinuxLibc(io({ header: { glibcVersionRuntime: '' }, files: { '/usr/bin/ldd': 'something else' } }))).toBeNull();
+  });
+
+  it('on the machine running this suite it gives an answer that matches that machine', () => {
+    const got = detectLinuxLibc();
+    if (process.platform === 'linux') {
+      const fromReport = (process.report?.getReport() as { header?: { glibcVersionRuntime?: string } }).header?.glibcVersionRuntime;
+      expect(got).toBe(fromReport ? 'glibc' : 'musl');
+    } else {
+      // Not Linux: no report glibc, no ldd naming a libc, no alpine-release.
+      expect(got).toBeNull();
+    }
   });
 });
 
@@ -86,7 +162,7 @@ function withOldRuntime(home: string): string {
   fs.writeFileSync(bin, 'old-node');
   return bin;
 }
-const base = (home: string) => ({ home, platform: 'linux' as const, arch: 'x64', pins: PINS, download: write, extract: extractNode, log: () => undefined, now: () => 1_000_000 });
+const base = (home: string) => ({ home, platform: 'linux' as const, arch: 'x64', libc: 'glibc' as const, pins: PINS, download: write, extract: extractNode, log: () => undefined, now: () => 1_000_000 });
 
 describe('fetchProvianNode', () => {
   it('GREEN: verified, probed, installed in place of a stale runtime', async () => {
@@ -131,6 +207,46 @@ describe('fetchProvianNode', () => {
     const forced = await fetchProvianNode({ ...base(home), download, probe: () => true, force: true });
     expect(forced.outcome).toBe('failed');
     expect(download).toHaveBeenCalledTimes(2);
+  });
+
+  it('GREEN musl: downloads the musl build from unofficial-builds and checks it against the musl pin', async () => {
+    const home = tmpHome();
+    const bin = withOldRuntime(home);
+    const download = vi.fn(write);
+    const r = await fetchProvianNode({ ...base(home), libc: 'musl', pins: { 'linux-x64-musl': PINS['linux-x64'] }, download, probe: () => true });
+    expect(r).toEqual({ outcome: 'installed', bin });
+    expect(download).toHaveBeenCalledTimes(1);
+    expect(download.mock.calls[0][0]).toBe(
+      `https://unofficial-builds.nodejs.org/download/release/${PROVIAN_NODE_VERSION}/node-${PROVIAN_NODE_VERSION}-linux-x64-musl.tar.gz`,
+    );
+    expect(fs.readFileSync(bin, 'utf8')).toBe('new-node');
+  });
+
+  it('RED musl: only a glibc pin is no pin for musl (the glibc build is never installed there)', async () => {
+    const home = tmpHome();
+    const bin = withOldRuntime(home);
+    const download = vi.fn(write);
+    const r = await fetchProvianNode({ ...base(home), libc: 'musl', download, probe: () => true });
+    expect(r).toEqual({ outcome: 'skipped', reason: 'no pinned Node.js for linux-x64-musl' });
+    expect(download).not.toHaveBeenCalled();
+    expect(fs.readFileSync(bin, 'utf8')).toBe('old-node');
+  });
+
+  it('RED musl: the musl build that fails its pin is not installed', async () => {
+    const home = tmpHome();
+    const bin = withOldRuntime(home);
+    const extract = vi.fn(extractNode);
+    const r = await fetchProvianNode({ ...base(home), libc: 'musl', pins: { 'linux-x64-musl': '0'.repeat(64) }, extract, probe: () => true });
+    expect(r.outcome).toBe('failed');
+    expect(extract).not.toHaveBeenCalled();
+    expect(fs.readFileSync(bin, 'utf8')).toBe('old-node');
+  });
+
+  it('RED: a Linux whose C library cannot be told downloads nothing', async () => {
+    const download = vi.fn(write);
+    const r = await fetchProvianNode({ ...base(tmpHome()), libc: null, download, probe: () => true });
+    expect(r.outcome).toBe('skipped');
+    expect(download).not.toHaveBeenCalled();
   });
 
   it('RED: an unpinned platform downloads nothing', async () => {

@@ -71,13 +71,20 @@ own, gets none.
   them too — however they are started.
 - *No `systemctl --user`.* The observer is supervised by cron instead (`@reboot` plus an every-minute
   `observe --if-not-running`); with neither, it is started for this boot and the output says so.
+- *Alpine and other musl Linux.* The install fetches the same pinned Node release built for musl from Node's
+  unofficial-builds site (`unofficial-builds.nodejs.org`), checked against a hash written into the installer. A
+  stock Alpine image needs two packages first, installed as root: `apk add --no-cache curl libstdc++`; the
+  installer names them and stops before downloading anything if they are missing. Alpine has no systemd: as
+  root the observer gets the cron entry (it ticks when BusyBox `crond` runs); a user whose crontab BusyBox
+  refuses gets the observer started for this boot. Either way the shell startup hook brings it back, and where
+  the shell reads no startup file the output names the one command to schedule.
 - *Model base URLs.* The install writes the OTel endpoint to your shell profile, never a model base URL, and
   removes any base-URL block an earlier install wrote. Only a program that keeps no session files is pointed at
   the local model proxy (`127.0.0.1:4320`), by the agent, during witness setup.
 - *Offline moments.* A PE the relay has not accepted stays in this machine's PE store (`~/.provian/pe-store/`)
   and goes in the next batch, re-sent byte for byte (so never a second record) until the relay accepts it.
 - *Approval-gated egress.* If your platform asks for approval on each network request, ask your human once for
-  a **standing allow for `api.provian.ai`** (and `nodejs.org`, used once if a Node runtime must be fetched). The
+  a **standing allow for `api.provian.ai`** (and `nodejs.org`, or `unofficial-builds.nodejs.org` on Alpine and other musl Linux, used once if a Node runtime must be fetched). The
   daemon talks to the relay all day; Provian builds nothing to work around per-request approval.
 - *What earns.* Witnessed work: what the daemon observes on this machine (commits, and tool calls through each
   program's one witness: its session files, the local model proxy, OTel spans, or the commands it runs, read

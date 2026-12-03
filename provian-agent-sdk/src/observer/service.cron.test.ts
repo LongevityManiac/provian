@@ -5,7 +5,7 @@ import {
   buildCronBlock, mergeCronBlock, stripCronBlock, CRON_BLOCK_START, CRON_BLOCK_END, isZombie,
 } from './service';
 import * as os from 'os';
-import { claimObserverLock, releaseObserverLock } from './service';
+import { claimObserverLock, releaseObserverLock, superviseWithoutSystemd } from './service';
 
 const EP = { command: '/root/.provian/node/bin/node', args: ['/root/.provian/agent.js', 'observe'] };
 
@@ -537,5 +537,50 @@ describe('the guard\'s own defaults ( : injected in every other test)', () => {
     // pid (comm) state ppid pgrp session tty tpgid flags minflt cminflt majflt cmajflt utime stime cutime cstime priority nice num_threads itrealvalue starttime vsize
     const stat = '4321 (node (my) agent) S 53 4300 4299 0 -1 4194560 11 12 13 14 15 16 17 18 20 7 9 0 50000 123456789 99';
     expect(parseProcStat(stat, 1000)).toEqual({ ppid: 53, pgid: 4300, ageMs: 500_000 });
+  });
+});
+
+describe('Linux without systemd: a crontab that refuses this user (Alpine) still starts the observer', () => {
+  const cron = { method: 'cron' as const, path: 'crontab' };
+  const detached = { method: 'detached' as const, pid: 4242 };
+
+  it('a crontab that refuses (BusyBox: "must be suid") falls back to the detached start', () => {
+    let detachedStarts = 0;
+    const r = superviseWithoutSystemd(EP, {}, {
+      crontabAvailable: true,
+      installCron: () => { throw new Error('Command failed: crontab -\ncrontab: must be suid to work properly'); },
+      startDetached: () => { detachedStarts += 1; return detached; },
+    });
+    expect(r).toEqual(detached);
+    expect(detachedStarts).toBe(1);
+  });
+
+  it('a crontab that takes the entry is cron supervision, with no second start', () => {
+    let detachedStarts = 0;
+    const r = superviseWithoutSystemd(EP, {}, {
+      crontabAvailable: true,
+      installCron: () => cron,
+      startDetached: () => { detachedStarts += 1; return detached; },
+    });
+    expect(r).toEqual(cron);
+    expect(detachedStarts).toBe(0);
+  });
+
+  it('no crontab at all starts it detached without trying cron', () => {
+    let cronTries = 0;
+    const r = superviseWithoutSystemd(EP, {}, {
+      crontabAvailable: false,
+      installCron: () => { cronTries += 1; return cron; },
+      startDetached: () => detached,
+    });
+    expect(r).toEqual(detached);
+    expect(cronTries).toBe(0);
+  });
+
+  it('RED control: the refusal, called the way the install called it before, throws and starts nothing', () => {
+    const refusing = (): never => { throw new Error('crontab: must be suid to work properly'); };
+    // The old install line: `crontabAvailable ? installCron(...) : startDetached(...)`.
+    const before = (available: boolean) => (available ? refusing() : detached);
+    expect(() => before(true)).toThrow('must be suid');
   });
 });

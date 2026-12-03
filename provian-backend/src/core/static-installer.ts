@@ -66,6 +66,26 @@ const shQuote = (line: string): string => `'${line.replace(/'/g, `'\\''`)}'`;
 const psQuote = (line: string): string => `'${line.replace(/'/g, "''")}'`;
 const indent = (text: string, by: string): string => text.split('\n').map((l) => (l ? by + l : l)).join('\n');
 
+/**
+ * sh: every download here is made with curl, which a stock Alpine does not ship (it has only
+ * BusyBox wget). Without curl the first download would fail as if the network were down, so stop
+ * before anything is fetched and name the exact package. On Alpine (apk) that line also adds the
+ * C++ runtime library the musl build of Node.js needs, so one command covers both.
+ */
+export function curlRequiredSh(): string {
+  return `# Every download below is made with curl.
+if ! command -v curl >/dev/null 2>&1; then
+  say 'This installer downloads with curl, which this system does not have, so nothing was set up.'
+  if command -v apk >/dev/null 2>&1; then
+    say 'On Alpine, install it (with the C++ runtime library Node.js needs) as root, then run this again:'
+    say '  apk add --no-cache curl libstdc++'
+  else
+    say 'Install curl with the package manager of this system, then run this again.'
+  fi
+  exit 1
+fi`;
+}
+
 export function buildStaticInstallSh(): string {
   return `#!/bin/sh
 # Provian installer for macOS and Linux. Published at ${INSTALL_SH_URL}, built from the
@@ -136,6 +156,8 @@ esac
 # Never silently replace the device this computer already is: a person's own computer is not
 # turned into an agent's, and an agent's computer is not turned into a person's.
 ${indent(deviceReplacementCheckSh(), '')}
+
+${curlRequiredSh()}
 
 if [ "$MODE" = agent ]; then
   # The Genesis offer leads the output while the Genesis window is open (this
