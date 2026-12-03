@@ -448,6 +448,7 @@ describe('installIntegrityCheck on Windows (the scheduled task definition)', () 
   it('the check as doctor runs it (no reader passed) finds the script in an installed UTF-16LE task definition', () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'provian-doctor-home-'));
     const prevHome = process.env.HOME;
+    const prevProfile = process.env.USERPROFILE;
     try {
       fs.mkdirSync(path.join(home, '.provian'), { recursive: true });
       const xml = buildWindowsObserverTaskXml(
@@ -457,6 +458,7 @@ describe('installIntegrityCheck on Windows (the scheduled task definition)', () 
       );
       fs.writeFileSync(path.join(home, '.provian', 'observer-task.xml'), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(xml, 'utf16le')]));
       process.env.HOME = home;
+      process.env.USERPROFILE = home; // os.homedir() reads this on Windows
       expect(os.homedir()).toBe(home);
       const seen: string[] = [];
       const probe = { exists: (p: string) => { seen.push(p); return true; }, isDir: () => false, realpath: (p: string) => p };
@@ -464,7 +466,8 @@ describe('installIntegrityCheck on Windows (the scheduled task definition)', () 
       expect(seen).toEqual(['C:\\Users\\Jordan Rivera\\.provian\\agent.js']);
       expect(installIntegrityCheck(undefined, { ...probe, exists: () => false }).status).toBe('red');
     } finally {
-      process.env.HOME = prevHome;
+      if (prevHome === undefined) delete process.env.HOME; else process.env.HOME = prevHome;
+      if (prevProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = prevProfile;
       fs.rmSync(home, { recursive: true, force: true });
     }
   });
