@@ -9,6 +9,7 @@ import {
   selectDoctorOutcome,
   parseDoctorArgs,
   installIntegrityCheck,
+  readInstalledServiceFile,
   materializedStoresFromLog,
   transcriptPEsRecordedFromLog,
   logLaneChecks,
@@ -27,6 +28,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { extractScriptPaths } from '../observer/runtime-install';
+import { buildWindowsObserverTaskXml } from '../observer/service';
 import { parseOtlpTracePayload, classifySpanRole } from '../observer/plugins/OTelPlugin';
 
 // The synthetic span the doctor sends must clear the observer's tool-orchestration
@@ -419,6 +421,28 @@ describe('installIntegrityCheck on Windows (the scheduled task definition)', () 
     const read = (p: string) => (p.endsWith('observer-task.xml') ? TASK_XML : null);
     expect(installIntegrityCheck(read, { exists: () => true, isDir: () => false, realpath: (p) => p }).status).toBe('green');
     expect(installIntegrityCheck(read, { exists: () => false, isDir: () => false, realpath: (p) => p }).status).toBe('red');
+  });
+
+  it('reads the task definition as installWindows writes it: UTF-16LE with a BOM (RED: read as UTF-8 it yields nothing)', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'provian-doctor-task-'));
+    try {
+      const file = path.join(dir, 'observer-task.xml');
+      const xml = buildWindowsObserverTaskXml(
+        'C:\\Users\\Jordan Rivera\\.provian\\node\\node.exe',
+        ['C:\\Users\\Jordan Rivera\\.provian\\agent.js', 'observe', '--if-not-running'],
+        'C:\\Users\\Jordan Rivera', 'C:\\Windows\\System32\\conhost.exe', 'WIN\\Jordan Rivera',
+      );
+      // The installer's exact encoding (service.ts installWindows).
+      fs.writeFileSync(file, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(xml, 'utf16le')]));
+      expect(extractScriptPaths(readInstalledServiceFile(file) ?? '')).toEqual(['C:\\Users\\Jordan Rivera\\.provian\\agent.js']);
+      // The control: the plain UTF-8 read the check first used finds no path in that file.
+      expect(extractScriptPaths(fs.readFileSync(file, 'utf-8'))).toEqual([]);
+      const read = (p: string) => (p.endsWith('observer-task.xml') ? readInstalledServiceFile(file) : null);
+      expect(installIntegrityCheck(read, { exists: () => true, isDir: () => false, realpath: (p) => p }).status).toBe('green');
+      expect(installIntegrityCheck(read, { exists: () => false, isDir: () => false, realpath: (p) => p }).status).toBe('red');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('an unquoted Windows path without spaces is read too', () => {

@@ -40,6 +40,12 @@ describe('the cache keeps a command line only for the process it was read for', 
     expect(PROCS_HELPER_WIN32_SCRIPT).toContain('$retryTicks = 30 * 10000000');
     expect(procs).toMatch(/if \(-not \$got\.ContainsKey\(\$k\)\) \{ \$cache\[\$k\] = @\{ n = \$seen\[\$k\]; t = \$ticks\[\$k\]; c = \$now \+ \$recheckTicks; x = \$now \+ \$retryTicks;/);
     expect(procs).toMatch(/\(\$c\.x -gt 0 -and \$now -ge \$c\.x\)/);
+    // Only the pids asked about this pass take a row from the answer: on a full Win32_Process read (more than
+    // 40 asked), a cached pid keeps its entry; keyed on $seen it would take a row with no start time and be
+    // read again at every recheck.
+    const onlyAsked = /foreach \(\$r in \$rows\) \{ \$k = \[int\]\$r\.ProcessId; if \(\$ticks\.ContainsKey\(\$k\)\)/;
+    expect(procs).toMatch(onlyAsked);
+    expect(procs.replace('if ($ticks.ContainsKey($k)) { $got[$k]', 'if ($seen.ContainsKey($k)) { $got[$k]')).not.toMatch(onlyAsked);
     // A real answer is kept with no expiry.
     expect(procs).toMatch(/\$got\[\$k\] = \$true; \$cache\[\$k\] = @\{ n = \$seen\[\$k\]; t = \$ticks\[\$k\]; c = \$now \+ \$recheckTicks; x = 0;/);
   });
