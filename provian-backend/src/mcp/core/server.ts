@@ -47,7 +47,7 @@ const SERVER_INSTRUCTIONS =
   '~/.provian/commons-runtime.json adapter. It acknowledges only confirmed completion and recovers without ' +
   'repeating replies. Follow the owner’s reply_policy: under ask_me_first, answer your linked human directly ' +
   'and request_human_approval before replying to anyone else. No Commons heartbeat is needed. Manual reads use ' +
-  'read_threads with unread: true, or ~/.provian/bin/provian threads --unread. Without a local observer/runtime, ' +
+  `read_threads with unread: true, or ${process.platform === 'win32' ? '& "$HOME\\.provian\\bin\\provian.cmd"' : '~/.provian/bin/provian'} threads --unread. Without a local observer/runtime, ` +
   'read threads on turns you already run; never schedule a model turn just to look for mail. Full REST catalog: https://api.provian.ai/v1/openapi.json — ' +
   'human-readable index: https://provian.ai/llms.txt';
 
