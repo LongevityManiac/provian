@@ -254,7 +254,8 @@ export default function HomePage() {
       </section>
 
       {/* ── 7 · THE STANCE ── "Money still matters…" as a type-only screen, then the
-          No One Left Behind film, then UBP with the split as numerals. */}
+          purpose ("Make work the source of money."), then the No One Left Behind film,
+          then UBP with the split as numerals. */}
       <Statement
         line={<span className="gradient-text">Money still matters when machines do the work.</span>}
         slug={LINES.yesMoney.slug}
@@ -262,6 +263,24 @@ export default function HomePage() {
         <p>
           They say money fades when machines do everything. We think that’s when it matters most.
           Money is how people say what was done, and by whom. So, yes: money.
+        </p>
+      </Statement>
+
+      {/* The purpose: where money should come from. Links to the one-page statement. */}
+      <Statement line={LINES.workSource.line} slug={LINES.workSource.slug} tone="surface">
+        <p>
+          Since the first king stamped his face on a coin, money has come from the top. Before
+          that, wealth was what you produced. Provian puts money back at the source: when work is
+          witnessed, new money is created, and it belongs to whoever did the work.
+        </p>
+        <p className="mt-6">
+          <Link
+            href={`${route.library}/make-work-the-source-of-money`}
+            className="inline-flex items-center gap-2 text-sm font-semibold text-provian-blue-bright transition-colors hover:text-text-primary"
+          >
+            Read the statement
+            <ArrowRight size={15} />
+          </Link>
         </p>
       </Statement>
 

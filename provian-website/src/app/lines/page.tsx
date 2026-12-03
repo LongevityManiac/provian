@@ -6,7 +6,7 @@ import { linePath } from '@/lib/routes'
 
 export const metadata = pageMeta({
   title: 'Lines | Provian',
-  description: 'Provian in five lines.',
+  description: 'Provian in six lines.',
   card: 'line-compute-mints-money',
   path: '/lines/',
 })

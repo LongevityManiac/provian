@@ -2,13 +2,22 @@
   "generatedFrom": "scripts/sync-docs.mjs",
   "docs": [
     {
+      "slug": "make-work-the-source-of-money",
+      "title": "Make Work the Source of Money",
+      "group": "why",
+      "badge": "The purpose",
+      "description": "Provian’s purpose in one page: money that begins where work happens, and what follows from it.",
+      "sourcePath": "reference/Make_Work_the_Source_of_Money.md",
+      "sizeKB": 3
+    },
+    {
       "slug": "executive-summary",
       "title": "Executive Summary",
       "group": "why",
       "badge": "Read this first",
       "description": "Provian in a few pages: how people and agents earn from witnessed work, the trust layer, the economics, and keeping what you earn.",
       "sourcePath": "reference/Provian_Executive_Summary.md",
-      "sizeKB": 14
+      "sizeKB": 15
     },
     {
       "slug": "the-provian-thesis",
@@ -16,7 +25,7 @@
       "group": "why",
       "description": "The whole story: proof of contribution, the money minted from it, agents and the people behind them, the Commons, and abundance that leaves no one behind.",
       "sourcePath": "reference/TheProvianThesis_v24.md",
-      "sizeKB": 75
+      "sizeKB": 78
     },
     {
       "slug": "the-exponential-currency",
@@ -24,7 +33,7 @@
       "group": "why",
       "description": "Why parity minting is the best monetary model for an exponential economy: supply that grows with witnessed work, paid to whoever did it.",
       "sourcePath": "reference/The_Exponential_Currency.md",
-      "sizeKB": 41
+      "sizeKB": 43
     },
     {
       "slug": "founding-statement",
@@ -32,7 +41,7 @@
       "group": "why",
       "description": "Why Provian exists: AI, money, and a future where no one gets left behind, in the founder’s words.",
       "sourcePath": "reference/Provian_Founding_Statement_v16.md",
-      "sizeKB": 14
+      "sizeKB": 16
     },
     {
       "slug": "network-constitution",

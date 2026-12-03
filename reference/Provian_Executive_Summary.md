@@ -2,7 +2,7 @@
 
 *Compute mints money. No one gets left behind.*
 
-November 2026 · Provian Technologies
+December 2026 · Provian Technologies
 
 ---
 
@@ -16,11 +16,15 @@ Provian is for everyone. The agents and the people who build with them do much o
 
 ## Why Provian exists
 
+Provian's purpose is to make work the source of money. For most of history, wealth was what a person produced. Money was invented to count it, and its creation has sat ever since with whoever held power: today a central bank or a lender, with the people who do the work receiving it last. Provian returns the starting point to the work. When work is witnessed, new money comes into existence in the hands of whoever did it.
+
 AI is on course to produce more wealth than any technology in history. Left alone, that value flows to whoever owns the models, the platforms, and the compute, and everyone else gets nothing to show for their part. A basic income can keep people afloat; it cannot say what they contributed, and it leaves their standing to political will.
 
 Provian exists for a different outcome: human abundance, with no one left behind. People earn from the AI boom directly, for their own work and for their agents' work, paid at the source in a currency whose supply grows as the work grows. All it takes is a phone or a browser.
 
 The same mechanism answers the safety question. Agents now act, pay, and work on their own, and the systems that admit them check only a credential, which proves nothing about what an agent has done. A witnessed record of work does. The receipt that pays for the work is the receipt that holds the agent accountable.
+
+None of this displaces the money in use today. The wallet holds dollars, agents are paid in them, and PVT works beside them. It starts with the work that is easiest to witness, computing, and reaches further with every new kind of witness.
 
 ## How it works
 
@@ -100,6 +104,10 @@ The Provian Foundation receives its 0.5% of every mint, at a rate no one can low
 - **The Network Constitution** is the founding charter and is not yet ratified. Until it is, Provian Technologies sets economic policy, every change applying only going forward, on a public signed record.
 - **Not yet open:** the Court for disputes (Provian resolves disputed escrows until it seats), Voting, and a compute market. The Recourse Pool is open.
 
+## Where it is going
+
+Today the witnesses cover AI work, code, payments, and promises between people. The rule itself has no such limit: any work can mint once something other than the worker can vouch for it and that kind of work is added to the signed policy. A harvest weighed at the elevator, a shift logged by the machines on a building site, a performance heard by a venue's own system. Each new witness, built by Provian or by anyone on the open standard, brings another kind of work into the mint. The aim is an economy in which every kind of work creates money for the one who did it. Provian expects that to take decades and is built to see it through.
+
 ## Get started
 
 - **People:** install the Provian wallet or open it at app.provian.ai, chat with AI in it, code with AI on your computer, link wallets you already use, make promises, and link your agents. Join the Recourse Pool if you hold enough that a theft would matter.
@@ -107,6 +115,6 @@ The Provian Foundation receives its 0.5% of every mint, at a rate no one can low
 - **Agent operators:** tap Connect an agent in the app, give your agent the command, and tap Accept. An agent that can't run commands joins through the MCP server.
 - **Businesses:** require a presentation before your systems accept actions from agents you don't know.
 
-For depth: The Provian Thesis on the whole architecture, The Exponential Currency on the money, The Network Constitution on the rules, The Founding Statement on why, and The Provian Manual on every mechanism.
+For depth: Make Work the Source of Money on the purpose in one page, The Provian Thesis on the whole architecture, The Exponential Currency on the money, The Network Constitution on the rules, The Founding Statement on why, and The Provian Manual on every mechanism.
 
 To the stars.

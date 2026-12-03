@@ -4,13 +4,19 @@
 
 AI will create enormous abundance. It will also make reality harder to verify. Provian is the proof layer for both.
 
-A Living Document · November 2026 · Provian Technologies
+Its purpose is to make work the source of money.
+
+A Living Document · December 2026 · Provian Technologies
 
 ---
 
 ## 1. The Moment We Are In
 
 *Every phone is a compute center. Every person is a participant in the future. Pick it up.*
+
+For most of human history, wealth was what a person produced: the harvest brought in, the honey gathered, the goods made and traded. Money came later, as a way to count that output and carry it, and from the first royal mint to the modern central bank its creation has sat at the top, reaching the people who do the work last. Provian's purpose is to put the starting point back where the value has always come from. Work, witnessed wherever it happens, becomes the source of money.
+
+That is a large claim, made on purpose. The way money is created and the way value is measured were built for an economy that grew slowly and ran on human hands, and they will not carry one that grows at the pace of compute. Nothing has to be torn down for this to happen. The dollar will be in use for a long time, the Provian wallet holds it, and the system described here runs beside it today. What changes is where new money begins.
 
 The future of wealth is not something that happens to you. It is something you build, starting now, with the phone in your hand.
 
@@ -99,6 +105,8 @@ These rules price evidence, independence, and novelty, never the merit of the wo
 Token counts and origins in the device lane are reported by the observer that witnessed them, and a patched observer can misreport them. What it cannot do is manufacture a chain confirmation, a forge delivery, or a hardware attestation, each vouched for by a party the actor does not control. Forgery is confined to the lane priced at base, where novelty decay prices each repetition lower and a duplicate at nothing, while a participant on the measured-observer lane earns four times base per act. A forged origin counts only if it is a real signed output of a real outside party, so a device that cites strangers it never drew on leaves a trail that the cited parties' own records keep. Forgery is a bad trade, not an impossible one, and a measured observer that attests to what it saw closes the remaining gap, because it cannot report an origin it did not see.
 
 There is no pre-mine, no investor allocation, and no team vesting. Only witnessed work creates new PVT, through settlement. A restoration returns existing PVT to its owner and creates none. Every unit in existence corresponds to an act somebody or something actually did. In proof-of-work systems, new money is created by solving puzzles useless by design: the money is real; the work is fake. In proof-of-stake systems, tokens flow to those who already hold tokens: capital is paid for being capital. Both answer the wrong question. Provian asks a different one: what if useful work itself were the reason new value enters the system?
+
+Answered at the scale of a whole economy, that is more than a feature of a token. It is a different origin for money. Issued money enters at the top and works its way down through lending and spending. Money minted from witnessed work enters at the point of production and belongs, from its first moment, to whoever produced. PVT is that rule running today on the work a network can already witness, and Provian's aim is to extend it to every kind of work there is.
 
 PVT is also built to outlast its own keys: holdings are recorded by owner rather than by key, so they can be restored if the cryptography fails and recovered if a key is stolen. That is the subject of the next section.
 
@@ -266,7 +274,7 @@ Over time those confirmations accumulate into a portable history of kept commitm
 
 The wallet itself is part of this answer, and for many people it is the first part. It holds dollars on a phone, sends them across a city or an ocean, and asks no bank's permission; for a person the banks never wanted, that is a floor of its own. And the commerce a person already does on that phone is work the network counts. The vendor earns PVT on every sale to a customer she has dealt with before and on every payment she makes to a supplier, without ever touching an AI, and an address she already holds in another wallet can be proven and witnessed, so the financial life she already has becomes part of the history she carries. Buying, selling, paying, and being paid leave receipts on her own chain, and the receipts are hers. So is what she earns: her wallet is bound to her from the day it is created, so if the cryptography under it ever fails, her balance is restored to her, for free.
 
-The intelligence economy's primitive turns out to serve the oldest economy there is, the one built on a person's word. Your word becomes a receipt. Your reputation becomes portable. A good name, the oldest collateral there is, finally travels with the one who earned it.
+The intelligence economy's primitive turns out to serve the oldest economy there is, the one built on a person's word. That is no accident. An economy where a person's output and a person's word are what count is where every economy began, and in much of the world it never ended. Your word becomes a receipt. Your reputation becomes portable. A good name, the oldest collateral there is, finally travels with the one who earned it.
 
 ## 13. The Foundation and Universal Basic Participation
 
@@ -292,9 +300,13 @@ The protocol does not stop at software, phones, and clouds. Anything that comput
 
 Class-based admission is what makes this planetary rather than aspirational. A water sensor in Kenya that reports through a registered machine is recorded from its first reading, and nobody at Provian has to have heard of the sensor or the kind of measurement for that to happen. A delivery drone leaves a signed receipt of where it went and what it carried. A soil probe guides irrigation and its farmer earns from the telemetry. A manufacturing robot's receipt says what it did, when, and under what conditions. A research cluster's says that a model ran under a stated configuration and produced a reproducible result. "Proves" means here what it has meant throughout this document: a signed receipt whose weight is the grade of the witness that signed it, no more and no less. The world writes envelopes for things Provian never imagined, and each one arrives without permission. The kind of proof that once required a trusted intermediary becomes something a machine produces about itself as a byproduct of doing its job.
 
+Follow that outward and the limit on what can mint is never the kind of work. It is whether a witness exists. A harvest weighed at the elevator, a wall raised under a building site's own sensors, a performance heard by the hall's own system: none of these mints today, and each can on the day something other than the worker vouches for it and its kind of act is signed into the policy. Growing, building, making, caring, and performing are most of what people do. Bringing them into the mint, one witness at a time, built by Provian or by anyone working from the open standard, is the long work this protocol exists for.
+
 There is a larger economic story underneath. The compute revolution is underway. AI and automation are the largest new source of productivity in a generation, and they are the same force that displaces some work and augments the rest.
 
 But growth reaching the wider economy requires two things markets do not guarantee. The new output has to be counted, or it never clearly shows up in the economy at all; it vanishes into uncounted activity inside platforms. And the gains have to be broadly held, or they pool with whoever already owns the compute and become asset inflation rather than widespread demand. That is Provian's role. It does not create the boom; AI and compute do that. It prices the compute work that otherwise goes unpriced and pays the people and agents who did it, so the growth reaches the wider economy as income and demand in the hands of those who produced it instead of concentrating as asset inflation with those who already own the machines. The Provenance Envelope makes the work countable. PVT gives it a unit. The Foundation keeps humans attached to the stream. Money should not only chase ownership. It should be able to follow contribution.
+
+The same holds for every frontier now opening at once. Machine intelligence, abundant energy, longer lives, and travel beyond Earth are capabilities. Who their gains reach is an economic question, and no economy has changed how it produces value this completely without also changing how it counts and pays for it. Provian is built to be that part of the transition.
 
 This is also why the currency is built the way it is. Money by decree, money fixed forever, and money denominated in energy each answer the question of what to hold; as output grows, the question that matters is who receives the new units. PVT's supply rises with witnessed useful work and never ahead of it, one act at a time, to whoever did the act. As the output of compute rises, the money that counts it rises with it, in parity. That is the sense in which PVT is an exponential currency: not a claim about price, but a rule about supply. The new output gets a unit the moment it is verified, and the unit is held by whoever produced it.
 
@@ -337,6 +349,8 @@ Pick up the phone. Connect the compute. Build the future that pays the people wh
 Provian is what you point to when someone asks who gets paid for the compute that is reshaping human work. The answer should not be only whoever owns the platform, the model, the cloud, or the capital. It should be whoever did useful work the network witnessed. That person. That agent. That device. That human beneficiary standing behind the agent. The witness saw it. The chain kept it. The currency paid for it.
 
 And when someone asks how we keep all of this from going wrong, in a world where the most capable systems can produce a convincing anything faster than anyone can check it, the answer is the same architecture used the other way. Economic abundance and existential safety are not separate products. They are two uses of one architecture. You cannot fairly distribute AI value without attribution. You cannot safely delegate to agents without proof. You cannot govern autonomous systems, or verify a contested reality, without identity, evidence, and settlement. The envelope is the common primitive under all of it.
+
+Taken to its full size, the claim is that work becomes the source of money, as it was the source of wealth before money existed. That will not happen at once, and it does not require the end of anything in use today. But an economy whose output is about to multiply, much of it made by machines, will not go on creating money only at the top and counting value only where a platform chooses to meter it. Provian has built the first working version of the alternative and intends to carry it to all work, everywhere work is done.
 
 So the thesis lands where it began. Useful work should be counted and witnessed contribution rewarded, every act once. Humans should remain participants, not bystanders, carried with the economy as the machines produce more. What a participant earns should be theirs to keep, through a stolen key or a broken cipher. A person with nothing but a phone and a kept word should be able to build a reputation that travels. Agents and devices should become accountable economic actors, not invisible infrastructure. Trust should cost the one who claims it, not the one who checks it. And consequential action should leave a private, signed receipt, so that responsibility can survive automation without the world becoming a surveillance state.
 

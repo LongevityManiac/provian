@@ -7,7 +7,7 @@ import manifest from '@/data/docsManifest.json'
 export const metadata: Metadata = {
   title: 'Library | Provian',
   description:
-    'The Provian Library: the Executive Summary, the Thesis, The Exponential Currency, the Founding Statement, the Network Constitution, and the technical references.',
+    'The Provian Library: the purpose in one page, the Executive Summary, the Thesis, The Exponential Currency, the Founding Statement, the Network Constitution, and the technical references.',
 }
 
 interface DocEntry {
@@ -21,7 +21,7 @@ interface DocEntry {
   sizeKB: number
 }
 
-// The published Library is eight documents (scripts/sync-docs.mjs is the one
+// The published Library is set in scripts/sync-docs.mjs (the one
 // list; this page renders whatever docsManifest.json holds, in its order).
 const library = manifest.docs as DocEntry[]
 
@@ -29,7 +29,7 @@ const GROUPS: { key: string; title: string; blurb: string }[] = [
   {
     key: 'why',
     title: 'Why Provian',
-    blurb: 'Start with the Executive Summary. The Thesis tells the whole story.',
+    blurb: 'The purpose fits on one page. Then start with the Executive Summary. The Thesis tells the whole story.',
   },
   {
     key: 'build',

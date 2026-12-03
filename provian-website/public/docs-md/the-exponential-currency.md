@@ -2,7 +2,7 @@
 
 ## Why Parity Minting Is the Best Monetary Model for an Exponential Economy
 
-November 2026 · Provian Technologies
+December 2026 · Provian Technologies
 
 ---
 
@@ -14,6 +14,8 @@ That is a category error. You cannot denominate exponential output in deflationa
 
 Parity minting is the alternative: supply that grows as fast as verified output grows, and no faster, with every new unit going to whoever did the work. It is not a tokenomics tweak. It is the monetary model best fitted to an economy whose output curve bends upward.
 
+At full scale this is a change in where money comes from. Wealth began as what people produced; money was a later invention for counting it, and its issuance has belonged to sovereigns and banks ever since. Parity minting moves the point of issue back to the output. Provian's purpose is to make work the source of money, and this paper is the monetary case for it.
+
 PVT, the currency of the Provian network, implements it end to end. Supply is uncapped. Every unit is minted from a witnessed act of work, once, at the value its evidence supports. New units go to the contributor, never to the holder. Participants use burns for specific functions: they destroy PVT to be trusted, to speak in public, and to commit to one another, so that the currency keeps circulating and the economy stays open to whoever arrives next.
 
 The serious competitor is not a scarcity coin. It is the dollar and its on-chain wrappers. The dollar is elastic, stablecoins settle at machine speed, and PVT is built to live alongside both. But a stablecoin moves money without making any, and a central bank can only print for a whole economy at once, delivering the new money to whoever stands nearest the issuer. Neither lets a unit come into existence because work happened and hands it to whoever did the work. That is the job parity minting exists to do.
@@ -22,7 +24,7 @@ It also changes who pays for the exponential itself: as more of the build-out is
 
 A currency that pays whoever did the work also has to be one they can keep. PVT's ownership is recorded apart from the key, so a balance survives a failure of the cryptography and a theft can be reversed (Part 12).
 
-None of this is a small claim, and this document does not pretend it is. The people building the exponential say openly that money will have to change, and they name the problems this paper takes up, falling prices, elastic money that pays the holder first, output no ledger counts, without proposing a rule for issuance that answers them. A solution has to be as consequential as the problems. The path from a dollar-financed present to an economy that counts its own growth is not mapped here, and nobody can map it yet. What can be built now is the architecture that makes the destination reachable: a receipt for work, a unit minted from it, and a burn that keeps the economy open. That is what PVT is. Whether the world walks the path is decided by the participants who use it, not by anything written here.
+None of this is a small claim, and this document does not pretend it is. The methods by which money is created and value is measured were built for an economy growing a few percent a year, and they will not carry one growing at the pace of compute. That is a statement about fit, not a call to tear anything down: Part 4 describes how the dollar and a parity-minted unit work side by side. The people building the exponential say openly that money will have to change, and they name the problems this paper takes up, falling prices, elastic money that pays the holder first, output no ledger counts, without proposing a rule for issuance that answers them. A solution has to be as consequential as the problems. The path from a dollar-financed present to an economy that counts its own growth is not mapped here, and nobody can map it yet. What can be built now is the architecture that makes the destination reachable: a receipt for work, a unit minted from it, and a burn that keeps the economy open. That is what PVT is. Whether the world walks the path is decided by the participants who use it, not by anything written here.
 
 ## 1. What PVT Is
 
@@ -204,7 +206,7 @@ And the build mints as it goes. Every witnessed act of construction and commissi
 
 Supply precedes the project. Commitment burns it in. Work mints the rest.
 
-## 8. The Analog Boundary
+## 8. The Analog Frontier
 
 The obvious objection: exponential money may suit a digital economy, but most of the world still trades corn and cars. Physical output does not grow exponentially. Does the thesis hold when most of the economy is not on the curve?
 
@@ -212,13 +214,15 @@ It holds, and the reason strengthens the design rather than qualifying it.
 
 Exponential money does not require an entirely exponential economy. It requires honesty about which part of the economy it is measuring.
 
-PVT mints against witnessed work. A developer's session, an agent's task, a model run, a sensor's reading, a payment made on chain, a promise kept between two people on their phones: each is an act a witness can vouch for, and each mints at the strength of its evidence once its kind of act is signed into the policy. A bushel of corn is not an act anyone witnessed. A farmer does not mint by growing it, and a manufacturer does not mint by assembling a car. They can accept PVT as payment. They are simply not adding to supply, because nothing measurable happened on the network.
+PVT mints against witnessed work. A developer's session, an agent's task, a model run, a sensor's reading, a payment made on chain, a promise kept between two people on their phones: each is an act a witness can vouch for, and each mints at the strength of its evidence once its kind of act is signed into the policy. Nothing in the rule excludes corn or cars. A harvest weighed at the elevator and a car signed off the line by the machines that built it are work like any other, and each mints once something other than the grower or the maker can vouch for it and its kind of act is signed into the policy. Until then the farmer and the manufacturer can accept PVT as payment without adding to supply. The limit is the witness, never the kind of work.
 
 Burn resolves the boundary the same way. PVT burns when a participant claims trust or commits to another participant. It does not burn when corn changes hands. So issuance tracks the witnessed segment of the economy, and the analog economy uses a currency whose stability rests on work it can verify but need not perform.
 
 The wrong approach would be to compute some blended global growth rate and mint against it. That requires estimating things nobody can measure and reintroduces exactly the discretionary issuance the design exists to eliminate. The right approach is the one built: mint what is witnessed, burn what is claimed.
 
 And the boundary moves in one direction. As analog processes digitize, as supply chains, provenance, settlement, sensors, and ordinary commitments start leaving receipts, more real output becomes witnessed and the minting basis expands with it. A soil probe wired through a registered machine, which vouches for its readings so the probe does not have to, leaves a receipt for its farmer, and its readings start earning once that kind of measurement is added to the signed policy. The kept promise between a vendor and her supplier already mints for the one who kept it. The system scales to whatever share of the economy can be witnessed at any given time. It does not need that share to be everything, and it does not break at any particular ratio.
+
+Moving that boundary is not a side effect of the design. It is the purpose. Most of what people do is physical: growing, building, making, caring, performing. Every witness built for one of those, by Provian or by anyone working from the open standard, brings another part of the real economy to the point where its work creates its money.
 
 ## 9. Contribution Must Remain Legible
 
@@ -299,6 +303,8 @@ The specific ways this thesis could be wrong:
 ## Conclusion
 
 We are entering an exponential-output world, and the monetary models built for the industrial era will fail in it, worst of all when the exponential case arrives most strongly. Parity minting is the best answer yet to what money must do there: supply that grows with witnessed work, new units that go to whoever did the work, and a burn that keeps the economy open to whoever comes next. And because ownership is recorded apart from the key, what a participant earns can be kept through a stolen key or a broken cipher.
+
+Carried far enough, that is work as the source of money: issued where output happens, to whoever produced it, in any place work can be witnessed.
 
 Contribution must remain legible. Legibility requires measurement. Measurement requires a yardstick that keeps its meaning. Parity money is that yardstick.
 

@@ -12,6 +12,12 @@ export type ShareLine = {
 }
 
 export const LINES = {
+  workSource: {
+    slug: 'make-work-the-source-of-money',
+    line: 'Make work the source of money.',
+    sentence: 'When work is witnessed, new money is created, and it belongs to whoever did the work.',
+    cta: { label: 'Read the statement', href: `${route.library}/make-work-the-source-of-money` },
+  },
   receipts: {
     slug: 'receipts',
     line: 'The future doesn’t need surveillance. It needs receipts.',
@@ -45,6 +51,7 @@ export const LINES = {
 } as const satisfies Record<string, ShareLine>
 
 export const LINE_ORDER: ShareLine[] = [
+  LINES.workSource,
   LINES.receipts,
   LINES.proofYouOwn,
   LINES.yesMoney,

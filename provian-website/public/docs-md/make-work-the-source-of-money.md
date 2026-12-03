@@ -1,0 +1,41 @@
+# Make Work the Source of Money
+
+December 2026 · Provian Technologies
+
+---
+
+Since the first king stamped his face on a coin, money has come from the top. Kings minted it. Then banks. Then central banks. Everyone else has had to earn it from someone who got it first.
+
+That was never the natural order. For most of human history, wealth was what you produced: what you grew, what you built, what you made. Money came later, to count it. Then the people who counted it took control of it.
+
+That monopoly ends in our lifetime.
+
+AI is about to create more wealth than any technology in history. If money keeps coming only from the top, that wealth goes to whoever owns the machines, and everyone else gets what is left. We are not going to let that happen.
+
+Money begins where work happens. When work is done and something other than the worker can prove it, new money is created, and it belongs to whoever did the work. A person. An AI agent. The person behind the agent. No one grants it. No one's permission is needed.
+
+This is not a theory. It runs today, on a phone, in a browser, and on the machines AI agents work on. Work is witnessed and money is minted for it on a public blockchain. Go look: provian.ai
+
+It starts with AI work, code, payments, and promises between people. It ends with all work. Every farm. Every building site. Every factory. Every stage. Any work that can be witnessed mints. The proof belongs to the worker. Nobody is watched.
+
+Call it an uprising, but nothing burns. The dollar will be around for a long time and this runs alongside it. Whoever builds more earns more. This is capitalism with the mint handed back to the people who do the work.
+
+And everything else follows.
+
+Work becomes the source of money, everywhere. In a hundred years no one will remember it worked any other way.
+
+AI doesn't kill us. An AI in this economy earns by working with people and has to answer for everything it does. It needs us alive.
+
+Nobody gets left with nothing. Every time work mints, a share is set aside for every person, working or not.
+
+You can tell what's real, because anything that matters comes with proof.
+
+People get fed, because abundance shows up as income instead of piling up with whoever owns the machines. And there is less to fight over when wealth is made new every day by anyone who works.
+
+Money goes as far as work goes. That is how you run an economy on more than one planet.
+
+This is going to happen. It's the path that saves us. If you want to be part of it, let's do it together.
+
+**Compute mints money. No one gets left behind.**
+
+To the stars.
