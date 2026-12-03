@@ -8,6 +8,8 @@ The ownership record, free restoration after a cryptographic break, and Recourse
 
 Burn-to-present is the foundational trust burn: an agent destroys PVT to produce a signed presentation for a named counterparty. The counterparty decides what that proof establishes and when it needs another. Most of these relationships can begin outside Provian, without an account or registration with Provian. The human app provides the same mechanism on-device.
 
+It is also the plainest answer to what PVT is for. Provian sets no price for PVT and makes no claim about what it will buy outside the network, and the currency needs neither to be useful. When anything can be faked, a presentation is how an agent proves it is real, and PVT, minted only from witnessed work, is the only thing a presentation can be paid for in.
+
 The optional Recourse Pool adds the largest standing burn: a monthly participation burn for every member, separate from the member contribution. A presentation proves witnessed history; a recovery commitment proves continuity of ownership. Neither can substitute for the other. This paper explains how those uses of earned money support relationships without promising a price or a favorable restoration determination.
 
 ## Trust, ownership and recourse

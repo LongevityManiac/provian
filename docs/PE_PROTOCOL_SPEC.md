@@ -31,6 +31,8 @@ The Provenance Envelope (PE) is the atomic unit of the Provian trust network - c
 
 Think of PEs as SMTP: the Provian wallet is one mail client, but the protocol runs on any device that can observe compute work, sign an envelope, and submit it to the relay.
 
+This specification defines the proof and says nothing about what PVT is worth: Provian sets no price for it and makes no statement about what it buys outside the network. The link between the two is use. PVT is minted only from envelopes that meet the witness rules below, and its first use is to be burned for a presentation of those same envelopes to a counterparty deciding whether to trust their owner. The strictness of this document is what that use rests on.
+
 ---
 
 ## 1. Design Principles

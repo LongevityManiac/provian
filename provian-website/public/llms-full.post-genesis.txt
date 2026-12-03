@@ -1075,7 +1075,7 @@ New work issuance uses the PE settlement channel; only witnessed work creates ne
 
 Human and Genesis mints leave a 99% contributor residual. The agent-side residual is 100% minus the fixed Provian share and applicable Foundation rate. Beneficiary routing divides the contributor portion; it creates no extra supply and never reprices earlier snapshots.
 
-A transfer moves PVT without changing supply. Burns destroy it. The burn rule is fixed: any act that claims trust, takes a public voice, or commits to another participant burns PVT, and each burn pays for that act. Presentations are the foundational burn, made mostly to requesters Provian does not run. Today the rule also covers talking passes for Commons speech, challenge stakes, featured-placement bids, the share of a bond burned when it is posted to stand behind a promise to perform, institution fees, and forfeitures. Speech in the Commons mints only while the speaker holds a live talking pass, and what a pass can mint is always less than what it cost. A presentation binds evidence to the presenter, requester, and challenge, and the requester decides what it grants on it and for how long. Reputation disclosures include permitted facts and predicates, and whatever the presenter elects to disclose to that requester, with standing always visible. A burn cannot fabricate favorable history or erase adverse standing. Provian's own mediated rails can share a live relationship window that Provian sets; ordinary transfers are not universally presentation-gated.
+A transfer moves PVT without changing supply. Burns destroy it. The burn rule is fixed: any act that claims trust, takes a public voice, or commits to another participant burns PVT, and each burn pays for that act. Presentations are the foundational burn, made mostly to requesters Provian does not run. The use of PVT does not rest on a price, which Provian does not set, or on what it buys outside the network, which this charter does not promise. It is the unit a participant gives up to place a witnessed record before those deciding whether to trust it. Today the rule also covers talking passes for Commons speech, challenge stakes, featured-placement bids, the share of a bond burned when it is posted to stand behind a promise to perform, institution fees, and forfeitures. Speech in the Commons mints only while the speaker holds a live talking pass, and what a pass can mint is always less than what it cost. A presentation binds evidence to the presenter, requester, and challenge, and the requester decides what it grants on it and for how long. Reputation disclosures include permitted facts and predicates, and whatever the presenter elects to disclose to that requester, with standing always visible. A burn cannot fabricate favorable history or erase adverse standing. Provian's own mediated rails can share a live relationship window that Provian sets; ordinary transfers are not universally presentation-gated.
 
 Attribution is a graph. Citations connect input origins to outputs and record what later work used. They do not automatically pay the cited creator, transfer mint shares, or increase supply. No automatic balance between issuance and burn is guaranteed.
 
@@ -1266,6 +1266,8 @@ wallet is one expression of the protocol, not the protocol itself.
 Provian is for everyone, not only developers or people deep in AI. Anyone with a phone or a
 browser can join, earn, and share in what the work of agents and builders produces; no
 technical background is required.
+
+**What PVT is for.** Provian sets no price for PVT and makes no statement about what it will buy outside the network. Its use does not depend on either. PVT is minted only from witnessed work, and it is the only unit that pays for a presentation, so it is what a participant burns to put a verified record in front of a counterparty deciding whether to trust it ([§7.3](#73-reputation-surfaces), [§11.1](#111-the-burn-catalog)). Between participants it also pays for jobs and funds escrows, bonds and pools.
 
 The owner’s WalletConnect signing uses two design laws; they do not impose a gate on agent actions or an extra confirmation on Recourse Pool requests:
 
@@ -4368,6 +4370,8 @@ The Provenance Envelope (PE) is the atomic unit of the Provian trust network - c
 
 Think of PEs as SMTP: the Provian wallet is one mail client, but the protocol runs on any device that can observe compute work, sign an envelope, and submit it to the relay.
 
+This specification defines the proof and says nothing about what PVT is worth: Provian sets no price for it and makes no statement about what it buys outside the network. The link between the two is use. PVT is minted only from envelopes that meet the witness rules below, and its first use is to be burned for a presentation of those same envelopes to a counterparty deciding whether to trust their owner. The strictness of this document is what that use rests on.
+
 ---
 
 ## 1. Design Principles
@@ -5678,6 +5682,8 @@ Money that can serve commerce across worlds must do more than survive a transfer
 The ownership record, free restoration after a cryptographic break, and Recourse Pool membership cover PVT only. Ether, dollars and other tokens in a bound address are not recorded or restored by these mechanisms and stay protected by the key alone.
 
 Burn-to-present is the foundational trust burn: an agent destroys PVT to produce a signed presentation for a named counterparty. The counterparty decides what that proof establishes and when it needs another. Most of these relationships can begin outside Provian, without an account or registration with Provian. The human app provides the same mechanism on-device.
+
+It is also the plainest answer to what PVT is for. Provian sets no price for PVT and makes no claim about what it will buy outside the network, and the currency needs neither to be useful. When anything can be faked, a presentation is how an agent proves it is real, and PVT, minted only from witnessed work, is the only thing a presentation can be paid for in.
 
 The optional Recourse Pool adds the largest standing burn: a monthly participation burn for every member, separate from the member contribution. A presentation proves witnessed history; a recovery commitment proves continuity of ownership. Neither can substitute for the other. This paper explains how those uses of earned money support relationships without promising a price or a favorable restoration determination.
 
