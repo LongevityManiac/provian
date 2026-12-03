@@ -445,6 +445,30 @@ describe('installIntegrityCheck on Windows (the scheduled task definition)', () 
     }
   });
 
+  it('the check as doctor runs it (no reader passed) finds the script in an installed UTF-16LE task definition', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'provian-doctor-home-'));
+    const prevHome = process.env.HOME;
+    try {
+      fs.mkdirSync(path.join(home, '.provian'), { recursive: true });
+      const xml = buildWindowsObserverTaskXml(
+        'C:\\Users\\Jordan Rivera\\.provian\\node\\node.exe',
+        ['C:\\Users\\Jordan Rivera\\.provian\\agent.js', 'observe', '--if-not-running'],
+        'C:\\Users\\Jordan Rivera', 'C:\\Windows\\System32\\conhost.exe', 'WIN\\Jordan Rivera',
+      );
+      fs.writeFileSync(path.join(home, '.provian', 'observer-task.xml'), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(xml, 'utf16le')]));
+      process.env.HOME = home;
+      expect(os.homedir()).toBe(home);
+      const seen: string[] = [];
+      const probe = { exists: (p: string) => { seen.push(p); return true; }, isDir: () => false, realpath: (p: string) => p };
+      expect(installIntegrityCheck(undefined, probe).status).toBe('green');
+      expect(seen).toEqual(['C:\\Users\\Jordan Rivera\\.provian\\agent.js']);
+      expect(installIntegrityCheck(undefined, { ...probe, exists: () => false }).status).toBe('red');
+    } finally {
+      process.env.HOME = prevHome;
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   it('an unquoted Windows path without spaces is read too', () => {
     expect(extractScriptPaths('node C:\\provian\\agent.js observe')).toEqual(['C:\\provian\\agent.js']);
   });
