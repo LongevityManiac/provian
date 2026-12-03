@@ -9,7 +9,7 @@ import os from 'os';
 import path from 'path';
 import { ProviderSessionPlugin, RESPONSE_SETTLE_MS, PROVIDER_SESSION_DISCOVERY_MS, PROVIDER_SESSION_POLL_MS } from './ProviderSessionPlugin';
 import { ProgramWitnessRegistry } from '../../program-witness';
-import { processAiTool, aiToolsForStore } from '../../ai-tools';
+import { processAiTool, aiToolsForStore, isClaudeVersionCopy } from '../../ai-tools';
 import type { RunningProcess } from '../../running-programs';
 import type { PluginPE } from '../../types';
 
@@ -201,5 +201,59 @@ describe('short headless runs: every tool-calling response mints, once', () => {
     clock += PROVIDER_SESSION_DISCOVERY_MS; await p.rescan();
     expect(await settle(p)).toHaveLength(1);
     expect(p.captureHealth().refusedNotLive).toEqual({ program_not_running: 1 });
+  });
+});
+
+describe('Windows native Claude Code runs a copy of its version binary from .local\\bin\\claude.exe', () => {
+  /** A user profile laid out as the native installer leaves it; `launcher` is what sits at .local/bin/claude.exe. */
+  function profile(launcher: Buffer, sameTime = true): { exe: string } {
+    const home = path.join(dir, 'Users', 'Pat Doe');
+    const versions = path.join(home, '.local', 'share', 'claude', 'versions');
+    fs.mkdirSync(versions, { recursive: true });
+    fs.mkdirSync(path.join(home, '.local', 'bin'), { recursive: true });
+    const version = path.join(versions, '2.1.0');
+    fs.writeFileSync(version, Buffer.alloc(4096, 7));
+    const exe = path.join(home, '.local', 'bin', 'claude.exe');
+    fs.writeFileSync(exe, launcher);
+    const t = new Date('2026-11-30T12:00:00Z');
+    fs.utimesSync(version, t, t);
+    fs.utimesSync(exe, t, sameTime ? t : new Date('2026-12-01T12:00:00Z'));
+    return { exe };
+  }
+
+  it('the copy counts only while a versions file has its exact size and time; RED: a renamed other binary there does not', () => {
+    expect(isClaudeVersionCopy(profile(Buffer.alloc(4096, 7)).exe)).toBe(true);
+    fs.rmSync(path.join(dir, 'Users'), { recursive: true, force: true });
+    expect(isClaudeVersionCopy(profile(Buffer.from('#!/bin/sleep renamed')).exe)).toBe(false);
+    fs.rmSync(path.join(dir, 'Users'), { recursive: true, force: true });
+    expect(isClaudeVersionCopy(profile(Buffer.alloc(4096, 7), false).exe)).toBe(false);
+    // Windows paths are read with Windows separators.
+    const facts = new Map([['C:\\Users\\Pat\\.local\\bin\\claude.exe', { size: 9, mtimeMs: 5 }], ['C:\\Users\\Pat\\.local\\share\\claude\\versions\\2.1.0', { size: 9, mtimeMs: 5 }]]);
+    const list = (p: string) => (p === 'C:\\Users\\Pat\\.local\\share\\claude\\versions' ? ['2.1.0'] : []);
+    expect(isClaudeVersionCopy('C:\\Users\\Pat\\.local\\bin\\claude.exe', (p) => facts.get(p) ?? null, list)).toBe(true);
+    // (Another profile: a verdict is kept per launcher path, size and time.)
+    const kim = (p: string) => p.replace('\\Pat\\', '\\Kim\\');
+    expect(isClaudeVersionCopy(kim('C:\\Users\\Pat\\.local\\bin\\claude.exe'), (p) => (p.endsWith('2.1.0') ? { size: 8, mtimeMs: 5 } : facts.get(p.replace('\\Kim\\', '\\Pat\\')) ?? null), (p) => list(p.replace('\\Kim\\', '\\Pat\\')))).toBe(false);
+  });
+
+  it('its turns mint; RED: with a renamed binary at that path they do not', async () => {
+    const root = path.join(dir, '.claude');
+    const proj = path.join(root, 'projects', 'p');
+    fs.mkdirSync(proj, { recursive: true });
+    for (const genuine of [true, false]) {
+      fs.rmSync(path.join(dir, 'Users'), { recursive: true, force: true });
+      const { exe } = profile(genuine ? Buffer.alloc(4096, 7) : Buffer.from('renamed sleep'));
+      expect(processAiTool({ realExe: exe, argv: ['claude'] })).toBe(genuine ? 'claude' : null);
+      const p = plugin([root], path.join(dir, '.provian', `state-${genuine}.json`));
+      await p.init(observer);
+      await p.start();
+      table = [ZSH, { pid: 77, comm: 'claude.exe', exe, realExe: exe, argv: ['claude.exe', '-p', 'x'], startMs: clock - 1_000 }];
+      clock += PROVIDER_SESSION_POLL_MS; await p.rescan();
+      birth = clock;
+      fs.writeFileSync(path.join(proj, `w-${genuine}.jsonl`), assistant(`msg_w_${genuine}`, clock + 1, `toolu_w_${genuine}`) + '\n');
+      clock += PROVIDER_SESSION_DISCOVERY_MS; await p.rescan();
+      expect(await settle(p)).toHaveLength(genuine ? 1 : 0);
+      await p.stop();
+    }
   });
 });

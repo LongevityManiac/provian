@@ -36,6 +36,7 @@ import { emitServiceInstallRevokedPE } from '../core/witnesses/github-connect';
 import {
   clearInstallReadToken,
   readAccessView,
+  readAccessViewWithSnapshot,
   setInstallReadToken,
   type ProveIdentityFn,
   type RepoProbeFn,
@@ -78,7 +79,7 @@ export function createWitnessesInstallsRouter(
     const userId = req.walletOwnerId as string;
     const installs = await getServiceInstallsByUser(deps.db, userId);
     return res.status(200).json({
-      installs: installs.map((i) => ({
+      installs: await Promise.all(installs.map(async (i) => ({
         provider: i.provider,
         installation_id: i.installation_id,
         installed_at: i.installed_at,
@@ -93,8 +94,8 @@ export function createWitnessesInstallsRouter(
         // proof; such an install earns nothing until it is registered again.
         control_proven: installControlProven(i),
         // gitlab/bitbucket: whether pushes can be confirmed. Never the token.
-        ...readAccessView(i),
-      })),
+        ...await readAccessViewWithSnapshot(deps.db, i),
+      }))),
     });
   });
 

@@ -65,6 +65,8 @@ export interface ForgePushRangeRecord {
   readonly attempts: number;
   /** When the sweep asks next; null once done. */
   readonly due_at_ms: number | null;
+  /** Set only until the first ask: fresh ranges are read first, so a backlog never starves them. */
+  readonly fresh_due_at_ms?: number | null;
   readonly last_reason: string | null;
 }
 
@@ -129,6 +131,7 @@ export async function holdForgePushRange(
     state: 'pending',
     attempts: 0,
     due_at_ms: nowMs,
+    fresh_due_at_ms: nowMs,
     last_reason: params.reason,
   };
   await db.runTransaction(async (txn) => {
@@ -147,20 +150,35 @@ export function nextRangeAttemptAtMs(nowMs: number, attempts: number): number {
   return nowMs + Math.min(24 * hour, hour * 2 ** Math.max(0, attempts - 1));
 }
 
+/** A range is read for at most this long; one never readable by then is closed for good. */
+export const FORGE_PUSH_RANGE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * The ranges to read now, fairly: ranges never yet asked about come first (up to
+ * half the page), then the rest oldest-due first. A backlog of ranges waiting on
+ * their backoff can never starve a fresh push.
+ */
 export async function listDueForgePushRanges(
   db: Firestore,
   nowMs: number,
   limit: number,
 ): Promise<Array<{ id: string; record: ForgePushRangeRecord | null }>> {
-  const snap = await db.collection(FORGE_PUSH_RANGES_COLLECTION)
-    .where('due_at_ms', '<=', nowMs)
-    .orderBy('due_at_ms', 'asc')
-    .limit(limit)
-    .get();
-  return snap.docs.map((doc) => {
+  const read = async (field: 'fresh_due_at_ms' | 'due_at_ms', n: number) => (await db.collection(FORGE_PUSH_RANGES_COLLECTION)
+    .where(field, '<=', nowMs)
+    .orderBy(field, 'asc')
+    .limit(n)
+    .get()).docs;
+  const fresh = await read('fresh_due_at_ms', Math.max(1, Math.ceil(limit / 2)));
+  const rest = await read('due_at_ms', limit);
+  const seen = new Set<string>();
+  const out: Array<{ id: string; record: ForgePushRangeRecord | null }> = [];
+  for (const doc of [...fresh, ...rest]) {
+    if (seen.has(doc.id) || out.length >= limit) continue;
+    seen.add(doc.id);
     const data: unknown = doc.data();
-    return { id: doc.id, record: isForgePushRangeRecord(data) ? data : null };
-  });
+    out.push({ id: doc.id, record: isForgePushRangeRecord(data) ? data : null });
+  }
+  return out;
 }
 
 /** The outcome of reading (part of) a held range. */
@@ -184,13 +202,13 @@ export async function settleForgePushRange(
   const ref = db.collection(FORGE_PUSH_RANGES_COLLECTION).doc(id);
   if (step.kind === 'done' || step.kind === 'abandon') {
     await ref.set({
-      ...record, state: 'done', due_at_ms: null, resume: null,
+      ...record, state: 'done', due_at_ms: null, fresh_due_at_ms: null, resume: null,
       last_reason: step.kind === 'abandon' ? step.reason : null,
     });
     return;
   }
   if (step.kind === 'progress') {
-    await ref.set({ ...record, resume: step.resume, attempts: 0, due_at_ms: nowMs, last_reason: 'bounded_read' });
+    await ref.set({ ...record, resume: step.resume, attempts: 0, due_at_ms: nowMs, fresh_due_at_ms: null, last_reason: 'bounded_read' });
     return;
   }
   const attempts = record.attempts + 1;
@@ -200,6 +218,7 @@ export async function settleForgePushRange(
     ...(step.headsRecorded !== undefined ? { heads_recorded: step.headsRecorded } : {}),
     attempts,
     due_at_ms: nextRangeAttemptAtMs(nowMs, attempts),
+    fresh_due_at_ms: null,
     last_reason: step.reason,
   });
 }

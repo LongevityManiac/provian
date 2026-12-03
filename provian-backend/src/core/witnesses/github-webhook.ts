@@ -56,9 +56,9 @@ import {
   resolveOwnerIdentityAttribution,
   type AuthorKeyCandidate,
 } from '../agent-attribution/author-mappings';
-import { claimForgeCommit, deliveryHolderKey } from './forge-commit-ledger';
+import { claimForgeCommit, deliveryHolderKey, forgeCommitHolderPe, recordForgeCommitPe } from './forge-commit-ledger';
 import { holdForgePushRange, type ForgePushRangeRecord, type ForgePushRangeStep } from './forge-push-ranges';
-import { fetchGitHubCompareCommits, mintGitHubRepoReadToken, type GitHubRequestFn } from './github-push-range';
+import { fetchGitHubCompareCommits, mintGitHubRepoReadToken, provenDistinctCommits, type GitHubRequestFn } from './github-push-range';
 
 // -----------------------------------------------------------------------------
 // Constants
@@ -735,10 +735,11 @@ interface GitHubDeliveryContext {
   readonly repoOwner: { id: string; login: string | null; type: string | null } | null;
   ownerCaptureTried: boolean;
   /**
-   * A held range read later: its commits claim the ledger under their own key, and a
-   * commit the range already holds (a retried page) records nothing a second time.
+   * A held range read later: its commits claim the ledger under the range's own key,
+   * and each PE is deterministic (the range's key and arrival time), so a read
+   * interrupted between a claim and its PE is finished on the next read, once.
    */
-  readonly rangeExpansion?: boolean;
+  readonly range?: { readonly key: string; readonly receivedAtMs: number };
 }
 
 /** A truncated push's range, from the signed delivery: the tip, its base, and whose push it was. */
@@ -792,12 +793,21 @@ export async function expandHeldGitHubRange(
     return { kind: 'abandon', reason: 'install_changed' };
   }
   const base = range.base_sha ?? range.default_branch;
-  if (base === null) return { kind: 'retry', reason: 'compare_base_unknown' };
+  if (base === null) return { kind: 'abandon', reason: 'compare_base_unknown' };
   const token = await mintGitHubRepoReadToken(range.installation_id, range.repository_id, options);
-  const startPage = range.resume !== null && /^[1-9][0-9]{0,5}$/.test(range.resume) ? Number(range.resume) : 1;
+  // The whole push, in one read (a push larger than the compare bound is never guessed at).
   const listed = await fetchGitHubCompareCommits(
-    { fullName: range.project_path, base, head: range.tip_sha, token, startPage }, options.request);
+    { fullName: range.project_path, base, head: range.tip_sha, token }, options.request);
   if (listed.status !== 'listed') return { kind: 'retry', reason: token === null ? `${listed.reason}_without_token` : listed.reason };
+  if (!listed.complete) return { kind: 'abandon', reason: 'push_too_large_to_read' };
+  // The commits the delivery listed were witnessed (or refused) under GitHub's own `distinct`
+  // answer. A commit beyond its list mints only when it is proven new to the repository: on
+  // no other branch or tag head (a push that moved main onto an existing branch adds nothing).
+  const beyond = listed.commits.filter((c) => !range.exclude_shas.includes(c.id));
+  const proven = await provenDistinctCommits({
+    fullName: range.project_path, branch: range.branch, tip: range.tip_sha, token, candidates: beyond.map((c) => c.id),
+  }, options.request);
+  if (proven.status !== 'proven') return { kind: 'abandon', reason: `distinctness_unprovable:${proven.reason}` };
   const pusher = range.pusher;
   const sender = { id: pusher.sender_id, login: pusher.sender_login, type: pusher.sender_type };
   const repoOwner = typeof pusher.owner_id === 'string'
@@ -806,9 +816,7 @@ export async function expandHeldGitHubRange(
   const payload: Record<string, unknown> = {
     after: range.tip_sha, before: range.base_sha, ref: `refs/heads/${range.branch}`, sender,
     repository: { full_name: range.project_path },
-    // The commits the delivery listed were witnessed (or refused) under GitHub's own `distinct`
-    // answer; the rest of the compare are the push's commits the delivery could not list.
-    commits: listed.commits.filter((c) => !range.exclude_shas.includes(c.id))
+    commits: beyond.filter((c) => proven.distinct.has(c.id))
       .map((c) => ({ id: c.id, distinct: true, author: { email: c.author.email, username: c.author.username } })),
   };
   const synthesized = synthesizeGitHubPushCommits(payload);
@@ -816,7 +824,8 @@ export async function expandHeldGitHubRange(
     deps,
     input: { rawBody: '', signatureHeader: undefined, eventType: 'push', deliveryId: `${range.delivery_id}~range`,
       config: { enabled: true, webhookSecret: null, appSlug: null } },
-    payload, install, installationId: range.installation_id, repoOwner, ownerCaptureTried: false, rangeExpansion: true,
+    payload, install, installationId: range.installation_id, repoOwner, ownerCaptureTried: false,
+    range: { key: `${range.delivery_id}~range`, receivedAtMs: range.received_at_ms },
   };
   let recorded = 0;
   for (const event of synthesized?.events ?? []) {
@@ -825,7 +834,6 @@ export async function expandHeldGitHubRange(
       isUnmappedGitHubBot('push', { head_commit: event.commit }), true);
     if (outcome.kind === 'recorded') recorded += 1;
   }
-  if (!listed.complete && listed.nextPage !== null) return { kind: 'progress', recorded, resume: String(listed.nextPage) };
   return { kind: 'done', recorded };
 }
 
@@ -917,6 +925,7 @@ async function recordGitHubWitness(
     return { kind: 'unmapped', ownerId };
   }
 
+  let committedHolderKey: string | null = null;
   // One witness per commit: the first delivery to record it holds it; a later
   // push of the same commit (another branch, another person, another fork) and
   // a merge event naming a commit a push already recorded earn nothing new.
@@ -927,17 +936,26 @@ async function recordGitHubWitness(
       bumpOpsCounter('gitwitness.commit_already_witnessed');
       return { kind: 'already_witnessed', ownerId };
     }
+    const holderKey = deliveryHolderKey(PROVIDER, input.deliveryId as string, synthesized.commitSha);
     const claim = await claimForgeCommit(deps.db, {
       commitSha: synthesized.commitSha,
-      holderKey: deliveryHolderKey(PROVIDER, input.deliveryId as string, synthesized.commitSha),
+      holderKey,
       provider: PROVIDER,
       repo: String(synthesized.metadata.repo ?? ''),
       actorId: ownerId,
     });
-    if (claim === 'held_by_other' || (context.rangeExpansion === true && claim === 'already_held')) {
+    if (claim === 'held_by_other') {
       bumpOpsCounter('gitwitness.commit_already_witnessed');
       return { kind: 'already_witnessed', ownerId };
     }
+    // A held range read again (after a crash between its claim and its PE): the claim
+    // is this range's own. Its PE exists when the entry names one; otherwise the
+    // deterministic PE below is created now (a replay of one that was, returns it).
+    if (context.range !== undefined && claim === 'already_held'
+      && (await forgeCommitHolderPe(deps.db, synthesized.commitSha, holderKey)).peId !== null) {
+      return { kind: 'already_witnessed', ownerId };
+    }
+    committedHolderKey = holderKey;
   }
 
   // (9) Record to the AUTHOR's wallet. attestation tier is software by
@@ -950,7 +968,9 @@ async function recordGitHubWitness(
   // for this commit already recorded, union its rich origins into THIS forge PE's
   // canonical origins so the mint-winner carries the union. Best-effort.
   let unionedOrigins = synthesized.input_origins;
-  if (synthesized.commitSha && !preparedPE) {
+  // A held range's PE is deterministic (its id and time are the range's), so its inputs
+  // are only the range's own: no union of prior origins that could differ on a retry.
+  if (synthesized.commitSha && !preparedPE && context.range === undefined) {
     try {
       const prior = await findCommitOriginsBySha(deps.db, synthesized.commitSha);
       if (prior.length > 0) unionedOrigins = mergeInputOrigins(synthesized.input_origins, prior);
@@ -986,8 +1006,18 @@ async function recordGitHubWitness(
       attribution: attributionMetadata(PROVIDER, install.user_id, attribution!),
     },
   };
-  const params = input.durable ? await input.durable.preparePE(candidate, durableKey) : candidate;
+  const deterministic: GeneratePEParams = context.range !== undefined && synthesized.commitSha
+    ? {
+      ...candidate,
+      peIdOverride: `pe_ghr_${crypto.createHash('sha256').update(`${context.range.key}\0${synthesized.commitSha}`).digest('hex').slice(0, 48)}`,
+      timestampOverride: context.range.receivedAtMs,
+    }
+    : candidate;
+  const params = input.durable ? await input.durable.preparePE(deterministic, durableKey) : deterministic;
   const generated = await generatePE(deps, params);
+  if (committedHolderKey !== null && synthesized.commitSha) {
+    await recordForgeCommitPe(deps.db, synthesized.commitSha, committedHolderKey, generated.peId);
+  }
   return { kind: 'recorded', peId: generated.peId, peHash: generated.peHash, ownerId };
 }
 

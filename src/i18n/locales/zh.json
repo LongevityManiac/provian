@@ -1316,7 +1316,9 @@
         "invalidId": "这看起来不像仓库 UUID（应为 8-4-4-4-12 位十六进制）。",
         "confirmNote": "当 Bitbucket 确认某次推送或合并的提交确实在此仓库中时，它就会铸造。若是私有仓库，请在下方授予中继读取权限。",
         "readTokenLabel": "仓库访问令牌",
-        "readTokenHelp": "在 Bitbucket 中：Repository settings > Access tokens > Create，范围 repository:read。中继只用它来确认提交，加密存储，且不会再次显示。"
+        "readTokenHelp": "在 Bitbucket 中：Repository settings > Access tokens > Create，范围 repository:read。中继只用它来确认提交，加密存储，且不会再次显示。",
+        "privateNote": "私有仓库的推送只有在你于下方给中继读取权限之后才会计入。在此之前的推送现在和以后都不计入。",
+        "readAccessNeeded": "私有：在你给中继读取权限之前，推送不计入。"
       },
       "contributors": {
         "openCta": "贡献者",

@@ -1316,7 +1316,9 @@
         "invalidId": "저장소 UUID 형식이 아닌 것 같습니다(16진수 8-4-4-4-12).",
         "confirmNote": "푸시나 머지는 Bitbucket이 그 커밋이 이 저장소에 있음을 확인하면 발행됩니다. 비공개 저장소라면 아래에서 릴레이에 읽기 권한을 주세요.",
         "readTokenLabel": "저장소 액세스 토큰",
-        "readTokenHelp": "Bitbucket에서: Repository settings > Access tokens > Create, 범위 repository:read. 릴레이는 이 토큰을 커밋 확인에만 사용하고, 암호화해 저장하며, 다시는 보여주지 않습니다."
+        "readTokenHelp": "Bitbucket에서: Repository settings > Access tokens > Create, 범위 repository:read. 릴레이는 이 토큰을 커밋 확인에만 사용하고, 암호화해 저장하며, 다시는 보여주지 않습니다.",
+        "privateNote": "비공개 저장소의 푸시는 아래에서 릴레이에 읽기 권한을 준 뒤에만 집계됩니다. 그 전의 푸시는 지금도 나중에도 집계되지 않습니다.",
+        "readAccessNeeded": "비공개: 릴레이에 읽기 권한을 줄 때까지 푸시는 집계되지 않습니다."
       },
       "contributors": {
         "openCta": "기여자",

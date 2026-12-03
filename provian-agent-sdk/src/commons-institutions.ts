@@ -2864,9 +2864,32 @@ export class CommonsInstitutions {
     if (escrow.status !== 'funded' && escrow.status !== 'completed') {
       throw new ProvianValidationError(`only a funded escrow can be released (escrow is '${escrow.status}')`);
     }
+    // The job as the relay has it, when it is completed and paid to this escrow's recipient for the
+    // delivery passed (or with no confirmation pinned): the worker was paid; nothing to send.
+    const paidJob = async (): Promise<HumanJobResponse | null> => {
+      const [job, now] = await Promise.all([this.getCommonsJob(jobId), this.getCommonsJobEscrow(jobId)]);
+      const pinned = job.confirmed_completion_pe_id;
+      const paid = job.status === 'completed' && job.payment_released === true && now.status === 'completed'
+        && now.escrow_id === escrow.escrow_id && now.recipient_address.toLowerCase() === escrow.recipient_address.toLowerCase()
+        && (pinned === undefined || pinned === null || pinned === deliveryPeId);
+      return paid ? job : null;
+    };
+    // `/complete` on a job the keeper already completed is refused "not in progress": read what was paid.
+    const completeOrPaid = async (): Promise<{ job: HumanJobResponse; paid: boolean }> => {
+      try {
+        return { job: await this.completeHumanJob(jobId, deliveryPeId), paid: false };
+      } catch (err) {
+        if (!(err instanceof ProvianNetworkError) || err.httpStatus !== 400 || !/not in progress/i.test(err.message)) throw err;
+        const job = await paidJob();
+        if (job === null) throw err;
+        return { job, paid: true };
+      }
+    };
     // Confirm the reviewed delivery before anything is signed: a changed delivery throws here.
     // After auto_release_at the relay's confirmation can itself release the escrow.
-    const confirmed = await this.completeHumanJob(jobId, deliveryPeId);
+    const confirmation = await completeOrPaid();
+    if (confirmation.paid) return { jobId, releaseTxHash: null, job: confirmation.job };
+    const confirmed = confirmation.job;
     // Already released (the relay recorded it, or the chain says so): the worker is paid; nothing to send.
     const released = async (): Promise<boolean> => {
       try {
@@ -2880,10 +2903,9 @@ export class CommonsInstitutions {
       }
     };
     const alreadySettled = (job: HumanJobResponse): boolean => job.payment_released === true || job.status === 'completed';
-    if (escrow.status === 'completed' || alreadySettled(confirmed) || await released()) {
-      const job = alreadySettled(confirmed) ? confirmed : await this.completeHumanJob(jobId, deliveryPeId);
-      return { jobId, releaseTxHash: null, job };
-    }
+    // Settled: read the job (the relay records the release on its own); never post /complete again.
+    if (alreadySettled(confirmed)) return { jobId, releaseTxHash: null, job: confirmed };
+    if (escrow.status === 'completed' || await released()) return { jobId, releaseTxHash: null, job: await this.getCommonsJob(jobId) };
     const tx = await sendTransaction(wallet, {
       to: target.escrowAddress, data: encodeReleaseEscrow(target.onchainEscrowId), chain: target.chain,
       rpcUrl: params.rpcUrl, transport: params.transport, gas: params.gas,
@@ -2891,10 +2913,11 @@ export class CommonsInstitutions {
     });
     if (await waitForReceipt({ chain: target.chain, hash: tx.hash as `0x${string}`, transport: params.transport, rpcUrl: params.rpcUrl, confirmations: params.confirmations ?? 1 }) === 'reverted') {
       // Released by someone else in between (the auto-release): the worker is paid all the same.
-      if (await released()) return { jobId, releaseTxHash: null, job: await this.completeHumanJob(jobId, deliveryPeId) };
+      if (await released()) return { jobId, releaseTxHash: null, job: await this.getCommonsJob(jobId) };
       throw new EvmSignerError(`releaseEscrow ${tx.hash} reverted on-chain; the escrow was not released`, 'ESCROW_RELEASE_REVERTED');
     }
-    const job = await this.completeHumanJob(jobId, deliveryPeId);
+    // Record the release; if the keeper recorded it first the relay says "not in progress", and the paid job is read.
+    const { job } = await completeOrPaid();
     return { jobId, releaseTxHash: tx.hash, job };
   }
 

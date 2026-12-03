@@ -1315,7 +1315,9 @@
         "invalidId": "Mukhang hindi iyan repository UUID (8-4-4-4-12 hex).",
         "confirmNote": "Nami-mint ang isang push o merge kapag kinumpirma ng Bitbucket na nasa repository na ito ang commit nito. Para sa pribadong repository, bigyan ng read access ang relay sa ibaba.",
         "readTokenLabel": "Access token ng repository",
-        "readTokenHelp": "Sa Bitbucket: Repository settings > Access tokens > Create, scope repository:read. Ginagamit lang ito ng relay para kumpirmahin ang mga commit, iniimbak nang naka-encrypt, at hindi na ito ipinapakita muli."
+        "readTokenHelp": "Sa Bitbucket: Repository settings > Access tokens > Create, scope repository:read. Ginagamit lang ito ng relay para kumpirmahin ang mga commit, iniimbak nang naka-encrypt, at hindi na ito ipinapakita muli.",
+        "privateNote": "Bibilangin lang ang mga push ng pribadong repository pagkatapos mong bigyan ng read access ang relay sa ibaba. Hindi bibilangin ang mga push bago noon, ngayon man o sa susunod.",
+        "readAccessNeeded": "Pribado: hindi bibilangin ang mga push hanggang bigyan mo ng read access ang relay."
       },
       "contributors": {
         "openCta": "Mga kontribyutor",

@@ -1,12 +1,13 @@
 /**
  * One-time, idempotent: seed the per-commit forge ledger (`forge_commit_witnesses_v1`)
- * from every forge commit witness the relay still holds a commit SHA for, so a commit
- * a forge already witnessed can never be witnessed again once its 31-day act key expires:
+ * from every forge commit witness that MINTED (sealed eligible, or minted), so a commit
+ * a forge already minted can never be witnessed again once its act key expires:
  *   - metered forge acts (`meter_act_keys_v1`);
- *   - pre-meter forge envelopes (`provenance_envelopes`);
- *   - held GitLab/Bitbucket PEs (`forge_commit_confirmations_v1`).
- * Device-lane acts are not seeded (the cross-actor check reads them live while their
- * keys last). Conflicts (one commit, two forge PEs on record) are listed, never resolved.
+ *   - pre-meter forge envelopes (`provenance_envelopes`, by their `pe_history` row);
+ *   - GitLab/Bitbucket PEs held at intake and confirmed later (`forge_commit_confirmations_v1`).
+ * Refused, held and non-minting witnesses are never seeded. Device-lane acts are not
+ * seeded (the cross-actor check reads them live while their keys last). Exit 2 means a
+ * real conflict: two different PEs minted the same commit (listed, never resolved).
  *
  *   npx tsx scripts/forge-ledger-backfill.ts            # dry run (default)
  *   npx tsx scripts/forge-ledger-backfill.ts --apply    # write

@@ -81,10 +81,12 @@ import {
   extractBitbucketCommitAuthorKeyCandidates,
   resolveForgeAttribution,
 } from '../agent-attribution/author-mappings';
-import { claimForgeCommit, deliveryHolderKey, forgeCommitHeldByOther } from './forge-commit-ledger';
+import { claimForgeCommit, deliveryHolderKey, forgeCommitHeldByOther, recordForgeCommitPe } from './forge-commit-ledger';
 import {
   BITBUCKET_RECORDED_HEADS_MAX,
   bitbucketCommitParents,
+  bitbucketRecordSize,
+  bitbucketReplacementHeads,
   readBitbucketRefHeads,
   recordBitbucketPushedHeads,
 } from './bitbucket-ref-heads';
@@ -543,6 +545,15 @@ export async function handleBitbucketWebhook(
     // recorded heads yet, an unanswered or bounded question: the range is kept and
     // read later (forge-push-ranges.ts), never cut short, never minted unasked.
     const recordedHeads = await readBitbucketRefHeads(deps.db, deliveredPath as string, repo.uuid);
+    // A repository earns from pushes only once the relay holds its heads snapshot
+    // (taken at registration, or when a read token is given). Until then a push is
+    // not accepted as earning: there is nothing to tell its new work from old.
+    if (recordedHeads === null) {
+      console.warn('[BitbucketWebhook] push before the repository\'s heads snapshot', {
+        delivery_id: input.deliveryId, repo_uuid: repo.uuid,
+      });
+      return { status: 200, body: { dropped: true, reason: 'ref_snapshot_missing' } };
+    }
     const oldShas = pushCommits.ranges.flatMap((range) => (range.oldSha === null ? [] : [range.oldSha]));
     const excludeShas = [...new Set([...(recordedHeads?.heads ?? []), ...oldShas])];
     const tally = newRangeTally();
@@ -553,11 +564,6 @@ export async function handleBitbucketWebhook(
         exclude_shas: exclusions, heads_recorded: headsRecorded, resume,
         pusher: bitbucketRangePusher(payload.actor), received_at_ms: Date.now(), reason,
       });
-      if (recordedHeads === null) {
-        await hold('ref_record_missing', oldShas, false, null);
-        tally.held += 1;
-        continue;
-      }
       const step = await readBitbucketRange(context, { branch: range.branch, tip: range.newSha, excludeShas, resume: null }, tally);
       if (step.kind === 'progress') await hold('bounded_read', excludeShas, true, step.resume);
       else if (step.kind === 'retry') await hold(step.reason, step.excludeShas ?? excludeShas, true, null);
@@ -617,15 +623,45 @@ function bitbucketRangePusher(actor: unknown): ForgePushRangeRecord['pusher'] {
   return { type: field(a.type), account_id: field(a.account_id), uuid: field(a.uuid), nickname: field(a.nickname) };
 }
 
-/** How many recorded heads a 404 is checked against, one by one, for one Bitbucket no longer has. */
-const MISSING_HEAD_CHECKS_MAX = 50;
+/** How many calls one read may spend finding heads Bitbucket no longer has (it resumes on the next read). */
+const MISSING_HEAD_CALLS_PER_READ = 40;
+
+/**
+ * The heads among `exclusions` Bitbucket no longer has, found by halving: a set it
+ * has every one of answers in one call, a set with a gone head is split. Bounded
+ * per read; what it found is kept (the record drops those heads), so a later read
+ * goes on from there and any number of heads is handled.
+ */
+async function findMissingHeads(
+  repoRef: forgeConfirmation.ForgeRepoRef,
+  tip: string,
+  exclusions: readonly string[],
+  token: string | null,
+): Promise<{ missing: string[]; finished: boolean }> {
+  const missing: string[] = [];
+  const stack: string[][] = [[...exclusions]];
+  let calls = 0;
+  while (stack.length > 0) {
+    const set = stack.pop() as string[];
+    if (set.length === 0) continue;
+    if (calls >= MISSING_HEAD_CALLS_PER_READ) return { missing, finished: false };
+    calls += 1;
+    const present = await forgeConfirmation.bitbucketExclusionsExist(repoRef, tip, set, token);
+    if (present === null) return { missing, finished: false };
+    if (present) continue;
+    if (set.length === 1) missing.push(set[0]);
+    else stack.push(set.slice(0, Math.ceil(set.length / 2)), set.slice(Math.ceil(set.length / 2)));
+  }
+  return { missing, finished: true };
+}
 
 /**
  * Ask Bitbucket which commits the push to `tip` introduced, measured against
  * `excludeShas`, and record each (once across the delivery). A head Bitbucket no
  * longer has (garbage-collected after a force push) makes the whole question a
- * 404: such heads are found, dropped from the record, and the question asked
- * again; a tip Bitbucket does not have introduces nothing.
+ * 404: such heads are found, replaced by the heads they covered (never by
+ * nothing), and the question asked again; a tip Bitbucket does not have
+ * introduces nothing.
  */
 async function readBitbucketRange(
   context: BitbucketDeliveryContext,
@@ -635,31 +671,39 @@ async function readBitbucketRange(
   const { deps, install, repoUuid, deliveredPath } = context;
   // A record that can take no more heads could not remember this tip: hold (fail closed).
   const current = await readBitbucketRefHeads(deps.db, deliveredPath, repoUuid);
-  if (current !== null && current.heads.length >= BITBUCKET_RECORDED_HEADS_MAX) return { kind: 'retry', reason: 'ref_record_full' };
+  if (current !== null && bitbucketRecordSize(current) >= BITBUCKET_RECORDED_HEADS_MAX) return { kind: 'retry', reason: 'ref_record_full' };
   const repoRef = { provider: PROVIDER, installationId: repoUuid, projectPath: deliveredPath };
   const token = forgeConfirmation.installReadToken(install);
-  let exclusions = [...query.excludeShas];
+  let exclusions = [...new Set(query.excludeShas.map((x) => x.toLowerCase()))];
   let listed = await forgeConfirmation.fetchBitbucketIntroducedCommits(repoRef,
     { newSha: query.tip, excludeShas: exclusions, startUrl: query.resume }, token);
-  if (listed.status === 'unavailable' && listed.notFound === true) {
-    const tipExists = await forgeConfirmation.bitbucketCommitExists(repoRef, query.tip, token);
-    if (tipExists === false) return { kind: 'done', recorded: 0 };
-    if (tipExists === null) return { kind: 'retry', reason: 'push_range_reference_unknown' };
-    if (exclusions.length > MISSING_HEAD_CHECKS_MAX) return { kind: 'retry', reason: 'recorded_head_missing' };
-    const missing: string[] = [];
-    for (const head of exclusions) {
-      const exists = await forgeConfirmation.bitbucketCommitExists(repoRef, head, token);
-      if (exists === null) return { kind: 'retry', reason: 'push_range_reference_unknown' };
-      if (!exists) missing.push(head);
+  for (let round = 0; listed.status === 'unavailable' && listed.notFound === true; round += 1) {
+    if (round === 0) {
+      const tipExists = await forgeConfirmation.bitbucketCommitExists(repoRef, query.tip, token);
+      if (tipExists === false) return { kind: 'done', recorded: 0 };
+      if (tipExists === null) return { kind: 'retry', reason: 'push_range_reference_unknown', excludeShas: exclusions };
     }
-    if (missing.length === 0) return { kind: 'retry', reason: 'push_range_reference_not_found' };
-    // A head Bitbucket no longer has excludes nothing it still has: drop it.
-    await recordBitbucketPushedHeads(deps.db, { projectPath: deliveredPath, repoUuid, tips: [], missing });
-    exclusions = exclusions.filter((head) => !missing.includes(head));
+    const found = await findMissingHeads(repoRef, query.tip, exclusions, token);
+    if (found.missing.length > 0) {
+      // Out of the record too, so every later question starts from what still exists.
+      await recordBitbucketPushedHeads(deps.db, { projectPath: deliveredPath, repoUuid, missing: found.missing });
+      const record = await readBitbucketRefHeads(deps.db, deliveredPath, repoUuid);
+      const gone = new Set(found.missing);
+      exclusions = [...new Set([
+        ...exclusions.filter((head) => !gone.has(head)),
+        ...(record === null ? [] : bitbucketReplacementHeads(record, found.missing)),
+      ])];
+    }
+    if (!found.finished || found.missing.length === 0 || round >= 3) {
+      return { kind: 'retry', reason: found.finished ? 'push_range_reference_not_found' : 'recorded_head_check_in_progress', excludeShas: exclusions };
+    }
     listed = await forgeConfirmation.fetchBitbucketIntroducedCommits(repoRef,
       { newSha: query.tip, excludeShas: exclusions, startUrl: query.resume }, token);
   }
-  if (listed.status !== 'listed') return { kind: 'retry', reason: listed.reason, excludeShas: exclusions };
+  if (listed.status !== 'listed') {
+    if (listed.reason === 'push_range_reference_invalid') return { kind: 'abandon', reason: listed.reason };
+    return { kind: 'retry', reason: listed.reason, excludeShas: exclusions };
+  }
   const repo = { uuid: repoUuid, fullName: deliveredPath };
   const ancestors: string[] = [];
   let recordedHere = 0;
@@ -679,8 +723,9 @@ async function readBitbucketRange(
     if (outcome.kind === 'replayed') tally.replayed += 1;
   }
   // The tip Bitbucket answered for is a head the relay has now seen: a later push
-  // (or a replay of this one) is measured against it. Its ancestors add nothing.
-  await recordBitbucketPushedHeads(deps.db, { projectPath: deliveredPath, repoUuid, tips: [query.tip], ancestors });
+  // (or a replay of this one) is measured against it. The heads it descends from
+  // are kept under it, and come back if it ever disappears.
+  await recordBitbucketPushedHeads(deps.db, { projectPath: deliveredPath, repoUuid, tip: query.tip, ancestors });
   if (!listed.complete && typeof listed.next === 'string') return { kind: 'progress', recorded: recordedHere, resume: listed.next };
   return { kind: 'done', recorded: recordedHere };
 }
@@ -702,9 +747,12 @@ export async function expandHeldBitbucketRange(
   }
   let excludeShas = [...range.exclude_shas];
   if (!range.heads_recorded) {
+    // A push that arrived while the repository had no snapshot can be measured only
+    // against one taken before it arrived. Otherwise it is closed for good: what it
+    // introduced can no longer be told apart from what the repository already had.
     const heads = await readBitbucketRefHeads(deps.db, range.project_path, range.installation_id);
-    if (heads === null) return { kind: 'retry', reason: 'ref_record_missing' };
-    if (heads.snapshot_at_ms > range.received_at_ms) return { kind: 'retry', reason: 'ref_snapshot_after_push' };
+    if (heads === null) return { kind: 'abandon', reason: 'push_predates_snapshot' };
+    if (heads.snapshot_at_ms > range.received_at_ms) return { kind: 'abandon', reason: 'push_predates_snapshot' };
     excludeShas = [...new Set([...excludeShas, ...heads.snapshot_heads])];
   }
   const context: BitbucketDeliveryContext = {
@@ -861,6 +909,8 @@ async function recordBitbucketWitness(
       attribution: attributionMetadata(PROVIDER, install.user_id, attribution),
     },
   }) : { peId: undefined, peHash: undefined };
+  // The ledger entry this delivery holds names its PE (the same PE under any other key is the same holder).
+  if (recordPE && confirmed && peId) await recordForgeCommitPe(deps.db, synthesized.commitSha, holderKey, peId);
 
   // An unconfirmed delivery that something depends on keeps a durable record of
   // what to ask Bitbucket later.

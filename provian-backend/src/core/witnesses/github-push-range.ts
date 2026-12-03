@@ -21,8 +21,12 @@ const FULL_SHA_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const REPO_NAME_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const BRANCH_RE = /^[A-Za-z0-9._/-]{1,255}$/;
 
-/** How many pages (100 commits each) one call reads; a later call resumes. */
-const COMPARE_MAX_PAGES = 10;
+/** How many pages (100 commits each) a push's compare may take: a larger push is not read. */
+export const COMPARE_MAX_PAGES = 30;
+
+/** How many other branch and tag heads a distinctness check asks about, and how many calls it may make. */
+export const DISTINCT_MAX_REFS = 50;
+export const DISTINCT_MAX_CALLS = 120;
 
 function appJwt(env: NodeJS.ProcessEnv): string | null {
   const pem = env.GITHUB_APP_PRIVATE_KEY;
@@ -74,6 +78,7 @@ export async function fetchGitHubCompareCommits(
     readonly head: string;
     readonly token: string | null;
     readonly startPage?: number;
+    readonly maxPages?: number;
   },
   request: GitHubRequestFn = defaultRequest,
 ): Promise<GitHubCompareAnswer> {
@@ -84,8 +89,9 @@ export async function fetchGitHubCompareCommits(
   }
   const commits: GitHubCompareCommit[] = [];
   let page = params.startPage ?? 1;
+  const maxPages = params.maxPages ?? COMPARE_MAX_PAGES;
   try {
-    for (let read = 0; read < COMPARE_MAX_PAGES; read += 1, page += 1) {
+    for (let read = 0; read < maxPages; read += 1, page += 1) {
       const body = objectOf(await request('GET',
         `/repos/${params.fullName}/compare/${encodeURIComponent(params.base)}...${head}?per_page=100&page=${page}`,
         params.token ?? ''));
@@ -111,5 +117,94 @@ export async function fetchGitHubCompareCommits(
   } catch (err) {
     const status = typeof (err as { status?: unknown }).status === 'number' ? (err as { status: number }).status : 0;
     return { status: 'unavailable', reason: status > 0 ? `compare_http_${status}` : 'compare_lookup_failed' };
+  }
+}
+
+/** Every branch and tag head of the repository (GitHub's matching-refs), or null when not read in full. */
+async function listRefHeads(
+  fullName: string,
+  token: string | null,
+  request: GitHubRequestFn,
+  budget: { calls: number },
+): Promise<Array<{ ref: string; sha: string }> | null> {
+  const heads: Array<{ ref: string; sha: string }> = [];
+  for (const kind of ['heads', 'tags']) {
+    for (let page = 1; ; page += 1) {
+      if (budget.calls <= 0) return null;
+      budget.calls -= 1;
+      const list = await request('GET', `/repos/${fullName}/git/matching-refs/${kind}?per_page=100&page=${page}`, token ?? '');
+      if (!Array.isArray(list)) return null;
+      for (const raw of list) {
+        const entry = objectOf(raw);
+        const sha = objectOf(entry.object).sha;
+        if (typeof entry.ref === 'string' && typeof sha === 'string' && FULL_SHA_RE.test(sha.toLowerCase())) {
+          heads.push({ ref: entry.ref, sha: sha.toLowerCase() });
+        }
+      }
+      if (list.length < 100) break;
+      if (heads.length > DISTINCT_MAX_REFS) return null;
+    }
+  }
+  return heads.length > DISTINCT_MAX_REFS + 1 ? null : heads;
+}
+
+export type GitHubDistinctAnswer =
+  | { readonly status: 'proven'; readonly distinct: ReadonlySet<string> }
+  | { readonly status: 'unprovable'; readonly reason: string };
+
+/**
+ * Which of `candidates` (commits a push carried beyond what its delivery listed)
+ * are reachable from no other branch or tag head of the repository: GitHub's
+ * compare of each other head against the pushed tip lists exactly the commits
+ * the tip has and that head does not. A commit any other head already has is not
+ * new to the repository and is dropped. Bounded: a repository with too many
+ * heads, or answers too long to read within the call budget, is `unprovable`.
+ */
+export async function provenDistinctCommits(
+  params: {
+    readonly fullName: string;
+    readonly branch: string;
+    readonly tip: string;
+    readonly token: string | null;
+    readonly candidates: readonly string[];
+  },
+  request: GitHubRequestFn = defaultRequest,
+): Promise<GitHubDistinctAnswer> {
+  if (!REPO_NAME_RE.test(params.fullName)) return { status: 'unprovable', reason: 'compare_reference_invalid' };
+  const budget = { calls: DISTINCT_MAX_CALLS };
+  let distinct = new Set(params.candidates.map((c) => c.toLowerCase()));
+  if (distinct.size === 0) return { status: 'proven', distinct };
+  try {
+    const heads = await listRefHeads(params.fullName, params.token, request, budget);
+    if (heads === null) return { status: 'unprovable', reason: 'too_many_refs' };
+    const own = `refs/heads/${params.branch}`;
+    const checked = new Set<string>();
+    for (const head of heads) {
+      if (head.ref === own || checked.has(head.sha)) continue;
+      checked.add(head.sha);
+      if (head.sha === params.tip.toLowerCase()) return { status: 'proven', distinct: new Set() };
+      // The commits the tip has that this head does not; every other candidate is this head's already.
+      const notInHead = new Set<string>();
+      for (let page = 1; ; page += 1) {
+        if (budget.calls <= 0) return { status: 'unprovable', reason: 'distinctness_budget_exhausted' };
+        budget.calls -= 1;
+        const body = objectOf(await request('GET',
+          `/repos/${params.fullName}/compare/${head.sha}...${params.tip.toLowerCase()}?per_page=100&page=${page}`, params.token ?? ''));
+        if (body.status === 'identical' || body.status === 'behind') return { status: 'proven', distinct: new Set() };
+        const list = Array.isArray(body.commits) ? body.commits : null;
+        if (list === null) return { status: 'unprovable', reason: 'compare_unreadable' };
+        for (const raw of list) {
+          const sha = objectOf(raw).sha;
+          if (typeof sha === 'string') notInHead.add(sha.toLowerCase());
+        }
+        if (list.length < 100) break;
+      }
+      distinct = new Set([...distinct].filter((c) => notInHead.has(c)));
+      if (distinct.size === 0) return { status: 'proven', distinct };
+    }
+    return { status: 'proven', distinct };
+  } catch (err) {
+    const status = typeof (err as { status?: unknown }).status === 'number' ? (err as { status: number }).status : 0;
+    return { status: 'unprovable', reason: status > 0 ? `refs_http_${status}` : 'refs_lookup_failed' };
   }
 }

@@ -48,15 +48,34 @@ export function visibilityOf(probe: RepoProbe): RepoVisibility {
 }
 
 /** The read-access fields every install view carries. Never the token. */
-export function readAccessView(install: ServiceInstallDocument): Record<string, unknown> {
+export function readAccessView(install: ServiceInstallDocument, refSnapshotRecorded?: boolean): Record<string, unknown> {
   if (install.provider !== 'gitlab' && install.provider !== 'bitbucket') return {};
   const visibility = install.repo_visibility ?? null;
   const tokenSet = installHasReadToken(install);
+  // Bitbucket: a repository earns from pushes only once the relay holds its heads
+  // snapshot; read access (a token) is how a repository without one gets it.
+  const snapshotMissing = install.provider === 'bitbucket' && refSnapshotRecorded === false;
   return {
     repo_visibility: visibility,
     read_token_set: tokenSet,
-    read_access_required: installControlProven(install) && visibility !== 'public' && !tokenSet,
+    read_access_required: installControlProven(install) && ((visibility !== 'public' && !tokenSet) || snapshotMissing),
+    ...(install.provider === 'bitbucket' && refSnapshotRecorded !== undefined ? { ref_snapshot_recorded: refSnapshotRecorded } : {}),
   };
+}
+
+/** The read-access view of each install, with whether the relay holds each Bitbucket repository's heads. */
+export async function readAccessViewWithSnapshot(
+  db: Firestore,
+  install: ServiceInstallDocument,
+): Promise<Record<string, unknown>> {
+  if (install.provider !== 'bitbucket' || !installControlProven(install)) return readAccessView(install);
+  const path = install.control_proof?.project_path;
+  if (typeof path !== 'string') return readAccessView(install);
+  try {
+    return readAccessView(install, (await readBitbucketRefHeads(db, path, install.installation_id)) !== null);
+  } catch {
+    return readAccessView(install);
+  }
 }
 
 export function readAccessInstructions(provider: ForgeConfirmProvider): string {
@@ -68,8 +87,9 @@ export function readAccessInstructions(provider: ForgeConfirmProvider): string {
     : 'Pushes mint only after Bitbucket confirms the commit exists in this repository. For a private '
       + 'repository, give the relay read access: create a repository access token with the repository:read '
       + 'scope (or use username:app_password with read access) and send it to the read-token route. The relay '
-      + 'uses it only to confirm commits, stores it encrypted, and never shows it again. Until then, pushes '
-      + 'record and wait.';
+      + 'uses it only to confirm commits and to read the repository\'s branch and tag heads, stores it encrypted, '
+      + 'and never shows it again. A repository whose heads the relay has not read does not earn from its '
+      + 'pushes: they are not counted, now or later.';
 }
 
 function repoOf(install: ServiceInstallDocument): ForgeRepoRef | null {

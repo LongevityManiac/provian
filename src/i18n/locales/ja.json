@@ -1316,7 +1316,9 @@
         "invalidId": "リポジトリのUUIDではないようです（16進数の8-4-4-4-12形式）。",
         "confirmNote": "プッシュやマージは、そのコミットがこのリポジトリにあることを Bitbucket が確認するとミントされます。非公開リポジトリの場合は、下でリレーに読み取りアクセスを与えてください。",
         "readTokenLabel": "リポジトリアクセストークン",
-        "readTokenHelp": "Bitbucket で: Repository settings > Access tokens > Create、スコープは repository:read。リレーはこれをコミットの確認にのみ使い、暗号化して保存し、二度と表示しません。"
+        "readTokenHelp": "Bitbucket で: Repository settings > Access tokens > Create、スコープは repository:read。リレーはこれをコミットの確認にのみ使い、暗号化して保存し、二度と表示しません。",
+        "privateNote": "非公開リポジトリのプッシュは、下でリレーに読み取りアクセスを与えた後にのみカウントされます。それ以前のプッシュは、今も後からもカウントされません。",
+        "readAccessNeeded": "非公開: リレーに読み取りアクセスを与えるまで、プッシュはカウントされません。"
       },
       "contributors": {
         "openCta": "貢献者",

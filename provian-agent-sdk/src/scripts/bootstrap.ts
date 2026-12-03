@@ -254,13 +254,14 @@ async function main(): Promise<void> {
   // plist / systemd unit and the global git hook at THIS bundle and verifies
   // they resolve. Identity is untouched: no wallet, no credentials, no PE.
   if (verb === 'repair') {
-    const { repairInstall, renderRepairOutcome } = await import('../repair-install.js');
-    const { installService, restartService } = await import('../observer/service.js');
+    const { repairInstall, renderRepairOutcome, linuxObserverCommand } = await import('../repair-install.js');
+    const { installService, restartService, isObserverRunning } = await import('../observer/service.js');
     const { installGlobal } = await import('../hook-install.js');
     const { OTLP_DEFAULT_PORT } = await import('../observer/plugins/OTelPlugin.js');
     const outcome = await repairInstall({
       installService,
       restartService,
+      runningObserverCommand: () => linuxObserverCommand(isObserverRunning),
       installGlobalHook: installGlobal,
       otlpPort: OTLP_DEFAULT_PORT,
     });

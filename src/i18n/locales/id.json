@@ -1315,7 +1315,9 @@
         "invalidId": "Itu tidak tampak seperti UUID repositori (heks 8-4-4-4-12).",
         "confirmNote": "Push atau merge dicetak setelah Bitbucket memastikan commit-nya ada di repositori ini. Untuk repositori privat, beri relay akses baca di bawah.",
         "readTokenLabel": "Token akses repositori",
-        "readTokenHelp": "Di Bitbucket: Repository settings > Access tokens > Create, cakupan repository:read. Relay hanya memakainya untuk memastikan commit, menyimpannya terenkripsi, dan tidak pernah menampilkannya lagi."
+        "readTokenHelp": "Di Bitbucket: Repository settings > Access tokens > Create, cakupan repository:read. Relay hanya memakainya untuk memastikan commit, menyimpannya terenkripsi, dan tidak pernah menampilkannya lagi.",
+        "privateNote": "Push dari repositori privat baru dihitung setelah Anda memberi relay akses baca di bawah. Push sebelum itu tidak dihitung, sekarang maupun nanti.",
+        "readAccessNeeded": "Privat: push tidak dihitung sampai Anda memberi relay akses baca."
       },
       "contributors": {
         "openCta": "Kontributor",

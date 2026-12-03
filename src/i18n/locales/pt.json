@@ -1315,7 +1315,9 @@
         "invalidId": "Isso não parece um UUID de repositório (hex 8-4-4-4-12).",
         "confirmNote": "Um push ou merge é cunhado quando o Bitbucket confirma que o commit está neste repositório. Para um repositório privado, dê ao relay acesso de leitura abaixo.",
         "readTokenLabel": "Token de acesso ao repositório",
-        "readTokenHelp": "No Bitbucket: Repository settings > Access tokens > Create, escopo repository:read. O relay o usa apenas para confirmar commits, guarda-o criptografado e nunca o mostra de novo."
+        "readTokenHelp": "No Bitbucket: Repository settings > Access tokens > Create, escopo repository:read. O relay o usa apenas para confirmar commits, guarda-o criptografado e nunca o mostra de novo.",
+        "privateNote": "Os pushes de um repositório privado só contam depois que você der ao relay acesso de leitura abaixo. Pushes anteriores não são contados, nem agora nem depois.",
+        "readAccessNeeded": "Privado: os pushes não contam até você dar ao relay acesso de leitura."
       },
       "contributors": {
         "openCta": "Colaboradores",

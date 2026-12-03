@@ -17,8 +17,8 @@ export async function runRepairCli(argv: string[] = process.argv.slice(2)): Prom
     console.log('\nUsage: npx @provian/agent-sdk@latest repair\n\nRe-points the observer service and the git hook at the signed Provian runtime in ~/.provian/agent.js, which updates itself, and checks they resolve.\n');
     return 0;
   }
-  const { repairInstall, renderRepairOutcome } = await import('../repair-install.js');
-  const { installService, restartService } = await import('../observer/service.js');
+  const { repairInstall, renderRepairOutcome, linuxObserverCommand } = await import('../repair-install.js');
+  const { installService, restartService, isObserverRunning } = await import('../observer/service.js');
   const { installGlobal } = await import('../hook-install.js');
   const { OTLP_DEFAULT_PORT } = await import('../observer/plugins/OTelPlugin.js');
   const { relayReleaseFetchers } = await import('../observer/hosted-runtime.js');
@@ -29,6 +29,7 @@ export async function runRepairCli(argv: string[] = process.argv.slice(2)): Prom
   const outcome = await repairInstall({
     installService,
     restartService,
+    runningObserverCommand: () => linuxObserverCommand(isObserverRunning),
     installGlobalHook: installGlobal,
     otlpPort: OTLP_DEFAULT_PORT,
     hostedBundle: { fetchers: () => relayReleaseFetchers(relayUrl) },

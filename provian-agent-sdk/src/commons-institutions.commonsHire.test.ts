@@ -637,6 +637,95 @@ describe('releaseCommonsJob — confirm the reviewed delivery → releaseEscrow(
     await expect(bad.releaseCommonsJob('hjob_1', WALLET, { transport: still.transport, ...FEES, ...FAST, deliveryPeId: 'pe_reviewed' })).rejects.toThrow(/reverted on-chain/);
   });
 
+  /**
+   * A relay that behaves like the real one: `/complete` on a job that is no longer in progress is
+   * refused 400 "Job is not in progress"; GET job / escrow read the stored state. `keeperAt` names
+   * the /complete call before which the keeper's auto-release has already paid and completed the job.
+   */
+  function realisticRelay(opts: { keeperAt: number; confirmedDelivery?: string | null; recipient?: string }) {
+    let completes = 0;
+    let keeperDone = false;
+    const job = () => (keeperDone
+      ? { job_id: 'hjob_1', status: 'completed', payment_released: true, ...(opts.confirmedDelivery ? { confirmed_completion_pe_id: opts.confirmedDelivery } : {}) }
+      : { job_id: 'hjob_1', status: 'in_progress', payment_release_pending: true });
+    const escrow = () => escrowDetails({ status: keeperDone ? 'completed' : 'funded', onchain_escrow_id: ONCHAIN_ID,
+      ...(keeperDone && opts.recipient ? { recipient_address: opts.recipient } : {}) });
+    const responder = (call: FetchCall) => {
+      if (call.method === 'GET' && call.url.endsWith('/escrow')) return { body: escrow() };
+      if (call.method === 'GET' && call.url.endsWith('/jobs/hjob_1')) return { body: job() };
+      if (call.method === 'POST' && call.url.endsWith('/complete')) {
+        completes += 1;
+        if (completes >= opts.keeperAt) keeperDone = true;
+        if (keeperDone) return { status: 400, body: { error: 'Job is not in progress' } };
+        return { body: job() };
+      }
+      return { status: 404, body: { error: 'unexpected' } };
+    };
+    return { ...makeMockFetch(responder), setKeeperDone: () => { keeperDone = true; } };
+  }
+
+  // Mutation that reddens it: drop the not-in-progress → paid-job read in completeOrPaid.
+  it('RED: the keeper paid and completed the job before the call started — success, no release tx', async () => {
+    const relay = realisticRelay({ keeperAt: 1, confirmedDelivery: 'pe_reviewed' });
+    const { transport, sent } = makeMockTransport({ revertFn: 'releaseEscrow' });
+    const institutions = new CommonsInstitutions({ ...BASE_CONFIG, fetch: relay.mockFetch });
+    const out = await institutions.releaseCommonsJob('hjob_1', WALLET, { transport, ...FEES, ...FAST, deliveryPeId: 'pe_reviewed' });
+    expect(out).toMatchObject({ releaseTxHash: null, job: { status: 'completed', payment_released: true } });
+    expect(sent).toHaveLength(0);
+  });
+
+  it('RED: the release reverted because the keeper paid in between, and /complete now refuses — success, no tx, no second /complete', async () => {
+    const relay = realisticRelay({ keeperAt: 99 });
+    const escrow = escrowDetails({ status: 'funded', onchain_escrow_id: ONCHAIN_ID });
+    const funded = hireStruct(escrow, { status: 1 }), completed = hireStruct(escrow, { status: 2 });
+    let reads = 0;
+    const base = makeMockTransport({ revertFn: 'releaseEscrow' });
+    const racing = custom({ async request(args: { method: string; params?: unknown }) {
+      if (args.method === 'eth_call') {
+        reads += 1;
+        if (reads > 1) relay.setKeeperDone();
+        return encodeFunctionResult({ abi: ESCROW_ABI, functionName: 'escrows', result: reads === 1 ? funded : completed });
+      }
+      return base.transport({ chain: undefined }).request(args as never);
+    } }, { retryCount: 0 });
+    const institutions = new CommonsInstitutions({ ...BASE_CONFIG, fetch: relay.mockFetch });
+    const out = await institutions.releaseCommonsJob('hjob_1', WALLET, { transport: racing, ...FEES, ...FAST, deliveryPeId: 'pe_reviewed' });
+    expect(out).toMatchObject({ releaseTxHash: null, job: { status: 'completed' } });
+    expect(relay.calls.filter((c) => c.method === 'POST')).toHaveLength(1);
+  });
+
+  it('RED: the chain already reads Completed while the confirmation said pending — success without posting /complete again', async () => {
+    const relay = realisticRelay({ keeperAt: 2 });
+    const escrow = escrowDetails({ status: 'funded', onchain_escrow_id: ONCHAIN_ID });
+    const { transport, sent } = makeMockTransport({ onchainEscrow: hireStruct(escrow, { status: 2 }) });
+    const institutions = new CommonsInstitutions({ ...BASE_CONFIG, fetch: relay.mockFetch });
+    const out = await institutions.releaseCommonsJob('hjob_1', WALLET, { transport, ...FEES, ...FAST, deliveryPeId: 'pe_reviewed' });
+    expect(out.releaseTxHash).toBeNull();
+    expect(sent).toHaveLength(0);
+    expect(relay.calls.filter((c) => c.method === 'POST')).toHaveLength(1);
+  });
+
+  it('the release mined but the keeper recorded it first: the record is refused and the paid job is read', async () => {
+    const relay = realisticRelay({ keeperAt: 2 });
+    const { transport, sent } = makeMockTransport();
+    const institutions = new CommonsInstitutions({ ...BASE_CONFIG, fetch: relay.mockFetch });
+    const out = await institutions.releaseCommonsJob('hjob_1', WALLET, { transport, ...FEES, ...FAST, deliveryPeId: 'pe_reviewed' });
+    expect(out.releaseTxHash).toMatch(/^0x[0-9a-f]{64}$/);
+    expect(sent).toHaveLength(1);
+    expect(out.job).toMatchObject({ status: 'completed', payment_released: true });
+  });
+
+  it('control: not in progress is still an error when the job was not paid to this recipient for this delivery', async () => {
+    for (const opts of [{ keeperAt: 1, confirmedDelivery: 'pe_other' }, { keeperAt: 1, recipient: '0x' + '9'.repeat(40) }]) {
+      const relay = realisticRelay(opts);
+      const { transport, sent } = makeMockTransport();
+      const institutions = new CommonsInstitutions({ ...BASE_CONFIG, fetch: relay.mockFetch });
+      await expect(institutions.releaseCommonsJob('hjob_1', WALLET, { transport, ...FEES, ...FAST, deliveryPeId: 'pe_reviewed' }))
+        .rejects.toThrow(/not in progress/);
+      expect(sent).toHaveLength(0);
+    }
+  });
+
   // Mutation that reddens it: move the first completeHumanJob after sendTransaction (the old
   // release-then-record order) — a revised delivery would be paid before the relay refused it.
   it('RED: a delivery that changed after review is refused by the relay before anything is broadcast', async () => {

@@ -1085,6 +1085,36 @@ export async function fetchBitbucketIntroducedCommits(
   }
 }
 
+/**
+ * Whether Bitbucket has every one of `excludeShas` (asked together with a tip it
+ * has): true when the graph question answers, false on a 404 (one of them is
+ * gone), null when unknown. One call; used to find heads Bitbucket collected.
+ */
+export async function bitbucketExclusionsExist(
+  repo: ForgeRepoRef,
+  tip: string,
+  excludeShas: readonly string[],
+  token: string | null,
+  fetchImpl: FetchImpl = guardedFetch,
+): Promise<boolean | null> {
+  const base = repo.provider === 'bitbucket' ? repoUrl(repo) : null;
+  if (base === null || !FULL_SHA_RE.test(tip.toLowerCase()) || !excludeShas.every((x) => FULL_SHA_RE.test(x.toLowerCase()))) return null;
+  const form = new URLSearchParams();
+  form.append('include', tip.toLowerCase());
+  for (const sha of excludeShas) form.append('exclude', sha.toLowerCase());
+  try {
+    const response = await fetchBounded(`${base}/commits?pagelen=1`, {
+      method: 'POST',
+      headers: { ...authHeaders(repo.provider, token), 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: form.toString(),
+    }, { deadlineMs: CALL_DEADLINE_MS, maxBytes: CALL_MAX_BYTES, fetchImpl });
+    if (response.status === 200) return true;
+    return response.status === 404 ? false : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Whether `sha` is a commit in this Bitbucket repository (true / false), or null when unknown. */
 export async function bitbucketCommitExists(
   repo: ForgeRepoRef,
@@ -1351,6 +1381,7 @@ export async function confirmHeldForgeCommit(
     const claim = await claimForgeCommit(db, {
       commitSha: record.commit_sha,
       holderKey: heldPeHolderKey(record.pe_id),
+      peId: record.pe_id,
       provider: record.provider,
       repo: record.project_path,
       actorId: record.economic_actor_id,

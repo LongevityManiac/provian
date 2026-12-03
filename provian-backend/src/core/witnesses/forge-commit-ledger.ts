@@ -38,6 +38,8 @@ export interface ForgeCommitLedgerEntry {
   readonly repo: string;
   readonly actor_id: string;
   readonly claimed_at_ms: number;
+  /** The PE the holder recorded for the commit, once it has (absent until then). */
+  readonly pe_id?: string;
 }
 
 export type ForgeLedgerClaim = 'claimed' | 'already_held' | 'held_by_other';
@@ -58,6 +60,12 @@ function ledgerRef(db: Firestore, commitSha: string) {
   return db.collection(FORGE_COMMIT_LEDGER_COLLECTION).doc(`c_${sha}`);
 }
 
+function peOf(data: unknown): string | null {
+  if (data === null || typeof data !== 'object') return null;
+  const pe = (data as Record<string, unknown>).pe_id;
+  return typeof pe === 'string' && pe.length > 0 ? pe : null;
+}
+
 function holderOf(data: unknown): string | null {
   if (data === null || typeof data !== 'object') return null;
   const key = (data as Record<string, unknown>).holder_key;
@@ -69,6 +77,8 @@ function holderOf(data: unknown): string | null {
  * holder already took answers `already_held` (a retry of the same witness goes on);
  * an entry held by any other witness answers `held_by_other`, and that witness
  * records nothing that mints. An unreadable entry is held by someone (Unknown = Block).
+ * The same PE under another key (its delivery's key, and `pe:<id>`) is the same
+ * holder: `already_held`.
  */
 export async function claimForgeCommit(
   db: Firestore,
@@ -79,13 +89,16 @@ export async function claimForgeCommit(
     readonly repo: string;
     readonly actorId: string;
     readonly nowMs?: number;
+    /** The PE this claim is for, when the claimant already knows it. */
+    readonly peId?: string;
   },
 ): Promise<ForgeLedgerClaim> {
   const ref = ledgerRef(db, params.commitSha);
   return await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     if (snap.exists) {
-      return holderOf(snap.data()) === params.holderKey ? 'already_held' : 'held_by_other';
+      if (holderOf(snap.data()) === params.holderKey) return 'already_held';
+      return params.peId !== undefined && peOf(snap.data()) === params.peId ? 'already_held' : 'held_by_other';
     }
     const entry: ForgeCommitLedgerEntry = {
       schema_version: 'forge-commit-witness/v1',
@@ -95,6 +108,7 @@ export async function claimForgeCommit(
       repo: params.repo,
       actor_id: params.actorId,
       claimed_at_ms: params.nowMs ?? Date.now(),
+      ...(params.peId !== undefined ? { pe_id: params.peId } : {}),
     };
     tx.set(ref, { ...entry });
     return 'claimed';
@@ -110,4 +124,38 @@ export async function forgeCommitHeldByOther(
   const snap = await ledgerRef(db, commitSha).get();
   if (!snap.exists) return false;
   return holderKey === null || holderOf(snap.data()) !== holderKey;
+}
+
+/** The PE the commit's holder recorded, or null (no entry, or its holder has recorded none yet). */
+export async function forgeCommitHolderPe(
+  db: Firestore,
+  commitSha: string,
+  holderKey: string,
+): Promise<{ readonly held: boolean; readonly peId: string | null }> {
+  const snap = await ledgerRef(db, commitSha).get();
+  if (!snap.exists || holderOf(snap.data()) !== holderKey) return { held: false, peId: null };
+  return { held: true, peId: peOf(snap.data()) };
+}
+
+/**
+ * After the holder recorded its PE: note which PE holds the commit, so the same PE
+ * named under another key (a backfill's `pe:<id>`) is recognized as the same holder.
+ * Only the entry's own holder writes it, and only once. Best-effort.
+ */
+export async function recordForgeCommitPe(
+  db: Firestore,
+  commitSha: string,
+  holderKey: string,
+  peId: string,
+): Promise<void> {
+  try {
+    const ref = ledgerRef(db, commitSha);
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists || holderOf(snap.data()) !== holderKey || peOf(snap.data()) !== null) return;
+      tx.set(ref, { ...(snap.data() as Record<string, unknown>), pe_id: peId });
+    });
+  } catch (err) {
+    console.warn('[ForgeCommitLedger] pe id not recorded:', err instanceof Error ? err.message : 'unknown');
+  }
 }

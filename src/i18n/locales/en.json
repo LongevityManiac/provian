@@ -1315,7 +1315,9 @@
         "invalidId": "That doesn't look like a repository UUID (8-4-4-4-12 hex).",
         "confirmNote": "A push or merge mints once Bitbucket confirms its commit is in this repository. For a private repository, give the relay read access below.",
         "readTokenLabel": "Repository access token",
-        "readTokenHelp": "In Bitbucket: Repository settings > Access tokens > Create, scope repository:read. The relay uses it only to confirm commits, stores it encrypted, and never shows it again."
+        "readTokenHelp": "In Bitbucket: Repository settings > Access tokens > Create, scope repository:read. The relay uses it only to confirm commits, stores it encrypted, and never shows it again.",
+        "privateNote": "A private repository's pushes count only after you give the relay read access below. Pushes made before then are not counted, now or later.",
+        "readAccessNeeded": "Private: pushes don't count until you give the relay read access."
       },
       "contributors": {
         "openCta": "Contributors",

@@ -116,15 +116,54 @@ export function scriptRealPath(p: string): string {
   return out;
 }
 
+/** The file facts compared to recognize a copy (size and modification time; never the bytes). */
+export interface FileFacts { readonly size: number; readonly mtimeMs: number }
+export type StatFile = (p: string) => FileFacts | null;
+export type ListDir = (p: string) => string[];
+const realStat: StatFile = (p) => { try { const st = fs.statSync(p); return st.isFile() ? { size: st.size, mtimeMs: st.mtimeMs } : null; } catch { return null; } };
+const realList: ListDir = (p) => { try { return fs.readdirSync(p); } catch { return []; } };
+const copyCache = new Map<string, boolean>();
+
+/** The Windows native installer's launcher path: `%USERPROFILE%\.local\bin\claude.exe`. */
+const CLAUDE_WINDOWS_COPY = /[\\/]\.local[\\/]bin[\\/]claude\.exe$/i;
+
+/**
+ * Claude Code's native installer on Windows runs a COPY of its version binary from
+ * `%USERPROFILE%\.local\bin\claude.exe` (the versions entry under `.local\share\claude\versions\` is
+ * a file named by the version). That path counts only while a file in that sibling versions directory
+ * has exactly its size and modification time — a renamed other binary there does not. Stat only, never
+ * the bytes; the answer is kept per path, size and time.
+ */
+export function isClaudeVersionCopy(realExe: string, stat: StatFile = realStat, list: ListDir = realList): boolean {
+  if (!CLAUDE_WINDOWS_COPY.test(realExe)) return false;
+  const facts = stat(realExe);
+  if (!facts) return false;
+  const key = `${realExe}|${facts.size}|${facts.mtimeMs}`;
+  const hit = copyCache.get(key);
+  if (hit !== undefined) return hit;
+  const win = /^[A-Za-z]:[\\/]|^[\\/]{2}/.test(realExe);
+  const P = win ? path.win32 : path.posix;
+  const versions = P.join(P.dirname(P.dirname(realExe)), 'share', 'claude', 'versions');
+  const found = list(versions).some((name) => {
+    const f = stat(P.join(versions, name));
+    return f !== null && f.size === facts.size && f.mtimeMs === facts.mtimeMs;
+  });
+  if (copyCache.size > 200) copyCache.clear();
+  copyCache.set(key, found);
+  return found;
+}
+
 /** Which tool this process is, by the executable the OS says it runs (null: none of them, or unknown). */
 export function processAiTool(
   p: ToolProcess,
   tools: readonly AiToolIdentity[] = KNOWN_AI_TOOLS,
   realpath: (p: string) => string = scriptRealPath,
+  versionCopy: (realExe: string) => boolean = isClaudeVersionCopy,
 ): string | null {
   if (!p.realExe) return null;
   const exe = normPath(p.realExe);
   const base = baseName(p.realExe);
+  if (CLAUDE_WINDOWS_COPY.test(p.realExe) && tools.some((t) => t.tool === 'claude') && versionCopy(p.realExe)) return 'claude';
   for (const t of tools) {
     const named = t.executables.includes(base) || VERSION_NAMED.test(base);
     if (named && [...t.installDirs, ...t.packages].some((d) => exe.includes(d))) return t.tool;

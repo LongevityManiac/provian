@@ -409,6 +409,9 @@ export default function ForgeConnectScreen({
                 {provider !== 'github' && (
                     <Text style={styles.explainer}>{t(`earn.forge.${provider}.confirmNote`)}</Text>
                 )}
+                {provider === 'bitbucket' && (
+                    <Text style={styles.explainer}>{t('earn.forge.bitbucket.privateNote')}</Text>
+                )}
 
                 {provider === 'github' ? (
                     <>
@@ -595,7 +598,9 @@ export default function ForgeConnectScreen({
                                             install.read_token_set === true ? (
                                                 <Text style={styles.installMeta}>{t('earn.forge.readAccess.given')}</Text>
                                             ) : install.read_access_required === true ? (
-                                                <Text style={styles.inputError}>{t('earn.forge.readAccess.needed')}</Text>
+                                                <Text style={styles.inputError}>
+                                                    {provider === 'bitbucket' ? t('earn.forge.bitbucket.readAccessNeeded') : t('earn.forge.readAccess.needed')}
+                                                </Text>
                                             ) : install.repo_visibility === 'public' ? (
                                                 <Text style={styles.installMeta}>{t('earn.forge.readAccess.public')}</Text>
                                             ) : null

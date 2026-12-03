@@ -57,6 +57,7 @@ import {
   clearInstallReadToken,
   readAccessInstructions,
   readAccessView,
+  readAccessViewWithSnapshot,
   recordRepoVisibility,
   setInstallReadToken,
   type ProveIdentityFn,
@@ -239,13 +240,15 @@ export function createWitnessesBitbucketRouter(deps: AgentBankDeps, options: Wit
           const answer = await fetchBitbucketRefHeads({ provider: PROVIDER, installationId: uuid, projectPath: path }, null);
           return answer.status === 'listed' ? answer.heads : null;
         };
+    let snapshotRecorded = false;
     try {
       const sshHeads = verified.refHeads ?? null;
       const heads = sshHeads ?? (visibility === 'public' && readHeads !== null ? await readHeads(projectPath, installationId) : null);
       if (heads !== null) {
-        await recordBitbucketRefSnapshot(deps.db, {
+        const written = await recordBitbucketRefSnapshot(deps.db, {
           projectPath, repoUuid: installationId, heads, source: sshHeads !== null ? 'registration_ssh' : 'api', nowMs: now(),
         });
+        snapshotRecorded = written !== 'full';
       }
     } catch (err) {
       console.warn('[BitbucketWitness] ref snapshot not recorded:', err instanceof Error ? err.message : 'unknown');
@@ -278,7 +281,9 @@ export function createWitnessesBitbucketRouter(deps: AgentBankDeps, options: Wit
       webhook_secret: secretIssued ? doc.webhook_secret : null,
       webhook_secret_already_issued: !secretIssued,
       repo_visibility: visibility,
-      read_access_required: readAccessRequired,
+      // A repository earns from pushes only once the relay holds its heads snapshot.
+      read_access_required: readAccessRequired || !snapshotRecorded,
+      ref_snapshot_recorded: snapshotRecorded,
       read_access: readAccessInstructions(PROVIDER),
       setup: secretIssued
         ? 'In your Bitbucket repository: Repository settings > Webhooks > Add webhook. URL: '
@@ -363,16 +368,16 @@ export function createWitnessesBitbucketRouter(deps: AgentBankDeps, options: Wit
     }
     const installs = await getServiceInstallsByUser(deps.db, userId);
     return res.status(200).json({
-      installs: installs
+      installs: await Promise.all(installs
         .filter((i) => i.provider === PROVIDER)
-        .map((i) => ({
+        .map(async (i) => ({
           installation_id: i.installation_id,
           project_path: installControlProven(i) ? i.control_proof?.project_path ?? null : null,
           installed_at: i.installed_at,
           revoked_at: i.revoked_at ?? null,
           control_proven: installControlProven(i),
-          ...readAccessView(i),
-        })),
+          ...await readAccessViewWithSnapshot(deps.db, i),
+        }))),
     });
   }));
 

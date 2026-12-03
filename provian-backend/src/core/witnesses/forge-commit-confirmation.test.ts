@@ -355,6 +355,8 @@ interface Rig {
 const realConfirm = forgeConfirmation.confirmForgeCommits;
 const realIntroduced = forgeConfirmation.fetchBitbucketIntroducedCommits;
 const realExists = forgeConfirmation.bitbucketCommitExists;
+const realAllExist = forgeConfirmation.bitbucketExclusionsExist;
+let allExistSpy: jest.SpiedFunction<typeof forgeConfirmation.bitbucketExclusionsExist> | null = null;
 let confirmSpy: jest.SpiedFunction<typeof forgeConfirmation.confirmForgeCommits> | null = null;
 let introducedSpy: jest.SpiedFunction<typeof forgeConfirmation.fetchBitbucketIntroducedCommits> | null = null;
 let existsSpy: jest.SpiedFunction<typeof forgeConfirmation.bitbucketCommitExists> | null = null;
@@ -374,6 +376,8 @@ function rig(): Rig {
     .mockImplementation((repo, introduction, token) => realIntroduced(repo, introduction, token, provider.fetch));
   existsSpy = jest.spyOn(forgeConfirmation, 'bitbucketCommitExists')
     .mockImplementation((repo, commit, token) => realExists(repo, commit, token, provider.fetch));
+  allExistSpy = jest.spyOn(forgeConfirmation, 'bitbucketExclusionsExist')
+    .mockImplementation((repo, tip, set, token) => realAllExist(repo, tip, set, token, provider.fetch));
   return { deps, store, accruals, provider };
 }
 
@@ -384,6 +388,8 @@ afterEach(() => {
   introducedSpy = null;
   existsSpy?.mockRestore();
   existsSpy = null;
+  allExistSpy?.mockRestore();
+  allExistSpy = null;
 });
 
 /** The kernel's disposition for the accrual a receiver made (as pvt-accrual derives evidence state). */

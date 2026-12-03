@@ -1315,7 +1315,9 @@
         "invalidId": "Đây có vẻ không phải UUID của kho mã (hex dạng 8-4-4-4-12).",
         "confirmNote": "Một lần push hoặc merge được đúc khi Bitbucket xác nhận commit của nó có trong kho này. Với kho riêng tư, hãy cấp cho relay quyền đọc bên dưới.",
         "readTokenLabel": "Token truy cập kho",
-        "readTokenHelp": "Trong Bitbucket: Repository settings > Access tokens > Create, phạm vi repository:read. Relay chỉ dùng nó để xác nhận commit, lưu ở dạng mã hóa và không bao giờ hiển thị lại."
+        "readTokenHelp": "Trong Bitbucket: Repository settings > Access tokens > Create, phạm vi repository:read. Relay chỉ dùng nó để xác nhận commit, lưu ở dạng mã hóa và không bao giờ hiển thị lại.",
+        "privateNote": "Các push của kho riêng tư chỉ được tính sau khi bạn cấp cho relay quyền đọc ở bên dưới. Các push trước đó không được tính, bây giờ hay sau này.",
+        "readAccessNeeded": "Riêng tư: các push không được tính cho đến khi bạn cấp cho relay quyền đọc."
       },
       "contributors": {
         "openCta": "Người đóng góp",

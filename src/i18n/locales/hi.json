@@ -1315,7 +1315,9 @@
         "invalidId": "यह रिपॉजिटरी UUID जैसा नहीं दिखता (8-4-4-4-12 हेक्स)।",
         "confirmNote": "कोई push या merge तब मिंट होता है जब Bitbucket पुष्टि करता है कि उसका commit इस रिपॉज़िटरी में है। निजी रिपॉज़िटरी के लिए, नीचे relay को पढ़ने की अनुमति दें।",
         "readTokenLabel": "रिपॉज़िटरी एक्सेस टोकन",
-        "readTokenHelp": "Bitbucket में: Repository settings > Access tokens > Create, स्कोप repository:read। relay इसका उपयोग केवल commits की पुष्टि के लिए करता है, इसे एन्क्रिप्ट करके रखता है, और इसे दोबारा कभी नहीं दिखाता।"
+        "readTokenHelp": "Bitbucket में: Repository settings > Access tokens > Create, स्कोप repository:read। relay इसका उपयोग केवल commits की पुष्टि के लिए करता है, इसे एन्क्रिप्ट करके रखता है, और इसे दोबारा कभी नहीं दिखाता।",
+        "privateNote": "निजी repository के pushes तभी गिने जाते हैं जब आप नीचे relay को पढ़ने की अनुमति देते हैं। उससे पहले के pushes न अभी गिने जाते हैं, न बाद में।",
+        "readAccessNeeded": "निजी: जब तक आप relay को पढ़ने की अनुमति नहीं देते, pushes नहीं गिने जाते।"
       },
       "contributors": {
         "openCta": "योगदानकर्ता",

@@ -277,4 +277,40 @@ describe.skipIf(!hasGit)('global hooks dispatcher — a repo\'s own hooks run ex
     expect(withoutProvianSection(`#!/bin/sh\n\n#!/bin/sh\n${block}\n\n`)).toBeNull();
     expect(withoutProvianSection(`#!/bin/bash\necho mine\n\n#!/bin/sh\n${block}\n\n`)).toBe('#!/bin/bash\necho mine\n');
   });
+
+  /** The exact bytes an older `setup-hook --global` wrote on a re-run: it replaced only between the
+   *  markers, and the section's own `#!/bin/sh` stacked one more shebang before them each time. */
+  function oldSetupHookRerun(file: string, section: string): void {
+    const existing = fs.readFileSync(file, 'utf-8');
+    const s = existing.indexOf(HOOK_START_MARKER);
+    const e = existing.indexOf(HOOK_END_MARKER);
+    const before = existing.substring(0, s).replace(/\n+$/, '');
+    const after = existing.substring(e + HOOK_END_MARKER.length).replace(/^\n+/, '');
+    fs.writeFileSync(file, [before, section, after].filter(Boolean).join('\n'), { mode: 0o755 });
+  }
+
+  for (const runs of [1, 2, 3]) {
+    it(`migrating an older setup-hook install run ${runs} time(s) (${runs} stacked shebang(s)): the prior post-commit runs once, nothing is kept`, async () => {
+      const prior = path.join(tmp, 'prior-hooks');
+      hook(path.join(prior, 'post-commit'), `echo USER >> '${path.join(tmp, 'user.log')}'`);
+      oldInstall(prior);
+      const file = path.join(target, 'post-commit');
+      const oldTemplate = fs.readFileSync(path.join(__dirname, '__test-helpers__', 'post-commit-template-before-dispatch.txt'), 'utf-8');
+      const section = oldTemplate.replace('{{REPORT_PE_CMD}}', `PROVIAN_NODE=sh; sh -c 'echo captured >> "$0"' '${captureLog}'`);
+      for (let i = 1; i < runs; i++) oldSetupHookRerun(file, section);
+      const stacked = fs.readFileSync(file, 'utf-8');
+      expect(stacked.slice(0, stacked.indexOf(HOOK_START_MARKER)).match(/#!\/bin\/sh/g)?.length).toBe(runs + 1); // the user's own, plus one per run
+      expect(healGlobalHook({ hooksDir: target, git: realScopedGit(), prevFile, exists: () => true })).toBe('healed');
+      expect(fs.existsSync(path.join(target, KEPT_HOOKS_SUBDIR))).toBe(false);
+      expect(commit('x').status).toBe(0);
+      expect(fs.readFileSync(path.join(tmp, 'user.log'), 'utf-8')).toBe('USER\n');
+      expect(await waitFor(captureLog, 'captured\n')).toBe('captured\n');
+    });
+  }
+
+  it('withoutProvianSection drops every stacked shebang before the section, keeping the user\'s lines', () => {
+    const block = `${HOOK_START_MARKER}\necho x\n${HOOK_END_MARKER}`;
+    expect(withoutProvianSection(`#!/bin/sh\necho USER\n\n#!/bin/sh\n#!/bin/sh\n${block}\n`)).toBe('#!/bin/sh\necho USER\n');
+    expect(withoutProvianSection(`#!/bin/sh\n\n#!/bin/sh\n#!/bin/sh\n#!/bin/sh\n${block}\n`)).toBeNull();
+  });
 });

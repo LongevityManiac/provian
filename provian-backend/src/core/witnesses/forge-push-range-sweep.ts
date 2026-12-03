@@ -10,6 +10,7 @@ import {
   listDueForgePushRanges,
   settleForgePushRange,
   FORGE_PUSH_RANGES_COLLECTION,
+  FORGE_PUSH_RANGE_MAX_AGE_MS,
   type ForgePushRangeRecord,
   type ForgePushRangeStep,
 } from './forge-push-ranges';
@@ -49,20 +50,26 @@ export async function sweepForgePushRanges(
     result.scanned += 1;
     if (record === null) {
       // Not a record the relay wrote: it names nothing to read, and must not hold the queue.
-      await deps.db.collection(FORGE_PUSH_RANGES_COLLECTION).doc(id).update({ due_at_ms: null });
+      await deps.db.collection(FORGE_PUSH_RANGES_COLLECTION).doc(id).update({ due_at_ms: null, fresh_due_at_ms: null });
       result.unreadable += 1;
       continue;
     }
     if (record.state !== 'pending') {
-      await deps.db.collection(FORGE_PUSH_RANGES_COLLECTION).doc(id).update({ due_at_ms: null });
+      await deps.db.collection(FORGE_PUSH_RANGES_COLLECTION).doc(id).update({ due_at_ms: null, fresh_due_at_ms: null });
       continue;
     }
-    const expand = options.expanders?.[record.provider] ?? EXPANDERS[record.provider];
     let step: ForgePushRangeStep;
-    try {
-      step = await expand(deps, record);
-    } catch (err) {
-      step = { kind: 'retry', reason: err instanceof Error ? 'expand_failed' : 'expand_failed_unknown' };
+    if (nowMs - record.created_at_ms > FORGE_PUSH_RANGE_MAX_AGE_MS) {
+      // Never readable in its window (a private repository without read access, a forge
+      // that keeps refusing): closed for good with the reason, so it holds no one up.
+      step = { kind: 'abandon', reason: `range_expired:${record.last_reason ?? 'unknown'}` };
+    } else {
+      const expand = options.expanders?.[record.provider] ?? EXPANDERS[record.provider];
+      try {
+        step = await expand(deps, record);
+      } catch (err) {
+        step = { kind: 'retry', reason: err instanceof Error ? 'expand_failed' : 'expand_failed_unknown' };
+      }
     }
     await settleForgePushRange(deps.db, id, record, step, nowMs);
     if (step.kind === 'done') { result.done += 1; result.recorded += step.recorded; }

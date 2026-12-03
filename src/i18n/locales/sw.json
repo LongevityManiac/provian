@@ -1315,7 +1315,9 @@
         "invalidId": "Hiyo haionekani kama UUID ya hazina (heksi 8-4-4-4-12).",
         "confirmNote": "Push au merge huchapishwa mara Bitbucket inapothibitisha kuwa commit yake iko kwenye hazina hii. Kwa hazina binafsi, ipe relay ruhusa ya kusoma hapa chini.",
         "readTokenLabel": "Tokeni ya ufikiaji wa hazina",
-        "readTokenHelp": "Kwenye Bitbucket: Repository settings > Access tokens > Create, wigo repository:read. Relay huitumia tu kuthibitisha commit, huihifadhi ikiwa imesimbwa, na haiionyeshi tena."
+        "readTokenHelp": "Kwenye Bitbucket: Repository settings > Access tokens > Create, wigo repository:read. Relay huitumia tu kuthibitisha commit, huihifadhi ikiwa imesimbwa, na haiionyeshi tena.",
+        "privateNote": "Push za hazina ya faragha huhesabiwa tu baada ya kuipa relay ruhusa ya kusoma hapa chini. Push zilizofanywa kabla ya hapo hazihesabiwi, sasa wala baadaye.",
+        "readAccessNeeded": "Faragha: push hazihesabiwi hadi uipe relay ruhusa ya kusoma."
       },
       "contributors": {
         "openCta": "Wachangiaji",

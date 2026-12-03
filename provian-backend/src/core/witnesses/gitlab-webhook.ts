@@ -71,7 +71,7 @@ import {
   gitLabHostedPusher,
   resolveForgeAttribution,
 } from '../agent-attribution/author-mappings';
-import { claimForgeCommit, deliveryHolderKey, forgeCommitHeldByOther } from './forge-commit-ledger';
+import { claimForgeCommit, deliveryHolderKey, forgeCommitHeldByOther, recordForgeCommitPe } from './forge-commit-ledger';
 import { holdForgePushRange, type ForgePushRangeRecord, type ForgePushRangeStep } from './forge-push-ranges';
 
 const PROVIDER = 'gitlab' as const;
@@ -796,6 +796,8 @@ async function recordGitLabWitness(
       attribution: attributionMetadata(PROVIDER, install.user_id, attribution),
     },
   }) : { peId: undefined, peHash: undefined };
+  // The ledger entry this delivery holds names its PE (the same PE under any other key is the same holder).
+  if (recordPE && confirmed && peId) await recordForgeCommitPe(deps.db, synthesized.commitSha, holderKey, peId);
 
   // An unconfirmed delivery that something depends on keeps a durable record of
   // what to ask GitLab later.

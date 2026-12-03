@@ -1315,7 +1315,9 @@
         "invalidId": "Cela ne ressemble pas à un UUID de dépôt (hexadécimal 8-4-4-4-12).",
         "confirmNote": "Un push ou une fusion est frappé dès que Bitbucket confirme que son commit se trouve dans ce dépôt. Pour un dépôt privé, donnez au relais un accès en lecture ci-dessous.",
         "readTokenLabel": "Jeton d'accès au dépôt",
-        "readTokenHelp": "Dans Bitbucket : Repository settings > Access tokens > Create, portée repository:read. Le relais ne l'utilise que pour confirmer les commits, le stocke chiffré et ne l'affiche plus jamais."
+        "readTokenHelp": "Dans Bitbucket : Repository settings > Access tokens > Create, portée repository:read. Le relais ne l'utilise que pour confirmer les commits, le stocke chiffré et ne l'affiche plus jamais.",
+        "privateNote": "Les pushes d'un dépôt privé ne comptent qu'après que vous avez donné au relais un accès en lecture ci-dessous. Les pushes antérieurs ne sont pas comptés, ni maintenant ni plus tard.",
+        "readAccessNeeded": "Privé : les pushes ne comptent pas tant que vous n'avez pas donné au relais un accès en lecture."
       },
       "contributors": {
         "openCta": "Contributeurs",

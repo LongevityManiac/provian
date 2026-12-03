@@ -516,14 +516,18 @@ function hookBody(content: string): string {
 
 /**
  * A post-commit an older install wrote, without the Provian section it appended — the section came
- * with its own `#!/bin/sh` line, which goes with it. Null when nothing but shebangs and blank lines
+ * with its own `#!/bin/sh` line, which goes with it (and every shebang a re-run stacked before it). Null when nothing but shebangs and blank lines
  * remains (the install had no earlier post-commit to keep).
  */
 export function withoutProvianSection(content: string): string | null {
   const block = markerBlock(content);
   if (block === null) return content;
   const at = content.indexOf(block);
-  const before = content.slice(0, at).replace(/(?:^|\n)#!\/bin\/sh[ \t]*\n?$/, '');
+  // Every shebang and blank line right before the section goes with it: an older `setup-hook --global`
+  // stacked one more `#!/bin/sh` there on each re-run.
+  const lines = content.slice(0, at).split('\n');
+  while (lines.length > 0 && (lines[lines.length - 1].trim() === '' || /^#!\/bin\/sh[ \t]*$/.test(lines[lines.length - 1]))) lines.pop();
+  const before = lines.length > 0 ? `${lines.join('\n')}\n` : '';
   const rest = (before + content.slice(at + block.length)).replace(/\s+$/, '');
   const meaningful = rest.split('\n').some((l) => l.trim() !== '' && !l.startsWith('#!'));
   return meaningful ? `${rest}\n` : null;

@@ -72,6 +72,30 @@ export interface RepairDeps {
   /** The service definitions whose change means the service was re-pointed (tests); default the launchd
    *  plist, the systemd unit and the Windows task definition. */
   serviceArtifacts?: string[];
+  /**
+   * The command line of the observer running now, found through its pidfile and verified to be the
+   * observer (`isObserverRunning` in service.ts: never a match on a process name); null when none runs.
+   * Under cron or no supervisor at all (no systemd user manager: containers, WSL) a re-pointed crontab
+   * line leaves an old package daemon running, so one found here is replaced (see `restartService`).
+   */
+  runningObserverCommand?: () => string | null;
+}
+
+/** True when an observer command line runs a package script (npm, or npx's cache), not the hosted bundle. */
+export function runsPackageObserver(command: string | null): boolean {
+  if (!command) return false;
+  return command.split(/[\0\s]+/).some((a) => /[\\/]dist[\\/]scripts[\\/]start-observer\.js$/.test(a) || /[\\/]bin[\\/]observe$/.test(a));
+}
+
+/**
+ * The verified running observer's command line on Linux, by its pidfile (`isObserved` checks the pid
+ * is alive, not a zombie, and is the observer). Null elsewhere, or when none runs.
+ */
+export function linuxObserverCommand(isObserved: () => number | null, read: (p: string) => string = (p) => fs.readFileSync(p, 'utf8')): string | null {
+  if (process.platform !== 'linux') return null;
+  const pid = isObserved();
+  if (!pid) return null;
+  try { return read(`/proc/${pid}/cmdline`); } catch { return null; }
 }
 
 /** The files that define the observer service on each platform. */
@@ -166,7 +190,13 @@ export async function repairInstall(deps: RepairDeps): Promise<RepairOutcome> {
     entrypoint: { command: execPath, args: target.observerArgs },
   };
   let svc = deps.installService(serviceOptions);
-  const repointed = readAll(serviceFiles) !== serviceBefore;
+  // Re-pointed when a service definition changed, or — under cron or no supervisor, where the new line
+  // does not touch the daemon already running — when that daemon is a package one and the service now
+  // runs the bundle.
+  let running: string | null = null;
+  try { running = deps.runningObserverCommand?.() ?? null; } catch { running = null; }
+  const oldDaemonStays = (svc.method === 'cron' || svc.method === 'detached') && target.kind === 'bundle' && runsPackageObserver(running);
+  const repointed = readAll(serviceFiles) !== serviceBefore || oldDaemonStays;
 
   let hookPath: string | null = null;
   let hookAction: string | null = null;

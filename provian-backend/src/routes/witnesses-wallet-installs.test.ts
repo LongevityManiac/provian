@@ -367,10 +367,13 @@ describe('wallet-auth forge install routes', () => {
     const providers = res.body.installs.map((i: any) => i.provider).sort();
     expect(providers).toEqual(['bitbucket', 'gitlab']);
     for (const install of res.body.installs) {
+      // A Bitbucket install also says whether the relay holds its heads snapshot (it earns only then).
       expect(Object.keys(install).sort()).toEqual(
         ['control_proven', 'forge_account_id', 'forge_account_login', 'installation_id', 'installed_at', 'provider',
-          'read_access_required', 'read_token_set', 'repo_visibility', 'revoked_at'],
+          'read_access_required', 'read_token_set', ...(install.provider === 'bitbucket' ? ['ref_snapshot_recorded'] : []),
+          'repo_visibility', 'revoked_at'],
       );
+      if (install.provider === 'bitbucket') expect(install).toMatchObject({ ref_snapshot_recorded: false, read_access_required: true });
       expect(install.revoked_at).toBeNull();
       // The list carries the STABLE mapping scope, derived by the ONE scope
       // rule (installForgeAccountScope) — for these self-serve providers that

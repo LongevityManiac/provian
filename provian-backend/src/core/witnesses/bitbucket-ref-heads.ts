@@ -15,10 +15,13 @@
  *   by the one-time backfill. Until a repository has a snapshot, its pushes are
  *   held, never minted.
  * - FRONTIER (`heads`). The snapshot plus every tip a processed push moved a
- *   branch to. A recorded head that is an ancestor of a newer recorded tip (a
- *   parent of a commit the push introduced) adds nothing and is dropped, so the
- *   record stays small. A head Bitbucket no longer has (garbage-collected after a
- *   force push) is dropped when Bitbucket says it is gone.
+ *   branch to: what a push is measured against. A recorded head that is an
+ *   ancestor of a newer recorded tip (a parent of a commit the push introduced)
+ *   adds nothing to the question while that tip exists, so it leaves the frontier
+ *   but is never forgotten: it is kept under the tip that covers it (`covered`).
+ * - A head Bitbucket no longer has (garbage-collected after a force push) leaves
+ *   the frontier, and the heads it covered return to it: exclusion coverage is
+ *   never lost, only re-expressed by the heads that still exist.
  *
  * The snapshot is kept apart (`snapshot_heads`, `snapshot_at_ms`): a push held
  * while the repository had no snapshot can later be asked about against a
@@ -42,8 +45,10 @@ export interface BitbucketRefHeadsRecord {
   readonly snapshot_heads: readonly string[];
   readonly snapshot_at_ms: number;
   readonly snapshot_source: 'registration_ssh' | 'api' | 'backfill';
-  /** Every head the relay has recorded (snapshot + processed tips), compacted. */
+  /** The heads a push is measured against now (snapshot + processed tips, compacted). */
   readonly heads: readonly string[];
+  /** Recorded heads a frontier head covers (its ancestors), restored if it disappears. */
+  readonly covered: Readonly<Record<string, readonly string[]>>;
   readonly updated_at_ms: number;
 }
 
@@ -66,7 +71,40 @@ function isRecord(value: unknown, projectPath: string, repoUuid: string): value 
     && v.project_path === projectPath && v.repo_uuid === repoUuid.toLowerCase()
     && Array.isArray(v.snapshot_heads) && Array.isArray(v.heads)
     && typeof v.snapshot_at_ms === 'number' && Number.isFinite(v.snapshot_at_ms)
-    && cleanHeads(v.heads).length === v.heads.length;
+    && cleanHeads(v.heads).length === v.heads.length
+    && v.covered !== null && typeof v.covered === 'object' && !Array.isArray(v.covered)
+    && Object.entries(v.covered as Record<string, unknown>).every(([head, list]) =>
+      FULL_SHA_RE.test(head) && Array.isArray(list) && cleanHeads(list).length === list.length);
+}
+
+/** How many heads a record carries in all (frontier + every covered list): its size bound. */
+export function bitbucketRecordSize(record: Pick<BitbucketRefHeadsRecord, 'heads' | 'covered'>): number {
+  return record.heads.length + Object.values(record.covered).reduce((n, list) => n + list.length, 0);
+}
+
+/**
+ * The heads that stand in for `missing` ones: each missing head's covered ancestors,
+ * followed down through any of them that are missing too. Exclusion coverage is
+ * re-expressed, never dropped.
+ */
+export function bitbucketReplacementHeads(
+  record: Pick<BitbucketRefHeadsRecord, 'covered'>,
+  missing: readonly string[],
+): string[] {
+  const gone = new Set(missing.map((m) => m.toLowerCase()));
+  const out = new Set<string>();
+  const stack = [...gone];
+  const seen = new Set<string>();
+  while (stack.length > 0) {
+    const head = stack.pop() as string;
+    if (seen.has(head)) continue;
+    seen.add(head);
+    for (const ancestor of record.covered[head] ?? []) {
+      if (gone.has(ancestor)) stack.push(ancestor);
+      else out.add(ancestor);
+    }
+  }
+  return [...out].sort();
 }
 
 /** The repository's record, or null when the relay has none (its pushes are then held). */
@@ -111,47 +149,64 @@ export async function recordBitbucketRefSnapshot(
         snapshot_at_ms: nowMs,
         snapshot_source: params.source,
         heads,
+        covered: {},
         updated_at_ms: nowMs,
       };
       txn.set(ref, record);
       return 'created';
     }
     const merged = cleanHeads([...existing.heads, ...heads]);
-    if (merged.length > BITBUCKET_RECORDED_HEADS_MAX) return 'full';
+    if (bitbucketRecordSize({ heads: merged, covered: existing.covered }) > BITBUCKET_RECORDED_HEADS_MAX) return 'full';
     txn.set(ref, { ...existing, heads: merged, updated_at_ms: nowMs });
     return 'merged';
   });
 }
 
 /**
- * After a push was asked about: add each tip Bitbucket answered for, drop every
- * recorded head that is an ancestor of one (`ancestors`: parents of commits the
- * push introduced), and drop heads Bitbucket said it no longer has. Never
- * creates a record (a repository without a snapshot stays without one).
+ * After a push was asked about: add the tip Bitbucket answered for, move every
+ * frontier head that is an ancestor of it (`ancestors`: parents of commits the push
+ * introduced) under the tip as covered, and replace each head Bitbucket said it no
+ * longer has (`missing`) by the heads it covered. Never creates a record (a
+ * repository without a snapshot stays without one), never forgets a head.
  */
 export async function recordBitbucketPushedHeads(
   db: Firestore,
   params: {
     readonly projectPath: string;
     readonly repoUuid: string;
-    readonly tips: readonly string[];
+    readonly tip?: string | null;
     readonly ancestors?: readonly string[];
     readonly missing?: readonly string[];
     readonly nowMs?: number;
   },
 ): Promise<'recorded' | 'no_record' | 'full'> {
   const nowMs = params.nowMs ?? Date.now();
-  const tips = cleanHeads(params.tips);
-  const drop = new Set([...cleanHeads(params.ancestors ?? []), ...cleanHeads(params.missing ?? [])]);
-  for (const tip of tips) drop.delete(tip);
+  const tip = typeof params.tip === 'string' && FULL_SHA_RE.test(params.tip.toLowerCase()) ? params.tip.toLowerCase() : null;
+  const missing = cleanHeads(params.missing ?? []).filter((m) => m !== tip);
   const ref = db.collection(BITBUCKET_REF_HEADS_COLLECTION).doc(bitbucketRefHeadsDocId(params.projectPath, params.repoUuid));
   return db.runTransaction(async (txn) => {
     const snap = await txn.get(ref);
     const existing: unknown = snap.exists ? snap.data() : null;
     if (!isRecord(existing, params.projectPath, params.repoUuid)) return 'no_record';
-    const heads = cleanHeads([...existing.heads.filter((head) => !drop.has(head)), ...tips]);
-    if (heads.length > BITBUCKET_RECORDED_HEADS_MAX) return 'full';
-    txn.set(ref, { ...existing, heads, updated_at_ms: nowMs });
+    const covered: Record<string, string[]> = Object.fromEntries(
+      Object.entries(existing.covered).map(([head, list]) => [head, [...list]]));
+    let heads = new Set(existing.heads);
+    // A head that is gone: out of the frontier, its covered heads back in (its entry kept).
+    if (missing.length > 0) {
+      const gone = new Set(missing);
+      heads = new Set([...heads].filter((h) => !gone.has(h)));
+      for (const replacement of bitbucketReplacementHeads({ covered }, missing)) heads.add(replacement);
+    }
+    if (tip !== null) {
+      const ancestors = new Set(cleanHeads(params.ancestors ?? []).filter((a) => a !== tip));
+      const nowCovered = [...heads].filter((h) => ancestors.has(h));
+      for (const head of nowCovered) heads.delete(head);
+      if (nowCovered.length > 0) covered[tip] = cleanHeads([...(covered[tip] ?? []), ...nowCovered]);
+      heads.add(tip);
+    }
+    const next = { heads: cleanHeads([...heads]), covered };
+    if (bitbucketRecordSize(next) > BITBUCKET_RECORDED_HEADS_MAX) return 'full';
+    txn.set(ref, { ...existing, ...next, updated_at_ms: nowMs });
     return 'recorded';
   });
 }
