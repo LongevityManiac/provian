@@ -577,7 +577,10 @@ async function runCheckInPwsh(pwsh: string, code: string, app: express.Express, 
     expect(full).toContain(check);
     return await onRealPort(app, async (origin) => {
       const script = path.join(dir, 'check.ps1');
-      fs.writeFileSync(script, `${full.slice(0, full.indexOf(check) + check.length)}\nSay '${PAST_THE_CHECK}'\nexit 0\n`
+      // The served script runs inside one `& { … }` block and stops with LASTEXITCODE = 1 and
+      // `return` (never `exit`, which would close the person's window). Cut it after the check,
+      // close the block, and end with the code the check left, as the person's shell would see it.
+      fs.writeFileSync(script, `${full.slice(0, full.indexOf(check) + check.length)}\nSay '${PAST_THE_CHECK}'\n}\nexit [int]$global:LASTEXITCODE\n`
         .replace(`$RelayUrl = '${SCRIPT_PARAMS.relayUrl}'`, `$RelayUrl = '${origin}'`));
       const run = await spawnCollect(pwsh, ['-NoProfile', '-NonInteractive', '-File', script], {
         PATH: process.env.PATH, HOME: dir, USERPROFILE: profile,
