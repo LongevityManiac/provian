@@ -63,13 +63,23 @@ export async function prfSupport(): Promise<'yes' | 'no' | 'unknown'> {
 export async function forgetUnusablePasskey(credentialId: Uint8Array): Promise<boolean> {
     const statics = credentialStatics();
     if (!statics || typeof statics.signalUnknownCredential !== 'function') return false;
+    // A password manager that intercepts passkey calls may never answer this one; the person is
+    // never kept waiting on it.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const gaveUp = new Promise<boolean>(resolve => { timer = setTimeout(() => resolve(false), FORGET_PASSKEY_WAIT_MS); });
     try {
-        await statics.signalUnknownCredential({ rpId: rpId(), credentialId: toB64Url(credentialId) });
-        return true;
+        const answered = Promise.resolve(statics.signalUnknownCredential({ rpId: rpId(), credentialId: toB64Url(credentialId) }))
+            .then(() => true, () => false);
+        return await Promise.race([answered, gaveUp]);
     } catch {
         return false;
+    } finally {
+        clearTimeout(timer);
     }
 }
+
+/** How long telling the provider to drop an unusable passkey may take before the screen moves on. */
+export const FORGET_PASSKEY_WAIT_MS = 3000;
 
 /**
  * The flags byte of WebAuthn authenticator data. `backupEligible` (BE): the passkey can be synced

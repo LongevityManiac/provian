@@ -5,7 +5,7 @@
  * that turned out unusable.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { authenticatorFlags, forgetUnusablePasskey, passkeyIsSynced, prfSupport } from '../passkey';
+import { authenticatorFlags, FORGET_PASSKEY_WAIT_MS, forgetUnusablePasskey, passkeyIsSynced, prfSupport } from '../passkey';
 
 const withData = (flags: number): Uint8Array => { const d = new Uint8Array(37); d[32] = flags; return d; };
 
@@ -54,5 +54,17 @@ describe('an unusable passkey', () => {
         await expect(forgetUnusablePasskey(new Uint8Array([1]))).resolves.toBe(false);
         browser({});
         await expect(forgetUnusablePasskey(new Uint8Array([1]))).resolves.toBe(false);
+    });
+
+    it('RED: a provider that never answers does not keep the screen waiting', async () => {
+        vi.useFakeTimers();
+        try {
+            browser({ signalUnknownCredential: () => new Promise(() => undefined) });
+            const outcome = forgetUnusablePasskey(new Uint8Array([1]));
+            await vi.advanceTimersByTimeAsync(FORGET_PASSKEY_WAIT_MS);
+            await expect(outcome).resolves.toBe(false);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });
