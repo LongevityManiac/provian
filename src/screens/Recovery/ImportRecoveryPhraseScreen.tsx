@@ -35,7 +35,7 @@ import { ensureSolanaAddressProven } from '../../core/chains/solana/solanaAddres
 import { ensureAppOutputKeyRegistered } from '../../core/meter/outputSigningRuntime';
 import RelayAPIService from '../../services/RelayAPIService';
 import { hasCloudBackup } from '../../core/recovery/cloud/CloudBackupV2';
-import { markBackupRequired, clearBackupRequired, resolveBackupGate } from '../../core/recovery/cloud/backupRequirement';
+import { markBackupRequired, clearBackupRequired, routeAfterPhraseRestore } from '../../core/recovery/cloud/backupRequirement';
 import { useWalletStore } from '../../store/walletStore';
 import { useTranslation } from 'react-i18next';
 import BackButton from '../../components/BackButton';
@@ -197,9 +197,9 @@ const ImportRecoveryPhraseScreen = ({ navigation, route }: Props) => {
                 console.warn('[ImportRecovery] wallet_created PE generation failed:', peError);
             }
 
-            // A restored wallet with no cloud backup of its own goes to the backup screen before
-            // the app — the backup is mandatory on every onboarding path.
-            const gate = await resolveBackupGate(evmAddress, hasCloudBackup);
+            // Typing the whole recovery phrase proves the person holds it: that phrase is this
+            // wallet's backup, so the restored wallet opens without asking for another one.
+            const gate = await routeAfterPhraseRestore(evmAddress, hasCloudBackup);
             navigation.dispatch(
                 CommonActions.reset({
                     index: 0,

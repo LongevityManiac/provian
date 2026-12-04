@@ -11,7 +11,7 @@
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { hasPhraseBackup } from '../phraseBackup';
+import { hasPhraseBackup, markPhraseBackupConfirmed } from '../phraseBackup';
 
 export const BACKUP_REQUIRED_KEY = '@provian_cloud_backup_required_v1';
 
@@ -70,4 +70,17 @@ export async function resolveBackupGate(
     const decision = decideBackupGate({ pendingAddress, currentAddress, hasBackup: backedUp });
     if (decision.clearMark) await clearBackupRequired().catch(() => undefined);
     return decision.route;
+}
+
+/**
+ * Where a wallet just restored from its recovery phrase goes. The person typed every word of the
+ * phrase, which proves they hold it more fully than the three-word check does, so the phrase is
+ * this wallet's backup and the wallet opens; no second backup is asked for.
+ */
+export async function routeAfterPhraseRestore(
+    address: string,
+    hasBackup: (address: string) => Promise<boolean>,
+): Promise<'app' | 'backup'> {
+    await markPhraseBackupConfirmed(address);
+    return resolveBackupGate(address, hasBackup);
 }
