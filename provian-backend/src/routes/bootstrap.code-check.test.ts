@@ -577,7 +577,9 @@ async function runCheckInPwsh(pwsh: string, code: string, app: express.Express, 
     expect(full).toContain(check);
     return await onRealPort(app, async (origin) => {
       const script = path.join(dir, 'check.ps1');
-      fs.writeFileSync(script, `${full.slice(0, full.indexOf(check) + check.length)}\nSay '${PAST_THE_CHECK}'\nexit 0\n`
+      // Keep the served install block: a failed check returns from it without exiting the host.
+      // Only the test driver exits, translating the block's result into the process status.
+      fs.writeFileSync(script, `${full.slice(0, full.indexOf(check) + check.length)}\nSay '${PAST_THE_CHECK}'\n}\nexit $LASTEXITCODE\n`
         .replace(`$RelayUrl = '${SCRIPT_PARAMS.relayUrl}'`, `$RelayUrl = '${origin}'`));
       const run = await spawnCollect(pwsh, ['-NoProfile', '-NonInteractive', '-File', script], {
         PATH: process.env.PATH, HOME: dir, USERPROFILE: profile,

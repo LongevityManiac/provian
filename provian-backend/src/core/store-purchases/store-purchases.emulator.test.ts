@@ -118,18 +118,19 @@ suite('store purchases on the Firestore emulator', () => {
       contributor: payee, state: 'pending', claim_key: `${RUN}_kp`, unit: 'payout',
       record_points_atomic: '1000000000000000000', beneficiary_class: 'human', ready_at_ms: Date.now() - 1,
     });
-    const keys: string[] = [];
-    for (const n of [4, 5]) {
-      const tx = `${Date.now()}${n}`;
-      await redeemStorePurchase(deps(purchase(user, SETTLE, tx)), { userId: user, platform: 'app_store', productId: SETTLE, signedTransaction: 'x' });
-      keys.push(storeTransactionKey('app_store', tx));
+    const purchases = [4, 5].map((n) => purchase(user, SETTLE, `${Date.now()}${n}`));
+    for (const receipt of purchases) {
+      const held = await redeemStorePurchase(deps(receipt), { userId: user, platform: 'app_store', productId: SETTLE, signedTransaction: 'x' });
+      expect(held).toMatchObject({ kind: 'held', transaction: { held_reason: 'payout_not_configured' } });
     }
     const payout = (): PayoutDeps => ({
       db, chain: { gasPriceWei: async () => 0n, l1FeeUpperBoundWei: async () => 0n } as unknown as PayoutDeps['chain'],
       ethUsd: async () => 3000, payeeHold: async () => null, settle: async () => ({ kind: 'nothing', cycleId: null }), withGasKeyLease: async (fn) => fn(),
       now: () => Date.now(), sleep: async () => undefined, log: () => undefined,
     });
-    const results = await Promise.all(keys.map((k) => asProductionRetries(() => redeemHeldSettleNow(deps(purchase(user, SETTLE, 'unused'), payout), k))));
+    // Each store recheck answers for the purchase being redeemed, not a shared dummy receipt.
+    const results = await Promise.all(purchases.map((receipt) => asProductionRetries(() =>
+      redeemHeldSettleNow(deps(receipt, payout), storeTransactionKey(receipt.platform, receipt.transactionId)))));
     expect(results.map((r) => r.kind).sort()).toEqual(['credited', 'held']);
     expect((await db.collection(PAYOUT_REQUESTS_COLLECTION).where('payee', '==', payee).get()).size).toBe(1);
   });

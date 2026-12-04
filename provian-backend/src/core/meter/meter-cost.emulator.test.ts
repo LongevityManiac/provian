@@ -40,6 +40,7 @@ import { rawPrivateFirestore } from '../provenance/private-store';
  * `firestore.indexes.json` incl. fieldOverrides/exemptions).
  */
 import { describe, it, expect, jest, beforeAll, afterAll } from '@jest/globals';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, createHmac, generateKeyPairSync, randomBytes, scrypt } from 'crypto';
 import { readFileSync, writeFileSync } from 'fs';
 import { performance } from 'perf_hooks';
@@ -130,6 +131,33 @@ const zero = (): Counts => ({ reads: 0, missing: 0, writes: 0, deletes: 0 });
 const tallies = new Map<string, Map<string, Counts>>();
 let phase: string | null = null;
 let currentDay = -1;
+// A request can return before its background work finishes (for example the batch's
+// last_pe_at private-store update, which first reads the device). Keep those RPCs in
+// the originating phase even if the driver has already started the next request.
+const requestTally = new AsyncLocalStorage<{ at: string | null }>();
+function currentTally(): string | null {
+  return phase === null ? null : `${currentDay}|${phase}`;
+}
+function rpcTally(): string | null {
+  const request = requestTally.getStore();
+  return request === undefined ? currentTally() : request.at;
+}
+it('attributes a delayed request RPC to the phase and day in which the request began', async () => {
+  const before = { phase, day: currentDay };
+  try {
+    phase = 'ingest';
+    currentDay = 40;
+    const lateRpc = requestTally.run({ at: currentTally() }, () => Promise.resolve().then(rpcTally));
+    phase = 'daemon_hourly';
+    currentDay = 41;
+    expect(rpcTally()).toBe('41|daemon_hourly');
+    await expect(lateRpc).resolves.toBe('40|ingest');
+  } finally {
+    phase = before.phase;
+    currentDay = before.day;
+  }
+});
+
 const runtimeSamples = new Map<string, { seconds: number; invocations: number; cpu_seconds: number }>();
 let runtimeStarted = performance.now();
 let cpuStarted = process.cpuUsage();
@@ -242,14 +270,14 @@ function installCounter(db: FirebaseFirestore.Firestore): () => void {
   const origRequest = proto.request;
   const origStream = proto.requestStream;
   proto.request = function (this: unknown, method: string, request: unknown, ...rest: unknown[]): Promise<unknown> {
-    const at = phase === null ? null : `${currentDay}|${phase}`;
+    const at = rpcTally();
     return origRequest.call(this, method, request, ...rest).then((response) => {
       if (method === 'commit' || method === 'batchWrite') countWrites(at, request, response, method);
       return response;
     });
   };
   proto.requestStream = function (this: unknown, method: string, bidi: unknown, request: unknown, ...rest: unknown[]): Promise<StreamLike> {
-    const at = phase === null ? null : `${currentDay}|${phase}`;
+    const at = rpcTally();
     return origStream.call(this, method, bidi, request, ...rest).then((stream) => {
       instrumentStream(at, method, request, stream);
       return stream;
@@ -774,6 +802,7 @@ suite('PE meter — measured Firestore cost of an Atlas-sized agent (emulator)',
     const { createMeterRouter } = await import('../../routes/meter');
     const { cache } = await import('../../cache');
     app = express();
+    app.use((_req, _res, next) => requestTally.run({ at: currentTally() }, next));
     const capture = (req: import('http').IncomingMessage, _res: unknown, buf: Buffer): void => {
       (req as unknown as { rawBody?: string }).rawBody = buf.toString('utf8');
     };
@@ -783,7 +812,7 @@ suite('PE meter — measured Firestore cost of an Atlas-sized agent (emulator)',
 
     uninstall = installCounter(db);
     const tracePhase = process.env.METER_COST_TRACE;
-    if (tracePhase) await installTracer(() => phase === tracePhase && currentDay === DAYS - 1);
+    if (tracePhase) await installTracer(() => rpcTally() === `${DAYS - 1}|${tracePhase}`);
   });
 
   afterAll(() => {
