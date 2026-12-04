@@ -354,15 +354,15 @@ const ImportRecoveryPhraseScreen = ({ navigation, route }: Props) => {
     // way a typed phrase is restored.
     const restoredOnce = useRef(false);
     const restoredMnemonic = route?.params?.restoredMnemonic;
+    const handedIn = typeof restoredMnemonic === 'string' && restoredMnemonic.length > 0;
+    // Set once a handed-in restore attempt ends without leaving this screen (it failed): then, and
+    // only then, the person is offered Try again.
+    const [handedInSettled, setHandedInSettled] = useState(false);
     useEffect(() => {
         if (!restoredMnemonic || restoredOnce.current) return;
         restoredOnce.current = true;
-        const list = restoredMnemonic.trim().split(/\s+/);
-        if (list.length === 12 || list.length === 24) {
-            setWordCount(list.length as WordCount);
-            setWords(list);
-        }
-        void handleRestore(restoredMnemonic);
+        // The words are never drawn: the screen shows that the wallet is restoring instead.
+        void handleRestore(restoredMnemonic).finally(() => setHandedInSettled(true));
     }, [restoredMnemonic, handleRestore]);
 
     /**
@@ -503,6 +503,31 @@ const ImportRecoveryPhraseScreen = ({ navigation, route }: Props) => {
                         >
                             <Text style={styles.overwriteCancelButtonText}>{t('recovery.historyRestoreSkip')}</Text>
                         </ActionTouchable>
+                    </View>
+                ) : overwriteState.kind === 'idle' && handedIn ? (
+                    // A phrase handed in (a passkey backup this browser opened, or the phone's
+                    // QR copy) restores on its own; its words are never shown.
+                    <View style={styles.restoreRetryContainer} testID="import-handed-in">
+                        <View style={styles.iconContainer}>
+                            <Ionicons name="wallet-outline" size={40} color={COLORS.primary} />
+                        </View>
+                        <Text style={styles.restoreRetryTitle}>{t('importRecovery.restoringTitle')}</Text>
+                        <Text style={styles.subtitle}>{t('importRecovery.restoringBody')}</Text>
+                        {loading || !handedInSettled ? (
+                            <ActivityIndicator color={COLORS.primary} size="large" />
+                        ) : (
+                            <ActionTouchable
+                                style={styles.restoreButton}
+                                onPress={() => {
+                                    if (!restoredMnemonic) return;
+                                    setHandedInSettled(false);
+                                    void handleRestore(restoredMnemonic).finally(() => setHandedInSettled(true));
+                                }}
+                                activeOpacity={0.8}
+                            >
+                                <Text style={styles.restoreButtonText}>{t('common.tryAgain')}</Text>
+                            </ActionTouchable>
+                        )}
                     </View>
                 ) : overwriteState.kind === 'idle' ? (
                     <>

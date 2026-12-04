@@ -100,6 +100,16 @@ describe('the onboarding paths are wired to the gate', () => {
         expect(s).toMatch(/name: 'CloudBackupConfirm', params: \{ requiredBeforeApp: true \}/);
     });
 
+    it('a phrase handed in (passkey backup, phone QR) restores without ever drawing its words', () => {
+        const s = src('screens/Recovery/ImportRecoveryPhraseScreen.tsx');
+        const effect = s.slice(s.indexOf('const restoredOnce'), s.indexOf('void handleRestore(restoredMnemonic)'));
+        expect(effect.length).toBeGreaterThan(0);
+        // RED against the earlier screen, which filled the word boxes with the handed-in phrase.
+        expect(effect).not.toMatch(/setWords\(/);
+        expect(s).toMatch(/overwriteState\.kind === 'idle' && handedIn \?/);
+        expect(s).toMatch(/testID="import-handed-in"/);
+    });
+
     it('unlock routes a wallet that still owes its backup to the backup screen', () => {
         const s = src('screens/Security/WalletLockScreen.tsx');
         expect(s).toMatch(/resolveBackupGate\(/);
