@@ -7,15 +7,19 @@ import { useTranslation } from 'react-i18next';
 import { BORDER_RADIUS, COLORS, SPACING } from '../constants/theme';
 import type { AppParamList } from '../navigation/types';
 import { ActionPressable, DestinationRow } from './ScreenActions';
+import { useIsDesktop } from '../platform/desktopLayout';
 
 export function AppMenu() {
     const { t } = useTranslation();
     const navigation = useNavigation<NativeStackNavigationProp<AppParamList>>();
     const [open, setOpen] = useState(false);
+    // A wide browser window shows these destinations in the sidebar.
+    const desktop = useIsDesktop();
     const select = (screen: 'Vision' | 'BuildWithProvian' | 'Settings') => {
         setOpen(false);
         navigation.navigate(screen);
     };
+    if (desktop) return null;
     return (
         <>
             <ActionPressable accessibilityRole="button" accessibilityLabel={t('overhaul.menu')}

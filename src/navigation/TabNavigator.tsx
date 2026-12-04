@@ -16,6 +16,7 @@ import type { TabParamList } from './types';
 import { useAttentionCount } from '../core/attention/useAttentionCount';
 import { usePendingThreadDraftFlush } from '../core/commons/usePendingThreadDraftFlush';
 import useCommonsStore from '../store/commonsStore';
+import { publishNavBadges, useIsDesktop } from '../platform/desktopLayout';
 
 /** the Commons Inbox count (messages, replies to you, publish requests) for the Commons-tab
  * badge. Refreshes on mount + every 60s; each source degrades on its own. */
@@ -216,11 +217,14 @@ const TabNavigator = () => {
     const commonsInboxCount = useCommonsInboxCount();
     // Kept Commons drafts send themselves once the recipient's message key appears.
     usePendingThreadDraftFlush();
+    // A wide browser window navigates with the sidebar (DesktopShell): no floating phone bar there.
+    const desktop = useIsDesktop();
+    React.useEffect(() => { publishNavBadges({ home: attentionCount, commons: commonsInboxCount }); }, [attentionCount, commonsInboxCount]);
     return (
         <Tab.Navigator
             initialRouteName="WalletTab"
             backBehavior="initialRoute"
-            tabBar={(props) => <FloatingTabBar {...props} />}
+            tabBar={(props) => (desktop ? null : <FloatingTabBar {...props} />)}
             screenOptions={{
                 headerShown: false,
                 tabBarStyle: { position: 'absolute' },

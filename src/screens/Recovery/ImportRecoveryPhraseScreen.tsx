@@ -13,8 +13,8 @@ import {
     ActivityIndicator,
     StyleSheet,
     Platform,
-    useWindowDimensions,
 } from 'react-native';
+import { useContentWidth } from '../../platform/desktopLayout';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CommonActions } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
@@ -68,7 +68,8 @@ type OverwriteState =
 
 const ImportRecoveryPhraseScreen = ({ navigation, route }: Props) => {
     const { t } = useTranslation();
-    const { width: windowWidth } = useWindowDimensions();
+    // The column the screen sits in (a wide browser window centers the app in a column).
+    const windowWidth = useContentWidth();
     const { setAddress, completeOnboarding } = useWalletStore();
     const [wordCount, setWordCount] = useState<WordCount>(12);
     const [words, setWords] = useState<string[]>(Array(12).fill(''));

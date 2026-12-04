@@ -5,6 +5,8 @@ import CommonsHowItWorksScreen from '../screens/Commons/CommonsHowItWorksScreen'
 import React, { useEffect } from 'react';
 import { View, ActivityIndicator, StyleSheet, Linking, Platform } from 'react-native';
 import { NavigationContainer, NavigationContainerRef } from '@react-navigation/native';
+import DesktopShell from '../platform/DesktopShell';
+import { shellRouteOf, type ShellRoute } from '../platform/desktopLayout';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useWalletStore, useHasHydrated, useSessionTimeoutWatcher, useBackgroundLock, useNetworkMonitor } from '../store/walletStore';
 import type { AppParamList } from './types';
@@ -176,6 +178,8 @@ interface AppNavigatorProps {
 const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
     const hasHydrated = useHasHydrated();
     const { onboardingComplete } = useWalletStore();
+    // The route showing now, for the web app's desktop sidebar (DesktopShell).
+    const [shellRoute, setShellRoute] = React.useState<ShellRoute>({ root: null, tab: null });
 
     // SECURITY FIX: Detect session timeout while app is in foreground and lock
     // the screen (navigate to WalletLock), not just deauthenticate (review #8).
@@ -425,14 +429,21 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
 
     return (
         <ErrorBoundary>
+            <DesktopShell rootRoute={shellRoute.root} activeTab={shellRoute.tab}
+                openTab={(tab) => navigationRef?.current?.navigate('MainTabs', { screen: tab })}
+                openPage={(page) => navigationRef?.current?.navigate(page)}>
             <NavigationContainer
                 ref={navigationRef}
-                onReady={onReady}
-                onStateChange={() => {
+                onReady={() => {
+                    setShellRoute(shellRouteOf(navigationRef?.current?.getRootState()));
+                    onReady?.();
+                }}
+                onStateChange={(state) => {
                     // N-5: Update activity timestamp on every navigation event so the
                     // 15-minute session timeout doesn't fire while the user is actively
                     // navigating between screens.
                     useWalletStore.getState().updateActivity();
+                    setShellRoute(shellRouteOf(state));
                 }}
             >
                 <Stack.Navigator
@@ -580,6 +591,7 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
                 <TalkingPassHost />
                 <CommonsWriteHost />
             </NavigationContainer>
+            </DesktopShell>
         </ErrorBoundary>
     );
 };
