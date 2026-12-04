@@ -5403,7 +5403,7 @@
       "passkeyCancelled": "未创建通行密钥。请重试。",
       "noPasskeys": "此浏览器无法使用通行密钥。请在最新版本的 Safari、Chrome、Edge 或 Firefox 中打开 Provian。",
       "failed": "无法设置通行密钥：{{message}}",
-      "noPrf": "此通行密钥无法在此浏览器中保护钱包。请在最新版 Chrome、Safari 或 Edge 中，将通行密钥保存到 iCloud 钥匙串、Google 密码管理器或支持通行密钥加密的密码管理器，然后重试。",
+      "noPrf": "这个通行密钥无法在此浏览器中保护钱包。如果它是由 1Password 等密码应用保存的，请重试，并改为保存到 Apple 密码（iCloud 钥匙串）或 Google 密码管理工具：在 1Password 中，点击其窗口里的钥匙图标。",
       "prfUnsupported": "这个浏览器不支持通行密钥加密，因此无法用通行密钥保护钱包。请在最新版的 Safari、Chrome 或 Edge 中打开 Provian。",
       "useCreatedPasskey": "继续使用你创建的通行密钥",
       "noPlatform": "此浏览器未检测到这台设备上已设置的触控 ID、面容 ID 或 Windows Hello。在 Mac 上，前往“系统设置”→“触控 ID 与密码”添加指纹；在 Windows 上，设置 Windows Hello。手机或能保存通行密钥的密码应用也可以。"
@@ -5491,7 +5491,7 @@
     },
     "passkeyWait": {
       "title": "正在等待你的通行密钥",
-      "body": "浏览器还没有显示通行密钥窗口。如果窗口已打开，请在那里完成。如果什么都没出现，说明这台设备目前无法创建或使用通行密钥。",
+      "body": "浏览器或密码应用还没有显示通行密钥窗口。如果窗口已打开，请在那里完成。如果什么都没出现，说明这台设备目前无法创建或使用通行密钥。",
       "fix": "在 Mac 上，前往“系统设置”→“触控 ID 与密码”添加指纹。在 Windows 上，设置 Windows Hello。也可以使用手机或能保存通行密钥的密码应用。然后取消并重试。",
       "cancel": "取消"
     }
@@ -5631,5 +5631,8 @@
     "openedBody": "接下来 7 天，你可以在 Commons 发帖、回复、投票和发消息。每项各赚取一次。",
     "openedBodyWith": "接下来 7 天，你可以给 {{name}} 发消息。",
     "biometric": "批准 {{fee}} PVT"
+  },
+  "slowStep": {
+    "ownership_on_chain": "正在把你的钱包记录到 Base 网络上，最多可能需要一分钟。"
   }
 }

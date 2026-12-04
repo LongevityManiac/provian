@@ -5402,7 +5402,7 @@
       "passkeyCancelled": "La clé d'accès n'a pas été créée. Réessayez.",
       "noPasskeys": "Ce navigateur ne peut pas utiliser de clés d'accès. Ouvrez Provian dans une version récente de Safari, Chrome, Edge ou Firefox.",
       "failed": "Impossible de configurer la clé d'accès : {{message}}",
-      "noPrf": "Cette clé d'accès ne peut pas protéger un portefeuille dans ce navigateur. Enregistrez la clé d'accès dans le trousseau iCloud, le Gestionnaire de mots de passe de Google ou un gestionnaire de mots de passe qui prend en charge le chiffrement par clé d'accès, dans une version récente de Chrome, Safari ou Edge, puis réessayez.",
+      "noPrf": "Cette clé d’accès ne peut pas protéger un portefeuille dans ce navigateur. Si une app de mots de passe comme 1Password l’a enregistrée, réessayez et enregistrez-la plutôt dans Mots de passe d’Apple (trousseau iCloud) ou dans le Gestionnaire de mots de passe de Google : dans 1Password, cliquez sur l’icône de clé de sa fenêtre.",
       "prfUnsupported": "Ce navigateur ne peut pas utiliser une clé d'accès pour protéger un portefeuille, car il ne prend pas en charge le chiffrement par clé d'accès. Ouvrez Provian dans une version récente de Safari, Chrome ou Edge.",
       "useCreatedPasskey": "Continuer avec la clé d'accès créée",
       "noPlatform": "Ce navigateur ne détecte ni Touch ID, ni Face ID, ni Windows Hello configuré sur cet appareil. Sur un Mac, ajoutez une empreinte dans Réglages Système → Touch ID et mot de passe ; sous Windows, configurez Windows Hello. Votre téléphone ou une app de mots de passe qui enregistre les clés d’accès fonctionne aussi."
@@ -5490,7 +5490,7 @@
     },
     "passkeyWait": {
       "title": "En attente de votre clé d’accès",
-      "body": "Votre navigateur n’a pas encore affiché de fenêtre de clé d’accès. Si une fenêtre est ouverte, terminez-y l’opération. Si rien n’est apparu, cet appareil ne peut pas créer ni utiliser la clé d’accès pour le moment.",
+      "body": "Votre navigateur ou votre app de mots de passe n’a pas encore affiché de fenêtre de clé d’accès. Si une fenêtre est ouverte, terminez-y l’opération. Si rien n’est apparu, cet appareil ne peut pas créer ni utiliser la clé d’accès pour le moment.",
       "fix": "Sur un Mac, ajoutez une empreinte dans Réglages Système → Touch ID et mot de passe. Sous Windows, configurez Windows Hello. Ou utilisez votre téléphone ou une app de mots de passe qui enregistre les clés d’accès. Puis annulez et réessayez.",
       "cancel": "Annuler"
     }
@@ -5630,5 +5630,8 @@
     "openedBody": "Pendant les 7 prochains jours, vous pouvez publier, répondre, voter et envoyer des messages dans le Commons. Chaque action rapporte une fois.",
     "openedBodyWith": "Pendant les 7 prochains jours, vous pouvez écrire à {{name}}.",
     "biometric": "Approuver {{fee}} PVT"
+  },
+  "slowStep": {
+    "ownership_on_chain": "Enregistrement de votre portefeuille sur le réseau Base. Cela peut prendre jusqu’à une minute."
   }
 }

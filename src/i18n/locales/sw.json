@@ -5402,7 +5402,7 @@
       "passkeyCancelled": "Passkey haikuundwa. Jaribu tena.",
       "noPasskeys": "Kivinjari hiki hakiwezi kutumia passkey. Fungua Provian kwenye toleo la sasa la Safari, Chrome, Edge au Firefox.",
       "failed": "Passkey haikuweza kuwekwa: {{message}}",
-      "noPrf": "Passkey hii haiwezi kulinda pochi kwenye kivinjari hiki. Hifadhi passkey kwenye iCloud Keychain, Google Password Manager au kidhibiti cha manenosiri kinachoauni usimbaji fiche wa passkey, katika toleo la sasa la Chrome, Safari au Edge, kisha ujaribu tena.",
+      "noPrf": "Passkey hii haiwezi kulinda pochi kwenye kivinjari hiki. Kama programu ya nywila kama 1Password ndiyo iliyoihifadhi, jaribu tena na uihifadhi kwenye Apple Passwords (iCloud Keychain) au Google Password Manager: kwenye 1Password, bofya ikoni ya ufunguo kwenye dirisha lake.",
       "prfUnsupported": "Kivinjari hiki hakiwezi kutumia passkey kulinda pochi, kwa sababu hakiauni usimbaji wa passkey. Fungua Provian kwenye toleo la sasa la Safari, Chrome au Edge.",
       "useCreatedPasskey": "Endelea na passkey uliyounda",
       "noPlatform": "Kivinjari hiki hakioni Touch ID, Face ID au Windows Hello iliyowekwa kwenye kifaa hiki. Kwenye Mac, ongeza alama ya kidole katika System Settings → Touch ID & Password; kwenye Windows, weka Windows Hello. Simu yako au programu ya nywila inayohifadhi passkey pia inafanya kazi."
@@ -5490,7 +5490,7 @@
     },
     "passkeyWait": {
       "title": "Inasubiri passkey yako",
-      "body": "Kivinjari chako bado hakijaonyesha dirisha la passkey. Kama dirisha limefunguka, malizia hapo. Kama hakuna kilichotokea, kifaa hiki hakina njia ya kutengeneza au kutumia passkey kwa sasa.",
+      "body": "Kivinjari au programu yako ya nywila bado haijaonyesha dirisha la passkey. Kama dirisha limefunguka, malizia hapo. Kama hakuna kilichotokea, kifaa hiki hakina njia ya kutengeneza au kutumia passkey kwa sasa.",
       "fix": "Kwenye Mac, ongeza alama ya kidole katika System Settings → Touch ID & Password. Kwenye Windows, weka Windows Hello. Au tumia simu yako au programu ya nywila inayohifadhi passkey. Kisha ghairi na ujaribu tena.",
       "cancel": "Ghairi"
     }
@@ -5630,5 +5630,8 @@
     "openedBody": "Kwa siku 7 zijazo unaweza kuchapisha, kujibu, kupiga kura na kutuma ujumbe kwenye Commons. Kila kimoja hupata PVT mara moja.",
     "openedBodyWith": "Kwa siku 7 zijazo unaweza kutuma ujumbe kwa {{name}}.",
     "biometric": "Idhinisha PVT {{fee}}"
+  },
+  "slowStep": {
+    "ownership_on_chain": "Tunarekodi pochi yako kwenye mtandao wa Base. Hii inaweza kuchukua hadi dakika moja."
   }
 }

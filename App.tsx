@@ -22,6 +22,7 @@ import { resumeStorePurchases } from './src/core/store/storeRuntime';
 import InAppNotificationBanner from './src/components/InAppNotificationBanner';
 import WebOverlays from './src/platform/WebOverlays';
 import WebHomeScreenHint from './src/platform/WebHomeScreenHint';
+import SlowStepNotice from './src/components/SlowStepNotice';
 import {
   initializeServices,
   shutdownServices,
@@ -368,6 +369,7 @@ export default function App() {
           onDismiss={handleNotificationDismiss}
           autoDismissMs={10000}
         />
+        <SlowStepNotice />
         <WebOverlays />
       </ThemeProvider>
     </SafeAreaProvider>

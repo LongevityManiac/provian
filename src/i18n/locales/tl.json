@@ -5402,7 +5402,7 @@
       "passkeyCancelled": "Hindi nagawa ang passkey. Subukan muli.",
       "noPasskeys": "Hindi makagamit ng passkey ang browser na ito. Buksan ang Provian sa kasalukuyang bersyon ng Safari, Chrome, Edge o Firefox.",
       "failed": "Hindi ma-set up ang passkey: {{message}}",
-      "noPrf": "Hindi kayang protektahan ng passkey na ito ang isang wallet sa browser na ito. I-save ang passkey sa iCloud Keychain, Google Password Manager o isang password manager na sumusuporta sa passkey encryption, sa kasalukuyang bersyon ng Chrome, Safari o Edge, at subukang muli.",
+      "noPrf": "Hindi kayang protektahan ng passkey na ito ang wallet sa browser na ito. Kung isang password app tulad ng 1Password ang nag-save nito, subukan ulit at i-save ang passkey sa Apple Passwords (iCloud Keychain) o Google Password Manager: sa 1Password, i-click ang icon ng susi sa window nito.",
       "prfUnsupported": "Hindi magagamit ng browser na ito ang passkey para protektahan ang wallet, dahil hindi nito sinusuportahan ang passkey encryption. Buksan ang Provian sa kasalukuyang bersyon ng Safari, Chrome o Edge.",
       "useCreatedPasskey": "Magpatuloy gamit ang passkey na ginawa mo",
       "noPlatform": "Walang nakikitang naka-set up na Touch ID, Face ID o Windows Hello ang browser na ito sa device na ito. Sa Mac, magdagdag ng fingerprint sa System Settings → Touch ID & Password; sa Windows, i-set up ang Windows Hello. Gumagana rin ang iyong phone o isang password app na nagse-save ng passkey."
@@ -5490,7 +5490,7 @@
     },
     "passkeyWait": {
       "title": "Hinihintay ang iyong passkey",
-      "body": "Hindi pa nagpapakita ang browser mo ng window para sa passkey. Kung may bukas, tapusin mo roon. Kung walang lumabas, wala pang paraan ang device na ito para gumawa o gumamit ng passkey ngayon.",
+      "body": "Hindi pa nagpapakita ang browser o password app mo ng window para sa passkey. Kung may bukas, tapusin mo roon. Kung walang lumabas, wala pang paraan ang device na ito para gumawa o gumamit ng passkey ngayon.",
       "fix": "Sa Mac, magdagdag ng fingerprint sa System Settings → Touch ID & Password. Sa Windows, i-set up ang Windows Hello. O gamitin ang iyong phone o isang password app na nagse-save ng passkey. Pagkatapos ay i-cancel at subukan ulit.",
       "cancel": "I-cancel"
     }
@@ -5630,5 +5630,8 @@
     "openedBody": "Sa susunod na 7 araw, puwede kang mag-post, mag-reply, bumoto, at magmensahe sa Commons. Bawat isa ay kumikita nang isang beses.",
     "openedBodyWith": "Sa susunod na 7 araw, puwede mong i-message si {{name}}.",
     "biometric": "Aprubahan ang {{fee}} PVT"
+  },
+  "slowStep": {
+    "ownership_on_chain": "Itinatala ang iyong wallet sa Base network. Maaaring umabot ito nang hanggang isang minuto."
   }
 }

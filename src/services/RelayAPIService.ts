@@ -1,4 +1,5 @@
 import type { MarkerHealthBody } from '../core/capture/markerHealth';
+import { asSlowStep } from '../core/ui/slowStep';
 import type { HomeBalanceVerification } from '../core/protocol/homeBalanceVerification';
 import { parsePresentationFloor, type PresentationFloor } from '../core/presentation/presentationFloor';
 import { currentProtocolDeployment, protocolDeploymentCandidate } from '../core/protocol/runtime';
@@ -2343,7 +2344,7 @@ class RelayAPIService {
                     // Non-fatal: registration succeeded; the id can be resolved later.
                 }
                 if (biometricAction && isBiometricActionValid(biometricAction)) {
-                    try { await this.bindRecourseOwnership(address, biometricAction); }
+                    try { await asSlowStep('ownership_on_chain', () => this.bindRecourseOwnership(address, biometricAction)); }
                     catch { console.warn('[RelayAPI] Ownership binding remains pending for the next wallet action'); }
                 }
                 return true;

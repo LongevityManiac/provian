@@ -5402,7 +5402,7 @@
       "passkeyCancelled": "No se creó la llave de acceso. Inténtalo de nuevo.",
       "noPasskeys": "Este navegador no puede usar llaves de acceso. Abre Provian en una versión actual de Safari, Chrome, Edge o Firefox.",
       "failed": "No se pudo configurar la llave de acceso: {{message}}",
-      "noPrf": "Esta llave de acceso no puede proteger una billetera en este navegador. Guarda la llave de acceso en el Llavero de iCloud, el Gestor de contraseñas de Google o un gestor de contraseñas que admita el cifrado con llaves de acceso, en una versión actual de Chrome, Safari o Edge, e inténtalo de nuevo.",
+      "noPrf": "Esta llave de acceso no puede proteger una billetera en este navegador. Si la guardó una app de contraseñas como 1Password, inténtalo de nuevo y guárdala en Contraseñas de Apple (Llavero de iCloud) o en el Gestor de contraseñas de Google: en 1Password, haz clic en el icono de la llave de su ventana.",
       "prfUnsupported": "Este navegador no puede usar una llave de acceso para proteger una billetera, porque no admite el cifrado con llaves de acceso. Abre Provian en una versión actual de Safari, Chrome o Edge.",
       "useCreatedPasskey": "Continuar con la llave de acceso que creaste",
       "noPlatform": "Este navegador no detecta Touch ID, Face ID ni Windows Hello configurados en este dispositivo. En un Mac, añade una huella en Ajustes del Sistema → Touch ID y contraseña; en Windows, configura Windows Hello. También sirven tu teléfono o una app de contraseñas que guarde llaves de acceso."
@@ -5490,7 +5490,7 @@
     },
     "passkeyWait": {
       "title": "Esperando tu llave de acceso",
-      "body": "Tu navegador aún no ha mostrado una ventana de llave de acceso. Si hay una abierta, termina ahí. Si no apareció nada, este dispositivo no tiene ahora forma de crear o usar la llave de acceso.",
+      "body": "Tu navegador o tu app de contraseñas aún no ha mostrado una ventana de llave de acceso. Si hay una abierta, termina ahí. Si no apareció nada, este dispositivo no tiene ahora forma de crear o usar la llave de acceso.",
       "fix": "En un Mac, añade una huella en Ajustes del Sistema → Touch ID y contraseña. En Windows, configura Windows Hello. O usa tu teléfono o una app de contraseñas que guarde llaves de acceso. Después cancela e inténtalo de nuevo.",
       "cancel": "Cancelar"
     }
@@ -5630,5 +5630,8 @@
     "openedBody": "Durante los próximos 7 días puedes publicar, responder, votar y enviar mensajes en el Commons. Cada acción gana una vez.",
     "openedBodyWith": "Durante los próximos 7 días puedes enviar mensajes a {{name}}.",
     "biometric": "Aprobar {{fee}} PVT"
+  },
+  "slowStep": {
+    "ownership_on_chain": "Registrando tu billetera en la red Base. Puede tardar hasta un minuto."
   }
 }

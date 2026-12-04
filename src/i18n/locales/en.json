@@ -5402,7 +5402,7 @@
       "passkeyCancelled": "The passkey was not created. Try again.",
       "noPasskeys": "This browser cannot use passkeys. Open Provian in a current version of Safari, Chrome, Edge or Firefox.",
       "failed": "The passkey could not be set up: {{message}}",
-      "noPrf": "This passkey cannot protect a wallet in this browser. Save the passkey in iCloud Keychain, Google Password Manager or a password manager that supports passkey encryption, in a current Chrome, Safari or Edge, and try again.",
+      "noPrf": "This passkey can't protect a wallet in this browser. If a password app such as 1Password saved it, try again and save the passkey with Apple Passwords (iCloud Keychain) or Google Password Manager instead: in 1Password, click the key icon in its window.",
       "prfUnsupported": "This browser can't use a passkey to protect a wallet, because it doesn't support passkey encryption. Open Provian in a current version of Safari, Chrome or Edge.",
       "useCreatedPasskey": "Continue with the passkey you made",
       "noPlatform": "This browser doesn't see Touch ID, Face ID or Windows Hello set up on this device. On a Mac, add a fingerprint in System Settings → Touch ID & Password; on Windows, set up Windows Hello. Your phone or a password app that saves passkeys also works."
@@ -5490,7 +5490,7 @@
     },
     "passkeyWait": {
       "title": "Waiting for your passkey",
-      "body": "Your browser hasn't shown a passkey window yet. If one is open, finish it there. If nothing appeared, this device has no way to make or use the passkey right now.",
+      "body": "Your browser or password app hasn't shown a passkey window yet. If one is open, finish it there. If nothing appeared, this device has no way to make or use the passkey right now.",
       "fix": "On a Mac, add a fingerprint in System Settings → Touch ID & Password. On Windows, set up Windows Hello. Or use your phone or a password app that saves passkeys. Then cancel and try again.",
       "cancel": "Cancel"
     }
@@ -5630,5 +5630,8 @@
     "openedBody": "For the next 7 days you can post, reply, vote and message in the Commons. Each earns once.",
     "openedBodyWith": "For the next 7 days you can message {{name}}.",
     "biometric": "Approve {{fee}} PVT"
+  },
+  "slowStep": {
+    "ownership_on_chain": "Recording your wallet on the Base network. This can take up to a minute."
   }
 }

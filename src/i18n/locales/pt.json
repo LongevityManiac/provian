@@ -5402,7 +5402,7 @@
       "passkeyCancelled": "A chave de acesso não foi criada. Tente novamente.",
       "noPasskeys": "Este navegador não pode usar chaves de acesso. Abra a Provian em uma versão atual do Safari, Chrome, Edge ou Firefox.",
       "failed": "Não foi possível configurar a chave de acesso: {{message}}",
-      "noPrf": "Esta chave de acesso não pode proteger uma carteira neste navegador. Salve a chave de acesso nas Chaves do iCloud, no Gerenciador de senhas do Google ou em um gerenciador de senhas compatível com criptografia por chave de acesso, em uma versão atual do Chrome, Safari ou Edge, e tente de novo.",
+      "noPrf": "Esta chave de acesso não pode proteger uma carteira neste navegador. Se um app de senhas como o 1Password a salvou, tente de novo e salve a chave nas Senhas da Apple (Chaves do iCloud) ou no Gerenciador de Senhas do Google: no 1Password, clique no ícone de chave da janela dele.",
       "prfUnsupported": "Este navegador não pode usar uma chave de acesso para proteger uma carteira, porque não oferece criptografia por chave de acesso. Abra o Provian em uma versão atual do Safari, Chrome ou Edge.",
       "useCreatedPasskey": "Continuar com a chave de acesso criada",
       "noPlatform": "Este navegador não encontra Touch ID, Face ID ou Windows Hello configurado neste dispositivo. No Mac, adicione uma digital em Ajustes do Sistema → Touch ID e Senha; no Windows, configure o Windows Hello. Seu celular ou um app de senhas que salve chaves de acesso também funciona."
@@ -5490,7 +5490,7 @@
     },
     "passkeyWait": {
       "title": "Aguardando sua chave de acesso",
-      "body": "Seu navegador ainda não mostrou uma janela de chave de acesso. Se houver uma aberta, conclua por lá. Se nada apareceu, este dispositivo não tem agora como criar ou usar a chave de acesso.",
+      "body": "Seu navegador ou app de senhas ainda não mostrou uma janela de chave de acesso. Se houver uma aberta, conclua por lá. Se nada apareceu, este dispositivo não tem agora como criar ou usar a chave de acesso.",
       "fix": "No Mac, adicione uma digital em Ajustes do Sistema → Touch ID e Senha. No Windows, configure o Windows Hello. Ou use seu celular ou um app de senhas que salve chaves de acesso. Depois cancele e tente de novo.",
       "cancel": "Cancelar"
     }
@@ -5630,5 +5630,8 @@
     "openedBody": "Nos próximos 7 dias, você pode postar, responder, votar e enviar mensagens no Commons. Cada ação rende uma vez.",
     "openedBodyWith": "Nos próximos 7 dias, você pode enviar mensagens para {{name}}.",
     "biometric": "Aprovar {{fee}} PVT"
+  },
+  "slowStep": {
+    "ownership_on_chain": "Registrando sua carteira na rede Base. Isso pode levar até um minuto."
   }
 }

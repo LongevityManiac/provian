@@ -5402,7 +5402,7 @@
       "passkeyCancelled": "Khóa truy cập chưa được tạo. Hãy thử lại.",
       "noPasskeys": "Trình duyệt này không dùng được khóa truy cập. Hãy mở Provian trong phiên bản mới của Safari, Chrome, Edge hoặc Firefox.",
       "failed": "Không thể thiết lập khóa truy cập: {{message}}",
-      "noPrf": "Khóa truy cập này không thể bảo vệ ví trên trình duyệt này. Hãy lưu khóa truy cập vào iCloud Keychain, Google Password Manager hoặc một trình quản lý mật khẩu hỗ trợ mã hóa bằng khóa truy cập, trên phiên bản Chrome, Safari hoặc Edge hiện tại, rồi thử lại.",
+      "noPrf": "Khóa truy cập này không thể bảo vệ ví trong trình duyệt này. Nếu một ứng dụng mật khẩu như 1Password đã lưu nó, hãy thử lại và lưu khóa truy cập vào Mật khẩu của Apple (Chuỗi khóa iCloud) hoặc Trình quản lý mật khẩu của Google: trong 1Password, nhấp vào biểu tượng chìa khóa trong cửa sổ của nó.",
       "prfUnsupported": "Trình duyệt này không thể dùng khóa truy cập để bảo vệ ví vì không hỗ trợ mã hóa bằng khóa truy cập. Hãy mở Provian trong phiên bản hiện tại của Safari, Chrome hoặc Edge.",
       "useCreatedPasskey": "Tiếp tục với khóa truy cập bạn đã tạo",
       "noPlatform": "Trình duyệt này không thấy Touch ID, Face ID hay Windows Hello được thiết lập trên thiết bị này. Trên Mac, thêm vân tay trong Cài đặt hệ thống → Touch ID & Mật khẩu; trên Windows, thiết lập Windows Hello. Điện thoại của bạn hoặc một ứng dụng mật khẩu có lưu khóa truy cập cũng dùng được."
@@ -5490,7 +5490,7 @@
     },
     "passkeyWait": {
       "title": "Đang chờ khóa truy cập của bạn",
-      "body": "Trình duyệt chưa hiện cửa sổ khóa truy cập. Nếu có cửa sổ đang mở, hãy hoàn tất ở đó. Nếu không thấy gì, thiết bị này hiện chưa có cách để tạo hoặc dùng khóa truy cập.",
+      "body": "Trình duyệt hoặc ứng dụng mật khẩu của bạn chưa hiện cửa sổ khóa truy cập. Nếu có cửa sổ đang mở, hãy hoàn tất ở đó. Nếu không thấy gì, thiết bị này hiện chưa có cách để tạo hoặc dùng khóa truy cập.",
       "fix": "Trên Mac, thêm vân tay trong Cài đặt hệ thống → Touch ID & Mật khẩu. Trên Windows, thiết lập Windows Hello. Hoặc dùng điện thoại hay một ứng dụng mật khẩu có lưu khóa truy cập. Sau đó hủy và thử lại.",
       "cancel": "Hủy"
     }
@@ -5630,5 +5630,8 @@
     "openedBody": "Trong 7 ngày tới, bạn có thể đăng bài, trả lời, bình chọn và nhắn tin trong Commons. Mỗi việc kiếm được một lần.",
     "openedBodyWith": "Trong 7 ngày tới, bạn có thể nhắn tin với {{name}}.",
     "biometric": "Xác nhận {{fee}} PVT"
+  },
+  "slowStep": {
+    "ownership_on_chain": "Đang ghi nhận ví của bạn trên mạng Base. Việc này có thể mất tới một phút."
   }
 }
