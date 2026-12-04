@@ -5,7 +5,7 @@
  * that turned out unusable.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { authenticatorFlags, FORGET_PASSKEY_WAIT_MS, forgetUnusablePasskey, passkeyIsSynced, prfSupport } from '../passkey';
+import { authenticatorFlags, FORGET_PASSKEY_WAIT_MS, forgetUnusablePasskey, passkeyIsSynced, prfSecretBytes, prfSupport } from '../passkey';
 
 const withData = (flags: number): Uint8Array => { const d = new Uint8Array(37); d[32] = flags; return d; };
 
@@ -66,5 +66,32 @@ describe('an unusable passkey', () => {
         } finally {
             vi.useRealTimers();
         }
+    });
+});
+
+describe('the PRF secret, in the forms a passkey provider hands it back', () => {
+    const secret = Uint8Array.from({ length: 32 }, (_, i) => i + 1);
+    it('RED: an ArrayBuffer from another realm (a password-manager extension) is read, not taken as missing', async () => {
+        const vm = await import('node:vm');
+        const foreign = vm.runInNewContext('new Uint8Array(Array.from({ length: 32 }, (_, i) => i + 1)).buffer') as ArrayBuffer;
+        expect(foreign instanceof ArrayBuffer).toBe(false);
+        expect(prfSecretBytes(foreign)).toEqual(secret);
+        const foreignView = vm.runInNewContext('new Uint8Array(Array.from({ length: 32 }, (_, i) => i + 1))') as Uint8Array;
+        expect(prfSecretBytes(foreignView)).toEqual(secret);
+    });
+
+    it('reads the browser buffer, a typed array, a byte array and base64url text', () => {
+        expect(prfSecretBytes(secret.slice().buffer)).toEqual(secret);
+        expect(prfSecretBytes(new DataView(secret.slice().buffer))).toEqual(secret);
+        expect(prfSecretBytes(Array.from(secret))).toEqual(secret);
+        expect(prfSecretBytes(Buffer.from(secret).toString('base64url'))).toEqual(secret);
+    });
+
+    it('RED: too short, not bytes, or absent is no secret', () => {
+        expect(prfSecretBytes(new Uint8Array(16))).toBeNull();
+        expect(prfSecretBytes([1, 2, 300])).toBeNull();
+        expect(prfSecretBytes({ first: 1 })).toBeNull();
+        expect(prfSecretBytes(undefined)).toBeNull();
+        expect(prfSecretBytes(null)).toBeNull();
     });
 });

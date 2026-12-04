@@ -8,7 +8,7 @@
  * Every call asks for user verification, so each use is a fingerprint, face or device PIN.
  */
 import { sha256 } from '@noble/hashes/sha256';
-import { bufferOf, toB64Url, utf8 } from './webKv';
+import { bufferOf, fromB64Url, toB64Url, utf8 } from './webKv';
 
 /** The PRF input. Constant, so a synced passkey yields the same secret on any computer. */
 export const PRF_SALT: Uint8Array = sha256(utf8('provian-passkey-prf-v1'));
@@ -168,14 +168,34 @@ export function rpId(): string {
     return window.location.hostname;
 }
 
-interface PrfOutputs { enabled?: boolean; results?: { first?: ArrayBuffer | ArrayBufferView } }
+
+/**
+ * The PRF secret's bytes, in whatever form the passkey provider handed them back. The browser gives an
+ * ArrayBuffer; a password-manager extension that answers in the page's place may give one made in its
+ * own realm (so `instanceof ArrayBuffer` is false), a typed array, a plain array of bytes or base64url
+ * text. Anything else, or fewer than 32 bytes, is no secret.
+ */
+export function prfSecretBytes(first: unknown): Uint8Array | null {
+    let bytes: Uint8Array | null = null;
+    if (typeof first === 'string') {
+        try { bytes = fromB64Url(first); } catch { return null; }
+    } else if (Object.prototype.toString.call(first) === '[object ArrayBuffer]') {
+        bytes = new Uint8Array(first as ArrayBuffer);
+    } else if (ArrayBuffer.isView(first)) {
+        bytes = new Uint8Array(first.buffer, first.byteOffset, first.byteLength);
+    } else if (first !== null && typeof first === 'object' && Object.prototype.toString.call((first as { buffer?: unknown }).buffer) === '[object ArrayBuffer]'
+        && typeof (first as { byteLength?: unknown }).byteLength === 'number') {
+        const view = first as { buffer: ArrayBuffer; byteOffset?: number; byteLength: number };
+        bytes = new Uint8Array(view.buffer, view.byteOffset ?? 0, view.byteLength);
+    } else if (Array.isArray(first) && first.every(b => Number.isInteger(b) && b >= 0 && b <= 255)) {
+        bytes = Uint8Array.from(first as number[]);
+    }
+    return bytes && bytes.length >= 32 ? bytes.slice(0, 32) : null;
+}
 
 function prfBytes(credential: PublicKeyCredential): Uint8Array | null {
-    const ext = credential.getClientExtensionResults() as { prf?: PrfOutputs };
-    const first = ext.prf?.results?.first;
-    if (!first) return null;
-    const bytes = first instanceof ArrayBuffer ? new Uint8Array(first) : new Uint8Array(first.buffer, first.byteOffset, first.byteLength);
-    return bytes.length >= 32 ? bytes.slice(0, 32) : null;
+    const ext = credential.getClientExtensionResults() as { prf?: { results?: { first?: unknown } } };
+    return prfSecretBytes(ext.prf?.results?.first);
 }
 
 function mapError(err: unknown): never {
