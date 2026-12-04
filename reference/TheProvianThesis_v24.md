@@ -4,7 +4,7 @@
 
 AI will create enormous abundance. It will also make reality harder to verify. Provian is the proof layer for both.
 
-Its purpose is to make work the source of money.
+Its purpose is to deliver that abundance to everyone, by making work the source of money.
 
 A Living Document · December 2026 · Provian Technologies
 
@@ -14,7 +14,9 @@ A Living Document · December 2026 · Provian Technologies
 
 *Every phone is a compute center. Every person is a participant in the future. Pick it up.*
 
-For most of human history, wealth was what a person produced: the harvest brought in, the honey gathered, the goods made and traded. Money came later, as a way to count that output and carry it, and from the first royal mint to the modern central bank its creation has sat at the top, reaching the people who do the work last. Provian's purpose is to put the starting point back where the value has always come from. Work, witnessed wherever it happens, becomes the source of money.
+Abundance is the promise made for AI, and it is a credible one. What has gone unexplained is the passage to it. The economy in use today pays people through jobs and creates its money at the top, and an economy in which machines do most of the work has no settled way to do either. Provian's purpose is to close that gap, so that the abundance reaches everyone, and it does so by changing where money begins.
+
+For most of human history, wealth was what a person produced: the harvest brought in, the honey gathered, the goods made and traded. Money came later, as a way to count that output and carry it, and from the first royal mint to the modern central bank its creation has sat at the top, reaching the people who do the work last. Provian puts the starting point back where the value has always come from. Work, witnessed wherever it happens, becomes the source of money.
 
 That is a large claim, made on purpose. The way money is created and the way value is measured were built for an economy that grew slowly and ran on human hands, and they will not carry one that grows at the pace of compute. Nothing has to be torn down for this to happen. The dollar will be in use for a long time, the Provian wallet holds it, and the system described here runs beside it today. What changes is where new money begins.
 
@@ -352,7 +354,7 @@ Provian is what you point to when someone asks who gets paid for the compute tha
 
 And when someone asks how we keep all of this from going wrong, in a world where the most capable systems can produce a convincing anything faster than anyone can check it, the answer is the same architecture used the other way. Economic abundance and existential safety are not separate products. They are two uses of one architecture. You cannot fairly distribute AI value without attribution. You cannot safely delegate to agents without proof. You cannot govern autonomous systems, or verify a contested reality, without identity, evidence, and settlement. The envelope is the common primitive under all of it.
 
-Taken to its full size, the claim is that work becomes the source of money, as it was the source of wealth before money existed. That will not happen at once, and it does not require the end of anything in use today. But an economy whose output is about to multiply, much of it made by machines, will not go on creating money only at the top and counting value only where a platform chooses to meter it. Provian has built the first working version of the alternative and intends to carry it to all work, everywhere work is done.
+Taken to its full size, the claim is that work becomes the source of money, as it was the source of wealth before money existed. That will not happen at once, and it does not require the end of anything in use today. But an economy whose output is about to multiply, much of it made by machines, will not go on creating money only at the top and counting value only where a platform chooses to meter it. Provian has built the first working version of the alternative and intends to carry it to all work, everywhere work is done. That is the means. The end is an abundance with no one left outside it.
 
 So the thesis lands where it began. Useful work should be counted and witnessed contribution rewarded, every act once. Humans should remain participants, not bystanders, carried with the economy as the machines produce more. What a participant earns should be theirs to keep, through a stolen key or a broken cipher. A person with nothing but a phone and a kept word should be able to build a reputation that travels. Agents and devices should become accountable economic actors, not invisible infrastructure. Trust should cost the one who claims it, not the one who checks it. And consequential action should leave a private, signed receipt, so that responsibility can survive automation without the world becoming a surveillance state.
 

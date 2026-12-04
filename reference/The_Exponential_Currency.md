@@ -14,7 +14,7 @@ That is a category error. You cannot denominate exponential output in deflationa
 
 Parity minting is the alternative: supply that grows as fast as verified output grows, and no faster, with every new unit going to whoever did the work. It is not a tokenomics tweak. It is the monetary model best fitted to an economy whose output curve bends upward.
 
-At full scale this is a change in where money comes from. Wealth began as what people produced; money was a later invention for counting it, and its issuance has belonged to sovereigns and banks ever since. Parity minting moves the point of issue back to the output. Provian's purpose is to make work the source of money, and this paper is the monetary case for it.
+At full scale this is a change in where money comes from. Wealth began as what people produced; money was a later invention for counting it, and its issuance has belonged to sovereigns and banks ever since. Parity minting moves the point of issue back to the output. Provian's purpose is to bring the abundance of an exponential economy to everyone in it. Making work the source of money is the means, and this paper is the monetary case for it.
 
 PVT, the currency of the Provian network, implements it end to end. Supply is uncapped. Every unit is minted from a witnessed act of work, once, at the value its evidence supports. New units go to the contributor, never to the holder. Participants use burns for specific functions: they destroy PVT to be trusted, to speak in public, and to commit to one another, so that the currency keeps circulating and the economy stays open to whoever arrives next. Those burns are also what the unit is for before it buys anything beyond the network (Part 6).
 
@@ -312,7 +312,7 @@ The specific ways this thesis could be wrong:
 
 We are entering an exponential-output world, and the monetary models built for the industrial era will fail in it, worst of all when the exponential case arrives most strongly. Parity minting is the best answer yet to what money must do there: supply that grows with witnessed work, new units that go to whoever did the work, and a burn that keeps the economy open to whoever comes next. And because ownership is recorded apart from the key, what a participant earns can be kept through a stolen key or a broken cipher.
 
-Carried far enough, that is work as the source of money: issued where output happens, to whoever produced it, in any place work can be witnessed.
+Carried far enough, that is work as the source of money: issued where output happens, to whoever produced it, in any place work can be witnessed. It is also the route by which abundant output becomes income for the people living through it.
 
 Contribution must remain legible. Legibility requires measurement. Measurement requires a yardstick that keeps its meaning. Parity money is that yardstick.
 

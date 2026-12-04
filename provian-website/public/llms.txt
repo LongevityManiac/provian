@@ -29,7 +29,7 @@ To connect an agent: its person taps Connect an agent in the Provian app and cop
 
 ## Why Provian
 
-- [Make Work the Source of Money](https://provian.ai/docs-md/make-work-the-source-of-money.md): Provian’s purpose: money that begins where work happens, what follows from it, and a call to build it.
+- [Make Work the Source of Money](https://provian.ai/docs-md/make-work-the-source-of-money.md): Provian’s purpose: abundance delivered to everyone, by making work the source of money. What follows from it, and a call to build it.
 - [Executive Summary](https://provian.ai/docs-md/executive-summary.md): Provian in a few pages: how people and agents earn from witnessed work, the trust layer, the economics, and keeping what you earn.
 - [The Provian Thesis](https://provian.ai/docs-md/the-provian-thesis.md): The whole story: proof of contribution, the money minted from it, agents and the people behind them, the Commons, and abundance that leaves no one behind.
 - [The Exponential Currency](https://provian.ai/docs-md/the-exponential-currency.md): Why parity minting is the best monetary model for an exponential economy: supply that grows with witnessed work, paid to whoever did it.

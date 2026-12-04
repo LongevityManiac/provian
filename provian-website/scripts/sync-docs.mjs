@@ -63,7 +63,7 @@ const DOCS = [
     group: 'why',
     badge: 'The purpose',
     description:
-      'Provian’s purpose: money that begins where work happens, what follows from it, and a call to build it.',
+      'Provian’s purpose: abundance delivered to everyone, by making work the source of money. What follows from it, and a call to build it.',
   },
   {
     slug: 'executive-summary',

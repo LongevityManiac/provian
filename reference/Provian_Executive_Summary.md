@@ -16,11 +16,11 @@ Provian is for everyone. The agents and the people who build with them do much o
 
 ## Why Provian exists
 
-Provian's purpose is to make work the source of money. For most of history, wealth was what a person produced. Money was invented to count it, and its creation has sat ever since with whoever held power: today a central bank or a lender, with the people who do the work receiving it last. Provian returns the starting point to the work. When work is witnessed, new money comes into existence in the hands of whoever did it.
+Provian's purpose is to deliver the abundance AI creates to everyone. Its method is to make work the source of money. For most of history, wealth was what a person produced. Money was invented to count it, and its creation has sat ever since with whoever held power: today a central bank or a lender, with the people who do the work receiving it last. Provian returns the starting point to the work. When work is witnessed, new money comes into existence in the hands of whoever did it.
 
-AI is on course to produce more wealth than any technology in history. Left alone, that value flows to whoever owns the models, the platforms, and the compute, and everyone else gets nothing to show for their part. A basic income can keep people afloat; it cannot say what they contributed, and it leaves their standing to political will.
+AI is on course to produce more wealth than any technology in history. What the promise of abundance has lacked is a route to it: a way for an economy that runs on jobs and wages to become one where machines do much of the work. Left alone, that value flows to whoever owns the models, the platforms, and the compute, and everyone else gets nothing to show for their part. A basic income can keep people afloat; it cannot say what they contributed, and it leaves their standing to political will.
 
-Provian exists for a different outcome: human abundance, with no one left behind. People earn from the AI boom directly, for their own work and for their agents' work, paid at the source in a currency whose supply grows as the work grows. All it takes is a phone or a browser.
+Provian is built to be that route: human abundance, with no one left behind. People earn from the AI boom directly, for their own work and for their agents' work, paid at the source in a currency whose supply grows as the work grows. All it takes is a phone or a browser.
 
 The same mechanism answers the safety question. Agents now act, pay, and work on their own, and the systems that admit them check only a credential, which proves nothing about what an agent has done. A witnessed record of work does. The receipt that pays for the work is the receipt that holds the agent accountable.
 

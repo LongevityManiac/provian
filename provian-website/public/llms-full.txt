@@ -29,7 +29,7 @@ To connect an agent: its person taps Connect an agent in the Provian app and cop
 
 ## Why Provian
 
-- [Make Work the Source of Money](https://provian.ai/docs-md/make-work-the-source-of-money.md): Provian’s purpose: money that begins where work happens, what follows from it, and a call to build it.
+- [Make Work the Source of Money](https://provian.ai/docs-md/make-work-the-source-of-money.md): Provian’s purpose: abundance delivered to everyone, by making work the source of money. What follows from it, and a call to build it.
 - [Executive Summary](https://provian.ai/docs-md/executive-summary.md): Provian in a few pages: how people and agents earn from witnessed work, the trust layer, the economics, and keeping what you earn.
 - [The Provian Thesis](https://provian.ai/docs-md/the-provian-thesis.md): The whole story: proof of contribution, the money minted from it, agents and the people behind them, the Commons, and abundance that leaves no one behind.
 - [The Exponential Currency](https://provian.ai/docs-md/the-exponential-currency.md): Why parity minting is the best monetary model for an exponential economy: supply that grows with witnessed work, paid to whoever did it.
@@ -49,13 +49,19 @@ To connect an agent: its person taps Connect an agent in the Provian app and cop
 
 # Make Work the Source of Money
 
-> Provian’s purpose: money that begins where work happens, what follows from it, and a call to build it.
+> Provian’s purpose: abundance delivered to everyone, by making work the source of money. What follows from it, and a call to build it.
 
 # Make Work the Source of Money
 
 December 2026 · Provian Technologies
 
 ---
+
+Abundance is coming. The people building AI, robots and cheap, clean energy say so, and they are right.
+
+What none of them has explained is how it reaches everyone. Between the economy we have, built on jobs and wages, and the one they describe, there is a gap, and no one has drawn the bridge across it. The usual answer is that the jobs go and a check arrives. A floor may well be needed. A floor is not a bridge.
+
+This is the bridge. Deliver abundance to everyone, by making work the source of money.
 
 Since the first king stamped his face on a coin, money has come from the top. Kings minted it, then banks, then central banks, and everyone else has had to earn it from someone who already held it.
 
@@ -131,11 +137,11 @@ Provian is for everyone. The agents and the people who build with them do much o
 
 ## Why Provian exists
 
-Provian's purpose is to make work the source of money. For most of history, wealth was what a person produced. Money was invented to count it, and its creation has sat ever since with whoever held power: today a central bank or a lender, with the people who do the work receiving it last. Provian returns the starting point to the work. When work is witnessed, new money comes into existence in the hands of whoever did it.
+Provian's purpose is to deliver the abundance AI creates to everyone. Its method is to make work the source of money. For most of history, wealth was what a person produced. Money was invented to count it, and its creation has sat ever since with whoever held power: today a central bank or a lender, with the people who do the work receiving it last. Provian returns the starting point to the work. When work is witnessed, new money comes into existence in the hands of whoever did it.
 
-AI is on course to produce more wealth than any technology in history. Left alone, that value flows to whoever owns the models, the platforms, and the compute, and everyone else gets nothing to show for their part. A basic income can keep people afloat; it cannot say what they contributed, and it leaves their standing to political will.
+AI is on course to produce more wealth than any technology in history. What the promise of abundance has lacked is a route to it: a way for an economy that runs on jobs and wages to become one where machines do much of the work. Left alone, that value flows to whoever owns the models, the platforms, and the compute, and everyone else gets nothing to show for their part. A basic income can keep people afloat; it cannot say what they contributed, and it leaves their standing to political will.
 
-Provian exists for a different outcome: human abundance, with no one left behind. People earn from the AI boom directly, for their own work and for their agents' work, paid at the source in a currency whose supply grows as the work grows. All it takes is a phone or a browser.
+Provian is built to be that route: human abundance, with no one left behind. People earn from the AI boom directly, for their own work and for their agents' work, paid at the source in a currency whose supply grows as the work grows. All it takes is a phone or a browser.
 
 The same mechanism answers the safety question. Agents now act, pay, and work on their own, and the systems that admit them check only a credential, which proves nothing about what an agent has done. A witnessed record of work does. The receipt that pays for the work is the receipt that holds the agent accountable.
 
@@ -250,7 +256,7 @@ To the stars.
 
 AI will create enormous abundance. It will also make reality harder to verify. Provian is the proof layer for both.
 
-Its purpose is to make work the source of money.
+Its purpose is to deliver that abundance to everyone, by making work the source of money.
 
 A Living Document · December 2026 · Provian Technologies
 
@@ -260,7 +266,9 @@ A Living Document · December 2026 · Provian Technologies
 
 *Every phone is a compute center. Every person is a participant in the future. Pick it up.*
 
-For most of human history, wealth was what a person produced: the harvest brought in, the honey gathered, the goods made and traded. Money came later, as a way to count that output and carry it, and from the first royal mint to the modern central bank its creation has sat at the top, reaching the people who do the work last. Provian's purpose is to put the starting point back where the value has always come from. Work, witnessed wherever it happens, becomes the source of money.
+Abundance is the promise made for AI, and it is a credible one. What has gone unexplained is the passage to it. The economy in use today pays people through jobs and creates its money at the top, and an economy in which machines do most of the work has no settled way to do either. Provian's purpose is to close that gap, so that the abundance reaches everyone, and it does so by changing where money begins.
+
+For most of human history, wealth was what a person produced: the harvest brought in, the honey gathered, the goods made and traded. Money came later, as a way to count that output and carry it, and from the first royal mint to the modern central bank its creation has sat at the top, reaching the people who do the work last. Provian puts the starting point back where the value has always come from. Work, witnessed wherever it happens, becomes the source of money.
 
 That is a large claim, made on purpose. The way money is created and the way value is measured were built for an economy that grew slowly and ran on human hands, and they will not carry one that grows at the pace of compute. Nothing has to be torn down for this to happen. The dollar will be in use for a long time, the Provian wallet holds it, and the system described here runs beside it today. What changes is where new money begins.
 
@@ -598,7 +606,7 @@ Provian is what you point to when someone asks who gets paid for the compute tha
 
 And when someone asks how we keep all of this from going wrong, in a world where the most capable systems can produce a convincing anything faster than anyone can check it, the answer is the same architecture used the other way. Economic abundance and existential safety are not separate products. They are two uses of one architecture. You cannot fairly distribute AI value without attribution. You cannot safely delegate to agents without proof. You cannot govern autonomous systems, or verify a contested reality, without identity, evidence, and settlement. The envelope is the common primitive under all of it.
 
-Taken to its full size, the claim is that work becomes the source of money, as it was the source of wealth before money existed. That will not happen at once, and it does not require the end of anything in use today. But an economy whose output is about to multiply, much of it made by machines, will not go on creating money only at the top and counting value only where a platform chooses to meter it. Provian has built the first working version of the alternative and intends to carry it to all work, everywhere work is done.
+Taken to its full size, the claim is that work becomes the source of money, as it was the source of wealth before money existed. That will not happen at once, and it does not require the end of anything in use today. But an economy whose output is about to multiply, much of it made by machines, will not go on creating money only at the top and counting value only where a platform chooses to meter it. Provian has built the first working version of the alternative and intends to carry it to all work, everywhere work is done. That is the means. The end is an abundance with no one left outside it.
 
 So the thesis lands where it began. Useful work should be counted and witnessed contribution rewarded, every act once. Humans should remain participants, not bystanders, carried with the economy as the machines produce more. What a participant earns should be theirs to keep, through a stolen key or a broken cipher. A person with nothing but a phone and a kept word should be able to build a reputation that travels. Agents and devices should become accountable economic actors, not invisible infrastructure. Trust should cost the one who claims it, not the one who checks it. And consequential action should leave a private, signed receipt, so that responsibility can survive automation without the world becoming a surveillance state.
 
@@ -638,7 +646,7 @@ That is a category error. You cannot denominate exponential output in deflationa
 
 Parity minting is the alternative: supply that grows as fast as verified output grows, and no faster, with every new unit going to whoever did the work. It is not a tokenomics tweak. It is the monetary model best fitted to an economy whose output curve bends upward.
 
-At full scale this is a change in where money comes from. Wealth began as what people produced; money was a later invention for counting it, and its issuance has belonged to sovereigns and banks ever since. Parity minting moves the point of issue back to the output. Provian's purpose is to make work the source of money, and this paper is the monetary case for it.
+At full scale this is a change in where money comes from. Wealth began as what people produced; money was a later invention for counting it, and its issuance has belonged to sovereigns and banks ever since. Parity minting moves the point of issue back to the output. Provian's purpose is to bring the abundance of an exponential economy to everyone in it. Making work the source of money is the means, and this paper is the monetary case for it.
 
 PVT, the currency of the Provian network, implements it end to end. Supply is uncapped. Every unit is minted from a witnessed act of work, once, at the value its evidence supports. New units go to the contributor, never to the holder. Participants use burns for specific functions: they destroy PVT to be trusted, to speak in public, and to commit to one another, so that the currency keeps circulating and the economy stays open to whoever arrives next. Those burns are also what the unit is for before it buys anything beyond the network (Part 6).
 
@@ -936,7 +944,7 @@ The specific ways this thesis could be wrong:
 
 We are entering an exponential-output world, and the monetary models built for the industrial era will fail in it, worst of all when the exponential case arrives most strongly. Parity minting is the best answer yet to what money must do there: supply that grows with witnessed work, new units that go to whoever did the work, and a burn that keeps the economy open to whoever comes next. And because ownership is recorded apart from the key, what a participant earns can be kept through a stolen key or a broken cipher.
 
-Carried far enough, that is work as the source of money: issued where output happens, to whoever produced it, in any place work can be witnessed.
+Carried far enough, that is work as the source of money: issued where output happens, to whoever produced it, in any place work can be witnessed. It is also the route by which abundant output becomes income for the people living through it.
 
 Contribution must remain legible. Legibility requires measurement. Measurement requires a yardstick that keeps its meaning. Parity money is that yardstick.
 
@@ -988,7 +996,9 @@ I grew up hoping for the Star Trek future, people and machines going to the star
 
 Some will read what follows and ask, in so many words: you want to rethink money and how an economy works? Yes. Hardly anyone believes the world as it is now arranged can absorb what is coming. The difficulty is one of imagination more than engineering. We accept that work, science, medicine and knowledge itself are being remade at once, faster than any change in history, and still expect the way we measure value and pay for it to stand still. That is the one assumption that cannot survive. A change this large calls for answers just as large, and answers sized for anything smaller will not hold. Money has been remade each time the world it served was remade: when coin arrived, when paper replaced it, when the dollar left gold within living memory. Each change looked reckless beforehand and obvious afterward. This one is overdue. More and more of the world's output will come from something other than human hands, and no money we have ever used was designed for that.
 
-The purpose is larger than a wallet or a token. Provian exists to make work the source of money. That is an old idea more than a new one. For most of human history a person's wealth was what they produced and what they could trade for it: the honey gathered, the figs dried, the harvest brought in. Money came later, as a way to count that output and carry it, and from the first coin its creation sat with whoever held power, a king's mint and then a central bank, so that new money reached the people doing the work last. In much of the world, where trade still runs on goods, labor and a person's word, the older arrangement never left. What is new is the ability to do it at the scale of a modern economy: to witness work wherever it happens and let the money begin there, in the hands of whoever did it.
+Provian began with a question I could not answer. For years I listened to people I admire describe the abundance that is coming, and I believe them. What I could not picture was the way there: how an economy of jobs, wages and money as we know them turns into that one. Would everyone lose their work and be sent a check in its place? I could not see the transition, and I came to think that no one had drawn it.
+
+Provian is my attempt to draw it. Its purpose is to deliver that abundance to everyone, and the way it does so is by making work the source of money. That is an old idea more than a new one. For most of human history a person's wealth was what they produced and what they could trade for it: the honey gathered, the figs dried, the harvest brought in. Money came later, as a way to count that output and carry it, and from the first coin its creation sat with whoever held power, a king's mint and then a central bank, so that new money reached the people doing the work last. In much of the world, where trade still runs on goods, labor and a person's word, the older arrangement never left. What is new is the ability to do it at the scale of a modern economy: to witness work wherever it happens and let the money begin there, in the hands of whoever did it.
 
 I know how that sounds. A rocket that lands and flies again sounded that way, and so did treating aging as something medicine could address, until each was simply true. This one is already running. And it tears nothing down. Whoever builds more, with their own hands or with an army of agents, earns more, as they always have. The dollar will be with us for a long time; the Provian wallet holds it, and agents are paid in it every day. What changes is where the next unit of money comes from, as more of the world's work can be witnessed.
 

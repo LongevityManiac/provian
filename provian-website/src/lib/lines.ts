@@ -15,7 +15,7 @@ export const LINES = {
   workSource: {
     slug: 'make-work-the-source-of-money',
     line: 'Make work the source of money.',
-    sentence: 'When work is witnessed, new money is created, and it belongs to whoever did the work.',
+    sentence: 'How abundance reaches everyone: witnessed work creates new money, owned by whoever did the work.',
     cta: { label: 'Read the statement', href: `${route.library}/make-work-the-source-of-money` },
   },
   receipts: {

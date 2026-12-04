@@ -266,12 +266,14 @@ export default function HomePage() {
         </p>
       </Statement>
 
-      {/* The purpose: where money should come from. Links to the one-page statement. */}
+      {/* The purpose: abundance for everyone, by way of where money comes from. Links to the statement. */}
       <Statement line={LINES.workSource.line} slug={LINES.workSource.slug} tone="surface">
         <p>
-          Since the first king stamped his face on a coin, money has come from the top. Before
-          that, wealth was what you produced. Provian puts money back at the source: when work is
-          witnessed, new money is created, and it belongs to whoever did the work.
+          Abundance is coming. The open question is how it reaches everyone. Since the first king
+          stamped his face on a coin, money has come from the top; before that, wealth was what you
+          produced. Provian puts money back at the source: when work is witnessed, new money is
+          created, and it belongs to whoever did the work. That is how abundance is delivered to
+          everyone.
         </p>
         <p className="mt-6">
           <Link

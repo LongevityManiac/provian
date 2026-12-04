@@ -4,6 +4,12 @@ December 2026 · Provian Technologies
 
 ---
 
+Abundance is coming. The people building AI, robots and cheap, clean energy say so, and they are right.
+
+What none of them has explained is how it reaches everyone. Between the economy we have, built on jobs and wages, and the one they describe, there is a gap, and no one has drawn the bridge across it. The usual answer is that the jobs go and a check arrives. A floor may well be needed. A floor is not a bridge.
+
+This is the bridge. Deliver abundance to everyone, by making work the source of money.
+
 Since the first king stamped his face on a coin, money has come from the top. Kings minted it, then banks, then central banks, and everyone else has had to earn it from someone who already held it.
 
 That was never the natural order. For most of human history, wealth was what a person produced: what they grew, what they built, what they made. Money arrived later as a way to count it, and those who did the counting came to control it.

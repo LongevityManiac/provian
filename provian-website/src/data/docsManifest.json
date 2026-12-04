@@ -6,9 +6,9 @@
       "title": "Make Work the Source of Money",
       "group": "why",
       "badge": "The purpose",
-      "description": "Provian’s purpose: money that begins where work happens, what follows from it, and a call to build it.",
+      "description": "Provian’s purpose: abundance delivered to everyone, by making work the source of money. What follows from it, and a call to build it.",
       "sourcePath": "reference/Make_Work_the_Source_of_Money.md",
-      "sizeKB": 5
+      "sizeKB": 6
     },
     {
       "slug": "executive-summary",
@@ -25,7 +25,7 @@
       "group": "why",
       "description": "The whole story: proof of contribution, the money minted from it, agents and the people behind them, the Commons, and abundance that leaves no one behind.",
       "sourcePath": "reference/TheProvianThesis_v24.md",
-      "sizeKB": 78
+      "sizeKB": 79
     },
     {
       "slug": "the-exponential-currency",
@@ -41,7 +41,7 @@
       "group": "why",
       "description": "Why Provian exists: AI, money, and a future where no one gets left behind, in the founder’s words.",
       "sourcePath": "reference/Provian_Founding_Statement_v16.md",
-      "sizeKB": 15
+      "sizeKB": 16
     },
     {
       "slug": "network-constitution",
