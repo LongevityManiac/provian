@@ -8,8 +8,12 @@
  * made, so no one creates a passkey that cannot protect a wallet. When an earlier attempt left a
  * passkey that never gave its secret, the next attempt asks that passkey again instead of making
  * another (webVault).
+ *
+ * Someone who already has a Provian passkey (made on another computer, synced from their phone or
+ * a password app) can use it here instead of making another: any Provian passkey on this site may
+ * answer, as long as it gives its PRF secret.
  */
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, TextInput, StyleSheet, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -19,8 +23,12 @@ import BackButton from '../components/BackButton';
 import KeyboardSafeScrollView from '../components/KeyboardSafeScrollView';
 import { COLORS, SPACING, BORDER_RADIUS } from '../constants/theme';
 import { createVault, hasUnfinishedPasskey, hasVault, PasskeyNoPrfError } from './web/webVault';
+import { vaultFromExistingPasskey, type PasskeyRestoreRelay } from './web/passkeyBackup';
 import { PasskeyCancelledError, PasskeyUnavailableError, platformAuthenticatorAvailable, prfSupport, webAuthnAvailable } from './web/passkey';
 import { MAX_PIN_LENGTH, MIN_PIN_LENGTH, pinIsAcceptable } from './web/keyDerivation';
+
+/** A relay challenge lives five minutes; one is kept ready so the passkey sheet opens inside the click. */
+const CHALLENGE_REFRESH_MS = 4 * 60 * 1000;
 
 type ScreenProps = { navigation: { goBack(): void; canGoBack(): boolean; navigate(name: string): void } } & Record<string, unknown>;
 
@@ -43,6 +51,51 @@ export function WebVaultSetup({ onDone, onBack }: { onDone: () => void; onBack?:
         return () => { live = false; };
     }, []);
     const supported = webAuthnAvailable() && prf !== 'no';
+    const challenge = useRef<string | null>(null);
+    const refreshChallenge = useCallback(async () => {
+        try {
+            const relay = (await import('../services/RelayAPIService')).default;
+            challenge.current = await relay.passkeyBackupChallenge();
+        } catch {
+            challenge.current = null;
+        }
+    }, []);
+    useEffect(() => {
+        void refreshChallenge();
+        const timer = setInterval(() => { void refreshChallenge(); }, CHALLENGE_REFRESH_MS);
+        return () => clearInterval(timer);
+    }, [refreshChallenge]);
+
+    const failed = (err: unknown) => {
+        setBusy(false);
+        setResume(hasUnfinishedPasskey());
+        if (err instanceof PasskeyCancelledError) setError(t('webApp.vault.passkeyCancelled'));
+        else if (err instanceof PasskeyUnavailableError) setError(t('webApp.vault.noPasskeys'));
+        else if (err instanceof PasskeyNoPrfError) setError(t('webApp.vault.noPrf'));
+        else setError(t('webApp.vault.failed', { message: err instanceof Error ? err.message : String(err) }));
+    };
+
+    const useExisting = async () => {
+        if (busy) return;
+        if (!pinIsAcceptable(pin)) { setError(t('webApp.vault.pinRule', { min: MIN_PIN_LENGTH, max: MAX_PIN_LENGTH })); return; }
+        if (pin !== confirm) { setError(t('webApp.vault.pinMismatch')); return; }
+        setBusy(true);
+        setError(null);
+        const current = challenge.current;
+        challenge.current = null;
+        try {
+            const relay: Pick<PasskeyRestoreRelay, 'fetchPasskeyBackup'> = {
+                fetchPasskeyBackup: async (assertion) => (await import('../services/RelayAPIService')).default.fetchPasskeyBackup(assertion),
+            };
+            await vaultFromExistingPasskey(pin, current, relay);
+            setPin('');
+            setConfirm('');
+            onDone();
+        } catch (err) {
+            void refreshChallenge();
+            failed(err);
+        }
+    };
 
     const create = async () => {
         if (busy) return;
@@ -56,12 +109,7 @@ export function WebVaultSetup({ onDone, onBack }: { onDone: () => void; onBack?:
             setConfirm('');
             onDone();
         } catch (err) {
-            setBusy(false);
-            setResume(hasUnfinishedPasskey());
-            if (err instanceof PasskeyCancelledError) setError(t('webApp.vault.passkeyCancelled'));
-            else if (err instanceof PasskeyUnavailableError) setError(t('webApp.vault.noPasskeys'));
-            else if (err instanceof PasskeyNoPrfError) setError(t('webApp.vault.noPrf'));
-            else setError(t('webApp.vault.failed', { message: err instanceof Error ? err.message : String(err) }));
+            failed(err);
         }
     };
 
@@ -90,6 +138,12 @@ export function WebVaultSetup({ onDone, onBack }: { onDone: () => void; onBack?:
                         <ActionTouchable style={[styles.primary, busy && styles.disabled]} disabled={busy} onPress={() => { void create(); }}>
                             {busy ? <ActivityIndicator color={COLORS.onPrimary} /> : <Text style={styles.primaryText}>{t(resume ? 'webApp.vault.useCreatedPasskey' : 'webApp.vault.create')}</Text>}
                         </ActionTouchable>
+                        {!resume && (
+                            <ActionTouchable style={[styles.secondary, busy && styles.disabled]} disabled={busy} onPress={() => { void useExisting(); }} testID="web-vault-use-existing">
+                                <Text style={styles.secondaryText}>{t('webApp.vault.useExisting')}</Text>
+                                <Text style={styles.secondaryNote}>{t('webApp.vault.useExistingNote')}</Text>
+                            </ActionTouchable>
+                        )}
                     </>
                 )}
             </KeyboardSafeScrollView>
@@ -124,4 +178,7 @@ const styles = StyleSheet.create({
     primary: { backgroundColor: COLORS.primary, borderRadius: BORDER_RADIUS.m, paddingVertical: SPACING.m, alignItems: 'center' },
     disabled: { opacity: 0.6 },
     primaryText: { color: COLORS.onPrimary, fontSize: 16, fontFamily: 'Inter_600SemiBold' },
+    secondary: { marginTop: SPACING.m, borderRadius: BORDER_RADIUS.m, borderWidth: 1, borderColor: COLORS.border, paddingVertical: SPACING.m, paddingHorizontal: SPACING.m, alignItems: 'center' },
+    secondaryText: { color: COLORS.chrome, fontSize: 15, fontFamily: 'Inter_600SemiBold' },
+    secondaryNote: { color: COLORS.textMuted, fontSize: 13, lineHeight: 18, marginTop: SPACING.xs, textAlign: 'center' },
 });

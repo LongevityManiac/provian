@@ -5407,7 +5407,9 @@
       "noPrf": "Esta llave de acceso no puede proteger una billetera en este navegador. Si la guardó una app de contraseñas como 1Password, inténtalo de nuevo y guárdala en Contraseñas de Apple (Llavero de iCloud) o en el Gestor de contraseñas de Google: en 1Password, haz clic en el icono de la llave de su ventana.",
       "prfUnsupported": "Este navegador no puede usar una llave de acceso para proteger una billetera, porque no admite el cifrado con llaves de acceso. Abre Provian en una versión actual de Safari, Chrome o Edge.",
       "useCreatedPasskey": "Continuar con la llave de acceso que creaste",
-      "noPlatform": "Este navegador no detecta Touch ID, Face ID ni Windows Hello configurados en este dispositivo. En un Mac, añade una huella en Ajustes del Sistema → Touch ID y contraseña; en Windows, configura Windows Hello. También sirven tu teléfono o una app de contraseñas que guarde llaves de acceso."
+      "noPlatform": "Este navegador no detecta Touch ID, Face ID ni Windows Hello configurados en este dispositivo. En un Mac, añade una huella en Ajustes del Sistema → Touch ID y contraseña; en Windows, configura Windows Hello. También sirven tu teléfono o una app de contraseñas que guarde llaves de acceso.",
+      "useExisting": "Usar la llave de acceso de Provian que ya tengo",
+      "useExistingNote": "¿Creaste una en otra computadora o en tu teléfono? Úsala aquí en lugar de crear otra."
     },
     "backup": {
       "title": "Respalda tu billetera",

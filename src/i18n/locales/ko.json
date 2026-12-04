@@ -5408,7 +5408,9 @@
       "noPrf": "이 패스키로는 이 브라우저에서 지갑을 보호할 수 없습니다. 1Password 같은 암호 앱이 저장했다면 다시 시도해 Apple 암호(iCloud 키체인)나 Google 비밀번호 관리자에 저장하세요. 1Password에서는 창의 열쇠 아이콘을 클릭하면 됩니다.",
       "prfUnsupported": "이 브라우저는 패스키 암호화를 지원하지 않아 패스키로 지갑을 보호할 수 없습니다. 최신 버전의 Safari, Chrome 또는 Edge에서 Provian을 여세요.",
       "useCreatedPasskey": "만든 패스키로 계속하기",
-      "noPlatform": "이 브라우저는 이 기기에 설정된 Touch ID, Face ID 또는 Windows Hello를 찾지 못했습니다. Mac에서는 시스템 설정 → Touch ID 및 암호에서 지문을 추가하고, Windows에서는 Windows Hello를 설정하세요. 휴대폰이나 패스키를 저장하는 암호 앱도 사용할 수 있습니다."
+      "noPlatform": "이 브라우저는 이 기기에 설정된 Touch ID, Face ID 또는 Windows Hello를 찾지 못했습니다. Mac에서는 시스템 설정 → Touch ID 및 암호에서 지문을 추가하고, Windows에서는 Windows Hello를 설정하세요. 휴대폰이나 패스키를 저장하는 암호 앱도 사용할 수 있습니다.",
+      "useExisting": "이미 있는 Provian 패스키 사용",
+      "useExistingNote": "다른 컴퓨터나 휴대폰에서 만든 적이 있나요? 새로 만들지 말고 여기서 그 패스키를 사용하세요."
     },
     "backup": {
       "title": "지갑 백업하기",

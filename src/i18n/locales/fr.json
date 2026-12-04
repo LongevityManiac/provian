@@ -5407,7 +5407,9 @@
       "noPrf": "Cette clé d’accès ne peut pas protéger un portefeuille dans ce navigateur. Si une app de mots de passe comme 1Password l’a enregistrée, réessayez et enregistrez-la plutôt dans Mots de passe d’Apple (trousseau iCloud) ou dans le Gestionnaire de mots de passe de Google : dans 1Password, cliquez sur l’icône de clé de sa fenêtre.",
       "prfUnsupported": "Ce navigateur ne peut pas utiliser une clé d'accès pour protéger un portefeuille, car il ne prend pas en charge le chiffrement par clé d'accès. Ouvrez Provian dans une version récente de Safari, Chrome ou Edge.",
       "useCreatedPasskey": "Continuer avec la clé d'accès créée",
-      "noPlatform": "Ce navigateur ne détecte ni Touch ID, ni Face ID, ni Windows Hello configuré sur cet appareil. Sur un Mac, ajoutez une empreinte dans Réglages Système → Touch ID et mot de passe ; sous Windows, configurez Windows Hello. Votre téléphone ou une app de mots de passe qui enregistre les clés d’accès fonctionne aussi."
+      "noPlatform": "Ce navigateur ne détecte ni Touch ID, ni Face ID, ni Windows Hello configuré sur cet appareil. Sur un Mac, ajoutez une empreinte dans Réglages Système → Touch ID et mot de passe ; sous Windows, configurez Windows Hello. Votre téléphone ou une app de mots de passe qui enregistre les clés d’accès fonctionne aussi.",
+      "useExisting": "Utiliser la clé d'accès Provian que j'ai déjà",
+      "useExistingNote": "Vous en avez créé une sur un autre ordinateur ou sur votre téléphone ? Utilisez-la ici au lieu d'en créer une autre."
     },
     "backup": {
       "title": "Sauvegardez votre portefeuille",

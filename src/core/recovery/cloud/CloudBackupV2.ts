@@ -98,6 +98,14 @@ export type { CloudBackupEntry, WalletBackupStatus } from './cloudBackupSlots';
 const STORE_KEY = PRIMARY_BACKUP_KEY;
 const LAST_BACKUP_AT_KEY = '@provian_last_cloud_backup_at';
 
+/**
+ * Record that a backup of this wallet was just made (shown as "Last backup"). Every backup the
+ * person makes calls it: Drive here, and the web app's passkey backup, which Provian stores sealed.
+ */
+export async function recordBackupMadeNow(): Promise<void> {
+    await setItemHmac(LAST_BACKUP_AT_KEY, new Date().toISOString());
+}
+
 // Base, Arbitrum, Optimism - the three supported EVM chains. This array is
 // EVM chain IDs only (used for display); the same single BIP-39 seed also
 // derives the wallet's Solana address (ed25519, m/44'/501'/0'/0'), so one
@@ -278,7 +286,7 @@ export async function createCloudBackup(pin: string, biometricAction?: Biometric
         // inside the encrypted blob since reading it would otherwise require the
         // PIN. [Group 8 / chunk-i] HMAC-protected so a filesystem-access attacker
         // cannot spoof a recent timestamp to mislead the user about backup status.
-        await setItemHmac(LAST_BACKUP_AT_KEY, new Date().toISOString());
+        await recordBackupMadeNow();
         if (stored.version === 3) await markDriveBackupStrong(rootAccount.evm);
 
     }, biometricAction);
@@ -550,7 +558,7 @@ export async function rewrapCloudBackup(newPassword: string, biometricAction?: B
         }
 
         await dropStaging();
-        await setItemHmac(LAST_BACKUP_AT_KEY, new Date().toISOString());
+        await recordBackupMadeNow();
         await markDriveBackupStrong(identity);
         securityLog.log('CloudBackupV2', `Drive backup re-wrapped with scrypt (${targetKey === STORE_KEY ? 'primary' : 'own key'}${plan.replaces ? '' : ', unidentified primary kept'})`);
         return 'rewrapped' as const;

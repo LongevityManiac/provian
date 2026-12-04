@@ -19,7 +19,7 @@
 import { pinKeyBytes, deriveAesKey, BACKUP_INFO, PIN_KDF_ITERATIONS, pinIsAcceptable } from './keyDerivation';
 import { getPasskey, passkeyIsSynced, rpId, type PasskeyAssertion } from './passkey';
 import { fromB64, fromB64Url, fromUtf8, open, seal, toB64, toB64Url, utf8 } from './webKv';
-import { noteVaultPasskeySynced, openVaultSecrets, readVault, vaultHasPrf, vaultHasPublicKey, vaultPasskeySynced } from './webVault';
+import { createVaultFromPasskey, noteVaultPasskeySynced, openVaultSecrets, PasskeyNoPrfError, readVault, vaultHasPrf, vaultHasPublicKey, vaultPasskeySynced } from './webVault';
 
 export interface PasskeyBackupEnvelope {
     v: 1;
@@ -158,4 +158,39 @@ export async function fetchAndOpenPasskeyBackup(
         ? { spki: backup.public_key_spki, algorithm: backup.public_key_alg }
         : null;
     return { ...opened, publicKey };
+}
+
+/**
+ * Make this browser's vault with a Provian passkey the person already has (on their phone, in
+ * Apple Passwords, in a password app), instead of making another. One passkey prompt, inside the
+ * click: any Provian passkey on this site may answer, and it must give its PRF secret. When the
+ * relay holds a passkey backup made with it, the relay's copy of its public key comes along, so
+ * this browser can refresh that backup later; with none (or offline) the vault works the same and
+ * this browser simply cannot make a passkey backup with it.
+ */
+export async function vaultFromExistingPasskey(
+    pin: string,
+    challenge: string | null,
+    relay: Pick<PasskeyRestoreRelay, 'fetchPasskeyBackup'>,
+): Promise<void> {
+    if (!pinIsAcceptable(pin)) throw new Error('pin_invalid');
+    const assertion = await getPasskey(challenge ? { challenge: fromB64Url(challenge) } : {});
+    if (!assertion.prf) throw new PasskeyNoPrfError();
+    let publicKey: { spki: string; algorithm: number } | null = null;
+    if (challenge) {
+        try {
+            const held = await relay.fetchPasskeyBackup({
+                credential_id: toB64Url(assertion.credentialId),
+                authenticator_data: toB64Url(assertion.authenticatorData),
+                client_data_json: toB64Url(assertion.clientDataJSON),
+                signature: toB64Url(assertion.signature),
+            });
+            if (typeof held.public_key_spki === 'string' && typeof held.public_key_alg === 'number') {
+                publicKey = { spki: held.public_key_spki, algorithm: held.public_key_alg };
+            }
+        } catch {
+            // No backup made with this passkey (or offline): the vault does not need its public key.
+        }
+    }
+    await createVaultFromPasskey(pin, assertion, publicKey);
 }

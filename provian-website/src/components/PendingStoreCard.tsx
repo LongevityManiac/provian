@@ -5,7 +5,7 @@ import { WEB_APP_URL } from '@/lib/webAppLinks'
 
 export const IOS_REVIEW_HEADING = 'Provian is live. The iPhone app is still in App Store review.'
 export const IOS_REVIEW_BODY =
-  "We're not holding the launch for it. On iPhone or Mac, use Provian in your browser today. It's the same wallet, and it moves to the iPhone app when the app arrives."
+  "We're not holding the launch for it. On iPhone or Mac, use Provian in your browser today. It's the same wallet, and you can add it to the iPhone app when the app arrives. It stays in your browser too."
 export const IOS_REVIEW_OPEN = 'Use Provian in your browser'
 export const IOS_REVIEW_NOTIFY = "Email me when it's on the App Store"
 

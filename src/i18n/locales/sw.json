@@ -5407,7 +5407,9 @@
       "noPrf": "Passkey hii haiwezi kulinda pochi kwenye kivinjari hiki. Kama programu ya nywila kama 1Password ndiyo iliyoihifadhi, jaribu tena na uihifadhi kwenye Apple Passwords (iCloud Keychain) au Google Password Manager: kwenye 1Password, bofya ikoni ya ufunguo kwenye dirisha lake.",
       "prfUnsupported": "Kivinjari hiki hakiwezi kutumia passkey kulinda pochi, kwa sababu hakiauni usimbaji wa passkey. Fungua Provian kwenye toleo la sasa la Safari, Chrome au Edge.",
       "useCreatedPasskey": "Endelea na passkey uliyounda",
-      "noPlatform": "Kivinjari hiki hakioni Touch ID, Face ID au Windows Hello iliyowekwa kwenye kifaa hiki. Kwenye Mac, ongeza alama ya kidole katika System Settings → Touch ID & Password; kwenye Windows, weka Windows Hello. Simu yako au programu ya nywila inayohifadhi passkey pia inafanya kazi."
+      "noPlatform": "Kivinjari hiki hakioni Touch ID, Face ID au Windows Hello iliyowekwa kwenye kifaa hiki. Kwenye Mac, ongeza alama ya kidole katika System Settings → Touch ID & Password; kwenye Windows, weka Windows Hello. Simu yako au programu ya nywila inayohifadhi passkey pia inafanya kazi.",
+      "useExisting": "Tumia passkey ya Provian ambayo tayari ninayo",
+      "useExistingNote": "Uliunda moja kwenye kompyuta nyingine au simu yako? Itumie hapa badala ya kuunda nyingine."
     },
     "backup": {
       "title": "Hifadhi nakala rudufu ya pochi yako",

@@ -5407,7 +5407,9 @@
       "noPrf": "यह पासकी इस ब्राउज़र में वॉलेट की सुरक्षा नहीं कर सकती। अगर इसे 1Password जैसे पासवर्ड ऐप ने सहेजा है, तो दोबारा कोशिश करें और पासकी को Apple Passwords (iCloud Keychain) या Google Password Manager में सहेजें: 1Password में उसकी विंडो के कुंजी आइकन पर क्लिक करें।",
       "prfUnsupported": "यह ब्राउज़र वॉलेट की सुरक्षा के लिए पासकी इस्तेमाल नहीं कर सकता, क्योंकि यह पासकी एन्क्रिप्शन सपोर्ट नहीं करता। Provian को Safari, Chrome या Edge के मौजूदा वर्शन में खोलें।",
       "useCreatedPasskey": "बनाई गई पासकी के साथ जारी रखें",
-      "noPlatform": "इस ब्राउज़र को इस डिवाइस पर Touch ID, Face ID या Windows Hello सेट नहीं दिख रहा। Mac पर System Settings → Touch ID & Password में फ़िंगरप्रिंट जोड़ें; Windows पर Windows Hello सेट करें। आपका फ़ोन या पासकी सहेजने वाला पासवर्ड ऐप भी काम करता है।"
+      "noPlatform": "इस ब्राउज़र को इस डिवाइस पर Touch ID, Face ID या Windows Hello सेट नहीं दिख रहा। Mac पर System Settings → Touch ID & Password में फ़िंगरप्रिंट जोड़ें; Windows पर Windows Hello सेट करें। आपका फ़ोन या पासकी सहेजने वाला पासवर्ड ऐप भी काम करता है।",
+      "useExisting": "मेरे पास पहले से मौजूद Provian पासकी का उपयोग करें",
+      "useExistingNote": "किसी दूसरे कंप्यूटर या अपने फ़ोन पर बनाई थी? नई बनाने के बजाय उसे यहाँ इस्तेमाल करें।"
     },
     "backup": {
       "title": "अपने वॉलेट का बैकअप लें",

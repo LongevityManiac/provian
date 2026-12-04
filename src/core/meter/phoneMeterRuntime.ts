@@ -19,6 +19,7 @@ import {sealPrivatePricing} from './privatePricing';
 import {type PeBatch} from './meter-wire';
 import { createRelayArchiveTransport } from './phoneArchive';
 import { createExpoArchiveObjectCache } from './archiveObjectCache';
+import { createWebArchiveObjectCache, createWebMeterFiles } from '../../platform/web/webMeterFiles';
 import { PhoneMeter, METER_TICK_MS } from './phoneMeter';
 import { setRelayAuthoredListener } from './relayAuthoredInbox';
 import { checkedTextHash, type BackupKeyProvider } from './peCloudBackup';
@@ -435,7 +436,8 @@ function archiveTransportForAction(biometricAction?: BiometricAction) {
 
 export function getPhoneMeter(): PhoneMeter {
     if (instance) return instance;
-    const files = createExpoMeterFiles();
+    // The phone keeps its PEs in the app's document directory; a browser in its own IndexedDB.
+    const files = Platform.OS === 'web' ? createWebMeterFiles() : createExpoMeterFiles();
     instance = new PhoneMeter({
         files,
         cloud: createPlatformCloudFiles(),
@@ -445,7 +447,7 @@ export function getPhoneMeter(): PhoneMeter {
         // A proof build may shorten the local window (EXPO_PUBLIC_PE_ARCHIVE_KEEP_DAYS, 0..30;).
         // Release builds leave it unset: the ruled 30 days.
         archiveKeepDays: parseKeepDaysEnv(process.env.EXPO_PUBLIC_PE_ARCHIVE_KEEP_DAYS),
-        archiveObjectCache: createExpoArchiveObjectCache(),
+        archiveObjectCache: Platform.OS === 'web' ? createWebArchiveObjectCache() : createExpoArchiveObjectCache(),
         // "Check it's intact" reads each day root from PEAnchor on Base (public Base RPC, then its fallback).
         archiveEthCall: async (to, data) => {
             const { ethers } = await import('ethers');
@@ -560,8 +562,8 @@ export async function exportAllMyPes(onProgress?: (progress: PhonePeExportProgre
 
 /** Explicit storage buttons own one approval; scheduling never creates one. */
 export async function preparePeCloudAccess(meter: PhoneMeter = getPhoneMeter()): Promise<boolean> {
-    // The web app keeps no PE files (a browser has no document directory for the meter), so there is
-    // nothing to back up to Drive here, and a restore must not open Google's sign-in on its own.
+    // The web app keeps its PEs in the browser and sends them in the daily batch; it has no Drive
+    // copy of them, and a restore must not open Google's sign-in on its own.
     if (Platform.OS === 'web') return false;
     const available = await meter.backup.prepareCloud();
     // Android Google sign-in can resolve before React Native observes the returning Activity.

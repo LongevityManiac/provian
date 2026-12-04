@@ -5408,7 +5408,9 @@
       "noPrf": "このパスキーでは、このブラウザでウォレットを保護できません。1Password などのパスワードアプリが保存した場合は、もう一度お試しのうえ、Apple のパスワード（iCloud キーチェーン）または Google パスワード マネージャーに保存してください。1Password では、ウィンドウの鍵アイコンをクリックします。",
       "prfUnsupported": "このブラウザはパスキーの暗号化に対応していないため、パスキーでウォレットを保護できません。最新の Safari、Chrome、Edge で Provian を開いてください。",
       "useCreatedPasskey": "作成したパスキーで続ける",
-      "noPlatform": "このブラウザには、このデバイスで設定済みの Touch ID、Face ID、Windows Hello が見つかりません。Mac では「システム設定」→「Touch ID とパスワード」で指紋を追加し、Windows では Windows Hello を設定してください。スマートフォンやパスキーを保存できるパスワードアプリでも使えます。"
+      "noPlatform": "このブラウザには、このデバイスで設定済みの Touch ID、Face ID、Windows Hello が見つかりません。Mac では「システム設定」→「Touch ID とパスワード」で指紋を追加し、Windows では Windows Hello を設定してください。スマートフォンやパスキーを保存できるパスワードアプリでも使えます。",
+      "useExisting": "持っている Provian のパスキーを使う",
+      "useExistingNote": "別のパソコンやスマートフォンで作成済みですか？新しく作らずに、それをここで使えます。"
     },
     "backup": {
       "title": "ウォレットをバックアップ",

@@ -5407,7 +5407,9 @@
       "noPrf": "Khóa truy cập này không thể bảo vệ ví trong trình duyệt này. Nếu một ứng dụng mật khẩu như 1Password đã lưu nó, hãy thử lại và lưu khóa truy cập vào Mật khẩu của Apple (Chuỗi khóa iCloud) hoặc Trình quản lý mật khẩu của Google: trong 1Password, nhấp vào biểu tượng chìa khóa trong cửa sổ của nó.",
       "prfUnsupported": "Trình duyệt này không thể dùng khóa truy cập để bảo vệ ví vì không hỗ trợ mã hóa bằng khóa truy cập. Hãy mở Provian trong phiên bản hiện tại của Safari, Chrome hoặc Edge.",
       "useCreatedPasskey": "Tiếp tục với khóa truy cập bạn đã tạo",
-      "noPlatform": "Trình duyệt này không thấy Touch ID, Face ID hay Windows Hello được thiết lập trên thiết bị này. Trên Mac, thêm vân tay trong Cài đặt hệ thống → Touch ID & Mật khẩu; trên Windows, thiết lập Windows Hello. Điện thoại của bạn hoặc một ứng dụng mật khẩu có lưu khóa truy cập cũng dùng được."
+      "noPlatform": "Trình duyệt này không thấy Touch ID, Face ID hay Windows Hello được thiết lập trên thiết bị này. Trên Mac, thêm vân tay trong Cài đặt hệ thống → Touch ID & Mật khẩu; trên Windows, thiết lập Windows Hello. Điện thoại của bạn hoặc một ứng dụng mật khẩu có lưu khóa truy cập cũng dùng được.",
+      "useExisting": "Dùng khóa truy cập Provian tôi đã có",
+      "useExistingNote": "Bạn đã tạo một khóa trên máy tính khác hoặc điện thoại? Hãy dùng nó ở đây thay vì tạo khóa mới."
     },
     "backup": {
       "title": "Sao lưu ví của bạn",

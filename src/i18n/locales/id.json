@@ -5407,7 +5407,9 @@
       "noPrf": "Passkey ini tidak bisa melindungi dompet di browser ini. Jika aplikasi kata sandi seperti 1Password yang menyimpannya, coba lagi dan simpan passkey di Apple Passwords (iCloud Keychain) atau Google Password Manager: di 1Password, klik ikon kunci di jendelanya.",
       "prfUnsupported": "Browser ini tidak dapat memakai passkey untuk melindungi dompet, karena tidak mendukung enkripsi passkey. Buka Provian di versi terbaru Safari, Chrome, atau Edge.",
       "useCreatedPasskey": "Lanjutkan dengan passkey yang Anda buat",
-      "noPlatform": "Browser ini tidak melihat Touch ID, Face ID, atau Windows Hello yang disiapkan di perangkat ini. Di Mac, tambahkan sidik jari di Pengaturan Sistem → Touch ID & Kata Sandi; di Windows, siapkan Windows Hello. Ponsel Anda atau aplikasi kata sandi yang menyimpan passkey juga bisa."
+      "noPlatform": "Browser ini tidak melihat Touch ID, Face ID, atau Windows Hello yang disiapkan di perangkat ini. Di Mac, tambahkan sidik jari di Pengaturan Sistem → Touch ID & Kata Sandi; di Windows, siapkan Windows Hello. Ponsel Anda atau aplikasi kata sandi yang menyimpan passkey juga bisa.",
+      "useExisting": "Gunakan passkey Provian yang sudah saya punya",
+      "useExistingNote": "Sudah membuatnya di komputer lain atau di ponsel Anda? Gunakan di sini alih-alih membuat yang baru."
     },
     "backup": {
       "title": "Cadangkan dompet Anda",

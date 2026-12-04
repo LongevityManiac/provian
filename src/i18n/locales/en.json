@@ -5407,7 +5407,9 @@
       "noPrf": "This passkey can't protect a wallet in this browser. If a password app such as 1Password saved it, try again and save the passkey with Apple Passwords (iCloud Keychain) or Google Password Manager instead: in 1Password, click the key icon in its window.",
       "prfUnsupported": "This browser can't use a passkey to protect a wallet, because it doesn't support passkey encryption. Open Provian in a current version of Safari, Chrome or Edge.",
       "useCreatedPasskey": "Continue with the passkey you made",
-      "noPlatform": "This browser doesn't see Touch ID, Face ID or Windows Hello set up on this device. On a Mac, add a fingerprint in System Settings → Touch ID & Password; on Windows, set up Windows Hello. Your phone or a password app that saves passkeys also works."
+      "noPlatform": "This browser doesn't see Touch ID, Face ID or Windows Hello set up on this device. On a Mac, add a fingerprint in System Settings → Touch ID & Password; on Windows, set up Windows Hello. Your phone or a password app that saves passkeys also works.",
+      "useExisting": "Use the Provian passkey I already have",
+      "useExistingNote": "Made one on another computer or your phone? Use it here instead of making another."
     },
     "backup": {
       "title": "Back up your wallet",
