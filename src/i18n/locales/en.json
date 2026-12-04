@@ -5404,7 +5404,8 @@
       "failed": "The passkey could not be set up: {{message}}",
       "noPrf": "This passkey cannot protect a wallet in this browser. Save the passkey in iCloud Keychain, Google Password Manager or a password manager that supports passkey encryption, in a current Chrome, Safari or Edge, and try again.",
       "prfUnsupported": "This browser can't use a passkey to protect a wallet, because it doesn't support passkey encryption. Open Provian in a current version of Safari, Chrome or Edge.",
-      "useCreatedPasskey": "Continue with the passkey you made"
+      "useCreatedPasskey": "Continue with the passkey you made",
+      "noPlatform": "This browser doesn't see Touch ID, Face ID or Windows Hello set up on this device. On a Mac, add a fingerprint in System Settings → Touch ID & Password; on Windows, set up Windows Hello. Your phone or a password app that saves passkeys also works."
     },
     "backup": {
       "title": "Back up your wallet",
@@ -5486,6 +5487,12 @@
       "title": "Provian is on the App Store",
       "body": "Move your wallet to the iPhone app: install it, then open Add your phone here to bring this wallet over.",
       "open": "Get it on the App Store"
+    },
+    "passkeyWait": {
+      "title": "Waiting for your passkey",
+      "body": "Your browser hasn't shown a passkey window yet. If one is open, finish it there. If nothing appeared, this device has no way to make or use the passkey right now.",
+      "fix": "On a Mac, add a fingerprint in System Settings → Touch ID & Password. On Windows, set up Windows Hello. Or use your phone or a password app that saves passkeys. Then cancel and try again.",
+      "cancel": "Cancel"
     }
   },
   "handoff": {

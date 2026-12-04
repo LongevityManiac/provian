@@ -5404,7 +5404,8 @@
       "failed": "Passkey tidak dapat disiapkan: {{message}}",
       "noPrf": "Passkey ini tidak dapat melindungi dompet di browser ini. Simpan passkey di iCloud Keychain, Google Password Manager, atau pengelola sandi yang mendukung enkripsi passkey, di Chrome, Safari, atau Edge versi terbaru, lalu coba lagi.",
       "prfUnsupported": "Browser ini tidak dapat memakai passkey untuk melindungi dompet, karena tidak mendukung enkripsi passkey. Buka Provian di versi terbaru Safari, Chrome, atau Edge.",
-      "useCreatedPasskey": "Lanjutkan dengan passkey yang Anda buat"
+      "useCreatedPasskey": "Lanjutkan dengan passkey yang Anda buat",
+      "noPlatform": "Browser ini tidak melihat Touch ID, Face ID, atau Windows Hello yang disiapkan di perangkat ini. Di Mac, tambahkan sidik jari di Pengaturan Sistem → Touch ID & Kata Sandi; di Windows, siapkan Windows Hello. Ponsel Anda atau aplikasi kata sandi yang menyimpan passkey juga bisa."
     },
     "backup": {
       "title": "Cadangkan dompet Anda",
@@ -5486,6 +5487,12 @@
       "title": "Provian ada di App Store",
       "body": "Pindahkan dompet Anda ke aplikasi iPhone: instal aplikasinya, lalu buka Tambahkan ponsel Anda di sini untuk membawa dompet ini.",
       "open": "Unduh di App Store"
+    },
+    "passkeyWait": {
+      "title": "Menunggu passkey Anda",
+      "body": "Browser Anda belum menampilkan jendela passkey. Jika ada yang terbuka, selesaikan di sana. Jika tidak ada yang muncul, perangkat ini belum punya cara untuk membuat atau memakai passkey.",
+      "fix": "Di Mac, tambahkan sidik jari di Pengaturan Sistem → Touch ID & Kata Sandi. Di Windows, siapkan Windows Hello. Atau gunakan ponsel Anda atau aplikasi kata sandi yang menyimpan passkey. Lalu batalkan dan coba lagi.",
+      "cancel": "Batal"
     }
   },
   "handoff": {

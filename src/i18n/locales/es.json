@@ -5404,7 +5404,8 @@
       "failed": "No se pudo configurar la llave de acceso: {{message}}",
       "noPrf": "Esta llave de acceso no puede proteger una billetera en este navegador. Guarda la llave de acceso en el Llavero de iCloud, el Gestor de contraseñas de Google o un gestor de contraseñas que admita el cifrado con llaves de acceso, en una versión actual de Chrome, Safari o Edge, e inténtalo de nuevo.",
       "prfUnsupported": "Este navegador no puede usar una llave de acceso para proteger una billetera, porque no admite el cifrado con llaves de acceso. Abre Provian en una versión actual de Safari, Chrome o Edge.",
-      "useCreatedPasskey": "Continuar con la llave de acceso que creaste"
+      "useCreatedPasskey": "Continuar con la llave de acceso que creaste",
+      "noPlatform": "Este navegador no detecta Touch ID, Face ID ni Windows Hello configurados en este dispositivo. En un Mac, añade una huella en Ajustes del Sistema → Touch ID y contraseña; en Windows, configura Windows Hello. También sirven tu teléfono o una app de contraseñas que guarde llaves de acceso."
     },
     "backup": {
       "title": "Respalda tu billetera",
@@ -5486,6 +5487,12 @@
       "title": "Provian está en el App Store",
       "body": "Pasa tu billetera a la app para iPhone: instálala y luego abre Agregar tu teléfono aquí para traer esta billetera.",
       "open": "Descárgala en el App Store"
+    },
+    "passkeyWait": {
+      "title": "Esperando tu llave de acceso",
+      "body": "Tu navegador aún no ha mostrado una ventana de llave de acceso. Si hay una abierta, termina ahí. Si no apareció nada, este dispositivo no tiene ahora forma de crear o usar la llave de acceso.",
+      "fix": "En un Mac, añade una huella en Ajustes del Sistema → Touch ID y contraseña. En Windows, configura Windows Hello. O usa tu teléfono o una app de contraseñas que guarde llaves de acceso. Después cancela e inténtalo de nuevo.",
+      "cancel": "Cancelar"
     }
   },
   "handoff": {

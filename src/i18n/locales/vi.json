@@ -5404,7 +5404,8 @@
       "failed": "Không thể thiết lập khóa truy cập: {{message}}",
       "noPrf": "Khóa truy cập này không thể bảo vệ ví trên trình duyệt này. Hãy lưu khóa truy cập vào iCloud Keychain, Google Password Manager hoặc một trình quản lý mật khẩu hỗ trợ mã hóa bằng khóa truy cập, trên phiên bản Chrome, Safari hoặc Edge hiện tại, rồi thử lại.",
       "prfUnsupported": "Trình duyệt này không thể dùng khóa truy cập để bảo vệ ví vì không hỗ trợ mã hóa bằng khóa truy cập. Hãy mở Provian trong phiên bản hiện tại của Safari, Chrome hoặc Edge.",
-      "useCreatedPasskey": "Tiếp tục với khóa truy cập bạn đã tạo"
+      "useCreatedPasskey": "Tiếp tục với khóa truy cập bạn đã tạo",
+      "noPlatform": "Trình duyệt này không thấy Touch ID, Face ID hay Windows Hello được thiết lập trên thiết bị này. Trên Mac, thêm vân tay trong Cài đặt hệ thống → Touch ID & Mật khẩu; trên Windows, thiết lập Windows Hello. Điện thoại của bạn hoặc một ứng dụng mật khẩu có lưu khóa truy cập cũng dùng được."
     },
     "backup": {
       "title": "Sao lưu ví của bạn",
@@ -5486,6 +5487,12 @@
       "title": "Provian đã có trên App Store",
       "body": "Chuyển ví của bạn sang ứng dụng iPhone: cài đặt ứng dụng, rồi mở Thêm điện thoại của bạn tại đây để chuyển ví này sang.",
       "open": "Tải về trên App Store"
+    },
+    "passkeyWait": {
+      "title": "Đang chờ khóa truy cập của bạn",
+      "body": "Trình duyệt chưa hiện cửa sổ khóa truy cập. Nếu có cửa sổ đang mở, hãy hoàn tất ở đó. Nếu không thấy gì, thiết bị này hiện chưa có cách để tạo hoặc dùng khóa truy cập.",
+      "fix": "Trên Mac, thêm vân tay trong Cài đặt hệ thống → Touch ID & Mật khẩu. Trên Windows, thiết lập Windows Hello. Hoặc dùng điện thoại hay một ứng dụng mật khẩu có lưu khóa truy cập. Sau đó hủy và thử lại.",
+      "cancel": "Hủy"
     }
   },
   "handoff": {

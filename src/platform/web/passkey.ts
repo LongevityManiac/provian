@@ -104,6 +104,56 @@ export async function platformAuthenticatorAvailable(): Promise<boolean> {
     }
 }
 
+/**
+ * The passkey request waiting on the browser right now, if any. A browser that has no way to make
+ * or use the passkey (no Touch ID, Face ID or Windows Hello set up, no passkey app) can wait without
+ * drawing anything, so the screen shows how long it has waited and lets the person cancel
+ * (PasskeyWaitHost). Cancelling rejects the request as cancelled even if the browser never answers.
+ */
+let pending: { controller: AbortController; startedAt: number; kind: 'create' | 'get' } | null = null;
+const pendingListeners = new Set<() => void>();
+
+export function passkeyRequestStartedAt(): number | null {
+    return pending ? pending.startedAt : null;
+}
+
+export function onPasskeyRequestChange(listener: () => void): () => void {
+    pendingListeners.add(listener);
+    return () => { pendingListeners.delete(listener); };
+}
+
+/** Set when the person cancelled a passkey creation the browser never answered (see createPasskey). */
+let createWentUnanswered = false;
+
+export function cancelPasskeyRequest(): void {
+    if (pending?.kind === 'create') createWentUnanswered = true;
+    pending?.controller.abort();
+}
+
+function notifyPending(): void {
+    for (const listener of [...pendingListeners]) listener();
+}
+
+/** Run one browser passkey call. `start` is called synchronously, so the click that asked for it still counts. */
+async function trackPasskeyRequest<T>(kind: 'create' | 'get', start: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    pending?.controller.abort();
+    const mine = { controller: new AbortController(), startedAt: Date.now(), kind };
+    const cancelled = new Promise<never>((_, reject) => {
+        mine.controller.signal.addEventListener('abort', () => reject(Object.assign(new Error('passkey_request_cancelled'), { name: 'AbortError' })), { once: true });
+    });
+    pending = mine;
+    try {
+        const request = start(mine.controller.signal);
+        notifyPending();
+        return await Promise.race([request, cancelled]);
+    } finally {
+        if (pending === mine) {
+            pending = null;
+            notifyPending();
+        }
+    }
+}
+
 export function rpId(): string {
     return window.location.hostname;
 }
@@ -133,23 +183,34 @@ export interface CreatedPasskey {
     synced: boolean | null;
 }
 
+/**
+ * Make the wallet's passkey. The first attempt also asks for the passkey's PRF secret, so one prompt
+ * does it all where the browser supports that. If the person had to cancel an earlier attempt that the
+ * browser never answered, this attempt asks in the plainest form browsers accept (no PRF at creation,
+ * one algorithm); the vault then reads the PRF secret with a second prompt (webVault.createVault).
+ */
 export async function createPasskey(label: string): Promise<CreatedPasskey> {
     if (!webAuthnAvailable()) throw new PasskeyUnavailableError();
+    const basic = createWentUnanswered;
+    createWentUnanswered = false;
     const userId = crypto.getRandomValues(new Uint8Array(16));
     let credential: PublicKeyCredential | null;
     try {
-        credential = await navigator.credentials.create({
+        credential = await trackPasskeyRequest('create', signal => navigator.credentials.create({
+            signal,
             publicKey: {
                 rp: { id: rpId(), name: 'Provian' },
                 user: { id: bufferOf(userId), name: label, displayName: label },
                 challenge: bufferOf(crypto.getRandomValues(new Uint8Array(32))),
-                pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+                pubKeyCredParams: basic
+                    ? [{ type: 'public-key', alg: -7 }]
+                    : [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
                 authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' },
                 timeout: 120000,
                 attestation: 'none',
-                extensions: { prf: { eval: { first: bufferOf(PRF_SALT) } } } as AuthenticationExtensionsClientInputs,
+                ...(basic ? {} : { extensions: { prf: { eval: { first: bufferOf(PRF_SALT) } } } as AuthenticationExtensionsClientInputs }),
             },
-        }) as PublicKeyCredential | null;
+        })) as PublicKeyCredential | null;
     } catch (err) {
         mapError(err);
     }
@@ -183,7 +244,8 @@ export async function getPasskey(options: { allow?: Uint8Array[]; challenge?: Ui
     if (!webAuthnAvailable()) throw new PasskeyUnavailableError();
     let credential: PublicKeyCredential | null;
     try {
-        credential = await navigator.credentials.get({
+        credential = await trackPasskeyRequest('get', signal => navigator.credentials.get({
+            signal,
             publicKey: {
                 rpId: rpId(),
                 challenge: bufferOf(options.challenge ?? crypto.getRandomValues(new Uint8Array(32))),
@@ -194,7 +256,7 @@ export async function getPasskey(options: { allow?: Uint8Array[]; challenge?: Ui
                     : {}),
                 extensions: { prf: { eval: { first: bufferOf(PRF_SALT) } } } as AuthenticationExtensionsClientInputs,
             },
-        }) as PublicKeyCredential | null;
+        })) as PublicKeyCredential | null;
     } catch (err) {
         mapError(err);
     }

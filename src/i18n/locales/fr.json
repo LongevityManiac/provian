@@ -5404,7 +5404,8 @@
       "failed": "Impossible de configurer la clé d'accès : {{message}}",
       "noPrf": "Cette clé d'accès ne peut pas protéger un portefeuille dans ce navigateur. Enregistrez la clé d'accès dans le trousseau iCloud, le Gestionnaire de mots de passe de Google ou un gestionnaire de mots de passe qui prend en charge le chiffrement par clé d'accès, dans une version récente de Chrome, Safari ou Edge, puis réessayez.",
       "prfUnsupported": "Ce navigateur ne peut pas utiliser une clé d'accès pour protéger un portefeuille, car il ne prend pas en charge le chiffrement par clé d'accès. Ouvrez Provian dans une version récente de Safari, Chrome ou Edge.",
-      "useCreatedPasskey": "Continuer avec la clé d'accès créée"
+      "useCreatedPasskey": "Continuer avec la clé d'accès créée",
+      "noPlatform": "Ce navigateur ne détecte ni Touch ID, ni Face ID, ni Windows Hello configuré sur cet appareil. Sur un Mac, ajoutez une empreinte dans Réglages Système → Touch ID et mot de passe ; sous Windows, configurez Windows Hello. Votre téléphone ou une app de mots de passe qui enregistre les clés d’accès fonctionne aussi."
     },
     "backup": {
       "title": "Sauvegardez votre portefeuille",
@@ -5486,6 +5487,12 @@
       "title": "Provian est sur l'App Store",
       "body": "Passez votre portefeuille à l'app iPhone : installez-la, puis ouvrez Ajouter votre téléphone ici pour y transférer ce portefeuille.",
       "open": "Télécharger dans l'App Store"
+    },
+    "passkeyWait": {
+      "title": "En attente de votre clé d’accès",
+      "body": "Votre navigateur n’a pas encore affiché de fenêtre de clé d’accès. Si une fenêtre est ouverte, terminez-y l’opération. Si rien n’est apparu, cet appareil ne peut pas créer ni utiliser la clé d’accès pour le moment.",
+      "fix": "Sur un Mac, ajoutez une empreinte dans Réglages Système → Touch ID et mot de passe. Sous Windows, configurez Windows Hello. Ou utilisez votre téléphone ou une app de mots de passe qui enregistre les clés d’accès. Puis annulez et réessayez.",
+      "cancel": "Annuler"
     }
   },
   "handoff": {

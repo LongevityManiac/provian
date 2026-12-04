@@ -5404,7 +5404,8 @@
       "failed": "Hindi ma-set up ang passkey: {{message}}",
       "noPrf": "Hindi kayang protektahan ng passkey na ito ang isang wallet sa browser na ito. I-save ang passkey sa iCloud Keychain, Google Password Manager o isang password manager na sumusuporta sa passkey encryption, sa kasalukuyang bersyon ng Chrome, Safari o Edge, at subukang muli.",
       "prfUnsupported": "Hindi magagamit ng browser na ito ang passkey para protektahan ang wallet, dahil hindi nito sinusuportahan ang passkey encryption. Buksan ang Provian sa kasalukuyang bersyon ng Safari, Chrome o Edge.",
-      "useCreatedPasskey": "Magpatuloy gamit ang passkey na ginawa mo"
+      "useCreatedPasskey": "Magpatuloy gamit ang passkey na ginawa mo",
+      "noPlatform": "Walang nakikitang naka-set up na Touch ID, Face ID o Windows Hello ang browser na ito sa device na ito. Sa Mac, magdagdag ng fingerprint sa System Settings → Touch ID & Password; sa Windows, i-set up ang Windows Hello. Gumagana rin ang iyong phone o isang password app na nagse-save ng passkey."
     },
     "backup": {
       "title": "I-back up ang wallet mo",
@@ -5486,6 +5487,12 @@
       "title": "Nasa App Store na ang Provian",
       "body": "Ilipat ang wallet mo sa iPhone app: i-install ito, pagkatapos buksan dito ang Idagdag ang phone mo para mailipat ang wallet na ito.",
       "open": "Kunin sa App Store"
+    },
+    "passkeyWait": {
+      "title": "Hinihintay ang iyong passkey",
+      "body": "Hindi pa nagpapakita ang browser mo ng window para sa passkey. Kung may bukas, tapusin mo roon. Kung walang lumabas, wala pang paraan ang device na ito para gumawa o gumamit ng passkey ngayon.",
+      "fix": "Sa Mac, magdagdag ng fingerprint sa System Settings → Touch ID & Password. Sa Windows, i-set up ang Windows Hello. O gamitin ang iyong phone o isang password app na nagse-save ng passkey. Pagkatapos ay i-cancel at subukan ulit.",
+      "cancel": "I-cancel"
     }
   },
   "handoff": {

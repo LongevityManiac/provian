@@ -19,7 +19,7 @@ import BackButton from '../components/BackButton';
 import KeyboardSafeScrollView from '../components/KeyboardSafeScrollView';
 import { COLORS, SPACING, BORDER_RADIUS } from '../constants/theme';
 import { createVault, hasUnfinishedPasskey, hasVault, PasskeyNoPrfError } from './web/webVault';
-import { PasskeyCancelledError, PasskeyUnavailableError, prfSupport, webAuthnAvailable } from './web/passkey';
+import { PasskeyCancelledError, PasskeyUnavailableError, platformAuthenticatorAvailable, prfSupport, webAuthnAvailable } from './web/passkey';
 import { MAX_PIN_LENGTH, MIN_PIN_LENGTH, pinIsAcceptable } from './web/keyDerivation';
 
 type ScreenProps = { navigation: { goBack(): void; canGoBack(): boolean; navigate(name: string): void } } & Record<string, unknown>;
@@ -33,9 +33,13 @@ export function WebVaultSetup({ onDone, onBack }: { onDone: () => void; onBack?:
     // 'no' only when the browser itself says it has no PRF: then no passkey is offered at all.
     const [prf, setPrf] = useState<'yes' | 'no' | 'unknown'>('unknown');
     const [resume, setResume] = useState(hasUnfinishedPasskey());
+    // false when the browser says this device has no Touch ID, Face ID or Windows Hello ready: the
+    // person is told how to set one up before pressing the button (a passkey app may still answer).
+    const [platformReady, setPlatformReady] = useState(true);
     useEffect(() => {
         let live = true;
         prfSupport().then(answer => { if (live) setPrf(answer); }, () => undefined);
+        platformAuthenticatorAvailable().then(ready => { if (live) setPlatformReady(ready); }, () => undefined);
         return () => { live = false; };
     }, []);
     const supported = webAuthnAvailable() && prf !== 'no';
@@ -72,6 +76,7 @@ export function WebVaultSetup({ onDone, onBack }: { onDone: () => void; onBack?:
                     <Text style={styles.error}>{t(webAuthnAvailable() ? 'webApp.vault.prfUnsupported' : 'webApp.vault.noPasskeys')}</Text>
                 ) : (
                     <>
+                        {!platformReady && <Text style={styles.warning} testID="web-vault-no-platform">{t('webApp.vault.noPlatform')}</Text>}
                         <Text style={styles.label}>{t('webApp.vault.pinLabel')}</Text>
                         <TextInput style={styles.input} value={pin} onChangeText={setPin} secureTextEntry maxLength={MAX_PIN_LENGTH}
                             placeholder={t('webApp.vault.pinPlaceholder', { min: MIN_PIN_LENGTH })} placeholderTextColor={COLORS.textMuted}
@@ -115,6 +120,7 @@ const styles = StyleSheet.create({
     input: { backgroundColor: COLORS.surfaceHighlight, color: COLORS.chrome, borderRadius: BORDER_RADIUS.m, paddingHorizontal: SPACING.m, paddingVertical: SPACING.m, fontSize: 17, marginBottom: SPACING.s },
     note: { color: COLORS.textMuted, fontSize: 13, lineHeight: 19, marginBottom: SPACING.m },
     error: { color: COLORS.error, fontSize: 14, marginBottom: SPACING.m },
+    warning: { color: COLORS.warning, fontSize: 14, lineHeight: 20, marginBottom: SPACING.m },
     primary: { backgroundColor: COLORS.primary, borderRadius: BORDER_RADIUS.m, paddingVertical: SPACING.m, alignItems: 'center' },
     disabled: { opacity: 0.6 },
     primaryText: { color: COLORS.onPrimary, fontSize: 16, fontFamily: 'Inter_600SemiBold' },

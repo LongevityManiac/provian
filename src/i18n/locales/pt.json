@@ -5404,7 +5404,8 @@
       "failed": "Não foi possível configurar a chave de acesso: {{message}}",
       "noPrf": "Esta chave de acesso não pode proteger uma carteira neste navegador. Salve a chave de acesso nas Chaves do iCloud, no Gerenciador de senhas do Google ou em um gerenciador de senhas compatível com criptografia por chave de acesso, em uma versão atual do Chrome, Safari ou Edge, e tente de novo.",
       "prfUnsupported": "Este navegador não pode usar uma chave de acesso para proteger uma carteira, porque não oferece criptografia por chave de acesso. Abra o Provian em uma versão atual do Safari, Chrome ou Edge.",
-      "useCreatedPasskey": "Continuar com a chave de acesso criada"
+      "useCreatedPasskey": "Continuar com a chave de acesso criada",
+      "noPlatform": "Este navegador não encontra Touch ID, Face ID ou Windows Hello configurado neste dispositivo. No Mac, adicione uma digital em Ajustes do Sistema → Touch ID e Senha; no Windows, configure o Windows Hello. Seu celular ou um app de senhas que salve chaves de acesso também funciona."
     },
     "backup": {
       "title": "Faça backup da sua carteira",
@@ -5486,6 +5487,12 @@
       "title": "O Provian está na App Store",
       "body": "Leve sua carteira para o app de iPhone: instale-o e depois abra Adicionar seu telefone aqui para trazer esta carteira.",
       "open": "Baixar na App Store"
+    },
+    "passkeyWait": {
+      "title": "Aguardando sua chave de acesso",
+      "body": "Seu navegador ainda não mostrou uma janela de chave de acesso. Se houver uma aberta, conclua por lá. Se nada apareceu, este dispositivo não tem agora como criar ou usar a chave de acesso.",
+      "fix": "No Mac, adicione uma digital em Ajustes do Sistema → Touch ID e Senha. No Windows, configure o Windows Hello. Ou use seu celular ou um app de senhas que salve chaves de acesso. Depois cancele e tente de novo.",
+      "cancel": "Cancelar"
     }
   },
   "handoff": {
