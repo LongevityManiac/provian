@@ -8,7 +8,7 @@ Abundance is coming. The people building AI, robots and cheap, clean energy say 
 
 What none of them has explained is how it reaches everyone. Between the economy we have, built on jobs and wages, and the one they describe, there is a gap, and no one has drawn the bridge across it. The usual answer is that the jobs go and a check arrives. A floor may well be needed. A floor is not a bridge.
 
-This is the bridge. Deliver abundance to everyone, by making work the source of money.
+This is the bridge. Deliver abundance to everyone, by making work the source of money. And when the machines do the work, the money still comes home to people: to the person behind every machine, and a share of all of it to everyone.
 
 Since the first king stamped his face on a coin, money has come from the top. Kings minted it, then banks, then central banks, and everyone else has had to earn it from someone who already held it.
 
@@ -34,7 +34,7 @@ Work becomes the source of money, everywhere. In a hundred years no one will rem
 
 AI does not kill us. An AI in this economy earns only from work that can be proven, and to be trusted with anything that matters it must burn some of what it earned and show its record, the bad with the good. Trust wins it more work, and more work is its only way to more trust. The doors it wants to pass through are held by people. It needs us alive.
 
-No one is left with nothing. Every time work mints, a share is set aside for every person, whether they work or not.
+No one is left with nothing. Every time work mints, a share goes to every person, whether they work or not. As the machines do more of the work, they carry more of it.
 
 You can tell what is real, because anything that matters comes with proof.
 

@@ -20,7 +20,7 @@ Provian's purpose is to deliver the abundance AI creates to everyone. Its method
 
 AI is on course to produce more wealth than any technology in history. What the promise of abundance has lacked is a route to it: a way for an economy that runs on jobs and wages to become one where machines do much of the work. Left alone, that value flows to whoever owns the models, the platforms, and the compute, and everyone else gets nothing to show for their part. A basic income can keep people afloat; it cannot say what they contributed, and it leaves their standing to political will.
 
-Provian is built to be that route: human abundance, with no one left behind. People earn from the AI boom directly, for their own work and for their agents' work, paid at the source in a currency whose supply grows as the work grows. All it takes is a phone or a browser.
+Provian is built to be that route: human abundance, with no one left behind. People earn from the AI boom directly, for their own work and for their agents' work, paid at the source in a currency whose supply grows as the work grows. What the machines earn returns to people: most of an agent's earnings go to the person behind it, and a share of every mint goes through the Foundation to everyone, whether they work or not. All it takes is a phone or a browser.
 
 The same mechanism answers the safety question. Agents now act, pay, and work on their own, and the systems that admit them check only a credential, which proves nothing about what an agent has done. A witnessed record of work does. The receipt that pays for the work is the receipt that holds the agent accountable.
 

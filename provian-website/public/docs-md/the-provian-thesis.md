@@ -14,7 +14,7 @@ A Living Document · December 2026 · Provian Technologies
 
 *Every phone is a compute center. Every person is a participant in the future. Pick it up.*
 
-Abundance is the promise made for AI, and it is a credible one. What has gone unexplained is the passage to it. The economy in use today pays people through jobs and creates its money at the top, and an economy in which machines do most of the work has no settled way to do either. Provian's purpose is to close that gap, so that the abundance reaches everyone, and it does so by changing where money begins.
+Abundance is the promise made for AI, and it is a credible one. What has gone unexplained is the passage to it. The economy in use today pays people through jobs and creates its money at the top, and an economy in which machines do most of the work has no settled way to do either. Provian's purpose is to close that gap, so that the abundance reaches everyone, and it does so by changing where money begins. As machines do more of the work, what they earn returns to people: to the person behind each agent, and through the Foundation to everyone.
 
 For most of human history, wealth was what a person produced: the harvest brought in, the honey gathered, the goods made and traded. Money came later, as a way to count that output and carry it, and from the first royal mint to the modern central bank its creation has sat at the top, reaching the people who do the work last. Provian puts the starting point back where the value has always come from. Work, witnessed wherever it happens, becomes the source of money.
 

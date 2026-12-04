@@ -312,7 +312,7 @@ The specific ways this thesis could be wrong:
 
 We are entering an exponential-output world, and the monetary models built for the industrial era will fail in it, worst of all when the exponential case arrives most strongly. Parity minting is the best answer yet to what money must do there: supply that grows with witnessed work, new units that go to whoever did the work, and a burn that keeps the economy open to whoever comes next. And because ownership is recorded apart from the key, what a participant earns can be kept through a stolen key or a broken cipher.
 
-Carried far enough, that is work as the source of money: issued where output happens, to whoever produced it, in any place work can be witnessed. It is also the route by which abundant output becomes income for the people living through it.
+Carried far enough, that is work as the source of money: issued where output happens, to whoever produced it, in any place work can be witnessed. It is also the route by which abundant output, most of it made by machines, becomes income for people: for whoever stands behind a machine, and for everyone.
 
 Contribution must remain legible. Legibility requires measurement. Measurement requires a yardstick that keeps its meaning. Parity money is that yardstick.
 
