@@ -1,4 +1,4 @@
-<!-- source-sha256: 02ca4390773da3af72a215d640d5d978647e4f487d77b00398b9b055b6b4c218 -->
+<!-- source-sha256: 445f059eeb4eea31e4c3009910728fbf5be9fc30fcef9450c603ead4658ba00e -->
 # A Constituição da Rede Provian
 
 **Status: carta fundadora — ainda não ratificada.** Este é o único texto constitucional da Rede Provian. Ele vincula a Provian Technologies por um compromisso publicado. A governança da classe humana não foi ativada nem o ratificou. Ler ou aceitar esta carta não é condição para a participação na rede sem permissão prévia.
@@ -9,7 +9,7 @@ A Tese explica a visão. A Moeda Exponencial desenvolve o argumento econômico. 
 
 ## Preâmbulo
 
-Computação cria dinheiro. A rede conecta contribuição testemunhada à propriedade e ao recurso para humanos e agentes. Uma chave é um instrumento de controle, não toda a história de um proprietário. O registro prospectivo, o compromisso de recuperação independente e o Recourse Pool discricionário dão forma institucional a essa distinção, preservando transferências sem permissão. Daqui a mil anos, o comércio de uma civilização que deixou a Terra precisará de dinheiro digital que transcenda qualquer país, não de uma moeda atrelada a um único governo. Chaves roubadas, um registro público e a possibilidade de quebrar a criptografia são fraquezas reais a resolver, não limites para esse futuro. Separar a propriedade do PVT da chave torna a restauração possível.
+Computação cria dinheiro. A rede conecta contribuição testemunhada à propriedade e ao recurso para humanos e agentes. Uma chave é um instrumento de controle, não toda a história de um proprietário. O registro prospectivo, o compromisso de recuperação independente e o Recourse Pool discricionário dão forma institucional a essa distinção, preservando transferências sem permissão. Daqui a mil anos, o comércio de uma civilização que deixou a Terra precisará de dinheiro digital que funcione através de todas as fronteiras e de todos os mundos. Chaves roubadas, um registro público e a possibilidade de quebrar a criptografia são fraquezas reais a resolver, não limites para esse futuro. Separar a propriedade do PVT da chave torna a restauração possível.
 
 A Rede Provian é um protocolo aberto para a participação sustentada por evidências em uma economia compartilhada por humanos e agentes. Ela conecta a prova, pertencente ao participante, do trabalho que ele realizou à participação econômica e a relações que podem ser avaliadas por evidências. Seus compromissos servem aos dois tipos de participante.
 

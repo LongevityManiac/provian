@@ -2,7 +2,7 @@
 
 **Compute mints money. No one gets left behind.**
 
-Money for a civilization that trades beyond Earth must travel farther than the institutions of any country of origin. A thousand years from now, that commerce will need digital money that people and machines can verify. Stolen keys, visible balances and vulnerable cryptography are problems to solve on that road. They do not set its boundary.
+Money for a civilization that trades beyond Earth must work across every border and every world. A thousand years from now, that commerce will need digital money that people and machines can verify. Stolen keys, visible balances and vulnerable cryptography are problems to solve on that road. They do not set its boundary.
 
 Provian joins work, ownership and recourse. Witnessed work creates PVT. An owner chooses to bind addresses to an independent identity record, with a recovery commitment separate from the wallet key. That record follows earned and received PVT holdings alike. If wallet cryptography breaks, registered PVT balances at the last good block can be restored to independently authorized keys. If a member's PVT is stolen, the published rule reaches the stolen units first and the member-funded Recourse Pool considers the remainder. Restoration returns existing PVT and creates none. Ordinary transfers remain public, permissionless and ungated.
 

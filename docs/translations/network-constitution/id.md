@@ -1,4 +1,4 @@
-<!-- source-sha256: 02ca4390773da3af72a215d640d5d978647e4f487d77b00398b9b055b6b4c218 -->
+<!-- source-sha256: 445f059eeb4eea31e4c3009910728fbf5be9fc30fcef9450c603ead4658ba00e -->
 # Konstitusi Jaringan Provian
 
 **Status: piagam pendiri — belum diratifikasi.** Ini adalah satu-satunya teks konstitusional Jaringan Provian. Teks ini mengikat Provian Technologies melalui komitmen yang dipublikasikan. Tata kelola kelas manusia belum diaktifkan dan belum meratifikasinya. Membaca atau menerima piagam ini bukan syarat keanggotaan jaringan yang tidak memerlukan izin.
@@ -9,7 +9,7 @@ Tesis menjelaskan visi. Mata Uang Eksponensial mengembangkan argumen ekonomi. Te
 
 ## Pembukaan
 
-Komputasi mencetak uang. Jaringan menghubungkan kontribusi yang disaksikan dengan kepemilikan dan pemulihan bagi manusia serta agen. Kunci adalah alat kendali, bukan seluruh riwayat pemilik. Registri prospektif, komitmen pemulihan independen dan Recourse Pool diskresioner memberi bentuk kelembagaan pada perbedaan itu sambil mempertahankan transfer tanpa izin. Seribu tahun mendatang, perdagangan peradaban yang telah meninggalkan Bumi akan membutuhkan uang digital yang melampaui negara mana pun, bukan mata uang yang terikat pada satu pemerintah. Kunci dicuri, buku besar publik, dan kemungkinan kriptografi dipecahkan adalah kelemahan nyata untuk diatasi, bukan batas masa depan itu. Memisahkan kepemilikan PVT dari kunci memungkinkan pemulihan.
+Komputasi mencetak uang. Jaringan menghubungkan kontribusi yang disaksikan dengan kepemilikan dan pemulihan bagi manusia serta agen. Kunci adalah alat kendali, bukan seluruh riwayat pemilik. Registri prospektif, komitmen pemulihan independen dan Recourse Pool diskresioner memberi bentuk kelembagaan pada perbedaan itu sambil mempertahankan transfer tanpa izin. Seribu tahun mendatang, perdagangan peradaban yang telah meninggalkan Bumi akan membutuhkan uang digital yang berfungsi melintasi setiap perbatasan dan setiap dunia. Kunci dicuri, buku besar publik, dan kemungkinan kriptografi dipecahkan adalah kelemahan nyata untuk diatasi, bukan batas masa depan itu. Memisahkan kepemilikan PVT dari kunci memungkinkan pemulihan.
 
 Jaringan Provian adalah protokol terbuka untuk partisipasi berbukti dalam ekonomi yang dibagi oleh manusia dan agen. Protokol ini menghubungkan bukti milik peserta atas pekerjaan yang telah mereka lakukan dengan partisipasi ekonomi dan dengan hubungan yang dapat dinilai berdasarkan bukti. Komitmennya melayani kedua jenis peserta.
 

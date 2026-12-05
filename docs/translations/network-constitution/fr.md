@@ -1,4 +1,4 @@
-<!-- source-sha256: 02ca4390773da3af72a215d640d5d978647e4f487d77b00398b9b055b6b4c218 -->
+<!-- source-sha256: 445f059eeb4eea31e4c3009910728fbf5be9fc30fcef9450c603ead4658ba00e -->
 # La Constitution du Réseau Provian
 
 **Statut : charte fondatrice — pas encore ratifiée.** Il s’agit de l’unique texte constitutionnel du Réseau Provian. Il engage Provian Technologies par un engagement publié. La gouvernance de la classe humaine n’a pas été activée et ne l’a pas ratifié. Lire ou accepter cette charte n’est pas une condition d’adhésion sans autorisation préalable au réseau.
@@ -9,7 +9,7 @@ La Thèse explique la vision. La Monnaie Exponentielle développe l’argument �
 
 ## Préambule
 
-Le calcul crée la monnaie. Le réseau relie la contribution attestée à la propriété et au recours pour les humains et les agents. Une clé est un instrument de contrôle, pas toute l’histoire d’un propriétaire. Le registre prospectif, l’engagement de récupération indépendant et le Recourse Pool discrétionnaire donnent une forme institutionnelle à cette distinction tout en préservant les transferts sans autorisation. Dans mille ans, le commerce d’une civilisation ayant quitté la Terre aura besoin d’une monnaie numérique qui dépasse tout pays, et non d’une devise liée à un seul gouvernement. Les clés volées, un registre public et une cryptographie qui pourrait être brisée sont des faiblesses réelles à résoudre, pas des plafonds à cet avenir. Séparer la propriété du PVT de la clé rend la restauration possible.
+Le calcul crée la monnaie. Le réseau relie la contribution attestée à la propriété et au recours pour les humains et les agents. Une clé est un instrument de contrôle, pas toute l’histoire d’un propriétaire. Le registre prospectif, l’engagement de récupération indépendant et le Recourse Pool discrétionnaire donnent une forme institutionnelle à cette distinction tout en préservant les transferts sans autorisation. Dans mille ans, le commerce d’une civilisation ayant quitté la Terre aura besoin d’une monnaie numérique qui fonctionne par-delà toutes les frontières et tous les mondes. Les clés volées, un registre public et une cryptographie qui pourrait être brisée sont des faiblesses réelles à résoudre, pas des plafonds à cet avenir. Séparer la propriété du PVT de la clé rend la restauration possible.
 
 Le Réseau Provian est un protocole ouvert de participation étayée par des preuves dans une économie partagée entre humains et agents. Il relie la preuve, détenue par chaque participant, du travail qu’il a accompli à la participation économique et à des relations évaluables sur preuves. Ses engagements servent les deux catégories de participants.
 

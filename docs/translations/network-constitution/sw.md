@@ -1,4 +1,4 @@
-<!-- source-sha256: 02ca4390773da3af72a215d640d5d978647e4f487d77b00398b9b055b6b4c218 -->
+<!-- source-sha256: 445f059eeb4eea31e4c3009910728fbf5be9fc30fcef9450c603ead4658ba00e -->
 # Katiba ya Mtandao wa Provian
 
 **Hali: hati ya uanzilishi — bado haijaridhiwa.** Hii ndiyo maandishi pekee ya katiba ya Mtandao wa Provian. Inaifunga Provian Technologies kupitia ahadi iliyochapishwa. Utawala wa kundi la binadamu haujaamilishwa na haujairidhia. Kusoma au kukubali hati hii si sharti la uanachama wa mtandao usiohitaji ruhusa.
@@ -9,7 +9,7 @@ Tasnifu inaeleza dira. Sarafu ya Ukuaji wa Kielelezo inakuza hoja ya kiuchumi. T
 
 ## Dibaji
 
-Ukokotoaji huzalisha pesa. Mtandao huunganisha mchango ulioshuhudiwa na umiliki na urejeshaji kwa binadamu na mawakala. Ufunguo ni kifaa cha udhibiti, si historia yote ya mmiliki. Rejista ya kuanzia usajili, ahadi huru ya urejeshaji na Recourse Pool yenye maamuzi ya hiari huipa tofauti hiyo muundo wa taasisi huku zikihifadhi uhamisho bila ruhusa. Miaka elfu ijayo, biashara katika ustaarabu uliotoka Duniani itahitaji fedha za kidijitali zinazovuka nchi yoyote moja, si sarafu iliyofungamana na serikali moja. Funguo zilizoibiwa, daftari la umma na uwezekano wa kuvunjwa kwa kriptografia ni udhaifu halisi wa kutatua, si ukomo wa mustakabali huo. Kutenganisha umiliki wa PVT na ufunguo huwezesha urejeshaji.
+Ukokotoaji huzalisha pesa. Mtandao huunganisha mchango ulioshuhudiwa na umiliki na urejeshaji kwa binadamu na mawakala. Ufunguo ni kifaa cha udhibiti, si historia yote ya mmiliki. Rejista ya kuanzia usajili, ahadi huru ya urejeshaji na Recourse Pool yenye maamuzi ya hiari huipa tofauti hiyo muundo wa taasisi huku zikihifadhi uhamisho bila ruhusa. Miaka elfu ijayo, biashara katika ustaarabu uliotoka Duniani itahitaji fedha za kidijitali zinazofanya kazi kuvuka kila mpaka na kila ulimwengu. Funguo zilizoibiwa, daftari la umma na uwezekano wa kuvunjwa kwa kriptografia ni udhaifu halisi wa kutatua, si ukomo wa mustakabali huo. Kutenganisha umiliki wa PVT na ufunguo huwezesha urejeshaji.
 
 Mtandao wa Provian ni itifaki wazi kwa ushiriki unaoungwa mkono na ushahidi katika uchumi wa pamoja wa binadamu na mawakala. Unaunganisha uthibitisho anaoumiliki mshiriki wa kazi aliyoifanya na ushiriki wa kiuchumi pamoja na mahusiano yanayoweza kutathminiwa kwa ushahidi. Ahadi zake hutumikia aina zote mbili za washiriki.
 

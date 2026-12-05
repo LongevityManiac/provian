@@ -26,7 +26,7 @@ This is not a theory. It runs today on a phone, in a browser, and on the machine
 
 And this is only the beginning. It starts with AI work, code, payments and promises between people. It ends with all work: every farm, every building site, every factory, every stage. That includes work with nothing digital in it, and work that only the person it was done for can vouch for: a lesson taught, a patient cared for, a song. Technology will make all of it possible to witness. Building those witnesses is the work ahead, and it is open to all of us: the inventors, the artists, anyone who can see a new way to prove that work was done. Whatever can be witnessed mints. The proof belongs to the worker, and nobody is watched.
 
-Call it an uprising, but nothing burns. The dollar will be around for a long time, and this runs alongside it. Whoever builds more still earns more. This is capitalism with the mint handed back to the people who do the work.
+This changes where money comes from, and nothing burns. The dollar isn't going anywhere, and this runs alongside it. Whoever builds more still earns more. This is capitalism with the mint handed back to the people who do the work.
 
 What will this money buy? One day, perhaps, food, rent, a seat on a ship. No one can promise that, and we will never set its price. But it has a job today. AI can counterfeit a face, a voice, a year of work. It cannot counterfeit work that was witnessed, and this money comes from nowhere else. That makes it the money you spend to be believed: to be hired, trusted or let through a door, a person or an AI gives some of it up for good and shows a real record. The more of the world that can be faked, the more that will matter.
 

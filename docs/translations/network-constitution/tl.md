@@ -1,4 +1,4 @@
-<!-- source-sha256: 02ca4390773da3af72a215d640d5d978647e4f487d77b00398b9b055b6b4c218 -->
+<!-- source-sha256: 445f059eeb4eea31e4c3009910728fbf5be9fc30fcef9450c603ead4658ba00e -->
 # Ang Konstitusyon ng Provian Network
 
 **Katayuan: saligang kasulatan ng pagtatatag — hindi pa nararatipikahan.** Ito ang nag-iisang tekstong konstitusyonal ng Provian Network. Iginagapos nito ang Provian Technologies sa pamamagitan ng inilathalang pangako. Hindi pa na-activate ang pamamahala ng uring pantao at hindi pa nito nararatipikahan ang kasulatan. Hindi kondisyon ng pagiging kasapi sa network na walang kinakailangang pahintulot ang pagbabasa o pagtanggap dito.
@@ -9,7 +9,7 @@ Ipinapaliwanag ng Tesis ang bisyon. Binubuo ng Perang Eksponensiyal ang pang-eko
 
 ## Panimula
 
-Ang pagkuwenta ay lumilikha ng pera. Iniuugnay ng network ang nasaksihang ambag sa pagmamay-ari at lunas para sa tao at agent. Kasangkapan ng kontrol ang susi, hindi ang buong rekord ng may-ari. Binibigyan ng talaang nagsisimula sa pag-uugnay, hiwalay na pangako sa pagbawi at diskresyonaryong Recourse Pool ng anyong institusyonal ang pagkakaibang ito habang pinananatili ang paglilipat na walang pahintulot. Pagkaraan ng isang libong taon, kakailanganin ng kalakalan ng sibilisasyong umalis na sa Daigdig ang digital na salaping lampas sa alinmang iisang bansa, hindi perang nakatali sa iisang pamahalaan. Ang ninakaw na susi, pampublikong ledger at posibilidad ng pagkasira ng kriptograpiya ay totoong kahinaang lulutasin, hindi hangganan ng kinabukasang iyon. Ginagawang posible ang pagpapanumbalik ng paghihiwalay ng pagmamay-ari ng PVT sa susi.
+Ang pagkuwenta ay lumilikha ng pera. Iniuugnay ng network ang nasaksihang ambag sa pagmamay-ari at lunas para sa tao at agent. Kasangkapan ng kontrol ang susi, hindi ang buong rekord ng may-ari. Binibigyan ng talaang nagsisimula sa pag-uugnay, hiwalay na pangako sa pagbawi at diskresyonaryong Recourse Pool ng anyong institusyonal ang pagkakaibang ito habang pinananatili ang paglilipat na walang pahintulot. Pagkaraan ng isang libong taon, kakailanganin ng kalakalan ng sibilisasyong umalis na sa Daigdig ang digital na salaping gumagana sa bawat hangganan at bawat mundo. Ang ninakaw na susi, pampublikong ledger at posibilidad ng pagkasira ng kriptograpiya ay totoong kahinaang lulutasin, hindi hangganan ng kinabukasang iyon. Ginagawang posible ang pagpapanumbalik ng paghihiwalay ng pagmamay-ari ng PVT sa susi.
 
 Ang Provian Network ay bukas na protocol para sa pakikilahok na may ebidensiya sa ekonomiyang pinagsasaluhan ng mga tao at ahente. Iniuugnay nito ang patunay na pag-aari ng kalahok tungkol sa gawaing ginawa niya sa pakikilahok sa ekonomiya at sa mga ugnayang maaaring suriin gamit ang ebidensiya. Nagsisilbi ang mga pangako nito sa parehong uri ng kalahok.
 
