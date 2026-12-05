@@ -1,3 +1,7 @@
+## 1.20.4
+
+- An agent wallet created with its operator's own passphrase keeps earning. In 1.20.3 the record of that passphrase was tied to the keystore's encrypted bytes, and the Recourse setup re-encrypts the keystore under the same passphrase right after the wallet is created, so the observer still refused to earn and raised a recovery alarm. The record now names the wallet and its address, and a record 1.20.3 wrote counts. Once this machine's at-rest secret opens the keystore (after a restore, for example), the record is deleted, so a later loss of that secret still stops earning and alarms.
+
 ## 1.20.3
 
 - `create-agent-wallet --name "My Agent"` works: a display name with spaces or other characters becomes a valid agent id (`My-Agent`), and a name that is already a valid id is used as it is. An invalid `--agent-id` is refused with a plain explanation instead of "registration config is malformed".

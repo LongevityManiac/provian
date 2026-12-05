@@ -7,15 +7,17 @@
  * Without this record the observer could not tell that keystore from one whose at-rest secret was
  * lost, so it refused to earn and raised a recovery alarm for a key nobody had lost.
  *
- * The record holds no secret: the wallet id and a hash of the keystore's encrypted key. It applies
- * only to the exact keystore it names; once the key is re-encrypted (restore, rotation) the hash no
- * longer matches and the record is ignored, so a later loss of the at-rest secret still alarms.
+ * The record holds no secret: the wallet id and address it applies to. It is not tied to the
+ * encrypted bytes, because the keystore is re-encrypted under the same passphrase in ordinary use
+ * (the Recourse binding adds its recovery material right after the wallet is created). A keystore
+ * later re-encrypted under the at-rest secret (restore, rotation) no longer needs the record: the
+ * at-rest check deletes it the first time the at-rest secret opens the keystore, so a later loss of
+ * that secret still alarms.
  */
 
 import * as fs from 'fs';
 import * as path from 'path';
 import { homedir } from 'os';
-import { createHash } from 'crypto';
 import type { AgentKeystore } from './keystore';
 
 export const OPERATOR_PASSPHRASE_MARKER_PATH = path.join(homedir(), '.provian', 'agent-keystore.passphrase-held.json');
@@ -23,14 +25,8 @@ export const OPERATOR_PASSPHRASE_MARKER_PATH = path.join(homedir(), '.provian', 
 interface OperatorPassphraseMarker {
   readonly version: 1;
   readonly wallet_id: string;
-  readonly keystore_sha256: string;
-}
-
-/** A hash of the keystore's encrypted key, which changes whenever the key is re-encrypted. */
-export function keystoreCiphertextDigest(keystore: AgentKeystore): string {
-  return createHash('sha256')
-    .update([keystore.wallet_id, keystore.address.toLowerCase(), keystore.crypto.ciphertext, keystore.crypto.iv, keystore.crypto.tag].join('\n'))
-    .digest('hex');
+  /** Absent in records written by SDK 1.20.3, which named the wallet id alone for this purpose. */
+  readonly address?: string;
 }
 
 /** Records that `keystore` is encrypted under the operator's own passphrase. */
@@ -41,7 +37,7 @@ export function recordOperatorPassphraseKeystore(
   const marker: OperatorPassphraseMarker = {
     version: 1,
     wallet_id: keystore.wallet_id,
-    keystore_sha256: keystoreCiphertextDigest(keystore),
+    address: keystore.address.toLowerCase(),
   };
   fs.mkdirSync(path.dirname(markerPath), { recursive: true, mode: 0o700 });
   const tmp = `${markerPath}.${process.pid}.tmp`;
@@ -50,7 +46,7 @@ export function recordOperatorPassphraseKeystore(
   try { fs.chmodSync(markerPath, 0o600); } catch { /* best effort on non-POSIX FS */ }
 }
 
-/** True only when the record names exactly this keystore. Never throws. */
+/** True only when the record names this keystore's wallet (and address, when it records one). Never throws. */
 export function isOperatorPassphraseKeystore(
   keystore: AgentKeystore,
   markerPath: string = OPERATOR_PASSPHRASE_MARKER_PATH,
@@ -58,9 +54,16 @@ export function isOperatorPassphraseKeystore(
   try {
     const parsed = JSON.parse(fs.readFileSync(markerPath, 'utf8')) as Partial<OperatorPassphraseMarker>;
     return parsed.version === 1
+      && typeof parsed.wallet_id === 'string'
       && parsed.wallet_id === keystore.wallet_id
-      && parsed.keystore_sha256 === keystoreCiphertextDigest(keystore);
+      && (parsed.address === undefined
+        || (typeof parsed.address === 'string' && parsed.address === keystore.address.toLowerCase()));
   } catch {
     return false;
   }
+}
+
+/** Deletes the record: the keystore is now opened by the at-rest secret. Never throws. */
+export function forgetOperatorPassphraseKeystore(markerPath: string = OPERATOR_PASSPHRASE_MARKER_PATH): void {
+  try { fs.unlinkSync(markerPath); } catch { /* absent already, or not ours to remove */ }
 }

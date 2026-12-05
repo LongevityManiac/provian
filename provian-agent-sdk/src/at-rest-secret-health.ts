@@ -21,13 +21,14 @@ import { guardedFetch as fetch, guardedFetcher } from './guarded-fetch';
  * A keystore its operator encrypted under a passphrase of their own (`create-agent-wallet` with
  * PROVIAN_KEYSTORE_PASSPHRASE) never had an at-rest secret, and its key is not lost: the operator
  * holds the passphrase. It is `ok` when PROVIAN_KEYSTORE_PASSPHRASE opens it, or when the
- * operator-passphrase record names exactly this keystore (operator-passphrase-marker.ts).
+ * operator-passphrase record names this wallet (operator-passphrase-marker.ts). Once the at-rest
+ * secret opens the keystore the record is deleted, so a later loss of that secret still alarms.
  */
 
 import { hostname } from 'node:os';
 import { loadKeystore, decryptKeystore, getDefaultKeystorePath, type AgentKeystore } from './keystore';
 import { readLocalKeystoreSecret, LOCAL_KEYSTORE_SECRET_PATH } from './local-keystore-secret';
-import { isOperatorPassphraseKeystore } from './operator-passphrase-marker';
+import { forgetOperatorPassphraseKeystore, isOperatorPassphraseKeystore } from './operator-passphrase-marker';
 
 export type AtRestSecretReason =
   | 'at_rest_secret_missing'
@@ -50,6 +51,8 @@ export interface AtRestSecretHealthDeps {
   envPassphrase?: () => string | null;
   /** Whether the operator-passphrase record names this keystore. Defaults to the real record. */
   isOperatorPassphraseKeystore?: (keystore: AgentKeystore) => boolean;
+  /** Deletes the operator-passphrase record once the at-rest secret opens the keystore. */
+  forgetOperatorPassphraseKeystore?: () => void;
 }
 
 /**
@@ -70,10 +73,15 @@ export function checkAtRestSecretHealth(deps: AtRestSecretHealthDeps = {}): AtRe
 
   const secret = readSecret(secretPath);
   if (secret) {
+    let opened = false;
     try {
       tryDecrypt(keystore, secret);
-      return { ok: true };
+      opened = true;
     } catch { /* not the key's secret: the operator's own passphrase may still hold it */ }
+    if (opened) {
+      (deps.forgetOperatorPassphraseKeystore ?? (() => forgetOperatorPassphraseKeystore()))();
+      return { ok: true };
+    }
   }
 
   const envPassphrase = (deps.envPassphrase ?? (() => {
