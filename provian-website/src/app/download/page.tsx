@@ -32,9 +32,9 @@ export default function DownloadPage() {
           needed.
         </p>
 
-        {/* Apple, Android and Browser: each card names its platform, then explains. The Apple card carries the iPhone review status. */}
+        {/* iPhone, Android and Browser: each card names its platform, then explains. The iPhone card carries the iPhone review status. */}
         <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          <PendingStoreCard platform="ios_app_store" title="Apple" footer={<AddYourPhoneLink />} />
+          <PendingStoreCard platform="ios_app_store" title="iPhone" footer={<AddYourPhoneLink />} />
           <div className="glass flex flex-col p-7">
             <h2 className="font-display text-2xl font-semibold tracking-[-0.02em]">Android</h2>
             <p className="mt-3 flex-1 leading-7 text-text-secondary">Install Provian for Android from Google Play.</p>

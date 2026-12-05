@@ -18,7 +18,7 @@ export function PendingStoreCard({
   title,
 }: {
   platform: 'ios_app_store'
-  /** A short platform headline (the download page's "Apple"); the review status then leads the explanation. */
+  /** A short platform headline (the download page's "iPhone"); the review status then leads the explanation. */
   title?: string
   className?: string
   children?: ReactNode
