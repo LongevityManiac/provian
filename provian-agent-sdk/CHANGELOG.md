@@ -1,3 +1,8 @@
+## 1.20.3
+
+- `create-agent-wallet --name "My Agent"` works: a display name with spaces or other characters becomes a valid agent id (`My-Agent`), and a name that is already a valid id is used as it is. An invalid `--agent-id` is refused with a plain explanation instead of "registration config is malformed".
+- An agent wallet created with `PROVIAN_KEYSTORE_PASSPHRASE` (or a typed passphrase) earns. `create-agent-wallet` records that the keystore is encrypted under the operator's own passphrase (a record with no secret in it, tied to that exact keystore), so the observer no longer reads it as a lost at-rest secret, refuses to earn and raises a recovery alarm. The observer also accepts the keystore when `PROVIAN_KEYSTORE_PASSPHRASE` opens it. A wallet already made this way is fixed by running the same `create-agent-wallet` command again with its passphrase. A keystore whose at-rest secret is really lost still stops earning and alarms.
+
 ## 1.20.2
 
 - Alpine and other musl Linux are supported. Where the C library is musl, the install and the daemon fetch the same pinned Node.js release built for musl (x64 and arm64) from Node's unofficial-builds site (`unofficial-builds.nodejs.org`), checked against a SHA-256 written into the installer and the signed bundle, exactly as the official build is. A Linux whose C library cannot be told is refused before anything downloads.
