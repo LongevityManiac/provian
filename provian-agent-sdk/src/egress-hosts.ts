@@ -11,6 +11,7 @@ export interface EgressHostUse { readonly host: string; readonly use: string }
 /** The fixed hosts, after the relay itself. */
 export const EGRESS_ALLOW_HOSTS: readonly EgressHostUse[] = [
   { host: 'nodejs.org', use: "Provian's own Node runtime: at setup unless this machine already has it, and again if an update needs a newer one" },
+  { host: 'unofficial-builds.nodejs.org', use: "the same Node runtime built for Alpine and other musl Linux, in place of nodejs.org there" },
   { host: '1.1.1.1', use: "address lookups (DNS over HTTPS), only when this machine's own DNS can't give a real address" },
   { host: '8.8.8.8', use: 'the same lookups, when 1.1.1.1 does not answer' },
   { host: 'mainnet.base.org', use: 'on-chain and Commons acts on Base (PROVIAN_BASE_RPC_URL names another)' },

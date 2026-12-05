@@ -40,13 +40,13 @@ import {
     Text,
     StyleSheet,
     Animated,
-    useWindowDimensions,
     Image,
     ScrollView,
     ImageSourcePropType,
     Linking,
     Platform,
 } from 'react-native';
+import { useContentWidth } from '../../platform/desktopLayout';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -117,7 +117,7 @@ const UnifiedOnboardingScreen = ({ navigation }: any) => {
     const [currentStep, setCurrentStep] = useState(0);
     // The live window width, not one read at load: in a browser the window can be resized (or
     // can have no width yet when the page loads), and each step is exactly one window wide.
-    const { width: screenWidth } = useWindowDimensions();
+    const screenWidth = useContentWidth();
     const slideAnim = useRef(new Animated.Value(0)).current;
     const progressAnim = useRef(new Animated.Value(0)).current;
 
@@ -400,7 +400,7 @@ const StepShell = ({ index, children }: { index: number; children: React.ReactNo
     const childArray = React.Children.toArray(children);
     const footer = childArray[childArray.length - 1];
     const scrollContent = childArray.slice(0, -1);
-    const { width } = useWindowDimensions();
+    const width = useContentWidth();
 
     return (
         <View style={[styles.step, { width }]}>

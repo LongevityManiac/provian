@@ -13,17 +13,15 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import { requireBiometric, BiometricNotAvailableError, BiometricAuthError, clearBiometricFallback } from '../../core/security/requireBiometric';
-import { wipeWebStorage } from '../../platform/wipeWebStorage';
+import { requireBiometric, BiometricNotAvailableError, BiometricAuthError } from '../../core/security/requireBiometric';
+import { clearLocalWallet } from '../../core/wallet/clearLocalWallet';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as SecureStore from 'expo-secure-store';
 import { useTranslation } from 'react-i18next';
 import { COLORS, SPACING, GRADIENTS } from '../../constants/theme';
 import { useTheme } from '../../theme';
 import { useWalletStore } from '../../store/walletStore';
 import RelayAPIService, { type DataDeletionOutcome } from '../../services/RelayAPIService';
 import { useBiometricLabel } from '../../core/security/biometricLabel';
-import WalletCreationService from '../../core/wallet/WalletCreationService';
 import { deleteCloudBackup } from '../../core/recovery/cloud/CloudBackupV2';
 import { signInForRecovery } from '../../core/recovery/cloud/ProvianCloudKeychainSync';
 import BackButton, { BACK_BUTTON_SIZE } from '../../components/BackButton';
@@ -156,23 +154,13 @@ const DeleteAllDataScreen = ({ navigation }: any) => {
         try {
             console.log('[DeleteAllData] Starting local data deletion...');
 
-            // 2. Wipe wallet seed material via the canonical helper.
-            //    SeedManager.deleteAll() drops MNEMONIC + MASTER_SEED from
-            //    SecureStore, and WalletCreationService.deleteWallet() also
-            //    clears DERIVATION_VERSION and chain-address caches in
-            //    AsyncStorage.
-            try {
-                await WalletCreationService.getInstance().deleteWallet();
-                console.log('[DeleteAllData] Wallet seed material wiped');
-            } catch (walletErr) {
-                console.warn('[DeleteAllData] Wallet wipe failed (continuing):', walletErr);
-            }
-
-            // 3. Cloud backup deletion. The synced backup blob lives in its own
+            // 2. Cloud backup deletion. The synced backup blob lives in its own
             //     store (CloudBackupV2 -> iCloud Keychain on iOS / Google Drive
-            //     encrypted app folder on Android) and is NOT touched by the
-            //     local SecureStore/AsyncStorage wipes above. It must be deleted
-            //     explicitly when the user opts in, or it persists in the cloud.
+            //     encrypted app folder on Android and the web) and is NOT touched
+            //     by the local wipe below. It must be deleted explicitly when the
+            //     user opts in, or it persists in the cloud. It needs only the
+            //     wallet address read above, so it runs before the local wipe
+            //     (which also signs the browser out of Google Drive).
             let keptUnidentifiedBackup = false;
             let cloudDeleteFailed = false;
             if (deleteCloudBackupToo) {
@@ -185,54 +173,12 @@ const DeleteAllDataScreen = ({ navigation }: any) => {
                 }
             }
 
-            // 4. Clear the biometric-fallback flag so a fresh wallet starts
-            //    in normal (hardware-biometric) mode.
-            try {
-                await clearBiometricFallback();
-            } catch {
-                /* ignore */
-            }
+            // 3. This device's copy: the seed, the relay credentials, every app
+            //    setting, and in a browser the vault and its device key.
+            await clearLocalWallet();
+            console.log('[DeleteAllData] Local data cleared');
 
-            // 5. Best-effort cleanup of any other Provian SecureStore keys
-            //    not covered by the typed services above. Keys are stable
-            //    string constants in their owning modules; if any new key is
-            //    added it must be appended here AND its owning module's
-            //    delete helper must be called above.
-            const secureStoreKeys = [
-                'provian_device_key',
-                'provian_signing_key',
-                'provian_encryption_key',
-                'provian_recovery_key',
-                'provian_session_token',
-                'provian_hmac_storage_key', // Phase 2.10 HMAC wrapper key
-            ];
-            for (const key of secureStoreKeys) {
-                try {
-                    await SecureStore.deleteItemAsync(key);
-                } catch {
-                    /* ignore - key may not exist */
-                }
-            }
-            // The relay credentials (auth secret + user id, SecureStore and the service's in-memory
-            // copy). After a confirmed relay deletion they name an account that no longer exists;
-            // on the phone-only path they are still this wallet's credentials and go with it.
-            try {
-                await RelayAPIService.clearRelayCredentials();
-            } catch {
-                /* ignore - keys may not exist */
-            }
-            console.log('[DeleteAllData] SecureStore cleared');
-
-            // 6. Clear AsyncStorage (all remaining app data - onboarding
-            //    flags, policy caches, HMAC envelopes, etc.). This must run
-            //    AFTER the wallet/credential helpers above because some of
-            //    them write final-state markers as part of their wipe.
-            await AsyncStorage.clear();
-            console.log('[DeleteAllData] AsyncStorage cleared');
-            // Web app: the browser vault, its seed, the secure-store items and the device key.
-            await wipeWebStorage();
-
-            // 7. Reset Zustand store
+            // 4. Reset Zustand store
             resetOnboarding();
             console.log('[DeleteAllData] Store reset');
 

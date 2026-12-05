@@ -91,6 +91,18 @@ if [ "${PROVIAN_REPLACE_DEVICE:-}" != 1 ] && [ -f "$PROVIAN_CREDS" ] && grep -Eq
   esac
 fi
 
+# Every download below is made with curl.
+if ! command -v curl >/dev/null 2>&1; then
+  say 'This installer downloads with curl, which this system does not have, so nothing was set up.'
+  if command -v apk >/dev/null 2>&1; then
+    say 'On Alpine, install it (with the C++ runtime library Node.js needs) as root, then run this again:'
+    say '  apk add --no-cache curl libstdc++'
+  else
+    say 'Install curl with the package manager of this system, then run this again.'
+  fi
+  exit 1
+fi
+
 if [ "$MODE" = agent ]; then
   # The Genesis offer leads the output while the Genesis window is open (this
   # machine's clock, at run time); after the window it prints nothing.
@@ -113,6 +125,7 @@ say 'If your platform approves network requests host by host, ask your human onc
 say 'allow covering every host Provian contacts:'
 say '  api.provian.ai — setup, the daemon, every record, and updates'
 say '  nodejs.org — Provian'\''s own Node runtime: at setup unless this machine already has it, and again if an update needs a newer one'
+say '  unofficial-builds.nodejs.org — the same Node runtime built for Alpine and other musl Linux, in place of nodejs.org there'
 say '  1.1.1.1 — address lookups (DNS over HTTPS), only when this machine'\''s own DNS can'\''t give a real address'
 say '  8.8.8.8 — the same lookups, when 1.1.1.1 does not answer'
 say '  mainnet.base.org — on-chain and Commons acts on Base (PROVIAN_BASE_RPC_URL names another)'
@@ -142,6 +155,7 @@ if [ "$MODE" = agent ]; then
           say 'allow covering every host Provian contacts:'
           say '  api.provian.ai — setup, the daemon, every record, and updates'
           say '  nodejs.org — Provian'\''s own Node runtime: at setup unless this machine already has it, and again if an update needs a newer one'
+          say '  unofficial-builds.nodejs.org — the same Node runtime built for Alpine and other musl Linux, in place of nodejs.org there'
           say '  1.1.1.1 — address lookups (DNS over HTTPS), only when this machine'\''s own DNS can'\''t give a real address'
           say '  8.8.8.8 — the same lookups, when 1.1.1.1 does not answer'
           say '  mainnet.base.org — on-chain and Commons acts on Base (PROVIAN_BASE_RPC_URL names another)'
@@ -199,9 +213,12 @@ if [ -z "$NODE_DIR" ]; then
     x86_64|amd64)  NODE_ARCH=x64 ;;
     *) say "Provian could not auto-install Node.js for your CPU ($ARCH). This device needs a supported CPU for the private Node.js runtime."; exit 1 ;;
   esac
-  # The pinned Node.js builds are linked against glibc. On a Linux whose C library is not glibc
-  # (Alpine and other musl systems) they cannot start, so stop here and say so, rather than
-  # unpacking a runtime that fails later in a way that reads like a network error.
+  # nodejs.org publishes Node.js built against glibc. On a Linux whose C library is musl (Alpine
+  # and others) that build cannot start, so the same release built against musl comes from Node's
+  # unofficial-builds site instead, checked against its own pinned hash. A Linux whose C library
+  # cannot be told stops here, before anything is downloaded.
+  NODE_LIBC_SUFFIX=''
+  NODE_BASE="https://nodejs.org/dist/$NODE_VERSION"
   if [ "$NODE_OS" = linux ]; then
     PROVIAN_LIBC=''
     if getconf GNU_LIBC_VERSION >/dev/null 2>&1; then PROVIAN_LIBC=glibc; fi
@@ -212,17 +229,36 @@ if [ -z "$NODE_DIR" ]; then
       esac
     fi
     if [ -z "$PROVIAN_LIBC" ] && [ -f /etc/alpine-release ]; then PROVIAN_LIBC=musl; fi
-    if [ "$PROVIAN_LIBC" != glibc ]; then
-      say 'This Linux does not use the GNU C library (glibc): Alpine and other musl-based systems cannot run the'
-      say 'Node.js runtime Provian installs, so nothing was set up. Install Provian on a glibc-based Linux'
-      say '(Debian, Ubuntu, Fedora, RHEL, Amazon Linux and most others), or in a glibc container such as node:22-bookworm-slim.'
-      exit 1
-    fi
+    case "$PROVIAN_LIBC" in
+      glibc) ;;
+      musl)
+        NODE_LIBC_SUFFIX='-musl'
+        NODE_BASE="https://unofficial-builds.nodejs.org/download/release/$NODE_VERSION"
+        # Node.js built for musl links the C++ runtime (libstdc++ and libgcc), which a stock Alpine
+        # does not have. Say so before downloading, with the one command that adds it.
+        if command -v apk >/dev/null 2>&1; then
+          PROVIAN_LIBS_FOUND=''
+          for PROVIAN_LIBDIR in /usr/lib /lib /usr/local/lib; do
+            if [ -e "$PROVIAN_LIBDIR/libstdc++.so.6" ]; then PROVIAN_LIBS_FOUND=1; fi
+          done
+          if [ -z "$PROVIAN_LIBS_FOUND" ]; then
+            say 'Node.js on Alpine needs the C++ runtime library (libstdc++), which this system does not have yet,'
+            say 'so nothing was set up. Install it as root, then paste the command again:'
+            say '  apk add --no-cache libstdc++'
+            exit 1
+          fi
+        fi
+        ;;
+      *)
+        say 'Provian could not tell which C library this Linux uses (glibc or musl), so it cannot pick a Node.js'
+        say 'runtime that will start here, and nothing was set up.'
+        exit 1
+        ;;
+    esac
   fi
 
   say "Setting up a private Node.js runtime for Provian (~40 MB, into ~/.provian/node)..."
-  NODE_TARBALL="node-$NODE_VERSION-$NODE_OS-$NODE_ARCH.tar.gz"
-  NODE_BASE="https://nodejs.org/dist/$NODE_VERSION"
+  NODE_TARBALL="node-$NODE_VERSION-$NODE_OS-$NODE_ARCH$NODE_LIBC_SUFFIX.tar.gz"
   NODE_DEST="$HOME/.provian/node"
   # Own temp dir cleaned INLINE (not via an EXIT trap) so this prelude composes
   # safely inside a caller that has its own EXIT trap.
@@ -238,11 +274,13 @@ if [ -z "$NODE_DIR" ]; then
   # checksum manifest a MITM could substitute alongside the tarball). No sha tool,
   # an unknown-platform pin, or a mismatch all STOP setup — never extract an
   # unverified tarball onto PATH.
-  case "$NODE_OS-$NODE_ARCH" in
+  case "$NODE_OS-$NODE_ARCH$NODE_LIBC_SUFFIX" in
     darwin-arm64) NODE_EXPECTED='61130f394c1630d211dd50aecc4353d379480f36d3ac913cd85dbba1aed585c6' ;;
     darwin-x64) NODE_EXPECTED='58e99022c2ff89395576cc7fd4d98cea24bb68081475d5f88b801ee8729fb026' ;;
     linux-arm64) NODE_EXPECTED='013b59cfd2819703a6f4a14ab891fc46fc2a4e3f5bcd92de3fb4929b43e35b30' ;;
     linux-x64) NODE_EXPECTED='b294a556e639d64338823920e5866c21c02741742d2e1529ee1a225c1ec9252a' ;;
+    linux-arm64-musl) NODE_EXPECTED='b7a1a2b1c7c76e47550f17764676939840e0a64b4d04bdd375a4ac14bccaa8d8' ;;
+    linux-x64-musl) NODE_EXPECTED='396e11ee609eb2e5cb990f045c4d037aa47b2c247f3cecb01c5c162e33ffa9af' ;;
     *) NODE_EXPECTED='' ;;
   esac
   NODE_ACTUAL=""
@@ -265,6 +303,13 @@ if [ -z "$NODE_DIR" ]; then
   fi
   rm -rf "$NODE_TMP"
   NODE_DIR="$NODE_DEST/bin"
+  # A musl build that cannot start is a missing system library, not a network fault: say which.
+  if [ -n "$NODE_LIBC_SUFFIX" ] && ! "$NODE_DIR/node" -e "$NODE_PROBE" >/dev/null 2>&1; then
+    say 'The Node.js runtime for musl Linux was installed but cannot start here. It needs the C++ runtime'
+    say 'libraries libstdc++.so.6 and libgcc_s.so.1; install them (on Alpine: apk add --no-cache libstdc++),'
+    say 'then paste the command again.'
+    exit 1
+  fi
 fi
 
 # Put the chosen Node first on PATH so every node started below (and any 'env node' shebang) resolves to it.
@@ -407,6 +452,7 @@ case "$RELEASE_VERSION" in
     say 'allow covering every host Provian contacts:'
     say '  api.provian.ai — setup, the daemon, every record, and updates'
     say '  nodejs.org — Provian'\''s own Node runtime: at setup unless this machine already has it, and again if an update needs a newer one'
+    say '  unofficial-builds.nodejs.org — the same Node runtime built for Alpine and other musl Linux, in place of nodejs.org there'
     say '  1.1.1.1 — address lookups (DNS over HTTPS), only when this machine'\''s own DNS can'\''t give a real address'
     say '  8.8.8.8 — the same lookups, when 1.1.1.1 does not answer'
     say '  mainnet.base.org — on-chain and Commons acts on Base (PROVIAN_BASE_RPC_URL names another)'

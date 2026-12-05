@@ -17,11 +17,18 @@ import { guardedFetch as fetch, guardedFetcher } from './guarded-fetch';
  * DELIBERATE non-trigger: a MISSING keystore is `ok`. A capture-only agent device
  * (registered by a device invite, no local wallet) legitimately runs without one;
  * the rule targets the Atlas shape — keystore PRESENT, secret GONE.
+ *
+ * A keystore its operator encrypted under a passphrase of their own (`create-agent-wallet` with
+ * PROVIAN_KEYSTORE_PASSPHRASE) never had an at-rest secret, and its key is not lost: the operator
+ * holds the passphrase. It is `ok` when PROVIAN_KEYSTORE_PASSPHRASE opens it, or when the
+ * operator-passphrase record names this wallet (operator-passphrase-marker.ts). Once the at-rest
+ * secret opens the keystore the record is deleted, so a later loss of that secret still alarms.
  */
 
 import { hostname } from 'node:os';
 import { loadKeystore, decryptKeystore, getDefaultKeystorePath, type AgentKeystore } from './keystore';
 import { readLocalKeystoreSecret, LOCAL_KEYSTORE_SECRET_PATH } from './local-keystore-secret';
+import { forgetOperatorPassphraseKeystore, isOperatorPassphraseKeystore } from './operator-passphrase-marker';
 
 export type AtRestSecretReason =
   | 'at_rest_secret_missing'
@@ -40,6 +47,12 @@ export interface AtRestSecretHealthDeps {
   tryDecrypt?: (keystore: AgentKeystore, secret: string) => void;
   keystorePath?: string;
   secretPath?: string;
+  /** The operator's passphrase from the environment, if any. Defaults to PROVIAN_KEYSTORE_PASSPHRASE. */
+  envPassphrase?: () => string | null;
+  /** Whether the operator-passphrase record names this keystore. Defaults to the real record. */
+  isOperatorPassphraseKeystore?: (keystore: AgentKeystore) => boolean;
+  /** Deletes the operator-passphrase record once the at-rest secret opens the keystore. */
+  forgetOperatorPassphraseKeystore?: () => void;
 }
 
 /**
@@ -59,14 +72,33 @@ export function checkAtRestSecretHealth(deps: AtRestSecretHealthDeps = {}): AtRe
   if (!keystore) return { ok: true }; // nothing to protect — capture-only device.
 
   const secret = readSecret(secretPath);
-  if (!secret) return { ok: false, reason: 'at_rest_secret_missing' };
-
-  try {
-    tryDecrypt(keystore, secret);
-    return { ok: true };
-  } catch {
-    return { ok: false, reason: 'at_rest_secret_nondecrypting' };
+  if (secret) {
+    let opened = false;
+    try {
+      tryDecrypt(keystore, secret);
+      opened = true;
+    } catch { /* not the key's secret: the operator's own passphrase may still hold it */ }
+    if (opened) {
+      (deps.forgetOperatorPassphraseKeystore ?? (() => forgetOperatorPassphraseKeystore()))();
+      return { ok: true };
+    }
   }
+
+  const envPassphrase = (deps.envPassphrase ?? (() => {
+    const value = process.env.PROVIAN_KEYSTORE_PASSPHRASE;
+    return value && value.length > 0 ? value : null;
+  }))();
+  if (envPassphrase) {
+    try {
+      tryDecrypt(keystore, envPassphrase);
+      return { ok: true };
+    } catch { /* a wrong passphrase in the environment proves nothing either way */ }
+  }
+  if ((deps.isOperatorPassphraseKeystore ?? ((ks: AgentKeystore) => isOperatorPassphraseKeystore(ks)))(keystore)) {
+    return { ok: true };
+  }
+
+  return { ok: false, reason: secret ? 'at_rest_secret_nondecrypting' : 'at_rest_secret_missing' };
 }
 
 /** Human-readable one-liner for the loud daemon log. Never prints any key material. */

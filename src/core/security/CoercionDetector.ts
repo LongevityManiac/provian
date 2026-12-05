@@ -30,18 +30,24 @@ class CoercionDetector {
         this.tapHistory = [];
         this.shakeCount = 0;
 
-        // Monitor device shaking (sign of struggle or nervousness)
-        this.subscription = Accelerometer.addListener(data => {
-            const totalForce = Math.abs(data.x) + Math.abs(data.y) + Math.abs(data.z);
-            if (totalForce > 2.5) { // Threshold for shake
-                const now = Date.now();
-                if (now - this.lastShake > 500) {
-                    this.shakeCount++;
-                    this.lastShake = now;
+        // Monitor device shaking (sign of struggle or nervousness). A browser has no motion sensor
+        // module, and adding a listener there throws; the screen must still open, so shake
+        // monitoring is skipped where the sensor cannot be reached and tap monitoring carries on.
+        try {
+            this.subscription = Accelerometer.addListener(data => {
+                const totalForce = Math.abs(data.x) + Math.abs(data.y) + Math.abs(data.z);
+                if (totalForce > 2.5) { // Threshold for shake
+                    const now = Date.now();
+                    if (now - this.lastShake > 500) {
+                        this.shakeCount++;
+                        this.lastShake = now;
+                    }
                 }
-            }
-        });
-        Accelerometer.setUpdateInterval(100);
+            });
+            Accelerometer.setUpdateInterval(100);
+        } catch {
+            this.subscription = null;
+        }
     }
 
     /**

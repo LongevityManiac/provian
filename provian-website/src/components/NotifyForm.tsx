@@ -12,11 +12,16 @@ export function NotifyForm({
   platform,
   cta = "Notify me when it's ready",
   doneText = "You're on the list. We'll email you when it's ready.",
+  variant = 'primary',
 }: {
   platform: string
   cta?: string
   doneText?: string
+  /** `subtle`: a small text link under the card's main button that opens the form when tapped. */
+  variant?: 'primary' | 'subtle'
 }) {
+  const subtle = variant === 'subtle'
+  const [open, setOpen] = useState(!subtle)
   const [email, setEmail] = useState('')
   const [state, setState] = useState<'idle' | 'submitting' | 'done' | 'error'>('idle')
   const [error, setError] = useState<string | null>(null)
@@ -52,13 +57,27 @@ export function NotifyForm({
     )
   }
 
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="mt-4 flex w-full items-center justify-center gap-1.5 text-sm text-text-secondary underline-offset-4 hover:text-text-primary hover:underline"
+      >
+        <Bell size={13} />
+        {cta}
+      </button>
+    )
+  }
+
   return (
-    <form onSubmit={onSubmit} className="mt-6 flex flex-col gap-2">
+    <form onSubmit={onSubmit} className={`${subtle ? 'mt-4' : 'mt-6'} flex flex-col gap-2`}>
       <input
         type="email"
         required
         value={email}
         onChange={(e) => setEmail(e.target.value)}
+        autoFocus={subtle}
         placeholder="you@email.com"
         aria-label="Email address"
         className="w-full rounded-full border border-white/15 bg-white/5 px-5 py-2.5 text-sm text-text-primary placeholder:text-text-muted focus:border-provian-blue focus:outline-none"
@@ -66,9 +85,9 @@ export function NotifyForm({
       <button
         type="submit"
         disabled={state === 'submitting'}
-        className="btn-primary w-full justify-center disabled:opacity-60"
+        className={`${subtle ? 'btn-ghost' : 'btn-primary'} w-full justify-center disabled:opacity-60`}
       >
-        {state === 'submitting' ? 'Submitting…' : cta}
+        {state === 'submitting' ? 'Submitting…' : subtle ? 'Email me' : cta}
         {state !== 'submitting' && <Bell size={15} />}
       </button>
       {error && <p className="text-xs leading-5 text-provian-gold-bright">{error}</p>}

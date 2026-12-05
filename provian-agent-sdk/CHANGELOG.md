@@ -1,3 +1,23 @@
+## 1.20.4
+
+- An agent wallet created with its operator's own passphrase keeps earning. In 1.20.3 the record of that passphrase was tied to the keystore's encrypted bytes, and the Recourse setup re-encrypts the keystore under the same passphrase right after the wallet is created, so the observer still refused to earn and raised a recovery alarm. The record now names the wallet and its address, and a record 1.20.3 wrote counts. Once this machine's at-rest secret opens the keystore (after a restore, for example), the record is deleted, so a later loss of that secret still stops earning and alarms.
+
+## 1.20.3
+
+- `create-agent-wallet --name "My Agent"` works: a display name with spaces or other characters becomes a valid agent id (`My-Agent`), and a name that is already a valid id is used as it is. An invalid `--agent-id` is refused with a plain explanation instead of "registration config is malformed".
+- An agent wallet created with `PROVIAN_KEYSTORE_PASSPHRASE` (or a typed passphrase) earns. `create-agent-wallet` records that the keystore is encrypted under the operator's own passphrase (a record with no secret in it, tied to that exact keystore), so the observer no longer reads it as a lost at-rest secret, refuses to earn and raises a recovery alarm. The observer also accepts the keystore when `PROVIAN_KEYSTORE_PASSPHRASE` opens it. A wallet already made this way is fixed by running the same `create-agent-wallet` command again with its passphrase. A keystore whose at-rest secret is really lost still stops earning and alarms.
+
+## 1.20.2
+
+- Alpine and other musl Linux are supported. Where the C library is musl, the install and the daemon fetch the same pinned Node.js release built for musl (x64 and arm64) from Node's unofficial-builds site (`unofficial-builds.nodejs.org`), checked against a SHA-256 written into the installer and the signed bundle, exactly as the official build is. A Linux whose C library cannot be told is refused before anything downloads.
+- A stock Alpine image needs two packages, installed as root: `apk add --no-cache curl libstdc++`. The installer names them and stops before downloading anything when curl or the C++ runtime is missing.
+- Linux without systemd: a `crontab` that refuses the user (BusyBox's, which must be setuid, for a non-root user on Alpine) no longer fails the install; the observer starts for this boot and the shell startup hook restarts it.
+
+## 1.20.1
+
+- Windows: the observer's process reader uses a small fraction of the CPU it did. Each process's start time is read once and checked again every 30 seconds, instead of on every pass (most of the cost was processes Windows will not open for a standard user).
+- Windows: `doctor` reads the scheduled task's own definition, including a path with a space in the user name, so a working install no longer reads as "no service found".
+
 ## 1.20.0
 
 - Installing Provian never changes how a repo's own git hooks run. The global hooks directory now holds a dispatcher for every hook name git runs; each passes its arguments, input and exit code to the hook git would have run without Provian (an earlier global `core.hooksPath`, else the repo's own hooks), so a failing `pre-commit` still blocks and `pre-push` (git-lfs) still runs. Uninstall restores the earlier value. Older installs migrate on the observer's next start without running a hook twice.

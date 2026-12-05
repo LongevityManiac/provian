@@ -28,7 +28,7 @@ import { COLORS, SPACING, BORDER_RADIUS } from '../../constants/theme';
 import { withBiometricAction } from '../../core/security/biometricAction';
 import SeedManager from '../../core/wallet/SeedManager';
 import RelayAPIService from '../../services/RelayAPIService';
-import { createCloudBackup } from '../../core/recovery/cloud/CloudBackupV2';
+import { createCloudBackup, recordBackupMadeNow } from '../../core/recovery/cloud/CloudBackupV2';
 import { clearBackupRequired } from '../../core/recovery/cloud/backupRequirement';
 import { chooseCloudAccount, signInForRecovery } from '../../core/recovery/cloud/ProvianCloudKeychainSync';
 import {
@@ -123,6 +123,7 @@ const CloudBackupConfirmScreen = ({ navigation, route }: { navigation: any; rout
                 const address = await SeedManager.getEVMAddress(action);
                 await makePasskeyBackup({ storePasskeyBackup: (body) => RelayAPIService.storePasskeyBackup(body, action) }, mnemonic, address, proof);
                 await AsyncStorage.setItem(PASSKEY_BACKUP_MARK, address.toLowerCase());
+                await recordBackupMadeNow();
             });
             await finish();
         } catch (err) {

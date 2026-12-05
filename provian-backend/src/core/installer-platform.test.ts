@@ -1,8 +1,9 @@
 /**
  * The installers on each platform: the Windows window stays open and nothing exits the host, a
  * download never trips over a short TEMP path, the provian command lands on the user's PATH with
- * no administrator rights, a musl Linux is told so before anything downloads, and no install line
- * silently replaces the device a computer already is.
+ * no administrator rights, a musl Linux gets the musl build of Node.js (and is told exactly what to
+ * install when it lacks curl or the C++ runtime), and no install line silently replaces the device a
+ * computer already is.
  *
  * Each guard has its RED control: the violating input is fed to the same check and the check
  * reports it.
@@ -12,10 +13,10 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { buildStaticInstallPs, buildStaticInstallSh, deviceReplacementCheckSh } from './static-installer';
+import { buildStaticInstallPs, buildStaticInstallSh, curlRequiredSh, deviceReplacementCheckSh } from './static-installer';
 import { buildDeviceBootstrapPowershell } from './device-bootstrap-script';
 import { buildAgentBootstrapPowershell, buildAgentDeviceBootstrapPowershell } from './agent-bootstrap-script';
-import { nodeEnsurePs, nodeEnsureSh } from './bootstrap-node-ensure';
+import { BOOTSTRAP_NODE_MUSL_BASE, BOOTSTRAP_NODE_VERSION, nodeEnsurePs, nodeEnsureSh } from './bootstrap-node-ensure';
 import { PS_STOP, provianCommandOnPathPs, psHostExits, psInstallFrame } from './powershell-install-frame';
 
 const RELAY = 'https://api.provian.ai';
@@ -128,38 +129,112 @@ function stub(dir: string, name: string, body: string): void {
   fs.writeFileSync(path.join(dir, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
 }
 
-describe('Linux with musl (Alpine): the install says so before downloading anything', () => {
-  function runPrelude(libc: 'musl' | 'glibc'): { status: number | null; stderr: string; curlRan: boolean } {
+describe('Linux with musl (Alpine): the install fetches the musl build of Node.js', () => {
+  type Libc = 'musl' | 'glibc' | 'unknown';
+  function runPrelude(libc: Libc, opts: { apk?: boolean; arch?: string } = {}):
+  { status: number | null; stderr: string; curlArgs: string | null } {
     const dir = fs.mkdtempSync(path.join(work, `${libc}-`));
     const bin = path.join(dir, 'bin');
     const home = path.join(dir, 'home');
     fs.mkdirSync(bin);
     fs.mkdirSync(home);
-    const marker = path.join(dir, 'curl-ran');
-    stub(bin, 'uname', 'case "$1" in -s) echo Linux ;; -m) echo x86_64 ;; *) echo Linux ;; esac');
+    const marker = path.join(dir, 'curl-args');
+    stub(bin, 'uname', `case "$1" in -s) echo Linux ;; -m) echo ${opts.arch ?? 'x86_64'} ;; *) echo Linux ;; esac`);
     stub(bin, 'getconf', libc === 'glibc' ? 'echo "glibc 2.36"' : 'exit 1');
-    stub(bin, 'ldd', libc === 'glibc' ? 'echo "ldd (GNU libc) 2.36"' : 'echo "musl libc (x86_64)" >&2; exit 1');
-    stub(bin, 'curl', `: > '${marker}'; exit 22`);
+    stub(bin, 'ldd', libc === 'glibc' ? 'echo "ldd (GNU libc) 2.36"'
+      : libc === 'musl' ? 'echo "musl libc (x86_64)" >&2; exit 1' : 'exit 1');
+    if (opts.apk) stub(bin, 'apk', 'exit 0');
+    // The download stub records what it was asked for, then fails, so nothing is unpacked.
+    stub(bin, 'curl', `printf '%s\\n' "$*" > '${marker}'; exit 22`);
     const script = `set -eu\nsay() { printf '%s\\n' "$*" >&2; }\n${nodeEnsureSh()}\n`;
     const r = spawnSync('sh', ['-c', script], {
       encoding: 'utf8',
       env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home },
     });
-    return { status: r.status, stderr: r.stderr, curlRan: fs.existsSync(marker) };
+    return { status: r.status, stderr: r.stderr, curlArgs: fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8') : null };
   }
+  const v = BOOTSTRAP_NODE_VERSION;
+  // The host running this suite: whether a libstdc++ sits where the Alpine check looks.
+  const hostHasLibstdcxx = ['/usr/lib', '/lib', '/usr/local/lib'].some((d) => fs.existsSync(path.join(d, 'libstdc++.so.6')));
 
-  it('a musl system stops with the reason and never reaches the download', () => {
-    const r = runPrelude('musl');
-    expect(r.status).toBe(1);
-    expect(r.stderr).toContain('does not use the GNU C library (glibc)');
-    expect(r.curlRan).toBe(false);
+  it.each([['x86_64', 'x64'], ['aarch64', 'arm64']])('a musl system (%s) downloads the musl build from unofficial-builds', (uname, arch) => {
+    const r = runPrelude('musl', { arch: uname });
+    expect(r.curlArgs).toContain(`${BOOTSTRAP_NODE_MUSL_BASE}/${v}/node-${v}-linux-${arch}-musl.tar.gz`);
+    expect(r.curlArgs).not.toContain('https://nodejs.org/');
+    expect(r.stderr).toContain('Could not download Node.js');
   });
 
-  it('RED control: a glibc system goes on to the download (here a stub that fails)', () => {
+  it('RED control: a glibc system downloads the official build, never the musl one', () => {
     const r = runPrelude('glibc');
-    expect(r.curlRan).toBe(true);
-    expect(r.stderr).not.toContain('does not use the GNU C library');
-    expect(r.stderr).toContain('Could not download Node.js');
+    expect(r.curlArgs).toContain(`https://nodejs.org/dist/${v}/node-${v}-linux-x64.tar.gz`);
+    expect(r.curlArgs).not.toContain('musl');
+    expect(r.curlArgs).not.toContain('unofficial-builds');
+  });
+
+  it('Alpine without the C++ runtime is told the exact package before anything downloads', () => {
+    const r = runPrelude('musl', { apk: true });
+    if (hostHasLibstdcxx) {
+      // This host has the library where Alpine keeps it, so the check passes and the download runs.
+      expect(r.curlArgs).toContain('-musl.tar.gz');
+    } else {
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('apk add --no-cache libstdc++');
+      expect(r.curlArgs).toBeNull();
+    }
+  });
+
+  it('a Linux whose C library cannot be told stops before downloading (RED: glibc and musl both go on)', () => {
+    const r = runPrelude('unknown');
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('could not tell which C library this Linux uses');
+    expect(r.curlArgs).toBeNull();
+    expect(runPrelude('glibc').curlArgs).not.toBeNull();
+    expect(runPrelude('musl').curlArgs).not.toBeNull();
+  });
+
+  it('install.sh carries the musl pins in the same fail-closed check as the official ones', () => {
+    const sh = buildStaticInstallSh();
+    expect(sh).toContain('case "$NODE_OS-$NODE_ARCH$NODE_LIBC_SUFFIX" in');
+    expect(sh).toMatch(/\n {4}linux-x64-musl\) NODE_EXPECTED='[0-9a-f]{64}' ;;/);
+    expect(sh).toMatch(/\n {4}linux-arm64-musl\) NODE_EXPECTED='[0-9a-f]{64}' ;;/);
+    expect(sh).not.toContain('does not use the GNU C library');
+  });
+});
+
+describe('a system without curl is told exactly what to install (sh)', () => {
+  function runCheck(withCurl: boolean, withApk: boolean): { status: number | null; stderr: string } {
+    const bin = fs.mkdtempSync(path.join(work, 'nocurl-'));
+    if (withCurl) stub(bin, 'curl', 'exit 0');
+    if (withApk) stub(bin, 'apk', 'exit 0');
+    const script = `set -eu\nsay() { printf '%s\\n' "$*" >&2; }\n${curlRequiredSh()}\necho passed >&2\n`;
+    const r = spawnSync('/bin/sh', ['-c', script], { encoding: 'utf8', env: { PATH: bin } });
+    return { status: r.status, stderr: r.stderr };
+  }
+
+  it('Alpine (apk, no curl): one line installs curl and the C++ runtime', () => {
+    const r = runCheck(false, true);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('  apk add --no-cache curl libstdc++');
+    expect(r.stderr).not.toContain('passed');
+  });
+
+  it('another system without curl is told to install curl', () => {
+    const r = runCheck(false, false);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('Install curl');
+    expect(r.stderr).not.toContain('apk add');
+  });
+
+  it('RED control: with curl present the install goes on', () => {
+    expect(runCheck(true, true)).toEqual({ status: 0, stderr: 'passed\n' });
+  });
+
+  it('install.sh checks for curl before its first download', () => {
+    const sh = buildStaticInstallSh();
+    const check = sh.indexOf('if ! command -v curl >/dev/null 2>&1; then');
+    expect(check).toBeGreaterThan(0);
+    expect(check).toBeLessThan(sh.indexOf('$(curl '));
+    expect(check).toBeLessThan(sh.indexOf('if ! curl '));
   });
 });
 

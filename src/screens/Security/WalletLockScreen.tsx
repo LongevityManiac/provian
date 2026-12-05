@@ -2,7 +2,8 @@ import { ActionTouchable } from '../../components/ScreenActions';
 import { clearHomeBalanceVerification, prepareHomeBalanceVerification } from '../../core/protocol/homeBalanceVerification';
 import { isTestnet } from '../../core/shared/environment';
 import { errorDisplayCopy } from '../../i18n/displayCopy';
-import { withBiometricAction, assertBiometricAction } from '../../core/security/biometricAction';
+import { withBiometricAction, assertBiometricAction, BiometricSessionRequiredError } from '../../core/security/biometricAction';
+import { startUnlockWhenInFront } from './lockAutoUnlock';
 import React, { useEffect, useRef, useState } from 'react';
 import {
     View,
@@ -10,6 +11,9 @@ import {
     Image,
     StyleSheet,
     ActivityIndicator,
+    AppState,
+    Alert,
+    Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -28,6 +32,8 @@ import { resolveBackupGate } from '../../core/recovery/cloud/backupRequirement';
 import { landAfterUnlock } from '../../navigation/afterUnlock';
 import { legalReviewRequired } from '../../core/legal/legalAcceptance';
 import { readHumanCurrentAddresses } from '../../core/recourse/human-account';
+import { clearLocalWallet } from '../../core/wallet/clearLocalWallet';
+import { browserHoldsWallet } from '../../platform/browserHoldsWallet';
 
 const isSimulator = !Device.isDevice;
 
@@ -44,6 +50,8 @@ const WalletLockScreen = ({ navigation }: any) => {
     // A ref avoids duplicate tap handling and redundant state churn, so the
     // check is synchronous and survives the render between calls.
     const authInFlight = useRef(false);
+    // The automatic unlock waiting for the app to come to the front (lockAutoUnlock.ts).
+    const pendingAutoUnlock = useRef<(() => void) | null>(null);
 
     const authenticate = async () => {
         if (authInFlight.current) {
@@ -130,6 +138,11 @@ const WalletLockScreen = ({ navigation }: any) => {
                 setError(t('walletLock.errorTooManyAttempts', { seconds: secs }));
             } else if (err instanceof BiometricAuthError) {
                 setError(t('walletLock.errorAuthFailed'));
+            } else if (err instanceof BiometricSessionRequiredError && AppState.currentState === 'background') {
+                // Refused because the app (or the browser tab) is not in front: nothing went wrong.
+                // Ask again when it comes back.
+                pendingAutoUnlock.current?.();
+                pendingAutoUnlock.current = startUnlockWhenInFront(AppState, () => { void authenticate(); });
             } else {
                 setError(t('walletLock.errorGeneric'));
                 console.error('[WalletLockScreen] Auth error:', err);
@@ -138,6 +151,32 @@ const WalletLockScreen = ({ navigation }: any) => {
             setIsAuthenticating(false);
             authInFlight.current = false;
         }
+    };
+
+    // Web only: a browser can hold a wallet its owner can no longer open here (its passkey was
+    // deleted, or it was a test wallet). This removes the browser's copy and nothing else: the
+    // relay account, the cloud backups and the passkey in the person's passkey manager all stay,
+    // because the passkey may be what opens a passkey backup on another device.
+    const [isRemoving, setIsRemoving] = useState(false);
+    const removeFromBrowser = async () => {
+        setIsRemoving(true);
+        try {
+            pendingAutoUnlock.current?.();
+            pendingAutoUnlock.current = null;
+            await clearLocalWallet();
+            useWalletStore.getState().resetOnboarding();
+            navigation.reset({ index: 0, routes: [{ name: 'Onboarding' }] });
+        } catch (err) {
+            console.error('[WalletLockScreen] Remove from browser failed:', err);
+            setIsRemoving(false);
+            Alert.alert(t('webApp.removeWallet.failedTitle'), t('webApp.removeWallet.failedBody'));
+        }
+    };
+    const confirmRemoveFromBrowser = () => {
+        Alert.alert(t('webApp.removeWallet.title'), t('webApp.removeWallet.body'), [
+            { text: t('common.cancel'), style: 'cancel' },
+            { text: t('webApp.removeWallet.confirm'), style: 'destructive', onPress: () => { void removeFromBrowser(); } },
+        ]);
     };
 
     const handleSkipForTesting = () => {
@@ -153,14 +192,24 @@ const WalletLockScreen = ({ navigation }: any) => {
 
     // Auto-trigger authentication on mount (skip on simulator)
     useEffect(() => {
+        // A browser whose vault is gone has no wallet it can open (its seed is sealed under the
+        // vault), however the app's saved state reads: clear what is left and start over, rather
+        // than ask for a passkey and PIN that can open nothing.
+        if (!browserHoldsWallet()) {
+            void removeFromBrowser();
+            return;
+        }
         if (isSimulator) {
             // Don't auto-trigger on simulator - let user tap skip button
             return;
         }
-        const timer = setTimeout(() => {
-            authenticate();
-        }, 500);
-        return () => clearTimeout(timer);
+        // Only once the app is in front: a browser tab opened in the background would otherwise be
+        // refused at once and show an error before the person has seen the page.
+        pendingAutoUnlock.current = startUnlockWhenInFront(AppState, () => { void authenticate(); });
+        return () => {
+            pendingAutoUnlock.current?.();
+            pendingAutoUnlock.current = null;
+        };
     }, []);
 
     return (
@@ -238,6 +287,17 @@ const WalletLockScreen = ({ navigation }: any) => {
 
                 {/* Spacer */}
                 <View style={{ flex: 1 }} />
+
+                {Platform.OS === 'web' && (
+                    <ActionTouchable
+                        style={styles.recoveryButton}
+                        onPress={confirmRemoveFromBrowser}
+                        disabled={isAuthenticating || isRemoving}
+                        accessibilityRole="button"
+                    >
+                        <Text style={styles.recoveryText}>{t('webApp.removeWallet.link')}</Text>
+                    </ActionTouchable>
+                )}
 
                 {/* SECURITY FIX: E-1 - Simulator bypass requires __DEV__ guard */}
                 {__DEV__ && isSimulator && (

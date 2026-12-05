@@ -1,6 +1,7 @@
 import { guardedFetch as fetch, guardedFetcher } from '../guarded-fetch';
 /**
- * Fetch the installer's pinned Node22 from official archives, verify the checksum
+ * Fetch the installer's pinned Node22 from official archives (on musl Linux, the same
+ * release from Node's unofficial-builds site), verify the checksum
  * carried by the signed daemon bundle, and install it atomically in ~/.provian.
  * Version/hash pins and layout match the shell/PowerShell installer preludes.
  */
@@ -20,6 +21,8 @@ export const PROVIAN_NODE_SHA256: Readonly<Record<string, string>> = {
   'darwin-x64': '58e99022c2ff89395576cc7fd4d98cea24bb68081475d5f88b801ee8729fb026',
   'linux-arm64': '013b59cfd2819703a6f4a14ab891fc46fc2a4e3f5bcd92de3fb4929b43e35b30',
   'linux-x64': 'b294a556e639d64338823920e5866c21c02741742d2e1529ee1a225c1ec9252a',
+  'linux-arm64-musl': 'b7a1a2b1c7c76e47550f17764676939840e0a64b4d04bdd375a4ac14bccaa8d8',
+  'linux-x64-musl': '396e11ee609eb2e5cb990f045c4d037aa47b2c247f3cecb01c5c162e33ffa9af',
   'win-arm64': 'fec025a6da31757e3b6af84c5a1628e9d38442ca99a2161091d78f2fcfa35ef3',
   'win-x64': '1177b4137ba5adaa56354ae40f1080c7450e8ae09cecb47da459d1c52ac99f97',
 };
@@ -30,24 +33,102 @@ export const NODE_FETCH_RETRY_MS = 6 * 60 * 60 * 1000;
 /** Records the last fetch attempt, for the retry bound. */
 export const NODE_FETCH_MARKER = 'node-fetch.json';
 
+/** Official Node.js releases (glibc Linux, macOS, Windows). */
+export const NODE_DIST_BASE = 'https://nodejs.org/dist';
+
+/**
+ * The same releases built against musl, for Alpine and other musl Linux: nodejs.org/dist
+ * publishes none. MUST equal `BOOTSTRAP_NODE_MUSL_BASE` in the backend prelude.
+ */
+export const NODE_MUSL_DIST_BASE = 'https://unofficial-builds.nodejs.org/download/release';
+
+/** The C library a Linux runs on, which decides which Node.js build can start there. */
+export type LinuxLibc = 'glibc' | 'musl';
+
 export interface NodeDistTarget {
-  /** `<os>-<arch>` key into PROVIAN_NODE_SHA256. */
+  /** `<os>-<arch>[-musl]` key into PROVIAN_NODE_SHA256. */
   key: string;
-  /** Archive file name on nodejs.org/dist/<version>/. */
+  /** Archive file name under the release directory. */
   file: string;
   kind: 'tar.gz' | 'zip';
+  /** Where the archive is downloaded from. */
+  url: string;
 }
 
-/** The official archive for this platform, or null when Provian pins none (pure). */
-export function nodeDistTarget(platform: NodeJS.Platform, arch: string, version: string = PROVIAN_NODE_VERSION): NodeDistTarget | null {
+/**
+ * The archive for this platform, or null when Provian pins none (pure). Linux needs its C
+ * library: glibc takes the official build, musl the unofficial-builds one, and an unknown C
+ * library (null) gets none, since a build that cannot start there must never be installed.
+ */
+export function nodeDistTarget(
+  platform: NodeJS.Platform,
+  arch: string,
+  version: string = PROVIAN_NODE_VERSION,
+  libc: LinuxLibc | null = 'glibc',
+): NodeDistTarget | null {
   const a = arch === 'arm64' ? 'arm64' : arch === 'x64' ? 'x64' : null;
   if (!a) return null;
+  if (platform === 'linux' && libc === 'musl') {
+    const file = `node-${version}-linux-${a}-musl.tar.gz`;
+    return { key: `linux-${a}-musl`, file, kind: 'tar.gz', url: `${NODE_MUSL_DIST_BASE}/${version}/${file}` };
+  }
+  if (platform === 'linux' && libc !== 'glibc') return null;
   if (platform === 'darwin' || platform === 'linux') {
-    return { key: `${platform}-${a}`, file: `node-${version}-${platform}-${a}.tar.gz`, kind: 'tar.gz' };
+    const file = `node-${version}-${platform}-${a}.tar.gz`;
+    return { key: `${platform}-${a}`, file, kind: 'tar.gz', url: `${NODE_DIST_BASE}/${version}/${file}` };
   }
   if (platform === 'win32') {
-    return { key: `win-${a}`, file: `node-${version}-win-${a}.zip`, kind: 'zip' };
+    const file = `node-${version}-win-${a}.zip`;
+    return { key: `win-${a}`, file, kind: 'zip', url: `${NODE_DIST_BASE}/${version}/${file}` };
   }
+  return null;
+}
+
+/** What the C-library check reads (a test seam). */
+export interface LibcProbeIo {
+  /** The running Node's diagnostic report header, if it can give one. */
+  reportHeader: () => { glibcVersionRuntime?: unknown } | null;
+  /** A file's text, or null when it cannot be read. */
+  readText: (file: string) => string | null;
+  exists: (file: string) => boolean;
+}
+
+const realLibcIo: LibcProbeIo = {
+  reportHeader: () => {
+    // `excludeNetwork` is Node 20.13+/22; older type definitions do not name it.
+    const report = process.report as (NodeJS.ProcessReport & { excludeNetwork?: boolean }) | undefined;
+    if (!report || typeof report.getReport !== 'function') return null;
+    // The report would otherwise look up every open socket's peer name.
+    const excluded = report.excludeNetwork;
+    try {
+      report.excludeNetwork = true;
+      const r = report.getReport() as { header?: { glibcVersionRuntime?: unknown } };
+      return r && typeof r === 'object' && r.header ? r.header : null;
+    } catch {
+      return null;
+    } finally {
+      report.excludeNetwork = excluded;
+    }
+  },
+  readText: (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } },
+  exists: (file) => fs.existsSync(file),
+};
+
+/**
+ * Which C library this Linux uses, the way the installer decides it. A Node linked against
+ * glibc reports the glibc it runs on; otherwise `ldd` names its C library, and Alpine carries
+ * /etc/alpine-release. Null when none of these tells (fail closed: no runtime is fetched).
+ */
+export function detectLinuxLibc(io: LibcProbeIo = realLibcIo): LinuxLibc | null {
+  const header = io.reportHeader();
+  if (header && typeof header.glibcVersionRuntime === 'string' && header.glibcVersionRuntime.length > 0) return 'glibc';
+  for (const ldd of ['/usr/bin/ldd', '/bin/ldd']) {
+    const text = io.readText(ldd);
+    if (text === null) continue;
+    if (text.includes('musl')) return 'musl';
+    if (/GLIBC|GNU libc|GNU C Library/.test(text)) return 'glibc';
+  }
+  if (io.exists('/etc/alpine-release')) return 'musl';
   return null;
 }
 
@@ -87,6 +168,10 @@ export interface FetchProvianNodeDeps {
   force?: boolean;
   /** Test seam: the pinned hashes (default PROVIAN_NODE_SHA256). */
   pins?: Readonly<Record<string, string>>;
+  /** Linux only: the C library (default: detectLibc()). Null means it could not be told. */
+  libc?: LinuxLibc | null;
+  /** Linux only: how the C library is found when `libc` is not given (default: detectLinuxLibc). */
+  detectLibc?: () => LinuxLibc | null;
 }
 
 export type FetchProvianNodeResult =
@@ -136,9 +221,13 @@ export async function fetchProvianNode(deps: FetchProvianNodeDeps): Promise<Fetc
   const provianDir = path.join(home, '.provian');
   const marker = path.join(provianDir, NODE_FETCH_MARKER);
 
-  const target = nodeDistTarget(platform, arch);
+  const libc = platform === 'linux' ? (deps.libc !== undefined ? deps.libc : (deps.detectLibc ?? detectLinuxLibc)()) : null;
+  if (platform === 'linux' && libc === null) {
+    return { outcome: 'skipped', reason: 'could not tell which C library this Linux uses (glibc or musl)' };
+  }
+  const target = nodeDistTarget(platform, arch, PROVIAN_NODE_VERSION, libc);
   const expected = target ? (deps.pins ?? PROVIAN_NODE_SHA256)[target.key] : undefined;
-  if (!target || !expected) return { outcome: 'skipped', reason: `no pinned Node.js for ${platform}-${arch}` };
+  if (!target || !expected) return { outcome: 'skipped', reason: `no pinned Node.js for ${platform}-${arch}${libc === 'musl' ? '-musl' : ''}` };
 
   if (!deps.force) {
     const last = readMarker(marker);
@@ -160,7 +249,7 @@ export async function fetchProvianNode(deps: FetchProvianNodeDeps): Promise<Fetc
 
   try {
     fs.mkdirSync(provianDir, { recursive: true, mode: 0o700 });
-    const url = `https://nodejs.org/dist/${PROVIAN_NODE_VERSION}/${target.file}`;
+    const url = target.url;
     log(`[observer] node runtime: downloading Node.js ${PROVIAN_NODE_VERSION} (${target.file}) into ~/.provian/node`);
     try {
       await (deps.download ?? ((u, d) => defaultDownload(u, d)))(url, archive);

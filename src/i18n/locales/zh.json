@@ -1357,19 +1357,22 @@
       "identity": {
         "title": "证明这个账户属于你",
         "gitlab": {
-          "explainer": "GitLab 确认账户属于你后，无论公开还是私有项目，你自己的提交都会为你带来收益。请创建一个只带 read_user 范围的 GitLab 个人访问令牌，并粘贴到这里。完成后即可在 GitLab 上删除该令牌。"
+          "explainer": "GitLab 确认账户属于你后，无论公开还是私有项目，你自己的提交都会为你带来收益。请创建一个只带 read_user 范围的 GitLab 个人访问令牌，并粘贴到这里。完成后即可在 GitLab 上删除该令牌。",
+          "tokenLabel": "个人访问令牌"
         },
         "bitbucket": {
-          "explainer": "Bitbucket 确认账户属于你后，无论公开还是私有仓库，你自己的提交都会为你带来收益。请创建一个只带 read:user:bitbucket 范围的 Bitbucket API 令牌，并以 your-Atlassian-email:token 的形式粘贴到这里。完成后即可在 Bitbucket 上撤销该令牌。"
+          "explainer": "Bitbucket 确认账户属于你后，无论公开还是私有仓库，你自己的提交都会为你赚取。创建一个仅含 read:user:bitbucket 范围的 Bitbucket API 令牌，然后输入你的 Atlassian 账户邮箱，并在下方粘贴令牌。完成后即可在 Bitbucket 上撤销该令牌。",
+          "tokenLabel": "API 令牌"
         },
         "privacy": "Provian 会用这个令牌询问代码托管平台该账户属于谁、哪些电子邮件地址已经确认。Provian 只保留每个已确认地址的单向哈希，从不保留令牌，这部手机也不会保存它。",
-        "label": "个人令牌",
+        "emailLabel": "Atlassian 账户邮箱",
         "cta": "证明我的账户",
         "proven": "已证明为 {{username}}。用其已确认电子邮件地址做出的提交现在可以为你带来收益。",
         "noEmails": "已证明为 {{username}}，但无法读取任何已确认的电子邮件地址。提交按作者的电子邮件匹配，请给令牌读取你电子邮件地址的权限，然后重新证明。",
         "refused": "代码托管平台拒绝了该令牌。请确认它属于你自己的账户并具有上述范围，然后重试。",
         "notPerson": "该令牌属于机器人、项目或团队账户，而不是个人。请使用你自己账户的令牌。",
-        "invalid": "这看起来不像令牌。"
+        "invalid": "这看起来不像令牌。",
+        "invalidEmail": "请输入你的 Atlassian 账户邮箱地址。"
       },
       "readAccess": {
         "needed": "私有：在你授予中继读取权限之前，推送会被记录但不会铸造。",
@@ -1918,7 +1921,9 @@
     "pasteFailed": "粘贴失败",
     "pasteFailedMsg": "无法读取剪贴板。",
     "placeholder": "...",
-    "subtitleAllChains": "输入 12 或 24 个字的恢复短语以恢复包含所有链和资产的钱包。"
+    "subtitleAllChains": "输入 12 或 24 个字的恢复短语以恢复包含所有链和资产的钱包。",
+    "restoringTitle": "正在恢复你的钱包",
+    "restoringBody": "正在这里恢复你的钱包，需要片刻。"
   },
   "commons": {
     "onboardingTitle": "加入公共空间",
@@ -5386,6 +5391,14 @@
       "wait": "PIN 错误次数过多。请在 {{time}} 后重试。",
       "failed": "无法打开你的钱包：{{message}}"
     },
+    "removeWallet": {
+      "link": "从此浏览器移除此钱包",
+      "title": "从此浏览器移除此钱包?",
+      "body": "只会移除此浏览器中的副本。钱包仍保留在你的其他设备和备份中,你可以从手机或用恢复短语再次把它添加到这里。它的通行密钥仍保留在你的密码应用中。如果此浏览器是你唯一存有此钱包的地方,而你没有恢复短语或备份,钱包及其中的一切都会丢失。",
+      "confirm": "移除",
+      "failedTitle": "无法移除钱包",
+      "failedBody": "请关闭其他 Provian 标签页后重试,或在浏览器设置中清除此网站的数据。"
+    },
     "vault": {
       "title": "在此浏览器中保护你的钱包",
       "body": "在这里，你的钱包用通行密钥和 PIN 打开。通行密钥可以是 Touch ID、Face ID、Windows Hello 或安全密钥。你的恢复助记词在此浏览器中加密保存，绝不会以未加密的形式离开浏览器。",
@@ -5400,9 +5413,12 @@
       "passkeyCancelled": "未创建通行密钥。请重试。",
       "noPasskeys": "此浏览器无法使用通行密钥。请在最新版本的 Safari、Chrome、Edge 或 Firefox 中打开 Provian。",
       "failed": "无法设置通行密钥：{{message}}",
-      "noPrf": "此通行密钥无法在此浏览器中保护钱包。请在最新版 Chrome、Safari 或 Edge 中，将通行密钥保存到 iCloud 钥匙串、Google 密码管理器或支持通行密钥加密的密码管理器，然后重试。",
+      "noPrf": "这个通行密钥无法在此浏览器中保护钱包。如果它是由 1Password 等密码应用保存的，请重试，并改为保存到 Apple 密码（iCloud 钥匙串）或 Google 密码管理工具：在 1Password 中，点击其窗口里的钥匙图标。",
       "prfUnsupported": "这个浏览器不支持通行密钥加密，因此无法用通行密钥保护钱包。请在最新版的 Safari、Chrome 或 Edge 中打开 Provian。",
-      "useCreatedPasskey": "继续使用你创建的通行密钥"
+      "useCreatedPasskey": "继续使用你创建的通行密钥",
+      "noPlatform": "此浏览器未检测到这台设备上已设置的触控 ID、面容 ID 或 Windows Hello。在 Mac 上，前往“系统设置”→“触控 ID 与密码”添加指纹；在 Windows 上，设置 Windows Hello。手机或能保存通行密钥的密码应用也可以。",
+      "useExisting": "使用我已有的 Provian 通行密钥",
+      "useExistingNote": "已在另一台电脑或手机上创建过？在这里直接使用，无需再创建一个。"
     },
     "backup": {
       "title": "备份你的钱包",
@@ -5484,6 +5500,12 @@
       "title": "Provian 已登陆 App Store",
       "body": "把你的钱包移到 iPhone 应用：先安装应用，再在这里打开“添加你的手机”，把这个钱包转过去。",
       "open": "在 App Store 下载"
+    },
+    "passkeyWait": {
+      "title": "正在等待你的通行密钥",
+      "body": "浏览器或密码应用还没有显示通行密钥窗口。如果窗口已打开，请在那里完成。如果什么都没出现，说明这台设备目前无法创建或使用通行密钥。",
+      "fix": "在 Mac 上，前往“系统设置”→“触控 ID 与密码”添加指纹。在 Windows 上，设置 Windows Hello。也可以使用手机或能保存通行密钥的密码应用。然后取消并重试。",
+      "cancel": "取消"
     }
   },
   "handoff": {
@@ -5499,21 +5521,21 @@
     "pointCamera": "将相机对准电脑上显示的二维码。",
     "qrTitleSend": "用你的手机扫描此二维码",
     "qrBodySend": "在手机上的 Provian 应用中，点按“我已经有一个 Provian 钱包”，再点按“从你的电脑”，然后扫描此二维码。",
-    "qrTitleReceive": "从手机转移你的钱包",
-    "qrBodyReceive": "在手机上的 Provian 应用中，前往“设置 → 备份与恢复 → 添加电脑”，然后扫描此二维码。",
-    "qrAlt": "用于转移钱包的 QR 码",
+    "qrTitleReceive": "在这里也使用你手机上的钱包",
+    "qrBodyReceive": "在手机上的 Provian 应用中，前往“设置”→“备份与恢复”→“添加电脑”，然后扫描此二维码。钱包也会继续保留在你的手机上。",
+    "qrAlt": "用于把钱包添加到这台电脑的二维码",
     "latestApp": "这需要最新版本的 Provian 应用。",
     "expires": "此二维码在 10 分钟内有效。",
     "expired": "此二维码已过期。",
     "newCode": "显示新的二维码",
-    "destination": "你的钱包将转移到 {{label}}。",
+    "destination": "你的钱包也会在 {{label}} 上打开。",
     "source": "你的钱包来自 {{label}}。",
     "matchCode": "代码 {{code}}",
     "matchHint": "请确认你的另一台设备显示相同的代码。",
     "confirmSend": "发送我的钱包",
     "confirmHintWeb": "你将用通行密钥和 PIN 确认。",
     "confirmHintPhone": "你将用 {{biometric}} 确认。",
-    "unlockReason": "确认将你的钱包转移到 {{label}}",
+    "unlockReason": "确认将钱包添加到 {{label}}",
     "waitingForSender": "请在 {{label}} 上确认，把你的钱包发送到这里。",
     "sentBody": "你的钱包正在发送到 {{label}}。请在那里完成。",
     "together": "两台设备都会保持登录。",
@@ -5525,7 +5547,7 @@
     "wrongCodeSend": "此二维码用于把钱包发送到你的手机。请在电脑上选择“我已经有一个 Provian 钱包”，显示正确的二维码。",
     "alreadyUsed": "此二维码已被扫描过。请显示新的二维码，然后重新扫描。",
     "tampered": "无法核验此二维码。请显示新的二维码，然后重新扫描。",
-    "failed": "钱包转移未完成：{{message}}",
+    "failed": "添加钱包未完成：{{message}}",
     "olderApp": "使用旧版 Provian 应用时"
   },
   "work": {
@@ -5621,5 +5643,8 @@
     "openedBody": "接下来 7 天，你可以在 Commons 发帖、回复、投票和发消息。每项各赚取一次。",
     "openedBodyWith": "接下来 7 天，你可以给 {{name}} 发消息。",
     "biometric": "批准 {{fee}} PVT"
+  },
+  "slowStep": {
+    "ownership_on_chain": "正在把你的钱包记录到 Base 网络上，最多可能需要一分钟。"
   }
 }

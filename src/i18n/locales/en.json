@@ -1356,19 +1356,22 @@
       "identity": {
         "title": "Prove this is your account",
         "gitlab": {
-          "explainer": "Your own commits earn for you once GitLab confirms the account is yours, on public and private projects alike. Create a GitLab personal access token with only the read_user scope and paste it here. You can delete the token on GitLab as soon as this is done."
+          "explainer": "Your own commits earn for you once GitLab confirms the account is yours, on public and private projects alike. Create a GitLab personal access token with only the read_user scope and paste it here. You can delete the token on GitLab as soon as this is done.",
+          "tokenLabel": "Personal access token"
         },
         "bitbucket": {
-          "explainer": "Your own commits earn for you once Bitbucket confirms the account is yours, on public and private repositories alike. Create a Bitbucket API token with only the read:user:bitbucket scope and paste it here as your-Atlassian-email:token. You can revoke the token on Bitbucket as soon as this is done."
+          "explainer": "Your own commits earn for you once Bitbucket confirms the account is yours, on public and private repositories alike. Create a Bitbucket API token with only the read:user:bitbucket scope, then enter your Atlassian account email and paste the token below. You can revoke the token on Bitbucket as soon as this is done.",
+          "tokenLabel": "API token"
         },
         "privacy": "Provian asks the forge, with this token, whose account it is and which email addresses it has confirmed. Provian keeps only a one-way hash of each confirmed address and never keeps the token, and this phone does not save it.",
-        "label": "Personal token",
+        "emailLabel": "Atlassian account email",
         "cta": "Prove my account",
         "proven": "Proven as {{username}}. Commits made with its confirmed email addresses can now earn for you.",
         "noEmails": "Proven as {{username}}, but no confirmed email address could be read. Commits are matched by their author's email, so give the token permission to read your email addresses and prove again.",
         "refused": "The forge refused that token. Check that it belongs to your own account and has the scope above, then try again.",
         "notPerson": "That token belongs to a bot, project or team account, not a person. Use a token from your own account.",
-        "invalid": "That doesn't look like a token."
+        "invalid": "That doesn't look like a token.",
+        "invalidEmail": "Enter the email address of your Atlassian account."
       },
       "readAccess": {
         "needed": "Private: pushes record but don't mint until you give the relay read access.",
@@ -1917,7 +1920,9 @@
     "pasteFailed": "Paste Failed",
     "pasteFailedMsg": "Could not read from clipboard.",
     "placeholder": "...",
-    "subtitleAllChains": "Enter your 12 or 24 word recovery phrase to restore your wallet with all chains and assets."
+    "subtitleAllChains": "Enter your 12 or 24 word recovery phrase to restore your wallet with all chains and assets.",
+    "restoringTitle": "Restoring your wallet",
+    "restoringBody": "Your wallet is being restored here. This takes a few moments."
   },
   "commons": {
     "onboardingTitle": "Join the Commons",
@@ -5385,6 +5390,14 @@
       "wait": "Too many wrong PINs. Try again after {{time}}.",
       "failed": "Your wallet could not be opened: {{message}}"
     },
+    "removeWallet": {
+      "link": "Remove this wallet from this browser",
+      "title": "Remove this wallet from this browser?",
+      "body": "Only this browser's copy is removed. The wallet stays on your other devices and in your backups, and you can add it here again from your phone or with your recovery phrase. Its passkey stays in your passwords app. If this browser is the only place you have this wallet and you have no recovery phrase or backup, the wallet and everything in it will be lost.",
+      "confirm": "Remove",
+      "failedTitle": "Couldn't remove the wallet",
+      "failedBody": "Close any other Provian tabs and try again, or clear this site's data in your browser's settings."
+    },
     "vault": {
       "title": "Protect your wallet in this browser",
       "body": "Your wallet opens here with a passkey and a PIN. The passkey is Touch ID, Face ID, Windows Hello or a security key. Your recovery phrase is kept encrypted in this browser and never leaves it unencrypted.",
@@ -5399,9 +5412,12 @@
       "passkeyCancelled": "The passkey was not created. Try again.",
       "noPasskeys": "This browser cannot use passkeys. Open Provian in a current version of Safari, Chrome, Edge or Firefox.",
       "failed": "The passkey could not be set up: {{message}}",
-      "noPrf": "This passkey cannot protect a wallet in this browser. Save the passkey in iCloud Keychain, Google Password Manager or a password manager that supports passkey encryption, in a current Chrome, Safari or Edge, and try again.",
+      "noPrf": "This passkey can't protect a wallet in this browser. If a password app such as 1Password saved it, try again and save the passkey with Apple Passwords (iCloud Keychain) or Google Password Manager instead: in 1Password, click the key icon in its window.",
       "prfUnsupported": "This browser can't use a passkey to protect a wallet, because it doesn't support passkey encryption. Open Provian in a current version of Safari, Chrome or Edge.",
-      "useCreatedPasskey": "Continue with the passkey you made"
+      "useCreatedPasskey": "Continue with the passkey you made",
+      "noPlatform": "This browser doesn't see Touch ID, Face ID or Windows Hello set up on this device. On a Mac, add a fingerprint in System Settings → Touch ID & Password; on Windows, set up Windows Hello. Your phone or a password app that saves passkeys also works.",
+      "useExisting": "Use the Provian passkey I already have",
+      "useExistingNote": "Made one on another computer or your phone? Use it here instead of making another."
     },
     "backup": {
       "title": "Back up your wallet",
@@ -5483,6 +5499,12 @@
       "title": "Provian is on the App Store",
       "body": "Move your wallet to the iPhone app: install it, then open Add your phone here to bring this wallet over.",
       "open": "Get it on the App Store"
+    },
+    "passkeyWait": {
+      "title": "Waiting for your passkey",
+      "body": "Your browser or password app hasn't shown a passkey window yet. If one is open, finish it there. If nothing appeared, this device has no way to make or use the passkey right now.",
+      "fix": "On a Mac, add a fingerprint in System Settings → Touch ID & Password. On Windows, set up Windows Hello. Or use your phone or a password app that saves passkeys. Then cancel and try again.",
+      "cancel": "Cancel"
     }
   },
   "handoff": {
@@ -5498,21 +5520,21 @@
     "pointCamera": "Point your camera at the code on your computer.",
     "qrTitleSend": "Scan this code with your phone",
     "qrBodySend": "In the Provian app on your phone, tap I already have a Provian wallet, then From your computer, and scan this code.",
-    "qrTitleReceive": "Move your wallet from your phone",
-    "qrBodyReceive": "In the Provian app on your phone, go to Settings → Backup & Recovery → Add a computer, and scan this code.",
-    "qrAlt": "QR code for moving your wallet",
+    "qrTitleReceive": "Use your phone's wallet here too",
+    "qrBodyReceive": "In the Provian app on your phone, go to Settings → Backup & Recovery → Add a computer, and scan this code. The wallet stays on your phone too.",
+    "qrAlt": "QR code for adding your wallet to this computer",
     "latestApp": "This needs the latest version of the Provian app.",
     "expires": "The code works for 10 minutes.",
     "expired": "This code has expired.",
     "newCode": "Show a new code",
-    "destination": "Your wallet will move to {{label}}.",
+    "destination": "Your wallet will open on {{label}} too.",
     "source": "Your wallet is coming from {{label}}.",
     "matchCode": "Code {{code}}",
     "matchHint": "Check that your other device shows the same code.",
     "confirmSend": "Send my wallet",
     "confirmHintWeb": "You'll confirm with your passkey and PIN.",
     "confirmHintPhone": "You'll confirm with {{biometric}}.",
-    "unlockReason": "Confirm to move your wallet to {{label}}",
+    "unlockReason": "Confirm to add your wallet to {{label}}",
     "waitingForSender": "Confirm on {{label}} to send your wallet here.",
     "sentBody": "Your wallet is on its way to {{label}}. Finish there.",
     "together": "Both devices stay signed in.",
@@ -5524,7 +5546,7 @@
     "wrongCodeSend": "This code is for sending a wallet to your phone. On your computer, choose I already have a Provian wallet to show the right code.",
     "alreadyUsed": "This code was already scanned. Show a new code and scan again.",
     "tampered": "This code could not be checked. Show a new code and scan again.",
-    "failed": "The move did not finish: {{message}}",
+    "failed": "Adding your wallet did not finish: {{message}}",
     "olderApp": "On an older version of the Provian app"
   },
   "work": {
@@ -5620,5 +5642,8 @@
     "openedBody": "For the next 7 days you can post, reply, vote and message in the Commons. Each earns once.",
     "openedBodyWith": "For the next 7 days you can message {{name}}.",
     "biometric": "Approve {{fee}} PVT"
+  },
+  "slowStep": {
+    "ownership_on_chain": "Recording your wallet on the Base network. This can take up to a minute."
   }
 }

@@ -51,6 +51,12 @@ export function idbDelete(key: string): Promise<void> {
     return tx<unknown>('readwrite', store => store.delete(key)).then(() => undefined);
 }
 
+/** Every key in the store that starts with `prefix`, in key order. */
+export function idbKeysWithPrefix(prefix: string): Promise<string[]> {
+    return tx<IDBValidKey[]>('readonly', store => store.getAllKeys(IDBKeyRange.bound(prefix, prefix + '\uffff')))
+        .then(keys => keys.filter((k): k is string => typeof k === 'string'));
+}
+
 /** Remove every IndexedDB record this app keeps (Delete All Data). */
 export async function idbClearAll(): Promise<void> {
     await tx<unknown>('readwrite', store => store.clear());

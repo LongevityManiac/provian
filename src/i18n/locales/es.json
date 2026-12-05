@@ -1356,19 +1356,22 @@
       "identity": {
         "title": "Demuestra que esta cuenta es tuya",
         "gitlab": {
-          "explainer": "Tus propios commits ganan para ti en cuanto GitLab confirma que la cuenta es tuya, tanto en proyectos públicos como privados. Crea un token de acceso personal de GitLab solo con el alcance read_user y pégalo aquí. Puedes eliminar el token en GitLab en cuanto termines."
+          "explainer": "Tus propios commits ganan para ti en cuanto GitLab confirma que la cuenta es tuya, tanto en proyectos públicos como privados. Crea un token de acceso personal de GitLab solo con el alcance read_user y pégalo aquí. Puedes eliminar el token en GitLab en cuanto termines.",
+          "tokenLabel": "Token de acceso personal"
         },
         "bitbucket": {
-          "explainer": "Tus propios commits ganan para ti en cuanto Bitbucket confirma que la cuenta es tuya, tanto en repositorios públicos como privados. Crea un token de API de Bitbucket solo con el alcance read:user:bitbucket y pégalo aquí como your-Atlassian-email:token. Puedes revocar el token en Bitbucket en cuanto termines."
+          "explainer": "Tus propios commits ganan para ti en cuanto Bitbucket confirma que la cuenta es tuya, tanto en repositorios públicos como privados. Crea un token de API de Bitbucket solo con el alcance read:user:bitbucket, luego escribe el correo de tu cuenta de Atlassian y pega el token abajo. Puedes revocar el token en Bitbucket en cuanto termines.",
+          "tokenLabel": "Token de API"
         },
         "privacy": "Con este token, Provian pregunta a la forja de quién es la cuenta y qué direcciones de correo ha confirmado. Provian guarda solo un hash unidireccional de cada dirección confirmada y nunca guarda el token, y este teléfono tampoco lo guarda.",
-        "label": "Token personal",
+        "emailLabel": "Correo de tu cuenta de Atlassian",
         "cta": "Demostrar mi cuenta",
         "proven": "Demostrado como {{username}}. Los commits hechos con sus direcciones de correo confirmadas ya pueden ganar para ti.",
         "noEmails": "Demostrado como {{username}}, pero no se pudo leer ninguna dirección de correo confirmada. Los commits se asocian por el correo de su autor, así que da al token permiso para leer tus direcciones de correo y vuelve a demostrarlo.",
         "refused": "La forja rechazó ese token. Comprueba que pertenece a tu propia cuenta y tiene el alcance indicado arriba, y vuelve a intentarlo.",
         "notPerson": "Ese token pertenece a una cuenta de bot, de proyecto o de equipo, no a una persona. Usa un token de tu propia cuenta.",
-        "invalid": "Eso no parece un token."
+        "invalid": "Eso no parece un token.",
+        "invalidEmail": "Escribe la dirección de correo de tu cuenta de Atlassian."
       },
       "readAccess": {
         "needed": "Privado: los pushes se registran pero no se acuñan hasta que des al relay acceso de lectura.",
@@ -1917,7 +1920,9 @@
     "pasteFailed": "Error al pegar",
     "pasteFailedMsg": "No se pudo leer del portapapeles.",
     "placeholder": "...",
-    "subtitleAllChains": "Ingrese su frase de recuperación de 12 o 24 palabras para restaurar su billetera con todas las cadenas y activos."
+    "subtitleAllChains": "Ingrese su frase de recuperación de 12 o 24 palabras para restaurar su billetera con todas las cadenas y activos.",
+    "restoringTitle": "Restaurando tu billetera",
+    "restoringBody": "Tu billetera se está restaurando aquí. Tarda unos momentos."
   },
   "commons": {
     "onboardingTitle": "Únete al Commons",
@@ -5385,6 +5390,14 @@
       "wait": "Demasiados PIN incorrectos. Inténtalo de nuevo después de {{time}}.",
       "failed": "No se pudo abrir tu billetera: {{message}}"
     },
+    "removeWallet": {
+      "link": "Quitar esta billetera de este navegador",
+      "title": "¿Quitar esta billetera de este navegador?",
+      "body": "Solo se quita la copia de este navegador. La billetera sigue en tus otros dispositivos y en tus copias de seguridad, y puedes volver a añadirla aquí desde tu teléfono o con tu frase de recuperación. Su llave de acceso sigue en tu app de contraseñas. Si este navegador es el único lugar donde tienes esta billetera y no tienes frase de recuperación ni copia de seguridad, perderás la billetera y todo lo que contiene.",
+      "confirm": "Quitar",
+      "failedTitle": "No se pudo quitar la billetera",
+      "failedBody": "Cierra las demás pestañas de Provian y vuelve a intentarlo, o borra los datos de este sitio en la configuración del navegador."
+    },
     "vault": {
       "title": "Protege tu billetera en este navegador",
       "body": "Tu billetera se abre aquí con una llave de acceso y un PIN. La llave de acceso es Touch ID, Face ID, Windows Hello o una llave de seguridad. Tu frase de recuperación se guarda cifrada en este navegador y nunca sale de él sin cifrar.",
@@ -5399,9 +5412,12 @@
       "passkeyCancelled": "No se creó la llave de acceso. Inténtalo de nuevo.",
       "noPasskeys": "Este navegador no puede usar llaves de acceso. Abre Provian en una versión actual de Safari, Chrome, Edge o Firefox.",
       "failed": "No se pudo configurar la llave de acceso: {{message}}",
-      "noPrf": "Esta llave de acceso no puede proteger una billetera en este navegador. Guarda la llave de acceso en el Llavero de iCloud, el Gestor de contraseñas de Google o un gestor de contraseñas que admita el cifrado con llaves de acceso, en una versión actual de Chrome, Safari o Edge, e inténtalo de nuevo.",
+      "noPrf": "Esta llave de acceso no puede proteger una billetera en este navegador. Si la guardó una app de contraseñas como 1Password, inténtalo de nuevo y guárdala en Contraseñas de Apple (Llavero de iCloud) o en el Gestor de contraseñas de Google: en 1Password, haz clic en el icono de la llave de su ventana.",
       "prfUnsupported": "Este navegador no puede usar una llave de acceso para proteger una billetera, porque no admite el cifrado con llaves de acceso. Abre Provian en una versión actual de Safari, Chrome o Edge.",
-      "useCreatedPasskey": "Continuar con la llave de acceso que creaste"
+      "useCreatedPasskey": "Continuar con la llave de acceso que creaste",
+      "noPlatform": "Este navegador no detecta Touch ID, Face ID ni Windows Hello configurados en este dispositivo. En un Mac, añade una huella en Ajustes del Sistema → Touch ID y contraseña; en Windows, configura Windows Hello. También sirven tu teléfono o una app de contraseñas que guarde llaves de acceso.",
+      "useExisting": "Usar la llave de acceso de Provian que ya tengo",
+      "useExistingNote": "¿Creaste una en otra computadora o en tu teléfono? Úsala aquí en lugar de crear otra."
     },
     "backup": {
       "title": "Respalda tu billetera",
@@ -5483,6 +5499,12 @@
       "title": "Provian está en el App Store",
       "body": "Pasa tu billetera a la app para iPhone: instálala y luego abre Agregar tu teléfono aquí para traer esta billetera.",
       "open": "Descárgala en el App Store"
+    },
+    "passkeyWait": {
+      "title": "Esperando tu llave de acceso",
+      "body": "Tu navegador o tu app de contraseñas aún no ha mostrado una ventana de llave de acceso. Si hay una abierta, termina ahí. Si no apareció nada, este dispositivo no tiene ahora forma de crear o usar la llave de acceso.",
+      "fix": "En un Mac, añade una huella en Ajustes del Sistema → Touch ID y contraseña. En Windows, configura Windows Hello. O usa tu teléfono o una app de contraseñas que guarde llaves de acceso. Después cancela e inténtalo de nuevo.",
+      "cancel": "Cancelar"
     }
   },
   "handoff": {
@@ -5498,21 +5520,21 @@
     "pointCamera": "Apunta la cámara al código en tu computadora.",
     "qrTitleSend": "Escanea este código con tu teléfono",
     "qrBodySend": "En la app de Provian en tu teléfono, toca Ya tengo una billetera Provian, luego Desde tu computadora, y escanea este código.",
-    "qrTitleReceive": "Mueve tu billetera desde tu teléfono",
-    "qrBodyReceive": "En la app de Provian en tu teléfono, ve a Configuración → Respaldo y recuperación → Agregar una computadora y escanea este código.",
-    "qrAlt": "Código QR para mover tu billetera",
+    "qrTitleReceive": "Usa aquí también la billetera de tu teléfono",
+    "qrBodyReceive": "En la app Provian de tu teléfono, ve a Ajustes → Copia de seguridad y recuperación → Añadir un ordenador y escanea este código. La billetera también se queda en tu teléfono.",
+    "qrAlt": "Código QR para añadir tu billetera a este ordenador",
     "latestApp": "Esto requiere la versión más reciente de la app de Provian.",
     "expires": "El código funciona durante 10 minutos.",
     "expired": "Este código caducó.",
     "newCode": "Mostrar un código nuevo",
-    "destination": "Tu billetera se moverá a {{label}}.",
+    "destination": "Tu billetera también se abrirá en {{label}}.",
     "source": "Tu billetera viene de {{label}}.",
     "matchCode": "Código {{code}}",
     "matchHint": "Comprueba que tu otro dispositivo muestre el mismo código.",
     "confirmSend": "Enviar mi billetera",
     "confirmHintWeb": "Confirmarás con tu llave de acceso y tu PIN.",
     "confirmHintPhone": "Confirmarás con {{biometric}}.",
-    "unlockReason": "Confirma para mover tu billetera a {{label}}",
+    "unlockReason": "Confirma para añadir tu billetera a {{label}}",
     "waitingForSender": "Confirma en {{label}} para enviar tu billetera aquí.",
     "sentBody": "Tu billetera va en camino a {{label}}. Termina allí.",
     "together": "Ambos dispositivos mantienen la sesión iniciada.",
@@ -5524,7 +5546,7 @@
     "wrongCodeSend": "Este código es para enviar una billetera a tu teléfono. En tu computadora, elige Ya tengo una billetera Provian para mostrar el código correcto.",
     "alreadyUsed": "Este código ya se escaneó. Muestra un código nuevo y escanea de nuevo.",
     "tampered": "No se pudo verificar este código. Muestra un código nuevo y escanea de nuevo.",
-    "failed": "El traslado no terminó: {{message}}",
+    "failed": "No se terminó de añadir tu billetera: {{message}}",
     "olderApp": "En una versión anterior de la app de Provian"
   },
   "work": {
@@ -5620,5 +5642,8 @@
     "openedBody": "Durante los próximos 7 días puedes publicar, responder, votar y enviar mensajes en el Commons. Cada acción gana una vez.",
     "openedBodyWith": "Durante los próximos 7 días puedes enviar mensajes a {{name}}.",
     "biometric": "Aprobar {{fee}} PVT"
+  },
+  "slowStep": {
+    "ownership_on_chain": "Registrando tu billetera en la red Base. Puede tardar hasta un minuto."
   }
 }

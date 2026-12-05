@@ -40,7 +40,7 @@ import {
   type RuntimeProbe,
 } from '../observer/runtime-install';
 import { loadCredentials, getCredentialsPath } from './credentials';
-import { isObserverRunning, OBSERVER_LOG, PID_FILE } from '../observer/service';
+import { isObserverRunning, OBSERVER_LOG, PID_FILE, readInstalledWindowsTaskXml } from '../observer/service';
 import { ProgramWitnessRegistry, programWitnessPath, recordSources, readSource, valuesAt } from '../observer/program-witness';
 import { normalizeEpoch } from '../observer/plugins/transcript/record-store';
 import {
@@ -270,14 +270,25 @@ export interface TranscriptWatcherStatus {
  * script path they name. Deliberately not "recompute what we would write now" —
  * the failure mode is a stale file that looks perfectly correct.
  */
+/**
+ * Read an installed service file as text. The Windows task definition is UTF-16LE with a BOM
+ * (schtasks wants it so); every other one is UTF-8.
+ */
+export function readInstalledServiceFile(p: string): string | null {
+  if (p.endsWith('observer-task.xml')) return readInstalledWindowsTaskXml(p);
+  try { return fs.readFileSync(p, 'utf-8'); } catch { return null; }
+}
+
 export function installIntegrityCheck(
-  read: (p: string) => string | null = (p) => { try { return fs.readFileSync(p, 'utf-8'); } catch { return null; } },
+  read: (p: string) => string | null = readInstalledServiceFile,
   probe: RuntimeProbe = realProbe,
 ): DoctorCheck {
   const artifacts = [
     path.join(homedir(), 'Library', 'LaunchAgents', 'ai.provian.observer.plist'),
     path.join(homedir(), '.config', 'systemd', 'user', 'provian-observer.service'),
     path.join(homedir(), '.provian', 'hooks', 'post-commit'),
+    // The Windows scheduled task's definition, kept beside the install.
+    path.join(homedir(), '.provian', 'observer-task.xml'),
   ];
   const referenced: string[] = [];
   for (const a of artifacts) {

@@ -46,7 +46,7 @@ import {
 } from './meter-store';
 import { COUNTERPARTY_PAIRS_COLLECTION, counterpartyPairDocId, outboundCounterpartyOf } from './counterparty-pairs';
 import { IDENTITY_ACT_TYPES } from './identity-acts';
-import { actKeyIdentity, type MeterActKeyDoc, type MeterActFacts } from './meter-act-key';
+import { actKeyCommitSha, actKeyIdentity, type MeterActKeyDoc, type MeterActFacts } from './meter-act-key';
 import { buildPendingClaim, meterActClaimId, meterActClaimKey, type MeterActLeg } from './meter-claims';
 import { CLAIM_LEDGER_COLLECTION, claimKeyOf } from '../pvt/settlement/durable-settlement-store';
 import { resolvePayee, sealedIdentityOf } from '../pvt/settlement/claim-inlet-source';
@@ -225,6 +225,9 @@ export function legacyActKey(input: {
     timestamp: identity.timestamp,
     action_type: identity.action_type,
     row: input.row,
+    // The indexed commit a forge push's lookup queries, exactly as the seal and a held act's
+    // release write it: a migrated commit stays findable for mint-once and cross-witnessing.
+    commit_sha: actKeyCommitSha(input.row),
     legs: input.legs === null ? null : [...input.legs],
     unit: input.legs !== null && input.legs.length > 0 ? 'act' : 'none',
     held_reason: input.heldReason,

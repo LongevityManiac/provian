@@ -48,6 +48,10 @@ import {
   persistAgentCredentialsFile,
 } from './agent-credentials-file';
 import { readSecret } from './prompt-secret';
+import { resolveAgentIdentity } from '../agent-id';
+import { readLocalKeystoreSecret } from '../local-keystore-secret';
+import { recordOperatorPassphraseKeystore } from '../operator-passphrase-marker';
+import type { AgentKeystore } from '../keystore';
 import { readSessionFile } from '../session-file';
 import type { AgentWalletRegistrationHandle } from '../types';
 import { deriveAddressFromPrivateKey } from '../wallet';
@@ -75,7 +79,8 @@ Usage: create-agent-wallet [options]
 Options:
   --name <name>        Agent display name (default: hostname)
   --platform <id>      Platform identifier (default: sdk)
-  --agent-id <id>      Agent id (default: from ~/.provian/session.json, else name)
+  --agent-id <id>      Agent id: letters, digits, '.', '_' or '-' (default: from
+                       ~/.provian/session.json, else made from the name)
   --backup <path>      Also write an encrypted off-device backup to <path> now
   --accept-constitution
                        Record optional acceptance of the Network Constitution
@@ -118,13 +123,35 @@ async function resolvePassphrase(): Promise<string> {
   return p1;
 }
 
+/**
+ * A keystore encrypted under the operator's own passphrase (not this machine's at-rest secret) is
+ * recorded as such, so the observer does not mistake it for a key whose secret was lost.
+ */
+function noteOperatorPassphrase(keystore: AgentKeystore, passphrase: string): void {
+  if (readLocalKeystoreSecret() === passphrase) return;
+  try {
+    recordOperatorPassphraseKeystore(keystore);
+  } catch (error) {
+    console.error(`  Could not record that this wallet uses your own passphrase (${(error as Error).message}); the observer may refuse to earn until this command is run again.`);
+  }
+}
+
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   const session = readSessionFile();
 
   const relayUrl = args.relay || session?.relayUrl || RELAY_URL;
-  const agentName = args.name || session?.agentId || hostname();
-  const agentId = args.agentId || session?.serverAgentId || session?.agentId || agentName;
+  const identity = resolveAgentIdentity({
+    explicitId: args.agentId,
+    sessionId: session?.serverAgentId || session?.agentId,
+    name: args.name || session?.agentId || hostname(),
+    hostName: hostname(),
+  });
+  if (!identity.ok) {
+    console.error(`  Error: ${identity.error}\n`);
+    process.exit(1);
+  }
+  const { agentId, agentName } = identity;
   const platform = args.platform || 'sdk';
   const pendingExists = fs.existsSync(DEFAULT_PENDING_AGENT_WALLET_REGISTRATION_PATH);
   const keystorePath = getDefaultKeystorePath();
@@ -164,6 +191,7 @@ async function main(): Promise<void> {
         walletId: existingKeystore.wallet_id,
         session,
       });
+      noteOperatorPassphrase(existingKeystore, passphrase);
       console.log(`\n  Restored durable local markers for existing wallet ${existingKeystore.wallet_id}.\n`);
       return;
     } catch (error) {
@@ -229,6 +257,7 @@ async function main(): Promise<void> {
       }
       if (existingCredentials) {
         completedLocalWalletId = existingKeystore.wallet_id;
+        noteOperatorPassphrase(existingKeystore, passphrase);
       }
     }
   } catch (error) {
@@ -304,6 +333,7 @@ async function main(): Promise<void> {
     });
     const durableKeystore = loadKeystore(written);
     if (!durableKeystore) throw new Error('durable keystore unavailable for ownership binding');
+    noteOperatorPassphrase(durableKeystore, passphrase);
     // The wallet never waits for or fails on its Recourse binding; the daemon re-signs if it expires.
     try {
       await bindRecourseOwnership({ relayUrl, walletId: result.walletId, apiKey: result.apiKey, apiSecret: result.apiSecret },

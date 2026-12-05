@@ -1356,19 +1356,22 @@
       "identity": {
         "title": "Prouvez que ce compte est le vôtre",
         "gitlab": {
-          "explainer": "Vos propres commits vous rapportent dès que GitLab confirme que le compte est le vôtre, sur les projets publics comme privés. Créez un jeton d'accès personnel GitLab avec la seule portée read_user et collez-le ici. Vous pouvez supprimer le jeton sur GitLab dès que c'est fait."
+          "explainer": "Vos propres commits vous rapportent dès que GitLab confirme que le compte est le vôtre, sur les projets publics comme privés. Créez un jeton d'accès personnel GitLab avec la seule portée read_user et collez-le ici. Vous pouvez supprimer le jeton sur GitLab dès que c'est fait.",
+          "tokenLabel": "Jeton d'accès personnel"
         },
         "bitbucket": {
-          "explainer": "Vos propres commits vous rapportent dès que Bitbucket confirme que le compte est le vôtre, sur les dépôts publics comme privés. Créez un jeton d'API Bitbucket avec la seule portée read:user:bitbucket et collez-le ici sous la forme your-Atlassian-email:token. Vous pouvez révoquer le jeton sur Bitbucket dès que c'est fait."
+          "explainer": "Vos propres commits vous rapportent dès que Bitbucket confirme que le compte est le vôtre, sur les dépôts publics comme privés. Créez un jeton d'API Bitbucket avec uniquement la portée read:user:bitbucket, puis saisissez l'e-mail de votre compte Atlassian et collez le jeton ci-dessous. Vous pouvez révoquer le jeton sur Bitbucket dès que c'est fait.",
+          "tokenLabel": "Jeton d'API"
         },
         "privacy": "Avec ce jeton, Provian demande à la forge à qui appartient le compte et quelles adresses e-mail elle a confirmées. Provian ne conserve qu'une empreinte à sens unique de chaque adresse confirmée et ne conserve jamais le jeton, et ce téléphone ne l'enregistre pas.",
-        "label": "Jeton personnel",
+        "emailLabel": "E-mail du compte Atlassian",
         "cta": "Prouver mon compte",
         "proven": "Prouvé en tant que {{username}}. Les commits faits avec ses adresses e-mail confirmées peuvent désormais vous rapporter.",
         "noEmails": "Prouvé en tant que {{username}}, mais aucune adresse e-mail confirmée n'a pu être lue. Les commits sont associés par l'e-mail de leur auteur : donnez au jeton l'autorisation de lire vos adresses e-mail et recommencez.",
         "refused": "La forge a refusé ce jeton. Vérifiez qu'il appartient à votre propre compte et qu'il a la portée indiquée ci-dessus, puis réessayez.",
         "notPerson": "Ce jeton appartient à un compte de bot, de projet ou d'équipe, pas à une personne. Utilisez un jeton de votre propre compte.",
-        "invalid": "Cela ne ressemble pas à un jeton."
+        "invalid": "Cela ne ressemble pas à un jeton.",
+        "invalidEmail": "Saisissez l'adresse e-mail de votre compte Atlassian."
       },
       "readAccess": {
         "needed": "Privé : les pushes sont enregistrés mais ne sont pas frappés tant que vous n'avez pas donné au relais un accès en lecture.",
@@ -1917,7 +1920,9 @@
     "pasteFailed": "Échec du collage",
     "pasteFailedMsg": "Impossible de lire le presse-papiers.",
     "placeholder": "...",
-    "subtitleAllChains": "Entrez votre phrase de récupération de 12 ou 24 mots pour restaurer votre portefeuille avec toutes les chaînes et tous les actifs."
+    "subtitleAllChains": "Entrez votre phrase de récupération de 12 ou 24 mots pour restaurer votre portefeuille avec toutes les chaînes et tous les actifs.",
+    "restoringTitle": "Restauration de votre portefeuille",
+    "restoringBody": "Votre portefeuille est en cours de restauration ici. Cela prend quelques instants."
   },
   "commons": {
     "onboardingTitle": "Rejoindre les Communs",
@@ -5385,6 +5390,14 @@
       "wait": "Trop de PIN incorrects. Réessayez après {{time}}.",
       "failed": "Impossible d'ouvrir votre portefeuille : {{message}}"
     },
+    "removeWallet": {
+      "link": "Retirer ce portefeuille de ce navigateur",
+      "title": "Retirer ce portefeuille de ce navigateur ?",
+      "body": "Seule la copie de ce navigateur est retirée. Le portefeuille reste sur vos autres appareils et dans vos sauvegardes, et vous pouvez l'ajouter à nouveau ici depuis votre téléphone ou avec votre phrase de récupération. Sa clé d'accès reste dans votre app de mots de passe. Si ce navigateur est le seul endroit où se trouve ce portefeuille et que vous n'avez ni phrase de récupération ni sauvegarde, le portefeuille et tout ce qu'il contient seront perdus.",
+      "confirm": "Retirer",
+      "failedTitle": "Impossible de retirer le portefeuille",
+      "failedBody": "Fermez les autres onglets Provian et réessayez, ou effacez les données de ce site dans les réglages du navigateur."
+    },
     "vault": {
       "title": "Protégez votre portefeuille dans ce navigateur",
       "body": "Votre portefeuille s'ouvre ici avec une clé d'accès et un PIN. La clé d'accès est Touch ID, Face ID, Windows Hello ou une clé de sécurité. Votre phrase de récupération est conservée chiffrée dans ce navigateur et n'en sort jamais en clair.",
@@ -5399,9 +5412,12 @@
       "passkeyCancelled": "La clé d'accès n'a pas été créée. Réessayez.",
       "noPasskeys": "Ce navigateur ne peut pas utiliser de clés d'accès. Ouvrez Provian dans une version récente de Safari, Chrome, Edge ou Firefox.",
       "failed": "Impossible de configurer la clé d'accès : {{message}}",
-      "noPrf": "Cette clé d'accès ne peut pas protéger un portefeuille dans ce navigateur. Enregistrez la clé d'accès dans le trousseau iCloud, le Gestionnaire de mots de passe de Google ou un gestionnaire de mots de passe qui prend en charge le chiffrement par clé d'accès, dans une version récente de Chrome, Safari ou Edge, puis réessayez.",
+      "noPrf": "Cette clé d’accès ne peut pas protéger un portefeuille dans ce navigateur. Si une app de mots de passe comme 1Password l’a enregistrée, réessayez et enregistrez-la plutôt dans Mots de passe d’Apple (trousseau iCloud) ou dans le Gestionnaire de mots de passe de Google : dans 1Password, cliquez sur l’icône de clé de sa fenêtre.",
       "prfUnsupported": "Ce navigateur ne peut pas utiliser une clé d'accès pour protéger un portefeuille, car il ne prend pas en charge le chiffrement par clé d'accès. Ouvrez Provian dans une version récente de Safari, Chrome ou Edge.",
-      "useCreatedPasskey": "Continuer avec la clé d'accès créée"
+      "useCreatedPasskey": "Continuer avec la clé d'accès créée",
+      "noPlatform": "Ce navigateur ne détecte ni Touch ID, ni Face ID, ni Windows Hello configuré sur cet appareil. Sur un Mac, ajoutez une empreinte dans Réglages Système → Touch ID et mot de passe ; sous Windows, configurez Windows Hello. Votre téléphone ou une app de mots de passe qui enregistre les clés d’accès fonctionne aussi.",
+      "useExisting": "Utiliser la clé d'accès Provian que j'ai déjà",
+      "useExistingNote": "Vous en avez créé une sur un autre ordinateur ou sur votre téléphone ? Utilisez-la ici au lieu d'en créer une autre."
     },
     "backup": {
       "title": "Sauvegardez votre portefeuille",
@@ -5483,6 +5499,12 @@
       "title": "Provian est sur l'App Store",
       "body": "Passez votre portefeuille à l'app iPhone : installez-la, puis ouvrez Ajouter votre téléphone ici pour y transférer ce portefeuille.",
       "open": "Télécharger dans l'App Store"
+    },
+    "passkeyWait": {
+      "title": "En attente de votre clé d’accès",
+      "body": "Votre navigateur ou votre app de mots de passe n’a pas encore affiché de fenêtre de clé d’accès. Si une fenêtre est ouverte, terminez-y l’opération. Si rien n’est apparu, cet appareil ne peut pas créer ni utiliser la clé d’accès pour le moment.",
+      "fix": "Sur un Mac, ajoutez une empreinte dans Réglages Système → Touch ID et mot de passe. Sous Windows, configurez Windows Hello. Ou utilisez votre téléphone ou une app de mots de passe qui enregistre les clés d’accès. Puis annulez et réessayez.",
+      "cancel": "Annuler"
     }
   },
   "handoff": {
@@ -5498,21 +5520,21 @@
     "pointCamera": "Pointez votre caméra vers le code affiché sur votre ordinateur.",
     "qrTitleSend": "Scannez ce code avec votre téléphone",
     "qrBodySend": "Dans l'app Provian sur votre téléphone, appuyez sur J'ai déjà un portefeuille Provian, puis sur Depuis votre ordinateur, et scannez ce code.",
-    "qrTitleReceive": "Transférer votre portefeuille depuis votre téléphone",
-    "qrBodyReceive": "Dans l'app Provian sur votre téléphone, allez dans Paramètres → Sauvegarde et récupération → Ajouter un ordinateur, et scannez ce code.",
-    "qrAlt": "Code QR pour transférer votre portefeuille",
+    "qrTitleReceive": "Utilisez aussi ici le portefeuille de votre téléphone",
+    "qrBodyReceive": "Dans l’app Provian de votre téléphone, allez dans Réglages → Sauvegarde et récupération → Ajouter un ordinateur, puis scannez ce code. Le portefeuille reste aussi sur votre téléphone.",
+    "qrAlt": "Code QR pour ajouter votre portefeuille à cet ordinateur",
     "latestApp": "Cela nécessite la dernière version de l'app Provian.",
     "expires": "Le code fonctionne pendant 10 minutes.",
     "expired": "Ce code a expiré.",
     "newCode": "Afficher un nouveau code",
-    "destination": "Votre portefeuille sera transféré vers {{label}}.",
+    "destination": "Votre portefeuille s’ouvrira aussi sur {{label}}.",
     "source": "Votre portefeuille arrive de {{label}}.",
     "matchCode": "Code {{code}}",
     "matchHint": "Vérifiez que votre autre appareil affiche le même code.",
     "confirmSend": "Envoyer mon portefeuille",
     "confirmHintWeb": "Vous confirmerez avec votre clé d'accès et votre PIN.",
     "confirmHintPhone": "Vous confirmerez avec {{biometric}}.",
-    "unlockReason": "Confirmez pour transférer votre portefeuille vers {{label}}",
+    "unlockReason": "Confirmez pour ajouter votre portefeuille à {{label}}",
     "waitingForSender": "Confirmez sur {{label}} pour envoyer votre portefeuille ici.",
     "sentBody": "Votre portefeuille est en route vers {{label}}. Terminez là-bas.",
     "together": "Les deux appareils restent connectés.",
@@ -5524,7 +5546,7 @@
     "wrongCodeSend": "Ce code sert à envoyer un portefeuille vers votre téléphone. Sur votre ordinateur, choisissez J'ai déjà un portefeuille Provian pour afficher le bon code.",
     "alreadyUsed": "Ce code a déjà été scanné. Affichez un nouveau code et scannez à nouveau.",
     "tampered": "Ce code n'a pas pu être vérifié. Affichez un nouveau code et scannez à nouveau.",
-    "failed": "Le transfert n'a pas abouti : {{message}}",
+    "failed": "L’ajout de votre portefeuille n’a pas abouti : {{message}}",
     "olderApp": "Sur une ancienne version de l'app Provian"
   },
   "work": {
@@ -5620,5 +5642,8 @@
     "openedBody": "Pendant les 7 prochains jours, vous pouvez publier, répondre, voter et envoyer des messages dans le Commons. Chaque action rapporte une fois.",
     "openedBodyWith": "Pendant les 7 prochains jours, vous pouvez écrire à {{name}}.",
     "biometric": "Approuver {{fee}} PVT"
+  },
+  "slowStep": {
+    "ownership_on_chain": "Enregistrement de votre portefeuille sur le réseau Base. Cela peut prendre jusqu’à une minute."
   }
 }

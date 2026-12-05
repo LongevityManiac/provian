@@ -13,8 +13,8 @@ import {
     ActivityIndicator,
     StyleSheet,
     Platform,
-    useWindowDimensions,
 } from 'react-native';
+import { useContentWidth } from '../../platform/desktopLayout';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CommonActions } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
@@ -35,7 +35,7 @@ import { ensureSolanaAddressProven } from '../../core/chains/solana/solanaAddres
 import { ensureAppOutputKeyRegistered } from '../../core/meter/outputSigningRuntime';
 import RelayAPIService from '../../services/RelayAPIService';
 import { hasCloudBackup } from '../../core/recovery/cloud/CloudBackupV2';
-import { markBackupRequired, clearBackupRequired, resolveBackupGate } from '../../core/recovery/cloud/backupRequirement';
+import { markBackupRequired, clearBackupRequired, routeAfterPhraseRestore } from '../../core/recovery/cloud/backupRequirement';
 import { useWalletStore } from '../../store/walletStore';
 import { useTranslation } from 'react-i18next';
 import BackButton from '../../components/BackButton';
@@ -68,7 +68,8 @@ type OverwriteState =
 
 const ImportRecoveryPhraseScreen = ({ navigation, route }: Props) => {
     const { t } = useTranslation();
-    const { width: windowWidth } = useWindowDimensions();
+    // The column the screen sits in (a wide browser window centers the app in a column).
+    const windowWidth = useContentWidth();
     const { setAddress, completeOnboarding } = useWalletStore();
     const [wordCount, setWordCount] = useState<WordCount>(12);
     const [words, setWords] = useState<string[]>(Array(12).fill(''));
@@ -197,9 +198,9 @@ const ImportRecoveryPhraseScreen = ({ navigation, route }: Props) => {
                 console.warn('[ImportRecovery] wallet_created PE generation failed:', peError);
             }
 
-            // A restored wallet with no cloud backup of its own goes to the backup screen before
-            // the app — the backup is mandatory on every onboarding path.
-            const gate = await resolveBackupGate(evmAddress, hasCloudBackup);
+            // Typing the whole recovery phrase proves the person holds it: that phrase is this
+            // wallet's backup, so the restored wallet opens without asking for another one.
+            const gate = await routeAfterPhraseRestore(evmAddress, hasCloudBackup);
             navigation.dispatch(
                 CommonActions.reset({
                     index: 0,
@@ -354,15 +355,15 @@ const ImportRecoveryPhraseScreen = ({ navigation, route }: Props) => {
     // way a typed phrase is restored.
     const restoredOnce = useRef(false);
     const restoredMnemonic = route?.params?.restoredMnemonic;
+    const handedIn = typeof restoredMnemonic === 'string' && restoredMnemonic.length > 0;
+    // Set once a handed-in restore attempt ends without leaving this screen (it failed): then, and
+    // only then, the person is offered Try again.
+    const [handedInSettled, setHandedInSettled] = useState(false);
     useEffect(() => {
         if (!restoredMnemonic || restoredOnce.current) return;
         restoredOnce.current = true;
-        const list = restoredMnemonic.trim().split(/\s+/);
-        if (list.length === 12 || list.length === 24) {
-            setWordCount(list.length as WordCount);
-            setWords(list);
-        }
-        void handleRestore(restoredMnemonic);
+        // The words are never drawn: the screen shows that the wallet is restoring instead.
+        void handleRestore(restoredMnemonic).finally(() => setHandedInSettled(true));
     }, [restoredMnemonic, handleRestore]);
 
     /**
@@ -503,6 +504,31 @@ const ImportRecoveryPhraseScreen = ({ navigation, route }: Props) => {
                         >
                             <Text style={styles.overwriteCancelButtonText}>{t('recovery.historyRestoreSkip')}</Text>
                         </ActionTouchable>
+                    </View>
+                ) : overwriteState.kind === 'idle' && handedIn ? (
+                    // A phrase handed in (a passkey backup this browser opened, or the phone's
+                    // QR copy) restores on its own; its words are never shown.
+                    <View style={styles.restoreRetryContainer} testID="import-handed-in">
+                        <View style={styles.iconContainer}>
+                            <Ionicons name="wallet-outline" size={40} color={COLORS.primary} />
+                        </View>
+                        <Text style={styles.restoreRetryTitle}>{t('importRecovery.restoringTitle')}</Text>
+                        <Text style={styles.subtitle}>{t('importRecovery.restoringBody')}</Text>
+                        {loading || !handedInSettled ? (
+                            <ActivityIndicator color={COLORS.primary} size="large" />
+                        ) : (
+                            <ActionTouchable
+                                style={styles.restoreButton}
+                                onPress={() => {
+                                    if (!restoredMnemonic) return;
+                                    setHandedInSettled(false);
+                                    void handleRestore(restoredMnemonic).finally(() => setHandedInSettled(true));
+                                }}
+                                activeOpacity={0.8}
+                            >
+                                <Text style={styles.restoreButtonText}>{t('common.tryAgain')}</Text>
+                            </ActionTouchable>
+                        )}
                     </View>
                 ) : overwriteState.kind === 'idle' ? (
                     <>

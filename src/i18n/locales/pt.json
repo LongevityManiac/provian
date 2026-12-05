@@ -1356,19 +1356,22 @@
       "identity": {
         "title": "Prove que esta conta é sua",
         "gitlab": {
-          "explainer": "Seus próprios commits rendem para você assim que o GitLab confirma que a conta é sua, em projetos públicos e privados. Crie um token de acesso pessoal do GitLab apenas com o escopo read_user e cole-o aqui. Você pode excluir o token no GitLab assim que terminar."
+          "explainer": "Seus próprios commits rendem para você assim que o GitLab confirma que a conta é sua, em projetos públicos e privados. Crie um token de acesso pessoal do GitLab apenas com o escopo read_user e cole-o aqui. Você pode excluir o token no GitLab assim que terminar.",
+          "tokenLabel": "Token de acesso pessoal"
         },
         "bitbucket": {
-          "explainer": "Seus próprios commits rendem para você assim que o Bitbucket confirma que a conta é sua, em repositórios públicos e privados. Crie um token de API do Bitbucket apenas com o escopo read:user:bitbucket e cole-o aqui como your-Atlassian-email:token. Você pode revogar o token no Bitbucket assim que terminar."
+          "explainer": "Seus próprios commits rendem para você assim que o Bitbucket confirma que a conta é sua, em repositórios públicos e privados. Crie um token de API do Bitbucket apenas com o escopo read:user:bitbucket, depois informe o e-mail da sua conta Atlassian e cole o token abaixo. Você pode revogar o token no Bitbucket assim que terminar.",
+          "tokenLabel": "Token de API"
         },
         "privacy": "Com este token, a Provian pergunta à forja de quem é a conta e quais endereços de e-mail ela confirmou. A Provian guarda apenas um hash de mão única de cada endereço confirmado e nunca guarda o token, e este telefone não o salva.",
-        "label": "Token pessoal",
+        "emailLabel": "E-mail da conta Atlassian",
         "cta": "Provar minha conta",
         "proven": "Provado como {{username}}. Commits feitos com os endereços de e-mail confirmados dessa conta já podem render para você.",
         "noEmails": "Provado como {{username}}, mas nenhum endereço de e-mail confirmado pôde ser lido. Os commits são associados pelo e-mail do autor, então dê ao token permissão para ler seus endereços de e-mail e prove novamente.",
         "refused": "A forja recusou esse token. Verifique se ele pertence à sua própria conta e tem o escopo indicado acima, e tente de novo.",
         "notPerson": "Esse token pertence a uma conta de bot, de projeto ou de equipe, não a uma pessoa. Use um token da sua própria conta.",
-        "invalid": "Isso não parece um token."
+        "invalid": "Isso não parece um token.",
+        "invalidEmail": "Informe o endereço de e-mail da sua conta Atlassian."
       },
       "readAccess": {
         "needed": "Privado: os pushes são registrados, mas não cunhados, até você dar ao relay acesso de leitura.",
@@ -1917,7 +1920,9 @@
     "pasteFailed": "Falha ao Colar",
     "pasteFailedMsg": "Não foi possível ler da área de transferência.",
     "placeholder": "...",
-    "subtitleAllChains": "Digite sua frase de recuperação de 12 ou 24 palavras para restaurar sua carteira com todas as correntes e ativos."
+    "subtitleAllChains": "Digite sua frase de recuperação de 12 ou 24 palavras para restaurar sua carteira com todas as correntes e ativos.",
+    "restoringTitle": "Restaurando sua carteira",
+    "restoringBody": "Sua carteira está sendo restaurada aqui. Isso leva alguns instantes."
   },
   "commons": {
     "onboardingTitle": "Entrar no Commons",
@@ -5385,6 +5390,14 @@
       "wait": "Muitos PINs incorretos. Tente novamente depois de {{time}}.",
       "failed": "Não foi possível abrir sua carteira: {{message}}"
     },
+    "removeWallet": {
+      "link": "Remover esta carteira deste navegador",
+      "title": "Remover esta carteira deste navegador?",
+      "body": "Só a cópia deste navegador é removida. A carteira continua nos seus outros dispositivos e nos seus backups, e você pode adicioná-la aqui de novo pelo celular ou com sua frase de recuperação. A chave de acesso continua no seu app de senhas. Se este navegador é o único lugar onde você tem esta carteira e você não tem frase de recuperação nem backup, a carteira e tudo o que há nela serão perdidos.",
+      "confirm": "Remover",
+      "failedTitle": "Não foi possível remover a carteira",
+      "failedBody": "Feche as outras abas do Provian e tente de novo, ou apague os dados deste site nas configurações do navegador."
+    },
     "vault": {
       "title": "Proteja sua carteira neste navegador",
       "body": "Sua carteira abre aqui com uma chave de acesso e um PIN. A chave de acesso é Touch ID, Face ID, Windows Hello ou uma chave de segurança. Sua frase de recuperação fica criptografada neste navegador e nunca sai dele sem criptografia.",
@@ -5399,9 +5412,12 @@
       "passkeyCancelled": "A chave de acesso não foi criada. Tente novamente.",
       "noPasskeys": "Este navegador não pode usar chaves de acesso. Abra a Provian em uma versão atual do Safari, Chrome, Edge ou Firefox.",
       "failed": "Não foi possível configurar a chave de acesso: {{message}}",
-      "noPrf": "Esta chave de acesso não pode proteger uma carteira neste navegador. Salve a chave de acesso nas Chaves do iCloud, no Gerenciador de senhas do Google ou em um gerenciador de senhas compatível com criptografia por chave de acesso, em uma versão atual do Chrome, Safari ou Edge, e tente de novo.",
+      "noPrf": "Esta chave de acesso não pode proteger uma carteira neste navegador. Se um app de senhas como o 1Password a salvou, tente de novo e salve a chave nas Senhas da Apple (Chaves do iCloud) ou no Gerenciador de Senhas do Google: no 1Password, clique no ícone de chave da janela dele.",
       "prfUnsupported": "Este navegador não pode usar uma chave de acesso para proteger uma carteira, porque não oferece criptografia por chave de acesso. Abra o Provian em uma versão atual do Safari, Chrome ou Edge.",
-      "useCreatedPasskey": "Continuar com a chave de acesso criada"
+      "useCreatedPasskey": "Continuar com a chave de acesso criada",
+      "noPlatform": "Este navegador não encontra Touch ID, Face ID ou Windows Hello configurado neste dispositivo. No Mac, adicione uma digital em Ajustes do Sistema → Touch ID e Senha; no Windows, configure o Windows Hello. Seu celular ou um app de senhas que salve chaves de acesso também funciona.",
+      "useExisting": "Usar a chave de acesso da Provian que já tenho",
+      "useExistingNote": "Criou uma em outro computador ou no seu celular? Use-a aqui em vez de criar outra."
     },
     "backup": {
       "title": "Faça backup da sua carteira",
@@ -5483,6 +5499,12 @@
       "title": "O Provian está na App Store",
       "body": "Leve sua carteira para o app de iPhone: instale-o e depois abra Adicionar seu telefone aqui para trazer esta carteira.",
       "open": "Baixar na App Store"
+    },
+    "passkeyWait": {
+      "title": "Aguardando sua chave de acesso",
+      "body": "Seu navegador ou app de senhas ainda não mostrou uma janela de chave de acesso. Se houver uma aberta, conclua por lá. Se nada apareceu, este dispositivo não tem agora como criar ou usar a chave de acesso.",
+      "fix": "No Mac, adicione uma digital em Ajustes do Sistema → Touch ID e Senha. No Windows, configure o Windows Hello. Ou use seu celular ou um app de senhas que salve chaves de acesso. Depois cancele e tente de novo.",
+      "cancel": "Cancelar"
     }
   },
   "handoff": {
@@ -5498,21 +5520,21 @@
     "pointCamera": "Aponte a câmera para o código no seu computador.",
     "qrTitleSend": "Escaneie este código com seu telefone",
     "qrBodySend": "No app da Provian no seu telefone, toque em Já tenho uma carteira Provian, depois em Do seu computador, e escaneie este código.",
-    "qrTitleReceive": "Transfira sua carteira do seu telefone",
-    "qrBodyReceive": "No app da Provian no seu telefone, vá em Configurações → Backup e recuperação → Adicionar um computador e escaneie este código.",
-    "qrAlt": "Código QR para transferir sua carteira",
+    "qrTitleReceive": "Use aqui também a carteira do seu celular",
+    "qrBodyReceive": "No app Provian do seu celular, vá em Ajustes → Backup e recuperação → Adicionar um computador e escaneie este código. A carteira continua no seu celular também.",
+    "qrAlt": "Código QR para adicionar sua carteira a este computador",
     "latestApp": "Isso requer a versão mais recente do app da Provian.",
     "expires": "O código funciona por 10 minutos.",
     "expired": "Este código expirou.",
     "newCode": "Mostrar um novo código",
-    "destination": "Sua carteira será transferida para {{label}}.",
+    "destination": "Sua carteira também vai abrir em {{label}}.",
     "source": "Sua carteira está vindo de {{label}}.",
     "matchCode": "Código {{code}}",
     "matchHint": "Verifique se o seu outro dispositivo mostra o mesmo código.",
     "confirmSend": "Enviar minha carteira",
     "confirmHintWeb": "Você vai confirmar com sua chave de acesso e seu PIN.",
     "confirmHintPhone": "Você vai confirmar com {{biometric}}.",
-    "unlockReason": "Confirme para transferir sua carteira para {{label}}",
+    "unlockReason": "Confirme para adicionar sua carteira a {{label}}",
     "waitingForSender": "Confirme em {{label}} para enviar sua carteira para cá.",
     "sentBody": "Sua carteira está a caminho de {{label}}. Conclua lá.",
     "together": "Os dois dispositivos continuam conectados.",
@@ -5524,7 +5546,7 @@
     "wrongCodeSend": "Este código serve para enviar uma carteira para o seu telefone. No seu computador, escolha Já tenho uma carteira Provian para mostrar o código certo.",
     "alreadyUsed": "Este código já foi escaneado. Mostre um novo código e escaneie novamente.",
     "tampered": "Não foi possível verificar este código. Mostre um novo código e escaneie novamente.",
-    "failed": "A transferência não foi concluída: {{message}}",
+    "failed": "A adição da sua carteira não terminou: {{message}}",
     "olderApp": "Em uma versão mais antiga do app da Provian"
   },
   "work": {
@@ -5620,5 +5642,8 @@
     "openedBody": "Nos próximos 7 dias, você pode postar, responder, votar e enviar mensagens no Commons. Cada ação rende uma vez.",
     "openedBodyWith": "Nos próximos 7 dias, você pode enviar mensagens para {{name}}.",
     "biometric": "Aprovar {{fee}} PVT"
+  },
+  "slowStep": {
+    "ownership_on_chain": "Registrando sua carteira na rede Base. Isso pode levar até um minuto."
   }
 }

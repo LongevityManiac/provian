@@ -1357,19 +1357,22 @@
       "identity": {
         "title": "이 계정이 본인의 것임을 증명하세요",
         "gitlab": {
-          "explainer": "GitLab이 계정이 본인의 것임을 확인하면 공개·비공개 프로젝트 모두에서 본인의 커밋이 본인에게 수익이 됩니다. read_user 범위만 있는 GitLab 개인 액세스 토큰을 만들어 여기에 붙여 넣으세요. 완료되면 바로 GitLab에서 토큰을 삭제해도 됩니다."
+          "explainer": "GitLab이 계정이 본인의 것임을 확인하면 공개·비공개 프로젝트 모두에서 본인의 커밋이 본인에게 수익이 됩니다. read_user 범위만 있는 GitLab 개인 액세스 토큰을 만들어 여기에 붙여 넣으세요. 완료되면 바로 GitLab에서 토큰을 삭제해도 됩니다.",
+          "tokenLabel": "개인 액세스 토큰"
         },
         "bitbucket": {
-          "explainer": "Bitbucket이 계정이 본인의 것임을 확인하면 공개·비공개 저장소 모두에서 본인의 커밋이 본인에게 수익이 됩니다. read:user:bitbucket 범위만 있는 Bitbucket API 토큰을 만들어 your-Atlassian-email:token 형식으로 여기에 붙여 넣으세요. 완료되면 바로 Bitbucket에서 토큰을 취소해도 됩니다."
+          "explainer": "Bitbucket이 계정이 본인 것임을 확인하면, 공개·비공개 저장소 모두에서 본인의 커밋이 본인에게 수익이 됩니다. read:user:bitbucket 범위만 가진 Bitbucket API 토큰을 만든 뒤, Atlassian 계정 이메일을 입력하고 아래에 토큰을 붙여 넣으세요. 완료되면 바로 Bitbucket에서 토큰을 취소할 수 있습니다.",
+          "tokenLabel": "API 토큰"
         },
         "privacy": "Provian은 이 토큰으로 포지에 계정이 누구의 것인지, 어떤 이메일 주소가 확인되었는지 묻습니다. Provian은 확인된 주소마다 일방향 해시만 보관하고 토큰은 절대 보관하지 않으며, 이 휴대폰에도 저장되지 않습니다.",
-        "label": "개인 토큰",
+        "emailLabel": "Atlassian 계정 이메일",
         "cta": "내 계정 증명하기",
         "proven": "{{username}}(으)로 증명되었습니다. 확인된 이메일 주소로 만든 커밋이 이제 본인에게 수익이 될 수 있습니다.",
         "noEmails": "{{username}}(으)로 증명되었지만 확인된 이메일 주소를 읽을 수 없었습니다. 커밋은 작성자의 이메일로 대조되므로, 토큰에 이메일 주소 읽기 권한을 주고 다시 증명하세요.",
         "refused": "포지가 그 토큰을 거부했습니다. 본인 계정의 토큰이고 위의 범위가 있는지 확인한 뒤 다시 시도하세요.",
         "notPerson": "그 토큰은 사람이 아닌 봇, 프로젝트 또는 팀 계정의 것입니다. 본인 계정의 토큰을 사용하세요.",
-        "invalid": "토큰처럼 보이지 않습니다."
+        "invalid": "토큰처럼 보이지 않습니다.",
+        "invalidEmail": "Atlassian 계정의 이메일 주소를 입력하세요."
       },
       "readAccess": {
         "needed": "비공개: 릴레이에 읽기 권한을 주기 전까지 푸시는 기록되지만 발행되지 않습니다.",
@@ -1918,7 +1921,9 @@
     "pasteFailed": "붙여넣기 실패",
     "pasteFailedMsg": "클립보드를 읽을 수 없습니다.",
     "placeholder": "...",
-    "subtitleAllChains": "모든 체인과 자산이 포함된 지갑을 복원하려면 12~24단어 복구 문구를 입력하세요."
+    "subtitleAllChains": "모든 체인과 자산이 포함된 지갑을 복원하려면 12~24단어 복구 문구를 입력하세요.",
+    "restoringTitle": "지갑을 복원하는 중",
+    "restoringBody": "이곳에서 지갑을 복원하고 있습니다. 잠시만 기다려 주세요."
   },
   "commons": {
     "onboardingTitle": "커먼즈 참여하기",
@@ -5386,6 +5391,14 @@
       "wait": "잘못된 PIN을 너무 많이 입력했습니다. {{time}} 후에 다시 시도하세요.",
       "failed": "지갑을 열 수 없습니다: {{message}}"
     },
+    "removeWallet": {
+      "link": "이 브라우저에서 이 지갑 제거",
+      "title": "이 브라우저에서 이 지갑을 제거할까요?",
+      "body": "이 브라우저에 있는 사본만 제거됩니다. 지갑은 다른 기기와 백업에 그대로 남아 있으며, 휴대폰에서 또는 복구 구문으로 여기에 다시 추가할 수 있습니다. 패스키는 비밀번호 앱에 남아 있습니다. 이 지갑이 이 브라우저에만 있고 복구 구문이나 백업이 없다면 지갑과 그 안의 모든 것을 잃게 됩니다.",
+      "confirm": "제거",
+      "failedTitle": "지갑을 제거하지 못했습니다",
+      "failedBody": "다른 Provian 탭을 닫고 다시 시도하거나, 브라우저 설정에서 이 사이트의 데이터를 지우세요."
+    },
     "vault": {
       "title": "이 브라우저에서 지갑 보호하기",
       "body": "이 브라우저에서는 패스키와 PIN으로 지갑을 엽니다. 패스키는 Touch ID, Face ID, Windows Hello 또는 보안 키입니다. 복구 문구는 이 브라우저에 암호화되어 보관되며, 암호화되지 않은 상태로 브라우저 밖으로 나가지 않습니다.",
@@ -5400,9 +5413,12 @@
       "passkeyCancelled": "패스키가 만들어지지 않았습니다. 다시 시도하세요.",
       "noPasskeys": "이 브라우저에서는 패스키를 사용할 수 없습니다. 최신 버전의 Safari, Chrome, Edge 또는 Firefox에서 Provian을 여세요.",
       "failed": "패스키를 설정할 수 없습니다: {{message}}",
-      "noPrf": "이 패스키로는 이 브라우저에서 지갑을 보호할 수 없습니다. 최신 Chrome, Safari 또는 Edge에서 패스키를 iCloud 키체인, Google 비밀번호 관리자 또는 패스키 암호화를 지원하는 비밀번호 관리자에 저장한 뒤 다시 시도하세요.",
+      "noPrf": "이 패스키로는 이 브라우저에서 지갑을 보호할 수 없습니다. 1Password 같은 암호 앱이 저장했다면 다시 시도해 Apple 암호(iCloud 키체인)나 Google 비밀번호 관리자에 저장하세요. 1Password에서는 창의 열쇠 아이콘을 클릭하면 됩니다.",
       "prfUnsupported": "이 브라우저는 패스키 암호화를 지원하지 않아 패스키로 지갑을 보호할 수 없습니다. 최신 버전의 Safari, Chrome 또는 Edge에서 Provian을 여세요.",
-      "useCreatedPasskey": "만든 패스키로 계속하기"
+      "useCreatedPasskey": "만든 패스키로 계속하기",
+      "noPlatform": "이 브라우저는 이 기기에 설정된 Touch ID, Face ID 또는 Windows Hello를 찾지 못했습니다. Mac에서는 시스템 설정 → Touch ID 및 암호에서 지문을 추가하고, Windows에서는 Windows Hello를 설정하세요. 휴대폰이나 패스키를 저장하는 암호 앱도 사용할 수 있습니다.",
+      "useExisting": "이미 있는 Provian 패스키 사용",
+      "useExistingNote": "다른 컴퓨터나 휴대폰에서 만든 적이 있나요? 새로 만들지 말고 여기서 그 패스키를 사용하세요."
     },
     "backup": {
       "title": "지갑 백업하기",
@@ -5484,6 +5500,12 @@
       "title": "Provian이 App Store에 출시되었습니다",
       "body": "지갑을 iPhone 앱으로 옮기세요. 앱을 설치한 다음 여기서 휴대폰 추가를 열어 이 지갑을 옮기세요.",
       "open": "App Store에서 받기"
+    },
+    "passkeyWait": {
+      "title": "패스키를 기다리는 중",
+      "body": "브라우저나 암호 앱에 아직 패스키 창이 표시되지 않았습니다. 창이 열려 있다면 그곳에서 마무리하세요. 아무것도 나타나지 않았다면 이 기기에서는 지금 패스키를 만들거나 사용할 방법이 없습니다.",
+      "fix": "Mac에서는 시스템 설정 → Touch ID 및 암호에서 지문을 추가하세요. Windows에서는 Windows Hello를 설정하세요. 또는 휴대폰이나 패스키를 저장하는 암호 앱을 사용하세요. 그런 다음 취소하고 다시 시도하세요.",
+      "cancel": "취소"
     }
   },
   "handoff": {
@@ -5499,21 +5521,21 @@
     "pointCamera": "컴퓨터에 표시된 코드에 카메라를 비추세요.",
     "qrTitleSend": "휴대폰으로 이 코드를 스캔하세요",
     "qrBodySend": "휴대폰의 Provian 앱에서 ‘나는 이미 Provian 지갑을 가지고 있습니다’를 누르고 ‘컴퓨터에서 가져오기’를 누른 다음, 이 코드를 스캔하세요.",
-    "qrTitleReceive": "휴대폰에서 지갑 옮기기",
-    "qrBodyReceive": "휴대폰의 Provian 앱에서 설정 → 백업 및 복구 → 컴퓨터 추가로 이동한 다음, 이 코드를 스캔하세요.",
-    "qrAlt": "지갑을 옮기기 위한 QR 코드",
+    "qrTitleReceive": "휴대폰의 지갑을 여기서도 사용하기",
+    "qrBodyReceive": "휴대폰의 Provian 앱에서 설정 → 백업 및 복구 → 컴퓨터 추가로 이동해 이 코드를 스캔하세요. 지갑은 휴대폰에도 그대로 남아 있습니다.",
+    "qrAlt": "이 컴퓨터에 지갑을 추가하기 위한 QR 코드",
     "latestApp": "최신 버전의 Provian 앱이 필요합니다.",
     "expires": "이 코드는 10분 동안 유효합니다.",
     "expired": "이 코드는 만료되었습니다.",
     "newCode": "새 코드 표시",
-    "destination": "지갑이 {{label}}(으)로 이동합니다.",
+    "destination": "지갑이 {{label}}에서도 열립니다.",
     "source": "지갑을 {{label}}에서 가져옵니다.",
     "matchCode": "코드 {{code}}",
     "matchHint": "다른 기기에 같은 코드가 표시되는지 확인하세요.",
     "confirmSend": "내 지갑 보내기",
     "confirmHintWeb": "패스키와 PIN으로 확인합니다.",
     "confirmHintPhone": "{{biometric}}(으)로 확인합니다.",
-    "unlockReason": "지갑을 {{label}}(으)로 옮기려면 확인하세요",
+    "unlockReason": "{{label}}에 지갑을 추가하려면 확인하세요",
     "waitingForSender": "지갑을 이곳으로 보내려면 {{label}}에서 확인하세요.",
     "sentBody": "지갑을 {{label}}(으)로 보내는 중입니다. 그곳에서 마무리하세요.",
     "together": "두 기기 모두 로그인 상태가 유지됩니다.",
@@ -5525,7 +5547,7 @@
     "wrongCodeSend": "이 코드는 지갑을 휴대폰으로 보내기 위한 코드입니다. 컴퓨터에서 ‘나는 이미 Provian 지갑을 가지고 있습니다’를 선택해 올바른 코드를 표시하세요.",
     "alreadyUsed": "이미 스캔된 코드입니다. 새 코드를 표시하고 다시 스캔하세요.",
     "tampered": "이 코드를 확인할 수 없습니다. 새 코드를 표시하고 다시 스캔하세요.",
-    "failed": "지갑 이동을 완료하지 못했습니다: {{message}}",
+    "failed": "지갑 추가를 마치지 못했습니다: {{message}}",
     "olderApp": "이전 버전의 Provian 앱을 사용하는 경우"
   },
   "work": {
@@ -5621,5 +5643,8 @@
     "openedBody": "앞으로 7일간 커먼즈에서 게시, 답글, 투표, 메시지를 할 수 있습니다. 각각 한 번씩 PVT를 얻습니다.",
     "openedBodyWith": "앞으로 7일간 {{name}}님에게 메시지를 보낼 수 있습니다.",
     "biometric": "{{fee}} PVT 승인"
+  },
+  "slowStep": {
+    "ownership_on_chain": "Base 네트워크에 지갑을 기록하는 중입니다. 최대 1분 정도 걸릴 수 있습니다."
   }
 }

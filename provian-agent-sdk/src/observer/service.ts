@@ -588,7 +588,11 @@ export function readServiceState(file: string = SERVICE_STATE_FILE): ServiceStat
  */
 function installLinux(entrypoint: ObserverEntrypoint, env: Record<string, string>): ServiceInstallResult {
   if (systemdUserAvailable()) return installSystemd(entrypoint, env);
-  const result = commandAvailable('crontab') ? installCron(entrypoint, env) : startDetached(entrypoint, env);
+  const result = superviseWithoutSystemd(entrypoint, env, {
+    crontabAvailable: commandAvailable('crontab'),
+    installCron,
+    startDetached: (e, v) => startDetached(e, v),
+  });
   // no service manager (detached), or cron — whose daemon may not be running after a
   // container restart — so the shell-startup restart hook brings the daemon back after a reboot
   // or an instance move. Best-effort; never fails the install.
@@ -623,6 +627,31 @@ function installRestartHookFor(entrypoint: ObserverEntrypoint, env: NodeJS.Proce
   } catch {
     return false;
   }
+}
+
+/**
+ * Linux without a systemd user manager (pure over its seams): a crontab entry when one can be
+ * written, else a detached start for this boot. A `crontab` that is present but refuses this
+ * user is the ordinary case on Alpine, where BusyBox's crontab must be setuid and is not for a
+ * non-root user; that refusal falls back to the detached start instead of failing the install.
+ */
+export function superviseWithoutSystemd(
+  entrypoint: ObserverEntrypoint,
+  env: Record<string, string>,
+  seams: {
+    crontabAvailable: boolean;
+    installCron: (entrypoint: ObserverEntrypoint, env: Record<string, string>) => ServiceInstallResult;
+    startDetached: (entrypoint: ObserverEntrypoint, env: Record<string, string>) => ServiceInstallResult;
+  },
+): ServiceInstallResult {
+  if (seams.crontabAvailable) {
+    try {
+      return seams.installCron(entrypoint, env);
+    } catch {
+      // No crontab for this user: fall through to the detached start.
+    }
+  }
+  return seams.startDetached(entrypoint, env);
 }
 
 /** True when a systemd user manager answers (not merely when the binary exists). */

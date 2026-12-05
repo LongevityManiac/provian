@@ -49,6 +49,8 @@ const fixtures = vi.hoisted(() => {
             return { publicKeyX: pubKeyXHex, publicKeyY: pubKeyYHex };
         },
         signDigest: async (_keyId: string, digestHex: string, _frictionLevel: string) => {
+            // Like the device modules: no key, no signature.
+            if (!keyExists) throw new Error('KEY_NOT_FOUND');
             const digestBytes: Uint8Array = getBytes(
                 digestHex.startsWith('0x') ? digestHex : '0x' + digestHex,
             );
@@ -247,5 +249,40 @@ describe('Audit Pass 2 / Fix 3: KeyManager.getKeyAttestation', () => {
         const attestation = await KeyManager.getKeyAttestation();
         // The legacy fallback caps at hardware_tpm.
         expect(attestation.tier).toBe('hardware_tpm');
+    });
+});
+
+describe('the first signature on a device with no key yet', () => {
+    beforeEach(async () => {
+        await (KeyManager as any).deleteKey();
+        (KeyManager as any).cachedAddress = null;
+        (KeyManager as any).cachedPublicKey = null;
+    });
+
+    it('RED: makes the key, once, and signs with it (a new browser no longer fails KEY_NOT_FOUND)', async () => {
+        const generate = vi.spyOn(fixtures.fakeNativeModule as { generateKey: () => Promise<unknown> }, 'generateKey');
+        generate.mockClear();
+        expect(await KeyManager.hasKey()).toBe(false);
+        const payloads = ['first record', 'second record at the same moment'];
+        const signatures = await Promise.all(payloads.map(p => KeyManager.signPayload(p)));
+        expect(generate).toHaveBeenCalledTimes(1);
+        expect(await KeyManager.getAddress()).toBe(expectedActorAddress);
+        for (const [i, sig] of signatures.entries()) {
+            expect(sig).toMatch(/^0x[0-9a-f]{128}$/);
+            const digest = ethers.getBytes(ethers.hashMessage(payloads[i]));
+            const { p256 } = await import('@noble/curves/p256');
+            expect(p256.verify(ethers.getBytes('0x' + sig.slice(2)), digest, p256.getPublicKey(fixtures.privateKey, false), { prehash: false })).toBe(true);
+        }
+        generate.mockRestore();
+    });
+
+    it('never replaces a key that exists', async () => {
+        await KeyManager.generateKey();
+        const generate = vi.spyOn(fixtures.fakeNativeModule as { generateKey: () => Promise<unknown> }, 'generateKey');
+        generate.mockClear();
+        await KeyManager.signPayload('a record');
+        await KeyManager.signDigest(ethers.keccak256(ethers.toUtf8Bytes('another')));
+        expect(generate).not.toHaveBeenCalled();
+        generate.mockRestore();
     });
 });

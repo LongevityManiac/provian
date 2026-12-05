@@ -99,21 +99,29 @@ describe('iPhone web app copy', () => {
         for (const icon of manifest.icons) expect(() => readFileSync(resolve(ROOT, 'public', icon.src.slice(1)))).not.toThrow();
     });
 
-    it('provian.ai: the App Store card offers the web app now, in all 12 languages', () => {
+    it('provian.ai: the browser card speaks all 12 languages, and the iPhone card leads with the web app', () => {
         const card = readFileSync(resolve(ROOT, 'provian-website/src/components/WebAppCard.tsx'), 'utf8');
         const blocks = [...card.matchAll(/\n  ([a-z]{2}): \{\n([\s\S]*?)\n  \},/g)];
         expect(blocks.map(b => b[1]).sort()).toEqual(locales.map(f => f.slice(0, 2)).sort());
         for (const [, lang, body] of blocks) {
-            for (const key of ['iphoneNow', 'ipadNow', 'iosNote', 'qrLead', 'qrBody', 'qrAlt']) {
-                expect(body, `${lang}.${key}`).toMatch(new RegExp(`\\n    ${key}: '.+',`));
+            for (const key of ['title', 'body', 'open', 'addPhoneLead', 'addPhone']) {
+                expect(body, `${lang}.${key}`).toMatch(new RegExp(`(^|\\n)    ${key}: '.+',`));
             }
         }
         // The browser card reads right on a phone: it no longer says "on your computer" alone.
         expect(card).not.toContain('Use Provian on your computer');
-        expect(card).toContain("iphoneNow: 'Use Provian on your iPhone now'");
         const pending = readFileSync(resolve(ROOT, 'provian-website/src/components/PendingStoreCard.tsx'), 'utf8');
-        // The button sits where the App Store button goes, above the email signup.
-        expect(pending.indexOf("platform === 'ios_app_store' && <IosUseNow href={webAppHref} />")).toBeGreaterThan(-1);
-        expect(pending.indexOf("platform === 'ios_app_store' && <IosUseNow href={webAppHref} />")).toBeLessThan(pending.indexOf('<NotifyForm'));
+        // While the iPhone app is in review, the main button opens the web app, above the email signup.
+        const button = pending.indexOf('<a href={webAppHref || WEB_APP_URL} className="btn-primary');
+        expect(button).toBeGreaterThan(-1);
+        expect(button).toBeLessThan(pending.indexOf('<NotifyForm'));
+        expect(pending).toContain("IOS_REVIEW_OPEN = 'Use Provian in your browser'");
+        // Adding the iPhone app later copies the wallet to it; nothing says the wallet leaves the browser.
+        for (const file of ['provian-website/src/components/PendingStoreCard.tsx', 'provian-website/src/content/public/download.md',
+            'provian-website/src/content/public/promise.md', 'provian-website/public/legal/download.html', 'provian-website/public/legal/promise.html']) {
+            const text = readFileSync(resolve(ROOT, file), 'utf8');
+            expect(text, file).not.toMatch(/moves to the iPhone app/);
+            expect(text, file).toMatch(/add it to the iPhone app when the app arrives\. It stays in your browser too\./);
+        }
     });
 });

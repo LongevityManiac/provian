@@ -44,7 +44,7 @@ describe('cancelling the unlock on the sending device', () => {
     it('a cancel comes back as HandoffUnlockCancelledError, and the web asks under the "move" title', async () => {
         unlock.error = new BiometricAuthError('user_cancel');
         await expect(send()).rejects.toBeInstanceOf(HandoffUnlockCancelledError);
-        expect(takePinForAction('Confirm to move your wallet to iPhone 15 Pro')).toBe('move');
+        expect(takePinForAction('Confirm to add your wallet to iPhone 15 Pro')).toBe('move');
     });
 
     it('RED: a failed match shows the app\'s words, not the raw code, and is not a cancel', async () => {

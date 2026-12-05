@@ -1356,19 +1356,22 @@
       "identity": {
         "title": "Thibitisha kwamba akaunti hii ni yako",
         "gitlab": {
-          "explainer": "Commit zako mwenyewe zinakuletea mapato mara GitLab inapothibitisha kwamba akaunti ni yako, kwenye miradi ya umma na ya faragha. Unda tokeni ya ufikiaji binafsi ya GitLab yenye wigo wa read_user pekee na uibandike hapa. Unaweza kufuta tokeni kwenye GitLab mara tu hili linapokamilika."
+          "explainer": "Commit zako mwenyewe zinakuletea mapato mara GitLab inapothibitisha kwamba akaunti ni yako, kwenye miradi ya umma na ya faragha. Unda tokeni ya ufikiaji binafsi ya GitLab yenye wigo wa read_user pekee na uibandike hapa. Unaweza kufuta tokeni kwenye GitLab mara tu hili linapokamilika.",
+          "tokenLabel": "Tokeni ya ufikiaji binafsi"
         },
         "bitbucket": {
-          "explainer": "Commit zako mwenyewe zinakuletea mapato mara Bitbucket inapothibitisha kwamba akaunti ni yako, kwenye hazina za umma na za faragha. Unda tokeni ya API ya Bitbucket yenye wigo wa read:user:bitbucket pekee na uibandike hapa kama your-Atlassian-email:token. Unaweza kubatilisha tokeni kwenye Bitbucket mara tu hili linapokamilika."
+          "explainer": "Commits zako mwenyewe zinakuingizia mara tu Bitbucket inapothibitisha kwamba akaunti ni yako, kwenye hazina za umma na za faragha. Unda tokeni ya API ya Bitbucket yenye wigo wa read:user:bitbucket pekee, kisha weka barua pepe ya akaunti yako ya Atlassian na ubandike tokeni hapa chini. Unaweza kubatilisha tokeni kwenye Bitbucket mara tu hili likikamilika.",
+          "tokenLabel": "Tokeni ya API"
         },
         "privacy": "Kwa tokeni hii, Provian inauliza forge akaunti ni ya nani na ni anwani zipi za barua pepe ambazo imethibitisha. Provian huhifadhi hashi ya njia moja tu ya kila anwani iliyothibitishwa na kamwe haihifadhi tokeni, na simu hii haiihifadhi.",
-        "label": "Tokeni binafsi",
+        "emailLabel": "Barua pepe ya akaunti ya Atlassian",
         "cta": "Thibitisha akaunti yangu",
         "proven": "Imethibitishwa kama {{username}}. Commit zilizofanywa kwa anwani zake za barua pepe zilizothibitishwa sasa zinaweza kukuletea mapato.",
         "noEmails": "Imethibitishwa kama {{username}}, lakini hakuna anwani ya barua pepe iliyothibitishwa iliyoweza kusomwa. Commit hulinganishwa kwa barua pepe ya mwandishi wake, kwa hiyo ipe tokeni ruhusa ya kusoma anwani zako za barua pepe kisha uthibitishe tena.",
         "refused": "Forge ilikataa tokeni hiyo. Hakikisha ni ya akaunti yako mwenyewe na ina wigo ulio hapo juu, kisha ujaribu tena.",
         "notPerson": "Tokeni hiyo ni ya akaunti ya bot, mradi au timu, si ya mtu. Tumia tokeni ya akaunti yako mwenyewe.",
-        "invalid": "Hiyo haionekani kama tokeni."
+        "invalid": "Hiyo haionekani kama tokeni.",
+        "invalidEmail": "Weka anwani ya barua pepe ya akaunti yako ya Atlassian."
       },
       "readAccess": {
         "needed": "Binafsi: push hurekodiwa lakini hazichapishwi hadi uipe relay ruhusa ya kusoma.",
@@ -1917,7 +1920,9 @@
     "pasteFailed": "Kubandika Kumeshindwa",
     "pasteFailedMsg": "Haiwezi kusoma kutoka clipboard.",
     "placeholder": "...",
-    "subtitleAllChains": "Weka kifungu chako cha maneno 12 au 24 ili kurejesha pochi yako ikiwa na minyororo na mali zote."
+    "subtitleAllChains": "Weka kifungu chako cha maneno 12 au 24 ili kurejesha pochi yako ikiwa na minyororo na mali zote.",
+    "restoringTitle": "Inarejesha pochi yako",
+    "restoringBody": "Pochi yako inarejeshwa hapa. Hii inachukua muda mfupi."
   },
   "commons": {
     "onboardingTitle": "Jiunge na Commons",
@@ -5385,6 +5390,14 @@
       "wait": "PIN nyingi mno zisizo sahihi. Jaribu tena baada ya {{time}}.",
       "failed": "Pochi yako haikuweza kufunguliwa: {{message}}"
     },
+    "removeWallet": {
+      "link": "Ondoa pochi hii kwenye kivinjari hiki",
+      "title": "Ondoa pochi hii kwenye kivinjari hiki?",
+      "body": "Nakala ya kivinjari hiki pekee ndiyo itaondolewa. Pochi inabaki kwenye vifaa vyako vingine na kwenye nakala zako za akiba, na unaweza kuiongeza hapa tena kutoka kwenye simu yako au kwa kifungu chako cha urejeshaji. Passkey yake inabaki kwenye programu yako ya nywila. Ikiwa kivinjari hiki ndicho mahali pekee ulipo na pochi hii na huna kifungu cha urejeshaji wala nakala ya akiba, pochi na kila kilichomo vitapotea.",
+      "confirm": "Ondoa",
+      "failedTitle": "Imeshindwa kuondoa pochi",
+      "failedBody": "Funga vichupo vingine vya Provian kisha ujaribu tena, au futa data ya tovuti hii kwenye mipangilio ya kivinjari."
+    },
     "vault": {
       "title": "Linda pochi yako kwenye kivinjari hiki",
       "body": "Pochi yako hufunguka hapa kwa passkey na PIN. Passkey ni Touch ID, Face ID, Windows Hello au ufunguo wa usalama. Maneno yako ya urejesho huhifadhiwa kwa usimbaji kwenye kivinjari hiki na kamwe hayatoki humo bila kusimbwa.",
@@ -5399,9 +5412,12 @@
       "passkeyCancelled": "Passkey haikuundwa. Jaribu tena.",
       "noPasskeys": "Kivinjari hiki hakiwezi kutumia passkey. Fungua Provian kwenye toleo la sasa la Safari, Chrome, Edge au Firefox.",
       "failed": "Passkey haikuweza kuwekwa: {{message}}",
-      "noPrf": "Passkey hii haiwezi kulinda pochi kwenye kivinjari hiki. Hifadhi passkey kwenye iCloud Keychain, Google Password Manager au kidhibiti cha manenosiri kinachoauni usimbaji fiche wa passkey, katika toleo la sasa la Chrome, Safari au Edge, kisha ujaribu tena.",
+      "noPrf": "Passkey hii haiwezi kulinda pochi kwenye kivinjari hiki. Kama programu ya nywila kama 1Password ndiyo iliyoihifadhi, jaribu tena na uihifadhi kwenye Apple Passwords (iCloud Keychain) au Google Password Manager: kwenye 1Password, bofya ikoni ya ufunguo kwenye dirisha lake.",
       "prfUnsupported": "Kivinjari hiki hakiwezi kutumia passkey kulinda pochi, kwa sababu hakiauni usimbaji wa passkey. Fungua Provian kwenye toleo la sasa la Safari, Chrome au Edge.",
-      "useCreatedPasskey": "Endelea na passkey uliyounda"
+      "useCreatedPasskey": "Endelea na passkey uliyounda",
+      "noPlatform": "Kivinjari hiki hakioni Touch ID, Face ID au Windows Hello iliyowekwa kwenye kifaa hiki. Kwenye Mac, ongeza alama ya kidole katika System Settings → Touch ID & Password; kwenye Windows, weka Windows Hello. Simu yako au programu ya nywila inayohifadhi passkey pia inafanya kazi.",
+      "useExisting": "Tumia passkey ya Provian ambayo tayari ninayo",
+      "useExistingNote": "Uliunda moja kwenye kompyuta nyingine au simu yako? Itumie hapa badala ya kuunda nyingine."
     },
     "backup": {
       "title": "Hifadhi nakala rudufu ya pochi yako",
@@ -5483,6 +5499,12 @@
       "title": "Provian iko kwenye App Store",
       "body": "Hamishia pochi yako kwenye programu ya iPhone: isakinishe, kisha fungua Ongeza simu yako hapa ili kuileta pochi hii.",
       "open": "Ipate kwenye App Store"
+    },
+    "passkeyWait": {
+      "title": "Inasubiri passkey yako",
+      "body": "Kivinjari au programu yako ya nywila bado haijaonyesha dirisha la passkey. Kama dirisha limefunguka, malizia hapo. Kama hakuna kilichotokea, kifaa hiki hakina njia ya kutengeneza au kutumia passkey kwa sasa.",
+      "fix": "Kwenye Mac, ongeza alama ya kidole katika System Settings → Touch ID & Password. Kwenye Windows, weka Windows Hello. Au tumia simu yako au programu ya nywila inayohifadhi passkey. Kisha ghairi na ujaribu tena.",
+      "cancel": "Ghairi"
     }
   },
   "handoff": {
@@ -5498,21 +5520,21 @@
     "pointCamera": "Elekeza kamera yako kwenye msimbo ulio kwenye kompyuta yako.",
     "qrTitleSend": "Changanua msimbo huu kwa simu yako",
     "qrBodySend": "Katika programu ya Provian kwenye simu yako, gusa Tayari nina Provian pochi, kisha Kutoka kwenye kompyuta yako, na uchanganue msimbo huu.",
-    "qrTitleReceive": "Hamisha pochi yako kutoka kwenye simu yako",
-    "qrBodyReceive": "Katika programu ya Provian kwenye simu yako, nenda Mipangilio → Hifadhi na Urejesho → Ongeza kompyuta, kisha uchanganue msimbo huu.",
-    "qrAlt": "Msimbo wa QR wa kuhamisha pochi yako",
+    "qrTitleReceive": "Tumia pochi ya simu yako hapa pia",
+    "qrBodyReceive": "Kwenye programu ya Provian kwenye simu yako, nenda Settings → Backup & Recovery → Add a computer, kisha changanua msimbo huu. Pochi inabaki kwenye simu yako pia.",
+    "qrAlt": "Msimbo wa QR wa kuongeza pochi yako kwenye kompyuta hii",
     "latestApp": "Hii inahitaji toleo la hivi karibuni la programu ya Provian.",
     "expires": "Msimbo huu unafanya kazi kwa dakika 10.",
     "expired": "Msimbo huu umeisha muda.",
     "newCode": "Onyesha msimbo mpya",
-    "destination": "Pochi yako itahamia {{label}}.",
+    "destination": "Pochi yako itafunguka pia kwenye {{label}}.",
     "source": "Pochi yako inatoka {{label}}.",
     "matchCode": "Msimbo {{code}}",
     "matchHint": "Hakikisha kifaa chako kingine kinaonyesha msimbo uleule.",
     "confirmSend": "Tuma pochi yangu",
     "confirmHintWeb": "Utathibitisha kwa passkey yako na PIN yako.",
     "confirmHintPhone": "Utathibitisha kwa {{biometric}}.",
-    "unlockReason": "Thibitisha ili kuhamisha pochi yako kwenda {{label}}",
+    "unlockReason": "Thibitisha kuongeza pochi yako kwenye {{label}}",
     "waitingForSender": "Thibitisha kwenye {{label}} ili kutuma pochi yako hapa.",
     "sentBody": "Pochi yako iko njiani kwenda {{label}}. Malizia huko.",
     "together": "Vifaa vyote viwili hubaki vimeingia.",
@@ -5524,7 +5546,7 @@
     "wrongCodeSend": "Msimbo huu ni wa kutuma pochi kwenda kwenye simu yako. Kwenye kompyuta yako, chagua Tayari nina Provian pochi ili kuonyesha msimbo sahihi.",
     "alreadyUsed": "Msimbo huu tayari umechanganuliwa. Onyesha msimbo mpya kisha uchanganue tena.",
     "tampered": "Msimbo huu haukuweza kukaguliwa. Onyesha msimbo mpya kisha uchanganue tena.",
-    "failed": "Uhamisho haukukamilika: {{message}}",
+    "failed": "Kuongeza pochi yako hakukukamilika: {{message}}",
     "olderApp": "Kwenye toleo la zamani la programu ya Provian"
   },
   "work": {
@@ -5620,5 +5642,8 @@
     "openedBody": "Kwa siku 7 zijazo unaweza kuchapisha, kujibu, kupiga kura na kutuma ujumbe kwenye Commons. Kila kimoja hupata PVT mara moja.",
     "openedBodyWith": "Kwa siku 7 zijazo unaweza kutuma ujumbe kwa {{name}}.",
     "biometric": "Idhinisha PVT {{fee}}"
+  },
+  "slowStep": {
+    "ownership_on_chain": "Tunarekodi pochi yako kwenye mtandao wa Base. Hii inaweza kuchukua hadi dakika moja."
   }
 }

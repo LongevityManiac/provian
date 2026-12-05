@@ -25,7 +25,7 @@ export function isUnlockCancel(err: unknown): boolean {
 }
 
 export async function confirmAndSendWallet(relay: HandoffRelay, session: HandoffSession, peer: HandoffPeer, walletAddress: string): Promise<void> {
-    const reason = translate('handoff.unlockReason', 'Confirm to move your wallet to {{label}}', { label: peer.device.label });
+    const reason = translate('handoff.unlockReason', 'Confirm to add your wallet to {{label}}', { label: peer.device.label });
     if (Platform.OS === 'web') requirePinForAction(reason, 'move');
     try {
         await withBiometricAction(reason, async action => {

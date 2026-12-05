@@ -23,6 +23,7 @@ import {
     markBackupRequired,
     pendingBackupRequirement,
     resolveBackupGate,
+    routeAfterPhraseRestore,
 } from './backupRequirement';
 
 const A = '0xAaAaaAAAaAaaAaAaAAAAAAAAAaAAAaaaAAaaaaAa';
@@ -68,6 +69,21 @@ describe('resolveBackupGate (persisted mark)', () => {
     });
 });
 
+describe('a wallet restored by typing its recovery phrase', () => {
+    beforeEach(() => store.clear());
+
+    it('opens without asking for another backup: the typed phrase is its backup', async () => {
+        await markBackupRequired(A);
+        expect(await routeAfterPhraseRestore(A, async () => false)).toBe('app');
+        expect(await pendingBackupRequirement()).toBeNull();
+    });
+
+    it('RED: without the typed phrase counting, the same wallet would be sent to the backup screen', async () => {
+        await markBackupRequired(A);
+        expect(await resolveBackupGate(A, async () => false)).toBe('backup');
+    });
+});
+
 describe('the onboarding paths are wired to the gate', () => {
     const src = (p: string) => readFileSync(resolve(__dirname, '../../../', p), 'utf8');
 
@@ -80,8 +96,18 @@ describe('the onboarding paths are wired to the gate', () => {
         expect(mark).toBeGreaterThan(-1);
         expect(mark).toBeLessThan(complete);
         expect(s).toMatch(/if \(backedUp\) await clearBackupRequired\(\)/);
-        expect(s).toMatch(/resolveBackupGate\(evmAddress, hasCloudBackup\)/);
+        expect(s).toMatch(/routeAfterPhraseRestore\(evmAddress, hasCloudBackup\)/);
         expect(s).toMatch(/name: 'CloudBackupConfirm', params: \{ requiredBeforeApp: true \}/);
+    });
+
+    it('a phrase handed in (passkey backup, phone QR) restores without ever drawing its words', () => {
+        const s = src('screens/Recovery/ImportRecoveryPhraseScreen.tsx');
+        const effect = s.slice(s.indexOf('const restoredOnce'), s.indexOf('void handleRestore(restoredMnemonic)'));
+        expect(effect.length).toBeGreaterThan(0);
+        // RED against the earlier screen, which filled the word boxes with the handed-in phrase.
+        expect(effect).not.toMatch(/setWords\(/);
+        expect(s).toMatch(/overwriteState\.kind === 'idle' && handedIn \?/);
+        expect(s).toMatch(/testID="import-handed-in"/);
     });
 
     it('unlock routes a wallet that still owes its backup to the backup screen', () => {

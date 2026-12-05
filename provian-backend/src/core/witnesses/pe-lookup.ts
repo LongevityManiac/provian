@@ -18,24 +18,13 @@ import type { MeterActKeyDoc } from '../meter/meter-act-key';
 import type { QueryDocumentSnapshot } from 'firebase-admin/firestore';
 
 /**
- * When act keys began carrying `commit_sha` at the top level (an indexed lookup). A key sealed
- * earlier carries it only inside `row`, which only a scan of every key can match, so the scan
- * runs alongside the indexed query until every such key is past any use: the 31-day cross-witness
- * window and the longest standard key retention (settlement + 30 days) both end well inside 90 days.
+ * Every act key naming `commitSha`, by the indexed top-level `commit_sha`. Every key carries it: the
+ * seal and a held act's release write it, and keys sealed before the field existed were given it by
+ * a one-time backfill (`backfillActKeyCommitSha`), so no key is found only by scanning `row`.
  */
-export const ACT_KEY_COMMIT_SHA_LIFT_MS = Date.UTC(2026, 10, 28, 0, 0, 0);
-export const ACT_KEY_COMMIT_SHA_SCAN_UNTIL_MS = ACT_KEY_COMMIT_SHA_LIFT_MS + 90 * 24 * 60 * 60 * 1000;
-
-/** Every live act key naming `commitSha`: the indexed query, plus the scan while pre-lift keys can matter. */
-async function actKeysByCommitSha(db: Firestore, commitSha: string, nowMs: number = Date.now()): Promise<QueryDocumentSnapshot[]> {
-  const keys = privateRetentionCollection(db, METER_ACT_KEYS_COLLECTION);
-  const [indexed, scanned] = await Promise.all([
-    keys.where('commit_sha', '==', commitSha).get(),
-    nowMs < ACT_KEY_COMMIT_SHA_SCAN_UNTIL_MS ? keys.where('row.commit_sha', '==', commitSha).get() : Promise.resolve(null),
-  ]);
-  const byId = new Map<string, QueryDocumentSnapshot>();
-  for (const doc of [...indexed.docs, ...(scanned?.docs ?? [])]) if (!byId.has(doc.id)) byId.set(doc.id, doc);
-  return [...byId.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+async function actKeysByCommitSha(db: Firestore, commitSha: string): Promise<QueryDocumentSnapshot[]> {
+  const snap = await privateRetentionCollection(db, METER_ACT_KEYS_COLLECTION).where('commit_sha', '==', commitSha).get();
+  return [...snap.docs].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
 // The IMMUTABLE envelope store is the source of truth for both the commit_sha

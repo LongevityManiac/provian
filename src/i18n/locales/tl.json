@@ -1356,19 +1356,22 @@
       "identity": {
         "title": "Patunayan na sa iyo ang account na ito",
         "gitlab": {
-          "explainer": "Kumikita para sa iyo ang sarili mong mga commit kapag kinumpirma ng GitLab na sa iyo ang account, sa pampubliko at pribadong proyekto. Gumawa ng GitLab personal access token na read_user lang ang saklaw at i-paste ito rito. Puwede mong burahin ang token sa GitLab pagkatapos nito."
+          "explainer": "Kumikita para sa iyo ang sarili mong mga commit kapag kinumpirma ng GitLab na sa iyo ang account, sa pampubliko at pribadong proyekto. Gumawa ng GitLab personal access token na read_user lang ang saklaw at i-paste ito rito. Puwede mong burahin ang token sa GitLab pagkatapos nito.",
+          "tokenLabel": "Personal access token"
         },
         "bitbucket": {
-          "explainer": "Kumikita para sa iyo ang sarili mong mga commit kapag kinumpirma ng Bitbucket na sa iyo ang account, sa pampubliko at pribadong repository. Gumawa ng Bitbucket API token na read:user:bitbucket lang ang saklaw at i-paste ito rito bilang your-Atlassian-email:token. Puwede mong bawiin ang token sa Bitbucket pagkatapos nito."
+          "explainer": "Kumikita para sa iyo ang sarili mong mga commit kapag nakumpirma ng Bitbucket na iyo ang account, sa pampubliko at pribadong repository. Gumawa ng Bitbucket API token na may read:user:bitbucket scope lamang, pagkatapos ay ilagay ang email ng iyong Atlassian account at i-paste ang token sa ibaba. Maaari mong bawiin ang token sa Bitbucket sa sandaling matapos ito.",
+          "tokenLabel": "API token"
         },
         "privacy": "Gamit ang token na ito, tinatanong ng Provian sa forge kung kanino ang account at aling mga email address ang nakumpirma nito. Isang one-way hash lang ng bawat nakumpirmang address ang itinatago ng Provian at hindi kailanman itinatago ang token, at hindi rin ito sine-save ng teleponong ito.",
-        "label": "Personal na token",
+        "emailLabel": "Email ng Atlassian account",
         "cta": "Patunayan ang account ko",
         "proven": "Napatunayan bilang {{username}}. Ang mga commit na ginawa gamit ang mga nakumpirma nitong email address ay maaari nang kumita para sa iyo.",
         "noEmails": "Napatunayan bilang {{username}}, pero walang nabasang nakumpirmang email address. Itinutugma ang mga commit ayon sa email ng may-akda, kaya bigyan ang token ng pahintulot na basahin ang iyong mga email address at patunayan muli.",
         "refused": "Tinanggihan ng forge ang token na iyon. Tiyaking sa sarili mong account ito at may saklaw na nasa itaas, saka subukang muli.",
         "notPerson": "Ang token na iyon ay sa isang bot, proyekto o team account, hindi sa isang tao. Gumamit ng token mula sa sarili mong account.",
-        "invalid": "Mukhang hindi iyan token."
+        "invalid": "Mukhang hindi iyan token.",
+        "invalidEmail": "Ilagay ang email address ng iyong Atlassian account."
       },
       "readAccess": {
         "needed": "Pribado: naitatala ang mga push pero hindi nami-mint hangga't hindi mo binibigyan ng read access ang relay.",
@@ -1917,7 +1920,9 @@
     "pasteFailed": "Nabigo ang Pag-paste",
     "pasteFailedMsg": "Hindi mabasa ang clipboard.",
     "placeholder": "...",
-    "subtitleAllChains": "Ilagay ang iyong 12 o 24 na parirala sa pagbawi ng salita para i-restore ang iyong wallet kasama ang lahat ng chain at asset."
+    "subtitleAllChains": "Ilagay ang iyong 12 o 24 na parirala sa pagbawi ng salita para i-restore ang iyong wallet kasama ang lahat ng chain at asset.",
+    "restoringTitle": "Ibinabalik ang iyong wallet",
+    "restoringBody": "Ibinabalik dito ang iyong wallet. Ilang sandali lang ito."
   },
   "commons": {
     "onboardingTitle": "Sumali sa Commons",
@@ -5385,6 +5390,14 @@
       "wait": "Masyadong maraming maling PIN. Subukan muli pagkatapos ng {{time}}.",
       "failed": "Hindi mabuksan ang wallet mo: {{message}}"
     },
+    "removeWallet": {
+      "link": "Alisin ang wallet na ito sa browser na ito",
+      "title": "Alisin ang wallet na ito sa browser na ito?",
+      "body": "Ang kopya lang sa browser na ito ang aalisin. Mananatili ang wallet sa iba mong device at sa mga backup mo, at puwede mo itong idagdag ulit dito mula sa phone mo o gamit ang recovery phrase mo. Mananatili ang passkey nito sa passwords app mo. Kung sa browser na ito lang nasa iyo ang wallet na ito at wala kang recovery phrase o backup, mawawala ang wallet at lahat ng laman nito.",
+      "confirm": "Alisin",
+      "failedTitle": "Hindi naalis ang wallet",
+      "failedBody": "Isara ang ibang Provian tab at subukan ulit, o burahin ang data ng site na ito sa settings ng browser."
+    },
     "vault": {
       "title": "Protektahan ang wallet mo sa browser na ito",
       "body": "Dito, nabubuksan ang wallet mo gamit ang passkey at PIN. Ang passkey ay Touch ID, Face ID, Windows Hello o isang security key. Naka-encrypt na nakaimbak sa browser na ito ang recovery phrase mo, at hindi ito kailanman lumalabas dito nang hindi naka-encrypt.",
@@ -5399,9 +5412,12 @@
       "passkeyCancelled": "Hindi nagawa ang passkey. Subukan muli.",
       "noPasskeys": "Hindi makagamit ng passkey ang browser na ito. Buksan ang Provian sa kasalukuyang bersyon ng Safari, Chrome, Edge o Firefox.",
       "failed": "Hindi ma-set up ang passkey: {{message}}",
-      "noPrf": "Hindi kayang protektahan ng passkey na ito ang isang wallet sa browser na ito. I-save ang passkey sa iCloud Keychain, Google Password Manager o isang password manager na sumusuporta sa passkey encryption, sa kasalukuyang bersyon ng Chrome, Safari o Edge, at subukang muli.",
+      "noPrf": "Hindi kayang protektahan ng passkey na ito ang wallet sa browser na ito. Kung isang password app tulad ng 1Password ang nag-save nito, subukan ulit at i-save ang passkey sa Apple Passwords (iCloud Keychain) o Google Password Manager: sa 1Password, i-click ang icon ng susi sa window nito.",
       "prfUnsupported": "Hindi magagamit ng browser na ito ang passkey para protektahan ang wallet, dahil hindi nito sinusuportahan ang passkey encryption. Buksan ang Provian sa kasalukuyang bersyon ng Safari, Chrome o Edge.",
-      "useCreatedPasskey": "Magpatuloy gamit ang passkey na ginawa mo"
+      "useCreatedPasskey": "Magpatuloy gamit ang passkey na ginawa mo",
+      "noPlatform": "Walang nakikitang naka-set up na Touch ID, Face ID o Windows Hello ang browser na ito sa device na ito. Sa Mac, magdagdag ng fingerprint sa System Settings → Touch ID & Password; sa Windows, i-set up ang Windows Hello. Gumagana rin ang iyong phone o isang password app na nagse-save ng passkey.",
+      "useExisting": "Gamitin ang Provian passkey na mayroon na ako",
+      "useExistingNote": "Gumawa ka na ba sa ibang computer o sa iyong telepono? Gamitin iyon dito sa halip na gumawa ng bago."
     },
     "backup": {
       "title": "I-back up ang wallet mo",
@@ -5483,6 +5499,12 @@
       "title": "Nasa App Store na ang Provian",
       "body": "Ilipat ang wallet mo sa iPhone app: i-install ito, pagkatapos buksan dito ang Idagdag ang phone mo para mailipat ang wallet na ito.",
       "open": "Kunin sa App Store"
+    },
+    "passkeyWait": {
+      "title": "Hinihintay ang iyong passkey",
+      "body": "Hindi pa nagpapakita ang browser o password app mo ng window para sa passkey. Kung may bukas, tapusin mo roon. Kung walang lumabas, wala pang paraan ang device na ito para gumawa o gumamit ng passkey ngayon.",
+      "fix": "Sa Mac, magdagdag ng fingerprint sa System Settings → Touch ID & Password. Sa Windows, i-set up ang Windows Hello. O gamitin ang iyong phone o isang password app na nagse-save ng passkey. Pagkatapos ay i-cancel at subukan ulit.",
+      "cancel": "I-cancel"
     }
   },
   "handoff": {
@@ -5498,21 +5520,21 @@
     "pointCamera": "Itutok ang camera mo sa code na nasa computer mo.",
     "qrTitleSend": "I-scan ang code na ito gamit ang phone mo",
     "qrBodySend": "Sa Provian app sa phone mo, i-tap ang Mayroon na akong Provian wallet, pagkatapos ang Mula sa computer mo, at i-scan ang code na ito.",
-    "qrTitleReceive": "Ilipat ang wallet mo mula sa phone mo",
-    "qrBodyReceive": "Sa Provian app sa phone mo, pumunta sa Mga Setting → Backup at Pag-recover → Magdagdag ng computer, at i-scan ang code na ito.",
-    "qrAlt": "QR code para sa paglipat ng wallet mo",
+    "qrTitleReceive": "Gamitin din dito ang wallet ng iyong phone",
+    "qrBodyReceive": "Sa Provian app sa iyong phone, pumunta sa Settings → Backup & Recovery → Add a computer, at i-scan ang code na ito. Mananatili rin ang wallet sa iyong phone.",
+    "qrAlt": "QR code para idagdag ang iyong wallet sa computer na ito",
     "latestApp": "Kailangan nito ang pinakabagong bersyon ng Provian app.",
     "expires": "Gumagana ang code sa loob ng 10 minuto.",
     "expired": "Nag-expire na ang code na ito.",
     "newCode": "Magpakita ng bagong code",
-    "destination": "Ililipat ang wallet mo sa {{label}}.",
+    "destination": "Magbubukas din ang iyong wallet sa {{label}}.",
     "source": "Nanggagaling ang wallet mo sa {{label}}.",
     "matchCode": "Code {{code}}",
     "matchHint": "Tiyaking pareho ang code na ipinapakita ng isa mo pang device.",
     "confirmSend": "Ipadala ang wallet ko",
     "confirmHintWeb": "Kukumpirmahin mo gamit ang passkey at PIN mo.",
     "confirmHintPhone": "Kukumpirmahin mo gamit ang {{biometric}}.",
-    "unlockReason": "Kumpirmahin para ilipat ang wallet mo sa {{label}}",
+    "unlockReason": "Kumpirmahin para idagdag ang iyong wallet sa {{label}}",
     "waitingForSender": "Kumpirmahin sa {{label}} para maipadala rito ang wallet mo.",
     "sentBody": "Papunta na ang wallet mo sa {{label}}. Tapusin doon.",
     "together": "Mananatiling naka-sign in ang dalawang device.",
@@ -5524,7 +5546,7 @@
     "wrongCodeSend": "Ang code na ito ay para sa pagpapadala ng wallet sa phone mo. Sa computer mo, piliin ang Mayroon na akong Provian wallet para ipakita ang tamang code.",
     "alreadyUsed": "Na-scan na ang code na ito. Magpakita ng bagong code at i-scan ulit.",
     "tampered": "Hindi masuri ang code na ito. Magpakita ng bagong code at i-scan ulit.",
-    "failed": "Hindi natapos ang paglipat: {{message}}",
+    "failed": "Hindi natapos ang pagdagdag ng iyong wallet: {{message}}",
     "olderApp": "Sa mas lumang bersyon ng Provian app"
   },
   "work": {
@@ -5620,5 +5642,8 @@
     "openedBody": "Sa susunod na 7 araw, puwede kang mag-post, mag-reply, bumoto, at magmensahe sa Commons. Bawat isa ay kumikita nang isang beses.",
     "openedBodyWith": "Sa susunod na 7 araw, puwede mong i-message si {{name}}.",
     "biometric": "Aprubahan ang {{fee}} PVT"
+  },
+  "slowStep": {
+    "ownership_on_chain": "Itinatala ang iyong wallet sa Base network. Maaaring umabot ito nang hanggang isang minuto."
   }
 }

@@ -5,7 +5,7 @@
  * top level, not under `action_report.metadata`).
  */
 
-import { ACT_KEY_COMMIT_SHA_LIFT_MS, ACT_KEY_COMMIT_SHA_SCAN_UNTIL_MS, findPEsByCommitSha } from './pe-lookup';
+import { findPEsByCommitSha } from './pe-lookup';
 
 interface DocSnap {
   exists: boolean;
@@ -149,27 +149,11 @@ describe('act keys by commit (the lifted, indexed commit_sha)', () => {
     if (!store.has('meter_act_keys_v1')) store.set('meter_act_keys_v1', new Map());
     store.get('meter_act_keys_v1')!.set(id, key);
   };
-  it('finds a key sealed with the top-level commit_sha and, during the scan window, one sealed before it existed — each once', async () => {
+  it('finds a key by the indexed top-level commit_sha, and not one whose commit is only in its row (no scan: the backfill gives every key the field)', async () => {
     const { db, store } = makeFakeDb();
     const sha = 'f'.repeat(40);
     seedKey(store, 'pe_m_new', { commit_sha: sha, row: { commit_sha: sha }, actor_id: 'a1', pe_hash: 'h1', action_type: 'coding_session' });
     seedKey(store, 'pe_m_old', { row: { commit_sha: sha }, actor_id: 'a2', pe_hash: 'h2', action_type: 'coding_session' });
-    seedKey(store, 'pe_m_other', { commit_sha: 'e'.repeat(40), row: { commit_sha: 'e'.repeat(40) }, actor_id: 'a3', pe_hash: 'h3', action_type: 'coding_session' });
-    const clock = jest.spyOn(Date, 'now').mockReturnValue(ACT_KEY_COMMIT_SHA_LIFT_MS + 1);
-    try {
-      const matches = await findPEsByCommitSha(db, sha);
-      expect(matches.map((m) => m.envelopeId).sort()).toEqual(['pe_m_new', 'pe_m_old']);
-    } finally { clock.mockRestore(); }
-  });
-  it('after the scan window only the indexed query runs (a key sealed before the lift is past retention by then)', async () => {
-    const { db, store } = makeFakeDb();
-    const sha = 'f'.repeat(40);
-    seedKey(store, 'pe_m_new', { commit_sha: sha, row: { commit_sha: sha }, actor_id: 'a1', pe_hash: 'h1', action_type: 'coding_session' });
-    seedKey(store, 'pe_m_old', { row: { commit_sha: sha }, actor_id: 'a2', pe_hash: 'h2', action_type: 'coding_session' });
-    const clock = jest.spyOn(Date, 'now').mockReturnValue(ACT_KEY_COMMIT_SHA_SCAN_UNTIL_MS);
-    try {
-      const matches = await findPEsByCommitSha(db, sha);
-      expect(matches.map((m) => m.envelopeId)).toEqual(['pe_m_new']);
-    } finally { clock.mockRestore(); }
+    expect((await findPEsByCommitSha(db, sha)).map((m) => m.envelopeId)).toEqual(['pe_m_new']);
   });
 });

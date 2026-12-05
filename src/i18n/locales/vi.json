@@ -1356,19 +1356,22 @@
       "identity": {
         "title": "Chứng minh tài khoản này là của bạn",
         "gitlab": {
-          "explainer": "Các commit của chính bạn sẽ đem lại thu nhập cho bạn khi GitLab xác nhận tài khoản là của bạn, cho cả dự án công khai lẫn riêng tư. Hãy tạo một personal access token của GitLab chỉ với phạm vi read_user và dán vào đây. Bạn có thể xóa token trên GitLab ngay khi xong."
+          "explainer": "Các commit của chính bạn sẽ đem lại thu nhập cho bạn khi GitLab xác nhận tài khoản là của bạn, cho cả dự án công khai lẫn riêng tư. Hãy tạo một personal access token của GitLab chỉ với phạm vi read_user và dán vào đây. Bạn có thể xóa token trên GitLab ngay khi xong.",
+          "tokenLabel": "Token truy cập cá nhân"
         },
         "bitbucket": {
-          "explainer": "Các commit của chính bạn sẽ đem lại thu nhập cho bạn khi Bitbucket xác nhận tài khoản là của bạn, cho cả kho công khai lẫn riêng tư. Hãy tạo một API token của Bitbucket chỉ với phạm vi read:user:bitbucket và dán vào đây theo dạng your-Atlassian-email:token. Bạn có thể thu hồi token trên Bitbucket ngay khi xong."
+          "explainer": "Các commit của chính bạn sẽ mang lại thu nhập cho bạn ngay khi Bitbucket xác nhận tài khoản là của bạn, trên cả kho công khai lẫn riêng tư. Tạo một token API Bitbucket chỉ với phạm vi read:user:bitbucket, rồi nhập email tài khoản Atlassian của bạn và dán token bên dưới. Bạn có thể thu hồi token trên Bitbucket ngay khi xong.",
+          "tokenLabel": "Token API"
         },
         "privacy": "Với token này, Provian hỏi forge tài khoản thuộc về ai và những địa chỉ email nào đã được xác nhận. Provian chỉ giữ một mã băm một chiều của mỗi địa chỉ đã xác nhận và không bao giờ giữ token, và điện thoại này cũng không lưu nó.",
-        "label": "Token cá nhân",
+        "emailLabel": "Email tài khoản Atlassian",
         "cta": "Chứng minh tài khoản của tôi",
         "proven": "Đã chứng minh là {{username}}. Các commit được tạo bằng những địa chỉ email đã xác nhận của tài khoản này giờ có thể đem lại thu nhập cho bạn.",
         "noEmails": "Đã chứng minh là {{username}}, nhưng không đọc được địa chỉ email đã xác nhận nào. Commit được đối chiếu theo email của tác giả, vì vậy hãy cấp cho token quyền đọc địa chỉ email của bạn rồi chứng minh lại.",
         "refused": "Forge đã từ chối token đó. Hãy kiểm tra rằng nó thuộc tài khoản của chính bạn và có phạm vi nêu ở trên, rồi thử lại.",
         "notPerson": "Token đó thuộc về tài khoản bot, dự án hoặc nhóm, không phải một người. Hãy dùng token từ tài khoản của chính bạn.",
-        "invalid": "Đó không giống một token."
+        "invalid": "Đó không giống một token.",
+        "invalidEmail": "Nhập địa chỉ email của tài khoản Atlassian của bạn."
       },
       "readAccess": {
         "needed": "Riêng tư: các lần push được ghi lại nhưng chưa được đúc cho đến khi bạn cấp cho relay quyền đọc.",
@@ -1917,7 +1920,9 @@
     "pasteFailed": "Dán thất bại",
     "pasteFailedMsg": "Không thể đọc từ clipboard.",
     "placeholder": "...",
-    "subtitleAllChains": "Nhập cụm từ khôi phục 12 hoặc 24 từ của bạn để khôi phục ví của bạn với tất cả các chuỗi và tài sản."
+    "subtitleAllChains": "Nhập cụm từ khôi phục 12 hoặc 24 từ của bạn để khôi phục ví của bạn với tất cả các chuỗi và tài sản.",
+    "restoringTitle": "Đang khôi phục ví của bạn",
+    "restoringBody": "Ví của bạn đang được khôi phục ở đây. Việc này mất vài giây."
   },
   "commons": {
     "onboardingTitle": "Tham gia the Commons",
@@ -5385,6 +5390,14 @@
       "wait": "Nhập sai mã PIN quá nhiều lần. Hãy thử lại sau {{time}}.",
       "failed": "Không thể mở ví của bạn: {{message}}"
     },
+    "removeWallet": {
+      "link": "Xóa ví này khỏi trình duyệt này",
+      "title": "Xóa ví này khỏi trình duyệt này?",
+      "body": "Chỉ bản sao trong trình duyệt này bị xóa. Ví vẫn còn trên các thiết bị khác và trong các bản sao lưu của bạn, và bạn có thể thêm lại ví ở đây từ điện thoại hoặc bằng cụm từ khôi phục. Khóa truy cập của ví vẫn còn trong ứng dụng mật khẩu của bạn. Nếu trình duyệt này là nơi duy nhất có ví này và bạn không có cụm từ khôi phục hay bản sao lưu, ví và mọi thứ trong đó sẽ mất.",
+      "confirm": "Xóa",
+      "failedTitle": "Không xóa được ví",
+      "failedBody": "Hãy đóng các thẻ Provian khác rồi thử lại, hoặc xóa dữ liệu của trang này trong cài đặt trình duyệt."
+    },
     "vault": {
       "title": "Bảo vệ ví của bạn trong trình duyệt này",
       "body": "Tại đây, ví của bạn được mở bằng khóa truy cập và mã PIN. Khóa truy cập là Touch ID, Face ID, Windows Hello hoặc khóa bảo mật. Cụm từ khôi phục của bạn được lưu mã hóa trong trình duyệt này và không bao giờ rời khỏi đó ở dạng chưa mã hóa.",
@@ -5399,9 +5412,12 @@
       "passkeyCancelled": "Khóa truy cập chưa được tạo. Hãy thử lại.",
       "noPasskeys": "Trình duyệt này không dùng được khóa truy cập. Hãy mở Provian trong phiên bản mới của Safari, Chrome, Edge hoặc Firefox.",
       "failed": "Không thể thiết lập khóa truy cập: {{message}}",
-      "noPrf": "Khóa truy cập này không thể bảo vệ ví trên trình duyệt này. Hãy lưu khóa truy cập vào iCloud Keychain, Google Password Manager hoặc một trình quản lý mật khẩu hỗ trợ mã hóa bằng khóa truy cập, trên phiên bản Chrome, Safari hoặc Edge hiện tại, rồi thử lại.",
+      "noPrf": "Khóa truy cập này không thể bảo vệ ví trong trình duyệt này. Nếu một ứng dụng mật khẩu như 1Password đã lưu nó, hãy thử lại và lưu khóa truy cập vào Mật khẩu của Apple (Chuỗi khóa iCloud) hoặc Trình quản lý mật khẩu của Google: trong 1Password, nhấp vào biểu tượng chìa khóa trong cửa sổ của nó.",
       "prfUnsupported": "Trình duyệt này không thể dùng khóa truy cập để bảo vệ ví vì không hỗ trợ mã hóa bằng khóa truy cập. Hãy mở Provian trong phiên bản hiện tại của Safari, Chrome hoặc Edge.",
-      "useCreatedPasskey": "Tiếp tục với khóa truy cập bạn đã tạo"
+      "useCreatedPasskey": "Tiếp tục với khóa truy cập bạn đã tạo",
+      "noPlatform": "Trình duyệt này không thấy Touch ID, Face ID hay Windows Hello được thiết lập trên thiết bị này. Trên Mac, thêm vân tay trong Cài đặt hệ thống → Touch ID & Mật khẩu; trên Windows, thiết lập Windows Hello. Điện thoại của bạn hoặc một ứng dụng mật khẩu có lưu khóa truy cập cũng dùng được.",
+      "useExisting": "Dùng khóa truy cập Provian tôi đã có",
+      "useExistingNote": "Bạn đã tạo một khóa trên máy tính khác hoặc điện thoại? Hãy dùng nó ở đây thay vì tạo khóa mới."
     },
     "backup": {
       "title": "Sao lưu ví của bạn",
@@ -5483,6 +5499,12 @@
       "title": "Provian đã có trên App Store",
       "body": "Chuyển ví của bạn sang ứng dụng iPhone: cài đặt ứng dụng, rồi mở Thêm điện thoại của bạn tại đây để chuyển ví này sang.",
       "open": "Tải về trên App Store"
+    },
+    "passkeyWait": {
+      "title": "Đang chờ khóa truy cập của bạn",
+      "body": "Trình duyệt hoặc ứng dụng mật khẩu của bạn chưa hiện cửa sổ khóa truy cập. Nếu có cửa sổ đang mở, hãy hoàn tất ở đó. Nếu không thấy gì, thiết bị này hiện chưa có cách để tạo hoặc dùng khóa truy cập.",
+      "fix": "Trên Mac, thêm vân tay trong Cài đặt hệ thống → Touch ID & Mật khẩu. Trên Windows, thiết lập Windows Hello. Hoặc dùng điện thoại hay một ứng dụng mật khẩu có lưu khóa truy cập. Sau đó hủy và thử lại.",
+      "cancel": "Hủy"
     }
   },
   "handoff": {
@@ -5498,21 +5520,21 @@
     "pointCamera": "Hướng camera vào mã trên máy tính của bạn.",
     "qrTitleSend": "Quét mã này bằng điện thoại của bạn",
     "qrBodySend": "Trong ứng dụng Provian trên điện thoại, nhấn Tôi đã có ví Provian, rồi Từ máy tính của bạn, và quét mã này.",
-    "qrTitleReceive": "Chuyển ví từ điện thoại của bạn",
-    "qrBodyReceive": "Trong ứng dụng Provian trên điện thoại, vào Cài đặt → Sao lưu và khôi phục → Thêm máy tính, rồi quét mã này.",
-    "qrAlt": "Mã QR để chuyển ví của bạn",
+    "qrTitleReceive": "Dùng ví trên điện thoại của bạn ở đây nữa",
+    "qrBodyReceive": "Trong ứng dụng Provian trên điện thoại, vào Cài đặt → Sao lưu & Khôi phục → Thêm máy tính, rồi quét mã này. Ví vẫn còn trên điện thoại của bạn.",
+    "qrAlt": "Mã QR để thêm ví của bạn vào máy tính này",
     "latestApp": "Cần phiên bản mới nhất của ứng dụng Provian.",
     "expires": "Mã có hiệu lực trong 10 phút.",
     "expired": "Mã này đã hết hạn.",
     "newCode": "Hiện mã mới",
-    "destination": "Ví của bạn sẽ được chuyển đến {{label}}.",
+    "destination": "Ví của bạn cũng sẽ mở trên {{label}}.",
     "source": "Ví của bạn đang được chuyển từ {{label}}.",
     "matchCode": "Mã {{code}}",
     "matchHint": "Kiểm tra xem thiết bị kia của bạn có hiện cùng mã không.",
     "confirmSend": "Gửi ví của tôi",
     "confirmHintWeb": "Bạn sẽ xác nhận bằng khóa truy cập và mã PIN.",
     "confirmHintPhone": "Bạn sẽ xác nhận bằng {{biometric}}.",
-    "unlockReason": "Xác nhận để chuyển ví của bạn đến {{label}}",
+    "unlockReason": "Xác nhận để thêm ví của bạn vào {{label}}",
     "waitingForSender": "Xác nhận trên {{label}} để gửi ví của bạn đến đây.",
     "sentBody": "Ví của bạn đang được chuyển đến {{label}}. Hãy hoàn tất ở đó.",
     "together": "Cả hai thiết bị vẫn đăng nhập.",
@@ -5524,7 +5546,7 @@
     "wrongCodeSend": "Mã này dùng để gửi ví đến điện thoại của bạn. Trên máy tính, chọn Tôi đã có ví Provian để hiện đúng mã.",
     "alreadyUsed": "Mã này đã được quét. Hãy hiện mã mới và quét lại.",
     "tampered": "Không thể kiểm tra mã này. Hãy hiện mã mới và quét lại.",
-    "failed": "Việc chuyển ví chưa hoàn tất: {{message}}",
+    "failed": "Chưa thêm xong ví của bạn: {{message}}",
     "olderApp": "Trên phiên bản cũ của ứng dụng Provian"
   },
   "work": {
@@ -5620,5 +5642,8 @@
     "openedBody": "Trong 7 ngày tới, bạn có thể đăng bài, trả lời, bình chọn và nhắn tin trong Commons. Mỗi việc kiếm được một lần.",
     "openedBodyWith": "Trong 7 ngày tới, bạn có thể nhắn tin với {{name}}.",
     "biometric": "Xác nhận {{fee}} PVT"
+  },
+  "slowStep": {
+    "ownership_on_chain": "Đang ghi nhận ví của bạn trên mạng Base. Việc này có thể mất tới một phút."
   }
 }

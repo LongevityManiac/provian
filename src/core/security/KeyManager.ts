@@ -285,10 +285,32 @@ class KeyManager {
     }
 
     /**
+     * The device key is made the first time something needs it signed. A new browser (or a phone
+     * whose key was never made) otherwise fails its first record with KEY_NOT_FOUND: the record
+     * builder made the key on demand, but the PE store signs its own records too. Only a missing
+     * key is made; an existing one is never replaced, and a key that cannot be made still throws.
+     */
+    private keyBeingMade: Promise<void> | null = null;
+    private async ensureKeyForSigning(): Promise<void> {
+        if (!SecureEnclave) return;
+        // Two records signed at once make one key, not two.
+        if (this.keyBeingMade) return this.keyBeingMade;
+        if (await SecureEnclave.hasKey(PE_ATTESTATION_KEY_ID)) return;
+        if (this.keyBeingMade) return this.keyBeingMade;
+        this.keyBeingMade = (async () => {
+            this.cachedPublicKey = null;
+            this.cachedAddress = null;
+            await this.generateKey();
+        })().finally(() => { this.keyBeingMade = null; });
+        return this.keyBeingMade;
+    }
+
+    /**
      * Sign a message using the Secure Enclave P-256 PE attestation key.
      * Computes keccak256 EIP-191 hash in JS, signs the digest in hardware.
      */
     private async signHardwareDigest(digest: string, friction: FrictionLevel, action?: BiometricAction): Promise<{ r: string; s: string }> {
+        await this.ensureKeyForSigning();
         if (action) {
             assertBiometricAction(action);
             const native = requireOptionalNativeModule<ProvianSecureSeedModule>('ProvianSecureSeed');

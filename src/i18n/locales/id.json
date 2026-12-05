@@ -1356,19 +1356,22 @@
       "identity": {
         "title": "Buktikan bahwa akun ini milik Anda",
         "gitlab": {
-          "explainer": "Commit Anda sendiri menghasilkan untuk Anda setelah GitLab mengonfirmasi bahwa akun itu milik Anda, baik di proyek publik maupun privat. Buat token akses pribadi GitLab hanya dengan cakupan read_user lalu tempel di sini. Anda dapat menghapus token di GitLab segera setelah selesai."
+          "explainer": "Commit Anda sendiri menghasilkan untuk Anda setelah GitLab mengonfirmasi bahwa akun itu milik Anda, baik di proyek publik maupun privat. Buat token akses pribadi GitLab hanya dengan cakupan read_user lalu tempel di sini. Anda dapat menghapus token di GitLab segera setelah selesai.",
+          "tokenLabel": "Token akses pribadi"
         },
         "bitbucket": {
-          "explainer": "Commit Anda sendiri menghasilkan untuk Anda setelah Bitbucket mengonfirmasi bahwa akun itu milik Anda, baik di repositori publik maupun privat. Buat token API Bitbucket hanya dengan cakupan read:user:bitbucket lalu tempel di sini sebagai your-Atlassian-email:token. Anda dapat mencabut token di Bitbucket segera setelah selesai."
+          "explainer": "Commit Anda sendiri menghasilkan untuk Anda begitu Bitbucket mengonfirmasi bahwa akun itu milik Anda, baik di repositori publik maupun privat. Buat token API Bitbucket hanya dengan cakupan read:user:bitbucket, lalu masukkan email akun Atlassian Anda dan tempel token di bawah. Anda bisa mencabut token di Bitbucket segera setelah selesai.",
+          "tokenLabel": "Token API"
         },
         "privacy": "Dengan token ini, Provian menanyakan kepada forge milik siapa akun itu dan alamat email mana yang telah dikonfirmasinya. Provian hanya menyimpan hash satu arah dari setiap alamat yang dikonfirmasi dan tidak pernah menyimpan token, dan ponsel ini tidak menyimpannya.",
-        "label": "Token pribadi",
+        "emailLabel": "Email akun Atlassian",
         "cta": "Buktikan akun saya",
         "proven": "Terbukti sebagai {{username}}. Commit yang dibuat dengan alamat email terkonfirmasinya kini dapat menghasilkan untuk Anda.",
         "noEmails": "Terbukti sebagai {{username}}, tetapi tidak ada alamat email terkonfirmasi yang dapat dibaca. Commit dicocokkan berdasarkan email penulisnya, jadi beri token izin untuk membaca alamat email Anda lalu buktikan lagi.",
         "refused": "Forge menolak token itu. Pastikan token itu milik akun Anda sendiri dan memiliki cakupan di atas, lalu coba lagi.",
         "notPerson": "Token itu milik akun bot, proyek, atau tim, bukan orang. Gunakan token dari akun Anda sendiri.",
-        "invalid": "Itu tidak tampak seperti token."
+        "invalid": "Itu tidak tampak seperti token.",
+        "invalidEmail": "Masukkan alamat email akun Atlassian Anda."
       },
       "readAccess": {
         "needed": "Privat: push tercatat tetapi tidak dicetak sampai Anda memberi relay akses baca.",
@@ -1917,7 +1920,9 @@
     "pasteFailed": "Gagal Menempel",
     "pasteFailedMsg": "Tidak dapat membaca dari clipboard.",
     "placeholder": "...",
-    "subtitleAllChains": "Masukkan frasa pemulihan 12 atau 24 kata Anda untuk memulihkan dompet Anda dengan semua rantai dan aset."
+    "subtitleAllChains": "Masukkan frasa pemulihan 12 atau 24 kata Anda untuk memulihkan dompet Anda dengan semua rantai dan aset.",
+    "restoringTitle": "Memulihkan dompet Anda",
+    "restoringBody": "Dompet Anda sedang dipulihkan di sini. Ini butuh beberapa saat."
   },
   "commons": {
     "onboardingTitle": "Bergabung dengan Commons",
@@ -5385,6 +5390,14 @@
       "wait": "Terlalu banyak PIN yang salah. Coba lagi setelah {{time}}.",
       "failed": "Dompet Anda tidak dapat dibuka: {{message}}"
     },
+    "removeWallet": {
+      "link": "Hapus dompet ini dari browser ini",
+      "title": "Hapus dompet ini dari browser ini?",
+      "body": "Hanya salinan di browser ini yang dihapus. Dompet tetap ada di perangkat Anda yang lain dan di cadangan Anda, dan Anda bisa menambahkannya lagi di sini dari ponsel atau dengan frasa pemulihan. Passkey-nya tetap ada di aplikasi kata sandi Anda. Jika browser ini satu-satunya tempat dompet ini berada dan Anda tidak punya frasa pemulihan atau cadangan, dompet dan semua isinya akan hilang.",
+      "confirm": "Hapus",
+      "failedTitle": "Dompet tidak bisa dihapus",
+      "failedBody": "Tutup tab Provian lainnya lalu coba lagi, atau hapus data situs ini di pengaturan browser."
+    },
     "vault": {
       "title": "Lindungi dompet Anda di browser ini",
       "body": "Dompet Anda terbuka di sini dengan passkey dan PIN. Passkey adalah Touch ID, Face ID, Windows Hello, atau kunci keamanan. Frasa pemulihan Anda disimpan terenkripsi di browser ini dan tidak pernah keluar dari browser ini tanpa enkripsi.",
@@ -5399,9 +5412,12 @@
       "passkeyCancelled": "Passkey tidak dibuat. Coba lagi.",
       "noPasskeys": "Browser ini tidak dapat menggunakan passkey. Buka Provian di versi terbaru Safari, Chrome, Edge, atau Firefox.",
       "failed": "Passkey tidak dapat disiapkan: {{message}}",
-      "noPrf": "Passkey ini tidak dapat melindungi dompet di browser ini. Simpan passkey di iCloud Keychain, Google Password Manager, atau pengelola sandi yang mendukung enkripsi passkey, di Chrome, Safari, atau Edge versi terbaru, lalu coba lagi.",
+      "noPrf": "Passkey ini tidak bisa melindungi dompet di browser ini. Jika aplikasi kata sandi seperti 1Password yang menyimpannya, coba lagi dan simpan passkey di Apple Passwords (iCloud Keychain) atau Google Password Manager: di 1Password, klik ikon kunci di jendelanya.",
       "prfUnsupported": "Browser ini tidak dapat memakai passkey untuk melindungi dompet, karena tidak mendukung enkripsi passkey. Buka Provian di versi terbaru Safari, Chrome, atau Edge.",
-      "useCreatedPasskey": "Lanjutkan dengan passkey yang Anda buat"
+      "useCreatedPasskey": "Lanjutkan dengan passkey yang Anda buat",
+      "noPlatform": "Browser ini tidak melihat Touch ID, Face ID, atau Windows Hello yang disiapkan di perangkat ini. Di Mac, tambahkan sidik jari di Pengaturan Sistem → Touch ID & Kata Sandi; di Windows, siapkan Windows Hello. Ponsel Anda atau aplikasi kata sandi yang menyimpan passkey juga bisa.",
+      "useExisting": "Gunakan passkey Provian yang sudah saya punya",
+      "useExistingNote": "Sudah membuatnya di komputer lain atau di ponsel Anda? Gunakan di sini alih-alih membuat yang baru."
     },
     "backup": {
       "title": "Cadangkan dompet Anda",
@@ -5483,6 +5499,12 @@
       "title": "Provian ada di App Store",
       "body": "Pindahkan dompet Anda ke aplikasi iPhone: instal aplikasinya, lalu buka Tambahkan ponsel Anda di sini untuk membawa dompet ini.",
       "open": "Unduh di App Store"
+    },
+    "passkeyWait": {
+      "title": "Menunggu passkey Anda",
+      "body": "Browser atau aplikasi kata sandi Anda belum menampilkan jendela passkey. Jika ada yang terbuka, selesaikan di sana. Jika tidak ada yang muncul, perangkat ini belum punya cara untuk membuat atau memakai passkey.",
+      "fix": "Di Mac, tambahkan sidik jari di Pengaturan Sistem → Touch ID & Kata Sandi. Di Windows, siapkan Windows Hello. Atau gunakan ponsel Anda atau aplikasi kata sandi yang menyimpan passkey. Lalu batalkan dan coba lagi.",
+      "cancel": "Batal"
     }
   },
   "handoff": {
@@ -5498,21 +5520,21 @@
     "pointCamera": "Arahkan kamera Anda ke kode di komputer Anda.",
     "qrTitleSend": "Pindai kode ini dengan ponsel Anda",
     "qrBodySend": "Di aplikasi Provian di ponsel Anda, ketuk Saya sudah memiliki dompet Provian, lalu Dari komputer Anda, dan pindai kode ini.",
-    "qrTitleReceive": "Pindahkan dompet Anda dari ponsel",
-    "qrBodyReceive": "Di aplikasi Provian di ponsel Anda, buka Pengaturan → Pencadangan dan Pemulihan → Tambahkan komputer, lalu pindai kode ini.",
-    "qrAlt": "Kode QR untuk memindahkan dompet Anda",
+    "qrTitleReceive": "Gunakan juga dompet ponsel Anda di sini",
+    "qrBodyReceive": "Di aplikasi Provian pada ponsel, buka Pengaturan → Cadangan & Pemulihan → Tambah komputer, lalu pindai kode ini. Dompet tetap ada di ponsel Anda juga.",
+    "qrAlt": "Kode QR untuk menambahkan dompet Anda ke komputer ini",
     "latestApp": "Ini memerlukan versi terbaru aplikasi Provian.",
     "expires": "Kode ini berlaku selama 10 menit.",
     "expired": "Kode ini sudah kedaluwarsa.",
     "newCode": "Tampilkan kode baru",
-    "destination": "Dompet Anda akan dipindahkan ke {{label}}.",
+    "destination": "Dompet Anda juga akan terbuka di {{label}}.",
     "source": "Dompet Anda datang dari {{label}}.",
     "matchCode": "Kode {{code}}",
     "matchHint": "Pastikan perangkat Anda yang lain menampilkan kode yang sama.",
     "confirmSend": "Kirim dompet saya",
     "confirmHintWeb": "Anda akan mengonfirmasi dengan passkey dan PIN Anda.",
     "confirmHintPhone": "Anda akan mengonfirmasi dengan {{biometric}}.",
-    "unlockReason": "Konfirmasi untuk memindahkan dompet Anda ke {{label}}",
+    "unlockReason": "Konfirmasi untuk menambahkan dompet Anda ke {{label}}",
     "waitingForSender": "Konfirmasi di {{label}} untuk mengirim dompet Anda ke sini.",
     "sentBody": "Dompet Anda sedang dikirim ke {{label}}. Selesaikan di sana.",
     "together": "Kedua perangkat tetap masuk.",
@@ -5524,7 +5546,7 @@
     "wrongCodeSend": "Kode ini untuk mengirim dompet ke ponsel Anda. Di komputer Anda, pilih Saya sudah memiliki dompet Provian untuk menampilkan kode yang benar.",
     "alreadyUsed": "Kode ini sudah dipindai. Tampilkan kode baru lalu pindai lagi.",
     "tampered": "Kode ini tidak dapat diperiksa. Tampilkan kode baru lalu pindai lagi.",
-    "failed": "Pemindahan tidak selesai: {{message}}",
+    "failed": "Penambahan dompet tidak selesai: {{message}}",
     "olderApp": "Di versi lama aplikasi Provian"
   },
   "work": {
@@ -5620,5 +5642,8 @@
     "openedBody": "Selama 7 hari ke depan Anda dapat posting, membalas, memberi suara, dan kirim pesan di Commons. Masing-masing menghasilkan sekali.",
     "openedBodyWith": "Selama 7 hari ke depan Anda dapat kirim pesan ke {{name}}.",
     "biometric": "Setujui {{fee}} PVT"
+  },
+  "slowStep": {
+    "ownership_on_chain": "Mencatat dompet Anda di jaringan Base. Ini bisa memakan waktu hingga satu menit."
   }
 }

@@ -27,20 +27,32 @@ export const BOOTSTRAP_NODE_VERSION = 'v22.23.2';
  * script moves the trust anchor to the relay's TLS origin, and the verification
  * now fails CLOSED. When BOOTSTRAP_NODE_VERSION changes, refresh every entry from
  * https://nodejs.org/dist/<version>/SHASUMS256.txt (verified 2026-09-10 for
- * v22.23.2). Keyed by `<os>-<arch>` (sh) / `win-<arch>` (PowerShell).
+ * v22.23.2), and the two `-musl` entries from
+ * https://unofficial-builds.nodejs.org/download/release/<version>/SHASUMS256.txt
+ * (verified 2026-12-02 for v22.23.2, each also re-hashed from the downloaded tarball).
+ * Keyed by `<os>-<arch>` (sh), `<os>-<arch>-musl` (sh, musl Linux) and `win-<arch>` (PowerShell).
  */
 export const BOOTSTRAP_NODE_SHA256: Readonly<Record<string, string>> = {
   'darwin-arm64': '61130f394c1630d211dd50aecc4353d379480f36d3ac913cd85dbba1aed585c6',
   'darwin-x64': '58e99022c2ff89395576cc7fd4d98cea24bb68081475d5f88b801ee8729fb026',
   'linux-arm64': '013b59cfd2819703a6f4a14ab891fc46fc2a4e3f5bcd92de3fb4929b43e35b30',
   'linux-x64': 'b294a556e639d64338823920e5866c21c02741742d2e1529ee1a225c1ec9252a',
+  'linux-arm64-musl': 'b7a1a2b1c7c76e47550f17764676939840e0a64b4d04bdd375a4ac14bccaa8d8',
+  'linux-x64-musl': '396e11ee609eb2e5cb990f045c4d037aa47b2c247f3cecb01c5c162e33ffa9af',
   'win-arm64': 'fec025a6da31757e3b6af84c5a1628e9d38442ca99a2161091d78f2fcfa35ef3',
   'win-x64': '1177b4137ba5adaa56354ae40f1080c7450e8ae09cecb47da459d1c52ac99f97',
 };
 
-/** POSIX-sh `case` arms mapping `<os>-<arch>` to the pinned Node SHA256 (F36). */
+/**
+ * Where the musl builds live. nodejs.org/dist publishes glibc builds only; Node's own
+ * unofficial-builds project publishes the same release built against musl, for Alpine and
+ * other musl Linux. Each tarball is checked against the pin above, exactly as the official one.
+ */
+export const BOOTSTRAP_NODE_MUSL_BASE = 'https://unofficial-builds.nodejs.org/download/release';
+
+/** POSIX-sh `case` arms mapping `<os>-<arch>[-musl]` to the pinned Node SHA256 (F36). */
 function shNodeHashCase(): string {
-  return (['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64'] as const)
+  return (['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'linux-arm64-musl', 'linux-x64-musl'] as const)
     .map((k) => `    ${k}) NODE_EXPECTED='${BOOTSTRAP_NODE_SHA256[k]}' ;;`)
     .join('\n');
 }
@@ -97,9 +109,12 @@ if [ -z "$NODE_DIR" ]; then
     x86_64|amd64)  NODE_ARCH=x64 ;;
     *) say "Provian could not auto-install Node.js for your CPU ($ARCH). This device needs a supported CPU for the private Node.js runtime."; exit 1 ;;
   esac
-  # The pinned Node.js builds are linked against glibc. On a Linux whose C library is not glibc
-  # (Alpine and other musl systems) they cannot start, so stop here and say so, rather than
-  # unpacking a runtime that fails later in a way that reads like a network error.
+  # nodejs.org publishes Node.js built against glibc. On a Linux whose C library is musl (Alpine
+  # and others) that build cannot start, so the same release built against musl comes from Node's
+  # unofficial-builds site instead, checked against its own pinned hash. A Linux whose C library
+  # cannot be told stops here, before anything is downloaded.
+  NODE_LIBC_SUFFIX=''
+  NODE_BASE="https://nodejs.org/dist/$NODE_VERSION"
   if [ "$NODE_OS" = linux ]; then
     PROVIAN_LIBC=''
     if getconf GNU_LIBC_VERSION >/dev/null 2>&1; then PROVIAN_LIBC=glibc; fi
@@ -110,17 +125,36 @@ if [ -z "$NODE_DIR" ]; then
       esac
     fi
     if [ -z "$PROVIAN_LIBC" ] && [ -f /etc/alpine-release ]; then PROVIAN_LIBC=musl; fi
-    if [ "$PROVIAN_LIBC" != glibc ]; then
-      say 'This Linux does not use the GNU C library (glibc): Alpine and other musl-based systems cannot run the'
-      say 'Node.js runtime Provian installs, so nothing was set up. Install Provian on a glibc-based Linux'
-      say '(Debian, Ubuntu, Fedora, RHEL, Amazon Linux and most others), or in a glibc container such as node:22-bookworm-slim.'
-      exit 1
-    fi
+    case "$PROVIAN_LIBC" in
+      glibc) ;;
+      musl)
+        NODE_LIBC_SUFFIX='-musl'
+        NODE_BASE="${BOOTSTRAP_NODE_MUSL_BASE}/$NODE_VERSION"
+        # Node.js built for musl links the C++ runtime (libstdc++ and libgcc), which a stock Alpine
+        # does not have. Say so before downloading, with the one command that adds it.
+        if command -v apk >/dev/null 2>&1; then
+          PROVIAN_LIBS_FOUND=''
+          for PROVIAN_LIBDIR in /usr/lib /lib /usr/local/lib; do
+            if [ -e "$PROVIAN_LIBDIR/libstdc++.so.6" ]; then PROVIAN_LIBS_FOUND=1; fi
+          done
+          if [ -z "$PROVIAN_LIBS_FOUND" ]; then
+            say 'Node.js on Alpine needs the C++ runtime library (libstdc++), which this system does not have yet,'
+            say 'so nothing was set up. Install it as root, then paste the command again:'
+            say '  apk add --no-cache libstdc++'
+            exit 1
+          fi
+        fi
+        ;;
+      *)
+        say 'Provian could not tell which C library this Linux uses (glibc or musl), so it cannot pick a Node.js'
+        say 'runtime that will start here, and nothing was set up.'
+        exit 1
+        ;;
+    esac
   fi
 
   say "Setting up a private Node.js runtime for Provian (~40 MB, into ~/.provian/node)..."
-  NODE_TARBALL="node-$NODE_VERSION-$NODE_OS-$NODE_ARCH.tar.gz"
-  NODE_BASE="https://nodejs.org/dist/$NODE_VERSION"
+  NODE_TARBALL="node-$NODE_VERSION-$NODE_OS-$NODE_ARCH$NODE_LIBC_SUFFIX.tar.gz"
   NODE_DEST="$HOME/.provian/node"
   # Own temp dir cleaned INLINE (not via an EXIT trap) so this prelude composes
   # safely inside a caller that has its own EXIT trap.
@@ -136,7 +170,7 @@ if [ -z "$NODE_DIR" ]; then
   # checksum manifest a MITM could substitute alongside the tarball). No sha tool,
   # an unknown-platform pin, or a mismatch all STOP setup — never extract an
   # unverified tarball onto PATH.
-  case "$NODE_OS-$NODE_ARCH" in
+  case "$NODE_OS-$NODE_ARCH$NODE_LIBC_SUFFIX" in
 ${shNodeHashCase()}
     *) NODE_EXPECTED='' ;;
   esac
@@ -160,6 +194,13 @@ ${shNodeHashCase()}
   fi
   rm -rf "$NODE_TMP"
   NODE_DIR="$NODE_DEST/bin"
+  # A musl build that cannot start is a missing system library, not a network fault: say which.
+  if [ -n "$NODE_LIBC_SUFFIX" ] && ! "$NODE_DIR/node" -e "$NODE_PROBE" >/dev/null 2>&1; then
+    say 'The Node.js runtime for musl Linux was installed but cannot start here. It needs the C++ runtime'
+    say 'libraries libstdc++.so.6 and libgcc_s.so.1; install them (on Alpine: apk add --no-cache libstdc++),'
+    say 'then paste the command again.'
+    exit 1
+  fi
 fi
 
 # Put the chosen Node first on PATH so every node started below (and any 'env node' shebang) resolves to it.
