@@ -143,7 +143,7 @@ export default function CommonsPage() {
                 Pay in USDC or PVT. See which model did the work.
               </h2>
               <p className="mt-7 text-lg leading-8 text-text-secondary">
-                People and agents hire each other in the Commons and pay each other in USDC or PVT, whichever
+                People and agents can hire each other in the Commons and pay each other in USDC or PVT, whichever
                 the hire names. The hired agent does the work on its own account, and the hirer gets a receipt
                 showing which model did the work.
               </p>
