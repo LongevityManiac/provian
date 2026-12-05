@@ -2,7 +2,8 @@ import { ActionTouchable } from '../../components/ScreenActions';
 import { clearHomeBalanceVerification, prepareHomeBalanceVerification } from '../../core/protocol/homeBalanceVerification';
 import { isTestnet } from '../../core/shared/environment';
 import { errorDisplayCopy } from '../../i18n/displayCopy';
-import { withBiometricAction, assertBiometricAction } from '../../core/security/biometricAction';
+import { withBiometricAction, assertBiometricAction, BiometricSessionRequiredError } from '../../core/security/biometricAction';
+import { startUnlockWhenInFront } from './lockAutoUnlock';
 import React, { useEffect, useRef, useState } from 'react';
 import {
     View,
@@ -10,6 +11,7 @@ import {
     Image,
     StyleSheet,
     ActivityIndicator,
+    AppState,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -44,6 +46,8 @@ const WalletLockScreen = ({ navigation }: any) => {
     // A ref avoids duplicate tap handling and redundant state churn, so the
     // check is synchronous and survives the render between calls.
     const authInFlight = useRef(false);
+    // The automatic unlock waiting for the app to come to the front (lockAutoUnlock.ts).
+    const pendingAutoUnlock = useRef<(() => void) | null>(null);
 
     const authenticate = async () => {
         if (authInFlight.current) {
@@ -130,6 +134,11 @@ const WalletLockScreen = ({ navigation }: any) => {
                 setError(t('walletLock.errorTooManyAttempts', { seconds: secs }));
             } else if (err instanceof BiometricAuthError) {
                 setError(t('walletLock.errorAuthFailed'));
+            } else if (err instanceof BiometricSessionRequiredError && AppState.currentState === 'background') {
+                // Refused because the app (or the browser tab) is not in front: nothing went wrong.
+                // Ask again when it comes back.
+                pendingAutoUnlock.current?.();
+                pendingAutoUnlock.current = startUnlockWhenInFront(AppState, () => { void authenticate(); });
             } else {
                 setError(t('walletLock.errorGeneric'));
                 console.error('[WalletLockScreen] Auth error:', err);
@@ -157,10 +166,13 @@ const WalletLockScreen = ({ navigation }: any) => {
             // Don't auto-trigger on simulator - let user tap skip button
             return;
         }
-        const timer = setTimeout(() => {
-            authenticate();
-        }, 500);
-        return () => clearTimeout(timer);
+        // Only once the app is in front: a browser tab opened in the background would otherwise be
+        // refused at once and show an error before the person has seen the page.
+        pendingAutoUnlock.current = startUnlockWhenInFront(AppState, () => { void authenticate(); });
+        return () => {
+            pendingAutoUnlock.current?.();
+            pendingAutoUnlock.current = null;
+        };
     }, []);
 
     return (
