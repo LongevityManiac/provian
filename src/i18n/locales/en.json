@@ -5390,6 +5390,14 @@
       "wait": "Too many wrong PINs. Try again after {{time}}.",
       "failed": "Your wallet could not be opened: {{message}}"
     },
+    "removeWallet": {
+      "link": "Remove this wallet from this browser",
+      "title": "Remove this wallet from this browser?",
+      "body": "Only this browser's copy is removed. The wallet stays on your other devices and in your backups, and you can add it here again from your phone or with your recovery phrase. Its passkey stays in your passwords app. If this browser is the only place you have this wallet and you have no recovery phrase or backup, the wallet and everything in it will be lost.",
+      "confirm": "Remove",
+      "failedTitle": "Couldn't remove the wallet",
+      "failedBody": "Close any other Provian tabs and try again, or clear this site's data in your browser's settings."
+    },
     "vault": {
       "title": "Protect your wallet in this browser",
       "body": "Your wallet opens here with a passkey and a PIN. The passkey is Touch ID, Face ID, Windows Hello or a security key. Your recovery phrase is kept encrypted in this browser and never leaves it unencrypted.",

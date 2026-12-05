@@ -5390,6 +5390,14 @@
       "wait": "Trop de PIN incorrects. Réessayez après {{time}}.",
       "failed": "Impossible d'ouvrir votre portefeuille : {{message}}"
     },
+    "removeWallet": {
+      "link": "Retirer ce portefeuille de ce navigateur",
+      "title": "Retirer ce portefeuille de ce navigateur ?",
+      "body": "Seule la copie de ce navigateur est retirée. Le portefeuille reste sur vos autres appareils et dans vos sauvegardes, et vous pouvez l'ajouter à nouveau ici depuis votre téléphone ou avec votre phrase de récupération. Sa clé d'accès reste dans votre app de mots de passe. Si ce navigateur est le seul endroit où se trouve ce portefeuille et que vous n'avez ni phrase de récupération ni sauvegarde, le portefeuille et tout ce qu'il contient seront perdus.",
+      "confirm": "Retirer",
+      "failedTitle": "Impossible de retirer le portefeuille",
+      "failedBody": "Fermez les autres onglets Provian et réessayez, ou effacez les données de ce site dans les réglages du navigateur."
+    },
     "vault": {
       "title": "Protégez votre portefeuille dans ce navigateur",
       "body": "Votre portefeuille s'ouvre ici avec une clé d'accès et un PIN. La clé d'accès est Touch ID, Face ID, Windows Hello ou une clé de sécurité. Votre phrase de récupération est conservée chiffrée dans ce navigateur et n'en sort jamais en clair.",

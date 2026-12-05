@@ -111,6 +111,15 @@ function screen(code = source, relayOutcomes: readonly RelayOutcome[] = ['delete
         '../../core/recovery/cloud/ProvianCloudKeychainSync': { signInForRecovery },
         '../../components/BackButton': { default: () => null, BACK_BUTTON_SIZE: 40 },
         '../../platform/wipeWebStorage': { wipeWebStorage: async () => undefined },
+        // The shared local wipe, built from the same mocks so the order of every step is recorded.
+        '../../core/wallet/clearLocalWallet': {
+            clearLocalWallet: async () => {
+                await deleteWallet();
+                await secureDelete('provian_device_key');
+                await clearRelayCredentials();
+                await asyncClear();
+            },
+        },
     };
     const compiled = ts.transpileModule(code, { compilerOptions: { jsx: ts.JsxEmit.React, module: ts.ModuleKind.CommonJS, esModuleInterop: true } }).outputText;
     const mod = { exports: {} as { default: (p: { navigation: unknown }) => Node } };

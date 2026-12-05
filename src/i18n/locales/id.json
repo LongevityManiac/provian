@@ -5390,6 +5390,14 @@
       "wait": "Terlalu banyak PIN yang salah. Coba lagi setelah {{time}}.",
       "failed": "Dompet Anda tidak dapat dibuka: {{message}}"
     },
+    "removeWallet": {
+      "link": "Hapus dompet ini dari browser ini",
+      "title": "Hapus dompet ini dari browser ini?",
+      "body": "Hanya salinan di browser ini yang dihapus. Dompet tetap ada di perangkat Anda yang lain dan di cadangan Anda, dan Anda bisa menambahkannya lagi di sini dari ponsel atau dengan frasa pemulihan. Passkey-nya tetap ada di aplikasi kata sandi Anda. Jika browser ini satu-satunya tempat dompet ini berada dan Anda tidak punya frasa pemulihan atau cadangan, dompet dan semua isinya akan hilang.",
+      "confirm": "Hapus",
+      "failedTitle": "Dompet tidak bisa dihapus",
+      "failedBody": "Tutup tab Provian lainnya lalu coba lagi, atau hapus data situs ini di pengaturan browser."
+    },
     "vault": {
       "title": "Lindungi dompet Anda di browser ini",
       "body": "Dompet Anda terbuka di sini dengan passkey dan PIN. Passkey adalah Touch ID, Face ID, Windows Hello, atau kunci keamanan. Frasa pemulihan Anda disimpan terenkripsi di browser ini dan tidak pernah keluar dari browser ini tanpa enkripsi.",

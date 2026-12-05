@@ -5390,6 +5390,14 @@
       "wait": "Nhập sai mã PIN quá nhiều lần. Hãy thử lại sau {{time}}.",
       "failed": "Không thể mở ví của bạn: {{message}}"
     },
+    "removeWallet": {
+      "link": "Xóa ví này khỏi trình duyệt này",
+      "title": "Xóa ví này khỏi trình duyệt này?",
+      "body": "Chỉ bản sao trong trình duyệt này bị xóa. Ví vẫn còn trên các thiết bị khác và trong các bản sao lưu của bạn, và bạn có thể thêm lại ví ở đây từ điện thoại hoặc bằng cụm từ khôi phục. Khóa truy cập của ví vẫn còn trong ứng dụng mật khẩu của bạn. Nếu trình duyệt này là nơi duy nhất có ví này và bạn không có cụm từ khôi phục hay bản sao lưu, ví và mọi thứ trong đó sẽ mất.",
+      "confirm": "Xóa",
+      "failedTitle": "Không xóa được ví",
+      "failedBody": "Hãy đóng các thẻ Provian khác rồi thử lại, hoặc xóa dữ liệu của trang này trong cài đặt trình duyệt."
+    },
     "vault": {
       "title": "Bảo vệ ví của bạn trong trình duyệt này",
       "body": "Tại đây, ví của bạn được mở bằng khóa truy cập và mã PIN. Khóa truy cập là Touch ID, Face ID, Windows Hello hoặc khóa bảo mật. Cụm từ khôi phục của bạn được lưu mã hóa trong trình duyệt này và không bao giờ rời khỏi đó ở dạng chưa mã hóa.",

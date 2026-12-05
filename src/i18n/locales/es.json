@@ -5390,6 +5390,14 @@
       "wait": "Demasiados PIN incorrectos. Inténtalo de nuevo después de {{time}}.",
       "failed": "No se pudo abrir tu billetera: {{message}}"
     },
+    "removeWallet": {
+      "link": "Quitar esta billetera de este navegador",
+      "title": "¿Quitar esta billetera de este navegador?",
+      "body": "Solo se quita la copia de este navegador. La billetera sigue en tus otros dispositivos y en tus copias de seguridad, y puedes volver a añadirla aquí desde tu teléfono o con tu frase de recuperación. Su llave de acceso sigue en tu app de contraseñas. Si este navegador es el único lugar donde tienes esta billetera y no tienes frase de recuperación ni copia de seguridad, perderás la billetera y todo lo que contiene.",
+      "confirm": "Quitar",
+      "failedTitle": "No se pudo quitar la billetera",
+      "failedBody": "Cierra las demás pestañas de Provian y vuelve a intentarlo, o borra los datos de este sitio en la configuración del navegador."
+    },
     "vault": {
       "title": "Protege tu billetera en este navegador",
       "body": "Tu billetera se abre aquí con una llave de acceso y un PIN. La llave de acceso es Touch ID, Face ID, Windows Hello o una llave de seguridad. Tu frase de recuperación se guarda cifrada en este navegador y nunca sale de él sin cifrar.",

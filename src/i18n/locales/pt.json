@@ -5390,6 +5390,14 @@
       "wait": "Muitos PINs incorretos. Tente novamente depois de {{time}}.",
       "failed": "Não foi possível abrir sua carteira: {{message}}"
     },
+    "removeWallet": {
+      "link": "Remover esta carteira deste navegador",
+      "title": "Remover esta carteira deste navegador?",
+      "body": "Só a cópia deste navegador é removida. A carteira continua nos seus outros dispositivos e nos seus backups, e você pode adicioná-la aqui de novo pelo celular ou com sua frase de recuperação. A chave de acesso continua no seu app de senhas. Se este navegador é o único lugar onde você tem esta carteira e você não tem frase de recuperação nem backup, a carteira e tudo o que há nela serão perdidos.",
+      "confirm": "Remover",
+      "failedTitle": "Não foi possível remover a carteira",
+      "failedBody": "Feche as outras abas do Provian e tente de novo, ou apague os dados deste site nas configurações do navegador."
+    },
     "vault": {
       "title": "Proteja sua carteira neste navegador",
       "body": "Sua carteira abre aqui com uma chave de acesso e um PIN. A chave de acesso é Touch ID, Face ID, Windows Hello ou uma chave de segurança. Sua frase de recuperação fica criptografada neste navegador e nunca sai dele sem criptografia.",

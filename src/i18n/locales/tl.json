@@ -5390,6 +5390,14 @@
       "wait": "Masyadong maraming maling PIN. Subukan muli pagkatapos ng {{time}}.",
       "failed": "Hindi mabuksan ang wallet mo: {{message}}"
     },
+    "removeWallet": {
+      "link": "Alisin ang wallet na ito sa browser na ito",
+      "title": "Alisin ang wallet na ito sa browser na ito?",
+      "body": "Ang kopya lang sa browser na ito ang aalisin. Mananatili ang wallet sa iba mong device at sa mga backup mo, at puwede mo itong idagdag ulit dito mula sa phone mo o gamit ang recovery phrase mo. Mananatili ang passkey nito sa passwords app mo. Kung sa browser na ito lang nasa iyo ang wallet na ito at wala kang recovery phrase o backup, mawawala ang wallet at lahat ng laman nito.",
+      "confirm": "Alisin",
+      "failedTitle": "Hindi naalis ang wallet",
+      "failedBody": "Isara ang ibang Provian tab at subukan ulit, o burahin ang data ng site na ito sa settings ng browser."
+    },
     "vault": {
       "title": "Protektahan ang wallet mo sa browser na ito",
       "body": "Dito, nabubuksan ang wallet mo gamit ang passkey at PIN. Ang passkey ay Touch ID, Face ID, Windows Hello o isang security key. Naka-encrypt na nakaimbak sa browser na ito ang recovery phrase mo, at hindi ito kailanman lumalabas dito nang hindi naka-encrypt.",

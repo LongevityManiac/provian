@@ -5390,6 +5390,14 @@
       "wait": "PIN nyingi mno zisizo sahihi. Jaribu tena baada ya {{time}}.",
       "failed": "Pochi yako haikuweza kufunguliwa: {{message}}"
     },
+    "removeWallet": {
+      "link": "Ondoa pochi hii kwenye kivinjari hiki",
+      "title": "Ondoa pochi hii kwenye kivinjari hiki?",
+      "body": "Nakala ya kivinjari hiki pekee ndiyo itaondolewa. Pochi inabaki kwenye vifaa vyako vingine na kwenye nakala zako za akiba, na unaweza kuiongeza hapa tena kutoka kwenye simu yako au kwa kifungu chako cha urejeshaji. Passkey yake inabaki kwenye programu yako ya nywila. Ikiwa kivinjari hiki ndicho mahali pekee ulipo na pochi hii na huna kifungu cha urejeshaji wala nakala ya akiba, pochi na kila kilichomo vitapotea.",
+      "confirm": "Ondoa",
+      "failedTitle": "Imeshindwa kuondoa pochi",
+      "failedBody": "Funga vichupo vingine vya Provian kisha ujaribu tena, au futa data ya tovuti hii kwenye mipangilio ya kivinjari."
+    },
     "vault": {
       "title": "Linda pochi yako kwenye kivinjari hiki",
       "body": "Pochi yako hufunguka hapa kwa passkey na PIN. Passkey ni Touch ID, Face ID, Windows Hello au ufunguo wa usalama. Maneno yako ya urejesho huhifadhiwa kwa usimbaji kwenye kivinjari hiki na kamwe hayatoki humo bila kusimbwa.",
