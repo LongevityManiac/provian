@@ -15,8 +15,11 @@ export function PendingStoreCard({
   children,
   footer,
   webAppHref,
+  title,
 }: {
   platform: 'ios_app_store'
+  /** A short platform headline (the download page's "Apple"); the review status then leads the explanation. */
+  title?: string
   className?: string
   children?: ReactNode
   footer?: ReactNode
@@ -27,9 +30,11 @@ export function PendingStoreCard({
   return (
     <div className={className}>
       <h2 className="font-display text-2xl font-semibold tracking-[-0.02em]">
-        {children ?? IOS_REVIEW_HEADING}
+        {title ?? children ?? IOS_REVIEW_HEADING}
       </h2>
-      <p className="mt-3 leading-7 text-text-secondary">{IOS_REVIEW_BODY}</p>
+      <p className="mt-3 leading-7 text-text-secondary">
+        {title ? `${IOS_REVIEW_HEADING} ${IOS_REVIEW_BODY}` : IOS_REVIEW_BODY}
+      </p>
       <a href={webAppHref || WEB_APP_URL} className="btn-primary mt-6 w-full">
         {IOS_REVIEW_OPEN}
         <ArrowUpRight size={16} />
