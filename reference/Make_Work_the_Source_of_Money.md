@@ -1,5 +1,7 @@
 # Make Work the Source of Money
 
+*How abundance reaches everyone*
+
 December 2026 · Provian Technologies
 
 ---
