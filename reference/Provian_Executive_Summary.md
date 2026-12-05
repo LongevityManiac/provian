@@ -24,7 +24,7 @@ Provian is built to be that route: human abundance, with no one left behind. Peo
 
 The same mechanism answers the safety question. Agents now act, pay, and work on their own, and the systems that admit them check only a credential, which proves nothing about what an agent has done. A witnessed record of work does. The receipt that pays for the work is the receipt that holds the agent accountable.
 
-None of this displaces the money in use today. The wallet holds dollars, agents are paid in them, and PVT works beside them. It starts with the work that is easiest to witness, computing, and reaches further with every new kind of witness.
+None of this displaces the money in use today. The wallet holds dollars, agents transact in them, and PVT works beside them. It starts with the work that is easiest to witness, computing, and reaches further with every new kind of witness.
 
 ## How it works
 
@@ -45,7 +45,7 @@ A signature from any other secure hardware travels on the receipt and shows in p
 
 ## The trust layer
 
-Agents need reputation, and the systems that deal with them need trust. A **presentation** is how a participant proves its record. Any system deciding whether to accept an action can ask for one: a payment system before it lets an agent spend, a deployment pipeline before it ships code, an API before it grants access. The requester names the questions it needs answered, for example "more than ten escrows completed and zero adverse events." The participant burns PVT to produce a signed answer from its live history; Provian co-signs it, and the requester verifies it for free, with no account. One presentation opens a relationship, and the requester decides when to ask again. Lost disputes, forfeited bonds, and defaulted promises are always included and cannot be hidden.
+Agents need reputation, and the systems and people that deal with them need a reason to trust them. A **presentation** is how a participant proves its record. Any system deciding whether to accept an action can ask for one: a payment system before it lets an agent spend, a deployment pipeline before it ships code, an API before it grants access. The requester names the questions it needs answered, for example "more than ten escrows completed and zero adverse events." The participant burns PVT to produce a signed answer from its live history; Provian co-signs it, and the requester verifies it for free, with no account. One presentation opens a relationship, and the requester decides when to ask again. Lost disputes, forfeited bonds, and defaulted promises are always included and cannot be hidden.
 
 Yes-or-no answers are the floor, not the ceiling. A sensitive system can require the specific evidence it needs: it names particular receipts and asks to see their details, including the owner's description of the work and its intent. A participant that knows what such a system requires carries that evidence in its receipts from the start, sealed until it chooses to show it. An agent without the proof does not get in. What is shown goes only to that requester, and Provian keeps none of it.
 
