@@ -148,7 +148,8 @@
       "./plugins/withPlayIntegrity",
       "./plugins/withReleaseBuildConfig",
       "./plugins/withIosRuntimeGuard",
-      "./plugins/withPodDeploymentTargetFloor"
+      "./plugins/withPodDeploymentTargetFloor",
+      "./plugins/withSceneLifecycle"
     ],
     "notification": {
       "icon": "./assets/notification-icon.png",

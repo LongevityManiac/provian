@@ -33,6 +33,7 @@
 		3F66568F96164008AA775D9C /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = FE0E013AF67845D38B37B12F /* InfoPlist.strings */; };
 		788578BABA354E32B4E4E417 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = C4438C57FDA34687A88884F5 /* InfoPlist.strings */; };
 		F2FBCFB174DD4C05BB48E9C0 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = B2BFF81FC5644EDBAC5DFBB9 /* InfoPlist.strings */; };
+		189BD30F26D94BE097AB60D7 /* ProvianSceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6F3910A837F44A1BE15666B /* ProvianSceneDelegate.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -69,6 +70,7 @@
 		FE0E013AF67845D38B37B12F /* InfoPlist.strings */ = {isa = PBXFileReference; name = "InfoPlist.strings"; path = "tl.lproj/InfoPlist.strings"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = text.plist.strings; explicitFileType = undefined; includeInIndex = 0; };
 		C4438C57FDA34687A88884F5 /* InfoPlist.strings */ = {isa = PBXFileReference; name = "InfoPlist.strings"; path = "vi.lproj/InfoPlist.strings"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = text.plist.strings; explicitFileType = undefined; includeInIndex = 0; };
 		B2BFF81FC5644EDBAC5DFBB9 /* InfoPlist.strings */ = {isa = PBXFileReference; name = "InfoPlist.strings"; path = "zh.lproj/InfoPlist.strings"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = text.plist.strings; explicitFileType = undefined; includeInIndex = 0; };
+		E6F3910A837F44A1BE15666B /* ProvianSceneDelegate.swift */ = {isa = PBXFileReference; name = "ProvianSceneDelegate.swift"; path = "Provian/ProvianSceneDelegate.swift"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = sourcecode.swift; explicitFileType = undefined; includeInIndex = 0; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -88,6 +90,7 @@
 			children = (
 				3DE4B6B9184BB5E62E3423F2 /* ExpoModulesProvider.swift */,
 				767ABDD2708C401AB3D5E3FF /* Supporting */,
+				E6F3910A837F44A1BE15666B /* ProvianSceneDelegate.swift */,
 			);
 			name = Provian;
 			sourceTree = "<group>";
@@ -557,6 +560,7 @@
 				445A649C586442FDB45B64E1 /* ProvianSecureEnclaveP256.swift in Sources */,
 				8C3F148944F74D28B36FB1EB /* ProvianSecureEnclaveP256.m in Sources */,
 				F3721E70E639087FE6ACA377 /* ExpoModulesProvider.swift in Sources */,
+				189BD30F26D94BE097AB60D7 /* ProvianSceneDelegate.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
