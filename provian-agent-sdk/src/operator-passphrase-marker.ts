@@ -155,6 +155,29 @@ export function settleRecordAfterKeystoreSave(
 }
 
 /**
+ * Called after the keystore beside `keystorePath` is replaced by a new key for the same wallet under the
+ * same passphrase (a Recourse recovery: same wallet id, new address). When the record named the old
+ * key, it is rewritten to name the new one, so the wallet keeps earning; the passphrase is still the
+ * operator's. Idempotent (a record already naming the new key is left alone), never throws: a failed
+ * write is reported through `error`.
+ */
+export function carryOperatorPassphraseRecord(
+  oldKeystore: AgentKeystore,
+  newKeystore: AgentKeystore,
+  keystorePath: string,
+  io: { readonly error?: (line: string) => void } = {},
+): void {
+  const { markerPath } = operatorPassphraseSiblings(keystorePath);
+  if (newKeystore.wallet_id !== oldKeystore.wallet_id) return;
+  if (isOperatorPassphraseKeystore(newKeystore, markerPath) || !isOperatorPassphraseKeystore(oldKeystore, markerPath)) return;
+  try {
+    recordOperatorPassphraseKeystore(newKeystore, markerPath);
+  } catch (cause) {
+    (io.error ?? ((line: string) => console.error(line)))(`[provian] The recovered agent key is under your own passphrase, but its record ${markerPath} could not be updated (${(cause as Error).message}); the observer will refuse to earn until \`create-agent-wallet\` is run again with that passphrase.`);
+  }
+}
+
+/**
  * After `create-agent-wallet` makes or repairs a keystore under `passphrase`: a keystore under this
  * machine's at-rest secret drops any record (its storage changed); one under the operator's own
  * passphrase is recorded, and the operator is told to keep that passphrase safe.

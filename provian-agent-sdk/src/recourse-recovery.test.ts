@@ -10,6 +10,8 @@ import { recoveryCommitment, recoverySigningRoot } from './recourse-hash-authori
 import { recoveryOperationId, type RecoveryOwnerOperation } from './recourse-owner-operation';
 import { requireConfiguredPvt9Runtime } from './pvt9-base-config.generated';
 import { recoverRecourseAgent, withArchivedRecoveryMaterial, archivedAgentRestorations, retainedMembershipExitSecret } from './recourse-recovery';
+import { isOperatorPassphraseKeystore, recordOperatorPassphraseKeystore } from './operator-passphrase-marker';
+import { checkAtRestSecretHealth } from './at-rest-secret-health';
 // Each recovery now performs both the chain signature and private HTTP proof.
 vi.setConfig({ testTimeout: 20000 });
 const routing = vi.hoisted(() => ({ context: vi.fn(), recover: vi.fn() }));
@@ -64,6 +66,9 @@ it('retains one destination and credential pair after a lost response, then inst
     return { ok: true, json: async () => ({ walletId, destination: request.destination, generation: 1 }) };
   });
   const old = loadKeystore(path.join(directory, 'agent-keystore.json'))!;
+  // The wallet was made under the operator's own passphrase: its record names the old key.
+  const markerPath = path.join(directory, 'agent-keystore.passphrase-held.json');
+  recordOperatorPassphraseKeystore(old, markerPath);
   const exitInput={directory,passphrase,walletId,domain:{chainId:'8453',pointer:`0x${'10'.repeat(20)}`},binding:`0x${'92'.repeat(32)}`,salt:`0x${'33'.repeat(32)}`};
   const approvedExit=await retainedMembershipExitSecret(exitInput);
   const exitLookup={...exitInput,expectedCommitment:membershipExitCommitment(approvedExit)};
@@ -73,6 +78,11 @@ it('retains one destination and credential pair after a lost response, then inst
   for (const field of ['requestId', 'destination', 'nextCommitment', 'apiKey', 'apiSecret', 'preimage']) expect(requests[1][field]).toBe(requests[0][field]);
   const next = loadKeystore(path.join(directory, 'agent-keystore.json'))!;
   expect(next.address.toLowerCase()).toBe(result.destination);
+  // RED control: without the record carried to the new address, the recovered wallet reads as a lost secret.
+  expect(isOperatorPassphraseKeystore(next, markerPath)).toBe(true);
+  expect(isOperatorPassphraseKeystore(old, markerPath)).toBe(false);
+  expect(checkAtRestSecretHealth({ keystorePath: path.join(directory, 'agent-keystore.json'), secretPath: path.join(directory, 'agent-keystore.secret'),
+    markerPath, envPassphrase: () => null })).toEqual({ ok: true });
   expect(await retainedMembershipExitSecret(exitLookup)).toBe(approvedExit);
   expect(await retainedMembershipExitSecret(exitInput)).not.toBe(approvedExit);
   await expect(retainedMembershipExitSecret({...exitLookup,expectedCommitment:`0x${'ee'.repeat(32)}`})).rejects.toThrow('exit_proof');
