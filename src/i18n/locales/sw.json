@@ -5398,7 +5398,7 @@
       "confirm": "Ondoa",
       "failedTitle": "Imeshindwa kuondoa pochi",
       "failedBody": "Funga vichupo vingine vya Provian kisha ujaribu tena, au futa data ya tovuti hii kwenye mipangilio ya kivinjari.",
-      "unreadable": "Nakala ya pochi yako kwenye kivinjari hiki haisomeki, kwa hivyo haiwezi kufunguliwa hapa. Hakuna kilichoondolewa. Ongeza pochi hapa tena kutoka kwenye simu yako au kwa kifungu chako cha urejeshaji, au ondoa nakala ya kivinjari hiki hapa chini."
+      "unreadable": "Nakala ya pochi yako kwenye kivinjari hiki haisomeki, kwa hiyo haiwezi kufunguliwa hapa. Hakuna kilichoondolewa. Ili kutumia kivinjari hiki tena, ondoa nakala ya kivinjari hiki hapa chini; pochi inabaki kwenye vifaa vyako vingine na kwenye nakala zako rudufu."
     },
     "vault": {
       "title": "Linda pochi yako kwenye kivinjari hiki",
@@ -5419,7 +5419,8 @@
       "useCreatedPasskey": "Endelea na passkey uliyounda",
       "noPlatform": "Kivinjari hiki hakioni Touch ID, Face ID au Windows Hello iliyowekwa kwenye kifaa hiki. Kwenye Mac, ongeza alama ya kidole katika System Settings → Touch ID & Password; kwenye Windows, weka Windows Hello. Simu yako au programu ya nywila inayohifadhi passkey pia inafanya kazi.",
       "useExisting": "Tumia passkey ya Provian ambayo tayari ninayo",
-      "useExistingNote": "Uliunda moja kwenye kompyuta nyingine au simu yako? Itumie hapa badala ya kuunda nyingine."
+      "useExistingNote": "Uliunda moja kwenye kompyuta nyingine au simu yako? Itumie hapa badala ya kuunda nyingine.",
+      "unreadable": "Kivinjari hiki kina nakala ya pochi isiyosomeka, kwa hiyo pochi nyingine haiwezi kuongezwa hapa bado. Hakuna kilichoondolewa. Ondoa nakala hiyo kwanza; pochi inabaki kwenye vifaa vyako vingine na kwenye nakala zako rudufu."
     },
     "backup": {
       "title": "Hifadhi nakala rudufu ya pochi yako",

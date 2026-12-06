@@ -24,7 +24,8 @@ import { ActionTouchable } from '../components/ScreenActions';
 import BackButton from '../components/BackButton';
 import KeyboardSafeScrollView from '../components/KeyboardSafeScrollView';
 import { COLORS, SPACING, BORDER_RADIUS } from '../constants/theme';
-import { createVault, hasUnfinishedPasskey, hasVault, PasskeyNoPrfError, VaultUnreadableError } from './web/webVault';
+import { createVault, hasUnfinishedPasskey, hasVault, PasskeyNoPrfError, vaultPresence, VaultUnreadableError } from './web/webVault';
+import UnreadableVaultRemove from './web/UnreadableVaultRemove';
 import {
     PasskeyAttemptAbandonedError,
     PasskeyBackupOfflineError,
@@ -63,6 +64,8 @@ export function WebVaultSetup({ onDone, onBack }: { onDone: (result: ExistingPas
         return () => { live = false; };
     }, []);
     const supported = webAuthnAvailable() && prf !== 'no';
+    // A vault record this browser cannot read is never written over: it must be removed first.
+    const [unreadable, setUnreadable] = useState(() => vaultPresence() === 'unreadable');
     // Each attempt's answer is used only while the screen is still here and no newer attempt began.
     const live = useRef(true);
     const attempt = useRef(0);
@@ -87,7 +90,7 @@ export function WebVaultSetup({ onDone, onBack }: { onDone: (result: ExistingPas
         setBusy(false);
         setResume(hasUnfinishedPasskey());
         if (err instanceof PasskeyAttemptAbandonedError) return;
-        if (err instanceof VaultUnreadableError) { setError(t('webApp.removeWallet.unreadable')); return; }
+        if (err instanceof VaultUnreadableError) { setUnreadable(true); return; }
         if (err instanceof PasskeyCancelledError) setError(t('webApp.vault.passkeyCancelled'));
         else if (err instanceof PasskeyBackupOfflineError) setError(t('webApp.restore.offline'));
         else if (err instanceof PasskeyBackupWrongPinError) setError(t('webApp.restore.wrongPin'));
@@ -145,7 +148,9 @@ export function WebVaultSetup({ onDone, onBack }: { onDone: (result: ExistingPas
                 <View style={styles.icon}><Ionicons name="finger-print" size={44} color={COLORS.primary} /></View>
                 <Text style={styles.title} accessibilityRole="header">{t('webApp.vault.title')}</Text>
                 <Text style={styles.body}>{t('webApp.vault.body')}</Text>
-                {!supported ? (
+                {unreadable ? (
+                    <UnreadableVaultRemove onRemoved={() => { setUnreadable(false); setError(null); setResume(hasUnfinishedPasskey()); }} />
+                ) : !supported ? (
                     <Text style={styles.error}>{t(webAuthnAvailable() ? 'webApp.vault.prfUnsupported' : 'webApp.vault.noPasskeys')}</Text>
                 ) : (
                     <>

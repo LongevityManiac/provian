@@ -5398,7 +5398,7 @@
       "confirm": "Xóa",
       "failedTitle": "Không xóa được ví",
       "failedBody": "Hãy đóng các thẻ Provian khác rồi thử lại, hoặc xóa dữ liệu của trang này trong cài đặt trình duyệt.",
-      "unreadable": "Không thể đọc bản sao ví của bạn trong trình duyệt này, nên không thể mở ví ở đây. Chưa có gì bị xóa. Hãy thêm lại ví ở đây từ điện thoại hoặc bằng cụm từ khôi phục, hoặc xóa bản sao trong trình duyệt này ở bên dưới."
+      "unreadable": "Không đọc được bản sao ví của bạn trong trình duyệt này, nên không thể mở ví ở đây. Chưa có gì bị xóa. Để dùng lại trình duyệt này, hãy xóa bản sao của trình duyệt này ở bên dưới; ví vẫn còn trên các thiết bị khác và trong các bản sao lưu của bạn."
     },
     "vault": {
       "title": "Bảo vệ ví của bạn trong trình duyệt này",
@@ -5419,7 +5419,8 @@
       "useCreatedPasskey": "Tiếp tục với khóa truy cập bạn đã tạo",
       "noPlatform": "Trình duyệt này không thấy Touch ID, Face ID hay Windows Hello được thiết lập trên thiết bị này. Trên Mac, thêm vân tay trong Cài đặt hệ thống → Touch ID & Mật khẩu; trên Windows, thiết lập Windows Hello. Điện thoại của bạn hoặc một ứng dụng mật khẩu có lưu khóa truy cập cũng dùng được.",
       "useExisting": "Dùng khóa truy cập Provian tôi đã có",
-      "useExistingNote": "Bạn đã tạo một khóa trên máy tính khác hoặc điện thoại? Hãy dùng nó ở đây thay vì tạo khóa mới."
+      "useExistingNote": "Bạn đã tạo một khóa trên máy tính khác hoặc điện thoại? Hãy dùng nó ở đây thay vì tạo khóa mới.",
+      "unreadable": "Trình duyệt này đang giữ một bản sao ví không đọc được, nên chưa thể thêm ví khác vào đây. Chưa có gì bị xóa. Hãy xóa bản sao đó trước; ví vẫn còn trên các thiết bị khác và trong các bản sao lưu của bạn."
     },
     "backup": {
       "title": "Sao lưu ví của bạn",

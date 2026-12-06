@@ -5398,7 +5398,7 @@
       "confirm": "Hapus",
       "failedTitle": "Dompet tidak bisa dihapus",
       "failedBody": "Tutup tab Provian lainnya lalu coba lagi, atau hapus data situs ini di pengaturan browser.",
-      "unreadable": "Salinan dompet Anda di browser ini tidak dapat dibaca, jadi dompet tidak dapat dibuka di sini. Tidak ada yang dihapus. Tambahkan lagi dompet di sini dari ponsel atau dengan frasa pemulihan, atau hapus salinan browser ini di bawah."
+      "unreadable": "Salinan dompet Anda di browser ini tidak dapat dibaca, jadi tidak dapat dibuka di sini. Tidak ada yang dihapus. Untuk memakai browser ini lagi, hapus salinan browser ini di bawah; dompet tetap ada di perangkat Anda yang lain dan di cadangan Anda."
     },
     "vault": {
       "title": "Lindungi dompet Anda di browser ini",
@@ -5419,7 +5419,8 @@
       "useCreatedPasskey": "Lanjutkan dengan passkey yang Anda buat",
       "noPlatform": "Browser ini tidak melihat Touch ID, Face ID, atau Windows Hello yang disiapkan di perangkat ini. Di Mac, tambahkan sidik jari di Pengaturan Sistem → Touch ID & Kata Sandi; di Windows, siapkan Windows Hello. Ponsel Anda atau aplikasi kata sandi yang menyimpan passkey juga bisa.",
       "useExisting": "Gunakan passkey Provian yang sudah saya punya",
-      "useExistingNote": "Sudah membuatnya di komputer lain atau di ponsel Anda? Gunakan di sini alih-alih membuat yang baru."
+      "useExistingNote": "Sudah membuatnya di komputer lain atau di ponsel Anda? Gunakan di sini alih-alih membuat yang baru.",
+      "unreadable": "Browser ini menyimpan salinan dompet yang tidak dapat dibaca, jadi dompet lain belum dapat ditambahkan di sini. Tidak ada yang dihapus. Hapus salinan itu terlebih dahulu; dompet tetap ada di perangkat Anda yang lain dan di cadangan Anda."
     },
     "backup": {
       "title": "Cadangkan dompet Anda",

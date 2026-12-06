@@ -5398,7 +5398,7 @@
       "confirm": "Remove",
       "failedTitle": "Couldn't remove the wallet",
       "failedBody": "Close any other Provian tabs and try again, or clear this site's data in your browser's settings.",
-      "unreadable": "This browser's copy of your wallet can't be read, so it can't be opened here. Nothing has been removed. Add the wallet here again from your phone or with your recovery phrase, or remove this browser's copy below."
+      "unreadable": "This browser's copy of your wallet can't be read, so it can't be opened here. Nothing has been removed. To use this browser again, remove this browser's copy below; the wallet stays on your other devices and in your backups."
     },
     "vault": {
       "title": "Protect your wallet in this browser",
@@ -5419,7 +5419,8 @@
       "useCreatedPasskey": "Continue with the passkey you made",
       "noPlatform": "This browser doesn't see Touch ID, Face ID or Windows Hello set up on this device. On a Mac, add a fingerprint in System Settings → Touch ID & Password; on Windows, set up Windows Hello. Your phone or a password app that saves passkeys also works.",
       "useExisting": "Use the Provian passkey I already have",
-      "useExistingNote": "Made one on another computer or your phone? Use it here instead of making another."
+      "useExistingNote": "Made one on another computer or your phone? Use it here instead of making another.",
+      "unreadable": "This browser holds a copy of a wallet that can't be read, so another wallet can't be added here yet. Nothing has been removed. Remove that copy first; the wallet stays on your other devices and in your backups."
     },
     "backup": {
       "title": "Back up your wallet",

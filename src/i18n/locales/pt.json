@@ -5398,7 +5398,7 @@
       "confirm": "Remover",
       "failedTitle": "Não foi possível remover a carteira",
       "failedBody": "Feche as outras abas do Provian e tente de novo, ou apague os dados deste site nas configurações do navegador.",
-      "unreadable": "A cópia da sua carteira neste navegador não pode ser lida, então ela não pode ser aberta aqui. Nada foi removido. Adicione a carteira aqui de novo pelo celular ou com sua frase de recuperação, ou remova abaixo a cópia deste navegador."
+      "unreadable": "A cópia da sua carteira neste navegador não pode ser lida, então não pode ser aberta aqui. Nada foi removido. Para usar este navegador de novo, remova abaixo a cópia deste navegador; a carteira continua nos seus outros dispositivos e nos seus backups."
     },
     "vault": {
       "title": "Proteja sua carteira neste navegador",
@@ -5419,7 +5419,8 @@
       "useCreatedPasskey": "Continuar com a chave de acesso criada",
       "noPlatform": "Este navegador não encontra Touch ID, Face ID ou Windows Hello configurado neste dispositivo. No Mac, adicione uma digital em Ajustes do Sistema → Touch ID e Senha; no Windows, configure o Windows Hello. Seu celular ou um app de senhas que salve chaves de acesso também funciona.",
       "useExisting": "Usar a chave de acesso da Provian que já tenho",
-      "useExistingNote": "Criou uma em outro computador ou no seu celular? Use-a aqui em vez de criar outra."
+      "useExistingNote": "Criou uma em outro computador ou no seu celular? Use-a aqui em vez de criar outra.",
+      "unreadable": "Este navegador guarda uma cópia de uma carteira que não pode ser lida, então ainda não é possível adicionar outra carteira aqui. Nada foi removido. Remova essa cópia primeiro; a carteira continua nos seus outros dispositivos e nos seus backups."
     },
     "backup": {
       "title": "Faça backup da sua carteira",

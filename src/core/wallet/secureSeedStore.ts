@@ -111,6 +111,15 @@ export const seedUnlockPrompt = (): string => translate('biometricPrompts.unlock
  * address. The only correct response is the restore flow (cloud backup or recovery phrase). Never
  * treat this as "no wallet" and never write a new seed over it.
  */
+
+/** The wallet wipe attempted every seed item and these could not be deleted. */
+export class SeedWipeIncompleteError extends Error {
+    constructor(readonly failedItems: readonly string[]) {
+        super(`seed_wipe_incomplete:${failedItems.join(',')}`);
+        this.name = 'SeedWipeIncompleteError';
+    }
+}
+
 export class SeedUnreadableError extends Error {
     readonly code = 'SEED_UNREADABLE';
     /** English text for dApp replies and PE records; `message` is the on-screen copy. */
@@ -970,18 +979,27 @@ export class SeedVault {
         return (await this.deps.kv.getItem(SEED_STATE_KEYS.UNREADABLE)) === '1';
     }
 
-    /** Wallet wipe — the explicit, user-confirmed destruction; the one delete outside deleteProven. */
+    /**
+     * Wallet wipe — the explicit, user-confirmed destruction; the one delete outside deleteProven.
+     * Every item is attempted even when one fails; then a failure is reported (SeedWipeIncompleteError),
+     * so a wipe that left a seed behind is never taken for a finished one.
+     */
     clear(): Promise<void> {
         return this.exclusive(async () => {
             const native = this.deps.native();
+            const failed: string[] = [];
+            const attempt = async (name: string, run: () => Promise<unknown>) => {
+                try { await run(); } catch { failed.push(name); }
+            };
             if (native) {
-                for (const slot of SLOTS) await this.rawDelete(native, slot).catch(() => undefined);
+                for (const slot of SLOTS) await attempt(slot, () => this.rawDelete(native, slot));
             }
-            await this.rawDelete(native, 'legacy').catch(() => undefined);
+            await attempt('legacy', () => this.rawDelete(native, 'legacy'));
             for (const key of Object.values(SEED_STATE_KEYS)) {
-                await this.deps.kv.removeItem(key).catch(() => undefined);
+                await attempt(key, () => this.deps.kv.removeItem(key));
             }
             this.proven.clear();
+            if (failed.length > 0) throw new SeedWipeIncompleteError(failed);
         });
     }
 }

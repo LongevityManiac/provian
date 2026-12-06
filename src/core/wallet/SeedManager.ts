@@ -592,13 +592,20 @@ class SeedManagerImpl {
         else this.clearBiometricSession();
         await this.invalidateDerivedCaches();
         if (action) assertBiometricAction(action);
-        await vault.clear();
-        await SecureStore.deleteItemAsync(KEYS.MASTER_SEED).catch(() => {});
+        // Every item is attempted even when one fails; a failure is then reported, never passed
+        // over: a wipe that leaves seed material on the device must not look finished.
+        const failures: unknown[] = [];
+        await vault.clear().catch((err: unknown) => { failures.push(err); });
+        await SecureStore.deleteItemAsync(KEYS.MASTER_SEED).catch((err: unknown) => { failures.push(err); });
         // [F14] Clear the public-address cache too, or a stale cache would make
         // hasSeed() report true after a wipe (and getEVMAddress return a dead addr).
-        await AsyncStorage.multiRemove([PUBLIC_ADDRESS_CACHE.EVM, PUBLIC_ADDRESS_CACHE.SOLANA]).catch(() => {});
+        await AsyncStorage.multiRemove([PUBLIC_ADDRESS_CACHE.EVM, PUBLIC_ADDRESS_CACHE.SOLANA]).catch((err: unknown) => { failures.push(err); });
         if (action) assertBiometricAction(action);
         else this.clearBiometricSession();
+        if (failures.length > 0) {
+            securityLog.error('SeedManager', `Seed wipe incomplete (${failures.length} item${failures.length === 1 ? '' : 's'} not deleted)`);
+            throw failures[0] instanceof Error ? failures[0] : new Error('seed_wipe_incomplete');
+        }
         securityLog.log('SeedManager', 'All seed material deleted');
     }
 }

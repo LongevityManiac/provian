@@ -5398,7 +5398,7 @@
       "confirm": "Alisin",
       "failedTitle": "Hindi naalis ang wallet",
       "failedBody": "Isara ang ibang Provian tab at subukan ulit, o burahin ang data ng site na ito sa settings ng browser.",
-      "unreadable": "Hindi mabasa ang kopya ng wallet mo sa browser na ito, kaya hindi ito mabubuksan dito. Walang inalis. Idagdag ulit dito ang wallet mula sa phone mo o gamit ang recovery phrase mo, o alisin sa ibaba ang kopya ng browser na ito."
+      "unreadable": "Hindi mabasa ang kopya ng wallet mo sa browser na ito, kaya hindi ito mabubuksan dito. Walang inalis. Para magamit muli ang browser na ito, alisin sa ibaba ang kopya ng browser na ito; nananatili ang wallet sa iba mong device at sa mga backup mo."
     },
     "vault": {
       "title": "Protektahan ang wallet mo sa browser na ito",
@@ -5419,7 +5419,8 @@
       "useCreatedPasskey": "Magpatuloy gamit ang passkey na ginawa mo",
       "noPlatform": "Walang nakikitang naka-set up na Touch ID, Face ID o Windows Hello ang browser na ito sa device na ito. Sa Mac, magdagdag ng fingerprint sa System Settings → Touch ID & Password; sa Windows, i-set up ang Windows Hello. Gumagana rin ang iyong phone o isang password app na nagse-save ng passkey.",
       "useExisting": "Gamitin ang Provian passkey na mayroon na ako",
-      "useExistingNote": "Gumawa ka na ba sa ibang computer o sa iyong telepono? Gamitin iyon dito sa halip na gumawa ng bago."
+      "useExistingNote": "Gumawa ka na ba sa ibang computer o sa iyong telepono? Gamitin iyon dito sa halip na gumawa ng bago.",
+      "unreadable": "May kopya ng wallet sa browser na ito na hindi mabasa, kaya hindi pa maidaragdag dito ang ibang wallet. Walang inalis. Alisin muna ang kopyang iyon; nananatili ang wallet sa iba mong device at sa mga backup mo."
     },
     "backup": {
       "title": "I-back up ang wallet mo",

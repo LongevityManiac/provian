@@ -1445,7 +1445,7 @@
     "src/core/recourse/useRecourseSummary.ts": "e9381d6b8b78ec57b3408ae2c1cac6eb279ac23677d55957711707d30733832d",
     "src/core/security/ActionWallet.builderCode.test.ts": "01a4de951ca4cb854b577b0fd2594970ad388e64c1f289ad80803be7cc4c39c7",
     "src/core/security/ActionWallet.ts": "4c983840529241d5225690b3e7444ba7b72765982ff27344ecbc9d501ba44daf",
-    "src/core/wallet/SeedManager.ts": "e62208811afd4f8706dc56e228effd00b814f8d8f06aee167067fdc976b6650d",
+    "src/core/wallet/SeedManager.ts": "88fb96c50aaae2d08fa6f6ca56e838444a48ca2a3f902473674e62605c5a1004",
     "src/core/wallet/TransactionService.estimateFee.test.ts": "a73800a99feecac9854187ef392f54dbb7e9f841e657ea37792936fd6e4de732",
     "src/core/wallet/TransactionService.ts": "691d03fd81eb3be6fec4b92fa1ebd49f406a8505c7519e8f4dfd06e66aa5b2ef",
     "src/services/RelayAPIService.ts": "c0f47caa0e4ff2239986a7ff0dbc854463e48440e37927f89479cc3f2a0b9aef",

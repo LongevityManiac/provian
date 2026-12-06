@@ -5398,7 +5398,7 @@
       "confirm": "Retirer",
       "failedTitle": "Impossible de retirer le portefeuille",
       "failedBody": "Fermez les autres onglets Provian et réessayez, ou effacez les données de ce site dans les réglages du navigateur.",
-      "unreadable": "La copie de votre portefeuille dans ce navigateur est illisible : il ne peut donc pas être ouvert ici. Rien n'a été retiré. Ajoutez à nouveau le portefeuille ici depuis votre téléphone ou avec votre phrase de récupération, ou retirez ci-dessous la copie de ce navigateur."
+      "unreadable": "La copie de votre portefeuille dans ce navigateur est illisible ; elle ne peut donc pas être ouverte ici. Rien n’a été supprimé. Pour utiliser de nouveau ce navigateur, supprimez ci-dessous la copie de ce navigateur ; le portefeuille reste sur vos autres appareils et dans vos sauvegardes."
     },
     "vault": {
       "title": "Protégez votre portefeuille dans ce navigateur",
@@ -5419,7 +5419,8 @@
       "useCreatedPasskey": "Continuer avec la clé d'accès créée",
       "noPlatform": "Ce navigateur ne détecte ni Touch ID, ni Face ID, ni Windows Hello configuré sur cet appareil. Sur un Mac, ajoutez une empreinte dans Réglages Système → Touch ID et mot de passe ; sous Windows, configurez Windows Hello. Votre téléphone ou une app de mots de passe qui enregistre les clés d’accès fonctionne aussi.",
       "useExisting": "Utiliser la clé d'accès Provian que j'ai déjà",
-      "useExistingNote": "Vous en avez créé une sur un autre ordinateur ou sur votre téléphone ? Utilisez-la ici au lieu d'en créer une autre."
+      "useExistingNote": "Vous en avez créé une sur un autre ordinateur ou sur votre téléphone ? Utilisez-la ici au lieu d'en créer une autre.",
+      "unreadable": "Ce navigateur contient une copie illisible d’un portefeuille ; un autre portefeuille ne peut donc pas encore être ajouté ici. Rien n’a été supprimé. Supprimez d’abord cette copie ; le portefeuille reste sur vos autres appareils et dans vos sauvegardes."
     },
     "backup": {
       "title": "Sauvegardez votre portefeuille",
