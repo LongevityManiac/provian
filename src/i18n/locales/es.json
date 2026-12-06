@@ -5492,9 +5492,10 @@
       "driveNotDeleted": "No se pudo eliminar tu respaldo de Google Drive. Para quitarlo, abre Google Drive en una computadora, ve a Configuración y luego a Administrar apps, busca Provian y elige Borrar datos ocultos de la app."
     },
     "homeScreen": {
-      "beforeWallet": "Agrega Provian a tu pantalla de inicio antes de crear tu billetera, para que se quede en este dispositivo: toca Compartir (dentro de ••• en los iPhone más nuevos) y luego Agregar a inicio.",
-      "withWallet": "Agrega Provian a tu pantalla de inicio para que tu billetera se quede en este dispositivo: toca Compartir (dentro de ••• en los iPhone más nuevos), luego Agregar a inicio, y restaura ahí tu billetera una vez con tu respaldo.",
+      "beforeWallet": "Agrega Provian a tu pantalla de inicio antes de crear tu billetera, para que se quede en este dispositivo: toca Compartir {{shareIcon}} (dentro de ••• en los iPhone más nuevos) y luego Agregar a inicio.",
+      "withWallet": "Agrega Provian a tu pantalla de inicio para que tu billetera se quede en este dispositivo: toca Compartir {{shareIcon}} (dentro de ••• en los iPhone más nuevos), luego Agregar a inicio, y restaura ahí tu billetera una vez con tu respaldo.",
       "hide": "Ocultar",
+      "shareIconLabel": "Icono Compartir de Safari",
       "macBeforeWallet": "Agrega Provian al Dock antes de crear tu billetera, para que Safari la conserve en este Mac: elige Archivo y luego Agregar al Dock.",
       "macWithWallet": "Agrega Provian al Dock para que Safari conserve tu billetera en este Mac: elige Archivo, luego Agregar al Dock, y restaura allí tu billetera una vez con tu respaldo."
     },

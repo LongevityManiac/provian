@@ -5492,9 +5492,10 @@
       "driveNotDeleted": "Nakala rudufu yako ya Google Drive haikuweza kufutwa. Ili kuiondoa, fungua Google Drive kwenye kompyuta, nenda kwenye Mipangilio, kisha Dhibiti programu, tafuta Provian na uchague Futa data fiche ya programu."
     },
     "homeScreen": {
-      "beforeWallet": "Ongeza Provian kwenye Skrini ya Mwanzo kabla ya kutengeneza pochi yako, ili ibaki kwenye kifaa hiki: gusa Shiriki (ndani ya ••• kwenye iPhone mpya), kisha Ongeza kwenye Skrini ya Mwanzo.",
-      "withWallet": "Ongeza Provian kwenye Skrini ya Mwanzo ili pochi yako ibaki kwenye kifaa hiki: gusa Shiriki (ndani ya ••• kwenye iPhone mpya), kisha Ongeza kwenye Skrini ya Mwanzo, na urejeshe pochi yako hapo mara moja kwa nakala yako ya akiba.",
+      "beforeWallet": "Ongeza Provian kwenye Skrini ya Mwanzo kabla ya kutengeneza pochi yako, ili ibaki kwenye kifaa hiki: gusa Shiriki {{shareIcon}} (ndani ya ••• kwenye iPhone mpya), kisha Ongeza kwenye Skrini ya Mwanzo.",
+      "withWallet": "Ongeza Provian kwenye Skrini ya Mwanzo ili pochi yako ibaki kwenye kifaa hiki: gusa Shiriki {{shareIcon}} (ndani ya ••• kwenye iPhone mpya), kisha Ongeza kwenye Skrini ya Mwanzo, na urejeshe pochi yako hapo mara moja kwa nakala yako ya akiba.",
       "hide": "Ficha",
+      "shareIconLabel": "Aikoni ya Shiriki ya Safari",
       "macBeforeWallet": "Ongeza Provian kwenye Dock kabla ya kutengeneza pochi yako, ili Safari iihifadhi kwenye Mac hii: chagua File, kisha Add to Dock.",
       "macWithWallet": "Ongeza Provian kwenye Dock ili Safari ihifadhi pochi yako kwenye Mac hii: chagua File, kisha Add to Dock, na urejeshe pochi yako hapo mara moja kwa nakala rudufu yako."
     },

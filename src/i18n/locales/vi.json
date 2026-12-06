@@ -5492,9 +5492,10 @@
       "driveNotDeleted": "Không thể xóa bản sao lưu trên Google Drive của bạn. Để xóa, hãy mở Google Drive trên máy tính, vào Cài đặt, rồi Quản lý ứng dụng, tìm Provian và chọn Xóa dữ liệu ứng dụng ẩn."
     },
     "homeScreen": {
-      "beforeWallet": "Thêm Provian vào Màn hình chính trước khi tạo ví để ví ở lại trên thiết bị này: chạm Chia sẻ (trong ••• trên iPhone đời mới), rồi Thêm vào MH chính.",
-      "withWallet": "Thêm Provian vào Màn hình chính để ví của bạn ở lại trên thiết bị này: chạm Chia sẻ (trong ••• trên iPhone đời mới), rồi Thêm vào MH chính, và khôi phục ví ở đó một lần bằng bản sao lưu.",
+      "beforeWallet": "Thêm Provian vào Màn hình chính trước khi tạo ví để ví ở lại trên thiết bị này: chạm Chia sẻ {{shareIcon}} (trong ••• trên iPhone đời mới), rồi Thêm vào MH chính.",
+      "withWallet": "Thêm Provian vào Màn hình chính để ví của bạn ở lại trên thiết bị này: chạm Chia sẻ {{shareIcon}} (trong ••• trên iPhone đời mới), rồi Thêm vào MH chính, và khôi phục ví ở đó một lần bằng bản sao lưu.",
       "hide": "Ẩn",
+      "shareIconLabel": "Biểu tượng Chia sẻ của Safari",
       "macBeforeWallet": "Thêm Provian vào Dock trước khi tạo ví để Safari giữ ví trên máy Mac này: chọn Tệp, rồi Thêm vào Dock.",
       "macWithWallet": "Thêm Provian vào Dock để Safari giữ ví của bạn trên máy Mac này: chọn Tệp, rồi Thêm vào Dock, và khôi phục ví ở đó một lần bằng bản sao lưu."
     },

@@ -5493,9 +5493,10 @@
       "driveNotDeleted": "无法删除你的 Google 云端硬盘备份。如需删除，请在电脑上打开 Google 云端硬盘，依次进入“设置”和“管理应用”，找到 Provian，然后选择“删除隐藏的应用数据”。"
     },
     "homeScreen": {
-      "beforeWallet": "创建钱包之前，先把 Provian 添加到主屏幕，钱包就会留在这台设备上：轻点“共享”（较新的 iPhone 在 ••• 里），再选“添加到主屏幕”。",
-      "withWallet": "把 Provian 添加到主屏幕，钱包就会留在这台设备上：轻点“共享”（较新的 iPhone 在 ••• 里），再选“添加到主屏幕”，然后在那里用你的备份恢复一次钱包。",
+      "beforeWallet": "创建钱包之前，先把 Provian 添加到主屏幕，钱包就会留在这台设备上：轻点“共享”{{shareIcon}}（较新的 iPhone 在 ••• 里），再选“添加到主屏幕”。",
+      "withWallet": "把 Provian 添加到主屏幕，钱包就会留在这台设备上：轻点“共享”{{shareIcon}}（较新的 iPhone 在 ••• 里），再选“添加到主屏幕”，然后在那里用你的备份恢复一次钱包。",
       "hide": "隐藏",
+      "shareIconLabel": "Safari 的“共享”图标",
       "macBeforeWallet": "创建钱包之前，先把 Provian 添加到程序坞，Safari 就会把它留在这台 Mac 上：选择“文件”，再选“添加到程序坞”。",
       "macWithWallet": "把 Provian 添加到程序坞，Safari 就会把你的钱包留在这台 Mac 上：选择“文件”，再选“添加到程序坞”，然后在那里用备份恢复一次钱包。"
     },

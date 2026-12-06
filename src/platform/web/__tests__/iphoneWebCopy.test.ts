@@ -13,6 +13,7 @@ const locales = readdirSync(LOCALES_DIR).filter(f => /^[a-z]{2}\.json$/.test(f))
 const KEYS = [
     'webApp.backup.recommendedApple', 'webApp.backup.passkeyDesc',
     'webApp.homeScreen.beforeWallet', 'webApp.homeScreen.withWallet', 'webApp.homeScreen.hide',
+    'webApp.homeScreen.shareIconLabel',
     'webApp.homeScreen.macBeforeWallet', 'webApp.homeScreen.macWithWallet',
     'webApp.appStore.title', 'webApp.appStore.body', 'webApp.appStore.open',
 ];
@@ -33,6 +34,32 @@ export function copyProblems(file: string, tree: unknown): string[] {
     for (const key of ['webApp.homeScreen.beforeWallet', 'webApp.homeScreen.withWallet']) {
         const line = lookup(tree, key);
         if (typeof line === 'string' && !line.includes('•••')) problems.push(`${file}: ${key} does not say where Share is on newer iPhones`);
+        // Safari's Share icon is drawn once, inside the sentence, as a picture of what to tap.
+        if (typeof line === 'string' && line.split('{{shareIcon}}').length !== 2) problems.push(`${file}: ${key} does not place the Share icon exactly once`);
+    }
+    for (const key of ['webApp.homeScreen.macBeforeWallet', 'webApp.homeScreen.macWithWallet']) {
+        const line = lookup(tree, key);
+        if (typeof line === 'string' && line.includes('{{shareIcon}}')) problems.push(`${file}: ${key} draws the iPhone Share icon on a Mac`);
+    }
+    return problems;
+}
+
+/**
+ * The Share icon in the Home Screen line is a picture, not a button: drawn inside the sentence's Text,
+ * in the text's muted colour, announced as an image, and the line's only pressable is the close control.
+ */
+export function shareIconProblems(source: string): string[] {
+    const problems: string[] = [];
+    const icon = source.match(/<Ionicons name="share-outline"[^>]*\/>/s)?.[0];
+    if (!icon) return ['no Share icon drawn'];
+    if (!icon.includes('color={COLORS.chromeMuted}')) problems.push('the Share icon is not in the text colour');
+    if (!icon.includes('accessibilityRole="image"')) problems.push('the Share icon is not announced as an image');
+    const textOpen = source.indexOf('<Text style={styles.text}>');
+    const textClose = source.indexOf('</Text>', textOpen);
+    const at = source.indexOf(icon);
+    if (textOpen < 0 || at < textOpen || at > textClose) problems.push('the Share icon sits outside the sentence');
+    if ((source.match(/<ActionPressable/g) ?? []).length !== 1 || /<Action(Touchable|Pressable)[^>]*>\s*<Ionicons name="share-outline"/s.test(source)) {
+        problems.push('something besides the close control is pressable');
     }
     return problems;
 }
@@ -51,10 +78,14 @@ describe('iPhone web app copy', () => {
         delete broken.webApp.homeScreen.withWallet;
         broken.webApp.backup.recommendedMac = 'Recommended on a Mac';
         broken.webApp.backup.recommendedApple = 'Recommended on a Mac';
+        broken.webApp.homeScreen.beforeWallet = broken.webApp.homeScreen.beforeWallet.replace('{{shareIcon}} ', '');
+        broken.webApp.homeScreen.macWithWallet += ' {{shareIcon}}';
         expect(copyProblems('en.json', broken)).toEqual([
             'en.json: webApp.homeScreen.withWallet missing',
             'en.json: recommendedMac still present',
             'en.json: the Apple badge names only the Mac',
+            'en.json: webApp.homeScreen.beforeWallet does not place the Share icon exactly once',
+            'en.json: webApp.homeScreen.macWithWallet draws the iPhone Share icon on a Mac',
         ]);
     });
 
@@ -65,6 +96,7 @@ describe('iPhone web app copy', () => {
         expect(backup).not.toContain('isMacBrowser');
         const hint = readFileSync(resolve(ROOT, 'src/platform/WebHomeScreenHint.web.tsx'), 'utf8');
         expect(hint).toContain('homeScreenHintKey(safariKind(), isHomeScreenApp(), walletHere)');
+        expect(shareIconProblems(hint)).toEqual([]);
         const card = readFileSync(resolve(ROOT, 'src/platform/WebAppStoreCard.web.tsx'), 'utf8');
         expect(card).toContain("navigation.navigate('AddYourPhone')");
         expect(card).toContain('Linking.openURL(listing)');
@@ -75,6 +107,20 @@ describe('iPhone web app copy', () => {
         const recovery = readFileSync(resolve(ROOT, 'src/screens/Recovery/RecoveryStartScreen.tsx'), 'utf8');
         expect(recovery.indexOf('{isWeb && !qrLast && qrPanel}')).toBeLessThan(recovery.indexOf("t('webApp.restore.optionTitle')"));
         expect(recovery.indexOf('{isWeb && qrLast && qrPanel}')).toBeGreaterThan(recovery.indexOf("t('recoveryStart.phraseTitle')"));
+    });
+
+    it('RED: a Share icon drawn as a coloured button beside the sentence is caught', () => {
+        const asButton = `<View style={styles.bar}>
+            <ActionPressable onPress={() => undefined}><Ionicons name="share-outline" size={18} color={COLORS.primaryLight} /></ActionPressable>
+            <Text style={styles.text}>{t(key)}</Text>
+            <ActionPressable accessibilityRole="button" onPress={() => setHidden(true)}><Ionicons name="close" /></ActionPressable>
+        </View>`;
+        expect(shareIconProblems(asButton)).toEqual([
+            'the Share icon is not in the text colour',
+            'the Share icon is not announced as an image',
+            'the Share icon sits outside the sentence',
+            'something besides the close control is pressable',
+        ]);
     });
 
     it('the native builds draw neither web piece', () => {

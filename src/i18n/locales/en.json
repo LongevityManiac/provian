@@ -5492,9 +5492,10 @@
       "driveNotDeleted": "Your Google Drive backup could not be deleted. To remove it, open Google Drive on a computer, go to Settings, then Manage apps, find Provian and choose Delete hidden app data."
     },
     "homeScreen": {
-      "beforeWallet": "Add Provian to your Home Screen before you make your wallet, so it stays on this device: tap Share (under ••• on newer iPhones), then Add to Home Screen.",
-      "withWallet": "Add Provian to your Home Screen so your wallet stays on this device: tap Share (under ••• on newer iPhones), then Add to Home Screen, and restore your wallet there once with your backup.",
+      "beforeWallet": "Add Provian to your Home Screen before you make your wallet, so it stays on this device: tap Share {{shareIcon}} (under ••• on newer iPhones), then Add to Home Screen.",
+      "withWallet": "Add Provian to your Home Screen so your wallet stays on this device: tap Share {{shareIcon}} (under ••• on newer iPhones), then Add to Home Screen, and restore your wallet there once with your backup.",
       "hide": "Hide",
+      "shareIconLabel": "Safari's Share icon",
       "macBeforeWallet": "Add Provian to your Dock before you make your wallet, so Safari keeps it on this Mac: choose File, then Add to Dock.",
       "macWithWallet": "Add Provian to your Dock so Safari keeps your wallet on this Mac: choose File, then Add to Dock, and restore your wallet there once with your backup."
     },

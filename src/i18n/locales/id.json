@@ -5492,9 +5492,10 @@
       "driveNotDeleted": "Cadangan Google Drive Anda tidak dapat dihapus. Untuk menghapusnya, buka Google Drive di komputer, buka Setelan lalu Kelola aplikasi, cari Provian, dan pilih Hapus data aplikasi tersembunyi."
     },
     "homeScreen": {
-      "beforeWallet": "Tambahkan Provian ke Layar Utama sebelum membuat dompet, agar dompet tetap di perangkat ini: ketuk Bagikan (di dalam ••• pada iPhone yang lebih baru), lalu Tambah ke Layar Utama.",
-      "withWallet": "Tambahkan Provian ke Layar Utama agar dompet Anda tetap di perangkat ini: ketuk Bagikan (di dalam ••• pada iPhone yang lebih baru), lalu Tambah ke Layar Utama, dan pulihkan dompet Anda di sana sekali dengan cadangan Anda.",
+      "beforeWallet": "Tambahkan Provian ke Layar Utama sebelum membuat dompet, agar dompet tetap di perangkat ini: ketuk Bagikan {{shareIcon}} (di dalam ••• pada iPhone yang lebih baru), lalu Tambah ke Layar Utama.",
+      "withWallet": "Tambahkan Provian ke Layar Utama agar dompet Anda tetap di perangkat ini: ketuk Bagikan {{shareIcon}} (di dalam ••• pada iPhone yang lebih baru), lalu Tambah ke Layar Utama, dan pulihkan dompet Anda di sana sekali dengan cadangan Anda.",
       "hide": "Sembunyikan",
+      "shareIconLabel": "Ikon Bagikan Safari",
       "macBeforeWallet": "Tambahkan Provian ke Dock sebelum membuat dompet, agar Safari menyimpannya di Mac ini: pilih File, lalu Tambahkan ke Dock.",
       "macWithWallet": "Tambahkan Provian ke Dock agar Safari menyimpan dompet Anda di Mac ini: pilih File, lalu Tambahkan ke Dock, dan pulihkan dompet Anda di sana sekali dengan cadangan Anda."
     },

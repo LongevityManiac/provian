@@ -5492,9 +5492,10 @@
       "driveNotDeleted": "Não foi possível excluir seu backup no Google Drive. Para removê-lo, abra o Google Drive em um computador, vá em Configurações e depois em Gerenciar apps, encontre o Provian e escolha Excluir dados ocultos do app."
     },
     "homeScreen": {
-      "beforeWallet": "Adicione o Provian à Tela de Início antes de criar sua carteira, para que ela fique neste dispositivo: toque em Compartilhar (dentro de ••• nos iPhones mais novos) e depois em Adicionar à Tela de Início.",
-      "withWallet": "Adicione o Provian à Tela de Início para que sua carteira fique neste dispositivo: toque em Compartilhar (dentro de ••• nos iPhones mais novos), depois em Adicionar à Tela de Início, e restaure lá sua carteira uma vez com seu backup.",
+      "beforeWallet": "Adicione o Provian à Tela de Início antes de criar sua carteira, para que ela fique neste dispositivo: toque em Compartilhar {{shareIcon}} (dentro de ••• nos iPhones mais novos) e depois em Adicionar à Tela de Início.",
+      "withWallet": "Adicione o Provian à Tela de Início para que sua carteira fique neste dispositivo: toque em Compartilhar {{shareIcon}} (dentro de ••• nos iPhones mais novos), depois em Adicionar à Tela de Início, e restaure lá sua carteira uma vez com seu backup.",
       "hide": "Ocultar",
+      "shareIconLabel": "Ícone Compartilhar do Safari",
       "macBeforeWallet": "Adicione o Provian ao Dock antes de criar sua carteira, para que o Safari a mantenha neste Mac: escolha Arquivo e depois Adicionar ao Dock.",
       "macWithWallet": "Adicione o Provian ao Dock para que o Safari mantenha sua carteira neste Mac: escolha Arquivo, depois Adicionar ao Dock, e restaure sua carteira lá uma vez com seu backup."
     },

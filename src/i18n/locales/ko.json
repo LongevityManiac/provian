@@ -5493,9 +5493,10 @@
       "driveNotDeleted": "Google Drive 백업을 삭제하지 못했습니다. 삭제하려면 컴퓨터에서 Google Drive를 열고 설정 > 앱 관리로 이동한 뒤 Provian을 찾아 숨겨진 앱 데이터 삭제를 선택하세요."
     },
     "homeScreen": {
-      "beforeWallet": "지갑을 만들기 전에 Provian을 홈 화면에 추가하면 지갑이 이 기기에 남습니다. 공유(최신 iPhone에서는 ••• 안)를 탭한 다음 홈 화면에 추가를 선택하세요.",
-      "withWallet": "Provian을 홈 화면에 추가하면 지갑이 이 기기에 남습니다. 공유(최신 iPhone에서는 ••• 안)를 탭하고 홈 화면에 추가를 선택한 뒤, 거기서 백업으로 지갑을 한 번 복원하세요.",
+      "beforeWallet": "지갑을 만들기 전에 Provian을 홈 화면에 추가하면 지갑이 이 기기에 남습니다. 공유 {{shareIcon}}(최신 iPhone에서는 ••• 안)를 탭한 다음 홈 화면에 추가를 선택하세요.",
+      "withWallet": "Provian을 홈 화면에 추가하면 지갑이 이 기기에 남습니다. 공유 {{shareIcon}}(최신 iPhone에서는 ••• 안)를 탭하고 홈 화면에 추가를 선택한 뒤, 거기서 백업으로 지갑을 한 번 복원하세요.",
       "hide": "숨기기",
+      "shareIconLabel": "Safari 공유 아이콘",
       "macBeforeWallet": "지갑을 만들기 전에 Provian을 Dock에 추가하면 Safari가 이 Mac에 지갑을 보관합니다. 파일을 선택한 다음 Dock에 추가를 선택하세요.",
       "macWithWallet": "Provian을 Dock에 추가하면 Safari가 이 Mac에 지갑을 보관합니다. 파일을 선택한 다음 Dock에 추가를 선택하고, 그곳에서 백업으로 지갑을 한 번 복원하세요."
     },

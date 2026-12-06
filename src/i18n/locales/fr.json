@@ -5492,9 +5492,10 @@
       "driveNotDeleted": "Votre sauvegarde Google Drive n'a pas pu être supprimée. Pour la retirer, ouvrez Google Drive sur un ordinateur, allez dans Paramètres, puis Gérer les applications, trouvez Provian et choisissez Supprimer les données d'application masquées."
     },
     "homeScreen": {
-      "beforeWallet": "Ajoutez Provian à votre écran d'accueil avant de créer votre portefeuille, pour qu'il reste sur cet appareil : touchez Partager (dans ••• sur les iPhone récents), puis Sur l'écran d'accueil.",
-      "withWallet": "Ajoutez Provian à votre écran d'accueil pour que votre portefeuille reste sur cet appareil : touchez Partager (dans ••• sur les iPhone récents), puis Sur l'écran d'accueil, et restaurez-y votre portefeuille une fois avec votre sauvegarde.",
+      "beforeWallet": "Ajoutez Provian à votre écran d'accueil avant de créer votre portefeuille, pour qu'il reste sur cet appareil : touchez Partager {{shareIcon}} (dans ••• sur les iPhone récents), puis Sur l'écran d'accueil.",
+      "withWallet": "Ajoutez Provian à votre écran d'accueil pour que votre portefeuille reste sur cet appareil : touchez Partager {{shareIcon}} (dans ••• sur les iPhone récents), puis Sur l'écran d'accueil, et restaurez-y votre portefeuille une fois avec votre sauvegarde.",
       "hide": "Masquer",
+      "shareIconLabel": "Icône Partager de Safari",
       "macBeforeWallet": "Ajoutez Provian au Dock avant de créer votre portefeuille, pour que Safari le garde sur ce Mac : choisissez Fichier, puis Ajouter au Dock.",
       "macWithWallet": "Ajoutez Provian au Dock pour que Safari garde votre portefeuille sur ce Mac : choisissez Fichier, puis Ajouter au Dock, et restaurez-y votre portefeuille une fois avec votre sauvegarde."
     },
