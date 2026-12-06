@@ -91,7 +91,10 @@ it('retains one destination and credential pair after a lost response, then inst
   expect(JSON.parse(fs.readFileSync(path.join(directory, 'agent-credentials.json'), 'utf8')).api_secret).toBe(requests[0].apiSecret);
   const refreshed = JSON.stringify({ wallet_id: walletId, address: result.destination, api_key: 'newer-key', api_secret: 'newer-secret' });
   fs.writeFileSync(path.join(directory, 'agent-credentials.json'), refreshed, { mode: 0o600 });
+  // An install an earlier SDK finished left the record on the old key: running recovery again carries it.
+  recordOperatorPassphraseKeystore(old, markerPath);
   expect(await recoverRecourseAgent(input())).toEqual(result);
+  expect(isOperatorPassphraseKeystore(next, markerPath)).toBe(true);
   expect(fs.readFileSync(path.join(directory, 'agent-credentials.json'), 'utf8')).toBe(refreshed);
   expect(network.fetch).toHaveBeenCalledTimes(2);
   const identity = String(requests[0].identity);

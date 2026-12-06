@@ -7,7 +7,8 @@
  * RED controls, recorded by hand 2026-12-06: against SDK 1.20.5's health check (a record never
  * healthy) "a record names this wallet" and "stays healthy after the Recourse setup re-encrypts it"
  * fail; with saveKeystore's settleRecordAfterKeystoreSave call removed, "saving the keystore under the
- * at-rest secret drops the record" fails (the record survives and the lost secret reads healthy).
+ * at-rest secret drops the record" fails (the record survives and the lost secret reads healthy); with
+ * carryOperatorPassphraseRecord's no-record guard removed, "never creates a record" fails.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomBytes } from 'node:crypto';
@@ -18,6 +19,7 @@ import { encryptKeystore, initializeRecoveryKeystore, saveKeystore, type AgentKe
 import { deriveAddressFromPrivateKey } from './wallet';
 import { checkAtRestSecretHealth, describeAtRestSecretFailure } from './at-rest-secret-health';
 import {
+  carryOperatorPassphraseRecord,
   isOperatorPassphraseKeystore,
   keystoreCiphertextDigest,
   noteKeystorePassphraseSource,
@@ -182,6 +184,35 @@ describe('a wallet encrypted under the operator passphrase', () => {
     expect(Object.keys(JSON.parse(text)).sort()).toEqual(['address', 'version', 'wallet_id']);
     expect(text).not.toContain(OPERATOR);
     expect(text).not.toContain(keystore.crypto.ciphertext);
+  });
+});
+
+describe('a Recourse recovery replaces the key for the same wallet under the same passphrase', () => {
+  it('carries a record that named the old key to the new key', () => {
+    const old = makeKeystore(OPERATOR);
+    const next = makeKeystore(OPERATOR);
+    recordOperatorPassphraseKeystore(old, markerPath);
+    carryOperatorPassphraseRecord(old, next, keystorePath);
+    expect(isOperatorPassphraseKeystore(next, markerPath)).toBe(true);
+    expect(health(next)).toEqual({ ok: true });
+  });
+
+  it('never creates a record: a wallet under the at-rest secret with no record still alarms when that secret is lost', () => {
+    const secret = randomBytes(32).toString('hex');
+    const old = makeKeystore(secret);
+    const next = makeKeystore(secret);
+    carryOperatorPassphraseRecord(old, next, keystorePath);
+    expect(existsSync(markerPath)).toBe(false);
+    expect(health(next)).toEqual({ ok: false, reason: 'at_rest_secret_missing' });
+  });
+
+  it('leaves a record for another wallet alone, and a key for another wallet gets nothing', () => {
+    const old = makeKeystore(OPERATOR);
+    const other: AgentKeystore = { ...makeKeystore(OPERATOR), wallet_id: 'wallet_aw_other' };
+    recordOperatorPassphraseKeystore(old, markerPath);
+    carryOperatorPassphraseRecord(old, other, keystorePath);
+    expect(isOperatorPassphraseKeystore(old, markerPath)).toBe(true);
+    expect(isOperatorPassphraseKeystore(other, markerPath)).toBe(false);
   });
 });
 
