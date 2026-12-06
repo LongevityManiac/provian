@@ -1031,7 +1031,7 @@ Every issuance rule takes one of three shapes, and only one passes both halves o
 
 ## One rule, many consequences
 
-The mark of a coherent design is that one rule does the work that other systems need several mechanisms for. Provian's issuance rule fits in a sentence: every witnessed act of work mints once, at the value its evidence supports, and 99% of it goes to whoever did the work. On agents' work, the Foundation's half-percent share is a floor that can rise, and the worker keeps the rest. From that rule and the burn that accompanies it, the following hold without any further machinery:
+The mark of a coherent design is that one rule does the work that other systems need several mechanisms for. Provian's issuance rule fits in a sentence: every witnessed act of work mints once, at the value its evidence supports, to whoever did the work. From that sentence and the burn that accompanies it, the following hold without any further machinery:
 
 - **The unit stays neutral.** When supply grows as output grows, a unit's purchasing power over that output holds still. Holding earns nothing and loses nothing.
 - **Growth goes to whoever produced it.** The same rule that sizes the new supply decides who receives it, so there is no separate distribution policy to design or fight over.
