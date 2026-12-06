@@ -173,9 +173,19 @@ export function rpId(): string {
  * The PRF secret's bytes, in whatever form the passkey provider handed them back. The browser gives an
  * ArrayBuffer; a password-manager extension that answers in the page's place may give one made in its
  * own realm (so `instanceof ArrayBuffer` is false), a typed array, a plain array of bytes or base64url
- * text. Anything else, or fewer than 32 bytes, is no secret.
+ * text. Anything else is no secret: an array with holes or non-byte entries, a view whose range does
+ * not fit its buffer, or any length other than 32 bytes (never truncated, never padded).
  */
 export function prfSecretBytes(first: unknown): Uint8Array | null {
+    try {
+        return prfSecretBytesOf(first);
+    } catch {
+        // A view whose range does not fit its buffer, or a getter that throws: no secret.
+        return null;
+    }
+}
+
+function prfSecretBytesOf(first: unknown): Uint8Array | null {
     let bytes: Uint8Array | null = null;
     if (typeof first === 'string') {
         try { bytes = fromB64Url(first); } catch { return null; }
@@ -187,10 +197,21 @@ export function prfSecretBytes(first: unknown): Uint8Array | null {
         && typeof (first as { byteLength?: unknown }).byteLength === 'number') {
         const view = first as { buffer: ArrayBuffer; byteOffset?: number; byteLength: number };
         bytes = new Uint8Array(view.buffer, view.byteOffset ?? 0, view.byteLength);
-    } else if (Array.isArray(first) && first.every(b => Number.isInteger(b) && b >= 0 && b <= 255)) {
+    } else if (Array.isArray(first) && denseByteArray(first)) {
         bytes = Uint8Array.from(first as number[]);
     }
-    return bytes && bytes.length >= 32 ? bytes.slice(0, 32) : null;
+    // A PRF result is exactly 32 bytes: anything shorter or longer is not one, never truncated or padded.
+    return bytes && bytes.length === 32 ? bytes.slice() : null;
+}
+
+/** Every index present (no holes) and every entry a byte. */
+function denseByteArray(values: unknown[]): boolean {
+    for (let i = 0; i < values.length; i++) {
+        if (!(i in values)) return false;
+        const b = values[i];
+        if (!Number.isInteger(b) || (b as number) < 0 || (b as number) > 255) return false;
+    }
+    return true;
 }
 
 function prfBytes(credential: PublicKeyCredential): Uint8Array | null {
@@ -216,8 +237,10 @@ export interface CreatedPasskey {
 /**
  * Make the wallet's passkey. The first attempt also asks for the passkey's PRF secret, so one prompt
  * does it all where the browser supports that. If the person had to cancel an earlier attempt that the
- * browser never answered, this attempt asks in the plainest form browsers accept (no PRF at creation,
- * one algorithm); the vault then reads the PRF secret with a second prompt (webVault.createVault).
+ * browser never answered, this attempt asks in the plainest form browsers accept (one algorithm, PRF
+ * switched on but not evaluated at creation); the vault then reads the PRF secret with a second prompt
+ * (webVault.createVault). PRF stays switched on even then: a security key can give a PRF secret later
+ * only if it was asked to enable one when the passkey was made.
  */
 export async function createPasskey(label: string): Promise<CreatedPasskey> {
     if (!webAuthnAvailable()) throw new PasskeyUnavailableError();
@@ -238,7 +261,7 @@ export async function createPasskey(label: string): Promise<CreatedPasskey> {
                 authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' },
                 timeout: 120000,
                 attestation: 'none',
-                ...(basic ? {} : { extensions: { prf: { eval: { first: bufferOf(PRF_SALT) } } } as AuthenticationExtensionsClientInputs }),
+                extensions: (basic ? { prf: {} } : { prf: { eval: { first: bufferOf(PRF_SALT) } } }) as AuthenticationExtensionsClientInputs,
             },
         })) as PublicKeyCredential | null;
     } catch (err) {

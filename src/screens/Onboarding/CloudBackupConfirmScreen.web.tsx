@@ -30,6 +30,9 @@ import SeedManager from '../../core/wallet/SeedManager';
 import RelayAPIService from '../../services/RelayAPIService';
 import { createCloudBackup, recordBackupMadeNow } from '../../core/recovery/cloud/CloudBackupV2';
 import { clearBackupRequired } from '../../core/recovery/cloud/backupRequirement';
+import { routeAfterRequiredBackup } from '../../navigation/afterRequiredBackup';
+import { useWalletStore } from '../../store/walletStore';
+import { markPasskeyBackup } from '../../core/recovery/passkeyBackupMark';
 import { chooseCloudAccount, signInForRecovery } from '../../core/recovery/cloud/ProvianCloudKeychainSync';
 import {
     assertForBackup,
@@ -48,8 +51,6 @@ import {
 } from '../../core/recovery/cloud/backupPassword';
 import { isAppleBrowser } from '../../platform/web/webDevice';
 import { backupOrder, type BackupMethod } from '../../platform/web/webDeviceChoices';
-
-export const PASSKEY_BACKUP_MARK = '@provian_web_passkey_backup_v1';
 
 /** A relay challenge lives five minutes; one is kept ready so the passkey sheet opens inside the click. */
 const CHALLENGE_REFRESH_MS = 4 * 60 * 1000;
@@ -91,7 +92,7 @@ const CloudBackupConfirmScreen = ({ navigation, route }: { navigation: any; rout
         setDone(true);
         setTimeout(() => {
             if (fromSettings) navigation.goBack();
-            else if (requiredBeforeApp) navigation.reset({ index: 0, routes: [{ name: 'MainTabs' }] });
+            else if (requiredBeforeApp) navigation.reset(routeAfterRequiredBackup(useWalletStore.getState()));
             else navigation.navigate('Attestation');
         }, 800);
     };
@@ -122,8 +123,8 @@ const CloudBackupConfirmScreen = ({ navigation, route }: { navigation: any; rout
                 if (!mnemonic) throw new Error('seed_unavailable');
                 const address = await SeedManager.getEVMAddress(action);
                 await makePasskeyBackup({ storePasskeyBackup: (body) => RelayAPIService.storePasskeyBackup(body, action) }, mnemonic, address, proof);
-                await AsyncStorage.setItem(PASSKEY_BACKUP_MARK, address.toLowerCase());
-                await recordBackupMadeNow();
+                await markPasskeyBackup(address);
+                await recordBackupMadeNow(address);
             });
             await finish();
         } catch (err) {

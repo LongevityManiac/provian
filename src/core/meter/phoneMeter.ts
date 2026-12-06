@@ -47,6 +47,30 @@ export const METER_BACKUP_INTERVAL_MS = 60 * 60 * 1000;
 /** With nothing backed up for this long, a foreground backup may ask for Face ID / the passcode once. */
 export const METER_BACKUP_PROMPT_AFTER_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * Tabs of one browser that share one PE store take turns through this lock (the web app's
+ * `createWebMeterTabLock`). A phone has one process and no lock: the meter runs as it always has.
+ */
+export interface MeterTabLock {
+    /**
+     * Run `fn` while no other tab runs meter work. `changedElsewhere` is true when another tab
+     * wrote the shared store since this tab last saw it; the meter then reloads before anything else.
+     */
+    exclusive<T>(fn: (changedElsewhere: boolean) => Promise<T>): Promise<T>;
+    /** True when no other tab has written the shared store since this tab last saw it (no lock taken). */
+    isCurrent(): boolean;
+    /** The store's files, wrapped so every write tells the other tabs the store changed. */
+    trackWrites(files: MeterFiles): MeterFiles;
+}
+
+/** Work asked of a meter after the wallet it served was removed from this device. */
+export class MeterDisposedError extends Error {
+    constructor() {
+        super('meter_disposed');
+        this.name = 'MeterDisposedError';
+    }
+}
+
 export interface KeyValue {
     getItem(key: string): Promise<string | null>;
     setItem(key: string, value: string): Promise<void>;
@@ -101,6 +125,13 @@ export interface PhoneMeterDeps {
     isUnlocked?(): boolean;
     readonly now?: () => number;
     readonly log?: MeterLog;
+    /** Present in the web app: the tabs sharing this browser's PE store take turns. */
+    readonly tabLock?: MeterTabLock;
+    /**
+     * False while there is no wallet to act for (the web app before one is created or restored):
+     * the meter then does no relay work, which could only fail for want of a sign-in. Absent = always.
+     */
+    readonly hasWallet?: () => boolean;
 }
 
 export interface PhoneMeterStatus {
@@ -134,11 +165,12 @@ export class PhoneMeter {
     private filingValue: MailboxProgress | null = null;
     private readonly now: () => number;
     private readonly log: MeterLog;
+    private disposed = false;
 
     constructor(private readonly deps: PhoneMeterDeps) {
         this.now = deps.now ?? Date.now;
         this.log = deps.log ?? (() => undefined);
-        this.store = new PhonePeStore(deps.files);
+        this.store = new PhonePeStore(deps.tabLock ? deps.tabLock.trackWrites(deps.files) : deps.files);
         this.backup = new PeCloudBackup({
             store: this.store,
             cloud: deps.cloud,
@@ -167,6 +199,8 @@ export class PhoneMeter {
                 // a prompt (unlocking does not open the seed), so a keeper that never prompted could not
                 // verify and drop a confirmed day (, found live).
                 messageSecretKey: () => deps.messageSecretKey({ allowPrompt: deps.isForeground() && this.unlocked() }),
+                // A run the person starts (Settings) takes its turn like the meter's own work.
+                exclusive: (fn) => this.section(fn),
                 randomBytes: deps.randomBytes,
                 now: this.now,
                 log: (level, msg, extra) => this.log(level, msg, extra),
@@ -201,8 +235,100 @@ export class PhoneMeter {
         }
     }
 
+    /**
+     * Run meter work as this device's one writer of the store. In the web app the tabs sharing the
+     * store take turns, and a tab whose view is out of date reloads first; on a phone this simply
+     * runs `fn`. Never call it from inside another section (the lock is not re-entrant): work
+     * that runs inside one calls the `...Now` / unlocked forms.
+     */
+    private async section<T>(fn: () => Promise<T>): Promise<T> {
+        if (this.disposed) throw new MeterDisposedError();
+        const lock = this.deps.tabLock;
+        if (!lock) {
+            await this.followDeviceId();
+            return fn();
+        }
+        return lock.exclusive(async (changedElsewhere) => {
+            if (this.disposed) throw new MeterDisposedError();
+            if (changedElsewhere) await this.reloadFromStorage();
+            await this.followDeviceId();
+            try {
+                return await fn();
+            } finally {
+                // The dirty list is written behind the work; it lands before another tab's turn.
+                await this.store.flushDirty().catch(() => undefined);
+            }
+        });
+    }
+
+    /**
+     * The relay device id changes only when the wallet was removed and the device starts over. A
+     * meter still open under the old id moves to the new one: its own chain from genesis, the old
+     * chain kept as that device's history (what `open` does for a new install).
+     */
+    private async followDeviceId(): Promise<void> {
+        if (!this.store.isOpen() || !this.ready) return;
+        const current = await this.deps.deviceId().catch(() => null);
+        if (current === null || current === this.store.ownDeviceId()) return;
+        await this.store.open(current);
+    }
+
+    /** Another tab wrote the store: drop this tab's view of it and read it again. */
+    private async reloadFromStorage(): Promise<void> {
+        if (!this.store.isOpen() || !this.ready) return;
+        await this.store.open(this.store.ownDeviceId());
+        await this.backup.loadStatus();
+        const savedCutover = Number(await this.deps.kv.getItem(METER_CUTOVER_KEY));
+        if (Number.isSafeInteger(savedCutover) && savedCutover > 0) this.cutoverMs = savedCutover;
+        // Records another tab could not file (it was refused its turn) are in the shared history.
+        await this.catchUp();
+    }
+
+    /**
+     * The wallet this meter served is being removed from the device: finish (or give up waiting
+     * for, after `waitMs`) the work already running, and refuse all later work. The caller makes a
+     * new meter for whatever wallet comes next. Never throws.
+     */
+    async dispose(waitMs = 10_000): Promise<void> {
+        if (this.disposed) return;
+        const pending = this.deps.tabLock
+            ? this.section(async () => undefined).catch(() => undefined)
+            : Promise.all([this.recordQueue, this.ready?.catch(() => undefined)]).then(() => undefined);
+        this.disposed = true;
+        this.listeners.clear();
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+            Promise.all([pending, this.recordQueue.catch(() => undefined)]),
+            new Promise<void>((resolve) => { timer = setTimeout(resolve, waitMs); }),
+        ]);
+        clearTimeout(timer);
+    }
+
+    isDisposed(): boolean {
+        return this.disposed;
+    }
+
+    private walletPresent(): boolean {
+        try {
+            return this.deps.hasWallet ? this.deps.hasWallet() : true;
+        } catch {
+            return false;
+        }
+    }
+
     /** Open the store, set the cut-over, migrate history, catch up. Idempotent. */
     start(): Promise<void> {
+        const lock = this.deps.tabLock;
+        if (!lock) return this.startNow();
+        if (this.disposed) return Promise.reject(new MeterDisposedError());
+        // Already open and nothing changed elsewhere: readers need not wait for the lock.
+        if (this.ready && this.store.isOpen() && lock.isCurrent()) return this.ready;
+        return this.section(() => this.startNow());
+    }
+
+    /** `start` inside a section (or on a phone). */
+    private startNow(): Promise<void> {
+        if (this.disposed) return Promise.reject(new MeterDisposedError());
         if (!this.ready) {
             this.ready = this.startOnce().catch((err) => {
                 this.ready = null;
@@ -233,14 +359,16 @@ export class PhoneMeter {
             messageSecretKey: () => this.deps.messageSecretKey({ allowPrompt: this.deps.isForeground() && this.unlocked() }),
             openBox: (secret, box) => this.deps.openBox(secret, box),
             // fresh: the drain acknowledges only what this backup carried, so it must include the page just filed.
-            backupNow: async () => backupCompleted(await this.backupNow({ allowPrompt: false, fresh: true })),
+            // The batcher runs inside a section, so it backs up through the unlocked form.
+            backupNow: async () => backupCompleted(await this.backupInside({ allowPrompt: false, fresh: true })),
             onMailboxProgress: (progress) => {
                 this.filingValue = progress;
                 this.emit();
             },
             onAccepted: (receipt: MeterBatchReceiptWire) => {
                 this.log('info', 'pe meter: batch accepted', { seq: receipt.seq, acts: receipt.acts.length });
-                void this.backupNow({ allowPrompt: false });
+                // Its own turn, after the one that sent the batch.
+                void this.backupNow({ allowPrompt: false }).catch(() => undefined);
                 this.emit();
             },
         });
@@ -254,13 +382,15 @@ export class PhoneMeter {
      * back them up. Callable any time; does nothing before the store is open.
      */
     async fileRelayAuthored(): Promise<number> {
-        await this.start();
-        const filed = await this.fileRelayAuthoredNow();
-        if (filed > 0) {
-            this.emit();
-            await this.backupNow({ allowPrompt: false });
-        }
-        return filed;
+        return this.section(async () => {
+            await this.startNow();
+            const filed = await this.fileRelayAuthoredNow();
+            if (filed > 0) {
+                this.emit();
+                await this.backupInside({ allowPrompt: false });
+            }
+            return filed;
+        });
     }
 
     private async fileRelayAuthoredNow(): Promise<number> {
@@ -284,6 +414,10 @@ export class PhoneMeter {
 
     /** Pre-cut-over month archives become legacy history (once the archive key is at hand). */
     async migrateLegacyArchives(options: { readonly allowPrompt: boolean; readonly biometricAction?: BiometricAction }): Promise<boolean> {
+        return this.section(() => this.migrateLegacyArchivesNow(options));
+    }
+
+    private async migrateLegacyArchivesNow(options: { readonly allowPrompt: boolean; readonly biometricAction?: BiometricAction }): Promise<boolean> {
         if ((await this.deps.kv.getItem(METER_LEGACY_ARCHIVES_KEY)) === '1') return true;
         const archived = await this.deps.activity.archived(options);
         if (archived === null) return false;
@@ -308,10 +442,11 @@ export class PhoneMeter {
      * pre-meter history, is skipped — so a restored envelope is never metered a second time.
      */
     record(envelopes: readonly ProvenanceEnvelope[]): Promise<void> {
-        const run = async (): Promise<void> => {
-            await this.start();
+        if (this.disposed) return Promise.resolve();
+        const run = (): Promise<void> => this.section(async () => {
+            await this.startNow();
             await this.recordNow(envelopes);
-        };
+        });
         const next = this.recordQueue.then(run, run);
         this.recordQueue = next.catch((err) => {
             this.log('warn', 'pe meter: recording failed; it is caught up at the next start', { error: (err as Error).message });
@@ -365,8 +500,11 @@ export class PhoneMeter {
      */
     async sendBeforeUse(): Promise<'sent' | 'nothing_to_send' | 'not_sent'> {
         try {
-            await this.start();
-            const report = await this.batcher?.flushBeforeUse();
+            if (!this.walletPresent()) return 'not_sent';
+            const report = await this.section(async () => {
+                await this.startNow();
+                return this.batcher?.flushBeforeUse();
+            });
             this.emit();
             if (!report) return 'not_sent';
             return report.outcome === 'sent' || report.outcome === 'nothing_to_send' ? report.outcome : 'not_sent';
@@ -378,19 +516,30 @@ export class PhoneMeter {
 
     /** Foreground / timer tick: batch, mailbox, proofs, message key, backup — each on its schedule. */
     async tick(reason: 'timer' | 'foreground'): Promise<void> {
+        if (this.disposed) return;
+        await this.section(() => this.tickNow(reason)).catch((err) => {
+            if (!(err instanceof MeterDisposedError)) this.log('warn', 'pe meter tick could not run', { error: (err as Error).message });
+        });
+    }
+
+    private async tickNow(reason: 'timer' | 'foreground'): Promise<void> {
         try {
-            await this.start();
+            await this.startNow();
         } catch (err) {
             this.log('warn', 'pe meter could not start', { error: (err as Error).message });
             return;
         }
+        // No wallet yet (the web app before one is made): nothing to send, fetch or back up.
+        if (!this.walletPresent()) return;
+        // Tabs: a record another tab was refused its turn for is in the shared history.
+        if (this.deps.tabLock) await this.catchUp().catch(() => undefined);
         const foreground = this.deps.isForeground();
         if (this.deps.ensureMessageKeyPublished) {
             await this.deps.ensureMessageKeyPublished({ allowPrompt: false }).catch(() => false);
         }
         await this.fileRelayAuthoredNow();
         await this.batcher?.tick(reason);
-        await this.migrateLegacyArchives({ allowPrompt: false }).catch(() => false);
+        await this.migrateLegacyArchivesNow({ allowPrompt: false }).catch(() => false);
         // Before the backup: a day dropped here marks its chunks for upload, so the cloud copy drops it too.
         if (this.store.isOpen()) await this.archive?.tick();
         const now = this.now();
@@ -404,7 +553,7 @@ export class PhoneMeter {
                 // wallet unlocked: never on the lock screen, never when the cloud is off.
                 const allowPrompt = foreground && longOverdue && this.unlocked() && (await this.cloudAvailable());
                 if (allowPrompt) this.lastPromptedBackupMs = now;
-                await this.backupNow({ allowPrompt });
+                await this.backupInside({ allowPrompt });
             }
         }
         this.emit();
@@ -416,25 +565,35 @@ export class PhoneMeter {
      * of the key.
      */
     async afterUnlock(): Promise<void> {
-        try {
-            await this.start();
-        } catch {
-            return;
-        }
-        if (this.batcher) {
-            const report = await this.batcher.drainAfterUnlock();
-            if (report.received > 0 || report.acked > 0) this.emit();
-        }
-        if (this.archive?.keyAvailable()) await this.tick('foreground');
+        if (this.disposed || !this.walletPresent()) return;
+        await this.section(async () => {
+            try {
+                await this.startNow();
+            } catch {
+                return;
+            }
+            if (this.batcher) {
+                const report = await this.batcher.drainAfterUnlock();
+                if (report.received > 0 || report.acked > 0) this.emit();
+            }
+            if (this.archive?.keyAvailable()) await this.tickNow('foreground');
+        }).catch(() => undefined);
     }
 
     /** Back up using derived caches or the current explicit user approval. */
     async backupNow(options: { readonly allowPrompt: boolean; readonly biometricAction?: BiometricAction; readonly fresh?: boolean }): Promise<BackupReport> {
-        await this.start();
+        return this.section(async () => {
+            await this.startNow();
+            return this.backupInside(options);
+        });
+    }
+
+    /** `backupNow` inside a section. */
+    private async backupInside(options: { readonly allowPrompt: boolean; readonly biometricAction?: BiometricAction; readonly fresh?: boolean }): Promise<BackupReport> {
         this.lastBackupAttemptMs = this.now();
         // Nothing to unlock a key for when the cloud is off: never prompt for a backup that cannot run.
         const allowPrompt = options.allowPrompt && this.unlocked() && (await this.cloudAvailable());
-        if (allowPrompt) await this.migrateLegacyArchives({ allowPrompt, biometricAction: options.biometricAction }).catch(() => false);
+        if (allowPrompt) await this.migrateLegacyArchivesNow({ allowPrompt, biometricAction: options.biometricAction }).catch(() => false);
         const report = await this.backup.backup({ allowPrompt, biometricAction: options.biometricAction, fresh: options.fresh });
         // Publish under the same approval, or from the existing message-key cache. Scheduling
         // permission alone never opens a native prompt.
@@ -468,7 +627,11 @@ export class PhoneMeter {
      * asks the relay for a PE.
      */
     async restoreAfterRecovery(biometricAction?: BiometricAction): Promise<RestoreReport & { readonly activityRestored: number }> {
-        await this.start();
+        return this.section(() => this.restoreNow(biometricAction));
+    }
+
+    private async restoreNow(biometricAction?: BiometricAction): Promise<RestoreReport & { readonly activityRestored: number }> {
+        await this.startNow();
         const report = await this.backup.restore(biometricAction);
         const activityRestored = report.envelopes.length > 0 ? await this.deps.activity.restore(report.envelopes, biometricAction) : 0;
         if (this.deps.ensureMessageKeyPublished) await this.deps.ensureMessageKeyPublished({ allowPrompt: true, biometricAction }).catch(() => false);
@@ -489,7 +652,16 @@ export class PhoneMeter {
         readonly onProgress?: (progress: PhonePeExportProgress) => void;
         readonly biometricAction?: BiometricAction;
     }): Promise<PhonePeExportResult> {
-        await this.start();
+        return this.section(() => this.exportNow(input));
+    }
+
+    private async exportNow(input: {
+        readonly owner: { readonly walletId: string | null; readonly address: string | null };
+        readonly appVersion: string;
+        readonly onProgress?: (progress: PhonePeExportProgress) => void;
+        readonly biometricAction?: BiometricAction;
+    }): Promise<PhonePeExportResult> {
+        await this.startNow();
         const action = input.biometricAction;
         const transport = action && this.deps.actionTransport ? this.deps.actionTransport(action) : this.deps.transport;
         // First the relay mailbox: PEs sealed to the person that this phone has not filed yet are

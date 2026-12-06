@@ -803,6 +803,30 @@ export type DataDeletionOutcome = 'deleted' | 'account_gone' | 'not_finished' | 
  */
 export const RELAY_AUTH_RECORD_GONE_ERROR = 'Auth secret not configured. Re-register device.';
 
+/** How long a passkey-backup call to the relay may take, body included. */
+const RELAY_PASSKEY_TIMEOUT_MS = 20_000;
+
+/**
+ * Run a relay call with an abort signal that fires after RELAY_PASSKEY_TIMEOUT_MS, covering the
+ * response body too. A call that does not finish in time rejects with `relay_timeout`.
+ */
+async function withRelayTimeout<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, RELAY_PASSKEY_TIMEOUT_MS);
+    try {
+        const result = await run(controller.signal);
+        // A body read that the abort cut short may have been swallowed by its own fallback.
+        if (timedOut) throw new Error('relay_timeout');
+        return result;
+    } catch (err) {
+        if (timedOut) throw new Error('relay_timeout');
+        throw err;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
 class RelayAPIService {
     private static instance: RelayAPIService;
     private authToken: string | null = null;
@@ -2969,9 +2993,11 @@ class RelayAPIService {
     /** A single-use challenge for a passkey restore (no account needed). */
     async passkeyBackupChallenge(): Promise<string> {
         const backendUrl = await this.getBackendUrl();
-        const response = await apiFetch(`${backendUrl}/v1/passkey-backup/challenge`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-        if (!response.ok) throw new Error(`passkey_challenge_failed_${response.status}`);
-        const body = await response.json() as { challenge?: string };
+        const body = await withRelayTimeout(async (signal) => {
+            const response = await apiFetch(`${backendUrl}/v1/passkey-backup/challenge`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal });
+            if (!response.ok) throw new Error(`passkey_challenge_failed_${response.status}`);
+            return await response.json() as { challenge?: string };
+        });
         if (typeof body.challenge !== 'string') throw new Error('passkey_challenge_failed');
         return body.challenge;
     }
@@ -2997,12 +3023,17 @@ class RelayAPIService {
     /** The backup a passkey assertion proves (no account needed). Throws the relay's error code. */
     async fetchPasskeyBackup(assertion: { credential_id: string; authenticator_data: string; client_data_json: string; signature: string }): Promise<{ wallet_address: string; envelope: Record<string, unknown>; public_key_spki?: string; public_key_alg?: number }> {
         const backendUrl = await this.getBackendUrl();
-        const response = await apiFetch(`${backendUrl}/v1/passkey-backup/fetch`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(assertion),
+        // Bounded: a passkey that already answered must never leave the screen waiting on the relay.
+        const { response, body } = await withRelayTimeout(async (signal) => {
+            const res = await apiFetch(`${backendUrl}/v1/passkey-backup/fetch`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(assertion),
+                signal,
+            });
+            const parsed = await res.json().catch(() => ({})) as { error?: string; wallet_address?: string; envelope?: Record<string, unknown>; public_key_spki?: unknown; public_key_alg?: unknown };
+            return { response: res, body: parsed };
         });
-        const body = await response.json().catch(() => ({})) as { error?: string; wallet_address?: string; envelope?: Record<string, unknown>; public_key_spki?: unknown; public_key_alg?: unknown };
         if (!response.ok || typeof body.wallet_address !== 'string' || !body.envelope) throw new Error(body.error || `passkey_restore_failed_${response.status}`);
         return {
             wallet_address: body.wallet_address,
@@ -3128,6 +3159,21 @@ class RelayAPIService {
      * arrived (offline, timeout, not signed in yet). A POST body is sent exactly as given — the
      * batcher re-sends identical bytes until it gets a definite answer.
      */
+    /**
+     * A domain requester's published keys, fetched by the relay (the web app's CSP lets it reach only
+     * listed origins, so it cannot fetch the requester's well-known document itself). The caller
+     * parses and checks them; this returns the raw JSON answer and throws on any non-2xx.
+     */
+    async fetchPresentationRequesterKeys(domain: string): Promise<unknown> {
+        const response = await this.makeAuthenticatedRequest('/v1/wallet/present/requester-keys', {
+            method: 'POST',
+            body: JSON.stringify({ domain }),
+            timeoutMs: 10_000,
+        });
+        if (!response.ok) throw new Error(`requester_key_http_${response.status}`);
+        return response.json();
+    }
+
     /** Read-only issuance proof validation. The encrypted request is never retained. */
     async preflightPresentation(body: unknown, biometricAction: BiometricAction): Promise<void> {
         const response=await this.makeAuthenticatedRequest('/v1/wallet/present/preflight',{method:'POST',body:JSON.stringify(body)},undefined,biometricAction);

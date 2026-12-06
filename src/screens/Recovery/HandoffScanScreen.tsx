@@ -139,7 +139,7 @@ export default function HandoffScanScreen({ navigation, route }: Props): React.R
             }
             const received = await waitForWallet(RelayAPIService, joined.session, { signal: signalRef.current });
             sessionRef.current = null;
-            if (!signalRef.current.aborted) navigation.replace('ImportRecoveryPhrase', { restoredMnemonic: received.mnemonic });
+            if (!signalRef.current.aborted) navigation.replace('ImportRecoveryPhrase', { restoredMnemonic: received.mnemonic, restoredFrom: 'handoff' });
         } catch (err) {
             fail(err);
         }

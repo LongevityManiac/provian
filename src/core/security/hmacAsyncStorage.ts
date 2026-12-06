@@ -45,6 +45,8 @@ interface HmacEnvelope<T> {
 }
 
 let cachedKey: Uint8Array | null = null;
+/** Bumped by forgetHmacKey, so a read that was in flight across a wipe never re-caches the old key. */
+let keyGeneration = 0;
 
 /**
  * Lazily fetch (or create) the per-install HMAC key. Stored in
@@ -52,11 +54,13 @@ let cachedKey: Uint8Array | null = null;
  */
 async function getHmacKey(): Promise<Uint8Array> {
   if (cachedKey) return cachedKey;
+  const generation = keyGeneration;
 
   const existing = await SecureStore.getItemAsync(HMAC_KEY_STORE);
   if (existing) {
-    cachedKey = hexToBytes(existing);
-    return cachedKey;
+    const key = hexToBytes(existing);
+    if (generation === keyGeneration) cachedKey = key;
+    return key;
   }
 
   // Generate a fresh 32-byte key. crypto.getRandomValues is available
@@ -66,8 +70,8 @@ async function getHmacKey(): Promise<Uint8Array> {
   await SecureStore.setItemAsync(HMAC_KEY_STORE, bytesToHex(fresh), {
     keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
   });
-  cachedKey = fresh;
-  return cachedKey;
+  if (generation === keyGeneration) cachedKey = fresh;
+  return fresh;
 }
 
 /**
@@ -154,9 +158,16 @@ export async function removeItemHmac(key: string): Promise<void> {
 }
 
 /**
- * Test-only: clear the cached HMAC key so the next access reads from
- * SecureStore again. Should not be called from production code.
+ * Forget the cached HMAC key, so the next access reads (or creates) the key in SecureStore again.
+ * The local wipe calls it after deleting the key's durable copy: otherwise a wallet set up in the
+ * same run would sign its settings with the deleted key, and the next launch could not verify them.
  */
-export function _resetHmacKeyCacheForTests(): void {
+export function forgetHmacKey(): void {
   cachedKey = null;
+  keyGeneration += 1;
+}
+
+/** Test-only alias of forgetHmacKey. */
+export function _resetHmacKeyCacheForTests(): void {
+  forgetHmacKey();
 }

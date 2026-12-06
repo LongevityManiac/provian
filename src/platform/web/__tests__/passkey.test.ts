@@ -94,4 +94,19 @@ describe('the PRF secret, in the forms a passkey provider hands it back', () => 
         expect(prfSecretBytes(undefined)).toBeNull();
         expect(prfSecretBytes(null)).toBeNull();
     });
+
+    // RED against the earlier parser, which skipped holes (filled later with zeros), truncated an
+    // oversized result to its first 32 bytes, and threw on a view whose range did not fit its buffer.
+    it('RED: an array with holes, a result longer than 32 bytes, or a view outside its buffer is no secret', () => {
+        const sparse: number[] = Array.from(secret);
+        delete sparse[5];
+        expect(prfSecretBytes(sparse)).toBeNull();
+        const holes = new Array<number>(32);
+        holes[0] = 1;
+        expect(prfSecretBytes(holes)).toBeNull();
+        expect(prfSecretBytes(new Uint8Array(64).fill(1))).toBeNull();
+        expect(prfSecretBytes(Array.from({ length: 33 }, () => 1))).toBeNull();
+        const badView = { buffer: new ArrayBuffer(8), byteOffset: 4, byteLength: 32 };
+        expect(prfSecretBytes(badView)).toBeNull();
+    });
 });

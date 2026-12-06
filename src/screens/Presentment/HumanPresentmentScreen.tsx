@@ -49,6 +49,7 @@ import {
     ScrollView,
     Share,
     Switch,
+    Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -70,7 +71,7 @@ import {
     type Eip191Signer, type PredicateRequest, type PresentationTier,
 } from '../../core/presentation/humanPresentation';
 import {
-    parseChallengeEnvelope, verifyChallengeEnvelope, fetchRequesterKeysHttps, requesterDisplay,
+    parseChallengeEnvelope, verifyChallengeEnvelope, requesterKeyFetcher, requesterDisplay,
     type ChallengeEnvelope, type ChallengeVerdict,
 } from '../../core/presentation/challengeEnvelope';
 import { presenterTierOptions } from '../../core/presentation/presenterTiers';
@@ -242,7 +243,9 @@ export default function HumanPresentmentScreen(): React.ReactElement {
             const provianKeys = envelope.requester?.type === 'wallet' ? await RelayAPIService.getPresentationJwks() : null;
             const v = await verifyChallengeEnvelope(envelope, {
                 provianKeys,
-                fetchRequesterKeys: (domain) => fetchRequesterKeysHttps(domain),
+                // In a browser the relay fetches a domain requester's key (the page's CSP blocks
+                // third-party origins); the phone app fetches it directly.
+                fetchRequesterKeys: requesterKeyFetcher(Platform.OS, (domain) => RelayAPIService.fetchPresentationRequesterKeys(domain)),
                 presenterAddress: address ? address.toLowerCase() : undefined,
             });
             if (!cancelled) setVerdict(v);

@@ -939,6 +939,7 @@
     "deletionFailedMsg": "May data na hindi na-delete. Pakisubukan ulit o makipag-ugnayan sa support sa hello@provian.ai",
     "cloudBackupKeptTitle": "Iniwan ang cloud backup",
     "cloudBackupKeptMsg": "May backup ang iyong cloud account na ginawa bago ang Oktubre 17, 2026 na hindi nakatala kung aling wallet ito. Maaaring ito lang ang backup ng ibang wallet, kaya hindi ito binura. Nabura na ang iba pang data ng iyong wallet.",
+    "cloudBackupWalletUnknownMsg": "Walang tala ang device na ito kung aling wallet ang hawak nito, kaya walang cloud backup na maiuugnay dito at walang binura. Nabura na ang iba pang data ng device na ito.",
     "relayDeletionFailedTitle": "Hindi pa tapos ang pagbura sa server",
     "relayDeletionFailedMsg": "Hindi kinumpirma ng server ng Provian na natapos nito ang pagbura ng data ng iyong account. Maaaring may bahagi nito na nabura na. Walang nabura sa teleponong ito.\n\nSubukang muli para matapos ang pagbura; ligtas itong ipadala ulit. O burahin ang teleponong ito lamang: mananatili ang anumang natira sa server ng Provian hanggang hilingin mo sa hello@provian.ai na burahin ito.",
     "deleteOnThisPhoneOnly": "Burahin ang Teleponong Ito Lamang",
@@ -5396,7 +5397,8 @@
       "body": "Ang kopya lang sa browser na ito ang aalisin. Mananatili ang wallet sa iba mong device at sa mga backup mo, at puwede mo itong idagdag ulit dito mula sa phone mo o gamit ang recovery phrase mo. Mananatili ang passkey nito sa passwords app mo. Kung sa browser na ito lang nasa iyo ang wallet na ito at wala kang recovery phrase o backup, mawawala ang wallet at lahat ng laman nito.",
       "confirm": "Alisin",
       "failedTitle": "Hindi naalis ang wallet",
-      "failedBody": "Isara ang ibang Provian tab at subukan ulit, o burahin ang data ng site na ito sa settings ng browser."
+      "failedBody": "Isara ang ibang Provian tab at subukan ulit, o burahin ang data ng site na ito sa settings ng browser.",
+      "unreadable": "Hindi mabasa ang kopya ng wallet mo sa browser na ito, kaya hindi ito mabubuksan dito. Walang inalis. Idagdag ulit dito ang wallet mula sa phone mo o gamit ang recovery phrase mo, o alisin sa ibaba ang kopya ng browser na ito."
     },
     "vault": {
       "title": "Protektahan ang wallet mo sa browser na ito",
@@ -5502,7 +5504,7 @@
     },
     "passkeyWait": {
       "title": "Hinihintay ang iyong passkey",
-      "body": "Hindi pa nagpapakita ang browser o password app mo ng window para sa passkey. Kung may bukas, tapusin mo roon. Kung walang lumabas, wala pang paraan ang device na ito para gumawa o gumamit ng passkey ngayon.",
+      "body": "Naghihintay pa rin ang browser mo sa passkey. Kung may bukas na window para sa passkey, tapusin mo roon; maaaring tumagal ito nang kaunti. Kung walang lumabas, wala pang paraan ang device na ito para gumawa o gumamit ng passkey ngayon.",
       "fix": "Sa Mac, magdagdag ng fingerprint sa System Settings → Touch ID & Password. Sa Windows, i-set up ang Windows Hello. O gamitin ang iyong phone o isang password app na nagse-save ng passkey. Pagkatapos ay i-cancel at subukan ulit.",
       "cancel": "I-cancel"
     }

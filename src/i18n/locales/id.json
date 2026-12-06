@@ -939,6 +939,7 @@
     "deletionFailedMsg": "Beberapa data tidak dapat dihapus. Silakan coba lagi atau hubungi dukungan di hello@provian.ai",
     "cloudBackupKeptTitle": "Cadangan cloud dibiarkan",
     "cloudBackupKeptMsg": "Akun cloud Anda menyimpan cadangan dari sebelum 17 Oktober 2026 yang tidak mencatat milik dompet mana. Itu mungkin satu-satunya cadangan dompet lain, jadi tidak dihapus. Data dompet Anda yang lain telah dihapus.",
+    "cloudBackupWalletUnknownMsg": "Perangkat ini tidak mencatat dompet mana yang disimpannya, jadi tidak ada cadangan cloud yang dapat dikaitkan dengannya dan tidak ada yang dihapus. Data lain di perangkat ini telah dihapus.",
     "relayDeletionFailedTitle": "Penghapusan di server belum selesai",
     "relayDeletionFailedMsg": "Server Provian tidak mengonfirmasi bahwa penghapusan data akun Anda sudah selesai. Sebagian mungkin sudah terhapus. Tidak ada yang dihapus dari ponsel ini.\n\nCoba lagi untuk menyelesaikan penghapusan; mengirimnya lagi aman. Atau hapus ponsel ini saja: sisa data di server Provian akan tetap ada sampai Anda meminta hello@provian.ai untuk menghapusnya.",
     "deleteOnThisPhoneOnly": "Hapus Ponsel Ini Saja",
@@ -5396,7 +5397,8 @@
       "body": "Hanya salinan di browser ini yang dihapus. Dompet tetap ada di perangkat Anda yang lain dan di cadangan Anda, dan Anda bisa menambahkannya lagi di sini dari ponsel atau dengan frasa pemulihan. Passkey-nya tetap ada di aplikasi kata sandi Anda. Jika browser ini satu-satunya tempat dompet ini berada dan Anda tidak punya frasa pemulihan atau cadangan, dompet dan semua isinya akan hilang.",
       "confirm": "Hapus",
       "failedTitle": "Dompet tidak bisa dihapus",
-      "failedBody": "Tutup tab Provian lainnya lalu coba lagi, atau hapus data situs ini di pengaturan browser."
+      "failedBody": "Tutup tab Provian lainnya lalu coba lagi, atau hapus data situs ini di pengaturan browser.",
+      "unreadable": "Salinan dompet Anda di browser ini tidak dapat dibaca, jadi dompet tidak dapat dibuka di sini. Tidak ada yang dihapus. Tambahkan lagi dompet di sini dari ponsel atau dengan frasa pemulihan, atau hapus salinan browser ini di bawah."
     },
     "vault": {
       "title": "Lindungi dompet Anda di browser ini",
@@ -5502,7 +5504,7 @@
     },
     "passkeyWait": {
       "title": "Menunggu passkey Anda",
-      "body": "Browser atau aplikasi kata sandi Anda belum menampilkan jendela passkey. Jika ada yang terbuka, selesaikan di sana. Jika tidak ada yang muncul, perangkat ini belum punya cara untuk membuat atau memakai passkey.",
+      "body": "Browser Anda masih menunggu passkey. Jika jendela passkey terbuka, selesaikan di sana; ini bisa memakan waktu sebentar. Jika tidak ada yang muncul, perangkat ini belum punya cara untuk membuat atau memakai passkey.",
       "fix": "Di Mac, tambahkan sidik jari di Pengaturan Sistem → Touch ID & Kata Sandi. Di Windows, siapkan Windows Hello. Atau gunakan ponsel Anda atau aplikasi kata sandi yang menyimpan passkey. Lalu batalkan dan coba lagi.",
       "cancel": "Batal"
     }

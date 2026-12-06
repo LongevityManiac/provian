@@ -66,7 +66,7 @@
     "provian-agent-sdk/src/agent-hash-initial-recovery.test.ts": "44234342fa9a7a02cbe948acc29502a5a8ed71926e7ace4203634811ea86354d",
     "provian-agent-sdk/src/agent-hash-owner-operation.test.ts": "1f71a44cd19828f074fb49fa4f4a3ebf88d7a44d5c855122b97b791e9b27c6b0",
     "provian-agent-sdk/src/agent-hash-owner-operation.ts": "b9a178d2ca83c35c44c980402bb7b8e95771f1c680465732b719f072c5c6d08c",
-    "provian-agent-sdk/src/agent-hash-recovery.test.ts": "fa3a375218e8ec3e4936d17fa7b5b1ad156a8643849ea823dcdad21654d25f56",
+    "provian-agent-sdk/src/agent-hash-recovery.test.ts": "7f01df5468925ac42dee640d9e718d170d19a9b03d1a879a6010275f38e4da64",
     "provian-agent-sdk/src/agent-hash-recovery.ts": "1c203bbad4e0b17803520520922700f1c4d2981c88ac3e4b7eecf0aedbccf05d",
     "provian-agent-sdk/src/agent-hash-replacement.test.ts": "38acd94b67bcfb7100cafffd514ab2a16526f3d4aab693ca478466d37f7366d5",
     "provian-agent-sdk/src/agent-hash-replacement.ts": "01e7cc2606cd469e2870d2047c2bea28c7fb178784752efcadc43664473323e8",
@@ -1448,7 +1448,7 @@
     "src/core/wallet/SeedManager.ts": "e62208811afd4f8706dc56e228effd00b814f8d8f06aee167067fdc976b6650d",
     "src/core/wallet/TransactionService.estimateFee.test.ts": "a73800a99feecac9854187ef392f54dbb7e9f841e657ea37792936fd6e4de732",
     "src/core/wallet/TransactionService.ts": "691d03fd81eb3be6fec4b92fa1ebd49f406a8505c7519e8f4dfd06e66aa5b2ef",
-    "src/services/RelayAPIService.ts": "69c74f20beea0776514c005771633eeb313648c8edd102edb39a07da9996ed17",
+    "src/services/RelayAPIService.ts": "c0f47caa0e4ff2239986a7ff0dbc854463e48440e37927f89479cc3f2a0b9aef",
     "src/services/__tests__/RelayAPIService.recoursePrivate.test.ts": "39fa20e46326412277da2d86d1ec3d404f6c7093fb1b562c81b43e22bb9800a5"
   }
 }

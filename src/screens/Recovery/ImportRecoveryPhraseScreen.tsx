@@ -35,7 +35,7 @@ import { ensureSolanaAddressProven } from '../../core/chains/solana/solanaAddres
 import { ensureAppOutputKeyRegistered } from '../../core/meter/outputSigningRuntime';
 import RelayAPIService from '../../services/RelayAPIService';
 import { hasCloudBackup } from '../../core/recovery/cloud/CloudBackupV2';
-import { markBackupRequired, clearBackupRequired, routeAfterPhraseRestore } from '../../core/recovery/cloud/backupRequirement';
+import { markBackupRequired, clearBackupRequired, routeAfterRestore, type RestoreSource } from '../../core/recovery/cloud/backupRequirement';
 import { useWalletStore } from '../../store/walletStore';
 import { useTranslation } from 'react-i18next';
 import BackButton from '../../components/BackButton';
@@ -51,8 +51,12 @@ interface Props {
         goBack: () => void;
         dispatch: (action: any) => void;
     };
-    /** Web app: a phrase the passkey backup just opened, restored without retyping it. */
-    route?: { params?: { restoredMnemonic?: string } };
+    /**
+     * A phrase this device received without the person typing it: opened from the passkey backup
+     * (web app) or handed over by QR code. `restoredFrom` says which; a handed-in phrase that does
+     * not say counts as a handoff (no backup from it).
+     */
+    route?: { params?: { restoredMnemonic?: string; restoredFrom?: 'passkey' | 'handoff' } };
 }
 
 // B-1 (audit 2026-05-11) sibling-path fix (2026-05-12): when the device
@@ -75,6 +79,9 @@ const ImportRecoveryPhraseScreen = ({ navigation, route }: Props) => {
     const [words, setWords] = useState<string[]>(Array(12).fill(''));
     const [loading, setLoading] = useState(false);
     const [overwriteState, setOverwriteState] = useState<OverwriteState>({ kind: 'idle' });
+    // How the phrase being restored arrived: decides what counts as this wallet's backup.
+    const handedInSource: RestoreSource = route?.params?.restoredFrom === 'passkey' ? 'passkey' : 'handoff';
+    const restoreSource = useRef<RestoreSource>('typed');
     const [confirmText, setConfirmText] = useState('');
     const [confirmError, setConfirmError] = useState<string | null>(null);
     // WS7 follow-up: post-recovery history-restore state. 'retry' shows the
@@ -198,9 +205,9 @@ const ImportRecoveryPhraseScreen = ({ navigation, route }: Props) => {
                 console.warn('[ImportRecovery] wallet_created PE generation failed:', peError);
             }
 
-            // Typing the whole recovery phrase proves the person holds it: that phrase is this
-            // wallet's backup, so the restored wallet opens without asking for another one.
-            const gate = await routeAfterPhraseRestore(evmAddress, hasCloudBackup);
+            // A typed phrase is this wallet's backup; a passkey restore counts through its passkey
+            // backup; a wallet handed over by QR code goes to the required backup unless one exists.
+            const gate = await routeAfterRestore(evmAddress, restoreSource.current, hasCloudBackup);
             navigation.dispatch(
                 CommonActions.reset({
                     index: 0,
@@ -308,6 +315,7 @@ const ImportRecoveryPhraseScreen = ({ navigation, route }: Props) => {
     }, [setAddress, completeOnboarding, finishAfterRestore]);
 
     const handleRestore = useCallback(async (given?: string) => {
+        restoreSource.current = typeof given === 'string' ? handedInSource : 'typed';
         const mnemonic = typeof given === 'string' ? given : words
             .slice(0, wordCount)
             .map((w) => w.trim().toLowerCase())
@@ -349,7 +357,7 @@ const ImportRecoveryPhraseScreen = ({ navigation, route }: Props) => {
         } finally {
             setLoading(false);
         }
-    }, [words, wordCount, performRestore]);
+    }, [words, wordCount, performRestore, handedInSource]);
 
     // Web app: the passkey backup already opened this wallet's phrase; restore it once, the same
     // way a typed phrase is restored.

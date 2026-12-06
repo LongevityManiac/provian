@@ -1,10 +1,16 @@
 /**
  * The web app's frame in a wide window (desktopLayout.ts): a left sidebar with the app's
- * destinations beside one centered column the screens render in. Outside the desktop layout it
- * renders its children untouched, so phones and narrow windows keep the phone layout.
+ * destinations beside one centered column the screens render in. In a narrow window the same frame
+ * fills the window with no sidebar, so phones and narrow windows keep the phone layout.
+ *
+ * The frame is the SAME element tree at every width; only the sidebar comes and goes, beside the
+ * column. A narrow tree that differed from the wide one remounted everything inside it, the
+ * NavigationContainer included, so crossing DESKTOP_MIN_WIDTH (resizing the window, turning a
+ * tablet) dropped the person back to the first screen. The phone app has no desktop layout and
+ * renders its children untouched.
  */
 import React from 'react';
-import { Image, StyleSheet, Text, View, type PressableStateCallbackType, type StyleProp, type ViewStyle } from 'react-native';
+import { Image, Platform, StyleSheet, Text, View, type PressableStateCallbackType, type StyleProp, type ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
 import { ActionPressable } from '../components/ScreenActions';
@@ -20,6 +26,7 @@ import {
     useIsDesktop,
     useNavBadges,
     type DesktopTab,
+    type ShellRoute,
 } from './desktopLayout';
 
 export type { DesktopTab };
@@ -41,10 +48,8 @@ const PAGES: { name: DesktopPage; label: string; icon: keyof typeof Ionicons.gly
 ];
 
 export interface DesktopShellProps {
-    /** The root stack route showing now (MainTabs, Send, Settings, WalletLock, ...). */
-    rootRoute: string | null;
-    /** The tab showing when the root route is MainTabs. */
-    activeTab: DesktopTab | null;
+    /** The route showing now (shellRouteOf the root navigation state). */
+    route: ShellRoute;
     openTab: (tab: DesktopTab) => void;
     openPage: (page: DesktopPage) => void;
     children: React.ReactNode;
@@ -60,8 +65,10 @@ function shortAddress(address: string): string {
     return address.length > 12 ? `${address.slice(0, 6)}…${address.slice(-4)}` : address;
 }
 
-function Sidebar({ rootRoute, activeTab, openTab, openPage }: Omit<DesktopShellProps, 'children'>): React.ReactElement {
+function Sidebar({ route, openTab, openPage }: Omit<DesktopShellProps, 'children'>): React.ReactElement {
     const { t } = useTranslation();
+    const rootRoute = route.root;
+    const activeTab = route.tab;
     const { home, commons } = useNavBadges();
     const userName = useWalletStore((s) => s.userName);
     const address = useWalletStore((s) => s.address);
@@ -118,16 +125,21 @@ function Sidebar({ rootRoute, activeTab, openTab, openPage }: Omit<DesktopShellP
 export default function DesktopShell(props: DesktopShellProps): React.ReactElement {
     const desktop = useIsDesktop();
     const onboardingComplete = useWalletStore((s) => s.onboardingComplete);
+    const isAuthenticated = useWalletStore((s) => s.isAuthenticated);
     const [columnWidth, setColumnWidth] = React.useState<number | null>(null);
-    if (!desktop) return <>{props.children}</>;
-    const withSidebar = sidebarShownFor(props.rootRoute, onboardingComplete);
+    if (Platform.OS !== 'web') return <>{props.children}</>;
+    const withSidebar = desktop && sidebarShownFor(props.route, { onboardingComplete, isAuthenticated });
+    // One tree at every width: the sidebar slot is empty when it is hidden, and the frame, stage
+    // and column are plain full-size views in a narrow window. The column's width is measured at
+    // every width (react-native-web starts measuring only when the view mounts with onLayout), so
+    // the screens get the column's width as soon as the window crosses into the desktop layout.
     return (
-        <View style={styles.frame}>
-            {withSidebar && <Sidebar rootRoute={props.rootRoute} activeTab={props.activeTab} openTab={props.openTab} openPage={props.openPage} />}
-            <View style={styles.stage}>
-                <View style={[styles.column, { maxWidth: withSidebar ? APP_COLUMN_MAX_WIDTH : PANEL_MAX_WIDTH }]}
+        <View style={desktop ? styles.frame : styles.fill} testID="desktop-frame">
+            {withSidebar ? <Sidebar route={props.route} openTab={props.openTab} openPage={props.openPage} /> : null}
+            <View style={desktop ? styles.stage : styles.fill}>
+                <View style={desktop ? [styles.column, { maxWidth: withSidebar ? APP_COLUMN_MAX_WIDTH : PANEL_MAX_WIDTH }] : styles.fill}
                     onLayout={(e) => setColumnWidth(Math.round(e.nativeEvent.layout.width))} testID="desktop-column">
-                    <ContentWidthContext.Provider value={columnWidth}>{props.children}</ContentWidthContext.Provider>
+                    <ContentWidthContext.Provider value={desktop ? columnWidth : null}>{props.children}</ContentWidthContext.Provider>
                 </View>
             </View>
         </View>
@@ -135,6 +147,7 @@ export default function DesktopShell(props: DesktopShellProps): React.ReactEleme
 }
 
 const styles = StyleSheet.create({
+    fill: { flex: 1 },
     frame: { flex: 1, flexDirection: 'row', backgroundColor: COLORS.background },
     sidebar: {
         width: SIDEBAR_WIDTH, paddingHorizontal: SPACING.m, paddingTop: SPACING.l, paddingBottom: SPACING.m,

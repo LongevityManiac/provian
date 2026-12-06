@@ -393,6 +393,35 @@ export async function fetchRequesterKeysHttps(
     }
 }
 
+/**
+ * A domain requester's keys through the relay. The web app's Content-Security-Policy lets the page
+ * reach only the origins it lists, so a third-party requester's own well-known URL is blocked there;
+ * the relay fetches the document under its SSRF guards and returns it. The same domain rules and
+ * the same key-document parser apply as for the direct fetch, and the app still checks the
+ * signature itself. Throws on any failure (the verdict becomes `requester_key_unreachable`).
+ */
+export async function fetchRequesterKeysViaRelay(
+    domain: string,
+    relayFetch: (domain: string) => Promise<unknown>,
+): Promise<RequesterJwk[]> {
+    if (!isFetchableRequesterDomain(domain)) throw new Error('requester_domain_refused');
+    const keys = parseRequesterKeyDocument(await relayFetch(domain));
+    if (keys.length === 0) throw new Error('requester_key_document_empty');
+    return keys;
+}
+
+/**
+ * The key source a presenter surface uses for a domain requester: in a browser (`web`), through the
+ * relay; in the phone app, the requester's well-known URL directly.
+ */
+export function requesterKeyFetcher(
+    platform: string,
+    relayFetch: (domain: string) => Promise<unknown>,
+    direct: (domain: string) => Promise<RequesterJwk[]> = (domain) => fetchRequesterKeysHttps(domain),
+): FetchRequesterKeys {
+    return platform === 'web' ? (domain) => fetchRequesterKeysViaRelay(domain, relayFetch) : direct;
+}
+
 /** Short `0x1234…abcd` form for display. */
 export function shortAddress(address: string): string {
     return address.length > 12 ? `${address.slice(0, 6)}…${address.slice(-4)}` : address;

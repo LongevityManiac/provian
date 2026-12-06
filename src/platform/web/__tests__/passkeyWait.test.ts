@@ -51,7 +51,7 @@ describe('a passkey request the browser never answers', () => {
         await expect(attempt).rejects.toBeInstanceOf(passkey.PasskeyCancelledError);
     });
 
-    it('RED: after an unanswered creation is cancelled, the next one asks without PRF and with one algorithm', async () => {
+    it('RED: after an unanswered creation is cancelled, the next one asks in the plain form: one algorithm, PRF switched on but not evaluated', async () => {
         const asked = silentBrowser();
         const first = passkey.createPasskey('Provian wallet');
         passkey.cancelPasskeyRequest();
@@ -62,10 +62,12 @@ describe('a passkey request the browser never answers', () => {
         const third = passkey.createPasskey('Provian wallet');
         expect(asked.creates[0].publicKey.extensions).toBeDefined();
         expect(asked.creates[0].publicKey.pubKeyCredParams.map(p => p.alg)).toEqual([-7, -257]);
-        expect(asked.creates[1].publicKey.extensions).toBeUndefined();
+        // The plain form still switches PRF on: a security key can give a PRF secret later only if it
+        // was asked to enable one when the passkey was made.
+        expect(asked.creates[1].publicKey.extensions).toEqual({ prf: {} });
         expect(asked.creates[1].publicKey.pubKeyCredParams.map(p => p.alg)).toEqual([-7]);
         // Cancelling the plain one keeps the plain form; every request carries the cancel signal.
-        expect(asked.creates[2].publicKey.extensions).toBeUndefined();
+        expect(asked.creates[2].publicKey.extensions).toEqual({ prf: {} });
         expect(asked.creates.every(c => c.signal instanceof AbortSignal)).toBe(true);
         passkey.cancelPasskeyRequest();
         await expect(third).rejects.toBeInstanceOf(passkey.PasskeyCancelledError);

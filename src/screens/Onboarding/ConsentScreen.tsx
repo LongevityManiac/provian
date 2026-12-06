@@ -152,7 +152,7 @@ const ConsentScreen = ({ navigation, route }: any) => {
                         acceptTos();
                         if (review) navigation.reset({ index: 0, routes: [{ name: 'MainTabs' }] });
                         // A phrase the web app already received (the QR handoff) goes on to the restore.
-                        else if (restoreNext === 'ImportRecoveryPhrase' && typeof route?.params?.restoredMnemonic === 'string') navigation.replace(restoreNext, { restoredMnemonic: route.params.restoredMnemonic });
+                        else if (restoreNext === 'ImportRecoveryPhrase' && typeof route?.params?.restoredMnemonic === 'string') navigation.replace(restoreNext, { restoredMnemonic: route.params.restoredMnemonic, restoredFrom: route.params.restoredFrom === 'passkey' ? 'passkey' : 'handoff' });
                         else if (restoreNext) navigation.replace(restoreNext);
                         else navigation.navigate('BiometricSetup');
                     }}

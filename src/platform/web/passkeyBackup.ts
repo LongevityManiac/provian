@@ -141,7 +141,7 @@ export async function assertForRestore(challenge: string): Promise<PasskeyAssert
 }
 
 export async function fetchAndOpenPasskeyBackup(
-    relay: PasskeyRestoreRelay,
+    relay: Pick<PasskeyRestoreRelay, 'fetchPasskeyBackup'>,
     assertion: PasskeyAssertion,
     pin: string,
 ): Promise<{ mnemonic: string; walletAddress: string; publicKey: { spki: string; algorithm: number } | null }> {
@@ -160,37 +160,64 @@ export async function fetchAndOpenPasskeyBackup(
     return { ...opened, publicKey };
 }
 
+/** Provian could not be reached, so whether this passkey already backs up a wallet is unknown. */
+export class PasskeyBackupOfflineError extends Error {
+    constructor() { super('passkey_backup_offline'); this.name = 'PasskeyBackupOfflineError'; }
+}
+
+/** The screen that asked was left, or asked again, before the answer came: nothing was written. */
+export class PasskeyAttemptAbandonedError extends Error {
+    constructor() { super('passkey_attempt_abandoned'); this.name = 'PasskeyAttemptAbandonedError'; }
+}
+
+/**
+ * What a Provian passkey the person already had turned out to be:
+ *  - `wallet`: it backs up a wallet; that wallet is the one to open here (never a second one);
+ *  - `vault`: it backs up no wallet; this browser's vault uses it and the screen goes on as before.
+ */
+export type ExistingPasskeyResult =
+    | { kind: 'wallet'; mnemonic: string; walletAddress: string }
+    | { kind: 'vault' };
+
 /**
  * Make this browser's vault with a Provian passkey the person already has (on their phone, in
  * Apple Passwords, in a password app), instead of making another. One passkey prompt, inside the
- * click: any Provian passkey on this site may answer, and it must give its PRF secret. When the
- * relay holds a passkey backup made with it, the relay's copy of its public key comes along, so
- * this browser can refresh that backup later; with none (or offline) the vault works the same and
- * this browser simply cannot make a passkey backup with it.
+ * click: any Provian passkey on this site may answer, and it must give its PRF secret.
+ *
+ * Using it never makes a second wallet. When the relay holds a passkey backup made with it, that
+ * backup is opened with the PIN (the PIN it was made with) and its wallet is what this browser opens:
+ * the caller restores it. Only when the relay says no backup was made with this passkey does the
+ * vault start empty for the screen to go on. Whether a backup exists needs the relay, so without a
+ * challenge, or when the relay cannot be reached, nothing is written (unknown = block).
+ *
+ * `isCurrent` is asked just before the vault is written: an answer that arrives after the person left
+ * the screen, or asked again, writes nothing.
  */
 export async function vaultFromExistingPasskey(
     pin: string,
     challenge: string | null,
     relay: Pick<PasskeyRestoreRelay, 'fetchPasskeyBackup'>,
-): Promise<void> {
+    isCurrent: () => boolean = () => true,
+): Promise<ExistingPasskeyResult> {
     if (!pinIsAcceptable(pin)) throw new Error('pin_invalid');
-    const assertion = await getPasskey(challenge ? { challenge: fromB64Url(challenge) } : {});
+    if (!challenge) throw new PasskeyBackupOfflineError();
+    const assertion = await getPasskey({ challenge: fromB64Url(challenge) });
     if (!assertion.prf) throw new PasskeyNoPrfError();
-    let publicKey: { spki: string; algorithm: number } | null = null;
-    if (challenge) {
-        try {
-            const held = await relay.fetchPasskeyBackup({
-                credential_id: toB64Url(assertion.credentialId),
-                authenticator_data: toB64Url(assertion.authenticatorData),
-                client_data_json: toB64Url(assertion.clientDataJSON),
-                signature: toB64Url(assertion.signature),
-            });
-            if (typeof held.public_key_spki === 'string' && typeof held.public_key_alg === 'number') {
-                publicKey = { spki: held.public_key_spki, algorithm: held.public_key_alg };
+    if (!isCurrent()) throw new PasskeyAttemptAbandonedError();
+    let opened: Awaited<ReturnType<typeof fetchAndOpenPasskeyBackup>> | null = null;
+    try {
+        opened = await fetchAndOpenPasskeyBackup(relay, assertion, pin);
+    } catch (err) {
+        const code = err instanceof Error ? err.message : '';
+        if (code !== 'no_passkey_backup') {
+            if (err instanceof PasskeyBackupWrongPinError) throw err;
+            if (code.startsWith('passkey_restore_failed_') || ['relay_timeout', 'temporarily_unavailable', 'rate_limited'].includes(code) || err instanceof TypeError) {
+                throw new PasskeyBackupOfflineError();
             }
-        } catch {
-            // No backup made with this passkey (or offline): the vault does not need its public key.
+            throw err;
         }
     }
-    await createVaultFromPasskey(pin, assertion, publicKey);
+    if (!isCurrent()) throw new PasskeyAttemptAbandonedError();
+    await createVaultFromPasskey(pin, assertion, opened?.publicKey ?? null);
+    return opened ? { kind: 'wallet', mnemonic: opened.mnemonic, walletAddress: opened.walletAddress } : { kind: 'vault' };
 }

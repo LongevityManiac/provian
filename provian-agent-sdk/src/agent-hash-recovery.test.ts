@@ -15,6 +15,15 @@ import { recoverAgentHashCredentials } from './agent-hash-credentials';
 import { readActiveHashWallet } from './break-recovery-store';
 import { prepareAgentHashOwnerOperation, confirmAgentHashOwnerOperation } from './agent-hash-owner-operation';
 import type { OwnerChainNetwork } from './recourse-owner-chain';
+// The record stores' default scrypt cost (N=16384, ~50 ms a call) is the whole run time of these
+// tests: every resume reads and rewrites several encrypted records, and a three-recovery case ran
+// near five seconds and timed out under a loaded full-suite run. The stores still encrypt and
+// authenticate every record for real; only the default work factor is lowered for the test.
+const cheapScrypt=vi.hoisted(()=>async(actual:()=>Promise<typeof import('node:crypto')>)=>{const mod=await actual();
+ const scryptSync=((password:Parameters<typeof mod.scryptSync>[0],salt:Parameters<typeof mod.scryptSync>[1],keylen:number,options?:Parameters<typeof mod.scryptSync>[3])=>mod.scryptSync(password,salt,keylen,options??{N:1024,r:8,p:1})) as typeof mod.scryptSync;
+ return{...mod,default:{...mod,scryptSync},scryptSync};});
+vi.mock('crypto',async actual=>cheapScrypt(actual as ()=>Promise<typeof import('node:crypto')>));
+vi.mock('node:crypto',async actual=>cheapScrypt(actual as ()=>Promise<typeof import('node:crypto')>));
 const http=vi.hoisted(()=>({request:vi.fn(),ticket:vi.fn(),status:vi.fn()}));
 vi.mock('./guarded-fetch',()=>({guardedFetcher:()=>http.request}));
 vi.mock('./private-access',()=>({privateRecourseEnvelope:async(_i:unknown,_s:unknown,_seed:unknown,_route:unknown,body:unknown)=>({request:body})}));

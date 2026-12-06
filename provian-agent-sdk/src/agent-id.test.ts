@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { agentIdFromName, resolveAgentIdentity } from './agent-id';
+import { AGENT_ID_SHAPE, agentIdFromName, resolveAgentIdentity } from './agent-id';
 import { loadOrCreatePendingAgentWalletRegistration } from './pending-wallet-registration';
 
 /** The id create-agent-wallet chose before this rule: the name, unchanged. */
@@ -23,18 +23,49 @@ describe('agent id from a display name', () => {
     }
   });
 
-  it('turns spaces and other characters into single dashes', () => {
-    expect(agentIdFromName('Alpine install test')).toBe('Alpine-install-test');
-    expect(agentIdFromName('  My   Agent!! ')).toBe('My-Agent');
-    expect(agentIdFromName('Café Bot')).toBe('Cafe-Bot');
-    expect(agentIdFromName('🤖')).toBeNull();
+  it('turns a name that is not an id into its readable part plus a hash of the exact name', () => {
+    expect(agentIdFromName('Alpine install test')).toMatch(/^Alpine-install-test-[0-9a-f]{8}$/);
+    expect(agentIdFromName('  My   Agent!! ')).toMatch(/^My-Agent-[0-9a-f]{8}$/);
+    expect(agentIdFromName('Café Bot')).toMatch(/^Cafe-Bot-[0-9a-f]{8}$/);
+    expect(agentIdFromName('🤖', 'box-1')).toMatch(/^box-1-[0-9a-f]{8}$/);
+    expect(agentIdFromName('🤖', '')).toMatch(/^agent-[0-9a-f]{8}$/);
   });
 
-  it('a name with a space resolves to an id the relay rule accepts; RED: the old choice did not', () => {
-    const input = { name: 'Alpine install test', hostName: 'box-1' };
-    const resolved = resolveAgentIdentity(input);
-    expect(resolved).toEqual({ ok: true, agentId: 'Alpine-install-test', agentName: 'Alpine install test' });
-    expect(ID_RULE.test(oldAgentId(input))).toBe(false);
+  it('two different names never share an id; RED: the dash-only rule gave "My Agent" and "My-Agent" one id', () => {
+    const pairs: Array<[string, string]> = [
+      ['My Agent', 'My-Agent'],
+      ['My Agent', 'My  Agent'],
+      ['My Agent!', 'My Agent?'],
+      ['エージェント', 'ロボット'],
+      ['🤖', '🦾'],
+    ];
+    for (const [first, second] of pairs) {
+      const a = resolveAgentIdentity({ name: first, hostName: 'box-1' });
+      const b = resolveAgentIdentity({ name: second, hostName: 'box-1' });
+      if (!a.ok || !b.ok) throw new Error('both names must resolve');
+      expect(a.agentId).not.toBe(b.agentId);
+      expect(AGENT_ID_SHAPE.test(a.agentId) && AGENT_ID_SHAPE.test(b.agentId)).toBe(true);
+    }
+    // The rule shipped before: every run of other characters to one dash, else the host name.
+    const dashOnly = (name: string) => (AGENT_ID_SHAPE.test(name) ? name : name.replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '') || 'box-1');
+    expect(dashOnly('My Agent')).toBe(dashOnly('My-Agent'));
+    expect(dashOnly('エージェント')).toBe(dashOnly('ロボット'));
+  });
+
+  it('the same name always gives the same id, so a re-run resumes its registration', () => {
+    for (const name of ['My Agent', 'エージェント', 'Atlas']) {
+      expect(resolveAgentIdentity({ name, hostName: 'box-1' })).toEqual(resolveAgentIdentity({ name, hostName: 'box-1' }));
+    }
+  });
+
+  it('an id this machine already registered or prepared is kept exactly, whatever rule made it', () => {
+    expect(resolveAgentIdentity({ sessionId: 'My-Agent', name: 'My Agent', hostName: 'h' })).toMatchObject({ ok: true, agentId: 'My-Agent' });
+    expect(resolveAgentIdentity({ pendingId: 'My-Agent', name: 'My Agent', hostName: 'h' })).toMatchObject({ ok: true, agentId: 'My-Agent' });
+  });
+
+  it('a long name still fits the 200-character id rule with its hash', () => {
+    const id = agentIdFromName(`${'a b '.repeat(25)}`.slice(0, 100));
+    expect(AGENT_ID_SHAPE.test(id)).toBe(true);
   });
 
   it('the resolved id passes the registration check the old id failed', async () => {
@@ -63,13 +94,6 @@ describe('agent id from a display name', () => {
     if (!refused.ok) expect(refused.error).toMatch(/not a valid agent id.*no spaces/);
   });
 
-  it('falls back to the host name when nothing of the name is usable, and refuses when neither is', () => {
-    expect(resolveAgentIdentity({ name: '🤖', hostName: 'box-1' })).toMatchObject({ ok: true, agentId: 'box-1', agentName: '🤖' });
-    const none = resolveAgentIdentity({ name: '🤖', hostName: '' });
-    expect(none.ok).toBe(false);
-    if (!none.ok) expect(none.error).toMatch(/--agent-id/);
-  });
-
   it('a name over 100 characters is refused plainly', () => {
     const long = resolveAgentIdentity({ name: 'x'.repeat(101), hostName: 'h' });
     expect(long.ok).toBe(false);
@@ -79,6 +103,7 @@ describe('agent id from a display name', () => {
   it('create-agent-wallet takes its id and name from this rule', () => {
     const src = readFileSync(resolve(__dirname, 'scripts', 'create-agent-wallet.ts'), 'utf8');
     expect(src).toMatch(/const identity = resolveAgentIdentity\(\{/);
+    expect(src).toMatch(/pendingId: pending && pending\.agentName === displayName \? pending\.agentId : undefined,/);
     expect(src).toMatch(/const \{ agentId, agentName \} = identity;/);
     expect(src).not.toMatch(/session\?\.agentId \|\| agentName;/);
   });

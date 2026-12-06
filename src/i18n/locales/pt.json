@@ -939,6 +939,7 @@
     "deletionFailedMsg": "Alguns dados não puderam ser excluídos. Tente novamente ou contate o suporte em hello@provian.ai",
     "cloudBackupKeptTitle": "Backup na nuvem mantido",
     "cloudBackupKeptMsg": "Sua conta na nuvem tem um backup feito antes de 17 de outubro de 2026 que não registra a qual carteira pertence. Pode ser o único backup de outra carteira, por isso não foi excluído. O restante dos dados da sua carteira foi apagado.",
+    "cloudBackupWalletUnknownMsg": "Este dispositivo não tem registro de qual carteira guardava, então nenhum backup na nuvem pôde ser vinculado a ela e nenhum foi excluído. O restante dos dados deste dispositivo foi apagado.",
     "relayDeletionFailedTitle": "Exclusão no servidor não concluída",
     "relayDeletionFailedMsg": "O servidor da Provian não confirmou que terminou de excluir os dados da sua conta. Parte deles pode já ter sido excluída. Nada foi excluído deste telefone.\n\nTente novamente para concluir a exclusão; enviá-la de novo é seguro. Ou limpe apenas este telefone: o que restar no servidor da Provian permanecerá até você pedir a hello@provian.ai que o exclua.",
     "deleteOnThisPhoneOnly": "Limpar apenas este telefone",
@@ -5396,7 +5397,8 @@
       "body": "Só a cópia deste navegador é removida. A carteira continua nos seus outros dispositivos e nos seus backups, e você pode adicioná-la aqui de novo pelo celular ou com sua frase de recuperação. A chave de acesso continua no seu app de senhas. Se este navegador é o único lugar onde você tem esta carteira e você não tem frase de recuperação nem backup, a carteira e tudo o que há nela serão perdidos.",
       "confirm": "Remover",
       "failedTitle": "Não foi possível remover a carteira",
-      "failedBody": "Feche as outras abas do Provian e tente de novo, ou apague os dados deste site nas configurações do navegador."
+      "failedBody": "Feche as outras abas do Provian e tente de novo, ou apague os dados deste site nas configurações do navegador.",
+      "unreadable": "A cópia da sua carteira neste navegador não pode ser lida, então ela não pode ser aberta aqui. Nada foi removido. Adicione a carteira aqui de novo pelo celular ou com sua frase de recuperação, ou remova abaixo a cópia deste navegador."
     },
     "vault": {
       "title": "Proteja sua carteira neste navegador",
@@ -5502,7 +5504,7 @@
     },
     "passkeyWait": {
       "title": "Aguardando sua chave de acesso",
-      "body": "Seu navegador ou app de senhas ainda não mostrou uma janela de chave de acesso. Se houver uma aberta, conclua por lá. Se nada apareceu, este dispositivo não tem agora como criar ou usar a chave de acesso.",
+      "body": "Seu navegador ainda está esperando a chave de acesso. Se houver uma janela de chave de acesso aberta, conclua por lá; isso pode levar um momento. Se nada apareceu, este dispositivo não tem agora como criar ou usar a chave de acesso.",
       "fix": "No Mac, adicione uma digital em Ajustes do Sistema → Touch ID e Senha. No Windows, configure o Windows Hello. Ou use seu celular ou um app de senhas que salve chaves de acesso. Depois cancele e tente de novo.",
       "cancel": "Cancelar"
     }

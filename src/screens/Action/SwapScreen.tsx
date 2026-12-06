@@ -22,6 +22,7 @@ import PriceService from '../../core/prices/PriceService';
 import ProvenanceEnvelopeManager from '../../core/provenance/ProvenanceEnvelopeManager';
 import UserProtectionManager, { TransactionWarning } from '../../core/protection/UserProtectionManager';
 import CoercionDetector from '../../core/security/CoercionDetector';
+import CoercionWatch from '../../core/security/CoercionWatch';
 import { swapFailureKey } from '../../core/swap/swapFailureText';
 import RiskEngine from '../../core/risk/RiskEngine';
 import { useTheme } from '../../theme';
@@ -663,6 +664,7 @@ const SwapScreen = ({ navigation }: any) => {
     ) : null;
 
     return (
+        <CoercionWatch>
         <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background }]}>
             <LinearGradient
                 colors={backgroundGradient}
@@ -899,6 +901,7 @@ const SwapScreen = ({ navigation }: any) => {
                 </View>
             </Modal>
         </SafeAreaView>
+        </CoercionWatch>
     );
 };
 

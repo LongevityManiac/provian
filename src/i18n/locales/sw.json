@@ -939,6 +939,7 @@
     "deletionFailedMsg": "Data fulani haikuweza kufutwa. Tafadhali jaribu tena au wasiliana na msaada kwenye hello@provian.ai",
     "cloudBackupKeptTitle": "Nakala ya wingu imeachwa",
     "cloudBackupKeptMsg": "Akaunti yako ya wingu ina nakala rudufu iliyofanywa kabla ya 17 Oktoba 2026 ambayo haionyeshi ni ya pochi ipi. Huenda ikawa nakala pekee ya pochi nyingine, kwa hiyo haikufutwa. Data nyingine ya pochi yako imefutwa.",
+    "cloudBackupWalletUnknownMsg": "Kifaa hiki hakina kumbukumbu ya pochi kilichokuwa nacho, kwa hiyo hakuna nakala rudufu ya wingu iliyoweza kuhusishwa nayo na hakuna iliyofutwa. Data nyingine ya kifaa hiki imefutwa.",
     "relayDeletionFailedTitle": "Ufutaji kwenye seva haujakamilika",
     "relayDeletionFailedMsg": "Seva ya Provian haikuthibitisha kwamba imemaliza kufuta data ya akaunti yako. Huenda sehemu yake tayari imefutwa. Hakuna kilichofutwa kwenye simu hii.\n\nJaribu tena ili kukamilisha ufutaji; ni salama kuutuma tena. Au futa simu hii pekee: kilichobaki kwenye seva ya Provian kitabaki hadi utakapoomba hello@provian.ai ikifute.",
     "deleteOnThisPhoneOnly": "Futa Simu Hii Pekee",
@@ -5396,7 +5397,8 @@
       "body": "Nakala ya kivinjari hiki pekee ndiyo itaondolewa. Pochi inabaki kwenye vifaa vyako vingine na kwenye nakala zako za akiba, na unaweza kuiongeza hapa tena kutoka kwenye simu yako au kwa kifungu chako cha urejeshaji. Passkey yake inabaki kwenye programu yako ya nywila. Ikiwa kivinjari hiki ndicho mahali pekee ulipo na pochi hii na huna kifungu cha urejeshaji wala nakala ya akiba, pochi na kila kilichomo vitapotea.",
       "confirm": "Ondoa",
       "failedTitle": "Imeshindwa kuondoa pochi",
-      "failedBody": "Funga vichupo vingine vya Provian kisha ujaribu tena, au futa data ya tovuti hii kwenye mipangilio ya kivinjari."
+      "failedBody": "Funga vichupo vingine vya Provian kisha ujaribu tena, au futa data ya tovuti hii kwenye mipangilio ya kivinjari.",
+      "unreadable": "Nakala ya pochi yako kwenye kivinjari hiki haisomeki, kwa hivyo haiwezi kufunguliwa hapa. Hakuna kilichoondolewa. Ongeza pochi hapa tena kutoka kwenye simu yako au kwa kifungu chako cha urejeshaji, au ondoa nakala ya kivinjari hiki hapa chini."
     },
     "vault": {
       "title": "Linda pochi yako kwenye kivinjari hiki",
@@ -5502,7 +5504,7 @@
     },
     "passkeyWait": {
       "title": "Inasubiri passkey yako",
-      "body": "Kivinjari au programu yako ya nywila bado haijaonyesha dirisha la passkey. Kama dirisha limefunguka, malizia hapo. Kama hakuna kilichotokea, kifaa hiki hakina njia ya kutengeneza au kutumia passkey kwa sasa.",
+      "body": "Kivinjari chako bado kinasubiri passkey. Kama dirisha la passkey limefunguka, malizia hapo; huenda likachukua muda kidogo. Kama hakuna kilichotokea, kifaa hiki hakina njia ya kutengeneza au kutumia passkey kwa sasa.",
       "fix": "Kwenye Mac, ongeza alama ya kidole katika System Settings → Touch ID & Password. Kwenye Windows, weka Windows Hello. Au tumia simu yako au programu ya nywila inayohifadhi passkey. Kisha ghairi na ujaribu tena.",
       "cancel": "Ghairi"
     }

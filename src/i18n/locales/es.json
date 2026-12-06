@@ -939,6 +939,7 @@
     "deletionFailedMsg": "Algunos datos no pudieron eliminarse. Intenta de nuevo o contacta soporte en hello@provian.ai",
     "cloudBackupKeptTitle": "Copia en la nube conservada",
     "cloudBackupKeptMsg": "Tu cuenta en la nube tiene una copia de seguridad anterior al 17 de octubre de 2026 que no indica a qué billetera pertenece. Puede ser la única copia de otra billetera, así que no se eliminó. El resto de los datos de tu billetera se borró.",
+    "cloudBackupWalletUnknownMsg": "Este dispositivo no tiene registro de qué billetera tenía, así que ninguna copia de seguridad en la nube pudo vincularse a ella y no se eliminó ninguna. El resto de los datos de este dispositivo se borró.",
     "relayDeletionFailedTitle": "Eliminación en el servidor sin terminar",
     "relayDeletionFailedMsg": "El servidor de Provian no confirmó que terminó de eliminar los datos de tu cuenta. Es posible que una parte ya se haya eliminado. No se ha eliminado nada de este teléfono.\n\nInténtalo de nuevo para terminar la eliminación; enviarla otra vez es seguro. O borra solo este teléfono: lo que quede en el servidor de Provian se conservará hasta que pidas a hello@provian.ai que lo elimine.",
     "deleteOnThisPhoneOnly": "Borrar solo este teléfono",
@@ -5396,7 +5397,8 @@
       "body": "Solo se quita la copia de este navegador. La billetera sigue en tus otros dispositivos y en tus copias de seguridad, y puedes volver a añadirla aquí desde tu teléfono o con tu frase de recuperación. Su llave de acceso sigue en tu app de contraseñas. Si este navegador es el único lugar donde tienes esta billetera y no tienes frase de recuperación ni copia de seguridad, perderás la billetera y todo lo que contiene.",
       "confirm": "Quitar",
       "failedTitle": "No se pudo quitar la billetera",
-      "failedBody": "Cierra las demás pestañas de Provian y vuelve a intentarlo, o borra los datos de este sitio en la configuración del navegador."
+      "failedBody": "Cierra las demás pestañas de Provian y vuelve a intentarlo, o borra los datos de este sitio en la configuración del navegador.",
+      "unreadable": "No se puede leer la copia de tu billetera en este navegador, así que no se puede abrir aquí. No se ha quitado nada. Vuelve a añadir la billetera aquí desde tu teléfono o con tu frase de recuperación, o quita abajo la copia de este navegador."
     },
     "vault": {
       "title": "Protege tu billetera en este navegador",
@@ -5502,7 +5504,7 @@
     },
     "passkeyWait": {
       "title": "Esperando tu llave de acceso",
-      "body": "Tu navegador o tu app de contraseñas aún no ha mostrado una ventana de llave de acceso. Si hay una abierta, termina ahí. Si no apareció nada, este dispositivo no tiene ahora forma de crear o usar la llave de acceso.",
+      "body": "Tu navegador sigue esperando la llave de acceso. Si hay una ventana de llave de acceso abierta, termina ahí; puede tardar un momento. Si no apareció nada, este dispositivo no tiene ahora forma de crear o usar la llave de acceso.",
       "fix": "En un Mac, añade una huella en Ajustes del Sistema → Touch ID y contraseña. En Windows, configura Windows Hello. O usa tu teléfono o una app de contraseñas que guarde llaves de acceso. Después cancela e inténtalo de nuevo.",
       "cancel": "Cancelar"
     }

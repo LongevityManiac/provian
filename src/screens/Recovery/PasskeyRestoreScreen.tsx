@@ -19,7 +19,7 @@ import { COLORS, SPACING, BORDER_RADIUS } from '../../constants/theme';
 import RelayAPIService from '../../services/RelayAPIService';
 import { assertForRestore, fetchAndOpenPasskeyBackup, PasskeyBackupUnsupportedError, PasskeyBackupWrongPinError } from '../../platform/web/passkeyBackup';
 import { PasskeyCancelledError, webAuthnAvailable } from '../../platform/web/passkey';
-import { createVaultFromPasskey, hasVault } from '../../platform/web/webVault';
+import { createVaultFromPasskey, hasVault, VaultUnreadableError } from '../../platform/web/webVault';
 import { MAX_PIN_LENGTH, MIN_PIN_LENGTH, pinIsAcceptable } from '../../platform/web/keyDerivation';
 
 const CHALLENGE_REFRESH_MS = 4 * 60 * 1000;
@@ -59,12 +59,13 @@ export default function PasskeyRestoreScreen({ navigation }: { navigation: any }
             const opened = await fetchAndOpenPasskeyBackup(RelayAPIService, assertion, pin);
             if (!hasVault()) await createVaultFromPasskey(pin, assertion, opened.publicKey);
             setPin('');
-            navigation.replace('ImportRecoveryPhrase', { restoredMnemonic: opened.mnemonic });
+            navigation.replace('ImportRecoveryPhrase', { restoredMnemonic: opened.mnemonic, restoredFrom: 'passkey' });
         } catch (err) {
             setBusy(false);
             void refreshChallenge();
             const code = err instanceof Error ? err.message : String(err);
-            if (err instanceof PasskeyCancelledError) setError(t('webApp.unlock.cancelled'));
+            if (err instanceof VaultUnreadableError) setError(t('webApp.removeWallet.unreadable'));
+            else if (err instanceof PasskeyCancelledError) setError(t('webApp.unlock.cancelled'));
             else if (err instanceof PasskeyBackupWrongPinError) setError(t('webApp.restore.wrongPin'));
             else if (err instanceof PasskeyBackupUnsupportedError) setError(t('webApp.restore.noPrf'));
             else if (code === 'no_passkey_backup') setError(t('webApp.restore.noBackup'));

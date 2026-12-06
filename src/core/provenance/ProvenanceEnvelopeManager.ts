@@ -380,9 +380,11 @@ class ProvenanceEnvelopeManager {
                         const hasKey = await KeyManager.hasKey();
                         if (!hasKey) {
                             console.warn(
-                                `[PE] No hardware PE key - lazy-initializing via KeyManager.generateKey() (attempt ${attempt + 1}/${MAX_LAZY_INIT_RETRIES})`,
+                                `[PE] No hardware PE key - lazy-initializing via KeyManager.ensureKey() (attempt ${attempt + 1}/${MAX_LAZY_INIT_RETRIES})`,
                             );
-                            await KeyManager.generateKey();
+                            // The shared, de-duplicated path: a signer making the key at the same
+                            // moment gets the same key, never a second one.
+                            await KeyManager.ensureKey();
                         }
                         address = await KeyManager.getAddress();
                         if (address) {

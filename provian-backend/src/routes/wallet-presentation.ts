@@ -49,10 +49,13 @@ import { listAgentRecoveryAlertsForHuman } from '../core/agent-recovery-escrow';
 import { publishHumanRecoveryAnchor, readHumanRecoveryAnchor } from '../core/human-recovery-anchor';
 import { stakeHumanVouch, vouchesByVoucher } from '../core/commons/burn-vouch';
 import type { AgentBankDeps } from '../core/agent-bank/types';
+import { fetchRequesterKeysGuarded } from '../core/presentation/requester-keys';
 
 export interface WalletPresentationDeps {
   readonly db: Firestore;
   readonly env?: NodeJS.ProcessEnv | Record<string, string | undefined>;
+  /** The SSRF-guarded requester key fetch (test seam; production uses fetchRequesterKeysGuarded). */
+  readonly fetchRequesterKeys?: (domain: string) => Promise<ReadonlyArray<{ kty: string; crv?: string; x?: string; kid: string }>>;
 }
 
 export function createWalletPresentationRouter(deps: WalletPresentationDeps): Router {
@@ -412,6 +415,25 @@ export function createWalletPresentationRouter(deps: WalletPresentationDeps): Ro
     } catch (error) {
       console.error('[WalletPresentation] challenge error:', error);
       res.status(500).json({ error: 'Failed to issue challenge' });
+    }
+  });
+
+  // A domain requester's published keys, for the web app. The browser may only reach the origins
+  // its Content-Security-Policy lists, so it cannot fetch https://<domain>/.well-known/ itself. The
+  // relay fetches it with the same SSRF guards it uses at /present (https only, every resolved
+  // address checked against the private-IP blocklist, a pinned socket, no redirects, size and time
+  // bounds, a short per-domain cache) and returns the parsed Ed25519 keys. The app still checks the
+  // challenge signature against them itself; any failure is requester_key_unreachable, never a pass.
+  router.post('/present/requester-keys', async (req: Request, res: Response): Promise<void> => {
+    if (!req.user?.id) { res.status(401).json({ error: 'Authentication required' }); return; }
+    const domain = typeof req.body?.domain === 'string' ? req.body.domain : '';
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const keys = await (deps.fetchRequesterKeys ?? fetchRequesterKeysGuarded)(domain);
+      if (keys.length === 0) throw new Error('no keys');
+      res.json({ keys });
+    } catch {
+      res.status(502).json({ error: 'requester_key_unreachable' });
     }
   });
 

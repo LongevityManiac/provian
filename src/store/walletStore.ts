@@ -126,6 +126,8 @@ interface WalletState {
     setAuthenticated: (isAuth: boolean) => void;
     updateActivity: () => void;  // SECURITY FIX: E-7 - Update last activity timestamp
     resetOnboarding: () => void;
+    /** After the local wipe: every persisted field (and the session state) back to a fresh install's values. */
+    resetAfterWipe: () => void;
     setAssets: (assets: Asset[]) => void;
     addAsset: (asset: Asset) => void;
     updateAssetBalance: (symbol: string, balance: string, chain?: Asset['chain']) => void;
@@ -232,6 +234,33 @@ export const useWalletStore = create<WalletState>()(
                 termsAcceptedVersion: null,
                 privacyAcceptedVersion: null,
                 isAuthenticated: false,
+            }),
+
+            // The local wipe (Delete All Data, Remove from browser): nothing of the old wallet may be
+            // persisted again, so every persisted field returns to its first-launch value, including
+            // the offline transaction queue and the WalletConnect signing preferences.
+            resetAfterWipe: () => set({
+                walletMode: null,
+                onboardingComplete: false,
+                promisesOnboardingComplete: false,
+                walletOnboardingComplete: false,
+                userName: '',
+                address: '',
+                solanaAddress: '',
+                tosAcceptedAt: null,
+                termsAcceptedVersion: null,
+                privacyAcceptedVersion: null,
+                blocksCount: 0,
+                blocksCountThisMonth: 0,
+                blocksCountLastResetMonth: '',
+                walletConnectGovernance: DEFAULT_WC_GOVERNANCE_SETTINGS,
+                isAuthenticated: false,
+                lastActivityAt: 0,
+                assets: INITIAL_ASSETS,
+                lastConfirmedPvt: null,
+                pvtBalanceStatus: 'updating',
+                isLockdownActive: false,
+                transactionQueue: [],
             }),
 
             setAssets: (assets) => set({ assets }),

@@ -58,6 +58,8 @@ import {
     driveBackupPasswordProblem,
     driveBackupPasswordProblemKey,
 } from '../../core/recovery/cloud/backupPassword';
+import { routeAfterRequiredBackup } from '../../navigation/afterRequiredBackup';
+import { useWalletStore } from '../../store/walletStore';
 
 type Stage = 'enter_pin' | 'confirm_pin' | 'creating' | 'done';
 
@@ -141,7 +143,8 @@ const CloudBackupConfirmScreen = ({ navigation, route }: any) => {
                 if (fromSettings) {
                     navigation.goBack();
                 } else if (requiredBeforeApp) {
-                    navigation.reset({ index: 0, routes: [{ name: 'MainTabs' }] });
+                    // On to the app, or first to the changed Terms when they are owed too.
+                    navigation.reset(routeAfterRequiredBackup(useWalletStore.getState()));
                 } else {
                     navigation.navigate('Attestation');
                 }

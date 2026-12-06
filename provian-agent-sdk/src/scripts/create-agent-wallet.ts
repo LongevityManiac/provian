@@ -40,6 +40,7 @@ import {
   DEFAULT_PENDING_AGENT_WALLET_REGISTRATION_PATH,
   assertPendingAgentWalletRegistrationIdentity,
   loadOrCreatePendingAgentWalletRegistration,
+  peekPendingAgentWalletRegistration,
   resumeAgentWalletRegistration,
 } from '../pending-wallet-registration';
 import {
@@ -50,7 +51,7 @@ import {
 import { readSecret } from './prompt-secret';
 import { resolveAgentIdentity } from '../agent-id';
 import { readLocalKeystoreSecret } from '../local-keystore-secret';
-import { recordOperatorPassphraseKeystore } from '../operator-passphrase-marker';
+import { noteKeystorePassphraseSource } from '../operator-passphrase-marker';
 import type { AgentKeystore } from '../keystore';
 import { readSessionFile } from '../session-file';
 import type { AgentWalletRegistrationHandle } from '../types';
@@ -123,17 +124,9 @@ async function resolvePassphrase(): Promise<string> {
   return p1;
 }
 
-/**
- * A keystore encrypted under the operator's own passphrase (not this machine's at-rest secret) is
- * recorded as such, so the observer does not mistake it for a key whose secret was lost.
- */
+/** Records (or drops) the operator-passphrase record for this keystore (operator-passphrase-marker.ts). */
 function noteOperatorPassphrase(keystore: AgentKeystore, passphrase: string): void {
-  if (readLocalKeystoreSecret() === passphrase) return;
-  try {
-    recordOperatorPassphraseKeystore(keystore);
-  } catch (error) {
-    console.error(`  Could not record that this wallet uses your own passphrase (${(error as Error).message}); the observer may refuse to earn until this command is run again.`);
-  }
+  noteKeystorePassphraseSource(keystore, passphrase, { localSecret: readLocalKeystoreSecret() });
 }
 
 async function main(): Promise<void> {
@@ -141,10 +134,13 @@ async function main(): Promise<void> {
   const session = readSessionFile();
 
   const relayUrl = args.relay || session?.relayUrl || RELAY_URL;
+  const displayName = args.name || session?.agentId || hostname();
+  const pending = peekPendingAgentWalletRegistration(DEFAULT_PENDING_AGENT_WALLET_REGISTRATION_PATH);
   const identity = resolveAgentIdentity({
     explicitId: args.agentId,
     sessionId: session?.serverAgentId || session?.agentId,
-    name: args.name || session?.agentId || hostname(),
+    pendingId: pending && pending.agentName === displayName ? pending.agentId : undefined,
+    name: displayName,
     hostName: hostname(),
   });
   if (!identity.ok) {

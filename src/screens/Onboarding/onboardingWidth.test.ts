@@ -5,6 +5,10 @@
  * must come from the live width, and a width change must re-position the current step. The live width
  * is useContentWidth(): the window's width, or in a wide browser window the centered column's
  * (desktopLayout.ts), which follows the window too.
+ *
+ * These checks read the pager's source. Crossing the desktop width with the app mounted (the frame
+ * must not remount the navigator, so the current onboarding step survives a resize) is executed with
+ * React DOM in src/platform/web/__tests__/desktopShellWidth.test.ts.
  */
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';

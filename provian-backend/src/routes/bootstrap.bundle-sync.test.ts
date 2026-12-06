@@ -22,6 +22,18 @@ const CANONICAL = path.join(
   __dirname, '..', '..', '..', 'provian-agent-sdk', 'dist-bundle', 'agent.js',
 );
 
+// The Network Constitution label a new wallet records, read from the SDK source the bundle is built
+// from (the one place it is defined), never restated here.
+const SDK_TYPES = path.join(__dirname, '..', '..', '..', 'provian-agent-sdk', 'src', 'types.ts');
+const sourceConstitutionVersion = (): string => {
+  const match = /export const NETWORK_CONSTITUTION_VERSION = '(network-constitution-\d{4}-\d{2}-\d{2})';/.exec(fs.readFileSync(SDK_TYPES, 'utf8'));
+  if (!match) throw new Error('NETWORK_CONSTITUTION_VERSION not found in the SDK source');
+  return match[1];
+};
+/** Every Network Constitution label a bundle's text carries. */
+const bundledConstitutionVersions = (text: string): string[] =>
+  [...new Set(text.match(/network-constitution-\d{4}-\d{2}-\d{2}/g) ?? [])];
+
 const sha256 = (p: string): string =>
   crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
 
@@ -75,5 +87,15 @@ describe('bootstrap bundle staging sync', () => {
     // The same scan is clean on the real staged bundle — the two verdicts
     // together prove it discriminates rather than always-passing.
     expect(RETIRED_CONNECTION_TOKEN_GUARD.test(fs.readFileSync(STAGED, 'utf8'))).toBe(false);
+  });
+
+  it('the staged bundle records the Network Constitution label the SDK source names, and no other', () => {
+    expect(bundledConstitutionVersions(fs.readFileSync(STAGED, 'utf8'))).toEqual([sourceConstitutionVersion()]);
+  });
+
+  it('RED CONTROL: the label scan refuses a bundle that still carries an earlier Constitution', () => {
+    const current = sourceConstitutionVersion();
+    const stale = fs.readFileSync(STAGED, 'utf8').split(current).join('network-constitution-2026-11-16');
+    expect(bundledConstitutionVersions(stale)).not.toEqual([current]);
   });
 });

@@ -6,7 +6,7 @@ import React, { useEffect } from 'react';
 import { View, ActivityIndicator, StyleSheet, Linking, Platform } from 'react-native';
 import { NavigationContainer, NavigationContainerRef } from '@react-navigation/native';
 import DesktopShell from '../platform/DesktopShell';
-import { shellRouteOf, type ShellRoute } from '../platform/desktopLayout';
+import { NO_SHELL_ROUTE, shellRouteOf, sidebarShownFor, type ShellRoute } from '../platform/desktopLayout';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useWalletStore, useHasHydrated, useSessionTimeoutWatcher, useBackgroundLock, useNetworkMonitor } from '../store/walletStore';
 import type { AppParamList } from './types';
@@ -170,6 +170,18 @@ const WebVaultCloudRecovery = withWebVault(CloudRecoveryScreen);
 type PendingPromiseImport = { promiseId: string };
 let pendingPromiseImport: PendingPromiseImport | null = null;
 
+/**
+ * A sidebar destination is followed only while the sidebar may show for the route and wallet as they
+ * are at the click (desktopLayout.sidebarShownFor), never from a render that went stale: Home can
+ * never carry the person past a Terms review, a required backup or the unlock.
+ */
+function sidebarActionAllowed(navigationRef: React.RefObject<NavigationContainerRef<any>> | undefined): boolean {
+    const nav = navigationRef?.current;
+    if (!nav) return false;
+    const { onboardingComplete, isAuthenticated } = useWalletStore.getState();
+    return sidebarShownFor(shellRouteOf(nav.getRootState()), { onboardingComplete, isAuthenticated });
+}
+
 interface AppNavigatorProps {
     navigationRef?: React.RefObject<NavigationContainerRef<any>>;
     onReady?: () => void;
@@ -179,7 +191,7 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
     const hasHydrated = useHasHydrated();
     const { onboardingComplete } = useWalletStore();
     // The route showing now, for the web app's desktop sidebar (DesktopShell).
-    const [shellRoute, setShellRoute] = React.useState<ShellRoute>({ root: null, tab: null });
+    const [shellRoute, setShellRoute] = React.useState<ShellRoute>(NO_SHELL_ROUTE);
 
     // SECURITY FIX: Detect session timeout while app is in foreground and lock
     // the screen (navigate to WalletLock), not just deauthenticate (review #8).
@@ -429,9 +441,9 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
 
     return (
         <ErrorBoundary>
-            <DesktopShell rootRoute={shellRoute.root} activeTab={shellRoute.tab}
-                openTab={(tab) => navigationRef?.current?.navigate('MainTabs', { screen: tab })}
-                openPage={(page) => navigationRef?.current?.navigate(page)}>
+            <DesktopShell route={shellRoute}
+                openTab={(tab) => { if (sidebarActionAllowed(navigationRef)) navigationRef?.current?.navigate('MainTabs', { screen: tab }); }}
+                openPage={(page) => { if (sidebarActionAllowed(navigationRef)) navigationRef?.current?.navigate(page); }}>
             <NavigationContainer
                 ref={navigationRef}
                 onReady={() => {

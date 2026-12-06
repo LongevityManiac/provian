@@ -253,6 +253,12 @@ export interface PhoneArchiveKeeperOptions {
     readonly log?: (level: 'info' | 'warn' | 'error', msg: string, extra?: Record<string, unknown>) => void;
     /** Persist the status line (AsyncStorage in production; never a PE). */
     readonly stateStore?: { read(): Promise<PhoneArchiveLocalState | null>; write(state: PhoneArchiveLocalState): Promise<void> };
+    /**
+     * Runs a run the person starts (`uploadHistory`) as the store's one writer, in turn with the
+     * meter's own work (the web app's tabs share one store). The meter's scheduled run is already
+     * inside its turn. Absent = run directly.
+     */
+    readonly exclusive?: <T>(fn: () => Promise<T>) => Promise<T>;
 }
 
 export interface OpenedDay {
@@ -343,7 +349,8 @@ export class PhoneArchiveKeeper implements ArchivedPeSource {
 
     /** Upload every day this phone still holds that the Archive does not, including days before turn-on. */
     async uploadHistory(): Promise<PhoneArchiveRunReport> {
-        return this.run({ history: true });
+        const exclusive = this.options.exclusive;
+        return exclusive ? exclusive(() => this.run({ history: true })) : this.run({ history: true });
     }
 
     private async withSecret<T>(fn: (secret: Uint8Array) => T | Promise<T>): Promise<T | null> {

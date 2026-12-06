@@ -50,8 +50,9 @@ const START_HANDLERS = [
 const RECEIVED_ROUTER = [
   '    const restoreReceivedPhrase = (restoredMnemonic: string) => {',
   "        const entry = restoreEntry('ImportRecoveryPhrase', legalAccepted);",
-  "        if (entry.screen === 'Consent') navigation.navigate('Consent', { ...entry.params, restoredMnemonic });",
-  '        else navigation.navigate(entry.screen, { restoredMnemonic });',
+  "        const restoredFrom = 'handoff' as const;",
+  "        if (entry.screen === 'Consent') navigation.navigate('Consent', { ...entry.params, restoredMnemonic, restoredFrom });",
+  '        else navigation.navigate(entry.screen, { restoredMnemonic, restoredFrom });',
   '    };',
 ].join('\n');
 const START_ROUTER = [
@@ -65,7 +66,7 @@ const CONSENT_ACCEPT = [
   '                        acceptTos();',
   "                        if (review) navigation.reset({ index: 0, routes: [{ name: 'MainTabs' }] });",
   '                        // A phrase the web app already received (the QR handoff) goes on to the restore.',
-  "                        else if (restoreNext === 'ImportRecoveryPhrase' && typeof route?.params?.restoredMnemonic === 'string') navigation.replace(restoreNext, { restoredMnemonic: route.params.restoredMnemonic });",
+  "                        else if (restoreNext === 'ImportRecoveryPhrase' && typeof route?.params?.restoredMnemonic === 'string') navigation.replace(restoreNext, { restoredMnemonic: route.params.restoredMnemonic, restoredFrom: route.params.restoredFrom === 'passkey' ? 'passkey' : 'handoff' });",
   '                        else if (restoreNext) navigation.replace(restoreNext);',
   "                        else navigation.navigate('BiometricSetup');",
 ].join('\n');

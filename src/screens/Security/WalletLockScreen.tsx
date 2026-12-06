@@ -3,7 +3,7 @@ import { clearHomeBalanceVerification, prepareHomeBalanceVerification } from '..
 import { isTestnet } from '../../core/shared/environment';
 import { errorDisplayCopy } from '../../i18n/displayCopy';
 import { withBiometricAction, assertBiometricAction, BiometricSessionRequiredError } from '../../core/security/biometricAction';
-import { startUnlockWhenInFront } from './lockAutoUnlock';
+import { startUnlockWhenInFront, watchAttemptForBackground } from './lockAutoUnlock';
 import React, { useEffect, useRef, useState } from 'react';
 import {
     View,
@@ -33,7 +33,7 @@ import { landAfterUnlock } from '../../navigation/afterUnlock';
 import { legalReviewRequired } from '../../core/legal/legalAcceptance';
 import { readHumanCurrentAddresses } from '../../core/recourse/human-account';
 import { clearLocalWallet } from '../../core/wallet/clearLocalWallet';
-import { browserHoldsWallet } from '../../platform/browserHoldsWallet';
+import { browserWalletPresence } from '../../platform/browserHoldsWallet';
 
 const isSimulator = !Device.isDevice;
 
@@ -52,6 +52,13 @@ const WalletLockScreen = ({ navigation }: any) => {
     const authInFlight = useRef(false);
     // The automatic unlock waiting for the app to come to the front (lockAutoUnlock.ts).
     const pendingAutoUnlock = useRef<(() => void) | null>(null);
+    // Web: a vault record this app cannot read. Nothing is cleared because of it; the person can
+    // remove the browser's copy with the confirmed option below.
+    const [vaultUnreadable, setVaultUnreadable] = useState(false);
+    const cancelAutoUnlock = () => {
+        pendingAutoUnlock.current?.();
+        pendingAutoUnlock.current = null;
+    };
 
     const authenticate = async () => {
         if (authInFlight.current) {
@@ -60,6 +67,8 @@ const WalletLockScreen = ({ navigation }: any) => {
         authInFlight.current = true;
         setIsAuthenticating(true);
         setError(null);
+        // Whether the app left the front during this attempt: the one refusal that is not an error.
+        const attempt = watchAttemptForBackground(AppState);
 
         try {
             const address = useWalletStore.getState().address;
@@ -138,19 +147,27 @@ const WalletLockScreen = ({ navigation }: any) => {
                 setError(t('walletLock.errorTooManyAttempts', { seconds: secs }));
             } else if (err instanceof BiometricAuthError) {
                 setError(t('walletLock.errorAuthFailed'));
-            } else if (err instanceof BiometricSessionRequiredError && AppState.currentState === 'background') {
-                // Refused because the app (or the browser tab) is not in front: nothing went wrong.
-                // Ask again when it comes back.
-                pendingAutoUnlock.current?.();
+            } else if (err instanceof BiometricSessionRequiredError && attempt.wentBackground()) {
+                // Refused because the app (or the browser tab) left the front during the attempt:
+                // nothing went wrong. Ask again once it is active again.
+                cancelAutoUnlock();
                 pendingAutoUnlock.current = startUnlockWhenInFront(AppState, () => { void authenticate(); });
             } else {
                 setError(t('walletLock.errorGeneric'));
                 console.error('[WalletLockScreen] Auth error:', err);
             }
         } finally {
+            attempt.stop();
             setIsAuthenticating(false);
             authInFlight.current = false;
         }
+    };
+
+    // The person asked: the automatic unlock still waiting is dropped, so it never prompts again
+    // after this attempt (a cancelled prompt stays cancelled until the person asks again).
+    const authenticateNow = () => {
+        cancelAutoUnlock();
+        void authenticate();
     };
 
     // Web only: a browser can hold a wallet its owner can no longer open here (its passkey was
@@ -161,8 +178,7 @@ const WalletLockScreen = ({ navigation }: any) => {
     const removeFromBrowser = async () => {
         setIsRemoving(true);
         try {
-            pendingAutoUnlock.current?.();
-            pendingAutoUnlock.current = null;
+            cancelAutoUnlock();
             await clearLocalWallet();
             useWalletStore.getState().resetOnboarding();
             navigation.reset({ index: 0, routes: [{ name: 'Onboarding' }] });
@@ -193,10 +209,18 @@ const WalletLockScreen = ({ navigation }: any) => {
     // Auto-trigger authentication on mount (skip on simulator)
     useEffect(() => {
         // A browser whose vault is gone has no wallet it can open (its seed is sealed under the
-        // vault), however the app's saved state reads: clear what is left and start over, rather
-        // than ask for a passkey and PIN that can open nothing.
-        if (!browserHoldsWallet()) {
-            void removeFromBrowser();
+        // vault), however the app's saved state reads: go to the welcome screen rather than ask
+        // for a passkey and PIN that can open nothing. Nothing is erased: the browser's PEs, its
+        // device key and everything else stay until the person removes them with the confirmed
+        // option. A vault this app cannot read is not a missing one: say so, and leave it.
+        const presence = browserWalletPresence();
+        if (presence === 'missing') {
+            useWalletStore.getState().resetOnboarding();
+            navigation.reset({ index: 0, routes: [{ name: 'Onboarding' }] });
+            return;
+        }
+        if (presence === 'unreadable') {
+            setVaultUnreadable(true);
             return;
         }
         if (isSimulator) {
@@ -247,12 +271,16 @@ const WalletLockScreen = ({ navigation }: any) => {
 
                 {/* Lock Icon & Status */}
                 <View style={styles.lockContainer}>
-                    {isAuthenticating ? (
+                    {vaultUnreadable ? (
+                        <View style={styles.errorContainer}>
+                            <Text style={styles.errorText}>{t('webApp.removeWallet.unreadable')}</Text>
+                        </View>
+                    ) : isAuthenticating ? (
                         <ActivityIndicator size="large" color={COLORS.primary} />
                     ) : (
                         <ActionTouchable
                             style={styles.unlockButton}
-                            onPress={authenticate}
+                            onPress={authenticateNow}
                             activeOpacity={0.7}
                         >
                             <View style={styles.faceIdIcon}>
@@ -267,7 +295,7 @@ const WalletLockScreen = ({ navigation }: any) => {
                             <Text style={styles.errorText}>{errorDisplayCopy(error)}</Text>
                             <ActionTouchable
                                 style={styles.tryAgainButton}
-                                onPress={authenticate}
+                                onPress={authenticateNow}
                             >
                                 <Text style={styles.tryAgainText}>{t('walletLock.tryAgain')}</Text>
                             </ActionTouchable>

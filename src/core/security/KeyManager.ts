@@ -59,6 +59,8 @@ interface SecureEnclaveModule {
     getKeyBacking?(keyId: string): Promise<'strongbox' | 'tee' | 'software'>;
     isCloudBackupAvailable(): Promise<boolean>;
     authenticateForSigning?(reason: string): Promise<boolean>;
+    /** The web key store: the public half of a stored key (one another tab made). */
+    publicKey?(keyId: string): Promise<{ publicKeyX: string; publicKeyY: string } | null>;
 }
 
 const PE_ATTESTATION_KEY_ID = 'provian_pe_attestation';
@@ -276,8 +278,14 @@ class KeyManager {
             const publicKey = await SecureStore.getItemAsync(HW_PUBLIC_KEY_STORE_KEY);
             if (publicKey) {
                 this.cachedPublicKey = publicKey;
+                return publicKey;
             }
-            return publicKey;
+            // The web app: another tab made the key and has not written its public half yet.
+            const derived = SecureEnclave.publicKey ? await SecureEnclave.publicKey(PE_ATTESTATION_KEY_ID) : null;
+            if (!derived) return null;
+            const fromKey = '0x04' + derived.publicKeyX.padStart(64, '0') + derived.publicKeyY.padStart(64, '0');
+            this.cachedPublicKey = fromKey;
+            return fromKey;
         } catch (err) {
             console.warn('[KeyManager] SecureStore read failed:', err);
             return null;
@@ -300,9 +308,37 @@ class KeyManager {
         this.keyBeingMade = (async () => {
             this.cachedPublicKey = null;
             this.cachedAddress = null;
-            await this.generateKey();
+            try {
+                await this.generateKey();
+            } catch (err) {
+                // Another tab of the same browser made it first: that key is this device's key.
+                if (!(await SecureEnclave.hasKey(PE_ATTESTATION_KEY_ID))) throw err;
+                this.cachedPublicKey = null;
+                this.cachedAddress = null;
+            }
         })().finally(() => { this.keyBeingMade = null; });
         return this.keyBeingMade;
+    }
+
+    /**
+     * Make the device key if there is none, exactly once however many callers ask at the same
+     * time (the record builder and the PE store both may). An existing key is never replaced.
+     */
+    async ensureKey(): Promise<void> {
+        if (!SecureEnclave) {
+            if (!(await this.hasKey())) await this.generateKey();
+            return;
+        }
+        await this.ensureKeyForSigning();
+    }
+
+    /**
+     * The wallet is being removed from this device and its stored key with it: forget the identity
+     * held in memory, so the next caller reads (or makes) the key that is actually stored.
+     */
+    forgetCachedKey(): void {
+        this.cachedPublicKey = null;
+        this.cachedAddress = null;
     }
 
     /**
