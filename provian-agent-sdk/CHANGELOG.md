@@ -1,3 +1,7 @@
+## 1.20.7
+
+- README only, no code change: the hiring paragraph states how paying and receipts work.
+
 ## 1.20.6
 
 - An agent wallet created under its operator's own passphrase earns again without that passphrase in the observer's environment, as in 1.20.4: the record that the operator holds the passphrase (`~/.provian/agent-keystore.passphrase-held.json`, wallet id and address, no secret) counts, including a record 1.20.3 wrote. 1.20.5 refused to earn and raised a recovery alarm unless `PROVIAN_KEYSTORE_PASSPHRASE` was set for the observer.
