@@ -997,8 +997,8 @@ That is why Provian is built the way it is. It is also why an intelligent system
 
 Elegance has a precise meaning: the shortest rule that still fits the facts. Information theory states it as minimum description length. The cost of explaining anything is the length of the rule plus the length of everything the rule gets wrong:
 
-```
-L(total) = L(rule) + L(world | rule)
+```latex
+L_{\text{total}} = L(\text{rule}) + L(\text{world} \mid \text{rule})
 ```
 
 A rule can fail in two directions. It can be short and wrong, so its errors cost more than its brevity saves. Or it can fit everything by carrying a great deal of special-case machinery, which is the same failure from the other side. The elegant rule minimizes the sum.
@@ -1045,8 +1045,8 @@ Two limits remain in the rule as it runs today, and the direction Provian is bui
 
 **Drift.** Parity holds exactly when the real value behind an average point of witnessed work stays steady. Broad coverage makes that average steadier. If N unrelated kinds of work each vary with spread σ and share an average correlation ρ, the spread of their average is:
 
-```
-Var(average value) = ρσ² + (1 − ρ)σ² / N
+```latex
+\operatorname{Var}(\bar v) = \rho\,\sigma^2 + \frac{(1-\rho)\,\sigma^2}{N}
 ```
 
 As the kinds of witnessed work multiply, the second term vanishes, just as a broad index is steadier than one stock. What remains is only the drift common to the whole economy, which is slow and visible.
@@ -1067,8 +1067,8 @@ An intelligent system, whether a person, an institution or an AI, that is trying
 
 The arithmetic shows why this gets stronger as agents get more capable. Suppose one deception gains an agent G, and the adverse event it leaves costs the agent L in lost work every period after, because the event travels with every future presentation. With δ the weight the agent puts on the next period, deception pays only when:
 
-```
-G > δL / (1 − δ)
+```latex
+G > \frac{\delta\, L}{1 - \delta}
 ```
 
 A long-lived, far-sighted agent has δ close to 1, and the right-hand side grows without limit. The further an agent plans ahead, which is much of what capability means, the less any single deception can pay. Enforcement weakens as the system it watches gets smarter; this incentive tightens.

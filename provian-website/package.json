@@ -11,6 +11,7 @@
     "deploy": "npm run build"
   },
   "dependencies": {
+    "katex": "^0.16.47",
     "lucide-react": "^0.460.0",
     "marked": "^15.0.12",
     "next": "^14.2.18",
