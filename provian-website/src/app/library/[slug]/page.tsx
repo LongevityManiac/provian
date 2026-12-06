@@ -4,7 +4,7 @@
  * Source markdown lives in public/docs-md/<slug>.md (vendored by
  * scripts/sync-docs.mjs and committed). It is read from disk at build time
  * (static export), converted with marked, and styled with the site's
- * prose-provian classes. The raw markdown stays fetchable at
+ * prose-provian classes; ```latex blocks are typeset with KaTeX. The raw markdown stays fetchable at
  * /docs-md/<slug>.md for agents that prefer the source.
  */
 
@@ -14,6 +14,8 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { ArrowLeft, FileDown } from 'lucide-react'
 import { Marked, type Tokens } from 'marked'
+import katex from 'katex'
+import 'katex/dist/katex.min.css'
 import { route } from '@/lib/routes'
 import manifest from '@/data/docsManifest.json'
 
@@ -77,6 +79,12 @@ function libraryMarked(): Marked {
       }
     },
     renderer: {
+      // A ```latex (or ```math) block is a display formula: typeset it at build time.
+      code({ text, lang }: Tokens.Code): string | false {
+        if (lang !== 'latex' && lang !== 'math') return false
+        const math = katex.renderToString(text, { displayMode: true, throwOnError: false, output: 'html' })
+        return `<div class="library-math">${math}</div>\n`
+      },
       heading({ tokens, depth }: Tokens.Heading): string {
         const inner = this.parser.parseInline(tokens)
         const base = headingSlug(headingText(inner))

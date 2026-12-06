@@ -86,6 +86,9 @@
   .prose-provian pre code {
     @apply bg-transparent px-0 py-0 text-sm;
   }
+  .prose-provian .library-math {
+    @apply text-text-primary my-8 overflow-x-auto overflow-y-hidden text-lg;
+  }
   .prose-provian strong {
     @apply text-text-primary font-semibold;
   }

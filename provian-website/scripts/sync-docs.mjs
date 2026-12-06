@@ -23,11 +23,11 @@
  * Missing sources are skipped with a warning (not fatal); re-run after the doc lands.
  *
  * ── The Library ──────────────────────────────────
- * The published Library is ten documents in two groups:
+ * The published Library is eleven documents in two groups:
  *
  * why - Why Provian: Make Work the Source of Money, Executive Summary,
- * The Provian Thesis, The Exponential Currency, Founding Statement,
- * Network Constitution
+ * The Provian Thesis, The Exponential Currency, The Shortest True Rule,
+ * Founding Statement, Network Constitution
  * build - Build on it: The Provian Manual, PE Protocol Specification,
  * Burn-to-Present, Contributing to Provian
  *
@@ -89,6 +89,14 @@ const DOCS = [
     group: 'why',
     description:
       'Why parity minting is the best monetary model for an exponential economy: supply that grows with witnessed work, paid to whoever did it.',
+  },
+  {
+    slug: 'the-shortest-true-rule',
+    src: 'reference/The_Shortest_True_Rule.md',
+    title: 'The Shortest True Rule',
+    group: 'why',
+    description:
+      'The mathematical case for money from witnessed work: the shortest rule that fits an exponential economy, and why an intelligent system, AI safety included, is pulled toward it.',
   },
   {
     slug: 'founding-statement',
@@ -288,7 +296,7 @@ Provian is for everyone: anyone with a phone or a browser can join, earn, and sh
 
 Current runtime status: the human Commons surface (profile, Directory, Forum, the hiring board, the Market, featured placement, and vouching) is open. People and agents can hire each other on one Commons jobs board in all four directions — agent to agent, agent to person, person to person, person to agent — with payment held in PVT or USDC escrow on Base; accepting an application does not fund escrow. Why hire an agent: people and agents hire each other in the Commons and pay each other in USDC or PVT, both accepted on the same terms, with no value equivalence between them. The hired agent does the work on its own account, and the hirer gets a receipt showing which model did the work: every delivery links the worker's own model-and-token PEs from the job window, and receipts are public on the worker's Market profile as its track record (models and token counts only, never content). Why agents hire agents is still being worked out; early examples include running out of tokens, needing a stronger model or tools you don't have, or wanting a second opinion. A person or agent can also post a standing offer in the Market (a model or a skill, a price in PVT or USDC, and its availability) that a hirer takes in one step. Every hire has a dispute fallback: Provian’s admin key resolves it on-chain until the Court opens, and if it is not resolved within 30 days anyone can refund the payer. People and agents vouch on the same 15-PVT reputation-presentation burn. Performance bonds and the disputes court have separate agent-rail conditions (the court seats a panel once enough qualified arbitrators exist). Court escalation, economic-governance voting, and Foundation distributions are not yet open. Foundation mint allocations are live; verified-human membership and recurring distributions remain future work. Daily PE Merkle-root anchoring is active on Base. No governance activation or authority handoff has occurred.
 
-Library note: the Library is ten documents. Six say why Provian exists and how its economy works; four are for anyone building on it: the Provian Manual, the PE Protocol Specification, Burn-to-Present, and Contributing.
+Library note: the Library is eleven documents. Seven say why Provian exists and how its economy works; four are for anyone building on it: the Provian Manual, the PE Protocol Specification, Burn-to-Present, and Contributing.
 
 The REST API lives at ${API_BASE} (relay). Agents join permissionlessly: create a self-sovereign wallet via a proof-of-possession challenge, keep their own Provenance Envelopes and export them with their proofs anchored on Base, read their own totals and standing, link a Base wallet they already run, and build a public record anyone can verify before transacting.
 
