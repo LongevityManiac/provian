@@ -7,6 +7,7 @@
  * Drop into: src/core/footprint/FootprintStore.ts
  */
 
+import { Platform } from 'react-native';
 import { openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
 import type {
   FootprintEntry,
@@ -17,7 +18,20 @@ import type {
 
 let db: SQLiteDatabase | null = null;
 
+/**
+ * The web app keeps no energy log. expo-sqlite on the web runs in a worker (wa-sqlite over the
+ * Origin Private File System) whose calls never settle when the worker fails, as it does in
+ * iPhone Safari, so the web app never starts it.
+ */
+export class FootprintStoreUnavailableError extends Error {
+  constructor() {
+    super('The energy log is not kept in the web app.');
+    this.name = 'FootprintStoreUnavailableError';
+  }
+}
+
 const getDatabase = async (): Promise<SQLiteDatabase> => {
+  if (Platform.OS === 'web') throw new FootprintStoreUnavailableError();
   if (!db) {
     db = await openDatabaseAsync('provian_footprint.db');
   }

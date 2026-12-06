@@ -17,7 +17,7 @@ import {
   PEEnergyEstimate,
   TimeRange,
 } from './types';
-import { FootprintStore } from './FootprintStore';
+import { FootprintStore, FootprintStoreUnavailableError } from './FootprintStore';
 import type { ProvenanceEnvelope } from '../provenance/types';
 
 const {
@@ -191,7 +191,13 @@ export async function ingestPE(pe: ProvenanceEnvelope): Promise<void> {
     archived: false,
   };
 
-  await FootprintStore.addEntry(entry);
+  try {
+    await FootprintStore.addEntry(entry);
+  } catch (err) {
+    // The web app keeps no energy log (FootprintStore): nothing to record, nothing to report.
+    if (err instanceof FootprintStoreUnavailableError) return;
+    throw err;
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────
