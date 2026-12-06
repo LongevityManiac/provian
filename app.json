@@ -147,7 +147,8 @@
       "./plugins/withICloudDocuments",
       "./plugins/withPlayIntegrity",
       "./plugins/withReleaseBuildConfig",
-      "./plugins/withIosRuntimeGuard"
+      "./plugins/withIosRuntimeGuard",
+      "./plugins/withPodDeploymentTargetFloor"
     ],
     "notification": {
       "icon": "./assets/notification-icon.png",
