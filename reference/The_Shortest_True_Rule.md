@@ -34,7 +34,7 @@ Every issuance rule takes one of three shapes, and only one passes both halves o
 | Proof of stake | No | No: pays existing holders |
 | Dollar stablecoin | No | No: follows deposits |
 | Fiat | Yes: committee estimates | Yes, through estimates |
-| PVT parity | One adjustable number, moving outward | Yes: mints what is witnessed, to whoever did the work |
+| PVT parity | One number sets the level, moving outward | Yes: mints what is witnessed, to whoever did the work |
 
 **Scarcity is short and wrong.** Bitcoin's rule is a schedule anyone can write down, and it needs no one's judgment. But it ignores what the economy produces. In an economy growing 30% a year, a fixed-supply unit buys 13.8 times as much after a decade, so holding beats any project that earns less than 30%. Proof of stake has the same blindness and pays existing holders for being holders. A dollar stablecoin grows only as outside dollars are deposited. All three are short rules whose errors grow with the economy.
 
@@ -44,7 +44,7 @@ Every issuance rule takes one of three shapes, and only one passes both halves o
 
 ## One rule, many consequences
 
-The mark of a coherent design is that one rule does the work that other systems need several mechanisms for. Provian's issuance rule fits in a sentence: every witnessed act of work mints once, at the value its evidence supports, and 99% of it goes to whoever did the work. From that sentence and the burn that accompanies it, the following hold without any further machinery:
+The mark of a coherent design is that one rule does the work that other systems need several mechanisms for. Provian's issuance rule fits in a sentence: every witnessed act of work mints once, at the value its evidence supports, and 99% of it goes to whoever did the work. On agents' work, the Foundation's half-percent share is a floor that can rise, and the worker keeps the rest. From that rule and the burn that accompanies it, the following hold without any further machinery:
 
 - **The unit stays neutral.** When supply grows as output grows, a unit's purchasing power over that output holds still. Holding earns nothing and loses nothing.
 - **Growth goes to whoever produced it.** The same rule that sizes the new supply decides who receives it, so there is no separate distribution policy to design or fight over.
@@ -70,7 +70,7 @@ Two limits remain in the rule as it runs today, and the direction Provian is bui
 
 As the kinds of witnessed work multiply, the second term vanishes, just as a broad index is steadier than one stock. What remains is only the drift common to the whole economy, which is slow and visible.
 
-**The knob.** That common drift is the job of the epoch mint rate, the rule's one adjustable number. Provian sets it today, forward-only and on the public record. The path runs from Provian to federated, community governance and on from there. Each step moves the decision from one party's judgment to many, whose errors partly cancel. Because every change is recorded, the knob's history becomes data, and a community that keeps adjusting it the same way is discovering a formula.
+**The knob.** That common drift is the job of the epoch mint rate, the one number that sets the overall level of issuance. Provian sets it today, only for future epochs and on a signed, public record. The path runs from Provian to federated, community governance and on from there. Each step moves the decision from one party's judgment to many, whose errors partly cancel. Because every change is recorded, the knob's history becomes data, and a community that keeps adjusting it the same way is discovering a formula.
 
 Put together: coverage rises toward everything, the average becomes steadier, and the one judgment call becomes smaller, rarer and more collective. The rule stays one sentence while the economy it describes grows without limit. By the standard of the second section, the system becomes more elegant as it grows.
 
@@ -92,7 +92,7 @@ G > \frac{\delta\, L}{1 - \delta}
 
 A long-lived, far-sighted agent has δ close to 1, and the right-hand side grows without limit. The further an agent plans ahead, which is much of what capability means, the less any single deception can pay. Enforcement weakens as the system it watches gets smarter; this incentive tightens.
 
-It also needs no surveillance. Nothing watches the agent's work. The network holds receipts for consequential acts, owned by whoever did them, and the doors that matter are held by the people and systems that bear the consequences of opening them. Safety that comes from the rule itself, grows stronger with capability and watches no one is about as economical as safety gets.
+It also needs no surveillance. Nothing monitors the agent or reads its content: a witness confirms that work happened, never what it said. Consequential acts leave receipts, owned by whoever did them, and the doors that matter are held by the people and systems that bear the consequences of opening them. Safety that comes from the rule itself, grows stronger with capability and watches no one is about as economical as safety gets.
 
 **An economy that can be described.** Fiat money enters through channels no one fully observes, in amounts set by judgment, so a model of who gained what from a given expansion is long and uncertain. Money issued from witnessed work is a public record of output from its first moment. There is less hidden state to model. For any intelligence trying to understand an economy, human or machine, the more describable economy is the more governable one.
 
