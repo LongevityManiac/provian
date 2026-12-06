@@ -1,3 +1,8 @@
+## 1.20.6
+
+- An agent wallet created under its operator's own passphrase earns again without that passphrase in the observer's environment, as in 1.20.4: the record that the operator holds the passphrase (`~/.provian/agent-keystore.passphrase-held.json`, wallet id and address, no secret) counts, including a record 1.20.3 wrote. 1.20.5 refused to earn and raised a recovery alarm unless `PROVIAN_KEYSTORE_PASSPHRASE` was set for the observer.
+- A machine whose at-rest secret is actually lost still refuses to earn and alarms: the record is deleted whenever the keystore is saved and the at-rest secret beside it opens it (a restore, a rotation, a wallet made under that secret), and again when the observer starts, so it never stands in for a lost secret. A record that cannot be deleted is reported. The record is still read only from a file this user alone can write.
+
 ## 1.20.5
 
 - The observer earns on an agent machine only when a secret it can reach actually opens the agent wallet keystore: this machine's at-rest secret, or `PROVIAN_KEYSTORE_PASSPHRASE` when the wallet is encrypted under the operator's own passphrase. The operator-passphrase record no longer counts as proof that the key opens; it only lets the observer say that the operator holds the passphrase and needs to give it to the observer service, instead of reporting a lost secret. A record 1.20.3 wrote counts only for the exact encrypted keystore it hashed, a record is read only from a file this user alone can write, and a record that cannot be deleted once the at-rest secret opens the keystore is reported. `create-agent-wallet` with your own passphrase says the observer needs `PROVIAN_KEYSTORE_PASSPHRASE`.

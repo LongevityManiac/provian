@@ -3,20 +3,21 @@
  * a passphrase its operator chose, not under the machine-local at-rest secret.
  *
  * `create-agent-wallet` with PROVIAN_KEYSTORE_PASSPHRASE (or a typed passphrase) encrypts the key
- * under that passphrase and writes no `agent-keystore.secret`: the operator holds the passphrase.
+ * under that passphrase and writes no `agent-keystore.secret`: the operator holds the passphrase, so
+ * nothing was lost and the observer earns without it (at-rest-secret-health.ts). Without this record
+ * the observer could not tell that keystore from one whose at-rest secret was lost.
  *
- * The record never makes the keystore healthy. Only a secret the observer can reach and that
- * actually opens the keystore does (at-rest-secret-health.ts). The record only lets the observer say
- * truthfully why it cannot open the key: the operator holds the passphrase, and the observer needs
- * it (PROVIAN_KEYSTORE_PASSPHRASE) to confirm the key still opens, instead of reporting a lost
- * at-rest secret.
+ * The record holds no secret: the wallet id and address it applies to. It is not tied to the
+ * encrypted bytes, because the keystore is re-encrypted under the same passphrase in ordinary use
+ * (the Recourse binding adds its recovery material right after the wallet is created). SDK 1.20.3
+ * wrote a hash of the encrypted key instead of the address; such a record still names its wallet.
+ * A record is read only from a regular file owned by this user that no other user can write.
  *
- * The record holds no secret: the wallet id and address it applies to. SDK 1.20.3 wrote a hash of the
- * encrypted key instead of the address; such a record applies only while the keystore still has
- * exactly those bytes. A record is read only from a regular file owned by this user that no other
- * user can write. Whenever the keystore turns out to be opened by the at-rest secret (a restore, a
- * rotation, a wallet made under that secret), the record is deleted, and a failed deletion is
- * reported, never ignored.
+ * A record must never outlive the passphrase it describes, or it would hide a lost at-rest secret.
+ * So whenever the keystore is saved and the at-rest secret beside it opens it (a restore, a rotation,
+ * a wallet made under that secret), the record is deleted (`settleRecordAfterKeystoreSave`, called
+ * by saveKeystore), and the observer's start-up check deletes it the same way. A deletion that fails
+ * is reported, never ignored.
  */
 
 import * as fs from 'fs';
@@ -32,11 +33,11 @@ interface OperatorPassphraseMarker {
   readonly wallet_id: string;
   /** Absent in records written by SDK 1.20.3. */
   readonly address?: string;
-  /** Present only in records written by SDK 1.20.3: the hash of the exact encrypted key. */
+  /** Present only in records written by SDK 1.20.3: a hash of the encrypted key when it was written. */
   readonly keystore_sha256?: string;
 }
 
-/** SDK 1.20.3's hash of a keystore's encrypted key; it changes whenever the key is re-encrypted. */
+/** SDK 1.20.3's hash of a keystore's encrypted key (kept to write 1.20.3-shaped records in tests). */
 export function keystoreCiphertextDigest(keystore: AgentKeystore): string {
   return createHash('sha256')
     .update([keystore.wallet_id, keystore.address.toLowerCase(), keystore.crypto.ciphertext, keystore.crypto.iv, keystore.crypto.tag].join('\n'))
@@ -84,9 +85,9 @@ function readOwnedMarker(markerPath: string): string | null {
 }
 
 /**
- * True only when a record this user controls names this keystore: its wallet id, and its address
- * (a current record) or the hash of these exact encrypted bytes (a 1.20.3 record). Never throws.
- * This says who holds the passphrase. It never says the key opens.
+ * True only when a record this user controls names this keystore: its wallet id, and its address (a
+ * current record) or a 1.20.3 key hash (a record SDK 1.20.3 wrote, which names its wallet by id; the
+ * hash itself goes stale at the first re-encryption under the same passphrase). Never throws.
  */
 export function isOperatorPassphraseKeystore(
   keystore: AgentKeystore,
@@ -98,12 +99,9 @@ export function isOperatorPassphraseKeystore(
     const parsed = JSON.parse(text) as Partial<OperatorPassphraseMarker>;
     if (parsed.version !== 1 || typeof parsed.wallet_id !== 'string' || parsed.wallet_id !== keystore.wallet_id) return false;
     if (parsed.address !== undefined) {
-      if (typeof parsed.address !== 'string' || parsed.address !== keystore.address.toLowerCase()) return false;
+      return typeof parsed.address === 'string' && parsed.address === keystore.address.toLowerCase();
     }
-    if (parsed.keystore_sha256 !== undefined) {
-      if (parsed.keystore_sha256 !== keystoreCiphertextDigest(keystore)) return false;
-    }
-    return parsed.address !== undefined || parsed.keystore_sha256 !== undefined;
+    return typeof parsed.keystore_sha256 === 'string' && /^[0-9a-f]{64}$/.test(parsed.keystore_sha256);
   } catch {
     return false;
   }
@@ -123,10 +121,43 @@ export function forgetOperatorPassphraseKeystore(markerPath: string = OPERATOR_P
   }
 }
 
+/** The record and the at-rest secret beside a keystore file (the defaults, for the default keystore). */
+export function operatorPassphraseSiblings(keystorePath: string): { markerPath: string; secretPath: string } {
+  const dir = path.dirname(keystorePath);
+  return { markerPath: path.join(dir, 'agent-keystore.passphrase-held.json'), secretPath: path.join(dir, 'agent-keystore.secret') };
+}
+
+/**
+ * Called after a keystore is saved: when an operator-passphrase record sits beside it and the at-rest
+ * secret beside it opens the saved keystore, the key is under that secret now, so the record is
+ * deleted; a later loss of the secret must alarm. Costs one decryption, and only when both a record
+ * and a secret exist. Never throws: a failed deletion is reported through `error`.
+ */
+export function settleRecordAfterKeystoreSave(
+  keystore: AgentKeystore,
+  keystorePath: string,
+  opens: (keystore: AgentKeystore, secret: string) => boolean,
+  io: { readonly readSecret: (secretPath: string) => string | null; readonly error?: (line: string) => void },
+): void {
+  const { markerPath, secretPath } = operatorPassphraseSiblings(keystorePath);
+  try {
+    fs.lstatSync(markerPath);
+  } catch {
+    return; // no record
+  }
+  const secret = io.readSecret(secretPath);
+  if (!secret || !opens(keystore, secret)) return;
+  try {
+    forgetOperatorPassphraseKeystore(markerPath);
+  } catch (cause) {
+    (io.error ?? ((line: string) => console.error(line)))(`[provian] The agent keystore is now under this machine's at-rest secret, but the outdated operator-passphrase record ${markerPath} could not be deleted (${(cause as Error).message}). Delete it by hand: while it exists, a lost at-rest secret would not raise the recovery alarm.`);
+  }
+}
+
 /**
  * After `create-agent-wallet` makes or repairs a keystore under `passphrase`: a keystore under this
  * machine's at-rest secret drops any record (its storage changed); one under the operator's own
- * passphrase is recorded, and the operator is told the observer needs that passphrase to earn.
+ * passphrase is recorded, and the operator is told to keep that passphrase safe.
  * Returns which it was. Failures to write or delete the record are reported through `error`.
  */
 export function noteKeystorePassphraseSource(
@@ -155,7 +186,7 @@ export function noteKeystorePassphraseSource(
   } catch (cause) {
     error(`  Could not record that this wallet uses your own passphrase (${(cause as Error).message}).`);
   }
-  log('  This wallet is encrypted under your own passphrase. The observer earns only while it can open the key:');
-  log('  set PROVIAN_KEYSTORE_PASSPHRASE in the environment the observer service runs with.\n');
+  log('  This wallet is encrypted under your own passphrase. The observer earns without it; keep the');
+  log('  passphrase safe, because nothing else on this machine opens the key.\n');
   return 'operator_passphrase';
 }

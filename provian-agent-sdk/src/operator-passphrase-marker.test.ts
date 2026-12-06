@@ -1,17 +1,22 @@
 /**
  * A wallet made with the operator's own passphrase, checked with real keystores, real scrypt and
- * real files. The rule: the observer's health check is healthy only when a secret it can reach
- * actually opens the keystore. The operator-passphrase record never makes a key healthy; it only
- * makes the refusal say that the operator holds the passphrase instead of that a secret was lost.
+ * real files. The rule: the operator holds the passphrase, so nothing was lost and the observer earns
+ * without it; the record that says so never outlives that passphrase, so a machine whose at-rest
+ * secret is actually lost still refuses to earn and alarms.
+ *
+ * RED controls, recorded by hand 2026-12-06: against SDK 1.20.5's health check (a record never
+ * healthy) "a record names this wallet" and "stays healthy after the Recourse setup re-encrypts it"
+ * fail; with saveKeystore's settleRecordAfterKeystoreSave call removed, "saving the keystore under the
+ * at-rest secret drops the record" fails (the record survives and the lost secret reads healthy).
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { encryptKeystore, initializeRecoveryKeystore, saveKeystore, type AgentKeystore } from './keystore';
 import { deriveAddressFromPrivateKey } from './wallet';
-import { checkAtRestSecretHealth, describeAtRestSecretFailure, relayRecoveryAlarmReason } from './at-rest-secret-health';
+import { checkAtRestSecretHealth, describeAtRestSecretFailure } from './at-rest-secret-health';
 import {
   isOperatorPassphraseKeystore,
   keystoreCiphertextDigest,
@@ -45,7 +50,7 @@ beforeEach(() => {
   keystorePath = join(dir, 'agent-keystore.json');
   logged = [];
 });
-afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
+afterEach(() => { vi.restoreAllMocks(); rmSync(dir, { recursive: true, force: true }); });
 
 /** The real health check against the real files in `dir`; only the environment is supplied. */
 function health(keystore: AgentKeystore, env: string | null = null) {
@@ -60,71 +65,70 @@ function health(keystore: AgentKeystore, env: string | null = null) {
 }
 
 describe('a wallet encrypted under the operator passphrase', () => {
-  it('a record alone is NOT healthy: the refusal says the operator holds the passphrase, never that it is lost', () => {
+  it('a record names this wallet: it earns with no passphrase in reach; RED: no record alarms', () => {
     const keystore = makeKeystore(OPERATOR);
+    expect(health(keystore)).toEqual({ ok: false, reason: 'at_rest_secret_missing' });
     recordOperatorPassphraseKeystore(keystore, markerPath);
-    const verdict = health(keystore);
-    expect(verdict).toEqual({ ok: false, reason: 'operator_passphrase_unreachable' });
-    if (!verdict.ok) {
-      const text = describeAtRestSecretFailure(verdict.reason);
-      expect(text).toMatch(/PROVIAN_KEYSTORE_PASSPHRASE/);
-      expect(text).not.toMatch(/GONE/);
-      expect(text).toMatch(/will NOT earn/);
-      // The relay alarm records it among the reasons the relay accepts.
-      expect(relayRecoveryAlarmReason(verdict.reason)).toBe('at_rest_secret_missing');
-    }
+    expect(health(keystore)).toEqual({ ok: true });
+    // A wrong passphrase in the environment changes nothing; the right one is healthy too.
+    expect(health(keystore, 'a-wrong-passphrase')).toEqual({ ok: true });
+    expect(health(keystore, OPERATOR)).toEqual({ ok: true });
+    expect(existsSync(markerPath)).toBe(true);
   });
 
-  it('is healthy when PROVIAN_KEYSTORE_PASSPHRASE opens it, record or not; a wrong one is not healthy', () => {
-    const keystore = makeKeystore(OPERATOR);
-    expect(health(keystore, OPERATOR)).toEqual({ ok: true });
-    expect(health(keystore, 'a-wrong-passphrase')).toEqual({ ok: false, reason: 'at_rest_secret_missing' });
-    recordOperatorPassphraseKeystore(keystore, markerPath);
-    expect(health(keystore, OPERATOR)).toEqual({ ok: true });
-    expect(health(keystore, 'a-wrong-passphrase')).toEqual({ ok: false, reason: 'operator_passphrase_unreachable' });
-  });
-
-  it('stays healthy after the Recourse setup re-encrypts it, while the daemon can reach the passphrase', () => {
+  it('stays healthy after the Recourse setup re-encrypts it, with no passphrase in reach', () => {
     const created = makeKeystore(OPERATOR);
     saveKeystore(created, keystorePath);
     recordOperatorPassphraseKeystore(created, markerPath);
     const upgraded = initializeRecoveryKeystore(created, OPERATOR, keystorePath);
     expect(upgraded.crypto.ciphertext).not.toBe(created.crypto.ciphertext);
-    expect(health(upgraded, OPERATOR)).toEqual({ ok: true });
-    expect(health(upgraded)).toEqual({ ok: false, reason: 'operator_passphrase_unreachable' });
+    expect(existsSync(markerPath)).toBe(true);
+    expect(health(upgraded)).toEqual({ ok: true });
   });
 
-  it('a damaged keystore with an intact record is not healthy even with the right passphrase in reach', () => {
+  it('a stale at-rest secret file beside it does not drop the record: that secret does not open this key', () => {
     const keystore = makeKeystore(OPERATOR);
+    writeFileSync(secretPath, randomBytes(32).toString('hex'), { mode: 0o600 });
     recordOperatorPassphraseKeystore(keystore, markerPath);
-    const flipped = keystore.crypto.ciphertext[10] === 'a' ? 'b' : 'a';
-    const damaged: AgentKeystore = {
-      ...keystore,
-      crypto: { ...keystore.crypto, ciphertext: keystore.crypto.ciphertext.slice(0, 10) + flipped + keystore.crypto.ciphertext.slice(11) },
-    };
-    expect(health(damaged, OPERATOR).ok).toBe(false);
+    expect(health(keystore)).toEqual({ ok: true });
+    expect(existsSync(markerPath)).toBe(true);
   });
 
-  it('once the at-rest secret opens the keystore the record is deleted, so losing that secret alarms', () => {
+  it('saving the keystore under the at-rest secret drops the record, so a lost secret still alarms', () => {
     const privateKey = randomBytes(32).toString('hex');
+    saveKeystore(makeKeystore(OPERATOR, privateKey), keystorePath);
     recordOperatorPassphraseKeystore(makeKeystore(OPERATOR, privateKey), markerPath);
     const secret = randomBytes(32).toString('hex');
-    const restored = makeKeystore(secret, privateKey); // the same wallet, restored under the at-rest secret
     writeFileSync(secretPath, secret, { mode: 0o600 });
-    expect(health(restored)).toEqual({ ok: true });
-    expect(existsSync(markerPath)).toBe(false);
+    saveKeystore(makeKeystore(secret, privateKey), keystorePath); // restored or rotated under the at-rest secret
+    expect(existsSync(markerPath)).toBe(false); // dropped by the save itself, before any observer start
+    const restored = makeKeystore(secret, privateKey);
     rmSync(secretPath);
     expect(health(restored)).toEqual({ ok: false, reason: 'at_rest_secret_missing' });
     writeFileSync(secretPath, randomBytes(32).toString('hex'), { mode: 0o600 });
     expect(health(restored)).toEqual({ ok: false, reason: 'at_rest_secret_nondecrypting' });
   });
 
-  it('a record that cannot be deleted is reported, and the at-rest verdict still stands', () => {
+  it('the observer start-up check drops a record the at-rest secret makes outdated', () => {
+    const secret = randomBytes(32).toString('hex');
+    const keystore = makeKeystore(secret);
+    writeFileSync(keystorePath, JSON.stringify(keystore), { mode: 0o600 }); // written by an older SDK, no save hook
+    writeFileSync(secretPath, secret, { mode: 0o600 });
+    recordOperatorPassphraseKeystore(keystore, markerPath);
+    expect(checkAtRestSecretHealth({ keystorePath, secretPath, markerPath, envPassphrase: () => null, log: (l) => logged.push(l) })).toEqual({ ok: true });
+    expect(existsSync(markerPath)).toBe(false);
+    rmSync(secretPath);
+    expect(checkAtRestSecretHealth({ keystorePath, secretPath, markerPath, envPassphrase: () => null })).toEqual({ ok: false, reason: 'at_rest_secret_missing' });
+  });
+
+  it('a record that cannot be deleted is reported, by the save and by the observer', () => {
     const secret = randomBytes(32).toString('hex');
     const keystore = makeKeystore(secret);
     writeFileSync(secretPath, secret, { mode: 0o600 });
     mkdirSync(markerPath); // unlink refuses a directory
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     expect(health(keystore)).toEqual({ ok: true });
+    expect(errors.mock.calls.flat().join('\n')).toMatch(/could not be deleted.*a lost at-rest secret would not raise the recovery alarm/s);
     expect(logged.join('\n')).toMatch(/could not delete the outdated operator-passphrase record/);
   });
 
@@ -143,6 +147,7 @@ describe('a wallet encrypted under the operator passphrase', () => {
       expect(isOperatorPassphraseKeystore(keystore, markerPath)).toBe(true);
       chmodSync(markerPath, 0o666);
       expect(isOperatorPassphraseKeystore(keystore, markerPath)).toBe(false);
+      expect(health(keystore)).toEqual({ ok: false, reason: 'at_rest_secret_missing' });
       const real = join(dir, 'elsewhere.json');
       recordOperatorPassphraseKeystore(keystore, real);
       rmSync(markerPath);
@@ -151,14 +156,16 @@ describe('a wallet encrypted under the operator passphrase', () => {
     }
   });
 
-  it('a record written by SDK 1.20.3 counts only for the exact encrypted bytes it hashed', () => {
-    const keystore = makeKeystore(OPERATOR);
-    writeFileSync(markerPath, JSON.stringify({ version: 1, wallet_id: keystore.wallet_id, keystore_sha256: keystoreCiphertextDigest(keystore) }), { mode: 0o600 });
-    expect(health(keystore)).toEqual({ ok: false, reason: 'operator_passphrase_unreachable' });
-    expect(health(keystore, OPERATOR)).toEqual({ ok: true });
-    // Stale: the keystore changed since the record was written.
-    writeFileSync(markerPath, JSON.stringify({ version: 1, wallet_id: keystore.wallet_id, keystore_sha256: '0'.repeat(64) }), { mode: 0o600 });
-    expect(health(keystore)).toEqual({ ok: false, reason: 'at_rest_secret_missing' });
+  it('a record written by SDK 1.20.3 still counts for its wallet after the Recourse re-encryption', () => {
+    const created = makeKeystore(OPERATOR);
+    writeFileSync(markerPath, JSON.stringify({ version: 1, wallet_id: created.wallet_id, keystore_sha256: keystoreCiphertextDigest(created) }), { mode: 0o600 });
+    saveKeystore(created, keystorePath);
+    const upgraded = initializeRecoveryKeystore(created, OPERATOR, keystorePath);
+    expect(keystoreCiphertextDigest(upgraded)).not.toBe(keystoreCiphertextDigest(created));
+    expect(health(upgraded)).toEqual({ ok: true });
+    // A malformed hash is not a 1.20.3 record.
+    writeFileSync(markerPath, JSON.stringify({ version: 1, wallet_id: created.wallet_id, keystore_sha256: 'x' }), { mode: 0o600 });
+    expect(health(upgraded)).toEqual({ ok: false, reason: 'at_rest_secret_missing' });
   });
 
   it('an older wallet with no record and no reachable passphrase is refused without claiming the secret is surely gone', () => {
@@ -179,12 +186,13 @@ describe('a wallet encrypted under the operator passphrase', () => {
 });
 
 describe('create-agent-wallet keeps the record in step with how the keystore is encrypted', () => {
-  it('records an operator-passphrase keystore and tells the operator the observer needs the passphrase', () => {
+  it('records an operator-passphrase keystore and tells the operator the observer earns without it', () => {
     const keystore = makeKeystore(OPERATOR);
     const lines: string[] = [];
     expect(noteKeystorePassphraseSource(keystore, OPERATOR, { localSecret: null, markerPath, log: (l) => lines.push(l) })).toBe('operator_passphrase');
     expect(isOperatorPassphraseKeystore(keystore, markerPath)).toBe(true);
-    expect(lines.join('\n')).toMatch(/PROVIAN_KEYSTORE_PASSPHRASE/);
+    expect(lines.join('\n')).toMatch(/The observer earns without it/);
+    expect(lines.join('\n')).not.toMatch(/PROVIAN_KEYSTORE_PASSPHRASE/);
   });
 
   it('a keystore under the at-rest secret drops an earlier record; a failed deletion is reported', () => {
