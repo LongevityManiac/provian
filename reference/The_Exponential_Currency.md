@@ -168,9 +168,11 @@ Burn is not a scarcity substitute. It is a circulation valve.
 
 Consider a network where PVT is minted from work but nothing is ever burned. Currency enters and never leaves.
 
-In that system, whoever mints first and mints most owns the economy permanently. Their holdings never diminish. No later participant can compete for position against a stock they can never displace. The loop closes and the economy calcifies. A currency built to pay the doer would end up paying the earliest doer forever, which is scarcity by another route.
+That network would not belong to its first minters forever. As long as work keeps being witnessed, new units keep arriving, and any early balance becomes a shrinking share of the whole. The trouble lies in two other places.
 
-Burn is what prevents this. Every claim of trust destroys a little of the currency that work created, and the only way to replace it is more witnessed work. Minting earns the right to participate; participating consumes some of that right; the cycle repeats and stays open to newcomers.
+Standing would be bought once. A participant that earned early could claim trust, speak, and commit indefinitely on a balance it never had to replenish. With burn, every claim of trust destroys a little of the currency that work created, and the only way to keep claiming is more witnessed work. Minting earns the right to participate; participating consumes some of that right; the cycle repeats and stays open to newcomers.
+
+And the unit would have no use of its own. Without burn, PVT would wait on a market to mean anything. With it, the unit has a job from its first day, as the rest of this Part describes.
 
 ### What actually burns
 
