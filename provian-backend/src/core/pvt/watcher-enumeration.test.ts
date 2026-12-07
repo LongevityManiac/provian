@@ -21,12 +21,6 @@ import {
 } from './watcher-address-admission';
 import { baseEconomicEvidence, testTxHash } from './__test-helpers__/base-economic-evidence';
 import { seedCanonicalAgentAuthority, seedCanonicalHumanAuthority } from './__test-helpers__/canonical-authority';
-import { canTransitionMintDisposition } from './policy/monetary-accounting';
-import {
-  judgeReclassification,
-  reclassifyWrite,
-  type ReclassifyRowFacts,
-} from '../../../scripts/reclassify-test-genesis-pes';
 
 function emptySnapshot() {
   return { forEach: () => undefined, docs: [], empty: true, size: 0 };
@@ -50,7 +44,7 @@ function enumerationDb(options: { collectionError?: { name: string; error: Error
 
 
 /**
- * Enumeration semantics (2026-08-16 production-effect audit, item 3):
+ * Enumeration semantics:
  *
  * - COLLECTION-LEVEL reads stay all-or-nothing: a failed authority-collection
  * read or external-enumeration read still aborts the scan and holds the
@@ -143,16 +137,14 @@ describe('watcher enumeration is all-or-nothing', () => {
     ]);
   });
 
-  // SUPERSEDED PIN (run order + the consignment
-  // convention): the previous test here asserted that a live platform:'test'
-  // re-mark of a born-production wallet must REJECT the whole enumeration
-  // (agent_platform_binding). That is exactly what took the inbound watcher
-  // down for ~330 cycles when mark-test-wallets --sync-agent-wallets re-marked
-  // the eleven / probe wallets. The consignment marker now EXCLUDES
+  // The consignment convention: a live platform:'test' re-mark of a
+  // born-production wallet must NOT reject the whole enumeration
+  // (agent_platform_binding) — rejecting it once took the inbound watcher
+  // down for ~330 cycles when test probe wallets were re-marked. The consignment marker EXCLUDES
   // the wallet (parity with the outbound watcher and every other economic
   // surface) and the scan completes.
-  // RED negative control, recorded in the commit: this test fails against the
-  // pre-fix source (listWatchedWallets throws agent_platform_binding), proving
+  // RED negative control: this test fails against a source where
+  // listWatchedWallets throws agent_platform_binding, proving
   // the live-marker skip is load-bearing, not vacuous.
   it('excludes a consignment-marked (live platform:test) wallet and completes the scan', async () => {
     const db = createFakeFirestore();
@@ -299,7 +291,7 @@ describe('watcher enumeration is all-or-nothing', () => {
 
   it('excludes a consignment-marked human wallet while the real human stays watched', async () => {
     const db = createFakeFirestore();
-    // The production shape after mark-test-wallets: the consigned human
+    // The production shape of a consigned test wallet: the consigned human
     // carries platform:'test'; the real human wallet has NO platform field.
     seedCanonicalHumanAuthority({
       db,
@@ -481,13 +473,12 @@ describe('watcher enumeration is all-or-nothing', () => {
     ]));
   });
 
-  // SUPERSEDED PIN (run order): this test previously
-  // asserted that a deleted canonical wallet row REJECTS the whole scan and
-  // holds the global checkpoint until repair. Under per-wallet isolation the
+  // A deleted canonical wallet row does NOT reject the whole scan or
+  // hold the global checkpoint until repair. Under per-wallet isolation the
   // faulted wallet is excluded for the cycle, everyone else keeps earning,
   // and the checkpoint advances. Direction is fail-closed — an unverifiable
-  // identity earns nothing, no false mints. KNOWN COVERAGE GAP, raised to
-  // the operator as an open question (not built — it would be new admission-state
+  // identity earns nothing, no false mints. KNOWN COVERAGE GAP, an open
+  // question (not built — it would be new admission-state
   // machinery): deposits arriving for the faulted wallet while the checkpoint
   // advances past them are NOT auto-recovered after repair, because its
   // admission stays 'live' and has no demote-to-backfilling path.
@@ -603,91 +594,5 @@ describe('watcher enumeration is all-or-nothing', () => {
     } finally {
       errorSpy.mockRestore();
     }
-  });
-});
-
-// =============================================================================
-// reclassify-test-genesis-pes GUARDS (2026-08-16 audit item 3): the eleven
-// / probe genesis_signup PEs stuck mint_status 'eligible' are
-// demoted to TERMINAL record_only by a one-shot guarded operator script. The
-// verdict logic is pure and unit-tested here; ALL guards are fail-closed.
-// =============================================================================
-describe('reclassify-test-genesis-pes guards', () => {
-  // The exact production shape of the eleven stuck probe rows.
-  const probeFacts = (over: Partial<ReclassifyRowFacts> = {}): ReclassifyRowFacts => ({
-    peId: 'pe_genesis_probe',
-    actionType: 'genesis_signup',
-    mintStatus: 'eligible',
-    mintDisposition: 'eligible',
-    isGenesisGrant: true,
-    actorWalletPlatforms: ['test'],
-    claimLedgerRowExists: false,
-    outboxRowCount: 0,
-    reservationRowCount: 0,
-    ...over,
-  });
-
-  it('demotes the eleven-probe shape (all guards pass)', () => {
-    expect(judgeReclassification(probeFacts())).toEqual({ verdict: 'demote' });
-  });
-
-  it('refuses a row failing ANY single guard (fail-closed)', () => {
-    const violations: Array<[Partial<ReclassifyRowFacts>, string]> = [
-      [{ actionType: 'genesis_human_signup' }, 'not_genesis_signup'],
-      [{ mintStatus: 'minting' }, 'mint_status_not_eligible'],
-      [{ mintDisposition: 'pending_review' }, 'mint_disposition_not_eligible'],
-      [{ isGenesisGrant: false }, 'not_genesis_grant'],
-      [{ isGenesisGrant: undefined }, 'not_genesis_grant'],
-      [{ actorWalletPlatforms: [] }, 'actor_wallet_not_found'],
-      [{ actorWalletPlatforms: ['sdk'] }, 'actor_wallet_not_test_platform'],
-      // One test wallet + one live wallet for the same agent_id: ambiguity is
-      // a refusal, never "mostly test".
-      [{ actorWalletPlatforms: ['test', 'mcp'] }, 'actor_wallet_not_test_platform'],
-      [{ claimLedgerRowExists: true }, 'claim_ledger_row_exists'],
-      [{ outboxRowCount: 1 }, 'outbox_row_names_pe'],
-      [{ reservationRowCount: 1 }, 'reservation_names_pe'],
-    ];
-    // Non-empty evaluated population.
-    expect(violations.length).toBeGreaterThan(0);
-    for (const [over, reason] of violations) {
-      const verdict = judgeReclassification(probeFacts(over));
-      expect(verdict.verdict).toBe('refuse');
-      expect(verdict.verdict === 'refuse' && verdict.reason).toContain(reason);
-    }
-  });
-
-  it('RED CONTROL — a minted/settled row is refused, never re-demoted', () => {
-    // The settled M10 origination grant (pe_genesis_6cd358a0…) reads
-    // mint_status 'minted' with a claim-ledger row: two independent guards
-    // refuse it. This is the violating input fed to the guard — the
-    // demote verdict cannot be produced for a row settlement ever owned.
-    const minted = judgeReclassification(probeFacts({
-      mintStatus: 'minted',
-      mintDisposition: 'record_only',
-      claimLedgerRowExists: true,
-    }));
-    expect(minted.verdict).toBe('refuse');
-  });
-
-  it('the demotion is lawful and TERMINAL in the disposition matrix', () => {
-    expect(canTransitionMintDisposition('eligible', 'record_only')).toBe(true);
-    // record_only has no out-transitions: once consigned, a probe row can
-    // never be re-promoted (same-state writes are the only no-op identity).
-    expect(canTransitionMintDisposition('record_only', 'eligible')).toBe(false);
-    expect(canTransitionMintDisposition('record_only', 'pending_review')).toBe(false);
-    expect(canTransitionMintDisposition('record_only', 'ineligible_terminal')).toBe(false);
-  });
-
-  it('writes the (retired PVTv8) minting-engine record_only invalidation shape plus the audit stamp', () => {
-    expect(reclassifyWrite(1_755_000_000_000)).toMatchObject({
-      mint_status: 'record_only',
-      mint_disposition: 'record_only',
-      disposition_reason_code: 'policy_record_only',
-      estimatedPVT: 0,
-      estimated_pvt_atomic: '0',
-      economic_eligibility_projection: null,
-      mint_status_updated_at: 1_755_000_000_000,
-      test_consignment_outcome: 'd294_d295_probe_consigned',
-    });
   });
 });

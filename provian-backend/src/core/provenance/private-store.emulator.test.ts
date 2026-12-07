@@ -4,7 +4,14 @@ import {privateFirestore,privateStorageId,encodePrivateRecord,decodePrivateRecor
 import {PRIVATE_RETENTION_STATE_COLLECTION,PRIVATE_RETENTION_STATE_DOC} from './private-retention';
 import {buildActPages,meterActPageId} from '../meter/meter-act-pages';
 import {takeCutoverInventory} from '../pvt/cutover/cutover-inventory';
-import {forEachPrivateMigrationPage} from '../../../scripts/lib/private-migration-page';
+/** Independent representation transactions, eight at a time; finish the batch even if one refuses. */
+async function forEachPrivateMigrationPage<T>(rows:readonly T[],visit:(row:T)=>Promise<void>):Promise<void> {
+ for(let start=0;start<rows.length;start+=8){
+  const results=await Promise.allSettled(rows.slice(start,start+8).map(row=>Promise.resolve().then(()=>visit(row))));
+  const failure=results.find((result):result is PromiseRejectedResult=>result.status==='rejected');
+  if(failure)throw failure.reason;
+ }
+}
 const local=process.env.FIRESTORE_EMULATOR_HOST;
 const suite=local&&/^(127\.0\.0\.1|localhost):\d+$/.test(local)?describe:describe.skip;
 jest.setTimeout(45_000);

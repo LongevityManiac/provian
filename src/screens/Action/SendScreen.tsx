@@ -13,7 +13,7 @@ import { useTheme } from '../../theme';
 import * as Haptics from 'expo-haptics';
 import PolicyEngine from '../../core/policy/PolicyEngine';
 import ProvenanceEnvelopeManager from '../../core/provenance/ProvenanceEnvelopeManager';
-// [F19] Kept for the first-party Emergency-Stop check only. The agent-initiated
+// Kept for the first-party Emergency-Stop check only. The agent-initiated
 // Send path (AgentSpendRequest / AgentAuthorizationResult / AgentAuthorizationToken)
 // was DELETED — it was DEV-simulator scaffolding that executed an agent-attributed
 // on-chain send through first-party TransactionService, bypassing
@@ -24,8 +24,6 @@ import CoercionWatch from '../../core/security/CoercionWatch';
 import RiskEngine from '../../core/risk/RiskEngine';
 import { requireBiometric, BiometricAuthError, BiometricNotAvailableError } from '../../core/security/requireBiometric';
 import AddressHistoryService, { Contact, ChainType as ContactChainType } from '../../core/protection/AddressHistoryService';
-// [F19] CoolingPeriod / UnderstandingTest were only used by the deleted
-// agent-initiated Send friction steps.
 import WarningScreen from '../../components/WarningScreen';
 
 // Chain utilities
@@ -63,7 +61,7 @@ import BackButton, { BACK_BUTTON_SIZE } from '../../components/BackButton';
 import { assetUsdValue, formatUsd, hasKnownPrice } from '../../utils/fiatDisplay';
 import { canonicalizeAmount, sendDecimalsOf } from '../../core/wallet/amountInput';
 
-// [F19] REASON_CODE_LABEL_KEYS / formatReasonCode were only used to render the
+// REASON_CODE_LABEL_KEYS / formatReasonCode were only used to render the
 // deleted agent-authorization reason codes; the surviving reason-code renderer
 // lives in AgentAuthorizationScreen.
 
@@ -196,7 +194,7 @@ const SendScreen = ({ navigation, route }: any) => {
     // Auto-select cheapest chain when asset changes
     useEffect(() => {
         if (isMultiChain && availableChains.length > 0 && selectedAsset) {
-            // The row the person tapped decides the starting network (2026-10-17); the picker
+            // The row the person tapped decides the starting network; the picker
             // still offers the others.
             setSelectedChainId(defaultSendChainId(selectedAsset.chain, availableChains));
         } else {
@@ -341,7 +339,7 @@ const SendScreen = ({ navigation, route }: any) => {
             return;
         }
 
-        // Chunk-J J-1: the typed amount in canonical form (2026-10-17: a locale comma, a
+        // The typed amount in canonical form (a locale comma, a
         // thousands separator or too many decimals used to reach the chain service as typed, and
         // the review showed parseFloat's reading of it).
         const sendDecimals = sendDecimalsOf(asset);
@@ -362,7 +360,7 @@ const SendScreen = ({ navigation, route }: any) => {
         const checked = { recipient: recipientAddress, amount: canonical.value, asset: asset.symbol, chain: asset.chain, chainId: currentChainId };
         reviewedRef.current = null;
 
-        // Chunk-J J-2: Insufficient-balance pre-check. The policy layer does
+        // Insufficient-balance pre-check. The policy layer does
         // not catch this, and chain services surface it as a cryptic node
         // error deep in the send flow.
         //
@@ -397,7 +395,7 @@ const SendScreen = ({ navigation, route }: any) => {
             return;
         }
 
-        // Chunk-J J-3: Self-send detection. Users occasionally paste their
+        // Self-send detection. Users occasionally paste their
         // own receive address - ETH into ETH, USDC into USDC. These send fine
         // on-chain but waste fees. Warn explicitly and require confirmation.
         if (address && recipientAddress.toLowerCase() === address.toLowerCase()) {
@@ -433,7 +431,7 @@ const SendScreen = ({ navigation, route }: any) => {
         }
         if (asset.chain === 'Solana' && asset.symbol === 'SOL' && !asset.tokenAddress) {
             // A native SOL send must leave the wallet empty or rent-exempt after the fee; the
-            // node otherwise rejected it after Face ID with a raw error (2026-10-17).
+            // node otherwise rejected it after Face ID with a raw error.
             try {
                 const funding = await withTimeout(solanaTransactionService.solSendSolRequirement({
                     from: solanaAddress || '',
@@ -647,7 +645,7 @@ const SendScreen = ({ navigation, route }: any) => {
         }
     };
 
-    // [F19] handleAgentAuthorization / handleHumanApproval DELETED with the
+    // handleAgentAuthorization / handleHumanApproval DELETED with the
     // agent-initiated Send path — this screen is first-party only (the owner
     // operating their own wallet, gated by mandatory review + biometric). The
     // agent/human-WalletConnect governance pipeline lives elsewhere; per CLAUDE.md
@@ -661,7 +659,7 @@ const SendScreen = ({ navigation, route }: any) => {
     const [peDeferred, setPeDeferred] = React.useState(false);
 
     const handleConfirm = async () => {
-        // Chunk-J J-4: Idempotent guard. `loading` also disables the step
+        // Idempotent guard. `loading` also disables the step
         // transition at the render layer, but a rapid double-tap can fire
         // two handleConfirm calls before React commits state. Swallow the
         // second call unconditionally.
@@ -687,7 +685,7 @@ const SendScreen = ({ navigation, route }: any) => {
             return;
         }
 
-        // Chunk-J J-5: Biometric gate on the money path. Previously the
+        // Biometric gate on the money path. Previously the
         // only biometric prompt in the send flow was the one the OS shows
         // when WalletLockScreen unlocked the app - a stolen-but-unlocked
         // phone could approve a send with no user-facing confirmation.
@@ -827,7 +825,7 @@ const SendScreen = ({ navigation, route }: any) => {
                             usdValue: getAmountUsd(),
                             timestamp: Date.now(),
                         // Cached under the address the history is READ under (the primary EVM
-                        // address), so a Solana send shows up at once too (2026-10-17).
+                        // address), so a Solana send shows up at once too.
                         }, address || undefined);
                     } catch (histErr) {
                         console.error('[Send] Local history insert failed (non-fatal):', histErr);
@@ -1383,7 +1381,7 @@ const SendScreen = ({ navigation, route }: any) => {
                     </ScrollView>
                 )}
 
-                {/* [F19] agent_auth / cooling / understanding step renders were
+                {/* agent_auth / cooling / understanding step renders were
                     removed with the agent-initiated Send path. */}
 
                 {step === 'blocked' && (

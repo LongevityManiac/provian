@@ -37,8 +37,7 @@ export const PROVIAN_FILE_MODE = FILE_MODE;
 
 /**
  * Ensure ~/.provian exists with a private mode, failing loudly if it is more
- * permissive than 0755. Shared with agent-config so the directory permission
- * discipline lives in one place.
+ * permissive than 0755.
  */
 export function ensureProvianDir(): void {
   ensureSessionDir();

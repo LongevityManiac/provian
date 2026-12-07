@@ -61,7 +61,7 @@ import {
   seedHealthyCutoverStore,
 } from '../__test-helpers__/healthy-cutover-store';
 
-/** `provian-backend/` — three levels up from `src/core/pvt/wp11`. */
+/** `provian-backend/` — four levels up from `src/core/pvt/cutover`. */
 const BACKEND_ROOT = path.resolve(__dirname, '..', '..', '..', '..');
 
 // ===========================================================================
@@ -456,23 +456,21 @@ describe('HARD STOP 4 — the reconciliation cannot write', () => {
 });
 
 // ===========================================================================
-// HARD STOP 6 — INVERTED FOR STATUS.md POST-ARM.
+// HARD STOP 6 — INVERTED FOR THE STATUS RECORD POST-ARM.
 //
-// The original stop was "never write READY-TO-ARM or any arming status into
-// STATUS.md", and it was correct for exactly as long as the kernel was unarmed.
-// Arming happened on Base mainnet and was independently verified 25/0,
-// which turned the guard against the honest document: STATUS.md line 8 records
-// the armed posture, so the pre-arm assertion went RED on master and stayed
-// there. Deleting the guard would have discarded a working detector; the
-// correct move is to invert the half that expired.
+// The pre-arm stop was "never write READY-TO-ARM or any arming status into the
+// status record", correct for exactly as long as the kernel was unarmed.
+// Arming happened on Base mainnet and was independently verified, so the
+// half that expired is inverted rather than deleted (deleting it would
+// discard a working detector).
 //
-//   STATUS.md            — must now RECORD arming (existential, post-arm).
+//   status record        — must RECORD arming (existential, post-arm).
 // activation_PRE_ARM_REPORT — its frozen BODY must still declare NONE. It documents
 //                          the pre-arm posture as evidence and the body is never
-//                          retro-edited, so this half of the original stop is
-// unchanged. added ONE bounded historical banner at
-//                          the top (between the markers below) that says arming has
-//                          since happened and points at STATUS.md — so a reader of
+//                          retro-edited, so this half of the stop is
+//                          unchanged. ONE bounded historical banner at
+//                          the top (between the markers below) says arming has
+//                          since happened — so a reader of
 //                          the file is not told "NOT ARMED" as if it were current.
 //                          The banner is the ONLY place an arming mention may
 //                          stand: it must be unique, short, and closed before the
@@ -906,10 +904,8 @@ describe('no test redeclares a literal its module already owns', () => {
   // detector skips literals under two characters (`'0'` is one) and only
   // compares a TEST against a MODULE, never module against module — so
   // re-spelling `BigInt(KERNEL_NEXT_FINALIZED_CURSOR_START)` as `BigInt('0')`
-  // is invisible to it (, demonstrated by severing the
-  // binding and watching this stay green). That property is checked by
-  // `bindsCursorToSharedConstant` in `arming/arm-guards.ts`, which has its own
-  // negative control.
+  // is invisible to it (demonstrated by severing the
+  // binding and watching this stay green).
   const AUDITED_DIRS = ['cutover', 'policy', '__test-helpers__', 'arming'];
 
   const corpus = (): { path: string; source: string }[] => {
@@ -973,16 +969,16 @@ describe('no test redeclares a literal its module already owns', () => {
 });
 
 // ===========================================================================
-// T4 — RETURN TO THE GATE. C1, C3 and C6 under the standing rulings.
+// T4 — RETURN TO THE GATE. C1, C3 and C6 under the standing rules.
 //
-// The rulings are not re-raised. What changes here is that each verdict is
+// Each verdict is
 // COMPUTED from evidence on every run instead of restated from a hand
 // enumeration made once, on one day, and thereafter believed.
 // ===========================================================================
 
 describe('C1 — a real mint is in scope, structurally', () => {
   it('all five documents are mint-carrying, and the guard refuses to exclude any of them', () => {
-    // The ruling as an invariant rather than a sentence: even if a future edit
+    // The rule as an invariant rather than a sentence: even if a future edit
     // sets `excluded: true` on all five, none can enter the exclusion set.
     const asks = C1_SCOPE_EVIDENCE.map((r) => ({ ...r, excluded: true }));
     const derived = deriveScopeExclusions(asks);
@@ -1003,7 +999,7 @@ describe('C6 — the downgrade verdict is derived, not asserted', () => {
 
   it('finds every writer of pool_minted_pvt, and classifies each', () => {
     const writers = findPoolCounterWriters(BACKEND);
-    // M4 (Q3/C6): the counter is now MONOTONIC. Both reducers are gone —
+    // The counter is MONOTONIC. Both reducers are gone —
     // `rollbackGenesisIssuance` refuses instead of decrementing, and the
     // cleanup script's bare decrement is routed through the chokepoint, which
     // refuses. `confirmGenesisPendingCacheReReserve`'s re-debit is refused too,
@@ -1064,11 +1060,10 @@ describe('C6 — the downgrade verdict is derived, not asserted', () => {
   });
 
   it('BOTH PROOFS NOW HOLD — C6 is a DOCUMENTED VARIANCE, not a blocker ', () => {
-    // Proof (b) landed at M4/ (the monotonic chokepoint). Proof (a)
-    // landed 2026-07-28: the operator resolved it by removing the cleanup script
-    //, where had only routed its decrement through the refusing
-    // chokepoint. The ruling encoded in `judgeC6Downgrade` is
-    // UNTOUCHED — the conjunction now genuinely holds, which downgrades C6
+    // Proof (b) is the monotonic chokepoint. Proof (a) is the removal of the
+    // cleanup script, which before had only routed its decrement through the
+    // refusing chokepoint. The rule encoded in `judgeC6Downgrade` is
+    // UNTOUCHED — the conjunction genuinely holds, which downgrades C6
     // from blocker to documented variance. No corrective value was written in
     // either direction: pool and ledger still disagree, and that variance is
     // what the standard-lane settlement gate pins. Restoring the script — or

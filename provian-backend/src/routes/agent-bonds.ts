@@ -10,7 +10,7 @@
  * POST /claim/:claimId/resolution - Observe the on-chain Court settlement
  * GET /claim/:claimId - Get claim status and history
  * GET /requirements/:autonomyLevel - Get bond requirements for a level
- * GET /status/:agentId - Check bond status (used by FrictionRouter)
+ * GET /status/:agentId - Check bond status
  *
  * History: previously mounted at /v1/insurance with a /bond/ sub-prefix
  * on the lookup/post/renew/withdraw routes. The institution name was

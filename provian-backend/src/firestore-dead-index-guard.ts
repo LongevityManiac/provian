@@ -1,13 +1,11 @@
 /**
- * Guard for the two DEAD `pe_history` composite indexes deleted in the
- * close-out — `(minted ASC, timestamp ASC)` and `(userId ASC, minted ASC,
+ * Guard for the two DEAD `pe_history` composite indexes — `(minted ASC, timestamp ASC)` and `(userId ASC, minted ASC,
  * timestamp DESC)` and for the retired PVTv8 `minted` boolean they were
  * built on.
  *
- * WHAT WAS PROVEN before deleting them: every query on `minted` in the tree
- * (`scripts/migrate-mint-status.ts`, `scripts/count-pe-data.ts`,
- * `scripts/count-pe-data2.ts`) is a single-field equality with NO `orderBy`,
- * which Firestore serves from the automatic single-field index. No composite
+ * WHAT WAS PROVEN before deleting them: every query on `minted` in the tree was
+ * a single-field equality with NO `orderBy`, which Firestore serves from the
+ * automatic single-field index. No composite
  * index that includes `minted` served any query, so every PE write maintained
  * both for nothing — and both were low-cardinality-led, the H5 sequential-
  * hotspot shape.
@@ -67,7 +65,7 @@ export function findMintedPeHistoryIndexes(indexes: readonly DeclaredIndex[]): D
  * H5 migration replaced with their `index_shard`-prefixed twins —
  * `(mint_status, timestamp)`, `(mint_status, jurisdiction_context, timestamp)`
  * and `(mint_status, timestamp, peId)`. They were deleted LIVE after the reader
- * cutover (`scripts/backfill-pe-history-index-shard.ts --cutover`,) and
+ * cutover and
  * removed from the declared file in the same change, because
  * `deploy-firestore-indexes.js` is additive and would otherwise re-create them
  * at the next deploy. `(mint_status, peId)` is NOT legacy — the settlement

@@ -2,8 +2,7 @@
  * Synthetic-vector tests for the four known P-256 SE/StrongBox interop
  * quirks the verifier defends against. Test vectors are generated with
  * @noble/curves/p256 - these are unit tests for the verifier, not
- * end-to-end tests against real hardware. The round-trip harness at
- * scripts/se-roundtrip-test.ts is the on-device sibling.
+ * end-to-end tests against real hardware.
  */
 
 import { describe, it, expect } from 'vitest';

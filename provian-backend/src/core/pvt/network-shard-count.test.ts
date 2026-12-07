@@ -1,5 +1,5 @@
 /**
- * Network counter write-shard count (H4).
+ * Network counter write-shard count.
  *
  * THE CEILING. Firestore sustains roughly one write per second per document, so
  * the shard count is literally the network-wide accrual write ceiling: at 10
@@ -70,8 +70,8 @@ describe('network write-shard count', () => {
     // summing.
     //
     // THIS TEST WAS ITSELF TOO NARROW AND WAS CAUGHT IN REVIEW: it read ONE
-    // script by name and declared "exactly ONE definition", while
-    // `rebuild-network-shards.ts` sat beside it with its own copy — and its
+    // script by name and declared "exactly ONE definition", while a second
+    // rebuild script sat beside it with its own copy — and its
     // regex (`const SHARD_COUNT = \d+`) would not even have matched that copy's
     // `const NETWORK_SHARD_COUNT = 10` form. It now sweeps the whole scripts
     // directory and matches BOTH spellings.
@@ -81,21 +81,19 @@ describe('network write-shard count', () => {
     expect(files.length).toBeGreaterThan(5);
 
     const redeclaration = /const\s+(?:NETWORK_)?SHARD_COUNT\s*(?::[^=]+)?=\s*\d+/;
-    const offenders: string[] = [];
-    const importers: string[] = [];
-    for (const file of files) {
-      const text = fs.readFileSync(path.join(scriptsDir, file), 'utf8');
-      if (redeclaration.test(text)) offenders.push(file);
-      if (text.includes("NETWORK_SHARD_COUNT } from '../src/core/pvt/durable-accrual-effects'")) {
-        importers.push(file);
-      }
-    }
+    const offendersIn = (texts: ReadonlyArray<[string, string]>): string[] =>
+      texts.filter(([, text]) => redeclaration.test(text)).map(([file]) => file);
+    const real = files.map((file): [string, string] => [file, fs.readFileSync(path.join(scriptsDir, file), 'utf8')]);
 
-    expect(offenders).toEqual([]);
-    // CONTROL: the scripts that USE the count import it, so an empty offender
-    // list cannot simply mean no script mentions sharding at all.
-    expect(importers.sort()).toEqual(
-      ['rebuild-network-pe-counters.ts', 'rebuild-network-shards.ts'],
-    );
+    expect(offendersIn(real)).toEqual([]);
+    // RED CONTROL: the same sweep over the real population plus one planted
+    // copy in each spelling names exactly the planted files, so an empty
+    // offender list above cannot mean the pattern matches nothing.
+    const planted: Array<[string, string]> = [
+      ['__planted_a.ts', 'const SHARD_COUNT = 10;'],
+      ['__planted_b.ts', 'const NETWORK_SHARD_COUNT: number = 10;'],
+      ['__benign.ts', "import { NETWORK_SHARD_COUNT } from '../src/core/pvt/durable-accrual-effects';"],
+    ];
+    expect(offendersIn([...real, ...planted])).toEqual(['__planted_a.ts', '__planted_b.ts']);
   });
 });

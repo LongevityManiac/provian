@@ -18,7 +18,7 @@
  *    })
  *
  *    This is fail-closed: device passcode CANNOT be substituted for
- *    biometric. The audit (Theme 5 / C-17) found 15+ screens that allowed
+ *    biometric. An audit found 15+ screens that allowed
  *    `disableDeviceFallback: false`, which lets a stolen-but-unlocked
  *    phone approve high-stakes wallet operations.
  *
@@ -33,15 +33,11 @@
  * Callers should `try { await requireBiometric(...) } catch (e) { ... }`
  * and abort the sensitive operation on any throw.
  *
- * NOTE: For the existing batch-signing path (auto_approve / soft_confirm
- * lanes that open a 60-second KeyStore validity window on Android), use
- * `authenticateForSigning` from `./biometricGate` instead - that helper
- * deals with the iOS/Android KeyStore-binding asymmetry. requireBiometric
- * is the right choice for one-shot, hard-confirm operations.
+ * requireBiometric is for one-shot, hard-confirm operations.
  */
 
 import * as LocalAuthentication from 'expo-local-authentication';
-// [Audit L-3] AsyncStorage import removed - biometric fallback flag now
+// AsyncStorage import removed - biometric fallback flag now
 // uses HMAC-protected storage (see hmacAsyncStorage.ts import below).
 
 // =============================================================================
@@ -58,7 +54,7 @@ import * as LocalAuthentication from 'expo-local-authentication';
 // We cache the flag in module memory after the first read to avoid hitting
 // AsyncStorage on every signing operation.
 
-// [Audit L-3] Use HMAC-protected storage so an attacker with filesystem
+// Use HMAC-protected storage so an attacker with filesystem
 // access cannot flip this flag to downgrade biometric to passcode-only.
 import { setItemHmac, getItemHmac, removeItemHmac } from './hmacAsyncStorage';
 import { translate } from '../../i18n/translate';
@@ -143,7 +139,7 @@ export class BiometricAuthError extends Error {
   }
 }
 
-// [Audit H-6] App-level rate limiting on biometric failures.
+// App-level rate limiting on biometric failures.
 // The OS enforces its own lockout (typically 5 attempts), but a malicious
 // script could rapidly invoke requireBiometric to trigger the OS lockout,
 // denying the user biometric access across ALL apps. This cooldown prevents
@@ -228,7 +224,7 @@ async function authenticateBiometricActionInner<T>(authenticate: (allowPasscode:
 }
 
 async function requireBiometricInner(promptMessage: string, biometricOnly: boolean): Promise<true> {
-  // [Audit H-6] Check rate limit before prompting
+  // Check rate limit before prompting
   const now = Date.now();
   if (now < cooldownUntil) {
     throw new BiometricRateLimitError(cooldownUntil - now);
@@ -261,7 +257,7 @@ async function requireBiometricInner(promptMessage: string, biometricOnly: boole
     // toward the module-global cooldown; a cancel aborts the operation but
     // never arms a cooldown that would then lock a different gate.
     if (!isCancelAuthError(authError)) {
-      // [Audit H-6] Track consecutive failures and apply cooldown
+      // Track consecutive failures and apply cooldown
       consecutiveFailures++;
       if (consecutiveFailures >= FAILURE_THRESHOLD) {
         const cooldownMs = Math.min(

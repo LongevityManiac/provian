@@ -304,7 +304,7 @@ async function evaluatePolicyInternal(
         // Any violation = block
         suggestedLane = 'block';
     } else if (nonFinancialResult.forceHardConfirm) {
-        // [Fix F7] Non-financial controls computed a forceHardConfirm signal
+        // Non-financial controls computed a forceHardConfirm signal
         // (capability disabled, controls/metadata missing, sensitive data type).
         // Previously this signal was dropped and the action leaked to soft_confirm
         // (or auto-approve), downgrading Face ID to tap-to-approve. Honor it.
@@ -445,7 +445,7 @@ interface NonFinancialEvaluationResult {
  *
  * Exported so the authorization gate can route the dedicated non-financial
  * action handlers (communicate/commit/share_data) through the same controls
- * (see AgentAuthorizationGate.authorizeNonFinancialAction, Fix F3).
+ * (see AgentAuthorizationGate.authorizeNonFinancialAction).
  */
 export function evaluateNonFinancialAction(
     request: AgentSpendRequest,
@@ -733,7 +733,7 @@ function evaluateShareDataAction(
     // Add extra risk for sensitive data types. Spec: share_data ALWAYS pushes for
     // medical/financial/identity/credentials, so force hard_confirm rather than
     // merely raising the risk score - otherwise a configured allowlist could let a
-    // sensitive-data share auto-approve. (Fix F3)
+    // sensitive-data share auto-approve.
     const sensitiveTypes = ['medical', 'financial', 'identity', 'credentials'];
     if (sensitiveTypes.includes(metadata.dataType)) {
         riskScore += 10;
@@ -748,7 +748,7 @@ function evaluateShareDataAction(
 
 /**
  * Check if a non-financial action should force hard_confirm.
- * Used by FrictionRouter to determine final lane.
+ * Decides whether the action takes the hard_confirm lane.
  */
 export function shouldForceHardConfirmForNonFinancial(
     request: AgentSpendRequest,

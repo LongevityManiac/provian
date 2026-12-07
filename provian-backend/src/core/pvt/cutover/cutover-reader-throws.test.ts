@@ -415,7 +415,7 @@ describe('the registry-bound batchMinted reader', () => {
 });
 
 describe('the window, and ONE definition of epochZeroStartsAt', () => {
-  it('records 2026-08-03 → 2027-01-01 (open through 2026-12-31), now ARMED (Phase 2,)', () => {
+  it('records 2026-08-03 → 2027-01-01 (open through 2026-12-31), now ARMED', () => {
     const w = PROPOSED_GENESIS_CAMPAIGN_POLICY.window;
     expect(w.start_ms).toBe(1_785_715_200_000);
     expect(w.end_ms).toBe(1_798_761_600_000);
@@ -431,7 +431,7 @@ describe('the window, and ONE definition of epochZeroStartsAt', () => {
     }
   });
 
-  it('the ARMED checked-in singleton opens the enqueue gate exactly within the window (Phase 2 + RED control)', () => {
+  it('the ARMED checked-in singleton opens the enqueue gate exactly within the window (+ RED control)', () => {
     // Positive: the live gate (proposedArmedGenesisWindow, read through the
     // exported shouldEnqueueGenesisQualification) admits an in-window qualifying
     // act on the CHECKED-IN singleton — this is the operator’s "proposedArmedGenesisWindow()
@@ -451,7 +451,7 @@ describe('the window, and ONE definition of epochZeroStartsAt', () => {
   });
 
   it('EXACTLY ONE definition of epochZeroStartsAt exists in the off-chain tree', () => {
-    // found a SECOND hardcoded copy in pvt9-arming-inputs.ts that silently
+    // found a SECOND hardcoded copy in the arming-inputs module that silently
     // kept the old date when the window moved. Zero hits is the strongest form of
     // "exactly one definition": the single definition is DERIVED from the window
     // (`epochZeroStartsAtFromWindow()`), so no date literal is assigned anywhere.
@@ -528,13 +528,6 @@ describe('the window, and ONE definition of epochZeroStartsAt', () => {
         try { fs.unlinkSync(full); } catch { /* best effort */ }
       }
     }
-  });
-
-  it('the one derivation still equals the window open exactly', async () => {
-    const { PVT9_ARMING_INPUTS } = await import('../policy/pvt9-arming-inputs');
-    expect(Date.parse(PVT9_ARMING_INPUTS.epochZeroStartsAt))
-      .toBe(PROPOSED_GENESIS_CAMPAIGN_POLICY.window.start_ms);
-    expect(PVT9_ARMING_INPUTS.epochZeroStartsAt).toBe('2026-08-03T00:00:00Z');
   });
 });
 

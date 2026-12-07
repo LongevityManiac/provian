@@ -249,7 +249,6 @@ const ESCROW_FREE_ENTRY_MODULES: readonly string[] = [
   'core/pvt/settlement/operator-runtime.ts',
   'core/pvt/settlement/claim-inlet.ts',
   'core/meter/meter-settlement.ts',
-  'core/pvt/settlement/leg-sum-audit.ts',
   'core/payout/on-demand-payout.ts',
   'core/payout/payout-runtime.ts',
   'routes/payout.ts',

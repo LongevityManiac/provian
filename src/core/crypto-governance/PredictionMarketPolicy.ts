@@ -12,8 +12,7 @@
  *     → CryptoSpendingGovernance (general crypto policy)
  *       → CryptoTransactionClassifier (identifies prediction market)
  *         → PredictionMarketPolicy (this module - specialized rules)
- *           → FrictionRouter (friction lane assignment)
- *             → Signing (Secure Enclave)
+ *           → Signing
  *
  * DESIGN PRINCIPLE: "We don't block prediction markets. We make them safe
  * for agents to use with human oversight."
@@ -102,7 +101,7 @@ export interface PredictionMarketPolicyConfig {
      * Profit-take trigger.
      * When cumulative profit hits target, execute the specified action.
      *
-     * Phase 2.21: dropped 'withdraw' from the action union - there was
+     * There is no 'withdraw' in the action union - there was
      * never a code path that implemented "pull funds" and the dead case
      * meant a config could specify it and silently do nothing. The two
      * remaining actions:

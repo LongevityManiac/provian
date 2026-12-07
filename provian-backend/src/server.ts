@@ -87,7 +87,7 @@ import {
   resolveContributorIdentities,
   type CurrentSettlementProjectionContext,
 } from './core/pvt/policy/economic-projection';
-// M5: the dashboard read is the accrual-time aggregate (frozen totals +
+// The dashboard read is the accrual-time aggregate (frozen totals +
 // live 72h tail), not the O(history) fold. Same result shape; the fold is the
 // reference it is reconciled against and the fallback it serves on drift.
 import { emptyAggregateReadTrace, readEconomicAccrualProjection } from './core/pvt/policy/economic-aggregate-read';
@@ -169,7 +169,7 @@ import {
   resolveRelayUrl,
 } from './core/setup-command';
 import { buildAgentDeviceInstallLines } from './core/agent-bootstrap-script';
-// P4-13: passkey router is unmounted until its registration half exists (see
+// The passkey router is unmounted until its registration half exists (see
 // the /v1/auth/passkey mount site below). Import retained, commented, for the
 // eventual re-enable.
 // import { createPasskeyAuthRouter } from './routes/passkey-auth';
@@ -311,7 +311,6 @@ app.use(burnTimingMiddleware);
 // per-IP rate limit on unauthenticated routes (including
 // /v1/wallet/agent/create) into a single global bucket. Setting trust proxy
 // to 1 makes Express read X-Forwarded-For and assign the first hop to req.ip.
-// Re-audit MED-1 (docs/audit/chunk_h_reaudit_2026_05.md §3 MED-1).
 app.set('trust proxy', 1);
 app.use((_req, _res, next) => withJurisdictionRequest(() => next()));
 // Count each request's JSON-RPC calls by provider and method (one log line per request that made any).
@@ -327,7 +326,7 @@ app.use(rpcUsageMiddleware);
 //   GET /v1/ecosystem (in routes/ecosystem.ts)
 // /mcp and /.well-known/mcp.json open on PUBLIC_LAUNCH=true OR MCP_AGENT_ONBOARDING=true
 // (routes/mcp-access.ts); MCP_AGENT_ONBOARDING is false in production until launch.
-// To flip on at launch — EXACTLY these two variables (FLIP_RUNBOOK §4.2); PUBLIC_LAUNCH=true alone
+// To open at launch — EXACTLY these two variables; PUBLIC_LAUNCH=true alone
 // is refused at boot (genesis-launch-guard: refused_minting_flag_absent), and the same two lines go
 // into provian-backend/.env.deploy so the next deploy-env.sh does not revert them:
 //   gcloud run services update provian-api --region us-central1 --project provian-ai \
@@ -340,7 +339,7 @@ console.log(`[startup] PUBLIC_LAUNCH=${PUBLIC_LAUNCH} (public discovery endpoint
 app.use(helmet());
 app.use(costCompression());
 app.use(recordResponseCompression());
-// : the database-move switch (RELAY_MAINTENANCE=1 → writes answer 503; devices queue).
+// The database-move switch (RELAY_MAINTENANCE=1 → writes answer 503; devices queue).
 app.use(maintenanceMiddleware());
 const ALLOWED_ORIGINS = [
   'https://provian.ai',
@@ -475,23 +474,22 @@ mountRetiredRecorders(app);
 // Safe PE record/history reads and the Forum remain outside the blocked set.
 app.use(createPvt9RuntimeBoundary());
 
-// M10: close every pre-launch surface an ANONYMOUS caller could reach. Mounted here, ahead of
-// all routes and all auth, because the defect it fixes was distributed: `publicDiscoveryGate`
-// was correct but mounted on three routers, so `GET /v1/agents/directory` served 200 and the
-// agent-credential doors (`/v1/agent/wallet/challenge`, `/parent-challenge`) answered 400 —
-// reaching their own validators — with `PUBLIC_LAUNCH=false`. See pre-launch-surface-gate.ts.
+// Close every pre-launch surface an ANONYMOUS caller could reach. Mounted here, ahead of
+// all routes and all auth, because a per-router gate is not enough: mounted on only some
+// routers, `GET /v1/agents/directory` would serve 200 and the agent-credential doors
+// (`/v1/agent/wallet/challenge`, `/parent-challenge`) would answer 400 — reaching their own
+// validators — with `PUBLIC_LAUNCH=false`. See pre-launch-surface-gate.ts.
 // Adds a refusal only; authenticates nobody and opens nothing.
 app.use(preLaunchSurfaceGate());
 
-// Phase 1: per-instance request counters for the operator console. In
+// Per-instance request counters for the operator console. In
 // memory only — a plain integer bump on response finish, no I/O on the hot path.
 app.use(consoleRequestCounterMiddleware());
 
 // =============================================================================
-// PHASE 2.18 (Theme 10): strip caller-asserted identity fields from request
+// Strip caller-asserted identity fields from request
 // bodies. Identity must come from authenticated session state, never from
-// client-controlled JSON fields. This middleware deletes the fields the
-// audit flagged so any handler that accidentally reaches into req.body for
+// client-controlled JSON fields. This middleware deletes those fields so any handler that accidentally reaches into req.body for
 // them will see undefined and have to use the canonical req.user / req.agentWallet
 // path instead.
 // =============================================================================
@@ -632,7 +630,7 @@ interface User {
    */
   token_type?: 'expo' | 'fcm';
   devices: { id: string; name: string; last_seen: number; created_at?: number }[];
-  // auth_secret moved to dedicated 'auth_secrets' collection (Gemini audit finding)
+  // auth_secret lives in the dedicated 'auth_secrets' collection, never here
   wallet_address?: string; // EVM address - links relay identity to on-chain identity
 }
 
@@ -663,7 +661,7 @@ interface ConnectionToken {
 // Without Redis, cache.checkRateLimit enforces the same limits per instance in memory.
 
 // =============================================================================
-// API PROXY CONFIGURATION (G-1 Security Fix)
+// API PROXY CONFIGURATION
 // =============================================================================
 // API keys are stored as environment variables on the server.
 // The client routes all requests through these proxy endpoints.
@@ -673,7 +671,7 @@ const PROXY_CONFIG = {
     apiKey: process.env.ALCHEMY_API_KEY || '',
     rpcRateLimit: 100,
   },
-  // P4-14: onramper proxy config removed — Onramper retired post-Coinbase cutover.
+  // No onramper proxy config: Coinbase Onramp is the sole fiat on-ramp.
   zeroX: {
     apiKey: process.env.ZEROX_API_KEY || '',
     rateLimit: 10,
@@ -785,13 +783,12 @@ function sanitizeUpstreamBody(input: unknown): unknown {
  * On 5xx: returns opaque 502 EXTERNAL_ERROR - upstream infrastructure
  *         failures should not be exposed to mobile clients verbatim.
  *
- * All four proxy handlers share this pattern after round-4 testing
- * revealed that the previous blanket 502 translation was hiding the
- * actual root causes (Alchemy free-tier block-range cap) behind a useless
+ * All four proxy handlers share this pattern: a blanket 502 translation
+ * would hide the actual root causes (Alchemy free-tier block-range cap) behind a useless
  * "EXTERNAL_ERROR" code.
  */
 /**
- * H-4 (audit 2026-05-11): per-call timeout for upstream proxy fetches.
+ * Per-call timeout for upstream proxy fetches.
  *
  * Without this, a stuck Alchemy/Onramper/0x/Etherscan upstream
  * pins the request indefinitely (Node's undici has no default body
@@ -899,7 +896,7 @@ function forwardUpstreamResponse(
 
 // req.user is typed globally in src/types/express.d.ts.
 
-// SECURITY: Request-bound HMAC wallet auth (v2-only since H-4) with replay
+// SECURITY: Request-bound HMAC wallet auth (v2 tokens only) with replay
 // resistance. v2 token = base64({ sub, device_id, iat, exp, jti, mth, pth, bh })
 // followed by HMAC-SHA256(payloadB64, authSecret). The shared verifier lives
 // in routes/middleware/wallet-auth.ts so the PVT router uses the same logic.
@@ -945,8 +942,8 @@ async function authenticate(req: Request, res: Response, next: NextFunction) {
       // write. The register handler burns via burnPendingDeviceSetupToken
       // after the request body validates, so a malformed or mangled paste
       // never consumes the invite; the consume-mode transaction re-runs every
-      // check, so a correct line stays single-use under races (the Phase 2.13
-      // concurrent-registration property, moved to the burn site).
+      // check, so a correct line stays single-use under races (the
+      // concurrent-registration property, enforced at the burn site).
       try {
         const prechecked = await consumeHumanDeviceToken(db, token, registrationId, 'precheck');
         if (prechecked.kind === 'user') {
@@ -1023,7 +1020,7 @@ async function checkProxyRateLimit(userId: string, service: string, maxRequests:
  * Pre-auth rate limiting (see pre-auth-rate-limit.ts). Per-client buckets are charged
  * before the shared global bucket, so a client already refused never consumes global
  * capacity. Runs BEFORE authentication, so NO bucket may be keyed on a claimed, unverified
- * identity (F38/F51/F63). Buckets:
+ * identity. Buckets:
  * - Per-IP: transport-IP bound (rl:ip:{ip} / rl:ip-fcmtoken:{ip}), an IPv6 client keyed by
  * its /64 — the pre-auth abuse bound, HIGH per the invariant.
  * - Per-credential (optional): the api-key prefix bucket (rl:apikey:{prefix})
@@ -1433,7 +1430,7 @@ app.post('/v1/users', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'device_id required' });
     }
 
-    // F54: per-IP limiter. This endpoint is unauthenticated and writes two
+    // per-IP limiter. This endpoint is unauthenticated and writes two
     // durable Firestore docs per call, so without a per-caller bound one IP can
     // loop it (bounded only by the shared global 500/2s bucket) into a
     // write-amplification DoS that also inflates the users/auth_secrets
@@ -1460,7 +1457,7 @@ app.post('/v1/users', async (req: Request, res: Response) => {
 
     const userId = `user_${uuidv4()}`;
 
-    // SECURITY FIX: C-1 - Generate cryptographic auth secret per user
+    // SECURITY: Generate a cryptographic auth secret per user
     const authSecret = crypto.randomBytes(32).toString('hex');
 
     const user: User = {
@@ -1471,7 +1468,7 @@ app.post('/v1/users', async (req: Request, res: Response) => {
     };
     if (pushToken) user.token_type = classifyToken(pushToken);
 
-    // F46: DO NOT persist a caller-supplied wallet_address here. This endpoint is
+    // DO NOT persist a caller-supplied wallet_address here. This endpoint is
     // unauthenticated with no proof of address control, so accepting `wallet_address`
     // let an attacker create shell users docs carrying a VICTIM's address —
     // which then won the `limit(1)` lottery in POST /v1/users/recover and hijacked
@@ -1638,7 +1635,7 @@ app.post('/v1/users/recover', async (req: Request, res: Response) => {
     if (msgAge > 5 * 60 * 1000 || msgAge < -60 * 1000) {
       return res.status(400).json({ error: 'Recovery timestamp expired or invalid' });
     }
-    // WS5: verify against the PINNED domain + types reconstructed server-side
+    // Verify against the PINNED domain + types reconstructed server-side
     // (recovery-eip712.ts), ignoring the client-supplied eip712.domain/types.
     // Trusting the client domain meant a same-key EIP-712 signature from another
     // dApp whose struct matched {user,timestamp,purpose} could be replayed here.
@@ -1689,7 +1686,7 @@ app.post('/v1/users/recover', async (req: Request, res: Response) => {
       }
     }
 
-    // Look up existing user by wallet_address. F46: resolve ambiguity FAIL-CLOSED.
+    // Look up existing user by wallet_address. Resolve ambiguity FAIL-CLOSED.
     // The old `.limit(1)` query picked an ARBITRARY users doc when several carried
     // the same address, so an attacker's shell doc (created via the old
     // unauthenticated POST /v1/users squat) could win the lottery and hand the
@@ -1702,10 +1699,10 @@ app.post('/v1/users/recover', async (req: Request, res: Response) => {
     const addressLc = wallet_address.toLowerCase();
     const newAuthSecret = crypto.randomBytes(32).toString('hex');
 
-    // The human-wallet OWNER is authoritative (, see lookupRecoveryUser): a
+    // The human-wallet OWNER is authoritative (see lookupRecoveryUser): a
     // `type: 'human'` wallets doc is written only through the authenticated register
     // path under an address-uniqueness index, and is read on EVERY recovery — a users
-    // doc that predates the users.wallet_address bind (F46) is otherwise invisible
+    // doc that predates the users.wallet_address bind is otherwise invisible
     // and the key holder would be handed a fresh shell account with no human wallet.
     const lookup = await lookupRecoveryUser(db as unknown as RecoveryLookupDb, wallet_address);
     if (lookup.kind === 'ambiguous') {
@@ -2034,7 +2031,7 @@ app.post('/v1/relay/connect/email-command', authenticate, async (req: Request, r
       return res.status(503).json({ error: 'email_unavailable' });
     }
 
-    // Email-abuse anti-spam (M5). This sends Provian-branded email to a
+    // Email-abuse anti-spam. This sends Provian-branded email to a
     // user-supplied address, so cap hard and fail CLOSED on a Redis outage:
     //   - per-user: 5/hour (existing)
     //   - per-email: 5/day (new) - prevents one user blasting one address.
@@ -2069,7 +2066,7 @@ app.post('/v1/relay/connect/email-command', authenticate, async (req: Request, r
         expires_at: expiresAt,
         used: false,
       });
-      // Pre-flip the SDK is unpublished (npm E404), so the emailed line is the
+      // The emailed line is the
       // hosted curl flow — the exact endpoint that consumes this token. The
       // idempotency key is minted here so a re-run replays instead of failing.
       command = buildDeviceRegisterCommand({
@@ -2078,7 +2075,7 @@ app.post('/v1/relay/connect/email-command', authenticate, async (req: Request, r
       });
     } else if (kind === 'agent_device') {
       // Agent-owned device registration (human-initiated path). Authorize via
-      // the agent wallet's linked_human_user_id. M8 ordering prevents a
+      // the agent wallet's linked_human_user_id. The check ordering prevents a
       // null-equality bypass: existence -> active -> non-null linked id ===
       // req.user.id. The minted token registers a device to the agent wallet so
       // future device PEs attribute to the agent chain.
@@ -2103,7 +2100,7 @@ app.post('/v1/relay/connect/email-command', authenticate, async (req: Request, r
         return res.status(403).json({ error: 'Not your agent' });
       }
 
-      // Mint the agent-device-registration token. Field ALLOWLIST (M6): write
+      // Mint the agent-device-registration token. Field ALLOWLIST: write
       // ONLY these keys. NEVER write api_key/api_secret/hash/salt. owner_address
       // comes from the loaded wallet doc (source of truth).
       const token = crypto.randomBytes(32).toString('hex');
@@ -2339,7 +2336,7 @@ app.get('/v1/relay/agent/:agentId/pe-activity', authenticate, async (req: Reques
 // `core/witnesses/pe-lookup.ts`.
 
 // =============================================================================
-// API PROXY ROUTES (G-1 Security Fix)
+// API PROXY ROUTES
 // =============================================================================
 // These endpoints proxy requests to external APIs, adding API keys server-side.
 // This prevents API keys from being embedded in the mobile app binary.
@@ -2358,7 +2355,7 @@ app.post('/api/proxy/alchemy/rpc/:network', authenticate, createAlchemyRpcHandle
   apiKeyConfigured: () => Boolean(PROXY_CONFIG.alchemy.apiKey),
   checkProxyRateLimit,
   rateLimitPerMin: PROXY_CONFIG.alchemy.rpcRateLimit,
-  // H-4 + one 10 s deadline over connect + headers + body, body capped.
+  // One 10 s deadline over connect + headers + body, body capped.
   fetch: (url, init, maxBytes) => fetchWithTimeout(url, init, PROXY_FETCH_TIMEOUT_MS, maxBytes),
   forwardUpstreamResponse,
   isUpstreamTimeout: (err) => err instanceof UpstreamTimeoutError,
@@ -2366,7 +2363,7 @@ app.post('/api/proxy/alchemy/rpc/:network', authenticate, createAlchemyRpcHandle
 }));
 
 /**
- * GET /api/proxy/prices — the wallet's USD price feed (item 5). The phone no
+ * GET /api/proxy/prices — the wallet's USD price feed. The phone no
  * longer calls CoinGecko itself (CoinGecko's CDN blocks per client IP); the relay
  * fetches server-side, holds each answer 60 s, and keeps a durable per-symbol
  * last-known copy so a down source is answered with last-known prices and their
@@ -2401,12 +2398,8 @@ app.get('/api/proxy/prices', authenticate, async (req: Request, res: Response) =
   }
 });
 
-// P4-14 (Pass-4 reachability audit): the /api/proxy/onramper/* handler was
-// removed. Onramper is retired as a fiat on-ramp — Coinbase Onramp (below) is
-// the sole live path. The handler 503'd on a blank ONRAMPER_API_KEY and had no
-// remaining client caller after the Coinbase cutover, so it was a dead
-// affordance. The PROXY_CONFIG.onramper entry and the mobile getOnramperUrl
-// helper were removed alongside it.
+// There is no /api/proxy/onramper/* handler: Onramper is retired as a fiat
+// on-ramp — Coinbase Onramp (below) is the sole live path.
 
 /**
  * POST /api/proxy/coinbase/session-token
@@ -2716,7 +2709,7 @@ app.get('/api/proxy/explorer/:network', authenticate, async (req: Request, res: 
     queryParams.set('apikey', apiKey);
     const externalUrl = `${EXPLORER_NETWORKS[network]}?${queryParams.toString()}`;
 
-    // H-4: 10s timeout via AbortController.
+    // 10s timeout via AbortController.
     const externalRes = await fetchWithTimeout(externalUrl);
     const data = await externalRes.json();
 
@@ -2776,8 +2769,7 @@ interface WalletDocument {
    * Test-data marker (the invariant: , 2026-08-13). 'test' excludes
    * the wallet from public network statistics — same convention as
    * agent_wallets.platform, checked via isTestPlatformWallet(). Absent on real
-   * wallets; propagated at registration for platform:'test' agent signups and
-   * backfilled by scripts/mark-test-wallets.ts.
+   * wallets; propagated at registration for platform:'test' agent signups.
    */
   platform?: string;
 }
@@ -2945,9 +2937,8 @@ app.post(
  * Returns: TrustProfile
  */
 // SECURITY: Auth handled by authenticateWalletRecorder middleware - do NOT reimplement inline.
-// The prior inline implementation decoded the wallet-auth payload without HMAC
-// verification and only checked that the stated user exists - any valid JSON
-// blob with a real user_id was accepted. See audit Theme 2.
+// An inline decode of the wallet-auth payload without HMAC verification would accept
+// any valid JSON blob with a real user_id.
 // the trust profile is readable by the phone (wallet auth) OR by an agent
 // with its own API key — the retired relay session was the only other reader.
 async function authenticateTrustReader(req: Request, res: Response, next: NextFunction) {
@@ -3179,7 +3170,7 @@ app.get('/v1/pvt/accrual', authenticateWalletRecorder, async (req: Request, res:
  * Query params: limit (default 50, max 100), offset (default 0), cursor
  * Auth: Wallet auth (the agent-session half was retired)
  *
- * M4 — `cursor` is the keyset alternative to `offset`, and supersedes it when both are
+ * `cursor` is the keyset alternative to `offset`, and supersedes it when both are
  * supplied; `nextCursor` rides in the body.
  */
 app.get('/v1/pvt/history', authenticateWalletRecorder, (_req: Request, res: Response) => {
@@ -3193,7 +3184,7 @@ app.get('/v1/pvt/history', authenticateWalletRecorder, (_req: Request, res: Resp
  * If auth header present, includes userRank and userAddress.
  *
  * the app's MyProvenance dashboard reads this, so it must serve a
- * wallet-authed caller before the flip (the app is gated by not being
+ * wallet-authed caller before launch (the app is gated by not being
  * published, not by PUBLIC_LAUNCH). isAppClientDiscoveryAdmissible admits on
  * launch OR a Bearer credential; an anonymous public-web caller (no credential)
  * still gets 404, so the non-disclosure posture is unchanged. Read per-request
@@ -3219,7 +3210,7 @@ app.get('/v1/pvt/network-stats', async (req: Request, res: Response) => {
       return res.json({ ...publicStats, ...userRankData });
     }
 
-    // H2 — SINGLE-FLIGHT the miss path. Without coalescing every request
+    // SINGLE-FLIGHT the miss path. Without coalescing every request
     // arriving inside the 30s window was its own miss and its own recompute:
     // the cost of a miss multiplied by the request rate, exactly when the
     // endpoint is busiest. IN-PROCESS only, so it coalesces per Cloud Run
@@ -3236,14 +3227,13 @@ app.get('/v1/pvt/network-stats', async (req: Request, res: Response) => {
     // Sum sharded network counters
     const counters = await readNetworkCounters();
 
-    // H2 CLOSE-OUT — the FULL `wallets` scan (and the full `pvt_accrual`
-    // scan for the weekly window) are GONE. `readNetworkStats` issues only
+    // No FULL `wallets` scan (and no full `pvt_accrual` scan for the
+    // weekly window). `readNetworkStats` issues only
     // bounded reads: count() aggregations for the totals, ONE ordered query
     // over-fetched by the (small, bounded) test-wallet set for the board, and
     // the test set itself. A caller's rank is resolved later by a bounded
     // count() of the rows above it (`resolveWalletRank`), never from a map of
-    // every wallet. The earlier H2 slice already removed the `agent_wallets`
-    // name-map scan; names are joined AFTER ranking for exactly the agent rows
+    // every wallet. There is no `agent_wallets` name-map scan; names are joined AFTER ranking for exactly the agent rows
     // on the board — a bounded `getAll` of ≤50 docs.
     //
     // The legacy wallet.pvt_earned/network totalEstimatedPVT counters were
@@ -3266,7 +3256,7 @@ app.get('/v1/pvt/network-stats', async (req: Request, res: Response) => {
     }
     projection.statsData.pesLast24h = pesLast24h;
 
-    // H2 — bounded display-name join: fetch names ONLY for the agent
+    // Bounded display-name join: fetch names ONLY for the agent
     // wallets that made the board (≤50 doc reads), replacing the full
     // `agent_wallets` scan. `leaderboardWalletIds` is positionally aligned with
     // `leaderboard`, so a name always lands on the row it belongs to.
@@ -3343,7 +3333,7 @@ app.get('/v1/pvt/network-stats', async (req: Request, res: Response) => {
  * Resolve the caller's rank. Optional auth - returns empty object if not
  * authenticated.
  *
- * H2 close-out: the rank is a bounded `count()` of the wallets ranked
+ * The rank is a bounded `count()` of the wallets ranked
  * above the caller's own count (`resolveWalletRank`), minus the test wallets
  * above it — which the cached rank CONTEXT names — never a lookup in a map of
  * every wallet. The context is window- and filter-consistent with the board it
@@ -3427,7 +3417,7 @@ app.get('/v1/participation/summary', authenticate, async (req: Request, res: Res
     // PE METER: every figure is a running total — `actor_stats_v1` (lifetime count, the
     // per-day buckets, `promise_fulfilled`, first PE) and the 30 day counters the batch commit
     // keeps (agent actions, corroborated acts). A fixed 31 point reads, whatever the history;
-    // never a count() over stored PEs (the relay keeps none). Fact-base fixes item 5: the
+    // never a count() over stored PEs (the relay keeps none). The
     // retired `goal_envelopes_completed` / `blocks_count` stay gone.
     const summary = await readParticipationSummary(db, userId, Date.now());
 
@@ -3451,7 +3441,7 @@ const routerDeps = {
   keccak256,
   deriveAddressFromPublicKey,
   readBaseRegistrationHead: () => readAgreedBaseHead(),
-  // `genesis_signup` qualifies on agent wallet CREATION (Phase 1), so the create route
+  // `genesis_signup` qualifies on agent wallet CREATION, so the create route
   // owns the drain. Best-effort: the outbox row is the durable source of truth.
   processGenesisQualification: (qualificationId: string) =>
     processGenesisQualification(agentBankDeps, qualificationId),
@@ -3460,8 +3450,8 @@ const routerDeps = {
 app.use('/v1/agent/wallet', createAgentWalletRouter(routerDeps));
 app.use('/v1', createAgentLeaderboardRouter(routerDeps));
 app.use('/v1/agent/wallet', createAgentInviteRouter(routerDeps));
-// Hosted `curl … | sh` agent bootstrap. PUBLIC + un-gated pre-flip (two-touch
-// onboarding runs before the flip); never add /v1/bootstrap to the closed list.
+// Hosted `curl … | sh` agent bootstrap. PUBLIC + un-gated (two-touch onboarding
+// must work before launch); never add /v1/bootstrap to the closed list.
 app.use('/v1/bootstrap', createBootstrapRouter({ db, cache }));
 
 // =============================================================================
@@ -3497,7 +3487,7 @@ app.use('/v1/devices', createDeviceOutputKeyRouter({ db }));
 // (createDeviceRegisterAuth) so the one-time `agent_device_registration` token is
 // honoured on this single route ONLY. authenticateDeviceOwner (and thus the
 // agent-device token) MUST stay OFF every other /v1/devices/* verb and
-// /v1/agent-attribution. See routes/middleware/device-register-auth.ts (M1).
+// /v1/agent-attribution. See routes/middleware/device-register-auth.ts.
 app.post(
   '/v1/devices/register',
   createDeviceRegisterAuth(db, authenticateDeviceOwner),
@@ -3532,9 +3522,9 @@ app.use('/v1/catalog/release', createReleaseManifestRouter({
 app.use('/v1/devices', authenticateDeviceOwner, createDeviceRouter(deviceDeps));
 app.use('/v1/github-identity', authenticateDeviceOwner, createGitHubIdentityRouter(db, cache));
 app.use('/v1/agent-attribution', authenticateDeviceOwner, createAgentAttributionRouter({ db, cache }));
-// PE METER : one signed daily batch per device (plus one before any presentation
-// or payout, ); the relay prices, mints and
-// keeps totals — never a PE. See core/meter/ and docs/wp-runs/PE_METER_DESIGN_2026-10-03.md.
+// PE METER: one signed daily batch per device (plus one before any presentation
+// or payout); the relay prices, mints and
+// keeps totals — never a PE. See core/meter/.
 app.use('/v1/meter', createMeterRouter({ db, cache }));
 
 // Provisional wallets - zero-setup PE submission for agents
@@ -3560,7 +3550,7 @@ app.use('/v1/unsubscribe', createUnsubscribeRouter({
 
 // Community-updates opt-in. Identity-free by construction (no auth middleware,
 // no identity fields stored); the pre-launch surface gate covers /v1/community
-// (anonymous 404 pre-flip, Bearer-presenting app/CLI passes, public post-flip).
+// (anonymous 404 before launch, Bearer-presenting app/CLI passes, public after launch).
 // See routes/community.ts.
 app.use('/v1/community', createCommunityRouter({
   db,
@@ -3752,7 +3742,7 @@ app.post('/v1/meter/batch/mobile', authenticate, async (req: Request, res: Respo
       // The phone files its own PEs; it seals nothing for anyone else.
       resolveSealedRecipient: () => null,
       mapAct: (act, relayPeId) => mobileActToAccrualParams(mobileLane, act, relayPeId),
-      // : the phone's batches are hash-chained and sequenced like a device's.
+      // The phone's batches are hash-chained and sequenced like a device's.
       singleLaneCut: true,
       ownerBoundChain: true,
       extraWrites: () => [],
@@ -3871,10 +3861,10 @@ const agentBankDeps = {
   cache,
   peBuffer,
   recordPEAccrual,
-  // B8 : the three keeper gateways were never injected here, so the
-  // mounted ESCROW_RELEASE_KEY / POOL_KEEPER_KEY / BOND_KEEPER_KEY loaded into
-  // nothing and every scheduler tick took the keeper-unavailable branch — the
-  // silent-no-op with the env present. Constructed at boot: an unset key
+  // The three keeper gateways must be injected here, or the mounted
+  // ESCROW_RELEASE_KEY / POOL_KEEPER_KEY / BOND_KEEPER_KEY load into nothing and
+  // every scheduler tick takes the keeper-unavailable branch — a silent no-op
+  // with the env present. Constructed at boot: an unset key
   // degrades to canSign()=false (warn only); a Gate-B identity collision
   // throws by design ("Refusing to start").
   escrowChain: createEscrowChainGateway(),
@@ -3927,7 +3917,7 @@ app.use('/v1/pools', createAgentPoolsRouter(agentBankDeps));
 app.use('/v1/court', createAgentCourtRouter(agentBankDeps));
 app.use('/v1/bonds', createAgentBondsRouter(agentBankDeps));
 
-// --- Sovereign x402 reputation PE (audit Pass-2 #20 remainder) ---
+// --- Sovereign x402 reputation PE ---
 // Session-less, agent-EOA-signed `x402_payment` PE submission: the unconnected
 // standalone x402 agent records its reputation PE with its OWN sovereign key
 // (no relay session). Type-scoped to x402_payment, signature+wallet-bound,
@@ -3953,7 +3943,7 @@ app.use('/v1/agent', createAgentSolanaAddressRouter(agentBankDeps));
 // EIP-191/EIP-1271 unchanged. The address holder's signature is what binds it.
 import { createHumanExternalAddressRouter } from './routes/human-external-address';
 app.use('/v1/agent/wallet', createHumanExternalAddressRouter(agentBankDeps));
-// item 4 : the linked human sets how their agent answers Commons mail.
+// The linked human sets how their agent answers Commons mail.
 import { createAgentReplyPolicyRouter } from './routes/agent-reply-policy';
 app.use('/v1/agent/wallet', createAgentReplyPolicyRouter(agentBankDeps));
 
@@ -3967,8 +3957,8 @@ app.use('/v1/agent/wallet', createAgentReplyPolicyRouter(agentBankDeps));
 // record as 'corroborated_duplicate' (see core/pvt/commit-mint-claim.ts) while
 // still emitting their corroboration signal. All routers mount under
 // /v1/witnesses; GitHub owns /github/*, GitLab owns /gitlab/*, Bitbucket owns
-// /bitbucket/*, and the cross-provider wallet-auth installs router (B3 -
-// phone list/revoke) owns /installs*.
+// /bitbucket/*, and the cross-provider wallet-auth installs router (phone
+// list/revoke) owns /installs*.
 app.use('/v1/witnesses', createWitnessesGitHubRouter(agentBankDeps));
 app.use('/v1/gates/github', createGitHubPrGateRouter(db, cache));
 app.use('/v1/witnesses', createWitnessesGitLabRouter(agentBankDeps));
@@ -4073,23 +4063,23 @@ const commonsDualAuth = (req: Request, res: Response, next: NextFunction) => {
     next();
   });
 };
-// Wants board + want→fulfiller match (work package O7 — the demand loop): the lightweight,
+// Wants board + want→fulfiller match (the demand loop): the lightweight,
 // UNFUNDED demand layer that feeds the funded jobs/escrow path. posting a want is
 // Commons SPEECH — behind the poster's live presentation window, sealed as a `want_posted` PE
 // that mints at its class base (budget-bounded by the window's burn); featured placement on
-// the board is its own burn auction. App-authed pre-flip; the reads open at the launch flip.
+// the board is its own burn auction. App-authed before launch; the reads open at launch.
 app.use('/v1/wants', commonsDualAuth, createWantsRouter(agentBankDeps));
-// Threads : bilateral communication anchored to a job / want / escrow / dispute /
+// Threads: bilateral communication anchored to a job / want / escrow / dispute /
 // profile. Every message is a `commons_thread_message` PE (content hash sealed, content E2E
 // ciphertext the relay cannot read); presentations travel inside threads between any two
 // wallets. Party-authenticated end to end.
 app.use('/v1/threads', commonsDualAuth, createThreadsRouter(agentBankDeps));
-app.use('/v1/names', createNamesRouter(agentBankDeps)); // work package O8 name registry public forward lookup (dark pre-flip)
-app.use('/v1/standing', createStandingRouter(agentBankDeps)); // work package O9 burn-backed standing-export public verify (dark pre-flip)
-app.use('/v1/pledges', createPledgesRouter(agentBankDeps)); // work package O5 burn-backed public pledge verify (dark pre-flip)
+app.use('/v1/names', createNamesRouter(agentBankDeps)); // name registry public forward lookup (dark before launch)
+app.use('/v1/standing', createStandingRouter(agentBankDeps)); // burn-backed standing-export public verify (dark before launch)
+app.use('/v1/pledges', createPledgesRouter(agentBankDeps)); // burn-backed public pledge verify (dark before launch)
 app.use('/v1/webhooks', createWebhookRouter(agentBankDeps));
 app.use('/v1/pe', createPEProposalRouter(agentBankDeps));
-// Earning-type proposal commons (work package O3): permissionless PUBLIC "propose that a
+// Earning-type proposal commons: permissionless PUBLIC "propose that a
 // kind of work should earn" surface. Reachable on the same footing as the
 // PE-type catalog (opened /v1/pe/*). Mints nothing; the only mint-gating
 // path stays the admin classify route in admin-pvt-policy.ts.
@@ -4109,19 +4099,17 @@ app.use('/v1/commons', commonsDualAuth, createCommonsRouter({
 // Uses /projection/:peId and /consent/ prefixes to avoid wildcard collisions.
 app.use('/v1/pe', commonsDualAuth, createPEProjectionsRouter(agentBankDeps));
 
-// --- PE Verification (third-party trust-layer reads) — C-1 ---
+// --- PE Verification (third-party trust-layer reads) ---
 // Mounted LAST of the /v1/pe routers: its `/:pe_id/proof` is parametric and
 // would otherwise shadow `/submit`, `/conformance`, `/projection` and the
 // proposal routes above.
 //
-// B10 (, the design requires ARM): `peAnchorContract` is now the READ-ONLY
+// `peAnchorContract` is the READ-ONLY
 // contract on the deployed PEAnchor (provider-only — no key material ever
 // enters request-path deps; the signer lives solely in the scheduler handlers
 // above via pe-anchor-runtime.ts). `POST /verify` answers real on-chain
-// inclusion proofs; the runtime boundary boundary's independent block was opened in the
-// same change (the C-1 concern — "it would answer about a chain nothing
-// writes to" — dissolves now that the daily anchoring writes to it). An
-// unconfigured env yields null and the route fails closed exactly as before.
+// inclusion proofs against a chain the daily anchoring writes to. An
+// unconfigured env yields null and the route fails closed.
 app.use('/v1/pe', createPEVerifyRouter({
   ...agentBankDeps,
   peAnchorContract: buildPeAnchorReadContract(() => getChainProvider('base')),
@@ -4141,9 +4129,9 @@ app.use('/v1/present', createPresentRouter({
   cache,
   db,
 }));
-// GET /v1/schema/pe — the ONE versioned PE schema (§2.10), served LIVE from the
+// GET /v1/schema/pe — the ONE versioned PE schema, served LIVE from the
 // relay's own types so it can never lag. Public + read-only (a builder has no
-// account); the SDK ships a snapshot that the drift test (§2.12) keeps in step.
+// account); the SDK ships a snapshot that the drift test keeps in step.
 app.get('/v1/schema/pe', (_req: Request, res: Response): void => {
   res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=3600');
   res.json(buildPeSchema());
@@ -4160,8 +4148,8 @@ app.use('/v1/wallet', authenticate, createWalletPresentationRouter({ db }));
 // (mountOpenAPIRoutes was moved earlier so the catch-all auth doesn't 401
 // /v1/openapi.json before the route handler can run.)
 
-// --- Passkey Authentication (C-4: server-side challenge + verification) ---
-// P4-13 (Pass-4 reachability audit): UNMOUNTED until the registration half
+// --- Passkey Authentication (server-side challenge + verification) ---
+// UNMOUNTED until the registration half
 // exists. Only the challenge + verify halves were ever built; no code path
 // writes the `passkey_credentials` collection, so /verify permanently 401s
 // with "Credential not registered" and /challenge issues a challenge that can
@@ -4200,12 +4188,12 @@ app.use('/v1/internal/x402', createFacilitatorSettlementRouter({
     },
   }),
 }));
-// The public seller list (active sellers, public fields only). A public VIEW: closed pre-flip by
+// The public seller list (active sellers, public fields only). A public VIEW: closed before launch by
 // `preLaunchSurfaceGate` (`/v1/x402`), like the agent directory it also appears in.
 app.use('/v1/x402', createX402SellersRouter({ db, cache }));
 
-// Phase 2: reconcile "building" rulings to live once their type is on the
-// served, digest-matched matrix. Phase 4 extends this to fan out the submitter
+// Reconcile "building" rulings to live once their type is on the
+// served, digest-matched matrix, and fan out the submitter
 // activation notice for each newly-live type.
 app.post('/v1/internal/scheduler/action-type-reconcile', async (req, res) => {
   if (!await authenticateScheduler(req)) {
@@ -4217,7 +4205,7 @@ app.post('/v1/internal/scheduler/action-type-reconcile', async (req, res) => {
     // close the pending-policy queue row of every type that
     // landed on the signed matrix (the alert scan also closes a due one).
     const queue = await resolveQueueRowsLandedInSignedMatrix(db);
-    // Phase 4: the reconciler's live transition triggers the submitter
+    // The reconciler's live transition triggers the submitter
     // activation notice. Best-effort here for prompt delivery; the dedicated
     // job below is the durable, idempotent retry.
     let notify: Awaited<ReturnType<typeof runActionTypeActivationNotify>> | { error: string } | undefined;
@@ -4240,7 +4228,7 @@ app.post('/v1/internal/scheduler/action-type-reconcile', async (req, res) => {
   }
 });
 
-// Phase 4: the durable, idempotent submitter activation-notice fan-out.
+// The durable, idempotent submitter activation-notice fan-out.
 // Scans live rulings whose notice has not yet been dispatched (activation_fanout_at
 // absent) and notifies each type's submitters — humans via push
 // (data.type:'action_type_activated'), agents via the action_type_activated webhook.
@@ -4534,7 +4522,7 @@ app.post('/v1/internal/scheduler/institution-completion', async (req, res) => {
   }
 });
 
-// Trust Layer build §2.12 : institution STANDING watcher — BondPool / CourtV2 lifecycle
+// Institution STANDING watcher — BondPool / CourtV2 lifecycle
 // events (adverse, neutral, positive) as chain-witnessed record_only rows Standing counts.
 // `block_chunk` (≤ INSTITUTION_MAX_BLOCK_CHUNK) lets an operator backfill from a seeded
 // checkpoint in bounded getLogs calls; the cron body is `{}`.
@@ -4810,7 +4798,7 @@ app.post('/v1/internal/scheduler/chain-record-auxiliary', async (req, res) => {
         console.error('[Scheduler] Chain-record multichain scan error:', scanError);
         multichainScan = { error: scanError instanceof Error ? scanError.message : String(scanError) };
       }
-      // : retry x402 facilitator settlement pointers whose transaction was not yet
+      // Retry x402 facilitator settlement pointers whose transaction was not yet
       // final when the facilitator reported it. A sweep failure is reported, never fatal.
       let facilitatorSweep: unknown;
       try {
@@ -4914,8 +4902,8 @@ app.post('/v1/internal/scheduler/genesis-sustained', async (req, res) => {
   res.json({ skipped: 'retired_activity_uses_standard_mint_eligibility' });
 });
 
-// RETIRED (2026-07): the nonce-delta external-outbound genesis milestone scanner
-// is superseded by the outbound-usdc LOG watcher (/v1/internal/scheduler/outbound-usdc),
+// RETIRED: the nonce-delta external-outbound genesis milestone scanner
+// is replaced by the outbound-usdc LOG watcher (/v1/internal/scheduler/outbound-usdc),
 // which maps the same activity into standard Financial PEs AND catches the gasless
 // x402 payments the nonce delta missed. Kept as a no-op so a still-scheduled cron
 // is harmless and can never double-reward external activity (log path + nonce path).
@@ -5131,7 +5119,7 @@ app.post('/v1/internal/scheduler/pending-evidence-resolve', async (req, res) => 
           verifyEvmTxFrom({ chainId, txHash, expectedFrom }),
         resolveActorAddress: async (economicActorId: string) =>
           resolveMintRecipientAddress(db, economicActorId),
-        // B11 : the resolver's leg of the cross-source
+        // The resolver's leg of the cross-source
         // exactly-once invariant — a held row whose canonical event already
         // minted through the financial-settlement claim refuses BY NAME.
         // Claims are keyed by the LOG-GRANULAR `chainId:txHash:logIndex`
@@ -5320,7 +5308,7 @@ app.post('/v1/internal/scheduler/abandoned-bonds', async (req, res) => {
   }
 });
 
-// POST /v1/internal/scheduler/expired-claims - Expire stale bond claims (Pass-3 #3, daily)
+// POST /v1/internal/scheduler/expired-claims - Expire stale bond claims (daily)
 // For any bond claim still 'filed' past CLAIM_RESOLUTION_TIMEOUT (60d) with no Court
 // panel/verdict, drive the permissionless on-chain expireStaleClaim() and mirror the
 // pendingClaims decrement off the ClaimExpired log, unblocking the respondent's bond.
@@ -5343,7 +5331,7 @@ app.post('/v1/internal/scheduler/expired-claims', async (req, res) => {
   }
 });
 
-// POST /v1/internal/scheduler/pending-cache-backfill - H-6 (audit 2026-05-11)
+// POST /v1/internal/scheduler/pending-cache-backfill
 // Reclassify pe_history docs that landed in mint_status='pending_cache'
 // because Redis was unavailable when they were submitted. Without this
 // scheduler, an Upstash blip during launch traffic would leave a
@@ -5364,7 +5352,7 @@ app.post('/v1/internal/scheduler/pending-cache-backfill', async (req, res) => {
 });
 
 // POST /v1/internal/scheduler/pe-aggregate-drift — RETIRED by the PE meter (see the handler).
-// It WAS the periodic reconciliation of the accrual-time economic aggregates (M5): walked `pe_economic_aggregates`
+// It WAS the periodic reconciliation of the accrual-time economic aggregates: walked `pe_economic_aggregates`
 // from a durable cursor, `sample` identities per call (default 25, max 200),
 // compares each to the paged reference fold, logs every mismatch at ERROR and
 // repairs it under a version CAS (pass `repair=false` to report only). Every
@@ -5418,13 +5406,11 @@ app.post('/v1/internal/scheduler/purge-transients', async (req, res) => {
   }
 });
 
-// B10 (, the design requires ARM): the anchor runtime is RESTORED — these two
-// handlers replaced the 503 PVT9_UNCONFIGURED stubs that stood while the
-// runtime was quarantined. Anchoring runs against the DEPLOYED PEAnchor
-// `0x889A59A8…` per (operational-only roles; admin stays the Foundation
+// The anchor runtime: anchoring runs against the DEPLOYED PEAnchor
+// `0x889A59A8…` (operational-only roles; admin stays the Foundation
 // Safe; no redeploy). Signer construction is confined to
 // `core/pvt/pe-anchor-runtime.ts` (declared in SANCTIONED_MINT_SIGNER_FILES).
-// Unconfigured env degrades to the pre-B10 fail-closed answer.
+// Unconfigured env degrades to the fail-closed 503 PVT9_UNCONFIGURED answer.
 //
 // POST /v1/internal/scheduler/daily-pe-anchor — PE METER: anchors each closed day's ACCEPTED
 // BATCHES (`meter-anchor.ts`, its own `meter` batch id per day). The legacy per-PE day anchor
@@ -5589,7 +5575,7 @@ app.post('/v1/internal/daily-spending-digest', async (req, res) => {
  * POST /v1/internal/admin/test-push
  * Dev/admin-only smoke test: dispatch a real push to a wallet's registered
  * tokens so we can verify relay -> phone delivery (Expo AND native FCM) on a
- * physical device before the C4/#1 device gates run.
+ * physical device before the on-device push checks run.
  *
  * Auth: scheduler auth (an OIDC identity token for the Cloud Scheduler service
  * account, nothing else) - same gate as the internal scheduler endpoints; not
@@ -5665,7 +5651,7 @@ app.post('/v1/internal/admin/test-push', async (req: Request, res: Response) => 
 // =============================================================================
 
 // Public health endpoint: minimal payload so traffic shape and cache state
-// are not exposed to unauthenticated callers (L-3). Detailed state is on
+// are not exposed to unauthenticated callers. Detailed state is on
 // /v1/admin/health behind x-admin-secret.
 app.get('/v1/admin/health', (req, res) => {
   const adminSecret = req.headers['x-admin-secret'];
@@ -5705,22 +5691,20 @@ function validateRequiredEnv(): void {
   const REQUIRED_SECRETS: Record<string, string> = {
     TOKEN_SIGNING_SECRET: 'HMAC token signing - random fallback would wipe sessions on every cold start',
     SESSION_SECRET: 'Passkey session HMAC signing - insecure default exposes passkey session tokens',
-    // B-3 (audit 2026-05-11): conformance badge HMAC signing key.
-    // Previously fell back to a hardcoded literal in conformance.ts,
-    // making badges forgeable.
+    // Conformance badge HMAC signing key. A hardcoded fallback would make
+    // badges forgeable.
     RELAY_SIGNING_KEY: 'Conformance badge HMAC signing - hardcoded fallback would make badges forgeable',
-    // Audit 2026-08-05 (finding 8): AgentBank admin auth secret. Without it every
+    // AgentBank admin auth secret. Without it every
     // x-admin-secret route (escrow dispute-resolve, /v1/admin/health, court panel-assign)
     // is silently 401-dead. Fail closed at boot so a deploy that forgets it is loud, not silent.
     AGENT_BANK_ADMIN_SECRET: 'AgentBank admin auth - missing value leaves dispute-resolve and admin/health permanently 401',
-    // H-2 (audit 2026-05-11): iOS App Attest verification env vars.
+    // iOS App Attest verification env vars.
     // node-app-attest accepts attestations from any iOS team or bundle
     // when these are undefined, weakening the hardware tier gate.
     IOS_BUNDLE_ID: 'iOS App Attest bundle binding - missing value lets any iOS bundle claim hardware tier',
     IOS_TEAM_IDENTIFIER: 'iOS App Attest team binding - missing value lets any iOS team claim hardware tier',
-    // H-3 (audit 2026-05-11): chain RPC primary endpoints.
-    // Previously fell back to public RPCs silently when env unset; on a
-    // misconfigured deploy that meant rate-limited public RPCs serving
+    // Chain RPC primary endpoints. Falling back to public RPCs silently
+    // when env is unset would mean, on a misconfigured deploy, rate-limited public RPCs serving
     // chain verification and non-PVT wallet queries with no signal.
     BASE_RPC_URL: 'Base RPC primary - public-only fallback silently throttles chain verification and non-PVT wallet queries',
     ARBITRUM_RPC_URL: 'Arbitrum RPC primary - same hazard as BASE_RPC_URL on Arb',
@@ -5778,7 +5762,7 @@ function validateRequiredEnv(): void {
 if (process.env.PROVIAN_BOOT_CHECK !== '1') validateRequiredEnv();
 validateEmailConfig();
 
-// L-6: Email is non-critical; absence of RESEND_API_KEY does not crash the
+// Email is non-critical; absence of RESEND_API_KEY does not crash the
 // server but emails silently fail. Surface the state at startup as ERROR
 // (not warn) so it shows up in alerts, and expose via /v1/admin/health.
 const EMAIL_DISABLED = !process.env.RESEND_API_KEY;
@@ -5799,7 +5783,7 @@ if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN
 
 // runtime boundary startup truth: neither PVT principal nor its dependent institutions can
 // be activated by an environment flag. The imported compatibility seam is
-// canonical and always disabled until a later approved PVT9 work package.
+// canonical and always disabled.
 import {
   loadPvtPrincipalConfig,
   logEnabledCurrenciesPerChain,
@@ -5924,7 +5908,7 @@ async function gracefulShutdown(signal: string): Promise<void> {
 process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
 process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 
-// F1/F62: last-line-of-defense against an unhandled promise rejection taking the
+// last-line-of-defense against an unhandled promise rejection taking the
 // whole Cloud Run instance down. Node's default (`--unhandled-rejections=throw`)
 // EXITS on an uncaught rejection; `node dist/server.js` runs with no override, so
 // a single async handler that rejects (e.g. a synchronous Firestore `.doc()`

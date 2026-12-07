@@ -38,11 +38,8 @@ import { translate } from './src/i18n/translate';
 // Time in background before requiring re-authentication (30 seconds)
 const BACKGROUND_LOCK_TIMEOUT_MS = 30 * 1000;
 
-// Android out-of-app AI capture (Phase 2c M7 UsageStatsScheduler) is NOT live
-// the scheduler is deliberately not constructed or
-// started here. Its code is retained in src/core/capture/ for later; OPEN_ITEMS.md
-// lists what must be fixed before it is ever wired back in, and the relay refuses
-// its `mobile_usage_stats` surface.
+// Android out-of-app AI capture is not live: the relay refuses its
+// `mobile_usage_stats` surface.
 
 export default function App() {
   const [fontsLoaded] = useFonts({
@@ -75,13 +72,13 @@ export default function App() {
         // Stop phone heartbeat so the relay can classify the phone as
         // offline after PHONE_OFFLINE_THRESHOLD_MS. See cardAccessMode matrix.
 
-        // [Group 1 / M-2] Clear SeedManager biometric session on background.
+        // Clear SeedManager biometric session on background.
         // Sibling pattern to CredentialCrypto.clearMasterKeyCache, which is
         // wired to the same AppState listener inside that module. Returns
         // immediately if no session was active.
         // Only on a real BACKGROUND: iOS reports 'inactive' while its own Face ID sheet is up, so
         // clearing on 'inactive' wiped the session the prompt had just granted and made the next
-        // step (e.g. burn → sign) ask for Face ID again (found live 2026-09-22).
+        // step (e.g. burn → sign) ask for Face ID again.
         if (nextAppState === 'background') SeedManager.clearBiometricSession();
       } else if (
         appStateRef.current.match(/inactive|background/) &&

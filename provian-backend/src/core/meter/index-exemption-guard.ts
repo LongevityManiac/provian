@@ -1,5 +1,5 @@
 /**
- * PE METER cost pass (2026-10-04) — "index only queried fields".
+ * PE METER cost pass — "index only queried fields".
  *
  * Every single-field index entry is storage that lives as long as its document, so the per-act
  * collections declare `indexes: []` exemptions (firestore.indexes.json `fieldOverrides`) for every
@@ -43,7 +43,6 @@ export const KNOWN_OTHER_COLLECTION: Readonly<Record<string, string>> = {
   'src/core/meter/meter-relay-authored.ts#created_at_ms': 'meter_relay_acts_v1',
   'src/core/meter/held-acts.ts#held_reason': 'meter_held_acts_v1',
   'src/core/pvt/settlement/genesis-inlet-source.ts#pe_id': 'genesis_qualification_outbox_v2',
-  'scripts/reclassify-test-genesis-pes.ts#pe_id': 'genesis_qualification_outbox_v2 / genesis_reservations_v2',
   'src/core/payout/on-demand-payout.ts#created_at_ms': 'pvt_payout_requests_v1',
 };
 

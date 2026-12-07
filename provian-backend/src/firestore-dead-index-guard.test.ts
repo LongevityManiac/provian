@@ -5,8 +5,9 @@
  *
  * Negative-control doctrine: the detector is driven with a planted
  * `.where('minted', …).orderBy(…)` and must name it; the real-tree assertion
- * prints and checks the evaluated population (the surviving single-field
- * equality queries in scripts/) so a pass over zero files is not a pass.
+ * checks the evaluated population is the whole tree, and no query on the
+ * retired field remains anywhere in it, so a pass over zero files is not a
+ * pass. The same sweep, fed the real tree plus a planted query, must report it.
  */
 
 import fs from 'fs';
@@ -29,6 +30,19 @@ function walk(dir: string, out: string[] = []): string[] {
     else if (/\.(ts|js|mjs)$/.test(entry.name) && !entry.name.endsWith('.test.ts')) out.push(full);
   }
   return out;
+}
+
+interface Source { readonly file: string; readonly text: string }
+
+/** Every non-test source under src/ and scripts/, keyed by its backend-relative path. */
+function realTreeSources(): Source[] {
+  return [...walk(path.join(BACKEND_ROOT, 'src')), ...walk(path.join(BACKEND_ROOT, 'scripts'))]
+    .map((file) => ({ file: path.relative(BACKEND_ROOT, file), text: fs.readFileSync(file, 'utf8') }));
+}
+
+/** The one sweep both the real-tree assertion and its RED control run. */
+function mintedQueriesIn(sources: readonly Source[]) {
+  return sources.flatMap((s) => findMintedQueries(s.file, s.text));
 }
 
 describe('dead pe_history indexes on `minted` ', () => {
@@ -69,18 +83,25 @@ describe('dead pe_history indexes on `minted` ', () => {
     expect(findMintedPeHistoryIndexes(planted)).toEqual([planted[0]]);
   });
 
-  it('every query on `minted` in src/ and scripts/ is a single-field equality — none carries an orderBy', () => {
-    const files = [...walk(path.join(BACKEND_ROOT, 'src')), ...walk(path.join(BACKEND_ROOT, 'scripts'))];
-    const findings = files.flatMap((file) => findMintedQueries(path.relative(BACKEND_ROOT, file), fs.readFileSync(file, 'utf8')));
-    // Empty-population guard: the surviving equality queries really exist and
-    // were really evaluated (the three legacy scripts OPEN_ITEMS names).
-    expect(findings.length).toBeGreaterThanOrEqual(3);
-    expect(new Set(findings.map((f) => f.file))).toEqual(new Set([
-      'scripts/migrate-mint-status.ts',
-      'scripts/count-pe-data.ts',
-      'scripts/count-pe-data2.ts',
-    ]));
-    expect(findings.filter((f) => f.ordered)).toEqual([]);
+  it('nothing in src/ or scripts/ queries the retired `minted` field', () => {
+    const sources = realTreeSources();
+    // Empty-population guard: the sweep really read the tree, so "no findings"
+    // is a statement about the code and not about an empty walk.
+    expect(sources.length).toBeGreaterThan(500);
+    expect(sources.some((s) => s.file.startsWith('scripts/'))).toBe(true);
+    expect(mintedQueriesIn(sources)).toEqual([]);
+  });
+
+  it('RED CONTROL: the real-tree sweep reports a planted `minted` query, ordered or not', () => {
+    const planted = [
+      { file: 'scripts/__planted_equality.ts', text: "db.collection('pe_history').where('minted', '==', false).get();" },
+      { file: 'src/__planted_ordered.ts', text: "db.collection('pe_history').where(\"minted\", '==', false).orderBy('timestamp').get();" },
+    ];
+    const findings = mintedQueriesIn([...realTreeSources(), ...planted]);
+    expect(findings.map((f) => [f.file, f.ordered])).toEqual([
+      ['scripts/__planted_equality.ts', false],
+      ['src/__planted_ordered.ts', true],
+    ]);
   });
 
   it('CONTROL: the query detector names a planted `minted` query with an orderBy', () => {

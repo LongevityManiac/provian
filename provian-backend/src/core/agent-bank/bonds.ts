@@ -1,16 +1,16 @@
 /**
- * Agent Bank - Insurance Bonds Business Logic (Phase 5)
+ * Agent Bank - Insurance Bonds Business Logic
  *
  * Handles performance bond lifecycle: posting, renewal, withdrawal, claims,
  * and abandonment. All PVT movements happen on-chain via the ProvianBondPool
  * contract. This module manages Firestore metadata and PE generation.
  *
  * CRITICAL INVARIANTS:
- *  - Trust discount computed server-side only (Theme 10)
- *  - On-chain verification before Firestore state updates (Theme 3)
- *  - All state transitions in Firestore transactions (Theme 8)
+ *  - Trust discount computed server-side only
+ *  - On-chain verification before Firestore state updates
+ *  - All state transitions in Firestore transactions
  *  - Self-claims blocked (agent cannot file against own bond)
- *  - Default-deny: bond check failure = Level 1 (Theme 9)
+ *  - Default-deny: bond check failure = Level 1
  */
 
 import { v4 as uuidv4 } from 'uuid';
@@ -106,7 +106,7 @@ export async function bondPoolAddressForChain(chain: string): Promise<string | u
 }
 
 // =========================================================================
-// Trust Discount Computation (server-side only - Theme 10)
+// Trust Discount Computation (server-side only)
 // =========================================================================
 
 /** Whole-PVT threshold for the PVT-held trust factor. */
@@ -334,7 +334,7 @@ export async function postBond(
   // until a backend redeploy. Read the live base (short-TTL cached), apply the
   // SERVER-computed discount with the SAME integer math as the contract (Solidity
   // floor-division), and alert on drift. Fall back to the static floor ONLY when the
-  // on-chain read is unavailable — that preserves the WS5 under-collateralization
+  // on-chain read is unavailable — that preserves the under-collateralization
   // guard in a degraded-RPC window (fail-closed: it can only over-require, never
   // under-require).
   const chainId = chainIdForChain(body.chain);
@@ -368,7 +368,7 @@ export async function postBond(
 
   // FIX C: decode the BondPosted event and confirm the bond was ACTUALLY posted,
   // by THIS agent (msg.sender), for THIS level - not merely that the tx touched the
-  // pool. WS5 + #26: also assert the on-chain locked collateral >= the live-derived
+  // pool. Also assert the on-chain locked collateral >= the live-derived
   // floor. postBond honors a caller-supplied trustDiscountBps (≤50%), so without
   // this an agent could lock half the required amount while we recorded it as fully
   // collateralized. Absent event or sender/level/collateral mismatch => fail closed.
@@ -440,7 +440,7 @@ export async function postBond(
       trust_discount_bps: trustDiscountBps,
       chain: body.chain,
       tx_hash: body.tx_hash,
-      // §2.12: on-chain-gated (verifyEvmBondPosted re-read the BondPosted event) → verified.
+      // On-chain-gated (verifyEvmBondPosted re-read the BondPosted event) → verified.
       verified: true,
       chain_id: chainId,
     },
@@ -541,7 +541,7 @@ export async function renewBond(
   // authoritative fresh-status evaluation runs inside the transaction below.
   assertTransitionIntent(actingWallet, 'bond', 'active', 'active', 'Bond renewal is not a legal transition');
 
-  // Pass-3 #44: validate bond_id BEFORE .doc(). Firestore's
+  // Validate bond_id BEFORE .doc(). Firestore's
   // CollectionReference.doc(undefined/non-string) throws synchronously
   // ('documentPath is not a valid resource path'), which handleError masks as
   // an opaque 500 for what is really a client field error (and an SDK that
@@ -589,7 +589,7 @@ export async function renewBond(
   // #9: dedup the renewal by tx_hash. The ONLY prior guard was status === 'active',
   // which a renewal never trips (the bond stays active across renewals), so one
   // on-chain BondRenewed tx could be REPLAYED to extend the deadline unlimited
-  // times (and stack bond_renewals docs + bond_renewed PEs). Mirror the WS1
+  // times (and stack bond_renewals docs + bond_renewed PEs). Mirror the
   // fileClaim marker-doc pattern: a deterministic `tx:<hash>` marker created-then-
   // checked inside the SAME transaction rejects a replay before the deadline moves.
   const renewalTxHash = body.tx_hash.toLowerCase();
@@ -647,7 +647,7 @@ export async function renewBond(
       bond_id: body.bond_id,
       new_deadline: newDeadline,
       tx_hash: body.tx_hash,
-      // §2.12: on-chain-gated (verifyEvmBondRenewed) → verified.
+      // On-chain-gated (verifyEvmBondRenewed) → verified.
       verified: true,
       chain_id: chainIdForChain(bond.chain),
       // bond lifecycle: true when this renewal reinstated an 'expired' backend record
@@ -697,7 +697,7 @@ export async function withdrawBond(
   // fresh-status evaluation runs inside the transaction).
   assertTransitionIntent(actingWallet, 'bond', 'active', 'withdrawn', 'Bond withdrawal is not a legal transition');
 
-  // Pass-3 #44: validate bond_id BEFORE .doc() (see renewBond) so a missing /
+  // Validate bond_id BEFORE .doc() (see renewBond) so a missing /
   // non-string bond_id is a clean 400, not a synchronous .doc() crash → 500.
   if (!body.bond_id || typeof body.bond_id !== 'string') {
     throw new ValidationError('bond_id is required');
@@ -781,7 +781,7 @@ export async function withdrawBond(
     metadata: {
       bond_id: body.bond_id,
       tx_hash: body.tx_hash,
-      // §2.12: on-chain-gated (verifyEvmBondWithdrawn) → verified.
+      // On-chain-gated (verifyEvmBondWithdrawn) → verified.
       verified: true,
       chain_id: chainIdForChain(bond.chain),
     },
@@ -813,7 +813,7 @@ export async function topUpBond(
   // bond lifecycle: machine gate FIRST — suspension check before any I/O.
   assertTransitionIntent(actingWallet, 'bond', 'active', 'active', 'Bond top-up is not a legal transition');
 
-  // Pass-3 #44 pattern: clean 400 on a missing/non-string bond_id.
+  // Same bond_id validation: clean 400 on a missing/non-string bond_id.
   if (!body.bond_id || typeof body.bond_id !== 'string') {
     throw new ValidationError('bond_id is required');
   }
@@ -887,7 +887,7 @@ export async function topUpBond(
     metadata: {
       bond_id: body.bond_id,
       tx_hash: body.tx_hash,
-      // §2.12: on-chain-gated (verifyEvmBondToppedUp) → verified.
+      // On-chain-gated (verifyEvmBondToppedUp) → verified.
       verified: true,
       chain_id: chainIdForChain(bond.chain),
       amount_topped_atomic: verification.toppedAmountAtomic ?? null,
@@ -926,7 +926,7 @@ export async function fileClaim(
   assertTransitionIntent(actingWallet, 'bond_claim', INITIAL, 'filed', 'Claim filing is not a legal transition');
 
   // Validate evidence PE references.
-  // Pass-3 #45: require an ARRAY. The prior truthiness + .length guard let a
+  // Require an ARRAY. The prior truthiness + .length guard let a
   // non-empty string masquerade as an array (a string is truthy and has
   // .length), so `req.body as FileClaimRequest` (no runtime schema) could
   // persist the raw string into a field typed string[] and write the string's
@@ -982,7 +982,7 @@ export async function fileClaim(
   const bondPoolAddress = (await bondPoolAddressForChain(body.chain));
   if (!bondPoolAddress) throw new ValidationError('Bond pool contract not configured');
 
-  // WS Pass-2 (#10): bind the backend claim to the on-chain claim. Decode the
+  // Bind the backend claim to the on-chain claim. Decode the
   // ClaimFiled event (recovering the bytes32 claimId + the on-chain agent/
   // claimant) instead of the generic to==BondPool verifier. This fails closed
   // if the on-chain `agent` is not the respondent's bond owner (an attacker
@@ -1089,7 +1089,7 @@ export async function fileClaim(
       bond_id: bond.bond_id,
       respondent_wallet_id: body.respondent_wallet_id,
       evidence_pe_count: body.evidence_pe_ids.length,
-      // §2.12: on-chain-gated (verifyEvmClaimFiled recovered the ClaimFiled event) → verified.
+      // On-chain-gated (verifyEvmClaimFiled recovered the ClaimFiled event) → verified.
       verified: true,
       tx_hash: filingTxHash,
       onchain_claim_id: onchainClaimId,
@@ -1123,7 +1123,7 @@ export async function fileClaim(
  * Partial vs full slash basis: a Court `partial` verdict collapses to `upheld`
  * for FEE routing (claim has merit → fee returned), but the slash MAGNITUDE
  * differs. The persisted claim + the bond_claim_resolved PE carry both the
- * `slash_basis` CATEGORY ('full' | 'partial') and, as of the WS1 (Pass-2)
+ * `slash_basis` CATEGORY ('full' | 'partial') and, since the BondPool
  * redeploy, the CONCRETE `slash_amount_pvt` it resolves to: full → the whole
  * bond, partial → BOND_MIN_SLASH_PAYOUT_BPS (50%) of it — exactly the amount the
  * on-chain Court bridges to BondPool.slashBond. Settlement is therefore
@@ -1303,7 +1303,7 @@ export async function resolveBondClaim(
     return (await claimRef.get()).data() as BondClaimDocument;
   }
 
-  // Part C2 (rail handshake event-based invalidation): an UPHELD claim slashed /
+  // Rail handshake event-based invalidation: an UPHELD claim slashed /
   // forfeited the respondent's bond — a discrete adverse presenter-side standing
   // event. Close every live rail handshake the respondent backs so the next
   // commitment re-presents. Best-effort, POST-commit: the settlement already
@@ -1346,7 +1346,7 @@ export async function resolveBondClaim(
       slash_burned_amount_wei: ver.slashBurnedAmountWei ?? null,
       onchain_settlement: 'confirmed',
       resolution_tx_hash: resolutionTxHash,
-      // §2.12: the verdict is read from the Base-final BondClaimResolved/BondSlashed
+      // The verdict is read from the Base-final BondClaimResolved/BondSlashed
       // events (receipt-gated resolveBondClaim) → verified, keyed on the settlement tx.
       verified: true,
       tx_hash: resolutionTxHash,
@@ -1527,7 +1527,7 @@ function getRequiredBondAmount(autonomyLevel: 2 | 3, trustDiscountBps: number): 
 }
 
 /**
- * Check bond status for an agent. Used by FrictionRouter integration.
+ * Check bond status for an agent.
  */
 export async function checkBondStatus(
   deps: AgentBankDeps,
