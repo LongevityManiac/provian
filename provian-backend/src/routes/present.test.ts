@@ -81,7 +81,7 @@ async function makePresentationToken(env: Record<string, string>, opts: { direct
   const agent = agentSigner();
   const directive: DisclosureDirective = opts.directive ?? { redact: [], predicates: [] };
   const store = new Map<string, Map<string, Record<string, unknown>>>();
-  // §2.5: the vocabulary is LIVE — seed the actor's counters so the presentation has facts to answer over.
+  // The vocabulary is LIVE — seed the actor's counters so the presentation has facts to answer over.
   store.set(ACTOR_STATS_COLLECTION, new Map([['agent1', { ...emptyActorStats('agent1'), pe_count: opts.peCount ?? 10 } as unknown as Record<string, unknown>]]));
   store.set('pvt_burn_records', new Map([['a'.repeat(64), {
     wallet_id: 'aw1', amount_atomic: (15n * 10n ** 18n).toString(), status: 'recorded', verified: true, chain: 'base',
@@ -164,10 +164,10 @@ describe('POST /v1/present/verify (no account, no flip)', () => {
     expect(res.status).toBe(400);
   });
 
-  // F7 — audience + challenge are REQUIRED. Without them the verifier skipped
+  // Audience + challenge are REQUIRED. Without them the verifier skipped
   // binding and a leaked token verified valid:true for any third party in-window.
   // RED controls: a token WITHOUT a matching binding must be refused up front.
-  it('RED (F7): a token with NO audience is refused 400 (binding required)', async () => {
+  it('RED: a token with NO audience is refused 400 (binding required)', async () => {
     const env = ed25519Env();
     const token = await makePresentationToken(env);
     const res = await request(appWith(env)).post('/v1/present/verify').send({ token, challenge: 'chal-abcdefghijklmnop' });
@@ -175,7 +175,7 @@ describe('POST /v1/present/verify (no account, no flip)', () => {
     expect(res.body.valid).toBe(false);
   });
 
-  it('RED (F7): a token with NO challenge is refused 400 (binding required)', async () => {
+  it('RED: a token with NO challenge is refused 400 (binding required)', async () => {
     const env = ed25519Env();
     const token = await makePresentationToken(env);
     const res = await request(appWith(env)).post('/v1/present/verify').send({ token, audience: 'requester-1' });
@@ -183,7 +183,7 @@ describe('POST /v1/present/verify (no account, no flip)', () => {
     expect(res.body.valid).toBe(false);
   });
 
-  it('RED (F7): a token with NEITHER audience nor challenge is refused 400', async () => {
+  it('RED: a token with NEITHER audience nor challenge is refused 400', async () => {
     const env = ed25519Env();
     const token = await makePresentationToken(env);
     const res = await request(appWith(env)).post('/v1/present/verify').send({ token });
@@ -193,7 +193,7 @@ describe('POST /v1/present/verify (no account, no flip)', () => {
 });
 
 // =============================================================================
-describe('§2.6 requester-named predicates on the public verify surface', () => {
+describe('requester-named predicates on the public verify surface', () => {
   const PRED = { field: 'continuity.chain_depth', op: 'gte' as const, threshold: 100 };
 
   it('returns predicate results + standing + disclosed — never the payload/chain', async () => {
@@ -232,7 +232,7 @@ describe('§2.6 requester-named predicates on the public verify surface', () => 
   });
 });
 
-describe('§2.7 verify is STATELESS — no verified-presentation counter, no store', () => {
+describe('verify is STATELESS — no verified-presentation counter, no store', () => {
   it('the router takes no database; the same token verifies identically N times; nothing is written', async () => {
     const env = ed25519Env();
     const token = await makePresentationToken(env);

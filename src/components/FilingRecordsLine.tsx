@@ -1,6 +1,6 @@
 /**
- * The home screen's quiet line while records from the person's agents and devices are being filed
- * (findings, 2026-10-23): "Filing N records from your agents…", counting down, gone when
+ * The home screen's quiet line while records from the person's agents and devices are being filed:
+ * "Filing N records from your agents…", counting down, gone when
  * filing ends. It asks nothing of the person: the app stays usable the whole time.
  */
 import React from 'react';

@@ -31,7 +31,7 @@ import CoreGraphics
 enum CGEventTapMonitor {
     private static var tap: CFMachPort?
     private static var runLoopSource: CFRunLoopSource?
-    // 100 ms coalescing timestamp per design notes §2. Updated on every
+    // 100 ms coalescing timestamp. Updated on every
     // matched callback whether we emit or not; gap from the previous
     // callback determines emission. One emit per event burst, one emit
     // per key in normal typing, silence during held keys or rapid fire.

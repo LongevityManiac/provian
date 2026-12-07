@@ -1,6 +1,6 @@
 /**
  * the seed keychain item: re-enrollment, passcode-only devices, the one-way move, and
- * (round 2) staged replacement with an atomic identity commit.
+ * staged replacement with an atomic identity commit.
  *
  * Two storage MODELS stand in for native code, each reproducing the semantics this change turns on:
  *
@@ -14,7 +14,7 @@
  * NativeSeedModel — provian-secure-seed (modules/provian-secure-seed): user-presence ACL that
  * survives re-enrollment and admits the device passcode; `get` returns null only when absent;
  * a per-item "key invalidated" state (Android: lock screen removed); a no-prompt probe. Like the
- * ROUND-1 native module it still performs an in-place overwrite if asked — so a caller that
+ * earlier native module it still performs an in-place overwrite if asked — so a caller that
  * relies on overwriting is caught by the monitor below rather than masked by the model.
  *
  * MONITORS (checked after EVERY test; each has its own negative control below):
@@ -24,10 +24,10 @@
  * destroyed before the new one is proven);
  * - live-slot deletion: deleting the slot the committed identity names is a violation (only the
  * explicit wallet wipe may).
- * - read-before-delete (round 4): deleting an item this process neither read nor wrote is a
- * violation — except (round 5/6) an Android native slot whose key really was permanently
+ * - read-before-delete: deleting an item this process neither read nor wrote is a
+ * violation — except an Android native slot whose key really was permanently
  * INVALIDATED and for which this process saw BOTH signals (a read rejecting ERR_SEED_UNRECOVERABLE
- * and a probe answering 'invalidated' or, under round-1 native semantics, 'unrecoverable');
+ * and a probe answering 'invalidated' or, under the earlier module's semantics ('round1'), 'unrecoverable');
  * such deletes are recorded in `unrecoverableDeletes`. A key that was only transiently reported
  * missing is never "really gone".
  *
@@ -36,7 +36,7 @@
  * probe's Keystore lookup transiently answers "no key") and `readKeyMissing` (the read's lookup does).
  * `semantics` selects the native module being modelled: 'current' (probe 'invalidated' only on
  * KeyPermanentlyInvalidatedException, 'unknown' on a missing key; read messages tagged `[cause:…]`)
- * or 'round1' (the module before round 6: probe 'unrecoverable' for both, untagged messages).
+ * or 'round1' (the earlier module: probe 'unrecoverable' for both, untagged messages).
  *
  * CRASH SWEEPS kill the process at EVERY storage call (native, expo, AsyncStorage) of an operation —
  * after the kill every later call fails, as in a dead process — then restart the module and require:
@@ -44,9 +44,7 @@
  * wallets involved, and no monitor fired.
  *
  * Item and bookkeeping names are written literally here (not imported) so this file can be run
- * against the ROUND-1 code for the RED record; one test binds them to the module's constants.
- *
- * RED controls, recorded in DECISIONS (round 2) against f3056b17 (round 1) and master.
+ * against the earlier code as a RED control; one test binds them to the module's constants.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -354,7 +352,7 @@ const UNREADABLE = 'provian_seed_unreadable';
 // Canonical, checksum-valid BIP-39 test vectors (never real wallets).
 const M_A = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 const M_B = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
-/** iOS expo-secure-store error for errSecAuthFailed (an F14 item whose biometry set changed). */
+/** iOS expo-secure-store error for errSecAuthFailed (a legacy item whose biometry set changed). */
 const IOS_AUTH_FAILED =
     "Calling the 'getValueWithKeyAsync' function has failed\n→ Caused by: Authentication failed. Provided passphrase/PIN is incorrect or there is no user authentication method configured for this device.";
 const IOS_CANCELLED = "Calling the 'getValueWithKeyAsync' function has failed\n→ Caused by: User canceled the operation.";
@@ -370,8 +368,8 @@ function nativeValues(): string[] {
     return [SLOT_A, SLOT_B].map((k) => models.nativeItems.get(k)?.value).filter((v): v is string => v !== undefined);
 }
 
-/** An installed wallet from the F14 build: auth-gated expo item + public-address cache. */
-/** An F14 expo item as an older build left it (belongs to no current process). */
+/** An installed wallet from the legacy build: auth-gated expo item + public-address cache. */
+/** A legacy expo item as an older build left it (belongs to no current process). */
 async function plantLegacy(mnemonic: string): Promise<void> {
     models.flags.setup = true;
     try {
@@ -389,7 +387,7 @@ async function installF14Wallet(mnemonic: string, sm: SM = SeedManager): Promise
     return address;
 }
 
-/** A wallet that has already moved to the native store (round-2 identity or round-1 bookkeeping). */
+/** A wallet that has already moved to the native store (identity record or the earlier bookkeeping). */
 async function installMigratedWallet(mnemonic: string, sm: SM = SeedManager): Promise<void> {
     await installF14Wallet(mnemonic, sm);
     expect(await sm.migrateSeedStorageIfNeeded()).toBe('migrated');
@@ -516,7 +514,7 @@ describe('requirements', () => {
         expect(await readSeed()).toBe(mnemonic);
     });
 
-    it('an installed F14 wallet carries over at unlock with no user action, then survives re-enrollment', async () => {
+    it('an installed legacy wallet carries over at unlock with no user action, then survives re-enrollment', async () => {
         const address = await installF14Wallet(M_A);
         expect(await SeedManager.migrateSeedStorageIfNeeded()).toBe('migrated');
 
@@ -533,7 +531,7 @@ describe('requirements', () => {
         models.nativeFaults.cancelReads = 0;
     });
 
-    it('an F14 wallet also carries over lazily on its first seed read (signing), same proof', async () => {
+    it('a legacy wallet also carries over lazily on its first seed read (signing), same proof', async () => {
         await installF14Wallet(M_A);
         expect(await readSeed()).toBe(M_A);
         expect(models.expoItems.has(LEGACY)).toBe(false);
@@ -541,7 +539,7 @@ describe('requirements', () => {
     });
 
     it('a known wallet whose seed is gone is SeedUnreadable — never "no wallet", never overwritten', async () => {
-        // The pre-fix failure mode itself: an F14 item invalidated by a re-enrollment before the update.
+        // The pre-fix failure mode itself: a legacy item invalidated by a re-enrollment before the update.
         await installF14Wallet(M_A);
         models.reenroll();
 
@@ -572,8 +570,8 @@ describe('requirements', () => {
     });
 });
 
-describe(' round 2 — defect 1: a read never returns a seed that is not the wallet shown', () => {
-    it('kill at EVERY step of a confirmed import over an UNMIGRATED (F14) wallet: shown == stored after restart', async () => {
+describe('defect 1: a read never returns a seed that is not the wallet shown', () => {
+    it('kill at EVERY step of a confirmed import over an UNMIGRATED (legacy) wallet: shown == stored after restart', async () => {
         const points = await crashSweep(
             async (sm) => {
                 await installF14Wallet(M_A, sm);
@@ -625,7 +623,7 @@ describe(' round 2 — defect 1: a read never returns a seed that is not the wal
 
     it('a public-address cache that lags the stored wallet never makes the good seed unreadable', async () => {
         await installMigratedWallet(M_A);
-        await SeedManager.cachePublicAddresses(M_B); // stale/foreign F14 cache
+        await SeedManager.cachePublicAddresses(M_B); // stale/foreign legacy cache
         SeedManager.clearBiometricSession();
         expect(await readSeed()).toBe(M_A);
         expect((await SeedManager.getEVMAddress()).toLowerCase()).toBe(evmAddress(M_A));
@@ -645,7 +643,7 @@ describe(' round 2 — defect 1: a read never returns a seed that is not the wal
     });
 });
 
-describe(' round 3 — an interrupted creation is ADOPTED, never cleared, never a dead end', () => {
+describe('an interrupted creation is ADOPTED, never cleared, never a dead end', () => {
     const M_C = 'letter advice cage absurd amount doctor acoustic avoid letter advice cage above';
 
     it('a creation killed during its read-back prompt: the retry adopts the stored phrase (not "already exists")', async () => {
@@ -735,10 +733,10 @@ describe(' round 3 — an interrupted creation is ADOPTED, never cleared, never 
     });
 });
 
-describe(' round 4 — nothing is generated beside, adopted beside, or deleted without reading, an existing item', () => {
+describe('nothing is generated beside, adopted beside, or deleted without reading, an existing item', () => {
     const M_C = 'letter advice cage absurd amount doctor acoustic avoid letter advice cage above';
 
-    it('reinstall + F14 wallet W answering errSecAuthFailed (e.g. Face ID lockout): createWallet does NOT generate', async () => {
+    it('reinstall + legacy wallet W answering errSecAuthFailed (e.g. Face ID lockout): createWallet does NOT generate', async () => {
         await plantLegacy(M_A); // W: the keychain survived the reinstall; AsyncStorage (identity, cache) did not
         models.expoFaults.readThrows = IOS_AUTH_FAILED;
         const err = await WalletCreationService.getInstance().createWallet().catch((e: unknown) => e);
@@ -774,7 +772,7 @@ describe(' round 4 — nothing is generated beside, adopted beside, or deleted w
     });
 
     it('adoptLegacy beside a stale S, then a confirmed import: S is never deleted unread (defect 2)', async () => {
-        await installF14Wallet(M_A); // W, known (F14 cache)
+        await installF14Wallet(M_A); // W, known (legacy cache)
         models.nativeItems.set(SLOT_A, { value: M_C, readBackSinceWrite: true }); // stale S
         expect(await readSeed()).toBe(M_A); // W carried over into slot B, v1 retired (read + matched)
         expect(models.nativeItems.get(SLOT_B)?.value).toBe(M_A);
@@ -811,7 +809,7 @@ describe(' round 4 — nothing is generated beside, adopted beside, or deleted w
     });
 });
 
-describe(' round 5 — Restore always works where it should: an unreadable F14 item exists, and a dead Android slot never blocks repair', () => {
+describe('Restore always works where it should: an unreadable legacy item exists, and a dead Android slot never blocks repair', () => {
     const M_C = 'letter advice cage absurd amount doctor acoustic avoid letter advice cage above';
 
     /** What ImportRecoveryPhraseScreen does: the same-wallet probe, then the gated restore. */
@@ -838,12 +836,12 @@ describe(' round 5 — Restore always works where it should: an unreadable F14 i
         models.expoFaults.readThrows = IOS_AUTH_FAILED; // e.g. a Face ID lockout — stays for the whole flow
     }
 
-    it('reinstall + errSecAuthFailed F14 item: hasSeed() says a wallet exists (does not reject)', async () => {
+    it('reinstall + errSecAuthFailed legacy item: hasSeed() says a wallet exists (does not reject)', async () => {
         await reinstalledWithAuthFailedW();
         await expect(SeedManager.hasSeed()).resolves.toBe(true);
     });
 
-    it('…phrase Restore of W succeeds end to end; the F14 item is KEPT', async () => {
+    it('…phrase Restore of W succeeds end to end; the legacy item is KEPT', async () => {
         await reinstalledWithAuthFailedW();
         expect(await phraseRestore(SeedManager, M_A)).toBe('gated');
         expect(models.expoItems.get(LEGACY)?.value).toBe(M_A);
@@ -853,7 +851,7 @@ describe(' round 5 — Restore always works where it should: an unreadable F14 i
         expect(await SeedManager.isSeedUnreadable()).toBe(false);
     });
 
-    it('…phrase Restore of a DIFFERENT wallet also succeeds and still keeps the unread F14 item', async () => {
+    it('…phrase Restore of a DIFFERENT wallet also succeeds and still keeps the unread legacy item', async () => {
         await reinstalledWithAuthFailedW();
         await phraseRestore(SeedManager, M_B);
         expect(models.expoItems.get(LEGACY)?.value).toBe(M_A);
@@ -861,7 +859,7 @@ describe(' round 5 — Restore always works where it should: an unreadable F14 i
         expect(await readSeed()).toBe(M_B);
     });
 
-    it('…cloud Restore of W succeeds end to end (through the overwrite panel); the F14 item is KEPT', async () => {
+    it('…cloud Restore of W succeeds end to end (through the overwrite panel); the legacy item is KEPT', async () => {
         await reinstalledWithAuthFailedW();
         await expect(applyCloudRecovery(M_A, cloudDeps(SeedManager))).rejects.toBeInstanceOf(OverwriteConfirmationRequired);
         const r = await applyCloudRecovery(M_A, cloudDeps(SeedManager), {
@@ -1010,7 +1008,7 @@ describe(' round 5 — Restore always works where it should: an unreadable F14 i
     });
 });
 
-describe(' round 6 — a Keystore key reported MISSING is never proof: only KeyPermanentlyInvalidatedException on both signals', () => {
+describe('a Keystore key reported MISSING is never proof: only KeyPermanentlyInvalidatedException on both signals', () => {
     const M_C = 'letter advice cage absurd amount doctor acoustic avoid letter advice cage above';
 
     /** Live slot B (readable, this wallet); slot A holds another, healthy wallet key. */
@@ -1121,7 +1119,7 @@ describe(' round 6 — a Keystore key reported MISSING is never proof: only KeyP
     });
 });
 
-describe(' round 2 — defect 2: unlock and cloud restore detect an unreadable seed for real', () => {
+describe('defect 2: unlock and cloud restore detect an unreadable seed for real', () => {
     it('a migrated wallet whose Keystore key was invalidated is reported unreadable at unlock (routes to restore)', async () => {
         await installMigratedWallet(M_A);
         models.nativeFaults.unrecoverableKeys.add(SLOT_A); // lock screen removed, PIN re-added
@@ -1178,7 +1176,7 @@ describe(' round 2 — defect 2: unlock and cloud restore detect an unreadable s
         expect(deps.importMnemonic).not.toHaveBeenCalled();
     });
 
-    it('iOS: an F14 item answering errSecAuthFailed (biometry set changed) routes to restore; nothing is deleted', async () => {
+    it('iOS: a legacy item answering errSecAuthFailed (biometry set changed) routes to restore; nothing is deleted', async () => {
         await installF14Wallet(M_A);
         models.expoFaults.readThrows = IOS_AUTH_FAILED;
         expect(await SeedManager.migrateSeedStorageIfNeeded()).toBe('unreadable');
@@ -1195,7 +1193,7 @@ describe(' round 2 — defect 2: unlock and cloud restore detect an unreadable s
         expect(await readSeed()).toBe(M_A);
     });
 
-    it('iOS: a DISMISSED F14 prompt (errSecUserCanceled) is transient — deferred, not unreadable', async () => {
+    it('iOS: a DISMISSED legacy-item prompt (errSecUserCanceled) is transient — deferred, not unreadable', async () => {
         await installF14Wallet(M_A);
         models.expoFaults.readThrows = IOS_CANCELLED;
         expect(await SeedManager.migrateSeedStorageIfNeeded()).toBe('deferred');
@@ -1203,7 +1201,7 @@ describe(' round 2 — defect 2: unlock and cloud restore detect an unreadable s
     });
 });
 
-describe(' round 2 — defect 3: the live seed is never overwritten in place', () => {
+describe('defect 3: the live seed is never overwritten in place', () => {
     it('a confirmed import over a MIGRATED wallet whose read-back is dismissed leaves the old seed live', async () => {
         await installMigratedWallet(M_A);
         models.nativeFaults.cancelReads = 1; // the new value's read-back prompt is dismissed
@@ -1364,7 +1362,7 @@ describe('new wallets: nothing is a wallet until it reads back', () => {
         expect(await readSeed()).toBe(mnemonic);
     });
 
-    it('importMnemonic(force) whose read-back fails leaves the OLD (F14) wallet intact and served', async () => {
+    it('importMnemonic(force) whose read-back fails leaves the OLD (legacy) wallet intact and served', async () => {
         await installF14Wallet(M_A);
         models.nativeFaults.cancelReads = 1;
         await expect(SeedManager.importMnemonic(M_B, { force: true })).rejects.toBeInstanceOf(SeedWriteVerificationError);
@@ -1372,7 +1370,7 @@ describe('new wallets: nothing is a wallet until it reads back', () => {
         expect(await readSeed()).toBe(M_A); // (and this read carries A over, verified)
     });
 
-    it('importMnemonic(force) over an F14 wallet retires the legacy item only after the new seed reads back', async () => {
+    it('importMnemonic(force) over a legacy wallet retires the legacy item only after the new seed reads back', async () => {
         await installF14Wallet(M_A);
         models.replacement.authorized = M_A; // the user passed the overwrite gate for wallet A
         await SeedManager.importMnemonic(M_B, { force: true });
@@ -1429,7 +1427,7 @@ describe('PECloudSync archive-key cache (same move, same proof)', () => {
 });
 
 describe('build without the native store keeps the previous behaviour', () => {
-    it('falls back to the F14 expo item (no silent loss, no native writes)', async () => {
+    it('falls back to the legacy expo item (no silent loss, no native writes)', async () => {
         models.nativeEnabled.value = false;
         const mnemonic = await SeedManager.generate();
         expect(models.expoItems.get(LEGACY)?.value).toBe(mnemonic);

@@ -39,7 +39,7 @@ function getResend(): Resend | null {
 const FOOTER_TEXT = 'You received this because someone listed your email in their Provian wallet. If you believe this was sent in error, you can ignore it.';
 
 /**
- * HTML-escape an interpolated value (F53/F56). Attacker-controlled strings —
+ * HTML-escape an interpolated value. Attacker-controlled strings —
  * an agent's display_name, a caller's personal message — are interpolated into
  * these Provian-branded, DKIM-signed emails. Unescaped, they let any agent
  * API-key holder deliver arbitrary HTML (clickable phishing links, tracking

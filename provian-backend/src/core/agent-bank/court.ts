@@ -1,5 +1,5 @@
 /**
- * Agent Bank - Court Business Logic (Phase 2)
+ * Agent Bank - Court Business Logic
  *
  * Arbitration by opted-in agents. Until enough qualified arbitrators exist the Court seats no panel, and Provian's admin key resolves disputed escrows on-chain.
  * Eligible agents opt in as arbitrators; 3-member panels are randomly
@@ -239,7 +239,7 @@ export async function optInAsArbitrator(
   // Criteria 2 & 3 — read the SAME live standing facts the presentation
   // vocabulary uses : adverse events (always present) and active-bond
   // status. No governance signal, no stored PE tally.
-  // item 2 (Unknown = Block): a standing source that cannot be read DENIES the seat — the
+  // Unknown = Block: a standing source that cannot be read DENIES the seat — the
   // vocabulary throws rather than reading a failure as a clean zero.
   let facts: Awaited<ReturnType<typeof computeActorVocabulary>>;
   try {
@@ -362,7 +362,7 @@ export async function selectAndAssignPanel(
 
   const disputeDoc: CourtDisputeDocument = {
     escrow_id: escrowId,
-    // Wave J-bis: capture chain from the linked escrow at dispute
+    // Capture chain from the linked escrow at dispute
     // creation so castVote can resolve the right Court contract
     // address without an extra Firestore read on every vote. Falls
     // back to 'base' for legacy escrow docs that predate the multi-
@@ -383,7 +383,7 @@ export async function selectAndAssignPanel(
   // undeclared edge never writes a panel record.
   assertSystemRecordTransition('court_dispute', INITIAL, 'pending');
 
-  // Phase 2.13 - Theme 8: claim the dispute slot in a transaction so two
+  // Claim the dispute slot in a transaction so two
   // concurrent assignment calls cannot both believe the slot is empty
   // and write competing panels. The existence check + write must run
   // atomically.
@@ -433,7 +433,7 @@ export async function selectAndAssignPanel(
  * Panel member casts their vote on a disputed escrow.
  * On 2-vote majority, resolves the escrow and generates verdict PEs.
  *
- * Phase 2.15 (D3-C-4): the relay accepts the vote in Firestore as the
+ * The relay accepts the vote in Firestore as the
  * tier-1 source of truth. If the arbitrator's SDK has already submitted
  * the on-chain CourtV2.castVote() and provides the resulting tx_hash,
  * the relay verifies the tx via the on-chain tx-verifier and marks the
@@ -442,7 +442,7 @@ export async function selectAndAssignPanel(
  * vote counts toward the majority either way - the on-chain attestation
  * is for tamper-evidence after the fact, not gating.
  *
- * The relay never holds arbitrator private keys (post-Phase 2.8) so it
+ * The relay never holds arbitrator private keys, so it
  * cannot self-submit the on-chain vote. A future contract deployment
  * with EIP-712 meta-transactions would let the relay relay signed votes;
  * until then the SDK posts the tx_hash back here for verification.
@@ -474,7 +474,7 @@ export async function castVote(
     status: txHash ? 'pending_chain' : 'pending_chain',
   };
 
-  // Wave J-bis: prefer the dispute's own chain field (captured at panel
+  // Prefer the dispute's own chain field (captured at panel
   // assignment from the linked escrow). Fall back to a one-shot escrow
   // read for legacy dispute docs that predate the field. Final fallback
   // to 'base' covers single-chain deployments and the (very narrow)
@@ -567,7 +567,7 @@ export async function castVote(
     metadata: {
       escrow_id: escrowId,
       release_to_recipient: releaseToRecipient,
-      // §2.12: a vote whose castVote tx the relay re-checked on-chain is verified; a
+      // A vote whose castVote tx the relay re-checked on-chain is verified; a
       // pending/failed one records as the arbitrator's own claim.
       ...(voteRecord.status === 'confirmed' && typeof voteRecord.tx_hash === 'string'
         ? {
@@ -581,7 +581,7 @@ export async function castVote(
   });
 
   // Check for majority. Vote records carry both the boolean and the chain-sync
-  // status. Pass-3 #15: EXCLUDE votes whose on-chain castVote reverted
+  // status. EXCLUDE votes whose on-chain castVote reverted
   // (status:'failed' — NotPanelMember/AlreadyVoted/VotingClosed, or a
   // wrong-contract / wrong-sender tx the verifier rejected via tx_failed). The
   // prior filter read ONLY the boolean, so a chain-REJECTED vote was still
@@ -598,7 +598,7 @@ export async function castVote(
   if (votesForRelease >= 2 || votesForRefund >= 2) {
     const verdict = votesForRelease >= 2; // true = release_to_recipient
 
-    // Pass-3 #1 (CRITICAL): the escrow must be SETTLED ON-CHAIN before the relay
+    // The escrow must be SETTLED ON-CHAIN before the relay
     // records the verdict. The on-chain resolution is driven by the arbitrators'
     // on-chain CourtV2.castVote (the majority vote calls escrowContract.resolveDispute
     // in the same tx); the relay OBSERVES it here (settleDispute → already_resolved)
@@ -643,7 +643,7 @@ export async function castVote(
     const onchainVerdict = settle.resolvedReleaseToRecipient ?? verdict;
     const resolutionReceipt: ReceiptEvidence = { ok: true, txHash: resolutionTxHash };
 
-    // Pass-3 review (LOW): claim the dispute pending→resolved transition
+    // Claim the dispute pending→resolved transition
     // transactionally so two arbitrator votes landing concurrently can't BOTH
     // record the verdict (duplicate court_verdict PEs + double arbitrator credit).
     // agent directory: the claim txn now (1) runs the authoritative receipt-gated machine
@@ -726,7 +726,7 @@ export async function castVote(
         votes_for_release: votesForRelease,
         votes_for_refund: votesForRefund,
         role: 'depositor',
-        // §2.12: sealed behind the on-chain settlement receipt → verified.
+        // Sealed behind the on-chain settlement receipt → verified.
         verified: true,
         tx_hash: resolutionTxHash.toLowerCase(),
         chain_id: chainIdForName(voteChain),
@@ -757,7 +757,7 @@ export async function castVote(
     for (const panelWalletId of dispute.panel) {
       const panelVote = dispute.votes[panelWalletId];
       if (panelVote === undefined) continue; // Didn't vote
-      // Pass-3 #15: a chain-REJECTED vote is not a real vote — it earns neither a
+      // A chain-REJECTED vote is not a real vote — it earns neither a
       // majority bonus nor a minority-vote credit (consistent with excluding it
       // from the tally above).
       if (panelVote.status === 'failed') continue;
@@ -949,7 +949,7 @@ export async function fileGeneralDispute(
      */
     bondClaimId?: string;
     /**
-     * P4-09: when set, this dispute escalates a Commons forum challenge. On
+     * When set, this dispute escalates a Commons forum challenge. On
      * panel resolution the mapped verdict drives resolveChallenge() so the
      * challenge transitions upheld/dismissed. Set by escalateChallengeToCourt;
      * the challenge back-references the returned disputeId as court_dispute_id.
@@ -1409,7 +1409,7 @@ export async function castGeneralDisputeVote(
     // itself; its money legs are gated on their own kinds below) so two
     // concurrent majority-completing votes can't BOTH record the verdict and
     // double-run the side effects (duplicate resolution PEs — the exact race the
-    // escrow-dispute path closed in Pass-3).
+    // escrow-dispute path).
     let claimedResolution = false;
     await deps.db.runTransaction(async (txn) => {
       const fresh = await txn.get(disputeRef);
@@ -1495,7 +1495,7 @@ export async function castGeneralDisputeVote(
       await updateWalletStats(deps, panelWalletId, 0);
     }
 
-    // agent directory (supersedes the Pass-2 #1 direct flip): if this dispute escalated a
+    // agent directory (never a direct status flip): if this dispute escalated a
     // bond claim, the panel outcome is recorded as a RECORD-ONLY Court FINDING
     // on the claim — never a status flip. The claim's filed→upheld|dismissed
     // transition is ECONOMIC in the ONE machine and fires only through the

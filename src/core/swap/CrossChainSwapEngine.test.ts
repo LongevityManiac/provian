@@ -500,7 +500,7 @@ describe('CrossChainSwapEngine — an unmeasured "affordable" answer is not offe
     });
 });
 
-describe('CrossChainSwapEngine — round 2: the review shows what the bridge order enforces', () => {
+describe('CrossChainSwapEngine — the review shows what the bridge order enforces', () => {
     const real = EVM_LIFI.find((f) => f.source.includes('none-8453-usdc-to-sol'))!;
     const evmQuote = (over: Record<string, unknown> = {}) => lifiResponse({
         transactionRequest: real.transactionRequest,
@@ -548,7 +548,7 @@ describe('CrossChainSwapEngine — round 2: the review shows what the bridge ord
         expect(await engine.getQuote({ fromAsset: SOL, toAsset: USDC_BASE, amount: '1', slippage: 0.5, evmAddress: EVM_ADDR, solanaAddress: SOL_ADDR })).toBeNull();
     });
 
-    it('RED (round 3): Solana → EVM with an honest toAmount but toAmountMin and the order minimum at 10% of it is not shown', async () => {
+    it('RED: Solana → EVM with an honest toAmount but toAmountMin and the order minimum at 10% of it is not shown', async () => {
         mocks.proxyFetch.mockResolvedValue(lifiResponse({
             estimate: { fromAmount: '1000000000', toAmount: '11950000', toAmountMin: '1195000', feeCosts: [] },
             transactionRequest: { data: signableTx(WSOL, 1_195_000n), chainId: 1151111081099710 },

@@ -1,8 +1,8 @@
 /**
- * the standing rule : an idle `compute_session` continuity record (sealed
+ * The standing rule: an idle `compute_session` continuity record (sealed
  * `skipped_no_output`) is continuity, not work. It moves the continuity facts (first / last seen,
  * chain depth, active days, streak) and leaves every work count, class share and composition fact —
- * `work.*`, `share.*`, `composition.*` and anything a gate reads as acts. 's minting treatment
+ * `work.*`, `share.*`, `composition.*` and anything a gate reads as acts. Its minting treatment
  * is unchanged; sealed PEs are untouched.
  */
 import { describe, it, expect } from '@jest/globals';
@@ -113,8 +113,8 @@ describe('continuity is not work ', () => {
     expect(after.continuity_records).toBe(0);
   });
 
-  it('RED control: the same idle record folded WITHOUT the ruling moves the work facts', () => {
-    // The pre-ruling fold: the continuity record bumped like an act. The guard must see it.
+  it('RED control: the same idle record folded WITHOUT the continuity rule moves the work facts', () => {
+    // A fold without the rule: the continuity record bumped like an act. The guard must see it.
     const before = withOneAct();
     const unruled = applyActorStatsBump(before, measured({ continuity: false }), T0);
     expect(actFactDiff(vocab(before), vocab(unruled)).moved).toContain('work.hardware_rooted');
@@ -188,7 +188,7 @@ describe('persistence', () => {
     expect(decodeDayBucket(encodeDayBucket(back.days['2026-10-10']))?.cr).toBe(1);
   });
 
-  it('a document written before the ruling reads zero continuity records', () => {
+  it('a document written before the continuity field existed reads zero continuity records', () => {
     const { continuity_records: _drop, ...older } = serializeActorStats(emptyActorStats('presenter')) as Record<string, unknown>;
     void _drop;
     expect(coerceActorStats('presenter', older).continuity_records).toBe(0);

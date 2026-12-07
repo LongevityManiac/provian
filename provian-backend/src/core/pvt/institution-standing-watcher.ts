@@ -1,6 +1,5 @@
 /**
- * Institution STANDING watcher — Bonds + Court chain witness (Trust Layer build §2.12, the operator
- * 2026-09-16; run-log ).
+ * Institution STANDING watcher — Bonds + Court chain witness.
  *
  * The third sibling of the institution funding / completion watchers, on the same pattern:
  * quorum-2 head, safe-head-bounded scan, per-canonical-log emission lock, checkpoint cursor,
@@ -9,13 +8,13 @@
  * abandonment burn, an autonomy downgrade, a verdict against a party, a forfeited seat, slashed
  * arbitrator collateral, a dismissed claim) and the neutral / positive ones (a bond posted,
  * renewed, topped up, withdrawn; a claim filed / expired / closed; a vote; a collateral post; a
- * reward paid). Standing (§2.5) is a live query over these rows.
+ * reward paid). Standing is a live query over these rows.
  *
  * EVERY ROW IS RECORD_ONLY BY CONSTRUCTION. Each spec's `actionType` is a NAMED record_only row of
  * the signed matrix (pinned by the suite against the generated matrix), so no row here can mint —
- * class-based admission (§2.8) never sees an unnamed type from this module. That is why this
+ * class-based admission never sees an unnamed type from this module. That is why this
  * watcher, unlike its minting siblings, admits `platform:'test'` wallets: a record with weight 0
- * is not throwaway supply (§3), and the pre-settlement purge still removes the test rows.
+ * is not throwaway supply, and the pre-settlement purge still removes the test rows.
  *
  * Metadata-only privacy invariant: hashes, addresses, amounts, enum codes and block coordinates
  * only — never a claim's evidence, a case's content, or any free text.
@@ -201,7 +200,7 @@ export const INSTITUTION_STANDING_EVENTS: readonly InstitutionStandingEventSpec[
 export const INSTITUTION_STANDING_ACTION_TYPES: readonly InstitutionStandingActionType[] =
   Object.freeze(Array.from(new Set(INSTITUTION_STANDING_EVENTS.map((s) => s.actionType))));
 
-/** The action types Standing counts AGAINST an actor (the adverse polarity), for §2.5. */
+/** The action types Standing counts AGAINST an actor (the adverse polarity), for the reputation vocabulary. */
 export const STANDING_ADVERSE_ACTION_TYPES: ReadonlySet<string> = new Set(
   INSTITUTION_STANDING_EVENTS.filter((s) => s.polarity === 'adverse').map((s) => s.actionType),
 );

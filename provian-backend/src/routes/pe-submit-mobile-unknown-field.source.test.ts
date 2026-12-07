@@ -1,5 +1,5 @@
 /**
- * Fact-base fixes item 3 : the never-wired external-claim extension is deleted.
+ * The never-wired external-claim extension is deleted.
  * The route-level assertions (the mobile submit read only the fields it names) went with the
  * retired `POST /v1/pe/submit/mobile` (PE meter, 2026-10-03); the tree-wide absence check stays.
  */

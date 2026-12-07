@@ -29,7 +29,7 @@ function proposedCategory(
   if (
     reasonCode === 'VERIFIED_INSTITUTION_LIFECYCLE_AMOUNT_INDEPENDENT'
     || reasonCode === 'RELAY_DRAFT_AWAITS_INDEPENDENT_EVIDENCE'
-    // F-A7: the repriced draft rows keep the institutional category (they ARE
+    // The repriced draft rows keep the institutional category (they ARE
     // institution-lifecycle drafts) — record_only forces weight 0 regardless.
     || reasonCode === 'RELAY_DRAFT_NO_INDEPENDENT_VERIFIER_RECORD_ONLY'
     || reasonCode === 'PVT_COST_LOCK_BURN_OR_BOND_NON_CIRCULAR'
@@ -98,7 +98,7 @@ function canonicalEventGroup(
 }
 
 /**
- * (; completion earning built 2026-09-03): the FIVE
+ * (completion earning built 2026-09-03): the FIVE
  * completion types whose session-lineage gate is lifted. A completion is
  * witnessed by its COUNTERPARTY — the poster's confirmation, verified against
  * the job document by the pending-evidence resolver (`completion-verifier.ts`),
@@ -456,7 +456,7 @@ export const PROPOSED_ACTION_POLICY_ENTRIES: readonly ProposedActionPolicyEntry[
   entry("agent_uncategorized", "record_only", "SECURITY_POLICY_OR_IDENTITY_RECORD", "none", "none"),
   entry("agent_unlinked_from_human", "record_only", "SECURITY_POLICY_OR_IDENTITY_RECORD", "none", "none"),
   entry("agent_wallet_created", "record_only", "SECURITY_POLICY_OR_IDENTITY_RECORD", "none", "none"),
-  // F-A6-1 (; confirmed 2026-09-04): the delegation-credit PE is
+  // The delegation-credit PE is
   // a relay-generated provenance record of DIRECTION ("I directed this work"), not
   // the work itself — the 80/20 beneficiary split is the PVT. It mints 0 and cannot
   // circularly mint, so it is record_only system bookkeeping. Moved eligible →
@@ -477,9 +477,9 @@ export const PROPOSED_ACTION_POLICY_ENTRIES: readonly ProposedActionPolicyEntry[
   entry("approve", "record_only", "PVT_COST_LOCK_BURN_OR_BOND_NON_CIRCULAR", "none", "none"),
   entry("badge_earned", "record_only", "SECURITY_POLICY_OR_IDENTITY_RECORD", "none", "none"),
   entry("behavior_baseline_updated", "record_only", "SECURITY_POLICY_OR_IDENTITY_RECORD", "none", "none"),
-  // Trust Layer build §2.12 : the BondPool / CourtV2 CHAIN-WITNESSED Standing rows
+  // The BondPool / CourtV2 CHAIN-WITNESSED Standing rows
   // (institution-standing-watcher.ts). Every one is record_only by construction — Standing is
-  // a live query over these records; the watcher never mints (run-log ).
+  // a live query over these records; the watcher never mints.
   entry("bond_abandoned", "record_only", "PVT_COST_LOCK_BURN_OR_BOND_NON_CIRCULAR", "none", "none"),
   entry("bond_abandonment_processed", "record_only", "PVT_COST_LOCK_BURN_OR_BOND_NON_CIRCULAR", "none", "none"),
   entry("bond_autonomy_downgraded", "record_only", "PVT_COST_LOCK_BURN_OR_BOND_NON_CIRCULAR", "none", "none"),
@@ -528,7 +528,7 @@ export const PROPOSED_ACTION_POLICY_ENTRIES: readonly ProposedActionPolicyEntry[
   entry("communicate", "eligible", "VERIFIED_SOVEREIGN_AGENT_WORK", "verified_compute_or_work", "none"),
   entry("compute_session", "eligible", "VERIFIED_SOVEREIGN_AGENT_WORK", "verified_compute_or_work", "none"),
   entry("corroboration_signal", "record_only", "SETTLEMENT_SIGNAL_APPLIES_TO_TARGET", "none", "none"),
-  // Trust Layer build §2.12 : CourtV2 arbitrator-seat Standing rows (chain-witnessed, record_only).
+  // CourtV2 arbitrator-seat Standing rows (chain-witnessed, record_only).
   entry("court_arbitrator_collateral_posted", "record_only", "SECURITY_POLICY_OR_IDENTITY_RECORD", "none", "none"),
   entry("court_arbitrator_collateral_slashed", "record_only", "SECURITY_POLICY_OR_IDENTITY_RECORD", "none", "none"),
   entry("court_arbitrator_reward_paid", "record_only", "SECURITY_POLICY_OR_IDENTITY_RECORD", "none", "none"),
@@ -566,7 +566,7 @@ export const PROPOSED_ACTION_POLICY_ENTRIES: readonly ProposedActionPolicyEntry[
   entry("environment_drift_detected", "record_only", "SECURITY_POLICY_OR_IDENTITY_RECORD", "none", "none"),
   entry("escrow_completed", "eligible", "VERIFIED_INSTITUTION_LIFECYCLE_AMOUNT_INDEPENDENT", "verified_institution_lifecycle", "none"),
   entry("escrow_created", "record_only", "RELAY_DRAFT_NO_INDEPENDENT_VERIFIER_RECORD_ONLY", "none", "none"),
-  // (; parity ruled 09-12): a dispute raised on the escrow
+  // Parity: a dispute raised on the escrow
   // contract is a canonical on-chain event of the same family as its resolution, so
   // `escrow_disputed` earns at parity with `escrow_resolved` — same evidence class,
   // same base. It is now CHAIN-WITNESSED: the institution completion watcher observes
@@ -599,13 +599,13 @@ export const PROPOSED_ACTION_POLICY_ENTRIES: readonly ProposedActionPolicyEntry[
   entry("governance_vote_cast", "record_only", "SYSTEM_BOOKKEEPING_NON_CIRCULAR", "none", "none"),
   // a HUMAN APPROVAL PE MINTS at its witness-class base (see
   // humanApprovalEntry above) — device_tier at minimum, hardware_rooted (4.0×) on App Attest,
-  // mint-once on the approval request id. Superseded the record_only pin.
+  // mint-once on the approval request id.
   humanApprovalEntry(),
   entry("human_job_accepted", "record_only", "RELAY_DRAFT_NO_INDEPENDENT_VERIFIER_RECORD_ONLY", "none", "none"),
   entry("human_job_applied", "record_only", "RELAY_DRAFT_NO_INDEPENDENT_VERIFIER_RECORD_ONLY", "none", "none"),
   entry("human_job_completed", "eligible", "VERIFIED_SUBSTANTIVE_OUTCOME", "verified_substantive_outcome", "none"),
   entry("human_job_delivered", "eligible", "VERIFIED_SUBSTANTIVE_OUTCOME", "verified_substantive_outcome", "none"),
-  // (09-11 rule; was the unsigned fallback, never a ruling): the
+  // The
   // hiring-board payout is the on-chain EscrowReleased of the job's escrow, which the
   // institution-completion watcher already mints as `escrow_completed` (recipient earns); the
   // work itself mints on `human_job_delivered`. This job-settlement record (job-settlement.ts
@@ -624,9 +624,9 @@ export const PROPOSED_ACTION_POLICY_ENTRIES: readonly ProposedActionPolicyEntry[
   entry("invite_accepted", "record_only", "SECURITY_POLICY_OR_IDENTITY_RECORD", "none", "none"),
   entry("job_accepted", "record_only", "RELAY_DRAFT_NO_INDEPENDENT_VERIFIER_RECORD_ONLY", "none", "none"),
   entry("job_applied", "record_only", "RELAY_DRAFT_NO_INDEPENDENT_VERIFIER_RECORD_ONLY", "none", "none"),
-  // Trust Layer build §2.12 : the Jobs witness is the escrow-release JOIN in the completion
+  // The Jobs witness is the escrow-release JOIN in the completion
   // watcher — the on-chain release of the job's escrow lands this chain-witnessed outcome record.
-  // record_only: the escrow row already mints the value (no double mint; run-log ).
+  // record_only: the escrow row already mints the value (no double mint).
   entry("job_completed", "record_only", "SETTLEMENT_SIGNAL_APPLIES_TO_TARGET", "none", "none"),
   entry("job_delivered", "eligible", "VERIFIED_SUBSTANTIVE_OUTCOME", "verified_substantive_outcome", "none"),
   // a job post is Commons speech, written under a live presentation window.
@@ -719,8 +719,8 @@ export const PROPOSED_ACTION_POLICY_ENTRIES: readonly ProposedActionPolicyEntry[
   entry("uncategorized_action_denied", "record_only", "DENIAL_FAILURE_EXPIRY_OR_NOOP", "none", "none"),
   entry("vouch_for_device", "record_only", "SECURITY_POLICY_OR_IDENTITY_RECORD", "none", "none"),
   walletBirthCertificateEntry(),
-  // the wants board's PEs — a want post is Commons speech (it MINTS; the former
-  // record-only 0-PVT posture is superseded); cancel/fulfil are status records: a cancel is a
+  // the wants board's PEs — a want post is Commons speech (it MINTS); cancel/fulfil are
+  // status records: a cancel is a
   // no-op, and a fulfilment's value lands on the linked job's completion path.
   entry("want_cancelled", "record_only", "DENIAL_FAILURE_EXPIRY_OR_NOOP", "none", "none"),
   entry("want_fulfilled", "record_only", "SETTLEMENT_SIGNAL_APPLIES_TO_TARGET", "none", "none"),

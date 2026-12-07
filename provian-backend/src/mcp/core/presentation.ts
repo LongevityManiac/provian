@@ -50,7 +50,7 @@ export function requesterString(r: { type: 'domain' | 'wallet'; id: string; addr
   return r.type === 'wallet' ? `wallet:${r.id}:${(r.address ?? '').toLowerCase()}` : `domain:${r.id}`;
 }
 
-/** §2.6: five comparisons + set membership (`in` over a numeric set). Mirrors the backend byte-for-byte. */
+/** Five comparisons + set membership (`in` over a numeric set). Mirrors the backend byte-for-byte. */
 export type PredicateOp = 'gte' | 'gt' | 'lte' | 'lt' | 'eq' | 'in';
 export const PREDICATE_OPS: readonly PredicateOp[] = ['gte', 'gt', 'lte', 'lt', 'eq', 'in'];
 export const PREDICATE_SET_MAX = 64;

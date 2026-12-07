@@ -118,7 +118,7 @@ function validateEVMAddress(address: string): boolean {
  * EIP-55: a MIXED-case EVM address carries a checksum, and a mistyped character breaks it. An
  * all-lowercase or all-uppercase address carries none and is taken as written. Before this the
  * Send screen accepted any 40 hex characters and ethers refused the bad checksum only after
- * Face ID (2026-10-17 bug check).
+ * Face ID.
  */
 export function hasValidEvmChecksum(address: string): boolean {
     const hex = address.slice(2);

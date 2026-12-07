@@ -370,7 +370,7 @@ export async function handleGitLabWebhook(
     return { status: 503, body: { error: 'gitlab_webhook_not_configured' } };
   }
 
-  // (2) Parse. B2 (, per-install secrets) inverted the old
+  // (2) Parse. Per-install secrets inverted the old
   // verify-before-parse order OF NECESSITY: the secret a delivery must match
   // is the INSTALL's own, and the install key (project id) lives in the body.
   // The parse is a bounded JSON.parse (express's global body limit) with no

@@ -95,7 +95,7 @@ describe('shipped record — signed canonical scope', () => {
   /**
    * RED CONTROL 1, PRESERVED THROUGH THE FLIP. The sentinel self-gate is proven
    * by INJECTING a sentinel record, so the control holds in BOTH shipped states
-   * the ratified windows (/////F-A6-1-F-A7/) and
+   * the ratified windows and
    * each one-commit pre-signature sentinel window that precedes them — rather than
    * being a side-effect of whichever status the shipped record happens to carry.
    */

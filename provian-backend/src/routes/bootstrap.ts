@@ -31,8 +31,8 @@
  * code travels in a header or the POST BODY, never a URL query string —
  * request logs and TLS-terminating intermediaries record full URLs, and a
  * logged live code lets a log-reader bind the human's invite first
- * (setup-command.ts carries the same tokens-out-of-the-URL rule). PUBLIC and deliberately UN-gated pre-flip: the
- * two-touch onboarding runs before the PUBLIC_LAUNCH flip, so this prefix must
+ * (setup-command.ts carries the same tokens-out-of-the-URL rule). PUBLIC and deliberately UN-gated: the
+ * two-touch onboarding must work even while PUBLIC_LAUNCH is off, so this prefix must
  * NOT be added to CLOSED_PRE_LAUNCH_PREFIXES.
  *
  * Because the body is piped straight into `sh`, EVERY response is emitted as
@@ -229,7 +229,7 @@ export function createBootstrapRouter(deps: BootstrapRouterDeps): Router {
   };
 
   // GET /v1/bootstrap/agent.js — the self-contained onboarding bundle the sh
-  // script downloads and runs with `node`. Public, un-gated pre-flip.
+  // script downloads and runs with `node`. Public and un-gated.
   router.get('/agent.js', async (_req: Request, res: Response) => {
     const bundle = resolveBundle();
     if (!bundle) {
@@ -340,7 +340,7 @@ export function createBootstrapRouter(deps: BootstrapRouterDeps): Router {
   // computer" one-liner. Token via the x-provian-token header (or, on POST, body
   // {"token":"<64-hex device_registration setup token>"}) returns the POSIX-sh
   // script that ensures Node.js and runs register-device full setup. Same
-  // sh-safe-errors + header-token + un-gated-pre-flip rules as /agent; serving
+  // sh-safe-errors + header-token + un-gated rules as /agent; serving
   // the script consumes nothing (the script's own register call does).
   const serveDeviceScript = async (req: Request, res: Response): Promise<void> => {
     try {

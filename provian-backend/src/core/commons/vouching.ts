@@ -19,11 +19,11 @@ import {
 const L = COMMONS_SAFETY_LIMITS;
 
 /**
- * RETIRED (F27, S2 2026-09-10): the FREE vouch path. No live route calls this any
+ * RETIRED: the FREE vouch path. No live route calls this any
  * more — `POST /v1/commons/vouch` now returns 410 and the vouch signal is
  * burn-vouches only (`core/commons/burn-vouch.ts`), per (a vouch is a
  * gated trust act carrying a live reputation-presentation burn). This function
- * and `getVouches` below are retained ONLY so the WS4 atomicity control
+ * and `getVouches` below are retained ONLY so the atomicity control
  * (`commons-atomicity.test.ts`) keeps exercising generatePE-transaction
  * atomicity; do not re-route them to a live endpoint.
  */
@@ -119,7 +119,7 @@ export async function vouchForParticipant(
     created_at: now,
   });
 
-  // Generate PE for voucher. WS4: the vouch document commits in the SAME
+  // Generate PE for voucher. The vouch document commits in the SAME
   // transaction as the voucher PE + chain-tip advance (atomicEntityWrite), so the
   // vouch can never reference a PE whose document failed to persist, and the
   // voucher PE can never land without its vouch.

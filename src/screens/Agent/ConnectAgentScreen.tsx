@@ -1073,7 +1073,7 @@ const OSCommandBlock = ({
     );
 };
 
-// What an agent's work mints from (2026-10-20; a Details row since 2026-10-22). Each program is
+// What an agent's work mints from (a Details row). Each program is
 // witnessed by exactly one lane: its session files, else the model proxy, else OTel, else — for a
 // program on its own machine with none of those — the process lane, which reads the commands it
 // runs from the OS. Commits mint through a connected code host; Commons and on-chain acts

@@ -10,7 +10,7 @@ import type { OutputDigest } from './output-digests';
 
 export interface ProvianClientConfig {
   /**
-   * Trust Layer §2.9: a HARDWARE WITNESS producer. Called with the binding nonce (sha256 hex over
+   * A HARDWARE WITNESS producer. Called with the binding nonce (sha256 hex over
    * the canonical submit body minus the slot) for every device-mode submission; returns a report a
    * non-actor key signed over that nonce (TPM quote, Confidential Space token, …) or null. The
    * relay verifies it against the scheme's pinned public root; verified → hardware_rooted (4.0×).
@@ -128,7 +128,7 @@ export type ActionCategory =
   | 'egress_data';
 
 // ============================================================================
-// Intent Context (Phase 1: Device-Attested Intent Binding)
+// Intent Context (Device-Attested Intent Binding)
 // ============================================================================
 
 /**
@@ -360,7 +360,7 @@ export interface ExecutionEnv {
   container?:       string | null;   // e.g. "docker", "kubernetes", null if bare metal
   tee_type?:        string | null;   // e.g. "sgx", "tdx", "sev", null if no TEE
   tee_version?:     string | null;   // TEE firmware/spec version
-  /** Trust Layer §2.11: 'container' | 'ci' | 'vm' | 'bare_metal' | 'unknown' (daemon-detected). */
+  /** 'container' | 'ci' | 'vm' | 'bare_metal' | 'unknown' (daemon-detected). */
   environment_class?: string | null;
 }
 
@@ -413,7 +413,7 @@ export interface ActionReport {
    */
   input_origins?: InputOrigin[] | null;
   /**
-   * Trust Layer build §2.3: what this work PRODUCED — `{ hash, kind, locator? }` digests (a commit
+   * What this work PRODUCED — `{ hash, kind, locator? }` digests (a commit
    * sha, a file/artifact sha256, a model response digest, a tx hash). Forwarded to every submit
    * route; the relay normalizes, stores, and indexes them by hash. Empty when nothing observable.
    */
@@ -429,7 +429,7 @@ export type WorkProductType = 'code' | 'document' | 'research' | 'analysis' | 'd
 
 /** Report a work product (code, document, research, etc.) to generate a Creation PE */
 export interface WorkProductReport {
-  /** Trust Layer §2.3: further digests of what the work produced (the artifact hash is one already). */
+  /** Further digests of what the work produced (the artifact hash is one already). */
   output_digests?: OutputDigest[] | null;
   /** What type of output was produced */
   productType: WorkProductType;
@@ -570,7 +570,7 @@ export interface DeviceActionReport {
    */
   input_origins?: InputOrigin[] | null;
   /**
-   * Trust Layer build §2.3: what this work PRODUCED — `{ hash, kind, locator? }` digests (a commit
+   * What this work PRODUCED — `{ hash, kind, locator? }` digests (a commit
    * sha, a file/artifact sha256, a model response digest, a tx hash). Forwarded to every submit
    * route; the relay normalizes, stores, and indexes them by hash. Empty when nothing observable.
    */
@@ -600,7 +600,7 @@ export interface DeviceActionReport {
 
 /** Report a work product from a registered device (includes replication pack) */
 export interface DeviceWorkProductReport {
-  /** Trust Layer §2.3: further digests of what the work produced (the artifact hash is one already). */
+  /** Further digests of what the work produced (the artifact hash is one already). */
   output_digests?: OutputDigest[] | null;
   /** What type of output was produced */
   productType: WorkProductType;
@@ -661,7 +661,7 @@ export interface DevicePEResult {
 }
 
 /**
- * The public status of one earning action type (Phase 4). Returned by
+ * The public status of one earning action type. Returned by
  * `ProvianClient.getActionTypeStatus()` from
  * GET /v1/pe/earning-proposals/:action_type — the pull path so an agent can
  * poll whether a type earns without waiting on the activation webhook. Every

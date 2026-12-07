@@ -1,5 +1,5 @@
 /**
- * F55 (S2 2026-09-10) — operator audit identity for the ops-console admin routes.
+ * Operator audit identity for the ops-console admin routes.
  *
  * The PRIMARY audit identity is `x-ops-basic-user`: nginx sets it from the
  * authenticated htpasswd user (`$remote_user`) on the ops.provian.ai path, and a
@@ -11,10 +11,9 @@
  * that bypasses nginx carries no `x-ops-basic-user`, so it is unattributable
  * (primary null); the assertion is retained for forensics.
  *
- * Before F55 the three admin routers each derived the audit identity solely from
- * the caller-supplied `x-operator-id`, so `ops_action_log.operator_id`,
- * `acked_by`, `ruled_by`, etc. proved only "the admin secret was used", never who
- * used it — and `genesis_close_admission` even let the request BODY override it.
+ * Deriving the audit identity solely from the caller-supplied `x-operator-id`
+ * would make `ops_action_log.operator_id`, `acked_by`, `ruled_by`, etc. prove
+ * only "the admin secret was used", never who used it.
  */
 import type { Request } from 'express';
 

@@ -1,7 +1,6 @@
 /**
  * emitter-witness — the RELAY-COMPOSED lanes' witness class and output digests, derived by
- * IDENTIFIER TYPE (Trust Layer build, §2.3/§2.8; §3 "rules-by-identifier-type,
- * never a catalog of sources or witnesses").
+ * IDENTIFIER TYPE (rules by identifier type, never a catalog of sources or witnesses).
  *
  * `generatePE` seals ~120 relay-composed PEs (watchers, forge webhooks, institution lifecycle,
  * Commons, badges). None of them is an actor's self-report through a body the actor signed — the
@@ -23,7 +22,7 @@
  *
  * Output digests follow the same rule: the observable artifact a verified event names — the
  * commit object id, the settlement transaction hash — IS the PE's output digest, so a consumer's
- * captured `git:<sha>` / `evmtx:<hash>` resolves back to the producing PE by the index (§2.3).
+ * captured `git:<sha>` / `evmtx:<hash>` resolves back to the producing PE by the index.
  * Nothing observable → null (the key is omitted; never a placeholder).
  */
 

@@ -22,9 +22,9 @@ export interface PinnedFetchRequest {
     headers: Record<string, string>;
     body?: string;
     followRedirects: boolean;
-    /** WS4: hard cap on response bytes the native side may buffer (OOM defense). */
+    /** Hard cap on response bytes the native side may buffer (OOM defense). */
     maxBytes?: number;
-    /** WS4: request timeout (ms) the native side honors. */
+    /** Request timeout (ms) the native side honors. */
     timeoutMs?: number;
 }
 

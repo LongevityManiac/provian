@@ -1,5 +1,5 @@
 /**
- * The HARDWARE-WITNESS BINDING NONCE (Trust Layer §2.9) — the phone's copy of the relay's
+ * The HARDWARE-WITNESS BINDING NONCE — the phone's copy of the relay's
  * `hardwareBindingNonce`: sha256 over the canonical JSON (sorted keys, no whitespace, undefined
  * dropped) of the submit body WITHOUT `hardware_witness`. A Secure-Enclave assertion over this
  * nonce witnesses exactly this submission and nothing else. Byte-identical to

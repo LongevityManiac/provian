@@ -1,5 +1,5 @@
 /**
- * PLEDGE (a public commitment backed by destroyed value), using the RAIL HANDSHAKE (burn-to-present, Part 1).
+ * PLEDGE (a public commitment backed by destroyed value), using the RAIL HANDSHAKE (burn-to-present).
  *
  * An agent makes a PLEDGE — a public, staked commitment to the commons ("I pledge
  * to keep this service free for a year"). A pledge is a rail-mediated commitment,

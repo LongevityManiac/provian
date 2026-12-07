@@ -30,7 +30,7 @@ describe('runtime boundary narrow runtime boundary', () => {
       '/v1/pvt/attestation-tiers',
     ];
     // The count is the claim. A silently shortened list would let every
-    // assertion below pass while admitting fewer paths than the ruling opened.
+    // assertion below pass while admitting fewer paths than the rule opens.
     expect(EXACT_SAFE_READS).toHaveLength(8);
 
     for (const path of EXACT_SAFE_READS) {
@@ -87,7 +87,7 @@ describe('runtime boundary narrow runtime boundary', () => {
     expect(isBlocked('GET', path)).toBe(true);
   });
 
-  // Audit 2026-08-05 (findings 6 + 7): the eight LIFECYCLE + two RECOVERY schedulers are OPENED.
+  // The eight LIFECYCLE + two RECOVERY schedulers are OPENED.
   // Positive control that they now pass the boundary (they remain behind authenticateScheduler and
   // none mints). RED against the pre-fix blocklist: every one of these returned true before.
   it.each([
@@ -101,14 +101,13 @@ describe('runtime boundary narrow runtime boundary', () => {
     '/v1/internal/scheduler/expired-claims',
     '/v1/internal/scheduler/deferred-release',
     '/v1/internal/scheduler/pending-cache-backfill',
-  ])('opens the lifecycle/recovery scheduler %s (findings 6+7)', (path) => {
+  ])('opens the lifecycle/recovery scheduler %s', (path) => {
     expect(isBlocked('POST', path)).toBe(false);
   });
 
-  // The retired legacy settlement stubs stay blocked. B10 (, the design requires
-  // ARM) removed daily-pe-anchor + pe-anchor-backfill from this set: they are
-  // live scheduler handlers again (deployed PEAnchor per), asserted OPEN
-  // below.
+  // The retired legacy settlement stubs stay blocked. daily-pe-anchor +
+  // pe-anchor-backfill are NOT in this set: they are live scheduler handlers
+  // on the deployed PEAnchor, asserted OPEN below.
   it.each([
     '/v1/internal/scheduler/pvt-mint',
     '/v1/internal/scheduler/advance-epoch',
@@ -116,20 +115,20 @@ describe('runtime boundary narrow runtime boundary', () => {
     expect(isBlocked('POST', path)).toBe(true);
   });
 
-  // B10 : the restored anchor schedulers pass the boundary (they run
+  // The restored anchor schedulers pass the boundary (they run
   // behind authenticateScheduler and anchor Merkle roots — no PVT movement).
-  // RED against the pre-B10 blocklist: both returned true before the change.
+  // RED against a blocklist that still held them: both would return true.
   it.each([
     '/v1/internal/scheduler/daily-pe-anchor',
     '/v1/internal/scheduler/pe-anchor-backfill',
-  ])('opens the restored anchor scheduler %s (B10,)', (path) => {
+  ])('opens the restored anchor scheduler %s', (path) => {
     expect(isBlocked('POST', path)).toBe(false);
   });
 
-  it('C-1 → B10: all three trust-layer surfaces are admitted now anchoring is restored', () => {
-    // The two record reads were admitted under C-1 all along; POST /verify was
-    // the deliberately-double-blocked third. B10 opened both layers in
-    // one change — the exact condition C-1 set — so all three pass the boundary
+  it('all three trust-layer surfaces are admitted now anchoring is restored', () => {
+    // The two record reads were always admitted; POST /verify was
+    // the deliberately-double-blocked third. Restoring the anchor runtime opened both layers in
+    // one change — the exact condition set for it — so all three pass the boundary
     // (each still behind its own discovery gate / agent auth).
     expect(isBlocked('GET', '/v1/pe/id/proof')).toBe(false);
     expect(isBlocked('GET', '/v1/pe/export/wallet')).toBe(false);
@@ -233,7 +232,7 @@ describe('runtime boundary narrow runtime boundary', () => {
     expect(isBlocked('GET', path)).toBe(false);
   });
 
-  it(' RED control: opening jobs + market is prefix-scoped, not substring-matched', () => {
+  it('RED control: opening jobs + market is prefix-scoped, not substring-matched', () => {
     expect(isBlocked('GET', '/v1/commons/court/jobs')).toBe(true);
     expect(isBlocked('GET', '/v1/commons/court/market')).toBe(true);
     expect(isBlocked('GET', '/v1/commons/marketplace')).toBe(false); // not in any blocked namespace

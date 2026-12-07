@@ -1,6 +1,6 @@
 /**
  * check-pe-economic-aggregate-drift — reconcile accrual-time economic
- * aggregates against the paged reference fold, by hand (M5 close-out).
+ * aggregates against the paged reference fold, by hand.
  *
  * The same reconciliation the scheduled sweep runs
  * (`POST /v1/internal/scheduler/pe-aggregate-drift`), invokable from an

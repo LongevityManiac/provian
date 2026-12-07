@@ -1,5 +1,5 @@
 /**
- * REMOTE PRESENTATION-REQUEST CHANNEL (, Trust Layer; generalized by).
+ * REMOTE PRESENTATION-REQUEST CHANNEL.
  *
  * The QR two-QR flow is the IN-PERSON burn-to-present path. This is the remote analogue: two
  * parties run the EXISTING burn-to-present primitive when NOT physically co-present, over a
@@ -19,7 +19,7 @@
  * the legacy `agent_wallet_id` / `human_user_id` fields stay populated for that case so the
  * existing routes and queries keep working unchanged.
  *
- * PRIVACY (§3): the optional `note` is Tier-3 — shown ONLY to the requester on their authenticated
+ * PRIVACY: the optional `note` is Tier-3 — shown ONLY to the requester on their authenticated
  * channel. It is NEVER in a push payload and NEVER in a PE. The presenter-facing projection omits
  * it entirely (along with the requester's identity beyond the audience string).
  */

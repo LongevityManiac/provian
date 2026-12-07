@@ -9,13 +9,10 @@ name: TypeScript Typecheck
 #
 # Adding a new TS subproject? Add it to the matrix below.
 
-# SOLO-DEVELOPER CI SHAPE (2026-09-06): no push trigger. The authoritative gate
-# is local (check:wp2 + money-path + relevant tsc/tests, run before every push);
-# CI here is a nightly safety net against master plus an on-demand/PR run. This
-# is a single-developer, single-machine repo, so per-push CI added billed cost
-# and wait time with no protective value the local gate did not already provide.
-# The nightly runs the full matrix + guards; workflow_dispatch runs them on
-# demand; pull_request covers the rare PR. paths-ignore keeps doc-only PRs cheap.
+# No push trigger: the local pre-push gate (npm run typecheck plus the relevant
+# tests) is the check before a change lands. This runs the full matrix and guards
+# on a pull request, nightly against master and on demand. paths-ignore keeps
+# doc-only PRs cheap.
 on:
   pull_request:
     branches: [master]
@@ -25,20 +22,19 @@ on:
     - cron: '23 9 * * *'  # 09:23 UTC = 03:23 CST / 04:23 CDT, off the top of the hour — nightly full run vs master
   workflow_dispatch:
 
-# Ref-scoped group so a superseded PR run is cancelled (no master-push case now).
+# Ref-scoped group so a superseded PR run is cancelled.
 concurrency:
   group: typecheck-${{ github.ref }}
   cancel-in-progress: true
 
-# F44: least-privilege default token for every job; a job that needs more declares its own.
+# Least-privilege default token for every job; a job that needs more declares its own.
 permissions:
   contents: read
 
 jobs:
   typecheck:
     runs-on: ubuntu-latest
-    # bounded PER LEG from each leg's observed max (100 runs, Aug 22-Sep 25
-    # 2026): 3x headroom, rounded up to 5. A new leg must name its own
+    # Bounded per leg at three times its observed maximum, rounded up to 5. A new leg must name its own
     # `timeout:` — scripts/check-workflow-budget.mjs refuses a leg without one.
     timeout-minutes: ${{ matrix.project.timeout }}
     strategy:
@@ -126,22 +122,12 @@ jobs:
             # quarantine, scope, and adversarial economic-isolation guard.
             npm run typecheck
           elif [ "${{ matrix.project.name }}" = "provian-backend" ]; then
-            # THE SAME CONFIG THE LOCAL CHECK USES, deliberately.
-            #
-            # `npx tsc --noEmit` here resolves the BUILD config, whose `include` is
-            # `src/**/*` and whose `rootDir` is `./src` — so `scripts/` was checked by
-            # NOTHING, in CI or anywhere else. That is 66 files: every operator script,
-            # deploy wrapper, settlement runner and probe. A real type error in
-            # `scripts/genesis-live-admission-probe.ts` was visible locally and invisible
-            # to CI (open since 2026-08-04), and  lost its natural home to the same
-            # blind spot when `scripts/settlement-load-harness.ts` sat broken through two rounds
-            # of "verification".
-            #
-            # `tsconfig.typecheck.json` is the emit-free project that widens `rootDir` so
-            # `scripts/` can be in scope at all (adding it to the build config is TS6059,
-            # not an option). Local and CI now run the identical command, which is the
-            # point: the  lesson is that a local red and a CI green must not be able
-            # to disagree about the same tree.
+            # THE SAME CONFIG THE LOCAL CHECK USES, deliberately. The build config's
+            # `include` is `src/**/*` with `rootDir` `./src`, so it never sees
+            # `scripts/`. `tsconfig.typecheck.json` is the emit-free project that widens
+            # `rootDir` so `scripts/` is in scope (adding it to the build config is
+            # TS6059). Local and CI run the identical command, so a local red and a CI
+            # green cannot disagree about the same tree.
             npm run typecheck
           elif [ "${{ matrix.project.name }}" = "provian-mcp" ]; then
             # The build config, then the tests with the SDK source they import
@@ -155,7 +141,7 @@ jobs:
             npx tsc --noEmit
           fi
 
-  # Guardrail (relay->phone push, 2026-07-06): Firebase Admin
+  # Guardrail (relay-to-phone push): Firebase Admin
   # `messaging.sendEachForMulticast` may only be called from the push dispatcher
   # (provian-backend/src/core/notifications/pushDispatcher.ts). Any other call
   # site silently drops delivery to every Expo-token device (the format the

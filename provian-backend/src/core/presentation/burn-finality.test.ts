@@ -200,7 +200,7 @@ describe('burn finality ', () => {
     await expect(revokeBurn(deps(fs, { ok: true }), B, 'operator')).resolves.toBe(false);
     expect(fs.store.get(`pvt_burn_records/${B}`)).toMatchObject({ status: 'recorded', finality: 'final' });
     expect(fs.store.has(`commons_presentations/${B}`)).toBe(true);
-    // A legacy row (recorded before this ruling, at finality — no `finality` field) is final too.
+    // A legacy row (recorded before provisional burns existed, at finality — no `finality` field) is final too.
     fs.store.set(`pvt_burn_records/${B}`, { ...provisionalRow(), finality: undefined });
     await expect(revokeBurn(deps(fs, { ok: true }), B, 'operator')).resolves.toBe(false);
     expect(fs.store.has(`commons_presentations/${B}`)).toBe(true);

@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import KeyManager from './KeyManager';
 
-// WS8: KeyManager.generateKey() silently minted a software-backed PE key whenever
+// KeyManager.generateKey() silently minted a software-backed PE key whenever
 // the native Secure Enclave module was absent — even in production, where absence
 // means a broken native build. The downstream M-17 gate only rejects fallback keys
 // at the authorization layer; the source now fails closed in production.
@@ -9,7 +9,7 @@ import KeyManager from './KeyManager';
 // This file does NOT mock react-native, so NativeModules.ProvianSecureEnclaveP256
 // is absent (the default stub exports NativeModules = {}), i.e. SecureEnclave is
 // null — exactly the "native module unavailable" condition under test.
-describe('WS8: KeyManager software fallback is production-gated', () => {
+describe('KeyManager software fallback is production-gated', () => {
   const originalDev = (globalThis as unknown as { __DEV__: boolean }).__DEV__;
   afterEach(() => {
     (globalThis as unknown as { __DEV__: boolean }).__DEV__ = originalDev;

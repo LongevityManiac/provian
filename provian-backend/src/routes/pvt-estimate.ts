@@ -139,7 +139,7 @@ export function createPVTEstimateRouter(deps: PVTEstimateRouterDeps): Router {
         return;
       }
 
-      // §2.8 : the lane the submission would seal under. Unnamed types earn at the
+      // The lane the submission would seal under. Unnamed types earn at the
       // class base, so the quote must name the lane; default actor_declared (fail-closed).
       const witnessClassRaw = req.query.witness_class;
       const witnessClass = typeof witnessClassRaw === 'string' ? witnessClassRaw : undefined;
@@ -151,7 +151,7 @@ export function createPVTEstimateRouter(deps: PVTEstimateRouterDeps): Router {
         return;
       }
 
-      // Fact-base fixes item 1: `speech_pass` (Commons speech types only) — default true, the
+      // `speech_pass` (Commons speech types only) — default true, the
       // condition every forum/want/job write already meets; false quotes a no-pass thread message.
       const speechPassRaw = req.query.speech_pass;
       const speechPass = speechPassRaw === undefined ? true : parseBoolean(speechPassRaw);

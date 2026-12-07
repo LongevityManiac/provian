@@ -1,6 +1,6 @@
 import {openTestPrivateRequest} from './private-request.test-support';
 /**
- * Workstream 4 - Commons institutions SDK tests.
+ * Commons institutions SDK tests.
  *
  * Covers:
  *   - constructor validation (walletId / apiKey / apiSecret required)

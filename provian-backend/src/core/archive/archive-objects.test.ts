@@ -1,5 +1,5 @@
 /**
- * The Archive never deletes, replaces or composes an object (PE Archive human-path run, 2026-10-07).
+ * The Archive never deletes, replaces or composes an object.
  *
  * Archive storage class bills 365 days for any object deleted or replaced early, so every object is
  * written once. Pinned three ways: a scan of every Archive source for any delete / compose / rewrite

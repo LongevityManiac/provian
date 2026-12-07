@@ -1,5 +1,5 @@
 /**
- * Pass-2 WS-Commons #15 — getChannelPosts must not 500 on a missing-parent
+ * getChannelPosts must not 500 on a missing-parent
  * filter, and must list TOP-LEVEL posts (not replies).
  *
  * The bug: the listing filtered `.where('parent_post_id', '==', undefined)`.
@@ -49,7 +49,7 @@ function seedProfileAndChannel(db: FakeFirestore): void {
   db.store.set(`${COMMONS_COLLECTIONS.FORUM_CHANNELS}/general`, { channel_id: 'general' });
 }
 
-describe('Pass-2 #15 — forum.getChannelPosts top-level listing', () => {
+describe('forum.getChannelPosts top-level listing', () => {
   it('regression guard: the buggy `== undefined` filter throws in the real query builder', () => {
     const db = createFakeFirestore();
     expect(() =>

@@ -113,7 +113,7 @@ export async function mobileActToAccrualParams(
   });
 
   // / an approval mints only against a REAL pending request, claimed with the batch.
-  // One claim per request per batch (fix run 2026-10-24): a later act in the same batch for a
+  // One claim per request per batch: a later act in the same batch for a
   // request an earlier act already verified records without minting and writes nothing, so the
   // request's stamp names the act that minted.
   let approvalFields: Partial<RecordPEAccrualParams> = {};
@@ -198,7 +198,7 @@ export async function mobileActToAccrualParams(
     witnessedAtMs: lane.receivedAtMs,
   };
 
-  // Pass-2 #31: a client corroboration applies to its target after the batch commits.
+  // A client corroboration applies to its target after the batch commits.
   if (actionType === 'corroboration_signal') {
     const meta = obj(pricing.corroboration_metadata);
     if (meta) {

@@ -118,7 +118,7 @@ describe('jobs / market / deliver routing', () => {
 });
 
 describe('money legs — key intake + record-only paths', () => {
-  // RED control (F35 carried into the hire): a key on argv must never be used to sign. Mutation
+  // RED control (the sovereign-key intake rule carried into the hire): a key on argv must never be used to sign. Mutation
   // that reddens it: read flags['private-key'] in hireSigner.
   it('RED: job-fund with the key only on argv refuses before any network', async () => {
     const r = await cmdJobFund({ job: 'hjob_1', 'private-key': 'a'.repeat(64), 'rpc-url': 'https://rpc.test' });

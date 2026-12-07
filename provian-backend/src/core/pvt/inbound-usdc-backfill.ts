@@ -536,7 +536,7 @@ export interface InboundBackfillReport {
   readonly global_checkpoint: number | null;
   readonly monetary_preflight: BackfillMonetaryPreflight;
   /**
-   * round 2: whether this process's Firestore client accepts documents
+   * Whether this process's Firestore client accepts documents
    * holding `undefined` exactly as the relay's does (`RELAY_FIRESTORE_SETTINGS`).
    * `--execute` refuses when it does not. Null = matches the relay.
    */
@@ -568,13 +568,13 @@ export interface InboundBackfillParams {
   readonly monetaryGate?: BackfillMonetaryGate;
   /**
    * The write-parity probe (default: the real write-free probe). Test seam
-   * only — a no-op reproduces the pre-round-2 code, which had no probe.
+   * only — a no-op reproduces running with no probe at all.
    */
   readonly firestoreParityProbe?: (db: Firestore) => string | null;
 }
 
 /**
- * round 2: an eth_getLogs provider range cap (mainnet.base.org refuses
+ * An eth_getLogs provider range cap (mainnet.base.org refuses
  * a range over 2,000 blocks with HTTP 413) is recognised and the range is
  * SPLIT and retried, never skipped. Anything else — a rate limit or an outage
  * included, which splitting would only multiply — propagates unchanged.
@@ -608,7 +608,7 @@ const TX_HASH = /^0x[0-9a-fA-F]{64}$/;
 const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 
 /**
- * round 2: every provider log is shape-checked before it can reach a
+ * Every provider log is shape-checked before it can reach a
  * report row, a claim, or a PE. A log from a mis-mapped provider (e.g. an ethers
  * `Log`, whose index field is `index`, not `logIndex`) fails the run by name —
  * Unknown = Block — instead of writing `undefined` anywhere.
@@ -675,7 +675,7 @@ export async function runInboundUsdcBackfill(params: InboundBackfillParams): Pro
   // record-only policy (or a different template) would seal every recovered
   // receive at 0 PVT under a deterministic PE id — permanent. Refuse here.
   // Before ANY write: a client that rejects `undefined` fails the shared
-  // pe_history write AFTER the receive PE is sealed (the round-2 prod failure).
+  // pe_history write AFTER the receive PE is sealed.
   const parityRefusal = (params.firestoreParityProbe ?? probeFirestoreUndefinedRejection)(db);
   progress(`firestore write parity: ${parityRefusal === null ? 'matches the relay' : `REFUSES (${parityRefusal})`}`);
   if (params.execute && parityRefusal !== null) {

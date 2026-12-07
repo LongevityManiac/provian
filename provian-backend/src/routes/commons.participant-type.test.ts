@@ -1,5 +1,5 @@
 /**
- * Wave 4 HIGH-9: /v1/commons/register derives participant_type from
+ * /v1/commons/register derives participant_type from
  * the auth context. An agent's API key cannot post
  * {participant_type:'human'} and unlock biometric_enrolled identity.
  */
@@ -81,7 +81,7 @@ const mockDeps = {
   recordPEAccrual: jest.fn(),
 } as unknown as Parameters<typeof createCommonsRouter>[0];
 
-describe('Wave 4 HIGH-9: /v1/commons/register derives participant_type', () => {
+describe('/v1/commons/register derives participant_type', () => {
   let router: Router;
   beforeEach(() => {
     router = createCommonsRouter(mockDeps);

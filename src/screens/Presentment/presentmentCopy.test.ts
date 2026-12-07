@@ -1,5 +1,5 @@
 /**
- * §9 — the presenter / requester screens' copy lives in the locales, and the requester's
+ * The presenter / requester screens' copy lives in the locales, and the requester's
  * suggested fields are real reputation-vocabulary fields.
  *
  * 1. Every literal i18n key the two screens (and the Own Profile group labels) read exists in

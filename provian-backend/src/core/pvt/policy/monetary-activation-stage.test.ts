@@ -19,7 +19,7 @@ function database(canonical:unknown,stage:unknown,mutate?:()=>unknown){
  const db={collection:()=>({doc:(id:string)=>({id,get:async()=>snapshot(id)})}),runTransaction:async(fn:(tx:unknown)=>unknown)=>{if(mutate)state=mutate();return fn({get:async(ref:{id:string})=>snapshot(ref.id)});}} as unknown as Firestore;
  return db;
 }
-describe(' overlapping monetary approval deployment',()=>{
+describe('overlapping monetary approval deployment',()=>{
  test('same captured SSHSIG admits new staged policy; RED canonical-only swap invalidates the other revision',()=>{
   expect(isValidMonetaryPolicyActivation(current,config)).toBe(true);
   expect(isValidMonetaryPolicyActivation(source,config)).toBe(false);

@@ -1,5 +1,5 @@
 /**
- * Client-submitted corroboration metadata - wire validation (Pass-2 #31).
+ * Client-submitted corroboration metadata - wire validation.
  *
  * Mobile / device clients may submit a `corroboration_signal` PE carrying a
  * `corroboration_metadata` block. The submit endpoints forward that block here

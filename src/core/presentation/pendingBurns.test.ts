@@ -25,7 +25,7 @@ describe('pendingBurns — a broadcast burn is never lost or re-burned', () => {
         expect(record).toHaveBeenCalledTimes(3);
     });
 
-    it('RED (the 2026-09-22 double burn): a record that never finalizes throws, and the NEXT attempt resumes the saved burn — burn() is called exactly once', async () => {
+    it('RED (double burn): a record that never finalizes throws, and the NEXT attempt resumes the saved burn — burn() is called exactly once', async () => {
         const storage = memStorage();
         let t = 0;
         const burn = vi.fn(async () => ({ txHash: '0xtx1', amountAtomic: AMT }));

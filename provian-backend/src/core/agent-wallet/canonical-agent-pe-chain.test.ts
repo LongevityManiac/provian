@@ -2,7 +2,7 @@
  * canonical-agent-pe-chain — the chain read must tolerate FOREIGN agent_id-tagged
  * PEs that share the provenance_envelopes collection but are not chain members.
  *
- * Production incident (2026-08-19): a freshly-bootstrapped agent 500'd on
+ * Production incident: a freshly-bootstrapped agent 500'd on
  * accept-invite (and would have on every chain read — beneficiary link, badges,
  * PVT minting) with `canonical_agent_pe_chain_integrity:pe_shape`. Cause: the
  * relay connect step (POST /v1/relay/agent/connect) writes an `agent_linked` PE

@@ -60,8 +60,8 @@ export function getTierMultiplier(tier: number): number {
 
 /** Attestation tiers - exported so the conformance route and any other
  *  reference can read the canonical multipliers without re-stating them
- *  (HIGH-3 was a drift between an inline copy in the conformance route
- *  and these source-of-truth values).
+ *  (an inline copy in the conformance route once drifted from
+ *  these source-of-truth values).
  *
  *  Component 3 (immutable economic constant, frozen since PVTv5, carried through v8): this table is an IMMUTABLE economic
  *  constant. The prior W6-3 runtime override (POST /v1/admin/pvt/
@@ -263,7 +263,7 @@ const ACTION_TYPE_TIERS: Record<string, number> = {
   inference_session: 2,      // Tier 2 (standard) - LLM inference with token data
   agent_tool_orchestration: 3, // Tier 3 (significant) - non-relay multi-tool orchestration
 
-  // Desktop foreground capture (LLMSessionPlugin, Phase 2b).
+  // Desktop foreground capture (LLMSessionPlugin).
   //
   // ai_conversation measures human AI engagement (foreground time + interaction
   // density on supported providers) and is complementary to inference_session.
@@ -352,7 +352,7 @@ const ACTION_TYPE_TIERS: Record<string, number> = {
   human_job_completed: 4,             // High - payment released
   human_job_rated: 2,                 // Standard - reputation signal
 
-  // Insurance Bonds (Phase 5)
+  // Insurance Bonds
   bond_posted: 2,                     // Standard - bond creation
   bond_renewed: 2,                    // Standard - maintenance action
   bond_slashed: 2,                    // Standard - penalty event

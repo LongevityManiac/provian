@@ -8,7 +8,7 @@
  * its community, but the address must not ride with the wallet).
  *
  * Gate posture: `/v1/community` sits in APP_AUTHED_PRELAUNCH_PREFIXES, so
- * pre-flip an anonymous public-web caller 404s (non-disclosure unchanged)
+ * while PUBLIC_LAUNCH is off an anonymous public-web caller 404s (non-disclosure unchanged)
  * while any Bearer-presenting caller passes — the app presents its wallet
  * token, the CLI presents a placeholder; neither is authenticated here.
  * Post-flip the surface is fully public.

@@ -1,5 +1,5 @@
 /**
- * WP-EV — deriving a settlement `claimId` from a sealed Provenance Envelope.
+ * deriving a settlement `claimId` from a sealed Provenance Envelope.
  *
  * The PE is the event. Its identity is intrinsic to the provenance record and is never
  * assigned by a settler, so `claimId` is a deterministic content hash over the PE's

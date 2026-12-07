@@ -12,8 +12,7 @@ import {MockUSDC} from "./MockTokens.sol";
 /**
  * @title ProvianPVT9SinkCostPolicyTest
  * @notice The other half of the institution parameters acceptance line for the Agent Bank sinks
- * against the REAL `ProvianPVT9`. §5 of the closed-loop plan asks for
- * tests proving "value conservation, prospective costs, no cross-asset
+ * against the REAL `ProvianPVT9`: tests proving "value conservation, prospective costs, no cross-asset
  * derivation, and fail-closed role/config reads."
  * `ProvianPVT9AgentBankSinks.t.sol` covers conservation and
  * cross-asset. This file covers the remaining two:

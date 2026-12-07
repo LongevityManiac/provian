@@ -1,5 +1,5 @@
 /**
- * WS7: x402_payment_count must increment on the SOVEREIGN agent wallet that
+ * x402_payment_count must increment on the SOVEREIGN agent wallet that
  * made the payment, resolved by the on-chain payer address (EIP-3009 signer) -
  * NOT by the human owner's user_id (the x402 PE is ingested on the human
  * session path).
@@ -20,7 +20,7 @@ function makeDb(walletData?: Record<string, unknown>) {
   return { db, query, update };
 }
 
-describe('incrementX402PaymentCount (WS7)', () => {
+describe('incrementX402PaymentCount', () => {
   const addr = ethers.Wallet.createRandom().address; // checksummed
 
   it('queries the LOWERCASE stored address (agent_wallets.address is stored lowercase)', async () => {

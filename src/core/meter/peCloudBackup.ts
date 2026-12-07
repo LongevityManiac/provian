@@ -231,7 +231,7 @@ export interface PeCloudBackupOptions {
     /**
      * SHA-256 (lowercase hex) of a file's UTF-8 text. Production passes the platform's native digest,
      * which runs off the JS thread: hashing every record file in JS held the thread for seconds per
-     * run on a large store (findings, 2026-10-23). Must equal `sha256HexOfUtf8`.
+     * run on a large store. Must equal `sha256HexOfUtf8`.
      */
     readonly hashText?: (text: string) => Promise<string>;
     /** Paces each run's walk over the store (a fresh budget per run). */

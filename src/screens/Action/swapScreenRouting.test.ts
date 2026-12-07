@@ -40,7 +40,7 @@ export function scanSwapScreenRouting(src: string): string[] {
 export function scanSwapInFlight(src: string): string[] {
     const v: string[] = [];
     // The amount handed to beginSubmission is the canonical form of the text on screen — the value
-    // the quote was built from (2026-10-17), never the raw text and never a later re-render's value.
+    // the quote was built from, never the raw text and never a later re-render's value.
     if (!/const canonicalConfirm = canonicalizeAmount\(amount, sendDecimalsOf\(fromAsset\)\);\s*\n\s*const shownAmount = canonicalConfirm\.ok \? canonicalConfirm\.value : amount;\s*\n\s*const sub = beginSubmission\(fromAsset, toAsset, shownAmount, quoteSeq\.current, quote\);/.test(src)) {
         v.push('the swap on screen must be recorded when Swap is tapped');
     }
@@ -104,7 +104,7 @@ describe('SwapScreen — a swap in flight ( , source scan)', () => {
         expect(scanSwapInFlight(src)).toEqual([]);
     });
 
-    it("RED : the round-0 re-quote (setQuote(fresh) unguarded), enabled badges and flip, and a result naming the live pair are detected", () => {
+    it("RED: an unguarded re-quote (setQuote(fresh)), enabled badges and flip, and a result naming the live pair are detected", () => {
         const old = src
             .replace('requoteQuote && requoteApplies(sub, quoteSeq.current, requoteQuote)', 'requoteQuote')
             .replace(/ disabled=\{loading\}/g, '')
@@ -139,7 +139,7 @@ describe('SwapScreen — a swap in flight ( , source scan)', () => {
 });
 
 /**
- * Swap review gate (2026-10-07): "Review Exchange" opens a review and never executes; only the
+ * Swap review gate: "Review Exchange" opens a review and never executes; only the
  * review's Confirm Swap executes, and only after a FRESH Face ID on every route — a biometric
  * session left open by an earlier approval never lets a swap through without a prompt.
  */

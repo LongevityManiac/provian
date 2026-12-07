@@ -96,7 +96,7 @@ export interface WalletConnectVerdict {
     denyReason?: string;
     /**
      * USD value the governance priced for this request (stablecoins only; 0 for
-     * unpriced/unlimited). WS5: the execution path records this into the daily
+     * unpriced/unlimited). The execution path records this into the daily
      * spend accumulator after a successful send so the daily cap accumulates.
      */
     amountUsd: number;
@@ -277,7 +277,7 @@ function escalate(verdict: WalletConnectVerdict, target: FrictionLane, reason: s
         return verdict;
     }
     const escalated = buildVerdict(target, verdict.category, [reason, ...verdict.reasons], verdict.riskScore);
-    // [Pass-2 #29] Escalating the LANE must not discard the priced USD value:
+    // Escalating the LANE must not discard the priced USD value:
     // buildVerdict defaults amountUsd to 0, but the caller already priced this
     // request. Dropping it would make WalletConnectService.handlePermitSign record
     // 0 into the daily on-chain accumulator, silently UNDER-COUNTING the daily cap
@@ -302,7 +302,7 @@ export function makeFailClosedVerdict(category: CryptoTransactionCategory): Wall
  * neither a decodable spend permit nor an allowlisted non-spend shape. An
  * EIP-712 signature can move funds (EIP-3009 transferWithAuthorization, Seaport /
  * order signing, meta-transactions), so it MUST NOT land on the least-restrictive
- * biometric-only branch (Security Invariant #7 inverted). Per the F16 ruling this
+ * biometric-only branch (Security Invariant #7 inverted). It
  * fails closed to the strongest HUMAN confirmation (hard_confirm) with an honest
  * "could not verify what this signature authorizes" banner, rather than a hard
  * block that would make novel dApps unusable — the human remains the authority
@@ -517,7 +517,7 @@ export async function evaluateWalletConnectPermit(
         verdict = escalate(verdict, 'hard_confirm', 'Gasless signature transfer authorizes an immediate spend.');
     }
 
-    // [Pass-2 #37] The decoder flags a chain mismatch when the EIP-712
+    // The decoder flags a chain mismatch when the EIP-712
     // domain.chainId the user actually signs over differs from the authoritative
     // WalletConnect session chain. The token shown (resolved on the session chain)
     // can then diverge from the chain the signature is replayable on, so this is
@@ -527,7 +527,7 @@ export async function evaluateWalletConnectPermit(
         verdict = escalate(verdict, 'hard_confirm', 'Signing chain differs from the dApp session chain — the token shown may not be the one this signature can spend.');
     }
 
-    // [Pass-2 #37] Honor the decoder's overall high-risk rating (unverified token,
+    // Honor the decoder's overall high-risk rating (unverified token,
     // unlimited amount, signature transfer, or chain mismatch). Any permit it
     // rated 'high' must be AT LEAST hard_confirm — never auto-/soft-confirm.
     // Escalation only (#12); a stronger lane already set above stands.
@@ -550,7 +550,7 @@ export async function evaluateWalletConnectPermit(
 function applyUnlimitedRule(verdict: WalletConnectVerdict, settings: WalletConnectGovernanceSettings): WalletConnectVerdict {
     if (settings.unlimitedApprovalPolicy === 'block') {
         const blocked = buildVerdict('block', verdict.category, ['Unlimited approvals are blocked by your WalletConnect security policy.', ...verdict.reasons], 100);
-        // [Pass-2 #29] Preserve the priced USD across the rebuild (unlimited is
+        // Preserve the priced USD across the rebuild (unlimited is
         // typically 0, but never silently drop a non-zero value).
         blocked.amountUsd = verdict.amountUsd;
         return blocked;

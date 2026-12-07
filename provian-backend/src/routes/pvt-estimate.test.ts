@@ -1,7 +1,7 @@
 /**
- * runtime boundary / C-2: GET /v1/pvt/estimate route behavior.
+ * GET /v1/pvt/estimate route behavior.
  *
- * Launch gate (404 pre-flip), validation 400s, per-IP rate limiting, and the
+ * Launch gate (404 pre-launch), validation 400s, per-IP rate limiting, and the
  * response contract. Estimator arithmetic is pinned in core/pvt/estimate.test.ts;
  * parity with the money path in core/pvt/policy/record-path-estimate.parity.test.ts.
  *
@@ -52,7 +52,7 @@ describe('GET /v1/pvt/estimate', () => {
     else process.env.PUBLIC_LAUNCH = priorLaunch;
   });
 
-  it('404s before the launch flip (PUBLIC_LAUNCH gate)', async () => {
+  it('404s before launch (PUBLIC_LAUNCH gate)', async () => {
     delete process.env.PUBLIC_LAUNCH;
     const res = await request(buildApp()).get('/v1/pvt/estimate?action_type=send');
     expect(res.status).toBe(404);

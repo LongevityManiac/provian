@@ -1,5 +1,5 @@
 /**
- * resolveApprovalRequest refuses a lapsed request (2026-09-30). The seal-time check accepts a
+ * resolveApprovalRequest refuses a lapsed request. The seal-time check accepts a
  * request already satisfied by the sealing envelope (the app resolves before its PE queue flushes),
  * so resolving must itself require a live request — otherwise an expired request could be revived
  * into a mint by resolving it first. The first case is the RED control: a live request resolves.

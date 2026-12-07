@@ -1,4 +1,4 @@
-/** Trust Layer build §2.11 — `pkg:` owner resolution via the npm registry (fail-closed, cached). */
+/** `pkg:` owner resolution via the npm registry (fail-closed, cached). */
 import { parseNpmCoordinate, lookupNpmPublisher, resolvePkgOwners, npmOwner } from './pkg-owner-resolver';
 import type { InputOrigin } from '../provenance/input-origins';
 

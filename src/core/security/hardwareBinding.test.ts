@@ -1,4 +1,4 @@
-/** Trust Layer §2.9 — the phone's binding nonce equals the relay's and the SDK's (cross-package pin). */
+/** The phone's binding nonce equals the relay's and the SDK's (cross-package pin). */
 import { describe, it, expect } from 'vitest';
 import { canonicalJson, hardwareBindingNonceHex, hardwareBindingNonceBase64 } from './hardwareBinding';
 import { registrationClientDataHashBase64 } from './AppAttest';

@@ -116,8 +116,8 @@ export async function recoverAgentKeyHex(params: {
 /**
  * Build the ONE restore command the human copies to the new agent machine.
  *
- * DESIGN / CONTRACT NOTE (see the run report): a canonical
- * "restore-from-recovered-key" SDK subcommand is not yet published pre-flip, so
+ * DESIGN / CONTRACT NOTE: a canonical
+ * "restore-from-recovered-key" SDK subcommand is not yet published, so
  * this is a clearly-labelled command SHAPE. The recovered key is fund-bearing
  * and must NEVER reach Provian's servers, so it travels ONLY inside this locally
  * pasted command and is fed over STDIN (a heredoc) rather than as an argv/env

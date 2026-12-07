@@ -8,7 +8,7 @@ import "./MockEpochClock.sol";
 
 /**
  * @title ShutdownCoveragePoolTest
- * @notice Shutdown coverage (2026-10-20): no contributor's money may depend on the relay,
+ * @notice Shutdown coverage: no contributor's money may depend on the relay,
  *         a Provian scheduler, or a Provian-held key. Before this change a Funded pool left
  *         ProvianPoolV3 only through the creator's `executePool` or the ADMIN's `refundPool`,
  *         so a creator who never executed stranded every contributor behind Provian's key.

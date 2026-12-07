@@ -1,5 +1,5 @@
 /**
- * F28/F29 (S2 2026-09-10) — atomic dedupe on forum votes and challenges.
+ * Atomic dedupe on forum votes and challenges.
  *
  * voteOnPost checked for a duplicate with a read-then-write query and wrote the
  * vote (uuid id) AFTER, so N concurrent votes by one wallet all passed the check
@@ -54,7 +54,7 @@ function seed(db: FakeFirestore, voter = VOTER): void {
   });
 }
 
-describe('voteOnPost — F28 atomic dedupe + vote_type validation', () => {
+describe('voteOnPost — atomic dedupe + vote_type validation', () => {
   let db: FakeFirestore;
   beforeEach(() => { db = createFakeFirestore(); seed(db); });
 
@@ -97,7 +97,7 @@ describe('voteOnPost — F28 atomic dedupe + vote_type validation', () => {
   });
 });
 
-describe('challengePost — F29 atomic dedupe + rate limit (+ stake single-use)', () => {
+describe('challengePost — atomic dedupe + rate limit (+ stake single-use)', () => {
   let db: FakeFirestore;
   beforeEach(() => { db = createFakeFirestore(); seed(db); seedBurn(db, BURN_1, VOTER, STAKE); seedBurn(db, BURN_2, VOTER, STAKE); });
 

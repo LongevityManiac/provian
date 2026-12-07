@@ -37,7 +37,7 @@ export interface ChainConfig {
     symbol: string;
     decimals: number;
     rpcUrl: string;
-    /** D-5 fix: Fallback RPC URL used when the primary is unreachable. */
+    /** Fallback RPC URL used when the primary is unreachable. */
     fallbackRpcUrl?: string;
     explorerUrl: string;
     isTestnet: boolean;
@@ -182,7 +182,7 @@ export function getRpcUrls(): Record<number, string> {
 }
 
 /**
- * D-5 fix: Get fallback RPC URLs for current environment.
+ * Get fallback RPC URLs for current environment.
  * Returns only chains that have a fallback configured.
  */
 export function getFallbackRpcUrls(): Record<number, string> {

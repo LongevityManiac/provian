@@ -1418,7 +1418,7 @@ describe('the attestation-upgrade window is the PE\'s OWN, 30 days from record t
   });
 });
 
-describe(' money layer, PIECE 5 — the origin multipliers price exactly and fail-safe', () => {
+describe('money layer, PIECE 5 — the origin multipliers price exactly and fail-safe', () => {
   const policy = makePolicy();
   const priced = (independentOriginCount: number, observedComputeTokens: number) =>
     computeRecordSnapshot(policy, makeRecordInput({ independentOriginCount, observedComputeTokens }));

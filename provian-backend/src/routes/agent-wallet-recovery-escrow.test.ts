@@ -319,7 +319,7 @@ describe('GET /:wallet_id/recovery-escrow (wallet auth + linked human)', () => {
   });
 });
 
-describe('GET /:wallet_id/escrow-target — item 11: an un-escrowed agent learns its human\'s published anchor', () => {
+describe('GET /:wallet_id/escrow-target — an un-escrowed agent learns its human\'s published anchor', () => {
   it('no escrow + the linked human published an anchor → the public key (and nothing else) to seal to', async () => {
     const h = makeHarness();
     const bearer = h.seedAgentWallet('wallet_aw_fleet', USER_ID);

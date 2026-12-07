@@ -64,10 +64,8 @@ const STATS_REPORT_INTERVAL_MS = 60_000; // Log stats every minute
  * · the longest counter this claim protects lives 90,000s (25h) — past that the
  * claim guards nothing at all and is pure residue;
  * · the durable-outbox replay horizon is TEN MINUTES
- * (`ORDINARY_ACCRUAL_REPLAY_GRACE_MS`, cutover/ordinary-accrual-replay.ts:103).
- * Seven days is ~6.7x the first and ~1,000x the second. (Not imported from wp11:
- * the cache layer should not take a dependency on the replay driver to express a
- * safety margin.)
+ * (`ORDINARY_ACCRUAL_REPLAY_GRACE_MS`).
+ * Seven days is ~6.7x the first and ~1,000x the second.
  *
  * WHAT IT REPLACES. An immortal SET grew with TOTAL PE COUNT forever (~100 B
  * each: ~100 MB at 1M PEs, ~1 GB at 10M) and made correctness depend on the
@@ -135,8 +133,7 @@ export interface PEAccountingCounterCommit {
  * The occurrence branch (KEYS[4]) is the PRICING INPUT for every recovery —
  * `occAfter` is the recovered PE's novelty ordinal. Any edit to this string
  * moves the content pin in `cache.test.ts` and MUST re-run the manual
- * verification recorded in `docs/wp-runs/D338_FINDING_B_PLUMBING.md`
- * (no in-repo Redis harness executes Lua — declared residual per the
+ * verification against a real Redis (no in-repo Redis harness executes Lua — declared residual per the
  * negative-control doctrine).
  */
 export const RECOVERED_PE_COUNTER_SLOT_LUA = [
@@ -253,7 +250,7 @@ export class RedisCache {
    * Atomic set-if-not-exists. Returns true if the key was successfully
    * created (caller now "owns" it), false if the key already existed
    * (another process beat us to it). Used for single-use challenge
-   * consumption - see Phase 2.13 (Theme 8) fix.
+   * consumption.
    *
    * If the cache is unavailable this returns false (fail-closed): the
    * caller should treat the claim as denied so it can't accidentally
@@ -578,7 +575,7 @@ export class RedisCache {
   }
 
   // ===========================================================================
-  // Strict counter variants (Audit Pass 2 follow-up, 2026-05-13).
+  // Strict counter variants.
   // ===========================================================================
   //
   // The non-strict GETs above silently return 0 on both "key missing" (legit)
@@ -698,7 +695,7 @@ export class RedisCache {
   /**
    * Commit every Redis-side derived PE counter atomically and exactly once.
    *
-   * The claim is held for `PE_ACCOUNTING_CLAIM_TTL_SECONDS` (H3). It was
+   * The claim is held for `PE_ACCOUNTING_CLAIM_TTL_SECONDS`. It was
    * previously held forever, on the grounds that "an arbitrarily late replay
    * after a crash must never consume a second rate/economic slot" see that
    * constant's docblock for why the rate half of that reason no longer applies

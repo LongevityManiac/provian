@@ -13,8 +13,7 @@
  *
  * Full MutationObserver-driven re-posting is not exercised here (jsdom-
  * style environments simulate MutationObserver inconsistently across
- * happy-dom versions); M5 adds an end-to-end test when the state machine
- * consumer lands.
+ * happy-dom versions).
  */
 
 import { describe, it, expect, vi } from 'vitest';

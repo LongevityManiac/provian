@@ -1,5 +1,5 @@
 /**
- * restart-hook — bring the observer daemon back on a box with NO service manager (§3 item 4).
+ * restart-hook — bring the observer daemon back on a box with NO service manager.
  *
  * THE BOX. A hosted Linux sandbox (the operator’s Grok bot): the daemon runs as `agent.js observe`,
  * parented by the sandbox's process keeper; there is no cron and no systemd user manager
@@ -37,7 +37,7 @@
  * daemon start (run-daemon.ts), so already-installed daemons get it by self-update with no user
  * action. `PROVIAN_RESTART_HOOK=0` opts out of the STARTUP-FILE edits (the daemon removes its rc
  * blocks); the ensure script stays — it is Provian's own file under ~/.provian/bin, and it is what
- * the agent's `provian observe --if-not-running` and every act verb run (review r2 #5: an
+ * the agent's `provian observe --if-not-running` and every act verb run (an
  * opted-out box whose mechanism is `agent` must still be able to start its observer). Uninstall
  * removes both. Every function here is best-effort and never throws.
  *
@@ -84,7 +84,7 @@ export function restartHookOptedOut(env: NodeJS.ProcessEnv = process.env): boole
 
 const OPT_IN_VALUES = ['1', 'true', 'on', 'yes'];
 
-/** The persisted opt-out (review r9 #2): the env var lives only in one process's environment. */
+/** The persisted opt-out: the env var lives only in one process's environment. */
 export function restartHookOptOutPath(home: string = homedir()): string {
   return path.join(home, '.provian', 'restart-hook.optout');
 }

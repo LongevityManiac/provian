@@ -131,7 +131,7 @@ export async function processDeferredReleaseBatch(
 
   // Transition each PE from 'deferred' to 'eligible'.
   //
-  // M5 — ONE TRANSACTION PER ROW, through the aggregate-aware mutation
+  // ONE TRANSACTION PER ROW, through the aggregate-aware mutation
   // primitive, instead of one WriteBatch for the page. A release flips a row
   // from a zero projection to eligible (and a legacy row to record-only), which
   // moves the accrual-time aggregate; that delta must land atomically with the

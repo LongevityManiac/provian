@@ -144,7 +144,7 @@ describe('durable PE accrual effects', () => {
     expect(committedRedisClaims).toEqual(new Set([PE_ID]));
   });
 
-  // ── network_countable gating (consignment ruling, 2026-08-13) ─────────────
+  // ── network_countable gating (the consignment rule) ───────────────────────
   // A test-platform ACTOR's PE must record fully (history binding, its own
   // wallet pe_count, pvt_accrual, effect completion) while moving NO public
   // network aggregate: no shard increment, and the Redis leg is told to skip
@@ -258,7 +258,7 @@ describe('durable PE accrual effects', () => {
     expect(committedRedisClaims).toEqual(new Set([PE_ID]));
   });
 
-  // ── resolveWalletRef doc-id fallback (WS4) ────────────────────────────────
+  // ── resolveWalletRef doc-id fallback ──────────────────────────────────────
   // A forge witness seals the `wallets` DOC id as the actor. Neither the
   // `user_id` nor `agent_id` FIELD names it, so without the fallback the actor's
   // own wallet aggregate is silently skipped (the phantom-pe_count bug).
@@ -319,8 +319,8 @@ describe('durable PE accrual effects', () => {
   });
 
   // RED control for the flip's OTHER direction: an actor that resolves to NO
-  // wallet moves NO public network counter (Unknown = Block). Pre-flip this
-  // defaulted countable and the PE leaked into the network total.
+  // wallet moves NO public network counter (Unknown = Block). Defaulting it
+  // countable would leak the PE into the network total.
   it('does NOT move the network counter for an unresolvable actor (fail-closed)', async () => {
     const ghost = 'wallet_ws4ghost'; // wallet_-shaped, but no wallets doc exists
     const peId = 'pe_ws4_ghost';

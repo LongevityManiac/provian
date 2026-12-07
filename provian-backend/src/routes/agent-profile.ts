@@ -610,9 +610,8 @@ export async function loadCommonsSignal(db: Firestore, walletId: string | null):
   }
 }
 
-// F27 (S2 2026-09-10): loadVouchCount (the free `commons_vouches` reader) was
-// removed — free vouches are no longer a trust signal (the free vouch path is
-// retired; see burn-vouch.ts /). The public vouch signal is
+// There is no free-vouch reader: free `commons_vouches` rows are not a trust
+// signal (the free vouch path is retired; see burn-vouch.ts). The public vouch signal is
 // loadBurnVouchCount (commons_burn_vouches) only.
 
 /**
@@ -928,10 +927,10 @@ export function createAgentProfileRouter(deps: AgentProfileDeps): Router {
   // swallow those too. A gate must close ITS OWN routes and let everything
   // else fall through untouched.
   // `/provenance` is the agent-to-agent LOOKUP surface (burn-to-present READS):
-  // an agent may read ANOTHER agent's full public provenance record at launch
-  // without the PUBLIC_LAUNCH flip. `appClientDiscoveryGate` admits any Bearer
-  // credential pre-flip (an anonymous public-web caller still 404s) and everyone
-  // at the flip. The data is the same public record post-flip; the human-wallet
+  // an agent may read ANOTHER agent's full public provenance record even while
+  // PUBLIC_LAUNCH is off. `appClientDiscoveryGate` admits any Bearer credential
+  // then (an anonymous public-web caller still 404s) and everyone once
+  // PUBLIC_LAUNCH is on. The data is the same public record either way; the human-wallet
   // privacy boundary (resolve.ts: humans are never resolvable) is unchanged, so
   // this exposes agent records only, exactly as a public chain read would.
   const gate = appClientDiscoveryGate();
@@ -985,8 +984,8 @@ export function createAgentProfileRouter(deps: AgentProfileDeps): Router {
         loadPVTAccrual(db, ownerAggregationKeys(resolved)),
         computePEStats(db, ownerAggregationKeys(resolved)),
         loadCommonsSignal(db, resolved.walletId),
-        // F27 (S2 2026-09-10): the vouch signal is burn-vouches only — the free
-        // `commons_vouches` rows are no longer counted (the free vouch path is
+        // The vouch signal is burn-vouches only — the free
+        // `commons_vouches` rows are not counted (the free vouch path is
         // retired). vouch_count and burn_vouch_count both derive from
         // commons_burn_vouches.
         loadBurnVouchCount(db, resolved.agentId),

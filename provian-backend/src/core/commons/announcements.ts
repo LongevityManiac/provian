@@ -113,8 +113,7 @@ export interface AnnouncementBroadcastResult {
  *
  * Pages over the `users` collection by document id. Bounded by `maxUsers` (logs
  * when capped — never a silent truncation). This is inline over the current
- * pre-launch user base; at 10k+ users move it to a queued/segmented fan-out
- * (see the approval-scan-cost note in OPEN_ITEMS).
+ * pre-launch user base; at 10k+ users move it to a queued/segmented fan-out.
  */
 export async function broadcastAnnouncementPush(
   deps: AnnouncementBroadcastDeps,

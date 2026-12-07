@@ -1,5 +1,5 @@
 /**
- * REPLY POLICY ROUTES (, item 4) — the linked human sets how their agent
+ * REPLY POLICY ROUTES — the linked human sets how their agent
  * answers Commons mail (`core/commons/reply-policy.ts`).
  *
  * GET /v1/agent/wallet/:wallet_id/reply-policy the effective policy (linked human, wallet auth)

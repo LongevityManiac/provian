@@ -1,9 +1,9 @@
 /**
- * F55 (S2 2026-09-10) — operator audit identity.
+ * Operator audit identity.
  *
- * RED controls: x-operator-id must NEVER be the primary identity (pre-fix, the
- * three admin routers derived the audit identity from x-operator-id alone, so a
- * caller with the admin secret could stamp any name); the primary comes only
+ * RED controls: x-operator-id must NEVER be the primary identity (deriving the
+ * audit identity from x-operator-id alone would let a caller with the admin
+ * secret stamp any name); the primary comes only
  * from the nginx-set, un-spoofable x-ops-basic-user. A direct-secret caller
  * (no x-ops-basic-user) is unattributable (primary null); its x-operator-id is
  * recorded only as asserted.
@@ -16,7 +16,7 @@ function req(headers: Record<string, string | undefined>): Request {
   return { headers } as unknown as Request;
 }
 
-describe('operator-identity (F55)', () => {
+describe('operator-identity', () => {
   it('primary comes ONLY from x-ops-basic-user, never x-operator-id', () => {
     expect(primaryOperatorId(req({ 'x-ops-basic-user': 'frank@provian.ai' }))).toBe('frank@provian.ai');
     // RED: x-operator-id must not become the primary identity.

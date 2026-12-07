@@ -1,5 +1,5 @@
 /**
- * RAIL HANDSHAKE — wiring source pin (burn-to-present, Part 1) + RED controls.
+ * RAIL HANDSHAKE — wiring source pin (burn-to-present) + RED controls.
  *
  * The gate (`assertLiveHandshake`) must sit at the COMMITMENT point of every
  * rail-mediated action class, and must NOT sit on any raw ERC-20 PVT

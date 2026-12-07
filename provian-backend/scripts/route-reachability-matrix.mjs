@@ -63,7 +63,7 @@ const AUTH_MIDDLEWARE = new Set([
 /**
  * Closes a surface pre-launch without authenticating anyone. Not auth, but a real refusal.
  * `appClientDiscoveryGate` is one: an anonymous (keyless) caller gets 404 — it opens
- * pre-flip ONLY to a caller presenting a Bearer credential (the phone app), so it still closes
+ * before launch ONLY to a caller presenting a Bearer credential (the phone app), so it still closes
  * the surface to the public web.
  */
 const LAUNCH_GATE_MIDDLEWARE = new Set(['publicDiscoveryGate', 'publicLaunchGate', 'appClientDiscoveryGate']);

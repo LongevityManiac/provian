@@ -1,4 +1,4 @@
-/** Trust Layer build §2.5 — the actor_stats_v1 backfill folds pe_history with the accrual's own fold. */
+/** The actor_stats_v1 backfill folds pe_history with the accrual's own fold. */
 import { describe, it, expect } from '@jest/globals';
 import { backfillActorStats, bumpFromHistoryRow, compositionFromEnvelope, foldActorStats, witnessClassOfHistoryRow } from './actor-stats-backfill';
 import { ACTOR_STATS_APPLIED_COLLECTION, ACTOR_STATS_COLLECTION, ACTOR_STATS_SCHEMA_V1, bumpActorStats, readActorStats, utcDayKey } from './actor-stats';

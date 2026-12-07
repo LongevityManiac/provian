@@ -1,7 +1,7 @@
 /**
  * THE WEDGE, MADE EXECUTABLE — then un-wedged.
  *
- * The defect (M7, carried in OPEN_ITEMS): one refusal-closed cycle blocked every later
+ * The defect: one refusal-closed cycle blocked every later
  * settlement run for the rest of the UTC day, because the day's single cycle id refused
  * `acquireCycleLease` forever with `cycle_closed`. The RED control here reproduces that
  * exact sequence through the REAL store functions before proving the resolver clears it —

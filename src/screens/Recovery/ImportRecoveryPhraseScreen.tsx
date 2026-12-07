@@ -59,7 +59,7 @@ interface Props {
     route?: { params?: { restoredMnemonic?: string; restoredFrom?: 'passkey' | 'handoff' } };
 }
 
-// B-1 (audit 2026-05-11) sibling-path fix (2026-05-12): when the device
+// When the device
 // already has a wallet, the typed mnemonic is held here pending the user
 // typing the confirmation phrase + passing biometric. The state machine
 // mirrors CloudRecoveryScreen's overwrite-confirm flow so a returning
@@ -84,7 +84,7 @@ const ImportRecoveryPhraseScreen = ({ navigation, route }: Props) => {
     const restoreSource = useRef<RestoreSource>('typed');
     const [confirmText, setConfirmText] = useState('');
     const [confirmError, setConfirmError] = useState<string | null>(null);
-    // WS7 follow-up: post-recovery history-restore state. 'retry' shows the
+    // Post-recovery history-restore state. 'retry' shows the
     // Retry / Skip panel after a declined biometric; 'restoring' shows a spinner
     // while an attempt is in flight. The wallet is already recovered before this
     // state is ever reached, so it never blocks wallet access.
@@ -167,7 +167,7 @@ const ImportRecoveryPhraseScreen = ({ navigation, route }: Props) => {
     }, []);
 
     /**
-     * WS7 follow-up: restore PE activity history, then record the
+     * Restore PE activity history, then record the
      * wallet_created PE and navigate into the app.
      *
      * #35 ORDERING: restore runs (and sets CHAIN_HEAD to the restored tip)
@@ -267,7 +267,7 @@ const ImportRecoveryPhraseScreen = ({ navigation, route }: Props) => {
         // the wallet with the relay - so the wallets doc, the wallet_created PE,
         // and accrual were never created and the user's record stayed empty.
         //
-        // finding #1: these two legs used to be CHAINED
+        // These two legs used to be CHAINED
         // (recover().then(register)), so a failing recovery (throttle, declined
         // biometric, network blip) skipped registration entirely and the first
         // POST /v1/human-promises/create 404'd until an app restart. They now run
@@ -298,7 +298,7 @@ const ImportRecoveryPhraseScreen = ({ navigation, route }: Props) => {
         await markBackupRequired(evmAddress);
         completeOnboarding('wallet');
         // A wallet restored from its phrase has a cloud backup only if THIS wallet's blob is on the
-        // account (2026-10-17: the banner flag was left as the previous wallet set it). The mark routes the wallet to the backup screen now and, after a force-quit, at every
+        // account (the banner flag was left as the previous wallet set it). The mark routes the wallet to the backup screen now and, after a force-quit, at every
         // unlock until this wallet's backup is proven; it clears only on that proof. A failed
         // check counts as missing.
         const backedUp = await hasCloudBackup(evmAddress).catch(() => false);
@@ -331,7 +331,7 @@ const ImportRecoveryPhraseScreen = ({ navigation, route }: Props) => {
 
         setLoading(true);
         try {
-            // UX-1 (2026-06-13): if the entered phrase derives the wallet
+            // If the entered phrase derives the wallet
             // that's already on this device, it's a no-op restore - there is
             // nothing to lose by re-importing the same seed. Skip the
             // destructive overwrite gate and restore directly (force=true
@@ -342,7 +342,7 @@ const ImportRecoveryPhraseScreen = ({ navigation, route }: Props) => {
                 (await SeedManager.hasSeed()) && (await SeedManager.seedMatches(mnemonic));
             await performRestore(mnemonic, sameWallet);
         } catch (error: unknown) {
-            // B-1 sibling fix: a wallet already exists on this device.
+            // A wallet already exists on this device.
             // Stash the validated mnemonic and pivot to the destructive-
             // action confirmation panel. SecureStore is untouched.
             if (error instanceof OverwriteConfirmationRequired) {
@@ -375,7 +375,7 @@ const ImportRecoveryPhraseScreen = ({ navigation, route }: Props) => {
     }, [restoredMnemonic, handleRestore]);
 
     /**
-     * B-1 sibling fix (2026-05-12): the user typed the confirmation
+     * The user typed the confirmation
      * phrase and tapped "Replace wallet". Run the biometric prompt then
      * call performRestore with force=true. On any failure stay on the
      * confirm panel with a specific error.
@@ -477,7 +477,7 @@ const ImportRecoveryPhraseScreen = ({ navigation, route }: Props) => {
                 showsVerticalScrollIndicator={false}
             >
                 {historyRestore !== 'idle' ? (
-                    // WS7 follow-up: history-restore retry / skip. The wallet is
+                    // History-restore retry / skip. The wallet is
                     // already recovered + accessible; this only governs whether
                     // the PE activity history is restored. Retry re-prompts the
                     // biometric (the seed IS in SecureStore, so it's a real
@@ -615,7 +615,7 @@ const ImportRecoveryPhraseScreen = ({ navigation, route }: Props) => {
                         </ActionTouchable>
                     </>
                 ) : (
-                    // B-1 sibling fix (2026-05-12): destructive-action gate.
+                    // Destructive-action gate.
                     // Mirrors CloudRecoveryScreen's overwrite-confirm UX -
                     // deliberately stark, with the same typed phrase +
                     // biometric requirement.
@@ -837,7 +837,7 @@ const styles = StyleSheet.create({
     restoreButtonTextDisabled: {
         color: COLORS.textTertiary,
     },
-    // B-1 sibling fix (2026-05-12): destructive-action gate.
+    // Destructive-action gate.
     // Hex values match CloudRecoveryScreen's overwrite styles so both
     // recovery paths render the same warning treatment - there's no
     // dedicated destructive-action token in theme.ts and adding one
@@ -850,7 +850,7 @@ const styles = StyleSheet.create({
         padding: SPACING.m,
         backgroundColor: 'rgba(230, 57, 70, 0.08)',
     },
-    // WS7 follow-up: history-restore retry panel (non-destructive, so no red
+    // History-restore retry panel (non-destructive, so no red
     // treatment - this is an optional "restore your activity" step, not a
     // wallet-replacement gate). No alignItems:center so the buttons stretch
     // full-width like the main Restore button; the icon/title/subtitle center

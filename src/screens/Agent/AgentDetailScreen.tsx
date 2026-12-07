@@ -214,7 +214,7 @@ export default function AgentDetailScreen({ navigation, route }: AgentDetailScre
     const [beneficiary, setBeneficiary] = useState<AgentBeneficiary | null>(null);
     const [solanaAddress, setSolanaAddress] = useState<string | null>(null);
     const [projectionInfoVisible, setProjectionInfoVisible] = useState(false);
-    // Trust Layer §2.10: the human approval PE — signed by THIS wallet at its own attestation tier.
+    // The human approval PE — signed by THIS wallet at its own attestation tier.
     const [approving, setApproving] = useState(false);
     // the linked human ends the beneficiary link alone (wallet auth + biometric).
     const [endingLink, setEndingLink] = useState(false);
@@ -299,7 +299,7 @@ export default function AgentDetailScreen({ navigation, route }: AgentDetailScre
     }, [loadData]);
 
     /**
-     * Trust Layer §2.10 — HUMAN APPROVAL PE. The human signs an approval at its existing
+     * HUMAN APPROVAL PE. The human signs an approval at its existing
      * attestation tier (biometric → device-bound envelope → the mobile lane); the agent cites
      * it as a `pe:` origin and the vocabulary counts it (approvals given / cited). The reference
      * is METADATA ONLY: agent wallet id, decision, and the subject PE (the agent's latest act) —
@@ -318,7 +318,7 @@ export default function AgentDetailScreen({ navigation, route }: AgentDetailScre
                 assertBiometricAction(biometricAction);
                 const envelope = await ProvenanceEnvelopeManager.createEnvelope({
                     actionType: 'human_approval',
-                    intentText: '',           // metadata-first: no free text rides an approval (§3 privacy)
+                    intentText: '',           // metadata-first: no free text rides an approval (privacy)
                     assetSymbol: '',
                     amount: '0',
                     chainId: 'provian',
@@ -592,8 +592,8 @@ export default function AgentDetailScreen({ navigation, route }: AgentDetailScre
                                 );
                             })()}
                             {/* Attestation tier only, NO multiplier: "0.8x" came from
-                                pe-weight-framework's retired float table, which C-2
-                                quarantined from every user-facing earnings surface.
+                                pe-weight-framework's retired float table, which is
+                                kept out of every user-facing earnings surface.
                                 The tier itself is accurate — agent-owned devices are
                                 forced to `software` server-side (invariant #9). */}
                             <View style={[styles.policyRow, { marginTop: SPACING.s }]}>
@@ -785,7 +785,7 @@ export default function AgentDetailScreen({ navigation, route }: AgentDetailScre
                         <Text style={styles.cardIcon}>{ICONS.activity}</Text>
                         <Text style={styles.cardTitle}>{i18next.t('dashboard.recentActivity')}</Text>
                     </View>
-                    {/* §2.10: the human proactively ENDORSES the agent's latest work — distinct from
+                    {/* The human proactively ENDORSES the agent's latest work — distinct from
                         the Approval Inbox, where the human RESPONDS to an agent's explicit request.
                         Deliberately styled unlike the inbox's platinum "Approve" (outline + ribbon)
                         so the two are never confused. */}

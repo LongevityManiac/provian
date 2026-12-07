@@ -1,7 +1,7 @@
 /**
  * Pure loop-guard for the push-token rotation listener (no native imports).
  *
- * Why this exists (2026-08-12 incident): NotificationService subscribes to
+ * Why this exists: NotificationService subscribes to
  * expo-notifications' `addPushTokenListener` and, on each fire, re-mints the
  * Expo push token via `getExpoPushTokenAsync()`. On some OS builds (observed on
  * iOS / Darwin 25.6.0) that mint RE-EMITS the very token-changed event the

@@ -1,6 +1,6 @@
 /**
  * closed-loop-detector — the structural test that stops ONE operator wearing MANY wallets from
- * faking independence by having them cite each other (, Prompt 3).
+ * faking independence by having them cite each other.
  *
  * THE RULE IS CLOSURE, NOT LOW DIVERSITY. A cluster of signers is closed when its members' citations
  * resolve ESSENTIALLY ONLY to identities inside the cluster — the ring cites inward and nothing else.
@@ -53,12 +53,12 @@ export async function detectClosedLoopOwners(
     signer: string;
     candidateOwners: readonly string[];
     /**
-     * The candidate owners cited through `pe:` CONSUMPTION edges (§2.1). For these — and ONLY
+     * The candidate owners cited through `pe:` CONSUMPTION edges. For these — and ONLY
      * these — closure requires a CYCLE back to the acting signer: a leaf/DAG citation (A builds on
      * B's PE; B cites nothing) is the ordinary shape of consumption, not a ring. Every OTHER owner
      * (an `evm:`/`domain:`/`repo:` party that prices the independence multiplier) keeps the
      * rule unchanged: a cluster that cites inward and nothing else IS closed (1 on
-     * the Trust Layer build: relaxing that for priced owners let an acyclic internal chain earn 1.5×).
+     * the one-graph rule: relaxing that for priced owners let an acyclic internal chain earn 1.5×).
      */
     ringRequiredOwners?: ReadonlySet<string>;
     maxCluster?: number;
@@ -90,7 +90,7 @@ export async function detectClosedLoopOwners(
     for (const s of candidateSigners.values()) cluster.add(s);
     const queue: string[] = [...cluster];
     let edgesWalked = 0;
-    // Trust Layer build (2026-09-16, one graph): for `pe:` consumption edges (`ringRequiredOwners`)
+    // One graph: for `pe:` consumption edges (`ringRequiredOwners`)
     // closure additionally needs a CYCLE back to the acting signer — see the param doc. Priced
     // owners keep the pure closure rule.
     let cycleBackToSigner = false;

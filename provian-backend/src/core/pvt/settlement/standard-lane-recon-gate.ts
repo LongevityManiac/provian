@@ -11,7 +11,7 @@
  *
  * WHAT IT JUDGES. A published cutover reconciliation cutover-reconciliation report (schema v6,
  * which binds the git tree it reconciled, embeds the C6 downgrade verdict, and
- * reports evidenced variances as `documented_variance`,),
+ * reports evidenced variances as `documented_variance`),
  * against the tree the RUNNING code was deployed from:
  *
  * - the report must EXIST, parse, and re-derive its own `report_sha256`
@@ -59,7 +59,7 @@ import {
 import type { SettlementDb } from './durable-settlement-store';
 
 // The C1 evidence judgments live with the reconciliation that now applies them
-// (, `cutover-documented-variances.ts`); re-exported so the gate's own
+// (`cutover-documented-variances.ts`); re-exported so the gate's own
 // suite and any caller keep one source.
 export {
   evidencePinsProbative,

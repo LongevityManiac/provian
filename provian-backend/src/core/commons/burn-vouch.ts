@@ -1,9 +1,9 @@
 /**
- * work package O4 — VOUCH (a costly trust signal), brought under the RAIL HANDSHAKE
- * (burn-to-present, Part 1) as a GATED action class.
+ * VOUCH (a costly trust signal), brought under the RAIL HANDSHAKE
+ * (burn-to-present) as a GATED action class.
  *
  * A vouch is a TRUST ACT: the voucher spends standing to tell the network a third
- * party is credible. ruling GATES it, exactly like escrow /
+ * party is credible. The handshake GATES it, exactly like escrow /
  * jobs / bonds / pledges / subscriptions / standing-export: the voucher must hold
  * a live, burn-backed PRESENTATION to the vouchee before the vouch commits. That
  * presentation IS the vouch's burn artifact — the vouch does NOT burn again.

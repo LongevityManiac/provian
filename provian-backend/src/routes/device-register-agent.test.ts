@@ -1,6 +1,6 @@
 /**
  * Adversarial tests for createRegisterDeviceHandler under AGENT auth, and the
- * Security Invariant #9 (M9) device-PE rate-limit shape.
+ * Security Invariant #9 device-PE rate-limit shape.
  *
  * Covers BUILD SPEC items 1 (register yields owner_type=agent + owner_wallet_id =
  * agent wallet id when req.agentWallet is set) and 6 (the device_register accrual
@@ -263,7 +263,7 @@ const VALID_BODY = {
   attestation_capability: 'software',
 };
 
-describe('createRegisterDeviceHandler under agent auth (BUILD SPEC item 1)', () => {
+describe('createRegisterDeviceHandler under agent auth', () => {
   let consoleWarn: jest.SpiedFunction<typeof console.warn>;
   beforeEach(() => {
     jest.clearAllMocks();
@@ -508,10 +508,10 @@ describe('createRegisterDeviceHandler under agent auth (BUILD SPEC item 1)', () 
 });
 
 // ---------------------------------------------------------------------------
-// M9 / Security Invariant #9 - item 6
+// Security Invariant #9: no device anchor for agent devices
 // ---------------------------------------------------------------------------
 
-describe('agent device_register accrual passes NO device anchor (M9 / Invariant #9)', () => {
+describe('agent device_register accrual passes NO device anchor (Invariant #9)', () => {
   beforeEach(() => { jest.clearAllMocks(); });
 
   it('records the PE but supplies no deviceAttestationId -> mints 0 PVT (not a farming vector)', async () => {

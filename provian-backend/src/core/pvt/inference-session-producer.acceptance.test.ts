@@ -12,7 +12,7 @@
  * body-bound: yes (X-Provian-Body-HMAC on a bearer daemon / SE signature)
  *
  * The relay's record-time overlay for this family is `deviceWitnessedVerifiedFields`
- * (, `core/pvt/device-witnessed-earning.ts`, applied at `routes/devices.ts`
+ * (`core/pvt/device-witnessed-earning.ts`, applied at `routes/devices.ts`
  * `witnessedVerifiedFields`). This suite drives THAT function — the single
  * source the route reads, never a redeclared literal — and then the REAL
  * `recordPEAccrual` against a fake Firestore (the / harness), and

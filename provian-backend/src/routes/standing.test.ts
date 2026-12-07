@@ -1,5 +1,5 @@
 /**
- * F6 — GET /v1/standing/:id is PRIVATE. The document id is the burn_id, derivable
+ * GET /v1/standing/:id is PRIVATE. The document id is the burn_id, derivable
  * from public on-chain burns, so an unauthenticated crawler could reconstruct the
  * presentation interaction graph. The route now requires auth and returns the row
  * ONLY to the presenter wallet or the named audience; everyone else gets 404
@@ -53,7 +53,7 @@ function app() {
 
 const asAgent = (id: string) => JSON.stringify({ type: 'agent', userId: id });
 
-describe('GET /v1/standing/:id privacy gate (F6)', () => {
+describe('GET /v1/standing/:id privacy gate', () => {
   it('RED: an unauthenticated request is refused (no interaction graph leak)', async () => {
     const res = await request(app()).get('/v1/standing/burn_1');
     expect(res.status).toBe(401);

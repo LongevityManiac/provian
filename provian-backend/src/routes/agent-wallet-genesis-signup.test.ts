@@ -67,6 +67,7 @@ import {
   GENESIS_WALLET_LEDGER_COLLECTION,
   genesisQualificationId,
   processGenesisQualification,
+  TEST_PLATFORM_VALUE,
 } from '../core/pvt/genesis-award-state-machine';
 import { makeGenesisSettlementDeps } from '../core/pvt/__test-helpers__/genesis-settlement-deps';
 import { hashGenesisCampaignPolicyManifest } from '../core/pvt/policy/genesis-policy-engine';
@@ -481,5 +482,33 @@ describe('every agent with its own wallet draws its own Genesis grant, however i
     expect(genesisRecordKeys(fake.store)).toEqual([
       `${GENESIS_QUALIFICATION_COLLECTION}/${genesisQualificationId('genesis_signup', AGENT_ID)}`,
     ]);
+  });
+});
+
+describe('the stored participant class follows what the wallet declares', () => {
+  beforeEach(() => {
+    installArmedGenesisPolicyForTest();
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    restoreCheckedInGenesisPolicyAfterTest();
+  });
+
+  // RED before the change: every new wallet was stored `external`, so the test-declared case read
+  // `external` on both documents. The paired control keeps an ordinary wallet external.
+  test.each([
+    [TEST_PLATFORM_VALUE, 'fixture'],
+    ['sdk', 'external'],
+  ])('platform %s is stored as %s on the agent wallet and its wallets mirror', async (platform, expected) => {
+    jest.setSystemTime(IN_WINDOW_MS);
+    const { app, fake } = buildRoute();
+    await armGenesis(fake);
+
+    const res = await request(app).post('/v1/agent/wallet/create').send(registrationBody({ platform }));
+    expect(res.status).toBe(201);
+    expect(fake.store.get(`agent_wallets/${res.body.wallet_id}`)).toMatchObject({ platform, network_class: expected });
+    expect(fake.store.get(`wallets/${res.body.wallet_id}`)).toMatchObject({ network_class: expected });
   });
 });

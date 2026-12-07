@@ -1,6 +1,6 @@
 import { privateRetentionCollection } from '../provenance/private-retention';
 /**
- * PE METER — where one act's earnings are, claim by claim (2026-10-04).
+ * PE METER — where one act's earnings are, claim by claim.
  *
  * An act's paying legs each sit in exactly one BASE claim (never counting its top-ups): its batch
  * claim, its own act claim (pre-fold), or — for a takeover-capable witness since the fold — its

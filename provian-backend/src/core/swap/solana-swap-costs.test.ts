@@ -1,7 +1,7 @@
 /**
  * solana-swap-costs — the SOL a Solana-source swap takes from the wallet, each cost by name.
  *
- * Fixtures are REAL (2026-09-25): the relay's own SOL→BONK transaction for a brand-new wallet and
+ * Fixtures are REAL: the relay's own SOL→BONK transaction for a brand-new wallet and
  * the mainnet simulation the relay ran of it with a simulation-only credit, and a LI.FI
  * SOL→Base transaction with its mainnet simulation (the bridge opens two accounts inside a call).
  * The measured SOL change of each simulation is the ground truth the named costs must add up to.

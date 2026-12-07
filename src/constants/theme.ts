@@ -3,7 +3,7 @@
 // accent (Shield Blue). Green, amber, and red are status semantics, never
 // decoration.
 //
-// VALUE-COLOR RULE (decided 2026-09-03, reconciling the 2026-08-18 platinum
+// VALUE-COLOR RULE (reconciling the platinum
 // coin with the amber value accent): PLATINUM OWNS THE ASSET, AMBER OWNS THE
 // MOMENT. The PVT token identity — the coin, PVT balances and PVT amounts,
 // PVT earning chips/badges, the PVT wallet card accent, PVT hero art — is

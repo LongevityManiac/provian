@@ -1,5 +1,5 @@
 /**
- * PE METER — retire the relay's stored PEs (, item 10). See
+ * PE METER — retire the relay's stored PEs. See
  * `src/core/meter/legacy-migration.ts` for what happens to each PE.
  *
  * tsx scripts/pe-meter-migrate.ts [--execute] [--phase identity|rows|orphans|all]

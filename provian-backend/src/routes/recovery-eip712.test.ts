@@ -6,7 +6,7 @@ import {
   recoverRecoverySigner,
 } from './recovery-eip712';
 
-describe('recovery EIP-712 domain pinning (WS5)', () => {
+describe('recovery EIP-712 domain pinning', () => {
   const wallet = ethers.Wallet.createRandom();
   const message = { user: wallet.address, timestamp: 1_700_000_000, purpose: RECOVERY_PURPOSE };
 

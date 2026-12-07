@@ -16,9 +16,9 @@ export const PE_SPLIT_COLLECTION = 'pvt9_pe_split_v1';
 export const PE_SPLIT_SCHEMA = 'pvt9-pe-split/v1';
 
 /**
- * Where a frozen split came from. `inlet_resolution` is the only ordinary origin; the leg-sum
- * audit (`leg-sum-audit.ts`) writes `ledger_audit_correction` when it freezes a split for a
- * PE whose legs were registered before.
+ * Where a frozen split came from. `inlet_resolution` is the only ordinary origin;
+ * `ledger_audit_correction` marks a split frozen by a ledger audit correction for a PE whose
+ * legs were registered before.
  */
 export type FrozenSplitOrigin = 'inlet_resolution' | 'ledger_audit_correction';
 
@@ -239,7 +239,7 @@ export function sameSplitPayout(
 }
 
 /**
- * round 2 — the corroboration lift a LATE-registering frozen leg is owed.
+ * The corroboration lift a LATE-registering frozen leg is owed.
  *
  * A frozen leg that registers after its siblings (withheld by a per-claim check, or left to fill by
  * a leg-sum correction) may do so after the lift landed and after the top-up sweep's floor (`topupSweepFloorMs`, two horizons back) has moved

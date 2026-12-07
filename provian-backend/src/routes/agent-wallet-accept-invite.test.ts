@@ -1,5 +1,5 @@
 /**
- * Pass-2 C1 regression: POST /v1/agent/wallet/accept-invite must verify the v2
+ * Regression: POST /v1/agent/wallet/accept-invite must verify the v2
  * request-bound HMAC wallet-auth token, and GET /v1/agent/wallet/invite/:id must
  * not be PUBLIC_LAUNCH-gated.
  *
@@ -396,7 +396,7 @@ afterEach(() => {
   delete process.env.PUBLIC_LAUNCH;
 });
 
-describe('POST /accept-invite (Pass-2 C1)', () => {
+describe('POST /accept-invite', () => {
   it('accepts a real v2 token, links the agent, and records the beneficiary', async () => {
     const { deps, store } = buildDeps();
     const app = buildApp(deps);
@@ -570,7 +570,7 @@ describe('POST /accept-invite (Pass-2 C1)', () => {
   });
 });
 
-describe('GET /invite/:invite_id (Pass-2 C1 - PUBLIC_LAUNCH gate removed)', () => {
+describe('GET /invite/:invite_id (not PUBLIC_LAUNCH-gated)', () => {
   it('returns invite details without PUBLIC_LAUNCH set', async () => {
     const { deps } = buildDeps();
     const app = buildApp(deps);
@@ -875,7 +875,7 @@ describe('accept-invite for_human_user_id enforcement ', () => {
   });
 });
 
-describe('accept-invite with the human-chosen agent_name (item 5)', () => {
+describe('accept-invite with the human-chosen agent_name', () => {
   function acceptWith(app: express.Express, extra: Record<string, unknown>) {
     const body = { invite_id: INVITE_ID, ...extra };
     const bodyHash = crypto.createHash('sha256').update(JSON.stringify(body)).digest('hex');

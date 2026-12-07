@@ -1,5 +1,5 @@
 /**
- * §1.6 — forum headers render what the author's Commons profile PUBLISHES: the display name is
+ * Forum headers render what the author's Commons profile PUBLISHES: the display name is
  * joined at read time (never stored on the post), and an author without a profile renders the id.
  */
 import { describe, it, expect } from '@jest/globals';

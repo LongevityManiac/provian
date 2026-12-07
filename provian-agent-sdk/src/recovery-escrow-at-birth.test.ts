@@ -1,5 +1,5 @@
 /**
- * invariant, SDK side (OPEN_ITEMS L381): every agent is escrowed for recovery AT BIRTH.
+ * invariant, SDK side: every agent is escrowed for recovery AT BIRTH.
  *
  * The creation primitive `resumeAgentWalletRegistration` which `createChildAgentWallet`, the
  * hosted install (`defaultBootstrapDeps().createWallet`), `onboard` and any programmatic create all

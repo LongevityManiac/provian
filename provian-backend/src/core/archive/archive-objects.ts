@@ -3,7 +3,7 @@
  * storage class as the bucket default; the operator creates the bucket — this code creates nothing
  * in GCP).
  *
- * ONE OBJECT PER PART, WRITTEN ONCE (PE Archive human-path run, 2026-10-07). Archive class bills
+ * ONE OBJECT PER PART, WRITTEN ONCE. Archive class bills
  * 365 days for any object deleted or replaced before it is a year old, and a read of it pays a
  * retrieval fee. So an object here is created exactly once (`ifGenerationMatch: 0`) and never
  * rewritten, composed into, moved or deleted: a day that gains another part (another device of the

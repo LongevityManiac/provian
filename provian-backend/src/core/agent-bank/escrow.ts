@@ -46,7 +46,7 @@ import {
  * per-chain (`ESCROW_V4_CONTRACT_ADDRESS_<CHAIN>` or legacy
  * `ESCROW_V4_CONTRACT_ADDRESS`, and only when ENABLE_PVT_PRINCIPAL=true).
  *
- * Wave J-bis: chain-aware resolver. Single-chain deployments keep working
+ * Chain-aware resolver. Single-chain deployments keep working
  * via the legacy single-valued env var fallback in chain-registry.
  */
 export async function resolveEscrowContractAddress(currency: Currency, chain: AgentBankChain): Promise<string> {
@@ -88,7 +88,7 @@ export async function resolveEscrowContractForDocument(
 // Escrow operations
 // =========================================================================
 
-// P1-5: Per-wallet creation rate limit - max 50 escrows per wallet per 24h.
+// Per-wallet creation rate limit - max 50 escrows per wallet per 24h.
 // Prevents DoS via thousands of minimum-value escrow creations.
 const CREATION_RATE_LIMIT = 50;
 const CREATION_RATE_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -115,7 +115,7 @@ export async function createEscrow(
   deps: AgentBankDeps,
   body: CreateEscrowRequest,
 ): Promise<EscrowDocument> {
-  // P1-5: Per-wallet rate limit on escrow creation
+  // Per-wallet rate limit on escrow creation
   await checkCreationRateLimit(deps, 'escrows', 'depositor_wallet_id', body.depositor_wallet_id);
 
   // --- Currency: the amount field decides (amount_usdc → USDC, amount_pvt → PVT). ---
@@ -147,7 +147,7 @@ export async function createEscrow(
     if (body.amount_usdc === undefined) {
       throw new ValidationError('amount_usdc is required when currency is usdc');
     }
-    // Pass-3 #2: the range check below uses only <= / >, which COERCE a string
+    // The range check below uses only <= / >, which COERCE a string
     // ('50' <= 0 is false, '50' > MAX is false; 'abc' → NaN comparisons are both
     // false) so a string amount slips through, persists a corrupt escrow, and
     // then permanently fails funding (Number.isFinite('50') is false in the
@@ -183,7 +183,7 @@ export async function createEscrow(
   }
 
   // --- Validate non-amount inputs ---
-  // Same trust-boundary defect the amount_usdc guard above documents (Pass-3 #2):
+  // Same trust-boundary defect the amount_usdc guard above documents:
   // the range checks below use only <= / >, which COERCE a missing/non-number
   // value to a false comparison (undefined <= 0 is false, undefined > MAX is
   // false; NaN comparisons are both false). A missing or non-finite hours field
@@ -210,12 +210,12 @@ export async function createEscrow(
   if (!body.deliverables || body.deliverables.length > 1000) {
     throw new ValidationError('deliverables is required (max 1000 chars)');
   }
-  // Wave J-bis: accept any chain in SUPPORTED_AGENT_BANK_CHAINS (Base/Arb/Op).
+  // Accept any chain in SUPPORTED_AGENT_BANK_CHAINS (Base/Arb/Op).
   // The relay must have per-chain env vars set for the requested chain or the
   // funding-verification step will throw via requireAddressOrThrow.
   assertSupportedAgentBankChain(body.chain);
 
-  // C2 (Pass-2 WS3): resolve + VALIDATE the per-chain escrow contract address
+  // Resolve + VALIDATE the per-chain escrow contract address
   // BEFORE any Firestore/PE write. The funding target must exist on this relay
   // or the escrow can never be funded. Resolving here fails fast with a
   // ValidationError (→ 400) and leaves NO orphaned escrow doc / escrow_created
@@ -289,7 +289,7 @@ export async function createEscrow(
     counterpartyAddress: recipient.address,
   });
 
-  // C2: write the escrow doc ONCE, with pe_ids already populated. generatePE
+  // Write the escrow doc ONCE, with pe_ids already populated. generatePE
   // does not read the escrows collection, so creating the PE first is safe and
   // means the escrow doc is never visible without its creation PE (no set→update
   // window where pe_ids is transiently empty).
@@ -310,7 +310,7 @@ export async function verifyFunding(
 
   const doc = snapshot.data() as EscrowDocument;
 
-  // Pass-3 N1 repair: a prior verifyFunding flipped status → 'funded' (USDC/PVT
+  // Repair: a prior verifyFunding flipped status → 'funded' (USDC/PVT
   // is locked on-chain, fund_lock set) but crashed BEFORE the escrow_funded PE +
   // depositor stat ran (they run AFTER the txn so an RPC/Firestore failure there
   // can't unwind the on-chain-funded escrow). The old code then threw
@@ -333,10 +333,10 @@ export async function verifyFunding(
   // safe if a migration is mid-run).
   const currency = doc.currency ?? 'usdc';
 
-  // Phase 2.9 - Theme 3: never trust caller-asserted txHash. Verify the
+  // Never trust caller-asserted txHash. Verify the
   // depositor actually moved the expected amount in the escrow's currency
   // into the V3 (USDC) or V4 (PVT) escrow contract.
-  // Wave J-bis: chain-aware - resolveEscrowContractAddress reads the
+  // Chain-aware - resolveEscrowContractAddress reads the
   // per-chain env var; verifyTransfer dispatches to the right RPC provider.
   const docChain = doc.chain as AgentBankChain;
   assertSupportedAgentBankChain(docChain);
@@ -360,7 +360,7 @@ export async function verifyFunding(
     throw new ValidationError(`On-chain funding verification failed: ${verification.reason}`);
   }
 
-  // Pass-2 WS3 #2/#11/#36: the transfer above proves the depositor moved
+  // The transfer above proves the depositor moved
   // `amount` into the escrow CONTRACT, but NOT that the on-chain escrow STRUCT
   // pays our recipient or releases on our timeline. A depositor can createEscrow
   // off-relay with recipient=self, fund it (passing the transfer check above),
@@ -413,7 +413,7 @@ export async function verifyFunding(
   // once, then re-reads 'already_released' for the replay).
   const fundLockRef = deps.db.collection('escrow_fund_locks').doc(`${docChain}:${onchainEscrowId}`);
 
-  // B-2 (audit 2026-05-11): wrap the status transition in a Firestore
+  // Wrap the status transition in a Firestore
   // transaction so two concurrent verifyFunding calls with the same
   // txHash can't both flip status=funded → both emit duplicate
   // escrow_funded PEs → both double-credit wallet stats. Mirrors the
@@ -458,8 +458,8 @@ export async function verifyFunding(
 
   // The transaction serializes the status flip. Side-effects (escrow_funded PE +
   // depositor stat) run AFTER the txn closes so an RPC failure here doesn't unwind
-  // the on-chain-funded escrow back to 'created'. Pass-3 N1: those side-effects are
-  // now DURABLE/RETRYABLE — emitFundingSideEffects is idempotent (funding_pe_id /
+  // the on-chain-funded escrow back to 'created'. Those side-effects are
+  // DURABLE/RETRYABLE — emitFundingSideEffects is idempotent (funding_pe_id /
   // funding_stats_credited markers), so a failure here leaves the escrow 'funded'
   // and a later re-POST /fund (the repair branch above) completes them rather than
   // losing the PE + stat forever.
@@ -480,7 +480,7 @@ export async function verifyFunding(
 }
 
 /**
- * Pass-3 N1: idempotent FUNDING side-effects (the escrow_funded PE + the depositor
+ * Idempotent FUNDING side-effects (the escrow_funded PE + the depositor
  * funding stat). Split out + marker-guarded so a failure between the status-flip
  * txn and these writes doesn't lose them: the escrow stays 'funded' and a re-POST
  * /fund re-runs only the missing pieces. Returns the escrow_funded PE id (existing
@@ -543,7 +543,7 @@ export async function completeEscrow(
     throw new ForbiddenError('Only the depositor can complete the escrow');
   }
 
-  // Pass-3 #17 repair: a prior completion flipped status → 'completed' (backed by a
+  // Repair: a prior completion flipped status → 'completed' (backed by a
   // real on-chain release) but crashed BEFORE crediting wallet stats / emitting the
   // escrow_completed PEs. The stats_credited marker is now set AFTER those
   // side-effects, so this state is recoverable: re-run only the missing pieces
@@ -575,7 +575,7 @@ export async function completeEscrow(
     throw new ValidationError(`Escrow status is ${doc.status}, expected funded`);
   }
 
-  // WS1: completion must reflect a REAL on-chain release, not just a
+  // Completion must reflect a REAL on-chain release, not just a
   // Firestore status flip. Either the depositor already released on-chain
   // with their own key (SDK bank.releaseEscrow), or — once auto-release has
   // elapsed — the backend gas-only EOA releases permissionlessly. The relay
@@ -609,11 +609,11 @@ export async function completeEscrow(
 
   const now = Date.now();
 
-  // WS1 idempotency: atomically claim the funded->completed transition. The
+  // Idempotency: atomically claim the funded->completed transition. The
   // status flip serializes concurrent settlers (auto-release scheduler or a
   // second completeEscrow) — only the caller that flips funded→completed runs the
   // credit + PE side-effects below; the rest return the already-completed doc.
-  // Pass-3 #17: the stats_credited marker is NO LONGER set here — it is set AFTER
+  // The stats_credited marker is NOT set here — it is set AFTER
   // the credit/PE side-effects (in creditEscrowCompletion) so a crash between this
   // flip and the credit leaves stats_credited unset and the repair branch at the
   // top of completeEscrow re-runs the credit rather than permanently suppressing it.
@@ -669,7 +669,7 @@ export async function completeEscrow(
 }
 
 /**
- * Pass-3 #17: credit BOTH parties' wallet stats for a settled escrow AND set the
+ * Credit BOTH parties' wallet stats for a settled escrow AND set the
  * `stats_credited` idempotency marker in ONE Firestore transaction, so the credit
  * and its claim are atomic. This is:
  *   - crash-safe: a crash can neither SUPPRESS the credit (the pre-fix bug set
@@ -695,7 +695,7 @@ interface WalletStatCredit {
 }
 
 /**
- * Pass-3 #17 / N1: apply one or more wallet-stat credits AND set an idempotency
+ * Apply one or more wallet-stat credits AND set an idempotency
  * marker on the escrow doc in ONE Firestore transaction, so the credits and their
  * claim are atomic (crash-safe: never suppress a never-performed credit, never
  * double it; concurrency-safe: the first txn to set the marker wins). Optionally
@@ -757,7 +757,7 @@ async function creditWalletStatsAtomic(
 }
 
 /**
- * Pass-3 #17: credit BOTH escrow parties' wallet stats + set `stats_credited`
+ * Credit BOTH escrow parties' wallet stats + set `stats_credited`
  * atomically. `extraUpdate` lets the auto-release scheduler fold its
  * status→completed flip into the same txn (so a crash leaves status='funded' →
  * the next tick re-settles + retries). Returns true iff it credited this call.
@@ -783,7 +783,7 @@ export async function creditEscrowStatsOnce(
 }
 
 /**
- * Pass-3 review: atomic single-winner claim for escrow_completed PE emission.
+ * Atomic single-winner claim for escrow_completed PE emission.
  * Transactionally sets `completion_pe_claimed` iff the PEs have neither been
  * emitted (`completion_pe_ids`) nor already claimed. Exactly one concurrent
  * caller (scheduler tick, completeEscrow, or a double-clicked repair) wins and
@@ -808,7 +808,7 @@ export async function claimCompletionEmission(
 }
 
 /**
- * Pass-3 #17 + review: idempotent escrow-completion side-effects (escrow_completed
+ * Idempotent escrow-completion side-effects (escrow_completed
  * PEs + both parties' wallet-stat credits + the completion corroboration signal),
  * split out so they run AFTER the status-flip claim txn AND can be safely re-run by
  * the completeEscrow repair branch after a crash.
@@ -903,7 +903,7 @@ async function creditEscrowCompletion(
 /**
  * Fire-and-forget completion corroboration signal (extracted so creditEscrowCompletion
  * emits it only on the PE-emitting branch — the credit winner / repair). escrow
- * completed without dispute confirms the escrow_created PE. Pass-2 #5: fetch the
+ * completed without dispute confirms the escrow_created PE. Fetch the
  * REAL target PE hash (was hardcoded '' which the CorroborationManager falsy-guard
  * rejected). Mirror the github-webhook fetch-then-skip-if-absent pattern; a
  * genuinely-missing target is skipped, never a valid signal suppressed (#8).
@@ -929,7 +929,7 @@ function emitCompletionCorroboration(
       targetPeHash,
       signalType: 'escrow_completed',
       // 'system', not the caller: this is a relay-generated automated signal
-      // grounded in the VERIFIED on-chain release (WS1), and the escrow_created
+      // grounded in the VERIFIED on-chain release, and the escrow_created
       // target is authored by the depositor — the same wallet that calls
       // completeEscrow. Attributing the caller would make it a self-corroboration
       // (an invalid signal under Inv #8); the honest attestor is the system that
@@ -1039,7 +1039,7 @@ export async function resolveDispute(
     throw new ValidationError(`Escrow status is ${doc.status}, expected disputed`);
   }
 
-  // Pass-3 #1 (CRITICAL): settle the dispute ON-CHAIN before recording anything.
+  // Settle the dispute ON-CHAIN before recording anything.
   // The prior code flipped Firestore → 'resolved' + emitted escrow_resolved PEs
   // while the on-chain escrow stayed Disputed forever — the disputed principal
   // was locked with no relay/admin/depositor-callable exit, yet both parties were
@@ -1087,7 +1087,7 @@ export async function resolveDispute(
   const effectiveRelease = settle.resolvedReleaseToRecipient ?? releaseToRecipient;
   const resolution = effectiveRelease ? 'release_to_recipient' : 'refund_to_depositor';
 
-  // PEs for both parties. N2: emit BEFORE the status flip so a generatePE failure
+  // PEs for both parties. Emit BEFORE the status flip so a generatePE failure
   // leaves the escrow 'disputed' and the (idempotent, on-chain-Resolved)
   // resolution can be retried — settleDispute returns already_resolved on the
   // retry. The old order flipped status → 'resolved' first, blocking that retry,

@@ -86,7 +86,7 @@ function toSwapQuote(result: SwapQuoteResult): SwapQuote {
         validUntil: result.expiresAt,
         guaranteedAmount: result.guaranteedAmount,
         slippagePercent: result.slippagePercent,
-        // WS6: propagate the mock flag. Dropping it made SwapScreen show
+        // Propagate the mock flag. Dropping it made SwapScreen show
         // fallback mock rates as a live quote (the "estimated rates only"
         // banner and pre-execute mock guard never fired).
         isMock: result.isMock,
@@ -171,7 +171,7 @@ class SwapService {
             rate: quote.rate,
             estimatedGas: quote.estimatedGas,
             chainId: 0,
-            // WS6: carry isMock so SwapEngine.executeSwap's mock guard
+            // Carry isMock so SwapEngine.executeSwap's mock guard
             // ('Cannot execute a mock quote') fires instead of a confusing
             // generic failure.
             isMock: quote.isMock,

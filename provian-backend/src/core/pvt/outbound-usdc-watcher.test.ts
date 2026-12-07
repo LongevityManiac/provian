@@ -408,7 +408,7 @@ describe('scanOutboundUsdc', () => {
       .toMatchObject({ last_processed_block: null });
   });
 
-  it(' addendum — a mid-band provider failure keeps every committed stride segment', async () => {
+  it('a mid-band provider failure keeps every committed stride segment', async () => {
     const emitted: Emitted[] = [];
     const { deps, db } = buildDeps({ logs: [], txInfo: {}, provenAtBlock: 1000, emitted, head: 2411 });
     // head 2411 → band 1000..2400 (141 windows); stride = 20 windows.
@@ -1055,7 +1055,7 @@ describe('Task 1 — empty watched set advances the cursor (does not freeze)', (
 // proven per type in same-owner-detection.test.ts; here we prove the ADMISSION
 // mints the same for both sources.
 // ---------------------------------------------------------------------------
-describe(' 3d PARITY — native earns the full chain-financial family', () => {
+describe('native earns the full chain-financial family', () => {
   // Reuse the harness log-source (PROVEN); SOURCE is the only variable — and it
   // must NO LONGER change whether the activity mints (that is the property under
   // test: native and external are byte-identical earners now).
@@ -1222,9 +1222,9 @@ describe('enumerateNativeAgentOutboundAddresses (3d)', () => {
   });
 });
 
-// Finding 9 (audit 2026-08-05) — a transient rate limit must self-heal, not abort the scan; a
+// A transient rate limit must self-heal, not abort the scan; a
 // non-rate-limit error must surface immediately (never retried); and retries are bounded.
-describe('withRateLimitRetry (finding 9 — rate-limit resilience)', () => {
+describe('withRateLimitRetry (rate-limit resilience)', () => {
   const noSleep = async () => {};
 
   it('recovers when a rate-limited read succeeds on a later attempt', async () => {

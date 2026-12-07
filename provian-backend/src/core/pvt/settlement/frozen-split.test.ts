@@ -243,7 +243,7 @@ function dropActRow(database: Db, peId: string, leg: PayoutLegRole): void {
   if (!database.store.delete(key)) throw new Error(`no act row ${key} to drop`);
 }
 
-describe(' / escrow never holds earnings — the WHOLE split freezes at once and every leg registers', () => {
+describe('escrow never holds earnings — the WHOLE split freezes at once and every leg registers', () => {
   it('RED CONTROL (the measure): a frozen leg with no act row IS reported unregistered', async () => {
     const database = db();
     await seedLinkedWallets(database);
@@ -579,7 +579,7 @@ describe('once frozen, the split never moves', () => {
       source: createAttestationTopupInletSource({ db: database, now: () => RECORDED + 3 * DAY }),
       now: () => RECORDED + 3 * DAY,
     }, INLET);
-    // Per leg (round 2): the bent agent row is never paid a delta; its intact sibling is.
+    // Per leg: the bent agent row is never paid a delta; its intact sibling is.
     expect(topup.registered).toBe(1);
     expect(database.store.get(`${CLAIM_LEDGER_COLLECTION}/${claimKeyOf('pe-bent', 'agent', 'attestation_topup')}`)).toBeUndefined();
     expect(database.store.get(`${CLAIM_LEDGER_COLLECTION}/${claimKeyOf('pe-bent', 'beneficiary', 'attestation_topup')}`)).toBeDefined();
@@ -590,7 +590,7 @@ describe('once frozen, the split never moves', () => {
 // Round 2 — a held leg never withholds its siblings' lift, and gets its own when it lands late
 // ---------------------------------------------------------------------------
 
-describe(' round 2 — the corroboration lift across a held leg', () => {
+describe('the corroboration lift across a held leg', () => {
   function topupRows(database: Db, peId: string): Record<string, unknown>[] {
     return [...database.store.entries()]
       .filter(([key, row]) => key.startsWith(`${CLAIM_LEDGER_COLLECTION}/`) && row.pe_id === peId

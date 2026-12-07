@@ -1,21 +1,14 @@
-name: Removed-Decision Registry
+name: Forbidden constructs
 # GitHub only registers a workflow (and its schedule) after a push that changes this file.
 
-# the operator removes a construct; a year later it is back in the code and nothing
-# fails. Supply halving was deleted in the March 2026 Economics Correction and
-# returned as the Genesis wallet-age taper — found by accident, not by CI.
-#
-# This job is the mechanism that makes a returning decision loud. It runs the
-# registry in `provian-backend/src/core/decisions/forbidden-constructs.ts`,
+# A construct the protocol has removed must not come back unnoticed. This job runs
+# the registry in `provian-backend/src/core/decisions/forbidden-constructs.ts`,
 # which detects each forbidden construct by SHAPE and by BEHAVIOUR (never by
-# keyword, so a rename does not evade it) and additionally runs every detector
-# against a known violation, so a detector that has silently stopped detecting
-# fails the build too.
-
-# SOLO-DEVELOPER CI SHAPE (2026-09-06): no push trigger. The registry (and the
-# DECISIONS/OPEN_ITEMS ledger + copy guards) run NIGHTLY against master, on a PR,
-# and on demand — never on a push. The local check:wp2 + money-path gate covers
-# the pre-push moment; the nightly is the standing master safety net.
+# keyword, so a rename does not evade it) and runs every detector against a known
+# violation, so a detector that has silently stopped detecting fails the build too.
+#
+# It also runs the copy guards. No push trigger: it runs on a pull request,
+# nightly against master and on demand; the local pre-push gate covers the push.
 on:
   pull_request:
     branches: [master]
@@ -27,7 +20,7 @@ concurrency:
   group: forbidden-constructs-${{ github.ref }}
   cancel-in-progress: true
 
-# F44: least-privilege default token for every job; a job that needs more declares its own.
+# Least-privilege default token for every job; a job that needs more declares its own.
 permissions:
   contents: read
 
@@ -38,10 +31,8 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          # FC-007 resolves the WP merge record with `git merge-base
-          # --is-ancestor`; on a shallow clone the binder fails closed and the
-          # suite goes red (observed on this workflow's first real execution,
-          # 2026-07-28 — run 30376843870 attempt 3).
+          # FC-007 checks merge ancestry with `git merge-base --is-ancestor`;
+          # on a shallow clone it fails closed and the suite goes red.
           fetch-depth: 0
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -58,7 +49,7 @@ jobs:
         working-directory: provian-backend
         run: npm run check:forbidden-constructs
 
-  #. These live in THIS workflow, not typecheck/backend-tests, because both
+  # The copy guards. These live in THIS workflow, not typecheck/backend-tests, because both
   # of those `paths-ignore: '**/*.md'` for cost — and stale armed-state copy is
   # very often a doc-only commit. A guard that skips the commits most likely to
   # break it is not a guard. No npm install: both scripts are dependency-free.

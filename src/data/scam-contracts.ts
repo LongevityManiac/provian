@@ -12,7 +12,7 @@
  * All addresses are lowercase. This list is checked on-device for
  * instant blocking without network dependency.
  *
- * 2026-10-17 bug check: nineteen GENUINE, widely used contracts had been listed as "fakes" —
+ * Nineteen GENUINE, widely used contracts had been listed as "fakes" —
  * among them the 0x AllowanceHolder this wallet's own swaps approve, Permit2, the Uniswap and
  * 1inch routers, and the ARB, SHIB, MKR, MATIC and CAKE tokens — so a swap into ARB, or a send to
  * a Uniswap router, was reported as a drainer. They are gone, and `scam-contracts.test.ts` pins

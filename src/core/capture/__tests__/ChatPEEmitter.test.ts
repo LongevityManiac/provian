@@ -205,7 +205,7 @@ describe('ChatPEEmitter - emission path', () => {
         expect(captureOrigins).toEqual([]);
     });
 
-    it('no duration floor (2026-09-12): a sub-2 s session IS emitted; only a non-positive one is skipped (RED control)', async () => {
+    it('no duration floor: a sub-2 s session IS emitted; only a non-positive one is skipped (RED control)', async () => {
         // The 2 s floor is gone: a 125 ms session that used to be dropped now
         // emits and mints. The only remaining skip is a non-positive/non-finite
         // duration (the restored pre- guard — that is not a real session).

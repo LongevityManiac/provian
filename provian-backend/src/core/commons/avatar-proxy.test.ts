@@ -1,5 +1,5 @@
 /**
- * F30 — the Commons avatar proxy is an outbound relay fetch, so it must obey the
+ * The Commons avatar proxy is an outbound relay fetch, so it must obey the
  * SSRF rules (Security Invariant #6). RED controls: a non-https URL, and a
  * hostname that resolves (in whole or in part) to a private/internal address —
  * including the DNS-rebinding shape where the PUBLIC A record hides a private
@@ -19,7 +19,7 @@ import {
 import { isPrivateIp } from '../net/private-ip';
 import { makeSelfSignedCert, loopbackAgent, type TestCert } from '../../__test-helpers__/tls-test-server';
 
-describe('fetchProxiedAvatar SSRF guard (F30)', () => {
+describe('fetchProxiedAvatar SSRF guard', () => {
   it('RED: refuses a non-https URL', async () => {
     // Never resolves/fetches; the resolver would throw if consulted.
     const bomb = () => { throw new Error('resolver must not run for a non-https url'); };

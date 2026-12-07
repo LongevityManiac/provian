@@ -1298,7 +1298,7 @@ function uninstallWindows(): void {
 export const SUPERVISOR_ENV = 'PROVIAN_SUPERVISOR';
 
 /**
- * The environment a detached daemon is spawned with. review r2 #1: never the wrapper's
+ * The environment a detached daemon is spawned with: never the wrapper's
  * marker — it describes the command the agent typed, not the daemon (a daemon that inherited it
  * would take itself for a second `observe` request and exit). Defence in depth beside
  * takeShimMarker at entry. Pure — unit-tested.

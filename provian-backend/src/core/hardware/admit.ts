@@ -1,6 +1,6 @@
 import {PROPOSED_MONETARY_POLICY_TEMPLATE} from '../pvt/policy/proposed-monetary-policy';
 /**
- * HARDWARE-ROOTED ADMISSION — the one entry every lane calls (§2.9).
+ * HARDWARE-ROOTED ADMISSION — the one entry every lane calls.
  *
  *   const hw = await admitHardwareWitness(body.hardware_witness, { bindingNonce: hardwareBindingNonce(body), … });
  *   witnessClass = hw.admitted ? 'hardware_rooted' : laneClass;

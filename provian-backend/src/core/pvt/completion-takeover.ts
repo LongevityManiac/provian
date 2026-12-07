@@ -1,6 +1,6 @@
 /**
  * the cross-witness COMPLETION BEST-SUPPORTED-VALUE TAKEOVER. The exact
- * mirror of `commit-takeover.ts` (, as scoped by) for the completion
+ * mirror of `commit-takeover.ts` (as scoped by) for the completion
  * claim kind; read that module's header first — the discipline is reproduced
  * here verbatim, only the ranking rule differs.
  *
@@ -213,7 +213,7 @@ export interface CompletionTakeoverDecision {
   /**
    * The incumbent's pe_history row AS READ inside this transaction — the
    * "before" state the accrual-time aggregate needs to apply the demotion's
-   * delta (M5: `EconomicAggregateWriter.applyMutation`) in the SAME seal
+   * delta (`EconomicAggregateWriter.applyMutation`) in the SAME seal
    * transaction that demotes it. The exact mirror of the commit takeover's
    * `incumbentBefore` a demoted row projects ZERO settlement input
    * (`projectCurrentSettlementInputAtomic` returns zero for any non-`eligible`
@@ -271,7 +271,7 @@ export async function inspectPreparedCompletionTakeoverInTransaction(
 
   // (3) The incumbent must NOT be registered for settlement on ANY leg. Once a
   // ledger row exists it is committed to mint on chain; demoting it would
-  // strand a settleable claim (the never-strand rule,).
+  // strand a settleable claim (the never-strand rule).
   for (const leg of PAYOUT_LEG_ROLES) {
     const legSnap = await txn.get(db.collection(CLAIM_LEDGER_COLLECTION).doc(
       claimKeyOf(takeover.incumbent_pe_id, leg),

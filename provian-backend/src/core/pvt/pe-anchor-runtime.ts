@@ -1,6 +1,6 @@
 import { CanonicalWallet } from '../onchain/canonical-wallet';
 /**
- * PE-anchor runtime construction (B10, the design requires ARM).
+ * PE-anchor runtime construction.
  *
  * THE ONE module that constructs the PE-ANCHOR signer. Declared in
  * `mint-capability-guard.ts::SANCTIONED_MINT_SIGNER_FILES` a POSITIVE,
@@ -32,8 +32,8 @@ import { CanonicalWallet } from '../onchain/canonical-wallet';
  * for `POST /v1/pe/verify`'s on-chain proof reads.
  *
  * Both return null when the runtime is unconfigured (missing key or address),
- * and every consumer fails closed on null — same posture as before B10, so a
- * misconfigured environment degrades to the pre-B10 behavior, never to a
+ * and every consumer fails closed on null — the same posture as no anchor runtime at all, so a
+ * misconfigured environment degrades to the unanchored behavior, never to a
  * fabricated answer.
  */
 
@@ -49,7 +49,7 @@ export interface PeAnchorRuntimeEnv {
 export type BaseProviderFactory = () => ethers.Provider;
 
 /**
- * Pure configured-ness check for the DISCOVERY surfaces (, review
+ * Pure configured-ness check for the DISCOVERY surfaces (review
  * defect 4): openapi/ecosystem derive their anchoring truth claims from this
  * instead of publishing unconditional constants — an unconfigured environment
  * must answer `pe_anchoring_active: false`, matching what the routes and

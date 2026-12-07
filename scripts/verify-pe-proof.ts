@@ -26,7 +26,7 @@
  *   --proof <file|->        proof bundle JSON (required; '-' reads stdin)
  *   --rpc <url>             Base RPC URL (default: https://mainnet.base.org)
  *   --contract <0x…>        pin the PEAnchor address you independently trust
- *                           (reference/CONTRACT_VERSION_STATUS.md or BaseScan).
+ *                           (docs/CHAIN_STATUS.md or BaseScan).
  *                           Without it the bundle's address is used — inclusion
  *                           is still cryptographically checked, but pin the
  *                           address for full zero-trust.

@@ -1,5 +1,5 @@
 /**
- * Trust Layer build (§2.1–§2.4) — the ONE graph with `pe:` consumption edges.
+ * The ONE graph with `pe:` consumption edges.
  * Every counting claim ships with its RED control in-suite (a guard that cannot fail is not evidence).
  */
 
@@ -60,7 +60,7 @@ const base = (actor: string, peId: string) => ({
 const edgesOf = (d: FakeFirestore): OriginEdge[] =>
   [...d.store.entries()].filter(([k]) => k.startsWith(`${ORIGIN_REFERENCE_GRAPH_COLLECTION}/`)).map(([, v]) => v as unknown as OriginEdge);
 
-describe('§2.1/§2.2 — a `pe:` origin is a CONSUMPTION edge that adds ZERO', () => {
+describe('a `pe:` origin is a CONSUMPTION edge that adds ZERO', () => {
   it('declared pe: origin → reason consumption_edge, count 0, edge carries cited_pe_id + owner signer:<cited>', async () => {
     const d = db();
     seedPe(d, 'pe_A1', 'alice');
@@ -126,9 +126,9 @@ describe('§2.1/§2.2 — a `pe:` origin is a CONSUMPTION edge that adds ZERO', 
   });
 });
 
-// §2.3's per-output digest index (hash → producing PE) is RETIRED (: nothing at the
+// The per-output digest index (hash → producing PE) is RETIRED (nothing at the
 // relay grows with history). Signed citations replace it — see `output-citation.test.ts`.
-describe('§2.1 — resolving a declared pe: origin', () => {
+describe('resolving a declared pe: origin', () => {
   it('resolvePeOrigins reads pe_history per doc and maps unknown ids to null', async () => {
     const d = db();
     seedPe(d, 'pe_K', 'kim', 'human_approval');
@@ -139,7 +139,7 @@ describe('§2.1 — resolving a declared pe: origin', () => {
   });
 });
 
-describe('§2.1 — the closed-loop detector covers pe: rings on the ONE graph', () => {
+describe('the closed-loop detector covers pe: rings on the ONE graph', () => {
   it('3-wallet pe: ring (A→B, B→C, then C→A) → C\'s edge seals closed_loop; consumption excludes it', async () => {
     const d = db();
     seedPe(d, 'pe_A', 'alice'); seedPe(d, 'pe_B', 'bob'); seedPe(d, 'pe_C', 'carol');
@@ -184,7 +184,7 @@ describe('§2.1 — the closed-loop detector covers pe: rings on the ONE graph',
   });
 });
 
-describe('§2.10 — Accountability: human_approval PEs cited', () => {
+describe('Accountability: human_approval PEs cited', () => {
   it('an agent citing a human\'s approval PE → countHumanApprovalsCited over its out-edges = 1', async () => {
     const d = db();
     seedPe(d, 'pe_H1', 'frank', 'human_approval');

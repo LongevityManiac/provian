@@ -295,7 +295,7 @@ export function corroborationLiftedRecordPointsAtomic(pe: PEHistoryDocument): st
   const verifiedTier = currentAttestation(pe, snapshot);
   // No tier change → no lift; the common (uncorroborated) path returns verbatim.
   if (verifiedTier === snapshot.recordTimeFactors.attestationTier) return base;
-  // Shutdown coverage (2026-10-20): a corroboration observed at or after the accrual end line
+  // Shutdown coverage: a corroboration observed at or after the accrual end line
   // lifts nothing, so no new top-up accrues past it. With an end line configured, a lift whose
   // observation time is unknown is refused too (Unknown = Block).
   if (accrualEndMs() !== null && accrualEndedAt(pe.corroboration_received_at ?? Number.NaN)) return base;

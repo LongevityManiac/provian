@@ -66,7 +66,7 @@ export const ACTION_POLICY_REASON_CODES = [
   // Genesis-ladder rows it classified (agent/wallet funded/first-transaction/
   // sustained-activity). No entry uses it any longer.
   'INSUFFICIENT_LAUNCH_JUSTIFICATION_RECORD_ONLY',
-  // F-A7 : the 31 relay-DRAFT institution-lifecycle types
+  // The 31 relay-DRAFT institution-lifecycle types
   // (escrow_created, job_posted, promise_created/offered/accepted, transfer,
   // purchase, spending, proxied_payment_*, onramp, agent_marketplace, …) are
   // pre-value, self-reported drafts with NO sound independent settlement
@@ -137,7 +137,7 @@ export interface ProposedActionPolicyManifest {
   readonly effective_at: null;
   readonly classification_effect: 'prospective_only_no_retroactive_repricing';
   /**
-   * (; ): an action type with no named
+   * An action type with no named
    * row is RECORDED at its witness class with no mint (record_only, weight 0, whatever the class);
    * it is queued for review only from a witnessed (non-actor) class, and earns only from the
    * effective time of a signed row for it — on an intake lane, only a lane that row is granted for

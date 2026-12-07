@@ -359,8 +359,7 @@ class BalanceService {
             }
         }
 
-        // PVT9 balance (human PVT spendability,; reader LIVE pre-flip per
-        //). Sourced from the relay reader — NOT the on-chain token loop —
+        // PVT9 balance (human PVT spendability). Sourced from the relay reader — NOT the on-chain token loop —
         // because PVT is deliberately kept out of TOKEN_ADDRESSES. Base-mainnet
         // only. Never fails the whole balance refresh.
         if (pvtResult.asset) {

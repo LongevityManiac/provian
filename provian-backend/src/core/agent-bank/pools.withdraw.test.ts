@@ -1,7 +1,7 @@
 jest.mock('../protocol/runtime', () => ({ currentProtocolDeployment: jest.fn(async () => { const fixture = require('../../__test-helpers__/protocol-fixture').protocolDeploymentFixture; return { ...fixture, addresses: { ...fixture.addresses } }; }) }));
 import { currentProtocolDeployment } from '../protocol/runtime';
 /**
- * withdrawContribution (P4-01) — the user-initiated pool exit.
+ * withdrawContribution — the user-initiated pool exit.
  *
  * Pre-fix: the route reported "Contribution withdrawn successfully" and deleted
  * the Firestore contribution with NO on-chain withdrawal — funds stayed locked in

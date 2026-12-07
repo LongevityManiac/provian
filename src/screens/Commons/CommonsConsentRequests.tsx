@@ -1,7 +1,7 @@
 import { ActionTouchable } from '../../components/ScreenActions';
 import { errorDisplayCopy } from '../../i18n/displayCopy';
 /**
- * CommonsConsentRequests — P4-10 response surface for pending publication
+ * CommonsConsentRequests — the response surface for pending publication
  * consent requests (invariant #33 mutual-consent gate).
  *
  * The Commons dashboard badge counts pending consents but previously had no

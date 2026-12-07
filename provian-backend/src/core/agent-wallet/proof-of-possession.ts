@@ -187,7 +187,7 @@ export async function verifyAndConsumePopChallenge(
 }
 
 // ---------------------------------------------------------------------------
-// Claims-bound PoP (Wave 4: HIGH-1 connect, HIGH-2 parent authorization)
+// Claims-bound PoP (connect, parent authorization)
 // ---------------------------------------------------------------------------
 //
 // The pubkey-only flow above is fine when the challenge is locked to a key

@@ -439,7 +439,7 @@ function isFixedValueRow(actionType: string, action: ActionMonetaryPolicy): bool
 }
 
 /**
- * /§2.9 — the HARDWARE-ROOTED override. the operator: "hardware-rooted = 4.0×". When a
+ * The HARDWARE-ROOTED override: hardware-rooted = 4.0×. When a
  * hardware attestation report verified against its public root vouched for THIS PE, an ELIGIBLE
  * named row is repriced to the hardware_rooted class base (40000 bps) on the evidence-priced table
  * (the accrual lifts the tier to hardware_full → 1.0×), so the act prices at exactly 4.0×. Fixed

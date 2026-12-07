@@ -1,5 +1,5 @@
 /**
- * TalkingPassSheet (§4) — the ONE plain sheet that explains the talking pass (the
+ * TalkingPassSheet — the ONE plain sheet that explains the talking pass (the
  * speech window) and starts it.
  *
  * - `TalkingPassSheet` is the presentational bottom sheet (the app's transparent-Modal pattern).

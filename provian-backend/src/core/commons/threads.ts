@@ -16,7 +16,7 @@ import {prepareAgentDelivery} from './agent-delivery';
  * stacked); either one counts only when its burn is at least the talking-pass floor (15 PVT at
  * launch). Once a thread exists, messages both ways are free to send.
  *
- * A MESSAGE MINTS ONLY UNDER A LIVE PASS (, fact-base fixes item 1). Sending is
+ * A MESSAGE MINTS ONLY UNDER A LIVE PASS. Sending is
  * unchanged: inside an open relationship a message needs no pass. Minting is not: a message seals
  * `eligible` at the `relay_verified` class base only while its author holds a live PASS — a
  * presentation to `provian:commons` within its window — and its record points are reserved against
@@ -215,7 +215,7 @@ async function resolveAnchorParties(
 ): Promise<{ other: PartyRef; backing: ThreadBacking; openerIsParty: boolean }> {
   // `openerIsParty` is true ONLY when BOTH the opener and the resolved counterparty are named
   // parties of the anchor — a shared anchor is a relationship; a one-sided anchor (a poster naming
-  // any wallet on an unassigned job / want) is a cold contact and pays like one (round-2 defect 1).
+  // any wallet on an unassigned job / want) is a cold contact and pays like one.
   let openerIsParty = false;
   const pick = (ids: Array<string | null | undefined>): string | null => {
     const clean = ids.filter((x): x is string => typeof x === 'string' && x.length > 0);
@@ -408,7 +408,7 @@ async function openThreadAs(
   // applicant, a would-be fulfiller) — and needs an open relationship, which a live presentation
   // window opener → target (one burn-to-present) IS (`hasOpenRelationship` counts a live handshake
   // in either direction), or the opener's live Commons speech window (the one burn that prices
-  // every Commons write, §1.1). Neither → 428 naming the target the opener must present to.
+  // every Commons write). Neither → 428 naming the target the opener must present to.
   // (negative control: the anchor path was wider than the relationship it stood in for.)
   const backing: ThreadBacking = anchorBacking;
   const coldContact = anchorKind === 'profile' || !openerIsParty;
@@ -672,7 +672,7 @@ async function postMessageAs(
     },
     ...(contentSha256 ? { output_digests: [{ hash: `sha256:${contentSha256}`, kind: 'artifact' }] } : {}),
     witnessClass: 'relay_verified',
-    // (fact-base fixes item 1): a message mints ONLY under the author's live pass
+    // A message mints ONLY under the author's live pass
     // and only inside that pass's budget. With no pass it still records — durable, so the accrual
     // seals it `record_only` under its own reason (`speech_no_live_pass_record_only`) — and sending
     // is never gated inside a relationship. Supersedes the 2026-09-22 "mints at its base with no
@@ -913,7 +913,7 @@ export async function listThreadPresentationRequests(
 }
 
 /**
- * (item 9, the bell): every thread presentation request waiting on THIS party to present —
+ * (the bell): every thread presentation request waiting on THIS party to present —
  * inside a thread, addressed to the viewer, still `challenged`, not expired. An unread thread leaves
  * the bell once it is read, but a request inside it still waits on the presenter until it is
  * presented (→ `verified`) or expires; this is what keeps it on the bell until then. Newest first.

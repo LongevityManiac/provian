@@ -8,8 +8,6 @@
  *
  * This test is the enforcement mechanism. If it fails, update both copies
  * and re-run.
- *
- * See docs/PHASE_2C_DESIGN_NOTES.md §4.Q1 for the rationale.
  */
 
 import { describe, it, expect } from 'vitest';

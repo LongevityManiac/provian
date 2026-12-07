@@ -8,7 +8,7 @@ export function isLocalTransactionRow(tx: Pick<Transaction, 'id'>): boolean {
 /**
  * Merge cached and freshly indexed rows by id, except that a locally inserted row yields to the
  * indexed row for the same (chain, hash): the two described one transfer and were both shown
- * until this (2026-10-17 bug check). Distinct indexed rows that share a hash (an approval and a
+ * until this. Distinct indexed rows that share a hash (an approval and a
  * transfer in one transaction) keep their own ids and are never collapsed.
  */
 export function mergeTransactionLists(existing: readonly Transaction[], incoming: readonly Transaction[]): Transaction[] {

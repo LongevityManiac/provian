@@ -1,23 +1,16 @@
 /**
  * pvt-accrual volume behavior + Redis-down handling.
  *
- * History of this suite:
- * - Audit Pass 2, Fix 4: per-user HOURLY/DAILY caps recorded (not dropped)
- * over-limit PEs with 0 PVT, and Redis-down stopped failing permissive.
- * - H-6 : Redis-down split off into mint_status='pending_cache'
- * (reclassifiable) vs the terminal rate-limit 'ineligible'.
- * - the daily volume bound moved from price to
- * qualification (50/day ordinal).
- * - ALL THREE per-user volume ceilings are REMOVED —
- * the 200/hour cap, the 2000/day cap, and the 50/day qualification
- * ordinal. PVT is an exponential currency: volume alone never zeroes,
- * reprices, or disqualifies an act. This suite now encodes that as the
- * invariant: an act prices IDENTICALLY at any same-day volume, and the
- * only remaining suppressions here are evidence-layer ones (Redis-down →
- * pending_cache, exact duplicates, device setup limits, per-action
- * identity anti-farm caps — none of which read volume).
+ * There are no per-user volume ceilings (no hourly cap, no daily cap, no
+ * daily qualification ordinal). PVT is an exponential currency: volume alone
+ * never zeroes, reprices, or disqualifies an act. This suite encodes that as
+ * the invariant: an act prices IDENTICALLY at any same-day volume, and the
+ * only suppressions here are evidence-layer ones (Redis-down →
+ * mint_status='pending_cache', reclassifiable, never the terminal
+ * 'ineligible'; exact duplicates; device setup limits; per-action identity
+ * anti-farm caps — none of which read volume).
  *
- * Post- behavior under test:
+ * Behavior under test:
  * - cache unavailable: PE records with mintStatus='pending_cache'
  * (cacheUnavailable true), estimatedPVT=0. Audit row exists.
  * - any same-day volume (daily ordinal 50, 51, 2000, 1e6): the act prices
@@ -36,7 +29,7 @@ class CacheUnavailableError extends Error {
 
 const mockCache = {
   isEnabled: jest.fn<() => boolean>(),
-  // Strict variants (2026-05-13): throw CacheUnavailableError on outage.
+  // Strict variants: throw CacheUnavailableError on outage.
   // (the hourly counter is no longer read by accrual at all.)
   getUserDailyPECountStrict: jest.fn<(u: string) => Promise<number>>(),
   getUserActionTypeCountStrict: jest.fn<(u: string, a: string) => Promise<number>>(),
@@ -211,9 +204,9 @@ describe('recordPEAccrual volume behavior + Redis-down', () => {
     });
   });
 
-  it('records the PE in pe_history with PVT=0 and cacheUnavailable=true when Redis is disabled (H-6)', async () => {
-    // H-6 (audit 2026-05-11): Redis-down used to map to deviceRateLimited
-    // → mint_status='ineligible' (terminal). Now it maps to
+  it('records the PE in pe_history with PVT=0 and cacheUnavailable=true when Redis is disabled', async () => {
+    // Redis-down never maps to deviceRateLimited → mint_status='ineligible'
+    // (terminal). It maps to
     // cacheUnavailable → mint_status='pending_cache' (reclassifiable by
     // the pending-cache backfill scheduler).
     //

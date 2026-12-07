@@ -1,5 +1,5 @@
 /**
- * INSTALLED-BASE COMPATIBILITY SUITE (close-out, item 8).
+ * INSTALLED-BASE COMPATIBILITY SUITE.
  *
  * WHY THIS EXISTS. Three removals in the run broke contracts the ordinary
  * suites could not see — because those suites drive HEAD's client against HEAD's
@@ -71,7 +71,7 @@ function readPkgVersion(rel: string): string {
   return pkg.version;
 }
 
-describe('installed-base compatibility (item 8)', () => {
+describe('installed-base compatibility', () => {
   describe('registration fingerprint — the recovery contract', () => {
     it('HEAD reproduces the frozen golden fingerprint for a fielded registration', () => {
       expect(agentWalletRegistrationRequestFingerprint(GOLDEN_FINGERPRINT_INPUT)).toBe(GOLDEN_FINGERPRINT);

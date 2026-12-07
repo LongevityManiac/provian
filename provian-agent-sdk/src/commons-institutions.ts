@@ -4,7 +4,7 @@ import { guardedFetcher } from './guarded-fetch';
 import { preflightPresentationProofs, type PresentationProofInput } from './pe-export-wire';
 import {sealPrivatePricing} from './meter/private-pricing';
 /**
- * Provian Agent SDK - Commons institutions (Workstream 4)
+ * Provian Agent SDK - Commons institutions
  *
  * Currency-aware primitives for agent-to-agent economic activity:
  * escrow, promise, pool, job, directory lookup, and the
@@ -533,8 +533,7 @@ export type Chain = 'base' | 'arbitrum' | 'optimism';
  * Chains on which PVT can be used as principal currency.
  *
  * PVT is consolidated on Base; the Arbitrum/Optimism PVTv4 deployments are
- * dead-letter (zero supply, admin renounced - see
- * reference/CONTRACT_VERSION_STATUS.md). This MIRRORS the relay's default
+ * dead-letter (zero supply, admin renounced). This MIRRORS the relay's default
  * allowlist in provian-backend/src/core/agent-bank/pvt-principal-config.ts
  * (isPvtPrincipalEnabledForChain, default PVT_PRINCIPAL_CHAINS='base'), which
  * rejects PVT principal on any chain outside this set.
@@ -3286,7 +3285,7 @@ export class CommonsInstitutions {
     const r = response as { pe_id?: string; verified?: boolean; idempotent?: boolean };
     // Strict-check the reply like the sibling inviteDevice: a malformed relay
     // response (missing pe_id) must surface as an error, NOT be coerced to the
-    // literal string 'undefined' and returned as a success (audit Pass-3 #38).
+    // literal string 'undefined' and returned as a success.
     if (typeof r.pe_id !== 'string' || r.pe_id.length === 0) {
       throw new ProvianNetworkError('transfer/record response missing pe_id');
     }
@@ -3863,7 +3862,7 @@ export class CommonsInstitutions {
   }
 
   /**
-   * Read this agent's OWN live reputation vocabulary (§2.8) — the same flat numeric
+   * Read this agent's OWN live reputation vocabulary — the same flat numeric
    * facts a reputation presentation could disclose (continuity/work/coupling/
    * consumption/money/standing/accountability/composition/presentations). Standing
    * is always present. `GET /v1/agent/wallet/:id/vocabulary`.
@@ -3875,7 +3874,7 @@ export class CommonsInstitutions {
   }
 
   /**
-   * Ask this agent's LINKED HUMAN to approve a described action (§2.1). The
+   * Ask this agent's LINKED HUMAN to approve a described action. The
    * description goes only to that human's app (Tier-3); the returned
    * `action_description_sha256` is the anchor the human's approval PE binds to. Poll
    * {@link listApprovalRequests} until the request is `satisfied`, then cite the
@@ -3924,7 +3923,7 @@ export class CommonsInstitutions {
     };
   }
 
-  /** Poll this agent's own approval requests (§2.1). Never returns the description text. */
+  /** Poll this agent's own approval requests. Never returns the description text. */
   async listApprovalRequests(status?: 'pending' | 'satisfied' | 'expired'): Promise<Array<{
     request_id: string; action_description_sha256: string; subject_pe_id: string | null;
     status: string; satisfied_by_pe_id: string | null; decision: 'approved' | 'rejected' | null;
@@ -4214,7 +4213,7 @@ export class CommonsInstitutions {
       peAnchorAddress?: string;
       jwks?: readonly PresentationJwk[];
       nowSeconds?: number;
-      /** §2.6: the predicates you named in the challenge (every one must be answered). */
+      /** The predicates you named in the challenge (every one must be answered). */
       expectedPredicates?: readonly PredicateRequest[];
       challengeDeadline?: number;
       expectedRequester?: PresentationRequester;
@@ -5280,7 +5279,7 @@ export class CommonsInstitutions {
     const bondPool = bondPoolAddressForChain(chain);
     const pvt = getToken(chain, 'PVT').address;
 
-    // Resume path (audit Pass-3 #6): a prior postBond that MINED but whose relay
+    // Resume path: a prior postBond that MINED but whose relay
     // record failed (an L2 timing race making verifyEvmBondPosted see tx_not_found,
     // or a transient relay error) locks the grossed-up collateral on-chain with no
     // Firestore bond. Re-POST just the mined postBond tx_hash instead of
@@ -5359,7 +5358,7 @@ export class CommonsInstitutions {
     // 2. Wait for the approve to confirm AND verify it SUCCEEDED. A reverted
     //    approve sets NO allowance, so broadcasting postBond next would be a
     //    guaranteed transferFrom revert — a second doomed on-chain tx the agent
-    //    pays gas for (audit Pass-3 #20). waitForApproval:false opts out of the
+    //    pays gas for. waitForApproval:false opts out of the
     //    wait (the fast pinned-nonce path), accepting that risk explicitly.
     if (params.waitForApproval !== false) {
       const approveStatus = await waitForReceipt({ chain, hash: approve.hash as `0x${string}`, transport: params.transport, rpcUrl: params.rpcUrl });
@@ -5381,12 +5380,12 @@ export class CommonsInstitutions {
       ...(params.nonce !== undefined ? { nonce: params.nonce + 1 } : {}),
     });
 
-    // 4. Wait for the postBond receipt BEFORE relay verification (audit Pass-3
-    //    #6): the relay's verifyEvmBondPosted does a SINGLE receipt fetch, so a
+    // 4. Wait for the postBond receipt BEFORE relay verification:
+    //    the relay's verifyEvmBondPosted does a SINGLE receipt fetch, so a
     //    not-yet-mined tx would false-reject as tx_not_found while the collateral
     //    is already locking on-chain. Inspect status too: a reverted postBond
     //    consumed no allowance, leaving a live bounded approval to BondPool that
-    //    must be revoked (audit Pass-3 #22).
+    //    must be revoked.
     const postStatus = await waitForReceipt({ chain, hash: post.hash as `0x${string}`, transport: params.transport, rpcUrl: params.rpcUrl });
     if (postStatus === 'reverted') {
       const revokeNote = await this.revokeBondAllowance(wallet, pvt, bondPool, chain, params);
@@ -5399,7 +5398,7 @@ export class CommonsInstitutions {
     // 5. Relay verifies the (now-mined, successful) postBond tx_hash and records
     //    the bond + verified PE. If THIS fails, the bond is already Active
     //    on-chain (collateral locked), so surface the mined tx_hash for a resume
-    //    re-POST rather than orphaning it (audit Pass-3 #6).
+    //    re-POST rather than orphaning it.
     let recorded: { bondId: string; status?: string; renewalDeadline?: number };
     try {
       recorded = await this.postBondRecord(params.autonomyLevel, post.hash, chain);
@@ -5448,8 +5447,8 @@ export class CommonsInstitutions {
   }
 
   /**
-   * Best-effort revoke of the BondPool PVT allowance after a FAILED postBond
-   * (audit Pass-3 #22). The approve confirmed but postBond reverted, so the
+   * Best-effort revoke of the BondPool PVT allowance after a FAILED postBond.
+   * The approve confirmed but postBond reverted, so the
    * grossed-up allowance is still standing (never consumed by transferFrom).
    * Reset it to 0 with a fresh nonce (the approve + postBond already consumed any
    * pinned nonces, so let the node report the next count). Returns a human
@@ -5497,7 +5496,7 @@ export class CommonsInstitutions {
     if (chain === 'base') await currentProtocolDeployment();
     const bondPool = bondPoolAddressForChain(chain);
 
-    // Resume path (audit Pass-3 #26): a renewBond that SUCCEEDED on-chain (burn +
+    // Resume path: a renewBond that SUCCEEDED on-chain (burn +
     // fee deducted, renewalDeadline advanced) but whose relay record failed leaves
     // the Firestore renewal_deadline stale — processBondRenewals would later flip
     // the bond to 'expired', drop autonomy to Level 1, and emit a misleading
@@ -5523,8 +5522,8 @@ export class CommonsInstitutions {
       gas: params.gas,
     });
 
-    // Await the renew receipt + check status BEFORE relay verification (audit
-    // Pass-3 #26): the relay's verifyEvmBondRenewed does a single receipt fetch,
+    // Await the renew receipt + check status BEFORE relay verification:
+    // the relay's verifyEvmBondRenewed does a single receipt fetch,
     // so a not-yet-mined renewal false-rejects as tx_not_found even though the
     // renewal cost is already burned and the deadline advanced on-chain.
     const renewStatus = await waitForReceipt({ chain, hash: tx.hash as `0x${string}`, transport: params.transport, rpcUrl: params.rpcUrl });
@@ -5641,7 +5640,7 @@ export class CommonsInstitutions {
 
     // 3. Wait for the receipt BEFORE relay verification (single receipt fetch
     //    server-side); a reverted top-up consumed no allowance, so best-effort
-    //    revoke the standing approval (same Pass-3 #22 discipline as postBond).
+    //    revoke the standing approval (same discipline as postBond).
     const topUpStatus = await waitForReceipt({ chain, hash: topUp.hash as `0x${string}`, transport: params.transport, rpcUrl: params.rpcUrl });
     if (topUpStatus === 'reverted') {
       const revokeNote = await this.revokeBondAllowance(wallet, pvt, bondPool, chain, params);
@@ -5674,7 +5673,7 @@ export class CommonsInstitutions {
   }
 
   // -------------------------------------------------------------------------
-  // Escrow release (WS1-SDK) - the DEPOSITOR releases a funded escrow
+  // Escrow release - the DEPOSITOR releases a funded escrow
   // IMMEDIATELY (before autoReleaseAt) with its OWN key, then records it via
   // the existing /v1/escrow/:id/complete endpoint. Mirrors the on-chain-write
   // pattern of postBond/renewBond: sign + broadcast with the slice-1 signer,
@@ -5747,7 +5746,7 @@ export class CommonsInstitutions {
     // 4. Optionally wait for the release receipt before recording, so the relay
     //    sees the Completed status when it re-checks on-chain. Default on. Inspect
     //    status: a reverted release moved nothing, so recording a completion would
-    //    be a false success (audit Pass-3 #8).
+    //    be a false success.
     if (params.waitForReceipt !== false) {
       const relStatus = await waitForReceipt({ chain, hash: tx.hash as `0x${string}`, transport: params.transport, rpcUrl: params.rpcUrl });
       if (relStatus === 'reverted') {
@@ -5771,7 +5770,7 @@ export class CommonsInstitutions {
   }
 
   // -------------------------------------------------------------------------
-  // Pool withdrawal (P4-01-SDK) - the CONTRIBUTOR withdraws its contribution
+  // Pool withdrawal - the CONTRIBUTOR withdraws its contribution
   // from an Open pool with its OWN key, then records it via
   // POST /v1/pools/:id/withdraw. The contract's withdrawContribution(bytes32) is
   // msg.sender-bound (no keeper can do it for a contributor), so this is the
@@ -5881,7 +5880,7 @@ export interface PostBondParams extends BondEvmOpts {
   waitForApproval?: boolean;
   /**
    * Recovery re-POST of a postBond that MINED on-chain but whose relay record
-   * failed (audit Pass-3 #6). When set (the postBondTxHash surfaced on the
+   * failed. When set (the postBondTxHash surfaced on the
    * original failure), NO on-chain tx is broadcast — the mined tx_hash is
    * re-submitted to /v1/bonds/post to record the already-locked bond. Never
    * re-broadcast a bond that is already Active on-chain (it reverts
@@ -5908,7 +5907,7 @@ export interface RenewBondParams extends BondEvmOpts {
   chain?: SupportedChain;
   /**
    * Recovery re-POST of a renewBond that SUCCEEDED on-chain but whose relay
-   * record failed (audit Pass-3 #26). When set, NO on-chain tx is broadcast —
+   * record failed. When set, NO on-chain tx is broadcast —
    * the mined renew tx_hash is re-submitted to /v1/bonds/renew so the stale
    * Firestore deadline is refreshed (avoiding a false abandonment).
    */
@@ -5951,7 +5950,7 @@ export interface TopUpBondResult {
 }
 
 // ---------------------------------------------------------------------------
-// Escrow release (WS1-SDK) - depositor-side immediate release params/result.
+// Escrow release - depositor-side immediate release params/result.
 // Same EVM broadcast knobs as the bond methods, plus a waitForReceipt opt-out.
 // ---------------------------------------------------------------------------
 
@@ -5981,7 +5980,7 @@ export interface ReleaseEscrowResult {
 }
 
 // ---------------------------------------------------------------------------
-// Pool withdrawal (P4-01-SDK) - contributor-side withdrawal params/result.
+// Pool withdrawal - contributor-side withdrawal params/result.
 // Same EVM broadcast knobs as the bond/escrow methods, plus a waitForReceipt opt-out.
 // ---------------------------------------------------------------------------
 

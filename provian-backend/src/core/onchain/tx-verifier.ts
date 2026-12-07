@@ -1,7 +1,7 @@
 /**
  * EVM on-chain transaction verifier.
  *
- * Phase 2.9 - Theme 3 fix. The Agent Bank funding/settlement endpoints
+ * The Agent Bank funding/settlement endpoints
  * previously trusted caller-asserted txHashes without ever checking the
  * chain, so a malicious agent could mark an escrow "funded" without
  * actually moving USDC. This module fetches and validates the receipt
@@ -439,7 +439,7 @@ export async function verifyEvmUsdtTransfer(
 }
 
 // =============================================================================
-// PVT Transfer verification (Workstream 2)
+// PVT Transfer verification
 // =============================================================================
 
 export interface VerifyEvmPvtTransferParams {
@@ -1030,7 +1030,7 @@ export async function verifyTransfer(params: VerifyTransferParams): Promise<TxVe
 }
 
 // =============================================================================
-// Escrow on-chain struct + funding-event verification (Pass-2 WS3 #2/#11/#36)
+// Escrow on-chain struct + funding-event verification
 // =============================================================================
 
 // EscrowFunded / EscrowFundedPVT signatures MUST stay byte-identical to the
@@ -1274,7 +1274,7 @@ export async function verifyOnchainEscrowFunding(
 }
 
 // =============================================================================
-// Promise on-chain funding-event verification (/ Stage 1a)
+// Promise on-chain funding-event verification
 // =============================================================================
 
 // PromiseFunded / PromiseFundedPVT signatures MUST stay byte-identical to the
@@ -2083,7 +2083,7 @@ const BOND_POOL_EVENT_ABI = [
   'event BondToppedUp(address indexed agent, uint256 amount, uint256 newBondAmount)',
   'event BondWithdrawn(address indexed agent, uint256 returnedAmount)',
   'event ClaimFiled(bytes32 indexed claimId, address indexed claimant, address indexed agent)',
-  // WS1 (Pass-2): on-chain settlement events bridged from a Court verdict.
+  // On-chain settlement events bridged from a Court verdict.
   'event BondSlashed(address indexed agent, bytes32 indexed claimId, address indexed claimant, uint256 claimantAmount, uint256 burnedAmount)',
   'event ClaimDismissed(bytes32 indexed claimId, address indexed agent)',
   // bond lifecycle: receipt anchors for the scheduler's non-adjudicative lifecycle mirrors.
@@ -2113,7 +2113,7 @@ export interface VerifyEvmBondPostedParams {
   /** The autonomy level the agent claims (BondPosted.autonomyLevel). */
   expectedAutonomyLevel: 2 | 3;
   /**
-   * WS5: minimum on-chain locked collateral the server requires (atomic PVT).
+   * Minimum on-chain locked collateral the server requires (atomic PVT).
    * On-chain `postBond` honors a CALLER-supplied trustDiscountBps (≤50%), so an
    * agent could lock far less than the server's computed requiredBond while the
    * backend recorded it as fully collateralized. When set, BondPosted.lockedAmount
@@ -2191,7 +2191,7 @@ export async function verifyEvmBondPosted(
     if (agent !== expectedAgent.toLowerCase()) continue;
     sawAgentMatch = true;
     if (Number(parsed.args.autonomyLevel) !== expectedAutonomyLevel) continue;
-    // WS5: the on-chain locked collateral must meet the server-required bond.
+    // The on-chain locked collateral must meet the server-required bond.
     if (minLocked !== undefined && BigInt(parsed.args.lockedAmount) < minLocked) {
       sawLevelMatchButUnderLocked = true;
       continue;
@@ -3076,12 +3076,12 @@ export async function verifyEvmBondClaimResolved(
 }
 
 // =============================================================================
-// Pool fund-exit verification (P4-01 / P4-02): withdrawContribution + refundPool
+// Pool fund-exit verification: withdrawContribution + refundPool
 //
 // Both exit legs of a capital pool move REAL contributor funds on-chain, yet the
 // backend previously reported success (route "Contribution withdrawn
 // successfully" / scheduler pool_refunded PE) without ever broadcasting or
-// confirming the on-chain settlement — the same Firestore-only exit class Pass-3
+// confirming the on-chain settlement — the same Firestore-only exit class already
 // closed for escrow (escrowChain) and bonds (bondKeeper). These helpers are the
 // on-chain confirmation the two legs now require before any PE asserts funds
 // returned.

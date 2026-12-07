@@ -1,10 +1,10 @@
 /**
- * Public agent NAME resolution (work package O8 forward lookup).
+ * Public agent NAME resolution (forward lookup).
  *
  * GET /v1/names/:name - resolve a claimed name to its owning agent (public).
  *
  * Read-only. Claiming is burn-gated and lives on the agent-wallet router
- * (POST /v1/agent/wallet/:wallet_id/name/claim). DARK pre-flip: /v1/names is in
+ * (POST /v1/agent/wallet/:wallet_id/name/claim). DARK until launch: /v1/names is in
  * CLOSED_PRE_LAUNCH_PREFIXES, so this 404s until PUBLIC_LAUNCH.
  */
 

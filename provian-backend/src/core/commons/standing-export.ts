@@ -1,5 +1,5 @@
 /**
- * work package O9 — standing export, REMEDIATED to the burn-to-present primitive.
+ * Standing export, REMEDIATED to the burn-to-present primitive.
  *
  * A standing export was a Provian-attested snapshot of an agent's reputation
  * (governance score, PE count, streak) that anyone could resolve by `export_id`

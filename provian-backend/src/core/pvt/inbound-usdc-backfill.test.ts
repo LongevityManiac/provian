@@ -27,7 +27,7 @@ jest.mock('../agent-wallet/proof-of-possession', () => ({
   ) => verifyPop(challengeId, expected),
   verifyAndConsumeClaimsPopChallenge: async () => ({ ok: true as const, claims: {} }),
 }));
-// The REAL pe_history writer runs in the round-2 partial-state test; its
+// The REAL pe_history writer runs in the partial-state test; its
 // jurisdiction read is the only Firestore-global it makes.
 jest.mock('../jurisdiction/jurisdiction-policy', () => ({
   ...(jest.requireActual('../jurisdiction/jurisdiction-policy') as object),
@@ -630,7 +630,7 @@ describe('the backfill monetary gate ( )', () => {
   });
 });
 
-describe(' round 2 — the first prod --execute', () => {
+describe('the first production --execute', () => {
   const UNDEFINED_TX_HASH = 'Cannot use "undefined" as a Firestore value (found in field "tx_hash")';
 
   test('RED: --execute from a client that rejects `undefined` (the bare CLI client) is refused before any write', async () => {
@@ -677,7 +677,7 @@ describe(' round 2 — the first prod --execute', () => {
       recordPEAccrual: realHistoryAccrual,
     }), 1_100);
     const clip = { fromBlock: 501, toBlock: 1_000 }; // the current window only, as the prod run clipped
-    // 1. Reproduce the prod run exactly: a bare client and the pre-round-2 code (no probe).
+    // 1. Reproduce the failing production run exactly: a bare client and no write-parity probe.
     f.fake.settings({ ignoreUndefinedProperties: false });
     const first = await backfill({
       deps, walletId: f.walletId, execute: true, blockChunk: 50, segmentBlocks: 500, ...clip,

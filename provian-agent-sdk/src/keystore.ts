@@ -68,7 +68,7 @@ const DEFAULT_KDF_PARAMS = {
 } as const;
 
 /**
- * F34: hard bounds on FILE-supplied scrypt parameters, enforced in
+ * Hard bounds on FILE-supplied scrypt parameters, enforced in
  * validateKeystoreShape BEFORE any KDF runs. scrypt's working set is 128*N*r
  * bytes, so an unbounded N/r in a hostile or tampered keystore forces a
  * multi-GB allocation / OOM at decrypt time (before the GCM tag can reject the
@@ -182,7 +182,7 @@ function assertPassphrase(passphrase: string): void {
 /**
  * scrypt requires maxmem >= 128 * N * r. The Node default (32 MB) is too small
  * for N=2^17. maxmem is a FIXED ceiling derived from the max allowed params
- * (F34) — never sized from the file — so it caps allocation instead of enabling
+ * — never sized from the file — so it caps allocation instead of enabling
  * an attacker-chosen one. Callers reach this only after validateKeystoreShape
  * has bounded N/r/p/dklen/salt, so the (N,r) here is always in range.
  */
@@ -241,7 +241,7 @@ export function encryptKeystore(params: EncryptKeystoreParams): AgentKeystore {
     salt: randomBytes(32).toString('hex'),
   };
   // Never mint a keystore whose params fall outside the bounds we will enforce
-  // at decrypt time (F34) — fail closed on an out-of-range caller override.
+  // at decrypt time — fail closed on an out-of-range caller override.
   assertKdfParamsInBounds(kdfparams);
 
   const encryptionKey = deriveEncryptionKey(params.passphrase, kdfparams);
@@ -420,7 +420,7 @@ export async function withDecryptedKey<T>(
 }
 
 /**
- * F34: bound the scrypt parameters BEFORE any KDF runs. N must be a power of two
+ * Bound the scrypt parameters BEFORE any KDF runs. N must be a power of two
  * in [MIN_KDF_N, MAX_KDF_N]; r/p small positive; dklen exactly 32; salt exactly
  * 32 random bytes (64 hex). A hostile keystore with N=2^27 can no longer force a
  * 137 GB working set — it is rejected here, before deriveEncryptionKey.

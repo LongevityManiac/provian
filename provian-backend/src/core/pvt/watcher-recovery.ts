@@ -638,7 +638,7 @@ export async function freezeWatcherClaimEvidence(
     assertActiveLease(claim, handle, now);
     if (claim.evidence_snapshot !== null) {
       const prior = assertBaseUsdcTransferEvidence(claim.evidence_snapshot);
-      // round 2: the re-read must prove the SAME CHAIN FACTS, not come
+      // The re-read must prove the SAME CHAIN FACTS, not come
       // from the same RPC operators. `evidenceHash` also covers
       // `providerOperatorIds`, so a claim frozen under one agreed operator pair
       // (an operator shell, or the relay before an RPC provider change) could

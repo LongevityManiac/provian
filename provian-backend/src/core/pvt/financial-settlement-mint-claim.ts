@@ -1,5 +1,5 @@
 /**
- * B11 — cross-source mint-once for the priced chain-financial family,
+ * Cross-source mint-once for the priced chain-financial family,
  * closing the residual: one canonical on-chain settlement (send /
  * receive / swap / agent_* transfer) can never mint through two sources or two
  * seal keys. Byte-for-byte the x402 claim shape (`x402-tx-mint-claim.ts`),
@@ -25,7 +25,7 @@ import { solanaClaimInstructionEvent, solanaClaimSubject } from '../external-add
 /**
  * The ARMED template's canonical-event group for the priced chain-financial
  * family. Family membership derives from the policy row's own group (never a
- * redeclared type list,); this is the group's name, used to READ it.
+ * redeclared type list); this is the group's name, used to READ it.
  */
 export const FINANCIAL_SETTLEMENT_EVENT_GROUP = 'base_chain_financial_settlement';
 

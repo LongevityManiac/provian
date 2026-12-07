@@ -40,7 +40,7 @@
  * forces the campaign off regardless of Firestore, in case the admin secret
  * is ever in doubt.
  *
- * SCOPE (Phase 0): this module provides the metering GATE only. It is wired
+ * SCOPE: this module provides the metering GATE only. It is wired
  * to no issuance path yet. The issuance path (inbound-USDC detection ->
  * funding PE -> accrual) calls `reserveGenesisIssuance` and only issues the
  * amount it returns. The hybrid reward model (base bounty x runtime
@@ -106,7 +106,7 @@ export interface GenesisBountyLadder {
    * pays after the 2026-07 decoupling - ongoing activity earns via the standard
    * mint path, not Genesis. Kept on the Genesis pool / kill-switch.
    *
-   * HISTORICAL AS WRITTEN - SUPERSEDED BY. This whole module is
+   * HISTORICAL AS WRITTEN. This whole module is
    * the RETIRED PVTv8 surface (see the file docblock); the live PVT9 agent leg
    * qualifies on AGENT WALLET CREATION ALONE, emitted from `routes/agent-wallet.ts`,
    * never from the external-address proof. Proving an address still binds it, holds
@@ -688,7 +688,7 @@ export async function reserveGenesisIssuance(
       return { allowed: false, granted_pvt: 0, base_pvt: base, decay_multiplier: decay, reason, caps };
     }
 
-    // Q3/C6 monotonic chokepoint. Throws inside the transaction, so a refused
+    // C6 monotonic chokepoint. Throws inside the transaction, so a refused
     // counter move aborts the whole reservation rather than half-applying it.
     admitMonotonicPoolCounterWrite(poolMinted, poolMinted + granted, 'reserveGenesisIssuance');
     txn.set(globalRef, { pool_minted_pvt: poolMinted + granted, updated_at: now }, { merge: true });
@@ -714,7 +714,7 @@ export async function reserveGenesisIssuance(
 
 /**
  * Reverse a prior reservation — REFUSED. The Genesis pool counter is monotonic
- * (Q3/C6, `genesis-pool-counter.ts`), and a reversal is a decrease.
+ * (C6, `genesis-pool-counter.ts`), and a reversal is a decrease.
  *
  * This used to decrement the global pool, the wallet ledger, and the source
  * ledger, each clamped independently at zero. Two problems, both now closed:
@@ -750,7 +750,7 @@ export async function rollbackGenesisIssuance(
 }
 
 /**
- * #27 (Capability-Truthfulness Pass-2): release a genesis reservation whose
+ * Release a genesis reservation whose
  * downstream accrual was SUPPRESSED.
  *
  * `reserveGenesisIssuance` debits the pool / per-wallet / per-source caps up
@@ -769,7 +769,7 @@ export async function rollbackGenesisIssuance(
  * release amount is the reserved `granted_pvt` (passed back as `reservedPvt`),
  * so it reverses exactly what `reserveGenesisIssuance` debited.
  *
- * [Q3/C6, 2026-07-26] THE RELEASE NO LONGER TAKES. `rollbackGenesisIssuance`
+ * [C6] THE RELEASE NO LONGER TAKES. `rollbackGenesisIssuance`
  * refuses every reversal because the pool counter is monotonic, so the caps stay
  * consumed and `genesis_pvt_earned` stays at the reserved figure. The trade is
  * deliberate and one-directional: the campaign under-grants (it closes earlier
@@ -809,7 +809,7 @@ export async function releaseSuppressedGenesisReservation(
 export type GenesisReReserveOutcome = 'confirmed' | 'ineligible' | 'already_handled' | 'invalid';
 
 /**
- * #27 backfill follow-up (WS-Genesis-Backfill): re-confirm a genesis grant that
+ * Re-confirm a genesis grant that
  * landed during a Redis outage (`mint_status='pending_cache'`) and whose
  * reservation was RELEASED by the suppression rollback ([[releaseSuppressedGenesisReservation]]).
  * Atomically, in one transaction:
@@ -832,7 +832,7 @@ export type GenesisReReserveOutcome = 'confirmed' | 'ineligible' | 'already_hand
  * confirmations → terminal ineligible (Unknown=Block), rather than paying the
  * generic fallback rate.
  *
- * [Q3/C6, 2026-07-26] THE RE-DEBIT IS REFUSED, and the reason is the premise in
+ * [C6] THE RE-DEBIT IS REFUSED, and the reason is the premise in
  * the first line: this function exists to re-debit caps *that the suppression
  * rollback released*. The pool counter is now monotonic
  * (`genesis-pool-counter.ts`), so `rollbackGenesisIssuance` releases nothing and
@@ -890,7 +890,7 @@ export async function confirmGenesisPendingCacheReReserve(
       return { outcome: 'ineligible' as const, granted_pvt: 0 };
     }
 
-    // Q3/C6. The re-debit's premise — that the suppression rollback released
+    // C6. The re-debit's premise — that the suppression rollback released
     // these caps — is false now that the pool counter is monotonic. The
     // reservation is still standing, so re-debiting would count the same grant
     // TWICE, silently: `poolRemaining` would be computed from a pool that

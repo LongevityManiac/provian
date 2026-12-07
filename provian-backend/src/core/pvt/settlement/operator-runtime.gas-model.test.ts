@@ -1,5 +1,5 @@
 /**
- * Settlement gas model, calibrated against Base mainnet (, re-derived).
+ * Settlement gas model, calibrated against Base mainnet (re-derived).
  *
  * The model must size BOTH shapes of backlog into batches the RPC will broadcast:
  * - routing-heavy (many DISTINCT recipients — beneficiary splits fanning out): each recipient

@@ -34,7 +34,7 @@ export function provianShimPath(home: string = homedir(), plat: NodeJS.Platform 
 export const SHIM_ENV = 'PROVIAN_VIA_SHIM';
 
 /**
- * Read AND remove the wrapper's marker from this process's environment (review r2 #1).
+ * Read AND remove the wrapper's marker from this process's environment.
  * The marker describes the command the agent typed — it must never ride into a daemon this
  * process spawns (`configure` / `repair` restart the observer; a daemon that inherited it
  * would read itself as a second `observe` request and exit). Call once, at entry.

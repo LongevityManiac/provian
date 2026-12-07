@@ -124,7 +124,7 @@ describe('estimatePVT — record points come from the bps kernel', () => {
     expect(result.disclaimers.join(' ')).not.toMatch(/\$|usd|dollar/i);
   });
 
-  it(' normalizes an unverified hardware alias to the software multiplier', async () => {
+  it('normalizes an unverified hardware alias to the software multiplier', async () => {
     // Uses a STANDARD-priced eligible type (verified_substantive_outcome), where
     // the graded ladder applies. This proves the alias 'hardware' resolves to
     // the hardware_full multiplier at record time.
@@ -269,8 +269,8 @@ describe('estimatePVT — record points come from the bps kernel', () => {
     expect(result.inputs.effective_action_weight_bps).toBe(0);
     expect(result.record_points_atomic).toBe('0');
     expect(result.estimated_pvt).toBe(0);
-    // §2.8 : on the default ACTOR-DECLARED lane an unnamed type class-admits at base 0 →
-    // record_only / policy_record_only (the pre- reason was `unknown_action_type`).
+    // On the default ACTOR-DECLARED lane an unnamed type class-admits at base 0 →
+    // record_only / policy_record_only.
     expect(result.mint_reason_code).toBe('policy_record_only');
   });
 

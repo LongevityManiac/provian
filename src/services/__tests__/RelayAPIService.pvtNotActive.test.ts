@@ -1,6 +1,6 @@
 vi.mock('../../core/protocol/runtime', async () => (await import('../../core/protocol/__test-helpers__/runtime')).protocolRuntimeFixture);
 /**
- * The PVT read endpoints change their PRE-FLIP status code, and the client must
+ * The PVT read endpoints change their PRE-LAUNCH status code, and the client must
  * not notice.
  *
  * Before the runtime boundary PVT read-surface ruling those endpoints were unmounted, so the
@@ -35,7 +35,7 @@ function fakeResponse(status: number): Response {
   } as unknown as Response;
 }
 
-/** Both codes mean "not active here": 503 pre-mount, 404 post-mount pre-flip. */
+/** Both codes mean "not active here": 503 pre-mount, 404 post-mount pre-launch. */
 const NOT_ACTIVE_STATUSES = [503, 404] as const;
 
 const CALL_SITES: ReadonlyArray<{

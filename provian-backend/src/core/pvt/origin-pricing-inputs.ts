@@ -1,7 +1,6 @@
 /**
  * origin-pricing-inputs — the mint-time orchestrator that turns a PE's `input_origins` into the
- * pricing input `independent_origin_count` (, Prompt 3), and — since
- * the Trust Layer build (§2.1–§2.4) — into the ONE reference graph's edges,
+ * pricing input `independent_origin_count`, and into the ONE reference graph's edges,
  * including `pe:` consumption edges.
  *
  * It ties the money-layer pieces together at accrual time and is the ONLY place the accrual calls:
@@ -12,7 +11,7 @@
  * 3. relay-authoritative WITNESSING — an origin is witnessed iff a non-actor witness vouched THIS
  * submission (`submissionWitness`, taken from device registration / a verified relay
  * observation, NEVER the body) AND the body marked that origin witnessed. A SIGNED citation
- * (`out:<kind>:<id>`,) is witnessed by exactly that same rule: the producer's
+ * (`out:<kind>:<id>`) is witnessed by exactly that same rule: the producer's
  * signature establishes only WHO MADE the output (its owner, `output-citation.ts`), never that
  * the citing act was witnessed — so a declared citation of a public signed output counts zero.
  * 4. `detectClosedLoopOwners` demote owners that sit in a provably-closed citation ring. The
@@ -21,7 +20,7 @@
  * mint, because the provenance itself is already immutable on `provenance_envelopes`).
  *
  * MONEY-SAFETY: this module only ever computes the independent origin count; it changes NO price by itself.
- * A `pe:` origin is NEVER counted (§2.2: `reason:'consumption_edge'`, or `closed_loop` inside a ring,
+ * A `pe:` origin is NEVER counted (`reason:'consumption_edge'`, or `closed_loop` inside a ring,
  * or `same_party` for a self/principal cite) — so a PE with only `pe:` origins prices byte-identically
  * to one with none. Every failure path is fail-closed: an unresolvable identity set, an unwitnessed
  * origin, an unresolved owner, a same-party owner, or a closed-loop owner each add ZERO to the count.
@@ -77,7 +76,7 @@ export interface OriginPricingParams {
   /** The PE's `input_origins` (from `provenance_envelopes`, hashed into the preimage). */
   readonly inputOrigins: readonly InputOrigin[];
   /**
-   * §2.1 — the RETIRED citation vocabulary, still accepted at ingress for installed clients. Each
+   * The RETIRED citation vocabulary, still accepted at ingress for installed clients. Each
    * id not already declared as a `pe:` origin is folded into the graph as an UNWITNESSED `pe:` edge
    * (recorded, counts zero, adds zero) so the one graph is complete going forward without a second
    * vocabulary. Absent/null → nothing folded.
@@ -87,7 +86,7 @@ export interface OriginPricingParams {
    * from device registration / a verified relay observation — NEVER from the envelope body. */
   readonly submissionWitness: SealedWitness | null;
   /**
-   * Fact-base fixes item 4 (2026-09-23): the relay's OWN verified observation (forge webhook / chain
+   * The relay's OWN verified observation (forge webhook / chain
    * watcher) as the witness for EXACTLY the origins the relay derived from that event (keyed
    * `origin_identifier|hash`). Absent/null on every other lane — byte-identical to before.
    */
@@ -135,7 +134,7 @@ export interface OriginPricingInputs {
   readonly closedLoopUnresolvable: boolean;
   /** Count of edges written to the reference graph (0 on a best-effort write failure). */
   readonly edgesRecorded: number;
-  /** §2.1: the `pe:` edges this PE carries (declared), by cited PE id. */
+  /** The `pe:` edges this PE carries (declared), by cited PE id. */
   readonly consumptionEdges: readonly { citedPeId: string; citedSigner: string; citedActionType: string | null; reason: string | null }[];
   /** PE METER: the edges for the batch commit to write (absent/null when written here, or none). */
   readonly stagedEdges?: readonly OriginEdge[] | null;
@@ -207,7 +206,7 @@ export async function resolveOriginPricingInputs(
     resolveBeneficiaryFn,
   );
 
-  // 1b. §2.1 — resolve `pe:` origins to the cited PE's signer (relay-authoritative, per-doc reads).
+  // 1b. Resolve `pe:` origins to the cited PE's signer (relay-authoritative, per-doc reads).
   //     A read failure resolves every `pe:` to unresolvable (recorded, counts zero, never guessed).
   let peResolved: Map<string, ResolvedPeOrigin | null> = new Map();
   try {
@@ -220,7 +219,7 @@ export async function resolveOriginPricingInputs(
     const r = peResolved.get(o.origin_identifier);
     if (r && r.citedPeHash) (o as { hash: string }).hash = r.citedPeHash;
   }
-  // 1c. §2.11 — resolve `pkg:` origins to their registry publisher (best-effort, cached, fail-closed).
+  // 1c. Resolve `pkg:` origins to their registry publisher (best-effort, cached, fail-closed).
   let pkgResolved = new Map<string, string | null>();
   try {
     pkgResolved = await resolvePkgOwners(cache, origins);
@@ -272,14 +271,14 @@ export async function resolveOriginPricingInputs(
       identitySetUnresolvable: identitySet.unresolvable,
       sameParty,
       closedLoop: false,
-      // §2.2 carried: a citation (declared `pe:` or signed `out:`) is a consumption edge — recorded,
+      // A citation (declared `pe:` or signed `out:`) is a consumption edge — recorded,
       // indexed per pair, and adds ZERO to the citer's independence multiplier.
       consumptionEdge: isPe || isOut,
     };
   });
 
   // 3. First-pass decision — the counted owners are the demotable candidates; `pe:` owners that
-  //    passed the fence (witnessed, resolved, not same-party) join the ring walk too (§2.1: one graph).
+  //    passed the fence (witnessed, resolved, not same-party) join the ring walk too (one graph).
   const firstPass = origins.map((origin, i) => decideOrigin(origin, resolutions[i]));
   const candidateOwners = [...new Set(
     firstPass

@@ -13,7 +13,7 @@ import { privateRetentionCollection } from '../provenance/private-retention';
  *
  * Immediate callers invoke processGenesisQualification best-effort;
  * drainGenesisQualifications is the bounded recovery entry point, scheduled by
- * the `provian-genesis-drain` cron (F-A1-1) so a grant stranded by a Cloud Run
+ * the `provian-genesis-drain` cron so a grant stranded by a Cloud Run
  * instance reclaim during the fire-and-forget advance still reaches complete and
  * mints.
  */
@@ -403,7 +403,7 @@ const GENESIS_PE_KEYS = Object.freeze([
   'durability',
 ] as const);
 
-// The Trust Layer build (e6803336,) stamps these two relay-assigned, UNHASHED storage
+// The relay stamps these two relay-assigned, UNHASHED storage
 // fields on every PE `generatePE` writes. A Genesis PE sealed before it carries neither; one
 // sealed after carries both. Leaving them out of the binding stranded every Genesis grant from
 // 2026-09-16 at `pe_recorded`, so they are allowed as a pair, never alone.
@@ -489,7 +489,7 @@ export function shouldPersistGenesisQualification(
   approvalVerifier: GenesisActivationApprovalVerifier =
     verifyGenesisCampaignActivationApproval,
 ): boolean {
-  // Shutdown coverage (2026-10-20): from the accrual end line Genesis admits nothing, exactly as
+  // Shutdown coverage: from the accrual end line Genesis admits nothing, exactly as
   // an admission close at that instant would. The Terms (Section 24.3) say acts received on or
   // after the shutdown date do not mint; a reservation made before it stays payable.
   if (accrualEndedAt(qualifyingActAtMs)) return false;
@@ -510,7 +510,7 @@ function genesisActivationAdmits(
 ): boolean {
   // THE DEPLOY-LEVEL BREAK-GLASS, CHECKED FIRST.
   //
-  // M10: `GENESIS_CAMPAIGN_FORCE_OFF` was documented as the Genesis kill switch and gated nothing
+  // `GENESIS_CAMPAIGN_FORCE_OFF` was documented as the Genesis kill switch and once gated nothing
   // on this path — its only refusal lived in `reserveGenesisIssuance`, which has no production
   // callers. Every armed fixed-grant leg passes through THIS predicate, so this is where the
   // switch has to be read for the name to mean anything. See `genesis-force-off.ts`.
@@ -1693,9 +1693,8 @@ async function reserveQualification(
 
     // ECONOMIC-SURFACE PARITY. Seven economic surfaces already exclude
     // `platform: 'test'` wallets; the Genesis award path did not, which is why the
-    // one existing mainnet grant sits on a test wallet. surfaced that gap and
-    // the design requires NO on closing it; he has since given the word, so THIS SUPERSEDES
-    // the residual ruling — see.
+    // one existing mainnet grant sits on a test wallet. The Genesis award path now
+    // filters them too.
     //
     // Placed HERE, in the award transaction, rather than at the emission sites: there
     // are five Genesis entry points and adding a guard to each is the same
@@ -2325,7 +2324,7 @@ export async function processGenesisQualification(
  * Bounded Genesis recovery drain. Re-drives every stranded qualification (a
  * grant whose fire-and-forget advance was killed by a Cloud Run instance reclaim)
  * to `complete` so the settlement inlet mints it. Scheduled via the
- * `provian-genesis-drain` cron (F-A1-1, `/v1/internal/scheduler/genesis-drain`);
+ * `provian-genesis-drain` cron (`/v1/internal/scheduler/genesis-drain`);
  * lease-guarded and resumable, so a scheduler retry cannot double-grant.
  */
 export async function drainGenesisQualifications(

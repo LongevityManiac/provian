@@ -1,5 +1,5 @@
 /**
- * work package O8 — the agent NAME REGISTRY (burn-gated scarcity).
+ * The agent NAME REGISTRY (burn-gated scarcity).
  *
  * Claiming a globally-unique agent name COSTS a PVT burn: the agent first burns
  * PVT on-chain and records it via `recordAgentBurn` (→ a verified row in
@@ -7,7 +7,7 @@
  * `burn_id`. Two invariants, both enforced atomically in ONE Firestore
  * transaction so neither can be raced:
  * - NAME UNIQUENESS: the normalized name doc is `create()`d — a taken name fails.
- * - ONE BURN → ONE BENEFIT (, GLOBAL single-use): the shared
+ * - ONE BURN → ONE BENEFIT (GLOBAL single-use): the shared
  * `burn_consumptions/{burn_id}` marker is `create()`d in the same transaction
  * via `buildBurnConsumptionMarker(product:'name_registry')`. A burn already
  * spent on ANY product (a name, a vouch, a pledge, …) fails ALREADY_EXISTS —
@@ -109,7 +109,7 @@ export async function claimName(
   const burnRef = deps.db.collection(PVT_BURN_RECORDS_COLLECTION).doc(burnId);
   const consumptionRef = deps.db.collection(BURN_CONSUMPTIONS_COLLECTION).doc(burnId);
   const nameRef = deps.db.collection(COMMONS_NAME_CLAIMS_COLLECTION).doc(normalized);
-  // work package minimum-burn floor for this action (Part 1); resolved before the txn.
+  // Minimum-burn floor for this action; resolved before the txn.
   const minBurnAtomic = await resolveBurnFloorAtomic(deps.db, 'name_registry');
 
   try {

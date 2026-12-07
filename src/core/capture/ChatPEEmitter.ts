@@ -5,7 +5,7 @@
  * Pipeline for each session-end or heartbeat emission payload:
  * 1. Drain MetricsBuffer into a per-emission aggregate, filtered by the
  * state machine's provider. FIFO drain of the process-level singleton
- * populated by the WebView onMessage handler (M4).
+ * populated by the WebView onMessage handler.
  * 2. Fold aggregate + EmissionPayload into an AIConversationMetadata
  * object. duration_ms is windowEnd minus windowStart from the state
  * machine. active_duration_ms, turn_count, and input_fidelity come
@@ -230,7 +230,7 @@ export class ChatPEEmitter {
  *   - duration_ms = windowEnd - windowStart (clamped at zero)
  *   - active_duration_ms, turn_count, input_fidelity come from the state
  *     machine's payload. input_fidelity='presence_only' forces turn_count
- *     to zero per PHASE_2B_DESIGN_NOTES.md §5.
+ *     to zero.
  *   - char_count, image_count, video_seconds are summed over buffered
  *     metrics whose provider matches. Metrics from other providers in the
  *     drained buffer are dropped (state machine could have switched

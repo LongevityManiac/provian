@@ -1,5 +1,5 @@
 /**
- * PINNED PUBLIC ROOTS, ONE SET PER SCHEME (Trust Layer build §2.9, ).
+ * PINNED PUBLIC ROOTS, ONE SET PER SCHEME.
  *
  * Admission is "did a non-actor key sign this, against a public root" — pinned per SCHEME, never
  * per manufacturer, model, or device (no catalog of witnesses). Every root here is a vendor-

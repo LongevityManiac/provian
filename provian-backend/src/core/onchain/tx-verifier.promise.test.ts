@@ -1,5 +1,5 @@
 /**
- * tx-verifier — promise funding verification (/ Stage 1a).
+ * tx-verifier — promise funding verification.
  *
  * `verifyEvmPromiseFunding` replaces the bare ERC-20 `Transfer` bar that
  * `fundPromise` used to run. The controlling case, and the reason this file

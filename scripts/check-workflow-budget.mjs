@@ -4,8 +4,8 @@
  * unattended.
  *
  * WHY THIS EXISTS. Three prior fixes each closed ONE instance of the same cost
- * class: the docs-only skip, the push-trigger removal (2026-09-06,
- * the solo-developer CI shape), and the backend-tests timeout after a nightly
+ * class: the docs-only skip, the push-trigger removal (no workflow
+ * runs on a push), and the backend-tests timeout after a nightly
  * jest step hung for GitHub's 6-hour default. Every other job
  * was still on the 6-hour default. This closes the class with two invariants:
  *

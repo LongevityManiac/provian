@@ -1,5 +1,5 @@
 /**
- * escrow-release on-chain id recovery (Pass-2 WS3 #36).
+ * escrow-release on-chain id recovery.
  *
  * recoverOnchainIdFromFundTx used to return the FIRST EscrowFunded event in the
  * funding tx. A tx can fund MORE THAN ONE escrow, so the positionally-first

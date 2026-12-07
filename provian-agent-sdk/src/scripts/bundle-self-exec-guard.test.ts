@@ -7,8 +7,7 @@
  * bootstrap imports it (for the OTel profile writer), so its `main()` ran
  * concurrently with onboarding, found the credentials onboarding had just
  * written, refused on a non-TTY stdin and called `process.exit(0)` killing
- * every `curl | sh` install mid-link with a success exit code (present since
- * 2026-08-17, d289f739; §1.4).
+ * every `curl | sh` install mid-link with a success exit code.
  *
  * The rule: only the bundle entry (`bootstrap.ts`) may test `require.main`
  * directly; every other CLI uses `isDirectCliEntry(module)`, which is false for

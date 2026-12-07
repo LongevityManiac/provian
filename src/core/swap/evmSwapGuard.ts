@@ -23,7 +23,7 @@
  * the LI.FI Diamond (0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE, the same on Base, Arbitrum and
  * Optimism; bytecode read on each chain 2026-09-26, and it is the `to` and `approvalAddress` of
  * every live LI.FI quote sampled from all three chains that day), and the transaction is for the
- * source chain the user chose. The Diamond calldata is decoded (round 2): the one LI.FI
+ * source chain the user chose. The Diamond calldata is decoded: the one LI.FI
  * bridge the relay requests is Mayan Swift v2 (allowBridges=mayan, allowExchanges=none), through
  * LI.FI's MayanFacet v2.0.0 (0x124Aa9169E6c0851a4A54D0ebb9158f2313d9Dd8, the facet the Diamond's
  * loupe names for both v2 selectors on all three chains; lifinance/contracts deployments/*.json).
@@ -257,7 +257,7 @@ export function assertLifiEvmRoute(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────
-// LI.FI EVM → Solana through Mayan Swift v2 (round 2)
+// LI.FI EVM → Solana through Mayan Swift v2
 //
 // The Diamond calldata is decoded in full; the only call the wallet signs is MayanFacet v2
 // (deployed facet 0x124Aa9169E6c0851a4A54D0ebb9158f2313d9Dd8 on Base, Arbitrum and Optimism —
@@ -448,7 +448,7 @@ export function assertSwiftDeadline(deadline: bigint, nowSec: number, code: stri
 export const unixNow = (): number => Math.floor(Date.now() / 1000);
 
 /**
- * Swift auction modes the wallet signs (round 3): the ones every live LI.FI Mayan order
+ * Swift auction modes the wallet signs: the ones every live LI.FI Mayan order
  * carries (2 = the regular auction, 3 = the same-asset mode on USDC → USDC). Any other mode is
  * refused: it changes who may fill the order and at what price.
  */

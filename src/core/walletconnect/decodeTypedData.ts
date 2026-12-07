@@ -313,7 +313,7 @@ export function decodeTypedData(typedData: unknown, sessionChainId?: number): De
  * this is the ONLY typed data WalletConnectService.handleSignRequest routes to
  * the biometric-only path; everything else is UNCLASSIFIABLE and fails closed to
  * the governed hard_confirm path (Security Invariant #7 — "Unknown = Block, not
- * warn", softened to the strongest human confirmation per the F16 ruling).
+ * warn", softened to the strongest human confirmation).
  *
  * A shape is admitted ONLY by exact canonical structure (name + type + order),
  * NEVER by primaryType name alone — the primaryType string is fully

@@ -1,6 +1,6 @@
 jest.mock('../core/protocol/runtime', () => ({ currentProtocolDeployment: jest.fn(async () => require('../__test-helpers__/protocol-fixture').protocolDeploymentFixture) }));
 /**
- * invariant at the relay (OPEN_ITEMS L381): `POST /v1/agent/wallet/create` hands every new
+ * Recovery-at-birth invariant at the relay: `POST /v1/agent/wallet/create` hands every new
  * agent whose human is known at birth the PUBLIC key to seal its own wallet key to — including a
  * fleet-onboarded agent whose fleet code carried no anchor, and a parent-spawned child, which
  * inherits its parent's linked human. The agent seals on its own machine and escrows ciphertext

@@ -1,5 +1,5 @@
 /**
- * RAIL HANDSHAKE — event-based invalidation (Part C2) + RED controls.
+ * RAIL HANDSHAKE — event-based invalidation + RED controls.
  *
  * Every property ships a RED negative control: a deliberately violating input the
  * guard must reject, asserted failing, so no test is a pass-over-the-empty-set.

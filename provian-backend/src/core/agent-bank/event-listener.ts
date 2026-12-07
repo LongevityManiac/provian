@@ -207,7 +207,7 @@ async function reconcileActor(
     }
   }
 
-  // F21: the legacy per-wallet `callback_url` delivery was RETIRED here. It POSTed
+  // The legacy per-wallet `callback_url` delivery was RETIRED here. It POSTed
   // to an agent-supplied URL through the raw platform `fetch` with `redirect:
   // 'follow'` and NO SSRF validation — a blind SSRF primitive (an agent could set
   // `callback_url` to a private/loopback/metadata target, or an https host that
@@ -283,6 +283,6 @@ async function deliverInteractionEvent(
     }),
   ));
 }
-// F21: `sendWebhook` (the raw, unvalidated legacy per-wallet callback delivery)
+// `sendWebhook` (the raw, unvalidated legacy per-wallet callback delivery)
 // was removed with its only caller above. Targeted delivery goes through the
 // SSRF-pinned `deliverToSubscriptions` in webhooks.ts.

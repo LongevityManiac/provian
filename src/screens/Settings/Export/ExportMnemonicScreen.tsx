@@ -21,7 +21,7 @@ const ExportMnemonicScreen = ({ navigation }: any) => {
     const revealed = mnemonic !== null;
 
     // Check upfront whether this wallet has a mnemonic at all.
-    // CRITICAL [C-9]: Use hasMnemonic() - calling exportMnemonic() here would
+    // CRITICAL: Use hasMnemonic() - calling exportMnemonic() here would
     // pull the plaintext seed into memory before the biometric gate fires.
     useEffect(() => {
         (async () => {

@@ -1,7 +1,7 @@
 jest.mock('../protocol/runtime', () => ({ currentProtocolDeployment: jest.fn(async () => require('../../__test-helpers__/protocol-fixture').protocolDeploymentFixture) }));
 jest.mock('../protocol/predecessor-burns', () => ({ predecessorBurnAcceptances: jest.fn(async () => []) }));
 /**
- * tx-verifier burn tests — verifyEvmPvtBurn (work package burn substrate).
+ * tx-verifier burn tests — verifyEvmPvtBurn (the burn substrate).
  *
  * verifyEvmPvtBurn is the demand-side counterpart to verifyEvmPvtTransfer: it
  * proves that `expectedFrom` burned exactly `expectedAmountWei` PVT, by matching
@@ -9,7 +9,7 @@ jest.mock('../protocol/predecessor-burns', () => ({ predecessorBurnAcceptances: 
  * token contract. The destination is PINNED to the zero address and is never
  * caller-supplied, so a transfer to any real address — including a self-send
  * back to `expectedFrom` can never pass as a burn. That property is what the
- * work package burn products (name registry, vouch, pledges, subscriptions, standing
+ * burn products (name registry, vouch, pledges, subscriptions, standing
  * export) rest on, so it carries an explicit negative control.
  *
  * controls in this file (each proven RED by a source mutation, recorded in
@@ -61,7 +61,7 @@ jest.mock('./rpc-provider', () => ({
   })),
 }));
 
-// PVT-principal on, the way production turns it on. Unset = the pre-flip fail-closed state.
+// PVT-principal on, the way production turns it on. Unset = the fail-closed state.
 process.env.ENABLE_PVT_PRINCIPAL = 'true';
 
 const BASE = 8453;
@@ -114,7 +114,7 @@ function burnReceipt(
   };
 }
 
-describe('verifyEvmPvtBurn (work package burn substrate)', () => {
+describe('verifyEvmPvtBurn (burn substrate)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockExactConfirmations = 12;

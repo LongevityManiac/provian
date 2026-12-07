@@ -1,5 +1,5 @@
 /**
- * [F19] The agent-initiated Send path was deleted: SendScreen is first-party only
+ * The agent-initiated Send path was deleted: SendScreen is first-party only
  * (the owner operating their own wallet, gated by mandatory review + biometric).
  * It executed an agent-attributed on-chain send through first-party
  * TransactionService, bypassing evaluateCryptoTransaction and the shelved
@@ -43,7 +43,7 @@ function collectSourceFiles(dir: string, acc: string[] = []): string[] {
 // live code and must never reappear.
 const CONSTRUCTION_FORMS = [/isAgentInitiated\s*:/, /isAgentInitiated\s*\?/];
 
-describe('[F19] no production route constructs Send with an agent-initiated flag', () => {
+describe('no production route constructs Send with an agent-initiated flag', () => {
     const files = collectSourceFiles(SRC);
 
     it('scans a non-trivial population (empty-population control)', () => {

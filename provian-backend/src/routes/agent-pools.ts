@@ -92,7 +92,7 @@ export function createAgentPoolsRouter(deps: AgentBankDeps): Router {
       }
 
       const pool = await createPool(deps, body);
-      // Wave J-bis + Chunk K H-1: contract address must be resolved per chain.
+      // The contract address must be resolved per chain.
       const poolCurrency = pool.currency ?? 'usdc';
       const contractAddress = (await resolvePoolContractAddress(
         poolCurrency,
@@ -159,8 +159,7 @@ export function createAgentPoolsRouter(deps: AgentBankDeps): Router {
 
       // Telemetry: report contribution amount in USD-equivalent for fee
       // accounting on USDC pools; PVT pools report 0 to keep the legacy
-      // accounting helper unaware of PVT (Phase 2 will replace it with a
-      // currency-aware analyser).
+      // accounting helper unaware of PVT.
       const reportedAmount = amount_usdc ?? 0;
       await enqueueAgentBankEvent(deps.db, {
         walletId: contributorWalletId,
@@ -258,7 +257,7 @@ export function createAgentPoolsRouter(deps: AgentBankDeps): Router {
   // The on-chain withdrawContribution(bytes32) is msg.sender-bound, so the agent
   // broadcasts it with its OWN key and passes the resulting tx_hash; the relay
   // VERIFIES the on-chain withdrawal (PoolWithdrawal event) before mutating
-  // Firestore or emitting the pool_withdrawn PE (P4-01). Mirrors contribute/execute.
+  // Firestore or emitting the pool_withdrawn PE. Mirrors contribute/execute.
   // =========================================================================
   router.post('/:pool_id/withdraw', gate, authenticateAgent, async (req: Request, res: Response) => {
     try {

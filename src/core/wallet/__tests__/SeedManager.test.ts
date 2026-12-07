@@ -1,11 +1,10 @@
 /**
  * SeedManager.importMnemonic - overwrite-confirmation guard.
  *
- * B-1 sibling fix (2026-05-12). The CloudRecoveryScreen path was closed
- * in commit 09804c8 via applyCloudRecovery, but ImportRecoveryPhraseScreen
- * called SeedManager.importMnemonic directly with no hasSeed() check,
- * meaning a returning user with a funded wallet who typed any valid
- * BIP-39 phrase silently overwrote their seed. The guard now lives at
+ * The CloudRecoveryScreen path is guarded via applyCloudRecovery, but
+ * ImportRecoveryPhraseScreen calls SeedManager.importMnemonic directly;
+ * without a hasSeed() check a returning user with a funded wallet who typed
+ * any valid BIP-39 phrase would silently overwrite their seed. The guard lives at
  * the SeedManager layer so every caller - current and future - inherits
  * it.
  */

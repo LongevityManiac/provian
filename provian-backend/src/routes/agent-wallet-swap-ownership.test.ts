@@ -1,9 +1,8 @@
 /**
- * F50/F60 (S2 2026-09-10) — POST /v1/agent/wallet/:wallet_id/swap ownership
+ * POST /v1/agent/wallet/:wallet_id/swap ownership
  * guard + per-wallet limiter.
  *
- * This was the one remaining /:wallet_id sibling with no self-scope check
- * (closed only /balances) and no per-route limiter, so any agent API key
+ * Without a self-scope check and a per-route limiter, any agent API key
  * could POST /swap for ANY wallet_id — burning the relay's paid 0x quota against
  * another wallet's address and using quote success/failure as a balance oracle.
  *
@@ -82,7 +81,7 @@ function buildApp(allowRate = true) {
 
 const BODY = { fromToken: 'USDC', toToken: 'WETH', amount: '1000000' };
 
-describe('POST /:wallet_id/swap — F50/F60 ownership + limiter', () => {
+describe('POST /:wallet_id/swap — ownership + limiter', () => {
   it('RED: a cross-wallet swap is refused (403) before any quote/upstream call', async () => {
     const { app, col } = buildApp();
     const bearerA = seedWallet(col, 'wallet_A');

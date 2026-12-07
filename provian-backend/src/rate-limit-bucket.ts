@@ -1,7 +1,7 @@
 /**
  * Pre-auth rate-limit bucket selection for the global `/v1` limiter.
  *
- * WHY THIS SHAPE (F38 / F51 / F63): the limiter runs BEFORE authentication, so
+ * WHY THIS SHAPE: the limiter runs BEFORE authentication, so
  * it must NEVER key a shared bucket on a CLAIMED, UNVERIFIED identity. The old
  * design keyed `rl:user:<sub>` off the base64 token payload (no HMAC check) and
  * `rl:agent:<x-agent-id>` off a request header — both attacker-choosable, so
@@ -127,7 +127,7 @@ export function selectAgentApiKeyRateBucket(token: string): RateBucket | null {
 
 /**
  * The full set of pre-auth buckets a request must clear, in charge order. NONE
- * is keyed on a claimed identity (F38/F51/F63): the transport IP bounds all
+ * is keyed on a claimed identity: the transport IP bounds all
  * pre-auth traffic, and the only credential-scoped buckets are keyed on the
  * credential itself.
  *

@@ -29,7 +29,7 @@
  * weekly_pe_count DESC). The `weekStart` EQUALITY GUARD survives as the query's
  * equality clause: a wallet inactive this week carries a stale week start and
  * simply does not match. Two consequences worth stating: a wallet whose weekly
- * fields predate the backfill (`scripts/backfill-wallet-weekly-counters.ts`)
+ * fields predate the weekly counters
  * ranks 0 this week until its next PE; and the id-space duality (one wallet
  * accruing under BOTH its user_id and its agent_id) collapses by construction,
  * because the effects resolve either id to the same wallet document.

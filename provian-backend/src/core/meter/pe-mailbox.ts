@@ -13,7 +13,7 @@ import { privateRetentionKey } from '../provenance/private-retention';
  * PEs the relay itself authors (webhooks, chain watchers, institution events, Genesis) reach
  * their owner the same way (`meter-relay-authored.ts`).
  *
- * STORAGE (cost pass, 2026-10-04): the relay keeps nothing per act. The sealed copies of one batch
+ * STORAGE: the relay keeps nothing per act. The sealed copies of one batch
  * to one recipient are ONE page document (chunked only when its boxes pass ~700 KB), so a batch
  * costs one write to stage, one read to list and one read + one delete to acknowledge — never one
  * of each per act. An item's id is `<pageId>.<n>` (opaque to clients), which locates its page

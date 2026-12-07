@@ -653,7 +653,7 @@ export async function approveGrantDisbursement(
     };
   }
 
-  // WS7 (#39): the ledger fields (total_foundation_pvt, stewardship_disbursed_pvt)
+  // The ledger fields (total_foundation_pvt, stewardship_disbursed_pvt)
   // are exact integer strings accumulated via BigInt (accumulateFoundationWei).
   // parseFloat loses low-order digits above 2^53, so the budget/cap comparison
   // must run in exact BigInt too — otherwise the spend-side cap decision drifts

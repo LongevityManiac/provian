@@ -477,12 +477,11 @@ export default function AgentHubScreen({ navigation }: AgentHubScreenProps) {
                                                 <Text style={[styles.agentStatus, { color: COLORS.warning }]}>{t('agentHub.connectedSetupIncomplete')}</Text>
                                             )}
                                             {/*
-                                              * the absolute-time line now reflects the
-                                              * agent's last REAL activity (ms-precise capture, else
-                                              * last PE), not `session.last_active` the connect
-                                              * heartbeat that froze at 2026-08-26 while Atlas kept
-                                              * earning through 2026-09-13, the exact stale reading
-                                              * this ruling reconciles. Only when no work has ever
+                                              * The absolute-time line reflects the agent's last
+                                              * REAL activity (ms-precise capture, else last PE),
+                                              * not `session.last_active`, the connect heartbeat,
+                                              * which can stay frozen while the agent keeps
+                                              * earning. Only when no work has ever
                                               * been captured (state 'never') does it fall back to
                                               * the connect time, the only fact we have then.
                                               */}

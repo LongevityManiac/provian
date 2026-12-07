@@ -73,7 +73,7 @@ export const MINTER_KEY_TOKENS: readonly string[] = [
   MINTER_KEY_ENV,        // the literal env-var name
   'MINTER_KEY_ENV',      // this module's own exported constant
   'pvt-minter-key',      // the Secret Manager secret name
-  // M7: the PVT9 settlement key names. `PVT9_SETTLEMENT_MINTER_KEY` does NOT contain
+  // The PVT9 settlement key names. `PVT9_SETTLEMENT_MINTER_KEY` does NOT contain
   // `PVT_MINTER_KEY` as a substring, so without these three a module that reads the settlement
   // keys under any local constant name would pass stage 1 unseen — and stage 1 is what makes
   // the sweep a capability check rather than a string search. The APPROVER key is listed too:
@@ -119,12 +119,12 @@ export const MINTER_KEY_NEGATIVE_USE_FILES: readonly string[] = [
  */
 export const SANCTIONED_MINT_SIGNER_FILES: readonly string[] = [
   'src/core/pvt/settlement/operator-runtime.ts',
-  // B10 (, the design requires ARM): the PE-ANCHOR runtime. Constructs a signer
+  // The PE-ANCHOR runtime. Constructs a signer
   // from PVT_MINTER_KEY to send `anchorPEBatch` transactions on the deployed
   // PEAnchor `0x889A59A8…` — an on-chain WRITE capability, declared here for
   // that reason, but NOT a settlement/mint capability: the anchor contract
-  // stores Merkle roots, holds no funds, and has zero kernel coupling (,
-  // verified live: admin = the Foundation Safe, minter = this gas-only EOA).
+  // stores Merkle roots, holds no funds, and has zero kernel coupling
+  // (verified live: admin = the Foundation Safe, minter = this gas-only EOA).
   'src/core/pvt/pe-anchor-runtime.ts',
   // Identity attestations use the configured approver. Relay-driven Recourse
   // transactions (binding, owner operations, membership consent and debit, break
@@ -141,7 +141,7 @@ export const SANCTIONED_MINT_SIGNER_FILES: readonly string[] = [
 
 /**
  * Roots swept. `scripts/` is included because that is exactly where a
- * gas-spending signer gets written (`wp12-deploy-pvt9.ts`, `settlement-load-harness.ts`),
+ * gas-spending signer gets written (deploy scripts, `settlement-load-harness.ts`),
  * and an earlier version that swept only `src/` would not have seen one there.
  */
 export const MINT_CAPABILITY_SWEEP_ROOTS: readonly string[] = ['src', 'scripts'];
@@ -156,7 +156,7 @@ export const MINT_CAPABILITY_SWEEP_ROOTS: readonly string[] = ['src', 'scripts']
  * minter-key identifier to appear INSIDE the constructor parentheses. That
  * caught the inline shape and missed the ordinary one — read the variable into
  * a local on one line, build the signer from that local nine lines later — which
- * is this repo's own dominant style (`scripts/wp12-deploy-pvt9.ts:222` -> `:231`).
+ * is this repo's own dominant style.
  * The guard's stated contract was therefore false. The test is now per-FILE and
  * two-stage: a file that BOTH mentions the minter key AND builds a signer is a
  * finding, wherever in the file each appears.
@@ -275,10 +275,9 @@ export function findMintSignerConstructions(
 export const MINT_PATH_SCHEDULER_ENDPOINTS: readonly string[] = [
   '/v1/internal/scheduler/pvt-mint',
   '/v1/internal/scheduler/advance-epoch',
-  // B10 : daily-pe-anchor + pe-anchor-backfill were REMOVED from this
-  // list — they were held here "on principle" while quarantined, but they are
-  // ANCHOR paths, not mint paths (the PEAnchor stores Merkle roots and cannot
-  // move PVT), and they are live scheduler handlers again per /.
+  // daily-pe-anchor + pe-anchor-backfill are NOT in this
+  // list: they are ANCHOR paths, not mint paths (the PEAnchor stores Merkle roots and cannot
+  // move PVT), and they are live scheduler handlers.
 ];
 
 export interface MintCapabilityVerdict {

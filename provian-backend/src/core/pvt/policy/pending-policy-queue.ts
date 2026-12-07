@@ -177,7 +177,7 @@ export interface ProspectiveClassificationInput {
   linkageTreatment: ProposedActionPolicyEntry['linkage_treatment'];
   evidenceResolutionMode: EvidenceResolutionMode;
   operatorId: string;
-  /** F55: caller-asserted x-operator-id, recorded for forensics — never the
+  /** caller-asserted x-operator-id, recorded for forensics — never the
    *  primary audit identity (that is `operatorId`, the nginx x-ops-basic-user). */
   assertedOperatorId?: string | null;
   now?: number;
@@ -189,7 +189,7 @@ export interface RejectClassificationInput {
   effectivePolicyVersion: string;
   effectiveAt: number;
   operatorId: string;
-  /** F55: caller-asserted x-operator-id (forensics), never the primary identity. */
+  /** caller-asserted x-operator-id (forensics), never the primary identity. */
   assertedOperatorId?: string | null;
   now?: number;
 }
@@ -217,7 +217,7 @@ export interface ProspectiveActionPolicyDocument {
   evidence_resolution_mode: EvidenceResolutionMode;
   created_at: number;
   created_by: string;
-  /** F55: caller-asserted x-operator-id (forensics), or null — never the primary
+  /** caller-asserted x-operator-id (forensics), or null — never the primary
    *  audit identity (that is `created_by`, the nginx x-ops-basic-user). */
   created_asserted_operator_id?: string | null;
   prospective_only: true;
@@ -643,7 +643,7 @@ export function assertProspectiveClassificationSemantics(
     'SECURITY_POLICY_OR_IDENTITY_RECORD',
     'SETTLEMENT_SIGNAL_APPLIES_TO_TARGET',
     'INSUFFICIENT_LAUNCH_JUSTIFICATION_RECORD_ONLY',
-    // F-A7: the repriced relay-draft institution-lifecycle types — record_only,
+    // The repriced relay-draft institution-lifecycle types — record_only,
     // no sound independent verifier (value mints on the funding/completion
     // watcher or chain event, never the draft).
     'RELAY_DRAFT_NO_INDEPENDENT_VERIFIER_RECORD_ONLY',

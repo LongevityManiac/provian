@@ -24,7 +24,7 @@ const KEYPAIR = Keypair.fromSeed(new Uint8Array(32).fill(7));
 const RECIPIENT = Keypair.fromSeed(new Uint8Array(32).fill(9)).publicKey.toBase58();
 const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
 const PYUSD_MINT = '2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo';
-/** PYUSD's mint extensions, as mainnet parses them (2026-09-25). Its transfer hook has no program. */
+/** PYUSD's mint extensions, as mainnet parses them. Its transfer hook has no program. */
 const PYUSD_EXTENSIONS = [
     { extension: 'mintCloseAuthority' }, { extension: 'permanentDelegate' }, { extension: 'transferFeeConfig' },
     { extension: 'confidentialTransferMint' }, { extension: 'confidentialTransferFeeConfig' },
@@ -122,7 +122,7 @@ describe('sendSOL', () => {
         await expect(solanaTx.sendSOL({ to: RECIPIENT, amount: '0' })).rejects.toThrow(/zero/);
     });
 
-    it('a native send keeps the sender rent-exempt or empties it exactly; anything between is refused before signing (2026-10-17)', async () => {
+    it('a native send keeps the sender rent-exempt or empties it exactly; anything between is refused before signing', async () => {
         const amount = 250_000_000; // 0.25 SOL
         const fee = 5000;
         const rent = 890_880;

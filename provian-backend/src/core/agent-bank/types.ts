@@ -56,7 +56,7 @@ export const SAFETY_LIMITS = {
   MAX_PROMISE_DEADLINE_HOURS: 336,   // 14 days
   MAX_POOL_DEADLINE_HOURS: 672,      // 28 days
   MAX_POOL_CONTRIBUTORS: 100,
-  // Phase 2: Court
+  // Court
   COURT_VOTING_WINDOW_HOURS: 48,
   COURT_MIN_ARBITRATORS: parseInt(process.env.COURT_MIN_ARBITRATORS || '15', 10),
   COURT_PANEL_SIZE: 3,
@@ -69,7 +69,7 @@ export const SAFETY_LIMITS = {
   // both signals were deleted as dead post-/. The former reputation-
   // stake (COURT_MIN_STAKE_PVT) was dropped earlier for the same reason: a seat
   // on the panel is earned (and bonded), never bought.
-  // Phase 3: PVT + Governance
+  // PVT + Governance
   MAX_MINT_BATCH_SIZE: 1000,
   MIN_PROPOSAL_BALANCE_PVT: 150,     // PVTv6+ ProvianGovernance default, carried to the live v8 stack (was 1000 under v4)
   // Agent Ecosystem Infrastructure
@@ -85,7 +85,7 @@ export const SAFETY_LIMITS = {
   MAX_EVIDENCE_PE_IDS: 10,
   GENERAL_DISPUTE_EVIDENCE_WINDOW_HOURS: 48,
   GENERAL_DISPUTE_VOTING_WINDOW_HOURS: 48,
-  // Phase 5: Insurance Bonds
+  // Insurance Bonds
   MAX_BOND_DEPOSIT_PVT: 7_500,
   BOND_LEVEL_2_BASE_PVT: 750,
   BOND_LEVEL_3_BASE_PVT: 3_000,
@@ -97,7 +97,7 @@ export const SAFETY_LIMITS = {
   // Mirrors ProvianBondPool.renewalPeriod (180 days). The on-chain value is governance-mutable;
   // renewBond persists BondRenewed.newDeadline and falls back to this only when it is missing.
   BOND_RENEWAL_PERIOD_DAYS: 180,
-  // WS1 (Pass-2): the floor a `partial` slash maps to, in basis points of the
+  // The floor a `partial` slash maps to, in basis points of the
   // bonded collateral. MUST mirror ProvianBondPool.MIN_SLASH_PAYOUT_BPS (5000 =
   // 50%) so the backend-persisted settlement amount matches what the on-chain
   // Court bridges to slashBond (full → 100% of the bond; partial → this floor).
@@ -116,7 +116,7 @@ export function usdc6ToUsd(usdc6: bigint): number {
 }
 
 // ---------------------------------------------------------------------------
-// Currency discriminator (Workstream 2 - PVT as principal currency)
+// Currency discriminator (PVT as principal currency)
 //
 // Each Agent Bank instance is single-currency at creation, immutable for its
 // lifetime. USDC is the legacy default. PVT-principal flows settle in PVT
@@ -266,7 +266,7 @@ export interface EscrowDocument {
    */
   escrow_contract_address?: string;
   /**
-   * Pass-3 N1 idempotency markers for the FUNDING side-effects (escrow_funded PE +
+   * Idempotency markers for the FUNDING side-effects (escrow_funded PE +
    * depositor stat). The status flip → 'funded' is durable in a txn, but the PE +
    * stat run AFTER the txn so an RPC/Firestore failure there used to lose them
    * forever (status='funded' blocked the retry). `funding_pe_id` is set once the
@@ -276,22 +276,22 @@ export interface EscrowDocument {
   funding_pe_id?: string;
   funding_stats_credited?: boolean;
   /**
-   * WS1 idempotency guard: set true by the FIRST settlement path that credits
+   * Idempotency guard: set true by the FIRST settlement path that credits
    * wallet stats for this escrow. Prevents a double-credit when the auto-release
    * scheduler and a depositor completeEscrow (or two overlapping cron ticks) both
-   * settle the same escrow. Pass-3 #17: this marker is now set AFTER the credit +
+   * settle the same escrow. This marker is set AFTER the credit +
    * PE side-effects (not in the status-flip claim txn), so a crash between the
    * flip and the credit can't permanently suppress a never-performed credit — a
    * retry finds status='completed' with the marker absent and re-runs the credit.
    */
   stats_credited?: boolean;
   /**
-   * Pass-3 #17: set once the two escrow_completed PEs are emitted, so a repair
+   * Set once the two escrow_completed PEs are emitted, so a repair
    * retry after a mid-completion crash does not duplicate them.
    */
   completion_pe_ids?: string[];
   /**
-   * Pass-3 review: atomic single-winner claim for escrow_completed PE emission
+   * Atomic single-winner claim for escrow_completed PE emission
    * (set transactionally BEFORE emitting). Independent of stats_credited so the
    * PE emission and the wallet-stat credit are each single-winner — this closes a
    * duplicate-PE window where two concurrent completeEscrow REPAIR calls both
@@ -301,7 +301,7 @@ export interface EscrowDocument {
   completion_pe_claimed?: boolean;
   completed_at?: number;
   release_tx_hash?: string;
-  /** Pass-3 #1: tx hash of the on-chain dispute resolution (resolveDispute / claimDisputeTimeout). */
+  /** Tx hash of the on-chain dispute resolution (resolveDispute / claimDisputeTimeout). */
   resolution_tx_hash?: string;
   rating?: number;
   comment?: string;
@@ -334,7 +334,7 @@ export interface BorrowerSnapshot {
   economic_activity_usd: number;
   /**
    * PVT-denominated economic activity at snapshot time. BigInt-as-string.
-   * Optional for backwards compat with snapshots taken before Workstream 2.
+   * Optional for backwards compat with snapshots taken before PVT principal support.
    */
   economic_activity_pvt?: string;
   promises_issued: number;
@@ -483,7 +483,7 @@ export interface PoolDocument {
 }
 
 // ---------------------------------------------------------------------------
-// Court (Phase 2)
+// Court
 // ---------------------------------------------------------------------------
 
 export type CourtDisputeStatus = 'pending' | 'resolved' | 'escalated';
@@ -502,7 +502,7 @@ export interface ArbitratorDocument {
 }
 
 /**
- * Per-vote on-chain sync status (Phase 2.15 - D3-C-4 fix).
+ * Per-vote on-chain sync status.
  *
  *   pending_chain - Recorded in Firestore but not yet attested on-chain.
  *                   Vote counts toward majority resolution; the on-chain
@@ -530,7 +530,7 @@ export interface CourtDisputeDocument {
   panel: string[];               // 3 wallet IDs
   panel_addresses: string[];     // 3 on-chain addresses
   /**
-   * Wave J-bis: chain captured at dispute creation from the linked
+   * Chain captured at dispute creation from the linked
    * escrow's chain field. Allows on-chain vote verification without
    * re-reading the escrow doc (the escrow lookup is now a legacy
    * fallback for dispute docs created before this field landed).
@@ -539,7 +539,7 @@ export interface CourtDisputeDocument {
    */
   chain?: string;
   /**
-   * Map of walletId → CourtVoteRecord (Phase 2.15). The legacy
+   * Map of walletId → CourtVoteRecord. The legacy
    * walletId → boolean shape is retained as `votes_legacy` for one
    * release of backwards compatibility - readers should consume `votes`
    * (CourtVoteRecord) and only fall back to `votes_legacy` if the new
@@ -605,8 +605,8 @@ export interface GeneralDisputeDocument {
    */
   bond_claim_id?: string;
   /**
-   * LEGACY (P4-09, retired by): a general dispute once carried a Commons forum challenge
-   * to the Court. resolves challenges by BURN-TO-PRESENT (challenger stakes, author
+   * LEGACY (retired): a general dispute once carried a Commons forum challenge
+   * to the Court. The Forum resolves challenges by BURN-TO-PRESENT (challenger stakes, author
    * presents against a predicate) and never by Court; no writer sets this field any more. Kept
    * on the type only so rows written before still parse.
    */
@@ -676,7 +676,7 @@ export interface CreatePoolRequest {
 }
 
 // ---------------------------------------------------------------------------
-// On-chain escrow settlement (WS1)
+// On-chain escrow settlement
 // ---------------------------------------------------------------------------
 
 export type EscrowSettleStatus =
@@ -695,7 +695,7 @@ export interface EscrowSettleResult {
 }
 
 /**
- * Pass-3 #1 — result of settling a DISPUTED escrow on-chain via
+ * Result of settling a DISPUTED escrow on-chain via
  * `ProvianEscrowV4.resolveDispute(bytes32,bool)` (or the permissionless
  * refund-only `claimDisputeTimeout`). `resolved`/`already_resolved` both mean the
  * on-chain escrow is now terminally `Resolved` (funds moved to the recipient on
@@ -748,7 +748,7 @@ export interface EscrowChainGateway {
   canSign(): boolean;
   settle(escrow: EscrowDocument): Promise<EscrowSettleResult>;
   /**
-   * Pass-3 #1: drive (or observe) the on-chain resolution of a DISPUTED escrow.
+   * Drive (or observe) the on-chain resolution of a DISPUTED escrow.
    * Calls `resolveDispute(escrowId, releaseToRecipient)` (authorized only for
    * admin/court — on the live founder-EOA-admin stack this estimate-reverts
    * without broadcasting, so the backend falls back to observing an on-chain
@@ -790,7 +790,7 @@ export type EscrowDisputeStateRead =
   | { ok: false; reason: string };
 
 // ---------------------------------------------------------------------------
-// On-chain bond abandonment keeper (Pass-2 WS2 [CONFIG] closure)
+// On-chain bond abandonment keeper
 // ---------------------------------------------------------------------------
 
 export type BondAbandonmentStatus =
@@ -808,7 +808,7 @@ export interface BondAbandonmentResult {
 }
 
 /**
- * Pass-3 #3 — result of calling the permissionless on-chain
+ * Result of calling the permissionless on-chain
  * `ProvianBondPool.expireStaleClaim(claimId)` for a stale, never-adjudicated bond
  * claim. `expired`/`already_expired` both mean the claim is now terminally
  * Dismissed on-chain (pendingClaims decremented, no slash) and the scheduler may
@@ -841,7 +841,7 @@ export interface BondKeeperGateway {
   canSign(): boolean;
   processAbandonment(bond: BondDocument): Promise<BondAbandonmentResult>;
   /**
-   * Pass-3 #3: call the permissionless `expireStaleClaim(onchain_claim_id)` for a
+   * Call the permissionless `expireStaleClaim(onchain_claim_id)` for a
    * claim still Filed past CLAIM_RESOLUTION_TIMEOUT (60d), confirming the effect
    * off the ClaimExpired log. Needs no privilege (permissionless) — reuses the
    * same gas-only keeper EOA that drives abandonment.
@@ -850,7 +850,7 @@ export interface BondKeeperGateway {
 }
 
 // ---------------------------------------------------------------------------
-// On-chain pool refund keeper (P4-02 — the pool exit leg's missing keeper)
+// On-chain pool refund keeper (the pool exit leg's keeper)
 // ---------------------------------------------------------------------------
 
 /**
@@ -914,20 +914,20 @@ export interface AgentBankDeps {
   cache: RedisCache;
   peBuffer: { enqueue: (docId: string, data: object) => void };
   /**
-   * On-chain escrow release gateway (WS1). Optional so unit tests and
+   * On-chain escrow release gateway. Optional so unit tests and
    * non-escrow call sites can omit it; the escrow release paths fail closed
    * (escrows stay funded, never falsely completed) when it is absent.
    */
   escrowChain?: EscrowChainGateway;
   /**
-   * On-chain bond abandonment keeper (Pass-2 WS2). Optional so unit tests and
+   * On-chain bond abandonment keeper. Optional so unit tests and
    * non-scheduler call sites can omit it; the abandonment path asserts NO burn
    * (bonds stay 'expired') when it is absent or cannot sign. Backed by a
    * dedicated gas-only EOA (BOND_KEEPER_KEY) — see core/agent-bank/bond-keeper.ts.
    */
   bondKeeper?: BondKeeperGateway;
   /**
-   * On-chain pool refund keeper (P4-02). Optional so unit tests and non-scheduler
+   * On-chain pool refund keeper. Optional so unit tests and non-scheduler
    * call sites can omit it; the expiry refund path asserts NO refund (pools stay
    * 'open') when it is absent or cannot sign. Backed by a dedicated gas-only EOA
    * (POOL_KEEPER_KEY) — see core/agent-bank/pool-keeper.ts.
@@ -1001,7 +1001,7 @@ export interface AgentBankDeps {
      * false so the historical fire-and-forget behavior is unchanged.
      */
     throwOnError?: boolean;
-    // Trust Layer build (2026-09-16): the ONE graph + output digests + witness class. Mirrors
+    // The ONE graph + output digests + witness class. Mirrors
     // the RecordPEAccrualParams fields exactly; a generatePE lane threads them from its body.
     inputOrigins?: readonly import('../provenance/input-origins').InputOrigin[] | null;
     submissionWitness?: import('../pvt/origin-independence').SealedWitness | null;
@@ -1077,7 +1077,7 @@ export const COURT_ABI = [
   'event Escalated(bytes32 indexed escrowId)',
 ] as const;
 
-// Phase 3: PVT + Governance + PE Anchor
+// PVT + Governance + PE Anchor
 //
 // HISTORICAL PVTv4 ABI. Retained for legacy reads only; it is not the production
 // minting ABI and its bootstrap/human-governance functions are not PVT9 policy.
@@ -1229,7 +1229,7 @@ export const PVT_ABI = [
 ] as const;
 
 // ---------------------------------------------------------------------------
-// PVTv5 "Constitution" ABI — historical (live 2026-06-23, superseded by PVTv6,
+// PVTv5 "Constitution" ABI — historical (live 2026-06-23, replaced by PVTv6,
 // 2026-06-24). Retained because PVTv6's ABI is built as a strict superset of it
 // (see PVT_V6_ABI below). The canonical live minting ABI is now PVT_V8_ABI, a
 // byte-identical alias of PVT_V7_ABI == PVT_V6_ABI (which spreads this array).
@@ -1402,7 +1402,7 @@ export const PVT_V5_ABI = [
 
 // ---------------------------------------------------------------------------
 // PVTv6 "Emergency Lever" ABI — HISTORICAL (live only during the v6 interval,
-// superseded by v7 and then v8).
+// replaced by v7 and then v8).
 //
 // PVTv6 is byte-for-byte PVTv5 with ONE surgical change to the agent-Foundation
 // governance slot, so its ABI is PVT_V5_ABI plus a single new function:
@@ -1423,10 +1423,10 @@ export const PVT_V6_ABI = [
 ] as const;
 
 // ---------------------------------------------------------------------------
-// PVTv7 ABI — HISTORICAL WS5 court-fix cascade (2026-06-25), superseded by v8.
+// PVTv7 ABI — HISTORICAL court-fix cascade; v8 replaced it.
 //
 // ProvianPVTv7 is byte-for-byte ProvianPVTv6 TOKEN LOGIC (the only source delta
-// is the contract name + VERSION="v7"); v7 exists solely so the audit WS5-fixed
+// is the contract name + VERSION="v7"); v7 exists solely so the fixed
 // ProvianCourtV2 / ProvianPoolV3 could be wired into a fresh interlocked stack
 // (the live v6 stack's one-time setCourtContract setters were already locked to
 // the OLD vulnerable court). The token ABI is therefore IDENTICAL to PVT_V6_ABI;
@@ -1438,14 +1438,14 @@ export const PVT_V6_ABI = [
 export const PVT_V7_ABI = PVT_V6_ABI;
 
 // ---------------------------------------------------------------------------
-// PVTv8 ABI — the live minting ABI as of the v8 EOA-admin cascade (2026-06-26).
+// PVTv8 ABI — the live minting ABI as of the v8 EOA-admin cascade.
 //
 // ProvianPVTv8 is byte-for-byte ProvianPVTv7 (== PVTv6) TOKEN LOGIC; the only
 // source delta is the contract name + VERSION="v8". v8 exists for two
 // stack-level reasons folded into one fresh interlocked cascade: (1) the
 // governance-posture fix — admin/executor/guardian wired to Provian’s bootstrap wallet
 // directly (no ConstitutionExecutor, no Foundation Safe in the control path);
-// and (2) the Pass-2 WS1 bond-freeze fix shipped from birth (the new Court
+// and (2) the bond-freeze fix shipped from birth (the new Court
 // carries the on-chain bond-claim path and the new BondPool wires to it). The
 // token ABI is therefore IDENTICAL to PVT_V7_ABI; PVT_V8_ABI is a labelled alias
 // so the relay reads `v8` consistently. At the v8 cutover the relay points
@@ -1465,7 +1465,7 @@ export const PVT_V8_ABI = PVT_V7_ABI;
 
 // Executor ABI (PVTv5–v7) — the generalized governance executor that WAS the
 // sole on-chain mutation path for every governable economic value on PVTv5/v6/v7.
-// As of the PVTv8 EOA-admin cascade (2026-06-26) it is NOT in the control path:
+// As of the PVTv8 EOA-admin cascade it is NOT in the control path:
 // economic levers are EOA-direct (admin == executor == founder EOA). The executor
 // contract still exists on-chain; this ABI is retained for legacy reads only
 // (the executor is token-agnostic).
@@ -1976,7 +1976,7 @@ export type WebhookEventType =
   // system-originated (not agent-acted) event; delivered notify-only so it never
   // bumps the recipient's pe_count / economic-activity counters.
   | 'settlement_completed'
-  // Phase 4: a previously-unpriced action type went live on the served,
+  // A previously-unpriced action type went live on the served,
   // digest-matched matrix. Underscore form matches this union's convention and the
   // push data.type; the plan's "action_type.activated" dot spelling is the same event.
   | 'action_type_activated'
@@ -2044,7 +2044,7 @@ export interface ProposePETypeRequest {
 }
 
 // ---------------------------------------------------------------------------
-// Insurance Bonds (Phase 5)
+// Insurance Bonds
 // ---------------------------------------------------------------------------
 
 export type BondStatus = 'active' | 'expired' | 'withdrawn' | 'abandoned';
@@ -2067,9 +2067,7 @@ export type BondClaimVerdict = 'upheld' | 'dismissed';
  * when the claim status is `upheld`.
  *
  * IMPORTANT: this records the CATEGORY only. The numeric fraction a `partial`
- * slash maps to is undefined anywhere in the protocol today — see the [DESIGN]
- * partial-slash-fraction item nested under the WS1 bond-freeze block in
- * OPEN_ITEMS.md. Do NOT invent a fraction here; settlement resolves it when the
+ * slash maps to is undefined anywhere in the protocol today. Do NOT invent a fraction here; settlement resolves it when the
  * BondPool redeploy lands.
  */
 export type BondSlashBasis = 'full' | 'partial';
@@ -2154,7 +2152,7 @@ export interface BondClaimDocument {
    *   - 'partial' → BOND_MIN_SLASH_PAYOUT_BPS (50%) of the bond
    * This is the exact amount the on-chain Court bridges to BondPool.slashBond, so
    * settlement is re-derivable from the claim record alone — no cross-collection
-   * dispute read. Absent for dismissed claims (no slash). WS1 (Pass-2).
+   * dispute read. Absent for dismissed claims (no slash).
    */
   slash_amount_pvt?: string;
   /**

@@ -1,5 +1,5 @@
 /**
- * work package O6 — SUBSCRIPTION under the RAIL HANDSHAKE + RED controls.
+ * SUBSCRIPTION under the RAIL HANDSHAKE + RED controls.
  *
  * A subscription commits ONLY behind a live commons handshake (a burn-backed
  * presentation to RAIL_COMMONS_AUDIENCE). The presentation IS the burn — the

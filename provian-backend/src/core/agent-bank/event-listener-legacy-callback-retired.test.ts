@@ -1,11 +1,10 @@
 /**
- * F21 (, corrected 2026-09-10) — the legacy per-wallet `callback_url`
+ * The legacy per-wallet `callback_url`
  * webhook delivery is RETIRED, not hardened.
  *
- * the standing rule: retire the legacy delivery leg entirely; the
- * targeted webhooks + the per-recipient durable inbox supersede it. S1 removed
- * the `sendWebhook` call site and the function (commit e28c3998). This suite is
- * the negative control the retirement shipped without: it proves,
+ * The rule: the legacy delivery leg is retired entirely; the targeted webhooks
+ * + the per-recipient durable inbox replace it. The `sendWebhook` call site and
+ * the function are gone. This suite is the negative control: it proves,
  * behaviourally, that
  *
  * (1) a wallet with `callback_url` set is NEVER contacted at that URL when its
@@ -58,7 +57,7 @@ function actorWalletWithCallback(): Partial<AgentWalletDocument> {
     streak_days: 0,
     linked_human_wallet_id: null,
     // After the Genesis window end → not a genesis_agent badge. DERIVED from the policy: the
-    // literal 1_793_000_000_000 that sat here fell INSIDE the window when extended it.
+    // literal 1_793_000_000_000 that sat here fell INSIDE the window once it was extended.
     created_at: (PROPOSED_GENESIS_CAMPAIGN_POLICY.window.end_ms as number) + 86_400_000,
     callback_url: LEGACY_CALLBACK,
   };
@@ -71,7 +70,7 @@ function inboxRowsFor(db: FakeFirestore, walletId: string): AgentInboxEvent[] {
     .map(([, data]) => data as unknown as AgentInboxEvent);
 }
 
-describe('F21 — legacy callback_url delivery is retired (control)', () => {
+describe('legacy callback_url delivery is retired (control)', () => {
   let fetchCalls: string[];
   let originalFetch: typeof globalThis.fetch;
 

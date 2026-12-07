@@ -1,6 +1,6 @@
 /**
  * Tests for bootstrap-node-ensure — the shared "ensure a Node that can read the
- * transcript store" prelude (item 3).
+ * transcript store" prelude.
  *
  * The invariant under test: a host is kept on its system Node ONLY when that Node
  * can actually open the harness's SQLite transcript store — i.e. a working,

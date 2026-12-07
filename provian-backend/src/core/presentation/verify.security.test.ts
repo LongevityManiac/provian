@@ -1,5 +1,5 @@
 /**
- * F5 / F52 / F58 — the public verifier must NOT fan out one on-chain
+ * The public verifier must NOT fan out one on-chain
  * PEAnchor.verifyPE call per attacker-supplied proof. These RED controls prove:
  *  - a claim/proof count over MAX_PE_FACT_CLAIMS is refused BEFORE any RPC;
  *  - duplicate pe_ids are refused;
@@ -24,7 +24,7 @@ const BURN = 'a'.repeat(64);
 
 // ─── Provian Ed25519 co-sign key ─────────────────────────────────────
 // After every pe_fact verifier REQUIRES the Provian co-sign JWS, so these
-// F5/F52/F58 fixtures must carry a valid one to reach the cap/dedupe/RPC-fan-out
+// The cap fixtures must carry a valid one to reach the cap/dedupe/RPC-fan-out
 // logic under test — otherwise they fail earlier at `pe_fact_not_cosigned`.
 function makeProvianCosigner(): { key: { kid: string; privateKey: crypto.KeyObject }; publicKeys: CommerceAttestationPublicJwk[] } {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
@@ -103,7 +103,7 @@ function mockContract() {
 }
 const opts = (c: ReturnType<typeof mockContract>) => ({ expectedAudience: AUD, expectedChallenge: CHAL, nowSeconds: NOW, peAnchorContract: c, publicKeys: provian.publicKeys });
 
-describe('verifyPresentation pe_fact caps (F5/F52/F58)', () => {
+describe('verifyPresentation pe_fact caps', () => {
   it('happy path: a single valid claim verifies with exactly ONE on-chain call', async () => {
     const c = mockContract();
     const r = await verifyPresentation(makePeFact(1), opts(c));
@@ -131,7 +131,7 @@ describe('verifyPresentation pe_fact caps (F5/F52/F58)', () => {
     const c = mockContract();
     // 0 claims, but 5 padded proofs — the old loop would call verifyPE 5 times.
     // Post- a zero-claim pe_fact is refused outright (pe_fact_no_claims); the
-    // F5 property we assert is unchanged: NO on-chain fan-out for padded proofs.
+    // The property we assert is unchanged: NO on-chain fan-out for padded proofs.
     const p = makePeFact(0, { extraProofs: 5 });
     const r = await verifyPresentation(p, opts(c));
     expect(r.valid).toBe(false);

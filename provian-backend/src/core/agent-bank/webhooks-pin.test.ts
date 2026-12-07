@@ -1,5 +1,5 @@
 /**
- * F22 — the webhook DNS pin was dead code: the resolved IP was handed to the
+ * The webhook DNS pin was dead code: the resolved IP was handed to the
  * global `fetch` as the `agent` option, but Node's fetch is undici and IGNORES
  * `agent` (it takes `dispatcher`), so the custom lookup NEVER ran and the socket
  * re-resolved via the OS resolver at connect time (a live DNS-rebinding TOCTOU
@@ -30,7 +30,7 @@ function makeAgentWithSpyLookup(): { agent: HttpsAgent; calls: string[] } {
   return { agent: new HttpsAgent({ lookup }), calls };
 }
 
-describe('webhook DNS pin mechanism (F22)', () => {
+describe('webhook DNS pin mechanism', () => {
   it('https.request CONSULTS the agent lookup — the connection is pinned', async () => {
     const { agent, calls } = makeAgentWithSpyLookup();
     await new Promise<void>((resolve) => {

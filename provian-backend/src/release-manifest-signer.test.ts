@@ -110,7 +110,7 @@ describe('validateReleaseManifestForSigning refuses a malformed manifest', () =>
   });
 });
 
-// ── close-out: the publish refuses a version at or below the published one ──
+// ── the publish refuses a version at or below the published one ──
 import {
   publishedReleaseVersion,
   releaseVersionRefusal,

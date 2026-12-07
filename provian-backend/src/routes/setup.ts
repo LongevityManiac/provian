@@ -101,7 +101,7 @@ export function createSetupRouter(deps: SetupRouterDeps): Router {
 
       const relayUrl = resolveRelayUrl();
 
-      // Pre-flip the SDK is unpublished (npm E404): step_1 is the hosted curl
+      // step_1 is the hosted curl
       // register flow — the exact endpoint that consumes this token. The
       // idempotency key is minted per response so a re-run of the same line
       // replays the original registration instead of failing.

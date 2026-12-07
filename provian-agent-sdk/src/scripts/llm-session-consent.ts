@@ -1,5 +1,5 @@
 /**
- * Consent flow for the desktop LLM session capture (Phase 2b).
+ * Consent flow for the desktop LLM session capture.
  *
  * Responsibilities:
  *   - Read `capture.llm_session_enabled` from `~/.provian/config.json`.
@@ -15,8 +15,6 @@
  *
  * Factored out of register-device so unit tests can drive it with a mocked
  * readline interface, a writable stream stub, and injected file paths.
- *
- * Spec of record: docs/PHASE_2B_DESIGN_NOTES.md §9.
  */
 
 import type { Interface as ReadlineInterface } from 'readline';

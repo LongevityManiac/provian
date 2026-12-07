@@ -28,7 +28,7 @@ class ProvianSecureEnclaveP256Module(reactContext: ReactApplicationContext) :
         // hard_confirm signing always triggers a fresh CryptoObject-bound prompt.
         private const val AUTH_VALIDITY_SECONDS = 60
 
-        // [Chunk I native pass] Allowlist for frictionLevel parameter to
+        // Allowlist for frictionLevel parameter to
         // signDigest. Unknown values are rejected (fail-closed) - a typo or
         // contract drift in JS must not silently downgrade hard_confirm to
         // silent signing.
@@ -61,7 +61,7 @@ class ProvianSecureEnclaveP256Module(reactContext: ReactApplicationContext) :
                 .setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_NONE)
                 .setUserAuthenticationRequired(true)
 
-            // [MED-3] Invalidate the SE / StrongBox / TEE-bound key when a new
+            // Invalidate the SE / StrongBox / TEE-bound key when a new
             // biometric (fingerprint or face) is enrolled. Defends against the
             // PIN-known-attacker-enrolls-new-biometric scenario. User-visible
             // consequence on re-enrollment: the device-identity key is wiped,
@@ -197,11 +197,11 @@ class ProvianSecureEnclaveP256Module(reactContext: ReactApplicationContext) :
         }
     }
 
-    // [C-11] signDigest now accepts frictionLevel parameter.
+    // signDigest now accepts frictionLevel parameter.
     // Only 'hard_confirm' triggers BiometricPrompt before signing.
     // 'auto_approve' and 'soft_confirm' sign directly without biometric prompt.
     //
-    // [Chunk I native pass] frictionLevel must be one of the recognized values.
+    // frictionLevel must be one of the recognized values.
     // Unknown values are rejected (fail-closed) per "Unknown = Block, Not Warn" -
     // a typo or contract drift in JS must not silently downgrade hard_confirm
     // to silent signing.
@@ -233,7 +233,7 @@ class ProvianSecureEnclaveP256Module(reactContext: ReactApplicationContext) :
             val privateKey = entry.privateKey
 
             if (frictionLevel == "hard_confirm") {
-                // [C-11] hard_confirm: require biometric authentication before signing
+                // hard_confirm: require biometric authentication before signing
                 // RN 0.80+ removed Kotlin property access on the base class's
                 // getCurrentActivity(); go through reactApplicationContext instead.
                 val activity = reactApplicationContext.currentActivity as? FragmentActivity
@@ -284,7 +284,7 @@ class ProvianSecureEnclaveP256Module(reactContext: ReactApplicationContext) :
                     biometricPrompt.authenticate(promptInfo, cryptoObject)
                 }
             } else {
-                // [C-11] auto_approve or soft_confirm: sign directly without biometric prompt
+                // auto_approve or soft_confirm: sign directly without biometric prompt
                 val signature = Signature.getInstance("NONEwithECDSA")
                 signature.initSign(privateKey)
                 signature.update(digestBytes)
@@ -360,7 +360,7 @@ class ProvianSecureEnclaveP256Module(reactContext: ReactApplicationContext) :
     }
 
     /**
-     * Audit Pass 2, Fix 3: report the actual backing of an existing key,
+     * Report the actual backing of an existing key,
      * not just whether the device CAN do hardware-backed keys.
      *
      * Returns one of:

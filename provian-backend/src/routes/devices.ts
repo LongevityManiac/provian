@@ -279,8 +279,8 @@ export function resolveAttestationTierFromSigning(params: {
 }
 
 /**
- * Validate a SEC1 uncompressed P-256 public key hex string. STEP 9
- * (Wave 4): point validity is now established by importing the key via
+ * Validate a SEC1 uncompressed P-256 public key hex string. Point
+ * validity is established by importing the key via
  * Node webcrypto rather than `@noble/curves/p256.ProjectivePoint`.
  * webcrypto's importKey for ECDSA P-256 raw rejects malformed or
  * off-curve points, which is exactly what we want here.
@@ -425,7 +425,7 @@ async function consumeAttestationChallenge(
 // is the ONLY place the `agent_device_registration` one-time token is honoured.
 // All OTHER device routes (GET / DELETE / PATCH, /me, /attestation/challenge)
 // stay in createDeviceRouter / createDeviceSelfRouter under the existing
-// wallet/device auth and never see that token. See device-register-auth.ts (M1).
+// wallet/device auth and never see that token. See device-register-auth.ts.
 //
 // Owner context comes ONLY from the Authorization header (resolved upstream into
 // req.agentWallet or req.user); the request body never carries owner identity.
@@ -605,10 +605,10 @@ export function createRegisterDeviceHandler(deps: DeviceRouterDeps): RequestHand
       }
 
       // --- Verify the claimed attestation capability at registration ---
-      // (Audit Pass 2, Fix 2). The PE-submission path already runs verification,
-      // but the registration path used to trust the raw claim. That let an
-      // agent register `attestation_capability: 'hardware_tpm'` even though
-      // every PE it later signed was downgraded to `software`. Compute the
+      // The PE-submission path already runs verification; the registration
+      // path must not trust the raw claim either (an agent could register
+      // `attestation_capability: 'hardware_tpm'` even though every PE it later
+      // signed is downgraded to `software`). Compute the
       // verified capability up-front and use it for the device doc and PE
       // metadata; agent hardware eligibility is not an approved policy.
       const attestationVerification = verifyAttestationCapability(
@@ -717,7 +717,7 @@ export function createRegisterDeviceHandler(deps: DeviceRouterDeps): RequestHand
       // PE METER: a v2 relay act on the owner's chain, priced through its staged intake. The
       // relay keeps no copy; the owner's sealed copy reaches it through the mailbox.
       //
-      // Security Invariant #9 (M9): device_register is a device-rate-limited setup PE type
+      // Security Invariant #9: device_register is a device-rate-limited setup PE type
       // deduped by PHYSICAL DEVICE, not by user/wallet. No device anchor
       // (deviceAttestationId) is passed for this accrual, so it records at the lowest tier and
       // mints 0 (the matrix row is record_only for every owner).
@@ -873,7 +873,7 @@ export function createRegisterDeviceHandler(deps: DeviceRouterDeps): RequestHand
             ? 'queued'
             : 'not_qualified';
 
-      // HIGH-8 (Wave 4): keep the wallet's Commons profile attestation_tier
+      // Keep the wallet's Commons profile attestation_tier
       // in sync with its devices. Fire-and-forget so device registration
       // never blocks on a stale Commons projection.
       import('../core/commons/wallet-reads')
@@ -922,7 +922,7 @@ export function createDeviceRouter(deps: DeviceRouterDeps): Router {
   // NOTE: POST /register is NOT mounted here. It is mounted in server.ts under
   // the dedicated createDeviceRegisterAuth middleware so the one-time
   // agent_device_registration token is honoured ONLY on that single route.
-  // See createRegisterDeviceHandler above and Security Invariant M1.
+  // See createRegisterDeviceHandler above and device-register-auth.ts.
 
   // =========================================================================
   // GET /attestation/challenge - Issue an Android Key Attestation nonce
@@ -1074,7 +1074,7 @@ export function createDeviceRouter(deps: DeviceRouterDeps): Router {
       await invalidateDeviceCache(db, device_id);
 
       // Generate device_revoke PE
-      // Phase 3 (G-1, Theme 8): same atomic chain advance as register.
+      // Same atomic chain advance as register.
       const now = Date.now();
       const peId = `pe_${uuidv4()}`;
       // PE METER: a v2 relay act on the owner's chain (record-only), priced through its staged
@@ -1117,7 +1117,7 @@ export function createDeviceRouter(deps: DeviceRouterDeps): Router {
       // Best effort: a staged act the pricing misses is priced by the relay-act replay sweep.
       priceRelayAct(db, staged.intake, { record: recordPEAccrual }).catch(() => {});
 
-      // HIGH-8 (Wave 4): recompute Commons profile attestation_tier
+      // Recompute Commons profile attestation_tier
       // - revoking the device may change which tier still applies.
       import('../core/commons/wallet-reads')
         .then((m) => m.recomputeCommonsAttestationTier({ db }, device.owner_wallet_id))
@@ -1296,7 +1296,7 @@ export function buildDeviceCaptureHealth(
 
   const HEX = /^[0-9a-f]{8,64}$/;
   const totalSources = harnesses.reduce((n, h) => n + h.sources, 0);
-  // OTel witness-lane state (item 5). Booleans are coerced (trusted for the
+  // OTel witness-lane state. Booleans are coerced (trusted for the
   // fact, never for content); the timestamp is clamped like every other ms field.
   const otelActive = b.otel_active === true;
   const otelListening = b.otel_receiver_listening === true;
@@ -1334,7 +1334,7 @@ export function buildDeviceCaptureHealth(
   // wrapper changed and the agent's own commands did not re-record it (`launcher_changed` from a daemon
   // that marks it a flag; also its harness running only inside one of its commands). The suspicion
   // that precedes it (`launcher_unconfirmed`) is never shown: any `provian` command run under the
-  // launcher re-records the wrapper, and a matching command clears it. A daemon from before the ruling
+  // launcher re-records the wrapper, and a matching command clears it. An older daemon
   // said `launcher_changed` for that suspicion too, so without `process_launcher_change_confirmed` it
   // is read as the suspicion.
   const PROCESS_LANE_STATES = new Set(['active', 'inert_other_lane', 'no_launcher', 'launcher_not_seen', 'launcher_unconfirmed', 'launcher_changed', 'launcher_unsupported', 'unsupported_platform']);
@@ -1357,7 +1357,7 @@ export function buildDeviceCaptureHealth(
   // never shows it, whatever the lane says.
   const processNoLauncher = processActive && processLaneState === 'no_launcher'
     && !transcriptWitnessing && !otelWitnessing && !proxyWitnessing;
-  // / (parity): the daemon's independent audit saw the recorded
+  // Parity: the daemon's independent audit saw the recorded
   // launcher live and starting commands that are past the time they must have sealed by — and none
   // sealed. The relay judges it from the counts, never the device's `broken`.
   const processLauncherLive = b.process_launcher_live === true;
@@ -1365,7 +1365,7 @@ export function buildDeviceCaptureHealth(
   const processCommandsDueSealed = Math.min(int(b.process_commands_due_sealed_in_window), processCommandsDue);
   const processLauncherHeals = int(b.process_launcher_heals_in_window);
   const processLaneSilent = processActive && processLauncherLive && processCommandsDue > 0 && processCommandsDueSealed === 0;
-  // item 2: the daemon's LAST self-update outcome — a daemon-only fact the relay cannot re-derive,
+  // The daemon's LAST self-update outcome — a daemon-only fact the relay cannot re-derive,
   // so it is trusted for the fact (like otel_active/proxy_active) but coerced against a CLOSED enum
   // allowlist, never stored as a raw string. Lets the console see a device frozen on an old release.
   const SELF_UPDATE_OUTCOMES = new Set([
@@ -1482,7 +1482,7 @@ export function buildDeviceCaptureHealth(
       && b.report_interval_ms >= 60_000 && b.report_interval_ms <= 24 * 60 * 60 * 1000 ? b.report_interval_ms : null,
     records_consumed_in_window: recordsConsumedInWindow,
     tool_calls_recognized_in_window: toolCallsRecognizedInWindow,
-    // item 2 — the daemon's last self-update outcome (closed-enum) + when + to which version.
+    // The daemon's last self-update outcome (closed-enum) + when + to which version.
     self_update_outcome: selfUpdateOutcome,
     self_update_at_ms: msOrNull(b.self_update_at_ms),
     self_update_version: int(b.self_update_version),

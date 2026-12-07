@@ -61,7 +61,7 @@ contract DivergentGrantTypeKernel {
 }
 
 /**
- * @notice WP-EV — the production eligibility verifier as a commitment oracle.
+ * @notice The production eligibility verifier as a commitment oracle.
  *
  * These tests prove the property the kernel cannot check for itself: that the verifier
  * affirms ONLY digests it derived from a batch it was given and approved, and denies
@@ -1576,7 +1576,7 @@ contract ProvianPVT9EligibilityVerifierTest is Test {
     }
 
     /**
-     * Closes the loop between the two halves of WP-EV: the digest the ORACLE derives from
+     * Closes the loop between the two halves of claim eligibility: the digest the ORACLE derives from
      * the batch handed to it is exactly the digest the off-chain settler computed for that
      * same batch (`settlement-batch.test.ts::assembles the vector batch...`, which asserts
      * this same constant after running the entries through `assembleStandardBatch`).

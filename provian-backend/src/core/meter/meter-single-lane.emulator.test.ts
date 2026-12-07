@@ -219,7 +219,7 @@ suite(' — single-lane acts keep no per-act document (Firestore emulator)', () 
     expect(rSame.disposition === 'eligible' && BigInt(rSame.record_points_atomic) > 0n).toBe(false);
     accept(d, batch);
 
-    // No act key; the one per-occurrence record is its mint-once claim (fix run 2026-10-24): one per
+    // No act key; the one per-occurrence record is its mint-once claim: one per
     // distinct occurrence (the in-batch duplicate takes none), and no artifact-novelty claim.
     for (const r of receipt.acts) {
       expect((await db.collection(METER_ACT_KEYS_COLLECTION).doc(r.relay_pe_id).get()).exists).toBe(false);

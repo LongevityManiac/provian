@@ -1,5 +1,5 @@
 /**
- * postJob runtime type guards (F39 — guard extension, S2 2026-09-10).
+ * postJob runtime type guards (finite-number guard extension).
  *
  * The finite-number guard shipped only in escrow.ts. jobs.ts's
  * `budget_usdc` and `deadline_hours` range checks used bare <= / > comparisons,
@@ -56,7 +56,7 @@ function makeDeps(): { deps: AgentBankDeps; setMock: jest.Mock; updateMock: jest
 
 beforeEach(() => jest.clearAllMocks());
 
-describe('postJob — F39 finite-number guards (RED controls)', () => {
+describe('postJob — finite-number guards (RED controls)', () => {
   it.each([['50'], ['abc'], [''], [NaN], [Infinity]])(
     'rejects a non-finite budget_usdc (%p) before any Firestore/PE write',
     async (bad) => {

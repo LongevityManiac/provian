@@ -194,7 +194,7 @@ describe('recordAgentBurn (work package burn substrate)', () => {
     expect(created()).toBe(1);
   });
 
-  // ---- F10 (S2 2026-09-10): cross-wallet replay is refused (not an oracle) ---
+  // ---- cross-wallet replay is refused (not an oracle) ---
   // The marker is keyed by (chain, txHash) — a GLOBAL burn tx — so a DIFFERENT
   // wallet replaying the same burn hits the existing 'recorded' row. It used to
   // get {ok:true, idempotent:true} — an oracle confirming "this tx is a recorded
@@ -202,7 +202,7 @@ describe('recordAgentBurn (work package burn substrate)', () => {
   // confirm a foreign burn). The human recorder (presentation/burn-record.ts)
   // already 409s this; the agent recorder now mirrors it. RED control: revert the
   // `existing.wallet_id !== walletId` branch and this asserts idempotent:true.
-  it('F10: a different wallet replaying the same burn tx is refused (409), never an oracle', async () => {
+  it('a different wallet replaying the same burn tx is refused (409), never an oracle', async () => {
     const { deps } = makeDeps();
     await recordAgentBurn(deps, {
       walletId: 'wallet-1',

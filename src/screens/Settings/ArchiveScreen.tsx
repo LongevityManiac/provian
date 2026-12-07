@@ -1,7 +1,7 @@
 import { ActionTouchable } from '../../components/ScreenActions';
 import { errorDisplayCopy } from '../../i18n/displayCopy';
 /**
- * The person's PE Archive (PE Archive human-path run, 2026-10-07): what they paid for and what it
+ * The person's PE Archive: what they paid for and what it
  * holds. Space used and left, every purchase with its Base transaction, every archived day (their
  * own, and their linked agents' days sealed to them too), and "Pull back" on any day — brought to
  * this phone once and checked intact up to the day's anchored root (`PhoneArchiveKeeper.verifyDay`).

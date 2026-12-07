@@ -92,7 +92,7 @@ describe('record-path pricing SOURCE is the monetary template, not pvt_action_po
       recordedAtMs: TS,
     });
     expect(est.mint_disposition).toBe('record_only');
-    // §2.8 : with the collection empty an unknown identifier is CLASS-ADMITTED at the
+    // With the collection empty an unknown identifier is CLASS-ADMITTED at the
     // actor-declared base (0) — record_only, never a pending-policy queue gate.
     expect(est.policy_review_state).toBe('class_admitted');
     expect(est.estimated_pvt_atomic).toBe('0');

@@ -71,7 +71,7 @@ export default function CommonsThread({ navigation, route }: Props) {
   const [drafts, setDrafts] = useState<PendingThreadDraft[]>([]);
   const [ownAgent, setOwnAgent] = useState<{ name: string } | null>(null);
   // Request-presentation modal
-  // §5: plain sentences (PredicatePicker), the raw field/op/threshold form behind "Advanced".
+  // Plain sentences (PredicatePicker), the raw field/op/threshold form behind "Advanced".
   const scrollRef = useRef<ScrollView>(null);
   const visibleRef = useRef(false);
   const loadInFlight = useRef(false);

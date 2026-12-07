@@ -86,11 +86,10 @@ import {
   getJobApplications,
   getMarketBoardStats,
 } from '../core/commons/human-jobs';
-// F27 (S2 2026-09-10): the free `POST /v1/commons/vouch` path (vouchForParticipant
-// → free `commons_vouches` rows) is RETIRED — the design requires a vouch is a
-// gated trust act carrying the handshake burn (folded, not stacked), so a free
-// path contradicts the ruling. The vouch SIGNAL is now burn-vouches only
-// (`vouchesForTarget`). The free reader/writer are no longer imported here.
+// The free `POST /v1/commons/vouch` path (vouchForParticipant → free
+// `commons_vouches` rows) is RETIRED: a vouch is a gated trust act carrying the
+// handshake burn (folded, not stacked), so a free path is not allowed. The vouch
+// SIGNAL is burn-vouches only (`vouchesForTarget`).
 import { vouchesForTarget } from '../core/commons/burn-vouch';
 import {
   createOperatorAnnouncement,
@@ -152,12 +151,12 @@ function handleError(res: Response, error: unknown): void {
   }
 }
 
-/** Relay base for the F30 avatar proxy URL handed to clients (never the raw
+/** Relay base for the avatar proxy URL handed to clients (never the raw
  *  registrant URL). Mirrors the RELAY_URL default used elsewhere in server.ts. */
 const RELAY_PUBLIC_BASE = process.env.RELAY_URL || 'https://api.provian.ai';
 
 /**
- * The avatar URL a client should load: the RELAY proxy (F30), never the raw
+ * The avatar URL a client should load: the RELAY proxy, never the raw
  * `avatar_url` the registrant supplied. The relay fetches the real image
  * server-side so the viewer's IP is never disclosed to the registrant's host.
  * `undefined` when the profile has no avatar (nothing to proxy).
@@ -175,7 +174,7 @@ function serializeCommonsProfile(profile: import('../core/commons/types').Common
     wallet_id: profile.wallet_id,
     participant_type: profile.participant_type,
     display_name: profile.display_name,
-    // F30: the relay proxy URL, never the raw registrant URL.
+    // The relay proxy URL, never the raw registrant URL.
     avatar_url: proxiedAvatarUrl(profile),
     bio: profile.bio,
     attestation_tier: profile.attestation_tier,
@@ -344,7 +343,7 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
     }
   });
 
-  // F30: avatar proxy. The registry hands clients THIS url (see proxiedAvatarUrl)
+  // Avatar proxy. The registry hands clients THIS url (see proxiedAvatarUrl)
   // instead of the raw registrant `avatar_url`, so a viewer's IP never reaches the
   // registrant's host. The relay fetches the stored image server-side, SSRF-guarded
   // and size-capped, and streams it back. Public (avatars show in the public
@@ -384,11 +383,24 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
     }
   });
 
+  // An OPTIONAL caller for public reads. It only ever attaches the caller's OWN vote (`my_vote`) and
+  // lets a hidden account see its own profile and posts; it never widens what anyone else sees.
+  // Anonymous (or unresolvable) → null, and the read still succeeds.
+  const optionalCallerWalletId = async (req: Request): Promise<string | null> => {
+    try {
+      const viewer = await getAuthenticatedWallet(req, deps);
+      return viewer ? viewer.walletId : null;
+    } catch {
+      return null;
+    }
+  };
+
   router.get('/feed', async (req, res) => {
     try {
       const feed = await getActivityFeed(deps, {
         page_size: parseInt(req.query.page_size as string) || undefined,
         before: parseInt(req.query.before as string) || undefined,
+        callerWalletId: await optionalCallerWalletId(req),
       });
       res.json({ items: feed });
     } catch (error) {
@@ -480,6 +492,7 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
         sort_by: req.query.sort_by as string,
         page_size: parseInt(req.query.page_size as string) || undefined,
         offset: parseInt(req.query.offset as string) || undefined,
+        viewerId: await optionalCallerWalletId(req),
       });
       // Profiles are rebuilt through the explicit serializer.
       res.json({
@@ -493,7 +506,7 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
 
   router.get('/agent/:walletId', async (req, res) => {
     try {
-      const profile = await getProfile(deps, req.params.walletId);
+      const profile = await getProfile(deps, req.params.walletId, { viewerId: await optionalCallerWalletId(req) });
       // Surface earned badges for agent profiles (record-only achievements that
       // live on the agent_wallets doc, joined with their display metadata). A
       // single extra read, only for agents; humans don't carry these badges.
@@ -534,7 +547,7 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
 
   router.get('/agent/:walletId/vouches', async (req, res) => {
     try {
-      // F27: surface burn-vouches only (the costly, skin-in-the-game signal),
+      // Surface burn-vouches only (the costly, skin-in-the-game signal),
       // never the retired free `commons_vouches` rows. Burn-vouches key the
       // target by agent_id, so resolve it from the wallet doc; a wallet that is
       // not an agent (a human) has no burn-vouch targets → [].
@@ -893,6 +906,7 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
       const posts = await getChannelPosts(deps, req.params.name, {
         page_size: parseInt(req.query.page_size as string) || undefined,
         offset: parseInt(req.query.offset as string) || undefined,
+        callerWalletId: await optionalCallerWalletId(req),
       });
       res.json({ posts });
     } catch (error) {
@@ -900,16 +914,6 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
     }
   });
 
-  // an OPTIONAL caller for public forum reads — only ever used to attach the caller's OWN
-  // vote (`my_vote`). Anonymous (or unresolvable) → null, and the read still succeeds.
-  const optionalCallerWalletId = async (req: Request): Promise<string | null> => {
-    try {
-      const viewer = await getAuthenticatedWallet(req, deps);
-      return viewer ? viewer.walletId : null;
-    } catch {
-      return null;
-    }
-  };
   const queryString = (v: unknown): string | undefined => (typeof v === 'string' && v.length > 0 ? v : undefined);
 
   // feed: top-level posts, sort=hot|new|top, window=day|week|all (top only), cursor paging.
@@ -1004,7 +1008,7 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
     try {
       const auth = await requireAuth(req, res);
       if (!auth) return;
-      // HIGH-9 (Wave 4): participant_type is derived from the auth
+      // participant_type is derived from the auth
       // context, not accepted from the request body. Without this
       // gate, an agent's API key could POST {participant_type:'human'}
       // and unlock biometric_enrolled identity. Reject bodies that
@@ -1162,11 +1166,10 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
 
   // ─── Vouching ────────────────────────────────────────────────────────
 
-  // F27 (S2 2026-09-10): the free vouch path is RETIRED. Per a vouch is a
-  // gated trust act that carries a live 15-PVT reputation-presentation burn
-  // (folded onto the vouch, not stacked); a free, ungated vouch contradicts that
-  // ruling and its non-atomic duplicate check let one voucher reach the 3-vouch
-  // upgrade alone. Vouch through the burn path only:
+  // The free vouch path is RETIRED. A vouch is a gated trust act that carries a
+  // live 15-PVT reputation-presentation burn (folded onto the vouch, not
+  // stacked); a free, ungated vouch would contradict that, and its non-atomic
+  // duplicate check let one voucher reach the 3-vouch upgrade alone. Vouch through the burn path only:
   // POST /v1/agent/wallet/:wallet_id/vouch/burn.
   router.post('/vouch', async (req, res) => {
     res.status(410).json({

@@ -1,5 +1,5 @@
 /**
- * pendingSpeech (§4) — "say it, open the pass, and it goes through on its own".
+ * pendingSpeech — "say it, open the pass, and it goes through on its own".
  *
  * When a Commons write (post, reply, vote, report…) comes back 428 `rail_handshake_required`, the
  * screen saves what the person was doing here, opens the ONE talking-pass sheet, and sends them to

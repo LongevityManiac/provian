@@ -2,7 +2,7 @@ import { ActionTouchable } from '../../components/ScreenActions';
 import { errorDisplayCopy } from '../../i18n/displayCopy';
 import { withBiometricAction, assertBiometricAction } from '../../core/security/biometricAction';
 /**
- * ApprovalInboxScreen — Trust Layer §2.1 (app half), the HUMAN APPROVAL INBOX.
+ * ApprovalInboxScreen — Trust Layer (app half), the HUMAN APPROVAL INBOX.
  *
  * An agent asks THIS human, through the SDK/MCP, to approve a described action.
  * The request lands here (GET /v1/wallet/approval-requests) showing the agent and
@@ -20,7 +20,7 @@ import { withBiometricAction, assertBiometricAction } from '../../core/security/
  *
  * Metadata only: the approval PE carries the agent wallet id, a decision code, the
  * subject PE id, and the action-description CONTENT HASH — never the description
- * text itself (§3 privacy).
+ * text itself (privacy).
  */
 import React, { useCallback, useState } from 'react';
 import {

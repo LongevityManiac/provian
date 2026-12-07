@@ -86,7 +86,7 @@ function withCheck(
 
 /**
  * The report that matches TODAY'S real state: C1 reports a documented variance
- * on the evidenced five (; before v6 this was a `fail` row).
+ * on the evidenced five (before v6 this was a `fail` row).
  */
 function evidencedVarianceReport(): Record<string, unknown> {
   const expected = expectedC1Populations();
@@ -112,7 +112,7 @@ function refusalOf(verdict: StandardLaneAdmission): string {
   return verdict.reason;
 }
 
-describe(' · the standard-lane gate refuses today\'s unreconciled state', () => {
+describe('the standard-lane gate refuses today\'s unreconciled state', () => {
   it('RED — no published report refuses report_absent', () => {
     const verdict = judgeStandardLaneAdmission({ kind: 'absent' }, RUNTIME_HEAD);
     expect(refusalOf(verdict)).toBe('report_absent');
@@ -133,7 +133,7 @@ describe(' · the standard-lane gate refuses today\'s unreconciled state', () =>
   });
 });
 
-describe(' · every refusal reason is reachable by one violating input', () => {
+describe('every refusal reason is reachable by one violating input', () => {
   it('unparseable loader result → report_unparseable', () => {
     expect(refusalOf(judgeStandardLaneAdmission(
       { kind: 'unparseable', detail: 'bad json' }, RUNTIME_HEAD,
@@ -234,7 +234,7 @@ describe(' · every refusal reason is reachable by one violating input', () => {
       .toBe('c6_failing');
   });
 
-  it(' NEGATIVE CONTROL: a FAILING C1 refuses even when its inventory shows only the five', () => {
+  it('NEGATIVE CONTROL: a FAILING C1 refuses even when its inventory shows only the five', () => {
     const asFail = withCheck(evidencedVarianceReport(), 'C1_batch_graph_complete',
       { status: 'fail', evaluated_items: 5, detail: 'reconciliation judged it a failure' });
     expect(refusalOf(judgeStandardLaneAdmission(loaded(asFail), RUNTIME_HEAD))).toBe('c1_failing');
@@ -316,7 +316,7 @@ describe(' · every refusal reason is reachable by one violating input', () => {
   });
 });
 
-describe(' · the evidence pins bind to the one table and can fail', () => {
+describe('the evidence pins bind to the one table and can fail', () => {
   it('the REAL table is probative and pins exactly 2 + 3 documents', () => {
     expect(evidencePinsProbative()).toBe(true);
     const expected = expectedC1Populations();
@@ -346,7 +346,7 @@ describe(' · the evidence pins bind to the one table and can fail', () => {
   });
 });
 
-describe(' · single admit route (source scan)', () => {
+describe('single admit route (source scan)', () => {
   const SRC_ROOT = path.join(__dirname, '..', '..', '..');
 
   function walkSrc(relative: string, out: string[]): void {

@@ -64,7 +64,7 @@ export interface ReconciliationTreeBinding {
  * nothing else. Any departure from the pinned evidence is `fail`. Like
  * `vacuous_pass`, it never counts toward `reconciled`.
  *
- * `vacuous_pass` () is a PASS that asserted NOTHING because the check
+ * `vacuous_pass` is a PASS that asserted NOTHING because the check
  * evaluated ZERO items — a universally-quantified claim over an empty set. It
  * is reported as a status distinct from `pass` because such a check "would
  * pass identically if the data were absent for a bad reason", and the
@@ -93,7 +93,7 @@ export interface CutoverReconciliationReport {
   /**
    * v6 : the `documented_variance` status (C1, C6); C8 lists retired
    * operator stubs; C12 is reframed from "stores pristine" (a pre-activation
-   * premise that expired at the first mint,) to "no legacy bleed" and is
+   * premise that expired at the first mint) to "no legacy bleed" and is
    * renamed `C12_pvt9_settlement_stores_no_legacy_bleed`.
    * v5 : `bound_tree` (the git commit the run reconciled — the
    * staleness binding the standard-lane gate enforces) + `c6_downgrade` (the
@@ -102,7 +102,7 @@ export interface CutoverReconciliationReport {
    * settle time).
    * v4 : C11 resolves its contract per document; C2/C3 cover orphan
    * snapshots.
-   * v3 (): `vacuous_pass` + per-check `evaluated_items` +
+   * v3: `vacuous_pass` + per-check `evaluated_items` +
    * `acknowledged_vacuous_checks`; C1 reports evidenced `out_of_scope` items
    * and C5 classifies zero-PE days. v2 added C12/C13.
    */
@@ -206,7 +206,7 @@ export async function reconcileCutoverInventory(
   const checks: ReconciliationCheck[] = [];
   const batches = inventory.legacy_pvtv8.mint_batches;
   const orphanSnapshotRows = inventory.legacy_pvtv8.orphan_snapshot_rows;
-  /** Every document that actually carries snapshot arrays (). */
+  /** Every document that actually carries snapshot arrays. */
   const snapshotRows = [
     ...batches.filter((b) => b.has_snapshot),
     ...orphanSnapshotRows,
@@ -417,7 +417,7 @@ export async function reconcileCutoverInventory(
     ));
   }
 
-  // C12 — PVT9 settlement stores carry NO LEGACY BLEED (, reframed).
+  // C12 — PVT9 settlement stores carry NO LEGACY BLEED (reframed).
   // Before the first mint this check also demanded the stores be EMPTY ("no
   // settlement authority consumed before activation"). That premise expired at
   // an armed, minting kernel fills them legitimately, so the emptiness
@@ -425,7 +425,7 @@ export async function reconcileCutoverInventory(
   // was always load-bearing: every ledger, cycle and batch row carries the
   // PVT9 schema, no row carries the LEGACY claim schema, and no settled row is
   // bound to a LEGACY mint batch id. PVT9's start cursor stays the single
-  // unified counter (C9).
+  // unified counter.
   {
     const stores = inventory.pvt9_settlement;
     checks.push(check(

@@ -18,8 +18,8 @@ import { withBiometricAction, assertBiometricAction } from '../../core/security/
  * burn can start (`presenterBurnDecision`). A verified envelope rides to `/present` as
  * `challenge_envelope`, and the presenter signs the v2 binding (requester + chal_exp).
  *
- * TWO TIERS (Trust Layer §2.6 — "the mobile presenter presents both tiers"):
- * - REPUTATION: your LIVE vocabulary (§2.5) — the flat numeric facts the relay computes
+ * TWO TIERS ("the mobile presenter presents both tiers"):
+ * - REPUTATION: your LIVE vocabulary — the flat numeric facts the relay computes
  * over your record right now. You choose which to withhold; `standing.*` (adverse
  * events, bond status, invalidation) is ALWAYS present and cannot be withheld. The
  * requester may NAME PREDICATES in its challenge (e.g. continuity.chain_depth ≥ 100);
@@ -96,7 +96,7 @@ const QR_MAX_CHARS = 2000;
 /** The relay's per-presentation cap on pe_fact claims (MAX_PE_FACT_CLAIMS). */
 const MAX_PE_FACTS = 50;
 
-/** Vocabulary groups, in the order the §2.5 ruling lists them. */
+/** Vocabulary groups, in the vocabulary's defined order. */
 const GROUP_ORDER = ['continuity', 'work', 'coupling', 'consumption', 'money', 'standing', 'accountability', 'composition', 'presentations', 'actor'];
 /**
  * Group label i18n keys. The presenter shares the Own Profile group names, except Standing, which
@@ -144,17 +144,17 @@ export default function HumanPresentmentScreen(): React.ReactElement {
     const [verdict, setVerdict] = useState<ChallengeVerdict | null>(null);
 
     const [tier, setTier] = useState<PresentationTier>('reputation');
-    // §2.4: the live per-tier burn floor (GET /v1/present/floor); null → defaults.
+    // The live per-tier burn floor (GET /v1/present/floor); null → defaults.
     const [floor, setFloor] = useState<{ reputation: number; pe_fact: number } | null>(null);
     const [audience, setAudience] = useState(() => envelope?.audience ?? params?.audience ?? '');
     // a speech window / rail handshake binds on audience + window, not on a requester's nonce —
     // when the caller says `selfChallenge`, generate the nonce here (32 random bytes, hex).
     const [challenge, setChallenge] = useState(() => initialPresentmentChallenge(
         envelope ? { challenge: envelope.challenge } : params, () => bytesToHex(Crypto.getRandomBytes(32))));
-    // §2.6: the predicates the requester named in its challenge (from the scanned QR, a thread
+    // The predicates the requester named in its challenge (from the scanned QR, a thread
     // request, or a forum challenge).
     const [predicates, setPredicates] = useState<PredicateRequest[]>(() => (envelope ? [...(envelope.predicates ?? [])] : (params?.predicates ?? [])) as PredicateRequest[]);
-    // 2026-10-10: the disclosure requests the signed challenge names. ELECT PER REQUEST, OFF BY DEFAULT:
+    // The disclosure requests the signed challenge names. ELECT PER REQUEST, OFF BY DEFAULT:
     // an un-elected request is signed as declined; an elected one discloses the matching records this
     // phone holds (listed below before the burn, so the person sees exactly what travels).
     const disclosureRequests: readonly CanonicalDisclosureRequest[] = useMemo(() => envelope?.disclosures ?? [], [envelope]);
@@ -199,7 +199,7 @@ export default function HumanPresentmentScreen(): React.ReactElement {
     // no tier choice is offered for either.
     const tierOptions = presenterTierOptions(commonsAct?.kind ?? null);
     useEffect(() => { if (commonsAct !== null) setTier('reputation'); }, [commonsAct]);
-    // The LIVE vocabulary (§2.5) — null until loaded; {} on a fresh actor.
+    // The LIVE vocabulary — null until loaded; {} on a fresh actor.
     const [facts, setFacts] = useState<Record<string, number> | null>(null);
     const [standingPrefix, setStandingPrefix] = useState('standing.');
     // Selective disclosure, WITHHOLD BY DEFAULT: the non-standing fields the presenter chose to
@@ -213,7 +213,7 @@ export default function HumanPresentmentScreen(): React.ReactElement {
     const [token, setToken] = useState<string | null>(null);
     // A recorded-but-not-yet-consumed burn. If produce fails AFTER the burn (e.g.
     // a transient relay error), we retry present with THIS burn instead of burning
-    // again — a burn is only consumed when produce succeeds (F9).
+    // again — a burn is only consumed when produce succeeds.
     // every broadcast burn is saved on the phone BEFORE the relay records it (pendingBurns);
     // `savedBurn` says one of exactly this fee is waiting, so the next tap uses it — never a re-burn.
     const [savedBurn, setSavedBurn] = useState(false);
@@ -255,7 +255,7 @@ export default function HumanPresentmentScreen(): React.ReactElement {
         return () => { cancelled = true; };
     }, [envelope, address]);
 
-    // §2.4: prefer the live floor; show the config-mirrored default until it is read. The burn itself
+    // Prefer the live floor; show the config-mirrored default until it is read. The burn itself
     // re-reads the floor and never charges the default (readPresentmentCharge in doPresent).
     const prGatePrice = provianPrGatePrice(envelope, verdict);
     const ownerExemptPr = provianPrGateOwnerExempt(envelope, verdict);
@@ -269,7 +269,7 @@ export default function HumanPresentmentScreen(): React.ReactElement {
         return () => { cancelled = true; };
     }, [address, feeAtomic]);
 
-    // §2.4: read the exact burn floor once so the cost we show the presenter is the
+    // Read the exact burn floor once so the cost we show the presenter is the
     // real one it is about to burn (never a stale literal). Best effort → defaults.
     useEffect(() => {
         let cancelled = false;
@@ -291,7 +291,7 @@ export default function HumanPresentmentScreen(): React.ReactElement {
     }, [address]);
     useEffect(() => { void loadBalance(); }, [loadBalance]);
 
-    // §2.5: the disclosable set IS the live vocabulary — read it from the relay, never a local guess.
+    // The disclosable set IS the live vocabulary — read it from the relay, never a local guess.
     const loadVocabulary = useCallback(async () => {
         const v = await RelayAPIService.getVocabulary();
         if (v) { setFacts(v.facts); setStandingPrefix(v.standingPrefix); } else { setFacts({}); }
@@ -328,7 +328,7 @@ export default function HumanPresentmentScreen(): React.ReactElement {
     const answeredFields = useMemo(() => new Set(predicates.map((p) => p.field)), [predicates]);
 
     const toggleShared = useCallback((field: string) => {
-        if (isStanding(field)) return; // §2.5: standing is always shared; nothing to toggle
+        if (isStanding(field)) return; // Standing is always shared; nothing to toggle
         if (answeredFields.has(field)) return; // answered by a predicate: never disclosed raw
         setShared((prev) => {
             const next = new Set(prev);
@@ -355,7 +355,7 @@ export default function HumanPresentmentScreen(): React.ReactElement {
 
     // One path for a scanned QR and a pasted request: parse the (signed or unsigned) envelope, then
     // the verdict effect decides who is asking. Validate the JSON shape + the requester-binding bounds
-    // BEFORE trusting it, so a hostile/malformed request can never seed a burn (F9).
+    // BEFORE trusting it, so a hostile/malformed request can never seed a burn.
     const loadRequest = useCallback((data: string): boolean => {
         const parsed = parseChallengeEnvelope(data);
         if (!parsed) {
@@ -398,7 +398,7 @@ export default function HumanPresentmentScreen(): React.ReactElement {
         // Validate audience + challenge against the RELAY'S bounds BEFORE the burn.
         // The relay enforces these again at produce time, but that is after the
         // on-chain burn — validating here first means a malformed request never
-        // strands a burn (F9).
+        // strands a burn.
         const bindingCheck = validateRequesterBinding({ audience, challenge });
         if (bindingCheck.ok !== true) {
             Alert.alert(t('trustLayer.presenter.checkRequestTitle'), errorDisplayCopy(bindingCheck.error));
@@ -421,7 +421,7 @@ export default function HumanPresentmentScreen(): React.ReactElement {
         // pe_fact: each chosen PE with its two-hop proof, resolved BEFORE the burn (a PE whose day is
         // not anchored yet, or whose archived day cannot be pulled back here, never strands a burn).
         let resolvedFacts: Awaited<ReturnType<typeof import('../../core/meter/presentablePes').resolvePresentedPeFacts>> | undefined;
-        // 2026-10-10: the disclosure answers — elected requests with their records (each with its
+        // The disclosure answers — elected requests with their records (each with its
         // two-hop proof), the rest declined — are built BEFORE the burn too.
         let disclosureAnswers: DisclosureAnswerInput[] | undefined;
         if (disclosureRequests.length > 0) {
@@ -506,7 +506,7 @@ export default function HumanPresentmentScreen(): React.ReactElement {
                     {
                         tier, burnId, audience: audience.trim(), challenge: challenge.trim(),
                         peFacts,
-                        // §2.5/§2.6 + SHARE-ONLY: the relay reveals Standing, the answers to every
+                        // SHARE-ONLY: the relay reveals Standing, the answers to every
                         // predicate the requester named, and ONLY the raw numbers switched on here. Everything
                         // else is withheld AT ISSUANCE by the relay — including a field that first appears
                         // after this screen loaded, and even if this phone could not read the vocabulary.
@@ -706,7 +706,7 @@ export default function HumanPresentmentScreen(): React.ReactElement {
         try { await Share.share({ message: token }); } catch { /* user dismissed */ }
     }, [token]);
 
-    // Group the live facts by their prefix, in the ruling's order.
+    // Group the live facts by their prefix, in the vocabulary's defined order.
     const groups = useMemo(() => {
         const byGroup = new Map<string, string[]>();
         for (const field of Object.keys(facts ?? {}).sort()) {
@@ -730,7 +730,7 @@ export default function HumanPresentmentScreen(): React.ReactElement {
             : t('trustLayer.presenter.summaryExtra', { count: extra });
     }, [shared, isStanding, answeredFields, t]);
 
-    // §2.4: preview the yes/no this presenter is about to co-sign, computed LOCALLY
+    // Preview the yes/no this presenter is about to co-sign, computed LOCALLY
     // against its own live vocabulary. The relay recomputes and co-signs the
     // authoritative answer; this only shows the presenter what it will be BEFORE the
     // burn. Empty until the vocabulary loads (facts === null → no preview yet).
@@ -796,7 +796,7 @@ export default function HumanPresentmentScreen(): React.ReactElement {
                         </View>
                         <Text style={styles.proofRow}>{t('trustLayer.presenter.handTo', { audience: audience.trim() })}</Text>
                         {/* A reputation token can exceed a QR code's capacity (~2.9 KB) — the library throws
-                            without onError and crashed the app (live, 2026-09-22). Draw a QR only when it fits. */}
+                            without onError and crashed the app. Draw a QR only when it fits. */}
                         {token.length <= QR_MAX_CHARS ? (
                             <View style={styles.qrWrap}><QRCode value={token} size={200} backgroundColor="white" color="#111827" onError={() => undefined} /></View>
                         ) : (
@@ -850,7 +850,7 @@ export default function HumanPresentmentScreen(): React.ReactElement {
                             </ActionTouchable>
                         )}
 
-                        {/* Tier picker (§2.6: both tiers on the mobile presenter; a hire or a vouch offers reputation only). */}
+                        {/* Tier picker (both tiers on the mobile presenter; a hire or a vouch offers reputation only). */}
                         {tierOptions.length > 1 && (
                         <View style={styles.tierRow}>
                             {tierOptions.map((tr) => (
@@ -902,7 +902,7 @@ export default function HumanPresentmentScreen(): React.ReactElement {
                             </View>
                         )}
 
-                        {/* §2.6: the requester's named predicates ride the challenge; the presenter sees exactly what is asked. */}
+                        {/* The requester's named predicates ride the challenge; the presenter sees exactly what is asked. */}
                         {predicates.length > 0 && (
                             <View style={styles.predCard}>
                                 <Text style={styles.howTitle}>{t('trustLayer.presenter.requesterAsks')}</Text>
@@ -914,7 +914,7 @@ export default function HumanPresentmentScreen(): React.ReactElement {
                                 ))}
                                 <Text style={styles.disclosureHint}>{t('trustLayer.presenter.predicatesHint')}</Text>
 
-                                {/* §2.4: the RESULTS you're about to co-sign, computed against your live record. */}
+                                {/* The RESULTS you're about to co-sign, computed against your live record. */}
                                 {predicatePreview.length > 0 && (
                                     <View style={styles.previewBlock}>
                                         <Text style={styles.previewTitle}>{t('trustLayer.presenter.willCoSign')}</Text>
@@ -933,7 +933,7 @@ export default function HumanPresentmentScreen(): React.ReactElement {
                             </View>
                         )}
 
-                        {/* 2026-10-10: the requester-named DISCLOSURE requests — each answered only when the person
+                        {/* The requester-named DISCLOSURE requests — each answered only when the person
                             turns it on; what will travel is listed here, before the biometric burn. */}
                         {disclosureRequests.length > 0 && (
                             <View style={styles.predCard} testID="disclosure-requests">
@@ -976,7 +976,7 @@ export default function HumanPresentmentScreen(): React.ReactElement {
                             </View>
                         )}
 
-                        {/* §2.4: presenting consumes a single-use on-chain burn of the tier floor. A pass says its
+                        {/* Presenting consumes a single-use on-chain burn of the tier floor. A pass says its
                             price and what it covers in its own words above; this note is for a gate's presentation. */}
                         {passKind ? null : <Text style={styles.burnNote}>{t('trustLayer.presenter.burnCost', { fee })}</Text>}
 

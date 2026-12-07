@@ -329,7 +329,7 @@ describe('evaluateWalletConnectPermit (gasless approvals / signature transfers)'
         expect(v.reasons.some(r => /unverified/i.test(r))).toBe(true);
     });
 
-    // ── Pass-2 #37: the decoder's chainMismatch / high-risk flags must drive the
+    // ── The decoder's chainMismatch / high-risk flags must drive the
     // permit lane (escalation only — invariant #12). requireApprovalConfirm is
     // turned OFF so a bounded known-token permit would otherwise sit BELOW
     // hard_confirm; the flag is what forces hard_confirm. Before the fix the lane
@@ -355,7 +355,7 @@ describe('evaluateWalletConnectPermit (gasless approvals / signature transfers)'
         expect(v.allowed).toBe(false);
     });
 
-    // ── Pass-2 #29: escalating a permit's LANE must not discard its priced USD.
+    // ── Escalating a permit's LANE must not discard its priced USD.
     // buildVerdict() defaults amountUsd to 0, so before the escalate()/applyUnlimitedRule()
     // fix a known-stablecoin permit that escalated would carry amountUsd:0 and the
     // service would record 0 into the daily accumulator — under-counting the cap. ─
@@ -373,7 +373,7 @@ describe('evaluateWalletConnectPermit (gasless approvals / signature transfers)'
         expect(v.amountUsd).toBe(40);        // priced value survives the lane bump
     });
 
-    // ── Pass-2 #29: a recorded permit spend accumulates and then makes the daily
+    // ── A recorded permit spend accumulates and then makes the daily
     // on-chain cap bind on the NEXT permit. Before the fix the first permit was
     // never recorded, so the second would have slipped under the cap. ──────────
     it('#29 a recorded permit spend makes the daily cap bind on the next permit', async () => {

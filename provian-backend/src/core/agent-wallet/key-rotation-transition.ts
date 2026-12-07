@@ -688,7 +688,7 @@ export async function executeKeyRotationTransition(
     },
   });
 
-  // Part C2 (rail handshake event-based invalidation): a signing-key rotation is
+  // Rail handshake event-based invalidation: a signing-key rotation is
   // a presenter-side adverse standing event — every live rail handshake the old
   // key backed must close, so the next commitment re-presents (a fresh burn under
   // the new key). Best-effort, POST-commit: the rotation already durably landed;

@@ -26,7 +26,7 @@ export const PRESENTATION_DEFAULT_TTL_SECONDS = 300;
 
 export type PresentationTier = 'pe_fact' | 'reputation';
 
-/** §2.6: five comparisons + set membership (`in` over a numeric set). Mirrors the backend byte-for-byte. */
+/** Five comparisons + set membership (`in` over a numeric set). Mirrors the backend byte-for-byte. */
 export type PredicateOp = 'gte' | 'gt' | 'lte' | 'lt' | 'eq' | 'in';
 export const PREDICATE_OPS: readonly PredicateOp[] = ['gte', 'gt', 'lte', 'lt', 'eq', 'in'];
 export const PREDICATE_SET_MAX = 64;

@@ -1,23 +1,17 @@
 /**
- * THE RESIDUE — the one settled claim left behind on the abandoned kernel,
- * WRITTEN OFF by.
+ * THE RESIDUE — the one settled claim left behind on the abandoned kernel, WRITTEN OFF.
  *
- * ── THE RULING IS IN: WRITTEN OFF (, darkness-ledger C-4) ───────────────
- * When this file was written the choice was open — quarantine the qualification with a
- * `superseded` marker, or ship a control asserting it can never settle on the successor
- * lane — and it shipped the CONTROL rather than pre-empt half of the standing rule.
- *
- * That decision is now made: the 74.9925 PVT is WRITTEN OFF. There is no re-mint and no
+ * ── THE RULE: WRITTEN OFF ────────────────────────────────────────────────────
+ * The 74.9925 PVT is WRITTEN OFF. There is no re-mint and no
  * re-settle. The zero-carry succession precedent governs — the successor launched at zero
  * supply and carried nothing across, and this claim is the same class of thing. The
  * first-mint record stands as the historical milestone it is; writing off the tokens does
  * not un-mint the event, which is the point of a provenance chain.
  *
- * NOTHING IN PRODUCTION IS MUTATED BY THAT RULING, deliberately. No `superseded` marker is
+ * NOTHING IN PRODUCTION IS MUTATED BY THE WRITE-OFF, deliberately. No `superseded` marker is
  * written to `genesis_qualification_outbox_v2` and no ledger row is touched: `settled: true`
  * ALREADY makes the row unselectable, so a write would add risk to a money-path collection
- * and buy nothing. The control below is the enforcement, and it is now the whole story
- * rather than a placeholder for a pending ruling.
+ * and buy nothing. The control below is the enforcement.
  *
  * ── WHAT THE RESIDUE ACTUALLY IS ─────────────────────────────────────────────
  * minted once, on the kernel now abandoned: tx `0xc3b60016…`, block 49191248, one
@@ -78,7 +72,7 @@ const ABANDONED_KERNEL_ROW: ClaimLedgerRow = Object.freeze({
   settled_at: 1785171843719,
 });
 
-/** The kernel actually minted on. Abandoned by /, retired on chain by. */
+/** The kernel actually minted on, since abandoned and retired on chain. */
 const ABANDONED_KERNEL = '0x8b2306be03bA3ACAA81a891f9c3749df5eF66c61';
 
 function ledgerWith(row: ClaimLedgerRow): SettlementDb {

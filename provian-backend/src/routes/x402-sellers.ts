@@ -3,7 +3,7 @@
  *
  * GET /v1/x402/sellers?chain=base|solana&limit=&cursor=
  * Active sellers registered with Provian's x402 facilitator, public fields only
- * (`core/x402/sellers.ts`). A public VIEW: closed pre-flip by `preLaunchSurfaceGate`.
+ * (`core/x402/sellers.ts`). A public VIEW: closed pre-launch by `preLaunchSurfaceGate`.
  *
  * Its own module (not beside the facilitator's report route) so each router is mounted, and
  * statically mapped, on exactly one prefix.

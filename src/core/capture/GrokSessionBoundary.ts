@@ -5,12 +5,12 @@
  * are driven by interaction-gap timestamps rather than URL changes. Grok's
  * conversations now carry their thread id (`grok.com/c/<id>`), so its
  * shipped entry is URL-boundary and this detector applies only if the
- * catalog sets it back to `timestamp_gap`. See CAPTURE_ARCHITECTURE.md §6 and PHASE_2B_DESIGN_NOTES.md §6
+ * catalog sets it back to `timestamp_gap`. See CAPTURE_ARCHITECTURE.md §6
  * for the cross-surface rationale.
  *
- * Scope of this module (M2): pure-function detector plus a catalog-driven
- * gap-seconds helper. The detector is consumed by the full mobile session
- * state machine in M3; no caller wires it in M2.
+ * Scope of this module: pure-function detector plus a catalog-driven
+ * gap-seconds helper. The detector is consumed by the mobile session
+ * state machine.
  *
  * The detector is pure. Time is passed in as arguments; callers supply
  * `Date.now()`. This keeps the function deterministic and trivially
@@ -42,8 +42,8 @@ export const GROK_DEFAULT_GAP_SECONDS = 300;
  *   - Past gap (elapsed >  gap * 1000):     returns true.
  *   - Zero elapsed:                          returns false.
  *   - Negative elapsed (clock skew):         returns false and emits a
- *     one-line warning. The caller should not re-evaluate on skew; M3 will
- *     re-base `lastInteractionMs` to `nowMs` when this path triggers.
+ *     one-line warning. The caller should not re-evaluate on skew; the state machine
+ *     re-bases `lastInteractionMs` to `nowMs` when this path triggers.
  */
 export function detectGrokBoundary(
     lastInteractionMs: number,

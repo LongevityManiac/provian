@@ -241,9 +241,9 @@ describe('atomic accounting proposed action policy', () => {
 
     // 3 retired types removed from each live catalog (203→200, 154→151).
     // `link_spend` (the Stripe Link spend witness) added to both (200→201, 151→152).
-    expect(actionTypeUnion).toHaveLength(210); // +human_approval; +7 Commons communication types; 2026-09-23: -1 (fact-base item 3)
+    expect(actionTypeUnion).toHaveLength(210); // +human_approval; +7 Commons communication types; -1 never-wired row
     expect(conformanceTypes).toHaveLength(152);
-    expect(requiredTypes.size).toBe(223); // +link_spend; +human_approval; +7; 2026-09-23: -1 (fact-base item 3)
+    expect(requiredTypes.size).toBe(223); // +link_spend; +human_approval; +7; -1 never-wired row
     for (const actionType of requiredTypes) {
       expect(manifestTypes).toContain(actionType);
     }
@@ -489,16 +489,16 @@ describe('atomic accounting proposed action policy', () => {
     });
   });
 
-  // F-A7 : the relay-DRAFT institution-lifecycle types are
+  // The relay-DRAFT institution-lifecycle types are
   // record_only — pre-value self-reports with no sound independent settlement
   // verifier of their own; the value for these acts mints on the funding/
   // completion watcher (escrow_funded/completed, promise_funded/settled,
   // pool_contributed/executed) or the on-chain event, never on the draft.
-  // Repriced pending_evidence → record_only in the same re-pin as F-A6-1.
+  // Repriced pending_evidence → record_only in the same re-pin as the delegation-credit row.
   // `job_posted` left this class — a job post is Commons SPEECH, priced
   // by the presentation handshake (window-gated, eligible at the relay_verified class base).
   test.each(['escrow_created', 'promise_created', 'pool_created', 'job_applied', 'job_accepted'])(
-    '%s is a record_only relay draft (no sound independent verifier — F-A7)',
+    '%s is a record_only relay draft (no sound independent verifier)',
     (actionType) => {
       expect(policyFor(actionType)).toMatchObject({
         mint_disposition: 'record_only',
@@ -563,9 +563,9 @@ describe('atomic accounting proposed action policy', () => {
     });
   });
 
-  // RED (scope): the class's sixth member was NOT in the ruling and has no
+  // RED (scope): the class's sixth member is NOT in the relief and has no
   // verifier, so the relief is by NAME, not by reason code — it stays fenced.
-  test('agreement_settled stays session-lineage REQUIRED (outside \'s scope)', () => {
+  test('agreement_settled stays session-lineage REQUIRED (outside the relief\'s scope)', () => {
     expect(policyFor('agreement_settled')).toMatchObject({
       mint_disposition: 'eligible',
       evidence_requirement: 'verified_substantive_outcome',
@@ -591,13 +591,13 @@ describe('atomic accounting proposed action policy', () => {
 
 describe('atomic accounting proposed Genesis campaign policy', () => {
   // the approved launch dates are RECORDED but the campaign is STILL disarmed.
-  // activation Phase 2 : the live grant gate is now ARMED. This test proves both
+  // The live grant gate is ARMED. This test proves both
   // halves: the exact approved window is present, AND arming.state / grants_enabled /
   // ledger_namespace / canonical_pvt_manifest_id / every bounty.launch_armed carry the
   // armed values so the live grant gate (proposedArmedGenesisWindow) is open. Arming is
   // a SEPARATE act from recording the dates and from the on-chain armEpochZero
   //; the RED control for these constants lives in genesis-policy-engine.test.ts.
-  test('records the approved launch window and is ARMED (Phase 2,), PVT9-specific', () => {
+  test('records the approved launch window and is ARMED, PVT9-specific', () => {
     expect(PROPOSED_GENESIS_CAMPAIGN_POLICY.status).toBe('gate_1_plain_english_approved');
     expect(PROPOSED_GENESIS_CAMPAIGN_POLICY.effective_at).toBeNull();
     expect(PROPOSED_GENESIS_CAMPAIGN_POLICY.chain_id).toBe(8453);
@@ -637,7 +637,7 @@ describe('atomic accounting proposed Genesis campaign policy', () => {
       iso(PROPOSED_GENESIS_CAMPAIGN_POLICY.window.start_ms!),
       iso(PROPOSED_GENESIS_CAMPAIGN_POLICY.window.end_ms!),
     ]);
-    // Bounties are ARMED (Phase 2,): every one launch_armed with the explicit
+    // Bounties are ARMED: every one launch_armed with the explicit
     // PVT9 launch activation.
     expect(PROPOSED_GENESIS_CAMPAIGN_POLICY.bounties.length).toBe(3);
     expect(PROPOSED_GENESIS_CAMPAIGN_POLICY.bounties.every(

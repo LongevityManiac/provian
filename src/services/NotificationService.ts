@@ -196,7 +196,7 @@ class NotificationService {
     async initialize(navigationRef?: any): Promise<void> {
         this.navigationRef = navigationRef;
 
-        // [M-6] One-time migration: move FCM token from AsyncStorage to SecureStore
+        // One-time migration: move FCM token from AsyncStorage to SecureStore
         await this.migratePushTokenToSecureStore();
 
         // Load preferences
@@ -258,7 +258,7 @@ class NotificationService {
         // token actually changes we re-mint the Expo token and re-register with
         // the backend so a rotation never silently orphans this device.
         //
-        // LOOP GUARD (2026-08-12 incident): registerForPushNotifications() calls
+        // LOOP GUARD: registerForPushNotifications() calls
         // getExpoPushTokenAsync(), which on some OS builds (observed on iOS /
         // Darwin 25.6.0) RE-EMITS this very token-changed event. Re-minting on
         // every emit therefore recurses without bound — tens of POSTs/sec to
@@ -440,7 +440,7 @@ class NotificationService {
     }
 
     /**
-     * [F11] Navigate to a notification-tap target through the wallet-lock gate.
+     * Navigate to a notification-tap target through the wallet-lock gate.
      * When the wallet is locked (`isAuthenticated === false`) the target is
      * stashed and the user is sent to WalletLock; AppNavigator replays the stash
      * after a real unlock. When already authenticated, navigate directly. This
@@ -469,7 +469,7 @@ class NotificationService {
 
         if (!this.navigationRef) return;
 
-        // Deep link based on notification type. [F11] Every destination routes
+        // Deep link based on notification type. Every destination routes
         // through navigateProtected so a locked wallet is unlocked first.
         switch (data?.type) {
             case 'transaction_received':
@@ -531,13 +531,13 @@ class NotificationService {
                 this.navigateProtected('AgentHub');
                 break;
 
-            // Trust Layer §2.1: an agent asked this human to approve a described
+            // An agent asked this human to approve a described
             // action — deep-link to the approval inbox.
             case 'human_approval_request':
                 this.navigateProtected('ApprovalInbox');
                 break;
 
-            // §3f: an agent asked to present to this human remotely — deep-link straight to
+            // An agent asked to present to this human remotely — deep-link straight to
             // the request if we have its id, else to the attention center.
             case 'presentation_request':
                 if (typeof data.request_id === 'string' && data.request_id.length > 0) {
@@ -610,7 +610,7 @@ class NotificationService {
             const tokenData = await Notifications.getExpoPushTokenAsync({ projectId });
             const token = tokenData.data;
 
-            // [M-6] Store FCM token in SecureStore instead of AsyncStorage
+            // Store FCM token in SecureStore instead of AsyncStorage
             await SecureStore.setItemAsync(PUSH_TOKEN_KEY, token);
 
             // Set up Android channels
@@ -826,7 +826,7 @@ class NotificationService {
         return SecureStore.getItemAsync(PUSH_TOKEN_KEY);
     }
 
-    // [M-6] Migrate FCM token from AsyncStorage to SecureStore (one-time)
+    // Migrate FCM token from AsyncStorage to SecureStore (one-time)
     private async migratePushTokenToSecureStore(): Promise<void> {
         try {
             const oldToken = await AsyncStorage.getItem(PUSH_TOKEN_KEY);

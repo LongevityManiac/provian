@@ -1,5 +1,5 @@
 /**
- * PE METER — a past act presented as a chain-verifiable fact (, item 9).
+ * PE METER — a past act presented as a chain-verifiable fact.
  *
  * The relay keeps no PE, so a fact presentation is built from what the PRESENTER holds: the PE
  * itself and its two-hop inclusion proof (which the device fetched from `/v1/meter/proofs` once

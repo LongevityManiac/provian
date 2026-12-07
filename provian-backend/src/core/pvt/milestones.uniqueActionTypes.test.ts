@@ -1,5 +1,5 @@
 /**
- * `unique_pe_action_types` the distinct-action-type milestone (M7).
+ * `unique_pe_action_types` the distinct-action-type milestone.
  *
  * THE DEFECT THIS PINS. The metric used to sample the newest 5,000 `pe_history`
  * rows and count distinct `actionType` values in them. That is a metric about

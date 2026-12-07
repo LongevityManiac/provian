@@ -146,7 +146,7 @@ describe('outbound USDC watcher — the swap label ', () => {
     expect(none.type).toBe('send');
   });
 
-  it('GREEN (review r1 defect 3): USDC → native ETH through a Uniswap router is still a SWAP after the landing', async () => {
+  it('GREEN: USDC → native ETH through a Uniswap router is still a SWAP after the landing', async () => {
     const tx = testTxHash('out:usdc-to-eth');
     const transaction = transactionEvidence({
       transactionHash: tx, fromAddress: WALLET, toAddress: UNISWAP,

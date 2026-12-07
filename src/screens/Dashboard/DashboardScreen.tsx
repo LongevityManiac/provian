@@ -11,7 +11,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { AppParamList } from '../../navigation/types';
 import { useTranslation } from 'react-i18next';
-// [F19] expo-device import removed with the DEV agent-send simulator button.
+// expo-device import removed with the DEV agent-send simulator button.
 import * as Clipboard from 'expo-clipboard';
 import { COLORS, SPACING, SHADOWS, BORDER_RADIUS, GRADIENTS } from '../../constants/theme';
 import { Ionicons } from '@expo/vector-icons';
@@ -59,7 +59,7 @@ const DashboardScreen = ({ navigation }: NativeStackScreenProps<AppParamList, 'D
     // Fetch real on-chain balances when screen focuses
     const [isLoadingBalances, setIsLoadingBalances] = React.useState(false);
     const [balanceError, setBalanceError] = React.useState<string | null>(null);
-    // D-7 fix: Track when balances were last successfully fetched
+    // Track when balances were last successfully fetched
     const [lastBalanceUpdate, setLastBalanceUpdate] = React.useState<number | null>(null);
 
     const refreshBalances = useCallback(async () => {
@@ -151,7 +151,7 @@ const DashboardScreen = ({ navigation }: NativeStackScreenProps<AppParamList, 'D
     const fiatTotal = portfolioTotal(walletAssets);
     const fiatTotalAge = totalAgeLabel(fiatTotal, t);
 
-    // N-4: Real queue sync - warn user that queued txs require re-signing since
+    // Real queue sync - warn user that queued txs require re-signing since
     // we can't persist signed raw transactions (private key would need to be
     // held in memory). Clearing the queue is the correct behavior because the
     // offline-queued records are _intents_, not signed transactions.
@@ -173,7 +173,7 @@ const DashboardScreen = ({ navigation }: NativeStackScreenProps<AppParamList, 'D
         );
     };
 
-    // [F19] handleTestAgentTransaction (DEV agent-send simulator) removed.
+    // handleTestAgentTransaction (DEV agent-send simulator) removed.
 
     return (
         <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background }]}>
@@ -290,7 +290,7 @@ const DashboardScreen = ({ navigation }: NativeStackScreenProps<AppParamList, 'D
                         ) : fiatTotalAge ? (
                             <Text style={styles.stalenessText}>{fiatTotalAge}</Text>
                         ) : null}
-                        {/* D-7 fix: Show staleness indicator when balances are old or failed */}
+                        {/* Show staleness indicator when balances are old or failed */}
                         {balanceError ? (
                             <Text style={styles.stalenessText}>{balanceError}</Text>
                         ) : lastBalanceUpdate && (Date.now() - lastBalanceUpdate > 5 * 60 * 1000) ? (

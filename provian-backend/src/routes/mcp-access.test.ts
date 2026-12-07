@@ -132,7 +132,7 @@ describe('the admit set is closed', () => {
  * and is gitignored), so it must declare the onboarding flag explicitly false: deploy-env.sh
  * merges env vars additively, and an ABSENT line would leave a previous Cloud Run `true` live.
  */
-describe('the deploy template keeps /mcp closed pre-flip', () => {
+describe('the deploy template keeps /mcp closed until PUBLIC_LAUNCH', () => {
   const fs = require('fs') as typeof import('fs');
   const path = require('path') as typeof import('path');
   const parse = (text: string): Record<string, string> => {
@@ -143,7 +143,7 @@ describe('the deploy template keeps /mcp closed pre-flip', () => {
     }
     return out;
   };
-  // PUBLIC_LAUNCH is set on Cloud Run at the flip, never from the file: pre-flip it is 'false'.
+  // PUBLIC_LAUNCH is set on Cloud Run at launch, never from the file: in the file it is 'false'.
   const judge = (text: string): McpAccessVerdict => {
     const env = parse(text);
     return explainMcpAccess(null, { PUBLIC_LAUNCH: 'false', MCP_AGENT_ONBOARDING: env.MCP_AGENT_ONBOARDING });

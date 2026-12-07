@@ -1,5 +1,5 @@
 /**
- * completeEscrow repair branch + creditEscrowStatsOnce — Pass-3 #17.
+ * completeEscrow repair branch + creditEscrowStatsOnce.
  *
  * #17: completeEscrow / processAutoReleases set stats_credited=true BEFORE the
  *   credit + escrow_completed PEs. A crash between the claim and the credit left

@@ -2,7 +2,7 @@ import { ActionTouchable } from '../../components/ScreenActions';
 import { confirmCommonsWrite } from '../../components/commons/CommonsWriteSheet';
 import { errorDisplayCopy } from '../../i18n/displayCopy';
 /**
- * CommonsForumPost — one post with its threaded conversation underneath (§3).
+ * CommonsForumPost — one post with its threaded conversation underneath.
  *
  * - The post at the top: full body, votes, the ⋯ menu (Report, Question this post, Message the
  * author, View profile), and — when it has been questioned — the challenge box in plain words.

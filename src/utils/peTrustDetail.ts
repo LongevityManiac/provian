@@ -1,5 +1,5 @@
 /**
- * peTrustDetail — the Trust Layer §2.2 view of one PE, extracted from the raw
+ * peTrustDetail — the Trust Layer view of one PE, extracted from the raw
  * relay PE document.
  *
  * The PE detail screen renders witness class, evidence class, output digests,
@@ -9,9 +9,9 @@
  * adverse-linkage marker. Every value here is METADATA ONLY: hashes are hashes,
  * never content; a device serial is never surfaced even when present.
  *
- * This reader is deliberately DEFENSIVE. Pass 1 landed these fields on the
+ * This reader is deliberately DEFENSIVE. The relay keeps these fields on the
  * canonical `provenance_envelopes` document, but a given relay build may name a
- * field differently or omit it entirely; the §2.2 rule is "use what it returns
+ * field differently or omit it entirely; the rule is "use what it returns
  * and render — for absent ones", never invent an endpoint or a value. So every
  * field is read across its plausible names and falls back to null. Pure +
  * typed (no `any`), so the screen stays clean.
@@ -40,7 +40,7 @@ export interface PeInputOriginView {
 }
 
 /**
- * The hardware-attestation metadata slot (§2.9). Every field is metadata about
+ * The hardware-attestation metadata slot. Every field is metadata about
  * the attestation, NEVER a device serial (which the relay does not surface).
  */
 export interface PeHardwareWitnessView {
@@ -256,7 +256,7 @@ function extractAdverse(raw: Record<string, unknown>): { isAdverse: boolean; adv
 }
 
 /**
- * Extract the §2.2 trust-layer view from a raw relay PE document. Never throws;
+ * Extract the trust-layer view from a raw relay PE document. Never throws;
  * an unrecognized shape yields an all-empty detail (the screen renders "—").
  */
 export function extractPeTrustDetail(raw: unknown): PeTrustDetail {

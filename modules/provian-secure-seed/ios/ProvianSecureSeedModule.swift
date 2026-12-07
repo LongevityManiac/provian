@@ -14,7 +14,7 @@
 //
 // Contract the JS side relies on (src/core/wallet/secureSeedStore.ts):
 //   * set NEVER deletes any other keychain item and NEVER replaces an existing one: it only adds. If
-// the named item exists it throws ERR_SEED_ITEM_EXISTS (round 2 — the JS side stages a new
+// the named item exists it throws ERR_SEED_ITEM_EXISTS (the JS side stages a new
 //     seed in an EMPTY slot, reads it back, and only then retires the old slot; an in-place update
 //     would destroy the old value before the new one is proven).
 //   * get returns nil ONLY when the item does not exist. Every other outcome — cancel, failed auth,

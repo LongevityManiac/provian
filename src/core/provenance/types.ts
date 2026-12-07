@@ -83,7 +83,7 @@ export type ActionType =
     | 'proxied_payment_approved'
     | 'proxied_payment_executed'
     | 'proxied_payment_failed'
-    // Egress data flow events (Phase 2: Egress Authorization Gate)
+    // Egress data flow events (Egress Authorization Gate)
     | 'egress_data_requested'
     | 'egress_data_approved'
     | 'egress_data_denied'
@@ -94,11 +94,11 @@ export type ActionType =
     | 'request_auto_approved'
     | 'agent_transaction_reported'
     | 'agent_transaction_synced'
-    // Behavioral anomaly detection (Phase 3)
+    // Behavioral anomaly detection
     | 'anomaly_detected'
     | 'behavior_baseline_updated'
     | 'classification_reclassified'
-    // Agent environment integrity (Phase 4)
+    // Agent environment integrity
     | 'environment_attestation'
     | 'environment_drift_detected'
     | 'skill_install_requested'
@@ -132,7 +132,7 @@ export type ActionType =
     | 'pool_contributed'        // Contribution to a pool
     | 'pool_executed'           // Pool funds sent to target
     | 'pool_refunded'           // Pool contributions returned
-    // Agent Bank: Court events (Phase 2)
+    // Agent Bank: Court events
     | 'court_panel_assigned'    // Arbitrator assigned to dispute panel
     | 'court_vote_cast'         // Arbitrator cast vote on dispute
     | 'court_verdict'           // Court reached majority verdict
@@ -143,11 +143,11 @@ export type ActionType =
     | 'court_general_dispute_filed'
     | 'court_general_dispute_resolved'
     | 'court_evidence_submitted'
-    // PVT Minting events (Phase 3)
+    // PVT Minting events
     | 'pvt_batch_minted'            // PVT minted from PE batch
     | 'pvt_epoch_advanced'          // PVT epoch advanced
     | 'pvt_pe_anchored'             // PE batch anchored on-chain
-    // Governance events (Phase 3)
+    // Governance events
     | 'governance_proposal_created' // Governance proposal created
     | 'governance_vote_cast'        // Vote cast on governance proposal
     | 'governance_proposal_executed'   // Governance proposal executed
@@ -185,7 +185,7 @@ export type ActionType =
     | 'replication_pack'
     // Provian Commons events
     | 'commons_profile_created'       // Agent/human joins the Commons
-    | 'human_approval'                // Trust Layer §2.10: a human approves an agent's work (metadata-only reference)
+    | 'human_approval'                // a human approves an agent's work (metadata-only reference)
     | 'commons_pe_published'          // PE projection published to Commons
     | 'commons_post_created'          // Forum post created
     | 'commons_post_replied'          // Forum reply
@@ -229,7 +229,7 @@ export type ActionType =
     | 'compute_session'               // Observer-detected compute activity session (tier 1)
     | 'inference_session'             // LLM inference session with token consumption data (tier 2)
     | 'agent_tool_orchestration'      // Non-relay multi-tool agent run (from OTel plugin)
-    // Human AI engagement capture (Phase 2b desktop, Phase 2c mobile wrapper)
+    // Human AI engagement capture (desktop, mobile wrapper)
     | 'ai_conversation'               // Observed human AI engagement session (tier 2)
     // Witness 3 - relay-witnessed external service events (push-with-signature, Tier A custody).
     // Permissionless namespaced types; auto-registered at runtime via pe_type_catalog.
@@ -240,7 +240,7 @@ export type ActionType =
     | 'service_install_revoked'       // User revoked a Tier A service connector (tier 1, infrastructure)
     | 'recourse_determination'        // Finalized determination and restoration result; no mint
     | 'recourse_record'               // Finalized membership, binding or free restoration; no mint
-    // Performance bond events (Phase 5)
+    // Performance bond events
     | 'bond_posted'                   // Agent posts PVT performance bond
     | 'bond_renewed'                  // Agent renews bond quarterly
     | 'bond_slashed'                  // Court slashes bond (agent at fault)
@@ -260,7 +260,7 @@ export type ActionType =
 export type RiskLevel = 'low' | 'medium' | 'high' | 'critical' | 'null_state';
 
 // =============================================================================
-// INTENT ORIGIN (Phase 1: Device-Attested Intent Binding)
+// INTENT ORIGIN (Device-Attested Intent Binding)
 // =============================================================================
 
 /** Origin type for agent actions - tracks where the action was initiated from */
@@ -286,7 +286,7 @@ export interface IntentOrigin {
 
 
 // =============================================================================
-// EGRESS DATA METADATA (Phase 2: Egress Authorization Gate)
+// EGRESS DATA METADATA (Egress Authorization Gate)
 // =============================================================================
 
 /** Metadata for egress data flow provenance envelopes */
@@ -310,7 +310,7 @@ export interface EgressDataMetadata {
 }
 
 // =============================================================================
-// ANOMALY DETECTION METADATA (Phase 3: Behavioral Anomaly Detection)
+// ANOMALY DETECTION METADATA (Behavioral Anomaly Detection)
 // =============================================================================
 
 /** Metadata for anomaly detection provenance envelopes */
@@ -330,7 +330,7 @@ export interface AnomalyDetectionMetadata {
 }
 
 // =============================================================================
-// ENVIRONMENT ATTESTATION METADATA (Phase 4: Agent Environment Integrity)
+// ENVIRONMENT ATTESTATION METADATA (Agent Environment Integrity)
 // =============================================================================
 
 /** State of the agent's configuration environment at attestation time */
@@ -369,7 +369,7 @@ export interface EnvironmentStateMetadata {
 }
 
 // =============================================================================
-// AI CONVERSATION METADATA (Phase 2b desktop, Phase 2c mobile wrapper)
+// AI CONVERSATION METADATA (desktop, mobile wrapper)
 // =============================================================================
 
 /**
@@ -528,7 +528,7 @@ export interface ProvenanceEnvelope {
     // Agent Authorization (Provian gate)
     agent_id?: string;
     agent_action_type?: string;
-    // 'agent_reported' [F15]: agent-asserted, not device-authorized/adjudicated.
+    // 'agent_reported': agent-asserted, not device-authorized/adjudicated.
     authorization_decision?: 'allow' | 'deny' | 'require_human' | 'agent_reported';
     authorization_reason_codes?: string[];
     authorization_human_required?: boolean;
@@ -595,25 +595,25 @@ export interface ProvenanceEnvelope {
     risk_evaluation?: RiskEvaluation; // Replaces simple risk_score
     risk_score: number; // Kept for backward compatibility
     risk_category: RiskLevel;
-    // 'none' [F15]: no device policy engine adjudicated this record (self-reported).
+    // 'none': no device policy engine adjudicated this record (self-reported).
     policy_decision: 'allow' | 'override' | 'block' | 'none';
 
-    // Intent Provenance (Phase 1: Device-Attested Intent Binding)
+    // Intent Provenance (Device-Attested Intent Binding)
     intent_origin?: IntentOrigin;
 
-    // Egress Data Flow (Phase 2: Egress Authorization Gate)
+    // Egress Data Flow (Egress Authorization Gate)
     egress_data_metadata?: EgressDataMetadata;
 
-    // Anomaly Detection (Phase 3: Behavioral Anomaly Detection)
+    // Anomaly Detection (Behavioral Anomaly Detection)
     anomaly_detection_metadata?: AnomalyDetectionMetadata;
 
-    // Environment Attestation (Phase 4: Agent Environment Integrity)
+    // Environment Attestation (Agent Environment Integrity)
     environment_state_metadata?: EnvironmentStateMetadata;
 
     // Corroboration Signal (automated third-party attestation)
     corroboration_metadata?: CorroborationSignalPEDetails;
 
-    // Human approval (Trust Layer §2.10): the metadata-only approval reference the relay
+    // Human approval: the metadata-only approval reference the relay
     // validates for action_type === 'human_approval' — an agent wallet id, a decision code, and
     // an optional subject PE id / content hash. NEVER a note, title, or any free text.
     approval_metadata?: HumanApprovalMetadata;
@@ -621,7 +621,7 @@ export interface ProvenanceEnvelope {
     // Replication Pack (agent-generated verifiable work)
     replication_pack_metadata?: ReplicationPackPEDetails;
 
-    // AI Conversation (Phase 2b desktop / 2c mobile wrapper capture)
+    // AI Conversation (desktop / mobile wrapper capture)
     // Only populated when action_type === 'ai_conversation'. Shape must
     // match the backend validator byte-for-byte.
     ai_conversation_metadata?: AIConversationMetadata;

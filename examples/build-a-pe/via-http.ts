@@ -1,5 +1,5 @@
 /**
- * Build-a-PE via bespoke HTTP (Trust Layer §2.11). The public reads need no account;
+ * Build-a-PE via bespoke HTTP. The public reads need no account;
  * run this against the deployed relay to fetch the schema, the burn floor, and to
  * verify a presentation. The authenticated batch format is printed from the schema.
  *

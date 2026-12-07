@@ -1,7 +1,7 @@
 /**
  * Session fingerprint hash for `ai_conversation` PEs.
  *
- * Recipe (PHASE_2B_DESIGN_NOTES.md §5, locked at 2b sign-off):
+ * Recipe:
  *
  *   SHA-256(
  *     LEN32(provider)         || utf8(provider)
@@ -18,7 +18,7 @@
  * `pluginName` is the surface tag; it keeps fingerprints from a desktop
  * session and a mobile session for the same user on the same provider from
  * colliding by construction. Desktop uses `"llm_session_plugin"`, mobile
- * WebView uses `"mobile_webview"`, Android UsageStats (M7) uses
+ * WebView uses `"mobile_webview"`, Android UsageStats uses
  * `"mobile_usage_stats"`.
  *
  * Byte-identical inputs produce identical hashes. The mobile and desktop

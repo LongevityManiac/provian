@@ -1,5 +1,5 @@
 /**
- * Accrual end line (shutdown coverage,).
+ * Accrual end line (shutdown coverage).
  *
  * Provian may discontinue minting. The Terms of Service (Section 24.3) promise that it then
  * announces a shutdown date and runs ONE final settlement of the PVT earned before that date;

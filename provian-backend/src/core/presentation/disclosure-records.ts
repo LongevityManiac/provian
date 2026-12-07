@@ -1,6 +1,6 @@
 /**
  * Requester-named disclosure — the RELAY'S derivation of a disclosed record from a presented PE
- * (2026-10-10). The presenter hands over the PE and its two-hop proof; `proveMeterFact` has already
+ *. The presenter hands over the PE and its two-hop proof; `proveMeterFact` has already
  * proven identity, ownership and anchoring. This module derives, from the complete PE the relay
  * verified against its hash:
  *

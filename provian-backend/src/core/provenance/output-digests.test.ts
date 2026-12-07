@@ -1,4 +1,4 @@
-/** Trust Layer build §2.3 — `output_digests` normalizer, with RED controls per branch. */
+/** `output_digests` normalizer, with RED controls per branch. */
 import {
   normalizeOutputDigests,
   isValidStoredOutputDigests,

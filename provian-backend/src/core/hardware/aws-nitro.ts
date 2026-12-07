@@ -1,5 +1,5 @@
 /**
- * AWS Nitro Enclaves attestation document — §2.9.
+ * AWS Nitro Enclaves attestation document.
  *
  * COSE_Sign1 (CBOR tag 18 optional) = [protected {1: -35 (ES384)}, unprotected, payload, sig].
  * payload = CBOR map { module_id, timestamp, digest 'SHA384', pcrs {i: bytes}, certificate (DER),

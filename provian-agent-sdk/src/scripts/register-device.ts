@@ -31,7 +31,7 @@ import * as path from 'path';
 import { cliCommand, HOSTED_BUNDLE } from '../cli-command';
 import { execFileSync, execSync } from '../quiet-child';
 import { createHash, randomUUID } from 'crypto';
-// WS3 : the shared, tested hook composer — one source for global install,
+// The shared, tested hook composer — one source for global install,
 // prior-hook merge, and per-repo composition (replaces this file's former copy).
 import { installGlobal as sharedInstallGlobal } from '../hook-install';
 import { getCredentialsPath, readCredentialsFile, writeCredentialsFile } from './credentials';
@@ -91,7 +91,7 @@ export const API_SECRET_ARGV_REFUSAL =
  *      <api_key>:<api_secret>, owner=agent
  *   3. otherwise → human, Bearer <wallet_session_token>
  *
- * SECURITY (S2): in agent-token mode the only credential is the single-use
+ * SECURITY: in agent-token mode the only credential is the single-use
  * agent-token. It is the Bearer value for the one /v1/devices/register POST and
  * is never combined with the agent api-key/secret.
  */
@@ -352,8 +352,7 @@ function sec1UncompressedHex(x: string, y: string): string {
 export function parseArgs(argv: string[]): Record<string, string | boolean> {
   const args: Record<string, string | boolean> = {};
   for (let i = 0; i < argv.length; i++) {
-    // Re-audit LOW-2 (docs/audit/chunk_h_reaudit_2026_05.md §4 LOW-2):
-    // the original chain had a duplicate `--git-username` clause and was
+    // The original chain had a duplicate `--git-username` clause and was
     // missing `else` between the first three branches, leaving the chain
     // structurally inconsistent. Rewritten as a uniform else-if chain.
     if (argv[i] === '--token' && argv[i + 1]) args.token = argv[++i];
@@ -575,7 +574,7 @@ async function confirmOverwriteExisting(
 }
 
 // ---------------------------------------------------------------------------
-// Git hook installation — WS3 : delegate to the shared composer so the
+// Git hook installation — delegate to the shared composer so the
 // device path merges the user's prior global hooks (hole A) and composes per
 // repo exactly like setup-hook and the agent bootstrap. `merged` names any prior
 // global hooks copied forward, surfaced to the operator.
@@ -826,7 +825,7 @@ export async function runRegisterDeviceCli(argv?: readonly string[]): Promise<vo
       console.log('  Note: agent-owned devices are forced to software attestation by the relay.\n');
     }
 
-    // SECURITY (S2): in agent-token mode the agent-token is the SOLE credential
+    // SECURITY: in agent-token mode the agent-token is the SOLE credential
     // and is isolated to this one /v1/devices/register POST - never combined
     // with the api-key/secret and never routed through any other request.
     const authHeader = buildRegisterAuthHeader({

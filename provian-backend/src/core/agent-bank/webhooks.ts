@@ -63,7 +63,7 @@ async function resolveAndValidateWebhookUrl(url: string): Promise<string[]> {
     }
     addresses = [hostname];
   } else {
-    // Phase 2.23 (D3-H-7): query BOTH A and AAAA records and reject if
+    // Query BOTH A and AAAA records and reject if
     // any address resolves to a private range. The previous code only
     // checked resolve4 - an attacker could publish a public A record
     // and a private AAAA record, and node-fetch / undici would happily
@@ -365,7 +365,7 @@ async function deliverToSubscriptions(
             return;
           }
 
-          // F22: pin the SOCKET to the pre-validated IP so DNS cannot rebind
+          // Pin the SOCKET to the pre-validated IP so DNS cannot rebind
           // between validate and connect. The previous code passed this
           // https.Agent to the global `fetch` as `agent` — but Node's fetch is
           // undici, which IGNORES `agent` (it takes `dispatcher`), so the custom

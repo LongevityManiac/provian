@@ -1,19 +1,13 @@
-name: website-canary-guard
+name: Website guard
 # GitHub only registers a workflow (and its schedule) after a push that changes this file.
 
-# Permanent tripwire for OPEN_ITEMS.md finding #3 (2026-07-06): the internal
-# tracker (OPEN_ITEMS.md / MEMORY.md) must never be compiled into a
-# client-served asset. The /internal open-items dashboard and its
-# gen-open-items pipeline were removed after the tracker was found compiled
-# into a public, unauthenticated /_next/static/ chunk. This job does a real
-# production build of the marketing site and fails if the OPEN_ITEMS canary
-# appears anywhere in the static export (out/) — i.e. if any future change
-# re-wires tracker content into a public bundle. Mirrors the Dockerfile guard
-# that fails the deploy image build.
+# Builds the production marketing site and fails if the canary planted in
+# internal material appears anywhere in the static export (out/), so no build
+# change can wire internal content into a public, client-served asset. Mirrors
+# the Dockerfile guard that fails the deploy image build.
 #
-# SOLO-DEVELOPER CI SHAPE (2026-09-06): no push trigger. This full Next build runs
-# on a PR that touches the marketing site, nightly against master (part of the
-# standing safety net), and on demand — never on a push.
+# No push trigger: it runs on a PR that touches the site, nightly against master
+# and on demand.
 on:
   pull_request:
     branches: [master]
@@ -28,7 +22,7 @@ concurrency:
   group: website-guard-${{ github.ref }}
   cancel-in-progress: true
 
-# F44: least-privilege default token for every job; a job that needs more declares its own.
+# Least-privilege default token for every job; a job that needs more declares its own.
 permissions:
   contents: read
 
@@ -36,7 +30,7 @@ jobs:
   website-canary-guard:
     runs-on: ubuntu-latest
     timeout-minutes: 10  # observed max 1.7 min (98 runs incl. its typecheck.yml era, Aug-Sep 2026); 3x headroom, rounded up to 5
-    name: website canary guard (no tracker in bundle)
+    name: website guard (no internal content in bundle)
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -56,12 +50,12 @@ jobs:
         working-directory: provian-website
         run: npm run build
 
-      - name: Fail if the OPEN_ITEMS canary leaked into any client-served asset
+      - name: Fail if the internal-content canary leaked into any client-served asset
         working-directory: provian-website
         run: |
           CANARY='PROVIAN-CANARY-OI-7c19'
           if grep -rIl "$CANARY" out; then
-            echo "::error::OPEN_ITEMS.md content leaked into the client bundle — canary '$CANARY' found in provian-website/out. A build pipeline is pulling internal tracker content into a public, client-served asset. See OPEN_ITEMS.md finding #3 (2026-07-06)."
+            echo "::error::Internal content leaked into the client bundle: canary '$CANARY' found in provian-website/out. A build pipeline is pulling internal content into a public, client-served asset."
             exit 1
           fi
           echo "OK: canary '$CANARY' absent from provian-website/out — no internal tracker content in the client bundle."

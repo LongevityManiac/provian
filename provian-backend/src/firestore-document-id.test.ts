@@ -1,5 +1,5 @@
 /**
- * F62 — isValidFirestoreDocumentId is the guard that keeps a caller-supplied id
+ * isValidFirestoreDocumentId is the guard that keeps a caller-supplied id
  * from ever reaching Firestore `.doc()` (which throws synchronously on a '/', and
  * in an async middleware turns that throw into a process-killing unhandled
  * rejection). RED controls: the exact crash trigger ('/') and the reserved shapes
@@ -8,7 +8,7 @@
 import { describe, it, expect } from '@jest/globals';
 import { isValidFirestoreDocumentId } from './firestore-document-id';
 
-describe('isValidFirestoreDocumentId (F62 crash guard)', () => {
+describe('isValidFirestoreDocumentId (crash guard)', () => {
   it('RED: rejects a value containing "/" (the exact `.doc()` throw trigger)', () => {
     expect(isValidFirestoreDocumentId('pvn_live_/aaaaaaaaaaaaaa')).toBe(false);
     expect(isValidFirestoreDocumentId('a/b')).toBe(false);

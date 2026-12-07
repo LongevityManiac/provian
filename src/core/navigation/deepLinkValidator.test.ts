@@ -6,7 +6,7 @@ import { deepLinkValidator, isPromiseImportLink } from './deepLinkValidator';
 // provian://promise fallback) and keep rejecting everything else — while still
 // accepting the pre-existing provian:// invite links.
 
-describe('deepLinkValidator — promise-import allowlist (C3)', () => {
+describe('deepLinkValidator — promise-import allowlist', () => {
   it('accepts the https universal promise link and surfaces d (query) + k (fragment)', () => {
     const parsed = deepLinkValidator('https://provian.ai/p?d=CIPHERTEXT#k=SECRETKEY');
     expect(parsed).not.toBeNull();

@@ -1,6 +1,5 @@
 /**
- * work package shared burn-consumption ledger + minimum-burn floor (Part 1,
- *) — unit tests + RED controls.
+ * Shared burn-consumption ledger + minimum-burn floor — unit tests + RED controls.
  *
  * The ledger's job is the GLOBAL single-use fence, the caller's-own-verified
  * burn fence, AND the per-action minimum-burn floor. Each is exercised with a
@@ -75,7 +74,7 @@ describe('assertBurnRowUsable', () => {
     catch (e) { expect(e).toBeInstanceOf(BurnConsumptionError); expect((e as BurnConsumptionError).status).toBe(403); }
   });
 
-  // ─── minimum-burn floor (Part 1) — the RED control for the floor check ───────
+  // ─── minimum-burn floor — the RED control for the floor check ───────
   it('RED sub-floor burn → 400 INSUFFICIENT_BURN_AMOUNT; at-floor and above pass', () => {
     const floor = 15n * ONE_PVT;
     // sub-floor (14.999… PVT) refuses

@@ -299,7 +299,7 @@ export function createHumanWalletRegistrationHandler(
       });
     }
 
-    // F46: bind wallet_address onto the users doc HERE — the authenticated
+    // Bind wallet_address onto the users doc HERE — the authenticated
     // (wallet-HMAC) path — because POST /v1/users no longer persists a
     // caller-supplied address. `req.user.id === userId`, so a user binds only
     // their OWN address to their OWN users doc; an attacker can no longer create a

@@ -382,11 +382,11 @@ describe('reputation verify (JWKS) — reachable + RED controls', () => {
 });
 
 // =============================================================================
-// pe_fact PROVIAN CO-SIGN (F61). The presenter signature + on-chain anchor prove
+// pe_fact PROVIAN CO-SIGN. The presenter signature + on-chain anchor prove
 // the PEs exist and the presenter holds a live key; NEITHER proves the PEs belong
 // to the presenter or that a burn was consumed. Provian co-signs those two facts
 // and the requester REQUIRES it. Each property ships with its RED control.
-describe('pe_fact Provian co-sign — required at verify (F61)', () => {
+describe('pe_fact Provian co-sign — required at verify', () => {
   it('POSITIVE: a genuinely co-signed pe_fact VERIFIES on-chain', async () => {
     readContractMock.mockResolvedValue(true);
     const { presentation, challenge } = buildPeFactPresentation();
@@ -404,7 +404,7 @@ describe('pe_fact Provian co-sign — required at verify (F61)', () => {
   });
 
   it('RED: a co-sign minted with an ATTACKER Ed25519 key (real anchored PEs) is refused', async () => {
-    // The classic F61 forgery: attacker controls its presenter key and cites a real
+    // The classic co-sign forgery: attacker controls its presenter key and cites a real
     // anchored PE, but cannot produce Provian\'s co-sign. It mints one with its OWN
     // key reusing the kid; verified against the real JWKS → bad_signature.
     const attacker = crypto.generateKeyPairSync('ed25519');

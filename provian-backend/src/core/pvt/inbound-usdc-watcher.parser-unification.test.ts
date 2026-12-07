@@ -81,7 +81,7 @@ function auditParserBinding(source: string): { localDeclaration: boolean; import
   };
 }
 
-describe(' follow-up (a): inbound imports the shared canonical-native-index parser', () => {
+describe('inbound imports the shared canonical-native-index parser', () => {
   const source = fs.readFileSync(INBOUND_SOURCE_PATH, 'utf8');
 
   it('inbound-usdc-watcher.ts declares no local parser and imports the shared one', () => {
@@ -186,7 +186,7 @@ function seedCanonicalHumanAuthority(db: ReturnType<typeof createFakeFirestore>)
   });
 }
 
-describe(' follow-up (b): inbound admission binds to the SHARED parser', () => {
+describe('inbound admission binds to the SHARED parser', () => {
   const parser = parseCanonicalNativeAddressIndex as jest.MockedFunction<
     typeof parseCanonicalNativeAddressIndex
   >;

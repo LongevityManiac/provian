@@ -393,7 +393,7 @@ describe('turn watcher: a fresh page is where old threads are opened from', () =
         expect(turnsAdded(p)).toBe(1);
     });
 
-    it('review round 1: a slow page that moves 15 s after the history-link tap still opens (no record)', async () => {
+    it('a slow page that moves 15 s after the history-link tap still opens (no record)', async () => {
         const p = await openPage('claude', '/new');
         const a = p.put('<a href="/chat/0123456789abcdef/"><span>old</span></a>');
         a.addEventListener('click', ev => ev.preventDefault());
@@ -435,7 +435,7 @@ describe('turn watcher: a fresh page is where old threads are opened from', () =
         expect(turnsAdded(p)).toBe(1);
     });
 
-    it('review round 1: a router that moves on press, before the click arrives, still opens', async () => {
+    it('a router that moves on press, before the click arrives, still opens', async () => {
         const p = await openPage('claude', '/new');
         const a = p.put('<a href="/chat/0123456789abcdef"><span>old</span></a>');
         a.addEventListener('pointerdown', () => p.nav('/chat/0123456789abcdef'));
@@ -462,7 +462,7 @@ describe('turn watcher: a fresh page is where old threads are opened from', () =
         expect(turnsAdded(p)).toBe(0);
     });
 
-    it('review round 1: a bare move with no other page change, turns 1.8 s later, still counts', async () => {
+    it('a bare move with no other page change, turns 1.8 s later, still counts', async () => {
         const p = await openPage('claude', '/new');
         // Interval runs fall at +4 s and +8 s from the script's start (the page opened at +0.5 s).
         // Move just after the +4 s run, so without a run on the move the next is far away.
@@ -480,7 +480,7 @@ describe('turn watcher: a fresh page is where old threads are opened from', () =
         ['a search-dialog option', '<div role="dialog"><div role="option"><span>old chat</span></div></div>'],
         ['a cmdk row in a search dialog', '<div role="dialog"><div cmdk-item=""><span>old chat</span></div></div>'],
         ['an aside list row', '<aside><li><span>old chat</span></li></aside>'],
-    ])('review round 1: an old chat opened from %s (not a link) counts nothing', async (_name, html) => {
+    ])('an old chat opened from %s (not a link) counts nothing', async (_name, html) => {
         const p = await openPage('grok', '/');
         const row = p.put(html);
         const target = row.querySelector('span') as Element;
@@ -520,7 +520,7 @@ describe('turn watcher: a fresh page is where old threads are opened from', () =
         expect(turnsAdded(p)).toBe(1);
     });
 
-    it('review round 2: two thread links touched, the page then moves to the first one: still opened', async () => {
+    it('two thread links touched, the page then moves to the first one: still opened', async () => {
         const p = await openPage('claude', '/new');
         const a = p.put('<a href="/chat/aaaaaaaaaaaaaaaa"><span>a</span></a>');
         const b = p.put('<a href="/chat/bbbbbbbbbbbbbbbb"><span>b</span></a>');
@@ -548,7 +548,7 @@ describe('turn watcher: a fresh page is where old threads are opened from', () =
         expect(turnsAdded(p)).toBe(1);
     });
 
-    it('review round 2: a created voice chat posts its turn at once, before the arrival window ends', async () => {
+    it('a created voice chat posts its turn at once, before the arrival window ends', async () => {
         const p = await openPage('claude', '/new');
         p.nav('/chat/0123456789abcdef');
         await p.advance(600);
@@ -557,7 +557,7 @@ describe('turn watcher: a fresh page is where old threads are opened from', () =
         expect(turnsAdded(p)).toBe(1);
     });
 
-    it('review round 2: the row window is measured to the move, not to when the page is looked at', async () => {
+    it('the row window is measured to the move, not to when the page is looked at', async () => {
         const p = await openPage('grok', '/');
         const row = p.put('<nav><li><span>old chat</span></li></nav>');
         p.tap(row.querySelector('span') as Element);
@@ -570,7 +570,7 @@ describe('turn watcher: a fresh page is where old threads are opened from', () =
         expect(turnsAdded(p)).toBe(0);
     });
 
-    it('review round 2: a suggestion option under the composer (not a sidebar or dialog) is not a history row', async () => {
+    it('a suggestion option under the composer (not a sidebar or dialog) is not a history row', async () => {
         const p = await openPage('perplexity', '/');
         const opt = p.put('<main><div role="listbox"><div role="option"><span>suggestion</span></div></div></main>');
         p.tap(opt.querySelector('span') as Element);
@@ -582,7 +582,7 @@ describe('turn watcher: a fresh page is where old threads are opened from', () =
         expect(turnsAdded(p)).toBe(1);
     });
 
-    it('review round 2: a voice dialog\'s own button is not a history row', async () => {
+    it('a voice dialog\'s own button is not a history row', async () => {
         const p = await openPage('claude', '/new');
         const dlg = p.put('<div role="dialog"><button aria-label="end voice"><span>x</span></button></div>');
         p.tap(dlg.querySelector('span') as Element);
@@ -593,7 +593,7 @@ describe('turn watcher: a fresh page is where old threads are opened from', () =
         expect(turnsAdded(p)).toBe(1);
     });
 
-    it('review round 2: typing in the composer after a sidebar tap makes the typed chat a creation', async () => {
+    it('typing in the composer after a sidebar tap makes the typed chat a creation', async () => {
         const p = await openPage('grok', '/');
         p.tap(p.put('<nav><button><span>model</span></button></nav>').querySelector('span') as Element);
         await p.advance(1_000);
@@ -607,7 +607,7 @@ describe('turn watcher: a fresh page is where old threads are opened from', () =
         expect(pathChanges(p)).toEqual([expect.objectContaining({ created: true })]);
     });
 
-    it('review round 3: typing in a search dialog, then Enter to open a result, is still an open', async () => {
+    it('typing in a search dialog, then Enter to open a result, is still an open', async () => {
         const p = await openPage('claude', '/new');
         p.tap(p.put('<nav><button><span>search</span></button></nav>').querySelector('span') as Element);
         const input = p.put('<div role="dialog"><input type="search"></div>').querySelector('input') as Element;
@@ -621,7 +621,7 @@ describe('turn watcher: a fresh page is where old threads are opened from', () =
         expect(turnsAdded(p)).toBe(0);
     });
 
-    it('review round 3: after the arrival window, a remount of many turns is ordinary engagement again', async () => {
+    it('after the arrival window, a remount of many turns is ordinary engagement again', async () => {
         const p = await openPage('perplexity', '/');
         p.nav('/search/what-is-2-2-abcDEF123');
         await p.advance(300);
@@ -635,7 +635,7 @@ describe('turn watcher: a fresh page is where old threads are opened from', () =
         expect(turnsAdded(p)).toBe(2);
     });
 
-    it('review round 1: an empty render between the move and the turns does not use up the check', async () => {
+    it('an empty render between the move and the turns does not use up the check', async () => {
         const p = await openPage('claude', '/new');
         p.nav('/chat/0123456789abcdef');
         p.put('<div class="spinner"></div>', p.main);
@@ -664,7 +664,7 @@ describe('turn watcher: a fresh page is where old threads are opened from', () =
         expect(turnsAdded(p)).toBe(0);
     });
 
-    it('RED control (review round 2): link to an old thread, then a same-URL replaceState, is not creation', async () => {
+    it('RED control: link to an old thread, then a same-URL replaceState, is not creation', async () => {
         const p = await openPage('claude', '/new');
         p.openLink('/chat/0123456789abcdef');
         p.rename('/chat/0123456789abcdef');
@@ -697,7 +697,7 @@ describe('turn watcher: a fresh page is where old threads are opened from', () =
         expect(pathChanges(p)).toEqual([expect.objectContaining({ created: false })]);
     });
 
-    it('RED control (review round 2): a temporary chat that moves to a thread is not creation', async () => {
+    it('RED control: a temporary chat that moves to a thread is not creation', async () => {
         const p = await openPage('chatgpt', '/?temporary-chat=true');
         p.addTurn({ 'data-turn-key': 't1' });
         await p.advance(500);

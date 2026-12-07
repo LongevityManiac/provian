@@ -1,15 +1,15 @@
 /**
- * recordAgentSwapPE tests (Fix F1 + F37 idempotency).
+ * recordAgentSwapPE tests (ownership, verification, hash chain, idempotency).
  *
- * The POST /:wallet_id/swap/record handler previously (a) had NO ownership
+ * The POST /:wallet_id/swap/record handler must not (a) skip the ownership
  * check (it re-fetched the wallet by path param, so a forged swap PE could be
- * attributed to ANY wallet_id), (b) accepted `tx_to_mismatch` from
+ * attributed to ANY wallet_id), (b) accept `tx_to_mismatch` from
  * verifyEvmContractCall - which discards the sender check because `to` is
- * evaluated before `from` - and (c) wrote the PE directly to pe_history,
- * bypassing the atomic hash-chain helper. Fix F1 closed (a)-(c).
+ * evaluated before `from` - or (c) write the PE directly to pe_history,
+ * bypassing the atomic hash-chain helper.
  *
- * F37 (S2 2026-09-10): swap/record also had NO tx_hash idempotency, unlike its
- * transfer/record and burn/record siblings — so ONE real base tx could be
+ * swap/record also needs tx_hash idempotency, like its transfer/record and
+ * burn/record siblings — without it ONE real base tx could be
  * replayed into thousands of agent_token_swap PEs, each a fresh pe_id that
  * increments pe_count (inflating the bond trust discount, governance score and
  * leaderboard rank). These tests lock the fixed behaviour, including the RED
@@ -53,7 +53,7 @@ const baseParams = {
 };
 
 /**
- * In-memory `swap_record_claims` store so the F37 idempotency marker
+ * In-memory `swap_record_claims` store so the idempotency marker
  * (.create → ALREADY_EXISTS on replay → .get) is exercised end to end. A
  * duplicate .create throws Firestore's ALREADY_EXISTS (code 6). The mock
  * generatePE below runs the atomicEntityWrite callback so the pe_id is stamped
@@ -89,7 +89,7 @@ function makeDeps(): { deps: RouterDeps; store: Map<string, Record<string, unkno
   return { deps: { db } as unknown as RouterDeps, store };
 }
 
-describe('recordAgentSwapPE (Fix F1 + F37)', () => {
+describe('recordAgentSwapPE', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockVerifyEvmTxFrom.mockResolvedValue({ ok: true, blockNumber: 1, confirmations: 5 });
@@ -176,7 +176,7 @@ describe('recordAgentSwapPE (Fix F1 + F37)', () => {
     });
   });
 
-  // RED control (F37): replaying the SAME tx_hash must yield ONE PE and return
+  // RED control: replaying the SAME tx_hash must yield ONE PE and return
   // the original pe_id idempotently — never a second agent_token_swap PE.
   it('is idempotent on tx_hash replay: same tx twice → one PE, original pe_id returned', async () => {
     const { deps } = makeDeps();

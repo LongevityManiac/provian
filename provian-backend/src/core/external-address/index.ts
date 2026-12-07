@@ -183,7 +183,7 @@ export type ExternalAddressControlResult =
   | { readonly ok: false; readonly reason: string };
 
 /**
- * Steps 1–6 of every proof, shared by the agent and person paths (2026-10-01):
+ * Steps 1–6 of every proof, shared by the agent and person paths:
  * load the challenge bound to `subjectKey` (an agent id, or `person:<user_id>`),
  * select the operator-agreed H / H-11 fence, verify the signature at the proof
  * block, read the baseline nonce at the same block, re-validate the fence, and
@@ -410,7 +410,7 @@ export async function proveExternalAddress(
 }
 
 // =============================================================================
-// A PERSON PROVES A WALLET THEY ALREADY HOLD (2026-10-01)
+// A PERSON PROVES A WALLET THEY ALREADY HOLD
 // =============================================================================
 
 export interface ProvePersonExternalAddressParams {

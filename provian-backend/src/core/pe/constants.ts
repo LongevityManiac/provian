@@ -1,7 +1,7 @@
 /**
  * Provenance Envelope chain constants.
  *
- * Phase 2.14 - Theme 7 fix. The string literal `'genesis'` was scattered
+ * The string literal `'genesis'` was scattered
  * across writers and validators (server.ts, agent-wallet.ts, conformance,
  * pe-utils, etc.). Using a string literal is fragile: a typo in one
  * writer ("genesys", "GENESIS") would break the chain anchor and the

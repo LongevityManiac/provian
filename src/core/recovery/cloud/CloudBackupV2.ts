@@ -208,7 +208,7 @@ export async function createCloudBackup(pin: string, biometricAction?: Biometric
     if (backupLivesInDrive()) assertDriveBackupPassword(pin);
     else validatePin(pin);
 
-    // [Group 1 / M-2] Reading the mnemonic requires a biometric session.
+    // Reading the mnemonic requires a biometric session.
     return await withBiometricAction(translate('biometricPrompts.confirmCloudBackup', 'Confirm cloud backup'), async (biometricAction) => {
         assertBiometricAction(biometricAction);
 
@@ -304,7 +304,7 @@ export async function createCloudBackup(pin: string, biometricAction?: Biometric
         // Last-backup timestamp for the Settings status indicator. Written only
         // after the cloud-side write and verifySync both succeed; not stored
         // inside the encrypted blob since reading it would otherwise require the
-        // PIN. [Group 8 / chunk-i] HMAC-protected so a filesystem-access attacker
+        // PIN. HMAC-protected so a filesystem-access attacker
         // cannot spoof a recent timestamp to mislead the user about backup status.
         await recordBackupMadeNow(rootAccount.evm);
         if (stored.version === 3) await markDriveBackupStrong(rootAccount.evm);

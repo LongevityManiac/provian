@@ -89,7 +89,7 @@ export const VALID_ESTIMATE_ATTESTATION_TIERS: readonly string[] = Object.freeze
 ]);
 
 export interface PVTEstimateParams {
-  /** §2.8 lane the submission would seal under (`witness_class` query); default actor_declared. */
+  /** Witness-class lane the submission would seal under (`witness_class` query); default actor_declared. */
   witnessClass?: string;
   actionType: string;
   /** Attestation tier; defaults to the 'software' baseline. */
@@ -114,7 +114,7 @@ export interface PVTEstimateParams {
   durableSubmissionPath?: boolean;
   /**
    * Scenario input for a Commons speech action type: whether the speaker holds a live pass
-   * (fact-base fixes item 1). Default TRUE — a forum post, reply, vote, flag, want, or job post
+   * Default TRUE — a forum post, reply, vote, flag, want, or job post
    * cannot be written without one, so the quote a caller most needs is the one that mints. Pass
    * false to quote a thread message sent inside an open relationship with no pass (records, 0 PVT).
    */
@@ -297,8 +297,8 @@ export interface SubmitTimeEstimate {
  * generic: its only two callers were `POST /v1/relay/action` and
  * `POST /v1/relay/work-product`, both of which reached `sealActionPE`, which
  * passed NO `deviceAttestationId` and NO `deviceId` ever, structurally.
- * (moved both responses off this estimate; both routes are now retired
- * and their handlers deleted — PE meter, 2026-10-03 — so no relay route calls it.)
+ * (both routes are retired and their handlers deleted with the PE meter, so no relay
+ * route calls it.)
  *
  * Leaving the assumption in place produced a live over-quote the moment
  * flipped `durableSubmissionPath` to true: `action_type` is permissionless on

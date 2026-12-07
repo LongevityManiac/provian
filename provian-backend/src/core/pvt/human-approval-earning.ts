@@ -2,7 +2,7 @@
  * human-approval-earning — the record-time overlay that makes a HUMAN's biometric in-app
  * approval (`human_approval`) MINT at its witness-class base, instead of sealing `record_only`.
  *
- * TWO PINS held `human_approval` at 0 (, — "human_approval is NOT
+ * TWO PINS held `human_approval` at 0 (— "human_approval is NOT
  * record_only; every PE mints, and under class-based admission it earns at its evidence-class
  * base"). The FIRST was the matrix row disposition — now `eligible` + `verified_witness_class`
  * (see `humanApprovalEntry` in proposed-action-policy.ts), so device_tier prices at the class
@@ -74,7 +74,7 @@ export type ApprovalRequestSealRefusal =
   | 'already_sealed';
 
 /**
- * Fix run 2026-10-24: a seal now stamps `sealed_by_pe_id` on the request (pending AND
+ * A seal stamps `sealed_by_pe_id` on the request (pending AND
  * satisfied-by-this-envelope), so a satisfied request is sealable exactly once. A request created
  * before this instant may have been sealed by the earlier code, which left no stamp on the
  * satisfied branch; such a satisfied, unstamped request is treated as already sealed.

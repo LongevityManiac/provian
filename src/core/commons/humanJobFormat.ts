@@ -5,7 +5,7 @@
  * can be unit-tested under vitest without an RN render harness, and so the list
  * screen and the management screen format amounts identically.
  *
- * C8 (Pass-2 Human-Jobs seams): Phase-1 human jobs carry a canonical
+ * Human jobs carry a canonical
  * `budget_pvt` (BigInt 18-decimal atomic string). The old formatter only knew
  * about the deprecated `compensation_amount` / `pvt_amount` fields, so every
  * fixed-PVT job rendered "Negotiable". This helper formats `budget_pvt` first.

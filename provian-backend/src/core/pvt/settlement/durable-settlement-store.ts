@@ -290,9 +290,9 @@ export function validateNewClaim(input: NewClaimInput): string | null {
   if (typeof input.pe_id !== 'string' || !PE_ID.test(normalizePeId(input.pe_id))) {
     return 'invalid_pe_id';
   }
-  // M9 round 2: `leg` is HALF THE DOCUMENT ID and was validated nowhere — not here, and not by
-  // `assertNoLegacyLedgerRows` (a row with `leg: undefined` yields the non-empty `claim_key`
-  // "pe#undefined" and passes cleanly). An unrecognized leg is then dropped by
+  // `leg` is HALF THE DOCUMENT ID, so it is validated here: `assertNoLegacyLedgerRows` does not
+  // catch it (a row with `leg: undefined` yields the non-empty `claim_key`
+  // "pe#undefined" and passes cleanly), and an unrecognized leg is then dropped by
   // `claim-identity.ts`'s record loop, silently disabling every drift check for that row.
   if (!PAYOUT_LEG_ROLES.includes(input.leg)) return 'invalid_leg';
   if (input.claim_kind !== undefined && !isClaimKind(input.claim_kind)) return 'invalid_claim_kind';
@@ -552,19 +552,19 @@ export async function registerClaimsBulk(
 
 /** Page through the ledger; never an unbounded single read (discipline). */
 /**
- * Refuse to run a cycle while any PRE-M8 ledger row is present.
+ * Refuse to run a cycle while any LEGACY (`pe_key`-keyed) ledger row is present.
  *
- * M9 — the M8 rekey moved the doc id and the sort key from `pe_key` to `claim_key`, with no
- * migration and no guard. A real Firestore `orderBy('claim_key')` EXCLUDES documents that lack
- * the field, so a pre-M8 row is invisible to `readLedgerPage` — and therefore to `selectLaneWork`
+ * The ledger's doc id and sort key are `claim_key`; legacy rows were keyed by `pe_key` and were
+ * never migrated. A real Firestore `orderBy('claim_key')` EXCLUDES documents that lack
+ * the field, so a legacy row is invisible to `readLedgerPage` — and therefore to `selectLaneWork`
  * and to the inlet's `claimKeyOf(peId,'sole')` existence check. The PE would be silently
  * re-registered under `pe#sole` with the SAME claim id, no drift detected; and if the orphan had
  * already settled on chain, that re-registration reverts `ClaimAlreadySettled` and wedges the
- * cycle. `writeLedgerSettlement` resuming a pre-M8 batch has the mirror problem: `member.leg` is
+ * cycle. `writeLedgerSettlement` resuming a legacy batch has the mirror problem: `member.leg` is
  * `undefined`, so the writeback lands on `pe#undefined` and the real row stays `settled:false`.
  *
  * ORDERED AND CURSORED ON `claim_id`. It is unique by this module's central invariant and it is
- * carried by pre-M8 rows as well as post-M8 ones, so it is the one field that is both a safe
+ * carried by legacy rows as well as current ones, so it is the one field that is both a safe
  * cursor and visible on exactly the population this guard exists to find. (`pe_id` is NOT unique
  * now that one act owns several rows, and a Firestore single-value cursor positions after ALL
  * documents sharing that value, so a page boundary inside a `pe_id` group skipped the rest of it.)
@@ -2030,9 +2030,9 @@ async function allLegsSettled(db: SettlementDb, peId: string): Promise<boolean> 
  * (`record_points_atomic`) or, after a recognized corroboration, the lifted total — so a
  * COMPLETE set sums to exactly the base or to at least the lifted total. Anything smaller is a
  * partial set (a crash between legs, or a deferred leg whose sibling settled) and stays
- * `eligible`, where the leg-sum audit (`leg-sum-audit.ts`) finds and repairs it. A set strictly
+ * `eligible`. A set strictly
  * between base and lifted is a MIXED set (legs cut from two totals); it is not flipped either,
- * and the audit reports it. A PE with no enrichment row returns true so the existing `missing`
+ * and stays as it is. A PE with no enrichment row returns true so the existing `missing`
  * accounting in `writeLedgerSettlement` fires (nothing can be flipped on a missing doc).
  */
 async function legacyActSetComplete(
@@ -2153,7 +2153,7 @@ export async function writeLedgerSettlement(
       tally.deferred_partial += 1;
       continue;
     }
-    // M5 — the `eligible` → `minted` flip zeroes this row's settlement
+    // The `eligible` → `minted` flip zeroes this row's settlement
     // projection, so it goes through the aggregate-aware mutation primitive:
     // the row is re-read in a transaction (the status checks below run on THAT
     // read, not a stale one), the aggregate delta is applied, and the patch is

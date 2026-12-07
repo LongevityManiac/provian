@@ -10,7 +10,7 @@
 //   Its prompt allows BIOMETRIC_STRONG only (AuthenticationHelper.kt:59-67), so a passcode-only
 //   device cannot even generate the key: wallet creation throws.
 //
-// This module keeps F14 (the seed is user-authentication-gated by the OS, 2026-09-09):
+// This module keeps the seed user-authentication-gated by the OS:
 //   * a per-item RSA-2048 Keystore key pair; the private key (the only thing that can unwrap the
 //     item) requires user authentication and is NOT invalidated by biometric enrollment
 //     (setInvalidatedByBiometricEnrollment(false)).
@@ -26,7 +26,7 @@
 //
 // Contract the JS side relies on (src/core/wallet/secureSeedStore.ts):
 //   * set NEVER touches any other item and NEVER replaces an existing one: if the named item exists
-// it throws ERR_SEED_ITEM_EXISTS (round 2 — the JS side stages a new seed in an EMPTY slot,
+// it throws ERR_SEED_ITEM_EXISTS (the JS side stages a new seed in an EMPTY slot,
 //     reads it back, and only then retires the old slot). It writes one file atomically (AtomicFile).
 //   * probe never prompts and never decrypts: absent / present / invalidated / unrecoverable / unknown.
 //     'invalidated' ONLY from KeyPermanentlyInvalidatedException; a key the Keystore reports missing

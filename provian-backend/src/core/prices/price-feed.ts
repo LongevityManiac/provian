@@ -1,5 +1,5 @@
 /**
- * The wallet's USD price feed, served by the relay (item 5).
+ * The wallet's USD price feed, served by the relay.
  *
  * The app used to call api.coingecko.com directly from the phone. CoinGecko's
  * CDN blocks by client IP (a CloudFront 403 was observed from an ordinary home

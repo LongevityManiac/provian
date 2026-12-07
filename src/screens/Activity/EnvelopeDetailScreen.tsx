@@ -146,7 +146,7 @@ export default function EnvelopeDetailScreen({
     // the earning line is correct even when the base envelope came via the
     // metadata-dropping relay history mapping.
     const [historyEntry, setHistoryEntry] = useState<PVTHistoryEntry | null>(null);
-    // Trust Layer §2.2: witness class, evidence class, output digests, input
+    // Witness class, evidence class, output digests, input
     // origins (pe: resolved), consumption count, hardware-attestation slot,
     // supervision / model / environment, adverse linkage. Read from the canonical
     // relay PE doc; null while loading or when the relay carries none of it.
@@ -263,7 +263,7 @@ export default function EnvelopeDetailScreen({
         return () => { cancelled = true; };
     }, [envelopeId]);
 
-    // Trust Layer §2.2: fetch the trust-layer view of this PE. Best effort —
+    // Fetch the trust-layer view of this PE. Best effort —
     // a failure or an all-empty detail simply hides the section. Metadata only.
     useEffect(() => {
         let cancelled = false;
@@ -371,8 +371,8 @@ export default function EnvelopeDetailScreen({
         && (!!envelope.risk_category || typeof envelope.risk_score === 'number'
             || !!envelope.policy_decision || riskFactors.length > 0);
 
-    // §2.2 derived state: "what it earned" (eligible PVT projection, else record-only)
-    // and the input origins grouped by class in the ruling's order.
+    // "what it earned" (eligible PVT projection, else record-only)
+    // and the input origins grouped by class in their defined order.
     const showTrust = trust !== null && hasTrustDetail(trust);
     const trustEarnedLabel = historyEntry?.currentSettlementProjectionPVT != null
         ? `~${historyEntry.currentSettlementProjectionPVT} PVT`
@@ -446,7 +446,7 @@ export default function EnvelopeDetailScreen({
                     </View>
                 )}
 
-                {/* Trust Layer §2.2 — witness class, evidence class + earned, output
+                {/* Witness class, evidence class + earned, output
                     digests, input origins by class (pe: resolved to the cited party),
                     consumption reverse-index count, hardware-attestation metadata,
                     supervision / model / environment, adverse linkage. Hashes render
@@ -1099,7 +1099,7 @@ const styles = StyleSheet.create({
         marginTop: SPACING.s,
     },
 
-    // Trust Layer §2.2
+    // Trust Layer
     trustBadgeRow: {
         flexDirection: 'row',
         alignItems: 'center',

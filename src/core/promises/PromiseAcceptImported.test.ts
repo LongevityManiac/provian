@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-// P4-06 — the RECIPIENT side of the share-link "Open to accept" flow. A promise
+// The RECIPIENT side of the share-link "Open to accept" flow. A promise
 // imported via the E2E share link / QR lands as an `owed_to_me` 'pending' record
 // whose only prior actions (Fulfill/Dispute/Broken) all threw Invalid transition.
 // acceptImportedPromise / declineImportedPromise give the recipient a real

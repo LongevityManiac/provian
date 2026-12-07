@@ -84,7 +84,7 @@ const PromiseListScreen = ({ navigation, route }: any) => {
     };
 
     const handleLongPress = (promise: PromiseType) => {
-        // P4-11: the long-press sheet offers Mark Fulfilled / Dispute, which are
+        // The long-press sheet offers Mark Fulfilled / Dispute, which are
         // valid only from 'accepted' and throw Invalid transition on 'pending'.
         // Open it for 'accepted' only. A pending promise is accepted/declined
         // from its detail screen (tap through), not settled from here.

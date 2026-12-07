@@ -1,5 +1,5 @@
 /**
- * finding #2 — a create entry must be reachable when the active list is
+ * A create entry must be reachable when the active list is
  * non-empty.
  *
  * PromiseListScreen's only "create promise" entry used to live inside

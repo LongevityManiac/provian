@@ -1,6 +1,6 @@
 /**
- * PE METER (app) — the phone's batcher (: every act mints once, from one
- * signed batch per day since 2026-10-04 — was hourly). The reference client is the SDK's `provian-agent-sdk/src/meter/batcher.ts`;
+ * PE METER (app) — the phone's batcher (every act mints once, from one
+ * signed batch per day). The reference client is the SDK's `provian-agent-sdk/src/meter/batcher.ts`;
  * this is the same protocol for the phone, under wallet auth.
  *
  * Once a day — and immediately before any presentation or on-demand payout, so those always reflect
@@ -302,8 +302,7 @@ export class PhoneBatcher {
     }
 
     /**
-     * Send everything recorded so far, right before a presentation or an on-demand payout (the operator,
-     * 2026-10-04), so the relay's totals and pending claims include the latest acts. When the relay
+     * Send everything recorded so far, right before a presentation or an on-demand payout, so the relay's totals and pending claims include the latest acts. When the relay
      * holds this device to its 5-minute rule, wait that out once and send again.
      */
     async flushBeforeUse(options: { readonly sleep?: (ms: number) => Promise<void> } = {}): Promise<SendReport> {
@@ -751,7 +750,7 @@ export class PhoneBatcher {
         let remaining: number | null = null;
         // Filed but not yet acknowledged: backed up and acknowledged together, once per
         // MAILBOX_BACKUP_EVERY_ITEMS and at the end — a backup re-reads every record file, so one per
-        // page made a large backlog crawl and starved the screens (live, 2026-10-23).
+        // page made a large backlog crawl and starved the screens.
         let unacked: { mailbox_id: string; path: string }[] = [];
         const settle = async (): Promise<boolean> => {
             if (unacked.length === 0) return true;

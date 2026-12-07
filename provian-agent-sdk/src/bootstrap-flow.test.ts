@@ -485,7 +485,7 @@ describe('renderBootstrapOutcome — a link that did not file is a FAILURE, not 
       const text = out({ grokDetected: true });
       expect(text).toMatch(/writes NO session files/);
       expect(text).toMatch(/do not repoint/);
-      // A hooks LANE, never the forge's webhooks (§5 names those): whole word only.
+      // A hooks LANE, never the forge's webhooks: whole word only.
       const hooksLane = /\bhooks\b/;
       expect(hooksLane.test('otherwise from Grok hooks')).toBe(true);
       expect(hooksLane.test('through the forge webhooks')).toBe(false);

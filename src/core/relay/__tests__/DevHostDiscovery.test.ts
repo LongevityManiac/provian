@@ -1,12 +1,11 @@
 /**
- * L-24 (Chunk I follow-up) regression tests for DevHostDiscovery.
+ * Regression tests for DevHostDiscovery's production-HTTPS guard.
  *
- * The pre-existing G-3 SECURITY FIX guard at the bottom of
- * resolveRelayBaseUrl was intended to "never return an HTTP URL in
- * production" but only ran for the PRODUCTION_RELAY_URL fallback branch.
- * A misconfigured EXPO_PUBLIC_PROVIAN_RELAY_URL=http://... baked into a
- * release build would have shipped over plain HTTP. Tightened to fire
- * on every non-DEV return path; these tests pin the new contract.
+ * The guard at the bottom of resolveRelayBaseUrl must "never return an
+ * HTTP URL in production" on every non-DEV return path, not only the
+ * PRODUCTION_RELAY_URL fallback branch: a misconfigured
+ * EXPO_PUBLIC_PROVIAN_RELAY_URL=http://... baked into a release build must
+ * never ship over plain HTTP. These tests pin that contract.
  */
 
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
@@ -29,7 +28,7 @@ beforeEach(() => {
 });
 
 describe('resolveRelayBaseUrl in production (__DEV__ = false)', () => {
-    it('throws on a non-HTTPS env override (L-24 fix)', () => {
+    it('throws on a non-HTTPS env override', () => {
         (globalThis as { __DEV__?: boolean }).__DEV__ = false;
         process.env.EXPO_PUBLIC_PROVIAN_RELAY_URL = 'http://api.example.com';
         expect(() => resolveRelayBaseUrl()).toThrow(/HTTPS/);
@@ -65,7 +64,7 @@ describe('resolveRelayBaseUrl in dev (__DEV__ = true)', () => {
     // Dev-discovery fallback path is intentionally NOT covered here because
     // exercising it loads expo-constants, which the vitest runtime cannot
     // transform (see DevHostDiscovery.ts header comment). The path is
-    // gated on __DEV__ === true, so the L-24 prod-HTTPS guard never
+    // gated on __DEV__ === true, so the prod-HTTPS guard never
     // applies to it; the env-override and prod-fallback branches above
     // cover the security-relevant cases.
 });

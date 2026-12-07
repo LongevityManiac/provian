@@ -1,5 +1,5 @@
 /**
- * PromiseShareCrypto — E2E-encrypted REMOTE promise share link (C3).
+ * PromiseShareCrypto — E2E-encrypted REMOTE promise share link.
  * ==================================================================
  *
  * The remote promise path (two people NOT co-located) previously delivered NO
@@ -181,7 +181,7 @@ function assertPromisePayload(o: unknown): asserts o is PromiseQRPayload {
     if (typeof p.theyGave !== 'string' || typeof p.theyOwe !== 'string') {
         throw new Error('PromiseShare: missing terms');
     }
-    // Pass-3 #46: `who` (required) and `creatorName` (optional) MUST be strings.
+    // `who` (required) and `creatorName` (optional) MUST be strings.
     // The import path derives the local record's display name from creatorName /
     // who; an object-shaped value previously slipped through (validateTextField
     // no-opped on non-strings) and rendered "[object Object]".
@@ -191,7 +191,7 @@ function assertPromisePayload(o: unknown): asserts o is PromiseQRPayload {
     if (p.creatorName !== undefined && typeof p.creatorName !== 'string') {
         throw new Error('PromiseShare: creatorName must be a string');
     }
-    // Pass-3 #14: numeric date fields must be finite numbers, or `format(new
+    // Numeric date fields must be finite numbers, or `format(new
     // Date(bad))` throws at render — a persistent whole-app ErrorBoundary crash.
     if (typeof p.timestamp !== 'number' || !Number.isFinite(p.timestamp)) {
         throw new Error('PromiseShare: missing/invalid timestamp');

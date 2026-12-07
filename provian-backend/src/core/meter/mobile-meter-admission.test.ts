@@ -1,5 +1,5 @@
 /**
- * Fix run 2026-10-24 (CC launch audit M1): the phone batch limiter keys on the authenticated
+ * The phone batch limiter keys on the authenticated
  * wallet, never on the device id the caller names in its own token, and server.ts wires the
  * admission, the chain-owner check and the owner-bound tip/proofs reads into the phone routes.
  */

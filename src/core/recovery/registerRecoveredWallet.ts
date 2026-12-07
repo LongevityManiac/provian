@@ -2,7 +2,7 @@
  * registerRecoveredHumanWallet
  * ============================
  *
- * addendum (E2E finding #1): decouple relay-credential recovery from
+ * Decouples relay-credential recovery from
  * human-wallet registration on the seed-import recovery path.
  *
  * ImportRecoveryPhraseScreen used to CHAIN the two:
@@ -68,7 +68,7 @@ export async function registerRecoveredHumanWallet(
 ): Promise<void> {
     // Best-effort recovery first (a success seeds the auth secret registration
     // would otherwise auto-recover for itself). A rejection here must NOT abort
-    // the registration leg below — that was finding #1.
+    // the registration leg below.
     // round-robin fairness: did the relay DEFINITIVELY answer recovery (recovered, or
     // owner-missing → fresh account)? Only then may registration carry an address proof. A proof
     // can displace an unproven registration of the address — including the key holder's OWN intact

@@ -1,4 +1,4 @@
-/** Trust Layer build §2.5 / the vocabulary: live, identical shape, Standing always present,
+/** The vocabulary: live, identical shape, Standing always present,
  * fail closed, windows, shares, measurements, predicate-only volume, never-seen pattern keys. */
 import {
   assembleVocabulary, computeActorVocabulary, isStandingField, STANDING_FIELD_PREFIX, VocabularyUnavailableError,
@@ -102,7 +102,7 @@ describe('assembleVocabulary', () => {
     expect(human['actor.is_agent']).toBe(0);
     // governance_score is GONE.
     expect(Object.keys(agent).some((k) => k.includes('governance'))).toBe(false);
-    // close-out: every always-present Standing fact the verifier requires is materialized for
+    // Every always-present Standing fact the verifier requires is materialized for
     // every actor (so a real presentation is never refused standing_withheld).
     expect(STANDING_ALWAYS_PRESENT_FIELDS.length).toBeGreaterThanOrEqual(7);
     expect(missingStandingFields(agent)).toEqual([]);
@@ -234,7 +234,7 @@ describe('assembleVocabulary', () => {
     expect(human['accountability.human_approvals_cited']).toBe(1);
   });
 
-  it('Composition facets flatten with distinct counts; presentations produced only (no verified counter, §2.7)', () => {
+  it('Composition facets flatten with distinct counts; presentations produced only (no verified counter)', () => {
     const stats = { ...emptyActorStats('alice'), pe_count: 4, models: { claude: 3, gpt: 1 }, environments: { container: 4 }, regions: { 'us-east': 1 }, measurements: { [SHA]: 2 } };
     const v = assembleVocabulary({ ...base, stats, presentationsProduced: 7, presentationsRecent: 2, presentationsWindowed: { 30: 2, 90: 5, 365: 7 } });
     expect(v['composition.model_families']).toBe(2);
@@ -328,7 +328,7 @@ describe(' windows (UTC-day granular, from the day buckets)', () => {
   });
 });
 
-describe(' item 5 — dynamic patterns: never-seen keys read 0; non-pattern fields refused', () => {
+describe('dynamic patterns: never-seen keys read 0; non-pattern fields refused', () => {
   const facts = assembleVocabulary({ ...base, stats: statsWith([{ type: 'coding_session', family: 'agent', cls: 'device_tier' }]) });
 
   it('the ONE pattern table recognizes every family of dynamic key the assembly materializes', () => {
@@ -424,7 +424,7 @@ function failingOn(db: FakeFirestore, collection: string): FakeFirestore {
   });
 }
 
-describe('computeActorVocabulary (live; fail closed — item 2)', () => {
+describe('computeActorVocabulary (live; fail closed)', () => {
   it('reads actor_stats_v1 + the graph + counts through a Firestore', async () => {
     const v = await computeActorVocabulary({ db: seededDb() as never, nowMs: T0 }, base.principal);
     expect(v['continuity.chain_depth']).toBe(1);
@@ -486,7 +486,7 @@ describe('computeActorVocabulary (live; fail closed — item 2)', () => {
   });
 });
 
-describe('disclosure over the vocabulary (§2.5/§2.6)', () => {
+describe('disclosure over the vocabulary', () => {
   const facts = { 'continuity.chain_depth': 120, 'standing.adverse_events': 1, 'standing.bond_active': 0, 'work.total': 120 };
 
   it('standing.* can be neither redacted nor withheld behind a predicate; other fields can', () => {
@@ -524,7 +524,7 @@ describe('disclosure over the vocabulary (§2.5/§2.6)', () => {
 });
 
 // =============================================================================
-// Trust layer extension (2026-10-10): independent payers (windowed), inbound windows, issuer roots
+// Independent payers (windowed), inbound windows, issuer roots
 // =============================================================================
 describe('2026-10-10 money.independent_payers + money.witnessed_inbound windows', () => {
   const PAYER_A = '0x' + 'a1'.repeat(20);

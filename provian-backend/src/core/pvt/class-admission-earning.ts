@@ -2,8 +2,8 @@
  * class-admission-earning — the record-time overlay that lets a NEVER-SEEN action type, witnessed
  * by a non-actor key, MINT at its witness-class base on its first submission.
  *
- * THE RULING. Class-based earning admission (, ratified; was to land it; the
- * boundary is): a PE type the network has never seen earns at its evidence-class base on its
+ * THE RULE. Class-based earning admission: a PE type the network has never seen earns at its
+ * evidence-class base on its
  * first submission, and a matrix row is an OVERRIDE only. An unknown type witnessed by a non-actor
  * key — a registered device bound to the envelope, a chain watcher, a forge webhook, a hardware
  * attestation — mints at that witness class's base; an unknown type carrying only the actor's own

@@ -1,5 +1,5 @@
 /**
- * Google Cloud Confidential Space / Confidential VM attestation token — §2.9.
+ * Google Cloud Confidential Space / Confidential VM attestation token.
  *
  * A JWT issued by `https://confidentialcomputing.googleapis.com` (its OIDC discovery names the
  * JWKS), signed by Google's attestation signer. Claims: `eat_nonce` (the nonce the workload

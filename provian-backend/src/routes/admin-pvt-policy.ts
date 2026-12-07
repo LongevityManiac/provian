@@ -102,7 +102,7 @@ function authenticateAdmin(req: Request, res: Response): boolean {
     res.status(401).json({ error: 'Unauthorized' });
     return false;
   }
-  // CSRF backstop (F2/F26/F57/F65): mutating admin routes must carry application/json.
+  // CSRF backstop: mutating admin routes must carry application/json.
   if (!jsonContentTypeOkForMutation(req, res)) return false;
   return true;
 }
@@ -129,7 +129,7 @@ function actionTypeParam(req: Request): string {
   }
 }
 
-// F55: audit identity is the un-spoofable primaryOperatorId (x-ops-basic-user);
+// Audit identity is the un-spoofable primaryOperatorId (x-ops-basic-user);
 // x-operator-id is recorded only as asserted. See ./operator-identity.
 
 export function createAdminPVTPolicyRouter(deps: AdminPVTPolicyRouterDeps): Router {

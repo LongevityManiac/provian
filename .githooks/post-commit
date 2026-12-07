@@ -1,6 +1,6 @@
 #!/bin/sh
 # --- Provian PE Hook Start ---
-# Local commit capture for THIS repo (pre-flip close).
+# Local commit capture for THIS repo.
 #
 # This repo sets core.hooksPath=.githooks, so git ignores BOTH .git/hooks/ and
 # the global ~/.provian/hooks/ — only .githooks/ runs. Without a post-commit here
@@ -13,8 +13,8 @@
 # Disable:   export PROVIAN_DISABLE_HOOK=1
 # Uninstall: npx @provian/agent-sdk@latest setup-hook --remove   (marker-delimited)
 #
-# The global WS3 SDK capture (3bffca61) still ships at flip for every OTHER repo;
-# this file is the this-repo-only pre-flip equivalent and is not descoped by it.
+# The global SDK hook capture covers every OTHER repo; this file is the
+# this-repo-only equivalent and is not descoped by it.
 
 if [ "$PROVIAN_DISABLE_HOOK" = "1" ]; then
   exit 0

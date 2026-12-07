@@ -151,23 +151,19 @@ type RegistrationScopeResult =
  * The wallet ids whose ACTIVE installs the caller may register an identity
  * under — always the caller's OWN wallet only.
  *
- * F59 (S2 2026-09-10): Part 2 had extended this to add the LINKED HUMAN's
- * wallet whenever an agent self-registered (`target === caller`), on the theory
- * that the human's accepted beneficiary link is standing authorization for the
- * agent to bind "its OWN git identity" on the human's repos. But nothing in this
- * router can verify that the caller-supplied `author_key` IS the agent's own git
- * identity — so the extension let a linked agent bind ANY author key (e.g. the
- * human's most prolific third-party contributor's email) on the human's install,
- * crediting that contributor's commits to the agent's wallet (20% to the agent,
- * 80% to the human, for work neither performed). Worse, it broke the /complete
+ * The LINKED HUMAN's wallet is deliberately NOT a candidate when an agent
+ * self-registers (`target === caller`). The human's accepted beneficiary link is
+ * not standing authorization for the agent to bind "its OWN git identity" on the
+ * human's repos: nothing in this router can verify that the caller-supplied
+ * `author_key` IS the agent's own git identity, so a linked agent could bind ANY
+ * author key (e.g. the human's most prolific third-party contributor's email) on
+ * the human's install, crediting that contributor's commits to the agent's
+ * wallet for work neither performed. It would also break the /complete
  * handoff's core invariant ("only the OWNER's authenticated call can mint a
- * challenge with its wallet as source_owner") — an agent's /challenge call could
- * mint a challenge naming the human as source_owner, then the agent completed it
- * alone.
+ * challenge with its wallet as source_owner").
  *
- * The scope is now the caller's own installs only. Binding an author key on the
- * HUMAN's install therefore requires the two-party handoff this same commit
- * built: the HUMAN issues the challenge under its own wallet auth (so
+ * Binding an author key on the HUMAN's install therefore requires the two-party
+ * handoff: the HUMAN issues the challenge under its own wallet auth (so
  * source_owner is the human, vouched by the human), and the AGENT completes it
  * via /author-mappings/complete with its key signature. No unproven key binds.
  */
@@ -743,8 +739,8 @@ export function createAgentAttributionRouter(deps: AgentAttributionRouterDeps): 
         res.status(400).json({ error: 'mapping_id is required' });
         return;
       }
-      // Authority (, replacing the 2026-08-16 extension): the original
-      // vouching wallet — or, Part 2, the AGENT the mapping credits
+      // Authority: the original
+      // vouching wallet — or the AGENT the mapping credits
       // withdrawing its own signed consent. Never a new install owner, which
       // would be orphaning by authority. See revokeAuthorMapping.
       const existed = await revokeAuthorMapping(deps.db, {

@@ -145,7 +145,7 @@ export interface ToolContext {
    * closures on the provided `id` and is NEVER returned to the caller nor placed
    * in any tool argument or result — this is what lets present sign a
    * binding without the sovereign key ever entering the model
-   * context (F32). Deliberately ABSENT on the remote endpoint, which holds no
+   * context. Deliberately ABSENT on the remote endpoint, which holds no
    * durable key material and is handed pre-signed fields instead. Throws when no
    * completed local identity exists (run create_wallet first).
    */

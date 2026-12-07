@@ -1,6 +1,6 @@
 import { withBiometricAction } from '../../core/security/biometricAction';
 /**
- * A restored wallet reads its OWN relay record (2026-10-02: "I just recovered my wallet. PVT/PE
+ * A restored wallet reads its OWN relay record ("I just recovered my wallet. PVT/PE
  * isn't loading").
  *
  * The dashboard reads PEs and PVT by relay user_id. After a cloud restore on a fresh device, the

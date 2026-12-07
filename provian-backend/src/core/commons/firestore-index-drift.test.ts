@@ -1,5 +1,5 @@
 /**
- * Firestore composite-index drift tripwire (residual, 2026-09-22).
+ * Firestore composite-index drift tripwire.
  *
  * Every query the Commons modules can build must be served by an index DECLARED in
  * `firestore.indexes.json`. The fake Firestore the unit tests run on needs no indexes, so a

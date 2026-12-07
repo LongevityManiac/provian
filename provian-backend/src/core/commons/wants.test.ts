@@ -1,5 +1,5 @@
 /**
- * work package O7 — wants board + want→fulfiller match tests.
+ * Wants board + want→fulfiller match tests.
  *
  * Harness: a compact in-memory Firestore fake (supporting exactly the query shapes
  * `wants.ts` issues), with a `runTransaction` that delegates to the same store so the

@@ -1114,7 +1114,7 @@ export function makeCompletionTransactionalEmitter(
           });
         },
       });
-      // Trust Layer build §2.12 : the JOBS witness is this escrow-release join. A relay
+      // The JOBS witness is this escrow-release join. A relay
       // job whose escrow just released on-chain gets a chain-witnessed `job_completed` outcome
       // record beside the escrow row (record_only by matrix — the escrow row mints the value).
       await emitJobsJoinRecord(db, chainId, generate, deps, emission, completionCanonicalId);
@@ -1154,8 +1154,8 @@ export async function resolveRelayEscrowJob(
 export const JOBS_JOIN_LOCK_SUFFIX = ':job_completed';
 
 /**
- * Emit the `job_completed` record for a relay job whose escrow released on-chain (§2.12,
- * run-log the Jobs watcher IS the escrow-release join). Best-effort AFTER the escrow row
+ * Emit the `job_completed` record for a relay job whose escrow released on-chain (the Jobs
+ * watcher IS the escrow-release join). Best-effort AFTER the escrow row
  * committed (the minting row is never held hostage to bookkeeping); locked per canonical log so a
  * replay cannot land a second record. Actor = the release's value receiver (the assigned worker),
  * counterparty = the poster (the depositor). The witness IS the chain log, so the row declares

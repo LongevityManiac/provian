@@ -1,5 +1,5 @@
 /**
- * Two-sim proof against the deployed relay (2026-10-17): the detail screen synced its promise to
+ * Two-sim proof against the deployed relay: the detail screen synced its promise to
  * `countered` and then kept showing "Waiting for Bob". A relay sync updates the stored record in
  * place; `loadPromise` handed React that same object again, so nothing re-rendered.
  *
@@ -32,7 +32,7 @@ describe('PromiseDetailScreen re-renders after a relay sync', () => {
     });
 });
 
-// Two-sim proof (2026-10-17): opening the counter's link while the promise was already on screen
+// Two-sim proof: opening the counter's link while the promise was already on screen
 // adopted its terms, but navigating to the screen already showing it does not remount it, so the
 // screen kept "waiting for the terms". Every open from a link or notification now carries a fresh
 // `openedAt`, and the screen reloads when it changes.
@@ -62,7 +62,7 @@ describe('a link or notification for the promise already on screen reloads it', 
     });
 });
 
-// Two-sim proof (2026-10-17): a declined counter's timeline row read "Negotiation_rejected".
+// Two-sim proof: a declined counter's timeline row read "Negotiation_rejected".
 // RED control: remove the negotiation_rejected branch in renderEvent and this fails.
 describe('the timeline never shows a raw event type for a decline', () => {
     it('negotiation_rejected renders the translated "Declined"', () => {

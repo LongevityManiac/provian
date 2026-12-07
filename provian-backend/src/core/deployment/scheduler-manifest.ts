@@ -64,7 +64,7 @@ export interface LiveJob {
   readonly schedule: string;
   readonly endpoint: string | null;
   readonly nonHttpTarget?: string | null;
-  /** The job's httpTarget.headers, if any. Used to flag a baked-in x-scheduler-secret (F43). */
+  /** The job's httpTarget.headers, if any. Used to flag a baked-in x-scheduler-secret. */
   readonly headers?: Record<string, string> | null;
 }
 
@@ -83,7 +83,7 @@ export function jobTargetFromUri(uri: string | null | undefined): { endpoint: st
 }
 
 /** Header keys a Cloud Scheduler job must NEVER carry: a plaintext shared secret readable with
- *  cloudscheduler.jobs.get. OIDC (audience-bound, SA-verified) is the sole scheduler auth (F43). */
+ *  cloudscheduler.jobs.get. OIDC (audience-bound, SA-verified) is the sole scheduler auth. */
 const FORBIDDEN_JOB_HEADER_KEYS = ['x-scheduler-secret', 'x-admin-secret'] as const;
 
 export interface ReconcileResult {
@@ -244,7 +244,7 @@ export function reconcileScheduler(input: {
   }
 
   // (6) No job (enabled OR paused) may carry a plaintext shared secret in its headers.
-  //     F43 GUARD: a scheduler-secret baked into httpTarget.headers is readable with
+  //     GUARD: a scheduler-secret baked into httpTarget.headers is readable with
   //     cloudscheduler.jobs.get and alone fires REAL PVT9 settlement — OIDC is the sole auth.
   for (const j of liveJobs) {
     const headers = j.headers ?? {};

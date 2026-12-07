@@ -55,7 +55,7 @@ const verbose = args.includes('--verbose');
 
 const extensions = new Set(['.md', '.markdown', '.txt', '.json', '.ts', '.tsx', '.js', '.mjs', '.html', '.htm']);
 // Directories and files outside the product-copy surface: archives, generated
-// output, dependency trees, historical run logs, and this guard itself.
+// output, dependency trees, internal records, and this guard itself.
 const exempt = [
   /(^|\/)DECISIONS\.md$/, /(^|\/)OPEN_ITEMS\.md$/, /(^|\/)STATUS\.md$/, /(^|\/)WP_SCOPE\.md$/,
   /(^|\/)CLAUDE\.md$/, /(^|\/)AGENTS\.md$/, /(^|\/)README\.md$/,

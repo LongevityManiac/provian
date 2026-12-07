@@ -195,7 +195,7 @@ describe('recordFirstPartyBurn — wait + inclusion acceptance', () => {
     expect(store.get(BURN_ID)).toMatchObject({ status: 'recorded', finality: 'provisional' });
   });
 
-  it(' C2: a LIVE in-flight marker is never trampled — no wait → 409; a waiting caller gets its result', async () => {
+  it('a LIVE in-flight marker is never trampled — no wait → 409; a waiting caller gets its result', async () => {
     const c = fakeClock();
     const { db, store } = makeDb();
     store.set(BURN_ID, { status: 'pending', wallet_id: 'aw1', created_at: c.now(), pending_until: c.now() + 120_000 });
@@ -211,7 +211,7 @@ describe('recordFirstPartyBurn — wait + inclusion acceptance', () => {
     expect(mockVerify).not.toHaveBeenCalled();
   });
 
-  it('a waiting caller never takes a burn recorded by a DIFFERENT wallet (F10 holds under the wait)', async () => {
+  it('a waiting caller never takes a burn recorded by a DIFFERENT wallet (the cross-wallet refusal holds under the wait)', async () => {
     const c = fakeClock();
     const { db, store } = makeDb();
     store.set(BURN_ID, { status: 'recorded', verified: true, wallet_id: 'someone-else' });

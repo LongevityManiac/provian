@@ -1,7 +1,7 @@
 import { vi } from 'vitest';
 vi.mock('./protocol-runtime', async () => (await import('./__test-helpers__/protocol-runtime.js')).protocolRuntimeFixture);
 /**
- * Pool withdrawal calldata + address pins (P4-01-SDK).
+ * Pool withdrawal calldata + address pins.
  * - encodeWithdrawContribution byte-exact calldata (selector + bytes32 arg)
  * - poolAddressForChain resolves the institution deployment/PVT9 PoolV3 on Base (not the
  * retired pool, not the older cascade pool) and fails closed on

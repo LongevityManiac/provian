@@ -1,6 +1,6 @@
 /**
  * SUBSCRIPTION (a staked, flat subscription), using the RAIL
- * HANDSHAKE (burn-to-present, Part 1).
+ * HANDSHAKE (burn-to-present).
  *
  * An agent subscribes to a TOPIC — a commons feed / alert channel. A subscription
  * is a rail-mediated commitment, so it commits ONLY behind a live commons

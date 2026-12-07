@@ -24,9 +24,9 @@ name: Build & Publish @provian packages
 #     2FA enrollment). Their equivalent "don't ship it broken" hazard is a
 #     stale/missing gitignored dist/ — so their jobs ALWAYS rebuild dist/ from
 #     source and then verify dist/ + the bin file are inside the packed tarball.
-#     Like the SDK job, they run NO vitest in CI: the cli/mcp suites run in the
-#     manual §2 pre-publish gate (mcp's vite/oxc transform can't resolve its
-#     test-excluding tsconfig on the Linux CI runner; it passes locally).
+#     Like the SDK job, they run no vitest here: the cli and mcp suites run in
+#     the local pre-publish checks (mcp's vite/oxc transform can't resolve its
+#     test-excluding tsconfig on the Linux runner; it passes locally).
 #     The CLI additionally builds against the in-repo agent-sdk (its ^ dep is
 #     not on npm at pack time); --no-save keeps the published ^ range intact.
 #
@@ -39,8 +39,8 @@ name: Build & Publish @provian packages
 #               token and fails unless the registry issues one, so the trusted
 #               publisher is proven without publishing anything.
 #               dry_run wins over publish: a run with both set publishes nothing.
-#   packages  - which package(s) a publish targets. Default 'agent-sdk' keeps
-#               the historical `-f publish=true` meaning (SDK only) intact.
+#   packages  - which package(s) a publish targets. Default 'agent-sdk'
+#               publishes the SDK only.
 #               'agent-sdk-mcp' publishes the SDK and MCP server only.
 #               'all' publishes agent-sdk -> cli -> mcp -> commons in that order
 #               (the CLI's published ^ dep on the SDK resolves for end users only
@@ -53,19 +53,16 @@ name: Build & Publish @provian packages
 # environment registered as the trusted publisher of each package
 # on npmjs.com, and (if you add a protection rule) environment approval.
 #
-# Signing note: this produces UNSIGNED dev binaries. macOS notarization and
-# Windows Authenticode signing are the separate pre-beta release workflow
-# (see OPEN_ITEMS.md). Unsigned helpers run fine when spawned with piped
-# stdio by the observer; signing matters for interactive-launch reputation.
+# Signing note: this produces unsigned binaries. Unsigned helpers run fine when
+# spawned with piped stdio by the observer; signing matters only for
+# interactive-launch reputation.
 
 on:
   # Build (no publish) whenever helper sources or packaging change, so a
   # compile break - especially in the C# helper, which can't be built on the
   # Mac/Linux dev machines - is caught in CI.
-  # SOLO-DEVELOPER CI SHAPE (2026-09-06): no push trigger (never had one) and
-  # deliberately NO nightly schedule — this builds native macOS (billed 10x) and
-  # Windows helpers and publishes packages; a nightly would add real cost with no
-  # standing-safety value. It stays PR-on-native-change + manual dispatch.
+  # No push trigger and no nightly schedule: this builds native macOS (billed 10x)
+  # and Windows helpers, so it runs on a PR that changes them and on manual dispatch.
   pull_request:
     branches: [master]
     paths:
@@ -177,7 +174,7 @@ jobs:
     timeout-minutes: 10  # observed max 1.0 min (1 run, Aug 2026); thin history -> +5; 3x headroom, rounded up to 5
     needs: [build-macos, build-windows]
     if: ${{ github.event_name == 'pull_request' || inputs.packages == 'agent-sdk' || inputs.packages == 'agent-sdk-mcp' || inputs.packages == 'all' }}
-    # F44: the sha256 of the exact tarball this job built + verified. The publish job re-hashes
+    # The sha256 of the exact tarball this job built + verified. The publish job re-hashes
     # the artifact it downloads and refuses to publish unless it matches — so a tampered artifact
     # (or a trojaned action mutating it between download and publish) cannot ship.
     outputs:
@@ -239,7 +236,7 @@ jobs:
             || { echo "::error::the staged npm-shrinkwrap.json was not removed after the pack"; exit 1; }
           echo "The locked dependency tree is in the tarball."
 
-      - name: Record tarball sha256 (F44 — publish job verifies against this)
+      - name: Record tarball sha256 (the publish job verifies against this)
         id: tarball_sha
         working-directory: provian-agent-sdk
         run: |
@@ -263,7 +260,7 @@ jobs:
     timeout-minutes: 10  # observed max 0.9 min (3 runs, Aug 2026); thin history -> +5; 3x headroom, rounded up to 5
     if: ${{ github.event_name == 'workflow_dispatch' && (inputs.packages == 'cli' || inputs.packages == 'all') }}
     outputs:
-      sha256: ${{ steps.tarball_sha.outputs.sha256 }}  # F44: publish-cli verifies against this
+      sha256: ${{ steps.tarball_sha.outputs.sha256 }}  # publish-cli verifies against this
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -322,7 +319,7 @@ jobs:
             console.log('CLI publishes @provian/agent-sdk dep =', dep);
           "
 
-      - name: Record tarball sha256 (F44 — publish-cli verifies against this)
+      - name: Record tarball sha256 (publish-cli verifies against this)
         id: tarball_sha
         working-directory: provian-cli
         run: |
@@ -346,7 +343,7 @@ jobs:
     timeout-minutes: 10  # observed max 0.5 min (4 runs, Aug 2026); thin history -> +5; 3x headroom, rounded up to 5
     if: ${{ github.event_name == 'workflow_dispatch' && (inputs.packages == 'mcp' || inputs.packages == 'agent-sdk-mcp' || inputs.packages == 'all') }}
     outputs:
-      sha256: ${{ steps.tarball_sha.outputs.sha256 }}  # F44: publish-mcp verifies against this
+      sha256: ${{ steps.tarball_sha.outputs.sha256 }}  # publish-mcp verifies against this
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -356,7 +353,7 @@ jobs:
         with:
           node-version: '20'
 
-      # Byte-identical core mirror gate (the manual §3.4 pre-publish check):
+      # Byte-identical core mirror gate:
       # the relay's bundled MCP core must match the canonical provian-mcp core.
       - name: Verify MCP core mirror is in sync
         run: bash scripts/check-mcp-core-mirror.sh
@@ -382,7 +379,7 @@ jobs:
           grep -q 'package/bin/provian-mcp.mjs' contents.txt \
             || { echo "::error::mcp bin/provian-mcp.mjs missing from tarball"; exit 1; }
 
-      - name: Record tarball sha256 (F44 — publish-mcp verifies against this)
+      - name: Record tarball sha256 (publish-mcp verifies against this)
         id: tarball_sha
         working-directory: provian-mcp
         run: |
@@ -482,7 +479,7 @@ jobs:
           name: provian-agent-sdk-tarball
           path: .
 
-      # F44: refuse to publish unless the downloaded tarball hashes to the exact value the
+      # Refuse to publish unless the downloaded tarball hashes to the exact value the
       # package job printed. Guards against a tampered artifact store or a trojaned action
       # mutating the bytes between pack and publish.
       - name: Verify tarball sha256 matches the packed value
@@ -550,7 +547,7 @@ jobs:
           name: provian-cli-tarball
           path: .
 
-      - name: Verify tarball sha256 matches the packed value (F44)
+      - name: Verify tarball sha256 matches the packed value
         run: |
           EXPECTED='${{ needs.pack-cli.outputs.sha256 }}'
           TARBALL=$(ls provian-cli-*.tgz)
@@ -610,7 +607,7 @@ jobs:
           name: provian-mcp-tarball
           path: .
 
-      - name: Verify tarball sha256 matches the packed value (F44)
+      - name: Verify tarball sha256 matches the packed value
         run: |
           EXPECTED='${{ needs.pack-mcp.outputs.sha256 }}'
           TARBALL=$(ls provian-mcp-*.tgz)

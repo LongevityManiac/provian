@@ -1,6 +1,6 @@
 /**
  * pendingBurns — a PVT burn is irreversible the moment it is mined, so the phone must never
- * lose one it has broadcast (found live 2026-09-22).
+ * lose one it has broadcast.
  *
  * The relay verifies a burn through its OWN providers: since it accepts the burn
  * once it is mined in one Base block (both providers agree on the receipt and its canonical block),

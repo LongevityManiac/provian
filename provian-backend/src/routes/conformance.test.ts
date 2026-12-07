@@ -221,7 +221,7 @@ describe('validatePE', () => {
     expect(result.attestationTier).toBe('corroborated');
   });
 
-  it('detects hardware_partial attestation tier (HIGH-3)', () => {
+  it('detects hardware_partial attestation tier', () => {
     const pe = makeValidPE({ device_attestation_id: 'hw_partial:android_keystore_x' });
     const result = validatePE(pe, DUMMY_PUBLIC_KEY);
     expect(result.attestationTier).toBe('hardware_partial');
@@ -342,7 +342,7 @@ describe('signConformanceBadge', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Fact-base fixes item 5 (2026-09-23): the served seed list reports retired mechanisms as LEGACY.
+// The served seed list reports retired mechanisms as LEGACY.
 // ---------------------------------------------------------------------------
 import express from 'express';
 import request from 'supertest';

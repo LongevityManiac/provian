@@ -37,7 +37,7 @@ afterEach(() => {
 /** A registration that proved control of the project by deploy key (what the registration route records). */
 const PROVEN = { method: 'deploy_key', key_fingerprint: 'SHA256:' + 'A'.repeat(43), verified_at: 1, project_path: 'group/project' } as const;
 
-// PE METER (2026-10-03): the shared forge-witness fake (see its header). `enqueued` lists the acts
+// PE METER: the shared forge-witness fake (see its header). `enqueued` lists the acts
 // the relay STAGED in their chain-tip transaction (`meter_relay_acts_v1` intakes: identity + the
 // PE's pricing projection) — the relay keeps no readable PE, and enqueueing one throws.
 function makeFakeDeps(): {
@@ -327,7 +327,7 @@ describe('handleGitLabWebhook - status code matrix', () => {
   });
 });
 
-describe('B2 per-install secrets — the invariants, each with its RED leg', () => {
+describe('per-install secrets — the invariants, each with its RED leg', () => {
   it('a delivery signed with the INSTALL OWN secret verifies; the app-wide secret is REFUSED for it', async () => {
     const { deps } = makeFakeDeps();
     const { doc: install } = await createServiceInstall(deps.db, {

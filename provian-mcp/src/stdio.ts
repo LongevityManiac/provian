@@ -118,7 +118,7 @@ export function buildLocalContext(env: NodeJS.ProcessEnv = process.env): ToolCon
       }
       // The decrypted private key is confined to this closure: the signing
       // helpers close over it, but it is NEVER returned to the tool handler or
-      // placed in any tool argument/result (F32).
+      // placed in any tool argument/result.
       const privateKey = completed.privateKey;
       const pubkey = derivePublicKeyFromPrivateKey(privateKey);
       return fn({

@@ -24,7 +24,7 @@
  * existence, shape, hash integrity, and byte-equality with the live params
  * and a claim that fails any check is refused (record_only, fail-closed).
  * `verifyOrdinaryAccrualIntakeReplaySource` below is that check.
- * 2. `ordinary-accrual-replay.ts` replays incomplete rows from here. Because
+ * 2. A replay of an incomplete row reads it from here. Because
  * the marker lives INSIDE the stored params, a replay prices identically
  * to the live call by construction — there is no lane to drift between.
  *

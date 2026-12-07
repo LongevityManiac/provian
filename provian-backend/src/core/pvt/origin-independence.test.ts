@@ -1,5 +1,5 @@
 /**
- * origin-independence — the pure witness + independence + volume decision (, Prompt 3).
+ * origin-independence — the pure witness + independence + volume decision.
  * Every branch has a RED control: a positive (counted / observed) paired with the negative that
  * must add zero. A test over an empty population is a distinct status, never a silent pass.
  */

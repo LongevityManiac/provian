@@ -334,7 +334,7 @@ contract ProvianPoolV3Test is Test {
     }
 
     // ========================================================================
-    // WS5: contribute -> withdraw -> contribute must NOT duplicate a contributor
+    // contribute -> withdraw -> contribute must NOT duplicate a contributor
     // (the double-pay / cross-pool drain regression).
     // ========================================================================
 

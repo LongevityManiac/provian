@@ -87,7 +87,7 @@ export interface PEHistoryDocument {
   actionType: string;
   category: PVTCategory;
   attestationDepth: string;
-  contributionValue: number;    // Always 1.0 for Phase 1
+  contributionValue: number;    // Currently always 1.0
   estimatedPVT: number;         // After category × attestation multipliers
   peHash: string;
   inputSummary: string | null;  // E.g., "Agent Atlas: Buy headphones on Amazon"
@@ -96,7 +96,7 @@ export interface PEHistoryDocument {
   // 'skipped_no_output' - terminal state for compute_session PEs submitted with
   // null_state_flags: ['no_observable_output']. The PE stays in the chain for
   // integrity but the relay refuses to mint PVT for it (see observer output gate).
-  // 'pending_cache' - H-6 (audit 2026-05-11): the cache (Upstash Redis) was
+  // 'pending_cache' - the cache (Upstash Redis) was
   // unavailable when this PE was recorded, so per-user rate-limit counters
   // could not be checked and accrual was skipped. NOT terminal - the
   // pending-cache backfill scheduler reclassifies these to 'eligible' or
@@ -295,14 +295,14 @@ export interface PEHistoryDocument {
 
   /** Explicit lineage references to prior PEs this work builds on. */
   cited_pe_ids?: string[] | null;
-  /** Optional submitter-supplied lineage (`parent_goal_pe_id`). Goal envelopes were removed in; relay sealers leave it null. */
+  /** Optional submitter-supplied lineage (`parent_goal_pe_id`). Goal envelopes were removed; relay sealers leave it null. */
   parent_goal_pe_id?: string | null;
-  /** Trust Layer build §2.3/§2.8/§2.11 — outputs, witness class, relay receipt time (unhashed mirrors). */
+  /** Outputs, witness class, relay receipt time (unhashed mirrors). */
   output_digests?: readonly OutputDigest[] | null;
   witness_class?: string | null;
   witnessed_at_ms?: number | null;
   /**
-   * M5 — accrual-time aggregate marker. Equals
+   * Accrual-time aggregate marker. Equals
    * `ECONOMIC_AGGREGATE_SCHEMA_VERSION` once this row's contribution is in the
    * `pe_economic_aggregates` document of EVERY identity it is read under
    * (stamped by the seal transaction, or by the backfill). Absent on rows that
@@ -311,7 +311,7 @@ export interface PEHistoryDocument {
    */
   economic_aggregate_applied?: string;
   /**
-   * H5 — the write-time index shard (`sha256(peId)` prefix mod
+   * The write-time index shard (`sha256(peId)` prefix mod
    * `PE_HISTORY_INDEX_SHARD_COUNT`) that leads the sharded composite indexes so
    * consecutive writes spread across key ranges instead of piling onto the
    * tail of every low-cardinality-led, timestamp-ordered index. Deterministic
@@ -371,7 +371,7 @@ export interface WritePEHistoryParams {
   genesis_reserved_pvt?: number | null;
   deviceRateLimited?: boolean;  // [SEC-device-dedup] PE records but earns 0 PVT (mint_status = 'ineligible')
   /**
-   * H-6 (audit 2026-05-11): true when the cache (Redis) was unavailable
+   * True when the cache (Redis) was unavailable
    * during accrual. The PE records with estimatedPVT=0 and
    * mint_status='pending_cache' so the pending-cache backfill scheduler
    * can reclassify it later when the cache recovers - instead of being
@@ -427,9 +427,9 @@ export interface WritePEHistoryParams {
    * envelope). Validated at submission. Null on the common path.
    */
   cited_pe_ids?: string[] | null;
-  /** Optional submitter-supplied lineage (`parent_goal_pe_id`). Goal envelopes were removed in; relay sealers leave it null. */
+  /** Optional submitter-supplied lineage (`parent_goal_pe_id`). Goal envelopes were removed; relay sealers leave it null. */
   parent_goal_pe_id?: string | null;
-  /** Trust Layer build — mirrors of the sealed outputs / witness class / relay receipt time. */
+  /** Mirrors of the sealed outputs / witness class / relay receipt time. */
   output_digests?: readonly OutputDigest[] | null;
   witness_class?: string | null;
   witnessed_at_ms?: number | null;
@@ -536,7 +536,7 @@ export async function buildPEHistoryRow(params: WritePEHistoryParams): Promise<B
     mintStatus = 'deferred';
     deferredSince = Date.now();
   } else if (params.cacheUnavailable) {
-    // H-6 (audit 2026-05-11): cache (Redis) was down - accrual was skipped
+    // Cache (Redis) was down - accrual was skipped
     // because per-user rate-limit counters were unreadable. RECLASSIFIABLE
     // by the pending-cache backfill scheduler once Redis recovers.
     mintStatus = 'pending_cache';
@@ -686,14 +686,14 @@ export async function buildPEHistoryRow(params: WritePEHistoryParams): Promise<B
     attestation_multiplier_at_anchor: params.attestation_multiplier_at_anchor ?? null,
     cited_pe_ids: params.cited_pe_ids ?? null,
     parent_goal_pe_id: params.parent_goal_pe_id ?? null,
-    // Trust Layer build: citable outputs, witness class, relay receipt time (unhashed mirrors).
+    // Citable outputs, witness class, relay receipt time (unhashed mirrors).
     output_digests: params.output_digests ?? null,
     witness_class: params.witness_class ?? null,
     witnessed_at_ms: params.witnessed_at_ms ?? null,
-    // M5: this row is applied to its aggregates in the seal transaction
+    // This row is applied to its aggregates in the seal transaction
     // below, so it is born marked.
     [PE_HISTORY_AGGREGATE_MARKER_FIELD]: ECONOMIC_AGGREGATE_SCHEMA_VERSION,
-    // H5: the write-time index shard, derived from the id.
+    // The write-time index shard, derived from the id.
     [PE_HISTORY_INDEX_SHARD_FIELD]: peHistoryIndexShard(params.peId),
   };
 
@@ -745,7 +745,7 @@ export async function writePEHistory(
         mintOnceDecisions.push(await inspectPreparedMintOnceClaimInTransaction(db, txn, plan));
       }
     }
-    // M5 — the accrual-time aggregates are READ here (still before any
+    // The accrual-time aggregates are READ here (still before any
     // write) and WRITTEN below, in this same transaction as the row: the new
     // row's contribution under every identity it is read under, plus the
     // (−before, +after) delta of any incumbent this seal demotes. A crash
@@ -780,7 +780,7 @@ export async function writePEHistory(
     }
     for (const decision of completionTakeoverDecisions) {
       applyCompletionTakeoverDecision(db, txn, decision, params.timestamp);
-      // M5 invariant, mirrored from the commit takeover above: the demoted
+      // Aggregate invariant, mirrored from the commit takeover above: the demoted
       // off-chain incumbent projects ZERO once it is no longer `eligible`, so its
       // contribution leaves the aggregate in the SAME transaction that demotes it.
       aggregateWriter.applyMutation(
@@ -793,7 +793,7 @@ export async function writePEHistory(
       txn.create(effectRef, { ...params.durable_accrual_effect });
     }
     aggregateWriter.applyRow(doc, 1);
-    // Phase 1: operator-console disposition rollup, in the SAME transaction
+    // Operator-console disposition rollup, in the SAME transaction
     // as the row so the count can never disagree with the chain. Blind sharded
     // increment — adds no read and no new abort mode beyond marginal contention.
     incrementConsoleDispositionRollupInTransaction(txn, db, {

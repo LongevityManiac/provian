@@ -1,5 +1,5 @@
 /**
- * Pass-2 Human-Jobs seams — screen wiring assertions (C6 / C7 / C8).
+ * Human-Jobs screen wiring assertions.
  *
  * The Vitest harness here has no React renderer (see CommonsGovernance.test.ts),
  * so screen behaviour is verified at the source level: the deterministic proof
@@ -31,7 +31,7 @@ const DELIVER = readFileSync(resolve(__dirname, '../../core/commons/deliverJob.t
 const NAV = readFileSync(resolve(__dirname, '../../navigation/AppNavigator.tsx'), 'utf8');
 const NAV_TYPES = readFileSync(resolve(__dirname, '../../navigation/types.ts'), 'utf8');
 
-describe('CommonsHumanJobManage — second-actor UI (C6)', () => {
+describe('CommonsHumanJobManage — second-actor UI', () => {
   it('wires the management actions to the service wrappers (release signs on-chain, then /complete)', () => {
     expect(MANAGE).toContain('CommonsService.acceptHumanJobApplicant');
     // delivery sends the phone's pending meter batch first, then calls the service wrapper.
@@ -60,11 +60,11 @@ describe('CommonsHumanJobManage — second-actor UI (C6)', () => {
 });
 
 describe('the Work board — jobs on the Hiring tab (C7 / C8)', () => {
-  it('sources "Mine" from the authenticated getMyHumanJobs (C7)', () => {
+  it('sources "Mine" from the authenticated getMyHumanJobs', () => {
     expect(LIST).toContain('CommonsService.getMyHumanJobs');
   });
 
-  it('no longer browses global jobs by status for the user-scoped tabs (C7)', () => {
+  it('no longer browses global jobs by status for the user-scoped tabs', () => {
     // The old leak: browseHumanJobs({ status: 'in_progress' / 'completed' }).
     expect(LIST).not.toContain("status: 'in_progress'");
     expect(LIST).not.toContain("browseHumanJobs({ status: 'completed'");
@@ -76,7 +76,7 @@ describe('the Work board — jobs on the Hiring tab (C7 / C8)', () => {
     expect(CARD).toContain("t('commonsHumanJobs.manage')");
   });
 
-  it('formats what a job pays through the shared formatter (C8)', () => {
+  it('formats what a job pays through the shared formatter', () => {
     expect(CARD).toContain('money={jobMoney(job)}');
     expect(POST_RULES).toContain('formatHumanJobCompensation(job)');
   });

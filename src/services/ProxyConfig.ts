@@ -2,7 +2,7 @@
  * ProxyConfig - API Proxy Configuration Service
  * ============================================
  *
- * SECURITY FIX: G-1 - Remove API keys from client binary
+ * API keys stay out of the client binary
  *
  * This service defines the mapping of external API services to proxy endpoints
  * on the Provian relay backend. The relay backend holds the actual API keys
@@ -36,7 +36,7 @@ export type ProxyService =
     | 'jupiter'       // Jupiter (same-chain Solana; relay sets the 0.25% fee)
     | 'explorer'      // Etherscan-family block explorers
     | 'prices';       // USD price feed (the relay fetches + keeps last-known prices)
-// P4-14: 'onramper' removed — Onramper retired as a fiat on-ramp post-Coinbase cutover.
+// 'onramper' removed — Onramper retired as a fiat on-ramp post-Coinbase cutover.
 
 /**
  * Service-specific configuration for proxy routing.
@@ -96,7 +96,7 @@ export type EVMNetwork = 'eth-mainnet' | 'base-mainnet' | 'arb-mainnet' | 'opt-m
     | 'eth-sepolia' | 'base-sepolia' | 'arb-sepolia' | 'opt-sepolia';
 
 /**
- * [M-34] Allowlist of proxy services that do not require wallet auth.
+ * Allowlist of proxy services that do not require wallet auth.
  *
  * Empty by default. All current proxied services route through the relay
  * backend which authenticates the client and attaches the upstream API key.
@@ -106,7 +106,7 @@ export type EVMNetwork = 'eth-mainnet' | 'base-mainnet' | 'arb-mainnet' | 'opt-m
 const NO_AUTH_REQUIRED_SERVICES: ReadonlySet<ProxyService> = new Set();
 
 /**
- * [M-33] Path traversal sentinel patterns. We block both raw `..` and the
+ * Path traversal sentinel patterns. We block both raw `..` and the
  * common URL-encoded forms of `.` and `/`. This is checked before any
  * decoding/normalization on the client side; the relay also re-validates.
  */
@@ -156,7 +156,7 @@ class ProxyConfig {
     }
 
     /**
-     * [M-35] Subscribe to wallet auth state changes and clear the cached
+     * Subscribe to wallet auth state changes and clear the cached
      * backend URL on transition. The backend URL is set per-environment
      * (prod/staging/dev) and is normally stable, but a logout/relogin or
      * environment switch should not retain a stale value across users.
@@ -217,7 +217,7 @@ class ProxyConfig {
     }
 
     /**
-     * [M-33] Reject paths that contain path traversal sequences in any form
+     * Reject paths that contain path traversal sequences in any form
      * we recognize. The relay validates server-side as the source of truth;
      * this check is defense-in-depth against accidental traversal in caller
      * code and a fast-fail before issuing the request.
@@ -243,7 +243,7 @@ class ProxyConfig {
             throw new Error(`Proxy service '${service}' is not enabled`);
         }
 
-        // [M-33] Validate path before any further processing.
+        // Validate path before any further processing.
         this.assertNoPathTraversal(path);
 
         const backendUrl = await this.getBackendUrl();
@@ -256,7 +256,7 @@ class ProxyConfig {
      * Get headers for authenticated proxy requests.
      * Pass request details so the auth token is bound to this specific request.
      *
-     * [M-34] Fails closed: throws ProxyAuthRequiredError when no auth token
+     * Fails closed: throws ProxyAuthRequiredError when no auth token
      * is available and the service is not in NO_AUTH_REQUIRED_SERVICES.
      * Previously this silently returned a header set with no Authorization,
      * which caused requests to flow out unauthenticated and hit 401 paths
@@ -309,7 +309,7 @@ class ProxyConfig {
         const urlPath = new URL(url).pathname;
         const headers = await this.getProxyHeaders(method, urlPath, bodyStr, service);
 
-        // [M-32] Route through apiFetch so all outbound traffic from
+        // Route through apiFetch so all outbound traffic from
         // ProxyConfig flows through the same wrapper as the rest of the
         // wallet-to-relay traffic.
         return apiFetch(url, {
@@ -347,7 +347,7 @@ class ProxyConfig {
         return this.getProxyUrl('alchemy', `rpc/${network}`);
     }
 
-    // P4-14: getOnramperUrl removed — Onramper retired as a fiat on-ramp
+    // getOnramperUrl removed — Onramper retired as a fiat on-ramp
     // post-Coinbase cutover (it had zero callers and the backend proxy was
     // removed). Coinbase Onramp opens via the system browser, not this proxy.
 

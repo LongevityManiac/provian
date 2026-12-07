@@ -17,7 +17,7 @@ import { humanAccountPaths, readHumanAccountSelection } from '../recourse/human-
  * SECURITY:
  * - Mnemonic stored in the provian-secure-seed native store : OS user-
  * authentication ACL that survives biometric re-enrollment and admits the
- * device passcode. The F14 expo-secure-store item is migrated to it with a
+ * device passcode. The legacy expo-secure-store item is migrated to it with a
  * verified read-back before it is ever removed (see secureSeedStore.ts).
  * - Master seed derived on-demand from mnemonic (not persisted)
  * - Chain private keys derived on-demand (not persisted separately)
@@ -60,7 +60,7 @@ const KEYS = {
 } as const;
 
 /**
- * [F14] Public wallet addresses cached in AsyncStorage (public, non-secret) so
+ * Public wallet addresses cached in AsyncStorage (public, non-secret) so
  * getEVMAddress / getSolanaAddress / hasSeed / seedMatches never read the
  * mnemonic — which is now stored with `requireAuthentication` (OS presence gate).
  * Written from the in-memory mnemonic at generate()/import(); the seed is
@@ -84,7 +84,7 @@ export const DERIVATION_PATHS = {
  * wallet must first run a user-facing confirmation gate (typed phrase +
  * biometric) and then opt in to the overwrite by passing { force: true }.
  *
- * B-1 (audit 2026-05-11) closed the CloudRecoveryScreen path via
+ * The CloudRecoveryScreen path is guarded via
  * applyCloudRecovery. This guard at the SeedManager layer is the
  * defense-in-depth backstop that also protects ImportRecoveryPhraseScreen
  * and any future caller (migration script, dev wipe-and-restore, new
@@ -194,7 +194,7 @@ class SeedManagerImpl {
         securityLog.log('SeedManager', 'Generated new 12-word BIP-39 mnemonic');
         // Device-only, readable only while unlocked, never synced; cloud recovery
         // uses CloudBackupV2 (a separate, encrypted, opt-in blob).
-        // [F14 / ] The OS enforces user authentication on every read of the
+        // The OS enforces user authentication on every read of the
         // seed. The native store's ACL admits biometry-ANY or the device passcode,
         // so re-enrolling Face ID / a fingerprint never invalidates it and a
         // passcode-only device can create a wallet. The write is READ BACK and
@@ -230,8 +230,8 @@ class SeedManagerImpl {
             throw new OverwriteConfirmationRequired();
         }
 
-        // [F14 / ] Same OS-enforced gate and verified read-back as generate().
-        // The legacy F14 item (if any) is retired only after the new value reads back.
+        // Same OS-enforced gate and verified read-back as generate().
+        // The legacy expo-secure-store item (if any) is retired only after the new value reads back.
         await this.invalidateDerivedCaches();
         await vault.write(normalized, { fresh: !existed, prompt: seedWritePrompt(), actionId: action?.nativeId });
         securityLog.log('SeedManager', 'Imported and stored mnemonic (read back verified)');
@@ -276,7 +276,7 @@ class SeedManagerImpl {
      * Derive a key from the mnemonic. Returns the raw private key in the
      * DerivedKey shape.
      *
-     * PRIVATE (audit 2026-06-10): every public method that returns private
+     * PRIVATE: every public method that returns private
      * key material enforces the biometric-session gate itself, so a future
      * call site cannot skip it. External callers use:
      *   - getEVMAddress()    - public material only, no gate
@@ -363,7 +363,7 @@ class SeedManagerImpl {
     }
 
     /**
-     * Write the F14 public-address cache for `mnemonic`. [] The seed store's identity record
+     * Write the legacy public-address cache for `mnemonic`. The seed store's identity record
      * is the authority (and is written atomically with every seed change); this cache only
      * identifies a wallet that has not moved to the native store yet.
      */
@@ -381,8 +381,8 @@ class SeedManagerImpl {
     /**
      * Get the EVM address. Public material only; no biometric required.
      *
-     * [F14] Reads the persisted public-address cache and NEVER touches the
-     * auth-gated mnemonic. Legacy wallets (created before F14, whose mnemonic
+     * Reads the persisted public-address cache and NEVER touches the
+     * auth-gated mnemonic. Legacy wallets (created before the seed was auth-gated, whose mnemonic
      * carries no auth ACL and whose cache is empty) fall back to a one-time seed
      * read + backfill — that read does not prompt because the legacy item has no
      * requireAuthentication ACL. New wallets always hit the cache.
@@ -405,13 +405,13 @@ class SeedManagerImpl {
 
     /**
      * Get the Solana address (base58). Public material only; no biometric required.
-     * [F14] Cache-first, mirroring getEVMAddress().
+     * Cache-first, mirroring getEVMAddress().
      */
     async getSolanaAddress(action?: BiometricAction): Promise<string> {
         const known = await vault.publicAddresses();
         if (known?.sol) return (await readHumanAccountSelection(known.evm))?.sol ?? known.sol;
         if (!known) {
-            // A wallet that never moved to the native store: the F14 cache, as before.
+            // A wallet that never moved to the native store: the legacy public-address cache.
             const cached = await AsyncStorage.getItem(PUBLIC_ADDRESS_CACHE.SOLANA);
             if (cached) return cached;
         }
@@ -459,7 +459,7 @@ class SeedManagerImpl {
     /**
      * Check if a wallet seed exists.
      *
-     * [F14] Uses the public-address cache as the existence marker so a NEW wallet
+     * Uses the public-address cache as the existence marker so a NEW wallet
      * never triggers the mnemonic's auth prompt here. Falls back to a mnemonic
      * read only when the cache is empty (a legacy wallet — no auth ACL, no prompt
      * — or the absent-wallet case, where the read simply returns null).
@@ -473,10 +473,10 @@ class SeedManagerImpl {
      * Returns true if `candidate` derives the SAME EVM wallet as the seed
      * already stored on this device.
      *
-     * Recovery flows (UX-1, 2026-06-13) use this to detect a no-op restore -
+     * Recovery flows use this to detect a no-op restore -
      * a returning user who rebuilt the app and is "restoring" the wallet
      * whose seed already survives in the Keychain. In that case the
-     * destructive overwrite gate (B-1) is pointless friction: writing the
+     * destructive overwrite gate is pointless friction: writing the
      * same wallet over itself loses nothing.
      *
      * Compares derived addresses, not raw strings, so two mnemonics that
@@ -495,7 +495,7 @@ class SeedManagerImpl {
             const normalizedCandidate = candidate.trim().toLowerCase().replace(/\s+/g, ' ');
             if (!validateMnemonic(normalizedCandidate, wordlist)) return false;
 
-            // [F14] Compare the candidate's derived address to the STORED wallet's
+            // Compare the candidate's derived address to the STORED wallet's
             // PUBLIC address cache — never read the auth-gated mnemonic. Legacy
             // wallets (empty cache, no-auth-ACL mnemonic) fall back to a one-time
             // seed read (no prompt) that also backfills the cache.
@@ -521,7 +521,7 @@ class SeedManagerImpl {
     withBiometricAction = withBiometricAction;
 
     /**
-     * [] Move an existing wallet's seed from the F14 expo-secure-store
+     * Move an existing wallet's seed from the legacy expo-secure-store
      * item to the re-enrollment-proof native store, if it is not there yet.
      * Called right after a successful unlock so installed wallets carry over
      * with no user step (only the OS prompts the ACLs themselves require). The
@@ -597,7 +597,7 @@ class SeedManagerImpl {
         const failures: unknown[] = [];
         await vault.clear().catch((err: unknown) => { failures.push(err); });
         await SecureStore.deleteItemAsync(KEYS.MASTER_SEED).catch((err: unknown) => { failures.push(err); });
-        // [F14] Clear the public-address cache too, or a stale cache would make
+        // Clear the public-address cache too, or a stale cache would make
         // hasSeed() report true after a wipe (and getEVMAddress return a dead addr).
         await AsyncStorage.multiRemove([PUBLIC_ADDRESS_CACHE.EVM, PUBLIC_ADDRESS_CACHE.SOLANA]).catch((err: unknown) => { failures.push(err); });
         if (action) assertBiometricAction(action);

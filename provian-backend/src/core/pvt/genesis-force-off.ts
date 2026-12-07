@@ -3,7 +3,7 @@
  *
  * `GENESIS_CAMPAIGN_FORCE_OFF` was documented everywhere as the Genesis kill switch: CLAUDE.md
  * cites it, `genesis-campaign.ts` calls it "a deploy-level break-glass", the admin readout
- * reports it, and STATUS.md tracked its value across milestones. It gated nothing that could
+ * reports it, and the operator's records tracked its value. It gated nothing that could
  * originate a grant. Its only refusal lived in `reserveGenesisIssuance`, a function with ZERO
  * production callers; the three armed fixed-grant legs run through
  * `shouldPersistGenesisQualification`, which never read it.

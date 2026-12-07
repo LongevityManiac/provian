@@ -18,7 +18,7 @@ import {
 } from './evm-bond';
 import { EvmSignerError } from './evm-signer';
 
-// Live Base BondPool from the single source of truth (Pass-3 cascade) — never a
+// Live Base BondPool from the single source of truth — never a
 // retired literal, so the guard test in contract-addresses.test.ts stays green.
 const SPENDER = BOND_POOL_ADDRESSES.base as `0x${string}`;
 

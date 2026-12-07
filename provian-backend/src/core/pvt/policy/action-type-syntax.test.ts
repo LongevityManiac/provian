@@ -29,7 +29,7 @@ describe('shared PE action-type syntax', () => {
 
   test('the device batch act admission validates the action type before pricing it', () => {
     // The relay action ingress this used to pin (`POST /v1/relay/action`) is retired
-    // (PE meter, 2026-10-03). The live ingress for a caller-named action type is the
+    // (PE meter). The live ingress for a caller-named action type is the
     // device batch's act admission; an unvalidated action_type must never reach pricing.
     const deviceAct = fs.readFileSync(path.join(__dirname, '..', '..', 'meter', 'device-act.ts'), 'utf8');
     const validation = deviceAct.indexOf('const actionTypeError = policyActionTypeValidationError(actionType);');

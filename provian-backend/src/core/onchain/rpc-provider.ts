@@ -297,7 +297,7 @@ export function validateVerifierProviderIdentities(): void {
 }
 
 /**
- * Relay heap OOM (2026-10-17): ethers 6's `FetchResponse.bodyText` decodes
+ * Relay heap OOM: ethers 6's `FetchResponse.bodyText` decodes
  * UTF-8 by pushing one JS number per byte into an array, mapping that to an
  * array of one-character strings, then joining. Each byte of a response
  * becomes two array slots: one 8.4 MB Base block cost ~170 MB of heap per leg,

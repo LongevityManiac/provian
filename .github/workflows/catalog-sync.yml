@@ -10,17 +10,14 @@ name: AI Provider Catalog Sync
 #   - provian-agent-sdk/src/observer/config/ai-providers.json (desktop)
 #   - src/core/capture/ai-providers.json                      (mobile)
 #
-# Rationale: docs/archive/PHASE_2C_DESIGN_NOTES.md §4.Q1.
-#
 # The Vitest test at src/core/capture/__tests__/catalog-sync.test.ts
 # enforces the same invariant locally, but only runs when the mobile test
 # suite runs. This workflow fires on any PR that touches either catalog
 # file, so drift cannot sneak in through a desktop-only PR that never
 # touches the mobile test path.
 
-# SOLO-DEVELOPER CI SHAPE (2026-09-06): no push trigger (never had one). This cheap
-# byte-diff check runs on a PR that touches either catalog, nightly against master,
-# and on demand.
+# No push trigger: this byte-diff check runs on a PR that touches either catalog,
+# nightly against master, and on demand.
 on:
   pull_request:
     branches: [master]
@@ -31,7 +28,7 @@ on:
     - cron: '23 9 * * *'  # 09:23 UTC = 03:23 CST / 04:23 CDT, off the top of the hour — nightly catalog-drift check vs master
   workflow_dispatch:
 
-# F44: least-privilege default token for every job; a job that needs more declares its own.
+# Least-privilege default token for every job; a job that needs more declares its own.
 permissions:
   contents: read
 

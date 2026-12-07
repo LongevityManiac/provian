@@ -1,6 +1,5 @@
 /**
- * environment-class — the ONE-FIELD-AWAY environment signal on device PEs (Trust Layer build,
- * §2.11). The daemon always filled `execution_env.container` with null; the
+ * environment-class — the ONE-FIELD-AWAY environment signal on device PEs. The daemon always filled `execution_env.container` with null; the
  * facts were a stat() away. Detection is best-effort, structure-only, and never throws:
  *
  * container — 'docker' | 'kubernetes' | 'podman' | 'containerd' | null

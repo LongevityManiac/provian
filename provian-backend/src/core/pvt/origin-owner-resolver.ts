@@ -1,5 +1,5 @@
 /**
- * origin-owner-resolver — the owner-resolver table (, Prompt 3).
+ * origin-owner-resolver — the owner-resolver table.
  *
  * The ONE thing Provian maintains for independence. An origin's OWNER is the party a PUBLIC
  * AUTHORITY maps its identifier to — on-chain address → that address; DOI → its registrant; domain
@@ -8,7 +8,7 @@
  * emits (`evm:`/`domain:`/`repo:`/`commit:`/`pkg:`/`doi:`) to an owner party; a private/hashed value
  * (`private_*`) is unresolvable BY CONSTRUCTION (only its hash exists); an unrecognized scheme is
  * unresolvable UNTIL a rule is added. Nothing is dropped — an unresolvable origin is still recorded
- * and graph-indexed and simply adds zero to the multiplier until a resolver exists (Prompt 3).
+ * and graph-indexed and simply adds zero to the multiplier until a resolver exists.
  *
  * A scheme whose owner needs a live lookup Provian does not yet run — a bare commit's repo, a
  * package's publisher — deliberately resolves to `null` here rather than guessing, so the count
@@ -97,8 +97,8 @@ export function resolveOriginOwner(originIdentifier: string): ResolvedOwner {
   // scheme: recorded, counts zero, resolvable once a rule/lookup is added. Never guessed.
   //
   // Two schemes are resolved ASYNCHRONOUSLY by the orchestrator, not here (this table is pure):
-  //   `pe:<pe_id>`   → `signer:<cited PE's actor id>` via `pe-origin-resolver.ts` (§2.1)
-  //   `pkg:<coord>`  → `npm-user:<publisher>` via the registry lookup in `pkg-owner-resolver.ts` (§2.11)
+  //   `pe:<pe_id>`   → `signer:<cited PE's actor id>` via `pe-origin-resolver.ts`
+  //   `pkg:<coord>`  → `npm-user:<publisher>` via the registry lookup in `pkg-owner-resolver.ts`
   // Both fall through to UNRESOLVABLE here so a caller that skips the async step counts zero.
   return UNRESOLVABLE;
 }

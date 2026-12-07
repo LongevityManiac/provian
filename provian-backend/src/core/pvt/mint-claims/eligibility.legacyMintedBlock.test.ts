@@ -99,7 +99,7 @@ function reasonsOf(c: EligibilityCandidate): readonly string[] {
   return verdict.kind === 'ineligible' ? verdict.reasons : [];
 }
 
-describe(' · the 31 legacy-minted PEs are blocked, reproducibly (was: one-off)', () => {
+describe('the 31 legacy-minted PEs are blocked, reproducibly (was: one-off)', () => {
   test('the population is the real one: 31 PEs, every timestamp pre-cut-line, ids unique', () => {
     expect(LEGACY_MINTED_PES.length).toBe(31);
     expect(new Set(LEGACY_MINTED_PES.map((p) => p.id)).size).toBe(31);

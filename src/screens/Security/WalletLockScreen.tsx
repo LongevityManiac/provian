@@ -43,7 +43,7 @@ const WalletLockScreen = ({ navigation }: any) => {
     const bio = useBiometricLabel();
     const [isAuthenticating, setIsAuthenticating] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    // N-2: Track when biometric is unavailable so we can show recovery option
+    // Track when biometric is unavailable so we can show recovery option
     const [biometricUnavailable, setBiometricUnavailable] = useState(false);
     // Re-entry guard: don't fire a second authenticate() while one is in
     // flight (double-tap Try Again, or a remount-triggered auto-trigger).
@@ -87,7 +87,7 @@ const WalletLockScreen = ({ navigation }: any) => {
                 // cannot be read, open the restore flow on top of the wallet — never
                 // "no wallet", never a new seed over it. (The unlock prompt itself is
                 // not the seed read: the seed ACL admits the device passcode, which
-                // C-17 forbids as an app-unlock factor.)
+                // is not allowed as an app-unlock factor.)
                 const seedStorage = await SeedManager.migrateSeedStorageIfNeeded(biometricAction).catch(() => 'deferred' as const);
                 const seedUnreadable = seedStorage === 'unreadable';
                 // [] The persisted display address must name the wallet whose
@@ -130,7 +130,7 @@ const WalletLockScreen = ({ navigation }: any) => {
         } catch (err) {
             clearHomeBalanceVerification();
             if (err instanceof BiometricNotAvailableError) {
-                // N-2: When biometric is unavailable (user removed enrollment),
+                // When biometric is unavailable (user removed enrollment),
                 // show a clear message with a recovery option instead of a dead end.
                 setBiometricUnavailable(true);
                 setError(
@@ -299,7 +299,7 @@ const WalletLockScreen = ({ navigation }: any) => {
                             >
                                 <Text style={styles.tryAgainText}>{t('walletLock.tryAgain')}</Text>
                             </ActionTouchable>
-                            {/* N-2: When biometric is unavailable, offer seed phrase recovery
+                            {/* When biometric is unavailable, offer seed phrase recovery
                                 as an escape hatch instead of leaving the user locked out. */}
                             {biometricUnavailable && (
                                 <ActionTouchable
@@ -327,7 +327,7 @@ const WalletLockScreen = ({ navigation }: any) => {
                     </ActionTouchable>
                 )}
 
-                {/* SECURITY FIX: E-1 - Simulator bypass requires __DEV__ guard */}
+                {/* Simulator bypass requires __DEV__ guard */}
                 {__DEV__ && isSimulator && (
                     <ActionTouchable
                         style={styles.skipButton}

@@ -1,5 +1,5 @@
 /**
- * Test helper (round 2): a Mayan Swift v2 `init_order` instruction, laid out as Swift v2's
+ * Test helper: a Mayan Swift v2 `init_order` instruction, laid out as Swift v2's
  * on-chain Anchor IDL declares it (= Mayan swap-sdk InitSwiftLayout), and an unsigned LI.FI
  * Solana-source transaction carrying it — the one bridge order the signing guard admits. Engine
  * tests use it so the LI.FI transactions they feed the guard have the shape a real one has.

@@ -100,7 +100,7 @@ function snapshotFor(selfReferencing: boolean, sharedBeneficialOwnership: boolea
   return computeRecordSnapshot(materializeProposedMonetaryPolicy(0), {
     peId: 'pe_test',
     economicActorId: AGENT_1,
-    // F-A7 repriced the relay-draft `agent_evm_transaction` to record_only (its
+    // The institution-draft reprice moved the relay-draft `agent_evm_transaction` to record_only (its
     // value mints on the on-chain event via the outbound watcher, never the
     // draft), so it no longer exercises the same-owner fence. `swap` is the
     // financial-attestation-neutral, fence-governed family this suite proves
@@ -185,7 +185,7 @@ function x402SnapshotFor(selfReferencing: boolean, sharedBeneficialOwnership: bo
   });
 }
 
-describe(' 3d — native agent x402 self-payment cannot pay', () => {
+describe('native agent x402 self-payment cannot pay', () => {
   it('GREEN: a native agent x402 to its OWN registered address seals record_only (pays 0)', async () => {
     const db = createFakeFirestore();
     seedAgent(db, { agentId: AGENT_1, walletId: WALLET_1, address: ADDR_1, human: HUMAN });
@@ -267,7 +267,7 @@ function financialSnapshotFor(
 }
 
 describe.each(['send', 'swap'] as const)(
-  ' native parity — a native agent %s self-payment cannot pay',
+  'native parity — a native agent %s self-payment cannot pay',
   (actionType) => {
     it(`GREEN: a native ${actionType} to its OWN registered address seals record_only (pays 0)`, async () => {
       const db = createFakeFirestore();

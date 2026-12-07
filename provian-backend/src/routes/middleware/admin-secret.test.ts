@@ -36,13 +36,13 @@ describe('safeSecretCompare — the admin auth gate (finding 8)', () => {
     expect(safeSecretCompare([SECRET], SECRET)).toBe(false); // header arrays are not accepted
   });
 
-  // F1 — the unauthenticated remote-crash RED control. A header whose UTF-16
+  // The unauthenticated remote-crash RED control. A header whose UTF-16
   // char length EQUALS the secret's but whose UTF-8 BYTE length differs (a high
   // byte 0x80-0xFF is one JS char, two UTF-8 bytes) used to reach
   // crypto.timingSafeEqual with mismatched buffer lengths and throw a RangeError
   // — an uncaught rejection that crashed the process. It MUST now return false,
   // never throw.
-  it('RED: a latin1-byte header of equal char-length returns false, never throws (F1)', () => {
+  it('RED: a latin1-byte header of equal char-length returns false, never throws', () => {
     const S32 = 'a'.repeat(32);
     // 'é' is ONE JS char but TWO UTF-8 bytes → 32 chars, 33 bytes vs the 32-byte secret.
     const provided = 'é' + 'a'.repeat(31);

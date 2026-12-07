@@ -160,7 +160,7 @@ export interface SuppliedDisclosureAnswer {
 
 export interface ProduceReputationInput extends ProducePresentationCommon {
   readonly directive: DisclosureDirective;
-  /** Requester-named disclosures (2026-10-10): elections + the PEs put forward, proven here. */
+  /** Requester-named disclosures: elections + the PEs put forward, proven here. */
   readonly disclosures?: readonly SuppliedDisclosureAnswer[];
 }
 
@@ -511,7 +511,7 @@ async function preparePresentationFromRequest(
     const redact = Array.isArray(disclosureRaw.redact)
       ? disclosureRaw.redact.filter((x): x is string => typeof x === 'string')
       : [];
-    // §2.6: predicates parse fail-closed (an unknown op / malformed set is a 400, never a no-op).
+    // Predicates parse fail-closed (an unknown op / malformed set is a 400, never a no-op).
     const predicates = normalizePredicateRequests(disclosureRaw.predicates);
     if (predicates === null) return fail(400, 'disclosure.predicates is malformed (field, op gte|gt|lte|lt|eq|in, threshold | set)');
     // Share-only mode: present iff the body names `share` (an array of field names; fail-closed on any
@@ -681,9 +681,9 @@ export async function produceReputationPresentation(
   const gated = await passBurnGate(deps, input, v2 ? v2.chalExp : null);
   if (gated) return gated;
 
-  // §2.5: the disclosable set IS the live vocabulary — computed now, server-authenticated, never
+  // The disclosable set IS the live vocabulary — computed now, server-authenticated, never
   // client-supplied. `principal.standing` is no longer a source (governance_score is gone).
-  // item 2: STANDING FAILS CLOSED. Every vocabulary source must be read; a source that cannot
+  // STANDING FAILS CLOSED. Every vocabulary source must be read; a source that cannot
   // be read refuses the presentation (503, burn NOT consumed — the presenter retries) instead of
   // issuing a fact that says 0 because the read failed. A 0 in a presentation is an OBSERVED zero.
   let facts: Readonly<Record<string, number>>;
@@ -828,8 +828,8 @@ export async function producePeFactPresentation(
   // Provian CO-SIGNS the pe_fact. Ownership (line ~411) and, transactionally
   // below, the burn are enforced HERE — the only place they can be. The co-sign
   // carries those two facts off the server so every verifier can require them;
-  // without it a self-issued pe_fact citing anyone's public anchored PEs verifies
-  // (F4/F61). Load the SAME key the reputation tier signs with; fail closed if
+  // without it a self-issued pe_fact citing anyone's public anchored PEs verifies.
+  // Load the SAME key the reputation tier signs with; fail closed if
   // unconfigured so an unconfigured deployment cannot emit an un-co-signed pe_fact.
   const signingKey = loadPresentationSigningKey(deps.env);
   if (!signingKey.ok) {

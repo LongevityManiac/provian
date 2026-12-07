@@ -1,11 +1,9 @@
 /**
- * Regression tests for Capability-Truthfulness audit Pass-2 findings #23 and
- * #13, updated for the real MCP server.
+ * Discovery-document truthfulness against the real MCP server.
  *
- * The original findings: mcp.json advertised descriptor-only "tools" whose
- * schemas drifted from the REST endpoints they described (#23) and claimed a
- * retired PVT-weighted economic vote as live (#13). The settlement runtime fix goes further:
- * the descriptor's tools array is now IMPORTED from the shared tool core that
+ * mcp.json must not advertise descriptor-only "tools" whose schemas drift from
+ * the REST endpoints they describe, nor claim a retired PVT-weighted economic
+ * vote as live. The descriptor's tools array is IMPORTED from the shared tool core that
  * the /mcp endpoint and `npx @provian/mcp` actually serve
  * (src/mcp/core/tools.ts), so the advertised tool set cannot drift from
  * reality by construction. These tests pin that invariant, the corrected
@@ -37,10 +35,9 @@ function buildApp(): Express {
 }
 
 /**
- * Pre-flip truthfulness predicate (audit 2026-08-16 item 5): the @provian npm
- * packages are unpublished (E404), so a served discovery descriptor may not
- * advertise an npx install or a local stdio transport. Encoded as a predicate
- * so the suite can show it FAILING on the pre-fix descriptor shape.
+ * Truthfulness predicate: a served discovery descriptor advertises the remote
+ * /mcp URL, never an npx install or a local stdio transport. Encoded as a
+ * predicate so the suite can show it FAILING on a descriptor that does.
  */
 function uninstallableAdvertisements(descriptor: unknown): string[] {
   const issues: string[] = [];
@@ -54,7 +51,7 @@ function uninstallableAdvertisements(descriptor: unknown): string[] {
   return issues;
 }
 
-describe('discovery doc truthfulness (audit #23 / #13)', () => {
+describe('discovery doc truthfulness', () => {
   let app: Express;
   let priorLaunch: string | undefined;
 
@@ -69,8 +66,8 @@ describe('discovery doc truthfulness (audit #23 / #13)', () => {
     else process.env.PUBLIC_LAUNCH = priorLaunch;
   });
 
-  // ---- #23 (superseded by settlement runtime): the descriptor's tools ARE the served tools ----
-  describe('mcp.json tool truthfulness (#23 / settlement runtime)', () => {
+  // ---- the descriptor's tools ARE the served tools ----
+  describe('mcp.json tool truthfulness', () => {
     it('advertises exactly the tool set the MCP transports serve', async () => {
       const res = await request(app).get('/.well-known/mcp.json');
       expect(res.status).toBe(200);
@@ -82,7 +79,7 @@ describe('discovery doc truthfulness (audit #23 / #13)', () => {
       }
     });
 
-    it('advertises the remote /mcp URL and never an uninstallable local package (pre-flip)', async () => {
+    it('advertises the remote /mcp URL and never a local package', async () => {
       const res = await request(app).get('/.well-known/mcp.json');
       const mcp = res.body.mcp as {
         remote: { transport: string; url: string };
@@ -90,16 +87,14 @@ describe('discovery doc truthfulness (audit #23 / #13)', () => {
       };
       expect(mcp.remote.transport).toBe('streamable-http');
       expect(mcp.remote.url).toMatch(/\/mcp$/);
-      // Audit 2026-08-16 item 5: @provian/mcp is unpublished (npm E404) until
-      // the B5 flip publishes it, so the descriptor must not hand a
-      // discovering agent an install command that cannot work. The local
-      // stdio block returns in the same act that publishes the package.
+      // The descriptor advertises the remote endpoint only: no local stdio
+      // block and no install command.
       expect(mcp.local).toBeUndefined();
       expect(uninstallableAdvertisements(res.body)).toEqual([]);
     });
 
-    it('[negative control] the pre-fix descriptor shape is exactly what the guard rejects', () => {
-      // The shape the descriptor had before the fix (mcp.local + npx text).
+    it('[negative control] a descriptor with a local package is exactly what the guard rejects', () => {
+      // A descriptor with a local stdio block + npx text.
       // Feeding it through the same predicate proves the guard is falsifiable.
       const preFix = {
         mcp: {
@@ -135,8 +130,8 @@ describe('discovery doc truthfulness (audit #23 / #13)', () => {
     });
   });
 
-  // ---- #13: no dormant economic-governance surface is advertised as live ----
-  describe('governance discovery (#13)', () => {
+  // ---- no dormant economic-governance surface is advertised as live ----
+  describe('governance discovery', () => {
     it('mcp.json drops the retired economic pvt_vote and its false weight claim', async () => {
       const res = await request(app).get('/.well-known/mcp.json');
       const tools = res.body.tools as McpTool[];
@@ -162,7 +157,7 @@ describe('discovery doc truthfulness (audit #23 / #13)', () => {
 
     it('openapi.json omits every governance route and every legacy PVT read, in the launched posture too', async () => {
       // This suite mounts with PUBLIC_LAUNCH=true, so this asserts the LAUNCHED
-      // spec (the agent-rail filter lifts at flip). Unmounted governance
+      // spec (the agent-rail filter lifts at launch). Unmounted governance
       // and the legacy PVTv8-era reads stay hidden in every posture; the live,
       // launch-gated estimator is documented at launch.
       const res = await request(app).get('/v1/openapi.json');

@@ -1,5 +1,5 @@
 /**
- * Finding 14 — durable agent-bank event outbox.
+ * Durable agent-bank event outbox.
  *
  * The defect being closed: route handlers fired `processAgentBankEvent`
  * un-awaited AFTER `res.json`, so Cloud Run dropped badge/webhook work on
@@ -39,7 +39,7 @@ async function rows(db: FakeFirestore): Promise<AgentBankEventRecord[]> {
   return snap.docs.map((d) => d.data() as unknown as AgentBankEventRecord);
 }
 
-describe('agent-bank event outbox (finding 14)', () => {
+describe('agent-bank event outbox', () => {
   it('enqueue writes exactly one pending row carrying the event', async () => {
     const db = createFakeFirestore();
     const id = await enqueueAgentBankEvent(asDb(db), {

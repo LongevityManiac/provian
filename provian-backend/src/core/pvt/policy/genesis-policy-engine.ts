@@ -30,7 +30,7 @@ export const GENESIS_LEDGER_SCHEMA_VERSION = 'pvt-genesis-ledger/v2' as const;
 
 const BPS_DENOMINATOR = 10_000n;
 /**
- * The canonical atomic-string form. EXPORTED () so a test asserting
+ * The canonical atomic-string form. EXPORTED so a test asserting
  * this shape binds to the single source the code reads instead of declaring its
  * own copy — the defect class.
  */

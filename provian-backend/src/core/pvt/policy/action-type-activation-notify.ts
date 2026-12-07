@@ -1,6 +1,6 @@
 import { privateRetentionCollection } from '../../provenance/private-retention';
 /**
- * Phase 4 — submitter activation notice (item 05).
+ * Submitter activation notice.
  *
  * When a previously-unpriced action type goes LIVE (the reconciler marks its
  * ruling live on the served, digest-matched matrix), the agents and humans who

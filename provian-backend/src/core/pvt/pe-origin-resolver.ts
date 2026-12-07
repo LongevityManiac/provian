@@ -1,5 +1,5 @@
 /**
- * pe-origin-resolver — the `pe:` origin class (Trust Layer build, §2.1/§2.3).
+ * pe-origin-resolver — the `pe:` origin class.
  *
  * A PE cites another PE's OUTPUT as an `input_origins` entry `pe:<pe_id>`, DECLARED by the citer's
  * daemon/app (a human-approval PE, an agent building on a known PE). The owner of a `pe:` origin is
@@ -14,7 +14,7 @@
  * lives. The relay no longer DERIVES `pe:` origins from content hashes: the per-output digest index
  * that did it grew with history and is retired.
  *
- * Nothing here prices anything: a `pe:` origin adds ZERO to the independence multiplier (§2.2);
+ * Nothing here prices anything: a `pe:` origin adds ZERO to the independence multiplier;
  * `origin-independence.ts` seals it `reason:'consumption_edge'`. This module only resolves.
  */
 

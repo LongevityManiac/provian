@@ -36,9 +36,9 @@ const SEED_LIVE_JOBS: readonly LiveJob[] = Object.freeze([
   { name: 'provian-agent-bank-events', state: 'ENABLED', schedule: '*/5 * * * *', endpoint: '/v1/internal/scheduler/agent-bank-events', nonHttpTarget: null },
   { name: 'provian-auto-release', state: 'ENABLED', schedule: '0 * * * *', endpoint: '/v1/internal/scheduler/auto-release', nonHttpTarget: null },
   { name: 'provian-bond-renewals', state: 'ENABLED', schedule: '0 7 * * *', endpoint: '/v1/internal/scheduler/bond-renewals', nonHttpTarget: null },
-  // Phase 2: action-type reconciler (building → live). CREATED at deploy.
+  // Action-type reconciler (building → live). CREATED at deploy.
   { name: 'provian-action-type-reconcile', state: 'ENABLED', schedule: '20 * * * *', endpoint: '/v1/internal/scheduler/action-type-reconcile', nonHttpTarget: null },
-  // Phase 4: submitter activation-notice fan-out. CREATED at deploy.
+  // Submitter activation-notice fan-out. CREATED at deploy.
   { name: 'provian-action-type-activation-notify', state: 'ENABLED', schedule: '35 * * * *', endpoint: '/v1/internal/scheduler/action-type-activation-notify', nonHttpTarget: null },
   { name: 'provian-court-deadlines', state: 'ENABLED', schedule: '*/15 * * * *', endpoint: '/v1/internal/scheduler/court-deadlines', nonHttpTarget: null },
   { name: 'provian-daily-pe-anchor', state: 'ENABLED', schedule: '*/5 * * * *', endpoint: '/v1/internal/scheduler/daily-pe-anchor', nonHttpTarget: null },
@@ -59,7 +59,7 @@ const SEED_LIVE_JOBS: readonly LiveJob[] = Object.freeze([
   { name: 'provian-institution-funding', state: 'ENABLED', schedule: '*/15 * * * *', endpoint: '/v1/internal/scheduler/institution-funding', nonHttpTarget: null },
   // (3b): institution COMPLETION watcher, created live alongside the 3b activation.
   { name: 'provian-institution-completion', state: 'ENABLED', schedule: '*/15 * * * *', endpoint: '/v1/internal/scheduler/institution-completion', nonHttpTarget: null },
-  // (Trust Layer §2.12): institution STANDING watcher, created live before the deploy.
+  // Institution STANDING watcher, created live before the deploy.
   { name: 'provian-institution-standing', state: 'ENABLED', schedule: '*/15 * * * *', endpoint: '/v1/internal/scheduler/institution-standing', nonHttpTarget: null },
   // Standing reconcile (a lost actor-stats bump cannot hide an adverse event), created live before the deploy.
   { name: 'provian-standing-reconcile', state: 'ENABLED', schedule: '25 * * * *', endpoint: '/v1/internal/scheduler/standing-reconcile', nonHttpTarget: null },
@@ -79,8 +79,8 @@ const SEED_LIVE_JOBS: readonly LiveJob[] = Object.freeze([
   { name: 'provian-registry-hold-resolve', state: 'ENABLED', schedule: '40 * * * *', endpoint: '/v1/internal/scheduler/registry-hold-resolve', nonHttpTarget: null },
   { name: 'provian-purge-transients', state: 'ENABLED', schedule: '15 3 * * *', endpoint: '/v1/internal/scheduler/purge-transients', nonHttpTarget: null },
   { name: 'provian-pvt9-epoch-keeper', state: 'ENABLED', schedule: '*/20 * * * *', endpoint: '/v1/internal/scheduler/pvt9-epoch-keeper', nonHttpTarget: null },
-  // PVT9 daily standard settlement runner with a 30-day payee interval (added live 2026-08-08).
-  // (2026-10-04): the standard run moved to weekly, epoch-aligned (Saturdays 16:30 UTC).
+  // PVT9 daily standard settlement runner with a 30-day payee interval.
+  // The standard run is weekly, epoch-aligned (Saturdays 16:30 UTC).
   { name: 'provian-pvt9-settlement', state: 'ENABLED', schedule: '0 12 * * *', endpoint: '/v1/internal/settlement/pvt9-run', nonHttpTarget: null },
   // PVT9 DAILY Genesis-only settlement (Genesis daily, standard on a 30-day payee interval).
   { name: 'provian-pvt9-genesis-settlement', state: 'ENABLED', schedule: '0 0 * * *', endpoint: '/v1/internal/settlement/pvt9-genesis-run', nonHttpTarget: null },
@@ -189,11 +189,11 @@ describe(' scheduler manifest reconcile — RED controls (each guard fed a viola
     expect(r.errors.some((e) => e.includes('VACUOUS'))).toBe(true);
   });
 
-  // F43: a scheduler-secret baked into httpTarget.headers is readable with cloudscheduler.jobs.get
+  // A scheduler-secret baked into httpTarget.headers is readable with cloudscheduler.jobs.get
   // and alone fires REAL PVT9 settlement — reconcile-scheduler.ts must flag it. Any live job,
   // enabled OR paused. The SEED jobs carry no headers, so the GREEN reconcile above already
   // proves this guard does not false-fire on the clean population (non-vacuity).
-  it('RED (F43): an ENABLED job carrying an x-scheduler-secret header → SECRET IN JOB HEADER', () => {
+  it('RED: an ENABLED job carrying an x-scheduler-secret header → SECRET IN JOB HEADER', () => {
     const jobs = clone(SEED_LIVE_JOBS).map((j) =>
       j.name === 'provian-action-type-reconcile' ? { ...j, headers: { 'x-scheduler-secret': 'leaked-value' } } : j,
     );
@@ -202,7 +202,7 @@ describe(' scheduler manifest reconcile — RED controls (each guard fed a viola
     expect(r.errors.some((e) => e.includes('SECRET IN JOB HEADER') && e.includes('provian-action-type-reconcile'))).toBe(true);
   });
 
-  it('RED (F43): a PAUSED job carrying an x-scheduler-secret header is flagged too (case-insensitive key)', () => {
+  it('RED: a PAUSED job carrying an x-scheduler-secret header is flagged too (case-insensitive key)', () => {
     const jobs: LiveJob[] = [
       ...clone(SEED_LIVE_JOBS),
       { name: 'provian-legacy-secret', state: 'PAUSED', schedule: '0 * * * *', endpoint: '/v1/internal/scheduler/action-type-reconcile', nonHttpTarget: null, headers: { 'X-Scheduler-Secret': 'leaked' } },

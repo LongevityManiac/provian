@@ -1,5 +1,5 @@
 /**
- * Finding 17 — email suppression + one-click unsubscribe tokens.
+ * Email suppression + one-click unsubscribe tokens.
  *
  * RED negative controls inline: a tampered token, a wrong-secret token, and the
  * unconfigured (secret-unset) fail-closed branch each make the guard REFUSE, so
@@ -21,7 +21,7 @@ import {
 
 const asDb = (db: FakeFirestore): Firestore => db as unknown as Firestore;
 
-describe('unsubscribe token (finding 17)', () => {
+describe('unsubscribe token', () => {
   const ORIGINAL = process.env.UNSUBSCRIBE_TOKEN_SECRET;
   beforeEach(() => {
     process.env.UNSUBSCRIBE_TOKEN_SECRET = 'a-sufficiently-long-test-secret-value';
@@ -76,7 +76,7 @@ describe('unsubscribe token (finding 17)', () => {
   });
 });
 
-describe('email suppression store (finding 17)', () => {
+describe('email suppression store', () => {
   it('hash is stable and case/whitespace-insensitive', () => {
     expect(emailHash(' User@Example.com ')).toBe(emailHash('user@example.com'));
     expect(normalizeEmail(' A@B.com ')).toBe('a@b.com');

@@ -7,7 +7,7 @@
  * delegates to `detectGrokBoundary` from `./GrokSessionBoundary.ts`, which
  * uses strict-greater-than semantics. Desktop uses `>=`. The two surfaces
  * therefore finalize Grok sessions one millisecond apart at the exact-gap
- * boundary. This is intentional per M2 sign-off.
+ * boundary. This is intentional.
  *
  * No React Native imports. No I/O. Time is passed in by the caller so
  * tests drive the machine deterministically.
@@ -27,9 +27,6 @@
  *     and often subsumed by app-background, but callers can feed them
  *     when they surface.
  *   - `shutdown`           : app terminate signal.
- *
- * Spec of record: docs/PHASE_2C_DESIGN_NOTES.md §5.M3 and
- * docs/PHASE_2B_DESIGN_NOTES.md §7.
  */
 
 import { detectGrokBoundary } from './GrokSessionBoundary';
@@ -132,7 +129,7 @@ export class MobileSessionStateMachine {
      * The provider on screen, kept while the WebView stays foregrounded. Typing after a session
      * ended on this surface (a Grok timestamp gap, or a candidate that was dropped for silence)
      * used to be lost until the next foreground change: the machine sat idle with nowhere to put
-     * the input (2026-10-17 bug check). With the context kept, input on the same surface opens a
+     * the input. With the context kept, input on the same surface opens a
      * fresh candidate.
      */
     private foregroundContext: ProviderContext | null = null;

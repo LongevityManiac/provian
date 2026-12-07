@@ -9,7 +9,7 @@
  * has no path to a PE, so there is no report tool here (submit_pe and
  * submit_sovereign_work were removed): an agent's work is recorded by the observer
  * daemon on its machine, and by the counterparty / forge / chain witnesses behind
- * the Commons and on-chain tools below. §5: every "what earns" string here
+ * the Commons and on-chain tools below. Every "what earns" string here
  * reads WHAT_EARNS_NOTE (tool calls from each program's one witness — session files,
  * proxy, OTel or the process lane — forge-webhook commits, Commons acts, on-chain acts
  * signed with the agent's own key).
@@ -124,7 +124,7 @@ const ELIGIBILITY_DISCLAIMER =
   'telemetry and independence multiply on top.';
 
 /**
- * §5 : what an agent's work mints from — the same witnesses on every surface that
+ * What an agent's work mints from — the same witnesses on every surface that
  * tells an agent (or its human) what earns, hosted bots included. Each program has exactly one tool
  * witness: its session files, otherwise the proxy, otherwise OTel, otherwise — for a program
  * on its own machine with none of those — the process lane, command by command (a Grok Bot is one).
@@ -2198,7 +2198,7 @@ const present: ProvianToolDef = {
       pubkey = suppliedPubkey as string;
     } else {
       // Sign the binding in-process from the encrypted local identity — the
-      // private key never enters a tool argument or the model context (F32).
+      // private key never enters a tool argument or the model context.
       const ttlRaw = typeof args.ttl_seconds === 'number' ? args.ttl_seconds : PRESENTATION_DEFAULT_TTL_SECONDS;
       const ttl = Math.min(Math.max(ttlRaw, PRESENTATION_MIN_TTL_SECONDS), PRESENTATION_MAX_TTL_SECONDS);
       const localIat = Math.floor(Date.now() / 1000);
@@ -2416,7 +2416,7 @@ const getPvtBalance: ProvianToolDef = {
   },
 };
 
-// : on-demand payout. Standard earnings settle on a schedule Provian sets, currently every 30 days for free;
+// On-demand payout. Standard earnings settle on a schedule Provian sets, currently every 30 days for free;
 // the $1 USDC fee settles this agent's earnings now. The MCP server holds no key, so the tool
 // quotes and relays a payment the agent signed (or points at `provian payout --yes`, which signs).
 const requestPayoutTool: ProvianToolDef = {
@@ -2462,7 +2462,7 @@ const requestPayoutTool: ProvianToolDef = {
   },
 };
 
-// : the paid PE Archive. Your PEs stay yours: the Archive keeps
+// The paid PE Archive. Your PEs stay yours: the Archive keeps
 // encrypted days you choose to pay for, $5 USDC per GB, kept for as long as Provian operates the Archive. The MCP server holds no
 // key: it reads and manages the account, quotes and relays a payment the agent signed, and lists
 // the archived days; sealing, uploading, dropping and pulling (which decrypt with the agent's key)

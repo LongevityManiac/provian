@@ -26,9 +26,9 @@ class ProvianSecureEnclaveP256: NSObject {
                    rejecter reject: @escaping RCTPromiseRejectBlock) {
     let tag = keychainTag(for: keyId)
 
-    // [C-11 + F-02 + MED-3] Access control flags.
+    // Access control flags.
     //
-    // F-02: Android enforces BIOMETRIC_STRONG at the OS Keystore boundary;
+    // Android enforces BIOMETRIC_STRONG at the OS Keystore boundary;
     // iOS uses .biometryCurrentSet so the OS requires the *currently
     // enrolled* biometric set before signing.
     //
@@ -96,7 +96,7 @@ class ProvianSecureEnclaveP256: NSObject {
     ])
   }
 
-  // [C-11] signDigest now accepts frictionLevel parameter.
+  // signDigest now accepts frictionLevel parameter.
   // Only 'hard_confirm' shows Face ID, once, and signs with that same authenticated context.
   // 'auto_approve' and 'soft_confirm' never show UI: the key's .biometryCurrentSet ACL would
   // otherwise make iOS present its own Face ID sheet on every signature, outside the app's prompt
@@ -104,7 +104,7 @@ class ProvianSecureEnclaveP256: NSObject {
   // (errSecInteractionNotAllowed) and the caller signs later with an approved action
   // (ProvianSecureSeed.signDeviceDigestAsync), or goes unsigned where the signature is optional.
   //
-  // [Chunk I native pass] frictionLevel must be one of the recognized values.
+  // frictionLevel must be one of the recognized values.
   // Unknown values are rejected (fail-closed) per "Unknown = Block, Not Warn" -
   // a typo or contract drift in JS must not silently downgrade hard_confirm
   // to silent signing.
@@ -133,7 +133,7 @@ class ProvianSecureEnclaveP256: NSObject {
       return
     }
 
-    // [C-11] For hard_confirm, require biometric auth before signing
+    // For hard_confirm, require biometric auth before signing
     if frictionLevel == "hard_confirm" {
       let context = LAContext()
       context.localizedFallbackTitle = "" // Hide passcode fallback
@@ -260,7 +260,7 @@ class ProvianSecureEnclaveP256: NSObject {
     }
   }
 
-  /// Audit Pass 2, Fix 3: report the actual key backing.
+  /// Report the actual key backing.
   ///
   /// On iOS the Secure Enclave is the platform's strongbox-equivalent -
   /// keys generated under `kSecAttrTokenIDSecureEnclave` are non-extractable

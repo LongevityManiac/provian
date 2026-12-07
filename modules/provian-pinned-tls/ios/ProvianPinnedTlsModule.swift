@@ -27,7 +27,7 @@ struct PinnedRequest: Record {
   @Field var headers: [String: String] = [:]
   @Field var body: String? = nil
   @Field var followRedirects: Bool = false
-  // WS4: hard byte cap (OOM defense) + configurable timeout.
+  // Hard byte cap (OOM defense) + configurable timeout.
   @Field var maxBytes: Int = 1_000_000
   @Field var timeoutMs: Int = 30_000
 }
@@ -147,7 +147,7 @@ private final class PinnedTLSClient {
       guard let self = self else { return }
       if let data = data, !data.isEmpty {
         self.received.append(data)
-        // WS4: abort before buffering an oversized (potentially OOM) response.
+        // Abort before buffering an oversized (potentially OOM) response.
         if self.received.count > self.request.maxBytes {
           self.connection?.cancel()
           self.finishError("RESPONSE_TOO_LARGE", "Response exceeded \(self.request.maxBytes) bytes")

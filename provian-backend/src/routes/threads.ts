@@ -76,7 +76,7 @@ export function createThreadsRouter(deps: AgentBankDeps): Router {
     walletId: auth.walletId, agentId: auth.agentId, actorAddress: auth.actorAddress, isAgent: auth.isAgent,
   });
 
-  // item 4: an agent reading its mail is told its owner's reply policy, which it follows.
+  // An agent reading its mail is told its owner's reply policy, which it follows.
   // Only an agent caller; a person's reads carry nothing new.
   const replyPolicyFor = async (auth: { walletId: string; isAgent: boolean }): Promise<{ reply_policy?: AgentReplyPolicy }> => {
     if (!auth.isAgent) return {};
@@ -212,7 +212,7 @@ export function createThreadsRouter(deps: AgentBankDeps): Router {
     }
   });
 
-  // (item 9, the bell): the thread presentation requests waiting on ME to present, across
+  // (the bell): the thread presentation requests waiting on ME to present, across
   // every thread. Registered before `/:threadId` so the literal path is never read as a thread id.
   router.get('/presentation-requests/pending', async (req: Request, res: Response) => {
     try {
@@ -315,7 +315,7 @@ export function createThreadsRouter(deps: AgentBankDeps): Router {
       const material = loadCommerceAttestationKeys(process.env);
       const result = await presentInThread(deps, actorOf(auth), thread, req.params.requestId, req.body ?? {}, {
         publicKeys: material.ok ? material.keys : [],
-        // item 3: pe_fact verifies against the canonical PEAnchor, as the public route does.
+        // pe_fact verifies against the canonical PEAnchor, as the public route does.
         peAnchorContract: canonicalPeAnchorReadContract(),
       });
       res.json({ request: toPartyFacingRequest(result.request, auth.walletId), message: result.message });

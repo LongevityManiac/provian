@@ -13,7 +13,7 @@ const publicKey='ssh-ed25519 '+wire.subarray(14,14+wire.readUInt32BE(10)).toStri
 const prior={...process.env};
 beforeAll(()=>{process.env.FRANK_PVT_APPROVAL_SSH_PUBLIC_KEY=publicKey;process.env.FRANK_PVT_APPROVAL_SSH_KEY_SHA256=decodeOpenSshEd25519PublicKey(publicKey).sha256;});
 afterAll(()=>{process.env=prior;});
-describe(' unchanged signed Genesis grants through the exact template transition',()=>{
+describe('unchanged signed Genesis grants through the exact template transition',()=>{
  test('existing real Genesis SSHSIG admits both template bindings with all fixed grants unchanged',()=>{
   const current={...source,approved_monetary_policy_template_hash:hashProposedMonetaryPolicyTemplate()};
   for(const activation of [current]){

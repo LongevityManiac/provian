@@ -1,5 +1,5 @@
 /**
- * Wave J Step 4.7 - Tier 3 strip-pass enforcement.
+ * Tier 3 strip-pass enforcement.
  *
  * Verifies stripTier3Fields:
  *  - removes every TIER_3_FIELDS key at any nesting depth

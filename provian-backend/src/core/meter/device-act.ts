@@ -176,7 +176,7 @@ export async function deviceActToAccrualParams(
   const compute = obj(pricing.compute);
   const executionEnv = obj(pricing.execution_env);
 
-  // §2.9 the hardware witness, nonce-bound to THIS act record.
+  // The hardware witness, nonce-bound to THIS act record.
   let witnessClass: WitnessClass = 'device_tier';
   const hardwareAdmission = await admitHardwareWitness(pricing.hardware_witness, {
     bindingNonce: Buffer.from(hardwareNonceOfAct(act), 'hex'),
@@ -191,7 +191,7 @@ export async function deviceActToAccrualParams(
   // PEs prove provenance.
   if (isSelfReportLabelled(metadata)) return { ok: false, reason: 'actor_declared:self_report_source' };
   if (!lane.bodyBound && !hardwareAdmission.admitted) return { ok: false, reason: 'actor_declared:device_body_not_bound' };
-  // New-type intake (, A2 — the gateway witness): a type outside the observation
+  // New-type intake (the gateway witness): a type outside the observation
   // lanes is admitted only when the observer daemon itself (never the plugin) marked the act as a
   // registered plugin's observation AND the type passes the one intake rule (never-seen, or entered
   // through this lane). It records with no mint until the operator signs a row for it. Anything else is

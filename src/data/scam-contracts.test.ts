@@ -5,7 +5,7 @@ import { TOKEN_ADDRESSES, PVT9_TOKEN } from '../core/chains/evm/config';
 import { ZEROX_ALLOWANCE_HOLDER, ZEROX_DEPLOYER, LIFI_DIAMOND } from '../core/swap/evmSwapGuard';
 
 /**
- * 2026-10-17 bug check: the on-device blocklist carried nineteen genuine contracts — the 0x
+ * The on-device blocklist carried nineteen genuine contracts — the 0x
  * AllowanceHolder this wallet's own swaps approve, Permit2, the Uniswap / 1inch / MetaMask routers,
  * the ARB / SHIB / MKR / MATIC / CAKE tokens — each labelled as a "fake". Bound to the single
  * sources the wallet reads for its own targets, so the two can never disagree again.
@@ -67,7 +67,7 @@ describe('scam-contracts never names what the wallet itself transacts with', () 
     });
 });
 
-// Reviewer 2026-10-17 (RED on the first cut): four more GENUINE contracts had stayed listed as
+// Four more GENUINE contracts must not be listed as
 // "fakes" — none on a chain this wallet transacts on, but a blocklist that names a real token or
 // bridge is wrong wherever it is read. Identified by their well-known addresses.
 const GENUINE_NEVER_LISTED: ReadonlyArray<[string, string]> = [
@@ -75,11 +75,11 @@ const GENUINE_NEVER_LISTED: ReadonlyArray<[string, string]> = [
     ['0x1a2a1c938ce3ec39b6d47113c7955baa9dd454f2', 'Ronin bridge (Ethereum)'],
     ['0xdab529f40e671a1d4bf91361c21bf9f0c9712ab7', 'BUSD (PoS) on Polygon'],
     ['0x2c89bbc92bd86f8075d1decc58c7f4e0107f286b', 'AVAX (PoS) on Polygon'],
-    // Round 2: two OpenSea Seaport deployments had been listed as drainers.
+    // Two OpenSea Seaport deployments had been listed as drainers.
     ['0x00000000000000adc04c56bf30ac9d3c0aaf14dc', 'OpenSea Seaport 1.5'],
     ['0x00000000000006c7676171937c444f6bde3d6282', 'OpenSea Seaport 1.2'],
 ];
-describe('scam list — genuine contracts the reviewer found still listed (2026-10-17)', () => {
+describe('scam list — genuine contracts are not listed', () => {
     it.each(GENUINE_NEVER_LISTED)('never names %s (%s)', (address) => {
         expect(KNOWN_SCAM_CONTRACTS.has(address)).toBe(false);
         expect(KNOWN_SCAM_DEPLOYERS.has(address)).toBe(false);

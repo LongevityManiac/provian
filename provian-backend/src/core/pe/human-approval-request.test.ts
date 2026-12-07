@@ -1,5 +1,5 @@
 /**
- * §2.1 agent-initiated human-approval request — pure rules + RED controls.
+ * Agent-initiated human-approval request — pure rules + RED controls.
  * Non-vacuous: the binding check passes for a matching approval and is shown REFUSING
  * a mismatched hash, a wrong agent, and a null hash; the builder fails closed on bad input.
  */
@@ -14,7 +14,7 @@ import {
 const NOW = 1_800_000_000_000;
 const BASE = { agentWalletId: 'wallet_aw_1', humanUserId: 'user_h1', actionDescription: 'Wire $500 to Acme for invoice 42', nowMs: NOW };
 
-describe('§2.1 buildApprovalRequest', () => {
+describe('buildApprovalRequest', () => {
   it('builds a pending request with a hash-only anchor + TTL', () => {
     const r = buildApprovalRequest(BASE);
     expect(r.ok).toBe(true);
@@ -26,7 +26,7 @@ describe('§2.1 buildApprovalRequest', () => {
     expect(r.record.request_id).toMatch(/^apr_[0-9a-f]{32}$/);
   });
 
-  it('the agent-facing projection NEVER carries the description text (§3 privacy)', () => {
+  it('the agent-facing projection NEVER carries the description text (privacy)', () => {
     const r = buildApprovalRequest(BASE);
     if (!r.ok) throw new Error('setup');
     const projected = toAgentFacingRequest(r.record) as Record<string, unknown>;
@@ -49,7 +49,7 @@ describe('§2.1 buildApprovalRequest', () => {
   });
 });
 
-describe('§2.1 approvalPeSatisfiesRequest', () => {
+describe('approvalPeSatisfiesRequest', () => {
   const req = { agent_wallet_id: 'wallet_aw_1', action_description_sha256: hashActionDescription('do the thing') };
 
   it('a matching approval PE satisfies the request', () => {

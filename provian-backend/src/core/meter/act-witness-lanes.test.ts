@@ -43,7 +43,7 @@ describe('act-type witness table', () => {
       expect(witnessLanesOf(t)).toEqual(expect.arrayContaining(['chain', 'facilitator']));
       expect(isSingleLaneActType(t)).toBe(false);
     }
-    // RED control (recorded): against the pre-B1 row (`receive: ['chain']`) both assertions above
+    // RED control (recorded): against the earlier row (`receive: ['chain']`) both assertions above
     // fail — `isSingleLaneActType('receive')` was true.
   });
 

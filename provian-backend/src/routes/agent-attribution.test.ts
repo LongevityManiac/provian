@@ -496,9 +496,9 @@ function mappingKeys(fake: FakeFirestore): string[] {
   return [...fake.store.keys()].filter((k) => k.startsWith('agent_author_mappings/'));
 }
 
-describe('linked agent self-registration on its human\'s install (F59: no longer permitted alone)', () => {
-  // F59 (S2 2026-09-10) RED control (inverts the former Part 2 grant): a
-  // LINKED agent's OWN /challenge no longer reaches its human's install. Nothing
+describe('linked agent self-registration on its human\'s install (not permitted alone)', () => {
+  // RED control: a
+  // LINKED agent's OWN /challenge never reaches its human's install. Nothing
   // here can verify the caller-supplied author_key IS the agent's own git
   // identity, so a linked agent could otherwise bind ANY key (e.g. the human's
   // top contributor's email) on the human's install. The scope is the caller's
@@ -746,9 +746,8 @@ describe('owner-issued challenge completed by the target agent', () => {
     expect(done.status).toBe(401);
   });
 
-  // Once a mapping exists (created through the F59-valid two-party handoff), the
-  // visibility and revocation surfaces behave as before — these formerly rode the
-  // now-removed linked-agent self-registration path (F59) and were re-based here.
+  // Once a mapping exists (created through the two-party handoff), the
+  // visibility and revocation surfaces behave as usual.
   async function createViaTwoParty(fake: FakeFirestore, cache: RedisCache): Promise<string> {
     const ownerApp = makeCallerApp(fake, cache, { kind: 'human', userId: HUMAN_USER });
     const issued = await request(ownerApp).post('/v1/agent-attribution/author-mappings/challenge').send(MAPPING_BODY);

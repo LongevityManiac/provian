@@ -499,7 +499,7 @@ describe('pending-cache backfill uses the sealed atomic accounting snapshot', ()
     expect(fake.store.get('pe_history/pe_still_pending')?.mint_status).toBe('pending_cache');
   });
 
-  test(' (M1): one run pages past a single batch instead of draining 200 rows per hour', async () => {
+  test('one run pages past a single batch instead of draining 200 rows per hour', async () => {
     // The hourly cron used to reclassify at most one 200-row batch per run.
     // Seed 205 rows: a single run now drains ALL of them across two pages.
     const fake = createFakeFirestore();
@@ -539,7 +539,7 @@ describe('pending-cache backfill uses the sealed atomic accounting snapshot', ()
     expect(result.stopped_on_budget).toBe(false);
   });
 
-  test(' (M1): the wall-clock budget stops between pages and leaves the tail pending for the next run', async () => {
+  test('the wall-clock budget stops between pages and leaves the tail pending for the next run', async () => {
     const fake = createFakeFirestore();
     const snapshot = pendingSnapshot('pe_budget_template');
     for (let index = 0; index < 205; index += 1) {

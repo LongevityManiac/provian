@@ -9,8 +9,7 @@
  * (mint_status, timestamp, peId). Those three are the ceiling. The
  * `userId`-led indexes are partitioned per user (bounded by C3's ~1 PE/sec/user)
  * and are not the problem. (actionType, timestamp) is declared but has NO
- * reader in the tree — it is a deletion candidate, not a migration target; see
- * docs/archive/backend/delete-dead-pe-history-indexes.md.)
+ * reader in the tree — it is a deletion candidate, not a migration target.)
  *
  * THE MITIGATION is the standard one: a shard field derived from the document
  * id at write time leads each of those indexes, so consecutive writes spread

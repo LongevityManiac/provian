@@ -1,5 +1,5 @@
 /**
- * F-A1-5 — postHumanJob resolves a payable poster EVM address at persist time.
+ * postHumanJob resolves a payable poster EVM address at persist time.
  *
  * The Commons session-token branch passes a resolved address OR null (d06cc643).
  * A null poster_address refuses the deliverer's off-chain completion earning
@@ -63,7 +63,7 @@ function seedProfile(db: FakeFirestore, wallet: string): void {
   });
 }
 
-describe('F-A1-5 — postHumanJob poster address resolution', () => {
+describe('postHumanJob poster address resolution', () => {
   it('uses the caller-passed EVM address directly when present', async () => {
     enablePvtPrincipal();
     const db = createFakeFirestore();
@@ -78,10 +78,10 @@ describe('F-A1-5 — postHumanJob poster address resolution', () => {
     seedProfile(db, ALICE);
     db.store.set('wallets/some_doc', { user_id: ALICE, address: ALICE_ADDR });
     const job = await postHumanJob(makeDeps(db) as unknown as CommonsDeps, ALICE, ALICE, null, POST_BODY);
-    expect(job.poster_address).toBe(ALICE_ADDR); // was null before F-A1-5
+    expect(job.poster_address).toBe(ALICE_ADDR); // was null before persist-time resolution
   });
 
-  it('F-A1-5 fallback: resolves from the wallets DOC by id when the user_id query misses', async () => {
+  it('fallback: resolves from the wallets DOC by id when the user_id query misses', async () => {
     enablePvtPrincipal();
     const db = createFakeFirestore();
     seedProfile(db, ALICE);

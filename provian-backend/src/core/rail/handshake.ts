@@ -1,5 +1,5 @@
 /**
- * RAIL HANDSHAKE — the on-rail commitment gate (burn-to-present, Part 1).
+ * RAIL HANDSHAKE — the on-rail commitment gate (burn-to-present).
  *
  * the standing rule : every PVT-native RAIL-MEDIATED action class
  * (escrow, jobs, bonds, pledges, subscriptions, standing export) requires a
@@ -26,7 +26,7 @@
  * renewed in place: expiry is `recorded_at + window`, computed from the backing
  * presentation's own record time, so keeping a relationship alive past the window
  * requires PRODUCING A NEW PRESENTATION (a fresh burn) — the parties re-present.
- * EVENT-BASED INVALIDATION (Part C2, 2026-09-04) closes the window EARLY, in
+ * EVENT-BASED INVALIDATION closes the window EARLY, in
  * addition to the time bound, on any discrete adverse presenter-side event
  * (key rotation / slash / forfeiture / bond abandonment or expiry / reputation-
  * tier downgrade): those raise a per-presenter invalidation floor
@@ -142,7 +142,7 @@ function readNumber(raw: unknown): number {
  * null if none is live. A handshake is live iff the committer produced a
  * presentation whose `audience` equals `counterparty`, whose record time is
  * within the (config-driven) window of now, AND whose record time is AFTER the
- * presenter's invalidation floor (Part C2: an adverse presenter-side event raises
+ * presenter's invalidation floor (an adverse presenter-side event raises
  * that floor, killing every presentation recorded at/before it).
  *
  * Two equality filters only (no orderBy / range) so Firestore serves it from the

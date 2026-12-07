@@ -306,7 +306,7 @@ export function stripCommentsPreservingLines(source: string): string {
  * Flatten comment-stripped source into ONE line, keeping a map from character
  * offset back to the original line number.
  *
- * WHY THIS EXISTS (). The first version of
+ * WHY THIS EXISTS. The first version of
  * these scans matched line by line, so every one of this repo's dominant write
  * idioms walked straight past them — a chained `db.collection(x)` / `.doc(y)` /
  * `.update({...})` across three lines, a multi-line object literal, a `ref`
@@ -552,15 +552,15 @@ export function findRedeclaredLiterals(
 }
 
 // ---------------------------------------------------------------------------
-// HARD STOP 6 — originally "never write READY-TO-ARM or any arming status into
-// STATUS.md". INVERTED FOR STATUS.md POST-ARM.
+// HARD STOP 6 — pre-arm, "never write READY-TO-ARM or any arming status into
+// the status record". INVERTED FOR THE STATUS RECORD POST-ARM.
 //
 // Arming happened and was independently verified, so the pre-arm
-// prohibition is obsolete FOR STATUS.md and the honest requirement is its
-// opposite: STATUS.md must RECORD the armed posture. The detector below is
+// prohibition no longer applies to the status record and the honest requirement is its
+// opposite: the status record must RECORD the armed posture. The detector below is
 // unchanged and still load-bearing in both directions — the frozen pre-arm
 // report must still declare no arming (it documents the pre-arm posture and is
-// never retro-edited), while STATUS.md must now carry an affirmative claim.
+// never retro-edited), while the status record must carry an affirmative claim.
 // ---------------------------------------------------------------------------
 
 /**
@@ -662,7 +662,7 @@ export interface ArmingRecordVerdict {
   readonly file: string;
   /**
    * Non-blank lines actually examined. EXPOSED because the post-arm claim is
-   * existential ("STATUS.md records arming"), and an existential claim over an
+   * existential ("the status record records arming"), and an existential claim over an
    * empty population is the empty-population defect: a truncated or
    * emptied file must be a distinct non-passing status, never a quiet pass.
    */
@@ -673,12 +673,12 @@ export interface ArmingRecordVerdict {
 }
 
 /**
- * Post-arm inversion of HARD STOP 6 for STATUS.md: assert the file RECORDS the
+ * Post-arm inversion of HARD STOP 6 for the status record: assert the file RECORDS the
  * armed posture instead of asserting it is silent about it.
  *
  * Two traps this closes, both of which a naive `hits.length > 0` walks into:
  *   - a MISSING or unreadable file makes `scanForArmingClaims` emit a synthetic
- *     `unreadable` hit, so counting hits would read a DELETED STATUS.md as
+ *     `unreadable` hit, so counting hits would read a DELETED status file as
  *     "records arming". `unreadable` is excluded and surfaced separately.
  *   - an EMPTY file has nothing to find, which is indistinguishable from a
  *     silent one unless the examined population is reported.
@@ -687,13 +687,13 @@ export function auditArmingRecord(absoluteFile: string): ArmingRecordVerdict {
   const hits = scanForArmingClaims([absoluteFile]);
   const unreadable = hits.some((hit) => hit.pattern === 'unreadable');
   /**
-   * REVIEWER DEFECT 4 — the inverted direction must be strict where the
+   * The inverted direction must be strict where the
    * prohibition direction is deliberately loose. The two line-anchored patterns
    * are `cueExcusable: false` so that a prohibition cannot be smuggled past the
    * PROHIBITION check; read the other way round, that made
    * `READY-TO-ARM: NOT YET — nothing is armed.` count as a RECORD of arming, and
    * `STATE: ARMED must never be claimed here.` likewise. A file that explicitly
-   * DENIES arming would have satisfied "STATUS.md records arming" — fail-open in
+   * DENIES arming would have satisfied "the status record records arming" — fail-open in
    * exactly the case that matters after a kill or a rollback.
    *
    * So a RECORD requires an AFFIRMATIVE line: every claim on a line carrying a

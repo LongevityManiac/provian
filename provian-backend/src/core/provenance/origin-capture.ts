@@ -22,7 +22,7 @@ import {privateIdentifierMac} from './origin-privacy';
 import { createHash } from 'crypto';
 import type { InputOrigin, OriginWitness } from './input-origins';
 
-/** Witness type literals (Prompt 2) — kept identical to the SDK/app copies. */
+/** Witness type literals — kept identical to the SDK/app copies. */
 export const WITNESS_OBSERVER_DEVICE = 'observer_device';
 export const WITNESS_FORGE_WEBHOOK = 'forge_webhook';
 export const WITNESS_CHAIN_WATCHER = 'chain_watcher';

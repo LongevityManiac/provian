@@ -67,7 +67,7 @@ describe('ops-counters', () => {
     expect(Object.keys(payload).sort()).toEqual(['day', 'email.failed', 'push.sent']);
   });
 
-  // RED negative control (, empty population): a flush with NOTHING buffered must write
+  // RED negative control (empty population): a flush with NOTHING buffered must write
   // NO document. If flush wrote an (empty/day-only) doc unconditionally, setCalls would be 1.
   it('RED control: flushing an empty buffer performs zero writes', async () => {
     const rec = recordingDb();

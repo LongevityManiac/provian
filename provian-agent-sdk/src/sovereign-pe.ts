@@ -162,7 +162,7 @@ export async function submitHardwareWitnessedWork(
       ? { output_digests: normalizeOutputDigests(params.outputDigests) }
       : {}),
   };
-  // §2.9: the hardware-witness slot, bound to this exact payload.
+  // The hardware-witness slot, bound to this exact payload.
   const witnessed = await attachHardwareWitness(payload, params.hardwareWitness);
   if (witnessed[HARDWARE_WITNESS_FIELD] === undefined || witnessed[HARDWARE_WITNESS_FIELD] === null) {
     throw new ProvianError(

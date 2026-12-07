@@ -97,7 +97,7 @@ const ScanPromiseScreen = ({ navigation }: any) => {
         const payload = PromiseService.parseQRPayload(data);
         if (payload) {
             setScanned(true);
-            // A promise already on this phone opens as it is NOW (R9,): its code may carry
+            // A promise already on this phone opens as it is NOW: its code may carry
             // terms the promise has moved past (a counter, an acceptance), and the preview's
             // Accept would act on the record, not on what the preview shows.
             const known = await PromiseService.findExistingForImport(payload).catch(() => null);
@@ -218,7 +218,7 @@ const ScanPromiseScreen = ({ navigation }: any) => {
                     text: t('common.reject'),
                     style: 'destructive',
                     onPress: () => {
-                        // Pass-3 #29: signal the creator that their pending offer was
+                        // Signal the creator that their pending offer was
                         // declined, so their subscribed/polling device leaves
                         // "awaiting acceptance" instead of hanging on 'pending'
                         // forever. Best-effort + fire-and-forget: if the creator's

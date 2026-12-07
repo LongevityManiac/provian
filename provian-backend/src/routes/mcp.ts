@@ -184,7 +184,7 @@ export function parseForwardableAuth(header: string | undefined): ToolAuth | nul
 }
 
 // ---------------------------------------------------------------------------
-// The connector credential (item 8)
+// The connector credential
 // ---------------------------------------------------------------------------
 //
 // A hosted connector (a custom MCP connector on most platforms) stores ONE
@@ -298,7 +298,7 @@ export function queryCarriesCredential(query: unknown): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// First-try serving (item 8)
+// First-try serving
 // ---------------------------------------------------------------------------
 //
 // What a hosted connector sees on its FIRST request decides whether it connects.

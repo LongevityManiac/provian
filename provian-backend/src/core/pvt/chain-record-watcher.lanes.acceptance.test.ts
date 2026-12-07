@@ -1,7 +1,7 @@
 jest.mock('../protocol/predecessor-burns', () => ({ predecessorBurnAcceptances: jest.fn(async () => []) }));
 jest.mock('../protocol/runtime', () => ({ currentProtocolDeployment: jest.fn(async () => require('../../__test-helpers__/protocol-fixture').protocolDeploymentFixture) }));
 /**
- * the MONEY OUTCOME of the commerce ruling for humans, non-USDC receives
+ * the MONEY OUTCOME of the commerce rule for humans, non-USDC receives
  * and the one swap label, driven through each lane's PRODUCTION emit
  * (`buildChainRecordWatcherDeps.emitActPE`, `buildBaseOutboundDeps
  *.emitActivityPE`, `buildBaseInboundDeps.emitFundingPE`) into the REAL
@@ -201,7 +201,7 @@ beforeEach(() => {
 
 afterEach(() => { jest.spyOn(Date, 'now').mockRestore(); });
 
-describe(' item 1 — a HUMAN\'s send mints through the same chain-verified lane', () => {
+describe('a HUMAN\'s send mints through the same chain-verified lane', () => {
   it('GREEN: the human\'s app send of ETH to a stranger → one eligible send, attributed to the human, non-zero', async () => {
     const tx = nextTx();
     chain.set(tx, humanNativeSend(tx, STRANGER));
@@ -243,7 +243,7 @@ describe(' item 1 — a HUMAN\'s send mints through the same chain-verified lane
     expect(sealed(chainRecordPeId(tx))).toMatchObject({ actionType: 'swap', mint_status: 'eligible' });
   });
 
-  it('GREEN (review r1 defect 3): the human\'s DAI → native ETH swap through 0x mints as one swap', async () => {
+  it('GREEN: the human\'s DAI → native ETH swap through 0x mints as one swap', async () => {
     const tx = nextTx();
     chain.set(tx, transactionEvidence({
       transactionHash: tx, fromAddress: H.address, toAddress: ZEROX_ALLOWANCE_HOLDER_BASE, blockTimestampMs: DAY,
@@ -266,7 +266,7 @@ describe(' item 1 — a HUMAN\'s send mints through the same chain-verified lane
   });
 });
 
-describe(' item 2 — a non-USDC receive mints only from a counterparty the recipient has dealt with', () => {
+describe('a non-USDC receive mints only from a counterparty the recipient has dealt with', () => {
   it('RED (control): a first DAI receive from a stranger mints 0', async () => {
     const tx = nextTx();
     chain.set(tx, daiReceive(tx, STRANGER, H.address));
@@ -320,7 +320,7 @@ describe(' item 2 — a non-USDC receive mints only from a counterparty the reci
   });
 });
 
-describe(' review r1 defect 1 — both sides of one token transfer are watched: each mints its own act', () => {
+describe('both sides of one token transfer are watched: each mints its own act', () => {
   it('a human\'s DAI send to a stranger-linked agent: the human\'s send AND the agent\'s receive both seal (no id collision)', async () => {
     seedAgent('someone_else'); // a different owner: not a same-owner transfer
     // the agent has dealt with the human (it sent to them first), so its receive can mint
@@ -396,7 +396,7 @@ describe('a transaction observed twice (or by two lanes) mints once', () => {
   });
 });
 
-describe(' item 3 — the label decides the ceiling: an exchange counts against `swap`, not `send`', () => {
+describe('the label decides the ceiling: an exchange counts against `swap`, not `send`', () => {
   async function lanSwaps(n: number): Promise<void> {
     for (let i = 0; i < n; i += 1) {
       const tx = nextTx();

@@ -1,5 +1,5 @@
 /**
- * Trust Layer build §2.5 / fold the sealed `pe_history` ledger into `actor_stats_v1` (the
+ * Fold the sealed `pe_history` ledger into `actor_stats_v1` (the
  * live vocabulary's counters, actor-stats/v2: lifetime + day buckets + attested measurements +
  * chain-witnessed payment volume) for every actor, or one actor. Idempotent; zero mint effect.
  *

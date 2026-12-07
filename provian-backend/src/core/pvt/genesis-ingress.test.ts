@@ -714,7 +714,7 @@ describe('H1 durable retention for the human and device legs', () => {
  * key holder can never be locked out. Every RED control below failed on the pre- commit
  * (which bound any address with no proof and answered the key holder 409 address_in_use forever).
  */
-describe(' address proof + displacement of an unproven registration', () => {
+describe('address proof + displacement of an unproven registration', () => {
   const ADDRESS_LC = '0x1111111111111111111111111111111111111111';
   const walletDoc = (fake: ReturnType<typeof createFakeFirestore>, id: string) =>
     fake.store.get(`wallets/${id}`) as Record<string, unknown> | undefined;
@@ -895,7 +895,7 @@ describe(' address proof + displacement of an unproven registration', () => {
  * formed. The marker (`genesis_human_signup_by_address_v1/<addr>`) is sealed with the grant; a
  * pre-marker grant is found by an unbounded action-type-filtered query, outbox AND retention.
  */
-describe(' once-per-address human signup marker', () => {
+describe('once-per-address human signup marker', () => {
   const ADDRESS_LC = '0x1111111111111111111111111111111111111111';
   const markerKey = `${GENESIS_HUMAN_SIGNUP_BY_ADDRESS_COLLECTION}/${ADDRESS_LC}`;
   const signupRows = (fake: ReturnType<typeof createFakeFirestore>) => [...fake.store.entries()]

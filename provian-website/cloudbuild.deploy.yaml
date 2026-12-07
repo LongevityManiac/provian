@@ -12,7 +12,7 @@
 # Then deploy:
 #   gcloud run deploy provian-site --image <_IMAGE> --region us-central1
 #
-# F42: the password is delivered to the build via a BuildKit secret mount (never a --build-arg
+# The password is delivered to the build via a BuildKit secret mount (never a --build-arg
 # consumed in a RUN), so no plaintext ever lands in the image history. DOCKER_BUILDKIT=1 enables
 # BuildKit; `--secret id=dashboard_pw,env=DASHBOARD_PASSWORD` reads the value from the step env.
 # When _PW is empty the secret is empty and the Dockerfile inherits the existing bcrypt hash.

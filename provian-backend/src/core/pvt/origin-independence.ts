@@ -1,5 +1,5 @@
 /**
- * origin-independence — the money layer's witness + independence computation (, Prompt 3).
+ * origin-independence — the money layer's witness + independence computation.
  *
  * `input_origins` (/433/434) records WHERE a PE's inputs came from and whether a witness
  * observed each crossing the process boundary. This module turns that record into an integer
@@ -34,14 +34,14 @@ export type OriginNotCountedReason =
   | 'same_party'
   | 'closed_loop'
   /**
-   * Trust Layer build (§2.2): a `pe:` origin — the citer BUILT ON another PE's
+   * A `pe:` origin — the citer BUILT ON another PE's
    * output. Recorded, witnessed, graph-indexed (it is the cited party's CONSUMPTION in-edge), and
    * adds ZERO to the citer's independence multiplier; the cited party earns nothing either
    * (the 2026-07-31 lineage-dark rule stands). Ordered AFTER `closed_loop` so a `pe:` edge inside a
    * provably-closed ring seals `closed_loop` instead and is excluded from consumption counts.
    */
   | 'consumption_edge'
-  /** A `cited_pe_ids` citation migrated into the graph as a `pe:` edge (§2.1): zero mint effect. */
+  /** A `cited_pe_ids` citation migrated into the graph as a `pe:` edge: zero mint effect. */
   | 'migrated_citation';
 
 /** The witness identity + the relay-authoritative attestation tier (from registration, never body). */
@@ -121,7 +121,7 @@ export function decideOrigin(origin: InputOrigin, resolution: OriginResolution):
   } else if (resolution.closedLoop) {
     reason = 'closed_loop';
   } else if (resolution.consumptionEdge === true) {
-    // §2.2: a `pe:` consumption edge is recorded and indexed but never counted.
+    // A `pe:` consumption edge is recorded and indexed but never counted.
     reason = 'consumption_edge';
   } else {
     counted = true;

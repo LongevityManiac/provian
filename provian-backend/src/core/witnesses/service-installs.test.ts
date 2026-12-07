@@ -326,7 +326,7 @@ describe('stampServiceInstallForgeAccount / installForgeAccountScope', () => {
 });
 
 // -----------------------------------------------------------------------------
-// Install hijack guard (2026-10-17)
+// Install hijack guard
 // -----------------------------------------------------------------------------
 //
 // An ACTIVE (provider, installation_id) row belongs to exactly one user. Before

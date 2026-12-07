@@ -1,4 +1,4 @@
-/** Trust Layer build §2.5 / actor stats: the vocabulary's incrementally-maintained counters. */
+/** Actor stats: the reputation vocabulary's incrementally-maintained counters. */
 import {
   applyActorStatsBump, emptyActorStats, deriveCompositionSignals, modelFamilyOf, attestationRank, statsKey,
   bumpActorStats, readActorStats, coerceActorStats, serializeActorStats, measurementKey, hardwareMeasurementOf,
@@ -87,7 +87,7 @@ describe('applyActorStatsBump', () => {
   });
 });
 
-describe(' day buckets — live history, pruned, clamped', () => {
+describe('day buckets — live history, pruned, clamped', () => {
   it('buckets per UTC day with the same rules as the lifetime facts (witness class, tokens, financial, adverse, promises)', () => {
     let s = emptyActorStats('a');
     s = applyActorStatsBump(s, bump({ timestampMs: T0 }), T0);
@@ -145,7 +145,7 @@ describe(' day buckets — live history, pruned, clamped', () => {
   });
 });
 
-describe(' attested region / measurement — SEALED + ADMITTED + any lane class', () => {
+describe('attested region / measurement — SEALED + ADMITTED + any lane class', () => {
   it('derives region + measurement from the sealed admitted witness under hardware_rooted', () => {
     const c = deriveCompositionSignals({}, null, { witnessClass: 'hardware_rooted', sealedHardwareWitness: admittedNitro })!;
     expect(c.hardwareRegion).toBe('us-east-1');
@@ -188,7 +188,7 @@ describe(' attested region / measurement — SEALED + ADMITTED + any lane class'
   });
 });
 
-describe(' witnessed payment volume — chain-witnessed Base USDC evidence only', () => {
+describe('witnessed payment volume — chain-witnessed Base USDC evidence only', () => {
   it('reads the verified evidence amount under chain_witnessed and sums it with BigInt (no 2^53 rounding)', () => {
     const md = { verified: true, economic_evidence: usdcEvidence('9007199254740993') };
     const c = deriveCompositionSignals(md, null, { witnessClass: 'chain_witnessed' })!;
@@ -386,7 +386,7 @@ describe('protocol invariants', () => {
   const WATCHER = { standing: 'adverse', canonical_event_id: 'base:0xabc:1', institution: 'bond_pool' };
   const adverseOf = (type: string, md: Record<string, unknown> | null) => countsAsAdverse(type, md === null ? null : derive(md, null));
 
-  it('a one-sided "broken" marks nobody (RED: before the ruling promise_broken was a Standing type)', () => {
+  it('a one-sided "broken" marks nobody (RED: under the pre-split rule promise_broken was a Standing type)', () => {
     expect(PRE_SPLIT_ADVERSE_TYPES.has('promise_broken')).toBe(true); // what the old rule counted
     expect(ADVERSE_STANDING_TYPES.has('promise_broken')).toBe(false);
     expect(m.PROMISE_DEFAULTED_TYPES).toEqual(['promise_defaulted']);
@@ -419,7 +419,7 @@ describe('protocol invariants', () => {
     expect(adverseOf('escrow_resolved', row('depositor', 'refund_to_depositor', true))).toBe(false); // the payer won
     expect(adverseOf('escrow_resolved', row('depositor', 'release_to_recipient', true))).toBe(true); // admin paid the worker: the payer lost
     expect(adverseOf('escrow_resolved', row('recipient', 'release_to_recipient', true))).toBe(false);
-    // RED: not a hire (no job id) → an ordinary record on both sides, as before the ruling.
+    // RED: not a hire (no job id) → an ordinary record on both sides.
     expect(adverseOf('escrow_resolved', row('recipient', 'refund_to_depositor', false))).toBe(false);
     expect(adverseOf('escrow_resolved', null)).toBe(false); // the chain watcher's row for the value receiver
   });
@@ -456,7 +456,7 @@ describe('protocol invariants', () => {
 });
 
 // =============================================================================
-// Trust layer extension (2026-10-10) — attested ISSUER roots and distinct INBOUND PAYERS
+// Trust layer extension — attested ISSUER roots and distinct INBOUND PAYERS
 // =============================================================================
 describe('2026-10-10 attested issuer root — SEALED + ADMITTED, the pinned root fingerprint only', () => {
   const GCE_ROOT = '594759594b9b61524f6c8ef668f7177f7b9066bc0674f2f49fe9e052be78beb2';

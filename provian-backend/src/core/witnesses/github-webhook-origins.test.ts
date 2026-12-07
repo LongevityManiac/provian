@@ -41,7 +41,7 @@ describe('github-webhook synthesizePush — input_origins (Prompt 2)', () => {
     expect(ids.some((id) => id.startsWith('commit:'))).toBe(false);
   });
 
-  // Fact-base fixes item 4 (2026-09-23): the relay-derived subset the webhook witnesses at pricing is
+  // The relay-derived subset the webhook witnesses at pricing is
   // the repo + the parent commit ONLY — the head URL's domain (the forge's own host) and its private
   // path are recorded but never relay-derived.
   it('relay_derived_origins = repo + parent commit; the forge host URL origins are excluded', () => {

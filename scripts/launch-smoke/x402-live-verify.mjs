@@ -1,6 +1,5 @@
 /**
- * x402 live-verify + mainnet transfer smoke (OPEN_ITEMS hard gate,
- * "Agent payment paths").
+ * x402 live-verify + mainnet transfer smoke (agent payment paths).
  *
  * Phase 1 — x402 (needs USDC only; EIP-3009 is gasless for the payer):
  * From the funded Base agent EOA, drive a real 402 -> agent-key sign -> 200
@@ -26,7 +25,7 @@
  * Wallet: the persistent x402 live-verify test agent (platform:'test')
  * created 2026-07-07 — keystore + credentials under ~/.provian/
  * (x402-test-agent.{keystore.json,credentials.json,passphrase}).
- * F5: the operator funds the address with ~$10 USDC + a little ETH on Base.
+ * The operator funds the address with ~$10 USDC + a little ETH on Base.
  *
  * Usage (from repo root, after `npm --prefix provian-agent-sdk run build`):
  * node scripts/launch-smoke/x402-live-verify.mjs # phase 1
@@ -40,7 +39,7 @@
  * ProvianX402FeeSettler, contracts/deployments/base-x402-fee-settler.json),
  * TRANSFER_TO (default: self), TRANSFER_USDC_ATOMIC (default 10000 = 1 cent).
  *
- * Exit codes: 0 green, 1 failure, 2 not funded yet (waiting on F5).
+ * Exit codes: 0 green, 1 failure, 2 not funded yet (waiting on the operator to fund the address).
  */
 
 import { createRequire } from 'node:module';

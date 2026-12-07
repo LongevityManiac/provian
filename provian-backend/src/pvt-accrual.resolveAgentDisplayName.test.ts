@@ -1,5 +1,5 @@
 /**
- * Pass-2 #38 regression: the human's Delegation PE must show the agent's
+ * Regression: the human's Delegation PE must show the agent's
  * `display_name`, not the raw opaque id.
  *
  * The prior inline resolver queried `agent_wallets.where('wallet_id' == userId)`
@@ -60,7 +60,7 @@ function makeDb(opts: {
   } as unknown as Firestore;
 }
 
-describe('resolveAgentDisplayName (Pass-2 #38)', () => {
+describe('resolveAgentDisplayName', () => {
   it('resolves display_name via the agent_id query (session PE path)', async () => {
     const db = makeDb({ byAgentId: { 'agent-atlas': { display_name: 'Atlas' } } });
     expect(await resolveAgentDisplayName(db, 'agent-atlas')).toBe('Atlas');

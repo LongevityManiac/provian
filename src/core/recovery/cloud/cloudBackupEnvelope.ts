@@ -59,7 +59,7 @@ export interface StoredBackupV2 {
      * The backed-up wallet's EVM address, in clear (public material), so a device can tell
      * WHOSE backup the cloud account holds without the password — the guard that stops a
      * second wallet on the same account from silently replacing the first's only cloud
-     * recovery (2026-10-17). Absent on backups written before then.
+     * recovery. Absent on backups written before then.
      */
     wallet_address?: string;
 }
@@ -73,7 +73,7 @@ export interface ScryptKdfParams {
     r: number;
     /** Parallelism. */
     p: number;
-    /** Derived key length: always 32 (AES-256). */
+    /** Derived key length: always 32. */
     dkLen: number;
 }
 
@@ -145,7 +145,7 @@ export function isKnownBackupVersion(version: unknown): version is 2 | 3 {
 
 /**
  * PBKDF2-HMAC-SHA256 iteration count for new backups. Bumped from 100K to
- * 600K (chunk-i, audit H-2) to match the OWASP Password Storage Cheat
+ * 600K to match the OWASP Password Storage Cheat
  * Sheet recommendation for PBKDF2-SHA256, so exfiltration of the cloud
  * blob from a compromised iCloud or Google account is not trivially
  * brute-forceable on consumer GPU.

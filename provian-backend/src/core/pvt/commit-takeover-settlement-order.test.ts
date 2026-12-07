@@ -168,7 +168,7 @@ async function runInterleaving(input: {
   };
 }
 
-describe(' reconciliation — the settlement-interleaved orders, post-', () => {
+describe('reconciliation — the settlement-interleaved orders', () => {
   it('holdsTheInvariant: a forge arriving INSIDE the window finds an unregistered incumbent and takes over', async () => {
     // The cron fires one hour after the session — inside the 72h window, so the
     // gate defers the row rather than committing it to mint.
@@ -184,8 +184,8 @@ describe(' reconciliation — the settlement-interleaved orders, post-', () => {
   });
 
   it('constructsTheDeviation: a forge arriving AFTER the window finds a REGISTERED incumbent and is refused', async () => {
-    // THE NAMED CONTROL. This is the interleaving 99-not-at-head §1.a describes,
-    // built post-fix. Commit-now/push-later: the cron registers the session once
+    // THE NAMED CONTROL. This is the forge-after-window interleaving, built
+    // against the fix. Commit-now/push-later: the cron registers the session once
     // the 72h window lapses, and the push (and therefore the webhook) lands after.
     const settlementRunsAtMs = RECORDED_AT + ATTESTATION_ENHANCEMENT_WINDOW_MS + 1;
     const result = await runInterleaving({

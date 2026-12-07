@@ -508,7 +508,7 @@ const MUTATION_SETS = {
       expectedKilledBy: 'unknown selector and noncanonical import bytes cannot enter a certified family' }],
   },
   'recourse-custody-seeds': {
-    sourcePath: 'contracts/src/RecourseInstitutionSeeds.sol', testMatchPath: 'test/{RecourseInstitutionSeeds,ProvianRecourseBondPool,ProvianRecourseCourt,ProvianRecourseEscrowPass3}.t.sol',
+    sourcePath: 'contracts/src/RecourseInstitutionSeeds.sol', testMatchPath: 'test/{RecourseInstitutionSeeds,ProvianRecourseBondPool,ProvianRecourseCourt,ProvianRecourseEscrowHardening}.t.sol',
     mutations: [{ id: 'CUSTODY-ROOT', description: 'altered custody parties and amounts bypass the committed root',
       find: 'if (digest != custodySeedRoot) revert InvalidCustodySeed();', replace: 'if (false) revert InvalidCustodySeed();',
       expectedKilledBy: 'custody proof alteration is refused' }],
@@ -1332,11 +1332,11 @@ const MUTATION_SETS = {
     sourcePath: 'contracts/src/ProvianPoolV3.sol',
     // audit: ProvianPVT9AgentBankSinks.t.sol constructs a real ProvianPoolV3 and
     // was out of scope.
-    // Security pass 2026-10-02 (S1-A): SecurityPass20261002Pool.t.sol constructs a real
+    // Phantom contribution: SecurityPool.t.sol constructs a real
     // ProvianPoolV3 (the phantom-contribution exploit + its control).
     // Shutdown coverage 2026-10-20: ShutdownCoveragePool.t.sol pins the permissionless
     // refund of a Funded pool past its deadline (no Provian key needed to recover funds).
-    testMatchPath: 'test/{ProvianPoolV3*,ProvianPVT9AgentBankSinks*,SecurityPass20261002Pool*,ShutdownCoveragePool*}.t.sol',
+    testMatchPath: 'test/{ProvianPoolV3*,ProvianPVT9AgentBankSinks*,SecurityPool*,ShutdownCoveragePool*}.t.sol',
     mutations: [
       // Shutdown coverage 2026-10-20: a Funded pool past its deadline is refundable by anyone.
       {
@@ -1353,7 +1353,7 @@ const MUTATION_SETS = {
         replace: 'if (block.timestamp <= p.deadline) revert DeadlineNotReached();',
         expectedKilledBy: 'test_fundedPool_pastDeadline_anyoneRefunds_USDC',
       },
-      // Security pass 2026-10-02 (S1-A): the existence guard on contribute() removed — a
+      // Phantom contribution: the existence guard on contribute() removed — a
       // contribution to a never-created pool is accepted again and survives createPool.
       {
         id: 'SP-1',
@@ -1529,11 +1529,11 @@ const MUTATION_SETS = {
     sourcePath: 'contracts/src/ProvianCourtV2.sol',
     // institution deployment: include the arbitrator-collateral and issuance-index suites, or the
     // guards they cover are mutated with no test in scope to catch them.
-    // audit: ProvianEscrowV4Pass3.t.sol runs a real EscrowV4 + real CourtV2
+    // audit: ProvianEscrowV4Hardening.t.sol runs a real EscrowV4 + real CourtV2
     // end-to-end (the #18 blacklisted-recipient verdict and the #4 late-panel race)
     // and was out of scope.
     // InstitutionSafety runs a real Court against a real BondPool + EscrowV4.
-    testMatchPath: 'test/{ProvianCourtV2*,Institution*,ProvianEscrowV4Pass3*,InstitutionSafety*}.sol',
+    testMatchPath: 'test/{ProvianCourtV2*,Institution*,ProvianEscrowV4Hardening*,InstitutionSafety*}.sol',
     mutations: [
       // fix 2 / the fix-1 backstop: each is mutated out and must be caught.
       {
@@ -2282,7 +2282,7 @@ const MUTATION_SETS = {
 },
   ProvianRecourseBondPool: {
     "sourcePath": "contracts/src/ProvianRecourseBondPool.sol",
-    "testMatchPath": "test/{ProvianRecourseBondPool,ProvianRecourseCourt,ProvianRecourseEscrowPass3}.t.sol",
+    "testMatchPath": "test/{ProvianRecourseBondPool,ProvianRecourseCourt,ProvianRecourseEscrowHardening}.t.sol",
     "mutations": [
       { "id": "BOND-CUSTODY-1", "description": "bond deposits no longer reserve their backing",
         "find": "encumberedPVT += lockedAmount;", "replace": "encumberedPVT += 0;",
@@ -2294,7 +2294,7 @@ const MUTATION_SETS = {
   },
   ProvianRecourseEscrow: {
     "sourcePath": "contracts/src/ProvianRecourseEscrow.sol",
-    "testMatchPath": "test/{ProvianRecourseBondPool,ProvianRecourseCourt,ProvianRecourseEscrowPass3}.t.sol",
+    "testMatchPath": "test/{ProvianRecourseBondPool,ProvianRecourseCourt,ProvianRecourseEscrowHardening}.t.sol",
     "mutations": [
       { "id": "ESCROW-CUSTODY-1", "description": "successful credited withdrawal retains a false obligation",
         "find": "if (cur == Currency.PVT) encumberedPVT -= amount;", "replace": "if (false) encumberedPVT -= amount;",
@@ -2303,7 +2303,7 @@ const MUTATION_SETS = {
   },
   ProvianRecourseProjectPool: {
     "sourcePath": "contracts/src/ProvianRecourseProjectPool.sol",
-    "testMatchPath": "test/ProvianRecourseProjectPoolPass3.t.sol",
+    "testMatchPath": "test/ProvianRecourseProjectPoolHardening.t.sol",
     "mutations": [
       { "id": "PROJECT-CUSTODY-1", "description": "project contributions omit their backing obligation",
         "find": "encumberedPVT += amount;", "replace": "encumberedPVT += 0;",
@@ -2312,7 +2312,7 @@ const MUTATION_SETS = {
   },
   ProvianRecourseCourt: {
     "sourcePath": "contracts/src/ProvianRecourseCourt.sol",
-    "testMatchPath": "test/{ProvianRecourseBondPool,ProvianRecourseCourt,ProvianRecourseEscrowPass3}.t.sol",
+    "testMatchPath": "test/{ProvianRecourseBondPool,ProvianRecourseCourt,ProvianRecourseEscrowHardening}.t.sol",
     "mutations": [
       { "id": "COURT-CUSTODY-1", "description": "bond-panel funded awards omit their obligation",
         "find": "bondRewardSharePerSeat[caseKey] = share;\n        encumberedPVT += share * 3;",
@@ -2820,10 +2820,10 @@ const HISTORICAL_GLOB_DEFECTS = Object.freeze([
   { set: 'SlhDsaSha2128s', glob: 'test/SlhDsaSha2128s.t.sol', was: 'library verifier integration omitted through production constructors' },
   { set: 'ProvianProtocolPointer', glob: 'test/ProvianProtocolPointer.t.sol', was: 'pointer consumers omitted while direct tests remained' },
   { set: 'ProvianCourtV2', glob: 'test/{ProvianCourtV2*,Institution*}.sol',
-    was: 'the literal pre-audit glob at b4964267 (loses ProvianEscrowV4Pass3)' },
+    was: 'the literal pre-audit glob at b4964267 (loses ProvianEscrowV4Hardening)' },
   { set: 'ProvianBondPool', glob: 'test/{ProvianBondPool*,Institution*}.sol',
     was: 'the literal pre-audit glob at b4964267 (loses ProvianCourtV2* + both PVT9 sink suites)' },
-  { set: 'ProvianCourtV2', glob: 'test/{ProvianCourtV2*,Institution*,ProvianEscrowV4Pass3}.sol',
+  { set: 'ProvianCourtV2', glob: 'test/{ProvianCourtV2*,Institution*,ProvianEscrowV4Hardening}.sol',
     was: 'a brace alternative with the trailing * dropped — matched nothing, silently' },
   { set: 'ProvianEscrowV4', glob: 'test/{ProvianEscrowV4.t*,InstitutionArbitrator*,ProvianPVT9AgentBankSinks*,ProvianPVT9SinkCostPolicy*}.sol',
     was: 'wildcards narrowed until scope fell 215 -> 77 tests, dropping the M6/M7/M8 killers' },

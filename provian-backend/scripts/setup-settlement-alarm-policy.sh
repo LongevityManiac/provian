@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# setup-settlement-alarm-policy.sh —  Phase 3 (Alert 7a).
+# setup-settlement-alarm-policy.sh — the PVT9 settlement-stopped alarm.
 #
 # Installs the Cloud Monitoring log-match policy for the PVT9 settlement alarm line:
 #
@@ -20,7 +20,7 @@ set -euo pipefail
 PROJECT="${PROVIAN_GCP_PROJECT:-provian-ai}"
 POLICY_NAME="Provian - PVT9 settlement stopped"
 # The LIVE channel's display name carries an EM DASH — "Provian — primary on-call"
-# (DECISIONS 2970; channel 14912284764910458476). Match dash-AGNOSTICALLY on the
+# (channel 14912284764910458476). Match dash-AGNOSTICALLY on the
 # distinguishing tail so either separator resolves; the keeper channel does not
 # contain this tail, so the match stays unique. (Same fix as Alert 6.)
 # landing fix: ':' (contains), NOT '~'. The Monitoring channels-list filter

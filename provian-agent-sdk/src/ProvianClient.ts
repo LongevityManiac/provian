@@ -88,8 +88,8 @@ import { cliCommand, sdkUpgradeHint } from './cli-command';
 import type { SessionIdHealthReport } from './observer/plugins/llm-session/session-id-health';
 
 // Per-request timeout applied to individual relay fetches. A hung-but-connected
-// relay must fail closed per request rather than hang forever (audit Pass-3
-// #10/#37). Also the default timeout for each x402 fetch (audit Pass-3 #9).
+// relay must fail closed per request rather than hang forever.
+// Also the default timeout for each x402 fetch.
 const DEFAULT_REQUEST_TIMEOUT = 30_000; // 30 seconds
 
 export class ProvianClient {
@@ -99,7 +99,7 @@ export class ProvianClient {
   private connected: boolean = false;
   private deviceMode: boolean = false;
   /**
-   * x402 idempotency memo (audit Pass-3 #9): the signed EIP-3009 authorization
+   * x402 idempotency memo: the signed EIP-3009 authorization
    * per logical payment (payer+url+network+payTo+amount), reused within its validBefore
    * window so a caller retry — even across separate wrapFetchWithX402() calls on
    * this client — reuses the SAME single-use nonce and cannot mint a second
@@ -168,7 +168,7 @@ export class ProvianClient {
       // validation happens on the first PE submit, but connect() must not report
       // success when the relay is UNREACHABLE or the probe is UNAUTHORIZED — the
       // prior code swallowed both and returned { success: true }, telling the
-      // agent it was connected to a relay it could not reach (audit Pass-3 #37).
+      // agent it was connected to a relay it could not reach.
       const url = `${this.config.relayUrl}/v1/devices`;
       let response: Response;
       try {
@@ -259,7 +259,7 @@ export class ProvianClient {
     // origins — `normalizeInputOrigins` returns null for absent, matching the relay's "omit the
     // key" three-state contract. PURE PROVENANCE, ZERO mint effect.
     const normalizedInputOrigins = normalizeInputOrigins(report.input_origins);
-    // Trust Layer §2.3: the outputs this work produced (hash + kind + optional public locator).
+    // The outputs this work produced (hash + kind + optional public locator).
     const normalizedOutputDigests = normalizeOutputDigests(report.output_digests);
     return {
       action_type: report.actionType,
@@ -567,7 +567,7 @@ export class ProvianClient {
   lastSubmitOutcome: 'accepted' | 'queued' | 'rejected' | 'failed' | null = null;
 
   // ==========================================================================
-  // Environment Attestation (Phase 4: Agent Environment Integrity)
+  // Environment Attestation (Agent Environment Integrity)
   // ==========================================================================
 
   // ==========================================================================
@@ -992,7 +992,7 @@ export class ProvianClient {
   /**
    * fetch() with a per-request timeout (AbortController). A hung-but-connected
    * relay must fail closed per request rather than hang forever - "Unknown =
-   * Block" (audit Pass-3 #10/#37). A caller-provided init.signal is honored in
+   * Block". A caller-provided init.signal is honored in
    * addition to the timeout. On timeout this throws a ProvianError with code
    * REQUEST_TIMEOUT (distinguishable from a caller-triggered abort).
    */
@@ -1231,7 +1231,7 @@ export class ProvianClient {
 
     // Per-request timeout for BOTH the initial and the paid-retry fetch: a
     // facilitator that settles the USDC on-chain but then hangs the HTTP
-    // response must not hang the agent forever (audit Pass-3 #9). A
+    // response must not hang the agent forever. A
     // caller-provided signal (init.signal or a Request's signal) is honored too.
     const fetchWithTimeout = async (
       arg: Parameters<typeof fetch>[0],
@@ -1291,7 +1291,7 @@ export class ProvianClient {
       }
     };
 
-    // Idempotency guard (audit Pass-3 #9): memoize the signed EIP-3009
+    // Idempotency guard: memoize the signed EIP-3009
     // authorization per logical payment so a CALLER retry (e.g. after a
     // settled-but-lost response) reuses the SAME single-use nonce instead of
     // signing a second, independently-settleable authorization — the token
@@ -1371,8 +1371,8 @@ export class ProvianClient {
       }
 
       // Sign locally with the agent's own key — no relay, no phone. Reuse a
-      // memoized authorization for the SAME logical payment (idempotency guard,
-      // audit Pass-3 #9): a caller retry must not mint a second settleable
+      // memoized authorization for the SAME logical payment (idempotency guard):
+      // a caller retry must not mint a second settleable
       // authorization for a payment the facilitator may have already settled.
       // Resolve the per-payment ceiling for THIS request's host and enforce
       // it up front - before the idempotency memo - so a memoized authorization
@@ -1460,7 +1460,7 @@ export class ProvianClient {
       } else {
         // EVM (Base): sign the off-chain EIP-3009 authorization. Reuse a
         // memoized authorization for the SAME logical payment (idempotency
-        // guard, audit Pass-3 #9): a caller retry must not mint a second
+        // guard): a caller retry must not mint a second
         // settleable authorization for a payment already settled.
         if (requirement.network === 'eip155:8453') await assertCurrentProtocolAddresses(ownerChainNetwork(), [requirement.asset, requirement.payTo]);
         let signed: SignedX402Authorization;
@@ -1647,7 +1647,7 @@ export class ProvianClient {
   }
 
   // ===========================================================================
-  // Earning-type status (Phase 4) — the PULL path.
+  // Earning-type status — the PULL path.
   // ===========================================================================
 
   /**

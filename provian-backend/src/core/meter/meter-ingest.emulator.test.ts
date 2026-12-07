@@ -520,7 +520,7 @@ suite('PE meter ingest (Firestore emulator)', () => {
     expect(receipt.acts[0].note).toMatch(/^lineage_rejected:/);
   });
 
-  // ── Relay-authored PEs (item 6) ────────────────────────────────────────────────────────────
+  // ── Relay-authored PEs ────────────────────────────────────────────────────────────
   const x25519Pair = () => {
     const { privateKey, publicKey } = require('crypto').generateKeyPairSync('x25519') as import('crypto').KeyPairKeyObjectResult;
     return {
@@ -1182,7 +1182,7 @@ suite('PE meter ingest (Firestore emulator)', () => {
     expect((await resolveHeldAct(m.db, res.peId, { mint_status: 'eligible' }, { nowMs: NOW })).outcome).toBe('missing');
   });
 
-  it('item 10: a pre-meter eligible act migrates to act claims with its legacy claim ids, verifiable with no PE row left', async () => {
+  it('a pre-meter eligible act migrates to act claims with its legacy claim ids, verifiable with no PE row left', async () => {
     const { generatePE } = await import('../agent-bank/pe-utils');
     const { retireLegacyPe } = await import('./legacy-migration');
     const { deriveLegClaimId } = await import('../pvt/mint-claims/claim-id');
@@ -1222,7 +1222,7 @@ suite('PE meter ingest (Firestore emulator)', () => {
     expect(total.toString()).toBe(String(key.row.record_points_atomic));
   });
 
-  it('a past act is presented from the PE its owner holds and proven against the anchored root (item 9)', async () => {
+  it('a past act is presented from the PE its owner holds and proven against the anchored root', async () => {
     const { proveMeterFact, checkMeterFactLeaf } = await import('./meter-fact-proof');
     const { verifyMerkleProof } = await import('../pvt/merkle');
     const { listMeterProofs } = await import('./meter-proofs');

@@ -80,7 +80,7 @@ function makeFakeDb(): { db: any; store: Map<string, Map<string, Record<string, 
 const FORGE_A = '21031067';
 const FORGE_B = '999999';
 
-// Seed a `wallets` doc the WS4 owner-capture path resolves for the canonical
+// Seed a `wallets` doc the owner-capture path resolves for the canonical
 // accrual identity. The doc id ≠ user_id ON PURPOSE (`wallet_A` vs `user_A`): a
 // regression that stored the doc id where user_id belongs is then a visible
 // assertion failure, not a silent pass (the identity the code reads is
@@ -183,7 +183,7 @@ describe('createOwnerCaptureMapping', () => {
     });
   }
 
-  it('creates a mapping that stores the wallet USER_ID + address, not the doc id (WS4)', async () => {
+  it('creates a mapping that stores the wallet USER_ID + address, not the doc id', async () => {
     const { db, store } = makeFakeDb();
     const { userId, address } = seedWallet(store, 'wallet_A');
     const doc = await capture(db, 'wallet_A');
@@ -199,7 +199,7 @@ describe('createOwnerCaptureMapping', () => {
     expect(doc!.agent_address).toBe(address);
   });
 
-  // RED CONTROL: the WS4 fail-closed path fires. No resolvable owner wallet →
+  // RED CONTROL: the fail-closed path fires. No resolvable owner wallet →
   // null, and NO mapping is written (Unknown = Block). Before the fix this
   // returned a mis-keyed mapping.
   it('FAILS CLOSED (returns null, writes nothing) when the owner wallet is unresolvable', async () => {
@@ -227,7 +227,7 @@ describe('createOwnerCaptureMapping', () => {
 
   // RED CONTROL: a legacy doc-id-keyed mapping (agent_id == doc id, empty
   // address — the exact production shape) is HEALED in place on re-capture.
-  // Before the WS4 heal this returned the broken mapping untouched.
+  // Without the self-heal this would return the broken mapping untouched.
   it('HEALS a legacy doc-id-keyed mapping to the wallet user_id/address', async () => {
     const { db, store } = makeFakeDb();
     const { userId, address } = seedWallet(store, 'wallet_A');
@@ -403,7 +403,7 @@ describe('resolveAgentAuthorAttribution', () => {
 });
 
 // =============================================================================
-// revokeAuthorMapping — voucher-only authority (, extension removed)
+// revokeAuthorMapping — voucher-only authority (extension removed)
 // =============================================================================
 
 describe('revokeAuthorMapping authority', () => {

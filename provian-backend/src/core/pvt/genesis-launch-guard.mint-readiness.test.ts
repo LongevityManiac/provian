@@ -116,7 +116,7 @@ describe('THE SEVERED CONTROL — the guard is shown FAILING to fire, then resto
   });
 });
 
-// The boot error must name EVERY failing conjunct, not just the first (audit 2026-08-05).
+// The boot error must name EVERY failing conjunct, not just the first.
 // The two conjuncts are evaluated independently, so an operator sees both to fix.
 describe('the boot error names every failing conjunct', () => {
   it('collects BOTH refusals when neither conjunct holds', () => {

@@ -1,8 +1,7 @@
 /**
- * Delegation — which linked-agent acts credit the human beneficiary as their director
- * (F-A6-1; decision, confirmed 2026-09-04).
+ * Delegation — which linked-agent acts credit the human beneficiary as their director.
  *
- * PE METER (, item 8): delegation is a running total on the human
+ * PE METER: delegation is a running total on the human
  * (`human_delegation_totals_v1`), applied once per fresh qualifying act in the batch commit
  * (`core/meter/meter-commit.ts`). The separate record_only `agent_work_delegated` PE this module
  * once wrote into the human's chain is retired; the economic event was always the 80/20

@@ -70,7 +70,7 @@ export function formatSolHeld(lamports: number): string {
  * The network a Send starts on for a multi-chain token: the chain of the ROW the person tapped
  * (their "USDC (Arbitrum)" balance) when the picker offers it, else the cheapest. Before this the
  * picker always jumped to the cheapest network, so a tap on the Arbitrum row quietly became a Base
- * send and failed the balance check against a Base balance of zero (2026-10-17 bug check).
+ * send and failed the balance check against a Base balance of zero.
  */
 export function defaultSendChainId(assetChain: string, availableChains: readonly { readonly chainId: number }[]): number | null {
     if (availableChains.length === 0) return null;

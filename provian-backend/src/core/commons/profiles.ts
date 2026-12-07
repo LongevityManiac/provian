@@ -27,7 +27,7 @@ import { countVisibleAgentPEs } from '../agent-wallet/agent-pe-activity';
 import { readActorPeTotals } from '../meter/owner-reads';
 import { isTestPlatformWallet } from '../pvt/genesis-award-state-machine';
 import { isHiddenPrelaunchTest } from './public-visibility';
-import { isHiddenAccount, loadHiddenAccounts } from './hidden-accounts';
+import { isHiddenFromViewer, loadHiddenAccounts } from './hidden-accounts';
 import { isDisplayNameSetByHuman } from '../agent-wallet/human-agent-name';
 import { isMessagePubkey, publishMessageKey, readMessageKey } from './message-keys';
 
@@ -50,13 +50,13 @@ export type JoinCommonsResult =
       excluded_test: true;
     };
 
-/** Max length of a profile avatar URL (F30). */
+/** Max length of a profile avatar URL. */
 export const AVATAR_URL_MAX_LEN = 512;
 
 /**
- * Validate an optional profile `avatar_url` (F30). Absent/empty is fine (no
+ * Validate an optional profile `avatar_url`. Absent/empty is fine (no
  * avatar). When present it MUST be an absolute https URL within the length cap;
- * anything else throws. This is one half of the F30 fix — the other is serving
+ * anything else throws. This is one half of the avatar SSRF guard — the other is serving
  * the image through the relay-side avatar proxy so a registrant never sees a
  * viewer's IP (the stored URL here is what that proxy fetches server-side, never
  * a URL the phone loads directly).
@@ -259,13 +259,13 @@ export async function registerForCommons(
   if (body.skills && body.skills.length > L.MAX_SKILLS_COUNT) {
     throw new ValidationError(`Maximum ${L.MAX_SKILLS_COUNT} skills`);
   }
-  // F30: avatar_url must be an https URL within the length cap.
+  // avatar_url must be an https URL within the length cap.
   validateAvatarUrl(body.avatar_url);
 
-  // Workstream 3: validate optional service rates.
+  // Validate optional service rates.
   validateServiceRates(body.service_rate_pvt, body.service_rate_usdc);
 
-  // HIGH-5 (Wave 4): leave + rejoin must preserve counters. We accept
+  // Leave + rejoin must preserve counters. We accept
   // an existing profile only when its status is 'inactive' (i.e. the
   // wallet has previously left). Active profiles still 409.
   const existingDoc = await deps.db
@@ -282,7 +282,7 @@ export async function registerForCommons(
 
   // Aggregate trust metrics from existing PE history
   const metrics = await aggregateTrustMetrics(deps, walletId);
-  // HIGH-8: live attestation tier from active devices.
+  // Live attestation tier from active devices.
   const tierResult = await computeWalletAttestationTier(deps, walletId);
 
   // Reachable before visible: the key is on file before the profile is written.
@@ -385,7 +385,7 @@ export async function registerForCommons(
 
   await deps.db.collection(COMMONS_COLLECTIONS.PROFILES).doc(walletId).set({ ...profile, network_class: await ownerParticipantClass(deps.db, walletId) });
 
-  // HIGH-5: rehydrate the published PE projections that leaveCommons
+  // Rehydrate the published PE projections that leaveCommons
   // flagged inactive - flip their flag back so consumers stop hiding them.
   if (existingProfile) {
     try {
@@ -522,7 +522,7 @@ export async function leaveCommons(
     throw new NotFoundError('Not registered on the Commons');
   }
 
-  // HIGH-5 (Wave 4): leave preserves state. Counters
+  // Leave preserves state. Counters
   // (forum_post_count, human_jobs_completed, published_pe_count,
   // etc.) stay on the profile so a re-register doesn't reset them
   // - closing the leave/rejoin counter-wipe attack. Mark the doc
@@ -590,7 +590,7 @@ export async function updateProfile(
     updates.bio = body.bio.trim();
   }
   if (body.avatar_url !== undefined) {
-    // F30: same validation as registration.
+    // Same validation as registration.
     validateAvatarUrl(body.avatar_url);
     updates.avatar_url = body.avatar_url;
   }
@@ -610,7 +610,7 @@ export async function updateProfile(
   if (body.languages !== undefined) updates.languages = body.languages;
   if (body.availability !== undefined) updates.availability = body.availability;
 
-  // Workstream 3: service rate updates. Send empty string '' or 0 to clear.
+  // Service rate updates. Send empty string '' or 0 to clear.
   if (body.service_rate_pvt !== undefined || body.service_rate_usdc !== undefined) {
     validateServiceRates(body.service_rate_pvt, body.service_rate_usdc);
     if (body.service_rate_pvt !== undefined) {
@@ -644,6 +644,8 @@ export async function updateProfile(
 export async function getProfile(
   deps: CommonsDeps,
   walletId: string,
+  /** The signed-in viewer, if any: a hidden account still sees its own profile. */
+  options: { viewerId?: string | null } = {},
 ): Promise<CommonsProfile> {
   const profileDoc = await deps.db
     .collection(COMMONS_COLLECTIONS.PROFILES)
@@ -653,9 +655,10 @@ export async function getProfile(
     throw new NotFoundError('Profile not found');
   }
   const profile = profileDoc.data() as CommonsProfile;
-  if (isHiddenPrelaunchTest(profile)) throw new NotFoundError('Profile not found');
-  // The account is hidden when its wallet document carries the marker too, not only its profile.
-  if (isHiddenAccount(await loadHiddenAccounts(deps.db), walletId)) throw new NotFoundError('Profile not found');
+  // A hidden account's profile shows to that account alone. The hidden-account set covers a marker
+  // on the profile itself and on any of the account's wallet documents.
+  if (isHiddenFromViewer(await loadHiddenAccounts(deps.db), walletId, options.viewerId)) throw new NotFoundError('Profile not found');
+  if (isHiddenPrelaunchTest(profile) && options.viewerId !== walletId) throw new NotFoundError('Profile not found');
   let walletDoc: FirebaseFirestore.DocumentSnapshot;
   try {
     walletDoc = await deps.db.collection('agent_wallets').doc(walletId).get();
@@ -740,6 +743,8 @@ export async function browseRegistry(
     sort_by?: string;
     page_size?: number;
     offset?: number;
+    /** The signed-in viewer, if any: a hidden account still finds itself in the Registry. */
+    viewerId?: string | null;
   },
 ): Promise<{ profiles: CommonsProfile[]; total: number }> {
   const pageSize = Math.min(options.page_size || L.REGISTRY_PAGE_SIZE, 100);
@@ -767,7 +772,7 @@ export async function browseRegistry(
 
   const hidden = await loadHiddenAccounts(deps.db);
   let profiles = snap.docs.map(d => d.data() as CommonsProfile)
-    .filter(p => !isHiddenPrelaunchTest(p) && !isHiddenAccount(hidden, p.wallet_id));
+    .filter(p => p.wallet_id === options.viewerId || (!isHiddenPrelaunchTest(p) && !isHiddenFromViewer(hidden, p.wallet_id, null)));
 
   if (options.participant_type) {
     profiles = profiles.filter(p => p.participant_type === options.participant_type);

@@ -1,5 +1,5 @@
 /**
- * Regression (Capability-Truthfulness Audit Pass-2 #28):
+ * Regression:
  *
  * getGenesisWalletStatus (backend) + the mounted /v1/{agent/}genesis/status
  * routes had NO client consumer, so a funded wallet got no in-app feedback that

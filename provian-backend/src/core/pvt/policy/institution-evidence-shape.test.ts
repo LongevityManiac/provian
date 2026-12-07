@@ -1,7 +1,7 @@
 /**
  * the kernel-exact emission shape for an institution linked-evidence PE.
  *
- * Stage 1b's emitter has to produce a PE that seals `eligible` AT RECORD TIME.
+ * The institution funding watcher's emitter has to produce a PE that seals `eligible` AT RECORD TIME.
  * derived the conditions from the matrix; this suite PROVES them against
  * the REAL kernel, because a derivation is not a demonstration.
  *
@@ -214,7 +214,7 @@ describe('institution linked-evidence PE — the kernel-exact shape ', () => {
       });
 
       // This is what the three live emitters produce right now: the chain work
-      // is done, the verdict is missing. It is the gap Stage 1b closes.
+      // is done, the verdict is missing. It is the gap the institution funding watcher closes.
       expect(sealed.disposition).toBe('pending_evidence');
       expect(sealed.reasonCode).toBe('awaiting_evidence');
     },

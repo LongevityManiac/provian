@@ -1,14 +1,13 @@
 jest.mock('../protocol/runtime', () => ({ currentProtocolDeployment: jest.fn(async () => require('../../__test-helpers__/protocol-fixture').protocolDeploymentFixture) }));
 /**
- * processAbandonedBonds — Capability-Truthfulness Pass-2 (WS2 #24) regression.
+ * processAbandonedBonds — regression.
  *
  * Two coupled defects, both about asserting an on-chain burn that has not
  * happened:
  *   1. The off-chain abandonment cutoff was +180d, but on-chain processAbandonment
  *      reverts until renewalDeadline + renewalGracePeriod + abandonmentPeriod (30d + 365d
  *      = +395d on the deployed ProvianBondPool). The relay's cutoff is the same: its grace
- *      (30d since B5, 2026-10-22; 14d before) + its abandonment literal (365d since the
- *      2026-10-23 close-out; 180d before) = +395d. The chain refuses an earlier burn and
+ *      (30d; it was 14d) + its abandonment literal (365d; it was 180d) = +395d. The chain refuses an earlier burn and
  *      nothing is asserted until it confirms one.
  *   2. The scheduler emitted a "burned" bond_abandonment_processed PE + flipped
  *      status to 'abandoned' UNCONDITIONALLY, even though nothing ever calls the
@@ -58,9 +57,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /**
  * The deployed contract's own literals, read from its source — the single source the
  * relay must agree with for the renewal grace AND the abandonment period (not a redeclared
- * copy of the relay's constants). B5: the relay carried 14d grace while ProvianBondPool
- * ships 30d; the 2026-10-23 close-out: the relay carried 180d abandonment while the pool
- * ships 365d (abandonmentPeriod() = 31536000 on Base, no scheduled override).
+ * copy of the relay's constants). The relay once carried 14d grace while ProvianBondPool
+ * ships 30d, and 180d abandonment while the pool ships 365d (abandonmentPeriod() = 31536000 on Base, no scheduled override).
  */
 function contractDays(name: 'renewalGracePeriod' | 'abandonmentPeriod'): number {
   const sol = fs.readFileSync(
@@ -170,7 +168,7 @@ beforeEach(() => {
 
 describe('processAbandonedBonds — abandonment window + burn confirmation (#24)', () => {
   it('the relay grace and abandonment equal the deployed contract literals (30d, 365d)', () => {
-    // RED against the pre-B5 relay grace (14d) and the pre-close-out relay abandonment (180d).
+    // RED against the old relay grace (14d) and the old relay abandonment (180d).
     expect(CONTRACT_GRACE_DAYS).toBe(30);
     expect(CONTRACT_ABANDONMENT_DAYS).toBe(365);
     expect(BOND_GRACE_PERIOD_MS).toBe(CONTRACT_GRACE_DAYS * DAY_MS);
@@ -191,7 +189,7 @@ describe('processAbandonedBonds — abandonment window + burn confirmation (#24)
     expect(CONTRACT_CUTOFF_DAYS).toBe(395);
     expect(after - cutoff).toBeGreaterThanOrEqual(CONTRACT_CUTOFF_DAYS * DAY_MS);
     expect(before - cutoff).toBeLessThanOrEqual(CONTRACT_CUTOFF_DAYS * DAY_MS);
-    // #24 + B5 + close-out: strictly MORE than the old 180d, pre-B5 194d and pre-close-out
+    // Strictly MORE than the old 180d, the old 194d and the old
     // 210d windows (RED against BOND_ABANDONMENT_PERIOD_MS = 180d).
     expect(before - cutoff).toBeGreaterThan(210 * DAY_MS);
   });
@@ -359,11 +357,11 @@ describe('processAbandonedBonds — keeper-driven on-chain burn ([CONFIG] closur
   });
 });
 
-// B5 (2026-10-22): the renewal grace. The relay flips an overdue bond active→expired (the
+// The renewal grace. The relay flips an overdue bond active→expired (the
 // autonomy drop + bond_expired_processed PE) only once the contract's own 30-day
 // renewalGracePeriod has passed. With the old 14-day constant a bond 20 days overdue —
 // still inside the contract's grace, where renewBond succeeds on-chain — was expired 16 days early.
-describe('processBondRenewals — grace equals the contract renewalGracePeriod (B5)', () => {
+describe('processBondRenewals — grace equals the contract renewalGracePeriod', () => {
   function activeBond(daysOverdue: number) {
     return makeBondDoc({ status: 'active', renewal_deadline: Date.now() - daysOverdue * DAY_MS });
   }

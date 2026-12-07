@@ -13,7 +13,7 @@ import type { Firestore } from 'firebase-admin/firestore';
 import { createFakeFirestore, type FakeFirestore } from '../pvt/__test-helpers__/fake-firestore';
 import { COMMONS_COLLECTIONS, type CommonsDeps } from './types';
 import { browseRegistry, getProfile } from './profiles';
-import { getInstitutions, getNetworkStats, NOT_OPEN_INSTITUTION_IDS } from './feed';
+import { getActivityFeed, getInstitutions, getNetworkStats, NOT_OPEN_INSTITUTION_IDS } from './feed';
 import { computeHiddenAccounts } from './hidden-accounts';
 import { browseDirectory, getDirectoryProfile } from '../agent-bank/directory';
 import { listActiveX402Sellers } from '../x402/sellers';
@@ -137,5 +137,51 @@ describe('Commons stats — unavailable institutions', () => {
     const institutions = await getInstitutions(deps(seed()));
     for (const id of unavailable) expect(institutions.find((i) => i.id === id)?.status).not.toBe('live');
     for (const i of institutions.filter((row) => row.status !== 'live')) expect(unavailable).toContain(i.id);
+  });
+});
+
+// A store-review demo account is hidden on its Commons profile, yet the reviewer signed in as it must
+// keep a working Commons. RED before the change: its own profile answered 404 and it was missing from
+// its own Registry view. Paired controls: everyone else (anonymous or another member) still gets the
+// account hidden, and the public accounts still show.
+describe('a hidden account sees itself; nobody else does', () => {
+  const DEMO = 'user_demo';
+  function seedDemo(): FakeFirestore {
+    const db = seed();
+    db.store.set(`${P}/${DEMO}`, { ...profile(DEMO, 'human', 8), public_visibility: 'hidden_prelaunch_test' });
+    db.store.set('wallets/wallet_h_demo', { type: 'human', user_id: DEMO });
+    db.store.set(`${COMMONS_COLLECTIONS.FORUM_POSTS}/post_demo`, { post_id: 'post_demo', author_wallet_id: DEMO, channel: 'general', content: 'demo', created_at: 5 });
+    db.store.set(`${COMMONS_COLLECTIONS.FORUM_POSTS}/post_public`, { post_id: 'post_public', author_wallet_id: 'user_public', channel: 'general', content: 'hello', created_at: 4 });
+    return db;
+  }
+
+  it('its own profile page answers; for anyone else it does not exist', async () => {
+    const d = deps(seedDemo());
+    await expect(getProfile(d, DEMO, { viewerId: DEMO })).resolves.toMatchObject({ wallet_id: DEMO });
+    await expect(getProfile(d, 'user_hidden', { viewerId: 'user_hidden' })).resolves.toMatchObject({ wallet_id: 'user_hidden' });
+    for (const viewer of [null, 'user_public', 'user_hidden']) {
+      await expect(getProfile(d, DEMO, { viewerId: viewer })).rejects.toThrow('Profile not found');
+    }
+    await expect(getProfile(d, 'user_public', { viewerId: DEMO })).resolves.toMatchObject({ wallet_id: 'user_public' });
+  });
+
+  it('the Registry lists it only to itself, and never another hidden account', async () => {
+    const d = deps(seedDemo());
+    const own = await browseRegistry(d, { viewerId: DEMO });
+    expect(own.profiles.map((p) => p.wallet_id).sort()).toEqual([DEMO, 'user_public', 'wallet_aw_public']);
+    for (const viewer of [undefined, 'user_public']) {
+      const other = await browseRegistry(d, { viewerId: viewer });
+      expect(other.profiles.map((p) => p.wallet_id).sort()).toEqual(['user_public', 'wallet_aw_public']);
+    }
+  });
+
+  it('the activity feed carries its posts to itself alone; the counts never include it', async () => {
+    const d = deps(seedDemo());
+    const anonymous = await getActivityFeed(d, { page_size: 30 });
+    expect(anonymous.map((i) => i.reference_id)).toEqual(['post_public']);
+    const own = await getActivityFeed(d, { page_size: 30, callerWalletId: DEMO });
+    expect(own.map((i) => i.reference_id).sort()).toEqual(['post_demo', 'post_public']);
+    const stats = await getNetworkStats(deps(seedDemo()));
+    expect(stats).toMatchObject({ commons_participants: 2, commons_humans: 1, forum_posts: 1 });
   });
 });

@@ -1,5 +1,5 @@
 /**
- * resolveEscrowParty / tryResolveEscrowParty (, human PVT spendability).
+ * resolveEscrowParty / tryResolveEscrowParty (human PVT spendability).
  *
  * The fix: escrow parties resolve for HUMAN wallets (via `wallets` by user_id,
  * or the `users` doc), not just `agent_wallets`. Before this, a human could be

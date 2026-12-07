@@ -2,7 +2,7 @@
 // results across the process boundary. Without this, any test that compares
 // or logs a BigInt fails with "Do not know how to serialize a BigInt".
 //
-// Workstream 2 introduced PVT atomic-units (BigInt 18d) and the new tests in
+// PVT atomic units are BigInt (18 decimals), and tests in
 // src/core/agent-bank/types.test.ts and elsewhere assert on BigInt equality.
 if (typeof BigInt.prototype.toJSON !== 'function') {
   // Tag with type so deserializers can round-trip if they want - JSON.stringify

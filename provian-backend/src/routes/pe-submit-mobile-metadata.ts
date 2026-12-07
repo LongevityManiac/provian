@@ -64,10 +64,8 @@ const SURFACES: readonly AIConversationSurface[] = [
 ];
 
 /**
- * Android out-of-app AI capture (the Phase 2c M7 UsageStats
- * path) is NOT live. The relay refuses its surface, with a reason, rather than recording
- * it. The client code is retained for later; see OPEN_ITEMS.md for what must be fixed
- * before the path is lit. The earning overlay independently refuses to mint it
+ * Android out-of-app AI capture (the UsageStats path) is NOT live. The relay refuses
+ * its surface, with a reason, rather than recording it. The earning overlay independently refuses to mint it
  * (`NON_MINTING_AI_CONVERSATION_SURFACES`, mobile-chat-earning.ts).
  */
 export const REFUSED_SURFACES: readonly string[] = ['mobile_usage_stats'];

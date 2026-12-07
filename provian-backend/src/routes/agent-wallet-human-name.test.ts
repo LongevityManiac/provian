@@ -1,5 +1,5 @@
 /**
- * The human names their agent (agent-path close-out, item 5).
+ * The human names their agent.
  *
  *  A. POST /v1/agent/wallet/:wallet_id/human-name (wallet auth): only the linked human, only an
  *     active agent, the creation name rule; writes agent_wallets.display_name (+ set_by/set_at)

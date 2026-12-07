@@ -1,13 +1,13 @@
 /**
- * AGENT-INITIATED HUMAN-APPROVAL REQUEST (Trust Layer pass 2, §2.1).
+ * AGENT-INITIATED HUMAN-APPROVAL REQUEST.
  *
- * Pass 1 landed the approval PE itself ({@link ./human-approval}) and the
- * human-initiated "Approve latest" tap. This is the OTHER direction: an agent asks
+ * The approval PE itself ({@link ./human-approval}) and the human-initiated
+ * "Approve latest" tap are one direction. This is the OTHER direction: an agent asks
  * its linked human to approve a DESCRIBED action through the SDK/MCP; the request is
  * delivered to that one human's app; the human signs a `human_approval` PE bound to
  * the described action; the agent's next PE cites it as a `pe:` origin.
  *
- * PRIVACY (§3): the action DESCRIPTION is shown only to the specific linked human on
+ * PRIVACY: the action DESCRIPTION is shown only to the specific linked human on
  * their authenticated channel — it is Tier-3, never on any public/discovery surface,
  * and it is NEVER stored in the approval PE. The PE carries only `subject_hash =
  * sha256(description)`; this module computes that hash so the human's signed approval

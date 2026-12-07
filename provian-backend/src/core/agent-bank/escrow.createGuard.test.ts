@@ -1,9 +1,9 @@
 jest.mock('../protocol/runtime', () => ({ currentProtocolDeployment: jest.fn(async () => { const fixture = require('../../__test-helpers__/protocol-fixture').protocolDeploymentFixture; return { ...fixture, addresses: { ...fixture.addresses } }; }) }));
 import { currentProtocolDeployment } from '../protocol/runtime';
 /**
- * createEscrow guards (Pass-2 WS3 C2).
+ * createEscrow guards.
  *
- * C2: createEscrow used to write the escrow doc + escrow_created PE BEFORE the
+ * createEscrow used to write the escrow doc + escrow_created PE BEFORE the
  * route resolved the per-chain contract address, so a chain with no configured
  * env var produced an orphaned, unfundable escrow + PE (the route then 400'd at
  * its own resolve, and the agent never got a funding address). The fix resolves
@@ -78,7 +78,7 @@ function makeDeps(): { deps: AgentBankDeps; setMock: jest.Mock; updateMock: jest
   return { deps: { db, cache: {} } as unknown as AgentBankDeps, setMock, updateMock };
 }
 
-describe('createEscrow - C2 fail-fast contract resolution', () => {
+describe('createEscrow - fail-fast contract resolution', () => {
   beforeEach(() => jest.clearAllMocks());
 
   it('refuses with NO Firestore/PE side effects when the pointer cannot be verified', async () => {
@@ -87,7 +87,7 @@ describe('createEscrow - C2 fail-fast contract resolution', () => {
 
     await expect(createEscrow(deps, BODY)).rejects.toThrow('protocol_pointer_unavailable');
 
-    // The whole point of C2: no orphaned escrow doc, no escrow_created PE.
+    // The whole point: no orphaned escrow doc, no escrow_created PE.
     expect(setMock).not.toHaveBeenCalled();
     expect(updateMock).not.toHaveBeenCalled();
     expect(mockGeneratePE).not.toHaveBeenCalled();
@@ -112,7 +112,7 @@ describe('createEscrow - C2 fail-fast contract resolution', () => {
   });
 });
 
-describe('createEscrow - amount_usdc runtime type guard (Pass-3 #2)', () => {
+describe('createEscrow - amount_usdc runtime type guard', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     // Contract resolution must PASS so we prove the amount guard rejects BEFORE

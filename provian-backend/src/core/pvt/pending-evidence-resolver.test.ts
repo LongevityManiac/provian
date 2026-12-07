@@ -8,7 +8,7 @@
  * seal looks like proves only that the suite agrees with itself. Here, if the
  * policy table stops producing `linked_evidence_pe_only` for institution-lifecycle
  * drafts (mode a), or stops producing `projection_with_verified_evidence` for a
- * chain-receipt type or a bare agent-work type (mode b,), the REACHABILITY
+ * chain-receipt type or a bare agent-work type (mode b), the REACHABILITY
  * assertions below go red before any behaviour is asserted.
  *
  * THE THREE RED CONTROLS the brief requires are permanent in-suite controls
@@ -81,19 +81,19 @@ function snapshotFor(overrides: Partial<RecordCalculationInput>): RecordEconomic
 }
 
 /**
- * F-A7 repriced the 31 institution-lifecycle relay drafts
+ * The institution-draft reprice moved the 31 institution-lifecycle relay drafts
  * (escrow_created, job_posted, promise_created,...) to record_only — pre-value
  * self-reports with NO sound independent settlement verifier; value mints on the
  * funding/completion watcher or the chain event, never the draft. So the KERNEL
  * no longer PRODUCES a mode-(a) `linked_evidence_pe_only` snapshot for them
  * (`snapshotFor('escrow_created')` now returns record_only, evidence none).
  *
- * The resolver's mode-(a) arm REMAINS: it must still safely drain any PRE-F-A7
+ * The resolver's mode-(a) arm REMAINS: it must still safely drain any pre-reprice
  * SEALED row — record linked-evidence arrival, NEVER promote (the C-2
  * protection). This reconstructs that legacy sealed shape the resolver will
  * actually receive from Firestore, by the SAME widened-input remedy the
  * session-lineage test below uses : a real kernel snapshot with ONLY the
- * three fields F-A7 moved restored to their pre-reprice mode-(a) values. Every
+ * three fields the reprice moved restored to their pre-reprice mode-(a) values. Every
  * other field is the kernel's, so the never-promote guarantee stays under test.
  */
 function legacyInstitutionDraftSnapshot(
@@ -210,14 +210,14 @@ describe('the two populations are real, and the kernel is what produces them', (
     expect(s.recordTimeFactors.evidenceResolutionMode).toBe('projection_with_verified_evidence');
   });
 
-  it('F-A7: institution-lifecycle drafts now seal record_only; a PRE-F-A7 sealed row is still mode (a)', () => {
-    // F-A7 (2026-09-04) repriced escrow_created/job_posted/... to record_only, so
+  it('institution-lifecycle drafts seal record_only; a pre-reprice sealed row is still mode (a)', () => {
+    // The reprice moved escrow_created/job_posted/... to record_only, so
     // the KERNEL no longer produces a mode-(a) snapshot for them — value mints on
     // the funding/completion event, never the draft.
     const now = snapshotFor({ actionType: 'escrow_created', sessionLineageId: 'pesl2_deadbeef' });
     expect(now.mintDisposition).toBe('record_only');
     expect(now.recordTimeFactors.evidenceResolutionMode).toBe('not_applicable');
-    // But any PRE-F-A7 SEALED row still carries mode (a), and the resolver's
+    // But any pre-reprice SEALED row still carries mode (a), and the resolver's
     // never-promote arm must still recognize it (proven behaviourally below).
     const legacy = legacyInstitutionDraftSnapshot({
       actionType: 'escrow_created', sessionLineageId: 'pesl2_deadbeef',
@@ -443,7 +443,7 @@ describe('RED 1: nothing that fails verification is ever promoted', () => {
 // THE ONE ARM THAT CAN PAY. Proven positively, so RED 1 is not vacuous.
 // ─────────────────────────────────────────────────────────────────────────────
 
-describe(' a VERIFIED chain receipt still does not promote', () => {
+describe('a VERIFIED chain receipt still does not promote', () => {
   it('the check runs, the result is recorded, and mint_status does not move', async () => {
     // `mint_status: 'eligible'` is the live PVT9 claim inlet's own selection
     // predicate, and the available check binds only sender + finality — never
@@ -491,7 +491,7 @@ describe(' a VERIFIED chain receipt still does not promote', () => {
     for (const [actionType, peId, extra] of cases) {
       const db = createFakeFirestore();
       // 'send' is a mode-(b) chain-receipt type; the institution drafts are
-      // PRE-F-A7 sealed mode-(a) rows (F-A7 reprices them record_only now).
+      // Pre-reprice sealed mode-(a) rows (the reprice makes them record_only now).
       const s = snapshotForType(actionType, { peId, sessionLineageId: 'pesl2_deadbeef' });
       const before = { ...heldRow(peId, s, extra) };
       await seed(db, before);
@@ -591,7 +591,7 @@ describe('RED 2: the arrival record is written exactly once, including CONCURREN
     expect(record.resolved_at_ms).toBe(NOW);
   });
 
-  it(' RED: two CONCURRENT applications record once — the transaction is real', async () => {
+  it('RED: two CONCURRENT applications record once — the transaction is real', async () => {
     // The reviewer proved both transactional guards were individually deletable
     // with the suite green, because every prior test was strictly sequential and
     // "a row that moved underneath it" asserted a property of the QUERY FILTER,
@@ -615,7 +615,7 @@ describe('RED 2: the arrival record is written exactly once, including CONCURREN
     expect(rec.resolved_at_ms).toBe(NOW);
   });
 
-  it(' RED: a stale judgement whose row moved is refused INSIDE the transaction', async () => {
+  it('RED: a stale judgement whose row moved is refused INSIDE the transaction', async () => {
     // Enters the transaction body (unlike the query-filter test it replaces):
     // the verdict is built from a row that WAS pending, and the live row is then
     // moved before the write. The in-transaction re-read is what catches it.
@@ -636,7 +636,7 @@ describe('RED 2: the arrival record is written exactly once, including CONCURREN
     expect(await readStatus(db, 'pe_moved')).toBe('ineligible_terminal');
   });
 
-  it(' RED: a re-bound snapshot mismatch is refused INSIDE the transaction', async () => {
+  it('RED: a re-bound snapshot mismatch is refused INSIDE the transaction', async () => {
     const db = createFakeFirestore();
     const row = arrivalRow('pe_rebound');
     await seed(db, row);
@@ -703,7 +703,7 @@ describe('RED 3: cursor advancement is a health line, not an assumption', () => 
     expect(result.refused_promotion_would_create_mint_authority + 0).toBeGreaterThanOrEqual(0);
   });
 
-  it(' RED: a STUCK sweep actually OBSERVES cursor_advanced === false', async () => {
+  it('RED: a STUCK sweep actually OBSERVES cursor_advanced === false', async () => {
     // The reviewer proved the prior version of this test never observed a
     // `false`: it asserted `scanned === 1`, `cursor_advanced === true`, and the
     // cursor's value, so the mutation `cursor_advanced = scanned > 0` — precisely
@@ -758,13 +758,13 @@ describe('RED 3: cursor advancement is a health line, not an assumption', () => 
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// B11 — the resolver's leg of the cross-source exactly-once invariant.
+// The resolver's leg of the cross-source exactly-once invariant.
 // A held chain-financial row whose canonical event ALREADY minted through the
 // financial-settlement claim refuses BY NAME, so a future promotion arm cannot
 // re-mint an event another seal owns.
 // ─────────────────────────────────────────────────────────────────────────────
 
-describe('B11 — canonical-event-already-minted coupling', () => {
+describe('canonical-event-already-minted coupling', () => {
   const TX = `0x${'9'.repeat(64)}`;
 
   function depsWithClaim(

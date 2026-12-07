@@ -1,5 +1,5 @@
 /**
- * Beneficiary-pending queue hygiene (C1).
+ * Beneficiary-pending queue hygiene.
  *
  * A PE whose human beneficiary address cannot be resolved is parked in
  * `mint_status: 'beneficiary_pending'` (so it leaves the eligible window) and is

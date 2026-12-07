@@ -1,5 +1,5 @@
 /**
- * WP-EV — the off-chain eligibility evaluator.
+ * the off-chain eligibility evaluator.
  *
  * The kernel hands its verifier nothing but an opaque settlement digest, so no eligibility
  * rule can run on-chain. This is where eligibility is actually decided; the on-chain
@@ -134,7 +134,7 @@ export interface WorkEvidence {
    * verified-read (`policy/economic-projection.ts::verifiedSnapshot`), so a tampered or
    * transplanted snapshot arrives here as null, never as a verdict.
    *
-   * THE SEAL IS AUTHORITATIVE (2026-08-16 seam ruling). Under / the body-binding
+   * THE SEAL IS AUTHORITATIVE. The body-binding
    * IS the evidence: a trusted server verifier — device body-binding, forge webhook HMAC,
    * the chain watcher, the sovereign key-binding — stamps `evidenceState: 'verified'` at
    * record time, and the armed action policy stamps `'not_required'` where it requires no
@@ -396,7 +396,7 @@ export function evaluateEligibility(candidate: EligibilityCandidate): Eligibilit
     // never submitter-chosen — only a trusted server verifier (or the armed action policy
     // itself) writes it, and the projection admits it only hash-verified and PE-bound — so
     // it is a different class of witness from the submitter's own artifact hash, and the
-    // seam ruling makes it authoritative (a fabricated engagement seals `pending`, not
+    // seal rule makes it authoritative (a fabricated engagement seals `pending`, not
     // `verified`, and never reaches this branch with a seal).
     const confirmed = evidence.includes('counterparty_corroboration')
       || evidence.includes('chain_verified_settlement')

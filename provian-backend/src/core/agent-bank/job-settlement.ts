@@ -367,7 +367,7 @@ async function creditHumanJobCompletionStat(
 /**
  * Settle a linked COMMONS HUMAN-JOB document off its escrow's confirmed
  * on-chain settlement. Same guard/idempotency/fail-closed contract as the
- * agent board; the flip additionally records the WS1 payment-truth flags
+ * agent board; the flip additionally records the payment-truth flags
  * (payment_released iff the worker was actually paid).
  */
 export async function settleLinkedHumanJob(

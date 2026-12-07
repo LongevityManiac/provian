@@ -147,7 +147,7 @@ function reserve(
 }
 
 describe('atomic accounting pure Genesis reservation kernel', () => {
-  describe('armed proposal (Phase 2,) and fail-closed activation', () => {
+  describe('armed proposal and fail-closed activation', () => {
     test('the checked-in ARMED proposal clears validateManifest; reverting any arming constant re-fails it (RED control)', () => {
       // 'invalid_policy' is returned ONLY by the validateManifest gate (checked
       // before any activation/state/window logic), so it cleanly isolates that gate.

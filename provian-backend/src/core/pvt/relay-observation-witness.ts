@@ -1,6 +1,5 @@
 /**
- * RELAY-OBSERVATION WITNESS — fact-base fixes item 4 (, carrying the 2026-09-12
- * counting rule).
+ * RELAY-OBSERVATION WITNESS (carrying the origin counting rule).
  *
  * The rule: an origin counts toward independence when a key that is NOT the actor's vouched for it —
  * the owner's signature, a body-bound registered device, OR a relay-witnessed observation (the

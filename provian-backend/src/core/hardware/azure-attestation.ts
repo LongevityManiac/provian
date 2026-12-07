@@ -1,5 +1,5 @@
 /**
- * Microsoft Azure Attestation (MAA) token — §2.9.
+ * Microsoft Azure Attestation (MAA) token.
  *
  * A JWT whose `iss` is an `https://<instance>.<region>.attest.azure.net` provider; the provider
  * publishes its signing certificates at `${iss}/certs` (x5c JWKS). Claims: `x-ms-attestation-type`

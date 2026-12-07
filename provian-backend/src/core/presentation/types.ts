@@ -101,7 +101,7 @@ export const PRESENTATION_DEFAULT_TTL_SECONDS = 300;
 /** Max pe_fact claims (and embedded proofs) per presentation. Enforced at BOTH
  *  issuance (service.ts) and verification (verify.ts) — the verifier must not
  *  trust that a presentation it receives was produced by our issuer, so it
- *  re-checks this bound before doing any per-proof on-chain call (F5/F52/F58).
+ *  re-checks this bound before doing any per-proof on-chain call.
  *  Lives here (the leaf module) so both sides import ONE literal — no redeclared
  *  copy that could drift. */
 export const MAX_PE_FACT_CLAIMS = 50;
@@ -165,7 +165,7 @@ export interface PeFactProof {
   readonly verification: Record<string, unknown>;
 }
 
-/** The predicate operators a requester can name (§2.6): five comparisons + set membership. */
+/** The predicate operators a requester can name: five comparisons + set membership. */
 export const PREDICATE_OPS = ['gte', 'gt', 'lte', 'lt', 'eq', 'in'] as const;
 export type PredicateOp = (typeof PREDICATE_OPS)[number];
 /** The most values a set-membership predicate may name. */
@@ -222,7 +222,7 @@ export interface PresentationPayload {
   readonly pe_facts?: PeFactClaim[];
   /** Reputation tier disclosure. */
   readonly reputation?: ReputationDisclosure;
-  /** Requester-named disclosures (2026-10-10): one answer per request the signed challenge named —
+  /** Requester-named disclosures: one answer per request the signed challenge named —
    *  elected `disclosed` (with the relay-verified records) or `declined`. Reputation tier only, so
    *  Standing is always beside it. Covered by the Provian JWS; the presenter's PoP commits to the
    *  elections and record identities (`disclosureCommitmentDigest`). */

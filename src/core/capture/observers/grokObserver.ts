@@ -4,7 +4,7 @@
  *
  * Grok ships a lighter observer than the four URL-boundary providers.
  * Session boundaries for Grok come from `detectGrokBoundary` via
- * timestamps (see CAPTURE_ARCHITECTURE.md §6 and M2), not from DOM
+ * timestamps (see CAPTURE_ARCHITECTURE.md §6), not from DOM
  * events, so turnCount is not a load-bearing signal for session
  * accounting. This observer intentionally reports turnCount = 0 and
  * videoSeconds = 0 and emits only charCount and imageCount.

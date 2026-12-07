@@ -21,7 +21,7 @@ export function isValidTimestamp(value: unknown): value is number {
  * value`. A crafted promise QR / share deep-link can carry a non-numeric
  * `dueDate` / `timestamp` that persists to AsyncStorage and then crashes the
  * whole Promises tab on EVERY render — the root ErrorBoundary swallows the app
- * and the poisoned record survives, so relaunch re-crashes (Pass-3 #14, an
+ * and the poisoned record survives, so relaunch re-crashes (an
  * unrecoverable soft-lock). Routing every `format(new Date(...))` render site
  * through this guard keeps a poisoned record renderable so the user can still
  * open the list/detail and delete it. Import-time validation blocks NEW poison;

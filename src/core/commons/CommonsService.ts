@@ -56,7 +56,7 @@ interface CommonsProfile {
 }
 
 interface ForumPost {
-  /** §1.6: the author's published Commons display name, joined by the relay at read time (null → show the id). */
+  /** The author's published Commons display name, joined by the relay at read time (null → show the id). */
   author_display_name?: string | null;
   post_id: string;
   pe_id: string;
@@ -171,7 +171,7 @@ interface HumanJob {
   applicant_count: number;
   posted_at: number;
   deadline?: number;
-  // Second-actor management fields (C6). Present once a job advances past 'open'.
+  // Second-actor management fields. Present once a job advances past 'open'.
   accepted_applicant_wallet_id?: string;
   escrow_id?: string;
   completion_pe_id?: string;
@@ -280,7 +280,7 @@ export interface PostMarketOfferBody {
   availability: string;
 }
 
-/** Public-safe applicant profile snippet attached to an application row (C6). */
+/** Public-safe applicant profile snippet attached to an application row. */
 interface HumanJobApplicant {
   display_name?: string;
   attestation_tier?: string;
@@ -585,7 +585,7 @@ export async function getJoinContext(biometricAction?: BiometricAction): Promise
 export async function browseRegistry(params?: {
   participant_type?: string;
   capability?: string;
-  /** Free text matched against a profile's name, bio and capabilities (2026-10-17). */
+  /** Free text matched against a profile's name, bio and capabilities. */
   q?: string;
   sort_by?: string;
   page_size?: number;
@@ -1137,7 +1137,7 @@ export async function postHumanJob(body: {
   location: { type: string; region?: string; timezone?: string };
   compensation_type: string;
   /**
-   * Workstream 3: canonical PVT budget. BigInt-as-string in PVT atomic
+   * Canonical PVT budget. BigInt-as-string in PVT atomic
    * units (18 decimals). Required for new posts. The backend rejects
    * the deprecated USDC compensation fields and rejects empty/missing
    * budget_pvt with a 400; keeping it required here surfaces the same
@@ -1509,7 +1509,7 @@ export async function rateHumanJob(jobId: string, body: {
 }
 
 // ─── Vouching ────────────────────────────────────────────────────────────────
-// The free vouch write is RETIRED (F27 /): a vouch is now a costly
+// The free vouch write is RETIRED: a vouch is now a costly
 // reputation-tier presentation burn an AGENT makes (POST /agent/wallet/:id/vouch/burn,
 // agent auth), never a free human tap. Only the read-side survives here.
 

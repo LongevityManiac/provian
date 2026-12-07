@@ -19,8 +19,8 @@
  * timestamp, and forwards to a `MetricsBuffer`. Invalid payloads are
  * silently dropped; no throws, no WebView teardown.
  *
- * M5 attaches this handler to the Chat WebView and adds a consumer that
- * drains the buffer into the session state machine.
+ * The Chat WebView attaches this handler; a consumer drains the buffer
+ * into the session state machine.
  */
 
 import { globalMetricsBuffer, type BufferedMetric, type MetricsBuffer } from './MetricsBuffer';
@@ -94,7 +94,7 @@ export function createOnMessageHandler(opts: OnMessageHandlerOptions = {}): OnMe
         // Catalog-membership check: reject payloads whose provider is not
         // in ENABLED_PROVIDERS. Defense in depth against a WebView that
         // somehow posts a payload for a provider outside the Chat tab
-        // allowlist. Shipped as part of Phase 2c M5 follow-up #2.
+        // allowlist.
         if (!ENABLED_PROVIDERS.includes(payload.provider)) {
             onDrop('provider-not-in-catalog');
             return;

@@ -1,6 +1,6 @@
 vi.mock('./protocol-runtime', async () => (await import('./__test-helpers__/protocol-runtime.js')).protocolRuntimeFixture);
 /**
- * Headless tests for the WS1-SDK depositor-side escrow release flow:
+ * Headless tests for the depositor-side escrow release flow:
  *   - CommonsInstitutions.releaseEscrow -> on-chain releaseEscrow(bytes32) + POST
  *     /v1/escrow/:id/complete (the on-chain-truthful relay record)
  *   - encodeReleaseEscrow byte-exact calldata (selector + padded arg)

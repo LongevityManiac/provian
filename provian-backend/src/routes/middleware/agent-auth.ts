@@ -79,7 +79,7 @@ export function createAgentAuthMiddleware(db: Firestore): RequestHandler {
     // Look up wallet by api key prefix - check Redis cache first to avoid
     // 2 Firestore reads per request (#1: agent auth bottleneck fix)
     const prefix = apiKey.slice(0, 24);
-    // F62: the prefix becomes a Firestore document path (`.doc(prefix)` below).
+    // The prefix becomes a Firestore document path (`.doc(prefix)` below).
     // `.doc()` throws SYNCHRONOUSLY on a '/' (and other reserved shapes); in this
     // async middleware that throw would reject uncaught and crash the process.
     // Reject any prefix that is not a valid single document-id BEFORE it reaches
@@ -148,7 +148,7 @@ export function createAgentAuthMiddleware(db: Firestore): RequestHandler {
     openPrivateAuthenticatedRequest(req,apiSecret);
     next();
    } catch (err) {
-    // F62: no caller-supplied header may take the process down. A synchronous
+    // No caller-supplied header may take the process down. A synchronous
     // throw from `.doc()` (or any transient Firestore/cache error) answers 503
     // here instead of rejecting uncaught. Never fail open to `next()`.
     console.error('[AgentAuth] middleware error:', err);

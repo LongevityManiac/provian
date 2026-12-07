@@ -1,6 +1,6 @@
 import { watcherReadHold, type WatcherCycleState } from './institution-watcher-status';
 /**
- * Institution funding watcher — Stage 1b(i), the linked-evidence emitter.
+ * Institution funding watcher — the linked-evidence emitter.
  *
  * Observes the three wired PVT9 funding institutions on Base and emits one
  * linked-evidence Provenance Envelope per canonical funding event, read
@@ -177,7 +177,7 @@ export interface InstitutionEventSpec {
    * none, so `selfReferencing` / `sharedBeneficialOwnership` were hard-false on
    * every paying row and the policy the matrix demands was structurally inert:
    * an agent could fund an escrow whose recipient is itself, earn, release the
-   * principal back to itself, and repeat. Found by the 1d reviewer leg.
+   * principal back to itself, and repeat.
    *
    * escrow `Escrow { depositor(0), recipient(1), … }` -> recipient
    * promise `Promise { borrower(0), lender(1), … }` -> borrower
@@ -429,7 +429,7 @@ export function finalizedThroughBlock(head: number): number | null {
 // =============================================================================
 
 /**
- * THE VERDICT'S ONLY BASIS (, Stage 1b(iii)).
+ * THE VERDICT'S ONLY BASIS.
  *
  * The stamp must not be an ambient consequence of "this call happened to arrive
  * from the cycle". It is granted against an explicit witness that the funding's
@@ -504,7 +504,7 @@ export interface InstitutionFundingEmission {
   readonly counterpartyAddress?: string;
   /**
    * Absent means NO VERDICT — the row seals `pending_evidence` and pays 0.
-   * Optional on the type ON PURPOSE (, the unreachable-branch shape): a
+   * Optional on the type ON PURPOSE (the unreachable-branch shape): a
    * required field would make the refusal impossible to construct and the guard
    * impossible to test. The cycle always supplies it; the guard is what decides
    * whether it earns a stamp.
@@ -759,7 +759,7 @@ export interface InstitutionWatcherDeps {
  * `tx_hash`, so the sealed `economicCanonicalEventId` is the log identity and
  * two fundings in one transaction no longer collapse onto one id.
  *
- * THE STAMP (, Stage 1b(iii)) is applied HERE and ONLY from
+ * THE STAMP is applied HERE and ONLY from
  * `evaluateFundingVerdict` never from a caller-supplied boolean, so there is
  * no parameter anywhere that says "trust me, this is verified". A refusal seals
  * the row with the reason in it, so an operator reading a sealed PE can see WHY
@@ -952,7 +952,7 @@ export async function processDecodedFunding(
  * this — a second copy is the self-referential-fixture shape). When the
  * caller passes nothing, the chunk comes from `INSTITUTION_WATCHER_BLOCK_CHUNK`
  * the same post-plan-upgrade env lever the USDC twins carry
- * (`INBOUND_USDC_BLOCK_CHUNK` / `OUTBOUND_USDC_BLOCK_CHUNK`,) — clamped
+ * (`INBOUND_USDC_BLOCK_CHUNK` / `OUTBOUND_USDC_BLOCK_CHUNK`) — clamped
  * to the provider's own `INSTITUTION_MAX_BLOCK_CHUNK` refusal ceiling either
  * way. Default unchanged: 10, the free-tier-era floor.
  */
@@ -1298,7 +1298,7 @@ export function makeTransactionalEmitter(
         // beneficial-ownership policy. made these rows pay while passing
         // nothing here, so the policy was structurally inert on every paying row
         // — fund an escrow whose recipient is yourself, earn, release to
-        // yourself, repeat. Found by the 1d reviewer leg. The verdict now
+        // yourself, repeat. The verdict now
         // REFUSES without it, so a missing counterparty costs the payment rather
         // than the check.
         counterpartyAddress: emission.counterpartyAddress,

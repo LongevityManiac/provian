@@ -20,7 +20,7 @@
  * Neither half is sufficient alone, and the split is stated rather than papered
  * over: half 1 cannot see server.ts, half 2 cannot execute a request.
  *
- * Per the ruling, there is no Redis-unavailable control here: `checkRateLimit`
+ * There is no Redis-unavailable control here: `checkRateLimit`
  * fails OPEN by design, so a "Redis down closes the surface" assertion would be
  * asserting a false premise.
  */
@@ -98,7 +98,7 @@ function buildApp(options: { probe?: RequestHandler; deps?: PvtPublicReadDeps } 
 }
 
 /**
- * The seven endpoints the ruling opens at flip, each with the status that proves
+ * The seven endpoints that open at launch, each with the status that proves
  * the request REACHED its handler. `allocation` answers 401 because it reached
  * the dual-auth middleware with no credential — a 404 there would mean the gate,
  * not the auth, answered.
@@ -118,7 +118,7 @@ const STAY_DARK = ['/v1/pvt/stats', '/v1/pvt/tokenomics', '/v1/pvt/mint-history'
 
 /**
  * Every value that must read as CLOSED. Only the exact string `'true'` opens the
- * surface — the M10 fail-closed convention, restated as a table so a regression
+ * surface — the fail-closed convention, restated as a table so a regression
  * that starts coercing truthiness fails on the specific value it accepted.
  */
 const CLOSED_LAUNCH_VALUES: ReadonlyArray<[string, string | undefined]> = [
@@ -148,7 +148,7 @@ describe('PVT public read surface — the mount server.ts uses', () => {
     expect(PVT_PUBLIC_READ_MOUNT_PATH).toBe('/v1/pvt');
   });
 
-  describe('post-flip: every opened endpoint reaches its handler', () => {
+  describe('post-launch: every opened endpoint reaches its handler', () => {
     it.each(OPENED)('$label → $openStatus with PUBLIC_LAUNCH=true', async ({ url, openStatus }) => {
       setLaunch('true');
       const res = await request(buildApp()).get(url);
@@ -156,7 +156,7 @@ describe('PVT public read surface — the mount server.ts uses', () => {
     });
   });
 
-  describe('pre-flip: every opened endpoint is 404, for every closed value', () => {
+  describe('pre-launch: every opened endpoint is 404, for every closed value', () => {
     it.each(
       CLOSED_LAUNCH_VALUES.flatMap(([label, value]) =>
         OPENED.map((route) => [`${route.label} @ PUBLIC_LAUNCH ${label}`, value, route.url] as const)),
@@ -207,19 +207,19 @@ describe('PVT public read surface — the mount server.ts uses', () => {
   });
 
   /**
-   * : the FOUR reads the phone app consumes —
+   * The FOUR reads the phone app consumes —
    * milestones, weights, balance, allocation — must serve a wallet-authed caller
-   * BEFORE the flip, while the same request from an ANONYMOUS caller still 404s
-   * (public-web non-disclosure unchanged). The other three stay flip-only: a
-   * credential does NOT open them pre-flip.
+   * BEFORE launch, while the same request from an ANONYMOUS caller still 404s
+   * (public-web non-disclosure unchanged). The other three stay launch-only: a
+   * credential does NOT open them pre-launch.
    *
-   * `openStatus` is the SAME "reached its handler" status as post-flip: 200 for
+   * `openStatus` is the SAME "reached its handler" status as post-launch: 200 for
    * the no-auth reads, 401 for allocation (it passed the discovery gate and hit
    * dual-auth, which refuses the throwaway Bearer) — a 404 would mean the gate,
    * not the auth, answered.
    */
   const APP_CONSUMED = new Set(['milestones', 'weights', 'balance/:address', 'allocation/:wallet_id']);
-  describe('app-consumed reads serve a credentialed caller pre-flip', () => {
+  describe('app-consumed reads serve a credentialed caller pre-launch', () => {
     it.each(OPENED.filter((r) => APP_CONSUMED.has(r.label)))(
       '$label reaches its handler with PUBLIC_LAUNCH unset + a Bearer credential',
       async ({ url, openStatus }) => {
@@ -230,11 +230,11 @@ describe('PVT public read surface — the mount server.ts uses', () => {
       },
     );
 
-    // RED CONTROL: the SAME endpoint, SAME closed flip, but NO credential → 404.
+    // RED CONTROL: the SAME endpoint, SAME closed launch flag, but NO credential → 404.
     // Without this, the pass above could not distinguish "credential opened it"
     // from "the gate never closed".
     it.each(OPENED.filter((r) => APP_CONSUMED.has(r.label)))(
-      '$label is 404 pre-flip for an ANONYMOUS caller (no credential)',
+      '$label is 404 pre-launch for an ANONYMOUS caller (no credential)',
       async ({ url }) => {
         setLaunch(undefined);
         const res = await request(buildApp()).get(url);
@@ -243,9 +243,9 @@ describe('PVT public read surface — the mount server.ts uses', () => {
       },
     );
 
-    // The public-only three stay flip-gated: a credential does NOT open them.
+    // The public-only three stay launch-gated: a credential does NOT open them.
     it.each(OPENED.filter((r) => !APP_CONSUMED.has(r.label)))(
-      '$label stays 404 pre-flip even WITH a Bearer credential (flip-only, not app-consumed)',
+      '$label stays 404 pre-launch even WITH a Bearer credential (launch-only, not app-consumed)',
       async ({ url }) => {
         setLaunch(undefined);
         const res = await request(buildApp()).get(url).set('Authorization', 'Bearer throwaway-app-token');

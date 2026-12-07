@@ -1,5 +1,5 @@
 /**
- * Transient-collection purge (ops hardening 2026-07-06).
+ * Transient-collection purge.
  *
  * Several Firestore collections are append-only "work queue" / ephemeral records
  * that NO code path prunes:

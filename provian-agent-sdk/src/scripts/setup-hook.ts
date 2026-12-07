@@ -19,7 +19,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as readline from 'readline';
 import * as os from 'os';
-// WS3 : one shared, tested composer that installs into the repo's ACTIVE
+// One shared, tested composer that installs into the repo's ACTIVE
 // hooks path (respecting a repo-local/global core.hooksPath) instead of the
 // always-wrong `.git/hooks`.
 import { loadCredentials, getCredentialsPath } from './credentials';
@@ -201,7 +201,7 @@ async function installLocal(skipConfirm: boolean): Promise<void> {
     }
   }
 
-  // WS3: install where git ACTUALLY reads this repo's hooks (a repo-local
+  // Install where git ACTUALLY reads this repo's hooks (a repo-local
   // core.hooksPath — Husky / lefthook / .githooks — wins over the default
   // .git/hooks, which git ignores in that case). The shared composer preserves
   // any foreign post-commit and never touches sibling hook types (pre-commit …).
@@ -279,7 +279,7 @@ async function removeLocal(): Promise<void> {
     process.exit(1);
   }
 
-  // Symmetric with installLocal (WS3): remove from the ACTIVE hooks dir git reads
+  // Symmetric with installLocal: remove from the ACTIVE hooks dir git reads
   // for this repo (a repo-local core.hooksPath like `.githooks`), else `.git/hooks`.
   removeHookFromDir(repoActiveHooksDir(process.cwd()) ?? path.join(gitDir, 'hooks'), 'local');
 }
@@ -292,7 +292,7 @@ async function removeAuto(): Promise<void> {
 
   const gitDir = findGitDir(process.cwd());
   const hasLocal = gitDir && (() => {
-    // The ACTIVE hooks dir (WS3), not always `.git/hooks` — else a `.githooks`
+    // The ACTIVE hooks dir, not always `.git/hooks` — else a `.githooks`
     // repo's installed hook is invisible to auto-remove.
     const activeDir = repoActiveHooksDir(process.cwd()) ?? path.join(gitDir, 'hooks');
     const localHookPath = path.join(activeDir, 'post-commit');

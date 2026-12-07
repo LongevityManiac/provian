@@ -1,5 +1,5 @@
 /**
- * The phone batch's admission (fix run 2026-10-24). The phone names its meter device in its OWN
+ * The phone batch's admission. The phone names its meter device in its OWN
  * wallet token, so that id is a label the caller chose: it may name a chain, but it never decides
  * whose budget a batch spends or whose chain it extends. The limiter keys on the authenticated
  * wallet; chain ownership is enforced by `ingestMeterBatch` (`ownerBoundChain`) and by the tip and

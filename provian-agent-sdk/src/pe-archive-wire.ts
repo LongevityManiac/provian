@@ -150,7 +150,7 @@ export function sha256HexOfBytes(bytes: Uint8Array): string {
 export interface ArchiveAnchorRef {
   readonly day: string;
   readonly anchor_batch_id: string;
-  /** 2026-10-10: the intra-day anchor segment (`<day>:<n>`) the batch was anchored in; absent for the day's close anchor. */
+  /** The intra-day anchor segment (`<day>:<n>`) the batch was anchored in; absent for the day's close anchor. */
   readonly segment?: number;
   readonly leaf_index: number;
   readonly proof: readonly string[];

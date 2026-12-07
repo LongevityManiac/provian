@@ -116,7 +116,7 @@ firestore-rules-test/firebase-debug.log
 
 # activation P2 deploy receipts — operator run artifacts (public addresses + tx hashes,
 # never key material). Kept out of the tree so a partial run cannot trip
-# check:wp2's tree-scope guard; the canonical record is docs/activation_PRE_ARM_REPORT.md §3.
+# check:wp2's tree-scope guard.
 wp12-deploy-receipt.*.json
 scratchpad/
 

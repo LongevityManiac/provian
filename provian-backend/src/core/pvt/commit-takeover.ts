@@ -240,7 +240,7 @@ export async function recordIncumbentCommitCorroboration(
       });
       return;
     }
-    // Prompt 2 — ORDER-INDEPENDENCE (forge-first): the corroborating device
+    // ORDER-INDEPENDENCE (forge-first): the corroborating device
     // witness arrived AFTER the forge incumbent sealed, so the incumbent's
     // (immutable) canonical origins could not include the device's rich origins.
     // Carry the UNION onto the winner's pe_history row in `corroborated_origins`
@@ -252,7 +252,7 @@ export async function recordIncumbentCommitCorroboration(
     const corroboratedOrigins = await unionPeInputOrigins(
       db, input.incumbentPeId, input.corroboratingPeId,
     );
-    // Through the aggregate-aware mutation primitive (M5): a corroboration
+    // Through the aggregate-aware mutation primitive: a corroboration
     // inside the 72h window changes the incumbent's settlement input, and if
     // that row already sits below the frozen watermark the delta must land in
     // the same transaction as the write. (Past the window the input is
@@ -336,7 +336,7 @@ function isRecognizedCorroborationStatus(value: unknown): boolean {
  * behaviour, so the bad-data path is the unchanged path.
  *
  * The delay is BOUNDED and small in practice: the standard lane settles on a weekly
- * cron (`0 12 * * *`, ), so a ≤72h deferral costs at most one run and never
+ * cron (`0 12 * * *`), so a ≤72h deferral costs at most one run and never
  * strands anything — the row is simply re-read on the next run, the same way every
  * other skipped row is.
  */
@@ -425,7 +425,7 @@ export interface CommitTakeoverDecision {
   /**
    * The incumbent's pe_history row AS READ inside this transaction — the
    * "before" state the accrual-time aggregate needs to apply the demotion's
-   * delta (M5: `EconomicAggregateWriter.applyMutation`) in the SAME seal
+   * delta (`EconomicAggregateWriter.applyMutation`) in the SAME seal
    * transaction that demotes it.
    */
   readonly incumbentBefore: Record<string, unknown>;

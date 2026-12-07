@@ -1,5 +1,5 @@
 /**
- * work package O8 — agent name registry acceptance + RED controls.
+ * Agent name registry acceptance + RED controls.
  *
  * The two scarcity invariants are the point, and each ships with a permanent
  * in-suite RED control that a mutation reddens:
@@ -190,7 +190,7 @@ describe('O8 name registry — RED controls', () => {
   });
 });
 
-describe('O8 name registry — minimum-burn floor (Part 1)', () => {
+describe('name registry — minimum-burn floor', () => {
   it('RED sub-floor burn refused (400); a fresh at-floor burn claims the name', async () => {
     // 14.999… PVT < the 15-PVT name-claim floor → refused before any claim.
     // Mutating the floor check in assertBurnRowUsable reddens this.

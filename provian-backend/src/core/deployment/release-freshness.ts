@@ -1,6 +1,6 @@
 /**
  * Release freshness — the deploy-time guard that the daemon release channel names the bundle the
- * relay serves (ops follow-up 2, 2026-10-07; OPEN_ITEMS).
+ * relay serves.
  *
  * deployed a rebuilt `bootstrap-bundle/agent.js` without signing a release. The release route
  * withholds a manifest whose bundle hash is not the served bundle (409 `pending`, (1B)), so for

@@ -1,5 +1,5 @@
 /**
- * HARDWARE WITNESS (Trust Layer build §2.9) — the one slot every lane carries.
+ * HARDWARE WITNESS — the one slot every lane carries.
  *
  * A submitting body may attach `hardware_witness`: a report a NON-actor key signed (a TPM, the
  * Secure Enclave, a cloud attestation service, a GPU) whose nonce binds THIS submission
@@ -9,7 +9,7 @@
  * the actor's own key — is RECORDED (its metadata-only fields + the reason) and the PE stays in
  * the lane's ordinary class. Never 4.0× on a report the relay could not check (Unknown = Block).
  *
- * METADATA-ONLY (§3): the raw report is never persisted — only its sha256, the signer key's
+ * METADATA-ONLY: the raw report is never persisted — only its sha256, the signer key's
  * sha256, the root fingerprint, and typed measurement digests / coarse facts.
  */
 import type { HardwareScheme } from './roots';

@@ -6,7 +6,7 @@ import "../src/ProvianRecourseProjectPool.sol";
 import "./MockTokens.sol";
 import "./MockEpochClock.sol";
 
-contract RecourseProvianRecourseProjectPoolPass3Test is Test {
+contract RecourseProvianRecourseProjectPoolHardeningTest is Test {
     ProvianRecourseProjectPool public pool;
     MockBlacklistUSDC public usdc;
     MockPVT public pvt;

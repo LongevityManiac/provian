@@ -305,7 +305,7 @@ const EVM_PARAMS = {
     evmAddress: REAL_EVM.review.evmAddress, solanaAddress: '9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM',
 };
 
-describe('CrossChainSwapEngine.executeSwap — LI.FI EVM source approves and sends exactly what was reviewed (round 2)', () => {
+describe('CrossChainSwapEngine.executeSwap — LI.FI EVM source approves and sends exactly what was reviewed', () => {
     beforeEach(() => {
     vi.mocked(requireBiometric).mockClear();
         atMoment(nowBefore(evmSwiftDeadline(REAL_EVM.transactionRequest.data)));

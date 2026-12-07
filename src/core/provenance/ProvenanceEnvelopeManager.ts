@@ -49,7 +49,7 @@ let verificationTimer: ReturnType<typeof setInterval> | null = null;
 let lastVerificationResult: ChainIntegrityResult | null = null;
 
 /**
- * H-8 (audit 2026-05-11): thrown when a hardware-capable device's first
+ * Thrown when a hardware-capable device's first
  * PE would otherwise downgrade to software-tier because the SE/StrongBox
  * was momentarily unavailable on cold start. Callers should retry after
  * a short delay rather than recording a software-tier wallet_created PE
@@ -75,7 +75,7 @@ export interface EnvelopeContext {
     contract?: string;
     riskScore: number;
     riskCategory: RiskLevel;
-    // 'none' [F15]: no device policy engine adjudicated this record (e.g. a
+    // 'none': no device policy engine adjudicated this record (e.g. a
     // self-reported agent transaction synced from the relay). Never claim 'allow'
     // for an event the device did not authorize.
     policyDecision: 'allow' | 'override' | 'block' | 'none';
@@ -83,7 +83,7 @@ export interface EnvelopeContext {
     agreementDetails?: AgreementDetails;
     agentId?: string;
     agentActionType?: string;
-    // 'agent_reported' [F15]: the agent asserted this happened; the device did NOT
+    // 'agent_reported': the agent asserted this happened; the device did NOT
     // authorize or adjudicate it (no AAG token / proxied-payment result cross-reference).
     authorizationDecision?: 'allow' | 'deny' | 'require_human' | 'agent_reported';
     authorizationReasonCodes?: string[];
@@ -134,7 +134,7 @@ export interface EnvelopeContext {
     goalEnvelopeMetadata?: ProvenanceEnvelope['goal_envelope_metadata'];
     /** Corroboration Signal metadata */
     corroborationMetadata?: ProvenanceEnvelope['corroboration_metadata'];
-    /** Human approval reference (Trust Layer §2.10) — required for 'human_approval', metadata-only. */
+    /** Human approval reference — required for 'human_approval', metadata-only. */
     approvalMetadata?: ProvenanceEnvelope['approval_metadata'];
     /**
      * AI conversation metadata. Required when actionType is 'ai_conversation',
@@ -189,7 +189,7 @@ class ProvenanceEnvelopeManager {
     private FLUSH_INTERVAL = 5000; // 5 seconds
     private flushTimer: NodeJS.Timeout | null = null;
 
-    // SECURITY FIX: M-22 - Cache last verified chain position to avoid re-verifying entire chain.
+    // Cache last verified chain position to avoid re-verifying entire chain.
     // Invalidated on any write operation that could affect the chain.
     private lastVerifiedIndex: number = -1;
     private lastVerifiedHash: string = '';
@@ -213,7 +213,7 @@ class ProvenanceEnvelopeManager {
      * @param envelope The envelope to hash.
      * @returns The SHA256 hash of the envelope.
      */
-    // SECURITY FIX: H-6 - Use canonical JSON (json-stable-stringify) for deterministic PE hashing.
+    // Use canonical JSON (json-stable-stringify) for deterministic PE hashing.
     // JSON.stringify output order depends on insertion order, which can vary across platforms/serialization cycles.
     // #13: Returns cached hash when available to avoid recomputing SHA256.
     // INTEROP FIX: Hash excludes `signature` field per PE_PROTOCOL_SPEC.md Section 6.
@@ -288,14 +288,14 @@ class ProvenanceEnvelopeManager {
         return GENESIS_PREV_HASH;
     }
 
-    // SECURITY FIX: F-4 - Use async-mutex instead of custom lock to prevent race conditions
+    // Use async-mutex instead of custom lock to prevent race conditions
     private readonly mutex = new Mutex();
 
     private readonly STORAGE_KEY = 'provian_pe_history';
 
     /**
      * Create a new Provenance Envelope (Batched)
-     * SECURITY FIX: F-4 - Uses async-mutex for race-free envelope creation
+     * Uses async-mutex for race-free envelope creation
      */
     async createEnvelope(params: EnvelopeContext, biometricAction?: BiometricAction): Promise<ProvenanceEnvelope> {
         return this.createEnvelopeInternal(params, biometricAction);
@@ -318,7 +318,7 @@ class ProvenanceEnvelopeManager {
 
     private async createEnvelopeInternal(params: EnvelopeContext, biometricAction?: BiometricAction,
         occurrenceKey?: string): Promise<ProvenanceEnvelope> {
-        // SECURITY FIX: F-4 - Use mutex.runExclusive for atomic envelope creation
+        // Use mutex.runExclusive for atomic envelope creation
         return await this.mutex.runExclusive(async () => {
             if (occurrenceKey) {
                 const cached = await this.readTransferOccurrence<ProvenanceEnvelope>(occurrenceKey);
@@ -365,7 +365,7 @@ class ProvenanceEnvelopeManager {
             let address = params.actorAddress || await KeyManager.getAddress();
 
             if (!address) {
-                // H-8 (audit 2026-05-11): retry the hardware key lazy-init
+                // Retry the hardware key lazy-init
                 // a few times before falling back. The most common failure
                 // mode is the Secure Enclave / StrongBox being momentarily
                 // unavailable on cold start (especially Android). A bare
@@ -408,7 +408,7 @@ class ProvenanceEnvelopeManager {
             }
 
             if (!address) {
-                // H-8 (audit 2026-05-11): if the device IS hardware-capable
+                // If the device IS hardware-capable
                 // but lazy init didn't yield an address after retries, AND
                 // this would be the very first PE on the device, refuse to
                 // record a software-tier PE. Otherwise the PE rate limiter
@@ -506,9 +506,9 @@ class ProvenanceEnvelopeManager {
                 goal_envelope_metadata: params.goalEnvelopeMetadata,
                 // Corroboration Signal
                 corroboration_metadata: params.corroborationMetadata,
-                // Human approval reference (§2.10) — absent on every other type.
+                // Human approval reference — absent on every other type.
                 approval_metadata: params.approvalMetadata,
-                // AI Conversation metadata (Phase 2c mobile wrapper capture)
+                // AI Conversation metadata (mobile wrapper capture)
                 ai_conversation_metadata: params.aiConversationMetadata,
                 subscription_state_snapshot: 'active',
                 null_state_flags: []
@@ -560,7 +560,7 @@ class ProvenanceEnvelopeManager {
             if (occurrenceKey) await this.indexConfirmedTransferOccurrence(envelope);
 
             if (this.pendingQueue.length >= this.BATCH_SIZE) {
-                // SECURITY FIX: F-4 - Call flushQueueInternal directly since we already hold the mutex
+                // Call flushQueueInternal directly since we already hold the mutex
                 await this.flushQueueInternal(biometricAction);
             } else if (!this.flushTimer) {
                 // Timer callback uses flushQueue which will acquire the mutex
@@ -580,7 +580,7 @@ class ProvenanceEnvelopeManager {
     }
 
     /**
-     * SECURITY FIX: F-4 - flushQueue must also use the mutex to prevent race conditions
+     * flushQueue must also use the mutex to prevent race conditions
      */
     private async flushQueue(): Promise<void> {
         await this.mutex.runExclusive(async () => {
@@ -625,7 +625,7 @@ class ProvenanceEnvelopeManager {
                 }
                 console.log(`Flushed ${batch.length} envelopes to tiered storage`);
             } else {
-                // Legacy path: write to monolithic storage. [Group 9 / chunk-i]
+                // Legacy path: write to monolithic storage.
                 // HMAC-protected so a filesystem-access attacker cannot edit
                 // the chain mirror behind the cryptographic verifier's back.
                 const history = await this.getHistory();
@@ -640,7 +640,7 @@ class ProvenanceEnvelopeManager {
             // Clear WAL after successful write
             await this.clearWAL();
 
-            // Update Chain Head. [Group 9 / chunk-i] HMAC-protected.
+            // Update Chain Head. HMAC-protected.
             const lastEnvelope = batch[batch.length - 1];
             const newHash = await this.hashEnvelope(lastEnvelope);
             await setItemHmac(CHAIN_HEAD_KEY, newHash);
@@ -676,7 +676,7 @@ class ProvenanceEnvelopeManager {
         }
     }
 
-    // --- Deferred PE creation (N3) ---
+    // --- Deferred PE creation ---
     //
     // createEnvelope can throw BEFORE the envelope is durably written to the WAL
     // (address resolution, device attestation, or signing failure). When it
@@ -835,7 +835,7 @@ class ProvenanceEnvelopeManager {
         await AsyncStorage.removeItem(this.WAL_KEY);
     }
 
-    // SECURITY FIX: M-21 - Deduplicate WAL recovery PEs against existing history.
+    // Deduplicate WAL recovery PEs against existing history.
     // Prevents duplicate PEs if the app crashed after writing to WAL but before clearing it.
     private async recoverFromCrash(): Promise<void> {
         const walItems = await this.getWAL();
@@ -884,7 +884,7 @@ class ProvenanceEnvelopeManager {
             }
         }
 
-        // SECURITY FIX: F-1 - Verify PE signatures on startup
+        // Verify PE signatures on startup
         console.log('[ProvenanceEnvelopeManager] Verifying PE signatures on startup...');
         const history = await this.getHistoryRaw();
         if (history.length > 0) {
@@ -923,7 +923,7 @@ class ProvenanceEnvelopeManager {
     }
 
     /**
-     * SECURITY FIX: F-1 - Verify a single PE's signature.
+     * Verify a single PE's signature.
      * Returns true if valid, false if invalid/missing.
      */
     async verifyPESignature(pe: ProvenanceEnvelope): Promise<{
@@ -968,7 +968,7 @@ class ProvenanceEnvelopeManager {
     }
 
     /**
-     * SECURITY FIX: F-1 - Verify all PE signatures in batch.
+     * Verify all PE signatures in batch.
      * Returns list of tampered envelope IDs.
      */
     async verifyAllPESignatures(envelopes: ProvenanceEnvelope[]): Promise<{
@@ -1013,7 +1013,7 @@ class ProvenanceEnvelopeManager {
     /**
      * Get history WITHOUT verification (for internal use only).
      * SECURITY FIX 9.1: This bypasses integrity checks - use only internally.
-     * SECURITY FIX: F-1 - Now verifies PE signatures and flags tampered envelopes.
+     * Now verifies PE signatures and flags tampered envelopes.
      */
     /**
      * Canonical hash of a stored envelope by its id, or null if not retained
@@ -1053,12 +1053,12 @@ class ProvenanceEnvelopeManager {
 
     /**
      * Get history with chain and signature verification.
-     * SECURITY FIX: F-2 - Verification is mandatory.
-     * SECURITY FIX: F-1 - Also verifies PE signatures.
-     * [M-16] The `verify` parameter is deprecated and ignored - verification always runs.
+     * Verification is mandatory.
+     * Also verifies PE signatures.
+     * The `verify` parameter is deprecated and ignored - verification always runs.
      */
     async getHistory(_verify?: boolean): Promise<ProvenanceEnvelope[]> {
-        const verify = true; // [M-16] Always verify - parameter ignored
+        const verify = true; // Always verify - parameter ignored
         const history = await this.getHistoryRaw();
 
         if (verify && history.length > 0) {
@@ -1072,7 +1072,7 @@ class ProvenanceEnvelopeManager {
                 }
             }
 
-            // SECURITY FIX: H-7 - Filter tampered PEs from returned history.
+            // Filter tampered PEs from returned history.
             // Tampered or unsigned PEs are excluded. Unverifiable PEs (key missing after reinstall) are KEPT.
             const sigResult = await this.verifyAllPESignatures(history);
             const tamperedSet = new Set([...sigResult.tamperedIds, ...sigResult.missingSignatureIds]);
@@ -1107,7 +1107,7 @@ class ProvenanceEnvelopeManager {
      * Walks through all envelopes and verifies that each prev_envelope_hash
      * correctly references the hash of the previous envelope.
      */
-    // SECURITY FIX: M-22 - Optimized chain verification with cached checkpoint.
+    // Optimized chain verification with cached checkpoint.
     // Starts verification from the last known-good position instead of genesis.
     async verifyChainIntegrity(): Promise<ChainIntegrityResult> {
         try {
@@ -1362,7 +1362,7 @@ class ProvenanceEnvelopeManager {
         return details;
     }
 
-    // SECURITY FIX: M-24 - Verify counterparty signatures on settlement import.
+    // Verify counterparty signatures on settlement import.
     // Prevents accepting forged settlement payloads from untrusted QR codes.
     async importSettlementPayload(payload: OfflineSettlementPayload, biometricAction?: BiometricAction): Promise<void> {
         // 1. Check if we already have this settlement

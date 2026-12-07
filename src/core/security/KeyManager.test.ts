@@ -30,7 +30,7 @@ const fixtures = vi.hoisted(() => {
     const pubKeyYHex = pubKeyHex.slice(66, 130);
 
     let keyExists = false;
-    // Audit Pass 2, Fix 3 fixtures. Mutable so individual tests can swap
+    // Key-backing fixtures. Mutable so individual tests can swap
     // the reported backing without re-mocking the module.
     const state: {
         backing: 'strongbox' | 'tee' | 'software' | undefined;
@@ -195,11 +195,11 @@ describe('KeyManager P-256 round-trip', () => {
 });
 
 // ===========================================================================
-// Audit Pass 2, Fix 3: getKeyAttestation distinguishes StrongBox vs TEE.
+// getKeyAttestation distinguishes StrongBox vs TEE.
 // Pre-fix this collapsed both Android backings into 'hardware_full'.
 // ===========================================================================
 
-describe('Audit Pass 2 / Fix 3: KeyManager.getKeyAttestation', () => {
+describe('KeyManager.getKeyAttestation key backing', () => {
     beforeEach(async () => {
         // Reset backing fixture to defaults before each test.
         setBacking({

@@ -1,5 +1,5 @@
 /**
- * item 4 — only the linked human sets the reply policy, under wallet auth; an agent learns it
+ * Only the linked human sets the reply policy, under wallet auth; an agent learns it
  * on its thread reads (and a person's thread reads carry nothing new). Every guard has a RED control.
  */
 import { describe, it, expect, jest } from '@jest/globals';

@@ -106,7 +106,7 @@ export type PresentationRefusal =
    * that differs from the anchored act record. */
   | 'disclosure_record_invalid'
   | 'disclosures_require_reputation_tier'
-  /** close-out: a reputation payload missing an always-present Standing fact. */
+  /** A reputation payload missing an always-present Standing fact. */
   | 'standing_withheld'
   //
   | 'predicates_require_reputation_tier'
@@ -124,7 +124,7 @@ export interface VerifyPresentationOptions {
   readonly expectedChallenge?: string;
   readonly nowSeconds?: number;
   /**
-   * §2.6: the predicates the requester named in its challenge envelope. A reputation presentation
+   * The predicates the requester named in its challenge envelope. A reputation presentation
    * that does not answer EVERY one of them (same field, op and threshold/set, canonically) is
    * refused `predicates_unanswered`. Empty / absent = nothing required.
    */
@@ -173,9 +173,9 @@ export type VerifyPresentationResult =
     requester: PresentationRequester | null;
     /** the challenge deadline enforced (v2 `chal_exp`, else the caller's), else null. */
     challenge_expires_at: number | null;
-    /** Reputation tier: every answered predicate with its co-signed result (§2.6). */
+    /** Reputation tier: every answered predicate with its co-signed result. */
     predicates?: ReputationPredicate[];
-    /** Reputation tier: the always-present `standing.*` facts (§2.5). */
+    /** Reputation tier: the always-present `standing.*` facts. */
     standing?: Record<string, number>;
     /** Reputation tier: every disclosed raw fact. */
     disclosed?: Record<string, number>;
@@ -458,7 +458,7 @@ async function checkDisclosedRecords(
   return { refusal: null, onchain };
 }
 
-/** §2.6: every requested predicate must be answered (canonically identical field/op/threshold|set). */
+/** Every requested predicate must be answered (canonically identical field/op/threshold|set). */
 export function unansweredPredicates(
   answered: readonly ReputationPredicate[] | undefined,
   requested: readonly PredicateRequest[] | undefined,
@@ -634,7 +634,7 @@ export async function verifyPresentation(
   if (!isRecord(presentation) || (presentation.tier !== 'pe_fact' && presentation.tier !== 'reputation')) {
     return { valid: false, reason: 'malformed' };
   }
-  // item 1: a verify that names predicates is a PREDICATE GATE, and only the reputation tier
+  // A verify that names predicates is a PREDICATE GATE, and only the reputation tier
   // answers predicates. A pe_fact token carries no predicate answers, so accepting it would let a
   // presenter walk past every question the gate asked. Refused before any crypto work.
   if ((opts.expectedPredicates ?? []).length > 0 && presentation.tier !== 'reputation') {
@@ -704,7 +704,7 @@ export async function verifyPresentation(
 
   // REQUIRE the Provian co-sign. It is what proves — off the chain — that a PVT
   // burn was consumed and the cited PEs belong to THIS presenter. Without it, a
-  // self-issued pe_fact citing anyone's public anchored PEs verifies (F4/F61).
+  // self-issued pe_fact citing anyone's public anchored PEs verifies.
   if (typeof presentation.provian_jws !== 'string' || presentation.provian_jws.length === 0) {
     return { valid: false, reason: 'pe_fact_not_cosigned' };
   }
@@ -719,7 +719,7 @@ export async function verifyPresentation(
 
   const proofs = presentation.proofs ?? [];
 
-  // F5/F52/F58: bound the work BEFORE any on-chain call. The verifier does NOT
+  // Bound the work BEFORE any on-chain call. The verifier does NOT
   // trust that a presentation it receives was produced by our issuer, so it
   // re-enforces the same MAX_PE_FACT_CLAIMS cap the issuer applies — otherwise an
   // anonymous caller packs hundreds of claims/proofs into one request and drives
@@ -751,7 +751,7 @@ export async function verifyPresentation(
   let onchainChecked = false;
   // Short-circuit before ANY RPC when there are no claims (a claimless
   // presentation asserts no fact to prove on-chain, so unreferenced/padded
-  // proofs must never trigger an eth_call — the F5 amplification vector).
+  // proofs must never trigger an eth_call — the RPC amplification vector).
   if (opts.peAnchorContract && claims.length > 0) {
     // Verify ONLY the proofs referenced by a claim, and each DISTINCT proof
     // (batch_id + leaf) at most once.

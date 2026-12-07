@@ -349,7 +349,7 @@ function withSwiftEdit(c: FixtureCase, edit: (data: Buffer, keys: TransactionIns
 const SWIFT = { feeSubmit: 17, addrDest: 25, chainDest: 57, tokenOut: 59, amountOutMin: 91, feeCancel: 107, feeRefund: 115, deadline: 123, feeRateRef: 163, auctionMode: 165 } as const;
 const ATTACKER_EVM = Buffer.from('bad0000000000000000000000000000000000bad', 'hex');
 
-describe(' round 2 — the Mayan Swift v2 order is decoded and bound to the review', () => {
+describe('the Mayan Swift v2 order is decoded and bound to the review', () => {
     const sol = fixture('lifi mayan 8453-sol-to-usdc'); // SOL → Jupiter → USDC → Swift, to Base USDC
     const usdcEth = fixture('lifi mayan 42161-usdc-to-eth'); // USDC → Jupiter → SOL → Swift, to Arbitrum ETH
     const small = fixture('lifi mayan 42161-usdc-to-usdc'); // USDC deposited straight into Swift
@@ -422,7 +422,7 @@ describe(' round 2 — the Mayan Swift v2 order is decoded and bound to the revi
         expect(await outcomeOf(sol, tx, (r) => { r.lifi!.bridge.destToken = other; })).toBe('solana_route_mismatch');
     });
 
-    it('round 3: every live order meets the amount SHOWN less the slippage shown, pays no submit fee, relayer fee to the user, auction 2/3', async () => {
+    it('every live order meets the amount SHOWN less the slippage shown, pays no submit fee, relayer fee to the user, auction 2/3', async () => {
         for (const c of FIXTURES.filter((f) => f.kind === 'lifi' && f.expect === 'pass')) {
             let min = 0n; let submit = -1n; let auction = -1; let feeAcc = ''; let mint = ''; let tokenProgram = '';
             withSwiftEdit(c, (d, keys) => {
@@ -438,7 +438,7 @@ describe(' round 2 — the Mayan Swift v2 order is decoded and bound to the revi
         }
     });
 
-    it('RED (round 3): toAmountMin and the order minimum at 10% of an honest toAmount', async () => {
+    it('RED: toAmountMin and the order minimum at 10% of an honest toAmount', async () => {
         const shown = BigInt(sol.bridge!.toAmountAtomic); // Base USDC, 6 decimals
         const tenth = shown / 10n;
         const lowered = (r: SolanaRouteReview) => { r.lifi!.bridge.minOutAtomic = tenth; };
@@ -455,19 +455,19 @@ describe(' round 2 — the Mayan Swift v2 order is decoded and bound to the revi
         expect(await outcomeOf(eth, ethTx, (r) => { r.lifi!.bridge.minOutAtomic = ethShown / 10n; })).toBe('solana_min_out_below_review');
     });
 
-    it('RED (round 3): an auction mode outside {2, 3}', async () => {
+    it('RED: an auction mode outside {2, 3}', async () => {
         for (const mode of [0, 1, 4, 255]) {
             expect(await outcome(withSwiftEdit(sol, (d) => { d[SWIFT.auctionMode] = mode; }), reviewFor(sol), sol)).toBe('solana_auction_mode');
         }
         expect(await outcome(withSwiftEdit(sol, (d) => { d[SWIFT.auctionMode] = 3; }), reviewFor(sol), sol)).toBe('pass');
     });
 
-    it('RED (round 3): a nonzero fee_submit', async () => {
+    it('RED: a nonzero fee_submit', async () => {
         const tx = withSwiftEdit(small, (d) => { d.writeBigUInt64LE(1n, SWIFT.feeSubmit); });
         expect(await outcome(tx, reviewFor(small), small)).toBe('solana_relayer_fee');
     });
 
-    it('RED (round 3): relayer_fee_acc set to an attacker\'s token account; the program id (absent) signs', async () => {
+    it('RED: relayer_fee_acc set to an attacker\'s token account; the program id (absent) signs', async () => {
         const attackerUsdc = getAssociatedTokenAddressSync(usdc, ATTACKER);
         const tx = withSwiftEdit(small, (_d, keys) => { keys[4].pubkey = attackerUsdc; });
         expect(await outcome(tx, reviewFor(small), small)).toBe('solana_disallowed_destination');

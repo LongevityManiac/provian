@@ -380,7 +380,7 @@ describe('sendTransaction — allowlist guardrail', () => {
   it('allows an allowlisted contract target (BondPool) without the opt-out', async () => {
     const { transport } = makeMockTransport(8453);
     const res = await sendTransaction(WALLET, {
-      to: CONTRACT_ALLOWLIST.base.BondPool, // live Base BondPool (Pass-3), allowlisted
+      to: CONTRACT_ALLOWLIST.base.BondPool, // live Base BondPool, allowlisted
       data: '0x',
       chain: 'base',
       transport,
@@ -459,7 +459,7 @@ describe('sendTransaction — unlimited-approve guard', () => {
     expect(res.hash).toMatch(/^0x[0-9a-f]{64}$/);
   });
 
-  // WS8: the guard must be symmetric — increaseAllowance(spender, MAX) and an
+  // The guard must be symmetric — increaseAllowance(spender, MAX) and an
   // EIP-2612 permit(.., MAX, ..) grant the same unbounded spend as approve(MAX).
   const word = (v: bigint) => v.toString(16).padStart(64, '0');
   const spenderWord = RANDOM_TARGET.slice(2).toLowerCase().padStart(64, '0');
@@ -618,7 +618,7 @@ describe('PE reporting — best-effort, self-asserted', () => {
     expect(res.hash).toMatch(/^0x[0-9a-f]{64}$/);
   });
 
-  // WS8-SDK (b): maybeReport must NEVER stamp a verified claim. A verified PE is
+  // maybeReport must NEVER stamp a verified claim. A verified PE is
   // produced ONLY by the relay's on-chain re-verification path
   // (CommonsInstitutions.recordTransfer -> /transfer/record). Cover all three signer
   // surfaces, including a general sendTransaction.
@@ -646,7 +646,7 @@ describe('PE reporting — best-effort, self-asserted', () => {
   });
 });
 
-// WS8-SDK (a): the opt-in waitForReceipt is OFF by default - the signer returns
+// The opt-in waitForReceipt is OFF by default - the signer returns
 // on BROADCAST, not on confirmation. Assert the receipt RPC fires only when the
 // caller sets waitForReceipt:true.
 describe('waitForReceipt opt-in — broadcast vs confirmed', () => {
@@ -696,7 +696,7 @@ describe('waitForReceipt opt-in — broadcast vs confirmed', () => {
     expect(calls.map((c) => c.method)).toContain('eth_getTransactionReceipt');
   });
 
-  // Audit Pass-3 #8/#27: a tx can MINE and still REVERT. With waitForReceipt:true
+  // A tx can MINE and still REVERT. With waitForReceipt:true
   // the signer must READ receipt.status and REJECT a reverted tx BEFORE reporting
   // a PE — never resolve success + emit a success:true self-asserted PE for a
   // value transfer that moved nothing. Cover all three write surfaces.
@@ -764,7 +764,7 @@ describe('withDecryptedKey — key lifetime confinement', () => {
     publicKey: '00'.repeat(64),
     walletId: 'wallet_aw_test',
     passphrase: PASS,
-    // Minimum in-bounds scrypt cost (F34 floor is N=1024); still sub-ms for tests.
+    // Minimum in-bounds scrypt cost (the file-parameter floor is N=1024); still sub-ms for tests.
     kdfParams: { N: 1024, r: 1, p: 1 },
   });
 

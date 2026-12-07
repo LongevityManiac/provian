@@ -1,5 +1,5 @@
 /**
- * finding #3 — the human-promise live poll must not die on HTTP 304.
+ * The human-promise live poll must not die on HTTP 304.
  *
  * getHumanPromise / listMyHumanPromises returned null on any non-2xx, including
  * the 304 Express returns once its ETag matches the client's If-None-Match. Once

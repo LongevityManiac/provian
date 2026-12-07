@@ -37,7 +37,7 @@ contract InstitutionFeeShareMockEscrow {
 
 /**
  * @title InstitutionArbitratorFeeShareTest
- * @notice institution deployment addendum item 1 : the arbitrator FEE SHARE.
+ * @notice institution deployment addendum: the arbitrator FEE SHARE.
  *
  * gave arbitrators a per-case collateral and NO income; the rational
  * strategy was never to post, so panels never form and every dispute ends in a
@@ -255,7 +255,7 @@ contract InstitutionArbitratorFeeShareTest is Test {
     // Posting alone cannot claim it: a non-voting seat FORFEITS (burns)
     // ==================================================================
 
-    /// @notice THE DISCRIMINATOR (, both branches in one case). A 2-of-3 majority
+    /// @notice THE DISCRIMINATOR (both branches in one case). A 2-of-3 majority
     ///         resolves early; the third seat posted but never voted. The two voters are
     ///         PAID their share; the silent seat's share is BURNED — and its collateral is
     ///         still RETURNED (it was not at fault, only unpaid). If the rule paid everyone
@@ -392,7 +392,7 @@ contract InstitutionArbitratorFeeShareTest is Test {
     // Scope guards: escrow and unassembled panels fund nothing
     // ==================================================================
 
-    /// @notice SUPERSEDED BY, kept and re-scoped rather than deleted. This used to
+    /// @notice Kept and re-scoped rather than deleted. This used to
     ///         assert "an escrow settle pays collateral only, never a reward", on the
     /// premise that escrow arbitrators were out of scope. They no longer
     ///         are: EscrowV4 charges its own FLAT adjudication fee and escrow seats are

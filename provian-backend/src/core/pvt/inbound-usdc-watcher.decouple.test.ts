@@ -19,7 +19,7 @@ import type { AgentBankDeps } from '../agent-bank/types';
 
 const deps = { db: {}, peBuffer: {}, recordPEAccrual: async () => {} } as unknown as AgentBankDeps;
 
-// The emit now seals canonicalLogIdentity (F-A6 /), whose builder rejects
+// The emit now seals canonicalLogIdentity, whose builder rejects
 // non-64-hex fixtures exactly as production tx hashes never are — give the
 // fixtures a real-shape hash (mirrors the outbound watcher test).
 const txh = (label: string): string =>

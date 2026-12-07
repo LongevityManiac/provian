@@ -68,7 +68,7 @@ const TRANSFER_FROM_TYPES = {
         { name: 'amount', type: 'uint256' },
     ],
 };
-// [F16] EIP-3009 gasless transfer authorization — the exact shape this repo's own
+// EIP-3009 gasless transfer authorization — the exact shape this repo's own
 // x402 signer produces. The verifyingContract IS the token; a signature here
 // authorizes an immediate one-shot spend of `value` from `from` to `to`.
 const EIP3009_TYPES = {
@@ -284,7 +284,7 @@ describe('decodeTypedData — Permit2', () => {
     });
 });
 
-describe('decodeTypedData — EIP-3009 transfer authorization [F16]', () => {
+describe('decodeTypedData — EIP-3009 transfer authorization', () => {
     it('decodes a USDC TransferWithAuthorization as a high-risk one-shot transfer', () => {
         const d = decodeTypedData(eip3009(USDC_BASE, '5000000'), BASE);
         expect(d?.kind).toBe('eip3009_transfer');
@@ -322,9 +322,9 @@ describe('decodeTypedData — EIP-3009 transfer authorization [F16]', () => {
     });
 });
 
-describe('isKnownNonSpendTypedData — the non-spend allowlist is empty and unborrowable [F16]', () => {
+describe('isKnownNonSpendTypedData — the non-spend allowlist is empty and unborrowable', () => {
     it('returns false for an EIP-3009 spend authorization (it is never "known non-spend")', () => {
-        // The exact confusion F16 closes: a fund-moving signature must not be
+        // The exact confusion this closes: a fund-moving signature must not be
         // admitted to the biometric-only branch as a benign non-spend message.
         expect(isKnownNonSpendTypedData(eip3009(USDC_BASE, '5000000'))).toBe(false);
     });

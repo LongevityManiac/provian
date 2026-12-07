@@ -42,7 +42,7 @@ export const HUMAN_DELEGATION_TOTALS_COLLECTION = 'human_delegation_totals_v1';
 /**
  * Identity-bearing PEs sealed BEFORE the meter (an agent's birth, key rotations, links, share
  * changes, governance and badge sources), moved here verbatim from `provenance_envelopes` by the
- * legacy migration: identity and recovery state the relay keeps (item 7), point-read by id.
+ * legacy migration: identity and recovery state the relay keeps, point-read by id.
  */
 export const LEGACY_IDENTITY_PES_COLLECTION = 'identity_pes_legacy_v1';
 
@@ -173,7 +173,7 @@ export interface MeterPendingClaimLeg {
   /**
    * A `window` claim's act only: the instant the act's cross-witness takeover window closes
    * (`timestamp + CROSS_WITNESS_TAKEOVER_WINDOW_MS`). The act's share may be registered from then
-   * on, exactly as its own per-act claim's `ready_at_ms` was before the fold (A3, 2026-10-04).
+   * on, exactly as its own per-act claim's `ready_at_ms` was before the fold.
    */
   readonly ready_at_ms?: number;
 }
@@ -217,7 +217,7 @@ export interface MeterPendingClaim {
   readonly act_identity?: SealedEnvelopeIdentity;
   /**
    * A `payout` claim's members: the ready pending claims of one payee (leg, address, class) it
-   * settles as ONE kernel claim (PE meter cost pass, 2026-10-04). Sorted by claim key; its claim id
+   * settles as ONE kernel claim. Sorted by claim key; its claim id
    * derives from theirs. Absent on every other unit.
    */
   readonly members?: readonly MeterPayoutMember[];

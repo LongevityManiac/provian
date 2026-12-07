@@ -1,5 +1,5 @@
 /**
- * Delete All Data — the relay request (2026-10-23 close-out, ).
+ * Delete All Data — the relay request.
  *
  * `requestDataDeletion` sends `DELETE /v1/user/data` under wallet auth: a request-bound v2 token
  * signed with this device's relay secret, sent BEFORE the local wipe. This suite checks:
@@ -16,7 +16,7 @@
  *
  * RED controls (in-suite): the same token fails under another secret and another path; a 401 with
  * any other error is `no_access`, not `account_gone`. Approval checks are mocked to pass, so only
- * the path's own `retryOnAuth = false` keeps recovery out. By hand (2026-10-23): with `retryOnAuth`
+ * the path's own `retryOnAuth = false` keeps recovery out. By hand: with `retryOnAuth`
  * left at its default (`true`), the two 401 tests fail (the recovery spy is called).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';

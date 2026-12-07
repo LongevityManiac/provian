@@ -4,7 +4,7 @@
  * Nano Banana (Gemini 2.5 Flash Image) through the Leonardo API.
  *
  * Why this exists: the revised render set does not illustrate the copy it sits
- * on. See docs/archive/audits/IMAGE_ALIGNMENT_AUDIT.md. The replacement prompts live in
+ * on. The replacement prompts live in
  * scripts/image-prompts.json so the brief is reviewable as data, separate from
  * the transport code here.
  *

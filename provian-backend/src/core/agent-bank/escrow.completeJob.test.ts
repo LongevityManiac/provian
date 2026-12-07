@@ -44,7 +44,7 @@ jest.mock('./wallet-stats', () => ({
 
 jest.mock('../corroboration/CorroborationManager', () => ({
   emitBackendCorroboration: jest.fn(),
-  // Pass-2 #5: completeEscrow now resolves the REAL target PE hash before
+  // completeEscrow resolves the REAL target PE hash before
   // emitting corroboration. Return a non-empty hash so the emit fires.
   resolveTargetPeHash: jest.fn().mockResolvedValue('hash_escrow_created'),
 }));
@@ -190,7 +190,7 @@ function makeDeps(opts: {
     }),
   };
 
-  // WS1: completeEscrow requires a real on-chain release before flipping
+  // completeEscrow requires a real on-chain release before flipping
   // Firestore. Inject a fake escrowChain; default to a successful release.
   const escrowChain = {
     canSign: () => true,
@@ -219,7 +219,7 @@ beforeEach(() => {
   mockResolveTargetPeHash.mockResolvedValue('hash_escrow_created');
 });
 
-describe('completeEscrow - corroboration emits with a REAL target hash (Pass-2 #5)', () => {
+describe('completeEscrow - corroboration emits with a REAL target hash', () => {
   it('resolves the escrow_created PE hash and passes it (never the empty string)', async () => {
     const { deps } = makeDeps();
 
@@ -266,7 +266,7 @@ describe('completeEscrow - linked job advancement (linked-job settlement receipt
 
     await completeEscrow(deps, 'escrow_test', 'wallet_depositor');
 
-    // Pass-3 #17: the claim txn flips status WITHOUT stats_credited; the credit +
+    // The claim txn flips status WITHOUT stats_credited; the credit +
     // stats_credited marker are a SEPARATE atomic txn that runs AFTER the PEs.
     const escrowUpdates = txUpdates.filter((c) => c[0] === escrowRef);
     const flip = escrowUpdates.find((c) => c[1].status === 'completed');
@@ -404,7 +404,7 @@ describe('completeEscrow - linked job advancement (linked-job settlement receipt
 
     await completeEscrow(deps, 'escrow_test', 'wallet_depositor');
 
-    // The escrow record still completes (unchanged WS1 contract)...
+    // The escrow record still completes (unchanged contract)...
     expect(txUpdates.find((c) => c[0] === escrowRef)?.[1]).toMatchObject({ status: 'completed' });
     // ...but the job records nothing without settlement evidence.
     const job = linkedJob.data() as Record<string, unknown>;
@@ -414,7 +414,7 @@ describe('completeEscrow - linked job advancement (linked-job settlement receipt
   });
 });
 
-describe('completeEscrow - on-chain release truthfulness (WS1)', () => {
+describe('completeEscrow - on-chain release truthfulness', () => {
   it('records the release tx hash on the escrow when the gas-EOA released', async () => {
     const { deps, txUpdates, escrowRef } = makeDeps({
       settleResult: { status: 'released', txHash: TX_RELEASE, onchainId: '0xoid' },

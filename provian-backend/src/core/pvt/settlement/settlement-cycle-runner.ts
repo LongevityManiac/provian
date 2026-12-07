@@ -282,7 +282,7 @@ export interface CycleRunnerConfig {
    * Which lane this cycle SETTLES. 'genesis' settles Genesis only and
    * leaves standard rows untouched as durable backlog (NOT "refused" no
    * held-claim alarm); 'standard' the reverse; 'both' (default) settles both,
-   * Genesis-first, exactly as before. Enabled Genesis-daily / standard-weekly (; both daily since)
+   * Genesis-first, exactly as before. Enabled Genesis-daily / standard-weekly (both daily since)
    * against the one runner without a kernel change.
    */
   readonly laneScope?: SettlementLaneScope;
@@ -307,7 +307,7 @@ export interface CycleRunnerConfig {
    */
   readonly approvalRetry?: { readonly attempts: number; readonly delayMs: number };
   /**
-   * The top-of-loop cursor-reflection wait (WS1; made it drain-complete).
+   * The top-of-loop cursor-reflection wait (drain-complete).
    * After a batch confirms, the durable cursor advances at the settle-mine; the
    * very next `nextFinalizedCursor()` read can land on a load-balanced RPC replica
    * one block behind and return the pre-advance value — read-your-writes lag on
@@ -349,7 +349,7 @@ export type CycleStopReason =
   | 'run_time_limit'
   | 'lease_refused'
   | 'resumption_abort'
-  // WS1 — a terminal reached only when the chain never reflected the last durable
+  // A terminal reached only when the chain never reflected the last durable
   // cursor advance within the cursor-reflect bound. The settles ARE canonical
   // (durable recorded them from real receipts) and the next run re-seeds from the
   // caught-up chain, so it never double-mints — but with the deadline bound
@@ -646,7 +646,7 @@ export async function selectLaneWork(
     ['genesis', new Map()],
   ]);
   const staleCandidates = new Map<string, string[]>();
-  // Before reading a single page: a pre-M8 row is INVISIBLE to the `claim_key` ordering below,
+  // Before reading a single page: a legacy `pe_key` row is INVISIBLE to the `claim_key` ordering below,
   // so selection would silently skip it and the inlet would re-register it. Loud refusal.
   // PE METER: a full audit once, then only the rows registered since (bounded by new work).
   await auditLedgerSinceWatermark(db, nowMs ?? Date.now(), { audited: auditedThisRun });
@@ -665,7 +665,7 @@ export async function selectLaneWork(
       if (row.bug_demoted_at_ms != null) continue;
       // Keyed by the CLAIM, not the PE. Keying by PE let the second leg of a split act
       // overwrite the first, which made `verifyClaimIdentity` report drift on a correct
-      // proposal and halted the WHOLE cycle — see the M9 note in `claim-identity.ts`.
+      // proposal and halted the WHOLE cycle — see the note in `claim-identity.ts`.
       ledger.set(claimKeyOf(row.pe_id, row.leg, row.claim_kind ?? 'act'), {
         peId: row.pe_id,
         leg: row.leg,

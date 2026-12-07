@@ -7,7 +7,7 @@ import { errorDisplayCopy } from '../../i18n/displayCopy';
  * voluntary for the counterparty to answer:
  * 1. REQUEST — the relay issues a fresh challenge SIGNED for your wallet (* `POST /v1/wallet/present/challenge`; audience = your wallet id), so the presenter sees
  * who is asking before it burns. Hand the envelope over (QR / text); starting from their
- * profile pins WHO you're asking. Trust Layer §2.6: the challenge may NAME PREDICATES
+ * profile pins WHO you're asking. The challenge may NAME PREDICATES
  * over the reputation vocabulary (`continuity.chain_depth ≥ 100`, `standing.bond_active
  * in {1}`, …). Provian computes each answer from the presenter's live record and
  * co-signs the results; you get booleans.
@@ -15,7 +15,7 @@ import { errorDisplayCopy } from '../../i18n/displayCopy';
  * envelope you issued (`challenge_envelope`). An expired or mismatched token, a token
  * that did not answer a predicate you named (or is not a reputation presentation when
  * you named any), or a token from the WRONG presenter is refused with a reason. The
- * relay's public /v1/present/verify is stateless (§2.7) — the same valid token verifies
+ * relay's public /v1/present/verify is stateless — the same valid token verifies
  * again inside its window — so THIS screen accepts each `presentation_id` once
  * (`acceptVerifiedPresentation`). It returns predicate results + the always-present
  * `standing.*` adverse facts — never the chain.
@@ -132,7 +132,7 @@ function humanizePredicate(t: TFunction, p: PredicateRequest): string {
 
 interface DraftPredicate { field: string; op: PredicateOp; value: string; label?: string; unit?: string; tunable?: boolean }
 
-/** 2026-10-10: a requester-named disclosure request as drafted on screen. */
+/** A requester-named disclosure request as drafted on screen. */
 interface DraftDisclosure { kind: 'pe' | 'witness'; digest: string; issuer: string; signer: string; limit: string; fields: string; content: DisclosureContent[] }
 const CONTENT_LABEL: Record<DisclosureContent, string> = {
     description: 'trustLayer.disclosure.contentDescription', intent: 'trustLayer.disclosure.contentIntent',
@@ -176,7 +176,7 @@ interface VerifyView {
     predicates?: NonNullable<PresentationVerifyResult['predicates']>;
     standing?: Record<string, number>;
     disclosed?: Record<string, number>;
-    /** 2026-10-10: the disclosure answers (each record checked against its proof by the verifier). */
+    /** The disclosure answers (each record checked against its proof by the verifier). */
     disclosures?: DisclosureAnswer[];
 }
 
@@ -189,10 +189,10 @@ export default function PresentationRequesterScreen(): React.ReactElement {
     // the relay-signed challenge envelope (audience = this wallet id). Null until issued.
     const [envelope, setEnvelope] = useState<ChallengeEnvelope | null>(null);
     const [issuing, setIssuing] = useState(false);
-    // §2.6: the predicates this requester names. Frozen into the challenge payload when issued.
+    // The predicates this requester names. Frozen into the challenge payload when issued.
     const [drafts, setDrafts] = useState<DraftPredicate[]>([]);
     const [issuedPredicates, setIssuedPredicates] = useState<PredicateRequest[]>([]);
-    // 2026-10-10: the disclosure requests this requester names — frozen into the signed challenge.
+    // The disclosure requests this requester names — frozen into the signed challenge.
     const [discDrafts, setDiscDrafts] = useState<DraftDisclosure[]>([]);
     const [issuedDisclosures, setIssuedDisclosures] = useState<CanonicalDisclosureRequest[]>([]);
     const discRequests = useMemo(() => discDrafts.map(draftToDisclosure), [discDrafts]);
@@ -330,7 +330,7 @@ export default function PresentationRequesterScreen(): React.ReactElement {
             // from a pe_fact payload: it is outside every signature there.
             const identity = { presenter_address: r.presenter_address, sub: r.sub };
             const presenter = extractPresenterLabel(identity);
-            // WHO presented matters as much as WHETHER it verifies (F8). When this
+            // WHO presented matters as much as WHETHER it verifies. When this
             // screen was opened from a specific counterparty's profile, a valid
             // presentation from a DIFFERENT presenter is NOT an answer to our ask —
             // treat it as not valid and say why, rather than showing a green check.
@@ -461,7 +461,7 @@ export default function PresentationRequesterScreen(): React.ReactElement {
                         : t('trustLayer.requester.signedHint')}
                 </Text>
 
-                {/* §2.6: name predicates — the checks you write against their record, in plain language. */}
+                {/* Name predicates — the checks you write against their record, in plain language. */}
                 {!envelope && (
                     <View style={styles.predCard}>
                         <Text style={styles.cardTitle}>{t('trustLayer.requester.mustBeTrueTitle')}</Text>
@@ -526,7 +526,7 @@ export default function PresentationRequesterScreen(): React.ReactElement {
                     </View>
                 )}
 
-                {/* 2026-10-10: ask to SEE — a specific record by digest, or records witnessed by an issuer / signer. */}
+                {/* Ask to SEE — a specific record by digest, or records witnessed by an issuer / signer. */}
                 {!envelope && (
                     <View style={styles.predCard} testID="disclosure-drafts">
                         <Text style={styles.cardTitle}>{t('trustLayer.requester.discTitle')}</Text>
@@ -649,7 +649,7 @@ export default function PresentationRequesterScreen(): React.ReactElement {
                                             ? <Text style={styles.resultSub}>{t('trustLayer.requester.missingId')}</Text>
                                             : <Text style={styles.resultSub}>{t('trustLayer.requester.notValidReason', { reason: result.reason ?? 'unknown' })}</Text>}
 
-                        {/* §2.6: predicate results — the answer to what you asked. */}
+                        {/* Predicate results — the answer to what you asked. */}
                         {result.valid && result.predicates && result.predicates.length > 0 && (
                             <View style={styles.block}>
                                 <Text style={styles.blockTitle}>{t('trustLayer.requester.predicatesTitle')}</Text>
@@ -663,7 +663,7 @@ export default function PresentationRequesterScreen(): React.ReactElement {
                             </View>
                         )}
 
-                        {/* §2.5: Standing — always present; adverse facts the presenter could not withhold. */}
+                        {/* Standing — always present; adverse facts the presenter could not withhold. */}
                         {result.valid && result.tier === 'reputation' && (
                             <View style={styles.block}>
                                 <Text style={styles.blockTitle}>{t('trustLayer.ownProfile.group.standing')}</Text>
@@ -679,7 +679,7 @@ export default function PresentationRequesterScreen(): React.ReactElement {
                             </View>
                         )}
 
-                        {/* 2026-10-10: the disclosure answers — what they elected to disclose, record by record, and what they declined. */}
+                        {/* The disclosure answers — what they elected to disclose, record by record, and what they declined. */}
                         {result.valid && result.disclosures && result.disclosures.length > 0 && (
                             <View style={styles.block} testID="disclosure-answers">
                                 <Text style={styles.blockTitle}>{t('trustLayer.requester.discResultTitle')}</Text>

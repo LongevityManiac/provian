@@ -1,5 +1,5 @@
 /**
- * PE hash-chain integrity — WS1 behavioral coverage.
+ * PE hash-chain integrity — behavioral coverage.
  *
  * Proves the audit fixes at the manager level:
  *   1. PEs created within a single flush window chain to EACH OTHER (no fork).
@@ -124,7 +124,7 @@ beforeEach(() => {
     resetManager();
 });
 
-describe('WS1 PE chain integrity', () => {
+describe('PE chain integrity', () => {
     it('chains PEs created within one flush window without forking', async () => {
         const created: ProvenanceEnvelope[] = [];
         for (let i = 0; i < 5; i++) {

@@ -2,7 +2,7 @@
  * pe-outbox — a durable, file-backed queue for device PE submissions the relay
  * did not accept (, requirement B).
  *
- * THE DEFECT THIS CLOSES (§3). A device-mode submit that failed — relay
+ * THE DEFECT THIS CLOSES. A device-mode submit that failed — relay
  * unreachable, a proxy dropped the connection, a 5xx, a 429 — was logged and
  * DROPPED (the device submit returned null, the observer moved on).
  * On a box whose egress is a forward proxy or an approval-gated sandbox, that is

@@ -1,7 +1,7 @@
 /**
  * Agent Bank chain registry.
  *
- * Wave J-bis (Chunk J HIGH-13): the README, SDK docs, and OpenAPI claim
+ * The README, SDK docs, and OpenAPI claim
  * Base / Arbitrum / Optimism support, but the backend was hard-coded to
  * Base on every Agent Bank surface (escrow, promise, pool, court). This
  * module is the single source of truth for:
@@ -24,7 +24,7 @@
  * Testnets remain accepted by the on-chain verifier for dev environments
  * but are not part of the API-side supported list - adding them would
  * require deploying the Agent Bank contracts to each testnet and is out
- * of scope for Wave J-bis.
+ * of scope here.
  */
 
 import { ValidationError } from './errors';

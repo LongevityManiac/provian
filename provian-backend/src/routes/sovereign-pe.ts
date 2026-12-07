@@ -109,7 +109,7 @@ const SOVEREIGN_WORK_TYPES: ReadonlySet<string> = new Set(
 );
 
 interface SovereignPEBody {
-  /** §2.9: the hardware-witness slot (verified against its scheme root; nonce = sha256 of this body minus the slot). */
+  /** The hardware-witness slot (verified against its scheme root; nonce = sha256 of this body minus the slot). */
   hardware_witness?: unknown;
   action_type?: unknown;
   agent_address?: unknown;
@@ -129,7 +129,7 @@ interface SovereignPEBody {
    * message format — deliberately out of scope here.
    */
   input_origins?: unknown;
-  /** Trust Layer build §2.3: forward-only output digests (stored unhashed beside input_origins). */
+  /** Forward-only output digests (stored unhashed beside input_origins). */
   output_digests?: unknown;
 }
 
@@ -262,7 +262,7 @@ export function createSovereignPERouter(deps: AgentBankDeps): Router {
         return;
       }
 
-      // 7b. New-type intake (, A1). Outside the compute_or_work family the type must
+      // 7b. New-type intake. Outside the compute_or_work family the type must
       //     pass the one intake rule on THIS lane: never-seen (static, no read), or signed for intake
       //     on this lane and entered through it (one queue read). Any other named type is refused; a queue
       //     read failure refuses (Unknown = Block). Judged before the rate limit and the hardware

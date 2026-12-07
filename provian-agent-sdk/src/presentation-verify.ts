@@ -146,7 +146,7 @@ export function issuePresentationChallenge(params: {
   audience?: string;
   ttlSeconds?: number;
   nowSeconds?: number;
-  /** §2.6: requester-named predicates over the vocabulary (`gte|gt|lte|lt|eq` + `in`). */
+  /** Requester-named predicates over the vocabulary (`gte|gt|lte|lt|eq` + `in`). */
   predicates?: readonly PredicateRequest[];
   /** 2026-10-10: requester-named disclosure requests — a specific PE by output digest, or PEs
    *  witnessed by a named issuer / signer, each with the fields and content asked for. */
@@ -291,8 +291,8 @@ export interface VerifyPresentationOptions {
    *  `requireOnchain` is on (the default). With `requireOnchain: false` and no rpcUrl the chain is
    *  not read and `onchainChecked` is false. */
   rpcUrl?: string;
-  /** Require the on-chain check for pe_fact (refuse when it cannot run or fails). Default TRUE
-   *; opt out explicitly with `requireOnchain: false`. */
+  /** Require the on-chain check for pe_fact (refuse when it cannot run or fails). Default TRUE;
+   * opt out explicitly with `requireOnchain: false`. */
   requireOnchain?: boolean;
   /** The PEAnchor address the on-chain `verifyPE` is called on. Defaults to the
    *  canonical Base PEAnchor ({@link PROVIAN_BASE_PE_ANCHOR}). Pinned by the
@@ -301,7 +301,7 @@ export interface VerifyPresentationOptions {
   peAnchorAddress?: string;
   nowSeconds?: number;
   fetchFn?: typeof fetch;
-  /** §2.6: the predicates you named in the challenge. A reputation presentation that does not
+  /** The predicates you named in the challenge. A reputation presentation that does not
    * answer EVERY one (canonically identical field/op/threshold|set) is refused; any other tier is
    * refused `predicates_require_reputation_tier`. */
   expectedPredicates?: readonly PredicateRequest[];
@@ -345,9 +345,9 @@ export type VerifyPresentationResult =
     requester: PresentationRequester | null;
     /** the challenge deadline enforced (v2 `chal_exp`, else the issued challenge's), else null. */
     challengeExpiresAt: number | null;
-    /** Reputation tier: every answered predicate with its co-signed result (§2.6). */
+    /** Reputation tier: every answered predicate with its co-signed result. */
     predicates?: ReputationPredicate[];
-    /** Reputation tier: the always-present `standing.*` facts (§2.5). */
+    /** Reputation tier: the always-present `standing.*` facts. */
     standing?: Record<string, number>;
     /** Reputation tier: every disclosed raw fact. */
     disclosed?: Record<string, number>;
@@ -997,7 +997,7 @@ export async function verifyPresentationToken(
 
   // REQUIRE + verify the Provian CO-SIGN. It is what proves — off the chain — that
   // a burn was consumed and the cited PEs belong to this presenter. Without it, a
-  // self-issued pe_fact citing anyone's public anchored PEs would verify (F61).
+  // self-issued pe_fact citing anyone's public anchored PEs would verify.
   if (typeof presentation.provian_jws !== 'string' || presentation.provian_jws.length === 0) {
     return { valid: false, reason: 'pe_fact_not_cosigned' };
   }

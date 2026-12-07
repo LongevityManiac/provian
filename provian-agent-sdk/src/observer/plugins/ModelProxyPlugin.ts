@@ -278,7 +278,7 @@ export class ModelProxyPlugin implements ObserverPlugin {
         const obsChunks: Buffer[] = [];
         let obsObserved = 0;
         let obsOverflow = false;
-        // Trust Layer §2.3: the RESPONSE DIGEST — sha256 over the exact bytes forwarded to the
+        // The RESPONSE DIGEST — sha256 over the exact bytes forwarded to the
         // harness. A digest, never content; it is what a consumer's captured hash resolves against.
         const responseHash = createHash('sha256');
 

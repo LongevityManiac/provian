@@ -71,7 +71,7 @@ export const normalizeWalletMode = (mode: WalletMode): 'wallet' | null => {
     return 'wallet';
 };
 
-// SECURITY FIX: E-7 - Session timeout configuration
+// Session timeout configuration
 const SESSION_TIMEOUT_MS = 15 * 60 * 1000; // 15 minutes of inactivity
 
 interface WalletState {
@@ -104,7 +104,7 @@ interface WalletState {
 
     // Session state (not persisted)
     isAuthenticated: boolean;
-    lastActivityAt: number;  // SECURITY FIX: E-7 - Track last activity for session timeout
+    lastActivityAt: number;  // Track last activity for session timeout
     assets: Asset[];
     lastConfirmedPvt: ConfirmedPvtBalance | null;
     pvtBalanceStatus: 'updating' | 'fresh' | 'outdated';
@@ -124,7 +124,7 @@ interface WalletState {
     setUserName: (name: string) => void;
     completeOnboarding: (mode: WalletMode, userName?: string) => void;
     setAuthenticated: (isAuth: boolean) => void;
-    updateActivity: () => void;  // SECURITY FIX: E-7 - Update last activity timestamp
+    updateActivity: () => void;  // Update last activity timestamp
     resetOnboarding: () => void;
     /** After the local wipe: every persisted field (and the session state) back to a fresh install's values. */
     resetAfterWipe: () => void;
@@ -175,7 +175,7 @@ export const useWalletStore = create<WalletState>()(
 
             // Session state (not persisted)
             isAuthenticated: false,
-            lastActivityAt: 0,  // SECURITY FIX: E-7 - Initialize last activity timestamp
+            lastActivityAt: 0,  // Initialize last activity timestamp
             assets: INITIAL_ASSETS,
             lastConfirmedPvt: null,
             pvtBalanceStatus: 'updating',
@@ -210,13 +210,13 @@ export const useWalletStore = create<WalletState>()(
                     isAuthenticated: true,
             })),
 
-            // SECURITY FIX: E-7 - Update lastActivityAt when authentication changes
+            // Update lastActivityAt when authentication changes
             setAuthenticated: (isAuth) => set({
                 isAuthenticated: isAuth,
                 lastActivityAt: isAuth ? Date.now() : 0,
             }),
 
-            // SECURITY FIX: E-7 - Update activity timestamp on user interaction
+            // Update activity timestamp on user interaction
             updateActivity: () => set({ lastActivityAt: Date.now() }),
 
             resetOnboarding: () => set({
@@ -335,12 +335,12 @@ export const useWalletStore = create<WalletState>()(
                 blocksCountThisMonth: state.blocksCountThisMonth,
                 blocksCountLastResetMonth: state.blocksCountLastResetMonth,
                 walletConnectGovernance: state.walletConnectGovernance,
-                // N-1: Persist transaction queue so offline-queued txs survive app crash/restart
+                // Persist transaction queue so offline-queued txs survive app crash/restart
                 transactionQueue: state.transactionQueue,
             }),
             onRehydrateStorage: () => (state, error) => {
                 if (error) {
-                    // N-6: If AsyncStorage data is corrupted, log the error and
+                    // If AsyncStorage data is corrupted, log the error and
                     // still mark hydration complete so the app doesn't hang on
                     // the loading spinner. The store falls back to initial state.
                     console.error('[WalletStore] Hydration failed - using defaults:', error);
@@ -358,7 +358,7 @@ export const useWalletStore = create<WalletState>()(
                 if (state) {
                     state.setHasHydrated(true);
                 } else {
-                    // N-6: state is null when hydration fails (corrupted JSON).
+                    // State is null when hydration fails (corrupted JSON).
                     // Access the store directly to unblock the app.
                     useWalletStore.getState().setHasHydrated(true);
                 }
@@ -388,14 +388,14 @@ export const selectBlocksCount = (state: WalletState) => state.blocksCount;
 export const selectBlocksCountThisMonth = (state: WalletState) => state.blocksCountThisMonth;
 export const selectLastActivityAt = (state: WalletState) => state.lastActivityAt;
 
-// SECURITY FIX: E-7 - Session timeout check utility (outside store to avoid circular ref)
+// Session timeout check utility (outside store to avoid circular ref)
 export const isSessionTimedOut = (): boolean => {
     const state = useWalletStore.getState();
     if (!state.isAuthenticated || state.lastActivityAt === 0) return false;
     return Date.now() - state.lastActivityAt > SESSION_TIMEOUT_MS;
 };
 
-// SECURITY FIX: E-7 - Hook to check session timeout
+// Hook to check session timeout
 export const useSessionTimedOut = () => {
     const isAuthenticated = useWalletStore(selectIsAuthenticated);
     const lastActivityAt = useWalletStore(selectLastActivityAt);
@@ -478,7 +478,7 @@ export const useBackgroundLock = () => {
 };
 
 /**
- * D-6 fix: Automatic offline detection via NetInfo.
+ * Automatic offline detection via NetInfo.
  * Subscribes to network state changes and auto-toggles `isOffline` in the store.
  * Call this hook in AppNavigator alongside useSessionTimeoutWatcher and useBackgroundLock.
  */

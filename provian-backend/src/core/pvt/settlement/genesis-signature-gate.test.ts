@@ -2,7 +2,7 @@
  * settlement runtime — SERVER-AUTHORED PROVENANCE. The Genesis lane settles, honestly.
  *
  * ── THE HISTORY THIS FILE CARRIES ────────────────────────────────────────────
- * M7 shipped an inlet in which every Genesis grant was permanently and silently ineligible:
+ * An earlier inlet made every Genesis grant permanently and silently ineligible:
  * `signatureVerified` was a boolean fed from `attestation_verified`, the Genesis writer never
  * sets it, so eligibility rejected `signature_not_verified`. Worse, the fork harness had
  * hard-coded `attestation_verified: true` and thereby "proved" a 74.25 PVT settlement that
@@ -146,7 +146,7 @@ describe('server-authored Genesis PEs are eligible, and honestly so', () => {
   });
 
   it('THE RULE: a verification-true value on a server-authored PE makes it INELIGIBLE', () => {
-    // The guard the operator asked for. This is the exact fixture that produced M7's false proof, and
+    // The guard the operator asked for. This is the exact fixture that produced the false proof, and
     // it must now cost the mint rather than earn one.
     const verdict = judgeGenesisPe({
       ...genesisHistoryAsProductionWritesIt(),
@@ -210,12 +210,12 @@ describe('server-authored Genesis PEs are eligible, and honestly so', () => {
   });
 
   it('STRUCTURAL: every server-authored writer is swept, and the pairing is accounted for', () => {
-    // M9 — THIS TEST USED TO BE A UNIVERSALLY-QUANTIFIED CLAIM OVER A POPULATION OF ONE.
+    // THIS TEST USED TO BE A UNIVERSALLY-QUANTIFIED CLAIM OVER A POPULATION OF ONE.
     // Its comment said "every file that writes a server-authored `integration_source` is
     // checked"; it read exactly one hard-coded path (`agent-bank/pe-utils.ts`), never enumerated
     // `SERVER_AUTHORED_INTEGRATION_SOURCES`, and never scanned `server.ts`. It therefore missed
     // that `coinbase_onramp_verifier` is written together with `attestation_verified: true` — a
-    // live earning path that M8 silently turned `contradictory` and permanently unsettleable.
+    // live earning path that an earlier change silently turned `contradictory` and permanently unsettleable.
     //
     // The sweep is now real: enumerate the allowlist, find every file that writes each source,
     // and require any file that ALSO writes the verified-true pairing to be declared

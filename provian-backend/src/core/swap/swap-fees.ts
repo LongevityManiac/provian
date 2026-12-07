@@ -23,7 +23,7 @@
  * live `SWAP_FEE_RECIPIENT` must EQUAL the pinned treasury or the quote is refused. A deploy that
  * pointed the variable elsewhere closes the swap routes rather than paying a different address.
  *
- * Live probes behind these shapes (2026-09-25, docs/wp-runs/SWAP_FEE_ALL_ROUTES_2026-09-25.md):
+ * Live probes behind these shapes:
  * - 0x: eth_simulateV1 of a relay-shaped quote moved exactly 25 bps of the gross buy amount to
  * the treasury; 0x's own fee went to 0x's wallet and exists with or without ours.
  * - LI.FI EVM source: the FeeForwarder paid 25 bps to the treasury and LI.FI's own fixed
@@ -312,14 +312,14 @@ export function buildLifiQuoteQuery(client: Record<string, unknown>): URLSearchP
   }
   q.set('integrator', LIFI_INTEGRATOR);
   q.set('fee', LIFI_FEE_FRACTION);
-  // Every direction: the one bridge the wallet decodes, and no DEX leg (round 2).
+  // Every direction: the one bridge the wallet decodes, and no DEX leg.
   q.set('allowBridges', LIFI_ALLOWED_BRIDGES.join(','));
   q.set('allowExchanges', LIFI_ALLOWED_EXCHANGES);
   return q;
 }
 
 /**
- * round 2: the LI.FI tools any quote may use, in both directions — the ones whose order the
+ * The LI.FI tools any quote may use, in both directions — the ones whose order the
  * wallet's signing guard decodes in full and binds to the reviewed receiver, chain and minimum:
  * Mayan Swift v2 only (EVM: src/core/swap/evmSwapGuard.ts assertLifiMayanEvmToSolana, MayanFacet
  * v2 + createOrderWithToken; Solana: solanaSwapGuard.ts, Swift v2 init_order). Mayan Fast MCTP
@@ -331,7 +331,7 @@ export function buildLifiQuoteQuery(client: Record<string, unknown>): URLSearchP
  */
 export const LIFI_ALLOWED_BRIDGES: readonly string[] = ['mayan'];
 /**
- * No DEX leg (round 2). A source-chain DEX swap returns whatever its own minimum — set by
+ * No DEX leg. A source-chain DEX swap returns whatever its own minimum — set by
  * whoever built the calldata — allows, into the bridge order; the wallet cannot bind that to the
  * price reviewed, so it refuses one. With allowExchanges=none LI.FI routes every Solana ⇄
  * Base/Arbitrum/Optimism pair the wallet offers through the fee step and the Swift order alone

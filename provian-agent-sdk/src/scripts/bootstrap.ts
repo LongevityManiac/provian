@@ -95,7 +95,7 @@ async function main(): Promise<void> {
     try { persistRuntimeEnv(process.env); } catch { /* the install itself already has the env */ }
   }
   applyRuntimeEnvAtEntry();
-  // review r2 #1: the wrapper's marker is taken off the environment here, before any
+  // The wrapper's marker is taken off the environment here, before any
   // verb runs, so no daemon this process spawns (configure / repair restart it) inherits it.
   const viaShim = takeShimMarker();
   // This process is the dispatcher. Mark it BEFORE importing any verb module so a

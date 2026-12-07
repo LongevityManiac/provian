@@ -1,5 +1,5 @@
 /**
- * createPromise runtime type guards (F39 — guard extension, S2 2026-09-10).
+ * createPromise runtime type guards (finite-number guard extension).
  *
  * The finite-number guard shipped only in escrow.ts. This module's
  * `principal_usdc`, `repay_usdc` and `deadline_hours` range checks used bare
@@ -80,7 +80,7 @@ function makeDeps(): { deps: AgentBankDeps; setMock: jest.Mock; updateMock: jest
 
 beforeEach(() => jest.clearAllMocks());
 
-describe('createPromise — F39 finite-number guards (RED controls)', () => {
+describe('createPromise — finite-number guards (RED controls)', () => {
   // '50' (numeric string): '50'<=0 false, '50'>MAX false → slipped the range
   // check pre-fix; 'abc'→NaN, ''→0-ish, all coerce both comparisons to false.
   it.each([['50'], ['abc'], ['']])(

@@ -1,5 +1,5 @@
 /**
- * PE document SHAPE CONTRACT (Pass-2 fixture-divergence remediation).
+ * PE document SHAPE CONTRACT.
  *
  * The escrow/promise/job, forge-webhook, and court general-dispute bugs all
  * shared one root cause: hand-rolled test fixtures whose pe_history /
@@ -47,7 +47,7 @@ jest.mock('firebase-admin', () => ({
         fn({
           get: async () => ({ exists: false, data: () => undefined }),
           // The seal transaction now also writes the accrual-time aggregate
-          // documents (M5); capture ONLY the pe_history row — the one
+          // documents; capture ONLY the pe_history row — the one
           // set whose payload carries the peId.
           set: (_ref: unknown, doc: Record<string, unknown>) => {
             if (doc.peId === 'pe_1') capturedHistoryDoc = doc;

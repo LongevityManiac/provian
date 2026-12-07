@@ -35,7 +35,7 @@ import {
 
 export const DURABLE_ACCRUAL_EFFECTS_COLLECTION = 'pvt_accrual_effects';
 /**
- * Network counter write shards (H4).
+ * Network counter write shards.
  *
  * Firestore sustains roughly ONE write per second per document, so the shard
  * count IS the network-wide accrual write ceiling: at 10 shards the whole
@@ -49,10 +49,9 @@ export const DURABLE_ACCRUAL_EFFECTS_COLLECTION = 'pvt_accrual_effects';
  * is needed. Shards are created lazily on first write, so raising the count
  * costs nothing in reads until traffic actually spreads across them.
  *
- * EXPORTED because `scripts/rebuild-network-pe-counters.ts` needs the same
- * number: it re-declared its own copy, which is the duplicated-literal defect
- * the run contract names — a rebuild running with a stale count would leave the
- * shards above its horizon untouched and silently under-correct the totals.
+ * EXPORTED so any tool that rebuilds the shards reads this number instead of
+ * re-declaring it: a rebuild running with a stale count would leave the shards
+ * above its horizon untouched and silently under-correct the totals.
  */
 export const NETWORK_SHARD_COUNT = 100;
 
@@ -186,7 +185,7 @@ async function resolveWalletRef(db: Firestore, userId: string): Promise<Document
   const byField = (await firstRef(db, 'wallets', 'user_id', userId))
     ?? (await firstRef(db, 'wallets', 'agent_id', userId));
   if (byField) return byField;
-  // WS4 class fix (the consumer side of the / doc-id defect, mirroring
+  // The consumer side of the doc-id fallback (mirroring
   // resolveBasePayee in claim-inlet-source.ts): a forge witness seals the `wallets` DOC
   // id as the economic actor. Without this fallback that id matches neither the
   // `user_id` nor the `agent_id` field, so the actor's own pe_count/pvt_earned
@@ -438,7 +437,7 @@ async function applyFirestoreEffects(
     }
     crash('after_wallet_aggregates', crashAt);
 
-    // Public-aggregate gate (WS4, Unknown = Block — the / test-exclusion
+    // Public-aggregate gate (Unknown = Block — the test-exclusion
     // discipline, third surface): a test-platform actor's PE records fully (the
     // history binding, its own wallet pe_count, and pvt_accrual all wrote above)
     // but moves NO public network counter — AND an actor we cannot resolve to any
@@ -449,7 +448,7 @@ async function applyFirestoreEffects(
     // REAL doc-id actor resolvable (refs.agentWallet non-null), so it still counts;
     // this flip only stops the genuinely-unresolvable ones.
     //
-    // (WS2 battery) — the actor ref is the `wallets` doc resolveWalletRef
+    // The actor ref is the `wallets` doc resolveWalletRef
     // found (human, or an agent that also has one), ELSE the agent_wallets doc.
     // `refs.streakAgent` is already resolved for EVERY non-human actor (see the
     // refs block: `ownerType === 'human' ? null : resolveExistingAgentRef(...)`),
@@ -596,7 +595,7 @@ export async function resumeDurableAccrualEffects(
 }
 
 // =============================================================================
-// PE METER — the same derived effects, applied ONCE PER BATCH (2026-10-03)
+// PE METER — the same derived effects, applied ONCE PER BATCH
 // =============================================================================
 //
 // A metered batch keeps no per-PE outbox: its acts' derived effects (pvt_accrual, the wallet

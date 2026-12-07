@@ -6,8 +6,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 /**
- * Replace a file's content in place WITHOUT replacing the file (review
- * round 1, defect 4). A dotfiles setup commonly makes `~/.claude/CLAUDE.md`,
+ * Replace a file's content in place WITHOUT replacing the file. A dotfiles setup commonly makes `~/.claude/CLAUDE.md`,
  * `.cursorrules` or `runtime.env` a symlink; a temp + rename over the LINK path
  * would swap the link for a regular file (the dotfiles link destroyed, the
  * target still carrying what we meant to remove). So the link is resolved

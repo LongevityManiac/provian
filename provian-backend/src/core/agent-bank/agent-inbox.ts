@@ -2,7 +2,7 @@ import {INBOX_HEAD_COLLECTION,inboxIdCompare,validInboxHead,recoverDamagedInboxH
 import {isPrivateFirestore} from '../provenance/private-store';
 import {PRIVATE_RETENTION_STATE_COLLECTION,PRIVATE_RETENTION_STATE_DOC} from '../provenance/private-retention';
 /**
- * Agent inbox (, WS D2) — a per-wallet, cursor-read event feed.
+ * Agent inbox — a per-wallet, cursor-read event feed.
  *
  * The webhook subscription (D1) is a PUSH channel: it only reaches an agent that
  * can host an HTTPS endpoint. A cron-driven / Hermes-class agent that cannot host

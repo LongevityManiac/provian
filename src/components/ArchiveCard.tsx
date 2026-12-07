@@ -1,9 +1,8 @@
 /**
- * ArchiveCard — the PE Archive in Settings → Storage (; rewritten for the PE Archive
- * human-path run, 2026-10-07).
+ * ArchiveCard — the PE Archive in Settings → Storage.
  *
  * Short lines a person can scan: what the Archive is, that it is optional, what changes when it is
- * on, the price (and that each day a device uploads counts as at least 1 MB,), and — where it cannot be missed — that a purchase is permanent and non-refundable.
+ * on, the price (and that each day a device uploads counts as at least 1 MB), and — where it cannot be missed — that a purchase is permanent and non-refundable.
  * Buying happens on the Archive screen (`ArchiveScreen` + `ArchivePurchaseSheet`), which says what is
  * being bought and from which balance before Face ID, shows progress, and ends on an unmistakable
  * result. The money terms stay pinned on the device (`core/meter/archivePayment.ts`).

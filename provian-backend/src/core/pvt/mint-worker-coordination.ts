@@ -3,8 +3,8 @@
  * the epoch keeper reads before it advances an epoch.
  *
  * What remains here after the retired PVTv8 mint worker (`minting-engine.ts`,
- * `pvt-minter-badge-projection.ts`) was deleted with the PE meter migration
- * (2026-10-03): exactly what `epoch-keeper.ts` imports and their dependencies —
+ * `pvt-minter-badge-projection.ts`) was deleted with the PE meter migration:
+ * exactly what `epoch-keeper.ts` imports and their dependencies —
  *
  * - the single Firestore worker lease (`acquire` / `renew` / `release` /
  * `assertMintWorkerLeaseCurrent`) the epoch keeper fences its transaction

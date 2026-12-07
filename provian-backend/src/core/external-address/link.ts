@@ -308,7 +308,7 @@ export async function writeProvenAddress(
         : Promise.resolve(null),
     ]);
     const activationValue = activationSnap?.exists ? activationSnap.data() : undefined;
-    // One address, one owner (2026-10-01): a person's proven address and a
+    // One address, one owner: a person's proven address and a
     // Provian wallet's own address can never also be an agent's.
     if (personSnap.exists) return { ok: false, reason: 'address_bound_to_other_owner' };
     if (!snap.exists && nativeSnap.exists) return { ok: false, reason: 'address_is_provian_wallet' };

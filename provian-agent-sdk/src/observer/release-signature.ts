@@ -1,9 +1,6 @@
 /**
  * Pinned authority for the signed daemon release channel. ONE key, compiled in, never fetched or
- * overridable by environment. rotated it: the previous key
- * (29ade696…, Secret Manager `harness-catalog-signing-key`) was exposed and is no longer trusted for
- * anything; its private half signs nothing after the one transition release that carried this key.
- * The private half of this key lives only in Secret Manager `release-signing-key`.
+ * overridable by environment. Rotation is a hard cutover: a replaced key is trusted for nothing.
  */
 export const RELEASE_PUBLIC_KEY = '2c7555655c152d8c328b1647a0b06d38a26dd32e48b91fb0e0354d563e7805ce';
 export function canonicalJson(value: unknown): string {

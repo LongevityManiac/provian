@@ -1,9 +1,8 @@
 /**
  * Attestation-tier recalculation nudge.
  *
- * Audit Pass 2 fix 3 (commit `6e5e9b3`) shipped a native `getKeyBacking`
- * method that distinguishes StrongBox-backed from TEE-backed Android keys.
- * Existing Android users whose key was registered before that commit may
+ * The native `getKeyBacking` method distinguishes StrongBox-backed from TEE-backed Android keys.
+ * Existing Android users whose key was registered before that method existed may
  * have earned `hardware_full` while their key was actually TEE-backed; the
  * new reader picks up the real backing and surfaces `hardware_tpm` on TEE.
  *

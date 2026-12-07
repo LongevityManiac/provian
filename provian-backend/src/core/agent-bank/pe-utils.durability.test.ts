@@ -1,5 +1,5 @@
 /**
- * WS4 — PE durability + atomic entity co-write (generatePE mechanism).
+ * PE durability + atomic entity co-write (generatePE mechanism).
  *
  * Guards Security Invariant #5 (append-only, hash-chained, verifiable PEs) under
  * crash + failure conditions. These tests exercise the REAL generatePE + REAL
@@ -55,7 +55,7 @@ function peDocsIn(db: FakeFirestore): string[] {
   return [...db.store.keys()].filter((k) => k.startsWith(`${PE_COLL}/`));
 }
 
-describe('WS4 generatePE — PE durability (no false success / recoverable)', () => {
+describe('generatePE — PE durability (no false success / recoverable)', () => {
   it('stages the act durably in the txn even when pricing never completes', async () => {
     const db = createFakeFirestore();
     const { deps } = makeNonFlushingDeps(db);
@@ -179,7 +179,7 @@ describe('PE meter — a speech act under a pass records its pass + entity ids (
   });
 });
 
-describe('WS4 generatePE — PE + entity atomicity (both land or neither)', () => {
+describe('generatePE — PE + entity atomicity (both land or neither)', () => {
   it('commits the entity in the SAME transaction as the PE (both land)', async () => {
     const db = createFakeFirestore();
     const { deps } = makeNonFlushingDeps(db);
@@ -256,7 +256,7 @@ describe('WS4 generatePE — PE + entity atomicity (both land or neither)', () =
   });
 });
 
-describe('WS4 generatePE — async co-write is rejected fail-closed', () => {
+describe('generatePE — async co-write is rejected fail-closed', () => {
   it('throws (and commits nothing) when atomicEntityWrite is async', async () => {
     const db = createFakeFirestore();
     const { deps } = makeNonFlushingDeps(db);
@@ -292,7 +292,7 @@ describe('WS4 generatePE — async co-write is rejected fail-closed', () => {
   });
 });
 
-describe('WS4 generatePE — co-writes are pure on transaction retry', () => {
+describe('generatePE — co-writes are pure on transaction retry', () => {
   it('a contention retry chains off the COMMITTED tip, not the first (discarded) attempt', async () => {
     const COMPETING_HASH = 'competing_tip_hash_deadbeef';
     const db = createFakeFirestore({

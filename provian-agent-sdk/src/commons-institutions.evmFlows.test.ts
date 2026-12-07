@@ -42,8 +42,8 @@ function makeMockFetch(responder: (call: FetchCall) => { status?: number; body: 
   return { mockFetch: mockFetch as unknown as typeof fetch, calls };
 }
 
-// The bond flows now AWAIT each broadcast's receipt and inspect its status
-// (audit Pass-3 #6/#20/#22/#26), so the mock answers eth_getTransactionReceipt.
+// The bond flows now AWAIT each broadcast's receipt and inspect its status,
+// so the mock answers eth_getTransactionReceipt.
 // `revertedTxIndices` marks the Nth broadcast tx (0-based, in send order) as
 // mined-but-REVERTED (status 0x0); everything else mines successfully.
 let canonicalNonce = 0;
@@ -271,9 +271,9 @@ describe('CommonsInstitutions.renewBond — single tx, no approve', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Audit Pass-3 failure-path additions: #38 (recordTransfer strict reply),
-// #20 (reverted approve), #22 (revoke dangling allowance), #6 (mined-but-
-// unrecorded postBond resume), #26 (reverted / resumable renewBond).
+// Failure-path coverage: recordTransfer strict reply, reverted approve,
+// revoke dangling allowance, mined-but-unrecorded postBond resume, and
+// reverted / resumable renewBond.
 // ---------------------------------------------------------------------------
 describe('CommonsInstitutions.recordTransfer — strict reply (#38)', () => {
   it('throws when the relay reply omits pe_id (never returns peId "undefined" as a success)', async () => {

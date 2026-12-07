@@ -1,5 +1,5 @@
 /**
- * C6 / C7 (Pass-2 Human-Jobs seams): the new authenticated human-jobs reads.
+ * The authenticated human-jobs reads.
  *
  * C7: getMyHumanJobs must hit the authenticated, server-scoped /jobs/mine
  *     (NOT a public browse) so the "Mine"/"Completed" tabs only ever show the
@@ -37,7 +37,7 @@ describe('CommonsService human-jobs authenticated reads', () => {
     vi.unstubAllGlobals();
   });
 
-  it('getMyHumanJobs (C7) GETs the authenticated /jobs/mine with query + Bearer', async () => {
+  it('getMyHumanJobs GETs the authenticated /jobs/mine with query + Bearer', async () => {
     const fetchMock = makeFetchMock({
       posted: [{ job_id: 'A' }],
       assigned: [{ job_id: 'C' }],
@@ -66,7 +66,7 @@ describe('CommonsService human-jobs authenticated reads', () => {
     expect(url.endsWith('/v1/commons/jobs/mine')).toBe(true);
   });
 
-  it('getHumanJobApplications (C6) GETs the per-job applications endpoint with Bearer', async () => {
+  it('getHumanJobApplications GETs the per-job applications endpoint with Bearer', async () => {
     const fetchMock = makeFetchMock({ applications: [] });
     vi.stubGlobal('fetch', fetchMock);
 

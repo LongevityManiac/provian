@@ -165,7 +165,7 @@ function makeDb(store: Store) {
 
 const BURN = 'a'.repeat(64);
 
-/** §2.5: the disclosable set IS the live vocabulary, read from `actor_stats_v1` — seed the counters. */
+/** The disclosable set IS the live vocabulary, read from `actor_stats_v1` — seed the counters. */
 function seedStats(store: Store, actorId: string, over: Partial<ActorStatsDoc>): void {
   coll(store, ACTOR_STATS_COLLECTION).set(actorId, { ...emptyActorStats(actorId), ...over } as unknown as Row);
 }
@@ -259,7 +259,7 @@ describe('reputation tier — happy path + verify', () => {
     expect(v.payload.reputation?.facts['continuity.chain_depth']).toBe(72);
     expect(v.payload.reputation?.facts['continuity.streak_days']).toBe(9);
     expect(v.disclosed?.['continuity.active_days']).toBe(41);
-    // Standing is ALWAYS present (§2.5) — even for an actor with no adverse events.
+    // Standing is ALWAYS present — even for an actor with no adverse events.
     expect(v.standing?.['standing.adverse_events']).toBe(0);
     // governance_score is GONE.
     expect(Object.keys(v.payload.reputation?.facts ?? {}).some((k) => k.includes('governance'))).toBe(false);
@@ -292,7 +292,7 @@ describe('reputation tier — happy path + verify', () => {
     expect(rep.facts['standing.adverse_events']).toBe(0);           // standing never withheld
   });
 
-  it('RED: a presenter cannot redact a standing.* field (§2.5 "ALWAYS PRESENT — not redactable by the presenter")', async () => {
+  it('RED: a presenter cannot redact a standing.* field ("ALWAYS PRESENT — not redactable by the presenter")', async () => {
     const agent = makeAgentSigner();
     seedBurn(store, BURN, 'aw1');
     const principal: PresenterPrincipal = { kind: 'agent', walletId: 'aw1', address: agent.address, peOwnerUserId: 'agent1', publicKeyHex: agent.pubkeyHex, standing: {} };
@@ -633,12 +633,12 @@ describe('pe_fact on-chain leaf binding — positive + RED control', () => {
 });
 
 // =============================================================================
-// pe_fact PROVIAN CO-SIGN (F4/F61). The presenter signature + on-chain anchor
+// pe_fact PROVIAN CO-SIGN. The presenter signature + on-chain anchor
 // prove the PEs exist and the presenter holds a live key; NEITHER proves the PEs
 // belong to the presenter or that a burn was consumed. Provian co-signs those two
 // facts at issuance and every verifier REQUIRES the co-sign. Each property ships
 // with its RED control (observed failing), so no green here is vacuous.
-describe('pe_fact Provian co-sign — required at verify (F4/F61)', () => {
+describe('pe_fact Provian co-sign — required at verify', () => {
   const HASH_A = '0x' + 'ab'.repeat(32);
   const CLAIMS = [{ pe_id: 'pe-1', envelope_hash: HASH_A }];
   const stub = { verifyPE: async () => true };
@@ -682,7 +682,7 @@ describe('pe_fact Provian co-sign — required at verify (F4/F61)', () => {
   });
 
   it('RED: a co-sign minted with an ATTACKER key (real presenter, someone-else-anchored PEs) is refused', async () => {
-    // The classic F4/F61 forgery: the attacker controls its own presenter key and
+    // The classic forgery: the attacker controls its own presenter key and
     // cites a real anchored PE, but cannot produce Provian\'s co-sign — it mints one
     // with its OWN Ed25519 key, reusing Provian\'s kid. bad_signature, not accepted.
     const agent = makeAgentSigner();

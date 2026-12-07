@@ -74,7 +74,7 @@ const WalletConnectScreen = ({ navigation }: { navigation: { goBack: () => void 
     const [permission, requestPermission] = useCameraPermissions();
     const [showScanner, setShowScanner] = useState(false);
     const scanLockRef = useRef(false);
-    // [H3] The request the modal is showing. A governance verdict is applied only to the request it
+    // The request the modal is showing. A governance verdict is applied only to the request it
     // was computed for, so a slower result for an earlier request can never replace this one's.
     const shownRequestIdRef = useRef<number | null>(null);
 
@@ -312,7 +312,7 @@ const WalletConnectScreen = ({ navigation }: { navigation: { goBack: () => void 
                 Alert.alert(t('walletConnect.transactionSent'), t('walletConnect.txHash', { hash: `${result.slice(0, 10)}...${result.slice(-8)}` }));
             }
         } catch (error: unknown) {
-            // [Pass-2 #30] The service has already sent a JSON-RPC error to the
+            // The service has already sent a JSON-RPC error to the
             // dApp and dropped the pending request, so this request is fully
             // resolved. Close the modal (a second Approve tap would otherwise hit
             // a now-deleted request and throw "Request not found") and surface the

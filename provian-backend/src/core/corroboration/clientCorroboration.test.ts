@@ -1,5 +1,5 @@
 /**
- * parseClientCorroborationMetadata - wire-shape validation (Pass-2 #31).
+ * parseClientCorroborationMetadata - wire-shape validation.
  */
 
 import { parseClientCorroborationMetadata } from './clientCorroboration';

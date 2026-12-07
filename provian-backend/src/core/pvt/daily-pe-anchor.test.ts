@@ -1,5 +1,5 @@
 /**
- * Daily PE Anchoring — what survives the PE meter (2026-10-03).
+ * Daily PE Anchoring — what survives the PE meter.
  *
  * The per-PE runner over `pe_history` is RETIRED (the relay stores no PE history; the meter
  * anchors accepted batches in `meter-anchor.ts`). What stays, and is pinned here:

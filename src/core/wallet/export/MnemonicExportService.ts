@@ -18,7 +18,7 @@ export const MnemonicExportService = {
      * whether to show the export option - calling exportMnemonic() before
      * biometric auth would pull the plaintext mnemonic into memory.
      *
-     * [Audit C-4] Uses SeedManager.hasSeed() - the canonical mnemonic
+     * Uses SeedManager.hasSeed() - the canonical mnemonic
      * storage. KeyManager.getMnemonic() reads from a legacy migration
      * key that is never populated during standard wallet creation.
      */
@@ -29,7 +29,7 @@ export const MnemonicExportService = {
     /**
      * Retrieves the mnemonic from secure storage.
      *
-     * [Audit C-4] Reads from SeedManager (key: provian_bip39_mnemonic),
+     * Reads from SeedManager (key: provian_bip39_mnemonic),
      * not KeyManager (key: provian_migrated_mnemonic). The latter is only
      * populated for legacy wallet migrations and is null for all wallets
      * created via the standard SeedManager.generate() path.
@@ -53,7 +53,7 @@ export const MnemonicExportService = {
             // after the mnemonic has been retrieved successfully. The flag is not
             // synced; on a fresh device after recovery the screen correctly shows
             // "No" until the user exports again.
-            // [Group 8 / chunk-i] HMAC-protected so a filesystem-access attacker
+            // HMAC-protected so a filesystem-access attacker
             // cannot flip the flag to mislead the user that they have exported
             // an offline copy when they have not.
             await setItemHmac(SEED_EXPORTED_KEY, true);

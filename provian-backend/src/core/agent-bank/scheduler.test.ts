@@ -40,7 +40,7 @@ jest.mock('./wallet-stats', () => ({
   updateWalletStats: (...args: unknown[]) => mockUpdateWalletStats(...args),
 }));
 
-// Pass-3 #17: processAutoReleases now credits + flips status → completed via the
+// processAutoReleases credits + flips status → completed via the
 // atomic creditEscrowStatsOnce (escrow.ts) instead of updateWalletStats + a batch
 // status flip. Mock it so the auto-release accounting assertions target the credit
 // call. Default: reports it credited (returns true) so `processed` counts it.
@@ -117,7 +117,7 @@ function makeDeps(
   opts: {
     linkedJobs?: ReturnType<typeof makeQueryDoc>[];
     linkedHumanJobs?: ReturnType<typeof makeQueryDoc>[];
-    /** When true, the primary collection APPLIES its where() filters (finding 6 control). */
+    /** When true, the primary collection APPLIES its where() filters (the due-release control). */
     filterQuery?: boolean;
   } = {},
 ): AgentBankDeps & { _batch: { update: jest.Mock; commit: jest.Mock } } {
@@ -182,7 +182,7 @@ function makeDeps(
 
   const db = {
     batch: jest.fn().mockReturnValue(batch),
-    // WS1 idempotency: the credit loop claims stats_credited transactionally.
+    // Idempotency: the credit loop claims stats_credited transactionally.
     // linked-job settlement: job-settlement also runs transactions against the LINKED JOB refs —
     // the fake dispatches tx.get to the ref's own stateful get() when it has
     // one, and applies tx.update patches to the held data so later reads see
@@ -223,7 +223,7 @@ function makeDeps(
     }),
   };
 
-  // WS1: processAutoReleases now performs the real on-chain release via
+  // processAutoReleases performs the real on-chain release via
   // deps.escrowChain before flipping Firestore. Inject a fake that reports a
   // successful release for every escrow so the currency-branching / stats /
   // linked-job assertions below exercise the post-release accounting path.
@@ -292,10 +292,10 @@ beforeEach(() => {
   mockClaimCompletionEmission.mockResolvedValue(true);
 });
 
-// Finding 6 (audit 2026-08-05) — the scheduler this opens must release a DUE escrow and
+// The scheduler this opens must release a DUE escrow and
 // leave a not-yet-due one alone. The gate is the query `auto_release_at <= now`; with the
 // filter applied, a future-timeout escrow is excluded and never reaches the chain.
-describe('processAutoReleases — due releases, not-yet-due does not (finding 6)', () => {
+describe('processAutoReleases — due releases, not-yet-due does not', () => {
   function fundedEscrow(id: string, autoReleaseAt: number) {
     return makeQueryDoc(id, {
       ...baseEscrow,
@@ -324,7 +324,7 @@ describe('processAutoReleases — due releases, not-yet-due does not (finding 6)
   });
 });
 
-describe('processAutoReleases - currency branching (F1)', () => {
+describe('processAutoReleases - currency branching', () => {
   it('emits PVT-shaped PE metadata for PVT escrows', async () => {
     const escrow = {
       ...baseEscrow,
@@ -404,7 +404,7 @@ describe('processAutoReleases - currency branching (F1)', () => {
   });
 });
 
-describe('processAutoReleases - atomic credit + status flip (F2 / Pass-3 #17)', () => {
+describe('processAutoReleases - atomic credit + status flip', () => {
   // The credit + status→completed flip now run in ONE atomic call
   // (creditEscrowStatsOnce), not the old updateWalletStats + a separate batch
   // status flip. This test verifies the atomic credit is invoked (with the escrow

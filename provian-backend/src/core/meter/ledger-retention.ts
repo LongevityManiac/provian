@@ -1,6 +1,6 @@
 /**
- * PE METER — how long a SETTLED meter claim's ledger row is kept (, ruling item 7:
- * "Batch records go once settled and anchored").
+ * PE METER — how long a SETTLED meter claim's ledger row is kept
+ * (batch records go once settled and anchored).
  *
  * A settled row of `pvt9_claim_ledger_v1` whose `pe_id` is a meter claim key (`mb_` / `ma_` /
  * `mt_`) gets a Timestamp `expire_at` when it is written settled, and Firestore's TTL then drops
@@ -36,8 +36,7 @@
  * - the legacy migration's `ledgerStateOf` reads LEGACY claim keys (`pe_…#leg`), which are never
  * given an expiry; the migration (running at the time of this change) retires a PE in the same
  * transaction that creates its meter claims, so it can never plan the same act twice. Rows
- * settled BEFORE this change carry no `expire_at`; once the migration has finished they can be
- * given one by `scripts/ledger-settled-expiry-backfill.ts` (not run automatically).
+ * settled before `expire_at` existed carry none.
  */
 
 import { Timestamp } from 'firebase-admin/firestore';

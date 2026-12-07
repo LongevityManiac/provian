@@ -5,8 +5,7 @@ import { mapBounded } from '../net/map-bounded';
  * THE CHAIN-RECORD LANE: chain-verified transfer
  * and swap records mint again.
  *
- * commerce ruling stands and the close-out answer
- * ("transfer/swap: no, keep them as records") is reversed:
+ * The commerce rule:
  * - chain-verified sends from a watched wallet mint;
  * - chain-verified swaps mint;
  * - (receives are unchanged: the inbound USDC watcher mints a receive from a
@@ -18,7 +17,7 @@ import { mapBounded } from '../net/map-bounded';
  * WHERE THE MINT COMES FROM. Only this lane's own observation of the chain. The
  * agent's `/transfer/record` and `/swap/record` calls keep sealing their record
  * PE exactly as before (`agent_token_transfer` / `agent_native_transfer` /
- * `agent_token_swap`, `record_only` the best-effort path,) and, in the
+ * `agent_token_swap`, `record_only` the best-effort path) and, in the
  * SAME Firestore transaction, queue the transaction hash here. That hash is a
  * POINTER, never evidence: nothing the actor submitted (recipient, amount, token,
  * `from_token`/`to_token`) is read. The scheduled cycle re-reads the whole
@@ -109,7 +108,7 @@ import { mapBounded } from '../net/map-bounded';
  * found from its nonce). The invariants hold unchanged; a proven address's
  * act mints only from `PROVEN_ADDRESS_COMMERCE_CUT_LINE_MS`.
  *
- * 2026-10-01 (the same ruling, which carves out no asset) — ETH RECEIVES MINT. A
+ * 2026-10-01 (the same rule, which carves out no asset) — ETH RECEIVES MINT. A
  * plain native ETH transfer into a watched address (native wallet or proven
  * address, person or agent) that the address did not sign derives a `receive`
  * from the transaction itself: the address is the recipient (`tx.to`), the value
@@ -283,7 +282,7 @@ export const CHAIN_RECORD_EXCLUDED_COUNTERPARTIES: ReadonlySet<string> = new Set
 ]);
 
 /**
- * Provian institutions as a TRANSACTION TARGET ( , defect 1).
+ * Provian institutions as a TRANSACTION TARGET.
  * A call into an institution is that institution's act — escrow / promise / pool
  * funding, bonds, court — and its own watcher mints it; a PVT promise funding,
  * for instance, moves PVT from the lender straight to the borrower, which would
@@ -452,7 +451,7 @@ export function chainRecordObservationId(txHash: string, walletId: string, chain
 
 /**
  * The deterministic id of the act PE this lane seals for one canonical event.
- * A `receive` lives in its own namespace ( , defect 1): one
+ * A `receive` lives in its own namespace: one
  * Transfer log is the sender's `send` AND the recipient's `receive` when both
  * are watched wallets, so keying both on the log alone would collide and leave
  * one legitimate act unsealed — the direction split the USDC watchers already
@@ -514,7 +513,7 @@ export function deriveChainRecordAct(
   const noAct = (reason: string): ChainRecordDerivation => ({ status: 'no_act', reason, usdcWitnessPeIds });
   const to = evidence.toAddress;
   // A call into a Provian institution is that institution's act, whoever signed
-  // it — its own watcher mints it ( , defect 1).
+  // it — its own watcher mints it.
   if (to !== null && profile.institutionTargets.has(to)) return noAct('institution_transaction');
 
   const tokenLeg = (log: CanonicalEconomicLog, counterpartyTopic: string): Omit<ChainRecordAct, 'actionType'> => ({
@@ -715,7 +714,7 @@ const USDC_WITNESS_MINTING = new Set([
   'eligible', 'minting', 'minted', 'beneficiary_pending', 'deferred',
   'genesis_epoch_deferred', 'epoch_headroom_deferred', 'settlement_retry_deferred',
   // The same (address, event) already minted through ANOTHER PE — the
-  // transaction has minted for this actor ( , latent note).
+  // transaction has minted for this actor.
   'corroborated_duplicate',
 ]);
 /** USDC-watcher statuses that are terminal and minted nothing. */
@@ -1102,7 +1101,7 @@ async function processObservation(
       ? await deps.resolveWallet(doc.wallet_id, ownerType)
       : await resolveChainRecordWallet(deps.db, doc.wallet_id, ownerType);
   } catch (error) {
-    // review r1 defect 2: a wallet that cannot be resolved now (a transient
+    // A wallet that cannot be resolved now (a transient
     // read failure, or an integrity fault later repaired) is RETRIED with back-off,
     // never refused on first sight; the 7-day horizon closes one that never resolves.
     return retry(`wallet_unresolvable:${errorText(error)}`);
@@ -1149,7 +1148,7 @@ async function processObservation(
   try { currentProfile = await (deps.profileFor ?? currentChainRecordProfileFor)(evidence.chainId,evidence.blockNumber); }
   catch (error) { return retry(`protocol_profile:${errorText(error)}`); }
   // Derivation is a pure function of final chain facts: a throw can only repeat,
-  // so it is terminal, never a retry that pins a queue slot ( ).
+  // so it is terminal, never a retry that pins a queue slot.
   let derivation: ChainRecordDerivation;
   try {
     derivation = deriveChainRecordAct(evidence, wallet.address, null, currentProfile);
@@ -1266,7 +1265,7 @@ export async function runChainRecordWatcherCycle(
   // READY observations only, oldest due first: a single-field range on
   // `next_attempt_at_ms` (no composite index). Finished observations carry
   // TERMINAL_NEXT_ATTEMPT_MS and waiting ones a future time, so neither can crowd
-  // a ready observation out of the window ( ).
+  // a ready observation out of the window.
   const clock = options.clock ?? Date.now;
   const deadline = clock() + (options.maxRunMs ?? 240_000);
   const pageSize = Math.max(1, options.batch ?? 256);

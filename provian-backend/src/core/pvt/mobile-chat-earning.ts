@@ -43,7 +43,7 @@ const SESSION_FINGERPRINT = /^[0-9a-f]{64}$/;
 
 /**
  * SURFACES THAT NEVER MINT. Android out-of-app AI capture
- * (the Phase 2c M7 UsageStats path, surface `mobile_usage_stats`) is NOT live: no shipping
+ * (the UsageStats path, surface `mobile_usage_stats`) is NOT live: no shipping
  * client emits it, and its capture is not sound enough to price (the daily-interval query
  * re-reports the same day totals under a new fingerprint on every app open, so each open
  * would mint the same usage again). The mobile validator refuses the surface outright; this
@@ -59,7 +59,7 @@ function isNonMintingSurface(surface: string | null | undefined): boolean {
 }
 
 /**
- * NO ACTIVE-DURATION EFFORT FLOOR (— "every act mints once at its
+ * NO ACTIVE-DURATION EFFORT FLOOR ("every act mints once at its
  * best-supported value"). The 2,000 ms `active_duration_ms` floor that used to
  * live here is REMOVED: a chat session under 2 s now mints exactly like any other,
  * and there is no replacement threshold, cap, or gate. The anti-Sybil answer is the
@@ -68,7 +68,7 @@ function isNonMintingSurface(surface: string | null | undefined): boolean {
  * fingerprint) — never a minimum duration. The floor's own docblock had already
  * conceded it was NOT an anti-forgery control (self-reported, device-authenticated
  * metadata a modified daemon could forge), so its only reach was casual short-blip
- * filtering, which this ruling deliberately drops. DIGEST-NEUTRAL: the
+ * filtering, which is deliberately dropped. DIGEST-NEUTRAL: the
  * `ai_conversation` matrix row stays `eligible` at 10000 bps; this only stops the
  * transport from demoting a row the policy already prices to mint.
  *
@@ -131,7 +131,7 @@ export function mobileChatVerifiedFields(input: {
 }
 
 /**
- * (WS2) — the DEVICE-route variant of the same overlay, for the DESKTOP
+ * The DEVICE-route variant of the same overlay, for the DESKTOP
  * observer's `ai_conversation` capture on `POST /v1/devices/pe/submit`.
  *
  * The mobile submit path is body-bound by construction (wallet-auth v2 binds the

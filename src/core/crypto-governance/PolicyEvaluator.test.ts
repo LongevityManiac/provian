@@ -2,12 +2,12 @@
  * PolicyEvaluator tests - non-financial friction wiring + crypto action-type gate.
  *
  * Covers:
- *  - Fix F7: a computed forceHardConfirm signal must drive the lane to hard_confirm
- *            (it was previously dropped, leaking to soft_confirm / auto_approve).
- *  - Fix F5: the crypto action types (transfer/swap/approve) are only permitted
+ *  - A computed forceHardConfirm signal must drive the lane to hard_confirm
+ *            (never dropped and leaked to soft_confirm / auto_approve).
+ *  - The crypto action types (transfer/swap/approve) are only permitted
  *            when present in capabilities.allowedActionTypes (the property the
  *            policy wizard now sets when crypto is enabled).
- *  - Fix F3: share_data of a sensitive data type forces hard_confirm even when the
+ *  - share_data of a sensitive data type forces hard_confirm even when the
  *            configured allowlists pass (so it can never auto-approve).
  */
 
@@ -61,7 +61,7 @@ describe('PolicyEvaluator', () => {
         vi.clearAllMocks();
     });
 
-    describe('Fix F7 - forceHardConfirm drives the lane', () => {
+    describe('forceHardConfirm drives the lane', () => {
         it('routes a communicate action to hard_confirm when the capability is disabled', async () => {
             const policy = makePolicy({
                 capabilities: {
@@ -86,7 +86,7 @@ describe('PolicyEvaluator', () => {
         });
     });
 
-    describe('Fix F5 - crypto action-type gate', () => {
+    describe('crypto action-type gate', () => {
         it('blocks a transfer when transfer is not in allowedActionTypes', async () => {
             const policy = makePolicy({
                 capabilities: {
@@ -133,7 +133,7 @@ describe('PolicyEvaluator', () => {
         });
     });
 
-    describe('Fix F3 - sensitive data forces confirmation', () => {
+    describe('sensitive data forces confirmation', () => {
         const policy = makePolicy({
             capabilities: {
                 ...DEFAULT_POLICY_TEMPLATE.capabilities,

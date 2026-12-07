@@ -218,7 +218,7 @@ describe('create_wallet', () => {
     expect(body.warning).toContain('STORE THESE SECURELY');
     expect(body.wallet_id).toBe('wallet_aw_x');
     expect(body.api_key).toContain('pvn_live_');
-    // F32: the sovereign private key is NEVER returned to the model context.
+    // The sovereign private key is NEVER returned to the model context.
     expect(body.private_key).toBeUndefined();
     expect(body.credentials_persisted_to).toBe('/tmp/agent-credentials.json');
     expect(persisted).toHaveLength(1);
@@ -242,7 +242,7 @@ describe('create_wallet', () => {
     for (const call of calls) {
       expect(String(call.init?.body ?? '')).not.toContain(keyPair.privateKey);
     }
-    // F32: and the private key is nowhere in the tool result the model sees.
+    // And the private key is nowhere in the tool result the model sees.
     expect(JSON.stringify(body)).not.toContain(keyPair.privateKey);
   });
 
@@ -529,7 +529,7 @@ describe('no MCP path records an agent\'s own claim about its work', () => {
     expect('Call submit_pe to record your first action as a Provenance Envelope.').toMatch(SELF_REPORT_COPY);
   });
 
-  // §5: every "what earns" surface names the four witnesses.
+  // Every "what earns" surface names the four witnesses.
   const FOUR_WITNESSES = [/transcript lane/, /forge webhooks/, /Commons acts/, /on-chain acts signed with your own key/, /[Cc]apture health/];
 
   it(' §5: WHAT_EARNS_NOTE names the four witnesses and capture health, and never self-reporting', () => {
@@ -654,7 +654,7 @@ describe('get_pvt_estimate', () => {
     expect(parseResult(result).error).toContain('pricing estimate could not be loaded');
   });
 
-  //. The relay this tool actually talks to answers 503, not 404: the runtime boundary
+  // The relay this tool actually talks to answers 503, not 404: the runtime boundary
   // runtime boundary refuses `/v1/pvt/*` before routing. Falling through to the
   // generic relay-error path surfaced a bare "PVT estimate failed with HTTP 503",
   // which reads to an agent as a broken relay rather than an unavailable feature.
@@ -798,7 +798,7 @@ describe('link_external_address', () => {
   });
 });
 
-describe('present — sovereign key never enters the model context (F32)', () => {
+describe('present — sovereign key never enters the model context', () => {
   const auth = { apiKey: 'pvn_live_' + 'a'.repeat(32), apiSecret: 'pvns_' + 'b'.repeat(64) };
 
   it('remote mode never signs: without pre-signed pop fields it refuses and no key is required', async () => {
@@ -852,20 +852,19 @@ describe('present — sovereign key never enters the model context (F32)', () =>
     const body = JSON.parse(bodySeen) as { pop?: { signature?: string; pubkey?: string } };
     expect(body.pop?.signature).toMatch(/^[0-9a-f]+$/);
     expect(body.pop?.pubkey).toBe(derivePublicKeyFromPrivateKey(kp.privateKey));
-    // F32: the private key never reached the network body.
+    // The private key never reached the network body.
     expect(bodySeen).not.toContain(kp.privateKey);
   });
 });
 
-describe('tool copy is pre-flip truthful (audit 2026-08-16 item 5)', () => {
-  // Pre-flip the @provian npm packages are unpublished (E404), so no served
-  // tool description or error string may instruct `npx @provian/...` — a
-  // remote caller would hit a dead install. The npx guidance returns in the
-  // B5 flip act that publishes the packages.
+describe('tool copy never instructs an npx install', () => {
+  // No served tool description or error string instructs `npx @provian/...`:
+  // a remote caller cannot run a local install, so remote paths route to the
+  // REST flow instead.
   const NPX_INSTRUCTION = /npx @provian\//;
 
   it('no tool description references an npx install of an unpublished package', () => {
-    // Guard against the empty-population shape : the roster is real
+    // Guard against the empty-population shape: the roster is real
     // (10 tools at the time of writing).
     expect(PROVIAN_TOOLS.length).toBeGreaterThan(5);
     for (const tool of PROVIAN_TOOLS) {

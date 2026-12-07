@@ -117,7 +117,7 @@ export async function emitBackendCorroboration(
   }
 
   try {
-    // SECURITY FIX P0-3: Verify target PE exists and hash matches before accepting corroboration
+    // SECURITY: Verify target PE exists and hash matches before accepting corroboration
     const target = await readCorroborationTarget(deps.db, input.targetPeId);
     if (target === null) {
       console.warn(
@@ -150,7 +150,7 @@ export async function emitBackendCorroboration(
       .update(input.evidence)
       .digest('hex');
 
-    // H-3 fix: delegate to generatePE so the PE chain tip is advanced atomically.
+    // Delegate to generatePE so the PE chain tip is advanced atomically.
     // Previously this wrote `prev_hash: 'CHAIN_TIP'` as a literal sentinel,
     // breaking the hash chain for every corroboration signal.
     const now = input.timestampOverride ?? Date.now();
@@ -173,7 +173,7 @@ export async function emitBackendCorroboration(
 
     // Update corroboration status on the target PE in Firestore. Best-effort:
     // a failed write is logged, never thrown (the signal PE above is already
-    // sealed). M5: through the aggregate-aware mutation primitive, so a
+    // sealed). Through the aggregate-aware mutation primitive, so a
     // lift that changes the target's settlement input inside its 72h window
     // lands as an aggregate delta in the same transaction as the status write.
     try {
@@ -210,7 +210,7 @@ export async function emitBackendCorroboration(
  * Resolve the canonical hash of a target PE for first-party backend
  * corroboration (escrow completion, promise settlement, job delivery).
  *
- * Pass-2 #5: the three primary economic emitters previously hardcoded
+ * The three primary economic emitters once hardcoded
  * `targetPeHash: ''`, which the falsy-guard in emitBackendCorroboration
  * rejected immediately, so the advertised `corroborated` (1.1×) tier was
  * unreachable on every primary flow. This mirrors the github-webhook
@@ -279,9 +279,9 @@ export interface ClientCorroborationResult {
 }
 
 /**
- * Apply a CLIENT-submitted corroboration_signal PE to its target (Pass-2 #31).
+ * Apply a CLIENT-submitted corroboration_signal PE to its target.
  *
- * MINT-NEUTRAL BY PRODUCT DECISION (2026-06-29). Client-submitted peer
+ * MINT-NEUTRAL BY PRODUCT DECISION. Client-submitted peer
  * corroboration is recorded for reputation/visibility but DOES NOT grant the
  * corroborated (1.1x) mint tier. The 1.1x tier is reserved for server-driven,
  * event-grounded corroboration (escrow/promise/job settlement via
@@ -292,8 +292,8 @@ export interface ClientCorroborationResult {
  * function NEVER writes `corroboration_status` (the field the PVT9 claim inlet,
  * `settlement/claim-inlet-source.ts`, and the dashboard projection read);
  * it writes only mint-neutral `client_corroboration_*` markers. (If a future
- * decision grants client corroboration mint weight, the anti-collusion controls
- * in OPEN_ITEMS WS-FixtureFidelity-3 must land first.)
+ * decision grants client corroboration mint weight, anti-collusion controls
+ * must land first.)
  *
  * Unlike emitBackendCorroboration, this does NOT create a new PE — the
  * corroboration_signal PE the client already submitted IS the record.

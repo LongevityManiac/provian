@@ -47,7 +47,7 @@ function activation(): Record<string, unknown> {
   };
 }
 
-describe(' wiring — the scoped route is genuinely consulted', () => {
+describe('wiring — the scoped route is genuinely consulted', () => {
   beforeEach(() => {
     mocked.mockReset();
     mocked.mockReturnValue(false);

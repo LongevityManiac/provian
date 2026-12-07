@@ -77,7 +77,7 @@ const ReceiveScreen = ({ navigation }: any) => {
     }, [walletState, selectedChain]);
 
     /**
-     * Chunk-J J-17: Encode the QR code using the standard URI scheme
+     * Encode the QR code using the standard URI scheme
      * for each chain. This lets any compliant wallet auto-detect the
      * chain when scanning:
      *  - EVM    → EIP-681 `ethereum:<address>` (no chain suffix - most

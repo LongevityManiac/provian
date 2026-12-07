@@ -1,10 +1,10 @@
 /**
- * [F14] The BIP-39 seed must be stored behind an OS presence gate
+ * The BIP-39 seed must be stored behind an OS presence gate
  * (`requireAuthentication: true`), and public-address reads must NOT trip that
  * gate — they read a persisted AsyncStorage cache instead.
  *
- * Before F14 the mnemonic was written with no `requireAuthentication` ACL, so
- * "the seed is biometric-gated" was aspirational: a JS bug or a removed session
+ * Without the `requireAuthentication` ACL the mnemonic would carry no OS gate, so
+ * "the seed is biometric-gated" would be aspirational: a JS bug or a removed session
  * check could read the seed with no OS prompt. Adding the ACL makes the gate
  * hardware-enforced — but a naive add would make `getEVMAddress()` (called all
  * over the UI for a *public* address) prompt for biometrics on every render. The
@@ -51,7 +51,7 @@ const TEST_MNEMONIC = 'test test test test test test test test test test test ju
 
 function clearStore() { for (const k of Object.keys(store)) delete store[k]; }
 
-describe('[F14] seed is written behind requireAuthentication and caches public addresses', () => {
+describe('seed is written behind requireAuthentication and caches public addresses', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         clearStore();
@@ -85,7 +85,7 @@ describe('[F14] seed is written behind requireAuthentication and caches public a
         store[EVM_CACHE_KEY] = '0x00000000000000000000000000000000deadbeef';
         const addr = await SeedManager.getEVMAddress();
         expect(addr).toBe('0x00000000000000000000000000000000deadbeef');
-        // The whole point of F14: a public read does NOT touch SecureStore, so the
+        // The whole point of the auth gate: a public read does NOT touch SecureStore, so the
         // requireAuthentication ACL is never tripped for a public address.
         expect(vi.mocked(SecureStore.getItemAsync).mock.calls.every(([key]) => key.startsWith('provian_recourse_account_'))).toBe(true);
     });

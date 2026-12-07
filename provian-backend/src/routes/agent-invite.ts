@@ -214,7 +214,7 @@ export function createAgentInviteRouter(deps: RouterDeps): Router {
         `agent_invite ${inviteId}`,
       );
 
-      // PE for invite via atomic helper (H-3 fix).
+      // PE for invite via the atomic helper.
       await generatePEAtomic(deps, {
         walletId: wallet_id,
         agentId: wallet.agent_id,
@@ -275,7 +275,7 @@ export function createAgentInviteRouter(deps: RouterDeps): Router {
         res.status(400).json({ error: 'Message must be under 500 characters' });
         return;
       }
-      // F53/F56: reject markup at the source. This message is interpolated into a
+      // Reject markup at the source. This message is interpolated into a
       // Provian-branded, DKIM-signed email; the template also HTML-escapes it, but
       // rejecting `<`/`>` here refuses the phishing payload before it is ever
       // stored or sent.
@@ -351,7 +351,7 @@ export function createAgentInviteRouter(deps: RouterDeps): Router {
         `beneficiary_invite ${inviteId}`,
       );
 
-      // PE for invite via atomic helper (H-3 fix).
+      // PE for invite via the atomic helper.
       await generatePEAtomic(deps, {
         walletId: wallet_id,
         agentId: wallet.agent_id,

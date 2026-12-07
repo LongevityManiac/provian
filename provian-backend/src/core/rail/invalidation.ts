@@ -1,5 +1,5 @@
 /**
- * RAIL HANDSHAKE — event-based window invalidation (burn-to-present, Part C2).
+ * RAIL HANDSHAKE — event-based window invalidation (burn-to-present).
  *
  * the standing rule : a rail-handshake window closes EARLY, in addition
  * to its time bound, on any discrete adverse PRESENTER-SIDE standing event that
@@ -138,7 +138,7 @@ function readNumber(raw: unknown): number {
 }
 
 /**
- * STRICT (item 2): the invalidation floor for a presenter wallet id, or null when there is
+ * STRICT: the invalidation floor for a presenter wallet id, or null when there is
  * none (a missing doc / a non-positive floor is an OBSERVED "no invalidation"). THROWS on a read
  * failure — the reputation vocabulary's `standing.invalidation_active` must never read a failure as
  * "not invalidated".

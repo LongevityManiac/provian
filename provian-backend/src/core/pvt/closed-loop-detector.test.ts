@@ -1,5 +1,5 @@
 /**
- * closed-loop-detector (, Prompt 3). Proven on synthetic rings/patterns. The three required
+ * closed-loop-detector. Proven on synthetic rings/patterns. The three required
  * shapes: a closed ring IS flagged; an outward (sensor-like) pattern is NOT; a never-before-cited
  * public origin is NOT. RED controls: a ring that also cites the outside world is not closed; a
  * detector that flagged "cited by no one else" would fail the never-cited test.
@@ -28,7 +28,7 @@ describe('detectClosedLoopOwners', () => {
     expect(r.unresolvable).toBe(false);
   });
 
-  // Trust Layer build (one graph): a `pe:` CONSUMPTION edge is a leaf, not a ring, unless the walk
+  // One graph: a `pe:` CONSUMPTION edge is a leaf, not a ring, unless the walk
   // cycles back. A cites B's PE; B cites nothing (or only C, who cites nothing) → nothing flagged.
   const peB = 'signer:B', peC = 'signer:C';
   const peOwners = { [peB]: 'B', [peC]: 'C', 'signer:A': 'A' };

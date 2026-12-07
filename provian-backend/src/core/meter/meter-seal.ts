@@ -358,7 +358,7 @@ export async function sealMeterAct(
       ...takeoverDecisions.map((d) => ({ peId: d.incumbentPeId, home: d.incumbentHandle.home })),
       ...completionTakeoverDecisions.map((d) => ({ peId: d.incumbentPeId, home: d.incumbentHandle.home })),
     ], relayPeId, nowMs);
-    // The demotion's aggregate delta lands with the demotion (M5). The taker's own
+    // The demotion's aggregate delta lands with the demotion. The taker's own
     // contribution is applied once per batch by the batch commit.
     const aggregateWriter = new EconomicAggregateWriter(db, txn, pendingPolicyNow);
     await aggregateWriter.load([

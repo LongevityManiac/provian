@@ -1,7 +1,7 @@
 /**
- * Adversarial tests for the agent-initiated device-invite (BUILD SPEC item 4).
+ * Adversarial tests for the agent-initiated device-invite.
  *
- *   - mintAgentDeviceInviteToken: writes ONLY the allowlisted fields (M6) - never
+ *   - mintAgentDeviceInviteToken: writes ONLY the allowlisted fields - never
  *     api_key/api_secret/hash/salt; email_hash is a sha256, not the raw email;
  *     owner_address/agent_id come from the wallet doc (source of truth); returns
  *     the token + expiry; rejects a malformed/oversized email.
@@ -171,7 +171,7 @@ function buildApp(deps: RouterDeps) {
 // mintAgentDeviceInviteToken (pure helper)
 // ===========================================================================
 
-describe('mintAgentDeviceInviteToken (BUILD SPEC item 4: allowlist + hashing)', () => {
+describe('mintAgentDeviceInviteToken (allowlist + hashing)', () => {
   it('writes ONLY the allowlisted fields and never the agent secret/hash/salt', async () => {
     const { db, col } = makeFirestore();
     const cache = makeCache();
@@ -256,7 +256,7 @@ describe('mintAgentDeviceInviteToken (BUILD SPEC item 4: allowlist + hashing)', 
 // POST /:wallet_id/device-invite route
 // ===========================================================================
 
-describe('POST /:wallet_id/device-invite (BUILD SPEC item 4: route guards)', () => {
+describe('POST /:wallet_id/device-invite (route guards)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockSendConnectCommand.mockResolvedValue(true);

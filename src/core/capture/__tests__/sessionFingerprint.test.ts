@@ -6,8 +6,6 @@
  * deterministic, sensitive to every field, and cross-surface stable
  * against the reference desktop implementation reproduced in-test with
  * node:crypto.
- *
- * Spec: PHASE_2B_DESIGN_NOTES.md §5.
  */
 
 import { describe, it, expect } from 'vitest';

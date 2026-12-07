@@ -1,5 +1,5 @@
 /**
- * signer-identity-set — the signer's own identity, as canonical owner-party strings (, Prompt 3).
+ * signer-identity-set — the signer's own identity, as canonical owner-party strings.
  *
  * Independence is measured against the OPERATOR/SIGNER, never the device. This resolves the signer's
  * identity set — the existing same-owner fence's notion of "owner", extended to origins: the signer
@@ -74,7 +74,7 @@ export async function resolveSignerIdentitySet(
   if (typeof actor !== 'string' || actor.length === 0) {
     return { identities, unresolvable: true };
   }
-  // 0. Trust Layer build (§2.1): the signer's OWN graph id. A `pe:` origin resolves to
+  // 0. The signer's OWN graph id. A `pe:` origin resolves to
   //    `signer:<cited actor id>`, so citing one's own PE is same-party by a plain string compare.
   identities.add(`signer:${actor}`);
   try {
@@ -106,7 +106,7 @@ export async function resolveSignerIdentitySet(
     if (beneficiary.linked) {
       humanUserId = beneficiary.humanUserId;
       addEvm(identities, beneficiary.humanAddress);
-      // The linked human's PEs are the same party as this agent's (§2.1: a `pe:` cite of the
+      // The linked human's PEs are the same party as this agent's (a `pe:` cite of the
       // principal's own approval PE is accountability, not consumption).
       if (typeof humanUserId === 'string' && humanUserId.length > 0) identities.add(`signer:${humanUserId}`);
     }

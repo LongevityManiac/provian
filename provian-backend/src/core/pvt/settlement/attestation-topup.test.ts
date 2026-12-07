@@ -493,7 +493,7 @@ describe('FC-003 across the mint boundary', () => {
       { corroboration_status: 'peer_verified', corroboration_source: 'peer-9', corroboration_received_at: RECORDED + 3 * DAY },
       { merge: true },
     );
-    // Precondition: this set passes a "Σ ≥ base" guard (the round-4 shape) — it must still be refused.
+    // Precondition: this set passes a looser "Σ ≥ base" guard — it must still be refused.
     expect(soleShareBase + beneficiaryShareLifted).toBeGreaterThan(base);
     expect(soleShareBase + beneficiaryShareLifted).toBeLessThan(lifted);
     const logs: string[] = [];

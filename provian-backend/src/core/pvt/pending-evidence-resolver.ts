@@ -267,7 +267,7 @@ export type PendingEvidenceResolutionOutcome =
    */
   | 'refused_promotion_would_create_mint_authority'
   /**
-   * B11 / the canonical event this row cites has ALREADY minted
+   * The canonical event this row cites has ALREADY minted
    * through a cross-source mint-once claim (another PE owns the slot: the
    * financial-settlement claim for a chain receipt, the completion claim for a
    * job whose on-chain release paid). The resolver's leg of the exactly-once
@@ -407,7 +407,7 @@ export interface PendingEvidenceResolverDeps {
    */
   readonly resolveActorAddress: (economicActorId: string) => Promise<string | null>;
   /**
-   * B11 : look up the cross-source financial-settlement mint-once claim
+   * Look up the cross-source financial-settlement mint-once claim
    * for (settling address, txHash). Returns the owning PE id when the canonical
    * event is already claimed, null when unclaimed. Injected so the sweep is
    * testable without Firestore; production passes a thin wrapper over
@@ -503,9 +503,9 @@ export const NO_VERIFIER_REASONS: Readonly<Partial<Record<ActionEvidenceRequirem
 /**
  * The evidence classes settlement can actually VERIFY-and-promote in place: the
  * on-chain final receipt (the tx_hash arm below) and the counterparty
- * substantive-outcome completion (, `verifySubstantiveOutcomeCompletion`).
+ * substantive-outcome completion (`verifySubstantiveOutcomeCompletion`).
  * Kept as a set beside the dispatch so the row→verifier coverage gate
- * (`isEligibleEvidenceClassCovered`, Phase 5 / item 07) binds to the arms
+ * (`isEligibleEvidenceClassCovered`) binds to the arms
  * this module runs rather than a copy. Adding a live arm means adding its `if`
  * branch below AND its member here.
  */
@@ -780,7 +780,7 @@ export async function judgePendingEvidenceRow(
     };
   }
 
-  // B11 — the exactly-once leg: if the canonical event this row cites
+  // The exactly-once leg: if the canonical event this row cites
   // already minted through the cross-source financial-settlement claim (the
   // watcher's seal, or a future durable self-report), refuse BY NAME before
   // the promotion-refusal below. A future promotion arm cannot be built past

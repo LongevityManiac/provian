@@ -1,5 +1,5 @@
 /**
- * Sovereign key intake for the CLI (F35).
+ * Sovereign key intake for the CLI.
  *
  * The fund-bearing sovereign key is NEVER accepted on argv. A `--private-key`
  * flag lands in the process list (`ps -ef` / `/proc/<pid>/cmdline`) and the

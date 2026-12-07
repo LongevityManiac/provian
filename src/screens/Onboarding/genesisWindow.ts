@@ -9,7 +9,7 @@
  *
  * `GENESIS_WINDOW_END_MS` mirrors `window.end_ms` in the approved policy record
  * `provian-backend/src/core/pvt/policy/proposed-genesis-policy.ts`
- * (2027-01-01T00:00:00Z — open through 2026-12-31,), which is the value STATUS.md also carries. It is
+ * (2027-01-01T00:00:00Z — open through 2026-12-31). It is
  * duplicated here as a literal because the mobile bundle cannot import backend
  * policy; `genesisWindow.test.ts` pins it so the two cannot drift silently.
  *

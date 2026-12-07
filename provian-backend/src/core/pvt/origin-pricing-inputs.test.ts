@@ -1,5 +1,5 @@
 /**
- * origin-pricing-inputs (, Prompt 3). The mint-time orchestrator: identity set + owner resolver
+ * origin-pricing-inputs. The mint-time orchestrator: identity set + owner resolver
  * + relay-authoritative witnessing + closed-loop detector + graph recorder, folded into the two
  * pricing inputs. Every counting branch has a RED control that must add ZERO. The empty-origin case
  * is proven byte-identical to today (count 0, no edges).

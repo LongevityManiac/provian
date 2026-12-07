@@ -43,7 +43,7 @@ import { generatePE } from './pe-utils';
  * `PROMISE_CONTRACT_ADDRESS`). PVT routes to V3 (`PROMISE_V3_CONTRACT_ADDRESS_<CHAIN>`
  * or legacy `PROMISE_V3_CONTRACT_ADDRESS`, only when ENABLE_PVT_PRINCIPAL=true).
  *
- * Wave J-bis: chain-aware resolver. Single-chain deployments keep working
+ * Chain-aware resolver. Single-chain deployments keep working
  * via the legacy single-valued env var fallback in chain-registry.
  */
 export async function resolvePromiseContractAddress(currency: Currency, chain: AgentBankChain): Promise<string> {
@@ -91,7 +91,7 @@ async function getBorrowerSnapshot(
 // Promise operations
 // ---------------------------------------------------------------------------
 
-// P1-5: Per-wallet creation rate limit - max 50 promises per wallet per 24h.
+// Per-wallet creation rate limit - max 50 promises per wallet per 24h.
 const CREATION_RATE_LIMIT = 50;
 const CREATION_RATE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
@@ -99,7 +99,7 @@ export async function createPromise(
   deps: AgentBankDeps,
   body: CreatePromiseRequest,
 ): Promise<PromiseDocument> {
-  // P1-5: Per-wallet rate limit on promise creation
+  // Per-wallet rate limit on promise creation
   const windowStart = new Date(Date.now() - CREATION_RATE_WINDOW_MS);
   const snap = await deps.db.collection('promises')
     .where('borrower_wallet_id', '==', body.borrower_wallet_id)
@@ -137,7 +137,7 @@ export async function createPromise(
     if (body.principal_usdc === undefined || body.repay_usdc === undefined) {
       throw new ValidationError('principal_usdc and repay_usdc are required when currency is usdc');
     }
-    // F39 (guard extension): the range checks below use only <= / > / <,
+    // The range checks below use only <= / > / <,
     // which COERCE a missing/non-number value to a false comparison
     // (`undefined <= 0` is false, `"9" < "10"` is false) — so a string or NaN
     // amount slips through and persists a marketplace listing whose fee math
@@ -183,7 +183,7 @@ export async function createPromise(
     netToLenderPvtWei = repayPvtWei - feePvtWei;
   }
 
-  // F39 (guard extension): reject non-finite deadline_hours before the
+  // Reject non-finite deadline_hours before the
   // range check and before `now + body.deadline_hours * …` (which would persist a
   // NaN deadline the scheduler's `.where('deadline','<=',now)` can never match,
   // so a never-repaid promise is never defaulted).
@@ -196,7 +196,7 @@ export async function createPromise(
   if (!body.purpose || body.purpose.length > 1000) {
     throw new ValidationError('purpose is required (max 1000 chars)');
   }
-  // Wave J-bis: accept any chain in SUPPORTED_AGENT_BANK_CHAINS (Base/Arb/Op).
+  // Accept any chain in SUPPORTED_AGENT_BANK_CHAINS (Base/Arb/Op).
   assertSupportedAgentBankChain(body.chain);
 
   // --- Look up borrower ---
@@ -291,9 +291,9 @@ export async function fundPromise(
   if (!lenderDoc.exists) throw new NotFoundError('Lender wallet not found');
   const lender = lenderDoc.data() as AgentWalletDocument;
 
-  // Phase 2.9 - Theme 3: verify the lender actually moved the principal
+  // Verify the lender actually moved the principal
   // into the promise contract before flipping status to funded. RPC
-  // happens OUTSIDE the transaction. Workstream 2: route by currency.
+  // happens OUTSIDE the transaction. Route by currency.
   //
   // V2 (USDC) and V3 (PVT) promise contracts are addressed separately;
   // pulling principal from lender → borrower happens inside fundPromise()
@@ -303,7 +303,7 @@ export async function fundPromise(
   const fundChain = (initialDoc.chain || 'base') as AgentBankChain;
   assertSupportedAgentBankChain(fundChain);
   const promiseContractAddress = (await resolvePromiseContractAddress(promiseCurrency, fundChain));
-  // / Stage 1a — THE BAR IS THE CONTRACT'S OWN EVENT, not a bare transfer.
+  // THE BAR IS THE CONTRACT'S OWN EVENT, not a bare transfer.
   //
   // Both V2 (USDC) and V3 (PVT) call IERC20.transferFrom(lender → borrower)
   // inside fundPromise(), so the funding does produce a lender → borrower
@@ -312,8 +312,8 @@ export async function fundPromise(
   // the promise contract produces the SAME log. It passed, the row flipped to
   // `funded`, and a `promise_funded` PE was emitted for a promise that stayed
   // `Open` on chain with no lender of record and no settlement path. Pools
-  // closed this gap in Pass-2 (`verifyEvmPoolContribution`) and escrow bound
-  // its struct in WS3; promises were the one funding institution still on the
+  // closes this gap (`verifyEvmPoolContribution`) and escrow binds
+  // its struct; promises were the one funding institution still on the
   // weaker bar. `verifyEvmPromiseFunding` requires the contract's own
   // PromiseFunded/PromiseFundedPVT event naming this lender for this principal,
   // AND the on-chain struct's borrower — and returns the canonical log identity
@@ -344,12 +344,12 @@ export async function fundPromise(
   // legitimately fund several distinct promises in one tx (distinct ids), but
   // the SAME on-chain promise must never credit two Firestore rows — that would
   // double-credit wallet stats and emit two pairs of promise_funded PEs from a
-  // single real fund movement. Mirrors escrow's `escrow_fund_locks` (WS3 #2).
+  // single real fund movement. Mirrors escrow's `escrow_fund_locks`.
   const fundLockRef = deps.db
     .collection('promise_fund_locks')
     .doc(`${fundChain}:${onchainPromiseId}`);
 
-  // Phase 2.13 - Theme 8: status transition runs in a Firestore transaction
+  // Status transition runs in a Firestore transaction
   // so two concurrent fund attempts can't both succeed.
   const now = Date.now();
   let doc!: PromiseDocument;
@@ -485,7 +485,7 @@ export async function settlePromise(
     throw new ForbiddenError('Only the borrower can settle');
   }
 
-  // / Stage 1a — THE SAME BAR ON THE EXIT LEG, for the same reason.
+  // THE SAME BAR ON THE EXIT LEG, for the same reason.
   //
   // The prior bar was a bare borrower → lender `Transfer` for the net amount.
   // Both V2 and V3 `settlePromise` do produce that Transfer (they call
@@ -607,7 +607,7 @@ export async function settlePromise(
   }
 
   // Corroboration: promise settled confirms the promise_created PE.
-  // Pass-2 #5: fetch the REAL target PE hash (was hardcoded '' which the
+  // Fetch the REAL target PE hash (was hardcoded '' which the
   // CorroborationManager falsy-guard rejected, so promise_fulfillment never
   // fired). Mirror the github-webhook fetch-then-skip-if-absent pattern; a
   // genuinely-missing target is skipped, never a valid signal suppressed (#8).
@@ -904,10 +904,9 @@ export async function getMarketplace(
 
   // Apply client-side filters (Firestore has limited query capabilities)
   if (options.max_amount !== undefined) {
-    // Workstream 2: max_amount filters USDC promises by principal_usdc.
+    // max_amount filters USDC promises by principal_usdc.
     // PVT promises bypass this filter (different currency dimension -
-    // a PVT-amount filter belongs in a separate `max_amount_pvt` param,
-    // deferred to Phase 2 of the marketplace).
+    // a PVT-amount filter belongs in a separate `max_amount_pvt` param).
     results = results.filter(p => (p.currency ?? 'usdc') !== 'usdc' || p.principal_usdc <= options.max_amount!);
   }
 

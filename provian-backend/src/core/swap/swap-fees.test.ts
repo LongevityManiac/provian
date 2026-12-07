@@ -2,7 +2,7 @@
  * swap-fees — the relay's 25 bps swap fee on every route.
  *
  * Fixtures under __fixtures__/ are REAL upstream answers captured 2026-09-25 while proving the fee
- * destinations (docs/wp-runs/SWAP_FEE_ALL_ROUTES_2026-09-25.md). Every verifier is shown passing on
+ * destinations. Every verifier is shown passing on
  * the real payload AND failing on a deliberately violating copy of it (the RED control), so none of
  * these guards has only ever been observed green.
  */
@@ -192,7 +192,7 @@ describe('LI.FI — cross-chain', () => {
     const sol = buildLifiQuoteQuery({ ...client, fromChain: String(LIFI_SOLANA_CHAIN_ID), toChain: '8453', allowBridges: 'near', allowExchanges: 'all' });
     expect(sol.get('allowBridges')).toBe('mayan');
     expect(sol.get('allowExchanges')).toBe('none');
-    // EVM source too (round 2): the client can never widen either list.
+    // EVM source too: the client can never widen either list.
     const evm = buildLifiQuoteQuery({ ...client, allowBridges: 'mayanFastMCTP,eco', allowExchanges: '1inch' });
     expect(evm.get('allowBridges')).toBe('mayan');
     expect(evm.get('allowExchanges')).toBe('none');
@@ -308,7 +308,7 @@ describe('LI.FI — cross-chain', () => {
     expectCode(() => verifyLifiQuoteFee(quote, { fromChain: LIFI_SOLANA_CHAIN_ID, fromAmount: '20000000', fromToken: SOLANA_WSOL_MINT, solanaTx: tx }), 'unsupported_solana_source');
   });
 
-  it('RED (round 2): a native-SOL fee transfer of the wrong amount is refused', () => {
+  it('RED: a native-SOL fee transfer of the wrong amount is refused', () => {
     const nq = fx('lifi-quote-solana-sol-to-base.json');
     const ntx = decode(nq);
     const sysIdx = ntx.staticKeys.indexOf(PROVIAN_SOLANA_TREASURY);

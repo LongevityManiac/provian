@@ -1,7 +1,7 @@
 jest.mock('../protocol/runtime', () => ({ currentProtocolDeployment: jest.fn(async () => { const fixture = require('../../__test-helpers__/protocol-fixture').protocolDeploymentFixture; return { ...fixture, addresses: { ...fixture.addresses, promises: '0x' + '7'.repeat(40) } }; }) }));
 import { currentProtocolDeployment } from '../protocol/runtime';
 /**
- * fundPromise — the funding bar, end to end (/ Stage 1a).
+ * fundPromise — the funding bar, end to end.
  *
  * `fundPromise` had NO test coverage before this file, which is how it kept the
  * weakest funding bar of the three institutions long after escrow and pools
@@ -12,9 +12,8 @@ import { currentProtocolDeployment } from '../protocol/runtime';
  * THE CONTROLLING CASE is `refuses the bare-transfer bypass` the receipt is a
  * genuine `usdc.transfer(borrower, principal)` right token, right sender,
  * right recipient, right amount, 12 confirmations — and it must leave the row
- * `open`. the pre- `verifyTransfer` bar that same receipt flipped
- * the row to `funded` and emitted two `promise_funded` PEs; that reintroduction
- * was run and is recorded in DECISIONS.md.
+ * `open`. Under the bare `verifyTransfer` bar that same receipt flipped
+ * the row to `funded` and emitted two `promise_funded` PEs.
  */
 
 import { ethers } from 'ethers';

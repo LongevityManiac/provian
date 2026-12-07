@@ -16,7 +16,7 @@
  * false` in `GET /v1/openapi.json`, which opens to the same unauthenticated
  * audience on the same flip. Deriving it from `requireConfiguredPvt9Runtime()`
  * would have published `true` against openapi's `false`; reconciling those two
- * public surfaces is a public-claim decision tracked for the operator in OPEN_ITEMS.
+ * public surfaces is a public-claim decision for the operator.
  */
 
 import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals';

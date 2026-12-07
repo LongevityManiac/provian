@@ -4,7 +4,7 @@ import { confirmCommonsWrite } from '../../components/commons/CommonsWriteSheet'
 import type { BiometricAction } from '../../core/security/biometricAction';
 import { errorDisplayCopy } from '../../i18n/displayCopy';
 /**
- * CommonsCompose (§4) — the full-screen composer. A pushed screen, not a Modal, so the
+ * CommonsCompose — the full-screen composer. A pushed screen, not a Modal, so the
  * talking-pass screen can never end up underneath it.
  *
  * - New post: pick a topic (announcements is not offered — operators post those from their own

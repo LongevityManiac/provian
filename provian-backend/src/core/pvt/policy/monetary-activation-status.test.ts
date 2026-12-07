@@ -161,7 +161,7 @@ function baseInput(
   };
 }
 
-describe(' monetary boot status probe', () => {
+describe('monetary boot status probe', () => {
   describe('the fixture is genuinely admitting — otherwise nothing below is a control', () => {
     it('the real validator ADMITS the signed fixture, and REFUSES it unsigned', () => {
       const { signature, config } = signedFixture();

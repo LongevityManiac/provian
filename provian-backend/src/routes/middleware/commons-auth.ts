@@ -39,14 +39,10 @@ export interface AuthenticatedWallet {
  * no on-chain address can be found - callers must handle the absence
  * explicitly rather than silently using a userId as a fake address.
  *
- * Phase 2.18 - Theme 10 fix. Previous behaviour stored `user_id` in the
- * actorAddress slot, which is not an on-chain address at all. Downstream
- * code that compared actor_address against on-chain transfer logs would
- * never match.
- *
- * Phase 2.22 - Finding #31 fix. Removed userId fallback. Returning a
- * non-address string as actorAddress caused silent mismatches in on-chain
- * comparisons. Callers now receive null and must handle it explicitly.
+ * There is no userId fallback: `user_id` is not an on-chain address, and
+ * returning a non-address string as actorAddress causes silent mismatches in
+ * on-chain comparisons (actor_address against transfer logs would never
+ * match). Callers receive null and must handle it explicitly.
  */
 async function resolveActorAddress(
   deps: AgentBankDeps,
@@ -118,7 +114,7 @@ export async function getAuthenticatedWallet(
   // fallback for any future middleware that populates it.
   const walletUserId = req.user?.id ?? req.walletAuth?.user_id;
   if (walletUserId) {
-    // Phase 2.18 (Theme 10): resolve the real on-chain address rather
+    // Resolve the real on-chain address rather
     // than parroting user_id back as actorAddress.
     const actorAddress = await resolveActorAddress(deps, walletUserId);
     return {

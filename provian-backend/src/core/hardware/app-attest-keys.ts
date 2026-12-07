@@ -1,5 +1,5 @@
 /**
- * App Attest KEY REGISTRY (§2.9, the iPhone's Secure Enclave on the mobile lane).
+ * App Attest KEY REGISTRY (the iPhone's Secure Enclave on the mobile lane).
  *
  * Apple's model is attest-once / assert-per-request: the app attests a Secure-Enclave key ONCE
  * (`POST /v1/wallet/app-attest/register` verifies the attestation object against the pinned Apple
@@ -18,8 +18,7 @@
  * Keys registered before the owner doc existed stay valid: when no owner doc exists, the owner is
  * resolved from the legacy per-(user, key) docs — the EARLIEST `attested_at_ms` wins (ties: lowest
  * doc id), its counter is the max any legacy doc saw — and materialized on the first transactional
- * write. `scripts/app-attest-key-owner-migration.ts` does the same resolution in bulk and disables
- * the losing docs.
+ * write.
  *
  * Metadata-only: no receipt bytes, no device serial — the key's own digest and a counter.
  */

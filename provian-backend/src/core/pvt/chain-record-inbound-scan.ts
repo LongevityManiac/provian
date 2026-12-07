@@ -21,14 +21,14 @@ import {BASE_GETLOGS_MAX_RANGE_BLOCKS} from '../onchain/economic-discovery';
  * WHAT IT SCANS. `eth_getLogs` for ERC-20 `Transfer` on the known non-USDC Base
  * assets (`BASE_NON_USDC_ASSETS`) whose `to` topic is a native wallet — EVERY
  * agent and human address in the canonical index (`native_wallet_address_index_v1`),
- * read directly, with no per-wallet document read ( , defect
+ * read directly, with no per-wallet document read (defect
  * 2): one global cursor must never pass a block for an address it did not ask
  * about, so the scan never drops an address for a transient or repairable fault
  * on its wallet. The lane validates the wallet when it processes the observation
  * (and retries a wallet it cannot resolve). An index read that fails stops the
  * run before any window is scanned, so the cursor never advances past it.
  *
- * A MALFORMED ROW NEVER STOPS THE SCAN FOR EVERYONE (; the
+ * A MALFORMED ROW NEVER STOPS THE SCAN FOR EVERYONE (the
  * open item). A row that does not parse, or an address two rows claim, is
  * SET ASIDE: it is recorded in `chain_record_scan_set_aside/{key}` with the
  * block range the scan passed without it (`held_from_block`..`held_through_block`),
@@ -69,8 +69,8 @@ import {BASE_GETLOGS_MAX_RANGE_BLOCKS} from '../onchain/economic-discovery';
  * anything in the window is queued. The lane verifies the movement on BOTH trace
  * legs (`readAgreedBaseInternalEth`) before anything can mint.
  *
- * SCOPE. Base only. Every native Provian wallet AND, from 2026-10-01 (the operator’s
- * 09-23 commerce ruling, reinstated 09-30), every PROVEN external address — an
+ * SCOPE. Base only. Every native Provian wallet AND, from 2026-10-01 (the commerce
+ * rule), every PROVEN external address — an
  * agent's (`proven_addresses`) or a person's (`human_proven_addresses`) — from
  * its proof's exact H+1 fence, queued under `proven:<address>` so the lane
  * attributes it to its owner. A proven row that does not validate is set aside
@@ -766,8 +766,8 @@ export function listingRowsFromDocs(
   agentProvenDocs: ReadonlyArray<{ readonly id: string; data(): unknown }>,
   personProvenDocs: ReadonlyArray<{ readonly id: string; data(): unknown }>,
 ): ChainRecordScanListing[] {
-  // Straight from the canonical index: no per-wallet read can drop an address
-  // (review r1, defect 2). A row `parseCanonicalNativeAddressIndex`
+  // Straight from the canonical index: no per-wallet read can drop an address.
+  // A row `parseCanonicalNativeAddressIndex`
   // refuses is SET ASIDE (held and backfilled once repaired), never thrown, so
   // one bad row cannot stop every other wallet's receives. The wallet's
   // registration fence is checked by the lane, so the scan pre-filters on none.

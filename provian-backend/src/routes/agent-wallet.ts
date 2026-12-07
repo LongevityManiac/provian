@@ -1,5 +1,6 @@
 import { observeActorSession } from '../core/jurisdiction/mint-compliance';
 import {readGenesisActivation} from '../core/pvt/genesis-activation-store';
+import { declaredParticipantClass } from '../core/identity/participant-class';
 /**
  * Agent Wallet Router - Self-signup API
  *
@@ -471,7 +472,7 @@ function isInviteExpired(invite: { created_at?: number; expires_at?: number }): 
 
 /**
  * Pure, unit-testable validation + token mint for the agent-initiated
- * device-invite (M5/M6). Does NOT perform rate limiting or email sending - the
+ * device-invite. Does NOT perform rate limiting or email sending - the
  * route does those around this call. Validates the email, then writes a
  * setup_tokens doc with the EXACT field ALLOWLIST (never api_key/secret/hash/
  * salt). owner_address / agent_id come from the loaded wallet doc (the agent
@@ -509,7 +510,7 @@ export async function mintAgentDeviceInviteToken(
   const emailHash = crypto.createHash('sha256').update(trimmedEmail.toLowerCase()).digest('hex');
   const token = crypto.randomBytes(32).toString('hex');
 
-  // Field ALLOWLIST (M6): write ONLY these keys. NEVER write api_key/api_secret/
+  // Field ALLOWLIST: write ONLY these keys. NEVER write api_key/api_secret/
   // hash/salt. owner_address / agent_id are read from the wallet doc.
   await db.collection('setup_tokens').doc(token).set({
     agent_wallet_id: agentWallet.id,
@@ -532,7 +533,7 @@ const LINK_EPOCH_REQUIRED = 'link_epoch is required: sign the payload with the r
 /**
  * Atomic Firestore fallback rate limit. Returns true if the limit is
  * exceeded for the given key, false otherwise. Same 100/hr per-key budget
- * as the original non-transactional version. Re-audit MED-2 fix.
+ * as the non-transactional version, counted atomically.
  *
  * Exported for unit testing the transaction's atomicity. Production callers
  * use it through the route handler.
@@ -565,7 +566,7 @@ export async function firestoreFallbackRateLimit(
   });
 }
 
-/** Inputs for recording an agent swap PE (Fix F1). */
+/** Inputs for recording an agent swap PE. */
 export interface RecordAgentSwapParams {
   walletId: string;
   /** The authenticated wallet from req.agentWallet (ownership is checked here). */
@@ -583,7 +584,7 @@ export type RecordAgentSwapResult =
   | { ok: false; status: number; error: string; reason?: string };
 
 /**
- * Verify a completed agent swap on-chain and record its PE (Fix F1).
+ * Verify a completed agent swap on-chain and record its PE.
  *
  * Extracted from the POST /:wallet_id/swap/record handler so the security
  * properties can be unit-tested:
@@ -610,7 +611,7 @@ export async function recordAgentSwapPE(
     return { ok: false, status: 403, error: 'Access denied - wallet_id mismatch' };
   }
 
-  // Idempotency (F37): claim a tx_hash-keyed marker BEFORE recording anything,
+  // Idempotency: claim a tx_hash-keyed marker BEFORE recording anything,
   // mirroring the transfer/record (agent_tx_records) and burn/record
   // (pvt_burn_records) siblings in this file. Without it, ONE real base tx (the
   // verifier only checks `from`, so any self-send qualifies) could be replayed
@@ -883,7 +884,7 @@ export async function recordAgentTransferPE(
       actorAddress: agentWallet.address,
       actionType: currency === 'native' ? 'agent_native_transfer' : 'agent_token_transfer',
       input_origins: transferOrigins,
-      // Fact-base fixes item 4 (2026-09-23): when the tx-verifier re-read the settlement on chain,
+      // When the tx-verifier re-read the settlement on chain,
       // that verification witnesses the recipient and the settling transaction it confirmed.
       ...(verified
         ? { relayObservation: { witness: relayObservationWitness(RELAY_WITNESS_CHAIN_WATCHER, `chain:${chain}`), derivedOrigins: transferOrigins } }
@@ -901,11 +902,10 @@ export async function recordAgentTransferPE(
         value_verified: true,
         recipient_verified: true,
       },
-      // #21: stamp the idempotency marker to 'recorded' + pe_id INSIDE the PE
-      // transaction (WS4 atomicEntityWrite). Previously the marker was stamped
-      // in a SEPARATE post-mint update(); a double transient Firestore failure
-      // there (the in-try update AND the best-effort catch re-stamp) left the
-      // marker stuck 'pending' with no pe_id, so a later retry of the same
+      // Stamp the idempotency marker to 'recorded' + pe_id INSIDE the PE
+      // transaction (atomicEntityWrite). Stamped in a SEPARATE post-mint
+      // update(), a double transient Firestore failure there (the in-try update
+      // AND the best-effort catch re-stamp) would leave the marker stuck 'pending' with no pe_id, so a later retry of the same
       // tx_hash got a PERMANENT 409 'already in progress' even though the PE was
       // minted (the pe_id was unrecoverable). Riding the stamp in the tip
       // transaction removes that lost-update window: PE + pe_id commit together,
@@ -996,7 +996,7 @@ export async function recordAgentBurn(
   }
   // ONE recorder for agents and humans (`core/presentation/burn-record.ts`). The agent
   // path differs only in binding `expectedFrom` to the agent's sovereign address; the verifier,
-  // the (chain, txHash) idempotency, the cross-wallet 409 (F10), the optional wait for the burn to
+  // the (chain, txHash) idempotency, the cross-wallet 409, the optional wait for the burn to
   // be mined, and acceptance at inclusion with its finality check are the shared
   // recorder's.
   return recordFirstPartyBurn(deps, {
@@ -1021,11 +1021,9 @@ export interface Pvt9BalanceRead {
 }
 
 /**
- * Read a wallet's PVT9 balance (18 decimals) fail-VISIBLE (/ audit §6).
+ * Read a wallet's PVT9 balance (18 decimals) fail-VISIBLE.
  *
- * The prior endpoint hardcoded `balance:null` / `PVT9_UNCONFIGURED` against a
- * kernel that holds real supply (1,185+ PVT) — reporting "unconfigured" for a
- * token that is very much configured. The token IS live, so a null here means the
+ * The token IS live, so a null here means the
  * RPC read FAILED (`PVT9_READ_FAILED`), never that PVT9 is unconfigured, and never
  * a silent zero. `balanceOf` is injected (the caller binds it to the on-chain
  * contract) so the read + its fail-visible contract are unit-testable without a
@@ -1240,10 +1238,10 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
   // =========================================================================
   // GET /parent-challenge - issue a PoP challenge for parent-wallet authorization
   //
-  // HIGH-2 (Wave 4): when a child wallet is created with parent_wallet_id,
+  // When a child wallet is created with parent_wallet_id,
   // the creator must prove the parent authorised it. Without this gate,
   // anyone could attach themselves to a victim wallet's parent chain and
-  // inherit linked_human_* fields (the audit reproducer).
+  // inherit linked_human_* fields.
   //
   // The challenge is bound to {parent_wallet_id, child_address} and the
   // parent's registered public_key. The parent signs the challenge with
@@ -1302,7 +1300,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
   // =========================================================================
   // POST /create - Create agent wallet (no auth, rate limited)
   //
-  // SECURITY (Phase 2.8): Requires proof-of-possession of an
+  // SECURITY: Requires proof-of-possession of an
   // agent-generated secp256k1 keypair. The agent must:
   //   1. Generate the keypair locally.
   //   2. Call GET /challenge?public_key=... to receive a challenge.
@@ -1311,7 +1309,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
   //
   // The relay never sees the private key. There is no fallback path.
   //
-  // HIGH-2 (Wave 4): when parent_wallet_id is set, the creator must
+  // When parent_wallet_id is set, the creator must
   // ALSO present parent_proof_of_authorization (PoP from the parent
   // wallet) over a /parent-challenge issued challenge. Without this,
   // the creator inherits parent.linked_human_* via a free-form
@@ -1340,7 +1338,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
         res.status(400).json({ error: 'agent_name is required (string, max 100 chars)' });
         return;
       }
-      // F53/F56: reject markup in the display name at the source. It is later
+      // Reject markup in the display name at the source. It is later
       // interpolated into Provian-branded invite emails (which also HTML-escape
       // it); refusing `<`/`>` here stops the phishing payload from ever being
       // stored as the wallet's display_name.
@@ -1469,7 +1467,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
         full_governance: false,
       };
 
-      // PoP fields are required (Phase 2.8). Validate format before consulting cache.
+      // PoP fields are required. Validate format before consulting cache.
       if (!body.public_key || typeof body.public_key !== 'string') {
         res.status(400).json({ error: 'public_key is required' });
         return;
@@ -1512,7 +1510,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
       }
 
       // Firestore fallback rate limit when Redis is unavailable (fail-closed
-      // for unauthenticated endpoint). Re-audit MED-2: get-then-update was
+      // for unauthenticated endpoint). A plain get-then-update is
       // racy; two concurrent requests could both observe count<100 and both
       // increment, double-counting one slot. Now wrapped in a transaction
       // (firestoreFallbackRateLimit) so check-and-write is atomic.
@@ -1779,7 +1777,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
       let parentRelationshipSnapshot: AgentBeneficiaryRelationshipDocument | null = null;
 
       if (body.parent_wallet_id) {
-        // HIGH-2 (Wave 4): parent_proof_of_authorization is required.
+        // parent_proof_of_authorization is required.
         // Without it, anyone could attach themselves as a child of a
         // victim wallet and inherit linked_human_* fields.
         if (
@@ -1885,8 +1883,10 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
         keyPair.address,
       );
 
-      const walletDoc: AgentWalletDocument & { network_class: 'external' } = {
-        network_class: 'external',
+      // A wallet that declares itself a test is stored as a fixture from birth (observability only).
+      const networkClass = declaredParticipantClass({ platform: body.platform });
+      const walletDoc: AgentWalletDocument & { network_class: 'fixture' | 'external' } = {
+        network_class: networkClass,
         id: walletId,
         agent_id: body.agent_id,
         display_name: body.agent_name,
@@ -1906,8 +1906,8 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
         // against the PoP-verified EVM address; null when absent/malformed so a
         // pre-Solana SDK simply stores no chain_addresses. Display-only.
         ...(reportedChainAddresses === null ? {} : { chain_addresses: reportedChainAddresses }),
-        // the legacy per-wallet `callback_url` delivery is RETIRED (S1/;
-        // targeted webhooks + the per-recipient inbox supersede it). A new
+        // The legacy per-wallet `callback_url` delivery is RETIRED (targeted
+        // webhooks + the per-recipient inbox replace it). A new
         // registration still ACCEPTS a `callback_url` (no error, for old direct-API
         // callers) but PERSISTS null — the field drives nothing. Only the stored
         // value is forced null here; the request fingerprint and the recovery-integrity
@@ -2004,7 +2004,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
 
       // Trust graph wallet entry (for compatibility with existing wallets collection)
       const trustWalletDoc = {
-        network_class: 'external',
+        network_class: networkClass,
         id: walletId,
         type: 'agent' as const,
         agent_id: body.agent_id,
@@ -2485,11 +2485,11 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
           },
           base_only_by_design: { governance: '', pe_anchor: '', protocol_pointer: PROTOCOL_POINTER_ADDRESS },
         },
-        // A9 : gate-aware. Four of these five surfaces are deliberately
-        // dark pre-flip (preLaunchSurfaceGate / their own PUBLIC_LAUNCH checks),
-        // so serving them as bare URLs handed every new agent 4/5 dead links.
-        // Pre-flip they carry `opens_at_launch: true`; at the flip they become
-        // plain live URLs again. The MCP descriptor is dark pre-flip too (the hosted
+        // Gate-aware. Four of these five surfaces are deliberately
+        // dark while PUBLIC_LAUNCH is off (preLaunchSurfaceGate / their own PUBLIC_LAUNCH
+        // checks), so serving them as bare URLs would hand every new agent 4/5 dead links.
+        // While PUBLIC_LAUNCH is off they carry `opens_at_launch: true`; once it is on they
+        // are plain live URLs. The MCP descriptor is dark while PUBLIC_LAUNCH is off too (the hosted
         // MCP surface is closed until launch), so it is gated the same way.
         start_here: (() => {
           const apiBase = process.env.API_BASE_URL || 'https://api.provian.ai';
@@ -2530,7 +2530,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
         },
       };
 
-      // Phase 2.8: the relay never sees the private key. The agent generated
+      // The relay never sees the private key. The agent generated
       // it locally and proved possession via the PoP challenge above. We
       // echo the public key for confirmation but private key material does
       // not appear anywhere in this response.
@@ -2616,7 +2616,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
 
   // =========================================================================
   // POST /link-requests/:request_id/decline - The human declines a pending
-  //   connection-code link request (WALLET AUTH, agent-path close-out item 4).
+  //   connection-code link request (WALLET AUTH).
   //
   //   Only the human the request is addressed to (`for_human_user_id`) may
   //   decline it; anyone else — and any id that does not exist — gets the same
@@ -3036,8 +3036,8 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
   //
   // Stands up a device whose Provenance Envelopes attribute to THIS agent
   // wallet, in one emailed line, WITHOUT pasting the agent API key/secret. The
-  // emailed token authorizes DEVICE REGISTRATION ONLY (M1); the agent secret is
-  // never stored, emailed, logged, or returned (M6). Work the device witnesses
+  // emailed token authorizes DEVICE REGISTRATION ONLY; the agent secret is
+  // never stored, emailed, logged, or returned. Work the device witnesses
   // becomes PEs on the agent chain. Every act of work mints once through batch
   // settlement; bookkeeping events do not mint separately.
   // =========================================================================
@@ -3046,7 +3046,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
       const { wallet_id } = req.params;
       const wallet = req.agentWallet;
 
-      // Ownership guard (M7): same pattern as every other :wallet_id route.
+      // Ownership guard: same pattern as every other :wallet_id route.
       if (!wallet || wallet.id !== wallet_id) {
         res.status(403).json({ error: 'Access denied - wallet_id mismatch' });
         return;
@@ -3065,7 +3065,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
         return;
       }
 
-      // Email-abuse anti-spam (M5), fail CLOSED on a Redis outage:
+      // Email-abuse anti-spam, fail CLOSED on a Redis outage:
       //   - per-wallet: 5/hour
       //   - per-email:  5/day  (one address can't be blasted across wallets)
       const emailHash = crypto.createHash('sha256').update(email.toLowerCase()).digest('hex');
@@ -3088,7 +3088,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
         return;
       }
 
-      // Active-token cap (M5): mirror setup.ts active-count query (filter in
+      // Active-token cap: mirror setup.ts active-count query (filter in
       // memory; no compound index required).
       const now = Date.now();
       const existingTokens = await db.collection('setup_tokens')
@@ -3107,7 +3107,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
         return;
       }
 
-      // Validate + mint (pure helper, M6 allowlist). On success the token is
+      // Validate + mint (pure helper, field allowlist). On success the token is
       // returned ONLY for embedding in the email - never in the HTTP response.
       const mint = await mintAgentDeviceInviteToken(deps, {
         agentWallet: wallet,
@@ -3432,7 +3432,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
   // =========================================================================
   // POST /:wallet_id/human-unlink - The linked human ends the link ALONE (wallet auth).
   //
-  // (fact-base fixes item 2): the beneficiary link is the human's, so the linked
+  // The beneficiary link is the human's, so the linked
   // human may end it without the agent's key. The bilateral route above stays. Authority is the
   // human's request-bound v2 wallet-auth token (method + path + body hash, single-use jti) — the
   // same verifier as accept-invite — and the caller must be THE linked human: the agent's
@@ -3507,7 +3507,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
 
   // =========================================================================
   // POST /:wallet_id/human-name - The linked human names (or renames) their agent
-  //   (WALLET AUTH, agent-path close-out item 5).
+  //   (WALLET AUTH).
   //
   //   Body `{ agent_name }` — the same rule as wallet creation (trimmed, 1..100
   //   chars, no `<`/`>`). Only the human the agent is linked to may do this
@@ -3569,13 +3569,11 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
   // =========================================================================
   // PUT /:wallet_id/link-human - Update exact beneficiary agent-share BPS.
   //
-  // F48 (S2 2026-09-10): the beneficiary split is the HUMAN's economic term —
-  // the human chooses the bps at invite/connection time (, OPEN_ITEMS:3835)
-  // and the immutable design is that the ratio is "configurable by the human via
-  // the governance endpoint" (March 2026). This route previously let the AGENT
-  // rewrite its OWN share under agent API auth ALONE — the party that benefits
-  // silently cutting the human's share (e.g. 80% → 50%). The agent-auth-only
-  // rewrite is REMOVED: the write now requires the LINKED HUMAN's EIP-191
+  // The beneficiary split is the HUMAN's economic term — the human chooses the
+  // bps at invite/connection time, and the ratio is configurable by the human.
+  // The AGENT may never rewrite its OWN share under agent API auth ALONE — the
+  // party that benefits silently cutting the human's share (e.g. 80% → 50%).
+  // The write requires the LINKED HUMAN's EIP-191
   // signature over the canonical change payload, exactly as POST /link-human and
   // POST /unlink-human require. Agent API auth still scopes the route to the
   // caller's own wallet; the human's signature is what authorizes the change.
@@ -3894,7 +3892,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
     }
   });
 
-  // GET /:wallet_id/escrow-target — item 11 : an agent with NO escrow
+  // GET /:wallet_id/escrow-target — an agent with NO escrow
   // (installed from a fleet code before its human published a recovery anchor) reads the
   // PUBLIC half its linked human published from the phone, seals its own key to it and
   // escrows (POST /recovery-escrow). Agent API auth + ownership; returns only a public key.
@@ -3958,8 +3956,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
 
   // POST /:wallet_id/recovery-alarm — the daemon reports its wallet keystore is
   // present but its at-rest secret is ABSENT (or non-decrypting): the key is
-  // locally unusable and, without an escrow, unrecoverable (, Atlas's exact
-  // failure). Agent API auth + ownership. Carries NO secret/key material — only
+  // locally unusable and, without an escrow, unrecoverable. Agent API auth + ownership. Carries NO secret/key material — only
   // the fact + reason + host label. Surfaced in the Command Center recovery view.
   router.post('/:wallet_id/recovery-alarm', authenticateAgent, async (req: Request, res: Response) => {
     try {
@@ -4178,7 +4175,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
       });
 
       // Durable/idempotent acceptance marker. A fresh bind wrote it in the same
-      // transaction as the link and its PE (B3); this re-read adopts that marker
+      // transaction as the link and its PE; this re-read adopts that marker
       // (or writes it when the bind was the idempotent already-linked path, which
       // writes nothing) and lets a retry finish invite_accepted without creating
       // another link or trusting the stale invite payload.
@@ -4438,8 +4435,8 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
   });
 
   // =========================================================================
-  // GET /:wallet_id/inbox - The agent inbox (, WS D2). A per-wallet,
-  // cursor-read feed of the SAME targeted interaction events D1 pushes — so a
+  // GET /:wallet_id/inbox - The agent inbox. A per-wallet,
+  // cursor-read feed of the SAME targeted interaction events the webhooks push — so a
   // cron-driven / Hermes-class agent that cannot host a webhook still hears its
   // counterparties without polling every entity read. Agent API-key auth +
   // ownership; a caller can only ever read its OWN inbox.
@@ -4473,14 +4470,12 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
   // =========================================================================
   // POST /:wallet_id/swap - Get an unsigned 0x swap quote (NO signing)
   //
-  // Phase 3 (G-5): the previous version of this endpoint accepted the
-  // agent's private key in the request body and signed/broadcast on the
-  // agent's behalf. That violates the Phase 2.8 invariant that the relay
-  // never holds private key material. It also exposed the key in any
-  // request-body logging path (Cloud Run access logs, error reporting,
-  // etc.) and made the relay a high-value swap-frontrunning target.
+  // The relay never holds private key material, so this endpoint never
+  // accepts the agent's private key or signs/broadcasts on its behalf (that
+  // would also expose the key in any request-body logging path and make the
+  // relay a high-value swap-frontrunning target).
   //
-  // The new shape: this endpoint returns a 0x quote bundled with the
+  // The shape: this endpoint returns a 0x quote bundled with the
   // unsigned transaction calldata. The agent SDK signs it locally with
   // its own keypair (the one it generated during PoP wallet creation)
   // and broadcasts directly to its preferred RPC. Once broadcast, the
@@ -4493,9 +4488,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
       const { wallet_id } = req.params;
       const { fromToken, toToken, amount, slippageBps } = req.body;
 
-      // F50/F60 (S2 2026-09-10): ownership guard. This was the one remaining
-      // /:wallet_id sibling with no self-scope check (closed only
-      // /balances) — so any agent API key could POST /swap for ANY wallet_id,
+      // Ownership guard. Without a self-scope check any agent API key could POST /swap for ANY wallet_id,
       // burning the relay's paid 0x quota against another wallet's address and
       // using quote success/failure as a balance oracle. Fire BEFORE the target
       // read or any upstream call, matching every other /:wallet_id route (403).
@@ -4504,7 +4497,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
         return;
       }
 
-      // F60: per-wallet limiter on paid 0x quote fetches (10/min). The global
+      // per-wallet limiter on paid 0x quote fetches (10/min). The global
       // 500/2s bucket is too coarse to protect the 0x API quota.
       const swapLimit = await cache.checkRateLimit(`rl:swap:quote:${wallet_id}`, 10, 60);
       if (!swapLimit.allowed) {
@@ -4515,7 +4508,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
         return;
       }
 
-      // Phase 3 (G-5): explicitly reject any attempt to pass a private key.
+      // Explicitly reject any attempt to pass a private key.
       // This catches old SDK clients pre-migration and surfaces a clear
       // 400 instead of silently dropping the field.
       if ('privateKey' in req.body || 'private_key' in req.body) {
@@ -4632,7 +4625,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
 
       const quoteUrl = `https://api.0x.org/swap/allowance-holder/quote?${quoteParams.toString()}`;
 
-      // H-4 (audit 2026-05-11) + bound the upstream exchange with ONE
+      // Bound the upstream exchange with ONE
       // 10 s deadline across connect + headers + the WHOLE body, and cap the body.
       // The old AbortController timer was cleared at the response headers, so the
       // `.json()` reads below were unbounded in time and size; fetchBounded
@@ -4712,7 +4705,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
         throw err;
       }
 
-      // Phase 3 (G-5): return the unsigned tx - the agent SDK signs and
+      // Return the unsigned tx - the agent SDK signs and
       // broadcasts locally. PE recording happens on a follow-up call to
       // POST /:wallet_id/swap/record once the agent has the tx_hash.
       res.json({
@@ -4747,7 +4740,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
   // POST /:wallet_id/swap/record - Record a completed swap PE after on-chain
   // verification.
   //
-  // Phase 3 (G-5): companion to the new quote-only swap endpoint. The
+  // Companion to the quote-only swap endpoint. The
   // agent SDK signs and broadcasts the swap locally, then submits the
   // resulting tx_hash here. The relay verifies the tx exists, succeeded,
   // and was sent from the wallet's address before recording the PE.
@@ -4767,7 +4760,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
       }
 
       // Ownership guard + on-chain sender verification + atomic PE recording all
-      // live in recordAgentSwapPE so they can be unit-tested (Fix F1). The handler
+      // live in recordAgentSwapPE so they can be unit-tested. The handler
       // passes req.agentWallet (the authenticated wallet) - the helper checks it
       // matches wallet_id, so a forged swap PE can no longer be attributed to an
       // arbitrary wallet.
@@ -4938,7 +4931,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
   // human POST /v1/wallet/present. Same agent auth + ownership. See
   // core/presentation/service.ts.
   // =========================================================================
-  // §2.5: the agent's own live vocabulary — what a reputation presentation would disclose.
+  // The agent's own live vocabulary — what a reputation presentation would disclose.
   router.get('/:wallet_id/vocabulary', authenticateAgent, async (req: Request, res: Response) => {
     try {
       const { wallet_id } = req.params;
@@ -4950,7 +4943,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
       const facts = await computeActorVocabulary({ db }, buildAgentPrincipal(aw));
       res.json({ ...selfViewOfVocabulary(facts), standing_prefix: STANDING_FIELD_PREFIX });
     } catch (error) {
-      // item 2: a source that could not be read is unavailable — never a zero.
+      // A source that could not be read is unavailable — never a zero.
       if (isVocabularyUnavailableError(error)) {
         res.status(503).json({ error: 'vocabulary_source_unavailable', source: error.source });
         return;
@@ -4960,7 +4953,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
     }
   });
 
-  // §2.1 — an agent asks its LINKED HUMAN to approve a described action. The
+  // An agent asks its LINKED HUMAN to approve a described action. The
   // description text goes only to that human (Tier-3); the sealed approval PE will
   // carry only sha256(description). The agent later cites the approval PE (`pe:`).
   router.post('/:wallet_id/request-approval', authenticateAgent, async (req: Request, res: Response) => {
@@ -4996,7 +4989,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
     }
   });
 
-  // §2.1 — the agent polls its own approval requests (agent-facing: NEVER the text).
+  // The agent polls its own approval requests (agent-facing: NEVER the text).
   router.get('/:wallet_id/approval-requests', authenticateAgent, async (req: Request, res: Response) => {
     try {
       const { wallet_id } = req.params;
@@ -5099,7 +5092,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
           const material = loadCommerceAttestationKeys(process.env);
           const fresh = await verifyFreshPresentationToken(
             { token, audience: current.audience, challenge: current.challenge, predicates: current.predicates, challengeEnvelope: current.challenge_envelope ?? null },
-            // item 3: pe_fact verifies against the canonical PEAnchor, as the public route does.
+            // pe_fact verifies against the canonical PEAnchor, as the public route does.
             { publicKeys: material.ok ? material.keys : [], peAnchorContract: canonicalPeAnchorReadContract() },
           );
           submitVerdict = fresh.verdict;
@@ -5229,11 +5222,10 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
   });
 
   // =========================================================================
-  // POST /:wallet_id/name/claim - Claim a globally-unique agent name (work package O8).
+  // POST /:wallet_id/name/claim - Claim a globally-unique agent name.
   // Burn-gated scarcity: the caller first burns PVT + records it (burn/record →
   // burn_id), then claims a name bound to that burn_id. Atomic name-uniqueness +
-  // one-burn-one-name. Same API-key auth + ownership. NOT a PE (mints 0). INERT
-  // pre-flip (no PVT to burn yet). See core/commons/name-registry.ts.
+  // one-burn-one-name. Same API-key auth + ownership. NOT a PE (mints 0). See core/commons/name-registry.ts.
   // =========================================================================
   router.post('/:wallet_id/name/claim', authenticateAgent, async (req: Request, res: Response) => {
     try {

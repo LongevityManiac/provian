@@ -40,7 +40,7 @@ import PromiseService from './PromiseService';
 
 const ME = '0xAlice';
 
-describe('PromiseService — remote share-link import (C3)', () => {
+describe('PromiseService — remote share-link import', () => {
   beforeEach(async () => {
     await PromiseService.deleteAllPromises();
   });

@@ -10,8 +10,8 @@
  * with copy, and the fleet row shows the installed script's command (live from the install on) and
  * the MCP tool's name, plain.
  *
- * Supersedes finding 16 / item 5, which pinned the hand-typed hosted register and
- * request-link commands of the removed "step by step" section and refused any npx line outright.
+ * The removed "step by step" section's hand-typed hosted register and request-link commands are
+ * no longer pinned, and an npx line is no longer refused outright.
  *
  * RED controls: a screen that renders a launch-time form outside a gated line, gates the code or the
  * fleet lines, shows "Opens at launch" anywhere but a gated line, or a gate mapping / Devices note fixed

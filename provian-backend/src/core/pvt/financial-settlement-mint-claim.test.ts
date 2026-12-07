@@ -1,5 +1,5 @@
 /**
- * B11 — the cross-source financial-settlement mint-once claim,
+ * The cross-source financial-settlement mint-once claim,
  * closing the residual. Mirrors x402-tx-mint-claim.test.ts, plus the
  * cross-source collision the residual was about: two DIFFERENT PEs (two seal
  * keys, two sources) citing the SAME canonical (address, txHash) — the second
@@ -16,7 +16,7 @@ import {
 const ADDRESS = '0xaaaa000000000000000000000000000000000002';
 const TX = `0x${'e'.repeat(64)}`;
 
-describe('prepared financial-settlement mint-once claim (B11,)', () => {
+describe('prepared financial-settlement mint-once claim', () => {
   it('prepares case-insensitively, in its OWN collection, with no write', async () => {
     const db = createFakeFirestore();
     const plan = await prepareFinancialSettlementMintClaim(

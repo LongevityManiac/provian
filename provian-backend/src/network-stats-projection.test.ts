@@ -1,6 +1,6 @@
 /**
  * network-stats-projection — the BOUNDED reads behind /v1/pvt/network-stats
- * (H2 close-out: the full `wallets` scan is gone).
+ * (the full `wallets` scan is gone).
  *
  * Negative-control doctrine : every exclusion claim is paired with the
  * inclusion that proves the guard CAN admit — a filter test that only ever

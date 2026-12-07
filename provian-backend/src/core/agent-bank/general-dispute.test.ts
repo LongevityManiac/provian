@@ -97,7 +97,7 @@ function createMockDeps(overrides?: Partial<AgentBankDeps>): AgentBankDeps {
 // ---------------------------------------------------------------------------
 
 /**
- * PE METER (2026-10-03): `generatePE` no longer enqueues a readable PE. Its act is staged in the
+ * PE METER: `generatePE` no longer enqueues a readable PE. Its act is staged in the
  * tip transaction and priced through the meter: the accrual is called with the act's own type and
  * a `meter` context carrying the committed pe hash. That call is the evidence the PE was generated.
  */

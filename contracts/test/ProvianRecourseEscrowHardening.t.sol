@@ -8,7 +8,7 @@ import "./MockIssuanceIndex.sol";
 import "../src/ProvianRecourseCourt.sol";
 import "./MockTokens.sol";
 
-contract RecourseProvianRecourseEscrowPass3Test is Test {
+contract RecourseProvianRecourseEscrowHardeningTest is Test {
     ProvianRecourseEscrow public escrow;
     MockUSDC public usdc;
     MockPVT public pvt;

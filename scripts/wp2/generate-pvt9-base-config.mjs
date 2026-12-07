@@ -244,7 +244,7 @@ const REVIEWED_REPIN_VERIFIERS = Object.freeze({
 // Advisory handshake invalidation and notify-only events never roll back an
 // economic transition or alter counters when delivery fails.
 const REVIEWED_EXTERNAL_VALUE_BACKEND_PINS = Object.freeze({
-  'provian-backend/src/core/agent-bank/escrow.ts': 'b31224a272faa954dc6b1e03cc1736027058cc835eb7ce23dbc8e2178b17d901',
+  'provian-backend/src/core/agent-bank/escrow.ts': '2970d523bfe3e6c470ed2e1751b0082c1146a0f3f128eaf7b10ae2484dc6d1ad',
   'provian-backend/src/core/agent-bank/scheduler.ts': '3b3c72c5f347bbf91020785966095ef7d30c81f3a6de99be8c80a4474a0a824b',
 });
 const HISTORICAL_EXTERNAL_VALUE_BACKEND = Object.keys(REVIEWED_EXTERNAL_VALUE_BACKEND_PINS);
@@ -923,7 +923,7 @@ function auditExternalValueIsolation(overlay) {
       // eligible; it only marks origins witnessed, which then face the unchanged owner / identity-set
       // / closed-loop tests. Value-free by the same reading as `submissionWitness` beside it.
       'inputOrigins', 'submissionWitness', 'relayWitnessedOrigins', 'captureLane',
-      // Trust Layer build (2026-09-16 §2.3/§2.8/§2.11). `outputDigests` = the PE's citable outputs
+      // `outputDigests` = the PE's citable outputs
       // (hash + type tag + optional public locator) — recorded and indexed, never priced.
       // `witnessClass` = WHO vouched (relay-ASSIGNED from the binding it checked, never body-
       // supplied; sealed informational alongside the origins). `witnessedAtMs` = relay receipt time.
@@ -1223,11 +1223,9 @@ function auditRuntimeAndDiscovery(overlay) {
   for (const legacyMount of ['createPVTRouter(', 'createGovernanceRouter(']) {
     auditInvariant(!server.includes(legacyMount), `legacy discovery/runtime router is mounted: ${legacyMount}`);
   }
-  // `createPEVerifyRouter(` LEFT the list above under C-1, the same way
-  // `createPVTEstimateRouter(` did on 2026-07-30: the ruling mounts the two
-  // ANCHOR-INDEPENDENT trust-layer reads, so its absence stopped being the
-  // invariant. B10 (, the design requires ARM) RESTORED the anchor runtime on the
-  // deployed PEAnchor : the mount now carries the READ-ONLY contract
+  // `createPEVerifyRouter(` is not in the list above, like
+  // `createPVTEstimateRouter(`: the two ANCHOR-INDEPENDENT trust-layer reads
+  // are mounted. The anchor runtime runs on the deployed PEAnchor: the mount carries the READ-ONLY contract
   // from `pe-anchor-runtime.ts` (provider-only — no key in request-path deps;
   // the signer is confined to the scheduler handlers + the sanctioned module),
   // and the discovery truths flipped WITH it in the same deliberate change:
@@ -1273,8 +1271,8 @@ function auditRuntimeAndDiscovery(overlay) {
   for (const darkRoute of ["'/stats'", "'/tokenomics'", "'/mint-history'"]) {
     auditInvariant(!pvtPublicReads.includes(darkRoute), `a PVT read that must stay dark is re-mounted: ${darkRoute}`);
   }
-  // Every PVT public read route carries its OWN launch gate — none is ungated. (the operator’s
-  // app-posture ruling) split the gate by consumer: the FOUR reads the phone app consumes
+  // Every PVT public read route carries its OWN launch gate — none is ungated. The gate is
+  // split by consumer: the FOUR reads the phone app consumes
   // (milestones, weights, balance, allocation) use `appClientDiscoveryGate()` — open pre-flip to a
   // credentialed caller (the app), still 404 to anonymous — while the two public-only reads
   // (weights/overrides, attestation-tiers) stay on `publicDiscoveryGate()`. Both are launch gates:
@@ -1463,7 +1461,7 @@ function auditRuntimeAndDiscovery(overlay) {
   const agentWallet = readText('provian-backend/src/routes/agent-wallet.ts', overlay);
   auditInvariant(!agentWallet.includes('PVT_CONTRACT_ADDRESS'), 'agent wallet can resolve a legacy PVT address from the environment');
   auditInvariant(!agentWallet.includes("'PVT':"), 'agent wallet exposes PVT as a configured swap asset');
-  // (audit §6): PVT9 is LIVE with real supply, so the balances endpoint no
+  // PVT9 is LIVE with real supply, so the balances endpoint no
   // longer hardcodes `balance:v2:` / `reason: 'PVT9_UNCONFIGURED'` (which reported a
   // configured, funded token as "unconfigured"). It reads the chain on the bumped
   // `balance:v3:` cache via `readPvt9Balance`, and on an RPC failure signals the
@@ -1646,9 +1644,9 @@ function auditCurrentTruth(overlay) {
       'generated llms MCP descriptor claims "both MCP transports" while only the remote transport is live pre-flip',
     );
   }
-  // B2: byte-pin the `## Machine surfaces` block (identical in both files) so those pre-flip
+  // Byte-pin the `## Machine surfaces` block (identical in both files) so those
   // advertisements cannot rot silently. Re-pin FROZEN_LLMS_MACHINE_SURFACES_SHA256 deliberately
-  // when they legitimately change (e.g. at the flip that publishes `@provian/mcp`).
+  // when they legitimately change.
   const machineSurfacesBlock = (text) => {
     const start = text.indexOf('## Machine surfaces');
     if (start === -1) return null;
@@ -1846,8 +1844,7 @@ function auditAppAndMarketBoundary(overlay) {
     // (A10,; rebound from the dead `walletCheck1` key). REVERSED the
     // "PVT is not a wallet asset" boundary sentence to the live-surface copy
     // ("View and send your earned PVT on Base…") in EN; the 11 non-en locales
-    // still carry the old translated sentence pending re-translation (tracked in
-    // OPEN_ITEMS). The invariant binds the SUBSTANCE that survives either way —
+    // still carry the old translated sentence pending re-translation. The invariant binds the SUBSTANCE that survives either way —
     // the wallet copy must still speak to PVT — not the specific sentence.
     auditInvariant(locale.onboarding?.unified?.walletFeaturesSubtext?.includes('PVT'), `locale wallet copy omits PVT: ${localePath}`);
     const localeCode = localePath.replace(/^.*\/(\w+)\.json$/, '$1');

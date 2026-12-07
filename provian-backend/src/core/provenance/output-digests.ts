@@ -1,5 +1,5 @@
 /**
- * output_digests — the citable OUTPUT of a PE (Trust Layer build, §2.3).
+ * output_digests — the citable OUTPUT of a PE.
  *
  * A PE is metadata-only and fixed at mint. What makes it CITABLE is a digest of the thing it
  * produced: a commit sha, the sha256 of a file/artifact it wrote, the digest of a model response the

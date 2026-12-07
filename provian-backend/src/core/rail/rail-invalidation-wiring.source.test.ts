@@ -1,5 +1,5 @@
 /**
- * RAIL HANDSHAKE — event-based invalidation wiring source pin (Part C2) + RED.
+ * RAIL HANDSHAKE — event-based invalidation wiring source pin + RED.
  *
  * Each discrete adverse presenter-side event MUST raise the presenter's
  * invalidation floor at its post-commit site. These are source pins: they redden

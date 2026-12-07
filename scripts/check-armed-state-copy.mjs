@@ -193,8 +193,8 @@ const CLAIMS = [
 // numeric, or a localized month form for every shipped locale — that sits in the same
 // sentence as Genesis / window / close / until wording (any shipped language) is a
 // stale close claim, UNLESS that same sentence marks it as history (superseded,
-// predecessor, abandoned, retired, historical, "moved … from", "extended",,
-//) or asserts its absence (a test's not.toContain). Sentence-bounded, not
+// predecessor, abandoned, retired, historical, "moved … from", "extended")
+// or asserts its absence (a test's not.toContain). Sentence-bounded, not
 // file-bounded, so a banner at the top of a file never whitewashes a line below it.
 const NOT_OTHER_YEAR = String.raw`(?!,?\s*(?:de\s+|năm\s+)?(?!2026)\d{4})`;
 const STALE_CLOSE_LITERALS = [

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { canonicalizeAmount, sendDecimalsOf } from './amountInput';
 
-describe('canonicalizeAmount — what a keypad produces, as the chain services need it (2026-10-17)', () => {
+describe('canonicalizeAmount — what a keypad produces, as the chain services need it', () => {
     it('accepts the dot-decimal forms the chain services already took', () => {
         expect(canonicalizeAmount('1', 18)).toEqual({ ok: true, value: '1' });
         expect(canonicalizeAmount('1.5', 18)).toEqual({ ok: true, value: '1.5' });
@@ -41,7 +41,7 @@ describe('canonicalizeAmount — what a keypad produces, as the chain services n
         // The first cut treated repeated / trailing separators as thousands grouping without checking
         // the group sizes: "1.5." sent 15, "0.1.5" sent 15, "1,2,5" sent 125.
         for (const typo of ['1.5.', '1.5,', '0.1.5', '1,2,5', '1,5.5', '12,345,6', '1..5', '1,,5', '.5.', ',5,',
-            // Round 2: a trailing mark of the other glyph after three digits, and a leading-zero "group",
+            // A trailing mark of the other glyph after three digits, and a leading-zero "group",
             // turned the decimal mark into a thousands separator ("0.500," → 500; "0.000.001" → 1).
             '0.500,', '0.050,', '2.500,', '1.000,', '0,250.', '1,000.', '0.000.001', '0,001,000', '0,000.5', '0.000,5',
             // A grouping glyph is accepted only in the grouped shape ("1 5" was fifteen).

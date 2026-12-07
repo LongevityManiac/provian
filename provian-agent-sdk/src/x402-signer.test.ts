@@ -47,7 +47,7 @@ const BASE_SEPOLIA_USDC = '0x036CbD53842c5426634e7929541eC2318f3dCF7e';
 const FIXED_NONCE = Buffer.from('a'.repeat(64), 'hex');
 const FIXED_NOW = 1_750_000_000;
 
-// Generous per-payment ceiling for the byte-exact / behavior tests (F31). The
+// Generous per-payment ceiling for the byte-exact / behavior tests. The
 // cap-enforcement negative controls below call signX402Payment directly.
 const MAX_ATOMIC = 100_000_000n; // 100 USDC
 function signWithCap(
@@ -170,7 +170,7 @@ describe('signX402Payment — rejections', () => {
   });
 });
 
-describe('signX402Payment — per-payment ceiling (F31)', () => {
+describe('signX402Payment — per-payment ceiling', () => {
   // RED negative controls: on the pre-fix signer these signed and returned a
   // valid authorization for ANY seller-supplied amount. The ceiling is required
   // and enforced BEFORE signing.

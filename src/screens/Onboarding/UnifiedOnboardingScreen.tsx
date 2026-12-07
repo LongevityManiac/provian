@@ -17,8 +17,7 @@
  * 4+G. Secure Your Wallet, biometrics, the encrypted cloud backup and recovery,
  *    and legal links (final in-screen step)
  *
- * 2026-08-23 : cut from twelve steps that told the whole thesis (~1,900
- * words, eight of them restating Vision sections) to five about the APP. The
+ * Five steps about the APP, not the whole thesis. The
  * thesis lives on the Vision tab — linked from step 0 and a permanent tab — so
  * onboarding no longer tells it twice. Orientation register, not manifesto.
  *
@@ -103,7 +102,7 @@ const HERO_IMAGES: ImageSourcePropType[] = [
     require('../../../assets/images/onboarding-wallet.png'),
 ];
 
-// Drift guard (Fix F9): both per-step arrays must stay aligned with TOTAL_STEPS.
+// Drift guard: both per-step arrays must stay aligned with TOTAL_STEPS.
 // This previously drifted to 15 entries after steps 12-14 were removed.
 if (__DEV__ && (STEP_ACCENTS.length !== TOTAL_STEPS || HERO_IMAGES.length !== TOTAL_STEPS)) {
     console.warn(
@@ -121,7 +120,7 @@ const UnifiedOnboardingScreen = ({ navigation }: any) => {
     const slideAnim = useRef(new Animated.Value(0)).current;
     const progressAnim = useRef(new Animated.Value(0)).current;
 
-    // D-1 fix: Restore saved onboarding step on mount so crash mid-onboarding
+    // Restore saved onboarding step on mount so crash mid-onboarding
     // resumes where the user left off instead of restarting at step 0.
     const [stepRestored, setStepRestored] = useState(false);
     useEffect(() => {
@@ -152,7 +151,7 @@ const UnifiedOnboardingScreen = ({ navigation }: any) => {
             }),
         ]).start();
         setCurrentStep(step);
-        // D-1 fix: Persist step so crash/force-quit resumes here
+        // Persist step so crash/force-quit resumes here
         AsyncStorage.setItem(ONBOARDING_STEP_KEY, String(step)).catch(() => {});
     }, [slideAnim, progressAnim, screenWidth]);
 

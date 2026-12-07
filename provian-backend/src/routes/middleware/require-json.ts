@@ -1,5 +1,5 @@
 /**
- * require-json — belt-and-braces CSRF defense for the ops admin routers (F2 / F26 / F57 / F65).
+ * require-json — belt-and-braces CSRF defense for the ops admin routers.
  *
  * The primary CSRF gate is at nginx (ops.provian.ai refuses cross-site mutating requests and
  * requires a custom header the console's fetch always sends). This is the relay-side backstop

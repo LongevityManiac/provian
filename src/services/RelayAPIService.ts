@@ -52,7 +52,7 @@ import type { StoreRelayAnswer } from '../core/store/storePurchase';
 import { translate } from '../i18n/translate';
 
 // Storage keys
-// SECURITY FIX: C-1 - Auth secret stored in SecureStore for HMAC signing
+// Auth secret stored in SecureStore for HMAC signing
 const AUTH_SECRET_KEY = 'provian_relay_auth_secret'; // HMAC signing secret
 const USER_ID_KEY = 'provian_relay_user_id'; // Note: no @ prefix for SecureStore
 const DEVICE_ID_KEY = '@provian_device_id';  // Non-sensitive, can stay in AsyncStorage
@@ -63,7 +63,7 @@ const RELAY_WALLET_ID_KEY = '@provian_relay_wallet_id';
 // proof — written only on a DEFINITIVE recovery answer or a freshly generated address.
 const ADDRESS_PROOF_AUTH_KEY = '@provian_address_proof_authorized_v1';  // The relay `wallets` doc id (needed for per-wallet reads e.g. genesis status)
 
-// SECURITY FIX: G-5 - Rate limiting for auto re-registration
+// Rate limiting for auto re-registration
 const REGISTRATION_RATE_LIMIT_KEY = '@provian_registration_rate_limit';
 const MAX_REGISTRATIONS_PER_HOUR = 5;
 const RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000; // 1 hour
@@ -72,8 +72,8 @@ const RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000; // 1 hour
 export type ConnectionMode = 'cloud' | 'local';
 
 /**
- * [Group 5 / M-3] Minimum interval between successful relay credential
- * recovery calls. Defends against the H-1 amplification path where an
+ * Minimum interval between successful relay credential
+ * recovery calls. Defends against the amplification path where an
  * attacker repeatedly replays a captured signature within the backend's
  * timestamp window to force continuous secret rotation.
  */
@@ -352,7 +352,7 @@ export interface DeviceCaptureStatus {
 }
 
 // Forge witness connectors (Witness 3) - wallet-auth variants of the
-// /v1/witnesses surfaces, used by the Earn tab's in-app connect flow (B3).
+// /v1/witnesses surfaces, used by the Earn tab's in-app connect flow.
 export type ForgeInstallProvider = 'github' | 'gitlab' | 'bitbucket';
 
 export interface ForgeInstall {
@@ -452,7 +452,7 @@ export type ForgeRegisterResult =
         peId: string | null;
         /**
          * The one-time per-install webhook secret. Non-null ONLY on the call
-         * that minted it - the relay never discloses it again (B2). The UI
+         * that minted it - the relay never discloses it again. The UI
          * must surface it immediately or it is gone until rotation.
          */
         webhookSecret: string | null;
@@ -554,7 +554,7 @@ export interface PVTHistoryEntry {
 }
 
 /**
- * §2.6/§2.7: the public verify verdict. A REPUTATION verdict carries the predicate results,
+ * The public verify verdict. A REPUTATION verdict carries the predicate results,
  * the always-present `standing.*` facts, and the disclosed raw facts — never the chain and
  * never a payload to re-mine. A PE_FACT verdict carries its payload (the anchored claims).
  */
@@ -577,13 +577,13 @@ export interface PresentationVerifyResult {
     standing?: Record<string, number>;
     disclosed?: Record<string, number>;
     redacted?: string[];
-    /** 2026-10-10: the requester-named disclosure answers (each record checked against its proof by the relay). */
+    /** The requester-named disclosure answers (each record checked against its proof by the relay). */
     disclosures?: import('../core/presentation/disclosureRequest').DisclosureAnswer[];
     payload?: unknown;
 }
 
 /**
- * Trust Layer §2.1: one pending human-approval request an agent addressed to
+ * One pending human-approval request an agent addressed to
  * THIS human. The relay returns the plain-language `action_description` (Tier-3,
  * human-side only) plus its content hash — the human sees WHAT it is approving;
  * the agent-facing surface never gets the text. Building the approval PE anchors
@@ -608,7 +608,7 @@ export interface ApprovalResolveResult {
 }
 
 /**
- * §3f: a remote presentation request an agent addressed to THIS human. The human is the
+ * A remote presentation request an agent addressed to THIS human. The human is the
  * requester/verifier — they compose the predicates the agent must prove, the agent burns + presents,
  * the human verifies. Mirrors the human-facing projection from the relay presentation channel.
  */
@@ -641,7 +641,7 @@ export interface AgentRecoveryAlert {
 }
 
 /**
- * §2.4: the current single-use burn floor per presentation tier (GET
+ * The current single-use burn floor per presentation tier (GET
  * /v1/present/floor). Amounts are whole PVT. null on any read failure — the
  * screen then shows its config-mirrored defaults (reputation 15 / pe_fact 5).
  */
@@ -780,7 +780,7 @@ export interface RelayHumanPromiseDocument {
 }
 
 /**
- * What a Delete All Data request to the relay came to (2026-10-23 close-out, ).
+ * What a Delete All Data request to the relay came to.
  *  - `deleted`        the relay answered 2xx: every relay-side record is handled.
  *  - `account_gone`   the relay answered 401 `Auth secret not configured`: the account's
  *                     authentication record is gone. The relay deletes it LAST, so this means an
@@ -845,7 +845,7 @@ class RelayAPIService {
     private linkedAgentIdentitiesInFlight: Promise<{ linked_agents: LinkedAgentIdentity[] }> | null = null;
     private pvtAccrualInFlight: { userId: string; promise: Promise<PVTAccrual | null> } | null = null;
     /**
-     * [Group 5 / M-3] Last successful relay credential recovery, in ms since
+     * Last successful relay credential recovery, in ms since
      * epoch. Used by the client-side throttle in recoverRelayCredentials.
      * Module-private memory only; not persisted across app restart.
      */
@@ -874,7 +874,7 @@ class RelayAPIService {
 
     async initialize(): Promise<void> {
         try {
-            // SECURITY FIX: G-2 - Use SecureStore for sensitive auth tokens
+            // Use SecureStore for sensitive auth tokens
             this.authToken = await SecureStore.getItemAsync(AUTH_SECRET_KEY);
             this.userId = await SecureStore.getItemAsync(USER_ID_KEY);
             const storedMode = await AsyncStorage.getItem(CONNECTION_MODE_KEY);
@@ -889,7 +889,7 @@ class RelayAPIService {
     // Configuration
     // =========================================================================
 
-    // SECURITY FIX: C-1 - Store HMAC auth secret in SecureStore
+    // Store HMAC auth secret in SecureStore
     async setAuthSecret(secret: string, userId: string): Promise<void> {
         // New credentials: nothing has rejected them yet.
         this.relaySessionRejectedFlag = false;
@@ -951,7 +951,7 @@ class RelayAPIService {
 
         if (!secret || !userId) return null;
 
-        // [M-36] @noble/hashes and expo-crypto are statically imported at
+        // @noble/hashes and expo-crypto are statically imported at
         // module scope so the signing hot path doesn't pay an import cost
         // on every signed token. These are external packages and cannot
         // form a circular dependency with our codebase.
@@ -1037,8 +1037,8 @@ class RelayAPIService {
         return this.userId;
     }
 
-    // SECURITY FIX: G-5 - Rate limiting for auto re-registration
-    // [Phase 2.10] HMAC-protected so a tampered AsyncStorage entry can't
+    // Rate limiting for auto re-registration.
+    // HMAC-protected so a tampered AsyncStorage entry can't
     // erase prior attempts and let an attacker replay registration storms.
     // Fail-CLOSED on parse errors: if the stored value is corrupt, deny
     // the attempt rather than allow it.
@@ -1121,7 +1121,7 @@ class RelayAPIService {
      * Creates a new user account and stores the auth token.
      * Also registers the FCM token for push notifications.
      */
-    // SECURITY FIX: C-1 - Registration now returns auth_secret for HMAC signing
+    // Registration now returns auth_secret for HMAC signing
     async registerUser(biometricAction?: BiometricAction): Promise<{ userId: string; authSecret: string }> {
         // Deduplicate concurrent registration calls - if one is already in flight,
         // all callers await the same promise instead of creating duplicate users.
@@ -1243,10 +1243,10 @@ class RelayAPIService {
 
     /** Refuse a recovery within RECOVERY_THROTTLE_MS of the last successful one. */
     private assertRecoveryNotThrottled(nowMs: number): void {
-        // [Group 5 / M-3] Client-side throttle. If a successful recovery
+        // Client-side throttle. If a successful recovery
         // happened less than RECOVERY_THROTTLE_MS ago, refuse and let the
         // caller surface a session error rather than re-issuing recoveries
-        // in a tight loop. Defends against the H-1 amplification path
+        // in a tight loop. Defends against the amplification path
         // where a captured signature replayed by an attacker forces
         // continuous secret rotation.
         const sinceLastRecovery = nowMs - this.lastRecoveryAt;
@@ -1334,7 +1334,7 @@ class RelayAPIService {
         // the registration address proof. Never written on any failure path above.
         await this.recordAddressProofAuthorization({ address: walletAddress, userId: user_id });
 
-        // [Group 5 / M-3] Record successful recovery for the throttle.
+        // Record successful recovery for the throttle.
         // Only set on success, so a failed recovery does not start the
         // throttle window.
         this.lastRecoveryAt = Date.now();
@@ -1358,7 +1358,7 @@ class RelayAPIService {
 
         console.log('[RelayAPI] Recovering relay credentials for wallet:', walletAddress);
 
-        // [Group 1 / M-2] Establish a biometric session before touching seed
+        // Establish a biometric session before touching seed
         // material. Recovery may run automatically on a 401 from the relay,
         // so a prompt here is the user's first signal that something is
         // re-authenticating. Anything that throws here aborts the recovery.
@@ -1432,7 +1432,7 @@ class RelayAPIService {
     /**
      * Register FCM token with the backend for push notifications.
      *
-     * [M-43] Retries up to 3 times on failure with exponential backoff
+     * Retries up to 3 times on failure with exponential backoff
      * (1s, 2s, 4s) before giving up. FCM registration failure is
      * non-critical and never throws; the worst-case outcome is that
      * push notifications are missed until the next registration attempt.
@@ -1554,7 +1554,7 @@ class RelayAPIService {
         return response;
     }
 
-    // SECURITY FIX: C-1 - Generate fresh signed token per request
+    // Generate fresh signed token per request
     private async makeAuthenticatedRequestOnce(
         endpoint: string,
         options: RequestInit & { timeoutMs?: number; privateBodyBuilder?: (secret: string) => string } = {},
@@ -1637,7 +1637,7 @@ class RelayAPIService {
             clearTimeout(timeoutId);
         }
 
-        // SECURITY FIX: G-5 - On 401, recover via wallet signature (NOT registerUser).
+        // On 401, recover via wallet signature (NOT registerUser).
         // registerUser() creates a blank new account and overwrites existing credentials -
         // it must never be called in response to a 401 from an established session.
         if (response.status === 401 && retryOnAuth) {
@@ -1658,7 +1658,7 @@ class RelayAPIService {
                     return this.makeAuthenticatedRequest(originalEndpoint, options, false, biometricAction);
                 } else {
                     // No wallet address: genuinely new/uninitialized device, safe to register.
-                    // This path is rate-limited (G-5) since it creates new accounts.
+                    // This path is rate-limited since it creates new accounts.
                     const canRetry = await this.checkRegistrationRateLimit();
                     if (!canRetry) {
                         console.warn('[RelayAPI] Got 401 but registration rate limit exceeded, not retrying');
@@ -1670,7 +1670,7 @@ class RelayAPIService {
                     return this.makeAuthenticatedRequest(originalEndpoint, options, false, biometricAction);
                 }
             } catch (err) {
-                // [Group 5 / M-3] If recovery is throttled, do not loop. Return
+                // If recovery is throttled, do not loop. Return
                 // the original 401 so the caller can surface a session error
                 // and prompt the user to reopen the app, breaking the
                 // attacker-driven recovery storm.
@@ -2906,7 +2906,7 @@ class RelayAPIService {
     // =========================================================================
 
     /**
-     * [FIX-8] Send break-glass canary notification to all registered devices.
+     * Send break-glass canary notification to all registered devices.
      * Fire-and-forget - failure must not block the break-glass flow.
      */
     async sendBreakGlassAlert(deviceId?: string, biometricAction?: BiometricAction): Promise<void> {
@@ -3074,9 +3074,9 @@ class RelayAPIService {
      */
     /**
      * Fetch the participation summary via the SIGNED, request-bound auth path.
-     * WS6: AbundanceDashboard previously hand-rolled a fetch with the deprecated
-     * getAuthToken() (raw secret), which the backend rejected as an invalid setup
-     * token (401) — so the secondary engagement stats silently never loaded.
+     * A hand-rolled fetch with the deprecated getAuthToken() (raw secret) is
+     * rejected by the backend as an invalid setup token (401), so the secondary
+     * engagement stats would silently never load.
      */
     async getParticipationSummary<T = unknown>(biometricAction?: BiometricAction): Promise<T | null> {
         try {
@@ -3115,7 +3115,7 @@ class RelayAPIService {
     }
 
     /**
-     * Read this wallet's Genesis campaign progress (Pass-2 #28). Read-only
+     * Read this wallet's Genesis campaign progress. Read-only
      * feedback for the Abundance dashboard: funded / first-tx / sustained
      * markers, the next-milestone hint + bounty, and live campaign window/pool.
      * Returns null when not yet resolvable (no wallet) or the campaign read
@@ -3140,7 +3140,7 @@ class RelayAPIService {
         }
     }
 
-    // SECURITY FIX: H-9 - Test endpoint removed from production codebase
+    // Test endpoint removed from production codebase
 
     // =========================================================================
     // PE METER — the relay stops storing PEs. The phone keeps every PE,
@@ -3317,7 +3317,7 @@ class RelayAPIService {
     /**
      * The relay's promise doc, distinguishing "the relay no longer holds it" (404 — purged past
      * its expiry) from "the relay could not be asked" (offline / 5xx): the sync treated both as
-     * silence and an accepted promise the relay had purged stayed accepted forever (2026-10-17).
+     * silence and an accepted promise the relay had purged stayed accepted forever.
      */
     async getHumanPromiseDetailed(promiseId: string, biometricAction?: BiometricAction): Promise<
         { ok: true; promise: RelayHumanPromiseDocument } | { ok: false; httpStatus?: number }
@@ -3393,7 +3393,7 @@ class RelayAPIService {
     }
 
     /**
-     * §2.9: register this phone's attested App Attest key ONCE (the relay verifies the attestation
+     * Register this phone's attested App Attest key ONCE (the relay verifies the attestation
      * object against the pinned Apple root). Wallet auth. Returns null on any failure — the caller
      * simply attaches no witness.
      */
@@ -3487,7 +3487,7 @@ class RelayAPIService {
         token: string;
         audience?: string;
         challenge?: string;
-        /** §2.6: the predicates this requester named in its challenge; the relay refuses a presentation that did not answer them. */
+        /** The predicates this requester named in its challenge; the relay refuses a presentation that did not answer them. */
         predicates?: PredicateRequest[];
         /** the requester's own (signed) challenge envelope. */
         challenge_envelope?: ChallengeEnvelope;
@@ -3544,7 +3544,7 @@ class RelayAPIService {
      */
     async issueWalletPresentationChallenge(params: {
         predicates?: PredicateRequest[];
-        /** 2026-10-10: requester-named disclosure requests. */
+        /** Requester-named disclosure requests. */
         disclosures?: unknown[];
         ttl_seconds?: number;
         /** The expected presenter's lowercase EVM address, when known. */
@@ -3567,7 +3567,7 @@ class RelayAPIService {
     }
 
     /**
-     * §2.5: this human's LIVE reputation vocabulary — the exact flat numeric facts a
+     * This human's LIVE reputation vocabulary — the exact flat numeric facts a
      * reputation presentation would disclose (Continuity / Work / Coupling / Consumption /
      * Money / Standing / Accountability / Composition / Presentations). `standing.*` is
      * always present and cannot be withheld. GET /v1/wallet/vocabulary (wallet auth).
@@ -3587,7 +3587,7 @@ class RelayAPIService {
     }
 
     /**
-     * §2.2: the Trust Layer view of one PE — witness class, evidence class, output
+     * The Trust Layer view of one PE — witness class, evidence class, output
      * digests, input origins (with resolved `pe:` citations), consumption count,
      * hardware-attestation slot, supervision / model / environment, adverse
      * linkage. Read from the canonical `provenance_envelopes` document (the source
@@ -3613,7 +3613,7 @@ class RelayAPIService {
     }
 
     /**
-     * §2.1: pending human-approval requests an agent addressed to THIS human.
+     * Pending human-approval requests an agent addressed to THIS human.
      * GET /v1/wallet/approval-requests (wallet auth; Tier-3 — carries the text).
      * Returns [] on any failure so the inbox degrades to empty, never errors.
      */
@@ -3652,7 +3652,7 @@ class RelayAPIService {
     }
 
     /**
-     * §2.1: mark an approval request resolved after the human sealed the
+     * Mark an approval request resolved after the human sealed the
      * `human_approval` PE. POST /v1/wallet/approval-requests/:id/resolve with the
      * sealed approval PE id + the decision. Best-effort: a non-2xx returns ok:false
      * rather than throwing, so the inbox refresh proceeds (the approval PE — the
@@ -3682,7 +3682,7 @@ class RelayAPIService {
     }
 
     /**
-     * §3f: remote presentation requests an agent addressed to THIS human.
+     * Remote presentation requests an agent addressed to THIS human.
      * GET /v1/wallet/presentation-requests (wallet auth). Returns [] on any failure.
      */
     async getWalletPresentationRequests(biometricAction?: BiometricAction, opts?: { throwOnError?: boolean }): Promise<HumanPresentationRequest[]> {
@@ -3726,7 +3726,7 @@ class RelayAPIService {
     }
 
     /**
-     * §3f: the human composes the predicates + challenge for a presentation request.
+     * The human composes the predicates + challenge for a presentation request.
      * POST /v1/wallet/presentation-requests/:id/challenge. Returns ok:false rather than throwing.
      */
     async composePresentationChallenge(
@@ -3754,7 +3754,7 @@ class RelayAPIService {
     }
 
     /**
-     * §3f: the human records the verify verdict for a presented request.
+     * The human records the verify verdict for a presented request.
      * POST /v1/wallet/presentation-requests/:id/verify. Returns ok:false rather than throwing.
      */
     async recordPresentationVerdict(
@@ -3776,7 +3776,7 @@ class RelayAPIService {
         }
     }
 
-    /** §3f: decline a presentation request. POST /v1/wallet/presentation-requests/:id/decline. */
+    /** Decline a presentation request. POST /v1/wallet/presentation-requests/:id/decline. */
     async declinePresentationRequest(requestId: string, biometricAction?: BiometricAction): Promise<{ ok: boolean }> {
         try {
             const response = await this.makeAuthenticatedRequest(
@@ -3852,7 +3852,7 @@ class RelayAPIService {
     }
 
     /**
-     * §2.4: the current single-use burn floor per presentation tier. PUBLIC —
+     * The current single-use burn floor per presentation tier. PUBLIC —
      * GET /v1/present/floor. null on any failure so the presenter falls back to its
      * config-mirrored defaults.
      */
@@ -4227,7 +4227,7 @@ class RelayAPIService {
      * carries user/device identity, and the whole point of this endpoint is
      * that the email is decoupled from the wallet. The constant placeholder
      * Bearer only satisfies the pre-launch surface gate's Bearer-present check
-     * (anonymous public web stays 404 pre-flip); the server authenticates
+     * (anonymous public web stays 404 before public launch); the server authenticates
      * nobody on this route and stores no identity fields.
      */
     async subscribeCommunityUpdates(
@@ -4276,11 +4276,11 @@ class RelayAPIService {
     /**
      * "The feature is not active here" 503 OR 404.
      *
-     * The PVT read endpoints used to answer 503 pre-flip, refused by the runtime boundary
+     * The PVT read endpoints used to answer 503 before public launch, refused by the runtime boundary
      * runtime boundary before any route existed. Now that the read surface is
      * mounted, each route carries its own PUBLIC_LAUNCH gate and answers 404
      * until the flip. Both codes mean the same thing to this client, and a
-     * caller that recognised only 503 would treat the pre-flip window as a real
+     * caller that recognised only 503 would treat the pre-launch window as a real
      * error — turning a gracefully-empty screen into a wrong one.
      */
     private static isFeatureNotActive(status: number): boolean {
@@ -4435,7 +4435,7 @@ class RelayAPIService {
     }
 
     /**
-     * [M-15] Report biometric lockout event to backend.
+     * Report biometric lockout event to backend.
      * Fire-and-forget - caller should .catch(() => {}).
      */
     async reportBiometricLockout(failureCount: number, lockoutUntil: number | null, biometricAction?: BiometricAction): Promise<void> {

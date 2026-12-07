@@ -23,7 +23,7 @@ describe('scam-list static fallback', () => {
   });
 });
 
-// Reviewer 2026-10-17, round 2: the fallback had listed OpenSea Seaport 1.2 as a drainer kit.
+// The fallback must never list a genuine marketplace contract (e.g. OpenSea Seaport) as a drainer kit.
 describe('static scam fallback — genuine marketplaces are never listed', () => {
   it('does not name OpenSea Seaport 1.2 or 1.5', () => {
     const listed = new Set(STATIC_SCAM_FALLBACK.contracts.map((c) => c.toLowerCase()));

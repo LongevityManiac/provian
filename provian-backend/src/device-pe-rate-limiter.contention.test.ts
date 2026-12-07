@@ -1,7 +1,7 @@
 /**
- * `device_pe_rate_limits` write distribution (M9).
+ * `device_pe_rate_limits` write distribution.
  *
- * M9 was tracked as "single-doc contention for the 5/day credential types". Read
+ * The concern: "single-doc contention for the 5/day credential types". Read
  * against the code, the contention risk is NOT present as keyed: the document id
  * is `{device_anchor}_{action_type}`, so writes are partitioned per PHYSICAL
  * DEVICE, and each partition is self-limited to 5 writes per day (1 per 90 days
@@ -42,7 +42,7 @@ function limiterDocIds(fake: FakeFirestore): string[] {
     .sort();
 }
 
-describe('device rate-limit write partitioning (M9)', () => {
+describe('device rate-limit write partitioning', () => {
   let fake: FakeFirestore;
   let nowSpy: jest.SpyInstance<number, []>;
 

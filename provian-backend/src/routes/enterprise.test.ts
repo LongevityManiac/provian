@@ -1,5 +1,5 @@
 /**
- * F40 — POST /v1/enterprise/pilot must key its per-IP limiter on the
+ * POST /v1/enterprise/pilot must key its per-IP limiter on the
  * trust-proxy-resolved req.ip, NOT the LEFTMOST X-Forwarded-For entry (which the
  * client fully controls). RED control: with `X-Forwarded-For: 1.1.1.1, 2.2.2.2`
  * behind `trust proxy 1`, req.ip is the RIGHTMOST hop (2.2.2.2 — what a real edge
@@ -37,7 +37,7 @@ function harness() {
   return { app, rateKeys };
 }
 
-describe('POST /v1/enterprise/pilot per-IP limiter key (F40)', () => {
+describe('POST /v1/enterprise/pilot per-IP limiter key', () => {
   const body = { name: 'A', email: 'a@example.com', company: 'C', role: 'R' };
 
   it('RED: keys on req.ip (rightmost XFF hop), not the attacker-chosen leftmost entry', async () => {

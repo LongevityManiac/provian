@@ -13,7 +13,7 @@ describe('pushTokenRegistrationGuard', () => {
         );
     });
 
-    // NEGATIVE CONTROL (2026-08-12 incident): this is the exact loop that took the
+    // NEGATIVE CONTROL: this is the exact loop that took the
     // app down. The gate MUST pass the first sight of a token and reject every
     // immediate re-emit of the same value. Without the gate, an emit -> re-mint ->
     // emit echo re-registers on every fire (the 429 storm). Asserting the 2nd

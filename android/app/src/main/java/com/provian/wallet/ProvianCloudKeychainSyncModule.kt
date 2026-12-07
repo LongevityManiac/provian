@@ -276,7 +276,7 @@ class ProvianCloudKeychainSyncModule(private val reactContext: ReactApplicationC
             if (drive == null) {
                 // No account; this is semantically "no backup" for the caller.
                 // Recovery callers should invoke signIn() first to give the user
-                // a chance to authenticate. See F-04.
+                // a chance to authenticate.
                 promise.resolve(null)
                 return
             }
@@ -415,7 +415,7 @@ class ProvianCloudKeychainSyncModule(private val reactContext: ReactApplicationC
     }
 
     /**
-     * F-04 fix: Allow JS to explicitly trigger the Google sign-in flow before
+     * Allow JS to explicitly trigger the Google sign-in flow before
      * attempting recovery. Without this, a user installing on a fresh device
      * sees retrieve() return null and assumes there's no backup, when really
      * they just haven't authenticated.

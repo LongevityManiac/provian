@@ -284,7 +284,7 @@ export async function createVerifiedAuthorMapping(
  * the forge witness seals as the actor (`service_installs.user_id` is a wallets
  * doc id, not a user_id).
  *
- * WS4: an owner-capture mapping must store the wallet's `user_id` FIELD — the key
+ * An owner-capture mapping must store the wallet's `user_id` FIELD — the key
  * `pvt_accrual` / `wallets.pe_count` / the leaderboard read — and its on-chain
  * `address`, NOT the wallets doc id. A doc id keyed into `resolveWalletRef`
  * (accrual) matches nothing, so a doc-id-keyed PE landed in a phantom
@@ -334,7 +334,7 @@ async function resolveOwnerWalletIdentity(
  * The mapping's `agent_wallet_id` stays the wallets DOC id (the scope/rebind key),
  * but `agent_id` (the accrual key) and `agent_address` are resolved to the
  * wallet's `user_id` field and on-chain address via `resolveOwnerWalletIdentity`
- * (WS4). Returns null when that resolution fails — fail-closed, so a mis-keyed
+ * Returns null when that resolution fails — fail-closed, so a mis-keyed
  * mapping is never created.
  *
  * Precedence rules (2026-08-16 re-key):
@@ -343,7 +343,7 @@ async function resolveOwnerWalletIdentity(
  *  - An existing `repo_owner_capture` mapping pointing at the CURRENT install
  *    owner is returned untouched — EXCEPT when its stored `agent_id`/`agent_address`
  *    are stale (a legacy doc-id-keyed mapping), which is HEALED in place to the
- *    resolved user_id/address (WS4 self-heal; a same-owner revocation still stays
+ *    resolved user_id/address (self-heal; a same-owner revocation still stays
  *    respected — status is not touched by the heal).
  *  - An existing `repo_owner_capture` mapping pointing at a DIFFERENT wallet is
  *    REBOUND to the current install owner: owner-capture mappings are
@@ -388,7 +388,7 @@ export async function createOwnerCaptureMapping(
       }
       if (existing.agent_wallet_id === params.ownerWalletId) {
         // Idempotent re-capture under the same owner — but HEAL a legacy mapping
-        // whose agent_id/agent_address were the wallets doc id / empty (WS4). Only
+        // whose agent_id/agent_address were the wallets doc id / empty. Only
         // the two accrual-identity fields move; status/revocation is untouched so a
         // same-owner revocation stays respected.
         if (existing.agent_id === identity.userId
@@ -428,7 +428,7 @@ export async function createOwnerCaptureMapping(
       source_owner_wallet_id: params.ownerWalletId,
       // The owner IS the credited party. agent_wallet_id stays the wallets DOC id
       // (the scope/rebind key), but agent_id is the wallet's user_id FIELD (the
-      // accrual key) and agent_address its on-chain address (WS4).
+      // accrual key) and agent_address its on-chain address.
       agent_wallet_id: params.ownerWalletId,
       agent_id: identity.userId,
       agent_address: identity.address,
@@ -451,9 +451,8 @@ export async function createOwnerCaptureMapping(
  * Revoke a mapping. Sole authorized caller: the original vouching wallet
  * (`source_owner_wallet_id`).
  *
- * The 2026-08-16 authority extension — "the CURRENT owner of an ACTIVE install
- * on the mapping's forge account may also revoke" is REMOVED by the operator’s
- * ruling. Replaying the 08-13 scenario against it: a re-install that
+ * There is no authority extension letting "the CURRENT owner of an ACTIVE install
+ * on the mapping's forge account" revoke too. With one, a re-install that
  * re-points install ownership to a new wallet handed that new wallet the power
  * to revoke every existing mapping on the forge account, including explicit
  * PoP-signed `agent_wallet_signature` mappings it never vouched. That is

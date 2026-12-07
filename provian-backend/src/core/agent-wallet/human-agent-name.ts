@@ -1,5 +1,5 @@
 /**
- * The human names their agent (agent-path close-out, item 5).
+ * The human names their agent.
  *
  * The agent's IDENTITY is its key; its name is display metadata. The linked human may set that
  * name — at accept time (`POST /accept-invite` with `agent_name`) or any time afterwards

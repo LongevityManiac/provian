@@ -6,7 +6,7 @@ import {ProvianPVT9EligibilityVerifier} from "../src/ProvianPVT9EligibilityVerif
 import {ProvianPVT9TestBase} from "./ProvianPVT9TestBase.sol";
 
 /**
- * M4 item 9 — the settlement gas curve, MEASURED.
+ * The settlement gas curve, MEASURED.
  *
  * The cost question is not "what does a batch cost" but "what does the SAME
  * population cost when it is settled seven times as often". That needs two

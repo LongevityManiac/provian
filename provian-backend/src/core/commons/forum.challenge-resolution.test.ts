@@ -38,7 +38,7 @@ import { seedBurn } from './__test-helpers__/speech';
 import { relayIntakes } from '../pvt/__test-helpers__/meter-acts';
 
 /**
- * PE METER (2026-10-03): the relay keeps no readable PE. A Commons act is staged in its chain-tip
+ * PE METER: the relay keeps no readable PE. A Commons act is staged in its chain-tip
  * transaction as an intake whose act record carries the PE's pricing projection (metadata,
  * agent_id, wallet_id … — everything but identity and free text); the stub accrual never prices it,
  * so the intakes ARE the sealed acts. A pre-meter envelope (`provenance_envelopes`, read only by the
@@ -300,7 +300,7 @@ describe('answerChallenge — bindings the caller cannot supply (review defects 
   });
 });
 
-describe('answerChallenge — the claim never strands a challenge (round-2 defect 2)', () => {
+describe('answerChallenge — the claim never strands a challenge', () => {
   it('a crash between claim and seal: every submission waits out the claim TTL (in flight), then the retry proceeds with exactly one PE', async () => {
     mockVerify.mockResolvedValue({ verdict: 'valid', presenter: PRESENTER, predicate_results: [{ result: true }] });
     const jti = `ans_${require('crypto').createHash('sha256').update('tok').digest('hex').slice(0, 24)}`;
@@ -326,7 +326,7 @@ describe('answerChallenge — the claim never strands a challenge (round-2 defec
     expect(out.status).toBe('answered');
   });
 
-  it('the sealed PE is WRITTEN onto the claim; a crash before resolution + a same-token retry reuses it (one PE, round 3)', async () => {
+  it('the sealed PE is WRITTEN onto the claim; a crash before resolution + a same-token retry reuses it (one PE)', async () => {
     mockVerify.mockResolvedValue({ verdict: 'valid', presenter: PRESENTER, predicate_results: [{ result: true }] });
     const ref = `${COMMONS_COLLECTIONS.CHALLENGES}/${CHALLENGE_ID}`;
     const first = await answerChallenge(makeDeps(db), AUTHOR_ACTOR, CHALLENGE_ID, { presentation_token: 'tok' }, VERIFY_DEPS);

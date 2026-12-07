@@ -1,5 +1,5 @@
 /**
- * A time budget for meter work on the JS thread (findings, 2026-10-23).
+ * A time budget for meter work on the JS thread.
  *
  * React Native runs every tap, navigation and network callback on the one JS thread the meter's
  * crypto also uses. Live, a single synchronous proofs loop held that thread for minutes. A loop that
@@ -18,7 +18,7 @@ export const METER_SLICE_MS = 8;
 /**
  * How long the meter stays off the JS thread when it gives it back: one frame. A zero-delay timer
  * on iOS can fire again at once (React Native's native timer), which gives the screens almost no
- * room; a frame-long pause lets every pending touch, navigation and render run (live, 2026-10-23).
+ * room; a frame-long pause lets every pending touch, navigation and render run.
  */
 export const METER_YIELD_MS = 16;
 

@@ -143,7 +143,7 @@ describe('H4 startup wiring', () => {
     }
   });
 
-  // Shutdown coverage (2026-10-20): past the accrual end line Genesis admits nothing, and the relay
+  // Shutdown coverage: past the accrual end line Genesis admits nothing, and the relay
   // must still boot — the final settlement runs on it. A malformed line (Unknown = Block, an end
   // line at 0) must stop minting, never take the relay down.
   test.each(['1', 'not a number'])(

@@ -1,9 +1,9 @@
 /**
- * WS4 — Commons PE + entity write atomicity (forum / human-jobs / vouching).
+ * Commons PE + entity write atomicity (forum / human-jobs / vouching).
  *
  * Each Commons writer used to commit its entity document SEPARATELY from the PE
  * (the PE was only buffered), so a crash could leave an entity referencing a PE
- * whose document never landed. WS4 threads the entity write through generatePE's
+ * whose document never landed. The entity write is threaded through generatePE's
  * atomicEntityWrite hook so the PE document + entity document commit in ONE
  * Firestore transaction.
  *
@@ -29,7 +29,7 @@ import {
 } from '../pvt/__test-helpers__/fake-firestore';
 import { METER_RELAY_ACTS_COLLECTION, type RelayActIntake } from '../meter/meter-relay-authored';
 
-// PE METER (2026-10-03): the relay keeps no readable PE. What commits with the entity in the
+// PE METER: the relay keeps no readable PE. What commits with the entity in the
 // chain-tip transaction is the act's transient intake (act record + accrual inputs + the PE sealed
 // to its owner) — the replay source that makes the act durable. With the stub accrual here it is
 // never priced, so it stays staged and is what these tests observe.
@@ -54,7 +54,7 @@ function docsIn(db: FakeFirestore, collection: string): string[] {
 
 // ─── Forum ────────────────────────────────────────────────────────────────────
 
-describe('WS4 atomicity — forum.createPost', () => {
+describe('atomicity — forum.createPost', () => {
   const WALLET = 'wallet_forum';
   const seed = (db: FakeFirestore) => {
     db.store.set(`${COMMONS_COLLECTIONS.PROFILES}/${WALLET}`, {
@@ -137,7 +137,7 @@ describe('runtime boundary quarantine — human-jobs.postHumanJob', () => {
 
 // ─── Vouching ──────────────────────────────────────────────────────────────────
 
-describe('WS4 atomicity — vouching.vouchForParticipant', () => {
+describe('atomicity — vouching.vouchForParticipant', () => {
   const VOUCHER = 'wallet_voucher';
   const VOUCHEE = 'wallet_vouchee';
   const seed = (db: FakeFirestore) => {

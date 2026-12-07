@@ -57,7 +57,7 @@ export function createWalletOwnerAuthMiddleware(deps: WalletAuthDeps): RequestHa
     req.walletOwnerId = walletsQuery.docs[0].id;
     next();
    } catch (err) {
-    // F62: an extracted auth middleware answers 4xx/503 rather than rejecting.
+    // An extracted auth middleware answers 4xx/503 rather than rejecting.
     // The `sub` charset guard in verifyWalletAuthToken already prevents the
     // `.doc()` crash; this is defense-in-depth for any transient error.
     console.error('[WalletOwnerAuth] middleware error:', err);

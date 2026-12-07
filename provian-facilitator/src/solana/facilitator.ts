@@ -231,7 +231,7 @@ export class SolanaFacilitator {
     if (!v.ok) {
       // A retried /settle for a transaction we already broadcast no longer simulates (it landed) and
       // its presentation is spent: answer from its settlement record — same terms only — so a
-      // settled payment is never reported failed on a retry (M2, the Base rule).
+      // settled payment is never reported failed on a retry (the Base rule).
       const prior = await this.priorSettlementFor(payload, req);
       if (prior) return prior;
       return fail(v.reason, v.payer, v.message);
@@ -291,7 +291,7 @@ export class SolanaFacilitator {
       }
     }
 
-    // M2 (fix run 2026-10-24), the Base rule: sign first (the fee payer's signature IS the
+    // The Base rule: sign first (the fee payer's signature IS the
     // transaction id), record it `submitted`, THEN broadcast. A broadcast that throws is an unknown
     // outcome — the node may have accepted it — so it waits for the chain like any other, and a
     // retried /settle or the scheduled reconciliation resolves it. Only an attempt that provably
@@ -331,7 +331,7 @@ export class SolanaFacilitator {
    * Scheduled: resolve Solana `submitted` records whose confirmation wait was lost (a lost RPC
    * answer, an instance that died) from the chain — confirmed and witnessed, failed on chain, or,
    * once the cluster still knows no such transaction well past any blockhash lifetime, closed as
-   * never landed (M2, fix run 2026-10-24). One non-waiting lookup per record.
+   * never landed. One non-waiting lookup per record.
    */
   async reconcileStaleSubmitted(olderThanMs = 120_000, limit = 10): Promise<{ scanned: number; resolved: number }> {
     const stale = await this.deps.store.listStaleSubmitted(this.deps.now() - olderThanMs, limit, 'solana');

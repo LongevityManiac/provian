@@ -1,5 +1,5 @@
 /**
- * at birth over MCP (OPEN_ITEMS L381): a hosted agent learns its birth anchor at
+ * at birth over MCP: a hosted agent learns its birth anchor at
  * wallet_challenge (when it has a link code), seals its OWN key in its own runtime, and wallet_create
  * creates the wallet AND escrows the ciphertext in one call, with the credential the create just
  * issued. escrow_target / recovery_escrow cover the agent that could not escrow at birth.

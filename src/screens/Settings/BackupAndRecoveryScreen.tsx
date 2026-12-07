@@ -31,7 +31,7 @@ const BackupAndRecoveryScreen = ({ navigation }: any) => {
     const [passkeyBackup, setPasskeyBackup] = useState(false);
     const loadState = useCallback(async () => {
         const provider: 'icloud' | 'googleDrive' = Platform.OS === 'ios' ? 'icloud' : 'googleDrive';
-        // [Group 8] last-backup and seed-exported are read via hmacAsyncStorage
+        // last-backup and seed-exported are read via hmacAsyncStorage
         // so a filesystem-access attacker cannot spoof these flags to mislead
         // the user into thinking they have a current backup or have exported
         // their seed when they have not. backup_skipped is a soft preference

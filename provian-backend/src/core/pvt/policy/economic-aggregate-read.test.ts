@@ -1,5 +1,5 @@
 /**
- * The accrual-time aggregate's PRE-METER maintenance (M5 close-out): seal
+ * The accrual-time aggregate's PRE-METER maintenance: seal
  * atomicity, roll-forward, backfill idempotence, and drift detection by sweep,
  * over legacy `pe_history` rows.
  *

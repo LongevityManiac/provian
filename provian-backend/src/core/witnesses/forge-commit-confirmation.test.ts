@@ -982,7 +982,7 @@ describe('authorship comes from the provider, never the delivery', () => {
     // The push record was read on its second page, inside the window around the delivery.
     const eventCalls = provider.calls.filter((c) => c.url.includes('/events?'));
     expect(eventCalls).toHaveLength(2);
-    // The window opens two days before the commit was made (2026-11-30) and closes after the delivery.
+    // The window opens two days before the commit was made and closes after the delivery.
     expect(eventCalls[0].url).toContain('after=2026-11-28');
     expect(eventCalls[0].url).toContain('before=2026-12-03');
   });

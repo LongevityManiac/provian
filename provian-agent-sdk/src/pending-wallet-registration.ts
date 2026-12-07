@@ -657,7 +657,7 @@ export async function resumeAgentWalletRegistration(
   prepared = loaded.snapshot.prepared;
   const signature = signMessage(prepared.privateKey, challengePayload.challenge);
 
-  // --- Parent authorization (HIGH-2 Wave 4 /) ---
+  // --- Parent authorization ---
   // For a child snapshot, obtain the parent proof-of-authorization now. The PoP
   // is ephemeral (bound to {parent_wallet_id, child_address} with a short TTL)
   // and is NOT part of the durable snapshot or the relay fingerprint, so it is
@@ -786,7 +786,7 @@ export async function resumeAgentWalletRegistration(
       'PUBLIC_KEY_MISMATCH',
     );
   }
-  // / OPEN_ITEMS L381: every agent is escrowed for recovery AT BIRTH. When the relay names
+  // Every agent is escrowed for recovery AT BIRTH. When the relay names
   // the key to seal to (the inviting code's anchor, its issuer's published anchor, or — for a
   // parent-spawned child — the inherited human's published anchor), seal THIS key to it on this
   // machine and escrow the ciphertext before returning, on every creation path (the hosted

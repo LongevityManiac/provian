@@ -11,8 +11,8 @@ import { privateRetentionCollection } from '../provenance/private-retention';
  * unless it is named in `SANCTIONED_PENDING_EVIDENCE_PROMOTERS` "a promotion
  * out of pending_evidence may exist only behind the bound canonical-event
  * verifier and a recorded decision", and adding the name there IS the decision
- * being recorded. This module is that name. The recorded decision is the operator’s
- * ruling (completion earning: a genuinely completed job earns whether or
+ * being recorded. This module is that name. The recorded decision is the completion-earning
+ * rule (a genuinely completed job earns whether or
  * not an on-chain escrow release exists; the counterparty confirmation
  * corroborates the deliverer's work PE — it lifts, it never double-pays). The
  * bound verifier is `completion-verifier.ts` the promotion below runs ONLY on
@@ -47,7 +47,7 @@ import { privateRetentionCollection } from '../provenance/private-retention';
  * inlet's takeover deferral and the on-chain witness's takeover pre-check
  * read;
  * 7. applies the (−before, +after) delta to the row's accrual-time economic
- * aggregates (M5 — EVERY post-seal mutation of an economic field
+ * aggregates (EVERY post-seal mutation of an economic field
  * goes through the aggregate primitive, in the SAME transaction as the
  * mutation). `pending_evidence → eligible` is exactly such a mutation: a
  * held row projects ZERO settlement input, a promoted one projects its
@@ -192,7 +192,7 @@ export async function applyCompletionPromotionInTransaction(
   const patch = completionPromotionPatch(before, input);
   const after: Record<string, unknown> = { ...before, ...patch };
 
-  // M5 — the aggregate delta of this status flip. READ (load) here, with
+  // The aggregate delta of this status flip. READ (load) here, with
   // every other read of this transaction already done and before any write;
   // WRITTEN (commit) below, beside the row patch, in this same transaction.
   const aggregateWriter = new EconomicAggregateWriter(db, txn, input.nowMs);

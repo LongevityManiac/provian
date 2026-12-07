@@ -1,5 +1,5 @@
 /**
- * F46 — fail-closed selection of the users doc that POST /v1/users/recover should
+ * fail-closed selection of the users doc that POST /v1/users/recover should
  * rotate credentials for, given the users docs matching a wallet_address and the
  * set of user ids that own a first-party human `wallets` doc for that address.
  *
@@ -8,18 +8,18 @@
  * prevents at the source) it rotated an ARBITRARY one — an attacker's shell doc
  * could win. This decides fail-closed.
  *
- * (moto restore): the HUMAN WALLET OWNER IS AUTHORITATIVE. A `wallets` doc of
+ * The HUMAN WALLET OWNER IS AUTHORITATIVE. A `wallets` doc of
  * type 'human' is written only through the authenticated register path, under an
  * address-uniqueness index, so it is the relay's own record of whose wallet this
  * address is. `users.wallet_address` is a best-effort denormalization that
- * pre-F46 accounts never carried — matching ONLY on it sent a real key holder
+ * older accounts never carried — matching ONLY on it sent a real key holder
  * whose users doc lacked the field down the "no existing user" branch, which
  * minted a fresh shell user with no human wallet (every human-wallet route then
  * 404s "no first-party human wallet found for this account"). So:
  * - exactly one owner → that user, whether or not its users doc carries the
  * address (`owner` when it does not, so the caller loads and backfills it);
  * - more than one owner → ambiguous (refuse);
- * - no owner → the F46 users-doc rule: one match → it, several → ambiguous.
+ * - no owner → the users-doc rule: one match → it, several → ambiguous.
  * Pure so the fail-closed rule is unit-testable.
  */
 

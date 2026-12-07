@@ -1,5 +1,5 @@
 /**
- * createPool runtime type guards (F39 — guard extension, S2 2026-09-10).
+ * createPool runtime type guards (finite-number guard extension).
  *
  * The finite-number guard shipped only in escrow.ts. pools.ts's
  * `threshold_usdc`, `deadline_hours` and `max_contributors` checks used bare
@@ -55,7 +55,7 @@ function makeDeps(): { deps: AgentBankDeps; setMock: jest.Mock; updateMock: jest
 
 beforeEach(() => jest.clearAllMocks());
 
-describe('createPool — F39 finite-number guards (RED controls)', () => {
+describe('createPool — finite-number guards (RED controls)', () => {
   it.each([['50'], ['abc'], [''], [NaN], [Infinity]])(
     'rejects a non-finite threshold_usdc (%p) before any Firestore/PE write',
     async (bad) => {

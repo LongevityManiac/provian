@@ -2,7 +2,7 @@ import { ActionTouchable } from './ScreenActions';
 import { ActionWallet } from '../core/security/ActionWallet';
 import { withBiometricAction } from '../core/security/biometricAction';
 /**
- * Buying PE Archive space, start to finish (PE Archive human-path run, 2026-10-07).
+ * Buying PE Archive space, start to finish.
  *
  * The sheet a person sees after tapping "Turn on" or "Buy another 1 GB". It always shows, in order:
  * what they are buying and from which balance (checked BEFORE Face ID — the operator’s first purchase died

@@ -3167,7 +3167,7 @@ describe(' witness check on release 91 — the harness\'s own children never rea
     expect((await runG(build(false), new FakeLedger())).plugin.getState()).toBe('active');
   });
 
-  /** The review-round-2 shape: one process runs an old-wrapper command and, right behind it with no check, a new-wrapper one. */
+  /** The mixed-wrapper shape: one process runs an old-wrapper command and, right behind it with no check, a new-wrapper one. */
   function mixedPair(tl: RawTimeline, fixed: ProcEntry[], c: number): void {
     const w2 = proc(HARNESS.pid, W2R); const w2k = proc(w2.pid, ['date']);
     commandThen(tl, fixed, HARNESS.pid, ['id', String(c)], [[w2, w2k], [w2]]);

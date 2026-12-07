@@ -20,7 +20,7 @@ const relay = vi.hoisted(() => ({
   subscribeToPromise: vi.fn(() => () => undefined),
 }));
 
-// The detailed read derives from the plain one, as the service's own does (2026-10-17).
+// The detailed read derives from the plain one, as the service's own does.
 Object.assign(relay, {
   checkPromiseStatusDetailed: vi.fn(async (...args: unknown[]) => {
     const doc = await (relay.checkPromiseStatus as unknown as (...a: unknown[]) => Promise<unknown>)(...args);

@@ -367,9 +367,9 @@ describe('vacuous_pass', () => {
     s.set('pvt_mint_batches/b_one', { marked: true, mint_tx_hash: tx });
     s.set('pvt_mint_batches/b_two', { marked: false });
     s.set('pvt_mint_batch_snapshots/b_one', { sorted_pe_ids: [], leaves: [] });
-    // 3 orphan snapshots (no matching batch doc). these now also enter
-    // C2/C3's population (1 batch-with-snapshot + 3 orphans = 4), which is the
-    // scope defect S5 fixed — they carry the very arrays those checks validate.
+    // 3 orphan snapshots (no matching batch doc). These also enter
+    // C2/C3's population (1 batch-with-snapshot + 3 orphans = 4): they carry
+    // the very arrays those checks validate.
     for (const id of ['orph_a', 'orph_b', 'orph_c']) {
       s.set(`pvt_mint_batch_snapshots/${id}`, { merkle_root: '0xdead' });
     }
@@ -490,7 +490,7 @@ describe('vacuous_pass', () => {
 });
 
 describe('launch window reset EARLIER, still DISARMED', () => {
-  it('records the shifted window; activation Phase 2 has now ARMED it', () => {
+  it('records the shifted window; grant-issuance activation has ARMED it', () => {
     expect(PROPOSED_GENESIS_CAMPAIGN_POLICY.window.start_ms).toBe(1_785_715_200_000);
     expect(PROPOSED_GENESIS_CAMPAIGN_POLICY.window.end_ms).toBe(1_798_761_600_000);
     expect(new Date(PROPOSED_GENESIS_CAMPAIGN_POLICY.window.start_ms!).toISOString())
@@ -514,10 +514,10 @@ describe('launch window reset EARLIER, still DISARMED', () => {
     expect(PROPOSED_GENESIS_CAMPAIGN_POLICY.window.start_ms! - 1_785_628_800_000)
       .toBe(1 * 86_400_000);
 
-    // activation Phase 2 is the separate off-chain grant-issuance activation:
+    // Grant issuance is armed by its own separate off-chain activation:
     // recording dates was not arming; this flip is. The comprehensive
     // RED control for these constants (revert any one → validateManifest rejects)
-    // lives in genesis-policy-engine.test.ts "armed proposal (Phase 2,)".
+    // lives in genesis-policy-engine.test.ts "armed proposal and fail-closed activation".
     expect(PROPOSED_GENESIS_CAMPAIGN_POLICY.arming.grants_enabled).toBe(true);
     expect(PROPOSED_GENESIS_CAMPAIGN_POLICY.arming.state)
       .toBe('armed_by_explicit_pvt9_activation');

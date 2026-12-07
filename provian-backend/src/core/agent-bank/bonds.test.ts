@@ -1,5 +1,5 @@
 /**
- * Insurance Bonds - Unit Tests (Phase 5)
+ * Insurance Bonds - Unit Tests
  *
  * Tests bond sizing, trust discount computation, self-claim rejection,
  * withdrawal blocking with pending claims, and bond lifecycle.
@@ -54,7 +54,7 @@ jest.mock('../onchain/tx-verifier', () => ({
     blockNumber: 12345,
     confirmations: 5,
   }),
-  // Pass-2 (#10): fileClaim decodes the ClaimFiled event + recovers the claimId.
+  // fileClaim decodes the ClaimFiled event + recovers the claimId.
   verifyEvmClaimFiled: jest.fn().mockResolvedValue({
     ok: true,
     onchainClaimId: '0x' + 'c'.repeat(64),

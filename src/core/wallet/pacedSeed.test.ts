@@ -1,5 +1,5 @@
 /**
- * The paced BIP-39 seed (findings, 2026-10-23): byte-identical to @scure/bip39's
+ * The paced BIP-39 seed: byte-identical to @scure/bip39's
  * mnemonicToSeedSync on the BIP-39 reference vectors, and it gives the JS thread back while it runs.
  * RED controls: a wrong passphrase or one changed word gives another seed; a slice that never ends
  * never yields.

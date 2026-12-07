@@ -43,8 +43,8 @@ import {
 /**
  * WalletConnect Project ID
  *
- * SECURITY NOTE: G-1 Exception
- * ============================
+ * SECURITY NOTE: client-side ID exception
+ * =======================================
  * The WalletConnect Project ID must be included client-side because the
  * WalletConnect SDK initializes a WebSocket connection directly from the client.
  * This is acceptable because:
@@ -516,7 +516,7 @@ class WalletConnectService {
     }
 
     /**
-     * [H3, fix run 2026-10-24] The execution-time verdict for THIS request decides whether the strong
+     * The execution-time verdict for THIS request decides whether the strong
      * confirmation is required; the screen's copy of a verdict never does. Refused unless the
      * confirmation names this request, carries the phrase, and the cooling-off has elapsed.
      */
@@ -608,7 +608,7 @@ class WalletConnectService {
                 return null;
             }
 
-            // [F16] Everything else is UNRECOGNIZED typed data. An EIP-712 signature
+            // Everything else is UNRECOGNIZED typed data. An EIP-712 signature
             // can move funds, so it must never land on the least-restrictive path.
             // Fail closed to hard_confirm + a "could not verify" banner.
             return makeUnknownTypedDataVerdict();
@@ -727,7 +727,7 @@ class WalletConnectService {
      * Sign a personal_sign or eth_signTypedData request.
      * Uses SeedManager.getEVMPrivateKey() for proper secp256k1 signing.
      *
-     * [Group 1 / M-2 / H-1] All WalletConnect sign methods go through a
+     * All WalletConnect sign methods go through a
      * fresh biometric session prompt. This closes the cross-domain replay
      * surface where a malicious dApp could request a signature of an
      * arbitrary message that the relay credential recovery path would
@@ -790,7 +790,7 @@ class WalletConnectService {
                 // non-spend shape — no spend authority, biometric-only.
                 return this.handlePlainTypedDataSign(request, typedData, permit, sessionChainId, biometricAction);
             }
-            // [F16] Unrecognized typed data — an EIP-712 signature can move funds
+            // Unrecognized typed data — an EIP-712 signature can move funds
             // (EIP-3009, Seaport/order signing, meta-tx). [Invariant #7] It must NOT
             // reach the least-restrictive biometric-only branch; fail closed to the
             // governed hard_confirm path.
@@ -871,7 +871,7 @@ class WalletConnectService {
         }
         this.assertStrongConfirmation(request, verdict, confirmation);
 
-        // [Group 1 / M-2] Biometric session, IN ADDITION to governance.
+        // Biometric session, IN ADDITION to governance.
         return await withBiometricAction(translate('biometricPrompts.signRequestFrom', `Sign request from ${request.peerMeta.name}`, { dapp: request.peerMeta.name }), async (biometricAction) => {
             assertBiometricAction(biometricAction);
             const privateKey = await SeedManager.getEVMPrivateKey(biometricAction);
@@ -903,7 +903,7 @@ class WalletConnectService {
             const types = signableTypes(typedData);
             try {
                 const signature = await wallet.signTypedData(typedData.domain, types, typedData.message);
-                // [Pass-2 #29] Record the gasless permit's authorized USD into the
+                // Record the gasless permit's authorized USD into the
                 // daily on-chain accumulator so the daily cap binds on spend authority
                 // granted by SIGNATURE too — not only broadcast sends (which record on
                 // the tx hash, line ~1016). A permit has no tx hash, so we dedupe by
@@ -988,7 +988,7 @@ class WalletConnectService {
     }
 
     /**
-     * [F16] Governed sign path for UNRECOGNIZED typed data — an EIP-712 struct
+     * Governed sign path for UNRECOGNIZED typed data — an EIP-712 struct
      * that is neither a decodable spend permit nor an allowlisted non-spend shape.
      * An EIP-712 signature can move funds (EIP-3009 transferWithAuthorization,
      * Seaport / order signing, gasless meta-transactions), so it must NEVER land on
@@ -1106,7 +1106,7 @@ class WalletConnectService {
         }
         this.assertStrongConfirmation(request, verdict, confirmation);
 
-        // [Group 1 / M-2] Biometric session, IN ADDITION to governance.
+        // Biometric session, IN ADDITION to governance.
         return await withBiometricAction(translate('biometricPrompts.approveTransactionVia', `Approve transaction via ${dappName}`, { dapp: dappName }), async (biometricAction) => {
             assertBiometricAction(biometricAction);
 
@@ -1235,7 +1235,7 @@ class WalletConnectService {
                     // approveRequest notifies the dApp and the screen surfaces the revert.
                     throw new Error(`Transaction reverted on-chain. Tx: ${txResponse.hash}`);
                 }
-                // WS5: record the governed spend into the daily accumulator AFTER a
+                // Record the governed spend into the daily accumulator AFTER a
                 // CONFIRMED (non-reverted) tx so the daily on-chain cap accumulates for
                 // value that actually moved. Scope 'wallet-owner' matches
                 // ownerRequest().agentId; the tx hash is the dedupe id. Only priced
@@ -1319,7 +1319,7 @@ class WalletConnectService {
                 result = await this.handleSignRequest(request, biometricAction, confirmation);
             }
         } catch (err) {
-            // [Pass-2 #30] The handler threw at EXECUTION time — an execution-time
+            // The handler threw at EXECUTION time — an execution-time
             // governance denial (governance is re-evaluated here at execution,
             // closing the pre-eval TOCTOU) or a signing/broadcast failure. Previously this propagated straight to
             // the screen, which only Alert.alert'd and never told the dApp, so the
@@ -1361,7 +1361,7 @@ class WalletConnectService {
     }
 
     /**
-     * [Pass-2 #30] Send a JSON-RPC error to the dApp for a request that failed at
+     * Send a JSON-RPC error to the dApp for a request that failed at
      * EXECUTION time (a governance denial, or a signing / broadcast
      * failure), so the dApp gets an immediate, explicit rejection instead of
      * hanging until its own timeout. A wallet-side USER REJECTION — a policy

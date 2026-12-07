@@ -1,11 +1,9 @@
 /**
  * Setup-command builders — the ONE source for every emitted "paste this line"
- * onboarding command (production-effect audit 2026-08-16, item 5;  single
- * source).
+ * onboarding command.
  *
- * Pre-flip the @provian/* packages are unpublished (npm E404), so a fresh
- * recipient can only complete setup through the hosted relay API itself. Every
- * surface that hands out a runnable line (the email-command route, the agent
+ * A fresh recipient completes setup through the hosted relay API itself, with no
+ * package install. Every surface that hands out a runnable line (the email-command route, the agent
  * device-invite, /v1/setup/generate-token) therefore builds it HERE, as a
  * plain curl call to the exact live endpoint that consumes the embedded token:
  *
@@ -22,8 +20,7 @@
  * replay keyed on registration_id_sha256, and a replay returns the original
  * registration instead of burning a second device.
  *
- * At public launch the npm packages publish and the npx one-liners return
- * (B5 flip act); until then no surface may emit a bare `npx @provian/...` line.
+ * No surface emits a bare `npx @provian/...` line.
  *
  * EXCEPTION — the human "Connect a computer" device path now routes through the
  * hosted bootstrap rail instead of the raw register curl below: the app and the

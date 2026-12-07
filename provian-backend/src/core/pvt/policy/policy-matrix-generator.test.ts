@@ -45,7 +45,7 @@ const mobileSource = fs.readFileSync(
  * So every run of this suite emits its own conditions. This is instrumentation,
  * NOT a guard: it asserts nothing and can never fail the suite on its own. A
  * tripwire that can red the build is a new flake source, which is the opposite
- * of the ruling.
+ * of the intent.
  *
  * WHAT IT CAPTURES AND WHY EACH ITEM EARNS ITS PLACE:
  * - `seed` / `ordering` the operator named these. Jest's `--randomize` seed and this
@@ -117,8 +117,8 @@ describe('PVT policy matrix completeness generator', () => {
     // mobile ActionType union with the matrix deletion (203 → 200); adds
     // link_spend, the Stripe Link spend witness (200 → 201).
     const parsed = parseActionTypeUnion(mobileSource);
-    // +human_approval; +7 Commons communication types; 2026-09-23 (fact-base item 3):
-    // -1 — the union now ends at agent_insurance_payout_executed.
+    // +human_approval; +7 Commons communication types; -1 never-wired record_only
+    // row — the union now ends at agent_insurance_payout_executed.
     expect(parsed.size).toBe(210);
     expect(parsed.has('wallet_created')).toBe(true);
     expect(parsed.has('agent_insurance_payout_executed')).toBe(true);
@@ -182,7 +182,7 @@ describe('PVT policy matrix completeness generator', () => {
       }>;
     };
     expect(artifact.policy_version).toBe(PROPOSED_ACTION_POLICY_MANIFEST.policy_version);
-    expect(artifact.counts.mobile).toBe(210); // -3 retired-ladder aliases; +link_spend; +human_approval; +7 Commons communication types; 2026-09-23: -1 (fact-base item 3)
+    expect(artifact.counts.mobile).toBe(210); // -3 retired-ladder aliases; +link_spend; +human_approval; +7 Commons communication types; -1 never-wired row
     const files = artifact.rows.flatMap((row) => row.maintained_sources.static_emitter_files);
     expect(files.some((file) => file.endsWith('.tsx'))).toBe(true);
     expect(files.some((file) => file.startsWith('provian-agent-sdk/src/'))).toBe(true);

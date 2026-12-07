@@ -61,7 +61,7 @@ export const VIEM_CHAINS: Record<SupportedChain, ViemChain> = {
  * network's token.
  *
  * It used to be PVTv8 `0x50D6F1Ff…4BAa` (the 2026-06-26 EOA-admin cascade).
- * That was correct through the Pass-3 redeploy and went stale at the
+ * That was correct through the earlier institution redeploy and went stale at the
  * succession, which cut the kernel over and did not update this literal — the
  * token allowlist was excluded from the `contract-addresses.ts` consolidation
  * (that module resolves protocol CONTRACTS, not tokens, so no per-file literal
@@ -74,8 +74,7 @@ export const VIEM_CHAINS: Record<SupportedChain, ViemChain> = {
  *
  * Arbitrum / Optimism still name PVTv4 `0x9193BD19…50bd3`. PVT consolidated to
  * Base-only on 2026-05-12, so those two entries are dead weight; they are left
- * UNCHANGED here deliberately rather than swept in on a Base-scoped fix — see
- * the note in OPEN_ITEMS.md.
+ * UNCHANGED here deliberately rather than swept in on a Base-scoped fix.
  */
 export const TOKEN_ALLOWLIST: Record<SupportedChain, Record<AllowlistedToken, TokenInfo>> = {
   base: {
@@ -100,13 +99,13 @@ export const TOKEN_ALLOWLIST: Record<SupportedChain, Record<AllowlistedToken, To
  * resolved from the single source of truth in `contract-addresses.ts` (env
  * override → deployment-JSON default) — NOT local literals — so the live
  * BondPool `0x6b09E9C7…` and EscrowV4 `0x96560fDF…` are allowlisted and the
- * retired, Pass-3 and PVTv8-cascade contracts are not. Ships the
+ * retired, earlier and PVTv8-cascade contracts are not. Ships the
  * live BondPool on Base so the postBond/renewBond helpers have an allowlisted target,
  * plus the USDC-principal escrow contracts on every chain so
  * CommonsInstitutions.releaseEscrow's depositor-side ProvianEscrow.releaseEscrow(bytes32)
  * broadcast passes the `sendTransaction` guard. The guard treats these as
  * allowed `to` addresses alongside the tokens above. (PVT-principal escrows
- * are Base-only on the same institution deployment EscrowV4 — B15,; see evm-escrow.ts.)
+ * are Base-only on the same institution deployment EscrowV4; see evm-escrow.ts.)
  */
 function baseContractAllowlist(): Record<string, `0x${string}`> {
   const entries: Record<string, `0x${string}`> = {};
@@ -114,9 +113,9 @@ function baseContractAllowlist(): Record<string, `0x${string}`> {
   if (bondPool) entries.BondPool = bondPool;
   const escrow = resolveEscrowUsdcAddress('base');
   if (escrow) entries.EscrowUSDC = escrow;
-  // Capital pool (Pass-3 PoolV3) so CommonsInstitutions.withdrawFromPool's contributor-side
+  // Capital pool (PoolV3) so CommonsInstitutions.withdrawFromPool's contributor-side
   // ProvianPool.withdrawContribution(bytes32) broadcast passes the sendTransaction
-  // target guard (P4-01).
+  // target guard.
   const pool = resolvePoolAddress('base');
   if (pool) entries.Pool = pool;
   return entries;

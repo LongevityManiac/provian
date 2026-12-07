@@ -66,10 +66,9 @@ import { useTranslation } from 'react-i18next';
 import KeyboardSafeScrollView from '../../components/KeyboardSafeScrollView';
 import BackButton from '../../components/BackButton';
 
-// F-06: Recovery PIN tiered retry lockout.
-// Mirrors the BiometricSetupScreen pattern. Wave 6 LOW-1 (re-audit
-// docs/audit/chunk_h_reaudit_2026_05.md §4 LOW-1): the lockout
-// counter and timestamp are now wrapped via hmacAsyncStorage so a
+// Recovery PIN tiered retry lockout.
+// Mirrors the BiometricSetupScreen pattern. The lockout
+// counter and timestamp are wrapped via hmacAsyncStorage so a
 // tampered value (rooted device, backup-scrape edit) fails MAC
 // verification and resets to zero failures. Defense-in-depth, not
 // load-bearing: an attacker who can write the on-disk state can also
@@ -153,20 +152,20 @@ type RecoveryState =
     | 'choose_backup'
     | 'enter_pin'
     | 'decrypting'
-    // B-1 (audit 2026-05-11): a wallet already exists on this device.
+    // A wallet already exists on this device.
     // Decryption succeeded but importMnemonic is gated until the user
     // types REQUIRED_CONFIRMATION_PHRASE AND passes biometric.
     | 'overwrite_confirm'
     | 'overwrite_applying'
     // Wallet is recovered + accessible, but the biometric prompt that unlocks
     // the seed-derived PE archive was declined/unavailable. Offer Retry / Skip
-    // rather than silently completing with empty Activity (WS7 follow-up).
+    // rather than silently completing with empty Activity.
     | 'restore_retry'
     | 'success'
     | 'not_found'
     | 'error';
 
-// F-09: Recovery accepts the full alphanumeric range on both platforms
+// Recovery accepts the full alphanumeric range on both platforms
 // (iOS creation stays 6-digit numeric in CloudBackupConfirmScreen; this
 // screen only runs on the recovery side, where users may have created
 // the backup on another platform and need to type the longer alphanumeric
@@ -190,7 +189,7 @@ const CloudRecoveryScreen = ({ navigation }: any) => {
     const [backups, setBackups] = useState<CloudBackupEntry[]>([]);
     const [selectedBackupKey, setSelectedBackupKey] = useState<string>(PRIMARY_BACKUP_KEY);
 
-    // B-1 (audit 2026-05-11): when the device already has a wallet, the
+    // When the device already has a wallet, the
     // decrypted payload is held here pending the user typing the
     // confirmation phrase + passing biometric. This state never persists
     // outside the component lifetime.
@@ -198,16 +197,16 @@ const CloudRecoveryScreen = ({ navigation }: any) => {
     const [confirmText, setConfirmText] = useState('');
     const [confirmError, setConfirmError] = useState<string | null>(null);
 
-    // UX-1 (2026-06-13): true when the restored seed already matched the
+    // True when the restored seed already matched the
     // wallet on this device - a no-op restore. Drives a calm success
     // message ("already on this device") instead of the recovery framing.
     const [alreadyOnDevice, setAlreadyOnDevice] = useState(false);
 
-    // F-06: lockout state. lockoutRemainingMs > 0 disables the Decrypt button
+    // Lockout state. lockoutRemainingMs > 0 disables the Decrypt button
     // and surfaces the wait time. A 1s ticker decrements it.
     const [lockoutRemainingMs, setLockoutRemainingMs] = useState(0);
 
-    // WS7 follow-up: true while a history-restore attempt (initial / Retry /
+    // True while a history-restore attempt (initial / Retry /
     // Skip) is in flight, so the retry panel can show a spinner + disable buttons.
     const [restoringHistory, setRestoringHistory] = useState(false);
 
@@ -217,7 +216,7 @@ const CloudRecoveryScreen = ({ navigation }: any) => {
         checkForBackup();
     }, []);
 
-    // F-06: On mount, check whether a prior lockout is still active.
+    // On mount, check whether a prior lockout is still active.
     useEffect(() => {
         (async () => {
             const { isLocked, remainingMs } = await getRecoveryLockoutStatus();
@@ -225,7 +224,7 @@ const CloudRecoveryScreen = ({ navigation }: any) => {
         })();
     }, []);
 
-    // F-06: Tick the lockout countdown once a second while it's active.
+    // Tick the lockout countdown once a second while it's active.
     useEffect(() => {
         if (lockoutRemainingMs <= 0) return;
         const id = setInterval(() => {
@@ -234,7 +233,7 @@ const CloudRecoveryScreen = ({ navigation }: any) => {
         return () => clearInterval(id);
     }, [lockoutRemainingMs]);
 
-    // F-09: No auto-submit. Recovery accepts variable-length alphanumeric
+    // No auto-submit. Recovery accepts variable-length alphanumeric
     // input on both platforms, so we cannot infer "user is done typing"
     // from length alone. The user taps Decrypt explicitly.
 
@@ -373,7 +372,7 @@ const CloudRecoveryScreen = ({ navigation }: any) => {
                 ['@provian_cloud_backup_enabled', 'true'],
             ]);
 
-            // F-06: success clears the failure counter and any active lockout.
+            // Success clears the failure counter and any active lockout.
             await resetRecoveryLockout();
             setLockoutRemainingMs(0);
 
@@ -410,7 +409,7 @@ const CloudRecoveryScreen = ({ navigation }: any) => {
             throw new Error(t('cloudRecovery.finishSetupFailed'));
         }
 
-        // #3 (Pass-2 WS7) + WS7 follow-up: restore the PE activity history. The
+        // Restore the PE activity history. The
         // archive is encrypted with a SEED-DERIVED key (getMnemonic, biometric-
         // SESSION gated), and the cloud-PIN flow establishes no session (the PIN
         // only decrypts the cloud blob). A DECLINED prompt must NOT silently
@@ -424,7 +423,7 @@ const CloudRecoveryScreen = ({ navigation }: any) => {
     };
 
     /**
-     * WS7 follow-up: run the post-recovery PE-history restore and map the
+     * Run the post-recovery PE-history restore and map the
      * outcome to UI. A declined biometric → 'restore_retry' (Retry / Skip),
      * NEVER a silent empty-Activity success. Wallet access is already granted
      * (completeOnboarding ran), so this only governs history + which screen
@@ -449,7 +448,7 @@ const CloudRecoveryScreen = ({ navigation }: any) => {
     const handleSkipHistoryRestore = () => { void runHistoryRestore('skip'); };
 
     /**
-     * B-1 (audit 2026-05-11): the user typed the confirmation phrase and
+     * The user typed the confirmation phrase and
      * tapped "Replace wallet". Run the biometric prompt, then re-attempt
      * commitDecryptedRecovery with the overwrite confirmation. On any
      * failure stay on the confirm screen with an error.
@@ -504,7 +503,7 @@ const CloudRecoveryScreen = ({ navigation }: any) => {
             return;
         }
 
-        // F-06: Refuse decrypt while the lockout window is active. Re-read
+        // Refuse decrypt while the lockout window is active. Re-read
         // the HMAC-protected lockout state (rather than trusting React
         // state) so a foregrounded app doesn't bypass a lockout written
         // before backgrounding.
@@ -541,7 +540,7 @@ const CloudRecoveryScreen = ({ navigation }: any) => {
                 return;
             }
 
-            // B-1 (audit 2026-05-11): if a wallet already exists on this
+            // If a wallet already exists on this
             // device, defer to the overwrite-confirmation gate before
             // touching SecureStore. Without this, a returning user with a
             // funded wallet who lands here from RecoveryStartScreen / a
@@ -681,7 +680,7 @@ const CloudRecoveryScreen = ({ navigation }: any) => {
                     ) : state === 'not_found' || state === 'read_failed' ? (
                         <Ionicons name="cloud-offline" size={56} color="#8B929E" />
                     ) : state === 'overwrite_confirm' || state === 'overwrite_applying' ? (
-                        // B-1: red triangle warning for the overwrite gate.
+                        // Red triangle warning for the overwrite gate.
                         <Ionicons name="warning" size={56} color="#E63946" />
                     ) : state === 'restore_retry' ? (
                         <Ionicons name="time-outline" size={56} color="#4A8EE8" />
@@ -795,7 +794,7 @@ const CloudRecoveryScreen = ({ navigation }: any) => {
                     </View>
                 )}
 
-                {/* B-1 (audit 2026-05-11): overwrite confirmation gate.
+                {/* Overwrite confirmation gate.
                     Deliberately friction-heavy - typed phrase + biometric.
                     Without this, a returning user with a funded wallet who
                     reaches CloudRecovery via a back-stack pop or deep link
@@ -854,7 +853,7 @@ const CloudRecoveryScreen = ({ navigation }: any) => {
                     </View>
                 )}
 
-                {/* WS7 follow-up: history-restore retry / skip. The wallet is
+                {/* History-restore retry / skip. The wallet is
                     already recovered + accessible; this only governs whether the
                     PE activity history is restored. Retry re-prompts the
                     biometric (the seed IS in SecureStore, so it's a real
@@ -1167,7 +1166,7 @@ const styles = StyleSheet.create({
     buttonDisabled: {
         opacity: 0.5,
     },
-    // B-1 (audit 2026-05-11): styles for the overwrite-confirm gate.
+    // Styles for the overwrite-confirm gate.
     // Deliberately stark to break the user out of "tap through" mode.
     overwriteContainer: {
         marginTop: SPACING.l,

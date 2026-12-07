@@ -1,5 +1,5 @@
 /**
- * / audit §6 — PVT9 balance read on GET /:wallet_id/balances.
+ * PVT9 balance read on GET /:wallet_id/balances.
  *
  * The defect this closes: the balances endpoint hardcoded `pvt9.balance:null`
  * with reason `PVT9_UNCONFIGURED` against the LIVE successor kernel that holds
@@ -17,7 +17,7 @@ import { readPvt9Balance } from './agent-wallet';
 
 const WALLET = '0x1111111111111111111111111111111111111111';
 
-describe('readPvt9Balance (/ §6 balance read)', () => {
+describe('readPvt9Balance', () => {
   it('formats a real on-chain balance at 18 decimals and marks it available', async () => {
     // 1185.58 PVT expressed in atomic (18-dp) units — the audit's live figure class.
     const atomic = 1_185_580_000_000_000_000_000n;

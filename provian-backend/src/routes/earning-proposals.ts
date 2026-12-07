@@ -9,8 +9,8 @@
  * operator queue on first sight). These reads join the pending-policy queue, the
  * operator rulings sidecar, and the SERVED matrix; "live" is computed from the
  * served code + a matched activation digest, never from `pvt_action_policies`, so
- * there is no "accepted" state (decision 8). Behind the pre-launch surface gate
- * (decision 5): closed pre-flip, opens with everything else.
+ * there is no "accepted" state. Behind the pre-launch surface gate: closed
+ * while PUBLIC_LAUNCH is off, opens with everything else.
  */
 
 import { Router, type Request, type Response } from 'express';

@@ -236,7 +236,7 @@ describe('buildDeviceCaptureHealth — sole-witness silence ', () => {
   });
 });
 
-describe('buildDeviceCaptureHealth — witness lanes (item 5)', () => {
+describe('buildDeviceCaptureHealth — witness lanes', () => {
   const OTEL_WITNESSING = { otel_active: true, otel_receiver_listening: true, otel_spans_ever_seen: true, otel_last_span_at_ms: NOW - 500 };
   const OTEL_LISTENING_SILENT = { otel_active: true, otel_receiver_listening: true, otel_spans_ever_seen: false, otel_last_span_at_ms: null };
 
@@ -475,7 +475,7 @@ describe('process lane state ', () => {
     const quiet = { broken: false, broken_reason: null, broken_since_ms: null };
     expect(buildDeviceCaptureHealth({ ...PL, process_lane_state: 'launcher_unconfirmed', process_launcher_change_confirmed: false }, NOW))
       .toMatchObject({ process_lane_state: 'launcher_unconfirmed', ...quiet });
-    // A daemon from before the ruling sends no confirmation field: its launcher_changed may be a suspicion.
+    // An older daemon sends no confirmation field: its launcher_changed may be a suspicion.
     expect(buildDeviceCaptureHealth({ ...PL, process_lane_state: 'launcher_changed' }, NOW)).toMatchObject(quiet);
     expect(buildDeviceCaptureHealth({ ...PL, process_lane_state: 'launcher_changed', process_launcher_change_confirmed: 'true' }, NOW)).toMatchObject(quiet);
     // The amber split is gone: no attention reason is stored for any state.
@@ -534,8 +534,8 @@ describe('process lane with no launcher record (follow-up)', () => {
   });
 });
 
-// / a live launcher starting matching commands with nothing sealing alarms.
-describe('process lane silence (, parity)', () => {
+// A live launcher starting matching commands with nothing sealing alarms.
+describe('process lane silence (parity)', () => {
   const PL = { ...GOOD, harnesses: [], total_sources: 0, process_active: true, process_watching: true, process_lane_state: 'active' };
   it('flags process_lane_silence when the audit saw due commands from a live launcher and none sealed', () => {
     expect(buildDeviceCaptureHealth({ ...PL, process_launcher_live: true, process_commands_due_in_window: 3, process_commands_due_sealed_in_window: 0 }, NOW))
@@ -555,8 +555,8 @@ describe('process lane silence (, parity)', () => {
   });
 });
 
-// (the correction): the linked-agent list re-judges a stored device doc,
-// because a doc a relay from before the ruling wrote may say process_launcher_changed for a suspicion
+// The linked-agent list re-judges a stored device doc, because a doc an older
+// relay wrote may say process_launcher_changed for a suspicion
 // or a launcher no program matches, and a device that stopped reporting keeps that doc indefinitely.
 describe('linkedAgentCaptureFields', () => {
   it('the card pins every window the app uses: 60 minutes for a report and for work, widened by the declared interval less 10 minutes, inclusive', () => {

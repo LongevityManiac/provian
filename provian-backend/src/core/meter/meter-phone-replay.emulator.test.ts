@@ -1,5 +1,5 @@
 /**
- * Fix run 2026-10-24 (CC launch audit C1 + M1) — against the Firestore EMULATOR, on the real phone
+ * Against the Firestore EMULATOR, on the real phone
  * batch path (`ingestMeterBatch` + `mobileActToAccrualParams` + `recordPEAccrual`, unmocked).
  * Skipped unless FIRESTORE_EMULATOR_HOST is set:
  *
@@ -161,7 +161,7 @@ suite('fix run 2026-10-24 — human_approval mints once; a phone chain is its wa
     wire = await import('./meter-wire');
   });
 
-  it('C1: a request the app resolved with its client pe_id mints once; the same pe_id in a later batch earns nothing', async () => {
+  it('a request the app resolved with its client pe_id mints once; the same pe_id in a later batch earns nothing', async () => {
     const { ingestMeterBatch } = await import('./meter-ingest');
     const { resolveApprovalRequest } = await import('../pe/human-approval-request-store');
     const h = await newPhone('h1');
@@ -188,7 +188,7 @@ suite('fix run 2026-10-24 — human_approval mints once; a phone chain is its wa
     expect((await requestDoc(requestId)).sealed_by_pe_id).toBe(a1.relay_pe_id);
   });
 
-  it('C1: a request a batch claimed while pending mints once; an act naming the stamped relay id in a later batch earns nothing', async () => {
+  it('a request a batch claimed while pending mints once; an act naming the stamped relay id in a later batch earns nothing', async () => {
     const { ingestMeterBatch } = await import('./meter-ingest');
     const h = await newPhone('h2');
     const agentWallet = `wallet_aw_h2${RUN}`;
@@ -219,7 +219,7 @@ suite('fix run 2026-10-24 — human_approval mints once; a phone chain is its wa
     return { ...wire.buildBatch({ device_id: p.deviceId, seq: p.seq + 1, prev_batch_hash: p.prevBatch, created_at_ms: createdAt, pes }), acts, acts_root: wire.actsRootOf(acts) };
   }
 
-  it('C1 ( ): a later act reproducing the SAME relay id (from a chosen pe_hash) earns nothing', async () => {
+  it('a later act reproducing the SAME relay id (from a chosen pe_hash) earns nothing', async () => {
     const { ingestMeterBatch } = await import('./meter-ingest');
     const h = await newPhone('h3');
     const agentWallet = `wallet_aw_h3${RUN}`;
@@ -242,7 +242,7 @@ suite('fix run 2026-10-24 — human_approval mints once; a phone chain is its wa
     expect(minted(a2)).toBe(false);
   });
 
-  it('C1 ( ): the same wallet re-sending the identical act on a second chain earns nothing', async () => {
+  it('the same wallet re-sending the identical act on a second chain earns nothing', async () => {
     const { ingestMeterBatch } = await import('./meter-ingest');
     const h = await newPhone('h4');
     const agentWallet = `wallet_aw_h4${RUN}`;
@@ -261,7 +261,7 @@ suite('fix run 2026-10-24 — human_approval mints once; a phone chain is its wa
     expect(minted(a2)).toBe(false);
   });
 
-  it('C1 ( ): two approvals for one request in one batch — one mints, and the stamp names it', async () => {
+  it('two approvals for one request in one batch — one mints, and the stamp names it', async () => {
     const { ingestMeterBatch } = await import('./meter-ingest');
     const h = await newPhone('h5');
     const agentWallet = `wallet_aw_h5${RUN}`;
@@ -281,7 +281,7 @@ suite('fix run 2026-10-24 — human_approval mints once; a phone chain is its wa
     expect(doc.satisfied_by_pe_id).toBe(winners[0].relay_pe_id);
   });
 
-  it('M1: another wallet naming the same device id cannot extend the chain; the owner\'s next batch still lands', async () => {
+  it('another wallet naming the same device id cannot extend the chain; the owner\'s next batch still lands', async () => {
     const { ingestMeterBatch } = await import('./meter-ingest');
     const { METER_DEVICE_TIPS_COLLECTION } = await import('./meter-store');
     const owner = await newPhone('own');

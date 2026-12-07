@@ -1,17 +1,16 @@
 import { singleScanQuery, visitQueryDocuments } from '../provenance/private-store';
 import { privateRetentionCollection,protectedRetentionId } from '../provenance/private-retention';
 /**
- * origin-reference-graph — the persistent origin edge store (, Prompt 3; Trust Layer build
- * 2026-09-16 §2.1/§2.4: ONE graph, forward AND reverse).
+ * origin-reference-graph — the persistent origin edge store (ONE graph, forward AND reverse).
  *
  * Every PE records one edge per `input_origin` `signer → owner`, tagged with what the mint decided
  * (witnessed / counted / reason), INCLUDING `witnessed:false` and unresolved-owner edges. It exists
  * for presentation, incident tracing, the closed-loop detector, and the reputation vocabulary. It
  * is the LOAD-BEARING piece: it cannot be added retroactively, so it runs from envelope one.
  *
- * §2.1 — a `pe:` origin is a CONSUMPTION edge: the citer built on the cited PE's output. Such an
+ * A `pe:` origin is a CONSUMPTION edge: the citer built on the cited PE's output. Such an
  * edge additionally carries `cited_pe_id` / `cited_signer` / `cited_action_type` and its owner is
- * `signer:<cited signer>`, so the same store answers the REVERSE questions (§2.4) by index, not by
+ * `signer:<cited signer>`, so the same store answers the REVERSE questions by index, not by
  * scan: "who cited this actor's outputs" = `where owner == signer:<actor>`; "who cited this PE" =
  * `where cited_pe_id == <pe>`. `closed_loop` is materialized so consumption counts can exclude
  * ring-flagged edges with a plain equality filter.
@@ -19,8 +18,8 @@ import { privateRetentionCollection,protectedRetentionId } from '../provenance/p
  * Edges are idempotent (a deterministic doc id over the PE + origin), so a replay of the same PE
  * overwrites identically and never duplicates.
  *
- * PE METER (, ruling item 7: per actor the relay keeps "citation relationships as
- * per-pair counts", never edges). An edge now lives as long as the act's keys — 31 days, a Firestore
+ * PE METER (per actor the relay keeps citation relationships as per-pair counts, never
+ * edges). An edge lives as long as the act's keys — 31 days, a Firestore
  * TTL on the Timestamp `expire_at` and every edge is FOLDED, exactly once, into one permanent
  * per-(signer, owner) count document (`meter_pair_counts_v1`, `cite_…`). Everything that must see an
  * actor's whole citation history (the closed-loop detector's out-edges, the vocabulary's Coupling
@@ -37,8 +36,7 @@ import { privateRetentionCollection,protectedRetentionId } from '../provenance/p
  * Exactly once: on the meter path the edges and their counts are written by the BATCH commit, only
  * for an act whose key that commit creates (a retried batch re-prices nothing it already counted);
  * on the legacy accrual path `recordOriginEdges` folds only edges its transaction finds absent.
- * Edges written before this change are folded by `foldUnfoldedOriginEdges`
- * (`scripts/origin-pair-counts-backfill.ts`), which then opens the gate the readers check
+ * Edges written before pair counts existed are folded by `foldUnfoldedOriginEdges`, which then opens the gate the readers check
  * (`citationPairCountsReady`); until it is open, readers keep reading the edges, so no reader ever
  * sees a partial history.
  */
@@ -57,7 +55,7 @@ const SCHEMA = 'origin-reference-graph-edge/v1';
 
 /** An edge lives exactly as long as an act key (31 days past its record time). */
 export const ORIGIN_EDGE_LIFETIME_MS = METER_KEY_LIFETIME_MS;
-/** The permanent per-(signer, owner) citation counts (ruling item 7). */
+/** The permanent per-(signer, owner) citation counts. */
 export const CITATION_PAIR_COUNTS_COLLECTION = METER_PAIR_COUNTS_COLLECTION;
 /** The one-shot state of the edge → count fold (`foldUnfoldedOriginEdges`). */
 export const CITATION_PAIR_COUNTS_STATE_COLLECTION = 'meter_pair_counts_state_v1';
@@ -75,7 +73,7 @@ export interface OriginEdge {
   readonly counted: boolean;
   readonly pe_id: string;
   readonly recorded_at_ms: number;
-  // --- Trust Layer build (§2.1) additions. Absent on edges written before the build. ---
+  // --- Graph fields. Absent on older edges. ---
   /** The origin scheme (`pe`, `evm`, `domain`, `repo`, `doi`, `pkg`, `commit`, `private`, ...). */
   readonly scheme?: string;
   /** Why the edge was not counted; null when counted. */
@@ -162,7 +160,7 @@ export function edgeDocId(edge: Pick<OriginEdge, 'pe_id' | 'origin_identifier' |
 }
 
 // ---------------------------------------------------------------------------
-// Per-pair citation counts (ruling item 7)
+// Per-pair citation counts
 // ---------------------------------------------------------------------------
 
 type CitationCounter = 'edges' | 'counted' | 'witnessed' | 'pe_consumption' | 'pe_ring_excluded' | 'pe_unwitnessed'
@@ -296,7 +294,7 @@ export function edgeDocOf(edge: OriginEdge, folded: boolean): OriginEdge {
 }
 
 /**
- * Stage new edges' pair counts — and only their counts (PE meter cost pass, 2026-10-04). ONLY for
+ * Stage new edges' pair counts — and only their counts (PE meter). ONLY for
  * edges the caller knows are new (the meter batch commit stages the edges of acts whose keys it is
  * creating), so each counts exactly once. No edge document is written: every reader of an actor's
  * citation history reads the per-pair counts (the gate `citationPairCountsReady` is open and never
@@ -324,7 +322,7 @@ export async function recordOriginEdges(
     peId: string;
     origins: readonly SealedOriginRef[];
     nowMs: number;
-    /** §2.1: cited-PE detail per `pe:` identifier (absent for every other scheme). */
+    /** Cited-PE detail per `pe:` identifier (absent for every other scheme). */
     citedPeDetail?: ReadonlyMap<string, CitedPeDetail>;
   },
 ): Promise<number> {
@@ -473,7 +471,7 @@ export async function readActorConsumption(
 }
 
 // ---------------------------------------------------------------------------
-// The one-shot fold of pre-existing edges (run by scripts/origin-pair-counts-backfill.ts)
+// The one-shot fold of pre-existing edges
 // ---------------------------------------------------------------------------
 
 export interface FoldReport {
@@ -597,7 +595,7 @@ export async function readSignerOutEdges(db: Firestore, signer: string): Promise
 }
 
 // ---------------------------------------------------------------------------
-// §2.4 — the REVERSE index. Indexed equality reads, never a collection scan.
+// The REVERSE index. Indexed equality reads, never a collection scan.
 // ---------------------------------------------------------------------------
 
 /** Default page for reverse reads (a presentation never needs the whole in-edge history). */
@@ -648,9 +646,9 @@ export interface ConsumptionSummary {
 }
 
 /**
- * Summarize this actor's in-edges. A consumption edge counts iff it is a SIGNED `out:` citation
- *, witnessed by the producer's recovered signature, and not ring-flagged
- * (`closed_loop` true edges are EXCLUDED — the operator §2.2). `same_party` edges (the actor citing itself,
+ * Summarize this actor's in-edges. A consumption edge counts iff it is a SIGNED `out:` citation,
+ * witnessed by the producer's recovered signature, and not ring-flagged
+ * (`closed_loop` true edges are EXCLUDED). `same_party` edges (the actor citing itself,
  * or its linked principal/siblings) are never consumption. An unsigned `pe:` citation records as
  * `unsigned_edges` and never counts.
  */

@@ -1,5 +1,5 @@
 /**
- * WP-EV — payout legs and their claim ids.
+ * payout legs and their claim ids.
  *
  * Two properties carry the money here and both are proven exhaustively rather than by example:
  * the split sums to the whole, and no two (PE, leg) pairs share a claim id. A collision would

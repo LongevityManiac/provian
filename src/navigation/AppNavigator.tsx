@@ -78,7 +78,7 @@ import CreatePromiseScreen from '../screens/Promise/CreatePromiseScreen';
 import PromiseDetailScreen from '../screens/Promise/PromiseDetailScreen';
 import ScanPromiseScreen from '../screens/Promise/ScanPromiseScreen';
 
-// Chat (Phase 2c)
+// Chat
 import { ChatWebViewScreen } from '../screens/Chat';
 
 // Recovery Flow Screens
@@ -120,8 +120,6 @@ import { MyProvenanceDashboardScreen, PVTDetailScreen, OwnProfileScreen } from '
 // human surface
 import AttentionCenterScreen from '../screens/Attention/AttentionCenterScreen';
 import PresentationRequestScreen from '../screens/Presentment/PresentationRequestScreen';
-
-// M2 Face ID Authorization
 
 // Unified Tab Navigator
 import TabNavigator from './TabNavigator';
@@ -197,7 +195,7 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
     // the screen (navigate to WalletLock), not just deauthenticate (review #8).
     useSessionTimeoutWatcher(navigationRef);
     useBackgroundLock();
-    // D-6 fix: Auto-detect network state changes (online/offline)
+    // Auto-detect network state changes (online/offline)
     useNetworkMonitor();
 
     // Populate the Solana address (derived from the SAME seed as the EVM
@@ -246,7 +244,7 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
             }
         })();
 
-        // [H-6 / I-W-1] Deep link handler with proper URL parsing.
+        // Deep link handler with proper URL parsing.
         // Handles BOTH runtime events AND cold-start launches. Previously the
         // `linking.addEventListener` path only fired for URLs delivered while
         // the app was already running. If a user tapped a provian://link?...
@@ -329,7 +327,7 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
                     return;
                 }
                 if (navigationRef?.current) {
-                    // [F11] LinkAccept is a wallet-authenticated action. If the wallet
+                    // LinkAccept is a wallet-authenticated action. If the wallet
                     // is locked, stash the target and send the user through WalletLock;
                     // the isAuthenticated replay effect above navigates to LinkAccept
                     // after a real unlock, never landing it over the lock screen.
@@ -399,7 +397,7 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
         );
     }, [onboardingComplete, navigationRef]);
 
-    // [F11] Replay a protected navigation target (a notification tap or deep link
+    // Replay a protected navigation target (a notification tap or deep link
     // that arrived while the wallet was locked). NotificationService / handleDeepLink
     // stash the destination and send the user to WalletLock; once a real unlock
     // flips isAuthenticated true (WalletLock resets to MainTabs), navigate to the
@@ -451,7 +449,7 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
                     onReady?.();
                 }}
                 onStateChange={(state) => {
-                    // N-5: Update activity timestamp on every navigation event so the
+                    // Update activity timestamp on every navigation event so the
                     // 15-minute session timeout doesn't fire while the user is actively
                     // navigating between screens.
                     useWalletStore.getState().updateActivity();
@@ -559,7 +557,7 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
                 <Stack.Screen name="PromiseDetail" component={PromiseDetailScreen} />
                 <Stack.Screen name="ScanPromise" component={ScanPromiseScreen} />
 
-                {/* Chat (Phase 2c) */}
+                {/* Chat */}
                 <Stack.Screen name="ChatWebView" component={ChatWebViewScreen} />
 
                 {/* Recovery Flow */}
@@ -592,7 +590,7 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
                 <Stack.Screen name="SettleNow" component={SettleNowScreen} />
                 <Stack.Screen name="PVTDetail" component={PVTDetailScreen} />
 
-                {/* Trust Layer (pass 2) */}
+                {/* Trust Layer */}
                 <Stack.Screen name="OwnProfile" component={OwnProfileScreen} />
                 <Stack.Screen name="ApprovalInbox" component={ApprovalInboxScreen} />
                 <Stack.Screen name="AttentionCenter" component={AttentionCenterScreen} />

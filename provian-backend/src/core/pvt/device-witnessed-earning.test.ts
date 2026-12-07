@@ -171,9 +171,9 @@ describe('(A) deviceWitnessedVerifiedFields — the wiring decision', () => {
 });
 
 // ---------------------------------------------------------------------------
-// (A2) The commit-witness overlay — the Build B (unit 2) enrollment.
+// The commit-witness overlay — the Build B (unit 2) enrollment.
 // ---------------------------------------------------------------------------
-describe('(A2) commitWitnessedVerifiedFields — the coding_session enrollment', () => {
+describe('commitWitnessedVerifiedFields — the coding_session enrollment', () => {
   it('body-bound coding_session + commit sha → durable + verified + canonical=commit', () => {
     const o = commitWitnessedVerifiedFields({
       actionType: 'coding_session', bodyBound: true, commitSha: 'DeadBeef01',
@@ -438,7 +438,7 @@ describe('(B) a body-bound agent_tool_orchestration MINTS; without the overlay i
     // machinery keys on — the input without which repetition could not be priced.
     // NOTE : the sovereign path uses a HARD per-occurrence
     // mint-once (occurrence claim); device orchestration relies on novelty decay.
-    // The hard-mint-once parity question is flagged in the run log.
+    // Hard mint-once parity for this lane is an open question, not asserted here.
     const sealed = await seal(deviceParams());
     expect(sealed.mint_disposition).toBe('eligible');
     expect(typeof (sealed as unknown as { economic_snapshot: { recordTimeFactors?: unknown } })
@@ -522,7 +522,7 @@ describe('(C) Part A — relay mint-once for a tool turn (RED controls i/ii/iii)
 // ---------------------------------------------------------------------------
 // link_spend — the Stripe Link spend witness on the daemon (device) route.
 // ---------------------------------------------------------------------------
-describe(' link_spend on the device route', () => {
+describe('link_spend on the device route', () => {
   const spend = {
     link_spend_id: 'lsrq_1AbCdEfGhIjKlMnOpQrStUv', amount: 3500, currency: 'usd', status: 'succeeded',
     merchant_name: 'Example Books', merchant_url: 'https://books.example.com/x',

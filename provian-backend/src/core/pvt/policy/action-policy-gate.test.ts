@@ -68,7 +68,7 @@ function prospectivePolicy(
   };
 }
 
-/** The only pointer an unsigned classification may write (): a decline. */
+/** The only pointer an unsigned classification may write: a decline. */
 const RECORD_ONLY_POINTER: Partial<ProspectiveActionPolicyDocument> = {
   mint_disposition: 'record_only',
   disposition_reason_code: 'INSUFFICIENT_LAUNCH_JUSTIFICATION_RECORD_ONLY',
@@ -206,7 +206,7 @@ describe('proposed launch identifier recognition', () => {
       expect(isKnownLaunchEmitterIdentifier(actionType)).toBe(true);
     }
 
-    // PE meter (2026-10-03): the relay work-product recorder that composed
+    // PE meter: the relay work-product recorder that composed
     // `agent_work_product_${product_type}` (`POST /v1/relay/work-product` in
     // server.ts) is retired and its handler deleted. The seven identifiers stay
     // recognized launch identifiers and inert catalog rows (no matrix

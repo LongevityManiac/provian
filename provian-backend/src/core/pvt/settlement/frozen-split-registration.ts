@@ -28,7 +28,7 @@ import {
 export type RegisterSplitResult =
   /**
    * `created` act legs were written now; the rest of the frozen set already existed or is held.
-   * `createdTopups` are the late-lift top-ups registered beside them (round 2).
+   * `createdTopups` are the late-lift top-ups registered beside them.
    */
   | {
     readonly kind: 'created';
@@ -90,7 +90,7 @@ export async function registerFrozenSplitClaims(
     readonly registerLegs?: ReadonlySet<PayoutLegRole>;
     readonly nowMs: number;
     /**
-     * round 2 — the lift a frozen-at-base split is owed (`lateLiftFor`), with each leg's
+     * The lift a frozen-at-base split is owed (`lateLiftFor`), with each leg's
      * top-up claim id (`deriveTopupClaimId`). When present, every act leg created here also gets
      * its top-up row, in this transaction, at its share of `lifted − total` over ALL frozen legs.
      */
@@ -202,7 +202,7 @@ export async function registerFrozenSplitClaims(
 }
 
 /**
- * round 2 — the top-up rows owed on act legs registered LATE into a split frozen at the
+ * The top-up rows owed on act legs registered LATE into a split frozen at the
  * sealed base, after the corroboration lift landed.
  *
  * The delta is `topupDeltasFor(lifted, ALL frozen legs at their frozen points)` the SAME

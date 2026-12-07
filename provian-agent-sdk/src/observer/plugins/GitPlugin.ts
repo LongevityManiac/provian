@@ -217,7 +217,7 @@ export class GitPlugin implements ObserverPlugin {
     // Artifact-scan of the (potentially rich) commit subject — witnessed:false.
     origins.push(...artifactScanOrigins(commitSubject));
 
-    // Trust Layer §2.3 — what this commit PRODUCED: the commit object id and the sha256 of each
+    // What this commit PRODUCED: the commit object id and the sha256 of each
     // changed file's bytes at that commit (content digests, never paths; a deleted/binary/oversize
     // file simply contributes no digest). Capped at 20 files beside the commit itself.
     const outputDigests: OutputDigest[] = [];

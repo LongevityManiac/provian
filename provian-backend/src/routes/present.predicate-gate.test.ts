@@ -144,7 +144,7 @@ describe(' POST /v1/present/verify — challenge_envelope + expected_presenter',
     expect(res.status).toBe(400);
   });
 
-  it('RED (item 1): a pe_fact token to a predicate gate is refused on the public route', async () => {
+  it('RED: a pe_fact token to a predicate gate is refused on the public route', async () => {
     const env = ed25519Env();
     const agent = agentSigner();
     const hash = '0x' + 'ab'.repeat(32);

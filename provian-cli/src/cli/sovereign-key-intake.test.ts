@@ -1,5 +1,5 @@
 /**
- * F35: the sovereign key is never accepted on argv — only via
+ * The sovereign key is never accepted on argv — only via
  * PROVIAN_AGENT_PRIVATE_KEY or `--from-stdin`.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -8,7 +8,7 @@ import { resolveSovereignPrivateKey, normalizeSovereignKey } from './sovereign-k
 
 const KEY = 'a'.repeat(64);
 
-describe('resolveSovereignPrivateKey (F35)', () => {
+describe('resolveSovereignPrivateKey', () => {
   let savedKey: string | undefined;
   beforeEach(() => {
     savedKey = process.env.PROVIAN_AGENT_PRIVATE_KEY;

@@ -64,7 +64,7 @@ export interface PolicyRulingDoc {
   reviewer_notes?: string | null;
   ruled_at: number;
   ruled_by: string;
-  /** F55: the caller-asserted x-operator-id (forensics), or null. Never trusted
+  /** The caller-asserted x-operator-id (forensics), or null. Never trusted
    * as the ruling's audit identity — that is `ruled_by`. */
   ruled_asserted_operator_id?: string | null;
   /**
@@ -73,7 +73,7 @@ export interface PolicyRulingDoc {
    */
   live_at: number | null;
   /**
-   * Set by the activation-notify fan-out (Phase 4) once the submitter
+   * Set by the activation-notify fan-out once the submitter
    * notice for this now-live type has been dispatched. Absent/null until then;
    * the fan-out job skips a ruling once this is set. Never blocks going live.
    */
@@ -92,7 +92,7 @@ export interface SetPolicyRulingInput {
   proposedCategory?: string | null;
   reviewerNotes?: string | null;
   operatorId: string;
-  /** F55: the caller-asserted x-operator-id, recorded for forensics — never the
+  /** The caller-asserted x-operator-id, recorded for forensics — never the
    *  primary audit identity (that is `operatorId`, the nginx x-ops-basic-user). */
   assertedOperatorId?: string | null;
   now?: number;
@@ -133,7 +133,7 @@ export async function markPolicyRulingLive(
 }
 
 /**
- * Mark a live ruling's submitter activation notice as fanned out (Phase 4).
+ * Mark a live ruling's submitter activation notice as fanned out.
  * Idempotent; only moves absent/null → a timestamp on a ruling that is already live.
  */
 export async function markPolicyRulingFanoutComplete(

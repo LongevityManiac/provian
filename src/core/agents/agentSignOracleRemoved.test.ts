@@ -1,9 +1,9 @@
 /**
- * [F18] The device-key agent-signing oracle is DELETED and must never return.
+ * The device-key agent-signing oracle is DELETED and must never return.
  *
  * `executeAgentSign` let an agent request drive a signature from a device-held
- * key, and `AgentManager` was its (zero-caller) dispatcher. Both were removed in
- * the 2026-09-10 security pass. The fabrication / kill-switch rigor moved onto the
+ * key, and `AgentManager` was its (zero-caller) dispatcher. Both were removed.
+ * The fabrication / kill-switch rigor moved onto the
  * shared `validateAndCheckKillSwitch` (see AgentAuthorizationGate.test.ts); this
  * file is the DELETION guard — a source scan proving no production module defines,
  * calls, or imports the removed oracle, so a future change cannot silently
@@ -58,7 +58,7 @@ const FORBIDDEN: Array<{ label: string; re: RegExp }> = [
     { label: 'AgentSignRequest declaration', re: /(interface|type)\s+AgentSignRequest\b/ },
 ];
 
-describe('[F18] the device-key agent-signing oracle stays deleted', () => {
+describe('the device-key agent-signing oracle stays deleted', () => {
     const files = collectSourceFiles(SRC);
 
     it('scans a non-trivial population (empty-population control)', () => {

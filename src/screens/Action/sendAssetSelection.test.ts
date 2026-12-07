@@ -107,7 +107,7 @@ describe('SOL figures in the fee alert', () => {
     });
 });
 
-describe('defaultSendChainId — the tapped row decides the starting network (2026-10-17)', () => {
+describe('defaultSendChainId — the tapped row decides the starting network', () => {
     const cheapestFirst = [{ chainId: 8453 }, { chainId: 10 }, { chainId: 42161 }];
     it('RED: the Arbitrum USDC row starts on Arbitrum, not the cheapest network', () => {
         expect(defaultSendChainId('Arbitrum', cheapestFirst)).toBe(42161);

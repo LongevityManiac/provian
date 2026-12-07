@@ -178,7 +178,7 @@ function seedAtlas(fake: FakeFirestore): void {
   fake.store.set('promises/p2', { borrower_wallet_id: WALLET_ID, status: 'settled' });
   fake.store.set('promises/p3', { borrower_wallet_id: WALLET_ID, status: 'defaulted' });
 
-  // Vouches + Commons. F27: the two FREE vouches must be IGNORED (retired path);
+  // Vouches + Commons. The two FREE vouches must be IGNORED (retired path);
   // only the single burn-vouch (keyed by target_agent_id) is the vouch signal.
   fake.store.set('commons_vouches/v1', { vouchee_wallet_id: WALLET_ID, voucher_wallet_id: 'wallet_aw_a' });
   fake.store.set('commons_vouches/v2', { vouchee_wallet_id: WALLET_ID, voucher_wallet_id: 'wallet_aw_b' });
@@ -317,7 +317,7 @@ describe('GET /v1/agents/:identifier/record', () => {
     expect(res.body.court.general_disputes).toMatchObject({ against_agent: 1, resolved_against_agent: 1 });
     expect(res.body.court.arbitration_cases).toBe(5);
     expect(res.body.promises).toEqual({ issued: 3, settled: 2, defaulted: 1, fulfillment_rate: 0.667 });
-    // F27: the vouch signal is burn-vouches ONLY — 1 (the burn-vouch), NOT 2
+    // The vouch signal is burn-vouches ONLY — 1 (the burn-vouch), NOT 2
     // (the ignored free vouches). Both fields derive from commons_burn_vouches.
     expect(res.body.vouches).toEqual({ count: 1, burn_vouch_count: 1 });
     expect(res.body.commons).toEqual({ member: true });

@@ -76,7 +76,7 @@ export interface ChallengeEnvelope {
   readonly audience: string;
   readonly challenge: string;
   readonly predicates?: readonly PredicateRequest[];
-  /** Requester-named disclosure requests (2026-10-10): a distinct part of the challenge, committed by
+  /** Requester-named disclosure requests: a distinct part of the challenge, committed by
    *  its own signing-string line ONLY when present. */
   readonly disclosures?: readonly CanonicalDisclosureRequest[];
   readonly issuedAt?: number;

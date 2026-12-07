@@ -61,7 +61,7 @@ export interface WalletPresentationDeps {
 export function createWalletPresentationRouter(deps: WalletPresentationDeps): Router {
   const router = Router();
 
-  // §2.9 — POST /app-attest/register: attest this phone's Secure-Enclave key ONCE (Apple App Attest
+  // POST /app-attest/register: attest this phone's Secure-Enclave key ONCE (Apple App Attest
   // attestation object verified against the pinned Apple root, nonce = the canonical registration
   // binding over the key id); every later mobile PE carries an assertion from it → hardware_rooted.
   router.post('/app-attest/register', async (req: Request, res: Response): Promise<void> => {
@@ -205,7 +205,7 @@ export function createWalletPresentationRouter(deps: WalletPresentationDeps): Ro
   });
 
   // POST /present — produce a burn-backed presentation from the human's identity.
-  // §2.5: the presenter's own live vocabulary — what a reputation presentation would disclose.
+  // The presenter's own live vocabulary — what a reputation presentation would disclose.
   router.get('/vocabulary', async (req: Request, res: Response): Promise<void> => {
     try {
       const userId = req.user?.id;
@@ -221,7 +221,7 @@ export function createWalletPresentationRouter(deps: WalletPresentationDeps): Ro
       const facts = await computeActorVocabulary({ db: deps.db }, principal.principal);
       res.json({ ...selfViewOfVocabulary(facts), standing_prefix: STANDING_FIELD_PREFIX });
     } catch (error) {
-      // item 2: a source that could not be read is unavailable — never a zero.
+      // A source that could not be read is unavailable — never a zero.
       if (isVocabularyUnavailableError(error)) {
         res.status(503).json({ error: 'vocabulary_source_unavailable', source: error.source });
         return;
@@ -263,7 +263,7 @@ export function createWalletPresentationRouter(deps: WalletPresentationDeps): Ro
     }
   });
 
-  // §2.1 — the human's inbox of agent-initiated approval requests. WITH the
+  // The human's inbox of agent-initiated approval requests. WITH the
   // description text (Tier-3: only this authenticated human reads it; never public).
   router.get('/approval-requests', async (req: Request, res: Response): Promise<void> => {
     try {
@@ -287,7 +287,7 @@ export function createWalletPresentationRouter(deps: WalletPresentationDeps): Ro
     }
   });
 
-  // §2.1 — mark a request satisfied after the human's biometric human_approval PE
+  // Mark a request satisfied after the human's biometric human_approval PE
   // seals. The app calls this with the sealed approval PE id + decision.
   router.post('/approval-requests/:request_id/resolve', async (req: Request, res: Response): Promise<void> => {
     try {

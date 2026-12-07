@@ -1,5 +1,5 @@
 /**
- * hook-install — WS3 composition, RED-controlled.
+ * hook-install — hook composition, RED-controlled.
  *
  * Fixtures are the REAL layout on this machine, not invented shapes: this repo
  * carries a repo-local `core.hooksPath =.githooks` holding a `pre-commit`

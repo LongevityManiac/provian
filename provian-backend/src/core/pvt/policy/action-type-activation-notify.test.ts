@@ -1,6 +1,6 @@
 import {setPolicyRuling} from '../__test-helpers__/policy-ruling-fixture';
 /**
- * Phase 4 — submitter activation notice (item 05). The fan-out dispatches
+ * Submitter activation notice. The fan-out dispatches
  * the webhook once per live type and pushes each distinct human submitter once,
  * idempotently; the job only touches live rulings not yet fanned out. Each
  * positive assertion ships with its RED control.

@@ -131,7 +131,7 @@ export function createAgentEscrowRouter(deps: AgentBankDeps): Router {
         });
       }
 
-      // Wave J-bis + Chunk K H-1: contract address must be resolved per chain.
+      // The contract address must be resolved per chain.
       // The created escrow already has its chain validated by createEscrow;
       // resolveEscrowContractAddress reads the per-chain env var so the funding
       // instructions point at the correct contract on the correct chain.
@@ -378,7 +378,7 @@ export function createAgentEscrowRouter(deps: AgentBankDeps): Router {
   router.get('/:escrow_id', authenticateAgent, async (req: Request, res: Response) => {
     try {
       const escrow = await getEscrow(deps, req.params.escrow_id);
-      // F47/F64 (S2 2026-09-10): party-scope the by-id read. The sibling
+      // Party-scope the by-id read. The sibling
       // /wallet/:wallet_id route already scopes to a party, but this by-id read
       // returned the full escrow document (counterparty wallet ids + on-chain
       // addresses, description, deliverables, amounts, fund/release tx hashes) to

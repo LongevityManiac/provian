@@ -14,7 +14,7 @@ import type { BiometricAction } from './security/biometricAction';
 
 import ProvenanceEnvelopeManager from './provenance/ProvenanceEnvelopeManager';
 import { FootprintStore } from './footprint/FootprintStore';
-import KeyManager from './security/KeyManager'; // [SEC-audit-5.4]
+import KeyManager from './security/KeyManager';
 import { AppModeManager } from './AppModeManager';
 
 /**
@@ -98,7 +98,7 @@ function updateStatus(updates: Partial<ServiceStatus>): void {
 export async function initializeServices(biometricAction?: BiometricAction): Promise<ServiceStatus> {
     console.log('[ServiceInitializer] Starting service initialization...');
 
-    // [SEC-audit-5.4] Reconcile key state on startup - detect stale cache from
+    // Reconcile key state on startup - detect stale cache from
     // interrupted key deletion and clear it before wallet state is read
     try {
         await KeyManager.reconcileKeyState();

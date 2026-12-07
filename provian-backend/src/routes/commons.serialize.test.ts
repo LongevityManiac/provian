@@ -26,7 +26,7 @@ jest.mock('./middleware/commons-auth', () => ({
     walletId: 'wal_test',
     agentId: 'agent_test',
     actorAddress: '0x1111111111111111111111111111111111111111',
-    // Wave-4 HIGH-9 derives participant_type from auth.isAgent;
+    // The route derives participant_type from auth.isAgent;
     // this test posts a profile carrying agent service rates so the
     // mocked auth must report isAgent=true to match.
     isAgent: true,

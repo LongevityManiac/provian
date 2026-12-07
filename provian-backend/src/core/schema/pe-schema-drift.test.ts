@@ -1,5 +1,5 @@
 /**
- * SCHEMA-VS-CODE DRIFT (Trust Layer pass 2, §2.12).
+ * SCHEMA-VS-CODE DRIFT.
  *
  * The published PE schema snapshot (shipped in the SDK, served on /developers) must
  * never lag the relay types. This test regenerates the schema from the live relay
@@ -24,7 +24,7 @@ import { meterAnchorBatchId } from '../meter/meter-anchor';
 import { DYNAMIC_FIELD_PATTERNS, PREDICATE_ONLY_FIELDS } from '../presentation/vocabulary-fields';
 import { serializePeSchema, SDK_SCHEMA_PATH } from '../../../scripts/generate-pe-schema';
 
-describe('§2.12 PE schema drift', () => {
+describe('PE schema drift', () => {
   it('the committed SDK snapshot equals the live relay types (regenerate on drift)', () => {
     const committed = readFileSync(SDK_SCHEMA_PATH, 'utf8');
     expect(committed).toBe(serializePeSchema());

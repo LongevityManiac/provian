@@ -1,7 +1,7 @@
 /**
  * Provenance Envelope chain constants - mobile side.
  *
- * Phase 2.14 - Theme 7 fix. Mirrors provian-backend/src/core/pe/constants.ts.
+ * Mirrors provian-backend/src/core/pe/constants.ts.
  * Centralising the genesis sentinel keeps writers and validators in sync
  * across the device, the backend, and the conformance suite.
  *

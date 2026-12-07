@@ -88,7 +88,7 @@ describe('Localized onboarding key parity', () => {
 });
 
 /**
- * Full-file key-set parity (2026-08-25). The scoped guards above only watch
+ * Full-file key-set parity. The scoped guards above only watch
  * onboarding.unified plus a handful of pinned keys, which is how an en.json
  * batch of 113 new keys shipped with zero translations and stayed invisible:
  * i18next's fallbackLng silently serves English for a missing key, so nothing

@@ -64,7 +64,7 @@ const GRANTS_COLLECTION = 'foundation_membership_grants';
  * second on-chain `grantInitialMembership` for the same user - i.e. the
  * states that are downstream of "queue write picked up by drainer".
  *
- * H-5 (audit 2026-05-11): the previous batch.set(..., { merge: true })
+ * The earlier batch.set(..., { merge: true })
  * pattern overwrote `status: 'granted'` back to `pending` if any code
  * path re-entered queueInitialMembershipGrants for the same
  * {userId}_{chainId}. The (since-deleted) lazyMigrateAccrual rebuild path
@@ -110,7 +110,7 @@ export async function queueInitialMembershipGrants(
         const data = existing.data() as { status?: string } | undefined;
         const status = data?.status;
         if (status && TERMINAL_OR_IN_FLIGHT_STATUSES.has(status)) {
-          // H-5: already granted or being granted - skip silently.
+          // Already granted or being granted - skip silently.
           // Re-queueing would overwrite back to 'pending' and re-trip the
           // Safe drainer, double-minting the on-chain grant.
           console.info(

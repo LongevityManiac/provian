@@ -10,7 +10,7 @@
  * change (the "clean seam").
  *
  * ENTRY SHAPE (Prompt 1b, 09-12): `{ hash, origin_identifier, witnessed, witness? }`.
- * - `hash`, `origin_identifier` the artifact (Prompt 1).
+ * - `hash`, `origin_identifier` the artifact.
  * - `witnessed` (boolean) — true when a key that is NOT the actor's vouches that
  * the origin crossed the process boundary (the observer's own body-HMAC /
  * device signature, an HMAC-verified webhook, a chain-verified watcher, or the

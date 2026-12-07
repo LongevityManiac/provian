@@ -21,7 +21,7 @@ import { PVT_BURN_RECORDS_COLLECTION } from './burn-consumption';
 import { computeEffectiveStatus } from '../governance/effective-status';
 import { getQuorumContext } from '../governance/quorum-context';
 import { HIDDEN_PRELAUNCH_TEST, HIDDEN_VISIBILITY_VALUES, isHiddenPrelaunchTest } from './public-visibility';
-import { isHiddenAccount, loadHiddenAccounts, readHiddenAccountRows } from './hidden-accounts';
+import { isHiddenFromViewer, loadHiddenAccounts, readHiddenAccountPosts, readHiddenAccountRows } from './hidden-accounts';
 
 const L = COMMONS_SAFETY_LIMITS;
 
@@ -34,35 +34,43 @@ export async function getNetworkStats(
   // read a humans-vs-agents split of the SAME profiles collection instead of
   // labelling "Members" — which included agents — beside a network agent count).
   // v6: an account is subtracted when its profile OR its wallet document is hidden.
-  const cacheKey = 'commons:network_stats:public-cleanup-v6';
+  // v7: members count only active profiles (what the Registry lists), and posts by hidden
+  // accounts are off the post count as they are off the forum.
+  const cacheKey = 'commons:network_stats:public-cleanup-v7';
   const cached = await deps.cache.get<string>(cacheKey);
   if (cached) return typeof cached === 'string' ? JSON.parse(cached) : cached;
 
   // Only live record surfaces contribute current network metrics. Legacy
   // jobs, escrow, Court, and governance rows are deliberately not queried.
-  const [agentWalletsSnap, commonsProfilesSnap, commonsAgentProfilesSnap, forumPostsSnap, hiddenForumPostsSnap, hiddenRows] = await Promise.all([
+  const hiddenAccounts = loadHiddenAccounts(deps.db);
+  const [agentWalletsSnap, commonsProfilesSnap, commonsAgentProfilesSnap, forumPostsSnap, hiddenForumPostsSnap, hiddenRows, hiddenAuthorPosts] = await Promise.all([
     // Exclude smoke/integration-test agents (platform === 'test') so test
     // runs don't inflate the public agent count. `platform` is a required
     // field on agent signup, so no real wallet is dropped by this filter.
     deps.db.collection('agent_wallets').where('platform', '!=', 'test').count().get(),
-    deps.db.collection(COMMONS_COLLECTIONS.PROFILES).count().get(),
+    // Members are the profiles the Registry lists: active ones. A profile that left (inactive) is
+    // not shown, so it is not counted.
+    deps.db.collection(COMMONS_COLLECTIONS.PROFILES).where('status', '==', 'active').count().get(),
     // The agent slice of Commons membership. commons_participants counts every
     // profile (humans + agents); the humans-only figure is the difference, so
     // Humans + Agents == Members exactly (no double-count, no overlap with the
     // network-wide total_agents which counts agent_wallets, not profiles).
-    deps.db.collection(COMMONS_COLLECTIONS.PROFILES).where('participant_type', '==', 'agent').count().get(),
+    deps.db.collection(COMMONS_COLLECTIONS.PROFILES).where('status', '==', 'active').where('participant_type', '==', 'agent').count().get(),
     deps.db.collection(COMMONS_COLLECTIONS.FORUM_POSTS).count().get(),
     deps.db.collection(COMMONS_COLLECTIONS.FORUM_POSTS)
       .where('public_visibility', 'in', [...HIDDEN_VISIBILITY_VALUES]).count().get(),
     // Hidden accounts (profile OR wallet marked, or a test wallet) are off the public counts.
     // Display only; bounded by the hidden set, never a collection scan.
-    loadHiddenAccounts(deps.db).then((hidden) => readHiddenAccountRows(deps.db, hidden)),
+    hiddenAccounts.then((hidden) => readHiddenAccountRows(deps.db, hidden)),
+    hiddenAccounts.then((hidden) => readHiddenAccountPosts(deps.db, hidden)),
   ]);
 
-  const commons_participants = Math.max(0, commonsProfilesSnap.data().count - hiddenRows.profiles.length);
+  // Only active hidden profiles were in the active counts above, so only they come off.
+  const hiddenActiveProfiles = hiddenRows.profiles.filter((p) => p.status === 'active');
+  const commons_participants = Math.max(0, commonsProfilesSnap.data().count - hiddenActiveProfiles.length);
   const commons_agents = Math.max(
     0,
-    commonsAgentProfilesSnap.data().count - hiddenRows.profiles.filter((p) => p.participant_type === 'agent').length,
+    commonsAgentProfilesSnap.data().count - hiddenActiveProfiles.filter((p) => p.participant_type === 'agent').length,
   );
   const commons_humans = Math.max(0, commons_participants - commons_agents);
 
@@ -76,7 +84,7 @@ export async function getNetworkStats(
     commons_participants,
     commons_humans,
     commons_agents,
-    forum_posts: Math.max(0, forumPostsSnap.data().count - hiddenForumPostsSnap.data().count),
+    forum_posts: Math.max(0, forumPostsSnap.data().count - hiddenForumPostsSnap.data().count - hiddenAuthorPosts.length),
     // opened `/v1/commons/jobs` (the human-jobs post → accept → fund →
     // complete path the phone drives); this catalog had not been updated to
     // match, so the app reported a WORKING surface as unavailable. Jobs moves
@@ -96,7 +104,8 @@ export async function getNetworkStats(
 
 export async function getActivityFeed(
   deps: CommonsDeps,
-  options: { page_size?: number; before?: number },
+  /** The signed-in viewer, if any: a hidden account still sees its own activity. */
+  options: { page_size?: number; before?: number; callerWalletId?: string | null },
 ): Promise<FeedItem[]> {
   const pageSize = Math.min(options.page_size || L.FEED_PAGE_SIZE, 100);
   const before = options.before || Date.now();
@@ -114,7 +123,7 @@ export async function getActivityFeed(
 
   for (const doc of publishedSnap.docs) {
     const pe = publicProjection(doc.data() as import('./types').PEPublicProjection);
-    if (isHiddenPrelaunchTest(pe) || isHiddenAccount(hidden, pe.actor_wallet_id)) continue;
+    if (isHiddenPrelaunchTest(pe) || isHiddenFromViewer(hidden, pe.actor_wallet_id, options.callerWalletId)) continue;
     // Look up actor display name
     const profileDoc = await deps.db
       .collection(COMMONS_COLLECTIONS.PROFILES)
@@ -150,7 +159,7 @@ export async function getActivityFeed(
 
   for (const doc of forumSnap.docs) {
     const post = doc.data();
-    if (isHiddenPrelaunchTest(post) || isHiddenAccount(hidden, post.author_wallet_id)) continue;
+    if (isHiddenPrelaunchTest(post) || isHiddenFromViewer(hidden, post.author_wallet_id, options.callerWalletId)) continue;
     const profileDoc = await deps.db
       .collection(COMMONS_COLLECTIONS.PROFILES)
       .doc(post.author_wallet_id)
@@ -228,22 +237,25 @@ export async function getInstitutions(
   // serving the pre- cached payload even after the new image was live.
   // the Market is live for both people and agents.
   // v2 of the key: Members subtracts accounts hidden on their wallet document too.
-  const cacheKey = 'commons:institutions:recourse-v2';
+  // v3: Posts subtracts posts by hidden accounts too.
+  const cacheKey = 'commons:institutions:recourse-v3';
   const cached = await deps.cache.get<string>(cacheKey);
   if (cached) return typeof cached === 'string' ? JSON.parse(cached) : cached;
 
   // Get counts for key metrics
-  const [profileCount, forumCount, hiddenForumCount, hiddenRows] = await Promise.all([
+  const hiddenAccounts = loadHiddenAccounts(deps.db);
+  const [profileCount, forumCount, hiddenForumCount, hiddenRows, hiddenAuthorPosts] = await Promise.all([
     deps.db.collection(COMMONS_COLLECTIONS.PROFILES).where('status', '==', 'active').count().get(),
     deps.db.collection(COMMONS_COLLECTIONS.FORUM_POSTS).count().get(),
     deps.db.collection(COMMONS_COLLECTIONS.FORUM_POSTS)
       .where('public_visibility', 'in', [...HIDDEN_VISIBILITY_VALUES]).count().get(),
-    loadHiddenAccounts(deps.db).then((hidden) => readHiddenAccountRows(deps.db, hidden)),
+    hiddenAccounts.then((hidden) => readHiddenAccountRows(deps.db, hidden)),
+    hiddenAccounts.then((hidden) => readHiddenAccountPosts(deps.db, hidden)),
   ]);
 
   const institutions = institutionCatalog({
     members: Math.max(0, profileCount.data().count - hiddenRows.profiles.filter((p) => p.status === 'active').length),
-    posts: Math.max(0, forumCount.data().count - hiddenForumCount.data().count),
+    posts: Math.max(0, forumCount.data().count - hiddenForumCount.data().count - hiddenAuthorPosts.length),
   });
 
   await deps.cache.set(cacheKey, JSON.stringify(institutions), 30);
@@ -367,7 +379,7 @@ export async function getInstitutionsStats(
   // pvt_total_minted / pvt_total_burned, which this endpoint never returned.
   // Supply is a LIVE kernel read (successor PVT9 on Base). Burned sums the
   // protocol-verified burn records (`pvt_burn_records`, status 'recorded' —
-  // every burn the work package products consume flows through that substrate; a burn
+  // every burn the burn-gated products consume flows through that substrate; a burn
   // broadcast outside it is not counted, so burned/minted are protocol-verified
   // floors). Minted = supply + burned: the kernel's only supply-creation lanes
   // are settlement mints and its only reduction is burn. Any read failure

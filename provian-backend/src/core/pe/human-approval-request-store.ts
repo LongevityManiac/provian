@@ -1,5 +1,5 @@
 /**
- * Firestore + push for the agent-initiated human-approval request (§2.1). The pure
+ * Firestore + push for the agent-initiated human-approval request. The pure
  * rules live in ./human-approval-request; this is the thin IO layer both routers use.
  */
 import type { Firestore } from 'firebase-admin/firestore';
@@ -63,7 +63,7 @@ export async function resolveApprovalRequest(
     const rec = snap.data() as HumanApprovalRequestRecord;
     if (rec.human_user_id !== params.humanUserId) { out = { ok: false, status: 403, error: 'not your approval request' }; return; }
     if (rec.status === 'satisfied') { out = { ok: true, record: rec }; return; } // idempotent
-    // A lapsed request cannot be answered (2026-09-30): the seal-time check accepts a request
+    // A lapsed request cannot be answered: the seal-time check accepts a request
     // already satisfied by the sealing envelope, so resolving must itself require a live request.
     if (rec.status !== 'pending' || rec.expires_at_ms <= params.nowMs) {
       out = { ok: false, status: 409, error: 'approval request expired' };
@@ -79,7 +79,7 @@ export async function resolveApprovalRequest(
 }
 
 /**
- * Seal-time read (2026-09-30): the raw request doc, read INSIDE the PE's chain-tip transaction
+ * Seal-time read: the raw request doc, read INSIDE the PE's chain-tip transaction
  * (its read-only precondition phase), so the claim below serializes with any concurrent seal or
  * resolve of the same request. Null when absent. The caller verifies it
  * (`verifyApprovalRequestForSeal`) — this returns untrusted-shaped data.
@@ -113,7 +113,7 @@ export function claimApprovalRequestInTransaction(
 
 /**
  * Seal-time stamp for a request the app already resolved with this envelope's own id: records the
- * sealing relay PE, so the seal check refuses every later envelope (fix run 2026-10-24).
+ * sealing relay PE, so the seal check refuses every later envelope.
  */
 export function stampApprovalRequestSealInTransaction(
   txn: FirebaseFirestore.Transaction,

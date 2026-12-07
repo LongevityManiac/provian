@@ -7,7 +7,7 @@
  * Every `pe_history` fixture below is declared as `Partial<PEHistoryDocument>` and every
  * envelope fixture as `SealedEnvelopeFixture`. That is not decoration: TypeScript's
  * excess-property check on object literals makes a field name that does not exist in
- * `src/pe-history.ts` a COMPILE error. The M6 defects — reading `actor_address`,
+ * `src/pe-history.ts` a COMPILE error. The invented-field defects — reading `actor_address`,
  * `wallet_address`, and `economic_snapshot.workProductHash`, none of which exist — could not
  * have survived a single fixture typed this way, because the fixture could not have been
  * written. The previous test file synthesized its own untyped candidate shapes and was
@@ -117,9 +117,9 @@ function history(overrides: Partial<PEHistoryDocument> = {}): Partial<PEHistoryD
 /**
  * A linked-agent history SEALED the way production seals one.
  *
- * M9 — the fixtures here previously carried `beneficiary_routing_snapshot` with NO
- * `beneficiary_routing_snapshot_hash`, a shape production never writes (`pe-history.ts` writes
- * both). That let them exercise a resolver that trusted the snapshot verbatim. The commitment is
+ * The fixtures carry `beneficiary_routing_snapshot` WITH its
+ * `beneficiary_routing_snapshot_hash`, as production writes (`pe-history.ts` writes
+ * both); without it they would exercise a resolver that trusted the snapshot verbatim. The commitment is
  * derived by the module's own hasher rather than pasted, so a fixture can never declare a
  * commitment the verifier would not itself compute.
  */
@@ -536,7 +536,7 @@ describe('resolvePayee', () => {
     await seedHuman(database, 'user-1', ADDR_HUMAN);
     await seedAgent(database, 'agent-1', ADDR_AGENT);
 
-    // M7 refused this outright (`linked_agent_split_unwired`) on the belief that a two-payee
+    // An earlier design refused this outright (`linked_agent_split_unwired`) on the belief that a two-payee
     // split was inexpressible. It is not: the kernel dedupes on `claimSettled[claimId]`, which
     // is per claim ITEM, so two legs settle independently under two derived ids.
     const linked = await resolvePayee(database, linkedHistory(routingSnapshot()), POINTS, 'pe-1');
@@ -578,7 +578,7 @@ describe('resolvePayee', () => {
     expect(refused).toEqual({ kind: 'refused', reason: 'linked_agent_routing_invalid' });
   });
 
-  it('M9 — resolves a linked agent recorded under its wallet_aw_ DOCUMENT id', async () => {
+  it('resolves a linked agent recorded under its wallet_aw_ DOCUMENT id', async () => {
     // `beneficiary_routing_snapshot.economic_actor_id` is `params.userId`, which for an agent
     // recorded under a `wallet_aw_`-prefixed id is the document id, not `agent_id`. The sole
     // path always handled that; the split path did not, so this whole class of linked-agent PEs
@@ -609,7 +609,7 @@ describe('resolvePayee', () => {
     )).toEqual({ kind: 'refused', reason: 'linked_agent_routing_invalid' });
   });
 
-  it('M9 — REFUSES a routing snapshot that is not sealed to its own commitment', async () => {
+  it('REFUSES a routing snapshot that is not sealed to its own commitment', async () => {
     const database = db();
     await seedHuman(database, 'user-1', ADDR_HUMAN);
     await seedAgent(database, 'agent-1', ADDR_AGENT);
@@ -647,7 +647,7 @@ describe('resolvePayee', () => {
     expect((await resolvePayee(database, linkedHistory(honest), POINTS, 'pe-1')).kind).toBe('resolved');
   });
 
-  it('M9 — pays the human leg at the LIVE address, not the record-time one', async () => {
+  it('pays the human leg at the LIVE address, not the record-time one', async () => {
     const database = db();
     await seedHuman(database, 'user-1', ADDR_HUMAN);
     await seedAgent(database, 'agent-1', ADDR_AGENT);
@@ -987,7 +987,7 @@ describe('createFirestoreInletSource', () => {
     });
   });
 
-  describe(' a speech PE registers only under a FINAL talking-pass burn', () => {
+  describe('a speech PE registers only under a FINAL talking-pass burn', () => {
     const BURN = 'b'.repeat(64);
     async function seedSpeech(database: SettlementDb, finality: 'provisional' | 'final' | 'revoked' | 'legacy'): Promise<void> {
       await seedHuman(database, 'user-1', ADDR_HUMAN);
@@ -1016,7 +1016,7 @@ describe('createFirestoreInletSource', () => {
       }
     });
 
-    it('offers it once the window burn is final (or legacy — recorded at finality before the ruling)', async () => {
+    it('offers it once the window burn is final (or legacy — recorded at finality before finality was stamped)', async () => {
       for (const finality of ['final', 'legacy'] as const) {
         const database = db();
         await seedSpeech(database, finality);

@@ -218,7 +218,7 @@ describe('POST /:wallet_id/fleet-code — a linked agent issues a link code', ()
     expect(JSON.stringify(res.body)).not.toMatch(/private|secret|mnemonic|api_key/i);
   });
 
-  it('item 11: the code carries the HUMAN\'s published recovery anchor — read from the human\'s record, never from the issuing agent\'s request', async () => {
+  it('the code carries the HUMAN\'s published recovery anchor — read from the human\'s record, never from the issuing agent\'s request', async () => {
     const { app, col, main } = fleetWorld();
     const HUMAN_ANCHOR = 'E75P6uryBMf9M1j8nAByGIHRdCeBKCJ-xnTzf3_pe20';
     col('human_recovery_anchors').set(HUMAN_USER, { user_id: HUMAN_USER, recovery_anchor_pubkey: HUMAN_ANCHOR });
@@ -229,7 +229,7 @@ describe('POST /:wallet_id/fleet-code — a linked agent issues a link code', ()
     expect(JSON.stringify(res.body)).not.toContain(HUMAN_ANCHOR); // the issuer is never handed it
   });
 
-  it('item 11 RED CONTROL: a human who has not published an anchor gets a code with none (the agent escrows once one appears)', async () => {
+  it('RED CONTROL: a human who has not published an anchor gets a code with none (the agent escrows once one appears)', async () => {
     const { app, col, main } = fleetWorld();
     const res = await issue(app, main);
     expect(res.status).toBe(201);

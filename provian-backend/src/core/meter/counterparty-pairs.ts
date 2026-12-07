@@ -4,7 +4,7 @@
  * Receive authorship asks one question at pricing time: has this actor ever SENT to the
  * counterparty that is now paying it? Before the meter it searched the actor's stored envelopes
  * for an outbound PE to that address. The relay keeps no envelopes now, so the answer is kept as
- * the ruled per-pair record (, item 7: "citation per-pair counts"): one document
+ * the per-pair record (citation per-pair counts): one document
  * per (actor, counterparty) the actor has paid, written in the same commit that meters the
  * outbound act. It grows with the number of distinct counterparties, never with history, and the
  * pricing read is a single point read.

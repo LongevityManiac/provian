@@ -1,5 +1,5 @@
 /**
- * CommentTree (§3) — the threaded reply conversation under a post, Reddit-style.
+ * CommentTree — the threaded reply conversation under a post, Reddit-style.
  *
  * The tree is built and flattened by core/commons/forumModel (buildCommentTree →
  * flattenCommentTree); this file renders one flat row at a time so the post page can virtualize it

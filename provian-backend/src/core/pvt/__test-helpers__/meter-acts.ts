@@ -1,5 +1,5 @@
 /**
- * PE METER (2026-10-03) — read a relay-authored act out of a fake Firestore store.
+ * PE METER — read a relay-authored act out of a fake Firestore store.
  *
  * The relay no longer stores a readable PE (`provenance_envelopes`) or a `pe_history` row. A
  * `generatePE` act is staged as a transient intake (`meter_relay_acts_v1/{pe_id}`) in the chain-tip

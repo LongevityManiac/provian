@@ -11,7 +11,7 @@ import { PROPOSED_EVIDENCE_CLASS_BASES_BPS } from './evidence-class';
 
 const rowFor = (t: string) => PROPOSED_ACTION_POLICY_ENTRIES.find((e) => e.action_type === t);
 
-describe(' Commons speech rows price at the relay_verified class base', () => {
+describe('Commons speech rows price at the relay_verified class base', () => {
   it('every speech row is eligible / verified_witness_class / optional lineage at the class base (population > 0)', () => {
     expect(COMMONS_SPEECH_ACTION_TYPES.length).toBeGreaterThan(0);
     let evaluated = 0;

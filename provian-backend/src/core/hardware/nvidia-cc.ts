@@ -1,5 +1,5 @@
 /**
- * NVIDIA confidential-computing GPU attestation (Hopper) — §2.9.
+ * NVIDIA confidential-computing GPU attestation (Hopper).
  *
  * The report is the SPDM GET_MEASUREMENTS request || response exactly as nvtrust emits it
  * (`hopperAttestationReport.txt`): request = [ver, 0xE0, param1, param2, nonce(32), slot(1)];

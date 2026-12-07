@@ -1,7 +1,7 @@
 /**
  * Provian's own fee / gas / revenue wallets — the ONE predicate every lane's seal reads.
  *
- * FRANK'S RULE ( follow-up, 2026-10-04): the facilitator fee and the on-demand payout
+ * THE RULE: the facilitator fee and the on-demand payout
  * fee are a SERVICE FEE, never a price for PVT. A fee that minted a `send` (or any act) for the
  * payer would make it one. So a transfer whose counterparty is one of the wallets below never
  * mints for the PAYER, on ANY lane: it records, and seals `record_only` with reason
@@ -16,7 +16,7 @@
  * estimate quotes the same predicate (C-2, one pricing truth).
  *
  * DIRECTION. The rule is about the PAYER of a fee. `receive` is the one act whose counterparty is
- * the party that SENT the value (`receive-authorship.ts`,), so a `receive` FROM a Provian
+ * the party that SENT the value (`receive-authorship.ts`), so a `receive` FROM a Provian
  * wallet (Provian paying someone) is not a fee and is NOT touched here: it stays under the
  * unchanged receive-authorship gate (a stranger's transfer records only; one from a counterparty
  * the recipient has dealt with mints). Provian decides alone whether it ever pays anyone, so no
@@ -52,9 +52,9 @@ import {
 export const PROVIAN_SERVICE_FEE_REASON_CODE = 'provian_service_fee' as const;
 
 /**
- * The on-demand payout's Base gas EOA (; key `PAYOUT_BASE_GAS_KEY`, Secret Manager
- * `payout-base-gas-key`). Recorded in full in `docs/wp-runs/ACTIVE_RUN.md` (2026-10-04 18:56Z);
- * its EIP-55 checksum verifies. Never derived from the secret. `PAYOUT_BASE_GAS_ADDRESS` (env) adds
+ * The on-demand payout's Base gas EOA (key `PAYOUT_BASE_GAS_KEY`, Secret Manager
+ * `payout-base-gas-key`). Its EIP-55 checksum verifies. Never derived from the secret.
+ * `PAYOUT_BASE_GAS_ADDRESS` (env) adds
  * a rotated successor without a code change.
  */
 export const PAYOUT_BASE_GAS_ADDRESS = '0x35f96e1aba3e500425135379b775e02e84ad4351';

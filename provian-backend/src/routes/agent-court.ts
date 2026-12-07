@@ -1,5 +1,5 @@
 /**
- * Commons institutions - Court API Routes (Phase 2)
+ * Commons institutions - Court API Routes
  *
  * Endpoints:
  *   POST   /opt-in                         - Opt in as arbitrator
@@ -131,7 +131,7 @@ export function createAgentCourtRouter(deps: AgentBankDeps): Router {
   router.get('/dispute/:escrow_id', authenticateAgent, async (req: Request, res: Response) => {
     try {
       const dispute = await getDispute(deps, req.params.escrow_id);
-      // F47/F64 (S2 2026-09-10): party/panel-scope the by-id read. The dispute
+      // Party/panel-scope the by-id read. The dispute
       // document exposes the arbitrator panel identities and the LIVE vote tally
       // while voting is still open, so a non-party (or a disputing counterparty)
       // could see who is on the panel and how they voted before the deadline.
@@ -172,7 +172,7 @@ export function createAgentCourtRouter(deps: AgentBankDeps): Router {
         res.status(400).json({ error: 'release_to_recipient (boolean) is required' });
         return;
       }
-      // Phase 2.15: tx_hash is OPTIONAL. When the SDK has already submitted
+      // tx_hash is OPTIONAL. When the SDK has already submitted
       // the on-chain CourtV2.castVote() it can pass the hash here so the
       // relay can verify and mark the vote `confirmed`. Otherwise the vote
       // enters `pending_chain` and the SDK will follow up later.

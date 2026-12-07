@@ -1,6 +1,6 @@
 /**
  * Expo config plugin that adds the ProvianUsageStats native module for
- * Android. Phase 2c M7. Enables the mobile wallet to observe
+ * Android. Enables the mobile wallet to observe
  * foreground time spent in AI chat apps (Claude, ChatGPT, Gemini,
  * Perplexity, Grok) via Android's UsageStatsManager. The permission
  * (android.permission.PACKAGE_USAGE_STATS) is protected; users must

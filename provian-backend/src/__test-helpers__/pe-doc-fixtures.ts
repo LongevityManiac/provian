@@ -47,13 +47,13 @@ export const PE_HISTORY_FIELDS: readonly string[] = [
   'genesis_wallet_id', 'genesis_funding_source_address', 'genesis_reserved_pvt',
   'deferred_epoch',
   'attestation_multiplier_at_anchor', 'cited_pe_ids', 'parent_goal_pe_id',
-  // M5: born marked — the seal applies the row to its aggregates.
+  // Born marked — the seal applies the row to its aggregates.
   'economic_aggregate_applied',
-  // H5: the write-time index shard leading the sharded composite indexes.
+  // The write-time index shard leading the sharded composite indexes.
   'index_shard',
   // D-OPS (2026-09-14): which capture lane produced the PE (core/pvt/capture-lane.ts).
   'capture_lane',
-  // Trust Layer build (2026-09-16): citable outputs, witness class, relay receipt time.
+  // Citable outputs, witness class, relay receipt time.
   'output_digests', 'witness_class', 'witnessed_at_ms',
 ];
 
@@ -65,7 +65,7 @@ export const PROVENANCE_ENVELOPE_FIELDS: readonly string[] = [
   'counterparty_type', 'session_lineage', 'self_referencing',
   'trust_level_at_creation', 'created_at', 'policy_action_type',
   'integration_source', 'durability',
-  // Trust Layer build (2026-09-16): relay-assigned, UNHASHED mirrors on the stored envelope.
+  // Relay-assigned, UNHASHED mirrors on the stored envelope.
   'witness_class', 'witnessed_at_ms',
 ];
 

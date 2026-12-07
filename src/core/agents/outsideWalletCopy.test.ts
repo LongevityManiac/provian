@@ -13,7 +13,7 @@ type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-ex
 const locale = (l: string): Json =>
     JSON.parse(readFileSync(resolve(__dirname, `../../i18n/locales/${l}.json`), 'utf8')) as Json;
 
-// The labels that read as the agent's own (Provian) wallet, which this ruling retired.
+// The retired labels that read as the agent's own (Provian) wallet.
 const RETIRED_TITLES: Record<string, string> = {
     en: "Agent's own wallet", es: 'La billetera del agente', fr: "Le portefeuille de l'agent",
     hi: 'एजेंट का अपना वॉलेट', id: 'Dompet milik agen', ja: 'エージェント自身のウォレット',

@@ -1,8 +1,8 @@
 /**
- * Live wallet reads for Commons (Wave 4 STEP 4 / STEP 6).
+ * Live wallet reads for Commons.
  *
  * Commons profiles previously snapshotted attestation_tier at registration and
- * never updated it (HIGH-8: it was hardcoded to 'software', so hardware-attested
+ * never updated it (it was hardcoded to 'software', so hardware-attested
  * participants were invisible to the filter). The fix is to resolve the live
  * attestation tier from the device registry on every trust-bearing access:
  * profile.attestation_tier is actively maintained by
@@ -51,7 +51,7 @@ function tierForFilter(raw: string): string {
 /**
  * Resolve the wallet's effective Commons attestation tier from its
  * highest-tier active device, gated by the wallet's attested
- * security level (Wave 3 BLOCKER-2 fail-closed). Output is
+ * security level (fail-closed). Output is
  * 'software', 'software_verified', or 'hardware' for filter use;
  * the original device tier is also returned for consumers that
  * want full granularity.
@@ -96,7 +96,7 @@ export async function computeWalletAttestationTier(
       if (d.owner_type !== 'human') {
         continue;
       }
-      // Mirror Wave-3 fail-closed: a hardware claim only sticks if
+      // Fail closed: a hardware claim only sticks if
       // the wallet's attested_security_level recognises it.
       const allowsHardware = walletSecLevel === 'hardware'
         || walletSecLevel === 'hardware_tpm'

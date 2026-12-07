@@ -1223,7 +1223,7 @@ class TransactionHistoryService {
      * Surface a just-sent transfer before the indexer returns it. `cacheOwner` is the address the
      * history is READ under (the wallet's primary EVM address): a Solana send is FROM the Solana
      * address, and a row cached under that key was never read — the send stayed invisible until the
-     * indexer caught up (2026-10-17 bug check).
+     * indexer caught up.
      */
     async addLocalTransaction(transaction: Omit<Transaction, 'id'>, cacheOwner?: string): Promise<Transaction> {
         const tx: Transaction = {

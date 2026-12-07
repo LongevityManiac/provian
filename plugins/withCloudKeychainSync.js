@@ -33,7 +33,7 @@ const NATIVE_FILES = {
 
 const KEYCHAIN_ACCESS_GROUP = '$(AppIdentifierPrefix)ai.provian.cloudkeychain';
 
-// The committed app/build.gradle block (F-04: Drive appDataFolder replaced Block Store).
+// The committed app/build.gradle block (Drive appDataFolder replaced Block Store).
 const ANDROID_DEPENDENCIES = `    // F-04: Replaces play-services-auth-blockstore. Block Store only restores
     // during the Android OS setup wizard (no help for recovery on an existing
     // phone). Drive appDataFolder is retrievable

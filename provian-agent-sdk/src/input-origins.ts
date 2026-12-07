@@ -60,7 +60,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 /** Normalize a witness reference, or `null` when it is not a usable reference. */
 /**
- * Trust Layer build §2.10: the `pe:` origin an agent cites to bind its act to a HUMAN APPROVAL PE
+ * The `pe:` origin an agent cites to bind its act to a HUMAN APPROVAL PE
  * the human signed on the phone. The hash is the sha256 of the origin identifier (the relay
  * resolves the cited PE's own hash through its chain index); `witnessed` is false from the body —
  * the relay's index is the witness.

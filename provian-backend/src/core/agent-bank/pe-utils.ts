@@ -5,7 +5,7 @@ import { privateRetentionCollection } from '../provenance/private-retention';
  * Generates Provenance Envelopes for Agent Bank actions and enqueues them
  * for batched writing. Used by escrow, court, scheduler, webhooks, etc.
  *
- * SECURITY (Phase H audit, finding H-3, Theme 7/1):
+ * SECURITY:
  * Every PE generated here MUST have its prev_hash resolved atomically from
  * the per-chain `pe_chain_tips` document. The previous implementation
  * accepted `prevHash: 'CHAIN_TIP'` as a sentinel string and wrote it
@@ -135,7 +135,7 @@ export interface GeneratePEParams {
    */
   input_origins?: unknown;
   /**
-   * Trust Layer build §2.3 (forward-only): what this PE PRODUCED — hash + type tag (+ optional
+   * Forward-only: what this PE PRODUCED — hash + type tag (+ optional
    * public locator). Normalized like `input_origins`; absent → key omitted (legacy-identical
    * hash). Indexed by hash so a consumer's captured digest resolves to this PE and signer.
    */
@@ -161,7 +161,7 @@ export interface GeneratePEParams {
    */
   speechWindow?: { readonly burnId: string; readonly burnAmountAtomic: string } | null;
   /**
-   * Fact-base fixes item 4 : a relay-composed emitter's OWN verified observation
+   * A relay-composed emitter's OWN verified observation
    * (HMAC-verified forge webhook, chain watcher / on-chain verification) and EXACTLY the origins it
    * derived from that verified event. Those origins — and only those — are witnessed at pricing; an
    * origin unioned in from a device body or read from a self-report is never in `derivedOrigins`.
@@ -248,7 +248,7 @@ export interface GeneratePEParams {
   genesisWalletId?: string | null;
   genesisFundingSourceAddress?: string | null;
   /**
-   * WS4 — optional atomic entity co-write. When provided, the entity document is
+   * Optional atomic entity co-write. When provided, the entity document is
    * committed in the SAME Firestore transaction as the PE document and the
    * chain-tip advance, so the PE and its entity are durable-or-nothing together
    * (no orphan in either direction). Invoked INSIDE the transaction with the live
@@ -350,9 +350,9 @@ export async function generatePE(
   // omitted from the canonical content below — a PE that observed no origins is
   // then byte-identical to every PE written before this field existed.
   const normalizedInputOrigins = normalizeInputOrigins(params.input_origins);
-  // Fact-base fixes item 4: key the emitter's relay-derived origins against what is actually sealed.
+  // Key the emitter's relay-derived origins against what is actually sealed.
   const relayWitnessedOrigins = relayWitnessedOriginsFor(params.relayObservation, normalizedInputOrigins);
-  // Trust Layer build §2.3/§2.8: an explicit `output_digests` / `witnessClass` wins; otherwise a
+  // An explicit `output_digests` / `witnessClass` wins; otherwise a
   // relay-composed lane derives BOTH from the verified event it observed, by identifier type
   // (`emitter-witness.ts`). An unverified body derives nothing and seals actor_declared.
   const normalizedOutputDigests = normalizeOutputDigests(params.output_digests)
@@ -462,7 +462,7 @@ export async function generatePE(
     parentGoalPeId: params.parent_goal_pe_id ?? null,
     fixedEstimatedPVT: params.fixedEstimatedPVT ?? null,
     isGenesisGrant: params.isGenesisGrant === true,
-    // #27 (Pass-2): forward the genesis reservation key so a suppressed accrual
+    // Forward the genesis reservation key so a suppressed accrual
     // releases the reservation (caps + per-source ledger). Null on non-genesis.
     genesisWalletId: params.genesisWalletId ?? null,
     genesisFundingSourceAddress: params.genesisFundingSourceAddress ?? null,
@@ -512,9 +512,9 @@ export async function generatePE(
       ? { completionCanonicalId: params.completionCanonicalId }
       : {}),
     throwOnError: params.awaitAccrual === true,
-    // Trust Layer build §2.1: every generatePE lane's origins enter the ONE graph. No device vouches
-    // for a relay-composed body, so `submissionWitness` stays null. Fact-base fixes item 4
-    // (2026-09-23): a relay-composed emitter's OWN verified observation witnesses EXACTLY the origins
+    // Every generatePE lane's origins enter the ONE graph. No device vouches
+    // for a relay-composed body, so `submissionWitness` stays null.
+    //: a relay-composed emitter's OWN verified observation witnesses EXACTLY the origins
     // it derived from that event (`relayWitnessedOrigins`); every other origin — and every PE whose
     // caller passes no observation (sovereign, institution rows, self-reports) — records
     // witnessed=false and adds zero, byte-identical to before.
@@ -574,7 +574,7 @@ export async function generatePE(
           nowMs: Date.now(),
         });
         stageRelayActInTransaction(txn, deps.db, stagedIntake);
-        // An identity-bearing act's record is identity state the relay keeps (item 7): written
+        // An identity-bearing act's record is identity state the relay keeps: written
         // with the tip so the identity record that names this pe id can always be validated.
         if (isIdentityActType(params.actionType)) {
           stageIdentityActInTransaction(txn, deps.db, buildIdentityAct({
@@ -598,7 +598,7 @@ export async function generatePE(
         }
         if (params.atomicEntityWrite) {
           // Fail closed if the entity co-write is async: an awaited write would
-          // escape this transaction and reintroduce the exact orphan WS4 fixes.
+          // escape this transaction and reintroduce the exact orphan this co-write prevents.
           const entityResult: unknown = params.atomicEntityWrite(txn, peId, {
             prevHash,
             newHash,

@@ -42,7 +42,7 @@ function readCount(snap: unknown): number {
 }
 
 /**
- * STRICT (item 2): the number of presentations a wallet has PRODUCED since `sinceMs`
+ * STRICT: the number of presentations a wallet has PRODUCED since `sinceMs`
  * (`null` = all time). One `.count()` keyed on `wallet_id` (+ `recorded_at >= sinceMs`). THROWS on a
  * read failure or a malformed aggregate — the reputation vocabulary must never read a failure as an
  * observed zero. An empty wallet id is refused (there is no such presenter to count).

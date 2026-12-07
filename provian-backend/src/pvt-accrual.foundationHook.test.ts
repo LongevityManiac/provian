@@ -1,5 +1,5 @@
 /**
- * Pass-2 #6 regression: the mobile first-PE accrual path must queue an
+ * Regression: the mobile first-PE accrual path must queue an
  * initial Foundation-membership grant.
  *
  * The 0→1 Foundation-membership hook queues the grant ONLY when the caller
@@ -126,7 +126,7 @@ function baseParams(overrides: Partial<Parameters<typeof recordPEAccrual>[0]> = 
   };
 }
 
-describe('recordPEAccrual Foundation hook (Pass-2 #6)', () => {
+describe('recordPEAccrual Foundation hook', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockDb.store.clear();

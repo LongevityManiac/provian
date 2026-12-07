@@ -507,9 +507,8 @@ export function mergeInputOrigins(
  * registration (agent devices are forced `software` server-side; a human Mac
  * Secure-Enclave CLI is `hardware_partial`; everything else `software`).
  *
- * Prompt 2 is zero-mint-effect, so the money path never reads this tier (proven
- * in the run log: a claimed hardware_full witness did not move a software
- * multiplier). Prompt 3, which prices witnesses, is where the relay must become
+ * Prompt 2 is zero-mint-effect, so the money path never reads this tier (a claimed
+ * hardware_full witness does not move a software multiplier). Prompt 3, which prices witnesses, is where the relay must become
  * authoritative on the tier for an `observer_device` witness. Returns null when
  * there is no device id — an unwitnessed origin is the honest fallback.
  */

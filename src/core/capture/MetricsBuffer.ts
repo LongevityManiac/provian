@@ -7,8 +7,7 @@
  * side's `onMessage` handler parses each payload and pushes it into this
  * buffer.
  *
- * M4 does not wire a consumer. M5's session state machine / PE emission
- * layer will drain this buffer to produce `ai_conversation` PEs.
+ * The PE emission layer (ChatPEEmitter) drains this buffer to produce `ai_conversation` PEs.
  *
  * The buffer is a bounded FIFO. A hard cap prevents unbounded growth if
  * the consumer is slow or absent; when the cap is reached the oldest
@@ -92,7 +91,7 @@ export class MetricsBuffer {
 
 /**
  * Process-level singleton that the WebView onMessage handler writes into
- * and (eventually, in M5) that the session state machine reads from.
+ * and that the PE emission layer reads from.
  * Exposed as a module-scoped instance so the handler does not need to
  * plumb a reference through the navigation tree.
  */

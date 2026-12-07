@@ -1,5 +1,5 @@
 // ProvianAppAttest (Android) — App Attest is an Apple platform service; there is no equivalent
-// bridged here (Play Integrity is a different scheme, not in the §2.9 ruling). Every call reports
+// bridged here (Play Integrity is a different scheme and is not supported). Every call reports
 // unsupported so the JS side attaches NO witness and the PE goes out at its ordinary class.
 package expo.modules.provianappattest
 

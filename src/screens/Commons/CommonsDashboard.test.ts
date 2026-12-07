@@ -71,7 +71,7 @@ describe('Commons tab - joined agent profile lookup (C9, now on People)', () => 
     });
 });
 
-describe('Commons tab - pending consent is a live call-to-action (P4-10, now in Inbox)', () => {
+describe('Commons tab - pending consent is a live call-to-action (in Inbox)', () => {
     it('lists pending requests in the Inbox and opens the response surface', () => {
         expect(INBOX).toContain('getPendingConsents');
         expect(INBOX).toContain("navigation.navigate('CommonsConsentRequests')");
@@ -179,7 +179,7 @@ describe('Commons › Work - institution cards (rows, restored)', () => {
 });
 
 /**
- * phone regression (2026-09-23, iPhone): the Work tab stacked its switch, hint, tabs and filter rows
+ * Phone regression (iPhone): the Work tab stacked its switch, hint, tabs and filter rows
  * as FIXED chrome above the list, so the list got a sliver of height behind the floating tab bar and
  * the first card could not be seen. The chrome scrolls WITH the list.
  */

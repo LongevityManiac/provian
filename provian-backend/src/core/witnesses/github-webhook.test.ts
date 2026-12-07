@@ -36,7 +36,7 @@ import { makeWitnessFakeDeps, type WitnessStagedAct } from './__test-helpers__/w
 // In-memory deps mock
 // -----------------------------------------------------------------------------
 
-// PE METER (2026-10-03): the shared forge-witness fake (see its header). `enqueued` lists the acts
+// PE METER: the shared forge-witness fake (see its header). `enqueued` lists the acts
 // the relay STAGED in their chain-tip transaction (`meter_relay_acts_v1` intakes: identity + the
 // PE's pricing projection) — the relay keeps no readable PE, and enqueueing one throws.
 function makeFakeDeps(): {
@@ -64,7 +64,7 @@ const CONFIG_DISABLED: GitHubAppConfig = { enabled: false, webhookSecret: null, 
  *  for Codertocat/octocat-style fixtures). */
 const OWNER_ACCOUNT_ID = '21031067';
 
-// Seed the install owner's `wallets` doc so the WS4 owner-capture path resolves a
+// Seed the install owner's `wallets` doc so the owner-capture path resolves a
 // canonical accrual identity (user_id + address); without it capture fails closed
 // and the owner's own commit drops. Keyed to match resolveOwnerWalletIdentity:
 // the `user_id` FIELD names the owner, and the doc id is `wallet_`-shaped.
@@ -191,7 +191,7 @@ describe('verifyGitHubSignature', () => {
 // synthesizeFromGitHubPayload - synthesize-or-drop logic
 // =============================================================================
 
-describe('synthesizeFromGitHubPayload — generic forge events (Trust Layer §2.8)', () => {
+describe('synthesizeFromGitHubPayload — generic forge events', () => {
   const base = { repository: { full_name: 'acme/widgets' }, sender: { login: 'alice', id: 42 } };
   it('an unmapped event becomes service:github_<event> with STRUCTURE-ONLY metadata and its own canonical id', () => {
     const s = synthesizeFromGitHubPayload('issues', {
@@ -580,11 +580,11 @@ describe('handleGitHubWebhook - status code matrix', () => {
     expect(metadata.delivery_id).toBe('d1');
   });
 
-  // Finding 11 (audit 2026-08-05): the HMAC-authenticated push is a trusted server verification,
+  // The HMAC-authenticated push is a trusted server verification,
   // so the PE now stamps metadata.verified (a SEPARATE necessary condition to mint — pe-utils
   //) and routes through the durable ordinary intake. Pre-fix it stamped neither and sealed
   // record_only (0 PVT permanently). RED: metadata.verified was absent before this change.
-  it('stamps metadata.verified on the verified webhook witness (finding 11)', async () => {
+  it('stamps metadata.verified on the verified webhook witness', async () => {
     const { deps, enqueued, store } = makeFakeDeps();
     await createServiceInstall(deps.db, { user_id: 'user_1', provider: 'github', installation_id: '42' });
     seedOwnerWallet(store, 'user_1');
@@ -769,7 +769,7 @@ describe('handleGitHubWebhook - status code matrix', () => {
     expect(owner?.forge_account_id).toBe(OWNER_ACCOUNT_ID);
   });
 
-  // THE PRODUCTION DEFECT AS A PERMANENT CONTROL (2026-08-16 audit item 2b).
+  // THE PRODUCTION DEFECT AS A PERMANENT CONTROL.
   // Real GitHub App event deliveries carry InstallationLite { id, node_id }
   // with NO `account` — the default fixture above IS that shape — while the
   // owner's account rides on `repository.owner`. Pre-fix, capture read the
@@ -1213,7 +1213,7 @@ describe('handleGitHubWebhook - cross-witness corroboration via CorroborationMan
     expect(newPe?.corroboration_status).not.toBe('service_grant_attested');
   });
 
-  // F25 (S2 2026-09-10) RED control: a prior PE owned by a DIFFERENT wallet that
+  // RED control: a prior PE owned by a DIFFERENT wallet that
   // merely NAMES the same commit SHA must NOT be corroborated by this delivery.
   // Pre-fix, findPEsByCommitSha's matches were corroborated regardless of owner,
   // so any installer could lift a foreign wallet's PE by re-pushing its SHA.
@@ -1249,11 +1249,11 @@ describe('handleGitHubWebhook - cross-witness corroboration via CorroborationMan
     expect(untouched.corroboration_status).not.toBe('service_grant_attested');
   });
 
-  // F25 (S2 reviewer) POSITIVE control with DISTINCT namespaces — the gap the S2
-  // review caught: the scope check must compare match.userId against the AGENT-ID,
+  // POSITIVE control with DISTINCT namespaces — the
+  // scope check must compare match.userId against the AGENT-ID,
   // not the wallets doc id. A prior device-witness PE owned by a MAPPED agent has
   // user_id = agent_id ('atlas'), which differs from the wallets doc id
-  // ('wallet_aw_atlas'). Comparing the wallet doc id (the pre-review code) skipped
+  // ('wallet_aw_atlas'). Comparing the wallet doc id (the earlier code) skipped
   // this match and silently dropped every mapped agent's own corroboration
   // (Sec. Invariant #8). The cross-wallet skip test above cannot catch this because
   // its fixture conflated userId==wallet_id==user_1 (a vacuous positive), so this is

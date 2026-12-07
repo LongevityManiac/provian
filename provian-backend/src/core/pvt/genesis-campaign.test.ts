@@ -1,5 +1,5 @@
 /**
- * Genesis campaign safety-rails tests (Phase 0).
+ * Genesis campaign safety-rails tests.
  *
  * Covers the kill switch, window, real-deposit gate, hybrid throttle
  * (externalMultiplier), decay, global pool cap, per-wallet cap, per-source
@@ -238,7 +238,7 @@ describe('genesis-campaign safety rails', () => {
     expect(r.granted_pvt).toBeCloseTo(0.5); // base 1 * decay 1 * 0.5
   });
 
-  it('clamps externalMultiplier to 1 - it can throttle/kill but never amplify (H-1)', async () => {
+  it('clamps externalMultiplier to 1 - it can throttle/kill but never amplify', async () => {
     const fake = createFakeFirestore();
     const r = await reserveGenesisIssuance(db(fake), cfg(), {
       walletId: 'w1', eventType: 'agent_first_transaction', externalMultiplier: 5, walletCreatedAtMs: NOW, now: NOW,
@@ -367,7 +367,7 @@ describe('genesis-campaign safety rails', () => {
   // Rollback + state
   // ---------------------------------------------------------------------------
 
-  // Q3/C6 (2026-07-26): the pool counter is MONOTONIC, so rollback is refused.
+  // C6: the pool counter is MONOTONIC, so rollback is refused.
   // These assertions replace the previous "rollback decrements and clamps at 0"
   // case, which documented the reducer that made C6 fail.
   it('rollback is REFUSED and writes nothing — the counter never moves down', async () => {
@@ -416,12 +416,12 @@ describe('genesis-campaign safety rails', () => {
   });
 
   // ---------------------------------------------------------------------------
-  // #27 (Pass-2): release a suppressed reservation — the caps must not be
+  // Release a suppressed reservation — the caps must not be
   // over-consumed by a grant that never accrued.
   // ---------------------------------------------------------------------------
 
   describe('releaseSuppressedGenesisReservation', () => {
-    // Q3/C6 (2026-07-26): the release no longer takes — the pool counter is
+    // C6: the release no longer takes — the pool counter is
     // monotonic, so the reservation stays consumed. This replaces the previous
     // "reverses exactly the reserved amount" case.
     it('REFUSES the release: the reservation stays consumed across all three ledgers', async () => {
@@ -501,7 +501,7 @@ describe('genesis-campaign safety rails', () => {
       return db(fake).collection('pe_history').doc(id);
     }
 
-    // Q3/C6 (2026-07-26): the re-debit is refused. Its premise was that the
+    // C6: the re-debit is refused. Its premise was that the
     // suppression rollback had RELEASED these caps; with the counter monotonic
     // the release never happens, so re-debiting would count the grant twice.
     // These three cases replace the previous confirmed/clamped/exhausted set.

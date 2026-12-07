@@ -153,7 +153,7 @@ describe('usdcLegIsWalletExchange — the USDC watchers\' label', () => {
   });
 });
 
-describe('a swap INTO native ETH (review r1 defect 3): recognised by the WETH unwrap that pays it', () => {
+describe('a swap INTO native ETH: recognised by the WETH unwrap that pays it', () => {
   const ROUTER = [...BASE_UNISWAP_ROUTERS][0];
   const withdrawal = (src: string, wad: bigint, logIndex: number) => ({
     address: WETH_BASE,

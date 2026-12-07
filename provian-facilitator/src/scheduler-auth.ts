@@ -1,5 +1,5 @@
 /**
- * Cloud Scheduler OIDC for the facilitator's /internal/* routes — the relay's rule (F43): a
+ * Cloud Scheduler OIDC for the facilitator's /internal/* routes — the relay's rule: a
  * scheduled job authenticates with a Google-signed OIDC token, never with a shared secret baked
  * into its headers (readable by anyone with `cloudscheduler.jobs.get`).
  *

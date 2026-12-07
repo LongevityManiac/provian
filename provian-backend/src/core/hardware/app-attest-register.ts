@@ -1,5 +1,5 @@
 /**
- * App Attest REGISTRATION (§2.9): verify a one-time attestation object against the pinned Apple
+ * App Attest REGISTRATION: verify a one-time attestation object against the pinned Apple
  * root and record the attested Secure-Enclave key for this human, so every later mobile PE can
  * carry an assertion from it. The attestation's clientDataHash is the canonical registration
  * binding: sha256(canonicalJson({ purpose, key_id, user_id })) — the app computes the same bytes.

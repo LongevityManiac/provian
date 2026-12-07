@@ -1,14 +1,14 @@
 /**
  * The PVT public read surface, PVT9-era. ONE mount, seven endpoints.
  *
- * TWO GATES, by consumer (, the invariant: ). The phone app is
+ * TWO GATES, by consumer. The phone app is
  * gated by NOT BEING PUBLISHED, not by `PUBLIC_LAUNCH`, so the four reads the
- * app actually consumes must serve a wallet-authed caller BEFORE the flip. They
+ * app actually consumes must serve a wallet-authed caller BEFORE launch. They
  * carry `appClientDiscoveryGate()` open on launch OR when a Bearer credential
  * is present (the app always has one; an anonymous public-web visitor never
- * does, so the non-disclosure posture is unchanged). The rest stay flip-only:
+ * does, so the non-disclosure posture is unchanged). The rest stay launch-only:
  *
- * APP-CONSUMED (appClientDiscoveryGate — authed app pre-flip, else launch):
+ * APP-CONSUMED (appClientDiscoveryGate — authed app pre-launch, else launch):
  * GET /v1/pvt/milestones — Abundance dashboard
  * GET /v1/pvt/weights — RelayAPIService.getWeights
  * GET /v1/pvt/balance/:wallet_address — PVT9 kernel balanceOf (see-balance)
@@ -40,7 +40,7 @@
  * WHY NO `requireFeature('pvt')`. Its 503 body returns
  * `process.env.PVT_CONTRACT_ADDRESS` the retired PVTv8 address — and it keys
  * off `ENABLE_PVT`, which describes that same retired deployment. Adding it
- * would both publish a retired address and mean the flip does not actually open
+ * would both publish a retired address and mean launch does not actually open
  * these endpoints. `PUBLIC_LAUNCH` is the one lever, applied uniformly, so the
  * asymmetry that left the legacy `/weights/overrides` ungated cannot recur here.
  *
@@ -71,7 +71,7 @@ import {
   loadWeightConfig,
   getEffectiveAttestationMultipliers,
 } from '../core/pvt/pe-weight-framework';
-// M5: aggregate-backed read (see economic-aggregate-read.ts).
+// Aggregate-backed read (see economic-aggregate-read.ts).
 import { readAggregateMintStatusCounts, readEconomicAccrualProjection } from '../core/pvt/policy/economic-aggregate-read';
 import { currentProtocolDeployment } from '../core/protocol/runtime';
 import { requireConfiguredPvt9Runtime } from '../core/pvt/pvt9-base-config.generated';
@@ -106,7 +106,7 @@ const BALANCE_CACHE_TTL_S = 30;
 const LEGACY_BALANCE_TOKEN = '0x8811441914381143b9408c5C32247367F86F173A';
 
 /**
- * Every route here is UNAUTHENTICATED once the flip opens it, and two of them do
+ * Every route here is UNAUTHENTICATED once launch opens it, and two of them do
  * real work per request: `/balance/:address` issues a live `eth_call` to Base on
  * `BASE_RPC_URL` the SAME key the settlement runtime settlement runtime reads — and
  * `/milestones` falls through to seven Firestore counts plus a 5,000-doc
@@ -118,7 +118,7 @@ const LEGACY_BALANCE_TOKEN = '0x8811441914381143b9408c5C32247367F86F173A';
  * cache is the SAME Redis, so with Redis down neither control binds and an
  * anonymous caller can drive unmetered `eth_call`s. The cache bounds a different
  * axis — distinct addresses rather than requests — not this one. Stated rather
- * than implied; tracked in OPEN_ITEMS under the residuals.
+ * than implied.
  */
 function createPerIpLimiter(cache: RedisCache, bucket: string): RequestHandler {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {

@@ -5,7 +5,7 @@ import { anchorMeterSegment, anchorMeterDay, meterAnchorBatchId, runDailyMeterAn
 import { METER_BATCHES_COLLECTION, METER_ANCHOR_DAYS_COLLECTION } from './meter-store';
 import { PE_ANCHOR_ABI } from '../agent-bank/types';
 
-// Port of Codex's anchor-recovery.cjs: real tree/ID code and query-aware Firestore double.
+// Real tree/ID code and a query-aware Firestore double.
 async function fixture(mode: 'clean' | 'partial' | 'new_batch' | 'broadcast' | 'wait' | 'selection' | 'latest_lag' | 'unseen') {
   const db = createFakeFirestore();
   const day = '2026-10-10';

@@ -1,6 +1,6 @@
 /**
  * PRE-LAUNCH SURFACE GATE — one place that closes every PUBLIC-VIEW surface an anonymous caller
- * could reach before the launch flip.
+ * could reach before launch.
  *
  * WHY A CENTRAL GATE AND NOT 78 EDITS. `publicDiscoveryGate` already existed and was already
  * correct, and it was mounted on exactly three routers. Everything else was one forgotten line
@@ -42,16 +42,16 @@ import { hasBearerCredential } from './public-launch-gate';
 export const PUBLIC_LAUNCH_ENV = 'PUBLIC_LAUNCH';
 
 /**
- * Surfaces HARD-closed before launch: 404 for EVERY caller, credentialed or not, until the flip.
+ * Surfaces HARD-closed before launch: 404 for EVERY caller, credentialed or not, until launch.
  * Prefix match on the request path.
  *
  * This is the PUBLIC-VIEW set: marketing/discovery/community disclosure that a launch would
  * reveal. Derived from the AST reachability matrix plus a live unauthenticated probe of every
  * open GET against production; every entry here was observed either serving data (200), reaching
  * a handler's validator (400), or crashing inside a handler (500) with no credential presented.
- * The phone app does not consume any of these as a wallet-runtime fetch, so the operator’s app-posture
- * ruling does not reach them. (The former `/v1/attestation` B6 commerce-attestation
- * surface was removed outright in; merchants verify via `/v1/present` only.)
+ * The phone app does not consume any of these as a wallet-runtime fetch, so the app-posture
+ * rule does not reach them. (There is no `/v1/attestation` commerce-attestation
+ * surface; merchants verify via `/v1/present` only.)
  *
  * The agent-rail surfaces that USED to sit here (`/v1/agent/wallet`, `/v1/relay/agent/connect`,
  * the `/v1/pe/*` discovery surfaces, `/v1/security/scam-contracts`, `/v1/bonds`, `/v1/provisional`)
@@ -64,26 +64,26 @@ export const CLOSED_PRE_LAUNCH_PREFIXES: readonly string[] = [
   '/v1/agents',               // directory (200), profiles, records, badges
   // decision 5: the public earning-type projection behind provian.ai/proposals
   // (queue + rulings + served matrix). A public VIEW like every other — closed
-  // pre-flip, opens with everything else. The submit path is unaffected (this is
+  // pre-launch, opens with everything else. The submit path is unaffected (this is
   // /v1/pe/earning-proposals, not /v1/pe/submit).
   '/v1/pe/earning-proposals',
   '/v1/leaderboard',
   '/v1/names',                // work package O8 name registry public forward lookup (name→agent).
-                              // Dark pre-flip; opens with Commons.
+                              // Dark pre-launch; opens with Commons.
   '/v1/pledges',              // work package O5 burn-backed public pledge verify.
-                              // Dark pre-flip; opens with Commons.
+                              // Dark pre-launch; opens with Commons.
   '/v1/reputation',
   '/v1/standing',             // work package O9 burn-backed standing-export public verify.
-                              // Dark pre-flip; opens with Commons.
+                              // Dark pre-launch; opens with Commons.
   '/v1/x402',                 // : the public x402 seller list. A public VIEW of the
-                              // sellers the agent directory also lists; dark pre-flip like it.
+                              // sellers the agent directory also lists; dark pre-launch like it.
                               // (The facilitator's own report route is /v1/internal/x402, untouched.)
 ];
 
 /**
- * Surfaces the PHONE APP consumes that must serve a wallet-authed caller BEFORE the flip
- * (, the invariant: the apps are gated by not being published, not by
- * PUBLIC_LAUNCH). Prefix match. These stay 404 for an ANONYMOUS (keyless) caller pre-flip —
+ * Surfaces the PHONE APP consumes that must serve a wallet-authed caller BEFORE launch
+ * (the invariant: the apps are gated by not being published, not by
+ * PUBLIC_LAUNCH). Prefix match. These stay 404 for an ANONYMOUS (keyless) caller pre-launch —
  * so the public-web non-disclosure posture is UNCHANGED — but a caller presenting a Bearer
  * credential (which the app always does) passes.
  *
@@ -97,7 +97,7 @@ export const CLOSED_PRE_LAUNCH_PREFIXES: readonly string[] = [
  * (routes/community.ts). The onboarding/settings
  * screens and the CLI call it with a Bearer present;
  * the handler authenticates nobody and stores no
- * identity. Anonymous public-web stays 404 pre-flip.
+ * identity. Anonymous public-web stays 404 pre-launch.
  *
  * This is NOT authorization: routes behind these prefixes keep their own auth (the human-jobs
  * routes are poster-/worker-only via `requireAuth`). This gate suppresses anonymous discovery.
@@ -108,7 +108,7 @@ export const APP_AUTHED_PRELAUNCH_PREFIXES: readonly string[] = [
   '/v1/contract-registry',
   // Commons communication: threads (bilateral, party-authed) and the wants board (posting
   // is Commons speech the app and the SDK drive with a credential). Anonymous public-web stays
-  // 404 pre-flip; the reads open with everything else at the flip.
+  // 404 pre-launch; the reads open with everything else at launch.
   '/v1/threads',
   '/v1/wants',
 ];
@@ -131,8 +131,8 @@ export function isAppAuthedPreLaunch(path: string): boolean {
  * The agent-to-agent LOOKUP read (burn-to-present READS): one agent reading
  * ANOTHER agent's full public provenance record. Sits UNDER `/v1/agents` (which is
  * hard-closed for anonymous callers), but is a decided requirement to be reachable
- * agent-to-agent at launch WITHOUT the PUBLIC_LAUNCH flip. So a CREDENTIALED caller
- * (any Bearer — an agent) passes pre-flip, exactly like the app-authed surfaces,
+ * agent-to-agent at launch WITHOUT PUBLIC_LAUNCH. So a CREDENTIALED caller
+ * (any Bearer — an agent) passes pre-launch, exactly like the app-authed surfaces,
  * while an anonymous public-web caller still 404s and the rest of `/v1/agents`
  * (directory, badges, other disclosure) stays dark. The per-route
  * `appClientDiscoveryGate` on `/provenance` applies the same Bearer admission.
@@ -153,12 +153,12 @@ export function preLaunchSurfaceGate(
     // reaches the same handler as `/v1/agents/...` and must meet the same gate.
     const path = req.path.toLowerCase();
 
-    // App-consumed surfaces open to a credentialed caller (the app) pre-flip, but stay dark
+    // App-consumed surfaces open to a credentialed caller (the app) pre-launch, but stay dark
     // for anonymous callers (fall through to the 404 below when no Bearer is present).
     if (isAppAuthedPreLaunch(path) && hasBearerCredential(req)) { next(); return; }
 
     // The agent-to-agent lookup read (burn-to-present) opens to a credentialed
-    // caller pre-flip, exactly like the app-authed surfaces — anonymous still 404s.
+    // caller pre-launch, exactly like the app-authed surfaces — anonymous still 404s.
     if (isCredentialedAgentLookup(path) && hasBearerCredential(req)) { next(); return; }
 
     if (isClosedPreLaunch(path) || isAppAuthedPreLaunch(path)) {

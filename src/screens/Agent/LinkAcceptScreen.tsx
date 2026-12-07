@@ -84,7 +84,7 @@ export default function LinkAcceptScreen({ route, navigation }: Props) {
             setLoading(true);
             setError(null);
 
-            // Call backend to get invite details. [Group 9 / chunk-i] Use
+            // Call backend to get invite details. Use
             // apiFetch to match the rest of the wallet-relay traffic and
             // close the MITM window where an attacker on api.provian.ai
             // could substitute the displayed agent identity.
@@ -137,7 +137,7 @@ export default function LinkAcceptScreen({ route, navigation }: Props) {
             setAccepting(true);
             setError(null);
 
-            // [Group 9 / chunk-i] Biometric gate before binding the wallet
+            // Biometric gate before binding the wallet
             // to a remote agent. Linking establishes the verified human-
             // beneficiary relationship that can apply the separate 2x
             // human-trust factor; it does not change the PE's attestation

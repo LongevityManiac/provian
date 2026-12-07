@@ -9,7 +9,7 @@
  * must fail CLOSED rather than sign with an unintended account.
  *
  * The RED controls at the bottom each fail under an obvious mutation of the code
- * under test (verified by hand and recorded in the run log / decisions):
+ * under test (each verified by hand):
  * - dropping the `Mnemonic.fromPhrase` throw → the "login password" case would
  * no longer throw NOT_A_KEY_OR_MNEMONIC;
  * - replacing the scan-and-throw with `fromMnemonic(mnemonic, path(0))` →

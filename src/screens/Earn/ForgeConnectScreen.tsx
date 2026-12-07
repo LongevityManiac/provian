@@ -14,7 +14,7 @@
  * key (which needs Maintainer / repository admin), enters the project's
  * path, and the relay reads the project with that key. Registration takes no
  * forge credential. On success the relay links it to this wallet and returns a ONE-TIME
- * per-install webhook secret (B2) that must be surfaced immediately -
+ * per-install webhook secret that must be surfaced immediately -
  * it is never shown again. Rotation is revoke + re-register.
  * - Provider confirmation: a GitLab/Bitbucket push mints only after the
  * provider confirms its commit exists in the project. A public project needs
@@ -1043,7 +1043,7 @@ const styles = StyleSheet.create({
     infoCardTitle: { fontSize: 14, fontWeight: '700', color: COLORS.text, marginBottom: 4 },
     infoCardText: { flex: 1, fontSize: 13, color: COLORS.textSecondary, lineHeight: 19 },
 
-    // One-time secret disclosure (B2): visually loudest card on the screen.
+    // One-time secret disclosure: visually loudest card on the screen.
     secretCard: {
         backgroundColor: COLORS.warningMuted,
         borderRadius: BORDER_RADIUS.l,

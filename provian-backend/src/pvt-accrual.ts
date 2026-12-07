@@ -209,7 +209,7 @@ export interface RecordPEAccrualParams {
   genesisWalletId?: string | null;
   genesisFundingSourceAddress?: string | null;
   /**
-   * WS7: the on-chain payer address for an `x402_payment` PE — the EIP-3009
+   * The on-chain payer address for an `x402_payment` PE — the EIP-3009
    * signer (`signed.authorization.from`), i.e. the sovereign agent wallet that
    * made the payment. This is the AUTHORITATIVE identity for x402 counting: the
    * x402 PE is ingested on the human-session /v1/relay/action path (userId is
@@ -307,7 +307,7 @@ export interface RecordPEAccrualParams {
   inputOrigins?: readonly InputOrigin[] | null;
   submissionWitness?: SealedWitness | null;
   /**
-   * Fact-base fixes item 4 (2026-09-23): the relay's own verified observation (forge webhook /
+   * The relay's own verified observation (forge webhook /
    * chain watcher) as the witness for EXACTLY the origins it derived from that event. Set only by
    * `generatePE` for a relay-composed emitter; absent on every other path (byte-identical).
    */
@@ -320,11 +320,11 @@ export interface RecordPEAccrualParams {
    */
   captureLane?: string | null;
   /**
-   * Trust Layer build (§2.3/§2.8/§2.11). `outputDigests` the PE's citable outputs
+   * `outputDigests` the PE's citable outputs
    * (already normalized by the route; hashed into the PE preimage there) — the accrual indexes them
    * by hash after the seal (best-effort, first writer wins) and mirrors them on pe_history.
    * `witnessClass` WHO vouched for this PE, declared by the emitter (never the body); sealed
-   * informational on the snapshot and mirrored top-level; §2.8 class-based admission prices from it.
+   * informational on the snapshot and mirrored top-level; class-based admission prices from it.
    * `witnessedAtMs` the relay's own receipt time (the witnessed time beside the actor's timestamp).
    */
   outputDigests?: readonly OutputDigest[] | null;
@@ -335,7 +335,7 @@ export interface RecordPEAccrualParams {
   /** The actor-declared `compute.tokens_processed` (recorded, adds zero to the multiplier). */
   bodyDeclaredTokens?: number | null;
   /**
-   * Trust Layer build §2.5: the structural composition signals the lane derived from the PE's
+   * The structural composition signals the lane derived from the PE's
    * metadata (model families, environment class, attested region, supervision turn counts) —
    * counted into `actor_stats_v1` for the vocabulary. Never priced; metadata-only.
    */
@@ -906,7 +906,7 @@ async function recordPEAccrualAttempt(
     // provenance evidence and `occurrenceCount` drives novelty pricing —
     // counting is a statement of fact, not a limit.
     //
-    // Audit Pass 2 follow-up (2026-05-13): use the *Strict counter variants
+    // Use the *Strict counter variants
     // so a Redis outage (client unconfigured OR transient error) throws
     // CacheUnavailableError instead of silently returning 0. The previous
     // path used cache.isEnabled() as a binary gate, which catches the
@@ -1542,7 +1542,7 @@ async function recordPEAccrualAttempt(
       peId: params.peId,
       nowMs: params.timestamp,
       inputOrigins: params.inputOrigins ?? [],
-      // §2.1: the retired `cited_pe_ids` vocabulary folds into the same graph as unwitnessed edges.
+      // The retired `cited_pe_ids` vocabulary folds into the same graph as unwitnessed edges.
       citedPeIds: params.citedPeIds ?? null,
       submissionWitness: params.submissionWitness ?? null,
       relayWitnessedOrigins: params.relayWitnessedOrigins ?? null,
@@ -1562,7 +1562,7 @@ async function recordPEAccrualAttempt(
             ? 'human_linked'
             : 'unlinked';
       const evidenceRequirement = resolvedActionPolicy?.evidenceRequirement ?? 'operator_policy_review';
-      // §2.8: when the WITNESS CLASS is the evidence (a class-admitted unnamed type, or the
+      // When the WITNESS CLASS is the evidence (a class-admitted unnamed type, or the
       // hardware-rooted override), the relay's own class assignment stamps the record verified —
       // it is the non-actor witness the relay already checked. Never on a named row's own family.
       const witnessClassIsEvidence = evidenceRequirement === 'verified_witness_class'
@@ -1596,14 +1596,14 @@ async function recordPEAccrualAttempt(
         exactDuplicate: crossWitnessDuplicate || x402Duplicate || occurrenceDuplicate
           || financialSettlementDuplicate || deviceOccurrenceDuplicate || completionDuplicate,
         uniqueArtifact: isUniqueArtifact,
-        // §2.9: a hardware-rooted witness lifts the tier to hardware_full (the evidence-priced
+        // A hardware-rooted witness lifts the tier to hardware_full (the evidence-priced
         // table's 1.0×) — the report, not the device's registration tier, is the attestation.
         attestationTier: sealedWitnessClass === 'hardware_rooted'
           ? 'hardware_full'
           : ordinaryHardwareAttestationTier(normalizeEconomicAttestationTier(params.attestationDepth)),
         linkageState,
         evidenceState,
-        // §2.8: the class-admitted canonical event is the emitter's own (a chain log, a commit, a
+        // The class-admitted canonical event is the emitter's own (a chain log, a commit, a
         // hardware report digest) when it passed one, else `<type>:<pe hash>` — this exact PE,
         // mint-once by construction.
         canonicalEventId: params.economicCanonicalEventId
@@ -1722,7 +1722,7 @@ async function recordPEAccrualAttempt(
     // claims commit (so a budget-refused row never holds a claim slot). Unknown = Block: a
     // reservation failure is exhausted, never admitted.
     //
-    // NO PASS, NO MINT (, fact-base fixes item 1): the invariant covers EVERY speech
+    // NO PASS, NO MINT: the invariant covers EVERY speech
     // PE on every surface. A speech-type PE that arrives with NO pass attached — a thread message
     // sent inside an open relationship (sending needs no pass there), or a speech action type
     // self-reported on any lane that carries no pass — records and seals `record_only` with its own
@@ -1986,7 +1986,7 @@ async function recordPEAccrualAttempt(
       ...(params.meter?.singleLane === true
         ? { single_lane_sighting: { exactDuplicate: deviceOccurrenceDuplicate, uniqueArtifact: isUniqueArtifact } }
         : {}),
-      // H-6 (2026-05-11): pass the two suppression modes separately so
+      // Pass the two suppression modes separately so
       // pe-history can pick the right mint_status:
       //   cacheUnavailable → 'pending_cache' (reclassifiable)
       //   deviceRateLimited → 'ineligible' (terminal)
@@ -2025,12 +2025,12 @@ async function recordPEAccrualAttempt(
       // Lineage / goal linkage - persisted so the minting engine sees them.
       cited_pe_ids: params.citedPeIds ?? null,
       parent_goal_pe_id: params.parentGoalPeId ?? null,
-      // Trust Layer build: the citable outputs, the witness class, and the relay receipt time.
+      // The citable outputs, the witness class, and the relay receipt time.
       output_digests: params.outputDigests ?? null,
       witness_class: normalizeWitnessClass(params.witnessClass),
       witnessed_at_ms: typeof params.witnessedAtMs === 'number' ? params.witnessedAtMs : Date.now(),
-      // §2.8 + new-type intake : an unnamed type is OBSERVED (the queue is the
-      // signing-proposal surface) ONLY when a non-actor witness vouched for it (invariant A3): a
+      // New-type intake: an unnamed type is OBSERVED (the queue is the
+      // signing-proposal surface) ONLY when a non-actor witness vouched for it: a
       // bare actor declaration records at zero and never reaches the queue. The sovereign lane's
       // acts are filed under their lane's intake source id.
       pending_policy_observation: shouldObservePendingPolicy(actionPolicyResolution.status, sealedWitnessClass)
@@ -2132,7 +2132,7 @@ async function recordPEAccrualAttempt(
       return;
     }
     const didWrite = await writePEHistory(writeParams);
-    // Trust Layer build §2.5 — the per-actor vocabulary counters (best-effort; never fails a seal).
+    // The per-actor vocabulary counters (best-effort; never fails a seal).
     if (didWrite) {
       try {
         await bumpActorStats(db, statsBumpInput);
@@ -2167,7 +2167,7 @@ async function recordPEAccrualAttempt(
       return;
     }
 
-    // PE METER (item 8): delegation is a running total on the human (`human_delegation_totals_v1`,
+    // PE METER: delegation is a running total on the human (`human_delegation_totals_v1`,
     // applied once per fresh act in the batch commit), never a separate PE.
 
     // Case 2 (forge-first) — this witness is the lower-base cross-witness of
@@ -2448,7 +2448,7 @@ export async function recordAgentStreak(
 }
 
 /**
- * WS7: increment `x402_payment_count` on the SOVEREIGN agent wallet that made
+ * Increment `x402_payment_count` on the SOVEREIGN agent wallet that made
  * an x402 payment, resolved by the on-chain payer address (the EIP-3009 signer
  * = the agent wallet's own address). This is the authoritative identity: the
  * x402 PE is ingested on the human-session path where userId is the human
@@ -2457,8 +2457,8 @@ export async function recordAgentStreak(
  * returns `'0x' + keccak(pubkey)[12:].hex` with no EIP-55 checksum, written
  * verbatim at create time), so we LOWERCASE the payer before the byte-exact
  * Firestore equality query — querying the checksummed form silently misses
- * every wallet whose address has an a-f nibble (audit Pass-2 follow-up: this
- * had broken x402_payment_count crediting on ALL paths). ethers.getAddress
+ * every wallet whose address has an a-f nibble, which breaks
+ * x402_payment_count crediting on ALL paths. ethers.getAddress
  * still runs first to VALIDATE (and reject) a malformed address. Exported for
  * unit testing. Test-platform wallets are skipped so they don't earn the badge.
  * FieldValue.increment is atomic - no transaction needed.
@@ -2497,9 +2497,8 @@ export async function incrementX402PaymentCount(
  * who owns the agent), so the payer cannot be derived from userId — it travels
  * in `metadata.payer`. Returns undefined for non-x402 actions or when the payer
  * is absent / non-string. Sharing this between /v1/relay/action (server.ts) and
- * the device /v1/pe/submit path (devices.ts) closes audit Pass-2 #19, where the
- * device path silently dropped the payer so device-mode x402 payments never
- * credited the leaderboard / x402_pioneer badge.
+ * the device /v1/pe/submit path (devices.ts) keeps the device path from dropping
+ * the payer, so device-mode x402 payments credit the leaderboard / x402_pioneer badge.
  */
 export function resolveX402PayerAddress(
   actionType: string,

@@ -22,7 +22,7 @@ export const MODEL_PROXY_MIN_TOOL_CALLS = 1;
 export interface TurnToPEContext {
   /** The observer_device witness for origins this device captured (or null). */
   witness: OriginWitness | null;
-  /** Trust Layer §2.3: sha256 of the forwarded response bytes (`sha256:<hex>`), when observed. */
+  /** sha256 of the forwarded response bytes (`sha256:<hex>`), when observed. */
   responseDigest?: string | null;
   /** Machine-local origin-arg rules (additive to the built-in allowlist). */
   catalogRules?: readonly OriginArgRule[];
@@ -106,7 +106,7 @@ export function classifyModelTurn(obs: ModelTurnObservation, ctx: TurnToPEContex
     actionType: 'agent_tool_orchestration',
     description: `${obs.provider ?? 'model'}${obs.model ? ` ${obs.model}` : ''} turn — ${toolCount} tool call(s)`,
     ...(origins.length > 0 ? { input_origins: origins } : {}),
-    // Trust Layer §2.3: the model response the tee observed IS this turn's output.
+    // The model response the tee observed IS this turn's output.
     ...(ctx.responseDigest ? { output_digests: [{ hash: ctx.responseDigest, kind: 'response' as const }] } : {}),
     metadata: {
       tool: MODEL_PROXY_TOOL,

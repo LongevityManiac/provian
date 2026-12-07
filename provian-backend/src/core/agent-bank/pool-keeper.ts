@@ -1,6 +1,6 @@
 import { CanonicalWallet } from '../onchain/canonical-wallet';
 /**
- * Agent Bank - On-chain pool refund keeper (P4-02 closure).
+ * Agent Bank - On-chain pool refund keeper.
  *
  * A capital pool that expires WITHOUT reaching its threshold must return every
  * contributor's on-chain funds. The on-chain `ProvianPool.refundPool(bytes32)` is

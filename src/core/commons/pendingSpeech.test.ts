@@ -1,5 +1,5 @@
 /**
- * §4 — the talking-pass resume: a saved action runs once when its screen regains focus, a
+ * The talking-pass resume: a saved action runs once when its screen regains focus, a
  * second 428 drops it silently (no loop), and nothing resumes unless the person chose to start.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';

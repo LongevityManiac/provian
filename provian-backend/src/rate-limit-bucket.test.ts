@@ -52,7 +52,7 @@ describe('per-IP buckets key an IPv6 client by its /64', () => {
     });
 });
 
-describe('selectPreAuthRateBuckets (F38/F51/F63 — no bucket keyed on a claimed identity)', () => {
+describe('selectPreAuthRateBuckets (no bucket keyed on a claimed identity)', () => {
     const VICTIM_SUB = 'user_victim_3cc3f295';
     const VICTIM_AGENT = 'atlas-agent-id';
     const ATTACKER_IP = '203.0.113.9';

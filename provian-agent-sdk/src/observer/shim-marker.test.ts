@@ -1,5 +1,5 @@
 /**
- * review r2 #1 — the wrapper's `PROVIAN_VIA_SHIM` marker describes the command the agent
+ * The wrapper's `PROVIAN_VIA_SHIM` marker describes the command the agent
  * typed; it must never reach a daemon a verb spawns (`configure` / `repair` restart the observer).
  * A daemon that inherited it read itself as a second `observe` request, found its own pid
  * "running", logged "is running" and exited — no daemon, a pidfile naming a dead pid.

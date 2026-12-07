@@ -1,5 +1,5 @@
 /**
- * Stage 1b(ii) — the DURABILITY canary for the institution funding watcher.
+ * The DURABILITY canary for the institution funding watcher.
  *
  * made durability its own part with its own canary, and 's
  * reuse finding does NOT shrink that obligation: the machinery being mostly
@@ -188,7 +188,7 @@ function realDeps(over: Partial<Record<string, unknown>> = {}): AgentBankDeps {
 }
 
 /**
- * PE METER (2026-10-03): the relay keeps no pe_history row. A priced act's sealed row lives on its
+ * PE METER: the relay keeps no pe_history row. A priced act's sealed row lives on its
  * 31-day act key (`meter_act_keys_v1/{pe_id}.row`) — the same pe_history-shaped row, so every
  * disposition / snapshot assertion below reads it unchanged.
  */

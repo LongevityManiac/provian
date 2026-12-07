@@ -8,8 +8,8 @@ import "./MockEpochClock.sol";
 import "./MockIssuanceIndex.sol";
 
 /**
- * @title ProvianBondPoolPass3Test
- * @notice Pass-3 #3 (contract leg) regression suite.
+ * @title ProvianBondPoolHardeningTest
+ * @notice Stale-claim escape (contract leg) regression suite.
  *
  *         Before the fix, a filed claim incremented pendingClaims, and the ONLY
  *         decrements (slashBond / dismissClaim, onlyCourt) were reachable only
@@ -24,7 +24,7 @@ import "./MockIssuanceIndex.sol";
  *         it). After CLAIM_RESOLUTION_TIMEOUT the respondent's bond is reachable
  *         again with no admin or panel required.
  */
-contract ProvianBondPoolPass3Test is Test {
+contract ProvianBondPoolHardeningTest is Test {
     ProvianBondPool public bondPool;
     MockPVT public pvt;
 

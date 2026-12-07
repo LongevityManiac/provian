@@ -67,7 +67,7 @@ export async function resolvePresentedPeFacts(
     return out;
 }
 
-// ─── Requester-named disclosure (2026-10-10): what this phone holds for a request ───────────────
+// ─── Requester-named disclosure: what this phone holds for a request ───────────────
 
 const HEX64 = /^[0-9a-f]{64}$/;
 /** The pinned hardware roots the relay admits, by sha256 fingerprint → scheme (mirrors the relay's roots). */

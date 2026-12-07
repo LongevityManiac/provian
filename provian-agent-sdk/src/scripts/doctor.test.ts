@@ -152,7 +152,7 @@ describe('transcript evidence on the materialized lane ', () => {
     expect(transcriptEmissionFromLog(line)).toBe('green');
   });
 
-  // NEGATIVE CONTROLS (review r1–r3): history is never activity. A restart or a copy re-reads
+  // NEGATIVE CONTROLS: history is never activity. A restart or a copy re-reads
   // the store and produces no PE; a re-send after lost state is replayed by the relay; a line
   // from an older daemon cannot say which it was; store-read counts (the exact v36 line from
   // the d495-bot cell among them) are never evidence; other plugins are not this lane.
@@ -213,7 +213,7 @@ describe('logLaneChecks — the log describes the last run ', () => {
 describe('whose log is it — the Grok bot\'s stale observer.log (follow-up)', () => {
   // Shape of the operator’s bot log: the v35 daemon's run, ended by SIGTERM; the live daemon
   // (pid 1839490) was started from a shell and wrote nothing here.
-  // The daemon's REAL order (review r1 #1): the lanes log inside observer.start(), BEFORE `started`.
+  // The daemon's REAL order: the lanes log inside observer.start(), BEFORE `started`.
   const STALE = [
     '[observer info] starting observer {"tick_ms":1000}',
     '[observer info] transcript watcher active {"harnesses":["grok"],"generic_roots":0,"sources":1,"file_sources":1,"store_sources":0}',
@@ -254,7 +254,7 @@ describe('whose log is it — the Grok bot\'s stale observer.log (follow-up)', (
   });
 });
 
-describe('review r1: the run log in the daemon\'s real order, however far back it starts', () => {
+describe('the daemon\'s log in its real order, however far back it starts', () => {
   const byName = (cs: ReturnType<typeof logLaneChecks>, n: string) => cs.find((c) => c.name === n);
   it('a pre-release-40 daemon (only `started`, AFTER its lanes): the run begins at its `starting observer` line — both lanes green', () => {
     const tail = [

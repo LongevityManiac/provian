@@ -1,5 +1,5 @@
 /**
- * the B8 keeper gap was WIRING, not keys: escrowChain / poolKeeper /
+ * The keeper gap was WIRING, not keys: escrowChain / poolKeeper /
  * bondKeeper are optional AgentBankDeps fields, and server.ts's agentBankDeps
  * literal did not construct them, so the mounted keeper keys loaded into
  * nothing and every scheduler tick took the keeper-unavailable branch (the
@@ -25,7 +25,7 @@ function agentBankDepsLiteral(source: string): string {
   return source.slice(start, end);
 }
 
-describe('B8 keeper wiring (source pin)', () => {
+describe('keeper wiring (source pin)', () => {
   it('server.ts injects all three keeper gateways into agentBankDeps', () => {
     const literal = agentBankDepsLiteral(serverSource);
     for (const injection of INJECTIONS) {

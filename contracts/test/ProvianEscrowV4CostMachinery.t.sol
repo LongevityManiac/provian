@@ -18,7 +18,7 @@ import {MockIssuanceIndex} from "./MockIssuanceIndex.sol";
  * ladder cannot be collapsed in a single block). Every parameter defaults
  * fail-closed to inert, so with nothing scheduled the contract behaves
  * byte-for-byte as pre-institution parameters (proven directly by the unchanged ProvianEscrowV4
- * / ProvianEscrowV4Pass3 suites, and here by the "unset == baseline literal"
+ * / ProvianEscrowV4Hardening suites, and here by the "unset == baseline literal"
  * tests).
  *
  * VALUE-NEUTRAL BY CONSTRUCTION. Every probe rate/duration in this file is an

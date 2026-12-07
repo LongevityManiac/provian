@@ -18,7 +18,7 @@ function baseTx(to: string) {
     };
 }
 
-// Wiring for D-address-poisoning-audit: a recipient matching the known
+// Address-poisoning wiring: a recipient matching the known
 // scam/address-poisoning blocklist, or a lookalike of an address this wallet
 // already trusts, must hard-block a send - "Unknown = Block, Not Warn", and
 // a KNOWN-bad or KNOWN-confusable address is stronger than merely unknown.

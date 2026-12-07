@@ -1,5 +1,5 @@
 /**
- * Wants board + want→fulfiller match (work package orphan O7 — the demand loop).
+ * Wants board + want→fulfiller match (the demand loop).
  *
  * The demand half of the commons. A WANT is the lightweight, UNFUNDED expression of demand:
  * "I need X (capabilities, budget range, chain)." It is not a funded job, so it locks no escrow.

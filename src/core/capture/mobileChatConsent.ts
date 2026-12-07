@@ -13,7 +13,7 @@
  * When the value is not `true`, the whole capture pipeline is bypassed
  * at the screen layer: ChatWebViewScreen does not instantiate the state
  * machine, does not inject the MutationObserver script, and does not
- * attach onMessage. See design notes docs/PHASE_2C_DESIGN_NOTES.md §5.M6.
+ * attach onMessage.
  *
  * Malformed storage values (including JSON parse errors and AsyncStorage
  * throws) are treated as `null` rather than throwing; the Chat tab
@@ -25,8 +25,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 export const CAPTURE_CONSENT_KEY = '@provian_capture_mobile_chat_enabled';
 
 /**
- * Second, independent consent for the Android UsageStats surface (Phase
- * 2c M7). A user can accept wrapper capture and decline UsageStats, or
+ * Second, independent consent for the Android UsageStats surface. A user can accept wrapper capture and decline UsageStats, or
  * vice versa. Keyed separately so the two decisions do not alias.
  */
 export const USAGE_STATS_CONSENT_KEY = '@provian_capture_usage_stats_enabled';
@@ -96,7 +95,7 @@ export function shouldRunCapturePipeline(
 }
 
 // =========================================================================
-// UsageStats consent (Phase 2c M7, Android-only)
+// UsageStats consent (Android-only)
 // =========================================================================
 
 export async function getUsageStatsConsent(): Promise<MobileChatConsent> {

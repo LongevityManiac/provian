@@ -74,7 +74,7 @@ async function main(): Promise<void> {
   const jsonPath = jsonIndex >= 0 ? args[jsonIndex + 1] : undefined;
 
   if (admin.apps.length === 0) admin.initializeApp();
-  // round 2: the relay's OWN client settings (scriptDb applies them), before any Firestore use.
+  // The relay's OWN client settings (scriptDb applies them), before any Firestore use.
   // Without them the shared pe_history write refuses `undefined` and a receive
   // PE is sealed with no pe_history row (the first prod --execute failed so).
   const db = scriptDb();

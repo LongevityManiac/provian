@@ -95,8 +95,8 @@ export function createProvisionalRouter(deps: ProvisionalRouterDeps): Router {
   // POST /claim - Claim a provisional wallet (wallet auth required)
   // =========================================================================
   router.post('/claim', (_req: Request, res: Response) => {
-    // The superseded conversion path is deliberately absent: it previously
-    // created a partial agent_wallets row. Existing provisional records stay
+    // The old conversion path is deliberately absent: it created a partial
+    // agent_wallets row. Existing provisional records stay
     // readable, but wallet creation must use the canonical PoP route.
     res.status(410).json({
       error: 'provisional_wallet_claim_retired',

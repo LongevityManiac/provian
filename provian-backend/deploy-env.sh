@@ -113,7 +113,7 @@ managed_secret_name() {
         AGENT_BANK_ADMIN_SECRET) echo "agent-bank-admin-secret" ;;
         UNSUBSCRIBE_TOKEN_SECRET) echo "unsubscribe-token-secret" ;;
         PVT_MINTER_KEY) echo "pvt-minter-key" ;;
-        # M7: the settlement path's two signers. The MINTER is the SAME secret as
+        # The settlement path's two signers. The MINTER is the SAME secret as
         # PVT_MINTER_KEY — one EOA, appointed on-chain as `operationalMinter` — carried
         # under a distinct env name so `mint-capability-guard`'s sweep and the containment
         # posture stay legible: `PVT_MINTER_KEY` is still signer-free everywhere it appears.

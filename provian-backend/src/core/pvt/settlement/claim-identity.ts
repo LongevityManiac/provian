@@ -28,30 +28,29 @@ import { PAYOUT_LEG_ROLES, isClaimKind, type ClaimKind, type PayoutLegRole } fro
 export type SettlementLane = 'standard' | 'genesis';
 
 /**
- * THE UNIT OF IDENTITY IS THE CLAIM, NOT THE PE (M9).
+ * THE UNIT OF IDENTITY IS THE CLAIM, NOT THE PE.
  *
- * gave one act up to N payout legs, each with its own claim id, because the kernel dedupes
- * on `claimSettled[claimId]` per claim ITEM. This module was still indexed by PE, so the two legs
- * of one act collapsed onto a single map entry: the second overwrote the first, the survivor's
- * claim id did not match the other leg's proposal, and the verdict was `claim_id_drift` +
+ * One act has up to N payout legs, each with its own claim id, because the kernel dedupes
+ * on `claimSettled[claimId]` per claim ITEM. Indexed by PE, the two legs
+ * of one act collapse onto a single map entry: the second overwrites the first, the survivor's
+ * claim id does not match the other leg's proposal, and the verdict is `claim_id_drift` +
  * `duplicate_pe_in_proposal`. `runSettlementCycle` treats that as `stop('claim_identity_
  * violations')` a whole-cycle halt, not a per-PE skip — and selection restarts from the same
- * unsettled rows every sweep, so ONE split act would have wedged settlement for everyone,
+ * unsettled rows every sweep, so ONE split act would wedge settlement for everyone,
  * permanently. Neither payee paid, and every unrelated standard and Genesis claim behind it
  * stopped too.
  *
  * Everything below is therefore keyed on `${peId}#${leg}`. The double-mint property the module
- * exists to protect is unchanged and now strictly stronger: a claim id seen twice is a violation
+ * exists to protect is strictly stronger for it: a claim id seen twice is a violation
  * even when both sightings are legs of the SAME PE.
  */
 /**
  * The leg vocabulary is IMPORTED, not redeclared.
  *
- * M9 round 2: this module had its own `PayoutLegRole` + `VALID_LEGS` while
  * `durable-settlement-store.ts` and `mint-claims/claim-id.ts` both import
- * `PAYOUT_LEG_ROLES` from `mint-claims/payout-legs.ts` — a third copy of the same closed set. That is
- * the run contract's named "self-referential"/redeclared-literal shape, and it had teeth here:
- * adding a fourth role in `payout-legs.ts` would have made `isValidLeg` reject every ledger
+ * `PAYOUT_LEG_ROLES` from `mint-claims/payout-legs.ts`, and so does this module. A local copy of
+ * the same closed set is the redeclared-literal shape, and it has teeth here:
+ * adding a fourth role in `payout-legs.ts` would make a local `isValidLeg` reject every ledger
  * record carrying it, silently disabling the drift checker wholesale with no test failure.
  * One source, so a new role cannot desynchronise the checker from the writer.
  */
@@ -247,7 +246,7 @@ export function verifyClaimIdentity(
     seenClaimKeys.add(key);
 
     // Compared on the CLAIM KEY, so two legs of one act that somehow derived the SAME id are
-    // caught. Comparing on the PE id (as this did pre-M9) would have silently permitted exactly
+    // caught. Comparing on the PE id would silently permit exactly
     // that, and the kernel would drop the second leg while the ledger recorded both as paid.
     const collidingKey = seenClaimIds.get(claimId);
     if (collidingKey !== undefined && collidingKey !== key) {

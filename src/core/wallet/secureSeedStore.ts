@@ -1,8 +1,8 @@
 /**
  * secureSeedStore — where the BIP-39 seed lives, and how it is replaced without ever losing it.
  *
- * THE DEFECT (audited 2026-09-26, expo-secure-store 15.0.8):
- * F14 put the seed behind the OS user-authentication gate with
+ * THE DEFECT (expo-secure-store 15.0.8):
+ * The legacy store put the seed behind the OS user-authentication gate with
  * `setItemAsync(KEY, m, { requireAuthentication: true })`. That library pins the gate to the
  * CURRENT biometric set: iOS `.biometryCurrentSet` (SecureStoreModule.swift:105), Android a
  * per-use Keystore key that the platform invalidates on enrollment change (AESEncryptor.kt:59-64,
@@ -12,7 +12,7 @@
  *
  * THE STORE:
  * - The seed lives in `provian-secure-seed` (modules/), a native store whose ACL is still
- * OS-enforced user authentication (F14 stands) but survives re-enrollment and admits the device
+ * OS-enforced user authentication (the OS gate still applies) but survives re-enrollment and admits the device
  * passcode: iOS `.userPresence`; Android `setInvalidatedByBiometricEnrollment(false)` +
  * BIOMETRIC_STRONG | DEVICE_CREDENTIAL. The native `set` only ADDS — it refuses to replace an
  * existing item — so nothing can ever be overwritten in place.
@@ -31,7 +31,7 @@
  *
  * HOW A SEED IS READ:
  * A value is returned ONLY if it derives the expected address (the identity's; for a wallet that
- * never moved, the F14 public-address cache). The live slot is tried first; if it is absent, can
+ * never moved, the legacy public-address cache). The live slot is tried first; if it is absent, can
  * never decrypt, or holds another wallet, every other stored copy is checked and the ONE that
  * derives the expected address is used. If none does, SeedUnreadableError (→ restore flow) — the
  * seed of a different wallet is never handed out.
@@ -65,7 +65,7 @@ import type { ProvianSecureSeedModule, SecureSeedProbe } from '../../../modules/
 import { translate } from '../../i18n/translate';
 
 export const SEED_ITEMS = {
-    /** expo-secure-store item written by F14 (and earlier, with no ACL). Read + migrated, never written by native builds. */
+    /** Legacy expo-secure-store item (written with requireAuthentication, or earlier with no ACL). Read + migrated, never written by native builds. */
     LEGACY: 'provian_bip39_mnemonic',
     /** provian-secure-seed slot A (`.userPresence` / re-enrollment-proof Keystore key). */
     SLOT_A: 'provian_bip39_mnemonic_v2',
@@ -193,7 +193,7 @@ export interface SeedVaultDeps {
     native: () => NativeSeedStore | null;
     legacy: LegacySeedStore;
     kv: KeyValueStore;
-    /** AsyncStorage keys of the F14 public-address cache (the identity of a wallet that never moved). */
+    /** AsyncStorage keys of the legacy public-address cache (the identity of a wallet that never moved). */
     publicCacheKeys: { evm: string; sol: string };
     deriveEvmAddress: (mnemonic: string) => Promise<string>;
     deriveSolanaAddress: (mnemonic: string) => Promise<string>;
@@ -235,7 +235,7 @@ function nativeErrorCode(err: unknown): string | undefined {
 }
 
 /**
- * expo-secure-store's iOS text for errSecAuthFailed (SecureStoreExceptions.swift). An F14 item whose
+ * expo-secure-store's iOS text for errSecAuthFailed (SecureStoreExceptions.swift). A legacy item whose
  * `.biometryCurrentSet` constraint was invalidated by a re-enrollment answers this; a dismissed prompt
  * answers errSecUserCanceled ("User canceled the operation.") and is NOT matched. Used for ROUTING
  * only (restore flow) — never to delete or overwrite anything.
@@ -288,7 +288,7 @@ export function parseSeedIdentity(raw: string | null): SeedIdentity | null {
     }
 }
 
-/** Legacy F14 write options — used only by a build that lacks the native store. */
+/** Legacy expo-secure-store write options — used only by a build that lacks the native store. */
 const LEGACY_WRITE_OPTIONS: SecureStore.SecureStoreOptions = {
     keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
     requireAuthentication: true,
@@ -377,7 +377,7 @@ export class SeedVault {
         return { evm, sol };
     }
 
-    /** Keep the F14 cache keys equal to the identity (secondary; the identity wins everywhere). */
+    /** Keep the legacy cache keys equal to the identity (secondary; the identity wins everywhere). */
     private async syncLegacyCache(identity: PublicAddresses): Promise<void> {
         try {
             const cached = await this.legacyCache();
@@ -655,7 +655,7 @@ export class SeedVault {
         return identity ? this.readWithIdentity(native, identity, prompt) : this.readWithoutIdentity(native, prompt);
     }
 
-    /** Build without the native store (Expo Go / tests): the F14 item, identity-checked. */
+    /** Build without the native store (Expo Go / tests): the legacy item, identity-checked. */
     private async readWithoutNative(prompt: string): Promise<string | null> {
         const expected = (await this.loadIdentity()) ?? (await this.legacyCache());
         const legacy = await this.readItem(null, 'legacy', prompt);
@@ -715,8 +715,8 @@ export class SeedVault {
     }
 
     /**
-     * No identity yet: an F14 wallet that has not moved, or a device whose bookkeeping was lost.
-     * With the F14 cache, only the item deriving the cached wallet is used. Without it, a stored phrase
+     * No identity yet: a legacy wallet that has not moved, or a device whose bookkeeping was lost.
+     * With the legacy cache, only the item deriving the cached wallet is used. Without it, a stored phrase
      * is adopted ONLY when it is the sole wallet stored AND no other item is present-but-unread
      * (an unreadable, undecodable or auth-failed item could be a different, real wallet).
      */
@@ -795,7 +795,7 @@ export class SeedVault {
     }
 
     /**
-     * The wallet's public addresses without touching the seed: the identity, else the F14 cache.
+     * The wallet's public addresses without touching the seed: the identity, else the legacy cache.
      * Everything that shows or uses an address reads it here, so it always names the stored seed.
      */
     async publicAddresses(): Promise<PublicAddresses | null> {
@@ -842,12 +842,12 @@ export class SeedVault {
 
     /**
      * Before creating a NEW wallet. 'none' ONLY when no seed item of any kind exists (no identity, no
-     * F14 cache, no native slot item, no legacy item): generate. 'adopted' when exactly one wallet is
+     * legacy cache, no native slot item, no legacy item): generate. 'adopted' when exactly one wallet is
      * stored and nothing else sits unread beside it: it is now the committed wallet — continue with it.
      * Everything else THROWS an "already exists" error for the conflict panel (Restore, or the explicit
      * biometric + destructive-confirm "Delete and retry"): a known wallet that cannot be read
      * (SeedUnreadableError → caller), several different wallets, or any item that could not be read
-     * or identified — including an F14 item answering errSecAuthFailed, which a Face ID lockout also
+     * or identified — including a legacy item answering errSecAuthFailed, which a Face ID lockout also
      * produces. Nothing is ever generated or adopted beside an unread item. A dismissed prompt rejects.
      */
     prepareForNewWallet(prompt: string = seedUnlockPrompt(), actionId?: string | null): Promise<'none' | 'adopted'> {
@@ -909,7 +909,7 @@ export class SeedVault {
             const native = this.deps.native();
             const addresses = await this.addressesOf(mnemonic);
             if (!native) {
-                // Build without the native store (Expo Go / tests): previous F14 behaviour.
+                // Build without the native store (Expo Go / tests): the legacy expo-secure-store behaviour.
                 await this.deps.legacy.setItemAsync(SEED_ITEMS.LEGACY, mnemonic, LEGACY_WRITE_OPTIONS);
                 await this.deps.kv.setItem(this.deps.publicCacheKeys.evm, addresses.evm);
                 await this.deps.kv.setItem(this.deps.publicCacheKeys.sol, addresses.sol);
@@ -965,7 +965,7 @@ export class SeedVault {
             const native = this.deps.native();
             if (native && ((await native.hasItemAsync(SEED_ITEMS.SLOT_A)) || (await native.hasItemAsync(SEED_ITEMS.SLOT_B)))) return true;
             // An existence check: anything but a clean "no item" means a wallet may be stored (an
-            // auth-failed / unreadable F14 item after a reinstall IS a wallet — Restore must see it).
+            // auth-failed / unreadable legacy item after a reinstall IS a wallet — Restore must see it).
             // Only a dismissed prompt defers.
             if (native?.hasLegacyItemAsync) return native.hasLegacyItemAsync(SEED_ITEMS.LEGACY);
             const legacy = await this.readItem(native, 'legacy', seedUnlockPrompt());
@@ -1065,7 +1065,7 @@ export async function readGatedSecret(
     return legacyValue;
 }
 
-/** Write an auth-gated secret CACHE to the native store (legacy F14 options when the build lacks it). */
+/** Write an auth-gated secret CACHE to the native store (legacy expo-secure-store options when the build lacks it). */
 export async function writeGatedSecret(deps: GatedSecretDeps, keys: { legacy: string; current: string }, value: string, prompt: string): Promise<void> {
     const native = deps.native();
     if (native) {

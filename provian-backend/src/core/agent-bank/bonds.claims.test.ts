@@ -1,7 +1,7 @@
 jest.mock('../protocol/runtime', () => ({ currentProtocolDeployment: jest.fn(async () => require('../../__test-helpers__/protocol-fixture').protocolDeploymentFixture) }));
 /**
- * Bond claim binding, dedup, and resolution — Capability-Truthfulness Pass-2
- * regression tests (#1 write-only/griefable resolution leg, #10 replay-stacking).
+ * Bond claim binding, dedup, and resolution — regression tests (write-only/griefable resolution leg,
+ * replay-stacking).
  *
  * Uses the in-memory fake Firestore (real transaction + query semantics) so the
  * dedup markers, pending_claims decrement, and withdrawal-unblock are exercised
@@ -568,10 +568,10 @@ describe('Court general-dispute verdict drives bond claim resolution (#1)', () =
 });
 
 // ---------------------------------------------------------------------------
-// Part 3 (WS1-hardening) — partial vs full slash basis preserved for settlement
+// Partial vs full slash basis preserved for settlement
 // ---------------------------------------------------------------------------
 
-describe('resolveBondClaim — slash basis preserved (WS1-hardening)', () => {
+describe('resolveBondClaim — slash basis preserved', () => {
   it('a full upheld and a partial upheld produce DISTINGUISHABLE settlement inputs', async () => {
     const fs = createFakeFirestore();
     const deps = makeDeps(fs);
@@ -643,10 +643,10 @@ describe('resolveBondClaim — slash basis preserved (WS1-hardening)', () => {
 });
 
 // ---------------------------------------------------------------------------
-// WS1 (Pass-2 remediation) — concrete slash amount + real on-chain settlement
+// Concrete slash amount + real on-chain settlement
 // ---------------------------------------------------------------------------
 
-describe('resolveBondClaim — concrete slash amount (WS1 redeploy)', () => {
+describe('resolveBondClaim — concrete slash amount', () => {
   it('full upheld persists slash_amount_pvt = the whole bond (cap) on claim + PE', async () => {
     const fs = createFakeFirestore();
     const deps = makeDeps(fs);
@@ -721,7 +721,7 @@ describe('resolveBondClaim — concrete slash amount (WS1 redeploy)', () => {
   });
 });
 
-describe('resolveBondClaim — verified on-chain settlement (WS1 redeploy)', () => {
+describe('resolveBondClaim — verified on-chain settlement', () => {
   it('records onchain_settlement=confirmed + resolution_tx_hash when the settlement tx is verified', async () => {
     const fs = createFakeFirestore();
     const deps = makeDeps(fs);

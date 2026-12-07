@@ -18,7 +18,7 @@ async function keeper(store: import('../phonePeStore').PhonePeStore, cloud: Memo
   }});
 }
 
-describe('backup recovery regressions from the 2026-10-10 Codex check', () => {
+describe('backup recovery regressions', () => {
   it('preserves the last committed backup if the next index write fails', async () => {
     const a = await openStore(new MemoryMeterFiles(), 'phone_a');
     await recordPes(a.store, 2);

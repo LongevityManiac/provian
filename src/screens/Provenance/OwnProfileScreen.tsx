@@ -1,8 +1,8 @@
 /**
- * OwnProfileScreen — Trust Layer §2.3, the actor's OWN reputation profile.
+ * OwnProfileScreen — Trust Layer, the actor's OWN reputation profile.
  *
  * Renders this wallet's full LIVE vocabulary (GET /v1/wallet/vocabulary) grouped
- * by the §2.5 sections — Continuity / Work / Coupling / Consumption / Money /
+ * by the vocabulary sections — Continuity / Work / Coupling / Consumption / Money /
  * Standing / Accountability / Composition / Presentations / Actor. This is the
  * same numeric read a reputation presentation would disclose, shown here as the
  * actor's self view. Standing is ALWAYS shown and prominent — adverse facts
@@ -10,7 +10,7 @@
  * can never be hidden.
  *
  * A COUNTERPARTY's Commons profile is a different surface and keeps its
- * 2026-08-19 rule (presentations-produced count + network volume; never
+ * own rule (presentations-produced count + network volume; never
  * individual handshakes) — this screen does not touch it.
  *
  * Metadata only: flat numeric facts, no content, no identifiers beyond the
@@ -33,7 +33,7 @@ import { useTranslation } from 'react-i18next';
 import { COLORS, SPACING, BORDER_RADIUS } from '../../constants/theme';
 import RelayAPIService from '../../services/RelayAPIService';
 
-/** Vocabulary groups, in the §2.5 ruling's order (standing pulled to the front). */
+/** Vocabulary groups, in the vocabulary's order (standing pulled to the front). */
 const GROUP_ORDER = [
     'standing', 'continuity', 'work', 'coupling', 'consumption', 'money',
     'accountability', 'composition', 'presentations', 'actor',

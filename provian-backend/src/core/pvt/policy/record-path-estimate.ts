@@ -170,7 +170,7 @@ export const ESTIMATE_ASSUMPTIONS = Object.freeze({
 export interface RecordPathEstimateParams {
   readonly actionType: string;
   /**
-   * §2.8: the witness class the submission would seal under (`device_tier` on `/v1/pe/submit`,
+   * The witness class the submission would seal under (`device_tier` on `/v1/pe/submit`,
    * `actor_declared` for a bare self-report…). Unnamed types earn at the class base, so the
    * estimate must know the lane to quote what the record path seals. Defaults
    * to `actor_declared` — the fail-closed lane, which quotes record_only for an unnamed type.
@@ -251,7 +251,7 @@ export interface RecordPathEstimateParams {
    */
   readonly durableSubmissionPath?: boolean;
   /**
-   * Fact-base fixes item 1 (2026-09-23): whether the speaker holds a live pass (a presentation to
+   * Whether the speaker holds a live pass (a presentation to
    * `provian:commons` within its window). Absent/false for every submit path (none carries a pass),
    * so a speech action type quotes `record_only` exactly as it seals. The public estimator
    * (`GET /v1/pvt/estimate`) takes it as the `speech_pass` scenario input, default true.
@@ -410,7 +410,7 @@ export function buildOrdinaryEstimateInput(
     }).capped;
 
   const evidenceRequirement = actionPolicy?.evidenceRequirement ?? 'operator_policy_review';
-  // pvt-accrual (§2.8): a class-admitted action's evidence IS the relay's own witness class —
+  // pvt-accrual: a class-admitted action's evidence IS the relay's own witness class —
   // a witnessed class seals `verified`; the actor-declared class stays pending. Mirrored so the
   // estimate quotes the same disposition the record path seals.
   const witnessClassIsEvidence = evidenceRequirement === 'verified_witness_class'
@@ -454,7 +454,7 @@ export function buildOrdinaryEstimateInput(
     // yields NULL there. Synthesising an id unconditionally would report
     // `eligible` where the kernel forces `pending_evidence` for every action
     // whose policy sets `canonicalEventRequired`. The caller must name it.
-    // §2.8 mirror (pvt-accrual): a class-admitted action's canonical id is `<type>:<peHash>` —
+    // Mirror of pvt-accrual: a class-admitted action's canonical id is `<type>:<peHash>` —
     // the PE's own identity, which every submission has — so it is synthesised here exactly
     // as there, never for a named row (whose id the caller must name).
     canonicalEventId: witnessClassIsEvidence
@@ -788,7 +788,7 @@ export async function estimateFromRecordPath(
  * Build + price an ordinary estimate — the ONE path both quote surfaces use
  * (`estimateFromRecordPath` and `estimate.ts::computeSubmitTimeEstimate`).
  *
- * pvt-accrual mirror (fact-base fixes item 1, 2026-09-23): a speech-type PE with no live pass seals
+ * pvt-accrual mirror: a speech-type PE with no live pass seals
  * `record_only` (`speech_no_live_pass_record_only`) — applied, exactly as the accrual applies it,
  * only over a snapshot that would otherwise still reach a mint. A quote carries no pass unless the
  * caller says one is live, so the quote and the seal agree.

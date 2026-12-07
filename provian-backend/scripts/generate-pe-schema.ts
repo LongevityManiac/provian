@@ -1,9 +1,9 @@
 /**
- * Generate the published PE schema snapshot (Trust Layer pass 2, §2.10) from the
+ * Generate the published PE schema snapshot from the
  * relay's own constants and write it into the SDK package, where it ships to
  * builders and is served on /developers. The relay serves the LIVE schema at
  * GET /v1/schema/pe (buildPeSchema() directly, always current); this snapshot is
- * the offline copy, and `pe-schema-drift.test.ts` (§2.12) refuses to let it lag.
+ * the offline copy, and `pe-schema-drift.test.ts` refuses to let it lag.
  *
  *   npx tsx scripts/generate-pe-schema.ts          # write the snapshot
  *   npx tsx scripts/generate-pe-schema.ts --check   # exit 1 if it would change

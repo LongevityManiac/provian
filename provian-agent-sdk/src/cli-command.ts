@@ -1,6 +1,5 @@
 /**
- * cli-command — the ONE place that renders a Provian CLI command for the runtime it is in (§3
- * item 5).
+ * cli-command — the ONE place that renders a Provian CLI command for the runtime it is in.
  *
  * Two artifacts print commands to a person or an agent, and they run different programs:
  * - the hosted single-file bundle (`curl -fsSL https://provian.ai/install.sh | … sh` → `~/.provian/agent.js`),

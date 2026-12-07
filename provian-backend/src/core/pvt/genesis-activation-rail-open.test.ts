@@ -121,10 +121,9 @@ describe('the Genesis rail is OPEN against the real, still-non-signable manifest
   });
 
   /**
-   * M9 — `GENESIS_CAMPAIGN_FORCE_OFF` WAS NOT THE GENESIS RAIL SWITCH.
-   * M10 — IT IS NOW, AND THIS BLOCK ASSERTS THE OPPOSITE OF WHAT IT USED TO.
+   * `GENESIS_CAMPAIGN_FORCE_OFF` IS THE GENESIS RAIL SWITCH.
    *
-   * Until M10 it forced `enabled:false` on the campaign CONFIG only, which is read by the
+   * It once forced `enabled:false` on the campaign CONFIG only, which is read by the
    * retired milestone scans, the cron cost gate and the admin readout. The three armed
    * fixed-grant legs run through `shouldPersistGenesisQualification`, which never read it — so
    * production sat at `GENESIS_CAMPAIGN_FORCE_OFF=true` with the origination path wide open, and
@@ -165,7 +164,7 @@ describe('the Genesis rail is OPEN against the real, still-non-signable manifest
     });
   });
 
-  describe('M10 · GENESIS_CAMPAIGN_FORCE_OFF now gates the persist decision', () => {
+  describe('GENESIS_CAMPAIGN_FORCE_OFF gates the persist decision', () => {
     const oldForceOff = process.env.GENESIS_CAMPAIGN_FORCE_OFF;
     afterEach(() => {
       if (oldForceOff === undefined) delete process.env.GENESIS_CAMPAIGN_FORCE_OFF;

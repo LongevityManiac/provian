@@ -30,7 +30,7 @@ import type { PopCacheDeps } from '../agent-wallet/proof-of-possession';
 export const EXTERNAL_PROOF_TTL_SECONDS = 600;
 
 const CHALLENGE_PREFIX = 'external_address_proof:';
-/** The challenge subject key of a person (2026-10-01): `person:<user_id>`. */
+/** The challenge subject key of a person: `person:<user_id>`. */
 export const PERSON_SUBJECT_PREFIX = 'person:';
 export function personProofSubject(userId: string): string {
   return `${PERSON_SUBJECT_PREFIX}${userId}`;

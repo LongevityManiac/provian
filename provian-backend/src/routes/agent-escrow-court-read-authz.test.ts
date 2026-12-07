@@ -1,12 +1,12 @@
 /**
- * F47/F64 (S2 2026-09-10) — party/panel scoping of the by-id reads
+ * Party/panel scoping of the by-id reads
  * GET /v1/escrow/:escrow_id and GET /v1/court/dispute/:escrow_id.
  *
- * Both by-id reads returned the full document to ANY authenticated agent that
- * learned the id (escrow ids leak through job events / court filings / published
+ * Unscoped, both by-id reads would return the full document to ANY authenticated
+ * agent that learned the id (escrow ids leak through job events / court filings / published
  * PE details). The escrow read exposes counterparty addresses, deliverables and
  * amounts; the dispute read exposes the arbitrator panel and the live vote tally
- * while voting is open. The reads are now scoped to a party (escrow) / a party
+ * while voting is open. The reads are scoped to a party (escrow) / a party
  * or seated arbitrator (dispute), 404 on mismatch (don't confirm existence).
  *
  * RED controls: a non-party agent gets 404 on both routes (revert the guard and
@@ -118,7 +118,7 @@ function courtApp() {
   return { app, col };
 }
 
-describe('GET /v1/escrow/:escrow_id — F47/F64 party scope', () => {
+describe('GET /v1/escrow/:escrow_id — party scope', () => {
   it('a party (depositor) reads the escrow (200)', async () => {
     const { app, col } = escrowApp();
     const bearerA = seedWallet(col, 'wallet_A');
@@ -141,7 +141,7 @@ describe('GET /v1/escrow/:escrow_id — F47/F64 party scope', () => {
   });
 });
 
-describe('GET /v1/court/dispute/:escrow_id — F47/F64 party/panel scope', () => {
+describe('GET /v1/court/dispute/:escrow_id — party/panel scope', () => {
   it('a seated arbitrator (panel) reads the dispute (200)', async () => {
     const { app, col } = courtApp();
     const bearerE = seedWallet(col, 'wallet_E');

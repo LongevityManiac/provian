@@ -49,7 +49,7 @@ import { useWalletStore } from '../../store/walletStore';
 import WalletCreationService from '../../core/wallet/WalletCreationService';
 import type { WalletCreationResult } from '../../core/wallet/WalletCreationService';
 import type { IoniconsName } from '../../types/icons';
-import RelayAPIService from '../../services/RelayAPIService'; // [M-15]
+import RelayAPIService from '../../services/RelayAPIService';
 import ProvenanceEnvelopeManager from '../../core/provenance/ProvenanceEnvelopeManager';
 import BackButton from '../../components/BackButton';
 import { walletCreateFailureKey } from '../../core/wallet/walletCreateFailureText';
@@ -90,7 +90,7 @@ async function incrementFailureCount(): Promise<number> {
         }
     }
 
-    // [M-15] Report to backend (fire-and-forget, non-blocking)
+    // Report to backend (fire-and-forget, non-blocking)
     RelayAPIService.reportBiometricLockout(newCount, lockoutUntilTs).catch(() => {});
 
     return newCount;
@@ -337,16 +337,13 @@ const BiometricSetupScreen = ({ navigation, route }: any) => {
         // Mark device key as created for recovery status tracking
         await AsyncStorage.setItem('@provian_device_key_created', 'true');
 
-        // SECURITY (A4): a seed-backed wallet exists by the time finishSetup runs — it
-        // is called only after wallet creation (line ~311) or for an existing wallet (line
-        // ~259). Cloud backup is therefore MANDATORY and NON-SKIPPABLE for every path.
-        // CloudBackupConfirm has no skip control and precedes the completeOnboarding call in
-        // AttestationScreen, so onboarding cannot complete with an un-backed-up seed. The
-        // former `mode !== 'full'` branch here went straight to MainTabs — completing
-        // onboarding with NO cloud backup and no skip flag, a latent silent-fund-loss path
-        // guarded only by a default route param. No caller ever passed a non-'full' mode, but
-        // the "no wallet without a backup" invariant must not rest on that default. Every path
-        // now routes through the backup screen.
+        // SECURITY: a seed-backed wallet exists by the time finishSetup runs — it
+        // is called only after wallet creation or for an existing wallet. Cloud backup is
+        // therefore MANDATORY and NON-SKIPPABLE for every path. CloudBackupConfirm has no
+        // skip control and precedes the completeOnboarding call in AttestationScreen, so
+        // onboarding cannot complete with an un-backed-up seed. The "no wallet without a
+        // backup" invariant must not rest on a route-param default: every path routes
+        // through the backup screen.
         setTimeout(() => {
             navigation.navigate('CloudBackupConfirm');
         }, 400);

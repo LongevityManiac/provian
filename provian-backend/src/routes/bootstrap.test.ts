@@ -25,7 +25,7 @@ function buildApp(opts: { allow?: boolean; bundlePath?: string } = {}) {
 }
 
 const TOKEN = 'PROV-ABCD-2345';
-// F36: the /agent route now hashes the bundle to pin it in the script, so it
+// The /agent route now hashes the bundle to pin it in the script, so it
 // needs a bundle present. A tiny fixture stands in for the built agent.js.
 const BUNDLE_FIXTURE = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'provian-agent-bundle-')), 'agent.js');
 fs.writeFileSync(BUNDLE_FIXTURE, 'console.log("agent bundle");\n');
@@ -149,7 +149,7 @@ describe('POST /v1/bootstrap/agent', () => {
     expect(res.text).toContain('https://provian.ai/install.sh');
   });
 
-  it('F36 RED CONTROL: with NO bundle, /agent fails closed (503) instead of an unverifiable script', async () => {
+  it('RED CONTROL: with NO bundle, /agent fails closed (503) instead of an unverifiable script', async () => {
     const prev = process.env.BOOTSTRAP_BUNDLE_PATH;
     delete process.env.BOOTSTRAP_BUNDLE_PATH;
     const res = await request(buildApp({})).post('/v1/bootstrap/agent').send({ token: TOKEN });
@@ -202,12 +202,12 @@ describe('GET /v1/bootstrap/agent.js (the onboarding bundle)', () => {
   });
 });
 
-// item 9: the install line works however an agent issues the request. A
+// The install line works however an agent issues the request. A
 // body-less HTTP/1.1 POST with no Content-Length is refused 411 by Google Front
 // End before it reaches Cloud Run, so GET is the canonical line; POST and
 // HEAD keep working, inspecting never spends the code, and a GET with no code
 // gets a shell-safe explanation instead of an HTML 404 piped into sh.
-describe('GET / POST / HEAD /v1/bootstrap/agent — the install line however it is issued (item 9)', () => {
+describe('GET / POST / HEAD /v1/bootstrap/agent — the install line however it is issued', () => {
   it('GET with the x-provian-token header serves the runnable sh script, no-store', async () => {
     const res = await request(buildApp({ bundlePath: BUNDLE_FIXTURE })).get('/v1/bootstrap/agent').set('x-provian-token', TOKEN);
     expect(res.status).toBe(200);
@@ -292,7 +292,7 @@ describe('GET / POST / HEAD /v1/bootstrap/agent — the install line however it 
   });
 });
 
-describe('GET / HEAD /v1/bootstrap/device — same GET support as /agent (item 9)', () => {
+describe('GET / HEAD /v1/bootstrap/device — same GET support as /agent', () => {
   const DEVICE_TOKEN = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'; // 64 hex
 
   it('GET with the header serves the device script; HEAD answers 200', async () => {
@@ -357,7 +357,7 @@ describe('GET /v1/bootstrap/agent-device — "A device for your agent"', () => {
     }
   });
 
-  it('F36 RED CONTROL: with no bundle it fails closed (503), never an unverifiable script', async () => {
+  it('RED CONTROL: with no bundle it fails closed (503), never an unverifiable script', async () => {
     const res = await request(buildApp()).get('/v1/bootstrap/agent-device').set('x-provian-token', DEVICE_TOKEN);
     expect(res.status).toBe(503);
     expect(res.text).not.toContain('exec node');

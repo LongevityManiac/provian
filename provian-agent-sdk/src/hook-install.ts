@@ -1,9 +1,9 @@
 /**
  * hook-install — the ONE place that installs the Provian git post-commit hook,
  * composing with whatever hook system a repo already uses instead of clobbering
- * it (/ WS3).
+ * it.
  *
- * WHY THIS EXISTS. Before WS3 the installer had three composition holes:
+ * WHY THIS EXISTS. Before this module the installer had three composition holes:
  * (A) `setup-hook --global`/`register-device` set `core.hooksPath` to
  * `~/.provian/hooks` but never merged the user's PRIOR global hooks into
  * it, so a global pre-commit/post-merge silently stopped running.

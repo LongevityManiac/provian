@@ -1,12 +1,12 @@
 /**
- * Pass-2 Human-Jobs seams — C5 / C6 / C7 backend regression tests.
+ * Human-Jobs seams — backend regression tests.
  *
- * C5: postHumanJob must REJECT a PVT-budget post when PVT principal is not
+ * postHumanJob must REJECT a PVT-budget post when PVT principal is not
  *     enabled for the human-jobs escrow chain (the accept→createEscrow leg
  *     would otherwise fail and strand the job permanently unfillable).
- * C6: getJobApplications must enumerate a job's applicants for the POSTER only
+ * getJobApplications must enumerate a job's applicants for the POSTER only
  *     (the data the second-actor management UI accepts against).
- * C7: getMyHumanJobs must be scoped to the caller — only jobs they posted or
+ * getMyHumanJobs must be scoped to the caller — only jobs they posted or
  *     are assigned to, never a global browse.
  *
  * These run the REAL writers/readers against the buffering fake Firestore.
@@ -88,9 +88,9 @@ function seedPosterProfile(db: FakeFirestore, wallet: string): void {
   });
 }
 
-// ─── C5: PVT-principal post-time gate ───────────────────────────────────────
+// ─── PVT-principal post-time gate ───────────────────────────────────────
 
-describe('C5 — postHumanJob PVT-principal post gate', () => {
+describe('postHumanJob PVT-principal post gate', () => {
   it('REJECTS a PVT-budget post when PVT principal is OFF for the escrow chain', async () => {
     disablePvtPrincipal();
     const db = createFakeFirestore();
@@ -124,9 +124,9 @@ describe('C5 — postHumanJob PVT-principal post gate', () => {
   });
 });
 
-// ─── C6: poster-only applicant listing ──────────────────────────────────────
+// ─── poster-only applicant listing ──────────────────────────────────────
 
-describe('C6 — getJobApplications (poster-only)', () => {
+describe('getJobApplications (poster-only)', () => {
   function seedJobWithApplicants(db: FakeFirestore): void {
     db.store.set(`${COMMONS_COLLECTIONS.HUMAN_JOBS}/hjob1`, {
       job_id: 'hjob1',
@@ -204,9 +204,9 @@ describe('C6 — getJobApplications (poster-only)', () => {
   });
 });
 
-// ─── C7: /jobs/mine scoped to the caller ────────────────────────────────────
+// ─── /jobs/mine scoped to the caller ────────────────────────────────────
 
-describe('C7 — getMyHumanJobs (scoped to the caller)', () => {
+describe('getMyHumanJobs (scoped to the caller)', () => {
   it('returns only jobs the caller posted or is assigned to — never others', async () => {
     const db = createFakeFirestore();
     db.store.set(`${COMMONS_COLLECTIONS.HUMAN_JOBS}/A`, {

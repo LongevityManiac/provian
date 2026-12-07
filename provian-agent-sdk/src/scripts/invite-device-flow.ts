@@ -12,7 +12,7 @@ import { guardedFetcher } from '../guarded-fetch';
  *     auth) and is ONLY sent to POST /v1/agent/wallet/:wallet_id/device-invite.
  *   - The endpoint mints + emails a one-time token; the response is
  *     { sent, expires_at } ONLY. The token is NEVER returned over the wire and
- *     this flow never logs the api_secret (S3).
+ *     this flow never logs the api_secret.
  */
 
 /**

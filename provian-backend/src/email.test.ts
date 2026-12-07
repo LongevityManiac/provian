@@ -8,8 +8,7 @@
  * surface as a falsy return.
  *
  * Command fixtures are built by the REAL setup-command builders (single
- * source): pre-flip the @provian packages are unpublished (npm E404), so the
- * emailed line must be the hosted curl flow — never `npx @provian/...`. The
+ * source): the emailed line must be the hosted curl flow — never `npx @provian/...`. The
  * no-npx guard's negative control renders a deliberately npx-shaped fixture
  * and shows the guard firing.
  */
@@ -34,7 +33,7 @@ import { buildDeviceRegisterCommand } from './core/setup-command';
 const ONE_HOUR = 60 * 60 * 1000;
 const KEY_32_HEX = 'f'.repeat(32);
 
-/** The pre-flip guard: a sent body must never hand out an npm-install line. */
+/** The no-npx guard: a sent body must never hand out an npm-install line. */
 const npxFree = (s: string): boolean => !/npx @provian\//.test(s);
 
 /** Count non-overlapping occurrences of `needle` in `haystack`. */
@@ -59,7 +58,7 @@ describe('sendConnectCommand', () => {
         // byte-identical — the paste-able line survives in BOTH bodies, once.
         expect(countOccurrences(args.text, cmd)).toBe(1);
         expect(countOccurrences(args.html, cmd)).toBe(1);
-        // Pre-flip guard: nothing in the sent bodies points at unpublished npm.
+        // No-npx guard: nothing in the sent bodies points at an npm install.
         expect(npxFree(args.text)).toBe(true);
         expect(npxFree(args.html)).toBe(true);
         // Device framing, not agent framing.
@@ -192,12 +191,12 @@ describe('sendConnectCommand', () => {
 });
 
 // ---------------------------------------------------------------------------
-// F53/F56 — invite templates must HTML-escape attacker-controlled agent name +
+// Invite templates must HTML-escape attacker-controlled agent name +
 // personal message (they were left raw while sendConnectCommand escaped). These
 // templates deliver from a DKIM-signed Provian address, so raw HTML is a
 // high-quality phishing primitive for any agent API-key holder.
 // ---------------------------------------------------------------------------
-describe('invite templates HTML-escape attacker-controlled fields (F53/F56)', () => {
+describe('invite templates HTML-escape attacker-controlled fields', () => {
     beforeEach(() => {
         mockSend.mockReset();
         mockSend.mockResolvedValue({ data: { id: 'msg_1' }, error: null });

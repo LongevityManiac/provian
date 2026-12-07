@@ -1,12 +1,12 @@
 import { CanonicalWallet } from '../onchain/canonical-wallet';
 /**
- * Agent Bank - On-chain bond abandonment keeper (Pass-2 WS2 [CONFIG] closure).
+ * Agent Bank - On-chain bond abandonment keeper.
  *
  * The on-chain `ProvianBondPool.processAbandonment(address agent)` is
  * PERMISSIONLESS once the abandonment window has elapsed (renewalDeadline +
  * renewalGracePeriod 30d + abandonmentPeriod 365d on the deployed pool = +395d) and burns the entire
  * remaining bond. Until this module existed, NOTHING in the backend ever called
- * it: the WS2 scheduler (#24) correctly refuses to assert a burn the chain has
+ * it: the scheduler correctly refuses to assert a burn the chain has
  * not performed, which left confirmed-eligible bonds sitting indefinitely. This
  * module is the single place that performs the real on-chain burn, so a bond the
  * backend records as 'abandoned' (with a burn PE) corresponds to collateral that

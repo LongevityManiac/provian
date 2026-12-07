@@ -113,7 +113,7 @@ export async function postJob(
     throw new ValidationError('required_capabilities must be a non-empty array');
   }
 
-  // --- Currency routing (Workstream 2). ---
+  // --- Currency routing. ---
   const currency: Currency = body.currency ?? 'usdc';
   if (currency !== 'usdc' && currency !== 'pvt') {
     throw new ValidationError(`currency must be 'usdc' or 'pvt' (got ${String(currency)})`);
@@ -124,7 +124,7 @@ export async function postJob(
     }
   }
 
-  // --- Chain routing (Wave J-bis + Chunk K M-1). Defaults to 'base' for
+  // --- Chain routing. Defaults to 'base' for
   // back-compat with pre-multichain SDKs. The auto-escrow created on accept
   // inherits this chain so the job → escrow path stays single-chain.
   const chain: string = body.chain ?? 'base';
@@ -137,7 +137,7 @@ export async function postJob(
     if (body.budget_usdc === undefined) {
       throw new ValidationError('budget_usdc is required when currency is usdc');
     }
-    // F39 (guard extension): reject a non-number / non-finite budget BEFORE
+    // Reject a non-number / non-finite budget BEFORE
     // the range check (`undefined <= 0` / `"50" <= 0` both coerce to false), so a
     // string/NaN budget can never persist and sort among numeric budgets.
     if (typeof body.budget_usdc !== 'number' || !Number.isFinite(body.budget_usdc)) {
@@ -164,7 +164,7 @@ export async function postJob(
     }
   }
 
-  // F39 (guard extension): reject non-finite deadline_hours before the
+  // Reject non-finite deadline_hours before the
   // range check and before `now + body.deadline_hours * …`, else an omitted field
   // persists a NaN deadline the scheduler never expires (an open job forever).
   if (typeof body.deadline_hours !== 'number' || !Number.isFinite(body.deadline_hours)) {
@@ -583,7 +583,7 @@ export async function deliverJob(
 
   // Corroboration: job delivery confirms the job's creation (job_posted) PE,
   // mirroring escrow/promise which corroborate their creation PE.
-  // Pass-2 #5: fetch the REAL target PE hash (was hardcoded '' which the
+  // Fetch the REAL target PE hash (was hardcoded '' which the
   // CorroborationManager falsy-guard rejected, so job_delivery_accepted never
   // fired). Mirror the github-webhook fetch-then-skip-if-absent pattern; a
   // genuinely-missing target is skipped, never a valid signal suppressed (#8).
@@ -594,7 +594,7 @@ export async function deliverJob(
   // appends after), so in production pe_ids has exactly one element and [last]
   // already resolved to job_posted. Using [0] is explicit + robust if pe_ids
   // ever grows. (Whether to also append + corroborate the job_accepted PE is a
-  // separate data-model decision — see OPEN_ITEMS.)
+  // separate data-model decision.)
   const acceptedPeId = job.pe_ids?.[0];
   if (acceptedPeId) {
     void (async () => {

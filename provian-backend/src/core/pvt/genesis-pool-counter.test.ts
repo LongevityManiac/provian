@@ -1,5 +1,5 @@
 /**
- * Q3/C6 — the Genesis pool counter chokepoint.
+ * C6 — the Genesis pool counter chokepoint.
  *
  * The claim is "the counter can only go up". A test that only ever feeds it
  * increases would pass identically if the guard were `return proposed`, so

@@ -405,7 +405,7 @@ describe('atomic accounting crash-safe Genesis award state machine', () => {
     ['pvt-monetary-accounting/v3', false],
     ['pvt-monetary-accounting/v4', true],
     ['not-a-schema', true],
-  ] as const)(' RED: a completed reservation whose economic_snapshot schema is %s → gate-rejected=%s on replay', async (schemaVersion, expectRejected) => {
+  ] as const)('RED: a completed reservation whose economic_snapshot schema is %s → gate-rejected=%s on replay', async (schemaVersion, expectRejected) => {
     const fake = createFakeFirestore();
     const suffix = schemaVersion.replace(/[^a-z0-9]/gi, '-');
     const qualification = humanQualification(`wallet-schema-${suffix}`);
@@ -676,13 +676,13 @@ describe('atomic accounting crash-safe Genesis award state machine', () => {
     expect(ledger).toMatchObject({ revision: '1', total_reserved_atomic: '75000000000000000000' });
   });
 
-  // F-A1-1 — the scheduled DRAIN re-drives a grant stranded by an instance
+  // The scheduled DRAIN re-drives a grant stranded by an instance
   // reclaim. Simulates the exact sweep scenario: the fire-and-forget advance
   // dies after the reservation commit (a Cloud Run instance reclaimed after
   // res.send), leaving the row at 'reserved' — which the settlement inlet
   // (status=='complete' only) never selects, so it mints 0 forever. The drain
   // (now scheduled via provian-genesis-drain) drives it to complete and mints.
-  test('F-A1-1: drainGenesisQualifications re-drives a row stranded mid-state to complete (75 PVT)', async () => {
+  test('drainGenesisQualifications re-drives a row stranded mid-state to complete (75 PVT)', async () => {
     const fake = createFakeFirestore();
     const qualification = humanQualification();
     await enqueueAct(fake, qualification);
@@ -1197,7 +1197,7 @@ describe('atomic accounting crash-safe Genesis award state machine', () => {
 });
 
 // ---------------------------------------------------------------------------
-// / WS5 — the Genesis award path filters `platform: 'test'` like the other
+// The Genesis award path filters `platform: 'test'` like the other
 // seven economic surfaces, from the OWNER-TYPE-CORRECT collection: `wallets` for
 // a human leg, `agent_wallets` for an agent leg. The prior guard read a hardcoded
 // `agent_wallets` doc, so a `platform: 'test'` HUMAN wallet — whose id lives in
@@ -1207,7 +1207,7 @@ describe('atomic accounting crash-safe Genesis award state machine', () => {
 // Every assertion binds to the module's OWN constants (`TEST_PLATFORM_VALUE`,
 // `GENESIS_TEST_PLATFORM_DENIAL`), never a re-typed 'test' literal.
 // ---------------------------------------------------------------------------
-describe(' Genesis award path excludes platform:test wallets', () => {
+describe('Genesis award path excludes platform:test wallets', () => {
   // THE GREEN BASELINE. Without this the RED controls below are worthless: a guard
   // that refused EVERY wallet would satisfy "test wallet is refused" too. A human
   // wallet with no `platform` field must reserve.
@@ -1244,7 +1244,7 @@ describe(' Genesis award path excludes platform:test wallets', () => {
       k.startsWith(`${GENESIS_RESERVATION_COLLECTION}/`))).toBe(true);
   });
 
-  // THE RED CONTROL — the WS5 fix. A `platform: 'test'` HUMAN wallet (flag on the
+  // THE RED CONTROL. A `platform: 'test'` HUMAN wallet (flag on the
   // `wallets` doc, the human-leg subject collection) is refused. Under the prior
   // hardcoded-`agent_wallets` guard this reserved 75 PVT; it must now deny.
   test('RED: a platform:test HUMAN wallet refuses BY NAME and reserves nothing', async () => {

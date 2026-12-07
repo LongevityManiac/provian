@@ -1,8 +1,7 @@
 /**
  * THE PE-TYPE-REGISTRY CODE-STATE READ, RECORDED AS EXECUTABLE ASSERTIONS.
  *
- * OPEN_ITEMS ("PE-type registry / weight-framework wiring on the PVT9-era backend") asked
- * for a code-state read: is the action-type→tier registry (a) live and consumed by the
+ * The question: is the action-type→tier registry (a) live and consumed by the
  * PVT9-era eligibility path, (b) present but unwired, or (c) dead governance surface —
  * "then wire or delete accordingly". This suite IS that read, pinned so it cannot silently
  * regress. The answer, in three parts:

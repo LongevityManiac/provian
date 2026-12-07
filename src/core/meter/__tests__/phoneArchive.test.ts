@@ -582,7 +582,7 @@ async function batchAndAnchorProven(chain: DeviceChainStore, seq: number, first:
     return foldAnchorProof(anchoredLeafOf(batchLeaf), [sibling]).toLowerCase();
 }
 
-describe('PhoneArchiveKeeper — one pull serves repeated use (2026-10-07)', () => {
+describe('PhoneArchiveKeeper — one pull serves repeated use', () => {
     it('a dropped PE presented from three fresh keepers sharing the cache pulls the day ONCE; RED: without the cache, every keeper pulls it', async () => {
         const { store } = await openStore();
         const { old } = await twoDays(store);
@@ -629,7 +629,7 @@ describe('PhoneArchiveKeeper — one pull serves repeated use (2026-10-07)', () 
     });
 });
 
-describe('PhoneArchiveKeeper — "Pull back" proves a day intact (2026-10-07)', () => {
+describe('PhoneArchiveKeeper — "Pull back" proves a day intact', () => {
     const ANCHOR_ID = '0x' + '9'.repeat(64);
 
     async function provenDay(opts: { rootOverride?: string; base?: 'true' | 'other' | 'missing' | 'throws' | 'none' } = {}) {

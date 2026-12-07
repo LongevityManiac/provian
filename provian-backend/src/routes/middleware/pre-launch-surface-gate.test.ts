@@ -49,8 +49,8 @@ const STILL_CLOSED: ReadonlyArray<{ path: string; was: number }> = [
   { path: '/v1/contract-registry', was: 200 },
   { path: '/v1/commons/agent/probe-0001/published-pes', was: 500 },
   { path: '/v1/commons/agent/probe-0001/vouches', was: 500 },
-  // decision 5: the earning-type projection was a live OPEN read (200);
-  // it is now a public VIEW, closed pre-flip like every other.
+  // The earning-type projection is a public VIEW, closed pre-launch like
+  // every other (it once answered as a live OPEN read, 200).
   { path: '/v1/pe/earning-proposals', was: 200 },
 ];
 
@@ -184,7 +184,7 @@ describe('pre-launch surface gate', () => {
       ]);
     });
 
-    it(': closes the public x402 seller list pre-flip, never the facilitator report route', () => {
+    it('closes the public x402 seller list pre-launch, never the facilitator report route', () => {
       expect(run('/v1/x402/sellers', {}).status).toBe(404);
       expect(run('/v1/x402/sellers', {}, { authorization: 'Bearer x' }).status).toBe(404);
       expect(run('/v1/x402/sellers', { PUBLIC_LAUNCH: 'true' }).nexted).toBe(true);
@@ -208,9 +208,9 @@ describe('pre-launch surface gate', () => {
    * . The phone app is gated by not being published, not by
    * PUBLIC_LAUNCH, so the two prefixes it consumes — `/v1/commons` (the human-jobs pay/hire path
    * + forum/profile reads) and `/v1/contract-registry` must PASS the gate for a CREDENTIALED
-   * caller pre-flip, while an ANONYMOUS caller still 404s (public-web non-disclosure unchanged).
+   * caller pre-launch, while an ANONYMOUS caller still 404s (public-web non-disclosure unchanged).
    */
-  describe('app-authed surfaces open to a credentialed caller pre-flip ', () => {
+  describe('app-authed surfaces open to a credentialed caller pre-launch ', () => {
     const CRED = { authorization: 'Bearer throwaway-app-token' };
 
     it.each([
@@ -224,23 +224,23 @@ describe('pre-launch surface gate', () => {
       expect(status).toBe(null);
     });
 
-    // RED CONTROL: the SAME paths, SAME closed flip, but NO credential → 404. Without this, the
+    // RED CONTROL: the SAME paths, SAME closed launch flag, but NO credential → 404. Without this, the
     // pass above could not distinguish "credential opened it" from "the gate never closed it".
     it.each([
       '/v1/commons/jobs/job-1/fund',
       '/v1/commons/feed',
       '/v1/contract-registry',
-    ])('%s → 404 pre-flip for an ANONYMOUS caller (no credential)', (path) => {
+    ])('%s → 404 pre-launch for an ANONYMOUS caller (no credential)', (path) => {
       const { status, nexted } = run(path, { PUBLIC_LAUNCH: 'false' });
       expect(status).toBe(404);
       expect(nexted).toBe(false);
     });
 
     // SCOPE CONTROL: the credential exemption is scoped to the app-authed prefixes only. A
-    // hard-closed prefix stays 404 EVEN with a credential — the operator keeps it behind the flip for
+    // hard-closed prefix stays 404 EVEN with a credential — the operator keeps it behind launch for
     // everyone.
     it.each(['/v1/reputation/x', '/v1/agents/directory', '/v1/leaderboard'])(
-      '%s stays 404 pre-flip even WITH a Bearer credential (hard-closed, not app-authed)',
+      '%s stays 404 pre-launch even WITH a Bearer credential (hard-closed, not app-authed)',
       (path) => {
         const { status, nexted } = run(path, { PUBLIC_LAUNCH: 'false' }, CRED);
         expect(status).toBe(404);
@@ -260,10 +260,10 @@ describe('pre-launch surface gate', () => {
 
   /**
    * BURN-TO-PRESENT: the agent-to-agent LOOKUP read opens to a CREDENTIALED agent
-   * caller pre-flip (decided requirement) while an anonymous caller still 404s and
+   * caller pre-launch while an anonymous caller still 404s and
    * the rest of `/v1/agents` stays dark.
    */
-  describe('agent-to-agent provenance lookup opens to a credentialed caller pre-flip', () => {
+  describe('agent-to-agent provenance lookup opens to a credentialed caller pre-launch', () => {
     const CRED = { authorization: 'Bearer pvn_live_x:pvns_y' };
 
     it('GET /v1/agents/:id/provenance → next() WITH a Bearer credential, PUBLIC_LAUNCH=false', () => {
@@ -272,10 +272,10 @@ describe('pre-launch surface gate', () => {
       expect(status).toBe(null);
     });
 
-    // RED CONTROL: the SAME path, SAME closed flip, but NO credential → 404. Without
+    // RED CONTROL: the SAME path, SAME closed launch flag, but NO credential → 404. Without
     // this, the pass above could not distinguish "credential opened it" from "the
     // gate never closed it".
-    it('GET /v1/agents/:id/provenance → 404 pre-flip for an ANONYMOUS caller', () => {
+    it('GET /v1/agents/:id/provenance → 404 pre-launch for an ANONYMOUS caller', () => {
       const { status, nexted } = run('/v1/agents/agent-123/provenance', { PUBLIC_LAUNCH: 'false' });
       expect(status).toBe(404);
       expect(nexted).toBe(false);
@@ -289,7 +289,7 @@ describe('pre-launch surface gate', () => {
       '/v1/agents/agent-123/record',
       '/v1/agents/agent-123/badge.svg',
       '/v1/agents/agent-123/profile',
-    ])('%s stays 404 pre-flip even WITH a Bearer credential (not the provenance lookup)', (path) => {
+    ])('%s stays 404 pre-launch even WITH a Bearer credential (not the provenance lookup)', (path) => {
       const { status, nexted } = run(path, { PUBLIC_LAUNCH: 'false' }, CRED);
       expect(status).toBe(404);
       expect(nexted).toBe(false);
@@ -326,7 +326,7 @@ describe('pre-launch surface gate', () => {
        *
        * Two groups: (1) the device/app bootstrap and inbound-integration paths that closing
        * would break onboarding and third-party callbacks rather than close a disclosure; and
-       * (2) the agent RAIL opened by so the invite → signup flow works pre-launch —
+       * (2) the agent RAIL, open so the invite → signup flow works pre-launch —
        * credential doors that answer 400/401 and the permissionless PE-type / scam / bond
        * discovery surfaces. Each retains its own authentication and validation requirements.
        */
@@ -336,9 +336,9 @@ describe('pre-launch surface gate', () => {
         '/v1/pe/projection', '/v1/pe/consent', '/v1/notify', '/v1/enterprise/pilot',
         '/v1/witnesses', '/v1/admin/pvt/policy', '/v1/ecosystem', '/v1/pvt/network-stats',
         '/v1/wallet/agent/create', '/v1/admin/health',
-        '/v1/bootstrap', // hosted `curl … | sh` agent onboarding (script + bundle); public by design, pre-flip
+        '/v1/bootstrap', // hosted `curl … | sh` agent onboarding (script + bundle); public by design, pre-launch
         // Browser half of computer pairing. The public setup page has no wallet yet, so these
-        // two routes must stay reachable pre-flip or the published computer-setup page cannot
+        // two routes must stay reachable pre-launch or the published computer-setup page cannot
         // start a code. /start returns only a short-lived code. /browser-status returns the
         // one-time setup command only to the browser key that started it, after the phone
         // confirms with wallet auth. /confirm and /phone-status stay wallet-authenticated and
@@ -350,7 +350,7 @@ describe('pre-launch surface gate', () => {
         '/v1/mcp/version', // the same advisory signal for the local @provian/mcp server: public, ungated,
                            // static version string + launch line only. See core/mcp-version.ts.
         '/v1/catalog/harnesses', // the SIGNED harness catalog every agent device polls.
-                       // Public and ungated by design and by necessity: devices exist pre-flip
+                       // Public and ungated by design and by necessity: devices exist pre-launch
                        // (Atlas does), and a device that cannot reach this keeps its compiled-in
                        // catalog — so gating it would only make the self-update channel dark, never
                        // safer. Read-only; the document says where OpenClaw keeps session records,
@@ -366,9 +366,9 @@ describe('pre-launch surface gate', () => {
         '/v1/present', // burn-to-present VERIFICATION surface (jwks + verify + floor). Public by
                        // design and by decision: a presentation is handed to an external
                        // counterparty with no Provian account, so its verify surface must be
-                       // reachable at launch with no account/flip. Read-only; discloses only
+                       // reachable at launch with no account/launch flag. Read-only; discloses only
                        // what a presentation the presenter chose to hand over already carries.
-        '/v1/schema', // Trust Layer §2.10: the ONE versioned PE schema (GET /v1/schema/pe). Public
+        '/v1/schema', // The ONE versioned PE schema (GET /v1/schema/pe). Public
                       // and ungated by design — an external builder needs it to construct a PE
                       // without reading the relay source, and it is generated from the relay's own
                       // constants. Read-only; discloses only the public schema (field assignments,
@@ -404,17 +404,17 @@ describe('pre-launch surface gate', () => {
         // own HMAC key; a delivery only queues pointers the chain-record lanes verify on chain.
         '/v1/alchemy/address-activity',
 
-        // (2) the agent rail opened by
+        // (2) the agent rail
         '/v1/agent/wallet', '/v1/pe/propose-type',
         '/v1/pe/proposals', '/v1/pe/type-catalog', '/v1/pe/conformance',
-        // NOTE: /v1/pe/earning-proposals is NO LONGER an exception — decision 5
-        // moved it into CLOSED_PRE_LAUNCH_PREFIXES (it is a public VIEW, closed pre-flip).
+        // NOTE: /v1/pe/earning-proposals is NOT an exception — it is in
+        // CLOSED_PRE_LAUNCH_PREFIXES (it is a public VIEW, closed pre-launch).
         '/v1/security/scam-contracts', '/v1/bonds', '/v1/provisional',
       ];
       const uncovered = open
         .filter((r) => !isClosedPreLaunch(r.full.replace(/:[A-Za-z_]+/g, 'x')))
         // app-authed prefixes are covered too — the gate closes them to anonymous callers
-        // (a credential is required pre-flip), so they are not an open disclosure.
+        // (a credential is required pre-launch), so they are not an open disclosure.
         .filter((r) => !isAppAuthedPreLaunch(r.full.replace(/:[A-Za-z_]+/g, 'x')))
         .filter((r) => !EXCEPT.some((e) => r.full === e || r.full.startsWith(`${e}/`)))
         .map((r) => `${r.method} ${r.full}`);

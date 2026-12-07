@@ -125,7 +125,7 @@ beforeEach(() => {
   mockSendPushToUser.mockResolvedValue({ successCount: 1, failureCount: 0, invalidTokens: [], expoCount: 1, fcmCount: 0, hadTokens: true });
 });
 
-describe('request-link notifies the human (item 4: agent_link_request push)', () => {
+describe('request-link notifies the human (agent_link_request push)', () => {
   it('a NEW request pushes agent_link_request to the ISSUING human with the invite id, agent wallet id, and name', async () => {
     const { db, col } = makeFirestore();
     const { walletId, bearer } = seedAgentWallet(col);

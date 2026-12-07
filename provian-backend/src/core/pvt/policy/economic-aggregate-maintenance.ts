@@ -32,7 +32,7 @@
  * and writes the expected aggregate ONLY if the version is the one the fold
  * started from. An identity that accrued during the fold reports
  * `identity_active_retry_later` instead of clobbering a live increment (the
- * M8 lesson: never write an absolute over a moving counter).
+ * rule: never write an absolute over a moving counter).
  */
 
 import { FieldPath } from 'firebase-admin/firestore';
@@ -498,7 +498,7 @@ export async function detectIdentityAggregateDrift(
 }
 
 // The periodic drift SWEEP (`sweepAggregateDrift`, cron `provian-pe-aggregate-drift`) is RETIRED by
-// the PE meter (2026-10-03). It walked every aggregate and re-folded each identity's whole
+// the PE meter. It walked every aggregate and re-folded each identity's whole
 // `pe_history` — a job proportional to history whose only purpose was to recompute totals. Under
 // the meter the batch commit applies each fresh act's aggregate delta exactly once, in the same
 // transaction as its act key, and there is no history to fold. The per-identity detector above

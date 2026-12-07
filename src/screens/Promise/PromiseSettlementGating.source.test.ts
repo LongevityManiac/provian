@@ -1,5 +1,5 @@
 /**
- * P4-11 (Pass-4 reachability): PromiseDetail and PromiseList rendered
+ * PromiseDetail and PromiseList must not render
  * Mark Fulfilled / Dispute / Mark Broken for `pending` promises, but
  * pending -> fulfilled/broken/disputed all throw assertValidTransition, so
  * every one Alert'd "Failed to update promise" with no valid action. Settlement
@@ -16,7 +16,7 @@ import { resolve } from 'node:path';
 const DETAIL = readFileSync(resolve(__dirname, 'PromiseDetailScreen.tsx'), 'utf8');
 const LIST = readFileSync(resolve(__dirname, 'PromiseListScreen.tsx'), 'utf8');
 
-describe('PromiseDetailScreen - settlement gating (P4-11)', () => {
+describe('PromiseDetailScreen - settlement gating', () => {
     it('gates the settlement block (Dispute / Mark Broken) on accepted status', () => {
         expect(DETAIL).toContain("{promise.status === 'accepted' && (");
     });
@@ -30,14 +30,14 @@ describe('PromiseDetailScreen - settlement gating (P4-11)', () => {
         expect(DETAIL).toContain("t('promise.awaitingAcceptance'");
     });
 
-    it('keeps the P4-06 recipient accept/decline branch first', () => {
+    it('keeps the recipient accept/decline branch first', () => {
         expect(DETAIL).toContain('isRecipientPending ?');
         expect(DETAIL).toContain("t('promise.accept')");
         expect(DETAIL).toContain("t('promise.decline')");
     });
 });
 
-describe('PromiseListScreen - long-press action sheet gating (P4-11)', () => {
+describe('PromiseListScreen - long-press action sheet gating', () => {
     it('opens the Fulfill/Dispute action sheet only for accepted promises', () => {
         expect(LIST).toContain("promise.status === 'accepted'");
     });

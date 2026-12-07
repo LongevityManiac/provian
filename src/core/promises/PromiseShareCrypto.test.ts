@@ -35,7 +35,7 @@ function splitUrl(url: string): { beforeHash: string; fragment: string } {
     : { beforeHash: url.slice(0, i), fragment: url.slice(i + 1) };
 }
 
-describe('PromiseShareCrypto — E2E-encrypted remote share link (C3)', () => {
+describe('PromiseShareCrypto — E2E-encrypted remote share link', () => {
   it('encrypt → link → decrypt round-trips to an identical payload', async () => {
     const share = await encryptPromisePayload(PAYLOAD);
     const { universalUrl } = buildPromiseShareUrls(share);

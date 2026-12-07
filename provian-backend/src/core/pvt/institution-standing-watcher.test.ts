@@ -1,5 +1,5 @@
 /**
- * Institution STANDING watcher (Trust Layer build §2.12,) — BondPool / CourtV2 chain witness.
+ * Institution STANDING watcher — BondPool / CourtV2 chain witness.
  *
  * Proven: the registry is bound to deployed reality (addresses from the deployment file, topic0 =
  * keccak of each declared signature, pinned topic0s, EVERY action type a named record_only matrix

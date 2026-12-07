@@ -19,7 +19,7 @@ import {
 import { makeWitnessFakeDeps, type WitnessStagedAct } from './__test-helpers__/witness-fake-deps';
 import { createServiceInstall, markServiceInstallRevoked, stampServiceInstallForgeAccount } from './service-installs';
 
-// PE METER (2026-10-03): the shared forge-witness fake (see its header). `enqueued` lists the acts
+// PE METER: the shared forge-witness fake (see its header). `enqueued` lists the acts
 // the relay STAGED in their chain-tip transaction (`meter_relay_acts_v1` intakes: identity + the
 // PE's pricing projection) — the relay keeps no readable PE, and enqueueing one throws.
 function makeFakeDeps(): {
@@ -283,7 +283,7 @@ describe('pollAndFinalize', () => {
 });
 
 // =============================================================================
-// Install hijack (2026-10-17)
+// Install hijack
 // =============================================================================
 //
 // setup-callback is unauthenticated and takes `installation_id` from GitHub's

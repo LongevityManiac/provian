@@ -9,7 +9,7 @@
  * once its objects match the index AND every batch is anchored; a tampered object or a batch the
  * meter records differently is never confirmed; an old batch is proven on chain.
  *
- * And (2026-10-07) the storage layout never replaces an Archive-class object early: every part is
+ * And the storage layout never replaces an Archive-class object early: every part is
  * its own object written once; a second part adds an object and leaves the first untouched;
  * confirmation and the stale-upload sweep read metadata only (zero data reads); a day waiting for
  * its anchor never reads the bucket; a pre-2026-10-07 day (one object per day) is still served and

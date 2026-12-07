@@ -1,9 +1,9 @@
 /**
- * Wave 4 Commons hygiene tests:
- * HIGH-8: computeWalletAttestationTier reflects active devices
- * STEP 9: P-256 verification path runs without @noble runtime drift
+ * Commons hygiene tests:
+ * computeWalletAttestationTier reflects active devices
+ * P-256 verification path runs without @noble runtime drift
  *
- * the former HIGH-7 block (loadLiveWalletGovernanceScore) is deleted —
+ * the former live-governance-score block (loadLiveWalletGovernanceScore) is deleted —
  * governance_score, and the live-score reader that fed vouching, are gone.
  */
 
@@ -70,7 +70,7 @@ function makeFakeDb(opts: {
   };
 }
 
-describe('Wave 4 HIGH-8: computeWalletAttestationTier', () => {
+describe('computeWalletAttestationTier', () => {
   it('returns software when no devices are active', async () => {
     const db = makeFakeDb({ devices: [] });
     const result = await computeWalletAttestationTier({ db } as any, 'wallet_aw_x');
@@ -125,7 +125,7 @@ describe('Wave 4 HIGH-8: computeWalletAttestationTier', () => {
     expect(result.raw_tier).toBe('hardware_full');
   });
 
-  it('downgrades to software when wallet has no attested_security_level (Wave 3 fail-closed mirrors)', async () => {
+  it('downgrades to software when wallet has no attested_security_level (fail-closed)', async () => {
     const db = makeFakeDb({
       // No wallet doc on file → no attested_security_level → fail-closed.
       devices: [
@@ -241,7 +241,7 @@ describe('Wave 4 HIGH-8: computeWalletAttestationTier', () => {
   });
 });
 
-describe('Wave 4 HIGH-8: recomputeCommonsAttestationTier', () => {
+describe('recomputeCommonsAttestationTier', () => {
   it('updates the profile doc when one exists', async () => {
     const update = jest.fn();
     const profileDoc: FakeDoc = {
@@ -286,7 +286,7 @@ describe('Wave 4 HIGH-8: recomputeCommonsAttestationTier', () => {
   });
 });
 
-describe('Wave 4 STEP 9: P-256 paths run via webcrypto, not the broken @noble subpath', () => {
+describe('P-256 paths run via webcrypto, not the broken @noble subpath', () => {
   it('Node webcrypto verify roundtrips for ECDSA-P256', async () => {
     const subtle = (require('crypto') as { webcrypto: { subtle: any } }).webcrypto.subtle;
     const keyPair = await subtle.generateKey(

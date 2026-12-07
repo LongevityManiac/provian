@@ -1,5 +1,5 @@
 /**
- * processExpiredPools (P4-02) — the scheduler-driven pool expiry refund.
+ * processExpiredPools — the scheduler-driven pool expiry refund.
  *
  * Pre-fix: the scheduler batch-flipped EVERY expired pool to 'refunded' and emitted
  * a pool_refunded PE asserting refunded_usdc while the contract kept the funds

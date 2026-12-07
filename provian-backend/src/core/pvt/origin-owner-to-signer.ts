@@ -1,6 +1,6 @@
 /**
- * origin-owner-to-signer — map an origin OWNER party to the Provian signer that IS it (,
- * Prompt 3). The closed-loop detector uses this: only an owner that resolves to another Provian
+ * origin-owner-to-signer — map an origin OWNER party to the Provian signer that IS it.
+ * The closed-loop detector uses this: only an owner that resolves to another Provian
  * signer can be part of a ring. An external party (a domain, a DOI registrant, a repo owner with no
  * Provian binding) is NOT a signer, so citing it is always outward and never a ring.
  *
@@ -19,7 +19,7 @@ import {
 
 const EVM_OWNER = /^evm:(0x[0-9a-f]{40})$/;
 /**
- * Trust Layer build (§2.1): a `pe:` origin resolves to the cited PE's SIGNER,
+ * A `pe:` origin resolves to the cited PE's SIGNER,
  * expressed as the owner party `signer:<economic actor id>` the graph's own `signer` id space.
  * The mapping is the identity function (no read): the owner IS a Provian signer by construction,
  * which is exactly why `pe:` edges participate in the closed-loop walk.

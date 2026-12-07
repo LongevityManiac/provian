@@ -44,7 +44,7 @@ export interface FakeFirestore {
   /**
    * Real-Firestore parity for `settings({ ignoreUndefinedProperties })` `true`
    * accepts `undefined` (the relay's client), `false` rejects it (the SDK default,
-   * i.e. a bare operator-shell client) — round 2.
+   * i.e. a bare operator-shell client).
    */
   settings: (settings: { ignoreUndefinedProperties?: boolean }) => void;
   runTransaction: <T>(fn: (txn: FakeTransaction) => Promise<T>) => Promise<T>;
@@ -114,7 +114,7 @@ export interface FakeQuery {
   /**
    * Field projection, implemented FAITHFULLY: returned docs contain ONLY the
    * named fields (like real Firestore). A pass-through here would mask the
-   * exact bug class the loose-mock lesson (2026-06-28) warns about — code
+   * exact bug class the loose-mock lesson warns about — code
    * reading a field its select() never asked for gets undefined in prod but
    * a value from a permissive fake.
    */
@@ -190,8 +190,8 @@ export function createFakeFirestore(options?: {
    * write whose data holds `undefined` at any depth throws the SDK's own message
    * (`Cannot use "undefined" as a Firestore value (found in field "…")`), at call
    * time, before anything is written. OFF by default: the relay runs with the
-   * setting on and every other suite models that. round 2: the backfill
-   * CLI did not set it, and a prod run failed exactly this way.
+   * setting on and every other suite models that. A CLI that leaves it unset
+   * fails exactly this way in production.
    */
   rejectUndefinedValues?: boolean;
 }): FakeFirestore {
@@ -660,7 +660,7 @@ export function createFakeFirestore(options?: {
       // applied atomically only if the callback resolves. A throw discards every
       // buffered write (rollback). Reads see committed state — pending writes are
       // invisible mid-transaction (Firestore has no read-your-writes). This makes
-      // the WS4 "PE + entity both land or neither" atomicity assertions real.
+      // the "PE + entity both land or neither" atomicity assertions real.
       // One attempt: a fresh buffer + a txn that defers writes into it. Returns
       // the callback result and the buffered writes (applied only on commit).
       const runAttempt = async (): Promise<{ result: T; pending: Array<() => void> }> => {

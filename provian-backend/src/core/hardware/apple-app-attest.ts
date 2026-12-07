@@ -1,5 +1,5 @@
 /**
- * Apple App Attest (DCAppAttestService) attestation object — §2.9, the iPhone's Secure Enclave.
+ * Apple App Attest (DCAppAttestService) attestation object — the iPhone's Secure Enclave.
  *
  * CBOR { fmt: 'apple-appattest', attStmt: { x5c: [credCert, intermediate], receipt }, authData }.
  * Checks (Apple, "Validating apps that connect to your server"):

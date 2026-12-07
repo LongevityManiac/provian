@@ -1,10 +1,8 @@
 /**
- * Unit tests for the setup-command builders (production-effect audit
- * 2026-08-16, item 5).
+ * Unit tests for the setup-command builders.
  *
  * The builders are the SINGLE source for every emitted "paste this line"
- * onboarding command. Pre-flip the @provian/* packages are unpublished
- * (npm E404), so a working command must be a zero-install call to the exact
+ * onboarding command. A working command must be a zero-install call to the exact
  * live relay endpoint that consumes the embedded token — never an
  * `npx @provian/...` line.
  *
@@ -30,7 +28,7 @@ const TOKEN_64_HEX = 'a'.repeat(64);
 const KEY_32_HEX = 'f'.repeat(32);
 
 /**
- * What a pre-flip-workable emitted command must be. Encoded as a predicate so
+ * What a workable emitted command must be. Encoded as a predicate so
  * the suite can demonstrate it FAILING on the old defective shape (negative
  * control) as well as passing on the builders' output.
  */

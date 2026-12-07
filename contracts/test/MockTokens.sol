@@ -219,8 +219,8 @@ contract MockPVT is IPVT {
  * @notice MockUSDC that REVERTS on transfer/transferFrom whenever the `to` or
  *         `from` address is blacklisted — mirroring Circle's real USDC, which
  *         reverts (does NOT return false) to a blacklisted counterparty. Used to
- *         reproduce Pass-3 #5 (a single reverting contributor freezing a pool)
- *         and #18 (a reverting recipient bricking the release verdict).
+ *         reproduce a single reverting contributor freezing a pool and a
+ *         reverting recipient bricking the release verdict.
  */
 contract MockBlacklistUSDC is IERC20 {
     string public constant name = "Mock Blacklist USDC";
@@ -276,8 +276,8 @@ contract MockBlacklistUSDC is IERC20 {
  * @title MockBlacklistPVT
  * @notice IPVT-conformant token that REVERTS on transfer/transferFrom to/from a
  *         blacklisted address. The PVT twin of MockBlacklistUSDC, so the escrow
- *         PVT-principal dispute path can be exercised against a reverting recipient
- *         (Pass-3 #18). Burn bookkeeping mirrors MockPVT, including carrying BOTH
+ *         PVT-principal dispute path can be exercised against a reverting recipient.
+ *         Burn bookkeeping mirrors MockPVT, including carrying BOTH
  *         the PVT9 burn(uint256) and the legacy protocolBurn(uint256) surfaces
  *         onto the same totalBurned / burnedBy counters.
  */

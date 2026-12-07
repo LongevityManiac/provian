@@ -58,7 +58,7 @@ interface ProvianCloudKeychainSyncNative {
      * Android-only: explicitly trigger Google sign-in for the drive.appdata
      * scope. Resolves true once an account is available (already signed in
      * or completed sign-in). Rejects on cancel / no-activity. Required for
-     * the recovery path on a fresh device install (F-04). iOS does not
+     * the recovery path on a fresh device install. iOS does not
      * implement this method; iCloud Keychain has no equivalent UI gate.
      */
     signIn?(): Promise<boolean>;
@@ -161,7 +161,7 @@ export async function isSyncAvailable(): Promise<boolean> {
  * Resolves true when an account with Drive access is available; rejects if the user cancels or
  * no activity is present. On iOS this is a no-op that resolves true (iCloud Keychain has no UI gate).
  *
- * F-04: recovery flows must invoke this before retrieve() on a fresh device
+ * Recovery flows must invoke this before retrieve() on a fresh device
  * install, otherwise retrieve() returns null and the user is told there's no
  * backup when in fact they just need to authenticate.
  */

@@ -2,7 +2,7 @@
  * Single-flight: coalesce concurrent computations of the same key so N
  * simultaneous cache misses do one unit of work instead of N.
  *
- * WHY (H2). `/v1/pvt/network-stats` recomputes from a full `wallets` scan
+ * WHY. `/v1/pvt/network-stats` recomputes from a full `wallets` scan
  * whenever its 30-second Redis entry lapses. Without coalescing, every request
  * that arrives during that window is its own miss and its own full scan — the
  * classic cache stampede, where the cost of a miss is multiplied by the request

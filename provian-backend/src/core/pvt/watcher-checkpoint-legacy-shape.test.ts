@@ -1,33 +1,17 @@
 /**
- * M9 — THE LIVE PRODUCTION CHECKPOINT DOCUMENTS ARE THE LEGACY 3-KEY SHAPE.
+ * THE LIVE PRODUCTION CHECKPOINT DOCUMENTS ARE THE LEGACY 3-KEY SHAPE, AND THEY PARSE.
  *
- * M10 UPDATE — FIXED, AND THIS FILE NOW ASSERTS THE FIX. Until M10 the assertions below pinned
- * the DEFECT: they demanded that parsing each live document throw `watcher_checkpoint_invalid:
- * shape`, and the docstring said so plainly — "NOT FIXED HERE … so the fix has something to turn
- * green." The parser now reads the legacy shape as generation 0, which is the same value it
- * already assigned to an ABSENT document, so those two assertions are inverted here. Nothing else
- * in this file moved: the recorded field sets are still the verbatim production documents, and
- * the refusal cases live in `parse-checkpoint-legacy-shape.test.ts`.
+ * Both live checkpoint documents carry three keys — `membership_generation` is absent,
+ * because they were last written by a build that predates it. The field sets below are
+ * the verbatim production documents. The parser reads the legacy shape as generation 0,
+ * the same value it assigns to an ABSENT document; the refusal cases live in
+ * `parse-checkpoint-legacy-shape.test.ts`.
  *
- * Found by execution, not by reading: the first real attempt to create an agent
- * wallet on production returned `503 canonical_agent_wallet_registration_failed`,
- * and the relay log said `watcher_checkpoint_invalid:shape`.
- *
- * `parseCheckpoint` demands EXACTLY four keys. Both live checkpoint documents
- * carry three — `membership_generation` is absent, because they were last
- * written by a build that predates it. Read back from production on
- * 2026-07-27 and reproduced verbatim below.
- *
- * Blast radius, all three from the one document shape:
- * - every `POST /v1/agent/wallet/create` → 503 (the agent onboarding path)
+ * Refusing this shape breaks three things at once:
+ * - every `POST /v1/agent/wallet/create` → 503 `canonical_agent_wallet_registration_failed`
+ *   (the agent onboarding path), with `watcher_checkpoint_invalid:shape` in the relay log
  * - the inbound USDC watcher (`genesis_inbound_checkpoints/8453`)
- * - the outbound USDC watcher (`activity_outbound_checkpoints/8453`),
- * erroring on every 30-minute scan since 2026-07-26T21:00:02Z
- *
- * NOT FIXED HERE. The remedy is a one-field migration of live money-path state
- * (the watcher admission fence), which is the operator’s to authorize — see the M9
- * decision record. This file makes the failure executable so it cannot be
- * rediscovered by a 503, and so the fix has something to turn green.
+ * - the outbound USDC watcher (`activity_outbound_checkpoints/8453`)
  */
 
 import {
@@ -63,7 +47,7 @@ const LIVE_PRODUCTION_CHECKPOINTS = [
   },
 ];
 
-describe('M9/M10 · the live watcher checkpoints, and the parser that now accepts them', () => {
+describe('the live watcher checkpoints, and the parser that accepts them', () => {
   it('the population is the two real documents — not an empty sweep', () => {
     expect(LIVE_PRODUCTION_CHECKPOINTS).toHaveLength(2);
     for (const cp of LIVE_PRODUCTION_CHECKPOINTS) {
@@ -75,7 +59,7 @@ describe('M9/M10 · the live watcher checkpoints, and the parser that now accept
   });
 
   it.each(LIVE_PRODUCTION_CHECKPOINTS.map((c) => [`${c.collection}/${c.doc}`, c.fields] as const))(
-    '%s — parsing the live document now SUCCEEDS at generation 0 (M10; previously threw :shape)',
+    '%s — parsing the live document now SUCCEEDS at generation 0 (never throws :shape)',
     (_label, fields) => {
       expect(parseWatcherCheckpointDocument(fields, BASE_CHAIN_ID)).toEqual({
         lastProcessedBlock: fields.last_processed_block,

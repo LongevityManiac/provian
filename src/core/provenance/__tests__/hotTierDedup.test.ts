@@ -1,5 +1,5 @@
 /**
- * [Audit Pass-3 #40] addPEToHotTier must be idempotent by envelope_id.
+ * addPEToHotTier must be idempotent by envelope_id.
  *
  * A partially-flushed batch re-queues its un-written tail and WAL crash-recovery
  * can re-present an already-written PE; without dedup the hot tier physically

@@ -13,11 +13,12 @@
  * signed with that device's registered key and map to the owner through the same identity
  * index, so human-device work earns consumption too."
  *
- * The 09-12 rule (`input_origins` Prompt 1b): an origin is witnessed only when a key that is
+ * The counting rule (`input_origins`): an origin is witnessed only when a key that is
  * NOT the actor's vouched it crossed the process boundary, and anything the actor supplied in the
  * body is unwitnessed and counts zero. So this module does ONE thing — it establishes the OWNER of a
  * citation edge from the producer's signature — and NEVER the edge's witness: whether the citing act
- * was witnessed stays the citing lane's own relay-authoritative verdict (`origin-pricing-inputs.ts` * a registered device's body-bound batch, a relay-performed act; never a declared body,). An
+ * was witnessed stays the citing lane's own relay-authoritative verdict (`origin-pricing-inputs.ts`:
+ * a registered device's body-bound batch, a relay-performed act; never a declared body). An
  * unwitnessed citing act's edge is recorded as `pe_unwitnessed` and counts zero; the same-party and
  * closed-loop filters run on the owner this resolves, exactly as for every other origin.
  *

@@ -1,5 +1,5 @@
 /**
- * THE ONE VERSIONED PE SCHEMA (Trust Layer pass 2, §2.10).
+ * THE ONE VERSIONED PE SCHEMA.
  *
  * A single machine-readable description of what a Provenance Envelope is: every
  * field with its assignment (relay-assigned vs submitter) and privacy rule (clear
@@ -14,7 +14,7 @@
  * and pinned roots, the predicate grammar, the origin schemes, the vocabulary keys,
  * the human-approval shape, and the signed monetary-template digest — plus one
  * declarative field registry (`PE_FIELD_REGISTRY`) co-located with the PE types.
- * A drift test (`pe-schema-drift.test.ts`, §2.12) regenerates this and refuses a
+ * A drift test (`pe-schema-drift.test.ts`) regenerates this and refuses a
  * lag, so the published schema can never fall behind the types it describes.
  *
  * The document is deterministic (stable field order, no timestamps) so the drift
@@ -90,7 +90,7 @@ export interface PeFieldSpec {
  * PE field is `submitter` (the owner's device builds, hashes and keeps the PE). What the relay
  * assigns is never in the PE: it is the per-act receipt (`receipt_fields`), and a submitter
  * pricing value that names a relay-assigned field is ignored. A `hash_only` field carries a digest
- * + type tag, never content (§3 privacy).
+ * + type tag, never content (privacy).
  */
 export const PE_FIELD_REGISTRY: readonly PeFieldSpec[] = [
   { name: 'schema', assignment: 'submitter', privacy: 'clear', role: 'identity', type: `"${PE_V2_SCHEMA}"`, note: 'The PE version tag.' },
@@ -156,7 +156,7 @@ export interface PeSchemaDocument {
   readonly class_admission: { readonly rule: string; readonly unknown_action: string; readonly rejection: string; readonly read_failure: string };
   readonly hardware: {
     readonly admission: string;
-    /** Measured observer (2026-10-10): which schemes reach hardware_rooted through a pinned release measurement. */
+    /** Measured observer: which schemes reach hardware_rooted through a pinned release measurement. */
     readonly measured_observer: { readonly rule: string; readonly schemes: readonly string[]; readonly pinned_from: string; readonly never: string };
     readonly schemes: readonly { readonly scheme: string; readonly root_subject: string; readonly root_fingerprint_sha256: string }[];
     readonly slots: readonly string[];
@@ -175,7 +175,7 @@ export interface PeSchemaDocument {
       readonly predicate_only: { readonly fields: readonly string[]; readonly ops: readonly string[]; readonly max_predicates_per_field: number; readonly rule: string };
       readonly fail_closed: string;
     };
-    /** Requester-named disclosure (2026-10-10): what a signed challenge may name beyond predicates. */
+    /** Requester-named disclosure: what a signed challenge may name beyond predicates. */
     readonly disclosure: {
       readonly rule: string;
       readonly requests: { readonly pe: string; readonly witness: string; readonly max_requests: number; readonly max_fields: number; readonly field_path: string; readonly content_elections: readonly string[]; readonly records_limit: { readonly default: number; readonly max: number; readonly max_total: number } };
@@ -265,7 +265,7 @@ export interface MeterSchemaSection {
   };
 }
 
-/** The disclosable reputation vocabulary, grouped as §2.5 named it. Fixed keys plus the dynamic
+/** The disclosable reputation vocabulary, grouped by family. Fixed keys plus the dynamic
  *  patterns (listed from `DYNAMIC_FIELD_PATTERNS`, the one table the relay resolves them with) and the
  *  window-suffixed variants (`<fact>_30d|_90d|_365d`, listed from `WINDOWED_FACT_BASES`). */
 const windowed = (base: string): string[] => VOCABULARY_WINDOWS.map((w) => `${base}${windowSuffix(w)}`);

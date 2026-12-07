@@ -164,7 +164,7 @@ describe('runChainRecordInboundScan', () => {
     for (const call of calls) expect(call.toAddresses).not.toContain(HUMAN);
   });
 
-  it('RED (review r1 defect 2): a wallet list that fails to load stops the run — no block is passed unasked', async () => {
+  it('RED: a wallet list that fails to load stops the run — no block is passed unasked', async () => {
     db.store.set(`${CHAIN_RECORD_SCAN_CHECKPOINT_COLLECTION}/${CHAIN_RECORD_INBOUND_SCAN_CHECKPOINT_ID}`, {
       schema_version: 'chain-record-inbound-scan-checkpoint/v1', next_block: 1000, updated_at_ms: 1,
     });
@@ -309,7 +309,7 @@ describe('a malformed index row never stops the scan for everyone (, open item)'
   });
 });
 
-describe('buildChainRecordInboundScanDeps — the wallet list is the canonical index itself (review r1 defect 2)', () => {
+describe('buildChainRecordInboundScanDeps — the wallet list is the canonical index itself', () => {
   const row = (address: string, walletId: string, ownerType: 'agent' | 'human') => ({
     schema_version: 'native-wallet-address-index/v1', chain_id: 8453, address,
     wallet_id: walletId, owner_type: ownerType, owner_id: `${walletId}_owner`, created_at_ms: 1,
@@ -747,7 +747,7 @@ describe('runChainRecordInboundScan — reads settle, progress is durable per wi
     expect(checkpoint()).toBe(1030);
   });
 
-  it('review r1: a repaired row\'s backfill does not return while its block read is still running', async () => {
+  it('a repaired row\'s backfill does not return while its block read is still running', async () => {
     checkpointAt(1000);
     const heldKey = 'repaired-row';
     db.store.set(`${CHAIN_RECORD_SCAN_SET_ASIDE_COLLECTION}/${heldKey}`, {

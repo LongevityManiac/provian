@@ -58,7 +58,7 @@ afterEach(() => {
 /** A registration that proved control of the project by deploy key (what the registration route records). */
 const PROVEN = { method: 'deploy_key', key_fingerprint: 'SHA256:' + 'A'.repeat(43), verified_at: 1, project_path: 'workspace/repo' } as const;
 
-// PE METER (2026-10-03): the shared forge-witness fake (see its header). `enqueued` lists the acts
+// PE METER: the shared forge-witness fake (see its header). `enqueued` lists the acts
 // the relay STAGED in their chain-tip transaction (`meter_relay_acts_v1` intakes: identity + the
 // PE's pricing projection) — the relay keeps no readable PE, and enqueueing one throws.
 function makeFakeDeps(): {
@@ -371,7 +371,7 @@ describe('handleBitbucketWebhook - status code matrix', () => {
   });
 });
 
-describe('B2 per-install secrets — bitbucket mirror controls', () => {
+describe('per-install secrets — bitbucket mirror controls', () => {
   it('[ RED] CROSS-INSTALL FORGERY: install A\'s secret cannot sign for install B; app-wide refused for per-install rows', async () => {
     const { deps } = makeFakeDeps();
     const { doc: installA } = await createServiceInstall(deps.db, {

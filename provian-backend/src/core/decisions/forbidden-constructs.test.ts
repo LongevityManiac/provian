@@ -205,12 +205,10 @@ describe('the removed-decision registry', () => {
     expect(scan.evaluated).toBeGreaterThan(100);
     expect(scan.promoting).toBeGreaterThan(0);
     expect(scan.violations).toEqual([]);
-    // The sanctioned set was EMPTY by until (completion
-    // earning) recorded the ONE decision that grows it: the bound
-    // counterparty-confirmation promoter. The ruling says a decision is recorded
-    // whenever this grows; this assertion is where that shows up. The SECOND
-    // name is the provider-confirmed forge commit promoter, by its own ruling;
-    // a THIRD name here needs its own ruling.
+    // The sanctioned set grows only by a recorded decision: the bound
+    // counterparty-confirmation promoter (completion earning) and the
+    // provider-confirmed forge commit promoter. This assertion is where a
+    // growth shows up; a THIRD name here needs its own decision.
     expect([...SANCTIONED_PENDING_EVIDENCE_PROMOTERS]).toEqual([
       'src/core/pvt/completion-promotion.ts',
       'src/core/pvt/forge-commit-promotion.ts',
@@ -477,7 +475,7 @@ describe('FC-004 — no volume-based rate cut on a qualified act', () => {
 
   it('NEGATIVE CONTROL — the detector fires on the retired kernel curve itself', () => {
     // Not a synthetic reconstruction: `supersededDailyDiminishingBps` IS the
-    // pre- code, preserved in-tree for sealed-history validation. Wiring
+    // retired code, preserved in-tree for sealed-history validation. Wiring
     // the probe to it must light the detector up, or the detector is dead.
     const retiredKernelCurve: VolumeVaryingProbe = {
       name: 'retired::supersededDailyDiminishingBps',

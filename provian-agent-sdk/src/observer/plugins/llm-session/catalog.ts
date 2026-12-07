@@ -1,8 +1,6 @@
 /**
  * Provider catalog v2: loader, validator, and matchers.
  *
- * Spec of record: docs/PHASE_2B_DESIGN_NOTES.md §6.
- *
  * The catalog answers two distinct questions per provider:
  *   1. Surface match: is this provider currently foreground?
  *      Resolved via app_bundle_ids, process_names, or browser_url_patterns.
@@ -40,7 +38,7 @@ export interface ProviderEntry {
   timestamp_gap_seconds: number | null;
   /**
    * Android package name for the provider's native app. Mobile-only
-   * consumer (Phase 2c M7). Desktop never reads this field; it lives
+   * consumer. Desktop never reads this field; it lives
    * here for schema parity with the mobile ProviderEntry so the shared
    * ai-providers.json stays byte-identical across surfaces.
    */

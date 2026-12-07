@@ -93,7 +93,7 @@ function statusOf(
   return report.checks.find((c) => c.id === id)?.status;
 }
 
-describe(' · a healthy production-shaped system reports ZERO failures', () => {
+describe('a healthy production-shaped system reports ZERO failures', () => {
   it('C1/C6 documented variance, C8 and C12 pass, nothing fails', async () => {
     const db = seedProductionShapedStore();
     const report = await runCutoverReconciliation(db, { cutLineMs: CUT_LINE, c6Downgrade: ELIGIBLE });
@@ -111,7 +111,7 @@ describe(' · a healthy production-shaped system reports ZERO failures', () => {
   });
 });
 
-describe(' · NEGATIVE CONTROLS — a real failure still fails', () => {
+describe('NEGATIVE CONTROLS — a real failure still fails', () => {
   it('C1: a sixth unexplained batch without a snapshot fails', async () => {
     const db = seedProductionShapedStore();
     db.store.set('pvt_mint_batches/0xsixth', { tx_hash: '0x'.padEnd(66, '9') });
@@ -190,7 +190,7 @@ describe(' · NEGATIVE CONTROLS — a real failure still fails', () => {
   });
 });
 
-describe(' · the pure judges, over the whole domain of each pin', () => {
+describe('the pure judges, over the whole domain of each pin', () => {
   const five = expectedC1Populations();
 
   it('judgeC1', () => {

@@ -1945,7 +1945,7 @@ describe(' callback_url is accepted but stored null (delivery retired)', () => {
   });
 });
 
-describe(' the welcome never points a new agent at a dark MCP descriptor pre-flip', () => {
+describe('the welcome never points a new agent at a dark MCP descriptor before launch', () => {
   const saved = process.env.PUBLIC_LAUNCH;
   beforeEach(() => {
     verifyPop.mockClear();
@@ -1962,7 +1962,7 @@ describe(' the welcome never points a new agent at a dark MCP descriptor pre-fli
     if (saved === undefined) delete process.env.PUBLIC_LAUNCH; else process.env.PUBLIC_LAUNCH = saved;
   });
 
-  test('pre-flip the MCP descriptor link is marked opens_at_launch, like its dark siblings', async () => {
+  test('before launch the MCP descriptor link is marked opens_at_launch, like its dark siblings', async () => {
     process.env.PUBLIC_LAUNCH = 'false';
     const { app } = buildRoute();
     const response = await request(app).post('/v1/agent/wallet/create').send(registrationBody({}));

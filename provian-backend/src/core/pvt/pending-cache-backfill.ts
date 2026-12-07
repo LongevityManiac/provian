@@ -28,7 +28,7 @@ import { BatchPricingCounters, retryNoveltyConflict } from '../meter/batch-prici
  * grants are novelty-neutral by design). A legacy raw Genesis marker can never
  * re-arm the retired pool ledger.
  *
- * Drain shape (Finding B consumer M1): one run pages through the
+ * Drain shape: one run pages through the
  * pending population under a wall-clock budget instead of a single 200-row
  * batch, and a row that errors is skipped past WITHIN the run (the page
  * cursor advances regardless), so a permanently-failing row head-of-line
@@ -488,8 +488,8 @@ export async function backfillPendingCachePEs(
 }
 
 /**
- * Every reclassification lands through the aggregate-aware mutation primitive
- * (M5): the row is re-read inside a transaction, the (−before, +after)
+ * Every reclassification lands through the aggregate-aware mutation primitive:
+ * the row is re-read inside a transaction, the (−before, +after)
  * delta is applied to the accrual-time aggregate — a recovered row moving from
  * a zero projection to eligible, or a novelty-corrected row moving its
  * record points DOWN — and the patch is written, all atomically. The
@@ -637,7 +637,7 @@ async function reclassifyOneAttempt(
   // completion-only check): the row is promoted
   // only if it OWNS each of them. Checked after every non-cache gate and
   // before any Redis slot is consumed, so a refused row consumes nothing.
-  // Every refusal lands through the aggregate-aware mutation (M5).
+  // Every refusal lands through the aggregate-aware mutation.
   const slots = await inspectMintOnceSlots(db, peId, userId, data, snapshot);
   if (slots.kind === 'owned_by_other') {
     const applied = await writeReclassification(db, peId, {

@@ -6,8 +6,6 @@
  * for the plugin to drain. Restarts the helper with exponential backoff
  * on exit or fatal.
  *
- * Spec of record: docs/PHASE_2B_DESIGN_NOTES.md §2.
- *
  * No OS-specific code lives here. The helper binary per OS is selected by
  * the plugin layer and passed in via HelperBridgeConfig.binaryPath.
  *

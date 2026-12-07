@@ -1,5 +1,5 @@
 /**
- * output_digests — the citable OUTPUT of a PE (Trust Layer build, §2.3).
+ * output_digests — the citable OUTPUT of a PE.
  *
  * THIS is the SDK (daemon) copy of the canonical normalizer. Its caps and hash grammar are byte-for-byte
  * identical to the relay (`provian-backend/src/core/provenance/output-digests.ts`); the three

@@ -40,7 +40,7 @@ vi.mock('../PECloudSync', () => ({
 }));
 
 function createMockPE(overrides: Partial<ProvenanceEnvelope> = {}): ProvenanceEnvelope {
-    // [Audit L-5] Use crypto.getRandomValues instead of Math.random
+    // Use crypto.getRandomValues instead of Math.random
     const idBytes = new Uint8Array(4);
     crypto.getRandomValues(idBytes);
     const idHex = Array.from(idBytes).map(b => b.toString(16).padStart(2, '0')).join('');

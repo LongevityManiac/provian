@@ -208,7 +208,7 @@ describe('genesis-milestones', () => {
       fake.store.set('genesis_wallet_ledger/w1', { issued_pvt: 1500, updated_at: 1 });
 
       const status = await getGenesisWalletStatus(db(fake), 'w1');
-      // The posture is sourced from the campaign manifest (armed,) + the activation
+      // The posture is sourced from the campaign manifest (armed) + the activation
       // doc, NOT the runtime boundary generated config. Old code read PVT9_BASE_CONFIG.genesis (always
       // false), so genesis_armed:true here is RED against the pre-fix source. Window dates
       // bind to the manifest source, never a redeclared literal. grants_live is
@@ -264,7 +264,7 @@ describe('genesis-milestones', () => {
       expect('next_milestone' in (status as unknown as Record<string, unknown>)).toBe(false);
     });
 
-    // Q3/C6 (2026-07-26): the release is refused — the pool counter is
+    // C6: the release is refused — the pool counter is
     // monotonic — so the record keeps showing the reserved amount. This
     // replaces the previous "reflects accrued (0) after release" case.
     it('keeps showing the RESERVED amount, because the release is refused (#27, Q3/C6)', async () => {

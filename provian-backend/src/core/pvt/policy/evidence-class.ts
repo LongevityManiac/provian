@@ -1,6 +1,6 @@
 /**
- * evidence-class — the six WITNESS CLASSES every PE is admitted under (Trust Layer build, the operator
- * 2026-09-16 §2.8/§2.9). A PE's class is WHO vouched for it, declared by the EMITTER at record time
+ * evidence-class — the six WITNESS CLASSES every PE is admitted under. A PE's class is WHO
+ * vouched for it, declared by the EMITTER at record time
  * (never by the body), and it is what class-based earning admission prices from:
  *
  * hardware_rooted — an App Attest report verified against Apple's public root, nonce-bound to
@@ -19,8 +19,9 @@
  *
  * The class is sealed INFORMATIONALLY on the economic snapshot (`recordTimeFactors.witnessClass`)
  * and mirrored top-level on `pe_history.witness_class` / `provenance_envelopes.witness_class`
- * (relay-assigned, UNHASHED — never part of a PE preimage). §2.8 prices from it through the signed
- * template's `evidenceClassBasesBps`; §2.5's Work vocabulary splits counts by it.
+ * (relay-assigned, UNHASHED — never part of a PE preimage). Class-based earning admission prices
+ * from it through the signed template's `evidenceClassBasesBps`; the reputation vocabulary's Work
+ * counts split by it.
  */
 
 export const WITNESS_CLASSES = [
@@ -50,7 +51,7 @@ export const WITNESSED_CLASSES: ReadonlySet<WitnessClass> = new Set<WitnessClass
 ]);
 
 /**
- * §2.8 CLASS-BASED EARNING ADMISSION — the six class BASES (bps of one base point), pinned in the
+ * CLASS-BASED EARNING ADMISSION — the six class BASES (bps of one base point), pinned in the
  * signed monetary template (`evidenceClassBasesBps`) and the signed matrix. A never-seen action
  * type earns at its witness class's base on FIRST submission; a named matrix row is an OVERRIDE.
  * The five existing bases are DERIVED from the existing rows so every named row prices

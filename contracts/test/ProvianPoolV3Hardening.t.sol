@@ -7,8 +7,8 @@ import "./MockTokens.sol"; // MockUSDC, MockPVT, MockBlacklistUSDC
 import "./MockEpochClock.sol";
 
 /**
- * @title ProvianPoolV3Pass3Test
- * @notice Pass-3 #5 regression suite. Before the fix, refundPool and the
+ * @title ProvianPoolV3HardeningTest
+ * @notice Reverting-contributor regression suite. Before the fix, refundPool and the
  *         executePool excess-refund loop iterated EVERY contributor atomically
  *         with `if (!ok) revert TransferFailed()`. A single blacklisted/reverting
  *         USDC contributor (Circle USDC reverts to a blacklisted recipient — it
@@ -20,7 +20,7 @@ import "./MockEpochClock.sol";
  *         other contributor is still paid in the same tx. The reverting
  *         contributor recovers their own funds via claimPendingRefund once cleared.
  */
-contract ProvianPoolV3Pass3Test is Test {
+contract ProvianPoolV3HardeningTest is Test {
     ProvianPoolV3 public pool;
     MockBlacklistUSDC public usdc; // blacklist-aware USDC
     MockPVT public pvt;

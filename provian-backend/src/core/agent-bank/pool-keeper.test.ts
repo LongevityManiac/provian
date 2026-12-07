@@ -1,5 +1,5 @@
 /**
- * Pool refund keeper (P4-02) — Gate B identity guard + refundExpiredPool
+ * Pool refund keeper — Gate B identity guard + refundExpiredPool
  * classification.
  *
  * The keeper drives the PERMISSIONLESS on-chain ProvianPool.refundPool(poolId) for

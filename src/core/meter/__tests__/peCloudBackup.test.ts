@@ -302,7 +302,7 @@ describe('restore — rebuild the store from the cloud alone', () => {
     });
 });
 
-describe('a backup run stays off the JS thread on a large store (findings, 2026-10-23)', () => {
+describe('a backup run stays off the JS thread on a large store', () => {
     class CountingCloud extends MemoryCloudFiles {
         reads: string[] = [];
         override async read(name: string): Promise<string | null> {

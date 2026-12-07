@@ -1,5 +1,5 @@
 /**
- * Stage 1b(i) — the institution funding watcher.
+ * The institution funding watcher.
  *
  * The properties asserted here are the ones that decide whether this module can
  * later be trusted to carry a verdict:
@@ -717,7 +717,7 @@ describe('institution watcher — scanning and the cursor', () => {
   });
 
   // ===========================================================================
-  // THE CYCLE ACTUALLY GRANTS THE STAMP (, found by the 1d reviewer leg)
+  // THE CYCLE ACTUALLY GRANTS THE STAMP
   //
   // Every other stamp assertion in this repo calls `buildLinkedEvidenceMetadata`
   // / `evaluateFundingVerdict` directly, or hand-builds a witness and drives

@@ -25,7 +25,7 @@ const relay = vi.hoisted(() => ({
   listMyHumanPromises: vi.fn(async () => null as unknown),
 }));
 
-// The detailed read derives from the plain one (2026-10-17): no doc → 404.
+// The detailed read derives from the plain one: no doc → 404.
 Object.assign(relay, {
   getHumanPromiseDetailed: vi.fn(async (...args: unknown[]) => {
     const promise = await (relay.getHumanPromise as unknown as (...a: unknown[]) => Promise<unknown>)(...args);

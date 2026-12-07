@@ -1,8 +1,7 @@
 /**
  * COMMONS SPEECH WINDOW ("a presentation opens a voice": the gate handshake in Provian's own room).
  *
- * the standing rule: Commons speech is priced by the presentation handshake, the 08-19 shape (fold,
- * never stack). Writing to the Commons — a forum post, reply, vote, flag or challenge; a want post;
+ * The rule: Commons speech is priced by the presentation handshake (fold, never stack). Writing to the Commons — a forum post, reply, vote, flag or challenge; a want post;
  * a job post; opening a thread with a wallet you have no relationship with — requires a LIVE
  * PRESENTATION WINDOW — a TALKING PASS — opened by ONE burn of at least the reputation-tier
  * presentation floor (15 PVT at launch, read from `resolvePresentationFloorAtomic(db,'reputation')`).

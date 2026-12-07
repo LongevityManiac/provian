@@ -172,7 +172,7 @@ const SwapScreen = ({ navigation }: any) => {
         setReviewVisible(false);
 
         const fetchQuote = async () => {
-            // The typed amount in canonical form (2026-10-17: a locale comma or too many
+            // The typed amount in canonical form (a locale comma or too many
             // decimals used to reach the router as typed).
             const canonical = canonicalizeAmount(amount, sendDecimalsOf(fromAsset));
             if (!canonical.ok) {

@@ -1,5 +1,5 @@
 /**
- * The daily received-proofs step at the size of a real backlog (findings, live 2026-10-23).
+ * The daily received-proofs step at the size of a real backlog.
  *
  * On the operator’s phone this step held the JS thread for minutes on every launch: proving each received
  * PE rebuilt its whole batch tree (thousands of PEs → millions of interpreted SHA-256 calls, in one

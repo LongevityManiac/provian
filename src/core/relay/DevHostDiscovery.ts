@@ -141,7 +141,7 @@ export function resolveRelayBaseUrl(): string {
     candidate = envUrl;
   } else if (__DEV__) {
     // 2. In DEV mode, try to auto-discover the dev host
-    // SECURITY FIX: G-3 - HTTP relay ONLY allowed in __DEV__ mode
+    // HTTP relay ONLY allowed in __DEV__ mode
     const devHost = getDevHostIP();
     if (devHost) {
       candidate = `http://${devHost}:${DEV_RELAY_PORT}`;
@@ -154,12 +154,10 @@ export function resolveRelayBaseUrl(): string {
     candidate = PRODUCTION_RELAY_URL;
   }
 
-  // L-24 (Chunk I follow-up, 2026-05-07 audit at master c2ec352): the
-  // pre-existing G-3 prod-HTTPS guard only checked the PRODUCTION_RELAY_URL
-  // fallback branch. A misconfigured EXPO_PUBLIC_PROVIAN_RELAY_URL=http://...
-  // baked into a release build would have shipped over plain HTTP. Tightened
-  // to fire on every non-DEV return path so the guard's intent ("never
-  // return HTTP URL in production") matches its implementation.
+  // Fires on every non-DEV return path, not only the PRODUCTION_RELAY_URL
+  // fallback: a misconfigured EXPO_PUBLIC_PROVIAN_RELAY_URL=http://... baked
+  // into a release build must never ship over plain HTTP ("never return an
+  // HTTP URL in production").
   if (!__DEV__ && !candidate.startsWith('https://')) {
     console.error('[DevHostDiscovery] SECURITY ERROR: production relay URL must use HTTPS:', candidate);
     throw new Error('Production relay URL must use HTTPS');

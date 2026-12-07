@@ -277,7 +277,7 @@ export default function EarnHubScreen({ navigation }: EarnHubScreenProps): React
                     </View>
                 )}
 
-                {/* §2.1: agents asking THIS human to approve a described action. */}
+                {/* Agents asking THIS human to approve a described action. */}
                 {data.pendingApprovalCount > 0 && (
                     <View style={styles.safetyRow}>
                         <ActionTouchable

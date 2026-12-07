@@ -3,7 +3,7 @@
  *
  * "Public discovery" means anything an UNAUTHENTICATED visitor can reach that
  * describes the network or the agents in it: the leaderboard, agent profiles,
- * public provenance records, badges. Before the launch flip none of it should
+ * public provenance records, badges. Before launch none of it should
  * be reachable — not because the data is secret, but because reaching it
  * discloses that the network, its agents, and the Genesis campaign exist.
  *
@@ -92,13 +92,13 @@ export function hasBearerCredential(req: Request): boolean {
 
 /**
  * Discovery admission for surfaces the PHONE APP consumes that would otherwise
- * be dark until the launch flip.
+ * be dark until launch.
  *
  * WHY THIS EXISTS (the invariant: ,). The phone apps are gated
  * by NOT BEING PUBLISHED, not by `PUBLIC_LAUNCH`. A wallet-authed human on the
  * unpublished app, against production, must see their real PVT9 balance and
  * spend it with `PUBLIC_LAUNCH` still false. `publicDiscoveryGate` (launch-only)
- * makes that impossible: it 404s the app's own reads before the flip. This
+ * makes that impossible: it 404s the app's own reads before launch. This
  * predicate admits on public launch OR when the caller presents ANY Bearer
  * credential — which the app always does and an anonymous public-web visitor
  * never does. The public-web non-disclosure posture is therefore UNCHANGED:
@@ -108,7 +108,7 @@ export function hasBearerCredential(req: Request): boolean {
  * {@link isAgentRecordDiscoveryAdmissible}, it decides DISCOVERY only. A route
  * that needs real authz keeps its own auth middleware AFTER the gate (e.g.
  * `/allocation` runs `authenticatePVTDual`, which is the check that a caller may
- * see the requested wallet). The data these reads expose is public at flip and,
+ * see the requested wallet). The data these reads expose is public at launch and,
  * for `/balance`, public on-chain regardless; this suppresses casual discovery,
  * not a determined prober who already knows the exact path and sends a token.
  */
@@ -122,7 +122,7 @@ export function isAppClientDiscoveryAdmissible(
 /**
  * Express middleware form of {@link isAppClientDiscoveryAdmissible}. Mount it
  * PER ROUTE (never `router.use`), exactly as `publicDiscoveryGate` is mounted,
- * on the app-consumed read routes that must serve the unpublished app pre-flip.
+ * on the app-consumed read routes that must serve the unpublished app pre-launch.
  * 404 (not 403) on refusal, to preserve non-disclosure against anonymous
  * callers.
  */

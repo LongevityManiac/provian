@@ -1,5 +1,5 @@
 /**
- * Wave 4 HIGH-5 tests: leaveCommons + registerForCommons preserve
+ * Tests: leaveCommons + registerForCommons preserve
  * counters across leave/rejoin, closing the audit reproducer where
  * a wallet could wipe forum_post_count / human_jobs_completed by
  * leaving and re-registering.
@@ -147,7 +147,7 @@ beforeEach(() => {
   jest.clearAllMocks();
 });
 
-describe('Wave 4 HIGH-5: leaveCommons preserves state', () => {
+describe('leaveCommons preserves state', () => {
   it('flips profile.status to inactive and flags published PEs (no delete)', async () => {
     const state: State = {
       profile: buildProfile(),
@@ -163,7 +163,7 @@ describe('Wave 4 HIGH-5: leaveCommons preserves state', () => {
   });
 });
 
-describe('Wave 4 HIGH-5: registerForCommons rehydrates inactive profiles', () => {
+describe('registerForCommons rehydrates inactive profiles', () => {
   it('keeps counters when re-registering a previously-left profile', async () => {
     const state: State = {
       profile: buildProfile({

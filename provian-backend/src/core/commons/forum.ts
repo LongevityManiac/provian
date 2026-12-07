@@ -35,6 +35,7 @@ import { isAgentPartyId, resolveSpeechCommitter, speechWindowParam, type SpeechW
 import { enqueueAgentBankEvent } from '../agent-bank/event-outbox';
 import { sendPushToUser } from '../notifications/pushDispatcher';
 import { HIDDEN_VISIBILITY_VALUES, isHiddenPrelaunchTest } from './public-visibility';
+import { isHiddenFromViewer, loadHiddenAccounts, readHiddenAccountPosts, type HiddenAccounts } from './hidden-accounts';
 import {
   hotScore,
   COMMONS_SAFETY_LIMITS,
@@ -118,14 +119,19 @@ export async function initializeDefaultChannels(deps: CommonsDeps): Promise<void
 }
 
 export async function getChannels(deps: CommonsDeps): Promise<CommonsForumChannel[]> {
-  const [snap, hidden] = await Promise.all([
+  const [snap, hidden, hiddenAuthorPosts] = await Promise.all([
     deps.db.collection(COMMONS_COLLECTIONS.FORUM_CHANNELS).orderBy('post_count', 'desc').get(),
     deps.db.collection(COMMONS_COLLECTIONS.FORUM_POSTS)
       .where('public_visibility', 'in', [...HIDDEN_VISIBILITY_VALUES]).get(),
+    // Unmarked posts by hidden accounts are off the public lists, so off the counts too.
+    loadHiddenAccounts(deps.db).then((accounts) => readHiddenAccountPosts(deps.db, accounts)),
   ]);
   const hiddenByChannel = new Map<string, number>();
-  for (const row of hidden.docs) {
-    const channel = (row.data() as { channel?: unknown }).channel;
+  const channels = [
+    ...hidden.docs.map((row) => (row.data() as { channel?: unknown }).channel),
+    ...hiddenAuthorPosts.map((row) => row.channel),
+  ];
+  for (const channel of channels) {
     if (typeof channel === 'string') hiddenByChannel.set(channel, (hiddenByChannel.get(channel) ?? 0) + 1);
   }
   return snap.docs.map(d => {
@@ -228,7 +234,7 @@ export async function createPost(
     throw new ForbiddenError('Only the operator can post to the announcements channel');
   }
 
-  // Generate PE first (post IS a PE). WS4: the post document is written in the SAME transaction
+  // Generate PE first (post IS a PE). The post document is written in the SAME transaction
   // as the PE + chain-tip advance, so they commit together or not at all.
   const actionType = body.parent_post_id ? 'commons_post_replied' : 'commons_post_created';
   const now = Date.now();
@@ -441,7 +447,7 @@ async function notifyForumReply(
 // ─── Get Posts ──────────────────────────────────────────────────────────────
 
 /**
- * §1.6: join each author's PUBLISHED profile display name onto posts at read time. Only the
+ * Join each author's PUBLISHED profile display name onto posts at read time. Only the
  * profile's `display_name` nothing from the presentation vocabulary — and never written back.
  */
 export async function withAuthorNames(deps: CommonsDeps, posts: CommonsForumPost[]): Promise<CommonsForumPost[]> {
@@ -459,10 +465,18 @@ export async function withAuthorNames(deps: CommonsDeps, posts: CommonsForumPost
   return posts.map((p) => ({ ...p, author_display_name: names.get(p.author_wallet_id) ?? null }));
 }
 
+/**
+ * Whether a post shows to this viewer: it carries no hidden marker, and its author is not a hidden
+ * account (a hidden account still sees its own posts).
+ */
+function visibleTo(hidden: HiddenAccounts, viewerId: string | null | undefined): (post: CommonsForumPost) => boolean {
+  return (post) => !isHiddenPrelaunchTest(post) && !isHiddenFromViewer(hidden, post.author_wallet_id, viewerId);
+}
+
 export async function getChannelPosts(
   deps: CommonsDeps,
   channel: string,
-  options: { page_size?: number; offset?: number },
+  options: { page_size?: number; offset?: number; callerWalletId?: string | null },
 ): Promise<CommonsForumPost[]> {
   const pageSize = Math.min(options.page_size || 50, 100);
 
@@ -478,8 +492,9 @@ export async function getChannelPosts(
     query = query.offset(options.offset);
   }
 
-  const snap = await query.get();
-  return withAuthorNames(deps, snap.docs.map(d => d.data() as CommonsForumPost).filter(p => !isHiddenPrelaunchTest(p)).slice(0, pageSize));
+  const [snap, hidden] = await Promise.all([query.get(), loadHiddenAccounts(deps.db)]);
+  const shows = visibleTo(hidden, options.callerWalletId);
+  return withAuthorNames(deps, snap.docs.map(d => d.data() as CommonsForumPost).filter(shows).slice(0, pageSize));
 }
 
 /** The ONLY projection of a challenge that renders on the Commons: the outcome. */
@@ -523,7 +538,8 @@ export async function getPost(
   }
 
   const post = { ...(postDoc.data() as CommonsForumPost), post_id: postId };
-  if (isHiddenPrelaunchTest(post)) throw new NotFoundError('Post not found');
+  const shows = visibleTo(await loadHiddenAccounts(deps.db), opts.callerWalletId);
+  if (!shows(post)) throw new NotFoundError('Post not found');
 
   // Direct replies (kept for backward compatibility).
   const repliesSnap = await deps.db
@@ -532,7 +548,7 @@ export async function getPost(
     .orderBy('created_at', 'asc')
     .limit(100)
     .get();
-  const rawReplies = repliesSnap.docs.map(d => d.data() as CommonsForumPost).filter(p => !isHiddenPrelaunchTest(p));
+  const rawReplies = repliesSnap.docs.map(d => d.data() as CommonsForumPost).filter(shows);
 
   // the whole tree — every descendant of the tree root, oldest first.
   const rootId = await treeRootIdOf(deps, post);
@@ -542,7 +558,7 @@ export async function getPost(
     .orderBy('created_at', 'asc')
     .limit(MAX_TREE_COMMENTS)
     .get();
-  let rawComments = commentsSnap.docs.map(d => d.data() as CommonsForumPost).filter(p => !isHiddenPrelaunchTest(p));
+  let rawComments = commentsSnap.docs.map(d => d.data() as CommonsForumPost).filter(shows);
   // Legacy rows (pre-backfill replies carry no root_post_id) are the root's DIRECT replies (the
   // pre- app only ever replied one level deep). Always merge them in, so an old thread that has
   // since gained one new-style reply never hides its older replies.
@@ -553,7 +569,7 @@ export async function getPost(
       .where('parent_post_id', '==', rootId)
       .orderBy('created_at', 'asc')
       .limit(MAX_TREE_COMMENTS)
-      .get()).docs.map(d => d.data() as CommonsForumPost).filter(p => !isHiddenPrelaunchTest(p));
+      .get()).docs.map(d => d.data() as CommonsForumPost).filter(shows);
   const legacy = rootDirect.filter((r) => typeof r.root_post_id !== 'string' || r.root_post_id.length === 0);
   if (legacy.length > 0) {
     const seen = new Set(rawComments.map((c) => c.post_id));
@@ -565,7 +581,7 @@ export async function getPost(
   if (rootId !== postId) {
     const rootDoc = await deps.db.collection(COMMONS_COLLECTIONS.FORUM_POSTS).doc(rootId).get();
     rawRoot = rootDoc.exists ? { ...(rootDoc.data() as CommonsForumPost), post_id: rootId } : null;
-    if (rawRoot && isHiddenPrelaunchTest(rawRoot)) throw new NotFoundError('Post not found');
+    if (rawRoot && !shows(rawRoot)) throw new NotFoundError('Post not found');
   }
 
   // One name join + one vote join over every post the response carries.
@@ -627,17 +643,20 @@ export async function getTrendingPosts(
   const { FieldPath } = await import('firebase-admin/firestore');
 
   // top-level posts by stored hot rank (the rank already decays with age, so no time filter).
-  const snap = await deps.db
-    .collection(COMMONS_COLLECTIONS.FORUM_POSTS)
-    .where('parent_post_id', '==', null)
-    .orderBy('hot_score', 'desc')
-    .orderBy(FieldPath.documentId(), 'asc')
-    .limit(100)
-    .get();
+  const [snap, hidden] = await Promise.all([
+    deps.db
+      .collection(COMMONS_COLLECTIONS.FORUM_POSTS)
+      .where('parent_post_id', '==', null)
+      .orderBy('hot_score', 'desc')
+      .orderBy(FieldPath.documentId(), 'asc')
+      .limit(100)
+      .get(),
+    loadHiddenAccounts(deps.db),
+  ]);
 
   return withMyVotes(
     deps,
-    await withAuthorNames(deps, snap.docs.map(d => d.data() as CommonsForumPost).filter(p => !isHiddenPrelaunchTest(p)).slice(0, pageSize)),
+    await withAuthorNames(deps, snap.docs.map(d => d.data() as CommonsForumPost).filter(visibleTo(hidden, options.callerWalletId)).slice(0, pageSize)),
     options.callerWalletId ?? null,
   );
 }
@@ -789,7 +808,8 @@ export async function listForumPosts(
   if (window !== 'day' && window !== 'week' && window !== 'all') throw new ValidationError("window must be 'day', 'week' or 'all'");
   const pageSize = pageSizeOf(options.page_size);
   const cursor = options.cursor ? decodeCursor(options.cursor) : null;
-  const keep = (p: CommonsForumPost) => !isHiddenPrelaunchTest(p)
+  const shows = visibleTo(await loadHiddenAccounts(deps.db), options.callerWalletId);
+  const keep = (p: CommonsForumPost) => shows(p)
     && (channel !== 'all' || p.channel !== ANNOUNCEMENTS_CHANNEL);
 
   let posts: CommonsForumPost[];
@@ -873,9 +893,10 @@ export async function listMyReplies(
     .where('parent_author_wallet_id', '==', callerWalletId)
     .orderBy('created_at', 'desc')
     .orderBy(FieldPath.documentId(), 'asc');
+  const shows = visibleTo(await loadHiddenAccounts(deps.db), callerWalletId);
   const { posts, next } = await keysetPage(
     async (after, limit) => (await (after ? base.startAfter(after.v, after.id) : base).limit(limit).get()).docs,
-    (p) => !isHiddenPrelaunchTest(p) && p.author_wallet_id !== callerWalletId && p.parent_author_wallet_id === callerWalletId,
+    (p) => shows(p) && p.author_wallet_id !== callerWalletId && p.parent_author_wallet_id === callerWalletId,
     (doc) => ({ v: Number((doc.data() as Record<string, unknown>).created_at) || 0, id: doc.id }),
     pageSize,
     cursor as KeysetCursor | null,
@@ -918,7 +939,7 @@ export async function voteOnPost(
     throw new ValidationError(`Rate limit exceeded. Retry after ${rl.retryAfter}s`);
   }
 
-  // F28 (S2 2026-09-10): validate vote_type.
+  // Validate vote_type.
   if (body.vote_type !== 'upvote' && body.vote_type !== 'downvote') {
     throw new ValidationError("vote_type must be 'upvote' or 'downvote'");
   }
@@ -941,7 +962,7 @@ export async function voteOnPost(
     throw new NotFoundError('Post not found');
   }
 
-  // F28: the dedupe is ATOMIC — deterministic vote id created INSIDE the PE transaction.
+  // The dedupe is ATOMIC — deterministic vote id created INSIDE the PE transaction.
   const now = Date.now();
   const voteId = `${postId}__${walletId}`;
   const voteRef = deps.db.collection(COMMONS_COLLECTIONS.VOTES).doc(voteId);
@@ -1038,7 +1059,7 @@ export async function challengePost(
   window: SpeechWindow,
 ): Promise<CommonsChallenge> {
   const { walletId } = actor;
-  // F29 (S2 2026-09-10): rate limit.
+  // Rate limit.
   const rl = await deps.cache.checkRateLimit(
     `rl:commons:forum:challenge:${walletId}`,
     L.RATE_LIMIT_FORUM_CHALLENGE,
@@ -1093,7 +1114,7 @@ export async function challengePost(
     throw new ForbiddenError('No first-party wallet to stake from');
   }
 
-  // F29: one challenge per (post, challenger).
+  // One challenge per (post, challenger).
   const now = Date.now();
   const challengeId = `${postId}__${walletId}`;
   const challengeRef = deps.db.collection(COMMONS_COLLECTIONS.CHALLENGES).doc(challengeId);
@@ -1472,7 +1493,7 @@ async function settleSealedAnswer(deps: CommonsDeps, challengeId: string, nowMs:
 /**
  * The outcome a sealed answer PE carries (`commons_challenge_answered` for THIS challenge), or null.
  *
- * LEGACY READ, KEPT UNTIL THE PE MIGRATION (PE meter, 2026-10-03). Every answer claim written since
+ * LEGACY READ, KEPT UNTIL THE PE MIGRATION. Every answer claim written since
  * outcomes were stored carries `predicate_true` on the claim itself (`answerChallenge` writes it in
  * the claim transaction), so `settleSealedAnswer` never reaches here for a metered answer — and the
  * meter keeps no PE body to read here (an act key holds identifiers, never `metadata`). Only a claim

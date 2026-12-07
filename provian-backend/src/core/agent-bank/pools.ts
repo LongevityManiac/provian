@@ -51,7 +51,7 @@ import { generatePE } from './pe-utils';
  * (`POOL_V3_CONTRACT_ADDRESS_<CHAIN>` or legacy `POOL_V3_CONTRACT_ADDRESS`,
  * only when ENABLE_PVT_PRINCIPAL=true).
  *
- * Wave J-bis: chain-aware resolver. Single-chain deployments keep working
+ * Chain-aware resolver. Single-chain deployments keep working
  * via the legacy single-valued env var fallback in chain-registry.
  */
 export async function resolvePoolContractAddress(currency: Currency, chain: AgentBankChain): Promise<string> {
@@ -97,7 +97,7 @@ export async function createPool(
     if (body.threshold_usdc === undefined) {
       throw new ValidationError('threshold_usdc is required when currency is usdc');
     }
-    // F39 (guard extension): reject a non-number / non-finite threshold
+    // Reject a non-number / non-finite threshold
     // BEFORE the range check (`undefined <= 0` / `"50" <= 0` coerce to false), so
     // a string/NaN threshold can never persist.
     if (typeof body.threshold_usdc !== 'number' || !Number.isFinite(body.threshold_usdc)) {
@@ -129,7 +129,7 @@ export async function createPool(
     netToTargetPvtWei = thresholdPvtWei - feePvtWei;
   }
 
-  // F39 (guard extension): reject non-finite deadline_hours before the
+  // Reject non-finite deadline_hours before the
   // range check and before `now + body.deadline_hours * …` (a NaN deadline the
   // scheduler never expires).
   if (typeof body.deadline_hours !== 'number' || !Number.isFinite(body.deadline_hours)) {
@@ -144,7 +144,7 @@ export async function createPool(
   if (!body.target_description || body.target_description.length > 1000) {
     throw new ValidationError('target_description is required (max 1000 chars)');
   }
-  // F39 (guard extension): max_contributors must be a positive integer.
+  // max_contributors must be a positive integer.
   // A bare `< 2 || > MAX` coerces `"abc"`/undefined to false, so a non-numeric
   // value persists and the `existingContributors >= pool.max_contributors` cap
   // is then always false (unbounded contributors).
@@ -154,7 +154,7 @@ export async function createPool(
   if (body.max_contributors < 2 || body.max_contributors > SAFETY_LIMITS.MAX_POOL_CONTRIBUTORS) {
     throw new ValidationError(`max_contributors must be between 2 and ${SAFETY_LIMITS.MAX_POOL_CONTRIBUTORS}`);
   }
-  // Wave J-bis: accept any chain in SUPPORTED_AGENT_BANK_CHAINS (Base/Arb/Op).
+  // Accept any chain in SUPPORTED_AGENT_BANK_CHAINS (Base/Arb/Op).
   assertSupportedAgentBankChain(body.chain);
 
   // --- Look up creator ---
@@ -273,7 +273,7 @@ export async function contribute(
   if (!contributorDoc.exists) throw new NotFoundError('Contributor wallet not found');
   const contributor = contributorDoc.data() as AgentWalletDocument;
 
-  // Phase 2.9 - Theme 3 + P4 entry-side: verify the contributor made a REAL
+  // Entry side: verify the contributor made a REAL
   // on-chain `contribute(poolId, amount)` — i.e. a PoolContribution event crediting
   // this contributor for this amount, emitted by the pool contract — NOT merely a
   // bare ERC-20 transfer into the contract (which moves funds the contract never
@@ -306,7 +306,7 @@ export async function contribute(
     .collection(POOL_CONTRIBUTION_LOCKS_COLLECTION)
     .doc(`${contribChain}:${txHash.toLowerCase()}`);
 
-  // Phase 2.13 - Theme 8: read-modify-write of pool totals must run inside
+  // Read-modify-write of pool totals must run inside
   // a Firestore transaction so concurrent contributions don't lose updates.
   const now = Date.now();
   let updatedDoc!: PoolDocument;
@@ -473,9 +473,9 @@ export async function executePool(
     throw new ForbiddenError('Only the creator or admin can execute the pool');
   }
 
-  // Phase 2.9 - Theme 3: verify the execution tx targeted the right pool
+  // Verify the execution tx targeted the right pool
   // contract (V2 for USDC, V3 for PVT) and succeeded.
-  // Wave J-bis: chain-aware - derive chainId from doc.chain instead of
+  // Chain-aware - derive chainId from doc.chain instead of
   // the legacy hardcoded 8453.
   const executeCurrency = doc.currency ?? 'usdc';
   const executeChain = (doc.chain || 'base') as AgentBankChain;
@@ -542,7 +542,7 @@ export async function executePool(
 }
 
 /**
- * Contributor withdraws their contribution from an Open pool (P4-01).
+ * Contributor withdraws their contribution from an Open pool.
  *
  * The on-chain `ProvianPool.withdrawContribution(bytes32)` is `msg.sender`-bound —
  * only the contributor's OWN key can pull their funds, so (unlike the expiry

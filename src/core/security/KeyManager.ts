@@ -37,7 +37,7 @@ import { ethers } from 'ethers';
 import * as SecureStore from 'expo-secure-store';
 import { verifyP256, normalizeP256PublicKey } from './p256Verify';
 
-// [Chunk I native pass] Native modules reject unknown frictionLevel values
+// Native modules reject unknown frictionLevel values
 // (fail-closed). Mirror that allowlist here so callers get a compile-time
 // error instead of a runtime INVALID_FRICTION_LEVEL rejection.
 export type FrictionLevel = 'auto_approve' | 'soft_confirm' | 'hard_confirm';
@@ -49,7 +49,7 @@ interface SecureEnclaveModule {
     deleteKey(keyId: string): Promise<void>;
     isHardwareBacked(): Promise<boolean>;
     /**
-     * Audit Pass 2, Fix 3: report the actual backing of the named key.
+     * Report the actual backing of the named key.
      * iOS returns 'strongbox' (Secure Enclave is the platform's strongbox)
      * or 'software' (no SE). Android returns 'strongbox' / 'tee' / 'software'
      * based on the live KeyInfo.securityLevel of the existing key.
@@ -123,7 +123,7 @@ class KeyManager {
      */
     async generateKey(): Promise<KeyInfo> {
         if (!SecureEnclave) {
-            // WS8: gate the software fallback at the SOURCE. On a real production
+            // Gate the software fallback at the SOURCE. On a real production
             // build the native module is always present, so a null here means a
             // broken native bridge — silently minting a software-backed PE key
             // would degrade attestation without anyone noticing (M-17 only rejects
@@ -190,7 +190,7 @@ class KeyManager {
      * the relay applies the authoritative tier and owner-policy cap. In
      * particular, agent-owned devices remain software-only.
      *
-     * Audit Pass 2, Fix 3: route by the actual key backing reported by
+     * Route by the actual key backing reported by
      * `getKeyBacking()`, not the device-level `isHardwareBacked()` capability
      * flag. The previous implementation collapsed StrongBox and TEE to
      * `hardware_full` for any Android device that *could* do StrongBox or
@@ -626,7 +626,7 @@ class KeyManager {
 
         const wallet = ethers.Wallet.createRandom();
         this.devWallet = wallet;
-        // [Group 6 / M-5] Pin keychain accessibility to
+        // Pin keychain accessibility to
         // WHEN_UNLOCKED_THIS_DEVICE_ONLY so the dev wallet key cannot
         // accidentally land in iCloud Keychain sync. Mirrors the rest of
         // the SecureStore writes in this codebase.

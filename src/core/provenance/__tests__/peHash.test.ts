@@ -1,8 +1,8 @@
 /**
- * Canonical PE hash (peHash.ts) — WS1 chain-integrity fix.
+ * Canonical PE hash (peHash.ts) — chain integrity.
  *
- * This is the single source of truth every chain hash flows through. The audit
- * found three divergent copies of hashEnvelope; two used JSON.stringify(pe)
+ * This is the single source of truth every chain hash flows through. Three divergent copies
+ * of hashEnvelope once existed; two used JSON.stringify(pe)
  * which (a) included `signature` and (b) was non-canonical, so the chain head
  * one module wrote could never match the link another verified. These tests pin
  * the two invariants that make the chain consistent:

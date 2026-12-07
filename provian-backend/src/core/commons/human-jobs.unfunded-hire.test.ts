@@ -1,7 +1,7 @@
 /**
  * An accepted hire whose escrow was never funded, past the point it ever can be, is closed: the
  * escrow is cancelled, the job reopens, the hired party's application is pending again, and both
- * parties are told (OPEN_ITEMS "An accepted-but-never-funded Commons hire never ends").
+ * parties are told (an accepted hire that is never funded must still end).
  *
  * RED controls: a funded escrow, an escrow with a reported fund tx, a hire still inside its grace,
  * and a job no longer in progress are each left untouched.

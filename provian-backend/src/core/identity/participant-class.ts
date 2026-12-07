@@ -1,9 +1,20 @@
 /** Observability metadata only. Never an auth, pricing, eligibility or settlement input. */
 import type { Firestore } from 'firebase-admin/firestore';
+import { isTestPlatformWallet } from '../pvt/genesis-award-state-machine';
 
 export type ParticipantClass = 'operator' | 'canary' | 'fixture' | 'external';
 export function participantClass(value: unknown): ParticipantClass | null {
   return value === 'operator' || value === 'canary' || value === 'fixture' || value === 'external' ? value : null;
+}
+
+/**
+ * The class a new independent record is stored with, from what it declares about itself. A record that
+ * declares itself a test (`platform: 'test'`, the one test marker smoke runs send) is a fixture from
+ * its creation; every other new record is external. Decided only from that declared field — never
+ * from a name, an address or where a request came from. The request never names the class itself.
+ */
+export function declaredParticipantClass(declared: { readonly platform?: unknown }): 'fixture' | 'external' {
+  return isTestPlatformWallet(declared) ? 'fixture' : 'external';
 }
 
 /** Resolve a server-owned identity; request bodies never supply this field. */

@@ -541,7 +541,7 @@ class SwapEngine {
 
                 // Lazy import to avoid bundling SeedManager into modules that don't need it.
                 const { default: SeedManager } = await import('../wallet/SeedManager');
-                // [Group 1 / M-2] Establish biometric session before reading seed.
+                // Establish biometric session before reading seed.
                 assertBiometricAction(biometricAction);
                 const privateKey = await SeedManager.getEVMPrivateKey(biometricAction);
 
@@ -564,7 +564,7 @@ class SwapEngine {
                     // cached.spender is this chain's 0x AllowanceHolder (verified above).
                     const currentAllowance: bigint = await tokenContract.allowance(walletAddress, cached.spender);
                     if (currentAllowance < sellAmount) {
-                        // Chunk-J J-24: Use exact sell-amount approval instead of
+                        // Use exact sell-amount approval instead of
                         // ethers.MaxUint256 so a failed swap doesn't leave a permanent
                         // infinite approval to the 0x spender. [Audit #32/#33] The
                         // exact-amount approval is consumed ONLY by a SUCCESSFUL swap;
@@ -895,7 +895,7 @@ class SwapEngine {
 
         // 0x v2 represents native ETH as the sentinel 0xeeee...eeee, not the symbol "ETH".
         //
-        // Chunk-J J-6: Previously this code fell through to the raw
+        // Previously this code fell through to the raw
         // `fromToken` string when a symbol wasn't in the canonical token
         // table, relying on 0x to reject the unknown token with an error.
         // That is not acceptable - 0x accepts arbitrary contract addresses,
@@ -1022,7 +1022,7 @@ class SwapEngine {
                 console.warn('[SwapEngine] 0x transaction enforces less than the minimum 0x reports; not shown');
                 return null;
             }
-            // [ round 2] The enforced minimum must also meet the slippage the user chose,
+            // The enforced minimum must also meet the slippage the user chose,
             // measured from the output this quote shows: floor(buyAmount × (10000 − bps) / 10000).
             // A relay can report any minBuyAmount; it cannot make this floor lower without also
             // lowering the output the review shows.

@@ -1,5 +1,5 @@
 /**
- * TalkingPassPill (§4) — the small header pill: "Talking until Sep 29" while a talking pass
+ * TalkingPassPill — the small header pill: "Talking until Sep 29" while a talking pass
  * is live, "Start talking" when there is none (tap → the one talking-pass sheet).
  *
  * No required props (the Commons shell drops it into its header). It renders nothing for a visitor

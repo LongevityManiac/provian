@@ -85,7 +85,7 @@ export const COMMONS_SAFETY_LIMITS = {
   RATE_LIMIT_REGISTRATION: 3,
   RATE_LIMIT_FORUM_POST: 10,
   RATE_LIMIT_FORUM_VOTE: 30,
-  // F28/F29 (S2 2026-09-10): challengePost previously had NO rate limit, unlike
+  // challengePost previously had NO rate limit, unlike
   // createPost/voteOnPost — an unbounded challenge PE + Firestore write amplifier.
   RATE_LIMIT_FORUM_CHALLENGE: 10,
   RATE_LIMIT_JOB_POST: 5,
@@ -194,10 +194,10 @@ export interface CommonsProfile {
 
   // Status
   status: CommonsProfileStatus;
-  /** Set by leaveCommons when status flips to 'inactive' (HIGH-5).
+  /** Set by leaveCommons when status flips to 'inactive'.
    *  Cleared on rehydrate via registerForCommons. */
   left_at?: number;
-  /** Live tier denormalisation (HIGH-8): the most-recent device-resolved
+  /** Live tier denormalisation: the most-recent device-resolved
    *  tier (e.g. hardware_full) before being collapsed to attestation_tier
    *  for filter use. Optional for backward compat with existing profiles. */
   attestation_tier_raw?: string;
@@ -329,7 +329,7 @@ export interface CommonsForumPost {
    */
   parent_post_id?: string | null;
   /**
-   * §1.6 (read-time only, never stored): the author's PUBLISHED Commons profile display name,
+   * Read-time only, never stored: the author's PUBLISHED Commons profile display name,
    * joined on read so headers show what the profile publishes rather than a wallet id. Null when the
    * author has no Commons profile.
    */
@@ -348,7 +348,7 @@ export interface CommonsForumPost {
   provian_output_signature?: import('../meter/output-signature').OutputSignature;
   /**
    * thread tree. `null` for a top-level post; for any reply, the id of the top-level post whose
-   * tree it is in. Legacy rows lack it until `scripts/backfill-forum-counts.ts` runs.
+   * tree it is in. Rows written before the field existed may lack it.
    */
   root_post_id?: string | null;
   /** 0 for top-level, parent.depth + 1 for replies. */
@@ -561,7 +561,7 @@ export interface HumanJob {
   pe_id: string;
   poster_wallet_id: string;
   /**
-   * WS8: the poster's on-chain address, captured at post time. Used as the
+   * The poster's on-chain address, captured at post time. Used as the
    * counterparty on the applicant's application/delivery PEs. Optional for
    * legacy jobs posted before this field existed.
    */
@@ -604,7 +604,7 @@ export interface HumanJob {
   budget_pvt?: string;
   escrow_id?: string;
   /**
-   * WS1 → linked-job settlement: on-chain payout state of the linked escrow.
+   * Linked-job settlement: on-chain payout state of the linked escrow.
    * `payment_released` = funds confirmed released to the worker on-chain;
    * `payment_release_pending` = work confirmed by the poster but the escrow
    * payout is still pending (depositor will release via SDK, or the

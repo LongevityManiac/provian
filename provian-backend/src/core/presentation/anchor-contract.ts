@@ -1,5 +1,5 @@
 /**
- * The canonical PEAnchor read contract for relay-side presentation verification (item 3).
+ * The canonical PEAnchor read contract for relay-side presentation verification.
  *
  * The public `/v1/present/verify` route has always verified pe_fact proofs against the deployed
  * PEAnchor on Base. The relay's verify-at-submit paths (Commons thread requests, the remote

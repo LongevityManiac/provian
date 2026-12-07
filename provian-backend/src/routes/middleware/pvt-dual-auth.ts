@@ -90,7 +90,7 @@ export function createPVTDualAuthMiddleware(deps: PVTDualAuthDeps): RequestHandl
     }
 
     // --- Fall back to agent API key auth ---
-    // authenticateAgent now wraps its own body in try/catch (F62), so its
+    // authenticateAgent now wraps its own body in try/catch, so its
     // returned promise no longer rejects; a bad api-key prefix answers 4xx/503
     // rather than crashing.
     authenticateAgent(req, res, () => {
@@ -107,7 +107,7 @@ export function createPVTDualAuthMiddleware(deps: PVTDualAuthDeps): RequestHandl
       }
     });
    } catch (err) {
-    // F62: fail closed with a 503, never reject uncaught.
+    // Fail closed with a 503, never reject uncaught.
     console.error('[PVTDualAuth] middleware error:', err);
     res.status(503).json({ error: 'Authentication service temporarily unavailable' });
    }

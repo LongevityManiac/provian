@@ -1,5 +1,5 @@
 /**
- * work package O9 standing export — REMEDIATED to burn-to-present.
+ * Standing export — REMEDIATED to burn-to-present.
  *
  * The standing export was a bearer snapshot: `GET /v1/standing/:id` returned the
  * scores to anyone holding the id — unsigned, requester-unbound, replayable. It is

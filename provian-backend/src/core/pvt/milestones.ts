@@ -9,7 +9,7 @@ import type { AgentBankDeps, PVTMilestonesDocument } from '../agent-bank/types';
 import { ARMED_ENV, ARMING_TOKEN } from './settlement/operator-runtime';
 
 /**
- * `minting_active` RECONCILED TO THE ARMED TRUTH (B10/ sweep).
+ * `minting_active` RECONCILED TO THE ARMED TRUTH.
  *
  * It used to be `!!(PVT_CONTRACT_ADDRESS && PVT_MINTER_KEY)` (two retired
  * PVTv8 variables — wrong in both directions), then a `false` constant meaning
@@ -27,7 +27,7 @@ import { ARMED_ENV, ARMING_TOKEN } from './settlement/operator-runtime';
  * caller asked. This field states that the RAIL mints, not that you can make
  * it mint.
  *
- * DERIVED (defect 4), not a constant: the same `PVT9_SETTLEMENT_ARMED`
+ * DERIVED, not a constant: the same `PVT9_SETTLEMENT_ARMED`
  * arming token the settlement rail itself checks, so this surface and
  * `GET /v1/openapi.json`'s `x-pvt9-runtime.mint_active` (which derives from
  * the identical expression) cannot disagree, and an environment where the
@@ -149,7 +149,7 @@ async function countByStatus(
 }
 
 /**
- * How many distinct action types the network has ACTUALLY produced (M7).
+ * How many distinct action types the network has ACTUALLY produced.
  *
  * WHAT THIS USED TO DO, AND WHY IT WAS WRONG. It sampled the newest 5,000
  * `pe_history` rows and counted the distinct `actionType` values in them. That is

@@ -468,7 +468,7 @@ export async function refreshRegistryFromBackend(biometricAction?: BiometricActi
 
         // Fetch from backend through the app's WALLET-AUTHED request path.
         // `/v1/contract-registry` is behind the app-authed pre-launch surface gate,
-        // so it serves the unpublished app pre-flip (a Bearer credential present)
+        // so it serves the app (a Bearer credential present)
         // and 404s an anonymous public-web caller. Lazy import keeps the
         // RelayAPIService graph off this classifier module (mirrors BalanceService).
         const { default: relayService } = await import('../../services/RelayAPIService');
@@ -479,7 +479,7 @@ export async function refreshRegistryFromBackend(biometricAction?: BiometricActi
         }
         const { entries } = data as { entries: KnownContract[] };
 
-        // [M-10] HMAC verification removed from client - the signing secret was
+        // HMAC verification removed from client - the signing secret was
         // bundled in the app binary (EXPO_PUBLIC_), making it extractable.
         // Integrity is now provided by HTTPS transport + wallet auth on the endpoint.
         if (!entries || !Array.isArray(entries)) {

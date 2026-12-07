@@ -1,5 +1,5 @@
 /**
- * signer-identity-set (, Prompt 3). Resolves the signer's own identities as canonical
+ * signer-identity-set. Resolves the signer's own identities as canonical
  * owner-party strings. RED controls: a read error is UNRESOLVABLE (never a partial set that would
  * over-count); an external party is NOT in the set.
  */

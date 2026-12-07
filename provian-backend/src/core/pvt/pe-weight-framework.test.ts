@@ -7,7 +7,7 @@
  *   - An action type registered in ACTION_TYPE_TIERS resolves to that tier.
  *   - Unknown metadata shapes do not throw (the resolver looks at
  *     actionType + context only).
- *   - ai_conversation (Phase 2b) resolves at parity with inference_session
+ *   - ai_conversation resolves at parity with inference_session
  *     so launch PVT math is identical for the two complementary signals.
  */
 

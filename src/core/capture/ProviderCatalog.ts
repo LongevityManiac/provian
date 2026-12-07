@@ -6,8 +6,6 @@
  * the desktop copy at `provian-agent-sdk/src/observer/config/ai-providers.json`.
  * A Vitest sync check at `__tests__/catalog-sync.test.ts` enforces identity.
  *
- * Spec of record: docs/PHASE_2B_DESIGN_NOTES.md §6 and docs/PHASE_2C_DESIGN_NOTES.md §4.Q1.
- *
  * Mobile only uses `browser_url_patterns` matching (WebView URL). The
  * `app_bundle_ids` and `process_names` fields are retained for schema parity
  * with desktop so the JSON stays identical across surfaces.
@@ -39,7 +37,7 @@ export interface ProviderEntry {
     timestamp_gap_seconds: number | null;
     /**
      * Android package name for the provider's native app. Used by the
-     * UsageStats scheduler (Phase 2c M7) to reverse-map a foreground-time
+     * UsageStats scheduler to reverse-map a foreground-time
      * window to a provider. Optional: providers without a native Android
      * app omit this field. Verified against Play Store listings; see
      * CAPTURE_ARCHITECTURE.md §6 re-verification cadence.

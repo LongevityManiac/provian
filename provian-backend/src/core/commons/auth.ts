@@ -16,11 +16,11 @@ import {
   type QRAuthStatus,
 } from './types';
 
-// STEP 9 (Wave 4): use Node webcrypto for P-256 verification. The
+// Use Node webcrypto for P-256 verification. The
 // previous lazy-loaded `@noble/curves/p256` subpath is not in
 // @noble/curves v2's exports map and would throw
 // ERR_PACKAGE_PATH_NOT_EXPORTED at runtime - silently broken because
-// no test exercised this path before Wave 4.
+// no test exercised this path earlier.
 async function verifyP256(input: {
   publicKeyHex: string; // SEC1 uncompressed 65 bytes (04 || X || Y)
   signature: Uint8Array; // 64-byte r||s
@@ -138,7 +138,7 @@ export async function confirmAuthChallenge(
   if (challenge.authenticated) {
     throw new ValidationError('Session already authenticated');
   }
-  // Phase 2.16 - Theme: constant-time nonce comparison so a remote
+  // Constant-time nonce comparison so a remote
   // attacker cannot brute-force the nonce one byte at a time via timing.
   if (!safeCompareHex(challenge.challenge_nonce, challengeNonce)) {
     throw new ValidationError('Invalid challenge nonce');
@@ -160,7 +160,7 @@ export async function confirmAuthChallenge(
     throw new ValidationError('Wallet public key not found');
   }
 
-  // STEP 9 (Wave 4): webcrypto P-256 verification. Webcrypto signs/verifies
+  // Webcrypto P-256 verification. Webcrypto signs/verifies
   // sha256(message) internally, so we pass the raw challenge bytes.
   const messageBytes = new TextEncoder().encode(challengeNonce);
   const pubKeyHex = publicKey.length === 128 ? `04${publicKey}` : publicKey;

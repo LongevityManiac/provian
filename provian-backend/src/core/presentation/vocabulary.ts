@@ -1,5 +1,5 @@
 /**
- * The reputation VOCABULARY (Trust Layer build §2.5, run-log ) — the reputation tier's
+ * The reputation VOCABULARY — the reputation tier's
  * disclosable set, computed LIVE per actor, identical shape for agents and humans, every field a
  * number (metadata only). Sources: `actor_stats_v1` (incrementally maintained at seal), the ONE
  * reference graph's forward + reverse indexes, the institutions (bonds / claims / invalidations),
@@ -24,13 +24,13 @@
  * presentations.* produced (lifetime, recent, windows)
  * actor.* kind
  *
- * FAIL CLOSED (item 2): every source read either succeeds or throws
+ * FAIL CLOSED: every source read either succeeds or throws
  * {@link VocabularyUnavailableError} naming the source — a zero in any fact, every `standing.*`
  * field included, is an OBSERVED zero, never a read failure. A MISSING document is an observed zero
  * (an actor with no stats document has sealed nothing). A stats document whose v2 history is not
  * complete (a v1 document upgraded in place, not yet backfilled) is unavailable, not zero.
  *
- * NEVER-SEEN KEYS (item 5): the dynamic families (`work.<family>.<class>`,
+ * NEVER-SEEN KEYS: the dynamic families (`work.<family>.<class>`,
  * `composition.<facet>.<key>`, `share.<dim>[_<window>].<key>`) materialize only the keys that
  * occurred. A field that matches one of {@link DYNAMIC_FIELD_PATTERNS} but did not occur reads 0 —
  * see {@link isKnownVocabularyField}. A field matching no fixed name and no pattern is refused.
@@ -299,12 +299,12 @@ export function assembleVocabulary(input: {
   const sumAdverse = (types: readonly string[]): number => types.reduce((a, t) => a + (adverseByType[t] ?? 0), 0);
   const defaulted = sumAdverse(PROMISE_DEFAULTED_TYPES);
   facts['money.witnessed_financial'] = witnessedFinancial;
-  // Witnessed INBOUND payments (reference-gate run, 2026-10-09): a gate at a payment rail asks
+  // Witnessed INBOUND payments: a gate at a payment rail asks
   // whether this actor has been PAID by others, not whether it has spent. `receive` rows exist only
   // where a chain lane derived them from a transaction the recipient did not sign, so the named
   // lifetime count is exact and needs no class split; a never-paid actor reads an observed 0.
   facts['money.witnessed_inbound'] = sumTypes(stats, INBOUND_FINANCIAL_TYPES);
-  // Trust layer extension (2026-10-10): distinct parties that PAID this actor — the counterparty of
+  // Distinct parties that PAID this actor — the counterparty of
   // every chain-witnessed `receive` the same-owner fence passed (an operator paying itself from its
   // own wallets adds nothing). Counted from the landing forward.
   facts['money.independent_payers'] = Object.keys(stats.payers).length;
@@ -360,7 +360,7 @@ export function assembleVocabulary(input: {
   setShares(facts, 'share.measurement', stats.measurements, total);
   setShares(facts, 'share.issuer', stats.issuers, total);
 
-  // Presentations produced (§2.7: the produced count IS the activity stat; nothing counts verifies).
+  // Presentations produced (the produced count IS the activity stat; nothing counts verifies).
   facts['presentations.produced'] = input.presentationsProduced;
   facts['presentations.produced_recent'] = input.presentationsRecent;
 

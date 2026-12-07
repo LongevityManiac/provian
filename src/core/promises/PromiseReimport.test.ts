@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-// R9 (bug check 2026-10-17, closed by): re-importing a promise's ORIGINAL share link
+// Re-importing a promise's ORIGINAL share link
 // after a counter-offer must resolve to the existing local record in its current state —
 // never a second record, never a reset of its signature phases.
 
@@ -13,7 +13,7 @@ const relay = vi.hoisted(() => ({
   publishCloseoutSignature: vi.fn(async () => ({ ok: true, mode: 'awaiting_counterparty' as const })),
   publishPromiseDisputed: vi.fn(async () => true),
   checkPromiseStatus: vi.fn(),
-  // A re-shared code with different terms reads the relay first (two-sim finding, 2026-10-17).
+  // A re-shared code with different terms reads the relay first.
   checkPromiseStatusDetailed: vi.fn(async () => ({ kind: 'unavailable' as const })),
   getUid: vi.fn(() => 'uidMe'),
   subscribeToPromise: vi.fn((_id: string, cb: (doc: unknown) => void) => { subscribed.cb = cb; return () => undefined; }),
@@ -129,7 +129,7 @@ describe('R9: re-importing the original share link after a counter-offer', () =>
     const snapshot = JSON.parse(JSON.stringify(await PromiseService.getPromise(created.id)));
     relay.tryPublishAcceptance.mockClear();
 
-    // The scan screen's preview + Accept on the original code (2026-10-17: it reported
+    // The scan screen's preview + Accept on the original code (it reported
     // success and published an acceptance whose signature was '').
     await PromiseService.importPromiseFromShareLink(link.d, link.k, BOB);
     await expect(PromiseService.acceptImportedPromise(created.id, BOB, 'Bob')).rejects.toThrow(/countered now/);

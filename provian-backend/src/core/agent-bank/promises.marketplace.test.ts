@@ -1,7 +1,7 @@
 /**
  * getMarketplace behavior tests.
  *
- * removed the governance layer: the Wave-4 HIGH-6 mechanic this file once
+ * removed the governance layer: the mechanic this file once
  * covered — the live borrower governance-score pull, the `min_governance_score`
  * marketplace filter / fund-gate, the `live_governance_score` field, the
  * `governance_desc` sort, and `GovernanceSlashedError` is GONE. getMarketplace

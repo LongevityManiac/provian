@@ -1,5 +1,5 @@
 /**
- * Firestore composite-index drift analyzer (residual, 2026-09-22).
+ * Firestore composite-index drift analyzer.
  *
  * Why this exists: three Commons queries answered 500 in prod because the composite index
  * each needed was never declared in `firestore.indexes.json` (thread messages, the wants

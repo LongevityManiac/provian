@@ -17,7 +17,7 @@
  * an in-memory Firestore stub, so a future regression that desyncs the hashed
  * content from the stored content fails here.
  *
- * PE METER (2026-10-03): the relay no longer stores a readable PE. The PE it authors is staged in
+ * PE METER: the relay no longer stores a readable PE. The PE it authors is staged in
  * the tip transaction as a transient intake (`meter_relay_acts_v1`) carrying the act record (pe
  * hash + prev hash) and the PE sealed to its owner; the owner opens the box. So "the stored PE"
  * these tests read is the PE the owner receives — opened here with the owner's message key.

@@ -50,8 +50,7 @@ const FloatingTabBar = ({ state, descriptors, navigation }: BottomTabBarProps) =
     const insets = useSafeAreaInsets();
     const platformFloatOffset = Platform.OS === 'ios' ? 12 : 8;
     const wrapperBottom = Math.max(insets.bottom, 0) + platformFloatOffset;
-    // The bar floats, so list content showed through the gaps beside and below it (the operator,
-    // 2026-09-23). A fade from the bar's TOP EDGE down to the screen bottom dissolves that
+    // The bar floats, so list content showed through the gaps beside and below it. A fade from the bar's TOP EDGE down to the screen bottom dissolves that
     // content into the background. It never reaches above the bar; lists already reserve room
     // to scroll their last row clear of it (tabs/layout.ts). Nothing floats over the bar in a
     // tab: the Commons "Post a job" / "Post a request" actions sit inline in their lists

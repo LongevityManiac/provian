@@ -1,5 +1,5 @@
 /**
- * Security pass 2026-10-02 (Fable run) — S8-A, MEASURED (report only, no change by the standing rule):
+ * MEASURED (report only, no value change):
  * what forged device telemetry prices through the uncapped origin / volume multipliers on the
  * device lane (`POST /v1/pe/submit`).
  *
@@ -10,7 +10,8 @@
  * an origin counts as witnessed when `submissionWitness !== null && origin.witnessed === true`, and
  * `normalizeInputOrigins` honors a body `witnessed: true` naming any witness blob). The device is
  * the actor's own machine, so a daemon its operator modified forges `compute.tokens_processed` and
- * up to 64 "witnessed" origins (DECISIONS metadata forgery is "a separate unsolved problem").
+ * up to 64 "witnessed" origins (metadata forgery by the device's own operator is a separate,
+ * unsolved problem).
  *
  * This file only pins the magnitudes so the report is reproducible. It changes no value path.
  */
@@ -45,7 +46,7 @@ function input(overrides: Partial<RecordCalculationInput> = {}): RecordCalculati
 
 const ONE_PVT = 10n ** 18n;
 
-describe('Security pass 2026-10-02 S8-A — MEASURE what forged device telemetry prices (report only)', () => {
+describe('MEASURE what forged device telemetry prices (report only)', () => {
   const policy = materializeProposedMonetaryPolicy(1_600_000_000_000);
   const base = BigInt(computeRecordSnapshot(policy, input()).recordPointsAtomic);
 

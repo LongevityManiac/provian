@@ -1,6 +1,6 @@
 /**
- * pkg-owner-resolver — `pkg:` owner resolution via registry lookup (Trust Layer build, the operator
- * 2026-09-16 §2.11). The owner of a package origin is its PUBLISHER — the registry user that
+ * pkg-owner-resolver — `pkg:` owner resolution via registry lookup. The owner of a package
+ * origin is its PUBLISHER — the registry user that
  * published the cited version (`versions[v]._npmUser.name`), falling back to the package's first
  * maintainer. Expressed as the owner party `npm-user:<login>` so a package a signer publishes
  * itself resolves same-party only if the signer's identity set carries that login (it does not

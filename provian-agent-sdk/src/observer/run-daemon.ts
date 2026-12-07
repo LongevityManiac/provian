@@ -851,8 +851,7 @@ export const STRAY_MIN_AGE_MS = 120_000;
  * parent in this process's own group (the runtime-env / node self-heal re-exec waits on its child
  * there); a self-update successor is started detached, in its own group, so the predecessor it was
  * queued by is NOT exempt — that is the pair the Grok bot ran (89 → 90). An older release's daemon
- * has no lock guard of its own, so only the holder can end a pair it left (follow-up, review
- * round 3).
+ * has no lock guard of its own, so only the holder can end a pair it left.
  */
 export function strayObservers(
   procs: readonly ListedProcess[],

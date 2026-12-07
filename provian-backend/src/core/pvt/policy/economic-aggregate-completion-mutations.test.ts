@@ -1,5 +1,5 @@
 /**
- * M5 × the two COMPLETION-EARNING post-seal mutations hold the
+ * The two COMPLETION-EARNING post-seal mutations hold the
  * accrual-time aggregate invariant (`economic-aggregate.ts` header, item 2:
  * EVERY post-seal mutation of a pe_history economic field applies its
  * (−before, +after) delta through the aggregate primitive, in the SAME

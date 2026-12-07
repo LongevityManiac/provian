@@ -1,6 +1,6 @@
 /**
  * POST /v1/agent/wallet/link-requests/:request_id/decline — the addressed human declines a
- * pending connection-code link request (agent-path close-out, item 4).
+ * pending connection-code link request.
  *
  *  - the addressed human (wallet auth; `for_human_user_id` === caller) → 200, the invite doc
  *    flips to `status: 'declined'` + `declined_at`, and GET /link-requests stops returning it

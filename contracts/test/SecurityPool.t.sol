@@ -7,7 +7,7 @@ import "./MockTokens.sol";
 import "./MockEpochClock.sol";
 
 /**
- * @title Security pass 2026-10-02 (Fable run) — PoolV3 phantom contribution (finding S1-A).
+ * @title PoolV3 phantom contribution.
  *
  * ATTACK. `contribute()` never checked that the pool exists. On a never-created poolId the
  * zero-valued struct reads `status == Open`, `threshold == 0`, `currency == USDC`, so a call
@@ -25,7 +25,7 @@ import "./MockEpochClock.sol";
  * honest contributors' X is stranded) and GREEN once `contribute()` refuses a pool with no
  * creator.
  */
-contract SecurityPass20261002PoolTest is Test {
+contract SecurityPoolTest is Test {
     ProvianPoolV3 internal pool;
     MockUSDC internal usdc;
     MockPVT internal pvt;

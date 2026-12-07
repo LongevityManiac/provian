@@ -1,6 +1,6 @@
 import { CanonicalWallet } from '../onchain/canonical-wallet';
 /**
- * Agent Bank - On-chain escrow release (WS1).
+ * Agent Bank - On-chain escrow release.
  *
  * The on-chain ProvianEscrow contract's `releaseEscrow(bytes32 escrowId)` is
  * permissionless once `autoReleaseAt` has elapsed and depositor-only before
@@ -62,9 +62,9 @@ const ESCROW_RELEASE_ABI = [
   // PVT-currency funding/release event variants (USDC variants already in ESCROW_ABI).
   'event EscrowFundedPVT(bytes32 indexed escrowId, uint256 amount, uint256 feeBurned)',
   'event EscrowReleasedPVT(bytes32 indexed escrowId, address indexed recipient, uint256 netAmount, bool autoRelease)',
-  // Pass-3 #1: dispute-resolution surface. `resolveDispute` + `EscrowResolved`
+  // Dispute-resolution surface. `resolveDispute` + `EscrowResolved`
   // are already in ESCROW_ABI; add the PVT-resolution event variant and the
-  // permissionless refund-only timeout escape (Pass-3 #4 contract leg).
+  // permissionless refund-only timeout escape.
   'event EscrowResolvedPVT(bytes32 indexed escrowId, bool releaseToRecipient)',
   'function claimDisputeTimeout(bytes32 escrowId) external',
   'event EscrowDisputeTimedOut(bytes32 indexed escrowId)',
@@ -100,7 +100,7 @@ export function assertReleaseSignerIdentity(releaseAddress: string): void {
     forbidden.set(addr, reason);
   }
   // Foundation Safe (treasury recipient / FoundationMembership administrator;
-  // not the live Base PVTv8 or Pass-3 admin/economic setter).
+  // not the live Base PVTv8 or institution admin/economic setter).
   if (process.env.FOUNDATION_TREASURY_ADDRESS) {
     forbidden.set(norm(process.env.FOUNDATION_TREASURY_ADDRESS), 'Foundation Safe (FOUNDATION_TREASURY_ADDRESS)');
   }
@@ -123,7 +123,7 @@ export function assertReleaseSignerIdentity(releaseAddress: string): void {
 /**
  * Recover the on-chain `bytes32 escrowId` from a funding transaction's receipt.
  *
- * #36 (Pass-2 WS3): a single tx can fund MORE THAN ONE escrow, so the prior
+ * A single tx can fund MORE THAN ONE escrow, so the prior
  * "return the FIRST EscrowFunded event" was unbound — it could resolve to a
  * different escrow than the one being settled (e.g. one that pays the
  * depositor). We instead select the EscrowFunded/EscrowFundedPVT event whose
@@ -205,7 +205,7 @@ async function readDisputeDeadline(
   return BigInt('0x' + body.slice(0, 64));
 }
 
-// Interface for decoding dispute-resolution events (Pass-3 #1).
+// Interface for decoding dispute-resolution events.
 const ESCROW_RESOLVE_IFACE = new ethers.Interface(ESCROW_RELEASE_ABI);
 
 /**
@@ -246,7 +246,7 @@ function confirmResolvedEvent(
  * from its EscrowResolved / EscrowResolvedPVT log. The direction is stored ONLY in
  * the event, not the escrow struct (readEscrowStatus returns only the Status enum),
  * so the OBSERVE path (already_resolved) must read the log to avoid recording a
- * direction the chain never performed (Pass-3 review finding). Topic-filtered by the
+ * direction the chain never performed. Topic-filtered by the
  * indexed escrowId → at most a couple logs; bounded from the funding block. Returns
  * true (released to recipient) / false (refunded to depositor), or null if no
  * resolution event is found (caller fails closed). Throws on RPC error (caller wraps).
@@ -525,7 +525,7 @@ class RealEscrowChainGateway implements EscrowChainGateway {
   }
 
   /**
-   * Pass-3 #1: settle a DISPUTED escrow on-chain, then let the caller record it.
+   * Settle a DISPUTED escrow on-chain, then let the caller record it.
    *
    * The prior backend `resolveDispute` / Court `castVote` majority flipped
    * Firestore to 'resolved' + emitted escrow_resolved/court_verdict PEs while the

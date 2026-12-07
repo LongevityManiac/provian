@@ -13,7 +13,6 @@
  *
  * Spec of record:
  *   docs/CAPTURE_ARCHITECTURE.md §5, §9
- *   docs/PHASE_2B_DESIGN_NOTES.md §4–§9
  *
  * Design decisions already locked (do not revisit in this file):
  *   - Every emitted PE carries `skipDedupClaim: true`. ai_conversation is a
@@ -628,8 +627,7 @@ export class LLMSessionPlugin implements ObserverPlugin {
    * logging agent runtime active should generate both an ai_conversation PE
    * (foreground-based) and an inference_session PE (log-based) for the
    * overlapping window. Dedup within this plugin is enforced by
-   * session_fingerprint_hash at the relay. See CAPTURE_ARCHITECTURE.md §9
-   * and PHASE_2B_DESIGN_NOTES.md §8.
+   * session_fingerprint_hash at the relay. See CAPTURE_ARCHITECTURE.md §9.
    */
   private buildPE(out: MachineOutput): PluginPE {
     const durationMs = Math.max(0, out.windowEnd - out.windowStart);
@@ -815,8 +813,6 @@ export interface FingerprintInput {
  * SHA-256 over length-prefixed UTF-8 fields. Each field is encoded as its
  * decimal string form (for numbers) and prefixed with a 4-byte big-endian
  * length. Deterministic; identical inputs always hash the same.
- *
- * Spec: PHASE_2B_DESIGN_NOTES.md §5.
  */
 export function computeSessionFingerprint(input: FingerprintInput): string {
   const parts: string[] = [

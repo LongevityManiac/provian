@@ -3,7 +3,7 @@ vi.mock('./protocol-runtime', async () => (await import('./__test-helpers__/prot
 /**
  * Regression: the SDK escrow address must be the institution deployment/PVT9 EscrowV4, resolved
  * from the single source of truth — NOT the retired escrow nor the
- * older PVTv8-cascade escrow. FAILS against the pre- Pass-3 default
+ * older PVTv8-cascade escrow. FAILS against the earlier default
  * (`0x15Ec2365…`); PASSES once resolved from `base-pvt9-institutions.json`.
  */
 import { describe, it, expect } from 'vitest';

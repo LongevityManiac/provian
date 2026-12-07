@@ -1,5 +1,5 @@
 /**
- * Phase 5 (item 07) — the row → verifier coverage gate.
+ * The row → verifier coverage gate.
  *
  * CI already enforces the matrix pin, emitter→row coverage, the template digest,
  * and the money-path tripwire. It did NOT enforce that an ELIGIBLE row actually

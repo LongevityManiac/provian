@@ -331,7 +331,7 @@ async function resolveAbsentPolicyPointer(
       return pendingPolicyResolution(input, 'invalid');
     }
     if (queue.policy_review_state !== 'rejected') {
-      // The queue is an OVERRIDE-PROPOSAL surface, never an admission gate (§2.8).
+      // The queue is an OVERRIDE-PROPOSAL surface, never an admission gate.
       return unnamedResolution(input, 'missing');
     }
     if (
@@ -477,7 +477,7 @@ function classifiedProspectiveResolution(
 }
 
 /**
- * §2.8: no named ruling covers this type (positively established — not a read failure). With a
+ * No named ruling covers this type (positively established — not a read failure). With a
  * relay-assigned witness class the type is CLASS-ADMITTED; without one it stays pending_policy
  * (record_only), exactly as before the build. `invalid` / `read_failed` never reach here (Unknown =
  * Block: a pointer we could not read is not "no pointer").

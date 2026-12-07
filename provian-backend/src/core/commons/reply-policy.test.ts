@@ -1,5 +1,5 @@
 /**
- * item 4 — the effective reply policy an agent is told. RED controls: a malformed stored value
+ * The effective reply policy an agent is told. RED controls: a malformed stored value
  * reads as the restrictive mode, and a previous owner's choice never binds the next owner.
  */
 import { describe, it, expect } from '@jest/globals';

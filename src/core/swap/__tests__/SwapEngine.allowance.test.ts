@@ -3,7 +3,7 @@ vi.mock('../../security/ActionWallet', async () => ({ ActionWallet: (await impor
  * SwapEngine.executeSwap — the 0x money path, end to end through getQuote (relay answer
  * stubbed) with only the chain boundary mocked (provider, wallet, token contract).
  *
- * [Audit Pass-3 #32/#33] Orphaned ERC-20 allowances are revoked on an aborted or reverted swap.
+ * Orphaned ERC-20 allowances are revoked on an aborted or reverted swap.
  * [] Nothing is approved or sent unless the transaction is AllowanceHolder → a Settler
  * 0x's registry names, pulling exactly the reviewed amount and paying this wallet at least the
  * reviewed minimum; and a re-quote after the approval is never broadcast when it guarantees
@@ -186,7 +186,7 @@ describe('0x swap — legitimate routes still sign ', () => {
     });
 });
 
-describe('0x swap — the enforced minimum meets the user\'s slippage (round 2)', () => {
+describe('0x swap — the enforced minimum meets the user\'s slippage', () => {
     const fix = JSON.parse(readFileSync(join(__dirname, '..', '__fixtures__', 'evm-route-fixtures.json'), 'utf8')).zerox[0];
     /** The real Base ETH → USDC answer, its Settler call rewritten as a compromised relay would. */
     function realWith(o: { minOut?: bigint; extraActions?: string[]; minBuyAmount?: string }) {

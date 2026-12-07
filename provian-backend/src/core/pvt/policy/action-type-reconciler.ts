@@ -5,7 +5,7 @@
  * it, the type appears on the SERVED matrix and `monetary_activation.digest_match`
  * is true. This sweep notices that transition and marks the sidecar ruling live —
  * no operator hand-edit. The newly-live list is returned so the caller (a
- * scheduler job) can fan out the submitter activation notice (Phase 4).
+ * scheduler job) can fan out the submitter activation notice.
  *
  * It is the ONLY writer that closes a ruling as live, and it computes "live" from
  * the served code + the matched activation digest — never from `pvt_action_policies`.

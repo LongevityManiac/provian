@@ -283,7 +283,7 @@ export function buildFirstTxDeps(deps: AgentBankDeps): FirstTxScanDeps {
     listFundedWalletIds: async () => {
       // Candidates are funded wallets that have NOT yet earned first-tx. A
       // bounty-eligible (>= funding_min_usd) deposit sets first_tx_pending=true
-      // (so a dust deposit can't unlock it, L-1); the first-tx payout clears it
+      // (so a dust deposit can't unlock it); the first-tx payout clears it
       // to false. Querying the flag keeps the scan O(pending), not O(all funded).
       const snap = await deps.db
         .collection(WALLET_FUNDING_COLLECTION)

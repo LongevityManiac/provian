@@ -1,6 +1,6 @@
 /**
  * PE EXPORT FORMAT — the ONE definition of a complete PE export (`provian.pe-export.v1`) and of
- * how anyone verifies it without a Provian server (BUILD 2026-10-06: complete PE export).
+ * how anyone verifies it without a Provian server.
  *
  * THIS FILE IS BYTE-IDENTICAL IN TWO PACKAGES and a parity check refuses any drift
  * (`scripts/check-pe-export-wire-parity.sh`):
@@ -119,7 +119,7 @@ export interface ExportPeLine {
 export interface ExportBatchAnchor {
   readonly day: string;
   readonly anchor_batch_id: string;
-  /** 2026-10-10: the intra-day anchor segment (`<day>:<n>`) the batch was anchored in; absent for the day's close anchor. */
+  /** The intra-day anchor segment (`<day>:<n>`) the batch was anchored in; absent for the day's close anchor. */
   readonly segment?: number;
   readonly leaf_index: number;
   readonly leaf_count: number;
@@ -219,7 +219,7 @@ function norm32(hex: string): string {
 
 /**
  * The meter anchor's batch id for a UTC day (`YYYY-MM-DD`), or for one of the day's intra-day
- * SEGMENTS (`<day>:<n>`, n ≥ 1 — an operator-run anchor of the open day's batches, 2026-10-10).
+ * SEGMENTS (`<day>:<n>`, n ≥ 1 — an operator-run anchor of the open day's batches).
  */
 export function meterAnchorBatchIdOf(day: string, segment?: number): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error('invalid_day');

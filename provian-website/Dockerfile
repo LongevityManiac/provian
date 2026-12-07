@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Build context: the repo root (NOT provian-website/).
-# Set a NEW Basic-Auth password (F42: BuildKit secret mount — the plaintext is available only
+# Set a NEW Basic-Auth password (BuildKit secret mount — the plaintext is available only
 # inside the RUN, never expanded into a layer or the image history):
 #   DOCKER_BUILDKIT=1 DASHBOARD_PASSWORD=<pw> docker build -f provian-website/Dockerfile \
 #     --secret id=dashboard_pw,env=DASHBOARD_PASSWORD -t provian-website .
@@ -13,7 +13,7 @@
 # (review-open.json) without the password; everything else stays walled. Exactly "on" or "off";
 # any other value fails the build. scripts/deploy-site.sh --review-open sets it for a deploy.
 #
-# F42: the plaintext preview password must NEVER be passed as a --build-arg consumed in a RUN —
+# The plaintext preview password must NEVER be passed as a --build-arg consumed in a RUN —
 # Docker records build-arg values referenced by a RUN in the layer history (docker history
 # --no-trunc), leaking the plaintext to anyone who can pull the image. Only the one-way bcrypt
 # hash (in the inherited /etc/nginx/.htpasswd, or produced from the secret mount here) may enter
@@ -43,8 +43,7 @@ RUN node scripts/review-open.mjs out /app/review-open "$REVIEW_OPEN"
 # or on markup no hash can allow (an inline event handler, a javascript: URL).
 RUN node scripts/csp-hashes.mjs out /app/csp
 
-# Tripwire (OPEN_ITEMS.md finding #3, 2026-07-06): the internal tracker
-# (OPEN_ITEMS.md / MEMORY.md) must never be compiled into a client-served
+# Tripwire: internal tracker content must never be compiled into a client-served
 # asset. If its canary ever lands in the static export, a build pipeline is
 # leaking internal content into a public bundle — fail the image build rather
 # than ship it. Mirrors the CI canary guard in .github/workflows/typecheck.yml.
@@ -56,7 +55,7 @@ RUN if grep -rIl 'PROVIAN-CANARY-OI-7c19' out >/dev/null 2>&1; then \
 FROM nginx:alpine
 
 COPY --from=auth_source /etc/nginx/.htpasswd /tmp/inherited.htpasswd
-# F42: the password arrives via a BuildKit secret mount (id=dashboard_pw), readable ONLY inside
+# The password arrives via a BuildKit secret mount (id=dashboard_pw), readable ONLY inside
 # this RUN at /run/secrets/dashboard_pw and never persisted to a layer or the image history. If
 # no password secret is provided, inherit the existing bcrypt hash from the source image.
 RUN --mount=type=secret,id=dashboard_pw \

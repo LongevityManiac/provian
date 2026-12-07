@@ -221,7 +221,7 @@ describe('M9r2 · the leg is validated at the WRITE boundary', () => {
   });
 });
 
-describe(' · settlement eligibility re-check (opts.requirePeHistoryStatus)', () => {
+describe('settlement eligibility re-check (opts.requirePeHistoryStatus)', () => {
   const READY = 'eligible';
 
   async function seedPeHistory(db: SettlementDb, peId: string, mintStatus: string): Promise<void> {
@@ -743,7 +743,7 @@ describe('unresolved batch listing (resume order)', () => {
   });
 });
 
-describe(' never-broadcast orphan reservations in a closed cycle', () => {
+describe('never-broadcast orphan reservations in a closed cycle', () => {
   const ATTEMPT = {
     nonce: 7, tx_hash: H(0xa1), kind: 'original' as const,
     max_fee_per_gas_wei: '1000000000', max_priority_fee_per_gas_wei: '100000000', gas_limit: '1000000',
@@ -808,7 +808,7 @@ describe(' never-broadcast orphan reservations in a closed cycle', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 // the store-level guards the reconciler, finality, and isolation rest on
 // ─────────────────────────────────────────────────────────────────────────────
-describe(' store guards', () => {
+describe('store guards', () => {
   const attempt = (nonce: number, hash: number, kind: 'original' | 'replacement' | 'retry_after_revert' | 'cancel') => ({
     nonce,
     tx_hash: H(hash),
@@ -948,7 +948,7 @@ describe(' store guards', () => {
   });
 });
 
-describe(' review · chain-evidence settlement (the kernel read paid at the safe block)', () => {
+describe('chain-evidence settlement (the kernel read paid at the safe block)', () => {
   const key = (n: number): string => claimKeyOf(`pe-${n}`, 'sole');
   const evidence = { safe_block: 42, reason: 'test', concluding_batch_id: null };
 

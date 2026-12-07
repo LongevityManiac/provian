@@ -109,7 +109,7 @@ export class FileActLedger implements ActLedger {
     this.persist();
   }
 
-  /** Drop the claims of processes that have exited (a live one is never dropped — round 7). */
+  /** Drop the claims of processes that have exited (a live one is never dropped). */
   pruneClaims(isAlive: (startKey: string) => boolean): void {
     const kept = this.claimed.filter((k) => isAlive(k));
     if (kept.length === this.claimed.length) return;
@@ -283,7 +283,7 @@ const LIGHT_PROGRAM_TTL_BOUND_MS = 60_000;
  */
 export const DISCOVERY_BOUND_MS = 250;
 /** Where every read is of the whole process table (macOS), the tracker reads a new harness's
- *  children from its first read and discovery takes them back when it binds it (round 3). */
+ *  children from its first read and discovery takes them back when it binds it. */
 export const DISCOVERY_FULL_READ_MS = 2_000;
 /** A command the audit saw is due to have sealed this long after its seal hold ends. */
 const AUDIT_DUE_MARGIN_MS = 60_000;
@@ -346,7 +346,7 @@ export class ProcessLanePlugin implements ObserverPlugin {
   private scanNo = 0;
   private firstSeenScan = new Map<string, number>();
   /** startKey → the program its latest fresh read showed, that read, and the last fresh read that showed
-   *  it running a different program (it exec'd since; round 18: a record change is no exec). */
+   *  it running a different program (it exec'd since; a record change is no exec). */
   private programSeen = new Map<string, { program: string; since: number; lastFresh: number; otherUntil?: number; comm?: string; lastNamed?: number }>();
   /** The first discovery read since the lane began reading (what was running then predates it). */
   private baseScan: number | null = null;
@@ -574,7 +574,7 @@ export class ProcessLanePlugin implements ObserverPlugin {
     if (this.opts.isAlive) return this.opts.isAlive(startKey);
     if (!this.opts.osLiveness && (this.opts.reader || this.opts.subtreeReader || this.opts.scanLight)) return true;
     // Unknown = keep: a read that cannot see this daemon itself (a failed `ps`, an unreadable /proc)
-    // says nothing about anyone, and dropping a live claim would let a harness copy launch (round 8).
+    // says nothing about anyone, and dropping a live claim would let a harness copy launch.
     if (this.platform === 'linux') {
       const read = this.opts.readEntry ?? readLinuxProcEntry;
       if (read(this.observerPid) === null) return true;
@@ -605,7 +605,7 @@ export class ProcessLanePlugin implements ObserverPlugin {
     let insideCommand = false;
     // Only a distinctive command shape marks an ancestor as one of the agent's commands: a bare
     // `bash` (a harness that feeds commands on stdin) is also a person's shell, and a harness started
-    // from that shell must still launch (round 8). Short shapes rely on claims alone.
+    // from that shell must still launch. Short shapes rely on claims alone.
     const distinctive = this.record !== null && this.record.mode === 'template' && this.record.template.length >= DISTINCTIVE_TEMPLATE_TOKENS;
     for (const [pid, startKey] of [...matches]) {
       if (this.namedByRecord({ startKey })) continue;
@@ -702,7 +702,7 @@ export class ProcessLanePlugin implements ObserverPlugin {
       // An exec that changed the process's name happened after every read that still showed the old
       // name, cached command line or not (review of release 93: a child the old program started
       // between its last fresh read and the exec is unknown, never the harness's). One that kept the
-      // name is placed after the last fresh read only (round 13).
+      // name is placed after the last fresh read only.
       const renamed = e.comm !== undefined && comm !== undefined && e.comm !== comm;
       const otherUntil = renamed ? Math.max(e.lastFresh, e.lastNamed ?? e.lastFresh) : e.lastFresh;
       this.programSeen.set(startKey, { program, since: this.scanNo, lastFresh: this.scanNo, otherUntil, ...named });
@@ -757,7 +757,7 @@ export class ProcessLanePlugin implements ObserverPlugin {
       const light = (this.opts.scanLight ?? scanLinuxLight)();
       const readEntry = this.opts.readEntry ?? readLinuxProcEntry;
       // A process's command line is read once and kept while its name stays; while no launcher is
-      // bound it is read again every 2 s, so an exec that keeps the name is still found (round 13).
+      // bound it is read again every 2 s, so an exec that keeps the name is still found.
       const ttl = this.launcherPids.size === 0 ? LIGHT_PROGRAM_TTL_UNBOUND_MS : LIGHT_PROGRAM_TTL_BOUND_MS;
       const launcherComms = new Set<string>();
       for (const [pid, key] of this.launcherPids) { const v = light.get(pid); if (v && v.startKey === key) launcherComms.add(v.comm); }
@@ -815,12 +815,12 @@ export class ProcessLanePlugin implements ObserverPlugin {
     // A read without the daemon's own process failed (a `ps` timeout, an unreadable /proc): it says
     // nothing — it neither unbinds a launcher nor counts as a sighting ( 5).
     if (!scan.some((e) => e.pid === this.observerPid)) {
-      this.lastLauncherSeenAtMs ??= now - 1;   // reads failing from the start still end in launcher_not_seen (round 16)
+      this.lastLauncherSeenAtMs ??= now - 1;   // reads failing from the start still end in launcher_not_seen
       return;
     }
     // A harness copy that has been part of one of the agent's commands never launches (unless the
     // agent's re-record named it). Is the agent's harness now ONLY such a copy (it restarted its harness
-    // from a command and the old one exited)? Then say so at once: the agent re-records (round 6).
+    // from a command and the old one exited)? Then say so at once: the agent re-records.
     // The harness runs only inside one of the agent's commands (it restarted its harness from a command
     // and the old one exited): flagged once that has lasted past a supervisor's restart gap, so the
     // agent re-records from its new harness ( : never a false alarm in the gap).
@@ -857,8 +857,8 @@ export class ProcessLanePlugin implements ObserverPlugin {
       // The last read that showed it running something else (it exec'd since): a child seen by then may
       // be the earlier program's. Never read so: at the first read since the lane began reading, what
       // was already running is unknown; a harness that appeared later, already the harness, started
-      // the children first seen with it (round 14). Found by the audit before discovery ever read the
-      // table: every child is unknown (round 15).
+      // the children first seen with it. Found by the audit before discovery ever read the
+      // table: every child is unknown.
       const seen = this.firstSeenScan.get(startKey);
       const read = this.programSeen.get(startKey);
       const current = programOfLauncher(startKey);
@@ -868,10 +868,10 @@ export class ProcessLanePlugin implements ObserverPlugin {
         ?? (seen === undefined ? (this.baseScan === null ? Infinity : this.scanNo) : seen === this.baseScan ? seen : seen - 1);
       // Beside a harness already bound, this read is the first to show it as the harness, after one
       // that showed it running something else: a child also first read now, which the lane's own reads
-      // have not seen either, may have been started by the program before the exec — unknown (round 14;
-      // discovery runs every read while a launcher is bound, so it can bind a harness in the very read
+      // have not seen either, may have been started by the program before the exec — unknown
+      // (discovery runs every read while a launcher is bound, so it can bind a harness in the very read
       // it exec'd, before the tracker reads that child). With no harness bound it is the harness
-      // restarting, whose first command in that read is its own (round 12).
+      // restarting, whose first command in that read is its own.
       const besideBound = [...this.launcherPids].some(([q, k]) => q !== pid && found.get(q) === k);
       const execdThisRead = besideBound && read !== undefined && read.program === current && read.since === this.scanNo && read.otherUntil !== undefined;
       for (const e of scan) {
@@ -934,7 +934,7 @@ export class ProcessLanePlugin implements ObserverPlugin {
         this.lastFullAtMs = now;
         snapshot = this.reader.read();
         // A read that failed (`ps` timed out, /proc unreadable) shows nothing at all: it says nothing
-        // about any process, so it is never judged — a running command never looks finished (round 9).
+        // about any process, so it is never judged — a running command never looks finished.
         // The lane's state is still judged, so reads that keep failing end in `launcher_not_seen`.
         if (snapshot.procs.size === 0) { this.lastFullTrusted = false; this.updateDriftState(now); return; }
         this.lastFullKeys = new Set(snapshot.procs.keys());
@@ -973,7 +973,7 @@ export class ProcessLanePlugin implements ObserverPlugin {
     if (!scan) return;
     let snap: ProcSnapshot;
     try { snap = scan(); } catch { return; }
-    if (![...snap.procs.values()].some((e) => e.pid === this.observerPid)) return;   // a failed read (round 15)
+    if (![...snap.procs.values()].some((e) => e.pid === this.observerPid)) return;   // a failed read
     const launchers = new Map<number, ProcEntry>();
     const byPid = new Map<number, ProcEntry>();
     for (const e of snap.procs.values()) byPid.set(e.pid, e);

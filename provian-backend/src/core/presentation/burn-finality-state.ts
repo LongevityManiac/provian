@@ -26,8 +26,8 @@ export interface DocReader {
 }
 
 /**
- * The finality of a stored burn row. A recorded row with no `finality` was recorded before this
- * ruling, when a burn was recorded only AT finality — it is final. A revoked row is failed.
+ * The finality of a stored burn row. A recorded row with no `finality` was recorded before
+ * provisional burns, when a burn was recorded only AT finality — it is final. A revoked row is failed.
  */
 export function burnFinalityOf(row: Record<string, unknown> | undefined): BurnFinality | null {
   if (!row) return null;

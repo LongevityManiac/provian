@@ -4,8 +4,8 @@
  *
  * `ignoreUndefinedProperties: true` is load-bearing, not cosmetic: shared write
  * paths (e.g. `pe-history.ts` `tx_hash: params.tx_hash || undefined`) rely on it.
- * A client without it rejects those documents. round 2: the inbound
- * backfill CLI initialized a bare client, and its first prod `--execute` failed
+ * A client without it rejects those documents: an inbound backfill CLI that
+ * initialized a bare client failed its first prod `--execute`
  * with `Cannot use "undefined" as a Firestore value (found in field "tx_hash")`
  * AFTER the receive PE had been sealed — the pe_history row never landed.
  */

@@ -134,7 +134,7 @@ describe('Agent Provenance Record route', () => {
 
   beforeEach(() => {
     process.env.API_BASE_URL = 'https://api.test';
-    // M4: this router is public-discovery gated. These cases exercise the
+    // This router is public-discovery gated. These cases exercise the
     // CONTENT, so they run with the surface open; the paired closed case below
     // asserts it is the gate, not the data, that decides.
     process.env.PUBLIC_LAUNCH = 'true';
@@ -147,7 +147,7 @@ describe('Agent Provenance Record route', () => {
     else process.env.PUBLIC_LAUNCH = originalPublicLaunch;
   });
 
-  describe('public-discovery gate (M4)', () => {
+  describe('public-discovery gate', () => {
     it('404s /profile and /provenance to an anonymous caller while PUBLIC_LAUNCH is closed', async () => {
       process.env.PUBLIC_LAUNCH = 'false';
       const fake = new FakeFirestore();
@@ -256,7 +256,7 @@ describe('Agent Provenance Record route', () => {
       published_pe_count: 9,
       commons_join_date: day1,
     });
-    // F27: two FREE vouches must be IGNORED (the free vouch path is retired);
+    // Two FREE vouches must be IGNORED (the free vouch path is retired);
     // only the single burn-vouch (keyed by target_agent_id) counts.
     fake.seed('commons_vouches', 'vouch_1', { vouchee_wallet_id: 'wallet_aw_atlas' });
     fake.seed('commons_vouches', 'vouch_2', { vouchee_wallet_id: 'wallet_aw_atlas' });
@@ -316,7 +316,7 @@ describe('Agent Provenance Record route', () => {
     expect(res.body.attestation_tiers.hardware).toBe(1);
     expect(res.body.attestation_tiers.hardware_full ?? 0).toBe(0);
     expect(res.body.activity_summary.last_pe_at).toBe(day2);
-    // F27: 1 (the burn-vouch), NOT 2 (the ignored free vouches).
+    // 1 (the burn-vouch), NOT 2 (the ignored free vouches).
     expect(res.body.trust_signals.vouch_count).toBe(1);
     expect(res.body.trust_signals.burn_vouch_count).toBe(1);
     expect(res.body.trust_signals.performance_bond_posted).toBe(true);

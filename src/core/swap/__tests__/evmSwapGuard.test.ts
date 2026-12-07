@@ -205,7 +205,7 @@ describe(' LI.FI EVM source — real quotes on Base, Arbitrum and Optimism', () 
     });
 });
 
-// ── round 2: the Diamond calldata, decoded ──────────────────────────────────────────
+// ── the Diamond calldata, decoded ──────────────────────────────────────────────────
 const BRIDGE_DATA = '(bytes32 transactionId, string bridge, string integrator, address referrer, address sendingAssetId, address receiver, uint256 minAmount, uint256 destinationChainId, bool hasSourceSwaps, bool hasDestinationCall)';
 const SWAP_DATA = '(address callTo, address approveTo, address sendingAssetId, address receivingAssetId, uint256 fromAmount, bytes callData, bool requiresDeposit)';
 const MAYAN_DATA = '(bytes32 nonEVMReceiver, address mayanProtocol, bytes protocolData, address swapProtocol, bytes swapData, address middleToken, uint256 minMiddleAmount, address refundRecipient, uint256 mayanAmountIn)';
@@ -276,7 +276,7 @@ const M = { nonEVMReceiver: 0, mayanProtocol: 1, swapProtocol: 3, swapData: 4, m
 /** BridgeData indices. */
 const B = { receiver: 5, minAmount: 6, destinationChainId: 7, hasDestinationCall: 9 } as const;
 
-describe(' round 2 — LI.FI EVM → Solana: the Mayan calldata is decoded and bound to the review', () => {
+describe('LI.FI EVM → Solana: the Mayan calldata is decoded and bound to the review', () => {
     const passes = FIX.lifi.filter((f) => f.expect === 'pass');
     const dexLegs = FIX.lifi.filter((f) => f.expect === 'refuse');
     const usdc = passes.find((f) => f.source.includes('none-8453-usdc-to-sol'))!;
@@ -385,7 +385,7 @@ describe(' round 2 — LI.FI EVM → Solana: the Mayan calldata is decoded and b
         expect(check(usdc, mutateLifi(usdc, ({ params }) => { params[P.cancelFee] = 10_000_000n; }))).toBe('lifi_relayer_fee');
     });
 
-    it(' round 3 — every live order meets the amount SHOWN less the slippage shown, in auction mode 2 or 3', () => {
+    it('every live order meets the amount SHOWN less the slippage shown, in auction mode 2 or 3', () => {
         for (const f of passes) {
             const t = FACET.parseTransaction({ data: f.transactionRequest.data })!;
             const o = SWIFT.decodeFunctionData('createOrderWithToken', (t.args.mayanData as ethers.Result)[2] as string);
@@ -396,9 +396,9 @@ describe(' round 2 — LI.FI EVM → Solana: the Mayan calldata is decoded and b
         }
     });
 
-    it('RED (round 3): toAmountMin and the order minimum at 10% of an honest toAmount — a filler keeps ~90%', () => {
+    it('RED: toAmountMin and the order minimum at 10% of an honest toAmount — a filler keeps ~90%', () => {
         // The relay keeps toAmount (what the screen shows) honest and moves toAmountMin and the
-        // Swift minimum together, so every round-2 check (order ≥ toAmountMin) passes.
+        // Swift minimum together, so every order-binding check (order ≥ toAmountMin) passes.
         const shown = BigInt(usdc.review.toAmountAtomic); // SOL, 9 decimals
         const tenth = shown / 10n;
         const data = mutateLifi(usdc, ({ params }) => { params[P.minAmountOut] = tenth / 10n; });
@@ -411,7 +411,7 @@ describe(' round 2 — LI.FI EVM → Solana: the Mayan calldata is decoded and b
         expect(check(usdc, data, { minOutAtomic: tenth, slippageBps: 9000 })).toBe('pass');
     });
 
-    it('RED (round 3): an auction mode outside {2, 3}', () => {
+    it('RED: an auction mode outside {2, 3}', () => {
         for (const mode of [0, 1, 4, 255]) {
             expect(check(usdc, mutateLifi(usdc, ({ params }) => { params[P.auctionMode] = mode; }))).toBe('lifi_auction_mode');
         }

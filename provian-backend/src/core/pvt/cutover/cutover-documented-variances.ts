@@ -102,13 +102,13 @@ export function judgeC1(
     : 'fail';
 }
 
-// ─── C6: the legacy Genesis pool/ledger variance (downgrade,) ──
+// ─── C6: the legacy Genesis pool/ledger variance (downgrade) ──
 
 /**
  * The one evidenced C6 variance: the wallet-ledger total exceeds the pool
  * counter by 0.0002010601167 PVT. Its cause is the deleted launch-cleanup
- * script that decremented `pool_minted_pvt` with no ledger write (;
- * removed the script and `judgeC6Downgrade` re-derives both proofs on
+ * script that decremented `pool_minted_pvt` with no ledger write (the script
+ * is removed and `judgeC6Downgrade` re-derives both proofs on
  * every run). Pinned as the DELTA, not the two totals, because every surviving
  * writer moves pool and ledger together by the same amount
  * (`genesis-pool-counter.ts`), which preserves the delta and nothing else.

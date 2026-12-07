@@ -63,7 +63,7 @@ const REFUSAL_INPUTS: ReadonlyArray<readonly [DeployStep, DeployGateState]> = [
   ['stamp', state()],
 ];
 
-describe(' · the deploy sequence admits in order', () => {
+describe('the deploy sequence admits in order', () => {
   it('POSITIVE CONTROL — the happy path admits at every step, so the judge is not hardwired to refuse', () => {
     let s = state();
     const admitted: DeployStep[] = [];
@@ -89,7 +89,7 @@ describe(' · the deploy sequence admits in order', () => {
   });
 });
 
-describe(' · NEGATIVE CONTROLS — each way the pair can diverge is refused', () => {
+describe('NEGATIVE CONTROLS — each way the pair can diverge is refused', () => {
   it('publish-first is enforced: stamping before publishing is refused as publish_missing', () => {
     expectRefusal(
       judgeDeployStep('stamp', state({
@@ -205,7 +205,7 @@ describe(' · NEGATIVE CONTROLS — each way the pair can diverge is refused', (
   });
 });
 
-describe(' · the final-state invariant is independently checkable', () => {
+describe('the final-state invariant is independently checkable', () => {
   it('refuses a run that left the working tree stamped', () => {
     expectRefusal(
       judgeFinalState(state({ publishedReportHead: HEAD, stampValue: HEAD })),
@@ -237,7 +237,7 @@ describe(' · the final-state invariant is independently checkable', () => {
   });
 });
 
-describe(' · judgeDeployStampReady — the shell deploy entrypoint stamp guard', () => {
+describe('judgeDeployStampReady — the shell deploy entrypoint stamp guard', () => {
   const STAMP = 'a395b89a091529b7e0006adcec43c246698f241d';
 
   it('POSITIVE CONTROL — a stamp equal to HEAD admits, so the guard is not hardwired to refuse', () => {
@@ -284,7 +284,7 @@ describe(' · judgeDeployStampReady — the shell deploy entrypoint stamp guard'
   });
 });
 
-describe(' · reachability sweep — no refusal branch is unreachable', () => {
+describe('reachability sweep — no refusal branch is unreachable', () => {
   it('every declared refusal reason was actually observed firing', () => {
     // An enumerated guard whose branches are never exercised is indistinguishable
     // from a guard that cannot fire. Reported as a set difference so a NEW reason

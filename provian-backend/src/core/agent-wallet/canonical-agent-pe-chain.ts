@@ -25,7 +25,7 @@ export const CANONICAL_AGENT_STORED_PE_KEYS = Object.freeze([
   'durability', 'input_origins', 'output_digests', 'witness_class', 'witnessed_at_ms',
 ] as const);
 
-// `input_origins` (Prompt 1) is a FORWARD-ONLY field written ONLY when the
+// `input_origins` is a FORWARD-ONLY field written ONLY when the
 // producer observed inputs (present-empty `[]` or present-populated); an absent
 // PE omits the key entirely, so a legacy `agent_bank_generate_pe` doc — every PE
 // written before this change — carries none. It is therefore OPTIONAL here, the
@@ -37,7 +37,7 @@ export const CANONICAL_AGENT_STORED_PE_KEYS = Object.freeze([
 // reject every pre-existing agent PE .
 const CANONICAL_AGENT_OPTIONAL_STORED_KEYS: ReadonlySet<string> = new Set([
   'input_origins',
-  // Trust Layer build (2026-09-16): `output_digests` is forward-only + hashed exactly like
+  // `output_digests` is forward-only + hashed exactly like
   // `input_origins`; `witness_class` / `witnessed_at_ms` are relay-assigned and UNHASHED (the
   // hash re-derivation below never reads them), so a legacy doc without them validates unchanged.
   'output_digests', 'witness_class', 'witnessed_at_ms',
@@ -74,9 +74,9 @@ export const DEVICE_SUBMIT_STORED_PE_KEYS = Object.freeze([
 // exists to resolve, leaving those rows held forever.
 const DEVICE_SUBMIT_OPTIONAL_STORED_KEYS: ReadonlySet<string> = new Set([
   'description', 'intent_text',
-  // Trust Layer build (2026-09-16): see the canonical-shape note above.
+  // See the canonical-shape note above.
   'output_digests', 'witness_class', 'witnessed_at_ms',
-  // `input_origins` (Prompt 1) is written only when the device observed inputs;
+  // `input_origins` is written only when the device observed inputs;
   // an absent device PE omits it, as does every device PE written before this
   // change. Optional here for the same reason it is optional on the canonical
   // shape — the deviceSubmitPeHash re-derivation is the integrity anchor.
@@ -203,7 +203,7 @@ export function canonicalAgentPeHash(raw: Record<string, unknown>): string {
     // reproduced byte-identically. Present (`[]` or populated) only for a doc
     // that actually observed inputs.
     input_origins: raw.input_origins,
-    // Trust Layer build §2.3: forward-only exactly like input_origins (absent → dropped → same hash).
+    // Forward-only exactly like input_origins (absent → dropped → same hash).
     output_digests: raw.output_digests,
   };
   const serialized = stableStringify(canonical);

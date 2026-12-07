@@ -143,7 +143,7 @@ class ProvianCloudKeychainSync: NSObject {
     }
   }
 
-  // MARK: - migrateAccessibility (M-4)
+  // MARK: - migrateAccessibility
 
   @objc
   func migrateAccessibility(_ key: String,
@@ -298,7 +298,7 @@ class ProvianCloudKeychainSync: NSObject {
     }
   }
 
-  // MARK: - verifySync (C-6; A2)
+  // MARK: - verifySync
   // Post-store confirmation that the backup can actually reach iCloud Keychain.
   //
   // Returns TRUE only when BOTH hold:
@@ -350,7 +350,7 @@ class ProvianCloudKeychainSync: NSObject {
   }
 
   // MARK: - isSyncVerified — iCloud-account AVAILABILITY probe (exposed to JS as isSyncAvailable)
-  // NOTE (A2): this is NOT a per-item sync confirmation despite the historical name. It
+  // NOTE: this is NOT a per-item sync confirmation despite the historical name. It
   // answers only "is an iCloud account signed in at all", which is why the TS layer exposes it
   // as `isSyncAvailable()` and the recovery screen uses it to decide whether cloud recovery is
   // even possible. Per-backup confirmation is `verifySync` above. ubiquityIdentityToken is

@@ -305,7 +305,7 @@ describe('anchoring (docs before transactions, idempotent, crash-resumable)', ()
       .rejects.toThrow('!= planned');
   });
 
-  it(' takeoverUnanchored: replaces UNANCHORED crash debris, never an anchored partition', async () => {
+  it('takeoverUnanchored: replaces UNANCHORED crash debris, never an anchored partition', async () => {
     const fake = createFakeFirestore();
     const db = fake as unknown as SegmentedAnchorDb;
     const chain = new FakeAnchorChain();
@@ -339,7 +339,7 @@ describe('anchoring (docs before transactions, idempotent, crash-resumable)', ()
       .toBe(freshSameShape.aggregate_root);
   });
 
-  it(' NEGATIVE CONTROL: takeoverUnanchored still refuses when the stored partition is anchored', async () => {
+  it('NEGATIVE CONTROL: takeoverUnanchored still refuses when the stored partition is anchored', async () => {
     const fake = createFakeFirestore();
     const db = fake as unknown as SegmentedAnchorDb;
     const chain = new FakeAnchorChain();

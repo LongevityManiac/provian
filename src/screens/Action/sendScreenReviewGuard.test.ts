@@ -1,5 +1,5 @@
 /**
- * SendScreen review guard and recipient address (2026-10-17, review rounds 2–3). RN screens cannot
+ * SendScreen review guard and recipient address. RN screens cannot
  * be imported under vitest, so this is a SOURCE scan: every protection check and the send read the
  * same whitespace-free `recipientAddress`; Continue runs one at a time and only the run that opens
  * the review writes what it checked; Confirm refuses any other recipient, amount, asset or chain;
@@ -74,7 +74,7 @@ export function scanSendReviewGuard(src: string): string[] {
     if (refusal < 0 || faceId < 0 || refusal > faceId) {
         v.push('handleConfirm must refuse a recipient, amount, asset or chain other than the reviewed one');
     }
-    // A preflight that never answers must not hold the in-flight guard forever (round 4).
+    // A preflight that never answers must not hold the in-flight guard forever.
     if ((cont.match(/await withTimeout\(solanaTransactionService\.(?:sol|spl)SendSolRequirement\(/g) ?? []).length !== 2) {
         v.push('both Solana fee preflights must be bounded by withTimeout');
     }
@@ -107,7 +107,7 @@ describe('SendScreen — one recipient address, one reviewed send (source scan)'
         expect(scanSendReviewGuard(trimmed)).toContain('a check or send reads the raw recipient text instead of recipientAddress');
     });
 
-    it('RED (round 3): a second Continue re-arming the review, or a review opened without the snapshot, is detected', () => {
+    it('RED: a second Continue re-arming the review, or a review opened without the snapshot, is detected', () => {
         const reentrant = src.replace("if (continueInFlightRef.current) return;\n        continueInFlightRef.current = true;\n        try {", "try {");
         expect(reentrant).not.toBe(src);
         expect(scanSendReviewGuard(reentrant)).toContain('handleContinue must refuse to run twice at once (continueInFlightRef)');
@@ -122,7 +122,7 @@ describe('SendScreen — one recipient address, one reviewed send (source scan)'
         expect(scanSendReviewGuard(narrow)).toContain('handleConfirm must refuse a recipient, amount, asset or chain other than the reviewed one');
     });
 
-    it('RED (round 4): a refusal that alerts but carries on to Face ID (no return), or one placed after the prompt, is detected', () => {
+    it('RED: a refusal that alerts but carries on to Face ID (no return), or one placed after the prompt, is detected', () => {
         const noReturn = src.replace("            Alert.alert(t('common.errorTitle'), t('send.reviewAgain'));\n            setStep('input');\n            return;\n", "            Alert.alert(t('common.errorTitle'), t('send.reviewAgain'));\n            setStep('input');\n");
         expect(noReturn).not.toBe(src);
         expect(scanSendReviewGuard(noReturn)).toContain('handleConfirm must refuse a recipient, amount, asset or chain other than the reviewed one');
@@ -139,7 +139,7 @@ describe('SwapScreen — the review names the amount that executes (source scan)
         expect(scanSwapReviewAmount(src)).toEqual([]);
     });
 
-    it('RED (round 2): a review showing the raw text ("1,000" while 1 executes) is detected', () => {
+    it('RED: a review showing the raw text ("1,000" while 1 executes) is detected', () => {
         const old = src.replace('{reviewPayAmount} {onChain(fromAsset)}', '{amount} {onChain(fromAsset)}');
         expect(old).not.toBe(src);
         expect(scanSwapReviewAmount(old)).toContain('the swap review must show reviewPayAmount, the amount that executes');

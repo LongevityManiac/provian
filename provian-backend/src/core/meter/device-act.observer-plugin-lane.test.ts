@@ -1,5 +1,5 @@
 /**
- * A third-party observer plugin is never a built-in lane (follow-up, 2026-10-23).
+ * A third-party observer plugin is never a built-in lane.
  *
  * The observer stamps its gateway-plugin marker (`metadata.source: 'observer_plugin'` +
  * `metadata.observer_plugin: <name>`) on EVERY PE a plugin registered through `registerPlugin` hands

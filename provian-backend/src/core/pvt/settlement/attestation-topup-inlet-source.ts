@@ -221,8 +221,8 @@ export function createAttestationTopupInletSource(
           else actRows.set(leg as PayoutLegRole, row);
         }
         if (actRows.size === 0) continue; // act not registered yet: the inline lift will carry it
-        // Legs already topped up are skipped PER LEG below, never the PE whole (round-3
-        // reviewer): a run that died between two legs' registrations must repair the missing
+        // Legs already topped up are skipped PER LEG below, never the PE whole:
+        // a run that died between two legs' registrations must repair the missing
         // leg on the next run, or the stranded leg (typically the human beneficiary's share)
         // would never mint. Mint-once does not depend on this check — `deriveTopupClaimId`
         // folds only (pe, leg), so a re-offer hits the same doc id and `registerClaim`
@@ -237,7 +237,7 @@ export function createAttestationTopupInletSource(
         const peKey = normalizePeId(peId);
         const splitSnap = await db.collection(PE_SPLIT_COLLECTION).doc(peKey).get();
         const actLegs: ActLegRow[] = [];
-        // round 2 — with a frozen split the delta is cut over ALL frozen legs at their
+        // With a frozen split the delta is cut over ALL frozen legs at their
         // FROZEN points (so every leg's share is fixed by the split, not by which rows happen to
         // exist), and offered PER LEG only where that leg's act row exists and matches. A frozen
         // leg with no row yet (one a per-claim check withheld, or a leg-sum correction left to
@@ -275,7 +275,7 @@ export function createAttestationTopupInletSource(
           }
           if (malformed) continue;
         }
-        // ONE UNIFORM SPLIT (round-4 + round-5 reviewers): the act rows must sum to EXACTLY
+        // ONE UNIFORM SPLIT: the act rows must sum to EXACTLY
         // the PE's sealed base. Two failure shapes hide behind anything looser. (a) PARTIAL:
         // the standard inlet registers one leg per transaction, so a run that died between two
         // legs leaves rows that sum to LESS than base; `lifted − Σ` would then include the

@@ -357,7 +357,7 @@ describe('wrapFetchWithX402', () => {
   });
 });
 
-describe('wrapFetchWithX402 — per-payment ceiling (F31)', () => {
+describe('wrapFetchWithX402 — per-payment ceiling', () => {
   beforeEach(() => vi.clearAllMocks());
   afterEach(() => vi.unstubAllGlobals());
 

@@ -8,7 +8,7 @@
  * cleanup script that decremented the counter with no matching ledger write —
  * and a counter that can go down is a counter whose cap can be re-opened.
  *
- * the standing rule (M0 §9-Q3): gate every writer monotonic, rather than remove the
+ * The standing rule: gate every writer monotonic, rather than remove the
  * cleanup script. So:
  *
  * - Every write of the counter passes `admitMonotonicPoolCounterWrite` first.

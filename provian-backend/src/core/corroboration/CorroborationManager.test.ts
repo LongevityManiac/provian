@@ -1,15 +1,14 @@
 /**
- * Backend CorroborationManager - regression coverage for the Pass-2
- * Capability-Truthfulness Audit findings #5 and #31.
+ * Backend CorroborationManager - regression coverage for two defects.
  *
- * #5 (HIGH): the three first-party economic emitters (escrow/promise/job)
+ * (1) The three first-party economic emitters (escrow/promise/job)
  *   hardcoded targetPeHash:'' so the manager falsy-guarded and the corroborated
  *   tier was unreachable. The manager ALSO read `.hash` from pe_history, whose
  *   canonical hash field is actually `peHash` - so even a supplied hash would
  *   mismatch. These tests pin both halves: resolveTargetPeHash reads the real
  *   hash, and emitBackendCorroboration validates against pe_history.peHash.
  *
- * #31 (LOW): client-submitted corroboration_signal PEs never upgraded their
+ * (2) Client-submitted corroboration_signal PEs never upgraded their
  *   target. applyClientCorroboration is the new consumer: validate target
  *   exists, verified gate (hash match), not-self (authenticated submitter), then
  *   upgrade the target's corroboration_status.
@@ -40,7 +39,7 @@ beforeEach(() => {
   mockGeneratePE.mockResolvedValue({ peId: 'pe_corr', peHash: 'corrhash', prevHash: 'prev' });
 });
 
-describe('resolveTargetPeHash (Pass-2 #5)', () => {
+describe('resolveTargetPeHash', () => {
   it('returns the canonical peHash field from pe_history', async () => {
     const fs = createFakeFirestore();
     fs.store.set('pe_history/pe_target', { peHash: 'realhash', userId: 'userA' });
@@ -60,7 +59,7 @@ describe('resolveTargetPeHash (Pass-2 #5)', () => {
   });
 });
 
-describe('emitBackendCorroboration - validates against pe_history.peHash (Pass-2 #5)', () => {
+describe('emitBackendCorroboration - validates against pe_history.peHash', () => {
   it('emits the corroboration PE and upgrades the target when the real peHash matches', async () => {
     const fs = createFakeFirestore();
     // Production-shaped pe_history doc: canonical hash lives under `peHash`,
@@ -160,7 +159,7 @@ describe('emitBackendCorroboration - validates against pe_history.peHash (Pass-2
   });
 });
 
-describe('applyClientCorroboration - client-submitted corroboration consumer (Pass-2 #31)', () => {
+describe('applyClientCorroboration - client-submitted corroboration consumer', () => {
   function seedTarget(fs: FakeFirestore, authorUserId: string, hash = 'targethash'): void {
     // Production-shaped pair from the shared builder: envelope (authoritative
     // author + canonical hash) + derived pe_history mirror (peHash, no hash/metadata).

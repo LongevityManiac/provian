@@ -1,7 +1,7 @@
 /**
  * BIP-39 mnemonic → seed (PBKDF2-HMAC-SHA512, 2048 rounds, salt "mnemonic" + passphrase, NFKD),
  * byte-identical to @scure/bip39 `mnemonicToSeedSync`, but giving the JS thread back between
- * rounds (findings, 2026-10-23). On the phone the synchronous version held the screens for
+ * rounds. On the phone the synchronous version held the screens for
  * about a second right at unlock, where the wallet confirms its seed derives to its address.
  */
 import { hmac } from '@noble/hashes/hmac';

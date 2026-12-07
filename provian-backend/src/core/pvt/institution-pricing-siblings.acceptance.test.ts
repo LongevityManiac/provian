@@ -1,5 +1,5 @@
 /**
- * F-A2-3 — institution pricing, driven through the REAL accrual for EVERY
+ * Institution pricing, driven through the REAL accrual for EVERY
  * lifecycle type, not just one funding + one completion representative.
  *
  * The seven institution pricing types share a byte-identical matrix row
@@ -138,7 +138,7 @@ beforeEach(() => {
   mockDb.ops.length = 0;
 });
 
-describe('F-A2-3 — every institution pricing type prices eligible through the REAL accrual', () => {
+describe('every institution pricing type prices eligible through the REAL accrual', () => {
   it.each(ALL_TYPES.map((t) => [t]))(
     '%s seals eligible with a verified stamp + canonical event id + durable inlet',
     async (actionType) => {

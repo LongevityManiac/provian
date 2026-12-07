@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-// Pass-3 (failure-path) fixes on the mobile Promise/QR surface. The relay / PE /
+// Failure-path behavior on the mobile Promise/QR surface. The relay / PE /
 // corroboration deps are mocked (same pattern as PromiseCloseout.test) so these
 // isolate PromiseService's parse / import / accept / reconcile logic.
 //
-// Findings covered:
+// Cases covered:
 //   #36  parseQRPayload accepts a non-string creatorAddress → .slice() crash
 //   #14  a non-numeric dueDate/timestamp persists → format(new Date(bad)) crash
 //   #46  validateTextField no-ops on a non-string creatorName → bypass + bloat
@@ -24,7 +24,7 @@ const relay = vi.hoisted(() => ({
   subscribeToPromise: vi.fn(() => () => undefined),
 }));
 
-// The detailed read derives from the plain one, as the service's own does (2026-10-17).
+// The detailed read derives from the plain one, as the service's own does.
 Object.assign(relay, {
   checkPromiseStatusDetailed: vi.fn(async (...args: unknown[]) => {
     const doc = await (relay.checkPromiseStatus as unknown as (...a: unknown[]) => Promise<unknown>)(...args);
@@ -74,7 +74,7 @@ function qr(over: Record<string, unknown>): PromiseQRPayload {
   } as unknown as PromiseQRPayload;
 }
 
-describe('PromiseService — Pass-3 input validation', () => {
+describe('PromiseService — input validation', () => {
   beforeEach(async () => {
     await PromiseService.deleteAllPromises();
   });
@@ -164,7 +164,7 @@ describe('PromiseService — Pass-3 input validation', () => {
 });
 
 // ── #29 creator-side reconcile of a relay 'rejected' status ────────────────
-describe('PromiseService — Pass-3 #29 reject reconcile', () => {
+describe('PromiseService — reject reconcile', () => {
   beforeEach(async () => {
     await PromiseService.deleteAllPromises();
     relay.checkPromiseStatus.mockReset();

@@ -9,8 +9,8 @@ import "../src/ProvianCourtV2.sol";
 import "./MockTokens.sol"; // MockUSDC, MockPVT, MockBlacklistUSDC, MockBlacklistPVT
 
 /**
- * @title ProvianEscrowV4Pass3Test
- * @notice Pass-3 failure-path regression suite for ProvianEscrowV4.
+ * @title ProvianEscrowV4HardeningTest
+ * @notice Failure-path regression suite for ProvianEscrowV4.
  *
  *   #4  — EscrowV4 Disputed state had NO permissionless / timeout exit; admin or
  *         court inaction froze a good-faith depositor's principal indefinitely.
@@ -25,7 +25,7 @@ import "./MockTokens.sol"; // MockUSDC, MockPVT, MockBlacklistUSDC, MockBlacklis
  * Each block includes the fail-before evidence (the frozen dead-ends / the token
  * revert that would have bricked an atomic push) alongside the pass-after proof.
  */
-contract ProvianEscrowV4Pass3Test is Test {
+contract ProvianEscrowV4HardeningTest is Test {
     ProvianEscrowV4 public escrow;
     MockUSDC public usdc;
     MockPVT public pvt;

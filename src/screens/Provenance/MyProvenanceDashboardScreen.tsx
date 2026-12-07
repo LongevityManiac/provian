@@ -421,8 +421,7 @@ export default function MyProvenanceDashboardScreen({ navigation }: MyProvenance
             // for the slow accrual endpoint or unrelated network sections.
             // The economic governance router is a dormant PVT9 candidate (not
             // mounted), so the active-proposals count is not polled here — it
-            // would only ever hit a permanent 503 and read 0 (audit 2026-08-05
-            // finding 23). The governance card shows the live phase + points instead.
+            // would only ever hit a permanent 503 and read 0. The governance card shows the live phase + points instead.
             await Promise.allSettled([
                 loadAccrual(),
                 loadHistory(0),
@@ -861,7 +860,7 @@ export default function MyProvenanceDashboardScreen({ navigation }: MyProvenance
                 {/* : the paid PE Archive — and its "Archive full — add 1 GB for $5" prompt. */}
                 <ArchiveCard />
 
-                {/* Trust Layer §2.3: the actor's own reputation vocabulary — the
+                {/* The actor's own reputation vocabulary — the
                     live read a counterparty would see in a presentation. */}
                 <ActionTouchable
                     style={styles.reputationRow}
@@ -1280,7 +1279,7 @@ const styles = StyleSheet.create({
         shadowOffset: { width: 0, height: 0 },
     },
 
-    // Trust Layer §2.3 own-profile entry row
+    // Trust Layer own-profile entry row
     reputationRow: {
         flexDirection: 'row',
         alignItems: 'center',

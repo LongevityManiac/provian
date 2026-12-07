@@ -1,4 +1,4 @@
-/** Trust Layer build §2.3/§2.8 — relay-composed lanes derive their witness class by identifier type. */
+/** Relay-composed lanes derive their witness class by identifier type. */
 import { deriveEmitterWitnessClass, deriveOutputDigestsFromMetadata } from './emitter-witness';
 
 const TX = `0x${'ab'.repeat(32)}`;

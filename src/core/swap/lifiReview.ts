@@ -124,7 +124,7 @@ export type EvmReviewed = Pick<LifiEvmSourceExpectation, 'minOutAtomic' | 'provi
 
 /**
  * The slippage the review displays, in basis points, rounded DOWN: a fractional basis point never
- * loosens the minimum the bridge order must meet (round 3).
+ * loosens the minimum the bridge order must meet.
  */
 export function displayedBps(slippagePercent: number): number {
     return Math.floor(slippagePercent * 100 + 1e-9);

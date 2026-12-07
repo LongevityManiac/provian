@@ -10,7 +10,7 @@ const SOL_USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
 const SOL_SYSTEM = '11111111111111111111111111111111';
 const EVM_ADDR = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 
-describe('AddressValidator — EVM checksum (EIP-55, 2026-10-17)', () => {
+describe('AddressValidator — EVM checksum (EIP-55)', () => {
     const USDC_BASE = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
     it('takes a correctly checksummed, an all-lowercase and an all-uppercase address', () => {
         expect(detectAddressChain(USDC_BASE)).toBe('ethereum');

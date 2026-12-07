@@ -117,7 +117,7 @@ describe('readAgreedBaseNativeTransfersTo', () => {
     expect(rejectedWhileSlowInFlight).toBe(false);
   });
 
-  it('review r1: a block that fails fast never leaves a sibling block\'s reads running after the read returns', async () => {
+  it('a block that fails fast never leaves a sibling block\'s reads running after the read returns', async () => {
     let releaseHeld: () => void = () => {};
     const held = new Promise<void>((resolve) => { releaseHeld = resolve; });
     let heldSettled = false;

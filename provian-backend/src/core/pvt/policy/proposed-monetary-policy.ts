@@ -130,7 +130,7 @@ export interface ProposedMonetaryPolicyTemplate {
    */
   readonly hardwarePricingMeasuredSchemes: readonly string[];
   /**
-   * (; ): what an action type with no
+   * What an action type with no
    * named row does — recorded at its witness class with no mint, queued only from a witnessed
    * class, earning only from a signed row's effective time. The SAME object the action-policy
    * manifest declares (`unknown_action_policy`, emitted into the matrix as
@@ -159,13 +159,12 @@ export const PROPOSED_MONETARY_POLICY_TEMPLATE: ProposedMonetaryPolicyTemplate =
   actions: Object.freeze(actions),
 });
 
-// SUPERSEDES the daily-boundary fields below: the daily
+// The daily-boundary fields below no longer describe pricing: the daily
 // diminishing-returns rate cut is removed entirely (dailyDiminishingBps seals a
 // constant 10_000; the retired curve survives only as
-// supersededDailyDiminishingBps for sealed-history validation), and the 50/day
-// literal moved to qualification in pvt-accrual.ts. then
-// removed the qualification ordinal itself, with the per-user hourly/daily
-// volume caps — volume neither reprices nor disqualifies anywhere. The two
+// supersededDailyDiminishingBps for sealed-history validation), and there is no
+// qualification ordinal and no per-user hourly/daily
+// volume cap — volume neither reprices nor disqualifies anywhere. The two
 // boundary strings are retained unchanged as the Gate-1 approval record they
 // are — they no longer describe current pricing, and the off-by-one they
 // acknowledged is moot: no ordinal prices differently from any other.

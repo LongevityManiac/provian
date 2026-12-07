@@ -5,7 +5,7 @@
  * per package (backend / SDK / app) because the three cannot cross-import. A
  * device stamps `witnessed:true` with `witness.type: 'observer_device'` and a
  * forge webhook stamps `'forge_webhook'`; if the three packages disagreed on one
- * of these strings, a graph consumer (Prompt 3) keying on the type would silently
+ * of these strings, a graph consumer keying on the type would silently
  * split one witness kind into two. The private tags matter the same way: they are
  * the ONLY thing distinguishing a hashed-private origin's KIND, so a drift would
  * mis-group them. This source-reading test is the only thing that binds the

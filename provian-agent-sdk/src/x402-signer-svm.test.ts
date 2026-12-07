@@ -67,7 +67,7 @@ function requirement(over: Partial<PaymentRequirement> = {}): PaymentRequirement
   };
 }
 
-// Generous per-payment ceiling for the behavior tests (F31). The cap-enforcement
+// Generous per-payment ceiling for the behavior tests. The cap-enforcement
 // negative controls call signX402SvmPayment directly.
 const MAX_ATOMIC = 100_000_000n; // 100 USDC
 function signSvmWithCap(
@@ -176,7 +176,7 @@ describe('signX402SvmPayment', () => {
     ).rejects.toThrow(/feePayer/i);
   });
 
-  it('FAIL CLOSED: refuses an amount above the per-payment ceiling before signing (F31)', async () => {
+  it('FAIL CLOSED: refuses an amount above the per-payment ceiling before signing', async () => {
     // RED: pre-fix this signed any seller-supplied amount. The ceiling is
     // required and enforced before signing.
     let code = '';
@@ -195,7 +195,7 @@ describe('signX402SvmPayment', () => {
     expect(code).toBe('X402_AMOUNT_EXCEEDS_CAP');
   });
 
-  it('FAIL CLOSED: refuses when no ceiling is supplied (required, no unlimited default) (F31)', async () => {
+  it('FAIL CLOSED: refuses when no ceiling is supplied (required, no unlimited default)', async () => {
     let code = '';
     try {
       await signX402SvmPayment({

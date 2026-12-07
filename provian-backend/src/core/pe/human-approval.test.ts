@@ -1,7 +1,7 @@
 /**
- * Trust Layer build §2.10 — the HUMAN APPROVAL PE's metadata-only reference.
+ * The HUMAN APPROVAL PE's metadata-only reference.
  *
- * Privacy sentinel (§3): the approval reference is the ONLY new shape a mobile PE can carry and
+ * Privacy sentinel: the approval reference is the ONLY new shape a mobile PE can carry and
  * the parser is the ONLY way it enters a resolvable field — so the sentinel is the parser: an
  * unknown key (the vector for free text / PII), a free-text decision, or a malformed id fails
  * CLOSED, never stripped-and-accepted.
@@ -59,7 +59,7 @@ describe('parseHumanApprovalMetadata', () => {
     expect(parseHumanApprovalMetadata([OK])).toBeNull();
   });
 
-  it('the origin an agent cites is the `pe:` class over the approval PE id (ONE graph, §2.1)', () => {
+  it('the origin an agent cites is the `pe:` class over the approval PE id (ONE graph)', () => {
     expect(humanApprovalOriginIdentifier('pe_abc')).toBe('pe:pe_abc');
   });
 

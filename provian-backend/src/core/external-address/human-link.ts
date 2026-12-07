@@ -1,9 +1,8 @@
 /**
- * A PERSON proves a wallet they already hold (carried
- * 2026-10-01).
+ * A PERSON proves a wallet they already hold.
  *
- * Until now only an agent could prove an outside address (`proven_addresses`,
- * `link.ts`). A person's proof uses the SAME proof (`verifyExternalAddressControl` * a one-time challenge bound to `person:<user_id>`, the operator-agreed H / H-11
+ * An agent proves an outside address through `proven_addresses` (`link.ts`).
+ * A person's proof uses the SAME proof (`verifyExternalAddressControl`: a one-time challenge bound to `person:<user_id>`, the operator-agreed H / H-11
  * fence, EIP-191 for an EOA and EIP-1271 for a contract wallet at the proof
  * block, the baseline nonce at that block) and is recorded in its own registry,
  * `human_proven_addresses/{address}`, so no agent-only consumer of

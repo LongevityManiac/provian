@@ -203,7 +203,7 @@ async function verifyWalletTokenEnvelope(
     return { ok: false, status: 401, error: 'Incomplete token payload' };
   }
 
-  // F62: `userId` (the UNSIGNED payload `sub`, read before the HMAC is checked)
+  // `userId` (the UNSIGNED payload `sub`, read before the HMAC is checked)
   // becomes a Firestore document path at `auth_secrets/{userId}` below.
   // `.doc(userId)` throws SYNCHRONOUSLY on a '/'; because this async verifier is
   // awaited un-wrapped by the extracted wallet-owner / pvt-dual middlewares, that

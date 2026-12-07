@@ -171,7 +171,7 @@ const sha256 = (v: string): string => createHash('sha256').update(v, 'utf8').dig
 /** A command root's own claim: which act it roots (so a restarted daemon may adopt that act alone). */
 const rootClaimKey = (startKey: string, actKey: string): string => `root\0${startKey}\0${actKey}`;
 /** The process a claim is about (a root claim carries its start key in the middle). */
-/** A process already running when its launcher was first bound, started by who knows (round 12). */
+/** A process already running when its launcher was first bound, started by who knows. */
 const unknownClaimKey = (startKey: string): string => `unknown\0${startKey}`;
 /** A launcher a daemon has bound: a restarted daemon knows its children are commands. */
 const launcherClaimKey = (startKey: string): string => `launcher\0${startKey}`;
@@ -368,7 +368,7 @@ export class ProcessActTracker {
   /** What the lane did with the process tree rooted at `rootStartKey` (null: never saw it as a root). */
   outcomeOf(rootStartKey: string): RootOutcome | null {
     // A root once sealed stays sealed: an act re-opened for it after a missed read is excluded (it is
-    // claimed) and must never read as "nothing sealed" (round 12).
+    // claimed) and must never read as "nothing sealed".
     if (this.outcomes.get(rootStartKey) === 'sealed') return 'sealed';
     const actKey = this.owner.get(rootStartKey);
     const act = actKey !== undefined ? this.acts.get(actKey) : undefined;
@@ -395,7 +395,7 @@ export class ProcessActTracker {
       if (act.launched || act.pending || (act.excluded !== 'foreign' && act.excluded !== 'housekeeping')) continue;
       if (this.isClaimed(act.rootStartKey)) continue;
       // Only a root its parent started while already running the launcher program (unknown = block:
-      // a child the startup wrapper started before it exec'd is not the launcher's — round 6).
+      // a child the startup wrapper started before it exec'd is not the launcher's).
       const parent = this.currentEntryByPid.get(act.rootEntry.ppid);
       if (!parent || this.admittedUnder.get(act.rootStartKey) !== programSig(parent)) continue;
       const cls = this.classifyEntry(act.rootEntry);
@@ -403,7 +403,7 @@ export class ProcessActTracker {
         act.excluded = null;
         this.applyRootClass(act, act.rootEntry, cls, now);
         // Its live processes price it, as if it had been the agent's command from its start (the
-        // shape hashes kept while it was the harness's own would otherwise skip every one — round 6).
+        // shape hashes kept while it was the harness's own would otherwise skip every one).
         act.argvHashes.clear();
         if (!act.excluded) {
           for (const e of this.currentEntryByPid.values()) {
@@ -553,7 +553,7 @@ export class ProcessActTracker {
       const before = this.lastReadAtMs ?? now;
       this.firstRead.set(p.startKey, { at: now, before });
       // Only a child of a process the read before also showed has just started: one that entered the
-      // read with a newly bound launcher's tree may be hours old (review of release 93, round 2).
+      // read with a newly bound launcher's tree may be hours old.
       if (now - before <= OS_SKEW_SAMPLE_MS && this.prevEntryByPid.has(p.ppid)) this.sampleOsSkew(p, before, now);
     }
     const pending = new Set(newProcs.map((p) => p.startKey));
@@ -906,7 +906,7 @@ export class ProcessActTracker {
     this.onIdentityOpen(identity, now);
 
     // Already part of a command: never a second act — unless it is that very command's root, its act
-    // not yet sealed (a restarted daemon adopting the command in flight, round 9).
+    // not yet sealed (a restarted daemon adopting the command in flight).
     const ownRoot = this.ownUnsealedRoot(p.startKey, key);
     if (this.isClaimed(p.startKey) && !ownRoot) act.excluded = 'foreign';
     else if (this.cfg.classify) {
@@ -941,7 +941,7 @@ export class ProcessActTracker {
     if (cls.kind === 'command') {
       // A command is keyed on what it runs once it is a command: a root first read before its exec
       // (or under an earlier record) opened its act on the harness's own command line. Re-keyed, so a
-      // restarted daemon that reads it after the exec finds the same act (round 10).
+      // restarted daemon that reads it after the exec finds the same act.
       const key = this.actKeyOf(p);
       if (key !== act.key) {
         const held = this.acts.get(act.key) === act;
@@ -954,14 +954,14 @@ export class ProcessActTracker {
         for (const m of act.members) if (this.owner.has(m)) this.owner.set(m, key);
       }
       // Already running before its launcher became one (the program that exec'd into the harness may
-      // have started it): unknown, so not the agent's (round 12; the plugin's discovery decides).
+      // have started it): unknown, so not the agent's (the plugin's discovery decides).
       if (this.isClaimed(unknownClaimKey(act.rootStartKey))) {
         act.excluded = 'foreign';
         return;
       }
       act.launched = true;
       // The process and its root claim go to disk together, at once: a crash right after a command
-      // starts must never leave the one without the other (a restarted daemon would refuse it, round 11).
+      // starts must never leave the one without the other (a restarted daemon would refuse it).
       const rootClaim = rootClaimKey(act.rootStartKey, act.key);
       this.claimed.add(act.rootStartKey);
       this.claimed.add(rootClaim);
@@ -1020,8 +1020,8 @@ export class ProcessActTracker {
     const parent = this.currentEntryByPid.get(p.ppid);
     const before = this.prevEntryByPid.get(p.ppid);
     // Settled: the parent ran the same program at the last read — or is new in this one (it and the
-    // child started inside one read; a fork-then-exec that fast is the declared one-read boundary,
-    // round 14). A parent seen running something else last read exec'd since: the child is ambiguous.
+    // child started inside one read; a fork-then-exec that fast is the declared one-read boundary).
+    // A parent seen running something else last read exec'd since: the child is ambiguous.
     const settled = parent && (!before || before.startKey !== parent.startKey || programSig(before) === programSig(parent));
     this.admittedUnder.set(p.startKey, settled ? programSig(parent) : '');
   }
@@ -1198,7 +1198,7 @@ export class ProcessActTracker {
 
   private forget(key: string, act: Act): void {
     // Only what this act still owns: a root read again opened another act for the same process (a
-    // missed read), which keeps its own entries (round 11).
+    // missed read), which keeps its own entries.
     for (const m of act.members) {
       if (this.owner.get(m) !== key) continue;
       this.owner.delete(m);

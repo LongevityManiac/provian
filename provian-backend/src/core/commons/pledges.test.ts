@@ -1,5 +1,5 @@
 /**
- * work package O5 — PLEDGE under the RAIL HANDSHAKE + RED controls.
+ * PLEDGE under the RAIL HANDSHAKE + RED controls.
  *
  * A pledge commits ONLY behind a live commons handshake (a burn-backed
  * presentation to RAIL_COMMONS_AUDIENCE). The presentation IS the burn — the

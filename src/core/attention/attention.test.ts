@@ -430,7 +430,7 @@ describe('loadAttention — item 4 sources', () => {
         getHumanRecoveryAnchor.mockResolvedValue(null);
         const snap = await loadAttention();
         expect(snap.items.filter((i) => i.kind === 'recovery_anchor')).toHaveLength(1);
-        // Review r2 #2: every agent row stays (it opens re-key — an agent whose machine is gone never escrows itself).
+        // Every agent row stays (it opens re-key — an agent whose machine is gone never escrows itself).
         expect(snap.items.filter((i) => i.kind === 'recovery').map((i) => i.recovery?.agent_wallet_id)).toEqual(['aw1', 'aw2', 'aw3']);
         expect(snap.items.filter((i) => i.kind === 'recovery').every((i) => i.recoveryPending === false)).toBe(true);
         expect(snap.counts.recovery).toBe(4);

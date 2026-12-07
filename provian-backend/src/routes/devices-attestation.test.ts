@@ -1,11 +1,11 @@
 /**
  * Attestation tier and registration policy tests.
  *
- * Fix 1: resolveAttestationTierFromSigning must NEVER return hardware_full
+ * 1. resolveAttestationTierFromSigning must NEVER return hardware_full
  *        for desktop secure_enclave_p256 - every variant caps at hardware_partial
  *        until a real Apple App Attest / DeviceCheck chain ships.
  *
- * Fix 2: verifyAttestationCapability must be applied at registration time.
+ * 2. verifyAttestationCapability must be applied at registration time.
  *        An agent claiming hardware_tpm verifies to software, and there is no
  *        agent-device hardware event or attestation-count path.
  */
@@ -33,10 +33,10 @@ describe('canonical device economic tier', () => {
 });
 
 // ===========================================================================
-// Fix 1 - desktop secure_enclave_p256 caps at hardware_partial
+// 1. Desktop secure_enclave_p256 caps at hardware_partial
 // ===========================================================================
 
-describe('Audit Pass 2 / Fix 1: resolveAttestationTierFromSigning', () => {
+describe('resolveAttestationTierFromSigning', () => {
   it('rejects malformed ownership instead of selecting the human path', () => {
     for (const ownerType of [undefined, null, '', 'Human', 'unknown', {}, ['human'], Object('human')]) {
       expect(() => resolveAttestationTierFromSigning({
@@ -211,10 +211,10 @@ describe('Android Key Attestation promotion in resolveAttestationTierFromSigning
 });
 
 // ===========================================================================
-// Fix 2 - registration uses verified capability and has no agent-hardware path
+// 2. Registration uses verified capability and has no agent-hardware path
 // ===========================================================================
 
-describe('Audit Pass 2 / Fix 2: verifyAttestationCapability at registration', () => {
+describe('verifyAttestationCapability at registration', () => {
   it('agent claiming hardware_tpm verifies to software', () => {
     const verified = verifyAttestationCapability('hardware_tpm', 'agent', null);
     expect(verified.verifiedCapability).toBe('software');

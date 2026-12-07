@@ -4,11 +4,11 @@
  * ── THE CLASS ────────────────────────────────────────────────────────────────
  * Twice a green result was a fact about a test rather than about the system:
  *
- *   M6  The inlet read `actor_address`, `wallet_address` and
+ *   (1) The inlet read `actor_address`, `wallet_address` and
  *       `economic_snapshot.workProductHash` — none of which exist. Every read returned
  *       `undefined` forever. The tests passed because they built their own untyped candidate
  *       objects and never touched a real document shape.
- *   M7  The fork harness seeded `attestation_verified: true` on a Genesis `pe_history` fixture.
+ *   (2) The fork harness seeded `attestation_verified: true` on a Genesis `pe_history` fixture.
  *       Production never writes it there. The harness "proved" a 74.25 PVT settlement that
  *       could not happen, and the proof stood until an independent reviewer traced the writer.
  *
@@ -26,7 +26,7 @@
  *   3. The values the fixtures rely on are the values the EMITTER actually produces — checked
  *      against the emitter's own literals and its own assertions, not against belief.
  *
- * Sweeps 1 and 2 are cheap and would not have caught M7. Sweep 3 is the one that would.
+ * Sweeps 1 and 2 are cheap and would not have caught (2). Sweep 3 is the one that would.
  */
 
 import { readFileSync } from 'fs';
@@ -62,7 +62,7 @@ describe('sweep 1 — every pe_history field a fixture sets is declared', () => 
     expect(PE_HISTORY_FIELDS.has('attestation_verified')).toBe(true);
     expect(PE_HISTORY_FIELDS.has('record_points_atomic')).toBe(true);
 
-    // RED CONTROL: the three fields M6 invented are NOT declared. If any of them ever appears,
+    // RED CONTROL: the three invented fields from (1) are NOT declared. If any of them ever appears,
     // it is because someone added it — not because the projection was right all along.
     for (const invented of ['actor_address', 'wallet_address', 'workProductHash']) {
       expect(PE_HISTORY_FIELDS.has(invented)).toBe(false);
@@ -107,7 +107,7 @@ describe('sweep 2 — every Genesis outbox field a fixture sets is declared', ()
 });
 
 describe('sweep 3 — the values the fixtures rely on are the values the EMITTER produces', () => {
-  it('THE M7 DEFECT: the Genesis emitter sets no attestation_verified, so it defaults false', () => {
+  it('THE FALSE-PROOF DEFECT: the Genesis emitter sets no attestation_verified, so it defaults false', () => {
     // This is the sweep that would have caught it. The field is declared and correctly spelled;
     // what was wrong was believing THIS writer sets it.
     expect(PE_UTILS.includes('attestation_verified')).toBe(false);
@@ -171,7 +171,7 @@ describe('sweep 3 — the values the fixtures rely on are the values the EMITTER
   it('the fork harness stamps the Genesis envelope with the AUTHOR generatePE writes', () => {
     // Found by running it: after the provenance change the harness registered ZERO Genesis
     // claims, because its envelope omitted `integration_source` and the act therefore
-    // classified as `unverified` instead of `server_authored`. Same defect class as M7 —
+    // classified as `unverified` instead of `server_authored`. Same defect class as (2) —
     // a fixture that is missing something production always writes — caught one layer up.
     const harness = read('scripts/settlement-fork-e2e.ts');
     const genesisSeed = harness.slice(harness.indexOf('async function seedGenesisAct'));

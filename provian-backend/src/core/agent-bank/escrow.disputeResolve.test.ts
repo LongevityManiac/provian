@@ -1,6 +1,6 @@
 /**
- * disputeEscrow + resolveDispute — Pass-3 #1 (on-chain settle gate) and N2
- * (persist pe_ids + PE-before-status-flip).
+ * disputeEscrow + resolveDispute — the on-chain settle gate, and
+ * pe_ids persisted with the PE written before the status flip.
  *
  * #1 (CRITICAL): resolveDispute used to flip Firestore → 'resolved' + emit
  *   escrow_resolved PEs while the on-chain escrow stayed Disputed forever (funds
@@ -8,7 +8,7 @@
  *   escrowChain.settleDispute gateway and record ONLY on a confirmed terminal
  *   on-chain resolution (fail-closed on every other status).
  *
- * N2: disputeEscrow/resolveDispute returned pe_ids to the caller but NEVER wrote
+ * disputeEscrow/resolveDispute once returned pe_ids to the caller but NEVER wrote
  *   them onto the escrow doc (so getEscrow's history omitted them), and flipped
  *   status BEFORE creating the PE (a PE failure then blocked the retry). Fix:
  *   emit the PE first, then persist pe_ids via arrayUnion in the status-flip update.
@@ -158,7 +158,7 @@ beforeEach(() => {
   mockGeneratePE.mockClear();
 });
 
-describe('resolveDispute - on-chain settle gate (Pass-3 #1)', () => {
+describe('resolveDispute - on-chain settle gate', () => {
   it('records resolution ONLY after a confirmed on-chain settle (already_resolved)', async () => {
     const { deps, updateMock, settleDispute } = makeDeps({ escrow: baseEscrow(), settle: { status: 'already_resolved', onchainId: '0xoid' } });
 
@@ -237,7 +237,7 @@ describe('resolveDispute - on-chain settle gate (Pass-3 #1)', () => {
   });
 });
 
-describe('resolveDispute - N2: persist pe_ids + PE-before-flip', () => {
+describe('resolveDispute - persist pe_ids + PE-before-flip', () => {
   it('persists the escrow_resolved PEs onto the escrow doc via arrayUnion', async () => {
     const { deps, updateMock } = makeDeps({ escrow: baseEscrow(), settle: { status: 'already_resolved', onchainId: '0xoid' } });
 

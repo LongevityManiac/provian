@@ -1,6 +1,6 @@
 jest.mock('../protocol/runtime', () => ({ currentProtocolDeployment: jest.fn(async () => require('../../__test-helpers__/protocol-fixture').protocolDeploymentFixture) }));
 /**
- * Chain registry tests. Wave J-bis (HIGH-13).
+ * Chain registry tests.
  *
  * Verifies:
  *   - assertSupportedAgentBankChain accepts only base/arbitrum/optimism.

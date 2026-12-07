@@ -2,8 +2,8 @@ vi.mock('./protocol-runtime', async () => (await import('./__test-helpers__/prot
 /**
  * Regression: the agent signer's "only safety boundary" the contract allowlist
  * must allowlist the institution deployment/PVT9 BondPool + EscrowV4 and REJECT the superseded
- * Pass-3 contracts AND the older PVTv8-cascade contracts. FAILS against the
- * pre- Pass-3 default (`0x6150Bc53…`/`0x15Ec2365…`); PASSES once resolved
+ * earlier institution contracts AND the older PVTv8-cascade contracts. FAILS against the
+ * earlier default (`0x6150Bc53…`/`0x15Ec2365…`); PASSES once resolved
  * from `base-pvt9-institutions.json`.
  */
 import { describe, it, expect, afterEach, vi } from 'vitest';

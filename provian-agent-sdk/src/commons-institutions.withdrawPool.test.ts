@@ -1,6 +1,6 @@
 vi.mock('./protocol-runtime', async () => (await import('./__test-helpers__/protocol-runtime.js')).protocolRuntimeFixture);
 /**
- * Headless tests for the P4-01-SDK contributor-side pool withdrawal flow:
+ * Headless tests for the contributor-side pool withdrawal flow:
  *   - CommonsInstitutions.withdrawFromPool -> on-chain withdrawContribution(bytes32) + POST
  *     /v1/pools/:id/withdraw with the mined tx_hash (the relay verifies the
  *     on-chain PoolWithdrawal before deleting the Firestore contribution).

@@ -1,7 +1,7 @@
 /**
  * HMAC-protected AsyncStorage wrapper.
  *
- * Phase 2.10 - Theme 4 fix. Several modules persist policy / baseline /
+ * Several modules persist policy / baseline /
  * rate-limit data in AsyncStorage without any integrity check, so a
  * device with filesystem access (rooted Android, jailbroken iOS, malware
  * in another sandboxed app, app clone via cloud-restore) can mutate the

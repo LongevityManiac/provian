@@ -202,7 +202,7 @@ describe('tamper detection', () => {
   });
 });
 
-describe('F34: file-supplied scrypt params are bounded before the KDF', () => {
+describe('file-supplied scrypt params are bounded before the KDF', () => {
   function validKeystore(): AgentKeystore {
     const w = makeWallet();
     return encryptKeystore({ ...w, passphrase: PASSPHRASE, kdfParams: FAST_KDF });

@@ -154,7 +154,7 @@ describe('per-agent-submitter activation notice', () => {
     expect(c.pushes).toEqual([]);
   });
 
-  it('REVIEW FIX 4 — runActionTypeActivationNotify leaves the ruling\'s fan-out OPEN while a submitter is unreached, then closes it', async () => {
+  it('runActionTypeActivationNotify leaves the ruling\'s fan-out OPEN while a submitter is unreached, then closes it', async () => {
     const d = createFakeFirestore();
     await d.collection('system_status').doc('monetary_activation').set({ effective_at_ms: NOW, digest_match: true });
     await d.collection('agent_wallets').doc('wallet_a1').set({ id: 'wallet_a1', agent_id: 'agent_a1', status: 'active' });
@@ -174,7 +174,7 @@ describe('per-agent-submitter activation notice', () => {
     expect(c.broadcasts).toHaveLength(1);
   });
 
-  describe(' , C — every submitter is told, however long review takes', () => {
+  describe('every submitter is told, however long review takes', () => {
     /** The queue observation the accrual writes (through the REAL writer), carrying the submitter. */
     async function observe(d: FakeFirestore, peId: string, actorId: string | null): Promise<void> {
       await observePendingPolicyAction(d as unknown as Firestore, {

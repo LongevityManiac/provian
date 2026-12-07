@@ -1,4 +1,4 @@
-// ProvianAppAttest (iOS) — Apple App Attest bridge (Trust Layer §2.9).
+// ProvianAppAttest (iOS) — Apple App Attest bridge.
 //
 // The Secure Enclave holds a P-256 key Apple attests against its App Attestation Root CA. The app
 // attests the key ONCE (attestKey, clientDataHash = sha256 of the canonical registration binding)

@@ -29,10 +29,10 @@ describe('OpenAPI PE record reads (finding 23)', () => {
     expect(spec.paths['/v1/pe/verify']).toBeUndefined();
   });
 
-  // the pre-flip deletions are FLIP-CONDITIONAL. Post-flip the live agent
+  // The pre-launch deletions are LAUNCH-CONDITIONAL. At PUBLIC_LAUNCH the live agent
   // rails and /v1/pe/verify are documented; /v1/governance/* stays deleted in every
   // posture because those routers are mounted by nothing. The launched leg is the
-  // negative control for the pre-flip expectations above — without it, a filter
+  // negative control for the pre-launch expectations above — without it, a filter
   // hardcoded to hide live rails forever would pass this suite unnoticed.
   it('lifts the agent-rail filter at PUBLIC_LAUNCH, keeping unmounted governance hidden', () => {
     const prior = process.env.PUBLIC_LAUNCH;

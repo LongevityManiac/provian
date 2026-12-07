@@ -164,7 +164,7 @@ describe(' copy in all 12 locales', () => {
         }
     });
 
-    it('2026-10-20: "What earns" names every witness, including the process lane, and points at capture health', () => {
+    it('"What earns" names every witness, including the process lane, and points at capture health', () => {
         const ca = locale('en').connectAgent;
         expect(ca.whatEarns1).toMatch(/^Tool-calling model responses\b.*one record per response.*errored calls.*session files.*model proxy.*OpenTelemetry/);
         expect(ca.whatEarns2).toMatch(/^Commands it runs\b.*own cloud computer.*machine itself witnesses each command.*one record per command/);
@@ -173,13 +173,13 @@ describe(' copy in all 12 locales', () => {
         expect(ca.whatEarns5).toMatch(/^On-chain acts\b.*same key/);
         expect(ca.whatEarnsHealth).toMatch(/capture health/);
         expect(ca.whatEarnsGas).toMatch(/ETH on Base/);
-        // 2026-10-22: the proof line is ONE plain sentence that still says the work is witnessed by
+        // The proof line is ONE plain sentence that still says the work is witnessed by
         // something other than the agent (the lane-by-lane walkthrough lives in whatEarns1/2 above).
         expect(ca.agentSetupProofBody).toMatch(/something other than the agent witnesses/);
         expect(ca.agentSetupProofBody.trim().split(/(?<=[.!?])\s+/)).toHaveLength(1);
     });
 
-    it('2026-10-20: the stale "a Grok Bot\'s tool calls are not witnessed" line is gone in every locale', () => {
+    it('the stale "a Grok Bot\'s tool calls are not witnessed" line is gone in every locale', () => {
         // 's process lane witnesses a hosted bot's commands on its own box, so the line
         // telling people its work there is unwitnessed is retired with the hosted-bot card.
         for (const l of LOCALES) {
@@ -205,9 +205,9 @@ describe(' copy in all 12 locales', () => {
         }
     });
 
-    it(' §5: the superseded 09-28 "hosted bots earn from Commons/on-chain only" copy is gone in every locale', () => {
+    it('the retired "hosted bots earn from Commons/on-chain only" copy is gone in every locale', () => {
         // The retired keys told users a hosted bot's work was invisible to the daemon and that
-        // watching its chats earns nothing; §2's transcript descriptor supersedes that.
+        // watching its chats earns nothing; the transcript descriptor replaces that.
         const superseded = /can't watch its work|can't see those results|Watching its chats/i;
         for (const l of LOCALES) {
             const d = locale(l);
@@ -227,7 +227,7 @@ describe(' copy in all 12 locales', () => {
         expect(hostedCopy.filter((v) => superseded.test(v))).toEqual([]);
     });
 
-    it('RED control: the superseded-copy detector catches the 09-28 strings', () => {
+    it('RED control: the retired-copy detector catches the retired strings', () => {
         const superseded = /can't watch its work|can't see those results|Watching its chats/i;
         expect(superseded.test("Watching its chats — Provian doesn't see a hosted bot's conversations, and they don't earn")).toBe(true);
         expect(superseded.test("A hosted bot whose tools run on the provider's side isn't witnessed this way — Provian can't see those results.")).toBe(true);
@@ -236,7 +236,7 @@ describe(' copy in all 12 locales', () => {
 
 describe('Connect-an-agent screen source', () => {
     const src = readFileSync(resolve(__dirname, '../../screens/Agent/ConnectAgentScreen.tsx'), 'utf8');
-    it('renders the What earns row (under Details since 2026-10-22) with the help command, and no self-reporting block', () => {
+    it('renders the What earns row (under Details) with the help command, and no self-reporting block', () => {
         expect(src).toMatch(/<WhatEarnsBody /);
         expect(src).toContain('const HOSTED_BOT_HELP_CMD = AGENT_HELP_CMD;');
         expect(src).not.toMatch(/SelfReport|SELF_REPORT|selfReport/);

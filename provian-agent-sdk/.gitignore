@@ -1,9 +1,7 @@
 # TypeScript build output. Publish-only artifact: package `main`/`types`/`bin`
 # and the `files` allowlist all point at dist/, so `npm publish` ships whatever
 # is on disk — but dist/ is NEVER committed. Every publish MUST rebuild it fresh
-# from HEAD (a stale dist/ silently ships a broken package — this bit us, sweep
-# finding #5). See the clean-build + tarball-smoke gate in OPEN_ITEMS.md
-# ("Release sequence" step 3 / "Wave J publish gates"). Also matched by the
+# from HEAD (a stale dist/ silently ships a broken package). Also matched by the
 # repo-root .gitignore `dist/` rule; pinned here too so the package stays
 # self-documenting if this dir is ever split out on its own.
 dist/

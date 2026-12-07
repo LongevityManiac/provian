@@ -72,7 +72,7 @@ describe('publishHumanRecoveryAnchor', () => {
         expect(d.published).toHaveLength(0);
     });
 
-    it('review r2 #1: already on the relay → the seed is never read (every read is an OS prompt), nothing sent; RED control: an unreadable relay never publishes blind', async () => {
+    it('already on the relay → the seed is never read (every read is an OS prompt), nothing sent; RED control: an unreadable relay never publishes blind', async () => {
         const mine = deriveHumanRecoveryAnchor(MNEMONIC).publicKeyB64u;
         const already = deps({ readPublished: async () => mine });
         expect(await publishHumanRecoveryAnchor({ prompt: true }, already)).toBe('already_published');

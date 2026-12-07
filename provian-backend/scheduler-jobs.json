@@ -1,5 +1,5 @@
 {
-  "$schema_note": "Source of truth for which Cloud Scheduler endpoints MUST have an enabled job and which MUST NOT. Reconciled two ways: in CI against source (src/core/deployment/scheduler-manifest.test.ts \u2014 an endpoint added to code without a manifest entry fails the suite) and at deploy time against live gcloud state (scripts/reconcile-scheduler.ts, a HARD gate in deploy-env.sh). This is the class fix for //an endpoint shipped without its cron, or a job left pointing at a retired endpoint, now fails a check instead of silently freezing while looking healthy.",
+  "$schema_note": "Source of truth for which Cloud Scheduler endpoints MUST have an enabled job and which MUST NOT. Reconciled two ways: in CI against source (src/core/deployment/scheduler-manifest.test.ts — an endpoint added to code without a manifest entry fails the suite) and at deploy time against live gcloud state (scripts/reconcile-scheduler.ts, a HARD gate in deploy-env.sh). An endpoint shipped without its cron, or a job left pointing at a retired endpoint, fails a check instead of silently freezing while looking healthy.",
   "location": "us-central1",
   "project": "provian-ai",
   "serviceUrl": "https://provian-api-185909722463.us-central1.run.app",
@@ -53,7 +53,7 @@
       "required": true,
       "job": "provian-institution-funding",
       "schedule": "*/15 * * * *",
-      "note": "institution funding watcher (cursor pvt_institution_watcher_checkpoints_v1/8453) \u2014 "
+      "note": "institution funding watcher (cursor pvt_institution_watcher_checkpoints_v1/8453) — "
     },
     {
       "path": "/v1/internal/scheduler/institution-completion",
@@ -67,7 +67,7 @@
       "required": true,
       "job": "provian-institution-standing",
       "schedule": "*/15 * * * *",
-      "note": "institution STANDING watcher (Trust Layer \u00a72.12; third sibling; cursor pvt_institution_standing_watcher_checkpoints_v1/8453). BondPool + CourtV2 lifecycle events (BondSlashed/BondAbandoned/AutonomyDowngrade/ClaimDismissed/Verdict/ArbitratorSeatForfeited/ArbitratorCollateralSlashed... plus the neutral/positive ones) -> chain-witnessed record_only rows that Standing counts. Never mints by construction (every action type is a named record_only row)."
+      "note": "institution STANDING watcher (cursor pvt_institution_standing_watcher_checkpoints_v1/8453). BondPool + CourtV2 lifecycle events (BondSlashed/BondAbandoned/AutonomyDowngrade/ClaimDismissed/Verdict/ArbitratorSeatForfeited/ArbitratorCollateralSlashed... plus the neutral/positive ones) -> chain-witnessed record_only rows that Standing counts. Never mints by construction (every action type is a named record_only row)."
     },
     {
       "path": "/v1/internal/scheduler/standing-reconcile",
@@ -81,7 +81,7 @@
       "required": true,
       "job": "provian-agent-bank-events",
       "schedule": "*/5 * * * *",
-      "note": "durable webhook/badge outbox drainer (agent_bank_event_outbox_v1) \u2014; also the burn-finality sweep (12-block finality check on every burn accepted at inclusion, revocation of any that fail)"
+      "note": "durable webhook/badge outbox drainer (agent_bank_event_outbox_v1) —; also the burn-finality sweep (12-block finality check on every burn accepted at inclusion, revocation of any that fail)"
     },
     {
       "path": "/v1/internal/scheduler/pvt9-epoch-keeper",
@@ -102,7 +102,7 @@
       "required": true,
       "job": "provian-pvt9-genesis-settlement",
       "schedule": "0 0 * * *",
-      "note": "PVT9 DAILY Genesis-only settlement (Genesis remains daily). Runs at 00:00 UTC. Same handler as pvt9-run with the lane FORCED to 'genesis': it settles the Genesis lane only and runs NO standard, top-up or meter inlet \u2014 standard earnings settle on a schedule Provian sets, currently every 30 days, or an on-demand payout. Genesis pays each wallet once, so a pass with nothing to settle sends nothing. Scheduler auth + the PVT9_SETTLEMENT_ARMED env gate; idempotent mint-once by claim_key. attemptDeadline=1800s, retries OFF (--max-retry-attempts=0,). If recreated, set --attempt-deadline=1800s --max-retry-attempts=0."
+      "note": "PVT9 DAILY Genesis-only settlement (Genesis remains daily). Runs at 00:00 UTC. Same handler as pvt9-run with the lane FORCED to 'genesis': it settles the Genesis lane only and runs NO standard, top-up or meter inlet — standard earnings settle on a schedule Provian sets, currently every 30 days, or an on-demand payout. Genesis pays each wallet once, so a pass with nothing to settle sends nothing. Scheduler auth + the PVT9_SETTLEMENT_ARMED env gate; idempotent mint-once by claim_key. attemptDeadline=1800s, retries OFF (--max-retry-attempts=0,). If recreated, set --attempt-deadline=1800s --max-retry-attempts=0."
     },
     {
       "path": "/v1/internal/scheduler/payout-sweep",
@@ -144,21 +144,21 @@
       "required": true,
       "job": "provian-ordinary-accrual-replay",
       "schedule": "40 * * * *",
-      "note": "ordinary accrual durable-outbox replay. attemptDeadline=600s (NOT the gcloud default 60s): a backlog-draining pass runs the 200-row limit sequentially through recordPEAccrual and can legitimately exceed 60s (270s observed 2026-09-22), which made the scheduler record DEADLINE_EXCEEDED and retry-into-overlap while the original run finished. Idempotent + 10-min grace make overlap benign, but 600s stops the false alarm. If this job is ever recreated, set --attempt-deadline=600s."
+      "note": "ordinary accrual durable-outbox replay. attemptDeadline=600s (NOT the gcloud default 60s): a backlog-draining pass runs the 200-row limit sequentially through recordPEAccrual and can legitimately exceed 60s (270s observed), which made the scheduler record DEADLINE_EXCEEDED and retry-into-overlap while the original run finished. Idempotent + 10-min grace make overlap benign, but 600s stops the false alarm. If this job is ever recreated, set --attempt-deadline=600s."
     },
     {
       "path": "/v1/internal/scheduler/genesis-drain",
       "required": true,
       "job": "provian-genesis-drain",
       "schedule": "*/30 * * * *",
-      "note": "F-A1-1: Genesis recovery drain \u2014 re-drives a grant stranded mid-state (pending_reservation..pe_recorded) by a Cloud Run instance reclaim during the fire-and-forget processGenesisQualification of the agent/device paying legs, to complete so the settlement inlet (status==complete only) mints it. Lease-guarded + resumable \u2192 idempotent, retry-safe."
+      "note": "Genesis recovery drain — re-drives a grant stranded mid-state (pending_reservation..pe_recorded) by a Cloud Run instance reclaim during the fire-and-forget processGenesisQualification of the agent/device paying legs, to complete so the settlement inlet (status==complete only) mints it. Lease-guarded + resumable → idempotent, retry-safe."
     },
     {
       "path": "/v1/internal/scheduler/genesis-retention-backfill",
       "required": true,
       "job": "provian-genesis-retention-backfill",
       "schedule": "15 * * * *",
-      "note": "F-A1-2: Genesis retention -> outbox promotion \u2014 an in-window act whose activation read transiently failed routes to retention (not the mint-readable outbox); re-runs the full persist gate against the current activation and promotes now-admissible retained rows so the next settlement cycle mints them."
+      "note": "Genesis retention -> outbox promotion — an in-window act whose activation read transiently failed routes to retention (not the mint-readable outbox); re-runs the full persist gate against the current activation and promotes now-admissible retained rows so the next settlement cycle mints them."
     },
     {
       "path": "/v1/internal/scheduler/expired-pools",
@@ -179,7 +179,7 @@
       "required": true,
       "job": "provian-registry-hold-resolve",
       "schedule": "40 * * * *",
-      "note": "/(1A) registry-hold self-heal sweep \u2014 the standing hourly analog to pending-cache-backfill. Releases pending_review rows held by a registry gate (linkageState=unverifiable + unresolvedRecordGates includes 'registry'): re-verifies beneficiary linkage and promotes genuinely-linked rows with NO human review. A genuine act promotes on the evidence it has; there is no money-review checkpoint. Writes a per-run summary (pvt_registry_hold_resolver_run_v1) the console reads for self-heal freshness. Promoted from operator_invoked to a live cron in the ops-dashboard build; enabling was the missing self-heal that let the / registry hold linger."
+      "note": "Registry-hold self-heal sweep — the standing hourly analog to pending-cache-backfill. Releases pending_review rows held by a registry gate (linkageState=unverifiable + unresolvedRecordGates includes 'registry'): re-verifies beneficiary linkage and promotes genuinely-linked rows with NO human review. A genuine act promotes on the evidence it has; there is no money-review checkpoint. Writes a per-run summary (pvt_registry_hold_resolver_run_v1) the console reads for self-heal freshness. Promoted from operator_invoked to a live cron in the ops-dashboard build; enabling was the missing self-heal that let the / registry hold linger."
     },
     {
       "path": "/v1/internal/scheduler/pending-cache-backfill",
@@ -193,7 +193,7 @@
       "required": false,
       "reason": "retired",
       "job": null,
-      "note": "RETIRED by the PE meter : the sweep re-folded each identity's pe_history, which the relay no longer keeps; the meter applies every act's aggregate delta once in its batch commit. Endpoint answers a 200 no-op. No scheduler job: its paused job was deleted 2026-10-19."
+      "note": "No-op (200): the PE meter applies every act's aggregate delta once in its batch commit. No scheduler job."
     },
     {
       "path": "/v1/internal/scheduler/general-dispute-deadlines",
@@ -256,42 +256,42 @@
       "required": true,
       "job": "provian-action-type-reconcile",
       "schedule": "20 * * * *",
-      "note": " Phase 2: mark 'building' operator rulings LIVE once their action type is on the served, digest-matched matrix (pvt_policy_rulings). Phase 4 extends the handler to fan out the submitter activation notice. No mint authority \u2014 computes 'live' from the served code + monetary_activation.digest_match, never pvt_action_policies."
+      "note": " Phase 2: mark 'building' operator rulings LIVE once their action type is on the served, digest-matched matrix (pvt_policy_rulings). Phase 4 extends the handler to fan out the submitter activation notice. No mint authority — computes 'live' from the served code + monetary_activation.digest_match, never pvt_action_policies."
     },
     {
       "path": "/v1/internal/scheduler/action-type-activation-notify",
       "required": true,
       "job": "provian-action-type-activation-notify",
       "schedule": "35 * * * *",
-      "note": " Phase 4: durable, idempotent submitter activation-notice fan-out. Scans live rulings whose notice was not yet dispatched (activation_fanout_at absent) and notifies each type's submitters \u2014 humans via push (data.type:'action_type_activated'), agents via the action_type_activated webhook. Also invoked best-effort from action-type-reconcile. No mint authority."
+      "note": " Durable, idempotent submitter activation-notice fan-out. Scans live rulings whose notice was not yet dispatched (activation_fanout_at absent) and notifies each type's submitters — humans via push (data.type:'action_type_activated'), agents via the action_type_activated webhook. Also invoked best-effort from action-type-reconcile. No mint authority."
     },
     {
       "path": "/v1/internal/scheduler/pvt-mint",
       "required": false,
       "reason": "legacy",
       "job": null,
-      "note": "LEGACY PVTv8 mint endpoint (503, no runtime). PVT9 settlement runs via /v1/internal/settlement/pvt9-run (provian-pvt9-settlement). No scheduler job: its paused job was deleted 2026-10-19; never create one (it names the wrong engine)."
+      "note": "LEGACY PVTv8 mint endpoint (503, no runtime). PVT9 settlement runs via /v1/internal/settlement/pvt9-run (provian-pvt9-settlement). No scheduler job; never create one (it names the wrong engine)."
     },
     {
       "path": "/v1/internal/scheduler/advance-epoch",
       "required": false,
       "reason": "retired",
       "job": null,
-      "note": "503 retired; PVT9 epoch operations run only through pvt9-epoch-keeper (which IS required). No scheduler job: its paused job was deleted 2026-10-19."
+      "note": "503 retired; PVT9 epoch operations run only through pvt9-epoch-keeper (which IS required). No scheduler job."
     },
     {
       "path": "/v1/internal/scheduler/genesis-first-tx",
       "required": false,
       "reason": "retired",
       "job": null,
-      "note": "no-op; first-tx milestone retired (activity uses the standard mint path). No scheduler job: its paused job was deleted 2026-10-19."
+      "note": "no-op; first-tx milestone retired (activity uses the standard mint path). No scheduler job."
     },
     {
       "path": "/v1/internal/scheduler/genesis-sustained",
       "required": false,
       "reason": "retired",
       "job": null,
-      "note": "no-op; sustained-activity milestone scanner retired. No scheduler job: its paused job was deleted 2026-10-19."
+      "note": "no-op; sustained-activity milestone scanner retired. No scheduler job."
     },
     {
       "path": "/v1/internal/scheduler/genesis-external-outbound",
@@ -319,7 +319,7 @@
       "required": false,
       "reason": "operator-invoked",
       "job": null,
-      "note": "anchoring restored by B10; endpoint live but deliberately has NO cron \u2014 backfill runs are operator-invoked. (An earlier note claimed the anchor-recovery Cloud Run Job covered scheduled recovery \u2014 false: that job scanned LEGACY PVTv4 BatchMinted events against the legacy PEAnchor and was retired+deleted 2026-08-16.)"
+      "note": "Endpoint live but deliberately has NO cron: anchor backfill runs are operator-invoked. Scheduled anchoring is the daily-pe-anchor cron."
     },
     {
       "path": "/v1/internal/scheduler/jurisdiction-sdn-refresh",
@@ -348,21 +348,21 @@
       "target": "cloud-run-job:provian-anchor-recovery",
       "enabledExpected": false,
       "reason": "retired-legacy-anchor",
-      "note": "RETIRED 2026-08-16 (production-effect audit item 4): scheduler + Cloud Run Job DELETED (with sole-purpose SAs anchor-recovery-invoker@/anchor-recovery-runner@ and the anchor-recovery alert policy). The job ran the pre-quarantine 2026-05-03 image c24bf86 in ANCHOR_RECOVERY_EXECUTE=true mode against the LEGACY PEAnchor 0x3B118f01\u2026 + legacy PVTv4 0x62435696\u2026 \u2014 forbidden by the standing never-wire-a-legacy-anchor rule; only Base-RPC rate limiting (-32016) stood between it and a legacy-anchor write (362 executions, failing 4\u00d7/day). The 2026-08-11 B10 resume re-enabled it by mistake, conflating it with the new-anchor pair (daily-pe-anchor cron + operator-invoked pe-anchor-backfill), which fully cover current anchoring. Never recreate."
+      "note": "Must not exist: it targeted the legacy PEAnchor and legacy PVTv4, which nothing may write to. Current anchoring is the daily-pe-anchor cron plus the operator-invoked pe-anchor-backfill. Never recreate."
     },
     {
       "job": "provian-x402-refill",
       "target": "https://provian-x402-facilitator-185909722463.us-central1.run.app/internal/refill",
       "enabledExpected": true,
       "reason": "separate-service",
-      "note": " x402 facilitator (a separate Cloud Run service, provian-x402-facilitator): gas self-refill + revenue sweep every 15 min (*/15 * * * *, attempt deadline 170s). Scheduler OIDC (provian-scheduler SA, audience = the facilitator run.app URL), never a header secret (F43). Refills Base below 0.0015 ETH / Solana below 0.02 SOL from fee income, then sweeps USDC above the buffer to the revenue wallet."
+      "note": " x402 facilitator (a separate Cloud Run service, provian-x402-facilitator): gas self-refill + revenue sweep every 15 min (*/15 * * * *, attempt deadline 170s). Scheduler OIDC (provian-scheduler SA, audience = the facilitator run.app URL), never a header secret. Refills Base below 0.0015 ETH / Solana below 0.02 SOL from fee income, then sweeps USDC above the buffer to the revenue wallet."
     },
     {
       "job": "provian-x402-witness-retry",
       "target": "https://provian-x402-facilitator-185909722463.us-central1.run.app/internal/witness-retry",
       "enabledExpected": true,
       "reason": "separate-service",
-      "note": " x402 facilitator: re-sends unacknowledged settlement witness reports to the relay every 10 min (*/10 * * * *, attempt deadline 60s). Scheduler OIDC, never a header secret (F43). A report never blocks or undoes a settlement."
+      "note": " x402 facilitator: re-sends unacknowledged settlement witness reports to the relay every 10 min (*/10 * * * *, attempt deadline 60s). Scheduler OIDC, never a header secret. A report never blocks or undoes a settlement."
     }
   ],
   "serviceUrls": [

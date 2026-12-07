@@ -88,7 +88,7 @@ export function completionCanonicalIdForHumanJob(jobId: string): string {
 }
 
 /**
- * (F-A1-3) — the canonical completion id for a mobile P2P promise. A
+ * The canonical completion id for a mobile P2P promise. A
  * promise mints once PER PARTY, so the slot is per (actor, promise): each of the
  * two distinct-owner parties who fulfilled their side claims their own slot, and
  * neither party can mint twice for the same promise. Deliberately shares the

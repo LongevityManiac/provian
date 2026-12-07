@@ -1,5 +1,5 @@
 /**
- * Trust Layer build §2.9 — hardware-rooted witness verifiers. Every scheme has a GREEN (a report
+ * Hardware-rooted witness verifiers. Every scheme has a GREEN (a report
  * that verifies against its scheme root) and RED controls (nonce not bound, chain to an UNPINNED
  * root, tampered signature, signer = actor). NVIDIA is proven against NVIDIA's PUBLISHED sample
  * report + chain and the PUBLISHED device root (no live GPU —).

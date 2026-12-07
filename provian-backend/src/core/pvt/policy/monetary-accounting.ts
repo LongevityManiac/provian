@@ -133,7 +133,7 @@ export type ActionEvidenceRequirement =
   | 'verified_substantive_outcome'
   | 'verified_compute_or_work'
   | 'verified_external_service_witness'
-  // Trust Layer §2.8: the witness CLASS is the evidence (a class-admitted unnamed type, or a
+  // The witness CLASS is the evidence (a class-admitted unnamed type, or a
   // hardware-rooted override of a named row): the relay-assigned class stamps the record verified.
   | 'verified_witness_class'
   | 'operator_policy_review';
@@ -203,7 +203,7 @@ export const MINT_REASON_CODES = [
   // speech record points to or past the burn that opened the window. Recorded, never minted —
   // the speech-budget invariant ("less than the burn") holds by construction.
   'speech_window_budget_exhausted',
-  // (fact-base fixes item 1): a speech PE sealed with NO live pass attached —
+  // A speech PE sealed with NO live pass attached —
   // e.g. a thread message sent inside an open relationship (sending needs no pass there) or a
   // speech action type self-reported on a lane that carries no pass. Recorded, never minted: speech
   // mints only under a live pass and only inside that pass's budget.
@@ -346,7 +346,7 @@ export interface RecordCalculationInput {
     readonly suppressRecordPoints: boolean;
   } | null;
   /**
-   * money layer (Prompt 3), pieces 1–4. The distinct witnessed, independent, non-loop origin
+   * money layer, pieces 1–4. The distinct witnessed, independent, non-loop origin
    * owners this PE cited. Resolved by the accrual (`origin-pricing-inputs.ts`) and sealed here.
    * INFORMATIONAL until piece 5 turns pricing on: it does NOT enter the record-points formula, so a
    * PE with origins prices byte-identically to one without at pieces 1–4. Defaults to 0.
@@ -371,7 +371,7 @@ export interface RecordCalculationInput {
    */
   readonly captureLane?: string;
   /**
-   * Trust Layer build (§2.8). The emitter-declared witness class (`evidence-class.ts`). Sealed
+   * The emitter-declared witness class (`evidence-class.ts`). Sealed
    * INFORMATIONALLY here — the class-based admission prices through the policy resolution (the
    * synthesized action entry), never by reading this field. Absent ⇒ `'actor_declared'`.
    */
@@ -448,7 +448,7 @@ export interface RecordTimeFactors {
   readonly evidenceResolutionMode: EvidenceResolutionMode | null;
   readonly unresolvedRecordGates: readonly UnresolvedRecordGate[];
   /**
-   * money layer (Prompt 3). The two pricing inputs plus per-origin detail, sealed for every
+   * money layer. The two pricing inputs plus per-origin detail, sealed for every
    * PE. INFORMATIONAL at pieces 1–4 — they do NOT participate in the record-points formula, so
    * `verifyRecordSnapshotIntegrity` re-derives the same numerator/denominator whatever they hold and
    * a PE with origins prices exactly like one without. Piece 5 (the multipliers) is the ONLY change
@@ -465,7 +465,7 @@ export interface RecordTimeFactors {
    * it holds. Defaults to `'other'`.
    */
   readonly captureLane: string;
-  /** Trust Layer build (§2.8) — sealed informational; never a pricing input here. */
+  /** Witness class — sealed informational; never a pricing input here. */
   readonly witnessClass: string;
 }
 
@@ -819,7 +819,7 @@ export function noveltyBps(input: {
 
 /**
  * the daily qualification ordinal is REMOVED — the
- * DAILY_ORDINAL_QUALIFICATION_LIMIT constant (50,) that succeeded the
+ * DAILY_ORDINAL_QUALIFICATION_LIMIT constant (50) that succeeded the
  * retired diminishing curve no longer exists, together with the 200/hour and
  * 2000/day per-user PE caps. PVT is an exponential currency: lifetime earning
  * is uncapped by design, and a fixed volume number is a bet against the
@@ -1838,7 +1838,7 @@ function validateActionPolicy(action: ActionMonetaryPolicy, actionType: string):
     throw new Error(`Invalid attestation pricing for ${actionType}`);
   }
   if (action.attestationPricing === 'external_proof_priced') {
-    // Contradiction guards (, retained under). Neutrality bypasses
+    // Contradiction guards (retained under). Neutrality bypasses
     // tier selection entirely, so a neutral external_proof_priced row is a gate
     // that can never fire. These families price at RECORD time (the
     // self-attested tier earns a discount, proof is a record-time lift), so a
@@ -1855,7 +1855,7 @@ function validateActionPolicy(action: ActionMonetaryPolicy, actionType: string):
     if (
       action.evidenceRequirement !== 'verified_compute_or_work'
       && action.evidenceRequirement !== 'verified_external_service_witness'
-      // /§2.9: a hardware-rooted witness is external proof by definition.
+      // A hardware-rooted witness is external proof by definition.
       && action.evidenceRequirement !== 'verified_witness_class'
     ) {
       throw new Error(`External-proof pricing is not approved for this evidence class: ${actionType}`);

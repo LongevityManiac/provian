@@ -11,7 +11,7 @@ export { default as PECloudSync } from './PECloudSync';
 export * from './types';
 export * from './lifecycleTypes';
 
-// PE Chain Analyzer (Phase 3: Behavioral Anomaly Detection)
+// PE Chain Analyzer (Behavioral Anomaly Detection)
 export {
     default as ProvenanceChainAnalyzer,
     type ChainAnalysisResult,
@@ -23,5 +23,5 @@ export {
 // Re-export chain integrity types
 export type { ChainIntegrityResult, EnvelopeContext } from './ProvenanceEnvelopeManager';
 
-// Phase 4: Environment Attestation types (re-exported from types.ts via *)
+// Environment Attestation types (re-exported from types.ts via *)
 // EnvironmentState, EnvironmentStateMetadata are already exported via `export * from './types'`

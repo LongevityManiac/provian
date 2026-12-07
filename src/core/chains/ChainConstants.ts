@@ -8,7 +8,7 @@
  * distinct address space (ed25519 / base58) with no EVM chainId; its asset chain
  * is discriminated by name ('Solana') and routed on that, never on a numeric id.
  *
- * [L-23] EVM token contract addresses are sourced from TOKEN_ADDRESSES in
+ * EVM token contract addresses are sourced from TOKEN_ADDRESSES in
  * ./evm/config.ts (the canonical, environment-aware registry) rather than
  * being duplicated here. Updating an address only requires editing
  * TOKEN_ADDRESSES; this file picks up the change automatically.
@@ -150,7 +150,7 @@ export interface MultiChainToken {
 }
 
 /**
- * [L-23] Address resolver: pulls the canonical contract address for a
+ * Address resolver: pulls the canonical contract address for a
  * (chainId, symbol) pair from TOKEN_ADDRESSES. Throws at module load if
  * the table doesn't have the expected entry, so address drift surfaces
  * immediately rather than as a silent runtime undefined.

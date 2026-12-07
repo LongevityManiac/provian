@@ -1,5 +1,5 @@
 /**
- * Pass-2 WS-Commons #33 — the "PE Types" tab hits the right endpoint.
+ * The "PE Types" tab hits the right endpoint.
  *
  * getPETypeProposals must GET /v1/commons/governance/pe-types (the dedicated,
  * live-catalog-backed route). The old wiring abused

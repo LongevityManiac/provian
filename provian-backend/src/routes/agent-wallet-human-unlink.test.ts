@@ -1,6 +1,6 @@
 /**
  * POST /v1/agent/wallet/:wallet_id/human-unlink — the linked human ends the beneficiary link
- * ALONE, under wallet auth (, fact-base fixes item 2).
+ * ALONE, under wallet auth.
  *
  * - the linked human (wallet auth; the agent's linked_human_user_id + linked_human_wallet_id
  * name the caller's one canonical human wallet) → 200, the shared unbind helper runs ONCE with

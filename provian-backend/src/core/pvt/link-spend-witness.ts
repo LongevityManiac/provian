@@ -1,5 +1,5 @@
 /**
- * link_spend — the Stripe Link spend WITNESS (wallet simplification, ).
+ * link_spend — the Stripe Link spend WITNESS.
  *
  * When an agent completes a purchase through Link's wallet for agents, the SDK /
  * daemon records a `link_spend` Provenance Envelope carrying the spend-request

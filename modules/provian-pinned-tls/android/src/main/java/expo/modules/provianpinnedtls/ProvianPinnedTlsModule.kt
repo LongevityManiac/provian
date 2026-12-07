@@ -33,7 +33,7 @@ class PinnedRequest : Record {
   @Field var headers: Map<String, String> = emptyMap()
   @Field var body: String? = null
   @Field var followRedirects: Boolean = false
-  // WS4: hard byte cap (OOM defense) + configurable timeout.
+  // Hard byte cap (OOM defense) + configurable timeout.
   @Field var maxBytes: Int = 1_000_000
   @Field var timeoutMs: Int = 30_000
 }
@@ -93,7 +93,7 @@ class ProvianPinnedTlsModule : Module() {
             headersMap[response.headers.name(i)] = response.headers.value(i)
           }
 
-          // WS4: bound the body in memory. Reject early on an oversized
+          // Bound the body in memory. Reject early on an oversized
           // Content-Length, then buffer at most maxBytes+1 via the source so a
           // chunked/length-omitting hostile server cannot OOM the wallet (the
           // prior response.body.string() buffered the entire body unbounded).

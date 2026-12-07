@@ -18,7 +18,7 @@
  */
 import { describe, it, expect, beforeEach } from '@jest/globals';
 import type { Firestore } from 'firebase-admin/firestore';
-import { getPost, getTrendingPosts, listForumPosts, listMyReplies, withMyVotes, type ForumSort, type ForumTopWindow } from './forum';
+import { getChannelPosts, getChannels, getPost, getTrendingPosts, listForumPosts, listMyReplies, withMyVotes, type ForumSort, type ForumTopWindow } from './forum';
 import { speechWindowStatus, SPEECH_AUDIENCE } from './speech-window';
 import { COMMONS_COLLECTIONS, hotScore, type CommonsDeps, type CommonsForumPost } from './types';
 import { ValidationError } from '../agent-bank/errors';
@@ -374,5 +374,53 @@ describe('GET /speech-window — the caller\'s talking pass', () => {
     wrong.store.set('wallets/wdoc_me', { user_id: ME, type: 'human', address: `0x${'1'.repeat(40)}` });
     presentation(wrong, ME, t - HOUR);
     expect((await speechWindowStatus(wrong as unknown as Firestore, { walletId: ME, isAgent: false }, t)).live).toBe(false);
+  });
+});
+
+// A hidden account (a store-review demo wallet, hidden on its Commons profile) keeps a working forum:
+// it sees its own posts and replies. Nobody else does, signed in or not, and the channel counts drop
+// them. RED before the change: every list, the post page and the reply inbox showed the demo
+// account's unmarked posts to everyone. Paired control: the ordinary population still shows.
+describe('a hidden account sees its own posts; nobody else does', () => {
+  const DEMO = 'user_demo';
+  let db: FakeFirestore;
+  beforeEach(() => {
+    db = createFakeFirestore();
+    seedFeed(db);
+    db.store.set(`${COMMONS_COLLECTIONS.PROFILES}/${DEMO}`, { wallet_id: DEMO, participant_type: 'human', status: 'active', public_visibility: 'hidden_prelaunch_test' });
+    put(db, { id: 'd_top', channel: 'general', score: 900, ageH: 0.2, author: DEMO });
+    put(db, { id: 'd_reply', channel: 'general', score: 0, ageH: 0.1, author: DEMO, parent: 'p_01', root: 'p_01', parentAuthor: YOU });
+  });
+  const ids = (posts: Array<{ post_id: string }>): string[] => posts.map((p) => p.post_id);
+
+  it('lists, trending and the channel page show the posts to their author alone', async () => {
+    for (const viewer of [null, ME]) {
+      expect(ids((await listForumPosts(makeDeps(db), { channel: 'general', sort: 'new', callerWalletId: viewer })).posts)).not.toContain('d_top');
+      expect(ids(await getTrendingPosts(makeDeps(db), { page_size: 50, callerWalletId: viewer }))).not.toContain('d_top');
+      expect(ids(await getChannelPosts(makeDeps(db), 'general', { callerWalletId: viewer }))).not.toContain('d_top');
+    }
+    const own = (await listForumPosts(makeDeps(db), { channel: 'general', sort: 'new', callerWalletId: DEMO })).posts;
+    expect(ids(own)).toContain('d_top');
+    expect(ids(own)).toContain('p_01');
+    expect(ids(await getTrendingPosts(makeDeps(db), { page_size: 50, callerWalletId: DEMO }))).toContain('d_top');
+    expect(ids(await getChannelPosts(makeDeps(db), 'general', { callerWalletId: DEMO }))).toContain('d_top');
+  });
+
+  it('the post page and its comments follow the same rule', async () => {
+    await expect(getPost(makeDeps(db), 'd_top')).rejects.toThrow('Post not found');
+    await expect(getPost(makeDeps(db), 'd_top', { callerWalletId: ME })).rejects.toThrow('Post not found');
+    await expect(getPost(makeDeps(db), 'd_top', { callerWalletId: DEMO })).resolves.toMatchObject({ post: { post_id: 'd_top' } });
+    expect(ids((await getPost(makeDeps(db), 'p_01')).comments)).not.toContain('d_reply');
+    expect(ids((await getPost(makeDeps(db), 'p_01', { callerWalletId: DEMO })).comments)).toContain('d_reply');
+  });
+
+  it("the author of the parent does not get the hidden account's reply in their inbox", async () => {
+    expect(ids((await listMyReplies(makeDeps(db), YOU)).replies)).not.toContain('d_reply');
+  });
+
+  it('channel counts drop the hidden account\'s posts', async () => {
+    db.store.set(`${COMMONS_COLLECTIONS.FORUM_CHANNELS}/general`, { name: 'general', post_count: 12 });
+    const general = (await getChannels(makeDeps(db))).find((c) => c.name === 'general');
+    expect(general?.post_count).toBe(10);
   });
 });

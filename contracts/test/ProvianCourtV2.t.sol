@@ -1183,7 +1183,7 @@ contract ProvianCourtV2InvariantTest is Test {
 
 /*
  * ============================================================================
- * WS1 (Pass-2): BOND-CLAIM ADJUDICATION - composed real BondPool + real Court
+ * BOND-CLAIM ADJUDICATION - composed real BondPool + real Court
  * ============================================================================
  *
  * The deployed CourtV2 could only resolve ESCROW disputes; nothing on-chain

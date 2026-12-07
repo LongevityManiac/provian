@@ -20,7 +20,7 @@ describe('isObserverProcess', () => {
     expect(isObserverProcess(1, () => '/home/box/.provian/node/bin/node\0/home/box/.provian/agent.js\0observe\0--if-not-running\0')).toBe(true);
     expect(isObserverProcess(1, () => '/usr/bin/node /x/dist/scripts/dispatch.js observe\n')).toBe(true);
     expect(isObserverProcess(1, () => '/usr/bin/node\0/x/dist/scripts/start-observer.js\0')).toBe(true);
-    // review r1 defect 4: the package's `observe` bin run through its symlink.
+    // The package's `observe` bin run through its symlink.
     expect(isObserverProcess(1, () => 'node\0/usr/local/lib/node_modules/.bin/observe\0')).toBe(true);
     expect(isObserverProcess(1, () => '/usr/bin/node /home/u/node_modules/.bin/observe\n')).toBe(true);
   });

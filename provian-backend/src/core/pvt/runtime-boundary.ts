@@ -58,8 +58,8 @@ const SAFE_PVT_RECORD_READ_PATTERNS: readonly RegExp[] = [
  * `publicDiscoveryGate()` (or agent auth) and 404s until `PUBLIC_LAUNCH === 'true'`.
  *
  * `POST /v1/pe/verify` was BLOCKED here as a second, independent refusal on
- * top of the router's own 503 while no anchor runtime existed. B10 (,
- * the design requires ARM) OPENED BOTH LAYERS DELIBERATELY in one change — exactly
+ * top of the router's own 503 while no anchor runtime existed. Restoring the anchor
+ * runtime OPENED BOTH LAYERS DELIBERATELY in one change — exactly
  * the condition the old comment set ("both layers must be opened deliberately
  * if an anchor runtime is ever restored"): the daily anchoring schedulers are
  * live again on the deployed PEAnchor and the verify router carries a
@@ -69,7 +69,7 @@ const SAFE_PVT_RECORD_READ_PATTERNS: readonly RegExp[] = [
  */
 const LEGACY_PE_PROOF_PATHS: readonly RegExp[] = [];
 
-// Audit 2026-08-05 (findings 6 + 7): the eight institution LIFECYCLE schedulers and the two
+// The eight institution LIFECYCLE schedulers and the two
 // eligibility RECOVERY schedulers are OPENED — they are the service side of the institution
 // WRITES opened. Each still runs behind `authenticateScheduler` (scheduler OIDC), and
 // none MINTS: the lifecycle handlers settle already-open institution writes (escrow/bond/court),
@@ -80,8 +80,8 @@ const LEGACY_PE_PROOF_PATHS: readonly RegExp[] = [];
 //
 // What STAYS blocked is only the genuinely retired legacy settlement no-op stubs: pvt-mint and
 // advance-epoch (legacy PVTv8 minting). daily-pe-anchor and pe-anchor-backfill were REMOVED from
-// this set by B10 (, the design requires ARM): the anchor runtime is restored on the deployed
-// PEAnchor per those two paths are now live scheduler handlers behind scheduler auth,
+// this set: the anchor runtime is restored on the deployed
+// PEAnchor, so those two paths are live scheduler handlers behind scheduler auth,
 // and blocking them here would silently re-freeze anchoring (the looks-live class).
 const LEGACY_SCHEDULER_PATHS = new Set([
   '/v1/internal/scheduler/pvt-mint',
@@ -111,7 +111,7 @@ function isPathInNamespace(path: string, prefix: string): boolean {
  */
 // Escrow (`bank`) and Bonds (`bonds`) open — their Commons namespaces are
 // the read-only public stats the Work tab's Escrow and Bonds tiles show (`GET /bank/stats`,
-// `GET /bonds/stats`; no write route exists under either). Court stays closed (not activated,).
+// `GET /bonds/stats`; no write route exists under either). Court stays closed (not activated).
 export const BLOCKED_COMMONS_INSTITUTIONS = ['court', 'governance'] as const;
 
 /**
@@ -122,8 +122,7 @@ export const BLOCKED_COMMONS_INSTITUTIONS = ['court', 'governance'] as const;
  * agent can transact through the relay ("live, not shown"). What stays refused is what is
  * structurally absent, legacy, or a dormant authority path:
  * - every PVT path except the enumerated safe GET/HEAD record reads (the legacy
- * `routes/pvt.ts` router is deleted; the PVT9-shaped endpoints are unbuilt — see the
- * ten-endpoint ruling),
+ * `routes/pvt.ts` router is deleted; the PVT9-shaped endpoints are unbuilt),
  * - the legacy PE-anchor verify (no anchor runtime is configured),
  * - the dormant economic governance lane,
  * - `/v1/admin/pvt/weights` the governance boundary-dormant governance weight applier (opening it would be a

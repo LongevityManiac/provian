@@ -1,14 +1,14 @@
 /**
- * applyCloudRecovery - overwrite-confirmation guard (B-1 audit 2026-05-11)
- * + same-wallet no-op short-circuit (UX-1, 2026-06-13).
+ * applyCloudRecovery - overwrite-confirmation guard
+ * + same-wallet no-op short-circuit.
  *
- * B-1: importMnemonic must NOT be called when a DIFFERENT seed already
+ * importMnemonic must NOT be called when a DIFFERENT seed already
  * exists locally and the caller has not satisfied the overwrite-confirmation
  * gate (typed phrase + biometric). Without this guard, a returning user with
  * a funded wallet who reaches CloudRecoveryScreen via deep link / back-stack
  * silently loses their wallet.
  *
- * UX-1: when the incoming seed derives the SAME wallet already on the
+ * When the incoming seed derives the SAME wallet already on the
  * device (the common app-rebuild case), the gate is pointless friction.
  * applyCloudRecovery short-circuits to a benign already-present result with
  * no import and no confirmation. The short-circuit relies on seedMatches
@@ -145,7 +145,7 @@ describe('applyCloudRecovery - existing DIFFERENT seed (B-1 guard)', () => {
         biometricSuccess: true,
       },
     );
-    // B-1 sibling fix (2026-05-12): once the helper has validated the
+    // Once the helper has validated the
     // typed-phrase + biometric gate, it must pass { force: true } so
     // SeedManager's own overwrite guard lets the write through.
     expect(importMnemonic).toHaveBeenCalledWith(MNEMONIC, { force: true });

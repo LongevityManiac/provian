@@ -16,7 +16,7 @@ import "./MockEpochClock.sol";
  * permissionless epoch-advance, so a queued ladder cannot be collapsed in a
  * single block). Every parameter defaults fail-closed to inert, so with
  * nothing scheduled the contract behaves byte-for-byte as pre-institution parameters (proven
- * directly by the unchanged ProvianPoolV3 / ProvianPoolV3Pass3 suites, and
+ * directly by the unchanged ProvianPoolV3 / ProvianPoolV3Hardening suites, and
  * here by the "unset == baseline" tests). Identical machinery shape to
  * ProvianEscrowV4 / ProvianPromiseV3.
  *

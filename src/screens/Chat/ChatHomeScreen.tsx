@@ -1,14 +1,12 @@
 /**
  * ChatHomeScreen: provider picker for the Chat tab.
  *
- * M6 gates the picker behind a persisted consent value. The first time a
+ * Gates the picker behind a persisted consent value. The first time a
  * user taps the Chat tab, ChatCaptureConsentScreen renders inline. Accept
  * persists `true` and shows the picker; Decline persists `false` and
  * shows the Declined state with a link to Settings. The consent row in
  * Settings can flip either decision at any time; this screen re-reads
  * the value on focus so toggles take effect on next tab visit.
- *
- * See design notes docs/PHASE_2C_DESIGN_NOTES.md §5.M6.
  */
 
 import { ActionTouchable, PrimaryAction } from '../../components/ScreenActions';

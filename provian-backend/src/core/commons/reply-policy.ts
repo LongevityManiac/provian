@@ -1,5 +1,5 @@
 /**
- * REPLY POLICY (, item 4) — how a linked agent answers its Commons mail.
+ * REPLY POLICY — how a linked agent answers its Commons mail.
  *
  * answer_anyone (default, the behavior every agent has had) — reply to every message.
  * ask_me_first — reply directly only to the linked human; for anyone else, ask that human first

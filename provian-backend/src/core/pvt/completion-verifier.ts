@@ -4,7 +4,7 @@ import { privateRetentionCollection } from '../provenance/private-retention';
  * a job's OFF-CHAIN counterparty confirmation, bound to the exact job, poster
  * and delivery it confirms.
  *
- * ── FRANK'S RULING (, 2026-08-09; the open question answered 2026-09-03) ──
+ * ── THE RULE ──────────────────────────────────────────────────────────────
  * One act, one mint, at the best-supported value. A counterparty completion
  * CORROBORATES the deliverer's already-captured work PE — it lifts, it never
  * double-pays. A genuinely completed job earns whether or not an on-chain
@@ -292,7 +292,7 @@ export async function verifySubstantiveOutcomeCompletion(
     switch (row.actionType) {
       case 'human_job_delivered':
         return await verifyHumanJobDelivery(db, row, options);
-      // F-A1-3 (second half): the two mobile-produced members of the class.
+      // The two mobile-produced members of the class.
       case 'promise_fulfilled':
         return await verifyPromiseFulfilled(db, row, options);
       case 'goal_envelope_completed':
@@ -321,7 +321,7 @@ export async function verifySubstantiveOutcomeCompletion(
 }
 
 /**
- * F-A1-3 — `goal_envelope_completed`. A Goal Envelope is the human's own policy
+ * `goal_envelope_completed`. A Goal Envelope is the human's own policy
  * authorizing THEIR OWN linked agent to pursue an outcome (GoalPolicyManager,
  * hard_confirm at selection). Its completion is a SELF-DIRECTED act: the only
  * conceivable "counterparty" is the human confirming their own agent, which is
@@ -386,7 +386,7 @@ async function verifyHumanJobDelivery(
   // (4) THE POSTER IS A DISTINCT OWNER. The same detector the record path ran,
   // re-run here against the registries as they stand now. No address → the
   // fence cannot run → refuse (the counterparty IS the anti-self-dealing
-  // guarantee,); a failed read → refuse as an error, never as absence.
+  // guarantee); a failed read → refuse as an error, never as absence.
   //
   // "no address" includes a NON-EMPTY string
   // that is not a well-formed EVM address. `str()` rejected only the empty

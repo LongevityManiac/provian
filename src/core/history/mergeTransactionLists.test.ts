@@ -7,7 +7,7 @@ const row = (over: Partial<Transaction>): Transaction => ({
     amount: '1', symbol: 'USDC', timestamp: 1, ...over,
 });
 
-describe('mergeTransactionLists (2026-10-17)', () => {
+describe('mergeTransactionLists', () => {
     it('RED: a locally inserted send yields to the indexed row for the same transfer', () => {
         const local = row({ id: 'local-1', hash: '0xAA', timestamp: 5 });
         const indexed = row({ id: 'Base-0xaa-u1', hash: '0xaa', timestamp: 4 });

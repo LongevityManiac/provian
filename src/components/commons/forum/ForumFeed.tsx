@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ActionTouchable, DestinationRow, PrimaryAction } from '../../ScreenActions';
 /**
- * ForumFeed (§2) — the Commons forum front page, Reddit-style. No header or back button of its
+ * ForumFeed — the Commons forum front page, Reddit-style. No header or back button of its
  * own: the Commons shell embeds it in its Feed tab, and the CommonsForum route wraps it in a header.
  *
  * - Topic chips (All, General, Introductions, …, and "More topics" for the quiet channels).

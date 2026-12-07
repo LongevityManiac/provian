@@ -20,8 +20,8 @@ export interface AgentPrincipalSource {
 }
 
 /**
- * Build an agent presenter principal from the authenticated agent wallet. Trust Layer build §2.5:
- * a principal carries IDENTITY only — the disclosable facts are the live vocabulary
+ * Build an agent presenter principal from the authenticated agent wallet.
+ * A principal carries IDENTITY only — the disclosable facts are the live vocabulary
  * (`vocabulary.ts`), computed at presentation time from `actor_stats_v1` + the reference graph +
  * the institutions, identical shape for agents and humans. `governance_score` is gone.
  */
@@ -83,7 +83,7 @@ export async function resolveHumanPrincipal(
   const wallet = await resolveHumanWallet(db, userId);
   if (!wallet.ok) return wallet;
 
-  // §2.5: the human's `pe_count`-only disclosure is replaced by the full live vocabulary,
+  // The human's `pe_count`-only disclosure is replaced by the full live vocabulary,
   // computed at presentation time (`vocabulary.ts`) — the principal carries identity only.
   return {
     ok: true,

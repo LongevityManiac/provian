@@ -5,20 +5,20 @@ import "forge-std/Test.sol";
 import "../src/ProvianPoolV3.sol";
 
 /**
- * @title Security pass 2026-10-02 S1-A against DEPLOYED PoolV3 bytecode (FIX 1).
+ * @title PoolV3 phantom contribution against DEPLOYED PoolV3 bytecode.
  *
- * The same phantom-contribution exploit as `SecurityPass20261002Pool.t.sol`, run on a fork of Base
+ * The same phantom-contribution exploit as `SecurityPool.t.sol`, run on a fork of Base
  * against a deployed PoolV3 with the real Base USDC, so the control judges the bytecode that is
  * actually live, not a fresh build of the source:
  *
  * SP_POOL=0x68d557e0A7049a8e32908E548556D22bCda1e3D0 (the PoolV3, pre-fix bytecode) — RED
  * SP_POOL=<the PoolV3> (carries de6007ca) — GREEN
  *
- * BASE_RPC_URL=<fork> SP_POOL=<address> forge test --root contracts --match-contract SecurityPass20261002PoolLive -vv
+ * BASE_RPC_URL=<fork> SP_POOL=<address> forge test --root contracts --match-contract SecurityPoolLive -vv
  *
  * The default `SP_POOL` is the pool (the bootstrap admin's nonce-472 CREATE address).
  */
-contract SecurityPass20261002PoolLiveTest is Test {
+contract SecurityPoolLiveTest is Test {
     address internal constant BASE_USDC = 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913;
     address internal constant RETIRED_UNREFUNDABLE_POOL = 0xb355C79a78DC0F33b7d1EF5dA230CD8097630a84;
 

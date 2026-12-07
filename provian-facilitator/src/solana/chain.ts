@@ -30,7 +30,7 @@ export interface SolanaChain {
   simulate(transactionBase64: string): Promise<void>;
   /**
    * Co-sign as fee payer WITHOUT broadcasting: the transaction id is the fee payer's signature, so it
-   * is known (and recorded) before anything reaches the network (M2, fix run 2026-10-24).
+   * is known (and recorded) before anything reaches the network.
    */
   sign(transactionBase64: string): Promise<{ readonly signature: string; readonly signed: string }>;
   /** Broadcast a signed transaction. A throw is an UNKNOWN outcome: the node may have accepted it. */

@@ -111,7 +111,7 @@ class TransactionService {
         const chainId = params.chainId || 8453; // Default to Base mainnet
         const provider = this.getProvider(chainId);
 
-        // [Group 1 / M-2] Establish or refresh biometric session before
+        // Establish or refresh biometric session before
         // touching seed material. SendScreen prompts at screen entry, so
         // this is usually a no-op; the gate is here as defense-in-depth
         // for any future caller that bypasses the screen-level prompt.
@@ -167,7 +167,7 @@ class TransactionService {
         const chainId = params.chainId || 8453;
         const provider = this.getProvider(chainId);
 
-        // [Group 1 / M-2] Establish or refresh biometric session.
+        // Establish or refresh biometric session.
         return await withBiometricAction(translate('biometricPrompts.approveTokenTransfer', `Approve token transfer of ${params.amount}`, { amount: params.amount }), async (biometricAction) => {
             assertBiometricAction(biometricAction);
 

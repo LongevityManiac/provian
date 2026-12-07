@@ -1,6 +1,6 @@
 /**
- * actor-stats — the incrementally-maintained per-actor counters the reputation VOCABULARY (Trust
- * Layer build §2.5, run-log ) is computed from. ONE document per economic actor
+ * actor-stats — the incrementally-maintained per-actor counters the reputation VOCABULARY is
+ * computed from. ONE document per economic actor
  * (`actor_stats_v1/<actor id>`), bumped in a single read-modify-write transaction at every seal
  * (best-effort — a stats failure never fails a seal), backfilled from `pe_history`.
  *
@@ -56,7 +56,7 @@ export const ACTOR_STATS_MAX_FACET_KEYS = 64;
  *  well under the 1 MiB document ceiling even for an adversarial key stream. */
 export const ACTOR_STATS_MAX_DAY_FACET_KEYS = 6;
 export const ACTOR_STATS_MAX_DAY_MEASUREMENT_KEYS = 4;
-/** Trust layer extension (2026-10-10): attested issuer roots per day, and the distinct INBOUND PAYERS
+/** Trust layer extension: attested issuer roots per day, and the distinct INBOUND PAYERS
  *  (a payment rail asks for payments from independent parties: the lifetime map is wider than the
  *  other facets because a rail is paid by many; the day map is narrow to keep 366 buckets small). */
 export const ACTOR_STATS_MAX_DAY_ISSUER_KEYS = 4;
@@ -185,7 +185,7 @@ export const PROMISE_DEFAULTED_TYPES: readonly string[] = ['promise_defaulted'];
 export const ESCROW_COMPLETED_TYPES: readonly string[] = ['escrow_completed'];
 export const HUMAN_APPROVAL_TYPES: readonly string[] = ['human_approval'];
 /**
- * Inbound financial acts — `money.witnessed_inbound` (reference-gate run, 2026-10-09). A `receive`
+ * Inbound financial acts — `money.witnessed_inbound`. A `receive`
  * is derived ONLY by the chain lanes (the inbound USDC watcher, the chain-record lane's inbound
  * scan, the x402 facilitator lane) from a transaction the recipient did not sign; no device, phone
  * or relay/action route admits it as a submitted act, so every `receive` row is chain-witnessed
@@ -522,7 +522,7 @@ export function chainWitnessedUsdcAtomic(witnessClass: unknown, metadata: unknow
 
 /**
  * Derive the composition signals from a PE's metadata + execution environment + the lane's own
- * context. Reads ONLY the one-field-away signals the lanes already record (§2.11):
+ * context. Reads ONLY the one-field-away signals the lanes already record:
  * `metadata.model`, `metadata.inference.models[]`, `execution_env.environment_class`,
  * `metadata.supervision.{human_opened_turns,total_turns}`; the attested region / measurement come
  * ONLY from `lane.sealedHardwareWitness` under a witnessed lane class (a `hardware_witness` key in

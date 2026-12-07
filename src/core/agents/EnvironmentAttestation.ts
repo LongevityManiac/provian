@@ -1,7 +1,7 @@
 /**
  * EnvironmentAttestation - Agent Environment Integrity Monitor
  *
- * Phase 4: Agent Environment Integrity
+ * Agent Environment Integrity
  *
  * Monitors the integrity of connected agents' configuration environments:
  * - Stores environment baselines per agent (set at connect time)

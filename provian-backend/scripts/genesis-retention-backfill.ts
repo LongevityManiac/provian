@@ -1,5 +1,5 @@
 /**
- * activation (H2) — Genesis retention backfill CLI.
+ * activation — Genesis retention backfill CLI.
  *
  * Promotes durably-retained in-window Genesis qualifications (persist gate
  * refused: activation absent/invalid/killed) into the mint-readable outbox,

@@ -69,7 +69,7 @@ export interface LauncherRecord {
    *  launcher. A pid reused by another process never matches. */
   readonly launcher_start_key?: string;
   /** The recording command's own root (the launcher's child on the walk): the lane's first read may
-   *  take it as the agent's command although it was already running (round 12). */
+   *  take it as the agent's command although it was already running. */
   readonly command_start_key?: string;
   /** Which command recorded it (closed set). */
   readonly source: LauncherRecordSource;
@@ -236,7 +236,7 @@ export function readLauncherRecord(file = processLauncherPath()): LauncherRecord
     if (j.mode !== 'template' && j.mode !== 'direct') return null;
     if (!Array.isArray(j.template) || !j.template.every((t) => /^[0-9a-f]{64}$/.test(String(t)))) return null;
     if ((j.mode === 'template') !== (j.template.length > 0)) return null;
-    // An unusable named process only loses the exception, never the record (round 8).
+    // An unusable named process only loses the exception, never the record.
     const usable = (v: unknown): boolean => typeof v === 'string' && /^\d+:[\w :]{1,64}$/.test(v);
     const { launcher_start_key, command_start_key, ...rest } = j as LauncherRecord;
     return {

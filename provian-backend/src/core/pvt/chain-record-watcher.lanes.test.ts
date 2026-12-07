@@ -64,7 +64,7 @@ function ev(over: Partial<Omit<BaseTransactionEvidence, 'evidenceHash'>> = {}): 
 }
 
 describe('the cut lines are ordered: (agents) before (humans, receives, USDC label)', () => {
-  it(' lands after ', () => {
+  it('the human commerce cut line lands after the agent chain-record cut line', () => {
     expect(VERIFIED_COMMERCE_CUT_LINE_MS).toBeGreaterThan(CHAIN_RECORD_MINT_CUT_LINE_MS);
   });
 });
@@ -345,7 +345,7 @@ describe('runChainRecordWatcherCycle — humans, receives, the pointer horizon, 
     expect(emit).not.toHaveBeenCalled();
   });
 
-  it('RED (review r1 defect 2): a wallet that cannot be resolved now is retried, not refused; it emits once it resolves', async () => {
+  it('RED: a wallet that cannot be resolved now is retried, not refused; it emits once it resolves', async () => {
     db.store.delete('wallets/hw1');
     const path = await enqueueHuman();
     const first = await runChainRecordWatcherCycle(deps());

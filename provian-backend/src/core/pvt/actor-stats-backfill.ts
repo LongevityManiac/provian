@@ -1,5 +1,5 @@
 /**
- * Trust Layer build §2.5 / backfill `actor_stats_v1` from the sealed `pe_history` ledger.
+ * Backfill `actor_stats_v1` from the sealed `pe_history` ledger.
  *
  * The vocabulary is a LIVE query over per-actor counters the accrual bumps at every seal. PEs
  * sealed before that bump existed — and, since (actor-stats/v2), every PE's contribution to
@@ -9,7 +9,7 @@
  * produced had it been running from the first PE. A backfilled document is marked
  * `history_complete: true`; until then an upgraded v1 document is unavailable to the vocabulary.
  *
- * Facts and their sources (metadata-only, §3):
+ * Facts and their sources (metadata-only):
  * - counts / family × class / continuity / day buckets ← pe_history (`actionType`, `category`,
  * `witness_class`, `timestamp`, `attestationDepth`); a legacy row with no `witness_class` but a
  * server-verified attestation is `relay_verified`, otherwise `actor_declared` (Unknown = Block).

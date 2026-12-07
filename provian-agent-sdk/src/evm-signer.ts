@@ -130,7 +130,7 @@ export interface SignerOpts {
    * When true, the receipt STATUS is inspected: a tx that mined but REVERTED
    * (moved nothing) rejects with EvmSignerError code 'TX_REVERTED' BEFORE the
    * method returns, so no `success:true` self-asserted PE is emitted for a
-   * transfer that did not happen (audit Pass-3 #8/#27). A reverted tx still
+   * transfer that did not happen. A reverted tx still
    * mines, so waiting is the only way the signer can observe this - the default
    * broadcast-only path cannot know the on-chain outcome and defers the
    * authoritative check to the relay's on-chain re-verification
@@ -445,7 +445,7 @@ async function broadcast(
   // for a reverted-but-mined tx), so reading status is the whole point of the
   // wait: a reverted transfer moved NOTHING. Reject here, BEFORE the public
   // wrapper reports its PE, so we never emit a success:true self-asserted PE for
-  // a value transfer that did not happen (audit Pass-3 #8/#27).
+  // a value transfer that did not happen.
   if (opts.waitForReceipt === true) {
     const publicClient = createPublicClient({ chain: VIEM_CHAINS[chain], transport });
     const receipt = await publicClient.waitForTransactionReceipt({ hash });

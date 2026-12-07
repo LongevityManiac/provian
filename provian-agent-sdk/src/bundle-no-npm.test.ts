@@ -1,5 +1,5 @@
 /**
- * §3 item 5 — the curl line is canonical and its quirks are bugs. On
+ * The curl line is canonical and its quirks are bugs. On
  * the hosted path no string names an npx or npm command (npm is unpublished; `npx @provian/agent-sdk@latest
  * …` E404s there), and every command the hosted path names is one its own dispatcher runs.
  *

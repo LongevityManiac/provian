@@ -1,5 +1,5 @@
 /**
- * Ops follow-up 2026-10-07 — a wallet born before relationship documents existed resolves
+ * A wallet born before relationship documents existed resolves
  * unlinked ONLY from its own evidence; every doubt keeps the integrity failure (Unknown = Block).
  * Production case: 13 `platform: 'test'` wallets (2026-07-08..07-22) whose acts rested in
  * pending_review because every beneficiary read threw `beneficiary_relationship_integrity:missing`.

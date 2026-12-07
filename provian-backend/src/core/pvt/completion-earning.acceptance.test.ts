@@ -584,7 +584,7 @@ describe('(iv) both an on-chain release and an off-chain confirmation for ONE jo
     expect(page.candidates.map((c) => c.peId)).toEqual([RELEASE_PE]);
   });
 
-  it(' verbatim: a release arriving AFTER the off-chain incumbent REGISTERED is refused; the registered value stands (never strand)', async () => {
+  it('a release arriving AFTER the off-chain incumbent REGISTERED is refused; the registered value stands (never strand)', async () => {
     await seal(deliveryParams());
     await confirm(T0 + HOUR);
     expect(await resolve(DELIVERY_PE, T0 + 90 * 60 * 1000)).toBe('promoted');
@@ -663,7 +663,7 @@ describe('(v) the poster\'s human_job_completed never mints on its own', () => {
     expect(v1.outcome).toBe('refused_no_verifier_for_class');
     expect(v1.reason).toMatch(/^completion_agent_job_settles_via_escrow_release/);
 
-    // F-A1-3: `promise_fulfilled` now has a verifier (covered in
+    // `promise_fulfilled` now has a verifier (covered in
     // completion-verifier.promise.test.ts); `goal_envelope_completed` remains a
     // by-name refusal — a Goal Envelope is self-directed (human ↔ own agent), so
     // no distinct counterparty can confirm it.

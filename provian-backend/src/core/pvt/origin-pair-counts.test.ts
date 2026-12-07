@@ -1,6 +1,7 @@
 /**
  * PE METER cost pass — citation edges expire (31 days) and fold into permanent PER-PAIR COUNTS
- * (ruling item 7). Every reader of an actor's whole citation history reads the counts once the
+ * (the relay keeps citation relationships as per-pair counts, never edges). Every reader of an
+ * actor's whole citation history reads the counts once the
  * one-shot fold of pre-existing edges has opened the gate.
  *
  * Proven here, each with a RED control:

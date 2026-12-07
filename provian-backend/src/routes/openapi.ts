@@ -1764,10 +1764,10 @@ export function buildOpenAPISpec(): Record<string, unknown> {
   };
 
   const paths = spec.paths as Record<string, Record<string, unknown>>;
-  // pre-flip, the anonymous published spec hides the agent rails — invited
+  // Before PUBLIC_LAUNCH, the anonymous published spec hides the agent rails — invited
   // agents reach them through the SDK, and an anonymous reader gets no map of
   // doors that 404 behind the surface gate. At PUBLIC_LAUNCH the filter LIFTS:
-  // the rails are live, so hiding them post-flip would be the
+  // the rails are live, so hiding them after launch would be the
   // same latent-dark defect class as the runtime-boundary bug. The one
   // unconditional deletion is /v1/governance/* — those routers are mounted by
   // nothing, so the paths do not exist in any posture.
@@ -1777,9 +1777,9 @@ export function buildOpenAPISpec(): Record<string, unknown> {
     '/v1/promises/create',
     '/v1/pools/create',
     // /v1/pe/verify answers real on-chain inclusion proofs where the anchor
-    // runtime is configured (B10/). The spec does not yet carry a path doc
+    // runtime is configured. The spec does not yet carry a path doc
     // for it, so this entry is defensive: if one is added, it stays hidden
-    // pre-flip with the rest of the gated surface. /v1/pe/{pe_id}/proof and
+    // before launch with the rest of the gated surface. /v1/pe/{pe_id}/proof and
     // /v1/pe/export/{wallet_id} answer 410 `pe_kept_by_owner` (PE meter: the relay
     // keeps no PEs) and stay documented so a caller learns where PEs live.
     '/v1/pe/verify',
@@ -1897,13 +1897,11 @@ function buildMCPDescriptor(): Record<string, unknown> {
       type: 'openapi',
       url: `${baseUrl}/v1/openapi.json`,
     },
-    // A REAL MCP server. One transport is advertised pre-flip:
+    // A REAL MCP server. One transport is advertised:
     //   remote — connect by URL, zero install (hosted agents, Claude
     //            connectors, agent platforms)
-    // The local stdio transport (npx @provian/mcp@latest) exists in-tree but the
-    // package is unpublished until public launch; its block returns here in
-    // the same B5 flip act that publishes the package. Never advertise an
-    // uninstallable package (audit 2026-08-16 item 5).
+    // The local stdio transport (npx @provian/mcp@latest) is not advertised in
+    // this descriptor.
     mcp: {
       remote: {
         transport: 'streamable-http',

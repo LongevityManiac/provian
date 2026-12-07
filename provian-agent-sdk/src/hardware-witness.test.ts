@@ -1,4 +1,4 @@
-/** Trust Layer §2.9 — the SDK side of the hardware-witness slot. */
+/** The SDK side of the hardware-witness slot. */
 import { describe, it, expect } from 'vitest';
 import { attachHardwareWitness, canonicalJson, hardwareBindingNonceHex, tpm2QuoteProvider, gcpConfidentialSpaceProvider, autoHardwareWitnessProvider, parseRsaAkTemplate, laneHardwareWitnessProvider
 } from './hardware-witness';

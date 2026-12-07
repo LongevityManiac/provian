@@ -3,8 +3,8 @@
  * lifecycle completions (release / resolve / settle / execute).
  *
  * The properties asserted here are the ones that decide whether this module can
- * be trusted to carry a verdict now that the 3b matrix reclassification (,
- * 2026-08-10) has made the completion types lineage-optional and `eligible` *
+ * be trusted to carry a verdict now that the matrix makes the completion types
+ * lineage-optional and `eligible`:
  * - the registry is bound to the deployment file and to keccak of the REAL
  * completion signatures, so a copied address or a stale topic fails HERE;
  * - it refuses a correctly-shaped completion from the WRONG contract;

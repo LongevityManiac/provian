@@ -1,7 +1,7 @@
 import { withBiometricAction } from '../../security/biometricAction';
 vi.mock('../../security/requireBiometric', () => ({ requireBiometric: vi.fn(async () => { if (session.declineOnce) { session.declineOnce=false; throw new Error('User cancelled biometric prompt'); } session.valid=true; return true; }) }));
 /**
- * Recovery PE seams — Pass-2 WS7 behavioral coverage (findings #3, #35), on the LEGACY archive path.
+ * Recovery PE seams — behavioral coverage, on the LEGACY archive path.
  *
  * PE METER : the relay keeps no PEs, so recovery never asks it for any, and new
  * PEs are backed up as encrypted files by `core/meter/peCloudBackup.ts` (its own suite). Wallets an
@@ -259,7 +259,7 @@ beforeEach(async () => {
     resetManager();
 });
 
-describe('WS7 #3 — cloud restore repopulates Activity and sets the chain head', () => {
+describe('cloud restore repopulates Activity and sets the chain head', () => {
     it('restorePEsAfterRecovery sets CHAIN_HEAD_KEY to the restored chain tip', async () => {
         const chain = await buildHotChain(4);
         await priorBuildBackup(chain);
@@ -281,7 +281,7 @@ describe('WS7 #3 — cloud restore repopulates Activity and sets the chain head'
     });
 });
 
-describe('WS7 #35 — ordering: a fresh PE after recovery links to the restored tip', () => {
+describe('ordering: a fresh PE after recovery links to the restored tip', () => {
     it('fixed ordering (await restore, THEN create) links the new PE to the restored tip', async () => {
         const chain = await buildHotChain(3);
         await priorBuildBackup(chain);
@@ -325,7 +325,7 @@ describe('WS7 #35 — ordering: a fresh PE after recovery links to the restored 
     });
 });
 
-describe('WS7 #3 — the seed-derived archive needs a biometric SESSION, not just a present seed', () => {
+describe('the seed-derived archive needs a biometric SESSION, not just a present seed', () => {
     // The seed IS present after a cloud-PIN/seed-phrase import, but the archive
     // is encrypted with a seed-derived key and getMnemonic is session-gated. On a
     // fresh reinstall the device-only key cache is gone, so getMnemonic is the
@@ -369,7 +369,7 @@ describe('WS7 #3 — the seed-derived archive needs a biometric SESSION, not jus
     });
 });
 
-describe('WS7 #3 — seed-phrase recovery reaches the cloud ARCHIVE', () => {
+describe('seed-phrase recovery reaches the cloud ARCHIVE', () => {
     // Regression discovered while fixing the session gate: the seed-phrase path
     // (ImportRecoveryPhraseScreen) was ALSO never reaching the archive — without
     // a session getMnemonic threw, the per-archive fetch was swallowed, and it
@@ -426,7 +426,7 @@ describe('WS7 #3 — seed-phrase recovery reaches the cloud ARCHIVE', () => {
     });
 });
 
-describe('WS7 follow-up — declined biometric surfaces retry/skip, never a silent empty-Activity success', () => {
+describe('declined biometric surfaces retry/skip, never a silent empty-Activity success', () => {
     // restoreActivityHistory is the shared orchestration both recovery screens
     // call. mode 'with_session' on a DECLINED prompt returns session_declined
     // WITHOUT restoring (the screen shows Retry/Skip); 'skip' restores nothing. The wallet is recovered before either

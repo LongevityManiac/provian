@@ -72,7 +72,7 @@ const SettingsScreen = ({ navigation }: any) => {
     const [autoLockTimeout, setAutoLockTimeout] = useState(5); // minutes
 
     // Preferences
-    // Phase 2c M6: mobile Chat-tab capture consent. null (never asked) is
+    // Mobile Chat-tab capture consent. null (never asked) is
     // rendered as off; toggling ON from null counts as implicit consent
     // since the user has already seen the subtitle copy.
     const [chatCaptureEnabled, setChatCaptureEnabled] = useState(false);

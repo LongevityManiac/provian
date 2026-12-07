@@ -1,5 +1,5 @@
 /**
- * TPM 2.0 quote — §2.9.
+ * TPM 2.0 quote.
  *
  * `quote`     = TPMS_ATTEST: magic 0xFF544347, type TPM_ST_ATTEST_QUOTE (0x8018), qualifiedSigner
  *               TPM2B_NAME, extraData TPM2B_DATA (= the binding nonce), clockInfo (clock u64,

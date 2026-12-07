@@ -189,7 +189,7 @@ export interface SynthesizedEvent {
    */
   input_origins?: InputOrigin[];
   /**
-   * Fact-base fixes item 4 (2026-09-23): the subset of `input_origins` the relay DERIVED from the
+   * The subset of `input_origins` the relay DERIVED from the
    * HMAC-verified event itself — the repository and the parent commit. The head commit URL's domain
    * is the forge's own host (the witness, not a consumed party) and is NOT here; neither is anything
    * unioned in from a device. Only these are witnessed at pricing.
@@ -205,8 +205,7 @@ export interface SynthesizedEvent {
  * Returns null when the payload is missing fields needed to produce a
  * real description. Caller drops the event in that case - substituting
  * a generic fallback string would hit the relay's blocklist or get
- * down-weighted by novelty decay (per UNIVERSAL_PE_SUBMISSION_SPEC §7.6
- * synthesize-or-omit).
+ * down-weighted by novelty decay (synthesize-or-omit).
  */
 export function synthesizeFromGitHubPayload(
   eventType: string,
@@ -266,7 +265,7 @@ export function synthesizeGenericGitHubEvent(
   for (const key of GITHUB_SUBJECT_KEYS) {
     const v = payload[key];
     // A ref NAME is user-authored text (a private branch name is a private identifier): the
-    // subject carries its sha256, never the name (§3 metadata-only invariant).
+    // subject carries its sha256, never the name (metadata-only invariant).
     if (typeof v === 'string' && key === 'ref') { subject = `ref_sha256:${crypto.createHash('sha256').update(v).digest('hex')}`; break; }
     if (v && typeof v === 'object') {
       const o = v as Record<string, unknown>;
@@ -1160,7 +1159,7 @@ async function maybeCaptureRepoOwner(
   const authorKey = normalizeAuthorKey({ type: 'username', value: repoOwner.login });
   if (!authorKey) return false;
   // createOwnerCaptureMapping returns null when the owner's wallets doc can't be
-  // resolved to a canonical user_id (WS4 fail-closed). Treat that as "not
+  // resolved to a canonical user_id (fail-closed). Treat that as "not
   // captured" so the caller re-resolves to null and the commit drops unmapped,
   // rather than minting to a mis-keyed identity (Unknown = Block).
   const mapping = await createOwnerCaptureMapping(deps.db, {

@@ -91,7 +91,7 @@ describe('buildAgentBootstrapScript', () => {
     expect(res.status).toBe(0);
   });
 
-  it('F36: pins the Node download SHA256 in-script and fails closed (no same-origin SHASUMS fetch)', () => {
+  it('pins the Node download SHA256 in-script and fails closed (no same-origin SHASUMS fetch)', () => {
     const script = buildAgentBootstrapScript({ token: TOKEN, relayUrl: RELAY });
     // The Node tarball hash is pinned per platform (trust anchored to the relay).
     expect(script).toContain('61130f394c1630d211dd50aecc4353d379480f36d3ac913cd85dbba1aed585c6'); // darwin-arm64
@@ -197,7 +197,7 @@ describe('buildAgentBootstrapPowershell (Windows)', () => {
 });
 
 /**
- * §3 item 5 (the operator 09-23: the curl line is canonical; its quirks are bugs): the hosted
+ * The curl line is canonical and its quirks are bugs: the hosted
  * install's own output never names an npx or npm command. The sh + PowerShell scripts are the
  * first half of that output (the bundle's text is guarded by the SDK's bundle-no-npm.test.ts).
  */

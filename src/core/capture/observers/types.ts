@@ -4,7 +4,7 @@
  * Each provider-specific observer exports a pure function conforming to
  * `ProviderObserver` that takes a DOM document or root node and returns the
  * four content-count metrics consumed by the injected MutationObserver
- * layer and eventually by `ai_conversation` PE emission in M5.
+ * layer and by `ai_conversation` PE emission.
  *
  * Pure, idempotent, side-effect-free. Zero matches return zero, never throw,
  * never tear down the WebView.

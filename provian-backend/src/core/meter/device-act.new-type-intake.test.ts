@@ -66,7 +66,7 @@ async function map(db: Firestore, a: ActRecord, owner: 'agent' | 'human' = 'huma
   return deviceActToAccrualParams(lane(db, owner), a, `relay_${a.pe_id}`);
 }
 
-describe('A2 — a gateway plugin\'s never-seen type is recorded under device_gateway_observer', () => {
+describe('a gateway plugin\'s never-seen type is recorded under device_gateway_observer', () => {
   it.each(['human', 'agent'] as const)('%s-owned device: admitted, filed under the gateway lane, no earning overlay before a signature', async (owner) => {
     const db = createFakeFirestore() as unknown as Firestore;
     const result = await map(db, act(NEVER_SEEN, MARKER), owner);
@@ -112,7 +112,7 @@ describe('A2 — a gateway plugin\'s never-seen type is recorded under device_ga
   });
 });
 
-describe('A2 — a NAMED non-observation type with the marker is refused', () => {
+describe('a NAMED non-observation type with the marker is refused', () => {
   it.each(['escrow_completed', 'genesis_signup', 'send', 'x402_payment', 'wallet_created', 'agent_work_product_code'])(
     '%s → actor_declared:named_type_witnessed_elsewhere',
     async (named) => {

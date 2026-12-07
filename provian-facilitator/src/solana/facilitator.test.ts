@@ -178,7 +178,7 @@ describe('Solana verify + settle', () => {
 });
 
 /**
- * M2 (fix run 2026-10-24, CC launch audit): a payment that landed is never reported failed, and a
+ * A payment that landed is never reported failed, and a
  * retry after an ambiguous result recovers it — the outcome Base already produces. The lost-answer
  * broadcast is modelled on both chain shapes (the one-call sign-and-send the old code used, and the
  * split sign/send), so the same cases run as the failing control against the old code.

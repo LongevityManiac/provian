@@ -327,7 +327,7 @@ describe('buildHumanPresentationRequest — signed challenge → v2', () => {
     });
 });
 
-// ── Requester-named disclosure vectors (2026-10-10, cross-package pin) ───────────────────────
+// ── Requester-named disclosure vectors (cross-package pin) ─────────────────────────────────
 // The SAME literals are asserted in the relay, SDK, MCP core and app suites: the request
 // canonicalization, the challenge `disclosures=` digest, and the identity-only commitment the
 // presenter's PoP covers. Every accepting assertion is paired with a RED control.

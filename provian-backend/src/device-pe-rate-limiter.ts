@@ -99,7 +99,7 @@ export async function checkDevicePERateLimit(
   // Resolve device anchor: prefer hardware attestation, fall back to device_id
   const anchor = deviceAttestationId || deviceId;
   if (!anchor) {
-    // P1-4: No device identifier - DENY for rate-limited PE types (setup actions).
+    // No device identifier - DENY for rate-limited PE types (setup actions).
     // Agent SDKs without device binding cannot submit setup PEs (wallet_created,
     // device_register, etc.) because there's no anchor to deduplicate against.
     // Their PEs still record normally at the lowest attestation tier via other paths.

@@ -1,6 +1,6 @@
 /**
  * Demotion hold — a metered act being demoted cannot settle while the demotion is in flight
- * (, after the standard-lane settlement was run by hand mid-demotion and minted 95
+ * (after the standard-lane settlement was run by hand mid-demotion and minted 95
  * proven duplicates the run was about to withdraw).
  *
  * The hold lives ON the pending claims it guards: opening it writes `demotion_hold` onto every

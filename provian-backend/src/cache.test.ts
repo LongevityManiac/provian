@@ -413,8 +413,8 @@ describe('RedisCache', () => {
     // with `eval` mocked, nothing executed the Lua —
     // deleting the occurrence INCR would have left every test green while
     // reintroducing the full-novelty recovery leak. No in-repo harness can RUN
-    // Lua (no Redis, no interpreter — declared residual; manual verification
-    // recorded in docs/wp-runs/D338_FINDING_B_PLUMBING.md), so these controls
+    // Lua (no Redis, no interpreter — a declared residual, verified by hand),
+    // so these controls
     // bind STRUCTURALLY to the one exported script the client sends: they fail
     // under the named mutation class (occurrence consume removed or replaced
     // with literals) and under any silent edit (content pin).
@@ -460,7 +460,7 @@ describe('RedisCache', () => {
         expect(count("redis.call('INCR', KEYS[2])")).toBe(1);
       });
 
-      it('CONTENT PIN — any edit re-runs the manual verification (see the run log)', () => {
+      it('CONTENT PIN — any edit re-runs the manual verification', () => {
         const sha = crypto.createHash('sha256').update(script, 'utf8').digest('hex');
         expect(sha).toBe('fa62dbab72f53ecb40743b173ffb83112fccb8ac98282cc6de6345117f7ab6cc');
       });

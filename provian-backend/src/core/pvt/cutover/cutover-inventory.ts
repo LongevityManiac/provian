@@ -68,7 +68,7 @@ export const GENESIS_RESERVATIONS_COLLECTION = 'genesis_reservations_v2';
 export const INVENTORY_PAGE_SIZE = 500;
 
 /**
- * EXPORTED (): the ONE well-formed-EVM-address rule this inventory
+ * EXPORTED: the ONE well-formed-EVM-address rule this inventory
  * applies, so any test asserting address shape binds to it rather than keeping a
  * copy that stops moving when this one does.
  */
@@ -266,7 +266,7 @@ export interface CutoverInventory {
   /**
    * v4 : batch rows gain `finality_evidence`; orphan snapshots gain
    * full derived rows so C2/C3 stop skipping them.
-   * v3 (): anchor rows gain `no_pe_day` + `direct_pe_probe_count`.
+   * v3: anchor rows gain `no_pe_day` + `direct_pe_probe_count`.
    * v2 added pvt9_settlement + pvt9_anchor_segments (settlement runtime acceptance landed).
    */
   readonly schema_version: 'pvt-cutover-inventory/v4';
@@ -275,7 +275,7 @@ export interface CutoverInventory {
     readonly mint_batches: readonly LegacyMintBatchInventoryRow[];
     readonly orphan_snapshot_batch_ids: readonly string[];
     /**
-     * Full derived rows for those same orphan snapshots (). Carries
+     * Full derived rows for those same orphan snapshots. Carries
      * the structural fields C2/C3 validate; the id list above is retained
      * unchanged so C1's population is untouched.
      */

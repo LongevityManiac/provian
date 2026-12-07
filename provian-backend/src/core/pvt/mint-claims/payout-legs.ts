@@ -1,11 +1,11 @@
 /**
- * WP-EV — ONE ACT, SEVERAL PAYEES. The general mechanism.
+ * ONE ACT, SEVERAL PAYEES. The general mechanism.
  *
  * ── THE PROBLEM IT SOLVES ────────────────────────────────────────────────────
  * A linked-agent PE owes two people: the agent gets `agent_share_bps` of the contributor share
  * and its human gets the rest. `settleStandardPEBatch` mints the whole of a recipient's share to
- * ONE address, so M7 concluded a split was inexpressible and refused every such PE
- * (`linked_agent_split_unwired`,).
+ * ONE address, so an earlier design concluded a split was inexpressible and refused every such PE
+ * (`linked_agent_split_unwired`).
  *
  * That conclusion was wrong, and the reason is worth stating precisely. The kernel dedupes on
  * `claimSettled[claimId]`, which is keyed PER CLAIM ITEM — not per PE, and not per recipient. A

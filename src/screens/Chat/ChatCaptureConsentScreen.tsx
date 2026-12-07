@@ -3,19 +3,18 @@
  * tab. Rendered inline by ChatHomeScreen when the persisted consent
  * value is `null`. Accept / Decline persist via `setMobileChatConsent`.
  *
- * M6 shipped the single-page wrapper consent: Accept persists `true`
+ * Single-page wrapper consent: Accept persists `true`
  * for the wrapper capture path, Decline persists `false`. The parent
  * (ChatHomeScreen) owns that persistence.
  *
- * M7 added an Android-only second page (UsageStats consent for AI apps
- * outside the wrapper). It was REMOVED : Android
- * out-of-app capture is not live, so no build shows consent for it. Accept
+ * There is no second page for UsageStats consent (AI apps outside the
+ * wrapper): Android out-of-app capture is not live, so no build shows
+ * consent for it. Accept
  * goes straight to `onAccept` on every platform.
  *
  * Mirrors the desktop consent text from
  * `provian-agent-sdk/src/scripts/llm-session-consent.ts`, adapted for the
- * mobile WebView surface. See design notes docs/PHASE_2C_DESIGN_NOTES.md
- * §5.M6 and §5.M7.
+ * mobile WebView surface.
  */
 
 import { ActionTouchable } from '../../components/ScreenActions';

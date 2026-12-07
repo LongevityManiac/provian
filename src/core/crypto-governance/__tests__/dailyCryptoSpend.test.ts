@@ -1,5 +1,5 @@
 /**
- * WS5: daily crypto-spend accumulator + its wiring into the governance engine.
+ * Daily crypto-spend accumulator + its wiring into the governance engine.
  *
  * Proves the audit fix: previously metadata.dailyCryptoSpent was read but never
  * written, so the daily on-chain cap only blocked a single tx that alone
@@ -74,7 +74,7 @@ describe('DailyCryptoSpendTracker', () => {
         expect(await getDailyCryptoSpentUsd(SCOPE, DAY1)).toBe(0);
     });
 
-    // WS11: a failed AsyncStorage write previously swallowed silently. The cap
+    // A failed AsyncStorage write previously swallowed silently. The cap
     // still fails toward allowing (best-effort), but the failure must now be
     // OBSERVABLE - securityLog.warn routes to console.warn under __DEV__.
     it('logs (does not silently swallow) a persistence failure', async () => {

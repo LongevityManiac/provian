@@ -1,5 +1,5 @@
 /**
- * talkingPassBus (§4) — the app-wide wiring for the ONE talking-pass sheet.
+ * talkingPassBus — the app-wide wiring for the ONE talking-pass sheet.
  *
  * The "talking pass" is the speech window: one burn opens seven days of Commons speech. The
  * sheet that explains it is a single host mounted once at the navigator root (`TalkingPassHost`);

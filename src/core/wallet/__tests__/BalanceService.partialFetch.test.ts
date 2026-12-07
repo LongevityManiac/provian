@@ -1,6 +1,6 @@
 vi.mock('../../protocol/runtime', async () => (await import('../../protocol/__test-helpers__/runtime')).protocolRuntimeFixture);
 /**
- * [Audit Pass-3 #42] Partial token-fetch must not drop a still-held token.
+ * Partial token-fetch must not drop a still-held token.
  *
  * Bug: when a chain's native ETH read succeeds but ONE ERC-20 read fails, the
  * merge took the fresh (partial) asset set — which no longer contains the failed

@@ -1,5 +1,5 @@
 /**
- * pe-history mint_status assignment - H-6 (audit 2026-05-11).
+ * pe-history mint_status assignment when the cache is unavailable.
  *
  * When the cache (Redis) is unavailable, the PE must be recorded with
  * mint_status='pending_cache' (reclassifiable) and NOT 'ineligible'
@@ -23,7 +23,7 @@ jest.mock('firebase-admin', () => {
     const tx = {
       get: jest.fn().mockResolvedValue({ exists: false, data: () => undefined }),
       // The seal transaction also writes the accrual-time aggregate document
-      // (M5). This suite is about the pe_history ROW, so capture only
+      // too. This suite is about the pe_history ROW, so capture only
       // sets whose payload is a row (carries `peId`).
       set: (_ref: unknown, doc: Record<string, unknown>) => {
         if (typeof doc.peId === 'string') txnUpdates.push(doc);
@@ -114,7 +114,7 @@ function paramsWithSnapshot(
   };
 }
 
-describe('writePEHistory - mint_status (H-6)', () => {
+describe('writePEHistory - mint_status when the cache is unavailable', () => {
   beforeEach(() => {
     txnUpdates.length = 0;
   });

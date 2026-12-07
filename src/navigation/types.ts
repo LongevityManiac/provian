@@ -75,7 +75,7 @@ export type AppParamList = {
     AssetDetail: { assetKey: string; symbol: string };
 
     // Actions
-    // [F19] The agent-initiated Send params (isAgentInitiated / agentId / agent*)
+    // The agent-initiated Send params (isAgentInitiated / agentId / agent*)
     // were removed: Send is first-party only. No production route may construct
     // Send with an agent-initiated flag.
     Send: {
@@ -147,11 +147,11 @@ export type AppParamList = {
     PromiseList: { tab?: string } | undefined;
     CreatePromise: undefined;
     /** `openedAt` changes on every open from a link or a notification, so a screen already showing
-     *  this promise reloads it instead of keeping what it showed (two-sim proof, 2026-10-17). */
+     *  this promise reloads it instead of keeping what it showed. */
     PromiseDetail: { promiseId: string; openedAt?: number };
     ScanPromise: undefined;
 
-    // Chat (Phase 2c)
+    // Chat
     ChatWebView: { providerId: string };
 
     // Recovery Flow
@@ -191,13 +191,13 @@ export type AppParamList = {
     SettleNow: undefined;
     PVTDetail: undefined;
 
-    // Trust Layer (pass 2)
-    OwnProfile: undefined;      // §2.3 the actor's own reputation vocabulary
-    ApprovalInbox: undefined;   // §2.1 human-approval requests from agents
+    // Trust Layer
+    OwnProfile: undefined;      // the actor's own reputation vocabulary
+    ApprovalInbox: undefined;   // human-approval requests from agents
 
     // human surface
     AttentionCenter: undefined; // one place for everything needing the human's action
-    PresentationRequest: { requestId: string }; // §3f compose predicates / verify a remote presentation
+    PresentationRequest: { requestId: string }; // compose predicates / verify a remote presentation
 
 };
 

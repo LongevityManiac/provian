@@ -3,7 +3,7 @@
  * bypass, extra CA) into EVERY Provian Node process,
  * however that process was started (, requirement C).
  *
- * THE DEFECT THIS CLOSES (§3). On a cloud-VM agent box whose only egress
+ * THE DEFECT THIS CLOSES. On a cloud-VM agent box whose only egress
  * is a forward proxy (a hosted agent's runtime cell; Grok Bot under Network
  * Controls), Node's global `fetch` ignores `HTTPS_PROXY` and fails `EAI_AGAIN`,
  * and Node never reads the system CA store, so a TLS-inspecting proxy's CA is

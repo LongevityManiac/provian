@@ -1,7 +1,7 @@
 /**
  * — the PE Archive copy, in all 12 locales: the same keys everywhere, the price and
  * the 30-day line present, and the "Archive full — add 1 GB for $5" prompt saying nothing is deleted.
- * 2026-10-07: the card is short lines (what it is, optional, what changes when on, price, and a
+ * The card is short lines (what it is, optional, what changes when on, price, and a
  * purchase is permanent and non-refundable), and every purchase outcome has its own line.
  * Every positive assertion has a RED control beside it.
  */

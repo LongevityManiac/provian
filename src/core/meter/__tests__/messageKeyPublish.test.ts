@@ -1,8 +1,8 @@
 vi.mock('../../security/requireBiometric', () => ({ requireBiometric: vi.fn(async () => { h.prompts++; return true; }) }));
 /**
- * The person's message key is published at launch / unlock when the relay has none (coordinator
- * requirement 1, 2026-10-03: the operator’s wallet had no `commons_message_keys/{walletDocId}` doc, so
- * nothing could be sealed to him). The key is the thread key — HKDF over the mnemonic — and
+ * The person's message key is published at launch / unlock when the relay has none (a
+ * wallet with no `commons_message_keys/{walletDocId}` doc can have
+ * nothing sealed to it). The key is the thread key — HKDF over the mnemonic — and
  * the SAME key opens the mailbox. A prompt is never shown at launch; at most one, right after unlock.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';

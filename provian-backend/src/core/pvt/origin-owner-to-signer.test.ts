@@ -1,5 +1,5 @@
 /**
- * origin-owner-to-signer (, Prompt 3). The owner→signer map the closed-loop detector uses.
+ * origin-owner-to-signer. The owner→signer map the closed-loop detector uses.
  * Only an on-chain address in the canonical native index maps to a signer; every other scheme, an
  * absent row, and a corrupt row are external (null). A THROWING read propagates (detector -> unresolvable).
  * RED controls: a non-evm owner and an absent row must NOT resolve to a signer.

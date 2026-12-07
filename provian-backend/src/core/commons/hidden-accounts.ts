@@ -19,7 +19,7 @@
 
 import type { DocumentData, DocumentReference, DocumentSnapshot, Firestore, QuerySnapshot } from 'firebase-admin/firestore';
 import { COMMONS_COLLECTIONS } from './types';
-import { HIDDEN_VISIBILITY_VALUES, isExcludedFromPublicDisplay } from './public-visibility';
+import { HIDDEN_VISIBILITY_VALUES, isExcludedFromPublicDisplay, isHiddenPrelaunchTest } from './public-visibility';
 import { TEST_PLATFORM_VALUE } from '../pvt/genesis-award-state-machine';
 
 export const HIDDEN_ACCOUNTS_TTL_MS = 60_000;
@@ -36,6 +36,17 @@ export interface HiddenAccounts {
 /** Whether a profile / wallet / user id belongs to a hidden account. */
 export function isHiddenAccount(hidden: HiddenAccounts, id: unknown): boolean {
   return typeof id === 'string' && id.length > 0 && hidden.ids.has(id);
+}
+
+/**
+ * Whether something a hidden account owns is off a surface for this viewer. A hidden account still
+ * sees its own profile and its own posts, so an account kept off the public Commons (a store-review
+ * demo wallet) keeps a working Commons while nobody else sees it. Everyone else, signed in or not,
+ * gets the account hidden.
+ */
+export function isHiddenFromViewer(hidden: HiddenAccounts, ownerId: unknown, viewerId: string | null | undefined): boolean {
+  if (!isHiddenAccount(hidden, ownerId)) return false;
+  return !(typeof viewerId === 'string' && viewerId.length > 0 && viewerId === ownerId);
 }
 
 function chunks<T>(items: readonly T[], size: number): T[][] {
@@ -148,4 +159,21 @@ export async function readHiddenAccountRows(db: Reader, hidden: HiddenAccounts):
     })),
     agentWallets: [...agentWallets].map(([id, data]) => ({ id, platform: stringField(data, 'platform') })),
   };
+}
+
+/**
+ * The forum posts hidden accounts wrote that carry no hidden marker of their own: the public post
+ * counts subtract these on top of the marked posts. Bounded by the hidden set (`author_wallet_id in`
+ * batches), never a collection scan.
+ */
+export async function readHiddenAccountPosts(db: Reader, hidden: HiddenAccounts): Promise<ReadonlyArray<{ readonly channel: string | null }>> {
+  const parts = chunks([...hidden.ids], IN_QUERY_CHUNK);
+  const snaps = await Promise.all(parts.map((part) => db.collection(COMMONS_COLLECTIONS.FORUM_POSTS).where('author_wallet_id', 'in', part).get()));
+  const out: Array<{ channel: string | null }> = [];
+  for (const snap of snaps) {
+    for (const doc of snap.docs) {
+      if (!isHiddenPrelaunchTest(doc.data())) out.push({ channel: stringField(doc.data(), 'channel') });
+    }
+  }
+  return out;
 }

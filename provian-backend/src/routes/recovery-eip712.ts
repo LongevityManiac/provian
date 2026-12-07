@@ -1,5 +1,5 @@
 /**
- * EIP-712 recovery signature verification (WS5).
+ * EIP-712 recovery signature verification.
  *
  * Pure, testable surface for POST /v1/users/recover. The domain + struct are
  * PINNED here and reconstructed server-side; the client-supplied

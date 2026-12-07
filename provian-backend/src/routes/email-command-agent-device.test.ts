@@ -1,6 +1,6 @@
 /**
- * Adversarial tests for the human-initiated agent-device email-command path
- * (BUILD SPEC item 5): POST /v1/relay/connect/email-command with
+ * Adversarial tests for the human-initiated agent-device email-command path:
+ * POST /v1/relay/connect/email-command with
  * kind="agent_device".
  *
  * This branch is inline in server.ts (which calls app.listen() at import time and
@@ -10,11 +10,10 @@
  *
  * A. SOURCE ASSERTIONS pin the security-critical contract in server.ts:
  * - kind="agent_device" accepted; agent_wallet_id required;
- * - M8 authz ordering: existence 404 -> active 403 -> linked-id 403;
+ * - authz ordering: existence 404 -> active 403 -> linked-id 403;
  * - allowlisted agent_device_registration token write (no api secret);
  * - the emitted command comes from the shared setup-command builder
- * (audit 2026-08-16 item 5: pre-flip the SDK is unpublished/E404, so
- * the emailed line is the hosted register curl — never npx).
+ * (the emailed line is the hosted register curl — never npx).
  * B. A BEHAVIORAL REPLICA of the authz + mint logic runs the same ordering and
  * asserts the outcomes + the emitted command (built by the REAL builder —
  * single source), so the properties have executable coverage. The
@@ -37,7 +36,7 @@ const SERVER_SRC = fs.readFileSync(path.join(__dirname, '..', 'server.ts'), 'utf
 // A. Source assertions - pin the inline server.ts contract
 // ===========================================================================
 
-describe('email-command agent_device branch: source contract (M8 / allowlist / command)', () => {
+describe('email-command agent_device branch: source contract (authz order / allowlist / command)', () => {
   it('accepts kind="agent_device" and requires agent_wallet_id', () => {
     // kind 'agent' (the keyless relay session) no longer exists.
     expect(SERVER_SRC).toContain("kind !== 'device' && kind !== 'agent_device'");
@@ -45,7 +44,7 @@ describe('email-command agent_device branch: source contract (M8 / allowlist / c
     expect(SERVER_SRC).toContain('agent_wallet_id is required for kind="agent_device"');
   });
 
-  it('enforces M8 authz ordering: existence(404) -> active(403) -> non-null linked id === user(403)', () => {
+  it('enforces authz ordering: existence(404) -> active(403) -> non-null linked id === user(403)', () => {
     // Existence check first.
     const existenceIdx = SERVER_SRC.indexOf("res.status(404).json({ error: 'Agent wallet not found' })");
     // Active check second.
@@ -72,7 +71,7 @@ describe('email-command agent_device branch: source contract (M8 / allowlist / c
     // email_hash present.
     expect(SERVER_SRC).toMatch(/email_hash/);
     // The agent_device branch must never write secret material into setup_tokens.
-    // Slice out the branch body, STRIP comments (the M6 allowlist comment names
+    // Slice out the branch body, STRIP comments (the allowlist comment names
     // api_key/secret/hash/salt in prose), then assert no secret material is
     // referenced as actual code (an object-key write or a wallet field read).
     const branchStart = SERVER_SRC.indexOf("else if (kind === 'agent_device')");
@@ -99,8 +98,7 @@ describe('email-command agent_device branch: source contract (M8 / allowlist / c
     expect(SERVER_SRC).toContain('command = buildDeviceRegisterCommand({');
     expect(SERVER_SRC).toContain('idempotencyKey: mintCommandIdempotencyKey(),');
     expect(SERVER_SRC).toContain('const lines = buildAgentDeviceInstallLines(token, resolveRelayUrl());');
-    // Pre-flip tripwire (audit 2026-08-16 item 5): the SDK is unpublished, so
-    // no `npx @provian/agent-sdk` line may survive anywhere in server.ts.
+    // Tripwire: no `npx @provian/agent-sdk` line may survive anywhere in server.ts.
     expect(SERVER_SRC).not.toContain('npx @provian/agent-sdk');
   });
 
@@ -153,7 +151,7 @@ interface ReplicaResult {
 
 /**
  * Faithful replica of the server.ts kind="agent_device" handler body, including
- * M8 ordering and the allowlisted token write. Pinned to the source by suite (A).
+ * the authz ordering and the allowlisted token write. Pinned to the source by suite (A).
  */
 async function emailCommandAgentDevice(params: {
   userId: string;
@@ -222,7 +220,7 @@ function activeAgent(over: Doc = {}): Doc {
   return { agent_id: 'agent-1', address: '0xAGENT', status: 'active', linked_human_user_id: 'human-1', ...over };
 }
 
-describe('email-command agent_device: behavioral authz + mint (M8)', () => {
+describe('email-command agent_device: behavioral authz + mint', () => {
   it('404 when the agent wallet does not exist', async () => {
     const agentWallets = makeStore();
     const setupTokens = makeStore();
@@ -293,7 +291,7 @@ describe('email-command agent_device: behavioral authz + mint (M8)', () => {
     expect(r.command).toContain('/v1/devices/register');
     expect(r.command).toContain(`-H "Authorization: Bearer ${r.tokenId}"`);
     expect(r.command).toMatch(/-H "Idempotency-Key: [0-9a-f]{32}"/);
-    // Pre-flip: never an npm-install line (the SDK is unpublished/E404).
+    // Never an npm-install line.
     expect(r.command).not.toContain('npx @provian/agent-sdk');
     // The token is 64 hex chars, no dot/colon (routing depends on this).
     expect(r.tokenId).toMatch(/^[0-9a-f]{64}$/);

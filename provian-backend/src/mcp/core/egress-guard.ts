@@ -1,11 +1,11 @@
 /**
  * SSRF egress guard (SDK-side enforcement).
  *
- * WS3 audit fix. The architecture promised that non-payment agent egress was
+ * The architecture promised that non-payment agent egress was
  * SSRF/IP-pinning enforced, but the device-side gate that was supposed to do it
  * had zero callers and the agent performed the fetch itself with no checks.
  * Enforcement belongs where the fetch actually happens — here, in the SDK. (The
- * unwired device module was deleted outright in; this is the only egress
+ * unwired device module was deleted outright; this is the only egress
  * enforcement point, not a second one.)
  *
  * This is a self-contained port of the device SSRFValidator's synchronous

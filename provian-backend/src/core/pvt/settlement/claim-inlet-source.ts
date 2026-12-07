@@ -11,7 +11,7 @@ import { privateRetentionCollection } from '../../provenance/private-retention';
  *
  * EVERY FIELD NAME HERE IS A CLAIM ABOUT ANOTHER MODULE, AND THE FIRST VERSION GOT FIVE WRONG
  *
- * The M6 reviewer found that this module read `actor_address`, `wallet_address`,
+ * A review found that this module read `actor_address`, `wallet_address`,
  * `economic_snapshot.workProductHash`, and compared `corroboration_status` against
  * `'received'`/`'corroborated'` none of which exist in `PEHistoryDocument`. Every one of
  * those reads returned `undefined` forever, which meant no PE could ever resolve a payee and
@@ -107,7 +107,7 @@ const ADDRESS = /^0x[0-9a-f]{40}$/i;
  * `pe-chain-validator.ts`) — what `advanceChainTipAtomic` puts on the FIRST PE of every
  * durable-write chain, which is why a human `wallet_created` (the first PE of a fresh
  * wallet's chain) carries `'0x0000'`. Recognizing only one of the two is the evaluator
- * disagreeing with what legitimate writers write (the 2026-08-16 seam ruling): both
+ * disagreeing with what legitimate writers write: both
  * production `wallet_created` rows refused `chain_not_verified` on exactly this. One
  * predicate, both call sites below — imported constants, never redeclared literals.
  */
@@ -252,7 +252,7 @@ export function projectEligibility(params: {
   // `economic_snapshot_hash` and be bound to this PE, or it contributes nothing. This is
   // what makes the seal safe to trust from the mutable `pe_history` record — the same
   // discipline `resolveLinkedAgentLegs` applies to the routing snapshot. Genesis rows are
-  // BYTE-UNTOUCHED by the seal (the 2026-08-16 seam ruling changes standard-lane
+  // BYTE-UNTOUCHED by the seal (the seal rule changes standard-lane
   // evaluation only): a Genesis PE's evidence is its one-time anchor, resolved by the
   // reservation state machine, and stays exactly that.
   const sealedSnapshot = bool(history.is_genesis_grant)
@@ -322,7 +322,7 @@ export type PayeeRefusalReason =
  *
  * A list, not a single payee. A linked-agent act resolves to TWO legs — the agent's configured
  * share and its human's remainder — which the kernel settles as two recipients carrying two
- * claim ids. M7 refused these outright on the belief that a split was inexpressible; it is not,
+ * claim ids. An earlier design refused these outright on the belief that a split was inexpressible; it is not,
  * because `claimSettled` is keyed per claim item rather than per PE.
  */
 export type PayeeResolution =
@@ -447,8 +447,8 @@ async function resolveBasePayee(
   }
   let humanDoc: { id: string; data: () => Record<string, unknown> | undefined } | null =
     humanSnap.docs[0] ?? null;
-  // M9 (b) gave the AGENT identity its doc-id fallback; the HUMAN identity needs the exact
-  // mirror (2026-08-16 seam ruling). The GitHub witness records the author's HUMAN WALLET
+  // Rule (b) gives the AGENT identity its doc-id fallback; the HUMAN identity needs the exact
+  // mirror. The GitHub witness records the author's HUMAN WALLET
   // DOCUMENT id as the economic actor — `service_installs.user_id` IS a `wallets` doc id,
   // and `generatePE` seals it as `userId`/`economicActorId` verbatim — so a field-only
   // lookup refused every solo `service:*` forge row `payee_wallet_not_found` at settlement
@@ -529,7 +529,7 @@ async function resolveLinkedAgentLegs(
   totalPointsAtomic: string,
   peId: string | undefined,
 ): Promise<PayeeResolution> {
-  // ── M9 (a): THE SNAPSHOT IS VERIFIED, NOT TRUSTED.
+  // ── (a): THE SNAPSHOT IS VERIFIED, NOT TRUSTED.
   // `pe_history` is the mutable enrichment record (see this module's header), so reading a payee
   // address and a share straight out of it and paying them is a forgery vector: a row carrying
   // `agent_share_bps: 9900` and an attacker-chosen `human_address` would have produced two
@@ -567,7 +567,7 @@ async function resolveLinkedAgentLegs(
     return { kind: 'refused', reason: 'linked_agent_routing_invalid' };
   }
 
-  // ── M9 (b): the agent may be recorded under its wallet document id.
+  // ── (b): the agent may be recorded under its wallet document id.
   // `beneficiary_routing_snapshot.economic_actor_id` is `params.userId` (`pvt-accrual.ts`), which
   // for an agent recorded under a `wallet_aw_`-prefixed id is the DOCUMENT id, not `agent_id`.
   // The sole path (above) and `core/pvt/beneficiary.ts` both handle that; this one did not, so
@@ -591,7 +591,7 @@ async function resolveLinkedAgentLegs(
     return { kind: 'refused', reason: 'payee_wallet_unusable' };
   }
 
-  // ── M9 (c): THE HUMAN LEG IS RE-RESOLVED, LIKE EVERY OTHER PAYEE.
+  // ── (c): THE HUMAN LEG IS RE-RESOLVED, LIKE EVERY OTHER PAYEE.
   // `resolvePayee`'s own contract is that addresses are authoritative reads on every call
   // BECAUSE a link, an unlink or a deactivation between record time and settlement time changes
   // who may be paid. The sole-human path honours that; this leg paid the record-time address and
@@ -954,7 +954,7 @@ export function createFirestoreInletSource(deps: FirestoreInletSourceDeps): Inle
         );
         if (!speechWindowFinal) continue;
 
-        // round 2 — a frozen-at-base split whose lift has landed: the legs registering
+        // A frozen-at-base split whose lift has landed: the legs registering
         // late carry the lift, and get their top-ups in the same transaction.
         const lateLift = frozenSplit === null ? null : lateLiftFor(history, frozenSplit.totalPointsAtomic);
 

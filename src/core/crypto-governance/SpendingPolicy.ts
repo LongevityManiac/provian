@@ -191,7 +191,7 @@ class SpendingPolicyManager {
         return policies;
     }
 
-    // SECURITY FIX: C-8 - Blocked field names for prototype pollution prevention
+    // Blocked field names for prototype pollution prevention
     private static readonly BLOCKED_FIELD_NAMES = new Set([
         '__proto__',
         'constructor',
@@ -199,7 +199,7 @@ class SpendingPolicyManager {
     ]);
 
     /**
-     * SECURITY FIX: C-8 - Sanitize object to remove prototype pollution vectors
+     * Sanitize object to remove prototype pollution vectors
      */
     private sanitizeObject<T extends Record<string, unknown>>(obj: T): T {
         if (!obj || typeof obj !== 'object') return obj;
@@ -234,7 +234,7 @@ class SpendingPolicyManager {
             throw new Error('Policy not found');
         }
 
-        // SECURITY FIX: C-8 - Sanitize all nested objects before merging
+        // Sanitize all nested objects before merging
         const updated: SpendingPolicy = {
             ...policy,
             ...this.sanitizeObject(updates as unknown as Record<string, unknown>),

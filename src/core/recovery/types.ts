@@ -20,15 +20,15 @@ export interface StartTrustedDeviceRecoveryResponse {
     expiresAt: number;
 }
 
-// [Opus-audit M-2] Added factorType discriminator for type-safe factor checking
+// Added factorType discriminator for type-safe factor checking
 export interface TrustedDeviceFactorStatus {
-    factorType: 'trustedDevice';  // [Opus-audit M-2]
+    factorType: 'trustedDevice';
     recoveryId: RecoveryId;
     satisfied: boolean;
     approvedAt?: number;
 }
 
-// [Opus-audit M-2] All factor types now use explicit factorType discriminator
+// All factor types now use explicit factorType discriminator
 // This enables type-safe pattern matching without relying on 'in' checks
 export type RecoveryFactorResult =
     | TrustedDeviceFactorStatus

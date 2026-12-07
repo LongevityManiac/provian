@@ -7,7 +7,7 @@ import {ProvianRecourseEligibilityVerifier} from "../src/ProvianRecourseEligibil
 import {LiveProtocol} from "./helpers/LiveProtocol.sol";
 
 /**
- * @title Security pass 2026-10-02 (Fable run) — surface 5: relay-compromise blast radius, BOUNDED.
+ * @title Relay-compromise blast radius, BOUNDED.
  *
  * the design requires that the minter and batch-approver keys stay in one Cloud Run process until
  * post-launch hardening. The pass MEASURED what a process that holds both keys could mint on the
@@ -16,13 +16,13 @@ import {LiveProtocol} from "./helpers/LiveProtocol.sol";
  * (uncapped policy, Fixed mode from epoch zero) — ONE approve + ONE settle minted 1e30 PVT,
  * a bound of `type(uint256).max − totalSupply` per transaction pair.
  *
- * ruling (, FIX 2) restores the original launch ceilings — 7.5M Genesis /
- * 10M combined per epoch — through the kernel's existing prospective setter
- * (`scheduleCapPolicy(1, Fixed, 7.5e24, 1e25)`, superseding). These tests PROVE the bound on
+ * The original launch ceilings — 7.5M Genesis / 10M combined per epoch — are
+ * scheduled through the kernel's existing prospective setter
+ * (`scheduleCapPolicy(1, Fixed, 7.5e24, 1e25)`). These tests PROVE the bound on
  * a fork of the live chain, pranking the live operator keys, from the first epoch the schedule
  * binds:
  *
- * - the S5 exploit (one 1e30-PVT batch) reverts `CombinedEpochCapExceeded`;
+ * - the uncapped-batch exploit (one 1e30-PVT batch) reverts `CombinedEpochCapExceeded`;
  * - an owned process mints at most the 10M combined ceiling per epoch, and the next wei refuses;
  * - the ceiling is per epoch: the next epoch admits another 10M, so the blast radius is 10M PVT
  * gross per 7-day epoch until the bootstrap admin's hold, the only brake (last test).
@@ -35,9 +35,9 @@ import {LiveProtocol} from "./helpers/LiveProtocol.sol";
  * each runtime hash checked, so the bound is proven on whichever kernel currently settles. The
  * ceilings carried into the successor kernel at succession are asserted here unchanged.
  *
- * BASE_RPC_URL=<fork> forge test --root contracts --match-contract SecurityPass20261002BlastRadius -vv
+ * BASE_RPC_URL=<fork> forge test --root contracts --match-contract SecurityBlastRadius -vv
  */
-contract SecurityPass20261002BlastRadiusTest is Test {
+contract SecurityBlastRadiusTest is Test {
     uint256 internal constant RULED_GENESIS_CAP = 7_500_000e18;
     uint256 internal constant RULED_COMBINED_CAP = 10_000_000e18;
 
@@ -136,7 +136,7 @@ contract SecurityPass20261002BlastRadiusTest is Test {
         kernel.settleStandardPEBatch(batchId, epoch, policyHash, cursor, cursor + 1, recipients, claims);
     }
 
-    /// The S5 exploit — one 1e30-PVT batch — is refused from the first epoch the ruled ceiling binds.
+    /// The uncapped-batch exploit — one 1e30-PVT batch — is refused from the first epoch the ceiling binds.
     function test_bound_theS5BatchIsRefusedByTheCombinedCeiling() public {
         address thief = makeAddr("owned-process-recipient");
         uint64 epoch = _enterNextEpoch();

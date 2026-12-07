@@ -463,14 +463,14 @@ const FC_002: ForbiddenConstruct = {
 };
 
 /**
- * FC-006 — a standing-instruction document may not contradict a DECISIONS ruling.
+ * FC-006 — a standing-instruction document may not contradict a recorded ruling.
  *
  * THE RESURFACING MECHANISM, NAMED: CLAUDE.md is loaded into every session as
  * instructions. When it re-asserts a claim a ruling has overruled ("nothing has
  * minted", "the telemetry blocker is still undecided", "the flat epoch caps are
  * the standing limits"), every future session is instructed that a settled
- * question is open — which is exactly how three removed decisions came back
- * (… audit §5). Fixing the twelve contradictions without fixing this
+ * question is open — which is exactly how removed decisions come back.
+ * Fixing the twelve contradictions without fixing this
  * mechanism just resets the clock; this detector is the fix.
  *
  * Each rule binds a ruling to the CLAIM SHAPES that contradict it. The negative
@@ -675,13 +675,9 @@ const FC_006: ForbiddenConstruct = {
  * FC-007 — a standing doc may not assert a work-package state the merge record
  * contradicts.
  *
- * THE SECOND RESURFACING MECHANISM, NAMED: WP_SCOPE.md was a bootstrap snapshot
- * describing institution parameters-rem…cutover reconciliation as future work; the run then executed and merged all
- * of them (2026-07-20..23), and nothing retired the snapshot's liveness claims.
- * A session reading the docs — including the 2026-07-28 status report that
- * prompted this rule — concluded the run was still open, two paragraphs after
- * reporting all build work merged. FC-006 binds docs to DECISIONS rulings; this
- * binds them to the MERGE RECORD, which is resolved from git at detect time so
+ * THE SECOND RESURFACING MECHANISM, NAMED: a scope snapshot that still describes
+ * merged work as future work tells every reader the work is open after it has
+ * merged. FC-006 binds docs to recorded rulings; this binds them to the MERGE RECORD, which is resolved from git at detect time so
  * the rule can never itself drift from history: if a pinned merge commit is not
  * an ancestor of HEAD, the record cannot bind and the detector fails rather
  * than passes.
@@ -783,9 +779,9 @@ function gitIsAncestorOfHead(commit: string): boolean {
 }
 
 /**
- * OPEN_ITEMS.md joins the scanned set for FC-007 ONLY : a
+ * OPEN_ITEMS.md joins the scanned set for FC-007 ONLY: a
  * work-package liveness claim in the tracker misdirects scoping exactly like
- * one in a standing-instruction doc. FC-006's DECISIONS-contradiction rules
+ * one in a standing-instruction doc. FC-006's ruling-contradiction rules
  * keep their narrower doc set; records may quote retired *ruling* wording.
  */
 export const ACCEPTED_STATE_DOCS: readonly string[] = Object.freeze([
@@ -879,9 +875,7 @@ const FC_007: ForbiddenConstruct = {
 // ---------------------------------------------------------------------------
 // FC-008 — the back-annotation convention
 //
-// found three M7 tracker entries resolved by M8/ and never
-// back-annotated; the WP run's liveness and en.json had the same shape. The
-// convention: A RULING THAT CLOSES A TRACKER ITEM MUST ANNOTATE THE ITEM IN
+// The convention: A RULING THAT CLOSES A TRACKER ITEM MUST ANNOTATE THE ITEM IN
 // THE SAME COMMIT. The mechanically detectable slice: the most recent commit
 // touching DECISIONS.md whose ADDED lines explicitly claim an OPEN_ITEMS
 // closure must itself touch OPEN_ITEMS.md. Deliberately narrow — the pattern
@@ -1013,14 +1007,11 @@ const FC_008: ForbiddenConstruct = {
 };
 
 // ---------------------------------------------------------------------------
-// FC-009 — the money-path jest suites stay wired into CI (/
-//)
+// FC-009 — the money-path jest suites stay wired into CI
 //
-// Until 2026-07-28 no workflow ran backend jest at all — the typecheck
-// workflow runs tsc only and the Removed-Decision Registry workflow runs this
-// suite only — so #8's "the 31/31 is CI" was true of the local suite
-// alone, and nothing would have failed if it stayed that way. This construct
-// makes the unwiring loud: the Backend Tests workflow must exist and carry
+// The typecheck workflow runs tsc only and the Forbidden constructs workflow
+// runs this suite only, so without the Backend Tests workflow no CI leg would
+// run backend jest at all. This construct makes the unwiring loud: the Backend Tests workflow must exist and carry
 // every required suite and trigger token. Token detection, not YAML
 // semantics — a tripwire in the FC-001 over-detect direction, fail-closed
 // when the file cannot be read.
@@ -1103,13 +1094,10 @@ const FC_009: ForbiddenConstruct = {
 };
 
 // ---------------------------------------------------------------------------
-// FC-010 — "pushed" is not "verified" (/ item 3)
+// FC-010 — "pushed" is not "verified"
 //
-// CI was dark 2026-07-25 12:12 → 2026-07-28 (one runtime boundary-scope run, ~28
-// stale-policy-matrix runs, then a billing block that started no jobs at
-// all) and ~45 red runs went unread, because every verification block
-// reported a local battery and nothing required citing the CI conclusion
-// for the pushed sha. The convention (CLAUDE.md): a verification block may
+// A verification block that reports only a local battery lets red CI runs go
+// unread. The convention (CLAUDE.md): a verification block may
 // not report a pushed commit without citing the GitHub Actions run
 // conclusion for that exact sha. The mechanically detectable slice, FC-008's
 // shape: the most recent commit touching DECISIONS.md whose ADDED lines
@@ -1681,8 +1669,8 @@ export function backendSourcePath(relPath: string): string {
  *
  * THIS LIST IS BOUND TO THE TREE, not merely declared: `findUnlistedHeldRowSweeps`
  * fails if any other module queries `pe_history` on the held literal. A cleanup
- * job added as a NEW file was the negative control: — it would have been
- * unscanned, and FC-013 would have reported clean while the ruling was violated.
+ * job added as a NEW file is the negative control: it would otherwise be
+ * unscanned, and FC-013 would report clean while the rule was violated.
  */
 export const HELD_ROW_SWEEP_FILES: readonly string[] = Object.freeze([
   'src/core/pvt/pending-evidence-resolver.ts',
@@ -1718,7 +1706,7 @@ export const HELD_ROW_SWEEP_OWN_COLLECTIONS: Readonly<Record<string, readonly st
  * Deliberately a set and not a boolean: the mistake this prevents is a SECOND
  * promoter appearing beside a sanctioned one, which a boolean cannot see.
  *
- * ONE NAME, BY RULING (, / 2026-09-03 — completion
+ * ONE NAME, BY RULING (/ 2026-09-03 — completion
  * earning). `src/core/pvt/completion-promotion.ts` promotes a held
  * `human_job_delivered` row to `eligible` ONLY on the `promote` verdict of the
  * bound verifier `completion-verifier.ts`, which binds the poster's

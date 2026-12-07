@@ -1,5 +1,5 @@
 /**
- * finding #1 — import human-wallet registration ordering.
+ * Import human-wallet registration ordering.
  *
  * The seed-import recovery path used to chain registration behind credential
  * recovery, so a failing recovery skipped registration and the first

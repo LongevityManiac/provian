@@ -169,7 +169,7 @@ export interface DeviceDocument {
     last_verdict: string;
     last_verdict_at_ms: number | null;
     last_capture_at_ms: number | null;
-    // --- Witness lanes (item 5) --------------------------------------
+    // --- Witness lanes --------------------------------------
     // Which independent witness(es) actually produce capture on this device. A
     // device can host two (transcript watcher + OTel receiver); this makes a
     // single-witness machine read as single-witness rather than doubly-covered.
@@ -261,7 +261,7 @@ export interface DeviceDocument {
     records_consumed_in_window?: number;
     /** Tool calls the extractor recognized this window. 0 with records>0 = the alarm. */
     tool_calls_recognized_in_window?: number;
-    // --- Self-update outcome (item 2, ops-dashboard build) ------------------
+    // --- Self-update outcome (ops-dashboard build) ------------------
     /** The daemon's last self-update outcome (closed enum); null if never reported. */
     self_update_outcome?: string | null;
     /** When the daemon last attempted a self-update. */
@@ -337,9 +337,8 @@ export function isCaptureHealthHeartbeat(req: Pick<Request, 'method' | 'original
  *   - `device:${device_key_prefix}` - populated by the legacy DeviceKey auth path
  *   - `device:id:${deviceId}`        - populated by the signed-submission
  *                                       (DeviceSignature) auth path
- * Both must be deleted to make revocation effective. Audit Pass 2, Fix 5
- * caught a previous version that only deleted the first; revoked devices
- * could continue submitting via the signed path for up to DEVICE_CACHE_TTL_S
+ * Both must be deleted to make revocation effective. Deleting only the first
+ * would let revoked devices continue submitting via the signed path for up to DEVICE_CACHE_TTL_S
  * seconds.
  */
 export async function invalidateDeviceCache(db: Firestore, deviceId: string): Promise<void> {
@@ -616,7 +615,7 @@ export function createDeviceAuthMiddleware(db: Firestore): RequestHandler {
     // ---- Path A: DeviceSignature {device_id} - P-256 signed payload ------
     const sigDeviceId = extractDeviceSignatureId(authHeader);
     if (sigDeviceId) {
-      // F62: the device id becomes a Firestore document path (`devices/{id}`).
+      // The device id becomes a Firestore document path (`devices/{id}`).
       // A '/' in the caller-supplied id makes `.doc()` throw synchronously and,
       // in this async middleware, crash the process. Reject a non-document-id
       // before it reaches `.doc()`.
@@ -681,7 +680,7 @@ export function createDeviceAuthMiddleware(db: Firestore): RequestHandler {
 
     // Look up device by key prefix - check Redis cache first
     const prefix = deviceKey.slice(0, 20);
-    // F62: the prefix becomes a Firestore document path (`device_key_index/{prefix}`).
+    // The prefix becomes a Firestore document path (`device_key_index/{prefix}`).
     // Reject a non-document-id (e.g. one containing '/') before `.doc()` throws
     // synchronously and crashes this async middleware. A real `pdk_<hex>` passes.
     if (!isValidFirestoreDocumentId(prefix)) {
@@ -758,7 +757,7 @@ export function createDeviceAuthMiddleware(db: Firestore): RequestHandler {
     openPrivateAuthenticatedRequest(req,deviceSecret);
     next();
    } catch (err) {
-    // F62: no caller-supplied header/id may take the process down. A synchronous
+    // No caller-supplied header/id may take the process down. A synchronous
     // `.doc()` throw (or a transient Firestore/cache error) answers 503 here
     // instead of rejecting uncaught. Never fail open to `next()`.
     console.error('[DeviceAuth] middleware error:', err);

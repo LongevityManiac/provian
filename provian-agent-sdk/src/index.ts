@@ -8,7 +8,7 @@
 
 export { ProvianClient } from './ProvianClient';
 
-// SSRF egress guard (WS3): SDK-side enforcement for non-payment agent egress.
+// SSRF egress guard: SDK-side enforcement for non-payment agent egress.
 export { validateEgressTarget, isSSRFTarget } from './egress-guard';
 export type { EgressGuardResult, HostResolver } from './egress-guard';
 
@@ -45,7 +45,7 @@ export type {
   AgentWalletRegistrationHandle,
 } from './types';
 export type { InputOrigin, OriginWitness } from './types';
-// Trust Layer §2.3: forward-only output_digests normalizer (three copies, one shape).
+// Forward-only output_digests normalizer (three copies, one shape).
 export type { OutputDigest, OutputDigestKind, OutputDigestsState } from './output-digests';
 export {
   normalizeOutputDigests,
@@ -371,7 +371,7 @@ export {
   PEDescriptionError,
 } from './errors';
 
-// Commons institutions - currency-aware primitives (Workstream 4)
+// Commons institutions - currency-aware primitives
 export {
   CommonsInstitutions,
   ProvianValidationError,
@@ -559,7 +559,7 @@ export {
   BOND_POOL_ADDRESSES,
 } from './evm-bond';
 
-// Escrow release calldata + address pins (WS1-SDK), built on the EVM signer.
+// Escrow release calldata + address pins, built on the EVM signer.
 export {
   encodeReleaseEscrow,
   escrowAddressForChain,
@@ -578,7 +578,7 @@ export {
 } from './evm-escrow';
 export type { EscrowCurrency } from './evm-escrow';
 
-// Pool withdrawal calldata + address pins (P4-01-SDK), built on the EVM signer.
+// Pool withdrawal calldata + address pins, built on the EVM signer.
 export {
   encodeWithdrawContribution,
   poolAddressForChain,
@@ -654,7 +654,7 @@ export {
 export type { LinkSpendInput, LinkSpendWitness, LinkSpendStatus, LinkSpendCredentialType } from './link-witness';
 // the public recordLinkSpend (an agent's own report of its Link spend) was removed —
 // the observer daemon's transcript lane witnesses the Link CLI result on the agent's box.
-// Trust Layer build §2.6/§2.10: requester predicates + the human-approval origin helper.
+// Requester predicates + the human-approval origin helper.
 export { normalizePredicateRequests, predicateMatchesRequest, canonicalPredicate, PREDICATE_OPS } from './presentation';
 // Requester-named disclosure (2026-10-10): the shared request / answer core and the presenter's store finder.
 export {
@@ -667,7 +667,7 @@ export { disclosureAnswersForCommitment, type DisclosureAnswerInput, type Disclo
 export type { DisclosurePolicy } from './commons-institutions';
 export type { PredicateRequest, PredicateOp, DisclosureDirective, CanonicalPredicate } from './presentation';
 export { humanApprovalOrigin } from './input-origins';
-// Trust Layer §2.9: hardware witness producers + the binding nonce every lane recomputes.
+// Hardware witness producers + the binding nonce every lane recomputes.
 export {
   hardwareBindingNonceHex, attachHardwareWitness, canonicalJson as hardwareCanonicalJson,
   tpm2QuoteProvider, gcpConfidentialSpaceProvider, autoHardwareWitnessProvider,

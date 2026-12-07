@@ -1,8 +1,7 @@
 # Upload only what the provian-site (website) Docker build needs.
 # Passed explicitly via: gcloud builds submit --ignore-file=.gcloudignore.website
-# NB: OPEN_ITEMS.md (the internal tracker) is deliberately NOT re-included — it
-# must never be uploaded into the build context. The /internal dashboard + its
-# gen-open-items pipeline were removed 2026-07-06 (OPEN_ITEMS.md finding #3).
+# No internal tracker is ever re-included — it must never be uploaded into the
+# build context.
 .git
 *
 !provian-website

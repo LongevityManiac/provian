@@ -1,5 +1,5 @@
 /**
- * [Audit Pass-3 #24] Biometric CANCEL must not arm the failure cooldown.
+ * Biometric CANCEL must not arm the failure cooldown.
  *
  * Bug: requireBiometric counted ANY non-success (including a deliberate
  * `user_cancel`) toward a module-GLOBAL cooldown. Three cancels of a low-stakes

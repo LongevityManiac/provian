@@ -229,12 +229,12 @@ describe('deriveChainRecordAct — the act comes from the chain alone', () => {
     expect(d).toMatchObject({ status: 'act', act: { actionType: 'swap', canonicalEventId: TX, leg: 'native' } });
   });
 
-  it('RED (review r1 #3): a value call to a router that exchanges nothing (refundETH) is not a swap', () => {
+  it('RED: a value call to a router that exchanges nothing (refundETH) is not a swap', () => {
     const d = deriveChainRecordAct(evidence({ toAddress: UNISWAP_ROUTER, inputEmpty: false }), WALLET);
     expect(d).toMatchObject({ status: 'no_act', reason: 'swap_without_exchange' });
   });
 
-  it('RED (review r1 #3): wrapping ETH into WETH through a router is not a swap', () => {
+  it('RED: wrapping ETH into WETH through a router is not a swap', () => {
     const d = deriveChainRecordAct(evidence({
       toAddress: UNISWAP_ROUTER, inputEmpty: false,
       logs: [transferLog(WETH, POOL, WALLET, 1000n, 4)],
@@ -242,7 +242,7 @@ describe('deriveChainRecordAct — the act comes from the chain alone', () => {
     expect(d).toMatchObject({ status: 'no_act', reason: 'swap_without_exchange' });
   });
 
-  it('RED (review r1 #3): WETH out and WETH back through 0x (a self round trip) is not a swap', () => {
+  it('RED: WETH out and WETH back through 0x (a self round trip) is not a swap', () => {
     const d = deriveChainRecordAct(evidence({
       toAddress: ZEROX_ALLOWANCE_HOLDER_BASE, valueWei: '0', inputEmpty: false,
       logs: [transferLog(WETH, WALLET, POOL, 7n, 1), transferLog(WETH, POOL, WALLET, 7n, 2)],
@@ -250,7 +250,7 @@ describe('deriveChainRecordAct — the act comes from the chain alone', () => {
     expect(d).toMatchObject({ status: 'no_act', reason: 'swap_without_exchange' });
   });
 
-  it('RED (review r1 #3): an unknown token received is not an exchange', () => {
+  it('RED: an unknown token received is not an exchange', () => {
     const d = deriveChainRecordAct(evidence({
       toAddress: ZEROX_ALLOWANCE_HOLDER_BASE, valueWei: '0', inputEmpty: false,
       logs: [transferLog(WETH, WALLET, POOL, 7n, 1), transferLog(JUNK_TOKEN, POOL, WALLET, 7n, 2)],
@@ -258,7 +258,7 @@ describe('deriveChainRecordAct — the act comes from the chain alone', () => {
     expect(d).toMatchObject({ status: 'no_act', reason: 'swap_without_exchange' });
   });
 
-  it('RED (review r2): a ZERO-amount inbound Transfer of another asset is not an exchange (router execute TRANSFER(DAI,wallet,0) + SWEEP)', () => {
+  it('RED: a ZERO-amount inbound Transfer of another asset is not an exchange (router execute TRANSFER(DAI,wallet,0) + SWEEP)', () => {
     const DAI = '0x50c5725949a6f0c72e6c4a641f24049a917db0cb';
     const d = deriveChainRecordAct(evidence({
       toAddress: '0x6ff5693b99212da76ad316178a184ab56d299b43', valueWei: '1', inputEmpty: false,
@@ -273,7 +273,7 @@ describe('deriveChainRecordAct — the act comes from the chain alone', () => {
     expect(real).toMatchObject({ status: 'act', act: { actionType: 'swap' } });
   });
 
-  it('RED (review r2): a wallet→wallet inbound Transfer (Permit2 pull to itself) is not an exchange', () => {
+  it('RED: a wallet→wallet inbound Transfer (Permit2 pull to itself) is not an exchange', () => {
     const DAI = '0x50c5725949a6f0c72e6c4a641f24049a917db0cb';
     const d = deriveChainRecordAct(evidence({
       toAddress: '0x6ff5693b99212da76ad316178a184ab56d299b43', valueWei: '1', inputEmpty: false,
@@ -282,7 +282,7 @@ describe('deriveChainRecordAct — the act comes from the chain alone', () => {
     expect(d).toMatchObject({ status: 'no_act', reason: 'swap_without_exchange' });
   });
 
-  it('RED (review r2): WETH out and swept back plus a zero-value leg of another asset is not a swap', () => {
+  it('RED: WETH out and swept back plus a zero-value leg of another asset is not a swap', () => {
     const d = deriveChainRecordAct(evidence({
       toAddress: ZEROX_ALLOWANCE_HOLDER_BASE, valueWei: '0', inputEmpty: false,
       logs: [
@@ -294,7 +294,7 @@ describe('deriveChainRecordAct — the act comes from the chain alone', () => {
     expect(d).toMatchObject({ status: 'no_act', reason: 'swap_without_exchange' });
   });
 
-  it('RED (review r2): a zero-amount PVT transfer is not a send', () => {
+  it('RED: a zero-amount PVT transfer is not a send', () => {
     const d = deriveChainRecordAct(evidence({
       toAddress: PVT, valueWei: '0', inputEmpty: false,
       logs: [transferLog(PVT, WALLET, STRANGER, 0n, 9)],
@@ -302,7 +302,7 @@ describe('deriveChainRecordAct — the act comes from the chain alone', () => {
     expect(d).toMatchObject({ status: 'no_act', reason: 'no_qualifying_leg' });
   });
 
-  it('RED (review r3): a junk Transfer-signature log with empty data is skipped, never parsed', () => {
+  it('RED: a junk Transfer-signature log with empty data is skipped, never parsed', () => {
     const junk = { ...transferLog(JUNK_TOKEN, WALLET, STRANGER, 0n, 1), data: '0x' };
     expect(() => deriveChainRecordAct(evidence({
       toAddress: UNISWAP_ROUTER, valueWei: '1', inputEmpty: false, logs: [junk],
@@ -312,7 +312,7 @@ describe('deriveChainRecordAct — the act comes from the chain alone', () => {
     }), WALLET)).toMatchObject({ status: 'no_act', reason: 'no_qualifying_leg' });
   });
 
-  it('RED (review r1 #1): a PVT promise funding (tx.to = PromiseV3, PVT lender→borrower) is the institution\'s act', () => {
+  it('RED: a PVT promise funding (tx.to = PromiseV3, PVT lender→borrower) is the institution\'s act', () => {
     const d = deriveChainRecordAct(evidence({
       toAddress: INSTITUTION_ADDRESSES.promise, valueWei: '0', inputEmpty: false,
       logs: [transferLog(PVT, WALLET, STRANGER, 5n, 9)],
@@ -354,7 +354,7 @@ describe('readUsdcWitnessVerdict — one transaction mints once across lanes', (
     put('pe_x', 'eligible');
     expect(await readUsdcWitnessVerdict(db as unknown as Firestore, ['pe_x'])).toBe('minted');
   });
-  it('RED (review r1 latent): a corroborated duplicate means the event minted elsewhere → minted', async () => {
+  it('RED: a corroborated duplicate means the event minted elsewhere → minted', async () => {
     put('pe_x', 'corroborated_duplicate');
     expect(await readUsdcWitnessVerdict(db as unknown as Firestore, ['pe_x'])).toBe('minted');
   });
@@ -528,7 +528,7 @@ describe('runChainRecordWatcherCycle', () => {
     expect(emit.mock.calls[0][1]).toMatchObject({ actionType: 'swap', canonicalEventId: `8453:${TX}:1` });
   });
 
-  it('RED (review r3): finished and waiting observations never crowd a ready one out of the batch', async () => {
+  it('RED: finished and waiting observations never crowd a ready one out of the batch', async () => {
     // 5 waiting (due later) + 5 finished, then ONE ready: batch of 1 must still reach it.
     for (let i = 0; i < 10; i += 1) {
       db.store.set(`${CHAIN_RECORD_OBSERVATIONS_COLLECTION}/obs_00${i}`, {
@@ -543,7 +543,7 @@ describe('runChainRecordWatcherCycle', () => {
     expect(r.emitted).toBe(1);
   });
 
-  it('RED (review r3): an unexpected throw is not retried past the horizon', async () => {
+  it('RED: an unexpected throw is not retried past the horizon', async () => {
     const path = await enqueue();
     emit.mockRejectedValue(new Error('boom'));
     now += CHAIN_RECORD_OBSERVATION_HORIZON_MS + 1;

@@ -1,5 +1,5 @@
 /**
- * Commons avatar proxy (F30).
+ * Commons avatar proxy.
  *
  * A Commons profile's `avatar_url` is attacker-controlled. Before this, the phone
  * loaded it DIRECTLY as an <Image> source, so every human who opened the Commons

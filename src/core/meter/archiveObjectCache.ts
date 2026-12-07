@@ -1,6 +1,5 @@
 /**
- * Pulled PE Archive days, kept so one pull serves repeated use (PE Archive human-path run,
- * 2026-10-07). Every read of an Archive-class object pays a retrieval fee plus egress; a day pulled
+ * Pulled PE Archive days, kept so one pull serves repeated use. Every read of an Archive-class object pays a retrieval fee plus egress; a day pulled
  * for a presentation or for "Pull back" is kept here and used again.
  *
  * What is kept is the day's object exactly as the relay served it: ciphertext sealed to the person

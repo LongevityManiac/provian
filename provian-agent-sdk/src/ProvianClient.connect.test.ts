@@ -68,9 +68,8 @@ describe('the relay agent-session channel is gone', () => {
   });
 });
 
-// Fail-closed tests for audit Pass-3 #37 (device-mode connect() must NOT report
-// success on an unreachable / unauthorized relay) and the #10 per-request
-// timeout mechanism as it applies to the connect probe. "Unknown = Block, Not
+// Fail-closed tests: device-mode connect() must NOT report success on an
+// unreachable / unauthorized relay, and the per-request timeout mechanism as it applies to the connect probe. "Unknown = Block, Not
 // Warn." (Moved from ProvianClient.failClosed.test.ts when the governance
 // approval path was retired.)
 

@@ -1,5 +1,5 @@
 /**
- * Hosted-connector handshake harness for the /mcp relay (item 8).
+ * Hosted-connector handshake harness for the /mcp relay.
  *
  * Plays the opening a hosted connector client (a custom MCP connector, Claude
  * connectors, agent platforms, a hand-written fetch) sends, against the REAL router:

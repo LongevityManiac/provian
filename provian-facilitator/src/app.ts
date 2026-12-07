@@ -48,7 +48,7 @@ export interface AppDeps {
    * Cloud Scheduler's OIDC token check for /internal/* (true only for a Google-signed token whose
    * audience is this service and whose email is the scheduler service account). The scheduled jobs
    * authenticate this way, so the shared secret never sits in a job's headers, where anyone with
-   * `cloudscheduler.jobs.get` could read it (the relay's F43 rule). Null → only the secret is accepted.
+   * `cloudscheduler.jobs.get` could read it (the relay's rule). Null → only the secret is accepted.
    */
   readonly verifySchedulerToken?: ((token: string) => Promise<boolean>) | null;
   readonly quoteSecret: string | null;
@@ -336,7 +336,7 @@ export function createApp(deps: AppDeps): express.Express {
     // 2026-10-17: a `submitted` record whose receipt wait was lost is resolved from the chain first,
     // so its witness report (or failure) is no longer hostage to the seller retrying /settle.
     const reconciled = deps.base ? await deps.base.reconcileStaleSubmitted() : { scanned: 0, resolved: 0 };
-    // M2 (fix run 2026-10-24): Solana records resolve from the Solana cluster the same way.
+    // Solana records resolve from the Solana cluster the same way.
     const reconciledSolana = deps.solana ? await deps.solana.reconcileStaleSubmitted() : { scanned: 0, resolved: 0 };
     res.json({ ...(await retryPendingWitness(deps.store, deps.witness)), reconciled, reconciled_solana: reconciledSolana });
   });

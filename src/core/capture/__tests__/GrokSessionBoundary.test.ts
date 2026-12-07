@@ -1,8 +1,8 @@
 /**
  * Unit tests for the Grok timestamp-gap session boundary detector.
  *
- * M2 ships the detector only; M3 wires it into the full session state
- * machine. Tests cover the six cases called out in the M2 scope:
+ * The detector is pure; the session state machine consumes it. Tests
+ * cover six cases:
  * inside gap, at gap, past gap, zero elapsed, negative elapsed (clock
  * skew), and catalog-driven gap value override.
  */

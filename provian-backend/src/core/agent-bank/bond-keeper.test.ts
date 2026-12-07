@@ -1,5 +1,5 @@
 /**
- * Bond abandonment keeper — Gate B identity guard (Pass-2 WS2 [CONFIG] closure).
+ * Bond abandonment keeper — Gate B identity guard.
  *
  * The keeper signs an on-chain burn from a dedicated GAS-ONLY EOA. Gate B is the
  * economic-safety boundary: the key must never collide with a privileged identity

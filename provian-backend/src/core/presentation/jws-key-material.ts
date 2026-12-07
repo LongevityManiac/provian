@@ -2,15 +2,14 @@
  * JWS key material + EdDSA verification for burn-to-present PRESENTATION.
  *
  * Relocated byte-for-byte from `core/commerce-attestation/commerce-attestation.ts`
- * when the B6 merchant commerce-attestation product was removed (wallet
- * simplification, ). The `ATTESTATION_SIGNING_KEY` Secret Manager mount,
+ * when the merchant commerce-attestation product was removed. The `ATTESTATION_SIGNING_KEY` Secret Manager mount,
  * the JWK loader, the public-JWK type and the JWS verify wire-format now serve
  * ONLY `/v1/present/jwks` + `/v1/present/verify` (`routes/present.ts`,
  * `presentation/signer.ts`, `presentation/verify.ts`). Names are kept so the
  * presentation consumers are byte-identical.
  */
 /**
- * Commerce-attestation key material + JWS verification (B6).
+ * Commerce-attestation key material + JWS verification.
  *
  * The signer this verifies is the (currently unwired) commerce-attestation
  * module at repo root `src/core/attestation/attestation.ts`: it signs Provian

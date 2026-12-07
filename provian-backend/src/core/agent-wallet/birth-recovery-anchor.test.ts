@@ -1,5 +1,5 @@
 /**
- * resolveBirthRecoveryAnchor (/ OPEN_ITEMS L381) — the PUBLIC key a new agent seals its key
+ * resolveBirthRecoveryAnchor — the PUBLIC key a new agent seals its key
  * to at birth, per creation path.
  *
  * Every positive case has its RED twin in-suite : the same input with the one fact the

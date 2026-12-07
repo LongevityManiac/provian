@@ -174,7 +174,7 @@ describe('inbound-usdc-watcher', () => {
       .toMatchObject({ last_processed_block: 59 });
   });
 
-  it(' addendum — never asks a provider for more than the free-tier 10-block getLogs range', async () => {
+  it('never asks a provider for more than the free-tier 10-block getLogs range', async () => {
     const fake = createFakeFirestore();
     const live = { ...WALLET, eligibilityStartBlock: 900 };
     const deps = makeDeps(fake, [], { wallets: [live] });
@@ -200,7 +200,7 @@ describe('inbound-usdc-watcher', () => {
       .toMatchObject({ last_processed_block: 988 });
   });
 
-  it(' addendum — a call budget stops on a whole window and resumes exactly there', async () => {
+  it('a call budget stops on a whole window and resumes exactly there', async () => {
     const fake = createFakeFirestore();
     const live = { ...WALLET, eligibilityStartBlock: 900 };
     const first = await scanInboundUsdc(
@@ -527,7 +527,7 @@ describe('inbound-usdc-watcher', () => {
     expect(fake.store.get('genesis_wallet_funding/w1')).toMatchObject({ bounty_eligible: false });
   });
 
-  it('leaves bounty_eligible=false for sub-funding-min deposits (L-1)', async () => {
+  it('leaves bounty_eligible=false for sub-funding-min deposits', async () => {
     const fake = createFakeFirestore();
     await scanInboundUsdc(makeDeps(fake, [log({ txHash: '0xne', amountAtomic: '500000' })]), { startBlock: 50 }); // $0.50
     expect(fake.store.get('genesis_wallet_funding/w1')).toMatchObject({ bounty_eligible: false });

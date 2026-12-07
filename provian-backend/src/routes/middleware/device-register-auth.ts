@@ -1,7 +1,7 @@
 /**
  * Device-Registration Authentication Middleware (POST /v1/devices/register ONLY)
  *
- * SECURITY INVARIANT (Spec M1, CRITICAL):
+ * SECURITY INVARIANT (CRITICAL):
  *   The `agent_device_registration` setup token is REQUEST-UNBOUND and grants
  *   exactly ONE capability: registering a single device to an agent wallet. It
  *   MUST NOT be honoured by the global `authenticate` middleware (which is
@@ -18,7 +18,7 @@
  *          transactional, type-checked, fail-closed), revalidate the agent
  *          wallet inside the SAME transaction, then set req.agentWallet (NEVER
  *          req.user) so the existing devices.ts `if (agentWallet)` branch stamps
- *          owner_type=agent with zero logic changes (M2).
+ *          owner_type=agent with zero logic changes.
  *        - missing OR a different type (e.g. the human `device_registration`
  *          token) -> FALL THROUGH to the existing human `authenticate` path so
  *          the existing human email-token flow keeps working.
@@ -26,10 +26,10 @@
  *      -> delegate to the existing `authenticateDeviceOwner` fallback.
  *
  * The token doc fields are HINTS only; the agent wallet doc is the source of
- * truth (M3). We re-read owner_address / agent_id from the wallet, and fail
+ * truth. We re-read owner_address / agent_id from the wallet, and fail
  * closed if the wallet is missing or not active.
  *
- * NEVER console.log the token value or the inbound Authorization header (M6).
+ * NEVER console.log the token value or the inbound Authorization header.
  */
 
 import { deterministicDeviceRegistrationIds } from '../../core/pvt/genesis-ingress';
@@ -63,12 +63,12 @@ export type ConsumeAgentDeviceTokenResult =
 /**
  * Transactionally consume an agent-device-registration setup token.
  *
- * Single Firestore transaction, ALL reads before any write (M4, avoids TOCTOU):
+ * Single Firestore transaction, ALL reads before any write (avoids TOCTOU):
  * 1. read setup_tokens/{token}
  * 2. if it does not exist OR type !== 'agent_device_registration' -> fallthrough
  * 3. if used OR expired -> deny
  * 4. read agent_wallets/{token.agent_wallet_id} (same txn)
- * 5. if missing OR status !== 'active' -> deny (M3 revalidation)
+ * 5. if missing OR status !== 'active' -> deny (revalidation)
  * 6. mark used + used_at, return the loaded wallet doc
  *
  * VALIDATE BEFORE BURN : `mode: 'precheck'` runs steps 1-5 and SKIPS the
@@ -298,14 +298,14 @@ export function createDeviceRegisterAuth(
       }
 
       if (result.kind === 'wallet') {
-        // M2: set req.agentWallet (the full loaded doc), NEVER req.user.
+        // Set req.agentWallet (the full loaded doc), NEVER req.user.
         req.agentWallet = result.wallet;
         req.pendingDeviceSetupToken = { kind: AGENT_DEVICE_REGISTRATION_TYPE, token };
         next();
         return;
       }
       if (result.kind === 'deny') {
-        // M4: wrong-state agent-device token fails closed.
+        // Wrong-state agent-device token fails closed.
         res.status(401).json({ error: 'Invalid or expired registration token' });
         return;
       }

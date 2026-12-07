@@ -317,7 +317,7 @@ const CloudBackupConfirmScreen = ({ navigation, route }: any) => {
     // Google account before Drive's appDataFolder is reachable. Be honest
     // about the difference so the user knows what to expect on recovery.
     //
-    // A2: the iOS copy names the iCloud Keychain dependency instead of
+    // The iOS copy names the iCloud Keychain dependency instead of
     // promising unconditional automatic recovery. verifySync has already
     // confirmed an iCloud account is signed in and the item is queued for sync,
     // but iOS exposes no API to confirm the iCloud Keychain sub-toggle is ON —

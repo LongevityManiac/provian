@@ -1,5 +1,5 @@
 /**
- * Bonds - input-validation guards (Pass-3 #44, #45).
+ * Bonds - input-validation guards.
  *
  * #44: renewBond / withdrawBond called `db.collection('bonds').doc(body.bond_id)`
  *      BEFORE any presence check. A missing / non-string bond_id makes Firestore's
@@ -46,7 +46,7 @@ function makeTripwireDeps(): AgentBankDeps {
   return { db } as unknown as AgentBankDeps;
 }
 
-describe('renewBond / withdrawBond - bond_id validation (Pass-3 #44)', () => {
+describe('renewBond / withdrawBond - bond_id validation', () => {
   const badIds: Array<[string, unknown]> = [
     ['undefined', undefined],
     ['null', null],
@@ -78,7 +78,7 @@ describe('renewBond / withdrawBond - bond_id validation (Pass-3 #44)', () => {
   });
 });
 
-describe('fileClaim - evidence_pe_ids array guard (Pass-3 #45)', () => {
+describe('fileClaim - evidence_pe_ids array guard', () => {
   it('rejects a non-empty STRING evidence_pe_ids (would masquerade as an array)', async () => {
     const deps = makeTripwireDeps();
     await expect(

@@ -1,7 +1,6 @@
 jest.mock('../protocol/runtime', () => ({ currentProtocolDeployment: jest.fn(async () => require('../../__test-helpers__/protocol-fixture').protocolDeploymentFixture) }));
 /**
- * Bond renewal + post-bond floor — Capability-Truthfulness Pass-2 (WS2)
- * regression tests:
+ * Bond renewal + post-bond floor — regression tests:
  *   #9  renewBond tx_hash replay → unlimited deadline extensions (HIGH)
  *   #25 renewBond persists a re-derived now+90d instead of the on-chain deadline
  *   #26 postBond collateral floor is the static constant, not the live on-chain base
@@ -258,7 +257,7 @@ describe('postBond — live on-chain base-bond floor (#26)', () => {
     expect(floorArg()).toBe(850n * ATOMIC);
   });
 
-  it('falls back to the static floor when the live read fails (preserves WS5 guard)', async () => {
+  it('falls back to the static floor when the live read fails (preserves the under-collateralization guard)', async () => {
     const fs = createFakeFirestore();
     const deps = makeDeps(fs);
     seedWallet(fs);

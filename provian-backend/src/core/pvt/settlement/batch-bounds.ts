@@ -1,5 +1,5 @@
 /**
- * settlement runtime — per-transaction batch bounds (A3).
+ * settlement runtime — per-transaction batch bounds.
  *
  * The kernel bounds a batch's RECIPIENTS (`MAX_RECIPIENTS_PER_BATCH = 500`) but
  * not its CLAIMS: `_validateBatchHeader` only ties `claimCount` to the cursor
@@ -191,7 +191,7 @@ function maxClaimsAlone(limits: BatchLimits, model: BatchGasModel): number {
  * this function's input, so the caller still validates those.
  *
  * A contributor whose own claim count cannot fit a single transaction is SPLIT
- * across consecutive sole-occupant slice batches (; the decision the
+ * across consecutive sole-occupant slice batches (the decision the
  * retired `recipient_exceeds_claim_bound` rejection deferred). The kernel
  * applies its floor arithmetic per recipient PER BATCH, so a contributor split
  * into N slices can receive up to N-1 wei less than a hypothetical

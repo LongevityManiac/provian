@@ -172,7 +172,7 @@ beforeEach(() => {
   seq = 0;
 });
 
-describe(' commit takeover — one commit, one mint, forge wins, arrival-independent across RECORD-time orders (scopes the guarantee to the 72h window; the post-window settlement-interleaved case is pinned in commit-takeover-settlement-order.test.ts)', () => {
+describe('commit takeover — one commit, one mint, forge wins, arrival-independent across RECORD-time orders (scopes the guarantee to the 72h window; the post-window settlement-interleaved case is pinned in commit-takeover-settlement-order.test.ts)', () => {
   it('DAEMON-FIRST → FORGE: forge takes over, daemon demoted (one eligible)', async () => {
     const daemon = await seal(daemonParams('pe-daemon'));
     expect(daemon.mint_status).toBe('eligible'); // owned the slot while alone

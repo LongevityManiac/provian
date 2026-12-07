@@ -10,8 +10,8 @@ import { CanonicalWallet } from '../../onchain/canonical-wallet';
  * settlement runtime — THE OPERATOR RUNTIME. The one place in the relay that builds a settlement signer.
  *
  * ── WHAT CHANGED, SAID PLAINLY ────────────────────────────────────────────────
- * Until M7 the settlement entrypoint was a script and the relay built no signer at all. That
- * posture is now deliberately relaxed: an operator needs to run settlement and the epoch keeper
+ * The settlement entrypoint was once a script and the relay built no signer at all. That
+ * posture is deliberately relaxed: an operator needs to run settlement and the epoch keeper
  * without a laptop, and the keeper in particular MUST run on a timer or scheduled policy never
  * applies and every batch after a 7-day boundary reverts. So the capability exists in the
  * relay, in exactly one module, named in `mint-capability-guard.ts::SANCTIONED_MINT_SIGNER_FILES`,
@@ -393,9 +393,7 @@ export async function runEpochKeeperRuntime(
 // ---------------------------------------------------------------------------
 
 /**
- * Which lane a run SETTLES (; then made BOTH lanes daily;
- * returned the standard lane to weekly)
- * (the standing rule). A scoped run still registers BOTH inlets (registration is
+ * Which lane a run SETTLES. A scoped run still registers BOTH inlets (registration is
  * idempotent and settles nothing), but the settlement cycle only mints the scoped
  * lane; the other lane's registered rows wait, untouched, for their own cadence.
  * 'both' is the default and preserves the unscoped run's behavior exactly.
@@ -409,7 +407,7 @@ export interface SettlementRunOptions {
   readonly dryRun?: boolean;
   readonly log?: (message: string) => void;
   readonly now?: () => number;
-  /** The lane to SETTLE this run. Default 'both' (the operator-invoked run, ). */
+  /** The lane to SETTLE this run. Default 'both' (the operator-invoked run). */
   readonly lane?: SettlementLaneScope;
   /**
    * — an on-demand payout: settle ONLY this payee's standard-lane claims (lowercase
@@ -454,7 +452,7 @@ export const MAX_CLAIMS_OVERRIDE_ENV = 'PVT9_SETTLEMENT_MAX_CLAIMS_OVERRIDE';
  * PAYEE, or mint-once — the kernel applies its per-recipient floor per batch, so a split
  * costs a contributor at most (N-1) wei across N slices (deterministic, kernel-enforced;
  * `planSettlementBatches`). An operator may LOWER this to split a contributor's claims
- * across more, smaller settle transactions — to exercise the WS1 between-batch cursor-reflect
+ * across more, smaller settle transactions — to exercise the between-batch cursor-reflect
  * path against real backlog, or to shrink a batch that models over the block gas limit.
  *
  * Bounded to [1, SETTLEMENT_MAX_CLAIMS_DEFAULT]: an override can only make batches SMALLER
@@ -490,7 +488,7 @@ export function resolveMaxClaimsPerBatch(env: NodeJS.ProcessEnv = process.env): 
  * This is the activation production calibration the fork constant deferred.
  */
 /**
- * Base-mainnet settlement gas model (, re-derived from on-chain measurement).
+ * Base-mainnet settlement gas model (re-derived from on-chain measurement).
  *
  * WHERE THE COST ACTUALLY IS — measured from confirmed settle receipts (gasLimit ≈ gasUsed;
  * eth_estimateGas is accurate here, not inflated):
@@ -517,7 +515,7 @@ export const SETTLEMENT_GAS_MODEL = {
 } as const;
 
 /**
- * Per-transaction planning gas budget (; was 30,000,000). Chosen so a full
+ * Per-transaction planning gas budget (was 30,000,000). Chosen so a full
  * batch's real gasLimit (`estimateGas × gasHeadroomBps`, ~1.2×) lands near ~7M —
  * a size this endpoint has broadcast before (the 2026-08-30 drain settled
  * multi-million-gas batches through it) and far under the ~16.9M it rejected. With
@@ -527,7 +525,7 @@ export const SETTLEMENT_MAX_BATCH_GAS = 6_000_000;
 
 /**
  * A RECORDED batch whose gasLimit exceeds this is treated as un-broadcastable and
- * RECLAIMED on resume (`resolveBatch`,) — released nonce + rebuilt into
+ * RECLAIMED on resume (`resolveBatch`) — released nonce + rebuilt into
  * correctly sized batches — rather than replayed byte-identically forever. Set
  * ABOVE the ~7M the planner targets (so a correctly-sized batch is never
  * spuriously reclaimed) and BELOW the ~16.9M the RPC rejected (so the stranded

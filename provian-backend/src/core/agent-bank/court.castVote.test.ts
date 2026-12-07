@@ -1,5 +1,5 @@
 /**
- * court.castVote — Pass-3 #15 (exclude chain-FAILED votes from the tally) and
+ * court.castVote — (exclude chain-FAILED votes from the tally) and
  * #1 (record the verdict ONLY after the on-chain escrow is confirmed settled).
  *
  * #15: the tally read only the release_to_recipient boolean; a vote whose on-chain

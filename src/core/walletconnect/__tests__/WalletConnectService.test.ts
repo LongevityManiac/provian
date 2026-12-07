@@ -85,7 +85,7 @@ const {
     mockEvaluateWalletConnectPermit: vi.fn(),
 }));
 
-// Daily on-chain spend accumulator (WS5 + Pass-2 #29). The service records into
+// Daily on-chain spend accumulator. The service records into
 // it after a successful send (tx hash) AND a successful permit sign (signature).
 // Mocked so we can assert the WRITE happens; must resolve a promise because the
 // service chains `.catch()` on the result.
@@ -131,7 +131,7 @@ vi.mock('../WalletConnectGovernance', () => {
             reasons: ['Could not verify this request — blocked for safety. Try again.'],
             denyReason: 'Could not verify this request — blocked for safety. Try again.',
         }),
-        // [H3] Unverifiable typed data is always hard_confirm (the real builder's lane).
+        // Unverifiable typed data is always hard_confirm (the real builder's lane).
         makeUnknownTypedDataVerdict: () => ({
             lane: 'hard_confirm', allowed: true, requiresStrongConfirm: true,
             riskScore: 80, riskCategory: 'high', category: 'unknown',
@@ -177,7 +177,7 @@ vi.mock('../../wallet/SeedManager', () => ({
             '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80'
         ),
         // [Drift B fix] Production WalletConnectService awaits this before
-        // signing (Group 1 / M-2). Default resolves so signing flows
+        // signing. Default resolves so signing flows
         // proceed; tests that need rejection can mockRejectedValueOnce.
         requireBiometricSession: vi.fn().mockResolvedValue(undefined),
     },
@@ -343,7 +343,7 @@ function resetServiceState(): void {
 }
 
 /**
- * [H3] The confirmed flow: the service showed this request a strong verdict long enough ago for the
+ * The confirmed flow: the service showed this request a strong verdict long enough ago for the
  * cooling-off to have elapsed, and the owner typed the phrase for THIS request.
  */
 function confirmedFor(id: number): { requestId: number; phrase: string } {
@@ -1280,7 +1280,7 @@ describe('WalletConnectService', () => {
     });
 
     // =========================================================================
-    // 9. Crypto governance enforcement (CLAUDE.md pitfall #13)
+    // 9. Crypto governance enforcement (every dApp transaction goes through the classifier)
     // =========================================================================
     describe('9. Crypto governance enforcement', () => {
         const SESSION_TOPIC = 'topic_gov';
@@ -1428,17 +1428,17 @@ describe('WalletConnectService', () => {
     });
 
     // =========================================================================
-    // 9b. [F16] EIP-3009 routes to the GOVERNED path; unrecognized typed data
+    // 9b. EIP-3009 routes to the GOVERNED path; unrecognized typed data
     //     fails CLOSED — never the biometric-only plain path.
     //
-    // The F16 defect: an EIP-3009 `TransferWithAuthorization` (a signature that
+    // The defect this guards: an EIP-3009 `TransferWithAuthorization` (a signature that
     // moves the owner\'s tokens — the exact shape this repo\'s x402 signer produces)
     // fell through to handlePlainTypedDataSign, which signs with biometric ONLY,
     // skipping the kill switch + spend governance. handlePlainTypedDataSign never
     // calls evaluateWalletConnectPermit, so "the permit evaluator ran" is the
     // observable proof that an EIP-3009 payload did NOT reach the plain path.
     // =========================================================================
-    describe('9b. EIP-3009 + unrecognized typed data route fail-closed [F16]', () => {
+    describe('9b. EIP-3009 + unrecognized typed data route fail-closed', () => {
         const SESSION_TOPIC = 'topic_f16';
 
         // EIP-3009 on an UNKNOWN token (unknown avoids the formatUnits the partial
@@ -1632,13 +1632,13 @@ describe('WalletConnectService', () => {
     });
 
     // =========================================================================
-    // 10. Execution-time denial reaches the dApp (Pass-2 #30)
+    // 10. Execution-time denial reaches the dApp
     //
     // A denied / kill-switched / failed sign must send a JSON-RPC error to the
     // dApp (so it is not orphaned until its own timeout) AND drop the pending
     // entry, then re-throw so the screen can surface the reason.
     // =========================================================================
-    describe('10. Execution-time denial reaches the dApp (#30)', () => {
+    describe('10. Execution-time denial reaches the dApp', () => {
         const SESSION_TOPIC = 'topic_30';
 
         const permit30 = JSON.stringify({
@@ -1714,9 +1714,9 @@ describe('WalletConnectService', () => {
     });
 
     // =========================================================================
-    // 11. Gasless permit spend is recorded into the daily cap (Pass-2 #29)
+    // 11. Gasless permit spend is recorded into the daily cap
     // =========================================================================
-    describe('11. Permit spend records into the daily accumulator (#29)', () => {
+    describe('11. Permit spend records into the daily accumulator', () => {
         const SESSION_TOPIC = 'topic_29';
 
         const permit29 = JSON.stringify({

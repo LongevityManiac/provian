@@ -239,7 +239,7 @@ describe('mint capability — the boundary refuses every mint-path endpoint', ()
   });
 
   it('the mint-path endpoint list is non-empty', () => {
-    // B10 removed the two anchor paths (anchor ≠ mint); the two
+    // The two anchor paths are not listed (anchor ≠ mint); the two
     // genuine legacy mint stubs remain.
     expect(MINT_PATH_SCHEDULER_ENDPOINTS.length).toBeGreaterThanOrEqual(2);
   });
@@ -247,7 +247,7 @@ describe('mint capability — the boundary refuses every mint-path endpoint', ()
 
 describe('judgeMintCapability', () => {
   it('THIS TREE: the capability is OPEN, at exactly the sanctioned locations', () => {
-    // Changed deliberately when the production settlement runner landed, and again in M7 when
+    // Changed deliberately when the production settlement runner landed, and again when
     // the runtime became reachable from the relay. A runner that cannot sign is not a runner,
     // so the tree can mint and the verdict says so. What is asserted is that the opening is
     // EXACTLY the files that were signed off: no unaccounted-for signer, and every legacy
@@ -265,7 +265,7 @@ describe('judgeMintCapability', () => {
       sanctioned_mint_signers: [
         'scripts/recourse-break-authority.ts',
         'scripts/recourse-determinations.ts',
-        // B10 : the PE-anchor runtime — a declared on-chain WRITE
+        // The PE-anchor runtime — a declared on-chain WRITE
         // (anchoring-only; cannot mint) at a named location.
         'src/core/pvt/pe-anchor-runtime.ts',
         'src/core/pvt/settlement/operator-runtime.ts',
@@ -289,8 +289,8 @@ describe('judgeMintCapability', () => {
   });
 
   it('the settlement key env names are in the token list, so a rename cannot hide a signer', () => {
-    // `PVT9_SETTLEMENT_MINTER_KEY` does not contain `PVT_MINTER_KEY` as a substring. Before
-    // M7 added these tokens, a module reading it under a local constant would have passed
+    // `PVT9_SETTLEMENT_MINTER_KEY` does not contain `PVT_MINTER_KEY` as a substring. Without
+    // these tokens, a module reading it under a local constant would have passed
     // stage 1 entirely unseen — and stage 1 is what makes this a capability check.
     for (const token of ['PVT9_SETTLEMENT_MINTER_KEY', 'PVT9_SETTLEMENT_APPROVER_KEY', 'pvt9-batch-approver-key']) {
       expect(MINTER_KEY_TOKENS).toContain(token);

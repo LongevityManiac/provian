@@ -4,7 +4,7 @@
  * GET /v1/agents/:identifier/record — the Provenance Record (JSON)
  * GET /v1/agents/:identifier/badge.svg — embeddable README badge (SVG)
  *
- * Public, unauthenticated, PUBLIC_LAUNCH-gated (404 pre-flip, same convention
+ * Public, unauthenticated, PUBLIC_LAUNCH-gated (404 while PUBLIC_LAUNCH is off, same convention
  * as the OpenAPI/ecosystem discovery routes). The record is the N=1 trust
  * wedge: a verifiable aggregate track record for one agent, consumable by
  * anyone deciding whether to transact with it.
@@ -449,8 +449,8 @@ async function loadRecord(
     loadPVTAccrual(db, ownerAggregationKeys(resolved)),
     loadBondSignal(db, resolved.walletId),
     loadCommonsSignal(db, resolved.walletId),
-    // F27 (S2 2026-09-10): the vouch signal is burn-vouches only — the free
-    // `commons_vouches` rows are no longer counted (the free vouch path is
+    // The vouch signal is burn-vouches only — the free
+    // `commons_vouches` rows are not counted (the free vouch path is
     // retired). `count` and `burn_vouch_count` both derive from
     // commons_burn_vouches.
     loadBurnVouchCount(db, resolved.agentId ?? null),
@@ -569,8 +569,8 @@ export function createAgentRecordRouter(deps: AgentRecordDeps): Router {
   const gateAndValidate = (req: Request, res: Response): string | null => {
     // Public launch opens this to everyone; before the flip any key-bearing MCP
     // onboarding caller may also read it (get_agent_record's primary path), judged
-    // by the same rule that admits /mcp (open on MCP_AGENT_ONBOARDING;
-    // retired the key allowlist). Anonymous (keyless) callers still 404 pre-flip.
+    // by the same rule that admits /mcp (open on MCP_AGENT_ONBOARDING; there is
+    // no key allowlist). Anonymous (keyless) callers still 404 while PUBLIC_LAUNCH is off.
     // See isAgentRecordDiscoveryAdmissible.
     if (!isAgentRecordDiscoveryAdmissible(req)) {
       res.status(404).json({ error: 'not found' });

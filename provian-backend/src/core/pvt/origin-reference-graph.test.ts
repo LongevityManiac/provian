@@ -1,5 +1,5 @@
 /**
- * origin-reference-graph (, Prompt 3). The forward-only edge store. Records EVERY origin edge
+ * origin-reference-graph. The forward-only edge store. Records EVERY origin edge
  * (including witnessed:false and unresolved), idempotent by a deterministic id, queryable by signer.
  */
 

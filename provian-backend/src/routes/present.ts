@@ -49,7 +49,7 @@ export interface PresentRateLimiter {
 }
 
 /**
- * Per-IP ceiling for POST /verify (F5/F52/F58). The route is public and
+ * Per-IP ceiling for POST /verify. The route is public and
  * unauthenticated by design (a counterparty with no Provian account must verify),
  * and each request can fan out one PEAnchor eth_call per DISTINCT proof against
  * the shared Base provider. The proof-count cap in verifyPresentation bounds the
@@ -140,7 +140,7 @@ export function createPresentRouter(deps: PresentRouterDeps = {}): Router {
   // checked, not just structure.
   router.post('/verify', async (req: Request, res: Response): Promise<void> => {
     try {
-      // F5/F52/F58: per-IP limiter. This public route can fan out on-chain calls
+      // per-IP limiter. This public route can fan out on-chain calls
       // per request; bound anonymous callers on their transport IP so a flood
       // cannot exhaust the Base RPC quota that settlement shares. Fails open on a
       // Redis error (tree convention); the proof-count cap in verifyPresentation
@@ -161,12 +161,12 @@ export function createPresentRouter(deps: PresentRouterDeps = {}): Router {
 
       const body = (req.body ?? {}) as Record<string, unknown>;
 
-      // F7: audience + challenge are REQUIRED (directly, or through the requester's own challenge
+      // Audience + challenge are REQUIRED (directly, or through the requester's own challenge
       // envelope). Without them the verifier would skip binding and return valid:true for any
       // structurally valid, unexpired token — so a leaked token verifies for any third party in-window.
       let audience = typeof body.audience === 'string' ? body.audience : '';
       let challenge = typeof body.challenge === 'string' ? body.challenge : '';
-      // §2.6: the predicates the requester named in its challenge envelope.
+      // The predicates the requester named in its challenge envelope.
       let expectedPredicates: PredicateRequest[] | null = normalizePredicateRequests(body.predicates);
       if (expectedPredicates === null) {
         res.status(400).json({ valid: false, error: 'predicates is malformed (field, op gte|gt|lte|lt|eq|in, threshold | set)' });
@@ -259,7 +259,7 @@ export function createPresentRouter(deps: PresentRouterDeps = {}): Router {
       });
 
       if (result.valid && result.tier === 'reputation') {
-        // §2.6/§2.7: the verifier returns the predicate results and the standing — never the chain,
+        // The verifier returns the predicate results and the standing — never the chain,
         // never a payload to re-mine — and records nothing (verify is stateless).
         res.json({
           valid: true,

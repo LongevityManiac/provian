@@ -188,7 +188,7 @@ describe('optInAsArbitrator — three-criteria gate', () => {
     await expect(optInAsArbitrator(deps, SELF)).rejects.toThrow(/active bond is required/);
   });
 
-  // RED control for item 2 (Unknown = Block): a standing source that cannot be read denies the
+  // RED control for Unknown = Block: a standing source that cannot be read denies the
   // seat and writes no arbitrator record — it is never read as a clean zero.
   it('denies the seat when a standing source is unavailable (the seat write is never reached)', async () => {
     mockVocabulary.mockRejectedValue(new VocabularyUnavailableError('bonds', 'boom'));

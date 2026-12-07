@@ -257,7 +257,7 @@ describe('watcher recovery pagination', () => {
   });
 });
 
-describe('frozen claim evidence across RPC operator pairs (round 2)', () => {
+describe('frozen claim evidence across RPC operator pairs', () => {
   function evidenceFor(
     binding: WatcherClaimBinding,
     over: Partial<Omit<BaseUsdcTransferEvidence, 'evidenceHash'>> = {},

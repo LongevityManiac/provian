@@ -1,6 +1,6 @@
 jest.mock('../protocol/runtime', () => ({ currentProtocolDeployment: jest.fn(async () => require('../../__test-helpers__/protocol-fixture').protocolDeploymentFixture) }));
 /**
- * processStaleClaims — Pass-3 #3 (Session B backend leg).
+ * processStaleClaims — the backend leg.
  *
  * A bond claim left 'filed' past CLAIM_RESOLUTION_TIMEOUT (60d) with no Court
  * panel/verdict freezes the respondent's collateral forever (pendingClaims > 0,
@@ -148,7 +148,7 @@ beforeEach(() => {
   process.env.BOND_POOL_CONTRACT_ADDRESS_BASE = '0x' + '1'.repeat(40);
 });
 
-describe('processStaleClaims — stale bond-claim expiry (Pass-3 #3)', () => {
+describe('processStaleClaims — stale bond-claim expiry', () => {
   it('queries filed claims older than the on-chain 60d CLAIM_RESOLUTION_TIMEOUT', async () => {
     const { deps, whereCalls } = makeDeps([], makeRef('bond_1', { pending_claims: 1 }));
     const before = Date.now();

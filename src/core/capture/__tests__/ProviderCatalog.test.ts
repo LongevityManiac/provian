@@ -214,7 +214,7 @@ describe('ProviderCatalog', () => {
             expect(providers).toEqual(['chatgpt', 'claude', 'gemini', 'grok', 'perplexity', 'venice']);
         });
 
-        it('ENABLED_PROVIDERS includes all launch providers (M2 adds grok, venice joins)', () => {
+        it('ENABLED_PROVIDERS includes all launch providers (grok and venice included)', () => {
             expect([...ENABLED_PROVIDERS].sort()).toEqual([
                 'chatgpt',
                 'claude',

@@ -367,7 +367,7 @@ function evidenceSnapshot(overrides: Partial<RecordCalculationInput>): RecordEco
   });
 }
 
-/** The pre-F-A7 mode-(a) institution draft shape (see pending-evidence-resolver.test.ts). */
+/** The pre-reprice mode-(a) institution draft shape (see pending-evidence-resolver.test.ts). */
 function linkedEvidenceSnapshot(peId: string): RecordEconomicSnapshot {
   const base = evidenceSnapshot({ peId, actionType: 'job_posted', sessionLineageId: 'pesl2_deadbeef' });
   return {

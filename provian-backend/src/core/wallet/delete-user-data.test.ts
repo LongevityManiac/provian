@@ -13,7 +13,7 @@
  *     module) and the deletion is run; each must end in the state the Policy gives it. The seeded
  *     list must also cover every class the module claims to delete, revoke or deactivate.
  *
- * RED controls by hand (2026-10-23), each against the module with one step removed — every one
+ * RED controls by hand, each against the module with one step removed — every one
  * fails 3 tests with the named class reported:
  *  - the device revoke             → `devices/u1_mac (§4.2 …) is not revoked`;
  *  - the proven-address delete     → `human_proven_addresses/0xa1… (§4.15 …) is not gone`;

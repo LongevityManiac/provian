@@ -1,7 +1,7 @@
 /**
  * CONTROL FOR THE WIRED GENESIS BREAK-GLASS.
  *
- * `GENESIS_CAMPAIGN_FORCE_OFF` was cited in CLAUDE.md, STATUS.md, the admin readout and this
+ * `GENESIS_CAMPAIGN_FORCE_OFF` was cited in the project docs, the admin readout and this
  * module's own docstring as the Genesis kill switch, and it gated nothing that could originate a
  * grant: its only refusal lived in `reserveGenesisIssuance`, a function with ZERO production
  * callers. Production ran with it set to `'true'` and the three armed fixed-grant legs never
@@ -11,26 +11,11 @@
  * but "the ORIGINATION path refuses when it is engaged". That is
  * `shouldPersistGenesisQualification`, the one predicate every Genesis leg passes through.
  *
- * WHERE THE BINDING EVIDENCE ACTUALLY LIVES — corrected by institution deployment.
- *
- * This docstring used to claim a historical negative control "Registered in
- * `scripts/historical-negative-control.mjs`". That registration DID NOT EXIST — the
- * manifest there carries two unrelated controls — and, more importantly, it could not
- * honestly be added. Splicing the pre- `shouldPersistGenesisQualification`
- * (4877d16d, which has no force-off check at all) and running this file was measured
- * during institution deployment and reports:
- *
- * NOT A TEST refuses when engaged 4877d16d:GREEN
- * NOT A TEST is read PER CALL, not captured at module load 4877d16d:GREEN
- * 0 survive · 2 refuted
- *
- * The reason is stated openly in the pair below: the activation this file passes is not
- * a valid one, so BOTH branches refuse and neither branch distinguishes the versions.
- * Registering that entry would have added a control the tool itself classifies as
- * refuted — precisely the "guard that cannot fail" this codebase exists to reject.
+ * WHERE THE BINDING EVIDENCE LIVES. In this file the activation passed is not a valid one,
+ * so both branches refuse and neither distinguishes a predicate with no force-off check.
  *
  * The genuinely discriminating control is
- * `genesis-activation-rail-open.test.ts` ("M10 · GENESIS_CAMPAIGN_FORCE_OFF now gates
+ * `genesis-activation-rail-open.test.ts` ("GENESIS_CAMPAIGN_FORCE_OFF gates
  * the persist decision"), where nothing is faked, the flag-absent case really ADMITS
  * (`expect(withoutFlag).toBe(true)`), and the SAME call flips to refused on the
  * environment variable alone — across every leg derived from the production policy,

@@ -13,7 +13,7 @@
  * no RPC, then checks those against the repo's other sources before anything is
  * broadcast: the PVT token must equal `config/pvt9-base.json` `assets.pvt9.address`
  * and sit outside its `validation.forbidden_pvt_addresses`; neither address may be
- * one of the SDK's `retiredBaseAddresses()` (the Pass-3 stack + PVTv8). So if the
+ * one of the SDK's `retiredBaseAddresses()` (the earlier institution stack + PVTv8). So if the
  * SDK pin ever drifts from the live kernel, the harness refuses to run instead of
  * proving the wrong contract. `FORK_PREFLIGHT_ONLY=1` runs just that step.
  *

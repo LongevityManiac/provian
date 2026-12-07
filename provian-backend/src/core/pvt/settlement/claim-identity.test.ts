@@ -18,8 +18,8 @@ const ANCHOR_A = hash(0xa11);
 const ANCHOR_B = hash(0xb22);
 
 /**
- * M9 — keyed by the CLAIM (`peId#leg`), the way `selectLaneWork` keys it. Keying this fixture by
- * PE, as it did pre-M9, silently collapsed the two legs of a split act onto one entry, which is
+ * Keyed by the CLAIM (`peId#leg`), the way `selectLaneWork` keys it. Keying this fixture by
+ * PE would silently collapse the two legs of a split act onto one entry, which is
  * precisely the defect that made a split act unsettleable and wedged the whole cycle.
  */
 function ledgerOf(...records: RecordedClaim[]): ReadonlyMap<string, RecordedClaim> {
@@ -33,7 +33,7 @@ function kinds(verdict: ClaimIdentityVerdict): string[] {
 }
 
 describe('verifyClaimIdentity', () => {
-  it('M9 — a PE id containing the key separator is refused, so the join stays unambiguous', () => {
+  it('a PE id containing the key separator is refused, so the join stays unambiguous', () => {
     // The whole `${peId}#${leg}` scheme rests on `#` being impossible inside a PE id. Asserted
     // here rather than assumed from the registration path, because this module must not depend
     // on a caller having validated — the separator argument would then be a claim about someone
@@ -85,7 +85,7 @@ describe('verifyClaimIdentity', () => {
     expect(PAYOUT_LEG_ROLES.length).toBeGreaterThan(1);
   });
 
-  it('M9 — two legs of one act are NOT a duplicate, but the same leg twice is', () => {
+  it('two legs of one act are NOT a duplicate, but the same leg twice is', () => {
     const legs: ProposedClaim[] = [
       { peId: 'pe-1', leg: 'agent', claimId: CLAIM_A, lane: 'standard' },
       { peId: 'pe-1', leg: 'beneficiary', claimId: CLAIM_B, lane: 'standard' },
@@ -97,8 +97,8 @@ describe('verifyClaimIdentity', () => {
     expect(kinds(verifyClaimIdentity([legs[0], legs[0]], ledgerOf())))
       .toContain('duplicate_claim_in_proposal');
 
-    // And two legs that somehow derived the SAME claim id is a collision — a case the pre-M9
-    // PE-keyed comparison would have waved through, because both sightings shared a peId.
+    // And two legs that somehow derived the SAME claim id is a collision — a case a
+    // PE-keyed comparison would wave through, because both sightings share a peId.
     expect(kinds(verifyClaimIdentity([
       { peId: 'pe-1', leg: 'agent', claimId: CLAIM_A, lane: 'standard' },
       { peId: 'pe-1', leg: 'beneficiary', claimId: CLAIM_A, lane: 'standard' },

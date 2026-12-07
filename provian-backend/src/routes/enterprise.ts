@@ -56,7 +56,7 @@ export function createEnterpriseRouter(deps: EnterpriseRouterDeps): Router {
         return;
       }
 
-      // F40: key on the trust-proxy-resolved client IP (req.ip), like every other
+      // Key on the trust-proxy-resolved client IP (req.ip), like every other
       // per-IP limiter in the tree. The previous code took the LEFTMOST
       // X-Forwarded-For entry, which the client fully controls (Cloud Run APPENDS
       // the real client IP), so an attacker rotated `X-Forwarded-For: 10.0.0.<n>`

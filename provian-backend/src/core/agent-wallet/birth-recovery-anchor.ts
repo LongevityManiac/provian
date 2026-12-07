@@ -1,6 +1,6 @@
 /**
  * birth-recovery-anchor — the recovery anchor a NEW agent wallet seals its key to at birth
- * (invariant: every agent's wallet key is escrowed for recovery at birth; OPEN_ITEMS L381).
+ * (invariant: every agent's wallet key is escrowed for recovery at birth).
  *
  * The escrow itself stays client-side and non-custodial: the agent seals its own key on its own
  * machine and POSTs only ciphertext (`/recovery-escrow`, agent-recovery-escrow.ts). What the relay
@@ -13,7 +13,7 @@
  * its recovery custodian is that human: the anchor is the PUBLIC half that human's phone
  * published under its own wallet signature (human-recovery-anchor.ts). Never the parent's own
  * escrow anchor and never anything the parent agent sent — an agent can POST its escrow to any
- * anchor it likes, so a parent-supplied key could be one the parent holds (item 11's invariant:
+ * anchor it likes, so a parent-supplied key could be one the parent holds (the invariant:
  * "the issuing agent never holds another agent's key").
  * 2. Otherwise a connection code (human or fleet): the anchor the code itself carries (the phone's
  * per-invite anchor, or the human anchor a fleet code copied at mint) — exactly the pre-existing

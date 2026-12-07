@@ -6,9 +6,9 @@
  * keeps its USD-float semantics (back-compat with bond trust discount,
  * arbitrator eligibility, leaderboard). PVT activity accumulates in a
  * separate BigInt-as-string field so trust scoring isn't forced to take an
- * oracle dependency in Phase 1 (Workstream 2 - Q6).
+ * oracle dependency.
  *
- * Phase 2 will decide which thresholds, if any, should additionally read
+ * A later monetary-policy decision may set which thresholds, if any, should additionally read
  * economic_activity_pvt - that's a monetary-policy decision, not a code
  * change waiting on infra.
  */

@@ -1,5 +1,5 @@
 /**
- * Standing lookup (work package O9), REMEDIATED — burn-to-present.
+ * Standing lookup — burn-to-present.
  *
  * GET /v1/standing/:id - non-sensitive metadata about a produced reputation
  * presentation. This is NOT a presentation and returns
@@ -8,7 +8,7 @@
  * removes. A counterparty must be handed a requester-
  * bound presentation and verify it at POST /v1/present/verify.
  *
- * F6: this row is PRIVATE. The document id is the burn_id = sha256(`${chain}:${txHash}`),
+ * This row is PRIVATE. The document id is the burn_id = sha256(`${chain}:${txHash}`),
  * and every PVT9 burn Transfer(->0x0) is public on Base, so the key space is
  * enumerable — an unauthenticated crawler could reconstruct the whole presentation
  * interaction graph (who presented to whom, and when: presenter wallet_id,
@@ -59,7 +59,7 @@ export function createStandingRouter(deps: AgentBankDeps): Router {
       const isPresenter = meta.wallet_id.length > 0 && callerIds.has(meta.wallet_id);
       const isAudience = meta.audience.length > 0 && callerIds.has(meta.audience);
       if (!isPresenter && !isAudience) {
-        // Do NOT confirm existence to a non-party (F6): 404, never 403.
+        // Do NOT confirm existence to a non-party: 404, never 403.
         res.status(404).json({ error: 'standing presentation not found' });
         return;
       }

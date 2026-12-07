@@ -16,7 +16,7 @@ import crypto from 'crypto';
  * Returns false if either side is missing, the types are wrong, or the
  * lengths differ. Otherwise compares with crypto.timingSafeEqual.
  *
- * BYTE-LENGTH SAFE (F1). The gate MUST compare UTF-8 BYTE lengths, not JS
+ * BYTE-LENGTH SAFE. The gate MUST compare UTF-8 BYTE lengths, not JS
  * `.length` (UTF-16 code units). Node decodes an incoming header as latin1, so
  * a header byte 0x80-0xFF is one JS char but two UTF-8 bytes; when the char
  * count equals the secret's `.length`, `Buffer.from(provided)` and

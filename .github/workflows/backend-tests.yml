@@ -1,21 +1,15 @@
 name: Backend Tests
 # GitHub only registers a workflow (and its schedule) after a push that changes this file.
 
-# Backend jest ran in NO workflow until 2026-07-28 : the typecheck
-# workflow runs tsc only, and the Removed-Decision Registry workflow runs the
-# FC suite only, so "the 31/31 is CI" (#8) was true of the local suite
-# alone. Split per the standing rule: the money-path guards run on every push;
-# the full suite runs on pushes to master and on a daily schedule.
+# The relay's jest suites. On a pull request the fast money-path guards and the
+# installed-base compatibility guard run; nightly against master and on demand the
+# full suite, the Firestore emulator suites and the meter cost simulation run.
+# Pushes start no workflow: the local pre-push gate (npm run typecheck plus the
+# relevant tests) is the check before a change lands.
 #
-# FC-009 (forbidden-constructs.ts) pins this file's existence and its suite
-# tokens — renaming or unwiring a money-path suite here fails the FC registry,
+# FC-009 in forbidden-constructs.ts pins this file's existence and its suite
+# tokens, so renaming or unwiring a money-path suite here fails the registry,
 # not just this workflow.
-
-# SOLO-DEVELOPER CI SHAPE (2026-09-06): no push trigger. The full jest suite +
-# money-path guards run NIGHTLY against master and on demand; the local gate
-# (check:wp2 + money-path + jest before every push) is the authoritative
-# pre-push check. On a PR the fast money-path guards run; schedule/dispatch run
-# the full suite. paths-ignore keeps doc-only PRs cheap.
 on:
   pull_request:
     branches: [master]
@@ -33,7 +27,7 @@ env:
   FRANK_PVT_APPROVAL_SSH_PUBLIC_KEY: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFAf9JCgexoRd6ZMoF1oJOIS25hmoqPriUTxlz3rVZ6e provian-pvt-policy'
   FRANK_PVT_APPROVAL_SSH_KEY_SHA256: 'sha256:200b11f0842bdf578eeb2ebb4859c9fcd3ba870159e53d6747ffaff893462974'
 
-# F44: least-privilege default token for every job; a job that needs more declares its own.
+# Least-privilege default token for every job; a job that needs more declares its own.
 permissions:
   contents: read
 
@@ -41,17 +35,15 @@ jobs:
   money-path-guards:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    # bound the job so a hang fails fast instead of burning the GH 6h max
-    # and reporting "cancelled". The guarded suites run in seconds locally.
-    # re-sized from observed max 1.4 min (69 runs, Aug 26-Sep 25 2026);
-    # 3x headroom, rounded up to 5.
+    # Bound the job so a hang fails fast instead of running to GitHub's 6 h limit.
+    # Three times the observed maximum (1.4 min), rounded up to 5.
     timeout-minutes: 5
     name: money-path guards (31/31 legacy block + FC registry + recon gate)
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          # FC-007 resolves the WP merge record with `git merge-base
-          # --is-ancestor`; a shallow clone would fail-closed on real history.
+          # FC-007 checks merge ancestry with `git merge-base --is-ancestor`;
+          # a shallow clone would fail closed on real history.
           fetch-depth: 0
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -72,10 +64,10 @@ jobs:
           src/core/decisions/forbidden-constructs.test.ts
           src/core/pvt/settlement/standard-lane-recon-gate.test.ts
 
-  #  item 8: the installed-base compatibility guard. Runs on every PR (the
+  # The installed-base compatibility guard. Runs on every PR (the
   # pre-push gate) AND nightly. It pins the cross-layer contracts the CURRENTLY
   # INSTALLED daemon release / published SDK / CLI depend on as frozen golden
-  # vectors — the registration fingerprint (whose  change would have refused
+  # vectors — the registration fingerprint (whose change would have refused
   # credential recovery for the whole installed base), the durable-identity
   # contextHash, the route surface the clients call, version compatibility, and
   # the served self-update bundle. Both halves (relay jest + SDK vitest) run here
@@ -117,9 +109,8 @@ jobs:
         run: npx vitest run src/installed-base-compat.test.ts
 
   # The Firestore emulator suites (`*.emulator.test.ts`) skip unless FIRESTORE_EMULATOR_HOST is set,
-  # so the full suite above never ran them; two sat red on master for three weeks before anyone
-  # noticed. Here every one of them runs against a local Firestore emulator, nightly and on
-  # dispatch, so a break shows the next morning. meter-cost (a long Atlas-sized cost simulation)
+  # so the full suite above does not run them. Here every one of them runs against a local
+  # Firestore emulator, nightly and on dispatch, so a break shows the next morning. meter-cost (a long Atlas-sized cost simulation)
   # runs in its own job, meter-cost below, so its length does not set this job's bound. The suites
   # run in band: one emulator, one suite at a time. The emulator's tools install from the lockfile
   # in .github/emulator-tools (npm ci), never from a floating npx resolution.
@@ -128,8 +119,7 @@ jobs:
       github.event_name == 'schedule'
       || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    # The 28 suites in one band took at most 2.5 min locally (3 runs, 2026-12-02); 3x headroom,
-    # rounded up to 5.
+    # The suites in one band take at most 2.5 min locally; three times that, rounded up to 5.
     timeout-minutes: 10
     name: Firestore emulator suites
     steps:
@@ -291,10 +281,9 @@ jobs:
       - name: Boot check (module-eval / TDZ guardrail)
         working-directory: provian-backend
         # Exercises FULL module evaluation — every `app.use(factory())` mount runs, so an
-        # interleaved-import temporal-dead-zone (the harness-catalog boot crash resolved by
-        # bc298908c) throws here. tsc + unit tests cannot see this class: they import routers
+        # interleaved-import temporal-dead-zone throws here. tsc + unit tests cannot see this class: they import routers
         # directly, and tsc's own module semantics hoist imports. PROVIAN_BOOT_CHECK skips the
-        # port bind and env validation, exits 0 after eval. RED control (verified locally,
-        # NOT landed): move one interleaved import below its use → this step exits non-zero
-        # with `ReferenceError: Cannot access '<mod>_1' before initialization`.
+        # port bind and env validation, exits 0 after eval. Moving one interleaved import
+        # below its use makes this step exit non-zero with
+        # `ReferenceError: Cannot access '<mod>_1' before initialization`.
         run: PROVIAN_BOOT_CHECK=1 timeout 120 node dist/server.js

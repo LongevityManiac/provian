@@ -1,5 +1,5 @@
 /**
- * Workstream 4 - Provian Commons institutions CLI tests.
+ * Provian Commons institutions CLI tests.
  *
  * Covers:
  *   - Help output formatting: PVT example appears BEFORE USDC in every

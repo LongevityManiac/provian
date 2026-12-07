@@ -1,5 +1,5 @@
 /**
- * [Audit Pass-3 N3] Durable deferred-PE creation.
+ * Durable deferred-PE creation.
  *
  * When createEnvelope throws AFTER a confirmed on-chain action (send/swap), the
  * caller must not silently skip the PE. It enqueues the create params here;
@@ -68,7 +68,7 @@ beforeEach(() => {
     vi.restoreAllMocks();
 });
 
-describe('deferred PE creation (N3)', () => {
+describe('deferred PE creation', () => {
     it('enqueueDeferredEnvelope persists the create params durably', async () => {
         await ProvenanceEnvelopeManager.enqueueDeferredEnvelope(ctx(1));
         const stored = JSON.parse(mem.get(DEFERRED_KEY)!);

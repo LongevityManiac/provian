@@ -45,7 +45,7 @@ const COLLECTION_BY_KIND: Readonly<Record<MintOnceClaimKind, string>> = Object.f
   // occurrence for a second mint; distinct agents may use the same occurrence
   // string (different work, different subject).
   occurrence: 'occurrence_mint_claims',
-  // B11 (; closes the residual): one canonical on-chain financial
+  // One canonical on-chain financial
   // settlement mints once ACROSS SOURCES for the whole priced chain-financial
   // family (send / receive / swap / agent_* transfers) — keyed
   // (settling address, txHash), the exact x402 shape generalized. x402 keeps
@@ -80,7 +80,7 @@ const ADDRESS = /^0x[0-9a-f]{40}$/;
 const SHA256 = /^[a-f0-9]{64}$/;
 const GIT_COMMIT = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 const TX_HASH = /^0x[a-f0-9]{64}$/;
-// B11 : the LOG-GRANULAR canonical event identity —
+// The LOG-GRANULAR canonical event identity —
 // `chainId:txHash:logIndex`, the exact `canonicalLogIdentity` form.
 // One transaction can carry several canonical events; keying a claim on the
 // bare tx would collapse them (review defect 1), so the financial-settlement
@@ -217,7 +217,7 @@ function validateKindBinding(claim: MintOnceClaimDocument): void {
     return;
   }
   if (claim.claim_kind === 'financial_settlement') {
-    // B11: (settling address, canonical event). The PRIMARY event form is the
+    // (settling address, canonical event). The PRIMARY event form is the
     // log-granular `chainId:txHash:logIndex` (two transfers in one tx are two
     // events — review defect 1); a bare txHash is also accepted for a
     // genuinely tx-granular producer. Named separately from x402 so a
@@ -303,7 +303,7 @@ export function parseClaim(value: unknown, expectedId?: string): MintOnceClaimDo
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error('mint_once_claim_invalid');
   }
-  // PE meter (2026-10-03): a claim may carry its Firestore TTL timestamp (`expire_at`, occurrence
+  // PE meter: a claim may carry its Firestore TTL timestamp (`expire_at`, occurrence
   // time + 31 days — the ruled 30-day key lifetime). It is storage metadata, never part of the
   // claim's identity, evidence or comparison, so it is stripped before anything reads the claim.
   const { expire_at: _ttl, ...raw } = value as Record<string, unknown>;
@@ -603,7 +603,7 @@ export async function inspectPreparedMintOnceClaimInTransaction(
     throw new MintOnceClaimRaceError();
   }
   if (plan.evidence.relation === 'duplicate') {
-    // PE meter (2026-10-03): the winner's row lives in its 31-day act key, or (pre-meter) in
+    // PE meter: the winner's row lives in its 31-day act key, or (pre-meter) in
     // pe_history. Neither present means the winner's record was retired with the claim still
     // standing — the slot stays owned: this act is a duplicate and mints nothing. That is the
     // safe direction (never a second mint); a claim and its act key are created in ONE

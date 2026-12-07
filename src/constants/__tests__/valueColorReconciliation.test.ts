@@ -1,7 +1,7 @@
 /**
  * Value-color reconciliation guard — PLATINUM OWNS THE ASSET, AMBER OWNS THE MOMENT.
  *
- * The rule (theme.ts header, decided 2026-09-03): the PVT token identity — the coin,
+ * The rule (theme.ts header): the PVT token identity — the coin,
  * PVT balances and amounts, earning chips/badges, the PVT wallet card accent — is
  * platinum (COLORS.platinum*). Amber stays the ambient accent for participation
  * VALUE MOMENTS (earning, footprint/abundance tiles and glows) and the warning

@@ -1,5 +1,5 @@
 /**
- * ProvianAppAttest — JS interface for the native App Attest bridge (Trust Layer §2.9).
+ * ProvianAppAttest — JS interface for the native App Attest bridge.
  *
  * App code goes through `src/core/security/AppAttest.ts`, which loads this module via
  * `requireOptionalNativeModule('ProvianAppAttest')` so it degrades cleanly (no witness, ordinary

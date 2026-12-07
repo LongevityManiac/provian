@@ -18,7 +18,7 @@
  * that DEFINE the format — ALPHABET, PATTERN shape (via GROUP + the RegExp
  * template), and LENGTH — so the copies cannot silently disagree again.
  *
- * Home: the Removed-Decision Registry `copy-guards` job (dependency-free, no npm
+ * Home: the Forbidden constructs `copy-guards` job (dependency-free, no npm
  * install), the same home as check-mcp-tool-parity.mjs / check-armed-state-copy.mjs,
  * which runs on every push-to-master and every pull_request — so divergence is
  * caught on the PR, before merge. `--self-test` plants a divergence on each axis

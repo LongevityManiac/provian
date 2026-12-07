@@ -100,7 +100,7 @@ describe('PEBatchWriter', () => {
       const { db, setFn, docFn } = createMockFirestore();
       writer = new PEBatchWriter(db, { flushThreshold: 100, flushIntervalMs: 60_000 });
 
-      // A PE doc enqueued for its final-upgrade. WS4 wrote the provisional doc
+      // A PE doc enqueued for its final-upgrade. The provisional doc was written
       // inside the tip transaction, so it already exists; a concurrent
       // PATCH .../hidden may have set hidden:true on it during the flush window.
       writer.enqueue('pe_1', { id: 'pe_1', durability: 'final' });

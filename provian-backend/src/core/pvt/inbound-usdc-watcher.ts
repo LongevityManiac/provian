@@ -1245,7 +1245,7 @@ async function scanInboundBand(
   } catch (error) {
     if (!isRpcDisagreementError(error)) throw error;
     // A two-provider head split that survived the bounded re-poll: skip the
-    // CYCLE, not the process (2026-08-16 audit item 3). Nothing has been read
+    // CYCLE, not the process. Nothing has been read
     // for this range yet, the checkpoint is untouched, and the next tick
     // resumes exactly here. A disagreed answer is never consumed — the
     // two-operator agreement invariant holds; only the tick is sacrificed.
@@ -1476,7 +1476,7 @@ async function scanInboundBand(
       segmentStart = segmentEnd + 1;
     }
   } catch (error) {
-    // Narrow skip-cycle-not-crash (2026-08-16 audit item 3): ONLY a
+    // Narrow skip-cycle-not-crash: ONLY a
     // two-provider disagreement that survived economic-discovery's bounded
     // re-poll ends the cycle as a logged report instead of a thrown 500.
     // Already-committed incremental segments stand, the checkpoint is
@@ -1789,7 +1789,7 @@ export async function enumerateInboundWatchedWallets(
             `watched_address_enumeration_invalid:agent_address_anchor:${authority.wallet_id}`,
           );
         }
-        // PE METER (2026-10-03): the birth PE (and, for a rotated wallet, each
+        // PE METER: the birth PE (and, for a rotated wallet, each
         // rotation PE) is POINT-READ as the identity act its index / history entry
         // pins — never by walking the agent's chain, which grew with history on
         // every cycle and is no longer stored.
@@ -2114,8 +2114,7 @@ export function buildBaseInboundDeps(deps: AgentBankDeps): InboundUsdcScanDeps {
       // canonical native registration atomically creates all three authorities
       // below.
       //
-      // PER-WALLET FAULT ISOLATION (2026-08-16 production-effect audit, item
-      // 3): a single wallet whose authority records fail validation is
+      // PER-WALLET FAULT ISOLATION: a single wallet whose authority records fail validation is
       // EXCLUDED from this cycle's watched set — its exact
       // `watched_address_enumeration_invalid:*` reason is logged and the scan
       // proceeds for everyone else (Unknown = Block, applied per wallet; an
@@ -2192,7 +2191,7 @@ export function buildBaseInboundDeps(deps: AgentBankDeps): InboundUsdcScanDeps {
             }
           : {}),
       };
-      // Prompt 2: the external artifacts this receive consumed — the counterparty
+      // The external artifacts this receive consumed — the counterparty
       // (sender) address and the exact on-chain event — are PUBLIC, resolvable
       // facts. The chain-verified watcher is the voucher → chain_watcher witness.
       const inboundChainWitness = chainWatcherWitness(`eip155:${BASE_CHAIN_ID}`);
@@ -2215,13 +2214,13 @@ export function buildBaseInboundDeps(deps: AgentBankDeps): InboundUsdcScanDeps {
         counterpartyAddress: event.fromAddress,
         metadata: peMetadata,
         input_origins: inboundOrigins,
-        // Fact-base fixes item 4 (2026-09-23): the chain-verified watcher witnesses the origins the
+        // The chain-verified watcher witnesses the origins the
         // relay derived from the verified Transfer log — the counterparty (sender) and the settlement.
         relayObservation: {
           witness: relayObservationWitness(RELAY_WITNESS_CHAIN_WATCHER, `eip155:${BASE_CHAIN_ID}`),
           derivedOrigins: inboundOrigins,
         },
-        // F-A6 (/, matching the outbound watcher's fix): seal the
+        // Matching the outbound watcher: seal the
         // LOG-GRANULAR canonical identity EXPLICITLY. The metadata carries
         // `tx_hash` + `log_index` separately with no `canonical_event_id`, so the
         // accrual's `firstEconomicEventId` fallback keyed the financial-settlement

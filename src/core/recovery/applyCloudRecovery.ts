@@ -4,9 +4,9 @@
  * Extracted from CloudRecoveryScreen so the "do we need to confirm
  * overwrite?" decision is testable in isolation.
  *
- * B-1 (audit 2026-05-11). The previous flow called SeedManager.importMnemonic
- * unconditionally - a returning user with a funded wallet who navigated to
- * CloudRecovery (deep link, RecoveryStartScreen, back-stack) silently lost
+ * Calling SeedManager.importMnemonic
+ * unconditionally would let a returning user with a funded wallet who navigated to
+ * CloudRecovery (deep link, RecoveryStartScreen, back-stack) silently lose
  * their wallet to whichever account was signed into iCloud / Drive. The
  * guard below blocks that path: if a seed already exists, the caller MUST
  * pass a confirmCallback that proves the user has typed "I UNDERSTAND" AND
@@ -18,8 +18,7 @@
  * to the now-completed gate.
  */
 
-// B-1 (audit 2026-05-11) Pass 2 (2026-05-12): the destructive-write guard
-// moved into SeedManager.importMnemonic so every caller - not just cloud
+// The destructive-write guard lives in SeedManager.importMnemonic so every caller - not just cloud
 // recovery - inherits it. Re-exported here so CloudRecoveryScreen's
 // existing `import { OverwriteConfirmationRequired } from
 // '../../core/recovery/applyCloudRecovery'` keeps working and `instanceof`
@@ -49,7 +48,7 @@ export interface CloudRecoveryDeps {
   hasSeed: () => Promise<boolean>;
   /**
    * Returns true if the mnemonic being restored derives the same wallet
-   * already on this device. Used to detect a no-op restore (UX-1). Must
+   * already on this device. Used to detect a no-op restore. Must
    * fail safe (return false on any uncertainty) - see SeedManager.seedMatches.
    */
   seedMatches: (mnemonic: string) => Promise<boolean>;
@@ -89,7 +88,7 @@ export async function applyCloudRecovery(
   const seedAlreadyPresent = await deps.hasSeed();
 
   if (seedAlreadyPresent) {
-    // UX-1 (2026-06-13): if the incoming seed derives the SAME wallet that
+    // If the incoming seed derives the SAME wallet that
     // already lives on this device, restoring is a no-op - there is nothing
     // to lose by "overwriting" a wallet with itself. Skip the destructive
     // confirmation gate entirely and report a benign already-present

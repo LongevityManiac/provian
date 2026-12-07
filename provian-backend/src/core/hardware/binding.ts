@@ -1,5 +1,5 @@
 /**
- * The NONCE a hardware report must carry to witness THIS submission (§2.9): sha256 over the
+ * The NONCE a hardware report must carry to witness THIS submission: sha256 over the
  * canonical JSON of the submission body with `hardware_witness` removed. Canonical JSON = keys
  * sorted, no whitespace, `undefined` members dropped — byte-identical to the SDK's
  * `ProvianClient.stableStringify`, the device-auth middleware's canonicalizer, and

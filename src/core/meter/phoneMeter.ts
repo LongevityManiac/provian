@@ -495,8 +495,7 @@ export class PhoneMeter {
     }
 
     /**
-     * Send the latest acts now, right before a presentation or an on-demand payout (the operator,
-     * 2026-10-04). Never throws: a presentation or payout the relay cannot serve fails on its own.
+     * Send the latest acts now, right before a presentation or an on-demand payout. Never throws: a presentation or payout the relay cannot serve fails on its own.
      */
     async sendBeforeUse(): Promise<'sent' | 'nothing_to_send' | 'not_sent'> {
         try {

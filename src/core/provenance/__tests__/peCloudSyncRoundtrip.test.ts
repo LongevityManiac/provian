@@ -1,8 +1,8 @@
 import { withBiometricAction } from '../../security/biometricAction';
 /**
- * PE cloud backup round-trip — WS2 proof (audit remediation), now the LEGACY READ path.
+ * PE cloud backup round-trip, now the LEGACY READ path.
  *
- * PE METER : the app no longer pushes month archives to synced keychain items —
+ * PE METER: the app no longer pushes month archives to synced keychain items —
  * every PE is backed up as encrypted FILES by `core/meter/peCloudBackup.ts` (tested in
  * `core/meter/__tests__/peCloudBackup.test.ts`). Archives an earlier build already pushed must stay
  * recoverable, so this suite seeds the cloud the way that build did (`priorBuildPush`, transcribed
@@ -150,7 +150,7 @@ beforeEach(async () => {
     await SecureStore.deleteItemAsync(ARCHIVE_KEY_CACHE);
 });
 
-describe('WS2 PE cloud backup round-trip', () => {
+describe('PE cloud backup round-trip', () => {
     it('reconstructs the PE chain byte-identical after device loss + cloud restore', async () => {
         const chain = await buildChain(4);
 

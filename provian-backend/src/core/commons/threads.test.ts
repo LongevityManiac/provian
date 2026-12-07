@@ -100,7 +100,7 @@ function seedPresentation(db: FakeFirestore, walletId: string, audience: string,
   db.store.set(`commons_presentations/pres_${walletId}_${audience}`, { wallet_id: walletId, audience, recorded_at: recordedAt, burn_id: burnId, presentation_id: 'jti_1', tier: 'pe_fact' });
 }
 const text = (to: string) => ({ kind: 'text' as const, ciphertexts: { [to]: CT }, content_sha256: HASH });
-// PE METER (2026-10-03): the relay keeps no readable PE. Each message's act is staged in the tip
+// PE METER: the relay keeps no readable PE. Each message's act is staged in the tip
 // transaction as an intake (the stub accrual never prices it): its act record carries the PE's pricing
 // projection (every field but identity and free text — metadata, output_digests) and its accrual
 // inputs carry the witness class. This view projects exactly those, plus the whole intake, so a
@@ -194,7 +194,7 @@ describe('opening a thread — a presentation opens a voice, once', () => {
     expect(out.message.minted_under_window).toBe(true);
   });
 
-  it('RED (round 2): a poster naming ANY wallet on its own unassigned job / want is a COLD CONTACT — the one-sided anchor is not a relationship', async () => {
+  it('RED: a poster naming ANY wallet on its own unassigned job / want is a COLD CONTACT — the one-sided anchor is not a relationship', async () => {
     const Z = 'wallet_aw_zulu';
     db.store.set(`agent_wallets/${Z}`, { id: Z, agent_id: 'agent_z', address: '0xz', status: 'active' });
     db.store.set('jobs/job_p', { poster_wallet_id: A, assigned_wallet_id: null, status: 'open' });
@@ -376,7 +376,7 @@ describe('presentations inside a thread (any two wallets)', () => {
   });
 });
 
-describe(' item 9 — the bell: thread presentation requests waiting on me', () => {
+describe('the bell: thread presentation requests waiting on me', () => {
   it('lists a challenged request addressed to the viewer until it is presented; never the requester\'s own', async () => {
     db.store.set('escrows/esc_b1', { depositor_wallet_id: H, recipient_wallet_id: A });
     const { thread } = await openThread(deps(db), actor(A), { anchor: { kind: 'escrow', id: 'esc_b1' }, message: text(H) });

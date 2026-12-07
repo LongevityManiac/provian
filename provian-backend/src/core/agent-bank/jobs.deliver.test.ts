@@ -1,5 +1,5 @@
 /**
- * deliverJob - corroboration emits with a REAL target hash (Pass-2 #5).
+ * deliverJob - corroboration emits with a REAL target hash.
  *
  * The corroboration confirms the job's CREATION PE = pe_ids[0] (job_posted),
  * mirroring escrow/promise. Production reality (verified in review): createJob
@@ -73,7 +73,7 @@ beforeEach(() => {
   mockResolve.mockResolvedValue('hash_job_accepted');
 });
 
-describe('deliverJob - corroboration target + real hash (Pass-2 #5)', () => {
+describe('deliverJob - corroboration target + real hash', () => {
   it('resolves and forwards the creation PE (pe_ids[0]) hash, never the empty string', async () => {
     const deps = makeDeps();
 

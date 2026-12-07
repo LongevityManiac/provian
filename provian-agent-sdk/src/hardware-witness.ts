@@ -1,6 +1,6 @@
 import { guardedFetch as fetch, egressResolver } from './guarded-fetch';
 /**
- * HARDWARE WITNESS producers (Trust Layer build §2.9) — the `hardware_witness` slot every submit
+ * HARDWARE WITNESS producers — the `hardware_witness` slot every submit
  * lane carries. A producer receives the BINDING NONCE (sha256 hex over the canonical submission
  * body minus the slot — the same bytes the relay recomputes) and returns a report a NON-actor key
  * signed over that nonce, or `null` when this host has no such witness. A producer never blocks

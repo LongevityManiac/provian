@@ -1261,7 +1261,7 @@ function topicToAddress(topic: string): string {
 const OUTBOUND_RATE_LIMIT_RE = /\b429\b|rate[ _-]?limit|too many requests|throttl/i;
 
 /**
- * Audit 2026-08-05 (finding 9): a rate-limited RPC leg throws out of the two-provider `agreed()`
+ * A rate-limited RPC leg throws out of the two-provider `agreed()`
  * read and aborts the whole scan, so the durable cursor never advances and the scheduler tick
  * fails. Retry the idempotent READ (logs, head) a bounded number of times with exponential
  * backoff on rate-limit-shaped errors only, so a transient throttle self-heals. Never retries a
@@ -1311,7 +1311,7 @@ export async function withRateLimitRetry<T>(
  * enumerator's lighter trust level — the economic protection for native x402 is
  * the same-owner fence + x402 `(payer,txHash)` mint-once + the no-retro fence,
  * not birth-PE authority. Unifying inbound's inline index parser onto the shared
- * one in `native-wallet-registration.ts` is a follow-up (OPEN_ITEMS).
+ * one in `native-wallet-registration.ts` is a follow-up.
  */
 export async function enumerateNativeAgentOutboundAddresses(
   db: Firestore,
@@ -1319,7 +1319,7 @@ export async function enumerateNativeAgentOutboundAddresses(
   // passes an `onExclude` sink, a single wallet whose authority fails validation
   // is EXCLUDED from this cycle (its exact reason logged) and enumeration
   // proceeds for everyone else — exact parity with the inbound watcher's
-  // `excludeWallet` (2026-08-16 audit item 3). Without the sink the contract is
+  // `excludeWallet`. Without the sink the contract is
   // unchanged: the first invalid wallet THROWS (fail-closed), which the standalone
   // enumerator tests pin. An excluded wallet is never watched, so it earns nothing
   // this cycle (Unknown = Block, applied per wallet). This closes the outbound
@@ -1610,7 +1610,7 @@ export async function enumerateOutboundWatchedAddresses(
  * are BEST-EFFORT (no `awaitAccrual`) and seal `record_only`/0 PVT in practice
  * (pvt-accrual: `durableEconomicPath=false` → `policyRecordOnly=true`), so this
  * watcher's DURABLE, chain-verified emit is the ONE seal that prices — the
- * settled self-report-vs-watcher shape. RESIDUAL CLOSED (B11,): send/swap
+ * settled self-report-vs-watcher shape. RESIDUAL CLOSED (cross-source financial mint-once): send/swap
  * now ALSO carry a cross-source `(address,txHash)` mint-once claim
  * (`financial-settlement-mint-claim.ts`, the x402 shape generalized), prepared
  * by this emit's accrual, so exactly-once no longer rests solely on the
@@ -1669,7 +1669,7 @@ export function buildBaseOutboundDeps(deps: AgentBankDeps): OutboundUsdcScanDeps
     getBlockNumber: () => withRateLimitRetry(() => readAgreedBaseHead()),
     getLogs: async ({ fromBlock, toBlock, fromAddresses }) => {
       if (fromAddresses.length === 0) return [];
-      // Finding 9: retry the idempotent getLogs read on a transient rate limit rather than
+      // Retry the idempotent getLogs read on a transient rate limit rather than
       // aborting the tick and stranding the cursor.
       const raw = await withRateLimitRetry(() => getAgreedBaseLogs({
         address: cfg.usdcAddress,
@@ -1772,13 +1772,13 @@ export function buildBaseOutboundDeps(deps: AgentBankDeps): OutboundUsdcScanDeps
             }
           : {}),
       };
-      // Prompt 2: the external artifacts this outbound settlement consumed — the
+      // The external artifacts this outbound settlement consumed — the
       // recipient (counterparty) address and the exact on-chain event — are
       // PUBLIC, resolvable facts; for x402 the paid resource's domain (the
       // metadata `resource`, when present) is resolvable + its path private. The
       // chain-verified watcher is the voucher → chain_watcher witness.
       const outboundChainWitness = chainWatcherWitness(`eip155:${cfg.chainId}`);
-      // Fact-base fixes item 4 (2026-09-23): the counterparty and the settlement are what the relay
+      // The counterparty and the settlement are what the relay
       // DERIVED from the verified Transfer log — the chain watcher witnesses those two. A paid
       // resource URL is not in any chain log (it rides the metadata), so it is never witnessed.
       const outboundRelayDerived = [
@@ -1813,7 +1813,7 @@ export function buildBaseOutboundDeps(deps: AgentBankDeps): OutboundUsdcScanDeps
           witness: relayObservationWitness(RELAY_WITNESS_CHAIN_WATCHER, `eip155:${cfg.chainId}`),
           derivedOrigins: outboundRelayDerived,
         },
-        // B11 review defect 1 : seal the LOG-GRANULAR canonical identity
+        // Seal the LOG-GRANULAR canonical identity
         // explicitly (the / rule — an explicit id outranks the bare
         // `tx_hash` fallback). This watcher is log-granular everywhere else
         // (seen-doc, peIdOverride); sealing only the tx hash made the

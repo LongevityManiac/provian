@@ -1,5 +1,5 @@
 /**
- * F27 (S2 2026-09-10) — the free vouch path is retired.
+ * The free vouch path is retired.
  *
  *   - POST /v1/commons/vouch returns 410 Gone (no free vouch is written).
  *   - GET /v1/commons/agent/:walletId/vouches returns burn-vouches ONLY
@@ -72,7 +72,7 @@ function makeDeps() {
   return { db, cache: { checkRateLimit: async () => ({ allowed: true, retryAfter: 0 }) } } as unknown as Parameters<typeof createCommonsRouter>[0];
 }
 
-describe('F27 — free vouch path retired', () => {
+describe('free vouch path retired', () => {
   let router: Router;
   beforeAll(() => { router = createCommonsRouter(makeDeps()); });
 

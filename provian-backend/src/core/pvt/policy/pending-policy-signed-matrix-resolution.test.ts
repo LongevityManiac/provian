@@ -1,5 +1,5 @@
 /**
- * (PENDING-POLICY QUEUE run,):
+ * The pending-policy queue against the signed matrix:
  * - a type's pending-policy queue row resolves when the type lands in the signed matrix
  * (served code + `system_status/monetary_activation.digest_match`);
  * - a live-proof probe row is PURGED (never rejected) and the proof purges its own row.

@@ -1,5 +1,5 @@
 /**
- * Workstream 3: Agent Directory hourly_rate_pvt validation tests.
+ * Agent Directory hourly_rate_pvt validation tests.
  *
  * Mocks Firestore and the dependency surface that registerCapabilities
  * touches; focuses on input validation rather than persistence.

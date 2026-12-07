@@ -4,7 +4,7 @@
  *
  * - the five completion rows in the generated JSON are session-lineage
  * OPTIONAL and still eligible / verified_substantive_outcome;
- * - `agreement_settled` (the class's sixth member, outside the ruling) is
+ * - `agreement_settled` (the class's sixth member, outside the relief) is
  * still REQUIRED — the RED that proves the relief is by name;
  * - the matrix's declared `content_sha256` is exactly what `check:wp2` pins;
  * - the live template digest is exactly what FC-012 pins, and the signing
@@ -166,11 +166,11 @@ describe('every pin moved with the artifact', () => {
     for (const k of ['mint_disposition', 'evidence_requirement', 'session_lineage_policy', 'attestation_pricing', 'base_action_weight_bps'] as const) {
       expect(link![k]).toBe(peer![k]);
     }
-    // §2.12: +10 chain-witnessed Standing / Jobs-join rows (all record_only) → 259.
-    // §2.10: + human_approval (record_only) → 260.
+    // +10 chain-witnessed Standing / Jobs-join rows (all record_only) → 259.
+    // + human_approval (record_only) → 260.
     // + commons_thread_message, commons_challenge_answered, want_posted,
     // commons_featured_placement, want_cancelled, want_fulfilled; − commons_challenge_escalated → 265.
-    // 2026-09-23 (fact-base fixes item 3): − one never-wired record_only row → 264.
+    // − one never-wired record_only row → 264.
     // + three job-settlement record_only rows → 267.
     expect(rows).toHaveLength(268);
   });

@@ -1,5 +1,5 @@
 /**
- * First-PE hardware-key-not-ready guard - H-8 (audit 2026-05-11).
+ * First-PE hardware-key-not-ready guard.
  *
  * Verifies that the HardwareKeyNotReadyError type exists and that the
  * ProvenanceEnvelopeManager source contains the retry-then-defer logic:
@@ -23,7 +23,7 @@ import { join } from 'path';
 // The pe-history test in the backend covers the runtime behavior; this
 // test pins the structural guarantees in source.
 
-describe('H-8: first-PE hardware-key-not-ready guard', () => {
+describe('first-PE hardware-key-not-ready guard', () => {
   const source = readFileSync(
     join(__dirname, '..', 'ProvenanceEnvelopeManager.ts'),
     'utf8',

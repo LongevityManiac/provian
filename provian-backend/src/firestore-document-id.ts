@@ -5,7 +5,7 @@
  * path segment. This is the guard that turns a caller-supplied identifier into
  * something safe to pass to `collection(...).doc(id)`.
  *
- * WHY IT EXISTS (F62). `@google-cloud/firestore`'s `.doc(id)` throws
+ * WHY IT EXISTS. `@google-cloud/firestore`'s `.doc(id)` throws
  * SYNCHRONOUSLY when `id` contains a '/' (the path then has an even number of
  * components and points to a collection, not a document), and for a handful of
  * other reserved shapes. Inside an `async` auth middleware that synchronous

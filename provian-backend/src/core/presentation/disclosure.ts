@@ -1,6 +1,6 @@
 /**
  * Selective disclosure for the reputation tier — reveal-all-minus-redactions, plus derived
- * predicates (Trust Layer build §2.5/§2.6).
+ * predicates.
  *
  * The DEFAULT is full disclosure: the presentation carries every server-authenticated vocabulary
  * fact EXCEPT what the presenter explicitly redacts. A presenter may instead disclose a DERIVED
@@ -9,7 +9,7 @@
  * revealed. EXCEPTION: `standing.*` is ALWAYS PRESENT — it can neither be redacted nor withheld
  * behind a predicate (a predicate over it is answered AND the value stays disclosed).
  *
- * Requesters name predicates in the challenge envelope (§2.6); the presenter echoes them into its
+ * Requesters name predicates in the challenge envelope; the presenter echoes them into its
  * directive, the server computes the results, Provian co-signs them, and the verifier returns the
  * results — never the chain. The presenter's proof of possession commits to the DIRECTIVE, so the
  * issuing server and a later verifier reconstruct the SAME canonical directive from the disclosed
@@ -33,7 +33,7 @@ export interface PredicateRequest {
 
 /**
  * The presenter's disclosure choice. Default (both empty, no `share`) = full disclosure.
- * SHARE-ONLY (, the operator on device): when `share` is present the relay reveals ONLY Standing, the
+ * SHARE-ONLY (the operator on device): when `share` is present the relay reveals ONLY Standing, the
  * predicate answers and the listed fields — every other raw fact is withheld, including any field
  * that first appears between the presenter's last look and issuance. `share` and `redact` are
  * exclusive (a directive names one side of the line, never both).
@@ -141,10 +141,10 @@ export type ApplyDisclosureResult =
  * covered by a predicate. Predicate fields are withheld and emitted only as a boolean result.
  * A directive naming a field that is neither a live fact nor a pattern-valid never-seen key is
  * refused (fail-closed — no silent no-op that would let a presenter believe a value was hidden when
- * it was disclosed); a pattern-valid never-seen key reads 0 and evaluates normally (item 5).
- * `standing.*` can never be redacted (refused) and is never withheld behind a predicate (§2.5:
- * ALWAYS PRESENT). PREDICATE-ONLY fields (the witnessed payment volume) are never disclosed raw,
- * accept only an order op (`gte|gt|lte|lt`), and at most ONE predicate per field (item 8).
+ * it was disclosed); a pattern-valid never-seen key reads 0 and evaluates normally.
+ * `standing.*` can never be redacted (refused) and is never withheld behind a predicate (ALWAYS
+ * PRESENT). PREDICATE-ONLY fields (the witnessed payment volume) are never disclosed raw,
+ * accept only an order op (`gte|gt|lte|lt`), and at most ONE predicate per field.
  */
 export function applyReputationDisclosure(
   fullFacts: Readonly<Record<string, number>>,

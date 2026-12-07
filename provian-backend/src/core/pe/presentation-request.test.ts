@@ -268,7 +268,7 @@ describe('isExpired', () => {
   });
 });
 
-describe('projections — privacy discipline (§3)', () => {
+describe('projections — privacy discipline', () => {
   it('toAgentFacingRequest OMITS note and human_user_id, but INCLUDES audience/challenge/predicates (agent needs them to present)', () => {
     const rec = built({ note: 'secret reason only the human should read' });
     const c = applyComposedChallenge(rec, { audience: 'aud', challenge: 'chal', predicates: [{ field: 'x' }], nowMs: NOW });

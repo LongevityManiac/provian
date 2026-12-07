@@ -583,11 +583,8 @@ export function createConformanceRouter(cache: RedisCache): Router {
       },
       // Multipliers come live from
       // provian-backend/src/core/pvt/pe-weight-framework.ts
-      // (ATTESTATION_MULTIPLIERS). HIGH-3: previously this object had a
-      // hand-maintained inline copy that had drifted (software_verified
-      // was 0.9x and hardware_full was 1.0x in the spec while the
-      // framework had 1.2x and 2.5x). Reading from the source-of-truth
-      // table here makes drift impossible.
+      // (ATTESTATION_MULTIPLIERS). Reading from the source-of-truth table
+      // here, never a hand-maintained inline copy, makes drift impossible.
       attestation_tiers: Object.fromEntries(
         Object.entries(effective.multipliers)
           .sort(([, a], [, b]) => a - b)

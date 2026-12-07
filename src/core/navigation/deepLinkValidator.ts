@@ -1,7 +1,7 @@
 /**
  * Deep Link Validator
  *
- * [H-6] Validates deep links using proper URL parsing instead of string .includes().
+ * Validates deep links using proper URL parsing instead of string .includes().
  * All deep link handling in the codebase must go through this function.
  *
  * Prevents spoofing attacks where a malicious URL contains the expected path
@@ -216,7 +216,7 @@ export function deepLinkValidator(url: string): ParsedDeepLink | null {
     const sanitize = (value: string): string => value.replace(/[\x00-\x1f\x7f]/g, '').slice(0, maxLen);
 
     // 2. Query params: hand-parsed + decoded (see parseDeepLinkParts on why we do
-    //    NOT use the runtime URLSearchParams). [Audit M-8] strip control chars +
+    //    NOT use the runtime URLSearchParams). Strip control chars +
     //    length cap. Last value wins for a duplicate key (matches the prior
     //    URLSearchParams.forEach object-assignment behavior).
     const params: Record<string, string> = {};

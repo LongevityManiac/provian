@@ -4,8 +4,6 @@
  * events, ticks, system state, shutdown). Emits heartbeat and session-end
  * events that the plugin layer turns into Provenance Envelopes.
  *
- * Spec of record: docs/PHASE_2B_DESIGN_NOTES.md §7.
- *
  * No OS dependency. No PE formatting. No I/O. Time is passed in by the caller
  * so tests can drive the machine deterministically.
  */

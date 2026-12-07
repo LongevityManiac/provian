@@ -1,6 +1,6 @@
 import {readGenesisActivation} from './genesis-activation-store';
 /**
- * Retention backfill (H2). Scans the durable Genesis retention collection —
+ * Retention backfill. Scans the durable Genesis retention collection —
  * where an in-window qualifying act lands when its persist gate refused
  * (activation absent, invalid, or killed) — re-runs the FULL persist gate
  * against the CURRENT activation, and promotes each record that now admits into
@@ -13,7 +13,7 @@ import {readGenesisActivation} from './genesis-activation-store';
  * outbox-existence check is the authoritative dedupe, so a second run promotes
  * nothing. Dry-run classifies without writing.
  *
- * Scheduled by the `provian-genesis-retention-backfill` cron (F-A1-2,
+ * Scheduled by the `provian-genesis-retention-backfill` cron (
  * `/v1/internal/scheduler/genesis-retention-backfill`) so a row retained after a
  * transient activation-read failure is promoted and minted without a human run;
  * the operator script (scripts/genesis-retention-backfill.ts) remains for

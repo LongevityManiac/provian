@@ -13,7 +13,7 @@ import stableStringify from 'json-stable-stringify';
  * admitted iff consumed_atomic + points_atomic < budget_atomic (STRICT)
  *
  * `SPEECH_BUDGET_RATE_BPS = 10_000` one record point settles to one PVT at the armed epoch
- * `mintRate` of 1.0× (the live kernel rate,), and the contributor receives 99% of a mint, so
+ * `mintRate` of 1.0× (the live kernel rate), and the contributor receives 99% of a mint, so
  * the PVT a wallet receives from a window's speech is strictly below the burn that opened it. A
  * scheduled mint rate above 1.0× is a prospective policy change and requires updating this constant consistently.
  *
@@ -23,7 +23,7 @@ import stableStringify from 'json-stable-stringify';
  * counter every speech PE of that window contends on. Unknown = Block: any read/write failure is
  * reported as exhausted by the caller (`pvt-accrual.ts`), never as admitted.
  *
- * NO PASS, NO MINT (, fact-base fixes item 1). The invariant covers EVERY speech PE
+ * NO PASS, NO MINT. The invariant covers EVERY speech PE
  * on EVERY surface: a speech PE mints only while the speaker holds a live pass and only inside that
  * pass's budget. Sending inside an open relationship still needs no pass (the gate is unchanged),
  * but a speech PE that reaches the accrual with no pass attached seals `record_only`

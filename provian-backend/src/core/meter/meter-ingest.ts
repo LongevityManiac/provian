@@ -81,7 +81,7 @@ export interface MeterLane {
    */
   readonly singleLaneCut?: boolean;
   /**
-   * Fix run 2026-10-24: the device id is a label the caller chose (the phone names it in its own
+   * The device id is a label the caller chose (the phone names it in its own
    * wallet token), so the chain it names belongs to the actor that opened it. A batch for a chain
    * whose tip names another actor is refused before anything is read or priced.
    */

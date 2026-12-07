@@ -77,7 +77,7 @@ const PromiseDetailScreen = ({ navigation, route }: any) => {
         try {
             const data = await PromiseService.getPromise(promiseId);
             // A copy: a relay sync changes the stored record in place, and handing React the same
-            // object again would not re-render (two-sim proof, 2026-10-17: the screen kept showing
+            // object again would not re-render (the screen kept showing
             // "waiting" after its own sync had moved the promise to countered).
             setPromise(data ? { ...data } : null);
         } catch (error) {
@@ -87,7 +87,7 @@ const PromiseDetailScreen = ({ navigation, route }: any) => {
         }
     };
 
-    // P4-06: accept an IMPORTED (recipient) pending promise from the share-link
+    // Accept an IMPORTED (recipient) pending promise from the share-link
     // "Open to accept" path. Mirrors ScanPromiseScreen's accept flow via the
     // service, then reports whether the acceptance synced to the counterparty.
     const handleAccept = () => {
@@ -193,7 +193,7 @@ const PromiseDetailScreen = ({ navigation, route }: any) => {
         }
     };
 
-    // 2026-10-17: share the E2E link carrying THIS device's current terms — after a counter,
+    // Share the E2E link carrying THIS device's current terms — after a counter,
     // the counter's terms. The other phone adopts them only if they hash to the digest the
     // relay holds for the counter, then can accept, counter or decline.
     const handleShareCounter = async () => {
@@ -218,7 +218,7 @@ const PromiseDetailScreen = ({ navigation, route }: any) => {
         }
     };
 
-    // 2026-10-17: accept the other party's counter-offer — sign the counter's terms and record
+    // Accept the other party's counter-offer — sign the counter's terms and record
     // it on the relay; this phone shows `accepted` only once the relay has it.
     const handleAcceptCounter = () => {
         if (!promise) return;
@@ -248,7 +248,7 @@ const PromiseDetailScreen = ({ navigation, route }: any) => {
         );
     };
 
-    // 2026-10-17: decline the other party's counter-offer, or withdraw this device's own.
+    // Decline the other party's counter-offer, or withdraw this device's own.
     const handleDeclineCounter = (withdraw: boolean) => {
         if (!promise) return;
         Alert.alert(
@@ -520,9 +520,9 @@ const PromiseDetailScreen = ({ navigation, route }: any) => {
     }
 
     const canTakeAction = PROMISE_ACTION_STATUSES.has(promise.status);
-    // 2026-10-17: a countered promise waits on the party who did not counter.
+    // A countered promise waits on the party who did not counter.
     const counterView = counterOfferView(promise);
-    // P4-06: I am the RECIPIENT of a still-pending promise someone made TO me
+    // I am the RECIPIENT of a still-pending promise someone made TO me
     // (imported via share link / QR — the creator is the other party, so
     // `creatorAddress !== my address`). For this case the screen must offer a
     // real Accept/Decline, not the settlement actions (which throw on 'pending').
@@ -730,7 +730,7 @@ const PromiseDetailScreen = ({ navigation, route }: any) => {
                                 </ActionTouchable>
                             </>
                         ) : promise.status === 'pending' ? (
-                            // P4-11: the creator viewing their OWN still-pending
+                            // The creator viewing their OWN still-pending
                             // promise — there is nothing to settle until the
                             // counterparty accepts. Fulfill/Dispute/Broken all
                             // throw Invalid transition on a 'pending' promise, so
@@ -768,7 +768,7 @@ const PromiseDetailScreen = ({ navigation, route }: any) => {
                             </ActionTouchable>
                         )}
 
-                        {/* P4-11: settlement actions (Dispute / Mark Broken) are
+                        {/* Settlement actions (Dispute / Mark Broken) are
                             valid ONLY from 'accepted' — assertValidTransition
                             throws on a 'pending' promise. Pending promises show
                             Accept/Decline (recipient) or an awaiting note

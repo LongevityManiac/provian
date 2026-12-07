@@ -16,7 +16,7 @@ service cloud.firestore {
     // update, or delete it. The catch-all below would already deny, but this
     // explicit block documents the retirement and is the negative control for
     // "a scripted write to promise_sync is refused by the deployed ruleset"
-    // (F41/F66 terminal state — CLOSED by architecture, not by a granular rule).
+    // (terminal state — CLOSED by architecture, not by a granular rule).
     match /promise_sync/{promiseId} {
       allow read, write: if false;
     }

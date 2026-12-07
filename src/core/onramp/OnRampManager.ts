@@ -2,7 +2,7 @@ import type { BiometricAction } from '../security/biometricAction';
 /**
  * Coinbase Onramp URL generator.
  *
- * WS7: the OnRampManager singleton — mock MoonPay/Coinbase quote providers,
+ * The OnRampManager singleton — mock MoonPay/Coinbase quote providers,
  * getMockRate, getQuote/getQuotes, createOrder/order tracking — was dead code.
  * Nothing imported the default export, so the mock exchange rates it returned
  * were never surfaced anywhere. It was removed. The only live surface is

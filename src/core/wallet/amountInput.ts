@@ -3,7 +3,7 @@
  *
  * A decimal keypad produces a comma in many locales ("1,5"), and `parseFloat("1,5")` is 1: the
  * review step then showed the wrong figure, and the chain service refused the raw string only
- * after Face ID, as a node-level error (2026-10-17 bug check). Every typed amount passes through
+ * after Face ID, as a node-level error. Every typed amount passes through
  * here first: the separators are normalised, the precision is checked against the asset's
  * decimals, and the canonical dot-decimal string is what the chain services receive.
  */

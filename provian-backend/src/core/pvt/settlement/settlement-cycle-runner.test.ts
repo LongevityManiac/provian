@@ -120,7 +120,7 @@ class CrashError extends Error {}
 /** Scripted Base-shaped chain with a mini-kernel settlement model. */
 class FakeChain implements SettlementChainAdapter {
   cursor = 0n;
-  // WS1 read-your-writes replica-lag injection. The real kernel advances its
+  // Read-your-writes replica-lag injection. The real kernel advances its
   // `nextFinalizedCursor` at the settle-mine, but the very next `observe()` can
   // land on a load-balanced RPC replica one block behind and return the
   // PRE-advance value. `cursorLagPerMine` re-arms that many stale `observe()`
@@ -129,7 +129,7 @@ class FakeChain implements SettlementChainAdapter {
   cursorLagPerMine = 0;
   staleCursorReads = 0;
   private cursorBeforeLastMine = 0n;
-  // WS1 dangerous-direction control: after the Nth successful mine, overwrite the
+  // Dangerous-direction control: after the Nth successful mine, overwrite the
   // on-chain cursor with an OUT-OF-RANGE value (ahead of durable, or below the
   // cycle seed) to prove the reflect guard still fails loud, never waits.
   cursorHijack: { afterMines: number; to: bigint } | null = null;
@@ -185,7 +185,7 @@ class FakeChain implements SettlementChainAdapter {
 
   async observe(): Promise<CycleChainObservation> {
     this.beforeObserve?.();
-    // Apply the WS1 replica-lag: while stale reads remain, report the cursor value
+    // Apply the replica-lag: while stale reads remain, report the cursor value
     // from before the last mine (one-behind), consuming one stale read per call.
     let reportedCursor = this.cursor;
     if (this.staleCursorReads > 0) {
@@ -727,7 +727,7 @@ describe('multi-transaction cycle (serial batches over one cursor)', () => {
 });
 
 // ---------------------------------------------------------------------------
-// WS1 — the top-of-loop cursor check waits out read-your-writes replica lag on
+// The top-of-loop cursor check waits out read-your-writes replica lag on
 // the runner's OWN just-confirmed batch (benign) rather than aborting, while the
 // two dangerous directions (chain ahead of durable, chain below the cycle seed)
 // still fail loud. Acceptance for throughput is a real run draining >1 batch;
@@ -735,7 +735,7 @@ describe('multi-transaction cycle (serial batches over one cursor)', () => {
 // survived. The fake advances its cursor synchronously, so the lag is INJECTED
 // (`cursorLagPerMine`) exactly like the existing `staleSimulateReads`.
 // ---------------------------------------------------------------------------
-describe('WS1 · cursor-reflection retry (replica read-your-writes lag)', () => {
+describe('cursor-reflection retry (replica read-your-writes lag)', () => {
   const seedSeven = (h: ReturnType<typeof makeHarness>) =>
     registerClaimsBulk(h.db, [
       ...[1, 2, 3, 4, 5].map((n) => standardClaim(n, ADDR(0xa0 + n))),
@@ -817,10 +817,10 @@ describe('WS1 · cursor-reflection retry (replica read-your-writes lag)', () => 
 // `attempts` is undefined and the wait is deadline-bounded: the weekly cron now
 // drains the WHOLE backlog in ONE run and never strands the rest for 7 days the
 // first time a lag spike exceeds a fixed cap. The dangerous-direction guards are
-// untouched (proved by the WS1 controls above); the only relaxation is HOW LONG
+// untouched (proved by the replica-lag controls above); the only relaxation is HOW LONG
 // the benign wait runs, which settles nothing and therefore cannot double-mint.
 // ---------------------------------------------------------------------------
-describe(' · deadline-bounded cursor-reflect drains unattended', () => {
+describe('deadline-bounded cursor-reflect drains unattended', () => {
   const seedSeven = (h: ReturnType<typeof makeHarness>) =>
     registerClaimsBulk(h.db, [
       ...[1, 2, 3, 4, 5].map((n) => standardClaim(n, ADDR(0xa0 + n))),
@@ -894,7 +894,7 @@ describe(' · deadline-bounded cursor-reflect drains unattended', () => {
   });
 });
 
-describe(' · the standard-lane reconciliation gate at the cycle runner', () => {
+describe('the standard-lane reconciliation gate at the cycle runner', () => {
   const refused = {
     admitted: false as const,
     reason: 'report_absent' as const,
@@ -1510,7 +1510,7 @@ describe('broadcast failure — the gas EOA empties mid-settlement', () => {
 // pinning one invariant: nothing settled unconfirmed, no live nonce released, no
 // double mint.
 // ---------------------------------------------------------------------------
-describe(' · reclaim an un-broadcastable recorded batch', () => {
+describe('reclaim an un-broadcastable recorded batch', () => {
   const CEILING = 12_000_000;
   // gasEstimate × gasHeadroomBps (1.2) => the recorded gasLimit. 20M => 24M > CEILING.
   const OVERSIZED_ESTIMATE = 20_000_000n;
@@ -1590,14 +1590,13 @@ describe(' · reclaim an un-broadcastable recorded batch', () => {
 });
 
 /**
- * M9 — THE SPLIT ACT, DRIVEN ALL THE WAY TO A MINED SETTLEMENT.
+ * THE SPLIT ACT, DRIVEN ALL THE WAY TO A MINED SETTLEMENT.
  *
- * 's headline claim was "both parties are paid". Nothing tested it past `registerClaim` * every downstream fixture in this file and in `durable-settlement-store.test.ts` was
- * `leg: 'sole'`, and the fork run the M8 commit cites is a single-payee act. The two legs were
- * therefore threaded into the inlet and the ledger but not into `selectLaneWork`,
- * `verifyClaimIdentity`, or `batch-approval` and 414 tests passed anyway.
+ * The claim is "both parties are paid". When every downstream fixture was `leg: 'sole'`, the
+ * two legs were threaded into the inlet and the ledger but not into `selectLaneWork`,
+ * `verifyClaimIdentity`, or `batch-approval`, and the suite passed anyway.
  *
- * What was actually true before M9, both reproduced by the first test below when the fixes are
+ * The two defects that shape allowed, both reproduced by the first test below when the fixes are
  * reverted:
  * 1. `selectLaneWork` keyed its `RecordedClaim` map by PE, so the beneficiary leg overwrote
  * the agent leg; `verifyClaimIdentity` then reported `claim_id_drift` +
@@ -1642,7 +1641,7 @@ function readBudget(label: string, max = 1_000): () => void {
   };
 }
 
-describe('M9 · a linked-agent split act settles BOTH legs', () => {
+describe('a linked-agent split act settles BOTH legs', () => {
   const SPLIT_PE = 'pe-0042';
   const SPLIT_N = 42;
   const AGENT_ADDR = ADDR(0xa9e7);
@@ -1767,8 +1766,8 @@ describe('M9 · a linked-agent split act settles BOTH legs', () => {
 
   it('RED — a leg whose claim id is NOT the leg derivation is refused before signing', async () => {
     // The batch-approval binding, exercised in the direction that must fail. The agent leg is
-    // registered under the SOLE id — which is what the pre-M9 gate expected — and the gate must
-    // now reject it, because that id is not this leg's identity.
+    // registered under the SOLE id — which is what a leg-blind gate would expect — and the gate must
+    // reject it, because that id is not this leg's identity.
     const harness = makeHarness();
     await registerClaimsBulk(harness.db, [{
       ...splitClaims()[0],
@@ -1782,7 +1781,7 @@ describe('M9 · a linked-agent split act settles BOTH legs', () => {
     expect(harness.chain.cursor).toBe(0n);
   });
 
-  it('RED — a pre-M8 ledger row with no claim_key refuses the cycle loudly', async () => {
+  it('RED — a legacy ledger row with no claim_key refuses the cycle loudly', async () => {
     // `readLedgerPage` orders on `claim_key`, and a real Firestore `orderBy` EXCLUDES documents
     // missing the ordered field — so an unmigrated row is invisible to selection and would be
     // silently re-registered under a fresh row with the same claim id. Refusal, not silence.
@@ -1988,7 +1987,7 @@ describe('M9 · a linked-agent split act settles BOTH legs', () => {
     // `pe_id` is NOT unique now that one act owns several rows, and a Firestore single-value
     // cursor positions after ALL documents sharing that value — so a page boundary inside a
     // `pe_id` group skipped the rest of the group. The cursor is `claim_id`, which is unique
-    // and is carried by pre-M8 rows too.
+    // and is carried by legacy `pe_key` rows too.
     const harness = makeHarness();
     await registerClaimsBulk(harness.db, splitClaims(), 50_000);
     await registerClaimsBulk(harness.db, [standardClaim(7, ADDR(0xa1))], 50_000);
@@ -2226,7 +2225,7 @@ const cycleDocs = (store: Map<string, Record<string, unknown>>): string[] =>
 const nextRun = (h: Harness, cycleId: string, overrides?: Partial<CycleRunnerConfig>): CycleRunnerConfig =>
   ({ ...h.config, cycleId, workerId: `worker-${cycleId}`, ...overrides });
 
-describe(' (1) — concurrent settlement runs get distinct lease owners', () => {
+describe('concurrent settlement runs get distinct lease owners', () => {
   it('the production worker id is unique per invocation and carries the revision', () => {
     const a = newSettlementWorkerId({ K_REVISION: 'provian-api-00900-abc' } as NodeJS.ProcessEnv);
     const b = newSettlementWorkerId({ K_REVISION: 'provian-api-00900-abc' } as NodeJS.ProcessEnv);
@@ -2309,7 +2308,7 @@ async function strandBatch(
   return h;
 }
 
-describe(' (2) — a broadcast batch is always reconciled on a later run', () => {
+describe('a broadcast batch is always reconciled on a later run', () => {
   it.each(['replacement_budget_exhausted', 'transaction_limit', 'run_time_limit'] as const)(
     'after %s: the next run adopts the stranded batch, re-drives its OWN nonce, pays once',
     async (how) => {
@@ -2420,7 +2419,7 @@ describe(' (2) — a broadcast batch is always reconciled on a later run', () =>
   });
 });
 
-describe(' (3) — a settle is final only at the watchers\' safe-head depth ', () => {
+describe('a settle is final only at the watchers\' safe-head depth ', () => {
   it('a receipt above the safe head is recorded MINED, never applied; the next run applies it at depth', async () => {
     const h = makeHarness({ maxRunMs: 30_000 });
     await registerClaimsBulk(h.db, [standardClaim(1, ADDR(0xa1))], 50_000);
@@ -2559,7 +2558,7 @@ describe(' (3) — a settle is final only at the watchers\' safe-head depth ', (
   });
 });
 
-describe(' (4) — the standard lane is never wedged', () => {
+describe('the standard lane is never wedged', () => {
   it('a contributor holding BOTH beneficiary classes settles both, across two batches', async () => {
     const h = makeHarness();
     await registerClaimsBulk(h.db, [
@@ -2640,7 +2639,7 @@ describe(' (4) — the standard lane is never wedged', () => {
   });
 });
 
-describe(' (2) — the nonce seed is this signer\'s alone', () => {
+describe('the nonce seed is this signer\'s alone', () => {
   it('a ROTATED minter\'s stranded batch neither blocks this signer nor pushes its nonce into a gap', async () => {
     const h = makeHarness({ maxReplacementsPerBatch: 1 });
     const OLD_SIGNER = ADDR(0xdead);
@@ -2669,11 +2668,11 @@ describe(' (2) — the nonce seed is this signer\'s alone', () => {
 // reverting the fix it names turns it red.
 // ─────────────────────────────────────────────────────────────────────────────
 
-describe(' review · a paid batch is never concluded dead (kernel read at the safe block)', () => {
+describe('a paid batch is never concluded dead (kernel read at the safe block)', () => {
   const ID1 = (): string => claimIdFor('pe-0001', 1).toLowerCase();
 
   it('nonce consumed, receipt HIDDEN by a lagging replica, kernel `latest` stale: recorded paid from chain evidence, never re-queued', async () => {
-    // Finding 1(a) + 2: the batch's own transaction mined (it PAID the claim), but a lagging
+    // The batch's own transaction mined (it PAID the claim), but a lagging
     // replica returns no receipt and still reads the claim unpaid at `latest`. The nonce is
     // consumed at the safe block. The conclusion must read the kernel AT THAT SAFE BLOCK.
     const h = await strandBatch('replacement_budget_exhausted');
@@ -2724,7 +2723,7 @@ describe(' review · a paid batch is never concluded dead (kernel read at the sa
   });
 
   it('adopted FINAL revert while the kernel reads the member paid at the safe block: recorded paid, never released', async () => {
-    // Finding 1(b): a batch whose own settle reverted (the claim was paid by another settle) —
+    // A batch whose own settle reverted (the claim was paid by another settle) —
     // its claims must not return to the queue as unpaid.
     const h = await strandBatch('replacement_budget_exhausted');
     const stranded = batchDocs(h.store).find((b) => b.status === 'submitted')!;
@@ -2744,7 +2743,7 @@ describe(' review · a paid batch is never concluded dead (kernel read at the sa
   });
 
   it('an APPLIED batch whose block is non-canonical is NEVER unwound while the kernel reads its members paid', async () => {
-    // Finding 1(c): `reorged` requires the kernel to read every member unpaid at the safe block.
+    // `reorged` requires the kernel to read every member unpaid at the safe block.
     const h = makeHarness();
     await registerClaimsBulk(h.db, [standardClaim(1, ADDR(0xa1))], 50_000);
     h.store.set('pe_history/pe-0001', { mint_status: 'eligible', record_points_atomic: '1000000000000000000' });
@@ -2767,7 +2766,7 @@ describe(' review · a paid batch is never concluded dead (kernel read at the sa
   });
 
   it('judgeReceiptFinality: a receipt at depth whose block is NOT the canonical block there is never final', async () => {
-    // Finding 1(d), as a unit: the canonical-hash comparison is what makes it `dropped`.
+    // As a unit: the canonical-hash comparison is what makes it `dropped`.
     const receipt: MinedReceipt = {
       status: 'success', blockNumber: 5, blockHash: H(0x1111), gasUsed: 1n, effectiveGasPriceWei: 1n,
     };
@@ -2785,7 +2784,7 @@ describe(' review · a paid batch is never concluded dead (kernel read at the sa
   });
 
   it('a settle whose receipt names a NON-canonical block at depth is never applied, and the run stays bounded', async () => {
-    // Finding 1(d), through the runner: the replica keeps serving the receipt from a block the
+    // Through the runner: the replica keeps serving the receipt from a block the
     // canonical chain does not have. Nothing is applied; the run ends at its deadline.
     const h = makeHarness({ maxRunMs: 30_000 });
     await registerClaimsBulk(h.db, [standardClaim(1, ADDR(0xa1))], 50_000);
@@ -2798,7 +2797,7 @@ describe(' review · a paid batch is never concluded dead (kernel read at the sa
   });
 
   it('a HELD claim the kernel later reads paid at the safe block is recorded settled, not held forever', async () => {
-    // Finding 2 (last clause).
+    // The last clause.
     const h = makeHarness();
     await registerClaimsBulk(h.db, [1, 2].map((n) => standardClaim(n, ADDR(0xa0 + n))), 50_000);
     h.store.set('pe_history/pe-0002', { mint_status: 'eligible', record_points_atomic: '1000000000000000000' });
@@ -2832,9 +2831,9 @@ describe(' review · a paid batch is never concluded dead (kernel read at the sa
   });
 });
 
-describe(' review · a combination failure never stops the lane', () => {
+describe('a combination failure never stops the lane', () => {
   it('two Genesis grants that fail TOGETHER but settle apart are split and both paid; the standard lane behind them settles', async () => {
-    // Finding 3: the whole batch reverts, every part settles alone. Genesis-first planning
+    // The whole batch reverts, every part settles alone. Genesis-first planning
     // would otherwise re-plan the same head every run: a permanent wedge of BOTH lanes.
     const h = makeHarness();
     const a = genesisClaim(1, ADDR(0xb1));
@@ -2879,7 +2878,7 @@ describe(' review · a combination failure never stops the lane', () => {
   });
 });
 
-describe(' review · a transient approval refusal is never held against a claim', () => {
+describe('a transient approval refusal is never held against a claim', () => {
   it('an approval that throws ONCE is retried: nothing held, everything settles', async () => {
     const h = makeHarness();
     await registerClaimsBulk(h.db, [1, 2].map((n) => standardClaim(n, ADDR(0xa0 + n))), 50_000);
@@ -2942,7 +2941,7 @@ function countReceiptReads(h: Harness): { reads: number } {
   return counter;
 }
 
-describe(' · legacy-shaped attempts conclude, and nothing spins', () => {
+describe('legacy-shaped attempts conclude, and nothing spins', () => {
   it('adopted FINAL revert recorded before (no block_hash): concluded dead and re-paid, no receipt spin', async () => {
     // the negative control: 8,602 getReceipt calls in 54 ms once block_hash was deleted.
     const h = makeHarness();
@@ -3062,7 +3061,7 @@ describe(' · legacy-shaped attempts conclude, and nothing spins', () => {
   });
 });
 
-describe(' · a recheck that never settles is bounded by the run deadline', () => {
+describe('a recheck that never settles is bounded by the run deadline', () => {
   it('adopted final revert: a replica flapping between two receipts ends the run at its deadline — no spin', async () => {
     const h = makeHarness({ maxRunMs: 30_000 });
     await registerClaimsBulk(h.db, [standardClaim(1, ADDR(0xa1))], 50_000);
@@ -3116,7 +3115,7 @@ describe(' · a recheck that never settles is bounded by the run deadline', () =
   });
 });
 
-describe(' · a reverted receipt from a NON-canonical block never holds the loop past the deadline', () => {
+describe('a reverted receipt from a NON-canonical block never holds the loop past the deadline', () => {
   it('stranded mined revert whose block is no longer canonical: the run ends at its deadline (awaiting_finality), bounded reads', async () => {
     // the negative control: without the guard, 5,001 getReceipt calls and a fake clock of
     // 2,600,000 ms on a 30,000 ms budget — step 1 re-records the stale receipt, step 3 judges it

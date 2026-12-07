@@ -185,16 +185,16 @@ describe('buildDeviceBootstrapScript (sh)', () => {
     expect(script).toContain('register-device --yes --skip-llm-session-consent');
   });
 
-  it('handles Node.js: uses only private pinned Node22 with SQLite and a fail-closed download (F36)', () => {
+  it('handles Node.js: uses only private pinned Node22 with SQLite and a fail-closed download', () => {
     expect(script).not.toContain('command -v node');
     expect(script).toContain('$HOME/.provian/node/bin/node');
     expect(script).toContain('node:sqlite'); // capability probe, not a version gate
     expect(script).toContain('nodejs.org/dist');
-    // F36 (2026-09-10): integrity is a PER-PLATFORM PINNED SHA256 verified against
+    // Integrity is a PER-PLATFORM PINNED SHA256 verified against
     // a locally-computed digest and FAIL-CLOSED — NOT the retired same-origin
     // SHASUMS256.txt, which a MITM could substitute alongside the tarball and which
     // failed OPEN. Assert the new mechanism is present AND the retired marker is
-    // gone: the pair is the control (before F36 the script had SHASUMS256.txt and
+    // gone: the pair is the control (the old script had SHASUMS256.txt and
     // no NODE_EXPECTED, so it would fail BOTH of these).
     expect(script).toContain('NODE_EXPECTED=');
     expect(script).toMatch(/shasum -a 256|sha256sum/);
@@ -258,12 +258,12 @@ describe('buildDeviceBootstrapPowershell (Windows)', () => {
     expect(script).toContain('register-device --yes --skip-llm-session-consent');
   });
 
-  it('handles Node.js: uses only private pinned Node22 with SQLite and a fail-closed download (F36)', () => {
+  it('handles Node.js: uses only private pinned Node22 with SQLite and a fail-closed download', () => {
     expect(script).not.toContain('Get-Command node');
     expect(script).toContain('$privateNode');
     expect(script).toContain('node:sqlite'); // capability probe, not a version gate
     expect(script).toContain('nodejs.org/dist');
-    // F36: pinned per-platform SHA256 checked with Get-FileHash, FAIL-CLOSED — NOT
+    // Pinned per-platform SHA256 checked with Get-FileHash, FAIL-CLOSED — NOT
     // the retired same-origin SHASUMS256.txt. Present-new + absent-retired is the control.
     expect(script).toContain('Get-FileHash');
     expect(script).toContain('Could not verify the Node.js download');

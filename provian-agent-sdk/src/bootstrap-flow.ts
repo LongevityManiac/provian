@@ -679,10 +679,8 @@ export function renderBootstrapOutcome(result: BootstrapResult): BootstrapOutcom
  * witnesses on this machine, and what the agent does through Provian with its
  * own key (Commons work and on-chain acts).
  *
- * §5 supersedes the hosted-bot copy ("Commons work and
- * on-chain acts, not watching its chats"): a hosted bot — a Grok bot, a cloud
- * VM — earns from tool calls witnessed on the transcript lane (the transcript
- * its harness writes on the VM, §2), commits via the forge webhooks,
+ * A hosted bot — a Grok bot, a cloud VM — earns from tool calls witnessed on
+ * the transcript lane (the transcript its harness writes on the VM), commits via the forge webhooks,
  * Commons acts, and on-chain acts signed with its own key. Capture health per
  * device is the source of truth for which lanes are live. A program on its own machine that keeps
  * no transcript, proxy or OTel record is witnessed by the process lane, command by command
@@ -1035,7 +1033,7 @@ export function defaultBootstrapDeps(
       // The old order wrote ANTHROPIC_/OPENAI_/…_BASE_URL=http://127.0.0.1:4320 into
       // ~/.bashrc BEFORE the service install, so a box with no `systemctl --user`
       // got a profile pointing every harness at a port nothing listened on, and
-      // the throw from the service install also skipped the git hook (§3).
+      // the throw from the service install also skipped the git hook.
       const { OTLP_DEFAULT_PORT } = await import('./observer/plugins/OTelPlugin.js');
       const { MODEL_PROXY_DEFAULT_PORT } = await import('./observer/plugins/model-proxy/routing.js');
       const { installService } = await import('./observer/service.js');
@@ -1093,7 +1091,7 @@ export function defaultBootstrapDeps(
           process.stderr.write(`  OTLP endpoint published session-wide (${pub.endpoint}).\n`);
         }
       } catch { /* best-effort */ }
-      // WS3 (gap C): the git post-commit hook is the only witness that carries
+      // The git post-commit hook is the only witness that carries
       // commit_sha for the forge cross-witness. Install the global hook too
       // (every repo's own hooks keep running; composes per repo). Best-effort, and
       // independent of the service install (D).

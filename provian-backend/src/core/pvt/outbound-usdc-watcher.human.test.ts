@@ -159,7 +159,7 @@ describe('enumerateNativeHumanOutboundAddresses ', () => {
 });
 
 // -----------------------------------------------------------------------------
-// (A2) listWatchedAddresses unions human + conflict dedup
+// listWatchedAddresses unions human + conflict dedup
 // -----------------------------------------------------------------------------
 describe('buildBaseOutboundDeps.listWatchedAddresses unions human native wallets ', () => {
   it('includes a human native wallet in the watched set alongside agents', async () => {
@@ -184,7 +184,7 @@ describe('buildBaseOutboundDeps.listWatchedAddresses unions human native wallets
 });
 
 // -----------------------------------------------------------------------------
-// (A3) emitActivityPE attributes a human native PE to the human owner
+// emitActivityPE attributes a human native PE to the human owner
 // -----------------------------------------------------------------------------
 describe('buildBaseOutboundDeps.emitActivityPE owner attribution ', () => {
   const genPEMock = generatePE as jest.Mock;

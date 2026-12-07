@@ -78,7 +78,7 @@ function extractPackages(line) {
 // contents of inline backtick spans in prose. Scanning raw prose lines turned
 // sentence fragments after "pip install …" into phantom package names
 // ("pypi:and", "npm:Steps"), which post-flip mode escalates to hard failures —
-// a guaranteed false-fail of the §6.1 gate. Each context is further split at
+// a guaranteed false-fail of the launch gate. Each context is further split at
 // shell operators so a chained `npm install x && npm run build` only
 // contributes tokens from its own command segment.
 function* commandContexts(line, inFence) {

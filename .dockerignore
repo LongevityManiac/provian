@@ -7,10 +7,9 @@
 # Exclude everything from the build context by default.
 *
 
-# Re-include only what the website build needs. NB: OPEN_ITEMS.md (the internal
-# tracker) is deliberately NOT re-included — it must never enter the build
-# context. The /internal dashboard + its gen-open-items pipeline were removed
-# 2026-07-06 (OPEN_ITEMS.md finding #3); nothing in the site build reads it.
+# Re-include only what the website build needs. No internal tracker is ever
+# re-included — it must never enter the build context; nothing in the site
+# build reads one.
 !provian-website
 !provian-website/**
 

@@ -1,7 +1,7 @@
 import { createIndexedMeterClaim } from './pending-claim-index';
 import { privateRetentionCollection } from '../provenance/private-retention';
 /**
- * PE METER — the one-time migration of the relay's stored PEs (, item 10).
+ * PE METER — the one-time migration of the relay's stored PEs.
  *
  * Before the meter the relay kept every PE twice: the sealed envelope (`provenance_envelopes`) and
  * its priced row (`pe_history`). The meter keeps neither. This module retires both, one PE at a

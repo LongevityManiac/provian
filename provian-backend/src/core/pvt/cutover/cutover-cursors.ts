@@ -31,7 +31,7 @@
  * legacy_migration=false, so no path exists that could consume a legacy
  * record (structural zero-carry).
  * 3. IDENTIFIER SPACE — legacy claims live in 'pvt-mint-claim/v1' keyed by
- * PVTv8 batch id; PVT9 claims are wp-ev derived claim ids over sealed PE
+ * PVTv8 batch id; PVT9 claims are derived claim ids over sealed PE
  * identity with a distinct domain-separated preimage. The spaces are
  * disjoint by construction; the reconciliation additionally asserts no
  * non-v1 claim schema appears in the legacy claim collection.

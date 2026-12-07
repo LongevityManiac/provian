@@ -1,5 +1,5 @@
 /**
- * Status-check-2 copy fixes (2026-10-01): Genesis strings ride the window, both unlink
+ * Status-check-2 copy fixes: Genesis strings ride the window, both unlink
  * routes are named, and the commerce lines state the rule as built.
  *
  * Every positive assertion has a RED control beside it: the retired text, fed to the same

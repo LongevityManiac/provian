@@ -20,7 +20,7 @@ export const PROVIAN_SWAP_FEE_PERCENT = PROVIAN_SWAP_FEE_BPS / 10_000;
 
 // Provian treasury (EVM). Deliberately NOT the excluded administrative EOA
 // 0xD395c8f59131a4736aa4d9eE6e5dEb8fDA07Ce0a: that key has an unresolved plaintext-exposure
-// history (docs/SECRET_INVENTORY_2026-05-15.md), so it must not receive live value.
+// history, so it must not receive live value.
 export const PROVIAN_EVM_TREASURY = '0x086e0F377af1245B8888540f39e99A42a7daF1dA';
 
 /** Provian treasury (Solana): the Solana address of the same account as the EVM treasury. */

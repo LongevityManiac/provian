@@ -1,6 +1,6 @@
 import { guardedFetch } from './guarded-fetch';
 /**
- * Escrow release calldata + helpers (WS1-SDK), built on the slice-1 evm-signer.
+ * Escrow release calldata + helpers, built on the slice-1 evm-signer.
  * Pure encoders + address pins, kept separate from CommonsInstitutions so the calldata is
  * byte-exact unit-testable - exactly mirroring evm-bond.ts.
  *
@@ -15,7 +15,7 @@ import { guardedFetch } from './guarded-fetch';
  * immediately with its OWN key.
  *
  * SCOPE: USDC-principal escrows are configured on Base/Arbitrum/Optimism.
- * PVT-principal escrows are BASE-ONLY (B15,): the institution deployment EscrowV4 serves
+ * PVT-principal escrows are BASE-ONLY: the institution deployment EscrowV4 serves
  * both currencies there; currency:'pvt' fails closed on Arbitrum/Optimism.
  */
 import { createPublicClient, encodeAbiParameters, encodeFunctionData, getAddress, http, keccak256, type Hex, type Transport } from 'viem';

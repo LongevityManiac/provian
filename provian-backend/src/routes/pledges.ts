@@ -1,10 +1,10 @@
 /**
- * Public PLEDGE verification (work package O5).
+ * Public PLEDGE verification.
  *
  * GET /v1/pledges/:pledge_id - resolve a burn-backed public pledge (public).
  *
  * Read-only. Making a pledge is burn-gated and lives on the agent-wallet router
- * (POST /v1/agent/wallet/:wallet_id/pledge/burn). DARK pre-flip: /v1/pledges is
+ * (POST /v1/agent/wallet/:wallet_id/pledge/burn). DARK until launch: /v1/pledges is
  * in CLOSED_PRE_LAUNCH_PREFIXES, so this 404s until PUBLIC_LAUNCH.
  */
 

@@ -1,6 +1,6 @@
 /**
  * The hard_confirm ("type I UNDERSTAND" + cooling-off) gate, enforced by the SERVICE at execution
- * (fix run 2026-10-24, CC launch audit H3). The screen renders the control; the service decides.
+ * The screen renders the control; the service decides.
  * A confirmation names the request it was typed for, so a confirmation (or a verdict) belonging to
  * another request can never satisfy this one, and the cooling-off is measured from the moment the
  * service first computed a strong verdict for THIS request.

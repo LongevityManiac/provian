@@ -129,7 +129,7 @@ describe('NavigationGate: a thread id is adopted only for a chat being created',
         expect(steps[1]).toMatchObject({ ts: 2, providerContext: { continuesFreshChat: false } });
     });
 
-    it('a repeat of the held move does not release it (review round 3)', () => {
+    it('a repeat of the held move does not release it', () => {
         const { g, steps } = gate();
         g.navigate(fresh, '/', 1);
         g.navigate(thread, '/c/abc', 2);
@@ -153,7 +153,7 @@ describe('NavigationGate: a thread id is adopted only for a chat being created',
         expect(steps[2]).toMatchObject({ providerContext: null });
     });
 
-    it('a chat renamed while the app was away is still recognised on return (review round 3)', () => {
+    it('a chat renamed while the app was away is still recognised on return', () => {
         const { g, steps } = gate();
         g.navigate(fresh, '/', 1);
         g.navigate(null, '/', 2);            // app leaves the screen
@@ -172,7 +172,7 @@ describe('NavigationGate: a thread id is adopted only for a chat being created',
         expect(steps[2]).toMatchObject({ providerContext: { continuesFreshChat: false } });
     });
 
-    it('RED control (review round 4): held move, then background, then the return replay all reach the machine', () => {
+    it('RED control: held move, then background, then the return replay all reach the machine', () => {
         const { g, steps } = gate();
         g.navigate(fresh, '/', 1);
         g.navigate(thread, '/c/abc', 2);    // held

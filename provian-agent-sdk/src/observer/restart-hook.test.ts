@@ -1,5 +1,5 @@
 /**
- * §3 item 4 — the shell-startup restart hook. Every guard here ships with its RED control:
+ * The shell-startup restart hook. Every guard here ships with its RED control:
  * the stale-pid case runs against a live process that is NOT our daemon (and must start one), the
  * "ours" case against a live process whose command line IS our daemon's (and must not), and the rc
  * edits are checked against a symlinked file, a mode, a missing ~/.bash_profile and foreign content.

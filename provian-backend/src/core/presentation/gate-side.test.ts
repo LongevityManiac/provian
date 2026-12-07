@@ -3,10 +3,10 @@
  *
  * Every rule ships with a control that FAILS on a violating input and a positive twin that passes,
  * so no assertion here is vacuous:
- * item 1 a verify that names predicates refuses a pe_fact token (predicates_require_reputation_tier)
- * item 6 presentation_id = burn_id on every valid result; expected presenter mismatch refused;
+ * - a verify that names predicates refuses a pe_fact token (predicates_require_reputation_tier)
+ * - presentation_id = burn_id on every valid result; expected presenter mismatch refused;
  * relay verify stays stateless (the same token verifies twice)
- * item 7 signed challenges: pinned signing-string / signature vectors (cross-package), A.3
+ * - signed challenges: pinned signing-string / signature vectors (cross-package), A.3
  * verdicts, relay issuance refuses invalid / expired / not-addressed envelopes BEFORE the
  * burn is consumed, v2 presentations bind the verified requester + deadline, verify
  * enforces the deadline, a v1 payload may not smuggle v2 fields, the co-sign binds v2
@@ -201,7 +201,7 @@ async function reputationPresentation(
 }
 
 // =============================================================================
-describe('item 1 — a predicate gate requires the reputation tier', () => {
+describe('a predicate gate requires the reputation tier', () => {
   const asks: PredicateRequest[] = [{ field: 'work.total', op: 'gte', threshold: 10 }];
 
   it('RED: a valid pe_fact token presented to a predicate gate is refused before any crypto', async () => {
@@ -217,7 +217,7 @@ describe('item 1 — a predicate gate requires the reputation tier', () => {
 });
 
 // =============================================================================
-describe('item 6 — presentation id, expected presenter, stateless relay verify', () => {
+describe('presentation id, expected presenter, stateless relay verify', () => {
   it('presentation_id is the burn id on both tiers', async () => {
     const agent = makeAgentSigner();
     const r = await reputationPresentation(agent);
@@ -253,7 +253,7 @@ describe('item 6 — presentation id, expected presenter, stateless relay verify
 });
 
 // =============================================================================
-describe('item 7 — signed challenge vectors (cross-package pin)', () => {
+describe('signed challenge vectors (cross-package pin)', () => {
   // The SAME vectors are asserted in the SDK, MCP core and app suites.
   const SEED = Buffer.from('000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f', 'hex');
   const priv = crypto.createPrivateKey({ key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), SEED]), format: 'der', type: 'pkcs8' });
@@ -294,7 +294,7 @@ describe('item 7 — signed challenge vectors (cross-package pin)', () => {
 });
 
 // =============================================================================
-describe('item 7 — presenter-side verdicts (A.3)', () => {
+describe('presenter-side verdicts (A.3)', () => {
   const now = 1790000100;
   function domainEnvelope(k: ReturnType<typeof domainKey>, over: Partial<{ presenter: string; expiresAt: number; audience: string }> = {}) {
     return signChallengeEnvelope({
@@ -359,7 +359,7 @@ describe('item 7 — presenter-side verdicts (A.3)', () => {
 });
 
 // =============================================================================
-describe('item 7 — relay issuance against a signed challenge (/present)', () => {
+describe('relay issuance against a signed challenge (/present)', () => {
   function walletEnvelope(over: { presenter?: string; ttl?: number; predicates?: PredicateRequest[] } = {}) {
     const issued = issueWalletChallengeFromRequest(
       { walletId: 'aw_req', address: '0x' + 'ab'.repeat(20) },
@@ -423,7 +423,7 @@ describe('item 7 — relay issuance against a signed challenge (/present)', () =
 });
 
 // =============================================================================
-describe('item 7 — verify enforces the signed deadline and the v2 binding', () => {
+describe('verify enforces the signed deadline and the v2 binding', () => {
   async function v2Presentation() {
     const agent = makeAgentSigner();
     const issued = issueWalletChallengeFromRequest({ walletId: 'aw_req', address: '0x' + 'ab'.repeat(20) }, { ttl_seconds: 120 }, ed.env);
@@ -515,7 +515,7 @@ describe('item 7 — verify enforces the signed deadline and the v2 binding', ()
 });
 
 // =============================================================================
-describe('item 2 — a vocabulary read failure refuses issuance (503) and consumes nothing', () => {
+describe('a vocabulary read failure refuses issuance (503) and consumes nothing', () => {
   it('RED: a source that cannot be read → 503 vocabulary_source_unavailable, burn not consumed; positive twin issues', async () => {
     const { VocabularyUnavailableError } = await import('./vocabulary');
     const agent = makeAgentSigner();
@@ -585,7 +585,7 @@ describe('share-only disclosure (, the operator on device: withhold by default)'
 });
 
 
-describe(' close-out — Standing is never withheld (: adverse facts always present, never redactable)', () => {
+describe('Standing is never withheld (adverse facts always present, never redactable)', () => {
   it('RED: a directive that REDACTS a Standing fact is refused 400 before the burn is consumed; the same burn then presents by default WITH Standing', async () => {
     const refused = await reputationPresentation(makeAgentSigner(), { directive: { redact: ['standing.adverse_events'], predicates: [] } });
     expect(refused).toMatchObject({ ok: false, status: 400 });

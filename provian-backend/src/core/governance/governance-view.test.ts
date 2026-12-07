@@ -1,12 +1,12 @@
 /**
- * Pass-2 WS-Commons #7 + #33 — backend shapes the Commons governance reads.
+ * Backend shapes the Commons governance reads.
  *
- * #7: toGovernanceProposalView maps the stored GovernanceProposalDocument
+ * toGovernanceProposalView maps the stored GovernanceProposalDocument
  *     (contract vocabulary: voting_end, votes_for as a BigInt weight string,
  *     execution_start/end) into the shape the mobile cards actually read —
  *     title, voting_ends_at, quorum_reached, numeric votes + raw weight strings.
  *
- * #33: listDocumentedPETypeProposals reads the LIVE pe_type_catalog and surfaces
+ * listDocumentedPETypeProposals reads the LIVE pe_type_catalog and surfaces
  *      only community-DOCUMENTED entries (first_doc_at present), keyed by
  *      action_type so the client upvote endorses the right catalog entry.
  */
@@ -48,7 +48,7 @@ function baseProposal(overrides: Partial<GovernanceProposalDocument> = {}): Gove
   };
 }
 
-describe('Pass-2 #7 — toGovernanceProposalView', () => {
+describe('toGovernanceProposalView', () => {
   // 1000 PVT total supply, 10% quorum ⇒ a 100-PVT threshold.
   const quorum: QuorumContext = { totalSupply: 1000n * 1_000_000_000_000_000_000n, quorumBps: 1000 };
 
@@ -122,7 +122,7 @@ describe('Pass-2 #7 — toGovernanceProposalView', () => {
   });
 });
 
-describe('Pass-2 #33 — listDocumentedPETypeProposals reads the live catalog', () => {
+describe('listDocumentedPETypeProposals reads the live catalog', () => {
   function deps(db: FakeFirestore): AgentBankDeps {
     return { db } as unknown as AgentBankDeps;
   }

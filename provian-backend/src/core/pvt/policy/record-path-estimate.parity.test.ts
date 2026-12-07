@@ -430,7 +430,7 @@ describe('the two terminal gates the estimator must model, not ignore', () => {
     // pvt-accrual only honours an artifact-novelty claim for `compute` actions;
     // any other type that still prices (not record_only) has the claim REFUSED.
     // Without this mirror, a caller claiming an artifact on a non-compute type
-    // got the unique-artifact novelty curve — priced high. F-A7 repriced the
+    // got the unique-artifact novelty curve — priced high. The institution-draft reprice moved the
     // relay-draft `commit` to record_only (where the refusal is moot — 0 points
     // regardless), so this exercises the still-pricing `escrow_completed`
     // (institutional, seals pending_evidence in a bare estimate — not compute,
@@ -619,7 +619,7 @@ describe('permanent RED controls — these must be able to fail', () => {
 
   it('a permissionless type prices at ZERO on the actor-declared lane, not at a default tier', async () => {
     // The retired framework fell back to a default tier and quoted 0.8 for any
-    // unknown identifier. The kernel has no fallback: absence is zero — and under §2.8
+    // unknown identifier. The kernel has no fallback: absence is zero — and under class admission
     // an unnamed type on the ACTOR-DECLARED lane (the default) admits at the class
     // base 0 → record_only. The estimate names the lane it quoted.
     const estimate = await estimateFromRecordPath(mockDb as unknown as Firestore, {

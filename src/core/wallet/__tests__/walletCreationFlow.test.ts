@@ -151,8 +151,7 @@ describe('WalletCreationService - BIP-39 EOA flow', () => {
         const result = await service.createWallet();
 
         // Post-condition: a mnemonic now exists in SecureStore.
-        // [Drift D fix] getMnemonic gates on a valid biometric session
-        // (chunk-B M-2). The expo-local-authentication test stub resolves
+        // getMnemonic gates on a valid biometric session. The expo-local-authentication test stub resolves
         // authenticateAsync with success: true, so this proceeds.
         const storedMnemonic = await SeedManager.withBiometricAction('test: read mnemonic', action => SeedManager.getMnemonic(action));
         expect(storedMnemonic).not.toBeNull();
@@ -306,7 +305,7 @@ describe('CloudBackupV2 - encrypted mnemonic round-trip', () => {
     });
 });
 
-describe('SeedManager - biometric gating of key material (audit 2026-06-10)', () => {
+describe('SeedManager - biometric gating of key material', () => {
     beforeEach(() => {
         resetAllStorage();
         SeedManager.clearBiometricSession();

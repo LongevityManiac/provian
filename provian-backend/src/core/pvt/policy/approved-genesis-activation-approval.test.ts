@@ -216,7 +216,7 @@ describe('the admit case is a REAL signature, and every conjunct has a control',
   });
 
   it('RED CONTROL — a FORGERY: the configured key hash claimed over another key\'s signature', () => {
-    // MUTATION SURVIVOR M6, closed. Removing the real `verifySshApprovalSignature`
+    // A MUTATION SURVIVOR, closed. Removing the real `verifySshApprovalSignature`
     // call left the whole suite green, because every existing case was already
     // caught EARLIER — by the key-hash equality or by the frozen-digest check.
     // Nothing ever presented a signature bearing the CONFIGURED key's hash whose

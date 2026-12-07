@@ -245,7 +245,7 @@ export interface ReceivedProofOutcome {
 /**
  * Each batch's tree, built once and shared by every received PE of that batch. Proving the PEs of a
  * batch one by one used to rebuild its whole tree per PE — on the phone (interpreted SHA-256) that
- * was minutes of one unbroken block for a few thousand PEs (live, 2026-10-23).
+ * was minutes of one unbroken block for a few thousand PEs.
  */
 export interface BatchTrees {
     readonly relay: Map<string, { readonly rootOk: boolean; readonly at: ReadonlyMap<string, number>; readonly proofOf: (i: number) => string[] }>;

@@ -6,9 +6,8 @@ import type { Firestore, Transaction, DocumentSnapshot } from 'firebase-admin/fi
 import { prepareDemotedMeterRetention } from '../../meter/retire-demoted-meter-keys';
 import { privateRetentionCollection } from '../../provenance/private-retention';
 /**
- * Per-identity economic aggregates, maintained AT ACCRUAL TIME (M5
- * close-out — the subsystem `economic-projection.ts`'s header returned rather
- * than half-build).
+ * Per-identity economic aggregates, maintained AT ACCRUAL TIME (the subsystem
+ * `economic-projection.ts`'s header returned rather than half-build).
  *
  * WHAT IT IS. One document per `pe_history` identity key
  * (`pe_economic_aggregates/{identity}`), holding — for each of the two roles a
@@ -762,7 +761,7 @@ export async function mutatePeHistoryRowWithAggregate(
       retainLocation();
       return { outcome: 'precondition_failed' as const, before };
     }
-    // PE meter cost pass (2026-10-04): settlement no longer re-reads each act's status, so DEMOTING
+    // PE meter: settlement no longer re-reads each act's status, so DEMOTING
     // a metered act is where its earnings are withdrawn — in this transaction. Every claim carrying
     // the act must still be `pending` (or already void): each is voided, or trimmed of the act; a
     // claim that has gone further (registered, aggregated into a payout, settled) refuses the
@@ -826,7 +825,7 @@ export async function mutatePeHistoryRowWithAggregate(
       txn.set(legacyRef, patch, { merge: true });
     }
     retireTerminal();
-    // Phase 1: keep the operator-console disposition rollup current when a
+    // Keep the operator-console disposition rollup current when a
     // post-seal change moves a row's mint_disposition (e.g. pending_evidence →
     // eligible). Blind, same-transaction, keyed on the row's ORIGINAL seal day
     // (before.timestamp) so it lands on the bucket the seal-time increment used.

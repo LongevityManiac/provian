@@ -147,7 +147,7 @@ export interface StandardInletCandidate extends InletCandidateBase {
    */
   readonly split?: ProposedPeSplit;
   /**
-   * round 2 — set by the source on a FROZEN split's re-offered legs when the split was
+   * Set by the source on a FROZEN split's re-offered legs when the split was
    * frozen at the sealed base and the corroboration lift has since landed (`lateLiftFor`). Each
    * act leg registered late then gets its top-up row in the same transaction, so a leg that
    * registers after the top-up sweep window still receives its lift.

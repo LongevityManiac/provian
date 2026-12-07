@@ -1,6 +1,5 @@
 /**
- * What an answer to `POST /v1/archive/mobile/pay` means for the person's money (PE Archive
- * human-path run, 2026-10-07; reviewer defect 1).
+ * What an answer to `POST /v1/archive/mobile/pay` means for the person's money.
  *
  * The sheet tells the person "Nothing was charged" for every `refused`. So `refused` may only ever be
  * an answer the RELAY gave and named before (or instead of) taking money. A bare 503 from Cloud Run

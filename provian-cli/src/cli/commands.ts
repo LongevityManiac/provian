@@ -14,7 +14,7 @@
  * `provian report` was REMOVED — "an agent declaring
  * its own work has no path to a PE, minting or record-only." The command's input
  * was the agent's own description of its work. Invoking it now returns an error
- * naming the ruling and touches neither credentials nor the network. Work on a
+ * stating that rule and touches neither credentials nor the network. Work on a
  * registered machine is recorded by the observer daemon, which observes it.
  */
 
@@ -137,7 +137,7 @@ export async function run(argv: string[]): Promise<CommandResult | null> {
     // PE meter: this machine's own PEs (the relay keeps none).
     case 'pes':
       return cmdPes(positionals, flags);
-    // Commons institutions - Workstream 4
+    // Commons institutions
     case 'pay-agent':
       return cmdPayAgent(flags);
     case 'create-escrow':

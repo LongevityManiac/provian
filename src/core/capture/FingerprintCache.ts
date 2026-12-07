@@ -3,9 +3,8 @@
  *
  * Purpose: keep the mobile WebView surface from re-submitting an
  * `ai_conversation` PE with the same `session_fingerprint_hash` that was
- * already accepted by the relay. The relay enforces a 24-hour dedup window
- * (PHASE_2B_DESIGN_NOTES.md §5); this local cache matches that horizon so
- * the client stops emitting duplicates at the source.
+ * already accepted by the relay. The relay enforces a 24-hour dedup window;
+ * this local cache matches that horizon so the client stops emitting duplicates at the source.
  *
  * Storage layout:
  *   key   = 'provian/capture/fingerprint_cache_v1'

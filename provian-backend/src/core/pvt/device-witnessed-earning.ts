@@ -10,7 +10,7 @@
  *
  * This module is the record-time overlay that lifts both fences for the families
  * a body-bound daemon genuinely witnesses. It is the exact parallel of the
- * sovereign per-occurrence agent-key binding (, `routes/sovereign-pe.ts`):
+ * sovereign per-occurrence agent-key binding (`routes/sovereign-pe.ts`):
  * there the agent's own-key signature over the occurrence IS the evidence; here
  * the device's authenticated per-request body binding (DeviceSignature/SE, or a
  * verified X-Provian-Body-HMAC on a bearer credential) IS the evidence. In both

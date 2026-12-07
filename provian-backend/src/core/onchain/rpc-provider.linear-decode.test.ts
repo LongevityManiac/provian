@@ -118,7 +118,7 @@ describe('LinearDecodeJsonRpcProvider decodes exactly what ethers decodes', () =
   });
 });
 
-describe('every provider the relay builds decodes linearly (review r1: the builder was untested)', () => {
+describe('every provider the relay builds decodes linearly (the builder itself is under test)', () => {
   const ENV = {
     BASE_RPC_URL: 'https://primary.example/base',
     BASE_RPC_OPERATOR_ID: 'primary-base',

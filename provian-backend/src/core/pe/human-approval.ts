@@ -1,5 +1,5 @@
 /**
- * HUMAN APPROVAL PE (Trust Layer build §2.10,).
+ * HUMAN APPROVAL PE.
  *
  * A human wallet signs an approval PE at its existing attestation tier (the phone's device-bound
  * mobile lane); an agent PE cites it as a `pe:<approval pe id>` origin; the vocabulary counts it
@@ -7,7 +7,7 @@
  * the agent). The approval reference is METADATA ONLY: an agent wallet id, an optional subject PE
  * id and/or subject content hash, and a decision code — never a title, a note, or any free text.
  *
- * The row is `eligible` in the signed matrix (, superseding 's record_only pin): a
+ * The row is `eligible` in the signed matrix: a
  * biometric-signed approval is the approver's own witnessed act and mints once at its witness-class
  * base, anchored on the approval request id (`core/pvt/human-approval-earning.ts`). It is not a
  * settlement signal on the target: citing it moves no share and adds nothing to the target's price.

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { isValidTimestamp, safeFormatDate } from './safeDate';
 
-// Pass-3 #14: date-fns `format(new Date(bad))` throws RangeError('Invalid time
+// date-fns `format(new Date(bad))` throws RangeError('Invalid time
 // value'). A crafted promise QR/deep-link can carry a non-numeric dueDate/
 // timestamp that persists and then crashes the whole Promises tab on every
 // render. safeFormatDate must NEVER throw — it returns a fallback instead.

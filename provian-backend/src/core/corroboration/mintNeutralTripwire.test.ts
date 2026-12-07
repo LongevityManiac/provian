@@ -1,7 +1,7 @@
 /**
- * MINT-NEUTRAL TRIPWIRE (Pass-2 #31 future-proofing).
+ * MINT-NEUTRAL TRIPWIRE.
  *
- * Product decision (2026-06-29): client-submitted peer corroboration is
+ * Product rule: client-submitted peer corroboration is
  * MINT-NEUTRAL — it writes only `client_corroboration_*` markers and must NEVER
  * write `corroboration_status` (the field the PVT9 claim inlet reads to grant the
  * corroborated 1.1x tier). Promoting a client marker into corroboration_status
@@ -59,7 +59,7 @@ describe('mint-neutral tripwire: client_corroboration_* must not flow into corro
     }
     // If this fails, a new code path may be promoting a mint-neutral client
     // corroboration marker into the mint-driving corroboration_status. Review it
-    // against the sybil/anti-collusion analysis (OPEN_ITEMS WS-FixtureFidelity-3)
+    // against the sybil/anti-collusion analysis
     // before allowlisting.
     expect(offenders).toEqual([]);
   });

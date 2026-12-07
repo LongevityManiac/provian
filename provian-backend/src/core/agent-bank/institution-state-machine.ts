@@ -116,7 +116,7 @@ export const HUMAN_JOB_STATES = [
  * adjudicates — escrow `disputed`→`resolved` and bond_claim
  * `filed`→`upheld`|`dismissed` but recording a COURT VERDICT on an escrow
  * dispute itself requires the underlying escrow's Base-final settlement
- * receipt (Pass-3 #1, now machine-enforced), so court_dispute
+ * receipt (machine-enforced), so court_dispute
  * pending→resolved is economic. Every other declared edge is record-only
  * process truth: panel assignment, evidence-window advance, deadline
  * escalations, and the general-dispute verdict record (a general-dispute

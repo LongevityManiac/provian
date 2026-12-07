@@ -1,7 +1,7 @@
 /**
  * Adversarial tests for the agent-owned device-registration auth path.
  *
- * Covers (BUILD SPEC items 1, 2, 3):
+ * Covers:
  *   - consumeAgentDeviceToken: happy path, expired, used, wrong-type fallthrough,
  *     missing wallet, inactive (suspended/revoked) wallet, double-consume (single
  *     use) - all transactionally, all fail-closed.
@@ -9,7 +9,7 @@
  *     valid agent-device token; falls through to the human path for a human
  *     device_registration token; 401 on a wrong-state agent-device token; 503 on a
  *     transaction infra error; pvn_live_ delegates to the agent API path.
- *   - SCOPE-ISOLATION (M1, CRITICAL): the agent-auth middleware (the gate on
+ *   - SCOPE-ISOLATION (CRITICAL): the agent-auth middleware (the gate on
  *     rotate-key/transfer-record/link-human/governance) 401s a
  *     no-colon bare token, so the agent_device_registration token cannot
  *     authenticate any of those routes.
@@ -132,7 +132,7 @@ function agentDeviceToken(overrides: Record<string, unknown> = {}) {
 // consumeAgentDeviceToken
 // ---------------------------------------------------------------------------
 
-describe('consumeAgentDeviceToken (BUILD SPEC item 1)', () => {
+describe('consumeAgentDeviceToken', () => {
   it('happy path: returns { kind: wallet } and marks the token used', async () => {
     const { db, store } = makeDb({
       setup_tokens: new Map([[HEX64, agentDeviceToken()]]),
@@ -192,11 +192,11 @@ describe('consumeAgentDeviceToken (BUILD SPEC item 1)', () => {
     });
     const result = await consumeAgentDeviceToken(db, HEX64, REGISTRATION_ID);
     expect(result.kind).toBe('deny');
-    // M4: a denied agent-device attempt does NOT consume the token (no write past the deny).
+    // A denied agent-device attempt does NOT consume the token (no write past the deny).
     expect(store.setup_tokens.get(HEX64)?.used).toBe(false);
   });
 
-  it('suspended agent wallet -> deny (M3 revalidation)', async () => {
+  it('suspended agent wallet -> deny (revalidation)', async () => {
     const { db } = makeDb({
       setup_tokens: new Map([[HEX64, agentDeviceToken()]]),
       agent_wallets: new Map([['wallet_aw_1', activeWallet({ status: 'suspended' })]]),
@@ -205,7 +205,7 @@ describe('consumeAgentDeviceToken (BUILD SPEC item 1)', () => {
     expect(result.kind).toBe('deny');
   });
 
-  it('revoked agent wallet -> deny (M3 revalidation)', async () => {
+  it('revoked agent wallet -> deny (revalidation)', async () => {
     const { db } = makeDb({
       setup_tokens: new Map([[HEX64, agentDeviceToken()]]),
       agent_wallets: new Map([['wallet_aw_1', activeWallet({ status: 'revoked' })]]),
@@ -271,8 +271,8 @@ function mockReqRes(authHeader?: string) {
   return { req, res, next };
 }
 
-describe('createDeviceRegisterAuth routing (BUILD SPEC items 1, 2)', () => {
-  it('valid agent-device token -> sets req.agentWallet and NEVER req.user (M2)', async () => {
+describe('createDeviceRegisterAuth routing', () => {
+  it('valid agent-device token -> sets req.agentWallet and NEVER req.user', async () => {
     const { db } = makeDb({
       setup_tokens: new Map([[HEX64, agentDeviceToken()]]),
       agent_wallets: new Map([['wallet_aw_1', activeWallet()]]),
@@ -373,10 +373,10 @@ describe('createDeviceRegisterAuth routing (BUILD SPEC items 1, 2)', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Cross-coercion regression (item 3)
+// Cross-coercion regression
 // ---------------------------------------------------------------------------
 
-describe('human/agent cross-coercion (BUILD SPEC item 3)', () => {
+describe('human/agent cross-coercion', () => {
   it('an agent_device_registration token CANNOT set req.user', async () => {
     const { db } = makeDb({
       setup_tokens: new Map([[HEX64, agentDeviceToken()]]),
@@ -407,7 +407,7 @@ describe('human/agent cross-coercion (BUILD SPEC item 3)', () => {
 });
 
 // ---------------------------------------------------------------------------
-// SCOPE ISOLATION (M1, CRITICAL) - item 2
+// SCOPE ISOLATION (CRITICAL)
 // ---------------------------------------------------------------------------
 //
 // The dedicated register-scoped middleware is the ONLY place the bare 64-hex
@@ -417,7 +417,7 @@ describe('human/agent cross-coercion (BUILD SPEC item 3)', () => {
 // separator). A bare 64-hex token has no colon, so it can never authenticate
 // there. We prove the gate rejects it.
 
-describe('SCOPE ISOLATION: agent-auth middleware rejects a no-colon token (M1)', () => {
+describe('SCOPE ISOLATION: agent-auth middleware rejects a no-colon token', () => {
   it('createAgentAuthMiddleware 401s a bare 64-hex agent_device_registration token', async () => {
     // Even if such a token doc exists, the agent-auth gate never reads it: it
     // rejects on credential SHAPE (no colon) before any Firestore lookup.

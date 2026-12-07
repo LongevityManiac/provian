@@ -6,7 +6,7 @@
  * `acquireCycleLease` refuses a non-`active` cycle forever with `cycle_closed` so a single
  * `batch_approval_refused` / `batch_unsettleable` / `fee_limit` / `transaction_limit` stop
  * used to block EVERY later settlement run until UTC midnight. One ineligible PE in one
- * batch was enough. (Found by M7's fork harness; carried in OPEN_ITEMS until this module.)
+ * batch was enough. (Found by the fork harness.)
  *
  * THE FIX, AND WHY IT IS SHAPED THIS WAY: on `cycle_closed`, supersede with a suffixed cycle
  * id (`-r2`, `-r3`, …) ONLY when the closed cycle has NO unresolved batch at all. This is

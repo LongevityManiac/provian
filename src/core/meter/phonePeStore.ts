@@ -184,7 +184,7 @@ export interface InFlightBatch {
 export interface MeterAnchorProofWire {
     readonly day: string;
     readonly anchor_batch_id: string;
-    /** 2026-10-10: the intra-day anchor segment (`<day>:<n>`) the batch was anchored in; absent for the day's close anchor. */
+    /** The intra-day anchor segment (`<day>:<n>`) the batch was anchored in; absent for the day's close anchor. */
     readonly segment?: number;
     readonly leaf_index: number;
     readonly leaf_count: number;

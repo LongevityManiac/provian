@@ -1,5 +1,5 @@
 /**
- * Requester-named disclosure (2026-10-10) — plain-language rendering of a request and an answer,
+ * Requester-named disclosure — plain-language rendering of a request and an answer,
  * shared by the presenter screen (what is about to be disclosed) and the requester screen (what
  * was asked, what came back). Pure; every string is an i18n key under `trustLayer.disclosure`.
  */

@@ -30,7 +30,7 @@ export const PRESENTATION_DEFAULT_TTL_SECONDS = 300;
 
 // Requester-binding bounds — MUST mirror the relay (core/presentation/types.ts).
 // Checked ON-DEVICE before the biometric burn so a malformed / hostile challenge
-// cannot strand a burn (F9): the relay would reject it AFTER the burn is spent.
+// cannot strand a burn: the relay would reject it AFTER the burn is spent.
 export const PRESENTATION_CHALLENGE_MIN_LEN = 16;
 export const PRESENTATION_CHALLENGE_MAX_LEN = 512;
 export const PRESENTATION_AUDIENCE_MAX_LEN = 512;
@@ -69,7 +69,7 @@ export function parseChallengeQr(data: string): { audience: string; challenge: s
   const audience = typeof o.audience === 'string' ? o.audience.trim() : '';
   const challenge = typeof o.challenge === 'string' ? o.challenge.trim() : '';
   if (validateRequesterBinding({ audience, challenge }).ok !== true) return null;
-  // §2.6: the requester's named predicates ride the envelope; a malformed list is not a valid request.
+  // The requester's named predicates ride the envelope; a malformed list is not a valid request.
   const predicates = normalizePredicateRequests(o.predicates);
   if (predicates === null) return null;
   return { audience, challenge, predicates };
@@ -91,7 +91,7 @@ export function presenterMatchesCounterparty(payload: unknown, counterparty: str
   return (addr.length > 0 && addr === cp) || (sub.length > 0 && sub === cp);
 }
 
-/** The presenter identity to SHOW on a verify result card (F8), from the payload. */
+/** The presenter identity to SHOW on a verify result card, from the payload. */
 export function extractPresenterLabel(payload: unknown): string | null {
   if (typeof payload !== 'object' || payload === null) return null;
   const p = payload as Record<string, unknown>;
@@ -102,7 +102,7 @@ export function extractPresenterLabel(payload: unknown): string | null {
 
 export type PresentationTier = 'pe_fact' | 'reputation';
 
-/** §2.6: five comparisons + set membership (`in` over a numeric set). Mirrors the backend byte-for-byte. */
+/** Five comparisons + set membership (`in` over a numeric set). Mirrors the backend byte-for-byte. */
 export type PredicateOp = 'gte' | 'gt' | 'lte' | 'lt' | 'eq' | 'in';
 export const PREDICATE_OPS: readonly PredicateOp[] = ['gte', 'gt', 'lte', 'lt', 'eq', 'in'];
 export const PREDICATE_SET_MAX = 64;
@@ -112,7 +112,7 @@ export interface PredicateRequest {
   threshold?: number;
   set?: number[];
 }
-/** A predicate the presenter answered — the requester's predicate plus its boolean result (§2.6). */
+/** A predicate the presenter answered — the requester's predicate plus its boolean result. */
 export interface ReputationPredicateResult {
   field: string;
   op: PredicateOp;
@@ -173,7 +173,7 @@ export function normalizePredicateRequests(raw: unknown): PredicateRequest[] | n
 }
 
 /**
- * §2.4: evaluate one predicate LOCALLY against the presenter's own live vocabulary,
+ * Evaluate one predicate LOCALLY against the presenter's own live vocabulary,
  * so the presenter can PREVIEW the yes/no it is about to co-sign before the burn.
  * Mirrors the backend's comparison semantics (the relay recomputes and co-signs the
  * authoritative result; this is a preview only). A field the vocabulary does not
@@ -333,7 +333,7 @@ export interface HumanPresentationParams {
   /** For pe_fact: the PEs to present, each with its OWN anchored envelope_hash. */
   peFacts?: PeFact[];
   disclosure?: DisclosureDirective;
-  /** 2026-10-10: the requester-named disclosure answers (reputation tier). */
+  /** The requester-named disclosure answers (reputation tier). */
   disclosures?: DisclosureAnswerInput[];
   /** the requester's challenge envelope. When SIGNED (and already verified on device), the
    * binding is v2 (requester + chal_exp) and the envelope rides to `/present` as `challenge_envelope`.
@@ -360,7 +360,7 @@ export interface HumanPresentationRequestBody {
   pop: { scheme: 'eip191_secp256k1'; signature: string };
   pe_facts?: { pe_id: string; envelope_hash: string; pe?: Record<string, unknown>; inclusion?: Record<string, unknown> }[];
   disclosure?: { redact: string[]; predicates: PredicateRequest[]; share?: string[] };
-  /** 2026-10-10: one answer per disclosure request the signed challenge names. */
+  /** One answer per disclosure request the signed challenge names. */
   disclosures?: { request: CanonicalDisclosureRequest; election: DisclosureElection; records?: { pe_id: string; pe_hash: string; pe: Record<string, unknown>; inclusion: Record<string, unknown> }[] }[];
   /** the SIGNED challenge envelope this presentation answers (absent for an unsigned challenge). */
   challenge_envelope?: ChallengeEnvelope;

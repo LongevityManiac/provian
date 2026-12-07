@@ -126,7 +126,7 @@ export interface AgentWalletDocument {
    * dependency in trust scoring. USD-denominated thresholds (bond trust
    * discount, arbitrator eligibility) keep using economic_activity_usd;
    * the bond trust discount now ALSO consumes PVT metrics directly (see
-   * Workstream 2 Q-3 / PVT-aware trust discount).
+   * PVT-aware trust discount).
    *
    * Optional for backwards compat. Backfill migration writes '0'.
    */
@@ -387,7 +387,7 @@ export interface CreateAgentWalletRequest {
   challenge_id: string;     // From GET /v1/agent/wallet/challenge
   signature: string;        // ECDSA signature over the challenge bytes
 
-  // HIGH-2 (Wave 4): when parent_wallet_id is set, parent_proof_of_authorization
+  // When parent_wallet_id is set, parent_proof_of_authorization
   // is REQUIRED. The parent fetches a challenge from
   // GET /v1/agent/wallet/parent-challenge?parent_wallet_id=&child_address=
   // bound to {parent_wallet_id, child_address}, signs it with the parent's
@@ -460,9 +460,9 @@ export interface WelcomeMessage {
     base_only_by_design: { governance: string; pe_anchor: string; protocol_pointer: string };
   };
   /**
-   * A9 : gate-aware. Pre-flip, a deliberately-dark surface is served as
-   * `{ url, opens_at_launch: true }` instead of a bare dead link; at the flip
-   * every entry is a plain live URL string again.
+   * Gate-aware: a deliberately-dark surface is served as
+   * `{ url, opens_at_launch: true }` instead of a bare dead link; a live
+   * surface is a plain URL string.
    */
   start_here: Record<string, string | { url: string; opens_at_launch: true }>;
   get_started: string;

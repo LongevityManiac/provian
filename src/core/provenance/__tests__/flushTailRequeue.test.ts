@@ -1,5 +1,5 @@
 /**
- * [Audit Pass-3 #40] flushQueueInternal must re-queue ONLY the un-written tail.
+ * flushQueueInternal must re-queue ONLY the un-written tail.
  *
  * Bug: a mid-batch addPEToHotTier failure re-queued the WHOLE batch, so the
  * already-persisted head was written a SECOND time on the next flush (physical

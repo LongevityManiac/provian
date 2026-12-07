@@ -1,6 +1,6 @@
 /**
  * Accrual-time economic aggregates — the per-row arithmetic, the transactional
- * writer, and the mutation primitive (M5 close-out).
+ * writer, and the mutation primitive.
  *
  * Negative-control doctrine : every guard here is shown FAILING on a
  * deliberately violating input, in-suite and permanently. The three recurring

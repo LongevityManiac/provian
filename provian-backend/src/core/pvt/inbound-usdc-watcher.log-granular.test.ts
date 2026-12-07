@@ -1,5 +1,5 @@
 /**
- * F-A6 — the inbound USDC watcher seals the LOG-GRANULAR canonical
+ * The inbound USDC watcher seals the LOG-GRANULAR canonical
  * identity EXPLICITLY, matching the outbound watcher's fix.
  *
  * The inbound emit metadata carries `tx_hash` + `log_index` as SEPARATE fields
@@ -86,7 +86,7 @@ async function sealedCanonicalId(txHash: string, logIndex: number): Promise<unkn
   return (genPEMock.mock.calls[0][1] as { observedCanonicalEventId?: unknown }).observedCanonicalEventId;
 }
 
-describe('inbound USDC watcher — explicit log-granular canonical identity (F-A6 /)', () => {
+describe('inbound USDC watcher — explicit log-granular canonical identity', () => {
   it('seals chainId:txHash:logIndex explicitly, NOT the bare tx hash', async () => {
     const tx = testTxHash('one-tx-two-deposits');
     const idLog0 = await sealedCanonicalId(tx, 0);

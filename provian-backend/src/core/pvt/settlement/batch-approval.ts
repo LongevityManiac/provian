@@ -457,8 +457,8 @@ export async function approveBatchForSettlement(
       // The claim id the criteria DERIVE must be the claim id being settled. A batch that
       // settles a different claim than the PE it evaluated is not the batch that was judged.
       //
-      // M9: derived FOR THE MEMBER'S LEG. `verdict.claimId` comes from `deriveClaimId(pe)`,
-      // which is the `sole` derivation and takes no leg, so comparing it directly refused every
+      // Derived FOR THE MEMBER'S LEG. `verdict.claimId` comes from `deriveClaimId(pe)`,
+      // which is the `sole` derivation and takes no leg, so comparing it directly would refuse every
       // `agent`/`beneficiary` member with `claim_id_mismatch` — i.e. every split act, before
       // signing. `deriveLegClaimId(pe,'sole')` delegates to `deriveClaimId`, so the single-payee
       // case is byte-identical to what this line did before.

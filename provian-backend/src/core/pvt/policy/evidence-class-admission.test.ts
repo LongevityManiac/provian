@@ -105,7 +105,7 @@ describe('new-type intake — a never-seen type RECORDS at every class and never
   });
 });
 
-describe('§2.9 — hardware-rooted = 4.0× on an eligible named row; nothing else moves', () => {
+describe('hardware-rooted = 4.0× on an eligible named row; nothing else moves', () => {
   const named = 'coding_session';
   it('lifts the named row to the hardware base on the evidence-priced table at hardware_full → exactly 4.0 base points', () => {
     const lifted = withWitnessClassOverride(policy, named, 'hardware_rooted');
@@ -133,7 +133,7 @@ describe('§2.9 — hardware-rooted = 4.0× on an eligible named row; nothing el
   });
 });
 
-describe('§2.8 — the gate: class admission is "no named ruling", never a read failure', () => {
+describe('the gate: class admission is "no named ruling", never a read failure', () => {
   function db(opts: { pointer?: Record<string, unknown> | null; queue?: Record<string, unknown> | null; throwOn?: 'pointer' | 'queue' }): Firestore {
     const doc = (data: Record<string, unknown> | null | undefined, throws: boolean) => ({
       get: async () => {

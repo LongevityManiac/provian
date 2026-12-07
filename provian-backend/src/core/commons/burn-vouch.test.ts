@@ -1,5 +1,5 @@
 /**
- * work package O4 — VOUCH under the RAIL HANDSHAKE (fold, 6-09-04) + RED controls.
+ * VOUCH under the RAIL HANDSHAKE (fold) + RED controls.
  *
  * A vouch is a TRUST ACT and is now GATED: it commits ONLY behind a live
  * REPUTATION-tier handshake (a burn-backed reputation presentation the voucher
@@ -109,7 +109,7 @@ beforeEach(() => {
   coll(store, 'agent_wallets').set('aw1', { id: 'aw1', agent_id: 'agent1' });
 });
 
-describe('O4 vouch — happy path (reachability)', () => {
+describe('vouch — happy path (reachability)', () => {
   it('a live reputation handshake to the vouchee stakes a vouch; lookups resolve; backing burn recorded', async () => {
     const burnId = seedHandshake(store, 'aw1', TARGET, NOW - 1000, { burnId: 'burnA' });
     const r = await stakeVouch(makeDeps(store), { walletId: 'aw1', agentWallet: VOUCHER, targetAgentId: TARGET, note: 'solid work', nowMs: NOW });
@@ -136,7 +136,7 @@ describe('O4 vouch — happy path (reachability)', () => {
   });
 });
 
-describe('O4 vouch — RED controls (gate)', () => {
+describe('vouch — RED controls (gate)', () => {
   it('RED missing-handshake: no live reputation presentation → 428 (a fresh one then passes)', async () => {
     // Empty population: no presentation seeded. Must refuse, not pass vacuously.
     const r = await stakeVouch(makeDeps(store), { walletId: 'aw1', agentWallet: VOUCHER, targetAgentId: TARGET, nowMs: NOW });
@@ -183,7 +183,7 @@ describe('O4 vouch — RED controls (gate)', () => {
   });
 });
 
-describe('O4 vouch — RED controls (act validity)', () => {
+describe('vouch — RED controls (act validity)', () => {
   it('RED self-vouch: an agent cannot vouch for itself (even with a live handshake)', async () => {
     seedHandshake(store, 'aw1', 'agent1', NOW - 1000);
     const r = await stakeVouch(makeDeps(store), { walletId: 'aw1', agentWallet: VOUCHER, targetAgentId: 'agent1', nowMs: NOW });

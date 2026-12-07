@@ -39,6 +39,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
-  console.error('[wp4-standard-lane-gate-probe] failed:', err);
+  console.error('[standard-lane-gate-probe] failed:', err);
   process.exit(1);
 });

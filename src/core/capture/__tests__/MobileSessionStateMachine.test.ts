@@ -518,7 +518,7 @@ describe('computeActiveDurationMs', () => {
     });
 });
 
-describe('MobileSessionStateMachine: input on a surface still on screen reopens a session (2026-10-17)', () => {
+describe('MobileSessionStateMachine: input on a surface still on screen reopens a session', () => {
     const grok = { provider: 'grok', sessionId: null, boundaryMode: 'timestamp_gap' as const, timestampGapMs: 60_000 };
 
     it('RED: after a Grok timestamp gap ends the session, typing again starts a new one without a foreground change', () => {

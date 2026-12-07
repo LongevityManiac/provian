@@ -5,7 +5,7 @@ set -euo pipefail
 #
 # Sends a REAL test push to a wallet's registered tokens via the deployed
 # POST /v1/internal/admin/test-push endpoint, so you can confirm delivery on a
-# physical device (Expo AND native FCM) before the C4/#1 device gates run.
+# physical device (Expo AND native FCM) before the on-device push checks run.
 #
 # Usage:
 #   ./scripts/send-test-push.sh <user_id | 0xWalletAddress> [title] [body]

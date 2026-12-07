@@ -1,5 +1,5 @@
 /**
- * settlePromise - corroboration emits with a REAL target hash (Pass-2 #5).
+ * settlePromise - corroboration emits with a REAL target hash.
  *
  * The HIGH finding's third primary economic flow. escrow (escrow.completeJob.test.ts)
  * and jobs (jobs.deliver.test.ts) both had dedicated emit-site coverage; settlePromise
@@ -65,7 +65,7 @@ jest.mock('./chain-registry', () => ({
 
 jest.mock('../corroboration/CorroborationManager', () => ({
   emitBackendCorroboration: jest.fn(),
-  // Pass-2 #5: settlePromise now resolves the REAL target PE hash before
+  // settlePromise resolves the REAL target PE hash before
   // emitting. Return a non-empty hash so the emit fires.
   resolveTargetPeHash: jest.fn().mockResolvedValue('hash_promise_created'),
 }));
@@ -138,7 +138,7 @@ beforeEach(() => {
   mockResolveTargetPeHash.mockResolvedValue('hash_promise_created');
 });
 
-describe('settlePromise - corroboration emits with a REAL target hash (Pass-2 #5)', () => {
+describe('settlePromise - corroboration emits with a REAL target hash', () => {
   it('resolves the promise_created PE hash and passes it (never the empty string), attributed to system', async () => {
     const { deps } = makeDeps();
 

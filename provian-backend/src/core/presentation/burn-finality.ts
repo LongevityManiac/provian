@@ -8,7 +8,7 @@
  * recorded burn: `burn_consumptions/{burn_id}` is untouched by anything here.
  *
  * This module runs the 12-block finality check (`verifyEvmPvtBurn`, default acceptance — the same
- * verifier every burn used before this ruling) on every provisional burn and moves it, once, to:
+ * verifier every burn used before provisional burns) on every provisional burn and moves it, once, to:
  *
  * final — the burn reached finality (in any block: a same-tx re-inclusion after a reorg keeps its
  * benefit). Terminal.

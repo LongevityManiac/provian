@@ -97,12 +97,12 @@ describe('(A) mobileChatVerifiedFields — the wiring decision', () => {
 });
 
 // ---------------------------------------------------------------------------
-// (A2) (WS2) — the DEVICE-route gate. Same pure logic as mobile, but the
+// the DEVICE-route gate. Same pure logic as mobile, but the
 // device route is NOT inherently body-bound, so a bearer daemon with no body
 // HMAC must stay record_only. The bodyBound=false case is the RED control for
 // the gate the desktop path adds.
 // ---------------------------------------------------------------------------
-describe('(A2) deviceChatVerifiedFields — the bodyBound gate', () => {
+describe('deviceChatVerifiedFields — the bodyBound gate', () => {
   it('body-bound ai_conversation → the SAME overlay the mobile path produces', () => {
     expect(deviceChatVerifiedFields({ actionType: 'ai_conversation', bodyBound: true, sessionFingerprintHash: FP, surface: 'desktop_foreground' }))
       .toEqual(mobileChatVerifiedFields({ actionType: 'ai_conversation', sessionFingerprintHash: FP, surface: 'mobile_wrapper' }));
@@ -293,7 +293,7 @@ describe('(B) a mobile ai_conversation MINTS; without the overlay it does not', 
 });
 
 // ---------------------------------------------------------------------------
-// (C) (WS2) — the DESKTOP device path MINTS when body-bound; the SAME
+// (C) — the DESKTOP device path MINTS when body-bound; the SAME
 //     submission from a NON-body-bound bearer daemon does not. This is the
 //     money-outcome proof for the device route (integration_source =
 //     device_pe_submit), with the bodyBound gate as its RED control.
@@ -340,8 +340,8 @@ describe('(C) a body-bound DESKTOP ai_conversation MINTS; a non-body-bound one d
   });
 
   it('RED CONTROL: the SAME desktop chat from a NON-body-bound bearer daemon seals record_only, 0', async () => {
-    // bodyBound=false → empty overlay → the fence holds, exactly the pre-WS2
-    // behaviour every device ai_conversation PE had. This is the gate the
+    // bodyBound=false → empty overlay → the fence holds, exactly the
+    // behaviour every non-body-bound device ai_conversation PE has. This is the gate the
     // "emitted / seals eligible" failure mode would have slipped past.
     const sealed = await seal(deviceChatParams(false));
     expect(sealed.mint_disposition).toBe('record_only');

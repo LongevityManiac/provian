@@ -2,7 +2,7 @@ import type { BiometricAction } from '../security/biometricAction';
 /**
  * ProvenanceChainAnalyzer - PE Chain Analysis for Anomaly Detection
  *
- * Phase 3: Behavioral Anomaly Detection
+ * Behavioral Anomaly Detection
  *
  * Analyzes the PE chain for a given agent action to detect:
  *
@@ -160,7 +160,7 @@ class ProvenanceChainAnalyzer {
         requestType: string,
         lookbackMinutes: number = 30, biometricAction?: BiometricAction
     ): Promise<ChainAnalysisResult> {
-        // SECURITY FIX: M-23 - Fail closed: if PE retrieval fails, return anomaly result
+        // Fail closed: if PE retrieval fails, return anomaly result
         let recentPEs: ProvenanceEnvelope[];
         try {
             recentPEs = await this.getAgentPEs(agentId, lookbackMinutes, biometricAction);
@@ -467,7 +467,7 @@ class ProvenanceChainAnalyzer {
         agentId: string,
         lookbackMinutes: number, biometricAction?: BiometricAction
     ): Promise<ProvenanceEnvelope[]> {
-        // SECURITY FIX: M-23 - Fail closed on analysis error.
+        // Fail closed on analysis error.
         // Returning an empty array hides anomalies; instead throw so callers know analysis failed.
         const now = Date.now();
         const startDate = now - lookbackMinutes * 60 * 1000;

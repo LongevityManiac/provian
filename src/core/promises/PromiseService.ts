@@ -119,7 +119,7 @@ export interface PromiseRecord {
     /**
      * The other party proposed NEW terms (a counter) that this device has not received — their
      * terms copy on the relay is encrypted to them. Until the re-shared code or link brings the
-     * terms, nothing here may be accepted or signed over the new digest (2026-10-17).
+     * terms, nothing here may be accepted or signed over the new digest.
      */
     counterTermsPending?: boolean;
     /**
@@ -129,7 +129,7 @@ export interface PromiseRecord {
     counterDigestPending?: string;
     /**
      * The open counter-offer came from the OTHER party, so this device answers it: accept,
-     * counter again, or decline (2026-10-17). Read from the relay — the party that has not
+     * counter again, or decline. Read from the relay — the party that has not
      * signed the current digest is the one who answers — and false right after this device's
      * own counter. See `counterAwaitsMyAnswer`.
      */
@@ -180,7 +180,7 @@ const STORAGE_KEY = 'promises';
 // iCloud / Google Drive promise sync (syncToUserCloud / restoreFromCloud are no-ops).
 
 // ──────────────────────────────────────────────────────────────────────────────
-// Chunk-K: Status Transition & Input Validation Guards
+// Status Transition & Input Validation Guards
 // ──────────────────────────────────────────────────────────────────────────────
 
 /** Maximum byte length for free-text promise fields. AsyncStorage has a ~6MB
@@ -236,10 +236,10 @@ function isFiniteNumber(value: unknown): value is number {
 /**
  * Validate a free-text promise field.
  *
- * Pass-3 #46: the previous implementation only checked `value.length`, which is
+ * The check is type-first: `value.length` alone is
  * `undefined` on a non-string (object/number). `undefined > MAX` is `false`, so
- * a crafted QR / share-link whose `creatorName`/`who` is an object silently
- * bypassed the AsyncStorage-bloat guard and later rendered `[object Object]`.
+ * a crafted QR / share-link whose `creatorName`/`who` is an object would silently
+ * bypass the AsyncStorage-bloat guard and later render `[object Object]`.
  * The `typeof` check closes that hole — an assertion so callers narrow to string.
  */
 function validateTextField(value: unknown, fieldName: string): asserts value is string {
@@ -308,13 +308,13 @@ class PromiseService {
         creatorAddress: string;
         creatorName?: string;
         /**
-         * WS6: pre-supplied id (so callers like NegotiationService use ONE
+         * Pre-supplied id (so callers like NegotiationService use ONE
          * consistent id end-to-end instead of generating their own and then
          * overriding — which orphaned a duplicate 'pending' record).
          */
         id?: string;
         /**
-         * WS6: skip the fire-and-forget relay publish (e.g. CreatePromiseScreen
+         * Skip the fire-and-forget relay publish (e.g. CreatePromiseScreen
          * defers so it can AWAIT publishCreatedPromise for the C11 race). The
          * promise is STILL signed — this only defers WHO calls the relay.
          */
@@ -332,7 +332,7 @@ class PromiseService {
 
         await this.ensureLoaded();
 
-        // Chunk-K: Input validation - length limits on free-text fields
+        // Input validation - length limits on free-text fields
         // to prevent AsyncStorage bloat and potential DoS via QR relay.
         validateTextField(params.theyGave, 'theyGave');
         validateTextField(params.theyOwe, 'theyOwe');
@@ -553,7 +553,7 @@ class PromiseService {
         const promise = this.promises.get(promiseId);
         if (!promise) return null;
 
-        // Chunk-K: Enforce valid transition - only pending promises can be accepted.
+        // Enforce valid transition - only pending promises can be accepted.
         assertValidTransition(promise.status, 'accepted');
 
         const timestamp = Date.now();
@@ -705,7 +705,7 @@ class PromiseService {
     }
 
     /**
-     * Accept the other party's counter-offer (2026-10-17): sign phase `accept` over
+     * Accept the other party's counter-offer: sign phase `accept` over
      * the counter's digest — recomputed here from the terms on this device, which
      * must be the counter's — and record it on the relay. The relay moves to
      * `accepted` only when both parties have signed that digest; this device follows
@@ -777,7 +777,7 @@ class PromiseService {
     }
 
     /**
-     * Decline a counter-offer, or withdraw this device's own (2026-10-17). A
+     * Decline a counter-offer, or withdraw this device's own. A
      * decline signs nothing; the relay records it (either party of a countered
      * promise may), and this device follows only once it has. Terminal.
      */
@@ -813,7 +813,7 @@ class PromiseService {
         const promise = this.promises.get(promiseId);
         if (!promise) return null;
 
-        // Chunk-K: Only accepted or disputed promises can be fulfilled.
+        // Only accepted or disputed promises can be fulfilled.
         assertValidTransition(promise.status, 'fulfilled');
 
         const timestamp = Date.now();
@@ -874,10 +874,9 @@ class PromiseService {
             // Find the creation PE to corroborate
             const creationEvent = promise.events.find(e => e.type === 'created');
             if (creationEvent?.provenanceEnvelopeId) {
-                // WS6: supply the REAL target PE hash (it was hardcoded '' which
+                // Supply the REAL target PE hash (it was hardcoded '' which
                 // the local CorroborationManager rejects). NOTE: on the backend
-                // client-submitted corroboration is MINT-NEUTRAL (2026-06-29
-                // decision) — it records a reputation marker but never grants the
+                // client-submitted corroboration is MINT-NEUTRAL — it records a reputation marker but never grants the
                 // corroborated (1.1x) tier; and this same-user signal is also
                 // rejected server-side as self-corroboration. The local
                 // corroboration_signal PE still records in the chain.
@@ -1130,7 +1129,7 @@ class PromiseService {
         const promise = this.promises.get(promiseId);
         if (!promise) return null;
 
-        // Chunk-K: Only accepted or disputed promises can be marked broken.
+        // Only accepted or disputed promises can be marked broken.
         assertValidTransition(promise.status, 'broken');
 
         const timestamp = Date.now();
@@ -1182,7 +1181,7 @@ class PromiseService {
         const promise = this.promises.get(promiseId);
         if (!promise) return null;
 
-        // Chunk-K: Only accepted promises can be disputed.
+        // Only accepted promises can be disputed.
         assertValidTransition(promise.status, 'disputed');
 
         const timestamp = Date.now();
@@ -1258,7 +1257,7 @@ class PromiseService {
 
     async getActivePromises(): Promise<PromiseRecord[]> {
         const all = await this.getAllPromises();
-        // An open offer or counter is still in play (two-sim proof, 2026-10-17: a countered promise
+        // An open offer or counter is still in play (a countered promise
         // was in neither list, so the person it waited on could not find it).
         return all.filter(p => ACTIVE_LIST_STATUSES.has(p.status));
     }
@@ -1284,7 +1283,7 @@ class PromiseService {
                 return null;
             }
 
-            // Pass-3 #36: identity fields MUST be non-empty STRINGS. The previous
+            // Identity fields MUST be non-empty STRINGS. The previous
             // truthiness-only check (`payload.promiseId && payload.creatorAddress`)
             // passed a numeric/object creatorAddress, which then crashed the scan
             // preview render at `creatorAddress.slice(0, 12)` — a TypeError thrown
@@ -1292,7 +1291,7 @@ class PromiseService {
             if (typeof payload.promiseId !== 'string' || payload.promiseId.length === 0) return null;
             if (typeof payload.creatorAddress !== 'string' || payload.creatorAddress.length === 0) return null;
 
-            // Pass-3 #14: a present dueDate MUST be a finite number, or the preview /
+            // A present dueDate MUST be a finite number, or the preview /
             // list / detail render hits `format(new Date(bad))` which throws. (The
             // required `timestamp` is validated authoritatively at import time.)
             if (payload.dueDate !== undefined && !isFiniteNumber(payload.dueDate)) return null;
@@ -1406,7 +1405,7 @@ class PromiseService {
         const promise = this.promises.get(promiseId);
         if (!promise) return null;
 
-        // Pass-3 #34: status/idempotency guard (its two siblings both have one —
+        // Status/idempotency guard (its two siblings both have one —
         // acceptPromise's assertValidTransition and importAcceptanceFromQR's
         // `status !== 'pending'` check). Without it, an interrupted accept (the
         // local commit landed but the relay side-effect failed) followed by a
@@ -1449,7 +1448,7 @@ class PromiseService {
     }
 
     /**
-     * P4-06: accept a promise the user IMPORTED as the recipient (via the
+     * Accept a promise the user IMPORTED as the recipient (via the
      * E2E-encrypted share link or a scanned QR) directly from PromiseDetail —
      * closing the share-link "Open to accept" dead end, where the imported
      * `owed_to_me` pending promise previously offered only settlement actions
@@ -1487,7 +1486,7 @@ class PromiseService {
         // Only an open (pending) promise is accepted here; an accepted one re-publishes its stored
         // acceptance. Anything else — a promise countered, rejected or settled since the code was
         // made — is refused: accepting it published an EMPTY acceptance signature and reported
-        // success (a re-scanned original code after a counter, R9 /).
+        // success (a re-scanned original code after a counter).
         if (current && current.status !== 'pending'
             && !(current.status === 'accepted' && current.counterpartySignature)) {
             throw new Error(`This promise is ${current.status} now. Open it to see its current terms.`);
@@ -1509,7 +1508,7 @@ class PromiseService {
 
         // Publish the acceptance so the counterparty's device reconciles it.
         // Distinguish "creator doc not present yet" (retry with backoff) from a
-        // hard offline failure — same handling ScanPromiseScreen uses (C11).
+        // hard offline failure — same handling ScanPromiseScreen uses.
         let publishResult = await promiseRelayService.tryPublishAcceptance(promiseId, digest, result.signature, termsCiphertext, biometricAction);
         for (let attempt = 0;publishResult === 'not_found' && attempt < 4;attempt++) {
             await new Promise((res) => setTimeout(res, 500 * (attempt + 1)));
@@ -1524,7 +1523,7 @@ class PromiseService {
     }
 
     /**
-     * P4-06: decline an imported (recipient) pending promise. Marks it rejected
+     * Decline an imported (recipient) pending promise. Marks it rejected
      * locally (a valid pending→rejected transition) and best-effort signals the
      * creator via the relay so their device leaves "awaiting acceptance" instead
      * of hanging on 'pending'. If the creator's relay doc doesn't exist yet the
@@ -1564,7 +1563,7 @@ class PromiseService {
         await this.ensureLoaded();
 
         // A promise already on this phone resolves to ITS record, in its current state — never a
-        // second record, never a reset of its signature phases (R9,). The one thing a
+        // second record, never a reset of its signature phases. The one thing a
         // re-shared code or link may bring is the terms of a counter the other party proposed
         // (this device knows the counter's digest from the relay, not its terms).
         const existing = this.promises.get(qrPayload.promiseId);
@@ -1573,7 +1572,7 @@ class PromiseService {
             return existing;
         }
 
-        // Pass-3 #14: the numeric date fields MUST be finite numbers before we
+        // The numeric date fields MUST be finite numbers before we
         // persist. This is the single choke point BOTH transports pass through
         // (scanned QR via importPromiseFromQR, remote share-link via
         // importPromiseFromShareLink → here). A crafted payload carrying a
@@ -1589,7 +1588,7 @@ class PromiseService {
             return null;
         }
 
-        // Chunk-K: Validate field lengths on QR import. A malicious QR
+        // Validate field lengths on QR import. A malicious QR
         // could embed megabytes of text in theyGave/theyOwe/who to bloat
         // AsyncStorage and slow the app.
         validateTextField(qrPayload.theyGave || '', 'theyGave');
@@ -1654,7 +1653,7 @@ class PromiseService {
 
     /**
      * The local record for a scanned / opened promise code, when this phone already holds that
-     * promise (R9,): resolved to its current state (a counter's terms adopted, see below),
+     * promise: resolved to its current state (a counter's terms adopted, see below),
      * or null for a promise this phone has never seen. The scan screen opens an existing promise
      * instead of previewing the code's terms — which may be terms the promise has moved past.
      */
@@ -1670,7 +1669,7 @@ class PromiseService {
      * A counter's link usually reaches this phone before its next relay poll does, so the record
      * does not yet know a counter exists and holds no digest to check the link's terms against.
      * A code whose terms differ from this record's asks the relay first, then adopts the terms
-     * only if they make the counter's digest (two-sim proof, 2026-10-17: the link's terms were
+     * only if they make the counter's digest (the link's terms were
      * dropped and the person saw "waiting for the terms" for a counter they had just opened).
      */
     private async adoptCounterTermsFromCode(promise: PromiseRecord, qrPayload: PromiseQRPayload): Promise<void> {
@@ -1760,7 +1759,7 @@ class PromiseService {
         if (deleted) {
             await this.saveToStorage();
 
-            // Chunk-K: Audit trail - deleting a promise should leave a PE
+            // Audit trail - deleting a promise should leave a PE
             // so the action is visible in the user's provenance chain.
             // Without this, a debtor could quietly delete a promise they
             // owe and there'd be zero evidence it ever existed.
@@ -1900,7 +1899,7 @@ class PromiseService {
                         creatorSignature: creatorSig,
                         counterpartySignature: otherUid ? remote.signatures[otherUid]?.signature : undefined,
                     };
-                    // An open counter (review r1, 2026-10-17): the party that has not signed the
+                    // An open counter: the party that has not signed the
                     // relay's digest answers it, and the terms restored here are this party's own
                     // copy — the counter's terms only if they hash to its digest. Otherwise they
                     // arrive with the other party's re-shared link, as on the device that was lost.
@@ -1939,7 +1938,7 @@ class PromiseService {
     /**
      * Persist all promises to AsyncStorage.
      *
-     * Chunk-K: Previously errors were silently swallowed. If the write
+     * Previously errors were silently swallowed. If the write
      * fails (disk full, permissions) the user thinks the promise was
      * saved; on restart it's gone. We now propagate the error so callers
      * can surface it ("promise could not be saved - try again").
@@ -1982,7 +1981,7 @@ class PromiseService {
         // Keep the local digest in sync with the relay's AGREED digest; the close-out signature is
         // over this value. A digest this device has not signed is a COUNTER from the other party:
         // its terms are not here (their copy is encrypted to them), so adopting the digest would
-        // let this device accept or close out over terms it never saw (2026-10-17 bug check).
+        // let this device accept or close out over terms it never saw.
         const mySignedDigest = myUid ? remote.signatures[myUid]?.signedDigest : undefined;
         const digestAgreedByMe = mySignedDigest === remote.digest || remote.status === 'accepted' || remote.status === 'fulfilled';
         if (remote.digest && promise.digest !== remote.digest && digestAgreedByMe) {
@@ -1991,7 +1990,7 @@ class PromiseService {
         }
         // The terms on this device are the counter's only if they hash to its digest: a record
         // restored from the relay carries the counter's digest beside this party's OWN older terms
-        // (its copy there is this party's), so the digest alone cannot say (review r1, 2026-10-17).
+        // (its copy there is this party's), so the digest alone cannot say.
         const termsMakeRemoteDigest = remote.status === 'countered' && !!remote.digest && !digestAgreedByMe
             && await this.termsMakeDigest(promise, remote.digest);
         if (remote.status === 'countered' && remote.digest && !digestAgreedByMe && !termsMakeRemoteDigest) {
@@ -2021,7 +2020,7 @@ class PromiseService {
             changed = true;
         }
         // Who answers an open counter is read from the relay: the party that has not signed its
-        // digest (2026-10-17). It stays set after the re-shared link brings the terms here.
+        // digest. It stays set after the re-shared link brings the terms here.
         if (remote.status === 'countered' && promise.status === 'countered') {
             const awaitsMe = !digestAgreedByMe;
             if (promise.counterFromCounterparty !== awaitsMe) {
@@ -2042,7 +2041,7 @@ class PromiseService {
         }
 
         // 1. Acceptance: counterparty signed the terms → mark accepted, record tag. From
-        //    `countered` too (2026-10-17): the other party accepted this device's counter.
+        //    `countered` too: the other party accepted this device's counter.
         if (remote.status === 'accepted' && (promise.status === 'pending' || promise.status === 'countered')) {
             try {
                 assertValidTransition(promise.status, 'accepted');
@@ -2065,7 +2064,7 @@ class PromiseService {
         }
 
         // 1a. An agreement made over a counter: this device may still hold the other party's signature
-        //     over terms the promise moved past (two-sim proof, 2026-10-17: the acceptor kept the
+        //     over terms the promise moved past (the acceptor kept the
         //     creator's original signature beside the countered digest). Once both sides agree, each
         //     party's slot holds that party's signature over the agreed digest, as the relay does.
         if (promise.status === 'accepted' && remote.status === 'accepted' && promise.digest === remote.digest) {
@@ -2079,7 +2078,7 @@ class PromiseService {
             }
         }
 
-        // 1b. Rejection (Pass-3 #29): the recipient declined a still-pending
+        // 1b. Rejection: the recipient declined a still-pending
         //     promise. Publishing a 'rejected' status is the missing counterpart
         //     to accept/dispute — without applying it here the creator's device
         //     would sit on 'pending' ("awaiting acceptance") forever. Terminal.
@@ -2230,7 +2229,7 @@ class PromiseService {
         );
         if (!result.ok) {
             if (isDefinitiveRelayRefusal(result.httpStatus)) {
-                // Refused, not unreachable: stop re-sending it (2026-10-17). The person closes out
+                // Refused, not unreachable: stop re-sending it. The person closes out
                 // again from the current state if that is still what they want.
                 console.warn(`[PromiseService] Relay refused the deferred close-out for ${promise.id} (HTTP ${result.httpStatus}); dropping it`);
                 promise.pendingCloseoutPublish = false;
@@ -2362,7 +2361,7 @@ class PromiseService {
         return syncedCount;
     }
 
-    // the device-local integrity tags (and their WS6-removed
+    // the device-local integrity tags (and their removed
     // verifyCreatorSignature / verifyAcceptanceSignature helpers) are GONE. Promise
     // authenticity is now REAL cross-device EIP-191 wallet signatures over the
     // promise digest — see ./promiseSigning (signHumanPromisePhase /

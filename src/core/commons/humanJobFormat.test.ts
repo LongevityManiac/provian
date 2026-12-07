@@ -1,5 +1,5 @@
 /**
- * C8 (Pass-2 Human-Jobs seams): fixed-PVT jobs must render their escrow amount,
+ * Fixed-PVT jobs must render their escrow amount,
  * not "Negotiable". Tests the pure compensation/budget formatter.
  */
 import { describe, it, expect } from 'vitest';

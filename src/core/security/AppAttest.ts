@@ -1,5 +1,5 @@
 /**
- * App Attest — the iPhone's SECURE ENCLAVE as a hardware-rooted witness (Trust Layer §2.9).
+ * App Attest — the iPhone's SECURE ENCLAVE as a hardware-rooted witness.
  *
  * Attest ONCE: generate a Secure-Enclave key, ask Apple to attest it over the canonical
  * registration binding, and register the attestation with the relay (`POST /v1/wallet/app-attest/

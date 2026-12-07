@@ -1,7 +1,7 @@
 import { ActionTouchable } from '../../components/ScreenActions';
 import { errorDisplayCopy } from '../../i18n/displayCopy';
 /**
- * PresentationRequestScreen (§3f) — the REMOTE agent↔human presentation channel, human side.
+ * PresentationRequestScreen — the REMOTE agent↔human presentation channel, human side.
  *
  * An agent asked to present to this human when they are not physically co-present (QR stays the
  * in-person path). The request arrived in the attention center. Here the human, as the requester:

@@ -1,5 +1,5 @@
 /**
- * queueInitialMembershipGrants short-circuit - H-5 (audit 2026-05-11).
+ * queueInitialMembershipGrants short-circuit.
  *
  * The previous batch.set(..., { merge: true }) pattern overwrote
  * status='granted' back to 'pending' on a re-entry, double-minting the
@@ -51,7 +51,7 @@ function makeFakeDb(opts: {
   return { db, txSet };
 }
 
-describe('queueInitialMembershipGrants - H-5 short-circuit', () => {
+describe('queueInitialMembershipGrants - short-circuit', () => {
   const userId = 'user_1';
   const wallet = '0x1234567890abcdef1234567890abcdef12345678';
 

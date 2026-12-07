@@ -11,7 +11,7 @@
  * A boolean forces a lie either way. `false` says "we expected a signature and did not get one",
  * which gated every Genesis grant out of settlement forever. `true` says "we verified a
  * signature", which is a security claim nothing checked — and asserting it *because the server is
- * the authority* is exactly the defect that produced a false end-to-end proof in M7.
+ * the authority* is exactly the defect that once produced a false end-to-end proof.
  *
  * So there are THREE admissible answers, not two, and one inadmissible one:
  *
@@ -71,7 +71,7 @@ export const SERVER_AUTHORED_INTEGRATION_SOURCES: ReadonlySet<string> = new Set(
   'relay_work_product',
   'wallet_kill_switch',
   'coinbase_onramp_verifier',
-  // 2026-08-16 seam ruling: the human `wallet_created` writer
+  // The human `wallet_created` writer
   // (`routes/human-wallet-registration.ts` → the durable registration commit in
   // `genesis-ingress.ts`). The RELAY authors the birth certificate from a registration it
   // processed itself — no earner signature exists on the PE, exactly the Genesis-grant
@@ -86,16 +86,16 @@ export const SERVER_AUTHORED_INTEGRATION_SOURCES: ReadonlySet<string> = new Set(
 /**
  * The server-authored sources for which `attestation_verified: true` is EXPECTED and HONEST.
  *
- * M9 — this set exists because conflated two different things the flag can mean, and the
- * conflation broke a live earning path. For most server-authored writers the flag could only be
+ * This set exists because the flag can mean two different things, and conflating them
+ * broke a live earning path. For most server-authored writers the flag could only be
  * claiming "the earner's submission signature was verified", which is impossible when there is no
  * submission signature — so `true` is a contradiction and is refused. But `coinbase_onramp_verifier`
  * sets it (`server.ts`, in the same `buildAccrualParams`/`buildOnrampStoredDoc` pair that stamps
  * the source) to record that THE RELAY ITSELF verified the underlying on-chain event. That is a
  * verification that genuinely happened; it is simply the relay's, not the earner's.
  *
- * Pre-M8, `signatureVerified: Boolean(attestation_verified)` made those PEs eligible and they
- * settled. M8 turned them `contradictory` and therefore permanently refused — a live path made
+ * Under `signatureVerified: Boolean(attestation_verified)` those PEs were eligible and they
+ * settled. A blanket contradiction rule turned them `contradictory` and therefore permanently refused — a live path made
  * unsettleable by a rule meant to catch liars. Naming the relay-verified sources restores the
  * prior behaviour without weakening the guard for anyone else: it is a strict SUBSET of the
  * server-authored allowlist, and a source outside it that claims verification is still

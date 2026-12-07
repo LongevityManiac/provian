@@ -1,5 +1,5 @@
 /**
- * Provian Commons institutions CLI (Workstream 4)
+ * Provian Commons institutions CLI
  *
  * Currency-aware wrappers over @provian/agent-sdk's CommonsInstitutions client.
  *
@@ -47,7 +47,7 @@ export function loadCommonsInstitutionsConfig(): { relayUrl: string; walletId: s
   return { relayUrl, walletId, apiKey, apiSecret };
 }
 
-// Sovereign key intake (F35) lives in ./sovereign-key-intake so it can be
+// Sovereign key intake lives in ./sovereign-key-intake so it can be
 // unit-tested without pulling the SDK import chain.
 
 export function missingCredentialsError(): CommandResult {

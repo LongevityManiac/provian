@@ -1,6 +1,6 @@
 import { isNoisyCount, kendallS, kendallThreshold, opGrowth, seriesGrows, type OpCounts } from './meter-cost-growth';
 
-// Daily reads master's 42-day meter-cost run recorded (2026-12-02) for every count that varied
+// Daily reads master's 42-day meter-cost run recorded for every count that varied
 // from day to day. The phone's mailbox reads come from the ack transactions retrying under
 // contention: a fixed floor with bounded retries on top and no trend.
 const MASTER_NOISY: Record<string, number[]> = {

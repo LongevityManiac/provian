@@ -139,7 +139,7 @@ const TYPED_DATA_METHODS: ReadonlySet<string> = new Set([
     'eth_signTypedData_v4',
 ]);
 
-/** Transaction signatures — out of scope (see DECISIONS). */
+/** Transaction signatures — out of scope (this guard covers message signing only). */
 const NON_MESSAGE_METHODS: ReadonlySet<string> = new Set(['eth_sendTransaction']);
 
 /**
@@ -318,7 +318,7 @@ function utf8ByteLength(text: string): number {
     return length;
 }
 
-/** The size of the bare digest the Recourse consents are signed over (SHA-256). */
+/** The size of the bare digest the Recourse consents are signed over. */
 const RESERVED_DIGEST_BYTES = 32;
 
 /**

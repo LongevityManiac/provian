@@ -18,7 +18,7 @@ import { PS_STOP } from './powershell-install-frame';
 export const BOOTSTRAP_NODE_VERSION = 'v22.23.2';
 
 /**
- * F36: the EXPECTED SHA256 of each official Node tarball/zip for
+ * The EXPECTED SHA256 of each official Node tarball/zip for
  * BOOTSTRAP_NODE_VERSION, PINNED here and embedded in the served script. The
  * prior prelude fetched SHASUMS256.txt from the SAME origin as the tarball, so a
  * MITM on nodejs.org (a TLS-intercepting proxy whose CA the host trusts) could
@@ -50,7 +50,7 @@ export const BOOTSTRAP_NODE_SHA256: Readonly<Record<string, string>> = {
  */
 export const BOOTSTRAP_NODE_MUSL_BASE = 'https://unofficial-builds.nodejs.org/download/release';
 
-/** POSIX-sh `case` arms mapping `<os>-<arch>[-musl]` to the pinned Node SHA256 (F36). */
+/** POSIX-sh `case` arms mapping `<os>-<arch>[-musl]` to the pinned Node SHA256. */
 function shNodeHashCase(): string {
   return (['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'linux-arm64-musl', 'linux-x64-musl'] as const)
     .map((k) => `    ${k}) NODE_EXPECTED='${BOOTSTRAP_NODE_SHA256[k]}' ;;`)

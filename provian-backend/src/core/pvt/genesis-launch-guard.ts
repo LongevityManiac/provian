@@ -4,7 +4,7 @@
  *
  * In that state every in-window human/device signup qualifies (enqueue armed) but
  * the persist gate refuses (activation doc absent/invalid/killed), so — even with
- * durable retention (H1) — you do NOT want real users hitting those legs before an
+ * durable retention — you do NOT want real users hitting those legs before an
  * activation doc exists. This guard makes the sequencing a boot-time invariant
  * rather than an operator's memory.
  */

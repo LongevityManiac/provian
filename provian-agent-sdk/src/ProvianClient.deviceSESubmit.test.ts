@@ -1,7 +1,7 @@
 /**
  * Tests for the SE-signing branch of device-mode submission.
  *
- * Regression coverage for the audit's HIGH-1 finding: report-pe.ts and
+ * Regression coverage: report-pe.ts and
  * ProvianObserver.ts used to construct ProvianClient with only
  * (relayUrl, deviceKey, deviceSecret), silently dropping signingMethod /
  * signingKeyAlias / deviceId. Devices registered with Secure Enclave then

@@ -3,7 +3,7 @@ import { formatEther } from 'ethers';
 import TransactionService from './TransactionService';
 import { builderCodeGas } from '../protocol/builder-code';
 
-// WS7: estimateFee used a hardcoded 21,000-gas constant — correct for a native
+// estimateFee used a hardcoded 21,000-gas constant — correct for a native
 // ETH transfer but a 2-3x under-estimate for an ERC-20 transfer (~45-70k). The
 // fix asks the node for real gas when calldata is supplied. These tests inject a
 // fake provider into the singleton's provider cache so the REAL estimateFee path
@@ -18,7 +18,7 @@ function injectProvider(p: unknown, chain: number = CHAIN): void {
 // A Base transaction carries Provian's Builder Code suffix, whose calldata gas the fee includes.
 const fee = (gas: bigint, data?: string): string => `~${formatEther((gas + builderCodeGas(data)) * ONE_GWEI)} ETH`;
 
-describe('WS7: TransactionService.estimateFee gas accuracy', () => {
+describe('TransactionService.estimateFee gas accuracy', () => {
   it('prices a bare native transfer at 21k gas and never calls estimateGas', async () => {
     const estimateGas = vi.fn();
     injectProvider({

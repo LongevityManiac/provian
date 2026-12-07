@@ -53,7 +53,7 @@ const L = COMMONS_SAFETY_LIMITS;
  * Chain the human-jobs auto-escrow funds PVT on. DERIVED from the env-driven
  * PVT-principal config (`getPvtPrincipalChainString`) — the same source that
  * supplies the PVT token address — NOT a hardcoded literal. The post-time gate
- * (C5) and acceptApplicant's `createEscrow` both call this, so the chain they
+ * and acceptApplicant's `createEscrow` both call this, so the chain they
  * use can never drift apart, and it always traces to whichever chain env
  * actually configures a PVT principal address for (Base by default; PVT is
  * Base-only). `null` ⇒ no PVT-principal chain configured ⇒ posting is closed
@@ -161,7 +161,7 @@ function evmAddressOrNull(value: unknown): string | null {
 }
 
 /**
- * F-A1-5 — resolve the poster's on-chain EVM address at PERSIST time so the
+ * Resolve the poster's on-chain EVM address at PERSIST time so the
  * completion verifier can pay a genuine off-chain delivery.
  *
  * The Commons session-token branch passes a resolved address OR null (d06cc643
@@ -286,7 +286,7 @@ export async function postHumanJob(
     } catch (err) {
       throw new ValidationError((err as Error).message);
     }
-    // C5 (Pass-2 Human-Jobs seams): a PVT-budget job's acceptance auto-escrows in
+    // A PVT-budget job's acceptance auto-escrows in
     // PVT on the configured PVT-principal chain (see acceptApplicant). If NO
     // PVT-principal chain is configured on THIS relay, the accept→createEscrow leg
     // is rejected and the job would be permanently unfillable. Block at POST time.
@@ -314,7 +314,7 @@ export async function postHumanJob(
 
   const profile = profileDoc.data()!;
   const posterType: 'agent' | 'human' = profile.participant_type === 'agent' ? 'agent' : 'human';
-  // F-A1-5: resolve a poster EVM address from the strongest available source, so
+  // Resolve a poster EVM address from the strongest available source, so
   // the off-chain completion path can pay a genuine delivery even when the auth
   // branch's single lookup came back null. Never blocks (the escrow path pays
   // regardless); persists null only if genuinely nothing resolves.
@@ -356,9 +356,9 @@ export async function postHumanJob(
     job_id: jobId,
     pe_id: peId,
     poster_wallet_id: walletId,
-    // WS8: store the poster's on-chain address at post time so application /
+    // Store the poster's on-chain address at post time so application /
     // delivery PEs can carry the poster as the real counterparty (previously
-    // they mislabeled the actor's own address as "Job poster"). F-A1-5: resolved
+    // they mislabeled the actor's own address as "Job poster"). Resolved
     // from the strongest source above so a session-token post is payable.
     poster_address: resolvedPosterAddress,
     poster_attestation_tier: profile.attestation_tier || 'software',
@@ -385,7 +385,7 @@ export async function postHumanJob(
     ...(postSignature ? { provian_output_signature: postSignature } : {}),
   });
 
-  // Generate PE. WS4: the job document commits in the SAME transaction as the PE
+  // Generate PE. The job document commits in the SAME transaction as the PE
   // + chain-tip advance (atomicEntityWrite), so PE and job are durable-or-nothing
   // together — no job referencing a missing PE, no PE without its job.
   const { peId } = await generatePE(deps, {
@@ -890,7 +890,7 @@ export async function applyForHumanJob(
       job_id: jobId,
       job_title: job.title,
     },
-    // WS8: the counterparty is the JOB POSTER, not the applicant. Use the
+    // The counterparty is the JOB POSTER, not the applicant. Use the
     // poster address stored at post time (null for legacy jobs that predate
     // poster_address — null is honest; the applicant's own address was not).
     counterpartyAddress: job.poster_address,
@@ -923,7 +923,7 @@ export async function applyForHumanJob(
 
 // ─── List Applicants (poster-only) ──────────────────────────────────────────
 //
-// C6 (Pass-2 Human-Jobs seams): the poster needs to SEE who applied before they
+// The poster needs to SEE who applied before they
 // can accept anyone (acceptApplicant takes an applicant_wallet_id). The accept/
 // deliver/complete/rate endpoints existed but there was no way to enumerate a
 // job's applicants, so the second-actor management UI had nothing to render.
@@ -1473,7 +1473,7 @@ export async function deliverHumanJob(
       ...(deliverable ? deliverablePeMetadata(deliverable) : {}),
     },
     ...(deliverable ? { output_digests: deliverableOutputDigests(deliverable) } : {}),
-    // WS8: the counterparty is the JOB POSTER (who receives the delivery),
+    // The counterparty is the JOB POSTER (who receives the delivery),
     // not the deliverer. Use the stored poster address (null for legacy jobs).
     counterpartyAddress: job.poster_address,
     // (completion earning): the delivery is the deliverer's EARNING act on
@@ -1726,7 +1726,7 @@ export async function completeHumanJob(
     }
   }
 
-  // WS1 bridge, linked-job settlement-gated: reach the escrow's REAL on-chain release. The
+  // Linked-job settlement-gated: reach the escrow's REAL on-chain release. The
   // poster is the escrow depositor; completeEscrow either records an
   // already-on-chain release (poster released with their own key via SDK
   // bank.releaseEscrow) or, once auto-release has elapsed, the gas-only EOA

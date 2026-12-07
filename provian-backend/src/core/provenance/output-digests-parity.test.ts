@@ -1,5 +1,5 @@
 /**
- * Trust Layer build §2.3 — bind the THREE independent `output_digests` normalizer copies to
+ * Bind the THREE independent `output_digests` normalizer copies to
  * agreement (relay / SDK / app cannot cross-import). Mirrors `input-origins-parity.test.ts`: the
  * caps AND the hash grammar must be byte-identical, the evaluated-population count is asserted so
  * an empty match cannot pass vacuously, and a RED control proves the set-size check bites.
@@ -26,7 +26,7 @@ function extractLiteral(source: string, name: string): string | null {
   return m ? m[1].trim() : null;
 }
 
-describe('§2.3 — the three output_digests normalizer copies agree', () => {
+describe('the three output_digests normalizer copies agree', () => {
   it('every cap and the hash grammar is declared identically in all three packages', () => {
     const files = SOURCES.map(({ label, file }) => {
       expect(fs.existsSync(file)).toBe(true);

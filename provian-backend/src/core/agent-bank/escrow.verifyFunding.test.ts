@@ -1,5 +1,5 @@
 /**
- * verifyFunding - concurrent funding race (B-2 audit 2026-05-11).
+ * verifyFunding - concurrent funding race.
  *
  * Verifies the status flip happens inside a Firestore transaction so two
  * concurrent fund attempts with the same txHash can't both succeed and
@@ -209,7 +209,7 @@ describe('verifyFunding - concurrent funding race', () => {
       status: 'funded',
       fund_tx_hash: '0xtxhash',
     });
-    // escrow_funded PE emitted exactly once (N1: guarded by the funding_pe_id marker).
+    // escrow_funded PE emitted exactly once (guarded by the funding_pe_id marker).
     expect(mockGeneratePE).toHaveBeenCalledTimes(1);
     // (RATIFIED): the durability marker is WATCHER-ONLY. A durable
     // `escrow_funded` here would be a policy-eligible row on the SAME canonical
@@ -229,7 +229,7 @@ describe('verifyFunding - concurrent funding race', () => {
     expect(peIdsUpdateCall).toBeDefined();
     expect(peIdsUpdateCall![0].pe_ids).toBeDefined();
     expect(peIdsUpdateCall![0].funding_pe_id).toBeDefined();
-    // N1: the depositor funding stat is credited + marked ATOMICALLY (in a txn),
+    // The depositor funding stat is credited + marked ATOMICALLY (in a txn),
     // not via the old standalone updateWalletStats.
     expect(mockUpdateWalletStats).not.toHaveBeenCalled();
     expect(txUpdate.mock.calls.some((c: unknown[]) => (c[1] as { funding_stats_credited?: boolean }).funding_stats_credited === true)).toBe(true);
@@ -237,7 +237,7 @@ describe('verifyFunding - concurrent funding race', () => {
   });
 
   it('rejects fast if the outer pre-check sees a terminal (non-created, non-funded) status', async () => {
-    // 'funded' now triggers the N1 repair path (see the dedicated test below), so
+    // 'funded' now triggers the repair path (see the dedicated test below), so
     // the fast-reject applies only to genuinely terminal statuses.
     const { deps, txUpdate } = makeDeps({ initialStatus: 'resolved' });
 
@@ -248,10 +248,10 @@ describe('verifyFunding - concurrent funding race', () => {
     expect(txUpdate).not.toHaveBeenCalled();
   });
 
-  // N1 repair: a prior verifyFunding flipped status → 'funded' (funds locked
+  // Repair: a prior verifyFunding flipped status → 'funded' (funds locked
   // on-chain) but crashed before the escrow_funded PE + depositor stat. A re-POST
   // /fund must RE-RUN only the missing side-effects (idempotent), not throw.
-  it('repairs a funded escrow missing its funding PE + stat instead of throwing (N1)', async () => {
+  it('repairs a funded escrow missing its funding PE + stat instead of throwing', async () => {
     const { deps, escrowRef, txUpdate } = makeDeps({ initialStatus: 'funded' });
 
     const result = await verifyFunding(deps, 'escrow_test', '0xtxhash');
@@ -265,8 +265,8 @@ describe('verifyFunding - concurrent funding race', () => {
     expect(result.status).toBe('funded');
   });
 
-  // N1 repair no-op: a fully-funded escrow (both markers set) re-emits nothing.
-  it('is a no-op repair when the funded escrow already has both funding markers (N1)', async () => {
+  // Repair no-op: a fully-funded escrow (both markers set) re-emits nothing.
+  it('is a no-op repair when the funded escrow already has both funding markers', async () => {
     const { deps } = makeDeps({
       initialStatus: 'funded',
       escrowOverrides: { funding_pe_id: 'pe_funding', funding_stats_credited: true },
@@ -279,7 +279,7 @@ describe('verifyFunding - concurrent funding race', () => {
   });
 });
 
-describe('verifyFunding - on-chain escrow struct binding (Pass-2 WS3 #2/#11)', () => {
+describe('verifyFunding - on-chain escrow struct binding', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockVerifyTransfer.mockResolvedValue({ ok: true, blockNumber: 100 });
@@ -370,7 +370,7 @@ describe('verifyFunding - on-chain escrow struct binding (Pass-2 WS3 #2/#11)', (
     const result = await verifyFunding(deps, 'escrow_test', '0xtxhash');
 
     // The funding status-flip update is first (the later txUpdate calls are the
-    // atomic funding-stat credit — N1).
+    // atomic funding-stat credit).
     expect(txUpdate.mock.calls[0][1]).toMatchObject({
       status: 'funded',
       onchain_escrow_id: onchainId,
@@ -420,7 +420,7 @@ describe('verifyFunding - on-chain escrow struct binding (Pass-2 WS3 #2/#11)', (
       fund_tx_hash: '0xtxhash',
     });
     // The funding status flip is the first tx update (later updates are the
-    // atomic funding-stat credit — N1).
+    // atomic funding-stat credit).
     expect(txUpdate.mock.calls[0][1]).toMatchObject({ status: 'funded' });
   });
 });

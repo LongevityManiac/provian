@@ -1,5 +1,5 @@
 /**
- * Delete All Data: the "Delete everything" choice reaches the deletion (2026-10-22).
+ * Delete All Data: the "Delete everything" choice reaches the deletion.
  *
  * The first prompt asks whether the cloud backup goes too. The choice used to be written to React
  * state (`setDeleteCloudShares(true)`) and then read by handlers bound in the SAME render, so
@@ -11,11 +11,11 @@
  * drives the real Alert buttons.
  *
  * RED control (in-suite, permanent): the same harness run over the screen rewritten back to the
- * pre-fix state shape calls deleteCloudBackup 0 times on "Delete everything". Recorded by hand
- * 2026-10-22: the first test, run against `git show c1653c1:src/screens/Settings/DeleteAllDataScreen.tsx`,
+ * pre-fix state shape calls deleteCloudBackup 0 times on "Delete everything". Recorded by hand:
+ * the first test, run against `git show c1653c1:src/screens/Settings/DeleteAllDataScreen.tsx`,
  * fails with `expected "vi.fn()" to be called 1 times, but got 0 times` (the "Keep cloud backup" test passes).
  *
- * Relay deletion first (2026-10-23 close-out): the relay request used to run AFTER the wallet wipe and
+ * Relay deletion first: the relay request used to run AFTER the wallet wipe and
  * AsyncStorage.clear(), best-effort with its result ignored, so it could not sign wallet auth and a
  * failure was silent. : a failed request may have deleted part of the server data
  * (the relay deletes in steps), so the alert says so and offers "Try again" (a fresh approval);
@@ -24,7 +24,7 @@
  *  - against the pre-fix screen (`git show 57f40b0:src/screens/Settings/DeleteAllDataScreen.tsx`)
  *    all 8 relay-first tests fail: the wipe ran before the relay request on every outcome and no
  *    failure alert was ever shown;
- *  - against the round-0 screen (WIP ab99afc, with its boolean result and biometricAction import
+ *  - against the earlier screen (ab99afc, with its boolean result and biometricAction import
  *    mocked) the not_finished / unknown / throws / no_access tests fail (one 2-button "nothing has
  *    been deleted" alert, no "Try again", no no_access message) and the Try-again test finds no button.
  *
@@ -236,7 +236,7 @@ describe('Delete All Data — the cloud-backup choice', () => {
 const LOCAL_WIPE = ['deleteWallet', 'cloudBackup', 'secureStoreDelete', 'clearRelayCredentials', 'asyncStorageClear', 'navigate'];
 const wiped = (order: readonly string[]) => order.filter((step) => LOCAL_WIPE.includes(step));
 
-describe('Delete All Data — the relay deletion runs first and its result decides (2026-10-23 close-out)', () => {
+describe('Delete All Data — the relay deletion runs first and its result decides', () => {
     for (const outcome of ['deleted', 'account_gone'] as const) {
         it(`relay outcome ${outcome}: the request is sent BEFORE anything local is wiped, then the phone is cleared`, async () => {
             const s = screen(source, [outcome]);

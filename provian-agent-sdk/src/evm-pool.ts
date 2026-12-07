@@ -1,5 +1,5 @@
 /**
- * Pool withdrawal calldata + address pins (P4-01 SDK leg), built on the slice-1
+ * Pool withdrawal calldata + address pins, built on the slice-1
  * evm-signer. Pure encoders + address resolution, kept separate from CommonsInstitutions so
  * the calldata is byte-exact unit-testable — exactly mirroring evm-escrow.ts.
  *
@@ -28,7 +28,7 @@ import { BYTES32_PATTERN } from './evm-escrow';
  * in `contract-addresses.ts` (env override → deployment-JSON default) — NOT local
  * literals. Base = the PoolV3 (`0xb355C79a…`, bound to the kernel; it replaced the PoolV3
  * `0x68d557e0…`, and the `0x8C981b15…` is retired); the superseded
- * Pass-3 PoolV3 and the older cascade pool are retired and never resolved.
+ * earlier PoolV3 and the older cascade pool are retired and never resolved.
  * Arbitrum/Optimism are undefined until deployed there.
  */
 export const POOL_ADDRESSES: Record<SupportedChain, `0x${string}` | undefined> = {

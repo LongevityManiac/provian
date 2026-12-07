@@ -9,7 +9,7 @@ import { LEGACY_PRE_METER_BATCH } from './meter-store';
  * derived from the batch hash, which the device chain makes unique, so the kernel's
  * `claimSettled` dedupes it like any other claim. Nothing per act reaches the chain.
  * window — the batch's TAKEOVER-CAPABLE witnesses (a commit or a completion witness), folded the
- * same way: one claim per (leg, address, class) per batch (2026-10-04).
+ * same way: one claim per (leg, address, class) per batch.
  * Each act carries its own `ready_at_ms` (its 72 h cross-witness takeover window), and
  * the inlet registers an act only once its window has closed — when a run finds some
  * of a claim's acts ready and others waiting it cuts the ready ones into a SLICE (a
@@ -320,7 +320,7 @@ export function pendingClaimIntact(claim: MeterPendingClaim): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Payout claims (PE meter cost pass, 2026-10-04)
+// Payout claims
 // ---------------------------------------------------------------------------
 
 const METER_PAYOUT_CLAIM_ID_DOMAIN = 'provian.pvt9.meter-payout-claim-id.v1';

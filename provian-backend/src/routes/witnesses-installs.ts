@@ -105,7 +105,7 @@ export function createWitnessesInstallsRouter(
    * service_install_revoked PE carrying the correct provider. Idempotent on
    * an already-revoked install. Wallet-auth counterpart of the per-provider
    * DeviceKey revoke routes; rotation for gitlab/bitbucket per-install
-   * secrets is revoke + re-register (B2).
+   * secrets is revoke + re-register.
    */
   router.post(
     '/installs/:provider/:installation_id/revoke',

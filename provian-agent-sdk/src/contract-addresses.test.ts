@@ -4,10 +4,10 @@ vi.mock('./protocol-runtime', async () => (await import('./__test-helpers__/prot
  * contract addresses (cascade button-up 2a, then 4c-sdk).
  *
  * INVERTED the live/retired boundary: the Base institution default moved
- * from the Pass-3 stack (`base-retired-addresses.json`) to the institution deployment/PVT9 stack
- * (`base-pvt9-institutions.json`,), and the WHOLE Pass-3 stack (its
+ * from the earlier stack (`base-retired-addresses.json`) to the institution deployment/PVT9 stack
+ * (`base-pvt9-institutions.json`), and the WHOLE earlier stack (its
  * institutions + the PVTv8 kernel) joined the retired set. These tests bind every
- * resolver to the institution deployment JSON and assert the Pass-3 quartet is now unreachable. The
+ * resolver to the institution deployment JSON and assert the earlier quartet is now unreachable. The
  * final `describe` is the grep-style guard: it walks the whole SDK source tree and
  * fails if ANY retired institution address reappears.
  */
@@ -49,7 +49,7 @@ const pvt9 = JSON.parse(
   shutdownCoverage: { retiredPoolV3: { address: string } };
 };
 
-// The Pass-3 artifact — loaded here ONLY to name the now-retired addresses.
+// The earlier stack's artifact (`base-retired-addresses.json`) — loaded here ONLY to name the now-retired addresses.
 const pass3 = JSON.parse(
   readFileSync(join(DEPLOYMENTS, 'base-retired-addresses.json'), 'utf-8'),
 ) as {
@@ -194,10 +194,10 @@ describe('contract-addresses: resolves to the institution deployment/PVT9 stack,
   /**
    * NEGATIVE CONTROL — a guard that cannot fail is not evidence. This
    * asserts the SPECIFIC inversion makes, so it would go RED against the
-   * pre-fix code (which defaulted Base to the Pass-3 quartet and had those
+   * pre-fix code (which defaulted Base to the earlier quartet and had those
    * addresses OUTSIDE the retired set). Verified non-vacuous: reverting the Base
    * defaults + retired-set expansion in contract-addresses.ts turns every
-   * assertion below RED (resolvers equalled the stale Pass-3 literals and
+   * assertion below RED (resolvers equalled the stale earlier-stack literals and
    * isRetiredAddress returned false for them).
    */
   it('NEGATIVE CONTROL: Base resolvers reject the stale Pass-3 literals and the stale ones are now retired', () => {
@@ -209,7 +209,7 @@ describe('contract-addresses: resolves to the institution deployment/PVT9 stack,
     expect(resolveEscrowUsdcAddress('base')).toBe(BASE_INSTITUTIONS_ESCROW);
     expect(resolveBondPoolAddress('base')).toBe(BASE_INSTITUTIONS_BOND);
     expect(resolvePoolAddress('base')).toBe(BASE_INSTITUTIONS_POOL);
-    // Pre-fix isRetiredAddress returned FALSE for the Pass-3 quartet (it wasn't
+    // Pre-fix isRetiredAddress returned FALSE for the earlier quartet (it wasn't
     // in the retired set); makes it true.
     expect(isRetiredAddress(STALE_ESCROW)).toBe(true);
     expect(isRetiredAddress(STALE_BOND)).toBe(true);

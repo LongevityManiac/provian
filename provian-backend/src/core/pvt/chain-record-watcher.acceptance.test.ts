@@ -260,7 +260,7 @@ describe('a chain-verified transfer record MINTS through the lane', () => {
   });
 });
 
-describe(' control 2 — the unsolicited-receive rule is unchanged, and lane sends author a relationship', () => {
+describe('the unsolicited-receive rule is unchanged, and lane sends author a relationship', () => {
   it('RED: a first receive from a stranger mints 0', async () => {
     const row = await inboundReceive(STRANGER, nextTx());
     expect(row).toMatchObject({
@@ -280,7 +280,7 @@ describe(' control 2 — the unsolicited-receive rule is unchanged, and lane sen
   });
 });
 
-describe(' control 3 — a transaction observed twice mints once', () => {
+describe('a transaction observed twice mints once', () => {
   it('the same tx recorded through BOTH routes is one observation and one PE', async () => {
     const tx = nextTx();
     chain.set(tx, nativeSend(tx, STRANGER));

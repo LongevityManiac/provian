@@ -1,6 +1,4 @@
 /**
- * Capability-Truthfulness audit Pass-2 #19.
- *
  * Device-mode x402 payments must credit the SOVEREIGN agent wallet
  * (x402_payment_count / x402_pioneer / leaderboard), exactly like the
  * /v1/relay/action path. The bug: only server.ts computed the on-chain payer
@@ -20,7 +18,7 @@ import { resolveX402PayerAddress } from './pvt-accrual';
 
 const PAYER = '0x90F8bf6A479f320ead074411a4B0e7944Ea8c9C1';
 
-describe('resolveX402PayerAddress (audit Pass-2 #19)', () => {
+describe('resolveX402PayerAddress', () => {
   it('returns the payer for an x402_payment PE carrying metadata.payer', () => {
     expect(resolveX402PayerAddress('x402_payment', { payer: PAYER })).toBe(PAYER);
   });

@@ -5,7 +5,7 @@
  * for Tier A push-with-signature connectors (e.g. a user-installed GitHub
  * App that pushes signed webhooks to the relay).
  *
- * **Custody invariant (amended by B2, the design requires PER-INSTALL
+ * **Custody invariant (the design requires PER-INSTALL
  * SECRETS).** This collection holds NO access token, NO refresh token, and
  * NO OAuth scopes — nothing that can read from or act on the connected
  * service. It DOES hold, for the self-serve webhook providers (gitlab /
@@ -78,11 +78,11 @@ export interface ServiceInstallDocument {
   /** Unix ms when the user revoked. Null/undefined while active. */
   revoked_at: number | null;
   /**
-   * B2 : the Provian-minted per-install webhook verify secret
+   * The Provian-minted per-install webhook verify secret
    * (gitlab/bitbucket only; github installs never carry one). Minted at
    * registration, returned ONCE by the /installs response, MASKED on every
    * list read, verified per-delivery by the receiver. Absent on legacy rows
-   * registered before B2 — those grandfather onto the app-wide secret until
+   * registered before per-install secrets — those grandfather onto the app-wide secret until
    * re-registered.
    */
   webhook_secret?: string | null;
@@ -185,7 +185,7 @@ export interface ServiceInstallEventDedupKey {
 // -----------------------------------------------------------------------------
 
 /** The Firestore collection of forge installs. Exported so the signer-identity-set
- * (, Prompt 3) reads the same one rather than redeclaring the literal. */
+ * reads the same one rather than redeclaring the literal. */
 export const SERVICE_INSTALLS_COLLECTION = 'service_installs';
 const COLLECTION = SERVICE_INSTALLS_COLLECTION;
 
@@ -227,7 +227,7 @@ export function isUsableInstallationId(installationId: unknown): installationId 
 
 /**
  * Providers whose installs are registered self-serve with a Provian-minted
- * per-install webhook secret (B2,). GitHub is deliberately absent:
+ * per-install webhook secret. GitHub is deliberately absent:
  * the GitHub App's app-level secret verifies its deliveries and is never
  * distributed, so its installs carry no secret.
  */
@@ -271,7 +271,7 @@ export interface CreateServiceInstallResult {
  * clears `revoked_at` so a user who uninstalls and reinstalls on the
  * service side re-enters an active state without manual reset.
  *
- * Per-install secret lifecycle (B2,), for gitlab/bitbucket only:
+ * Per-install secret lifecycle, for gitlab/bitbucket only:
  * - fresh registration → mint;
  * - legacy secret-less active row → mint on re-registration (upgrade);
  * - re-registration AFTER revoke → mint a NEW secret (rotation: revoke +
@@ -319,7 +319,7 @@ export async function createServiceInstall(
     const existing = snap.exists ? (snap.data() as ServiceInstallDocument) : null;
     const legacySnap = legacyRef !== null ? await tx.get(legacyRef) : null;
     const legacy = legacySnap !== null && legacySnap.exists ? (legacySnap.data() as ServiceInstallDocument) : null;
-    // HIJACK GUARD (2026-10-17): an ACTIVE row belongs to exactly one user, and
+    // HIJACK GUARD: an ACTIVE row belongs to exactly one user, and
     // re-pointing it is refused HERE, inside the transaction, for every provider.
     // The GitHub connect flow had no owner check at all — its setup-callback is
     // unauthenticated and takes `installation_id` from GitHub's redirect query

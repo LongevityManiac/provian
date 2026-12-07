@@ -100,7 +100,7 @@ function judgeFilteredDirectory(agents, { availability, capability, expectMatch 
 // ---------------------------------------------------------------------------
 
 /**
- * The M10 gate's ONE refusal body, byte for byte:
+ * The launch gate's ONE refusal body, byte for byte:
  *   res.status(404).json({ error: 'not found' })
  * (provian-backend/src/routes/middleware/pre-launch-surface-gate.ts). Matching
  * the body — not just the status — is what distinguishes "the gate closed this"
@@ -242,9 +242,8 @@ const CHECKS = {
         ? pass(`200, descriptor "provian" with ${r.json.tools.length} tools`)
         : fail(`expected MCP descriptor, got ${r.status} ${r.text.slice(0, 120)}`);
     }
-    // PRE-FLIP, TWO VALID STATES (corrected 2026-08-23). The MCP door is
-    // deliberately OPEN pre-flip when `MCP_AGENT_ONBOARDING=true` (
-    // DIST-MCP-DOOR) so a discovering agent can read the descriptor before the
+    // PRE-FLIP, TWO VALID STATES. The MCP door is
+    // deliberately OPEN pre-flip when `MCP_AGENT_ONBOARDING=true` so a discovering agent can read the descriptor before the
     // flip — and `llms.txt`'s "bootstrap tools need no auth" only HOLDS while it
     // is open. This check used to hard-expect 404 and therefore FAILED on the
     // intended state. It now accepts the closed door (404) or the open one, but
@@ -295,7 +294,7 @@ const CHECKS = {
     // institution parameters acceptance: every URL listed in llms.txt must resolve — EXCEPT two
     // that llms.txt legitimately advertises but that are non-200 BY DESIGN, so
     // a hard 200 requirement would false-fail a healthy launch (and command a
-    // needless FLIP_RUNBOOK §6.1 rollback):
+    // needless launch rollback):
     //   - the bare API host has no root route            → GET 404
     //   - the remote MCP endpoint is POST-only (JSON-RPC) → GET 405
     // Keys are the exact strings the URL regex extracts (trailing slash tolerated).
@@ -329,7 +328,7 @@ const CHECKS = {
     };
     const headers = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' };
     const r = await http(`${API}/mcp`, { method: 'POST', headers, body: JSON.stringify(initBody) });
-    // PRE-FLIP (corrected 2026-08-23): a 404 means the door is closed, which is
+    // PRE-FLIP: a 404 means the door is closed, which is
     // fine. Anything else is NOT "deployed early" — with `MCP_AGENT_ONBOARDING=true`
     // the open door is the intended state, so instead of warning vaguely we
     // fall THROUGH to the same full validation post-flip uses. That turns this into
@@ -532,7 +531,7 @@ const CHECKS = {
   // DEAD and was removed — the fix (skipReservedAgentSegments, commit 16b1dd26)
   // shipped and is in the serving revision, so a 401 here would now be a real
   // regression and not a known condition. Pre-flip the whole `/v1/agents`
-  // prefix is closed by the M10 gate; post-flip it is an open functional read.
+  // prefix is closed by the launch gate; post-flip it is an open functional read.
   'agents-directory-public': async (mode) => {
     const r = await http(`${API}/v1/agents/directory`);
     if (mode === 'pre-flip') return assertClosedByPreLaunchGate('agents/directory', r);
@@ -557,7 +556,7 @@ const CHECKS = {
   // post-flip; a 500 here means that composite regressed. (The agent-AUTHED
   // browse rails — jobs/available, promises/marketplace, pools/active — can't be
   // reached unauthenticated from smoke; their index shapes are covered by
-  // `npm run verify-launch-indexes`, FLIP_RUNBOOK §2.)
+  // `npm run verify-launch-indexes`.)
   'agents-directory-filtered': async (mode) => {
     if (mode === 'pre-flip') {
       const r = await http(`${API}/v1/agents/directory?availability=available&capability=smoke_probe`);

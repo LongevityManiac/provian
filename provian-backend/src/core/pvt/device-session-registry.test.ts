@@ -124,7 +124,7 @@ describe('the pure admission judge', () => {
       .toEqual({ ok: false, reason: 'session_ordinal_conflict', expectedOrdinal: 2 });
   });
 
-  it(' RED: a session declaring a start in the FUTURE is refused', () => {
+  it('RED: a session declaring a start in the FUTURE is refused', () => {
     // claimed "retroactive session fabrication CLOSED". It was not:
     // `session_start_regressed` compared two CLIENT-chosen numbers to each other
     // and never to the relay's clock, so a session could declare itself opening
@@ -200,7 +200,7 @@ describe('transactional admission', () => {
       .toEqual({ ok: false, reason: 'registry_malformed', expectedOrdinal: null });
   });
 
-  it(' RED: the read is INSIDE the transaction — a contended retry re-reads', async () => {
+  it('RED: the read is INSIDE the transaction — a contended retry re-reads', async () => {
     // The load-bearing claim of is that "the transaction is what makes the
     // fork refusal real". Every other test here is strictly sequential, so the
     // mutation "hoist the `get` above `runTransaction` and keep only the `set`

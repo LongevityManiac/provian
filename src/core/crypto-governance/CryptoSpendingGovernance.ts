@@ -206,7 +206,7 @@ export async function evaluateCryptoTransaction(
     // =====================
     const classification = classifyCryptoTransaction(txInput, biometricAction);
 
-    // SECURITY FIX: K-2 - Unknown contract → ALWAYS hard_confirm minimum.
+    // Unknown contract → ALWAYS hard_confirm minimum.
     // The allowUnknownContracts flag controls whether to BLOCK (false) or allow
     // with hard_confirm (true). It must never reduce friction below hard_confirm.
     // Per CLAUDE.md pitfall #12: escalation only goes UP, never down.
@@ -272,7 +272,7 @@ export async function evaluateCryptoTransaction(
 
     // Daily on-chain spending limit
     if (cryptoControls.dailyOnChainLimit > 0) {
-        // WS5: read the cumulative spend from the persistent accumulator when the
+        // Read the cumulative spend from the persistent accumulator when the
         // caller didn't supply an override. Previously nothing ever wrote
         // metadata.dailyCryptoSpent, so this was permanently 0 and the cap only
         // tripped on a single tx that alone exceeded the limit (drain-via-many-

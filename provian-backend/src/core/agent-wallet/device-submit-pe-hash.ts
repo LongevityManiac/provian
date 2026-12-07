@@ -46,7 +46,7 @@ export interface DeviceSubmitPeContent {
   // is byte-identical to the pre-change one whenever the key is absent; present
   // (`[]` or populated) only when the device actually recorded origins.
   readonly input_origins?: unknown;
-  /** Trust Layer build §2.3 — forward-only like input_origins: omitted when absent. */
+  /** Forward-only like input_origins: omitted when absent. */
   readonly output_digests?: unknown;
 }
 

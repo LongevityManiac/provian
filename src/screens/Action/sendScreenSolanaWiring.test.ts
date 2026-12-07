@@ -1,5 +1,5 @@
 /**
- * SendScreen wiring for Solana assets (2026-09-25). "USDC (Solana)" got the EVM network picker
+ * SendScreen wiring for Solana assets. "USDC (Solana)" got the EVM network picker
  * (keyed by symbol), Base was auto-selected, and the balance check read the Base USDC row, so a
  * valid Solana send was refused. The decisions live in sendAssetSelection.ts (unit-tested there);
  * this SOURCE scan (RN screens can't be imported under vitest) proves SendScreen actually uses

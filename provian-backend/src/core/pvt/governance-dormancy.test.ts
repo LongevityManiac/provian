@@ -1,7 +1,7 @@
 /**
  * governance boundary — membership and governance readiness, DORMANT-ONLY.
  *
- * the operator’s approved immutable-vs-governable table (plan §4) classifies
+ * the operator’s approved immutable-vs-governable table classifies
  * governance "absent", and no separate governance-activation or
  * authority-handoff decision exists. governance boundary therefore builds NO new governance
  * or membership structure; it removes the latent `badge_earned: 3` weight

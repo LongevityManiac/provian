@@ -1,12 +1,10 @@
 /**
- * PUT /v1/agent/wallet/:wallet_id/link-human — beneficiary-share consent
- * (F48, S2 2026-09-10).
+ * PUT /v1/agent/wallet/:wallet_id/link-human — beneficiary-share consent.
  *
  * The beneficiary split is the HUMAN's economic term (the human chooses the bps
- * at invite/connection time —, OPEN_ITEMS:3835). This route used to let
- * the AGENT rewrite its OWN share under agent API auth ALONE (the party that
- * benefits, silently cutting the human's share). The agent-auth-only rewrite is
- * removed: the write now requires the linked human's EIP-191 signature over the
+ * at invite/connection time). The AGENT may never rewrite its OWN share under
+ * agent API auth ALONE (the party that benefits, silently cutting the human's
+ * share): the write requires the linked human's EIP-191 signature over the
  * canonical change payload, exactly as POST /link-human / /unlink-human.
  *
  * RED control: without a valid human signature the write is refused and
@@ -108,7 +106,7 @@ function buildApp() {
 
 const NEW_BPS = 5000; // the agent tries to grab 50% (human's share → 50%)
 
-describe('PUT /:wallet_id/link-human — F48 human consent for beneficiary share', () => {
+describe('PUT /:wallet_id/link-human — human consent for beneficiary share', () => {
   beforeEach(() => { jest.clearAllMocks(); });
 
   it('RED control: agent API auth alone, NO human signature → 400 and no share write', async () => {

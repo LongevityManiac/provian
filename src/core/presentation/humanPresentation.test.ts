@@ -140,9 +140,9 @@ describe('burnIdForTx + burnTx (pipelined present)', () => {
   });
 });
 
-// F9: validate the requester binding BEFORE burning, so a hostile/malformed
+// Validate the requester binding BEFORE burning, so a hostile/malformed
 // challenge can never strand a burn. Each guard ships with its RED control.
-describe('validateRequesterBinding (F9 — pre-burn validation)', () => {
+describe('validateRequesterBinding (pre-burn validation)', () => {
   const goodChallenge = 'x'.repeat(PRESENTATION_CHALLENGE_MIN_LEN);
   it('accepts a valid audience + challenge', () => {
     expect(validateRequesterBinding({ audience: 'requester-1', challenge: goodChallenge })).toEqual({ ok: true });
@@ -159,16 +159,16 @@ describe('validateRequesterBinding (F9 — pre-burn validation)', () => {
   });
 });
 
-describe('parseChallengeQr (F9 — QR shape validation)', () => {
+describe('parseChallengeQr (QR shape validation)', () => {
   const goodChallenge = 'x'.repeat(PRESENTATION_CHALLENGE_MIN_LEN);
   it('parses a well-formed challenge QR', () => {
     expect(parseChallengeQr(JSON.stringify({ audience: 'r', challenge: goodChallenge }))).toEqual({ audience: 'r', challenge: goodChallenge, predicates: [] });
   });
-  it('§2.6: carries the requester-named predicates (comparison + set membership) in canonical order-preserving form', () => {
+  it('carries the requester-named predicates (comparison + set membership) in canonical order-preserving form', () => {
     const preds = [{ field: 'continuity.chain_depth', op: 'gte', threshold: 100 }, { field: 'standing.bond_active', op: 'in', set: [1] }];
     expect(parseChallengeQr(JSON.stringify({ audience: 'r', challenge: goodChallenge, predicates: preds }))).toEqual({ audience: 'r', challenge: goodChallenge, predicates: preds });
   });
-  it('RED (§2.6): a malformed predicate list is NOT a valid request (unknown op / missing threshold / non-numeric set)', () => {
+  it('RED: a malformed predicate list is NOT a valid request (unknown op / missing threshold / non-numeric set)', () => {
     for (const bad of [[{ field: 'x', op: 'between', threshold: 1 }], [{ field: 'x', op: 'gte' }], [{ field: 'x', op: 'in', set: ['a'] }], 'nope']) {
       expect(parseChallengeQr(JSON.stringify({ audience: 'r', challenge: goodChallenge, predicates: bad }))).toBeNull();
     }
@@ -184,7 +184,7 @@ describe('parseChallengeQr (F9 — QR shape validation)', () => {
   });
 });
 
-describe('presenterMatchesCounterparty / extractPresenterLabel (F8)', () => {
+describe('presenterMatchesCounterparty / extractPresenterLabel', () => {
   const payload = { presenter_address: '0xABCdef0000000000000000000000000000000001', sub: 'wallet_aw_xyz' };
   it('matches the counterparty by presenter_address (case-insensitive)', () => {
     expect(presenterMatchesCounterparty(payload, '0xabcdef0000000000000000000000000000000001')).toBe(true);
@@ -192,7 +192,7 @@ describe('presenterMatchesCounterparty / extractPresenterLabel (F8)', () => {
   it('matches the counterparty by wallet-id subject', () => {
     expect(presenterMatchesCounterparty(payload, 'wallet_aw_xyz')).toBe(true);
   });
-  it('RED: does NOT match a different presenter (the F8 forgery)', () => {
+  it('RED: does NOT match a different presenter (the presenter-swap forgery)', () => {
     expect(presenterMatchesCounterparty(payload, '0xdeadbeef00000000000000000000000000000009')).toBe(false);
   });
   it('RED: fail-closed on empty counterparty or unparseable payload', () => {

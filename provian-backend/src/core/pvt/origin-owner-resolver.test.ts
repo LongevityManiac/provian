@@ -1,5 +1,5 @@
 /**
- * origin-owner-resolver (, Prompt 3). Each resolvable scheme maps to a stable owner party;
+ * origin-owner-resolver. Each resolvable scheme maps to a stable owner party;
  * private/hashed and lookup-needed schemes resolve to null. RED controls: subdomains of one holder
  * dedup to one owner (never inflate); a private tag is never resolvable.
  */

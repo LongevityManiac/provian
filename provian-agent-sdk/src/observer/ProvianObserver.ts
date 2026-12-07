@@ -98,7 +98,7 @@ export class ProvianObserver {
       deviceId: config.credentials.deviceId,
       signingMethod: config.credentials.signingMethod,
       signingKeyAlias: config.credentials.signingKeyAlias,
-      // §2.9: attach a hardware witness to every observer PE when this host has one (TPM 2.0 vTPM on
+      // Attach a hardware witness to every observer PE when this host has one (TPM 2.0 vTPM on
       // a Compute Engine VM, a Confidential Space launcher). Absent hardware → no slot, ordinary class.
       hardwareWitness: config.hardwareWitness === 'none' ? undefined : autoHardwareWitnessProvider(),
       // the resync. The relay refuses a drifted ordinal and returns the
@@ -656,7 +656,7 @@ export class ProvianObserver {
         metadata,
         compute: telemetry,
         execution_env: this.executionEnv(),
-        // Trust Layer §2.3: an inference session's outputs are the model responses the proxy tee
+        // An inference session's outputs are the model responses the proxy tee
         // digested; a bare compute session observed nothing citable (key omitted, never a placeholder).
         output_digests: (inference?.responseDigests ?? []).length > 0
           ? (inference?.responseDigests ?? []).map((hash) => ({ hash, kind: 'response' as const }))
@@ -699,7 +699,7 @@ export class ProvianObserver {
       // the wire when the plugin observed none (ProvianClient emits the key
       // only when normalize(...) !== null). PURE PROVENANCE, ZERO mint effect.
       input_origins: pe.input_origins ?? null,
-      // Trust Layer §2.3: what the plugin observed this work PRODUCE (digests only).
+      // What the plugin observed this work PRODUCE (digests only).
       output_digests: pe.output_digests ?? null,
       // /the lineage of the session this PE was CAPTURED in, and
       // only when the PE's own window actually falls inside that session. A
@@ -812,7 +812,7 @@ export class ProvianObserver {
   }
 
   private executionEnv(): ExecutionEnv {
-    // Trust Layer §2.11: the container / environment class were one stat() away — read them.
+    // The container / environment class were one stat() away — read them.
     const facts = detectEnvironmentFacts();
     return {
       os: os.platform(),

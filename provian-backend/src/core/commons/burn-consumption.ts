@@ -1,8 +1,8 @@
 /**
- * work package — the SHARED burn-consumption ledger (GLOBAL single-use).
+ * The SHARED burn-consumption ledger (GLOBAL single-use).
  *
  * the standing rule : one PVT burn = one benefit, system-wide. Every
- * burn-consuming product — O8 name registry, O4 vouch, O5 pledge, O6 subscription,
+ * burn-consuming product — name registry, vouch, pledge, subscription,
  * O9 standing-export — records its consumption of a burn in ONE shared ledger,
  * `burn_consumptions/{burn_id}`, checked-and-written ATOMICALLY inside the same
  * Firestore transaction that grants the benefit. The marker is `create()`d, so a
@@ -117,7 +117,7 @@ export function isBurnId(raw: unknown): raw is string {
   return typeof raw === 'string' && BURN_ID_RE.test(raw);
 }
 
-// ─── work package per-action minimum-burn FLOOR (Part 1,) ──────────────────────
+// ─── per-action minimum-burn FLOOR ──────────────────────
 
 /** 1 PVT in atomic 18-decimal units. */
 const ONE_PVT_ATOMIC = 1_000_000_000_000_000_000n;
@@ -132,7 +132,7 @@ export const BURN_FLOOR_POLICY_COLLECTION = 'burn_floor_policy';
  * on BondPool (`claimFilingFee = 15e18`, `ProvianBondPool.sol:147`): a scarce,
  * contestable claim priced to deter cheap abuse. standing-export/subscription =
  * 0 — routine actions with no scarcity to price and no forfeited commitment to
- * destroy (the operator’s work package test), so no floor.
+ * destroy, so no floor.
  *
  * These are DEFAULTS. The effective floor is the scheduled override at
  * `burn_floor_policy/{product}` when one is set, else the literal here — so the
@@ -316,7 +316,7 @@ export function assertBurnRowUsable(
   if (burn.wallet_id !== walletId) {
     throw new BurnConsumptionError(403, 'burn belongs to a different wallet');
   }
-  // work package per-action minimum-burn FLOOR (Part 1). The amount comes from the
+  // Per-action minimum-burn FLOOR. The amount comes from the
   // on-chain-verified burn row (`amount_atomic`, set by `recordAgentBurn` from
   // the verified Transfer→0x0). minAmountAtomic===0n (export/subscription) makes
   // this inert; a positive floor refuses a sub-floor burn before its benefit.

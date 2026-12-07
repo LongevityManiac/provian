@@ -1,5 +1,5 @@
 /**
- * DailyCryptoSpendTracker (WS5).
+ * DailyCryptoSpendTracker.
  *
  * Persistent per-scope, per-UTC-day accumulator of governed on-chain stablecoin
  * spend (USD). Closes the audit gap where CryptoSpendingGovernance read

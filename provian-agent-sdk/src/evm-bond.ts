@@ -153,8 +153,8 @@ export function requiredBondWei(basePvtWhole: number, trustDiscountBps: number):
  * return its MINED status. A tx can mine and still REVERT (viem resolves the
  * receipt normally for a reverted-but-mined tx); callers MUST inspect the
  * returned status - e.g. a reverted approve means the allowance was never set,
- * so broadcasting postBond next would be a guaranteed transferFrom revert
- * (audit Pass-3 #20). Returns 'success' | 'reverted'.
+ * so broadcasting postBond next would be a guaranteed transferFrom revert.
+ * Returns 'success' | 'reverted'.
  */
 export async function waitForReceipt(opts: {
   chain: SupportedChain;

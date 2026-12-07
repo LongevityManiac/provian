@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-// 2026-10-17 (the standing rule after): a countered promise showed no actions, so it
+// A countered promise showed no actions, so it
 // dead-ended for both parties. The party receiving a counter now takes every transition the state
 // machine allows from `countered` — accept, counter, decline — each recorded on the relay before
 // this device changes, and the countering party's device follows the relay out of `countered`.
@@ -258,7 +258,7 @@ describe('the countering party\'s device follows the relay out of countered', ()
   });
 });
 
-// Review r1 (2026-10-17): a record restored from the relay carries the counter's digest beside this
+// A record restored from the relay carries the counter's digest beside this
 // party's OWN older terms (its terms copy there is its own). The digest alone cannot say whether the
 // counter's terms are here; only hashing the terms can.
 describe('a counter restored from the relay after recovery', () => {
@@ -309,7 +309,7 @@ describe('a counter restored from the relay after recovery', () => {
     expect(accepted).toMatchObject({ status: 'accepted', theyOwe: '12 pesos', counterpartySignature: `sig:accept:${D2}` });
   });
 
-  it('restore of this party\'s OWN counter (review r2): it waits on the other party; nothing to accept', async () => {
+  it('restore of this party\'s OWN counter: it waits on the other party; nothing to accept', async () => {
     vi.mocked(decryptTermsFromSelf).mockResolvedValue({ ...myTerms, theyOwe: '12 pesos' } as never);
     relay.listMine.mockResolvedValue({ myAddress: ME, promises: [countered({
       signatures: {
@@ -349,7 +349,7 @@ describe('a counter restored from the relay after recovery', () => {
   });
 });
 
-// Found by the two-simulator proof against the deployed relay (2026-10-17).
+// Found by the two-simulator proof against the deployed relay.
 describe('two-sim findings: the creator opens a counter it has not synced yet', () => {
   beforeEach(async () => {
     await PromiseService.deleteAllPromises();

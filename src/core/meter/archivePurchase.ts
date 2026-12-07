@@ -1,6 +1,5 @@
 /**
- * The person's PE Archive purchase, as logic the screen renders (PE Archive human-path run,
- * 2026-10-07).
+ * The person's PE Archive purchase, as logic the screen renders.
  *
  * the operator’s first purchase died silently: his wallet held $0.945 USDC, the relay refused the signed
  * payment (402 `payment_insufficient_funds`) before recording anything, and the app showed one gray

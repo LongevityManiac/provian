@@ -239,7 +239,7 @@ describe('drain: file → back up → THEN acknowledge', () => {
         const report = await drainer(relay, store, async () => { await store.markUploaded(store.dirtyPaths()); return true; }, order).drainMailbox();
         expect(report).toMatchObject({ received: n, acked: n });
         expect(relay.mailboxCalls.length).toBe(3);
-        // One backup for the whole drain (live 2026-10-23: one per page starved the app's screens).
+        // One backup for the whole drain (one per page starved the app's screens).
         expect(order.filter((o) => o === 'backup')).toHaveLength(1);
         expect(order.indexOf('backup')).toBeLessThan(order.findIndex((o) => o.startsWith('ack:')));
         expect(relay.acked.flat()).toHaveLength(n);
@@ -251,7 +251,7 @@ describe('drain: file → back up → THEN acknowledge', () => {
     });
 });
 
-describe('a long drain never holds the screens (live, 2026-10-23: the app froze while a backlog filed)', () => {
+describe('a long drain never holds the screens (the app must not freeze while a backlog files)', () => {
     function backlogOf(n: number, tag: string): Record<string, unknown>[] {
         return Array.from({ length: n }, (_, i) => {
             const v1 = { id: `pe_${tag}_${i}`, hash: i.toString(16).padStart(64, '0'), timestamp: i + 1, action_type: 'ai_conversation' };

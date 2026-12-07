@@ -3,14 +3,14 @@ import { errorDisplayCopy } from '../../i18n/displayCopy';
 /**
  * ChatWebViewScreen: WebView wrapper for a single AI provider.
  *
- * M5 wires the capture pipeline end-to-end on this screen:
- *   1. Installs the MutationObserver injected script (M4) for the selected
+ * This screen wires the capture pipeline end-to-end:
+ *   1. Installs the MutationObserver injected script for the selected
  *      provider as the WebView's injectedJavaScript prop. The WebView
  *      lifecycle is screen-bounded; when the screen unmounts the observer
  *      goes with it.
  *   2. Attaches an onMessage handler that pushes observer metrics into the
- *      process-level MetricsBuffer (M4).
- *   3. Instantiates a MobileSessionStateMachine (M3) and feeds it:
+ *      process-level MetricsBuffer.
+ *   3. Instantiates a MobileSessionStateMachine and feeds it:
  *        - foreground_changed on WebView navigation state changes whose
  *          URL maps to (or away from) a known provider
  *        - foreground_changed on AppState foreground/background transitions
@@ -42,7 +42,7 @@ import { errorDisplayCopy } from '../../i18n/displayCopy';
  * the relay happens via PEM's existing fire-and-forget flush; the retry
  * queue handles backend failures.
  *
- * M6 gates the entire capture pipeline on `mobileChatConsent`. When the
+ * The entire capture pipeline is gated on `mobileChatConsent`. When the
  * consent value is not `true` (declined, never-set, or still loading on
  * first mount), the WebView renders with no capture script, no capture
  * message handling, and no state-machine / emitter instantiation (Android
@@ -52,8 +52,7 @@ import { errorDisplayCopy } from '../../i18n/displayCopy';
  * their sign-in pages (chatOrigins.ts); any other page opens in the browser. The
  * provider is still browsable in the wrapper; only the capture side is
  * bypassed. Consent is re-read on every focus so toggling the Settings
- * row mid-session takes effect on the next mount. See design notes
- * docs/PHASE_2C_DESIGN_NOTES.md §5.M6.
+ * row mid-session takes effect on the next mount.
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -176,7 +175,7 @@ const ChatWebViewScreen: React.FC = () => {
     const providerId = route.params?.providerId ?? '';
     const entry = getProvider(providerId, PROVIDER_CATALOG);
 
-    // --- Consent gate (M6) --------------------------------------------
+    // --- Consent gate -------------------------------------------------
     //
     // All capture wiring below is conditional on `captureEnabled`. When
     // the user declined or has not yet decided, the state machine is
@@ -197,7 +196,7 @@ const ChatWebViewScreen: React.FC = () => {
     );
     const captureEnabled = shouldRunCapturePipeline(consent);
 
-    // --- Capture pipeline (M5, gated by M6) ---------------------------
+    // --- Capture pipeline (gated by consent) -----------------------
     //
     // The state machine is long-lived across this screen mount. The
     // emitter is created with a FingerprintCache backed by AsyncStorage

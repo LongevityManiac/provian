@@ -81,7 +81,7 @@ export interface BindAgentToHumanParams {
    */
   fleet?: { code: string };
   /**
-   * B3 (2026-10-22): the `agent_invites` record this bind ACCEPTS (POST /accept-invite). Inside the
+   * The `agent_invites` record this bind ACCEPTS (POST /accept-invite). Inside the
    * bind's transaction the invite must name this agent, may be addressed only to this human
    * (`for_human_user_id`), and must be either unaccepted or already accepted by exactly this human
    * and human wallet; the SAME transaction writes the acceptance marker on an unaccepted invite.
@@ -302,7 +302,7 @@ export async function bindAgentToHuman(
   // writes the acceptance marker (an unaccepted invite) or finds this human's own marker.
   let inviteNeedsMarker = false;
 
-  // Generate link PE via atomic helper (H-3 fix).
+  // Generate link PE via atomic helper.
   //
   // The link act itself is policy-sealed record-only. The compatibility zero
   // below is not economic authority. Linking is ignition, not earning: the
@@ -346,7 +346,7 @@ export async function bindAgentToHuman(
         ]);
         inviteNeedsMarker = false;
         if (inviteSnap) {
-          // B3: the invite binds only the human whose acceptance passes the identity check —
+          // The invite binds only the human whose acceptance passes the identity check —
           // checked HERE, in the transaction that writes the link, before anything is written.
           const inviteData = inviteSnap.exists
             ? inviteSnap.data() as Record<string, unknown>

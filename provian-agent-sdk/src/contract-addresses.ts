@@ -41,7 +41,7 @@ interface Pvt9InstitutionsDeployment {
     eligibilityVerifier: string;
     contracts: { escrowV4: string; promiseV3: string; poolV3: string; bondPool: string; courtV2: string };
   };
-  /** the PoolV3 (pre-fix S1-A bytecode) replaced in place by a fresh PoolV3; no PVT redeploy. */
+  /** the PoolV3 (bytecode before the phantom-contribution fix) replaced in place by a fresh PoolV3; no PVT redeploy. */
   safetyPolicy: { retiredPoolV3: { address: string } };
   shutdownCoverage: { retiredPoolV3: { address: string } };
 }
@@ -107,7 +107,7 @@ function loadDeployment<T>(file: string): T {
 
 // the LIVE Base institution set: EscrowV4 0x96560fDF…, PromiseV3 0x7506F4A0…,
 // PoolV3 0x1301BF63… (2026-10-20: Funded pools refundable past their deadline; replaced the
-// PoolV3 0xb355C79a…, which never held a pool, itself the S1-A replacement of the 0x68d557e0…), BondPool 0x6b09E9C7…, CourtV2 0x9a326D1f…, bound to the successor
+// PoolV3 0xb355C79a…, which never held a pool, itself the phantom-contribution-fix replacement of the 0x68d557e0…), BondPool 0x6b09E9C7…, CourtV2 0x9a326D1f…, bound to the successor
 // kernel 0x88114419…, from `base-pvt9-institutions.json` `.contracts`. The set they
 // replaced (Escrow 0xc7380927…, Promise 0x0485dF39…, Pool 0x8C981b15…, Bond 0xC7D699da…,
 // Court 0x007CeCa7…, kernel 0x4Bf02d5C…) is retired and lives under `.predecessor`.
@@ -179,7 +179,7 @@ export function retiredBaseAddresses(): readonly `0x${string}`[] {
     getAddress(basePass3().contracts.poolV3),
     getAddress(basePass3().contracts.courtV2),
     getAddress(basePass3().contracts.bondPool),
-    // Prior PVTv8-cascade quartet — retired at the Pass-3 redeploy (2026-07-01).
+    // Prior PVTv8-cascade quartet — retired at the earlier institution redeploy.
     getAddress(basePass3().retired.escrowV4),
     getAddress(basePass3().retired.poolV3),
     getAddress(basePass3().retired.courtV2),
@@ -194,7 +194,7 @@ export function retiredBaseAddresses(): readonly `0x${string}`[] {
     getAddress(basePvt9().predecessor.contracts.poolV3),
     getAddress(basePvt9().predecessor.contracts.bondPool),
     getAddress(basePvt9().predecessor.contracts.courtV2),
-    // the PoolV3, replaced in place by a fresh PoolV3 carrying the S1-A fix.
+    // the PoolV3, replaced in place by a fresh PoolV3 carrying the phantom-contribution fix.
     getAddress(basePvt9().safetyPolicy.retiredPoolV3.address),
     getAddress(basePvt9().shutdownCoverage.retiredPoolV3.address),
   ]);

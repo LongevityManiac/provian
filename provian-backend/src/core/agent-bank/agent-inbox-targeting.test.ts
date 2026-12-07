@@ -1,5 +1,5 @@
 /**
- * WS D2 — inbox TARGETING + IDEMPOTENCY.
+ * Inbox TARGETING + IDEMPOTENCY.
  *
  * The invariant: a per-interaction agent-bank event reaches EXACTLY its parties
  * through the durable inbox (D2), carrying each recipient's counterparty, and a
@@ -63,7 +63,7 @@ function drainContext(
   };
 }
 
-describe('agent inbox targeting (WS D2)', () => {
+describe('agent inbox targeting', () => {
   it('delivers a two-party event to exactly the parties, each carrying the OTHER as counterparty', async () => {
     const db = createFakeFirestore();
     await processAgentBankEvent(

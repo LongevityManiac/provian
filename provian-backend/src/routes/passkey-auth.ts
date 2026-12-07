@@ -21,11 +21,9 @@ import crypto, { webcrypto } from 'crypto';
 import admin from 'firebase-admin';
 import type { RedisCache } from '../cache';
 
-// STEP 9 (Wave 4): Node webcrypto for ECDSA-P256 verification + Node's
-// crypto.createHash for sha256. The previous lazy-loaded
-// `@noble/curves/p256` subpath is not in @noble/curves v2's exports map
-// and would throw at runtime - silently broken because no test exercised
-// passkey verification before Wave 4.
+// Node webcrypto for ECDSA-P256 verification + Node's crypto.createHash for
+// sha256. The `@noble/curves/p256` subpath is not in @noble/curves v2's
+// exports map and would throw at runtime.
 function sha256Bytes(input: Uint8Array | Buffer): Buffer {
     return crypto.createHash('sha256').update(input).digest();
 }
@@ -150,9 +148,9 @@ export function createPasskeyAuthRouter(deps: PasskeyAuthDeps): Router {
             }
 
             // 2. Validate challenge exists and hasn't been used.
-            // Phase 2.13 (Theme 8): the previous "read flag → set flag" pattern
-            // had a TOCTOU race that let two parallel verifications both pass
-            // the `used === false` check. We now atomically claim the
+            // A "read flag → set flag" pattern has a TOCTOU race that lets two
+            // parallel verifications both pass the `used === false` check. We
+            // atomically claim the
             // challenge by writing a "consumed" marker via SETNX. The first
             // verifier wins; everyone else gets a 401.
             const challengeKey = `${CHALLENGE_PREFIX}${clientData.challenge}`;

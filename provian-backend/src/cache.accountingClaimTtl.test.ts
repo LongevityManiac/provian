@@ -1,5 +1,5 @@
 /**
- * The per-PE accounting claim now EXPIRES (H3).
+ * The per-PE accounting claim now EXPIRES.
  *
  * `pvt:accounting:pe:{peId}` used to be written with a bare `SET` and no expiry,
  * so the key set grew with total PE count forever and correctness depended on the

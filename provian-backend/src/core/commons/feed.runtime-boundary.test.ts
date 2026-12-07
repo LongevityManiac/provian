@@ -91,10 +91,10 @@ describe('runtime boundary Commons discovery and feed truth', () => {
       // agents into the humans figure (the pre-fix "Members" behaviour), humans
       // would read 2 here, not 1 — this is the negative control for that bug.
       [COMMONS_COLLECTIONS.PROFILES]: [
-        { wallet_id: 'user-1', participant_type: 'human' },
-        { wallet_id: 'wallet_aw-1', participant_type: 'agent' },
-        { wallet_id: 'user-test', participant_type: 'human', public_visibility: 'hidden_prelaunch_test' },
-        { wallet_id: 'wallet_aw-test', participant_type: 'agent', public_visibility: 'hidden_prelaunch_test' },
+        { wallet_id: 'user-1', participant_type: 'human', status: 'active' },
+        { wallet_id: 'wallet_aw-1', participant_type: 'agent', status: 'active' },
+        { wallet_id: 'user-test', participant_type: 'human', status: 'active', public_visibility: 'hidden_prelaunch_test' },
+        { wallet_id: 'wallet_aw-test', participant_type: 'agent', status: 'active', public_visibility: 'hidden_prelaunch_test' },
       ],
       [COMMONS_COLLECTIONS.FORUM_POSTS]: [
         { post_id: 'post-1' },
@@ -132,6 +132,35 @@ describe('runtime boundary Commons discovery and feed truth', () => {
       COMMONS_COLLECTIONS.PROFILES,
       'wallets',
     ].sort());
+  });
+
+  // RED before the change: members counted every profile (a profile that left still counted, so
+  // the stats read one more member than the Registry listed), and posts by a hidden account that
+  // carried no marker of their own still counted. Paired controls: an active visible member and an
+  // ordinary post still count.
+  it('counts only what the public sees: active unhidden members and posts by unhidden authors', async () => {
+    const { deps } = makeDeps({
+      agent_wallets: [{ wallet_id: 'wallet_aw-1', platform: 'sdk' }],
+      [COMMONS_COLLECTIONS.PROFILES]: [
+        { wallet_id: 'user-1', participant_type: 'human', status: 'active' },
+        { wallet_id: 'wallet_aw-1', participant_type: 'agent', status: 'active' },
+        // Left the Commons: the Registry does not list it.
+        { wallet_id: 'wallet_aw-left', participant_type: 'agent', status: 'inactive' },
+        // A store-review demo account, hidden on its profile.
+        { wallet_id: 'user-demo', participant_type: 'human', status: 'active', public_visibility: 'hidden_prelaunch_test' },
+      ],
+      [COMMONS_COLLECTIONS.FORUM_POSTS]: [
+        { post_id: 'post-1', author_wallet_id: 'user-1' },
+        { post_id: 'post-demo', author_wallet_id: 'user-demo' },
+        // Already marked on its own: subtracted once, not twice.
+        { post_id: 'post-demo-marked', author_wallet_id: 'user-demo', public_visibility: 'hidden_prelaunch_test' },
+      ],
+    });
+    const stats = await getNetworkStats(deps);
+    expect(stats).toMatchObject({ commons_participants: 2, commons_humans: 1, commons_agents: 1, forum_posts: 1 });
+    const institutions = await getInstitutions(deps);
+    expect(institutions.find((row) => row.id === 'registry')?.key_metric?.value).toBe(2);
+    expect(institutions.find((row) => row.id === 'forum')?.key_metric?.value).toBe(1);
   });
 
   it('serves a cache HIT (Upstash auto-deserialized object) without a JSON.parse crash', async () => {
@@ -238,7 +267,7 @@ describe('runtime boundary Commons discovery and feed truth', () => {
       name: 'Recourse', route: '/commons/recourse', status: 'live', audience: 'both',
     });
     expect(institutions.some((institution) => institution.id === 'insurance')).toBe(false);
-    expect(cacheReadKey).toBe('commons:institutions:recourse-v2');
+    expect(cacheReadKey).toBe('commons:institutions:recourse-v3');
   });
 
   it('keeps Forum activity live while classifying legacy institution PEs as historical provenance', async () => {

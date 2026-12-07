@@ -1,6 +1,6 @@
 import { guardedFetch as fetch, guardedFetcher } from './guarded-fetch';
 /**
- * Parent-authorization proof-of-possession (HIGH-2, Wave 4).
+ * Parent-authorization proof-of-possession.
  *
  * When an agent wallet is created with `parent_wallet_id` set, the relay
  * requires the PARENT to prove it authorized the creation — otherwise anyone

@@ -1,5 +1,5 @@
 /**
- * Single-flight coalescing (H2).
+ * Single-flight coalescing.
  *
  * shape: "concurrent callers share one computation" is the claim, and a
  * suite that awaited each call in sequence would pass against NO coalescing at

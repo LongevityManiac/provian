@@ -18,7 +18,7 @@ import { batchWorkSummary } from './batch-work-summary';
  * `window` claim, each act registrable once its own takeover window closes — );
  * - the actor's running totals: economic aggregates (incl. the beneficiary role), the
  * reputation vocabulary counters (`actor_stats_v1`), the human's delegation totals
- * ("Atlas earned X for you" — ruling item 8, replacing the per-act delegation copy), and the
+ * ("Atlas earned X for you", in place of a per-act delegation copy), and the
  * display/accounting effects (pvt_accrual, wallet totals, network shards, streak, x402);
  * - the batch record, until settlement, anchoring and delivery complete, then for 30 days.
  * Exact packed occurrence membership is permanent; no PE body is written.
@@ -418,8 +418,8 @@ export async function commitMeterBatch(db: Firestore, input: MeterBatchCommitInp
       txn.create(actPageRef(db, batchHash, page.page), { ...page });
     }
     createIndexedMeterClaims(db, txn, claims.map(claim => ({ ref: db.collection(METER_PENDING_CLAIMS_COLLECTION).doc(claim.claim_key), claim })));
-    // The act's origin edges (31-day TTL) and their permanent per-pair citation counts (ruling
-    // item 7). Only a fresh act — one whose key this commit creates — writes them, so each edge
+    // The act's origin edges (31-day TTL) and their permanent per-pair citation counts.
+    // Only a fresh act — one whose key this commit creates — writes them, so each edge
     // counts exactly once however often the batch is retried.
     const freshEdges = fresh.flatMap((o) => (o.key ? (o.transient?.originEdges ?? []) : []));
     if (freshEdges.length > 0) stageNewOriginEdges(txn, db, freshEdges);

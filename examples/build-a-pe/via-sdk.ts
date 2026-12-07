@@ -1,5 +1,5 @@
 /**
- * Build-a-PE via the SDK (Trust Layer §2.11). End-to-end on the TEST PATH: read the
+ * Build-a-PE via the SDK. End-to-end on the TEST PATH: read the
  * actor's own vocabulary,
  * ask the linked human to approve a described action, and (presenter side) respond
  * to a challenge with a burn-backed token.

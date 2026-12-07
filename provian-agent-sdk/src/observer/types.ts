@@ -4,7 +4,7 @@ import type { ProvianCredentials } from '../scripts/credentials';
 import type { EconomicSessionLineageClaim } from './session-lineage';
 
 export interface ObserverConfig {
-  /** §2.9: hardware witness on every observer PE — 'auto' (default: TPM 2.0 / Confidential Space when present) or 'none'. */
+  /** Hardware witness on every observer PE — 'auto' (default: TPM 2.0 / Confidential Space when present) or 'none'. */
   hardwareWitness?: 'auto' | 'none';
   /** PID to watch. If not set, watches own process group */
   targetPid?: number;
@@ -67,7 +67,7 @@ export interface SessionInferenceState {
   runtimes: string[];
   sources: string[];
   tokensObserved: boolean;
-  /** Trust Layer §2.3: response digests observed on the proxy tee this session (cap 64). */
+  /** Response digests observed on the proxy tee this session (cap 64). */
   responseDigests?: string[];
 }
 
@@ -79,7 +79,7 @@ export interface InferenceContribution {
   models: string[];
   /** True when this contribution's tokens came from a source that exposes them. */
   tokensObserved: boolean;
-  /** Trust Layer §2.3: `sha256:<hex>` digests of the responses this tick witnessed (proxy tee). */
+  /** `sha256:<hex>` digests of the responses this tick witnessed (proxy tee). */
   responseDigests?: string[];
 }
 
@@ -162,7 +162,7 @@ export interface PluginPE {
    * pre-change PE). PURE PROVENANCE, ZERO mint effect.
    */
   input_origins?: InputOrigin[] | null;
-  /** Trust Layer §2.3: the digests of what this captured work PRODUCED (see `output-digests.ts`). */
+  /** The digests of what this captured work PRODUCED (see `output-digests.ts`). */
   output_digests?: OutputDigest[] | null;
   windowStart: number;
   windowEnd: number;
@@ -171,8 +171,7 @@ export interface PluginPE {
    * DeduplicationRegistry. Reserved for plugins that measure a different
    * signal dimension than compute_session / inference_session / coding_session
    * (currently only LLMSessionPlugin's ai_conversation emissions. See
-   * docs/CAPTURE_ARCHITECTURE.md §9 and docs/PHASE_2B_DESIGN_NOTES.md §8.)
-   * A per-namespace registry API is tracked as a post-2b follow-up.
+   * docs/CAPTURE_ARCHITECTURE.md §9.)
    */
   skipDedupClaim?: boolean;
   /**

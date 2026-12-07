@@ -49,7 +49,7 @@ import { gcm } from '@noble/ciphers/aes';
 import { hkdf } from '@noble/hashes/hkdf';
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils';
-// SECURITY FIX: F-5 - Import for PE signature verification
+// Import for PE signature verification
 import ProvenanceEnvelopeManager from './ProvenanceEnvelopeManager';
 import { translate } from '../../i18n/translate';
 
@@ -68,9 +68,9 @@ const CLOUD_ARCHIVE_PREFIX = 'provian_pe_archive_';
 // HKDF info label binding the derived key to this purpose + version.
 const PE_ARCHIVE_KDF_INFO = 'provian-pe-archive-v2';
 // Auth-gated device-only cache of the derived archive key so archival does not
-// need the seed itself. [] It lives in the provian-secure-seed native store
+// need the seed itself. It lives in the provian-secure-seed native store
 // (user-presence ACL that survives biometric re-enrollment and admits the device
-// passcode); the F14 expo-secure-store copy is migrated with a verified read-back
+// passcode); the legacy expo-secure-store copy is migrated with a verified read-back
 // and only then removed.
 const archiveKeyPrompt = (): string => translate('biometricPrompts.unlockActivityArchive', 'Unlock your activity archive');
 
@@ -392,7 +392,7 @@ class PECloudSync {
 
     /**
      * Load and decrypt an archive file.
-     * SECURITY FIX: F-5 - Verify archive checksum after decryption.
+     * Verify archive checksum after decryption.
      */
     private async loadArchiveFile(filePath: string, biometricAction?: BiometricAction): Promise<CloudArchiveFile> {
         const fs = await getFS();
@@ -400,7 +400,7 @@ class PECloudSync {
         const decrypted = await this.decrypt(encrypted, biometricAction);
         const archive: CloudArchiveFile = JSON.parse(decrypted);
 
-        // SECURITY FIX: F-5 - Verify the archive checksum matches computed checksum
+        // Verify the archive checksum matches computed checksum
         if (archive.checksum && archive.envelopes.length > 0) {
             const computedChecksum = await this.computeArchiveChecksum(archive.envelopes);
             if (computedChecksum !== archive.checksum) {
@@ -412,7 +412,7 @@ class PECloudSync {
             }
         }
 
-        // SECURITY FIX: F-5 - Verify PE signatures for cloud archives
+        // Verify PE signatures for cloud archives
         if (archive.envelopes.length > 0) {
             const sigResult = await ProvenanceEnvelopeManager.verifyAllPESignatures(archive.envelopes);
             if (sigResult.tamperedIds.length > 0) {

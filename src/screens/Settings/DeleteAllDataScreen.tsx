@@ -78,7 +78,7 @@ const DeleteAllDataScreen = ({ navigation }: any) => {
         );
     };
 
-    // D-3 fix: whether the user wants the cloud backup deleted too. The choice travels as an
+    // Whether the user wants the cloud backup deleted too. The choice travels as an
     // argument from the first prompt to performDeletion — a state setter would not be visible to
     // handlers already bound in this render, so "Delete everything" would keep the backup.
     const handleSecondConfirmation = (deleteCloudBackupToo: boolean) => {
@@ -130,7 +130,7 @@ const DeleteAllDataScreen = ({ navigation }: any) => {
     const performDeletion = async (deleteCloudBackupToo: boolean) => {
         setIsDeleting(true);
 
-        // 1. Relay-side deletion FIRST (2026-10-23 close-out). The request is signed with this
+        // 1. Relay-side deletion FIRST. The request is signed with this
         //    device's relay credentials, which the local wipe below removes; it used to run after
         //    the wipe, best-effort with its result ignored. Nothing local is touched until the relay
         //    has finished. The relay deletes in steps and keeps the sign-in until last, so:

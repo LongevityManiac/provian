@@ -40,7 +40,7 @@ import "./MockIssuanceIndex.sol";
  * - transfer(pool → techWallet, procFee) [onlyCourt, conditional]
  * dismissClaim - burn(claim.filingFee) [onlyCourt]
  * - transfer(pool → techWallet, procFee) [onlyCourt, conditional]
- * expireStaleClaim - burn(claim.filingFee) [public, time-gated] (Pass-3 #3)
+ * expireStaleClaim - burn(claim.filingFee) [public, time-gated]
  * processAbandonment - burn(bond.amount) [public, time-gated]
  *
  * Every burn above is the PVT9 self-burn burn(uint256) (IPVTBurnable), ported
@@ -82,7 +82,7 @@ contract ProvianBondPoolTest is Test {
     uint256 public constant RENEWAL_FEE_BPS = 50;       // 0.5%
     uint256 public constant SLASH_BURN_BPS = 2000;      // 20%
     uint256 public constant SLASH_PAYOUT_BPS = 8000;    // 80%
-    // WS1 (Pass-2): also the floor for the partial slash band — a slash must be
+    // Also the floor for the partial slash band — a slash must be
     // in [MIN_SLASH_PAYOUT_BPS of bond, bond].
     uint256 public constant MIN_SLASH_PAYOUT_BPS = 5000; // 50%
     uint256 public constant FILING_FEE = 15e18;
@@ -352,7 +352,7 @@ contract ProvianBondPoolTest is Test {
         vm.prank(claimant);
         bondPool.fileClaim(agent, claimId);
         // Slash the entire bond (exactly `locked` == the full-verdict cap; drains
-        // to 0). WS1 (Pass-2): an over-cap amount now reverts, so a full slash
+        // to 0). An over-cap amount now reverts, so a full slash
         // passes exactly bond.amount.
         vm.prank(court);
         bondPool.slashBond(agent, locked, claimId);
@@ -710,7 +710,7 @@ contract ProvianBondPoolTest is Test {
         assertEq(pending, 0);
     }
 
-    // WS1 (Pass-2): the old behavior silently CLAMPED an over-cap slash to the
+    // The old behavior silently CLAMPED an over-cap slash to the
     // bond. It now REJECTS amounts above the bond (fail-closed, invariant #14).
     function test_slashBond_rejectsAboveCap() public {
         vm.prank(agent);
@@ -751,7 +751,7 @@ contract ProvianBondPoolTest is Test {
         assertEq(pending, 0);
     }
 
-    // WS1 (Pass-2): below the 50% floor is rejected (under-slashing a clear
+    // Below the 50% floor is rejected (under-slashing a clear
     // verdict). The Court only ever passes floor (partial) or cap (full).
     function test_slashBond_rejectsBelowFloor() public {
         vm.prank(agent);
@@ -873,7 +873,7 @@ contract ProvianBondPoolTest is Test {
         bondPool.fileClaim(agent, id);
 
         // Full slash (exactly the bond cap) drains it to 0, below the level-3
-        // requirement. WS1 (Pass-2): an over-cap amount now reverts, so the full
+        // requirement. An over-cap amount now reverts, so the full
         // verdict passes exactly bond.amount.
         uint256 slashAmount = locked;
 
@@ -1299,7 +1299,7 @@ contract ProvianBondPoolTest is Test {
             "fileClaim(address,bytes32)",
             "slashBond(address,uint256,bytes32)",
             "dismissClaim(address,bytes32)",
-            "expireStaleClaim(bytes32)", // Pass-3 #3 permissionless stale-claim escape
+            "expireStaleClaim(bytes32)", // permissionless stale-claim escape
             "processAbandonment(address)",
             "setCourtContract(address)",
             "setExecutor(address)",
@@ -1381,7 +1381,7 @@ contract ProvianBondPoolTest is Test {
         bondPool.postBond(3, 0);
         (uint256 locked, , , , , ,) = bondPool.bonds(agent);
 
-        // WS1 (Pass-2): a slash must land in [50% floor, bond cap]; anything else
+        // A slash must land in [50% floor, bond cap]; anything else
         // reverts (no clamp). Sweep the whole valid band.
         uint256 floorAmt = (locked * MIN_SLASH_PAYOUT_BPS) / MAX_BPS;
         slashAmount = bound(slashAmount, floorAmt, locked);
@@ -1534,7 +1534,7 @@ contract BondPoolHandler is Test {
         address a = claimToAgent[id];
         (uint256 locked, , , , , ,) = bondPool.bonds(a);
         if (locked == 0) return;
-        // WS1 (Pass-2): a valid slash is in [50% floor, bond cap]; pick within it
+        // A valid slash is in [50% floor, bond cap]; pick within it
         // so the slash path (not just dismiss) keeps getting exercised.
         uint256 floorAmt = (locked * 5000) / 10000;
         slashAmount = floorAmt + (slashAmount % (locked - floorAmt + 1));

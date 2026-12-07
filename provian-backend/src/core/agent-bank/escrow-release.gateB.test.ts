@@ -1,5 +1,5 @@
 /**
- * WS1 Gate B: the escrow-release EOA must never be the PVT minter, the
+ * Gate B: the escrow-release EOA must never be the PVT minter, the
  * deployer/treasury, or the Foundation Safe. assertReleaseSignerIdentity is
  * the in-code enforcement that fails closed at gateway construction.
  */

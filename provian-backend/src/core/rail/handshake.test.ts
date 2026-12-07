@@ -156,7 +156,7 @@ function seedFloor(store: Store, walletId: string, floorMs: number, reason: stri
   });
 }
 
-describe('rail handshake — event-based invalidation (Part C2)', () => {
+describe('rail handshake — event-based invalidation', () => {
   it('a presentation recorded BEFORE the invalidation floor is DEAD; a fresh one AFTER is live', async () => {
     // Live-by-time presentation at NOW-1000, but the presenter tripped an event at NOW-500.
     seedPresentation(store, { walletId: 'aw1', audience: 'aw2', recordedAt: NOW - 1000 });

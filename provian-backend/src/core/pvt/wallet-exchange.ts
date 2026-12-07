@@ -14,7 +14,7 @@
  * is a known swap target (the Uniswap routers on Base, or 0x AllowanceHolder —
  * the route the relay quotes both the app and agents), and the wallet received
  * a known asset different from the one it gave. A native ↔ WETH wrap is not an
- * exchange. A swap INTO native ETH ( , defect 3) shows no
+ * exchange. A swap INTO native ETH shows no
  * Transfer to the wallet — the ETH arrives as an internal transfer — so it is
  * recognised by the WETH unwrap that pays it: the wallet gave a known asset
  * other than WETH and, in the same transaction, someone other than the wallet
@@ -92,8 +92,7 @@ export function addressTopic(address: string): string {
 /**
  * The well-formed ERC-20 Transfer logs of a receipt (exactly three topics and one
  * 32-byte amount word). Any contract can emit the Transfer signature with
- * arbitrary data; an empty or odd payload is skipped, never parsed (review
- * round 3).
+ * arbitrary data; an empty or odd payload is skipped, never parsed.
  */
 export function wellFormedTransfers(evidence: ChainTransactionEvidence): readonly CanonicalEconomicLog[] {
   return evidence.logs.filter((log) => !log.removed
@@ -105,7 +104,7 @@ export function wellFormedTransfers(evidence: ChainTransactionEvidence): readonl
 /** keccak256("Withdrawal(address,uint256)") — WETH9's unwrap event. */
 export const WETH_WITHDRAWAL_TOPIC = '0x7fcf532c15f0a6db0bd6d0e038bea71d30d808c7d98cb3bf7268a95bf5081b65';
 
-/** A leg moves a non-zero amount between two DIFFERENT parties ( ). */
+/** A leg moves a non-zero amount between two DIFFERENT parties. */
 export function movesValue(log: CanonicalEconomicLog): boolean {
   return BigInt(log.data) > 0n && log.topics[1] !== log.topics[2];
 }

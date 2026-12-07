@@ -1,5 +1,5 @@
 /**
- * F46 — the recover selection is FAIL-CLOSED on ambiguity. RED controls: several
+ * The recover selection is FAIL-CLOSED on ambiguity. RED controls: several
  * users docs for one address must NEVER resolve to an arbitrary one; they resolve
  * only when exactly one is backed by a human wallets doc, else refuse.
  */
@@ -8,7 +8,7 @@ import { lookupRecoveryUser, selectRecoveryUser, type RecoveryLookupDb } from '.
 
 const u = (id: string) => ({ id, data: { id, wallet_address: '0xabc' } });
 
-describe('selectRecoveryUser (F46 fail-closed)', () => {
+describe('selectRecoveryUser (fail-closed)', () => {
   it('none when no users doc matches (caller bootstraps a fresh account)', () => {
     expect(selectRecoveryUser([], new Set())).toEqual({ kind: 'none' });
   });

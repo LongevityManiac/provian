@@ -79,7 +79,7 @@ export interface ChallengeEnvelope {
     readonly audience: string;
     readonly challenge: string;
     readonly predicates?: readonly PredicateRequest[];
-    /** Requester-named disclosure requests (2026-10-10). */
+    /** Requester-named disclosure requests. */
     readonly disclosures?: readonly CanonicalDisclosureRequest[];
     readonly issuedAt?: number;
     readonly expiresAt?: number;

@@ -1,6 +1,6 @@
 /**
  * pendingProtectedNav — a module-level stash for a navigation target that must
- * only be reached from behind the wallet lock. [F11]
+ * only be reached from behind the wallet lock.
  *
  * A push-notification tap (NotificationService) or a deep link (AppNavigator)
  * can arrive while the app is locked (`isAuthenticated === false`, e.g. after a
