@@ -5,7 +5,7 @@
   "license": "UNLICENSED",
   "scripts": {
     "dev": "next dev",
-    "build": "next build && node scripts/prune-unpublished-docs.mjs",
+    "build": "next build && node scripts/prune-unpublished-docs.mjs && node scripts/sitemap.mjs",
     "start": "next start",
     "lint": "next lint",
     "deploy": "npm run build"
