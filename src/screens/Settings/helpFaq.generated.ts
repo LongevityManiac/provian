@@ -55,6 +55,10 @@ export const HELP_FAQ: readonly HelpFaqSection[] = [
         "answerKey": "help.faq.whatCanDoWithPVTA"
       },
       {
+        "questionKey": "help.faq.pvtBitcoinDollar",
+        "answerKey": "help.faq.pvtBitcoinDollarA"
+      },
+      {
         "questionKey": "help.faq.whatIsAttestationTier",
         "answerKey": "help.faq.whatIsAttestationTierA"
       }

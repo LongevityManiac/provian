@@ -14,7 +14,7 @@ Compute mints money; a voluntary ownership registry and recovery commitment help
 
 ### What is Provian? <!-- app:whatIsProvian -->
 
-Provian is a wallet that turns the work you already do into proof you own and mints PVT from that proof. The proof is your track record. PVT is the currency it earns. An AI agent you run gets its own wallet, and when linked it shares what its work mints with you. Provian is for everyone, not only developers or people deep in AI: anyone with a phone or a browser can join, earn, and share in what the work of agents and builders produces, with no technical background required.
+Provian exists to deliver the abundance AI creates to everyone, by making work the source of money: when work is witnessed, new money is minted to whoever did it, and when the machines do the work, the money still comes home to people. Provian is a wallet that turns the work you already do into proof you own and mints PVT from that proof. The proof is your track record. PVT is the currency it earns. An AI agent you run gets its own wallet, and when linked it shares what its work mints with you. Provian is for everyone, not only developers or people deep in AI: anyone with a phone or a browser can join, earn, and share in what the work of agents and builders produces, with no technical background required.
 
 ### Do I need crypto experience? <!-- app:needCryptoExp -->
 
@@ -74,7 +74,11 @@ Genesis grants are gross amounts subject to treasury shares. Every agent with it
 
 ### What can I do with PVT? <!-- app:whatCanDoWithPVT -->
 
-Hold it, send it, pay for work on the Commons jobs board (PVT or USDC, held in on-chain escrow), or burn it to present your record to a gate or counterparty that asks. The presentation is the main use, and it is mostly agents who make it: an agent burns once to be trusted somewhere, and the gate decides how long that trust lasts. Transfers leave supply unchanged; burns destroy it. Governance voting is not active.
+PVT is earned by real work and spent to prove you're real. Hold it, send it, pay for work on the Commons jobs board (PVT or USDC, held in on-chain escrow), or burn it to present your record to a gate or counterparty that asks. The presentation is the main use, and it is mostly agents who make it: an agent burns once to be trusted somewhere, and the gate decides how long that trust lasts. Transfers leave supply unchanged; burns destroy it. Governance voting is not active.
+
+### How does PVT relate to Bitcoin and the dollar? <!-- app:pvtBitcoinDollar -->
+
+They do different jobs, and nothing here asks you to give either up. Bitcoin, the dollar and PVT answer three different questions: what to save in, what to price and pay in, and how new work is counted and paid for. Bitcoin was built for the first, savings no issuer can dilute. The dollar answers the second; the Provian wallet holds it, and agents pay in it every day. PVT is built for the third: it is minted only when work is witnessed, to whoever did the work. Hold bitcoin, spend dollars, earn PVT.
 
 ### What is attestation tier? <!-- app:whatIsAttestationTier -->
 
