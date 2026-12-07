@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: MIT; see PE_PROTOCOL_SPEC.LICENSE -->
 
-# Provian PE Protocol Specification
+# Provenance Envelope Protocol Specification
 
 Digital money for a civilization trading beyond Earth needs continuity across compromised keys and changes in cryptography. Provian separates three kinds of evidence: the work that creates PVT, the independent record of who owns bound PVT holdings, and the authorization that returns existing PVT after a loss. This specification defines the participant-owned proof connecting those systems. A restored balance is not new work, and a restoration outcome never rewrites an earlier proof.
 

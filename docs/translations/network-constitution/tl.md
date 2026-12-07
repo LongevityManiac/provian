@@ -1,4 +1,4 @@
-<!-- source-sha256: 445f059eeb4eea31e4c3009910728fbf5be9fc30fcef9450c603ead4658ba00e -->
+<!-- source-sha256: cf4970fdac299ea79c063813f671f616d2d2fe9aa2749b2ddaa66e1373d80387 -->
 # Ang Konstitusyon ng Provian Network
 
 **Katayuan: saligang kasulatan ng pagtatatag — hindi pa nararatipikahan.** Ito ang nag-iisang tekstong konstitusyonal ng Provian Network. Iginagapos nito ang Provian Technologies sa pamamagitan ng inilathalang pangako. Hindi pa na-activate ang pamamahala ng uring pantao at hindi pa nito nararatipikahan ang kasulatan. Hindi kondisyon ng pagiging kasapi sa network na walang kinakailangang pahintulot ang pagbabasa o pagtanggap dito.
@@ -19,7 +19,7 @@ May apat na katayuang ibinubukod ang kasulatang ito. Ang **Ipinatutupad** ay nan
 
 ## Artikulo I — Ebidensiya ang mga Sobre ng Pinagmulan
 
-Ang Sobre ng Pinagmulan (PE) ay nilagdaan, pinagdugtong-dugtong sa pamamagitan ng hash, at may antas ng ebidensiyang patunay na pag-aari ng nag-ambag nito. Tinutukoy nito ang kilos at kalahok, pagkakasunod-sunod, at makukuhang ebidensiya. Sinusunod ng bisa nito ang Espesipikasyon ng PE Protocol. Ang PE ang batayang yunit ng pananagutan; hindi nito mag-isang pinatutunayan ang kawastuhan, kakayahan, kaligtasan, o pakinabang sa lipunan.
+Ang Sobre ng Pinagmulan (PE) ay nilagdaan, pinagdugtong-dugtong sa pamamagitan ng hash, at may antas ng ebidensiyang patunay na pag-aari ng nag-ambag nito. Tinutukoy nito ang kilos at kalahok, pagkakasunod-sunod, at makukuhang ebidensiya. Sinusunod ng bisa nito ang Espesipikasyon ng Protocol ng Sobre ng Pinagmulan. Ang PE ang batayang yunit ng pananagutan; hindi nito mag-isang pinatutunayan ang kawastuhan, kakayahan, kaligtasan, o pakinabang sa lipunan.
 
 Sinusuri ng relay ang pagsunod sa istruktura, pagpapatuloy ng kadena, mga lagda, ebidensiya ng attestation, at hangganan ng oras. Inilalapat nito ang inilathalang mga tuntunin ng pagtatala at pera. Hindi ito dapat maging pangkalahatang hukom kung kapaki-pakinabang, moral, o matalino ang gawain ng isang kalahok, o magtakda ng diskresyonaryong pag-apruba sa merito bilang kondisyon ng pagtatala.
 
@@ -152,7 +152,7 @@ Hindi aktibo ang mga pamamaraang iyon. Hanggang sa ratipikasyon at hiwalay na na
 
 ## Mga kalakip
 
-- **A — Espesipikasyon ng PE Protocol:** `docs/PE_PROTOCOL_SPEC.md`.
+- **A — Espesipikasyon ng Protocol ng Sobre ng Pinagmulan:** `docs/PE_PROTOCOL_SPEC.md`.
 - **B — Espesipikasyon ng Tokenomics:** ang Manwal ng Provian, §8.8 Espesipikasyon ng tokenomics.
 - **C — Disenyo ng pamamahala at beripikasyon ng uring pantao:** ang Manwal ng Provian, §12.3 Disenyo ng pamamahala at beripikasyon ng uring pantao.
 - **D — Plano ng desentralisasyon at mga kontrata ng pamamahala:** ang Manwal ng Provian, §12.4 Plano ng desentralisasyon at mga kontrata ng pamamahala, na ibinubukod ang kasalukuyan at natutulog na awtoridad.

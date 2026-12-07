@@ -1,4 +1,4 @@
-<!-- source-sha256: 445f059eeb4eea31e4c3009910728fbf5be9fc30fcef9450c603ead4658ba00e -->
+<!-- source-sha256: cf4970fdac299ea79c063813f671f616d2d2fe9aa2749b2ddaa66e1373d80387 -->
 # Katiba ya Mtandao wa Provian
 
 **Hali: hati ya uanzilishi — bado haijaridhiwa.** Hii ndiyo maandishi pekee ya katiba ya Mtandao wa Provian. Inaifunga Provian Technologies kupitia ahadi iliyochapishwa. Utawala wa kundi la binadamu haujaamilishwa na haujairidhia. Kusoma au kukubali hati hii si sharti la uanachama wa mtandao usiohitaji ruhusa.
@@ -19,7 +19,7 @@ Hati hii hutofautisha hali nne. **Inatekelezwa** humaanisha kwamba kanuni imetek
 
 ## Ibara I — Bahasha za Asili ya Rekodi ni ushahidi
 
-Bahasha ya Asili ya Rekodi (PE) ni uthibitisho uliotiwa saini, kuunganishwa kwa hash na kupewa daraja la ushahidi, unaomilikiwa na mchangiaji wake. Inatambua kitendo pamoja na mshiriki wake, mfuatano na ushahidi uliopo. Uhalali hufuata Maelezo ya Itifaki ya PE. PE ni kitengo cha msingi cha uwajibikaji; peke yake haithibitishi usahihi, umahiri, usalama wala manufaa ya kijamii.
+Bahasha ya Asili ya Rekodi (PE) ni uthibitisho uliotiwa saini, kuunganishwa kwa hash na kupewa daraja la ushahidi, unaomilikiwa na mchangiaji wake. Inatambua kitendo pamoja na mshiriki wake, mfuatano na ushahidi uliopo. Uhalali hufuata Maelezo ya Itifaki ya Bahasha ya Asili ya Rekodi. PE ni kitengo cha msingi cha uwajibikaji; peke yake haithibitishi usahihi, umahiri, usalama wala manufaa ya kijamii.
 
 Relay hukagua ulinganifu wa muundo, mwendelezo wa mnyororo, saini, ushahidi wa uthibitisho na mipaka ya muda. Hutumia kanuni zilizochapishwa za kurekodi na fedha. Haipaswi kuwa mwamuzi wa jumla wa kama kazi ya mshiriki ni yenye manufaa, ya kimaadili au ya busara, wala kulazimisha idhini ya hiari ya ubora kama sharti la kurekodi.
 
@@ -152,7 +152,7 @@ Taratibu hizo si hai. Hadi kuridhiwa na kuamilishwa kwa utawala kulikoidhinishwa
 
 ## Viambatisho
 
-- **A — Maelezo ya Itifaki ya PE:** `docs/PE_PROTOCOL_SPEC.md`.
+- **A — Maelezo ya Itifaki ya Bahasha ya Asili ya Rekodi:** `docs/PE_PROTOCOL_SPEC.md`.
 - **B — Maelezo ya uchumi wa tokeni:** Mwongozo wa Provian, §8.8 Maelezo ya uchumi wa tokeni.
 - **C — Muundo wa utawala na uthibitishaji wa kundi la binadamu:** Mwongozo wa Provian, §12.3 Muundo wa utawala na uthibitishaji wa kundi la binadamu.
 - **D — Ramani ya ugatuzi na mikataba ya utawala:** Mwongozo wa Provian, §12.4 Ramani ya ugatuzi na mikataba ya utawala, ikitofautisha mamlaka ya sasa na yaliyolala.

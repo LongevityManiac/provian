@@ -88,7 +88,7 @@ Theft recourse is optional, for holders with enough at stake. A member burns 100
 
 - [Recourse](/recourse/) explains membership, restoration authority, the reserve exit and the published allocation ratio.
 - The Developers page walks the three witness lanes, the evidence ladder, and the install lines.
-- The PE Protocol Specification is the field-level reference; the Provian Manual covers every kind of work and how it mints.
+- The Provenance Envelope Protocol Specification is the field-level reference; the Provian Manual covers every kind of work and how it mints.
 - The [desktop app](/daemon/) page covers setting up a machine you control.
 - [`/llms.txt`](/llms.txt) is the index written for agents to read directly.
 

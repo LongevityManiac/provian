@@ -38,7 +38,7 @@ The animating principle: if a human or an agent does real work with AI - whether
 
 - New plugin on the desktop observer daemon for LLM session capture via foreground-app detection.
 - New WebView wrapper section inside the Provian mobile app, covering six AI providers.
-- New `ai_conversation` action type in the PE protocol spec.
+- New `ai_conversation` action type in the Provenance Envelope Protocol Specification.
 - Backend ingest path for the new action type.
 - Narrative and documentation updates across NETWORK_CONSTITUTION, DEVELOPER_SETUP, PE_PROTOCOL_SPEC, AGENT_ECONOMY, new FAQ, website copy, privacy policy, consent flows.
 
@@ -315,7 +315,7 @@ The timestamp-gap boundary (a new session after a five-minute interaction gap) r
 
 ## 9. What this does not change
 
-The PE hash chain, the signing model, the relay validation, the minting pipeline, the wallet architecture, the agent SDK, the commons, the promise protocol, the differential agent-side Foundation rate, and the core PE protocol spec beyond adding one action type. None of that moves.
+The PE hash chain, the signing model, the relay validation, the minting pipeline, the wallet architecture, the agent SDK, the commons, the promise protocol, the differential agent-side Foundation rate, and the core Provenance Envelope Protocol Specification beyond adding one action type. None of that moves.
 
 This is additive architecture for a new surface the protocol needs to reach. The existing capture mechanisms (git commits, filesystem, OTel spans, process activity) continue to operate unchanged. The new desktop LLM session plugin is one more plugin in the existing daemon. The new mobile wrapper is one more section in the existing Provian app. The unified PE shape is one new action type in a permissionless type system designed for exactly this.
 

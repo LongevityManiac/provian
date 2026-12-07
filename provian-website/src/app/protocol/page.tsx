@@ -237,7 +237,7 @@ export default function ProtocolPage() {
           <ul className="mt-8 grid gap-3 text-base leading-7 text-text-secondary md:grid-cols-2">
             <li className="rounded-lg border border-white/10 bg-black/25 px-5 py-4">
               <Link href={SPEC} className="font-semibold text-provian-blue-bright transition-colors hover:text-text-primary">
-                The PE Protocol Specification
+                The Provenance Envelope Protocol Specification
               </Link>{' '}
               in the Library.
             </li>

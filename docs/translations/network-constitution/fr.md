@@ -1,4 +1,4 @@
-<!-- source-sha256: 445f059eeb4eea31e4c3009910728fbf5be9fc30fcef9450c603ead4658ba00e -->
+<!-- source-sha256: cf4970fdac299ea79c063813f671f616d2d2fe9aa2749b2ddaa66e1373d80387 -->
 # La Constitution du Réseau Provian
 
 **Statut : charte fondatrice — pas encore ratifiée.** Il s’agit de l’unique texte constitutionnel du Réseau Provian. Il engage Provian Technologies par un engagement publié. La gouvernance de la classe humaine n’a pas été activée et ne l’a pas ratifié. Lire ou accepter cette charte n’est pas une condition d’adhésion sans autorisation préalable au réseau.
@@ -19,7 +19,7 @@ Cette charte distingue quatre statuts. **Appliqué** signifie qu’une règle es
 
 ## Article I — Les enveloppes de provenance sont des preuves
 
-Une enveloppe de provenance (PE) est une preuve signée, chaînée par hachage et graduée selon ses preuves, qui appartient à son contributeur. Elle identifie une action, son participant, sa séquence et les preuves disponibles. Sa validité suit la Spécification du Protocole PE. Une PE est l’unité atomique de responsabilité ; elle ne prouve pas à elle seule la justesse, la compétence, la sécurité ou le bénéfice social.
+Une enveloppe de provenance (PE) est une preuve signée, chaînée par hachage et graduée selon ses preuves, qui appartient à son contributeur. Elle identifie une action, son participant, sa séquence et les preuves disponibles. Sa validité suit la Spécification du Protocole de l’Enveloppe de Provenance. Une PE est l’unité atomique de responsabilité ; elle ne prouve pas à elle seule la justesse, la compétence, la sécurité ou le bénéfice social.
 
 Le relais vérifie la conformité structurelle, la continuité de la chaîne, les signatures, les preuves d’attestation et les bornes temporelles. Il applique les règles publiées d’enregistrement et de monnaie. Il ne doit pas devenir un juge général de l’utilité, de la moralité ou de la sagesse du travail d’un participant, ni imposer une approbation discrétionnaire du mérite comme condition d’enregistrement.
 
@@ -152,7 +152,7 @@ Ces procédures ne sont pas actives. Jusqu’à la ratification et à l’activa
 
 ## Annexes
 
-- **A — Spécification du Protocole PE :** `docs/PE_PROTOCOL_SPEC.md`.
+- **A — Spécification du Protocole de l’Enveloppe de Provenance :** `docs/PE_PROTOCOL_SPEC.md`.
 - **B — Spécification de Tokenomics :** le Manuel Provian, §8.8 Spécification de tokenomics.
 - **C — Conception de la gouvernance et de la vérification de la classe humaine :** le Manuel Provian, §12.3 Conception de la gouvernance et de la vérification de la classe humaine.
 - **D — Feuille de route de décentralisation et contrats de gouvernance :** le Manuel Provian, §12.4 Feuille de route de décentralisation et contrats de gouvernance, en distinguant autorité actuelle et dormante.

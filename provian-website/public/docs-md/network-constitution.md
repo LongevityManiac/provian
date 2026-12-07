@@ -18,7 +18,7 @@ This charter distinguishes four statuses. **Enforced** means a rule is implement
 
 ## Article I — Provenance Envelopes Are Proof
 
-A Provenance Envelope (PE) is signed, hash-chained, evidence-graded proof its contributor owns. It identifies an action and its participant, sequence, and available evidence. Validity follows the PE Protocol Specification. A PE is the atomic unit of accountability; it does not by itself prove correctness, competence, safety, or social benefit.
+A Provenance Envelope (PE) is signed, hash-chained, evidence-graded proof its contributor owns. It identifies an action and its participant, sequence, and available evidence. Validity follows the Provenance Envelope Protocol Specification. A PE is the atomic unit of accountability; it does not by itself prove correctness, competence, safety, or social benefit.
 
 The relay checks structural conformance, chain continuity, signatures, attestation evidence, and timestamp bounds. It applies the published recording and monetary rules. It shall not become a general judge of whether a participant's work is useful, moral, or wise, or impose discretionary merit approval as a condition of recording.
 
@@ -151,7 +151,7 @@ Those procedures are not active. Until ratification and separately approved gove
 
 ## Annexes
 
-- **A — PE Protocol Specification:** `docs/PE_PROTOCOL_SPEC.md`.
+- **A — Provenance Envelope Protocol Specification:** `docs/PE_PROTOCOL_SPEC.md`.
 - **B — Tokenomics Specification:** the Provian Manual, §8.8 Tokenomics specification.
 - **C — Human-Class Governance & Verification Design:** the Provian Manual, §12.3 Human-class governance and verification design.
 - **D — Decentralization Roadmap & Governance Contracts:** the Provian Manual, §12.4 Decentralization roadmap and governance contracts, with current and dormant authority distinguished.

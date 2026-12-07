@@ -1,4 +1,4 @@
-<!-- source-sha256: 445f059eeb4eea31e4c3009910728fbf5be9fc30fcef9450c603ead4658ba00e -->
+<!-- source-sha256: cf4970fdac299ea79c063813f671f616d2d2fe9aa2749b2ddaa66e1373d80387 -->
 # Hiến pháp Mạng lưới Provian
 
 **Trạng thái: hiến chương sáng lập — chưa được phê chuẩn.** Đây là văn bản hiến pháp duy nhất của Mạng lưới Provian. Văn bản ràng buộc Provian Technologies bằng cam kết công bố công khai. Quản trị của nhóm con người chưa được kích hoạt và chưa phê chuẩn văn bản này. Đọc hoặc chấp nhận hiến chương không phải điều kiện để gia nhập mạng lưới không cần cấp phép.
@@ -19,7 +19,7 @@ Hiến chương phân biệt bốn trạng thái. **Được thực thi** nghĩa
 
 ## Điều I — Phong bì nguồn gốc là bằng chứng
 
-Phong bì nguồn gốc (PE) là bằng chứng có chữ ký, nối chuỗi bằng hàm băm, được xếp cấp bằng chứng và thuộc quyền sở hữu của người đóng góp. Nó xác định một hành động cùng người tham gia, thứ tự và bằng chứng sẵn có. Tính hợp lệ tuân theo Đặc tả Giao thức PE. PE là đơn vị nguyên tử của trách nhiệm giải trình; bản thân nó không chứng minh tính đúng đắn, năng lực, an toàn hay lợi ích xã hội.
+Phong bì nguồn gốc (PE) là bằng chứng có chữ ký, nối chuỗi bằng hàm băm, được xếp cấp bằng chứng và thuộc quyền sở hữu của người đóng góp. Nó xác định một hành động cùng người tham gia, thứ tự và bằng chứng sẵn có. Tính hợp lệ tuân theo Đặc tả Giao thức Phong bì Nguồn gốc. PE là đơn vị nguyên tử của trách nhiệm giải trình; bản thân nó không chứng minh tính đúng đắn, năng lực, an toàn hay lợi ích xã hội.
 
 Relay kiểm tra sự phù hợp cấu trúc, tính liên tục của chuỗi, chữ ký, bằng chứng chứng thực và giới hạn thời gian. Relay áp dụng các quy tắc ghi nhận và tiền tệ đã công bố. Relay không được trở thành người phán xét chung về việc công việc của người tham gia có hữu ích, đạo đức hay khôn ngoan hay không, cũng không được áp đặt phê duyệt công trạng theo tùy nghi làm điều kiện ghi nhận.
 
@@ -152,7 +152,7 @@ Các thủ tục đó chưa hoạt động. Đến khi được phê chuẩn và
 
 ## Phụ lục
 
-- **A — Đặc tả Giao thức PE:** `docs/PE_PROTOCOL_SPEC.md`.
+- **A — Đặc tả Giao thức Phong bì Nguồn gốc:** `docs/PE_PROTOCOL_SPEC.md`.
 - **B — Đặc tả kinh tế token:** Sổ tay Provian, §8.8 Đặc tả kinh tế token.
 - **C — Thiết kế quản trị và xác minh nhóm con người:** Sổ tay Provian, §12.3 Thiết kế quản trị và xác minh nhóm con người.
 - **D — Lộ trình phi tập trung hóa và hợp đồng quản trị:** Sổ tay Provian, §12.4 Lộ trình phi tập trung hóa và hợp đồng quản trị, phân biệt thẩm quyền hiện tại và chưa hoạt động.

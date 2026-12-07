@@ -7,7 +7,7 @@ import manifest from '@/data/docsManifest.json'
 export const metadata: Metadata = {
   title: 'Library | Provian',
   description:
-    'The Provian Library: the purpose, the Executive Summary, the Thesis, The Exponential Currency, The Shortest True Rule, the Founding Statement, the Network Constitution, and the technical references.',
+    'The Provian Library: the purpose, the Executive Summary, the Thesis, The Exponential Currency, The Simplest Money, the Founding Statement, the Network Constitution, and the technical references.',
 }
 
 interface DocEntry {

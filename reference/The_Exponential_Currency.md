@@ -1,6 +1,6 @@
 # The Exponential Currency
 
-## Why Parity Minting Is the Best Monetary Model for an Exponential Economy
+## Why money should grow as fast as the work does
 
 December 2026 · Provian Technologies
 
@@ -278,7 +278,7 @@ It is not a peg. PVT is not redeemable for compute, energy, a stablecoin, or a r
 
 ### The one number that is set
 
-One number in the rule is chosen rather than witnessed: the mint rate, which sets the overall level of issuance for an epoch. Its job is the drift no single receipt can show, a slow change common to the whole economy in what an average unit of witnessed work represents. Provian sets it today, only for future epochs and on a signed, public record, so nothing already sealed is ever repriced, and the Network Constitution commits future economic governance to verified people, one human one vote, which moves that decision from one operator to many. The more kinds of work are witnessed, the steadier their average and the less drift there is to correct, so the one judgment in the rule becomes smaller as the economy it describes becomes larger. The Shortest True Rule sets out that argument in full.
+One number in the rule is chosen rather than witnessed: the mint rate, which sets the overall level of issuance for an epoch. Its job is the drift no single receipt can show, a slow change common to the whole economy in what an average unit of witnessed work represents. Provian sets it today, only for future epochs and on a signed, public record, so nothing already sealed is ever repriced, and the Network Constitution commits future economic governance to verified people, one human one vote, which moves that decision from one operator to many. The more kinds of work are witnessed, the steadier their average and the less drift there is to correct, so the one judgment in the rule becomes smaller as the economy it describes becomes larger. The Simplest Money sets out that argument in full.
 
 ## 11. Why Nobody Else Built It
 

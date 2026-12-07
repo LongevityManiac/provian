@@ -81,5 +81,5 @@ See `docs/REFERENCE_CONTRACT_PATTERN.md` for the full pattern.
 ## Further Reading
 
 - `docs/REFERENCE_CONTRACT_PATTERN.md` -- How reference contracts integrate with PVT
-- `docs/PE_PROTOCOL_SPEC.md` -- The PE protocol specification (open)
+- `docs/PE_PROTOCOL_SPEC.md` -- The Provenance Envelope Protocol Specification (open)
 - `docs/PROVIAN_MANUAL.md` -- The Provian Manual: the Commons, its three-tier privacy model, and the rest of the reference ([provian.ai/docs-md/manual.md](https://provian.ai/docs-md/manual.md))

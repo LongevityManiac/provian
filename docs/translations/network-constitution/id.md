@@ -1,4 +1,4 @@
-<!-- source-sha256: 445f059eeb4eea31e4c3009910728fbf5be9fc30fcef9450c603ead4658ba00e -->
+<!-- source-sha256: cf4970fdac299ea79c063813f671f616d2d2fe9aa2749b2ddaa66e1373d80387 -->
 # Konstitusi Jaringan Provian
 
 **Status: piagam pendiri — belum diratifikasi.** Ini adalah satu-satunya teks konstitusional Jaringan Provian. Teks ini mengikat Provian Technologies melalui komitmen yang dipublikasikan. Tata kelola kelas manusia belum diaktifkan dan belum meratifikasinya. Membaca atau menerima piagam ini bukan syarat keanggotaan jaringan yang tidak memerlukan izin.
@@ -19,7 +19,7 @@ Piagam ini membedakan empat status. **Ditegakkan** berarti aturan telah diimplem
 
 ## Pasal I — Amplop Provenans Adalah Bukti
 
-Amplop Provenans (PE) adalah bukti bertanda tangan, berantai hash, dan berjenjang bukti yang dimiliki kontributornya. Bukti itu mengidentifikasi suatu tindakan beserta peserta, urutan, dan bukti yang tersedia. Validitas mengikuti Spesifikasi Protokol PE. PE adalah unit atomik akuntabilitas; PE sendiri tidak membuktikan kebenaran, kompetensi, keselamatan, atau manfaat sosial.
+Amplop Provenans (PE) adalah bukti bertanda tangan, berantai hash, dan berjenjang bukti yang dimiliki kontributornya. Bukti itu mengidentifikasi suatu tindakan beserta peserta, urutan, dan bukti yang tersedia. Validitas mengikuti Spesifikasi Protokol Amplop Provenans. PE adalah unit atomik akuntabilitas; PE sendiri tidak membuktikan kebenaran, kompetensi, keselamatan, atau manfaat sosial.
 
 Relay memeriksa kesesuaian struktur, kesinambungan rantai, tanda tangan, bukti atestasi, dan batas waktu. Relay menerapkan aturan pencatatan dan moneter yang dipublikasikan. Relay tidak boleh menjadi hakim umum atas apakah pekerjaan peserta berguna, bermoral, atau bijaksana, atau mensyaratkan persetujuan kelayakan berdasarkan kebijaksanaan sebagai syarat pencatatan.
 
@@ -152,7 +152,7 @@ Prosedur tersebut belum aktif. Sampai ratifikasi dan aktivasi tata kelola yang d
 
 ## Lampiran
 
-- **A — Spesifikasi Protokol PE:** `docs/PE_PROTOCOL_SPEC.md`.
+- **A — Spesifikasi Protokol Amplop Provenans:** `docs/PE_PROTOCOL_SPEC.md`.
 - **B — Spesifikasi Tokenomics:** Manual Provian, §8.8 Spesifikasi tokenomics.
 - **C — Rancangan Tata Kelola dan Verifikasi Kelas Manusia:** Manual Provian, §12.3 Rancangan tata kelola dan verifikasi kelas manusia.
 - **D — Peta Jalan Desentralisasi dan Kontrak Tata Kelola:** Manual Provian, §12.4 Peta jalan desentralisasi dan kontrak tata kelola, dengan membedakan wewenang saat ini dan yang belum aktif.

@@ -10,7 +10,7 @@ Provian is a wallet and an open protocol that turn useful work, done by people, 
 
 - **Website:** [provian.ai](https://provian.ai)
 - **Wallet:** [provian.ai/download](https://provian.ai/download), or in a browser at [app.provian.ai](https://app.provian.ai)
-- **Library:** [The Provian Manual](https://provian.ai/library/manual), [PE Protocol Specification](https://provian.ai/library/pe-protocol-spec), [Burn-to-present](https://provian.ai/library/burn-to-present), [The Provian Thesis](https://provian.ai/library/the-provian-thesis)
+- **Library:** [The Provian Manual](https://provian.ai/library/manual), [Provenance Envelope Protocol Specification](https://provian.ai/library/pe-protocol-spec), [Burn-to-Present](https://provian.ai/library/burn-to-present), [The Provian Thesis](https://provian.ai/library/the-provian-thesis)
 
 ## How it works
 

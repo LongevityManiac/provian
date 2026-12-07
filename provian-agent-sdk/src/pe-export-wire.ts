@@ -50,7 +50,7 @@ import {
 } from './meter-wire';
 
 export const PE_EXPORT_SCHEMA = 'provian.pe-export.v1';
-/** Where the specification is published: the PE Protocol Specification, Section 14. */
+/** Where the specification is published: the Provenance Envelope Protocol Specification, Section 14. */
 export const PE_EXPORT_SPEC_URL = 'https://provian.ai/docs-md/pe-protocol-spec.md';
 export const PE_EXPORT_BASE_CHAIN_ID = 8453;
 /** The deployed PEAnchor on Base every meter day root is written to. A verifier reads only this contract. */

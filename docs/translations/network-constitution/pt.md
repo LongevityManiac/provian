@@ -1,4 +1,4 @@
-<!-- source-sha256: 445f059eeb4eea31e4c3009910728fbf5be9fc30fcef9450c603ead4658ba00e -->
+<!-- source-sha256: cf4970fdac299ea79c063813f671f616d2d2fe9aa2749b2ddaa66e1373d80387 -->
 # A Constituição da Rede Provian
 
 **Status: carta fundadora — ainda não ratificada.** Este é o único texto constitucional da Rede Provian. Ele vincula a Provian Technologies por um compromisso publicado. A governança da classe humana não foi ativada nem o ratificou. Ler ou aceitar esta carta não é condição para a participação na rede sem permissão prévia.
@@ -19,7 +19,7 @@ Esta carta distingue quatro estados. **Aplicado** significa que uma regra está 
 
 ## Artigo I — Envelopes de Proveniência são evidências
 
-Um Envelope de Proveniência (PE) é uma prova assinada, encadeada por hashes e classificada segundo suas evidências, pertencente ao seu contribuidor. Identifica uma ação e seu participante, sequência e evidências disponíveis. A validade segue a Especificação do Protocolo PE. Um PE é a unidade atômica de responsabilização; por si só, não comprova correção, competência, segurança nem benefício social.
+Um Envelope de Proveniência (PE) é uma prova assinada, encadeada por hashes e classificada segundo suas evidências, pertencente ao seu contribuidor. Identifica uma ação e seu participante, sequência e evidências disponíveis. A validade segue a Especificação do Protocolo do Envelope de Proveniência. Um PE é a unidade atômica de responsabilização; por si só, não comprova correção, competência, segurança nem benefício social.
 
 O relay verifica conformidade estrutural, continuidade da cadeia, assinaturas, evidências de atestação e limites de tempo. Aplica as regras publicadas de registro e de moeda. Não deve tornar-se juiz geral de se o trabalho de um participante é útil, moral ou sensato, nem impor aprovação discricionária de mérito como condição de registro.
 
@@ -152,7 +152,7 @@ Esses procedimentos não estão ativos. Até a ratificação e a ativação de g
 
 ## Anexos
 
-- **A — Especificação do Protocolo PE:** `docs/PE_PROTOCOL_SPEC.md`.
+- **A — Especificação do Protocolo do Envelope de Proveniência:** `docs/PE_PROTOCOL_SPEC.md`.
 - **B — Especificação de Tokenomics:** o Manual Provian, §8.8 Especificação de tokenomics.
 - **C — Projeto de governança e verificação da classe humana:** o Manual Provian, §12.3 Projeto de governança e verificação da classe humana.
 - **D — Roteiro de descentralização e contratos de governança:** o Manual Provian, §12.4 Roteiro de descentralização e contratos de governança, distinguindo autoridade atual e inativa.

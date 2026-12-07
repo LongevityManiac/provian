@@ -43,6 +43,8 @@ const REDIRECTS = {
   '/preview/agents': '/agents/',
   '/overview': '/vision/',
   '/foundation': '/ubp/',
+  '/library/the-shortest-true-rule': '/library/the-simplest-money/',
+  '/docs-md/the-shortest-true-rule.md': '/docs-md/the-simplest-money.md',
 }
 const FALLBACKS = [
   [/^\/a(\/.*)?$/, '/a/index.html'],

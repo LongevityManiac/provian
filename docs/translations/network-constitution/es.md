@@ -1,4 +1,4 @@
-<!-- source-sha256: 445f059eeb4eea31e4c3009910728fbf5be9fc30fcef9450c603ead4658ba00e -->
+<!-- source-sha256: cf4970fdac299ea79c063813f671f616d2d2fe9aa2749b2ddaa66e1373d80387 -->
 # La Constitución de la Red Provian
 
 **Estado: carta fundacional, aún no ratificada.** Este es el único texto constitucional de la Red Provian. Vincula a Provian Technologies mediante un compromiso publicado. La gobernanza de la clase humana no se ha activado ni la ha ratificado. Leer o aceptar esta carta no es una condición para pertenecer a la red sin permiso previo.
@@ -19,7 +19,7 @@ Esta carta distingue cuatro estados. **Aplicado** significa que una regla está 
 
 ## Artículo I — Los sobres de procedencia son evidencia
 
-Un sobre de procedencia (PE) es una prueba firmada, enlazada mediante hashes y graduada según su evidencia que pertenece a su contribuyente. Identifica una acción y su participante, secuencia y evidencia disponible. Su validez sigue la Especificación del Protocolo PE. Un PE es la unidad atómica de rendición de cuentas; por sí solo no demuestra corrección, competencia, seguridad ni beneficio social.
+Un sobre de procedencia (PE) es una prueba firmada, enlazada mediante hashes y graduada según su evidencia que pertenece a su contribuyente. Identifica una acción y su participante, secuencia y evidencia disponible. Su validez sigue la Especificación del Protocolo del Sobre de Procedencia. Un PE es la unidad atómica de rendición de cuentas; por sí solo no demuestra corrección, competencia, seguridad ni beneficio social.
 
 El relay comprueba la conformidad estructural, la continuidad de la cadena, las firmas, la evidencia de atestación y los límites temporales. Aplica las reglas publicadas de registro y monetarias. No debe convertirse en juez general de si el trabajo de un participante es útil, moral o prudente, ni imponer aprobación discrecional de méritos como condición de registro.
 
@@ -152,7 +152,7 @@ Esos procedimientos no están activos. Hasta la ratificación y activación de g
 
 ## Anexos
 
-- **A — Especificación del Protocolo PE:** `docs/PE_PROTOCOL_SPEC.md`.
+- **A — Especificación del Protocolo del Sobre de Procedencia:** `docs/PE_PROTOCOL_SPEC.md`.
 - **B — Especificación de Tokenomics:** el Manual de Provian, §8.8 Especificación de tokenomics.
 - **C — Diseño de gobernanza y verificación de la clase humana:** el Manual de Provian, §12.3 Diseño de gobernanza y verificación de la clase humana.
 - **D — Hoja de ruta de descentralización y contratos de gobernanza:** el Manual de Provian, §12.4 Hoja de ruta de descentralización y contratos de gobernanza, distinguiendo autoridad actual e inactiva.

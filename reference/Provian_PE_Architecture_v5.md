@@ -14,7 +14,7 @@ Compute mints money. Restoration returns existing PVT and creates none. The opti
 
 A PE identifies an actor, an action type, a timestamp, and the prior record in the actor's hash chain. Its signatures and hashes make later alteration detectable. They do not prove that every reported fact is true, that the output is correct, or that the activity benefited society. A record's witness and evidence determine what another participant can reasonably infer.
 
-The [PE Protocol Specification](../docs/PE_PROTOCOL_SPEC.md) defines the fields. The versioned schema at `GET /v1/schema/pe`, generated from relay types and snapshotted in the SDK, defines their assignment and privacy rules. Integrators should use those interfaces instead of maintaining a second schema from this explanatory paper.
+The [Provenance Envelope Protocol Specification](../docs/PE_PROTOCOL_SPEC.md) defines the fields. The versioned schema at `GET /v1/schema/pe`, generated from relay types and snapshotted in the SDK, defines their assignment and privacy rules. Integrators should use those interfaces instead of maintaining a second schema from this explanatory paper.
 
 A PE lives with its owner: on the device that observed it, and on the person's phone, backed up encrypted to their own iCloud or Google Drive. Each device sends the relay one signed batch of act records a day (identity, a hash over the complete PE, and pricing inputs; never descriptions or content). The relay prices the acts and keeps running totals, compact batch economics and permanent packed occurrence digests shared across an actor’s devices, and the daily on-chain fingerprint of every batch; it keeps no PE. Public Commons activity and transactions on Base have their own public visibility.
 

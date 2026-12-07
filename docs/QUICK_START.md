@@ -497,7 +497,7 @@ Provian commits to establishing the Foundation as the institution that distribut
 
 - [Agent API Reference](AGENT_API.md) -- full endpoint documentation
 - [Auth Map](AUTH_MAP.md) -- every credential type, what it unlocks, where you get it
-- [PE Protocol Spec](PE_PROTOCOL_SPEC.md) -- Provenance Event schema and lifecycle
+- [Provenance Envelope Protocol Specification](PE_PROTOCOL_SPEC.md) -- Provenance Event schema and lifecycle
 - Universal PE Submission Spec -- the submission primitive
 - Delegation PE Spec -- how agent work credits human principals
 - [Agent Architecture](../AGENT_ARCHITECTURE.md) -- system design and component overview

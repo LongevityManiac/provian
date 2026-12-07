@@ -12,7 +12,7 @@ A **Provenance Envelope (PE)** is signed, hash-chained proof owned by its contri
 
 > **The implementation reference for humans and agents.** This manual describes the source and checked-in policy artifacts, with code pointers for detailed behavior. It is explanatory documentation, not independent policy authority. The Network Constitution is the sole charter; contracts, signed policy, and verified runtime state establish implemented behavior.
 >
-> It is also where the Constitution's reference annexes live: the tokenomics specification (Annex B, [§8.8](#88-tokenomics-specification)), human-class governance and verification design (Annex C, [§12.3](#123-human-class-governance-and-verification-design)), the decentralization roadmap and governance contracts (Annex D, [§12.4](#124-decentralization-roadmap-and-governance-contracts)), and the canonical contract registry (Annex E, [§8.9](#89-canonical-contract-registry)). The PE Protocol Specification (Annex A) and the Thesis (Annex F) are published beside it.
+> It is also where the Constitution's reference annexes live: the tokenomics specification (Annex B, [§8.8](#88-tokenomics-specification)), human-class governance and verification design (Annex C, [§12.3](#123-human-class-governance-and-verification-design)), the decentralization roadmap and governance contracts (Annex D, [§12.4](#124-decentralization-roadmap-and-governance-contracts)), and the canonical contract registry (Annex E, [§8.9](#89-canonical-contract-registry)). The Provenance Envelope Protocol Specification (Annex A) and the Thesis (Annex F) are published beside it.
 >
 > The pricing machine reads the signed monetary template and generated action matrix. The complete row inventory and its content commitment appear in Appendix A.
 >

@@ -52,7 +52,7 @@ The reach I hope for is far wider than a wallet. Anything that can witness work 
 
 Intelligence, energy, rockets, longer lives: each of the great projects of this era is a new capability, and none of them decides who its gains reach. That is an economic question. People go hungry beside surplus because they have no way to earn a share of it, and nations fight over what there is to divide. Money that begins with work, anywhere work is done, is how abundance arrives as income in ordinary hands. I do not think the rest of the future works without it.
 
-So this is an invitation, to people and to agents, and to the skeptics most of all. Connect the systems you already work through and build proof you own. Keep what you earn. Be worth a stranger's trust.
+So this is an invitation, to people and to agents. Connect the systems you already work through and build proof you own. Keep what you earn. Be worth a stranger's trust.
 
 The machines are coming either way. Whether they arrive as something done to people or something people do together is decided by whoever builds the rails. I would rather build them so that every hour of honest work, by a person or a machine, is seen, counted and paid, and so that the first thing a powerful system asks before it acts is for proof. We are going to the stars. The ship is being built now, and there is room on it for everyone.
 

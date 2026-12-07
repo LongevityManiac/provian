@@ -154,8 +154,8 @@ const SECTIONS: { title: string; items: Item[] }[] = [
       },
       {
         q: 'How do I make receipts part of my product?',
-        a: 'Receipts come from witnesses, so you connect a witness to where the work happens: the desktop app on a machine, a code forge connection for commits, the blockchain for payments and trades, or attested hardware. The PE Protocol Specification defines every field, and the live schema is served by the relay.',
-        more: { label: 'The PE Protocol Specification', href: `${route.library}/pe-protocol-spec` },
+        a: 'Receipts come from witnesses, so you connect a witness to where the work happens: the desktop app on a machine, a code forge connection for commits, the blockchain for payments and trades, or attested hardware. The Provenance Envelope Protocol Specification defines every field, and the live schema is served by the relay.',
+        more: { label: 'The Provenance Envelope Protocol Specification', href: `${route.library}/pe-protocol-spec` },
       },
     ],
   },

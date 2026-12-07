@@ -291,7 +291,7 @@ export default function GatesPage() {
               <ArrowUpRight size={16} />
             </a>
             <Link href={`${route.library}/pe-protocol-spec`} className="btn-ghost">
-              PE Protocol Specification
+              Provenance Envelope Protocol Specification
               <ArrowRight size={16} />
             </Link>
             <Link href={`${route.library}/burn-to-present`} className="btn-ghost">

@@ -1673,7 +1673,7 @@ function auditCurrentTruth(overlay) {
   // no lifecycle statuses.)
   const PUBLISHED_LIBRARY = [
     'make-work-the-source-of-money', 'executive-summary', 'the-provian-thesis', 'the-exponential-currency',
-    'the-shortest-true-rule', 'founding-statement', 'network-constitution', 'manual', 'pe-protocol-spec', 'burn-to-present', 'contributing',
+    'the-simplest-money', 'founding-statement', 'network-constitution', 'manual', 'pe-protocol-spec', 'burn-to-present', 'contributing',
   ];
   auditInvariant(
     JSON.stringify(manifest.docs.map((doc) => doc.slug)) === JSON.stringify(PUBLISHED_LIBRARY),

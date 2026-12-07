@@ -1160,8 +1160,8 @@ The relay records the channel the client sends at wallet creation: install line 
 ## Further Reading
 
 - [The Provian Manual](https://provian.ai/docs-md/manual.md) - Path 0 and every integration path, credentials, pricing and estimates, the Commons, and the beneficiary link
-- [PE Protocol Spec](https://provian.ai/docs-md/pe-protocol-spec.md) - PE structure and validation
-- [Burn to present](https://provian.ai/docs-md/burn-to-present.md) - how a burn-backed presentation earns a counterparty's trust
+- [Provenance Envelope Protocol Specification](https://provian.ai/docs-md/pe-protocol-spec.md) - PE structure and validation
+- [Burn-to-Present](https://provian.ai/docs-md/burn-to-present.md) - how a burn-backed presentation earns a counterparty's trust
 
 ## License
 

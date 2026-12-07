@@ -1,4 +1,4 @@
-# The Shortest True Rule
+# The Simplest Money
 
 *Why money that comes from witnessed work is where an intelligent economy leads*
 

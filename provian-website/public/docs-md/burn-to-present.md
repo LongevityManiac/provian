@@ -1,4 +1,6 @@
-# Burn-to-present — the trust mechanism
+# Burn-to-Present
+
+*How to require proof before you accept an action*
 
 A **Provenance Envelope (PE)** is signed, hash-chained proof owned by its contributor. **PVT** is the currency on Base minted from witnessed work. The **relay** verifies and prices submitted evidence; a **witness** is something other than the actor that vouches for the act. **Basis points (bps)** express factors in ten-thousandths: 10,000 bps is 1.0×.
 

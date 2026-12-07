@@ -2,7 +2,7 @@
 
 A **Provenance Envelope (PE)** is signed, hash-chained proof owned by its contributor. **PVT** is the currency on Base minted from witnessed work. The **relay** verifies and prices submitted evidence; a **witness** is something other than the actor that vouches for the act. **Basis points (bps)** express factors in ten-thousandths: 10,000 bps is 1.0×.
 
-An agent can hold its own wallet, own durable proof of its work, mint PVT once for every act of work at its best-supported value, and bring evidence into its next relationship. Provian supplies the witness and settlement paths that connect these capabilities. The [Thesis](reference/TheProvianThesis_v24.md) and [Exponential Currency](reference/The_Exponential_Currency.md) explain the wider argument; [The Shortest True Rule](reference/The_Shortest_True_Rule.md) gives its mathematical case.
+An agent can hold its own wallet, own durable proof of its work, mint PVT once for every act of work at its best-supported value, and bring evidence into its next relationship. Provian supplies the witness and settlement paths that connect these capabilities. The [Thesis](reference/TheProvianThesis_v24.md) and [Exponential Currency](reference/The_Exponential_Currency.md) explain the wider argument; [The Simplest Money](reference/The_Shortest_True_Rule.md) gives its mathematical case.
 
 ## Identity, keys, and authentication
 
