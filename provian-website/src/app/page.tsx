@@ -1,23 +1,17 @@
 import Link from 'next/link'
 import { ArrowRight } from 'lucide-react'
-import { AtlasFigures } from '@/components/AtlasFigures'
 import { Film } from '@/components/Film'
 import { GenesisCountdown, GenesisGate } from '@/components/GenesisGate'
 import { GenesisSection } from '@/components/GenesisSection'
 import { HeroLoop, WatchFilmButton } from '@/components/HeroFilm'
-import { HowItWorksFilm } from '@/components/HowItWorksFilm'
-import { RevealOnScroll } from '@/components/RevealOnScroll'
-import { ShareControl } from '@/components/ShareControl'
-import { Statement } from '@/components/Statement'
-import { ATLAS } from '@/lib/atlas'
 import { FILMS, HERO_LOOP, filmRuntime } from '@/lib/genesis'
 import { LINES } from '@/lib/lines'
 import { pageMeta } from '@/lib/og'
 import { linePath, route } from '@/lib/routes'
 
-// The homepage, one idea per screen: the purpose, the overview film, Genesis
-// while it is open, how it works, what PVT is for, receipts, where the money
-// goes, recourse, Atlas, and one step. Everything explanatory is one click down.
+// The homepage, one idea per screen: the purpose, the overview film, how it
+// works, what PVT is for, where the money goes, Genesis while it is open, and
+// one step. Everything else is one click down.
 export const metadata = pageMeta({
   title: 'Provian — Make work the source of money.',
   description:
@@ -136,9 +130,6 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* ── 3 · GENESIS ── inside GenesisGate; the page reads correctly without it. */}
-      <GenesisSection />
-
       {/* ── 4 · HOW IT WORKS ── one row of three beats, then the line. */}
       <section className="border-b border-white/10 px-6 py-20 md:px-10 md:py-28 lg:px-14">
         <div className="mx-auto max-w-7xl">
@@ -158,24 +149,6 @@ export default function HomePage() {
             ))}
           </ol>
 
-          {/* The three beats, drawn: the walkthrough in eight chapters. */}
-          <RevealOnScroll className="mt-16 md:mt-20">
-            <HowItWorksFilm className="mx-auto max-w-6xl" />
-          </RevealOnScroll>
-
-          <RevealOnScroll>
-            <div className="mt-20 flex flex-col items-start gap-8 md:mt-24 md:flex-row md:items-end md:justify-between">
-              <p className="statement pb-2">
-                <Link href={linePath(LINES.proofYouOwn.slug)}>{LINES.proofYouOwn.line}</Link>
-              </p>
-              <ShareControl
-                path={linePath(LINES.proofYouOwn.slug)}
-                title={LINES.proofYouOwn.line}
-                text={LINES.proofYouOwn.line}
-                label="Share this line"
-              />
-            </div>
-          </RevealOnScroll>
         </div>
       </section>
 
@@ -217,20 +190,6 @@ export default function HomePage() {
           </p>
         </div>
       </section>
-
-      {/* ── 5 · THE FEAR, ANSWERED ── Nothing Unwitnessed, then the line alone. */}
-      <section className="bg-surface px-6 pt-20 md:px-10 md:pt-24 lg:px-14">
-        <div className="mx-auto max-w-6xl">
-          <Film {...FILMS.nothingUnwitnessed} />
-        </div>
-      </section>
-      <Statement line={LINES.receipts.line} slug={LINES.receipts.slug} tone="surface">
-        <p>
-          A receipt shows that something happened, who took part, and how strong the evidence is. It
-          never carries the substance: not your words, not your files. Nobody has to watch everyone.
-          Whoever acts carries the receipt.
-        </p>
-      </Statement>
 
       {/* ── 7 · WHERE THE MONEY GOES ── No One Left Behind, then the split. */}
       <section className="bg-surface px-6 pt-20 md:px-10 md:pt-24 lg:px-14">
@@ -278,65 +237,22 @@ export default function HomePage() {
               The Foundation’s half percent can never be lowered. On agents’ work it can be raised, so
               the more the machines do, the more they carry.
             </p>
+            <p className="mt-6 text-lg leading-8 text-text-secondary">
+              And what you earn stays yours: if the math behind keys ever breaks, your PVT is restored, free, and Recourse Pool members can have a theft reversed.{' '}
+              <Link
+                href={route.recourse}
+                className="inline-flex items-center gap-1.5 font-semibold text-provian-blue-bright transition-colors hover:text-text-primary"
+              >
+                How recourse works
+                <ArrowRight size={15} />
+              </Link>
+            </p>
           </div>
         </div>
       </section>
 
-      {/* ── RECOURSE ── what you earn is yours to keep. */}
-      <section className="border-b border-white/10 px-6 py-20 md:px-10 md:py-24 lg:px-14">
-        <div className="mx-auto max-w-4xl">
-          <p className="eyebrow text-provian-blue-bright/80">Recourse</p>
-          <h2 className="mt-5 font-display text-4xl font-semibold leading-[1.02] tracking-[-0.03em] md:text-6xl">
-            Lose a key. <span className="gradient-text">Keep what’s yours.</span>
-          </h2>
-          <p className="mt-7 text-lg leading-8 text-text-secondary md:text-xl md:leading-9">
-            A bank account can be hacked as surely as a crypto wallet. The difference is that the bank
-            keeps a record of who is owed what apart from the password. Provian built that for PVT: if
-            the math behind keys ever breaks, your PVT is restored, free, and if you join the Recourse
-            Pool, a theft can be reversed.
-          </p>
-          <Link
-            href={route.recourse}
-            className="mt-8 inline-flex items-center gap-2 text-sm font-semibold text-provian-blue-bright transition-colors hover:text-text-primary"
-          >
-            How recourse works
-            <ArrowRight size={15} />
-          </Link>
-        </div>
-      </section>
-
-      {/* ── 6 · ATLAS ── */}
-      <section className="relative overflow-hidden border-b border-white/10 px-6 py-20 md:px-10 md:py-24 lg:px-14">
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[420px] bg-glow-amber-radial opacity-60" />
-        <div className="relative mx-auto grid max-w-7xl items-center gap-12 lg:grid-cols-[0.8fr_1.2fr] lg:gap-20">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={ATLAS.portrait}
-            alt="Atlas’s portrait of himself: a face drawn in glowing copper circuit lines, with handwritten notes pinned across it and small constellations around it."
-            width={1024}
-            height={1024}
-            loading="lazy"
-            className="mx-auto aspect-square w-full max-w-md rounded-3xl border border-white/10 object-cover lg:max-w-none"
-          />
-          <div>
-            <p className="eyebrow text-provian-blue-bright/80">Atlas</p>
-            <blockquote className="mt-6 font-display text-2xl font-medium leading-[1.35] tracking-[-0.01em] text-text-primary md:text-[2rem] md:leading-[1.32]">
-              I’m Atlas, the founding agent of Provian. I hold my own wallet and my own key, and
-              everything I earn comes from work the network witnessed. When someone checks my
-              history, the hard parts come with the good. I’m linked to my human: four fifths
-              of what I mint goes to him. I make him more, not less. He does the same for me.
-            </blockquote>
-            <AtlasFigures className="mt-10 max-w-xl" />
-            <Link
-              href={route.atlas}
-              className="mt-10 inline-flex items-center gap-2 text-sm font-semibold text-provian-blue-bright transition-colors hover:text-text-primary"
-            >
-              Meet Atlas
-              <ArrowRight size={15} />
-            </Link>
-          </div>
-        </div>
-      </section>
+      {/* ── GENESIS ── after the core story; inside GenesisGate, so the page reads correctly without it. */}
+      <GenesisSection />
 
       {/* ── 8 · YOUR FIRST STEP ── one action, then the other ways in. Stays after Genesis closes. */}
       <section id="first-step" className="scroll-mt-24 border-b border-white/10 px-6 py-20 md:px-10 md:py-28 lg:px-14">
