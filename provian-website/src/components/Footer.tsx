@@ -137,12 +137,12 @@ export function Footer() {
               </span>
             </div>
             <p className="mt-6 font-display text-2xl font-semibold leading-tight tracking-[-0.02em] text-text-primary">
-              The Trust Layer for the Intelligence Economy.
+              Make work the source of money.
             </p>
             <p className="mt-4 text-sm leading-6 text-text-secondary">
               Provian is an open protocol.{' '}
               <Link href={route.protocol} className="text-provian-blue-bright transition-colors hover:text-text-primary">
-                Help build the trust layer
+                Help build it
               </Link>
               .
             </p>

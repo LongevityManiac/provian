@@ -18,6 +18,12 @@ export const LINES = {
     sentence: 'How abundance reaches everyone: witnessed work creates new money, owned by whoever did the work.',
     cta: { label: 'Read the statement', href: `${route.library}/make-work-the-source-of-money` },
   },
+  proveReal: {
+    slug: 'spent-to-prove-youre-real',
+    line: 'Earned by real work. Spent to prove you’re real.',
+    sentence: 'AI can fake almost anything. It can’t fake witnessed work, and PVT comes from nothing else.',
+    cta: { label: 'Get the app', href: route.download },
+  },
   receipts: {
     slug: 'receipts',
     line: 'The future doesn’t need surveillance. It needs receipts.',
@@ -39,7 +45,7 @@ export const LINES = {
   ubp: {
     slug: 'universal-basic-participation',
     line: 'Universal Basic Participation',
-    sentence: 'Your work mints PVT. Participation, a lasting record of ownership, and a protected share for people.',
+    sentence: 'When the machines do the work, the money still comes home to people.',
     cta: { label: 'Universal Basic Participation', href: route.ubp },
   },
   tagline: {
@@ -52,6 +58,7 @@ export const LINES = {
 
 export const LINE_ORDER: ShareLine[] = [
   LINES.workSource,
+  LINES.proveReal,
   LINES.receipts,
   LINES.proofYouOwn,
   LINES.yesMoney,

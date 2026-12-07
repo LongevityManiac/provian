@@ -109,3 +109,8 @@ export const HERO_LOOP = {
   src: `${FILM_MEDIA_BASE}/films/to-the-stars-loop.mp4`,
   poster: '/films/to-the-stars-loop-poster.jpg',
 }
+
+// A film's running time as m:ss (3:28), the way a player shows it.
+export function filmRuntime(seconds: number): string {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+}

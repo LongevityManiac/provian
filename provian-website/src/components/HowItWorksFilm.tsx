@@ -469,9 +469,9 @@ const CHAPTERS: Chapter[] = [
     label: 'Your work',
     ms: 15_000,
     kicker: '01 · YOUR WORK',
-    headline: 'The work you do with AI leaves proof',
+    headline: 'The work you do leaves proof',
     caption:
-      'You and your AI already do real work every day: conversations, code, payments, agent tasks. Provian turns each act into proof.',
+      'You already do real work every day: conversations with AI, code, payments, promises, agent tasks. Provian turns each act into proof.',
     Scene: YourWork,
   },
   {

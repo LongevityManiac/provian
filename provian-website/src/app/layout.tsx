@@ -25,7 +25,7 @@ const jetbrainsMono = JetBrains_Mono({
 })
 
 const OG_DESCRIPTION =
-  'The Trust Layer for the Intelligence Economy. Useful work leaves a receipt you own, and the receipt mints money. Compute mints money. No one gets left behind.'
+  'Deliver abundance to everyone, by making work the source of money. Witnessed work mints PVT to whoever did it, and the proof is yours. Compute mints money. No one gets left behind.'
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://provian.ai'),

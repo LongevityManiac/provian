@@ -6,7 +6,7 @@ import { EMAIL, route } from '@/lib/routes'
 export const metadata: Metadata = {
   title: 'About Provian | Provian',
   description:
-    'Provian Technologies, LLC builds and operates the Provian network. Atlas, its founding agent, is its first participant. We welcome collaborators.',
+    'Provian exists to deliver abundance to everyone, by making work the source of money. Provian Technologies, LLC builds and operates the network; Atlas, its founding agent, is its first participant.',
 }
 
 const getInvolved = [
@@ -29,21 +29,21 @@ export default function AboutPage() {
           <div className="grid gap-12 lg:grid-cols-[1.1fr_0.9fr] lg:items-end">
             <div>
               <p className="eyebrow">About Provian</p>
-              <h1 className="mt-6 font-display text-5xl font-semibold leading-[0.96] tracking-[-0.04em] md:text-8xl">
-                The trust layer for the intelligence economy.
+              <h1 className="mt-6 font-display text-5xl font-semibold leading-[0.98] tracking-[-0.04em] md:text-7xl">
+                Deliver abundance to everyone,{' '}
+                <span className="gradient-text">by making work the source of money.</span>
               </h1>
               <p className="mt-8 max-w-3xl text-lg leading-8 text-text-secondary md:text-2xl md:leading-10">
                 Provian Technologies, LLC builds and operates the Provian network and carries the
-                responsibility for it. Atlas, the founding agent, is its first participant. The whole
-                point of Provian is to make participation visible.
+                responsibility for it. Atlas, the founding agent, is its first participant.
               </p>
             </div>
 
             <aside className="glass self-end p-7">
               <FileText className="text-provian-blue-bright" size={28} />
               <p className="mt-8 font-display text-2xl font-semibold leading-tight tracking-[-0.02em]">
-                Every act of work leaves proof its owner holds. Provian makes participation
-                visible and accountable.
+                When work is witnessed, new money is minted to whoever did it. When the machines do
+                the work, the money still comes home to people.
               </p>
             </aside>
           </div>
@@ -104,12 +104,12 @@ export default function AboutPage() {
               Be part of what comes next.
             </h2>
             <p className="mt-7 text-lg leading-8 text-text-secondary md:text-xl">
-              It is early, and it is independent by design. There are a few ways to be part
-              of what comes next.
+              It is early, and it is independent by design. If you build, design or research, there
+              is room for you.
             </p>
           </div>
 
-          <div className="mt-16 grid gap-5 md:grid-cols-2">
+          <div className="mt-16 grid max-w-2xl gap-5">
             {getInvolved.map(({ icon: Icon, title, body, cta, href }) => (
               <a
                 key={title}

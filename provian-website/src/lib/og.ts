@@ -3,7 +3,7 @@
 // This module is the registry (pure data) that both the route and each page's
 // metadata read, so a page can never point at a card that is not built.
 import type { Metadata } from 'next'
-import { FILMS, FILM_ORDER } from '@/lib/genesis'
+import { FILMS, FILM_ORDER, filmRuntime } from '@/lib/genesis'
 import { LINE_ORDER } from '@/lib/lines'
 
 export type OgCard = {
@@ -24,8 +24,8 @@ const TAGLINE = 'Compute mints money. No one gets left behind.'
 const PAGE_CARDS: Record<string, OgCard> = {
   home: {
     eyebrow: 'Provian',
-    headline: 'The work you do with AI leaves proof. The proof mints money that is yours.',
-    sub: TAGLINE,
+    headline: 'Make work the source of money.',
+    sub: 'When the machines do the work, the money still comes home to people.',
     image: '/films/to-the-stars-loop-poster.jpg',
   },
   genesis: {
@@ -69,13 +69,14 @@ const PAGE_CARDS: Record<string, OgCard> = {
   ubp: {
     eyebrow: 'The Foundation',
     headline: 'Universal Basic Participation',
-    sub: 'Your work mints PVT. Participation, a lasting record of ownership, and a protected share for people.',
+    sub: 'When the machines do the work, the money still comes home to people.',
     image: '/vision/foundation-hero.jpg',
     gold: true,
   },
   vision: {
     eyebrow: 'Vision',
-    headline: TAGLINE,
+    headline: 'Deliver abundance to everyone, by making work the source of money.',
+    sub: TAGLINE,
     image: '/vision/hero-wide.jpg',
   },
   earn: {
@@ -84,7 +85,7 @@ const PAGE_CARDS: Record<string, OgCard> = {
   },
   films: {
     eyebrow: 'Films',
-    headline: 'To The Stars. Genesis Is Open. Nothing Unwitnessed.',
+    headline: 'To The Stars. Genesis Is Open. Nothing Unwitnessed. No One Left Behind.',
     image: '/films/to-the-stars-poster.jpg',
   },
   invite: {
@@ -100,7 +101,7 @@ const FILM_CARDS: Record<string, OgCard> = Object.fromEntries(
     const film = FILMS[key]
     return [
       `film-${film.slug}`,
-      { eyebrow: `A Provian film · ${film.seconds} s`, headline: film.title, sub: film.line, image: film.poster },
+      { eyebrow: `A Provian film · ${filmRuntime(film.seconds)}`, headline: film.title, sub: film.line, image: film.poster },
     ]
   }),
 )

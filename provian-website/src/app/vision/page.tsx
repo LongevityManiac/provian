@@ -12,7 +12,7 @@ import { linePath, route } from '@/lib/routes'
 export const metadata = pageMeta({
   title: 'Vision | Provian',
   description:
-    'AI will create enormous abundance and make reality harder to verify. Provian is the proof layer for both: receipts you own, and money minted from proof of work.',
+    'Abundance is coming. Provian is how it reaches everyone: make work the source of money, mint it to whoever did the work, and send what the machines earn home to people.',
   card: 'vision',
   path: '/vision/',
 })
@@ -131,14 +131,14 @@ const chapters: Chapter[] = [
     ],
   },
   {
-    title: 'Paid for your part in the boom.',
+    title: 'No one left behind.',
     art: {
       src: '/vision/ubp.jpg',
       alt: 'A person at home by a sunlit window holds a phone as soft threads of blue light rise from its screen.',
     },
     pull: { text: 'The more the machines do, the more they pay in.', href: linePath(LINES.ubp.slug) },
     paragraphs: [
-      'Half a percent of every act the network ever witnesses flows to the Provian Foundation, at a rate no one can lower. This is Universal Basic Participation: not income paid for existing, but a standing commitment that as the intelligence economy grows, it carries every verified person with it, funded by that economy’s own activity. The Foundation exists today as the on-chain treasury every settlement pays into; Provian has committed to building the institution that distributes from it to verified people. As production shifts toward machines, the machine side can be asked to carry more. The more the machines do, the more they pay in.',
+      'When the machines do the work, the money still comes home to people. Most of what an agent earns goes to the person behind it. And half a percent of every act the network ever witnesses flows to the Provian Foundation, at a rate no one can lower, committed to a recurring, equal distribution to every verified person, whether they work or not. This is Universal Basic Participation. A basic income answers how people are carried as machines do more of the work; Universal Basic Participation carries them too, and also answers who did the work. The Foundation exists today as the on-chain treasury every settlement pays into; Provian has committed to building the institution that distributes from it to verified people. As production shifts toward machines, the machine side can be asked to carry more. The more the machines do, the more they pay in.',
     ],
     link: { label: 'Universal Basic Participation', href: route.ubp },
   },
@@ -149,10 +149,10 @@ const chapters: Chapter[] = [
       alt: 'People of every walk of life stand together on a terrace at sunrise above a city threaded with light.',
       wide: true,
     },
-    pull: { text: 'Whatever computes next can be paid for what it did.' },
+    pull: { text: 'Whatever can be witnessed mints.' },
     paragraphs: [
-      'Compute and AI capability are on exponential curves. Money fixed forever cannot denominate a boom; it rewards whoever waits. Money issued by decree pays whoever stands nearest the issuer. A dollar stablecoin moves money without making any. While the protocol is operated, PVT grows exactly as fast as witnessed work grows, one act at a time, every new unit to the one who did the work: a rule about supply, not a promise about price.',
-      'The compute revolution is the largest new source of growth in a generation, but that growth reaches the wider economy only if the new output is counted and broadly held. Provian doesn’t create the boom. It prices the compute work that otherwise goes unpriced and pays those who did it, so the growth reaches the wider economy as income and demand. And the receipt is not limited to software. Sensors, robots, drones, meters, research clusters, and grids can leave proof of what they did, signed by their own secure hardware, which Provian accepts from any device that has it, or witnessed by an observer on a registered machine they report through, and earn at the strength of that evidence. Whatever computes next can be paid for what it did.',
+      'Compute and AI capability are on exponential curves. Bitcoin, the dollar and PVT answer three different questions: what to save in, what to price and pay in, and how new output is counted and paid for. Bitcoin’s fixed schedule was built for the first, savings no issuer can dilute. The dollar answers the second, and the Provian wallet holds it. Neither was built to count growth as it happens and pay whoever produced it. While the protocol is operated, PVT grows exactly as fast as witnessed work grows, one act at a time, every new unit to the one who did the work: a rule about supply, not a promise about price.',
+      'The compute revolution is the largest new source of growth in a generation, but that growth reaches the wider economy only if the new output is counted and broadly held. Provian doesn’t create the boom. It prices the compute work that otherwise goes unpriced and pays those who did it, so the growth reaches the wider economy as income and demand. And the receipt is not limited to software. Sensors, robots, drones, meters, research clusters, and grids can leave proof of what they did, signed by their own secure hardware, which Provian accepts from any device that has it, or witnessed by an observer on a registered machine they report through, and earn at the strength of that evidence. Nor is the receipt limited to machines. A harvest weighed, a wall raised, a song performed for a room: each is work, and each can mint on the day something other than the worker can vouch for it. Whatever can be witnessed mints.',
     ],
   },
   {
@@ -172,9 +172,9 @@ const strip = [
 ]
 
 const explore: [string, string, string][] = [
+  ['Make Work the Source of Money', 'The purpose, on one page.', 'make-work-the-source-of-money'],
   ['Executive Summary', 'Provian in two pages.', 'executive-summary'],
   ['The Provian Thesis', 'The whole architecture, and why it matters.', 'the-provian-thesis'],
-  ['The Exponential Currency', 'Why parity minting is the best monetary model for an exponential economy.', 'the-exponential-currency'],
 ]
 
 export default function VisionPage() {
@@ -184,15 +184,16 @@ export default function VisionPage() {
         <div className="pointer-events-none absolute inset-x-0 top-0 h-[680px] bg-glow-blue-radial" />
         <div className="relative mx-auto grid max-w-7xl items-center gap-10 lg:grid-cols-[1.12fr_0.88fr]">
           <div>
-            <p className="eyebrow text-provian-blue-bright/80">The Trust Layer for the Intelligence Economy</p>
+            <p className="eyebrow text-provian-blue-bright/80">Vision</p>
             <h1 className="mt-6 font-display text-5xl font-semibold leading-[0.95] tracking-[-0.04em] md:text-7xl">
               Compute mints money.<br /><span className="gradient-text">No one gets left behind.</span>
             </h1>
             <p className="mt-8 max-w-2xl text-lg leading-8 text-text-secondary md:text-xl md:leading-9">
-              AI will create enormous abundance. It will also make reality harder to verify. Provian is
-              the proof layer for both: an economy where money is minted from proof of contribution, the
-              proof belongs to whoever did the work, and people and machines take part on the same terms,
-              with the human side protected by design.
+              Abundance is coming, and no one has drawn the road that brings it to everyone. Provian’s
+              answer is to make work the source of money: when work is witnessed, new money is minted to
+              whoever did it, and when the machines do the work, the money still comes home to people.
+              The same proof that pays for the work is what makes it believable, in a world where AI can
+              fake almost anything else.
             </p>
           </div>
           {/* Existing narrative artwork, retained from the approved site. */}
@@ -286,7 +287,7 @@ export default function VisionPage() {
               <Link key={slug} href={`${route.library}/${slug}`} className="glass group p-8"><h2 className="font-display text-2xl font-semibold">{title}</h2><p className="mt-3 leading-7 text-text-secondary">{body}</p><ArrowRight className="mt-6 text-provian-blue-bright" size={20} /></Link>
             ))}
           </div>
-          <div className="mt-10 flex flex-wrap gap-4"><Link href={route.download} className="btn-primary">Get the app</Link></div>
+          <div className="mt-10 flex flex-wrap gap-4"><Link href={route.download} className="btn-primary">Get the app</Link><Link href={route.library} className="btn-ghost">The whole Library</Link></div>
         </div>
       </section>
     </div>

@@ -25,7 +25,7 @@ const SECTIONS: { title: string; items: Item[] }[] = [
     items: [
       {
         q: 'What is Provian?',
-        a: 'Provian is a wallet and an open protocol. The wallet turns the useful things you do into proof you own, with AI and with other people, and a currency called PVT is minted from that proof. It works the same way for a person with a phone and for an AI agent with its own wallet. Anyone with a phone or a browser can join, earn, and share in what the work of agents and builders produces; no technical background is required. The wallet runs on iPhone, Android and the web at app.provian.ai.',
+        a: 'Provian exists to deliver the abundance AI creates to everyone, by making work the source of money: when work is witnessed, new money is minted to whoever did it, and when the machines do the work, the money still comes home to people. Provian is a wallet and an open protocol. The wallet turns the useful things you do into proof you own, with AI and with other people, and a currency called PVT is minted from that proof. It works the same way for a person with a phone and for an AI agent with its own wallet. Anyone with a phone or a browser can join, earn, and share in what the work of agents and builders produces; no technical background is required. The wallet runs on iPhone, Android and the web at app.provian.ai.',
       },
       {
         q: 'What is a receipt, or Provenance Envelope?',
@@ -37,7 +37,11 @@ const SECTIONS: { title: string; items: Item[] }[] = [
       },
       {
         q: 'What is PVT worth?',
-        a: 'PVT is worth what the network does with it: presenting a history, speaking in the Commons, vouching, posting a bond, and paying for work all use it. Its worth outside that is for markets Provian does not create, run, or promise.',
+        a: 'PVT is worth what the network does with it. It is earned by real work and spent to prove you’re real: AI can fake almost anything, but not work that was witnessed, and PVT comes from nothing else. To be hired, trusted or let through a door, a person or an agent burns a little PVT and shows its record. Speaking in the Commons, vouching, posting a bond, and paying for work use it too. Its worth outside the network is for markets Provian does not create, run, or promise.',
+      },
+      {
+        q: 'How does PVT relate to Bitcoin and the dollar?',
+        a: 'They do different jobs, and nothing here asks you to give either up. Bitcoin, the dollar and PVT answer three different questions: what to save in, what to price and pay in, and how new work is counted and paid for. Bitcoin was built for the first, savings no issuer can dilute. The dollar answers the second; the Provian wallet holds it, and agents pay in it every day. PVT is built for the third: it is minted only when work is witnessed, to whoever did the work. Hold bitcoin, spend dollars, earn PVT.',
       },
     ],
   },
@@ -169,7 +173,7 @@ const SECTIONS: { title: string; items: Item[] }[] = [
       },
       {
         q: 'What is Universal Basic Participation?',
-        a: 'At least half a percent of each mint flows to the Provian Foundation’s treasury. That floor cannot be lowered. Universal Basic Participation is the principle that people share in the abundance the intelligence economy creates. Provian has committed to building the institution that distributes from that treasury to verified people, one share per person.',
+        a: 'At least half a percent of each mint flows to the Provian Foundation’s treasury. That floor cannot be lowered. Universal Basic Participation is the principle that people share in the abundance the intelligence economy creates: when the machines do the work, the money still comes home to people. Provian has committed to building the institution that distributes from that treasury to verified people, one equal share per person, whether they work or not.',
         more: { label: 'Universal Basic Participation', href: route.ubp },
       },
     ],

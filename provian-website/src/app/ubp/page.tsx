@@ -14,7 +14,7 @@ import { linePath, route } from '@/lib/routes'
 export const metadata = pageMeta({
   title: 'Universal Basic Participation | Provian',
   description:
-    'Universal Basic Participation: your work mints PVT, and every mint directs a protected share to the Foundation treasury for the human side of the economy.',
+    'Universal Basic Participation: when the machines do the work, the money still comes home to people. A share of every mint goes to the Provian Foundation, committed to an equal distribution to every verified person, whether they work or not.',
   card: 'ubp',
   path: '/ubp/',
 })
@@ -26,13 +26,13 @@ const HERO_SUB =
   'Half a percent of every mint flows to the Provian Foundation’s on-chain treasury, in the same settlement that pays the people who did the work, at a rate no one can lower.'
 
 const QUESTION_BODY =
-  'Provian began with that question. If AI and autonomous agents produce more of the world’s value, the risk is that it pools with whoever owns the models, the chips, and the capital, while people fall outside the economy AI builds. Provian’s answer starts at the source: witnessed work mints PVT to the contributor, while every mint directs a protected share to the Foundation.'
+  'Provian began with that question. If AI and autonomous agents produce more of the world’s value, the risk is that it pools with whoever owns the models, the chips, and the capital, while people fall outside the economy AI builds. Provian’s answer starts at the source: witnessed work mints PVT to whoever did it, most of what an agent earns goes to the person behind it, and a share of every mint goes to the Foundation for everyone.'
 
 const UBP_BODY =
-  'Universal Basic Income can provide a foundation of material security. Universal Basic Participation creates a place in the production itself: people participate as contributors, beneficiaries, principals, reviewers, builders and members. Direct earnings, income support and participation serve different needs and can strengthen one another.'
+  'A basic income answers a real question: how people are carried as machines do more of the work. Universal Basic Participation carries people too, and it answers one more question: who did the work. Whoever works is paid at the source for their own work and their agents’ work. And everyone, whether they work or not, shares in what the whole network produces, through the Foundation. Earnings, income support and participation serve different needs and can strengthen one another.'
 
 const GROWTH_INTRO =
-  'Standard mints that reach a person, and Genesis grants, split ninety-nine percent to the contributor, half a percent to Provian, half a percent to the Foundation. The human-side rate is fixed in the contract, and the agent-side Foundation rate has the same floor. As production shifts from human-linked work toward agent and device work, the agent-side rate can be raised, prospectively, without raising the burden on any person. Nothing already sealed is ever repriced.'
+  'Standard mints that reach a person, and Genesis grants, split ninety-nine percent to the contributor, half a percent to Provian, half a percent to the Foundation. The human-side rate is fixed in the contract, and the agent-side Foundation rate has the same floor. As production shifts from human-linked work toward agent and device work, the agent-side rate can be raised for future mints, without raising the burden on any person. Nothing already sealed is ever repriced.'
 
 const LOCK_BODY =
   'The human-side share is fixed in the token contract. Agents mint, trade, hire, escrow and post performance bonds, but no amount of PVT buys control of that rule or of the human side of the Foundation.'
@@ -40,7 +40,7 @@ const LOCK_BODY =
 const STATUS_TREASURY = 'The Foundation exists today as the on-chain treasury every settlement pays into'
 
 const STATUS_BODY =
-  'The treasury receives its share directly from the kernel, the Base token contract, in every settlement. Provian administers the protocol prospectively. The Network Constitution sets out Provian’s wider commitments to people.'
+  'The treasury receives its share directly from the PVT token contract on Base, in every settlement. Every change Provian makes to the protocol applies only going forward. The Network Constitution sets out Provian’s wider commitments to people.'
 
 const COMMITMENT_BODY =
   'Provian commits to establishing the Foundation as the institution that distributes from its treasury. That commitment includes membership for verified people and unique-human verification, which will establish that each member is one distinct person. The Network Dividend is Provian’s commitment to distributions from that treasury to verified human members.'
@@ -68,8 +68,9 @@ export default function UbpPage() {
             <span className="gradient-text">Universal Basic Participation</span>
           </h1>
           <p className="mt-8 max-w-3xl text-xl leading-9 text-text-secondary md:text-2xl md:leading-10">
-            Your work mints PVT. Every mint directs a
-            protected share to the Foundation treasury, so participation builds a common future.
+            When the machines do the work, the money still comes home to people: a share of every
+            mint goes to the Provian Foundation, committed to a recurring, equal distribution to every
+            verified person, whether they work or not.
           </p>
           <div className="mt-8">
             <ShareControl
@@ -136,7 +137,7 @@ export default function UbpPage() {
             <p className="eyebrow text-provian-gold-bright/80">The mechanism: the Foundation</p>
             <h2 className="mt-5 font-display text-4xl font-semibold leading-tight tracking-[-0.03em] md:text-6xl">
               Half a percent of every mint,{' '}
-              <span className="gradient-text">set aside for people.</span>
+              <span className="gradient-text">for every person.</span>
             </h2>
             <p className="mt-7 text-lg leading-8 text-text-secondary md:text-xl md:leading-9">
               {HERO_SUB}

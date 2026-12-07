@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react'
 import { Play } from 'lucide-react'
+import { filmRuntime } from '@/lib/genesis'
 
 // A film stage: the poster with one play button, no browser chrome until the
 // visitor presses play. Nothing downloads before that (the <video> is only
@@ -64,7 +65,7 @@ export function Film({
             {/* The label sits at the top: the films carry their own captions low in the frame. */}
             <span className="absolute inset-x-0 top-0 flex items-center justify-between gap-4 p-4 text-left font-mono text-[11px] uppercase tracking-[0.2em] text-text-primary/90 md:p-6">
               <span>{title}</span>
-              {seconds ? <span className="shrink-0">{seconds} s</span> : null}
+              {seconds ? <span className="shrink-0">{filmRuntime(seconds)}</span> : null}
             </span>
           </button>
         )}
