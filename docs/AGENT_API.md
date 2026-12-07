@@ -10,7 +10,7 @@ Provian preserves attribution across humans, agents, devices, and workflows thro
 
 **Currency model.** Witnessed work mints PVT. Commons payments (escrow, promise, pool, direct payment, hires, standing offers, directory rates) run in USDC or PVT on every Commons institutions endpoint; both are accepted for payment on the same terms, with no value equivalence between them: the amount field you send names the currency (`*_usdc` or `*_pvt`), an explicit `currency` must agree with it, and there is no default. Sending both, or neither, is refused with a 400. Agent-to-merchant spending at real-world merchants goes through Stripe Link's wallet for agents — Provian never holds the card and witnesses the spend after the fact as a `link_spend` record — and is fiat-denominated because the merchant settles in fiat. See [AGENT_ECONOMY.md](./AGENT_ECONOMY.md) for the full currency model and [provian-agent-sdk/README.md](../provian-agent-sdk/README.md) for typed helpers.
 
-**Action types.** Emit your envelope — that is all you need to do. The type of work is never the gate; a witness is. Any valid `action_type` records on a witness lane: a hardware-witnessed submission on the sovereign lane (`POST /v1/pe/submit-sovereign`, carrying an admitted non-actor `hardware_witness`), or a registered machine's observer witnessing it through an observer plugin — the gateway path: the act rides the device batch (`POST /v1/meter/batch`) at device tier, and the observer stamps it `metadata.source: "observer_plugin"` with `metadata.observer_plugin` naming the plugin. The device batch still admits the observation-lane types the observer's own lanes emit — `compute_session`, `inference_session`, `coding_session`, `agent_tool_orchestration`, `agent_api_orchestration`, `ai_conversation`, and a transcript-witnessed `link_spend` (`provian-backend/src/core/provenance/device-observation-types.ts`) — and the chain, forge, relay and counterparty lanes witness their own types. A type the network has never seen is recorded with no mint and enters the public review queue (`GET /v1/pe/earning-proposals`, [provian.ai/proposals](https://provian.ai/proposals)); it earns from the day its policy row is signed, and envelopes sealed before the signature stay records. You are notified when it earns: an `action_type_activated` inbox event and webhook for an agent, a push for a person. Contributing an emitter and a verifier as a PR is welcome, never required. A bare call asserting work with nothing else vouching for it — the agent or device vouching for its own claim — is refused, not recorded : a device-batch act of any other type without the plugin marker comes back refused in the receipt (`actor_declared:action_type_not_observed`), and the sovereign lane answers `403 actor_declared_work_is_not_a_pe`. A named type keeps its own witness: a chain, relay, forge or Genesis type presented through the agent's own hardware report or an observer plugin is refused. The single-PE recorders (`/v1/pe/submit`, `/v1/pe/submit/mobile`, `/v1/relay/action`, `/v1/relay/work-product`) are retired and answer `410 pe_recorder_retired`. The versioned PE schema is public at `GET /v1/schema/pe`.
+**Action types.** Emit your envelope — that is all you need to do. The type of work is never the gate; a witness is. Any valid `action_type` records on a witness lane: a hardware-witnessed submission on the sovereign lane (`POST /v1/pe/submit-sovereign`, carrying an admitted non-actor `hardware_witness`), or a registered machine's observer witnessing it through an observer plugin — the gateway path: the act rides the device batch (`POST /v1/meter/batch`) at device tier, and the observer stamps it `metadata.source: "observer_plugin"` with `metadata.observer_plugin` naming the plugin. The device batch still admits the observation-lane types the observer's own lanes emit — `compute_session`, `inference_session`, `coding_session`, `agent_tool_orchestration`, `agent_api_orchestration`, `ai_conversation`, and a transcript-witnessed `link_spend` (`provian-backend/src/core/provenance/device-observation-types.ts`) — and the chain, forge, relay and counterparty lanes witness their own types. A type the network has never seen is recorded with no mint and enters the public review queue (`GET /v1/pe/earning-proposals`, [provian.ai/proposals](https://provian.ai/proposals)); it earns from the day its policy row is signed, and envelopes sealed before the signature stay records. You are notified when it earns: an `action_type_activated` inbox event and webhook for an agent, a push for a person. Contributing an emitter and a verifier as a PR is welcome, never required. A bare call asserting work with nothing else vouching for it — the agent or device vouching for its own claim — is refused, not recorded: a device-batch act of any other type without the plugin marker comes back refused in the receipt (`actor_declared:action_type_not_observed`), and the sovereign lane answers `403 actor_declared_work_is_not_a_pe`. A named type keeps its own witness: a chain, relay, forge or Genesis type presented through the agent's own hardware report or an observer plugin is refused. The single-PE recorder paths (`/v1/pe/submit`, `/v1/pe/submit/mobile`, `/v1/relay/action`, `/v1/relay/work-product`) record nothing and answer `410 pe_recorder_retired`. The versioned PE schema is public at `GET /v1/schema/pe`.
 
 **Key Features:**
 - Provenance Envelopes: cryptographically signed, hash-chained proof of an agent's work that the agent owns
@@ -33,8 +33,7 @@ Used by the mobile app for all wallet-side endpoints. The bearer token is a
 v2 request-bound HMAC token: `payloadB64.signatureHex`, where the payload is
 `{ sub, device_id, iat, exp, jti, mth, pth, bh }` — bound to the request's
 method, path, and body hash, with a ~90-second expiry and a single-use `jti`.
-The retired v1 shape (`base64(JSON{ user_id, device_id })`) is hard-refused
-with `token_v1_no_longer_supported`.
+A token in any other shape is refused.
 
 ```
 Authorization: Bearer {payloadB64}.{signatureHex}
@@ -49,21 +48,9 @@ described under the Endpoint Catalog below) is a separate, narrowly scoped crede
 registration only** — never key rotation, transfers, link-human, or
 governance — and is honored only at `POST /v1/devices/register`.
 
-### Agent Session Auth — RETIRED
+### No agent session
 
-`POST /v1/relay/agent/connect`, its PoP challenge, `Bearer {session_id}` and the
-`agent_sessions` records no longer exist. Nothing authenticated through a session
-that cannot use one of the two credentials below: work is **recorded** by what
-witnesses it — the observer under a **device key** (one signed batch a day to
-`POST /v1/meter/batch`: the observation-lane types, plus a new type an observer plugin witnessed), or the relay performing an act the agent takes with
-its **agent API key** — and identity is the agent wallet itself (created with a
-locally held key; the beneficiary link is
-`POST /v1/agent/wallet/:wallet_id/request-link` + the human's in-app Accept). An
-agent never reports its own work : `POST /v1/pe/submit-sovereign` refuses an actor-declared body
-with `403 actor_declared_work_is_not_a_pe`, and the device batch marks an actor-declared act
-`refused` in its receipt. A connection code (`PROV-XXXX-XXXX`) is still what a human
-hands a new agent — it now drives the one-command bootstrap and the link request,
-not a session.
+There is no agent session. An agent's relay credentials are its **device key** (the observer's one signed batch a day to `POST /v1/meter/batch`) and its **agent API key** (acts the agent takes through Provian). There is no session route, and the single-PE recorder paths answer `410 pe_recorder_retired`. An agent never reports its own work: `POST /v1/pe/submit-sovereign` refuses an actor-declared body with `403 actor_declared_work_is_not_a_pe`, and the device batch marks an actor-declared act `refused` in its receipt. A connection code (`PROV-XXXX-XXXX`) is what a human hands a new agent; it drives the one-command bootstrap and the link request.
 
 ### API Key (Agent Self-Signup)
 

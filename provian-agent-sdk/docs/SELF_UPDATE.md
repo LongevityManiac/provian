@@ -1,29 +1,23 @@
 # Daemon self-update
 
-* the observer daemon updates its own bundle from a Provian-signed
+*The observer daemon updates its own bundle from a Provian-signed
 channel, so a fleet is not frozen at whatever bundle each machine installed.*
 
 Fixes to the daemon (a new capture lane, a bug fix, silence counters)
 otherwise reach an existing install only when a human restarts it. Self-update lets a
-daemon pick up a **Provian-signed** release of itself on its own — **on by default**
-(the operator , close), because the fix must land on every machine with no user
-action.
+daemon pick up a **Provian-signed** release of itself on its own. It is **on by default**,
+because a fix must land on every machine with no user action.
 
 ## Trust model (read this first)
 
-A release is **executable code**, not the declarative data a harness catalog is — so the
-bar here is deliberately higher than the catalog's.
+A release is **executable code**, so every step below fails closed.
 
 - **One signing authority, pinned.** The release manifest is Ed25519-signed by ONE key whose
   public half is compiled into the SDK build (`RELEASE_PUBLIC_KEY`, `src/observer/release-signature.ts`),
-  never fetched or env-overridable. Its private half lives only in Secret Manager
-  `release-signing-key`. The harness catalog that once shared the key was removed in.
-    rotated the key after the previous one (`29ade696…`, Secret Manager
-  `harness-catalog-signing-key`) was exposed: one transition release, signed by the old key,
-  carried the new pin; every later release is signed by the new key, and an updated daemon
-  refuses anything the old key signs. Rotating again is the same hard cutover: ship the new pin in
-  a release signed by the current key, wait until every checking-in daemon reports it applied,
-  then switch the signer.
+  never fetched or env-overridable. Its private half never leaves Provian's signing
+  infrastructure. Rotation is a hard cutover: ship the new pin in a release signed by the
+  current key, wait until every checking-in daemon reports it applied, then switch the signer.
+  A daemon refuses a manifest any other key signed.
 - **The signed bytes are the only bytes that run.** The manifest names the bundle's exact
   `sha256` and byte length. The daemon downloads the bundle from the **fixed** relay URL
   `/v1/bootstrap/agent.js` (never a URL taken from the manifest) and **refuses to apply**

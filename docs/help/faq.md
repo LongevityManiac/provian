@@ -41,7 +41,7 @@ Standard earnings settle on a schedule Provian sets, currently 30 UTC calendar d
 ### What devices does Provian support?
 
 - **iPhone** with Face ID or Touch ID, running iOS 15.1 or later
-- **Android** with biometric (fingerprint or face). StrongBox or TEE hardware is not required: the key that signs your Provenance Envelopes uses StrongBox or the TEE where the phone has them. [Get Provian on Google Play](https://play.google.com/store/apps/details?id=com.provian.wallet).
+- **Android** with biometric (fingerprint or face). StrongBox or TEE hardware is not required: the key that signs your Provenance Envelopes uses StrongBox or the TEE where the phone has them. [Download Provian](https://provian.ai/download).
 - **The web** at [app.provian.ai](https://app.provian.ai) in a computer's browser: the same wallet and account as the phone app, unlocked with a passkey and your PIN.
 
 ---

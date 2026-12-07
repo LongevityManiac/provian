@@ -290,7 +290,7 @@ with reason).
 
 ### Action catalog
 
-The complete code-derived table is in [the Manual’s action index](https://provian.ai/docs-md/manual.md#complete-action-policy), generated from the signed action-policy matrix. It lists each row’s category, base weight, disposition, evidence requirement and attestation pricing without implying that every identifier has an active emitter.
+The complete code-derived table is in [the Manual’s action index](https://provian.ai/docs-md/manual.md#current-action-index), generated from the signed action-policy matrix. It lists each row’s category, base weight, disposition, evidence requirement and attestation pricing without implying that every identifier has an active emitter.
 
 Device observation lanes emit `compute_session`, `inference_session`, `coding_session`, `agent_tool_orchestration`, `agent_api_orchestration`, `ai_conversation` and transcript-witnessed `link_spend`. Forges emit their signed service events; the chain supplies financial events; the relay and counterparties witness their own Commons and institution acts. The agent’s own assertion supplies none of these witnesses.
 
@@ -521,7 +521,7 @@ POST https://api.provian.ai/v1/meter/batch           # a registered device: daem
 POST https://api.provian.ai/v1/meter/batch/mobile    # the Provian app, under wallet auth
 ```
 
-Companion routes: `GET /v1/meter/tip` (the device's latest accepted batch, to resync), `GET /v1/meter/mailbox` and `POST /v1/meter/mailbox/ack` (PEs sealed to this owner, dropped once the owner files them), and `GET /v1/meter/proofs` (each anchored batch's inclusion proof). The app's equivalents sit under `/v1/meter/mobile/`. Every lane documents its credential in [the Provian Manual, §2.2](https://provian.ai/docs-md/manual.md#22-relay-authentication-model).
+Companion routes: `GET /v1/meter/tip` (the device's latest accepted batch, to resync), `GET /v1/meter/mailbox` and `POST /v1/meter/mailbox/ack` (PEs sealed to this owner, dropped once the owner files them), and `GET /v1/meter/proofs` (each anchored batch's inclusion proof). The app's equivalents sit under `/v1/meter/mobile/`. Every lane documents its credential in [the Provian Manual, §2.2](https://provian.ai/docs-md/manual.md#23-relay-authentication-model).
 
 The single-PE recorders `POST /v1/pe/submit`, `/v1/pe/submit/mobile`, `/v1/relay/action` and `/v1/relay/work-product` answer `410 pe_recorder_retired` with the batch route to use. A sovereign agent records a compute/work occurrence via `POST /v1/pe/submit-sovereign` only when it carries an admitted non-actor `hardware_witness` (the agent's own EOA signature alone, and any `x402_payment` or `link_spend` body, is refused). PEs the relay authors are priced as one-act relay batches under the same rules and sealed to their owner.
 
@@ -535,7 +535,7 @@ Or equivalently with HTTP Basic auth:
 ```
 Authorization: Basic {base64(device_key:device_secret)}
 ```
-Where `device_key` has the `pdk_` prefix and `device_secret` has the `pds_` prefix as issued by `POST /v1/devices/register`. Secure-Enclave-registered devices instead send `Authorization: DeviceSignature {device_id}` plus an `X-Provian-Signature` header (`<preimage_b64u>.<sig_b64u>`: a compact P-256 signature over the base64url preimage; that preimage binds method, path, raw-body hash, issue/expiry time, single-use nonce and audience). The relay's device-auth middleware (`provian-backend/src/routes/middleware/device-auth.ts`) accepts all three forms. For `DeviceKey`/`Basic` bearers, an optional `X-Provian-Body-HMAC` header (hex HMAC-SHA256 of the raw body under the device secret) binds the batch to the credential; when present it must verify. See [the Provian Manual, §2.2 and §10](https://provian.ai/docs-md/manual.md#22-relay-authentication-model) for device registration.
+Where `device_key` has the `pdk_` prefix and `device_secret` has the `pds_` prefix as issued by `POST /v1/devices/register`. Secure-Enclave-registered devices instead send `Authorization: DeviceSignature {device_id}` plus an `X-Provian-Signature` header (`<preimage_b64u>.<sig_b64u>`: a compact P-256 signature over the base64url preimage; that preimage binds method, path, raw-body hash, issue/expiry time, single-use nonce and audience). The relay's device-auth middleware (`provian-backend/src/routes/middleware/device-auth.ts`) accepts all three forms. For `DeviceKey`/`Basic` bearers, an optional `X-Provian-Body-HMAC` header (hex HMAC-SHA256 of the raw body under the device secret) binds the batch to the credential; when present it must verify. See [the Provian Manual, §2.2 and §10](https://provian.ai/docs-md/manual.md#23-relay-authentication-model) for device registration.
 
 **The app:** wallet auth (the request-bound v2 token); the batch's device is the token's device.
 
@@ -919,8 +919,8 @@ recorded with. Deferred PEs enter the same settlement pipeline as any other (min
 per-epoch issuance ceilings, differential Foundation rate) with **no age adjustment of any kind**.
 Parity minting has no lifetime-supply indexing: the kernel consumes sealed record points directly.
 
-`deferred_since` is still recorded, as audit evidence of when deferral began. It no longer prices
-anything. Anti-fraud belongs in what QUALIFIES to mint, never in how much a qualified act pays.
+`deferred_since` is recorded as audit evidence of when deferral began. It prices
+nothing. Anti-fraud belongs in what QUALIFIES to mint, never in how much a qualified act pays.
 
 Provian does not make any representation about the future value, timing, or certainty of deferred
 minting. Deferred PEs represent verified work, not a claim on future tokens. Jurisdiction policy

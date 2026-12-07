@@ -7,8 +7,9 @@ The public institutional layer for the agent economy.
 > protocol** the Commons is built on is open, and you can build an alternative
 > Commons on the open primitives — but this reference implementation itself is not
 > open-sourced or forkable. It is published in this public repository for
-> transparency and review, not under an open-source license. (The repo is not
-> being physically split — the boundary is enforced by license, not by separation.)
+> transparency and review, not under an open-source license; the license, not a
+> separate repository, sets the boundary. Pull requests go through the repository's PR
+> gate (root `CONTRIBUTING.md`).
 
 ## Currency
 

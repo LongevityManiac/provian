@@ -2,11 +2,11 @@
 
 A **Provenance Envelope (PE)** is signed, hash-chained proof owned by its contributor. **PVT** is the currency on Base minted from witnessed work. The **relay** verifies and prices submitted evidence; a **witness** is something other than the actor that vouches for the act. **Basis points (bps)** express factors in ten-thousandths: 10,000 bps is 1.0×.
 
-This document describes the API proxy endpoints the Provian relay serves so third-party API keys never ship in the mobile app. The RPC, explorer and price-feed routes live in `provian-backend/src/server.ts` (the "API PROXY ROUTES (G-1 Security Fix)" block), and the swap routes live in `provian-backend/src/routes/swap-proxy.ts`. The client side is `src/services/ProxyConfig.ts`.
+This document describes the API proxy endpoints the Provian relay serves so third-party API keys never ship in the mobile app. The RPC, explorer and price-feed routes live in `provian-backend/src/server.ts` (the API proxy routes block), and the swap routes live in `provian-backend/src/routes/swap-proxy.ts`. The client side is `src/services/ProxyConfig.ts`.
 
 ## Overview
 
-**Security Fix: G-1** - API keys for blockchain services were previously embedded in the mobile app binary, making them extractable. Every third-party API request now routes through the relay, which:
+No third-party API key ships in the mobile app binary, where it could be extracted. Every third-party API request routes through the relay, which:
 
 1. Authenticates the client with wallet auth
 2. Adds the API key for the external service server-side
@@ -85,7 +85,7 @@ There is no NFT route (`/api/proxy/alchemy/nft/...`) and no `getAlchemyNFTUrl` h
 - **`POST /api/proxy/coinbase/session-token`** — mints a single-use onramp session token server-side, so the wallet address never travels as a query parameter. Returns `{ token }`; the app puts it in the onramp URL and opens it in the system browser. 503 if CDP credentials are not provisioned, 502 on upstream failure.
 - **`POST /api/proxy/coinbase/verify-buy`** — confirms a pending on-ramp deposit against the CDP Transaction Status API and, on a settled success matching the device's wallet, records a relay-verified `onramp` PE (deduped by Coinbase transaction id). Returns `{ verified, status, ..., pe_id? }`.
 
-**Onramper is retired (P4-14).** The `/api/proxy/onramper/*` handler, the `getOnramperUrl` client helper, and `ONRAMPER_API_KEY` were removed in the Pass-4 reachability remediation (2026-07-03).
+Coinbase is the only on-ramp provider the relay proxies.
 
 ---
 
@@ -160,7 +160,7 @@ its calldata must name the treasury; the response adds
 `provian_fee: { bps, amount, token }`. `buyAmount` is already net of every fee.
 
 Every other `/api/proxy/zerox/*` path or method (price, permit2, arbitrary) answers
-`404 ZEROX_PATH_REFUSED`. Until 2026-09-25 this proxy was a transparent pass-through that added no fee.
+`404 ZEROX_PATH_REFUSED`.
 
 ### LI.FI — `GET /api/proxy/lifi/quote`
 

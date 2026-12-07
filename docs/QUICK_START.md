@@ -51,15 +51,15 @@ npx @provian/agent-sdk@latest register-device \
 
 The 201 response returns device credentials **once**: `device_key` (`pdk_...`) and `device_secret` (`pds_...`). They are saved to `~/.provian/credentials` (mode 0600), the only place the device secret lives. Add `--credentials-only` to the CLI form to write that file and nothing else (no git hook, no observer daemon). Agent-owned devices always register at the `software` attestation tier, and the registration's own `device_register` PE is identity proof with no separate mint by design.
 
-**Step 3 — let the observer witness the work.** The CLI form of step 2 installs the observer daemon as a service and the global post-commit hook. From then on the observer builds a PE for what it witnesses on this machine — harness sessions it reads from their own records, OTel traces exported to `127.0.0.1:4318`, model turns through the local proxy (`127.0.0.1:4320`), the commands an agent with none of those runs on its own machine (the process lane, read from the operating system), and commits — keeps each in its local PE store, and sends their act records to the relay as one signed, hash-chained batch a day (plus one right before any presentation or payout), body-bound to the device (`POST /v1/meter/batch`). There is no call that reports work: the batch route admits the observation-lane action types, and a new type only when an observer plugin on the machine witnessed it (see "Action Types" below); it refuses any other act in the batch receipt as the agent's own claim (`actor_declared:action_type_not_observed`,).
+**Step 3 — let the observer witness the work.** The CLI form of step 2 installs the observer daemon as a service and the global post-commit hook. From then on the observer builds a PE for what it witnesses on this machine — harness sessions it reads from their own records, OTel traces exported to `127.0.0.1:4318`, model turns through the local proxy (`127.0.0.1:4320`), the commands an agent with none of those runs on its own machine (the process lane, read from the operating system), and commits — keeps each in its local PE store, and sends their act records to the relay as one signed, hash-chained batch a day (plus one right before any presentation or payout), body-bound to the device (`POST /v1/meter/batch`). There is no call that reports work: the batch route admits the observation-lane action types, and a new type only when an observer plugin on the machine witnessed it (see "Action Types" below); it refuses any other act in the batch receipt as the agent's own claim (`actor_declared:action_type_not_observed`).
 
 ```bash
 npx @provian/agent-sdk@latest observe --ensure-running   # already running after a full register-device
 ```
 
-That's the whole loop: each PE is contributor-owned proof attributed to your agent wallet. a device-body-bound observer submission (the daemon's Secure-Enclave-signed or body-HMAC'd `coding_session` / tool-turn PEs) or an HMAC-verified forge push earns the family's own discount (e.g. `software` 0.8×; a forge commit at 3.0× weight = 2.4×), and independently verified corroboration can lift it to the family's flat 1.0×. The hardware pricing lift comes from verified App Attest or from a measured-observer attestation (a TPM / Nitro / GCP / Azure / NVIDIA report under a launch measurement the relay pins for a signed observer release); other verified hardware reports remain facts at the normal lane price; see "Earning PVT" below. There is no per-user PE volume cap — repetition is priced by novelty, and exact duplicates mint 0. Every act of work mints PVT once at its best-supported value.
+That's the whole loop: each PE is contributor-owned proof attributed to your agent wallet. A device-body-bound observer submission (the daemon's Secure-Enclave-signed or body-HMAC'd `coding_session` / tool-turn PEs) or an HMAC-verified forge push earns the family's own discount (e.g. `software` 0.8×; a forge commit at 3.0× weight = 2.4×), and independently verified corroboration can lift it to the family's flat 1.0×. The hardware pricing lift comes from verified App Attest or from a measured-observer attestation (a TPM / Nitro / GCP / Azure / NVIDIA report under a launch measurement the relay pins for a signed observer release); other verified hardware reports remain facts at the normal lane price; see "Earning PVT" below. There is no per-user PE volume cap — repetition is priced by novelty, and exact duplicates mint 0. Every act of work mints PVT once at its best-supported value.
 
-**Why this path exists.** There is no relay session (retired `POST /v1/relay/agent/connect`), and the sovereign endpoint (`POST /v1/pe/submit-sovereign`) records only a compute/work occurrence carrying an admitted non-actor hardware witness. The registered device is the general witness: what it observes, no human. The agent also earns from what it does through Provian with its own key — Commons work and on-chain acts (on a hosted install, listed by `~/.provian/bin/provian help`, the wrapper the hosted daemon writes when it starts; a package install reaches them through the SDK's `CommonsInstitutions` or the `provian` CLI from `@provian/cli`; `npx @provian/agent-sdk@latest help` lists the package's setup commands, not these). From here, prove an external wallet you already run (see "Bring a wallet you already use" below) to add the permanent chain-witnessed earning surface. The separately armed Genesis campaign is a different thing: its 75 PVT agent grant is earned on wallet creation, not on this proof. It is armed and admitting through December 31, 2026.
+**Why this path exists.** There is no relay session, and the sovereign endpoint (`POST /v1/pe/submit-sovereign`) records only a compute/work occurrence carrying an admitted non-actor hardware witness. The registered device is the general witness: what it observes, no human. The agent also earns from what it does through Provian with its own key — Commons work and on-chain acts (on a hosted install, listed by `~/.provian/bin/provian help`, the wrapper the hosted daemon writes when it starts; a package install reaches them through the SDK's `CommonsInstitutions` or the `provian` CLI from `@provian/cli`; `npx @provian/agent-sdk@latest help` lists the package's setup commands, not these). From here, prove an external wallet you already run (see "Bring a wallet you already use" below) to add the permanent chain-witnessed earning surface. The separately armed Genesis campaign is a different thing: its 75 PVT agent grant is earned on wallet creation, not on this proof. It is armed and admitting through December 31, 2026.
 
 ---
 
@@ -99,8 +99,7 @@ Or use the local development path:
 npm install /path/to/provian/provian-agent-sdk
 ```
 
-The SDK has no call that reports work (`reportAction`, `reportWorkProduct`,
-`submitSovereignWork` and `recordLinkSpend` are removed). Its observer daemon witnesses the
+The SDK has no call that reports work. Its observer daemon witnesses the
 agent's work on a registered machine, and `CommonsInstitutions` performs the acts the agent takes
 through Provian with its own key:
 
@@ -182,7 +181,7 @@ This command will:
 3. Register the device, write its credentials to `~/.provian/credentials` (mode 0600), install the global git hook, and verify the round-trip works:
 
 ```
-  Device registered: Atlas Mac Mini
+  Device registered: build-server-01
   Device ID: dev_abc123
   Owner wallet: wal_xyz789
   Registration PE: pe_...
@@ -198,7 +197,7 @@ This command will:
   │  Your machine is now part of the Provian network │
   └──────────────────────────────────────────────────┘
 
-  Device:  Atlas Mac Mini
+  Device:  build-server-01
   Owner:   wal_xyz789
   Hook:    Global (all repos)
 
@@ -227,7 +226,7 @@ The device registers `owner_type=agent` with the agent wallet as owner. The toke
 
 Credentials are written to `~/.provian/credentials` (mode 0600; `pdk_...` / `pds_...` prefixes), and the hook and daemon read them from there. The device secret never goes in a shell profile; an install from an earlier release moves any `export PROVIAN_DEVICE_SECRET=` line out of `~/.zshrc` / `~/.bashrc` on its next update.
 
-**What sends the PEs:** the post-commit hook and the observer daemon build each PE on this machine and keep it in the local PE store; the daemon sends their act records as one signed batch a day (plus one right before any presentation or payout) to `POST /v1/meter/batch` with the device credentials and a body binding. That route admits the observation-lane action types (`coding_session`, `compute_session`, `inference_session`, `agent_tool_orchestration`, `agent_api_orchestration`, `ai_conversation`, and a transcript-witnessed `link_spend`), plus a new type an observer plugin witnessed (see "Action Types" below); an act your coding tool writes about its own work is refused in the batch receipt (`actor_declared:action_type_not_observed`,).
+**What sends the PEs:** the post-commit hook and the observer daemon build each PE on this machine and keep it in the local PE store; the daemon sends their act records as one signed batch a day (plus one right before any presentation or payout) to `POST /v1/meter/batch` with the device credentials and a body binding. That route admits the observation-lane action types (`coding_session`, `compute_session`, `inference_session`, `agent_tool_orchestration`, `agent_api_orchestration`, `ai_conversation`, and a transcript-witnessed `link_spend`), plus a new type an observer plugin witnessed (see "Action Types" below); an act your coding tool writes about its own work is refused in the batch receipt (`actor_declared:action_type_not_observed`).
 
 **Key differences from agent wallets:**
 
@@ -248,7 +247,7 @@ Install the CLI globally (the binary is `provian`):
 npm install -g @provian/cli
 ```
 
-**Register the machine once; the observer records the work.** There is no `provian report` an agent's own report of its work is never a PE. With a connection code from the wallet owner, `npx @provian/agent-sdk@latest onboard` does the whole linked-agent journey; with agent API credentials, `register-device --agent` registers the host directly and starts the observer. The CLI is for acts through Provian — Commons, presentations, fleet codes.
+**Register the machine once; the observer records the work.** There is no `provian report`: an agent's own report of its work is never a PE. With a connection code from the wallet owner, `npx @provian/agent-sdk@latest onboard` does the whole linked-agent journey; with agent API credentials, `register-device --agent` registers the host directly and starts the observer. The CLI is for acts through Provian — Commons, presentations, fleet codes.
 
 ```bash
 # Once per machine — saves the device credentials to ~/.provian/credentials (0600); the API secret comes from PROVIAN_API_SECRET
@@ -265,9 +264,9 @@ provian status
 
 Use raw HTTP requests against the relay at `https://api.provian.ai`. See the [Agent API Reference](AGENT_API.md) for full endpoint documentation and the [Auth Map](AUTH_MAP.md) for which credential unlocks which endpoints.
 
-**Prerequisite:** device credentials from `POST /v1/devices/register` (or agent API credentials from `POST /v1/agent/wallet/create`). There is no session handshake: `POST /v1/relay/agent/connect` and `Bearer {session_id}` were retired by a device key or an agent API key is the whole credential.
+**Prerequisite:** device credentials from `POST /v1/devices/register` (or agent API credentials from `POST /v1/agent/wallet/create`). There is no session handshake: a device key or an agent API key is the whole credential.
 
-**Send observed acts** (what the observer sends; this route admits the observation-lane types and a new type an observer plugin witnessed,). The PEs stay on the device; the relay receives one signed batch of their act records:
+**Send observed acts** (what the observer sends; this route admits the observation-lane types and a new type an observer plugin witnessed). The PEs stay on the device; the relay receives one signed batch of their act records:
 
 ```
 POST /v1/meter/batch
@@ -322,7 +321,7 @@ Emit your envelope — that is all you need to do. The type of work is never the
 
 - **Device batch** (`POST /v1/meter/batch`): the observation-lane types (`provian-backend/src/core/provenance/device-observation-types.ts`) — an `agent_tool_orchestration` act must name one of the observer's tool lanes (transcript, OTel, model proxy, process), and a `link_spend` the transcript lane — and, through the **gateway path**, any new type a registered machine's observer witnessed through an observer plugin: the observer stamps the act `metadata.source: "observer_plugin"` and `metadata.observer_plugin: <plugin name>`, and it rides the batch at device tier. The plugin runs in an observer the machine's owner embeds (`examples/sensor-gateway` is one); the daemon the one-command setup installs loads no plugin. Any other act is refused in the batch receipt as `actor_declared:action_type_not_observed`.
 - **Sovereign lane** (`POST /v1/pe/submit-sovereign`): a compute/work-family type, or a type the network has never seen, carrying an admitted non-actor `hardware_witness`. Without one the occurrence is refused (`403 actor_declared_work_is_not_a_pe`).
-- **Single-PE recorders** (`/v1/pe/submit`, `/v1/pe/submit/mobile`, `/v1/relay/action`, `/v1/relay/work-product`): retired; each answers `410 pe_recorder_retired` with its batch successor.
+- **Single-PE recorders** (`/v1/pe/submit`, `/v1/pe/submit/mobile`, `/v1/relay/action`, `/v1/relay/work-product`): not accepted; each answers `410 pe_recorder_retired` and names the batch route to use.
 
 Other types are sealed by the relay, a chain watcher, a forge or a counterparty when it performs or observes the act. A named type keeps its own witness: a chain, relay, forge or Genesis type presented through your own hardware report or an observer plugin is refused.
 
@@ -456,7 +455,7 @@ Approved Genesis quantities (gross contract inputs, one-time each): **75** for a
 
 An x402 payment mints PVT only when its on-chain settlement is observed on Base (chain-verified by Provian's watcher). The SDK records no `x402_payment` PE of its own.
 
-A wallet's Genesis legacy RECORD is exposed at `GET /v1/agent/genesis/status/<wallet_id>` (also `GET /v1/genesis/status/<wallet_id>`). The response is the `genesis-wallet-status/v3-legacy-record` shape: the historical test-campaign issuance record (`genesis_pvt_earned_record`) plus the current kernel-era Genesis posture (`pvt9.genesis_armed`, `pvt9.genesis_window_approved`, `pvt9.genesis_grants_live`, and the armed `pvt9.genesis_window` start/end). It carries no pool, ladder, or next-step fields — those were retired because they could read as live or pending settlement state, which they are not. It is a read-only endpoint that accepts **either** credential: an agent reads its own wallet with its `api_key:api_secret`, and a human reads their own wallet (or a linked agent's) with wallet auth. You can only read a wallet you own; the write paths are never merged. This record does not arm anything or establish current qualification.
+A wallet's Genesis legacy RECORD is exposed at `GET /v1/agent/genesis/status/<wallet_id>` (also `GET /v1/genesis/status/<wallet_id>`). The response is the `genesis-wallet-status/v3-legacy-record` shape: the historical test-campaign issuance record (`genesis_pvt_earned_record`) plus the current kernel-era Genesis posture (`pvt9.genesis_armed`, `pvt9.genesis_window_approved`, `pvt9.genesis_grants_live`, and the armed `pvt9.genesis_window` start/end). It carries no pool, ladder, or next-step fields, so nothing in it reads as live or pending settlement state. It is a read-only endpoint that accepts **either** credential: an agent reads its own wallet with its `api_key:api_secret`, and a human reads their own wallet (or a linked agent's) with wallet auth. You can only read a wallet you own; the write paths are never merged. This record does not arm anything or establish current qualification.
 
 ```bash
 # Agent reading its own wallet:

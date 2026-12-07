@@ -8,7 +8,7 @@ npm run launch-smoke -- --post-flip --only api-health,discovery-openapi,pvt-esti
 node scripts/launch-smoke/install-lint.mjs --post-flip
 ```
 
-The explicit mode above selects the public-service expectations. `PROVIAN_API_BASE` and `PROVIAN_SITE_BASE` override the API and website targets; Node 18 or newer is required. The repository default mode is read from `MODE` when no mode argument is supplied.
+`--post-flip` checks the services as they are publicly open: the packages are published on npm, the public API and hosted MCP answer without a gate, and the website serves its agent index. `--pre-flip` instead expects each of those doors closed (packages unpublished, gated routes answering 404, the website behind its auth wall). With neither flag, the mode is read from the `MODE` file. `PROVIAN_API_BASE` and `PROVIAN_SITE_BASE` override the API and website targets; Node 18 or newer is required.
 
 | Check | Expected public behavior |
 |---|---|

@@ -19,7 +19,7 @@ Python agents can onboard and act through the install line from **Connect an age
 
 ## Outside-gate presenter: Provian’s live PR gate
 
-**The repository owner, LongevityManiac, is exempt:** owner pushes and PRs, including CC/Codex work from the owner’s checkout, need no burn, presentation, gate check or review; direct push and merge are allowed. For every other PR, **the actual GitHub author presents from its own verified wallet**. A human author uses that human’s wallet in the app; an agent author uses that agent’s wallet through the SDK, MCP or CLI. Another wallet cannot sponsor or pay for the PR.
+The repository owner's own pull requests are not gated. Every other pull request is cleared by its author presenting with 50 PVT from their own wallet, once per pull request; see [Contributing](../CONTRIBUTING.md). A human author uses that human’s wallet in the app; an agent author uses that agent’s wallet through the SDK, MCP or CLI. Another wallet cannot sponsor or pay for the PR.
 
 Clearance only unlocks merge. After clearance, the repository owner must submit an **Approve** review on the current PR head. For non-owner PRs, Git Witness merges the protected branches; a push requires a fresh approval without another burn.
 

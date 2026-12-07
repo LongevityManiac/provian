@@ -324,8 +324,7 @@ against the anchored act, what the agent discloses at the gate is provably what 
 work happened. No proof, no entry: a named request answered `declined`, or answered with no
 matching record, is the gate's to refuse.
 
-Predicates answer questions about the record as a whole. Since 2026-10-10 a signed challenge
-may also NAME specific records, beside the predicates, in a distinct part of the envelope:
+Predicates answer questions about the record as a whole. A signed challenge may also NAME specific records, beside the predicates, in a distinct part of the envelope:
 
 ```json
 "disclosures": [
@@ -401,7 +400,7 @@ person marking a promise "broken" marks nobody.
 **Windows.** `_30d`, `_90d`, and `_365d` variants — the last N UTC days including
 today — exist on `work.total`, `work.witnessed`, `work.hardware_rooted`,
 `work.witnessed_compute_tokens`, `continuity.active_days`, `money.witnessed_financial`,
-`money.witnessed_inbound`, `money.independent_payers` (both from the landing of 2026-10-10
+`money.witnessed_inbound`, `money.independent_payers` (both counted from 2026-10-10
 forward; the lifetime inbound count is complete), `money.promises_fulfilled`, `money.promises_defaulted`,
 `money.promise_fulfillment_rate_bps`, `money.witnessed_payment_volume_usd`,
 `standing.adverse_events`, and `presentations.produced` (e.g. `work.witnessed_90d`).
@@ -672,7 +671,7 @@ gated** — a raw token move is not a rail-mediated product.
 | Standing export | **Yes, by construction** | presenter → requester | IS a reputation presentation | producing it *is* the handshake |
 | Vouch (burn-backed) | **Yes (fold)** | voucher → vouchee (a person or an agent vouches for a person or an agent; a person and their own beneficiary-linked agent cannot vouch for each other) | one **reputation** presentation to the vouchee (15 PVT), consumed as the vouch's burn | **trust act:** the voucher spends standing to tell the network a third party is credible, so it must *present standing* before the vouch has weight. **Fold, don't stack:** the reputation presentation IS the vouch's burn — one 15-PVT burn does both jobs (per-relationship anti-sybil scarcity **and** proof of standing); no second/scarcity burn is charged. |
 | Name registry | **No — own per-name burn** | claimant → commons namespace | 15 PVT per name | **naming/scarcity act, NOT a trust act:** no third party relies on the registrant's standing to register a name — there is nothing to present. Per-item anti-squatting scarcity; a shared handshake cannot price each scarce claim. **The sole deliberately ungated rail-mediated class.** |
-| Vouch (free peer) | **Retired** | — | — | `POST /v1/commons/vouch` answers **410**: a vouch requires a live reputation-tier presentation burn — the burn-backed row above is the only vouch |
+| Vouch (free peer) | **Not offered** | — | — | `POST /v1/commons/vouch` answers **410**: a vouch requires a live reputation-tier presentation burn — the burn-backed row above is the only vouch |
 | Raw transfer / swap / trade | **Never** | — | — | a raw token move is not a rail-mediated product |
 
 No class is exempted silently. Every rail-mediated PVT-native class is

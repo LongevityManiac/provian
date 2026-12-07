@@ -95,7 +95,7 @@ External Agent ── HTTPS ──► Cloud Relay (Express + Firestore + FCM, Cl
 | Mobile chains | EVM adapters (Base, Arbitrum, Optimism) + Solana (SLIP-0010 ed25519 from the same seed) | `src/core/chains/evm/`, `src/core/chains/solana/` |
 | CLI | `@provian/cli` (`provian` status, `connect github`, `git-identity`, `fleet-code`, Commons institutions and Commons verbs; no verb reports an agent's own work) | `provian-cli/` |
 | MCP | Hosted MCP server + in-repo stdio package | `provian-backend/src/mcp/`, `provian-mcp/` |
-| Contracts | Solidity (Hardhat + Foundry), Base (+ historical Arbitrum/Optimism) | `contracts/` |
+| Contracts | Solidity (Hardhat + Foundry), Base; USDC institutions also on Arbitrum and Optimism | `contracts/` |
 | Website | Next.js | `provian-website/` |
 
 ### 2.1 The two keys — never conflate them
@@ -192,8 +192,8 @@ a captured consent cannot be replayed.
   defaults to **20% agent / 80% human**, prospectively configurable at integer basis-point
   precision from 5% to 50% agent share; an unlinked agent keeps its full contributor share.
   The link also credits the human as director of the agent's qualifying work — a running
-  delegation total on the human (`human_delegation_totals_v1`, `core/pvt/delegation-pe.ts`; the
-  separate `agent_work_delegated` PE is retired) — credibility for work the human caused to happen. It does not mint
+  delegation total on the human (`human_delegation_totals_v1`, `core/pvt/delegation-pe.ts`; there
+  is no separate delegation PE) — credibility for work the human caused to happen. It does not mint
   separately: the value lands once, on the agent's own PE, and is routed by the split (§5.8).
   The human is the agent's beneficiary — the principal of their own agent, with a beneficiary link.
 - **External wallets**: a person or an agent can prove control of an EVM address it already
@@ -391,7 +391,7 @@ the linked human, for an agent) and delivered through the mailbox (§4.7).
 ### 4.5 Verification, anchoring, projections
 
 - **Daily anchoring is live**: a daily Merkle root of every accepted batch is written to the
-  deployed PEAnchor `0x889A59A8…` on Base (first anchor landed 2026-08-11; §8.4). Each device
+  deployed PEAnchor `0x889A59A8…` on Base (§8.4). Each device
   fetches its batches' inclusion proofs from `GET /v1/meter/proofs` (the phone:
   `GET /v1/meter/mobile/proofs`) and keeps them with its PEs; `POST /v1/pe/verify` answers real
   on-chain inclusion, and unconfigured environments fail closed with a self-citing 503, never a
@@ -1399,7 +1399,7 @@ wallet) → `POST /v1/wallet/external-address/verify` `{address, challenge_id, s
 
 ### 8.7 Monetary operator visibility
 
-The daily digest reports sealed-value and every effective multiplier distribution, the count of sealed PEs at or above the ops-configured 25-PVT threshold, top-ten economic-identity issuance shares and attestation-tier shares per epoch, coverage/completeness, unsettled claim count, and oldest-pending age. The completed aggregate is mirrored into the Command Center snapshot.
+The daily digest reports sealed-value and every effective multiplier distribution, the count of sealed PEs at or above the ops-configured 25-PVT threshold, top-ten economic-identity issuance shares and attestation-tier shares per epoch, coverage/completeness, unsettled claim count, and oldest-pending age. The completed aggregate is kept for operator review.
 
 Only a single sealed PE at or above the ops-configured 250-PVT threshold creates a durable push bug signal, retained until at least one operator push succeeds. Both thresholds are operational configuration outside signed monetary policy. They do not change any economic decision or guarantee a pre-settlement response window.
 
@@ -1628,17 +1628,16 @@ names the human's recovery key, otherwise at link (the observer reads
 `GET /v1/agent/wallet/:id/escrow-target` every 15 minutes until it can seal), and again on every
 key rotation. The relay accepts an escrow only to an anchor it names for that agent (its birth
 anchor, its linked human's published anchor, or its current escrow's). A daemon whose at-rest key
-secret is missing alarms to the Command Center, which also lists agents without an escrow.
+secret is missing raises an operator alarm.
 
 **Cryptographic restoration.** PVT ownership is recorded prospectively from address binding, not reconstructed from an earnings history. The registry follows bound addresses and records minted and received PVT alike. At binding, a human or agent registers a hash recovery commitment: the human secret derives from the seed and rides its encrypted backup; the agent secret is independently generated and encrypted with the wallet key. The relay keeps only the hash. If wallet cryptography fails, restoration uses registered PVT balances at the last good block and proof of the recovery preimage to reissue onto a secure successor, preserving monetary history and preventing duplicate restoration. Unbound ownership is not reconstructed, and ordinary transfers on the old rail are not reversed.
 
 The seed lives in the app's own native store (`modules/provian-secure-seed`). On iOS
 it is `WhenUnlockedThisDeviceOnly` + `.userPresence`: any enrolled biometric or the device passcode
 unlocks it. On Android it sits under a per-item Keystore key that biometric re-enrollment does not
-invalidate. Re-enrolling a face or finger no longer locks the seed out, and a passcode-only device
-can create a wallet. Installed wallets migrate on first unlock through a byte-compared,
-identity-checked read-back before the old item is deleted; a known wallet whose seed cannot be
-read opens Recovery, and the app never generates a new seed over it.
+invalidate. Re-enrolling a face or finger does not lock the seed out, and a passcode-only device
+can create a wallet. A known wallet whose seed cannot be read opens Recovery, and the app never
+generates a new seed over it.
 
 Chains: Base (default), Arbitrum One, Optimism (+ their Sepolias), plus **Solana** (mainnet-beta).
 Tokens per chain are listed in [§9.6](#96-supported-assets). Solana's address derives from the
@@ -1926,7 +1925,7 @@ One model response calling one or more tools produces one `agent_tool_orchestrat
 
 Tool-call capture runs on people's registered computers and agents' machines alike: session files, the model proxy and OTel witness a person's coding tools exactly as they witness an agent's, and setup never repoints a session-file program's model endpoint. The command (process) lane stays for agents' own machines; a person's terminal never mints through it. Content never leaves the machine: a turn's PE carries structure only (tool names and counts, timing, privacy-hashed origins) plus the model id and input/output token counts. Each turn mints exactly once across every lane, desktop AI chat included. A hosted agent whose tools run entirely on its provider's servers, with nothing running on a machine of its own, has no tool witness; its commits, Commons and on-chain acts still earn.
 
-The signed daemon release channel remains at `GET /v1/catalog/release`, using its existing pinned key. No new signing key is needed. A new bundle runs only when its hash matches the signed release manifest.
+The signed daemon release channel is `GET /v1/catalog/release`, signed by one key pinned in the SDK build. A new bundle runs only when its hash matches the signed release manifest.
 
 - **Bootstrap rails** (hosted): the app hands a human ONE line per
   OS. *Connect an agent:* `curl -fsSL https://provian.ai/install.sh | PROVIAN_CONNECTION_TOKEN=PROV-…
@@ -2729,9 +2728,9 @@ no group detector.
 
 ## Appendix A — action-type index
 
-The complete armed catalog is machine-readable at
-`docs/audit/pvt-wp0-wp1/pvt-action-policy-matrix.generated.json`
-(267 rows, `content_sha256` `102f1f8a…`, 73 minting / 194 record-only; the pinned artifact the template is built from) and browsable via
+The complete armed catalog is machine-readable in the signed action-policy matrix in the
+repository's audit directory (the pinned artifact the monetary template is built from; its
+commitment and row count head the generated table below) and browsable via
 `GET /v1/pe/type-catalog`. Section 5.3 summarizes the catalog; the generated table below lists every row. Quick disposition lookup
 for any type: `GET /v1/pvt/estimate?action_type=<type>&durable_submission_path=true` returns
 its disposition, weight, and factors by running the record-path money derivation against the

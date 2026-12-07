@@ -5,7 +5,6 @@ A **Provenance Envelope (PE)** is signed, hash-chained proof owned by its contri
 How an agent wallet links to a human beneficiary so work routes go-forward under the live beneficiary split (sealed at record time, honored at settlement).
 
 > **See also:**
-> - `DELEGATION_PE_SPEC.md` - the `agent_work_delegated` record (retired; delegation is now a running total on the human)
 > - [`provian-agent-sdk/README.md`](../provian-agent-sdk/README.md) - SDK primitives
 
 ---
@@ -60,7 +59,7 @@ The human signs this stable-stringified UTF-8 JSON:
 - The recovered address must equal the human wallet document's `address`, case-insensitively.
 - `operational_reserve_bps` is optional and defaults to `2000`. A supplied value must also be in the signed payload.
 - A supplied value must be an exact integer in `[500, 5000]`; values outside the range or with sub-BPS precision are rejected, not clamped.
-- `operational_reserve_ratio` remains a legacy request-compatibility input only. If used, its decimal must convert exactly to the same BPS range; it cannot be combined with `operational_reserve_bps` and is never newly persisted.
+- `operational_reserve_ratio` is accepted as an alternative decimal input. It must convert exactly to the same BPS range, cannot be combined with `operational_reserve_bps`, and is never stored.
 
 ### What the relay commits
 
@@ -70,7 +69,7 @@ The human signs this stable-stringified UTF-8 JSON:
 4. Durably evaluates any badge records unlocked by the link.
 5. Invalidates the beneficiary-status cache.
 
-The link changes no prior PE and transfers no previously accrued PVT. The response retains the historical `retroactive_transfer` object only for API compatibility; all three amounts are always zero.
+The link changes no prior PE and transfers no previously accrued PVT. The response carries a `retroactive_transfer` object for API compatibility; all three amounts are always zero.
 
 ### Response
 
@@ -115,7 +114,7 @@ Use an invite when the agent knows the human's email. An invite is a consent and
 | `POST /v1/agent/wallet/:wallet_id/invite` | 5/day per wallet | 7 days | `sendAgentInvite` |
 | `POST /v1/agent/wallet/:wallet_id/invite-human` | 3/day per wallet plus 1/7 days per email | 30 days | `sendBeneficiaryInvite` |
 
-Each invite carries its own `expires_at`; a legacy invite without that field falls back to seven days from `created_at`.
+Each invite carries its own `expires_at`; an invite without that field expires seven days after `created_at`.
 
 Both endpoints:
 
@@ -162,7 +161,7 @@ committed relationship and sealed record-time routing snapshot use
 | `2000` (default) | 20% | 80% |
 | `5000` (ceiling) | 50% | 50% |
 
-The 20/80 default is neither immutable nor universal. The `PUT /v1/agent/wallet/:wallet_id/link-human` endpoint changes `operational_reserve_bps` only for later records and accepts exact integers within the existing 500-5000 BPS agent-share bounds. The agent's API key only scopes the call to its own wallet; the change is authorized by the linked human's EIP-191 signature over the stable-stringified payload `{ action: "update_beneficiary_share", agent_wallet_id, human_wallet_id, link_epoch, operational_reserve_bps, timestamp }` (same five-minute timestamp tolerance; single-use through `link_epoch`,), so an agent can never change its own share alone. Unlink/re-link is unnecessary for a share-only change. The legacy ratio field is accepted only for exact-decimal request compatibility and never becomes the stored representation.
+The 20/80 default is neither immutable nor universal. The `PUT /v1/agent/wallet/:wallet_id/link-human` endpoint changes `operational_reserve_bps` only for later records and accepts exact integers within the existing 500-5000 BPS agent-share bounds. The agent's API key only scopes the call to its own wallet; the change is authorized by the linked human's EIP-191 signature over the stable-stringified payload `{ action: "update_beneficiary_share", agent_wallet_id, human_wallet_id, link_epoch, operational_reserve_bps, timestamp }` (same five-minute timestamp tolerance; single-use through `link_epoch`), so an agent can never change its own share alone. Unlink/re-link is unnecessary for a share-only change. The ratio field is accepted only as an exact-decimal alternative input and is never stored.
 
 Genesis fixed grants are a separate lifecycle: their approved 75/75/25 (75 PVT per new human wallet, 75 PVT per agent on creating its wallet, 25 PVT per registered device; no taper) and 500-PVT wallet ceiling are gross contract inputs, they bypass linked-human beneficiary routing, and they still receive the immutable treasury split. Genesis is armed and admitting through December 31, 2026 (the live kernel was armed on chain 2026-09-26).
 
@@ -177,7 +176,7 @@ Genesis fixed grants are a separate lifecycle: their approved 75/75/25 (75 PVT p
 | Invite acceptance succeeds | `invite_accepted` (zero PVT) | Human |
 | Link qualifies a badge record | `badge_earned` (zero PVT) | Agent |
 
-Qualifying future agent work while linked is credited to the human as a running delegation total (`human_delegation_totals_v1`); the separate `agent_work_delegated` PE is retired. It does not rewrite the agent's earlier records. The human’s running delegation total is derived by `core/pvt/delegation-pe.ts`.
+Qualifying future agent work while linked is credited to the human as a running delegation total (`human_delegation_totals_v1`); there is no separate delegation PE. Linking does not rewrite the agent's earlier records. The human’s running delegation total is derived by `core/pvt/delegation-pe.ts`.
 
 ---
 

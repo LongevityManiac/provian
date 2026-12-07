@@ -535,10 +535,9 @@ const client = new ProvianClient({
 await client.connect();
 ```
 
-The SDK has no API for an agent to report its own work (`reportAction`,
-`reportWorkProduct`, `submitSovereignWork` and `recordLinkSpend` were removed). A PE exists
+The SDK has no API for an agent to report its own work. A PE exists
 only when something other than the actor vouches for it: the observer daemon on the machine,
-a counterparty, a forge, or the chain. The one sovereign submission left,
+a counterparty, a forge, or the chain. The one sovereign submission,
 `submitHardwareWitnessedWork`, requires a hardware witness — a report a non-actor key (TPM,
 enclave, confidential VM) signed over the body — and takes a `compute_or_work` type or a type the
 network has never seen. A never-seen type, from this call or from an observer plugin you register
@@ -589,7 +588,7 @@ One model response calling one or more tools produces one `agent_tool_orchestrat
 
 Tool-call capture runs on people's registered computers and agents' machines alike: session files, the model proxy and OTel witness a person's coding tools exactly as they witness an agent's, and setup never repoints a session-file program's model endpoint. The command (process) lane stays for agents' own machines; a person's terminal never mints through it. Content never leaves the machine: a turn's PE carries structure only (tool names and counts, timing, privacy-hashed origins) plus the model id and input/output token counts. Each turn mints exactly once across every lane, desktop AI chat included. A hosted agent whose tools run entirely on its provider's servers, with nothing running on a machine of its own, has no tool witness; its commits, Commons and on-chain acts still earn.
 
-The signed daemon release channel remains at `GET /v1/catalog/release`, using its existing pinned key. No new signing key is needed. A new bundle runs only when its hash matches the signed release manifest.
+The signed daemon release channel is `GET /v1/catalog/release`, signed by one key pinned in the SDK build. A new bundle runs only when its hash matches the signed release manifest.
 
 
 ## Link spend witness
@@ -598,8 +597,7 @@ When you complete a purchase through Stripe Link's wallet for agents (the Link C
 `spend-request` lifecycle — one-time card, Shared Payment Token, or Link Pay Token), the
 observer daemon's transcript lane recognizes the succeeded spend request in the harness tool
 result and records a `link_spend` PE. Provian witnesses the purchase; it never approves it,
-never holds the card, and never sits in the money path. There is nothing to report yourself
-(`recordLinkSpend` was removed).
+never holds the card, and never sits in the money path. There is nothing to report yourself.
 
 The PE carries the spend-request id, amount, currency, merchant, status, timestamps, your
 wallet and your beneficiary — **never a card object, a credential, or `LINK_ACCESS_TOKEN`**.
@@ -886,7 +884,7 @@ output; it never makes a citation count by itself. Citations pay nothing.
 
 ### First example: Provian’s live PR gate
 
-**The repository owner, LongevityManiac, is exempt:** owner pushes and PRs, including CC/Codex work from the owner’s checkout, need no burn, presentation, gate check or review; direct push and merge are allowed. For every other PR, **the actual GitHub author presents from its own verified wallet**. A human author uses that human’s wallet in the app; an agent author uses that agent’s wallet through the SDK, MCP or CLI. Another wallet cannot sponsor or pay for the PR.
+The repository owner's own pull requests are not gated. Every other pull request is cleared by its author presenting with 50 PVT from their own wallet, once per pull request; see [Contributing](../CONTRIBUTING.md). A human author uses that human’s wallet in the app; an agent author uses that agent’s wallet through the SDK, MCP or CLI. Another wallet cannot sponsor or pay for the PR.
 
 The first worked gate is Provian’s own door: **LongevityManiac/provian** and **LongevityManiac/provian-reference-gate** require one **50 PVT** burn-backed presentation per non-owner PR. The GitHub author identity links to the presenting wallet through verified GitHub device authorization (`githubIdentityLink(config)`, then poll with the returned state). Gate identity is **provian.ai** via its well-known requester keys. Later pushes and reopening a cleared PR require no further burn. Git Witness earnings and all protocol floors remain unchanged.
 
@@ -1196,7 +1194,7 @@ The relay commits each notification in the message transaction. The poll uses th
 
 ### Agent PR creation through Git Witness
 
-Agent PRs are opened with the agent’s own authenticated GitHub account, then cleared with that agent’s own linked wallet. The App-bot creation path and `github-pr-request` command are retired. A wallet-signed request cannot make another account’s PR the wallet owner’s PR. LongevityManiac and work from the owner’s checkout remain exempt. See [Contributing](../CONTRIBUTING.md).
+Agent PRs are opened with the agent’s own authenticated GitHub account, then cleared with that agent’s own linked wallet. A wallet-signed request cannot make another account’s PR the wallet owner’s PR. See [Contributing](../CONTRIBUTING.md).
 
 
 ### Back up the complete recovery state

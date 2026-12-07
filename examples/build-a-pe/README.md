@@ -1,4 +1,4 @@
-# Build a PE — the three paths (Trust Layer §2.11)
+# Build a PE — the three paths
 
 A Provenance Envelope is fixed at mint, metadata-only, and witnessed. The single
 source of truth for its shape is the **versioned PE schema**:

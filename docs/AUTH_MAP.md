@@ -24,7 +24,7 @@ One page, every credential. Provian's relay speaks several credential types on p
 
 ## Where each credential shows up in the docs
 
-- [QUICK_START.md](QUICK_START.md) — Path 0 (API key → device key), Path A/B (SDK: the observer daemon and `CommonsInstitutions`, agent wallet creation), Path C (devices + setup tokens), Path D (CLI), Path E (raw REST with a device key), Path F (Python framework handlers)
+- [QUICK_START.md](QUICK_START.md) — Path 0 (API key → device key), Path A/B (SDK: the observer daemon and `CommonsInstitutions`, agent wallet creation), Path C (devices + setup tokens), Path D (CLI), Path E (raw REST with a device key), Path F (hosted MCP)
 - [AGENT_API.md](AGENT_API.md) — endpoint catalog and auth model
 - [AGENT_BENEFICIARY_ONBOARDING.md](AGENT_BENEFICIARY_ONBOARDING.md) — link/invite flows (agent API key + wallet auth)
 - [provian-agent-sdk/README.md](../provian-agent-sdk/README.md) — typed helpers over the API-key and device-key lanes

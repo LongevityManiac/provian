@@ -109,7 +109,7 @@ These rules apply to any PE submission path that accepts a supplied PE descripti
 
 ## SDK Behavior
 
-The Provian SDK (`@provian/agent-sdk`) exposes no call that takes an agent's description of its own work (`reportAction` and `reportWorkProduct` are removed â€” an actor's own claim is never a PE). Its observer lanes generate descriptions from structure (tool names, counts, commit stats), and the SDK validates them before it builds the PE, so a placeholder never enters a PE. The rules below apply to any description a witness seals.
+The Provian SDK (`@provian/agent-sdk`) exposes no call that takes an agent's description of its own work: an actor's own claim is never a PE. Its observer lanes generate descriptions from structure (tool names, counts, commit stats), and the SDK validates them before it builds the PE, so a placeholder never enters a PE. The rules below apply to any description a witness seals.
 
 ---
 
@@ -195,7 +195,7 @@ PE types are **permissionless**: emit your envelope with any valid identifier â€
 
 - **Prefer pre-classified types when they fit.** If your action maps cleanly to an existing approved type (e.g. `send`, `coding_session`, `escrow_funded`), use that exact semantic identifier and satisfy its evidence policy.
 - **Use namespace format for app-specific types.** When your action is meaningful only inside your product, prefix it with a short lowercase namespace: `acme:document_signed`, `solstice:portfolio_rebalanced`. It records permissionlessly on a witness lane. An unknown type records with no mint until a signed row names its price, and earns from that row's effective time forward. Named policy rows retain their dispositions.
-- **Use a flat identifier for ecosystem-wide concepts.** A genuinely new flat `snake_case` name also auto-registers for discovery without receiving an economic category or weight. Submitting it is all you do â€” there is no document/propose write form (removed,); it produces proof and, like any unknown type, records with no mint until a signed matrix row names its price; it earns from that row's effective time forward. Contributing an emitter and a verifier is welcome, never required. Status: provian.ai/proposals.
+- **Use a flat identifier for ecosystem-wide concepts.** A genuinely new flat `snake_case` name also auto-registers for discovery without receiving an economic category or weight. Submitting it is all you do â€” there is no document or propose form; it produces proof and, like any unknown type, records with no mint until a signed matrix row names its price; it earns from that row's effective time forward. Contributing an emitter and a verifier is welcome, never required. Status: provian.ai/proposals.
 - **Keep names concrete and specific.** Prefer `dataset_curated` over `work_done`. Prefer `model_evaluated` over `did_thing`. Names are signals - the community browses them to discover new work categories.
 - **Stay under 64 characters.** Short, stable names age better than verbose ones.
 
@@ -204,7 +204,7 @@ PE types are **permissionless**: emit your envelope with any valid identifier â€
 The catalog labels each type with a discovery `category`, assigned by the relay
 (seeded types carry their own; a new flat type starts `uncategorized`, and a
 namespaced type is labelled `social`). There is no contributor-facing form to
-set it (removed,). It is discovery context, not an earning fallback:
+set it. It is discovery context, not an earning fallback:
 
 | Category | Covers |
 |----------|--------|
@@ -220,13 +220,12 @@ Name your type for the **impact of the action**, not the mechanism.
 
 ### What Gets a Weight Adjustment
 
-There is no way to suggest a tier or endorse a catalog entry (the document and
-endorse forms were removed,). During bootstrap, a type's weight changes
+There is no way to suggest a tier or endorse a catalog entry. During bootstrap,
+a type's weight changes
 only through a signed, prospective revision of the action-policy matrix and the
 monetary policy it feeds, made under Provian's bootstrap authority; nothing
-already sealed is repriced. The existing one-human-wallet/one-vote member-
-governance design is dormant and has no economic authority unless governance
-activation or an authority handoff is separately approved. Observed usage of a
+already sealed is repriced. Voting is not open, and no vote has economic
+authority. Observed usage of a
 type can inform a later revision, but no vote or endorsement changes a weight.
 
 ---

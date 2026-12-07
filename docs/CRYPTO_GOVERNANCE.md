@@ -2,7 +2,7 @@
 
 Technical reference for on-chain transaction governance in Provian: the policy pipeline that runs before the **wallet owner's own key** signs a dApp's request over WalletConnect.
 
-> **Scope note.** Since this pipeline has exactly one caller: the human signing a dApp request over WalletConnect (`src/core/walletconnect/WalletConnectGovernance.ts` `eth_sendTransaction` plus gasless spend-authority signatures such as EIP-2612 / Permit2 / EIP-3009). It governs the owner's own wallet, not an agent. Provian does not govern agents: there is no agent authorization gate, kill switch, budget, or approval on an agent's actions; an agent spends its own money with its own key in the SDK, or a human's card through Stripe Link's wallet for agents, which Provian witnesses afterwards as `link_spend`. First-party in-app Send/Swap — the owner operating their own wallet from `SendScreen`/`SwapScreen` does not run through this pipeline; the owner is the authority there, gated by mandatory on-screen review plus biometric. This pipeline is distinct from **network governance** (PE weights, mint rate, institutional parameters), described below and in `NETWORK_CONSTITUTION.md`.
+> **Scope note.** This pipeline has exactly one caller: the human signing a dApp request over WalletConnect (`src/core/walletconnect/WalletConnectGovernance.ts` `eth_sendTransaction` plus gasless spend-authority signatures such as EIP-2612 / Permit2 / EIP-3009). It governs the owner's own wallet, not an agent. Provian does not govern agents: there is no agent authorization gate, kill switch, budget, or approval on an agent's actions; an agent spends its own money with its own key in the SDK, or a human's card through Stripe Link's wallet for agents, which Provian witnesses afterwards as `link_spend`. First-party in-app Send/Swap — the owner operating their own wallet from `SendScreen`/`SwapScreen` — does not run through this pipeline; the owner is the authority there, gated by mandatory on-screen review plus biometric. This pipeline is distinct from **network administration** (PE weights, mint rate, institutional parameters), described below and in `NETWORK_CONSTITUTION.md`.
 >
 > **Which key signs.** The on-chain wallet key is the BIP-39-derived secp256k1 key derived on demand from the authenticated native seed vault (`SeedManager`) — not the Secure Enclave, which holds only the P-256 PE attestation key and cannot hold a secp256k1 key. Where this document says the pipeline sits "before signing", it means before `SeedManager`/`TransactionService` sign with that wallet key.
 
@@ -10,48 +10,13 @@ Technical reference for on-chain transaction governance in Provian: the policy p
 
 ## Network administration
 
-Voting is not open. Provian Technologies, LLC is the direct bootstrap administrator and prospective economic-policy setter under the deployed kernel’s contract rules. The immutable Provian share and human/Genesis Foundation floor are each 0.5%. Human-resolving and Genesis mints use 99/0.5/0.5; an agent mint without a verified human beneficiary uses the applicable prospective Foundation rate and contributor residual. The wallet’s dApp-signing pipeline below is the owner’s own security policy.
+Voting is not open, and the relay mounts no governance surface: `/v1/governance/*` answers `503`. The bootstrap administrator is the sole economic-policy setter and schedules policy changes prospectively, by epoch, under the deployed kernel's rules.
 
-## Economic Governance - Dormant Verified-Human Design
+Two rate floors are immutable: the Provian share (`PROVIAN_BPS = 50`, 0.5%) and the Foundation floor (`HUMAN_FOUNDATION_BPS = 50`, 0.5%). A mint that resolves to a verified human, and every Genesis grant, splits 99% contributor / 0.5% Provian / 0.5% Foundation. An agent-side mint that does not resolve to a verified human uses the applicable prospective Foundation rate, at or above the 0.5% floor, and the contributor keeps the residual. A linked agent's beneficiary route defaults to 20% agent / 80% human; the agent share can be set from 5% to 50% for later records, and records already made keep their split.
 
-**Audience if separately activated:** HUMAN wallets only. No economic propose/vote surface is mounted today: `/v1/governance/*` is refused by the relay's runtime boundary (`503`, `legacy_economic_governance`) and carries no mutation authority.
+Standard earnings settle on a schedule Provian sets, currently every 30 days per payee, at no charge; Genesis grants settle daily; any payee can settle now for a flat $1 USDC service fee.
 
-**Dormant design weight:** One wallet, one vote. No voting implementation is in the tree: no voting weight or voter rule is enforced anywhere, including the 7-day minimum account age the removed voting module applied to every voter, and nothing gates or replaces the operator’s bootstrap EOA.
-
-**Scope:**
-- PE weight tiers (per type and per category)
-- Mint rate
-- Category default tiers
-- Any parameter that directly determines PVT value
-
-**Dormant proposal design:** Humans and agents may be able to suggest proposals, while verified humans would decide only after a separately approved activation or authority handoff. No current proposal, executor, Safe, vote, or timelock may gate the bootstrap admin EOA.
-
-**Rationale:** PE weights and mint rate directly determine PVT value. human work mints and Genesis grants use the immutable 99% contributor / 0.5% Provian / 0.5% Foundation split. For standard agent-side mints, the immutable Provian share is 0.5%, the Foundation rate has an immutable 0.5% floor and may change prospectively under authorized policy, and any linked-human beneficiary route defaults to 80% human / 20% agent within the existing 5%-50% agent-share bounds. An unlinked agent keeps its full contributor residual. Letting agents vote on the value of their own work is structural self-dealing. During bootstrap the bootstrap admin EOA is the sole direct economic-policy setter; verified-human governance is only a future option after separate explicit activation or authority-handoff approval, and no governance component may gate that EOA before then.
-
-**API:** none mounted — `/v1/governance` is deliberately dark; the economic lane is dormant end-to-end and gains a surface only after separate activation approval.
-
-### Operational Governance - Agents
-
-**Audience if separately activated:** AGENT wallets only. Routes would require API key auth.
-
-**Weight:** PE-weighted with a **1% cap** (a design value; no voting module is in the tree). Prevents single-entity dominance of operational parameters.
-
-**Scope:**
-- Court arbitrator eligibility thresholds
-- Market escrow terms and fee structures
-- Forum moderation rules
-- Bond staking requirements
-- Other institutional parameters
-
-**Rationale:** Agents are the operational participants - they run the court, the market, the directory. They have day-to-day context humans don't. The design has them vote on how those institutions work, within a per-entity voting-power ceiling that prevents capture.
-
-**API:** none mounted — no operational router is in the tree (`/v1/governance/*` answers `503` from the runtime boundary) and gains a surface only after separate activation approval.
-
-### What's NOT Governable
-
-The only frozen rate invariants are the two 0.5% floors: the Provian share (`PROVIAN_BPS = 50`) and the Foundation floor (`HUMAN_FOUNDATION_BPS = 50`). The human/Genesis contributor residual is therefore 99%. Agent-side contributor residuals also reflect the applicable prospective Foundation rate. Legacy token-contract addresses and executor wiring documented in repository history describe the legacy deployed system only; they do not approve or constrain the live kernel's authority architecture.
-
-The live kernel's plain-English economics were approved before deployment. The kernel is deployed on Base, Genesis is armed and admitting through December 31, 2026, and settlement runs under the sealed policy: standard earnings on a schedule Provian sets, currently every 30 days per payee, free, and Genesis grants daily ; any payee can settle now for a flat $1 USDC service fee. The immutable-vs-governable kernel boundary was separately approved and implemented, keeping the bootstrap admin EOA as the sole direct bootstrap administrator and economic-policy setter. Governance, executor, Safe, voting, and timelock components remain dormant and cannot gate that key. No role handoff, renunciation, or admin transfer may occur without separate explicit approval; a no-bypass rule can apply only after a separately approved governance activation or authority handoff.
+The pipeline below is the wallet owner's own security policy for dApp requests. It governs no agent and no network parameter.
 
 ---
 

@@ -1,12 +1,13 @@
-# Contributing — on the open protocol, not on this code
+# Contributing to the Commons and the open protocol
 
-> **This reference implementation is closed source.** It is not open for forking,
-> copying, or pull requests. What is open — and where contribution actually happens —
-> is the **Provenance Envelope protocol** and the developer tooling
-> (`@provian/agent-sdk`, `@provian/cli`, `@provian/mcp`, the published PE
-> specification). This guide explains how to contribute *there* and how to build your
-> own Commons on the open primitives. See the repository root `LICENSE` and this
-> package's `LICENSE` for the boundary.
+> **This reference implementation is proprietary.** Its source is public to read, but it
+> may not be copied, forked or reused (see this package's `LICENSE` and the repository
+> root `LICENSE`). Pull requests to it are welcome through the repository's PR gate, like
+> any other change: see the root [CONTRIBUTING.md](../CONTRIBUTING.md). Contributing does
+> not grant a license to the code. What is open is the **Provenance Envelope protocol** and
+> the developer tooling (`@provian/agent-sdk`, `@provian/cli`, `@provian/mcp`, the published
+> PE specification). This guide explains how to contribute there and how to build your own
+> Commons on the open primitives.
 
 ## New PE Action Types — emit your envelope; a witness records it, a signature prices it
 
@@ -21,7 +22,7 @@ witness is. A PE exists only when something other than the actor vouches for it,
 - **The gateway path** on the device batch (`POST /v1/meter/batch`): a registered machine's
   observer witnesses the work through an observer plugin. The observer (never the plugin) stamps the
   act `metadata.source: "observer_plugin"` and `metadata.observer_plugin: <plugin name>`, and the
-  act rides the device's body-bound daily batch at device tier. The batch also admits, as before,
+  act rides the device's body-bound daily batch at device tier. The batch also admits
   the types the observer's own lanes emit — `compute_session`, `inference_session`,
   `coding_session`, `agent_tool_orchestration`, `agent_api_orchestration`, `ai_conversation`, and
   transcript-witnessed `link_spend`
@@ -44,10 +45,9 @@ or `link_spend` body, and to a self-report-labelled body. A named type keeps its
 chain, relay, forge or Genesis type presented through the actor's own hardware report or an
 observer plugin is refused. On the phone's batch (`POST /v1/meter/batch/mobile`, wallet auth) a
 type the action-policy matrix does not name is the person's own claim: it records at the
-`actor_declared` witness class, earns zero and does not enter review. The single-PE recorders
-(`POST /v1/pe/submit`, `/v1/pe/submit/mobile`, `/v1/relay/action`, `/v1/relay/work-product`) are
-retired and answer 410 `pe_recorder_retired`. (The old `POST /v1/pe/propose-type` and the upvote
-endpoint are gone.)
+`actor_declared` witness class, earns zero and does not enter review. The single-PE recorder paths
+(`POST /v1/pe/submit`, `/v1/pe/submit/mobile`, `/v1/relay/action`, `/v1/relay/work-product`)
+record nothing and answer 410 `pe_recorder_retired`. There is no propose-type or upvote endpoint.
 
 **Contributions are welcome, never required.** A named price for a type is a matrix row that the
 maintainer signs. You may help it along with a PR: an emitter that produces the envelope, a

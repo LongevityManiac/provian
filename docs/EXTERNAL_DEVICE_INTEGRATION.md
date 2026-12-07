@@ -149,7 +149,7 @@ An act of any other type without the plugin marker, or an act in a batch that is
 | `compute` | `object` | No | Compute telemetry: `duration_ms`, `tokens_processed`, `records_processed`, `output_cardinality`, `cpu_seconds`, `memory_peak_mb`, `energy_joules`, `gpu_seconds`, `model_parameters`, `framework`, `hardware_class`. |
 | `geo` | `object` | No | Geographic provenance: `latitude`, `longitude`, `altitude_m`, `accuracy_m`, `hardware_attested`, `region_code` (ISO 3166-2). |
 | `execution_env` | `object` | No | Execution environment: `os`, `os_version`, `runtime`, `runtime_version`, `container`, `tee_type`, `tee_version`. |
-| `input_origins` | `object[]` | No | What this work consumed; a prior PE is cited as `{ hash: "<its output_digests hash>", origin_identifier: "pe:<pe_id>" }` (`cited_pe_ids` is retired and folded into this). |
+| `input_origins` | `object[]` | No | What this work consumed; a prior PE is cited as `{ hash: "<its output_digests hash>", origin_identifier: "pe:<pe_id>" }`. |
 | `output_digests` | `object[]` | No | `{ hash, kind }` per artifact produced — never content. |
 | `hardware_witness` | `object` | No | A non-actor-signed report over the act's hardware nonce (its identity and pricing inputs minus this field); verified App Attest, or a verified TPM / AWS Nitro / GCP Confidential Space / Azure / NVIDIA report whose launch measurement the relay pins for a signed Provian observer release → `witness_class: hardware_rooted` (4.0×); other verified reports → presentation facts at the normal lane price (bare attested submission: device tier); unverifiable → recorded, never lifted. |
 | `parent_goal_pe_id` | `string` | No | Links action PEs to the goal-level PE they belong to. |
@@ -426,7 +426,7 @@ For constrained devices without Node, port only the three core pieces:
 
 1. **SessionManager** - idle/active state detection from whatever signal is native (duty cycle, job queue depth, sensor activity).
 2. **DeduplicationRegistry** - a fixed-capacity ring buffer of claimed `[start, end]` windows, pruned on a timer.
-3. **PE meter** - one v2 PE per session end with `action_type: "compute_session"` (or `inference_session` when inference was witnessed; a type outside the observation lanes records only through the gateway path above,) and populated `compute` telemetry, kept on the device; once a day its act record goes to `POST /v1/meter/batch` with a body binding (Section 2, "The manual way").
+3. **PE meter** - one v2 PE per session end with `action_type: "compute_session"` (or `inference_session` when inference was witnessed; a type outside the observation lanes records only through the gateway path above) and populated `compute` telemetry, kept on the device; once a day its act record goes to `POST /v1/meter/batch` with a body binding (Section 2, "The manual way").
 
 The PE schema is the contract. The observer architecture is one reference implementation.
 
