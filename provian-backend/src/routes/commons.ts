@@ -738,8 +738,10 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
         getHumanJob(deps, req.params.jobId), loadHiddenAccounts(deps.db), optionalCallerWalletId(req),
       ]);
       if (isHiddenPrelaunchTest(job)) throw new NotFoundError('Job not found');
-      // A hidden account's job answers to its poster alone.
-      if (isHiddenFromViewer(hidden, job.poster_wallet_id, viewerId)) throw new NotFoundError('Job not found');
+      // A hidden account's job answers only to its parties: the poster, and the member hired on it
+      // (who must still deliver, see the deliverable and settle the work).
+      const isHiredParty = typeof viewerId === 'string' && viewerId.length > 0 && viewerId === job.accepted_applicant_wallet_id;
+      if (!isHiredParty && isHiddenFromViewer(hidden, job.poster_wallet_id, viewerId)) throw new NotFoundError('Job not found');
       res.json(serializeHumanJob(job, null));
     } catch (error) {
       handleError(res, error);

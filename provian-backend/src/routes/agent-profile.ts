@@ -624,10 +624,12 @@ export async function loadBurnVouchCount(db: Firestore, agentId: string | null):
   if (!agentId) return 0;
 
   try {
-    const snap = await db.collection('commons_burn_vouches')
-      .where('target_agent_id', '==', agentId)
-      .get();
-    return typeof snap.size === 'number' ? snap.size : snap.docs.length;
+    const [snap, hidden] = await Promise.all([
+      db.collection('commons_burn_vouches').where('target_agent_id', '==', agentId).get(),
+      loadHiddenAccounts(db),
+    ]);
+    // A vouch given by a hidden account is off every public surface, so it is off this count too.
+    return snap.docs.filter((d) => !isHiddenAccount(hidden, (d.data() as { voucher_wallet_id?: unknown }).voucher_wallet_id)).length;
   } catch (error) {
     console.warn('[AgentProfile] Burn-vouch signal unavailable:', error);
     return 0;

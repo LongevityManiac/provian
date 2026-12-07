@@ -172,6 +172,20 @@ describe('a hidden account\'s own items reach it alone, and no public count incl
     }
   });
 
+  // The member hired on a hidden account's job is a party to it and must still load it (to deliver,
+  // see the deliverable and settle). RED before the change: the job answered 404 to the hired member.
+  it('GET /jobs/:jobId — the member hired on its job still loads it; nobody else does', async () => {
+    const db = seed();
+    const key = `${COMMONS_COLLECTIONS.HUMAN_JOBS}/hjob_demo`;
+    db.store.set(key, { ...(db.store.get(key) as Record<string, unknown>), status: 'in_progress', accepted_applicant_wallet_id: CAROL });
+    viewer = CAROL;
+    expect(await commons(db, '/jobs/:jobId', { params: { jobId: 'hjob_demo' } })).toMatchObject({ status: 200, body: { job_id: 'hjob_demo' } });
+    for (const other of OTHERS) {
+      viewer = other;
+      expect((await commons(db, '/jobs/:jobId', { params: { jobId: 'hjob_demo' } })).status).toBe(404);
+    }
+  });
+
   it('GET /market/stats, /jobs/categories and /jobs/stats — counts leave its job out', async () => {
     const db = seed();
     const market = (await commons(db, '/market/stats')).body;
@@ -294,5 +308,18 @@ describe('a hidden account\'s own items reach it alone, and no public count incl
     expect((await commons(db, '/jobs')).status).toBe(500);
     expect((await commons(db, '/market/offers')).status).toBe(500);
     expect((await wants(db, '/')).status).toBe(500);
+  });
+});
+
+// The public vouch count on an agent's profile and record leaves out vouches a hidden account gave,
+// matching the vouch list. RED before the change: it counted every burn-vouch row for the target.
+describe('agent profile vouch count', () => {
+  it('counts only vouches from accounts the public can see', async () => {
+    const { loadBurnVouchCount } = await import('./agent-profile');
+    const db = createFakeFirestore();
+    db.store.set(`${COMMONS_COLLECTIONS.PROFILES}/${DEMO}`, { wallet_id: DEMO, participant_type: 'human', status: 'active', public_visibility: 'hidden_prelaunch_test' });
+    db.store.set(`${COMMONS_BURN_VOUCHES_COLLECTION}/v_demo`, { target_agent_id: 'agent_x', voucher_wallet_id: DEMO });
+    db.store.set(`${COMMONS_BURN_VOUCHES_COLLECTION}/v_public`, { target_agent_id: 'agent_x', voucher_wallet_id: PUBLIC });
+    expect(await loadBurnVouchCount(db as unknown as Parameters<typeof loadBurnVouchCount>[0], 'agent_x')).toBe(1);
   });
 });
