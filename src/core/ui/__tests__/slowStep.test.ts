@@ -33,3 +33,25 @@ describe('a slow step', () => {
         expect(readFileSync(join(root, 'App.tsx'), 'utf8')).toMatch(/<SlowStepNotice \/>/);
     });
 });
+
+describe('the slow-step notice hold', () => {
+    it('RED: holds while any hold is open and releases once, however often release is called', async () => {
+        const { holdSlowStepNotice, slowStepNoticeHeld } = await import('../slowStep');
+        expect(slowStepNoticeHeld()).toBe(false);
+        const a = holdSlowStepNotice();
+        const b = holdSlowStepNotice();
+        expect(slowStepNoticeHeld()).toBe(true);
+        a(); a();
+        expect(slowStepNoticeHeld()).toBe(true);
+        b();
+        expect(slowStepNoticeHeld()).toBe(false);
+    });
+
+    it('wallet setup shows registration as its own step, holding the notice only for that wait', () => {
+        const root = join(__dirname, '..', '..', '..', '..');
+        const screen = readFileSync(join(root, 'src/screens/Onboarding/BiometricSetupScreen.tsx'), 'utf8');
+        expect(screen).toMatch(/id: 'register', label: t\('biometricSetup\.stepRegisterWallet'\)/);
+        expect(screen).toMatch(/updateStep\('register', 'active', t\('slowStep\.ownership_on_chain'\)\);\s*const releaseNotice = holdSlowStepNotice\(\);/);
+        expect(screen).toMatch(/finally \{\s*releaseNotice\(\);\s*\}/);
+    });
+});

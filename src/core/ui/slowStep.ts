@@ -8,6 +8,7 @@ export type SlowStepKind = 'ownership_on_chain';
 const running = new Map<number, { kind: SlowStepKind; startedAt: number }>();
 const listeners = new Set<() => void>();
 let nextId = 1;
+let holds = 0;
 
 function notify(): void {
     for (const listener of [...listeners]) listener();
@@ -23,6 +24,26 @@ export function currentSlowStep(): { kind: SlowStepKind; startedAt: number } | n
 export function onSlowStepChange(listener: () => void): () => void {
     listeners.add(listener);
     return () => { listeners.delete(listener); };
+}
+
+/**
+ * A screen that shows the slow step in its own layout (wallet setup lists it as a step) holds the
+ * bottom notice so the same words never appear twice. Returns the release.
+ */
+export function holdSlowStepNotice(): () => void {
+    holds += 1;
+    notify();
+    let released = false;
+    return () => {
+        if (released) return;
+        released = true;
+        holds -= 1;
+        notify();
+    };
+}
+
+export function slowStepNoticeHeld(): boolean {
+    return holds > 0;
 }
 
 /** Run `work` as a slow step: shown while it runs, cleared when it ends however it ends. */
