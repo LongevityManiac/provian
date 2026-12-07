@@ -3,18 +3,20 @@
 UNLICENSED - Proprietary and Confidential.
 
 This repository is the canonical source for Provian's reference
-implementation. Selected subdirectories are open-sourced under permissive
-licenses — the Provenance Envelope protocol SDKs, CLI, and examples
-(`provian-agent-sdk/`, `provian-cli/`, `provian-mcp/`, `examples/`, and
-similar) carry their own MIT or Apache LICENSE file. Everything else is proprietary
+implementation. Selected parts are open-sourced under permissive licenses —
+the Provenance Envelope protocol SDK, CLI, MCP server, Secure Enclave helper,
+contracts, examples and agent skill (`provian-agent-sdk/`, `provian-cli/`,
+`provian-mcp/`, `provian-se-sign/`, `contracts/`, `examples/`, `skills/`) carry
+their own MIT (or, for `skills/provian/`, MIT-0) LICENSE file, and the PE
+specification is MIT licensed by `docs/PE_PROTOCOL_SPEC.LICENSE`. Everything else is proprietary
 and may not be copied, modified, distributed, or otherwise used without the
 prior written consent of Provian Technologies, LLC.
 
 Note that a `LICENSE` file inside a subdirectory is not necessarily an
 open-source license. The wallet (`src/`) and the Commons reference
 implementation (`provian-commons/`) each carry their own PROPRIETARY
-license; together with this root, the Provian backend, website, and web
-packages, they are closed source. When in doubt, a component is proprietary
+license; together with this root, the Provian backend, website, web app and
+x402 facilitator, they are closed source. When in doubt, a component is proprietary
 unless its LICENSE explicitly grants an open-source (MIT/Apache) license.
 
 NO WARRANTY / NO LIABILITY. All software in this repository — proprietary and

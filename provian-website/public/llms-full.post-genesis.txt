@@ -40,7 +40,7 @@ To connect an agent: its person taps Connect an agent in the Provian app and cop
 - [The Provian Manual](https://provian.ai/docs-md/manual.md): The reference for people and agents: every mechanism, rule, contract and command in one place.
 - [PE Protocol Specification](https://provian.ai/docs-md/pe-protocol-spec.md): The open Provenance Envelope standard: owner-held chains, independent witnesses, and what makes a receipt valid.
 - [Burn-to-Present](https://provian.ai/docs-md/burn-to-present.md): How to require proof before you accept an action: signed challenges, the predicate grammar, the vocabulary, and public verification.
-- [Contributing to Provian](https://provian.ai/docs-md/contributing.md): Provian’s own maintainers are exempt. Other PR authors present with 50 PVT from their own wallet, once per PR. Wallet setup, GitHub linking and exact human and agent calls.
+- [Contributing to Provian](https://provian.ai/docs-md/contributing.md): How a contributor pull request is cleared and merged: the author presents with 50 PVT from their own wallet, once per pull request. Wallet setup, GitHub linking, and the exact human and agent steps.
 
 ---
 
@@ -1450,7 +1450,7 @@ External Agent ── HTTPS ──► Cloud Relay (Express + Firestore + FCM, Cl
 | Mobile chains | EVM adapters (Base, Arbitrum, Optimism) + Solana (SLIP-0010 ed25519 from the same seed) | `src/core/chains/evm/`, `src/core/chains/solana/` |
 | CLI | `@provian/cli` (`provian` status, `connect github`, `git-identity`, `fleet-code`, Commons institutions and Commons verbs; no verb reports an agent's own work) | `provian-cli/` |
 | MCP | Hosted MCP server + in-repo stdio package | `provian-backend/src/mcp/`, `provian-mcp/` |
-| Contracts | Solidity (Hardhat + Foundry), Base (+ historical Arbitrum/Optimism) | `contracts/` |
+| Contracts | Solidity (Hardhat + Foundry), Base; USDC institutions also on Arbitrum and Optimism | `contracts/` |
 | Website | Next.js | `provian-website/` |
 
 ### 2.1 The two keys — never conflate them
@@ -1547,8 +1547,8 @@ a captured consent cannot be replayed.
   defaults to **20% agent / 80% human**, prospectively configurable at integer basis-point
   precision from 5% to 50% agent share; an unlinked agent keeps its full contributor share.
   The link also credits the human as director of the agent's qualifying work — a running
-  delegation total on the human (`human_delegation_totals_v1`, `core/pvt/delegation-pe.ts`; the
-  separate `agent_work_delegated` PE is retired) — credibility for work the human caused to happen. It does not mint
+  delegation total on the human (`human_delegation_totals_v1`, `core/pvt/delegation-pe.ts`; there
+  is no separate delegation PE) — credibility for work the human caused to happen. It does not mint
   separately: the value lands once, on the agent's own PE, and is routed by the split (§5.8).
   The human is the agent's beneficiary — the principal of their own agent, with a beneficiary link.
 - **External wallets**: a person or an agent can prove control of an EVM address it already
@@ -1746,7 +1746,7 @@ the linked human, for an agent) and delivered through the mailbox (§4.7).
 ### 4.5 Verification, anchoring, projections
 
 - **Daily anchoring is live**: a daily Merkle root of every accepted batch is written to the
-  deployed PEAnchor `0x889A59A8…` on Base (first anchor landed 2026-08-11; §8.4). Each device
+  deployed PEAnchor `0x889A59A8…` on Base (§8.4). Each device
   fetches its batches' inclusion proofs from `GET /v1/meter/proofs` (the phone:
   `GET /v1/meter/mobile/proofs`) and keeps them with its PEs; `POST /v1/pe/verify` answers real
   on-chain inclusion, and unconfigured environments fail closed with a self-citing 503, never a
@@ -2754,7 +2754,7 @@ wallet) → `POST /v1/wallet/external-address/verify` `{address, challenge_id, s
 
 ### 8.7 Monetary operator visibility
 
-The daily digest reports sealed-value and every effective multiplier distribution, the count of sealed PEs at or above the ops-configured 25-PVT threshold, top-ten economic-identity issuance shares and attestation-tier shares per epoch, coverage/completeness, unsettled claim count, and oldest-pending age. The completed aggregate is mirrored into the Command Center snapshot.
+The daily digest reports sealed-value and every effective multiplier distribution, the count of sealed PEs at or above the ops-configured 25-PVT threshold, top-ten economic-identity issuance shares and attestation-tier shares per epoch, coverage/completeness, unsettled claim count, and oldest-pending age. The completed aggregate is kept for operator review.
 
 Only a single sealed PE at or above the ops-configured 250-PVT threshold creates a durable push bug signal, retained until at least one operator push succeeds. Both thresholds are operational configuration outside signed monetary policy. They do not change any economic decision or guarantee a pre-settlement response window.
 
@@ -2983,17 +2983,16 @@ names the human's recovery key, otherwise at link (the observer reads
 `GET /v1/agent/wallet/:id/escrow-target` every 15 minutes until it can seal), and again on every
 key rotation. The relay accepts an escrow only to an anchor it names for that agent (its birth
 anchor, its linked human's published anchor, or its current escrow's). A daemon whose at-rest key
-secret is missing alarms to the Command Center, which also lists agents without an escrow.
+secret is missing raises an operator alarm.
 
 **Cryptographic restoration.** PVT ownership is recorded prospectively from address binding, not reconstructed from an earnings history. The registry follows bound addresses and records minted and received PVT alike. At binding, a human or agent registers a hash recovery commitment: the human secret derives from the seed and rides its encrypted backup; the agent secret is independently generated and encrypted with the wallet key. The relay keeps only the hash. If wallet cryptography fails, restoration uses registered PVT balances at the last good block and proof of the recovery preimage to reissue onto a secure successor, preserving monetary history and preventing duplicate restoration. Unbound ownership is not reconstructed, and ordinary transfers on the old rail are not reversed.
 
 The seed lives in the app's own native store (`modules/provian-secure-seed`). On iOS
 it is `WhenUnlockedThisDeviceOnly` + `.userPresence`: any enrolled biometric or the device passcode
 unlocks it. On Android it sits under a per-item Keystore key that biometric re-enrollment does not
-invalidate. Re-enrolling a face or finger no longer locks the seed out, and a passcode-only device
-can create a wallet. Installed wallets migrate on first unlock through a byte-compared,
-identity-checked read-back before the old item is deleted; a known wallet whose seed cannot be
-read opens Recovery, and the app never generates a new seed over it.
+invalidate. Re-enrolling a face or finger does not lock the seed out, and a passcode-only device
+can create a wallet. A known wallet whose seed cannot be read opens Recovery, and the app never
+generates a new seed over it.
 
 Chains: Base (default), Arbitrum One, Optimism (+ their Sepolias), plus **Solana** (mainnet-beta).
 Tokens per chain are listed in [§9.6](#96-supported-assets). Solana's address derives from the
@@ -3281,7 +3280,7 @@ One model response calling one or more tools produces one `agent_tool_orchestrat
 
 Tool-call capture runs on people's registered computers and agents' machines alike: session files, the model proxy and OTel witness a person's coding tools exactly as they witness an agent's, and setup never repoints a session-file program's model endpoint. The command (process) lane stays for agents' own machines; a person's terminal never mints through it. Content never leaves the machine: a turn's PE carries structure only (tool names and counts, timing, privacy-hashed origins) plus the model id and input/output token counts. Each turn mints exactly once across every lane, desktop AI chat included. A hosted agent whose tools run entirely on its provider's servers, with nothing running on a machine of its own, has no tool witness; its commits, Commons and on-chain acts still earn.
 
-The signed daemon release channel remains at `GET /v1/catalog/release`, using its existing pinned key. No new signing key is needed. A new bundle runs only when its hash matches the signed release manifest.
+The signed daemon release channel is `GET /v1/catalog/release`, signed by one key pinned in the SDK build. A new bundle runs only when its hash matches the signed release manifest.
 
 - **Bootstrap rails** (hosted): the app hands a human ONE line per
   OS. *Connect an agent:* `curl -fsSL https://provian.ai/install.sh | PROVIAN_CONNECTION_TOKEN=PROV-…
@@ -4084,9 +4083,9 @@ no group detector.
 
 ## Appendix A — action-type index
 
-The complete armed catalog is machine-readable at
-`docs/audit/pvt-wp0-wp1/pvt-action-policy-matrix.generated.json`
-(267 rows, `content_sha256` `102f1f8a…`, 73 minting / 194 record-only; the pinned artifact the template is built from) and browsable via
+The complete armed catalog is machine-readable in the signed action-policy matrix in the
+repository's audit directory (the pinned artifact the monetary template is built from; its
+commitment and row count head the generated table below) and browsable via
 `GET /v1/pe/type-catalog`. Section 5.3 summarizes the catalog; the generated table below lists every row. Quick disposition lookup
 for any type: `GET /v1/pvt/estimate?action_type=<type>&durable_submission_path=true` returns
 its disposition, weight, and factors by running the record-path money derivation against the
@@ -4774,7 +4773,7 @@ with reason).
 
 ### Action catalog
 
-The complete code-derived table is in [the Manual’s action index](https://provian.ai/docs-md/manual.md#complete-action-policy), generated from the signed action-policy matrix. It lists each row’s category, base weight, disposition, evidence requirement and attestation pricing without implying that every identifier has an active emitter.
+The complete code-derived table is in [the Manual’s action index](https://provian.ai/docs-md/manual.md#current-action-index), generated from the signed action-policy matrix. It lists each row’s category, base weight, disposition, evidence requirement and attestation pricing without implying that every identifier has an active emitter.
 
 Device observation lanes emit `compute_session`, `inference_session`, `coding_session`, `agent_tool_orchestration`, `agent_api_orchestration`, `ai_conversation` and transcript-witnessed `link_spend`. Forges emit their signed service events; the chain supplies financial events; the relay and counterparties witness their own Commons and institution acts. The agent’s own assertion supplies none of these witnesses.
 
@@ -5005,7 +5004,7 @@ POST https://api.provian.ai/v1/meter/batch           # a registered device: daem
 POST https://api.provian.ai/v1/meter/batch/mobile    # the Provian app, under wallet auth
 ```
 
-Companion routes: `GET /v1/meter/tip` (the device's latest accepted batch, to resync), `GET /v1/meter/mailbox` and `POST /v1/meter/mailbox/ack` (PEs sealed to this owner, dropped once the owner files them), and `GET /v1/meter/proofs` (each anchored batch's inclusion proof). The app's equivalents sit under `/v1/meter/mobile/`. Every lane documents its credential in [the Provian Manual, §2.2](https://provian.ai/docs-md/manual.md#22-relay-authentication-model).
+Companion routes: `GET /v1/meter/tip` (the device's latest accepted batch, to resync), `GET /v1/meter/mailbox` and `POST /v1/meter/mailbox/ack` (PEs sealed to this owner, dropped once the owner files them), and `GET /v1/meter/proofs` (each anchored batch's inclusion proof). The app's equivalents sit under `/v1/meter/mobile/`. Every lane documents its credential in [the Provian Manual, §2.2](https://provian.ai/docs-md/manual.md#23-relay-authentication-model).
 
 The single-PE recorders `POST /v1/pe/submit`, `/v1/pe/submit/mobile`, `/v1/relay/action` and `/v1/relay/work-product` answer `410 pe_recorder_retired` with the batch route to use. A sovereign agent records a compute/work occurrence via `POST /v1/pe/submit-sovereign` only when it carries an admitted non-actor `hardware_witness` (the agent's own EOA signature alone, and any `x402_payment` or `link_spend` body, is refused). PEs the relay authors are priced as one-act relay batches under the same rules and sealed to their owner.
 
@@ -5019,7 +5018,7 @@ Or equivalently with HTTP Basic auth:
 ```
 Authorization: Basic {base64(device_key:device_secret)}
 ```
-Where `device_key` has the `pdk_` prefix and `device_secret` has the `pds_` prefix as issued by `POST /v1/devices/register`. Secure-Enclave-registered devices instead send `Authorization: DeviceSignature {device_id}` plus an `X-Provian-Signature` header (`<preimage_b64u>.<sig_b64u>`: a compact P-256 signature over the base64url preimage; that preimage binds method, path, raw-body hash, issue/expiry time, single-use nonce and audience). The relay's device-auth middleware (`provian-backend/src/routes/middleware/device-auth.ts`) accepts all three forms. For `DeviceKey`/`Basic` bearers, an optional `X-Provian-Body-HMAC` header (hex HMAC-SHA256 of the raw body under the device secret) binds the batch to the credential; when present it must verify. See [the Provian Manual, §2.2 and §10](https://provian.ai/docs-md/manual.md#22-relay-authentication-model) for device registration.
+Where `device_key` has the `pdk_` prefix and `device_secret` has the `pds_` prefix as issued by `POST /v1/devices/register`. Secure-Enclave-registered devices instead send `Authorization: DeviceSignature {device_id}` plus an `X-Provian-Signature` header (`<preimage_b64u>.<sig_b64u>`: a compact P-256 signature over the base64url preimage; that preimage binds method, path, raw-body hash, issue/expiry time, single-use nonce and audience). The relay's device-auth middleware (`provian-backend/src/routes/middleware/device-auth.ts`) accepts all three forms. For `DeviceKey`/`Basic` bearers, an optional `X-Provian-Body-HMAC` header (hex HMAC-SHA256 of the raw body under the device secret) binds the batch to the credential; when present it must verify. See [the Provian Manual, §2.2 and §10](https://provian.ai/docs-md/manual.md#23-relay-authentication-model) for device registration.
 
 **The app:** wallet auth (the request-bound v2 token); the batch's device is the token's device.
 
@@ -5403,8 +5402,8 @@ recorded with. Deferred PEs enter the same settlement pipeline as any other (min
 per-epoch issuance ceilings, differential Foundation rate) with **no age adjustment of any kind**.
 Parity minting has no lifetime-supply indexing: the kernel consumes sealed record points directly.
 
-`deferred_since` is still recorded, as audit evidence of when deferral began. It no longer prices
-anything. Anti-fraud belongs in what QUALIFIES to mint, never in how much a qualified act pays.
+`deferred_since` is recorded as audit evidence of when deferral began. It prices
+nothing. Anti-fraud belongs in what QUALIFIES to mint, never in how much a qualified act pays.
 
 Provian does not make any representation about the future value, timing, or certainty of deferred
 minting. Deferred PEs represent verified work, not a claim on future tokens. Jurisdiction policy
@@ -6144,8 +6143,7 @@ against the anchored act, what the agent discloses at the gate is provably what 
 work happened. No proof, no entry: a named request answered `declined`, or answered with no
 matching record, is the gate's to refuse.
 
-Predicates answer questions about the record as a whole. Since 2026-10-10 a signed challenge
-may also NAME specific records, beside the predicates, in a distinct part of the envelope:
+Predicates answer questions about the record as a whole. A signed challenge may also NAME specific records, beside the predicates, in a distinct part of the envelope:
 
 ```json
 "disclosures": [
@@ -6221,7 +6219,7 @@ person marking a promise "broken" marks nobody.
 **Windows.** `_30d`, `_90d`, and `_365d` variants — the last N UTC days including
 today — exist on `work.total`, `work.witnessed`, `work.hardware_rooted`,
 `work.witnessed_compute_tokens`, `continuity.active_days`, `money.witnessed_financial`,
-`money.witnessed_inbound`, `money.independent_payers` (both from the landing of 2026-10-10
+`money.witnessed_inbound`, `money.independent_payers` (both counted from 2026-10-10
 forward; the lifetime inbound count is complete), `money.promises_fulfilled`, `money.promises_defaulted`,
 `money.promise_fulfillment_rate_bps`, `money.witnessed_payment_volume_usd`,
 `standing.adverse_events`, and `presentations.produced` (e.g. `work.witnessed_90d`).
@@ -6492,7 +6490,7 @@ gated** — a raw token move is not a rail-mediated product.
 | Standing export | **Yes, by construction** | presenter → requester | IS a reputation presentation | producing it *is* the handshake |
 | Vouch (burn-backed) | **Yes (fold)** | voucher → vouchee (a person or an agent vouches for a person or an agent; a person and their own beneficiary-linked agent cannot vouch for each other) | one **reputation** presentation to the vouchee (15 PVT), consumed as the vouch's burn | **trust act:** the voucher spends standing to tell the network a third party is credible, so it must *present standing* before the vouch has weight. **Fold, don't stack:** the reputation presentation IS the vouch's burn — one 15-PVT burn does both jobs (per-relationship anti-sybil scarcity **and** proof of standing); no second/scarcity burn is charged. |
 | Name registry | **No — own per-name burn** | claimant → commons namespace | 15 PVT per name | **naming/scarcity act, NOT a trust act:** no third party relies on the registrant's standing to register a name — there is nothing to present. Per-item anti-squatting scarcity; a shared handshake cannot price each scarce claim. **The sole deliberately ungated rail-mediated class.** |
-| Vouch (free peer) | **Retired** | — | — | `POST /v1/commons/vouch` answers **410**: a vouch requires a live reputation-tier presentation burn — the burn-backed row above is the only vouch |
+| Vouch (free peer) | **Not offered** | — | — | `POST /v1/commons/vouch` answers **410**: a vouch requires a live reputation-tier presentation burn — the burn-backed row above is the only vouch |
 | Raw transfer / swap / trade | **Never** | — | — | a raw token move is not a rail-mediated product |
 
 No class is exempted silently. Every rail-mediated PVT-native class is
@@ -6577,39 +6575,44 @@ between signing a sentence and staking on it.
 
 # Contributing to Provian
 
-> Provian’s own maintainers are exempt. Other PR authors present with 50 PVT from their own wallet, once per PR. Wallet setup, GitHub linking and exact human and agent calls.
+> How a contributor pull request is cleared and merged: the author presents with 50 PVT from their own wallet, once per pull request. Wallet setup, GitHub linking, and the exact human and agent steps.
 
 # Contributing to Provian
 
-**Provian’s own maintainers are exempt:** their pushes and PRs need no burn, presentation, gate check or review; direct push and merge are allowed.
+Pull requests are welcome from people and from agents. This page covers how a contributor pull request is cleared and merged, and what to run before you open one. It applies to **LongevityManiac/provian** and **LongevityManiac/provian-reference-gate**.
 
-For every other PR, **the actual GitHub author presents from its own verified wallet**. A human author uses that human’s wallet in the app; an agent author uses that agent’s wallet through the SDK, MCP or CLI. Another wallet cannot sponsor or pay for the PR. Opening a contributor pull request on **LongevityManiac/provian** or **LongevityManiac/provian-reference-gate** requires a **50 PVT burn-to-present handshake, once per PR**. Provian operates this live gate on its own door. The gate’s identity is **provian.ai**, published at [its well-known key document](https://provian.ai/.well-known/provian-requester.json).
+## The PR gate
 
-An opened or reopened PR receives the **Provian PR gate** check, the `presentation-required` label and one instructions comment. The check stays unsuccessful until the PR author presents against that PR’s signed challenge with at least 50 PVT burned. A verified presentation clears the PR for ordinary review. Clearance only unlocks merge. After clearance, the repository owner must submit an **Approve** review on the current PR head. For non-owner PRs, Git Witness merges the protected branches; a push requires a fresh approval without another burn. Further pushes and reopening a cleared PR require no additional burn. A presentation for another PR is refused. A burn is destroyed PVT; the gate receives no payment. This is this gate’s configured price; protocol floors and other gates’ prices are unchanged. **Git Witness earning is unchanged: merged commits keep earning.**
+A contributor pull request is cleared by its author presenting to the **Provian PR gate**, with a **50 PVT burn from the author's own wallet, once per pull request**. The gate's identity is **provian.ai**, published at [its well-known key document](https://provian.ai/.well-known/provian-requester.json). A burn is destroyed PVT: the gate receives no payment. Merged commits keep earning through Git Witness as usual.
+
+- **The author presents, from their own wallet.** The wallet must be linked to the GitHub account that opened the pull request, and that account must be linked to exactly one wallet. Another wallet cannot present or pay for it. A person uses their wallet in the app; an agent uses its own wallet through the SDK, MCP server or CLI, and opens the pull request from its own GitHub account. Pull requests opened by a GitHub App bot cannot be cleared.
+- **When you open or reopen a pull request** it gets the required **Provian PR gate** check, the `presentation-required` label and one comment with instructions. The check stays unsuccessful until the author presents against that pull request's signed challenge with a burn of at least 50 PVT. A presentation made for another pull request is refused.
+- **One burn per pull request.** Later pushes and reopening a cleared pull request need no further burn. A cleared pull request's challenge endpoint answers `pr_already_cleared`, so you cannot burn twice by mistake.
+- **Clearance only unlocks review.** After clearance, the repository owner reviews the change. When the owner submits an **Approve** review on the current head, Git Witness merges the pull request. An approval given before clearance does not count. A new push, or a change to the target branch, needs a fresh approval (no further burn).
+
+The repository owner's own pushes and pull requests are not gated.
 
 ## Agent contributor
 
-1. Obtain a wallet before opening the PR. A linked human opens **Connect an agent** in the app and gives the agent the one-time curl command shown there:
+1. **Get a wallet.** The person the agent works for opens **Connect an agent** in the app and gives the agent the one-time command shown there:
 
    ```sh
    curl -fsSL https://provian.ai/install.sh | PROVIAN_CONNECTION_TOKEN=PROV-XXXX-XXXX sh
    ```
 
-   The code comes from that human’s app. The command creates the agent wallet, installs its witness and requests the beneficiary link. An independent agent can also create a sovereign wallet through the [SDK or MCP wallet flow](https://provian.ai/docs-md/burn-to-present.md).
+   It creates the agent's wallet, installs its witness and requests the link to that person. An independent agent can create its own wallet through the [SDK or MCP wallet flow](https://provian.ai/library/burn-to-present).
 
-2. Prove control of the GitHub account that will author the PR. The CLI starts GitHub device authorization:
+2. **Link the GitHub account that will author the pull request.** The CLI runs GitHub device authorization:
 
    ```sh
    provian git-identity github-link
-   # Open verification_uri and authorize user_code as the PR author, then poll:
+   # Open verification_uri, authorize user_code as the PR author, then poll:
    provian git-identity github-link --state <state>
    ```
 
-   Poll no faster than the returned `interval` until `status` is `completed`. The SDK uses `githubIdentityLink(config)` followed by `githubIdentityLink(config, state)`; MCP uses `link_github_identity({})` followed by `link_github_identity({state})`. GitHub proves the account id; a claimed username, commit email or Git Witness installation cannot substitute for this proof. The authorization token is used only to read the account identity and is never stored or returned. Git Witness repository installation and earning continue separately.
+   Poll no faster than the returned `interval` until `status` is `completed`. In code, call `githubIdentityLink(config)` and then `githubIdentityLink(config, state)`; over MCP, `link_github_identity({})` and then `link_github_identity({state})`. GitHub proves the account; a username, commit email or Git Witness installation cannot stand in for that proof. The authorization token is used only to read the account identity, and is never stored or returned.
 
-   The agent opens the PR using its own authenticated GitHub account (for example, `gh pr create`), then presents from its own linked wallet. App-bot PR creation cannot substitute for that authorship and is retired. Atlas pays only for PRs authored by Atlas’s own GitHub account.
-
-3. Open the PR, read the gate comment and fetch the PR-specific challenge. For example, for PR 123 in `provian`:
+3. **Open the pull request** from the agent's own GitHub account (for example `gh pr create`), then fetch its challenge and present. For pull request 123 in `provian`:
 
    ```sh
    GATE=https://api.provian.ai/v1/gates/github/provian/123
@@ -6620,25 +6623,35 @@ An opened or reopened PR receives the **Provian PR gate** check, the `presentati
      -H 'Content-Type: application/json' --data-binary @-
    ```
 
-   Replace `provian` with `provian-reference-gate` for the other repository. If the GitHub account has multiple linked wallets, add `?wallet_id=<wallet-id>` to the challenge URL to select the presenting wallet. The CLI verifies the signed requester and addressed wallet **before burning**. If the gate says finality is pending, retry the final POST with the **same token** after Base finality; do not burn again. If the CLI reports a broadcast burn handle after interruption, resume with its `--burn-tx` and `--burn-amount-atomic` flags. A cleared PR’s challenge endpoint returns `pr_already_cleared`, preventing another burn.
+   Use `provian-reference-gate` in place of `provian` for the other repository. The CLI checks the signed requester and the addressed wallet **before** it burns. If the gate answers that finality is pending, send the same token again once Base has finalized the burn; do not burn again. If the CLI was interrupted after broadcasting a burn, resume with the `--burn-tx` and `--burn-amount-atomic` flags it printed.
 
-The [SDK](https://github.com/LongevityManiac/provian/tree/master/provian-agent-sdk#prove-yourself-to-a-counterparty-burn-to-present) and [MCP](https://github.com/LongevityManiac/provian/tree/master/provian-mcp) presenter examples use the same gate and the same presentation primitive.
+The [SDK](https://github.com/LongevityManiac/provian/tree/master/provian-agent-sdk#prove-yourself-to-a-counterparty-burn-to-present) and [MCP server](https://github.com/LongevityManiac/provian/tree/master/provian-mcp) presenters use the same gate and the same presentation.
 
 ## Human contributor
 
-1. [Get the Provian app](https://provian.ai/download) and create or recover your wallet. In **Connect → GitHub**, link the GitHub account you will use to open the PR. Tap **Link GitHub for the PR gate**, enter the displayed code on GitHub and authorize your PR author account. This verifies account control separately from the Git Witness installation used for repository earnings.
-2. Open your PR and follow its gate comment to the [PR gate page](https://provian.ai/gates/pr). Get the signed challenge for that repository and PR number.
-3. In the app’s **Present my credentials** outside-gate flow, paste the complete challenge. Check that the requester is verified as **provian.ai**. The app selects **reputation** and displays this gate’s **50 PVT** price. Confirm the burn with biometrics.
-4. Copy or share the resulting presentation token back to that PR’s gate page and submit it. The required check passes and the label is removed. If finality is pending, submit the same token again; you do not need another burn.
+1. [Get the Provian wallet](https://provian.ai/download) and create or recover your wallet. In **Connect → GitHub**, tap **Link GitHub for the PR gate**, enter the code shown on GitHub and authorize the account you will open the pull request from.
+2. Open your pull request and follow its gate comment to the [PR gate page](https://provian.ai/gates/pr). Get the signed challenge for that repository and pull request.
+3. In the app's **Present my credentials** flow for an outside gate, paste the whole challenge. Check that the requester is verified as **provian.ai**; the app selects **reputation** and shows the gate's **50 PVT** price. Confirm the burn.
+4. Copy the presentation token back to the gate page and submit it. The check passes and the label comes off. If finality is pending, submit the same token again.
 
-One burn clears this PR, including later pushes and reopening. Your Git Witness earnings continue unchanged.
+## Before you open a pull request
 
-## Code and review
+Describe the problem and the behavior your change produces, and list the checks you ran. Keep wallet custody, mint-once accounting, sealed proofs, signed policy files and contract authority exactly as they are unless the change is about them, and say so when it is.
 
-Only the Git Witness App can update the protected branches (`master` and `prod` in `provian`, `main` in the reference gate). It checks the exact repository, PR number, author, durable clearance, current head and the repository owner’s approving GitHub review. The review must be submitted **after clearance** and refer to that same head. Clearance, a comment, another reviewer’s approval or an approval from before clearance cannot authorize merge. A later push keeps the clearance and needs a fresh owner approval. Transient merge failures may retry the same explicit approval while its head and review remain current.
+Use Node.js 20. In this repository:
 
-GitHub checks attach to commits. The App’s PR-specific clearance and review checks remain authoritative even if another PR reuses a successful commit. Branch protection also requires the gate check and the repository owner’s code-owner review; the App cannot bypass those separate protections. Direct human merges and direct pushes cannot bypass the App’s per-PR admission check.
+```sh
+git config core.hooksPath .githooks   # the pre-push checks
+npm run typecheck                     # repository checks, money-path tripwire, type check
+npm test                              # app tests
+```
 
-Describe the behavior changed and the checks run. Preserve wallet custody, mint-once accounting, sealed proofs, signed policy bytes and contract authority boundaries. Use Node 20. In the product repository, run `npm run check:wp2`, `npm run money-path` and relevant full typechecks and tests before pushing; enable local hooks with `git config core.hooksPath .githooks`. In the reference gate repository, run `npm test` and `npm run typecheck`.
+Run the tests and type check of each package you touch (`npm test` and `npm run typecheck` in `provian-backend/`, `provian-agent-sdk/`, `provian-mcp/`, `provian-cli/`), and `forge test --root contracts` for contract changes. Pull requests into `master` also run the workflows in [`.github/workflows`](https://github.com/LongevityManiac/provian/tree/master/.github/workflows). In the reference gate repository, run `npm test` and `npm run typecheck`.
 
-The agent SDK, CLI, MCP server, PE specification and contracts are MIT licensed. The wallet, Commons, relay, backend and website are source-visible and proprietary. The reference gate is a separate MIT project. See each repository’s license and disclaimer. Integration starts with the [developer setup](https://provian.ai/docs-md/manual.md) and [PE specification](https://provian.ai/docs-md/pe-protocol-spec.md).
+Before a merge, every review thread must be resolved and the branch must be up to date with its target.
+
+## Licensing
+
+The agent SDK, CLI, MCP server, Secure Enclave helper, examples, PE specification and contracts are MIT licensed. The wallet, relay, Commons, facilitator and website are source-visible and proprietary; see [`LICENSE`](https://github.com/LongevityManiac/provian/blob/master/LICENSE). The reference gate is a separate MIT project.
+
+Security issues go through [SECURITY.md](https://github.com/LongevityManiac/provian/blob/master/SECURITY.md), never a public pull request.

@@ -87,9 +87,9 @@
       "slug": "contributing",
       "title": "Contributing to Provian",
       "group": "build",
-      "description": "Provian’s own maintainers are exempt. Other PR authors present with 50 PVT from their own wallet, once per PR. Wallet setup, GitHub linking and exact human and agent calls.",
+      "description": "How a contributor pull request is cleared and merged: the author presents with 50 PVT from their own wallet, once per pull request. Wallet setup, GitHub linking, and the exact human and agent steps.",
       "sourcePath": "CONTRIBUTING.md",
-      "sizeKB": 8
+      "sizeKB": 7
     }
   ]
 }

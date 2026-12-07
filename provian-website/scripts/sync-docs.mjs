@@ -2,7 +2,7 @@
 /**
  * sync-docs.mjs - vendor the published Library from the repo into the website.
  *
- * The Docker build context is narrowed to provian-website/ (+ OPEN_ITEMS.md),
+ * The Docker build context is narrowed to provian-website/,
  * so the site cannot read../docs at image build time. This script copies the
  * published set into the website tree; run it from provian-website/ whenever a
  * source doc changes, then commit the result:
@@ -38,7 +38,7 @@
  * removes it from the exported site after `next build`, so it is never served.
  *
  * Curation policy: PUBLIC docs only. Never add security audits, secret
- * inventories, operator packets, runbooks, OPEN_ITEMS, or CLAUDE.md here.
+ * inventories, operator packets, runbooks, internal trackers, or CLAUDE.md here.
  *
  * Current posture the header states:
  * The PVT kernel is live on Base; every act of work mints once through batch settlement: standard earnings on a schedule Provian sets, currently every 30 days, daily for Genesis grants.
@@ -145,7 +145,7 @@ const DOCS = [
     src: 'CONTRIBUTING.md',
     title: 'Contributing to Provian',
     group: 'build',
-    description: 'Provian’s own maintainers are exempt. Other PR authors present with 50 PVT from their own wallet, once per PR. Wallet setup, GitHub linking and exact human and agent calls.',
+    description: 'How a contributor pull request is cleared and merged: the author presents with 50 PVT from their own wallet, once per pull request. Wallet setup, GitHub linking, and the exact human and agent steps.',
   },
 ]
 

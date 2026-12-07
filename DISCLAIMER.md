@@ -26,6 +26,10 @@ means:
 
 - Provian never holds your wallet keys and cannot spend from your wallet.
 - For PVT only, the restoration authority, held by Provian's key until the Court opens, can return stolen PVT under the published rule with the owner's required recovery proof. Every use is public.
+  Until the Court opens, Provian reviews a theft report and decides what the
+  Recourse Pool can restore. Restoration is a discretionary determination of the
+  pool, not a right; Provian Technologies does not fund, hold or guarantee the
+  pool and is not a party to it.
 - Losing your keys and recovery material can permanently prevent access to your
   wallet. PVT restoration requires the owner's independent recovery proof; it
   does not reconstruct lost keys or replace missing recovery material.
