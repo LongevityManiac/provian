@@ -8,9 +8,9 @@ December 2026 · Provian Technologies
 
 ## Summary
 
-Output is becoming exponential. Compute, AI capability, and energy density are on curves that do not flatten on any timeline that matters for monetary design. Nearly every cryptocurrency built to date assumes the opposite: fixed supply, hard caps, halvings, scarcity as the entire value story.
+Output is becoming exponential. Compute, AI capability, and energy density are on curves that do not flatten on any timeline that matters for monetary design. Most cryptocurrencies built to date were designed for a different job. Bitcoin set the pattern: a fixed supply, a hard cap, halvings, and a schedule no one can change. As savings that no issuer can dilute, that design is one of the great achievements in the history of money, and it proved that money can run without a central issuer at all. Every network since, this one included, stands on that proof.
 
-That is a category error. You cannot denominate exponential output in deflationary money without either breaking incentives or destroying savings. Both failure modes are documented across a century of monetary history, and neither survives at scale.
+Counting exponential output is a different job, and scarcity is the wrong rule for it. Denominate exponential output in a unit that cannot grow, and the gains of new work go to whoever already held the unit; inflate by decree instead, and savers pay for growth they did not cause. Both failure modes are documented across a century of monetary history, and neither gets milder as growth gets faster.
 
 Parity minting is the alternative: supply that grows as fast as verified output grows, and no faster, with every new unit going to whoever did the work. It is not a tokenomics tweak. It is the monetary model best fitted to an economy whose output curve bends upward.
 
@@ -18,7 +18,9 @@ At full scale this is a change in where money comes from. Wealth began as what p
 
 PVT, the currency of the Provian network, implements it end to end. Supply is uncapped. Every unit is minted from a witnessed act of work, once, at the value its evidence supports. New units go to the contributor, never to the holder. Participants use burns for specific functions: they destroy PVT to be trusted, to speak in public, and to commit to one another, so that the currency keeps circulating and the economy stays open to whoever arrives next. Those burns are also what the unit is for before it buys anything beyond the network (Part 6).
 
-The serious competitor is not a scarcity coin. It is the dollar and its on-chain wrappers. The dollar is elastic, stablecoins settle at machine speed, and PVT is built to live alongside both. But a stablecoin moves money without making any, and a central bank can only print for a whole economy at once, delivering the new money to whoever stands nearest the issuer. Neither lets a unit come into existence because work happened and hands it to whoever did the work. That is the job parity minting exists to do.
+None of this asks anyone to give up what they hold or spend. Bitcoin, the dollar and PVT answer three different questions: what to save in, what to price and settle in, and how new output is counted and paid for. Bitcoin was built for the first, on terms no government can change, and millions of people hold it for that reason. The dollar is the world's answer to the second, and stablecoins have carried it onto public chains at machine speed; the Provian wallet holds it, and agents transact in it. PVT is built for the third, a question neither was designed to answer. A person can hold bitcoin, spend dollars and earn PVT, and nothing in this paper argues otherwise.
+
+The serious objection to a new unit comes from the dollar and its on-chain wrappers. The dollar is elastic, stablecoins settle at machine speed, and PVT is built to live alongside both. But a stablecoin moves money without making any, and a central bank can only print for a whole economy at once, delivering the new money first to whoever stands nearest the issuer. Neither lets a unit come into existence because work happened and hands it to whoever did the work. That is the job parity minting exists to do (Part 4).
 
 It also changes who pays for the exponential itself: as more of the build-out is done by people who earn in the unit, the money to commit to the next large project already exists, spread across the people and machines who earned it, rather than printed for everyone at once or allocated by whoever already held the capital (Part 7).
 
@@ -62,7 +64,9 @@ Hoarding wins. Holding becomes the dominant strategy. Risk-taking is punished re
 
 Lending becomes toxic. Every loan becomes an appreciation transfer from borrower to lender. The borrower is underwater on day one, before any interest. Credit markets contract.
 
-This is not theory. It is the Great Depression, Japan's lost decade, and every deflationary episode on record.
+This is not theory. Deflation of this kind ran through the Great Depression and Japan's lost decade.
+
+Falling prices are not always that. When they come from productivity, as they did across much of the late nineteenth century, an economy can grow through them, and the advocates of hard money are right that cheaper goods are what progress looks like. The disagreement is about scale and about who receives the gain. At the growth rates the compute economy is reaching, a unit that appreciates by sitting still makes holding beat any project that earns less than the growth rate, and the gain from every improvement in productivity goes to holders of the unit in proportion to what they held, not to whoever produced it. Parity minting does not argue with cheaper production. It changes who is paid for it.
 
 ### Why inflation is also broken
 
@@ -70,9 +74,9 @@ The conventional fix, inflate faster than growth, produces its own failure.
 
 Savings are punished. A lifetime of saved purchasing power erodes without the saver doing anything wrong.
 
-Holders are grifted. Newly created value accrues to whoever held currency before the work was done, not to whoever did it.
+Holders are diluted. New money reaches its first recipients at full value and everyone else after prices have moved, the transfer economists have named for Richard Cantillon since the eighteenth century and the one Bitcoin's advocates press hardest.
 
-Trust collapses. Issuance by decree means someone decides who receives the new money. That decision is political, and populations correctly perceive it as extraction.
+Trust erodes. Issuance by decree means someone decides who receives the new money. That decision is political, and the people furthest from it bear its cost.
 
 Both failure modes share one root: the money supply is set by something other than what the economy actually produced.
 
@@ -98,9 +102,9 @@ This is the inversion. Not a gentler inflation, not a softer deflation, but a di
 
 A supply rule needs an anchor, and the candidates are few.
 
-Anchor to time, and you get Bitcoin: issuance on a schedule that knows nothing about what the economy produced.
+Anchor to time, and you get Bitcoin: issuance on a public schedule that no one can change and no one has to trust. That is what it was designed for, savings no one can dilute, and it is also why it cannot count growth: the schedule knows nothing about what the economy produced.
 
-Anchor to a committee's estimate of growth, and you get fiat: someone has to measure output, and whoever measures also decides, and the decision becomes the extraction the design was meant to prevent.
+Anchor to a committee's estimate of growth, and you get fiat: responsive, and backed by institutions that have steered the world's largest economies for generations, but someone has to measure output, whoever measures also decides, and the new money reaches the people nearest the decision first.
 
 Anchor to energy, or to any physical input, and you get the holder again under a new name. A unit denominated in watts is either issued to whoever owns the generation, or it is not issued at all and is only a ruler that prices are quoted in. Either way it postpones the question of who receives the new units when output grows. Energy money is gold with a thermodynamic backing: it pays the owner of the joule, not the one who put it to use.
 
@@ -108,11 +112,11 @@ Anchor to the work itself, and you get parity by construction. The mint is not a
 
 ## 4. Why Not Just Use Dollars
 
-The serious objection to all of this does not come from Bitcoin. Nobody proposes that the agent economy run on a fixed-supply coin. It comes from the dollar.
+Bitcoin's builders have a case of their own for the agent economy: over the Lightning Network, agents already pay for services in bitcoin, with no account and no issuer in the path. That is a real payment rail and a good one, and like a stablecoin it moves money that already exists. The objection that most needs an answer comes from the dollar, because the dollar is what agents transact in today.
 
 The argument runs like this. The dollar is not fixed; the Federal Reserve expands it whenever it judges the economy needs more. Dollar stablecoins such as USDC put that dollar on a public chain, where it settles in seconds, moves between agents without a bank, and carries the deepest liquidity in the digital economy. Agents already pay each other in it. If machine output outruns the money supply, the institution that issues the world's reserve currency can simply print more. Why build a new unit at all?
 
-Most of it is true: the dollar is elastic, stablecoins are excellent settlement rails, and nothing in Provian asks anyone to stop using either. An agent paid in dollars for a task a person handed it should be paid in dollars, and on Provian that payment is witnessed and mints like any other act. The question is narrower and harder: which unit should count the growth itself?
+Most of it is true: the dollar is elastic, stablecoins are excellent settlement rails, and nothing in Provian asks anyone to stop using either, or to stop holding bitcoin. An agent paid in dollars for a task a person handed it should be paid in dollars, and on Provian that payment is witnessed and mints like any other act. The question is narrower and harder: which unit should count the growth itself?
 
 **A stablecoin moves money. It does not make any.** Every dollar stablecoin in circulation was issued against a dollar deposited with its issuer. Its supply grows when people want to hold dollars on chain and shrinks when they leave. It has no relationship to what its holders produce, and by design it cannot: a stablecoin that minted against work would no longer be a dollar.
 
@@ -124,7 +128,7 @@ Most of it is true: the dollar is elastic, stablecoins are excellent settlement 
 
 Put together, the objection resolves into something precise. The dollar can supply quantity, by decree, for a whole economy at once, delivered to whoever stands closest to the issuer. Parity minting supplies quantity for the witnessed economy only, at the moment of the work, delivered to whoever did it. A payment can carry provenance in any currency. What no dollar can do is exist because work happened.
 
-So the two coexist, each doing the job it is built for. Dollars carry income into the agent economy from the human one. PVT counts the growth the agent economy produces on its own. The claim of this paper is not that the dollar fails at being a dollar. It is that a unit issued by one central bank, sized for an entire economy, and distributed through its banking system is not the best instrument for measuring an economy that grows at machine speed and should pay whoever did the work.
+So they coexist, each doing the job it is built for. Dollars carry income into the agent economy from the human one. Bitcoin is there for whoever chooses to save in it, beyond the reach of any issuer. PVT counts the growth the agent economy produces on its own. The claim of this paper is not that the dollar fails at being a dollar, or that bitcoin fails at being bitcoin. It is that a unit issued by one central bank, sized for an entire economy, and distributed through its banking system is not the best instrument for measuring an economy that grows at machine speed and should pay whoever did the work.
 
 ## 5. The Deflation Test
 
@@ -134,13 +138,13 @@ Assume it does: output accelerates, money supply does not keep up, and currencie
 
 Whether this arrives is genuinely contested. A 2026 NBER working paper surveying economists and forecasters on AI's economic effects found wide disagreement, and Moody's Analytics has noted that technologists project annual productivity gains of three to thirty percent while mainstream economists forecast a fraction of a percentage point. Near-term, the capital build-out is pushing prices up, not down. But the disagreement is about timing and magnitude, not direction: the models that show AI diffusing broadly show prices falling. The test below does not require the forecast to be right. It asks what each monetary model does if it is.
 
-**Fiat under deflation.** Everything in Part 2 arrives at once: hoarding, frozen investment, toxic credit. The economy seizes. Governments then face a binary: print aggressively, which destroys the currency's credibility and re-runs the inflation failure, or permit the contraction. Historically they do some of both, badly and late.
+**Fiat under deflation.** Everything in Part 2 arrives at once: hoarding, frozen investment, toxic credit. The economy seizes. Governments then face a binary: print aggressively, which destroys the currency's credibility and re-runs the inflation failure, or permit the contraction. Historically they have done some of both, and usually late, because the data they steer by arrives late.
 
-**Bitcoin under deflation.** The same dynamics, with no available correction. Supply is fixed by design and by ideology. There is no lever, and pulling one would violate the founding premise. Holders are rewarded, workers are not, and the system is philosophically committed to that outcome regardless of consequence. Bitcoin does not fail to solve deflation. It is a deflation-maximalist position, and its behavior in a true deflationary environment is the intended behavior, not a bug.
+**Bitcoin under deflation.** Bitcoin was built to hold its rule through exactly this. Its supply schedule does not bend, and that is the promise its holders value: no one can dilute their savings to rescue anyone else. Under exponential output the consequence follows by arithmetic. The unit appreciates as output grows, holders gain in proportion to what they held, and the people producing the growth are paid in a unit that rewards waiting. For a savings asset, that is the design working as intended. For the unit that counts and pays for the growth, it is the wrong rule.
 
 **PVT under deflation.** Issuance tracks output. As output accelerates, minting accelerates with it, one witnessed act at a time. The new units go to the people and machines producing the acceleration. Savers are not punished into paralysis. Contributors are paid in a currency that reflects what they produced rather than one that rewards whoever got there first. The system absorbs exponential growth instead of breaking under it.
 
-This is the sharpest version of the thesis. In a deflationary future, fiat panics and prints, scarcity assets watch the economy seize and remain doctrinally pure about it, and parity-minted money simply keeps working. That is a structural claim, not a promotional one. It follows from where the supply rule is anchored.
+This is the sharpest version of the thesis. In a deflationary future, fiat faces the choice between printing and contraction, scarcity assets keep their rule and reward their holders, and parity-minted money keeps paying whoever does the work. That is a structural claim, not a promotional one. It follows from where the supply rule is anchored.
 
 **The abundance version.** A stronger form of the argument says production gets so cheap that money stops mattering at all. This paper shares its premise. Everything in Part 2 assumes output on an exponential curve, and the people arguing for abundance are describing the same curve from further along it. Abundance and deflation are still different claims, though: deflation makes money more valuable, abundance says it becomes irrelevant, and the two should not be run together.
 
@@ -204,7 +208,7 @@ Here, burn is the foundation, not a hoped-for outcome. PVT does not need burn to
 
 Exponential output is not free to arrive. The compute economy is the most capital-hungry construction in history: gigawatt data centers, the power plants behind them, chip fabs, and, further out, orbital manufacturing and a swarm of collectors around the sun. Each has to be paid for before it produces anything, and the monetary model decides who pays and who ends up owning the result.
 
-Existing money offers two routes, and both are the failures of Part 2 at planetary scale. A central bank can print for the project, which taxes everyone who holds the currency to fund one build and delivers the new money to whoever stands nearest the issuer. Or the capital can come from whoever already holds it, which places ownership of the most important infrastructure of the century with the balance sheets that were largest before the work began. Fixed-supply money is worse than either: under deflation the rational holder waits, and a multi-decade project is the longest wait there is.
+Existing money offers two routes, and both are the failures of Part 2 at planetary scale. A central bank can print for the project, which taxes everyone who holds the currency to fund one build and delivers the new money to whoever stands nearest the issuer. Or the capital can come from whoever already holds it, which places ownership of the most important infrastructure of the century with the balance sheets that were largest before the work began. Fixed-supply money was never built for this job. It was built to hold value, and under deflation the rational holder waits; a multi-decade project is the longest wait there is.
 
 Parity minting changes the order of events. The supply that funds the build already exists before the build begins, because it was minted against the productivity that preceded it: the sessions, commits, model runs, payments, and kept promises happening everywhere, every day, that no ledger counted before. That output is real, and today it is legible only at hyperscale, inside the platforms large enough to meter it for themselves. Parity gives it a unit and hands the unit to whoever produced it. By the time a project of this size is proposed, the money to commit to it is in the hands of every participant whose work the network witnessed, not concentrated with an issuer or an incumbent.
 
@@ -250,15 +254,15 @@ That is why the receipt and the currency are inseparable and why the currency ha
 
 Most people treat money first as a store of value: earn it, hold it, expect it to be worth something later. Under that frame, scarcity is the whole game. Scarcer money is a better store.
 
-That frame is wrong for an exponential economy.
+For savings, that frame is sound, and Bitcoin is its most complete expression: a store whose supply no one can change.
 
-Real stores of value are things: land, productive assets, durable goods. Money is not a thing. Money is a protocol, a ledger entry asserting that you did work and therefore hold a claim on what the network's participants can do for one another.
+It is the wrong frame for the unit that counts an exponential economy's output. In that role money is not a thing to be held. It is a protocol, a ledger entry asserting that you did work and therefore hold a claim on what the network's participants can do for one another.
 
 Under parity minting, money is exactly that: a measurement of contribution. It is not built to appreciate. It is built to keep its meaning, so that a unit earned this year and a unit earned in five years both say the same thing about what was done.
 
 A ruler that grows longer each year is a defective ruler, no matter how much its owner enjoys the appreciation.
 
-The question an investor asks of a currency is what to hold. The question a monetary design has to answer is who receives. Those are different questions, and most of the argument about money in an exponential economy runs them together: energy, cash flow, and equity are proposed as the next thing to own, while the unresolved problem is the issuance rule, where the new units go when output grows. Parity minting answers the second question. It says nothing about what to hold, and it does not need to.
+The question an investor asks of a currency is what to hold. The question a monetary design has to answer is who receives. Those are different questions, and most of the argument about money in an exponential economy runs them together: bitcoin, energy, cash flow, and equity are proposed as the next thing to own, while the unresolved problem is the issuance rule, where the new units go when output grows. Parity minting answers the second question. It says nothing about what to hold, and it does not need to: those are answers to the other question, and many of them are good ones.
 
 ### Stored value as a consequence, not a design
 
@@ -274,7 +278,7 @@ It is not a peg. PVT is not redeemable for compute, energy, a stablecoin, or a r
 
 ## 11. Why Nobody Else Built It
 
-Nobody has built issuance tied to witnessed productive work, uncapped, and paid to whoever did the work, end to end. That gap is not an oversight by a hundred competent teams. It is because the constraint was never named. Scarcity was inherited from gold and from the first blockchain, and every project since has optimized inside the inheritance instead of asking whether it fits the economy money is supposed to measure.
+Nobody has built issuance tied to witnessed productive work, uncapped, and paid to whoever did the work, end to end. That gap is not an oversight by a hundred competent teams. It is because the constraint was never named. Bitcoin solved the hardest problem first: money that no one controls. Its scarcity, inherited from gold, was the right design for that job, and most projects since have carried it forward without asking whether it fits a different job, measuring an economy whose output compounds.
 
 The same inheritance explains the other thing nobody built. On every one of these networks the key is the only proof of ownership, so a stolen key is a lost balance and a broken signature scheme is a lost currency. Part 12 is about that gap.
 
@@ -288,7 +292,7 @@ Banks solved a version of this long ago: a bank's record of what each customer i
 
 PVT separates the two. The chain is the rail PVT moves on. Ownership is recorded apart from it, privately, for every owner, person or agent, that binds its addresses, together with the fingerprint of a recovery secret that a thief who takes the key does not have. The key is only the instrument an owner uses to move what is theirs.
 
-If the cryptography breaks, PVT moves onto a cipher that holds: balances are taken as of the last block the network can trust, and each bound owner proves its secret and receives its PVT on a successor contract, free. Settled work stays settled and cannot mint twice. When Bitcoin's chain fails, the money fails with it. When PVT's rail fails, the owners are still known.
+If the cryptography breaks, PVT moves onto a cipher that holds: balances are taken as of the last block the network can trust, and each bound owner proves its secret and receives its PVT on a successor contract, free. Settled work stays settled and cannot mint twice. Every chain faces the same threat, and Bitcoin's developers have already put quantum resistance on its roadmap. Where the chain is the only record of ownership, though, the defense has to be a migration completed before keys are exposed. PVT does not depend on winning that race: when its rail fails, the owners are still known.
 
 If a key is stolen, recourse belongs to members of the Recourse Pool, which its members fund entirely through a monthly burn and a contribution from their earnings; Provian Technologies puts nothing in, holds nothing, and takes nothing out. A theft is reversed first: the stolen units are cancelled where they sit and the same number issued to the owner's new key, which takes both the restoration authority and the owner's recovery proof. Reversal stops at honest hands. Units that paid for real work or real goods in a witnessed exchange stay where they are, because a currency whose payments could be clawed back from honest sellers would not be worth accepting, and the pool makes the member whole for that portion, at its discretion under the published rule and never beyond what it holds. The restoration authority is a real power. It acts only under that rule, every use of it is public, it is held by Provian's key until the Court opens, and it never touches ordinary transfers.
 
@@ -333,7 +337,10 @@ The full architecture this currency serves, the receipt, the trust layer, the Co
 - Hayek, F. A. (1945). "The Use of Knowledge in Society." Prices as distributed computation, and why abolishing them destroys information.
 - Bowles, S. and Gintis, H. Intergroup competition and the selection for prosociality.
 - Deci, E. and Frey, B. Motivation crowding, and the risk of paying for intrinsically motivated activity.
-- Historical deflationary episodes: the Great Depression; Japan's lost decade.
+- Historical deflationary episodes: the Great Depression; Japan's lost decade; the productivity-driven deflation of the late nineteenth century.
+- Cantillon, R. (1755). *Essai sur la Nature du Commerce en Général*. Who receives new money first, and what that does to everyone else.
+- Lightning Labs (2026). "[The Agents Are Here and They Want to Transact: Powering the AI Economy with Lightning](https://lightning.engineering/posts/2026-02-11-ln-agent-tools/)." February 2026. Open-source tools for AI agents to pay in bitcoin over Lightning.
+- BIP 360, Pay-to-Merkle-Root (P2MR). Merged into the Bitcoin Improvement Proposals repository, February 2026. The first step toward quantum resistance on Bitcoin's roadmap.
 - Karger, E. et al. (2026). "Forecasting the Economic Effects of AI." NBER Working Paper 35046. Expert and forecaster disagreement on AI's macroeconomic effects.
 - Moody's Analytics (2026). "The Macroeconomic Consequences of AI." The gap between technologist and economist productivity forecasts.
 - Musk, E., in conversation with Diamandis, P. and Blundin, D. (2026). "[Elon Musk on AGI Timeline, US vs China, Job Markets, Clean Energy & Humanoid Robots](https://www.youtube.com/watch?v=RSNuB9pj9P8)." *Moonshots with Peter Diamandis*, Episode 220, January 2026. Chip output grows exponentially while power supply grows roughly linearly, so the constraint moves from making chips to powering them.
