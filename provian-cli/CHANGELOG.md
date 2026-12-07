@@ -1,5 +1,9 @@
 # @provian/cli release notes
 
+## 1.12.2
+
+- README only: the contributor note states how a pull request is cleared. Two unused internal modules were removed; no behavior change.
+
 ## 1.12.1
 
 - README only, no code change: the hiring paragraph states how paying and receipts work.

@@ -1,3 +1,7 @@
+## 1.20.8
+
+- README only, no code change: the contributor note states how a pull request is cleared, and the docs read as current.
+
 ## 1.20.7
 
 - README only, no code change: the hiring paragraph states how paying and receipts work.
