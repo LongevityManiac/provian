@@ -25,7 +25,7 @@ jest.mock('../notifications/pushDispatcher', () => ({
   },
 }));
 
-import { createPost as createPostRaw, voteOnPost as voteOnPostRaw, recomputeHotScore, resolveTreePosition } from './forum';
+import { createPost as createPostRaw, voteOnPost as voteOnPostRaw, recomputeHotScore, resolveTreePosition, withMyVotes } from './forum';
 import { TEST_WINDOW, actorOf } from './__test-helpers__/speech';
 import { COMMONS_COLLECTIONS, hotScore, type CommonsDeps, type CommonsForumPost } from './types';
 import { ValidationError } from '../agent-bank/errors';
@@ -344,9 +344,41 @@ describe('a hidden account\'s reply moves no one else\'s counters', () => {
     expect(pushCalls).toHaveLength(1);
   });
 
-  it('on its own post the reply still counts (only the account sees that thread)', async () => {
+  it('inside a thread it started, its replies count at every depth (only the account sees that thread)', async () => {
     const root = await createPost(db, DEMO, { channel: 'general', title: 'Mine', content: 'hello' });
-    await createPost(db, DEMO, { content: 'my reply', parent_post_id: root.post_id });
+    const c1 = await createPost(db, DEMO, { content: 'my reply', parent_post_id: root.post_id });
     expect(postOf(db, root.post_id)).toMatchObject({ reply_count: 1, comment_count: 1 });
+    await createPost(db, DEMO, { content: 'deeper', parent_post_id: c1.post_id });
+    expect(postOf(db, c1.post_id)).toMatchObject({ reply_count: 1 });
+    expect(postOf(db, root.post_id)).toMatchObject({ reply_count: 1, comment_count: 2 });
+  });
+
+  it('deeper in another member\'s thread its reply still moves nothing', async () => {
+    const root = await createPost(db, HUMAN, { channel: 'general', title: 'Root', content: 'hello' });
+    const c1 = await createPost(db, OTHER, { content: 'member reply', parent_post_id: root.post_id });
+    await createPost(db, DEMO, { content: 'demo deeper', parent_post_id: c1.post_id });
+    expect(postOf(db, c1.post_id)).toMatchObject({ reply_count: 0 });
+    expect(postOf(db, root.post_id)).toMatchObject({ reply_count: 1, comment_count: 1 });
+  });
+
+  it('its vote on a member\'s post is recorded but moves no counter; it alone sees its vote counted', async () => {
+    const root = await createPost(db, HUMAN, { channel: 'general', title: 'Root', content: 'hello' });
+    await vote(db, DEMO, root.post_id, 'upvote');
+    expect(postOf(db, root.post_id)).toMatchObject({ upvotes: 0, downvotes: 0, score: 0 });
+    const [own] = await withMyVotes(makeDeps(db), [postOf(db, root.post_id)], DEMO);
+    expect(own).toMatchObject({ my_vote: 'upvote', upvotes: 1, score: 1 });
+    const [others] = await withMyVotes(makeDeps(db), [postOf(db, root.post_id)], OTHER);
+    expect(others).toMatchObject({ my_vote: null, upvotes: 0, score: 0 });
+    // Paired control: an ordinary member's vote moves the stored counters.
+    await vote(db, OTHER, root.post_id, 'upvote');
+    expect(postOf(db, root.post_id)).toMatchObject({ upvotes: 1, score: 1 });
+  });
+
+  it('its vote inside a thread it started counts as anyone\'s would', async () => {
+    const root = await createPost(db, DEMO, { channel: 'general', title: 'Mine', content: 'hello' });
+    await vote(db, DEMO, root.post_id, 'upvote');
+    expect(postOf(db, root.post_id)).toMatchObject({ upvotes: 1, score: 1 });
+    const [own] = await withMyVotes(makeDeps(db), [postOf(db, root.post_id)], DEMO);
+    expect(own).toMatchObject({ my_vote: 'upvote', upvotes: 1, score: 1 });
   });
 });

@@ -277,12 +277,12 @@ export async function createPost(
 
   const { FieldValue } = await import('firebase-admin/firestore');
   // A reply by a hidden account is shown to that account alone, so it must not move anyone
-  // else's counters or reach anyone else's inbox. It still counts on the author's own post when
-  // that post is the whole thread (nobody else sees that thread either).
+  // else's counters or reach anyone else's inbox. Inside a thread the account started itself
+  // (nobody else sees that thread), its replies count as anyone's would.
   const authorHidden = parent !== null
     && isHiddenAccount(await loadHiddenAccounts(deps.db), walletId);
-  const countsVisibly = !authorHidden
-    || (parent?.author_wallet_id === walletId && tree?.rootId === parent?.post_id);
+  const countsVisibly = !authorHidden || (parent !== null && tree !== null
+    && await threadStartedBy(deps, parent, tree.rootId, walletId));
   const { peId } = await generatePE(deps, {
     ...speechPe(actor, window),
     actionType,
@@ -353,6 +353,13 @@ export async function createPost(
 }
 
 // ─── Thread tree ────────────────────────────────────────────────────
+
+/** Whether the thread `rootId` (the top-level post a post hangs from) was started by `walletId`. */
+async function threadStartedBy(deps: CommonsDeps, post: CommonsForumPost, rootId: string, walletId: string): Promise<boolean> {
+  if (post.post_id === rootId) return post.author_wallet_id === walletId;
+  const root = await deps.db.collection(COMMONS_COLLECTIONS.FORUM_POSTS).doc(rootId).get();
+  return root.exists && (root.data() as CommonsForumPost).author_wallet_id === walletId;
+}
 
 /** Where a new reply sits: its tree root and its depth. */
 export interface TreePosition {
@@ -682,18 +689,31 @@ export async function withMyVotes(
 ): Promise<CommonsForumPost[]> {
   if (!callerWalletId) return posts.map((p) => ({ ...p, my_vote: null }));
   const ids = [...new Set(posts.map((p) => p.post_id).filter((id): id is string => typeof id === 'string' && id.length > 0))];
-  const votes = new Map<string, ForumVoteType | null>();
+  const votes = new Map<string, { type: ForumVoteType; uncounted: boolean } | null>();
   await Promise.all(ids.map(async (postId) => {
     try {
       const d = await deps.db.collection(COMMONS_COLLECTIONS.VOTES).doc(`${postId}__${callerWalletId}`).get();
       const v = d.exists ? (d.data() as Partial<CommonsForumVote>) : null;
       votes.set(postId, v && v.voter_wallet_id === callerWalletId && v.post_id === postId
-        && (v.vote_type === 'upvote' || v.vote_type === 'downvote') ? v.vote_type : null);
+        && (v.vote_type === 'upvote' || v.vote_type === 'downvote') ? { type: v.vote_type, uncounted: v.counted_on_post === false } : null);
     } catch {
       votes.set(postId, null); // cosmetic: a read failure shows "not voted", never fails the page
     }
   }));
-  return posts.map((p) => ({ ...p, my_vote: votes.get(p.post_id) ?? null }));
+  return posts.map((p) => {
+    const mine = votes.get(p.post_id) ?? null;
+    if (!mine) return { ...p, my_vote: null };
+    // A hidden account's vote moved no stored counter; only the voter sees it added here.
+    if (!mine.uncounted) return { ...p, my_vote: mine.type };
+    const up = mine.type === 'upvote';
+    return {
+      ...p,
+      my_vote: mine.type,
+      upvotes: (p.upvotes ?? 0) + (up ? 1 : 0),
+      downvotes: (p.downvotes ?? 0) + (up ? 0 : 1),
+      score: (p.score ?? 0) + (up ? 1 : -1),
+    };
+  });
 }
 
 // ─── Feed listing ───────────────────────────────────────────────────
@@ -979,6 +999,11 @@ export async function voteOnPost(
     throw new ValidationError('Already voted on this post');
   }
 
+  // A hidden account's vote is recorded but moves no counter anyone else sees, unless the post is in
+  // a thread the account started itself (nobody else sees that thread).
+  const target = { ...(postDoc.data() as CommonsForumPost), post_id: postId };
+  const countsVisibly = !isHiddenAccount(await loadHiddenAccounts(deps.db), walletId)
+    || await threadStartedBy(deps, target, await treeRootIdOf(deps, target), walletId);
   const buildVote = (peId: string): CommonsForumVote => ({
     vote_id: voteId,
     pe_id: peId,
@@ -986,6 +1011,7 @@ export async function voteOnPost(
     voter_wallet_id: walletId,
     vote_type: body.vote_type,
     created_at: now,
+    ...(countsVisibly ? {} : { counted_on_post: false as const }),
   });
 
   const { FieldValue } = await import('firebase-admin/firestore');
@@ -1007,10 +1033,12 @@ export async function voteOnPost(
         txn.create(voteRef, buildVote(generatedPeId));
         // the post's counters ride the SAME transaction as the vote + its PE (they used to
         // be a separate post-commit update, so a crash between the two lost the count).
-        txn.update(postRef, {
-          [field]: FieldValue.increment(1),
-          score: FieldValue.increment(body.vote_type === 'upvote' ? 1 : -1),
-        });
+        if (countsVisibly) {
+          txn.update(postRef, {
+            [field]: FieldValue.increment(1),
+            score: FieldValue.increment(body.vote_type === 'upvote' ? 1 : -1),
+          });
+        }
       },
     }));
   } catch (err) {

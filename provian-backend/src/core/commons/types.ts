@@ -391,6 +391,12 @@ export interface CommonsForumVote {
   voter_wallet_id: string;
   vote_type: ForumVoteType;
   created_at: number;
+  /**
+   * False when the vote was cast by a hidden account on a thread that is not its own: the vote is
+   * recorded but moves no public counter, and only the voter sees it added to the post's counts.
+   * Absent on every other vote (it counted).
+   */
+  counted_on_post?: false;
 }
 
 /** A challenge's ONE predicate — a question about the author's live presentation vocabulary. */
