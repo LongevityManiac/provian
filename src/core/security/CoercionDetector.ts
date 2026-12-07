@@ -7,6 +7,9 @@ export interface CoercionStatus {
     triggers: string[];
 }
 
+/** Two records closer than this are one tap seen by two handlers (no one taps 25 times a second). */
+const SAME_TAP_MS = 40;
+
 class CoercionDetector {
     private static instance: CoercionDetector;
     private tapHistory: number[] = [];
@@ -27,6 +30,9 @@ class CoercionDetector {
      * Start monitoring for coercion signals
      */
     startMonitoring() {
+        // A second start (a screen opened again before the first one closed) never leaves the
+        // earlier listener running.
+        this.stopMonitoring();
         this.tapHistory = [];
         this.shakeCount = 0;
 
@@ -44,9 +50,16 @@ class CoercionDetector {
                     }
                 }
             });
-            Accelerometer.setUpdateInterval(100);
         } catch {
             this.subscription = null;
+            return;
+        }
+        // The listener is live from here: a failed interval setting keeps it (at the sensor's
+        // default rate) and stopMonitoring still removes it.
+        try {
+            Accelerometer.setUpdateInterval(100);
+        } catch {
+            /* default sampling rate */
         }
     }
 
@@ -64,7 +77,12 @@ class CoercionDetector {
      * Record a user interaction (tap)
      */
     recordInteraction() {
-        this.tapHistory.push(Date.now());
+        const now = Date.now();
+        // One physical tap can reach the detector twice (the screen-wide touch watch and a button's
+        // own handler); a human cannot tap twice within this window, so a repeat is the same tap.
+        const last = this.tapHistory[this.tapHistory.length - 1];
+        if (last !== undefined && now - last < SAME_TAP_MS) return;
+        this.tapHistory.push(now);
         // Keep only last 10 taps
         if (this.tapHistory.length > 10) {
             this.tapHistory.shift();

@@ -55,13 +55,13 @@ export type AppParamList = {
     CommonsThread: { threadId?: string; counterparty?: string; counterpartyName?: string };
     CommonsConsentRequests: undefined;
     /** `next`: the restore method to continue to once accepted; absent on the create path. */
-    Consent: { next?: 'CloudRecovery' | 'ImportRecoveryPhrase' | 'PasskeyRestore' | 'HandoffScan'; restoredMnemonic?: string } | undefined;
+    Consent: { next?: 'CloudRecovery' | 'ImportRecoveryPhrase' | 'PasskeyRestore' | 'HandoffScan'; restoredMnemonic?: string; restoredFrom?: 'passkey' | 'handoff'; review?: boolean } | undefined;
     BiometricSetup: undefined;
     CloudBackupConfirm: { fromSettings?: boolean; requiredBeforeApp?: boolean } | undefined;
     CloudBackupRewrap: undefined;
     PhraseBackup: { fromSettings?: boolean; requiredBeforeApp?: boolean } | undefined;
     StayInTheLoop: { fromSettings?: boolean } | undefined;
-    ImportRecoveryPhrase: { restoredMnemonic?: string } | undefined;
+    ImportRecoveryPhrase: { restoredMnemonic?: string; restoredFrom?: 'passkey' | 'handoff' } | undefined;
     PasskeyRestore: undefined;
     AddYourPhone: undefined;
     HandoffScan: { mode?: 'receive' | 'send' } | undefined;

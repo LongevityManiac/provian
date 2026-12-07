@@ -1,34 +1,70 @@
 /**
- * The web lock screen and a browser that no longer holds the wallet.
+ * The web lock screen: a browser that no longer holds the wallet, the explicit removal, and the
+ * automatic unlock.
  *
  * Clearing a browser's site data used to leave the lock screen asking for a passkey and PIN that
  * could open nothing: an app.provian.ai tab left open saves the app's state (a wallet is here) again
  * after the data is cleared, while the passkey + PIN vault, which seals the seed, stays gone. The
- * lock screen now (1) clears what is left and goes to Onboarding when the browser has no vault, and
- * (2) offers "Remove this wallet from this browser" on the web, behind a confirmation.
+ * lock screen now
+ *   (1) goes to the welcome screen when the browser has no vault, erasing nothing (the browser's PEs
+ *       and device key stay until the person removes them),
+ *   (2) says so, and erases nothing, when the vault record is there but cannot be read,
+ *   (3) offers "Remove this wallet from this browser" on the web, behind a confirmation — the only
+ *       path that clears the browser,
+ *   (4) re-asks for the unlock only when the attempt was refused because the app left the front
+ *       during it, and a tap on Unlock drops the automatic unlock still waiting.
  *
  * RN screens cannot be imported under vitest (node_modules ship untranspiled JSX), so this executes
- * the actual TSX with host elements and synchronous hooks (the deleteAllDataCloudChoice harness).
+ * the actual TSX with host elements and synchronous hooks.
  *
- * RED controls (in-suite, permanent): the screen with the vault check removed asks for the unlock and
- * clears nothing; the screen with the Platform check removed shows the option on the phone.
+ * RED controls (in-suite, permanent): the screen with the old automatic wipe restored clears the
+ * browser; the screen with the Platform check removed shows the option on the phone; the screen
+ * reading AppState after the prompt (the old rule) shows an error for a refusal caused by the
+ * background; the screen without the manual-tap cancel leaves the automatic unlock armed.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import ts from 'typescript';
+import { watchAttemptForBackground } from './lockAutoUnlock';
 
 const source = readFileSync(resolve(__dirname, 'WalletLockScreen.tsx'), 'utf8');
 type Node = { type: unknown; props: Record<string, unknown>; children: unknown[] };
 type AlertButton = { text?: string; style?: string; onPress?: () => unknown };
+type Presence = 'present' | 'missing' | 'unreadable';
 
-function screen(opts: { os: 'web' | 'ios'; holdsWallet: boolean }, code = source) {
+class BiometricSessionRequiredError extends Error {}
+class BiometricNotAvailableError extends Error { isEnrolled?: boolean }
+class BiometricAuthError extends Error {}
+class BiometricRateLimitError extends Error { retryAfterMs = 0 }
+
+function fakeAppState(initial: string) {
+    const listeners = new Set<(state: string) => void>();
+    const appState = {
+        currentState: initial,
+        addEventListener(_type: 'change', listener: (state: string) => void) {
+            listeners.add(listener);
+            return { remove: () => { listeners.delete(listener); } };
+        },
+    };
+    const move = (state: string) => { appState.currentState = state; for (const l of [...listeners]) l(state); };
+    return { appState, move };
+}
+
+function screen(opts: { os: 'web' | 'ios'; presence: Presence; unlock?: (move: (state: string) => void) => Promise<never> }, code = source) {
     const order: string[] = [];
     const alert = vi.fn();
     const clearLocalWallet = vi.fn(async () => { order.push('clearLocalWallet'); });
     const resetOnboarding = vi.fn(() => { order.push('resetOnboarding'); });
     const reset = vi.fn((_state: unknown) => { order.push('navigate'); });
-    const startUnlockWhenInFront = vi.fn(() => { order.push('autoUnlock'); return () => undefined; });
+    const cancels: ReturnType<typeof vi.fn>[] = [];
+    const startUnlockWhenInFront = vi.fn(() => { order.push('autoUnlock'); const cancel = vi.fn(); cancels.push(cancel); return cancel; });
+    const app = fakeAppState('active');
+    const withBiometricAction = vi.fn(async () => {
+        order.push('prompt');
+        if (opts.unlock) return opts.unlock(app.move);
+        throw new BiometricAuthError('cancelled');
+    });
     const state: unknown[] = [];
     let cursor = 0;
     const react = {
@@ -39,7 +75,11 @@ function screen(opts: { os: 'web' | 'ios'; holdsWallet: boolean }, code = source
             if (!(i in state)) state[i] = initial;
             return [state[i], (value: unknown) => { state[i] = value; }];
         },
-        useRef: (initial: unknown) => ({ current: initial }),
+        useRef: (initial: unknown) => {
+            const i = cursor++;
+            if (!(i in state)) state[i] = { current: initial };
+            return state[i];
+        },
         // Effects run once, on the first render, in order.
         useEffect: (fn: () => unknown) => { if (!rendered) fn(); },
     };
@@ -53,7 +93,7 @@ function screen(opts: { os: 'web' | 'ios'; holdsWallet: boolean }, code = source
         'react-native': {
             ...native,
             StyleSheet: { create: (s: unknown) => s, absoluteFill: {} },
-            AppState: { currentState: 'active' },
+            AppState: app.appState,
             Alert: { alert },
             Platform: { OS: opts.os },
         },
@@ -65,10 +105,19 @@ function screen(opts: { os: 'web' | 'ios'; holdsWallet: boolean }, code = source
         '../../constants/theme': { COLORS: {}, SPACING: {}, BORDER_RADIUS: {}, GRADIENTS: {} },
         '../../store/walletStore': { useWalletStore },
         '../../core/security/biometricLabel': { useBiometricLabel: () => ({ label: 'Face ID' }) },
-        './lockAutoUnlock': { startUnlockWhenInFront },
+        './lockAutoUnlock': { startUnlockWhenInFront, watchAttemptForBackground },
         '../../core/meter/phoneMeterRuntime': { onWalletUnlocked: vi.fn(), probeRelaySessionAtLock: vi.fn() },
         '../../core/wallet/clearLocalWallet': { clearLocalWallet },
-        '../../platform/browserHoldsWallet': { browserHoldsWallet: () => opts.holdsWallet },
+        '../../platform/browserHoldsWallet': {
+            browserWalletPresence: () => opts.presence,
+            // The screen as it was before this fix asked only "is there a readable vault".
+            browserHoldsWallet: () => opts.presence === 'present',
+        },
+        '../../core/security/biometricAction': { withBiometricAction, assertBiometricAction: vi.fn(), BiometricSessionRequiredError },
+        '../../core/security/requireBiometric': { requireBiometric: vi.fn(), BiometricNotAvailableError, BiometricAuthError, BiometricRateLimitError },
+        '../../core/protocol/homeBalanceVerification': { clearHomeBalanceVerification: vi.fn(), prepareHomeBalanceVerification: vi.fn() },
+        '../../core/shared/environment': { isTestnet: () => true },
+        '../../i18n/displayCopy': { errorDisplayCopy: (s: string) => s },
     };
     const compiled = ts.transpileModule(code, { compilerOptions: { jsx: ts.JsxEmit.React, module: ts.ModuleKind.CommonJS, esModuleInterop: true } }).outputText;
     const mod = { exports: {} as { default: (p: { navigation: unknown }) => Node } };
@@ -77,7 +126,7 @@ function screen(opts: { os: 'web' | 'ios'; holdsWallet: boolean }, code = source
     new Function('require', 'module', 'exports', compiled)((name: string) => imports[name] ?? stub(name), mod, mod.exports);
     const navigation = { reset, navigate: vi.fn() };
     const render = () => { cursor = 0; const tree = mod.exports.default({ navigation }); rendered = true; return tree; };
-    return { render, alert, clearLocalWallet, resetOnboarding, reset, startUnlockWhenInFront, order };
+    return { render, alert, clearLocalWallet, resetOnboarding, reset, startUnlockWhenInFront, cancels, withBiometricAction, order, app };
 }
 
 function walk(node: unknown): unknown[] {
@@ -86,42 +135,58 @@ function walk(node: unknown): unknown[] {
 }
 const nodes = (tree: Node) => walk(tree).filter((n): n is Node => !!n && typeof n === 'object' && 'props' in n);
 const text = (node: Node) => walk(node).filter((n) => typeof n === 'string').join(' ');
-const removeLink = (tree: Node) => nodes(tree).find((n) => n.type === 'Touchable' && text(n) === 'webApp.removeWallet.link');
+const touchable = (tree: Node, label: string) => nodes(tree).find((n) => n.type === 'Touchable' && text(n) === label);
+const removeLink = (tree: Node) => touchable(tree, 'webApp.removeWallet.link');
+const unlockButton = (tree: Node) => touchable(tree, 'walletLock.unlockWith');
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
-/** The screen as it was before: no vault check on mount. */
-const withoutVaultCheck = (src: string) => {
-    const from = 'if (!browserHoldsWallet()) {';
-    expect(src.split(from).length - 1, 'vault-check anchor').toBe(1);
-    return src.replace(from, 'if (false) {');
+const mutate = (src: string, from: string, to: string, label: string) => {
+    expect(src.split(from).length - 1, label).toBe(1);
+    return src.replace(from, to);
 };
+/** The automatic wipe this fix removed: a browser with no vault cleared everything at once. */
+const withAutomaticWipe = (src: string) => mutate(src, "if (presence === 'missing') {", "if (presence === 'missing') { void removeFromBrowser(); return;", 'missing-vault anchor');
 /** The option shown everywhere, not just on the web. */
-const withoutPlatformCheck = (src: string) => {
-    const from = "{Platform.OS === 'web' && (";
-    expect(src.split(from).length - 1, 'platform-check anchor').toBe(1);
-    return src.replace(from, '{true && (');
-};
+const withoutPlatformCheck = (src: string) => mutate(src, "{Platform.OS === 'web' && (", '{true && (', 'platform-check anchor');
+/** The old rule: the app state read after the prompt resolved. */
+const withStateAfterPrompt = (src: string) => mutate(src, 'err instanceof BiometricSessionRequiredError && attempt.wentBackground()', "err instanceof BiometricSessionRequiredError && AppState.currentState === 'background'", 'refusal anchor');
+/** A tap on Unlock that leaves the automatic unlock armed. */
+const withoutManualCancel = (src: string) => mutate(src, `    const authenticateNow = () => {
+        cancelAutoUnlock();`, `    const authenticateNow = () => {`, 'manual-cancel anchor');
 
-describe('Web lock screen: a browser with no vault', () => {
-    it('clears what is left and goes to Onboarding, never asking for the unlock', async () => {
-        const s = screen({ os: 'web', holdsWallet: false });
+describe('Web lock screen: a browser with no readable vault', () => {
+    it('with no vault, goes to the welcome screen and erases nothing, never asking for the unlock', async () => {
+        const s = screen({ os: 'web', presence: 'missing' });
         s.render();
         await settle();
         expect(s.startUnlockWhenInFront).not.toHaveBeenCalled();
-        expect(s.order).toEqual(['clearLocalWallet', 'resetOnboarding', 'navigate']);
+        expect(s.clearLocalWallet).not.toHaveBeenCalled();
+        expect(s.order).toEqual(['resetOnboarding', 'navigate']);
         expect(s.reset).toHaveBeenCalledWith({ index: 0, routes: [{ name: 'Onboarding' }] });
     });
 
-    it('a browser that holds its wallet asks for the unlock and clears nothing', async () => {
-        const s = screen({ os: 'web', holdsWallet: true });
+    it('RED control: with the automatic wipe restored, opening the lock screen clears the browser', async () => {
+        const s = screen({ os: 'web', presence: 'missing' }, withAutomaticWipe(source));
         s.render();
         await settle();
-        expect(s.startUnlockWhenInFront).toHaveBeenCalledTimes(1);
-        expect(s.clearLocalWallet).not.toHaveBeenCalled();
+        expect(s.clearLocalWallet).toHaveBeenCalledTimes(1);
     });
 
-    it('RED control: without the vault check, the lock screen asks for an unlock that can open nothing', async () => {
-        const s = screen({ os: 'web', holdsWallet: false }, withoutVaultCheck(source));
+    it('with a vault it cannot read, says so, erases nothing and offers only the confirmed removal', async () => {
+        const s = screen({ os: 'web', presence: 'unreadable' });
+        s.render();
+        await settle();
+        const tree = s.render();
+        expect(s.startUnlockWhenInFront).not.toHaveBeenCalled();
+        expect(s.clearLocalWallet).not.toHaveBeenCalled();
+        expect(s.reset).not.toHaveBeenCalled();
+        expect(text(tree)).toContain('webApp.removeWallet.unreadable');
+        expect(unlockButton(tree)).toBeUndefined();
+        expect(removeLink(tree)).toBeDefined();
+    });
+
+    it('a browser that holds its wallet asks for the unlock and clears nothing', async () => {
+        const s = screen({ os: 'web', presence: 'present' });
         s.render();
         await settle();
         expect(s.startUnlockWhenInFront).toHaveBeenCalledTimes(1);
@@ -131,7 +196,7 @@ describe('Web lock screen: a browser with no vault', () => {
 
 describe('Web lock screen: "Remove this wallet from this browser"', () => {
     it('is offered on the web and removes the browser copy only after the confirmation', async () => {
-        const s = screen({ os: 'web', holdsWallet: true });
+        const s = screen({ os: 'web', presence: 'present' });
         const link = removeLink(s.render());
         expect(link, 'the remove option').toBeDefined();
         (link!.props.onPress as () => void)();
@@ -148,17 +213,17 @@ describe('Web lock screen: "Remove this wallet from this browser"', () => {
     });
 
     it('is not offered on the phone', () => {
-        const s = screen({ os: 'ios', holdsWallet: true });
+        const s = screen({ os: 'ios', presence: 'present' });
         expect(removeLink(s.render())).toBeUndefined();
     });
 
     it('RED control: without the platform check, the phone would offer it', () => {
-        const s = screen({ os: 'ios', holdsWallet: true }, withoutPlatformCheck(source));
+        const s = screen({ os: 'ios', presence: 'present' }, withoutPlatformCheck(source));
         expect(removeLink(s.render())).toBeDefined();
     });
 
     it('a failed removal says so and leaves the screen usable', async () => {
-        const s = screen({ os: 'web', holdsWallet: true });
+        const s = screen({ os: 'web', presence: 'present' });
         s.clearLocalWallet.mockRejectedValueOnce(new Error('storage blocked'));
         vi.spyOn(console, 'error').mockImplementation(() => undefined);
         (removeLink(s.render())!.props.onPress as () => void)();
@@ -166,5 +231,58 @@ describe('Web lock screen: "Remove this wallet from this browser"', () => {
         await settle();
         expect(s.reset).not.toHaveBeenCalled();
         expect(s.alert.mock.calls[1].slice(0, 2)).toEqual(['webApp.removeWallet.failedTitle', 'webApp.removeWallet.failedBody']);
+    });
+});
+
+describe('Lock screen: when the unlock asks again by itself', () => {
+    /** The prompt is refused because the app went to the background during it, then came back. */
+    const refusedByBackground = async (move: (state: string) => void): Promise<never> => {
+        move('background');
+        move('active');
+        throw new BiometricSessionRequiredError('not in front');
+    };
+    /** Refused for a reason that has nothing to do with the app leaving the front. */
+    const refusedInFront = async (): Promise<never> => { throw new BiometricSessionRequiredError('expired'); };
+
+    const tapUnlock = async (s: ReturnType<typeof screen>) => {
+        (unlockButton(s.render())!.props.onPress as () => void)();
+        await settle();
+    };
+
+    it('a refusal caused by the app leaving the front during the prompt shows no error and asks again', async () => {
+        const s = screen({ os: 'ios', presence: 'present', unlock: refusedByBackground });
+        await tapUnlock(s);
+        expect(s.startUnlockWhenInFront).toHaveBeenCalledTimes(2);
+        expect(text(s.render())).not.toContain('walletLock.errorGeneric');
+    });
+
+    it('RED control: reading the app state after the prompt (already active again) shows an error instead', async () => {
+        const s = screen({ os: 'ios', presence: 'present', unlock: refusedByBackground }, withStateAfterPrompt(source));
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        await tapUnlock(s);
+        expect(s.startUnlockWhenInFront).toHaveBeenCalledTimes(1);
+        expect(text(s.render())).toContain('walletLock.errorGeneric');
+    });
+
+    it('a refusal while the app stayed in front is an error and is not asked again by itself', async () => {
+        const s = screen({ os: 'ios', presence: 'present', unlock: refusedInFront });
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        await tapUnlock(s);
+        expect(s.startUnlockWhenInFront).toHaveBeenCalledTimes(1);
+        expect(text(s.render())).toContain('walletLock.errorGeneric');
+    });
+
+    it('a tap on Unlock drops the automatic unlock still waiting, so a cancelled prompt is not asked again', async () => {
+        const s = screen({ os: 'ios', presence: 'present' });
+        await tapUnlock(s);
+        expect(s.withBiometricAction).toHaveBeenCalledTimes(1);
+        expect(s.cancels[0]).toHaveBeenCalled();
+        expect(s.startUnlockWhenInFront).toHaveBeenCalledTimes(1);
+    });
+
+    it('RED control: without the cancel, the automatic unlock stays armed after the manual attempt', async () => {
+        const s = screen({ os: 'ios', presence: 'present' }, withoutManualCancel(source));
+        await tapUnlock(s);
+        expect(s.cancels[0]).not.toHaveBeenCalled();
     });
 });

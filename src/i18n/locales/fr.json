@@ -939,6 +939,7 @@
     "deletionFailedMsg": "Certaines données n'ont pas pu être supprimées. Veuillez réessayer ou contacter le support à hello@provian.ai",
     "cloudBackupKeptTitle": "Sauvegarde cloud conservée",
     "cloudBackupKeptMsg": "Votre compte cloud contient une sauvegarde antérieure au 17 octobre 2026 qui n'indique pas à quel portefeuille elle appartient. Elle peut être la seule sauvegarde d'un autre portefeuille ; elle n'a donc pas été supprimée. Le reste des données de votre portefeuille a été effacé.",
+    "cloudBackupWalletUnknownMsg": "Cet appareil n'a aucune trace du portefeuille qu'il contenait : aucune sauvegarde cloud n'a pu lui être rattachée et aucune n'a été supprimée. Le reste des données de cet appareil a été effacé.",
     "relayDeletionFailedTitle": "Suppression sur le serveur inachevée",
     "relayDeletionFailedMsg": "Le serveur de Provian n'a pas confirmé avoir terminé de supprimer les données de votre compte. Une partie a peut-être déjà été supprimée. Rien n'a été supprimé sur ce téléphone.\n\nRéessayez pour terminer la suppression ; la renvoyer est sans risque. Ou effacez ce téléphone uniquement : ce qui reste sur le serveur de Provian y sera alors conservé jusqu'à ce que vous demandiez sa suppression à hello@provian.ai.",
     "deleteOnThisPhoneOnly": "Effacer ce téléphone uniquement",
@@ -2429,6 +2430,7 @@
     "stepVerifyIdentity": "Vérifier votre identité",
     "stepGenerateKey": "Générer une clé sécurisée",
     "stepCreateWallet": "Créer votre portefeuille",
+    "stepRegisterWallet": "Enregistrer votre portefeuille",
     "title": "Création de votre portefeuille",
     "subtitle": "Vos clés sont dérivées d'une graine maîtresse, stockées chiffrées sur votre appareil et sauvegardées automatiquement.",
     "promptAuthenticate": "Authentifiez-vous pour créer votre portefeuille",
@@ -2439,6 +2441,7 @@
     "detailSeedFallback": "Mode de secours par phrase de récupération",
     "detailKeysExist": "Les clés existent déjà",
     "detailKeysDerived": "Clés de portefeuille dérivées",
+    "detailRegisterLater": "Se terminera en arrière-plan",
     "durationMinutes_one": "{{count}} minute",
     "durationMinutes_other": "{{count}} minutes",
     "durationSeconds_one": "{{count}} seconde",
@@ -5396,7 +5399,8 @@
       "body": "Seule la copie de ce navigateur est retirée. Le portefeuille reste sur vos autres appareils et dans vos sauvegardes, et vous pouvez l'ajouter à nouveau ici depuis votre téléphone ou avec votre phrase de récupération. Sa clé d'accès reste dans votre app de mots de passe. Si ce navigateur est le seul endroit où se trouve ce portefeuille et que vous n'avez ni phrase de récupération ni sauvegarde, le portefeuille et tout ce qu'il contient seront perdus.",
       "confirm": "Retirer",
       "failedTitle": "Impossible de retirer le portefeuille",
-      "failedBody": "Fermez les autres onglets Provian et réessayez, ou effacez les données de ce site dans les réglages du navigateur."
+      "failedBody": "Fermez les autres onglets Provian et réessayez, ou effacez les données de ce site dans les réglages du navigateur.",
+      "unreadable": "La copie de votre portefeuille dans ce navigateur est illisible ; elle ne peut donc pas être ouverte ici. Rien n’a été supprimé. Pour utiliser de nouveau ce navigateur, supprimez ci-dessous la copie de ce navigateur ; le portefeuille reste sur vos autres appareils et dans vos sauvegardes."
     },
     "vault": {
       "title": "Protégez votre portefeuille dans ce navigateur",
@@ -5417,7 +5421,8 @@
       "useCreatedPasskey": "Continuer avec la clé d'accès créée",
       "noPlatform": "Ce navigateur ne détecte ni Touch ID, ni Face ID, ni Windows Hello configuré sur cet appareil. Sur un Mac, ajoutez une empreinte dans Réglages Système → Touch ID et mot de passe ; sous Windows, configurez Windows Hello. Votre téléphone ou une app de mots de passe qui enregistre les clés d’accès fonctionne aussi.",
       "useExisting": "Utiliser la clé d'accès Provian que j'ai déjà",
-      "useExistingNote": "Vous en avez créé une sur un autre ordinateur ou sur votre téléphone ? Utilisez-la ici au lieu d'en créer une autre."
+      "useExistingNote": "Vous en avez créé une sur un autre ordinateur ou sur votre téléphone ? Utilisez-la ici au lieu d'en créer une autre.",
+      "unreadable": "Ce navigateur contient une copie illisible d’un portefeuille ; un autre portefeuille ne peut donc pas encore être ajouté ici. Rien n’a été supprimé. Supprimez d’abord cette copie ; le portefeuille reste sur vos autres appareils et dans vos sauvegardes."
     },
     "backup": {
       "title": "Sauvegardez votre portefeuille",
@@ -5489,9 +5494,10 @@
       "driveNotDeleted": "Votre sauvegarde Google Drive n'a pas pu être supprimée. Pour la retirer, ouvrez Google Drive sur un ordinateur, allez dans Paramètres, puis Gérer les applications, trouvez Provian et choisissez Supprimer les données d'application masquées."
     },
     "homeScreen": {
-      "beforeWallet": "Ajoutez Provian à votre écran d'accueil avant de créer votre portefeuille, pour qu'il reste sur cet appareil : touchez Partager (dans ••• sur les iPhone récents), puis Sur l'écran d'accueil.",
-      "withWallet": "Ajoutez Provian à votre écran d'accueil pour que votre portefeuille reste sur cet appareil : touchez Partager (dans ••• sur les iPhone récents), puis Sur l'écran d'accueil, et restaurez-y votre portefeuille une fois avec votre sauvegarde.",
+      "beforeWallet": "Ajoutez Provian à votre écran d'accueil avant de créer votre portefeuille, pour qu'il reste sur cet appareil : touchez Partager {{shareIcon}} (dans ••• sur les iPhone récents), puis Sur l'écran d'accueil.",
+      "withWallet": "Ajoutez Provian à votre écran d'accueil pour que votre portefeuille reste sur cet appareil : touchez Partager {{shareIcon}} (dans ••• sur les iPhone récents), puis Sur l'écran d'accueil, et restaurez-y votre portefeuille une fois avec votre sauvegarde.",
       "hide": "Masquer",
+      "shareIconLabel": "Icône Partager de Safari",
       "macBeforeWallet": "Ajoutez Provian au Dock avant de créer votre portefeuille, pour que Safari le garde sur ce Mac : choisissez Fichier, puis Ajouter au Dock.",
       "macWithWallet": "Ajoutez Provian au Dock pour que Safari garde votre portefeuille sur ce Mac : choisissez Fichier, puis Ajouter au Dock, et restaurez-y votre portefeuille une fois avec votre sauvegarde."
     },
@@ -5502,7 +5508,7 @@
     },
     "passkeyWait": {
       "title": "En attente de votre clé d’accès",
-      "body": "Votre navigateur ou votre app de mots de passe n’a pas encore affiché de fenêtre de clé d’accès. Si une fenêtre est ouverte, terminez-y l’opération. Si rien n’est apparu, cet appareil ne peut pas créer ni utiliser la clé d’accès pour le moment.",
+      "body": "Votre navigateur attend toujours la clé d’accès. Si une fenêtre de clé d’accès est ouverte, terminez-y l’opération ; cela peut prendre un instant. Si rien n’est apparu, cet appareil ne peut pas créer ni utiliser la clé d’accès pour le moment.",
       "fix": "Sur un Mac, ajoutez une empreinte dans Réglages Système → Touch ID et mot de passe. Sous Windows, configurez Windows Hello. Ou utilisez votre téléphone ou une app de mots de passe qui enregistre les clés d’accès. Puis annulez et réessayez.",
       "cancel": "Annuler"
     }

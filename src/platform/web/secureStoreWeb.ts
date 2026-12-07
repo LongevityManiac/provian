@@ -81,11 +81,33 @@ export function canUseBiometricAuthentication(): boolean {
 }
 
 /** Every secure-store item this origin holds (Delete All Data). */
-export function clearAllWebSecureStoreItems(): void {
+/**
+ * The secure-store items that identify this browser in the PE chain. The local wipe keeps them, as a
+ * phone keeps its device key in the Secure Enclave through the same wipe: the PE store stays, and
+ * this key is what continues its chain.
+ */
+export const KEPT_SECURE_STORE_ITEMS: readonly string[] = [
+    'provian_web_p256_provian_pe_attestation',
+    'provian_hw_public_key',
+    'provian_device_id',
+    'provian_device_key_material',
+    'provian_device_secret',
+];
+
+/** Whether a localStorage key is one of the kept secure-store items (with or without a keychain service). */
+export function isKeptSecureStoreKey(storageKeyName: string): boolean {
+    if (!storageKeyName.startsWith(PREFIX)) return false;
+    const rest = storageKeyName.slice(PREFIX.length);
+    const name = rest.includes(':') ? rest.slice(rest.lastIndexOf(':') + 1) : rest;
+    return KEPT_SECURE_STORE_ITEMS.includes(name);
+}
+
+/** Remove every secure-store item except the kept device identity (the local wipe). */
+export function clearWebSecureStoreItemsExcept(): void {
     const keys: string[] = [];
     for (let i = 0; i < window.localStorage.length; i++) {
         const key = window.localStorage.key(i);
-        if (key && key.startsWith(PREFIX)) keys.push(key);
+        if (key && key.startsWith(PREFIX) && !isKeptSecureStoreKey(key)) keys.push(key);
     }
     for (const key of keys) window.localStorage.removeItem(key);
 }

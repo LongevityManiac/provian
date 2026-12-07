@@ -95,15 +95,32 @@ export function onVaultChange(listener: () => void): () => void {
     return () => listeners.delete(listener);
 }
 
+/** The vault record if it is present and this app can read it. */
 export function readVault(): VaultRecord | null {
     const raw = window.localStorage.getItem(VAULT_KEY);
-    if (!raw) return null;
+    return raw ? parseVault(raw) : null;
+}
+
+function parseVault(raw: string): VaultRecord | null {
     try {
         const parsed = JSON.parse(raw) as VaultRecord;
         return parsed && parsed.v === 1 && typeof parsed.credentialId === 'string' ? parsed : null;
     } catch {
         return null;
     }
+}
+
+/**
+ * Whether this browser's vault is here: `present` (readable), `missing` (no record at all), or
+ * `unreadable` (a record this app cannot read: damaged, or written in a version it does not know).
+ * An unreadable vault is NOT an absent one: the wallet it seals may still be recoverable, so
+ * nothing may treat it as "no wallet here" and clear the browser on that basis.
+ */
+export type VaultPresence = 'present' | 'missing' | 'unreadable';
+export function vaultPresence(): VaultPresence {
+    const raw = window.localStorage.getItem(VAULT_KEY);
+    if (!raw) return 'missing';
+    return parseVault(raw) ? 'present' : 'unreadable';
 }
 
 function writeVault(record: VaultRecord): void {
@@ -154,8 +171,14 @@ async function kekFor(record: VaultRecord, secret: Uint8Array, pin: string): Pro
  * making another. A passkey that answers with no PRF at all is refused (PasskeyNoPrfError), reported
  * to its provider as unusable, and no vault is written.
  */
+/** A vault record is here but cannot be read: never written over (it may hold the only copy of a seed). */
+export class VaultUnreadableError extends Error {
+    constructor() { super('vault_unreadable'); this.name = 'VaultUnreadableError'; }
+}
+
 export async function createVault(pin: string, label: string): Promise<{ credentialId: string; prf: boolean }> {
     if (!pinIsAcceptable(pin)) throw new Error('pin_invalid');
+    if (vaultPresence() === 'unreadable') throw new VaultUnreadableError();
     const created = unfinishedPasskey ?? await createPasskey(label);
     let prf = created.prf;
     let synced = created.synced;
@@ -213,6 +236,7 @@ export async function createVaultFromPasskey(
 ): Promise<void> {
     if (!pinIsAcceptable(pin)) throw new Error('pin_invalid');
     if (!assertion.prf) throw new PasskeyNoPrfError();
+    if (vaultPresence() === 'unreadable') throw new VaultUnreadableError();
     const pinSalt = crypto.getRandomValues(new Uint8Array(32));
     const record: VaultRecord = {
         v: 1,

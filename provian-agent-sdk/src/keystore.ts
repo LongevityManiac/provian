@@ -37,6 +37,8 @@ import { ProvianError } from './errors';
 import { deriveAddressFromPrivateKey } from './wallet';
 import { withFileLockSync } from './meter/file-lock';
 import { fsyncDirectory, flushOpenFlags } from './durable-sync';
+import { settleRecordAfterKeystoreSave } from './operator-passphrase-marker';
+import { readLocalKeystoreSecret } from './local-keystore-secret';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -504,6 +506,11 @@ export function saveKeystore(keystore: AgentKeystore, filePath: string = DEFAULT
     try { fs.unlinkSync(temp); } catch { /* renamed or already removed */ }
     throw error;
   }
+  // A keystore now opened by the at-rest secret beside it is no longer under its operator's own
+  // passphrase: drop that record, so a later loss of the secret still alarms.
+  settleRecordAfterKeystoreSave(keystore, filePath, (ks, secret) => {
+    try { decryptKeystore(ks, secret); return true; } catch { return false; }
+  }, { readSecret: readLocalKeystoreSecret });
   return filePath;
 }
 

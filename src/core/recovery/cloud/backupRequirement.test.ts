@@ -23,7 +23,7 @@ import {
     markBackupRequired,
     pendingBackupRequirement,
     resolveBackupGate,
-    routeAfterPhraseRestore,
+    routeAfterRestore,
 } from './backupRequirement';
 
 const A = '0xAaAaaAAAaAaaAaAaAAAAAAAAAaAAAaaaAAaaaaAa';
@@ -69,16 +69,37 @@ describe('resolveBackupGate (persisted mark)', () => {
     });
 });
 
-describe('a wallet restored by typing its recovery phrase', () => {
+describe('a restored wallet, by how its phrase arrived (routeAfterRestore)', () => {
     beforeEach(() => store.clear());
 
-    it('opens without asking for another backup: the typed phrase is its backup', async () => {
+    it('typed: opens without asking for another backup; the typed phrase is its backup', async () => {
         await markBackupRequired(A);
-        expect(await routeAfterPhraseRestore(A, async () => false)).toBe('app');
+        expect(await routeAfterRestore(A, 'typed', async () => false)).toBe('app');
         expect(await pendingBackupRequirement()).toBeNull();
+        expect(store.get('@provian_phrase_backup_confirmed_v1')).toBe(A.toLowerCase());
     });
 
-    it('RED: without the typed phrase counting, the same wallet would be sent to the backup screen', async () => {
+    it('passkey: opens through its passkey backup, never recorded as a confirmed phrase', async () => {
+        await markBackupRequired(A);
+        expect(await routeAfterRestore(A, 'passkey', async () => false)).toBe('app');
+        expect(store.get('@provian_web_passkey_backup_v1')).toBe(A.toLowerCase());
+        expect(store.has('@provian_phrase_backup_confirmed_v1')).toBe(false);
+        // The passkey backup keeps counting at the next unlock.
+        await markBackupRequired(A);
+        expect(await resolveBackupGate(A, async () => false)).toBe('app');
+    });
+
+    it('handoff: no backup comes with a QR handoff; the wallet owes one until a backup exists', async () => {
+        await markBackupRequired(A);
+        expect(await routeAfterRestore(A, 'handoff', async () => false)).toBe('backup');
+        expect(store.has('@provian_phrase_backup_confirmed_v1')).toBe(false);
+        expect(store.has('@provian_web_passkey_backup_v1')).toBe(false);
+        expect(await pendingBackupRequirement()).toBe(A.toLowerCase());
+        expect(await routeAfterRestore(A, 'handoff', async () => true)).toBe('app');
+    });
+
+    it('a passkey backup recorded for another wallet does not count for this one', async () => {
+        store.set('@provian_web_passkey_backup_v1', B.toLowerCase());
         await markBackupRequired(A);
         expect(await resolveBackupGate(A, async () => false)).toBe('backup');
     });
@@ -96,7 +117,7 @@ describe('the onboarding paths are wired to the gate', () => {
         expect(mark).toBeGreaterThan(-1);
         expect(mark).toBeLessThan(complete);
         expect(s).toMatch(/if \(backedUp\) await clearBackupRequired\(\)/);
-        expect(s).toMatch(/routeAfterPhraseRestore\(evmAddress, hasCloudBackup\)/);
+        expect(s).toMatch(/routeAfterRestore\(evmAddress, restoreSource\.current, hasCloudBackup\)/);
         expect(s).toMatch(/name: 'CloudBackupConfirm', params: \{ requiredBeforeApp: true \}/);
     });
 

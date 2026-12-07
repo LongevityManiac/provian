@@ -940,6 +940,7 @@
     "deletionFailedMsg": "일부 데이터를 삭제할 수 없습니다. 다시 시도하거나 hello@provian.ai로 고객 지원에 문의하세요.",
     "cloudBackupKeptTitle": "클라우드 백업을 남겨 두었습니다",
     "cloudBackupKeptMsg": "클라우드 계정에 2026년 10월 17일 이전에 만든, 어느 지갑의 것인지 기록되지 않은 백업이 있습니다. 다른 지갑의 유일한 백업일 수 있어 삭제하지 않았습니다. 지갑의 나머지 데이터는 지웠습니다.",
+    "cloudBackupWalletUnknownMsg": "이 기기에는 어떤 지갑을 보관했는지 기록이 없어 클라우드 백업을 이 지갑의 것으로 확인할 수 없었고, 아무것도 삭제하지 않았습니다. 이 기기의 나머지 데이터는 지웠습니다.",
     "relayDeletionFailedTitle": "서버 삭제가 완료되지 않았습니다",
     "relayDeletionFailedMsg": "Provian 서버가 계정 데이터 삭제를 완료했다고 확인하지 않았습니다. 일부는 이미 삭제되었을 수 있습니다. 이 휴대폰에서는 아무것도 삭제되지 않았습니다.\n\n삭제를 완료하려면 다시 시도하세요. 다시 보내도 안전합니다. 또는 이 휴대폰만 지울 수 있습니다. 이 경우 Provian 서버에 남은 데이터는 hello@provian.ai에 삭제를 요청할 때까지 남아 있습니다.",
     "deleteOnThisPhoneOnly": "이 휴대폰만 지우기",
@@ -2430,6 +2431,7 @@
     "stepVerifyIdentity": "신원 확인",
     "stepGenerateKey": "보안 키 생성",
     "stepCreateWallet": "지갑 생성",
+    "stepRegisterWallet": "지갑 등록",
     "title": "지갑 생성 중",
     "subtitle": "키는 마스터 시드에서 파생되어 기기에 암호화되어 저장되고, 자동으로 백업됩니다.",
     "promptAuthenticate": "지갑을 만들려면 인증하세요",
@@ -2440,6 +2442,7 @@
     "detailSeedFallback": "시드 문구 대체 모드",
     "detailKeysExist": "키가 이미 존재합니다",
     "detailKeysDerived": "지갑 키 파생 완료",
+    "detailRegisterLater": "백그라운드에서 완료됩니다",
     "durationMinutes_one": "{{count}}분",
     "durationMinutes_other": "{{count}}분",
     "durationSeconds_one": "{{count}}초",
@@ -5397,7 +5400,8 @@
       "body": "이 브라우저에 있는 사본만 제거됩니다. 지갑은 다른 기기와 백업에 그대로 남아 있으며, 휴대폰에서 또는 복구 구문으로 여기에 다시 추가할 수 있습니다. 패스키는 비밀번호 앱에 남아 있습니다. 이 지갑이 이 브라우저에만 있고 복구 구문이나 백업이 없다면 지갑과 그 안의 모든 것을 잃게 됩니다.",
       "confirm": "제거",
       "failedTitle": "지갑을 제거하지 못했습니다",
-      "failedBody": "다른 Provian 탭을 닫고 다시 시도하거나, 브라우저 설정에서 이 사이트의 데이터를 지우세요."
+      "failedBody": "다른 Provian 탭을 닫고 다시 시도하거나, 브라우저 설정에서 이 사이트의 데이터를 지우세요.",
+      "unreadable": "이 브라우저에 있는 지갑 사본을 읽을 수 없어 여기서 열 수 없습니다. 아무것도 삭제하지 않았습니다. 이 브라우저를 다시 사용하려면 아래에서 이 브라우저의 사본을 삭제하세요. 지갑은 다른 기기와 백업에 그대로 남아 있습니다."
     },
     "vault": {
       "title": "이 브라우저에서 지갑 보호하기",
@@ -5418,7 +5422,8 @@
       "useCreatedPasskey": "만든 패스키로 계속하기",
       "noPlatform": "이 브라우저는 이 기기에 설정된 Touch ID, Face ID 또는 Windows Hello를 찾지 못했습니다. Mac에서는 시스템 설정 → Touch ID 및 암호에서 지문을 추가하고, Windows에서는 Windows Hello를 설정하세요. 휴대폰이나 패스키를 저장하는 암호 앱도 사용할 수 있습니다.",
       "useExisting": "이미 있는 Provian 패스키 사용",
-      "useExistingNote": "다른 컴퓨터나 휴대폰에서 만든 적이 있나요? 새로 만들지 말고 여기서 그 패스키를 사용하세요."
+      "useExistingNote": "다른 컴퓨터나 휴대폰에서 만든 적이 있나요? 새로 만들지 말고 여기서 그 패스키를 사용하세요.",
+      "unreadable": "이 브라우저에 읽을 수 없는 지갑 사본이 있어 아직 여기에 다른 지갑을 추가할 수 없습니다. 아무것도 삭제하지 않았습니다. 먼저 그 사본을 삭제하세요. 지갑은 다른 기기와 백업에 그대로 남아 있습니다."
     },
     "backup": {
       "title": "지갑 백업하기",
@@ -5490,9 +5495,10 @@
       "driveNotDeleted": "Google Drive 백업을 삭제하지 못했습니다. 삭제하려면 컴퓨터에서 Google Drive를 열고 설정 > 앱 관리로 이동한 뒤 Provian을 찾아 숨겨진 앱 데이터 삭제를 선택하세요."
     },
     "homeScreen": {
-      "beforeWallet": "지갑을 만들기 전에 Provian을 홈 화면에 추가하면 지갑이 이 기기에 남습니다. 공유(최신 iPhone에서는 ••• 안)를 탭한 다음 홈 화면에 추가를 선택하세요.",
-      "withWallet": "Provian을 홈 화면에 추가하면 지갑이 이 기기에 남습니다. 공유(최신 iPhone에서는 ••• 안)를 탭하고 홈 화면에 추가를 선택한 뒤, 거기서 백업으로 지갑을 한 번 복원하세요.",
+      "beforeWallet": "지갑을 만들기 전에 Provian을 홈 화면에 추가하면 지갑이 이 기기에 남습니다. 공유 {{shareIcon}}(최신 iPhone에서는 ••• 안)를 탭한 다음 홈 화면에 추가를 선택하세요.",
+      "withWallet": "Provian을 홈 화면에 추가하면 지갑이 이 기기에 남습니다. 공유 {{shareIcon}}(최신 iPhone에서는 ••• 안)를 탭하고 홈 화면에 추가를 선택한 뒤, 거기서 백업으로 지갑을 한 번 복원하세요.",
       "hide": "숨기기",
+      "shareIconLabel": "Safari 공유 아이콘",
       "macBeforeWallet": "지갑을 만들기 전에 Provian을 Dock에 추가하면 Safari가 이 Mac에 지갑을 보관합니다. 파일을 선택한 다음 Dock에 추가를 선택하세요.",
       "macWithWallet": "Provian을 Dock에 추가하면 Safari가 이 Mac에 지갑을 보관합니다. 파일을 선택한 다음 Dock에 추가를 선택하고, 그곳에서 백업으로 지갑을 한 번 복원하세요."
     },
@@ -5503,7 +5509,7 @@
     },
     "passkeyWait": {
       "title": "패스키를 기다리는 중",
-      "body": "브라우저나 암호 앱에 아직 패스키 창이 표시되지 않았습니다. 창이 열려 있다면 그곳에서 마무리하세요. 아무것도 나타나지 않았다면 이 기기에서는 지금 패스키를 만들거나 사용할 방법이 없습니다.",
+      "body": "브라우저가 아직 패스키를 기다리고 있습니다. 패스키 창이 열려 있다면 그곳에서 마무리하세요. 잠시 걸릴 수 있습니다. 아무것도 나타나지 않았다면 이 기기에서는 지금 패스키를 만들거나 사용할 방법이 없습니다.",
       "fix": "Mac에서는 시스템 설정 → Touch ID 및 암호에서 지문을 추가하세요. Windows에서는 Windows Hello를 설정하세요. 또는 휴대폰이나 패스키를 저장하는 암호 앱을 사용하세요. 그런 다음 취소하고 다시 시도하세요.",
       "cancel": "취소"
     }

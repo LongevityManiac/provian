@@ -276,6 +276,10 @@ Parity minting is a rule about supply. It fixes who receives new units and ties 
 
 It is not a peg. PVT is not redeemable for compute, energy, a stablecoin, or a reserve asset, and no mechanism sets its price. PVT is worth what the network does with it: it pays for presentations, bonds, escrows, public speech, and jobs between participants, and everyone who earns it accepts it for work. What it is worth outside that loop is a matter for markets Provian does not create, run, or promise. The argument of this document is that a currency whose supply grows with output is the one best suited to carry a measurement of contribution without corrupting it. That is a claim about the unit, and it stands on the supply rule alone.
 
+### The one number that is set
+
+One number in the rule is chosen rather than witnessed: the mint rate, which sets the overall level of issuance for an epoch. Its job is the drift no single receipt can show, a slow change common to the whole economy in what an average unit of witnessed work represents. Provian sets it today, only for future epochs and on a signed, public record, so nothing already sealed is ever repriced, and the Network Constitution commits future economic governance to verified people, one human one vote, which moves that decision from one operator to many. The more kinds of work are witnessed, the steadier their average and the less drift there is to correct, so the one judgment in the rule becomes smaller as the economy it describes becomes larger. The Shortest True Rule sets out that argument in full.
+
 ## 11. Why Nobody Else Built It
 
 Nobody has built issuance tied to witnessed productive work, uncapped, and paid to whoever did the work, end to end. That gap is not an oversight by a hundred competent teams. It is because the constraint was never named. Bitcoin solved the hardest problem first: money that no one controls. Its scarcity, inherited from gold, was the right design for that job, and most projects since have carried it forward without asking whether it fits a different job, measuring an economy whose output compounds.

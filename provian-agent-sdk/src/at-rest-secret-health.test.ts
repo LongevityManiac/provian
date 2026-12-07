@@ -15,17 +15,20 @@ import {
   reportRecoveryHealthy,
 } from './at-rest-secret-health';
 import type { AgentKeystore } from './keystore';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const fakeKeystore = {} as AgentKeystore;
+/** A record path that never exists, so no test reads or deletes the real operator-passphrase record. */
+const NO_RECORD = join(tmpdir(), `provian-no-operator-record-${process.pid}`, 'absent.json');
 
 describe('checkAtRestSecretHealth', () => {
   it('is OK when the keystore decrypts under the present secret; RED: a missing secret is NOT ok', () => {
     const ok = checkAtRestSecretHealth({
       loadKeystore: () => fakeKeystore,
       readSecret: () => 'a'.repeat(64),
-      forgetOperatorPassphraseKeystore: () => { /* never the real record */ },
+      markerPath: NO_RECORD,
       envPassphrase: () => null,
-      isOperatorPassphraseKeystore: () => false,
       tryDecrypt: () => { /* decrypts fine */ },
     });
     expect(ok).toEqual({ ok: true });
@@ -34,9 +37,8 @@ describe('checkAtRestSecretHealth', () => {
     const missing = checkAtRestSecretHealth({
       loadKeystore: () => fakeKeystore,
       readSecret: () => null,
-      forgetOperatorPassphraseKeystore: () => { /* never the real record */ },
+      markerPath: NO_RECORD,
       envPassphrase: () => null,
-      isOperatorPassphraseKeystore: () => false,
       tryDecrypt: () => { /* unreached */ },
     });
     expect(missing).toEqual({ ok: false, reason: 'at_rest_secret_missing' });
@@ -46,9 +48,8 @@ describe('checkAtRestSecretHealth', () => {
     const nondecrypting = checkAtRestSecretHealth({
       loadKeystore: () => fakeKeystore,
       readSecret: () => 'b'.repeat(64),
-      forgetOperatorPassphraseKeystore: () => { /* never the real record */ },
+      markerPath: NO_RECORD,
       envPassphrase: () => null,
-      isOperatorPassphraseKeystore: () => false,
       tryDecrypt: () => { throw new Error('bad tag'); },
     });
     expect(nondecrypting).toEqual({ ok: false, reason: 'at_rest_secret_nondecrypting' });
@@ -57,9 +58,8 @@ describe('checkAtRestSecretHealth', () => {
     const good = checkAtRestSecretHealth({
       loadKeystore: () => fakeKeystore,
       readSecret: () => 'b'.repeat(64),
-      forgetOperatorPassphraseKeystore: () => { /* never the real record */ },
+      markerPath: NO_RECORD,
       envPassphrase: () => null,
-      isOperatorPassphraseKeystore: () => false,
       tryDecrypt: () => { /* ok */ },
     });
     expect(good).toEqual({ ok: true });
@@ -69,9 +69,8 @@ describe('checkAtRestSecretHealth', () => {
     const noKeystore = checkAtRestSecretHealth({
       loadKeystore: () => null,
       readSecret: () => null, // even with no secret, a missing keystore is not the Atlas case
-      forgetOperatorPassphraseKeystore: () => { /* never the real record */ },
+      markerPath: NO_RECORD,
       envPassphrase: () => null,
-      isOperatorPassphraseKeystore: () => false,
       tryDecrypt: () => { /* unreached */ },
     });
     expect(noKeystore).toEqual({ ok: true });

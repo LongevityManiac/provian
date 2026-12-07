@@ -940,6 +940,7 @@
     "deletionFailedMsg": "部分数据无法删除。请重试或联系支持团队 hello@provian.ai",
     "cloudBackupKeptTitle": "已保留云端备份",
     "cloudBackupKeptMsg": "你的云账户中有一个 2026 年 10 月 17 日之前创建的备份，未记录属于哪个钱包。它可能是另一个钱包唯一的备份，因此没有删除。你钱包的其余数据已清除。",
+    "cloudBackupWalletUnknownMsg": "此设备没有记录它保存的是哪个钱包，因此无法将任何云备份对应到该钱包，也没有删除任何备份。此设备的其余数据已清除。",
     "relayDeletionFailedTitle": "服务器上的删除尚未完成",
     "relayDeletionFailedMsg": "Provian 服务器未确认已完成删除您的账户数据。其中一部分可能已被删除。这部手机上的内容尚未删除。\n\n请重试以完成删除，重新发送是安全的。或者仅清除这部手机：此后 Provian 服务器上剩余的数据将保留，直到您请求 hello@provian.ai 删除。",
     "deleteOnThisPhoneOnly": "仅清除这部手机",
@@ -2430,6 +2431,7 @@
     "stepVerifyIdentity": "验证你的身份",
     "stepGenerateKey": "生成安全密钥",
     "stepCreateWallet": "创建你的钱包",
+    "stepRegisterWallet": "登记你的钱包",
     "title": "正在创建你的钱包",
     "subtitle": "你的密钥派生自一条主种子，在你的设备上加密存储，并自动备份。",
     "promptAuthenticate": "进行身份验证以创建你的钱包",
@@ -2440,6 +2442,7 @@
     "detailSeedFallback": "助记词回退模式",
     "detailKeysExist": "密钥已存在",
     "detailKeysDerived": "钱包密钥已派生",
+    "detailRegisterLater": "将在后台完成",
     "durationMinutes_one": "{{count}} 分钟",
     "durationMinutes_other": "{{count}} 分钟",
     "durationSeconds_one": "{{count}} 秒",
@@ -5397,7 +5400,8 @@
       "body": "只会移除此浏览器中的副本。钱包仍保留在你的其他设备和备份中,你可以从手机或用恢复短语再次把它添加到这里。它的通行密钥仍保留在你的密码应用中。如果此浏览器是你唯一存有此钱包的地方,而你没有恢复短语或备份,钱包及其中的一切都会丢失。",
       "confirm": "移除",
       "failedTitle": "无法移除钱包",
-      "failedBody": "请关闭其他 Provian 标签页后重试,或在浏览器设置中清除此网站的数据。"
+      "failedBody": "请关闭其他 Provian 标签页后重试,或在浏览器设置中清除此网站的数据。",
+      "unreadable": "此浏览器中的钱包副本无法读取，因此无法在这里打开。没有删除任何内容。要再次使用此浏览器，请在下方移除此浏览器中的副本；钱包仍保留在你的其他设备和备份中。"
     },
     "vault": {
       "title": "在此浏览器中保护你的钱包",
@@ -5418,7 +5422,8 @@
       "useCreatedPasskey": "继续使用你创建的通行密钥",
       "noPlatform": "此浏览器未检测到这台设备上已设置的触控 ID、面容 ID 或 Windows Hello。在 Mac 上，前往“系统设置”→“触控 ID 与密码”添加指纹；在 Windows 上，设置 Windows Hello。手机或能保存通行密钥的密码应用也可以。",
       "useExisting": "使用我已有的 Provian 通行密钥",
-      "useExistingNote": "已在另一台电脑或手机上创建过？在这里直接使用，无需再创建一个。"
+      "useExistingNote": "已在另一台电脑或手机上创建过？在这里直接使用，无需再创建一个。",
+      "unreadable": "此浏览器中有一个无法读取的钱包副本，因此暂时无法在这里添加其他钱包。没有删除任何内容。请先移除该副本；钱包仍保留在你的其他设备和备份中。"
     },
     "backup": {
       "title": "备份你的钱包",
@@ -5490,9 +5495,10 @@
       "driveNotDeleted": "无法删除你的 Google 云端硬盘备份。如需删除，请在电脑上打开 Google 云端硬盘，依次进入“设置”和“管理应用”，找到 Provian，然后选择“删除隐藏的应用数据”。"
     },
     "homeScreen": {
-      "beforeWallet": "创建钱包之前，先把 Provian 添加到主屏幕，钱包就会留在这台设备上：轻点“共享”（较新的 iPhone 在 ••• 里），再选“添加到主屏幕”。",
-      "withWallet": "把 Provian 添加到主屏幕，钱包就会留在这台设备上：轻点“共享”（较新的 iPhone 在 ••• 里），再选“添加到主屏幕”，然后在那里用你的备份恢复一次钱包。",
+      "beforeWallet": "创建钱包之前，先把 Provian 添加到主屏幕，钱包就会留在这台设备上：轻点“共享”{{shareIcon}}（较新的 iPhone 在 ••• 里），再选“添加到主屏幕”。",
+      "withWallet": "把 Provian 添加到主屏幕，钱包就会留在这台设备上：轻点“共享”{{shareIcon}}（较新的 iPhone 在 ••• 里），再选“添加到主屏幕”，然后在那里用你的备份恢复一次钱包。",
       "hide": "隐藏",
+      "shareIconLabel": "Safari 的“共享”图标",
       "macBeforeWallet": "创建钱包之前，先把 Provian 添加到程序坞，Safari 就会把它留在这台 Mac 上：选择“文件”，再选“添加到程序坞”。",
       "macWithWallet": "把 Provian 添加到程序坞，Safari 就会把你的钱包留在这台 Mac 上：选择“文件”，再选“添加到程序坞”，然后在那里用备份恢复一次钱包。"
     },
@@ -5503,7 +5509,7 @@
     },
     "passkeyWait": {
       "title": "正在等待你的通行密钥",
-      "body": "浏览器或密码应用还没有显示通行密钥窗口。如果窗口已打开，请在那里完成。如果什么都没出现，说明这台设备目前无法创建或使用通行密钥。",
+      "body": "浏览器仍在等待通行密钥。如果通行密钥窗口已打开，请在那里完成，这可能需要一点时间。如果什么都没出现，说明这台设备目前无法创建或使用通行密钥。",
       "fix": "在 Mac 上，前往“系统设置”→“触控 ID 与密码”添加指纹。在 Windows 上，设置 Windows Hello。也可以使用手机或能保存通行密钥的密码应用。然后取消并重试。",
       "cancel": "取消"
     }

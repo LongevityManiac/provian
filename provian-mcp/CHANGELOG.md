@@ -1,3 +1,7 @@
+## 1.8.1
+
+- README only, no code change: the hiring paragraph states how paying and receipts work.
+
 ## 1.8.0
 
 - The egress environment applies the system's trusted certificates on macOS and Windows too, so a TLS-inspecting proxy works without extra setup.

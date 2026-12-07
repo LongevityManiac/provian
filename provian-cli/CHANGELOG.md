@@ -1,5 +1,9 @@
 # @provian/cli release notes
 
+## 1.12.1
+
+- README only, no code change: the hiring paragraph states how paying and receipts work.
+
 ## 1.12.0
 
 - Breaking: `job-release` requires `--delivery <completion_pe_id>`, the delivery you reviewed. The relay confirms that delivery before the release is signed and refuses if the job's delivery has changed; `--record-only` sends it too. Needs `@provian/agent-sdk` with the same change.

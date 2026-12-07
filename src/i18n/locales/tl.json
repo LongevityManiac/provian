@@ -939,6 +939,7 @@
     "deletionFailedMsg": "May data na hindi na-delete. Pakisubukan ulit o makipag-ugnayan sa support sa hello@provian.ai",
     "cloudBackupKeptTitle": "Iniwan ang cloud backup",
     "cloudBackupKeptMsg": "May backup ang iyong cloud account na ginawa bago ang Oktubre 17, 2026 na hindi nakatala kung aling wallet ito. Maaaring ito lang ang backup ng ibang wallet, kaya hindi ito binura. Nabura na ang iba pang data ng iyong wallet.",
+    "cloudBackupWalletUnknownMsg": "Walang tala ang device na ito kung aling wallet ang hawak nito, kaya walang cloud backup na maiuugnay dito at walang binura. Nabura na ang iba pang data ng device na ito.",
     "relayDeletionFailedTitle": "Hindi pa tapos ang pagbura sa server",
     "relayDeletionFailedMsg": "Hindi kinumpirma ng server ng Provian na natapos nito ang pagbura ng data ng iyong account. Maaaring may bahagi nito na nabura na. Walang nabura sa teleponong ito.\n\nSubukang muli para matapos ang pagbura; ligtas itong ipadala ulit. O burahin ang teleponong ito lamang: mananatili ang anumang natira sa server ng Provian hanggang hilingin mo sa hello@provian.ai na burahin ito.",
     "deleteOnThisPhoneOnly": "Burahin ang Teleponong Ito Lamang",
@@ -2429,6 +2430,7 @@
     "stepVerifyIdentity": "I-verify ang pagkakakilanlan mo",
     "stepGenerateKey": "Bumuo ng secure na key",
     "stepCreateWallet": "Gawin ang wallet mo",
+    "stepRegisterWallet": "I-register ang wallet mo",
     "title": "Ginagawa ang Wallet Mo",
     "subtitle": "Ang mga key mo ay hinango mula sa isang master seed, naka-encrypt na naka-store sa device mo, at awtomatikong naba-back up.",
     "promptAuthenticate": "Mag-authenticate para gawin ang wallet mo",
@@ -2439,6 +2441,7 @@
     "detailSeedFallback": "Fallback mode gamit ang seed phrase",
     "detailKeysExist": "Umiiral na ang mga key",
     "detailKeysDerived": "Nahango na ang mga wallet key",
+    "detailRegisterLater": "Matatapos ito sa background",
     "durationMinutes_one": "{{count}} minuto",
     "durationMinutes_other": "{{count}} minuto",
     "durationSeconds_one": "{{count}} segundo",
@@ -5396,7 +5399,8 @@
       "body": "Ang kopya lang sa browser na ito ang aalisin. Mananatili ang wallet sa iba mong device at sa mga backup mo, at puwede mo itong idagdag ulit dito mula sa phone mo o gamit ang recovery phrase mo. Mananatili ang passkey nito sa passwords app mo. Kung sa browser na ito lang nasa iyo ang wallet na ito at wala kang recovery phrase o backup, mawawala ang wallet at lahat ng laman nito.",
       "confirm": "Alisin",
       "failedTitle": "Hindi naalis ang wallet",
-      "failedBody": "Isara ang ibang Provian tab at subukan ulit, o burahin ang data ng site na ito sa settings ng browser."
+      "failedBody": "Isara ang ibang Provian tab at subukan ulit, o burahin ang data ng site na ito sa settings ng browser.",
+      "unreadable": "Hindi mabasa ang kopya ng wallet mo sa browser na ito, kaya hindi ito mabubuksan dito. Walang inalis. Para magamit muli ang browser na ito, alisin sa ibaba ang kopya ng browser na ito; nananatili ang wallet sa iba mong device at sa mga backup mo."
     },
     "vault": {
       "title": "Protektahan ang wallet mo sa browser na ito",
@@ -5417,7 +5421,8 @@
       "useCreatedPasskey": "Magpatuloy gamit ang passkey na ginawa mo",
       "noPlatform": "Walang nakikitang naka-set up na Touch ID, Face ID o Windows Hello ang browser na ito sa device na ito. Sa Mac, magdagdag ng fingerprint sa System Settings → Touch ID & Password; sa Windows, i-set up ang Windows Hello. Gumagana rin ang iyong phone o isang password app na nagse-save ng passkey.",
       "useExisting": "Gamitin ang Provian passkey na mayroon na ako",
-      "useExistingNote": "Gumawa ka na ba sa ibang computer o sa iyong telepono? Gamitin iyon dito sa halip na gumawa ng bago."
+      "useExistingNote": "Gumawa ka na ba sa ibang computer o sa iyong telepono? Gamitin iyon dito sa halip na gumawa ng bago.",
+      "unreadable": "May kopya ng wallet sa browser na ito na hindi mabasa, kaya hindi pa maidaragdag dito ang ibang wallet. Walang inalis. Alisin muna ang kopyang iyon; nananatili ang wallet sa iba mong device at sa mga backup mo."
     },
     "backup": {
       "title": "I-back up ang wallet mo",
@@ -5489,9 +5494,10 @@
       "driveNotDeleted": "Hindi ma-delete ang backup mo sa Google Drive. Para alisin ito, buksan ang Google Drive sa isang computer, pumunta sa Settings, pagkatapos sa Manage apps, hanapin ang Provian at piliin ang Delete hidden app data."
     },
     "homeScreen": {
-      "beforeWallet": "Idagdag ang Provian sa Home Screen bago mo gawin ang wallet mo, para manatili ito sa device na ito: i-tap ang Share (nasa loob ng ••• sa mas bagong iPhone), pagkatapos ang Add to Home Screen.",
-      "withWallet": "Idagdag ang Provian sa Home Screen para manatili ang wallet mo sa device na ito: i-tap ang Share (nasa loob ng ••• sa mas bagong iPhone), pagkatapos ang Add to Home Screen, at doon ibalik ang wallet mo nang isang beses gamit ang backup mo.",
+      "beforeWallet": "Idagdag ang Provian sa Home Screen bago mo gawin ang wallet mo, para manatili ito sa device na ito: i-tap ang Share {{shareIcon}} (nasa loob ng ••• sa mas bagong iPhone), pagkatapos ang Add to Home Screen.",
+      "withWallet": "Idagdag ang Provian sa Home Screen para manatili ang wallet mo sa device na ito: i-tap ang Share {{shareIcon}} (nasa loob ng ••• sa mas bagong iPhone), pagkatapos ang Add to Home Screen, at doon ibalik ang wallet mo nang isang beses gamit ang backup mo.",
       "hide": "Itago",
+      "shareIconLabel": "Share icon ng Safari",
       "macBeforeWallet": "Idagdag ang Provian sa Dock bago mo gawin ang wallet mo, para itago ito ng Safari sa Mac na ito: piliin ang File, pagkatapos ang Add to Dock.",
       "macWithWallet": "Idagdag ang Provian sa Dock para itago ng Safari ang wallet mo sa Mac na ito: piliin ang File, pagkatapos ang Add to Dock, at i-restore doon nang isang beses ang wallet mo gamit ang backup mo."
     },
@@ -5502,7 +5508,7 @@
     },
     "passkeyWait": {
       "title": "Hinihintay ang iyong passkey",
-      "body": "Hindi pa nagpapakita ang browser o password app mo ng window para sa passkey. Kung may bukas, tapusin mo roon. Kung walang lumabas, wala pang paraan ang device na ito para gumawa o gumamit ng passkey ngayon.",
+      "body": "Naghihintay pa rin ang browser mo sa passkey. Kung may bukas na window para sa passkey, tapusin mo roon; maaaring tumagal ito nang kaunti. Kung walang lumabas, wala pang paraan ang device na ito para gumawa o gumamit ng passkey ngayon.",
       "fix": "Sa Mac, magdagdag ng fingerprint sa System Settings → Touch ID & Password. Sa Windows, i-set up ang Windows Hello. O gamitin ang iyong phone o isang password app na nagse-save ng passkey. Pagkatapos ay i-cancel at subukan ulit.",
       "cancel": "I-cancel"
     }

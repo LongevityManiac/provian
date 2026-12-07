@@ -27,6 +27,13 @@
  *  - against the round-0 screen (WIP ab99afc, with its boolean result and biometricAction import
  *    mocked) the not_finished / unknown / throws / no_access tests fail (one 2-button "nothing has
  *    been deleted" alert, no "Try again", no no_access message) and the Try-again test finds no button.
+ *
+ * The shared local wipe is the real clearLocalWallet.ts, compiled with the same fakes (it used to be a
+ * hand-written copy here, which could not show that the shipped wipe erased the same data). RED
+ * controls, recorded by hand 2026-12-05 against `git show HEAD:src/screens/Settings/DeleteAllDataScreen.tsx`:
+ * "Clear This Phone Only" deleted the backup chosen in the first prompt, an empty address deleted the
+ * cloud account's primary backup, and a cloud deletion that never answered held the wipe forever (all
+ * three fail); the last two cases of that block are the wipe's own and fail against HEAD's clearLocalWallet.
  */
 
 import { describe, expect, it, vi } from 'vitest';
@@ -35,13 +42,16 @@ import { resolve } from 'node:path';
 import ts from 'typescript';
 
 const source = readFileSync(resolve(__dirname, 'DeleteAllDataScreen.tsx'), 'utf8');
+// The real shared local wipe, compiled with the same fakes, so the screen's deletion runs what ships.
+const wipeSource = readFileSync(resolve(__dirname, '../../core/wallet/clearLocalWallet.ts'), 'utf8');
+const WALLET = '0x1111111111111111111111111111111111111111';
 type Node = { type: unknown; props: Record<string, unknown>; children: unknown[] };
 type AlertButton = { text?: string; style?: string; onPress?: () => unknown };
 
 /** What each relay deletion request resolves to, in order (the last one repeats). */
 type RelayOutcome = 'deleted' | 'account_gone' | 'not_finished' | 'unknown' | 'no_access' | 'throws';
 
-type WebOptions = { os?: 'ios' | 'web' | 'android'; driveSignIn?: boolean; cloudDeleteThrows?: boolean };
+type WebOptions = { os?: 'ios' | 'web' | 'android'; driveSignIn?: boolean; cloudDeleteThrows?: boolean; cloudDeleteHangs?: boolean; address?: string; wipeStepFails?: boolean };
 
 function screen(code = source, relayOutcomes: readonly RelayOutcome[] = ['deleted'], web: WebOptions = {}) {
     const state: unknown[] = [];
@@ -52,10 +62,11 @@ function screen(code = source, relayOutcomes: readonly RelayOutcome[] = ['delete
     const deleteCloudBackup = vi.fn(async (_address?: string) => {
         order.push('cloudBackup');
         if (web.cloudDeleteThrows) throw new Error('cloud_sign_in_required');
+        if (web.cloudDeleteHangs) await new Promise(() => undefined);
         return { keptUnidentifiedBackup: false };
     });
     const signInForRecovery = vi.fn(async () => { order.push('driveSignIn'); return web.driveSignIn ?? true; });
-    const deleteWallet = vi.fn(async () => { order.push('deleteWallet'); });
+    const deleteWallet = vi.fn(async () => { order.push('deleteWallet'); if (web.wipeStepFails) throw new Error('seed delete refused'); });
     const reset = vi.fn(() => { order.push('navigate'); });
     const asyncClear = vi.fn(async () => { order.push('asyncStorageClear'); });
     const secureDelete = vi.fn(async (_key: string) => { order.push('secureStoreDelete'); });
@@ -83,7 +94,8 @@ function screen(code = source, relayOutcomes: readonly RelayOutcome[] = ['delete
     const native = Object.fromEntries(['View', 'Text', 'ScrollView', 'TouchableOpacity', 'ActivityIndicator'].map((k) => [k, k]));
     class BiometricNotAvailableError extends Error {}
     class BiometricAuthError extends Error {}
-    const useWalletStore = Object.assign(() => ({ resetOnboarding: vi.fn() }), { getState: () => ({ address: '0xabc' }) });
+    const resetAfterWipe = vi.fn(() => { order.push('storeReset'); });
+    const useWalletStore = Object.assign(() => ({ resetOnboarding: vi.fn() }), { getState: () => ({ address: web.address ?? WALLET, resetAfterWipe }) });
     const imports: Record<string, unknown> = {
         '../../components/ScreenActions': { ActionTouchable: native.TouchableOpacity },
         '../../i18n/displayCopy': { errorDisplayCopy: (value: string) => value },
@@ -111,27 +123,36 @@ function screen(code = source, relayOutcomes: readonly RelayOutcome[] = ['delete
         '../../core/recovery/cloud/ProvianCloudKeychainSync': { signInForRecovery },
         '../../components/BackButton': { default: () => null, BACK_BUTTON_SIZE: 40 },
         '../../platform/wipeWebStorage': { wipeWebStorage: async () => undefined },
-        // The shared local wipe, built from the same mocks so the order of every step is recorded.
-        '../../core/wallet/clearLocalWallet': {
-            clearLocalWallet: async () => {
-                await deleteWallet();
-                await secureDelete('provian_device_key');
-                await clearRelayCredentials();
-                await asyncClear();
-            },
-        },
     };
-    const compiled = ts.transpileModule(code, { compilerOptions: { jsx: ts.JsxEmit.React, module: ts.ModuleKind.CommonJS, esModuleInterop: true } }).outputText;
-    const mod = { exports: {} as { default: (p: { navigation: unknown }) => Node } };
-    new Function('require', 'module', 'exports', compiled)((name: string) => {
-        if (!(name in imports)) throw new Error(`Unmocked import ${name}`);
-        return imports[name];
-    }, mod, mod.exports);
+    const wipeImports: Record<string, unknown> = {
+        '@react-native-async-storage/async-storage': { __esModule: true, default: { clear: asyncClear } },
+        'expo-secure-store': { deleteItemAsync: secureDelete },
+        './WalletCreationService': { __esModule: true, default: { getInstance: () => ({ deleteWallet }) } },
+        '../security/requireBiometric': { clearBiometricFallback: async () => undefined },
+        '../security/hmacAsyncStorage': { forgetHmacKey: () => { order.push('forgetHmacKey'); } },
+        '../meter/phoneMeterRuntime': { disposeMeterForWipe: async () => { order.push('disposeMeter'); } },
+        '../../services/RelayAPIService': { __esModule: true, default: { clearRelayCredentials } },
+        '../../store/walletStore': { useWalletStore },
+        '../../platform/wipeWebStorage': { captureKeptWebItems: () => () => undefined, wipeWebStorage: async () => { order.push('wipeWebStorage'); } },
+    };
+    imports['../../core/wallet/clearLocalWallet'] = load(wipeSource, wipeImports);
+    const mod = { exports: load(code, imports) as { default: (p: { navigation: unknown }) => Node } };
     const navigation = { reset, goBack: vi.fn() };
     return {
         render: () => { cursor = 0; return mod.exports.default({ navigation }); },
         alert, deleteCloudBackup, deleteWallet, reset, requestDataDeletion, clearRelayCredentials, asyncClear, order, requireBiometric, signInForRecovery,
     };
+}
+
+/** Compile a TS(X) module and run it against `imports` (every import must be listed). */
+function load(code: string, imports: Record<string, unknown>): Record<string, unknown> {
+    const compiled = ts.transpileModule(code, { compilerOptions: { jsx: ts.JsxEmit.React, module: ts.ModuleKind.CommonJS, esModuleInterop: true } }).outputText;
+    const mod = { exports: {} as Record<string, unknown> };
+    new Function('require', 'module', 'exports', compiled)((name: string) => {
+        if (!(name in imports)) throw new Error(`Unmocked import ${name}`);
+        return imports[name];
+    }, mod, mod.exports);
+    return mod.exports;
 }
 
 function walk(node: unknown): unknown[] {
@@ -176,10 +197,11 @@ function preFixShape(src: string): string {
         ['await performDeletion(deleteCloudBackupToo);', 'await performDeletion();'],
         ['const performDeletion = async (deleteCloudBackupToo: boolean) => {', 'const performDeletion = async () => {'],
         ['onPress: () => { void handleBiometricAuth(deleteCloudBackupToo); } },', 'onPress: () => { void handleBiometricAuth(); } },'],
-        ['onPress: () => { void wipeThisDevice(deleteCloudBackupToo); },', 'onPress: () => { void wipeThisDevice(); },'],
         ['await wipeThisDevice(deleteCloudBackupToo);', 'await wipeThisDevice();'],
         ['const wipeThisDevice = async (deleteCloudBackupToo: boolean) => {', 'const wipeThisDevice = async () => {'],
-        ['if (deleteCloudBackupToo) {', 'if (deleteCloudShares) {'],
+        ['if (deleteCloudBackupToo && !walletAddress) {', 'if (deleteCloudShares && !walletAddress) {'],
+        ['} else if (deleteCloudBackupToo && walletAddress) {', '} else if (deleteCloudShares && walletAddress) {'],
+        ['onPress: () => { void wipeThisDevice(false); },', 'onPress: () => { void wipeThisDevice(); },'],
     ];
     let out = src;
     for (const [from, to] of swaps) {
@@ -194,7 +216,7 @@ describe('Delete All Data — the cloud-backup choice', () => {
         const s = screen();
         await deleteWith(s, 'deleteData.deleteEverything');
         expect(s.deleteCloudBackup).toHaveBeenCalledTimes(1);
-        expect(s.deleteCloudBackup).toHaveBeenCalledWith('0xabc');
+        expect(s.deleteCloudBackup).toHaveBeenCalledWith(WALLET);
     });
 
     it('"Keep cloud backup" leaves the cloud backup alone', async () => {
@@ -287,7 +309,7 @@ describe('Delete All Data — the web app\'s Google Drive backup', () => {
         await deleteWith(s, 'deleteData.deleteEverything');
         expect(s.signInForRecovery).toHaveBeenCalledTimes(1);
         expect(s.order.indexOf('driveSignIn')).toBeLessThan(s.order.indexOf('relayDelete'));
-        expect(s.deleteCloudBackup).toHaveBeenCalledWith('0xabc');
+        expect(s.deleteCloudBackup).toHaveBeenCalledWith(WALLET);
     });
 
     it('RED: a refused Drive sign-in deletes nothing and says why', async () => {
@@ -334,5 +356,57 @@ describe('Delete All Data — the web app\'s Google Drive backup', () => {
         const s = screen(source, ['deleted'], { os: 'web' });
         await deleteWith(s, 'deleteData.keepCloudBackup');
         expect(s.signInForRecovery).not.toHaveBeenCalled();
+    });
+});
+
+describe('Delete All Data — what a deletion may and may not touch', () => {
+    it('"Clear This Phone Only" never deletes the cloud backup, even after "Delete everything" was chosen', async () => {
+        const s = screen(source, ['not_finished']);
+        await confirmDeletion(s, 'deleteData.deleteEverything');
+        const phoneOnly = (s.alert.mock.calls[2][2] as AlertButton[]).find((b) => b.text === 'deleteData.deleteOnThisPhoneOnly');
+        phoneOnly!.onPress!();
+        await vi.waitFor(() => expect(s.reset).toHaveBeenCalledTimes(1));
+        expect(s.deleteWallet).toHaveBeenCalledTimes(1);
+        expect(s.deleteCloudBackup).not.toHaveBeenCalled();
+    });
+
+    it('with no wallet address on the device, no cloud backup is deleted and the person is told why', async () => {
+        const s = screen(source, ['deleted'], { address: '' });
+        await confirmDeletion(s, 'deleteData.deleteEverything');
+        expect(s.deleteCloudBackup).not.toHaveBeenCalled();
+        const last = s.alert.mock.calls.at(-1)!;
+        expect(last[1]).toBe('deleteData.cloudBackupWalletUnknownMsg');
+        (last[2] as AlertButton[])[0].onPress!();
+        expect(s.reset).toHaveBeenCalledTimes(1);
+    });
+
+    it('a cloud deletion that never answers does not hold the local wipe: after the limit it is reported as not deleted', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        try {
+            const s = screen(source, ['deleted'], { os: 'web', cloudDeleteHangs: true });
+            const done = confirmDeletion(s, 'deleteData.deleteEverything');
+            await vi.advanceTimersByTimeAsync(31_000);
+            await done;
+            expect(s.deleteWallet).toHaveBeenCalledTimes(1);
+            expect(s.alert.mock.calls.at(-1)?.[1]).toBe('webApp.deleteData.driveNotDeleted');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('a local wipe step that fails is reported, never shown as a finished deletion', async () => {
+        const s = screen(source, ['deleted'], { wipeStepFails: true });
+        await confirmDeletion(s, 'deleteData.keepCloudBackup');
+        expect(s.reset).not.toHaveBeenCalled();
+        expect(s.alert.mock.calls.at(-1)?.[0]).toBe('deleteData.deletionFailed');
+        expect(s.alert.mock.calls.at(-1)?.[1]).toBe('deleteData.deletionFailedMsg');
+    });
+
+    it('the meter stops before the seed goes, and the store is reset before the settings clear', async () => {
+        const s = screen(source, ['deleted']);
+        await deleteWith(s, 'deleteData.keepCloudBackup');
+        expect(s.order.indexOf('disposeMeter')).toBeLessThan(s.order.indexOf('deleteWallet'));
+        expect(s.order.indexOf('storeReset')).toBeLessThan(s.order.indexOf('asyncStorageClear'));
+        expect(s.order.indexOf('forgetHmacKey')).toBeGreaterThan(-1);
     });
 });

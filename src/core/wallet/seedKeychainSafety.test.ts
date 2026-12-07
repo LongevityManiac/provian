@@ -1437,3 +1437,30 @@ describe('build without the native store keeps the previous behaviour', () => {
         expect(await readSeed()).toBe(mnemonic);
     });
 });
+
+// The wallet wipe (Delete All Data, Remove from browser) used to swallow a refused seed delete, so a
+// wipe that left the seed on the device reported success. RED control, recorded by hand 2026-12-05:
+// against `git show HEAD:src/core/wallet/secureSeedStore.ts` and HEAD's SeedManager.deleteAll, the first
+// case fails (deleteWallet resolves with the seed still stored).
+describe('the wallet wipe reports a seed it could not delete', () => {
+    it('a refused seed delete fails the wipe, after every other item was attempted', async () => {
+        await installF14Wallet(M_A);
+        models.expoFaults.deleteThrowsOnce = true;
+        models.flags.clearing = true; // the user's explicit, confirmed destruction of the wallet
+        await expect(WalletCreationService.getInstance().deleteWallet()).rejects.toThrow();
+        expect(models.expoItems.has(LEGACY)).toBe(true);
+        // The retry finishes it: the seed is gone and nothing is reported.
+        await WalletCreationService.getInstance().deleteWallet();
+        models.flags.clearing = false;
+        expect(models.expoItems.has(LEGACY)).toBe(false);
+    });
+
+    it('a wipe with nothing stored, or everything deleted, reports nothing', async () => {
+        await installMigratedWallet(M_A);
+        models.flags.clearing = true;
+        await WalletCreationService.getInstance().deleteWallet();
+        await WalletCreationService.getInstance().deleteWallet();
+        models.flags.clearing = false;
+        expect(models.nativeItems.size).toBe(0);
+    });
+});

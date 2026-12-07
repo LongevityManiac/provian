@@ -8,6 +8,7 @@
  *                      or the Dock (Mac): none outside Safari or inside the added app; before a
  *                      wallet exists in this tab, "add it first"; once one exists, "add it, then
  *                      restore once from your backup" (the added app's storage is its own).
+ *   splitAtShareIcon   the Home Screen line cut where Safari's Share icon is drawn as a picture.
  *   restoreQrLast      "I already have a Provian wallet": in a phone or tablet browser the QR code
  *                      goes below the other options (a phone cannot scan its own screen); on a
  *                      computer it stays first.
@@ -30,6 +31,17 @@ export function homeScreenHintKey(safari: 'ios' | 'mac' | null, homeScreenApp: b
     if (!safari || homeScreenApp) return null;
     if (safari === 'mac') return walletHere ? 'webApp.homeScreen.macWithWallet' : 'webApp.homeScreen.macBeforeWallet';
     return walletHere ? 'webApp.homeScreen.withWallet' : 'webApp.homeScreen.beforeWallet';
+}
+
+/**
+ * Where Safari's Share icon is drawn inside the Home Screen line: the iPhone copy carries a
+ * `{{shareIcon}}` slot right after the word for Share, filled with this marker and split on it, so the
+ * icon sits in the sentence as a picture of what to tap. A translation without the slot shows no icon.
+ */
+export const SHARE_ICON_SLOT = '\u2063shareIcon\u2063';
+
+export function splitAtShareIcon(text: string): string[] {
+    return text.split(SHARE_ICON_SLOT);
 }
 
 export function restoreQrLast(web: boolean, handheld: boolean): boolean {

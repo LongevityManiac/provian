@@ -9,7 +9,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { COLORS, SPACING, BORDER_RADIUS, GRADIENTS } from '../../constants/theme';
 import SeedManager from '../../core/wallet/SeedManager';
-import { cloudBackupStatus } from '../../core/recovery/cloud/CloudBackupV2';
+import { cloudBackupStatus, lastBackupFor } from '../../core/recovery/cloud/CloudBackupV2';
+import { hasPasskeyBackupMark } from '../../core/recovery/passkeyBackupMark';
 import { useWalletStore } from '../../store/walletStore';
 import { getItemHmac } from '../../core/security/hmacAsyncStorage';
 import BackButton, { BACK_BUTTON_SIZE } from '../../components/BackButton';
@@ -35,22 +36,23 @@ const BackupAndRecoveryScreen = ({ navigation }: any) => {
         // the user into thinking they have a current backup or have exported
         // their seed when they have not. backup_skipped is a soft preference
         // and stays in plain AsyncStorage.
-        const [deviceKey, cloud, skipped, lastAt, exported] = await Promise.all([
+        const address = useWalletStore.getState().address;
+        const [deviceKey, cloud, skipped, last, exported] = await Promise.all([
             SeedManager.hasSeed().catch(() => false),
             // A pre-2026-10-17 backup names no wallet: shown as this wallet's, as before (display
             // only — the restore gate requires proof,).
-            (async () => {
-                const address = useWalletStore.getState().address;
-                return address ? (await cloudBackupStatus(address)) !== 'missing' : false;
-            })().catch(() => false),
+            (async () => address ? (await cloudBackupStatus(address)) !== 'missing' : false)().catch(() => false),
             AsyncStorage.getItem('@provian_backup_skipped').catch(() => null),
-            getItemHmac<string>('@provian_last_cloud_backup_at').catch(() => null),
+            // This wallet's last backup only: a time recorded for another wallet is never shown.
+            address ? lastBackupFor(address).catch(() => ({ at: null, legacy: false })) : Promise.resolve({ at: null, legacy: false }),
             getItemHmac<boolean>('@provian_seed_phrase_exported').catch(() => null),
         ]);
         // Web app: a passkey backup of this wallet counts as its backup (Provian stores it, sealed).
-        const passkeyMark = Platform.OS === 'web' ? await AsyncStorage.getItem('@provian_web_passkey_backup_v1').catch(() => null) : null;
-        const address = useWalletStore.getState().address;
-        setPasskeyBackup(!!passkeyMark && !!address && passkeyMark === address.toLowerCase());
+        const passkey = Platform.OS === 'web' && !!address && await hasPasskeyBackupMark(address).catch(() => false);
+        setPasskeyBackup(passkey);
+        // A time recorded before backups were recorded per wallet names no wallet: shown only when
+        // this wallet is known to hold a backup.
+        const lastAt = last.legacy ? (cloud || passkey ? last.at : null) : last.at;
         setState({
             deviceKey,
             cloudBackup: cloud,

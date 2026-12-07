@@ -53,6 +53,7 @@ import RelayAPIService from '../../services/RelayAPIService'; // [M-15]
 import ProvenanceEnvelopeManager from '../../core/provenance/ProvenanceEnvelopeManager';
 import BackButton from '../../components/BackButton';
 import { walletCreateFailureKey } from '../../core/wallet/walletCreateFailureText';
+import { holdSlowStepNotice } from '../../core/ui/slowStep';
 
 type StepStatus = 'pending' | 'active' | 'done' | 'error';
 
@@ -128,6 +129,7 @@ const BiometricSetupScreen = ({ navigation, route }: any) => {
         { id: 'biometric', label: t('biometricSetup.stepVerifyIdentity'), icon: 'finger-print', status: 'pending' },
         { id: 'keygen', label: t('biometricSetup.stepGenerateKey'), icon: 'key', status: 'pending' },
         { id: 'wallet', label: t('biometricSetup.stepCreateWallet'), icon: 'wallet', status: 'pending' },
+        { id: 'register', label: t('biometricSetup.stepRegisterWallet'), icon: 'cloud-upload', status: 'pending' },
     ]);
     const [error, setError] = useState<string | null>(null);
     const [walletResult, setWalletResult] = useState<WalletCreationResult | null>(null);
@@ -317,11 +319,20 @@ const BiometricSetupScreen = ({ navigation, route }: any) => {
         // The new address needs a wallet-key proof. Attempt registration inside the SAME approved
         // action that created/read the seed, before its capability is revoked or setup advances.
         // Registration failure is non-fatal; the existing launch/unlock paths retry it later.
+        // It runs as its own visible step: recording on Base can take up to a minute, and with
+        // every other step already checked the screen would otherwise look finished and stuck.
+        // The step says it in place, so the bottom notice is held for the same wait.
+        updateStep('register', 'active', t('slowStep.ownership_on_chain'));
+        const releaseNotice = holdSlowStepNotice();
+        let registered = false;
         try {
-            await RelayAPIService.ensureHumanWalletRegistered(walletAddress, undefined, biometricAction);
+            registered = await RelayAPIService.ensureHumanWalletRegistered(walletAddress, undefined, biometricAction);
         } catch {
             // Keep the locally created wallet and continue through mandatory backup.
+        } finally {
+            releaseNotice();
         }
+        updateStep('register', 'done', registered ? undefined : t('biometricSetup.detailRegisterLater'));
 
         // Mark device key as created for recovery status tracking
         await AsyncStorage.setItem('@provian_device_key_created', 'true');

@@ -6,12 +6,18 @@
  * its recovery phrase finished onboarding with or without one — it only raised a banner. The
  * phrase-restore path now marks the wallet as owing a backup and routes to the backup screen;
  * the mark persists, so a force-quit on that screen lands on it again at the next unlock
- * rather than in the app. The mark clears only once this wallet's backup exists: a cloud backup, or
- * (where no cloud is available) a recovery phrase the person wrote down and proved (`phraseBackup`).
+ * rather than in the app. The mark clears only once this wallet's backup exists: a cloud backup, a
+ * passkey backup (web app), or a recovery phrase the person wrote down and proved (`phraseBackup`).
+ *
+ * How the wallet arrived decides what counts. A typed phrase is a backup: the person holds every word.
+ * A passkey restore counts through its own passkey backup, which the restore just opened. A wallet
+ * handed over by QR code counts as nothing: the person never saw the words, so it goes through the
+ * required backup like a new wallet unless a backup of it already exists.
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { hasPhraseBackup, markPhraseBackupConfirmed } from '../phraseBackup';
+import { hasPasskeyBackupMark, markPasskeyBackup } from '../passkeyBackupMark';
 
 export const BACKUP_REQUIRED_KEY = '@provian_cloud_backup_required_v1';
 
@@ -53,7 +59,8 @@ export function decideBackupGate(input: {
 /**
  * Resolve the gate for the wallet on the phone. `hasBackup` is CloudBackupV2.hasCloudBackup,
  * injected so this module stays free of the native backup graph. A confirmed recovery-phrase
- * backup of this wallet (the fallback when no cloud is available) counts as its backup.
+ * backup of this wallet (the fallback when no cloud is available) or its passkey backup (web app)
+ * counts as its backup.
  */
 export async function resolveBackupGate(
     currentAddress: string | null,
@@ -64,6 +71,7 @@ export async function resolveBackupGate(
     let backedUp: boolean | null = null;
     if (currentAddress && pendingAddress === currentAddress.toLowerCase()) {
         backedUp = (await hasPhraseBackup(currentAddress).catch(() => false))
+            || (await hasPasskeyBackupMark(currentAddress).catch(() => false))
             ? true
             : await hasBackup(currentAddress).catch(() => null);
     }
@@ -72,15 +80,24 @@ export async function resolveBackupGate(
     return decision.route;
 }
 
+/** How a restored wallet's phrase reached this device. */
+export type RestoreSource = 'typed' | 'passkey' | 'handoff';
+
 /**
- * Where a wallet just restored from its recovery phrase goes. The person typed every word of the
- * phrase, which proves they hold it more fully than the three-word check does, so the phrase is
- * this wallet's backup and the wallet opens; no second backup is asked for.
+ * Where a wallet just restored goes, by how its phrase arrived:
+ *  - typed: the person typed every word, which proves they hold it more fully than the three-word
+ *    check does, so the phrase is this wallet's backup;
+ *  - passkey: the passkey backup the restore just opened is this wallet's backup (never recorded as
+ *    a confirmed phrase: the person did not see the words);
+ *  - handoff: a wallet received by QR code has no backup from the handoff; it opens only if a backup
+ *    of it already exists, and otherwise goes to the required backup like a new wallet.
  */
-export async function routeAfterPhraseRestore(
+export async function routeAfterRestore(
     address: string,
+    source: RestoreSource,
     hasBackup: (address: string) => Promise<boolean>,
 ): Promise<'app' | 'backup'> {
-    await markPhraseBackupConfirmed(address);
+    if (source === 'typed') await markPhraseBackupConfirmed(address);
+    else if (source === 'passkey') await markPasskeyBackup(address);
     return resolveBackupGate(address, hasBackup);
 }

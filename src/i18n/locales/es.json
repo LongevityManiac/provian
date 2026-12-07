@@ -939,6 +939,7 @@
     "deletionFailedMsg": "Algunos datos no pudieron eliminarse. Intenta de nuevo o contacta soporte en hello@provian.ai",
     "cloudBackupKeptTitle": "Copia en la nube conservada",
     "cloudBackupKeptMsg": "Tu cuenta en la nube tiene una copia de seguridad anterior al 17 de octubre de 2026 que no indica a qué billetera pertenece. Puede ser la única copia de otra billetera, así que no se eliminó. El resto de los datos de tu billetera se borró.",
+    "cloudBackupWalletUnknownMsg": "Este dispositivo no tiene registro de qué billetera tenía, así que ninguna copia de seguridad en la nube pudo vincularse a ella y no se eliminó ninguna. El resto de los datos de este dispositivo se borró.",
     "relayDeletionFailedTitle": "Eliminación en el servidor sin terminar",
     "relayDeletionFailedMsg": "El servidor de Provian no confirmó que terminó de eliminar los datos de tu cuenta. Es posible que una parte ya se haya eliminado. No se ha eliminado nada de este teléfono.\n\nInténtalo de nuevo para terminar la eliminación; enviarla otra vez es seguro. O borra solo este teléfono: lo que quede en el servidor de Provian se conservará hasta que pidas a hello@provian.ai que lo elimine.",
     "deleteOnThisPhoneOnly": "Borrar solo este teléfono",
@@ -2429,6 +2430,7 @@
     "stepVerifyIdentity": "Verifica tu identidad",
     "stepGenerateKey": "Genera una clave segura",
     "stepCreateWallet": "Crea tu billetera",
+    "stepRegisterWallet": "Registra tu billetera",
     "title": "Creando tu billetera",
     "subtitle": "Tus claves se derivan de una semilla maestra, se guardan cifradas en tu dispositivo y se respaldan automáticamente.",
     "promptAuthenticate": "Autentícate para crear tu billetera",
@@ -2439,6 +2441,7 @@
     "detailSeedFallback": "Modo alternativo con frase semilla",
     "detailKeysExist": "Las claves ya existen",
     "detailKeysDerived": "Claves de billetera derivadas",
+    "detailRegisterLater": "Se completará en segundo plano",
     "durationMinutes_one": "{{count}} minuto",
     "durationMinutes_other": "{{count}} minutos",
     "durationSeconds_one": "{{count}} segundo",
@@ -5396,7 +5399,8 @@
       "body": "Solo se quita la copia de este navegador. La billetera sigue en tus otros dispositivos y en tus copias de seguridad, y puedes volver a añadirla aquí desde tu teléfono o con tu frase de recuperación. Su llave de acceso sigue en tu app de contraseñas. Si este navegador es el único lugar donde tienes esta billetera y no tienes frase de recuperación ni copia de seguridad, perderás la billetera y todo lo que contiene.",
       "confirm": "Quitar",
       "failedTitle": "No se pudo quitar la billetera",
-      "failedBody": "Cierra las demás pestañas de Provian y vuelve a intentarlo, o borra los datos de este sitio en la configuración del navegador."
+      "failedBody": "Cierra las demás pestañas de Provian y vuelve a intentarlo, o borra los datos de este sitio en la configuración del navegador.",
+      "unreadable": "La copia de tu billetera en este navegador no se puede leer, así que no se puede abrir aquí. No se ha eliminado nada. Para volver a usar este navegador, elimina abajo la copia de este navegador; la billetera sigue en tus otros dispositivos y en tus copias de seguridad."
     },
     "vault": {
       "title": "Protege tu billetera en este navegador",
@@ -5417,7 +5421,8 @@
       "useCreatedPasskey": "Continuar con la llave de acceso que creaste",
       "noPlatform": "Este navegador no detecta Touch ID, Face ID ni Windows Hello configurados en este dispositivo. En un Mac, añade una huella en Ajustes del Sistema → Touch ID y contraseña; en Windows, configura Windows Hello. También sirven tu teléfono o una app de contraseñas que guarde llaves de acceso.",
       "useExisting": "Usar la llave de acceso de Provian que ya tengo",
-      "useExistingNote": "¿Creaste una en otra computadora o en tu teléfono? Úsala aquí en lugar de crear otra."
+      "useExistingNote": "¿Creaste una en otra computadora o en tu teléfono? Úsala aquí en lugar de crear otra.",
+      "unreadable": "Este navegador guarda una copia de una billetera que no se puede leer, así que todavía no se puede añadir otra billetera aquí. No se ha eliminado nada. Primero elimina esa copia; la billetera sigue en tus otros dispositivos y en tus copias de seguridad."
     },
     "backup": {
       "title": "Respalda tu billetera",
@@ -5489,9 +5494,10 @@
       "driveNotDeleted": "No se pudo eliminar tu respaldo de Google Drive. Para quitarlo, abre Google Drive en una computadora, ve a Configuración y luego a Administrar apps, busca Provian y elige Borrar datos ocultos de la app."
     },
     "homeScreen": {
-      "beforeWallet": "Agrega Provian a tu pantalla de inicio antes de crear tu billetera, para que se quede en este dispositivo: toca Compartir (dentro de ••• en los iPhone más nuevos) y luego Agregar a inicio.",
-      "withWallet": "Agrega Provian a tu pantalla de inicio para que tu billetera se quede en este dispositivo: toca Compartir (dentro de ••• en los iPhone más nuevos), luego Agregar a inicio, y restaura ahí tu billetera una vez con tu respaldo.",
+      "beforeWallet": "Agrega Provian a tu pantalla de inicio antes de crear tu billetera, para que se quede en este dispositivo: toca Compartir {{shareIcon}} (dentro de ••• en los iPhone más nuevos) y luego Agregar a inicio.",
+      "withWallet": "Agrega Provian a tu pantalla de inicio para que tu billetera se quede en este dispositivo: toca Compartir {{shareIcon}} (dentro de ••• en los iPhone más nuevos), luego Agregar a inicio, y restaura ahí tu billetera una vez con tu respaldo.",
       "hide": "Ocultar",
+      "shareIconLabel": "Icono Compartir de Safari",
       "macBeforeWallet": "Agrega Provian al Dock antes de crear tu billetera, para que Safari la conserve en este Mac: elige Archivo y luego Agregar al Dock.",
       "macWithWallet": "Agrega Provian al Dock para que Safari conserve tu billetera en este Mac: elige Archivo, luego Agregar al Dock, y restaura allí tu billetera una vez con tu respaldo."
     },
@@ -5502,7 +5508,7 @@
     },
     "passkeyWait": {
       "title": "Esperando tu llave de acceso",
-      "body": "Tu navegador o tu app de contraseñas aún no ha mostrado una ventana de llave de acceso. Si hay una abierta, termina ahí. Si no apareció nada, este dispositivo no tiene ahora forma de crear o usar la llave de acceso.",
+      "body": "Tu navegador sigue esperando la llave de acceso. Si hay una ventana de llave de acceso abierta, termina ahí; puede tardar un momento. Si no apareció nada, este dispositivo no tiene ahora forma de crear o usar la llave de acceso.",
       "fix": "En un Mac, añade una huella en Ajustes del Sistema → Touch ID y contraseña. En Windows, configura Windows Hello. O usa tu teléfono o una app de contraseñas que guarde llaves de acceso. Después cancela e inténtalo de nuevo.",
       "cancel": "Cancelar"
     }

@@ -1,38 +1,62 @@
 /**
- * A passkey backup made in the web app shows as the wallet's last backup, as a Drive backup does.
- * (Backup & Recovery read "Last backup: Never" right after one.)
+ * "Last backup" belongs to the wallet it was made for. A backup made of wallet A (a Drive backup, or
+ * the web app's passkey backup) shows as A's last backup; wallet B on the same device never shows
+ * A's date. A time recorded before backups were recorded per wallet names no wallet and comes back
+ * marked `legacy`, for the screen to show only with its own proof that this wallet is backed up.
+ *
+ * Runs the real CloudBackupV2 timestamp writer and reader over a real HMAC-signed store (only the
+ * device storage is faked).
+ *
+ * RED control, recorded by hand 2026-12-05 against `git show HEAD:src/core/recovery/cloud/CloudBackupV2.ts`:
+ * HEAD has no per-wallet reader (lastBackupFor is undefined) and its writer stores one device-wide
+ * time, so "wallet B never shows wallet A's date" fails.
  */
-import { readFileSync } from 'fs';
-import { resolve } from 'path';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const hmac = vi.hoisted(() => ({ store: new Map<string, unknown>() }));
-vi.mock('../../../core/security/hmacAsyncStorage', () => ({
-    setItemHmac: async (k: string, v: unknown) => { hmac.store.set(k, v); },
-    getItemHmac: async (k: string) => hmac.store.get(k) ?? null,
+const fx = vi.hoisted(() => ({ storage: new Map<string, string>(), secure: new Map<string, string>() }));
+vi.mock('@react-native-async-storage/async-storage', () => ({ default: {
+    getItem: async (k: string) => fx.storage.get(k) ?? null,
+    setItem: async (k: string, v: string) => { fx.storage.set(k, v); },
+    removeItem: async (k: string) => { fx.storage.delete(k); },
+} }));
+vi.mock('expo-secure-store', () => ({
+    WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
+    getItemAsync: async (k: string) => fx.secure.get(k) ?? null,
+    setItemAsync: async (k: string, v: string) => { fx.secure.set(k, v); },
+    deleteItemAsync: async (k: string) => { fx.secure.delete(k); },
 }));
+vi.mock('../../../core/wallet/SeedManager', () => ({ default: { getBackupIdentityAddress: async () => null } }));
 
-const SRC = resolve(__dirname, '../../..');
+const { recordBackupMadeNow, lastBackupFor } = await import('../../../core/recovery/cloud/CloudBackupV2');
+const { setItemHmac } = await import('../../../core/security/hmacAsyncStorage');
 
-describe('the last backup after a web passkey backup', () => {
-    it('RED: the passkey backup records the time right after it is stored', () => {
-        const screen = readFileSync(resolve(SRC, 'screens/Onboarding/CloudBackupConfirmScreen.web.tsx'), 'utf8');
-        const stored = screen.indexOf('await makePasskeyBackup(');
-        const recorded = screen.indexOf('await recordBackupMadeNow();', stored);
-        expect(stored).toBeGreaterThan(-1);
-        expect(recorded).toBeGreaterThan(stored);
-        // Inside the same step that stores it: a backup that failed records nothing.
-        expect(screen.slice(stored, recorded)).not.toMatch(/catch \(/);
+const A = '0xAaAaaAAAaAaaAaAaAAAAAAAAAaAAAaaaAAaaaaAa';
+const B = '0xbBbBBBbbBbBBbbbBbbbBbBBBBbbbbbBbBBbBbbBb';
+
+beforeEach(() => { fx.storage.clear(); });
+
+describe('the last backup, per wallet', () => {
+    it('a backup of wallet A shows as A\'s last backup, just made', async () => {
+        const before = Date.now();
+        await recordBackupMadeNow(A);
+        const last = await lastBackupFor(A);
+        expect(last.legacy).toBe(false);
+        expect(Date.parse(last.at!)).toBeGreaterThanOrEqual(before - 1000);
+        // Case does not matter: the same wallet.
+        expect((await lastBackupFor(A.toLowerCase())).at).toBe(last.at);
     });
 
-    it('recordBackupMadeNow writes the time Backup & Recovery reads', async () => {
-        const { recordBackupMadeNow } = await import('../../../core/recovery/cloud/CloudBackupV2');
-        const before = Date.now();
-        await recordBackupMadeNow();
-        const at = hmac.store.get('@provian_last_cloud_backup_at');
-        expect(typeof at).toBe('string');
-        expect(Date.parse(at as string)).toBeGreaterThanOrEqual(before - 1000);
-        const settings = readFileSync(resolve(SRC, 'screens/Settings/BackupAndRecoveryScreen.tsx'), 'utf8');
-        expect(settings).toContain("getItemHmac<string>('@provian_last_cloud_backup_at')");
+    it('RED: wallet B never shows wallet A\'s date', async () => {
+        await recordBackupMadeNow(A);
+        expect(await lastBackupFor(B)).toEqual({ at: null, legacy: false });
+    });
+
+    it('nothing recorded is "never"', async () => {
+        expect(await lastBackupFor(A)).toEqual({ at: null, legacy: false });
+    });
+
+    it('a device-wide time from before backups were recorded per wallet comes back marked legacy', async () => {
+        await setItemHmac('@provian_last_cloud_backup_at', '2026-11-01T00:00:00.000Z');
+        expect(await lastBackupFor(B)).toEqual({ at: '2026-11-01T00:00:00.000Z', legacy: true });
     });
 });

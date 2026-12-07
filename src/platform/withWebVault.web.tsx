@@ -11,7 +11,9 @@
  *
  * Someone who already has a Provian passkey (made on another computer, synced from their phone or
  * a password app) can use it here instead of making another: any Provian passkey on this site may
- * answer, as long as it gives its PRF secret.
+ * answer, as long as it gives its PRF secret. When that passkey backs up a wallet, that wallet is the
+ * one this browser opens (it is restored, never replaced by a new one); only a passkey that backs up
+ * no wallet lets the screen go on as it would with a new passkey.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, TextInput, StyleSheet, ActivityIndicator } from 'react-native';
@@ -22,17 +24,28 @@ import { ActionTouchable } from '../components/ScreenActions';
 import BackButton from '../components/BackButton';
 import KeyboardSafeScrollView from '../components/KeyboardSafeScrollView';
 import { COLORS, SPACING, BORDER_RADIUS } from '../constants/theme';
-import { createVault, hasUnfinishedPasskey, hasVault, PasskeyNoPrfError } from './web/webVault';
-import { vaultFromExistingPasskey, type PasskeyRestoreRelay } from './web/passkeyBackup';
+import { createVault, hasUnfinishedPasskey, hasVault, PasskeyNoPrfError, vaultPresence, VaultUnreadableError } from './web/webVault';
+import UnreadableVaultRemove from './web/UnreadableVaultRemove';
+import {
+    PasskeyAttemptAbandonedError,
+    PasskeyBackupOfflineError,
+    PasskeyBackupWrongPinError,
+    vaultFromExistingPasskey,
+    type ExistingPasskeyResult,
+    type PasskeyRestoreRelay,
+} from './web/passkeyBackup';
 import { PasskeyCancelledError, PasskeyUnavailableError, platformAuthenticatorAvailable, prfSupport, webAuthnAvailable } from './web/passkey';
 import { MAX_PIN_LENGTH, MIN_PIN_LENGTH, pinIsAcceptable } from './web/keyDerivation';
 
 /** A relay challenge lives five minutes; one is kept ready so the passkey sheet opens inside the click. */
 const CHALLENGE_REFRESH_MS = 4 * 60 * 1000;
 
-type ScreenProps = { navigation: { goBack(): void; canGoBack(): boolean; navigate(name: string): void } } & Record<string, unknown>;
+type ScreenProps = {
+    navigation: { goBack(): void; canGoBack(): boolean; navigate(name: string): void; replace(name: string, params?: Record<string, unknown>): void };
+    route?: { params?: { restoredMnemonic?: string } };
+} & Record<string, unknown>;
 
-export function WebVaultSetup({ onDone, onBack }: { onDone: () => void; onBack?: () => void }): React.ReactElement {
+export function WebVaultSetup({ onDone, onBack }: { onDone: (result: ExistingPasskeyResult) => void; onBack?: () => void }): React.ReactElement {
     const { t } = useTranslation();
     const [pin, setPin] = useState('');
     const [confirm, setConfirm] = useState('');
@@ -51,6 +64,12 @@ export function WebVaultSetup({ onDone, onBack }: { onDone: () => void; onBack?:
         return () => { live = false; };
     }, []);
     const supported = webAuthnAvailable() && prf !== 'no';
+    // A vault record this browser cannot read is never written over: it must be removed first.
+    const [unreadable, setUnreadable] = useState(() => vaultPresence() === 'unreadable');
+    // Each attempt's answer is used only while the screen is still here and no newer attempt began.
+    const live = useRef(true);
+    const attempt = useRef(0);
+    useEffect(() => () => { live.current = false; }, []);
     const challenge = useRef<string | null>(null);
     const refreshChallenge = useCallback(async () => {
         try {
@@ -67,9 +86,14 @@ export function WebVaultSetup({ onDone, onBack }: { onDone: () => void; onBack?:
     }, [refreshChallenge]);
 
     const failed = (err: unknown) => {
+        if (!live.current) return;
         setBusy(false);
         setResume(hasUnfinishedPasskey());
+        if (err instanceof PasskeyAttemptAbandonedError) return;
+        if (err instanceof VaultUnreadableError) { setUnreadable(true); return; }
         if (err instanceof PasskeyCancelledError) setError(t('webApp.vault.passkeyCancelled'));
+        else if (err instanceof PasskeyBackupOfflineError) setError(t('webApp.restore.offline'));
+        else if (err instanceof PasskeyBackupWrongPinError) setError(t('webApp.restore.wrongPin'));
         else if (err instanceof PasskeyUnavailableError) setError(t('webApp.vault.noPasskeys'));
         else if (err instanceof PasskeyNoPrfError) setError(t('webApp.vault.noPrf'));
         else setError(t('webApp.vault.failed', { message: err instanceof Error ? err.message : String(err) }));
@@ -83,14 +107,17 @@ export function WebVaultSetup({ onDone, onBack }: { onDone: () => void; onBack?:
         setError(null);
         const current = challenge.current;
         challenge.current = null;
+        const mine = ++attempt.current;
+        const isCurrent = () => live.current && attempt.current === mine;
         try {
             const relay: Pick<PasskeyRestoreRelay, 'fetchPasskeyBackup'> = {
                 fetchPasskeyBackup: async (assertion) => (await import('../services/RelayAPIService')).default.fetchPasskeyBackup(assertion),
             };
-            await vaultFromExistingPasskey(pin, current, relay);
+            const result = await vaultFromExistingPasskey(pin, current, relay, isCurrent);
+            if (!isCurrent()) return;
             setPin('');
             setConfirm('');
-            onDone();
+            onDone(result);
         } catch (err) {
             void refreshChallenge();
             failed(err);
@@ -103,11 +130,12 @@ export function WebVaultSetup({ onDone, onBack }: { onDone: () => void; onBack?:
         if (pin !== confirm) { setError(t('webApp.vault.pinMismatch')); return; }
         setBusy(true);
         setError(null);
+        ++attempt.current;
         try {
             await createVault(pin, t('webApp.vault.passkeyName'));
             setPin('');
             setConfirm('');
-            onDone();
+            onDone({ kind: 'vault' });
         } catch (err) {
             failed(err);
         }
@@ -120,7 +148,9 @@ export function WebVaultSetup({ onDone, onBack }: { onDone: () => void; onBack?:
                 <View style={styles.icon}><Ionicons name="finger-print" size={44} color={COLORS.primary} /></View>
                 <Text style={styles.title} accessibilityRole="header">{t('webApp.vault.title')}</Text>
                 <Text style={styles.body}>{t('webApp.vault.body')}</Text>
-                {!supported ? (
+                {unreadable ? (
+                    <UnreadableVaultRemove onRemoved={() => { setUnreadable(false); setError(null); setResume(hasUnfinishedPasskey()); }} />
+                ) : !supported ? (
                     <Text style={styles.error}>{t(webAuthnAvailable() ? 'webApp.vault.prfUnsupported' : 'webApp.vault.noPasskeys')}</Text>
                 ) : (
                     <>
@@ -157,7 +187,17 @@ export default function withWebVault<C>(Screen: C): C {
         const [ready, setReady] = useState(hasVault());
         if (ready) return <Inner {...props} />;
         const back = () => (props.navigation.canGoBack() ? props.navigation.goBack() : props.navigation.navigate('Onboarding'));
-        return <WebVaultSetup onDone={() => setReady(true)} onBack={back} />;
+        const done = (result: ExistingPasskeyResult) => {
+            // The passkey backs up a wallet: open that wallet (restored, as the passkey restore does),
+            // never a new one beside it. A screen already restoring a phrase it was handed keeps it.
+            const handedIn = typeof props.route?.params?.restoredMnemonic === 'string';
+            if (result.kind === 'wallet' && !handedIn) {
+                props.navigation.replace('ImportRecoveryPhrase', { restoredMnemonic: result.mnemonic, restoredFrom: 'passkey' });
+                return;
+            }
+            setReady(true);
+        };
+        return <WebVaultSetup onDone={done} onBack={back} />;
     }
     WebVaultGate.displayName = `withWebVault(${Inner.displayName ?? Inner.name ?? 'Screen'})`;
     return WebVaultGate as unknown as C;

@@ -20,6 +20,7 @@ import ProvenanceEnvelopeManager from '../../core/provenance/ProvenanceEnvelopeM
 // evaluateCryptoTransaction and the shelved AGENT_CRYPTO_AUTHORITY guard.
 import UserProtectionManager, { TransactionWarning } from '../../core/protection/UserProtectionManager';
 import CoercionDetector from '../../core/security/CoercionDetector';
+import CoercionWatch from '../../core/security/CoercionWatch';
 import RiskEngine from '../../core/risk/RiskEngine';
 import { requireBiometric, BiometricAuthError, BiometricNotAvailableError } from '../../core/security/requireBiometric';
 import AddressHistoryService, { Contact, ChainType as ContactChainType } from '../../core/protection/AddressHistoryService';
@@ -940,6 +941,7 @@ const SendScreen = ({ navigation, route }: any) => {
     }
 
     return (
+        <CoercionWatch>
         <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background }]}>
             <LinearGradient
                 colors={backgroundGradient}
@@ -1484,6 +1486,7 @@ const SendScreen = ({ navigation, route }: any) => {
             </ScrollView>
             </KeyboardAvoidingView>
         </SafeAreaView>
+        </CoercionWatch>
     );
 };
 

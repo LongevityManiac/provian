@@ -42,8 +42,9 @@ const RecoveryStartScreen = ({ navigation }: any) => {
     /** The same router, carrying a phrase this browser already received (the QR handoff). */
     const restoreReceivedPhrase = (restoredMnemonic: string) => {
         const entry = restoreEntry('ImportRecoveryPhrase', legalAccepted);
-        if (entry.screen === 'Consent') navigation.navigate('Consent', { ...entry.params, restoredMnemonic });
-        else navigation.navigate(entry.screen, { restoredMnemonic });
+        const restoredFrom = 'handoff' as const;
+        if (entry.screen === 'Consent') navigation.navigate('Consent', { ...entry.params, restoredMnemonic, restoredFrom });
+        else navigation.navigate(entry.screen, { restoredMnemonic, restoredFrom });
     };
 
     const handleCloudRecovery = () => startRestore('CloudRecovery');
@@ -55,8 +56,8 @@ const RecoveryStartScreen = ({ navigation }: any) => {
     // Phone app: scan the code the web app shows ("From your computer").
     const handleFromComputer = () => startRestore('HandoffScan');
 
-    // Web app: the phone sent the wallet over the QR code; restore it as a typed phrase restores,
-    // through the acknowledgements first when this browser has not accepted them.
+    // Web app: the phone sent the wallet over the QR code; restore it through the acknowledgements
+    // first when this browser has not accepted them. A handed-over wallet still owes its backup.
     const handleReceivedFromPhone = (restoredMnemonic: string) => restoreReceivedPhrase(restoredMnemonic);
 
     // In a phone or tablet browser, "Restore with your passkey" leads and the QR code moves below

@@ -380,9 +380,11 @@ class ProvenanceEnvelopeManager {
                         const hasKey = await KeyManager.hasKey();
                         if (!hasKey) {
                             console.warn(
-                                `[PE] No hardware PE key - lazy-initializing via KeyManager.generateKey() (attempt ${attempt + 1}/${MAX_LAZY_INIT_RETRIES})`,
+                                `[PE] No hardware PE key - lazy-initializing via KeyManager.ensureKey() (attempt ${attempt + 1}/${MAX_LAZY_INIT_RETRIES})`,
                             );
-                            await KeyManager.generateKey();
+                            // The shared, de-duplicated path: a signer making the key at the same
+                            // moment gets the same key, never a second one.
+                            await KeyManager.ensureKey();
                         }
                         address = await KeyManager.getAddress();
                         if (address) {
@@ -565,13 +567,13 @@ class ProvenanceEnvelopeManager {
                 this.flushTimer = setTimeout(() => this.flushQueue(), this.FLUSH_INTERVAL);
             }
 
-            // Energy Impact - non-blocking, never fails PE creation
-            try {
-                // FootprintService computes its separate estimate; signed PE bytes stay unchanged.
-                await ingestPE(envelope);
-            } catch (err) {
-                console.warn('[Footprint] PE ingestion failed (non-blocking):', err);
-            }
+            // Energy Impact: never fails PE creation and never delays it. The estimate is written in
+            // the background, so a local store that is slow or never answers cannot hold the envelope
+            // (or the screen waiting on it, such as wallet creation before its required backup).
+            // FootprintService computes its separate estimate; signed PE bytes stay unchanged.
+            void Promise.resolve()
+                .then(() => ingestPE(envelope))
+                .catch((err: unknown) => { console.warn('[Footprint] PE ingestion failed (non-blocking):', err); });
 
             return envelope;
         });

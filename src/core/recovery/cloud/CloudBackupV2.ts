@@ -43,7 +43,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import SeedManager from '../../wallet/SeedManager';
 import KeyManager from '../../security/KeyManager';
 import securityLog from '../../security/securityLogger';
-import { setItemHmac } from '../../security/hmacAsyncStorage';
+import { getItemHmac, setItemHmac } from '../../security/hmacAsyncStorage';
 import {
     storeSynced,
     retrieveSynced,
@@ -101,9 +101,29 @@ const LAST_BACKUP_AT_KEY = '@provian_last_cloud_backup_at';
 /**
  * Record that a backup of this wallet was just made (shown as "Last backup"). Every backup the
  * person makes calls it: Drive here, and the web app's passkey backup, which Provian stores sealed.
+ * The time is recorded with the wallet it belongs to, so another wallet on this device never shows it.
  */
-export async function recordBackupMadeNow(): Promise<void> {
-    await setItemHmac(LAST_BACKUP_AT_KEY, new Date().toISOString());
+export async function recordBackupMadeNow(walletAddress: string): Promise<void> {
+    await setItemHmac<LastBackupRecord>(LAST_BACKUP_AT_KEY, { wallet: walletAddress.toLowerCase(), at: new Date().toISOString() });
+}
+
+interface LastBackupRecord { wallet: string; at: string }
+
+/**
+ * When this wallet's last backup was made: `at` is null when none is recorded for it. A time written
+ * before backups were recorded per wallet names no wallet; it comes back as `legacy`, and the caller
+ * shows it only when it has its own proof that this wallet is backed up.
+ */
+export async function lastBackupFor(walletAddress: string): Promise<{ at: string | null; legacy: boolean }> {
+    const value = await getItemHmac<LastBackupRecord | string>(LAST_BACKUP_AT_KEY).catch(() => null);
+    if (typeof value === 'string') return { at: value, legacy: true };
+    if (!value || typeof value !== 'object' || typeof value.wallet !== 'string' || typeof value.at !== 'string') {
+        return { at: null, legacy: false };
+    }
+    const wanted = new Set([walletAddress.toLowerCase()]);
+    const identity = await backupIdentity(walletAddress).catch(() => walletAddress);
+    wanted.add(identity.toLowerCase());
+    return { at: wanted.has(value.wallet) ? value.at : null, legacy: false };
 }
 
 // Base, Arbitrum, Optimism - the three supported EVM chains. This array is
@@ -286,7 +306,7 @@ export async function createCloudBackup(pin: string, biometricAction?: Biometric
         // inside the encrypted blob since reading it would otherwise require the
         // PIN. [Group 8 / chunk-i] HMAC-protected so a filesystem-access attacker
         // cannot spoof a recent timestamp to mislead the user about backup status.
-        await recordBackupMadeNow();
+        await recordBackupMadeNow(rootAccount.evm);
         if (stored.version === 3) await markDriveBackupStrong(rootAccount.evm);
 
     }, biometricAction);
@@ -412,20 +432,23 @@ export async function cloudBackupWalletAddress(): Promise<string | null> {
  * Delete a wallet's cloud backup: its own key, and the primary only when the primary names this
  * wallet. Another wallet's backup — or a primary that names no wallet, which may be another
  * wallet's only backup — is never deleted; `keptUnidentifiedBackup` says one was left.
- * Without an address (no wallet on the device), the primary alone, as before.
+ * Without an address nothing can be tied to this wallet, so nothing is deleted: a backup that is
+ * there is reported as kept.
  */
 export async function deleteCloudBackup(forWalletAddress?: string): Promise<{ deletedKeys: string[]; keptUnidentifiedBackup: boolean }> {
     // Google Drive (Android app and web app) is read only while signed in; signed out, every read is
     // empty, so the plan below would delete nothing and report success. Refuse instead.
     if ((Platform.OS === 'web' || Platform.OS === 'android') && !(await isSyncAvailable())) throw new Error('cloud_sign_in_required');
-    if (forWalletAddress) forWalletAddress = await backupIdentity(forWalletAddress);
-    const plan = forWalletAddress
-        ? backupKeysToDelete({
-            address: forWalletAddress,
-            primaryRaw: await retrieveSynced(STORE_KEY),
-            walletKeyRaw: await retrieveSynced(walletBackupKey(forWalletAddress)),
-        })
-        : { keys: [STORE_KEY], keptUnidentifiedPrimary: false };
+    if (!forWalletAddress || !forWalletAddress.trim()) {
+        const primary = await retrieveSynced(STORE_KEY);
+        return { deletedKeys: [], keptUnidentifiedBackup: !!primary };
+    }
+    forWalletAddress = await backupIdentity(forWalletAddress);
+    const plan = backupKeysToDelete({
+        address: forWalletAddress,
+        primaryRaw: await retrieveSynced(STORE_KEY),
+        walletKeyRaw: await retrieveSynced(walletBackupKey(forWalletAddress)),
+    });
     for (const key of plan.keys) await deleteSynced(key);
     securityLog.log('CloudBackupV2', `Cloud backup deleted (${plan.keys.length} key${plan.keys.length === 1 ? '' : 's'}${plan.keptUnidentifiedPrimary ? '; an unidentified backup was kept' : ''})`);
     return { deletedKeys: plan.keys, keptUnidentifiedBackup: plan.keptUnidentifiedPrimary };
@@ -558,7 +581,7 @@ export async function rewrapCloudBackup(newPassword: string, biometricAction?: B
         }
 
         await dropStaging();
-        await recordBackupMadeNow();
+        await recordBackupMadeNow(identity);
         await markDriveBackupStrong(identity);
         securityLog.log('CloudBackupV2', `Drive backup re-wrapped with scrypt (${targetKey === STORE_KEY ? 'primary' : 'own key'}${plan.replaces ? '' : ', unidentified primary kept'})`);
         return 'rewrapped' as const;

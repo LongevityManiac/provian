@@ -515,7 +515,7 @@ describe('the drain backs up what it just filed (findings, review of the first l
         // Live 2026-10-23: one unlock filed 199 of 1,625, then the drain got the foreground backup's
         // earlier result back, saw its page still pending, and stopped for an hour.
         const src = readFileSync(resolve(__dirname, '../phoneMeter.ts'), 'utf8');
-        expect(src).toMatch(/backupNow: async \(\) => backupCompleted\(await this\.backupNow\(\{ allowPrompt: false, fresh: true \}\)\),/);
+        expect(src).toMatch(/backupNow: async \(\) => backupCompleted\(await this\.backupInside\(\{ allowPrompt: false, fresh: true \}\)\),/);
         expect(src).toMatch(/this\.backup\.backup\(\{ allowPrompt, biometricAction: options\.biometricAction, fresh: options\.fresh \}\)/);
     });
 });

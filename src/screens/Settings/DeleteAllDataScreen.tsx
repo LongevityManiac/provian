@@ -25,6 +25,32 @@ import { useBiometricLabel } from '../../core/security/biometricLabel';
 import { deleteCloudBackup } from '../../core/recovery/cloud/CloudBackupV2';
 import { signInForRecovery } from '../../core/recovery/cloud/ProvianCloudKeychainSync';
 import BackButton, { BACK_BUTTON_SIZE } from '../../components/BackButton';
+/** How long a cloud backup deletion may take before the local wipe goes on without it. */
+const CLOUD_DELETE_TIMEOUT_MS = 30_000;
+
+function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('cloud_delete_timeout')), ms);
+        work.then(
+            (value) => { clearTimeout(timer); resolve(value); },
+            (err) => { clearTimeout(timer); reject(err); },
+        );
+    });
+}
+
+/** This device's wallet address, or null when none is recorded (an empty value is none). */
+async function walletAddressForBackup(): Promise<string | null> {
+    const candidates = [
+        useWalletStore.getState().address,
+        await AsyncStorage.getItem('provian_evm_address').catch(() => null),
+        await AsyncStorage.getItem('provian_wallet_address').catch(() => null),
+    ];
+    for (const value of candidates) {
+        if (typeof value === 'string' && /^0x[0-9a-fA-F]{40}$/.test(value.trim())) return value.trim();
+    }
+    return null;
+}
+
 const DeleteAllDataScreen = ({ navigation }: any) => {
     const { t } = useTranslation();
     const { colors: themeColors } = useTheme();
@@ -134,9 +160,11 @@ const DeleteAllDataScreen = ({ navigation }: any) => {
                 { text: t('common.cancel'), style: 'cancel' },
                 { text: t('common.tryAgain'), onPress: () => { void handleBiometricAuth(deleteCloudBackupToo); } },
                 {
+                    // "Clear This Phone Only" means exactly that: the cloud backup is never touched,
+                    // whatever the first prompt chose.
                     text: t('deleteData.deleteOnThisPhoneOnly'),
                     style: 'destructive',
-                    onPress: () => { void wipeThisDevice(deleteCloudBackupToo); },
+                    onPress: () => { void wipeThisDevice(false); },
                 },
             ],
         );
@@ -145,11 +173,10 @@ const DeleteAllDataScreen = ({ navigation }: any) => {
     const wipeThisDevice = async (deleteCloudBackupToo: boolean) => {
         setIsDeleting(true);
 
-        // The wallet whose cloud backup goes : read before the wipe below clears it, so
-        // another wallet's backup on the same cloud account is never deleted with this one.
-        const walletAddress = useWalletStore.getState().address
-            ?? (await AsyncStorage.getItem('provian_evm_address').catch(() => null))
-            ?? undefined;
+        // The wallet whose cloud backup goes: read before the wipe below clears it, so another
+        // wallet's backup on the same cloud account is never deleted with this one. An empty value
+        // is no address; without one, no backup can be tied to this wallet and none is deleted.
+        const walletAddress = await walletAddressForBackup();
 
         try {
             console.log('[DeleteAllData] Starting local data deletion...');
@@ -162,10 +189,16 @@ const DeleteAllDataScreen = ({ navigation }: any) => {
             //     wallet address read above, so it runs before the local wipe
             //     (which also signs the browser out of Google Drive).
             let keptUnidentifiedBackup = false;
+            let walletUnknown = false;
             let cloudDeleteFailed = false;
-            if (deleteCloudBackupToo) {
+            if (deleteCloudBackupToo && !walletAddress) {
+                walletUnknown = true;
+                console.warn('[DeleteAllData] No wallet address on this device: no cloud backup deleted');
+            } else if (deleteCloudBackupToo && walletAddress) {
                 try {
-                    keptUnidentifiedBackup = (await deleteCloudBackup(walletAddress)).keptUnidentifiedBackup;
+                    // A Drive request that never settles must not hold the local wipe: after the
+                    // limit it counts as not deleted, and the person is told the backup may remain.
+                    keptUnidentifiedBackup = (await withTimeout(deleteCloudBackup(walletAddress), CLOUD_DELETE_TIMEOUT_MS)).keptUnidentifiedBackup;
                     console.log('[DeleteAllData] Cloud backup deleted');
                 } catch (cloudErr) {
                     cloudDeleteFailed = Platform.OS === 'web' || Platform.OS === 'android';
@@ -178,7 +211,8 @@ const DeleteAllDataScreen = ({ navigation }: any) => {
             await clearLocalWallet();
             console.log('[DeleteAllData] Local data cleared');
 
-            // 4. Reset Zustand store
+            // 4. The store was reset to a fresh install's values inside the wipe; mark onboarding
+            //    as not started for the screens that read it.
             resetOnboarding();
             console.log('[DeleteAllData] Store reset');
 
@@ -198,6 +232,10 @@ const DeleteAllDataScreen = ({ navigation }: any) => {
                 ], { cancelable: false });
             } else if (keptUnidentifiedBackup) {
                 Alert.alert(t('deleteData.cloudBackupKeptTitle'), t('deleteData.cloudBackupKeptMsg'), [
+                    { text: t('common.ok'), onPress: leave },
+                ], { cancelable: false });
+            } else if (walletUnknown) {
+                Alert.alert(t('deleteData.cloudBackupKeptTitle'), t('deleteData.cloudBackupWalletUnknownMsg'), [
                     { text: t('common.ok'), onPress: leave },
                 ], { cancelable: false });
             } else {
@@ -252,8 +290,9 @@ const DeleteAllDataScreen = ({ navigation }: any) => {
                     <DataItem icon="settings" text={t('deleteData.appSettings')} />
                 </View>
 
-                {/* Kept: the phone's PE store (meterFiles, under the app's document directory) and
-                    the PEs' encrypted cloud backup are never touched by this deletion. */}
+                {/* Kept: the PE store (on a phone under the app's document directory, in a browser
+                    its IndexedDB records) with the device key that continues its chain, and the
+                    PEs' encrypted cloud backup, are never touched by this deletion. */}
                 <View style={styles.noteCard}>
                     <Ionicons name="checkmark-circle" size={20} color={COLORS.success} />
                     <Text style={styles.noteText}>

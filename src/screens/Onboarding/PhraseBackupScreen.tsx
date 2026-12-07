@@ -23,6 +23,8 @@ import { MnemonicExportService } from '../../core/wallet/export/MnemonicExportSe
 import { useSensitiveDisplay } from '../../hooks/useSensitiveDisplay';
 import { checkWords, markPhraseBackupConfirmed, pickCheckPositions } from '../../core/recovery/phraseBackup';
 import { clearBackupRequired } from '../../core/recovery/cloud/backupRequirement';
+import { routeAfterRequiredBackup } from '../../navigation/afterRequiredBackup';
+import { useWalletStore } from '../../store/walletStore';
 import KeyboardSafeScrollView from '../../components/KeyboardSafeScrollView';
 import BackButton from '../../components/BackButton';
 import type { AppParamList } from '../../navigation/types';
@@ -83,7 +85,7 @@ export default function PhraseBackupScreen({ navigation, route }: Props): React.
             setStage('done');
             setTimeout(() => {
                 if (fromSettings) navigation.goBack();
-                else if (requiredBeforeApp) navigation.reset({ index: 0, routes: [{ name: 'MainTabs' }] });
+                else if (requiredBeforeApp) navigation.reset(routeAfterRequiredBackup(useWalletStore.getState()));
                 else navigation.navigate('Attestation');
             }, 800);
         } catch {

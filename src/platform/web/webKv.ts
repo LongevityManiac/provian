@@ -12,7 +12,7 @@
 
 const DB_NAME = 'provian-web';
 const STORE = 'kv';
-const DEVICE_KEY_ID = 'device-aes-key-v1';
+export const DEVICE_KEY_ID = 'device-aes-key-v1';
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -57,13 +57,44 @@ export function idbKeysWithPrefix(prefix: string): Promise<string[]> {
         .then(keys => keys.filter((k): k is string => typeof k === 'string'));
 }
 
-/** Remove every IndexedDB record this app keeps (Delete All Data). */
-export async function idbClearAll(): Promise<void> {
-    await tx<unknown>('readwrite', store => store.clear());
-    deviceKeyPromise = null;
+/**
+ * The local wipe: remove every IndexedDB record except those under `keepPrefixes` and the `keepKeys`,
+ * in one transaction. Rejects when the browser refuses it, so the wipe is reported, never assumed.
+ */
+export async function idbClearExcept(keepPrefixes: readonly string[], keepKeys: readonly string[]): Promise<void> {
+    const keys = await tx<IDBValidKey[]>('readonly', store => store.getAllKeys());
+    const doomed = keys.filter(key => typeof key !== 'string'
+        || (!keepKeys.includes(key) && !keepPrefixes.some(prefix => key.startsWith(prefix))));
+    if (doomed.length === 0) return;
+    await openDb().then(db => new Promise<void>((resolve, reject) => {
+        const transaction = db.transaction(STORE, 'readwrite');
+        const store = transaction.objectStore(STORE);
+        for (const key of doomed) store.delete(key);
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(transaction.error ?? new Error('indexeddb_failed'));
+        transaction.onabort = () => reject(transaction.error ?? new Error('indexeddb_aborted'));
+    }));
 }
 
 let deviceKeyPromise: Promise<CryptoKey> | null = null;
+
+/** Store `value` under `key` only when the key is absent, in one transaction. False when one was there. */
+export function idbAddIfAbsent(key: string, value: unknown): Promise<boolean> {
+    return openDb().then(db => new Promise<boolean>((resolve, reject) => {
+        const transaction = db.transaction(STORE, 'readwrite');
+        const request = transaction.objectStore(STORE).add(value, key);
+        request.onerror = (event) => {
+            if (request.error?.name !== 'ConstraintError') return;
+            // Already there: not a failure of the transaction.
+            event.preventDefault();
+            event.stopPropagation();
+            resolve(false);
+        };
+        transaction.oncomplete = () => resolve(true);
+        transaction.onerror = () => reject(transaction.error ?? request.error ?? new Error('indexeddb_failed'));
+        transaction.onabort = () => reject(transaction.error ?? new Error('indexeddb_aborted'));
+    }));
+}
 
 export function deviceAesKey(): Promise<CryptoKey> {
     if (deviceKeyPromise) return deviceKeyPromise;
@@ -71,9 +102,12 @@ export function deviceAesKey(): Promise<CryptoKey> {
         const existing = await idbGet<CryptoKey>(DEVICE_KEY_ID);
         if (existing) return existing;
         const created = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-        await idbSet(DEVICE_KEY_ID, created);
-        // Another tab may have raced us; whichever landed is the one every tab uses.
-        return (await idbGet<CryptoKey>(DEVICE_KEY_ID)) ?? created;
+        // Added only if no tab stored one first (IndexedDB `add` is atomic across tabs); a tab that
+        // loses the race uses the winner's key, so no tab ever seals with a key that was replaced.
+        if (await idbAddIfAbsent(DEVICE_KEY_ID, created)) return created;
+        const winner = await idbGet<CryptoKey>(DEVICE_KEY_ID);
+        if (!winner) throw new Error('device_key_unavailable');
+        return winner;
     })();
     deviceKeyPromise.catch(() => { deviceKeyPromise = null; });
     return deviceKeyPromise;

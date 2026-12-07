@@ -939,6 +939,7 @@
     "deletionFailedMsg": "Some data could not be deleted. Please try again or contact support at hello@provian.ai",
     "cloudBackupKeptTitle": "Cloud backup left in place",
     "cloudBackupKeptMsg": "Your cloud account holds a backup made before October 17, 2026, which does not record which wallet it belongs to. It may be another wallet's only backup, so it was not deleted. The rest of your wallet's data was cleared.",
+    "cloudBackupWalletUnknownMsg": "This device has no record of which wallet it held, so no cloud backup could be tied to it and none was deleted. The rest of this device's data was cleared.",
     "relayDeletionFailedTitle": "Server deletion not finished",
     "relayDeletionFailedMsg": "Provian's server did not confirm that it finished deleting your account data. Some of it may already be deleted. Nothing on this phone has been deleted.\n\nTry again to finish the deletion; sending it again is safe. Or clear this phone only: whatever is left on Provian's server then stays until you ask hello@provian.ai to delete it.",
     "deleteOnThisPhoneOnly": "Clear This Phone Only",
@@ -2429,6 +2430,7 @@
     "stepVerifyIdentity": "Verify your identity",
     "stepGenerateKey": "Generate secure key",
     "stepCreateWallet": "Create your wallet",
+    "stepRegisterWallet": "Register your wallet",
     "title": "Creating Your Wallet",
     "subtitle": "Your keys are derived from a master seed, stored encrypted on your device, and automatically backed up.",
     "promptAuthenticate": "Authenticate to create your wallet",
@@ -2439,6 +2441,7 @@
     "detailSeedFallback": "Seed-phrase fallback mode",
     "detailKeysExist": "Keys already exist",
     "detailKeysDerived": "Wallet keys derived",
+    "detailRegisterLater": "Finishes in the background",
     "durationMinutes_one": "{{count}} minute",
     "durationMinutes_other": "{{count}} minutes",
     "durationSeconds_one": "{{count}} second",
@@ -5396,7 +5399,8 @@
       "body": "Only this browser's copy is removed. The wallet stays on your other devices and in your backups, and you can add it here again from your phone or with your recovery phrase. Its passkey stays in your passwords app. If this browser is the only place you have this wallet and you have no recovery phrase or backup, the wallet and everything in it will be lost.",
       "confirm": "Remove",
       "failedTitle": "Couldn't remove the wallet",
-      "failedBody": "Close any other Provian tabs and try again, or clear this site's data in your browser's settings."
+      "failedBody": "Close any other Provian tabs and try again, or clear this site's data in your browser's settings.",
+      "unreadable": "This browser's copy of your wallet can't be read, so it can't be opened here. Nothing has been removed. To use this browser again, remove this browser's copy below; the wallet stays on your other devices and in your backups."
     },
     "vault": {
       "title": "Protect your wallet in this browser",
@@ -5417,7 +5421,8 @@
       "useCreatedPasskey": "Continue with the passkey you made",
       "noPlatform": "This browser doesn't see Touch ID, Face ID or Windows Hello set up on this device. On a Mac, add a fingerprint in System Settings → Touch ID & Password; on Windows, set up Windows Hello. Your phone or a password app that saves passkeys also works.",
       "useExisting": "Use the Provian passkey I already have",
-      "useExistingNote": "Made one on another computer or your phone? Use it here instead of making another."
+      "useExistingNote": "Made one on another computer or your phone? Use it here instead of making another.",
+      "unreadable": "This browser holds a copy of a wallet that can't be read, so another wallet can't be added here yet. Nothing has been removed. Remove that copy first; the wallet stays on your other devices and in your backups."
     },
     "backup": {
       "title": "Back up your wallet",
@@ -5489,9 +5494,10 @@
       "driveNotDeleted": "Your Google Drive backup could not be deleted. To remove it, open Google Drive on a computer, go to Settings, then Manage apps, find Provian and choose Delete hidden app data."
     },
     "homeScreen": {
-      "beforeWallet": "Add Provian to your Home Screen before you make your wallet, so it stays on this device: tap Share (under ••• on newer iPhones), then Add to Home Screen.",
-      "withWallet": "Add Provian to your Home Screen so your wallet stays on this device: tap Share (under ••• on newer iPhones), then Add to Home Screen, and restore your wallet there once with your backup.",
+      "beforeWallet": "Add Provian to your Home Screen before you make your wallet, so it stays on this device: tap Share {{shareIcon}} (under ••• on newer iPhones), then Add to Home Screen.",
+      "withWallet": "Add Provian to your Home Screen so your wallet stays on this device: tap Share {{shareIcon}} (under ••• on newer iPhones), then Add to Home Screen, and restore your wallet there once with your backup.",
       "hide": "Hide",
+      "shareIconLabel": "Safari's Share icon",
       "macBeforeWallet": "Add Provian to your Dock before you make your wallet, so Safari keeps it on this Mac: choose File, then Add to Dock.",
       "macWithWallet": "Add Provian to your Dock so Safari keeps your wallet on this Mac: choose File, then Add to Dock, and restore your wallet there once with your backup."
     },
@@ -5502,7 +5508,7 @@
     },
     "passkeyWait": {
       "title": "Waiting for your passkey",
-      "body": "Your browser or password app hasn't shown a passkey window yet. If one is open, finish it there. If nothing appeared, this device has no way to make or use the passkey right now.",
+      "body": "Your browser is still waiting for the passkey. If a passkey window is open, finish it there; this can take a moment. If nothing appeared, this device has no way to make or use the passkey right now.",
       "fix": "On a Mac, add a fingerprint in System Settings → Touch ID & Password. On Windows, set up Windows Hello. Or use your phone or a password app that saves passkeys. Then cancel and try again.",
       "cancel": "Cancel"
     }

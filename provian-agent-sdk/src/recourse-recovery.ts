@@ -12,6 +12,7 @@ import { tryAcquireFileLock } from './meter/file-lock';
 import { encryptKeystore, loadKeystore, withDecryptedKey, withRecoveryMaterial, type AgentKeystore } from './keystore';
 import { generateAgentKeyPair } from './wallet';
 import { guardedFetcher } from './guarded-fetch';
+import { carryOperatorPassphraseRecord } from './operator-passphrase-marker';
 import { signEip191Message } from './link-signing';
 import { ownerChainNetwork } from './protocol-runtime';
 import { readOwnerChainState, verifyOwnerOperationReceipt } from './recourse-owner-chain';
@@ -213,6 +214,7 @@ export async function recoverRecourseAgent(input: {
       || ![journal.oldKeystore.address, journal.nextKeystore.address].includes(active.address)) throw new Error('Wallet changed outside the recovery journal');
     if (journal.installed) {
       if (active.address !== journal.nextKeystore.address || journal.generation === undefined) throw new Error('Completed recovery identity mismatch');
+      carryOperatorPassphraseRecord(journal.oldKeystore, journal.nextKeystore, path.join(directory, 'agent-keystore.json'));
       await submitRecoveredRestoration(journal, file, input);
       return { walletId: journal.nextKeystore.wallet_id, destination: journal.nextKeystore.address.toLowerCase(), generation: journal.generation, ...(journal.restoration ? { restorationRequestId: journal.restoration.scope.request } : {}) };
     }
@@ -328,6 +330,8 @@ export async function recoverRecourseAgent(input: {
     await verifyOwnerOperationReceipt(journal.operation, journal.authorizationTxHash, ownerChainNetwork());
     // Both installs are repeatable from the durable record after a partial write.
     atomicReplacePrivateFile(path.join(directory, 'agent-keystore.json'), JSON.stringify(journal.nextKeystore));
+    // A key under the operator's own passphrase stays recorded as such under its new address.
+    carryOperatorPassphraseRecord(journal.oldKeystore, journal.nextKeystore, path.join(directory, 'agent-keystore.json'));
     atomicReplacePrivateFile(path.join(directory, 'agent-credentials.json'), JSON.stringify({ wallet_id: journal.nextKeystore.wallet_id,
       address: journal.nextKeystore.address, api_key: journal.apiKey, api_secret: journal.apiSecret }));
     journal.installed = true;

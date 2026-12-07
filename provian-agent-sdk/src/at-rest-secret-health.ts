@@ -21,14 +21,16 @@ import { guardedFetch as fetch, guardedFetcher } from './guarded-fetch';
  * A keystore its operator encrypted under a passphrase of their own (`create-agent-wallet` with
  * PROVIAN_KEYSTORE_PASSPHRASE) never had an at-rest secret, and its key is not lost: the operator
  * holds the passphrase. It is `ok` when PROVIAN_KEYSTORE_PASSPHRASE opens it, or when the
- * operator-passphrase record names this wallet (operator-passphrase-marker.ts). Once the at-rest
- * secret opens the keystore the record is deleted, so a later loss of that secret still alarms.
+ * operator-passphrase record names this wallet (operator-passphrase-marker.ts); the observer does not
+ * need the passphrase to earn. The record never outlives the passphrase it describes: once the at-rest
+ * secret opens the keystore (here, or whenever the keystore is saved) the record is deleted, so a later
+ * loss of that secret still refuses to earn and alarms. A deletion that fails is reported.
  */
 
 import { hostname } from 'node:os';
 import { loadKeystore, decryptKeystore, getDefaultKeystorePath, type AgentKeystore } from './keystore';
 import { readLocalKeystoreSecret, LOCAL_KEYSTORE_SECRET_PATH } from './local-keystore-secret';
-import { forgetOperatorPassphraseKeystore, isOperatorPassphraseKeystore } from './operator-passphrase-marker';
+import { forgetOperatorPassphraseKeystore, isOperatorPassphraseKeystore, OPERATOR_PASSPHRASE_MARKER_PATH } from './operator-passphrase-marker';
 
 export type AtRestSecretReason =
   | 'at_rest_secret_missing'
@@ -49,17 +51,18 @@ export interface AtRestSecretHealthDeps {
   secretPath?: string;
   /** The operator's passphrase from the environment, if any. Defaults to PROVIAN_KEYSTORE_PASSPHRASE. */
   envPassphrase?: () => string | null;
-  /** Whether the operator-passphrase record names this keystore. Defaults to the real record. */
-  isOperatorPassphraseKeystore?: (keystore: AgentKeystore) => boolean;
-  /** Deletes the operator-passphrase record once the at-rest secret opens the keystore. */
-  forgetOperatorPassphraseKeystore?: () => void;
+  /** Where the operator-passphrase record lives. Defaults to the real record. */
+  markerPath?: string;
+  /** Where a failed record deletion is reported. Defaults to console.error. */
+  log?: (line: string) => void;
 }
 
 /**
  * Verdict for whether this machine's agent wallet key is usable + recoverable.
- * `ok` when there is no keystore to protect, or the keystore decrypts under the
- * present at-rest secret. Otherwise a specific reason the daemon alarms on and
- * refuses to earn under.
+ * `ok` when there is no keystore to protect, when a secret this daemon can reach (the at-rest secret,
+ * or PROVIAN_KEYSTORE_PASSPHRASE) opens the keystore, or when the keystore is recorded as encrypted
+ * under its operator's own passphrase. Otherwise a specific reason the daemon alarms on and refuses
+ * to earn under.
  */
 export function checkAtRestSecretHealth(deps: AtRestSecretHealthDeps = {}): AtRestSecretHealth {
   const load = deps.loadKeystore ?? loadKeystore;
@@ -67,44 +70,49 @@ export function checkAtRestSecretHealth(deps: AtRestSecretHealthDeps = {}): AtRe
   const tryDecrypt = deps.tryDecrypt ?? ((ks: AgentKeystore, secret: string) => { decryptKeystore(ks, secret); });
   const keystorePath = deps.keystorePath ?? getDefaultKeystorePath();
   const secretPath = deps.secretPath ?? LOCAL_KEYSTORE_SECRET_PATH;
+  const markerPath = deps.markerPath ?? OPERATOR_PASSPHRASE_MARKER_PATH;
+  const log = deps.log ?? ((line: string) => console.error(line));
 
   const keystore = load(keystorePath);
   if (!keystore) return { ok: true }; // nothing to protect — capture-only device.
 
-  const secret = readSecret(secretPath);
-  if (secret) {
-    let opened = false;
+  const opens = (candidate: string): boolean => {
     try {
-      tryDecrypt(keystore, secret);
-      opened = true;
-    } catch { /* not the key's secret: the operator's own passphrase may still hold it */ }
-    if (opened) {
-      (deps.forgetOperatorPassphraseKeystore ?? (() => forgetOperatorPassphraseKeystore()))();
-      return { ok: true };
+      tryDecrypt(keystore, candidate);
+      return true;
+    } catch {
+      return false;
     }
+  };
+
+  const secret = readSecret(secretPath);
+  if (secret && opens(secret)) {
+    // The key is under this machine's at-rest secret now: a record saying the operator holds its
+    // passphrase no longer applies, and a later loss of this secret must alarm.
+    try {
+      forgetOperatorPassphraseKeystore(markerPath);
+    } catch (error) {
+      log(`[observer] could not delete the outdated operator-passphrase record ${markerPath}: ${(error as Error).message}. Delete it by hand: while it exists, a lost at-rest secret would not raise the recovery alarm.`);
+    }
+    return { ok: true };
   }
 
   const envPassphrase = (deps.envPassphrase ?? (() => {
     const value = process.env.PROVIAN_KEYSTORE_PASSPHRASE;
     return value && value.length > 0 ? value : null;
   }))();
-  if (envPassphrase) {
-    try {
-      tryDecrypt(keystore, envPassphrase);
-      return { ok: true };
-    } catch { /* a wrong passphrase in the environment proves nothing either way */ }
-  }
-  if ((deps.isOperatorPassphraseKeystore ?? ((ks: AgentKeystore) => isOperatorPassphraseKeystore(ks)))(keystore)) {
-    return { ok: true };
-  }
+  if (envPassphrase && opens(envPassphrase)) return { ok: true };
 
+  // The operator holds the passphrase: nothing was lost (the record is deleted whenever the at-rest
+  // secret opens the keystore, so it never stands in for a lost secret).
+  if (isOperatorPassphraseKeystore(keystore, markerPath)) return { ok: true };
   return { ok: false, reason: secret ? 'at_rest_secret_nondecrypting' : 'at_rest_secret_missing' };
 }
 
 /** Human-readable one-liner for the loud daemon log. Never prints any key material. */
 export function describeAtRestSecretFailure(reason: AtRestSecretReason): string {
   if (reason === 'at_rest_secret_missing') {
-    return `Your agent wallet keystore is present but its at-rest secret (${LOCAL_KEYSTORE_SECRET_PATH}) is GONE — the key cannot be used on this machine and, without a phone escrow, cannot be recovered. This daemon will NOT earn until it is recovered (re-key or restore from the Provian app).`;
+    return `Your agent wallet keystore is present but nothing on this machine opens it: its at-rest secret (${LOCAL_KEYSTORE_SECRET_PATH}) is not there. If the wallet was created under your own passphrase, set PROVIAN_KEYSTORE_PASSPHRASE for this daemon. Otherwise the secret is GONE — the key cannot be used on this machine and, without a phone escrow, cannot be recovered. This daemon will NOT earn until the key opens again (re-key or restore from the Provian app).`;
   }
   return `Your agent wallet keystore cannot be decrypted with the at-rest secret on this machine — the two do not match. This daemon will NOT earn until the key is recovered (re-key or restore from the Provian app).`;
 }

@@ -939,6 +939,7 @@
     "deletionFailedMsg": "Beberapa data tidak dapat dihapus. Silakan coba lagi atau hubungi dukungan di hello@provian.ai",
     "cloudBackupKeptTitle": "Cadangan cloud dibiarkan",
     "cloudBackupKeptMsg": "Akun cloud Anda menyimpan cadangan dari sebelum 17 Oktober 2026 yang tidak mencatat milik dompet mana. Itu mungkin satu-satunya cadangan dompet lain, jadi tidak dihapus. Data dompet Anda yang lain telah dihapus.",
+    "cloudBackupWalletUnknownMsg": "Perangkat ini tidak mencatat dompet mana yang disimpannya, jadi tidak ada cadangan cloud yang dapat dikaitkan dengannya dan tidak ada yang dihapus. Data lain di perangkat ini telah dihapus.",
     "relayDeletionFailedTitle": "Penghapusan di server belum selesai",
     "relayDeletionFailedMsg": "Server Provian tidak mengonfirmasi bahwa penghapusan data akun Anda sudah selesai. Sebagian mungkin sudah terhapus. Tidak ada yang dihapus dari ponsel ini.\n\nCoba lagi untuk menyelesaikan penghapusan; mengirimnya lagi aman. Atau hapus ponsel ini saja: sisa data di server Provian akan tetap ada sampai Anda meminta hello@provian.ai untuk menghapusnya.",
     "deleteOnThisPhoneOnly": "Hapus Ponsel Ini Saja",
@@ -2429,6 +2430,7 @@
     "stepVerifyIdentity": "Verifikasi identitas Anda",
     "stepGenerateKey": "Hasilkan kunci aman",
     "stepCreateWallet": "Buat dompet Anda",
+    "stepRegisterWallet": "Daftarkan dompet Anda",
     "title": "Membuat Dompet Anda",
     "subtitle": "Kunci Anda diturunkan dari benih induk, disimpan terenkripsi di perangkat Anda, dan dicadangkan secara otomatis.",
     "promptAuthenticate": "Autentikasi untuk membuat dompet Anda",
@@ -2439,6 +2441,7 @@
     "detailSeedFallback": "Mode cadangan frasa benih",
     "detailKeysExist": "Kunci sudah ada",
     "detailKeysDerived": "Kunci dompet diturunkan",
+    "detailRegisterLater": "Selesai di latar belakang",
     "durationMinutes_one": "{{count}} menit",
     "durationMinutes_other": "{{count}} menit",
     "durationSeconds_one": "{{count}} detik",
@@ -5396,7 +5399,8 @@
       "body": "Hanya salinan di browser ini yang dihapus. Dompet tetap ada di perangkat Anda yang lain dan di cadangan Anda, dan Anda bisa menambahkannya lagi di sini dari ponsel atau dengan frasa pemulihan. Passkey-nya tetap ada di aplikasi kata sandi Anda. Jika browser ini satu-satunya tempat dompet ini berada dan Anda tidak punya frasa pemulihan atau cadangan, dompet dan semua isinya akan hilang.",
       "confirm": "Hapus",
       "failedTitle": "Dompet tidak bisa dihapus",
-      "failedBody": "Tutup tab Provian lainnya lalu coba lagi, atau hapus data situs ini di pengaturan browser."
+      "failedBody": "Tutup tab Provian lainnya lalu coba lagi, atau hapus data situs ini di pengaturan browser.",
+      "unreadable": "Salinan dompet Anda di browser ini tidak dapat dibaca, jadi tidak dapat dibuka di sini. Tidak ada yang dihapus. Untuk memakai browser ini lagi, hapus salinan browser ini di bawah; dompet tetap ada di perangkat Anda yang lain dan di cadangan Anda."
     },
     "vault": {
       "title": "Lindungi dompet Anda di browser ini",
@@ -5417,7 +5421,8 @@
       "useCreatedPasskey": "Lanjutkan dengan passkey yang Anda buat",
       "noPlatform": "Browser ini tidak melihat Touch ID, Face ID, atau Windows Hello yang disiapkan di perangkat ini. Di Mac, tambahkan sidik jari di Pengaturan Sistem → Touch ID & Kata Sandi; di Windows, siapkan Windows Hello. Ponsel Anda atau aplikasi kata sandi yang menyimpan passkey juga bisa.",
       "useExisting": "Gunakan passkey Provian yang sudah saya punya",
-      "useExistingNote": "Sudah membuatnya di komputer lain atau di ponsel Anda? Gunakan di sini alih-alih membuat yang baru."
+      "useExistingNote": "Sudah membuatnya di komputer lain atau di ponsel Anda? Gunakan di sini alih-alih membuat yang baru.",
+      "unreadable": "Browser ini menyimpan salinan dompet yang tidak dapat dibaca, jadi dompet lain belum dapat ditambahkan di sini. Tidak ada yang dihapus. Hapus salinan itu terlebih dahulu; dompet tetap ada di perangkat Anda yang lain dan di cadangan Anda."
     },
     "backup": {
       "title": "Cadangkan dompet Anda",
@@ -5489,9 +5494,10 @@
       "driveNotDeleted": "Cadangan Google Drive Anda tidak dapat dihapus. Untuk menghapusnya, buka Google Drive di komputer, buka Setelan lalu Kelola aplikasi, cari Provian, dan pilih Hapus data aplikasi tersembunyi."
     },
     "homeScreen": {
-      "beforeWallet": "Tambahkan Provian ke Layar Utama sebelum membuat dompet, agar dompet tetap di perangkat ini: ketuk Bagikan (di dalam ••• pada iPhone yang lebih baru), lalu Tambah ke Layar Utama.",
-      "withWallet": "Tambahkan Provian ke Layar Utama agar dompet Anda tetap di perangkat ini: ketuk Bagikan (di dalam ••• pada iPhone yang lebih baru), lalu Tambah ke Layar Utama, dan pulihkan dompet Anda di sana sekali dengan cadangan Anda.",
+      "beforeWallet": "Tambahkan Provian ke Layar Utama sebelum membuat dompet, agar dompet tetap di perangkat ini: ketuk Bagikan {{shareIcon}} (di dalam ••• pada iPhone yang lebih baru), lalu Tambah ke Layar Utama.",
+      "withWallet": "Tambahkan Provian ke Layar Utama agar dompet Anda tetap di perangkat ini: ketuk Bagikan {{shareIcon}} (di dalam ••• pada iPhone yang lebih baru), lalu Tambah ke Layar Utama, dan pulihkan dompet Anda di sana sekali dengan cadangan Anda.",
       "hide": "Sembunyikan",
+      "shareIconLabel": "Ikon Bagikan Safari",
       "macBeforeWallet": "Tambahkan Provian ke Dock sebelum membuat dompet, agar Safari menyimpannya di Mac ini: pilih File, lalu Tambahkan ke Dock.",
       "macWithWallet": "Tambahkan Provian ke Dock agar Safari menyimpan dompet Anda di Mac ini: pilih File, lalu Tambahkan ke Dock, dan pulihkan dompet Anda di sana sekali dengan cadangan Anda."
     },
@@ -5502,7 +5508,7 @@
     },
     "passkeyWait": {
       "title": "Menunggu passkey Anda",
-      "body": "Browser atau aplikasi kata sandi Anda belum menampilkan jendela passkey. Jika ada yang terbuka, selesaikan di sana. Jika tidak ada yang muncul, perangkat ini belum punya cara untuk membuat atau memakai passkey.",
+      "body": "Browser Anda masih menunggu passkey. Jika jendela passkey terbuka, selesaikan di sana; ini bisa memakan waktu sebentar. Jika tidak ada yang muncul, perangkat ini belum punya cara untuk membuat atau memakai passkey.",
       "fix": "Di Mac, tambahkan sidik jari di Pengaturan Sistem → Touch ID & Kata Sandi. Di Windows, siapkan Windows Hello. Atau gunakan ponsel Anda atau aplikasi kata sandi yang menyimpan passkey. Lalu batalkan dan coba lagi.",
       "cancel": "Batal"
     }

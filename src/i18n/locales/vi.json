@@ -939,6 +939,7 @@
     "deletionFailedMsg": "Một số dữ liệu không thể xóa. Vui lòng thử lại hoặc liên hệ hỗ trợ tại hello@provian.ai",
     "cloudBackupKeptTitle": "Đã giữ lại bản sao lưu đám mây",
     "cloudBackupKeptMsg": "Tài khoản đám mây của bạn có một bản sao lưu tạo trước ngày 17 tháng 10 năm 2026 không ghi rõ thuộc về ví nào. Đó có thể là bản sao lưu duy nhất của một ví khác, nên không bị xóa. Phần dữ liệu còn lại của ví bạn đã được xóa.",
+    "cloudBackupWalletUnknownMsg": "Thiết bị này không có ghi nhận về ví mà nó đã lưu, nên không bản sao lưu đám mây nào có thể gắn với ví đó và không bản nào bị xóa. Phần dữ liệu còn lại trên thiết bị này đã được xóa.",
     "relayDeletionFailedTitle": "Việc xóa trên máy chủ chưa hoàn tất",
     "relayDeletionFailedMsg": "Máy chủ của Provian không xác nhận đã xóa xong dữ liệu tài khoản của bạn. Một phần có thể đã bị xóa. Chưa có gì trên điện thoại này bị xóa.\n\nHãy thử lại để hoàn tất việc xóa; gửi lại là an toàn. Hoặc chỉ xóa điện thoại này: phần còn lại trên máy chủ Provian sẽ được giữ cho đến khi bạn yêu cầu hello@provian.ai xóa.",
     "deleteOnThisPhoneOnly": "Chỉ xóa điện thoại này",
@@ -2429,6 +2430,7 @@
     "stepVerifyIdentity": "Xác minh danh tính của bạn",
     "stepGenerateKey": "Tạo khóa an toàn",
     "stepCreateWallet": "Tạo ví của bạn",
+    "stepRegisterWallet": "Đăng ký ví của bạn",
     "title": "Đang tạo ví của bạn",
     "subtitle": "Khóa của bạn được dẫn xuất từ một seed gốc, lưu trữ dưới dạng mã hóa trên thiết bị của bạn, và được tự động sao lưu.",
     "promptAuthenticate": "Xác thực để tạo ví của bạn",
@@ -2439,6 +2441,7 @@
     "detailSeedFallback": "Chế độ dự phòng bằng cụm từ khôi phục",
     "detailKeysExist": "Khóa đã tồn tại",
     "detailKeysDerived": "Đã dẫn xuất khóa ví",
+    "detailRegisterLater": "Sẽ hoàn tất trong nền",
     "durationMinutes_one": "{{count}} phút",
     "durationMinutes_other": "{{count}} phút",
     "durationSeconds_one": "{{count}} giây",
@@ -5396,7 +5399,8 @@
       "body": "Chỉ bản sao trong trình duyệt này bị xóa. Ví vẫn còn trên các thiết bị khác và trong các bản sao lưu của bạn, và bạn có thể thêm lại ví ở đây từ điện thoại hoặc bằng cụm từ khôi phục. Khóa truy cập của ví vẫn còn trong ứng dụng mật khẩu của bạn. Nếu trình duyệt này là nơi duy nhất có ví này và bạn không có cụm từ khôi phục hay bản sao lưu, ví và mọi thứ trong đó sẽ mất.",
       "confirm": "Xóa",
       "failedTitle": "Không xóa được ví",
-      "failedBody": "Hãy đóng các thẻ Provian khác rồi thử lại, hoặc xóa dữ liệu của trang này trong cài đặt trình duyệt."
+      "failedBody": "Hãy đóng các thẻ Provian khác rồi thử lại, hoặc xóa dữ liệu của trang này trong cài đặt trình duyệt.",
+      "unreadable": "Không đọc được bản sao ví của bạn trong trình duyệt này, nên không thể mở ví ở đây. Chưa có gì bị xóa. Để dùng lại trình duyệt này, hãy xóa bản sao của trình duyệt này ở bên dưới; ví vẫn còn trên các thiết bị khác và trong các bản sao lưu của bạn."
     },
     "vault": {
       "title": "Bảo vệ ví của bạn trong trình duyệt này",
@@ -5417,7 +5421,8 @@
       "useCreatedPasskey": "Tiếp tục với khóa truy cập bạn đã tạo",
       "noPlatform": "Trình duyệt này không thấy Touch ID, Face ID hay Windows Hello được thiết lập trên thiết bị này. Trên Mac, thêm vân tay trong Cài đặt hệ thống → Touch ID & Mật khẩu; trên Windows, thiết lập Windows Hello. Điện thoại của bạn hoặc một ứng dụng mật khẩu có lưu khóa truy cập cũng dùng được.",
       "useExisting": "Dùng khóa truy cập Provian tôi đã có",
-      "useExistingNote": "Bạn đã tạo một khóa trên máy tính khác hoặc điện thoại? Hãy dùng nó ở đây thay vì tạo khóa mới."
+      "useExistingNote": "Bạn đã tạo một khóa trên máy tính khác hoặc điện thoại? Hãy dùng nó ở đây thay vì tạo khóa mới.",
+      "unreadable": "Trình duyệt này đang giữ một bản sao ví không đọc được, nên chưa thể thêm ví khác vào đây. Chưa có gì bị xóa. Hãy xóa bản sao đó trước; ví vẫn còn trên các thiết bị khác và trong các bản sao lưu của bạn."
     },
     "backup": {
       "title": "Sao lưu ví của bạn",
@@ -5489,9 +5494,10 @@
       "driveNotDeleted": "Không thể xóa bản sao lưu trên Google Drive của bạn. Để xóa, hãy mở Google Drive trên máy tính, vào Cài đặt, rồi Quản lý ứng dụng, tìm Provian và chọn Xóa dữ liệu ứng dụng ẩn."
     },
     "homeScreen": {
-      "beforeWallet": "Thêm Provian vào Màn hình chính trước khi tạo ví để ví ở lại trên thiết bị này: chạm Chia sẻ (trong ••• trên iPhone đời mới), rồi Thêm vào MH chính.",
-      "withWallet": "Thêm Provian vào Màn hình chính để ví của bạn ở lại trên thiết bị này: chạm Chia sẻ (trong ••• trên iPhone đời mới), rồi Thêm vào MH chính, và khôi phục ví ở đó một lần bằng bản sao lưu.",
+      "beforeWallet": "Thêm Provian vào Màn hình chính trước khi tạo ví để ví ở lại trên thiết bị này: chạm Chia sẻ {{shareIcon}} (trong ••• trên iPhone đời mới), rồi Thêm vào MH chính.",
+      "withWallet": "Thêm Provian vào Màn hình chính để ví của bạn ở lại trên thiết bị này: chạm Chia sẻ {{shareIcon}} (trong ••• trên iPhone đời mới), rồi Thêm vào MH chính, và khôi phục ví ở đó một lần bằng bản sao lưu.",
       "hide": "Ẩn",
+      "shareIconLabel": "Biểu tượng Chia sẻ của Safari",
       "macBeforeWallet": "Thêm Provian vào Dock trước khi tạo ví để Safari giữ ví trên máy Mac này: chọn Tệp, rồi Thêm vào Dock.",
       "macWithWallet": "Thêm Provian vào Dock để Safari giữ ví của bạn trên máy Mac này: chọn Tệp, rồi Thêm vào Dock, và khôi phục ví ở đó một lần bằng bản sao lưu."
     },
@@ -5502,7 +5508,7 @@
     },
     "passkeyWait": {
       "title": "Đang chờ khóa truy cập của bạn",
-      "body": "Trình duyệt hoặc ứng dụng mật khẩu của bạn chưa hiện cửa sổ khóa truy cập. Nếu có cửa sổ đang mở, hãy hoàn tất ở đó. Nếu không thấy gì, thiết bị này hiện chưa có cách để tạo hoặc dùng khóa truy cập.",
+      "body": "Trình duyệt của bạn vẫn đang chờ khóa truy cập. Nếu có cửa sổ khóa truy cập đang mở, hãy hoàn tất ở đó; việc này có thể mất một lúc. Nếu không thấy gì, thiết bị này hiện chưa có cách để tạo hoặc dùng khóa truy cập.",
       "fix": "Trên Mac, thêm vân tay trong Cài đặt hệ thống → Touch ID & Mật khẩu. Trên Windows, thiết lập Windows Hello. Hoặc dùng điện thoại hay một ứng dụng mật khẩu có lưu khóa truy cập. Sau đó hủy và thử lại.",
       "cancel": "Hủy"
     }

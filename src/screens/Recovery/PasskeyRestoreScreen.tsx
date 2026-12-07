@@ -19,7 +19,8 @@ import { COLORS, SPACING, BORDER_RADIUS } from '../../constants/theme';
 import RelayAPIService from '../../services/RelayAPIService';
 import { assertForRestore, fetchAndOpenPasskeyBackup, PasskeyBackupUnsupportedError, PasskeyBackupWrongPinError } from '../../platform/web/passkeyBackup';
 import { PasskeyCancelledError, webAuthnAvailable } from '../../platform/web/passkey';
-import { createVaultFromPasskey, hasVault } from '../../platform/web/webVault';
+import { createVaultFromPasskey, hasVault, vaultPresence, VaultUnreadableError } from '../../platform/web/webVault';
+import UnreadableVaultRemove from '../../platform/web/UnreadableVaultRemove';
 import { MAX_PIN_LENGTH, MIN_PIN_LENGTH, pinIsAcceptable } from '../../platform/web/keyDerivation';
 
 const CHALLENGE_REFRESH_MS = 4 * 60 * 1000;
@@ -29,6 +30,8 @@ export default function PasskeyRestoreScreen({ navigation }: { navigation: any }
     const [pin, setPin] = useState('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    // A vault record this browser cannot read is never written over: it must be removed first.
+    const [unreadable, setUnreadable] = useState(() => vaultPresence() === 'unreadable');
     const challenge = useRef<{ value: string; at: number } | null>(null);
 
     const refreshChallenge = useCallback(async () => {
@@ -59,12 +62,13 @@ export default function PasskeyRestoreScreen({ navigation }: { navigation: any }
             const opened = await fetchAndOpenPasskeyBackup(RelayAPIService, assertion, pin);
             if (!hasVault()) await createVaultFromPasskey(pin, assertion, opened.publicKey);
             setPin('');
-            navigation.replace('ImportRecoveryPhrase', { restoredMnemonic: opened.mnemonic });
+            navigation.replace('ImportRecoveryPhrase', { restoredMnemonic: opened.mnemonic, restoredFrom: 'passkey' });
         } catch (err) {
             setBusy(false);
             void refreshChallenge();
             const code = err instanceof Error ? err.message : String(err);
-            if (err instanceof PasskeyCancelledError) setError(t('webApp.unlock.cancelled'));
+            if (err instanceof VaultUnreadableError) setUnreadable(true);
+            else if (err instanceof PasskeyCancelledError) setError(t('webApp.unlock.cancelled'));
             else if (err instanceof PasskeyBackupWrongPinError) setError(t('webApp.restore.wrongPin'));
             else if (err instanceof PasskeyBackupUnsupportedError) setError(t('webApp.restore.noPrf'));
             else if (code === 'no_passkey_backup') setError(t('webApp.restore.noBackup'));
@@ -79,7 +83,9 @@ export default function PasskeyRestoreScreen({ navigation }: { navigation: any }
                 <View style={styles.icon}><Ionicons name="finger-print" size={44} color={COLORS.primary} /></View>
                 <Text style={styles.title} accessibilityRole="header">{t('webApp.restore.title')}</Text>
                 <Text style={styles.body}>{t('webApp.restore.body')}</Text>
-                {!webAuthnAvailable() ? (
+                {unreadable ? (
+                    <UnreadableVaultRemove onRemoved={() => { setUnreadable(false); setError(null); }} />
+                ) : !webAuthnAvailable() ? (
                     <Text style={styles.error}>{t('webApp.vault.noPasskeys')}</Text>
                 ) : (
                     <>

@@ -19,7 +19,7 @@ import {sealPrivatePricing} from './privatePricing';
 import {type PeBatch} from './meter-wire';
 import { createRelayArchiveTransport } from './phoneArchive';
 import { createExpoArchiveObjectCache } from './archiveObjectCache';
-import { createWebArchiveObjectCache, createWebMeterFiles } from '../../platform/web/webMeterFiles';
+import { createWebArchiveObjectCache, createWebMeterFiles, createWebMeterTabLock } from '../../platform/web/webMeterFiles';
 import { PhoneMeter, METER_TICK_MS } from './phoneMeter';
 import { setRelayAuthoredListener } from './relayAuthoredInbox';
 import { checkedTextHash, type BackupKeyProvider } from './peCloudBackup';
@@ -33,6 +33,20 @@ const publishKeyReason = (): string => translate('biometricPrompts.letAgentsSend
 
 let instance: PhoneMeter | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
+/** One per tab: the browser's tabs share one PE store and take turns with it. */
+let webTabLock: ReturnType<typeof createWebMeterTabLock> | null = null;
+
+/**
+ * Whether there is a wallet the meter acts for. A phone keeps its long-standing behavior (always);
+ * the web app before a wallet exists does no relay work, which could only fail for want of a
+ * sign-in (it logged "Wallet address unavailable for sign-in" twice a tick).
+ */
+function walletOnDevice(): boolean {
+    if (Platform.OS !== 'web') return true;
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { useWalletStore } = require('../../store/walletStore') as typeof import('../../store/walletStore');
+    return !!useWalletStore.getState().address;
+}
 
 /** An unset or malformed value is "no override"; `keepDaysOf` then bounds any number to 0..30. */
 function parseKeepDaysEnv(raw: string | undefined): number | undefined {
@@ -438,8 +452,11 @@ export function getPhoneMeter(): PhoneMeter {
     if (instance) return instance;
     // The phone keeps its PEs in the app's document directory; a browser in its own IndexedDB.
     const files = Platform.OS === 'web' ? createWebMeterFiles() : createExpoMeterFiles();
+    if (Platform.OS === 'web' && !webTabLock) webTabLock = createWebMeterTabLock();
     instance = new PhoneMeter({
         files,
+        ...(Platform.OS === 'web' && webTabLock ? { tabLock: webTabLock } : {}),
+        hasWallet: walletOnDevice,
         cloud: createPlatformCloudFiles(),
         transport: meterTransportForAction(),
         actionTransport: meterTransportForAction,
@@ -595,29 +612,54 @@ export async function startPhoneMeter(biometricAction?: BiometricAction): Promis
     const meter = getPhoneMeter();
     try {
         const ProvenanceEnvelopeManager = (await import('../provenance/ProvenanceEnvelopeManager')).default;
-        ProvenanceEnvelopeManager.setMeterRecorder((envelopes) => meter.record(envelopes));
-        setRelayAuthoredListener(() => { void meter.fileRelayAuthored(); });
+        // Through getPhoneMeter() each time: after a wallet is removed, the next wallet's meter records.
+        ProvenanceEnvelopeManager.setMeterRecorder((envelopes) => getPhoneMeter().record(envelopes));
+        setRelayAuthoredListener(() => { void getPhoneMeter().fileRelayAuthored().catch(() => 0); });
         await meter.start();
     } catch (err) {
         console.warn('[PE meter] start failed (retried on the next tick):', err instanceof Error ? err.message : String(err));
     }
     if (!timer) {
         timer = setInterval(() => {
-            if (AppState.currentState === 'active') {
-                void meter.tick('timer');
-                trySolanaAddressProof();
-            }
+            if (AppState.currentState === 'active') runTick('timer');
         }, METER_TICK_MS);
     }
     if (!appStateSub) {
         appStateSub = AppState.addEventListener('change', (state: AppStateStatus) => {
-            if (state === 'active') {
-                void meter.tick('foreground');
-                trySolanaAddressProof();
-            }
+            if (state === 'active') runTick('foreground');
         });
     }
-    void ensureMessageKeyAtLaunch({ allowPrompt: false }, biometricAction);
-    tryOutputKeyRegistration();
+    if (walletOnDevice()) {
+        void ensureMessageKeyAtLaunch({ allowPrompt: false }, biometricAction);
+        tryOutputKeyRegistration();
+    }
     void meter.tick('foreground');
+}
+
+function runTick(reason: 'timer' | 'foreground'): void {
+    void getPhoneMeter().tick(reason);
+    // The relay-facing retries need a wallet to sign in as.
+    if (walletOnDevice()) trySolanaAddressProof();
+}
+
+/**
+ * Removing the wallet from this device (Delete All Data, Remove from this browser). Call it BEFORE
+ * the device's storage is cleared. It retires the running meter (it finishes what it is doing, at
+ * most `waitMs`, then refuses all later work and gets no more ticks) and forgets the device key's
+ * cached identity. The ticks, the foreground listener and the recorder always act on the CURRENT
+ * meter, so the next one is made the first time anything asks for it: a wallet made or restored
+ * afterwards in the same app run records into a fresh meter under its own relay device id, on its
+ * own chain from genesis. A meter that happens to be made while the storage is still being cleared
+ * notices the device id change at its next turn and moves to the new chain. The PE files are
+ * untouched: what was recorded stays as that device's history, as a phone keeps its document
+ * directory. Never throws.
+ */
+export async function disposeMeterForWipe(waitMs = 10_000): Promise<void> {
+    const retired = instance;
+    instance = null;
+    if (retired) await retired.dispose(waitMs).catch(() => undefined);
+    try {
+        const KeyManager = (await import('../security/KeyManager')).default;
+        KeyManager.forgetCachedKey();
+    } catch { /* a KeyManager that failed to load has nothing cached */ }
 }

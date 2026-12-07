@@ -7,6 +7,10 @@
  * one exists here it says to restore it once from its backup in the Home Screen app.
  * Opened from the Home Screen, or in any other browser or device, nothing is drawn. Hiding the line
  * lasts until the page is opened again.
+ *
+ * A web page cannot open Add to Home Screen, so nothing here but the close control is tappable. Safari's
+ * Share icon is drawn inside the sentence, right after the word Share, in the text's own colour: a
+ * picture of what to look for in Safari's toolbar, never a control of its own.
  */
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -16,7 +20,7 @@ import { ActionPressable } from '../components/ScreenActions';
 import { COLORS, SPACING } from '../constants/theme';
 import { hasVault, onVaultChange } from './web/webVault';
 import { isHomeScreenApp, safariKind } from './web/webDevice';
-import { homeScreenHintKey } from './web/webDeviceChoices';
+import { homeScreenHintKey, splitAtShareIcon, SHARE_ICON_SLOT } from './web/webDeviceChoices';
 
 export default function WebHomeScreenHint(): React.ReactElement | null {
     const { t } = useTranslation();
@@ -25,10 +29,21 @@ export default function WebHomeScreenHint(): React.ReactElement | null {
     useEffect(() => onVaultChange(() => setWalletHere(hasVault())), []);
     const key = homeScreenHintKey(safariKind(), isHomeScreenApp(), walletHere);
     if (!key || hidden) return null;
+    const parts = splitAtShareIcon(t(key, { shareIcon: SHARE_ICON_SLOT }));
     return (
         <View style={styles.bar} accessibilityRole="alert" testID="web-home-screen-hint">
-            <Ionicons name="share-outline" size={18} color={COLORS.primaryLight} style={styles.icon} />
-            <Text style={styles.text}>{t(key)}</Text>
+            <Text style={styles.text}>
+                {parts.map((part, index) => (
+                    <React.Fragment key={index}>
+                        {index > 0 && (
+                            <Ionicons name="share-outline" size={15} color={COLORS.chromeMuted} style={styles.shareIcon}
+                                accessibilityRole="image" accessibilityLabel={t('webApp.homeScreen.shareIconLabel')}
+                                testID="web-home-screen-share-icon" />
+                        )}
+                        {part}
+                    </React.Fragment>
+                ))}
+            </Text>
             <ActionPressable accessibilityRole="button" accessibilityLabel={t('webApp.homeScreen.hide')}
                 onPress={() => setHidden(true)} hitSlop={10} style={styles.close}>
                 <Ionicons name="close" size={18} color={COLORS.textMuted} />
@@ -43,7 +58,8 @@ const styles = StyleSheet.create({
         paddingHorizontal: SPACING.m, paddingVertical: SPACING.s,
         backgroundColor: COLORS.surfaceHighlight, borderBottomWidth: 1, borderBottomColor: COLORS.primaryMuted,
     },
-    icon: { marginTop: 1 },
     text: { flex: 1, color: COLORS.chromeMuted, fontSize: 13, lineHeight: 18 },
+    // Inline with the words, in their colour, never a pointer: a picture, not a button.
+    shareIcon: { lineHeight: 18, cursor: 'auto', userSelect: 'none' },
     close: { padding: 2 },
 });
