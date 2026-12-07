@@ -35,7 +35,7 @@ import { isAgentPartyId, resolveSpeechCommitter, speechWindowParam, type SpeechW
 import { enqueueAgentBankEvent } from '../agent-bank/event-outbox';
 import { sendPushToUser } from '../notifications/pushDispatcher';
 import { HIDDEN_VISIBILITY_VALUES, isHiddenPrelaunchTest } from './public-visibility';
-import { isHiddenFromViewer, loadHiddenAccounts, readHiddenAccountPosts, type HiddenAccounts } from './hidden-accounts';
+import { isHiddenAccount, isHiddenFromViewer, loadHiddenAccounts, readHiddenAccountPosts, type HiddenAccounts } from './hidden-accounts';
 import {
   hotScore,
   COMMONS_SAFETY_LIMITS,
@@ -276,6 +276,13 @@ export async function createPost(
   });
 
   const { FieldValue } = await import('firebase-admin/firestore');
+  // A reply by a hidden account is shown to that account alone, so it must not move anyone
+  // else's counters or reach anyone else's inbox. It still counts on the author's own post when
+  // that post is the whole thread (nobody else sees that thread either).
+  const authorHidden = parent !== null
+    && isHiddenAccount(await loadHiddenAccounts(deps.db), walletId);
+  const countsVisibly = !authorHidden
+    || (parent?.author_wallet_id === walletId && tree?.rootId === parent?.post_id);
   const { peId } = await generatePE(deps, {
     ...speechPe(actor, window),
     actionType,
@@ -294,7 +301,7 @@ export async function createPost(
       // the tree counters ride the SAME transaction as the reply + its PE — a reply that
       // did not commit never counts, and one that did always does. One write per document (the
       // parent IS the root for a depth-1 reply).
-      if (parent && tree) {
+      if (parent && tree && countsVisibly) {
         const postsCol = deps.db.collection(COMMONS_COLLECTIONS.FORUM_POSTS);
         if (tree.rootId === parent.post_id) {
           txn.update(postsCol.doc(parent.post_id), {
@@ -312,7 +319,7 @@ export async function createPost(
   const post = buildPost(peId);
 
   // the root's hot rank moves with its comment count (idempotent recompute from stored state).
-  if (tree) {
+  if (tree && countsVisibly) {
     await recomputeHotScore(deps, tree.rootId).catch((err) => {
       console.warn('[Forum] hot_score recompute after reply failed (backfill heals it):', err);
     });
@@ -337,7 +344,7 @@ export async function createPost(
     });
 
   // tell the parent's author someone replied (best-effort; the reply is already durable).
-  if (parent && tree && parent.author_wallet_id && parent.author_wallet_id !== walletId) {
+  if (parent && tree && !authorHidden && parent.author_wallet_id && parent.author_wallet_id !== walletId) {
     await notifyForumReply(deps, parent, { rootId: tree.rootId, commentId: postId, channel, replierWalletId: walletId })
       .catch((err) => { console.warn('[Forum] forum_reply delivery failed (reply is durable):', err); });
   }

@@ -316,3 +316,37 @@ describe('forum_reply delivery', () => {
     expect(outbox(db).filter((e) => e.event_type === 'forum_reply')).toHaveLength(0);
   });
 });
+
+// A hidden account (a store-review demo wallet, hidden on its profile) replies: nobody else sees the
+// reply, so it moves no one else's counters and reaches no one else's inbox. RED before the change:
+// the parent's reply_count / comment_count moved and the parent's author got a push. Paired control:
+// an ordinary reply on the same post still counts and notifies.
+describe('a hidden account\'s reply moves no one else\'s counters', () => {
+  const DEMO = 'user_demo_hidden';
+  let db: FakeFirestore;
+  beforeEach(() => {
+    db = createFakeFirestore(); seed(db);
+    db.store.set(`${COMMONS_COLLECTIONS.PROFILES}/${DEMO}`, {
+      status: 'active', participant_type: 'human', commons_join_date: Date.now() - 40 * DAY, pe_count: 100, display_name: DEMO,
+      public_visibility: 'hidden_prelaunch_test',
+    });
+  });
+
+  it('on another member\'s post: no counter, no hot-rank change, no notification', async () => {
+    const root = await createPost(db, HUMAN, { channel: 'general', title: 'Root', content: 'hello' });
+    const hot = postOf(db, root.post_id).hot_score;
+    await createPost(db, DEMO, { content: 'demo reply', parent_post_id: root.post_id });
+    expect(postOf(db, root.post_id)).toMatchObject({ reply_count: 0, comment_count: 0, hot_score: hot });
+    expect(pushCalls).toHaveLength(0);
+    // Paired control: an ordinary member's reply still counts and notifies.
+    await createPost(db, OTHER, { content: 'ordinary reply', parent_post_id: root.post_id });
+    expect(postOf(db, root.post_id)).toMatchObject({ reply_count: 1, comment_count: 1 });
+    expect(pushCalls).toHaveLength(1);
+  });
+
+  it('on its own post the reply still counts (only the account sees that thread)', async () => {
+    const root = await createPost(db, DEMO, { channel: 'general', title: 'Mine', content: 'hello' });
+    await createPost(db, DEMO, { content: 'my reply', parent_post_id: root.post_id });
+    expect(postOf(db, root.post_id)).toMatchObject({ reply_count: 1, comment_count: 1 });
+  });
+});
