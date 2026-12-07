@@ -434,16 +434,20 @@ async function idsWhere(deps: BurnFinalityDeps, collection: string, field: strin
   return snap.docs.map((d) => d.id);
 }
 
-/** Recompute a forum post's flag from what still stands: any flag doc, or any upheld challenge. */
+/**
+ * Recompute a forum post's flag from what still stands: any counted flag doc, or any upheld
+ * challenge. A hidden account's flag (`counted_on_post: false`) never flagged the post.
+ */
 async function recomputePostFlag(deps: BurnFinalityDeps, postId: string): Promise<void> {
   const postRef = deps.db.collection(COMMONS_COLLECTIONS.FORUM_POSTS).doc(postId);
   const [flags, challenges] = await Promise.all([
-    postRef.collection('flags').limit(1).get(),
+    postRef.collection('flags').get(),
     deps.db.collection(COMMONS_COLLECTIONS.CHALLENGES).where('post_id', '==', postId).get(),
   ]);
+  const flagged = flags.docs.some((d) => (d.data() as { counted_on_post?: unknown }).counted_on_post !== false);
   const upheld = challenges.docs.some((d) => (d.data() as { status?: unknown }).status === 'upheld');
   const post = await postRef.get();
-  if (post.exists) await postRef.set({ is_flagged: !flags.empty || upheld }, { merge: true });
+  if (post.exists) await postRef.set({ is_flagged: flagged || upheld }, { merge: true });
 }
 
 /**
@@ -657,13 +661,15 @@ async function revokeSpeechAct(
       // Reverse the vote exactly once: the counters move only in the transaction that deletes it.
       const vote = await db.runTransaction(async (txn) => {
         const [v, p] = await Promise.all([txn.get(voteRef), txn.get(postRef)]);
-        const cur = v.data() as { vote_type?: unknown; pe_id?: unknown } | undefined;
+        const cur = v.data() as { vote_type?: unknown; pe_id?: unknown; counted_on_post?: unknown } | undefined;
         // Only the vote THIS PE cast: the id is deterministic per (post, voter), so a later vote under
         // another pass sits at the same id and must never be reversed by this burn's re-sweep.
         if (!cur || cur.pe_id !== peId) return null;
         txn.delete(voteRef);
+        // A vote that never moved the counters (a hidden account's) takes nothing back from them.
+        const counted = cur.counted_on_post !== false;
         const post = p.data() as Record<string, unknown> | undefined;
-        if (post) {
+        if (post && counted) {
           const up = cur.vote_type === 'upvote';
           txn.set(postRef, {
             ...(up
@@ -672,10 +678,10 @@ async function revokeSpeechAct(
             score: numberField(post.score) + (up ? -1 : 1),
           }, { merge: true });
         }
-        return { vote: cur, author: post?.author_wallet_id };
+        return { vote: cur, author: post?.author_wallet_id, counted };
       });
       if (!vote) return;
-      if (vote.vote.vote_type === 'upvote' && typeof vote.author === 'string') {
+      if (vote.vote.vote_type === 'upvote' && vote.counted && typeof vote.author === 'string') {
         const profileRef = db.collection(COMMONS_COLLECTIONS.PROFILES).doc(vote.author);
         await db.runTransaction(async (txn) => {
           const prof = (await txn.get(profileRef)).data() as { forum_upvotes_received?: unknown } | undefined;

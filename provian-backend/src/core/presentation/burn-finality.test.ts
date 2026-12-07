@@ -399,3 +399,27 @@ describe('speechPeWindowBurnFinal (the settlement gate)', () => {
     await expect(speechPeWindowBurnFinal(db(createFakeFirestore()), 'pe1', 'commons_post_created')).resolves.toBe(true);
   });
 });
+
+// A hidden account's vote and flag never moved the post's counters or flagged it (they are recorded
+// with `counted_on_post: false`), so revoking the burn behind them takes nothing back. RED before the
+// change: the revoker took 1 off the post's upvotes/score and the author's upvotes received, and a
+// lone uncounted flag kept the post flagged after the counted one went. Paired control: the counted
+// vote and flag in `seed` are still reversed exactly as before.
+describe('burn finality — uncounted votes and flags', () => {
+  it('reverses the vote and flag documents but no counter they never moved', async () => {
+    const fs = createFakeFirestore({ strictTransactionOrder: true });
+    seed(fs);
+    const s = fs.store;
+    s.set('commons_votes/V__wallet_aw_1', { vote_id: 'V__wallet_aw_1', post_id: 'V', vote_type: 'upvote', pe_id: 'pe_vote', counted_on_post: false });
+    s.set('commons_forum_posts/F/flags/wallet_aw_1', { post_id: 'F', wallet_id: 'wallet_aw_1', pe_id: 'pe_flag', counted_on_post: false });
+    s.set('commons_forum_posts/F', { post_id: 'F', is_flagged: false });
+    // Another hidden account's uncounted flag on the same post stays, and still flags nothing.
+    s.set('commons_forum_posts/F/flags/wallet_aw_2', { post_id: 'F', wallet_id: 'wallet_aw_2', pe_id: 'pe_other', counted_on_post: false });
+    await expect(finalizeBurn(deps(fs, { ok: false, reason: 'tx_failed' }), B)).resolves.toBe('revoked');
+    expect(s.has('commons_votes/V__wallet_aw_1')).toBe(false);
+    expect(s.get('commons_forum_posts/V')).toMatchObject({ upvotes: 3, score: 3 });
+    expect(s.get('commons_profiles/author')).toMatchObject({ forum_upvotes_received: 3 });
+    expect(s.has('commons_forum_posts/F/flags/wallet_aw_1')).toBe(false);
+    expect(s.get('commons_forum_posts/F')).toMatchObject({ is_flagged: false });
+  });
+});

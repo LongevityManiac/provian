@@ -1055,8 +1055,9 @@ export async function voteOnPost(
     console.warn('[Forum] hot_score recompute after vote failed (backfill heals it):', err);
   });
 
-  // Update author's upvote count if upvote
-  if (body.vote_type === 'upvote') {
+  // Update author's upvote count if upvote (a hidden account's uncounted vote moves it no more than
+  // the post's own counters).
+  if (body.vote_type === 'upvote' && countsVisibly) {
     const postData = postDoc.data() as CommonsForumPost;
     await deps.db
       .collection(COMMONS_COLLECTIONS.PROFILES)
@@ -1124,6 +1125,11 @@ export async function challengePost(
   const post = postDoc.data() as CommonsForumPost;
   if (post.author_wallet_id === walletId) {
     throw new ValidationError('Cannot challenge your own post');
+  }
+  // A challenge puts another member's standing at stake, and a hidden account is no participant
+  // anyone else sees: it cannot challenge anyone.
+  if (isHiddenAccount(await loadHiddenAccounts(deps.db), walletId)) {
+    throw new ForbiddenError('This account cannot challenge posts');
   }
 
   const predicate = normalizeChallengePredicate(body?.predicate);
@@ -1776,6 +1782,12 @@ export async function flagPost(
     throw new NotFoundError('Post not found');
   }
 
+  // A hidden account's flag is recorded but flags nothing anyone else sees, unless the post is in a
+  // thread the account started itself (nobody else sees that thread).
+  const target = { ...(postDoc.data() as CommonsForumPost), post_id: postId };
+  const countsVisibly = !isHiddenAccount(await loadHiddenAccounts(deps.db), walletId)
+    || await threadStartedBy(deps, target, await treeRootIdOf(deps, target), walletId);
+
   // The flag (one per wallet per post) and its PE commit together.
   const flagRef = deps.db.collection(COMMONS_COLLECTIONS.FORUM_POSTS).doc(postId).collection('flags').doc(walletId);
   const existing = await flagRef.get();
@@ -1787,8 +1799,11 @@ export async function flagPost(
       actionType: 'commons_post_flagged',
       metadata: { post_id: postId, verified: true },
       atomicEntityWrite: (txn, generatedPeId) => {
-        txn.create(flagRef, { post_id: postId, wallet_id: walletId, pe_id: generatedPeId, created_at: now });
-        txn.update(postRef, { is_flagged: true });
+        txn.create(flagRef, {
+          post_id: postId, wallet_id: walletId, pe_id: generatedPeId, created_at: now,
+          ...(countsVisibly ? {} : { counted_on_post: false }),
+        });
+        if (countsVisibly) txn.update(postRef, { is_flagged: true });
       },
     });
   } catch (err) {

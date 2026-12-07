@@ -25,7 +25,7 @@ jest.mock('../notifications/pushDispatcher', () => ({
   },
 }));
 
-import { createPost as createPostRaw, voteOnPost as voteOnPostRaw, recomputeHotScore, resolveTreePosition, withMyVotes } from './forum';
+import { challengePost as challengePostRaw, createPost as createPostRaw, flagPost as flagPostRaw, voteOnPost as voteOnPostRaw, recomputeHotScore, resolveTreePosition, withMyVotes } from './forum';
 import { TEST_WINDOW, actorOf } from './__test-helpers__/speech';
 import { COMMONS_COLLECTIONS, hotScore, type CommonsDeps, type CommonsForumPost } from './types';
 import { ValidationError } from '../agent-bank/errors';
@@ -380,5 +380,30 @@ describe('a hidden account\'s reply moves no one else\'s counters', () => {
     expect(postOf(db, root.post_id)).toMatchObject({ upvotes: 1, score: 1 });
     const [own] = await withMyVotes(makeDeps(db), [postOf(db, root.post_id)], DEMO);
     expect(own).toMatchObject({ my_vote: 'upvote', upvotes: 1, score: 1 });
+  });
+
+  it('its upvote on a member\'s post adds nothing to the author\'s public upvotes received', async () => {
+    const root = await createPost(db, HUMAN, { channel: 'general', title: 'Root', content: 'hello' });
+    const before = (db.store.get(`${COMMONS_COLLECTIONS.PROFILES}/${HUMAN}`) as Record<string, unknown>).forum_upvotes_received ?? 0;
+    await vote(db, DEMO, root.post_id, 'upvote');
+    expect((db.store.get(`${COMMONS_COLLECTIONS.PROFILES}/${HUMAN}`) as Record<string, unknown>).forum_upvotes_received ?? 0).toBe(before);
+    await vote(db, OTHER, root.post_id, 'upvote');
+    expect((db.store.get(`${COMMONS_COLLECTIONS.PROFILES}/${HUMAN}`) as Record<string, unknown>).forum_upvotes_received).toBe(Number(before) + 1);
+  });
+
+  it('its flag on a member\'s post is recorded but flags nothing; a member\'s flag still does', async () => {
+    const root = await createPost(db, HUMAN, { channel: 'general', title: 'Root', content: 'hello' });
+    await flagPostRaw(makeDeps(db), actorOf(DEMO, `agent_${DEMO}`, null, false), root.post_id, TEST_WINDOW);
+    expect(db.store.get(`${COMMONS_COLLECTIONS.FORUM_POSTS}/${root.post_id}/flags/${DEMO}`)).toMatchObject({ counted_on_post: false });
+    expect(postOf(db, root.post_id).is_flagged).toBe(false);
+    await flagPostRaw(makeDeps(db), actorOf(OTHER, `agent_${OTHER}`, null, true), root.post_id, TEST_WINDOW);
+    expect(postOf(db, root.post_id).is_flagged).toBe(true);
+  });
+
+  it('it cannot challenge another member\'s post', async () => {
+    const root = await createPost(db, HUMAN, { channel: 'general', title: 'Root', content: 'hello' });
+    await expect(challengePostRaw(makeDeps(db), actorOf(DEMO, `agent_${DEMO}`, null, false), root.post_id,
+      { predicate: { field: 'agent_id', op: 'exists' }, burn_id: 'b'.repeat(64) } as unknown as Parameters<typeof challengePostRaw>[3], TEST_WINDOW))
+      .rejects.toThrow('This account cannot challenge posts');
   });
 });
