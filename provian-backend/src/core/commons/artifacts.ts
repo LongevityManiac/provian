@@ -10,6 +10,7 @@
 import { v4 as uuidv4 } from 'uuid';
 import { generatePE } from '../agent-bank/pe-utils';
 import { ValidationError, NotFoundError, ForbiddenError } from '../agent-bank/errors';
+import { isHiddenFromViewer, loadHiddenAccounts } from './hidden-accounts';
 import {
   COMMONS_SAFETY_LIMITS,
   COMMONS_COLLECTIONS,
@@ -192,15 +193,24 @@ export async function createArtifact(
 export async function getArtifact(
   deps: CommonsDeps,
   artifactId: string,
+  /** The signed-in viewer, if any: a hidden account's artifact answers to its creator alone. */
+  options: { viewerId?: string | null } = {},
 ): Promise<CommonsArtifact> {
-  const doc = await deps.db
-    .collection(COMMONS_COLLECTIONS.ARTIFACTS)
-    .doc(artifactId)
-    .get();
+  const [doc, hidden] = await Promise.all([
+    deps.db
+      .collection(COMMONS_COLLECTIONS.ARTIFACTS)
+      .doc(artifactId)
+      .get(),
+    loadHiddenAccounts(deps.db),
+  ]);
   if (!doc.exists) {
     throw new NotFoundError('Artifact not found');
   }
-  return doc.data() as CommonsArtifact;
+  const artifact = doc.data() as CommonsArtifact;
+  if (isHiddenFromViewer(hidden, artifact.creator_wallet_id, options.viewerId)) {
+    throw new NotFoundError('Artifact not found');
+  }
+  return artifact;
 }
 
 // ─── List Artifacts ────────────────────────────────────────────────────────
@@ -213,6 +223,8 @@ export async function listArtifacts(
     sort?: string;
     limit?: number;
     cursor?: string;
+    /** The signed-in viewer, if any: a hidden account still sees the artifacts it created. */
+    viewerId?: string | null;
   },
 ): Promise<{ artifacts: CommonsArtifact[]; next_cursor?: string }> {
   const sort = filters.sort && VALID_SORT_OPTIONS.has(filters.sort) ? filters.sort : 'popular';
@@ -221,14 +233,18 @@ export async function listArtifacts(
   // Simple query only - no compound where + orderBy to avoid composite index requirements.
   // Fetch up to 500 docs, then filter and sort in memory.
   const MAX_FETCH = 500;
-  const snapshot = await deps.db
-    .collection(COMMONS_COLLECTIONS.ARTIFACTS)
-    .limit(MAX_FETCH)
-    .get();
+  const [snapshot, hidden] = await Promise.all([
+    deps.db
+      .collection(COMMONS_COLLECTIONS.ARTIFACTS)
+      .limit(MAX_FETCH)
+      .get(),
+    loadHiddenAccounts(deps.db),
+  ]);
 
+  // A hidden account's artifacts show to their creator alone.
   let results = snapshot.docs
     .map(d => d.data() as CommonsArtifact)
-    .filter(a => !a.deprecated);
+    .filter(a => !a.deprecated && !isHiddenFromViewer(hidden, a.creator_wallet_id, filters.viewerId));
 
   // Apply type filter in memory
   if (filters.type && VALID_ARTIFACT_TYPES.has(filters.type as ArtifactType)) {

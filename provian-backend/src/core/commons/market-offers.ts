@@ -30,6 +30,7 @@ import { isAgentPartyId, speechWindowParam, type SpeechWindow } from './speech-w
 import { acceptApplicant, parseUsdcBudget, resolveHumanJobEscrowChain, resolvePosterEvmAddress, resolveUsdcHireEscrowChain } from './human-jobs';
 import { COMMONS_COLLECTIONS, COMMONS_SAFETY_LIMITS, type CommonsDeps, type HumanJob, type HumanJobApplication, type HumanJobCurrency, type HumanJobDirection } from './types';
 import { isHiddenPrelaunchTest } from './public-visibility';
+import { isHiddenFromViewer, loadHiddenAccounts } from './hidden-accounts';
 import { MODEL_ID_RE } from '../provenance/model-usage';
 
 export const MARKET_OFFERS_COLLECTION = 'commons_market_offers';
@@ -238,11 +239,12 @@ export interface MarketOfferPage {
  * poster's own open and paused ones; kind, model, currency), ordered by `created_at` and id, so a
  * page reads at most one offer more than it returns, every matching offer is reachable by following
  * `next_cursor`, and the newest offers always come first however many there are. Hidden offers are
- * left out of the page.
+ * left out of the page, and so are a hidden account's offers unless the viewer is that account.
  */
 export async function listMarketOffers(
   db: Firestore,
   options: { offer_kind?: unknown; model?: unknown; currency?: unknown; poster_wallet_id?: unknown; limit?: unknown; cursor?: unknown },
+  viewerId: string | null = null,
 ): Promise<MarketOfferPage> {
   const limit = Math.min(Math.max(Math.floor(Number(options.limit)) || OFFER_PAGE_DEFAULT, 1), OFFER_PAGE_MAX);
   const poster = filterValue(options.poster_wallet_id, 'poster_wallet_id');
@@ -263,11 +265,12 @@ export async function listMarketOffers(
   if (currency) q = q.where('currency', '==', currency);
   q = q.orderBy('created_at', 'desc').orderBy(FieldPath.documentId(), 'asc');
   if (cursor) q = q.startAfter(cursor.createdAt, cursor.offerId);
-  const snap = await q.limit(limit + 1).get();
+  const [snap, hidden] = await Promise.all([q.limit(limit + 1).get(), loadHiddenAccounts(db)]);
   const pageDocs = snap.docs.slice(0, limit);
   const last = pageDocs[pageDocs.length - 1];
   return {
-    offers: pageDocs.map((d) => d.data() as MarketOffer).filter((o) => !isHiddenOffer(o)),
+    offers: pageDocs.map((d) => d.data() as MarketOffer)
+      .filter((o) => !isHiddenOffer(o) && !isHiddenFromViewer(hidden, o.poster_wallet_id, viewerId)),
     next_cursor: snap.docs.length > limit && last ? encodeOfferCursor((last.data() as MarketOffer).created_at, last.id) : null,
   };
 }
@@ -276,6 +279,16 @@ export async function getMarketOffer(db: Firestore, offerId: string): Promise<Ma
   const snap = await db.collection(MARKET_OFFERS_COLLECTION).doc(offerId).get();
   const offer = snap.exists ? snap.data() as MarketOffer : null;
   if (!offer || isHiddenOffer(offer)) throw new NotFoundError('Offer not found');
+  return offer;
+}
+
+/**
+ * The public read of one offer: as {@link getMarketOffer}, and a hidden account's offer answers to
+ * that account alone.
+ */
+export async function getPublicMarketOffer(db: Firestore, offerId: string, viewerId: string | null): Promise<MarketOffer> {
+  const [offer, hidden] = await Promise.all([getMarketOffer(db, offerId), loadHiddenAccounts(db)]);
+  if (isHiddenFromViewer(hidden, offer.poster_wallet_id, viewerId)) throw new NotFoundError('Offer not found');
   return offer;
 }
 

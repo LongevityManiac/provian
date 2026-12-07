@@ -42,6 +42,7 @@ import { RAIL_HANDSHAKE_WINDOW_MS } from '../rail/handshake';
 import { resolveSpeechCommitter } from './speech-window';
 import { COMMONS_COLLECTIONS } from './types';
 import { isHiddenPrelaunchTest } from './public-visibility';
+import { isHiddenFromViewer, loadHiddenAccounts } from './hidden-accounts';
 
 export type FeaturedBoard = 'wants' | 'jobs' | 'human_jobs';
 export const FEATURED_BOARDS: readonly FeaturedBoard[] = Object.freeze(['wants', 'jobs', 'human_jobs']);
@@ -205,19 +206,33 @@ export async function bidFeatured(deps: AgentBankDeps, input: BidFeaturedInput):
   return buildPlacement(peId);
 }
 
+/** Every board item names its poster here (wants, the legacy jobs board and the Commons jobs board). */
+const ITEM_OWNER_FIELD = 'poster_wallet_id';
+
 /**
  * The board's featured slots : ONE slot per OPEN item, ranked by the SUM of its unexpired
  * bids (higher first; ties to the earlier first live bid). A bid on an item that has since closed
- * or whose item cannot be read — is not shown.
+ * or whose item cannot be read — is not shown. A hidden account's bids and items show to that
+ * account alone: its bids neither appear nor add to an item's rank for anyone else, and an item it
+ * posted is left out.
  */
-export async function listFeatured(deps: Pick<AgentBankDeps, 'db'>, board: FeaturedBoard, nowMs: number = Date.now()): Promise<FeaturedSlot[]> {
-  const snap = await deps.db
-    .collection(COMMONS_COLLECTIONS.FEATURED_PLACEMENTS)
-    .where('board', '==', board)
-    .get();
+export async function listFeatured(
+  deps: Pick<AgentBankDeps, 'db'>,
+  board: FeaturedBoard,
+  nowMs: number = Date.now(),
+  viewerId: string | null = null,
+): Promise<FeaturedSlot[]> {
+  const [snap, hidden] = await Promise.all([
+    deps.db
+      .collection(COMMONS_COLLECTIONS.FEATURED_PLACEMENTS)
+      .where('board', '==', board)
+      .get(),
+    loadHiddenAccounts(deps.db),
+  ]);
   const live = snap.docs
     .map((d) => d.data() as FeaturedPlacement)
-    .filter((p) => p.featured_until > nowMs && typeof p.item_id === 'string' && p.item_id !== '');
+    .filter((p) => p.featured_until > nowMs && typeof p.item_id === 'string' && p.item_id !== '')
+    .filter((p) => !isHiddenFromViewer(hidden, p.wallet_id, viewerId));
   live.sort((a, b) => a.created_at - b.created_at);
 
   const byItem = new Map<string, FeaturedPlacement[]>();
@@ -241,6 +256,7 @@ export async function listFeatured(deps: Pick<AgentBankDeps, 'db'>, board: Featu
   const slots: Array<Omit<FeaturedSlot, 'rank'> & { total: bigint }> = [];
   itemIds.forEach((id, i) => {
     if (isHiddenPrelaunchTest(items[i])) return;
+    if (isHiddenFromViewer(hidden, items[i]?.[ITEM_OWNER_FIELD], viewerId)) return;
     if (!isFeaturedItemOpen(board, items[i], nowMs)) return;
     const bids = byItem.get(id)!;
     const total = bids.reduce((sum, p) => sum + BigInt(p.amount_atomic || '0'), 0n);

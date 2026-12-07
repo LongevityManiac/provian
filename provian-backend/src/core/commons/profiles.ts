@@ -821,9 +821,15 @@ export async function getPublishedPEs(
     institution?: string;
     page_size?: number;
     offset?: number;
+    /** The signed-in viewer, if any: a hidden account still sees its own published PEs. */
+    viewerId?: string | null;
   },
 ): Promise<{ projections: object[]; total: number }> {
   const pageSize = Math.min(options.page_size || 50, 100);
+  // A hidden account has no public profile, so its published PEs answer to it alone (as getProfile).
+  if (isHiddenFromViewer(await loadHiddenAccounts(deps.db), walletId, options.viewerId)) {
+    throw new NotFoundError('Profile not found');
+  }
 
   let query = deps.db
     .collection(COMMONS_COLLECTIONS.PUBLISHED_PES)

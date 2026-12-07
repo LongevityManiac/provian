@@ -40,6 +40,11 @@ jest.mock('../core/commons/human-jobs', () => ({
   browseHumanJobs: jest.fn(async () => ({ jobs: [JOB], total: 1 })),
   getMyHumanJobs: jest.fn(async () => ({ posted: [JOB], assigned: [], total: 1, has_more: false })),
 }));
+// No hidden accounts here: the database is a stub, and this suite is about the deliverable fields.
+jest.mock('../core/commons/hidden-accounts', () => ({
+  ...(jest.requireActual('../core/commons/hidden-accounts') as object),
+  loadHiddenAccounts: jest.fn(async () => ({ ids: new Set<string>() })),
+}));
 jest.mock('../core/commons/featured', () => ({
   ...(jest.requireActual('../core/commons/featured') as object),
   listFeatured: jest.fn(async () => []),

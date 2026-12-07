@@ -30,6 +30,7 @@ import { bidFeatured, listFeatured, type FeaturedPlacement, type FeaturedSlot } 
 import { speechWindowParam, type SpeechWindow } from './speech-window';
 import { COMMONS_COLLECTIONS } from './types';
 import { isHiddenPrelaunchTest } from './public-visibility';
+import { isHiddenFromViewer, loadHiddenAccounts, type HiddenAccounts } from './hidden-accounts';
 import { acceptAttachedOutputSignature } from './attached-output-signature';
 import type { OutputSignature } from '../meter/output-signature';
 
@@ -149,6 +150,8 @@ export interface ListWantsOptions {
   capability?: string;
   limit?: number;
   cursor?: string;
+  /** The signed-in viewer, if any: a hidden account still sees the wants it posted. */
+  viewerId?: string | null;
 }
 
 export interface ListWantsPage {
@@ -534,29 +537,35 @@ export async function featureWant(
   });
 }
 
-/** The wants board's ranked featured slots. */
-export async function featuredWants(deps: AgentBankDeps, nowMs: number = Date.now()): Promise<FeaturedSlot[]> {
-  return listFeatured(deps, 'wants', nowMs);
+/** The wants board's ranked featured slots, as the viewer (if any) sees them. */
+export async function featuredWants(deps: AgentBankDeps, nowMs: number = Date.now(), viewerId: string | null = null): Promise<FeaturedSlot[]> {
+  return listFeatured(deps, 'wants', nowMs, viewerId);
 }
 
 /**
  * The public view of the want behind each featured slot, in slot order, so a board that reads its
  * wants a page at a time still shows every boosted one at the top without paging to it. A slot whose
  * want is gone, hidden, or no longer open is left out (the slot list already drops closed items; this
- * reads each again at its own time and keeps only what is open now).
+ * reads each again at its own time and keeps only what is open now). A hidden account's want shows
+ * to that account alone.
  */
 export async function featuredWantViews(
   deps: Pick<AgentBankDeps, 'db'>,
   slots: readonly Pick<FeaturedSlot, 'item_id'>[],
   nowMs: number = Date.now(),
+  viewerId: string | null = null,
 ): Promise<WantView[]> {
-  const docs = await Promise.all(slots.map(async (slot) => {
-    const snap = await deps.db.collection(COMMONS_WANTS_COLLECTION).doc(slot.item_id).get();
-    return snap.exists ? (snap.data() as WantDocument) : undefined;
-  }));
+  const [docs, hidden] = await Promise.all([
+    Promise.all(slots.map(async (slot) => {
+      const snap = await deps.db.collection(COMMONS_WANTS_COLLECTION).doc(slot.item_id).get();
+      return snap.exists ? (snap.data() as WantDocument) : undefined;
+    })),
+    loadHiddenAccounts(deps.db),
+  ]);
   const views: WantView[] = [];
   for (const doc of docs) {
     if (!doc || isHiddenPrelaunchTest(doc)) continue;
+    if (isHiddenFromViewer(hidden, doc.poster_wallet_id, viewerId)) continue;
     const view = toView(doc, nowMs);
     if (view.status === 'open') views.push(view);
   }
@@ -600,12 +609,17 @@ export async function browseWants(
   if (cursor !== null) {
     query = query.startAfter(cursor.createdAt, cursor.documentId);
   }
-  return wantPage(await query.limit(limit + 1).get(), limit, options.status, now);
+  const [snap, hidden] = await Promise.all([query.limit(limit + 1).get(), loadHiddenAccounts(deps.db)]);
+  return wantPage(snap, limit, options.status, now, hidden, options.viewerId ?? null);
 }
 
-/** One page of want views from a query that asked for `limit + 1` documents. */
+/**
+ * One page of want views from a query that asked for `limit + 1` documents. A hidden account's want
+ * shows to that account alone.
+ */
 function wantPage(
   pageSnap: FirebaseFirestore.QuerySnapshot, limit: number, status: WantStatus | undefined, now: number,
+  hidden: HiddenAccounts, viewerId: string | null,
 ): ListWantsPage {
   const pageDocs = pageSnap.docs.slice(0, limit);
   const hasMore = pageSnap.docs.length > limit;
@@ -615,6 +629,7 @@ function wantPage(
   for (const row of pageDocs) {
     const doc = row.data() as WantDocument;
     if (isHiddenPrelaunchTest(doc)) continue;
+    if (isHiddenFromViewer(hidden, doc.poster_wallet_id, viewerId)) continue;
     const view = toView(doc, now);
     // `status` is a read-time projection: an open want past its expiry is `expired`, so the
     // stored-status query is checked again after projecting.
@@ -637,7 +652,7 @@ function wantPage(
 export async function listMyWants(
   deps: AgentBankDeps,
   posterWalletId: string,
-  options: Omit<ListWantsOptions, 'capability'> = {},
+  options: Omit<ListWantsOptions, 'capability' | 'viewerId'> = {},
 ): Promise<ListWantsPage> {
   const now = Date.now();
   const limit = Math.min(
@@ -657,13 +672,17 @@ export async function listMyWants(
   if (cursor !== null) {
     query = query.startAfter(cursor.createdAt, cursor.documentId);
   }
-  return wantPage(await query.limit(limit + 1).get(), limit, options.status, now);
+  const [snap, hidden] = await Promise.all([query.limit(limit + 1).get(), loadHiddenAccounts(deps.db)]);
+  // The poster reads its own list, so its wants show to it even when the account is hidden.
+  return wantPage(snap, limit, options.status, now, hidden, posterWalletId);
 }
 
-export async function getWant(deps: AgentBankDeps, wantId: string): Promise<WantView> {
-  const snap = await deps.db.collection(COMMONS_WANTS_COLLECTION).doc(wantId).get();
+export async function getWant(deps: AgentBankDeps, wantId: string, viewerId: string | null = null): Promise<WantView> {
+  const [snap, hidden] = await Promise.all([deps.db.collection(COMMONS_WANTS_COLLECTION).doc(wantId).get(), loadHiddenAccounts(deps.db)]);
   if (!snap.exists) throw new Error('want_not_found');
   if (isHiddenPrelaunchTest(snap.data())) throw new Error('want_not_found');
+  // A hidden account's want answers to that account alone.
+  if (isHiddenFromViewer(hidden, (snap.data() as WantDocument).poster_wallet_id, viewerId)) throw new Error('want_not_found');
   return toView(snap.data() as WantDocument, Date.now());
 }
 
@@ -675,12 +694,14 @@ export async function getWant(deps: AgentBankDeps, wantId: string): Promise<Want
 export async function matchWant(
   deps: AgentBankDeps,
   wantId: string,
-  opts: { limit?: number } = {},
+  opts: { limit?: number; viewerId?: string | null } = {},
 ): Promise<MatchResult> {
   const now = Date.now();
-  const snap = await deps.db.collection(COMMONS_WANTS_COLLECTION).doc(wantId).get();
+  const [snap, hidden] = await Promise.all([deps.db.collection(COMMONS_WANTS_COLLECTION).doc(wantId).get(), loadHiddenAccounts(deps.db)]);
   if (!snap.exists) throw new Error('want_not_found');
   if (isHiddenPrelaunchTest(snap.data())) throw new Error('want_not_found');
+  // A hidden account's want answers to that account alone.
+  if (isHiddenFromViewer(hidden, (snap.data() as WantDocument).poster_wallet_id, opts.viewerId)) throw new Error('want_not_found');
   const want = snap.data() as WantDocument;
   const status = projectStatus(want, now);
 

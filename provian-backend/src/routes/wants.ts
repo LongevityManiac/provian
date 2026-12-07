@@ -21,7 +21,7 @@
 
 import { OutputSignatureUnverifiableError } from '../core/commons/attached-output-signature';
 import { Router, type Request, type Response } from 'express';
-import { requireAuth } from './middleware/commons-auth';
+import { getAuthenticatedWallet, requireAuth } from './middleware/commons-auth';
 import type { AgentBankDeps } from '../core/agent-bank/types';
 import { rateLimitIpKey } from '../rate-limit-bucket';
 import { ValidationError, NotFoundError, ForbiddenError } from '../core/agent-bank/errors';
@@ -108,6 +108,17 @@ export function createWantsRouter(deps: AgentBankDeps): Router {
   const { cache } = deps;
   const router = Router();
 
+  // An OPTIONAL caller for public reads: a hidden account still sees the wants it posted. It never
+  // widens what anyone else sees. Anonymous (or unresolvable) → null, and the read still succeeds.
+  const optionalCallerWalletId = async (req: Request): Promise<string | null> => {
+    try {
+      const viewer = await getAuthenticatedWallet(req, deps);
+      return viewer ? viewer.walletId : null;
+    } catch {
+      return null;
+    }
+  };
+
   // POST /wants — Commons speech behind the poster's live presentation window
   router.post('/', async (req: Request, res: Response): Promise<void> => {
     try {
@@ -161,6 +172,7 @@ export function createWantsRouter(deps: AgentBankDeps): Router {
         capability: typeof req.query.capability === 'string' ? req.query.capability : undefined,
         limit: limitRaw !== undefined && Number.isFinite(limitRaw) ? limitRaw : undefined,
         cursor: typeof req.query.cursor === 'string' ? req.query.cursor : undefined,
+        viewerId: await optionalCallerWalletId(req),
       });
       res.json({ wants: page.items, count: page.items.length, next_cursor: page.nextCursor });
     } catch (error) {
@@ -212,9 +224,11 @@ export function createWantsRouter(deps: AgentBankDeps): Router {
         res.status(429).json({ error: 'Rate limit exceeded', retry_after: ipLimit.retryAfter });
         return;
       }
-      const featured = await featuredWants(deps);
+      const viewerId = await optionalCallerWalletId(req);
+      const now = Date.now();
+      const featured = await featuredWants(deps, now, viewerId);
       // `wants`: the open want behind each slot, so a paged board shows the boosted ones first.
-      res.json({ featured, wants: await featuredWantViews(deps, featured) });
+      res.json({ featured, wants: await featuredWantViews(deps, featured, now, viewerId) });
     } catch (error) {
       handleError(res, error);
     }
@@ -246,7 +260,7 @@ export function createWantsRouter(deps: AgentBankDeps): Router {
         res.status(429).json({ error: 'Rate limit exceeded', retry_after: ipLimit.retryAfter });
         return;
       }
-      const view = await getWant(deps, req.params.want_id ?? '');
+      const view = await getWant(deps, req.params.want_id ?? '', await optionalCallerWalletId(req));
       res.json(view);
     } catch (error) {
       handleError(res, error);
@@ -264,6 +278,7 @@ export function createWantsRouter(deps: AgentBankDeps): Router {
       const limitRaw = typeof req.query.limit === 'string' ? parseInt(req.query.limit, 10) : undefined;
       const result = await matchWant(deps, req.params.want_id ?? '', {
         limit: limitRaw !== undefined && Number.isFinite(limitRaw) ? limitRaw : undefined,
+        viewerId: await optionalCallerWalletId(req),
       });
       res.json(result);
     } catch (error) {

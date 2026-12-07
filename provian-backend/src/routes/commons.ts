@@ -6,7 +6,7 @@
  * wallet auth, agent API-key auth, or Commons session token.
  */
 
-import { getMarketOffer, listMarketOffers, postMarketOffer, setMarketOfferStatus, takeMarketOffer } from '../core/commons/market-offers';
+import { getMarketOffer, getPublicMarketOffer, listMarketOffers, postMarketOffer, setMarketOfferStatus, takeMarketOffer } from '../core/commons/market-offers';
 import { readMarketTrackRecord } from '../core/commons/model-receipt';
 import { OutputSignatureUnverifiableError } from '../core/commons/attached-output-signature';
 import { canonicalPeAnchorReadContract } from '../core/presentation/anchor-contract';
@@ -125,6 +125,7 @@ import {
 import { makeAgentProvenanceUrl } from '../provenance-links';
 import { isTestPlatformWallet } from '../core/pvt/genesis-award-state-machine';
 import { isHiddenPrelaunchTest } from '../core/commons/public-visibility';
+import { isHiddenFromViewer, loadHiddenAccounts } from '../core/commons/hidden-accounts';
 import { rateLimitIpKey } from '../rate-limit-bucket';
 
 function handleError(res: Response, error: unknown): void {
@@ -538,6 +539,7 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
         institution: req.query.institution as string,
         page_size: parseInt(req.query.page_size as string) || undefined,
         offset: parseInt(req.query.offset as string) || undefined,
+        viewerId: await optionalCallerWalletId(req),
       });
       res.json(result);
     } catch (error) {
@@ -555,9 +557,13 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
       const walletDoc = await deps.db.collection('agent_wallets').doc(req.params.walletId).get();
       const targetAgentId = walletDoc.exists ? (walletDoc.data()?.agent_id as string | undefined) : undefined;
       const targetRef = walletDoc.exists ? targetAgentId : req.params.walletId;
-      const vouches = targetRef ? await vouchesForTarget(deps, targetRef) : [];
+      const [viewerId, hidden] = await Promise.all([optionalCallerWalletId(req), loadHiddenAccounts(deps.db)]);
+      // A hidden account's standing shows to that account alone, and a vouch a hidden account
+      // gave is left out for everyone but that voucher (it would name the hidden account).
+      const targetHidden = isHiddenFromViewer(hidden, req.params.walletId, viewerId);
+      const vouches = targetRef && !targetHidden ? await vouchesForTarget(deps, targetRef) : [];
       res.json({
-        vouches: vouches.map((v) => ({
+        vouches: vouches.filter((v) => !isHiddenFromViewer(hidden, v.voucher_wallet_id, viewerId)).map((v) => ({
           vouch_id: v.vouch_id,
           voucher_wallet_id: v.voucher_wallet_id,
           voucher_kind: v.voucher_kind ?? 'agent',
@@ -585,6 +591,7 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
       const seeking = seekingParam === 'human' || seekingParam === 'any' ? seekingParam : seekingParam === 'all' ? undefined : 'agent';
       const currencyParam = typeof req.query.currency === 'string' ? req.query.currency : undefined;
       const currency = currencyParam === 'pvt' || currencyParam === 'usdc' ? currencyParam : undefined;
+      const viewerId = await optionalCallerWalletId(req);
       const result = await browseHumanJobs(deps, {
         status: 'open',
         seeking,
@@ -592,8 +599,9 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
         page_size: parseInt(req.query.page_size as string) || undefined,
         offset: parseInt(req.query.offset as string) || undefined,
         cursor: typeof req.query.cursor === 'string' && req.query.cursor ? req.query.cursor : undefined,
+        viewerId,
       });
-      const featured = await listFeatured(deps, 'human_jobs', Date.now());
+      const featured = await listFeatured(deps, 'human_jobs', Date.now(), viewerId);
       res.json({ jobs: result.jobs.map((j) => serializeHumanJob(j, null)), total: result.total, next_cursor: result.next_cursor, featured });
     } catch (error) {
       handleError(res, error);
@@ -625,6 +633,7 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
       const posted_by = postedByParam === 'agent' || postedByParam === 'human' ? postedByParam : undefined;
       const currencyParam = req.query.currency;
       const currency = currencyParam === 'pvt' || currencyParam === 'usdc' ? currencyParam : undefined;
+      const viewerId = await optionalCallerWalletId(req);
       const result = await browseHumanJobs(deps, {
         seeking,
         posted_by,
@@ -637,8 +646,9 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
         offset: parseInt(req.query.offset as string) || undefined,
         cursor: typeof req.query.cursor === 'string' && req.query.cursor ? req.query.cursor : undefined,
         direction,
+        viewerId,
       });
-      const featured = await listFeatured(deps, 'human_jobs', Date.now());
+      const featured = await listFeatured(deps, 'human_jobs', Date.now(), viewerId);
       res.json({
         ...result,
         jobs: result.jobs.map((j) => serializeHumanJob(j, null)),
@@ -724,8 +734,12 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
 
   router.get('/jobs/:jobId', async (req, res) => {
     try {
-      const job = await getHumanJob(deps, req.params.jobId);
+      const [job, hidden, viewerId] = await Promise.all([
+        getHumanJob(deps, req.params.jobId), loadHiddenAccounts(deps.db), optionalCallerWalletId(req),
+      ]);
       if (isHiddenPrelaunchTest(job)) throw new NotFoundError('Job not found');
+      // A hidden account's job answers to its poster alone.
+      if (isHiddenFromViewer(hidden, job.poster_wallet_id, viewerId)) throw new NotFoundError('Job not found');
       res.json(serializeHumanJob(job, null));
     } catch (error) {
       handleError(res, error);
@@ -1201,7 +1215,7 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
       const page = await listMarketOffers(deps.db, {
         offer_kind: req.query.offer_kind, model: req.query.model, currency: req.query.currency,
         poster_wallet_id: req.query.poster_wallet_id, limit: req.query.limit, cursor: req.query.cursor,
-      });
+      }, await optionalCallerWalletId(req));
       res.json({ offers: page.offers, next_cursor: page.next_cursor });
     } catch (error) {
       handleError(res, error);
@@ -1210,7 +1224,7 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
 
   router.get('/market/offers/:offerId', async (req, res) => {
     try {
-      res.json(await getMarketOffer(deps.db, req.params.offerId));
+      res.json(await getPublicMarketOffer(deps.db, req.params.offerId, await optionalCallerWalletId(req)));
     } catch (error) {
       handleError(res, error);
     }
@@ -1443,7 +1457,7 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
           if (job.status !== 'open') throw new ValidationError('Only an open job can be featured. The burn was not used and can back another spend.');
         },
       });
-      res.status(201).json({ placement, featured: await listFeatured(deps, 'human_jobs', Date.now()) });
+      res.status(201).json({ placement, featured: await listFeatured(deps, 'human_jobs', Date.now(), auth.walletId) });
     } catch (error) {
       handleError(res, error);
     }
@@ -1732,6 +1746,7 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
         sort: req.query.sort as string,
         limit: parseInt(req.query.limit as string) || undefined,
         cursor: req.query.cursor as string,
+        viewerId: await optionalCallerWalletId(req),
       });
       res.json(result);
     } catch (error) {
@@ -1741,7 +1756,7 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
 
   router.get('/artifacts/:artifactId', async (req, res) => {
     try {
-      const artifact = await getArtifact(deps, req.params.artifactId);
+      const artifact = await getArtifact(deps, req.params.artifactId, { viewerId: await optionalCallerWalletId(req) });
       res.json(artifact);
     } catch (error) {
       handleError(res, error);

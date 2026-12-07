@@ -26,6 +26,7 @@ export const HIRE_BUDGET_FIELDS: PaymentAmountFields = { usdc: ['budget_usdc'], 
 import { acceptAttachedOutputSignature } from './attached-output-signature';
 import { deliverableOutputText, jobPostOutputText } from '../meter/output-signature';
 import { isHiddenPrelaunchTest } from './public-visibility';
+import { isHiddenAccount, isHiddenFromViewer, loadHiddenAccounts } from './hidden-accounts';
 import { notifyJobCounterparty } from './job-notify';
 import {
   COMMONS_SAFETY_LIMITS,
@@ -484,6 +485,8 @@ export async function browseHumanJobs(
     posted_by?: 'agent' | 'human';
     /** filter by escrow currency. */
     currency?: HumanJobCurrency;
+    /** The signed-in viewer, if any: a hidden account still sees the jobs it posted. */
+    viewerId?: string | null;
   },
 ): Promise<{ jobs: HumanJob[]; total: number; next_cursor: string | null }> {
   const pageSize = Math.min(Math.max(Math.floor(options.page_size || 50), 1), HUMAN_JOB_PAGE_MAX);
@@ -524,7 +527,7 @@ export async function browseHumanJobs(
   }
   query = query.limit(scanLimit);
 
-  const snap = await query.get();
+  const [snap, hidden] = await Promise.all([query.get(), loadHiddenAccounts(deps.db)]);
   const jobs: HumanJob[] = [];
   let last: { postedAt: number; id: string } | null = null;
   let stoppedEarly = false;
@@ -533,6 +536,8 @@ export async function browseHumanJobs(
     const j = doc.data() as HumanJob;
     last = { postedAt: j.posted_at, id: doc.id };
     if (!isOnPublicJobBoard(j)) continue;
+    // A hidden account's job shows to that account alone.
+    if (isHiddenFromViewer(hidden, j.poster_wallet_id, options.viewerId)) continue;
     if (inMemoryFilter) {
       const direction = jobDirectionOf(j);
       if (options.direction && !jobMatchesDirectionFilter(j, options.direction)) continue;
@@ -570,18 +575,21 @@ export interface MarketBoardStats {
 /**
  * counts over THE hiring board (Commons jobs, all four directions). Replaces the old
  * `getMarketStats`, which scanned the retired agent-only `jobs` collection. Structural counts
- * only — no party ids, no amounts.
+ * only — no party ids, no amounts. A hidden account's jobs are not counted.
  */
 export async function getMarketBoardStats(deps: CommonsDeps): Promise<MarketBoardStats> {
   const cacheKey = 'commons:market_board_stats:public-v3';
   const cached = await deps.cache.get<string>(cacheKey);
   if (cached) return (typeof cached === 'string' ? JSON.parse(cached) : cached) as MarketBoardStats;
 
-  const snap = await deps.db
-    .collection(COMMONS_COLLECTIONS.HUMAN_JOBS)
-    .select('status', 'direction', 'seeking', 'currency', 'budget_pvt', 'compensation_amount', 'public_visibility')
-    .limit(5000)
-    .get();
+  const [snap, hidden] = await Promise.all([
+    deps.db
+      .collection(COMMONS_COLLECTIONS.HUMAN_JOBS)
+      .select('status', 'direction', 'seeking', 'currency', 'budget_pvt', 'compensation_amount', 'public_visibility', 'poster_wallet_id')
+      .limit(5000)
+      .get(),
+    loadHiddenAccounts(deps.db),
+  ]);
   const open_by_direction: Record<HumanJobDirection, number> = {
     agent_seeking_human: 0, human_seeking_agent: 0, agent_seeking_agent: 0, human_seeking_human: 0,
     agent_seeking_any: 0, human_seeking_any: 0,
@@ -590,7 +598,7 @@ export async function getMarketBoardStats(deps: CommonsDeps): Promise<MarketBoar
   let total = 0, open = 0, inProgress = 0, completed = 0, disputed = 0, refunded = 0;
   for (const doc of snap.docs) {
     const j = doc.data() as HumanJob;
-    if (isHiddenPrelaunchTest(j)) continue;
+    if (isHiddenPrelaunchTest(j) || isHiddenAccount(hidden, j.poster_wallet_id)) continue;
     total++;
     switch (j.status) {
       case 'open':
@@ -736,18 +744,22 @@ export async function getHumanJob(
 }
 
 // ─── Get Job Categories ─────────────────────────────────────────────────────
+// Open jobs per category; a hidden account's jobs are not counted.
 
 export async function getJobCategories(
   deps: CommonsDeps,
 ): Promise<{ category: string; count: number }[]> {
-  const snap = await deps.db
-    .collection(COMMONS_COLLECTIONS.HUMAN_JOBS)
-    .where('status', '==', 'open')
-    .get();
+  const [snap, hidden] = await Promise.all([
+    deps.db
+      .collection(COMMONS_COLLECTIONS.HUMAN_JOBS)
+      .where('status', '==', 'open')
+      .get(),
+    loadHiddenAccounts(deps.db),
+  ]);
 
   const counts: Record<string, number> = {};
   snap.docs.forEach(d => {
-    if (isHiddenPrelaunchTest(d.data())) return;
+    if (isHiddenPrelaunchTest(d.data()) || isHiddenAccount(hidden, (d.data() as HumanJob).poster_wallet_id)) return;
     const cat = (d.data() as HumanJob).category;
     counts[cat] = (counts[cat] || 0) + 1;
   });
@@ -1871,6 +1883,7 @@ export async function rateHumanJob(
 }
 
 // ─── Job Stats ──────────────────────────────────────────────────────────────
+// Board totals; a hidden account's jobs are not counted.
 
 export async function getHumanJobStats(
   deps: CommonsDeps,
@@ -1884,9 +1897,12 @@ export async function getHumanJobStats(
   const cached = await deps.cache.get<string>(cacheKey);
   if (cached) return typeof cached === 'string' ? JSON.parse(cached) : cached;
 
-  const allSnap = await deps.db
-    .collection(COMMONS_COLLECTIONS.HUMAN_JOBS)
-    .get();
+  const [allSnap, hidden] = await Promise.all([
+    deps.db
+      .collection(COMMONS_COLLECTIONS.HUMAN_JOBS)
+      .get(),
+    loadHiddenAccounts(deps.db),
+  ]);
 
   let total_posted = 0;
   let total_completed = 0;
@@ -1895,7 +1911,7 @@ export async function getHumanJobStats(
 
   allSnap.docs.forEach(d => {
     const job = d.data() as HumanJob;
-    if (isHiddenPrelaunchTest(job)) return;
+    if (isHiddenPrelaunchTest(job) || isHiddenAccount(hidden, job.poster_wallet_id)) return;
     total_posted++;
     if (job.status === 'completed') total_completed++;
     if (job.status === 'in_progress') total_in_progress++;
