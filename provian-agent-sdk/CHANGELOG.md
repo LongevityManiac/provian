@@ -1,3 +1,7 @@
+## 1.21.4
+
+- The observer's check for a new signed release is due by the clock, on a one-minute local tick, and no longer waits on one 6-hour timer. A computer that sleeps or is suspended when idle stops its timers, so it could stay on an old release for days; it now checks within a minute of waking once 6 hours have passed. A check still runs at most once every 6 hours, and nothing is sent between checks.
+
 ## 1.21.3
 
 - ChatGPT: a new chat's temporary page (`/c/local-…`, before the chat has its real thread) is a new-chat page with no thread id, so desktop chat capture keeps that chat and its thread as one session, and the session-id health never reports that page as missing an id.
