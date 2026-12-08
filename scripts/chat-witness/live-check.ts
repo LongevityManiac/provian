@@ -45,12 +45,14 @@ async function preparePage(page: Page, session: ChatCaptureSession): Promise<voi
   await page.send('Runtime.addBinding', { name: '__pvPost' });
   // The WebView's bridge: the watcher posts to window.ReactNativeWebView.
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.ReactNativeWebView = { postMessage: function (s) { try { window.__pvPost(String(s)); } catch (e) {} } };' });
+  // Like the app's WebView, only the top document's moves count: an embedded frame's are its own.
+  let mainFrameId: string | null = (await page.send<{ frameTree: { frame: { id: string } } }>('Page.getFrameTree')).frameTree.frame.id;
   page.on((e) => {
     if (e.method === 'Runtime.bindingCalled' && e.params.name === '__pvPost') session.onPageMessage(String(e.params.payload));
     else if (e.method === 'Page.frameNavigated') {
-      const f = e.params.frame as { parentId?: string; url: string };
-      if (!f.parentId) session.onNavigation(f.url);
-    } else if (e.method === 'Page.navigatedWithinDocument') session.onNavigation(String(e.params.url));
+      const f = e.params.frame as { id: string; parentId?: string; url: string };
+      if (!f.parentId) { mainFrameId = f.id; session.onNavigation(f.url); }
+    } else if (e.method === 'Page.navigatedWithinDocument' && e.params.frameId === mainFrameId) session.onNavigation(String(e.params.url));
     else if (e.method === 'Page.loadEventFired') void page.evaluate(session.injectedScript()).catch(() => undefined);
   });
 }
