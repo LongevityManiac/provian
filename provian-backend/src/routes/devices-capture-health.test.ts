@@ -442,6 +442,10 @@ describe(' retired catalog and arbitration fields',()=>{
  it('flags re-description while preserving a quiet program RED control',()=>{
   expect(buildDeviceCaptureHealth({...GOOD,format_broken_programs:['demo']},NOW)).toMatchObject({broken:true,broken_reason:'session_format_broken'});
   expect(buildDeviceCaptureHealth({...GOOD,format_broken_programs:[]},NOW)).toMatchObject({broken:false});
+  // Unwitnessed listed tools ride through by name and reason only; anything else is refused.
+  const uw=buildDeviceCaptureHealth({...GOOD,unwitnessed_tools:[{tool:'grok',reason:'records_unread',since_ms:NOW-60_000},{tool:'Bad Tool!',reason:'records_unread',since_ms:NOW},{tool:'codex',reason:'made_up',since_ms:NOW},{tool:'claude',reason:'not_seen_running'},{tool:'gemini',reason:'not_seen_running',since_ms:NOW-1,extra:'x'}]},NOW);
+  expect(uw.unwitnessed_tools).toEqual([{tool:'grok',reason:'records_unread',since_ms:NOW-60_000},{tool:'gemini',reason:'not_seen_running',since_ms:NOW-1}]);
+  expect(buildDeviceCaptureHealth({...GOOD},NOW).unwitnessed_tools).toEqual([]);
  });
 });
 

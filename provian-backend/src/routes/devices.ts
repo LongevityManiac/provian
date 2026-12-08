@@ -1417,6 +1417,14 @@ export function buildDeviceCaptureHealth(
     && totalSources > 0
     && recordsConsumedInWindow > 0
     && toolCallsRecognizedInWindow === 0;
+  // Listed AI tools whose work the daemon sees written but does not witness (names and reasons only).
+  const UNWITNESSED_REASONS = new Set(['records_unread', 'not_seen_running']);
+  const unwitnessedTools = (Array.isArray(b.unwitnessed_tools) ? b.unwitnessed_tools : []).slice(0, 32).flatMap((u) => {
+    const o = (u && typeof u === 'object' ? u : {}) as Record<string, unknown>;
+    if (typeof o.tool !== 'string' || !NAME.test(o.tool) || typeof o.reason !== 'string' || !UNWITNESSED_REASONS.has(o.reason)) return [];
+    const since = msOrNull(o.since_ms);
+    return since === null ? [] : [{ tool: o.tool, reason: o.reason as 'records_unread' | 'not_seen_running', since_ms: since }];
+  });
   const formatBrokenPrograms = (Array.isArray(b.format_broken_programs) ? b.format_broken_programs : []).filter((p): p is string => typeof p === 'string' && NAME.test(p)).slice(0, 16);
   const brokenReason: 'no_readable_sources' | 'sole_witness_silence' | 'session_format_broken' | 'process_launcher_changed' | 'process_launcher_not_seen' | 'process_no_launcher' | 'process_launcher_unsupported' | 'process_lane_silence' | null =
     formatBrokenPrograms.length ? 'session_format_broken' : noReadableSources ? 'no_readable_sources'
@@ -1432,6 +1440,7 @@ export function buildDeviceCaptureHealth(
   const brokenSinceMs = brokenReason !== null && PROCESS_STATE_REASONS.has(brokenReason) ? processLaneStateSinceMs : null;
   return {
     format_broken_programs: formatBrokenPrograms,
+    unwitnessed_tools: unwitnessedTools,
     schema: token(b.schema, SCHEMA, 'capture_health/v1'),
     daemon_version: token(b.daemon_version, NAME, ''),
     runtime: token(b.runtime, RUNTIME, ''),

@@ -284,6 +284,8 @@ export interface DeviceDocument {
      * device's claim. Absent on older daemons that predate this field.
      */
     format_broken_programs?: string[];
+    /** Listed AI tools whose work the daemon sees written but does not witness: names and reasons only. */
+    unwitnessed_tools?: Array<{ tool: string; reason: 'records_unread' | 'not_seen_running'; since_ms: number }>;
     broken_reason?: 'no_readable_sources' | 'sole_witness_silence' | 'session_format_broken' | 'process_launcher_changed' | 'process_launcher_not_seen' | 'process_no_launcher' | 'process_launcher_unsupported' | 'process_lane_silence' | null;
     /** True when a harness is installed and nothing is readable, or sole-witness silent. THE alarm. */
     broken: boolean;
