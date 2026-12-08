@@ -178,6 +178,22 @@ describe('meter operations retain one explicit approval', () => {
         expect(register).toHaveBeenCalledWith(address, undefined, approved);
         expect(lastUnlockMaintenanceReport().find(r => r.step === 'wallet-registration')?.outcome).toBe(outcome);
     });
+    it('registers before the slow key steps, so a slow unlock still signs inside its approval', async () => {
+        // The production failure: registration queued behind the key steps reached the relay after
+        // the unlock window closed, so the approval could no longer sign the address proof.
+        vi.spyOn(PECloudSync, 'getArchiveKeyForBackup').mockImplementation(() => new Promise(() => undefined));
+        vi.spyOn(PeCloudBackup.prototype, 'primeKey').mockResolvedValue(undefined as never);
+        vi.spyOn(PhoneMeter.prototype, 'afterUnlock').mockResolvedValue();
+        vi.spyOn(RelayAPIService, 'isRegistered').mockResolvedValue(true);
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const address = '0x' + '33'.repeat(20);
+        const register = vi.spyOn(RelayAPIService, 'ensureHumanWalletRegistered').mockImplementation(async (_a, _o, action) => {
+            assertBiometricAction(action); return true;
+        });
+        await withBiometricAction('Unlock', action => onWalletUnlocked(address, action, 200, 400));
+        expect(register).toHaveBeenCalledOnce();
+        expect(lastUnlockMaintenanceReport().find(r => r.step === 'wallet-registration')?.outcome).toBe('done');
+    });
     it('every unlock step settles: done, failed or gave up', async () => {
         const report: Parameters<typeof runUnlockStep>[3] = [];
         vi.spyOn(console, 'error').mockImplementation(() => undefined);

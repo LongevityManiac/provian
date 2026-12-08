@@ -347,6 +347,16 @@ async function maintainUnlockedWallet(address: string | null, biometricAction: B
         if (stillApproved()) void renewRejectedSessionAfterUnlock(address);
         return r === 'skipped' ? 'skipped' : r;
     });
+    // A wallet the relay has not registered yet (its onboarding registration failed) can only be
+    // registered inside an approval, and the unlock is the one every returning person passes
+    // through. It starts FIRST: started after the key steps, it reached the relay only once the
+    // unlock window had closed, so it could never sign the registration proof. One stored-marker
+    // read once the wallet is registered.
+    const registration = step('wallet-registration', async () => {
+        if (!address) return 'skipped';
+        const relay = (await import('../../services/RelayAPIService')).default;
+        if (!(await relay.ensureHumanWalletRegistered(address, undefined, biometricAction))) throw new Error('not registered');
+    });
     const { getMessageKeyPair } = await import('../commons/threadCrypto');
     const PECloudSync = (await import('../provenance/PECloudSync')).default;
     const { initializePromiseTermsKey } = await import('../promises/PromiseTermsVault');
@@ -364,6 +374,7 @@ async function maintainUnlockedWallet(address: string | null, biometricAction: B
         finishRelayUnlock(address, biometricAction, stillApproved, step),
         step('deferred-records', () => provenance.retryDeferredEnvelopes(biometricAction)),
         renewal,
+        registration,
     ]);
 }
 
@@ -373,14 +384,6 @@ async function finishRelayUnlock(address: string | null, biometricAction: Biomet
         if (!address || (await relay.isRegistered())) return 'skipped';
         if (!stillApproved()) throw new Error('approval ended');
         return relay.recoverRelayCredentials(address, biometricAction);
-    });
-    if (!stillApproved()) return;
-    // A wallet the relay has not registered yet (its onboarding registration failed) can only be
-    // registered inside an approval: the unlock is the one every returning person passes through.
-    // One AsyncStorage read once it is registered.
-    await step('wallet-registration', async () => {
-        if (!address) return 'skipped';
-        if (!(await relay.ensureHumanWalletRegistered(address, undefined, biometricAction))) throw new Error('not registered');
     });
     if (!stillApproved()) return;
     await step('message-key-publish', async () => {
