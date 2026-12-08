@@ -124,6 +124,24 @@ describe('listed AI tools whose work is written but not witnessed', () => {
     expect(JSON.parse(fs.readFileSync(statePath, 'utf8')).toolWitness?.grok).toBeUndefined();
   });
 
+  it('a store moved to another lane is forgotten for a table store too (Grok Build desktop)', async () => {
+    const appSupport = path.join(dir, 'Library', 'Application Support');
+    const db = path.join(appSupport, 'Cursor', 'User', 'globalStorage', 'state.vscdb');
+    fs.mkdirSync(path.dirname(db), { recursive: true });
+    fs.mkdirSync(path.dirname(statePath), { recursive: true });
+    const counted = { 'grok-build': { unread: 0, notRunning: NOT_RUNNING_RESPONSES_MIN, notRunningSince: clock - NOT_RUNNING_MIN_MS - 1, lastReadAt: clock } };
+    fs.writeFileSync(statePath, JSON.stringify({ watermark: clock - 1, files: {}, pending: {}, toolWitness: counted }));
+    const reg = path.join(dir, '.provian', 'program-witnesses.json');
+    const p = new ProviderSessionPlugin({ roots: () => [appSupport], statePath, now, registry: new ProgramWitnessRegistry(reg), processes: () => [], tableStores: () => [db] });
+    await p.init({ observerDeviceWitness: () => null, log: () => undefined } as never);
+    // RED control: still on this lane, the count stands.
+    await p.rescan();
+    expect(p.unwitnessedTools()).toEqual([{ tool: 'grok-build', reason: 'not_seen_running', since_ms: counted['grok-build'].notRunningSince }]);
+    fs.writeFileSync(reg, JSON.stringify([{ program: 'grok-build', processNames: ['cursor'], lane: 'model_proxy', setupAtMs: clock - 1, baseline: {} }]));
+    await p.rescan();
+    expect(p.unwitnessedTools()).toEqual([]);
+  });
+
   it('RED: the same number of recognized records, with tool-calling responses among them, is never unread', async () => {
     const p = await make();
     for (let k = 0; k < 4; k++) {
@@ -167,5 +185,46 @@ describe('listed AI tools whose work is written but not witnessed', () => {
       ],
     });
     expect(report.unwitnessed_tools).toEqual([{ tool: 'grok', reason: 'records_unread', since_ms: 900_000 }]);
+  });
+});
+
+describe('Claude Code: a call block the reader no longer knows, inside a message it still reads', () => {
+  let dir: string, file: string, statePath: string, clock: number;
+  const now = (): number => clock;
+  const iso = (ms: number) => new Date(ms).toISOString();
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-toolwitness-claude-'));
+    fs.mkdirSync(path.join(dir, '.claude', 'projects', 'p'), { recursive: true });
+    file = path.join(dir, '.claude', 'projects', 'p', 's.jsonl');
+    statePath = path.join(dir, '.provian', 'provider-session-state.json');
+    clock = Date.now();
+  });
+  const make = async (): Promise<ProviderSessionPlugin> => {
+    const procs = (): RunningProcess[] => [{ pid: 910_002, comm: 'claude', realExe: path.join(dir, '.local', 'share', 'claude', 'versions', '2.1.330'), argv: ['claude'] }];
+    const p = new ProviderSessionPlugin({ roots: () => [path.join(dir, '.claude')], statePath, now, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')), processes: procs, tableStores: () => [] });
+    await p.init({ observerDeviceWitness: () => null, log: () => undefined } as never);
+    return p;
+  };
+  /** An assistant message as Claude Code writes it, its call block typed `block`. */
+  const assistant = (id: string, at: number, block: string) => JSON.stringify({ type: 'assistant', timestamp: iso(at), cwd: path.join(dir, 'repo'), message: { id, type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [{ type: block, id: `toolu_${id}`, name: 'Bash', input: {} }], usage: { input_tokens: 10, output_tokens: 5 } } });
+  const pass = async (p: ProviderSessionPlugin) => { clock += 10; await p.rescan(); clock += RESPONSE_SETTLE_MS; await p.rescan(); };
+  const run = async (block: string) => {
+    const p = await make();
+    await p.rescan();
+    for (let k = 0; k < 4; k++) {
+      fs.appendFileSync(file, Array.from({ length: UNREAD_RECORDS_MIN / 2 }, (_, i) => assistant(`m${k}_${i}`, clock + 100 + i, block)).join('\n') + '\n');
+      await pass(p); clock += UNREAD_MIN_MS / 2;
+    }
+    return p;
+  };
+  it('a renamed call block (the message still read, no call found in it) reports Claude Code as unread', async () => {
+    const p = await run('tool_call');
+    expect(p.drainPEs()).toHaveLength(0);
+    expect(p.unwitnessedTools().map(u => [u.tool, u.reason])).toEqual([['claude', 'records_unread']]);
+  });
+  it('RED: the same messages with the call block it knows mint, and are never unread', async () => {
+    const p = await run('tool_use');
+    expect(p.drainPEs().length).toBeGreaterThan(0);
+    expect(p.unwitnessedTools()).toEqual([]);
   });
 });

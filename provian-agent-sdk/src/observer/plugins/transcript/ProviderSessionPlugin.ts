@@ -158,14 +158,14 @@ interface State {
   toolWitness?: Record<string, ToolWitnessState>;
 }
 /**
- * Whether a listed AI tool's stores still yield what they are read for. Records naming tool calls that no
- * reader recognizes, with no recognized response among them, or responses refused because the tool was
+ * Whether a listed AI tool's stores still yield what they are read for. Records naming tool calls that give
+ * no tool-calling response, with no recognized one among them, or responses refused because the tool was
  * never seen running, mean its work is being written but not witnessed: the reader or the tool's
  * recognition no longer fits it.
  */
 interface ToolWitnessState {
-  /** Records naming a tool call that no reader recognized, since its last recognized response: when the
-   *  first and the latest were read. */
+  /** Records naming a tool call that gave no tool-calling response, since the last recognized tool-calling
+   *  response: how many, and when the first and the latest were read. */
   unread: number; unreadSince?: number; unreadLastAt?: number;
   /** Its recognized responses refused because no process of the tool was seen running, since its last witnessed one. */
   notRunning: number; notRunningSince?: number;
@@ -212,7 +212,7 @@ export function defaultSessionRoots(home = os.homedir(), platform = process.plat
  * Where Grok Build's desktop app keeps its agents' steps: `state.vscdb` in its user-data directory
  * (still named `Cursor` after the app's former name; `Grok Build` should a later version rename it).
  */
-/** A listed tool whose stores kept giving records that name tool calls, none recognized, this many over at
+/** A listed tool whose stores kept giving records that name tool calls, none read as a call, this many over at
  *  least this long (first to latest, so a tool left idle never counts), is unread. */
 export const UNREAD_RECORDS_MIN = 20;
 export const UNREAD_MIN_MS = 10 * 60_000;
@@ -220,9 +220,14 @@ export const UNREAD_MIN_MS = 10 * 60_000;
 const CALL_SHAPED = /"(?:tool_use|tool_calls|tool_call|toolCall|toolCallId|tool_use_id|function_call|functionCall|call_id)"/;
 /** Records a tool keeps about its own requests, carrying earlier calls as history: never its work itself. */
 const CALL_HISTORY_TYPES: ReadonlySet<string> = new Set(['api-request-blob', 'data-flow-records']);
-/** A record that names a tool call yet no reader recognized: work written in a shape the readers no longer fit. */
+/**
+ * A record that names a tool call yet gave no tool-calling response: work written in a shape the readers
+ * no longer fit, whether the reader saw nothing in it or read a response and found no call (a renamed call
+ * block inside an envelope it still knows). A tool's results and the like name calls too, but every
+ * tool-calling response the reader does recognize resets the count, so between two of them only a few occur.
+ */
 export function unreadCallRecord(record: unknown, text: string, reading: RecordReading): boolean {
-  if (reading.kind !== 'other' || reading.model || reading.cwd || reading.host || reading.boundary) return false;
+  if (reading.kind === 'usage' || (reading.kind === 'response' && reading.response.calls.length)) return false;
   const type = typeof record === 'object' && record !== null ? (record as { type?: unknown }).type : undefined;
   if (typeof type === 'string' && CALL_HISTORY_TYPES.has(type)) return false;
   return CALL_SHAPED.test(text);
@@ -617,6 +622,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       if (storeNamedFor(storeNames(db, roots), otherLane)) {
         // Another lane witnesses this program: read here again only from the table's end.
         this.open.delete(source); this.waiting.delete(source); this.seenRows.delete(source); delete this.state.tables?.[source];
+        this.forgetTool(GROK_BUILD_DESKTOP_LABEL);
         continue;
       }
       try { await this.readTable(db, source, roots); } catch (err) {
@@ -673,12 +679,15 @@ export class ProviderSessionPlugin implements ObserverPlugin {
 
   /** Another lane witnesses this store: drop what is open and keep the cursor at its end, so nothing
    *  written meanwhile is read here if the store comes back to this lane. */
-  private leaveToOtherLane(file: string, roots: readonly string[]): void {
-    const source = hash(file);
-    // Its tool is witnessed on that lane now: what this lane counted against it no longer says anything.
-    const label = this.state.files[source]?.label ?? storeLabel(file, roots);
+  /** A store's tool is witnessed on another lane now: what this lane counted against it no longer says anything. */
+  private forgetTool(label: string): void {
     const tool = this.aiTools.find(t => t.stores.includes(label))?.tool;
     if (tool && this.state.toolWitness) delete this.state.toolWitness[tool];
+  }
+
+  private leaveToOtherLane(file: string, roots: readonly string[]): void {
+    const source = hash(file);
+    this.forgetTool(this.state.files[source]?.label ?? storeLabel(file, roots));
     this.open.delete(source); this.waiting.delete(source); this.refusedAt.delete(source); this.readPos.delete(source); this.stamps.delete(source);
     try {
       const st = fs.statSync(file);
@@ -933,7 +942,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     const tw = this.toolOf(source);
     if (tw) {
       tw.lastReadAt = this.now();
-      if (reading.kind === 'response') { tw.unread = 0; delete tw.unreadSince; delete tw.unreadLastAt; }
+      if (reading.kind === 'response' && reading.response.calls.length) { tw.unread = 0; delete tw.unreadSince; delete tw.unreadLastAt; }
       else if (unreadCallRecord(record, text, reading)) { tw.unread++; tw.unreadSince ??= this.now(); tw.unreadLastAt = this.now(); }
     }
     const open = this.open.get(source);
