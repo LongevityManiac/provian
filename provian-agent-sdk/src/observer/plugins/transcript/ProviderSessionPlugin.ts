@@ -157,6 +157,8 @@ interface State {
 }
 interface TableState {
   rowid: number; readAt: number; label: string;
+  /** The table's last row when the lane first saw it: every row up to it is history, never read. */
+  floor?: number;
   /** The row at `rowid` when it was read (key and content digest): read again only once replaced. */
   lastKey?: string; lastDigest?: string;
 }
@@ -764,16 +766,20 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     if (!prior) {
       const last = withReadOnlyDb(db, h => h.prepare('SELECT rowid AS r, key AS k, value AS v FROM cursorDiskKV ORDER BY rowid DESC LIMIT 1').all()) as Array<{ r: number | bigint; k: string; v: string | Uint8Array | null }>;
       const row = last[0];
-      tables[source] = { rowid: row ? Number(row.r) : 0, readAt, label: storeLabel(db, roots), ...(row ? { lastKey: row.k, lastDigest: hash(rowText(row.v)) } : {}) };
+      const end = row ? Number(row.r) : 0;
+      tables[source] = { rowid: end, floor: end, readAt, label: storeLabel(db, roots), ...(row ? { lastKey: row.k, lastDigest: hash(rowText(row.v)) } : {}) };
       this.stamps.set(source, stamp);
       return;
     }
+    let floor = prior.floor ?? prior.rowid;
     const { rows, top } = withReadOnlyDb(db, h => {
       const top = Number((h.prepare('SELECT max(rowid) AS m FROM cursorDiskKV').all() as Array<{ m: number | bigint | null }>)[0]?.m ?? 0);
       // The table's last rows were deleted (a chat removed): a new row takes the next id after what is
-      // left, below where this lane read to. Read back from below the new end; a row read before is
-      // skipped by its content, refused by its time or by the once-only ledger.
-      const from = top < prior.rowid ? Math.max(0, top - TABLE_STORE_LOOKBACK_ROWS) : prior.rowid;
+      // left, below where this lane read to. Read back from below the new end, never into the rows the
+      // table held when the lane first saw it; a row read before is skipped by its content, refused by
+      // its time or by the once-only ledger. When even those were deleted, every row left is history.
+      if (top < floor) floor = top;
+      const from = top < prior.rowid ? Math.max(floor + 1, top - TABLE_STORE_LOOKBACK_ROWS) : prior.rowid;
       const rows = h.prepare(
         "SELECT rowid AS r, key AS k, value AS v FROM cursorDiskKV WHERE rowid >= ? AND key LIKE 'bubbleId:%' ORDER BY rowid LIMIT ?",
       ).all(from, TABLE_STORE_ROWS_PER_PASS) as Array<{ r: number | bigint; k: string; v: string | Uint8Array | null }>;
@@ -808,8 +814,8 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     const at = this.cursorFor(source, to);
     const held = this.open.has(source) || (this.waiting.get(source)?.length ?? 0) > 0;
     tables[source] = held || at < to
-      ? { rowid: at, readAt, label: prior.label }
-      : { rowid: to, readAt, label: prior.label, ...(lastKey !== undefined && lastDigest !== undefined ? { lastKey, lastDigest } : {}) };
+      ? { rowid: at, floor, readAt, label: prior.label }
+      : { rowid: to, floor, readAt, label: prior.label, ...(lastKey !== undefined && lastDigest !== undefined ? { lastKey, lastDigest } : {}) };
     // A pass that read every row written so far leaves the table as read until it changes again.
     if (rows.length < TABLE_STORE_ROWS_PER_PASS) this.stamps.set(source, stamp);
   }

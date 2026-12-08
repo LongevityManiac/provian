@@ -272,6 +272,19 @@ describe.skipIf(!sqlite)('Grok Build desktop app: its SQLite conversation rows m
     expect(pes.map(x => x.metadata?.tool_count)).toEqual([1]);
   });
 
+  it('RED: deleting the latest rows never reads back into what the table held when first seen', async () => {
+    // A step finished just before the lane first saw the table: history, whatever its time.
+    put(`bubbleId:${C}:pre`, toolStep(`${R1}-0`, 'completed', clock - 1_000));
+    const p = await make();
+    await p.rescan();
+    const t = clock + 1_000;
+    for (let i = 0; i < 3; i++) put(`bubbleId:old-chat:${i}`, textStep(t + i));
+    clock = t + 100; await p.rescan();
+    const h = open(); try { h.exec("DELETE FROM cursorDiskKV WHERE key LIKE 'bubbleId:old-chat:%'"); } finally { h.close(); }
+    clock += 1_000;
+    expect(await settle(p)).toHaveLength(0);
+  });
+
   it('RED: steps written while the desktop app was not running never mint', async () => {
     const p = await make();
     await p.rescan();
