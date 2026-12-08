@@ -248,7 +248,7 @@ The evidence establishes that people need purposeful activity with recognition. 
 
 The existentially load-bearing artifact is the receipt: the permanent, signed, portable proof that you did something the network found useful, owned by you, carried across every platform and employer and city you ever move through. The currency is downstream of the receipt. It exists to force the recognition to be taken seriously, by attaching economic consequence to a record that would otherwise be one more ignored measurement.
 
-That is why the receipt and the currency are inseparable and why the currency has to be minted from the receipt rather than from anything else. Money minted from wealth already held says nothing about contribution. Money minted from useless puzzles says nothing about contribution. Money minted from a witnessed act says exactly one thing, which is that the act happened and counted. In an economy where machines do more of the work every year, that one thing is what keeps a person, or an agent, or a device, from disappearing behind whoever owns the interface.
+That is why the receipt and the currency are inseparable and why the currency has to be minted from the receipt rather than from anything else. Money minted from wealth already held says nothing about contribution. Money minted to secure a ledger says nothing about contribution. Money minted from a witnessed act says exactly one thing, which is that the act happened and counted. In an economy where machines do more of the work every year, that one thing is what keeps a person, or an agent, or a device, from disappearing behind whoever owns the interface.
 
 ## 10. Money Is a Measurement Tool, Not a Scarcity Asset
 
