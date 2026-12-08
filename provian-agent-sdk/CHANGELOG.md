@@ -1,3 +1,7 @@
+## 1.21.5
+
+- Grok Build desktop: the app now keeps each chat in its own file (`~/.grok/agent-host-daemon/sessions/<id>/session.sqlite`) rather than in `state.vscdb`, so its desktop turns had stopped being recorded. The observer reads those files: each model response that calls a tool records one PE named grok-build, once (a response already recorded from the old store is not recorded again). A chat file carries no time per message, so only what the observer reads as it is written counts: chats that were already there, chats the app imported, anything written while the observer was not running, and a copy of an earlier message (re-appended, or in a duplicated chat) are never recorded.
+
 ## 1.21.4
 
 - The observer's check for a new signed release is due by the clock, on a one-minute local tick, and no longer waits on one 6-hour timer. A computer that sleeps or is suspended when idle stops its timers, so it could stay on an old release for days; it now checks within a minute of waking once 6 hours have passed. A check still runs at most once every 6 hours, and nothing is sent between checks.
