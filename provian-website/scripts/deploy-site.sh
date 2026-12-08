@@ -2,23 +2,21 @@
 # Build, deploy, and purge: the one command that ships provian.ai.
 #
 #   provian-website/scripts/deploy-site.sh                 (run from anywhere in the repo)
-#   provian-website/scripts/deploy-site.sh --review-open   (same, with the review-open switch ON)
 #   provian-website/scripts/deploy-site.sh --purge-only
 #
-# REVIEW-OPEN SWITCH (default OFF). Without --review-open every deploy builds the
-# walled site: only /privacy, /terms, /home, /daemon and /.well-known/ answer
-# without the preview password. With --review-open the image also serves, without
-# the password, exactly the store-review open set in provian-website/review-open.json
-# (the URLs the app opens or shares, the store records' support, privacy and
-# account-deletion URLs, and exactly the files those pages load); every other URL
-# still answers 401. The switch lives in the image, so it stays ON until the next
-# deploy without the flag turns it OFF. Before deploying a change to the set, prove
-# it on a local build: provian-website/scripts/crawl-review-open.mjs (usage in its
-# header) builds nothing itself; it crawls a running local image in either mode.
+# The site is public: it has had no password since launch. Two pieces of the
+# pre-launch password wall are still wired through this script, and neither
+# does anything for visitors:
+#  - The hash file. The build copies the Basic-Auth hash file from the revision
+#    serving now (the Dockerfile refuses to build without one), but nginx.conf
+#    no longer reads it.
+#  - --review-open. It opened the store-review URLs in review-open.json while
+#    the rest of the site was walled. With no wall it opens nothing; it would
+#    only add that set's redirects and substitute pages (see the top of
+#    nginx.conf). Do not use it.
 #
-# 1. Builds the provian-site image with Cloud Build, inheriting the Basic-Auth
-#    gate (only its bcrypt hash) from the revision that is serving now, so a
-#    deploy never changes the gate password.
+# 1. Builds the provian-site image with Cloud Build, passing the serving
+#    revision's image as the source of that unused hash file.
 # 2. Deploys it to Cloud Run (provian-site, us-central1), over end-to-end HTTP/2
 #    so responses over 32 MiB (the films) are not refused; see nginx.conf.
 # 3. Purges Cloudflare's cache for the provian.ai zone, so visitors see the new
@@ -119,8 +117,8 @@ require_purge
 
 live_revision="$(gcloud run services describe "$SERVICE" --project "$PROJECT" --region "$REGION" --format='value(status.latestReadyRevisionName)')"
 live_digest="$(gcloud run revisions describe "$live_revision" --project "$PROJECT" --region "$REGION" --format='value(status.imageDigest)')"
-[ -n "$live_digest" ] || { echo "Could not read the live image digest; aborting so the gate is not changed." >&2; exit 1; }
-echo "Inheriting the gate from ${live_revision}"
+[ -n "$live_digest" ] || { echo "Could not read the live image digest; aborting." >&2; exit 1; }
+echo "Serving revision: ${live_revision}"
 
 cd "$repo_root"
 gcloud builds submit --project "$PROJECT" \
