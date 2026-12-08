@@ -281,7 +281,8 @@ export function decodeTrackedText(file, bytes) {
       || (extension === '.webp' && prefix.toString('ascii', 0, 4) === 'RIFF' && prefix.toString('ascii', 8, 12) === 'WEBP')
       || (extension === '.mp4' && prefix.toString('ascii', 4, 8) === 'ftyp')
       || (extension === '.jar' && prefix.subarray(0, 4).equals(Buffer.from([80, 75, 3, 4])))
-      || (extension === '.ico' && prefix.subarray(0, 4).equals(Buffer.from([0, 0, 1, 0])));
+      || (extension === '.ico' && prefix.subarray(0, 4).equals(Buffer.from([0, 0, 1, 0])))
+      || (extension === '.pdf' && prefix.toString('ascii', 0, 5) === '%PDF-');
     if (binary) return null;
     throw new Error(`${file}: malformed UTF-8 in a tracked text or unrecognized binary file`);
   }
@@ -382,6 +383,13 @@ function selfTest() {
   try { decodeTrackedText('favicon.ico', Buffer.from([0, 0, 2, 0, 255])); }
   catch { fakeIconRefused = true; }
   if (!fakeIconRefused) throw new Error('self-test: an .ico without the icon header escaped text decoding');
+  if (decodeTrackedText('reference/control.pdf', Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.from([255])])) !== null) {
+    throw new Error('self-test: a .pdf with the PDF header was not classified as binary');
+  }
+  let fakePdfRefused = false;
+  try { decodeTrackedText('reference/control.pdf', Buffer.concat([Buffer.from('PDF-1.4\n'), Buffer.from([255])])); }
+  catch { fakePdfRefused = true; }
+  if (!fakePdfRefused) throw new Error('self-test: a .pdf without the PDF header escaped text decoding');
   if (binaryInvariantHits('image.png', Buffer.concat([Buffer.from([137, 80, 78, 71]), Buffer.from(` ${key} ${name} `)])).length !== 2) {
     throw new Error('self-test: binary decision/name invariant escaped');
   }
