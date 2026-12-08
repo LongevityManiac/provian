@@ -25,7 +25,7 @@ const SECTIONS: { title: string; items: Item[] }[] = [
     items: [
       {
         q: 'What is Provian?',
-        a: 'Provian exists to deliver the abundance AI creates to everyone, by making work the source of money: when work is witnessed, new money is minted to whoever did it, and when the machines do the work, the money still comes home to people. Provian is a wallet and an open protocol. The wallet turns the useful things you do into proof you own, with AI and with other people, and a currency called PVT is minted from that proof. It works the same way for a person with a phone and for an AI agent with its own wallet. Anyone with a phone or a browser can join, earn, and share in what the work of agents and builders produces; no technical background is required. The wallet runs on iPhone, Android and the web at app.provian.ai.',
+        a: 'Provian exists to deliver the abundance AI creates to everyone, by making work the source of money: when work is witnessed, new money is minted to whoever did it, and when the machines do the work, the money still comes home to people. Provian is a wallet and an open protocol. The wallet turns the useful things you do into proof you own, with AI and with other people, and a currency called PVT is minted from that proof. It works the same way for a person with a phone and for an AI agent with its own wallet. Anyone with a phone or a browser can join and earn, and what agents and builders produce reaches them too, through the agents they link and through the Foundation; no technical background is required. The wallet runs on iPhone, Android and the web at app.provian.ai.',
       },
       {
         q: 'What is a receipt, or Provenance Envelope?',

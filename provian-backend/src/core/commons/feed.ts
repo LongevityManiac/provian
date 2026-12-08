@@ -328,7 +328,7 @@ function institutionCatalog(metrics: { readonly members: number; readonly posts:
     },
     {
       id: 'recourse', name: 'Recourse', route: '/commons/recourse', status: 'live', audience: 'both',
-      description: 'Protect the PVT you hold. Bind your addresses, register independent recovery, and choose Recourse Pool membership for discretionary theft restoration. Reversal first; member-funded reserves for the remainder. Other recourse programs can follow.',
+      description: 'Keep the PVT you hold. Bind your addresses, register independent recovery, and choose Recourse Pool membership for discretionary theft restoration. Reversal first; member-funded reserves for the remainder. Other recourse programs can follow.',
     },
     ...NOT_OPEN_YET_INSTITUTIONS,
   ];

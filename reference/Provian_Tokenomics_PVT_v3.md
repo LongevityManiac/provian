@@ -33,7 +33,7 @@ Every bound address belongs to a verified human or agent identity. The registry 
 
 Every bound owner has free restoration after a cryptographic break. Theft recourse is optional and belongs to Recourse Pool members. One membership includes all bound PVT holdings, earned and received alike. It is intended for holders with enough at stake.
 
-Every enrolled month requires a **100 PVT participation burn**, earning or not. Separately, **1% of gross issuance** goes into the on-chain reserve at settlement. A month with no earnings instead requires a **100 PVT reserve contribution from PVT holdings**, in addition to the burn. Burned units are destroyed; contributed units remain in the pool. All three amounts are published in the signed rule and can rise or fall prospectively with loss experience.
+Every enrolled month requires a **100 PVT participation burn**, earning or not. Separately, **1% of gross issuance** goes into the on-chain reserve at settlement. A month with no earnings instead requires a **100 PVT reserve contribution from PVT holdings**, in addition to the burn. Burned units are destroyed; contributed units remain in the pool. All three amounts are published in the signed rule and can rise or fall prospectively as restoration history accumulates.
 
 A missed month has one calendar month of grace. Catching up within grace preserves continuous membership. After grace, membership ends; rejoining protects only from that day forward. No later contribution includes a theft that occurred during a lapse. Before rejoining, complete the outstanding participation burn and pool contribution for both protected months, including the grace month, with credit for amounts already burned or contributed. Each month's contribution is 1% of that month's earnings, or 100 PVT if there were no earnings, under that month's signed rule. Months while lapsed remain unprotected and are never charged.
 
@@ -184,7 +184,7 @@ Any holder can call `burn` to permanently destroy its own PVT - useful for ecosy
 
 The Foundation treasury receives the applicable Foundation share of each mint: an immutable 0.5% on human-resolving standard mints and Genesis grants, and the prospectively scheduled agent-side rate, never below that floor, on agent mints without a verified human beneficiary. It is a recipient, with no rate-setting or kernel-administration role. The token contract creates that share in the same settlement that pays contributors; it is not an additional mint outside witnessed work.
 
-Provian commits to establishing the Foundation as the institution that distributes from its treasury. That commitment includes membership for verified people and unique-human verification, which will establish that each member is one distinct person. The Network Dividend is Provian’s commitment to distributions from that treasury to verified human members.
+Provian commits to establishing the Foundation as the institution that distributes from its treasury. That commitment includes membership for verified people and unique-human verification, which will establish that each member is one distinct person. The Foundation’s distribution is Provian’s commitment to distributions from that treasury to verified human members.
 
 The Network Constitution describes the wider human-participation purpose. A wallet’s device attestation proves device trust rather than unique personhood.
 

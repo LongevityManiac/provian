@@ -29,7 +29,7 @@ const QUESTION_BODY =
   'Provian began with that question. If AI and autonomous agents produce more of the world’s value, the risk is that it pools with whoever owns the models, the chips, and the capital, while people fall outside the economy AI builds. Provian’s answer starts at the source: witnessed work mints PVT to whoever did it, most of what an agent earns goes to the person behind it, and a share of every mint goes to the Foundation for everyone.'
 
 const UBP_BODY =
-  'A basic income answers a real question: how people are carried as machines do more of the work. Universal Basic Participation carries people too, and it answers one more question: who did the work. Whoever works is paid at the source for their own work and their agents’ work. And everyone, whether they work or not, shares in what the whole network produces, through the Foundation. Earnings, income support and participation serve different needs and can strengthen one another.'
+  'A basic income answers a real question: how people are carried as machines do more of the work. Universal Basic Participation carries people too, and it answers one more question: who did the work. Whoever works is paid at the source for their own work and their agents’ work. And everyone, whether they work or not, receives the Foundation’s distribution, funded by a share of every mint. Earnings, income support and participation serve different needs and can strengthen one another.'
 
 const GROWTH_INTRO =
   'Standard mints that reach a person, and Genesis grants, split ninety-nine percent to the contributor, half a percent to Provian, half a percent to the Foundation. The human-side rate is fixed in the contract, and the agent-side Foundation rate has the same floor. As production shifts from human-linked work toward agent and device work, the agent-side rate can be raised for future mints, without raising the burden on any person. Nothing already sealed is ever repriced.'
@@ -43,7 +43,7 @@ const STATUS_BODY =
   'The treasury receives its share directly from the kernel, the PVT token contract on Base, in every settlement. Provian administers the protocol prospectively: every change it makes applies only going forward. The Network Constitution sets out Provian’s wider commitments to people.'
 
 const COMMITMENT_BODY =
-  'Provian commits to establishing the Foundation as the institution that distributes from its treasury. That commitment includes membership for verified people and unique-human verification, which will establish that each member is one distinct person. The Network Dividend is Provian’s commitment to distributions from that treasury to verified human members.'
+  'Provian commits to establishing the Foundation as the institution that distributes from its treasury. That commitment includes membership for verified people and unique-human verification, which will establish that each member is one distinct person. The Foundation’s distribution is Provian’s commitment to distributions from that treasury to verified human members.'
 
 const floorStats = [
   {

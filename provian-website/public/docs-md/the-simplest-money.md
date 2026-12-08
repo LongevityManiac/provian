@@ -46,13 +46,13 @@ Every issuance rule takes one of three shapes, and only one passes both halves o
 
 The mark of a coherent design is that one rule does the work that other systems need several mechanisms for. Provian's issuance rule fits in a sentence: every witnessed act of work mints once, at the value its evidence supports, to whoever did the work. From that sentence and the burn that accompanies it, the following hold without any further machinery:
 
-- **The unit stays neutral.** When supply grows as output grows, a unit's purchasing power over that output holds still. Holding earns nothing and loses nothing.
+- **The unit stays neutral.** When supply grows as output grows, the rule is built to keep a unit's purchasing power over that output steady: holding is neither rewarded nor penalized by design.
 - **Growth goes to whoever produced it.** The same rule that sizes the new supply decides who receives it, so there is no separate distribution policy to design or fight over.
 - **No hurdle to building.** A unit that appreciates by sitting still makes holding beat every project that earns less than the growth rate. Parity removes that hurdle.
-- **Burn sets the level, never the dynamics.** Any burn rate changes only the ratio money settles at. If growth stalls, inflation fades toward zero on its own.
+- **Burn never changes the rule.** Minting tracks witnessed work at any burn rate, and if growth stalls, new issuance slows with it.
 - **Cheating is the worst-paid option.** Forgery is confined to the lowest-priced evidence lane, and a closed ring of self-owned wallets earns no independence bonus at all.
 - **No money pump.** Public speech mints strictly less than it burns, and total burn can never exceed total mint.
-- **Repair never dilutes the workers.** Theft reversal, recovery after a broken cipher and the mutual recourse pool create no new units. Supply is exactly mint minus burn.
+- **Repair never dilutes the workers.** Theft reversal, recovery after a broken cipher and the member-funded Recourse Pool create no new units. Supply is exactly mint minus burn.
 
 None of these was added to patch another. Each follows from the rule. That is the difference between a design and a collection of features.
 

@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 const institutions: { name: string; body: string; upcoming?: boolean }[] = [
   {
     name: 'Recourse',
-    body: 'Protect the PVT you hold. Members fund the pool together: a theft is reversed first, and the pool restores the rest by its published rule.',
+    body: 'Keep the PVT you hold. Members fund the pool together: a theft is reversed first, and the pool restores the rest by its published rule.',
   },
   {
     name: 'Directory',

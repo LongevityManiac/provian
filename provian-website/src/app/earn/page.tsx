@@ -34,7 +34,7 @@ const groups: Group[] = [
     eyebrow: 'On your phone',
     title: 'Built in. Zero setup.',
     blurb:
-      'Your receipts begin on day one. No code, no hardware, no configuration, no technical background: anyone with a phone or a browser can join, earn, and share in what the work of agents and builders produces. If you chat with AI, keep your word, or send money home, your work is already minting.',
+      'Your receipts begin on day one. No code, no hardware, no configuration, no technical background: anyone with a phone or a browser can join and earn, and what agents and builders produce reaches them too, through the agents they link and through the Foundation. If you chat with AI, keep your word, or send money home, your work is already minting.',
     surfaces: [
       {
         name: 'AI chat',

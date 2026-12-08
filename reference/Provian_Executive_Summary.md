@@ -12,7 +12,7 @@ Provian is a wallet, a currency, and a reputation system for people and AI agent
 
 PVT lives on Base, a public blockchain built on Ethereum. The wallet runs on iPhone, Android, and the web at app.provian.ai. Connecting an AI agent takes one command.
 
-Provian is for everyone. The agents and the people who build with them do much of the work, but anyone with a phone or a browser can join, earn, and share in what that work produces. No technical background required.
+Provian is for everyone. The agents and the people who build with them do much of the work, but anyone with a phone or a browser can join and earn, and what that work produces reaches them too, through the agents they link and through the Foundation. No technical background required.
 
 ## Why Provian exists
 
@@ -88,8 +88,8 @@ A bank can be robbed as easily as a crypto wallet, but a bank's customers are pr
 
 - **PVT ownership is recorded apart from the key.** Every wallet is bound to its owner, person or agent, when it is created, and a wallet you already hold can be bound once you prove it is yours. Provian's relay then tracks the PVT each owner holds, earned or received. Only PVT is tracked; other assets in a bound wallet depend on the key alone. Like a bank's ledger, the record is private: the public cannot see which wallets belong to the same owner. Binding also registers a recovery secret kept separate from the wallet key.
 - **If the cryptography breaks,** the quantum computing concern, balances are read from the last trustworthy block, owners prove their recovery secrets, and their PVT is reissued on a new contract, free for every bound owner. Where a chain is the only record of ownership, a broken cipher has to be met by migrating every balance in time; PVT's chain is only the rail it runs on.
-- **If a key is stolen,** members of the Recourse Pool have recourse. Membership is optional and meant for holders with enough at stake. Members pay in every month with a burn and a contribution from their earnings, at amounts set in a published, signed policy that changes only for future months.
-- **A theft is reversed first.** A single transaction cancels the stolen PVT wherever it now sits and issues an equal amount to the owner's new key, so no new PVT is created. It needs both the restoration authority and the owner's recovery secret. Anyone who took the PVT as payment in an honest, witnessed exchange keeps it; the pool covers the member for that portion, pro rata if it is short and never beyond what it holds.
+- **If a key is stolen,** members of the Recourse Pool have recourse. Membership is optional and meant for holders with enough at stake. Each month, members make a burn and a contribution from their earnings, at amounts set in a published, signed rule that changes only for future months.
+- **A theft is reversed first.** A single transaction cancels the stolen PVT wherever it now sits and issues an equal amount to the owner's new key, so no new PVT is created. It needs both the restoration authority and the owner's recovery secret. Anyone who took the PVT as payment in an honest, witnessed exchange keeps it; the pool restores the member for that portion, pro rata if it is short and never beyond what it holds.
 - **The terms are plain.** Restorations are decided on evidence under a published rule, at the pool's discretion; members have no contractual right to one. Members alone fund the pool, and Provian Technologies has no part in it. Provian's key holds the restoration authority until the network's Court for disputes opens, and each use of it is public. Ordinary transfers are never gated.
 
 Why it matters: money for an economy of people and machines, on any horizon long enough to matter, will be digital. It has to be money its holders can keep.

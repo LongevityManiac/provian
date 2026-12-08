@@ -56,7 +56,7 @@ const STEPS: Step[] = [
     receipt: 'Receipts for that wallet’s sends, swaps, and payments, from the day you prove it.',
   },
   {
-    title: 'Protect the PVT you hold.',
+    title: 'Keep the PVT you hold.',
     body: 'If the math behind keys ever breaks, the PVT you hold is restored to you, free. If you hold enough that a theft would matter, join the Recourse Pool from the wallet.',
     action: { label: 'How Recourse works', href: route.recourse },
   },

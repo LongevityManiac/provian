@@ -38,7 +38,7 @@ A supported PVT burn can fund a presentation. Supported mediated rails can reuse
 
 The Foundation’s on-chain treasury receives its protocol share at settlement, with an immutable 0.5% floor.
 
-Provian commits to establishing the Foundation as the institution that distributes from its treasury. That commitment includes membership for verified people and unique-human verification, which will establish that each member is one distinct person. The Network Dividend is Provian’s commitment to distributions from that treasury to verified human members.
+Provian commits to establishing the Foundation as the institution that distributes from its treasury. That commitment includes membership for verified people and unique-human verification, which will establish that each member is one distinct person. The Foundation’s distribution is Provian’s commitment to distributions from that treasury to verified human members.
 
 ## Institutions and the next integration
 

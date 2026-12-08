@@ -23,7 +23,7 @@ jest.mock('../core/commons/feed', () => {
 
 import { createCommonsRouter } from './commons';
 
-const RECOURSE_DESCRIPTION = 'Protect the PVT you hold. Bind your addresses, register independent recovery, and choose Recourse Pool membership for discretionary theft restoration. Reversal first; member-funded reserves for the remainder. Other recourse programs can follow.';
+const RECOURSE_DESCRIPTION = 'Keep the PVT you hold. Bind your addresses, register independent recovery, and choose Recourse Pool membership for discretionary theft restoration. Reversal first; member-funded reserves for the remainder. Other recourse programs can follow.';
 
 function makeDeps() {
   const count = { get: async () => ({ data: () => ({ count: 0 }) }) };

@@ -16,7 +16,7 @@ Since the first king stamped his face on a coin, money has come from the top. Ki
 
 That was never the natural order. For most of human history, wealth was what a person produced: what they grew, what they built, what they made. Money arrived later as a way to count it, and those who did the counting came to control it.
 
-That monopoly ends in our lifetime.
+That changes in our lifetime.
 
 AI is about to create more wealth than any technology in history. If money keeps coming only from the top, that wealth will belong to whoever owns the machines, and everyone else will live on what is left. We will not let that happen.
 
