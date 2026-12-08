@@ -85,11 +85,8 @@ import { PROVIDER_CATALOG } from '../../core/capture/catalog';
 import {
     getProvider,
     initialUrlFor,
-    matchUrlToProvider,
-    extractSessionId,
-    type ProviderEntry,
-    type SessionBoundaryMode,
 } from '../../core/capture/ProviderCatalog';
+import { providerContextFromUrl } from '../../core/capture/providerContext';
 import {
     buildInjectedScript,
     type SupportedProvider,
@@ -98,7 +95,6 @@ import { createOnMessageHandler } from '../../core/capture/onMessage';
 import {
     MobileSessionStateMachine,
     type MachineOutput,
-    type ProviderContext,
 } from '../../core/capture/MobileSessionStateMachine';
 import { ChatPEEmitter } from '../../core/capture/ChatPEEmitter';
 import { FingerprintCache } from '../../core/capture/FingerprintCache';
@@ -110,12 +106,10 @@ import {
 import {
     buildTurnWatcherScript,
     parseTurnWatcherMessage,
-    threadKeyFromUrl,
 } from '../../core/capture/turnMarkers';
 import {
     NavigationGate,
     effectOfWatcherMessage,
-    isAuthUrl,
     navigationMayRevive,
     pathOfUrl,
     stepForKeyboard,
@@ -585,28 +579,6 @@ const ChatWebViewScreen: React.FC = () => {
         </SafeAreaView>
     );
 };
-
-function providerContextFromUrl(url: string): ProviderContext | null {
-    // A provider's sign-in page is not its chat surface: signing in is not a chat.
-    if (isAuthUrl(url)) return null;
-    const entry: ProviderEntry | null = matchUrlToProvider(url, PROVIDER_CATALOG);
-    if (!entry) return null;
-    const boundaryMode: SessionBoundaryMode = entry.session_boundary;
-    // Every conversation URL carries a key; null means a fresh chat that has no thread yet.
-    const catalogId = entry.session_id_extraction ? extractSessionId(url, entry) : null;
-    const sessionId = boundaryMode === 'url_session_id'
-        ? catalogId ?? threadKeyFromUrl(entry.provider, url)
-        : catalogId;
-    const timestampGapMs = entry.timestamp_gap_seconds === null
-        ? null
-        : entry.timestamp_gap_seconds * 1000;
-    return {
-        provider: entry.provider,
-        sessionId,
-        boundaryMode,
-        timestampGapMs,
-    };
-}
 
 function providerTitle(id: string): string {
     switch (id) {
