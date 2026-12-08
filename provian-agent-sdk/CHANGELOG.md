@@ -1,3 +1,7 @@
+## 1.21.3
+
+- ChatGPT: a new chat's temporary page (`/c/local-…`, before the chat has its real thread) is a new-chat page with no thread id, so desktop chat capture keeps that chat and its thread as one session, and the session-id health never reports that page as missing an id.
+
 ## 1.21.2
 
 - Perplexity: a new chat's page (`/search/new/<id>`, before the chat has a thread) is a new-chat page with no thread id, so desktop chat capture reads that chat and its thread as one session, and the session-id health never reports that page as missing an id.
