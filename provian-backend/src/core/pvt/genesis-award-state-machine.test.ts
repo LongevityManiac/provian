@@ -1154,6 +1154,63 @@ describe('atomic accounting crash-safe Genesis award state machine', () => {
     expect(approvedHarness.emitted()).toBe(0);
   });
 
+  // Production, 2026-12-08: two registration requests for one new wallet a second apart. The
+  // first reserved the grant, the second finished it (PE recorded, ready for settlement) between
+  // the first one's read of the qualification and its read of the reservation, and the first
+  // refused the honest pair as `genesis_reservation_integrity_invalid` (its request answered 503).
+  test('RED: a run overtaken by a concurrent run of the same grant completes, one reservation, one emission', async () => {
+    const fake = createFakeFirestore();
+    const qualification = humanQualification();
+    await enqueueAct(fake, qualification);
+    await arm(fake);
+    const harness = makeDeps(fake);
+    let overtaken = 0;
+    // The other request runs to completion right after this run reads the reserved qualification.
+    const overtake = (ref: { get: () => Promise<{ data: () => Record<string, unknown> | undefined }> }) => new Proxy(ref, {
+      get(target, prop, receiver) {
+        const value = Reflect.get(target, prop, receiver);
+        if (prop !== 'get') return typeof value === 'function' ? value.bind(target) : value;
+        return async () => {
+          const snap = await target.get();
+          if (overtaken === 0 && snap.data()?.status === 'reserved') {
+            overtaken += 1;
+            await expect(processGenesisQualification(harness.deps, qualification.qualification_id))
+              .resolves.toMatchObject({ status: 'complete' });
+          }
+          return snap;
+        };
+      },
+    });
+    const racingDb = new Proxy(harness.deps.db as unknown as Record<string, unknown>, {
+      get(target, prop, receiver) {
+        const value = Reflect.get(target, prop, receiver);
+        if (prop !== 'collection') return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+        return (name: string) => {
+          const collection = (value as (n: string) => Record<string, unknown>).call(target, name);
+          if (name !== GENESIS_QUALIFICATION_COLLECTION) return collection;
+          return new Proxy(collection, {
+            get(c, p, r) {
+              const v = Reflect.get(c, p, r);
+              if (p !== 'doc') return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(c) : v;
+              return (id: string) => overtake((v as (i: string) => never).call(c, id));
+            },
+          });
+        };
+      },
+    }) as unknown as typeof harness.deps.db;
+
+    const first = await processGenesisQualification({ ...harness.deps, db: racingDb }, qualification.qualification_id);
+    expect(overtaken).toBe(1);
+    expect(first.status).toBe('complete');
+    expect(harness.emitted()).toBe(1);
+    expect([...fake.store.keys()].filter(
+      (key) => key.startsWith(`${GENESIS_RESERVATION_COLLECTION}/`),
+    )).toHaveLength(1);
+    expect(fake.store.get(
+      `${GENESIS_QUALIFICATION_COLLECTION}/${qualification.qualification_id}`,
+    )).toMatchObject({ status: 'complete', reserved_atomic: '75000000000000000000' });
+  });
+
   test('resumes after PE commit without emitting or reserving twice', async () => {
     const fake = createFakeFirestore();
     const qualification = humanQualification();

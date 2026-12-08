@@ -1562,33 +1562,59 @@ function assertDurableGenesisReservationValues(
   return persisted;
 }
 
-async function assertDurableGenesisReservationIntegrity(
+/**
+ * The qualification together with its durably bound reservation, read as ONE snapshot.
+ *
+ * A concurrent run of the same grant (two registration requests a second apart; the drain beside
+ * a request) advances the qualification and its reservation together, reserved → pe_recorded →
+ * ready_for_settlement, each step in one transaction. Reading the qualification and then the
+ * reservation as two separate reads could pair a qualification from before such a step with a
+ * reservation from after it: an honest grant refused as `genesis_reservation_integrity_invalid`
+ * (a person's registration answered 503 on 2026-12-08). A read-only transaction reads all three
+ * at one moment, so every check below still refuses a real mismatch and never a race.
+ */
+async function loadQualificationWithDurableReservation(
   db: Firestore,
-  qualification: GenesisQualificationDocument,
+  qualificationId: string,
   approvalVerifier: GenesisActivationApprovalVerifier,
-): Promise<void> {
-  await assertGenesisQualificationSourceIntegrity(db, qualification);
-  const dedupeKey = buildGenesisDedupeKey(
-    qualification.action_type,
-    qualification.immutable_anchor,
-  );
-  const [activationSnap, ledgerSnap, reservationSnap] = await Promise.all([
-    readGenesisActivation(db),
-    db.collection(GENESIS_WALLET_LEDGER_COLLECTION)
-      .doc(walletLedgerDocumentId(qualification.wallet_id)).get(),
-    db.collection(GENESIS_RESERVATION_COLLECTION)
-      .doc(reservationDocumentId(dedupeKey)).get(),
-  ]);
-  if (!activationSnap.exists || !ledgerSnap.exists || !reservationSnap.exists) {
-    throw new Error('genesis_reservation_integrity_invalid');
-  }
-  assertDurableGenesisReservationValues(
-    qualification,
-    activationSnap.data(),
-    ledgerSnap.data(),
-    reservationSnap.data(),
-    approvalVerifier,
-  );
+): Promise<GenesisQualificationDocument> {
+  // The reservation and ledger ids come from the grant's immutable identity.
+  const identity = await loadQualification(db, qualificationId);
+  const dedupeKey = buildGenesisDedupeKey(identity.action_type, identity.immutable_anchor);
+  const outboxRef = db.collection(GENESIS_QUALIFICATION_COLLECTION).doc(qualificationId);
+  const ledgerRef = db.collection(GENESIS_WALLET_LEDGER_COLLECTION)
+    .doc(walletLedgerDocumentId(identity.wallet_id));
+  const reservationRef = db.collection(GENESIS_RESERVATION_COLLECTION)
+    .doc(reservationDocumentId(dedupeKey));
+  return db.runTransaction(async (txn) => {
+    const [outboxSnap, ledgerSnap, reservationSnap, activationSnap] = await Promise.all([
+      txn.get(outboxRef),
+      txn.get(ledgerRef),
+      txn.get(reservationRef),
+      readGenesisActivation(db, txn),
+    ]);
+    const data: unknown = outboxSnap.data();
+    if (!outboxSnap.exists || !isQualification(data)) {
+      throw new Error('Genesis qualification is missing or invalid');
+    }
+    // The documents read must be the ones this grant's identity names.
+    if (data.wallet_id !== identity.wallet_id
+      || buildGenesisDedupeKey(data.action_type, data.immutable_anchor) !== dedupeKey) {
+      throw new Error('genesis_reservation_integrity_invalid');
+    }
+    await assertGenesisQualificationSourceIntegrity(db, data, (ref) => txn.get(ref));
+    if (!activationSnap.exists || !ledgerSnap.exists || !reservationSnap.exists) {
+      throw new Error('genesis_reservation_integrity_invalid');
+    }
+    assertDurableGenesisReservationValues(
+      data,
+      activationSnap.data(),
+      ledgerSnap.data(),
+      reservationSnap.data(),
+      approvalVerifier,
+    );
+    return data;
+  }, { readOnly: true });
 }
 
 function walletLedgerDocumentId(walletId: string): string {
@@ -2282,12 +2308,15 @@ export async function processGenesisQualification(
     return reservationStage;
   }
 
-  let qualification = await loadQualification(deps.db, qualificationId);
-  await assertDurableGenesisReservationIntegrity(
+  let qualification = await loadQualificationWithDurableReservation(
     deps.db,
-    qualification,
+    qualificationId,
     approvalVerifier,
   );
+  // A concurrent run finished the grant since this one reserved it: revalidate and report it.
+  if (qualification.status === 'complete') {
+    return finalizeQualification(deps.db, qualificationId, approvalVerifier);
+  }
   if (qualification.status === 'reserved') {
     await options.hooks?.afterReservation?.(qualification);
   }

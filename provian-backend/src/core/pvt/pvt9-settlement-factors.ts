@@ -68,6 +68,8 @@ export function buildSettlementProjectionContext(input: {
 export interface EpochRateObservation {
   readonly epoch: bigint;
   readonly mintRateAtomic: bigint;
+  /** The same policy's agent Foundation rate (bps): what an agent with no linked human gives up. */
+  readonly agentFoundationBps: bigint;
   readonly blockNumber: number;
   readonly kernelAddress: string;
 }
@@ -104,13 +106,18 @@ function defaultReadEpochRate(): () => Promise<EpochRateObservation> {
     return {
       epoch,
       mintRateAtomic: BigInt(policy.mintRate),
+      agentFoundationBps: BigInt(policy.agentFoundationBps),
       blockNumber,
       kernelAddress: requireConfiguredPvt9Runtime().address,
     };
   };
 }
 
-let cache: { context: CurrentSettlementProjectionContext | null; atMs: number } | null = null;
+let cache: {
+  context: CurrentSettlementProjectionContext | null;
+  agentFoundationBps: bigint | null;
+  atMs: number;
+} | null = null;
 
 /**
  * Read the current PVT9 settlement projection context, or `null` if unavailable.
@@ -127,8 +134,10 @@ export async function readPvt9SettlementFactors(
     if (nowMs - cache.atMs < ttl) return cache.context;
   }
   let context: CurrentSettlementProjectionContext | null;
+  let agentFoundationBps: bigint | null = null;
   try {
     const obs = await deps.readEpochRate();
+    agentFoundationBps = obs.agentFoundationBps >= 0n ? obs.agentFoundationBps : null;
     context = buildSettlementProjectionContext({
       epoch: obs.epoch,
       mintRateAtomic: obs.mintRateAtomic,
@@ -142,8 +151,20 @@ export async function readPvt9SettlementFactors(
     console.error('[PVT9] settlement-factors read unavailable:', err);
     context = null;
   }
-  cache = { context, atMs: nowMs };
+  // Both come from the one policy read, or neither is used.
+  cache = { context, agentFoundationBps: context === null ? null : agentFoundationBps, atMs: nowMs };
   return context;
+}
+
+/**
+ * The agent Foundation rate of the epoch the projection was read at, from the same read and memo
+ * as `readPvt9SettlementFactors` (no further RPC). Null whenever no projection is available.
+ */
+export async function readPvt9AgentFoundationBps(
+  deps: Pvt9SettlementFactorsDeps = { readEpochRate: defaultReadEpochRate() },
+): Promise<bigint | null> {
+  const context = await readPvt9SettlementFactors(deps);
+  return context === null ? null : cache?.agentFoundationBps ?? null;
 }
 
 /** Test-only: reset the in-process memo + lazy contract handle. */

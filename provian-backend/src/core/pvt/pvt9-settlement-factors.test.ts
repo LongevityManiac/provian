@@ -12,6 +12,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 import {
   buildSettlementProjectionContext,
   readPvt9SettlementFactors,
+  readPvt9AgentFoundationBps,
   __resetPvt9SettlementFactorsCacheForTest,
   MINT_RATE_SCALE_ATOMIC,
   RATE_CACHE_TTL_MS,
@@ -56,7 +57,7 @@ describe('buildSettlementProjectionContext — the factor is mintRate / 1e18', (
 
 describe('readPvt9SettlementFactors — fail-closed + caching', () => {
   const obs = (mintRateAtomic: bigint): EpochRateObservation => ({
-    epoch: 4n, mintRateAtomic, blockNumber: 50673010, kernelAddress: KERNEL,
+    epoch: 4n, mintRateAtomic, agentFoundationBps: 50n, blockNumber: 50673010, kernelAddress: KERNEL,
   });
 
   it('returns the real factor when the reader succeeds', async () => {
@@ -107,3 +108,24 @@ describe('readPvt9SettlementFactors — fail-closed + caching', () => {
     spy.mockRestore();
   });
 });
+
+describe('readPvt9AgentFoundationBps', () => {
+  const obs = (agentFoundationBps: bigint): EpochRateObservation => ({
+    epoch: 4n, mintRateAtomic: ONE, agentFoundationBps, blockNumber: 1, kernelAddress: KERNEL,
+  });
+  it('comes from the same policy read as the rate, with no second read', async () => {
+    __resetPvt9SettlementFactorsCacheForTest();
+    let calls = 0;
+    const read = async () => { calls += 1; return obs(120n); };
+    expect(await readPvt9SettlementFactors({ readEpochRate: read, now: () => 0 })).not.toBeNull();
+    expect(await readPvt9AgentFoundationBps({ readEpochRate: read, now: () => 0 })).toBe(120n);
+    expect(calls).toBe(1);
+  });
+  it('RED CONTROL: no projection, no rate (a failed read never yields a share)', async () => {
+    __resetPvt9SettlementFactorsCacheForTest();
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await readPvt9AgentFoundationBps({ readEpochRate: async () => { throw new Error('down'); }, now: () => 0 })).toBeNull();
+    spy.mockRestore();
+  });
+});
+

@@ -91,7 +91,8 @@ import {
 // live 72h tail), not the O(history) fold. Same result shape; the fold is the
 // reference it is reconciled against and the fallback it serves on drift.
 import { emptyAggregateReadTrace, readEconomicAccrualProjection } from './core/pvt/policy/economic-aggregate-read';
-import { readPvt9SettlementFactors } from './core/pvt/pvt9-settlement-factors';
+import { readPvt9AgentFoundationBps, readPvt9SettlementFactors } from './core/pvt/pvt9-settlement-factors';
+import { receivedProjection, viewerReceivedShareBps } from './core/pvt/policy/received-share';
 import {
   listRecentActKeys,
   pricedActView,
@@ -3031,6 +3032,12 @@ CurrentSettlementProjectionContext | null
   return readPvt9SettlementFactors();
 }
 
+/** The share of a projected gross this user receives (`viewerReceivedShareBps`). */
+async function dashboardReceivedShareBps(userId: string): Promise<bigint | null> {
+  return viewerReceivedShareBps(await readPvt9AgentFoundationBps(), async () => !(await db.collection('wallets')
+    .where('user_id', '==', userId).where('type', '==', 'human').limit(1).get()).empty);
+}
+
 /**
  * GET /v1/pvt/accrual
  * Personal participation stats: sealed record points, a current non-final
@@ -3041,7 +3048,8 @@ CurrentSettlementProjectionContext | null
 app.get('/v1/pvt/accrual', authenticateWalletRecorder, async (req: Request, res: Response) => {
   try {
     const userId = req.userId!;
-    const cacheKey = `pvt:accrual:v4:${userId}`;
+    // v5: the projection is what the user receives (after the kernel's split), not the gross.
+    const cacheKey = `pvt:accrual:v5:${userId}`;
 
     // Check Redis cache first (30s TTL)
     const cachedAccrual = await cache.get<Record<string, unknown>>(cacheKey);
@@ -3064,13 +3072,18 @@ app.get('/v1/pvt/accrual', authenticateWalletRecorder, async (req: Request, res:
         db.collection('pvt_accrual').doc(userId).get(),
         readDashboardSettlementProjectionContext(),
       ]);
+      // A projection whose received share cannot be read is not shown (the PE count is).
+      const shareBps = settlementProjection === null ? null : await dashboardReceivedShareBps(userId);
+      const projection = shareBps === null ? null : settlementProjection;
       const preludeMs = Date.now() - startedAt;
       const attestationDepth = normalizeAttestationTier(
         accrualTierDoc.exists ? accrualTierDoc.data()?.attestationDepth : null,
       );
 
       const aggregateTrace = emptyAggregateReadTrace();
-      const data = await readEconomicAccrualProjection(db, userId, { settlementProjection }, aggregateTrace);
+      const data = await readEconomicAccrualProjection(db, userId, { settlementProjection: projection }, aggregateTrace);
+      // What the payee receives (after the kernel's Provian and Foundation legs), or no projection.
+      const shown = receivedProjection(data, shareBps);
       const breakdown = Object.entries(data.pesByCategory)
         .filter(([, count]) => count > 0)
         .map(([category, peCount]) => ({
@@ -3081,15 +3094,12 @@ app.get('/v1/pvt/accrual', authenticateWalletRecorder, async (req: Request, res:
             1,
           ),
           recordPointsAtomic: data.recordPointsByCategoryAtomic[category] ?? '0',
-          currentSettlementProjectionPVT:
-            data.currentSettlementProjectionByCategoryAtomic === null
-              ? null
-              : formatPvtAtomic(
-                data.currentSettlementProjectionByCategoryAtomic[category] ?? '0',
-                1,
-              ),
-          currentSettlementProjectionAtomic:
-            data.currentSettlementProjectionByCategoryAtomic?.[category] ?? null,
+          currentSettlementProjectionPVT: shown.byCategoryAtomic === null
+            ? null
+            : formatPvtAtomic(shown.byCategoryAtomic[category] ?? '0', 1),
+          currentSettlementProjectionAtomic: shown.byCategoryAtomic === null
+            ? null
+            : shown.byCategoryAtomic[category] ?? '0',
           exactGenesisReservedGrossPVT: formatPvtAtomic(
             data.exactGenesisReservedGrossByCategoryAtomic[category] ?? '0',
             1,
@@ -3105,7 +3115,7 @@ app.get('/v1/pvt/accrual', authenticateWalletRecorder, async (req: Request, res:
           total: formatPvtAtomic(data.totalRecordPointsAtomic, 1),
           totalAtomic: data.totalRecordPointsAtomic,
         },
-        currentSettlementProjection: data.currentSettlementProjection === null
+        currentSettlementProjection: data.currentSettlementProjection === null || shown.totalAtomic === null
           ? {
             available: false,
             label: 'Current settlement projection (non-final)',
@@ -3116,8 +3126,11 @@ app.get('/v1/pvt/accrual', authenticateWalletRecorder, async (req: Request, res:
             available: true,
             label: 'Current settlement projection (non-final)',
             isFinal: false,
-            totalPVT: formatPvtAtomic(data.totalCurrentSettlementProjectionAtomic!, 1),
-            totalPvtAtomic: data.totalCurrentSettlementProjectionAtomic,
+            // What arrives: the gross after Provian's and the Foundation's legs.
+            totalPVT: formatPvtAtomic(shown.totalAtomic, 1),
+            totalPvtAtomic: shown.totalAtomic,
+            receivedShareBps: Number(shareBps),
+            grossPvtAtomic: data.totalCurrentSettlementProjectionAtomic,
             projectedAtMs: data.currentSettlementProjection.projectedAtMs,
             factorVintage: data.currentSettlementProjection.factorVintage,
           },
