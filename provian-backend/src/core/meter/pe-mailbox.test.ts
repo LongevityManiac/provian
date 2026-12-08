@@ -21,8 +21,12 @@ import {
   listMailbox,
   mailboxItemId,
   mailboxPageId,
+  PE_MAILBOX_HEADS,
+  PE_MAILBOX_INDEX,
   PE_MAILBOX_INDEX_STATE,
+  backfillMailboxIndexPage,
   indexMailboxPageInTxn,
+  peekMailbox,
   stageSealedCopies,
   type MailboxItem,
 } from './pe-mailbox';
@@ -379,6 +383,44 @@ describe('pe mailbox: a list costs the same whatever the backlog', () => {
     expect((await listMailbox(DB(fake), HUMAN, { limit: 2 })).waiting).toBe(10);
     // Walking to the end still returns every remaining item exactly once, in order.
     expect((await walk(fake, HUMAN, 3, false))).toHaveLength(10);
+  });
+
+  it('backfill: pages from before the index, one partly acknowledged live first, end with the exact count; a re-run adds nothing', async () => {
+    MODE = 'indexed';
+    const fake = fresh();
+    for (let b = 0; b < 5; b += 1) await stage(fake, `batch_${b}`, copies(`b${b}`, 4), T0 + b * 60_000);
+    // Make them pages from before the index: no entries, no count.
+    for (const key of [...fake.store.keys()]) {
+      if (key.startsWith(`${PE_MAILBOX_INDEX}/`)) fake.store.delete(key);
+      if (key.startsWith(`${PE_MAILBOX_HEADS}/`)) fake.store.set(key, { version: '11111111-1111-4111-8111-111111111111' });
+    }
+    // A live acknowledgement of an unindexed page indexes what is left of it (and counts only that).
+    const firstPage = `${mailboxPageId('batch_0', HUMAN, 0)}`;
+    expect(await ackMailbox(DB(fake), HUMAN, [`${firstPage}.0`, `${firstPage}.1`])).toBe(2);
+    const pageIds = mailboxDocs(fake).map(([k]) => k.slice(PE_MAILBOX_COLLECTION.length + 1));
+    const kinds: string[] = [];
+    for (const id of pageIds) kinds.push((await backfillMailboxIndexPage(DB(fake), id, { apply: true })).kind);
+    expect(kinds.filter((k) => k === 'added')).toHaveLength(4);
+    expect(kinds.filter((k) => k === 'already_indexed')).toHaveLength(1);
+    const first = await listMailbox(DB(fake), HUMAN, { limit: 3 });
+    expect(first.waiting).toBe(5 * 4 - 2);
+    expect(await walk(fake, HUMAN, 3, false)).toHaveLength(18);
+    // RED twin: a second run finds every page indexed and changes nothing.
+    for (const id of pageIds) expect((await backfillMailboxIndexPage(DB(fake), id, { apply: true })).kind).toBe('already_indexed');
+    expect((await listMailbox(DB(fake), HUMAN, { limit: 3 })).waiting).toBe(18);
+  });
+
+  it('a head the count created without a version is given one by peek (it never throws)', async () => {
+    const fake = fresh();
+    const page = mailboxItemId('legacy_batch', 'pe_x', 'agent:A');
+    await asDb(fake).runTransaction(async (txn) => {
+      indexMailboxPageInTxn(txn, DB(fake), { recipient: 'agent:A', pageId: page, createdAtMs: T0, items: 1 }, null, { bumpVersion: false });
+    });
+    const head = [...fake.store.entries()].find(([k]) => k.startsWith(`${PE_MAILBOX_HEADS}/`));
+    expect(head?.[1].version).toBeUndefined();
+    const peeked = await peekMailbox(DB(fake), 'agent:A');
+    expect(peeked.version).toMatch(/^[a-f0-9-]{36}$/);
+    expect((await peekMailbox(DB(fake), 'agent:A')).version).toBe(peeked.version);
   });
 
   it('a page deleted outside the mailbox (its sender\'s account) leaves the list and the count on the next read', async () => {

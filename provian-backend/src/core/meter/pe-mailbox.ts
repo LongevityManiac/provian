@@ -57,16 +57,41 @@ export function mailboxIndexRef(db: Firestore, recipient: string, createdAtMs: n
   return mailboxIndexCollection(db, recipient).doc(mailboxIndexKey(createdAtMs, pageId));
 }
 
+/** The index entry a page's stored time names, as read inside the caller's transaction (null = none). */
+export interface MailboxIndexEntryRead {
+  readonly createdAtMs: number;
+  readonly items: number;
+}
+
+/**
+ * Read, inside the caller's transaction, the index entry for a stored page (keyed by the page's
+ * stored time). A page written before the index existed has none until the backfill adds it.
+ */
+export async function readMailboxIndexEntryInTxn(
+  txn: Transaction,
+  db: Firestore,
+  recipient: string,
+  createdAtMs: number,
+  pageId: string,
+): Promise<MailboxIndexEntryRead | null> {
+  const snap = await txn.get(mailboxIndexRef(db, recipient, createdAtMs, pageId));
+  if (!snap.exists) return null;
+  const items = Number(snap.data()?.items);
+  return { createdAtMs, items: Number.isSafeInteger(items) && items > 0 ? items : 0 };
+}
+
 /**
  * Record, inside the caller's transaction, that a page now holds `items` waiting items (0 = gone).
- * `prior` is the stored page before this write (null when there was none). All reads must already
- * be done: this only writes. Keeps the index entry and the head's `waiting` count in step with the page.
+ * `prior` is the page's index entry as read in this transaction (null when it has none). The head's
+ * `waiting` always moves by exactly the change to the entries, so `waiting` is the sum of the
+ * entries' items whatever order stages, acknowledgements and the backfill run in. This only writes:
+ * every read must already be done.
  */
 export function indexMailboxPageInTxn(
   txn: Transaction,
   db: Firestore,
   page: { readonly recipient: string; readonly pageId: string; readonly createdAtMs: number; readonly items: number },
-  prior: { readonly createdAtMs: number; readonly items: number } | null,
+  prior: MailboxIndexEntryRead | null,
   options: { readonly bumpVersion: boolean },
 ): void {
   if (prior !== null && (prior.createdAtMs !== page.createdAtMs || page.items === 0)) {
@@ -130,6 +155,16 @@ export async function peekMailbox(db: Firestore, recipient: string): Promise<{ v
       if ((error as { code?: unknown })?.code !== 6) throw error;
       value = (await ref.get()).data()?.version;
     }
+  }
+  if (snap.exists && value === undefined) {
+    // A head the index's count created before any stage wrote a version: give it one, once.
+    value = await db.runTransaction(async (txn) => {
+      const current = (await txn.get(ref)).data()?.version;
+      if (current !== undefined) return current;
+      const version = randomUUID();
+      txn.set(ref, { version }, { merge: true });
+      return version;
+    });
   }
   if (typeof value !== 'string' || !/^[a-f0-9-]{36}$/.test(value)) throw new Error('mailbox_head_invalid');
   return { version: value };
@@ -287,8 +322,10 @@ export async function stageSealedCopies(
       }
       const acknowledged = new Set<number>((ack.data()?.ns ?? []) as number[]);
       const items = (page.doc.items as MailboxPageItem[]).filter(it => !acknowledged.has(it.n));
+      const storedPage = stored.exists ? readMailboxPage(page.id, stored.data()) : null;
+      const prior = storedPage === null || items.length === 0 ? null
+        : await readMailboxIndexEntryInTxn(txn, db, String(page.doc.to), storedPage.page.created_at_ms, page.id);
       if (items.length > 0) {
-        const prior = stored.exists ? readMailboxPage(page.id, stored.data()) : null;
         if (batch?.per_batch_pricing === true && batch.expire_at != null) txn.update(batchRef, { expire_at: null });
         txn.set(db.collection(PE_MAILBOX_COLLECTION).doc(page.id), { ...page.doc, items });
         indexMailboxPageInTxn(txn, db, {
@@ -296,7 +333,7 @@ export async function stageSealedCopies(
           pageId: page.id,
           createdAtMs: Number(page.doc.created_at_ms),
           items: items.length,
-        }, prior === null ? null : { createdAtMs: prior.page.created_at_ms, items: prior.page.items.length }, { bumpVersion: true });
+        }, prior, { bumpVersion: true });
       }
       return items.length;
     });
@@ -610,11 +647,12 @@ export async function ackMailbox(db: Firestore, recipient: string, ids: readonly
       if (read === null || read.page.to !== recipient) return 0;
       const ackRef = db.collection(PE_MAILBOX_ACKS_COLLECTION).doc(pageId);
       const ack = await txn.get(ackRef);
+      const prior = await readMailboxIndexEntryInTxn(txn, db, recipient, read.page.created_at_ms, pageId);
       if (read.legacy) {
         if (!wanted.legacy) return 0;
         txn.delete(ref);
         indexMailboxPageInTxn(txn, db, { recipient, pageId, createdAtMs: read.page.created_at_ms, items: 0 },
-          { createdAtMs: read.page.created_at_ms, items: 1 }, { bumpVersion: false });
+          prior, { bumpVersion: false });
         return 1;
       }
       const keep = read.page.items.filter((it) => !wanted.ns.has(it.n));
@@ -637,7 +675,7 @@ export async function ackMailbox(db: Firestore, recipient: string, ids: readonly
       if (keep.length === 0) txn.delete(ref);
       else txn.update(ref, { items: keep.map((it) => ({ n: it.n, pe_id: it.pe_id, box: it.box })) });
       indexMailboxPageInTxn(txn, db, { recipient, pageId, createdAtMs: read.page.created_at_ms, items: keep.length },
-        { createdAtMs: read.page.created_at_ms, items: read.page.items.length }, { bumpVersion: false });
+        prior, { bumpVersion: false });
       return dropped;
     });
   };
@@ -649,4 +687,29 @@ export async function ackMailbox(db: Firestore, recipient: string, ids: readonly
     dropped += counts.reduce((t, c) => t + c, 0);
   }
   return dropped;
+}
+
+/**
+ * The backfill's step for one page, in its own transaction: give a page written before the index
+ * existed its entry and count. A page that already has an entry, or is gone, is left alone.
+ * `apply: false` reads only (the dry run).
+ */
+export async function backfillMailboxIndexPage(
+  db: Firestore,
+  pageId: string,
+  options: { readonly apply: boolean },
+): Promise<{ readonly kind: 'added'; readonly items: number } | { readonly kind: 'already_indexed' | 'gone' }> {
+  return db.runTransaction(async (txn) => {
+    const snap = await txn.get(db.collection(PE_MAILBOX_COLLECTION).doc(pageId));
+    const read = snap.exists ? readMailboxPage(pageId, snap.data()) : null;
+    if (read === null || read.page.items.length === 0) return { kind: 'gone' as const };
+    const entry = await readMailboxIndexEntryInTxn(txn, db, read.page.to, read.page.created_at_ms, pageId);
+    if (entry !== null) return { kind: 'already_indexed' as const };
+    if (options.apply) {
+      indexMailboxPageInTxn(txn, db, {
+        recipient: read.page.to, pageId, createdAtMs: read.page.created_at_ms, items: read.page.items.length,
+      }, null, { bumpVersion: false });
+    }
+    return { kind: 'added' as const, items: read.page.items.length };
+  });
 }
