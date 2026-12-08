@@ -25,7 +25,8 @@ import { ActionTouchable } from '../../components/ScreenActions';
 import BackButton from '../../components/BackButton';
 import KeyboardSafeScrollView from '../../components/KeyboardSafeScrollView';
 import { COLORS, SPACING, BORDER_RADIUS } from '../../constants/theme';
-import { withBiometricAction } from '../../core/security/biometricAction';
+import { isBiometricActionValid, withBiometricAction } from '../../core/security/biometricAction';
+import { registerWhileApproved } from '../../core/wallet/humanWalletAddressProof';
 import SeedManager from '../../core/wallet/SeedManager';
 import RelayAPIService from '../../services/RelayAPIService';
 import { createCloudBackup, recordBackupMadeNow } from '../../core/recovery/cloud/CloudBackupV2';
@@ -125,6 +126,14 @@ const CloudBackupConfirmScreen = ({ navigation, route }: { navigation: any; rout
                 await makePasskeyBackup({ storePasskeyBackup: (body) => RelayAPIService.storePasskeyBackup(body, action) }, mnemonic, address, proof);
                 await markPasskeyBackup(address);
                 await recordBackupMadeNow(address);
+                // The backup's sign-in may be the first that reached the relay (a failed one in
+                // the wallet step leaves the wallet unregistered); register inside this approval.
+                // Never fails the backup; one stored-marker read when already registered.
+                await registerWhileApproved({
+                    register: () => RelayAPIService.ensureHumanWalletRegistered(address, undefined, action),
+                    approvalLive: () => isBiometricActionValid(action),
+                    delaysMs: [],
+                });
             });
             await finish();
         } catch (err) {

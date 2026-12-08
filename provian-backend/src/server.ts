@@ -108,7 +108,7 @@ import { endHumanBeneficiaryLinks } from './core/agent-wallet/end-human-benefici
 import { invalidateDeviceCache, precheckDeviceCredential } from './routes/middleware/device-auth';
 import { leaveCommons } from './core/commons/profiles';
 import { recoveryNonceMaterial, RECOVERY_PURPOSE } from './routes/recovery-eip712';
-import { recoverCurrentRecoverySigner } from './routes/recovery-current-signer';
+import { recoverCurrentRecoverySigner, recoverySignerFailureResponse } from './routes/recovery-current-signer';
 import { createAgentWalletRouter } from './routes/agent-wallet';
 import { createAgentLeaderboardRouter } from './routes/agent-leaderboard';
 import { createAgentInviteRouter } from './routes/agent-invite';
@@ -1653,8 +1653,11 @@ app.post('/v1/users/recover', async (req: Request, res: Response) => {
       // Nonce material binds the typed-data digest so this exact signed payload
       // cannot be replayed within the TTL window.
       nonceMaterial = recoveryNonceMaterial(recoveryMessage);
-    } catch {
-      return res.status(400).json({ error: 'Invalid signature' });
+    } catch (error) {
+      // A chain that could not be read says nothing about the signature: 503, never 400.
+      const failure = recoverySignerFailureResponse(error);
+      if (failure.status === 503) console.warn('[Recovery] Chain read unavailable during sign-in', { reason: error instanceof Error ? error.message : String(error) });
+      return res.status(failure.status).json(failure.body);
     }
 
     if (recoveredAddress.toLowerCase() !== wallet_address.toLowerCase()) {

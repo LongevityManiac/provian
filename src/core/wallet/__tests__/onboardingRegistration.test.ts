@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import ts from 'typescript';
+import { APPROVED_REGISTRATION_RETRY_DELAYS_MS, registerWhileApproved } from '../humanWalletAddressProof';
 
 // Execute the screen's actual setup finisher; React Native rendering is irrelevant to its action lifetime.
 const source = readFileSync('src/screens/Onboarding/BiometricSetupScreen.tsx', 'utf8');
@@ -13,7 +14,7 @@ function visit(node: ts.Node): void {
     ts.forEachChild(node, visit);
 }
 visit(ast);
-function setup(register: () => Promise<boolean>) {
+function setup(register: () => Promise<boolean>, approvalLive: () => boolean = () => true) {
     if (!finisher) throw new Error('No setup finisher found');
     const relay = { ensureHumanWalletRegistered: vi.fn(register) };
     const storage = { setItem: vi.fn(async () => undefined) };
@@ -23,8 +24,12 @@ function setup(register: () => Promise<boolean>) {
     const holdSlowStepNotice = vi.fn(() => releaseNotice);
     const t = (key: string) => key;
     const js = ts.transpileModule(`const finish = ${finisher.getText(ast)};`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
-    const finish = new Function('RelayAPIService', 'setAddress', 'AsyncStorage', 'setTimeout', 'navigation', 'updateStep', 't', 'holdSlowStepNotice', js + ';return finish;')(relay, vi.fn(), storage, (fn: () => void) => fn(), { navigate }, updateStep, t, holdSlowStepNotice) as (address: string, action: object) => Promise<void>;
-    return { finish, relay, storage, navigate, updateStep, releaseNotice };
+    const sleeps: number[] = [];
+    // The screen's own retry helper, with its pauses recorded instead of waited.
+    const retry = (deps: Parameters<typeof registerWhileApproved>[0]) =>
+        registerWhileApproved({ ...deps, sleep: async (ms) => { sleeps.push(ms); } });
+    const finish = new Function('RelayAPIService', 'setAddress', 'AsyncStorage', 'setTimeout', 'navigation', 'updateStep', 't', 'holdSlowStepNotice', 'registerWhileApproved', 'isBiometricActionValid', js + ';return finish;')(relay, vi.fn(), storage, (fn: () => void) => fn(), { navigate }, updateStep, t, holdSlowStepNotice, retry, approvalLive) as (address: string, action: object) => Promise<void>;
+    return { finish, relay, storage, navigate, updateStep, releaseNotice, sleeps };
 }
 describe('first-session onboarding registration', () => {
     it('both fresh and resumed setup await the finisher with their live action', () => {
@@ -57,6 +62,28 @@ describe('first-session onboarding registration', () => {
         expect(s.updateStep).toHaveBeenLastCalledWith('register', 'done', 'biometricSetup.detailRegisterLater');
         expect(s.navigate).toHaveBeenCalledExactlyOnceWith('CloudBackupConfirm');
         expect(s.storage.setItem).toHaveBeenCalledWith('@provian_device_key_created', 'true');
+    });
+    it('retries a transient registration failure inside the same approval', async () => {
+        const answers = [false, false, true];
+        const s = setup(async () => answers.shift() ?? false);
+        const action = { nativeId: 'creation' };
+        await s.finish('0xabc', action);
+        expect(s.relay.ensureHumanWalletRegistered).toHaveBeenCalledTimes(3);
+        for (const call of s.relay.ensureHumanWalletRegistered.mock.calls) expect(call).toEqual(['0xabc', undefined, action]);
+        expect(s.sleeps).toEqual(APPROVED_REGISTRATION_RETRY_DELAYS_MS.slice(0, 2));
+        expect(s.updateStep).toHaveBeenLastCalledWith('register', 'done', undefined);
+    });
+    it('tries every retry before handing a refused registration to the backup and unlock steps', async () => {
+        const s = setup(async () => false);
+        await s.finish('0xabc', {});
+        expect(s.relay.ensureHumanWalletRegistered).toHaveBeenCalledTimes(APPROVED_REGISTRATION_RETRY_DELAYS_MS.length + 1);
+    });
+    it('stops retrying once the approval has ended', async () => {
+        let live = true;
+        const s = setup(async () => { live = false; return false; }, () => live);
+        await s.finish('0xabc', {});
+        expect(s.relay.ensureHumanWalletRegistered).toHaveBeenCalledOnce();
+        expect(s.updateStep).toHaveBeenLastCalledWith('register', 'done', 'biometricSetup.detailRegisterLater');
     });
     it('continues through mandatory backup when registration throws', async () => {
         const s = setup(async () => { throw new Error('offline'); });

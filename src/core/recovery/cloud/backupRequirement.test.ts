@@ -149,3 +149,16 @@ describe('the onboarding paths are wired to the gate', () => {
         }
     });
 });
+
+describe('web passkey backup registers an unregistered wallet inside its approval', () => {
+    it('calls the approved registration after the backup is stored, with the backup approval', () => {
+        const s = readFileSync(resolve(__dirname, '../../../', 'screens/Onboarding/CloudBackupConfirmScreen.web.tsx'), 'utf8');
+        const approval = s.slice(s.indexOf("await withBiometricAction(t('webApp.backup.passkeyPrompt')"), s.indexOf('await finish();', s.indexOf("t('webApp.backup.passkeyPrompt')")));
+        expect(approval.length).toBeGreaterThan(0);
+        // After the backup is stored and recorded, never before it (a refusal must not fail the backup).
+        expect(approval).toMatch(/await recordBackupMadeNow\(address\);[\s\S]*await registerWhileApproved\(\{/);
+        // RED: registering without the approval cannot sign a new wallet's proof, so it would never register.
+        expect(approval).toMatch(/register: \(\) => RelayAPIService\.ensureHumanWalletRegistered\(address, undefined, action\)/);
+        expect(approval).toMatch(/approvalLive: \(\) => isBiometricActionValid\(action\)/);
+    });
+});

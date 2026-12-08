@@ -1,6 +1,7 @@
 import { ActionTouchable } from '../../components/ScreenActions';
 import { errorDisplayCopy } from '../../i18n/displayCopy';
-import { withBiometricAction, type BiometricAction } from '../../core/security/biometricAction';
+import { isBiometricActionValid, withBiometricAction, type BiometricAction } from '../../core/security/biometricAction';
+import { registerWhileApproved } from '../../core/wallet/humanWalletAddressProof';
 /**
  * BiometricSetupScreen - Wallet Creation via Biometric Auth
  *
@@ -326,9 +327,15 @@ const BiometricSetupScreen = ({ navigation, route }: any) => {
         const releaseNotice = holdSlowStepNotice();
         let registered = false;
         try {
-            registered = await RelayAPIService.ensureHumanWalletRegistered(walletAddress, undefined, biometricAction);
+            // Retried while this approval lasts: it is the one approval that can sign the new
+            // wallet's registration proof, so a passing relay or Base hiccup must not use it up.
+            registered = await registerWhileApproved({
+                register: () => RelayAPIService.ensureHumanWalletRegistered(walletAddress, undefined, biometricAction),
+                approvalLive: () => isBiometricActionValid(biometricAction),
+            });
         } catch {
-            // Keep the locally created wallet and continue through mandatory backup.
+            // Keep the locally created wallet and continue through mandatory backup; the backup
+            // step and every unlock register it with their own approvals.
         } finally {
             releaseNotice();
         }

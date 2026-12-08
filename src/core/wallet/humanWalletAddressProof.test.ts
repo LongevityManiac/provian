@@ -13,6 +13,7 @@ import {
     addressProofAuthorized,
     authorizedAddressProof,
     encodeAddressProofAuthorization,
+    registerWhileApproved,
     registerWithAddressProof,
     signHumanWalletAddressProof,
 } from './humanWalletAddressProof';
@@ -128,5 +129,32 @@ describe('authorizedAddressProof - sign only after a DEFINITIVE recovery (round-
         const sign = vi.fn(async () => proof);
         expect(await authorizedAddressProof({ allowed: true, isAuthorized: async () => true, recover, sign })).toBe(proof);
         expect(recover).not.toHaveBeenCalled();
+    });
+});
+
+describe('registerWhileApproved', () => {
+    const noSleep = async () => undefined;
+    it('returns at the first success and never sleeps before the first attempt', async () => {
+        const sleeps: number[] = [];
+        const register = vi.fn(async () => true);
+        await expect(registerWhileApproved({ register, approvalLive: () => true, sleep: async (ms) => { sleeps.push(ms); } })).resolves.toBe(true);
+        expect(register).toHaveBeenCalledOnce();
+        expect(sleeps).toEqual([]);
+    });
+    it('treats a thrown attempt as a failed one and keeps going', async () => {
+        const answers: Array<() => boolean> = [() => { throw new Error('503'); }, () => true];
+        const register = vi.fn(async () => answers.shift()!());
+        await expect(registerWhileApproved({ register, approvalLive: () => true, sleep: noSleep })).resolves.toBe(true);
+        expect(register).toHaveBeenCalledTimes(2);
+    });
+    it('never registers once the approval is gone', async () => {
+        const register = vi.fn(async () => true);
+        await expect(registerWhileApproved({ register, approvalLive: () => false, sleep: noSleep })).resolves.toBe(false);
+        expect(register).not.toHaveBeenCalled();
+    });
+    it('with no delays makes exactly one attempt', async () => {
+        const register = vi.fn(async () => false);
+        await expect(registerWhileApproved({ register, approvalLive: () => true, sleep: noSleep, delaysMs: [] })).resolves.toBe(false);
+        expect(register).toHaveBeenCalledOnce();
     });
 });

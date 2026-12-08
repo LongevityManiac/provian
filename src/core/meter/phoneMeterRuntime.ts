@@ -375,6 +375,14 @@ async function finishRelayUnlock(address: string | null, biometricAction: Biomet
         return relay.recoverRelayCredentials(address, biometricAction);
     });
     if (!stillApproved()) return;
+    // A wallet the relay has not registered yet (its onboarding registration failed) can only be
+    // registered inside an approval: the unlock is the one every returning person passes through.
+    // One AsyncStorage read once it is registered.
+    await step('wallet-registration', async () => {
+        if (!address) return 'skipped';
+        if (!(await relay.ensureHumanWalletRegistered(address, undefined, biometricAction))) throw new Error('not registered');
+    });
+    if (!stillApproved()) return;
     await step('message-key-publish', async () => {
         if (!(await ensureMessageKeyAtLaunch({ allowPrompt: false, biometricAction }, biometricAction))) throw new Error('not published');
     });

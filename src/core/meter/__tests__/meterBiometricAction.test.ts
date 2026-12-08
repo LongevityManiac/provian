@@ -164,6 +164,20 @@ describe('meter operations retain one explicit approval', () => {
         expect(prime?.outcome).toBe('gave_up');
         expect(warn.mock.calls.map(c => String(c[0])).join('\n')).toMatch(/unlock step cloud-backup-key: gave_up/);
     });
+    it.each([[true, 'done'], [false, 'failed']] as const)('every unlock registers the wallet inside the unlock approval (relay answers %s)', async (ok, outcome) => {
+        vi.spyOn(PeCloudBackup.prototype, 'primeKey').mockResolvedValue(undefined as never);
+        vi.spyOn(PhoneMeter.prototype, 'afterUnlock').mockResolvedValue();
+        vi.spyOn(RelayAPIService, 'isRegistered').mockResolvedValue(true);
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const address = '0x' + '22'.repeat(20);
+        let approved!: BiometricAction;
+        const register = vi.spyOn(RelayAPIService, 'ensureHumanWalletRegistered').mockImplementation(async (_a, _o, action) => {
+            assertBiometricAction(action); return ok;
+        });
+        await withBiometricAction('Unlock', action => { approved = action; return onWalletUnlocked(address, action, 2_000, 4_000); });
+        expect(register).toHaveBeenCalledWith(address, undefined, approved);
+        expect(lastUnlockMaintenanceReport().find(r => r.step === 'wallet-registration')?.outcome).toBe(outcome);
+    });
     it('every unlock step settles: done, failed or gave up', async () => {
         const report: Parameters<typeof runUnlockStep>[3] = [];
         vi.spyOn(console, 'error').mockImplementation(() => undefined);

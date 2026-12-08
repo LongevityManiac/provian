@@ -148,3 +148,33 @@ export async function authorizedAddressProof(deps: {
     }
     return deps.sign();
 }
+
+/** Pauses before each retry of an approved registration (the first attempt runs at once). */
+export const APPROVED_REGISTRATION_RETRY_DELAYS_MS: readonly number[] = Object.freeze([2_000, 5_000, 10_000]);
+
+/**
+ * Register a wallet inside a live approval, retrying a transient failure (a relay or Base read
+ * hiccup) for as long as the approval lasts. Only an approval can sign a NEW wallet's
+ * registration proof; the launch retry runs without one and can never register a wallet the
+ * relay has not seen. So one failed attempt here used to leave a wallet with no relay record
+ * (no wallet-creation proof, no Genesis grant) until the next approval. Never throws.
+ */
+export async function registerWhileApproved(deps: {
+    readonly register: () => Promise<boolean>;
+    readonly approvalLive: () => boolean;
+    readonly sleep?: (ms: number) => Promise<void>;
+    readonly delaysMs?: readonly number[];
+}): Promise<boolean> {
+    const sleep = deps.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
+    const delays = deps.delaysMs ?? APPROVED_REGISTRATION_RETRY_DELAYS_MS;
+    for (let attempt = 0; attempt <= delays.length; attempt += 1) {
+        if (attempt > 0) await sleep(delays[attempt - 1]);
+        if (!deps.approvalLive()) return false;
+        try {
+            if (await deps.register()) return true;
+        } catch {
+            // A thrown attempt is a failed attempt; the next one runs while the approval lasts.
+        }
+    }
+    return false;
+}
