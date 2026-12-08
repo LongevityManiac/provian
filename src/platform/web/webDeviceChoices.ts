@@ -9,6 +9,10 @@
  *                      wallet exists in this tab, "add it first"; once one exists, "add it, then
  *                      restore once from your backup" (the added app's storage is its own).
  *   splitAtShareIcon   the Home Screen line cut where Safari's Share icon is drawn as a picture.
+ *   addedAppOpensWalletFirst  an app added to the Home Screen or Dock with no wallet in it opens on
+ *                      "open your wallet with your passkey": the wallet the person made in Safari
+ *                      is in Safari's storage, never the added app's, and following the line
+ *                      above used to land them in new-wallet setup.
  *   restoreQrLast      "I already have a Provian wallet": in a phone or tablet browser the QR code
  *                      goes below the other options (a phone cannot scan its own screen); on a
  *                      computer it stays first.
@@ -31,6 +35,28 @@ export function homeScreenHintKey(safari: 'ios' | 'mac' | null, homeScreenApp: b
     if (!safari || homeScreenApp) return null;
     if (safari === 'mac') return walletHere ? 'webApp.homeScreen.macWithWallet' : 'webApp.homeScreen.macBeforeWallet';
     return walletHere ? 'webApp.homeScreen.withWallet' : 'webApp.homeScreen.beforeWallet';
+}
+
+/**
+ * An app added to the Home Screen (iPhone, iPad) or to the Dock from Safari (Mac) keeps its own
+ * storage, apart from the browser's (`separateStorageAddedApp`). Opened with no wallet in it, it
+ * leads with opening the person's existing wallet once, with the passkey they saved it with;
+ * making a new wallet stays one tap away. An app that shares its browser's storage (Chrome or Edge
+ * on a Mac, Android) holding no wallet means no wallet was made there: the usual setup.
+ */
+export function addedAppOpensWalletFirst(separateStorage: 'ios' | 'mac' | null, homeScreenApp: boolean, onboardingComplete: boolean): boolean {
+    return separateStorage !== null && homeScreenApp && !onboardingComplete;
+}
+
+/** The app's first screen: the lock screen once a wallet is set up here, else the two above. */
+export function firstRoute(input: {
+    readonly onboardingComplete: boolean;
+    readonly web: boolean;
+    readonly separateStorage: 'ios' | 'mac' | null;
+    readonly homeScreenApp: boolean;
+}): 'WalletLock' | 'AddedAppWelcome' | 'Onboarding' {
+    if (input.onboardingComplete) return 'WalletLock';
+    return input.web && addedAppOpensWalletFirst(input.separateStorage, input.homeScreenApp, false) ? 'AddedAppWelcome' : 'Onboarding';
 }
 
 /**

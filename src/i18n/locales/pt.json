@@ -5513,6 +5513,14 @@
       "body": "Seu navegador ainda está esperando a chave de acesso. Se houver uma janela de chave de acesso aberta, conclua por lá; isso pode levar um momento. Se nada apareceu, este dispositivo não tem agora como criar ou usar a chave de acesso.",
       "fix": "No Mac, adicione uma digital em Ajustes do Sistema → Touch ID e Senha. No Windows, configure o Windows Hello. Ou use seu celular ou um app de senhas que salve chaves de acesso. Depois cancele e tente de novo.",
       "cancel": "Cancelar"
+    },
+    "addedAppWelcome": {
+      "title": "Abra sua carteira",
+      "body": "O Provian na sua tela de início guarda seus próprios dados, separados do seu navegador, então a carteira que você criou lá ainda não está aqui. Abra-a aqui uma vez com a chave de acesso com que você a salvou. É a mesma carteira.",
+      "macBody": "O Provian no seu Dock guarda seus próprios dados, separados do Safari, então a carteira que você criou no Safari ainda não está aqui. Abra-a aqui uma vez com a chave de acesso com que você a salvou. É a mesma carteira.",
+      "passkey": "Abrir com minha chave de acesso",
+      "otherWays": "Outras formas de restaurar",
+      "newWallet": "Ainda não tenho uma carteira"
     }
   },
   "handoff": {

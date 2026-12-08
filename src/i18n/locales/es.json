@@ -5513,6 +5513,14 @@
       "body": "Tu navegador sigue esperando la llave de acceso. Si hay una ventana de llave de acceso abierta, termina ahí; puede tardar un momento. Si no apareció nada, este dispositivo no tiene ahora forma de crear o usar la llave de acceso.",
       "fix": "En un Mac, añade una huella en Ajustes del Sistema → Touch ID y contraseña. En Windows, configura Windows Hello. O usa tu teléfono o una app de contraseñas que guarde llaves de acceso. Después cancela e inténtalo de nuevo.",
       "cancel": "Cancelar"
+    },
+    "addedAppWelcome": {
+      "title": "Abre tu billetera",
+      "body": "Provian en tu pantalla de inicio guarda sus propios datos, aparte de tu navegador, así que la billetera que creaste allí aún no está aquí. Ábrela aquí una vez con la llave de acceso con la que la guardaste. Es la misma billetera.",
+      "macBody": "Provian en tu Dock guarda sus propios datos, aparte de Safari, así que la billetera que creaste en Safari aún no está aquí. Ábrela aquí una vez con la llave de acceso con la que la guardaste. Es la misma billetera.",
+      "passkey": "Abrir con mi llave de acceso",
+      "otherWays": "Otras formas de restaurar",
+      "newWallet": "Todavía no tengo una billetera"
     }
   },
   "handoff": {

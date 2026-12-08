@@ -5513,6 +5513,14 @@
       "body": "Your browser is still waiting for the passkey. If a passkey window is open, finish it there; this can take a moment. If nothing appeared, this device has no way to make or use the passkey right now.",
       "fix": "On a Mac, add a fingerprint in System Settings → Touch ID & Password. On Windows, set up Windows Hello. Or use your phone or a password app that saves passkeys. Then cancel and try again.",
       "cancel": "Cancel"
+    },
+    "addedAppWelcome": {
+      "title": "Open your wallet",
+      "body": "Provian on your Home Screen keeps its own storage, apart from your browser, so the wallet you made there isn't here yet. Open it here once with the passkey you saved it with. It's the same wallet.",
+      "macBody": "Provian in your Dock keeps its own storage, apart from Safari, so the wallet you made in Safari isn't here yet. Open it here once with the passkey you saved it with. It's the same wallet.",
+      "passkey": "Open with my passkey",
+      "otherWays": "Other ways to restore",
+      "newWallet": "I don't have a wallet yet"
     }
   },
   "handoff": {

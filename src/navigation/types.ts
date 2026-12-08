@@ -63,6 +63,7 @@ export type AppParamList = {
     StayInTheLoop: { fromSettings?: boolean } | undefined;
     ImportRecoveryPhrase: { restoredMnemonic?: string; restoredFrom?: 'passkey' | 'handoff' } | undefined;
     PasskeyRestore: undefined;
+    AddedAppWelcome: undefined;
     AddYourPhone: undefined;
     HandoffScan: { mode?: 'receive' | 'send' } | undefined;
     ExportMnemonic: undefined;

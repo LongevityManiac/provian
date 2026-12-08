@@ -5513,6 +5513,14 @@
       "body": "Naghihintay pa rin ang browser mo sa passkey. Kung may bukas na window para sa passkey, tapusin mo roon; maaaring tumagal ito nang kaunti. Kung walang lumabas, wala pang paraan ang device na ito para gumawa o gumamit ng passkey ngayon.",
       "fix": "Sa Mac, magdagdag ng fingerprint sa System Settings → Touch ID & Password. Sa Windows, i-set up ang Windows Hello. O gamitin ang iyong phone o isang password app na nagse-save ng passkey. Pagkatapos ay i-cancel at subukan ulit.",
       "cancel": "I-cancel"
+    },
+    "addedAppWelcome": {
+      "title": "Buksan ang iyong wallet",
+      "body": "Ang Provian sa Home Screen ay may sariling storage, hiwalay sa iyong browser, kaya wala pa rito ang wallet na ginawa mo roon. Buksan ito rito nang isang beses gamit ang passkey na ginamit mo sa pag-save nito. Iisang wallet lang ito.",
+      "macBody": "Ang Provian sa Dock ay may sariling storage, hiwalay sa Safari, kaya wala pa rito ang wallet na ginawa mo sa Safari. Buksan ito rito nang isang beses gamit ang passkey na ginamit mo sa pag-save nito. Iisang wallet lang ito.",
+      "passkey": "Buksan gamit ang aking passkey",
+      "otherWays": "Iba pang paraan ng pag-restore",
+      "newWallet": "Wala pa akong wallet"
     }
   },
   "handoff": {

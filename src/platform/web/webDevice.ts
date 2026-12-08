@@ -68,6 +68,18 @@ export function isMacSafari(nav: DeviceNavigator | null = currentNavigator()): b
         && !/Chrome\/|Chromium|CriOS|Edg\/|EdgA?\/|Firefox|FxiOS|OPR\/|Brave|YaBrowser|Vivaldi|DuckDuckGo/.test(ua);
 }
 
+/**
+ * Where an app added from this browser keeps its own storage, apart from the browser's: every
+ * Home Screen app on an iPhone or iPad (whichever browser added it; its user agent no longer names
+ * Safari), and a Safari Dock app on a Mac. An app installed from Chrome, Edge or another browser on
+ * a Mac, or on Android, shares that browser's storage: null.
+ */
+export function separateStorageAddedApp(nav: DeviceNavigator | null = currentNavigator()): 'ios' | 'mac' | null {
+    if (isIosBrowser(nav)) return 'ios';
+    if (isMacSafari(nav)) return 'mac';
+    return null;
+}
+
 export type SafariKind = 'ios' | 'mac' | null;
 
 export function safariKind(nav: DeviceNavigator | null = currentNavigator()): SafariKind {

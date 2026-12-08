@@ -5513,6 +5513,14 @@
       "body": "Kivinjari chako bado kinasubiri passkey. Kama dirisha la passkey limefunguka, malizia hapo; huenda likachukua muda kidogo. Kama hakuna kilichotokea, kifaa hiki hakina njia ya kutengeneza au kutumia passkey kwa sasa.",
       "fix": "Kwenye Mac, ongeza alama ya kidole katika System Settings → Touch ID & Password. Kwenye Windows, weka Windows Hello. Au tumia simu yako au programu ya nywila inayohifadhi passkey. Kisha ghairi na ujaribu tena.",
       "cancel": "Ghairi"
+    },
+    "addedAppWelcome": {
+      "title": "Fungua pochi yako",
+      "body": "Provian kwenye Skrini ya Mwanzo huhifadhi data yake yenyewe, tofauti na kivinjari chako, kwa hiyo pochi uliyounda huko bado haipo hapa. Ifungue hapa mara moja kwa passkey uliyoihifadhi nayo. Ni pochi ile ile.",
+      "macBody": "Provian kwenye Dock huhifadhi data yake yenyewe, tofauti na Safari, kwa hiyo pochi uliyounda kwenye Safari bado haipo hapa. Ifungue hapa mara moja kwa passkey uliyoihifadhi nayo. Ni pochi ile ile.",
+      "passkey": "Fungua kwa passkey yangu",
+      "otherWays": "Njia nyingine za kurejesha",
+      "newWallet": "Bado sina pochi"
     }
   },
   "handoff": {

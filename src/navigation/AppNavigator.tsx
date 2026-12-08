@@ -84,6 +84,9 @@ import { ChatWebViewScreen } from '../screens/Chat';
 // Recovery Flow Screens
 import { RecoveryStartScreen } from '../screens/Recovery';
 import PasskeyRestoreScreen from '../screens/Recovery/PasskeyRestoreScreen';
+import AddedAppWelcomeScreen from '../screens/Recovery/AddedAppWelcomeScreen';
+import { isHomeScreenApp, separateStorageAddedApp } from '../platform/web/webDevice';
+import { firstRoute } from '../platform/web/webDeviceChoices';
 import AddYourPhoneScreen from '../screens/Web/AddYourPhoneScreen';
 import HandoffScanScreen from '../screens/Recovery/HandoffScanScreen';
 import withWebVault from '../platform/withWebVault';
@@ -427,14 +430,17 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
     }
 
     // Determine initial route based on persisted state
+    // First time → Unified onboarding; Provian added to the Home Screen / Dock (its own storage,
+    // apart from Safari's) → open the wallet made in Safari first, with its passkey; returning
+    // users → WalletLock → MainTabs.
     const getInitialRoute = () => {
-        if (!onboardingComplete) {
-            // First time user → Unified onboarding flow
-            return 'Onboarding';
-        }
-
-        // All returning users go through WalletLock → MainTabs
-        return 'WalletLock';
+        const web = Platform.OS === 'web';
+        return firstRoute({
+            onboardingComplete,
+            web,
+            separateStorage: web ? separateStorageAddedApp() : null,
+            homeScreenApp: web && isHomeScreenApp(),
+        });
     };
 
     return (
@@ -503,6 +509,7 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
                 <Stack.Screen name="StayInTheLoop" component={StayInTheLoopScreen} />
                 <Stack.Screen name="ImportRecoveryPhrase" component={WebVaultImportRecoveryPhrase} />
                 {Platform.OS === 'web' && <Stack.Screen name="PasskeyRestore" component={PasskeyRestoreScreen} />}
+                {Platform.OS === 'web' && <Stack.Screen name="AddedAppWelcome" component={AddedAppWelcomeScreen} />}
                 {Platform.OS === 'web' && <Stack.Screen name="AddYourPhone" component={AddYourPhoneScreen} />}
                 {/* The phone scans the web app's QR code to move a wallet (both directions). */}
                 {Platform.OS !== 'web' && <Stack.Screen name="HandoffScan" component={HandoffScanScreen} />}

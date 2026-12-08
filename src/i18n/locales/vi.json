@@ -5513,6 +5513,14 @@
       "body": "Trình duyệt của bạn vẫn đang chờ khóa truy cập. Nếu có cửa sổ khóa truy cập đang mở, hãy hoàn tất ở đó; việc này có thể mất một lúc. Nếu không thấy gì, thiết bị này hiện chưa có cách để tạo hoặc dùng khóa truy cập.",
       "fix": "Trên Mac, thêm vân tay trong Cài đặt hệ thống → Touch ID & Mật khẩu. Trên Windows, thiết lập Windows Hello. Hoặc dùng điện thoại hay một ứng dụng mật khẩu có lưu khóa truy cập. Sau đó hủy và thử lại.",
       "cancel": "Hủy"
+    },
+    "addedAppWelcome": {
+      "title": "Mở ví của bạn",
+      "body": "Provian trên Màn hình chính lưu dữ liệu riêng, tách biệt với trình duyệt, nên ví bạn tạo ở đó chưa có ở đây. Hãy mở ví ở đây một lần bằng khóa truy cập bạn đã dùng để lưu nó. Đây vẫn là ví đó.",
+      "macBody": "Provian trên Dock lưu dữ liệu riêng, tách biệt với Safari, nên ví bạn tạo trong Safari chưa có ở đây. Hãy mở ví ở đây một lần bằng khóa truy cập bạn đã dùng để lưu nó. Đây vẫn là ví đó.",
+      "passkey": "Mở bằng khóa truy cập của tôi",
+      "otherWays": "Cách khôi phục khác",
+      "newWallet": "Tôi chưa có ví"
     }
   },
   "handoff": {

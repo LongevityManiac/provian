@@ -5513,6 +5513,14 @@
       "body": "Votre navigateur attend toujours la clé d’accès. Si une fenêtre de clé d’accès est ouverte, terminez-y l’opération ; cela peut prendre un instant. Si rien n’est apparu, cet appareil ne peut pas créer ni utiliser la clé d’accès pour le moment.",
       "fix": "Sur un Mac, ajoutez une empreinte dans Réglages Système → Touch ID et mot de passe. Sous Windows, configurez Windows Hello. Ou utilisez votre téléphone ou une app de mots de passe qui enregistre les clés d’accès. Puis annulez et réessayez.",
       "cancel": "Annuler"
+    },
+    "addedAppWelcome": {
+      "title": "Ouvrez votre portefeuille",
+      "body": "Provian sur votre écran d'accueil garde ses propres données, séparées de votre navigateur : le portefeuille que vous y avez créé n'est donc pas encore ici. Ouvrez-le ici une fois avec la clé d'accès avec laquelle vous l'avez sauvegardé. C'est le même portefeuille.",
+      "macBody": "Provian dans votre Dock garde ses propres données, séparées de Safari : le portefeuille créé dans Safari n'est donc pas encore ici. Ouvrez-le ici une fois avec la clé d'accès avec laquelle vous l'avez sauvegardé. C'est le même portefeuille.",
+      "passkey": "Ouvrir avec ma clé d'accès",
+      "otherWays": "Autres façons de restaurer",
+      "newWallet": "Je n'ai pas encore de portefeuille"
     }
   },
   "handoff": {

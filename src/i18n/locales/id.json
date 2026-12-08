@@ -5513,6 +5513,14 @@
       "body": "Browser Anda masih menunggu passkey. Jika jendela passkey terbuka, selesaikan di sana; ini bisa memakan waktu sebentar. Jika tidak ada yang muncul, perangkat ini belum punya cara untuk membuat atau memakai passkey.",
       "fix": "Di Mac, tambahkan sidik jari di Pengaturan Sistem → Touch ID & Kata Sandi. Di Windows, siapkan Windows Hello. Atau gunakan ponsel Anda atau aplikasi kata sandi yang menyimpan passkey. Lalu batalkan dan coba lagi.",
       "cancel": "Batal"
+    },
+    "addedAppWelcome": {
+      "title": "Buka dompet Anda",
+      "body": "Provian di Layar Utama menyimpan datanya sendiri, terpisah dari browser Anda, jadi dompet yang Anda buat di sana belum ada di sini. Buka di sini sekali dengan passkey yang Anda gunakan untuk menyimpannya. Ini dompet yang sama.",
+      "macBody": "Provian di Dock menyimpan datanya sendiri, terpisah dari Safari, jadi dompet yang Anda buat di Safari belum ada di sini. Buka di sini sekali dengan passkey yang Anda gunakan untuk menyimpannya. Ini dompet yang sama.",
+      "passkey": "Buka dengan passkey saya",
+      "otherWays": "Cara lain untuk memulihkan",
+      "newWallet": "Saya belum punya dompet"
     }
   },
   "handoff": {
