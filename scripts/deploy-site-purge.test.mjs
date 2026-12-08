@@ -159,17 +159,21 @@ describe('deploy-site.sh cache purge', () => {
     expect(indexOfCall(calls, 'gcloud run deploy')).toBeGreaterThanOrEqual(0);
   });
 
-  it('holds a --review-open deploy to the same check before building', () => {
-    const refused = run({ args: ['--review-open'], responses: [DENIED] });
+  it('refuses an unknown argument (the retired --review-open) before touching anything', () => {
+    const { status, output, calls } = run({ args: ['--review-open'] });
 
-    expect(refused.status).not.toBe(0);
-    expect(indexOfCall(refused.calls, 'gcloud builds submit')).toBe(-1);
+    expect(status).toBe(2);
+    expect(output).toContain('Unknown argument: --review-open');
+    expect(calls.filter((call) => !call.startsWith('git '))).toEqual([]);
+  });
 
-    const allowed = run({ args: ['--review-open'] });
+  it('builds with no substitutions: nothing is inherited from the serving revision', () => {
+    const { status, calls } = run();
 
-    expect(allowed.status).toBe(0);
-    expect(indexOfCall(allowed.calls, '_REVIEW_OPEN=on')).toBeGreaterThanOrEqual(0);
-    expect(indexOfCall(allowed.calls, 'purge_everything')).toBeGreaterThanOrEqual(0);
+    expect(status).toBe(0);
+    const build = calls[indexOfCall(calls, 'gcloud builds submit')];
+    expect(build).not.toContain('--substitutions');
+    expect(indexOfCall(calls, 'gcloud run revisions describe')).toBe(-1);
   });
 
   it('--purge-only purges everything and builds nothing', () => {

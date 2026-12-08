@@ -163,8 +163,7 @@ describe('iPhone web app copy', () => {
         expect(button).toBeLessThan(pending.indexOf('<NotifyForm'));
         expect(pending).toContain("IOS_REVIEW_OPEN = 'Use Provian in your browser'");
         // Adding the iPhone app later copies the wallet to it; nothing says the wallet leaves the browser.
-        for (const file of ['provian-website/src/components/PendingStoreCard.tsx', 'provian-website/src/content/public/download.md',
-            'provian-website/src/content/public/promise.md', 'provian-website/public/legal/download.html', 'provian-website/public/legal/promise.html']) {
+        for (const file of ['provian-website/src/components/PendingStoreCard.tsx']) {
             const text = readFileSync(resolve(ROOT, file), 'utf8');
             expect(text, file).not.toMatch(/moves to the iPhone app/);
             expect(text, file).toMatch(/add it to the iPhone app when the app arrives\. It stays in your browser too\./);

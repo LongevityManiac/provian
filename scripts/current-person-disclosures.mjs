@@ -61,9 +61,5 @@ export const CURRENT_PERSON_DISCLOSURES = Object.freeze({
   "src/screens/Legal/termsContent.generated.ts": [
     "64c45cb7ffc150c09f0f7ce78e414e50c462fd12c5d81a3bb0976e39a0260b2a",
     "15fbca08b22cf2a87ba57493b6949c706084821ac082f3ec279ac5fe31f51a21"
-  ],
-  "provian-website/public/legal/terms.html": [
-    "425ee839f29174473576dc3fb781c935dd7e7206956a7c27251bb2120564b71f",
-    "be1a800ef5c95885165046e6d2e6264522ad88bde7b831ad9cbd6626934d0f81"
   ]
 });

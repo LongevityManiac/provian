@@ -14,11 +14,8 @@ import {
   type DaemonWitnessIcon,
 } from '@/content/daemon'
 
-// ALL copy on this page lives in src/content/daemon.ts — the single source the
-// public self-contained render (public/legal/daemon.html, via
-// scripts/build-public-legal.mjs) is built from as well. Edit the copy THERE,
-// then re-run `node scripts/build-public-legal.mjs`, so the two renderings
-// cannot drift. This file owns presentation only.
+// ALL copy on this page lives in src/content/daemon.ts; edit it there. This
+// file owns presentation only.
 
 export const metadata: Metadata = {
   title: DAEMON_META.title,

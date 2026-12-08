@@ -4,19 +4,7 @@
 #   provian-website/scripts/deploy-site.sh                 (run from anywhere in the repo)
 #   provian-website/scripts/deploy-site.sh --purge-only
 #
-# The site is public: it has had no password since launch. Two pieces of the
-# pre-launch password wall are still wired through this script, and neither
-# does anything for visitors:
-#  - The hash file. The build copies the Basic-Auth hash file from the revision
-#    serving now (the Dockerfile refuses to build without one), but nginx.conf
-#    no longer reads it.
-#  - --review-open. It opened the store-review URLs in review-open.json while
-#    the rest of the site was walled. With no wall it opens nothing; it would
-#    only add that set's redirects and substitute pages (see the top of
-#    nginx.conf). Do not use it.
-#
-# 1. Builds the provian-site image with Cloud Build, passing the serving
-#    revision's image as the source of that unused hash file.
+# 1. Builds the provian-site image with Cloud Build.
 # 2. Deploys it to Cloud Run (provian-site, us-central1), over end-to-end HTTP/2
 #    so responses over 32 MiB (the films) are not refused; see nginx.conf.
 # 3. Purges Cloudflare's cache for the provian.ai zone, so visitors see the new
@@ -94,37 +82,26 @@ purge() {
   return 1
 }
 
-review_open=off
 case "${1:-}" in
   --purge-only)
     load_purge_token
     purge
     exit $?
     ;;
-  --review-open)
-    review_open=on
-    ;;
   "")
     ;;
   *)
-    echo "Unknown argument: $1 (expected --review-open, --purge-only, or nothing)" >&2
+    echo "Unknown argument: $1 (expected --purge-only or nothing)" >&2
     exit 2
     ;;
 esac
-echo "Review-open switch: ${review_open}"
 
 require_purge
-
-live_revision="$(gcloud run services describe "$SERVICE" --project "$PROJECT" --region "$REGION" --format='value(status.latestReadyRevisionName)')"
-live_digest="$(gcloud run revisions describe "$live_revision" --project "$PROJECT" --region "$REGION" --format='value(status.imageDigest)')"
-[ -n "$live_digest" ] || { echo "Could not read the live image digest; aborting." >&2; exit 1; }
-echo "Serving revision: ${live_revision}"
 
 cd "$repo_root"
 gcloud builds submit --project "$PROJECT" \
   --service-account "projects/${PROJECT}/serviceAccounts/provian-build@${PROJECT}.iam.gserviceaccount.com" \
   --config provian-website/cloudbuild.deploy.yaml \
-  --substitutions=_HTPASSWD_SOURCE_IMAGE="$live_digest",_REVIEW_OPEN="$review_open" \
   --ignore-file=.gcloudignore.website .
 gcloud run deploy "$SERVICE" --project "$PROJECT" --region "$REGION" --image "$IMAGE" --use-http2 \
   --service-account "provian-static-runtime@${PROJECT}.iam.gserviceaccount.com" --quiet

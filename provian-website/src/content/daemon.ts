@@ -1,23 +1,9 @@
 /**
- * /daemon page copy — the ONE content source, rendered two ways.
+ * /daemon page copy, rendered by `src/app/daemon/page.tsx`. The app's Earn tab
+ * links to https://provian.ai/daemon.
  *
- * Renderers:
- *   1. `src/app/daemon/page.tsx` — the Next route (auth-gated pre-flip; takes
- *      over publicly at the launch flip).
- *   2. `scripts/build-public-legal.mjs` — transpiles THIS file with the
- *      TypeScript compiler API and renders `public/legal/daemon.html`, the
- *      SELF-CONTAINED public copy nginx serves with `auth_basic off`. The
- *      app's Earn tab links to https://provian.ai/daemon, which must resolve
- *      publicly before the flip without weakening the auth wall.
- *
- * Exactly the privacy.md precedent: one source, two renderings, so the public
- * copy cannot drift from the gated one.
- *
- * KEEP THIS MODULE DEPENDENCY-FREE: exported data and types only — no imports,
- * no JSX, no runtime logic. The public builder imports this file directly; an
- * import added here would break `node scripts/build-public-legal.mjs`. Icon
- * choices are presentation, not content — they live in page.tsx, keyed by
- * `icon` below.
+ * Exported data and types only — no JSX, no runtime logic. Icon choices are
+ * presentation, not content — they live in page.tsx, keyed by `icon` below.
  *
  * COPY RULE (CLAUDE.md Security Invariant #1 — two keys, never conflate them):
  * never describe the secp256k1 wallet key as hardware-held. It lives in the

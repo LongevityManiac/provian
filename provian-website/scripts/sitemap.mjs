@@ -11,8 +11,6 @@
  *   - nginx serves it as itself: not under a location that adds
  *     `X-Robots-Tag: noindex` (the /a/<id> agent lookups), and not at an exact
  *     location that redirects.
- * The old self-contained /legal/*.html copies are not index.html pages and
- * carry noindex, so they never qualify.
  *
  * The build fails if the sitemap would be empty or would leave out the
  * homepage, or if public/robots.txt does not point at the sitemap.

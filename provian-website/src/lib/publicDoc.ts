@@ -1,6 +1,5 @@
 // Build-time loader for the plain public pages (support, account deletion). Their one source is
-// src/content/public/<slug>.md; scripts/build-public-legal.mjs renders the same files into the
-// self-contained pages served before launch, so the two renderings cannot drift.
+// src/content/public/<slug>.md.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { marked } from 'marked'
