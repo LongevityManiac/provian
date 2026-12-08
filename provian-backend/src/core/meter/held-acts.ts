@@ -31,7 +31,7 @@ import { prepareRelayHeldCompaction } from './compact-relay-held';
 import type { Firestore, QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import stableStringify from 'json-stable-stringify';
 import type { PEHistoryDocument } from '../../pe-history';
-import { EconomicAggregateWriter } from '../pvt/policy/economic-aggregate';
+import { EconomicAggregateWriter, isAggregateMarked } from '../pvt/policy/economic-aggregate';
 import { CROSS_WITNESS_TAKEOVER_WINDOW_MS } from '../pvt/policy/monetary-accounting';
 import { adjustConsoleDispositionRollupInTransaction } from '../pvt/disposition-rollup';
 import { resolvePayee } from '../pvt/settlement/claim-inlet-source';
@@ -265,6 +265,12 @@ export async function resolveHeldAct(
 
     writer.applyMutation(before as unknown as PEHistoryDocument, after as unknown as PEHistoryDocument);
     compact?.apply(writer);
+    // An act with no act key (a pre-meter held act kept only in its held record) has no retained
+    // row once released: nothing settles it through a key, so its projection must not stay in the
+    // stored sums. Its counts and record points stand.
+    if (compact === null && !keySnap.exists && isAggregateMarked(before as Record<string, unknown>)) {
+      writer.detachRetainedProjection(after as unknown as PEHistoryDocument);
+    }
     adjustConsoleDispositionRollupInTransaction(txn, db, {
       fromDisposition: before.mint_disposition,
       toDisposition: after.mint_disposition,

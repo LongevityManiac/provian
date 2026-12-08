@@ -690,6 +690,24 @@ export class EconomicAggregateWriter {
     }
   }
 
+  /**
+   * The inverse of `detachRetainedProjection`: a row that now HAS a retained home (its stored act-key
+   * row) enters the projection — frozen part iff under the watermark, and the per-actor beneficiary
+   * input. Counts and record points are untouched (the row is already counted).
+   */
+  attachRetainedProjection(pe: PEHistoryDocument): void {
+    for (const { identity, role } of rowIdentityKeys(pe)) {
+      const entry = this.entry(identity), prior = entry.doc.roles[role], contribution = rowContribution(pe, role, this.nowMs);
+      if (role === 'beneficiary') {
+        entry.doc.roles[role] = this.withBeneficiaryRowInput(prior, pe, 1);
+        entry.touched = true;
+      }
+      if (!isFrozenUnder(contribution, prior.frozen_through_ms)) continue;
+      entry.doc.roles[role] = applyFrozenContribution(entry.doc.roles[role], contribution, 1);
+      entry.touched = true;
+    }
+  }
+
   /** Apply a compact batch total, never a reconstructed or repriced PE. */
   applyBatchPending(identity: string, role: AggregateRole, category: string,
     rated: bigint, fixed: bigint, count: number, sign: 1 | -1, moveStatus: boolean, actorId: string): void {

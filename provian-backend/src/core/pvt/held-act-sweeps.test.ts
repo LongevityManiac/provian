@@ -264,6 +264,45 @@ describe('held-act engine', () => {
     expect(db.store.get(`meter_batches_v1/${'c'.repeat(64)}`)?.economic_totals).toEqual([]);
   });
 
+  // A closed role keeps the projection of every retained act in its stored sums, so the sums must
+  // follow the row each act actually keeps (and drop an act that keeps none).
+  const contributorProjection = (db: FakeFirestore, actor: string): bigint =>
+    BigInt(String((db.store.get(`pe_economic_aggregates/${actor}`)!.roles as Record<string, Record<string, unknown>>).contributor.frozen_projection_rated_atomic));
+
+  it('an output trust key resolved at a novelty-corrected value leaves no remainder in the stored projection once it settles', async () => {
+    const db = createFakeFirestore(), id = 'pe_relay_corrected';
+    const { actor, snapshot } = await relayHold(db, id, false, true);
+    const corrected = (BigInt(snapshot.recordPointsAtomic) / 2n).toString();
+    expect((await resolveHeldAct(asDb(db), id, { mint_status: 'eligible', mint_disposition: 'eligible',
+      pending_cache_outcome: 'eligible_novelty_corrected', record_points_atomic: corrected, estimated_pvt_atomic: corrected }, { nowMs: NOW })).outcome).toBe('promoted');
+    const stored = db.store.get(`${METER_ACT_KEYS_COLLECTION}/${id}`)!.row as Record<string, unknown>;
+    // The stored trust row prices the act (non-vacuous: it is projected at a positive value).
+    expect(contributorProjection(db, actor)).toBeGreaterThan(0n);
+    const { projectCurrentSettlementInputAtomic } = await import('./policy/economic-projection');
+    expect(contributorProjection(db, actor)).toBe(projectCurrentSettlementInputAtomic(stored as never, 'contributor', NOW)!.rated);
+    const { mutatePeHistoryRowWithAggregate } = await import('./policy/economic-aggregate');
+    expect((await mutatePeHistoryRowWithAggregate(asDb(db) as never, id, { mint_status: 'minted' }, { nowMs: NOW + 1 })).outcome).toBe('applied');
+    expect(contributorProjection(db, actor)).toBe(0n); // minted: nothing pending, no remainder
+  });
+
+  it('a held act with no act key (pre-meter) leaves nothing in the stored projection when released', async () => {
+    const db = createFakeFirestore(), id = 'pe_legacy_keyless', actor = `actor_${id}`;
+    await seedPayee(db, actor);
+    const snapshot = walletCreatedSnapshot(id, actor);
+    const row = rowOf(id, snapshot, 'deferred', { economic_aggregate_applied: ECONOMIC_AGGREGATE_SCHEMA_VERSION });
+    seedHeld(db, id, row, 'deferred');
+    db.store.delete(`${METER_ACT_KEYS_COLLECTION}/${id}`); // kept only in its held record
+    await asDb(db).runTransaction(async (txn) => {
+      const writer = new EconomicAggregateWriter(asDb(db), txn, NOW);
+      await writer.load([actor]); writer.applyRow(row as unknown as PEHistoryDocument, 1); writer.commit();
+    });
+    const outcome = (await resolveHeldAct(asDb(db), id, { mint_status: 'eligible', mint_disposition: 'eligible', estimated_pvt_atomic: snapshot.recordPointsAtomic }, { nowMs: NOW })).outcome;
+    expect(['promoted', 'promotion_refused']).toContain(outcome);
+    expect(db.store.has(`${METER_ACT_KEYS_COLLECTION}/${id}`)).toBe(false); // still no retained row
+    expect((db.store.get(`pe_economic_aggregates/${actor}`)!.roles as Record<string, Record<string, unknown>>).contributor.total_pes).toBe(1);
+    expect(contributorProjection(db, actor)).toBe(0n); // nothing to settle it through: not projected
+  });
+
   it('new relay terminal resolution removes the recovery row without claims, and invalid batch state refuses atomically', async () => {
     const db=createFakeFirestore(),id='pe_relay_terminal'; await relayHold(db,id,true);
     db.store.get(`meter_batches_v1/${'c'.repeat(64)}`)!.act_count=2;

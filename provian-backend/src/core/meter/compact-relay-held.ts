@@ -36,6 +36,11 @@ export async function prepareRelayHeldCompaction(db: Firestore, txn: Transaction
       if (!output) {
         writer.detachRetainedProjection(after as unknown as PEHistoryDocument);
         applyBatchEconomicTotals(writer, totals, 1, false, key.actor_id);
+      } else {
+        // The kept key stores the output trust row, not the full row the mutation applied: the
+        // projection follows the row that is stored (and that settlement will later read).
+        writer.detachRetainedProjection(after as unknown as PEHistoryDocument);
+        writer.attachRetainedProjection(outputTrustKey(resolved).row as unknown as PEHistoryDocument);
       }
     },
     write(): void {
