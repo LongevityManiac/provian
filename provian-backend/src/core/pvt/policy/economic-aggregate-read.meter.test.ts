@@ -18,6 +18,7 @@ import type { PEHistoryDocument } from '../../../pe-history';
 import { createFakeFirestore, type FakeFirestore } from '../__test-helpers__/fake-firestore';
 import { seedActKeys, seedMeteredRows } from '../../meter/__test-helpers__/seed-act-keys';
 import { fetchAgentPEActivity } from '../../agent-wallet/agent-pe-activity';
+import { meterActIds } from '../__test-helpers__/meter-acts';
 import { closeLiveTail } from './close-live-tails';
 import { METER_ACT_KEYS_COLLECTION } from '../../meter/meter-store';
 import { buildActPages, meterActPageId, METER_BATCH_ACTS_COLLECTION } from '../../meter/meter-act-pages';
@@ -343,9 +344,8 @@ describe('readAggregateMintStatusCounts — unminted / minted from the running t
 });
 
 describe('closed live tails: the read is the aggregate alone, whatever the act volume', () => {
-  const KEY_PREFIX = `${METER_ACT_KEYS_COLLECTION}/`;
-  const dropActKeys = (fake: FakeFirestore): void => {
-    for (const path of [...fake.store.keys()]) if (path.startsWith(KEY_PREFIX)) fake.store.delete(path);
+  const dropActKeys = async (fake: FakeFirestore): Promise<void> => {
+    for (const id of meterActIds(fake.store)) await fake.collection(METER_ACT_KEYS_COLLECTION).doc(id).delete();
   };
   const read = (fake: FakeFirestore, trace = emptyAggregateReadTrace()) =>
     readEconomicAccrualProjection(db(fake), 'user-1', { nowMs: NOW, settlementProjection: context() }, trace);
@@ -360,7 +360,7 @@ describe('closed live tails: the read is the aggregate alone, whatever the act v
     expect(BigInt(result.totalCurrentSettlementProjectionAtomic!)).toBeGreaterThan(0n); // non-vacuous
     expect(pick(result)).toEqual(pick(referenceFold(rows, 'user-1', context())));
     // No act is read at all: the same read with every act key gone is unchanged.
-    dropActKeys(fake);
+    await dropActKeys(fake);
     expect(pick(await read(fake))).toEqual(pick(result));
   });
 
@@ -370,7 +370,7 @@ describe('closed live tails: the read is the aggregate alone, whatever the act v
     const trace = emptyAggregateReadTrace();
     const open = await read(fake, trace);
     expect(trace.openTailRoles).toBeGreaterThan(0);
-    dropActKeys(fake);
+    await dropActKeys(fake);
     expect(BigInt((await read(fake)).totalCurrentSettlementProjectionAtomic!))
       .toBeLessThan(BigInt(open.totalCurrentSettlementProjectionAtomic!));
   });
@@ -388,7 +388,7 @@ describe('closed live tails: the read is the aggregate alone, whatever the act v
     expect(trace.openTailRoles).toBe(0);
     expect(pick(after)).toEqual(pick(before));
     expect(pick(after)).toEqual(pick(referenceFold(rows, 'user-1', context())));
-    dropActKeys(fake);
+    await dropActKeys(fake);
     expect(pick(await read(fake))).toEqual(pick(before));
   });
 
@@ -441,7 +441,7 @@ describe('closed live tails: the read is the aggregate alone, whatever the act v
     expect(BigInt(folded!)).toBeGreaterThan(0n);
     await closeLiveTail(db(fake), 'user-1', 'beneficiary', { apply: true });
     expect(await earn()).toBe(folded);
-    dropActKeys(fake);
+    await dropActKeys(fake);
     expect(await earn()).toBe(folded); // one point read: no act is read
   });
 

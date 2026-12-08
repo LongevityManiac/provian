@@ -745,7 +745,7 @@
     "provian-backend/src/core/pvt/policy/earning-type-projection.ts": "15a551f317092f246c1bc0a38ab2f1501648036cdea686f73538c6229a43bd07",
     "provian-backend/src/core/pvt/policy/economic-aggregate-completion-mutations.test.ts": "fcbd651e643f4c76139a7ef6e69f05392e8ccaaec80a2c4067f41bcb5953ee5c",
     "provian-backend/src/core/pvt/policy/economic-aggregate-maintenance.ts": "a683ca4a4ea03b75945d85f64405c2f3ddee0f111bb0191cb2289311cc9a70be",
-    "provian-backend/src/core/pvt/policy/economic-aggregate-read.meter.test.ts": "16f2e99d8052690bdb328d9c3207d94204a7ed3a57f0dbfa1f8b77f9b4b6c2b9",
+    "provian-backend/src/core/pvt/policy/economic-aggregate-read.meter.test.ts": "8b4fd73677ad32e483a54f69b42a430912b1f6da155d3bdcb1be99ea6c51f1e1",
     "provian-backend/src/core/pvt/policy/economic-aggregate-read.test.ts": "ebcbe7c1651fb9f9619a2ba25a8e7e435a5e04d2adb210d81c42c0c296101ed4",
     "provian-backend/src/core/pvt/policy/economic-aggregate-read.ts": "e04ebd2fa483ed5f5bac10d3e31c5e3dd6493d1b2168d8fb235f1e595f05c2c8",
     "provian-backend/src/core/pvt/policy/economic-aggregate.test.ts": "0a1893bd477c4bfddc95ac536f705f75581d5ea9e8e8962eef86c5640968cbcf",
