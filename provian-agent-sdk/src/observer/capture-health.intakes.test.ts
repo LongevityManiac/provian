@@ -26,6 +26,28 @@ describe('heartbeat without agent transcript capture', () => {
   });
 });
 
+describe('heartbeat carries the tools whose work is written but not witnessed', () => {
+  it('reports what the provider-session lane says, and an empty list (never a failed report) when it throws', async () => {
+    vi.useFakeTimers();
+    const reportCaptureHealth = vi.fn().mockResolvedValue({});
+    const observer = { reportCaptureHealth, getLastWorkPeAtMs: () => null } as unknown as ProvianObserver;
+    let fail = false;
+    const providerSessions = {
+      unwitnessedTools: () => { if (fail) throw new Error('boom'); return [{ tool: 'grok', reason: 'records_unread', since_ms: 5 }]; },
+      captureHealth: () => ({ files: 0, recordsRead: 0, responsesSeen: 0, emitted: 0, skippedClaimed: 0, oversizedSkipped: 0, refusedNotLive: {}, waitingForProcessTable: 0, processTableUnreadable: 0, lastCaptureAtMs: null }),
+      setDeviceRegisteredAtMs: () => undefined,
+    };
+    const timer = startCaptureHealthHeartbeat(observer, null, null, null, null, 10 * 60 * 1000, { providerSessions: providerSessions as never });
+    try {
+      expect(reportCaptureHealth.mock.calls[0][0].unwitnessed_tools).toEqual([{ tool: 'grok', reason: 'records_unread', since_ms: 5 }]);
+      fail = true;
+      await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+      expect(reportCaptureHealth).toHaveBeenCalledTimes(2);
+      expect(reportCaptureHealth.mock.calls[1][0].unwitnessed_tools).toEqual([]);
+    } finally { clearInterval(timer); vi.useRealTimers(); }
+  });
+});
+
 const OFF = { active: false, receiverListening: false, spansEverSeen: false, lastSpanAtMs: null } as never;
 const PROXY_OFF = { active: false, listening: false, turnsEverSeen: false, lastTurnAtMs: null, unrecognized: [] } as never;
 

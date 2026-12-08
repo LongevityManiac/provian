@@ -74,7 +74,7 @@ import type { PluginContribution, PluginPE, SessionState } from '../../types';
 import { ProgramWitnessRegistry, programWitnessPath, writeLocal } from '../../program-witness';
 import { toolInputOriginDrafts, stampWitness, mergeInputOrigins } from '../../origin-capture';
 import { computeTurnId, TURN_ID_MAX_CHARS } from '../turn-identity';
-import { readProviderRecord, type RecognizedResponse, type ProviderFormat } from './provider-formats';
+import { readProviderRecord, type RecognizedResponse, type ProviderFormat, type RecordReading } from './provider-formats';
 import { modelUsage } from '../../model-usage';
 import { sharedTurnLedger, ledgerBeside, responseClaimKeys, type TurnLedger } from '../../turn-ledger';
 import { turnLineageMarkers } from '../../turn-lineage';
@@ -158,13 +158,15 @@ interface State {
   toolWitness?: Record<string, ToolWitnessState>;
 }
 /**
- * Whether a listed AI tool's stores still yield what they are read for. Records read with no tool-calling
- * response among them, or responses refused because the tool was never seen running, mean its work is
- * being written but not witnessed: the reader or the tool's recognition no longer fits it.
+ * Whether a listed AI tool's stores still yield what they are read for. Records naming tool calls that no
+ * reader recognizes, with no recognized response among them, or responses refused because the tool was
+ * never seen running, mean its work is being written but not witnessed: the reader or the tool's
+ * recognition no longer fits it.
  */
 interface ToolWitnessState {
-  /** Records read from its stores since the last recognized tool-calling response, and when the first was read. */
-  unread: number; unreadSince?: number;
+  /** Records naming a tool call that no reader recognized, since its last recognized response: when the
+   *  first and the latest were read. */
+  unread: number; unreadSince?: number; unreadLastAt?: number;
   /** Its recognized responses refused because no process of the tool was seen running, since its last witnessed one. */
   notRunning: number; notRunningSince?: number;
   /** When a record of its stores was last read. */
@@ -210,16 +212,28 @@ export function defaultSessionRoots(home = os.homedir(), platform = process.plat
  * Where Grok Build's desktop app keeps its agents' steps: `state.vscdb` in its user-data directory
  * (still named `Cursor` after the app's former name; `Grok Build` should a later version rename it).
  */
-/** A listed tool whose stores gave this many records over this long with no tool-calling response is unread. */
-export const UNREAD_RECORDS_MIN = 60;
-export const UNREAD_MIN_MS = 20 * 60_000;
+/** A listed tool whose stores kept giving records that name tool calls, none recognized, this many over at
+ *  least this long (first to latest, so a tool left idle never counts), is unread. */
+export const UNREAD_RECORDS_MIN = 20;
+export const UNREAD_MIN_MS = 10 * 60_000;
+/** A key that names a tool call, wherever it sits in a record. */
+const CALL_SHAPED = /"(?:tool_use|tool_calls|tool_call|toolCall|toolCallId|tool_use_id|function_call|functionCall|call_id)"/;
+/** Records a tool keeps about its own requests, carrying earlier calls as history: never its work itself. */
+const CALL_HISTORY_TYPES: ReadonlySet<string> = new Set(['api-request-blob', 'data-flow-records']);
+/** A record that names a tool call yet no reader recognized: work written in a shape the readers no longer fit. */
+export function unreadCallRecord(record: unknown, text: string, reading: RecordReading): boolean {
+  if (reading.kind !== 'other' || reading.model || reading.cwd || reading.host || reading.boundary) return false;
+  const type = typeof record === 'object' && record !== null ? (record as { type?: unknown }).type : undefined;
+  if (typeof type === 'string' && CALL_HISTORY_TYPES.has(type)) return false;
+  return CALL_SHAPED.test(text);
+}
 /** A listed tool whose recognized responses were refused this many times over this long, with none witnessed, is not seen running. */
 export const NOT_RUNNING_RESPONSES_MIN = 3;
 export const NOT_RUNNING_MIN_MS = 10 * 60_000;
 /** A tool whose stores were not written for this long is no longer judged. */
 export const TOOL_WITNESS_IDLE_MS = 7 * 24 * 60 * 60_000;
 /** Refusals that mean the tool's program was not recognized running (not a hand-written or copied record). */
-const NOT_RUNNING_REFUSALS: ReadonlySet<LivenessRefusal> = new Set(['program_not_running', 'program_not_observed']);
+const NOT_RUNNING_REFUSALS: ReadonlySet<LivenessRefusal> = new Set(['program_not_running']);
 
 /** A listed AI tool whose work is being written but not witnessed, and why. */
 export interface UnwitnessedTool { tool: string; reason: 'records_unread' | 'not_seen_running'; since_ms: number }
@@ -454,7 +468,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     const out: UnwitnessedTool[] = [];
     for (const [tool, w] of Object.entries(this.state.toolWitness ?? {})) {
       if (w.lastReadAt === undefined || now - w.lastReadAt > TOOL_WITNESS_IDLE_MS) continue;
-      if (w.unread >= UNREAD_RECORDS_MIN && w.unreadSince !== undefined && now - w.unreadSince >= UNREAD_MIN_MS) out.push({ tool, reason: 'records_unread', since_ms: w.unreadSince });
+      if (w.unread >= UNREAD_RECORDS_MIN && w.unreadSince !== undefined && w.unreadLastAt !== undefined && w.unreadLastAt - w.unreadSince >= UNREAD_MIN_MS) out.push({ tool, reason: 'records_unread', since_ms: w.unreadSince });
       if (w.notRunning >= NOT_RUNNING_RESPONSES_MIN && w.notRunningSince !== undefined && now - w.notRunningSince >= NOT_RUNNING_MIN_MS) out.push({ tool, reason: 'not_seen_running', since_ms: w.notRunningSince });
     }
     return out.sort((a, b) => a.tool.localeCompare(b.tool) || a.reason.localeCompare(b.reason));
@@ -661,6 +675,10 @@ export class ProviderSessionPlugin implements ObserverPlugin {
    *  written meanwhile is read here if the store comes back to this lane. */
   private leaveToOtherLane(file: string, roots: readonly string[]): void {
     const source = hash(file);
+    // Its tool is witnessed on that lane now: what this lane counted against it no longer says anything.
+    const label = this.state.files[source]?.label ?? storeLabel(file, roots);
+    const tool = this.aiTools.find(t => t.stores.includes(label))?.tool;
+    if (tool && this.state.toolWitness) delete this.state.toolWitness[tool];
     this.open.delete(source); this.waiting.delete(source); this.refusedAt.delete(source); this.readPos.delete(source); this.stamps.delete(source);
     try {
       const st = fs.statSync(file);
@@ -915,8 +933,8 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     const tw = this.toolOf(source);
     if (tw) {
       tw.lastReadAt = this.now();
-      if (reading.kind === 'response' && reading.response.calls.length) { tw.unread = 0; delete tw.unreadSince; }
-      else { tw.unread++; tw.unreadSince ??= this.now(); }
+      if (reading.kind === 'response') { tw.unread = 0; delete tw.unreadSince; delete tw.unreadLastAt; }
+      else if (unreadCallRecord(record, text, reading)) { tw.unread++; tw.unreadSince ??= this.now(); tw.unreadLastAt = this.now(); }
     }
     const open = this.open.get(source);
     if (reading.kind === 'other') {

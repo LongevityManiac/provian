@@ -27,8 +27,11 @@ const toolCall = (id: string, at: number) => acp(at, {
   sessionUpdate: 'tool_call', toolCallId: id, title: 'run_terminal_command', rawInput: { command: 'date' },
   _meta: { 'x.ai/tool': { version: 1, name: 'run_terminal_command', kind: 'execute' } },
 });
-/** The same update after a vendor change the reader does not know (its method renamed). */
-const changedToolCall = (id: string, at: number) => JSON.stringify({ ts: at, event: 'agent.tool', payload: { id, tool: 'run_terminal_command', args: { command: 'date' } } });
+/** The same update after a vendor change the reader does not know (its method renamed; it still names the call). */
+const changedToolCall = (id: string, at: number) => JSON.stringify({ ts: at, event: 'agent.tool', payload: { toolCallId: id, tool: 'run_terminal_command', args: { command: 'date' } } });
+/** A record the reader skips that names no call (a phase change), and one carrying earlier calls as history. */
+const phase = (at: number) => JSON.stringify({ ts: at, type: 'phase_changed', phase: 'idle' });
+const requestHistory = (id: string, at: number) => JSON.stringify({ type: 'api-request-blob', ts: at, messages: [{ role: 'assistant', content: [{ type: 'tool_use', id }] }] });
 
 describe('listed AI tools whose work is written but not witnessed', () => {
   let dir: string, root: string, file: string, statePath: string, clock: number, running: boolean;
@@ -41,10 +44,10 @@ describe('listed AI tools whose work is written but not witnessed', () => {
     statePath = path.join(dir, '.provian', 'provider-session-state.json');
     clock = Date.now(); running = true;
   });
-  const make = async (): Promise<ProviderSessionPlugin> => {
+  const make = async (agentLane?: unknown): Promise<ProviderSessionPlugin> => {
     const procs = (): RunningProcess[] => running
       ? [{ pid: 910_001, comm: 'grok', realExe: path.join(dir, '.grok', 'downloads', 'grok-1.0.106-macos-aarch64'), argv: ['grok'] }] : [];
-    const p = new ProviderSessionPlugin({ roots: () => [root], statePath, now, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')), processes: procs, tableStores: () => [] });
+    const p = new ProviderSessionPlugin({ roots: () => [root], statePath, now, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')), processes: procs, tableStores: () => [], ...(agentLane ? { agentLane: agentLane as never } : {}) });
     await p.init({ observerDeviceWitness: () => null, log: () => undefined } as never);
     return p;
   };
@@ -72,6 +75,55 @@ describe('listed AI tools whose work is written but not witnessed', () => {
     expect(p.unwitnessedTools()).toEqual([]);
   });
 
+  it('RED: a burst of unread records followed by an idle tool never reports: the records must keep arriving', async () => {
+    const p = await make();
+    append(Array.from({ length: UNREAD_RECORDS_MIN * 2 }, (_, i) => changedToolCall(R(i), clock + 100 + i)));
+    clock += 200; await pass(p);
+    for (let k = 0; k < 6; k++) { clock += UNREAD_MIN_MS; await pass(p); }
+    expect(JSON.parse(fs.readFileSync(statePath, 'utf8')).toolWitness.grok.unread).toBe(UNREAD_RECORDS_MIN * 2);
+    expect(p.unwitnessedTools()).toEqual([]);
+  });
+
+  it('RED: records that name no call, and request records carrying earlier calls as history, never count', async () => {
+    const p = await make();
+    for (let k = 0; k < 4; k++) {
+      append([...Array.from({ length: UNREAD_RECORDS_MIN }, (_, i) => phase(clock + 100 + i)), ...Array.from({ length: UNREAD_RECORDS_MIN }, (_, i) => requestHistory(R(k * 100 + i), clock + 200 + i))]);
+      clock += UNREAD_MIN_MS; await pass(p);
+    }
+    expect(JSON.parse(fs.readFileSync(statePath, 'utf8')).toolWitness.grok.unread).toBe(0);
+    expect(p.unwitnessedTools()).toEqual([]);
+  });
+
+  const tripUnread = async (p: ProviderSessionPlugin): Promise<void> => {
+    append(Array.from({ length: UNREAD_RECORDS_MIN }, (_, i) => changedToolCall(R(i), clock + 100 + i)));
+    clock += 200; await pass(p);
+    clock += UNREAD_MIN_MS + 1_000;
+    append([changedToolCall(R(500), clock)]); await pass(p);
+    expect(p.unwitnessedTools().map(u => u.reason)).toEqual(['records_unread']);
+  };
+
+  it('a lane that stands down forgets what it counted against each tool', async () => {
+    let unreadable = false;
+    const p = await make({ record: () => (unreadable ? 'unreadable' : null), claim: () => false, isAgentStore: () => false, moveHere: () => null });
+    await tripUnread(p);
+    unreadable = true;
+    await p.rescan(); clock += 24 * 60 * 60_000; await p.rescan();
+    expect(JSON.parse(fs.readFileSync(statePath, 'utf8')).stoodDown).toBe(true);
+    expect(p.unwitnessedTools()).toEqual([]);
+    // Readable again: it starts afresh, nothing carried over.
+    unreadable = false; await p.rescan();
+    expect(p.unwitnessedTools()).toEqual([]);
+  });
+
+  it('a tool set up on another lane is no longer judged here', async () => {
+    const p = await make();
+    await tripUnread(p);
+    fs.writeFileSync(path.join(dir, '.provian', 'program-witnesses.json'), JSON.stringify([{ program: 'grok', processNames: ['grok'], lane: 'otel', setupAtMs: clock - 1, baseline: {} }]));
+    await p.rescan();
+    expect(p.unwitnessedTools()).toEqual([]);
+    expect(JSON.parse(fs.readFileSync(statePath, 'utf8')).toolWitness?.grok).toBeUndefined();
+  });
+
   it('RED: the same number of recognized records, with tool-calling responses among them, is never unread', async () => {
     const p = await make();
     for (let k = 0; k < 4; k++) {
@@ -85,10 +137,13 @@ describe('listed AI tools whose work is written but not witnessed', () => {
     running = false;
     const p = await make();
     const start = clock;
-    for (let k = 0; k < NOT_RUNNING_RESPONSES_MIN; k++) {
+    // The first is timed before the lane ever looked for the tool (not observed): that never counts.
+    for (let k = 0; k <= NOT_RUNNING_RESPONSES_MIN; k++) {
       append([toolCall(`${R(k)}-0`, clock + 100)]);
       clock += NOT_RUNNING_MIN_MS / 2; await pass(p);
+      if (k === NOT_RUNNING_RESPONSES_MIN - 1) expect(p.unwitnessedTools()).toEqual([]);
     }
+    expect(p.captureHealth().refusedNotLive).toEqual({ program_not_observed: 1, program_not_running: NOT_RUNNING_RESPONSES_MIN });
     expect(p.drainPEs()).toHaveLength(0);
     const got = p.unwitnessedTools();
     expect(got.map(u => [u.tool, u.reason])).toEqual([['grok', 'not_seen_running']]);
