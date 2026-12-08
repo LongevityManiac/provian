@@ -266,10 +266,13 @@ export async function resolveHeldAct(
     writer.applyMutation(before as unknown as PEHistoryDocument, after as unknown as PEHistoryDocument);
     compact?.apply(writer);
     // An act with no act key (a pre-meter held act kept only in its held record) has no retained
-    // row once released: nothing settles it through a key, so its projection must not stay in the
-    // stored sums. Its counts and record points stand.
+    // row, before or after this pass: nothing settles it through a key, so no transition of it may
+    // move the stored projection. `applyMutation` took `before`'s value out and put `after`'s in;
+    // undo both, so the projection nets to zero on every pass (a refused retry included). Its
+    // counts and record points stand.
     if (compact === null && !keySnap.exists && isAggregateMarked(before as Record<string, unknown>)) {
       writer.detachRetainedProjection(after as unknown as PEHistoryDocument);
+      writer.attachRetainedProjection(before as unknown as PEHistoryDocument);
     }
     adjustConsoleDispositionRollupInTransaction(txn, db, {
       fromDisposition: before.mint_disposition,

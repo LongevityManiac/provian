@@ -303,6 +303,27 @@ describe('held-act engine', () => {
     expect(contributorProjection(db, actor)).toBe(0n); // nothing to settle it through: not projected
   });
 
+  it('a keyless eligible act held for its payee never moves the stored projection, refused retries and release alike', async () => {
+    const db = createFakeFirestore(), id = 'pe_legacy_payee', actor = `actor_${id}`;
+    const snapshot = walletCreatedSnapshot(id, actor);
+    const row = rowOf(id, snapshot, 'eligible', { economic_aggregate_applied: ECONOMIC_AGGREGATE_SCHEMA_VERSION, estimated_pvt_atomic: snapshot.recordPointsAtomic });
+    seedHeld(db, id, row, 'payee_payee_wallet_not_found');
+    db.store.delete(`${METER_ACT_KEYS_COLLECTION}/${id}`); // kept only in its held record
+    await asDb(db).runTransaction(async (txn) => {
+      const writer = new EconomicAggregateWriter(asDb(db), txn, NOW);
+      await writer.load([actor]); writer.applyRow(row as unknown as PEHistoryDocument, 1); writer.commit();
+    });
+    const start = contributorProjection(db, actor);
+    expect(start).toBeGreaterThan(0n); // non-vacuous: the value a wrong detach would take out
+    for (let pass = 0; pass < 3; pass += 1) {
+      expect((await resolveHeldAct(asDb(db), id, {}, { nowMs: NOW + pass })).outcome).toBe('promotion_refused');
+      expect(contributorProjection(db, actor)).toBe(start);
+    }
+    await seedPayee(db, actor);
+    expect((await resolveHeldAct(asDb(db), id, {}, { nowMs: NOW + 10 })).outcome).toBe('promoted');
+    expect(contributorProjection(db, actor)).toBe(start);
+  });
+
   it('new relay terminal resolution removes the recovery row without claims, and invalid batch state refuses atomically', async () => {
     const db=createFakeFirestore(),id='pe_relay_terminal'; await relayHold(db,id,true);
     db.store.get(`meter_batches_v1/${'c'.repeat(64)}`)!.act_count=2;
