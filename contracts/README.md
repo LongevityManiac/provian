@@ -54,4 +54,14 @@ forge test --root contracts --force  # run from the repository root
 
 The ABI consumed by the relay comes from the reviewed runtime binding. A deployment address alone grants no permission to mint or move another participant’s funds.
 
-The contracts in this directory are MIT-licensed; see `LICENSE`.
+The contracts in this directory are [MIT-licensed](LICENSE). For an Etherscan-family explorer, submit the deployment's self-contained Solidity Standard JSON input with the MIT license selected. The submission command always sets `licenseType=3` and expects the target source to declare MIT:
+
+```sh
+node scripts/verify-contract-source.mjs \
+  <chain-id> <contract-address> <path.sol:Contract> <solc-version> \
+  <standard-json-file> [constructor-args-file]
+```
+
+Run from the repository root with `BASESCAN_API_KEY` set to the Etherscan V2 API key. Supply the full compiler version, such as `v0.8.24+commit.e11b9ed9`. The optional file holds the hex-encoded constructor arguments. For a browser submission, select **MIT License (MIT)** in the explorer's license menu. After verification, check the Code tab for both **Exact Match** and **MIT**.
+
+See the [PVT 10 deployment recipe](deployments/pvt10-kernel/README.md) for the exact Standard JSON input and constructor arguments for that deployment.
