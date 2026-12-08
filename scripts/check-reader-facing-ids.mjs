@@ -280,7 +280,8 @@ export function decodeTrackedText(file, bytes) {
       || (['.jpg', '.jpeg', '.png'].includes(extension) && prefix.subarray(0, 3).equals(Buffer.from([255, 216, 255])))
       || (extension === '.webp' && prefix.toString('ascii', 0, 4) === 'RIFF' && prefix.toString('ascii', 8, 12) === 'WEBP')
       || (extension === '.mp4' && prefix.toString('ascii', 4, 8) === 'ftyp')
-      || (extension === '.jar' && prefix.subarray(0, 4).equals(Buffer.from([80, 75, 3, 4])));
+      || (extension === '.jar' && prefix.subarray(0, 4).equals(Buffer.from([80, 75, 3, 4])))
+      || (extension === '.ico' && prefix.subarray(0, 4).equals(Buffer.from([0, 0, 1, 0])));
     if (binary) return null;
     throw new Error(`${file}: malformed UTF-8 in a tracked text or unrecognized binary file`);
   }
@@ -373,9 +374,14 @@ function selfTest() {
   catch { malformedRefused = true; }
   if (!malformedRefused
     || findIds(['src/nul.ts'], () => decodeTrackedText('src/nul.ts', Buffer.from(`\0${key}`))).length !== 1
-    || decodeTrackedText('image.png', Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 255])) !== null) {
+    || decodeTrackedText('image.png', Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 255])) !== null
+    || decodeTrackedText('favicon.ico', Buffer.from([0, 0, 1, 0, 1, 0, 16, 16, 255])) !== null) {
     throw new Error('self-test: malformed source, NUL source or binary format classification failed');
   }
+  let fakeIconRefused = false;
+  try { decodeTrackedText('favicon.ico', Buffer.from([0, 0, 2, 0, 255])); }
+  catch { fakeIconRefused = true; }
+  if (!fakeIconRefused) throw new Error('self-test: an .ico without the icon header escaped text decoding');
   if (binaryInvariantHits('image.png', Buffer.concat([Buffer.from([137, 80, 78, 71]), Buffer.from(` ${key} ${name} `)])).length !== 2) {
     throw new Error('self-test: binary decision/name invariant escaped');
   }
