@@ -159,6 +159,8 @@ interface TableState {
   rowid: number; readAt: number; label: string;
   /** The table's last row when the lane first saw it: every row up to it is history, never read. */
   floor?: number;
+  /** When the lane first saw the table: a record timed before it is history, wherever its row sits now. */
+  seenAt?: number;
   /** The row at `rowid` when it was read (key and content digest): read again only once replaced. */
   lastKey?: string; lastDigest?: string;
 }
@@ -767,7 +769,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       const last = withReadOnlyDb(db, h => h.prepare('SELECT rowid AS r, key AS k, value AS v FROM cursorDiskKV ORDER BY rowid DESC LIMIT 1').all()) as Array<{ r: number | bigint; k: string; v: string | Uint8Array | null }>;
       const row = last[0];
       const end = row ? Number(row.r) : 0;
-      tables[source] = { rowid: end, floor: end, readAt, label: storeLabel(db, roots), ...(row ? { lastKey: row.k, lastDigest: hash(rowText(row.v)) } : {}) };
+      tables[source] = { rowid: end, floor: end, seenAt: readAt, readAt, label: storeLabel(db, roots), ...(row ? { lastKey: row.k, lastDigest: hash(rowText(row.v)) } : {}) };
       this.stamps.set(source, stamp);
       return;
     }
@@ -785,9 +787,14 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       ).all(from, TABLE_STORE_ROWS_PER_PASS) as Array<{ r: number | bigint; k: string; v: string | Uint8Array | null }>;
       return { rows, top };
     });
+    // A record counts when timed after the previous read (less the write lag), and never before the
+    // lane first saw the table: a row the app replaces later keeps its step's own time, so a step
+    // finished before first sight stays history however its row moves.
+    const seenAt = prior.seenAt ?? prior.readAt;
+    const lagFloor = prior.readAt - LIVE_WRITE_LAG_MS;
     const window: ReadWindow = {
-      rereadEnd: 0, refusedStarts: {}, floor: prior.readAt - LIVE_WRITE_LAG_MS, upper: readAt + LIVE_CLOCK_SKEW_MS,
-      belowFloor: 'backdated', fixedRefusal: null,
+      rereadEnd: 0, refusedStarts: {}, floor: Math.max(lagFloor, seenAt), upper: readAt + LIVE_CLOCK_SKEW_MS,
+      belowFloor: seenAt > lagFloor ? 'before_first_sight' : 'backdated', fixedRefusal: null,
     };
     let seen = this.seenRows.get(source);
     if (!seen) this.seenRows.set(source, seen = new Map());
@@ -814,8 +821,8 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     const at = this.cursorFor(source, to);
     const held = this.open.has(source) || (this.waiting.get(source)?.length ?? 0) > 0;
     tables[source] = held || at < to
-      ? { rowid: at, floor, readAt, label: prior.label }
-      : { rowid: to, floor, readAt, label: prior.label, ...(lastKey !== undefined && lastDigest !== undefined ? { lastKey, lastDigest } : {}) };
+      ? { rowid: at, floor, seenAt, readAt, label: prior.label }
+      : { rowid: to, floor, seenAt, readAt, label: prior.label, ...(lastKey !== undefined && lastDigest !== undefined ? { lastKey, lastDigest } : {}) };
     // A pass that read every row written so far leaves the table as read until it changes again.
     if (rows.length < TABLE_STORE_ROWS_PER_PASS) this.stamps.set(source, stamp);
   }

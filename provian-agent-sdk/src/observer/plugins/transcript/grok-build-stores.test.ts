@@ -289,6 +289,19 @@ describe.skipIf(!sqlite)('Grok Build desktop app: its SQLite conversation rows m
     expect(await settle(p)).toHaveLength(0);
   });
 
+  it('RED: a step finished before the lane first saw the table never mints, even when the app replaces its row later', async () => {
+    let seeTable = false;
+    const p = await make(() => seeTable ? [db] : []);
+    await p.rescan();
+    clock += 2_000; await p.rescan();
+    put(`bubbleId:${C}:pre`, toolStep(`${R1}-0`, 'completed', clock - 500));
+    seeTable = true; clock += 1_000; await p.rescan();
+    // The app rewrites that step's row (a field changed): it comes back as the table's newest row.
+    put(`bubbleId:${C}:pre`, { ...toolStep(`${R1}-0`, 'completed', clock - 1_500), userDecision: 'accepted' });
+    clock += 1_000;
+    expect(await settle(p)).toHaveLength(0);
+  });
+
   it('RED: steps written while the desktop app was not running never mint', async () => {
     const p = await make();
     await p.rescan();
