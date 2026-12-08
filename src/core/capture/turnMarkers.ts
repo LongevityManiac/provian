@@ -86,6 +86,8 @@ export const TURN_MARKERS: Record<SupportedProvider, TurnMarkerSpec> = {
     },
     gemini: {
         candidates: [
+            // Gemini's current page: each model turn carries its own turn id.
+            { sel: '[data-model-response-turn-id]', key: 'data-model-response-turn-id' },
             { sel: '.conversation-container[id]', key: 'id' },
             { sel: 'user-query, model-response', key: null },
         ],
@@ -110,6 +112,9 @@ export const TURN_MARKERS: Record<SupportedProvider, TurnMarkerSpec> = {
     },
     venice: {
         candidates: [
+            // Every message of Venice's current chat page; its turn anchor is one wrapper that moves to
+            // the latest exchange, so it never shows a later turn as new.
+            { sel: '.assistant-content', key: null },
             { sel: '[data-chat-turn-anchor]', key: null },
             { sel: '[data-testid="message-user"], [data-testid="message-assistant"]', key: null },
         ],

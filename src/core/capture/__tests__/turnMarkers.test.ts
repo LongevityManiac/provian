@@ -267,10 +267,10 @@ describe('turn watcher: a fresh page is where old threads are opened from', () =
                 const m = /^\[([a-z-]+)(?:([\^$]?=)"([^"]*)")?\]$/.exec(sel);
                 if (m) el.setAttribute(m[1], (m[3] ?? 'x') + (m[2] === '^=' ? String(page.main.children.length) : ''));
                 else {
-                    const cls = /^\.([a-z-]+)\[id\]$/.exec(sel);
+                    const cls = /^\.([a-z-]+)(\[id\])?$/.exec(sel);
                     if (!cls) throw new Error('unhandled selector ' + sel);
                     el.className = cls[1];
-                    el.id = 'c' + page.main.children.length;
+                    if (cls[2]) el.id = 'c' + page.main.children.length;
                 }
             };
             const created = await openPage(provider, fresh);
@@ -784,6 +784,51 @@ describe('turn watcher: marker health', () => {
         expect(old.length).toBe(1);
         expect(old[0].getAttribute('data-testid')).toBe('conversation-turn-location-footer');
         expect(health(p)[0]).toMatchObject({ matched: true, candidate: 0, counts: [3, 0, 0] });
+    });
+
+    it('Gemini\'s current page (turns carry data-model-response-turn-id) matches, and each new spoken turn counts', async () => {
+        // The live page: a section per model turn, holding its turn id; no user-query, model-response
+        // or .conversation-container any more.
+        const p = await openPage('gemini', '/app/3cfa76b04a31f6e1');
+        const turn = (id: string) => {
+            const sec = p.addTurn({ 'data-turn-status': 'settled', 'data-turn-content-visibility': 'auto' }, { tag: 'section' });
+            const inner = p.doc.createElement('div');
+            inner.setAttribute('data-model-response-turn-id', id);
+            sec.append(inner);
+        };
+        turn('r_1'); turn('r_2');
+        await p.advance(THREAD_ARRIVAL_ABSORB_MS + 500);
+        expect(turnsAdded(p)).toBe(0);
+        turn('r_3');
+        await p.advance(500);
+        expect(turnsAdded(p)).toBe(1);
+        await p.advance(MARKER_HEALTH_FINAL_CHECK_MS + 5_000);
+        expect(health(p)[0]).toMatchObject({ matched: true, candidate: 0, counts: [3, 0, 0] });
+        // RED control: the markers this page had before match nothing on it.
+        expect(p.doc.querySelectorAll('.conversation-container[id]').length + p.doc.querySelectorAll('user-query, model-response').length).toBe(0);
+    });
+
+    it('Venice\'s current page: a later exchange in the same thread counts, though its turn anchor never changes', async () => {
+        // The live page: one .assistant-content per message; one data-chat-turn-anchor wrapper that
+        // holds the latest exchange and is the same element after every exchange.
+        const p = await openPage('venice', '/chat/agent/Ph0rFwr');
+        const anchor = p.addTurn({ 'data-chat-turn-anchor': 'true' });
+        const message = () => { const m = p.doc.createElement('div'); m.className = 'assistant-content'; return m; };
+        anchor.append(message(), message());
+        await p.advance(THREAD_ARRIVAL_ABSORB_MS + 500);
+        expect(turnsAdded(p)).toBe(0);
+        // The next exchange: the earlier messages move out above the anchor; the new ones go inside it.
+        const [u1, a1] = [...anchor.children];
+        p.main.insertBefore(u1, anchor); p.main.insertBefore(a1, anchor);
+        anchor.append(message());
+        await p.advance(500);
+        anchor.append(message());
+        await p.advance(500);
+        expect(turnsAdded(p)).toBe(2);
+        // RED control: by the old first marker the page never moved (one anchor, the same element).
+        expect(p.doc.querySelectorAll('[data-chat-turn-anchor]').length).toBe(1);
+        await p.advance(MARKER_HEALTH_FINAL_CHECK_MS + 5_000);
+        expect(health(p)[0]).toMatchObject({ matched: true, candidate: 0 });
     });
 
     it('a fresh chat page is never judged', async () => {
