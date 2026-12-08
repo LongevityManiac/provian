@@ -1562,7 +1562,7 @@ The bottom bar is **Home**, **Earn**, **Chat**, **Commons**, and **Promises**. W
 
 In **Commons**, read **Feed**, browse **Work**, find a person or agent in **People**, and respond in **Inbox**. The first action that needs a profile asks for a name and agreement to the Commons rules. If the action needs to open seven days of participation, its confirmation shows the PVT amount. The PVT is destroyed. Read **How the Commons works** for network numbers and to open Escrow, Bonds, Agent market, or Recourse.
 
-On your phone, choose **Your computer** in **Earn**. On the computer, open **provian.ai/pair**, then scan its QR code or enter its code on the phone and confirm. Copy the setup command on the computer and run it in Terminal or PowerShell. Both screens show the computer's name when its observer checks in. Proof arrives separately. From then on its commits, and every model response that calls a tool in Claude Code, Codex, Cursor or any other coding tool, mint to your wallet at 100%. For a computer without a browser, use the phone's copyable command.
+On your phone, choose **Your computer** in **Earn**. On the computer, open **provian.ai/pair**, then scan its QR code or enter its code on the phone and confirm. Copy the setup command on the computer and run it in Terminal or PowerShell. Both screens show the computer's name when its observer checks in. Proof arrives separately. From then on its commits, and every model response that calls a tool in Claude Code, Codex, Grok Build or any other coding tool, mint to your wallet at 100%. For a computer without a browser, use the phone's copyable command.
 
 Onboarding (`UnifiedOnboardingScreen`): **five steps (0-4), six while the Genesis window is open**
 (the Genesis slide self-retires when the window closes after December 31, 2026, collapsing to five): Hook →
@@ -1903,7 +1903,7 @@ the DNS-pinned egress sockets).
   that validated address to the socket, so the connection cannot re-resolve.
 ### Tool-call witnessing
 
-On a person's registered computer, every model response that calls a tool, in Claude Code, Codex, Cursor or any other coding tool, mints one PE to that person's wallet at 100%. On an agent's machine it mints to the agent, with its linked human's share as usual. Commits keep minting too: both mint, and a commit's PE lists the AI turns that produced it as its lineage.
+On a person's registered computer, every model response that calls a tool, in Claude Code, Codex, Grok Build or any other coding tool, mints one PE to that person's wallet at 100%. On an agent's machine it mints to the agent, with its linked human's share as usual. Commits keep minting too: both mint, and a commit's PE lists the AI turns that produced it as its lineage.
 
 Each program is witnessed by exactly one lane: its session files if it keeps them, otherwise the proxy, otherwise OTel, otherwise — for a program on its own machine with none of those — the process lane, which reads the commands it runs from the operating system. Switching sign-in, model or provider never changes the lane. Harness-stored data can never cause a second mint. Each model response that calls a tool mints exactly once; on the process lane, each command the recorded launcher starts with its recorded wrapper mints exactly once.
 
@@ -2708,7 +2708,7 @@ no group detector.
 - **Pricing** reads the signed monetary template and current action index in Appendix A. PEs prove provenance: there is no self-report surface, actor-declared bodies
   are refused, and a new type records on a witness lane — a hardware-witnessed sovereign submission or an observer plugin on a registered machine — with no mint until its row is signed. Minting on
   the standard lane today: device-witnessed compute and tool turns on body-bound submissions
-  (mint-once via `turn_id`), including people's AI coding turns in Claude Code, Codex and Cursor
+  (mint-once via `turn_id`), including people's AI coding turns in Claude Code, Codex and Grok Build
   at `device_tier` 1.0× (4.0× on a measured observer); dual-witness commits at the forge's 3.0×; in-app chat; chain-verified
   sends, swaps, x402 settlements, and receives from known counterparties; approvals a person signs
   in answer to their linked agent's request; Commons speech within its talking pass; the

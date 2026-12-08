@@ -75,7 +75,7 @@ OTel-emitting frameworks can then be observed automatically.
 
 ### Tool-call witnessing
 
-On a person's registered computer, every model response that calls a tool, in Claude Code, Codex, Cursor or any other coding tool, mints one PE to that person's wallet at 100%. On an agent's machine it mints to the agent, with its linked human's share as usual. Commits keep minting too: both mint, and a commit's PE lists the AI turns that produced it as its lineage.
+On a person's registered computer, every model response that calls a tool, in Claude Code, Codex, Grok Build or any other coding tool, mints one PE to that person's wallet at 100%. On an agent's machine it mints to the agent, with its linked human's share as usual. Commits keep minting too: both mint, and a commit's PE lists the AI turns that produced it as its lineage.
 
 Each program is witnessed by exactly one lane: its session files if it keeps them, otherwise the proxy, otherwise OTel, otherwise — for a program on its own machine with none of those — the process lane, which reads the commands it runs from the operating system and is inert on any device whose agent has another lane. Switching sign-in, model or provider never changes the lane. Harness-stored data can never cause a second mint. Each model response that calls a tool mints exactly once, and each command the agent's recorded launcher starts with its recorded wrapper mints exactly once; a launcher that hands each command to its child itself mints nothing.
 

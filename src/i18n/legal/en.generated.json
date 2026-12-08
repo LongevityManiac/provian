@@ -1,7 +1,7 @@
 {
   "sourceVersions": {
     "terms": "sha256:414a1ab7bfc315c327193b5c61df6391220a896d599db99727c63ab8daa98ad0",
-    "privacy": "sha256:211e2773d95571ec20989872cca86d781a4336f1cbefdd12df703b4822d96e8c"
+    "privacy": "sha256:2ecebb1d342dbdc9c8bcae06549b3060d3ec8415a7ce9b499a7ccb80589f9603"
   },
   "text": {
     "terms.title": "Provian Terms of Service",
@@ -361,7 +361,7 @@
     "terms.blocks.223.text": "26. Contact Information",
     "terms.blocks.224.spans": "Provian Technologies LLC Email: hello@provian.ai",
     "privacy.title": "Provian Privacy Policy",
-    "privacy.lastUpdated": "December 1, 2026",
+    "privacy.lastUpdated": "December 7, 2026",
     "privacy.footer": "This Privacy Policy is effective as of July 16, 2026.",
     "privacy.blocks.0.spans": "Provian Technologies LLC (\"Provian,\" \"Company,\" \"we,\" \"us,\" or \"our\") is committed to protecting your privacy. This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you use the Provian application on iPhone, Android and the web at app.provian.ai, and related services (the \"Service\").",
     "privacy.blocks.1.spans": "Please read this Privacy Policy carefully. By using the Service, you consent to the practices described herein.",
@@ -411,7 +411,7 @@
     "privacy.blocks.17.text": "4.2 Agent and Observer Data",
     "privacy.blocks.18.spans": "Provian witnesses an agent's work only from evidence something other than the agent provides. For a connected agent, and for the desktop app on a computer you register, we process:",
     "privacy.blocks.19.items.0": "Agent and device identifiers and authenticated request metadata",
-    "privacy.blocks.19.items.1": "What the observer on that machine witnesses: structural metadata, counts, durations and proof identifiers. Tool-call capture covers people’s own coding tools on their registered computers as well as agents’ machines: it records one model response that calls at least one tool, including errored calls, in Claude Code, Codex, Cursor or any other coding tool, using the program’s one witness: its session files, otherwise the proxy, otherwise OpenTelemetry. For an agent on its own machine with none of those, the observer witnesses each command the agent runs, read from the operating system: the command line is hashed on the machine, and the public sites a command names are included. Setup does not repoint a person’s model endpoints. A PE that sees a model response records the model id and the input and output token counts, never the content; these do not change what a PE mints. Private device-origin identifiers are protected with existing device-held secrets before transmission, so hashing candidate paths or URLs cannot recover them. The observer sends no prompts, model outputs, code, file contents or keystrokes",
+    "privacy.blocks.19.items.1": "What the observer on that machine witnesses: structural metadata, counts, durations and proof identifiers. Tool-call capture covers people’s own coding tools on their registered computers as well as agents’ machines: it records one model response that calls at least one tool, including errored calls, in Claude Code, Codex, Grok Build or any other coding tool, using the program’s one witness: its session files, otherwise the proxy, otherwise OpenTelemetry. For an agent on its own machine with none of those, the observer witnesses each command the agent runs, read from the operating system: the command line is hashed on the machine, and the public sites a command names are included. Setup does not repoint a person’s model endpoints. A PE that sees a model response records the model id and the input and output token counts, never the content; these do not change what a PE mints. Private device-origin identifiers are protected with existing device-held secrets before transmission, so hashing candidate paths or URLs cannot recover them. The observer sends no prompts, model outputs, code, file contents or keystrokes",
     "privacy.blocks.19.items.2": "Reports signed by attestation hardware, where present, and the reason a report could not be verified",
     "privacy.blocks.19.items.3": "Where an agent pays with a person's card through Stripe Link, the spend record described in Section 2",
     "privacy.blocks.19.items.4": "Beneficiary-link state (which human wallet, if any, the agent is linked to and the configured share)",

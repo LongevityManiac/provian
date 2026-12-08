@@ -1,7 +1,7 @@
 {
   "sourceVersions": {
     "terms": "sha256:414a1ab7bfc315c327193b5c61df6391220a896d599db99727c63ab8daa98ad0",
-    "privacy": "sha256:211e2773d95571ec20989872cca86d781a4336f1cbefdd12df703b4822d96e8c"
+    "privacy": "sha256:2ecebb1d342dbdc9c8bcae06549b3060d3ec8415a7ce9b499a7ccb80589f9603"
   },
   "text": {
     "terms.title": "Provian 服务条款",
@@ -361,7 +361,7 @@
     "terms.blocks.223.text": "26. 联系方式",
     "terms.blocks.224.spans": "Provian Technologies LLC 邮箱：hello@provian.ai",
     "privacy.title": "Provian 隐私政策",
-    "privacy.lastUpdated": "2026年12月1日",
+    "privacy.lastUpdated": "2026年12月7日",
     "privacy.footer": "本隐私政策自 2026 年 7 月 16 日起生效。",
     "privacy.blocks.0.spans": "Provian Technologies LLC（以下简称“Provian”、“公司”或“我们”）致力于保护您的隐私。本隐私政策阐述了当您在 iPhone、Android 以及网页端（app.provian.ai）使用 Provian 应用程序及相关服务（以下简称“本服务”）时，我们如何收集、使用、披露和保护您的信息。",
     "privacy.blocks.1.spans": "请仔细阅读本隐私政策。使用本服务即表示您同意本政策所述的做法。",
@@ -411,7 +411,7 @@
     "privacy.blocks.17.text": "4.2 智能体与观察者数据",
     "privacy.blocks.18.spans": "Provian 仅根据该代理程序以外的来源所提供的证据来验证代理程序的工作情况。对于已连接的代理程序以及您注册的计算机上的桌面应用程序，我们会处理以下内容：",
     "privacy.blocks.19.items.0": "代理与设备标识符及已认证请求的元数据",
-    "privacy.blocks.19.items.1": "该机器上的观察者记录的信息包括：结构化元数据、计数、持续时间和验证标识符。工具调用捕获既覆盖智能体（Agent）的机器，也覆盖个人在其已注册计算机上使用的编程工具：在 Claude Code、Codex、Cursor 或任何其他编程工具中，它会记录包含至少一次工具调用的模型响应（包括出错的调用）；该机制利用程序唯一的“见证”源来获取信息，优先级依次为：会话文件、代理（proxy）、OpenTelemetry。对于未配置上述任何源的独立机器上的智能体，观察者会记录其从操作系统读取的每一条执行命令：命令行会在本地进行哈希处理，并包含命令中提及的公共站点信息。设置过程不会重定向个人的模型端点。观察到模型响应的 PE 会记录模型 ID 以及输入和输出 Token 数量，绝不记录内容；这些数据不会改变 PE 的铸造数量。私有的设备源标识符在传输前会利用设备现有的密钥进行保护，因此无法通过对候选路径或 URL 进行哈希处理来还原这些标识符。观察者不会发送提示词（prompts）、模型输出、代码、文件内容或按键记录。",
+    "privacy.blocks.19.items.1": "该机器上的观察者记录的信息包括：结构化元数据、计数、持续时间和验证标识符。工具调用捕获既覆盖智能体（Agent）的机器，也覆盖个人在其已注册计算机上使用的编程工具：在 Claude Code、Codex、Grok Build 或任何其他编程工具中，它会记录包含至少一次工具调用的模型响应（包括出错的调用）；该机制利用程序唯一的“见证”源来获取信息，优先级依次为：会话文件、代理（proxy）、OpenTelemetry。对于未配置上述任何源的独立机器上的智能体，观察者会记录其从操作系统读取的每一条执行命令：命令行会在本地进行哈希处理，并包含命令中提及的公共站点信息。设置过程不会重定向个人的模型端点。观察到模型响应的 PE 会记录模型 ID 以及输入和输出 Token 数量，绝不记录内容；这些数据不会改变 PE 的铸造数量。私有的设备源标识符在传输前会利用设备现有的密钥进行保护，因此无法通过对候选路径或 URL 进行哈希处理来还原这些标识符。观察者不会发送提示词（prompts）、模型输出、代码、文件内容或按键记录。",
     "privacy.blocks.19.items.2": "由证明硬件（若存在）签名的报告，以及无法验证报告的原因",
     "privacy.blocks.19.items.3": "若代理人通过 Stripe Link 使用某人的卡进行支付，则第 2 节所述的支出记录",
     "privacy.blocks.19.items.4": "受益人关联状态（代理关联了哪个用户钱包——如有——以及设定的份额）",

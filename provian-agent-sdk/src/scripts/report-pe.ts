@@ -46,15 +46,18 @@ export const REPORT_PE_MANUAL_REMOVED_MESSAGE =
   + 'Provenance Envelope. Commits are recorded by the git post-commit hook (report-pe --hook post-commit), '
   + 'which reads the commit from git itself; other work on this machine is recorded by the observer daemon.';
 
-function detectTool(): string {
-  // VS Code / Cursor / Windsurf set TERM_PROGRAM
-  const tp = process.env.TERM_PROGRAM || '';
-  if (tp.includes('vscode') || tp.includes('Code')) return 'vscode';
-  if (tp.includes('cursor') || tp.includes('Cursor')) return 'cursor';
+export function detectTool(env: NodeJS.ProcessEnv = process.env): string {
+  // Grok Build marks every command its agent runs: GROK_AGENT in the terminal tool,
+  // CURSOR_AGENT in the desktop app (whose own terminal reports TERM_PROGRAM=vscode).
+  if (env.GROK_AGENT || env.CURSOR_AGENT) return 'grok-build';
+  // VS Code / Windsurf set TERM_PROGRAM
+  const tp = env.TERM_PROGRAM || '';
+  if (/grok|cursor/i.test(tp)) return 'grok-build';
   if (tp.includes('windsurf') || tp.includes('Windsurf')) return 'windsurf';
+  if (tp.includes('vscode') || tp.includes('Code')) return 'vscode';
   // Claude Code sets CLAUDE_CODE
-  if (process.env.CLAUDE_CODE) return 'claude-code';
-  if (process.env.HERMES_AGENT) return 'hermes';
+  if (env.CLAUDE_CODE) return 'claude-code';
+  if (env.HERMES_AGENT) return 'hermes';
   return 'unknown';
 }
 

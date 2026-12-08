@@ -53,7 +53,7 @@ claude mcp add --transport http provian https://api.provian.ai/mcp
 ```
 
 ```json
-// Cursor / generic MCP client config
+// Grok Build / generic MCP client config
 { "mcpServers": { "provian": { "url": "https://api.provian.ai/mcp" } } }
 ```
 
@@ -80,7 +80,7 @@ To pin a version, replace `@latest` with a version number.
 With `@latest`, each start runs the newest published server. A server that keeps running while a newer one is published says so: its tool results carry one line with the latest version and `npx -y @provian/mcp@latest` (the relay advertises it at `GET /v1/mcp/version`). The line is advisory and never blocks a tool.
 
 ```json
-// Cursor / generic MCP client config
+// Grok Build / generic MCP client config
 {
   "mcpServers": {
     "provian": {

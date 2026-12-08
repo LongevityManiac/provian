@@ -66,7 +66,7 @@ Minting is held under the jurisdiction policy, and your sealed value is kept. Th
 
 ### How do I earn more PVT? <!-- app:howEarnMore -->
 
-Connect your work and strengthen its evidence. If you write code with AI, connect your computer: every commit, and every model response that calls a tool in Claude Code, Codex, Cursor or any other coding tool, mints to you at 100%. Each act mints its base; the witness class and independent origins multiply on top. Pending estimates are not settled tokens.
+Connect your work and strengthen its evidence. If you write code with AI, connect your computer: every commit, and every model response that calls a tool in Claude Code, Codex, Grok Build or any other coding tool, mints to you at 100%. Each act mints its base; the witness class and independent origins multiply on top. Pending estimates are not settled tokens.
 
 <!-- app-variant:genesis -->
 
@@ -114,7 +114,7 @@ If you're building an agent, see the [developer page](https://provian.ai/develop
 
 ### How do I connect my computer?
 
-On your phone, choose **Your computer** in **Earn**. On the computer, visit [provian.ai/pair](https://provian.ai/pair/). Scan or type the code in Provian and confirm it. Run the setup command the computer shows. When the observer checks in, both screens show that the computer is connected. From then on your commits, and every model response that calls a tool in Claude Code, Codex, Cursor or any other coding tool, mint to your wallet at 100%; a commit's proof lists the AI turns that produced it. Tools that save the AI provider's own responses need no setup. Only structure leaves your computer (tool names and counts, timing, the model and its token counts), never your prompts, code or results. A first proof arrives after the computer has witnessed work. The phone also offers a copyable command for computers without a browser.
+On your phone, choose **Your computer** in **Earn**. On the computer, visit [provian.ai/pair](https://provian.ai/pair/). Scan or type the code in Provian and confirm it. Run the setup command the computer shows. When the observer checks in, both screens show that the computer is connected. From then on your commits, and every model response that calls a tool in Claude Code, Codex, Grok Build or any other coding tool, mint to your wallet at 100%; a commit's proof lists the AI turns that produced it. Tools that save the AI provider's own responses need no setup. Only structure leaves your computer (tool names and counts, timing, the model and its token counts), never your prompts, code or results. A first proof arrives after the computer has witnessed work. The phone also offers a copyable command for computers without a browser.
 
 ### Can I stand up a device that earns for my agent?
 

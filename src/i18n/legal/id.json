@@ -1,7 +1,7 @@
 {
   "sourceVersions": {
     "terms": "sha256:414a1ab7bfc315c327193b5c61df6391220a896d599db99727c63ab8daa98ad0",
-    "privacy": "sha256:211e2773d95571ec20989872cca86d781a4336f1cbefdd12df703b4822d96e8c"
+    "privacy": "sha256:2ecebb1d342dbdc9c8bcae06549b3060d3ec8415a7ce9b499a7ccb80589f9603"
   },
   "text": {
     "terms.title": "Ketentuan Layanan Provian",
@@ -361,7 +361,7 @@
     "terms.blocks.223.text": "26. Informasi Kontak",
     "terms.blocks.224.spans": "Provian Technologies LLC Email: hello@provian.ai",
     "privacy.title": "Kebijakan Privasi Provian",
-    "privacy.lastUpdated": "1 Desember 2026",
+    "privacy.lastUpdated": "7 Desember 2026",
     "privacy.footer": "Kebijakan Privasi ini berlaku mulai 16 Juli 2026.",
     "privacy.blocks.0.spans": "Provian Technologies LLC (\"Provian,\" \"Perusahaan,\" atau \"kami\") berkomitmen untuk melindungi privasi Anda. Kebijakan Privasi ini menjelaskan bagaimana kami mengumpulkan, menggunakan, mengungkapkan, dan melindungi informasi Anda saat Anda menggunakan aplikasi Provian di iPhone, Android, dan web di app.provian.ai, serta layanan terkait (\"Layanan\").",
     "privacy.blocks.1.spans": "Harap baca Kebijakan Privasi ini dengan saksama. Dengan menggunakan Layanan ini, Anda menyetujui praktik-praktik yang dijelaskan di dalamnya.",
@@ -411,7 +411,7 @@
     "privacy.blocks.17.text": "4.2 Data Agen dan Pengamat",
     "privacy.blocks.18.spans": "Provian memantau kinerja agen hanya berdasarkan bukti yang disediakan oleh pihak selain agen tersebut. Untuk agen yang terhubung serta aplikasi desktop pada komputer yang Anda daftarkan, kami memproses:",
     "privacy.blocks.19.items.0": "Pengenal agen dan perangkat serta metadata permintaan terautentikasi",
-    "privacy.blocks.19.items.1": "Hal yang diamati oleh observer pada mesin tersebut meliputi: metadata struktural, jumlah, durasi, dan pengenal bukti. Perekaman pemanggilan alat (tool-call) mencakup alat pemrograman milik orang di komputer terdaftar mereka, selain mesin agen: fitur ini mencatat satu respons model yang memanggil setidaknya satu alat—termasuk pemanggilan yang mengalami kesalahan—di Claude Code, Codex, Cursor, atau alat pemrograman lainnya, dengan memanfaatkan satu sumber observasi program: file sesinya, atau jika tidak ada, proxy, atau jika tidak ada, OpenTelemetry. Bagi agen yang berjalan di mesin mandiri tanpa komponen-komponen tersebut, observer memantau setiap perintah yang dijalankan agen dengan membacanya dari sistem operasi: baris perintah di-hash di mesin tersebut, dan situs publik yang disebutkan dalam perintah turut disertakan. Penyiapan tidak mengalihkan endpoint model milik seseorang. PE yang melihat respons model mencatat ID model serta jumlah token input dan output, tidak pernah isinya; data ini tidak mengubah apa yang dicetak oleh sebuah PE. Pengenal asal perangkat yang bersifat pribadi dilindungi menggunakan rahasia yang tersimpan di perangkat sebelum transmisi dilakukan, sehingga hashing terhadap kandidat jalur (path) atau URL tidak dapat mengungkap kembali informasi tersebut. Observer tidak mengirimkan prompt, output model, kode, konten file, ataupun input ketikan (keystroke).",
+    "privacy.blocks.19.items.1": "Hal yang diamati oleh observer pada mesin tersebut meliputi: metadata struktural, jumlah, durasi, dan pengenal bukti. Perekaman pemanggilan alat (tool-call) mencakup alat pemrograman milik orang di komputer terdaftar mereka, selain mesin agen: fitur ini mencatat satu respons model yang memanggil setidaknya satu alat—termasuk pemanggilan yang mengalami kesalahan—di Claude Code, Codex, Grok Build, atau alat pemrograman lainnya, dengan memanfaatkan satu sumber observasi program: file sesinya, atau jika tidak ada, proxy, atau jika tidak ada, OpenTelemetry. Bagi agen yang berjalan di mesin mandiri tanpa komponen-komponen tersebut, observer memantau setiap perintah yang dijalankan agen dengan membacanya dari sistem operasi: baris perintah di-hash di mesin tersebut, dan situs publik yang disebutkan dalam perintah turut disertakan. Penyiapan tidak mengalihkan endpoint model milik seseorang. PE yang melihat respons model mencatat ID model serta jumlah token input dan output, tidak pernah isinya; data ini tidak mengubah apa yang dicetak oleh sebuah PE. Pengenal asal perangkat yang bersifat pribadi dilindungi menggunakan rahasia yang tersimpan di perangkat sebelum transmisi dilakukan, sehingga hashing terhadap kandidat jalur (path) atau URL tidak dapat mengungkap kembali informasi tersebut. Observer tidak mengirimkan prompt, output model, kode, konten file, ataupun input ketikan (keystroke).",
     "privacy.blocks.19.items.2": "Laporan yang ditandatangani oleh perangkat keras atestasi, jika tersedia, serta alasan mengapa laporan tidak dapat diverifikasi",
     "privacy.blocks.19.items.3": "Jika agen melakukan pembayaran menggunakan kartu seseorang melalui Stripe Link, catatan pengeluaran yang dijelaskan dalam Bagian 2",
     "privacy.blocks.19.items.4": "Status tautan penerima manfaat (dompet manusia mana—jika ada—yang ditautkan dengan agen tersebut, serta bagian yang dikonfigurasi)",

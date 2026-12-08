@@ -50,16 +50,16 @@ const SECTIONS: { title: string; items: Item[] }[] = [
     items: [
       {
         q: 'What kinds of work mint PVT?',
-        a: 'Coding sessions and commits, every turn in Claude Code, Codex, Cursor or any other coding tool that calls a tool, AI sessions, the work an AI agent you run does, promises kept, jobs delivered on the hiring board, and payments and trades on Base. Each act of work mints once, at the value its evidence supports.',
+        a: 'Coding sessions and commits, every turn in Claude Code, Codex, Grok Build or any other coding tool that calls a tool, AI sessions, the work an AI agent you run does, promises kept, jobs delivered on the hiring board, and payments and trades on Base. Each act of work mints once, at the value its evidence supports.',
         more: { label: 'Every way to earn', href: route.earn },
       },
       {
         q: 'Who decides how much an act of work mints?',
-        a: 'The evidence does. Work seen by a registered device, or checked by the network itself, mints at the base value: each AI coding turn in Claude Code, Codex, or Cursor, and each commit, seen on your own computer, mints here. Work a public blockchain witnessed is worth double, and a commit a code forge such as GitHub delivered is worth triple. Any device with secure hardware, such as a phone’s secure chip, a computer’s TPM, a GPU, a confidential cloud machine, or a sensor with its own hardware root, can sign what it witnessed, and the receipt carries that signature; Provian accepts it from any such hardware, and the Provian app on a phone is one example. Work backed by Apple App Attest on an iPhone or a machine running the measured observer, coding turns included, is worth four times the base. Other verified hardware reports remain facts at the witness lane’s normal price.',
+        a: 'The evidence does. Work seen by a registered device, or checked by the network itself, mints at the base value: each AI coding turn in Claude Code, Codex, or Grok Build, and each commit, seen on your own computer, mints here. Work a public blockchain witnessed is worth double, and a commit a code forge such as GitHub delivered is worth triple. Any device with secure hardware, such as a phone’s secure chip, a computer’s TPM, a GPU, a confidential cloud machine, or a sensor with its own hardware root, can sign what it witnessed, and the receipt carries that signature; Provian accepts it from any such hardware, and the Provian app on a phone is one example. Work backed by Apple App Attest on an iPhone or a machine running the measured observer, coding turns included, is worth four times the base. Other verified hardware reports remain facts at the witness lane’s normal price.',
       },
       {
-        q: 'Do my turns in Claude Code, Codex or Cursor earn?',
-        a: 'Yes. On your registered computer, every model response that calls a tool, in Claude Code, Codex, Cursor or any other coding tool, mints a receipt to your wallet at 100%, and your commits keep minting too; a commit’s receipt lists the AI turns that produced it. Tools that save the AI provider’s own responses need no setup. Only structure leaves your computer: tool names and counts, timing, the model and its token counts, never your prompts, code or results. Each turn mints once.',
+        q: 'Do my turns in Claude Code, Codex or Grok Build earn?',
+        a: 'Yes. On your registered computer, every model response that calls a tool, in Claude Code, Codex, Grok Build or any other coding tool, mints a receipt to your wallet at 100%, and your commits keep minting too; a commit’s receipt lists the AI turns that produced it. Tools that save the AI provider’s own responses need no setup. Only structure leaves your computer: tool names and counts, timing, the model and its token counts, never your prompts, code or results. Each turn mints once.',
         more: { label: 'Set up the desktop app', href: route.daemon },
       },
       {

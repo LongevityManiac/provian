@@ -38,7 +38,7 @@ None of this displaces the money in use today. The wallet holds dollars, agents 
 | A phone's secure chip attesting the Provian app, or a computer's TPM or a confidential cloud machine (AWS Nitro, Google Cloud, Azure, NVIDIA) proving at startup that it runs a signed release of Provian's observer; the AI coding turns and commits that observer sees are valued here | 4× |
 | A code host (GitHub, GitLab, Bitbucket) delivering the commit | 3× |
 | The public blockchain confirming the transaction | 2× |
-| A registered device, or Provian's own verification: each AI coding turn in Claude Code, Codex, or Cursor, and each commit, seen on the developer's own computer | 1× |
+| A registered device, or Provian's own verification: each AI coding turn in Claude Code, Codex, or Grok Build, and each commit, seen on the developer's own computer | 1× |
 | The participant's own claim | Nothing |
 
 A signature from any other secure hardware travels on the receipt and shows in presentations; the work itself is valued by whichever other row fits it.

@@ -866,7 +866,8 @@ export function attributionMetadata(
   };
 }
 
-// Shared vendor identities are exact email addresses, never a domain or display name.
+// Shared vendor identities are exact email addresses, never a domain or display name:
+// Claude Code's, and Grok Build's (its cloud agents still commit as cursoragent@cursor.com).
 const HOSTED_COMMIT_AUTHORS = new Set(['noreply@anthropic.com', 'cursoragent@cursor.com']);
 
 export function isHostedCommitAuthor(email: unknown): boolean {

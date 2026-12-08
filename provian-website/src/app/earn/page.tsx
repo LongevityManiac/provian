@@ -72,7 +72,7 @@ const groups: Group[] = [
       {
         name: 'Your computer',
         receipt: 'A receipt for each commit, each AI coding turn that calls a tool, and each AI chat session your computer witnesses.',
-        body: 'Your commits, your turns in Claude Code, Codex, Cursor or any other coding tool, and your AI chat sessions, witnessed as they happen and recorded as you. Every model response that calls a tool mints to you at 100%, and so does every commit; a commit’s receipt lists the AI turns that produced it. Tools that save the AI provider’s own responses need no setup. Each witnessed act of work mints once at its best-supported value. A receipt records the model and its token counts, never your prompts, code or results, and token counts affect no price. Pair it with your phone in two steps.',
+        body: 'Your commits, your turns in Claude Code, Codex, Grok Build or any other coding tool, and your AI chat sessions, witnessed as they happen and recorded as you. Every model response that calls a tool mints to you at 100%, and so does every commit; a commit’s receipt lists the AI turns that produced it. Tools that save the AI provider’s own responses need no setup. Each witnessed act of work mints once at its best-supported value. A receipt records the model and its token counts, never your prompts, code or results, and token counts affect no price. Pair it with your phone in two steps.',
         href: route.daemon,
         cta: 'Set up the desktop app',
       },

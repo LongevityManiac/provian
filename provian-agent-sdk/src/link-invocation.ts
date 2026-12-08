@@ -64,13 +64,14 @@ export const LINK_SPEND_BINDING_RE = /^link_(cli|mcp):(create|retrieve|update|re
 /**
  * Tool names that run a shell command, across the harnesses the transcript lane
  * reads (Claude Code `Bash`, Codex `shell`/`exec_command`/`local_shell`, OpenClaw
- * `exec`/`bash`, Gemini CLI `run_shell_command`, Cursor `run_terminal_cmd`, Cline
+ * `exec`/`bash`, Gemini CLI `run_shell_command`, Grok Build `run_terminal_command` (desktop
+ * `run_terminal_command_v2`, earlier `run_terminal_cmd`), Cline
  * `execute_command`, OpenHands `execute_bash`, Goose `developer__shell`).
  * Compared lowercased.
  */
 export const SHELL_TOOL_NAMES: ReadonlySet<string> = new Set([
   'bash', 'shell', 'sh', 'zsh', 'exec', 'exec_command', 'local_shell', 'shell_command',
-  'run_shell_command', 'run_terminal_cmd', 'execute_command', 'execute_bash',
+  'run_shell_command', 'run_terminal_cmd', 'run_terminal_command', 'run_terminal_command_v2', 'execute_command', 'execute_bash',
   'terminal', 'developer__shell', 'container.exec',
 ]);
 

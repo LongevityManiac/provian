@@ -46,7 +46,7 @@ that free text and receives only permitted pricing metadata.
 
 ### Program tool witnesses
 
-These lanes run on people's registered computers and agents' machines alike. On a person's computer every model response that calls a tool, in Claude Code, Codex, Cursor or any other coding tool, mints one PE to that person's wallet at 100%; on an agent's machine it mints to the agent, with its linked human's share as usual. Commits keep minting beside them, and a commit's PE lists the AI turns that produced it as its lineage.
+These lanes run on people's registered computers and agents' machines alike. On a person's computer every model response that calls a tool, in Claude Code, Codex, Grok Build or any other coding tool, mints one PE to that person's wallet at 100%; on an agent's machine it mints to the agent, with its linked human's share as usual. Commits keep minting beside them, and a commit's PE lists the AI turns that produced it as its lineage.
 
 Each program is witnessed by exactly one lane, fixed at setup. Harness-stored data can never cause a second mint. Each turn mints exactly once.
 

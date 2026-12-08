@@ -208,7 +208,7 @@ This command will:
   All commits here attribute automatically - no configuration needed.
 ```
 
-The git hook captures every tool. Cursor, VS Code, Claude Code, terminal, vim - the protocol doesn't care what tool made the commit. It cares that real work happened on this device. Every commit can generate a PE, and every act of work mints its base once; evidence quality, novelty, and independent telemetry multiply that value.
+The git hook captures every tool. Grok Build, VS Code, Claude Code, terminal, vim - the protocol doesn't care what tool made the commit. It cares that real work happened on this device. Every commit can generate a PE, and every act of work mints its base once; evidence quality, novelty, and independent telemetry multiply that value.
 
 **Agent-owned device via emailed line (no API key to paste):**
 
@@ -237,7 +237,7 @@ Credentials are written to `~/.provian/credentials` (mode 0600; `pdk_...` / `pds
 
 **Human device vs. agent device:** the routing is decided by `owner_type`. A **human device** (default `register-device`) routes the contributor share to the human wallet. An **agent device** (`register-device --agent-token <token>` or the headless `--agent --api-key` path) routes the contributor share to the **agent** wallet; if that agent is linked to a human beneficiary, the configured beneficiary split routes a share to the linked human, and an unlinked agent keeps its full contributor share. Either way, work mints and the bookkeeping around it does not; every act of work mints PVT once at its best-supported value under protocol rules.
 
-See [Developer Setup](DEVELOPER_SETUP.md) for the complete developer workflow. Any coding tool - Claude Code, Cursor, Copilot, Windsurf, a plain editor - works identically on a registered device. The tool is irrelevant; the device is the trust anchor.
+See [Developer Setup](DEVELOPER_SETUP.md) for the complete developer workflow. Any coding tool - Claude Code, Grok Build, Copilot, Windsurf, a plain editor - works identically on a registered device. The tool is irrelevant; the device is the trust anchor.
 
 ### Path D: CLI (`@provian/cli`)
 

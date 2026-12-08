@@ -1,7 +1,7 @@
 {
   "sourceVersions": {
     "terms": "sha256:414a1ab7bfc315c327193b5c61df6391220a896d599db99727c63ab8daa98ad0",
-    "privacy": "sha256:211e2773d95571ec20989872cca86d781a4336f1cbefdd12df703b4822d96e8c"
+    "privacy": "sha256:2ecebb1d342dbdc9c8bcae06549b3060d3ec8415a7ce9b499a7ccb80589f9603"
   },
   "text": {
     "terms.title": "Mga Tuntunin ng Serbisyo ng Provian",
@@ -361,7 +361,7 @@
     "terms.blocks.223.text": "26. Impormasyon sa Pakikipag-ugnayan",
     "terms.blocks.224.spans": "Provian Technologies LLC Email: hello@provian.ai",
     "privacy.title": "Patakaran sa Privacy ng Provian",
-    "privacy.lastUpdated": "Disyembre 1, 2026",
+    "privacy.lastUpdated": "Disyembre 7, 2026",
     "privacy.footer": "Ang Patakaran sa Privacy na ito ay magkakabisa simula sa Hulyo 16, 2026.",
     "privacy.blocks.0.spans": "Ang Provian Technologies LLC (\"Provian,\" \"Kumpanya,\" o \"kami\") ay nakatuon sa pangangalaga ng iyong privacy. Ipinaliliwanag ng Patakarang ito sa Privacy kung paano namin kinokolekta, ginagamit, ibinabahagi, at pinoprotektahan ang iyong impormasyon kapag ginagamit mo ang application ng Provian sa iPhone, Android at sa web sa app.provian.ai, at mga kaugnay na serbisyo (ang \"Serbisyo\").",
     "privacy.blocks.1.spans": "Mangyaring basahin nang mabuti ang Patakaran sa Privacy na ito. Sa paggamit ng Serbisyo, sumasang-ayon ka sa mga gawi na nakasaad dito.",
@@ -411,7 +411,7 @@
     "privacy.blocks.17.text": "4.2 Datos ng Ahente at Tagamasid",
     "privacy.blocks.18.spans": "Nakikita ng Provian ang gawain ng isang agent batay lamang sa ebidensyang nagmumula sa iba, hindi sa mismong agent. Para sa isang konektadong agent, at para sa desktop app sa computer na iyong irerehistro, pinoproseso namin ang:",
     "privacy.blocks.19.items.0": "Mga identifier ng agent at device at metadata ng awtentikadong kahilingan",
-    "privacy.blocks.19.items.1": "Ang mga nakikita ng observer sa makinang iyon ay: structural metadata, mga bilang, tagal ng panahon, at mga proof identifier. Saklaw ng pag-capture ng tool-call ang sariling coding tools ng mga tao sa kanilang mga rehistradong computer, pati na ang mga makina ng mga agent: nagtatala ito ng isang tugon ng modelo na tumatawag sa kahit isang tool—kabilang ang mga tawag na nagkaroon ng error—sa Claude Code, Codex, Cursor o anumang iba pang coding tool, gamit ang nag-iisang source ng impormasyon ng programa: ang mga session file nito, kung wala ay ang proxy, kung wala pa rin ay ang OpenTelemetry. Para sa isang agent na nasa sarili nitong makina at walang alinman sa mga nabanggit, nakikita ng observer ang bawat command na pinapatakbo ng agent mula sa operating system: ang command line ay hinahash sa makina, at kasama rito ang mga pampublikong site na tinutukoy ng command. Hindi binabago ng setup ang destinasyon ng mga model endpoint ng isang tao. Ang PE na nakakakita ng tugon ng modelo ay nagtatala ng model id at ng bilang ng input at output token, hindi kailanman ang nilalaman; hindi nito binabago kung ano ang mina-mint ng isang PE. Ang mga pribadong identifier na nagmumula sa device ay pinoprotektahan gamit ang mga secret na hawak ng device bago ipadala, kaya hindi na mababawi ang mga ito sa pamamagitan ng pag-hash sa mga posibleng path o URL. Hindi nagpapadala ang observer ng mga prompt, output ng modelo, code, nilalaman ng file, o mga keystroke.",
+    "privacy.blocks.19.items.1": "Ang mga nakikita ng observer sa makinang iyon ay: structural metadata, mga bilang, tagal ng panahon, at mga proof identifier. Saklaw ng pag-capture ng tool-call ang sariling coding tools ng mga tao sa kanilang mga rehistradong computer, pati na ang mga makina ng mga agent: nagtatala ito ng isang tugon ng modelo na tumatawag sa kahit isang tool—kabilang ang mga tawag na nagkaroon ng error—sa Claude Code, Codex, Grok Build o anumang iba pang coding tool, gamit ang nag-iisang source ng impormasyon ng programa: ang mga session file nito, kung wala ay ang proxy, kung wala pa rin ay ang OpenTelemetry. Para sa isang agent na nasa sarili nitong makina at walang alinman sa mga nabanggit, nakikita ng observer ang bawat command na pinapatakbo ng agent mula sa operating system: ang command line ay hinahash sa makina, at kasama rito ang mga pampublikong site na tinutukoy ng command. Hindi binabago ng setup ang destinasyon ng mga model endpoint ng isang tao. Ang PE na nakakakita ng tugon ng modelo ay nagtatala ng model id at ng bilang ng input at output token, hindi kailanman ang nilalaman; hindi nito binabago kung ano ang mina-mint ng isang PE. Ang mga pribadong identifier na nagmumula sa device ay pinoprotektahan gamit ang mga secret na hawak ng device bago ipadala, kaya hindi na mababawi ang mga ito sa pamamagitan ng pag-hash sa mga posibleng path o URL. Hindi nagpapadala ang observer ng mga prompt, output ng modelo, code, nilalaman ng file, o mga keystroke.",
     "privacy.blocks.19.items.2": "Mga ulat na nilagdaan ng attestation hardware, kung mayroon, at ang dahilan kung bakit hindi na-verify ang isang ulat",
     "privacy.blocks.19.items.3": "Kung ang isang ahente ay magbabayad gamit ang card ng isang tao sa pamamagitan ng Stripe Link, ang rekord ng paggastos na inilarawan sa Seksyon 2",
     "privacy.blocks.19.items.4": "Estado ng pagkakaugnay sa benepisyaryo (kung saang wallet ng tao nakaugnay ang agent, kung mayroon man, at ang nakatakdang bahagi)",

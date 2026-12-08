@@ -181,7 +181,7 @@ again: the relay resumes the same wallet instead of making a second one.
 One model response that calls at least one tool creates one PE and mints once,
 including errored calls: on an agent's own machine it mints to the agent (with its
 linked human's share as usual), and on a person's registered computer, in Claude Code,
-Codex, Cursor or any other coding tool, it mints to that person at 100%. Commits mint
+Codex, Grok Build or any other coding tool, it mints to that person at 100%. Commits mint
 too, and a commit's PE lists the AI turns that produced it as its lineage. A response
 without tools creates no tool PE. Token volume changes no price; the PE records the
 model id and input/output token counts (`model_usage`) as structure only, never content.

@@ -563,12 +563,12 @@ responses (Anthropic Messages, OpenAI Chat and Responses, Gemini formats) is rec
 files with no setup; a program with its own format is described once, as below. There is no built-in list
 of supported programs. This holds on an agent's machine and on a person's own computer (**Connect → Your
 computer** in the app) alike: on a person's computer every tool-calling model response in Claude Code,
-Codex, Cursor or any other coding tool mints to that person's wallet at 100%, alongside commits, desktop
+Codex, Grok Build or any other coding tool mints to that person's wallet at 100%, alongside commits, desktop
 AI app sessions and local model use.
 
 ### Tool-call witnessing
 
-On a person's registered computer, every model response that calls a tool, in Claude Code, Codex, Cursor or any other coding tool, mints one PE to that person's wallet at 100%. On an agent's machine it mints to the agent, with its linked human's share as usual. Commits keep minting too: both mint, and a commit's PE lists the AI turns that produced it as its lineage.
+On a person's registered computer, every model response that calls a tool, in Claude Code, Codex, Grok Build or any other coding tool, mints one PE to that person's wallet at 100%. On an agent's machine it mints to the agent, with its linked human's share as usual. Commits keep minting too: both mint, and a commit's PE lists the AI turns that produced it as its lineage.
 
 Each program is witnessed by exactly one lane: its session files if it keeps them, otherwise the proxy, otherwise OTel, otherwise — for a program on its own machine with none of those — the process lane, which reads the commands it runs from the operating system. Switching sign-in, model or provider never changes the lane. Harness-stored data can never cause a second mint. Each model response that calls a tool mints exactly once; each command a process-lane program runs mints exactly once.
 

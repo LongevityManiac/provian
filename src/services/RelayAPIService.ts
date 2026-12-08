@@ -1847,7 +1847,7 @@ class RelayAPIService {
 
     /**
      * List registered devices for the current wallet.
-     * Devices are coding tools (Claude Code, Cursor, etc.) that submit PEs.
+     * Devices are coding tools (Claude Code, Grok Build, etc.) that submit PEs.
      */
     async getRegisteredDevices(biometricAction?: BiometricAction): Promise<RegisteredDevice[]> {
         try {

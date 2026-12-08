@@ -74,8 +74,8 @@ LANGS=$(git diff --name-only HEAD~1 HEAD 2>/dev/null | \
 TOOL="unknown"
 if [ -n "$CLAUDE_CODE" ]; then
   TOOL="claude-code"
-elif echo "$TERM_PROGRAM" | grep -qi "cursor"; then
-  TOOL="cursor"
+elif [ -n "$GROK_AGENT" ] || [ -n "$CURSOR_AGENT" ] || echo "$TERM_PROGRAM" | grep -qi "grok\|cursor"; then
+  TOOL="grok-build"
 elif echo "$TERM_PROGRAM" | grep -qi "vscode\|code"; then
   TOOL="vscode"
 fi

@@ -1,6 +1,6 @@
 # Provian Privacy Policy
 
-**Last Updated: December 1, 2026**
+**Last Updated: December 7, 2026**
 
 Provian Technologies LLC ("Provian," "Company," "we," "us," or "our") is committed to protecting your privacy. This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you use the Provian application on iPhone, Android and the web at app.provian.ai, and related services (the "Service").
 
@@ -64,7 +64,7 @@ The app stores local copies of the following data. Local storage does not mean t
 Provian witnesses an agent's work only from evidence something other than the agent provides. For a connected agent, and for the desktop app on a computer you register, we process:
 
 - Agent and device identifiers and authenticated request metadata
-- What the observer on that machine witnesses: structural metadata, counts, durations and proof identifiers. Tool-call capture covers people’s own coding tools on their registered computers as well as agents’ machines: it records one model response that calls at least one tool, including errored calls, in Claude Code, Codex, Cursor or any other coding tool, using the program’s one witness: its session files, otherwise the proxy, otherwise OpenTelemetry. For an agent on its own machine with none of those, the observer witnesses each command the agent runs, read from the operating system: the command line is hashed on the machine, and the public sites a command names are included. Setup does not repoint a person’s model endpoints. A PE that sees a model response records the model id and the input and output token counts, never the content; these do not change what a PE mints. Private device-origin identifiers are protected with existing device-held secrets before transmission, so hashing candidate paths or URLs cannot recover them. The observer sends no prompts, model outputs, code, file contents or keystrokes
+- What the observer on that machine witnesses: structural metadata, counts, durations and proof identifiers. Tool-call capture covers people’s own coding tools on their registered computers as well as agents’ machines: it records one model response that calls at least one tool, including errored calls, in Claude Code, Codex, Grok Build or any other coding tool, using the program’s one witness: its session files, otherwise the proxy, otherwise OpenTelemetry. For an agent on its own machine with none of those, the observer witnesses each command the agent runs, read from the operating system: the command line is hashed on the machine, and the public sites a command names are included. Setup does not repoint a person’s model endpoints. A PE that sees a model response records the model id and the input and output token counts, never the content; these do not change what a PE mints. Private device-origin identifiers are protected with existing device-held secrets before transmission, so hashing candidate paths or URLs cannot recover them. The observer sends no prompts, model outputs, code, file contents or keystrokes
 - Reports signed by attestation hardware, where present, and the reason a report could not be verified
 - Where an agent pays with a person's card through Stripe Link, the spend record described in Section 2
 - Beneficiary-link state (which human wallet, if any, the agent is linked to and the configured share)

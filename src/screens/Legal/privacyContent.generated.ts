@@ -3,9 +3,9 @@
 import type { LegalDocument } from './legalDocumentTypes';
 
 export const PRIVACY_DOCUMENT: LegalDocument = {
-  "version": "sha256:211e2773d95571ec20989872cca86d781a4336f1cbefdd12df703b4822d96e8c",
+  "version": "sha256:2ecebb1d342dbdc9c8bcae06549b3060d3ec8415a7ce9b499a7ccb80589f9603",
   "title": "Provian Privacy Policy",
-  "lastUpdated": "December 1, 2026",
+  "lastUpdated": "December 7, 2026",
   "footer": "This Privacy Policy is effective as of July 16, 2026.",
   "blocks": [
     {
@@ -316,7 +316,7 @@ export const PRIVACY_DOCUMENT: LegalDocument = {
         ],
         [
           {
-            "text": "What the observer on that machine witnesses: structural metadata, counts, durations and proof identifiers. Tool-call capture covers people’s own coding tools on their registered computers as well as agents’ machines: it records one model response that calls at least one tool, including errored calls, in Claude Code, Codex, Cursor or any other coding tool, using the program’s one witness: its session files, otherwise the proxy, otherwise OpenTelemetry. For an agent on its own machine with none of those, the observer witnesses each command the agent runs, read from the operating system: the command line is hashed on the machine, and the public sites a command names are included. Setup does not repoint a person’s model endpoints. A PE that sees a model response records the model id and the input and output token counts, never the content; these do not change what a PE mints. Private device-origin identifiers are protected with existing device-held secrets before transmission, so hashing candidate paths or URLs cannot recover them. The observer sends no prompts, model outputs, code, file contents or keystrokes"
+            "text": "What the observer on that machine witnesses: structural metadata, counts, durations and proof identifiers. Tool-call capture covers people’s own coding tools on their registered computers as well as agents’ machines: it records one model response that calls at least one tool, including errored calls, in Claude Code, Codex, Grok Build or any other coding tool, using the program’s one witness: its session files, otherwise the proxy, otherwise OpenTelemetry. For an agent on its own machine with none of those, the observer witnesses each command the agent runs, read from the operating system: the command line is hashed on the machine, and the public sites a command names are included. Setup does not repoint a person’s model endpoints. A PE that sees a model response records the model id and the input and output token counts, never the content; these do not change what a PE mints. Private device-origin identifiers are protected with existing device-held secrets before transmission, so hashing candidate paths or URLs cannot recover them. The observer sends no prompts, model outputs, code, file contents or keystrokes"
           }
         ],
         [

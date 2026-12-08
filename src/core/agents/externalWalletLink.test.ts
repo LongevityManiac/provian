@@ -195,7 +195,7 @@ describe(' copy in all 12 locales', () => {
         const ca = locale('en').connectAgent;
         expect(ca.devicePathBody).toMatch(/commits, AI coding turns and AI chat sessions/);
         expect(ca.devicePathBody).not.toMatch(/Claude Code|aren't counted|choose An AI agent/i);
-        expect(ca.deviceToolCallsBody).toMatch(/every AI response that calls a tool, in Claude Code, Codex, Cursor or any other coding tool, mints to your wallet/);
+        expect(ca.deviceToolCallsBody).toMatch(/every AI response that calls a tool, in Claude Code, Codex, Grok Build or any other coding tool, mints to your wallet/);
         expect(ca.deviceToolCallsBody).toMatch(/Commits still mint too/);
         expect(ca.deviceToolCallsBody).toMatch(/Content never leaves your computer/);
         // The retired "your own coding tools don't count" line is gone in every locale.

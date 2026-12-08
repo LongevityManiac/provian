@@ -2,7 +2,7 @@
 
 A **Provenance Envelope (PE)** is signed, hash-chained proof owned by its contributor. **PVT** is the currency on Base minted from witnessed work. The **relay** verifies and prices submitted evidence; a **witness** is something other than the actor that vouches for the act. **Basis points (bps)** express factors in ten-thousandths: 10,000 bps is 1.0×.
 
-One pasted line. Any coding tool. Every commit, and every model response that calls a tool in Claude Code, Codex, Cursor or any other coding tool, can create a Provenance Envelope that mints to your wallet. Every act of work mints its base once; evidence quality, novelty, and independent telemetry multiply that value.
+One pasted line. Any coding tool. Every commit, and every model response that calls a tool in Claude Code, Codex, Grok Build or any other coding tool, can create a Provenance Envelope that mints to your wallet. Every act of work mints its base once; evidence quality, novelty, and independent telemetry multiply that value.
 
 ## Setup
 
@@ -24,7 +24,7 @@ A registered device builds each PE locally, keeps it in its own PE store, and se
 
 ### Tool-call witnessing
 
-On a person's registered computer, every model response that calls a tool, in Claude Code, Codex, Cursor or any other coding tool, mints one PE to that person's wallet at 100%. On an agent's machine it mints to the agent, with its linked human's share as usual. Commits keep minting too: both mint, and a commit's PE lists the AI turns that produced it as its lineage. Every lane runs inside the observer, submits through the same device-bound batch, and is de-duplicated against the others, so one tool-calling model response mints once. Capture is structure-only on every lane: names, counts, hashed argument origins and timestamps, never prompt text, completion text, tool-result content or an API key.
+On a person's registered computer, every model response that calls a tool, in Claude Code, Codex, Grok Build or any other coding tool, mints one PE to that person's wallet at 100%. On an agent's machine it mints to the agent, with its linked human's share as usual. Commits keep minting too: both mint, and a commit's PE lists the AI turns that produced it as its lineage. Every lane runs inside the observer, submits through the same device-bound batch, and is de-duplicated against the others, so one tool-calling model response mints once. Capture is structure-only on every lane: names, counts, hashed argument origins and timestamps, never prompt text, completion text, tool-result content or an API key.
 
 Each program is witnessed by exactly one lane: its session files if it keeps them, otherwise the proxy, otherwise OTel, otherwise — for a program on its own machine with none of those — the process lane, which reads the commands it runs from the operating system. Switching sign-in, model or provider never changes the lane. Harness-stored data can never cause a second mint. Each model response that calls a tool mints exactly once. The process lane mints only the commands the agent's recorded launcher starts with its recorded wrapper (`~/.provian/process-launcher.json`, recorded by the install line, `provian doctor`, an act verb or `provian process-lane record` run from the agent's own harness), each exactly once; it mints nothing when no launcher is recorded or when the launcher hands each command to its child directly (direct mode), and it is inert on a machine whose agent has any other lane.
 
@@ -60,7 +60,7 @@ PEs are metadata-first. Structural fields are the proof; a description is option
 
 ## The tool you code with is irrelevant
 
-Claude Code, Cursor, Copilot, Windsurf, a plain editor - all equivalent from Provian's perspective. The device is the trust anchor. The commit is the artifact. The tool leaves no separate trace in the PE beyond a `tool` field in metadata used for analytics.
+Claude Code, Grok Build, Copilot, Windsurf, a plain editor - all equivalent from Provian's perspective. The device is the trust anchor. The commit is the artifact. The tool leaves no separate trace in the PE beyond a `tool` field in metadata used for analytics.
 
 Swap tools tomorrow. Your PE chain continues unchanged.
 

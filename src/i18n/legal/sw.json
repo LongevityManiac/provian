@@ -1,7 +1,7 @@
 {
   "sourceVersions": {
     "terms": "sha256:414a1ab7bfc315c327193b5c61df6391220a896d599db99727c63ab8daa98ad0",
-    "privacy": "sha256:211e2773d95571ec20989872cca86d781a4336f1cbefdd12df703b4822d96e8c"
+    "privacy": "sha256:2ecebb1d342dbdc9c8bcae06549b3060d3ec8415a7ce9b499a7ccb80589f9603"
   },
   "text": {
     "terms.title": "Masharti ya Huduma ya Provian",
@@ -361,7 +361,7 @@
     "terms.blocks.223.text": "26. Taarifa za Mawasiliano",
     "terms.blocks.224.spans": "Provian Technologies LLC Barua pepe: hello@provian.ai",
     "privacy.title": "Sera ya Faragha ya Provian",
-    "privacy.lastUpdated": "1 Desemba 2026",
+    "privacy.lastUpdated": "7 Desemba 2026",
     "privacy.footer": "Sera hii ya Faragha inaanza kutumika tarehe 16 Julai 2026.",
     "privacy.blocks.0.spans": "Provian Technologies LLC (\"Provian,\" \"Kampuni,\" au \"sisi\") imejitolea kulinda faragha yako. Sera hii ya Faragha inaeleza jinsi tunavyokusanya, kutumia, kufichua, na kulinda taarifa zako unapotumia programu ya Provian kwenye iPhone, Android na mtandaoni kupitia app.provian.ai, pamoja na huduma zinazohusiana nayo (\"Huduma\").",
     "privacy.blocks.1.spans": "Tafadhali soma Sera hii ya Faragha kwa makini. Kwa kutumia Huduma hii, unakubaliana na taratibu zilizoelezwa humu.",
@@ -411,7 +411,7 @@
     "privacy.blocks.17.text": "4.2 Data za Wakala na Mtazamaji",
     "privacy.blocks.18.spans": "Provian huthibitisha kazi ya wakala kwa kutumia tu ushahidi unaotolewa na kitu kingine tofauti na wakala huyo. Kwa wakala aliyeunganishwa, na kwa programu ya kompyuta unayoisajili, tunachakata:",
     "privacy.blocks.19.items.0": "Vitambulishi vya wakala na kifaa pamoja na metadata ya ombi lililothibitishwa",
-    "privacy.blocks.19.items.1": "Mambo ambayo mfuatiliaji kwenye mashine hiyo huyaona ni: metadata ya kimuundo, idadi, muda, na vitambulishi vya uthibitisho. Kunasa wito wa zana (tool-call capture) kunahusu zana za uandishi wa programu za watu kwenye kompyuta zao zilizosajiliwa, pamoja na mashine za mawakala: hurekodi jibu moja la modeli linaloita angalau zana moja—ikiwemo wito wenye hitilafu—katika Claude Code, Codex, Cursor au zana nyingine yoyote ya uandishi wa programu, kwa kutumia chanzo kimoja cha taarifa cha programu: faili zake za kipindi (session files), la sivyo seva mbadala (proxy), la sivyo OpenTelemetry. Kwa wakala (agent) anayefanya kazi kwenye mashine yake binafsi bila kutumia njia hizo, mfuatiliaji huona kila amri inayotekelezwa na wakala, ikisomwa kutoka kwenye mfumo wa uendeshaji: mstari wa amri hubadilishwa kuwa 'hash' kwenye mashine, na tovuti za umma zinazotajwa kwenye amri hujumuishwa. Usanidi haubadilishi 'endpoints' za modeli za mtu. PE inayoona jibu la modeli hurekodi kitambulisho cha modeli na idadi ya 'tokens' za kuingiza na za kutoa, kamwe si maudhui; taarifa hizi hazibadilishi kile ambacho PE inazalisha. Vitambulishi binafsi vinavyoonyesha chanzo cha kifaa hulindwa kwa kutumia siri zilizohifadhiwa kwenye kifaa kabla ya data kutumwa, hivyo mbinu ya kubadilisha njia (paths) au URL kuwa 'hash' haiwezi kuvifichua vitambulishi hivyo. Mfuatiliaji hatumi maelekezo (prompts), majibu ya modeli, msimbo (code), yaliyomo kwenye faili, wala taarifa za vibonyezo vilivyotumika.",
+    "privacy.blocks.19.items.1": "Mambo ambayo mfuatiliaji kwenye mashine hiyo huyaona ni: metadata ya kimuundo, idadi, muda, na vitambulishi vya uthibitisho. Kunasa wito wa zana (tool-call capture) kunahusu zana za uandishi wa programu za watu kwenye kompyuta zao zilizosajiliwa, pamoja na mashine za mawakala: hurekodi jibu moja la modeli linaloita angalau zana moja—ikiwemo wito wenye hitilafu—katika Claude Code, Codex, Grok Build au zana nyingine yoyote ya uandishi wa programu, kwa kutumia chanzo kimoja cha taarifa cha programu: faili zake za kipindi (session files), la sivyo seva mbadala (proxy), la sivyo OpenTelemetry. Kwa wakala (agent) anayefanya kazi kwenye mashine yake binafsi bila kutumia njia hizo, mfuatiliaji huona kila amri inayotekelezwa na wakala, ikisomwa kutoka kwenye mfumo wa uendeshaji: mstari wa amri hubadilishwa kuwa 'hash' kwenye mashine, na tovuti za umma zinazotajwa kwenye amri hujumuishwa. Usanidi haubadilishi 'endpoints' za modeli za mtu. PE inayoona jibu la modeli hurekodi kitambulisho cha modeli na idadi ya 'tokens' za kuingiza na za kutoa, kamwe si maudhui; taarifa hizi hazibadilishi kile ambacho PE inazalisha. Vitambulishi binafsi vinavyoonyesha chanzo cha kifaa hulindwa kwa kutumia siri zilizohifadhiwa kwenye kifaa kabla ya data kutumwa, hivyo mbinu ya kubadilisha njia (paths) au URL kuwa 'hash' haiwezi kuvifichua vitambulishi hivyo. Mfuatiliaji hatumi maelekezo (prompts), majibu ya modeli, msimbo (code), yaliyomo kwenye faili, wala taarifa za vibonyezo vilivyotumika.",
     "privacy.blocks.19.items.2": "Ripoti zilizotiwa saini na maunzi ya uthibitishaji, pale zinapopatikana, na sababu iliyofanya ripoti ishindwe kuthibitishwa.",
     "privacy.blocks.19.items.3": "Pale ambapo wakala analipa kwa kutumia kadi ya mtu kupitia Stripe Link, rekodi ya matumizi iliyoelezwa katika Sehemu ya 2",
     "privacy.blocks.19.items.4": "Hali ya muunganisho wa mnufaika (mkoba wa mtu binafsi ambao wakala ameunganishwa nao—ikiwa upo—na sehemu iliyopangwa ya mapato)",
