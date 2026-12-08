@@ -1,0 +1,351 @@
+{
+  "language": "Solidity",
+  "sources": {
+    "lib/forge-std/src/Base.sol": {
+      "keccak256": "0x926f1c9907b7dadb56dc920ae80dc473070989ab1f09b63e207ddc2d37110faa",
+      "urls": [
+        "lib/forge-std/src/Base.sol"
+      ]
+    },
+    "lib/forge-std/src/StdAssertions.sol": {
+      "keccak256": "0x3e67a5e5023520a58889fc41e96326340f5091404c7fa0295a5bcd9fcaeec0ab",
+      "urls": [
+        "lib/forge-std/src/StdAssertions.sol"
+      ]
+    },
+    "lib/forge-std/src/StdChains.sol": {
+      "keccak256": "0x11a55631a3440fe8ce47bc1d8f64e5e4b3e5fc9d7fb5d3e3d9eaa5e2140272bb",
+      "urls": [
+        "lib/forge-std/src/StdChains.sol"
+      ]
+    },
+    "lib/forge-std/src/StdCheats.sol": {
+      "keccak256": "0xd7751c30f56f4cedf67baad5973bfc386c6a3475bdc6bfb01a06a130f6a3d26c",
+      "urls": [
+        "lib/forge-std/src/StdCheats.sol"
+      ]
+    },
+    "lib/forge-std/src/StdConstants.sol": {
+      "keccak256": "0xdee8966717b8a40d2b0c365441a89c89120c3e193c84c2ebc99d0e60c5593878",
+      "urls": [
+        "lib/forge-std/src/StdConstants.sol"
+      ]
+    },
+    "lib/forge-std/src/StdError.sol": {
+      "keccak256": "0x1274b8ec8ed37e420f0e9f64487b22abb8270d3e23402b24c6f3427aadd2bbf5",
+      "urls": [
+        "lib/forge-std/src/StdError.sol"
+      ]
+    },
+    "lib/forge-std/src/StdInvariant.sol": {
+      "keccak256": "0x8999fb9f9f30410c779b4228fde60778f1f699616b7eb7126050cfd2c25fa37b",
+      "urls": [
+        "lib/forge-std/src/StdInvariant.sol"
+      ]
+    },
+    "lib/forge-std/src/StdJson.sol": {
+      "keccak256": "0xce13663a643b3a1db69a03865bb0c97cd79d392074b2ee2f0bd8e2c808087a52",
+      "urls": [
+        "lib/forge-std/src/StdJson.sol"
+      ]
+    },
+    "lib/forge-std/src/StdMath.sol": {
+      "keccak256": "0x5aaf49ec4cf5498a723390c0f3c62ce28afe8ba02b570c3e224d7c5efe08fde5",
+      "urls": [
+        "lib/forge-std/src/StdMath.sol"
+      ]
+    },
+    "lib/forge-std/src/StdStorage.sol": {
+      "keccak256": "0x85290fc3df17c1c59b86bd3479d9619f9b99e97faeb30f617bced925a0a49bf0",
+      "urls": [
+        "lib/forge-std/src/StdStorage.sol"
+      ]
+    },
+    "lib/forge-std/src/StdStyle.sol": {
+      "keccak256": "0x07d838e46fca86930c9a4060dcaeb5e6a4494de77af5bfbff485f0a8ea7decdc",
+      "urls": [
+        "lib/forge-std/src/StdStyle.sol"
+      ]
+    },
+    "lib/forge-std/src/StdToml.sol": {
+      "keccak256": "0x0be37e621781ad6ee0ad12127ad49df3765844562192d196dfa7662207b1c44f",
+      "urls": [
+        "lib/forge-std/src/StdToml.sol"
+      ]
+    },
+    "lib/forge-std/src/StdUtils.sol": {
+      "keccak256": "0xd8583c467ce988619f04bed294e167e31a7e91c7d6e025d33ca0b6754149c147",
+      "urls": [
+        "lib/forge-std/src/StdUtils.sol"
+      ]
+    },
+    "lib/forge-std/src/Test.sol": {
+      "keccak256": "0x85ec743febe9bc173a5382cab22334b44daa3fb19615f4bf2bf9000525d74a81",
+      "urls": [
+        "lib/forge-std/src/Test.sol"
+      ]
+    },
+    "lib/forge-std/src/Vm.sol": {
+      "keccak256": "0x11aff2ee8ef31d9f95853b77f806d89c0028a4414969bd5f8d38d22b37f50f72",
+      "urls": [
+        "lib/forge-std/src/Vm.sol"
+      ]
+    },
+    "lib/forge-std/src/console.sol": {
+      "keccak256": "0x34ab72d2cb477b3936063ba4b12dee8bb90f8e4546ea69d28786263e5474127d",
+      "urls": [
+        "lib/forge-std/src/console.sol"
+      ]
+    },
+    "lib/forge-std/src/console2.sol": {
+      "keccak256": "0x27ce53a34b674228d19bd57c1a38f20818b5f88fccd0a69c88cdd086a0ded1d6",
+      "urls": [
+        "lib/forge-std/src/console2.sol"
+      ]
+    },
+    "lib/forge-std/src/interfaces/IMulticall3.sol": {
+      "keccak256": "0x946a8ca9f2e2c69d9d70280de4b599b6396c18770d290bc0506572e66a316e42",
+      "urls": [
+        "lib/forge-std/src/interfaces/IMulticall3.sol"
+      ]
+    },
+    "lib/forge-std/src/safeconsole.sol": {
+      "keccak256": "0xfe5517cddd00783f6d2e1c1c17accb3f431c528ad54aef41369be603afbc784a",
+      "urls": [
+        "lib/forge-std/src/safeconsole.sol"
+      ]
+    },
+    "node_modules/@openzeppelin/contracts/interfaces/IERC1271.sol": {
+      "keccak256": "0x4aaaf1c0737dd16e81f0d2b9833c549747a5ede6873bf1444bc72aa572d03e98",
+      "urls": [
+        "node_modules/@openzeppelin/contracts/interfaces/IERC1271.sol"
+      ]
+    },
+    "node_modules/@openzeppelin/contracts/utils/Panic.sol": {
+      "keccak256": "0xf7fe324703a64fc51702311dc51562d5cb1497734f074e4f483bfb6717572d7a",
+      "urls": [
+        "node_modules/@openzeppelin/contracts/utils/Panic.sol"
+      ]
+    },
+    "node_modules/@openzeppelin/contracts/utils/Strings.sol": {
+      "keccak256": "0x725209b582291bb83058e3078624b53d15a133f7401c30295e7f3704181d2aed",
+      "urls": [
+        "node_modules/@openzeppelin/contracts/utils/Strings.sol"
+      ]
+    },
+    "node_modules/@openzeppelin/contracts/utils/cryptography/ECDSA.sol": {
+      "keccak256": "0x69f54c02b7d81d505910ec198c11ed4c6a728418a868b906b4a0cf29946fda84",
+      "urls": [
+        "node_modules/@openzeppelin/contracts/utils/cryptography/ECDSA.sol"
+      ]
+    },
+    "node_modules/@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol": {
+      "keccak256": "0x4515543bc4c78561f6bea83ecfdfc3dead55bd59858287d682045b11de1ae575",
+      "urls": [
+        "node_modules/@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol"
+      ]
+    },
+    "node_modules/@openzeppelin/contracts/utils/cryptography/SignatureChecker.sol": {
+      "keccak256": "0xbdc3bb48ccedb818cd75a6d74a16df55a822e9f6d3cc54c59f576f10aab67b5f",
+      "urls": [
+        "node_modules/@openzeppelin/contracts/utils/cryptography/SignatureChecker.sol"
+      ]
+    },
+    "node_modules/@openzeppelin/contracts/utils/math/Math.sol": {
+      "keccak256": "0xa00be322d7db5786750ce0ac7e2f5b633ac30a5ed5fa1ced1e74acfc19acecea",
+      "urls": [
+        "node_modules/@openzeppelin/contracts/utils/math/Math.sol"
+      ]
+    },
+    "node_modules/@openzeppelin/contracts/utils/math/SafeCast.sol": {
+      "keccak256": "0x195533c86d0ef72bcc06456a4f66a9b941f38eb403739b00f21fd7c1abd1ae54",
+      "urls": [
+        "node_modules/@openzeppelin/contracts/utils/math/SafeCast.sol"
+      ]
+    },
+    "node_modules/@openzeppelin/contracts/utils/math/SignedMath.sol": {
+      "keccak256": "0xb1970fac7b64e6c09611e6691791e848d5e3fe410fa5899e7df2e0afd77a99e3",
+      "urls": [
+        "node_modules/@openzeppelin/contracts/utils/math/SignedMath.sol"
+      ]
+    },
+    "src/ProvianBreakRecoveryHistory.sol": {
+      "keccak256": "0x5fb6ee97dfdf72ea4a42e4da9d72bf126f794f5a003c6d0fa0bd02d9fd6343a3",
+      "urls": [
+        "src/ProvianBreakRecoveryHistory.sol"
+      ]
+    },
+    "src/ProvianHashAccount.sol": {
+      "keccak256": "0x1e760b780f2cfe2956643ddd995fa606a9e397ec0b8fdbedd3026ec14fd50410",
+      "urls": [
+        "src/ProvianHashAccount.sol"
+      ]
+    },
+    "src/ProvianHashAccountFactory.sol": {
+      "keccak256": "0x37d2bf0d6c4cd3a20c2de85005e0765d0d2ccd0da1f9dd99a353f774e24c3cae",
+      "urls": [
+        "src/ProvianHashAccountFactory.sol"
+      ]
+    },
+    "src/ProvianMemberRecoursePool.sol": {
+      "keccak256": "0xaf6768670d0de867f4f69a58e7d1377b9853fdd7b8efa22b28c80f86075522a7",
+      "urls": [
+        "src/ProvianMemberRecoursePool.sol"
+      ]
+    },
+    "src/ProvianMemberSettlement.sol": {
+      "keccak256": "0xb9004087428a4e181da7d5393801cdd15185915e47dacd1ca0c82907e867c9e5",
+      "urls": [
+        "src/ProvianMemberSettlement.sol"
+      ]
+    },
+    "src/ProvianPVT9.sol": {
+      "keccak256": "0xe2f61b1481d3ce9f52c3fe8c48dc5b3faa1314df159a1eef787e7079720a8cc4",
+      "urls": [
+        "src/ProvianPVT9.sol"
+      ]
+    },
+    "src/ProvianProtocolPointer.sol": {
+      "keccak256": "0xb7b96917b4275245f17b98a4bae68de689694462c23fb0443126325697881194",
+      "urls": [
+        "src/ProvianProtocolPointer.sol"
+      ]
+    },
+    "src/ProvianRecourseEligibilityVerifier.sol": {
+      "keccak256": "0x1b8413802fd0dce0b183614d7e1593e1967d47c92dd1d0ce30109325ff1142f8",
+      "urls": [
+        "src/ProvianRecourseEligibilityVerifier.sol"
+      ]
+    },
+    "src/ProvianRecourseKernel.sol": {
+      "keccak256": "0xeba7464af35945d5a3cc413b0a730588d3a4ae7642a1ea950a4841fb73840076",
+      "urls": [
+        "src/ProvianRecourseKernel.sol"
+      ]
+    },
+    "src/ProvianRecoveryHistory.sol": {
+      "keccak256": "0xd956dcd40fe42db7dacc8b577af3874d6c3739af1584907943269d6536baf1f2",
+      "urls": [
+        "src/ProvianRecoveryHistory.sol"
+      ]
+    },
+    "src/ProvianRestorationAuthorization.sol": {
+      "keccak256": "0xdbf55291002ab46f7ab0220bf1e6e37655ce6346401dfa3b2666ba5349b9a7c5",
+      "urls": [
+        "src/ProvianRestorationAuthorization.sol"
+      ]
+    },
+    "src/ProvianSuccessionImporter.sol": {
+      "keccak256": "0x2c2d8bd9720518848819aa6eafde3b6b8af6885cd449c322ab4b2397f214933d",
+      "urls": [
+        "src/ProvianSuccessionImporter.sol"
+      ]
+    },
+    "src/RecourseAddressConsent.sol": {
+      "keccak256": "0xabb6fa770c6168bf9b5d0d9edbfcae2f498bbc448f3f9d12b4dd5fccc23f42c7",
+      "urls": [
+        "src/RecourseAddressConsent.sol"
+      ]
+    },
+    "src/RecourseClaimValidation.sol": {
+      "keccak256": "0x7f25e7246430b5c4d31dbb6e4b084007de50d4a6a982d44a500b0e0e95a3a05d",
+      "urls": [
+        "src/RecourseClaimValidation.sol"
+      ]
+    },
+    "src/RecourseIssuanceTickets.sol": {
+      "keccak256": "0x6ac229ca396f4cc41447d2c3f4d623801c13057ea9824a6fa5e341fbc147f2b8",
+      "urls": [
+        "src/RecourseIssuanceTickets.sol"
+      ]
+    },
+    "src/RecourseMembershipRules.sol": {
+      "keccak256": "0x99c8569017bc307061b823a1d50f77f6caaff3f40c93876b6d9f44f69dd6ac3a",
+      "urls": [
+        "src/RecourseMembershipRules.sol"
+      ]
+    },
+    "src/RecourseMonthlyAccounting.sol": {
+      "keccak256": "0xf014c19ce6632d6be05262d9e00c97c3b9c3287cefd4c35b06f6dd0ce46c08f7",
+      "urls": [
+        "src/RecourseMonthlyAccounting.sol"
+      ]
+    },
+    "src/RecourseOwnerAuthorization.sol": {
+      "keccak256": "0x37e9fa853dcf1c15314a64fe402897e0e90afc41ce9934f9a97cb100a26d2fb6",
+      "urls": [
+        "src/RecourseOwnerAuthorization.sol"
+      ]
+    },
+    "src/RecoursePoolHistory.sol": {
+      "keccak256": "0x9bf958ec7d91bae7dcf9d108af56aaf7f3bea9a416e749d120eaf66ec98c4673",
+      "urls": [
+        "src/RecoursePoolHistory.sol"
+      ]
+    },
+    "src/RecourseReserveAccounting.sol": {
+      "keccak256": "0x9c2a6c75e34276d8c61be9174f2eb4671cc84cca4e8b2d2a16aafa938fadac2d",
+      "urls": [
+        "src/RecourseReserveAccounting.sol"
+      ]
+    },
+    "src/RecourseStandingConsent.sol": {
+      "keccak256": "0x59a7c2bff00c0a49e2f35af1d3f62f499af06afd1eb263b3a396fb990da0b5d8",
+      "urls": [
+        "src/RecourseStandingConsent.sol"
+      ]
+    },
+    "src/crypto/ProvianOwnerProofVerifier.sol": {
+      "keccak256": "0xd14b82ac85f75158603b418f9c549695d6a255e5f9cc8e9b8936833668e0c736",
+      "urls": [
+        "src/crypto/ProvianOwnerProofVerifier.sol"
+      ]
+    },
+    "src/crypto/SlhDsaSha2128s.sol": {
+      "keccak256": "0x3fd978fae913ccd39622083ea2f12ffe5d9eef3d21e7b1aa4d5e0dde2d2a3d06",
+      "urls": [
+        "src/crypto/SlhDsaSha2128s.sol"
+      ]
+    },
+    "src/interfaces/IPVT9Verifiers.sol": {
+      "keccak256": "0xfe6d2d1b09d39a8034e8e50aa9c17abe1b63397b0f7f675d9b86dd9538676627",
+      "urls": [
+        "src/interfaces/IPVT9Verifiers.sol"
+      ]
+    },
+    "src/libraries/FullPrecisionMath.sol": {
+      "keccak256": "0xa9cb531b922691a23d8482eb48a6893838bea1c9d489f0b9ea8a768786ae1e33",
+      "urls": [
+        "src/libraries/FullPrecisionMath.sol"
+      ]
+    }
+  },
+  "settings": {
+    "remappings": [
+      "@openzeppelin/contracts/=node_modules/@openzeppelin/contracts/",
+      "forge-std/=lib/forge-std/src/"
+    ],
+    "optimizer": {
+      "enabled": true,
+      "runs": 200
+    },
+    "metadata": {
+      "useLiteralContent": false,
+      "bytecodeHash": "ipfs",
+      "appendCBOR": true
+    },
+    "outputSelection": {
+      "src/ProvianRecourseKernel.sol": {
+        "ProvianRecourseKernel": [
+          "abi",
+          "evm.bytecode.object",
+          "evm.deployedBytecode.object",
+          "metadata"
+        ]
+      }
+    },
+    "evmVersion": "cancun",
+    "viaIR": true,
+    "libraries": {}
+  }
+}
