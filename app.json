@@ -35,7 +35,7 @@
       "entitlements": {
         "aps-environment": "production"
       },
-      "buildNumber": "2026120801"
+      "buildNumber": "2026120802"
     },
     "android": {
       "adaptiveIcon": {
@@ -45,7 +45,7 @@
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
       "package": "com.provian.wallet",
-      "versionCode": 152,
+      "versionCode": 153,
       "googleServicesFile": "./config/firebase/google-services.json",
       "permissions": [
         "INTERNET",
