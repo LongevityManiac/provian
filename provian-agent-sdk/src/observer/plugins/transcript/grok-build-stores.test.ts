@@ -190,9 +190,9 @@ describe.skipIf(!sqlite)('Grok Build desktop app: its SQLite conversation rows m
     statePath = path.join(dir, '.provian', 'provider-session-state.json');
     clock = Date.now(); running = true;
   });
-  const make = async (): Promise<ProviderSessionPlugin> => {
+  const make = async (tables: () => string[] = () => [db]): Promise<ProviderSessionPlugin> => {
     const procs = (): RunningProcess[] => running ? [{ pid: 920_001, comm: 'Cursor', realExe: '/Applications/Cursor.app/Contents/MacOS/Cursor', argv: ['Cursor'] }] : [];
-    const p = new ProviderSessionPlugin({ roots: () => [appSupport], statePath, now, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')), processes: procs, tableStores: () => [db] });
+    const p = new ProviderSessionPlugin({ roots: () => [appSupport], statePath, now, registry: new ProgramWitnessRegistry(path.join(dir, '.provian', 'program-witnesses.json')), processes: procs, tableStores: tables });
     await p.init(fakeObserver());
     return p;
   };
@@ -273,10 +273,14 @@ describe.skipIf(!sqlite)('Grok Build desktop app: its SQLite conversation rows m
   });
 
   it('RED: deleting the latest rows never reads back into what the table held when first seen', async () => {
-    // A step finished just before the lane first saw the table: history, whatever its time.
-    put(`bubbleId:${C}:pre`, toolStep(`${R1}-0`, 'completed', clock - 1_000));
-    const p = await make();
+    // The app is seen running before the lane first sees its table; a step finished in between is
+    // history (live and sighted, yet before the first sight), and must never be read.
+    let seeTable = false;
+    const p = await make(() => seeTable ? [db] : []);
     await p.rescan();
+    clock += 2_000; await p.rescan();
+    put(`bubbleId:${C}:pre`, toolStep(`${R1}-0`, 'completed', clock - 500));
+    seeTable = true; clock += 1_000; await p.rescan();
     const t = clock + 1_000;
     for (let i = 0; i < 3; i++) put(`bubbleId:old-chat:${i}`, textStep(t + i));
     clock = t + 100; await p.rescan();
