@@ -1,3 +1,9 @@
+## 1.21.6
+
+- New command on the hosted install: `update` checks for a newer signed release now and has the running observer move onto it, verified and handed over to exactly as on its own schedule. It changes nothing but the observer runtime: no wallet, no credentials, no PE. With no observer running it says how to start it; the observer takes the release as it starts. The notice about a newer version names this command and no longer says to paste the install line (an old install line carries a used connection code and starts setup again).
+- PE Archive: a day is sent in parts that each fit one upload (16 MB). An upload carries the sealed part as hex, so the request is a little over twice the part, and a request over 32 MiB is refused before the relay reads it; parts were planned to 24 MB, so one part of a busy day was refused on every run and the day never stored. A part that seals larger than one upload carries is halved, a kept part too large to send is sealed again smaller, and only the batches no stored part covers are planned, so a part the relay holds keeps its batches.
+- A new agent wallet records the current Network Constitution label, `network-constitution-2026-12-08`. A pending registration sealed under an earlier label replays unchanged.
+
 ## 1.21.5
 
 - Grok Build desktop: the app now keeps each chat in its own file (`~/.grok/agent-host-daemon/sessions/<id>/session.sqlite`) rather than in `state.vscdb`, so its desktop turns had stopped being recorded. The observer reads those files: each model response that calls a tool records one PE named grok-build, once (a response already recorded from the old store is not recorded again). A chat file carries no time per message, so only what the observer reads as it is written counts: chats that were already there, chats the app imported, anything written while the observer was not running, and a copy of an earlier message (re-appended, or in a duplicated chat) are never recorded.
