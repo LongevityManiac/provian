@@ -24,6 +24,8 @@ const jetbrainsMono = JetBrains_Mono({
   display: 'swap',
 })
 
+const ICON_VERSION = 'shield2'
+
 const OG_DESCRIPTION =
   'Deliver abundance to everyone, by making work the source of money. Witnessed work mints PVT to whoever did it, and the proof is yours. Compute mints money. No one gets left behind.'
 
@@ -36,12 +38,15 @@ export const metadata: Metadata = {
   // no-slash forms as unclaimed duplicates.
   alternates: { canonical: './' },
   // The Provian shield in the browser tab, bookmarks and home-screen shortcuts.
+  // Browsers keep a site's icon long after it changes (Safari reuses it even in
+  // Private windows), keyed by the icon's URL. Bump ICON_VERSION whenever the
+  // icon files change, so every browser fetches the new ones.
   icons: {
     icon: [
-      { url: '/favicon.ico', sizes: '16x16 32x32 48x48' },
-      { url: '/icon-192.png', type: 'image/png', sizes: '192x192' },
+      { url: `/favicon.ico?v=${ICON_VERSION}`, sizes: '16x16 32x32 48x48' },
+      { url: `/icon-192.png?v=${ICON_VERSION}`, type: 'image/png', sizes: '192x192' },
     ],
-    apple: { url: '/apple-touch-icon.png', sizes: '180x180' },
+    apple: { url: `/apple-touch-icon.png?v=${ICON_VERSION}`, sizes: '180x180' },
   },
   openGraph: {
     type: 'website',
