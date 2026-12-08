@@ -150,7 +150,7 @@ export interface IntentContext {
 // ============================================================================
 
 /** Version recorded with a new wallet's optional Network Constitution acceptance. */
-export const NETWORK_CONSTITUTION_VERSION = 'network-constitution-2026-12-02';
+export const NETWORK_CONSTITUTION_VERSION = 'network-constitution-2026-12-08';
 export const APPROVED_NETWORK_CONSTITUTION_VERSIONS = [
   NETWORK_CONSTITUTION_VERSION,
 ] as const;
