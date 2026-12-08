@@ -973,6 +973,9 @@ export interface SelfUpdateLoopHandle {
  * an old release after a transient mismatch — it self-recovers within a minute, no
  * operator kickstart. Any terminal outcome (no newer release, node too old, a
  * signature/structure rejection) resets to the slow poll.
+ *
+ * Every wait runs on the clock (`RELEASE_CLOCK_TICK_MS`): a machine that was asleep or suspended
+ * past its next check runs that check within one tick of waking.
  */
 /**
  * item 2 (ops-dashboard build): the daemon's LAST self-update outcome, shared module-locally so
@@ -1134,6 +1137,9 @@ export function gracefulSelfUpdateReExec(
   };
 }
 
+/** How often the release loop looks at the clock (local only; nothing is sent unless a check is due). */
+export const RELEASE_CLOCK_TICK_MS = 60 * 1000;
+
 export function startSelfUpdateLoop(
   observer: ProvianObserver,
   config: SelfUpdateConfig,
@@ -1156,10 +1162,26 @@ export function startSelfUpdateLoop(
 
   let backoffMs = RELEASE_RETRY_INTERVAL_MS;
 
+  // The wait is measured by the CLOCK, on a short tick, never by one long timer. A machine that
+  // sleeps or is suspended stops its timers, so one 6-hour timer does not end on a box that is only
+  // awake for minutes at a time, and that box rests on an old release for days. A check is due when
+  // the clock says the wait is over, or when that much time has run awake (so a clock set back never
+  // delays a check). The tick itself is local: nothing is sent unless a check is due.
   const schedule = (ms: number): void => {
     if (stopped) return;
-    timer = setTimeout(tick, ms);
-    if (typeof timer.unref === 'function') timer.unref();
+    const dueAtMs = Date.now() + ms;
+    let awakeMs = 0;
+    const arm = (): void => {
+      if (stopped) return;
+      const step = Math.max(1, Math.min(RELEASE_CLOCK_TICK_MS, ms - awakeMs));
+      timer = setTimeout(() => {
+        awakeMs += step;
+        if (Date.now() >= dueAtMs || awakeMs >= ms) void tick();
+        else arm();
+      }, step);
+      if (typeof timer.unref === 'function') timer.unref();
+    };
+    arm();
   };
   const tick = async (): Promise<void> => {
     // runSelfUpdateOnce never throws by contract; guard anyway so a surprise

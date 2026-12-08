@@ -13,7 +13,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { startSelfUpdateLoop, type SelfUpdateLoopHandle } from './run-daemon';
+import { startSelfUpdateLoop, RELEASE_CLOCK_TICK_MS, type SelfUpdateLoopHandle } from './run-daemon';
 import { RELEASE_RETRY_INTERVAL_MS } from './self-update';
 
 const SLOW = 6 * 60 * 60 * 1000;
@@ -87,5 +87,78 @@ describe('startSelfUpdateLoop cadence ((1B))', () => {
     handle.stop();
     await vi.advanceTimersByTimeAsync(RELEASE_RETRY_INTERVAL_MS * 5 + SLOW);
     expect(manifest).toHaveBeenCalledTimes(1); // stopped — never ticked again
+  });
+
+  // A suspended machine: the clock moves on and no timer runs. `vi.setSystemTime` moves the clock
+  // without firing a timer, which is what a suspend does to a process.
+  describe('the wait is measured by the clock', () => {
+    const noManifest = () => vi.fn<() => Promise<{ body: unknown; bytes: number; pending?: boolean }>>()
+      .mockRejectedValue(new Error('ECONNREFUSED')); // -> no_manifest (terminal): the slow poll
+
+    it('a machine suspended past its next check runs it within one clock tick of waking', async () => {
+      const manifest = noManifest();
+      handle = startSelfUpdateLoop(observerWith(manifest), { targetPath: target, pollIntervalMs: SLOW });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(manifest).toHaveBeenCalledTimes(1);
+
+      // Ten minutes awake, then suspended for the whole poll interval.
+      await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+      vi.setSystemTime(Date.now() + SLOW);
+      expect(manifest).toHaveBeenCalledTimes(1); // suspended: nothing ran
+
+      await vi.advanceTimersByTimeAsync(RELEASE_CLOCK_TICK_MS);
+      expect(manifest).toHaveBeenCalledTimes(2); // awake for one tick: the overdue check ran
+
+      // The next wait starts from that check: another tick awake does not check again.
+      await vi.advanceTimersByTimeAsync(RELEASE_CLOCK_TICK_MS * 5);
+      expect(manifest).toHaveBeenCalledTimes(2);
+    });
+
+    it('CONTROL: the same time awake with no suspend does not check (the clock, not the tick, makes it due)', async () => {
+      const manifest = noManifest();
+      handle = startSelfUpdateLoop(observerWith(manifest), { targetPath: target, pollIntervalMs: SLOW });
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(10 * 60 * 1000 + RELEASE_CLOCK_TICK_MS);
+      expect(manifest).toHaveBeenCalledTimes(1);
+    });
+
+    it('many short wakes add up: a box awake a few minutes at a time still checks once the interval has passed', async () => {
+      const manifest = noManifest();
+      handle = startSelfUpdateLoop(observerWith(manifest), { targetPath: target, pollIntervalMs: SLOW });
+      await vi.advanceTimersByTimeAsync(0);
+      // Twelve wakes of three minutes, each followed by 27 minutes suspended: 36 minutes awake, 6 hours on the clock.
+      for (let i = 0; i < 11; i += 1) {
+        await vi.advanceTimersByTimeAsync(3 * 60 * 1000);
+        vi.setSystemTime(Date.now() + 27 * 60 * 1000);
+      }
+      expect(manifest).toHaveBeenCalledTimes(1); // 5 h 30 min on the clock: not due yet
+      await vi.advanceTimersByTimeAsync(3 * 60 * 1000);
+      vi.setSystemTime(Date.now() + 27 * 60 * 1000);
+      await vi.advanceTimersByTimeAsync(RELEASE_CLOCK_TICK_MS);
+      expect(manifest).toHaveBeenCalledTimes(2);
+    });
+
+    it('a clock set back never delays a check: it still runs after the interval awake', async () => {
+      const manifest = noManifest();
+      handle = startSelfUpdateLoop(observerWith(manifest), { targetPath: target, pollIntervalMs: SLOW });
+      await vi.advanceTimersByTimeAsync(0);
+      vi.setSystemTime(Date.now() - 24 * 60 * 60 * 1000);
+      await vi.advanceTimersByTimeAsync(SLOW - 1);
+      expect(manifest).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(manifest).toHaveBeenCalledTimes(2);
+    });
+
+    it('a transient retry is not stretched or shortened by the clock tick', async () => {
+      const manifest = vi.fn<() => Promise<{ body: unknown; bytes: number; pending?: boolean }>>()
+        .mockResolvedValue({ body: null, bytes: 0, pending: true });
+      handle = startSelfUpdateLoop(observerWith(manifest), { targetPath: target, pollIntervalMs: SLOW });
+      await vi.advanceTimersByTimeAsync(0);
+      // Retries at 1, then 2, then 4 minutes after the one before: 1, 3 and 7 minutes in.
+      await vi.advanceTimersByTimeAsync(RELEASE_RETRY_INTERVAL_MS * 7 - 1);
+      expect(manifest).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(manifest).toHaveBeenCalledTimes(4);
+    });
   });
 });
