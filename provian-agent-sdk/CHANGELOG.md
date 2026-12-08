@@ -1,3 +1,7 @@
+## 1.21.2
+
+- Perplexity: a new chat's page (`/search/new/<id>`, before the chat has a thread) is a new-chat page with no thread id, so desktop chat capture reads that chat and its thread as one session, and the session-id health never reports that page as missing an id.
+
 ## 1.21.1
 
 - The observer reports, in its capture-health report, any listed AI tool whose work it sees written but does not witness: its session records hold no tool-calling response the reader recognizes, or its responses are refused because the tool is never seen running. Tool names and reasons only.
