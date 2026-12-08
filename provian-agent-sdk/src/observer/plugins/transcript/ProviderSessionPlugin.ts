@@ -51,6 +51,24 @@
  * each row written since (a replaced row comes back as a new last row), each finished tool step a
  * record timed at its completion. The same liveness, sightings and once-only rules apply.
  *
+ * Its newer versions hand each chat to an agent host that keeps it in its own SQLite file
+ * (`~/.grok/agent-host-daemon/sessions/<id>/session.sqlite`): `agentHost:prompt:<n>` rows name, in
+ * order, the content-addressed blob of each chat message, and an assistant message that calls tools is
+ * one response. A message carries no time of its own; the session's own last-write time
+ * (`listingProjection.updatedAtMs`, which the app sets on every write) stands for each message read
+ * from it, so a copied-in or imported session, its time old, is refused as before. Because that time is
+ * the session's, not the message's, only what the lane reads as it is written counts: a session the
+ * lane found already there when it first saw the folder, one the app imported (its origin not the agent
+ * host's own), and one created while the lane was not reading (a pass more than AGENT_HOST_PASS_GAP_MS
+ * after the one before) are history, read on only from their end; and messages written while the lane
+ * was not reading are skipped, never read. The lane counts a chat by the app's own message numbers,
+ * never by row: a number it has passed over is never read again, however the app rewrites or renumbers
+ * that row; and a chat whose messages below that point change at all (an insert, deletion, edit or
+ * renumbering, which may move older work past it) is passed over to its end, nothing in it read that
+ * pass. A message whose blob another message names too (in that chat or any other, or any chat the lane
+ * indexed before, deleted since or not: a message re-appended, a chat duplicated) is a copy and passed over: a model's new response names a blob of its
+ * own, its call ids its own. An edited prompt answered again is missed, never minted. Its program is the desktop app's: it mints only while the app runs.
+ *
  * What it mints: one `agent_tool_orchestration` PE per model response that calls a tool — the lane
  * groups a response a store saved block by block (one response id) or item by item (consecutive call
  * items, until a tool output, reasoning or message item ends it), and emits it
@@ -64,6 +82,7 @@
  * before it is emitted, so a response another lane already witnessed is never emitted again; its relay
  * turn id is the cross-lane call-id anchor.
  */
+import { SeenBlobs } from './agent-host-seen';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -154,6 +173,10 @@ interface State {
   sightings?: SightingsState;
   /** Table stores (Grok Build's desktop app): the row read to, and when the last read began. */
   tables?: Record<string, TableState>;
+  /** When the lane first saw the desktop agent host's sessions folder: a chat created before it is history. */
+  agentHostSeenAt?: number;
+  /** When the lane last read the agent host's sessions: a longer gap than AGENT_HOST_PASS_GAP_MS was not read live. */
+  agentHostPassAt?: number;
   /** Per listed AI tool: what was read from its stores since it last yielded a witnessed response. */
   toolWitness?: Record<string, ToolWitnessState>;
 }
@@ -180,6 +203,15 @@ interface TableState {
   seenAt?: number;
   /** The row at `rowid` when it was read (key and content digest): read again only once replaced. */
   lastKey?: string; lastDigest?: string;
+  /** An agent host chat counts by its own message numbers (`rowid` the last one done with): the last one
+   *  read; the first one a live pass reads (any between were written while the lane was not reading,
+   *  never read); the chat's time when the last was read; the blob each message past `rowid` named when
+   *  it was read (a restart reads again only those, and only while they still name it); and the time
+   *  verdicts of responses read but not yet done with, by their first message. */
+  readTo?: number; next?: number; readToAt?: number; held?: Record<string, string>; refusedStarts?: Record<string, LivenessRefusal>;
+  /** A digest of every message numbered below `next` (number and blob) when last read: any change there
+   *  (an insert, deletion, edit or renumbering) may move older work past `next`, so nothing is read then. */
+  prefix?: string;
 }
 /** How the records one read of one file is judged live. */
 interface ReadWindow {
@@ -253,6 +285,37 @@ export interface UnwitnessedTool { tool: string; reason: 'records_unread' | 'not
 
 /** The program the desktop chat stores belong to, named on every record they yield (their folder is still named Cursor). */
 export const GROK_BUILD_DESKTOP_LABEL = 'grok-build';
+/** The names the desktop stores go by, for the other-lane check (the folder's own name, then the program's). */
+const GROK_BUILD_DESKTOP_NAMES: readonly string[] = ['cursor', GROK_BUILD_DESKTOP_LABEL];
+/** Agent host sessions read in one pass at most (the most recently written first). */
+export const AGENT_HOST_SESSIONS_MAX = 200;
+/** Agent host chats whose messages are indexed (to tell a copied message from a new one) at most: with
+ *  more than this, no chat's new messages are read (a copy could not be told apart). */
+export const AGENT_HOST_INDEX_MAX = 5_000;
+const AGENT_HOST_SEEN_SAVE_MS = 60_000;
+/** A pass this long after the one before means the lane was not reading the agent host meanwhile. */
+export const AGENT_HOST_PASS_GAP_MS = 2 * 60_000;
+
+/** Where Grok Build's desktop agent host keeps one SQLite file per chat (null: no such folder). */
+export function grokBuildAgentHostSessionsDir(home = os.homedir()): string {
+  return path.join(home, '.grok', 'agent-host-daemon', 'sessions');
+}
+
+/** Every agent host chat file, most recently written first (null: the folder does not exist); at most AGENT_HOST_INDEX_MAX + 1. */
+export function grokBuildAgentHostSessions(dir: string): string[] | null {
+  let entries: fs.Dirent[];
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return null; }
+  const out: Array<{ db: string; at: number }> = [];
+  for (const e of entries) {
+    if (!e.isDirectory()) continue;
+    const db = path.join(dir, e.name, 'session.sqlite');
+    let at = 0;
+    try { at = fs.statSync(db).mtimeMs; } catch { continue; }
+    try { at = Math.max(at, fs.statSync(db + '-wal').mtimeMs); } catch { /* no write-ahead log */ }
+    out.push({ db, at });
+  }
+  return out.sort((a, b) => b.at - a.at).slice(0, AGENT_HOST_INDEX_MAX + 1).map(x => x.db);
+}
 
 export function grokBuildDesktopStores(home = os.homedir(), platform = process.platform, env = process.env): string[] {
   const base = platform === 'darwin' ? path.join(home, 'Library', 'Application Support')
@@ -354,6 +417,8 @@ export function recordTime(record: unknown): number | null {
   const r = record as Record<string, unknown>;
   // Grok Build's terminal tool times each update to the microsecond beside a whole-second `timestamp`.
   if (typeof r.timestamp_us === 'number' && Number.isFinite(r.timestamp_us)) return Math.floor(r.timestamp_us / 1000);
+  // A Grok Build desktop agent host message has no time; its session's own last-write time stands for it.
+  if (typeof r.agentHostUpdatedAtMs === 'number' && Number.isFinite(r.agentHostUpdatedAtMs)) return r.agentHostUpdatedAtMs;
   // A Grok Build desktop tool step is written finished at its completion time.
   if (r.toolFormerData && typeof r.toolFormerData === 'object' && typeof r.completedAtMs === 'number' && Number.isFinite(r.completedAtMs)) return r.completedAtMs;
   for (const k of ['timestamp', 'created_at', 'createdAt', 'createTime', 'created', 'time', 'ts']) {
@@ -394,6 +459,8 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   private readonly aiTools: readonly AiToolIdentity[];
   /** Table stores to read (Grok Build's desktop `state.vscdb`). */
   private readonly tableStores: () => string[];
+  /** The desktop agent host's sessions folder (one SQLite file per chat; null: none read). */
+  private readonly agentHostDir: string | null;
   /** Per table store: each row read (key to content digest), so an unchanged row read again is skipped. */
   private readonly seenRows = new Map<string, Map<string, string>>();
   /** When the lane saw each watched program running; recorded once per pass. */
@@ -423,7 +490,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   /** A tool-calling response was recognized while the process lane held the machine: move it at the end of this pass. */
   private moveDue = false;
 
-  constructor(options: { home?: string; roots?: () => string[]; statePath?: string; now?: () => number; registry?: ProgramWitnessRegistry; ledger?: () => TurnLedger; agentLane?: SessionLaneClaim; processes?: ProcessLister; birthMs?: (st: fs.Stats) => number; sightings?: SightingsState; aiTools?: readonly AiToolIdentity[]; tableStores?: () => string[] } = {}) {
+  constructor(options: { home?: string; roots?: () => string[]; statePath?: string; now?: () => number; registry?: ProgramWitnessRegistry; ledger?: () => TurnLedger; agentLane?: SessionLaneClaim; processes?: ProcessLister; birthMs?: (st: fs.Stats) => number; sightings?: SightingsState; aiTools?: readonly AiToolIdentity[]; tableStores?: () => string[]; agentHostDir?: string | null } = {}) {
     const home = options.home ?? os.homedir();
     this.statePath = options.statePath ?? path.join(home, '.provian', 'provider-session-state.json');
     this.now = options.now ?? Date.now;
@@ -435,6 +502,8 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     this.birthMs = options.birthMs ?? (st => fileBirthMs(st));
     this.aiTools = options.aiTools ?? KNOWN_AI_TOOLS;
     this.tableStores = options.tableStores ?? (() => grokBuildDesktopStores(home));
+    // Given its own roots (a test, a sandbox), the lane reads no agent host folder it was not given.
+    this.agentHostDir = options.agentHostDir ?? (options.roots && !options.home ? null : grokBuildAgentHostSessionsDir(home));
     // The claim cannot be read: read nothing (unknown = block).
     this.standDown = () => this.agentLane?.record() === 'unreadable';
     let loaded: State | null = null;
@@ -447,7 +516,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
 
   async init(observer: ProvianObserver): Promise<void> { this.observer = observer; }
   async start(): Promise<void> { this.queue = Object.values(this.state.pending); await this.rescan(); }
-  async stop(): Promise<void> { await this.polling; this.save(); }
+  async stop(): Promise<void> { await this.polling; this.save(); this.saveHostSeen(); }
   async finalize(): Promise<void> { this.save(); }
   setDeviceRegisteredAtMs(ms: number | null): void { this.deviceRegisteredAtMs = ms; }
   tick(_session: SessionState | null): PluginContribution | null {
@@ -593,7 +662,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       this.unreadableSince ??= this.now();
       if (!this.state.stoodDown && this.now() - this.unreadableSince < AGENT_LANE_UNREADABLE_GRACE_MS) return;
       if (!this.state.stoodDown) {
-        this.open.clear(); this.waiting.clear(); this.refusedAt.clear(); this.readPos.clear(); this.stamps.clear(); this.state.files = {}; this.state.tables = {}; delete this.state.toolWitness; this.seenRows.clear(); this.files = [];
+        this.open.clear(); this.waiting.clear(); this.refusedAt.clear(); this.readPos.clear(); this.stamps.clear(); this.state.files = {}; this.state.tables = {}; delete this.state.agentHostSeenAt; delete this.state.toolWitness; this.seenRows.clear(); this.files = [];
         this.state.stoodDown = true; this.save();
       }
       return;
@@ -603,7 +672,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       // The claim is readable again (or this lane last ran in a version that read nothing while the
       // process lane held the machine): read what is written from now on, nothing from before.
       this.state.stoodDown = false;
-      this.state.files = {}; this.state.tables = {}; delete this.state.toolWitness; this.seenRows.clear(); this.state.watermark = this.now(); this.files = []; this.lastDiscovery = -Infinity;
+      this.state.files = {}; this.state.tables = {}; delete this.state.agentHostSeenAt; delete this.state.toolWitness; this.seenRows.clear(); this.state.watermark = this.now(); this.files = []; this.lastDiscovery = -Infinity;
       delete this.state.lastDiscoveryAtMs;
     }
     delete this.state.cutDiscovery;
@@ -640,6 +709,29 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       }
       await turn();
     }
+    const hostSessions = this.agentHostDir === null ? null : grokBuildAgentHostSessions(this.agentHostDir);
+    if (hostSessions !== null) this.indexAgentHost(hostSessions);
+    if (hostSessions !== null) this.state.agentHostSeenAt ??= this.now();
+    // Was the lane reading the agent host just before this pass? If not, what was written meanwhile is history.
+    const prevPass = this.state.agentHostPassAt;
+    const live = prevPass !== undefined && this.now() - prevPass <= AGENT_HOST_PASS_GAP_MS ? prevPass : null;
+    for (const db of (hostSessions ?? []).slice(0, AGENT_HOST_SESSIONS_MAX)) {
+      const source = hash(db + '#agentHost');
+      const away = storeNamedFor(GROK_BUILD_DESKTOP_NAMES, otherLane);
+      // Another lane witnesses this program: each chat is kept at its end, read here again only from there.
+      if (away) this.forgetTool(GROK_BUILD_DESKTOP_LABEL);
+      try { await this.readAgentHostSession(db, source, away ? 'away' : live === null ? 'gap' : 'live', live); } catch (err) {
+        this.observer?.log('debug', 'capture.provider_sessions_agent_host_unreadable', { error: err instanceof Error ? err.message : String(err) });
+      }
+      await turn();
+    }
+    if (hostSessions !== null) {
+      this.state.agentHostPassAt = this.now();
+      // What this pass indexed counts as seen only now, after it was read.
+      for (const ref of this.hostSeenAdd) this.markHostSeen(ref);
+      this.hostSeenAdd = [];
+      if (this.now() - this.hostSeenSavedAt >= AGENT_HOST_SEEN_SAVE_MS) this.saveHostSeen();
+    }
     // Responses whose file has been quiet long enough are complete.
     for (const [source, p] of [...this.open]) if (this.now() - p.lastByteAt >= RESPONSE_SETTLE_MS) this.close(source);
     // Responses the sightings could not decide before: decided now, if they can be.
@@ -673,8 +765,10 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       // forgotten; the discovery that follows the cut finds it again.
       if (!file || !st || st.dev !== fsState.dev || st.ino !== fsState.ino) { delete this.state.files[source]; this.readPos.delete(source); continue; }
     }
-    // A table store is read on from its end, like a store first seen after the cut.
+    // A table store is read on from its end, like a store first seen after the cut; an agent host chat
+    // created after the cut is read whole.
     this.state.tables = {}; this.seenRows.clear();
+    this.state.agentHostSeenAt = cutMs;
     // A response open now began before the cut, wherever its remaining records fall.
     for (const p of this.open.values()) p.preCut = true;
     for (const list of this.waiting.values()) for (const p of list) p.preCut = true;
@@ -918,6 +1012,234 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     if (rows.length < TABLE_STORE_ROWS_PER_PASS) this.stamps.set(source, stamp);
   }
 
+  /** The blobs each agent host chat's messages name, as of its last change (by file stamp). */
+  private readonly hostRefs = new Map<string, { stamp: string; refs: Map<string, number> }>();
+  /** Whether the index holds every chat (false: too many to index, or one could not be read). */
+  private hostIndexWhole = false;
+
+  private static fileStamp(db: string): string | null {
+    try {
+      const st = fs.statSync(db);
+      let wal = '';
+      try { const w = fs.statSync(db + '-wal'); wal = `${w.size}:${w.mtimeMs}`; } catch { /* no write-ahead log */ }
+      return `${st.dev}:${st.ino}:${st.size}:${st.mtimeMs}:${wal}`;
+    } catch { return null; }
+  }
+
+  /** Blobs indexed this pass, marked seen once the pass has read. */
+  private hostSeenAdd: string[] = [];
+  /** Every blob indexed on an earlier pass, kept for good (null: not loaded yet). */
+  private hostSeen: SeenBlobs | null = null;
+  private hostSeenSavedAt = -Infinity;
+  /** Messages passed over as copies (kept for diagnosis). */
+  private hostCopies = 0;
+  private hostSeenSet(): SeenBlobs {
+    if (!this.hostSeen) {
+      try { this.hostSeen = new SeenBlobs(path.dirname(this.statePath)); } catch { this.hostSeen = new SeenBlobs(null); }
+    }
+    return this.hostSeen;
+  }
+  private hostSeenHas(ref: string): boolean { return this.hostSeenSet().has(ref); }
+  private markHostSeen(ref: string): void { this.hostSeenSet().add(ref); }
+  private saveHostSeen(): void {
+    if (!this.hostSeen?.dirty) return;
+    try { this.hostSeen.save(); this.hostSeenSavedAt = this.now(); } catch (err) {
+      this.observer?.log('debug', 'capture.provider_sessions_agent_host_seen_unsaved', { error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+
+  /** Index the blobs every agent host chat names, reading again only chats changed since. */
+  private indexAgentHost(dbs: readonly string[]): void {
+    let whole = dbs.length <= AGENT_HOST_INDEX_MAX && sqliteAvailability().available;
+    const listed = new Set(dbs.slice(0, AGENT_HOST_INDEX_MAX));
+    for (const db of [...this.hostRefs.keys()]) if (!listed.has(db)) this.hostRefs.delete(db);
+    for (const db of listed) {
+      const stamp = ProviderSessionPlugin.fileStamp(db);
+      if (stamp === null) { this.hostRefs.delete(db); continue; }
+      if (this.hostRefs.get(db)?.stamp === stamp) continue;
+      try {
+        const refs = new Map<string, number>();
+        const rows = withReadOnlyDb(db, h => h.prepare("SELECT value AS v FROM cursorDiskKV WHERE key LIKE 'agentHost:prompt:%'").all() as Array<{ v: string | Uint8Array | null }>);
+        for (const r of rows) {
+          const ref = r.v instanceof Uint8Array && r.v.length === 32 ? Buffer.from(r.v).toString('hex')
+            : typeof r.v === 'string' && /^[0-9a-f]{64}$/i.test(r.v) ? r.v.toLowerCase() : null;
+          if (ref) refs.set(ref, (refs.get(ref) ?? 0) + 1);
+        }
+        this.hostRefs.set(db, { stamp, refs });
+        for (const ref of refs.keys()) this.hostSeenAdd.push(ref);
+      } catch { this.hostRefs.delete(db); whole = false; }
+    }
+    this.hostIndexWhole = whole;
+  }
+
+  /**
+   * Whether a message's blob was named before: by any chat indexed on an earlier pass (kept for good in
+   * `SeenBlobs`, so a chat copied and its original deleted is still known), or by another chat as indexed now. A model's
+   * new response names a blob of its own (its call ids are its own); one named before is a copy (a
+   * message re-appended, a chat duplicated), never new work. (With the index not whole nothing new is
+   * read at all: see `moved`.) A copy within one chat in one pass is one response to the turn ledger.
+   */
+  private copiedMessage(ref: string, db: string): boolean {
+    if (this.hostSeenHas(ref)) return true;
+    for (const [other, e] of this.hostRefs) if (other !== db && e.refs.has(ref)) return true;
+    return false;
+  }
+
+  /**
+   * One desktop agent host chat, counted by its own message numbers (`agentHost:prompt:<n>`, each naming
+   * the content-addressed blob of one message): each message numbered past the last one read, read only
+   * while the lane is reading live, at the chat's time then. Found already there when the lane first saw the folder,
+   * imported, or created unseen, a chat is read on only from its end. After a pass that was not live
+   * (`mode` 'gap'), what was written meanwhile is never read; a response read live but not yet done with
+   * is read again after a restart (only the messages that still name the blobs read, at the time and
+   * with the verdict they had when read) and closes once quiet, with nothing more from the gap. While
+   * another lane witnesses the program (`mode` 'away'), each chat is kept at its end.
+   */
+  private async readAgentHostSession(db: string, source: string, mode: 'live' | 'gap' | 'away', livePrevPass: number | null): Promise<void> {
+    let st: fs.Stats;
+    try { st = fs.statSync(db); } catch { return; }
+    if (!sqliteAvailability().available) return;
+    let wal = '';
+    try { const w = fs.statSync(db + '-wal'); wal = `${w.size}:${w.mtimeMs}`; } catch { /* no write-ahead log */ }
+    const stamp = `${st.dev}:${st.ino}:${st.size}:${st.mtimeMs}:${wal}`;
+    const tables = this.state.tables ??= {};
+    let prior = tables[source];
+    if (this.stamps.get(source) === stamp && mode !== 'gap' && prior) return;
+    this.paths.set(source, db);
+    const readAt = this.now();
+    type H = Parameters<Parameters<typeof withReadOnlyDb>[1]>[0];
+    const rowText = (v: string | Uint8Array | null): string => typeof v === 'string' ? v : v instanceof Uint8Array ? Buffer.from(v).toString('utf8') : '';
+    const item = (h: H, key: string): Record<string, unknown> | null => {
+      const v = (h.prepare('SELECT value AS v FROM ItemTable WHERE key = ?').all(key) as Array<{ v: string | Uint8Array | null }>)[0]?.v ?? null;
+      try { const o = JSON.parse(rowText(v)) as unknown; return o && typeof o === 'object' && !Array.isArray(o) ? o as Record<string, unknown> : null; } catch { return null; }
+    };
+    // Every message row, by its number (the key's own: `agentHost:prompt:` is 17 characters), naming its blob.
+    const prompts = (h: H): Array<{ n: number; key: string; ref: string | null }> =>
+      (h.prepare("SELECT CAST(substr(key, 18) AS INTEGER) AS n, key AS k, value AS v FROM cursorDiskKV WHERE key LIKE 'agentHost:prompt:%' ORDER BY n").all() as Array<{ n: number | bigint; k: string; v: string | Uint8Array | null }>)
+        .map(r => ({
+          n: Number(r.n), key: r.k,
+          ref: r.v instanceof Uint8Array && r.v.length === 32 ? Buffer.from(r.v).toString('hex')
+            : typeof r.v === 'string' && /^[0-9a-f]{64}$/i.test(r.v) ? r.v.toLowerCase() : null,
+        }));
+    const topOf = (rows: Array<{ n: number }>): number => rows.length ? rows[rows.length - 1].n : -1;
+    const prefixOf = (rows: Array<{ n: number; ref: string | null }>, below: number): string =>
+      hash(rows.filter(r => r.n < below).map(r => `${r.n}:${r.ref ?? ''}`).join('\n'));
+    const msNum = (v: unknown): number | null => typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null;
+    const atEnd = (rows: Array<{ n: number; ref: string | null }>, label: string, seenAt: number): void => {
+      const top = topOf(rows);
+      tables[source] = { rowid: top, readTo: top, next: top + 1, readAt, label, seenAt, prefix: prefixOf(rows, top + 1) };
+      this.refusedAt.delete(source);
+      this.stamps.set(source, stamp);
+    };
+    if (mode === 'away') {
+      // Another lane witnesses it: nothing read here is kept, and the chat is held at its end.
+      this.open.delete(source); this.waiting.delete(source); this.seenRows.delete(source);
+      atEnd(withReadOnlyDb(db, prompts), prior?.label ?? GROK_BUILD_DESKTOP_LABEL, prior?.seenAt ?? readAt);
+      return;
+    }
+    if (!prior) {
+      const head = withReadOnlyDb(db, h => ({ rows: prompts(h), manifest: item(h, 'agentHost:sessionManifest') }));
+      const createdAt = msNum(head.manifest?.createdAtMs);
+      const seenFolder = this.state.agentHostSeenAt;
+      // Read whole only a chat the agent host itself began (not one it imported), after the lane first saw
+      // the folder, while the lane was reading (created since its previous pass, that pass recent).
+      const createdLive = createdAt !== null && seenFolder !== undefined && createdAt > seenFolder
+        && head.manifest?.origin === 'host-native'
+        && mode === 'live' && livePrevPass !== null && createdAt >= livePrevPass - LIVE_WRITE_LAG_MS;
+      if (!createdLive) {
+        // There before the lane saw the folder, imported, created unseen, or its creation unknown: history.
+        atEnd(head.rows, GROK_BUILD_DESKTOP_LABEL, readAt);
+        return;
+      }
+      // Created since: read whole, its records timed no earlier than its creation.
+      prior = tables[source] = { rowid: -1, readTo: -1, next: 0, seenAt: createdAt!, readAt: createdAt!, label: GROK_BUILD_DESKTOP_LABEL, prefix: prefixOf([], 0) };
+    }
+    const done = prior.rowid;
+    const readTo = Math.max(prior.readTo ?? done, done);
+    const next = Math.max(prior.next ?? readTo + 1, readTo + 1);
+    const live = mode === 'live';
+    let seen = this.seenRows.get(source);
+    if (!seen) this.seenRows.set(source, seen = new Map());
+    const snap = withReadOnlyDb(db, h => {
+      const rows = prompts(h);
+      // Everything below `next` as it was: only then is what follows it new (a state with no digest: unknown).
+      // With the index of every chat's messages not whole, a copy could not be told apart: as if moved.
+      const moved = prior!.prefix === undefined || prefixOf(rows, next) !== prior!.prefix || !this.hostIndexWhole;
+      // Read again: a message of a response not yet done with, after a restart, still naming the blob it
+      // named when read. New: read live, one numbered from `next` on. Anything else is done with, or was
+      // written while the lane was not reading; a number below `next` the app writes again (an edit, a
+      // renumbering) may hold older work moved there, so it is never read.
+      const picks: Array<{ n: number; key: string; ref: string; again: boolean }> = [];
+      // A copy is passed over for good: read later (its original gone) it would look new.
+      const copies: number[] = [];
+      for (const r of rows) {
+        if (r.ref === null) continue;
+        const known = seen!.get(r.key);
+        if (known === undefined && r.n > done && r.n <= readTo) { if (prior!.held?.[String(r.n)] === r.ref) picks.push({ ...r, ref: r.ref, again: true }); continue; }
+        if (live && !moved && r.n >= next && known !== r.ref) {
+          if (this.copiedMessage(r.ref, db)) copies.push(r.n); else picks.push({ ...r, ref: r.ref, again: false });
+        }
+      }
+      const blob = h.prepare('SELECT value AS v FROM cursorDiskKV WHERE key = ?');
+      const messages = picks.slice(0, TABLE_STORE_ROWS_PER_PASS).map(m => ({ ...m, text: rowText((blob.all('agentKv:blob:' + m.ref) as Array<{ v: string | Uint8Array | null }>)[0]?.v ?? null) }));
+      // Copies up to where this pass's reading stops (all of them unless it read its most).
+      const stop = picks.length > TABLE_STORE_ROWS_PER_PASS ? picks[TABLE_STORE_ROWS_PER_PASS].n : Infinity;
+      const passed = copies.filter(n => n < stop).reduce((a, n) => Math.max(a, n), -1);
+      return { rows, moved, passed, copies: copies.filter(n => n < stop).length, top: topOf(rows), messages, more: picks.length > TABLE_STORE_ROWS_PER_PASS, updatedAt: msNum(item(h, 'agentHost:listingProjection')?.updatedAtMs) };
+    });
+    if (snap.copies) {
+      this.hostCopies += snap.copies;
+      this.observer?.log('debug', 'capture.provider_sessions_agent_host_copies_passed', { count: snap.copies, total: this.hostCopies, seen: this.hostSeenSet().size });
+    }
+    const seenAt = prior.seenAt ?? prior.readAt;
+    const lagFloor = prior.readAt - LIVE_WRITE_LAG_MS;
+    const fresh: ReadWindow = {
+      rereadEnd: 0, refusedStarts: {}, floor: Math.max(lagFloor, seenAt), upper: readAt + LIVE_CLOCK_SKEW_MS,
+      belowFloor: seenAt > lagFloor ? 'before_first_sight' : 'backdated', fixedRefusal: null,
+    };
+    // Read again after a restart: each keeps the time verdict it had when first read.
+    const again: ReadWindow = { ...fresh, rereadEnd: Number.MAX_SAFE_INTEGER, refusedStarts: prior.refusedStarts ?? {} };
+    if (prior.refusedStarts) {
+      let m = this.refusedAt.get(source); if (!m) this.refusedAt.set(source, m = new Map());
+      for (const [k, v] of Object.entries(prior.refusedStarts)) if (!m.has(Number(k))) m.set(Number(k), v);
+    }
+    let to = readTo; let consumed = false; let readNew = false;
+    for (const m of snap.messages) {
+      seen.delete(m.key); seen.set(m.key, m.ref);
+      if (seen.size > TABLE_SEEN_ROWS) seen.delete(seen.keys().next().value as string);
+      if (m.n > to) to = m.n;
+      if (!m.again) readNew = true;
+      let message: unknown = null;
+      try { message = JSON.parse(m.text); } catch { continue; }
+      if (!message || typeof message !== 'object' || Array.isArray(message)) continue;
+      // No time of its own: the chat's time when it was read stands for it (none read: it has no time, and
+      // is refused). A message read again after a restart carries the time it was first read at.
+      const time = m.again ? prior.readToAt ?? null : snap.updatedAt;
+      const record = time === null ? message : { ...(message as Record<string, unknown>), agentHostUpdatedAtMs: time };
+      this.consume(source, record, m.text, m.n, m.again ? again : fresh);
+      consumed = true;
+    }
+    const open = this.open.get(source);
+    if (consumed && open) open.lastByteAt = this.now();
+    // Done with everything read, but a response still open or waiting (read again from its first message).
+    const nowDone = Math.min(this.cursorFor(source, to + 1) - 1, to);
+    const held: Record<string, string> = {};
+    for (const r of snap.rows) if (r.n > nowDone && r.n <= to && r.ref !== null && seen.get(r.key) === r.ref) held[String(r.n)] = r.ref;
+    const refused = this.refusedAt.get(source);
+    if (refused) for (const start of [...refused.keys()]) if (start <= nowDone) refused.delete(start);
+    const readToAt = readNew ? snap.updatedAt ?? undefined : prior.readToAt;
+    // Not read live, or the chat changed below `next`: everything there now is passed over.
+    const nextNow = live && !snap.moved ? Math.max(next, to + 1, snap.passed + 1) : Math.max(next, to + 1, snap.top + 1);
+    tables[source] = {
+      rowid: nowDone, readTo: to, next: nextNow, prefix: prefixOf(snap.rows, nextNow),
+      seenAt, readAt, label: prior.label,
+      ...(readToAt !== undefined ? { readToAt } : {}),
+      ...(Object.keys(held).length ? { held } : {}),
+      ...(refused?.size ? { refusedStarts: Object.fromEntries([...refused].map(([k, v]) => [String(k), v])) } : {}),
+    };
+    if (!snap.more) this.stamps.set(source, stamp);
+  }
+
   private byteAt(fd: number, at: number): number {
     const b = Buffer.alloc(1);
     return fs.readSync(fd, b, 0, 1, at) === 1 ? b[0] : -1;
@@ -1036,7 +1358,9 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   private decide(source: string, p: Pending): void {
     if (!p.calls.length) return;
     if (p.refusal) { this.notLive(p, p.refusal); return; }
-    const names = storeNames(this.paths.get(source) ?? '', this.roots());
+    // A table store (the desktop app's) goes by its program's label, wherever its file sits.
+    const tableLabel = this.state.tables?.[source]?.label;
+    const names = tableLabel ? [tableLabel] : storeNames(this.paths.get(source) ?? '', this.roots());
     if (!names.length) { this.notLive(p, 'no_program_name'); return; }
     // Only a known AI tool's store, and only while a process of that tool ran.
     const programs = aiToolsForStore(names, this.aiTools);

@@ -17,6 +17,9 @@
  *     `{method:"session/update", params:{update:{sessionUpdate:"tool_call", toolCallId, title, rawInput}}}`
  *   - its desktop app's conversation rows (`bubbleId:` values in `state.vscdb`): a finished tool step
  *     `{bubbleId, toolFormerData:{toolCallId, name, status:"completed"}, completedAtMs}`.
+ *   - its desktop app's agent host sessions (`~/.grok/agent-host-daemon/sessions/<id>/session.sqlite`),
+ *     which keep each chat message whole: an assistant message `{role:"assistant", content:[…
+ *     {type:"tool-call", toolCallId, toolName, args}…], providerOptions:{cursor:{…}}}` is one response.
  *   Both name every call of one model response `call-<uuid>-<n>`: the shared `call-<uuid>` is the
  *   response's id.
  *
@@ -203,7 +206,35 @@ function readGrokBuildRecord(o: Record<string, unknown>): RecordReading | null {
     const info = isObj(o.modelInfo) ? o.modelInfo : {};
     return { kind: 'other', model: modelIdOrNull(info.modelName), cwd: null, host: 'grok-build-desktop', boundary: o.type !== 1 };
   }
+  if (typeof o.role === 'string' && Array.isArray(o.content) && isAgentHostMessage(o)) {
+    const parts = o.content.filter(isObj);
+    const model = parts.reduce<string | null>((m, p) => m ?? modelIdOrNull(isObj(p.providerOptions) && isObj(p.providerOptions.cursor) ? p.providerOptions.cursor.modelName : null), null);
+    const calls = o.role === 'assistant' ? parts.filter(p => p.type === 'tool-call' && str(p.toolCallId) && grokBuildResponseId(p.toolCallId as string)) : [];
+    if (!calls.length) return { kind: 'other', model, cwd: null, host: 'grok-build-desktop', boundary: true };
+    const first = calls[0];
+    const r = grokBuildCall('grok_build_desktop', first.toolCallId as string, str(first.toolName) ?? 'tool', first.args ?? first.input ?? null, null);
+    for (const c of calls.slice(1)) {
+      const id = grokBuildCallId(c.toolCallId as string);
+      if (!r.calls.some(x => x.id === id)) r.calls.push({ id, name: str(c.toolName) ?? 'tool', input: parseArgs(c.args ?? c.input ?? null) });
+    }
+    r.model = model;
+    // One message is the whole response: every call it made is in it.
+    r.item = false;
+    return { kind: 'response', response: r, cwd: null, host: 'grok-build-desktop' };
+  }
   return null;
+}
+
+/**
+ * A chat message as Grok Build's desktop agent host keeps it: the message, or one of its parts, carries
+ * the app's own `providerOptions.cursor`, or it holds a tool call named in the app's id scheme.
+ */
+function isAgentHostMessage(o: Record<string, unknown>): boolean {
+  if (!['assistant', 'tool', 'user', 'system'].includes(o.role as string)) return false;
+  const cursorOpts = (v: unknown) => isObj(v) && isObj(v.providerOptions) && isObj(v.providerOptions.cursor);
+  if (cursorOpts(o)) return true;
+  return (o.content as unknown[]).some(p => cursorOpts(p)
+    || (isObj(p) && p.type === 'tool-call' && str(p.toolCallId) !== null && grokBuildResponseId(p.toolCallId as string) !== null));
 }
 
 /**
