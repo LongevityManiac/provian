@@ -22,16 +22,102 @@ import { privateRetentionKey } from '../provenance/private-retention';
  * acknowledge unchanged until they are filed or expire.
  */
 
-import type { Firestore } from 'firebase-admin/firestore';
+import { FieldPath, FieldValue, type Firestore, type Transaction } from 'firebase-admin/firestore';
 import { createHash, createHmac, randomUUID } from 'crypto';
 import { expireAt, METER_BATCHES_COLLECTION, METER_SETTLED_CLAIM_LIFETIME_MS, PE_MAILBOX_COLLECTION } from './meter-store';
 import type { SealedCopy } from './meter-wire';
 
 /** Tiny opaque notification head: one point read, no mailbox query or ciphertext retrieval. */
 export const PE_MAILBOX_HEADS = 'pe_mailbox_heads_v1';
+function mailboxHeadId(recipient: string): string {
+  return createHmac('sha256', privateRetentionKey()).update('meter-mailbox-head:v1\0' + recipient).digest('hex');
+}
 function mailboxHeadRef(db: Firestore, recipient: string): FirebaseFirestore.DocumentReference {
-  const id = createHmac('sha256', privateRetentionKey()).update('meter-mailbox-head:v1\0' + recipient).digest('hex');
-  return db.collection(PE_MAILBOX_HEADS).doc(id);
+  return db.collection(PE_MAILBOX_HEADS).doc(mailboxHeadId(recipient));
+}
+
+/**
+ * The mailbox index: one tiny entry per waiting page, under the recipient's opaque head id, keyed so
+ * that document-id order is page order (created_at_ms, then page id). Entries hold only the page id,
+ * its time and how many items it still holds — no box, no PE id, no identity. A list reads only the
+ * entries it needs and then those pages, so it costs the same however large the backlog is; the
+ * waiting count lives on the head (`waiting`), kept in the same transactions that change a page.
+ */
+export const PE_MAILBOX_INDEX = 'pe_mailbox_index_v1';
+const MAILBOX_INDEX_PAGES = 'pages';
+/** The one-time backfill marks the index complete here; until then lists read the pages as before. */
+export const PE_MAILBOX_INDEX_STATE = { collection: 'system_status', doc: 'pe_mailbox_index' } as const;
+export function mailboxIndexKey(createdAtMs: number, pageId: string): string {
+  return `${String(Math.max(0, Math.floor(createdAtMs))).padStart(15, '0')}.${pageId}`;
+}
+function mailboxIndexCollection(db: Firestore, recipient: string): FirebaseFirestore.CollectionReference {
+  return db.collection(PE_MAILBOX_INDEX).doc(mailboxHeadId(recipient)).collection(MAILBOX_INDEX_PAGES);
+}
+export function mailboxIndexRef(db: Firestore, recipient: string, createdAtMs: number, pageId: string): FirebaseFirestore.DocumentReference {
+  return mailboxIndexCollection(db, recipient).doc(mailboxIndexKey(createdAtMs, pageId));
+}
+
+/**
+ * Record, inside the caller's transaction, that a page now holds `items` waiting items (0 = gone).
+ * `prior` is the stored page before this write (null when there was none). All reads must already
+ * be done: this only writes. Keeps the index entry and the head's `waiting` count in step with the page.
+ */
+export function indexMailboxPageInTxn(
+  txn: Transaction,
+  db: Firestore,
+  page: { readonly recipient: string; readonly pageId: string; readonly createdAtMs: number; readonly items: number },
+  prior: { readonly createdAtMs: number; readonly items: number } | null,
+  options: { readonly bumpVersion: boolean },
+): void {
+  if (prior !== null && (prior.createdAtMs !== page.createdAtMs || page.items === 0)) {
+    txn.delete(mailboxIndexRef(db, page.recipient, prior.createdAtMs, page.pageId));
+  }
+  if (page.items > 0) {
+    txn.set(mailboxIndexRef(db, page.recipient, page.createdAtMs, page.pageId), {
+      page_id: page.pageId,
+      created_at_ms: page.createdAtMs,
+      items: page.items,
+    });
+  }
+  const delta = page.items - (prior?.items ?? 0);
+  const head: Record<string, unknown> = {};
+  if (options.bumpVersion) head.version = randomUUID();
+  if (delta !== 0) head.waiting = FieldValue.increment(delta);
+  if (Object.keys(head).length > 0) txn.set(mailboxHeadRef(db, page.recipient), head, { merge: true });
+}
+
+const indexStateMemo = new WeakMap<object, { at: number; value: Promise<boolean> }>();
+const INDEX_STATE_TTL_MS = 60_000;
+/** Whether the one-time backfill has indexed every page (one read per instance per minute). */
+async function mailboxIndexComplete(db: Firestore): Promise<boolean> {
+  const now = Date.now();
+  const memo = indexStateMemo.get(db);
+  if (memo && now - memo.at < INDEX_STATE_TTL_MS) return memo.value;
+  const value = db.collection(PE_MAILBOX_INDEX_STATE.collection).doc(PE_MAILBOX_INDEX_STATE.doc).get()
+    .then((snap) => snap.data()?.complete === true);
+  indexStateMemo.set(db, { at: now, value });
+  value.catch(() => { if (indexStateMemo.get(db)?.value === value) indexStateMemo.delete(db); });
+  return value;
+}
+/** Delete a recipient's index and head (with the account that owns them). Bounded pages of 400. */
+export async function deleteMailboxIndex(db: Firestore, recipient: string): Promise<number> {
+  let deleted = 0;
+  for (;;) {
+    const snap = await mailboxIndexCollection(db, recipient).limit(400).get();
+    if (snap.empty) break;
+    const batch = db.batch();
+    for (const doc of snap.docs) batch.delete(doc.ref);
+    await batch.commit();
+    deleted += snap.size;
+    if (snap.size < 400) break;
+  }
+  await mailboxHeadRef(db, recipient).delete();
+  return deleted;
+}
+
+/** Tests and the backfill reset the per-instance memo. */
+export function resetMailboxIndexStateMemo(db: Firestore): void {
+  indexStateMemo.delete(db);
 }
 export async function peekMailbox(db: Firestore, recipient: string): Promise<{ version: string }> {
   const ref = mailboxHeadRef(db, recipient), snap = await ref.get();
@@ -202,9 +288,15 @@ export async function stageSealedCopies(
       const acknowledged = new Set<number>((ack.data()?.ns ?? []) as number[]);
       const items = (page.doc.items as MailboxPageItem[]).filter(it => !acknowledged.has(it.n));
       if (items.length > 0) {
+        const prior = stored.exists ? readMailboxPage(page.id, stored.data()) : null;
         if (batch?.per_batch_pricing === true && batch.expire_at != null) txn.update(batchRef, { expire_at: null });
         txn.set(db.collection(PE_MAILBOX_COLLECTION).doc(page.id), { ...page.doc, items });
-        txn.set(mailboxHeadRef(db, String(page.doc.to)), { version: randomUUID() });
+        indexMailboxPageInTxn(txn, db, {
+          recipient: String(page.doc.to),
+          pageId: page.id,
+          createdAtMs: Number(page.doc.created_at_ms),
+          items: items.length,
+        }, prior === null ? null : { createdAtMs: prior.page.created_at_ms, items: prior.page.items.length }, { bumpVersion: true });
       }
       return items.length;
     });
@@ -275,6 +367,7 @@ export async function listMailbox(
   recipient: string,
   options: { readonly limit: number; readonly afterId?: string | null },
 ): Promise<{ readonly items: MailboxItem[]; readonly next: string | null; readonly waiting?: number }> {
+  if (await mailboxIndexComplete(db)) return listMailboxIndexed(db, recipient, options);
   const limit = Math.max(1, Math.min(200, Math.floor(options.limit)));
   const want = limit + 1; // one past the page tells whether more wait
   const cursor = decodeCursor(options.afterId);
@@ -344,6 +437,106 @@ export async function listMailbox(
   // it files a backlog. One page is the whole mailbox: no extra read.
   if (cursor === null) {
     const waiting = next === null ? out.length : await countMailbox(db, recipient);
+    return { items: out.map((f) => f.item), next, waiting };
+  }
+  return { items: out.map((f) => f.item), next };
+}
+
+/** Index entries one indexed list round reads at most. */
+const INDEXED_ROUND_MAX_PAGES = 8;
+
+/**
+ * The indexed list: the same answer as the page scan (oldest first, same cursor, same `waiting`),
+ * read through the index. Each round reads at most INDEXED_ROUND_MAX_PAGES entries and those pages,
+ * and a list runs at most LIST_MAX_ROUNDS rounds, so its cost does not depend on the backlog.
+ */
+async function listMailboxIndexed(
+  db: Firestore,
+  recipient: string,
+  options: { readonly limit: number; readonly afterId?: string | null },
+): Promise<{ readonly items: MailboxItem[]; readonly next: string | null; readonly waiting?: number }> {
+  const limit = Math.max(1, Math.min(200, Math.floor(options.limit)));
+  const want = limit + 1;
+  const cursor = decodeCursor(options.afterId);
+  const found: { item: MailboxItem; at: ListCursor }[] = [];
+  let startKey: { key: string; inclusive: boolean } | null = cursor === null
+    ? null
+    : { key: mailboxIndexKey(cursor.createdAtMs, cursor.pageId), inclusive: true };
+  let pageLimit = Math.min(want, LIST_FIRST_ROUND_PAGES);
+  let pagesRead = 0;
+  let exhausted = false;
+  let lastScanned: ListCursor | null = null;
+  for (let round = 0; round < LIST_MAX_ROUNDS && found.length < want; round += 1) {
+    // A fresh reference per round: a query is never built on a reused one.
+    let query = mailboxIndexCollection(db, recipient).orderBy(FieldPath.documentId()).limit(pageLimit);
+    if (startKey !== null) query = startKey.inclusive ? query.startAt(startKey.key) : query.startAfter(startKey.key);
+    const entries = await query.get();
+    const refs = entries.docs.map((e) => db.collection(PE_MAILBOX_COLLECTION).doc(String(e.data().page_id ?? '')));
+    const pages = refs.length > 0 ? await db.getAll(...refs) : [];
+    const stale: { ref: FirebaseFirestore.DocumentReference; items: number }[] = [];
+    entries.docs.forEach((entry, i) => {
+      const createdAtMs = Number(entry.data().created_at_ms);
+      const pageId = String(entry.data().page_id ?? '');
+      lastScanned = { createdAtMs: Number.isSafeInteger(createdAtMs) ? createdAtMs : 0, pageId, n: PAGE_END_N };
+      const snap = pages[i];
+      const read = snap?.exists ? readMailboxPage(pageId, snap.data()) : null;
+      if (read === null || read.page.to !== recipient) {
+        const items = Number(entry.data().items);
+        stale.push({ ref: entry.ref, items: Number.isSafeInteger(items) && items > 0 ? items : 0 });
+        return;
+      }
+      const page = read.page;
+      for (const it of page.items) {
+        if (cursor !== null && pageId === cursor.pageId && it.n <= cursor.n) continue;
+        found.push({
+          item: {
+            id: read.legacy ? page.id : mailboxPageItemId(page.id, it.n),
+            to: page.to,
+            pe_id: it.pe_id,
+            box: it.box,
+            from_device: page.from_device,
+            from_actor: page.from_actor,
+            batch_hash: page.batch_hash,
+            created_at_ms: page.created_at_ms,
+          },
+          at: { createdAtMs: page.created_at_ms, pageId: page.id, n: it.n },
+        });
+      }
+    });
+    // An entry whose page is gone (expired, or deleted with its sender's account) is dropped so it is
+    // never read again, and its items leave the head's count with it.
+    if (stale.length > 0) {
+      const batch = db.batch();
+      // `exists` makes the batch all-or-nothing against an acknowledgement that removed an entry
+      // (and its count) between this read and this write: then nothing is subtracted twice.
+      for (const s of stale) batch.delete(s.ref, { exists: true });
+      const gone = stale.reduce((t, s) => t + s.items, 0);
+      if (gone > 0) batch.set(mailboxHeadRef(db, recipient), { waiting: FieldValue.increment(-gone) }, { merge: true });
+      await batch.commit().catch(() => undefined);
+    }
+    pagesRead += entries.docs.length;
+    if (entries.docs.length < pageLimit) {
+      exhausted = true;
+      break;
+    }
+    const last = entries.docs[entries.docs.length - 1];
+    startKey = { key: last.id, inclusive: false };
+    const perPage = Math.max(1, found.length / Math.max(1, pagesRead));
+    pageLimit = Math.max(1, Math.min(INDEXED_ROUND_MAX_PAGES, Math.ceil((want - found.length) / perPage) + 1));
+  }
+
+  const out = found.slice(0, limit);
+  let next: string | null = null;
+  if (found.length > limit) {
+    next = encodeCursor(out[out.length - 1].at);
+  } else if (!exhausted && lastScanned !== null) {
+    next = encodeCursor(lastScanned);
+  }
+  if (cursor === null) {
+    if (next === null) return { items: out.map((f) => f.item), next, waiting: out.length };
+    const head = await mailboxHeadRef(db, recipient).get();
+    const counted = Number(head.data()?.waiting);
+    const waiting = Number.isSafeInteger(counted) && counted >= found.length ? counted : found.length;
     return { items: out.map((f) => f.item), next, waiting };
   }
   return { items: out.map((f) => f.item), next };
@@ -420,6 +613,8 @@ export async function ackMailbox(db: Firestore, recipient: string, ids: readonly
       if (read.legacy) {
         if (!wanted.legacy) return 0;
         txn.delete(ref);
+        indexMailboxPageInTxn(txn, db, { recipient, pageId, createdAtMs: read.page.created_at_ms, items: 0 },
+          { createdAtMs: read.page.created_at_ms, items: 1 }, { bumpVersion: false });
         return 1;
       }
       const keep = read.page.items.filter((it) => !wanted.ns.has(it.n));
@@ -441,6 +636,8 @@ export async function ackMailbox(db: Firestore, recipient: string, ids: readonly
       }
       if (keep.length === 0) txn.delete(ref);
       else txn.update(ref, { items: keep.map((it) => ({ n: it.n, pe_id: it.pe_id, box: it.box })) });
+      indexMailboxPageInTxn(txn, db, { recipient, pageId, createdAtMs: read.page.created_at_ms, items: keep.length },
+        { createdAtMs: read.page.created_at_ms, items: read.page.items.length }, { bumpVersion: false });
       return dropped;
     });
   };

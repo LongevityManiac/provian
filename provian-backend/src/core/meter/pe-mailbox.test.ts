@@ -21,6 +21,8 @@ import {
   listMailbox,
   mailboxItemId,
   mailboxPageId,
+  PE_MAILBOX_INDEX_STATE,
+  indexMailboxPageInTxn,
   stageSealedCopies,
   type MailboxItem,
 } from './pe-mailbox';
@@ -55,11 +57,30 @@ function mailboxDocs(fake: FakeFirestore): [string, Record<string, unknown>][] {
   return [...fake.store.entries()].filter(([k]) => k.startsWith(`${PE_MAILBOX_COLLECTION}/`));
 }
 
+/** Which list path the suite runs: the page scan, or the index (as after the one-time backfill). */
+let MODE: 'scan' | 'indexed' = 'scan';
+
+/** A fresh database for the current mode: the indexed mode marks the index complete, as the backfill does. */
+function fresh(): FakeFirestore {
+  const fake = createFakeFirestore();
+  if (MODE === 'indexed') {
+    fake.store.set(`${PE_MAILBOX_INDEX_STATE.collection}/${PE_MAILBOX_INDEX_STATE.doc}`, { complete: true });
+  }
+  return fake;
+}
+
 async function seedLegacy(fake: FakeFirestore | Firestore, batchHash: string, peId: string, to: string, createdAtMs: number): Promise<string> {
   const id = mailboxItemId(batchHash, peId, to);
-  await asDb(fake).collection(PE_MAILBOX_COLLECTION).doc(id).set({
-    id, to, pe_id: peId, box: `legacy_box_${peId}`, from_device: 'dev_old', from_actor: 'agent_atlas',
-    batch_hash: batchHash, created_at_ms: createdAtMs, expire_at: expireAt(createdAtMs + PE_MAILBOX_LIFETIME_MS),
+  const db = asDb(fake);
+  await db.runTransaction(async (txn) => {
+    txn.set(db.collection(PE_MAILBOX_COLLECTION).doc(id), {
+      id, to, pe_id: peId, box: `legacy_box_${peId}`, from_device: 'dev_old', from_actor: 'agent_atlas',
+      batch_hash: batchHash, created_at_ms: createdAtMs, expire_at: expireAt(createdAtMs + PE_MAILBOX_LIFETIME_MS),
+    });
+    // A page from before the index is listed after the backfill, which writes its entry and count.
+    if (MODE === 'indexed') {
+      indexMailboxPageInTxn(txn, db, { recipient: to, pageId: id, createdAtMs, items: 1 }, null, { bumpVersion: false });
+    }
   });
   return id;
 }
@@ -79,9 +100,11 @@ async function walk(fake: FakeFirestore | Firestore, recipient: string, limit: n
   throw new Error('cursor walk did not terminate');
 }
 
-describe('pe mailbox: one page per batch and recipient', () => {
+describe.each(['scan', 'indexed'] as const)('pe mailbox: one page per batch and recipient (%s list)', (mode) => {
+  beforeAll(() => { MODE = mode; });
+
   it('holds unacked ciphertext without a TTL, resends it, and never resurrects an acknowledged copy', async () => {
-    const fake = createFakeFirestore();
+    const fake = fresh();
     const sealed = copies('resend', 3);
     await stage(fake, 'resend-batch', sealed, T0);
     expect(mailboxDocs(fake)[0][1].expire_at).toBeUndefined();
@@ -96,7 +119,7 @@ describe('pe mailbox: one page per batch and recipient', () => {
     expect(JSON.stringify([...fake.store.values()])).not.toContain(sealed[0].box);
   });
   it('stages a batch to one recipient as ONE document and lists its items in order', async () => {
-    const fake = createFakeFirestore();
+    const fake = fresh();
     const sealed = copies('b1', 8);
     const result = await stage(fake, 'batch_1', [...sealed, { to: 'stranger', pe_id: 'b1_pe_0', box: 'nope' }], T0);
     expect(result).toEqual({ staged: 8, refused: 1, pending: 8 });
@@ -120,7 +143,7 @@ describe('pe mailbox: one page per batch and recipient', () => {
   });
 
   it('is idempotent: a retried batch rewrites the same page identically', async () => {
-    const fake = createFakeFirestore();
+    const fake = fresh();
     await stage(fake, 'batch_1', copies('b1', 8), T0);
     const first = JSON.stringify(mailboxDocs(fake));
     await stage(fake, 'batch_1', copies('b1', 8), T0);
@@ -129,7 +152,7 @@ describe('pe mailbox: one page per batch and recipient', () => {
   });
 
   it('keeps one copy per PE and recipient (a repeated copy replaces the earlier one)', async () => {
-    const fake = createFakeFirestore();
+    const fake = fresh();
     const sealed = copies('b1', 3);
     const result = await stage(fake, 'batch_1', [...sealed, { ...sealed[1], box: 'replacement' }], T0);
     expect(result.staged).toBe(3);
@@ -138,7 +161,7 @@ describe('pe mailbox: one page per batch and recipient', () => {
   });
 
   it('chunks a large batch so no page passes the box budget, and lists every item', async () => {
-    const fake = createFakeFirestore();
+    const fake = fresh();
     const big = copies('big', 5, 250_000);
     expect(await stage(fake, 'batch_big', big, T0)).toEqual({ staged: 5, refused: 0, pending: 5 });
     const docs = mailboxDocs(fake);
@@ -152,7 +175,7 @@ describe('pe mailbox: one page per batch and recipient', () => {
   });
 
   it('RED: a foreign recipient cannot acknowledge another\'s items; the recipient can', async () => {
-    const fake = createFakeFirestore();
+    const fake = fresh();
     await stage(fake, 'batch_1', copies('b1', 4), T0);
     const ids = (await listMailbox(DB(fake), HUMAN, { limit: 100 })).items.map((i) => i.id);
     expect(ids).toHaveLength(4);
@@ -163,7 +186,7 @@ describe('pe mailbox: one page per batch and recipient', () => {
   });
 
   it('a partially acknowledged page keeps the rest under the same ids; the last ack deletes it', async () => {
-    const fake = createFakeFirestore();
+    const fake = fresh();
     await stage(fake, 'batch_1', copies('b1', 8), T0);
     const ids = (await listMailbox(DB(fake), HUMAN, { limit: 100 })).items.map((i) => i.id);
     const acked = [ids[0], ids[3], ids[7]];
@@ -182,7 +205,7 @@ describe('pe mailbox: one page per batch and recipient', () => {
   });
 
   it('a pre-page item document lists as a one-item page and acknowledges by its old id', async () => {
-    const fake = createFakeFirestore();
+    const fake = fresh();
     const legacyId = await seedLegacy(fake, 'old_batch', 'pe_old', HUMAN, T0 - 60_000);
     await stage(fake, 'batch_1', copies('b1', 2), T0);
     const got = await listMailbox(DB(fake), HUMAN, { limit: 100 });
@@ -201,7 +224,7 @@ describe('pe mailbox: one page per batch and recipient', () => {
 
   it('a cursor walk across page boundaries returns every item exactly once, in order', async () => {
     for (const ackEach of [false, true]) {
-      const fake = createFakeFirestore();
+      const fake = fresh();
       const expected: string[] = [];
       for (let i = 0; i < 3; i += 1) expected.push(await seedLegacy(fake, `old_${i}`, `pe_old_${i}`, HUMAN, T0 - 1_000 + i));
       for (let b = 0; b < 6; b += 1) {
@@ -226,7 +249,7 @@ describe('pe mailbox: one page per batch and recipient', () => {
   });
 
   it('the first page says how many items wait in all; later pages do not; acknowledged and foreign items are not counted', async () => {
-    const fake = createFakeFirestore();
+    const fake = fresh();
     await seedLegacy(fake, 'old_0', 'pe_old_0', HUMAN, T0 - 1_000);
     for (let b = 0; b < 25; b += 1) await stage(fake, `batch_${b}`, copies(`b${b}`, 7), T0 + b * 60_000);
     await stage(fake, 'batch_other', copies('o', 40), T0, OTHER); // RED: another person's items never count
@@ -239,18 +262,137 @@ describe('pe mailbox: one page per batch and recipient', () => {
     expect(await ackMailbox(DB(fake), HUMAN, first.items.map((i) => i.id))).toBe(10);
     expect((await listMailbox(DB(fake), HUMAN, { limit: 10 })).waiting).toBe(1 + 25 * 7 - 10);
     // One page is the whole mailbox: the count is that page.
-    const small = createFakeFirestore();
+    const small = fresh();
     await stage(small, 'batch_s', copies('s', 3), T0);
     expect(await listMailbox(DB(small), HUMAN, { limit: 100 })).toMatchObject({ next: null, waiting: 3 });
-    expect((await listMailbox(DB(createFakeFirestore()), HUMAN, { limit: 100 })).waiting).toBe(0);
+    expect((await listMailbox(DB(fresh()), HUMAN, { limit: 100 })).waiting).toBe(0);
   });
 
   it('an unrecognised cursor (e.g. a pre-page item id) starts over rather than skipping', async () => {
-    const fake = createFakeFirestore();
+    const fake = fresh();
     await stage(fake, 'batch_1', copies('b1', 3), T0);
     const got = await listMailbox(DB(fake), HUMAN, { limit: 100, afterId: mailboxItemId('x', 'y', HUMAN) });
     expect(got.items).toHaveLength(3);
     expect(got.next).toBeNull();
+  });
+});
+
+/**
+ * Cost: a list's reads do not depend on the backlog. Counted by wrapping the database: every
+ * query on the page collection and every page fetched by reference. RED control: the page scan
+ * (index not complete) queries the pages and reads every one of them, more as the backlog grows.
+ */
+describe('pe mailbox: a list costs the same whatever the backlog', () => {
+  function counted(fake: FakeFirestore): { db: Firestore; pageQueries: () => number; pagesRead: () => number } {
+    let queries = 0;
+    let read = 0;
+    const db = DB(fake);
+    const wrapped = new Proxy(db, {
+      get(target, prop, receiver) {
+        if (prop === 'collection') {
+          return (name: string) => {
+            const col = target.collection(name);
+            if (name !== PE_MAILBOX_COLLECTION) return col;
+            return new Proxy(col, {
+              get(c, p, r) {
+                if (p === 'where' || p === 'orderBy' || p === 'limit') {
+                  return (...args: unknown[]) => {
+                    const q = (c as unknown as Record<string, (...a: unknown[]) => unknown>)[p as string](...args);
+                    return countQuery(q);
+                  };
+                }
+                const v = Reflect.get(c, p, r);
+                return typeof v === 'function' ? v.bind(c) : v;
+              },
+            });
+          };
+        }
+        if (prop === 'getAll') {
+          return async (...refs: { collectionPath?: string; parent?: { path?: string } }[]) => {
+            read += refs.filter((r) => (r.collectionPath ?? r.parent?.path) === PE_MAILBOX_COLLECTION).length;
+            return target.getAll(...(refs as never[]));
+          };
+        }
+        const v = Reflect.get(target, prop, receiver);
+        return typeof v === 'function' ? v.bind(target) : v;
+      },
+    });
+    function countQuery(q: unknown): unknown {
+      return new Proxy(q as object, {
+        get(t, p, r) {
+          const v = Reflect.get(t, p, r);
+          if (p === 'get') {
+            return async () => {
+              queries += 1;
+              const snap = await (v as () => Promise<{ docs: unknown[] }>).call(t);
+              read += snap.docs.length;
+              return snap;
+            };
+          }
+          if (typeof v === 'function') return (...a: unknown[]) => countQuery((v as (...x: unknown[]) => unknown).apply(t, a));
+          return v;
+        },
+      });
+    }
+    return { db: wrapped as Firestore, pageQueries: () => queries, pagesRead: () => read };
+  }
+
+  async function backlog(pages: number, indexed: boolean): Promise<FakeFirestore> {
+    MODE = indexed ? 'indexed' : 'scan';
+    const fake = fresh();
+    for (let b = 0; b < pages; b += 1) await stage(fake, `batch_${b}`, copies(`b${b}`, 3), T0 + b * 60_000);
+    return fake;
+  }
+
+  it('the indexed list never queries the page collection and reads the same few pages for 20 or 200 pages', async () => {
+    const reads: number[] = [];
+    for (const pages of [20, 200]) {
+      const probe = counted(await backlog(pages, true));
+      const first = await listMailbox(probe.db, HUMAN, { limit: 30 });
+      expect(first.items).toHaveLength(30);
+      expect(first.waiting).toBe(pages * 3);
+      expect(probe.pageQueries()).toBe(0);
+      reads.push(probe.pagesRead());
+    }
+    expect(reads[0]).toBeGreaterThan(0);
+    expect(reads[1]).toBe(reads[0]);
+    expect(reads[1]).toBeLessThanOrEqual(40);
+  });
+
+  it('RED: the page scan queries the pages and reads more as the backlog grows', async () => {
+    const reads: number[] = [];
+    for (const pages of [20, 200]) {
+      const probe = counted(await backlog(pages, false));
+      await listMailbox(probe.db, HUMAN, { limit: 100 });
+      expect(probe.pageQueries()).toBeGreaterThan(0);
+      reads.push(probe.pagesRead());
+    }
+    expect(reads[1]).toBeGreaterThan(reads[0]);
+  });
+
+  it('the waiting count follows stage, re-stage and acknowledgement through the head', async () => {
+    const fake = await backlog(4, true);
+    await stage(fake, 'batch_0', copies('b0', 3), T0 + 999); // a retried batch rewrites its page: no double count
+    const first = await listMailbox(DB(fake), HUMAN, { limit: 2 });
+    expect(first.waiting).toBe(12);
+    expect(await ackMailbox(DB(fake), HUMAN, first.items.map((i) => i.id))).toBe(2);
+    expect((await listMailbox(DB(fake), HUMAN, { limit: 2 })).waiting).toBe(10);
+    // Walking to the end still returns every remaining item exactly once, in order.
+    expect((await walk(fake, HUMAN, 3, false))).toHaveLength(10);
+  });
+
+  it('a page deleted outside the mailbox (its sender\'s account) leaves the list and the count on the next read', async () => {
+    const fake = await backlog(4, true);
+    const victim = mailboxDocs(fake)[0][0];
+    fake.store.delete(victim);
+    const headWaiting = () => [...fake.store.entries()].find(([k]) => k.startsWith('pe_mailbox_heads_v1/'))?.[1].waiting;
+    // RED twin: before the read the stale entry still counts (12); the read drops it and its 3 items.
+    expect(headWaiting()).toBe(12);
+    const first = await listMailbox(DB(fake), HUMAN, { limit: 2 });
+    expect(first.items.every((i) => !victim.endsWith(i.id.split('.')[0]))).toBe(true);
+    expect(first.waiting).toBe(9);
+    expect(headWaiting()).toBe(9);
+    expect(await walk(fake, HUMAN, 3, false)).toHaveLength(9);
   });
 });
 

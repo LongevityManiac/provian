@@ -26,6 +26,7 @@ import { IDENTITY_ACTS_COLLECTION } from './identity-acts';
 import type { MeterActKeyDoc } from './meter-act-key';
 import { actKeyOfPageAct, METER_BATCH_ACTS_COLLECTION, type MeterActPageDoc } from './meter-act-pages';
 import { PARTICIPATION_WINDOW_DAYS, readActorMeterWindow } from './actor-meter-totals';
+import { deleteMailboxIndex } from './pe-mailbox';
 import {
   METER_ACT_KEYS_COLLECTION,
   METER_HELD_ACTS_COLLECTION,
@@ -402,5 +403,7 @@ export async function deleteOwnerMeterState(db: Firestore, userId: string): Prom
   ];
   let total = 0;
   for (const spec of specs) total += await deleteMatching(db, spec);
+  // The owner's mailbox index and head go with their pages (not counted: they hold no record).
+  await deleteMailboxIndex(db, `human:${userId}`);
   return total;
 }

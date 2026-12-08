@@ -68,6 +68,7 @@ import {
   stageActorDayIncrement,
   type FinancialFact,
 } from './actor-meter-totals';
+import { indexMailboxPageInTxn } from './pe-mailbox';
 
 export const PE_HISTORY = 'pe_history';
 export const PROVENANCE_ENVELOPES = 'provenance_envelopes';
@@ -547,6 +548,10 @@ export async function retireLegacyPe(
         created_at_ms: options.nowMs,
         expire_at: expireAt(options.nowMs + PE_MAILBOX_LIFETIME_MS),
       });
+      // The mailbox index lists this page; the PE row is deleted in this transaction, so the
+      // hand-back runs once per PE and the page is new.
+      indexMailboxPageInTxn(txn, db, { recipient: owner.recipient, pageId: id, createdAtMs: options.nowMs, items: 1 },
+        null, { bumpVersion: true });
       handedBack = true;
     }
 
