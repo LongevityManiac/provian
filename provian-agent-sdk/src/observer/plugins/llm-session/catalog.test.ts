@@ -428,6 +428,8 @@ describe('extractSessionId', () => {
     ['claude', 'https://claude.ai/settings'],
     // A new Perplexity chat's page before it has a thread; it then moves to /session/<id>.
     ['perplexity', 'https://www.perplexity.ai/search/new/364d10dd-2132-4c95-9319-ab9deb17075f'],
+    // A new ChatGPT chat's temporary page before it has a thread; it then moves to /c/<id>.
+    ['chatgpt', 'https://chatgpt.com/c/local-chatgpt%3A9d7ee880-debb-4273-aede-be93c8be80ce'],
     ['claude', 'https://claude.ai/chat/'],
     ['claude', 'https://claude.ai/new'],
     ['claude', 'https://claude.ai/project/0199abcd'],

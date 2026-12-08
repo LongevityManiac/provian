@@ -27,7 +27,8 @@
  *    that thread (history lists are links), a tap on a history or search row that is not a link
  *    when that was their last tap before the move, or going back. A thread being created gets
  *    there with none of these: the page itself moves its history entry (pushState or
- *    replaceState) from this fresh path to exactly this thread path (perhaps through another
+ *    replaceState, seen by a hook or, for a router that kept the original functions, by the
+ *    navigate event) from this fresh path to exactly this thread path (perhaps through another
  *    fresh page of its own on the way, gone before it was seen), or a turn appeared on the
  *    fresh page moments before. A just-created thread's id never had a link, so a tap on a link
  *    to that exact path, however long the page then takes to move, always means opening. A
@@ -35,6 +36,9 @@
  *    so the move alone is enough. A temporary or incognito chat never gets a thread of its own:
  *    a move off one is always opening a thread. The watcher posts its verdict (`path_change`)
  *    so the session machine adopts a thread id only for a chat being created.
+ *  - A page that moves itself off a thread onto a fresh path while that thread's last turn stays
+ *    on screen has not left the conversation (Gemini does this for an account that keeps no chat
+ *    history). A new chat clears the conversation at once; the verdict waits a second to see.
  *  - A "created" thread's new last turn counts as soon as it appears (a voice chat has no other
  *    signal, and the person may leave moments later). During the arrival window, if more turns
  *    arrive than a just-created chat can have, it was an existing thread opened some other way:
@@ -74,7 +78,8 @@ export const TURN_MARKERS: Record<SupportedProvider, TurnMarkerSpec> = {
             { sel: '[data-testid^="conversation-turn-"]:not([data-testid$="-footer"])', key: 'data-testid' },
             { sel: '[data-message-author-role]', key: 'data-message-id' },
         ],
-        freshPath: '^/$|^/g/[^/]+(/project)?/?$',
+        // A new chat first shows a temporary /c/local-<id> page, then moves to its real thread.
+        freshPath: '^/$|^/g/[^/]+(/project)?/?$|^/(g/[^/]+/)?c/local-',
         threadPath: '^/(g/[^/]+/)?c/[0-9a-f-]{8,}',
     },
     claude: {
@@ -167,6 +172,13 @@ export const HISTORY_ROW_SELECTOR = ROW_CONTAINERS
     .join(', ');
 /** How recent a turn on the fresh page must be to mean "this fresh chat just got its thread". */
 export const FRESH_TURN_WINDOW_MS = 10_000;
+/**
+ * After the page moves itself off a thread onto a fresh path, how long its last turn must stay on
+ * screen to mean the conversation is still there (Gemini, for an account that keeps no chat
+ * history, shows its new-chat path while the conversation goes on). A new chat clears the
+ * conversation within a fraction of this.
+ */
+export const PAGE_KEEP_SETTLE_MS = 1_000;
 /** A fresh-path chat that never gets a thread of its own. */
 export const TEMPORARY_CHAT_QUERY = 'temporary-chat=true|incognito';
 
@@ -196,6 +208,8 @@ export function buildTurnWatcherScript(provider: SupportedProvider): string {
     var HISTORY_ROW = ${JSON.stringify(HISTORY_ROW_SELECTOR)};
     var FRESH_TURN_MS = ${FRESH_TURN_WINDOW_MS};
     var TEMPORARY = new RegExp(${JSON.stringify(TEMPORARY_CHAT_QUERY)}, 'i');
+    var KEEP_SETTLE = ${PAGE_KEEP_SETTLE_MS};
+    var leaving = null;
     var absorbUntil = 0;
     var lastFreshTurnAt = -1;
     var lastSearch = '';
@@ -204,6 +218,15 @@ export function buildTurnWatcherScript(provider: SupportedProvider): string {
     var lastTap = null;
     var arrival = null;
     function trimPath(p) { return p.length > 1 ? p.replace(/[/]+$/, '') : p; }
+    function noteMove(from, to) {
+      var at = Date.now();
+      var last = moves.length ? moves[moves.length - 1] : null;
+      // The same move seen by both the history hook and the navigate event.
+      if (last && last.from === from && last.to === to && at - last.at <= 50) return;
+      moves.push({ from: from, to: to, at: at });
+      if (moves.length > 16) moves.shift();
+      schedule();
+    }
     function hookHistory(name) {
       try {
         var orig = history[name];
@@ -212,9 +235,7 @@ export function buildTurnWatcherScript(provider: SupportedProvider): string {
             var from = location.pathname || '/';
             var to = from;
             if (url !== undefined && url !== null) to = new URL(String(url), location.href).pathname || '/';
-            moves.push({ from: from, to: to, at: Date.now() });
-            if (moves.length > 8) moves.shift();
-            schedule();
+            noteMove(from, to);
           } catch (e) {}
           return orig.apply(history, arguments);
         };
@@ -222,6 +243,23 @@ export function buildTurnWatcherScript(provider: SupportedProvider): string {
     }
     hookHistory('pushState');
     hookHistory('replaceState');
+    // A router that kept the original history functions before this script ran (Claude's does,
+    // where the script runs after the page loads) moves past the hook. The navigate event still
+    // sees that move. Only the page's own push and replace count: going back or forward, a reload,
+    // and a link the person followed are not the page moving itself.
+    try {
+      var navApi = window.navigation;
+      if (navApi && typeof navApi.addEventListener === 'function') {
+        navApi.addEventListener('navigate', function (e) {
+          try {
+            if (e.navigationType !== 'push' && e.navigationType !== 'replace') return;
+            if (e.userInitiated) return;
+            if (!e.destination || !e.destination.url) return;
+            noteMove(location.pathname || '/', new URL(String(e.destination.url), location.href).pathname || '/');
+          } catch (x) {}
+        });
+      }
+    } catch (e) {}
     // Which thread the person reached for. Read on press as well as click: some routers move on
     // pointerdown. Only the tapped element's link path and role are read.
     function onTap(ev) {
@@ -375,7 +413,16 @@ export function buildTurnWatcherScript(provider: SupportedProvider): string {
             if (!FRESH.test(path)) absorbUntil = now + ABSORB_MS;
           }
           lastFreshTurnAt = -1;
-          post({ v: 1, t: 'path_change', provider: PROVIDER, path: path, created: created });
+          if (THREAD.test(lastPath) && FRESH.test(path) && movedAt >= 0 && lastTail !== null) {
+            // The page moved itself off a thread onto a fresh path: whether the conversation is
+            // still on screen is told once the page has settled.
+            leaving = { path: path, tail: lastTail, at: now };
+            setTimeout(run, KEEP_SETTLE + 50);
+          } else {
+            // Moved on before it settled: nothing is told about the page it left.
+            leaving = null;
+            post({ v: 1, t: 'path_change', provider: PROVIDER, path: path, created: created, kept: false });
+          }
         } else if (lastPath === null && !FRESH.test(path)) {
           absorbUntil = Date.now() + ABSORB_MS;
         }
@@ -387,6 +434,15 @@ export function buildTurnWatcherScript(provider: SupportedProvider): string {
         var ids = [];
         for (var i = 0; i < els.length; i++) ids.push(idOf(els[i], c));
         var tail = ids.length ? ids[ids.length - 1] : null;
+        // Any later move (back to the thread, or elsewhere) has already replaced or cleared it.
+        if (leaving !== null) {
+          if (Date.now() - leaving.at >= KEEP_SETTLE) {
+            var kept = false;
+            for (var kk = 0; kk < ids.length; kk++) if (ids[kk] === leaving.tail) kept = true;
+            leaving = null;
+            post({ v: 1, t: 'path_change', provider: PROVIDER, path: path, created: false, kept: kept });
+          }
+        }
         if (!baselined) {
           // A thread page whose turns have not rendered yet is not a baseline: wait for them.
           if (!FRESH.test(path) && ids.length === 0) { return; }
@@ -462,7 +518,11 @@ export function threadKeyFromUrl(provider: string, url: string): string | null {
 
 export type TurnWatcherMessage =
     | { t: 'turns_added'; provider: string; n: number }
-    | { t: 'path_change'; provider: string; path: string; created: boolean }
+    /**
+     * `kept`: on a move off a thread onto a fresh path, the conversation is still on screen (the
+     * page changed its path, not its chat).
+     */
+    | { t: 'path_change'; provider: string; path: string; created: boolean; kept: boolean }
     | { t: 'auth_page'; provider: string; visible: boolean }
     | {
         t: 'marker_health';
@@ -496,7 +556,8 @@ export function parseTurnWatcherMessage(raw: string, provider: string): TurnWatc
         return { t: 'turns_added', provider, n: m.n };
     }
     if (m.t === 'path_change' && typeof m.path === 'string' && m.path.length <= 512 && m.path.startsWith('/') && typeof m.created === 'boolean') {
-        return { t: 'path_change', provider, path: m.path, created: m.created };
+        if (m.kept !== undefined && typeof m.kept !== 'boolean') return null;
+        return { t: 'path_change', provider, path: m.path, created: m.created, kept: m.kept === true };
     }
     if (m.t === 'auth_page' && typeof m.visible === 'boolean') {
         return { t: 'auth_page', provider, visible: m.visible };

@@ -34,10 +34,15 @@ const base = (o: Partial<ProviderActions>): ProviderActions => ({
 });
 
 export const PROVIDER_ACTIONS: Record<SupportedProvider, ProviderActions> = {
-  claude: base({ signInPath: '^/login', hasVoice: true, voiceStart: ['button[aria-label*="voice mode" i]', 'button[aria-label*="Voice" i]'] }),
-  chatgpt: base({ composer: ['#prompt-textarea', ...COMPOSER], send: ['button[data-testid="send-button"]', ...SEND], busy: ['button[data-testid="stop-button"]', ...BUSY], hasVoice: true, voiceStart: ['button[data-testid="composer-speech-button"]', 'button[aria-label*="voice mode" i]'] }),
-  gemini: base({ composer: ['rich-textarea [contenteditable="true"]', ...COMPOSER], send: ['button.send-button', 'button[aria-label*="Send message" i]', ...SEND], hasVoice: true, voiceStart: ['button[aria-label*="Gemini Live" i]', 'button[aria-label*="Live" i]'] }),
-  perplexity: base({ hasVoice: true, voiceStart: ['button[aria-label*="Voice mode" i]', 'button[aria-label*="voice" i]'] }),
-  grok: base({ hasVoice: true, voiceStart: ['button[aria-label*="Voice mode" i]', 'button[aria-label*="voice" i]'] }),
+  // Voice mode's Stop button carries no label or test id, and the generic end selectors would match
+  // the off-screen "Close sidebar"; closing the page at the end of the check ends the voice session.
+  claude: base({ signInPath: '^/login', hasVoice: true, voiceStart: ['button[aria-label="Use voice mode"]', 'button[aria-label*="voice mode" i]'], voiceEnd: [] }),
+  chatgpt: base({ composer: ['#prompt-textarea', ...COMPOSER], send: ['button[data-testid="send-button"]', ...SEND], busy: ['button[data-testid="stop-button"]', ...BUSY], hasVoice: true, voiceStart: ['button[aria-label="Start Voice"]', 'button[data-testid="composer-speech-button"]', 'button[aria-label*="voice mode" i]'], voiceEnd: ['button[aria-label="End Voice"]', ...VOICE_END] }),
+  // The mobile page offers Dictate (speech typed into the composer); Gemini Live is in Google's app only.
+  gemini: base({ composer: ['rich-textarea [contenteditable="true"]', ...COMPOSER], send: ['button.send-button', 'button[aria-label*="Send message" i]', ...SEND], hasVoice: false }),
+  // The mobile page offers Dictation (speech typed into the composer) and no voice mode.
+  perplexity: base({ hasVoice: false }),
+  grok: base({ hasVoice: true, voiceStart: ['button[aria-label="Voice mode"]', 'button[aria-label*="Voice mode" i]'], voiceEnd: ['button[aria-label="Exit voice mode"]', ...VOICE_END] }),
+  // The mobile page offers Dictate (speech typed into the composer) and no voice mode.
   venice: base({ hasVoice: false }),
 };

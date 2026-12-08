@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { NavigationGate, PATH_VERDICT_WAIT_MS, pathOfUrl, effectOfWatcherMessage, isAuthUrl, keyboardCounts, navigationMayRevive, stepForKeyboard, stepForNavigation } from '../chatScreenSignals';
+import { NavigationGate, PATH_VERDICT_WAIT_MS, THREAD_LEAVE_WAIT_MS, pathOfUrl, effectOfWatcherMessage, isAuthUrl, keyboardCounts, navigationMayRevive, stepForKeyboard, stepForNavigation } from '../chatScreenSignals';
 
 describe('isAuthUrl: a provider sign-in page is not its chat surface', () => {
     it.each([
@@ -197,3 +197,192 @@ describe('NavigationGate: a thread id is adopted only for a chat being created',
         expect(pathOfUrl('https://chatgpt.com')).toBe('/');
     });
 });
+
+describe('NavigationGate: a page that moves off its thread while the conversation stays on screen has not left it', () => {
+    const fresh = { provider: 'gemini', sessionId: null, boundaryMode: 'url_session_id' as const, timestampGapMs: null };
+    const thread = { ...fresh, sessionId: 'cf43e6dec64309fc' };
+    const other = { ...fresh, sessionId: '0123456789abcdef' };
+    function gate() {
+        const steps: Array<{ providerContext?: { sessionId: string | null } | null; ts?: number }> = [];
+        const timers: Array<() => void> = [];
+        const g = new NavigationGate({
+            step: i => steps.push(i as never),
+            setTimer: fn => { timers.push(fn); return timers.length; },
+            clearTimer: () => {},
+        });
+        return { g, steps, timers, fire: () => timers.splice(0).forEach(f => f()) };
+    }
+    const toFresh = (steps: Array<{ providerContext?: { sessionId: string | null } | null }>) =>
+        steps.filter(st => st.providerContext && st.providerContext.sessionId === null).length;
+
+    it('the page says the conversation stayed: the session is told nothing, and later repeats of that page change nothing', () => {
+        const { g, steps, timers } = gate();
+        g.navigate(thread, '/app/cf43e6dec64309fc', 1);
+        g.navigate(fresh, '/app', 2);
+        g.verdict('/app', false, true);
+        g.navigate(fresh, '/app', 3);
+        expect(timers).toHaveLength(1);
+        g.navigate(thread, '/app/cf43e6dec64309fc', 4);
+        expect(toFresh(steps)).toBe(0);
+    });
+
+    it('the page comes back to that thread before it says: the session is told nothing, even once the wait runs out', () => {
+        const { g, steps, timers, fire } = gate();
+        g.navigate(thread, '/app/cf43e6dec64309fc', 1);
+        g.navigate(fresh, '/app', 2);
+        g.navigate(thread, '/app/cf43e6dec64309fc', 3);
+        expect(timers).toHaveLength(1);
+        fire();
+        g.verdict('/app', false, false);
+        expect(toFresh(steps)).toBe(0);
+    });
+
+    it('RED control: after coming back, a later real new chat on that same fresh page still leaves the thread', () => {
+        const { g, steps, timers } = gate();
+        g.navigate(thread, '/app/cf43e6dec64309fc', 1);
+        g.navigate(fresh, '/app', 2);
+        g.navigate(thread, '/app/cf43e6dec64309fc', 3);
+        g.navigate(fresh, '/app', 4);
+        expect(timers).toHaveLength(2);
+        g.verdict('/app', false, false);
+        expect(steps.at(-1)).toMatchObject({ ts: 4, providerContext: fresh });
+    });
+
+    it('RED control: the page says the conversation is gone (a new chat): leaving the thread, at the time it moved', () => {
+        const { g, steps } = gate();
+        g.navigate(thread, '/app/cf43e6dec64309fc', 1);
+        g.navigate(fresh, '/app', 2);
+        g.verdict('/app', false, false);
+        expect(steps.at(-1)).toEqual({ t: 'foreground_changed', ts: 2, providerContext: fresh });
+    });
+
+    it(`RED control: no word within ${THREAD_LEAVE_WAIT_MS} ms means leaving the thread`, () => {
+        const { g, steps, fire } = gate();
+        g.navigate(thread, '/app/cf43e6dec64309fc', 1);
+        g.navigate(fresh, '/app', 2);
+        fire();
+        expect(steps.at(-1)).toMatchObject({ ts: 2, providerContext: fresh });
+    });
+
+    it('RED control: a "kept" word about that page from before the move is not taken as the answer; the real one is', () => {
+        const { g, steps, timers } = gate();
+        g.verdict('/app', false, true);
+        g.navigate(thread, '/app/cf43e6dec64309fc', 1);
+        g.navigate(fresh, '/app', 2);
+        expect(timers).toHaveLength(1);
+        g.verdict('/app', false, false);
+        expect(steps.at(-1)).toMatchObject({ ts: 2, providerContext: fresh });
+    });
+
+    it('RED control: from a kept page, another thread is a new conversation', () => {
+        const { g, steps } = gate();
+        g.navigate(thread, '/app/cf43e6dec64309fc', 1);
+        g.navigate(fresh, '/app', 2);
+        g.verdict('/app', false, true);
+        g.navigate(other, '/app/0123456789abcdef', 3);
+        expect(steps.at(-1)).toMatchObject({ ts: 3, providerContext: other });
+    });
+
+    it('a kept page, then the app goes to the background and back to it: still the same conversation', () => {
+        const { g, steps, timers } = gate();
+        g.navigate(thread, '/app/cf43e6dec64309fc', 1);
+        g.navigate(fresh, '/app', 2);
+        g.verdict('/app', false, true);
+        g.navigate(null, '/app', 3);
+        g.navigate(fresh, '/app', 4);
+        expect(timers).toHaveLength(1);
+        expect(toFresh(steps)).toBe(0);
+    });
+
+    it('RED control: kept, then another thread, then a new chat on that same fresh page: leaving that other thread', () => {
+        const { g, steps } = gate();
+        g.navigate(thread, '/app/cf43e6dec64309fc', 1);
+        g.navigate(fresh, '/app', 2);
+        g.verdict('/app', false, true);
+        g.navigate(other, '/app/0123456789abcdef', 3);
+        g.navigate(fresh, '/app', 4);
+        g.verdict('/app', false, false);
+        expect(steps.at(-1)).toMatchObject({ ts: 4, providerContext: fresh });
+    });
+
+    it('RED control: the page\'s "created" word about the thread it bounced back to is not used later for that thread', () => {
+        const { g, steps, timers } = gate();
+        g.navigate(thread, '/app/cf43e6dec64309fc', 1);
+        g.navigate(fresh, '/app', 2);
+        g.verdict('/app', false, true);
+        g.navigate(thread, '/app/cf43e6dec64309fc', 3);
+        g.verdict('/app/cf43e6dec64309fc', true, false);
+        // A new chat, then back to the old thread.
+        g.navigate(fresh, '/app', 4);
+        g.verdict('/app', false, false);
+        g.navigate(thread, '/app/cf43e6dec64309fc', 5);
+        expect(timers).toHaveLength(3);
+        g.verdict('/app/cf43e6dec64309fc', false, false);
+        expect(steps.at(-1)).toMatchObject({ ts: 5, providerContext: { sessionId: 'cf43e6dec64309fc', continuesFreshChat: false } });
+    });
+
+    it('engagement while a move off the thread is held lands after it: in the new chat when the thread is left', () => {
+        const { g, steps } = gate();
+        g.navigate(thread, '/app/cf43e6dec64309fc', 1);
+        g.navigate(fresh, '/app', 2);
+        g.input({ t: 'input_event', ts: 3 });
+        expect(steps).toHaveLength(1);
+        g.verdict('/app', false, false);
+        expect(steps.slice(1)).toEqual([
+            { t: 'foreground_changed', ts: 2, providerContext: fresh },
+            { t: 'input_event', ts: 3 },
+        ]);
+    });
+
+    it('engagement while a move is held, the conversation kept: it reaches the machine, still in that conversation', () => {
+        const { g, steps } = gate();
+        g.navigate(thread, '/app/cf43e6dec64309fc', 1);
+        g.navigate(fresh, '/app', 2);
+        g.input({ t: 'input_event', ts: 3 });
+        g.verdict('/app', false, true);
+        expect(steps.slice(1)).toEqual([{ t: 'input_event', ts: 3 }]);
+    });
+
+    it('RED control: engagement with nothing held reaches the machine at once', () => {
+        const { g, steps } = gate();
+        g.navigate(thread, '/app/cf43e6dec64309fc', 1);
+        g.input({ t: 'input_event', ts: 2 });
+        expect(steps.at(-1)).toEqual({ t: 'input_event', ts: 2 });
+    });
+
+    it('a new chat made while the move off the old thread is still held: the page\'s "created" word for it is kept for its turn', () => {
+        const claudeFresh = { provider: 'claude', sessionId: null, boundaryMode: 'url_session_id' as const, timestampGapMs: null };
+        const t = { ...claudeFresh, sessionId: 'T' };
+        const n = { ...claudeFresh, sessionId: 'N' };
+        const { g, steps, fire } = gate();
+        g.navigate(t, '/chat/T', 1);
+        g.navigate(claudeFresh, '/new', 2);
+        g.input({ t: 'input_event', ts: 3 });
+        g.navigate(n, '/chat/N', 4);
+        g.verdict('/chat/N', true, false);
+        fire();
+        expect(steps.slice(1)).toEqual([
+            { t: 'foreground_changed', ts: 2, providerContext: claudeFresh },
+            { t: 'input_event', ts: 3 },
+            { t: 'foreground_changed', ts: 4, providerContext: { ...n, continuesFreshChat: true } },
+        ]);
+    });
+
+    it('RED control: a "created" word that came before its move, for a move that needs none, is not used later for that thread', () => {
+        const { g, steps, timers } = gate();
+        g.navigate(thread, '/app/cf43e6dec64309fc', 1);
+        g.navigate(fresh, '/app', 2);
+        g.verdict('/app', false, true);
+        // The page's word on its bounce back reaches the gate before the move itself.
+        g.verdict('/app/cf43e6dec64309fc', true, false);
+        g.navigate(thread, '/app/cf43e6dec64309fc', 3);
+        // A new chat, then back to the old thread.
+        g.navigate(fresh, '/app', 4);
+        g.verdict('/app', false, false);
+        g.navigate(thread, '/app/cf43e6dec64309fc', 5);
+        expect(timers).toHaveLength(3);
+        g.verdict('/app/cf43e6dec64309fc', false, false);
+        expect(steps.at(-1)).toMatchObject({ ts: 5, providerContext: { sessionId: 'cf43e6dec64309fc', continuesFreshChat: false } });
+    });
+});
+

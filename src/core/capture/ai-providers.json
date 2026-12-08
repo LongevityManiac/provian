@@ -28,7 +28,7 @@
       },
       "session_boundary": "url_session_id",
       "session_id_extraction": { "regex": "^https://(?:www\\.)?(?:chatgpt\\.com|chat\\.openai\\.com)/(?:g/[^/?#]+/)?c/([0-9a-f-]+)(?=[/?#]|$)", "group": 1 },
-      "non_conversation_url_regex": "^https://(?:www\\.)?(?:chatgpt\\.com|chat\\.openai\\.com)(?:/?(?:g/[^/?#]+(?:/project)?)?/?(?=[?#]|$)|/(?:gpts|share|s|codex|library|images|apps|connectors|admin|auth|settings)(?=[/?#]|$))",
+      "non_conversation_url_regex": "^https://(?:www\\.)?(?:chatgpt\\.com|chat\\.openai\\.com)(?:/?(?:g/[^/?#]+(?:/project)?)?/?(?=[?#]|$)|/(?:gpts|share|s|codex|library|images|apps|connectors|admin|auth|settings)(?=[/?#]|$)|/(?:g/[^/?#]+/)?c/local-)",
       "timestamp_gap_seconds": null,
       "android_package_name": "com.openai.chatgpt"
     },

@@ -10,7 +10,9 @@ export async function launchChrome(opts: { profile: string; headless: boolean; f
   const port = 9400 + Math.floor(Math.random() * 500);
   const args = [
     `--user-data-dir=${opts.profile}`, `--remote-debugging-port=${port}`, '--no-first-run', '--no-default-browser-check',
-    '--disable-features=Translate', '--autoplay-policy=no-user-gesture-required',
+    // One --disable-features switch only (a second would replace the first). The audio service's
+    // sandbox cannot open the fake microphone's file, which then plays silence.
+    '--disable-features=Translate,AudioServiceSandbox', '--autoplay-policy=no-user-gesture-required',
     // The microphone is a fake device playing a spoken question (the voice exchange); its prompt is answered yes.
     '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream',
     ...(opts.fakeAudioWav ? [`--use-file-for-fake-audio-capture=${opts.fakeAudioWav}`] : []),

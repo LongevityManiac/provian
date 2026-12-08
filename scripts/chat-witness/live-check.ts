@@ -66,11 +66,14 @@ async function find(page: Page, selectors: readonly string[]): Promise<{ x: numb
     return null; })()`);
 }
 
+/**
+ * A finger tap. With touch emulation on, the page makes its own click from the touch, as a phone
+ * does; a mouse click on top would be a second tap (on a send button that turns into the
+ * microphone once the message is sent, it starts recording).
+ */
 async function tap(page: Page, at: { x: number; y: number }): Promise<void> {
   await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at.x, y: at.y }] });
   await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: at.x, y: at.y, button: 'left', clickCount: 1 });
-  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', clickCount: 1 });
 }
 
 async function waitFor<T>(fn: () => Promise<T | null>, ms: number, every = 500): Promise<T | null> {
@@ -192,4 +195,6 @@ async function main(): Promise<void> {
   fs.writeFileSync(out, JSON.stringify({ finished_at_ms: Date.now(), results }, null, 2));
 }
 
-main().catch((err) => { process.stderr.write(`${err instanceof Error ? err.stack : String(err)}\n`); process.exit(1); });
+// Exit once the result is written: a page socket or child handle left open would otherwise keep the
+// process alive until the canary's one-hour timeout, which then reports the whole run as failed.
+main().then(() => process.exit(0), (err) => { process.stderr.write(`${err instanceof Error ? err.stack : String(err)}\n`); process.exit(1); });

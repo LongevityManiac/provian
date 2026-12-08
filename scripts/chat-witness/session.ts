@@ -85,8 +85,8 @@ export class ChatCaptureSession {
     if (msg.t === 'marker_health') this.log.markerVerdicts.push(msg);
     const effect = effectOfWatcherMessage(msg, APP_STATE, Date.now());
     if (effect.authFormVisible !== undefined) this.log.authFormVisible = effect.authFormVisible;
-    if (effect.step) this.step(effect.step);
-    if (effect.pathVerdict) this.gate.verdict(effect.pathVerdict.path, effect.pathVerdict.created);
+    if (effect.step) this.gate.input(effect.step);
+    if (effect.pathVerdict) this.gate.verdict(effect.pathVerdict.path, effect.pathVerdict.created, effect.pathVerdict.kept);
   }
 
   /** The screen's Keyboard keyboardDidShow listener. */
@@ -94,7 +94,7 @@ export class ChatCaptureSession {
     const step = stepForKeyboard({ url: this.lastUrl, authFormVisible: this.log.authFormVisible, appState: APP_STATE }, Date.now());
     if (!step) return;
     this.log.keyboardInputs += 1;
-    this.step(step);
+    this.gate.input(step);
   }
 
   /** The screen unmounting: the session ends and its record is made. */

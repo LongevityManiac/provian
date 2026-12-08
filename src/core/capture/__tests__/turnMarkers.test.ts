@@ -15,6 +15,7 @@ import {
     ROW_TAP_WINDOW_MS,
     ARRIVAL_MAX_NEW_TURNS,
     RENAME_WINDOW_MS,
+    PAGE_KEEP_SETTLE_MS,
     threadKeyFromUrl,
 } from '../turnMarkers';
 import type { SupportedProvider } from '../injectedScript';
@@ -39,6 +40,11 @@ interface Page {
     fire(target: EventTarget, type: string): void;
     /** The page renames its own history entry (what a fresh chat does when it gets its thread). */
     rename(path: string): void;
+    /**
+     * A router that kept the original history functions before the script ran moves the page: the
+     * hook never sees it, only the navigate event (absent where the page has no Navigation API).
+     */
+    routerMove(path: string, opts?: { type?: string; userInitiated?: boolean }): void;
     advance(ms: number): Promise<void>;
     addTurn(attrs: Record<string, string>, opts?: { top?: boolean; tag?: string }): HTMLElement;
 }
@@ -54,7 +60,7 @@ class StrongRef<T extends object> {
 beforeAll(() => { (globalThis as { WeakRef: unknown }).WeakRef = StrongRef; });
 afterAll(() => { (globalThis as { WeakRef: unknown }).WeakRef = RealWeakRef; });
 
-async function openPage(provider: SupportedProvider, path: string): Promise<Page> {
+async function openPage(provider: SupportedProvider, path: string, opts: { navigationApi?: boolean } = {}): Promise<Page> {
     const win = new Window({ url: 'https://example.test' + path });
     const doc = win.document as unknown as Document;
     doc.body.innerHTML = '<main id="m"></main>';
@@ -71,11 +77,21 @@ async function openPage(provider: SupportedProvider, path: string): Promise<Page
         const u = new URL(url, loc.href);
         loc.pathname = u.pathname; loc.search = u.search; loc.href = u.href;
     };
-    const fakeWindow = { ReactNativeWebView: { postMessage: (s: string) => posts.push(JSON.parse(s)) } };
-    const fakeHistory = {
-        replaceState(_s: unknown, _t: string, url: string) { setUrl(url); },
-        pushState(_s: unknown, _t: string, url: string) { setUrl(url); },
+    // The Navigation API: a browser fires navigate (before the URL changes) for every history move.
+    const navigateListeners: Array<(e: Record<string, unknown>) => void> = [];
+    const navigation = { addEventListener(type: string, fn: (e: Record<string, unknown>) => void) { if (type === 'navigate') navigateListeners.push(fn); } };
+    const fireNavigate = (url: string, navigationType: string, userInitiated = false) => {
+        const e = { navigationType, userInitiated, destination: { url: new URL(url, loc.href).href } };
+        for (const fn of navigateListeners) fn(e);
     };
+    const withNavigation = opts.navigationApi !== false;
+    const fakeWindow = { ReactNativeWebView: { postMessage: (s: string) => posts.push(JSON.parse(s)) }, ...(withNavigation ? { navigation } : {}) };
+    // The browser's own history functions, which the watcher wraps.
+    const nativeHistory = {
+        replaceState(_s: unknown, _t: string, url: string) { fireNavigate(url, 'replace'); setUrl(url); },
+        pushState(_s: unknown, _t: string, url: string) { fireNavigate(url, 'push'); setUrl(url); },
+    };
+    const fakeHistory = { replaceState: nativeHistory.replaceState, pushState: nativeHistory.pushState };
     const run = new Function('window', 'document', 'location', 'history', 'MutationObserver', 'setTimeout', 'setInterval', 'Date', buildTurnWatcherScript(provider));
     run(
         fakeWindow, doc, loc, fakeHistory, win.MutationObserver,
@@ -114,6 +130,7 @@ async function openPage(provider: SupportedProvider, path: string): Promise<Page
             target.dispatchEvent(new (win as unknown as { Event: typeof Event }).Event(type, { bubbles: true }));
         },
         rename(p: string) { (fakeHistory.replaceState as (s: unknown, t: string, u: string) => void)(null, '', p); },
+        routerMove(p: string, o = {}) { fireNavigate(p, o.type ?? 'replace', o.userInitiated ?? false); setUrl(p); },
         async advance(ms: number) {
             const end = now + ms;
             for (;;) {
@@ -237,6 +254,38 @@ describe('turn watcher: a fresh page is where old threads are opened from', () =
         expect(pathChanges(p)).toEqual([expect.objectContaining({ path: '/chat/0123456789abcdef', created: true })]);
     });
 
+    it('a fresh Claude chat whose router kept the original history functions: the navigate event shows the move; it is created', async () => {
+        const p = await openPage('claude', '/new');
+        p.routerMove('/chat/0123456789abcdef');
+        await p.advance(300);
+        p.addTurn({ 'data-turn-key': 'u1' });
+        p.addTurn({ 'data-turn-key': 'a1' });
+        await p.advance(THREAD_ARRIVAL_ABSORB_MS + 1_000);
+        expect(turnsAdded(p)).toBe(1);
+        expect(pathChanges(p)).toEqual([expect.objectContaining({ path: '/chat/0123456789abcdef', created: true })]);
+    });
+
+    it('RED control: the same router move on a page without the Navigation API is not seen, so it is not creation', async () => {
+        const p = await openPage('claude', '/new', { navigationApi: false });
+        p.routerMove('/chat/0123456789abcdef');
+        await p.advance(300);
+        p.addTurn({ 'data-turn-key': 'u1' });
+        p.addTurn({ 'data-turn-key': 'a1' });
+        await p.advance(THREAD_ARRIVAL_ABSORB_MS + 1_000);
+        expect(pathChanges(p)).toEqual([expect.objectContaining({ path: '/chat/0123456789abcdef', created: false })]);
+    });
+
+    it.each([
+        ['going back or forward', { type: 'traverse' }],
+        ['a reload', { type: 'reload' }],
+        ['a link the person followed', { type: 'push', userInitiated: true }],
+    ])('RED control: %s seen only by the navigate event is not the page moving itself', async (_what, o) => {
+        const p = await openPage('claude', '/new');
+        p.routerMove('/chat/0123456789abcdef', o);
+        await p.advance(THREAD_ARRIVAL_ABSORB_MS + 1_000);
+        expect(pathChanges(p)).toEqual([expect.objectContaining({ path: '/chat/0123456789abcdef', created: false })]);
+    });
+
     it('a fresh Perplexity chat: the page passes through /search/new/<id> to its thread too fast to be seen; it is created', async () => {
         const p = await openPage('perplexity', '/');
         p.nav('/search/new/364d10dd-2132-4c95-9319-ab9deb17075f');
@@ -254,6 +303,19 @@ describe('turn watcher: a fresh page is where old threads are opened from', () =
         for (const w of writes.slice(1)) p.rename(w);
         await p.advance(THREAD_ARRIVAL_ABSORB_MS + 1_000);
         expect(pathChanges(p)).toEqual([expect.objectContaining({ path: '/session/8856b72f-8e15-4fbd-bfa7-cd429b573422', created: true })]);
+    });
+
+    it('a fresh ChatGPT chat: the page shows a temporary /c/local-<id> page, a turn renders there, then it moves to its thread; it is created', async () => {
+        const p = await openPage('chatgpt', '/');
+        p.nav('/c/local-chatgpt%3A9d7ee880-debb-4273-aede-be93c8be80ce');
+        await p.advance(300);
+        p.addTurn({ 'data-turn-key': 'u1' });
+        await p.advance(300);
+        p.addTurn({ 'data-turn-key': 'a1' });
+        await p.advance(800);
+        p.nav('/c/6b1805a1-3158-83ea-a312-0f43029e7cd8');
+        await p.advance(THREAD_ARRIVAL_ABSORB_MS + 1_000);
+        expect(pathChanges(p).at(-1)).toEqual(expect.objectContaining({ path: '/c/6b1805a1-3158-83ea-a312-0f43029e7cd8', created: true }));
     });
 
     it('RED control: going back to the new-chat page and, later, forward to that thread is opening it', async () => {
@@ -762,6 +824,61 @@ describe('turn watcher: a fresh page is where old threads are opened from', () =
     });
 });
 
+describe('turn watcher: a page that moves off its thread while the conversation stays on screen', () => {
+    const pathChanges = (p: Page) => p.posts.filter(m => m.t === 'path_change');
+    async function onThread() {
+        const p = await openPage('gemini', '/app/cf43e6dec64309fc');
+        const turn = p.addTurn({ class: 'conversation-container', id: 'c8b31194738660dd' });
+        await p.advance(THREAD_ARRIVAL_ABSORB_MS + 1_000);
+        return { p, turn };
+    }
+
+    it('Gemini moves itself to /app and the conversation stays: it says the conversation was kept, once settled', async () => {
+        const { p } = await onThread();
+        p.nav('/app');
+        await p.advance(PAGE_KEEP_SETTLE_MS - 200);
+        expect(pathChanges(p)).toEqual([]);
+        await p.advance(1_000);
+        expect(pathChanges(p)).toEqual([expect.objectContaining({ path: '/app', created: false, kept: true })]);
+    });
+
+    it('RED control: a new chat moves to /app and clears the conversation: not kept', async () => {
+        const { p, turn } = await onThread();
+        p.nav('/app');
+        turn.remove();
+        await p.advance(PAGE_KEEP_SETTLE_MS + 1_000);
+        expect(pathChanges(p)).toEqual([expect.objectContaining({ path: '/app', created: false, kept: false })]);
+    });
+
+    it('the page comes back to its thread before settling: nothing is said about /app', async () => {
+        const { p } = await onThread();
+        p.nav('/app');
+        await p.advance(500);
+        p.nav('/app/cf43e6dec64309fc');
+        await p.advance(PAGE_KEEP_SETTLE_MS + 4_000);
+        expect(pathChanges(p).filter(m => m.path === '/app')).toEqual([]);
+        // Nor anything kept about the thread it came back to.
+        expect(pathChanges(p).filter(m => m.kept === true)).toEqual([]);
+    });
+
+    it('RED control: the person going back to /app (no history call by the page) is told at once, not kept', async () => {
+        const { p } = await onThread();
+        p.back('/app');
+        // Nothing else changes on the page, so the 4 s look is the first to see it.
+        await p.advance(4_100);
+        expect(pathChanges(p)).toEqual([expect.objectContaining({ path: '/app', kept: false })]);
+    });
+
+    it('later replies on the kept page still count as new turns', async () => {
+        const { p } = await onThread();
+        p.nav('/app');
+        await p.advance(PAGE_KEEP_SETTLE_MS + 1_000);
+        p.addTurn({ class: 'conversation-container', id: 'd0d0d0d0d0d0d0d0' });
+        await p.advance(1_000);
+        expect(turnsAdded(p)).toBe(1);
+    });
+});
+
 describe('threadKeyFromUrl: every conversation URL has a key', () => {
     it.each([
         ['venice', 'https://venice.ai/chat/agent/Lr4lQG6', '/chat/agent/Lr4lQG6'],
@@ -917,6 +1034,12 @@ describe('parseTurnWatcherMessage', () => {
         expect(parseTurnWatcherMessage('{"v":1,"t":"turns_added","provider":"grok","n":2}', 'grok')).toEqual({ t: 'turns_added', provider: 'grok', n: 2 });
         expect(parseTurnWatcherMessage('{"v":1,"t":"auth_page","provider":"grok","visible":true}', 'grok')).toMatchObject({ visible: true });
         expect(parseTurnWatcherMessage('{"v":1,"t":"marker_health","provider":"grok","matched":false,"candidate":-1,"counts":[0,0],"account":"signed_in"}', 'grok')).toMatchObject({ matched: false });
+    });
+
+    it('a path change carries whether the conversation was kept; only a true kept is kept', () => {
+        expect(parseTurnWatcherMessage('{"v":1,"t":"path_change","provider":"gemini","path":"/app","created":false,"kept":true}', 'gemini')).toEqual({ t: 'path_change', provider: 'gemini', path: '/app', created: false, kept: true });
+        expect(parseTurnWatcherMessage('{"v":1,"t":"path_change","provider":"gemini","path":"/app","created":false}', 'gemini')).toMatchObject({ kept: false });
+        expect(parseTurnWatcherMessage('{"v":1,"t":"path_change","provider":"gemini","path":"/app","created":false,"kept":"yes"}', 'gemini')).toBeNull();
     });
 
     it('refuses another provider, malformed values, extra-large input, and capture metrics', () => {

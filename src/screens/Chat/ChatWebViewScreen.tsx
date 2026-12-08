@@ -344,8 +344,9 @@ const ChatWebViewScreen: React.FC = () => {
             const effect = effectOfWatcherMessage(msg, AppState.currentState, Date.now());
             if (effect.authFormVisible !== undefined) authFormVisibleRef.current = effect.authFormVisible;
             if (effect.hideRestoreVoice) setShowRestoreVoice(false);
-            if (effect.step) stepMachine(effect.step);
-            if (effect.pathVerdict) gateRef.current?.verdict(effect.pathVerdict.path, effect.pathVerdict.created);
+            // Engagement waits behind a held move so it lands in the conversation it belongs to.
+            if (effect.step) gateRef.current?.input(effect.step);
+            if (effect.pathVerdict) gateRef.current?.verdict(effect.pathVerdict.path, effect.pathVerdict.created, effect.pathVerdict.kept);
             if (effect.markerVerdict) void getMarkerHealthReporter().report(effect.markerVerdict);
         };
     }, [metricsOnMessage, stepMachine, entry, gateMedia, handleMediaRequest]);
@@ -424,7 +425,7 @@ const ChatWebViewScreen: React.FC = () => {
             }, Date.now());
             if (!step) return;
             setShowRestoreVoice(false);
-            stepMachine(step);
+            gateRef.current?.input(step);
         });
         const timer = setInterval(() => {
             stepMachine({ t: 'tick', ts: Date.now() });
