@@ -401,7 +401,7 @@
     "provian-backend/src/core/meter/pe-archive-crypto.ts": "b4640de70d79997a5fb0db6e262e7c823924eeeacc951619e8a0e44391ec4757",
     "provian-backend/src/core/meter/pe-archive-vector.test-support.ts": "52f8468e5609aede331d0402bed33a20062f5b85d846e2b05bfda052dbd8f768",
     "provian-backend/src/core/meter/pe-archive-wire.test.ts": "43eac783ce34c950b4deebeee5df215ae2473d6bbfbf03c216357b94ce407e78",
-    "provian-backend/src/core/meter/pe-archive-wire.ts": "abcdd6d0a4b320ec527352f7fb906f694fe5be83856aac7c1fe58ddb18c859a3",
+    "provian-backend/src/core/meter/pe-archive-wire.ts": "32c41408a50c2bcf1f95ae82f71a84a54074ddcd5de2d5ba5fce6d546080d916",
     "provian-backend/src/core/meter/pe-mailbox.test.ts": "84c17d1274adc582a33ed76611ae5606bb24b3cde469c1547b32372e845e35a8",
     "provian-backend/src/core/meter/pe-mailbox.ts": "a8b09f8140ad80ee8099be65e31e7210ff90876704a9b502d81cb4636d13ad2b",
     "provian-backend/src/core/meter/pending-claim-index.emulator.test.ts": "0eecae051c8d03b4dacf79e2bdd3bde33448313b79027173ebf33c42e1ca4f31",

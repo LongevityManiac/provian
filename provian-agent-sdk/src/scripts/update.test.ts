@@ -5,7 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import { ed25519 } from '@noble/curves/ed25519';
 import { canonicalJson } from '../observer/release-signature';
-import type { ReleaseManifest, SelfUpdateOutcome } from '../observer/self-update';
+import type { ReleaseManifest } from '../observer/self-update';
 import { runUpdate, type UpdateDeps } from './update';
 import { BOOTSTRAP_VERBS, MAINTENANCE_HELP } from './bootstrap';
 import { sdkUpgradeHint } from '../cli-command';
@@ -23,14 +23,13 @@ interface World {
   recorded: number;
   running: boolean;
   requests: number;
-  applied: number;
   slept: number;
   /** What the running observer does when it sees a request (default: takes the release at once). */
   onRequest: (w: World) => void;
 }
 
 function world(over: Partial<World> = {}): World {
-  return { recorded: 159, running: true, requests: 0, applied: 0, slept: 0, onRequest: (w) => { w.recorded = 166; }, ...over };
+  return { recorded: 159, running: true, requests: 0, slept: 0, onRequest: (w) => { w.recorded = 166; }, ...over };
 }
 
 function depsFor(w: World, over: Partial<UpdateDeps> = {}): UpdateDeps {
@@ -41,7 +40,6 @@ function depsFor(w: World, over: Partial<UpdateDeps> = {}): UpdateDeps {
     readVersion: () => w.recorded,
     observerRunning: () => w.running,
     requestCheck: () => { w.requests += 1; w.onRequest(w); },
-    applyHere: async (): Promise<SelfUpdateOutcome> => { w.applied += 1; w.recorded = 166; return { status: 'applied', version: 166 }; },
     sleep: async (ms) => { w.slept += ms; },
     command: (verb) => `provian ${verb}`,
     publicKeyHex: SIGNER_PUB,
@@ -55,7 +53,6 @@ describe('provian update', () => {
     const result = await runUpdate(depsFor(w));
     expect(result).toEqual({ exitCode: 0, lines: ['Updated from release 159 to release 166. The observer is running on it.'] });
     expect(w.requests).toBe(1);
-    expect(w.applied).toBe(0); // the observer did it; the command replaced nothing itself
   });
 
   it('already on the latest release: says so and asks nothing of the observer', async () => {
@@ -63,7 +60,6 @@ describe('provian update', () => {
     const result = await runUpdate(depsFor(w));
     expect(result).toEqual({ exitCode: 0, lines: ['Already on the latest release (166).'] });
     expect(w.requests).toBe(0);
-    expect(w.applied).toBe(0);
   });
 
   it('already current with no observer running: also says how to start it', async () => {
@@ -73,12 +69,12 @@ describe('provian update', () => {
     expect(result.lines).toEqual(['Already on the latest release (166).', 'The observer is not running. Start it: provian observe --if-not-running']);
   });
 
-  it('no observer running: the release is installed here and runs at the next start', async () => {
+  it('no observer running: nothing is replaced here (an observer started meanwhile would stay on old code); it says how to start it', async () => {
     const w = world({ running: false });
     const result = await runUpdate(depsFor(w));
-    expect(result).toEqual({ exitCode: 0, lines: ['Release 166 is installed (was 159).', 'The observer is not running. Start it: provian observe --if-not-running'] });
-    expect(w.applied).toBe(1);
+    expect(result).toEqual({ exitCode: 1, lines: ['Release 166 is available and the observer is not running. It takes the release as it starts: provian observe --if-not-running'] });
     expect(w.requests).toBe(0);
+    expect(w.recorded).toBe(159); // the recorded release is the observer's to write, never this command's
   });
 
   it('RED: an observer that does not take the release is reported as not updated, after the wait, with exit 1', async () => {
@@ -87,7 +83,7 @@ describe('provian update', () => {
     expect(result.exitCode).toBe(1);
     expect(result.lines[0]).toBe('Asked the observer to move to release 166, but it has not done so after 5 seconds.');
     expect(w.slept).toBe(5_000);
-    expect(w.applied).toBe(0); // never replaced under a running observer, which would leave it on old code for good
+    expect(w.recorded).toBe(159); // nothing was replaced under the running observer
   });
 
   it('RED: an observer that takes the release and does not come back is exit 1 with the start line', async () => {
@@ -106,7 +102,6 @@ describe('provian update', () => {
       const result = await runUpdate(depsFor(w, { fetchManifest: async () => release(166, other) }));
       expect(result).toEqual({ exitCode: 1, lines: ['The release on offer was refused (bad_signature). Nothing was changed.'] });
       expect(w.requests).toBe(0);
-      expect(w.applied).toBe(0);
     }
   });
 
@@ -116,27 +111,23 @@ describe('provian update', () => {
     expect(result.exitCode).toBe(1);
     expect(result.lines[0]).toContain('self-update is turned off on this machine (PROVIAN_SELF_UPDATE=0)');
     expect(w.requests).toBe(0);
-    expect(w.applied).toBe(0);
   });
 
-  it('RED: a package install, an unreachable channel, a release mid-publish and a failed install each change nothing and exit 1', async () => {
+  it('RED: a package install, an unreachable channel and a release mid-publish each change nothing and exit 1', async () => {
     const pkg = world();
     const fromPackage = await runUpdate(depsFor(pkg, { hostedBundle: false, command: (verb) => `npx @provian/agent-sdk@latest ${verb}` }));
     expect(fromPackage).toEqual({ exitCode: 1, lines: ['This install runs from the npm package, which cannot update itself.', 'Move it onto the self-updating runtime: npx @provian/agent-sdk@latest repair'] });
-    expect(pkg.requests + pkg.applied).toBe(0);
+    expect(pkg.requests).toBe(0);
 
     const down = world();
     const unreachable = await runUpdate(depsFor(down, { fetchManifest: async () => { throw new Error('ECONNREFUSED'); } }));
     expect(unreachable).toEqual({ exitCode: 1, lines: ['Could not read the release channel (ECONNREFUSED). Nothing was changed.'] });
-    expect(down.requests + down.applied).toBe(0);
+    expect(down.requests).toBe(0);
 
     const mid = world();
     expect((await runUpdate(depsFor(mid, { fetchManifest: async () => ({ body: null, bytes: 0, pending: true }) }))).exitCode).toBe(1);
-    expect(mid.requests + mid.applied).toBe(0);
+    expect(mid.requests).toBe(0);
 
-    const failing = world({ running: false });
-    const failed = await runUpdate(depsFor(failing, { applyHere: async () => ({ status: 'rejected', reason: 'bundle_hash_mismatch' }) }));
-    expect(failed).toEqual({ exitCode: 1, lines: ['Release 166 was not installed (bundle_hash_mismatch). Nothing was changed.'] });
   });
 
   it('the verb is one the bundle runs and lists, and the "newer version" notice names it, never the install line', () => {

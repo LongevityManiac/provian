@@ -65,7 +65,7 @@ To update now, run the `update` command of the hosted install:
 
 It reads the signed release, and when it is newer asks the running daemon to apply it: the daemon
 verifies it, submits the work it has in hand and hands over to the new release, exactly as on its
-own schedule. With no daemon running, the release is installed and runs at the next start. It
+own schedule. With no daemon running it says so: the daemon takes the release as it starts. It
 changes nothing but the runtime in `~/.provian`: no wallet, no credentials, no PE. Do not paste an
 old install line to update: it carries a used connection code and starts setup again.
 

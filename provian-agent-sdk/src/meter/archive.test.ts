@@ -117,6 +117,13 @@ class FakeArchiveRelay implements ArchiveTransport {
   losePart: number | null = null;
   /** Every refusal the relay itself gave, by code. */
   readonly refusals: string[] = [];
+  /**
+   * A part number the relay reserves (records as 'uploading') whose bytes then never land: the
+   * device gets no answer. The same bytes sent again complete it; while it is reserved the day
+   * takes no other new part.
+   */
+  reserveOnlyPart: number | null = null;
+  readonly reserved = new Map<string, FakePart[]>();
 
   async getStatus(): Promise<MeterAnswer> {
     return {
@@ -146,13 +153,32 @@ class FakeArchiveRelay implements ArchiveTransport {
     if (!parsed.ok) return { status: 400, error: parsed.error, body: { error: parsed.error } };
     if (this.losePart === parsed.header.part) return { status: null, error: 'socket hang up', body: null };
     const parts = this.days.get(parsed.header.day) ?? [];
+    const waiting = this.reserved.get(parsed.header.day) ?? [];
+    const held = waiting.find((p) => p.header.device_id === parsed.header.device_id && p.header.part === parsed.header.part);
+    if (held) {
+      if (held.sha256 !== parsed.sha256) return { status: 409, error: 'conflict', body: { error: 'archive_part_conflict' } };
+      // The same bytes again: the reserved part lands.
+      this.reserved.set(parsed.header.day, waiting.filter((p) => p !== held));
+      parts.push(held);
+      this.days.set(parsed.header.day, parts);
+      return { status: 200, error: null, body: { stored: true } };
+    }
     const same = parts.find((p) => p.header.device_id === parsed.header.device_id && p.header.part === parsed.header.part);
     if (same) return same.sha256 === parsed.sha256 ? { status: 200, error: null, body: { stored: true } } : { status: 409, error: 'conflict', body: { error: 'archive_part_conflict' } };
-    // The relay's own rule: a batch is archived once per device.
+    // The relay's own rules: a day with a reserved part takes no other new part, and a batch is
+    // archived once per device.
+    if (waiting.length > 0) {
+      this.refusals.push('archive_day_busy');
+      return { status: 409, error: 'busy', body: { error: 'archive_day_busy' } };
+    }
     const archived = new Set(parts.filter((p) => p.header.device_id === parsed.header.device_id).flatMap((p) => p.header.batches.map((b) => b.seq)));
     if (parsed.header.batches.some((b) => archived.has(b.seq))) {
       this.refusals.push('archive_batch_already_archived');
       return { status: 409, error: 'already', body: { error: 'archive_batch_already_archived' } };
+    }
+    if (this.reserveOnlyPart === parsed.header.part) {
+      this.reserved.set(parsed.header.day, [...waiting, { line, header: parsed.header, sha256: parsed.sha256, confirmed: false }]);
+      return { status: null, error: 'socket hang up', body: null };
     }
     if (this.usedBytes + bytes.length > this.paidBytes) {
       return { status: 402, error: 'full', body: { error: 'archive_space_exhausted' } };
@@ -164,14 +190,20 @@ class FakeArchiveRelay implements ArchiveTransport {
   }
 
   async listDays(): Promise<MeterAnswer> {
-    const days = [...this.days.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([day, parts]) => ({
-      day,
-      confirmed: parts.every((p) => p.confirmed),
-      parts: parts.map((p) => ({
-        device_id: p.header.device_id, part: p.header.part, sha256: p.sha256, confirmed: p.confirmed, state: 'stored',
-        batches: p.header.batches.map((b) => ({ seq: b.seq, batch_hash: b.batch_hash, first_index: b.first_index, count: b.count })),
-      })),
-    }));
+    const view = (p: FakePart, state: 'stored' | 'uploading'): Record<string, unknown> => ({
+      device_id: p.header.device_id, part: p.header.part, sha256: p.sha256, confirmed: p.confirmed, state,
+      batches: p.header.batches.map((b) => ({ seq: b.seq, batch_hash: b.batch_hash, first_index: b.first_index, count: b.count })),
+    });
+    const names = [...new Set([...this.days.keys(), ...this.reserved.keys()])].sort();
+    const days = names.map((day) => {
+      const stored = this.days.get(day) ?? [];
+      const waiting = this.reserved.get(day) ?? [];
+      return {
+        day,
+        confirmed: waiting.length === 0 && stored.every((p) => p.confirmed),
+        parts: [...stored.map((p) => view(p, 'stored')), ...waiting.map((p) => view(p, 'uploading'))],
+      };
+    }).filter((d) => d.parts.length > 0);
     return { status: 200, error: null, body: { days, next_after: null } };
   }
 
@@ -705,6 +737,33 @@ describe('ArchiveKeeper — a part is sized to what one upload carries', () => {
     relay.losePart = null;
     await keeperWith(store, relay, {}).run();
     expect(relay.days.get(BIG_DAY)![0].line).toBe(kept);
+    expect(outboxFiles(store)).toEqual([]);
+  });
+
+  it('a part the relay reserved and never received is sent again as the same bytes, and the rest of the day follows', async () => {
+    const { store } = fsStore();
+    await oneDayOfBatches(store, 6);
+    const relay = new FakeArchiveRelay();
+    // Three batches to a part. Part 0 is reserved by the relay; its bytes never land.
+    relay.reserveOnlyPart = 0;
+    await keeperWith(store, relay, { planUploadPartBytes: 25_000 }).run();
+    expect(relay.days.size).toBe(0);
+    expect(relay.reserved.get(BIG_DAY)!.map((p) => p.header.batches.map((b) => b.seq))).toEqual([[1, 2, 3]]);
+    const kept = fs.readFileSync(path.join(store.location, 'archive-outbox', `${BIG_DAY}.0.pea`), 'utf8');
+    // CONTROL: while that part is reserved, the relay takes no other new part of the day.
+    relay.reserveOnlyPart = null;
+    const other = JSON.parse(kept.slice(0, -1)) as Record<string, unknown>;
+    expect((await relay.uploadPart(`${canonicalJson({ ...other, part: 1 })}\n`)).status).toBe(409);
+    expect(relay.refusals.splice(0)).toEqual(['archive_day_busy']);
+    // The next run sends the kept bytes again (the relay takes them as the same part), then the
+    // batches no part covers.
+    const report = await keeperWith(store, relay, { planUploadPartBytes: 25_000 }).run();
+    expect(report).toMatchObject({ state: 'ran', uploaded_days: 1 });
+    expect(relay.refusals).toEqual([]);
+    expect(relay.reserved.get(BIG_DAY)).toEqual([]);
+    const parts = relay.days.get(BIG_DAY)!;
+    expect(parts.map((p) => [p.header.part, p.header.batches.map((b) => b.seq)])).toEqual([[0, [1, 2, 3]], [1, [4, 5, 6]]]);
+    expect(parts[0].line).toBe(kept);
     expect(outboxFiles(store)).toEqual([]);
   });
 

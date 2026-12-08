@@ -7,9 +7,11 @@
  *
  * A running observer is asked to do the update itself, so the release is applied and handed over
  * to exactly as on its own schedule (signature and hash checked, work in hand submitted first).
- * With no observer running, the release is installed here and runs at the next start.
+ * This command never replaces the runtime itself: an observer started from the old file while it
+ * was being replaced would record the new release and stay on the old code. With no observer
+ * running there is nothing to hand over; the observer checks for a release as it starts.
  */
-import { verifyReleaseManifest, type SelfUpdateOutcome } from '../observer/self-update';
+import { verifyReleaseManifest } from '../observer/self-update';
 
 export interface UpdateDeps {
   /** False for a package install (npm / npx), which cannot replace itself. */
@@ -22,8 +24,6 @@ export interface UpdateDeps {
   readonly observerRunning: () => boolean;
   /** Leave the request the running observer answers. */
   readonly requestCheck: () => void;
-  /** Install the release here (no observer running): verify, replace the runtime, record the release. */
-  readonly applyHere: () => Promise<SelfUpdateOutcome>;
   readonly sleep: (ms: number) => Promise<void>;
   /** How to type a verb on this install (`provian observe …`). */
   readonly command: (verb: string) => string;
@@ -96,12 +96,10 @@ export async function runUpdate(deps: UpdateDeps): Promise<UpdateResult> {
     };
   }
 
-  const outcome = await deps.applyHere();
-  if (outcome.status === 'applied' || outcome.status === 'already_current') {
-    return { exitCode: 0, lines: [`Release ${target} is installed${current > 0 ? ` (was ${current})` : ''}.`, startLine] };
-  }
-  const why = 'reason' in outcome && typeof outcome.reason === 'string' ? outcome.reason : outcome.status;
-  return { exitCode: 1, lines: [`Release ${target} was not installed (${why}). Nothing was changed.`] };
+  return {
+    exitCode: 1,
+    lines: [`Release ${target} is available and the observer is not running. It takes the release as it starts: ${deps.command('observe --if-not-running')}`],
+  };
 }
 
 export async function runUpdateCli(argv: string[] = process.argv.slice(2)): Promise<number> {
@@ -112,21 +110,19 @@ export async function runUpdateCli(argv: string[] = process.argv.slice(2)): Prom
   }
   const { relayReleaseFetchers } = await import('../observer/hosted-runtime.js');
   const { buildSelfUpdateIO, requestUpdateCheck } = await import('../observer/self-update-io.js');
-  const { runSelfUpdateOnce, selfUpdateOptedOut, selfUpdateEntryFor, resolveSelfUpdateConfig, SELF_UPDATE_ENABLE_ENV } = await import('../observer/self-update.js');
+  const { selfUpdateOptedOut, SELF_UPDATE_ENABLE_ENV } = await import('../observer/self-update.js');
   const { isObserverRunning } = await import('../observer/service.js');
   const { loadCredentials } = await import('./credentials.js');
   const { DEFAULT_RELAY_URL } = await import('../installed-agent.js');
   let relayUrl = process.env.PROVIAN_RELAY_URL || DEFAULT_RELAY_URL;
   try { relayUrl = loadCredentials()?.relayUrl || relayUrl; } catch { /* no credentials: the default relay */ }
   const fetchers = await relayReleaseFetchers(relayUrl);
-  // The same file the observer replaces when it updates itself.
-  const target = resolveSelfUpdateConfig(process.env, selfUpdateEntryFor(HOSTED_BUNDLE, process.argv[1]))?.targetPath ?? process.argv[1];
+  // Only the recorded release number is read through this: the command replaces nothing itself.
   const io = buildSelfUpdateIO({
     fetchManifest: fetchers.fetchManifest,
     fetchBundle: fetchers.fetchBundle,
-    targetPath: target,
+    targetPath: process.argv[1],
     log: () => undefined,
-    // This process is the command, not the observer: the release runs at the observer's next start.
     reExec: () => undefined,
   });
   const result = await runUpdate({
@@ -136,7 +132,6 @@ export async function runUpdateCli(argv: string[] = process.argv.slice(2)): Prom
     readVersion: io.readVersion,
     observerRunning: () => isObserverRunning() !== null,
     requestCheck: () => requestUpdateCheck(),
-    applyHere: () => runSelfUpdateOnce(io),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     command: cliCommand,
   });

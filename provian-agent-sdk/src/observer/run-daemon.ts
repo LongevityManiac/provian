@@ -1143,8 +1143,8 @@ export const RELEASE_CLOCK_TICK_MS = 60 * 1000;
 export function startSelfUpdateLoop(
   observer: ProvianObserver,
   config: SelfUpdateConfig,
-  /** Where `provian update` leaves its request (tests pass their own file). */
-  deps: { requestFile?: string } = {},
+  /** Where `provian update` leaves its request, and what delivers it at once (tests pass their own). */
+  deps: { requestFile?: string; watchRequests?: (onRequest: () => void, file: string) => () => void } = {},
 ): SelfUpdateLoopHandle {
   let timer: NodeJS.Timeout | null = null;
   let stopped = false;
@@ -1226,7 +1226,7 @@ export function startSelfUpdateLoop(
 
   // `provian update` asks for a check now: the observer applies the release and hands over to it
   // the same way it does on its own schedule.
-  const stopWatching = watchUpdateRequests(() => { void tick(); }, requestFile);
+  const stopWatching = (deps.watchRequests ?? watchUpdateRequests)(() => { void tick(); }, requestFile);
   void tick(); // initial check at startup
   return {
     stop: () => {

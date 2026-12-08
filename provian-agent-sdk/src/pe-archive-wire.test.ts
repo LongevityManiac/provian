@@ -122,7 +122,11 @@ describe('planning what a device still has to upload', () => {
   });
 
   it('utf8ByteLength counts what a UTF-8 encoder writes', () => {
-    for (const text of ['', 'abc', 'é', '日本語', 'a😀b', '\ud800', 'x\n']) expect(utf8ByteLength(text)).toBe(utf8Bytes(text).length);
+    const texts = ['', 'abc', 'é', '日本語', 'a😀b', 'x\n', '\ud800', '\ud800é', '\ud800\ud800', '\udc00a', 'a\udfff', '\ud83d\ude00\ud83d'];
+    for (const text of texts) expect(utf8ByteLength(text)).toBe(new TextEncoder().encode(text).length);
+    // CONTROL: the list holds a high surrogate that is not followed by a low one, the case a
+    // pair-only count gets wrong (4 bytes where the encoder writes 3 + 2).
+    expect(new TextEncoder().encode('\ud800é').length).toBe(5);
   });
 
   it('a kept line is the step only when it fits, carries the part number and covers exactly its batches', () => {

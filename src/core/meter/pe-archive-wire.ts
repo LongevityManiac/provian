@@ -410,15 +410,17 @@ export function splitArchiveUploadStep(steps: readonly ArchiveUploadStep[], inde
   ];
 }
 
-/** Bytes of `text` as UTF-8, counted without building them. */
+/** Bytes of `text` as UTF-8, counted without building them (a lone surrogate counts as U+FFFD, as an encoder writes it). */
 export function utf8ByteLength(text: string): number {
   let n = 0;
   for (let i = 0; i < text.length; i++) {
     const c = text.charCodeAt(i);
     if (c < 0x80) n += 1;
     else if (c < 0x800) n += 2;
-    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < text.length) { n += 4; i += 1; }
-    else n += 3;
+    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < text.length && text.charCodeAt(i + 1) >= 0xdc00 && text.charCodeAt(i + 1) <= 0xdfff) {
+      n += 4;
+      i += 1;
+    } else n += 3;
   }
   return n;
 }

@@ -229,6 +229,96 @@ describe('startSelfUpdateLoop cadence ((1B))', () => {
   });
 });
 
+describe('startSelfUpdateLoop — a request delivered by the watcher', () => {
+  let dir: string;
+  let target: string;
+  let requestFile: string;
+  let handle: SelfUpdateLoopHandle | null = null;
+  /** The watcher handed to the loop; the test calls it as the OS would on a new request. */
+  let deliver: (() => void) | null = null;
+  const watchRequests = (onRequest: () => void): (() => void) => {
+    deliver = onRequest;
+    return () => { deliver = null; };
+  };
+  const MIN = 60 * 1000;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'self-update-deliver-'));
+    target = path.join(dir, 'agent.js');
+    fs.writeFileSync(target, Buffer.from('OLD BYTES'));
+    requestFile = path.join(dir, 'requests', 'update');
+    deliver = null;
+  });
+  afterEach(() => {
+    handle?.stop();
+    handle = null;
+    vi.useRealTimers();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('starts the check at once, cancels the wait that was armed and arms exactly one new wait', async () => {
+    const manifest = vi.fn<() => Promise<{ body: unknown; bytes: number; pending?: boolean }>>().mockRejectedValue(new Error('ECONNREFUSED'));
+    handle = startSelfUpdateLoop(observerWith(manifest), { targetPath: target, pollIntervalMs: SLOW }, { requestFile, watchRequests });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(manifest).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(10 * MIN);
+    requestUpdateCheck(requestFile);
+    deliver!();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(manifest).toHaveBeenCalledTimes(2); // at once, not at the next clock tick
+    expect(fs.existsSync(requestFile)).toBe(false);
+    // The wait armed at the start would end 6 h after the start. It was cancelled: nothing then.
+    await vi.advanceTimersByTimeAsync(SLOW - 10 * MIN + MIN);
+    expect(manifest).toHaveBeenCalledTimes(2);
+    // The one wait armed after the requested check ends 6 h after that check.
+    await vi.advanceTimersByTimeAsync(9 * MIN);
+    expect(manifest).toHaveBeenCalledTimes(3);
+    // And one wait follows it, not two.
+    await vi.advanceTimersByTimeAsync(SLOW - MIN);
+    expect(manifest).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(MIN);
+    expect(manifest).toHaveBeenCalledTimes(4);
+  });
+
+  it('a request delivered while a check is running starts no second check', async () => {
+    let finish: (() => void) | null = null;
+    const manifest = vi.fn<() => Promise<{ body: unknown; bytes: number; pending?: boolean }>>()
+      .mockRejectedValueOnce(new Error('ECONNREFUSED'))
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => { finish = () => reject(new Error('ECONNREFUSED')); }))
+      .mockRejectedValue(new Error('ECONNREFUSED'));
+    handle = startSelfUpdateLoop(observerWith(manifest), { targetPath: target, pollIntervalMs: SLOW }, { requestFile, watchRequests });
+    await vi.advanceTimersByTimeAsync(0);
+    deliver!();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(manifest).toHaveBeenCalledTimes(2); // running, not finished
+    deliver!();
+    deliver!();
+    await vi.advanceTimersByTimeAsync(5 * MIN);
+    expect(manifest).toHaveBeenCalledTimes(2); // one check at a time
+    finish!();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(manifest).toHaveBeenCalledTimes(2);
+    // One wait was armed when that check finished.
+    await vi.advanceTimersByTimeAsync(SLOW - MIN);
+    expect(manifest).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(MIN);
+    expect(manifest).toHaveBeenCalledTimes(3);
+  });
+
+  it('after stop(), a delivered request starts nothing and the watcher is released', async () => {
+    const manifest = vi.fn<() => Promise<{ body: unknown; bytes: number; pending?: boolean }>>().mockRejectedValue(new Error('ECONNREFUSED'));
+    handle = startSelfUpdateLoop(observerWith(manifest), { targetPath: target, pollIntervalMs: SLOW }, { requestFile, watchRequests });
+    await vi.advanceTimersByTimeAsync(0);
+    const stale = deliver!;
+    handle.stop();
+    expect(deliver).toBeNull();
+    stale();
+    await vi.advanceTimersByTimeAsync(SLOW * 2);
+    expect(manifest).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('startSelfUpdateLoop — the request watcher (real timers)', () => {
   it('a request is answered well inside one clock tick', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'self-update-watch-'));

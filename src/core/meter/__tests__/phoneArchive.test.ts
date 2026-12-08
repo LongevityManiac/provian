@@ -131,6 +131,13 @@ class FakeArchiveRelay implements PhoneArchiveTransport {
     /** The front door before the relay: a larger part is answered 413 with a page that is not JSON. */
     frontDoorMaxPartBytes: number | null = null;
     tooLarge = 0;
+    /**
+     * A part number the relay reserves ('uploading') whose bytes then never land. The same bytes
+     * sent again complete it; while it is reserved the day takes no other new part.
+     */
+    reserveOnlyPart: number | null = null;
+    readonly reserved = new Map<string, FakePart[]>();
+    readonly refusals: string[] = [];
 
     async uploadPart(line: string): Promise<MeterAnswer> {
         this.uploads += 1;
@@ -140,6 +147,26 @@ class FakeArchiveRelay implements PhoneArchiveTransport {
             this.tooLarge += 1;
             return { status: 413, body: null, error: '<html><title>413 Request Entity Too Large</title></html>' };
         }
+        const parsed = parseArchivePart(new TextEncoder().encode(line));
+        if (parsed.ok) {
+            const key = `${parsed.header.wallet}/${parsed.header.day}`;
+            const waiting = this.reserved.get(key) ?? [];
+            const held = waiting.find((p) => p.header.device_id === parsed.header.device_id && p.header.part === parsed.header.part);
+            if (held) {
+                if (held.sha256 !== parsed.sha256) return { status: 409, body: { error: 'archive_part_conflict' }, error: 'conflict' };
+                this.reserved.set(key, waiting.filter((p) => p !== held));
+                this.store(line, this.confirmOnStore);
+                return { status: 200, body: { stored: true }, error: null };
+            }
+            if (waiting.length > 0) {
+                this.refusals.push('archive_day_busy');
+                return { status: 409, body: { error: 'archive_day_busy' }, error: 'busy' };
+            }
+            if (this.reserveOnlyPart === parsed.header.part) {
+                this.reserved.set(key, [...waiting, { line, header: parsed.header, sha256: parsed.sha256, confirmed: false }]);
+                return { status: null, body: null, error: 'socket hang up' };
+            }
+        }
         if (this.usedBytes + bytes > this.paidBytes) return { status: 402, body: { error: 'archive_space_exhausted' }, error: 'full' };
         this.usedBytes += bytes;
         this.store(line, this.confirmOnStore);
@@ -147,22 +174,25 @@ class FakeArchiveRelay implements PhoneArchiveTransport {
     }
 
     private view(wallet: string, day: string, parts: FakePart[]): Record<string, unknown> {
+        const waiting = this.reserved.get(`${wallet}/${day}`) ?? [];
+        const part = (p: FakePart, state: 'stored' | 'uploading'): Record<string, unknown> => ({
+            device_id: p.header.device_id, part: p.header.part, sha256: p.sha256, confirmed: p.confirmed, state,
+            batches: p.header.batches.map((b) => ({ seq: b.seq, batch_hash: b.batch_hash, first_index: b.first_index, count: b.count })),
+        });
         return {
-            wallet, day, confirmed: parts.every((p) => p.confirmed),
+            wallet, day, confirmed: waiting.length === 0 && parts.every((p) => p.confirmed),
             pe_count: parts.reduce((n, p) => n + p.header.pe_count, 0),
             bytes: parts.reduce((n, p) => n + new TextEncoder().encode(p.line).length, 0),
             rejected_reason: null,
-            parts: parts.map((p) => ({
-                device_id: p.header.device_id, part: p.header.part, sha256: p.sha256, confirmed: p.confirmed, state: 'stored',
-                batches: p.header.batches.map((b) => ({ seq: b.seq, batch_hash: b.batch_hash, first_index: b.first_index, count: b.count })),
-            })),
+            parts: [...parts.map((p) => part(p, 'stored')), ...waiting.map((p) => part(p, 'uploading'))],
         };
     }
 
     async listDays(wallet: string | null): Promise<MeterAnswer> {
         const w = wallet ?? WALLET;
-        const days = [...this.days.entries()].filter(([k]) => k.startsWith(`${w}/`)).sort(([a], [b]) => (a < b ? -1 : 1))
-            .map(([k, parts]) => this.view(w, k.slice(w.length + 1), parts));
+        const keys = [...new Set([...this.days.keys(), ...this.reserved.keys()])].filter((k) => k.startsWith(`${w}/`)).sort();
+        const days = keys.map((k) => this.view(w, k.slice(w.length + 1), this.days.get(k) ?? []))
+            .filter((d) => (d.parts as unknown[]).length > 0);
         return { status: 200, body: { wallet: w, days, next_after: null }, error: null };
     }
 
@@ -764,5 +794,24 @@ describe('PhoneArchiveKeeper — a part is sized to what one upload carries', ()
         for (const p of parts) expect(bytesOf(p.line)).toBeLessThanOrEqual(limit);
         expect(parts.map((p) => p.header.part)).toEqual(parts.map((_p, i) => i));
         expect(parts.flatMap((p) => p.header.batches.map((b) => b.seq))).toEqual([1, 2, 3, 4, 5, 6]);
+    });
+
+    it('a part the relay reserved and never received is sent again as the same bytes, and the rest of the day follows', async () => {
+        const relay = new FakeArchiveRelay();
+        // One batch to a part. Part 0 is reserved by the relay; its bytes never land.
+        relay.reserveOnlyPart = 0;
+        const k = keeperWith(await sixBatches(), relay, { planUploadPartBytes: 1 });
+        await k.run();
+        expect(relay.days.size).toBe(0);
+        const reservedLine = relay.reserved.get(KEY)![0].line;
+        expect(relay.reserved.get(KEY)!.map((p) => p.header.batches.map((b) => b.seq))).toEqual([[1]]);
+        relay.reserveOnlyPart = null;
+        // The same keeper (its kept bytes live in memory) sends them again, then every other batch.
+        const report = await k.run();
+        expect(report).toMatchObject({ state: 'ran', uploaded_days: 1 });
+        expect(relay.refusals).toEqual([]);
+        const parts = relay.days.get(KEY)!;
+        expect(parts.map((p) => [p.header.part, p.header.batches.map((b) => b.seq)])).toEqual([[0, [1]], [1, [2]], [2, [3]], [3, [4]], [4, [5]], [5, [6]]]);
+        expect(parts[0].line).toBe(reservedLine);
     });
 });
