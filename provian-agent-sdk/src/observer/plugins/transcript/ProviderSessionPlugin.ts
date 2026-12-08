@@ -94,6 +94,8 @@ export const RESPONSE_SETTLE_MS = 20_000;
 export const TABLE_STORE_ROWS_PER_PASS = 2_000;
 /** Rows a table store remembers it read (by key and content), so an unchanged row read again is skipped. */
 const TABLE_SEEN_ROWS = 5_000;
+/** Rows read again below the table's end when its last rows were deleted (new rows then take lower ids). */
+export const TABLE_STORE_LOOKBACK_ROWS = 500;
 /** Files untouched this long are not session stores worth reading. */
 export const PROVIDER_SESSION_MAX_AGE_MS = 35 * 24 * 60 * 60 * 1000;
 /** A line longer than this is skipped to its end, never held in memory (real session records are a few MB at most). */
@@ -766,16 +768,24 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       this.stamps.set(source, stamp);
       return;
     }
-    const rows = withReadOnlyDb(db, h => h.prepare(
-      "SELECT rowid AS r, key AS k, value AS v FROM cursorDiskKV WHERE rowid >= ? AND key LIKE 'bubbleId:%' ORDER BY rowid LIMIT ?",
-    ).all(prior.rowid, TABLE_STORE_ROWS_PER_PASS)) as Array<{ r: number | bigint; k: string; v: string | Uint8Array | null }>;
+    const { rows, top } = withReadOnlyDb(db, h => {
+      const top = Number((h.prepare('SELECT max(rowid) AS m FROM cursorDiskKV').all() as Array<{ m: number | bigint | null }>)[0]?.m ?? 0);
+      // The table's last rows were deleted (a chat removed): a new row takes the next id after what is
+      // left, below where this lane read to. Read back from below the new end; a row read before is
+      // skipped by its content, refused by its time or by the once-only ledger.
+      const from = top < prior.rowid ? Math.max(0, top - TABLE_STORE_LOOKBACK_ROWS) : prior.rowid;
+      const rows = h.prepare(
+        "SELECT rowid AS r, key AS k, value AS v FROM cursorDiskKV WHERE rowid >= ? AND key LIKE 'bubbleId:%' ORDER BY rowid LIMIT ?",
+      ).all(from, TABLE_STORE_ROWS_PER_PASS) as Array<{ r: number | bigint; k: string; v: string | Uint8Array | null }>;
+      return { rows, top };
+    });
     const window: ReadWindow = {
       rereadEnd: 0, refusedStarts: {}, floor: prior.readAt - LIVE_WRITE_LAG_MS, upper: readAt + LIVE_CLOCK_SKEW_MS,
       belowFloor: 'backdated', fixedRefusal: null,
     };
     let seen = this.seenRows.get(source);
     if (!seen) this.seenRows.set(source, seen = new Map());
-    let to = prior.rowid; let lastKey = prior.lastKey; let lastDigest = prior.lastDigest; let consumed = false;
+    let to = Math.min(prior.rowid, top); let lastKey = prior.lastKey; let lastDigest = prior.lastDigest; let consumed = false;
     for (const row of rows) {
       const rowid = Number(row.r);
       const text = rowText(row.v);
@@ -793,7 +803,13 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     }
     const open = this.open.get(source);
     if (consumed && open) open.lastByteAt = this.now();
-    tables[source] = { rowid: to, readAt, label: prior.label, ...(lastKey !== undefined && lastDigest !== undefined ? { lastKey, lastDigest } : {}) };
+    // A restart reads again from the first row of a response still open or waiting (as a file's cursor
+    // stays at the start of one), so none is lost; rows of minted responses read again mint nothing.
+    const at = this.cursorFor(source, to);
+    const held = this.open.has(source) || (this.waiting.get(source)?.length ?? 0) > 0;
+    tables[source] = held || at < to
+      ? { rowid: at, readAt, label: prior.label }
+      : { rowid: to, readAt, label: prior.label, ...(lastKey !== undefined && lastDigest !== undefined ? { lastKey, lastDigest } : {}) };
     // A pass that read every row written so far leaves the table as read until it changes again.
     if (rows.length < TABLE_STORE_ROWS_PER_PASS) this.stamps.set(source, stamp);
   }

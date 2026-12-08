@@ -137,10 +137,23 @@ function usageOf(o: Record<string, unknown>): { input: number | null; output: nu
   return null;
 }
 
-/** The response a Grok Build tool-call id belongs to: `call-<uuid>` of `call-<uuid>-<n>` (null: another id scheme). */
+const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+/**
+ * The response a Grok Build tool-call id belongs to (null: no id scheme that names one). The terminal
+ * tool names a call `call-<uuid>-<n>`; the desktop app stores the same id with its function-call id on a
+ * second line (`call-<uuid>-<n>\nfc_<uuid>_<n>`). Every call of one response shares `call-<uuid>`
+ * (or, failing that, `fc_<uuid>`).
+ */
 export function grokBuildResponseId(toolCallId: string): string | null {
-  const m = /^(call-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})-\d+$/i.exec(toolCallId);
-  return m ? m[1].toLowerCase() : null;
+  const lines = toolCallId.split(/\r?\n/).map(l => l.trim());
+  for (const l of lines) { const m = new RegExp(`^(call-${UUID})-\\d+$`, 'i').exec(l); if (m) return m[1].toLowerCase(); }
+  for (const l of lines) { const m = new RegExp(`^(fc_${UUID})_\\d+$`, 'i').exec(l); if (m) return m[1].toLowerCase(); }
+  return null;
+}
+
+/** A Grok Build tool-call id as one call's identity: its first line (the desktop app appends a second). */
+export function grokBuildCallId(toolCallId: string): string {
+  return toolCallId.split(/\r?\n/)[0].trim() || toolCallId;
 }
 
 /** The provider a tool-call id's scheme names (a Grok Build store runs Grok and other providers' models). */
@@ -152,9 +165,10 @@ function providerOfCallId(id: string): RecognizedResponse['provider'] {
 
 function grokBuildCall(format: ProviderFormat, toolCallId: string, name: string, input: unknown, fallbackResponseId: string | null): RecognizedResponse {
   const responseId = grokBuildResponseId(toolCallId) ?? fallbackResponseId;
+  const id = grokBuildCallId(toolCallId);
   return {
-    format, provider: providerOfCallId(toolCallId), responseId, model: null,
-    calls: [{ id: toolCallId, name, input: parseArgs(input) }], inputTokens: null, outputTokens: null, item: responseId === null,
+    format, provider: providerOfCallId(id), responseId, model: null,
+    calls: [{ id, name, input: parseArgs(input) }], inputTokens: null, outputTokens: null, item: responseId === null,
   };
 }
 

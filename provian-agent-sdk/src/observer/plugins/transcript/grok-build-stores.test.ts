@@ -37,10 +37,13 @@ const toolCall = (id: string, at: number, stream = at) => acp(at, {
 const toolDone = (id: string, at: number) => acp(at, { sessionUpdate: 'tool_call_update', toolCallId: id, status: 'completed', rawOutput: { output_for_prompt: SENTINEL } });
 const userMsg = (at: number) => acp(at, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: SENTINEL }, _meta: { modelId: 'grok-4.7' } });
 
+/** The id the desktop app stores for a call: the call id, then its function-call id on a second line. */
+const FC = 'fc_1db2831d-6d60-440c-be4e-271a8bbae8ac';
+const desk = (id: string): string => { const n = id.split('-').pop(); return /^call-/.test(id) ? `${id}\n${FC}_${n}` : id; };
 /** One desktop conversation step. */
 const toolStep = (id: string, status: string, completedAtMs: number) => ({
   _v: 3, type: 2, bubbleId: `b-${id}`, createdAt: new Date(completedAtMs - 500).toISOString(), capabilityType: 15,
-  toolFormerData: { tool: 15, toolCallId: id, status, name: 'run_terminal_command_v2', params: JSON.stringify({ command: SENTINEL }), result: SENTINEL },
+  toolFormerData: { tool: 15, toolCallId: desk(id), status, name: 'run_terminal_command_v2', params: JSON.stringify({ command: SENTINEL }), result: SENTINEL },
   startedAtMs: completedAtMs - 500, ...(status === 'completed' ? { completedAtMs } : {}),
 });
 const textStep = (at: number) => ({ _v: 3, type: 2, bubbleId: `t-${at}`, createdAt: new Date(at).toISOString(), text: SENTINEL, startedAtMs: at });
@@ -70,6 +73,11 @@ describe('Grok Build records', () => {
 
   it('the response id is the shared call-<uuid>; another id scheme leaves the call to be grouped item by item', () => {
     expect(grokBuildResponseId(`${R1}-12`)).toBe(R1);
+    // The desktop app's real id: the call id, then its function-call id on a second line.
+    expect(grokBuildResponseId(`${R2}-0\n${FC}_0`)).toBe(R2);
+    expect(grokBuildResponseId(`toolu_01ABC\n${FC}_3`)).toBe(FC);
+    const real = readProviderRecord(toolStep(`${R2}-0`, 'completed', 5_000));
+    expect(real.kind === 'response' && [real.response.responseId, real.response.calls[0].id, real.response.item]).toEqual([R2, `${R2}-0`, false]);
     expect(grokBuildResponseId('toolu_01ABC')).toBeNull();
     const other = readProviderRecord(toolStep('toolu_01ABC', 'completed', 5_000));
     expect(other.kind === 'response' && [other.response.provider, other.response.responseId, other.response.item]).toEqual(['anthropic', null, true]);
@@ -215,6 +223,53 @@ describe.skipIf(!sqlite)('Grok Build desktop app: its SQLite conversation rows m
     expect(pes.map(x => x.metadata?.tool_count)).toEqual([2]);
     clock += RESPONSE_SETTLE_MS * 3; await p.rescan(); await p.rescan();
     expect(p.drainPEs()).toHaveLength(0);
+  });
+
+  it('two calls of one response finished more than the settle time apart mint once', async () => {
+    const p = await make();
+    await p.rescan();
+    const t = clock + 1_000;
+    put(`bubbleId:${C}:a`, toolStep(`${R1}-0`, 'completed', t + 100));
+    clock = t + 200;
+    let pes = await settle(p);
+    expect(pes.map(x => x.metadata?.tool_count)).toEqual([1]);
+    // The second call (waiting on the person, say) finishes long after the first was minted.
+    clock += 5_000;
+    put(`bubbleId:${C}:b`, toolStep(`${R1}-1`, 'completed', clock + 100));
+    put(`bubbleId:${C}:c`, textStep(clock + 200));
+    clock += 300;
+    pes = await settle(p);
+    expect(pes).toHaveLength(0);
+  });
+
+  it('a response still open when the daemon restarts is read again and mints once', async () => {
+    const p = await make();
+    await p.rescan();
+    const t = clock + 1_000;
+    put(`bubbleId:${C}:a`, toolStep(`${R1}-0`, 'completed', t + 100));
+    clock = t + 200; await p.rescan();
+    expect(p.drainPEs()).toHaveLength(0);
+    await p.stop();
+    const q = await make();
+    clock += 10; await q.rescan();
+    const pes = await settle(q);
+    expect(pes.map(x => x.metadata?.tool_count)).toEqual([1]);
+    clock += RESPONSE_SETTLE_MS * 3; await q.rescan(); await q.rescan();
+    expect(q.drainPEs()).toHaveLength(0);
+  });
+
+  it('after the table\'s last rows are deleted, new rows (taking lower ids) are still read', async () => {
+    const p = await make();
+    await p.rescan();
+    const t = clock + 1_000;
+    for (let i = 0; i < 5; i++) put(`bubbleId:old-chat:${i}`, textStep(t + i));
+    clock = t + 100; await p.rescan();
+    const h = open(); try { h.exec("DELETE FROM cursorDiskKV WHERE key LIKE 'bubbleId:old-chat:%'"); } finally { h.close(); }
+    clock += 1_000; await p.rescan();
+    put(`bubbleId:${C}:a`, toolStep(`${R2}-0`, 'completed', clock + 100));
+    clock += 200;
+    const pes = await settle(p);
+    expect(pes.map(x => x.metadata?.tool_count)).toEqual([1]);
   });
 
   it('RED: steps written while the desktop app was not running never mint', async () => {
