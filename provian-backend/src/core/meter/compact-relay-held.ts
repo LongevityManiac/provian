@@ -35,7 +35,7 @@ export async function prepareRelayHeldCompaction(db: Firestore, txn: Transaction
     apply(writer): void {
       if (!output) {
         writer.detachRetainedProjection(after as unknown as PEHistoryDocument);
-        applyBatchEconomicTotals(writer, totals, 1, false);
+        applyBatchEconomicTotals(writer, totals, 1, false, key.actor_id);
       }
     },
     write(): void {

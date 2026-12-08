@@ -3152,14 +3152,18 @@ app.get('/v1/pvt/accrual', authenticateWalletRecorder, async (req: Request, res:
       // next request cannot race a still-pending Redis write into another fold.
       await cache.set(cacheKey, response, 30);
       const totalMs = Date.now() - startedAt;
-      if (totalMs >= 1000) {
+      // A slow miss, and every miss of a heavy account (its read cost must stay flat however much
+      // work it records), leaves its timing.
+      if (totalMs >= 1000 || data.totalPEs >= 10_000) {
         console.info(JSON.stringify({
           event: 'pvt_accrual_miss_timing',
           total_ms: totalMs,
+          total_pes: data.totalPEs,
           prelude_ms: preludeMs,
           aggregate_ms: totalMs - preludeMs,
           aggregate_stages_ms: aggregateTrace.timingsMs ?? null,
           tail_act_keys: aggregateTrace.tailActKeys,
+          open_tail_roles: aggregateTrace.openTailRoles ?? 0,
         }));
       }
       return response;

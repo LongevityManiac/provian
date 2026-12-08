@@ -35,6 +35,7 @@ import {
   frozenSettlementInput,
   frozenSettlementInputByCategory,
   isAggregateMarked,
+  isLiveTailClosed,
   parseAggregateDocument,
   parseSignedAtomic,
   rowContribution,
@@ -62,6 +63,8 @@ export interface ReadEconomicAccrualOptions {
 export interface AggregateReadTrace {
   /** Live act keys folded into the projection tail. */
   tailActKeys: number;
+  /** Identity roles that still had a live tail to fold (0 once every role is closed). */
+  openTailRoles?: number;
   timingsMs?: {
     identities: number;
     aggregates: number;
@@ -117,6 +120,7 @@ export async function readEconomicAccrualProjection(
   const weekKey = String(getWeekStart(nowMs));
   const tailReads: Array<() => Promise<void>> = [];
   let tailActKeys = 0;
+  let openTailRoles = 0;
   targets.forEach((target, index) => {
     const agg = aggregates[index];
     totals.totalPEs += agg.total_pes;
@@ -151,6 +155,9 @@ export async function readEconomicAccrualProjection(
     for (const [category, input] of Object.entries(frozenSettlementInputByCategory(agg))) {
       appendSettlementInput(totals.settlementInputByCategory, category, input);
     }
+    // A closed role has no live tail: its frozen sums are its whole projection (no act is read).
+    if (isLiveTailClosed(agg)) return;
+    openTailRoles += 1;
     tailReads.push(() => streamLiveActKeys(
       db,
       ACT_KEY_ROLE_FIELD[target.role],
@@ -179,6 +186,7 @@ export async function readEconomicAccrualProjection(
   if (trace) {
     const doneAt = Date.now();
     trace.tailActKeys += tailActKeys;
+    trace.openTailRoles = (trace.openTailRoles ?? 0) + openTailRoles;
     trace.timingsMs = {
       identities: identitiesAt - startedAt,
       aggregates: aggregatesAt - identitiesAt,

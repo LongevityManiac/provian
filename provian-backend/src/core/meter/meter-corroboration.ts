@@ -16,6 +16,7 @@ import { privateRetentionCollection } from '../provenance/private-retention';
 import type { Firestore } from 'firebase-admin/firestore';
 import type { PEHistoryDocument } from '../../pe-history';
 import { corroborationLiftedRecordPointsAtomic } from '../pvt/policy/economic-projection';
+import { EconomicAggregateWriter, type AggregateMutationDb, type AggregateTxnLike } from '../pvt/policy/economic-aggregate';
 import { attestationEnhancementWindowMsFor } from '../pvt/policy/monetary-accounting';
 import { topupDeltasFor } from '../pvt/settlement/attestation-topup-inlet-source';
 import type { PayoutLegRole } from '../pvt/mint-claims/payout-legs';
@@ -91,6 +92,11 @@ export async function recordMeterIncumbentCorroboration(
     const countsLifetime = !isCorroborationStatus(row.corroboration_status);
     const totalsRef = countsLifetime ? db.collection(ACTOR_METER_TOTALS_COLLECTION).doc(key.actor_id) : null;
     const totalsSnap = totalsRef !== null ? await txn.get(totalsRef) : null;
+    // A corroboration can lift the act's tier, so its settlement input moves with it: the act's
+    // identities' aggregates take (−before, +after) in this transaction, like every other change
+    // to an act's priced row. (Their stored projection sums replace a per-read fold of live acts.)
+    const aggregateWriter = new EconomicAggregateWriter(db as unknown as AggregateMutationDb, txn as unknown as AggregateTxnLike, input.nowMs);
+    await aggregateWriter.load(EconomicAggregateWriter.identitiesOf(row));
 
     if (createsPending && batchRef && batch?.per_batch_pricing === true) txn.update(batchRef, { settlement_complete: false, expire_at: null,
       ...(Array.isArray(batch.topup_claim_keys) ? { topup_claim_keys: FieldValue.arrayUnion(...refs.filter((_, i) => !existing[i].exists).map(ref => ref.id)) } : {}),
@@ -101,6 +107,8 @@ export async function recordMeterIncumbentCorroboration(
       'row.corroboration_source': source,
       'row.corroboration_received_at': input.nowMs,
     });
+    aggregateWriter.applyMutation(row as unknown as PEHistoryDocument, corroborated as unknown as PEHistoryDocument);
+    aggregateWriter.commit();
     if (totalsRef !== null && totalsSnap !== null) {
       const prior = coerceActorMeterTotals(totalsRef.id, totalsSnap.exists ? totalsSnap.data() : null);
       txn.set(totalsRef, { ...prior, corroborated: prior.corroborated + 1, updated_at_ms: input.nowMs });

@@ -80,7 +80,7 @@ async function seed(db: FakeFirestore, count: number, opts: { beneficiary?: numb
     const id = `pe_ben_${String(i).padStart(6, '0')}`;
     rows.push(historyDoc(id, { userId: 'someone_else', beneficiary: USER, category: 'promise' }));
   }
-  await seedMeteredRows(db, rows, NOW);
+  await seedMeteredRows(db, rows, NOW, { legacyLiveTail: true });
 }
 
 const NOW = 1_700_000_500_000;

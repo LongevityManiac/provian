@@ -435,7 +435,7 @@ export async function commitMeterBatch(db: Firestore, input: MeterBatchCommitInp
       aggregateWriter.applyRow(o.row as unknown as PEHistoryDocument, 1);
       if (o.home === 'batch') aggregateWriter.detachRetainedProjection(o.row as unknown as PEHistoryDocument);
     }
-    applyBatchEconomicTotals(aggregateWriter, economicTotals, 1, false);
+    applyBatchEconomicTotals(aggregateWriter, economicTotals, 1, false, actorId);
     aggregateWriter.commit();
     statsRefs.forEach((ref, i) => {
       let doc: ActorStatsDoc = coerceActorStats(ref.id, statsSnaps[i].exists ? statsSnaps[i].data() : null);

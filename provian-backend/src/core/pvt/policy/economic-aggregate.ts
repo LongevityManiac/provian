@@ -96,6 +96,7 @@ import {
   addSettlementInput,
   emptyEconomicAccrualTotals,
   foldRowIntoTotals,
+  projectCurrentSettlementInputAtomic,
   ZERO_SETTLEMENT_INPUT,
   type SettlementInputAtomic,
 } from './economic-projection';
@@ -110,6 +111,19 @@ export const PE_HISTORY_AGGREGATE_MARKER_FIELD = 'economic_aggregate_applied';
  * with it, which is the only correct behaviour.
  */
 export const FROZEN_CONTRIBUTION_WINDOW_MS = ATTESTATION_ENHANCEMENT_HORIZON_MS;
+
+/**
+ * THE CLOSED WATERMARK. A role whose `frozen_through_ms` is this has no live tail: every act it
+ * counts is in its frozen sums, kept there by every change to the act — the commit that seals it,
+ * every mutation through `mutatePeHistoryRowWithAggregate` / `applyMutation`, a corroboration
+ * landing on it, and its compaction into batch economics. A row's settlement input is a function
+ * of the row alone (an unmet enhancement window only waits for a corroboration, which is itself a
+ * mutation), and an act that can still earn never expires (its key keeps no TTL while eligible),
+ * so the frozen sums equal the live tail they replace. The accrual read is then a point read per
+ * identity, whatever the identity's act volume. A role that has never counted an act is closed as
+ * soon as the writer loads it; an older role is closed once, by `close-accrual-live-tails`.
+ */
+export const LIVE_TAIL_CLOSED_MS = Number.MAX_SAFE_INTEGER;
 
 export type AggregateRole = 'contributor' | 'beneficiary';
 export const AGGREGATE_ROLES: readonly AggregateRole[] = Object.freeze(['contributor', 'beneficiary']);
@@ -153,6 +167,20 @@ export interface RoleAggregate {
   batch_pending_fixed_atomic?: string;
   batch_pending_rated_by_category_atomic?: Record<string, string>;
   batch_pending_fixed_by_category_atomic?: Record<string, string>;
+  /**
+   * Beneficiary role only: the beneficiary-side settlement input (rate-free, before the live mint
+   * rate) of the acts this identity is beneficiary of, by the acting identity — every retained act
+   * row, whatever the watermark, plus every unsettled batch total. One point read answers an agent's
+   * pending projection for its linked human (the Earn tab), without reading any act.
+   */
+  beneficiary_input_rated_by_actor_atomic?: Record<string, string>;
+  beneficiary_input_fixed_by_actor_atomic?: Record<string, string>;
+}
+
+/** No live tail: the role's projection is entirely in its stored sums (see LIVE_TAIL_CLOSED_MS). */
+export function isLiveTailClosed(agg: Pick<RoleAggregate, 'frozen_through_ms' | 'total_pes' | 'integrity_failures'>): boolean {
+  // A role that has never counted a marked act has no tail to read either.
+  return agg.frozen_through_ms >= LIVE_TAIL_CLOSED_MS || (agg.total_pes === 0 && agg.integrity_failures === 0);
 }
 
 export interface EconomicAggregateDocument {
@@ -256,6 +284,8 @@ function parseRoleAggregate(raw: unknown): RoleAggregate {
     batch_pending_fixed_atomic: parseAtomic(r.batch_pending_fixed_atomic).toString(),
     batch_pending_rated_by_category_atomic: parseAtomicRecord(r.batch_pending_rated_by_category_atomic),
     batch_pending_fixed_by_category_atomic: parseAtomicRecord(r.batch_pending_fixed_by_category_atomic),
+    beneficiary_input_rated_by_actor_atomic: parseAtomicRecord(r.beneficiary_input_rated_by_actor_atomic),
+    beneficiary_input_fixed_by_actor_atomic: parseAtomicRecord(r.beneficiary_input_fixed_by_actor_atomic),
   };
 }
 
@@ -375,6 +405,15 @@ function bumpAtomic(record: Record<string, string>, key: string, delta: bigint):
   else record[key] = next.toString(10);
 }
 
+/** Add (signed) beneficiary-side input under one acting identity. Pure. */
+export function withBeneficiaryActorInput(agg: RoleAggregate, actorId: string, rated: bigint, fixed: bigint): RoleAggregate {
+  const ratedMap = { ...(agg.beneficiary_input_rated_by_actor_atomic ?? {}) };
+  const fixedMap = { ...(agg.beneficiary_input_fixed_by_actor_atomic ?? {}) };
+  bumpAtomic(ratedMap, actorId, rated);
+  bumpAtomic(fixedMap, actorId, fixed);
+  return { ...agg, beneficiary_input_rated_by_actor_atomic: ratedMap, beneficiary_input_fixed_by_actor_atomic: fixedMap };
+}
+
 function cloneRoleAggregate(agg: RoleAggregate): RoleAggregate {
   return {
     ...agg,
@@ -385,6 +424,8 @@ function cloneRoleAggregate(agg: RoleAggregate): RoleAggregate {
     genesis_gross_by_category_atomic: { ...agg.genesis_gross_by_category_atomic },
     frozen_projection_rated_by_category_atomic: { ...agg.frozen_projection_rated_by_category_atomic },
     frozen_projection_fixed_by_category_atomic: { ...agg.frozen_projection_fixed_by_category_atomic },
+    ...(agg.beneficiary_input_rated_by_actor_atomic ? { beneficiary_input_rated_by_actor_atomic: { ...agg.beneficiary_input_rated_by_actor_atomic } } : {}),
+    ...(agg.beneficiary_input_fixed_by_actor_atomic ? { beneficiary_input_fixed_by_actor_atomic: { ...agg.beneficiary_input_fixed_by_actor_atomic } } : {}),
   };
 }
 
@@ -555,10 +596,19 @@ export class EconomicAggregateWriter {
     unique.forEach((identity, index) => {
       const snap = snaps[index];
       const parsed = snap.exists ? parseAggregateDocument(identity, snap.data()) : null;
+      const doc = parsed ?? emptyAggregateDocument(identity);
+      // A role that has never counted an act has no tail: it starts closed, so every act it ever
+      // counts goes straight into its stored sums (persisted when this transaction touches it).
+      for (const role of AGGREGATE_ROLES) {
+        const agg = doc.roles[role];
+        if (agg.frozen_through_ms < LIVE_TAIL_CLOSED_MS && agg.total_pes === 0 && agg.integrity_failures === 0) {
+          doc.roles[role] = { ...agg, frozen_through_ms: LIVE_TAIL_CLOSED_MS };
+        }
+      }
       this.loaded.set(identity, {
         ref: refs[index],
         version: parsed?.version ?? 0,
-        doc: parsed ?? emptyAggregateDocument(identity),
+        doc,
         touched: false,
       });
     });
@@ -599,8 +649,18 @@ export class EconomicAggregateWriter {
       const entry = this.entry(identity);
       const c = rowContribution(pe, role, this.nowMs);
       entry.doc.roles[role] = applyRowContribution(entry.doc.roles[role], c, sign, this.nowMs);
+      if (role === 'beneficiary') entry.doc.roles[role] = this.withBeneficiaryRowInput(entry.doc.roles[role], pe, sign);
       entry.touched = true;
     }
+  }
+
+  /** The row's beneficiary-side input, by its acting identity (`beneficiary_input_*_by_actor_atomic`). */
+  private withBeneficiaryRowInput(agg: RoleAggregate, pe: PEHistoryDocument, sign: 1 | -1): RoleAggregate {
+    const actor = typeof pe.userId === 'string' && pe.userId.length > 0 ? pe.userId : null;
+    // The Earn read's own pricing of the row: no input (unpriceable) adds nothing.
+    const input = actor === null ? null : projectCurrentSettlementInputAtomic(pe, 'beneficiary', this.nowMs);
+    if (actor === null || input === null) return agg;
+    return withBeneficiaryActorInput(agg, actor, BigInt(sign) * input.rated, BigInt(sign) * input.fixed);
   }
 
   /**
@@ -618,15 +678,21 @@ export class EconomicAggregateWriter {
   detachRetainedProjection(pe: PEHistoryDocument): void {
     for (const { identity, role } of rowIdentityKeys(pe)) {
       const entry = this.entry(identity), prior = entry.doc.roles[role], contribution = rowContribution(pe, role, this.nowMs);
+      // The row no longer has a retained home: it leaves the per-actor beneficiary input too (its
+      // batch total arrives through `applyBatchPending`).
+      if (role === 'beneficiary') {
+        entry.doc.roles[role] = this.withBeneficiaryRowInput(prior, pe, -1);
+        entry.touched = true;
+      }
       if (!isFrozenUnder(contribution, prior.frozen_through_ms)) continue;
-      entry.doc.roles[role] = applyFrozenContribution(prior, contribution, -1);
+      entry.doc.roles[role] = applyFrozenContribution(entry.doc.roles[role], contribution, -1);
       entry.touched = true;
     }
   }
 
   /** Apply a compact batch total, never a reconstructed or repriced PE. */
   applyBatchPending(identity: string, role: AggregateRole, category: string,
-    rated: bigint, fixed: bigint, count: number, sign: 1 | -1, moveStatus: boolean): void {
+    rated: bigint, fixed: bigint, count: number, sign: 1 | -1, moveStatus: boolean, actorId: string): void {
     const entry = this.entry(identity);
     const prior = entry.doc.roles[role];
     const next = { ...prior,
@@ -642,7 +708,9 @@ export class EconomicAggregateWriter {
       bumpCount(next.pes_by_mint_status, 'eligible', sign * count);
       bumpCount(next.pes_by_mint_status, 'minted', -sign * count);
     }
-    entry.doc.roles[role] = next;
+    entry.doc.roles[role] = role === 'beneficiary'
+      ? withBeneficiaryActorInput(next, actorId, BigInt(sign) * rated, BigInt(sign) * fixed)
+      : next;
     entry.touched = true;
   }
 

@@ -162,6 +162,7 @@ import {
   ECONOMIC_AGGREGATE_COLLECTION,
   FROZEN_CONTRIBUTION_WINDOW_MS,
   isAggregateMarked,
+  LIVE_TAIL_CLOSED_MS,
   parseAggregateDocument,
   type RoleAggregate,
 } from './economic-aggregate';
@@ -265,7 +266,32 @@ async function seal(params: RecordPEAccrualParams): Promise<PEHistoryDocument> {
   clock = Math.max(clock, params.timestamp);
   commitIntake(params);
   await recordPEAccrual(params);
+  reopenClosedLiveTails();
   return fullRow(params.peId);
+}
+/**
+ * These rows are pre-meter `pe_history` rows frozen by the maintenance roll-forward. A new
+ * identity's roles are born CLOSED (every row straight into the frozen sums), which skips the
+ * window this file is about: put a just-closed role back in its pre-close state (an open tail,
+ * nothing frozen) so the roll-forward and the frozen-vs-tail deltas are exercised as before.
+ */
+function reopenClosedLiveTails(): void {
+  for (const [path, value] of [...mockDb.store.entries()]) {
+    if (!path.startsWith(`${ECONOMIC_AGGREGATE_COLLECTION}/`)) continue;
+    const doc = parseAggregateDocument(path.slice(ECONOMIC_AGGREGATE_COLLECTION.length + 1), value);
+    if (doc === null) continue;
+    let changed = false;
+    for (const role of ['contributor', 'beneficiary'] as const) {
+      if (doc.roles[role].frozen_through_ms < LIVE_TAIL_CLOSED_MS) continue;
+      doc.roles[role] = {
+        ...doc.roles[role], frozen_through_ms: 0, frozen_pes: 0, frozen_projection_failures: 0,
+        frozen_projection_rated_atomic: '0', frozen_projection_fixed_atomic: '0',
+        frozen_projection_rated_by_category_atomic: {}, frozen_projection_fixed_by_category_atomic: {},
+      };
+      changed = true;
+    }
+    if (changed) mockDb.store.set(path, doc as unknown as Record<string, unknown>);
+  }
 }
 function claimOwner(): string | undefined {
   const claim = mockDb.store.get(`completion_mint_claims/${completionClaimDocId(DELIVERER, CANONICAL)}`);

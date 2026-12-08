@@ -22,6 +22,12 @@ import type { Firestore } from 'firebase-admin/firestore';
 import type { PEHistoryDocument } from '../../pe-history';
 import { readActorMeterTotals } from '../meter/actor-meter-totals';
 import {
+  ECONOMIC_AGGREGATE_COLLECTION,
+  isLiveTailClosed,
+  parseAggregateDocument,
+  parseSignedAtomic,
+} from '../pvt/policy/economic-aggregate';
+import {
   listRecentActKeys,
   readActorPeCount,
   streamLiveActKeys,
@@ -107,21 +113,35 @@ export async function fetchAgentPEActivity(
     if (projectionContext !== null) {
       // Sum the RATE-FREE inputs and apply the mint rate ONCE (the rounding rule in
       // economic-projection.ts) — never per row.
+      //
+      // The human's aggregate keeps this agent's share already summed (its beneficiary input by
+      // acting identity: every retained act naming the human, and every unsettled batch total),
+      // so once the human's beneficiary role is closed this is one point read, whatever the
+      // agent's act volume. A role not yet closed folds the agent's live acts as before.
       let inputSum: SettlementInputAtomic = ZERO_SETTLEMENT_INPUT;
-      await streamLiveActKeys(db, 'actor_id', agentId, 0, (key) => {
-        const row = key.row ?? {};
-        if (!isForThisHuman(row)) return;
-        const input = projectCurrentSettlementInputAtomic(
-          row as unknown as PEHistoryDocument, 'beneficiary', projectionContext.projectedAtMs,
-        );
-        if (input !== null) inputSum = addSettlementInput(inputSum, input);
-      });
-      const batches = await db.collection('meter_batches_v1').where('actor_id', '==', agentId)
-        .where('per_batch_pricing', '==', true).where('economic_settled', '==', false).get();
-      for (const batch of batches.docs) {
-        for (const total of (batch.data().economic_totals ?? []) as import('../meter/batch-economics').BatchEconomicTotal[]) {
-          if (total.role === 'beneficiary' && total.identity === beneficiaryUserId) {
-            inputSum = addSettlementInput(inputSum, { rated: BigInt(total.rated), fixed: BigInt(total.fixed) });
+      const human = await db.collection(ECONOMIC_AGGREGATE_COLLECTION).doc(beneficiaryUserId).get();
+      const humanBeneficiary = human.exists ? parseAggregateDocument(beneficiaryUserId, human.data())?.roles.beneficiary ?? null : null;
+      if (humanBeneficiary !== null && isLiveTailClosed(humanBeneficiary)) {
+        inputSum = {
+          rated: parseSignedAtomic(humanBeneficiary.beneficiary_input_rated_by_actor_atomic?.[agentId]),
+          fixed: parseSignedAtomic(humanBeneficiary.beneficiary_input_fixed_by_actor_atomic?.[agentId]),
+        };
+      } else {
+        await streamLiveActKeys(db, 'actor_id', agentId, 0, (key) => {
+          const row = key.row ?? {};
+          if (!isForThisHuman(row)) return;
+          const input = projectCurrentSettlementInputAtomic(
+            row as unknown as PEHistoryDocument, 'beneficiary', projectionContext.projectedAtMs,
+          );
+          if (input !== null) inputSum = addSettlementInput(inputSum, input);
+        });
+        const batches = await db.collection('meter_batches_v1').where('actor_id', '==', agentId)
+          .where('per_batch_pricing', '==', true).where('economic_settled', '==', false).get();
+        for (const batch of batches.docs) {
+          for (const total of (batch.data().economic_totals ?? []) as import('../meter/batch-economics').BatchEconomicTotal[]) {
+            if (total.role === 'beneficiary' && total.identity === beneficiaryUserId) {
+              inputSum = addSettlementInput(inputSum, { rated: BigInt(total.rated), fixed: BigInt(total.fixed) });
+            }
           }
         }
       }

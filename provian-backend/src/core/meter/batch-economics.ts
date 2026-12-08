@@ -32,10 +32,11 @@ export function batchEconomicTotals(outcomes: readonly MeterActOutcome[], atMs: 
   return [...sums.values()];
 }
 
+/** `actorId` is the batch's actor: a beneficiary total is also kept by the agent that earned it. */
 export function applyBatchEconomicTotals(writer: EconomicAggregateWriter, totals: readonly BatchEconomicTotal[],
-  sign: 1 | -1, moveStatus: boolean): void {
+  sign: 1 | -1, moveStatus: boolean, actorId: string): void {
   for (const t of totals) writer.applyBatchPending(t.identity, t.role, t.category,
-    BigInt(t.rated), BigInt(t.fixed), t.count, sign, moveStatus);
+    BigInt(t.rated), BigInt(t.fixed), t.count, sign, moveStatus, actorId);
 }
 
 /** Each batch's completion is tracked once, independently of expiring member claims. */
@@ -60,7 +61,7 @@ export async function noteBatchClaimSettlement(db: Firestore, claim: Pick<MeterP
     const writer = new EconomicAggregateWriter(db, txn, nowMs);
     if (complete !== wasComplete) await writer.load(totals.map(t => t.identity));
     if (complete !== wasComplete) {
-      applyBatchEconomicTotals(writer, totals, complete ? -1 : 1, true);
+      applyBatchEconomicTotals(writer, totals, complete ? -1 : 1, true, String(batch.actor_id));
       writer.commit();
     }
     txn.update(ref, { economic_paid_claim_keys: [...paid].sort(), economic_settled: complete, settlement_complete: allComplete,

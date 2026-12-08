@@ -407,6 +407,15 @@ describe('roll-forward — pages never split a millisecond', () => {
     ];
     seedRows(fake, rows);
     await backfillIdentityAggregate(db(fake), 'user-1', { nowMs: NOW });
+    // A new identity's roles are born closed (every row straight into the frozen sums). Roll-forward
+    // moves an OPEN pre-close tail: put the role back in that state (watermark 0, nothing frozen).
+    const stored = parseAggregateDocument('user-1', fake.store.get(`${ECONOMIC_AGGREGATE_COLLECTION}/user-1`))!;
+    stored.roles.contributor = {
+      ...stored.roles.contributor, frozen_through_ms: 0, frozen_pes: 0, frozen_projection_failures: 0,
+      frozen_projection_rated_atomic: '0', frozen_projection_fixed_atomic: '0',
+      frozen_projection_rated_by_category_atomic: {}, frozen_projection_fixed_by_category_atomic: {},
+    };
+    fake.store.set(`${ECONOMIC_AGGREGATE_COLLECTION}/user-1`, stored as unknown as Record<string, unknown>);
     const cutoffMs = NOW - FROZEN_CONTRIBUTION_WINDOW_MS;
     const report = await rollForwardFrozenAggregate(db(fake), 'user-1', 'contributor', { cutoffMs, nowMs: NOW, pageSize: 2 });
     expect(report.rowsFrozen).toBe(6);
