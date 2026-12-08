@@ -35,6 +35,15 @@ export const metadata: Metadata = {
   // against each route's pathname), so Google stops treating the slash and
   // no-slash forms as unclaimed duplicates.
   alternates: { canonical: './' },
+  // The Provian shield in the browser tab, bookmarks and home-screen shortcuts.
+  icons: {
+    icon: [
+      { url: '/favicon.ico', sizes: '16x16 32x32 48x48' },
+      { url: '/logos/provian-32.png', type: 'image/png', sizes: '32x32' },
+      { url: '/logos/provian-192.png', type: 'image/png', sizes: '192x192' },
+    ],
+    apple: { url: '/apple-touch-icon.png', sizes: '180x180' },
+  },
   openGraph: {
     type: 'website',
     url: 'https://provian.ai',
