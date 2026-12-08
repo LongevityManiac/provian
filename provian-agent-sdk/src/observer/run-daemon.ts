@@ -1295,6 +1295,7 @@ export function startCaptureHealthHeartbeat(
         // first tick). Lets the console see a device frozen on an old release.
         selfUpdate: getLastSelfUpdate(),
         formatBrokenPrograms: [...new Set([...(health?.formatBrokenPrograms ?? []),...(otel?.getFormatBrokenPrograms()??[])])],
+        unwitnessedTools: (() => { try { return extras.providerSessions?.unwitnessedTools() ?? []; } catch { return []; } })(),
         // Blind-but-healthy: local program homes present without a format description.
         detectedHarnessHomes: detectHarnessHomes(homedir(), isDirSafe),
         supervision: supervisionFacts(process.env),

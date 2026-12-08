@@ -301,12 +301,20 @@ export interface CaptureHealthReport {
   /** Epoch ms of the last work PE this daemon submitted on ANY lane; null if none. */
   last_work_pe_at_ms: number | null;
   format_broken_programs: string[];
+  /**
+   * Listed AI tools whose work this machine sees being written but does not witness: their session
+   * records hold no tool-calling response the reader recognizes (`records_unread`), or their responses
+   * are refused because the tool was never seen running (`not_seen_running`). Names and reasons only.
+   */
+  unwitnessed_tools: Array<{ tool: string; reason: 'records_unread' | 'not_seen_running'; since_ms: number }>;
   reported_at_ms: number;
   /** How long until this daemon's next report: the normal cadence, or the idle cadence while its agent captures nothing. */
   report_interval_ms: number | null;
 }
 
 export interface CaptureHealthInput {
+  /** Listed AI tools whose work is written but not witnessed (the provider-session lane's verdict). */
+  unwitnessedTools?: ReadonlyArray<{ tool: string; reason: 'records_unread' | 'not_seen_running'; since_ms: number }>;
   harnesses: HarnessHealth[];
   cursorTotal: number;
   lastVerdictAtMs: number | null;
@@ -401,6 +409,9 @@ export function buildCaptureHealthReport(input: CaptureHealthInput): CaptureHeal
       ? input.restartMechanism : null,
     last_work_pe_at_ms: input.lastWorkPeAtMs ?? null,
     format_broken_programs: (input.formatBrokenPrograms ?? []).filter(h => /^[a-z0-9][a-z0-9_-]{0,63}$/.test(h)),
+    unwitnessed_tools: (input.unwitnessedTools ?? [])
+      .filter(u => /^[a-z0-9][a-z0-9_-]{0,63}$/.test(u.tool) && (u.reason === 'records_unread' || u.reason === 'not_seen_running') && Number.isSafeInteger(u.since_ms) && u.since_ms > 0)
+      .slice(0, 32).map(u => ({ tool: u.tool, reason: u.reason, since_ms: u.since_ms })),
     reported_at_ms: input.nowMs,
     report_interval_ms: typeof input.reportIntervalMs === 'number' && Number.isSafeInteger(input.reportIntervalMs) && input.reportIntervalMs > 0
       ? input.reportIntervalMs : null,

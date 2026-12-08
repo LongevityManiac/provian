@@ -154,6 +154,21 @@ interface State {
   sightings?: SightingsState;
   /** Table stores (Grok Build's desktop app): the row read to, and when the last read began. */
   tables?: Record<string, TableState>;
+  /** Per listed AI tool: what was read from its stores since it last yielded a witnessed response. */
+  toolWitness?: Record<string, ToolWitnessState>;
+}
+/**
+ * Whether a listed AI tool's stores still yield what they are read for. Records read with no tool-calling
+ * response among them, or responses refused because the tool was never seen running, mean its work is
+ * being written but not witnessed: the reader or the tool's recognition no longer fits it.
+ */
+interface ToolWitnessState {
+  /** Records read from its stores since the last recognized tool-calling response, and when the first was read. */
+  unread: number; unreadSince?: number;
+  /** Its recognized responses refused because no process of the tool was seen running, since its last witnessed one. */
+  notRunning: number; notRunningSince?: number;
+  /** When a record of its stores was last read. */
+  lastReadAt?: number;
 }
 interface TableState {
   rowid: number; readAt: number; label: string;
@@ -195,6 +210,20 @@ export function defaultSessionRoots(home = os.homedir(), platform = process.plat
  * Where Grok Build's desktop app keeps its agents' steps: `state.vscdb` in its user-data directory
  * (still named `Cursor` after the app's former name; `Grok Build` should a later version rename it).
  */
+/** A listed tool whose stores gave this many records over this long with no tool-calling response is unread. */
+export const UNREAD_RECORDS_MIN = 60;
+export const UNREAD_MIN_MS = 20 * 60_000;
+/** A listed tool whose recognized responses were refused this many times over this long, with none witnessed, is not seen running. */
+export const NOT_RUNNING_RESPONSES_MIN = 3;
+export const NOT_RUNNING_MIN_MS = 10 * 60_000;
+/** A tool whose stores were not written for this long is no longer judged. */
+export const TOOL_WITNESS_IDLE_MS = 7 * 24 * 60 * 60_000;
+/** Refusals that mean the tool's program was not recognized running (not a hand-written or copied record). */
+const NOT_RUNNING_REFUSALS: ReadonlySet<LivenessRefusal> = new Set(['program_not_running', 'program_not_observed']);
+
+/** A listed AI tool whose work is being written but not witnessed, and why. */
+export interface UnwitnessedTool { tool: string; reason: 'records_unread' | 'not_seen_running'; since_ms: number }
+
 /** The program the desktop chat stores belong to, named on every record they yield (their folder is still named Cursor). */
 export const GROK_BUILD_DESKTOP_LABEL = 'grok-build';
 
@@ -409,6 +438,28 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       this.observer?.log('warn', 'capture.provider_sessions_pass_failed', { error: err instanceof Error ? err.message : String(err) });
     }).finally(() => { this.polling = null; });
   }
+  /** The listed AI tool a source's store belongs to (by its label), or null. */
+  private toolOf(source: string): ToolWitnessState | null {
+    const label = this.state.files[source]?.label ?? (this.state.tables?.[source] ? GROK_BUILD_DESKTOP_LABEL : null);
+    if (!label) return null;
+    const tool = this.aiTools.find(t => t.stores.includes(label))?.tool;
+    if (!tool) return null;
+    const all = this.state.toolWitness ??= {};
+    return all[tool] ??= { unread: 0, notRunning: 0 };
+  }
+
+  /** Listed AI tools whose stores are being written but whose work is not being witnessed. */
+  unwitnessedTools(): UnwitnessedTool[] {
+    const now = this.now();
+    const out: UnwitnessedTool[] = [];
+    for (const [tool, w] of Object.entries(this.state.toolWitness ?? {})) {
+      if (w.lastReadAt === undefined || now - w.lastReadAt > TOOL_WITNESS_IDLE_MS) continue;
+      if (w.unread >= UNREAD_RECORDS_MIN && w.unreadSince !== undefined && now - w.unreadSince >= UNREAD_MIN_MS) out.push({ tool, reason: 'records_unread', since_ms: w.unreadSince });
+      if (w.notRunning >= NOT_RUNNING_RESPONSES_MIN && w.notRunningSince !== undefined && now - w.notRunningSince >= NOT_RUNNING_MIN_MS) out.push({ tool, reason: 'not_seen_running', since_ms: w.notRunningSince });
+    }
+    return out.sort((a, b) => a.tool.localeCompare(b.tool) || a.reason.localeCompare(b.reason));
+  }
+
   captureHealth(): { files: number; recordsRead: number; responsesSeen: number; emitted: number; skippedClaimed: number; oversizedSkipped: number; refusedNotLive: Partial<Record<LivenessRefusal, number>>; waitingForProcessTable: number; processTableUnreadable: number; lastCaptureAtMs: number | null } {
     let waiting = 0; for (const w of this.waiting.values()) waiting += w.length;
     const out = { files: this.files.length, recordsRead: this.recordsRead, responsesSeen: this.responsesSeen, emitted: this.emitted, skippedClaimed: this.skippedClaimed, oversizedSkipped: this.oversizedSkipped, refusedNotLive: this.refused, waitingForProcessTable: waiting, processTableUnreadable: this.tableUnreadable, lastCaptureAtMs: this.lastCapture };
@@ -513,7 +564,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       this.unreadableSince ??= this.now();
       if (!this.state.stoodDown && this.now() - this.unreadableSince < AGENT_LANE_UNREADABLE_GRACE_MS) return;
       if (!this.state.stoodDown) {
-        this.open.clear(); this.waiting.clear(); this.refusedAt.clear(); this.readPos.clear(); this.stamps.clear(); this.state.files = {}; this.state.tables = {}; this.seenRows.clear(); this.files = [];
+        this.open.clear(); this.waiting.clear(); this.refusedAt.clear(); this.readPos.clear(); this.stamps.clear(); this.state.files = {}; this.state.tables = {}; delete this.state.toolWitness; this.seenRows.clear(); this.files = [];
         this.state.stoodDown = true; this.save();
       }
       return;
@@ -523,7 +574,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       // The claim is readable again (or this lane last ran in a version that read nothing while the
       // process lane held the machine): read what is written from now on, nothing from before.
       this.state.stoodDown = false;
-      this.state.files = {}; this.state.tables = {}; this.seenRows.clear(); this.state.watermark = this.now(); this.files = []; this.lastDiscovery = -Infinity;
+      this.state.files = {}; this.state.tables = {}; delete this.state.toolWitness; this.seenRows.clear(); this.state.watermark = this.now(); this.files = []; this.lastDiscovery = -Infinity;
       delete this.state.lastDiscoveryAtMs;
     }
     delete this.state.cutDiscovery;
@@ -861,6 +912,12 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     this.recordsRead++;
     const ctx = this.context.get(source) ?? { model: null, cwd: null, host: null };
     const reading = readProviderRecord(record);
+    const tw = this.toolOf(source);
+    if (tw) {
+      tw.lastReadAt = this.now();
+      if (reading.kind === 'response' && reading.response.calls.length) { tw.unread = 0; delete tw.unreadSince; }
+      else { tw.unread++; tw.unreadSince ??= this.now(); }
+    }
     const open = this.open.get(source);
     if (reading.kind === 'other') {
       if (reading.model) ctx.model = reading.model;
@@ -949,7 +1006,14 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       const list = this.waiting.get(source) ?? []; list.push(p); this.waiting.set(source, list);
       return;
     }
-    if (verdict !== 'live') { this.notLive(p, verdict); return; }
+    if (verdict !== 'live') {
+      const tw = NOT_RUNNING_REFUSALS.has(verdict) ? this.toolOf(source) : null;
+      if (tw) { tw.notRunning++; tw.notRunningSince ??= this.now(); }
+      this.notLive(p, verdict);
+      return;
+    }
+    const witnessed = this.toolOf(source);
+    if (witnessed) { witnessed.notRunning = 0; delete witnessed.notRunningSince; }
     const floor = Math.max(this.state.watermark, this.deviceRegisteredAtMs ?? 0);
     if (p.end < floor) return;
     if (this.agentLane) {
