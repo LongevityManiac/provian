@@ -1,3 +1,8 @@
+## 1.21.1
+
+- The observer reports, in its capture-health report, any listed AI tool whose work it sees written but does not witness: its session records hold no tool-calling response the reader recognizes, or its responses are refused because the tool is never seen running. Tool names and reasons only.
+- Grok Build desktop records name the harness `grok-build` (its data folder is still named Cursor).
+
 ## 1.21.0
 
 - Grok Build (the coding tool formerly named Cursor) earns on a person's registered computer: each tool-calling model response in its terminal tool (`grok`, read from its Agent Client Protocol session updates) and in its desktop app (read from the app's own local chat store) records one PE, once, while the program is running.
