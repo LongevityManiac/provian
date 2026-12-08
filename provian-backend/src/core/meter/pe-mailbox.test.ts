@@ -436,6 +436,53 @@ describe('pe mailbox: a list costs the same whatever the backlog', () => {
     expect(headWaiting()).toBe(9);
     expect(await walk(fake, HUMAN, 3, false)).toHaveLength(9);
   });
+
+  it('keeps a restaged page when a reader saw it missing before the restage', async () => {
+    const fake = fresh();
+    fake.store.set(`${PE_MAILBOX_INDEX_STATE.collection}/${PE_MAILBOX_INDEX_STATE.doc}`, { complete: true });
+    const sealed = copies('restaged', 3);
+    await stage(fake, 'restaged-batch', sealed, T0);
+    fake.store.delete(mailboxDocs(fake)[0][0]);
+    const getAll = fake.getAll.bind(fake);
+    fake.getAll = async (...refs) => {
+      const snapshots = await getAll(...refs);
+      fake.getAll = getAll;
+      await stage(fake, 'restaged-batch', sealed, T0);
+      return snapshots;
+    };
+
+    await listMailbox(DB(fake), HUMAN, { limit: 2 });
+    expect((await listMailbox(DB(fake), HUMAN, { limit: 2 })).waiting).toBe(3);
+    expect((await walk(fake, HUMAN, 2, false)).map(it => it.pe_id)).toEqual(sealed.map(it => it.pe_id));
+  });
+
+  it('uses the cursor to deliver large boxes within the response budget', async () => {
+    const fake = fresh();
+    fake.store.set(`${PE_MAILBOX_INDEX_STATE.collection}/${PE_MAILBOX_INDEX_STATE.doc}`, { complete: true });
+    const sealed = copies('large', 12, 600_000);
+    await stage(fake, 'large-batch', sealed, T0);
+    const first = await listMailbox(DB(fake), HUMAN, { limit: 100 });
+    expect(first.items).toHaveLength(6);
+    expect(first.waiting).toBe(12);
+    const second = await listMailbox(DB(fake), HUMAN, { limit: 100, afterId: first.next });
+    expect([...first.items, ...second.items].map(it => it.pe_id).sort()).toEqual(sealed.map(it => it.pe_id).sort());
+    expect(second.next).toBeNull();
+  });
+
+  it('does not skip the next page when the current page is restaged during a read', async () => {
+    const fake = fresh();
+    fake.store.set(`${PE_MAILBOX_INDEX_STATE.collection}/${PE_MAILBOX_INDEX_STATE.doc}`, { complete: true });
+    await stage(fake, 'first-batch', copies('first', 2), T0);
+    await stage(fake, 'second-batch', copies('second', 1), T0 + 1);
+    const getAll = fake.getAll.bind(fake);
+    fake.getAll = async (...refs) => {
+      fake.getAll = getAll;
+      await stage(fake, 'first-batch', copies('first', 2), T0 + 2);
+      return getAll(...refs);
+    };
+
+    expect((await walk(fake, HUMAN, 1, false)).map(it => it.pe_id)).toEqual(['first_pe_0', 'first_pe_1', 'second_pe_0']);
+  });
 });
 
 /**

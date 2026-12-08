@@ -37,6 +37,9 @@ async function main(): Promise<void> {
     if (read === null) { unreadable += 1; return; }
     pageIds.push(read.page.id);
   });
+  if (execute && unreadable > 0) {
+    throw new Error(`mailbox index cutover refused: ${unreadable} unreadable pages`);
+  }
 
   const outcomes = { added: 0, already_indexed: 0, gone: 0 };
   let itemsAdded = 0;

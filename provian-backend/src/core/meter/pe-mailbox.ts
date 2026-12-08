@@ -323,15 +323,17 @@ export async function stageSealedCopies(
       const acknowledged = new Set<number>((ack.data()?.ns ?? []) as number[]);
       const items = (page.doc.items as MailboxPageItem[]).filter(it => !acknowledged.has(it.n));
       const storedPage = stored.exists ? readMailboxPage(page.id, stored.data()) : null;
-      const prior = storedPage === null || items.length === 0 ? null
-        : await readMailboxIndexEntryInTxn(txn, db, String(page.doc.to), storedPage.page.created_at_ms, page.id);
       if (items.length > 0) {
+        const recipient = String(page.doc.to);
+        // A resend can replace a box while an owner is paging past it. Keep its cursor position.
+        const createdAtMs = storedPage?.page.created_at_ms ?? Number(page.doc.created_at_ms);
+        const prior = await readMailboxIndexEntryInTxn(txn, db, recipient, createdAtMs, page.id);
         if (batch?.per_batch_pricing === true && batch.expire_at != null) txn.update(batchRef, { expire_at: null });
-        txn.set(db.collection(PE_MAILBOX_COLLECTION).doc(page.id), { ...page.doc, items });
+        txn.set(db.collection(PE_MAILBOX_COLLECTION).doc(page.id), { ...page.doc, created_at_ms: createdAtMs, items });
         indexMailboxPageInTxn(txn, db, {
-          recipient: String(page.doc.to),
+          recipient,
           pageId: page.id,
-          createdAtMs: Number(page.doc.created_at_ms),
+          createdAtMs,
           items: items.length,
         }, prior, { bumpVersion: true });
       }
@@ -481,6 +483,8 @@ export async function listMailbox(
 
 /** Index entries one indexed list round reads at most. */
 const INDEXED_ROUND_MAX_PAGES = 8;
+/** Response budget for encrypted boxes. Clients follow the same cursor when the byte limit wins. */
+const INDEXED_LIST_BOX_BUDGET = 4 * 1024 * 1024;
 
 /**
  * The indexed list: the same answer as the page scan (oldest first, same cursor, same `waiting`),
@@ -501,30 +505,37 @@ async function listMailboxIndexed(
     : { key: mailboxIndexKey(cursor.createdAtMs, cursor.pageId), inclusive: true };
   let pageLimit = Math.min(want, LIST_FIRST_ROUND_PAGES);
   let pagesRead = 0;
+  let boxBytes = 0;
+  let hasMoreItems = false;
   let exhausted = false;
   let lastScanned: ListCursor | null = null;
-  for (let round = 0; round < LIST_MAX_ROUNDS && found.length < want; round += 1) {
+  for (let round = 0; round < LIST_MAX_ROUNDS && !hasMoreItems; round += 1) {
     // A fresh reference per round: a query is never built on a reused one.
     let query = mailboxIndexCollection(db, recipient).orderBy(FieldPath.documentId()).limit(pageLimit);
     if (startKey !== null) query = startKey.inclusive ? query.startAt(startKey.key) : query.startAfter(startKey.key);
     const entries = await query.get();
     const refs = entries.docs.map((e) => db.collection(PE_MAILBOX_COLLECTION).doc(String(e.data().page_id ?? '')));
     const pages = refs.length > 0 ? await db.getAll(...refs) : [];
-    const stale: { ref: FirebaseFirestore.DocumentReference; items: number }[] = [];
+    const stale: { ref: FirebaseFirestore.DocumentReference; pageRef: FirebaseFirestore.DocumentReference }[] = [];
     entries.docs.forEach((entry, i) => {
       const createdAtMs = Number(entry.data().created_at_ms);
       const pageId = String(entry.data().page_id ?? '');
       lastScanned = { createdAtMs: Number.isSafeInteger(createdAtMs) ? createdAtMs : 0, pageId, n: PAGE_END_N };
       const snap = pages[i];
       const read = snap?.exists ? readMailboxPage(pageId, snap.data()) : null;
-      if (read === null || read.page.to !== recipient) {
-        const items = Number(entry.data().items);
-        stale.push({ ref: entry.ref, items: Number.isSafeInteger(items) && items > 0 ? items : 0 });
+      if (read === null || read.page.to !== recipient || read.page.created_at_ms !== createdAtMs) {
+        stale.push({ ref: entry.ref, pageRef: refs[i] });
         return;
       }
       const page = read.page;
       for (const it of page.items) {
         if (cursor !== null && pageId === cursor.pageId && it.n <= cursor.n) continue;
+        const bytes = Buffer.byteLength(it.box);
+        if (hasMoreItems || found.length >= limit || (found.length > 0 && boxBytes + bytes > INDEXED_LIST_BOX_BUDGET)) {
+          hasMoreItems = true;
+          break;
+        }
+        boxBytes += bytes;
         found.push({
           item: {
             id: read.legacy ? page.id : mailboxPageItemId(page.id, it.n),
@@ -543,13 +554,22 @@ async function listMailboxIndexed(
     // An entry whose page is gone (expired, or deleted with its sender's account) is dropped so it is
     // never read again, and its items leave the head's count with it.
     if (stale.length > 0) {
-      const batch = db.batch();
-      // `exists` makes the batch all-or-nothing against an acknowledgement that removed an entry
-      // (and its count) between this read and this write: then nothing is subtracted twice.
-      for (const s of stale) batch.delete(s.ref, { exists: true });
-      const gone = stale.reduce((t, s) => t + s.items, 0);
-      if (gone > 0) batch.set(mailboxHeadRef(db, recipient), { waiting: FieldValue.increment(-gone) }, { merge: true });
-      await batch.commit().catch(() => undefined);
+      await db.runTransaction(async txn => {
+        // A sender can restage a page while the list is running. Check it again before removing
+        // its entry, and use the current entry count in case an acknowledgement changed it.
+        const pages = await Promise.all(stale.map(({ pageRef }) => txn.get(pageRef)));
+        const entries = await Promise.all(stale.map(({ ref }) => txn.get(ref)));
+        let gone = 0;
+        for (const [i, entry] of entries.entries()) {
+          if (!entry.exists) continue;
+          const page = readMailboxPage(pages[i].id, pages[i].data());
+          if (page?.page.to === recipient && page.page.created_at_ms === entry.data()?.created_at_ms) continue;
+          txn.delete(stale[i].ref);
+          const items = Number(entry.data()?.items);
+          if (Number.isSafeInteger(items) && items > 0) gone += items;
+        }
+        if (gone > 0) txn.set(mailboxHeadRef(db, recipient), { waiting: FieldValue.increment(-gone) }, { merge: true });
+      }).catch(() => undefined);
     }
     pagesRead += entries.docs.length;
     if (entries.docs.length < pageLimit) {
@@ -562,21 +582,20 @@ async function listMailboxIndexed(
     pageLimit = Math.max(1, Math.min(INDEXED_ROUND_MAX_PAGES, Math.ceil((want - found.length) / perPage) + 1));
   }
 
-  const out = found.slice(0, limit);
   let next: string | null = null;
-  if (found.length > limit) {
-    next = encodeCursor(out[out.length - 1].at);
+  if (hasMoreItems) {
+    next = encodeCursor(found[found.length - 1].at);
   } else if (!exhausted && lastScanned !== null) {
     next = encodeCursor(lastScanned);
   }
   if (cursor === null) {
-    if (next === null) return { items: out.map((f) => f.item), next, waiting: out.length };
+    if (next === null) return { items: found.map((f) => f.item), next, waiting: found.length };
     const head = await mailboxHeadRef(db, recipient).get();
     const counted = Number(head.data()?.waiting);
     const waiting = Number.isSafeInteger(counted) && counted >= found.length ? counted : found.length;
-    return { items: out.map((f) => f.item), next, waiting };
+    return { items: found.map((f) => f.item), next, waiting };
   }
-  return { items: out.map((f) => f.item), next };
+  return { items: found.map((f) => f.item), next };
 }
 
 /** Pages one count reads per round (each holds up to ~0.7 MB of boxes; kept small to bound memory). */
