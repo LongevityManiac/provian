@@ -6,7 +6,20 @@ import type { SignedNonceAttempt } from './canonicalNonce';
 import { assertBiometricAction, type BiometricAction } from './biometricAction';
 import { ownerChainNetwork } from '../protocol/runtime';
 import { assertCurrentProtocolTransaction, assertCurrentProtocolAddresses, typedDataProtocolAddresses } from '../protocol/transaction';
+import { HUMAN_WALLET_REGISTRATION_DOMAIN } from '../wallet/humanWalletAddressProof';
+import { RELAY_RECOVERY_DOMAIN } from '../relay/recoveryDomain';
 import { attributableTarget, attributableTransfer, builderCodeGas, isBaseChainId, isPlainTransferInput, withBuilderCode } from '../protocol/builder-code';
+
+/**
+ * The two proofs only Provian's relay verifies: the wallet-registration proof and the relay
+ * sign-in proof. Neither authorizes anything on chain.
+ */
+const RELAY_PROOF_DOMAINS: readonly TypedDataDomain[] = [HUMAN_WALLET_REGISTRATION_DOMAIN, RELAY_RECOVERY_DOMAIN];
+const DOMAIN_FIELDS = ['name', 'version', 'chainId', 'verifyingContract', 'salt'] as const;
+function sameDomain(a: TypedDataDomain, b: TypedDataDomain): boolean {
+    return Object.keys(a).every(key => (DOMAIN_FIELDS as readonly string[]).includes(key))
+        && DOMAIN_FIELDS.every(key => String(a[key] ?? '').toLowerCase() === String(b[key] ?? '').toLowerCase());
+}
 
 /** An EVM signer whose approval cannot survive an asynchronous preparation or a later action. */
 export class ActionWallet extends Wallet {
@@ -23,6 +36,20 @@ export class ActionWallet extends Wallet {
     override async signMessage(message: string | Uint8Array): Promise<string> {
         assertBiometricAction(this.action);
         const signed = await super.signMessage(message);
+        assertBiometricAction(this.action);
+        return signed;
+    }
+
+    /**
+     * Sign a proof under one of the two relay-only domains above, with no live protocol read:
+     * those reads go to public Base endpoints, and when one was slow or rate-limited the read
+     * outlasted the approval, so a new wallet could not register (seen in production on
+     * 2026-12-08). Every other domain is refused here and goes through signTypedData.
+     */
+    async signRelayProof(domain: TypedDataDomain, types: Record<string, TypedDataField[]>, value: Record<string, unknown>): Promise<string> {
+        assertBiometricAction(this.action);
+        if (!RELAY_PROOF_DOMAINS.some(known => sameDomain(domain, known))) throw new Error('relay_proof_domain_refused');
+        const signed = await super.signTypedData(domain, types, value);
         assertBiometricAction(this.action);
         return signed;
     }

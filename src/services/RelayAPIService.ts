@@ -1294,7 +1294,8 @@ class RelayAPIService {
             ethers.TypedDataEncoder.hash(domain, types, message), biometricAction);
         if (signature === null) {
             const signer = new ActionWallet(await SeedManager.getEVMPrivateKey(biometricAction), biometricAction);
-            signature = await signer.signTypedData(domain, types, message);
+            // A relay-only proof: signed without the live protocol read (see ActionWallet.signRelayProof).
+            signature = await signer.signRelayProof(domain, types, message);
         }
         return JSON.stringify({
             wallet_address: walletAddress,
@@ -2472,7 +2473,9 @@ class RelayAPIService {
             if (signer.address.toLowerCase() !== address.toLowerCase()) {
                 throw new Error('wallet key does not match the address being registered');
             }
-            return signHumanWalletAddressProof(signer, { userId, address, deviceId, nowMs: Date.now() });
+            // A relay-only proof: signed without the live protocol read (see ActionWallet.signRelayProof).
+            return signHumanWalletAddressProof({ signTypedData: (d, t, v) => signer.signRelayProof(d, t, v) },
+                { userId, address, deviceId, nowMs: Date.now() });
 
         }, biometricAction);
     }
