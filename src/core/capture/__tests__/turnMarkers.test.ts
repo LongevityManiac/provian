@@ -818,7 +818,7 @@ describe('turn watcher: marker health', () => {
         await p.advance(THREAD_ARRIVAL_ABSORB_MS + 500);
         expect(turnsAdded(p)).toBe(0);
         // The next exchange: the earlier messages move out above the anchor; the new ones go inside it.
-        const [u1, a1] = [...anchor.children];
+        const [u1, a1] = Array.from(anchor.children);
         p.main.insertBefore(u1, anchor); p.main.insertBefore(a1, anchor);
         anchor.append(message());
         await p.advance(500);
