@@ -42,9 +42,13 @@ import {
     findArchivedEntry,
     openArchivePart,
     parseArchivePart,
-    planArchiveParts,
+    planArchiveUpload,
     sealArchivePart,
     splitArchiveObject,
+    splitArchiveUploadStep,
+    archiveLineIsUploadStep,
+    utf8ByteLength,
+    ARCHIVE_UPLOAD_MAX_PART_BYTES,
     type ArchiveBatchInput,
     type ArchiveEntry,
     type ArchivePartHeader,
@@ -243,6 +247,10 @@ export interface PhoneArchiveKeeperOptions {
      */
     readonly localKeepDays?: number;
     readonly randomBytes?: ArchiveRandomBytes;
+    /** The largest sealed part one upload carries (default ARCHIVE_UPLOAD_MAX_PART_BYTES). */
+    readonly maxUploadPartBytes?: number;
+    /** The size parts are planned to, by estimate (default: `maxUploadPartBytes`). */
+    readonly planUploadPartBytes?: number;
     /** Where a pulled day's ciphertext is kept so a later use does not pull it again (optional). */
     readonly objectCache?: ArchiveObjectCache;
     /**
@@ -509,40 +517,82 @@ export class PhoneArchiveKeeper implements ArchivedPeSource {
             const mine = held.get(plan.day)?.parts.filter((p) => p.device_id === chain.deviceId) ?? [];
             const archivedSeqs = new Set(mine.flatMap((p) => p.batches.map((b) => b.seq)));
             if (plan.batches.every((b) => archivedSeqs.has(b.seq))) continue;
-            const parts = planArchiveParts(plan.batches);
             let dayFailed = false;
-            for (let n = 0; n < parts.length; n++) {
+            // One upload. 'stored' also covers a part the relay already holds under another sealing.
+            const send = async (n: number, line: string): Promise<{ kind: 'stored' } | { kind: 'failed'; code: string } | { kind: 'stop'; code: string }> => {
                 const key = `${plan.day}.${n}`;
-                if (mine.some((p) => p.part === n && p.state === 'stored')) {
-                    this.outbox.delete(key);
-                    continue;
-                }
-                let line = this.outbox.get(key) ?? null;
-                if (line === null) {
-                    const { entries, refs } = buildArchiveEntries(plan.day, parts[n], plan.contract);
-                    line = sealArchivePart({
-                        wallet: status.wallet, day: plan.day, device_id: chain.deviceId, part: n, entries, refs, recipients,
-                        ...(this.options.randomBytes ? { randomBytes: this.options.randomBytes } : {}),
-                    }).line;
-                    this.outbox.set(key, line);
-                }
                 const answer = await this.options.transport.uploadPart(line);
                 if (answer.status === 200 || answer.status === 201) {
                     this.outbox.delete(key);
-                    continue;
+                    return { kind: 'stored' };
                 }
                 const code = isRecord(answer.body) && typeof answer.body.error === 'string' ? answer.body.error : `http_${answer.status ?? 'none'}`;
-                if (answer.status === 402) {
-                    return { uploaded, exhausted: code === 'archive_space_exhausted' || code === 'archive_not_on', error: code };
-                }
+                if (answer.status === 402) return { kind: 'stop', code };
                 if (code === 'archive_part_conflict') {
+                    this.outbox.delete(key);
+                    return { kind: 'stored' };
+                }
+                this.log('warn', 'pe archive: a part was not stored; it is retried on the next run', { day: plan.day, part: n, error: code });
+                return { kind: 'failed', code };
+            };
+            // A part the relay holds: a stored one is done; one it reserved and never received is
+            // sent again from the kept bytes, so the relay takes it as the same part.
+            for (const p of mine) {
+                const key = `${plan.day}.${p.part}`;
+                if (p.state === 'stored') {
                     this.outbox.delete(key);
                     continue;
                 }
-                error = code;
-                dayFailed = true;
-                this.log('warn', 'pe archive: a part was not stored; it is retried on the next run', { day: plan.day, part: n, error: code });
-                break;
+                const kept = this.outbox.get(key) ?? null;
+                if (kept === null) continue;
+                const sent = await send(p.part, kept);
+                if (sent.kind === 'stop') return { uploaded, exhausted: sent.code === 'archive_space_exhausted' || sent.code === 'archive_not_on', error: sent.code };
+                if (sent.kind === 'failed') {
+                    error = sent.code;
+                    dayFailed = true;
+                    break;
+                }
+            }
+            // The batches no part of this device covers yet, each part sized to fit one upload.
+            const maxPartBytes = this.options.maxUploadPartBytes ?? ARCHIVE_UPLOAD_MAX_PART_BYTES;
+            let steps = dayFailed ? [] : planArchiveUpload(plan.batches, mine, this.options.planUploadPartBytes ?? maxPartBytes);
+            for (let i = 0; i < steps.length; i++) {
+                const step = steps[i];
+                const key = `${plan.day}.${step.part}`;
+                let line = this.outbox.get(key) ?? null;
+                if (line !== null && !archiveLineIsUploadStep(line, step, maxPartBytes)) {
+                    // Kept bytes of another plan, or larger than one upload carries: never sent, sealed again.
+                    this.outbox.delete(key);
+                    line = null;
+                }
+                if (line === null) {
+                    const { entries, refs } = buildArchiveEntries(plan.day, step.batches, plan.contract);
+                    line = sealArchivePart({
+                        wallet: status.wallet, day: plan.day, device_id: chain.deviceId, part: step.part, entries, refs, recipients,
+                        ...(this.options.randomBytes ? { randomBytes: this.options.randomBytes } : {}),
+                    }).line;
+                    if (utf8ByteLength(line) > maxPartBytes) {
+                        // The estimate ran low and the sealed part is larger than one upload carries: halve it.
+                        const smaller = splitArchiveUploadStep(steps, i);
+                        if (smaller === null) {
+                            error = 'archive_batch_exceeds_upload';
+                            dayFailed = true;
+                            this.log('warn', 'pe archive: one batch seals larger than an upload carries; the day stays on this phone', { day: plan.day, part: step.part, bytes: utf8ByteLength(line) });
+                            break;
+                        }
+                        steps = smaller;
+                        i -= 1;
+                        continue;
+                    }
+                    this.outbox.set(key, line);
+                }
+                const sent = await send(step.part, line);
+                if (sent.kind === 'stop') return { uploaded, exhausted: sent.code === 'archive_space_exhausted' || sent.code === 'archive_not_on', error: sent.code };
+                if (sent.kind === 'failed') {
+                    error = sent.code;
+                    dayFailed = true;
+                    break;
+                }
             }
             if (!dayFailed) uploaded += 1;
         }

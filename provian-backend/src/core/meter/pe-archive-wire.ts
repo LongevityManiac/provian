@@ -60,8 +60,15 @@ export const ARCHIVE_BYTES_PER_GB = 1_000_000_000;
 export const ARCHIVE_GB_PRICE_USDC_ATOMIC = '5000000';
 /** With the Archive on, a device keeps the most recent 30 days of PEs locally. */
 export const ARCHIVE_LOCAL_KEEP_DAYS = 30;
-/** One part's upper bound on the wire (a day larger than this is uploaded as several parts). */
+/** The largest part the relay stores (a day larger than one upload is sent as several parts). */
 export const ARCHIVE_MAX_PART_BYTES = 24_000_000;
+/**
+ * The largest sealed part a device or the app sends in one upload. The upload is a private
+ * request, which carries the part as hex, so the request is a little over twice the part, and the
+ * relay's front door refuses a request over 32 MiB before the relay reads it. 16 MB of part is a
+ * 32 MB request.
+ */
+export const ARCHIVE_UPLOAD_MAX_PART_BYTES = 16_000_000;
 /** Batches one part may cover. */
 export const ARCHIVE_MAX_BATCHES_PER_PART = 500;
 /** Recipients one part may be sealed to (owner + linked human, with room for a rotated key). */
@@ -358,6 +365,79 @@ export function planArchiveParts(batches: readonly ArchiveBatchInput[], maxEntry
   }
   if (current.length > 0) parts.push(current);
   return parts;
+}
+
+/** One part a device still has to send for one of its days. */
+export interface ArchiveUploadStep {
+  readonly part: number;
+  readonly batches: readonly ArchiveBatchInput[];
+}
+
+/**
+ * What a device still has to send for one of its days: the batches none of its parts on the relay
+ * covers, split so each part fits one upload, numbered after the parts the relay already holds
+ * for it. Only what is missing is planned, so a part's batches never change once the relay has it,
+ * whatever size an earlier release planned with.
+ */
+export function planArchiveUpload(
+  batches: readonly ArchiveBatchInput[],
+  held: readonly { readonly part: number; readonly batches: readonly { readonly seq: number }[] }[],
+  maxPartBytes: number = ARCHIVE_UPLOAD_MAX_PART_BYTES,
+): ArchiveUploadStep[] {
+  const covered = new Set<number>();
+  let next = 0;
+  for (const p of held) {
+    for (const b of p.batches) covered.add(b.seq);
+    if (p.part + 1 > next) next = p.part + 1;
+  }
+  const missing = batches.filter((b) => !covered.has(b.seq));
+  return planArchiveParts(missing, maxPartBytes).map((group) => ({ part: next++, batches: group }));
+}
+
+/**
+ * Split the step at `index` in two (its sealed part came out larger than one upload carries) and
+ * renumber the steps after it. Returns null when the step holds one batch: a batch is never split.
+ */
+export function splitArchiveUploadStep(steps: readonly ArchiveUploadStep[], index: number): ArchiveUploadStep[] | null {
+  const step = steps[index];
+  if (step === undefined || step.batches.length < 2) return null;
+  const cut = Math.ceil(step.batches.length / 2);
+  return [
+    ...steps.slice(0, index),
+    { part: step.part, batches: step.batches.slice(0, cut) },
+    { part: step.part + 1, batches: step.batches.slice(cut) },
+    ...steps.slice(index + 1).map((s) => ({ part: s.part + 1, batches: s.batches })),
+  ];
+}
+
+/** Bytes of `text` as UTF-8, counted without building them. */
+export function utf8ByteLength(text: string): number {
+  let n = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c < 0x80) n += 1;
+    else if (c < 0x800) n += 2;
+    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < text.length) { n += 4; i += 1; }
+    else n += 3;
+  }
+  return n;
+}
+
+/**
+ * Whether a sealed part kept for a retry is the part this step sends: it fits one upload, carries
+ * the step's part number and covers exactly the step's batches. A kept part that is anything else
+ * (sealed by an earlier plan, or too large to send) is sealed again, never sent.
+ */
+export function archiveLineIsUploadStep(line: string, step: ArchiveUploadStep, maxPartBytes: number = ARCHIVE_UPLOAD_MAX_PART_BYTES): boolean {
+  if (!line.endsWith('\n') || utf8ByteLength(line) > maxPartBytes) return false;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(line.slice(0, -1));
+  } catch {
+    return false;
+  }
+  if (!isRecord(raw) || raw.part !== step.part || !Array.isArray(raw.batches) || raw.batches.length !== step.batches.length) return false;
+  return raw.batches.every((b, i) => isRecord(b) && b.seq === step.batches[i].seq);
 }
 
 /** Seal one part. Returns its line (what is uploaded), its bytes and their sha256. */

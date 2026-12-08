@@ -16,6 +16,7 @@ import {
   actRecordOf,
   actsRootOf,
   batchLeafOf,
+  canonicalJson,
   METER_GENESIS_PREV_HASH,
   peHashOf,
   PE_V2_SCHEMA,
@@ -23,8 +24,9 @@ import {
   verifyActInclusion,
   type PeV2,
 } from '../meter-wire';
-import { bytesToB64u, parseArchivePart, type ArchivePartHeader } from '../pe-archive-wire';
-import { ArchiveKeeper, type ArchiveObjectAnswer, type ArchiveTransport } from './archive';
+import { ARCHIVE_MAX_PART_BYTES, ARCHIVE_UPLOAD_MAX_PART_BYTES, bytesToB64u, parseArchivePart, type ArchivePartHeader } from '../pe-archive-wire';
+import { sealPrivatePricing } from './private-pricing';
+import { ArchiveKeeper, type ArchiveKeeperOptions, type ArchiveObjectAnswer, type ArchiveTransport } from './archive';
 import { archiveCacheKey, FileArchiveObjectCache, MemoryArchiveObjectCache, type ArchiveObjectCache } from './archive-cache';
 import { FsPeStore, MemoryPeStore, type PeStore, type StoredPeV2 } from './pe-store';
 import { peFactFromStore } from './prove';
@@ -105,6 +107,16 @@ class FakeArchiveRelay implements ArchiveTransport {
   fetches = 0;
   /** Tamper hook: rewrite a stored object before it is served. */
   serve: (day: string, bytes: Uint8Array) => Uint8Array = (_d, b) => b;
+  /**
+   * The front door in front of the relay: a part larger than this never reaches the relay and is
+   * answered 413 with a page that is not JSON. null = no limit.
+   */
+  frontDoorMaxPartBytes: number | null = null;
+  tooLarge = 0;
+  /** A part number whose upload is lost on the way (no answer). */
+  losePart: number | null = null;
+  /** Every refusal the relay itself gave, by code. */
+  readonly refusals: string[] = [];
 
   async getStatus(): Promise<MeterAnswer> {
     return {
@@ -126,11 +138,22 @@ class FakeArchiveRelay implements ArchiveTransport {
     this.uploads += 1;
     if (!this.on) return { status: 402, error: 'off', body: { error: 'archive_not_on' } };
     const bytes = utf8Bytes(line);
+    if (this.frontDoorMaxPartBytes !== null && bytes.length > this.frontDoorMaxPartBytes) {
+      this.tooLarge += 1;
+      return { status: 413, error: '<html><title>413 Request Entity Too Large</title></html>', body: null };
+    }
     const parsed = parseArchivePart(bytes);
     if (!parsed.ok) return { status: 400, error: parsed.error, body: { error: parsed.error } };
+    if (this.losePart === parsed.header.part) return { status: null, error: 'socket hang up', body: null };
     const parts = this.days.get(parsed.header.day) ?? [];
     const same = parts.find((p) => p.header.device_id === parsed.header.device_id && p.header.part === parsed.header.part);
     if (same) return same.sha256 === parsed.sha256 ? { status: 200, error: null, body: { stored: true } } : { status: 409, error: 'conflict', body: { error: 'archive_part_conflict' } };
+    // The relay's own rule: a batch is archived once per device.
+    const archived = new Set(parts.filter((p) => p.header.device_id === parsed.header.device_id).flatMap((p) => p.header.batches.map((b) => b.seq)));
+    if (parsed.header.batches.some((b) => archived.has(b.seq))) {
+      this.refusals.push('archive_batch_already_archived');
+      return { status: 409, error: 'already', body: { error: 'archive_batch_already_archived' } };
+    }
     if (this.usedBytes + bytes.length > this.paidBytes) {
       return { status: 402, error: 'full', body: { error: 'archive_space_exhausted' } };
     }
@@ -540,5 +563,159 @@ describe('ArchiveKeeper — one pull-back serves repeated use (the pull-back cac
     staleRelay.serve = () => stale;
     staleRelay.days.set(OLD_DAY, relay.days.get(OLD_DAY)!);
     expect(await keeperFor(store, staleRelay).findArchivedPe(old[1].pe_id)).toMatchObject({ ok: false, reason: 'archive_entry_mismatch' });
+  });
+});
+
+// ─── a part must fit one upload ─────────────────────────────────────────────
+
+const BIG_DAY_MS = Date.UTC(2026, 10, 12, 6); // 2026-11-12
+const BIG_DAY = '2026-11-12';
+
+/** One day of `batches` batches, `pesEach` PEs in each (seq 1..batches). */
+async function oneDayOfBatches(store: PeStore, batches: number, pesEach = 2): Promise<void> {
+  for (let seq = 1; seq <= batches; seq++) await addAnchoredDay(store, seq, BIG_DAY_MS + seq * 600_000, pesEach);
+}
+
+function keeperWith(store: PeStore, relay: FakeArchiveRelay, limits: Pick<ArchiveKeeperOptions, 'maxUploadPartBytes' | 'planUploadPartBytes'>): ArchiveKeeper {
+  return new ArchiveKeeper({
+    store, transport: relay, now: () => NOW, randomBytes: deterministicRandom,
+    messageSecretKey: async () => new Uint8Array(OWNER_SECRET), objectCache: null, ...limits,
+  });
+}
+
+/** The sealed size of the whole day as ONE part (what a release with no upload limit sends). */
+async function wholeDayPartBytes(batches: number): Promise<number> {
+  const { store } = fsStore();
+  await oneDayOfBatches(store, batches);
+  const relay = new FakeArchiveRelay();
+  await keeperWith(store, relay, {}).run();
+  const parts = relay.days.get(BIG_DAY)!;
+  expect(parts).toHaveLength(1);
+  return utf8Bytes(parts[0].line).length;
+}
+
+function seqsStored(relay: FakeArchiveRelay): number[] {
+  return (relay.days.get(BIG_DAY) ?? []).flatMap((p) => p.header.batches.map((b) => b.seq));
+}
+
+function outboxFiles(store: FsPeStore): string[] {
+  const dir = path.join(store.location, 'archive-outbox');
+  return fs.existsSync(dir) ? fs.readdirSync(dir).sort() : [];
+}
+
+describe('ArchiveKeeper — a part is sized to what one upload carries', () => {
+  it('the upload limit fits the front door, and the stored-part limit does not (why the two differ)', () => {
+    // Measured on the deployed relay, 2026-12-08: a 30 MiB request reached the relay; a 34 MiB one
+    // was answered 413 by the front end before the relay read it. The documented limit is 32 MiB.
+    const FRONT_DOOR_BYTES = 32 * 1024 * 1024;
+    const requestBytes = (partBytes: number): number => JSON.stringify({
+      private_request: sealPrivatePricing({ request: { part: 'a'.repeat(partBytes) } }, 'device-secret', 'provian-private-request:v1:/v1/archive/device/parts'),
+    }).length;
+    expect(requestBytes(ARCHIVE_UPLOAD_MAX_PART_BYTES)).toBeLessThanOrEqual(FRONT_DOOR_BYTES);
+    // CONTROL: the largest part the relay stores does not fit one request, so it is not the upload limit.
+    expect(requestBytes(ARCHIVE_MAX_PART_BYTES)).toBeGreaterThan(FRONT_DOOR_BYTES);
+    // The part that stuck on 2026-12-07 (18,042,753 bytes sealed) is on the refused side.
+    expect(requestBytes(18_042_753)).toBeGreaterThan(FRONT_DOOR_BYTES);
+  });
+
+  it('a day larger than one upload goes as several parts, each within the limit, every batch once', async () => {
+    const whole = await wholeDayPartBytes(6);
+    const limit = Math.floor(whole / 2);
+    const { store } = fsStore();
+    await oneDayOfBatches(store, 6);
+    const relay = new FakeArchiveRelay();
+    relay.frontDoorMaxPartBytes = limit;
+    // The estimate says the day fits one part; the sealed size decides.
+    const report = await keeperWith(store, relay, { maxUploadPartBytes: limit, planUploadPartBytes: whole * 100 }).run();
+    expect(report).toMatchObject({ state: 'ran', uploaded_days: 1 });
+    expect(relay.tooLarge).toBe(0);
+    const parts = relay.days.get(BIG_DAY)!;
+    expect(parts.length).toBeGreaterThan(1);
+    for (const p of parts) expect(utf8Bytes(p.line).length).toBeLessThanOrEqual(limit);
+    expect(parts.map((p) => p.header.part)).toEqual(parts.map((_p, i) => i));
+    expect(seqsStored(relay)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(outboxFiles(store)).toEqual([]);
+  });
+
+  it('a kept part too large to send is sealed again smaller, never sent again (the part that stuck on 2026-12-07)', async () => {
+    const whole = await wholeDayPartBytes(6);
+    const limit = Math.floor(whole / 2);
+    const { store } = fsStore();
+    await oneDayOfBatches(store, 6);
+    const relay = new FakeArchiveRelay();
+    relay.frontDoorMaxPartBytes = limit;
+    // A release with no upload limit: one part, refused at the front door, kept for the retry.
+    const before = { maxUploadPartBytes: whole * 100, planUploadPartBytes: whole * 100 };
+    await keeperWith(store, relay, before).run();
+    expect(relay.tooLarge).toBe(1);
+    expect((await store.archiveState())?.last_error).toBe('http_413');
+    expect(outboxFiles(store)).toEqual([`${BIG_DAY}.0.pea`]);
+    expect(fs.statSync(path.join(store.location, 'archive-outbox', `${BIG_DAY}.0.pea`)).size).toBe(whole);
+    // CONTROL: that release sends the same refused bytes on every run, so the day never stores.
+    await keeperWith(store, relay, before).run();
+    expect(relay.tooLarge).toBe(2);
+    expect(relay.days.size).toBe(0);
+    // With the limit: the kept part is not sent; the day is sealed in parts that fit, and stores.
+    const report = await keeperWith(store, relay, { maxUploadPartBytes: limit }).run();
+    expect(report).toMatchObject({ state: 'ran', uploaded_days: 1 });
+    expect(relay.tooLarge).toBe(2);
+    expect(seqsStored(relay)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(outboxFiles(store)).toEqual([]);
+    expect((await store.archiveState())?.last_error).toBeNull();
+  });
+
+  it('a part the relay already holds keeps its batches when the plan changes: only the missing batches are sent', async () => {
+    const { store } = fsStore();
+    await oneDayOfBatches(store, 6);
+    const relay = new FakeArchiveRelay();
+    // An earlier plan: three batches to a part. Part 0 stores; part 1 is lost on the way.
+    relay.losePart = 1;
+    await keeperWith(store, relay, { planUploadPartBytes: 25_000 }).run();
+    expect(relay.days.get(BIG_DAY)!.map((p) => p.header.batches.map((b) => b.seq))).toEqual([[1, 2, 3]]);
+    expect(outboxFiles(store)).toEqual([`${BIG_DAY}.1.pea`]);
+    // A later plan: two batches to a part. Planning the whole day again would put batch 3 in a new
+    // part 1, which the relay refuses for good; only batches 4 to 6 are planned.
+    relay.losePart = null;
+    const report = await keeperWith(store, relay, { planUploadPartBytes: 18_000 }).run();
+    expect(report).toMatchObject({ state: 'ran', uploaded_days: 1 });
+    expect(relay.refusals).toEqual([]);
+    expect(relay.days.get(BIG_DAY)!.map((p) => [p.header.part, p.header.batches.map((b) => b.seq)])).toEqual([[0, [1, 2, 3]], [1, [4, 5]], [2, [6]]]);
+    expect(outboxFiles(store)).toEqual([]);
+  });
+
+  it('CONTROL: the relay refuses a part that covers a batch this device already archived', async () => {
+    const { store } = fsStore();
+    await oneDayOfBatches(store, 2);
+    const relay = new FakeArchiveRelay();
+    await keeperWith(store, relay, {}).run();
+    const stored = relay.days.get(BIG_DAY)![0];
+    const again = JSON.parse(stored.line.slice(0, -1)) as Record<string, unknown>;
+    const answer = await relay.uploadPart(`${canonicalJson({ ...again, part: 1 })}\n`);
+    expect(answer.status).toBe(409);
+    expect(relay.refusals).toEqual(['archive_batch_already_archived']);
+  });
+
+  it('a part lost on the way is sent again as the same bytes', async () => {
+    const { store } = fsStore();
+    await oneDayOfBatches(store, 2);
+    const relay = new FakeArchiveRelay();
+    relay.losePart = 0;
+    await keeperWith(store, relay, {}).run();
+    const kept = fs.readFileSync(path.join(store.location, 'archive-outbox', `${BIG_DAY}.0.pea`), 'utf8');
+    relay.losePart = null;
+    await keeperWith(store, relay, {}).run();
+    expect(relay.days.get(BIG_DAY)![0].line).toBe(kept);
+    expect(outboxFiles(store)).toEqual([]);
+  });
+
+  it('one batch that seals larger than an upload carries is reported and nothing is sent or kept', async () => {
+    const { store } = fsStore();
+    await oneDayOfBatches(store, 1);
+    const relay = new FakeArchiveRelay();
+    const report = await keeperWith(store, relay, { maxUploadPartBytes: 500, planUploadPartBytes: 1_000_000 }).run();
+    expect(report.uploaded_days).toBe(0);
+    expect(relay.uploads).toBe(0);
+    expect((await store.archiveState())?.last_error).toBe('archive_batch_exceeds_upload');
+    expect(outboxFiles(store)).toEqual([]);
   });
 });

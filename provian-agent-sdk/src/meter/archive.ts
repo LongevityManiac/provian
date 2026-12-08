@@ -34,9 +34,12 @@ import {
   findArchivedEntry,
   openArchivePart,
   parseArchivePart,
-  planArchiveParts,
+  planArchiveUpload,
   sealArchivePart,
   splitArchiveObject,
+  splitArchiveUploadStep,
+  archiveLineIsUploadStep,
+  ARCHIVE_UPLOAD_MAX_PART_BYTES,
   type ArchiveBatchInput,
   type ArchiveEntry,
   type ArchivePayload,
@@ -203,6 +206,10 @@ export interface ArchiveKeeperOptions {
    * → only this keeper's memory.
    */
   readonly objectCache?: ArchiveObjectCache | null;
+  /** The largest sealed part one upload carries (default ARCHIVE_UPLOAD_MAX_PART_BYTES). */
+  readonly maxUploadPartBytes?: number;
+  /** The size parts are planned to, by estimate (default: `maxUploadPartBytes`). */
+  readonly planUploadPartBytes?: number;
 }
 
 export interface ArchivePullOptions {
@@ -472,40 +479,79 @@ export class ArchiveKeeper {
       const mine = relay?.parts.filter((p) => p.device_id === this.store.deviceId) ?? [];
       const archivedSeqs = new Set(mine.flatMap((p) => p.batches.map((b) => b.seq)));
       if (plan.batches.every((b) => archivedSeqs.has(b.seq))) continue;
-      const parts = planArchiveParts(plan.batches);
-      for (let n = 0; n < parts.length; n++) {
-        const already = mine.find((p) => p.part === n);
-        if (already !== undefined && already.state === 'stored') {
-          this.clearOutbox(plan.day, n);
-          continue;
-        }
-        let line = this.readOutbox(plan.day, n);
-        if (line === null) {
-          const { entries, refs } = buildArchiveEntries(plan.day, parts[n], this.options.anchorContract ?? '');
-          line = sealArchivePart({
-            wallet: status.wallet, day: plan.day, device_id: this.store.deviceId, part: n, entries, refs, recipients,
-            ...(this.options.randomBytes ? { randomBytes: this.options.randomBytes } : {}),
-          }).line;
-          this.writeOutbox(plan.day, n, line);
-        }
+      // One upload. 'stored' also covers a part the relay already holds under another sealing.
+      const send = async (n: number, line: string): Promise<{ kind: 'stored' } | { kind: 'failed'; code: string } | { kind: 'stop'; code: string }> => {
         const answer = await this.transport.uploadPart(line);
         if (answer.status === 200 || answer.status === 201) {
           this.clearOutbox(plan.day, n);
-          continue;
+          return { kind: 'stored' };
         }
         const code = isRecord(answer.body) && typeof answer.body.error === 'string' ? answer.body.error : `http_${answer.status ?? 'none'}`;
-        if (answer.status === 402) {
-          // Archive full (or no paid space): stop; every day not stored stays on this machine.
-          return { uploaded, exhausted: code === 'archive_space_exhausted' || code === 'archive_not_on', error: code };
-        }
+        // Archive full (or no paid space): stop; every day not stored stays on this machine.
+        if (answer.status === 402) return { kind: 'stop', code };
         if (code === 'archive_part_conflict') {
           // Another sealing of this part is stored; ours is redundant ciphertext.
           this.clearOutbox(plan.day, n);
+          return { kind: 'stored' };
+        }
+        this.log('warn', 'pe archive: a part was not stored; it is retried on the next run', { day: plan.day, part: n, error: code });
+        return { kind: 'failed', code };
+      };
+      let dayFailed = false;
+      // A part the relay holds: a stored one is done; one it reserved and never received is sent
+      // again from the kept bytes, so the relay takes it as the same part.
+      for (const p of mine) {
+        if (p.state === 'stored') {
+          this.clearOutbox(plan.day, p.part);
           continue;
         }
-        error = code;
-        this.log('warn', 'pe archive: a part was not stored; it is retried on the next run', { day: plan.day, part: n, error: code });
-        break;
+        const kept = this.readOutbox(plan.day, p.part);
+        if (kept === null) continue;
+        const sent = await send(p.part, kept);
+        if (sent.kind === 'stop') return { uploaded, exhausted: sent.code === 'archive_space_exhausted' || sent.code === 'archive_not_on', error: sent.code };
+        if (sent.kind === 'failed') {
+          error = sent.code;
+          dayFailed = true;
+          break;
+        }
+      }
+      // The batches no part of this device covers yet, each part sized to fit one upload.
+      const maxPartBytes = this.options.maxUploadPartBytes ?? ARCHIVE_UPLOAD_MAX_PART_BYTES;
+      let steps = dayFailed ? [] : planArchiveUpload(plan.batches, mine, this.options.planUploadPartBytes ?? maxPartBytes);
+      for (let i = 0; i < steps.length; i++) {
+        const step = steps[i];
+        let line = this.readOutbox(plan.day, step.part);
+        if (line !== null && !archiveLineIsUploadStep(line, step, maxPartBytes)) {
+          // Kept bytes of another plan, or larger than one upload carries: never sent, sealed again.
+          this.clearOutbox(plan.day, step.part);
+          line = null;
+        }
+        if (line === null) {
+          const { entries, refs } = buildArchiveEntries(plan.day, step.batches, this.options.anchorContract ?? '');
+          line = sealArchivePart({
+            wallet: status.wallet, day: plan.day, device_id: this.store.deviceId, part: step.part, entries, refs, recipients,
+            ...(this.options.randomBytes ? { randomBytes: this.options.randomBytes } : {}),
+          }).line;
+          if (archiveLineBytes(line) > maxPartBytes) {
+            // The estimate ran low and the sealed part is larger than one upload carries: halve it.
+            const smaller = splitArchiveUploadStep(steps, i);
+            if (smaller === null) {
+              error = 'archive_batch_exceeds_upload';
+              this.log('warn', 'pe archive: one batch seals larger than an upload carries; the day stays on this machine', { day: plan.day, part: step.part, bytes: archiveLineBytes(line) });
+              break;
+            }
+            steps = smaller;
+            i -= 1;
+            continue;
+          }
+          this.writeOutbox(plan.day, step.part, line);
+        }
+        const sent = await send(step.part, line);
+        if (sent.kind === 'stop') return { uploaded, exhausted: sent.code === 'archive_space_exhausted' || sent.code === 'archive_not_on', error: sent.code };
+        if (sent.kind === 'failed') {
+          error = sent.code;
+          break;
+        }
       }
       if (error === null) uploaded += 1;
     }

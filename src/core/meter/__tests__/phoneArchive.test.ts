@@ -128,10 +128,18 @@ class FakeArchiveRelay implements PhoneArchiveTransport {
         return part;
     }
 
+    /** The front door before the relay: a larger part is answered 413 with a page that is not JSON. */
+    frontDoorMaxPartBytes: number | null = null;
+    tooLarge = 0;
+
     async uploadPart(line: string): Promise<MeterAnswer> {
         this.uploads += 1;
         if (!this.on) return { status: 402, body: { error: 'archive_not_on' }, error: 'off' };
         const bytes = new TextEncoder().encode(line).length;
+        if (this.frontDoorMaxPartBytes !== null && bytes > this.frontDoorMaxPartBytes) {
+            this.tooLarge += 1;
+            return { status: 413, body: null, error: '<html><title>413 Request Entity Too Large</title></html>' };
+        }
         if (this.usedBytes + bytes > this.paidBytes) return { status: 402, body: { error: 'archive_space_exhausted' }, error: 'full' };
         this.usedBytes += bytes;
         this.store(line, this.confirmOnStore);
@@ -710,5 +718,51 @@ describe('PhoneArchiveKeeper — "Pull back" proves a day intact', () => {
         const { store } = await openStore();
         const noKey = keeper(store, relay, null, undefined, fakeBase(new Map()));
         expect(await noKey.verifyDay(day, WALLET)).toMatchObject({ ok: false, reason: 'owner_key_unavailable' });
+    });
+});
+
+describe('PhoneArchiveKeeper — a part is sized to what one upload carries', () => {
+    const DAY_MS = Date.UTC(2026, 10, 12, 6); // 2026-11-12
+    const KEY = `${WALLET}/2026-11-12`;
+
+    /** Six batches of two PEs on one day. */
+    async function sixBatches(): Promise<PhonePeStore> {
+        const { store } = await openStore(new MemoryMeterFiles());
+        await recordPes(store, 12);
+        for (let seq = 1; seq <= 6; seq++) await batchAndAnchor(store.own(), seq, (seq - 1) * 2, 2, DAY_MS + seq * 600_000);
+        return store;
+    }
+    const keeperWith = (store: PhonePeStore, relay: FakeArchiveRelay, limits: { maxUploadPartBytes?: number; planUploadPartBytes?: number }): PhoneArchiveKeeper =>
+        new PhoneArchiveKeeper({ store, transport: relay, now: () => NOW, randomBytes: rand, messageSecretKey: async () => new Uint8Array(PERSON_SECRET), ...limits });
+    const bytesOf = (line: string): number => new TextEncoder().encode(line).length;
+
+    it('a day larger than one upload goes as several parts, each within the limit, every batch once; RED: with no limit the one part is refused on every run', async () => {
+        // The whole day as one part (no front door): its sealed size.
+        const measure = new FakeArchiveRelay();
+        await keeperWith(await sixBatches(), measure, {}).run();
+        expect(measure.days.get(KEY)).toHaveLength(1);
+        const whole = bytesOf(measure.days.get(KEY)![0].line);
+        const limit = Math.floor(whole / 2);
+
+        // RED: a keeper with no upload limit sends the one part; the front door refuses it, twice.
+        const refused = new FakeArchiveRelay();
+        refused.frontDoorMaxPartBytes = limit;
+        const stuck = keeperWith(await sixBatches(), refused, { maxUploadPartBytes: whole * 100, planUploadPartBytes: whole * 100 });
+        await stuck.run();
+        await stuck.run();
+        expect(refused.tooLarge).toBe(2);
+        expect(refused.days.size).toBe(0);
+
+        // With the limit (the estimate still says one part; the sealed size decides).
+        const relay = new FakeArchiveRelay();
+        relay.frontDoorMaxPartBytes = limit;
+        const report = await keeperWith(await sixBatches(), relay, { maxUploadPartBytes: limit, planUploadPartBytes: whole * 100 }).run();
+        expect(report).toMatchObject({ state: 'ran', uploaded_days: 1 });
+        expect(relay.tooLarge).toBe(0);
+        const parts = relay.days.get(KEY)!;
+        expect(parts.length).toBeGreaterThan(1);
+        for (const p of parts) expect(bytesOf(p.line)).toBeLessThanOrEqual(limit);
+        expect(parts.map((p) => p.header.part)).toEqual(parts.map((_p, i) => i));
+        expect(parts.flatMap((p) => p.header.batches.map((b) => b.seq))).toEqual([1, 2, 3, 4, 5, 6]);
     });
 });

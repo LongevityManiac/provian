@@ -14,7 +14,12 @@ import {
   openArchivePart,
   parseArchivePart,
   sealArchivePart,
+  archiveLineIsUploadStep,
+  planArchiveUpload,
+  splitArchiveUploadStep,
+  utf8ByteLength,
   type ArchiveBatchInput,
+  type ArchiveUploadStep,
 } from './pe-archive-wire';
 import { actRecordOf, actsRootOf, batchLeafOf, METER_GENESIS_PREV_HASH, peHashOf, PE_V2_SCHEMA, utf8Bytes, type PeV2 } from './meter-wire';
 
@@ -87,5 +92,49 @@ describe('PE Archive wire (SDK)', () => {
     const parsed = parseArchivePart(utf8Bytes(V.line));
     if (!parsed.ok) throw new Error('vector did not parse');
     expect(openArchivePart(parsed.header, STRANGER_SECRET)).toEqual({ ok: false, error: 'key_box_unopenable' });
+  });
+});
+
+describe('planning what a device still has to upload', () => {
+  /** A batch with one tiny PE; only `seq` matters to the planner's bookkeeping. */
+  const batch = (seq: number): ArchiveBatchInput => ({
+    device_id: 'dev_x', actor_id: 'a', seq, batch_hash: 'h', acts_root: 'r', batch_leaf: 'l', first_index: seq,
+    pes: [], anchor: { day: '2026-12-07', anchor_batch_id: '0x0', leaf_index: 0, proof: [], merkle_root: '0x0', tx_hash: null },
+  });
+  const seqs = (steps: readonly ArchiveUploadStep[]): [number, number[]][] => steps.map((s) => [s.part, s.batches.map((b) => b.seq)]);
+
+  it('plans only the batches no held part covers, numbered after the held parts', () => {
+    const all = [1, 2, 3, 4, 5].map(batch);
+    expect(seqs(planArchiveUpload(all, []))).toEqual([[0, [1, 2, 3, 4, 5]]]);
+    expect(seqs(planArchiveUpload(all, [{ part: 0, batches: [{ seq: 1 }, { seq: 2 }] }]))).toEqual([[1, [3, 4, 5]]]);
+    // Held part numbers need not be contiguous: the next part follows the highest one.
+    expect(seqs(planArchiveUpload(all, [{ part: 3, batches: [{ seq: 5 }] }]))).toEqual([[4, [1, 2, 3, 4]]]);
+    expect(planArchiveUpload(all, [{ part: 0, batches: all.map((b) => ({ seq: b.seq })) }])).toEqual([]);
+    // A small plan size gives one batch to a part.
+    expect(seqs(planArchiveUpload(all, [], 1))).toEqual([[0, [1]], [1, [2]], [2, [3]], [3, [4]], [4, [5]]]);
+  });
+
+  it('splits a step in two and renumbers the steps after it; a one-batch step cannot be split', () => {
+    const steps: ArchiveUploadStep[] = [{ part: 2, batches: [1, 2, 3].map(batch) }, { part: 3, batches: [4].map(batch) }];
+    expect(seqs(splitArchiveUploadStep(steps, 0)!)).toEqual([[2, [1, 2]], [3, [3]], [4, [4]]]);
+    expect(splitArchiveUploadStep(steps, 1)).toBeNull();
+    expect(splitArchiveUploadStep(steps, 5)).toBeNull();
+  });
+
+  it('utf8ByteLength counts what a UTF-8 encoder writes', () => {
+    for (const text of ['', 'abc', 'é', '日本語', 'a😀b', '\ud800', 'x\n']) expect(utf8ByteLength(text)).toBe(utf8Bytes(text).length);
+  });
+
+  it('a kept line is the step only when it fits, carries the part number and covers exactly its batches', () => {
+    const step: ArchiveUploadStep = { part: 1, batches: [3, 4].map(batch) };
+    const line = (part: number, batchSeqs: number[], pad = ''): string => `${JSON.stringify({ part, batches: batchSeqs.map((seq) => ({ seq })), pad })}\n`;
+    expect(archiveLineIsUploadStep(line(1, [3, 4]), step)).toBe(true);
+    expect(archiveLineIsUploadStep(line(0, [3, 4]), step)).toBe(false); // another part number
+    expect(archiveLineIsUploadStep(line(1, [3, 4, 5]), step)).toBe(false); // more batches
+    expect(archiveLineIsUploadStep(line(1, [3]), step)).toBe(false); // fewer batches
+    expect(archiveLineIsUploadStep(line(1, [4, 3]), step)).toBe(false); // another order
+    expect(archiveLineIsUploadStep(line(1, [3, 4], 'x'.repeat(200)), step, 100)).toBe(false); // larger than one upload
+    expect(archiveLineIsUploadStep(line(1, [3, 4]).slice(0, -1), step)).toBe(false); // not a whole line
+    expect(archiveLineIsUploadStep('not json\n', step)).toBe(false);
   });
 });
