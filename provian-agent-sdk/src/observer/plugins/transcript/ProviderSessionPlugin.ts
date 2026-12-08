@@ -218,19 +218,27 @@ export const UNREAD_RECORDS_MIN = 20;
 export const UNREAD_MIN_MS = 10 * 60_000;
 /** A key that names a tool call, wherever it sits in a record. */
 const CALL_SHAPED = /"(?:tool_use|tool_calls|tool_call|toolCall|toolCallId|tool_use_id|function_call|functionCall|call_id)"/;
+/** A record's references to a call by id (a tool's result, a progress update). */
+const CALL_REFERENCE = /"(?:toolCallId|tool_use_id|tool_call_id|call_id)"\s*:\s*"([^"]{1,200})"/g;
+/** How many recognized call ids each tool keeps, so a record about one of them is known to be read. */
+const KNOWN_CALLS_MAX = 4_000;
 /** Records a tool keeps about its own requests, carrying earlier calls as history: never its work itself. */
 const CALL_HISTORY_TYPES: ReadonlySet<string> = new Set(['api-request-blob', 'data-flow-records']);
 /**
  * A record that names a tool call yet gave no tool-calling response: work written in a shape the readers
  * no longer fit, whether the reader saw nothing in it or read a response and found no call (a renamed call
- * block inside an envelope it still knows). A tool's results and the like name calls too, but every
- * tool-calling response the reader does recognize resets the count, so between two of them only a few occur.
+ * block inside an envelope it still knows). A record that only refers to calls the reader already
+ * recognized (their results, their progress) does not count; any other that names calls is rare between
+ * two recognized tool-calling responses, and every one of those resets the count.
  */
-export function unreadCallRecord(record: unknown, text: string, reading: RecordReading): boolean {
+export function unreadCallRecord(record: unknown, text: string, reading: RecordReading, knownCalls: ReadonlySet<string> = new Set()): boolean {
   if (reading.kind === 'usage' || (reading.kind === 'response' && reading.response.calls.length)) return false;
   const type = typeof record === 'object' && record !== null ? (record as { type?: unknown }).type : undefined;
   if (typeof type === 'string' && CALL_HISTORY_TYPES.has(type)) return false;
-  return CALL_SHAPED.test(text);
+  if (!CALL_SHAPED.test(text)) return false;
+  // A result or progress update of calls the reader already recognized was read: the work is witnessed.
+  const refs = [...text.matchAll(CALL_REFERENCE)].map(m => m[1]);
+  return !(refs.length > 0 && refs.every(id => knownCalls.has(id)));
 }
 /** A listed tool whose recognized responses were refused this many times over this long, with none witnessed, is not seen running. */
 export const NOT_RUNNING_RESPONSES_MIN = 3;
@@ -409,6 +417,8 @@ export class ProviderSessionPlugin implements ObserverPlugin {
 
   /** On an agent's machine: the claim that makes this lane or the process lane the one that mints. */
   private readonly agentLane: SessionLaneClaim | null;
+  /** Per tool's witness count: the call ids its recognized responses carried (in memory; a restart starts afresh). */
+  private readonly knownCalls = new WeakMap<ToolWitnessState, Set<string>>();
   private readonly standDown: () => boolean;
   /** A tool-calling response was recognized while the process lane held the machine: move it at the end of this pass. */
   private moveDue = false;
@@ -942,8 +952,13 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     const tw = this.toolOf(source);
     if (tw) {
       tw.lastReadAt = this.now();
-      if (reading.kind === 'response' && reading.response.calls.length) { tw.unread = 0; delete tw.unreadSince; delete tw.unreadLastAt; }
-      else if (unreadCallRecord(record, text, reading)) { tw.unread++; tw.unreadSince ??= this.now(); tw.unreadLastAt = this.now(); }
+      const known = this.knownCalls.get(tw) ?? new Set<string>();
+      if (reading.kind === 'response' && reading.response.calls.length) {
+        tw.unread = 0; delete tw.unreadSince; delete tw.unreadLastAt;
+        for (const c of reading.response.calls) if (c.id) known.add(c.id);
+        while (known.size > KNOWN_CALLS_MAX) known.delete(known.values().next().value as string);
+        this.knownCalls.set(tw, known);
+      } else if (unreadCallRecord(record, text, reading, known)) { tw.unread++; tw.unreadSince ??= this.now(); tw.unreadLastAt = this.now(); }
     }
     const open = this.open.get(source);
     if (reading.kind === 'other') {

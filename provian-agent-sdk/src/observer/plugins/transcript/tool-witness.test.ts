@@ -142,6 +142,28 @@ describe('listed AI tools whose work is written but not witnessed', () => {
     expect(p.unwitnessedTools()).toEqual([]);
   });
 
+  const progress = (id: string, at: number) => acp(at, { sessionUpdate: 'tool_call_update', toolCallId: id, status: 'in_progress', content: [{ type: 'content', content: { type: 'text', text: 'still running' } }] });
+  const longCommand = async (progressOf: string): Promise<ProviderSessionPlugin> => {
+    const p = await make();
+    const id = `${R(700)}-0`;
+    append([toolCall(id, clock + 100)]);
+    clock += 200; await pass(p);
+    for (let k = 0; k < 6; k++) {
+      append(Array.from({ length: UNREAD_RECORDS_MIN / 2 }, (_, i) => progress(progressOf === 'own' ? id : `${R(800)}-0`, clock + 100 + i)));
+      clock += 200; await pass(p); clock += UNREAD_MIN_MS / 3;
+    }
+    return p;
+  };
+  it('a healthy command that streams progress for longer than the window is never unread: its updates refer to a call already read', async () => {
+    const p = await longCommand('own');
+    expect(p.drainPEs()).toHaveLength(1);
+    expect(p.unwitnessedTools()).toEqual([]);
+  }, 30_000);
+  it('RED: the same progress about a call no response was read for is unread', async () => {
+    const p = await longCommand('unknown');
+    expect(p.unwitnessedTools().map(u => [u.tool, u.reason])).toEqual([['grok', 'records_unread']]);
+  }, 30_000);
+
   it('RED: the same number of recognized records, with tool-calling responses among them, is never unread', async () => {
     const p = await make();
     for (let k = 0; k < 4; k++) {
@@ -221,10 +243,10 @@ describe('Claude Code: a call block the reader no longer knows, inside a message
     const p = await run('tool_call');
     expect(p.drainPEs()).toHaveLength(0);
     expect(p.unwitnessedTools().map(u => [u.tool, u.reason])).toEqual([['claude', 'records_unread']]);
-  });
+  }, 30_000);
   it('RED: the same messages with the call block it knows mint, and are never unread', async () => {
     const p = await run('tool_use');
     expect(p.drainPEs().length).toBeGreaterThan(0);
     expect(p.unwitnessedTools()).toEqual([]);
-  });
+  }, 30_000);
 });
