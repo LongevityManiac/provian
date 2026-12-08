@@ -51,7 +51,6 @@ import WalletCreationService from '../../core/wallet/WalletCreationService';
 import type { WalletCreationResult } from '../../core/wallet/WalletCreationService';
 import type { IoniconsName } from '../../types/icons';
 import RelayAPIService from '../../services/RelayAPIService';
-import ProvenanceEnvelopeManager from '../../core/provenance/ProvenanceEnvelopeManager';
 import BackButton from '../../components/BackButton';
 import { walletCreateFailureKey } from '../../core/wallet/walletCreateFailureText';
 import { holdSlowStepNotice } from '../../core/ui/slowStep';
@@ -268,25 +267,10 @@ const BiometricSetupScreen = ({ navigation, route }: any) => {
                 updateStep('wallet', 'done', shortenAddress(result.walletAddress));
                 setWalletResult(result);
 
-                // Generate wallet_created PE (PE #1 for this wallet)
-                // Pass actorAddress explicitly because KeyManager isn't initialized yet
-                try {
-                    console.log('[BiometricSetup] Creating wallet_created PE...');
-                    await ProvenanceEnvelopeManager.createEnvelope({
-                        actionType: 'wallet_created',
-                        intentText: 'Wallet created during onboarding',
-                        assetSymbol: 'ETH',
-                        amount: '0',
-                        chainId: 0,
-                        riskScore: 0,
-                        riskCategory: 'low',
-                        policyDecision: 'allow',
-                        actorAddress: result.walletAddress,
-                    }, biometricAction);
-                    console.log('[BiometricSetup] wallet_created PE created successfully');
-                } catch (peError) {
-                    console.error('[BiometricSetup] wallet_created PE generation FAILED:', peError);
-                }
+                // The wallet's birth record is the relay's: registration (finishSetup, below) authors
+                // the priced `wallet_created` PE and hands it to this phone's store. The phone no
+                // longer seals its own copy, which never earned and showed the person a second
+                // "Wallet created" beside the real one.
 
                 // Brief pause to show success
                 await new Promise(r => setTimeout(r, 600));

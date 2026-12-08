@@ -161,3 +161,19 @@ describe('RecentHistoryPager', () => {
         expect((await readAll(new RecentHistoryPager(phone, relayOf([]), 10))).length).toBe(15);
     });
 });
+
+describe('one "Wallet created" across both sources', () => {
+    it('RED: the relay row of the phone\'s own copy does not bring a second "Wallet created" back', async () => {
+        // The phone list kept the relay birth record (no status on the phone) and folded away its
+        // own copy; the relay's history still carries that copy, under its own hash.
+        const local = [row('relay_birth', 300, { actionType: 'wallet_created', mintStatus: null })];
+        const relay = [
+            row('pe_m_relay_birth', 300, { actionType: 'wallet_created', hash: 'h_relay_birth' }),
+            row('pe_m_own_copy', 100, { actionType: 'wallet_created', mintStatus: 'record_only', hash: 'h_own_copy' }),
+            row('pe_m_genesis', 300, { actionType: 'genesis_human_signup' }),
+        ];
+        const view = await new RecentHistoryPager(local, relayOf(relay), 10).first();
+        expect(view.entries.filter((e) => e.actionType === 'wallet_created').map((e) => e.peId)).toEqual(['relay_birth']);
+        expect(view.entries.map((e) => e.actionType)).toContain('genesis_human_signup');
+    });
+});

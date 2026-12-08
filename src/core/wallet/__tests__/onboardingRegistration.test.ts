@@ -31,7 +31,15 @@ function setup(register: () => Promise<boolean>, approvalLive: () => boolean = (
     const finish = new Function('RelayAPIService', 'setAddress', 'AsyncStorage', 'setTimeout', 'navigation', 'updateStep', 't', 'holdSlowStepNotice', 'registerWhileApproved', 'isBiometricActionValid', js + ';return finish;')(relay, vi.fn(), storage, (fn: () => void) => fn(), { navigate }, updateStep, t, holdSlowStepNotice, retry, approvalLive) as (address: string, action: object) => Promise<void>;
     return { finish, relay, storage, navigate, updateStep, releaseNotice, sleeps };
 }
+/** RED control: the screen at bc4c34f7 sealed `actionType: 'wallet_created'` here, and this failed. */
+export function sealsOwnWalletBirth(screen: string): boolean {
+    return /createEnvelope\(\s*\{[^}]*actionType:\s*'wallet_created'/s.test(screen);
+}
 describe('first-session onboarding registration', () => {
+    it('does not seal the phone\'s own "wallet created": the relay authors the birth record at registration', () => {
+        expect(sealsOwnWalletBirth("await ProvenanceEnvelopeManager.createEnvelope({\n actionType: 'wallet_created',")).toBe(true);
+        expect(sealsOwnWalletBirth(source)).toBe(false);
+    });
     it('both fresh and resumed setup await the finisher with their live action', () => {
         expect(calls).toHaveLength(2);
         for (const call of calls) {

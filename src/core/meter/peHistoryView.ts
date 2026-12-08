@@ -67,9 +67,39 @@ function rowOf(input: {
     };
 }
 
+/** The rank that decides which of several `wallet_created` rows is shown: the one that earns. */
+function birthRank(row: PVTHistoryEntry): number {
+    let points = 0n;
+    try { points = BigInt(row.recordPointsAtomic ?? '0'); } catch { points = 0n; }
+    if (points > 0n) return 2;
+    return row.mintStatus === 'record_only' ? 0 : 1;
+}
+
+/**
+ * A wallet is created once, so the list shows one "Wallet created". Wallets made before the phone
+ * stopped sealing its own copy hold two: the phone's (never earned) and the relay's birth record
+ * (the one that is priced). Keep the row that earns, never a known record-only one over another;
+ * between equals, the earliest. Rows of other types are untouched, in their order.
+ */
+export function oneWalletBirth<T extends PVTHistoryEntry>(rows: readonly T[]): T[] {
+    let keep: T | null = null;
+    let births = 0;
+    for (const row of rows) {
+        if (row.actionType !== 'wallet_created') continue;
+        births += 1;
+        if (keep === null) { keep = row; continue; }
+        const better = birthRank(row) - birthRank(keep);
+        if (better > 0 || (better === 0 && row.timestamp < keep.timestamp)) keep = row;
+    }
+    if (births < 2) return [...rows];
+    return rows.filter(row => row.actionType !== 'wallet_created' || row === keep);
+}
+
 /** Every PE this phone holds, newest first, as history rows. */
 export async function localHistoryEntries(store: PhonePeStore, options: { readonly showHidden?: boolean } = {}): Promise<PVTHistoryEntry[]> {
     const rows: PVTHistoryEntry[] = [];
+    const ownBirths = new Set<PVTHistoryEntry>();
+    let relayBirth = false;
     for (const deviceId of store.deviceIds()) {
         const chain = await store.chain(deviceId);
         const receiptActs = new Map<string, MeterActReceiptWire>();
@@ -80,7 +110,7 @@ export async function localHistoryEntries(store: PhonePeStore, options: { readon
             const act = receiptActs.get(entry.pe.pe_hash) ?? null;
             const hidden = entry.detail?.hidden === true;
             if (hidden && !options.showHidden) continue;
-            rows.push(rowOf({
+            const row = rowOf({
                 peId: entry.pe.pe_id,
                 actionType: entry.pe.action_type,
                 timestamp: entry.pe.timestamp,
@@ -90,13 +120,16 @@ export async function localHistoryEntries(store: PhonePeStore, options: { readon
                 hash: entry.pe.pe_hash,
                 hidden,
                 description: entry.detail?.intent_text ?? (typeof entry.pe.description === 'string' ? entry.pe.description : null),
-            }));
+            });
+            if (row.actionType === 'wallet_created') ownBirths.add(row);
+            rows.push(row);
         }
     }
     for (const item of await store.listReceived()) {
         const r = item.pe as Record<string, unknown>;
         const actionType = str(r.action_type) ?? str(r.actionType) ?? 'unknown';
         const timestamp = typeof r.timestamp === 'number' ? r.timestamp : item.created_at_ms;
+        if (actionType === 'wallet_created') relayBirth = true;
         rows.push(rowOf({
             peId: item.pe_id,
             actionType,
@@ -108,5 +141,6 @@ export async function localHistoryEntries(store: PhonePeStore, options: { readon
         }));
     }
     rows.sort((a, b) => b.timestamp - a.timestamp || (a.peId < b.peId ? -1 : 1));
-    return rows;
+    // The birth record the relay delivered is the wallet's; the phone's own copy never earned.
+    return oneWalletBirth(relayBirth ? rows.filter(row => !ownBirths.has(row)) : rows);
 }

@@ -15,6 +15,7 @@
  */
 
 import type { PVTHistoryEntry } from '../../services/RelayAPIService';
+import { oneWalletBirth } from './peHistoryView';
 
 export interface RelayHistoryPage {
     readonly entries: readonly PVTHistoryEntry[];
@@ -129,7 +130,9 @@ export class RecentHistoryPager {
 
     /** Every record that can be shown in order now. */
     private merged(): PVTHistoryEntry[] {
-        const all = [...this.local, ...this.relay].sort(compareNewestFirst);
+        // One "Wallet created": a relay row of the phone's own copy (whose local row the phone
+        // list already folded away) must not bring the second one back.
+        const all = oneWalletBirth([...this.local, ...this.relay].sort(compareNewestFirst));
         const frontier = this.frontier;
         if (this.relayDone || !frontier) return all;
         return all.filter((e) => compareNewestFirst(e, frontier) <= 0);
