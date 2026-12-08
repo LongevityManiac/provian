@@ -61,6 +61,8 @@ export const BOOTSTRAP_VERBS = [
   'process-lane',
   // the agent's Recourse Pool membership and theft reports.
   'recourse',
+  // check for a newer signed release now and move the observer onto it.
+  'update',
 ] as const;
 export type BootstrapVerb = typeof BOOTSTRAP_VERBS[number];
 
@@ -161,6 +163,10 @@ async function main(): Promise<void> {
     const { runDoctorCli } = await import('./doctor.js');
     await runDoctorCli(process.argv.slice(3));
     return;
+  }
+  if (verb === 'update') {
+    const { runUpdateCli } = await import('./update.js');
+    process.exit(await runUpdateCli(process.argv.slice(3)));
   }
   if (verb === 'process-lane') {
     const { runProcessLaneCli } = await import('./process-lane.js');
@@ -441,6 +447,7 @@ async function main(): Promise<void> {
 export const MAINTENANCE_HELP: ReadonlyArray<{ verb: BootstrapVerb; usage: string; summary: string }> = [
   { verb: 'doctor', usage: 'doctor [--json]', summary: 'Check capture end-to-end: credentials, the observer, the receiver, real tool activity' },
   { verb: 'process-lane', usage: 'process-lane record | status', summary: 'Record which program launches your commands (run it from your own harness when capture health says no launcher is recorded, or after it changes); status shows the process lane\'s state' },
+  { verb: 'update', usage: 'update', summary: 'Check for a newer signed release now and move the observer onto it (it also updates itself, at least every 6 hours)' },
   { verb: 'repair', usage: 'repair', summary: 'Re-point the observer service (or background daemon + restart hook) and the git hook at this install' },
   { verb: 'configure', usage: 'configure --llm-log <path>', summary: 'Configure a human local-inference log' },
   { verb: 'join-commons', usage: 'join-commons [--display-name "…"]', summary: 'Join the Commons (idempotent)' },

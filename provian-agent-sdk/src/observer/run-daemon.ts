@@ -87,7 +87,7 @@ import {
   SELF_UPDATE_ENABLE_ENV,
   type SelfUpdateConfig,
 } from './self-update';
-import { buildSelfUpdateIO } from './self-update-io';
+import { buildSelfUpdateIO, takeUpdateRequest, watchUpdateRequests, UPDATE_REQUEST_FILE } from './self-update-io';
 import { moveToHostedBundle, runsFromPackage } from './hosted-runtime';
 import { PeerAttributor } from './peer-process';
 import { ProgramWitnessRegistry } from './program-witness';
@@ -1143,9 +1143,13 @@ export const RELEASE_CLOCK_TICK_MS = 60 * 1000;
 export function startSelfUpdateLoop(
   observer: ProvianObserver,
   config: SelfUpdateConfig,
+  /** Where `provian update` leaves its request (tests pass their own file). */
+  deps: { requestFile?: string } = {},
 ): SelfUpdateLoopHandle {
   let timer: NodeJS.Timeout | null = null;
   let stopped = false;
+  let running = false;
+  const requestFile = deps.requestFile ?? UPDATE_REQUEST_FILE;
   const io = buildSelfUpdateIO({
     fetchManifest: () => observer.fetchReleaseManifest(),
     fetchBundle: () => observer.fetchReleaseBundle(),
@@ -1176,7 +1180,8 @@ export function startSelfUpdateLoop(
       const step = Math.max(1, Math.min(RELEASE_CLOCK_TICK_MS, ms - awakeMs));
       timer = setTimeout(() => {
         awakeMs += step;
-        if (Date.now() >= dueAtMs || awakeMs >= ms) void tick();
+        // A request (`provian update`) the watcher below did not deliver is found here.
+        if (Date.now() >= dueAtMs || awakeMs >= ms || takeUpdateRequest(requestFile)) void tick();
         else arm();
       }, step);
       if (typeof timer.unref === 'function') timer.unref();
@@ -1184,6 +1189,15 @@ export function startSelfUpdateLoop(
     arm();
   };
   const tick = async (): Promise<void> => {
+    // One check at a time, and one pending wait: a check started by a request replaces the wait
+    // that was armed, and a request that arrives during a check is answered by that check.
+    if (running || stopped) return;
+    running = true;
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    takeUpdateRequest(requestFile);
     // runSelfUpdateOnce never throws by contract; guard anyway so a surprise
     // rejection can never leave the loop unscheduled (which WOULD strand the daemon).
     let outcome;
@@ -1192,6 +1206,7 @@ export function startSelfUpdateLoop(
     } catch {
       outcome = { status: 'no_manifest' as const };
     }
+    running = false;
     // item 2: record the last outcome so the capture-health heartbeat can report it.
     lastSelfUpdate = {
       outcome: outcome.status,
@@ -1209,11 +1224,15 @@ export function startSelfUpdateLoop(
     }
   };
 
+  // `provian update` asks for a check now: the observer applies the release and hands over to it
+  // the same way it does on its own schedule.
+  const stopWatching = watchUpdateRequests(() => { void tick(); }, requestFile);
   void tick(); // initial check at startup
   return {
     stop: () => {
       stopped = true;
       if (timer) clearTimeout(timer);
+      stopWatching();
     },
   };
 }

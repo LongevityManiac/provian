@@ -51,6 +51,24 @@ export PROVIAN_SELF_UPDATE=0
 export PROVIAN_SELF_UPDATE_TARGET=/path/agent.js
 ```
 
+## When it checks, and updating now
+
+The daemon checks for a release when it starts, and again once 6 hours have passed on the clock.
+The wait is measured on a one-minute local tick, so a machine that sleeps or is suspended when
+idle checks within a minute of waking. Nothing is sent between checks.
+
+To update now, run the `update` command of the hosted install:
+
+```sh
+"$HOME/.provian/bin/provian" update
+```
+
+It reads the signed release, and when it is newer asks the running daemon to apply it: the daemon
+verifies it, submits the work it has in hand and hands over to the new release, exactly as on its
+own schedule. With no daemon running, the release is installed and runs at the next start. It
+changes nothing but the runtime in `~/.provian`: no wallet, no credentials, no PE. Do not paste an
+old install line to update: it carries a used connection code and starts setup again.
+
 The target must be the single-file bundle the daemon runs (`~/.provian/agent.js` for the
 hosted `curl … | sh` install). A multi-file `npx @provian/agent-sdk@latest` install has no
 single-file entry to swap, so self-update is inert there (nothing to replace) — that is not

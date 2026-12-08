@@ -57,10 +57,11 @@ export function cliCommand(sub: string, hosted: boolean = HOSTED_BUNDLE, plat: N
 
 /**
  * How to get newer SDK code. The hosted install updates itself from the signed release channel
- * (self-update is default-on), so the hosted text names no command at all.
+ * (self-update is default-on); its `update` verb does that check now. Never the install line: an
+ * old one carries a used connection code, and running it starts setup again.
  */
-export function sdkUpgradeHint(hosted: boolean = HOSTED_BUNDLE): string {
+export function sdkUpgradeHint(hosted: boolean = HOSTED_BUNDLE, plat: NodeJS.Platform = process.platform): string {
   return hosted
-    ? 'the hosted install updates itself from the signed release channel; paste your install line again to update now'
+    ? `the hosted install updates itself from the signed release channel; to update now, run ${cliCommand('update', true, plat)}`
     : NPM_UPGRADE_COMMAND;
 }

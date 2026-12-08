@@ -47,6 +47,47 @@ export function atomicReplaceFile(target: string, bytes: Buffer): void {
   }
 }
 
+/**
+ * Where `provian update` leaves its request for the running observer. It has a directory of its
+ * own so the observer can watch that directory and wake only for a request.
+ */
+export const UPDATE_REQUEST_FILE = path.join(os.homedir(), '.provian', 'requests', 'update');
+
+/** Ask the running observer to check for a release now. */
+export function requestUpdateCheck(file: string = UPDATE_REQUEST_FILE): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(file, String(Date.now()), { mode: 0o600 });
+}
+
+/** Take a pending request (true when there was one). */
+export function takeUpdateRequest(file: string = UPDATE_REQUEST_FILE): boolean {
+  try {
+    fs.unlinkSync(file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Call `onRequest` as soon as a request is written. Returns a stop function. The watcher never
+ * holds the process open, and one that cannot start is not an error: the update loop also looks
+ * for a request on its own clock tick.
+ */
+export function watchUpdateRequests(onRequest: () => void, file: string = UPDATE_REQUEST_FILE): () => void {
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    const watcher = fs.watch(path.dirname(file), { persistent: false }, () => {
+      if (fs.existsSync(file)) onRequest();
+    });
+    const close = (): void => { try { watcher.close(); } catch { /* already closed */ } };
+    watcher.on('error', close);
+    return close;
+  } catch {
+    return () => undefined;
+  }
+}
+
 export interface RealSelfUpdateIODeps {
   fetchManifest: () => Promise<{ body: unknown; bytes: number }>;
   fetchBundle: () => Promise<Buffer>;
