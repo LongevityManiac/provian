@@ -1,7 +1,7 @@
 import { Firestore, Timestamp, FieldValue } from 'firebase-admin/firestore';
 import type * as Crypto from 'crypto';
 import { randomUUID, createHash } from 'crypto';
-import { privateFirestore, rawPrivateFirestore, decodePrivateRecord, privateStorageId, readPackedMeterKeyPages } from '../provenance/private-store';
+import { privateFirestore, rawPrivateFirestore, decodePrivateRecord, privateStorageId, readPackedMeterKeyPages, withStreamedKeyPageBudgetForTests } from '../provenance/private-store';
 import { buildMeterKeyPages, meterKeyPointer, METER_KEY_PAGES } from './meter-key-pages';
 import type { MeterActKeyDoc } from './meter-act-key';
 import { streamLiveActKeys } from './owner-reads';
@@ -213,6 +213,41 @@ suite('packed key pages preserve exact logical keys with atomic independent muta
       decryptions.reset();
       for (const value of keys) await db.collection('meter_act_keys_v1').doc(value.relay_pe_id).get();
       expect(decryptions.count()).toBe(keys.length);
+    } finally { decryptions.restore(); }
+  });
+  // The streamed tail must not keep every page it opened either: an owner with a thousand pages would
+  // hold them all. It keeps pages up to a stored-byte budget and re-reads a dropped page when a later
+  // key needs it. At a zero budget only the current page stays open, so the scan decrypts once per
+  // run of consecutive keys from the same page; without the trim it would decrypt once per page.
+  it('the streamed tail keeps only its key-page budget open, re-reading a dropped page with the same result', async () => {
+    const owner = 'page-budget-' + randomUUID(), batches = [0, 1, 2].map(b => hash('page-budget-batch-' + owner + b));
+    const keys = batches.flatMap((batch, b) => Array.from({ length: 8 }, (_, i) => ({ ...key('page-budget-' + owner + b + '-' + i, batch), actor_id: owner, timestamp: 1_800_000_000_000 + b * 100 + i })));
+    const writer = db.batch();
+    for (const batch of batches) {
+      const pages = buildMeterKeyPages(batch, owner, keys.filter(k => k.batch_hash === batch));
+      expect(pages).toHaveLength(1);
+      for (const { id, page } of pages) {
+        writer.create(db.collection(METER_KEY_PAGES).doc(id), page);
+        for (const value of Object.values(page.keys)) writer.create(db.collection('meter_act_keys_v1').doc(value.relay_pe_id), meterKeyPointer(value, id));
+      }
+    }
+    await writer.commit();
+    const sorted = (list: readonly MeterActKeyDoc[]) => [...list].sort((a, b) => a.relay_pe_id.localeCompare(b.relay_pe_id));
+    const decryptions = countKeyPageDecryptions();
+    try {
+      const atDefault: MeterActKeyDoc[] = [];
+      await streamLiveActKeys(db, 'actor_id', owner, 0, k => { atDefault.push(k); });
+      expect(sorted(atDefault)).toEqual(sorted(keys));
+      expect(decryptions.count()).toBe(batches.length); // the default budget holds all three pages
+      decryptions.reset();
+      const atZero: MeterActKeyDoc[] = [];
+      await withStreamedKeyPageBudgetForTests(0, () => streamLiveActKeys(db, 'actor_id', owner, 0, k => { atZero.push(k); }));
+      expect(sorted(atZero)).toEqual(sorted(keys)); // dropping and re-reading pages changes nothing delivered
+      const runs = atZero.filter((k, i) => i === 0 || atZero[i - 1].batch_hash !== k.batch_hash).length;
+      // Non-vacuous: the stream came back to a page it had left (keys stream in storage order, not by
+      // batch), so a scan that never drops a page would decrypt fewer times than this.
+      expect(runs).toBeGreaterThan(batches.length);
+      expect(decryptions.count()).toBe(runs);
     } finally { decryptions.restore(); }
   });
   it('converter-generated transforms and native references retain their original Firestore semantics', async () => {

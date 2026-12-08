@@ -92,6 +92,14 @@ export async function visitQueryDocuments(query:FirebaseFirestore.Query, visit:(
   }
  }
 }
+/** Stored bytes of key pages a streamed scan keeps open (see `trimStreamedKeyPages`). */
+const STREAMED_KEY_PAGE_BUDGET_BYTES=8*1024*1024;
+let streamedKeyPageBudgetBytes=STREAMED_KEY_PAGE_BUDGET_BYTES;
+/** Tests only: run `work` with a different streamed key-page budget, restored afterwards. */
+export async function withStreamedKeyPageBudgetForTests<T>(bytes:number,work:()=>Promise<T>):Promise<T> {
+ const prior=streamedKeyPageBudgetBytes;streamedKeyPageBudgetBytes=bytes;
+ try{return await work();}finally{streamedKeyPageBudgetBytes=prior;}
+}
 const readSessions=new AsyncLocalStorage<Map<Firestore,Promise<DocumentSnapshot>>>();
 export function withPrivateReadSession<T>(work:()=>T):T { return readSessions.getStore()?work():readSessions.run(new Map(),work); }
 const SERVER_TIME=Symbol('provian-server-timestamp');
@@ -402,7 +410,6 @@ export function privateFirestore(db:Firestore):Firestore {
  // key page it has opened either, or its memory grows with the owner's act count after all. It keeps
  // the pages it opened most recently up to this many stored bytes; a page needed again after it was
  // dropped is read again at the same read time, so the result is identical and only the cost moves.
- const STREAMED_KEY_PAGE_BUDGET_BYTES=8*1024*1024;
  const streamedPageBytes=new WeakMap<Map<string,Promise<ResolvedSlot>>,Map<string,number>>();
  const notePageBytes=(pages:Map<string,Promise<ResolvedSlot>>,id:string,raw:DocumentSnapshot)=>{
   let sizes=streamedPageBytes.get(pages);if(!sizes){sizes=new Map();streamedPageBytes.set(pages,sizes);}
@@ -412,7 +419,7 @@ export function privateFirestore(db:Firestore):Firestore {
   const sizes=streamedPageBytes.get(pages);if(!sizes)return;
   let total=0;for(const bytes of sizes.values())total+=bytes;
   for(const [id,bytes] of sizes){
-   if(total<=STREAMED_KEY_PAGE_BUDGET_BYTES)break;
+   if(total<=streamedKeyPageBudgetBytes)break;
    if(id===keep)continue;
    sizes.delete(id);pages.delete(id);total-=bytes;
   }
