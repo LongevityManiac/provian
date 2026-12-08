@@ -135,6 +135,21 @@ function drainer(relay: FakeRelay, store: Awaited<ReturnType<typeof openStore>>[
 }
 
 describe('drain: file → back up → THEN acknowledge', () => {
+    it('retries a filed and backed-up item when the acknowledgement could not reach the relay', async () => {
+        const { store } = await openStore();
+        const relay = new FakeRelay();
+        const pe = agentPe(1);
+        relay.mailbox = [item('m1', pe, seal(JSON.stringify(pe)))];
+        const postAck = relay.ackMailbox.bind(relay);
+        relay.ackMailbox = async () => ({ status: null, body: null, error: 'timeout' });
+        const batcher = drainer(relay, store, async () => { await store.markUploaded(store.dirtyPaths()); return true; }, []);
+        const failed = await batcher.drainMailbox();
+        expect(failed).toMatchObject({ ok: false, received: 1, acked: 0 });
+        expect(mailboxDelayAfter(failed)).toBe(METER_MAILBOX_RETRY_MS);
+        relay.ackMailbox = postAck;
+        expect(await batcher.drainMailbox()).toMatchObject({ ok: true, received: 0, acked: 1 });
+    });
+
     it('acks only after the backup put every filed item in the cloud; v2 and v1 both filed; a refused box is neither filed nor acked', async () => {
         const { store } = await openStore();
         const relay = new FakeRelay();
@@ -227,7 +242,7 @@ describe('drain: file → back up → THEN acknowledge', () => {
         expect(await b.drainMailbox()).toMatchObject({ skipped: 'no_key', acked: 0, received: 0 });
     });
 
-    it('pages through a large mailbox (the ~9,600-PE history hand-back), backs up once per batch rather than per page, acks all; re-delivery is idempotent', async () => {
+    it('checkpoints the first page, batches later pages and files redelivered records only once', async () => {
         const { store } = await openStore();
         const relay = new FakeRelay();
         const n = MAILBOX_PAGE_SIZE * 2 + 37;
@@ -239,9 +254,7 @@ describe('drain: file → back up → THEN acknowledge', () => {
         const report = await drainer(relay, store, async () => { await store.markUploaded(store.dirtyPaths()); return true; }, order).drainMailbox();
         expect(report).toMatchObject({ received: n, acked: n });
         expect(relay.mailboxCalls.length).toBe(3);
-        // One backup for the whole drain (one per page starved the app's screens).
-        expect(order.filter((o) => o === 'backup')).toHaveLength(1);
-        expect(order.indexOf('backup')).toBeLessThan(order.findIndex((o) => o.startsWith('ack:')));
+        expect(order).toEqual(['backup', 'ack:100', 'backup', 'ack:137']);
         expect(relay.acked.flat()).toHaveLength(n);
         expect(store.receivedCount()).toBe(n);
         // The relay hands the same items back (an ack was lost): filed once, acked again.
@@ -333,7 +346,7 @@ describe('a long drain never holds the screens (the app must not freeze while a 
         const { files, store } = await openStore();
         const relay = new FakeRelay();
         relay.mailbox = backlogOf(n, 'k');
-        // The app is closed while the third page is being fetched: two pages filed, none backed up or acknowledged.
+        // Two pages are filed before suspension, and the first checkpoint clears one page.
         let pages = 0;
         const killed = new PhoneBatcher({
             store,
@@ -341,17 +354,20 @@ describe('a long drain never holds the screens (the app must not freeze while a 
             messageSecretKey: async () => kp.secretKey, openBox: openThreadMessage,
             backupNow: async () => { await store.markUploaded(store.dirtyPaths()); return true; },
         });
-        expect(await killed.drainMailbox()).toMatchObject({ ok: false });
-        expect(relay.acked).toEqual([]);
+        expect(await killed.drainAfterUnlock()).toMatchObject({ ok: false });
+        expect(relay.acked.flat()).toHaveLength(MAILBOX_PAGE_SIZE);
         expect(store.receivedCount()).toBe(MAILBOX_PAGE_SIZE * 2);
 
-        // Next launch: the store is reopened from disk and the relay still holds every item.
+        // The relay drops the checkpointed page. Everything else is retried on the next unlock.
+        relay.mailbox = relay.mailbox.slice(MAILBOX_PAGE_SIZE);
         const reopened = await openStore(files);
         const next = new PhoneBatcher({
             store: reopened.store, transport: relay, messageSecretKey: async () => kp.secretKey, openBox: openThreadMessage,
             backupNow: async () => { await reopened.store.markUploaded(reopened.store.dirtyPaths()); return true; },
         });
-        expect(await next.drainMailbox()).toMatchObject({ ok: true, received: n - MAILBOX_PAGE_SIZE * 2, acked: n });
+        expect(await next.drainAfterUnlock()).toMatchObject({
+            ok: true, received: n - MAILBOX_PAGE_SIZE * 2, acked: n - MAILBOX_PAGE_SIZE,
+        });
         expect(reopened.store.receivedCount()).toBe(n);
         const ids = (await reopened.store.listReceivedRows()).map((r) => r.mailbox_id);
         expect(new Set(ids).size).toBe(n);
@@ -369,12 +385,12 @@ describe('the PE export drains the mailbox first, and names what stays on the re
 
     it('with the cloud behind, the export\'s drain files EVERY page (nothing acked); the scheduled drain stops at the first', async () => {
         const n = MAILBOX_BACKUP_EVERY_ITEMS + MAILBOX_PAGE_SIZE * 2 + 5;
-        // The control: the scheduled drain stops at its first backup (one batch) when the backup is behind.
+        // The scheduled drain stops at its first-page checkpoint when the backup is behind.
         const scheduled = await openStore();
         const relayA = new FakeRelay();
         relayA.mailbox = bigMailbox(n);
         await drainer(relayA, scheduled.store, async () => false, []).drainMailbox();
-        expect(scheduled.store.receivedCount()).toBe(MAILBOX_BACKUP_EVERY_ITEMS);
+        expect(scheduled.store.receivedCount()).toBe(MAILBOX_PAGE_SIZE);
         expect(relayA.acked).toEqual([]);
         // The export's drain files all of it, and still acknowledges nothing the cloud does not hold.
         const { store } = await openStore();

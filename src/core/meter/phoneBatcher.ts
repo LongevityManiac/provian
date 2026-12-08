@@ -95,8 +95,8 @@ export interface PhoneBatcherOptions {
     readonly resendDelayMs?: number;
     /**
      * This person's x25519 message secret (HKDF over the seed), for opening mailbox items. Asked for
-     * only when the mailbox holds something. Null → the items stay on the relay (it drops them after
-     * 30 days) and are tried again next time.
+     * only when the mailbox holds something. Without the key, leave the items queued for a later
+     * unlock. Legacy entries can still expire under their original retention policy.
      */
     readonly messageSecretKey?: () => Promise<Uint8Array | null>;
     /** Open one sealed box (thread-crypto format). Returns null on a wrong key / tamper. */
@@ -738,19 +738,20 @@ export class PhoneBatcher {
     private async drainOnce(options: DrainMailboxOptions = {}): Promise<MailboxReport> {
         let received = 0;
         let acked = 0;
+        let ackFailed = false;
         let refused = 0;
         let skipped: MailboxReport['skipped'] = null;
         let secret: Uint8Array | null = null;
         let after: string | null = null;
+        let reachedEnd = false;
         const open = this.options.openBox;
         // Every item is opened, checked and filed under one time budget: the screens get the thread
         // back whenever a slice has run its course, however large the backlog (findings).
         const budget = this.newBudget();
         // Items still to file, from the relay's count on the first page; null when it gave none.
         let remaining: number | null = null;
-        // Filed but not yet acknowledged: backed up and acknowledged together, once per
-        // MAILBOX_BACKUP_EVERY_ITEMS and at the end — a backup re-reads every record file, so one per
-        // page made a large backlog crawl and starved the screens.
+        // Checkpoint the first page so a short unlock can clear mail. Then group pages because
+        // each backup re-reads the local history.
         let unacked: { mailbox_id: string; path: string }[] = [];
         const settle = async (): Promise<boolean> => {
             if (unacked.length === 0) return true;
@@ -767,8 +768,9 @@ export class PhoneBatcher {
                 const slice = ackIds.slice(i, i + MAILBOX_ACK_PAGE_SIZE);
                 const ack = await this.transport.ackMailbox(slice);
                 if (ack.status === 200) acked += slice.length;
+                else ackFailed = true;
             }
-            return ackIds.length === batch.length;
+            return ackIds.length === batch.length && !ackFailed;
         };
         // The mailbox may hold thousands of items (a migrated history): page through ALL of it.
         // Bounded per drain; the next drain continues.
@@ -824,20 +826,21 @@ export class PhoneBatcher {
             this.progress(remaining === 0 ? null : { remaining });
             await budget.pace();
             const next = answer.body.next;
-            const last = typeof next !== 'string' || next.length === 0;
-            if (unacked.length >= MAILBOX_BACKUP_EVERY_ITEMS || last) {
+            reachedEnd = typeof next !== 'string' || next.length === 0;
+            const firstCheckpoint = page === 0 && options.fileWithoutBackup !== true;
+            if (firstCheckpoint || unacked.length >= MAILBOX_BACKUP_EVERY_ITEMS || reachedEnd) {
                 if (!(await settle()) && options.fileWithoutBackup !== true) {
                     // Not in the cloud yet: stop here, the rest waits for the next drain (nothing is lost —
                     // every item is filed on this phone and still held by the relay).
                     break;
                 }
             }
-            if (last) break;
+            if (reachedEnd) break;
             after = next as string;
         }
         await settle();
         if (refused > 0) this.log('warn', 'pe meter: mailbox items that could not be opened, were not JSON, or did not match the PE they name were left on the relay', { refused });
-        return { ok: true, received, acked, skipped, refused };
+        return { ok: reachedEnd && !ackFailed, received, acked, skipped, refused };
     }
 }
 
