@@ -1,3 +1,9 @@
+## 1.21.0
+
+- Grok Build (the coding tool formerly named Cursor) earns on a person's registered computer: each tool-calling model response in its terminal tool (`grok`, read from its Agent Client Protocol session updates) and in its desktop app (read from the app's own local chat store) records one PE, once, while the program is running.
+- A commit made by Grok Build names it as the tool (`GROK_AGENT` / `CURSOR_AGENT`); its shell tools count as shell calls for the Link witness.
+- README names Grok Build.
+
 ## 1.20.8
 
 - README only, no code change: the contributor note states how a pull request is cleared, and the docs read as current.

@@ -1,3 +1,7 @@
+## 1.8.3
+
+- README only, no code change: names Grok Build (formerly Cursor).
+
 ## 1.8.2
 
 - README only, no code change: the contributor note states how a pull request is cleared, and the docs read as current.
