@@ -180,6 +180,8 @@ describe('ProviderCatalog', () => {
             ['grok', 'https://grok.com/c/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b', '0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b'],
             ['venice', 'https://venice.ai/chat/agent/V1StGXR8_Z5jdHi6B-myT', 'V1StGXR8_Z5jdHi6B-myT'],
             ['venice', 'https://venice.ai/chat/classic/abc123', 'abc123'],
+            // A question that merely starts with "new" is still a thread.
+            ['perplexity', 'https://www.perplexity.ai/search/newton-laws-vRujSvdQSHuGQNJJESP8uw', 'newton-laws-vRujSvdQSHuGQNJJESP8uw'],
         ])('extracts the %s thread id from %s', (providerId, url, id) => {
             expect(extractSessionId(url, getProvider(providerId, PROVIDER_CATALOG)!)).toBe(id);
         });
@@ -192,6 +194,9 @@ describe('ProviderCatalog', () => {
             ['venice', 'https://venice.ai/chat/agent'],
             // A public character page, not a conversation.
             ['venice', 'https://venice.ai/c/web-ui-gen'],
+            // A new Perplexity chat's page before it has a thread (it then moves to /session/<id>).
+            ['perplexity', 'https://www.perplexity.ai/search/new/364d10dd-2132-4c95-9319-ab9deb17075f'],
+            ['perplexity', 'https://www.perplexity.ai/search/new'],
         ])('returns null for %s page %s, which has no thread', (providerId, url) => {
             expect(extractSessionId(url, getProvider(providerId, PROVIDER_CATALOG)!)).toBeNull();
         });

@@ -27,7 +27,8 @@
  *    that thread (history lists are links), a tap on a history or search row that is not a link
  *    when that was their last tap before the move, or going back. A thread being created gets
  *    there with none of these: the page itself moves its history entry (pushState or
- *    replaceState) from this fresh path to exactly this thread path, or a turn appeared on the
+ *    replaceState) from this fresh path to exactly this thread path (perhaps through another
+ *    fresh page of its own on the way, gone before it was seen), or a turn appeared on the
  *    fresh page moments before. A just-created thread's id never had a link, so a tap on a link
  *    to that exact path, however long the page then takes to move, always means opening. A
  *    voice chat's first question and answer may render only after the move (Claude does this),
@@ -99,7 +100,7 @@ export const TURN_MARKERS: Record<SupportedProvider, TurnMarkerSpec> = {
             { sel: '[data-message-bubble="right"], [data-workflow-final-text]', key: null },
             { sel: '[data-testid="thread-question"], [data-testid="thread-answer"]', key: null },
         ],
-        freshPath: '^/$|^/(spaces|projects)/[^/]+/?$|^/computer/?$',
+        freshPath: '^/$|^/search/new(/|$)|^/(spaces|projects)/[^/]+/?$|^/computer/?$',
         threadPath: '^/(search|session|computer/tasks)/[^/]{8,}|^/(spaces|projects)/[^/]+/(sessions/)?(?!sessions/?$)[^/]{8,}',
     },
     grok: {
@@ -263,10 +264,23 @@ export function buildTurnWatcherScript(provider: SupportedProvider): string {
       }
       return false;
     }
+    // When the page itself moved from one path to another (its time), or -1.
     function pageMoved(from, to, now) {
       for (var i = moves.length - 1; i >= 0; i--) {
         var m = moves[i];
         if (m.from === from && m.to === to && now - m.at <= RENAME_MS) return m.at;
+      }
+      // It may have passed through another fresh page of its own on the way (Perplexity: / then
+      // /search/new/<id> then /session/<id>, the middle page gone before a poll saw it).
+      var target = to, at = -1;
+      for (var j = moves.length - 1; j >= 0; j--) {
+        var n = moves[j];
+        // A write that keeps the page where it is (a router saving its state) moves nothing.
+        if (n.to !== target || n.from === n.to || now - n.at > RENAME_MS) continue;
+        if (at < 0) at = n.at;
+        if (n.from === from) return at;
+        if (!FRESH.test(n.from)) return -1;
+        target = n.from;
       }
       return -1;
     }

@@ -57,8 +57,8 @@
         ]
       },
       "session_boundary": "url_session_id",
-      "session_id_extraction": { "regex": "^https://(?:www\\.)?perplexity\\.ai/(?:session/|search/|computer/tasks/|(?:spaces|projects)/[^/?#]+/(?:sessions/)?(?!sessions(?:[/?#]|$)))([^/?#]+)", "group": 1 },
-      "non_conversation_url_regex": "^https://(?:www\\.)?perplexity\\.ai(?:/?(?:(?:spaces|projects)/[^/?#]+(?:/sessions)?|spaces|projects|computer)?/?(?=[?#]|$)|/(?:page|discover|finance|library|hub|settings|account|templates|sports|shopping|travel|academic|labs|onboarding|join|enterprise|pro|help|comet)(?=[/?#]|$))",
+      "session_id_extraction": { "regex": "^https://(?:www\\.)?perplexity\\.ai/(?:session/|search/(?!new(?:[/?#]|$))|computer/tasks/|(?:spaces|projects)/[^/?#]+/(?:sessions/)?(?!sessions(?:[/?#]|$)))([^/?#]+)", "group": 1 },
+      "non_conversation_url_regex": "^https://(?:www\\.)?perplexity\\.ai(?:/?(?:(?:spaces|projects)/[^/?#]+(?:/sessions)?|spaces|projects|computer)?/?(?=[?#]|$)|/(?:page|discover|finance|library|hub|settings|account|templates|sports|shopping|travel|academic|labs|onboarding|join|enterprise|pro|help|comet|search/new)(?=[/?#]|$))",
       "timestamp_gap_seconds": null,
       "android_package_name": "ai.perplexity.app.android"
     },

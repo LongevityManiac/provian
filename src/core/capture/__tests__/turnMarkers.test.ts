@@ -14,6 +14,7 @@ import {
     LINK_TAP_WINDOW_MS,
     ROW_TAP_WINDOW_MS,
     ARRIVAL_MAX_NEW_TURNS,
+    RENAME_WINDOW_MS,
     threadKeyFromUrl,
 } from '../turnMarkers';
 import type { SupportedProvider } from '../injectedScript';
@@ -234,6 +235,44 @@ describe('turn watcher: a fresh page is where old threads are opened from', () =
         await p.advance(THREAD_ARRIVAL_ABSORB_MS + 1_000);
         expect(turnsAdded(p)).toBe(1);
         expect(pathChanges(p)).toEqual([expect.objectContaining({ path: '/chat/0123456789abcdef', created: true })]);
+    });
+
+    it('a fresh Perplexity chat: the page passes through /search/new/<id> to its thread too fast to be seen; it is created', async () => {
+        const p = await openPage('perplexity', '/');
+        p.nav('/search/new/364d10dd-2132-4c95-9319-ab9deb17075f');
+        p.rename('/session/8856b72f-8e15-4fbd-bfa7-cd429b573422');
+        await p.advance(THREAD_ARRIVAL_ABSORB_MS + 1_000);
+        expect(pathChanges(p)).toEqual([expect.objectContaining({ path: '/session/8856b72f-8e15-4fbd-bfa7-cd429b573422', created: true })]);
+    });
+
+    it.each([
+        ['on the new-chat page', ['/search/new/364d10dd-2132-4c95-9319-ab9deb17075f', '/search/new/364d10dd-2132-4c95-9319-ab9deb17075f', '/session/8856b72f-8e15-4fbd-bfa7-cd429b573422']],
+        ['on the thread', ['/search/new/364d10dd-2132-4c95-9319-ab9deb17075f', '/session/8856b72f-8e15-4fbd-bfa7-cd429b573422', '/session/8856b72f-8e15-4fbd-bfa7-cd429b573422']],
+    ])('a fresh Perplexity chat whose router also rewrites its own URL %s is still created', async (_where, writes) => {
+        const p = await openPage('perplexity', '/');
+        p.nav(writes[0]);
+        for (const w of writes.slice(1)) p.rename(w);
+        await p.advance(THREAD_ARRIVAL_ABSORB_MS + 1_000);
+        expect(pathChanges(p)).toEqual([expect.objectContaining({ path: '/session/8856b72f-8e15-4fbd-bfa7-cd429b573422', created: true })]);
+    });
+
+    it('RED control: going back to the new-chat page and, later, forward to that thread is opening it', async () => {
+        const p = await openPage('perplexity', '/');
+        p.nav('/search/new/364d10dd-2132-4c95-9319-ab9deb17075f');
+        p.rename('/session/8856b72f-8e15-4fbd-bfa7-cd429b573422');
+        p.back('/');
+        await p.advance(RENAME_WINDOW_MS + 1_000);
+        p.back('/session/8856b72f-8e15-4fbd-bfa7-cd429b573422');
+        await p.advance(THREAD_ARRIVAL_ABSORB_MS + 1_000);
+        expect(pathChanges(p)).toEqual([expect.objectContaining({ path: '/session/8856b72f-8e15-4fbd-bfa7-cd429b573422', created: false })]);
+    });
+
+    it('RED control: a page that passes through an existing thread on its way is not a chat being created', async () => {
+        const p = await openPage('perplexity', '/');
+        p.nav('/search/what-is-x-vRujSvdQSHuGQNJJESP8uw');
+        p.rename('/session/8856b72f-8e15-4fbd-bfa7-cd429b573422');
+        await p.advance(THREAD_ARRIVAL_ABSORB_MS + 1_000);
+        expect(pathChanges(p)).toEqual([expect.objectContaining({ created: false })]);
     });
 
     it('RED control: the same arrival reached by tapping its history link counts nothing', async () => {

@@ -408,6 +408,7 @@ describe('extractSessionId', () => {
     ['perplexity', 'https://www.perplexity.ai/search/what-is-x-vRujSvdQSHuGQNJJESP8uw', 'what-is-x-vRujSvdQSHuGQNJJESP8uw'],
     ['perplexity', 'https://www.perplexity.ai/computer/tasks/build-a-site-abc.def', 'build-a-site-abc.def'],
     ['perplexity', 'https://www.perplexity.ai/search/caf%C3%A9-near-me-vRujSvdQSHuGQNJJESP8uw', 'caf%C3%A9-near-me-vRujSvdQSHuGQNJJESP8uw'],
+    ['perplexity', 'https://www.perplexity.ai/search/newton-laws-vRujSvdQSHuGQNJJESP8uw', 'newton-laws-vRujSvdQSHuGQNJJESP8uw'],
     ['perplexity', 'https://www.perplexity.ai/spaces/my-space-AbC/thread-slug-xyz', 'thread-slug-xyz'],
     ['perplexity', 'https://www.perplexity.ai/projects/p1/sessions/bd1ba34a-f750', 'bd1ba34a-f750'],
     ['grok', 'https://grok.com/c/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b', '0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b'],
@@ -425,6 +426,8 @@ describe('extractSessionId', () => {
   // Fresh-chat pages and pages that are not a conversation carry no thread id.
   it.each([
     ['claude', 'https://claude.ai/settings'],
+    // A new Perplexity chat's page before it has a thread; it then moves to /session/<id>.
+    ['perplexity', 'https://www.perplexity.ai/search/new/364d10dd-2132-4c95-9319-ab9deb17075f'],
     ['claude', 'https://claude.ai/chat/'],
     ['claude', 'https://claude.ai/new'],
     ['claude', 'https://claude.ai/project/0199abcd'],

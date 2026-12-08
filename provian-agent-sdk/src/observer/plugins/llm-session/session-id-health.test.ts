@@ -90,6 +90,8 @@ describe('judgeConversationPage on the shipped catalog', () => {
     ['claude', 'https://claude.ai/upgrade'],
     ['chatgpt', 'https://chatgpt.com/explore/trending'],
     ['perplexity', 'https://www.perplexity.ai/collections/my-reading-list'],
+    // A new chat's page (its uuid is the page's, not a thread's): a fresh page, never "no session id".
+    ['perplexity', 'https://www.perplexity.ai/search/new/364d10dd-2132-4c95-9319-ab9deb17075f'],
     ['grok', 'https://grok.com/c'],
     ['venice', 'https://venice.ai/pricing'],
   ])('%s: %s is not judged', (name, url) => {
