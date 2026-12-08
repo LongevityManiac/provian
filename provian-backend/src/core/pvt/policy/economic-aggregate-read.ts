@@ -29,7 +29,9 @@ import type { Firestore } from 'firebase-admin/firestore';
 import type { PEHistoryDocument } from '../../../pe-history';
 import { streamLiveActKeys } from '../../meter/owner-reads';
 import { getWeekStart } from '../week-start';
+import { rawPrivateFirestore } from '../../provenance/private-store';
 import {
+  AGGREGATE_ROLES,
   ECONOMIC_AGGREGATE_COLLECTION,
   emptyRoleAggregate,
   frozenSettlementInput,
@@ -83,12 +85,31 @@ const ACT_KEY_ROLE_FIELD: Readonly<Record<AggregateRole, 'actor_id' | 'beneficia
   beneficiary: 'beneficiary_id',
 });
 
+const DISPLAY_FIELDS = [
+  'total_pes', 'integrity_failures', 'pes_by_category', 'pes_by_week_start', 'pes_by_mint_status',
+  'record_points_atomic', 'record_points_by_category_atomic', 'genesis_gross_atomic', 'genesis_gross_by_category_atomic',
+  'frozen_through_ms', 'frozen_projection_failures', 'frozen_projection_rated_atomic', 'frozen_projection_fixed_atomic',
+  'frozen_projection_rated_by_category_atomic', 'frozen_projection_fixed_by_category_atomic',
+  'batch_pending_rated_atomic', 'batch_pending_fixed_atomic',
+  'batch_pending_rated_by_category_atomic', 'batch_pending_fixed_by_category_atomic',
+] as const satisfies readonly (keyof RoleAggregate)[];
+const DISPLAY_MASK = [
+  'schema_version',
+  ...AGGREGATE_ROLES.flatMap(role => DISPLAY_FIELDS.map(field => `roles.${role}.${field}`)),
+];
+
 async function readRoleAggregates(db: Firestore, targets: readonly Target[]): Promise<RoleAggregate[]> {
   const identities = [...new Set(targets.map((t) => t.identity))];
-  const docs = new Map(await Promise.all(identities.map(async (identity) => {
-    const snap = await db.collection(ECONOMIC_AGGREGATE_COLLECTION).doc(identity).get();
-    return [identity, snap.exists ? parseAggregateDocument(identity, snap.data()) : null] as const;
-  })));
+  const raw = rawPrivateFirestore(db);
+  const refs = identities.map(identity => raw.collection(ECONOMIC_AGGREGATE_COLLECTION).doc(identity));
+  // The aggregate's per-agent maps serve other readers. A dashboard accrual response only uses
+  // role totals, so those maps never travel over the wire or expand into this process's heap.
+  const snapshots = raw === db
+    ? await Promise.all(refs.map(ref => ref.get()))
+    : await raw.getAll(...refs, { fieldMask: DISPLAY_MASK });
+  const docs = new Map(snapshots.map((snap, i) => [
+    identities[i], snap.exists ? parseAggregateDocument(identities[i], snap.data()) : null,
+  ]));
   // A missing (or other-schema) document is an identity with no metered acts yet: empty totals.
   return targets.map((t) => docs.get(t.identity)?.roles[t.role] ?? emptyRoleAggregate());
 }

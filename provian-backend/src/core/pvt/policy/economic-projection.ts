@@ -69,7 +69,10 @@ export async function resolveContributorIdentities(
   userId: string,
 ): Promise<string[]> {
   const identities = new Set<string>([userId]);
-  const owned = await db.collection(WALLETS_COLLECTION).where('user_id', '==', userId).get();
+  // One result may itself be named userId. Preserve the first MAX contributor identities and
+  // stop the native Firestore query before reading any further legacy registrations.
+  const owned = await db.collection(WALLETS_COLLECTION).where('user_id', '==', userId)
+    .limit(MAX_CONTRIBUTOR_IDENTITIES).get();
   for (const doc of owned.docs) {
     if (identities.size >= MAX_CONTRIBUTOR_IDENTITIES) break;
     identities.add(doc.id);

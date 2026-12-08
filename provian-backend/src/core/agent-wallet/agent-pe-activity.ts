@@ -18,9 +18,10 @@
  * There is no `hidden` flag any more: hiding a PE is a display choice on the owner's device.
  */
 
-import type { Firestore } from 'firebase-admin/firestore';
+import { FieldPath, type DocumentSnapshot, type Firestore } from 'firebase-admin/firestore';
 import type { PEHistoryDocument } from '../../pe-history';
-import { readActorMeterTotals } from '../meter/actor-meter-totals';
+import { ACTOR_METER_TOTALS_COLLECTION } from '../meter/actor-meter-totals';
+import { rawPrivateFirestore } from '../provenance/private-store';
 import {
   ECONOMIC_AGGREGATE_COLLECTION,
   isLiveTailClosed,
@@ -84,6 +85,20 @@ export interface AgentPEActivity {
   beneficiary?: AgentBeneficiarySummary;
 }
 
+/** These two totals use native documents. Request only the current agent's fields. */
+async function readBeneficiaryTotals(
+  db: Firestore,
+  collection: typeof ACTOR_METER_TOTALS_COLLECTION | typeof ECONOMIC_AGGREGATE_COLLECTION,
+  identity: string,
+  fields: Array<FieldPath | string>,
+): Promise<DocumentSnapshot> {
+  const raw = rawPrivateFirestore(db);
+  const ref = raw.collection(collection).doc(identity);
+  if (raw === db) return ref.get();
+  const [snap] = await raw.getAll(ref, { fieldMask: fields });
+  return snap;
+}
+
 export async function fetchAgentPEActivity(
   db: Firestore,
   agentId: string,
@@ -108,7 +123,10 @@ export async function fetchAgentPEActivity(
 
   let beneficiary: AgentBeneficiarySummary | undefined;
   if (beneficiaryUserId !== null) {
-    const totals = await readActorMeterTotals(db, beneficiaryUserId);
+    const totals = await readBeneficiaryTotals(db, ACTOR_METER_TOTALS_COLLECTION, beneficiaryUserId, [
+      new FieldPath('beneficiary_acts_by_agent', agentId),
+    ]);
+    const count: unknown = totals.data()?.beneficiary_acts_by_agent?.[agentId];
     let projectedPendingPvtAtomic: string | null = null;
     if (projectionContext !== null) {
       // Sum the RATE-FREE inputs and apply the mint rate ONCE (the rounding rule in
@@ -119,7 +137,14 @@ export async function fetchAgentPEActivity(
       // so once the human's beneficiary role is closed this is one point read, whatever the
       // agent's act volume. A role not yet closed folds the agent's live acts as before.
       let inputSum: SettlementInputAtomic = ZERO_SETTLEMENT_INPUT;
-      const human = await db.collection(ECONOMIC_AGGREGATE_COLLECTION).doc(beneficiaryUserId).get();
+      const human = await readBeneficiaryTotals(db, ECONOMIC_AGGREGATE_COLLECTION, beneficiaryUserId, [
+        'schema_version',
+        'roles.beneficiary.frozen_through_ms',
+        'roles.beneficiary.total_pes',
+        'roles.beneficiary.integrity_failures',
+        new FieldPath('roles', 'beneficiary', 'beneficiary_input_rated_by_actor_atomic', agentId),
+        new FieldPath('roles', 'beneficiary', 'beneficiary_input_fixed_by_actor_atomic', agentId),
+      ]);
       const humanBeneficiary = human.exists ? parseAggregateDocument(beneficiaryUserId, human.data())?.roles.beneficiary ?? null : null;
       if (humanBeneficiary !== null && isLiveTailClosed(humanBeneficiary)) {
         inputSum = {
@@ -148,7 +173,7 @@ export async function fetchAgentPEActivity(
       projectedPendingPvtAtomic = applyGlobalMintRate(inputSum, projectionContext.globalMintRate).toString(10);
     }
     beneficiary = {
-      peCount: totals.beneficiary_acts_by_agent[agentId] ?? 0,
+      peCount: typeof count === 'number' && Number.isFinite(count) ? count : 0,
       projectedPendingPvt:
         projectedPendingPvtAtomic === null ? null : formatPvtAtomic(projectedPendingPvtAtomic, 1),
       projectedPendingPvtAtomic,
