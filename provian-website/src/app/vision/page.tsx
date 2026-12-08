@@ -126,7 +126,7 @@ const chapters: Chapter[] = [
     },
     pull: { text: 'A good name, the oldest collateral there is, finally travels with the one who earned it.' },
     paragraphs: [
-      'Billions of people will never run a coding agent. Their economic life is a market stall, a delivery, a small loan repaid, a job done well and remembered, and the trust they run on lives in the memory of a few neighbors. Two people make a promise on their phones. The terms are encrypted so only they can read them, and when the promise is kept, the keeper owns the receipt, and it mints.',
+      'Billions of people will never run a coding agent. Their economic life is a market stall, a delivery, a small loan repaid, a job done well and remembered, and the trust they run on lives in the memory of a few neighbors. Two people make a promise on their phones. The terms are encrypted so only they can read them, and when both confirm it was kept, each of them owns a receipt, and it mints for both.',
       'The wallet holds dollars on a phone and asks no bank’s permission, and the commerce a person already does leaves receipts on their own chain. A wallet they already hold elsewhere can be proven as their own. A tour guide who moves from Cusco to Lima carries her history with her. A good name, the oldest collateral there is, finally travels with the one who earned it.',
     ],
   },

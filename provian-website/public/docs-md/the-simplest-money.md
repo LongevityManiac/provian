@@ -60,7 +60,7 @@ None of these was added to patch another. Each follows from the rule. That is th
 
 Two limits remain in the rule as it runs today, and the direction Provian is built to travel closes both.
 
-**Coverage.** Parity can only count what is witnessed. Call the witnessed share of the economy c. Today c is the digital edge: AI work, code, payments. The Promises feature already extends it to economies with no digital trail at all, where a kept word between two people mints. Sensors, attested machines and witnesses not yet invented carry it further. The aim is to witness all productive activity, not to value it. The mint records that work happened and how strong the evidence is. Participants and markets decide what it was worth. As c approaches 1, the objection that parity covers only part of the economy disappears.
+**Coverage.** Parity can only count what is witnessed. Call the witnessed share of the economy c. Today c is the digital edge: AI work, code, payments. The Promises feature already extends it to economies that leave almost no other digital trail, where a kept word between two people, confirmed on their phones, mints. Sensors, attested machines and witnesses not yet invented carry it further. The aim is to witness all productive activity, not to value it. The mint records that work happened and how strong the evidence is. Participants and markets decide what it was worth. As c approaches 1, the objection that parity covers only part of the economy disappears.
 
 **Drift.** Parity holds exactly when the real value behind an average point of witnessed work stays steady. Broad coverage makes that average steadier. If N unrelated kinds of work each vary with spread σ and share an average correlation ρ, the spread of their average is:
 

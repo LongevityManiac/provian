@@ -44,7 +44,7 @@ const groups: Group[] = [
       {
         name: 'Promises',
         receipt: 'A receipt when a promise is kept.',
-        body: 'Peer-to-peer commitments, even offline. Two phones and a QR code make the promise; the terms are encrypted so only the two of you can read them. When the promise is kept, the keeper owns the receipt, and it mints.',
+        body: 'Peer-to-peer commitments, even offline. Two phones and a QR code make the promise; the terms are encrypted so only the two of you can read them. When the promise is kept and you both confirm it, each of you owns a receipt, and it mints for both.',
       },
       {
         name: 'The Commons',
