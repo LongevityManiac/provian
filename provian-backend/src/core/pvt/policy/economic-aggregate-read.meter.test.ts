@@ -171,7 +171,7 @@ describe('readEconomicAccrualProjection on the meter — parity with the pure fo
     const rows = await seedMeteredRows(fake, liveRows(), NOW);
     const trace = emptyAggregateReadTrace();
     const read = await readEconomicAccrualProjection(db(fake), 'user-1', {
-      nowMs: NOW, settlementProjection: context(), tailPageSize: 1,
+      nowMs: NOW, settlementProjection: context(),
     }, trace);
     const fold = referenceFold(rows, 'user-1', context());
     // Non-vacuous: real rows on both roles, real value projected.
@@ -188,7 +188,7 @@ describe('readEconomicAccrualProjection on the meter — parity with the pure fo
     expect(pages).toHaveLength(2); // user-1's page, and agent-7's page naming user-1 as beneficiary
     const trace = emptyAggregateReadTrace();
     const read = await readEconomicAccrualProjection(db(fake), 'user-1', {
-      nowMs: NOW, settlementProjection: context(), tailPageSize: 1,
+      nowMs: NOW, settlementProjection: context(),
     }, trace);
     expect(trace.tailActKeys).toBe(5); // 3 act keys + 2 page acts
     expect(pick(read)).toEqual(pick(referenceFold(rows, 'user-1', context())));
@@ -211,7 +211,7 @@ describe('readEconomicAccrualProjection on the meter — parity with the pure fo
     moveToActPages(fake, ['live-1', 'live-ben'], true);
     const trace = emptyAggregateReadTrace();
     const read = await readEconomicAccrualProjection(db(fake), 'user-1', {
-      nowMs: NOW, settlementProjection: context(), tailPageSize: 1,
+      nowMs: NOW, settlementProjection: context(),
     }, trace);
     expect(trace.tailActKeys).toBe(5);
     expect(pick(read)).toEqual(pick(referenceFold(rows, 'user-1', context())));

@@ -458,6 +458,12 @@ export function createFakeFirestore(options?: {
           implicitIdCursor = snap.id;
           return q;
         }
+        // The same implicit document-id order, named by the last document's id (the cursor the
+        // private store's paged visit passes to a double).
+        if (values.length === 1 && typeof values[0] === 'string' && orders.length === 0) {
+          implicitIdCursor = values[0];
+          return q;
+        }
         const cursor = cursorValuesFor(values);
         if (cursor !== null) startCursor = { values: cursor, inclusive: false };
         return q;

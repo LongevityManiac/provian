@@ -201,74 +201,56 @@ export function pricedActView(act: RecentActKey): PricedActView {
 
 /**
  * Every live act of an identity (contributor: `actor_id`; beneficiary: `beneficiary_id`) with
- * `timestamp > afterMs`, streamed in pages: first its act keys, then the single-lane acts kept on
- * its batches' act pages. Bounded by the 31-day retention of both — the read reaches only the live
- * window, never history. An act is delivered once: a page act whose id was already delivered as an
- * act key is skipped.
+ * `timestamp > afterMs`, delivered once each, in no particular order (every caller sums). Bounded by
+ * the 31-day retention of act keys and act pages — the read reaches only the live window, never
+ * history.
+ *
+ * Memory stays flat however many acts the identity has: both reads stream one physical page at a
+ * time and retain nothing they have passed. The one thing held is the legacy single-lane acts found
+ * on act pages (no act is placed on a page any more), read first so that an act key — which wins
+ * over a page copy of the same act — can retire its page copy as the keys stream past. Holding the
+ * page acts rather than every delivered key id is what keeps this independent of the key count.
  */
 export async function streamLiveActKeys(
   db: Firestore,
   field: 'actor_id' | 'beneficiary_id',
   id: string,
   afterMs: number,
-  pageSize: number,
   onKey: (key: MeterActKeyDoc) => void,
 ): Promise<void> {
-  const source = singleScanQuery(actKeyQuery(db, field, id).where('timestamp', '>', afterMs));
-  const delivered = new Set<string>();
-  let cursor: QueryDocumentSnapshot | null = null;
-  for (;;) {
-    let query = source.limit(pageSize);
-    if (cursor !== null) query = query.startAfter(cursor.get('timestamp'), cursor.id);
-    const snap = await query.get();
-    for (const doc of snap.docs) {
-      const key = doc.data() as MeterActKeyDoc;
-      delivered.add(key.relay_pe_id);
-      onKey(key);
-    }
-    if (snap.size < pageSize) break;
-    const next = snap.docs[snap.docs.length - 1];
-    if (cursor !== null && next.id === cursor.id) {
-      throw new Error(`live_act_keys_cursor_not_advancing at ${next.id}`);
-    }
-    cursor = next;
-  }
-  await streamLivePageActs(db, field, id, afterMs, pageSize, (key) => {
-    if (delivered.has(key.relay_pe_id)) return;
-    delivered.add(key.relay_pe_id);
-    onKey(key);
+  const pageActs = new Map<string, MeterActKeyDoc>();
+  await visitLivePageActs(db, field, id, afterMs, (key) => {
+    if (!pageActs.has(key.relay_pe_id)) pageActs.set(key.relay_pe_id, key);
   });
+  await visitQueryDocuments(
+    privateRetentionCollection(db, METER_ACT_KEYS_COLLECTION).where(field, '==', id).where('timestamp', '>', afterMs),
+    (doc) => {
+      const key = doc.data() as MeterActKeyDoc;
+      pageActs.delete(key.relay_pe_id);
+      onKey(key);
+    },
+  );
+  for (const key of pageActs.values()) onKey(key);
 }
 
-async function streamLivePageActs(
+async function visitLivePageActs(
   db: Firestore,
   field: 'actor_id' | 'beneficiary_id',
   id: string,
   afterMs: number,
-  pageSize: number,
   onKey: (key: MeterActKeyDoc) => void,
 ): Promise<void> {
   const base = field === 'actor_id'
     ? privateRetentionCollection(db, METER_BATCH_ACTS_COLLECTION).where('actor_id', '==', id)
     : privateRetentionCollection(db, METER_BATCH_ACTS_COLLECTION).where('beneficiary_ids', 'array-contains', id);
-  const source = singleScanQuery(base.where('max_ts', '>', afterMs).orderBy('max_ts', 'asc'));
-  const size = Math.max(1, Math.min(50, pageSize));
-  let after: QueryDocumentSnapshot | null = null;
-  for (;;) {
-    let query = source.limit(size);
-    if (after !== null) query = query.startAfter(after);
-    const snap = await query.get();
-    for (const doc of snap.docs) {
-      const page = doc.data() as MeterActPageDoc;
-      for (const act of Object.values(page.acts)) {
-        if (act.timestamp <= afterMs) continue;
-        if (field === 'beneficiary_id' && act.beneficiary_id !== id) continue;
-        onKey(actKeyOfPageAct(act));
-      }
+  await visitQueryDocuments(base.where('max_ts', '>', afterMs), (doc) => {
+    const page = doc.data() as MeterActPageDoc;
+    for (const act of Object.values(page.acts)) {
+      if (act.timestamp <= afterMs) continue;
+      if (field === 'beneficiary_id' && act.beneficiary_id !== id) continue;
+      onKey(actKeyOfPageAct(act));
     }
-    if (snap.size < size) return;
-    after = snap.docs[snap.docs.length - 1];
-  }
+  });
 }
 
 // =============================================================================

@@ -78,9 +78,6 @@ export interface AgentPEActivity {
   beneficiary?: AgentBeneficiarySummary;
 }
 
-/** Page size for the beneficiary projection fold over the agent's live act keys. */
-const LIVE_FOLD_PAGE = 500;
-
 export async function fetchAgentPEActivity(
   db: Firestore,
   agentId: string,
@@ -111,7 +108,7 @@ export async function fetchAgentPEActivity(
       // Sum the RATE-FREE inputs and apply the mint rate ONCE (the rounding rule in
       // economic-projection.ts) — never per row.
       let inputSum: SettlementInputAtomic = ZERO_SETTLEMENT_INPUT;
-      await streamLiveActKeys(db, 'actor_id', agentId, 0, LIVE_FOLD_PAGE, (key) => {
+      await streamLiveActKeys(db, 'actor_id', agentId, 0, (key) => {
         const row = key.row ?? {};
         if (!isForThisHuman(row)) return;
         const input = projectCurrentSettlementInputAtomic(

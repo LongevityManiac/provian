@@ -1,4 +1,5 @@
 import { Firestore, Timestamp, FieldValue } from 'firebase-admin/firestore';
+import type * as Crypto from 'crypto';
 import { randomUUID, createHash } from 'crypto';
 import { privateFirestore, rawPrivateFirestore, decodePrivateRecord, privateStorageId, readPackedMeterKeyPages } from '../provenance/private-store';
 import { buildMeterKeyPages, meterKeyPointer, METER_KEY_PAGES } from './meter-key-pages';
@@ -128,7 +129,7 @@ suite('packed key pages preserve exact logical keys with atomic independent muta
     const point = await ref.get(); expect(point.exists).toBe(false); expect(point.data()).toBeUndefined(); expect(point.id).toBe(gone.keys[0].relay_pe_id);
     expect((await db.collection('meter_act_keys_v1').where('actor_id', '==', owner).get()).docs.map(d => d.id).sort()).toEqual(live.keys.map(k => k.relay_pe_id).sort());
     expect((await db.runTransaction(tx => tx.get(ref))).exists).toBe(false);
-    const seen: string[] = []; await streamLiveActKeys(db, 'actor_id', owner, 0, 500, k => { seen.push(k.relay_pe_id); });
+    const seen: string[] = []; await streamLiveActKeys(db, 'actor_id', owner, 0, k => { seen.push(k.relay_pe_id); });
     expect(seen.sort()).toEqual(live.keys.map(k => k.relay_pe_id).sort()); // the live acts still count; only the expired ones are gone
   });
   it('an expired pointer whose page is gone can be read then overwritten, or deleted, like any absent key', async () => {
@@ -146,7 +147,7 @@ suite('packed key pages preserve exact logical keys with atomic independent muta
     await dropPage(early.pages[0].id);
     await expect(db.collection('meter_act_keys_v1').doc(early.keys[0].relay_pe_id).get()).rejects.toThrow('meter_key_page_missing');
     await expect(db.collection('meter_act_keys_v1').where('actor_id', '==', owner).get()).rejects.toThrow('meter_key_page_missing');
-    await expect(streamLiveActKeys(db, 'actor_id', owner, 0, 500, () => undefined)).rejects.toThrow('meter_key_page_missing');
+    await expect(streamLiveActKeys(db, 'actor_id', owner, 0, () => undefined)).rejects.toThrow('meter_key_page_missing');
   });
   it('the wallet tail reads single-lane acts on act pages through the private store, paged, by actor and by beneficiary', async () => {
     const owner = 'page-owner-' + randomUUID(), human = 'page-human-' + randomUUID();
@@ -158,14 +159,61 @@ suite('packed key pages preserve exact logical keys with atomic independent muta
       for (const page of buildActPages({ batchHash: batch, actorId: owner, deviceId: 'device', keys: acts })) await db.collection(METER_BATCH_ACTS_COLLECTION).doc(meterActPageId(batch, page.page)).set(page);
       paged.push(...acts.map(a => a.relay_pe_id));
     }
-    const seen: string[] = []; await streamLiveActKeys(db, 'actor_id', owner, 0, 1, k => { seen.push(k.relay_pe_id); });
+    const seen: string[] = []; await streamLiveActKeys(db, 'actor_id', owner, 0, k => { seen.push(k.relay_pe_id); });
     expect(seen.sort()).toEqual([...keyed.keys.map(k => k.relay_pe_id), ...paged].sort());
-    const asBeneficiary: string[] = []; await streamLiveActKeys(db, 'beneficiary_id', human, 0, 1, k => { asBeneficiary.push(k.relay_pe_id); });
+    const asBeneficiary: string[] = []; await streamLiveActKeys(db, 'beneficiary_id', human, 0, k => { asBeneficiary.push(k.relay_pe_id); });
     expect(asBeneficiary).toHaveLength(3); // the 'y' act of each batch, and nothing else on those pages
     // A watermark inside batch 1's page (between its x and y acts): the page passes the page-level
     // max_ts filter, and its x act — already in the frozen sums — must still be left out.
-    const after: string[] = []; await streamLiveActKeys(db, 'actor_id', owner, 1_800_000_000_100 + 10 + 'x'.charCodeAt(0), 1, k => { after.push(k.relay_pe_id); });
+    const after: string[] = []; await streamLiveActKeys(db, 'actor_id', owner, 1_800_000_000_100 + 10 + 'x'.charCodeAt(0), k => { after.push(k.relay_pe_id); });
     expect(after.sort()).toEqual([paged[3], paged[4], paged[5]].sort()); // batch 1's y, batch 2's x and y
+  });
+  // A key page holds every keyed act of its batch. The wallet tail once decrypted the whole page again
+  // for each of its keys, and kept each copy, so an owner's tail cost (keys × page size): production
+  // relays ran out of heap on the accrual read. One scan must decrypt each page once.
+  function countKeyPageDecryptions(): { count: () => number; reset: () => void; restore: () => void } {
+    let pageDecryptions = 0;
+    // The core module object itself (what the private store calls through), not a namespace copy.
+    const crypto = jest.requireActual<typeof Crypto>('crypto');
+    const original = crypto.createDecipheriv;
+    const spy = jest.spyOn(crypto, 'createDecipheriv').mockImplementation(((...args: Parameters<typeof Crypto.createDecipheriv>) => {
+      const decipher = original(...args) as Crypto.DecipherGCM;
+      const setAAD = decipher.setAAD.bind(decipher);
+      decipher.setAAD = ((aad: Buffer, options?: { plaintextLength: number }) => {
+        if (aad.toString('utf8') === 'provian-private-store:v1\0' + METER_KEY_PAGES) pageDecryptions += 1;
+        return setAAD(aad, options);
+      }) as typeof decipher.setAAD;
+      return decipher;
+    }) as typeof Crypto.createDecipheriv);
+    return { count: () => pageDecryptions, reset: () => { pageDecryptions = 0; }, restore: () => spy.mockRestore() };
+  }
+  it('the wallet tail decrypts each key page once per scan, however many of its keys it reads', async () => {
+    const owner = 'decode-once-' + randomUUID(), batch = hash('decode-once-batch-' + owner);
+    const keys = Array.from({ length: 12 }, (_, i) => ({ ...key('decode-once-' + owner + i, batch), actor_id: owner, timestamp: 1_800_000_000_000 + i }));
+    const pages = buildMeterKeyPages(batch, owner, keys), writer = db.batch();
+    expect(pages).toHaveLength(1);
+    for (const { id, page } of pages) {
+      writer.create(db.collection(METER_KEY_PAGES).doc(id), page);
+      for (const value of Object.values(page.keys)) writer.create(db.collection('meter_act_keys_v1').doc(value.relay_pe_id), meterKeyPointer(value, id));
+    }
+    await writer.commit();
+    const decryptions = countKeyPageDecryptions();
+    try {
+      const seen: MeterActKeyDoc[] = [];
+      await streamLiveActKeys(db, 'actor_id', owner, 0, k => { seen.push(k); });
+      // Non-vacuous: every key came back whole, from the one page.
+      expect(seen.map(k => k.relay_pe_id).sort()).toEqual(keys.map(k => k.relay_pe_id).sort());
+      expect([...seen].sort((a, b) => a.relay_pe_id.localeCompare(b.relay_pe_id))).toEqual([...keys].sort((a, b) => a.relay_pe_id.localeCompare(b.relay_pe_id)));
+      expect(decryptions.count()).toBe(1);
+      // Each key is its own copy: changing one delivered key never reaches a sibling.
+      seen[0].row!.mint_status = 'changed-by-caller';
+      expect(seen.slice(1).every(k => k.row!.mint_status === 'eligible')).toBe(true);
+      // RED control for the counter: separate reads of the same keys each decrypt the page, so a
+      // per-key decryption in the scan would show here as 12, not 1.
+      decryptions.reset();
+      for (const value of keys) await db.collection('meter_act_keys_v1').doc(value.relay_pe_id).get();
+      expect(decryptions.count()).toBe(keys.length);
+    } finally { decryptions.restore(); }
   });
   it('converter-generated transforms and native references retain their original Firestore semantics', async () => {
     const ref = db.collection('meter_act_keys_v1').doc('plain-transform'); await ref.set({ count: 10 });

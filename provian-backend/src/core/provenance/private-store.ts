@@ -81,9 +81,13 @@ export async function visitQueryDocuments(query:FirebaseFirestore.Query, visit:(
  if(typeof query.stream==='function'){for await(const doc of query.stream())await visit(doc as unknown as QueryDocumentSnapshot);}
  else {
   // Preserve bounded reads for query doubles; production uses the native stream above.
+  // A page that does not move past the cursor fails at once: a double that ignores the cursor
+  // would otherwise hand back the same page forever and hang the caller.
   let after:string|undefined;
   for(;;){let page=query.limit(1000);if(after!==undefined)page=page.startAfter(after);
-   const snap=await page.get();for(const doc of snap.docs)await visit(doc);
+   const snap=await page.get();
+   if(after!==undefined&&snap.docs.some(doc=>doc.id===after))throw new Error('visit_query_cursor_not_advancing');
+   for(const doc of snap.docs)await visit(doc);
    if(snap.docs.length<1000)break;after=snap.docs.at(-1)!.id;
   }
  }
@@ -268,6 +272,12 @@ function updateArguments(args:any[]):{data:any;options:any} {
 function mutation(kind:Mutation['kind'],ref:any,args:any[]):Mutation {
  return kind==='update'?{kind,ref,...updateArguments(args)}:{kind,ref,data:args[0],options:args[1]};
 }
+/** Plain objects and arrays copied; Timestamps, buffers and other class values shared (never mutated here). */
+function ownPlainCopy(v:any):any {
+ if(Array.isArray(v))return v.map(ownPlainCopy);
+ if(v&&Object.getPrototypeOf(v)===Object.prototype){const out:any={};for(const k of Object.keys(v))out[k]=ownPlainCopy(v[k]);return out;}
+ return v;
+}
 function deepMerge(a:any,b:any):any {
  const out={...a};for(const [k,v] of Object.entries(b)) {
   if(v===undefined)continue;
@@ -367,10 +377,45 @@ export function privateFirestore(db:Firestore):Firestore {
    if(meterKeyPointerExpired(slot.raw,Date.now()))return {...slot,raw:missingSnapshot(slot.raw),data:undefined,expired:true};
    throw new Error('meter_key_page_missing');
   }
-  const data=decodePrivateRecord(METER_KEY_PAGES,got.raw.id,got.raw.data()!,wrapped).data;
+  const data=decodedKeyPage(got.raw);
+  notePageBytes(pages,id,got.raw);
   const key=data.keys?.[meta.id];
   if(data.schema!=='provian.meter-key-page.v1'||data.batch_hash!==pointer.batch_hash||data.actor_id!==pointer.actor_id||!key||key.relay_pe_id!==meta.id||key.batch_hash!==data.batch_hash||key.actor_id!==data.actor_id)throw new Error('meter_key_page_binding_invalid');
-  return {...slot,data:key,packed:{id,raw:got.raw,data,transaction}};
+  // The key's own copy: a caller holding (or changing) one key never holds or changes its siblings.
+  return {...slot,data:ownPlainCopy(key),packed:{id,raw:got.raw,data,transaction}};
+ };
+ // A key page holds up to ~600 KB of keys. Every pointer into it shares one read of the page, and
+ // must share one decryption of it too: decoding the whole page again for each of its keys made a
+ // scan cost (keys × page size) in time and, with each key retaining its own decoded page, in memory.
+ // Keyed by the page's snapshot, so a decoding lives exactly as long as that read of the page.
+ const decodedKeyPages=new WeakMap<object,{data:DocumentData;bytes:number}>();
+ const decodedKeyPage=(raw:DocumentSnapshot):DocumentData=>{
+  let decoded=decodedKeyPages.get(raw);
+  if(decoded===undefined){
+   const stored=raw.data()!,ciphertext=stored.body?.ciphertext;
+   decoded={data:decodePrivateRecord(METER_KEY_PAGES,raw.id,stored,wrapped).data,bytes:Buffer.isBuffer(ciphertext)?ciphertext.length:JSON.stringify(stored.body??null).length};
+   decodedKeyPages.set(raw,decoded);
+  }
+  return decoded.data;
+ };
+ // A streamed scan (one physical page of pointers at a time, nothing retained) must not keep every
+ // key page it has opened either, or its memory grows with the owner's act count after all. It keeps
+ // the pages it opened most recently up to this many stored bytes; a page needed again after it was
+ // dropped is read again at the same read time, so the result is identical and only the cost moves.
+ const STREAMED_KEY_PAGE_BUDGET_BYTES=8*1024*1024;
+ const streamedPageBytes=new WeakMap<Map<string,Promise<ResolvedSlot>>,Map<string,number>>();
+ const notePageBytes=(pages:Map<string,Promise<ResolvedSlot>>,id:string,raw:DocumentSnapshot)=>{
+  let sizes=streamedPageBytes.get(pages);if(!sizes){sizes=new Map();streamedPageBytes.set(pages,sizes);}
+  if(!sizes.has(id))sizes.set(id,decodedKeyPages.get(raw)?.bytes??0);
+ };
+ const trimStreamedKeyPages=(pages:Map<string,Promise<ResolvedSlot>>,keep:string|undefined)=>{
+  const sizes=streamedPageBytes.get(pages);if(!sizes)return;
+  let total=0;for(const bytes of sizes.values())total+=bytes;
+  for(const [id,bytes] of sizes){
+   if(total<=STREAMED_KEY_PAGE_BUDGET_BYTES)break;
+   if(id===keep)continue;
+   sizes.delete(id);pages.delete(id);total-=bytes;
+  }
  };
  // A scan chunk of act keys points into many packed pages. Awaiting one page per key in
  // sequence made a 1,759-key commit lookup take ~10 s. Outside a caller's transaction every read
@@ -480,6 +525,7 @@ export function privateFirestore(db:Firestore):Firestore {
     advance(index);
     const initial=decodePrivateRecord(meta.collection,doc.id,doc.data(),wrapped);
     const expanded=await expand({collection:meta.collection,id:initial.id},{raw:doc,legacy:db.collection(meta.collection).doc(initial.id),opaque:doc.ref,duplicate:false},read,complete,packedPages);
+    if(streaming&&lockFree)trimStreamedKeyPages(packedPages,expanded.packed?.id);
     if(expanded.expired)continue;
     const decoded={id:initial.id,data:expanded.data??initial.data};
     if(complete&&(doc.data()._provian_store!==1||doc.id!==privateStorageId(meta.collection,decoded.id)))throw new Error('private storage certified representation drift');

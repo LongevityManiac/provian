@@ -56,8 +56,6 @@ export type { EconomicAccrualProjection } from './economic-projection';
 export interface ReadEconomicAccrualOptions {
   readonly nowMs?: number;
   readonly settlementProjection?: CurrentSettlementProjectionContext | null;
-  /** Tail page size (tests use small pages to exercise the cursor). */
-  readonly tailPageSize?: number;
 }
 
 /** What the read did — surfaced for tests and the slow-miss log. */
@@ -105,7 +103,6 @@ export async function readEconomicAccrualProjection(
   const startedAt = Date.now();
   const nowMs = options.nowMs ?? Date.now();
   const projectionContext = options.settlementProjection ?? null;
-  const tailPageSize = options.tailPageSize ?? 500;
   const identities = await resolveContributorIdentities(db, userId);
   const targets: Target[] = [
     ...identities.map((identity) => ({ identity, role: 'contributor' as const })),
@@ -118,7 +115,7 @@ export async function readEconomicAccrualProjection(
 
   const totals = emptyEconomicAccrualTotals();
   const weekKey = String(getWeekStart(nowMs));
-  const tailReads: Promise<void>[] = [];
+  const tailReads: Array<() => Promise<void>> = [];
   let tailActKeys = 0;
   targets.forEach((target, index) => {
     const agg = aggregates[index];
@@ -154,12 +151,11 @@ export async function readEconomicAccrualProjection(
     for (const [category, input] of Object.entries(frozenSettlementInputByCategory(agg))) {
       appendSettlementInput(totals.settlementInputByCategory, category, input);
     }
-    tailReads.push(streamLiveActKeys(
+    tailReads.push(() => streamLiveActKeys(
       db,
       ACT_KEY_ROLE_FIELD[target.role],
       target.identity,
       agg.frozen_through_ms,
-      tailPageSize,
       (key) => {
         const row = key.row;
         // An unmarked row is in no total; projecting it would show value for an act the count
@@ -177,8 +173,9 @@ export async function readEconomicAccrualProjection(
       },
     ));
   });
-  // Each tail contributes only additive totals; the independent identity/role queries run together.
-  await Promise.all(tailReads);
+  // Each tail contributes only additive totals. They run one after another, so the read holds one
+  // tail's working set at a time rather than every identity's at once.
+  for (const read of tailReads) await read();
   if (trace) {
     const doneAt = Date.now();
     trace.tailActKeys += tailActKeys;
