@@ -5,8 +5,8 @@
  * that this does not touch. That storage is separate from Safari's, so a wallet made in a Safari tab
  * is not in the Home Screen app: before a wallet exists the line says to add Provian first; once
  * one exists here it says to restore it once from its backup in the Home Screen app.
- * Opened from the Home Screen, or in any other browser or device, nothing is drawn. Hiding the line
- * lasts until the page is opened again.
+ * Opened from the Home Screen, or in any other browser or device, nothing is drawn. Closing the line
+ * hides it for good in this browser (homeScreenHintHidden).
  *
  * A web page cannot open Add to Home Screen, so nothing here but the close control is tappable. Safari's
  * Share icon is drawn inside the sentence, right after the word Share, in the text's own colour: a
@@ -20,12 +20,20 @@ import { ActionPressable } from '../components/ScreenActions';
 import { COLORS, SPACING } from '../constants/theme';
 import { hasVault, onVaultChange } from './web/webVault';
 import { isHomeScreenApp, safariKind } from './web/webDevice';
-import { homeScreenHintKey, splitAtShareIcon, SHARE_ICON_SLOT } from './web/webDeviceChoices';
+import { homeScreenHintHidden, homeScreenHintKey, rememberHomeScreenHintHidden, splitAtShareIcon, SHARE_ICON_SLOT } from './web/webDeviceChoices';
+
+function browserStorage(): Storage | null {
+    try {
+        return typeof window === 'undefined' ? null : window.localStorage;
+    } catch {
+        return null;
+    }
+}
 
 export default function WebHomeScreenHint(): React.ReactElement | null {
     const { t } = useTranslation();
     const [walletHere, setWalletHere] = useState(() => hasVault());
-    const [hidden, setHidden] = useState(false);
+    const [hidden, setHidden] = useState(() => homeScreenHintHidden(browserStorage()));
     useEffect(() => onVaultChange(() => setWalletHere(hasVault())), []);
     const key = homeScreenHintKey(safariKind(), isHomeScreenApp(), walletHere);
     if (!key || hidden) return null;
@@ -45,7 +53,7 @@ export default function WebHomeScreenHint(): React.ReactElement | null {
                 ))}
             </Text>
             <ActionPressable accessibilityRole="button" accessibilityLabel={t('webApp.homeScreen.hide')}
-                onPress={() => setHidden(true)} hitSlop={10} style={styles.close}>
+                onPress={() => { rememberHomeScreenHintHidden(browserStorage()); setHidden(true); }} hitSlop={10} style={styles.close}>
                 <Ionicons name="close" size={18} color={COLORS.textMuted} />
             </ActionPressable>
         </View>

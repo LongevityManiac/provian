@@ -206,6 +206,13 @@ const WalletLockScreen = ({ navigation }: any) => {
         probeRelaySessionAtLock(useWalletStore.getState().address);
     }, []);
 
+    // Web: an open tab keeps the code it loaded. At the lock screen, before anything is unlocked,
+    // reload once when the server now serves a newer build, so a shipped fix reaches the person.
+    useEffect(() => {
+        if (Platform.OS !== 'web') return;
+        void import('../../platform/web/webUpdateCheck').then(m => m.reloadIfNewerWebBuildNow()).catch(() => undefined);
+    }, []);
+
     // Auto-trigger authentication on mount (skip on simulator)
     useEffect(() => {
         // A browser whose vault is gone has no wallet it can open (its seed is sealed under the

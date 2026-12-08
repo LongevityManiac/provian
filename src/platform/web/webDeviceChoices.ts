@@ -34,6 +34,29 @@ export function homeScreenHintKey(safari: 'ios' | 'mac' | null, homeScreenApp: b
 }
 
 /**
+ * Closing the Home Screen line hides it for good in this browser. Safari cannot tell that the
+ * person already added Provian to the Home Screen, so a line that came back on every page load
+ * asked them again each visit. Storage that cannot be read or written just shows the line.
+ */
+export const HOME_SCREEN_HINT_HIDDEN_KEY = 'provian_home_screen_hint_hidden_v1';
+
+export function homeScreenHintHidden(storage: Pick<Storage, 'getItem'> | null): boolean {
+    try {
+        return storage?.getItem(HOME_SCREEN_HINT_HIDDEN_KEY) === '1';
+    } catch {
+        return false;
+    }
+}
+
+export function rememberHomeScreenHintHidden(storage: Pick<Storage, 'setItem'> | null): void {
+    try {
+        storage?.setItem(HOME_SCREEN_HINT_HIDDEN_KEY, '1');
+    } catch {
+        // The line is hidden for this page either way.
+    }
+}
+
+/**
  * Where Safari's Share icon is drawn inside the Home Screen line: the iPhone copy carries a
  * `{{shareIcon}}` slot right after the word for Share, filled with this marker and split on it, so the
  * icon sits in the sentence as a picture of what to tap. A translation without the slot shows no icon.
