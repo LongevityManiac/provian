@@ -212,7 +212,7 @@ describe.skipIf(!sqlite)('Grok Build desktop app: its SQLite conversation rows m
     put(`bubbleId:${C}:s2`, textStep(t + 300));
     clock = t + 400;
     let pes = await settle(p);
-    expect(pes.map(x => [x.metadata?.capture_format, x.metadata?.harness, x.metadata?.tool_count, x.metadata?.tool_names])).toEqual([['grok_build_desktop', 'cursor', 1, ['run_terminal_command_v2']]]);
+    expect(pes.map(x => [x.metadata?.capture_format, x.metadata?.harness, x.metadata?.tool_count, x.metadata?.tool_names])).toEqual([['grok_build_desktop', 'grok-build', 1, ['run_terminal_command_v2']]]);
     expect(JSON.stringify(pes)).not.toContain(SENTINEL);
     // A second response calling two tools: one PE. Rewriting a finished step changes nothing.
     put(`bubbleId:${C}:s3`, toolStep(`${R2}-0`, 'completed', clock + 100));
@@ -223,6 +223,45 @@ describe.skipIf(!sqlite)('Grok Build desktop app: its SQLite conversation rows m
     expect(pes.map(x => x.metadata?.tool_count)).toEqual([2]);
     clock += RESPONSE_SETTLE_MS * 3; await p.rescan(); await p.rescan();
     expect(p.drainPEs()).toHaveLength(0);
+  });
+
+  it('a turn of three tool-calling responses in a row (the real desktop shape: a new call-<uuid> per response, its step number counting across the turn) mints three', async () => {
+    const R3 = 'call-a2f85461-a61c-4471-9ee5-9d00f9c6b4a7';
+    const p = await make();
+    await p.rescan();
+    const t = clock + 1_000;
+    put(`bubbleId:${C}:u`, userStep(t));
+    put(`bubbleId:${C}:th1`, { ...textStep(t + 50), thinking: { text: SENTINEL } });
+    put(`bubbleId:${C}:x1`, textStep(t + 60));
+    put(`bubbleId:${C}:k1`, toolStep(`${R1}-0`, 'completed', t + 100));
+    put(`bubbleId:${C}:th2`, { ...textStep(t + 150), thinking: { text: SENTINEL } });
+    put(`bubbleId:${C}:x2`, textStep(t + 160));
+    put(`bubbleId:${C}:k2`, toolStep(`${R2}-1`, 'completed', t + 200));
+    put(`bubbleId:${C}:th3`, { ...textStep(t + 250), thinking: { text: SENTINEL } });
+    put(`bubbleId:${C}:k3`, toolStep(`${R3}-2`, 'completed', t + 300));
+    put(`bubbleId:${C}:x3`, textStep(t + 350));
+    clock = t + 400;
+    const pes = await settle(p);
+    expect(pes.map(x => [x.metadata?.harness, x.metadata?.tool_count])).toEqual([['grok-build', 1], ['grok-build', 1], ['grok-build', 1]]);
+    expect(new Set(pes.map(x => x.metadata?.turn_id)).size).toBe(3);
+  });
+
+  it('a table first seen by an earlier release (its saved label "cursor") names its records grok-build', async () => {
+    const first = await make();
+    await first.rescan();
+    await first.stop();
+    const saved = JSON.parse(fs.readFileSync(statePath, 'utf8')) as { tables: Record<string, { label: string }> };
+    for (const k of Object.keys(saved.tables)) saved.tables[k].label = 'cursor';
+    fs.writeFileSync(statePath, JSON.stringify(saved));
+    const p = await make();
+    await p.rescan();
+    const t = clock + 1_000;
+    put(`bubbleId:${C}:a`, toolStep(`${R1}-0`, 'completed', t + 100));
+    put(`bubbleId:${C}:b`, textStep(t + 200));
+    clock = t + 300;
+    const pes = await settle(p);
+    // RED (before): the saved store label named the record "cursor".
+    expect(pes.map(x => [x.metadata?.harness, x.metadata?.program])).toEqual([['grok-build', 'grok-build']]);
   });
 
   it('two calls of one response finished more than the settle time apart mint once', async () => {

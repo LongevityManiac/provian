@@ -195,6 +195,9 @@ export function defaultSessionRoots(home = os.homedir(), platform = process.plat
  * Where Grok Build's desktop app keeps its agents' steps: `state.vscdb` in its user-data directory
  * (still named `Cursor` after the app's former name; `Grok Build` should a later version rename it).
  */
+/** The program the desktop chat stores belong to, named on every record they yield (their folder is still named Cursor). */
+export const GROK_BUILD_DESKTOP_LABEL = 'grok-build';
+
 export function grokBuildDesktopStores(home = os.homedir(), platform = process.platform, env = process.env): string[] {
   const base = platform === 'darwin' ? path.join(home, 'Library', 'Application Support')
     : platform === 'win32' ? env.APPDATA ?? null : path.join(home, '.config');
@@ -769,7 +772,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       const last = withReadOnlyDb(db, h => h.prepare('SELECT rowid AS r, key AS k, value AS v FROM cursorDiskKV ORDER BY rowid DESC LIMIT 1').all()) as Array<{ r: number | bigint; k: string; v: string | Uint8Array | null }>;
       const row = last[0];
       const end = row ? Number(row.r) : 0;
-      tables[source] = { rowid: end, floor: end, seenAt: readAt, readAt, label: storeLabel(db, roots), ...(row ? { lastKey: row.k, lastDigest: hash(rowText(row.v)) } : {}) };
+      tables[source] = { rowid: end, floor: end, seenAt: readAt, readAt, label: GROK_BUILD_DESKTOP_LABEL, ...(row ? { lastKey: row.k, lastDigest: hash(rowText(row.v)) } : {}) };
       this.stamps.set(source, stamp);
       return;
     }
@@ -909,7 +912,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   private openResponse(source: string, r: RecognizedResponse, at: number, startOrdinal: number, host: string | null): Pending {
     const fsState = this.state.files[source];
     const p: Pending = {
-      format: r.format, provider: r.provider, responseId: r.responseId, label: fsState?.label ?? this.state.tables?.[source]?.label ?? 'session-store', item: r.item,
+      format: r.format, provider: r.provider, responseId: r.responseId, label: fsState?.label ?? (this.state.tables?.[source] ? GROK_BUILD_DESKTOP_LABEL : 'session-store'), item: r.item,
       start: at, end: at, startOrdinal, calls: [], model: null, input: null, output: null, cwd: null, host, lastByteAt: this.now(),
       content: createHash('sha256').update(r.provider + '\0' + r.format + '\0'), refusal: null, times: [],
     };
