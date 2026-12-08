@@ -35,6 +35,8 @@ export interface AiToolIdentity {
   readonly stores: readonly string[];
   /** Its own executables' base names, lower case, without `.exe`. */
   readonly executables: readonly string[];
+  /** Base-name prefixes of an executable kept under its version (`grok-1.0.106-macos-aarch64`), lower case. */
+  readonly executablePrefixes?: readonly string[];
   /** Path fragments (lower case, `/` separators) of the directories its native executable is installed in. */
   readonly installDirs: readonly string[];
   /** Path fragments of its package directory: a runtime's script, or a native executable shipped inside it. */
@@ -53,10 +55,15 @@ export const KNOWN_AI_TOOLS: readonly AiToolIdentity[] = [
   { tool: 'openclaw', stores: ['openclaw'], executables: ['openclaw', 'openclaw-gateway'], installDirs: brew('openclaw'), packages: ['/node_modules/openclaw/'] },
   { tool: 'gemini', stores: ['gemini'], executables: ['gemini'], installDirs: brew('gemini-cli'), packages: ['/node_modules/@google/gemini-cli/'] },
   { tool: 'qwen', stores: ['qwen'], executables: ['qwen'], installDirs: brew('qwen-code'), packages: ['/node_modules/@qwen-code/qwen-code/'] },
-  { tool: 'grok', stores: ['grok'], executables: ['grok'], installDirs: ['/.grok/bin/', ...brew('grok')], packages: ['/node_modules/@vibe-kit/grok-cli/'] },
+  // Grok Build's terminal tool: `~/.grok/bin/grok` links to the versioned binary it downloaded.
+  { tool: 'grok', stores: ['grok'], executables: ['grok'], executablePrefixes: ['grok-'], installDirs: ['/.grok/bin/', '/.grok/downloads/', ...brew('grok')], packages: ['/node_modules/@vibe-kit/grok-cli/'] },
   { tool: 'opencode', stores: ['opencode'], executables: ['opencode'], installDirs: ['/.opencode/bin/', ...brew('opencode')], packages: ['/node_modules/opencode-ai/'] },
   { tool: 'copilot', stores: ['copilot'], executables: ['copilot'], installDirs: brew('copilot-cli'), packages: ['/node_modules/@github/copilot/'] },
-  { tool: 'cursor', stores: ['cursor'], executables: ['cursor-agent'], installDirs: ['/.local/share/cursor-agent/versions/'], packages: ['/.local/share/cursor-agent/versions/'] },
+  // Grok Build's desktop app (formerly Cursor, still installed as Cursor.app with its data under
+  // `Cursor`), and the earlier cursor-agent terminal tool.
+  { tool: 'grok-build', stores: ['cursor', 'grok-build'], executables: ['cursor', 'grok build', 'grok-build', 'cursor-agent'],
+    installDirs: ['/cursor.app/contents/macos/', '/grok build.app/contents/macos/', '/appdata/local/programs/cursor/', '/appdata/local/programs/grok build/', '/usr/share/cursor/', '/opt/cursor/', '/.local/share/cursor-agent/versions/'],
+    packages: ['/.local/share/cursor-agent/versions/'] },
   { tool: 'factory', stores: ['factory'], executables: ['droid'], installDirs: ['/.factory/bin/'], packages: [] },
   { tool: 'amp', stores: ['amp'], executables: ['amp'], installDirs: ['/.amp/bin/'], packages: ['/node_modules/@sourcegraph/amp/'] },
   { tool: 'goose', stores: ['goose'], executables: ['goose'], installDirs: brew('block-goose-cli'), packages: [] },
@@ -165,7 +172,7 @@ export function processAiTool(
   const base = baseName(p.realExe);
   if (CLAUDE_WINDOWS_COPY.test(p.realExe) && tools.some((t) => t.tool === 'claude') && versionCopy(p.realExe)) return 'claude';
   for (const t of tools) {
-    const named = t.executables.includes(base) || VERSION_NAMED.test(base);
+    const named = t.executables.includes(base) || VERSION_NAMED.test(base) || (t.executablePrefixes ?? []).some((pre) => base.startsWith(pre));
     if (named && [...t.installDirs, ...t.packages].some((d) => exe.includes(d))) return t.tool;
   }
   if (!RUNTIMES.test(base)) return null;

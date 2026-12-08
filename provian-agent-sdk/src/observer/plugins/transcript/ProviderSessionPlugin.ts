@@ -45,6 +45,12 @@
  * A response that fails any of these is read, logged at debug with its reason, counted, and never
  * minted.
  *
+ * Grok Build's desktop app keeps its agents' steps in a SQLite key-value table, not a file: its
+ * `state.vscdb` (`cursorDiskKV`, one `bubbleId:` row per step, replaced in place as a step runs). That
+ * table is read the same way, read-only and never held open: from its last row when first seen, then
+ * each row written since (a replaced row comes back as a new last row), each finished tool step a
+ * record timed at its completion. The same liveness, sightings and once-only rules apply.
+ *
  * What it mints: one `agent_tool_orchestration` PE per model response that calls a tool — the lane
  * groups a response a store saved block by block (one response id) or item by item (consecutive call
  * items, until a tool output, reasoning or message item ends it), and emits it
@@ -78,11 +84,16 @@ import type { SessionLaneClaim } from '../../agent-lane-wiring';
 import { AGENT_LANE_UNREADABLE_GRACE_MS } from '../../agent-lane-claim';
 import { defaultProcessLister, fileBirthMs, processListReadAt, ProgramSightings, sightingsVerdict, LIVE_CLOCK_SKEW_MS, LIVE_WRITE_LAG_MS, type LivenessRefusal, type ProcessLister, type SightingsState } from '../../running-programs';
 import { KNOWN_AI_TOOLS, aiToolsForStore, runningAiTools, type AiToolIdentity } from '../../ai-tools';
+import { sqliteAvailability, withReadOnlyDb } from './record-store';
 
 export const PROVIDER_SESSION_LANE_TOOL = 'provian:transcript';
 export const PROVIDER_SESSION_POLL_MS = 5_000;
 export const PROVIDER_SESSION_DISCOVERY_MS = 5 * 60_000;
 export const RESPONSE_SETTLE_MS = 20_000;
+/** Rows of a table store read in one pass (the rest are read on the next). */
+export const TABLE_STORE_ROWS_PER_PASS = 2_000;
+/** Rows a table store remembers it read (by key and content), so an unchanged row read again is skipped. */
+const TABLE_SEEN_ROWS = 5_000;
 /** Files untouched this long are not session stores worth reading. */
 export const PROVIDER_SESSION_MAX_AGE_MS = 35 * 24 * 60 * 60 * 1000;
 /** A line longer than this is skipped to its end, never held in memory (real session records are a few MB at most). */
@@ -139,6 +150,13 @@ interface State {
   lastDiscoveryAtMs?: number;
   /** When the lane saw each watched program running (see `ProgramSightings`). */
   sightings?: SightingsState;
+  /** Table stores (Grok Build's desktop app): the row read to, and when the last read began. */
+  tables?: Record<string, TableState>;
+}
+interface TableState {
+  rowid: number; readAt: number; label: string;
+  /** The row at `rowid` when it was read (key and content digest): read again only once replaced. */
+  lastKey?: string; lastDigest?: string;
 }
 /** How the records one read of one file is judged live. */
 interface ReadWindow {
@@ -165,6 +183,17 @@ export function defaultSessionRoots(home = os.homedir(), platform = process.plat
   if (platform === 'darwin') roots.push(path.join(home, 'Library', 'Application Support'));
   if (platform === 'win32') for (const v of [env.APPDATA, env.LOCALAPPDATA]) if (v) roots.push(v);
   return roots;
+}
+
+/**
+ * Where Grok Build's desktop app keeps its agents' steps: `state.vscdb` in its user-data directory
+ * (still named `Cursor` after the app's former name; `Grok Build` should a later version rename it).
+ */
+export function grokBuildDesktopStores(home = os.homedir(), platform = process.platform, env = process.env): string[] {
+  const base = platform === 'darwin' ? path.join(home, 'Library', 'Application Support')
+    : platform === 'win32' ? env.APPDATA ?? null : path.join(home, '.config');
+  if (!base) return [];
+  return ['Cursor', 'Grok Build'].map(n => path.join(base, n, 'User', 'globalStorage', 'state.vscdb'));
 }
 
 /**
@@ -258,6 +287,10 @@ export function storeNamedFor(names: readonly string[], programs: readonly strin
 export function recordTime(record: unknown): number | null {
   if (!record || typeof record !== 'object' || Array.isArray(record)) return null;
   const r = record as Record<string, unknown>;
+  // Grok Build's terminal tool times each update to the microsecond beside a whole-second `timestamp`.
+  if (typeof r.timestamp_us === 'number' && Number.isFinite(r.timestamp_us)) return Math.floor(r.timestamp_us / 1000);
+  // A Grok Build desktop tool step is written finished at its completion time.
+  if (r.toolFormerData && typeof r.toolFormerData === 'object' && typeof r.completedAtMs === 'number' && Number.isFinite(r.completedAtMs)) return r.completedAtMs;
   for (const k of ['timestamp', 'created_at', 'createdAt', 'createTime', 'created', 'time', 'ts']) {
     const v = r[k];
     if (typeof v === 'number' && Number.isFinite(v)) return v < 1e12 ? v * 1000 : v;
@@ -294,6 +327,10 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   private readonly birthMs: (st: fs.Stats) => number;
   /** The AI tools whose session files this lane mints from. */
   private readonly aiTools: readonly AiToolIdentity[];
+  /** Table stores to read (Grok Build's desktop `state.vscdb`). */
+  private readonly tableStores: () => string[];
+  /** Per table store: each row read (key to content digest), so an unchanged row read again is skipped. */
+  private readonly seenRows = new Map<string, Map<string, string>>();
   /** When the lane saw each watched program running; recorded once per pass. */
   private sightings!: ProgramSightings;
   /** Responses whose records' times the process sightings cannot decide yet, per source, oldest first. */
@@ -319,7 +356,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   /** A tool-calling response was recognized while the process lane held the machine: move it at the end of this pass. */
   private moveDue = false;
 
-  constructor(options: { home?: string; roots?: () => string[]; statePath?: string; now?: () => number; registry?: ProgramWitnessRegistry; ledger?: () => TurnLedger; agentLane?: SessionLaneClaim; processes?: ProcessLister; birthMs?: (st: fs.Stats) => number; sightings?: SightingsState; aiTools?: readonly AiToolIdentity[] } = {}) {
+  constructor(options: { home?: string; roots?: () => string[]; statePath?: string; now?: () => number; registry?: ProgramWitnessRegistry; ledger?: () => TurnLedger; agentLane?: SessionLaneClaim; processes?: ProcessLister; birthMs?: (st: fs.Stats) => number; sightings?: SightingsState; aiTools?: readonly AiToolIdentity[]; tableStores?: () => string[] } = {}) {
     const home = options.home ?? os.homedir();
     this.statePath = options.statePath ?? path.join(home, '.provian', 'provider-session-state.json');
     this.now = options.now ?? Date.now;
@@ -330,6 +367,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     this.listProcesses = options.processes ?? defaultProcessLister();
     this.birthMs = options.birthMs ?? (st => fileBirthMs(st));
     this.aiTools = options.aiTools ?? KNOWN_AI_TOOLS;
+    this.tableStores = options.tableStores ?? (() => grokBuildDesktopStores(home));
     // The claim cannot be read: read nothing (unknown = block).
     this.standDown = () => this.agentLane?.record() === 'unreadable';
     let loaded: State | null = null;
@@ -466,7 +504,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       this.unreadableSince ??= this.now();
       if (!this.state.stoodDown && this.now() - this.unreadableSince < AGENT_LANE_UNREADABLE_GRACE_MS) return;
       if (!this.state.stoodDown) {
-        this.open.clear(); this.waiting.clear(); this.refusedAt.clear(); this.readPos.clear(); this.stamps.clear(); this.state.files = {}; this.files = [];
+        this.open.clear(); this.waiting.clear(); this.refusedAt.clear(); this.readPos.clear(); this.stamps.clear(); this.state.files = {}; this.state.tables = {}; this.seenRows.clear(); this.files = [];
         this.state.stoodDown = true; this.save();
       }
       return;
@@ -476,7 +514,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       // The claim is readable again (or this lane last ran in a version that read nothing while the
       // process lane held the machine): read what is written from now on, nothing from before.
       this.state.stoodDown = false;
-      this.state.files = {}; this.state.watermark = this.now(); this.files = []; this.lastDiscovery = -Infinity;
+      this.state.files = {}; this.state.tables = {}; this.seenRows.clear(); this.state.watermark = this.now(); this.files = []; this.lastDiscovery = -Infinity;
       delete this.state.lastDiscoveryAtMs;
     }
     delete this.state.cutDiscovery;
@@ -497,6 +535,18 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       // One file the lane cannot read never stops the pass.
       try { await this.readFile(file, roots); } catch (err) {
         this.observer?.log('debug', 'capture.provider_sessions_file_unreadable', { error: err instanceof Error ? err.message : String(err) });
+      }
+      await turn();
+    }
+    for (const db of this.tableStores()) {
+      const source = hash(db + '#cursorDiskKV');
+      if (storeNamedFor(storeNames(db, roots), otherLane)) {
+        // Another lane witnesses this program: read here again only from the table's end.
+        this.open.delete(source); this.waiting.delete(source); this.seenRows.delete(source); delete this.state.tables?.[source];
+        continue;
+      }
+      try { await this.readTable(db, source, roots); } catch (err) {
+        this.observer?.log('debug', 'capture.provider_sessions_table_unreadable', { error: err instanceof Error ? err.message : String(err) });
       }
       await turn();
     }
@@ -533,6 +583,8 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       // forgotten; the discovery that follows the cut finds it again.
       if (!file || !st || st.dev !== fsState.dev || st.ino !== fsState.ino) { delete this.state.files[source]; this.readPos.delete(source); continue; }
     }
+    // A table store is read on from its end, like a store first seen after the cut.
+    this.state.tables = {}; this.seenRows.clear();
     // A response open now began before the cut, wherever its remaining records fall.
     for (const p of this.open.values()) p.preCut = true;
     for (const list of this.waiting.values()) for (const p of list) p.preCut = true;
@@ -687,6 +739,65 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     } finally { fs.closeSync(fd); }
   }
 
+  /**
+   * Read the rows a table store gained since the last pass. First seen, it is read on from its last
+   * row (everything before is history). A row the program replaces gets the table's next row id, so
+   * every row from the one read to (inclusive: replacing the last row may keep its id) is read, and a
+   * row whose key and content were already read is skipped. A record counts only when timed between
+   * the previous read (less the write lag) and now.
+   */
+  private async readTable(db: string, source: string, roots: readonly string[]): Promise<void> {
+    let st: fs.Stats;
+    try { st = fs.statSync(db); } catch { return; }
+    if (!sqliteAvailability().available) return;
+    let wal = '';
+    try { const w = fs.statSync(db + '-wal'); wal = `${w.size}:${w.mtimeMs}`; } catch { /* no write-ahead log */ }
+    const stamp = `${st.dev}:${st.ino}:${st.size}:${st.mtimeMs}:${wal}`;
+    if (this.stamps.get(source) === stamp) return;
+    this.paths.set(source, db);
+    const readAt = this.now();
+    const tables = this.state.tables ??= {};
+    const prior = tables[source];
+    const rowText = (v: string | Uint8Array | null): string => typeof v === 'string' ? v : v instanceof Uint8Array ? Buffer.from(v).toString('utf8') : '';
+    if (!prior) {
+      const last = withReadOnlyDb(db, h => h.prepare('SELECT rowid AS r, key AS k, value AS v FROM cursorDiskKV ORDER BY rowid DESC LIMIT 1').all()) as Array<{ r: number | bigint; k: string; v: string | Uint8Array | null }>;
+      const row = last[0];
+      tables[source] = { rowid: row ? Number(row.r) : 0, readAt, label: storeLabel(db, roots), ...(row ? { lastKey: row.k, lastDigest: hash(rowText(row.v)) } : {}) };
+      this.stamps.set(source, stamp);
+      return;
+    }
+    const rows = withReadOnlyDb(db, h => h.prepare(
+      "SELECT rowid AS r, key AS k, value AS v FROM cursorDiskKV WHERE rowid >= ? AND key LIKE 'bubbleId:%' ORDER BY rowid LIMIT ?",
+    ).all(prior.rowid, TABLE_STORE_ROWS_PER_PASS)) as Array<{ r: number | bigint; k: string; v: string | Uint8Array | null }>;
+    const window: ReadWindow = {
+      rereadEnd: 0, refusedStarts: {}, floor: prior.readAt - LIVE_WRITE_LAG_MS, upper: readAt + LIVE_CLOCK_SKEW_MS,
+      belowFloor: 'backdated', fixedRefusal: null,
+    };
+    let seen = this.seenRows.get(source);
+    if (!seen) this.seenRows.set(source, seen = new Map());
+    let to = prior.rowid; let lastKey = prior.lastKey; let lastDigest = prior.lastDigest; let consumed = false;
+    for (const row of rows) {
+      const rowid = Number(row.r);
+      const text = rowText(row.v);
+      const digest = hash(text);
+      const already = rowid === prior.rowid && row.k === prior.lastKey && digest === prior.lastDigest;
+      if (rowid >= to) { to = rowid; lastKey = row.k; lastDigest = digest; }
+      if (already || !text) continue;
+      if (seen.get(row.k) === digest) continue;
+      seen.delete(row.k); seen.set(row.k, digest);
+      if (seen.size > TABLE_SEEN_ROWS) seen.delete(seen.keys().next().value as string);
+      let record: unknown = null;
+      try { record = JSON.parse(text); } catch { continue; }
+      this.consume(source, record, text, rowid, window);
+      consumed = true;
+    }
+    const open = this.open.get(source);
+    if (consumed && open) open.lastByteAt = this.now();
+    tables[source] = { rowid: to, readAt, label: prior.label, ...(lastKey !== undefined && lastDigest !== undefined ? { lastKey, lastDigest } : {}) };
+    // A pass that read every row written so far leaves the table as read until it changes again.
+    if (rows.length < TABLE_STORE_ROWS_PER_PASS) this.stamps.set(source, stamp);
+  }
+
   private byteAt(fd: number, at: number): number {
     const b = Buffer.alloc(1);
     return fs.readSync(fd, b, 0, 1, at) === 1 ? b[0] : -1;
@@ -769,7 +880,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   private openResponse(source: string, r: RecognizedResponse, at: number, startOrdinal: number, host: string | null): Pending {
     const fsState = this.state.files[source];
     const p: Pending = {
-      format: r.format, provider: r.provider, responseId: r.responseId, label: fsState?.label ?? 'session-store', item: r.item,
+      format: r.format, provider: r.provider, responseId: r.responseId, label: fsState?.label ?? this.state.tables?.[source]?.label ?? 'session-store', item: r.item,
       start: at, end: at, startOrdinal, calls: [], model: null, input: null, output: null, cwd: null, host, lastByteAt: this.now(),
       content: createHash('sha256').update(r.provider + '\0' + r.format + '\0'), refusal: null, times: [],
     };

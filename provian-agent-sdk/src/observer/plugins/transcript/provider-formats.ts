@@ -12,6 +12,14 @@
  *     (`function_call` / `custom_tool_call` / `local_shell_call` with a `call_id`)
  *   - Gemini: `{candidates:[{content:{parts:[{functionCall}]}}]}`, or a bare `{role:"model", parts:[…]}`
  *
+ * And Grok Build's two stores, which save no provider response object:
+ *   - its terminal tool's `updates.jsonl` (Agent Client Protocol updates, each timed):
+ *     `{method:"session/update", params:{update:{sessionUpdate:"tool_call", toolCallId, title, rawInput}}}`
+ *   - its desktop app's conversation rows (`bubbleId:` values in `state.vscdb`): a finished tool step
+ *     `{bubbleId, toolFormerData:{toolCallId, name, status:"completed"}, completedAtMs}`.
+ *   Both name every call of one model response `call-<uuid>-<n>`: the shared `call-<uuid>` is the
+ *   response's id.
+ *
  * PRIVACY. Only structure is returned: provider, model id, response id, tool-call ids and names,
  * token counts, and each call's arguments for the on-device origin allowlist (which hashes every
  * private value). No text, prompt, result or argument value is returned for storage.
@@ -22,11 +30,11 @@ import {
 } from '../model-proxy/parse';
 import { modelIdOrNull } from '../../model-usage';
 
-export type ProviderFormat = 'anthropic_messages' | 'openai_chat' | 'openai_responses' | 'gemini';
+export type ProviderFormat = 'anthropic_messages' | 'openai_chat' | 'openai_responses' | 'gemini' | 'acp_tool_call' | 'grok_build_desktop';
 
 export interface RecognizedResponse {
   format: ProviderFormat;
-  provider: 'anthropic' | 'openai' | 'gemini';
+  provider: 'anthropic' | 'openai' | 'gemini' | 'xai';
   responseId: string | null;
   model: string | null;
   calls: ObservedToolCall[];
@@ -129,12 +137,69 @@ function usageOf(o: Record<string, unknown>): { input: number | null; output: nu
   return null;
 }
 
+/** The response a Grok Build tool-call id belongs to: `call-<uuid>` of `call-<uuid>-<n>` (null: another id scheme). */
+export function grokBuildResponseId(toolCallId: string): string | null {
+  const m = /^(call-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})-\d+$/i.exec(toolCallId);
+  return m ? m[1].toLowerCase() : null;
+}
+
+/** The provider a tool-call id's scheme names (a Grok Build store runs Grok and other providers' models). */
+function providerOfCallId(id: string): RecognizedResponse['provider'] {
+  if (id.startsWith('toolu_')) return 'anthropic';
+  if (id.startsWith('call_') || id.startsWith('fc_')) return 'openai';
+  return 'xai';
+}
+
+function grokBuildCall(format: ProviderFormat, toolCallId: string, name: string, input: unknown, fallbackResponseId: string | null): RecognizedResponse {
+  const responseId = grokBuildResponseId(toolCallId) ?? fallbackResponseId;
+  return {
+    format, provider: providerOfCallId(toolCallId), responseId, model: null,
+    calls: [{ id: toolCallId, name, input: parseArgs(input) }], inputTokens: null, outputTokens: null, item: responseId === null,
+  };
+}
+
+/**
+ * One Grok Build record (null: not one). A terminal-tool update is an Agent Client Protocol
+ * `session/update`; only a `tool_call` (the model's call, once) is a response, never its later
+ * `tool_call_update`s. A desktop row is a conversation bubble; only a finished tool step is a response,
+ * and any other step of the agent's (text, thinking) ends a response saved call by call.
+ */
+function readGrokBuildRecord(o: Record<string, unknown>): RecordReading | null {
+  if (typeof o.method === 'string' && /(^|\/)session\/update$/.test(o.method) && isObj(o.params) && isObj(o.params.update)) {
+    const u = o.params.update;
+    const meta = isObj(u._meta) ? u._meta : {};
+    const model = modelIdOrNull(meta.modelId);
+    if (u.sessionUpdate === 'tool_call' && str(u.toolCallId)) {
+      const tool = isObj(meta['x.ai/tool']) ? meta['x.ai/tool'] : {};
+      const name = str(tool.name) ?? str(u.title) ?? 'tool';
+      const outer = isObj(o.params._meta) ? o.params._meta : {};
+      const stream = typeof outer.streamStartMs === 'number' && str(o.params.sessionId) ? `${o.params.sessionId}:${outer.streamStartMs}` : null;
+      const r = grokBuildCall('acp_tool_call', u.toolCallId as string, name, u.rawInput ?? null, stream);
+      r.model = model;
+      return { kind: 'response', response: r, cwd: null, host: 'grok-build' };
+    }
+    return { kind: 'other', model, cwd: null, host: 'grok-build', boundary: false };
+  }
+  if (typeof o.bubbleId === 'string' && typeof o._v === 'number') {
+    const tf = isObj(o.toolFormerData) ? o.toolFormerData : null;
+    if (tf) {
+      if (tf.status !== 'completed' || !str(tf.toolCallId)) return { kind: 'other', model: null, cwd: null, host: 'grok-build-desktop', boundary: false };
+      return { kind: 'response', response: grokBuildCall('grok_build_desktop', tf.toolCallId as string, str(tf.name) ?? 'tool', tf.params ?? null, null), cwd: null, host: 'grok-build-desktop' };
+    }
+    const info = isObj(o.modelInfo) ? o.modelInfo : {};
+    return { kind: 'other', model: modelIdOrNull(info.modelName), cwd: null, host: 'grok-build-desktop', boundary: o.type !== 1 };
+  }
+  return null;
+}
+
 /**
  * Read one session record. A record holds at most one response here: the first response object a
  * breadth-first walk meets (a record carrying two would be read as its first, never as two).
  */
 export function readProviderRecord(record: unknown): RecordReading {
   if (!isObj(record)) return { kind: 'other', model: null, cwd: null, host: null, boundary: false };
+  const grokBuild = readGrokBuildRecord(record);
+  if (grokBuild) return grokBuild;
   const queue: Array<{ v: unknown; depth: number; key: string }> = [{ v: record, depth: 0, key: '' }];
   const usages: Array<{ key: string; input: number | null; output: number | null }> = [];
   let model: string | null = null, cwd: string | null = null, host: string | null = null, boundary = false, nodes = 0;
