@@ -97,12 +97,24 @@ async function signedOut(page: Page, actions: ProviderActions): Promise<boolean>
       || ${JSON.stringify(actions.signInPath)} !== '' && new RegExp(${JSON.stringify(actions.signInPath || '^$')}).test(location.pathname); } catch (e) { return false; } })()`);
 }
 
-function verdictOf(log: SessionLog, opts: { replies: number[]; expectSecondTurn: boolean }): Check {
+/** The provider refusing to answer for now (a usage limit on the account), not a capture fault. */
+const PROVIDER_LIMIT = /daily limit reached|usage limit|reached (your|the) (daily |message )?limit|limit reached|too many requests|try again (later|tomorrow)/i;
+
+async function providerLimited(page: Page): Promise<string | null> {
+  const text = await page.evaluate<string>('String(document.body ? document.body.innerText : "")').catch(() => '');
+  const m = PROVIDER_LIMIT.exec(text);
+  return m ? m[0] : null;
+}
+
+function verdictOf(log: SessionLog, opts: { replies: number[]; expectSecondTurn: boolean; limited: string | null }): Check {
   // A typed chat is counted from the keyboard even when the markers see nothing, so a record alone
   // proves nothing about the markers. The markers must see every reply as a new turn: that is all a
   // voice chat has to be counted by.
   const counts = JSON.stringify(log.markerVerdicts.at(-1)?.counts ?? []);
   const sawNoTurn = opts.replies.every(n => n === 0);
+  // A reply missing because the provider is refusing the account for now: say so, not that the
+  // markers broke.
+  if (opts.limited && opts.replies.some(n => n === 0)) return { verdict: 'unreachable', records: log.records, detail: `the provider is not answering: "${opts.limited}"` };
   const markersUnmatched = log.markerVerdicts.length > 0 && !log.markerVerdicts.some(v => v.matched);
   if (markersUnmatched || sawNoTurn) return { verdict: 'unmatched', records: log.records, detail: `the markers saw no new turn (counts ${counts})` };
   if (opts.expectSecondTurn && opts.replies[1] === 0) return { verdict: 'same_turn', records: log.records, detail: 'the second reply was no new turn' };
@@ -157,8 +169,9 @@ async function runMode(port: number, provider: SupportedProvider, mode: 'typed' 
     }
     const left = MIN_CHAT_MS - (Date.now() - startedAt);
     if (left > 0) await sleep(left);
+    const limited = replies.some(n => n === 0) ? await providerLimited(page) : null;
     const log = await session.shutdown();
-    return verdictOf(log, { replies, expectSecondTurn: mode === 'typed' });
+    return verdictOf(log, { replies, expectSecondTurn: mode === 'typed', limited });
   } catch (err) {
     await session.shutdown().catch(() => undefined);
     return { verdict: 'harness_error', records: 0, detail: err instanceof Error ? err.message.slice(0, 160) : String(err).slice(0, 160) };
