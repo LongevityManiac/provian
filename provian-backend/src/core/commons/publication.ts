@@ -38,6 +38,9 @@ import {
 
 const L = COMMONS_SAFETY_LIMITS;
 
+export const PROJECTION_ALIASES = 'commons_projection_alias_v1';
+const PUBLIC_PROJECTION_ID = /^projection_[a-f0-9]{64}$/;
+
 // ─── Tier 3 Enforcement ─────────────────────────────────────────────────────
 // These fields must NEVER appear when they are actor-, profile-, credential-,
 // or PE-sourced, regardless of auth level. Enforcement is the final pass on
@@ -388,6 +391,7 @@ export async function publishPE(
       txn.update(usedConsentRef, { consumed_at: Date.now(), consumed_by_publication: peId });
     }
     txn.set(publishedRef, projection);
+    txn.set(deps.db.collection(PROJECTION_ALIASES).doc(publicProjectionId(peId)), { pe_id: peId });
   });
 
   // Update profile published PE count
@@ -413,12 +417,12 @@ export async function publishPE(
   return publicProjection(projection);
 }
 
-async function projectionDocument(deps:CommonsDeps,id:string):Promise<FirebaseFirestore.DocumentSnapshot> {
- const collection=deps.db.collection(COMMONS_COLLECTIONS.PUBLISHED_PES);
- if(!id.startsWith('projection_'))return collection.doc(id).get();
- const docs=await collection.get();
- const found=docs.docs.find(doc=>publicProjectionId(doc.id)===id);
- return found??collection.doc(id).get();
+async function projectionDocumentId(deps: CommonsDeps, id: string): Promise<string | null> {
+  if (!id.startsWith('projection_')) return id;
+  if (!PUBLIC_PROJECTION_ID.test(id)) return null;
+  const alias = await deps.db.collection(PROJECTION_ALIASES).doc(id).get();
+  const publicationId = alias.data()?.pe_id;
+  return typeof publicationId === 'string' && publicProjectionId(publicationId) === id ? publicationId : null;
 }
 
 // ─── Unpublish PE ───────────────────────────────────────────────────────────
@@ -428,24 +432,21 @@ export async function unpublishPE(
   walletId: string,
   peId: string,
 ): Promise<void> {
-  const pubDoc = await projectionDocument(deps,peId);
-  if (!pubDoc.exists) {
-    throw new NotFoundError('Published PE not found');
-  }
-
-  const pubData = pubDoc.data() as PEPublicProjection;
-  if (pubData.published_by !== walletId) {
-    throw new ForbiddenError('Only the publisher can unpublish');
-  }
-
-  await pubDoc.ref.delete();
-
-  // Decrement count
+  const publicationId = await projectionDocumentId(deps, peId);
+  if (publicationId === null) throw new NotFoundError('Published PE not found');
+  const publication = deps.db.collection(COMMONS_COLLECTIONS.PUBLISHED_PES).doc(publicationId);
+  const alias = deps.db.collection(PROJECTION_ALIASES).doc(publicProjectionId(publicationId));
   const { FieldValue } = await import('firebase-admin/firestore');
-  await deps.db
-    .collection(COMMONS_COLLECTIONS.PROFILES)
-    .doc(walletId)
-    .update({ published_pe_count: FieldValue.increment(-1), updated_at: Date.now() });
+  await deps.db.runTransaction(async (txn) => {
+    const row = await txn.get(publication);
+    if (!row.exists) throw new NotFoundError('Published PE not found');
+    if (row.data()?.published_by !== walletId) throw new ForbiddenError('Only the publisher can unpublish');
+    txn.delete(publication);
+    txn.delete(alias);
+    txn.update(deps.db.collection(COMMONS_COLLECTIONS.PROFILES).doc(walletId), {
+      published_pe_count: FieldValue.increment(-1), updated_at: Date.now(),
+    });
+  });
 }
 
 // ─── Request Consent ────────────────────────────────────────────────────────
@@ -598,8 +599,10 @@ export async function verifyProjection(
   peId: string,
   options: PublicationOptions = {},
 ): Promise<{ projection: PEPublicProjection; verified: boolean }> {
-  if(!/^projection_[a-f0-9]{64}$/.test(peId))throw new NotFoundError('Published PE projection not found');
-  const pubDoc = await projectionDocument(deps,peId);
+  if (!PUBLIC_PROJECTION_ID.test(peId)) throw new NotFoundError('Published PE projection not found');
+  const publicationId = await projectionDocumentId(deps, peId);
+  if (publicationId === null) throw new NotFoundError('Published PE projection not found');
+  const pubDoc = await deps.db.collection(COMMONS_COLLECTIONS.PUBLISHED_PES).doc(publicationId).get();
   if (!pubDoc.exists) {
     throw new NotFoundError('Published PE projection not found');
   }

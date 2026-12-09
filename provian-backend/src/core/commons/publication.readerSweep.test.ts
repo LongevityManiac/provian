@@ -154,6 +154,14 @@ describe('verifyProjection (PE meter)', () => {
     const fx = ownedPE(fs);
     const relayId = meterRelayPeId(fx.peHash);
     await publishPE(depsFor(fs), PUBLISHER, AGENT, '0xpub', publishBody(fx), { anchorContract: fx.anchorContract });
+    const collection = fs.collection.bind(fs);
+    fs.collection = (name) => {
+      const ref = collection(name);
+      if (name === 'commons_published_pes') {
+        ref.get = async () => { throw new Error('public verification scanned the publication collection'); };
+      }
+      return ref;
+    };
 
     expect((await verifyProjection(depsFor(fs), publicProjectionId(relayId), { anchorContract: fx.anchorContract })).verified).toBe(true);
     expect((await verifyProjection(depsFor(fs), publicProjectionId(relayId), { anchorContract: { verifyPE: async () => false } })).verified).toBe(false);
