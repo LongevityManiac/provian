@@ -9,11 +9,9 @@
  *
  * 1. the stored totals (counts, record points, Genesis gross) — ENTIRELY from the aggregate,
  * one point read per identity, whatever the identity's history;
- * 2. the settlement projection = the FROZEN sums (rows at or below the watermark) + the LIVE
- * TAIL, folded from the identity's live act keys above the watermark. Act keys live 31 days
- * (a Genesis grant's until it mints), so the tail is bounded by the key TTL, never by
- * history. An act key's row carries its CURRENT state (a corroboration landing on it, its
- * `minted` writeback), which is why the tail reads it live.
+ * 2. the settlement projection = the stored sums. Existing roles are certified by the one-time
+ * live-tail closure. New roles start closed. Offline migration verification can still compare
+ * an unclosed role against the historical fold.
  *
  * What it no longer does, and why:
  * - no backfill on read and no `count()` drift check against `pe_history` there are no rows to
@@ -59,6 +57,8 @@ export type { EconomicAccrualProjection } from './economic-projection';
 export interface ReadEconomicAccrualOptions {
   readonly nowMs?: number;
   readonly settlementProjection?: CurrentSettlementProjectionContext | null;
+  /** Offline migration parity only. Relay request handlers require the stored projection. */
+  readonly verifyLegacyTail?: boolean;
 }
 
 /** What the read did — surfaced for tests and the slow-miss log. */
@@ -179,6 +179,7 @@ export async function readEconomicAccrualProjection(
     // A closed role has no live tail: its frozen sums are its whole projection (no act is read).
     if (isLiveTailClosed(agg)) return;
     openTailRoles += 1;
+    if (options.verifyLegacyTail !== true) return;
     tailReads.push(() => streamLiveActKeys(
       db,
       ACT_KEY_ROLE_FIELD[target.role],
@@ -201,6 +202,9 @@ export async function readEconomicAccrualProjection(
       },
     ));
   });
+  if (openTailRoles > 0 && options.verifyLegacyTail !== true) {
+    throw new Error('economic_aggregate_projection_pending');
+  }
   // Each tail contributes only additive totals. They run one after another, so the read holds one
   // tail's working set at a time rather than every identity's at once.
   for (const read of tailReads) await read();

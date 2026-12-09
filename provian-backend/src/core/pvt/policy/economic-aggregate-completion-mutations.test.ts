@@ -423,7 +423,7 @@ async function readAndFold(nowMs: number): Promise<{
     if (pe.beneficiary_wallet_id === DELIVERER) rows.push({ row: pe, role: 'beneficiary' });
   }
   const read = await readEconomicAccrualProjection(view as unknown as Firestore, DELIVERER, {
-    nowMs, settlementProjection: context(nowMs),
+    nowMs, verifyLegacyTail: true, settlementProjection: context(nowMs),
   });
   const fold = foldEconomicAccrualRows(rows, { nowMs, settlementProjection: context(nowMs) });
   const moved = rolled.rowsFrozen > 0 || rolled.frozenThroughMs !== before;

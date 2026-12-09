@@ -179,7 +179,7 @@ describe('readEconomicAccrualProjection on the meter — parity with the pure fo
     const rows = await seedMeteredRows(fake, liveRows(), NOW, { legacyLiveTail: true });
     const trace = emptyAggregateReadTrace();
     const read = await readEconomicAccrualProjection(db(fake), 'user-1', {
-      nowMs: NOW, settlementProjection: context(),
+      nowMs: NOW, verifyLegacyTail: true, settlementProjection: context(),
     }, trace);
     const fold = referenceFold(rows, 'user-1', context());
     // Non-vacuous: real rows on both roles, real value projected.
@@ -196,7 +196,7 @@ describe('readEconomicAccrualProjection on the meter — parity with the pure fo
     expect(pages).toHaveLength(2); // user-1's page, and agent-7's page naming user-1 as beneficiary
     const trace = emptyAggregateReadTrace();
     const read = await readEconomicAccrualProjection(db(fake), 'user-1', {
-      nowMs: NOW, settlementProjection: context(),
+      nowMs: NOW, verifyLegacyTail: true, settlementProjection: context(),
     }, trace);
     expect(trace.tailActKeys).toBe(5); // 3 act keys + 2 page acts
     expect(pick(read)).toEqual(pick(referenceFold(rows, 'user-1', context())));
@@ -207,7 +207,7 @@ describe('readEconomicAccrualProjection on the meter — parity with the pure fo
     const rows = await seedMeteredRows(fake, liveRows(), NOW, { legacyLiveTail: true });
     for (const path of moveToActPages(fake, ['live-1', 'live-ben'])) fake.store.delete(path);
     const trace = emptyAggregateReadTrace();
-    const read = await readEconomicAccrualProjection(db(fake), 'user-1', { nowMs: NOW, settlementProjection: context() }, trace);
+    const read = await readEconomicAccrualProjection(db(fake), 'user-1', { nowMs: NOW, verifyLegacyTail: true, settlementProjection: context() }, trace);
     const fold = referenceFold(rows, 'user-1', context());
     expect(trace.tailActKeys).toBe(3);
     expect(BigInt(read.totalCurrentSettlementProjectionAtomic!)).toBeLessThan(BigInt(fold.totalCurrentSettlementProjectionAtomic!));
@@ -219,7 +219,7 @@ describe('readEconomicAccrualProjection on the meter — parity with the pure fo
     moveToActPages(fake, ['live-1', 'live-ben'], true);
     const trace = emptyAggregateReadTrace();
     const read = await readEconomicAccrualProjection(db(fake), 'user-1', {
-      nowMs: NOW, settlementProjection: context(),
+      nowMs: NOW, verifyLegacyTail: true, settlementProjection: context(),
     }, trace);
     expect(trace.tailActKeys).toBe(5);
     expect(pick(read)).toEqual(pick(referenceFold(rows, 'user-1', context())));
@@ -238,7 +238,7 @@ describe('readEconomicAccrualProjection on the meter — parity with the pure fo
       row({ peId: 'old-2', ageMs: 50 * DAY, category: 'agent' }),
     ], NOW, { withActKeys: false, legacyLiveTail: true });
     const live = await seedMeteredRows(fake, liveRows(), NOW, { legacyLiveTail: true });
-    const read = await readEconomicAccrualProjection(db(fake), 'user-1', { nowMs: NOW, settlementProjection: context() });
+    const read = await readEconomicAccrualProjection(db(fake), 'user-1', { nowMs: NOW, verifyLegacyTail: true, settlementProjection: context() });
     const fold = referenceFold([...old, ...live], 'user-1', context());
     expect(read.totalPEs).toBe(7);
     expect(pick(read)).toEqual(pick(fold));
@@ -247,14 +247,14 @@ describe('readEconomicAccrualProjection on the meter — parity with the pure fo
   it('the tail reads each act key\'s CURRENT row (a corroboration landing on it, a minted writeback)', async () => {
     const fake = createFakeFirestore();
     const rows = await seedMeteredRows(fake, liveRows(), NOW, { legacyLiveTail: true });
-    const before = await readEconomicAccrualProjection(db(fake), 'user-1', { nowMs: NOW, settlementProjection: context(1n, 1n) });
+    const before = await readEconomicAccrualProjection(db(fake), 'user-1', { nowMs: NOW, verifyLegacyTail: true, settlementProjection: context(1n, 1n) });
     // Settlement flips live-1 to minted through the ONE mutation primitive (aggregate delta too).
     const outcome = await mutatePeHistoryRowWithAggregate(
       db(fake) as unknown as Parameters<typeof mutatePeHistoryRowWithAggregate>[0],
       'live-1', { mint_status: 'minted' }, { nowMs: NOW },
     );
     expect(outcome.outcome).toBe('applied');
-    const after = await readEconomicAccrualProjection(db(fake), 'user-1', { nowMs: NOW, settlementProjection: context(1n, 1n) });
+    const after = await readEconomicAccrualProjection(db(fake), 'user-1', { nowMs: NOW, verifyLegacyTail: true, settlementProjection: context(1n, 1n) });
     expect(BigInt(after.totalCurrentSettlementProjectionAtomic!))
       .toBe(BigInt(before.totalCurrentSettlementProjectionAtomic!) - 10n * UNIT);
     const current = rows.map((r) => (r.peId === 'live-1' ? { ...r, mint_status: 'minted' } as PEHistoryDocument : r));
@@ -277,29 +277,40 @@ describe('readEconomicAccrualProjection on the meter — parity with the pure fo
     expect(read.totalPEs).toBe(0);
     expect(read.totalCurrentSettlementProjectionAtomic).toBe('0');
   });
+
+  it('refuses an open projection on a request without reading any retained acts', async () => {
+    const fake = createFakeFirestore();
+    await seedMeteredRows(fake, liveRows(), NOW, { legacyLiveTail: true });
+    const collections = jest.spyOn(fake, 'collection');
+    await expect(readEconomicAccrualProjection(db(fake), 'user-1', {
+      nowMs: NOW, settlementProjection: context(),
+    })).rejects.toThrow('economic_aggregate_projection_pending');
+    expect(collections).not.toHaveBeenCalledWith(METER_ACT_KEYS_COLLECTION);
+    expect(collections).not.toHaveBeenCalledWith(METER_BATCH_ACTS_COLLECTION);
+  });
 });
 
 describe('RED controls', () => {
   it('RED: a planted legacy pe_history row is never read', async () => {
     const fake = createFakeFirestore();
     await seedMeteredRows(fake, liveRows(), NOW, { legacyLiveTail: true });
-    const clean = await readEconomicAccrualProjection(db(fake), 'user-1', { nowMs: NOW, settlementProjection: context() });
+    const clean = await readEconomicAccrualProjection(db(fake), 'user-1', { nowMs: NOW, verifyLegacyTail: true, settlementProjection: context() });
     const legacy = row({ peId: 'legacy-1', ageMs: DAY });
     fake.store.set(`pe_history/${legacy.peId}`, {
       ...(legacy as unknown as Record<string, unknown>),
       economic_aggregate_applied: ECONOMIC_AGGREGATE_SCHEMA_VERSION,
     });
-    const withLegacy = await readEconomicAccrualProjection(db(fake), 'user-1', { nowMs: NOW, settlementProjection: context() });
+    const withLegacy = await readEconomicAccrualProjection(db(fake), 'user-1', { nowMs: NOW, verifyLegacyTail: true, settlementProjection: context() });
     expect(pick(withLegacy)).toEqual(pick(clean));
   });
 
   it('RED: an UNMARKED act key (in no total) is never projected; the same key marked is', async () => {
     const fake = createFakeFirestore();
     await seedMeteredRows(fake, liveRows(), NOW, { legacyLiveTail: true });
-    const base = await readEconomicAccrualProjection(db(fake), 'user-1', { nowMs: NOW, settlementProjection: context(1n, 1n) });
+    const base = await readEconomicAccrualProjection(db(fake), 'user-1', { nowMs: NOW, verifyLegacyTail: true, settlementProjection: context(1n, 1n) });
     const stray = row({ peId: 'stray', ageMs: DAY }); // eligible, unmarked
     seedActKeys(fake, [stray as unknown as Record<string, unknown>]);
-    const unmarked = await readEconomicAccrualProjection(db(fake), 'user-1', { nowMs: NOW, settlementProjection: context(1n, 1n) });
+    const unmarked = await readEconomicAccrualProjection(db(fake), 'user-1', { nowMs: NOW, verifyLegacyTail: true, settlementProjection: context(1n, 1n) });
     expect(unmarked.totalCurrentSettlementProjectionAtomic).toBe(base.totalCurrentSettlementProjectionAtomic);
     // CONTROL: mark it, and the tail does project it — the guard above is not vacuous.
     const key = fake.store.get(`${METER_ACT_KEYS_COLLECTION}/stray`)!;
@@ -307,7 +318,7 @@ describe('RED controls', () => {
       ...key,
       row: { ...(key.row as Record<string, unknown>), economic_aggregate_applied: ECONOMIC_AGGREGATE_SCHEMA_VERSION },
     });
-    const marked = await readEconomicAccrualProjection(db(fake), 'user-1', { nowMs: NOW, settlementProjection: context(1n, 1n) });
+    const marked = await readEconomicAccrualProjection(db(fake), 'user-1', { nowMs: NOW, verifyLegacyTail: true, settlementProjection: context(1n, 1n) });
     expect(BigInt(marked.totalCurrentSettlementProjectionAtomic!))
       .toBe(BigInt(base.totalCurrentSettlementProjectionAtomic!) + 10n * UNIT);
   });
@@ -319,7 +330,7 @@ describe('RED controls', () => {
     const stored = fake.store.get(key)!;
     (stored.roles as Record<string, Record<string, unknown>>).contributor.record_points_atomic = '1';
     fake.store.set(key, stored);
-    const read = await readEconomicAccrualProjection(db(fake), 'user-1', { nowMs: NOW, settlementProjection: context() });
+    const read = await readEconomicAccrualProjection(db(fake), 'user-1', { nowMs: NOW, verifyLegacyTail: true, settlementProjection: context() });
     expect(read.totalRecordPointsAtomic).not.toBe(referenceFold(rows, 'user-1', context()).totalRecordPointsAtomic);
   });
 });
@@ -347,8 +358,10 @@ describe('closed live tails: the read is the aggregate alone, whatever the act v
   const dropActKeys = async (fake: FakeFirestore): Promise<void> => {
     for (const id of meterActIds(fake.store)) await fake.collection(METER_ACT_KEYS_COLLECTION).doc(id).delete();
   };
-  const read = (fake: FakeFirestore, trace = emptyAggregateReadTrace()) =>
-    readEconomicAccrualProjection(db(fake), 'user-1', { nowMs: NOW, settlementProjection: context() }, trace);
+  const read = (fake: FakeFirestore, trace = emptyAggregateReadTrace(), verifyLegacyTail = false) =>
+    readEconomicAccrualProjection(db(fake), 'user-1', {
+      nowMs: NOW, settlementProjection: context(), verifyLegacyTail,
+    }, trace);
 
   it('a new identity is born closed: no act is read, and the result equals the reference fold', async () => {
     const fake = createFakeFirestore();
@@ -368,17 +381,17 @@ describe('closed live tails: the read is the aggregate alone, whatever the act v
     const fake = createFakeFirestore();
     await seedMeteredRows(fake, liveRows(), NOW, { legacyLiveTail: true });
     const trace = emptyAggregateReadTrace();
-    const open = await read(fake, trace);
+    const open = await read(fake, trace, true);
     expect(trace.openTailRoles).toBeGreaterThan(0);
     await dropActKeys(fake);
-    expect(BigInt((await read(fake)).totalCurrentSettlementProjectionAtomic!))
+    expect(BigInt((await read(fake, undefined, true)).totalCurrentSettlementProjectionAtomic!))
       .toBeLessThan(BigInt(open.totalCurrentSettlementProjectionAtomic!));
   });
 
   it('closing a pre-close tail keeps every number, and the closed read no longer reads acts', async () => {
     const fake = createFakeFirestore();
     const rows = await seedMeteredRows(fake, liveRows(), NOW, { legacyLiveTail: true });
-    const before = await read(fake);
+    const before = await read(fake, undefined, true);
     for (const identity of ['user-1', 'agent-7', 'user-2']) for (const role of ['contributor', 'beneficiary'] as const) {
       const { outcome } = await closeLiveTail(db(fake), identity, role, { apply: true });
       expect(['closed', 'already_closed']).toContain(outcome);
@@ -436,8 +449,10 @@ describe('closed live tails: the read is the aggregate alone, whatever the act v
       row({ peId: 'ben-8', ageMs: DAY, userId: 'agent-8', beneficiary: 'user-1', agentShareBps: 2000 }),
     ];
     await seedMeteredRows(fake, agentRows, NOW, { legacyLiveTail: true });
-    const earn = async () => (await fetchAgentPEActivity(db(fake), 'agent-7', 5, { beneficiaryUserId: 'user-1', projectionContext: context() })).beneficiary?.projectedPendingPvtAtomic;
-    const folded = await earn(); // open tail: folds agent-7's live acts
+    const earn = async (verifyLegacyTail = false) => (await fetchAgentPEActivity(db(fake), 'agent-7', 5, {
+      beneficiaryUserId: 'user-1', projectionContext: context(), verifyLegacyTail,
+    })).beneficiary?.projectedPendingPvtAtomic;
+    const folded = await earn(true); // open tail: folds agent-7's live acts
     expect(BigInt(folded!)).toBeGreaterThan(0n);
     await closeLiveTail(db(fake), 'user-1', 'beneficiary', { apply: true });
     expect(await earn()).toBe(folded);
@@ -451,10 +466,12 @@ describe('closed live tails: the read is the aggregate alone, whatever the act v
       row({ peId: 'bc-2', ageMs: 2 * DAY, userId: 'agent-7', beneficiary: 'user-1', agentShareBps: 3000 }),
       row({ peId: 'bc-8', ageMs: DAY, userId: 'agent-8', beneficiary: 'user-1', agentShareBps: 2000 }),
     ];
-    const earn = async (fake: FakeFirestore) => (await fetchAgentPEActivity(db(fake), 'agent-7', 5, { beneficiaryUserId: 'user-1', projectionContext: context() })).beneficiary?.projectedPendingPvtAtomic;
+    const earn = async (fake: FakeFirestore, verifyLegacyTail = false) => (await fetchAgentPEActivity(db(fake), 'agent-7', 5, {
+      beneficiaryUserId: 'user-1', projectionContext: context(), verifyLegacyTail,
+    })).beneficiary?.projectedPendingPvtAtomic;
     const legacy = createFakeFirestore();
     await seedMeteredRows(legacy, agentRows, NOW, { legacyLiveTail: true });
-    const folded = await earn(legacy);
+    const folded = await earn(legacy, true);
     expect(BigInt(folded!)).toBeGreaterThan(0n);
     const born = createFakeFirestore();
     await seedMeteredRows(born, agentRows, NOW);

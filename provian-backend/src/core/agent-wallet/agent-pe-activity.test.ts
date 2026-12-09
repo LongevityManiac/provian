@@ -175,6 +175,7 @@ describe('fetchAgentPEActivity — beneficiary view', () => {
   it('sums the human 80% share over the live acts and counts from the running total', async () => {
     const res = await fetchAgentPEActivity(db(seeded()), AGENT_ID, 10, {
       beneficiaryUserId: HUMAN_ID,
+      verifyLegacyTail: true,
       projectionContext: projectionContext(1n, 1n),
     });
     expect(res.beneficiary!.peCount).toBe(3); // this agent's entry, not the unrelated agent's 9
@@ -189,6 +190,7 @@ describe('fetchAgentPEActivity — beneficiary view', () => {
   it('RED: attribution is per-human — OTHER_HUMAN sees only b3', async () => {
     const res = await fetchAgentPEActivity(db(seeded()), AGENT_ID, 10, {
       beneficiaryUserId: OTHER_HUMAN,
+      verifyLegacyTail: true,
       projectionContext: projectionContext(1n, 1n),
     });
     expect(res.beneficiary!.peCount).toBe(1);
@@ -206,6 +208,18 @@ describe('fetchAgentPEActivity — beneficiary view', () => {
     expect(res.beneficiary!.projectedPendingPvt).toBeNull();
     expect(res.beneficiary!.projectedPendingPvtAtomic).toBeNull();
     expect(res.entries).toEqual([]);
+  });
+
+  it('keeps the running count when a required aggregate is missing without reading agent history', async () => {
+    const fake = seeded();
+    const collections = jest.spyOn(fake, 'collection');
+    const { beneficiary } = await fetchAgentPEActivity(db(fake), AGENT_ID, 10, {
+      beneficiaryUserId: HUMAN_ID,
+      projectionContext: projectionContext(1n, 1n),
+    });
+    expect(beneficiary).toMatchObject({ peCount: 3, projectedPendingPvtAtomic: null });
+    expect(collections).not.toHaveBeenCalledWith(METER_ACT_KEYS_COLLECTION);
+    expect(collections).not.toHaveBeenCalledWith(METER_BATCH_ACTS_COLLECTION);
   });
 
   // RED / empty-population control: a non-empty live set with NOTHING routed to this human →
@@ -243,6 +257,7 @@ describe('fetchAgentPEActivity — beneficiary view', () => {
     moveToActPage(fake, ['b1', 'b3']);
     const res = await fetchAgentPEActivity(db(fake), AGENT_ID, 10, {
       beneficiaryUserId: HUMAN_ID,
+      verifyLegacyTail: true,
       projectionContext: projectionContext(1n, 1n),
     });
     expect(res.beneficiary!.projectedPendingPvtAtomic).toBe((16n * UNIT).toString(10)); // b1 (page) + b2 (key)
@@ -253,6 +268,7 @@ describe('fetchAgentPEActivity — beneficiary view', () => {
     for (const path of moveToActPage(fake, ['b1', 'b3'])) fake.store.delete(path);
     const res = await fetchAgentPEActivity(db(fake), AGENT_ID, 10, {
       beneficiaryUserId: HUMAN_ID,
+      verifyLegacyTail: true,
       projectionContext: projectionContext(1n, 1n),
     });
     expect(res.beneficiary!.projectedPendingPvtAtomic).toBe((8n * UNIT).toString(10)); // b2 only

@@ -8,13 +8,10 @@
  * PE METER : the relay no longer stores PEs, so nothing here reads a
  * per-PE collection or walks an agent's history:
  * - the count is the agent's running total (`actor_stats_v1.pe_count`, applied once per act);
- * - the recent-activity entries are the agent's live act keys (≤31 days), newest first, behind
- * the caller's limit — priced rows (type, time, disposition), never content;
  * - the beneficiary view's count is the human's running total of this agent's acts that named
- * them as beneficiary (`actor_meter_totals_v1`), and its pending projection is the SAME
- * eligible-only settlement projection the dashboard uses, folded over the
- * agent's live act keys (unminted earnings live there: standard earnings settle on a schedule Provian sets, currently every 30 days, Genesis daily, or on demand
- * through the $1 payout).
+ *   them as beneficiary (`actor_meter_totals_v1`). The human's economic aggregate holds the
+ *   agent's current inputs for the same pending settlement projection the dashboard uses.
+ * Recent activity is filed on the owner's device.
  * There is no `hidden` flag any more: hiding a PE is a display choice on the owner's device.
  */
 
@@ -29,7 +26,6 @@ import {
   parseSignedAtomic,
 } from '../pvt/policy/economic-aggregate';
 import {
-  listRecentActKeys,
   readActorPeCount,
   streamLiveActKeys,
 } from '../meter/owner-reads';
@@ -108,6 +104,8 @@ export async function fetchAgentPEActivity(
     readonly beneficiaryUserId?: string | null;
     /** Live PVT9-native settlement factors; `null` = fail-closed → projection numbers null. */
     readonly projectionContext?: CurrentSettlementProjectionContext | null;
+    /** Offline migration parity only. Relay requests use the human's stored per-agent sums. */
+    readonly verifyLegacyTail?: boolean;
   },
 ): Promise<AgentPEActivity> {
   const beneficiaryUserId = opts?.beneficiaryUserId ?? null;
@@ -135,8 +133,8 @@ export async function fetchAgentPEActivity(
       // The human's aggregate keeps this agent's share already summed (its beneficiary input by
       // acting identity: every retained act naming the human, and every unsettled batch total),
       // so once the human's beneficiary role is closed this is one point read, whatever the
-      // agent's act volume. A role not yet closed folds the agent's live acts as before.
-      let inputSum: SettlementInputAtomic = ZERO_SETTLEMENT_INPUT;
+      // agent's act volume. Live acts are read only by the offline migration comparison.
+      let inputSum: SettlementInputAtomic | null = null;
       const human = await readBeneficiaryTotals(db, ECONOMIC_AGGREGATE_COLLECTION, beneficiaryUserId, [
         'schema_version',
         'roles.beneficiary.frozen_through_ms',
@@ -151,26 +149,32 @@ export async function fetchAgentPEActivity(
           rated: parseSignedAtomic(humanBeneficiary.beneficiary_input_rated_by_actor_atomic?.[agentId]),
           fixed: parseSignedAtomic(humanBeneficiary.beneficiary_input_fixed_by_actor_atomic?.[agentId]),
         };
-      } else {
+      } else if (opts?.verifyLegacyTail === true) {
+        let legacy: SettlementInputAtomic = ZERO_SETTLEMENT_INPUT;
         await streamLiveActKeys(db, 'actor_id', agentId, 0, (key) => {
           const row = key.row ?? {};
           if (!isForThisHuman(row)) return;
           const input = projectCurrentSettlementInputAtomic(
             row as unknown as PEHistoryDocument, 'beneficiary', projectionContext.projectedAtMs,
           );
-          if (input !== null) inputSum = addSettlementInput(inputSum, input);
+          if (input !== null) legacy = addSettlementInput(legacy, input);
         });
         const batches = await db.collection('meter_batches_v1').where('actor_id', '==', agentId)
           .where('per_batch_pricing', '==', true).where('economic_settled', '==', false).get();
         for (const batch of batches.docs) {
           for (const total of (batch.data().economic_totals ?? []) as import('../meter/batch-economics').BatchEconomicTotal[]) {
             if (total.role === 'beneficiary' && total.identity === beneficiaryUserId) {
-              inputSum = addSettlementInput(inputSum, { rated: BigInt(total.rated), fixed: BigInt(total.fixed) });
+              legacy = addSettlementInput(legacy, { rated: BigInt(total.rated), fixed: BigInt(total.fixed) });
             }
           }
         }
+        inputSum = legacy;
+      } else if (!human.exists && !(typeof count === 'number' && count > 0)) {
+        inputSum = ZERO_SETTLEMENT_INPUT;
       }
-      projectedPendingPvtAtomic = applyGlobalMintRate(inputSum, projectionContext.globalMintRate).toString(10);
+      if (inputSum !== null) {
+        projectedPendingPvtAtomic = applyGlobalMintRate(inputSum, projectionContext.globalMintRate).toString(10);
+      }
     }
     beneficiary = {
       peCount: typeof count === 'number' && Number.isFinite(count) ? count : 0,

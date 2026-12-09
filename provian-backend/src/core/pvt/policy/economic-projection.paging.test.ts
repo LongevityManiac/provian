@@ -89,7 +89,7 @@ async function read(db: FakeFirestore) {
   const trace = emptyAggregateReadTrace();
   const result = await readEconomicAccrualProjection(db as unknown as Firestore, USER, {
     nowMs: NOW,
-    settlementProjection: { projectedAtMs: NOW, globalMintRate: disclosedRationalFactor(1n, 1n, 'test', 'block:1') },
+    verifyLegacyTail: true, settlementProjection: { projectedAtMs: NOW, globalMintRate: disclosedRationalFactor(1n, 1n, 'test', 'block:1') },
   }, trace);
   return { ...result, tailActKeys: trace.tailActKeys };
 }
