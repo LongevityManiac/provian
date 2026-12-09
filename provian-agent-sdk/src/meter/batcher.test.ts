@@ -657,12 +657,38 @@ describe('sealed copies for the linked human', () => {
       expect(resend.mock.calls[0][0]).toBe(batches[30].batch_hash);
       expect(resend.mock.calls[1][0]).toBe(batches[31].batch_hash);
       const posts = relay.batchPosts().length;
+      const resume = await store.transitCursor();
+      attempts = 0;
+      resend.mockClear();
       relay.now += 3_600_000; await next.tick();
+      expect(resend.mock.calls[0][0]).toBe(resume);
       expect(relay.batchPosts()).toHaveLength(posts);
       expect(posts).toBe(32);
       expect((await store.transitAcknowledged()).size).toBe(0);
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }, 20_000);
+
+  it('leaves the outbox local while the phone is away and keeps daily metering independent', async () => {
+    const human = deriveMessageKeyPair('11'.repeat(32));
+    const store = new MemoryPeStore(TEST_DEVICE_ID);
+    const relay = new FakeMeterRelay();
+    relay.sealTargets = [{ to: 'linked_human', party_id: 'wallet_human', pubkey_b64u: human.pubkeyB64u, key_version: 1 }];
+    await recordN(store, 1);
+    await batcherFor(store, relay).flush();
+    const resend = vi.fn(async () => ({ status: 429, body: { error: 'mailbox_recipient_away' }, error: null }));
+    const daemon = new MeterBatcher({ store, transport: { ...transportFor(relay), resendTransit: resend }, now: () => relay.now });
+    await daemon.tick();
+    expect(resend).toHaveBeenCalledTimes(1);
+    relay.now += 3_600_000;
+    await daemon.tick();
+    expect(resend).toHaveBeenCalledTimes(1);
+    await recordN(store, 1);
+    relay.now += 23 * 3_600_000;
+    await daemon.tick();
+    expect(resend).toHaveBeenCalledTimes(2);
+    expect(relay.batchPosts()).toHaveLength(2);
+    expect((await store.listBatches())[0].transit).toHaveLength(1);
+  });
 
   it('does not resend old ciphertext to a replacement beneficiary', async () => {
     const human = deriveMessageKeyPair('11'.repeat(32));

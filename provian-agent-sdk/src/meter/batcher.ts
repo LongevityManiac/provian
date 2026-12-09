@@ -217,6 +217,7 @@ export class MeterBatcher {
   private sealTargetsAtMs = 0;
   private noKeyLogged = false;
   private nextSendAtMs = 0;
+  private nextTransitAtMs = 0;
   private nextProofsAtMs = 0;
   /** When the mailbox was last checked; it is due again after its interval (longer while idle). */
   private lastMailboxAtMs = Number.NEGATIVE_INFINITY;
@@ -242,7 +243,9 @@ export class MeterBatcher {
     this.ticking = true;
     try {
       const now = this.now();
-      if (now >= this.nextSendAtMs) {
+      const meteringDue = now >= this.nextSendAtMs;
+      const transitDue = now >= this.nextTransitAtMs;
+      if (meteringDue || transitDue) {
         const release = this.acquireSendLock();
         if (release === null) {
           // Another process on this machine (a pre-presentation flush) is sending this chain.
@@ -250,13 +253,21 @@ export class MeterBatcher {
             this.sendLockHeldLogged = true;
             this.log('warn', 'pe meter: another process holds this device\'s send lock; looking again every minute');
           }
-          this.nextSendAtMs = this.now() + METER_SEND_LOCK_RETRY_MS;
+          const retryAt = this.now() + METER_SEND_LOCK_RETRY_MS;
+          if (meteringDue) this.nextSendAtMs = retryAt;
+          if (transitDue) this.nextTransitAtMs = retryAt;
         } else {
           this.sendLockHeldLogged = false;
           try {
-            await this.resendUnacknowledged();
-            const report = await this.sendPending();
-            this.nextSendAtMs = report.retryAtMs ?? this.now() + METER_BATCH_INTERVAL_MS;
+            if (transitDue) {
+              await this.resendUnacknowledged().catch((err: unknown) => {
+                this.log('warn', 'pe meter: transit replay will retry', { error: (err as Error).message });
+              });
+            }
+            if (meteringDue) {
+              const report = await this.sendPending();
+              this.nextSendAtMs = report.retryAtMs ?? this.now() + METER_BATCH_INTERVAL_MS;
+            }
           } finally {
             release();
           }
@@ -689,6 +700,7 @@ export class MeterBatcher {
 
   /** Storage redelivery is separate from pricing: it never builds another earning batch. */
   async resendUnacknowledged(): Promise<{ resent: number; acknowledged: number }> {
+    this.nextTransitAtMs = this.now() + METER_BATCH_INTERVAL_MS;
     const send = this.transport.resendTransit;
     if (!send) return { resent: 0, acknowledged: 0 };
     const acked = await this.store.transitAcknowledged?.() ?? new Set<string>();
@@ -708,6 +720,11 @@ export class MeterBatcher {
       // batch so one bad copy cannot starve the rest. The failed copy remains in the outbox.
       this.nextTransitHash = result.status === 429 ? batch.batch_hash : batches[(index + 1) % batches.length].batch_hash;
       await this.store.setTransitCursor?.(this.nextTransitHash);
+      if (result.status === 429 && (!isRecord(result.body) || result.body.error !== 'mailbox_recipient_away')) {
+        // Continue a live delivery at the next transport rate window. A phone that
+        // is still away stays on the daily cadence, regardless of its backlog.
+        this.nextTransitAtMs = this.now() + METER_MAILBOX_INTERVAL_MS;
+      }
       if (result.status !== 200 || !isRecord(result.body)) break;
       resent++;
       if (result.body.complete === true) {
