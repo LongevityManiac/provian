@@ -19,6 +19,7 @@ import { scriptDb } from './lib/script-db';
 import { COMMONS_COLLECTIONS } from '../src/core/commons/types';
 import { HIDDEN_MODERATION } from '../src/core/commons/public-visibility';
 import { invalidateHiddenAccountMembership } from '../src/core/commons/hidden-accounts-projection';
+import { invalidatePublicRecordHistory } from '../src/core/public-record/history-snapshot';
 
 const db = scriptDb();
 
@@ -64,6 +65,7 @@ async function main(): Promise<void> {
     const page = refs.slice(i, i + 400);
     if (page.some(ref => [COMMONS_COLLECTIONS.PROFILES, 'wallets', 'agent_wallets'].includes(ref.parent.id))) {
       invalidateHiddenAccountMembership(db, batch);
+      invalidatePublicRecordHistory(db, batch);
     }
     for (const ref of page) {
       batch.update(ref, hide

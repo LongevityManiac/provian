@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { FieldValue, Timestamp, type DocumentData, type Firestore, type WriteBatch } from 'firebase-admin/firestore';
+import { FieldValue, Timestamp, type Firestore, type WriteBatch } from 'firebase-admin/firestore';
 import { isPrivateFirestore, privateStorageId, rawPrivateFirestore } from '../provenance/private-store';
 import type { HiddenAccounts } from './hidden-accounts';
 
@@ -11,22 +11,36 @@ function memberId(generation: string, id: string): string {
   return privateStorageId(MEMBERSHIP, JSON.stringify([generation, id]));
 }
 
-function newerObservation(prior: DocumentData | undefined, started: number): boolean {
-  const invalidatedAt = prior?.invalidated_at;
-  return prior?.observed_at >= started || invalidatedAt instanceof Timestamp && invalidatedAt.toMillis() >= started;
+interface VisibilityObservation {
+  readonly updatedAt: unknown;
+  readonly invalidatedAt: unknown;
+}
+
+function sameFence(actual: unknown, observed: unknown): boolean {
+  return actual === observed || (actual instanceof Timestamp && observed instanceof Timestamp && actual.isEqual(observed));
+}
+
+export async function observeHiddenAccountVisibility(db: Firestore): Promise<VisibilityObservation> {
+  const collection = db.collection(MEMBERSHIP);
+  const [current, fence] = await db.getAll(collection.doc('current'), collection.doc('visibility'));
+  return { updatedAt: fence.get('updated_at'), invalidatedAt: current.get('invalidated_at') };
 }
 
 /** Prepare the membership once for all public readers. Document ids carry only keyed hashes. */
-export async function publishHiddenAccountMembership(db: Firestore, hidden: HiddenAccounts, started: number): Promise<void> {
+export async function publishHiddenAccountMembership(db: Firestore, hidden: HiddenAccounts, started: number,
+  observed: VisibilityObservation = { updatedAt: undefined, invalidatedAt: undefined }): Promise<void> {
   const collection = db.collection(MEMBERSHIP);
   const head = collection.doc('current');
+  const visibility = collection.doc('visibility');
   const retirement = db.collection(RETIREMENT);
   const ids = [...hidden.ids].sort();
   const stamp = createHash('sha256').update(JSON.stringify(ids)).digest('hex');
   const needsRows = await db.runTransaction(async tx => {
-    const prior = (await tx.get(head)).data();
-    if (newerObservation(prior, started)) return false;
-    if (prior?.fingerprint !== stamp || prior?.invalidated_at !== undefined) return true;
+    const [headSnapshot, fence] = await Promise.all([tx.get(head), tx.get(visibility)]);
+    const prior = headSnapshot.data();
+    if (!sameFence(fence.get('updated_at'), observed.updatedAt) || !sameFence(prior?.invalidated_at, observed.invalidatedAt)
+      || (prior?.observed_at ?? 0) >= started) return false;
+    if (prior?.fingerprint !== stamp || prior?.invalidated_at !== undefined || !sameFence(prior?.visibility_at, observed.updatedAt)) return true;
     tx.set(head, { observed_at: started }, { merge: true });
     return false;
   });
@@ -41,13 +55,16 @@ export async function publishHiddenAccountMembership(db: Firestore, hidden: Hidd
       await batch.commit();
     }
     await db.runTransaction(async tx => {
-      const prior = (await tx.get(head)).data();
-      if (newerObservation(prior, started) || Date.now() >= deleteAfter) return;
-      if (prior?.fingerprint === stamp && prior?.invalidated_at === undefined) {
+      const [headSnapshot, fence] = await Promise.all([tx.get(head), tx.get(visibility)]);
+      const prior = headSnapshot.data();
+      if (!sameFence(fence.get('updated_at'), observed.updatedAt) || !sameFence(prior?.invalidated_at, observed.invalidatedAt)
+        || (prior?.observed_at ?? 0) >= started || Date.now() >= deleteAfter) return;
+      if (prior?.fingerprint === stamp && prior?.invalidated_at === undefined && sameFence(prior?.visibility_at, observed.updatedAt)) {
         tx.set(head, { observed_at: started }, { merge: true });
         return;
       }
-      tx.set(head, { generation, fingerprint: stamp, observed_at: started, previous: prior?.generation ?? null });
+      tx.set(head, { generation, fingerprint: stamp, observed_at: started, previous: prior?.generation ?? null,
+        ...(observed.updatedAt === undefined ? {} : { visibility_at: observed.updatedAt }) });
       tx.delete(orphan);
       if (typeof prior?.previous === 'string') tx.set(retirement.doc(prior.previous), { delete_after_ms: deleteAfter });
     });
@@ -62,7 +79,9 @@ export async function publishHiddenAccountMembership(db: Firestore, hidden: Hidd
 }
 
 export function invalidateHiddenAccountMembership(db: Firestore, batch: WriteBatch): void {
-  batch.set(db.collection(MEMBERSHIP).doc('current'), { invalidated_at: FieldValue.serverTimestamp() }, { merge: true });
+  const collection = db.collection(MEMBERSHIP);
+  batch.set(collection.doc('current'), { invalidated_at: FieldValue.serverTimestamp() }, { merge: true });
+  batch.set(collection.doc('visibility'), { updated_at: FieldValue.serverTimestamp() });
 }
 
 /** Check only the known ids on a response page. A deployment can prepare the view before switching readers. */
@@ -76,10 +95,12 @@ export async function readHiddenAccountMembership(
   const raw = rawPrivateFirestore(db as Firestore);
   const collection = raw.collection(MEMBERSHIP);
   return raw.runTransaction(async tx => {
-    const head = await tx.get(collection.doc('current'));
-    if (head.get('invalidated_at') !== undefined) throw new Error('public_visibility_unavailable');
+    const [head, fence] = await tx.getAll(collection.doc('current'), collection.doc('visibility'));
+    if (head.get('invalidated_at') !== undefined || !sameFence(head.get('visibility_at'), fence.get('updated_at'))) {
+      throw new Error('public_visibility_unavailable');
+    }
     const generation: unknown = head.get('generation');
-    if (typeof generation !== 'string') return null;
+    if (typeof generation !== 'string') throw new Error('public_visibility_unavailable');
     const byRef = new Map(requested.map(id => [memberId(generation, id), id]));
     const snapshots = await tx.getAll(...[...byRef.keys()].map(key => collection.doc(key)));
     return { ids: new Set(snapshots.flatMap(doc => doc.exists && byRef.has(doc.id) ? [byRef.get(doc.id)!] : [])) };

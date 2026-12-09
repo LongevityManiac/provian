@@ -11,7 +11,7 @@
  *   GET /:identifier/profile
  *   GET /:identifier/provenance
  */
-import { readPublicRecordHistory } from '../core/public-record/history-snapshot';
+import { assertPublicRecordHistoryVisible, PublicRecordHistoryUnavailableError, readPublicRecordHistory, readPublicRecordHistoryState } from '../core/public-record/history-snapshot';
 
 import { Router, Request, Response } from 'express';
 import type { Firestore } from 'firebase-admin/firestore';
@@ -23,6 +23,7 @@ import { isTestPlatformWallet } from '../core/pvt/genesis-award-state-machine';
 import { readActorStats } from '../core/pvt/actor-stats';
 import { readActorMeterTotals } from '../core/meter/actor-meter-totals';
 import { isAgentWalletHidden, isHiddenAccount, loadHiddenAccounts } from '../core/commons/hidden-accounts';
+import { isPrivateFirestore } from '../core/provenance/private-store';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -621,18 +622,20 @@ export async function loadCommonsSignal(db: Firestore, walletId: string | null):
  * the public record, which counted only the free `commons_vouches`. Burn-vouch
  * rows key the TARGET by agent_id (`core/commons/burn-vouch.ts`), not wallet_id.
  */
-export async function loadBurnVouchCount(db: Firestore, agentId: string | null): Promise<number> {
+export async function loadBurnVouchCount(db: Firestore, agentId: string | null, generation?: string): Promise<number> {
   if (!agentId) return 0;
 
   try {
-    const snapshot = await readPublicRecordHistory(db, null, agentId);
+    const snapshot = await readPublicRecordHistory(db, null, agentId, generation);
     if (snapshot) return snapshot.vouches;
+    if (isPrivateFirestore(db)) throw new PublicRecordHistoryUnavailableError();
     const snap = await db.collection('commons_burn_vouches').where('target_agent_id', '==', agentId).get();
     if (snap.empty) return 0;
     const hidden = await loadHiddenAccounts(db);
     // A vouch given by a hidden account is off every public surface, so it is off this count too.
     return snap.docs.filter((d) => !isHiddenAccount(hidden, (d.data() as { voucher_wallet_id?: unknown }).voucher_wallet_id)).length;
   } catch (error) {
+    if (error instanceof PublicRecordHistoryUnavailableError) throw error;
     console.warn('[AgentProfile] Burn-vouch signal unavailable:', error);
     return 0;
   }
@@ -952,8 +955,9 @@ export function createAgentProfileRouter(deps: AgentProfileDeps): Router {
         return;
       }
 
-      // v2 excludes platform:test identities from every public lookup.
-      const cacheKey = `agent_profile:v2:${identifier}`;
+      const historyState = await readPublicRecordHistoryState(db);
+      if (historyState === null && isPrivateFirestore(db)) throw new PublicRecordHistoryUnavailableError();
+      const cacheKey = `agent_profile:v3:${historyState?.generation ?? 'legacy'}:${identifier}`;
       // An account hidden on its profile or wallet document (moderation, prelaunch fixture) has no
       // public profile: it answers 404 with the body an unknown identifier gets. Check the wallet
       // on cache hits so hiding takes effect immediately.
@@ -967,6 +971,7 @@ export function createAgentProfileRouter(deps: AgentProfileDeps): Router {
           answerHidden();
           return;
         }
+        await assertPublicRecordHistoryVisible(db, historyState);
         res.json(cached);
         return;
       }
@@ -991,7 +996,7 @@ export function createAgentProfileRouter(deps: AgentProfileDeps): Router {
         // `commons_vouches` rows are not counted (the free vouch path is
         // retired). vouch_count and burn_vouch_count both derive from
         // commons_burn_vouches.
-        loadBurnVouchCount(db, resolved.agentId),
+        loadBurnVouchCount(db, resolved.agentId, historyState?.generation),
         loadArtifactSignal(db, resolved.walletId),
         loadIdentitySignal(db, resolved),
         loadBondSignal(db, resolved.walletId),
@@ -1011,8 +1016,13 @@ export function createAgentProfileRouter(deps: AgentProfileDeps): Router {
       });
 
       await cache.set(cacheKey, response, CACHE_TTL_SECONDS);
+      await assertPublicRecordHistoryVisible(db, historyState);
       res.json(response);
     } catch (error) {
+      if (error instanceof PublicRecordHistoryUnavailableError) {
+        res.status(503).json({ error: error.message });
+        return;
+      }
       console.error('[AgentProfile] Error:', error);
       res.status(500).json({ error: 'Profile lookup failed' });
     }

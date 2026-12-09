@@ -42,7 +42,8 @@ import {
   summarizeChainVerifiedActivity,
   type ChainVerifiedActivitySummary,
 } from '../core/public-record/financial-activity';
-import { readPublicRecordHistory } from '../core/public-record/history-snapshot';
+import { assertPublicRecordHistoryVisible, PublicRecordHistoryUnavailableError, readPublicRecordHistory, readPublicRecordHistoryState } from '../core/public-record/history-snapshot';
+import { isPrivateFirestore } from '../core/provenance/private-store';
 import { stripTier3Fields } from '../core/commons/publication';
 import { isAgentRecordDiscoveryAdmissible } from './middleware/public-launch-gate';
 import { PE_CATEGORIES } from '../core/pvt/pe-weight-framework';
@@ -430,10 +431,14 @@ async function loadRecord(
   cache: RedisCache,
   identifier: string,
 ): Promise<ProvenanceRecordResponse> {
-  // A new cache namespace prevents old address-group disclosures from reappearing.
-  const cacheKey = `agent_record:v3:${identifier}`;
+  const historyState = await readPublicRecordHistoryState(db);
+  if (historyState === null && isPrivateFirestore(db)) throw new PublicRecordHistoryUnavailableError();
+  const cacheKey = `agent_record:v4:${historyState?.generation ?? 'legacy'}:${identifier}`;
   const cached = await cache.get<ProvenanceRecordResponse>(cacheKey);
-  if (cached) return cached;
+  if (cached) {
+    await assertPublicRecordHistoryVisible(db, historyState);
+    return cached;
+  }
 
   const subject = await resolveRecordSubject(db, identifier);
   if (!subject.found || !subject.resolved) {
@@ -443,8 +448,9 @@ async function loadRecord(
   }
 
   const resolved = subject.resolved;
-  const history = readPublicRecordHistory(db, resolved.walletId, resolved.agentId ?? null).then(async snapshot => {
+  const history = readPublicRecordHistory(db, resolved.walletId, resolved.agentId ?? null, historyState?.generation).then(async snapshot => {
     if (snapshot) return snapshot;
+    if (isPrivateFirestore(db)) throw new PublicRecordHistoryUnavailableError();
     const [court, promises, vouches] = await Promise.all([
       loadCourtSummary(db, resolved.walletId),
       loadPromiseSummary(db, resolved.walletId),
@@ -480,6 +486,7 @@ async function loadRecord(
   });
 
   await cache.set(cacheKey, response, RECORD_CACHE_TTL_SECONDS);
+  await assertPublicRecordHistoryVisible(db, historyState);
   return response;
 }
 
@@ -602,6 +609,10 @@ export function createAgentRecordRouter(deps: AgentRecordDeps): Router {
       const record = await loadRecord(db, cache, identifier);
       res.status(record.found ? 200 : 404).json(record);
     } catch (error) {
+      if (error instanceof PublicRecordHistoryUnavailableError) {
+        res.status(503).json({ error: error.message });
+        return;
+      }
       console.error('[AgentRecord] Error:', error);
       res.status(500).json({ error: 'Record lookup failed' });
     }
@@ -628,6 +639,10 @@ export function createAgentRecordRouter(deps: AgentRecordDeps): Router {
       res.set('Content-Type', 'image/svg+xml; charset=utf-8');
       res.status(200).send(svg);
     } catch (error) {
+      if (error instanceof PublicRecordHistoryUnavailableError) {
+        res.status(503).json({ error: error.message });
+        return;
+      }
       console.error('[AgentRecord] Badge error:', error);
       res.status(500).json({ error: 'Badge render failed' });
     }

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
-import type { Firestore } from 'firebase-admin/firestore';
-import { isHiddenAccount, loadHiddenAccounts } from '../commons/hidden-accounts';
-import { visitQueryDocuments } from '../provenance/private-store';
+import { FieldValue, Timestamp, type Firestore, type WriteBatch } from 'firebase-admin/firestore';
+import { computeHiddenAccounts, isHiddenAccount } from '../commons/hidden-accounts';
+import { isPrivateFirestore, visitQueryDocuments } from '../provenance/private-store';
 
 const SNAPSHOTS = 'public_record_history_v1';
 const RETIREMENT = 'public_record_history_retirement_v1';
@@ -44,24 +44,42 @@ function keyOf(generation: string, scope: 'wallet' | 'agent', identity: string):
   return createHash('sha256').update(JSON.stringify([generation, scope, identity])).digest('hex');
 }
 
+function sameVisibility(observed: unknown, visibilityAt: Timestamp | null): boolean {
+  return visibilityAt === null ? observed == null : observed instanceof Timestamp && observed.isEqual(visibilityAt);
+}
+
+function visibilityTime(value: unknown): Timestamp | null {
+  if (value == null) return null;
+  if (!(value instanceof Timestamp)) throw new PublicRecordHistoryUnavailableError();
+  return value;
+}
+
+export function invalidatePublicRecordHistory(db: Firestore, batch: WriteBatch): void {
+  // The old publisher replaces the head. Keep moderation in its own document.
+  batch.set(db.collection(SNAPSHOTS).doc('visibility'), { updated_at: FieldValue.serverTimestamp() });
+}
+
 /** Scheduled census of the public totals. Private rows contribute only their existing counts. */
 export async function refreshPublicRecordHistory(db: Firestore, nowMs = Date.now()): Promise<void> {
   const collection = db.collection(SNAPSHOTS);
   const head = collection.doc('current');
+  const visibility = collection.doc('visibility');
   const retirement = db.collection(RETIREMENT);
   const marker = collection.doc('refresh');
   const period = Math.floor(nowMs / REFRESH_INTERVAL_MS);
   const admitted = await db.runTransaction(async tx => {
-    const prior: unknown = (await tx.get(marker)).get('period');
-    if (typeof prior === 'number' && prior >= period) return false;
+    const [lastRun, fence] = await tx.getAll(marker, visibility);
+    const prior: unknown = lastRun.get('period');
+    if (typeof prior === 'number' && prior >= period) return null;
     tx.set(marker, { period });
-    return true;
+    return { visibilityAt: visibilityTime(fence.get('updated_at')) };
   });
-  if (!admitted) return;
+  if (admitted === null) return;
+  const { visibilityAt } = admitted;
   const wallets = new Map<string, WalletHistory>();
   const vouches = new Map<string, number>();
   const wallet = (id: string) => element(wallets, id, () => ({ court: emptyCourtSummary(), promises: emptyPromiseSummary() }));
-  const hidden = await loadHiddenAccounts(db, nowMs);
+  const hidden = await computeHiddenAccounts(db);
 
   await Promise.all([
     visitQueryDocuments(db.collection('commons_burn_vouches'), (doc) => {
@@ -112,7 +130,15 @@ export async function refreshPublicRecordHistory(db: Firestore, nowMs = Date.now
   for (const row of [...vouches].sort(byKey)) stamp.update(JSON.stringify(row));
   const fingerprint = stamp.digest('hex');
 
-  if ((await head.get()).get('fingerprint') !== fingerprint) {
+  const needsRows = await db.runTransaction(async tx => {
+    const [snapshot, fence] = await tx.getAll(head, visibility);
+    const prior = snapshot.data();
+    if (!sameVisibility(fence.get('updated_at'), visibilityAt) || (prior?.observed_at ?? 0) >= nowMs) return false;
+    if (prior?.fingerprint !== fingerprint || !sameVisibility(prior.visibility_at, visibilityAt)) return true;
+    tx.set(head, { observed_at: nowMs }, { merge: true });
+    return false;
+  });
+  if (needsRows) {
     const generation = randomUUID();
     const job = retirement.doc(generation);
     const deleteAfter = nowMs + RETIREMENT_DELAY_MS;
@@ -123,9 +149,15 @@ export async function refreshPublicRecordHistory(db: Firestore, nowMs = Date.now
     for (const [id, count] of vouches) writes.push(writer.set(collection.doc(keyOf(generation, 'agent', id)), { generation, count }));
     await Promise.all([writer.close(), ...writes]);
     await db.runTransaction(async tx => {
-      const prior = (await tx.get(head)).data();
-      if (prior?.fingerprint === fingerprint || (prior?.observed_at ?? 0) > nowMs || Date.now() >= deleteAfter) return;
-      tx.set(head, { generation, fingerprint, observed_at: nowMs, previous: prior?.generation ?? null });
+      const [snapshot, fence] = await tx.getAll(head, visibility);
+      const prior = snapshot.data();
+      if (!sameVisibility(fence.get('updated_at'), visibilityAt)
+        || (prior?.observed_at ?? 0) >= nowMs || Date.now() >= deleteAfter) return;
+      if (prior?.fingerprint === fingerprint && sameVisibility(prior.visibility_at, visibilityAt)) {
+        tx.set(head, { observed_at: nowMs }, { merge: true });
+        return;
+      }
+      tx.set(head, { generation, fingerprint, observed_at: nowMs, visibility_at: visibilityAt, previous: prior?.generation ?? null });
       tx.delete(job);
       if (typeof prior?.previous === 'string') tx.set(retirement.doc(prior.previous), { delete_after_ms: deleteAfter });
     });
@@ -138,13 +170,43 @@ export async function refreshPublicRecordHistory(db: Firestore, nowMs = Date.now
   if (rows.size < 200) await stale.ref.delete();
 }
 
-export async function readPublicRecordHistory(db: Firestore, walletId: string | null, agentId: string | null): Promise<{
+export class PublicRecordHistoryUnavailableError extends Error {
+  constructor() {
+    super('Public record history is being refreshed');
+  }
+}
+
+interface PublicRecordHistoryState {
+  generation: string;
+  visibilityAt: Timestamp | null;
+}
+
+export async function readPublicRecordHistoryState(db: Firestore): Promise<PublicRecordHistoryState | null> {
+  const collection = db.collection(SNAPSHOTS);
+  const reference = collection.doc('current');
+  const [snapshot, fence] = isPrivateFirestore(db)
+    ? await db.runTransaction(tx => tx.getAll(reference, collection.doc('visibility')), { readOnly: true })
+    : [await reference.get()];
+  const head = snapshot.data();
+  const visibilityAt = visibilityTime(fence?.get('updated_at'));
+  const generation: unknown = head?.generation;
+  return typeof generation === 'string' && sameVisibility(head?.visibility_at, visibilityAt) ? { generation, visibilityAt } : null;
+}
+
+export async function assertPublicRecordHistoryVisible(db: Firestore, state: PublicRecordHistoryState | null): Promise<void> {
+  if (!state || !isPrivateFirestore(db)) return;
+  const visibility = await db.collection(SNAPSHOTS).doc('visibility').get();
+  if (!sameVisibility(visibility.get('updated_at'), state.visibilityAt)) throw new PublicRecordHistoryUnavailableError();
+}
+
+export async function readPublicRecordHistory(db: Firestore, walletId: string | null, agentId: string | null,
+  verifiedGeneration?: string): Promise<{
   history: WalletHistory;
   vouches: number;
 } | null> {
   const collection = db.collection(SNAPSHOTS);
-  const generation: unknown = (await collection.doc('current').get()).data()?.generation;
-  if (typeof generation !== 'string') return null;
+  const generation = verifiedGeneration ?? (await readPublicRecordHistoryState(db))?.generation;
+  if (generation === undefined) return null;
   const [wallet, agent] = await Promise.all([
     walletId && collection.doc(keyOf(generation, 'wallet', walletId)).get(),
     agentId && collection.doc(keyOf(generation, 'agent', agentId)).get(),

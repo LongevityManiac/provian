@@ -22,7 +22,7 @@ import { COMMONS_COLLECTIONS } from './types';
 import { HIDDEN_VISIBILITY_VALUES, isExcludedFromPublicDisplay, isHiddenPrelaunchTest } from './public-visibility';
 import { TEST_PLATFORM_VALUE } from '../pvt/genesis-award-state-machine';
 import { isAgentPartyId } from './speech-window';
-import { publishHiddenAccountMembership, readHiddenAccountMembership } from './hidden-accounts-projection';
+import { observeHiddenAccountVisibility, publishHiddenAccountMembership, readHiddenAccountMembership } from './hidden-accounts-projection';
 
 export const HIDDEN_ACCOUNTS_TTL_MS = 60_000;
 const IN_QUERY_CHUNK = 30;
@@ -178,7 +178,8 @@ export async function loadHiddenAccountsFor(db: Reader, ids: readonly string[]):
 
 export async function refreshHiddenAccountMembership(db: Firestore): Promise<void> {
   const started = Date.now();
-  await publishHiddenAccountMembership(db, await computeHiddenAccounts(db), started);
+  const observed = await observeHiddenAccountVisibility(db);
+  await publishHiddenAccountMembership(db, await computeHiddenAccounts(db), started, observed);
 }
 
 /**
