@@ -1,3 +1,7 @@
+## 1.21.10
+
+- The observer opens sealed outbox copies one batch at a time, so a phone left away for months does not load its pending ciphertext all at once.
+
 ## 1.21.9
 
 - A large mailbox replay continues in the next hourly transport window once delivery resumes. The observer keeps its daily check while the phone is away and keeps metering new work on its own schedule.
