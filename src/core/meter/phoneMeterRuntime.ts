@@ -679,7 +679,7 @@ async function kickMailboxReceiver(): Promise<void> {
     const { default: relay } = await import('../../services/RelayAPIService');
     const { default: notifications } = await import('../../services/NotificationService');
     refreshBackgroundMailbox(
-        path => relay.meterRequest('POST', path),
+        path => relay.meterRequest('POST', path, JSON.stringify({ cloud_backup: true })),
         () => notifications.getBackendUrl(),
         async () => { await instance?.fileStagedMailbox(); },
     );

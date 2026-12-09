@@ -102,6 +102,7 @@ import { readNetworkMeter24h } from './core/meter/actor-meter-totals';
 import { drainAccountDeletion } from './core/wallet/account-deletion-worker';
 import { ACCOUNT_DELETION_FENCE } from './core/wallet/account-deletion-state';
 import { issueMailboxCredential, revokeMailboxCredential, verifyMailboxCredential } from './core/meter/mailbox-credential';
+import { checkMailboxCloudReceipt, makeMailboxCloudCopy } from './core/meter/mailbox-cloud-copy';
 import { createAccountDeletionRouter } from './routes/account-deletion';
 import { commitRecoveryCredential, parseCredentialScope, resolveWalletAuthSecret, listDeviceSessions, revokeDeviceAuthSecret, WalletRecoveryStateChanged } from './core/wallet/device-auth-secrets';
 import { createPasskeyBackupRouter } from './routes/passkey-backup';
@@ -3734,7 +3735,7 @@ const mailboxReceiptHandler = (handle: (req: Request, res: Response) => Promise<
 app.post(`${mobileMailboxReceipt}/credential`, authenticate, mailboxReceiptHandler(async (req, res) => {
   const { id, device_id: deviceId } = req.user ?? {};
   if (!id || !deviceId) return res.status(401).end();
-  const credential = await issueMailboxCredential(db, id, deviceId);
+  const credential = await issueMailboxCredential(db, id, deviceId, req.body?.cloud_backup === true);
   res.set('Cache-Control', 'private, no-store');
   return credential === null ? res.status(401).end() : res.json(credential);
 }));
@@ -3744,14 +3745,18 @@ app.get(mobileMailboxReceipt, mailboxReceiptHandler(async (req, res) => {
   const recipient = `human:${principal.userId}`;
   const after = typeof req.query.after === 'string' ? req.query.after : null;
   const nowMs = Date.now();
-  if (after === null) await recordMobileMailboxRead(db, recipient, nowMs, async txn => {
+  if (after === null || req.query.first === '1') await recordMobileMailboxRead(db, recipient, nowMs, async txn => {
     const auth = await txn.get(db.collection('auth_secrets').doc(principal.userId));
     return auth.exists && auth.get(ACCOUNT_DELETION_FENCE) !== true;
   }).catch(() => undefined);
   res.set('Cache-Control', 'private, no-store');
-  return res.json(await listMailbox(db, recipient, {
+  const listed = await listMailbox(db, recipient, {
     limit: 500, afterId: after, nowMs, acceptCompressed: true, receiptDownload: true,
-  }));
+  });
+  if (req.query.format !== 'cloud-v1' || !principal.cloudBackup) return res.json(listed);
+  const backupItems = listed.items.filter(item => item.agent_transit !== true);
+  const backup = await makeMailboxCloudCopy(db, principal.userId, principal.deviceId, backupItems);
+  return res.json(backup ? { ...listed, items: listed.items.filter(item => item.agent_transit === true), backup } : listed);
 }));
 app.post(`${mobileMailboxReceipt}/ack`, mailboxReceiptHandler(async (req, res) => {
   const principal = await verifyMailboxCredential(db, req.headers.authorization);
@@ -3760,7 +3765,12 @@ app.post(`${mobileMailboxReceipt}/ack`, mailboxReceiptHandler(async (req, res) =
   if (!Array.isArray(ids) || ids.length > 500 || ids.some(id => typeof id !== 'string' || id.length > 128)) {
     return res.status(400).end();
   }
-  return res.json({ dropped: await ackMailbox(db, `human:${principal.userId}`, ids, true) });
+  const backup = req.body?.backup;
+  if (backup !== undefined && (!principal.cloudBackup
+    || !checkMailboxCloudReceipt(principal.userId, principal.deviceId, backup?.name, backup?.receipt, ids))) {
+    return res.status(403).end();
+  }
+  return res.json({ dropped: await ackMailbox(db, `human:${principal.userId}`, ids, backup === undefined) });
 }));
 
 // =============================================================================

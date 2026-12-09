@@ -20,9 +20,10 @@ vi.mock('../../wallet/SeedManager', () => ({
 }));
 
 import { getMessageKeyPair, openThreadMessage } from '../../commons/threadCrypto';
-import { peHashOf, PE_V2_SCHEMA, type PeV2 } from '../meter-wire';
+import { peHashOf, PE_V2_SCHEMA, sha256HexOfText, type PeV2 } from '../meter-wire';
 import { MAILBOX_BACKUP_EVERY_ITEMS, MAILBOX_PAGE_SIZE, mailboxDelayAfter, METER_MAILBOX_INTERVAL_MS, METER_MAILBOX_RETRY_MS, openMailboxItem, PhoneBatcher } from '../phoneBatcher';
-import { randomBytes } from '@noble/hashes/utils';
+import { bytesToHex, randomBytes } from '@noble/hashes/utils';
+import { sha256 } from '@noble/hashes/sha256';
 import { MemoryCloudFiles } from '../cloudFiles';
 import { MemoryMeterFiles } from '../meterFiles';
 import { deriveArchiveKey, PeCloudBackup } from '../peCloudBackup';
@@ -135,6 +136,21 @@ function drainer(relay: FakeRelay, store: Awaited<ReturnType<typeof openStore>>[
 }
 
 describe('drain: file → back up → THEN acknowledge', () => {
+    it('restores the encrypted cloud copy after the phone and relay copies are gone', async () => {
+        const { store } = await openStore();
+        const relay = new FakeRelay();
+        const cloud = new MemoryCloudFiles();
+        const pe = agentPe(52, 'relay:user_1');
+        const payload = seal(JSON.stringify({ items: [item('cloud-copy', pe, seal(JSON.stringify(pe)))] }));
+        const prefix = `mailbox_${bytesToHex(sha256(kp.publicKey)).slice(0, 16)}_`;
+        await cloud.write(prefix + sha256HexOfText(payload), payload);
+        await cloud.write(prefix + 'f'.repeat(64), payload);
+        const batcher = drainer(relay, store, async () => false, []);
+        const restored = await batcher.restoreCloudMailbox(cloud, async () => kp.secretKey);
+        expect(restored).toMatchObject({ found: true, received: 1, refused: [prefix + 'f'.repeat(64)] });
+        expect((await store.listReceivedRows()).map(row => row.pe_hash)).toEqual([pe.pe_hash]);
+        expect(relay.mailboxCalls).toHaveLength(0);
+    });
     it('files an already acknowledged native receipt without contacting the relay and retains the durable copy until backup', async () => {
         const { store } = await openStore();
         const pe = agentPe(51);

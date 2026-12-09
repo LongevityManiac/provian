@@ -73,6 +73,20 @@ describe('agent mailbox retention', () => {
     expect(await ackMailbox(db, HUMAN, [waiting.items[0].id])).toBe(1);
   });
 
+  it('resumes after the last downloaded record without re-reading mail awaiting cloud backup', async () => {
+    const fake = indexedMailbox();
+    const db = DB(fake);
+    await stage(fake, 'waiting-for-cloud', copies('old', 3), T0);
+    const first = await listMailbox(db, HUMAN, { limit: 500, nowMs: T0, receiptDownload: true });
+    expect(first.items).toHaveLength(3);
+    expect(first.next).toBeNull();
+    expect(first.resume).toEqual(expect.any(String));
+    await agentCopy(fake, 'new-agent-page', T0 + 1);
+    const later = await listMailbox(db, HUMAN, { limit: 500, nowMs: T0 + 1, receiptDownload: true, afterId: first.resume });
+    expect(later.items.map(({ batch_hash }) => batch_hash)).toEqual(['new-agent-page', 'new-agent-page']);
+    expect((await listMailbox(db, HUMAN, { limit: 100, nowMs: T0 + 1 })).items).toHaveLength(5);
+  });
+
   it('does not extend retention on retries, defers replay while absent, and redelivers only missing items after return', async () => {
     const fake = indexedMailbox();
     const db = DB(fake);

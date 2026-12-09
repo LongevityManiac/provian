@@ -528,6 +528,14 @@ interface MailboxListOptions {
   readonly receiptDownload?: boolean;
 }
 
+interface MailboxListResult {
+  readonly items: MailboxItem[];
+  readonly next: string | null;
+  readonly waiting?: number;
+  /** Last scanned position even on the last response, for durable incremental receipt. */
+  readonly resume?: string | null;
+}
+
 function mailboxBox(item: MailboxPageItem, options: MailboxListOptions): Pick<MailboxItem, 'box' | 'box_codec'> {
   return options.acceptCompressed && item.compressed_box
     ? { box: item.compressed_box, box_codec: 'deflate-raw' }
@@ -558,7 +566,7 @@ export async function listMailbox(
   db: Firestore,
   recipient: string,
   options: MailboxListOptions,
-): Promise<{ readonly items: MailboxItem[]; readonly next: string | null; readonly waiting?: number }> {
+): Promise<MailboxListResult> {
   if (await mailboxIndexComplete(db)) return listMailboxIndexed(db, recipient, options);
   const nowMs = options.nowMs ?? Date.now();
   const limit = Math.max(1, Math.min(200, Math.floor(options.limit)));
@@ -649,7 +657,7 @@ async function listMailboxIndexed(
   db: Firestore,
   recipient: string,
   options: MailboxListOptions,
-): Promise<{ readonly items: MailboxItem[]; readonly next: string | null; readonly waiting?: number }> {
+): Promise<MailboxListResult> {
   const nowMs = options.nowMs ?? Date.now();
   const limit = Math.max(1, Math.min(options.receiptDownload ? 500 : 200, Math.floor(options.limit)));
   const want = limit + 1;
@@ -751,14 +759,17 @@ async function listMailboxIndexed(
   } else if (!exhausted && lastScanned !== null) {
     next = encodeCursor(lastScanned);
   }
+  const checkpoint = options.receiptDownload
+    ? { resume: next ?? (lastScanned === null ? options.afterId ?? null : encodeCursor(lastScanned)) }
+    : {};
   if (cursor === null) {
-    if (next === null) return { items: found.map((f) => f.item), next, waiting: found.length };
+    if (next === null) return { items: found.map((f) => f.item), next, waiting: found.length, ...checkpoint };
     const head = await mailboxHeadRef(db, recipient).get();
     const counted = Number(head.data()?.waiting);
     const waiting = Number.isSafeInteger(counted) && counted >= found.length ? counted : found.length;
-    return { items: found.map((f) => f.item), next, waiting };
+    return { items: found.map((f) => f.item), next, waiting, ...checkpoint };
   }
-  return { items: found.map((f) => f.item), next };
+  return { items: found.map((f) => f.item), next, ...checkpoint };
 }
 
 /** Pages one count reads per round (each holds up to ~0.7 MB of boxes; kept small to bound memory). */

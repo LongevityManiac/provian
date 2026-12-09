@@ -56,6 +56,10 @@ import type {
 import type { MeterAnswer, MeterTransport } from './meterTransport';
 import { attachMissingReceivedProofs } from './receivedProofs';
 import { cpuBudget, type CpuBudget } from './cpuBudget';
+import { x25519 } from '@noble/curves/ed25519';
+import { sha256 } from '@noble/hashes/sha256';
+import { bytesToHex } from '@noble/hashes/utils';
+import type { CloudFileTransport } from './cloudFiles';
 
 export type MeterLogLevel = 'debug' | 'info' | 'warn' | 'error';
 export type MeterLog = (level: MeterLogLevel, msg: string, extra?: Record<string, unknown>) => void;
@@ -737,8 +741,7 @@ export class PhoneBatcher {
         try { this.options.onMailboxProgress?.(p); } catch { /* the line never breaks the drain */ }
     }
 
-    /** Open what the native receiver already put on disk. A relay copy still uses the
-     * ordinary backup and acknowledgement path when it next appears in the relay response. */
+    /** Open what the native receiver already put on disk. */
     async fileStagedMailbox(): Promise<number> {
         const staged = this.options.stagedMailbox;
         const open = this.options.openBox;
@@ -752,23 +755,80 @@ export class PhoneBatcher {
         for (let count = 0; chunk && count < 500; count++) {
             const body: unknown = JSON.parse(chunk.text);
             if (!isRecord(body) || !Array.isArray(body.items)) break;
-            const records: ReceivedPe[] = [];
-            for (const raw of body.items) {
-                await budget.pace();
-                if (!isRecord(raw)) continue;
-                const record = this.openForFiling(secret, open, raw);
-                if (record) records.push(record);
-            }
-            const results = await this.store.recordReceivedMany(records);
-            filed += results.filter(result => result.filed).length;
+            const copy = isRecord(body.backup) ? body.backup : null;
+            const backupItems = copy !== null ? this.openCloudItems(secret, open, copy.payload) : [];
+            const result = await this.fileMailboxItems([...body.items, ...(backupItems ?? [])], secret, open, budget);
+            filed += result.filed;
             // The staged file is the crash-safe copy after a receipt ACK. Release it only once
             // the regular archive has the same records in its confirmed backup.
-            if (records.length === body.items.length && results.every(result => result.path && !this.store.isDirty(result.path))) {
+            if (backupItems !== null && result.backed) {
                 await staged.remove(chunk.name);
             }
             chunk = await staged.staged(chunk.name);
         }
         return filed;
+    }
+
+    async restoreCloudMailbox(
+        cloud: CloudFileTransport,
+        loadSecret: () => Promise<Uint8Array | null>,
+    ): Promise<{ received: number; found: boolean; refused: string[] }> {
+        const open = this.options.openBox;
+        const names = (await cloud.list().catch(() => [])).filter(name => /^mailbox_[a-f0-9]{16}_[a-f0-9]{64}$/.test(name));
+        const restored = { received: 0, found: false, refused: [] as string[] };
+        if (!open || names.length === 0) return restored;
+        const secret = await loadSecret().catch(() => null);
+        if (!secret) return restored;
+        const prefix = `mailbox_${bytesToHex(sha256(x25519.getPublicKey(secret))).slice(0, 16)}_`;
+        const budget = this.newBudget();
+        for (const name of names) {
+            if (!name.startsWith(prefix)) continue;
+            const payload = await cloud.read(name).catch(() => null);
+            const items = typeof payload === 'string' && name.endsWith(sha256HexOfText(payload))
+                ? this.openCloudItems(secret, open, payload) : null;
+            if (!items) {
+                restored.refused.push(name);
+                continue;
+            }
+            const result = await this.fileMailboxItems(items, secret, open, budget);
+            restored.found = true;
+            restored.received += result.filed;
+            if (result.refused > 0) restored.refused.push(name);
+        }
+        return restored;
+    }
+
+    private openCloudItems(
+        secret: Uint8Array, open: NonNullable<PhoneBatcherOptions['openBox']>, payload: unknown,
+    ): unknown[] | null {
+        if (typeof payload !== 'string' || payload.length > 6 * 1024 * 1024) return null;
+        const text = open(secret, payload);
+        if (!text) return null;
+        try {
+            const body: unknown = JSON.parse(text);
+            return isRecord(body) && Array.isArray(body.items) && body.items.length <= 500 ? body.items : null;
+        } catch {
+            return null;
+        }
+    }
+
+    private async fileMailboxItems(
+        items: readonly unknown[], secret: Uint8Array, open: NonNullable<PhoneBatcherOptions['openBox']>, budget: CpuBudget,
+    ): Promise<{ filed: number; backed: boolean; refused: number }> {
+        const records: ReceivedPe[] = [];
+        for (const raw of items) {
+            await budget.pace();
+            if (!isRecord(raw)) continue;
+            const record = this.openForFiling(secret, open, raw);
+            if (record) records.push(record);
+        }
+        const results = await this.store.recordReceivedMany(records);
+        const refused = items.length - records.length;
+        return {
+            filed: results.filter(result => result.filed).length,
+            backed: refused === 0 && results.every(result => result.path && !this.store.isDirty(result.path)),
+            refused,
+        };
     }
 
     private openForFiling(

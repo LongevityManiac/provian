@@ -17,6 +17,7 @@ final class MailboxReceiver: NSObject, URLSessionTaskDelegate {
     let scope: String
     let relay: URL
     let renewAt: Double
+    let backupVersion: Int?
   }
   private struct Item: Decodable {
     let id: String
@@ -27,6 +28,14 @@ final class MailboxReceiver: NSObject, URLSessionTaskDelegate {
   private struct Chunk: Decodable {
     let items: [Item]
     let next: String?
+    let backup: CloudCopy?
+    let resume: String?
+  }
+  private struct CloudCopy: Codable {
+    let name: String
+    let payload: String
+    let ids: [String]
+    let receipt: String
   }
   private struct Acknowledgement: Decodable { let dropped: Int }
   private enum Failure: Error { case credential, transport, data, storage }
@@ -62,7 +71,7 @@ final class MailboxReceiver: NSObject, URLSessionTaskDelegate {
 
   func needsCredential() -> Bool {
     guard let grant = grant() else { return true }
-    return Date().timeIntervalSince1970 * 1000 >= grant.renewAt
+    return grant.backupVersion != 1 || Date().timeIntervalSince1970 * 1000 >= grant.renewAt
   }
 
   func install(credential: String, scope: String, relay: String, renewAt: Double) throws {
@@ -71,7 +80,7 @@ final class MailboxReceiver: NSObject, URLSessionTaskDelegate {
           let url = URL(string: relay), url.scheme == "https", url.host != nil,
           url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
           url.path == "" || url.path == "/" else { throw Failure.credential }
-    let data = try JSONEncoder().encode(Grant(credential: credential, scope: scope, relay: url, renewAt: renewAt))
+    let data = try JSONEncoder().encode(Grant(credential: credential, scope: scope, relay: url, renewAt: renewAt, backupVersion: 1))
     let attrs: [String: Any] = [
       kSecValueData as String: data,
       kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
@@ -137,11 +146,16 @@ final class MailboxReceiver: NSObject, URLSessionTaskDelegate {
   func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                   newRequest request: URLRequest) async -> URLRequest? { nil }
 
-  private func request(_ session: URLSession, grant: Grant, after: String? = nil, ack: [String]? = nil) async throws -> Data {
+  private func request(_ session: URLSession, grant: Grant, after: String? = nil, first: Bool = false,
+                       ack: [String]? = nil, backup: CloudCopy? = nil) async throws -> Data {
     let components = grant.relay.appendingPathComponent("v1/meter/mobile/mailbox/receipt")
     guard var endpoint = URLComponents(url: ack == nil ? components : components.appendingPathComponent("ack"),
                                       resolvingAgainstBaseURL: false) else { throw Failure.transport }
-    if let after { endpoint.queryItems = [URLQueryItem(name: "after", value: after)] }
+    if ack == nil {
+      endpoint.queryItems = [URLQueryItem(name: "format", value: "cloud-v1")]
+      if let after { endpoint.queryItems?.append(URLQueryItem(name: "after", value: after)) }
+      if first { endpoint.queryItems?.append(URLQueryItem(name: "first", value: "1")) }
+    }
     guard let url = endpoint.url else { throw Failure.transport }
     var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
     request.setValue("Bearer " + grant.credential, forHTTPHeaderField: "Authorization")
@@ -149,7 +163,9 @@ final class MailboxReceiver: NSObject, URLSessionTaskDelegate {
     if let ack {
       request.httpMethod = "POST"
       request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-      request.httpBody = try JSONEncoder().encode(["ids": ack])
+      var body: [String: Any] = ["ids": ack]
+      if let backup { body["backup"] = ["name": backup.name, "receipt": backup.receipt] }
+      request.httpBody = try JSONSerialization.data(withJSONObject: body)
     }
     let (data, response) = try await session.data(for: request)
     guard let status = (response as? HTTPURLResponse)?.statusCode else { throw Failure.transport }
@@ -157,12 +173,57 @@ final class MailboxReceiver: NSObject, URLSessionTaskDelegate {
       // Preserve the credential and staged files for foreground import until re-provisioning succeeds.
       SecItemUpdate(query as CFDictionary, [
         kSecValueData as String: try JSONEncoder().encode(Grant(credential: grant.credential,
-          scope: grant.scope, relay: grant.relay, renewAt: 0)),
+          scope: grant.scope, relay: grant.relay, renewAt: 0, backupVersion: grant.backupVersion)),
       ] as CFDictionary)
       throw Failure.credential
     }
     guard status == 200, data.count <= Self.maxChunkBytes else { throw Failure.transport }
     return data
+  }
+
+  private func identifier(_ data: Data) -> String {
+    SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+  }
+
+  /// Stage every pending object and acknowledge the ones iCloud positively confirms.
+  /// A later window checks pending uploads again without re-downloading or opening their records.
+  private func uploadBackups(_ dir: URL, session: URLSession, grant: Grant) async throws -> (acked: Int, pending: Bool) {
+    let plans = try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil).filter { $0.pathExtension == "backup" }
+    guard !plans.isEmpty else { return (0, false) }
+    guard let container = fm.url(forUbiquityContainerIdentifier: "iCloud.com.provian.wallet") else { return (0, true) }
+    let cloud = container.appendingPathComponent("PEBackup", isDirectory: true)
+    try fm.createDirectory(at: cloud, withIntermediateDirectories: true)
+    var acknowledged = 0
+    var pending = false
+    for plan in plans {
+      try Task.checkCancellation()
+      let copy = try JSONDecoder().decode(CloudCopy.self, from: Data(contentsOf: plan))
+      let contents = Data(copy.payload.utf8)
+      guard copy.name.range(of: "^mailbox_[a-f0-9]{16}_[a-f0-9]{64}$", options: .regularExpression) != nil,
+            copy.name.hasSuffix(identifier(contents)), !copy.ids.isEmpty, copy.ids.count <= 500 else { throw Failure.data }
+      var destination = cloud.appendingPathComponent(copy.name)
+      var coordinatorError: NSError?
+      var writeError: Error?
+      NSFileCoordinator().coordinate(writingItemAt: destination, options: .forReplacing, error: &coordinatorError) { url in
+        do {
+          if (try? Data(contentsOf: url)) != contents { try contents.write(to: url, options: .atomic) }
+        } catch { writeError = error }
+      }
+      if let error = coordinatorError ?? writeError { throw error }
+      destination.removeAllCachedResourceValues()
+      let state = try destination.resourceValues(forKeys: [
+        .ubiquitousItemIsUploadedKey, .ubiquitousItemIsUploadingKey, .ubiquitousItemUploadingErrorKey,
+      ])
+      guard state.ubiquitousItemIsUploaded == true, state.ubiquitousItemIsUploading != true,
+            state.ubiquitousItemUploadingError == nil else {
+        pending = true
+        continue
+      }
+      let answer = try await request(session, grant: grant, ack: copy.ids, backup: copy)
+      acknowledged += try JSONDecoder().decode(Acknowledgement.self, from: answer).dropped
+      try fm.removeItem(at: plan)
+    }
+    return (acknowledged, pending)
   }
 
   /// Each successful ACK follows a durable protected write. A crash before the checkpoint
@@ -186,33 +247,41 @@ final class MailboxReceiver: NSObject, URLSessionTaskDelegate {
     let checkpoint = dir.appendingPathComponent("cursor")
     var after = (try? String(contentsOf: checkpoint, encoding: .utf8)).flatMap { $0.isEmpty ? nil : $0 }
     do {
-      for _ in 0..<128 {
+      for page in 0..<128 {
         try Task.checkCancellation()
-        let data = try await request(session, grant: provision, after: after)
+        let data = try await request(session, grant: provision, after: after, first: page == 0)
         let chunk = try JSONDecoder().decode(Chunk.self, from: data)
-        guard chunk.items.count <= 500, chunk.next != after || chunk.next == nil,
+        let ids = chunk.items.map(\.id) + (chunk.backup?.ids ?? [])
+        guard ids.count <= 500, chunk.next != after || chunk.next == nil,
               chunk.items.allSatisfy({ !$0.id.isEmpty && !$0.box.isEmpty && !$0.pe_id.isEmpty }) else { throw Failure.data }
-        if !chunk.items.isEmpty {
-          let ids = chunk.items.map(\.id)
-          let hash = SHA256.hash(data: Data(ids.joined(separator: "\n").utf8)).map { String(format: "%02x", $0) }.joined()
+        if !ids.isEmpty {
+          let hash = identifier(Data(ids.joined(separator: "\n").utf8))
           let file = dir.appendingPathComponent(hash + ".json")
           try write(data, to: file)
           outcome.downloaded += ids.count
+          if let copy = chunk.backup {
+            let plan = dir.appendingPathComponent(identifier(Data(copy.ids.joined(separator: "\n").utf8)) + ".backup")
+            if !fm.fileExists(atPath: plan.path) { try write(JSONEncoder().encode(copy), to: plan) }
+          }
           let durable = chunk.items.filter { $0.agent_transit == true }.map(\.id)
           if !durable.isEmpty {
             let answer = try await request(session, grant: provision, ack: durable)
             outcome.acknowledged += try JSONDecoder().decode(Acknowledgement.self, from: answer).dropped
           }
         }
-        try write(Data((chunk.next ?? "").utf8), to: checkpoint)
+        try write(Data((chunk.next ?? chunk.resume ?? "").utf8), to: checkpoint)
         after = chunk.next
         if after == nil {
           outcome.complete = true
           break
         }
       }
+      let cloud = try await uploadBackups(dir, session: session, grant: provision)
+      outcome.acknowledged += cloud.acked
+      outcome.complete = outcome.complete && !cloud.pending
     } catch {
       // The durable cursor and the previous checked copy survive cancellation or an HTTP failure.
+      outcome.complete = false
     }
     return outcome
   }

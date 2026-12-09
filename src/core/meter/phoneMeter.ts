@@ -640,10 +640,18 @@ export class PhoneMeter {
     private async restoreNow(biometricAction?: BiometricAction): Promise<RestoreReport & { readonly activityRestored: number }> {
         await this.startNow();
         const report = await this.backup.restore(biometricAction);
+        const mailbox = await this.batcher?.restoreCloudMailbox(this.deps.cloud,
+            () => this.deps.messageSecretKey({ allowPrompt: true, biometricAction }));
         const activityRestored = report.envelopes.length > 0 ? await this.deps.activity.restore(report.envelopes, biometricAction) : 0;
         if (this.deps.ensureMessageKeyPublished) await this.deps.ensureMessageKeyPublished({ allowPrompt: true, biometricAction }).catch(() => false);
         this.emit();
-        return { ...report, activityRestored };
+        return {
+            ...report,
+            found: report.found || mailbox?.found === true,
+            received: report.received + (mailbox?.received ?? 0),
+            refusedFiles: [...report.refusedFiles, ...(mailbox?.refused ?? [])],
+            activityRestored,
+        };
     }
 
     /**

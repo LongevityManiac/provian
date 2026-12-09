@@ -27,6 +27,7 @@ private object MailboxProcessing {
       .setMinimumLatency(delayMs)
       .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
       .setRequiresCharging(true)
+      .setPersisted(true)
       .setBackoffCriteria(15L * 60_000, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
       .build()
     scheduler.schedule(job)
