@@ -30,6 +30,7 @@ import {
 } from './burn-vouch';
 import { COMMONS_PRESENTATIONS_COLLECTION } from '../presentation/types';
 import { RAIL_HANDSHAKE_WINDOW_MS } from '../rail/handshake';
+import { queryFixtureRows, type FakeQueryOp } from '../pvt/__test-helpers__/fake-firestore';
 
 type Row = Record<string, unknown>;
 type Store = Map<string, Map<string, Row>>;
@@ -50,26 +51,11 @@ class FakeDocRef {
     c.set(this.id, { ...data });
   }
 }
-class FakeQuery {
-  constructor(private store: Store, private collection: string, private constraints: [string, unknown][] = [], private max?: number) {}
-  where(field: string, _op: string, value: unknown): FakeQuery {
-    return new FakeQuery(this.store, this.collection, [...this.constraints, [field, value]], this.max);
-  }
-  limit(n: number): FakeQuery {
-    return new FakeQuery(this.store, this.collection, this.constraints, n);
-  }
-  async get(): Promise<{ empty: boolean; docs: { id: string; data: () => Row }[] }> {
-    let rows = [...coll(this.store, this.collection).entries()];
-    for (const [f, v] of this.constraints) rows = rows.filter(([, d]) => d[f] === v);
-    if (this.max !== undefined) rows = rows.slice(0, this.max);
-    return { empty: rows.length === 0, docs: rows.map(([id, d]) => ({ id, data: () => ({ ...d }) })) };
-  }
-}
 class FakeCollection {
   constructor(private store: Store, private name: string) {}
   doc(id: string): FakeDocRef { return new FakeDocRef(this.store, this.name, id); }
-  where(field: string, op: string, value: unknown): FakeQuery {
-    return new FakeQuery(this.store, this.name).where(field, op, value);
+  where(field: string, op: FakeQueryOp, value: unknown) {
+    return queryFixtureRows(this.name, coll(this.store, this.name)).where(field, op, value);
   }
 }
 function makeDeps(store: Store): AgentBankDeps {

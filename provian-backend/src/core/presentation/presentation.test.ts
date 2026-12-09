@@ -36,6 +36,7 @@ import { verifyPresentation, verifyPresenterPop } from './verify';
 import { loadPresentationSigningKey, signPeFactCosign, signReputationPresentation } from './signer';
 import { hashEnvelopeHashLeaf } from '../pvt/merkle';
 import { ACTOR_STATS_COLLECTION, emptyActorStats, type ActorStatsDoc } from '../pvt/actor-stats';
+import { queryFixtureRows, type FakeQueryOp } from '../pvt/__test-helpers__/fake-firestore';
 import type { CommerceAttestationPublicJwk } from './jws-key-material';
 
 // PE METER: the relay keeps no PEs, so a pe_fact is proven from the PE + inclusion proof the
@@ -118,35 +119,12 @@ class FakeDocRef {
     c.set(this.id, { ...data });
   }
 }
-class FakeQuery {
-  // the vocabulary is fail-closed, so the fixture gives it every reader it uses — op-aware
-  // `where` (== and >=), `orderBy`/`select`/`startAfter` (the reference graph's paged read), and a
-  // QuerySnapshot `size` — instead of relying on a read error being swallowed as zero.
-  constructor(private store: Store, private collection: string, private constraints: [string, string, unknown][] = [], private lim = Infinity) {}
-  where(f: string, op: string, v: unknown): FakeQuery {
-    return new FakeQuery(this.store, this.collection, [...this.constraints, [f, op, v]], this.lim);
-  }
-  limit(n: number): FakeQuery { return new FakeQuery(this.store, this.collection, this.constraints, n); }
-  orderBy(): FakeQuery { return this; }
-  select(): FakeQuery { return this; }
-  startAfter(): FakeQuery { return this; }
-  private rows() {
-    let rows = [...coll(this.store, this.collection).entries()];
-    for (const [f, op, v] of this.constraints) {
-      rows = rows.filter(([, d]) => (op === '>=' ? typeof d[f] === 'number' && (d[f] as number) >= (v as number) : d[f] === v));
-    }
-    return rows.slice(0, this.lim);
-  }
-  async get() {
-    const rows = this.rows();
-    return { empty: rows.length === 0, size: rows.length, docs: rows.map(([id, d]) => ({ id, data: () => ({ ...d }) })) };
-  }
-  count() { return { get: async () => ({ data: () => ({ count: this.rows().length }) }) }; }
-}
 class FakeCollection {
   constructor(private store: Store, private name: string) {}
   doc(id: string): FakeDocRef { return new FakeDocRef(this.store, this.name, id); }
-  where(f: string, op: string, v: unknown): FakeQuery { return new FakeQuery(this.store, this.name).where(f, op, v); }
+  where(field: string, op: FakeQueryOp, value: unknown) {
+    return queryFixtureRows(this.name, coll(this.store, this.name)).where(field, op, value);
+  }
 }
 function makeDb(store: Store) {
   return {

@@ -96,6 +96,9 @@ export const DURABLE_SUBCOLLECTION_GROUPS: readonly string[] = Object.freeze([
   'selections',
   'purged_members',
   'pages',
+  'all_ranks',
+  'week_ranks',
+  'agent_activity_ranks',
 ]);
 
 export function durableCollectionIds(topLevel: readonly string[]): string[] {

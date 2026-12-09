@@ -39,7 +39,10 @@ function rankBands(histogram: Map<number, number>): RankBand[] {
 }
 
 function blocks(db: Firestore, generation: string, window: RankWindow) {
-  return db.collection(COLLECTION).doc(generation).collection(`${window}_ranks`);
+  const record = db.collection(COLLECTION).doc(generation);
+  if (window === 'all') return record.collection('all_ranks');
+  if (window === 'week') return record.collection('week_ranks');
+  return record.collection('agent_activity_ranks');
 }
 
 async function addPublishedNames(db: Firestore, projection: NetworkStatsProjection): Promise<void> {
