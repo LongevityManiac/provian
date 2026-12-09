@@ -76,6 +76,26 @@ export function satisfies(version, range) {
   return have[0] === 0 && have[1] === 0 && have[2] === want[2];
 }
 
+function hasRegistryIntegrity(entry) {
+  return typeof entry?.resolved === 'string' && entry.resolved.startsWith('https://registry.npmjs.org/')
+    && typeof entry.integrity === 'string' && /^sha(?:1|256|384|512)-/.test(entry.integrity);
+}
+
+/** npm lists nested bundled versions without individual URLs. The enclosing tarball covers their bytes. */
+function hasBundledIntegrity(packages, key, entry) {
+  if (entry.inBundle !== true || entry.resolved !== undefined || entry.integrity !== undefined) return false;
+  let end = key.lastIndexOf('/node_modules/');
+  while (end !== -1) {
+    const parentKey = key.slice(0, end);
+    const parent = packages[parentKey];
+    if (!parent || parent.link) return false;
+    if (hasRegistryIntegrity(parent)) return true;
+    if (parent.inBundle !== true) return false;
+    end = parentKey.lastIndexOf('/node_modules/');
+  }
+  return false;
+}
+
 /** Every reason the package, its lockfile and the committed shrinkwrap disagree. Empty = in sync. */
 export function problems({ pkg, lock, release }) {
   const out = [];
@@ -102,8 +122,7 @@ export function problems({ pkg, lock, release }) {
     if (entry.dev === true) out.push(`${key} is development-only but would ship`);
     if (entry.link) out.push(`${key} is a local link and cannot ship`);
     if (typeof entry.version !== 'string' || !/^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/.test(entry.version)
-      || typeof entry.resolved !== 'string' || !entry.resolved.startsWith('https://registry.npmjs.org/')
-      || typeof entry.integrity !== 'string' || !/^sha(?:1|256|384|512)-/.test(entry.integrity)) {
+      || (!hasRegistryIntegrity(entry) && !hasBundledIntegrity(derived.packages, key, entry))) {
       out.push(`${key} has no pinned version, resolved URL and integrity`);
     }
   }
@@ -156,6 +175,14 @@ function selfTest() {
     ['a local link', (s) => { s.lock.packages[firstLocked].link = true; s.release = serialize(deriveShrinkwrap(s.lock)); }],
     ['a non-registry dependency', (s) => { s.lock.packages[firstLocked].resolved = 'file:../untrusted'; s.release = serialize(deriveShrinkwrap(s.lock)); }],
     ['a locked package without an integrity hash', (s) => { delete s.lock.packages[firstLocked].integrity; s.release = serialize(deriveShrinkwrap(s.lock)); }],
+    ['a top-level package claiming unsupported bundled integrity', (s) => {
+      s.lock.packages[firstLocked] = { version: s.lock.packages[firstLocked].version, inBundle: true };
+      s.release = serialize(deriveShrinkwrap(s.lock));
+    }],
+    ['a bundled package replacing the enclosing registry provenance with a local URL', (s) => {
+      s.lock.packages[`${firstLocked}/node_modules/test-bundle-child`] = { version: '1.0.0', inBundle: true, resolved: 'file:../untrusted' };
+      s.release = serialize(deriveShrinkwrap(s.lock));
+    }],
     ['a committed shrinkwrap edited by hand', (s) => { s.release = s.release.replace(/"version": "\d+\.\d+\.\d+"/, '"version": "0.0.0"'); }],
     ['no committed shrinkwrap', (s) => { s.release = null; }],
     ['package.json files without npm-shrinkwrap.json', (s) => { s.pkg.files = s.pkg.files.filter((f) => f !== 'npm-shrinkwrap.json'); }],
@@ -172,12 +199,19 @@ function selfTest() {
     mutate(s);
     if (problems(s).length === 0) { console.error(`sdk-shrinkwrap self-test: NOT refused: ${label}`); failed += 1; }
   }
+  const bundled = clone(base);
+  bundled.lock.packages[`${firstLocked}/node_modules/test-bundle-child`] = { version: '1.0.0', inBundle: true };
+  bundled.release = serialize(deriveShrinkwrap(bundled.lock));
+  if (problems(bundled).length) {
+    console.error('sdk-shrinkwrap self-test: a pinned enclosing tarball did not cover its bundled child');
+    failed += 1;
+  }
   const devShipped = deriveShrinkwrap({ ...clone(base.lock), packages: { ...clone(base.lock).packages, 'node_modules/only-for-dev': { version: '1.0.0', resolved: 'x', integrity: 'y', dev: true } } });
   if (devShipped.packages['node_modules/only-for-dev']) { console.error('sdk-shrinkwrap self-test: a development-only entry would ship'); failed += 1; }
   const ranges = [['1.2.3', '1.2.3', true], ['1.2.4', '1.2.3', false], ['1.9.0', '^1.2.3', true], ['2.0.0', '^1.2.3', false], ['1.2.2', '^1.2.3', false], ['0.3.9', '^0.3.1', true], ['0.4.0', '^0.3.1', false], ['1.2.3', '>=1.0.0', false], ['1.2.3', '*', false]];
   for (const [v, r, want] of ranges) if (satisfies(v, r) !== want) { console.error(`sdk-shrinkwrap self-test: satisfies(${v}, ${r}) should be ${want}`); failed += 1; }
   if (failed) process.exit(1);
-  console.log(`sdk-shrinkwrap self-test: ok (${cases.length + 1 + ranges.length} violating inputs refused or ranges decided)`);
+  console.log(`sdk-shrinkwrap self-test: ok (${cases.length + 2 + ranges.length} violating inputs refused or ranges decided)`);
 }
 
 const mode = process.argv[2] ?? '--check';

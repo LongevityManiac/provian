@@ -46,7 +46,7 @@
     "url": "https://github.com/LongevityManiac/provian/issues"
   },
   "dependencies": {
-    "@provian/agent-sdk": "1.21.13"
+    "@provian/agent-sdk": "1.21.14"
   },
   "devDependencies": {
     "@types/node": "^20.10.0",
