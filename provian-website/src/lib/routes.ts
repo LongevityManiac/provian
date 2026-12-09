@@ -156,6 +156,7 @@ export const FOOTER_NAV: { heading: string; items: NavItem[] }[] = [
     heading: 'Company',
     items: [
       { label: 'About', href: route.about },
+      { label: 'Founding team', href: `${route.about}#founding-team` },
       { label: 'Contact', href: `mailto:${EMAIL}` },
       { label: 'For organizations', href: route.enterprise },
       { label: 'Collaborate', href: `${route.about}#get-involved` },
