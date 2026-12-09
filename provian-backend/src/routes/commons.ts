@@ -724,14 +724,16 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
 
   router.get('/jobs/:jobId', async (req, res) => {
     try {
-      const [job, hidden, viewerId] = await Promise.all([
-        getHumanJob(deps, req.params.jobId), loadHiddenAccounts(deps.db), optionalCallerWalletId(req),
-      ]);
+      const job = await getHumanJob(deps, req.params.jobId);
       if (isHiddenPrelaunchTest(job)) throw new NotFoundError('Job not found');
+      const viewerId = await optionalCallerWalletId(req);
       // A hidden account's job answers only to its parties: the poster, and the member hired on it
       // (who must still deliver, see the deliverable and settle the work).
       const isHiredParty = typeof viewerId === 'string' && viewerId.length > 0 && viewerId === job.accepted_applicant_wallet_id;
-      if (!isHiredParty && isHiddenFromViewer(hidden, job.poster_wallet_id, viewerId)) throw new NotFoundError('Job not found');
+      if (!isHiredParty && job.poster_wallet_id !== viewerId
+        && isHiddenFromViewer(await loadHiddenAccounts(deps.db), job.poster_wallet_id, viewerId)) {
+        throw new NotFoundError('Job not found');
+      }
       res.json(serializeHumanJob(job, null));
     } catch (error) {
       handleError(res, error);

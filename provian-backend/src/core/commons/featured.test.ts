@@ -114,6 +114,17 @@ describe('bidFeatured', () => {
     expect(queriedExpiry).toBe(true);
   });
 
+  it('does not load network visibility when the board has no active bid', async () => {
+    const db = createFakeFirestore();
+    db.store.set('commons_featured_placements/expired', { board: 'wants', featured_until: NOW });
+    const collection = db.collection;
+    db.collection = name => {
+      if (name !== 'commons_featured_placements') throw new Error(`Unexpected read of ${name}`);
+      return collection(name);
+    };
+    expect(await listFeatured(deps(db), 'wants', NOW)).toEqual([]);
+  });
+
   it('RED: a burn under the 15-PVT floor is refused before any write', async () => {
     const db = createFakeFirestore();
     seedItem(db, 'jobs', 'job_1');

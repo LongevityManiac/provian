@@ -677,13 +677,19 @@ export async function listMyWants(
   return wantPage(snap, limit, options.status, now, hidden, posterWalletId);
 }
 
-export async function getWant(deps: AgentBankDeps, wantId: string, viewerId: string | null = null): Promise<WantView> {
-  const [snap, hidden] = await Promise.all([deps.db.collection(COMMONS_WANTS_COLLECTION).doc(wantId).get(), loadHiddenAccounts(deps.db)]);
-  if (!snap.exists) throw new Error('want_not_found');
-  if (isHiddenPrelaunchTest(snap.data())) throw new Error('want_not_found');
+async function readVisibleWant(deps: AgentBankDeps, wantId: string, viewerId: string | null): Promise<WantDocument> {
+  const snap = await deps.db.collection(COMMONS_WANTS_COLLECTION).doc(wantId).get();
+  const want = snap.data() as WantDocument | undefined;
+  if (!want || isHiddenPrelaunchTest(want)) throw new Error('want_not_found');
   // A hidden account's want answers to that account alone.
-  if (isHiddenFromViewer(hidden, (snap.data() as WantDocument).poster_wallet_id, viewerId)) throw new Error('want_not_found');
-  return toView(snap.data() as WantDocument, Date.now());
+  if (want.poster_wallet_id !== viewerId && isHiddenFromViewer(await loadHiddenAccounts(deps.db), want.poster_wallet_id, viewerId)) {
+    throw new Error('want_not_found');
+  }
+  return want;
+}
+
+export async function getWant(deps: AgentBankDeps, wantId: string, viewerId: string | null = null): Promise<WantView> {
+  return toView(await readVisibleWant(deps, wantId, viewerId), Date.now());
 }
 
 /**
@@ -697,12 +703,7 @@ export async function matchWant(
   opts: { limit?: number; viewerId?: string | null } = {},
 ): Promise<MatchResult> {
   const now = Date.now();
-  const [snap, hidden] = await Promise.all([deps.db.collection(COMMONS_WANTS_COLLECTION).doc(wantId).get(), loadHiddenAccounts(deps.db)]);
-  if (!snap.exists) throw new Error('want_not_found');
-  if (isHiddenPrelaunchTest(snap.data())) throw new Error('want_not_found');
-  // A hidden account's want answers to that account alone.
-  if (isHiddenFromViewer(hidden, (snap.data() as WantDocument).poster_wallet_id, opts.viewerId)) throw new Error('want_not_found');
-  const want = snap.data() as WantDocument;
+  const want = await readVisibleWant(deps, wantId, opts.viewerId ?? null);
   const status = projectStatus(want, now);
 
   const limit = Math.min(

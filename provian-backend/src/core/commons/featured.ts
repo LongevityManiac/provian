@@ -222,14 +222,13 @@ export async function listFeatured(
   nowMs: number = Date.now(),
   viewerId: string | null = null,
 ): Promise<FeaturedSlot[]> {
-  const [snap, hidden] = await Promise.all([
-    deps.db
-      .collection(COMMONS_COLLECTIONS.FEATURED_PLACEMENTS)
-      .where('board', '==', board)
-      .where('featured_until', '>', nowMs)
-      .get(),
-    loadHiddenAccounts(deps.db),
-  ]);
+  const snap = await deps.db
+    .collection(COMMONS_COLLECTIONS.FEATURED_PLACEMENTS)
+    .where('board', '==', board)
+    .where('featured_until', '>', nowMs)
+    .get();
+  if (snap.empty) return [];
+  const hidden = await loadHiddenAccounts(deps.db);
   const live = snap.docs
     .map((d) => ({ id: d.id, placement: d.data() as FeaturedPlacement }))
     .filter(({ placement }) => typeof placement.item_id === 'string' && placement.item_id !== '')

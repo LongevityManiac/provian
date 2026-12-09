@@ -287,8 +287,10 @@ export async function getMarketOffer(db: Firestore, offerId: string): Promise<Ma
  * that account alone.
  */
 export async function getPublicMarketOffer(db: Firestore, offerId: string, viewerId: string | null): Promise<MarketOffer> {
-  const [offer, hidden] = await Promise.all([getMarketOffer(db, offerId), loadHiddenAccounts(db)]);
-  if (isHiddenFromViewer(hidden, offer.poster_wallet_id, viewerId)) throw new NotFoundError('Offer not found');
+  const offer = await getMarketOffer(db, offerId);
+  if (offer.poster_wallet_id !== viewerId && isHiddenFromViewer(await loadHiddenAccounts(db), offer.poster_wallet_id, viewerId)) {
+    throw new NotFoundError('Offer not found');
+  }
   return offer;
 }
 
