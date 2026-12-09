@@ -31,7 +31,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { tryAcquireFileLock } from './file-lock';
 import { performance } from 'node:perf_hooks';
-import { openThreadMessage, sealThreadMessage } from '../thread-crypto';
+import { fromB64u, openWithAnchor, sealToAnchor, toB64u } from '../agent-key-recovery';
+import { compressBoxPlaintext, decodeBoxPlaintext } from '../box-codec';
 import {
   batchHashOf,
   batchLeafOf,
@@ -97,6 +98,8 @@ export interface SealTarget {
   readonly party_id: string;
   readonly pubkey_b64u: string;
   readonly key_version: number;
+  /** The relay accepts both an original and a smaller, compressed copy for this recipient. */
+  readonly compressed_copies?: boolean;
 }
 
 export interface MeterBatcherOptions {
@@ -389,7 +392,10 @@ export class MeterBatcher {
       const targets: SealTarget[] = [];
       for (const t of answer.body.targets) {
         if (isRecord(t) && typeof t.to === 'string' && typeof t.party_id === 'string' && typeof t.pubkey_b64u === 'string') {
-          targets.push({ to: t.to, party_id: t.party_id, pubkey_b64u: t.pubkey_b64u, key_version: typeof t.key_version === 'number' ? t.key_version : 0 });
+          targets.push({
+            to: t.to, party_id: t.party_id, pubkey_b64u: t.pubkey_b64u, key_version: typeof t.key_version === 'number' ? t.key_version : 0,
+            compressed_copies: t.compressed_copies === true,
+          });
         }
       }
       this.sealTargets = targets;
@@ -410,13 +416,20 @@ export class MeterBatcher {
     for (const target of targets) {
       for (const { pe } of pes) {
         let box: string;
+        let compressedBox: string | undefined;
         try {
-          const out = sealThreadMessage(
-            canonicalJson(pe),
-            { [target.party_id]: target.pubkey_b64u },
-            this.options.sealRandomBytes,
-          );
-          box = out.ciphertexts[target.party_id];
+          const json = new TextEncoder().encode(canonicalJson(pe));
+          const pub = fromB64u(target.pubkey_b64u);
+          box = toB64u(sealToAnchor(pub, json, this.options.sealRandomBytes));
+          if (box.length <= MAX_SEALED_BOX_CHARS && target.compressed_copies) {
+            try {
+              const compressed = compressBoxPlaintext(json);
+              if (compressed.length < json.length / 2) {
+                const compact = toB64u(sealToAnchor(pub, compressed, this.options.sealRandomBytes));
+                if (compact.length < box.length) compressedBox = compact;
+              }
+            } catch { /* The original box is already valid and will still be sent. */ }
+          }
         } catch (err) {
           this.log('warn', 'pe meter: could not seal to a target key; sending without that copy', {
             to: target.to, error: (err as Error).message,
@@ -427,7 +440,7 @@ export class MeterBatcher {
           this.log('warn', 'pe meter: PE too large to seal within the relay limit; its sealed copy is skipped', { pe_id: pe.pe_id, to: target.to });
           continue;
         }
-        sealed.push({ to: target.to, pe_id: pe.pe_id, box });
+        sealed.push({ to: target.to, pe_id: pe.pe_id, box, ...(compressedBox ? { compressed_box: compressedBox } : {}) });
       }
     }
     return sealed;
@@ -982,7 +995,7 @@ export class MeterBatcher {
           let pe: PeV2;
           let opened: unknown;
           try {
-            opened = JSON.parse(openThreadMessage(secret, raw.box)) as unknown;
+            opened = JSON.parse(new TextDecoder().decode(decodeBoxPlaintext(openWithAnchor(secret, fromB64u(raw.box))))) as unknown;
           } catch {
             unopenable += 1;
             continue;

@@ -67,6 +67,7 @@ export type LaneActMapping =
 export interface MeterLane {
   readonly deviceId: string;
   readonly actorId: string;
+  readonly agentTransit?: boolean;
   /** Resolve a sealed copy's role alias (`linked_human` / `owner`) to a recipient key, or null. */
   resolveSealedRecipient(to: string): string | null;
   mapAct(act: ActRecord, relayPeId: string): Promise<LaneActMapping>;
@@ -388,6 +389,7 @@ async function ingestMeterBatchAttempt(
       actorId: lane.actorId,
       sealed: batch.sealed,
       resolveRecipient: (to) => lane.resolveSealedRecipient(to),
+      agentTransit: lane.agentTransit ? 'initial' : undefined,
       nowMs,
     });
   }

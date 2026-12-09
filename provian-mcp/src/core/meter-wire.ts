@@ -87,6 +87,8 @@ export interface SealedCopy {
   readonly pe_id: string;
   /** base64url sealed box (x25519, see the agent-key-recovery sealed-box format). */
   readonly box: string;
+  /** Optional compressed copy for recipients that understand it. The legacy box stays readable. */
+  readonly compressed_box?: string;
 }
 
 export interface PeBatch {
@@ -428,7 +430,9 @@ export function validateBatchShape(batch: unknown): { ok: true; batch: PeBatch }
     for (const s of b.sealed as unknown[]) {
       const c = s as Record<string, unknown> | null;
       if (c === null || typeof c !== 'object' || typeof c.to !== 'string' || typeof c.pe_id !== 'string'
-        || typeof c.box !== 'string' || c.box.length === 0 || c.box.length > 262_144 || !seen.has(c.pe_id)) {
+        || typeof c.box !== 'string' || c.box.length === 0 || c.box.length > 262_144 || !seen.has(c.pe_id)
+        || (c.compressed_box !== undefined && (typeof c.compressed_box !== 'string' || c.compressed_box.length === 0
+          || c.compressed_box.length >= c.box.length || !/^[A-Za-z0-9_-]+$/.test(c.compressed_box)))) {
         return { ok: false, error: 'bad_sealed' };
       }
     }

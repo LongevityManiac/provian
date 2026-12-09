@@ -24,10 +24,15 @@ import {
   PE_MAILBOX_HEADS,
   PE_MAILBOX_INDEX,
   PE_MAILBOX_INDEX_STATE,
+  PE_AGENT_MAILBOX_COLLECTION,
+  PE_MAILBOX_EXPIRIES,
   backfillMailboxIndexPage,
   indexMailboxPageInTxn,
+  moveLegacyAgentMail,
   peekMailbox,
+  recordMobileMailboxRead,
   stageSealedCopies,
+  sweepExpiredAgentMailbox,
   type MailboxItem,
 } from './pe-mailbox';
 
@@ -37,6 +42,126 @@ const asDb = (db: FakeFirestore | Firestore): Firestore => (isFake(db) ? DB(db) 
 const T0 = Date.parse('2026-10-04T00:00:00Z');
 const HUMAN = 'human:user_frank';
 const OTHER = 'human:user_mallory';
+
+describe('agent mailbox retention', () => {
+  function indexedMailbox(): FakeFirestore {
+    const fake = createFakeFirestore();
+    fake.store.set(`${PE_MAILBOX_INDEX_STATE.collection}/${PE_MAILBOX_INDEX_STATE.doc}`, { complete: true });
+    return fake;
+  }
+
+  function agentCopy(fake: FakeFirestore, batchHash: string, nowMs: number, agentTransit: 'initial' | 'redelivery' = 'initial') {
+    return stageSealedCopies(DB(fake), {
+      batchHash, deviceId: 'device-agent', actorId: 'agent-atlas', sealed: copies(batchHash, 2),
+      resolveRecipient: () => HUMAN, nowMs, agentTransit,
+    });
+  }
+
+  it('does not extend retention on retries, defers replay while absent, and redelivers only missing items after return', async () => {
+    const fake = indexedMailbox();
+    const db = DB(fake);
+    const expiry = T0 + PE_MAILBOX_LIFETIME_MS;
+    const batch = 'linked-observer-batch';
+    const pageId = mailboxPageId(batch, HUMAN, 0);
+    const agentPath = `${PE_AGENT_MAILBOX_COLLECTION}/${pageId}`;
+    const pending = await agentCopy(fake, batch, T0);
+    expect(pending).toEqual({ staged: 2, refused: 0, pending: 2 });
+    await stageSealedCopies(db, {
+      batchHash: 'relay-batch', deviceId: 'relay:user_frank', actorId: 'user_frank', sealed: copies('relay', 2),
+      resolveRecipient: () => HUMAN, nowMs: T0,
+    });
+    const before = await listMailbox(db, HUMAN, { limit: 100, nowMs: expiry - 1 });
+    const agentItems = before.items.filter(item => item.batch_hash === batch);
+    expect(agentItems).toHaveLength(2);
+    expect(await ackMailbox(db, HUMAN, [agentItems[0].id])).toBe(1);
+    expect((await agentCopy(fake, batch, expiry - 1, 'redelivery')).pending).toBe(1);
+    expect(fake.store.get(agentPath)?.agent_expires_at_ms).toBe(expiry);
+    expect((await listMailbox(db, HUMAN, { limit: 100, nowMs: expiry })).items.map(item => item.batch_hash))
+      .toEqual(['relay-batch', 'relay-batch']);
+
+    expect(await sweepExpiredAgentMailbox(db, expiry)).toEqual({ removed: 1, more: false });
+    expect(fake.store.has(agentPath)).toBe(false);
+    expect(fake.store.has(`${PE_MAILBOX_EXPIRIES}/${pageId}`)).toBe(false);
+    expect(await agentCopy(fake, batch, expiry + 100, 'redelivery')).toMatchObject({ pending: 1, waitingForPhone: true });
+    expect(fake.store.has(agentPath)).toBe(false);
+
+    await recordMobileMailboxRead(db, HUMAN, expiry + 200);
+    expect((await agentCopy(fake, batch, expiry + 201, 'redelivery')).pending).toBe(1);
+    expect(fake.store.get(agentPath)?.agent_expires_at_ms).toBe(expiry + 201 + PE_MAILBOX_LIFETIME_MS);
+    const refilled = await listMailbox(db, HUMAN, { limit: 100, nowMs: expiry + 201 });
+    expect(refilled.items.filter(item => item.batch_hash === batch).map(item => item.id)).toEqual([agentItems[1].id]);
+    expect(refilled.waiting).toBe(3);
+  });
+
+  it('clears expiry metadata if native TTL already removed the page', async () => {
+    const fake = indexedMailbox();
+    await agentCopy(fake, 'expired-in-storage', T0);
+    fake.store.delete(`${PE_AGENT_MAILBOX_COLLECTION}/${mailboxPageId('expired-in-storage', HUMAN, 0)}`);
+    expect(await sweepExpiredAgentMailbox(DB(fake), T0 + PE_MAILBOX_LIFETIME_MS)).toEqual({ removed: 1, more: false });
+    const head = [...fake.store.entries()].find(([path]) => path.startsWith(`${PE_MAILBOX_HEADS}/`));
+    expect(head?.[1].waiting).toBe(0);
+  });
+
+  it('moves only old pages with authenticated agent transit evidence to the original deadline', async () => {
+    const fake = indexedMailbox();
+    const verified = 'verified-legacy-agent-page';
+    const unverified = 'unverified-legacy-page';
+    for (const batchHash of [verified, unverified]) {
+      await stageSealedCopies(DB(fake), {
+        batchHash, deviceId: 'device-agent', actorId: 'agent-atlas', sealed: copies(batchHash, 2),
+        resolveRecipient: () => HUMAN, nowMs: T0,
+      });
+    }
+    fake.store.set('devices/device-agent', { owner_type: 'agent' });
+    fake.store.set(`meter_batches_v1/${verified}`, {
+      device_id: 'device-agent', actor_id: 'agent-atlas', transit_digest: 'accepted', transit_recipients: { linked_human: HUMAN },
+    });
+    expect(await moveLegacyAgentMail(DB(fake))).toBe(1);
+    expect(await moveLegacyAgentMail(DB(fake))).toBe(0);
+    const pageId = mailboxPageId(verified, HUMAN, 0);
+    expect(fake.store.has(`${PE_MAILBOX_COLLECTION}/${pageId}`)).toBe(false);
+    expect(fake.store.get(`${PE_AGENT_MAILBOX_COLLECTION}/${pageId}`)?.agent_expires_at_ms).toBe(T0 + PE_MAILBOX_LIFETIME_MS);
+    expect((await listMailbox(DB(fake), HUMAN, { limit: 10, nowMs: T0 + PE_MAILBOX_LIFETIME_MS })).items.map(item => item.batch_hash))
+      .toEqual([unverified, unverified]);
+  });
+
+  it('serves the requested sealed representation under the same item ID and acknowledges both', async () => {
+    const fake = indexedMailbox();
+    const db = DB(fake);
+    await stageSealedCopies(db, {
+      batchHash: 'compact-mailbox-fixture', deviceId: 'device-agent', actorId: 'agent-atlas',
+      sealed: copies('compact', 2).map(copy => ({ ...copy, compressed_box: 'smaller' })),
+      resolveRecipient: () => HUMAN, nowMs: T0, agentTransit: 'initial',
+    });
+    const older = await listMailbox(db, HUMAN, { limit: 100, nowMs: T0 });
+    const newer = await listMailbox(db, HUMAN, { limit: 100, nowMs: T0, acceptCompressed: true });
+    expect(older.items[0].box).toBe(copies('compact', 2)[0].box);
+    expect(newer.items[0]).toEqual({ ...older.items[0], box: 'smaller', box_codec: 'deflate-raw' });
+    expect(await ackMailbox(db, HUMAN, [newer.items[0].id])).toBe(1);
+    const remainder = await listMailbox(db, HUMAN, { limit: 100, nowMs: T0, acceptCompressed: true });
+    expect(remainder.items).toEqual([newer.items[1]]);
+  });
+
+  it('keeps the index when a verified observer moves a page during a list', async () => {
+    const fake = indexedMailbox();
+    const db = DB(fake);
+    const batchHash = 'legacy-observer-batch';
+    await stageSealedCopies(db, {
+      batchHash, deviceId: 'device-agent', actorId: 'agent-atlas', sealed: copies(batchHash, 2),
+      resolveRecipient: () => HUMAN, nowMs: T0,
+    });
+    const getAll = fake.getAll.bind(fake);
+    fake.getAll = async (...refs) => {
+      fake.getAll = getAll;
+      await agentCopy(fake, batchHash, T0 + 1, 'redelivery');
+      return getAll(...refs);
+    };
+    await listMailbox(db, HUMAN, { limit: 100, nowMs: T0 + 2 });
+    const available = await listMailbox(db, HUMAN, { limit: 100, nowMs: T0 + 2 });
+    expect(available.items.map(item => item.batch_hash)).toEqual([batchHash, batchHash]);
+    expect(available.waiting).toBe(2);
+  });
+});
 
 function copies(prefix: string, count: number, boxSize = 64): SealedCopy[] {
   return Array.from({ length: count }, (_, i) => ({

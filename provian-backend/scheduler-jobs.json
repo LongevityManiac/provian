@@ -81,7 +81,7 @@
       "required": true,
       "job": "provian-agent-bank-events",
       "schedule": "*/5 * * * *",
-      "note": "durable webhook/badge outbox drainer (agent_bank_event_outbox_v1) —; also the burn-finality sweep (12-block finality check on every burn accepted at inclusion, revocation of any that fail)"
+      "note": "Durable webhook and badge outbox drainer. Also runs the burn-finality and agent mailbox expiry sweeps independently."
     },
     {
       "path": "/v1/internal/scheduler/pvt9-epoch-keeper",

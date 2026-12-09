@@ -26,6 +26,8 @@ import {
   type PeV2,
 } from '../meter-wire';
 import { deriveMessageKeyPair, openThreadMessage, sealThreadMessage } from '../thread-crypto';
+import { decodeBoxPlaintext } from '../box-codec';
+import { fromB64u, openWithAnchor } from '../agent-key-recovery';
 import { MemoryPeStore, FsPeStore, type PeStore, type StoredPe } from './pe-store';
 import { buildPeV2 } from './pe-builder';
 import { createHttpMeterTransport, type MeterTransport } from './transport';
@@ -688,6 +690,21 @@ describe('sealed copies for the linked human', () => {
     await b.flush();
     expect(relay.accepted.every((x) => x.sealed === undefined)).toBe(true);
     expect(relay.requests.filter((r) => r.path === '/v1/meter/seal-targets')).toHaveLength(1);
+  });
+
+  it('seals a smaller compressed copy and a readable original for an upgraded relay', async () => {
+    const human = deriveMessageKeyPair('11'.repeat(32));
+    const relay = new FakeMeterRelay();
+    relay.sealTargets = [{ to: 'linked_human', party_id: 'wallet_human', pubkey_b64u: human.pubkeyB64u,
+      key_version: 1, compressed_copies: true }];
+    const store = new MemoryPeStore(TEST_DEVICE_ID);
+    await recordN(store, 1, () => ({ description: 'Repeated synthetic content. '.repeat(500) }));
+    await batcherFor(store, relay).flush();
+    const copy = relay.accepted[0].sealed![0];
+    expect(copy.compressed_box).toBeDefined();
+    const compact = new TextDecoder().decode(decodeBoxPlaintext(openWithAnchor(human.secretKey, fromB64u(copy.compressed_box!))));
+    expect(compact).toBe(openThreadMessage(human.secretKey, copy.box));
+    expect(copy.compressed_box!.length).toBeLessThan(copy.box.length / 2);
   });
 });
 

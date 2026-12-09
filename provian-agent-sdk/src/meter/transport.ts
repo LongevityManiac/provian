@@ -109,7 +109,7 @@ export function createHttpMeterTransport(options: HttpMeterTransportOptions): Me
     getProofs: (afterSeq: number, hashes?: readonly string[]) => get(`/v1/meter/proofs?after_seq=${encodeURIComponent(String(afterSeq))}${hashes ? `&batch_hashes=${hashes.join(',')}` : ''}`),
     peekMailbox: () => get('/v1/meter/mailbox/peek'),
     getMailbox: (after: string | null, limit: number) => get(
-      '/v1/meter/mailbox'+privateQuery({limit,...(after?{after}:{})},'/v1/meter/mailbox'),
+      '/v1/meter/mailbox'+privateQuery({limit,box_codec:'deflate-raw',...(after?{after}:{})},'/v1/meter/mailbox'),
     ),
     ackMailbox: (ids: readonly string[]) => call('/v1/meter/mailbox/ack', {
       method: 'POST',

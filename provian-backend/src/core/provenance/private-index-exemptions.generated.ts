@@ -316,6 +316,11 @@ export const PRIVATE_LOOKUP_EXEMPTIONS: Readonly<Record<string, readonly string[
   "pe_accrual_failures": [
     "body"
   ],
+  "pe_agent_mailbox_v1": [
+    "body",
+    "expire_at",
+    "items"
+  ],
   "pe_chain_tips": [
     "body"
   ],

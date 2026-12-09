@@ -2,6 +2,7 @@ import type { Firestore } from 'firebase-admin/firestore';
 import type { PEHistoryDocument } from '../../pe-history';
 import { EconomicAggregateWriter, rowContribution, rowIdentityKeys, type AggregateRole } from '../pvt/policy/economic-aggregate';
 import { expireAt, METER_SETTLED_CLAIM_LIFETIME_MS, METER_BATCHES_COLLECTION, type MeterPendingClaim } from './meter-store';
+import { batchHasWaitingMailboxPage } from './pe-mailbox';
 import type { MeterActOutcome } from './meter-seal';
 
 export interface BatchEconomicTotal {
@@ -57,7 +58,7 @@ export async function noteBatchClaimSettlement(db: Firestore, claim: Pick<MeterP
     const allClaims = await txn.get(db.collection('meter_pending_claims_v1').where('batch_hash', '==', claim.batch_hash));
     const allComplete = settled && allClaims.docs.every(doc => doc.id === claim.claim_key || ['settled', 'void'].includes(String(doc.data().state)));
     const waiting = allComplete && batch.anchored === true
-      ? await txn.get(db.collection('pe_mailbox_v1').where('batch_hash', '==', claim.batch_hash).limit(1)) : null;
+      ? await batchHasWaitingMailboxPage(txn, db, claim.batch_hash) : false;
     const writer = new EconomicAggregateWriter(db, txn, nowMs);
     if (complete !== wasComplete) await writer.load(totals.map(t => t.identity));
     if (complete !== wasComplete) {
@@ -65,7 +66,7 @@ export async function noteBatchClaimSettlement(db: Firestore, claim: Pick<MeterP
       writer.commit();
     }
     txn.update(ref, { economic_paid_claim_keys: [...paid].sort(), economic_settled: complete, settlement_complete: allComplete,
-      expire_at: allComplete && batch.anchored === true && waiting?.empty ? expireAt(nowMs + METER_SETTLED_CLAIM_LIFETIME_MS) : null });
+      expire_at: allComplete && batch.anchored === true && !waiting ? expireAt(nowMs + METER_SETTLED_CLAIM_LIFETIME_MS) : null });
     return complete && !wasComplete ? totals.filter(t => t.role === 'contributor').reduce((sum, t) => sum + t.count, 0) : 0;
   });
 }

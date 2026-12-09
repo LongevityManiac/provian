@@ -5,10 +5,9 @@ import { privateRetentionKey } from '../provenance/private-retention';
  * Every PE from a linked agent, or from a human's other devices, is also encrypted to that
  * human (an x25519 sealed box to the human's published recovery anchor, opened only with their
  * seed). The relay holds that ciphertext until the human's phone files it in their own cloud
- * backup and acknowledges it. New transit pages have no TTL; an unacknowledged daemon copy
- * is re-sent from the owner's permanent store. Existing legacy pages keep their original TTL. The
- * agent's own copy remains on the agent's machine. The relay never holds a readable PE: it cannot
- * open a box, and it keeps no copy once the box is acknowledged.
+ * backup and acknowledges it. Copies from an agent machine expire after 30 days. The observer
+ * keeps its original and can send another copy after the phone returns. Relay-authored pages stay
+ * until acknowledged. The relay never holds a readable PE and drops acknowledged copies.
  *
  * PEs the relay itself authors (webhooks, chain watchers, institution events, Genesis) reach
  * their owner the same way (`meter-relay-authored.ts`).
@@ -24,7 +23,9 @@ import { privateRetentionKey } from '../provenance/private-retention';
 
 import { FieldPath, FieldValue, type Firestore, type Transaction } from 'firebase-admin/firestore';
 import { createHash, createHmac, randomUUID } from 'crypto';
-import { expireAt, METER_BATCHES_COLLECTION, METER_SETTLED_CLAIM_LIFETIME_MS, PE_MAILBOX_COLLECTION } from './meter-store';
+import { decodePrivateRecord, rawPrivateFirestore } from '../provenance/private-store';
+import { isValidFirestoreDocumentId } from '../../firestore-document-id';
+import { expireAt, METER_BATCHES_COLLECTION, METER_SETTLED_CLAIM_LIFETIME_MS, PE_MAILBOX_COLLECTION, PE_MAILBOX_LIFETIME_MS } from './meter-store';
 import type { SealedCopy } from './meter-wire';
 
 /** Tiny opaque notification head: one point read, no mailbox query or ciphertext retrieval. */
@@ -44,14 +45,26 @@ function mailboxHeadRef(db: Firestore, recipient: string): FirebaseFirestore.Doc
  * waiting count lives on the head (`waiting`), kept in the same transactions that change a page.
  */
 export const PE_MAILBOX_INDEX = 'pe_mailbox_index_v1';
-const MAILBOX_INDEX_PAGES = 'pages';
+/** Agent copies are recoverable from the observer and excluded from durable exports. */
+export const PE_AGENT_MAILBOX_COLLECTION = 'pe_agent_mailbox_v1';
+/** Expiry events survive Firestore TTL so the sweeper can reconcile the index and head. */
+export const PE_MAILBOX_EXPIRIES = 'pe_mailbox_expiries_v1';
+export const MAILBOX_INDEX_PAGES = 'pages';
 /** The one-time backfill marks the index complete here; until then lists read the pages as before. */
 export const PE_MAILBOX_INDEX_STATE = { collection: 'system_status', doc: 'pe_mailbox_index' } as const;
+const LEGACY_AGENT_MAILBOX_MIGRATION = 'pe_agent_mailbox_migration';
 export function mailboxIndexKey(createdAtMs: number, pageId: string): string {
   return `${String(Math.max(0, Math.floor(createdAtMs))).padStart(15, '0')}.${pageId}`;
 }
 function mailboxIndexCollection(db: Firestore, recipient: string): FirebaseFirestore.CollectionReference {
-  return db.collection(PE_MAILBOX_INDEX).doc(mailboxHeadId(recipient)).collection(MAILBOX_INDEX_PAGES);
+  return mailboxIndexByHead(db, mailboxHeadId(recipient));
+}
+function mailboxIndexByHead(db: Firestore, headId: string): FirebaseFirestore.CollectionReference {
+  return db.collection(PE_MAILBOX_INDEX).doc(headId).collection(MAILBOX_INDEX_PAGES);
+}
+function indexedPageRef(db: Firestore, data: FirebaseFirestore.DocumentData): FirebaseFirestore.DocumentReference {
+  const collection = data.agent_transit === true ? PE_AGENT_MAILBOX_COLLECTION : PE_MAILBOX_COLLECTION;
+  return db.collection(collection).doc(String(data.page_id ?? ''));
 }
 export function mailboxIndexRef(db: Firestore, recipient: string, createdAtMs: number, pageId: string): FirebaseFirestore.DocumentReference {
   return mailboxIndexCollection(db, recipient).doc(mailboxIndexKey(createdAtMs, pageId));
@@ -90,7 +103,7 @@ export async function readMailboxIndexEntryInTxn(
 export function indexMailboxPageInTxn(
   txn: Transaction,
   db: Firestore,
-  page: { readonly recipient: string; readonly pageId: string; readonly createdAtMs: number; readonly items: number },
+  page: { readonly recipient: string; readonly pageId: string; readonly createdAtMs: number; readonly items: number; readonly agentTransit?: boolean },
   prior: MailboxIndexEntryRead | null,
   options: { readonly bumpVersion: boolean },
 ): void {
@@ -102,6 +115,7 @@ export function indexMailboxPageInTxn(
       page_id: page.pageId,
       created_at_ms: page.createdAtMs,
       items: page.items,
+      ...(page.agentTransit === true ? { agent_transit: true } : {}),
     });
   }
   const delta = page.items - (prior?.items ?? 0);
@@ -127,14 +141,23 @@ async function mailboxIndexComplete(db: Firestore): Promise<boolean> {
 /** Delete a recipient's index and head (with the account that owns them). Bounded pages of 400. */
 export async function deleteMailboxIndex(db: Firestore, recipient: string): Promise<number> {
   let deleted = 0;
+  const limit = 200;
   for (;;) {
-    const snap = await mailboxIndexCollection(db, recipient).limit(400).get();
+    const snap = await mailboxIndexCollection(db, recipient).limit(limit).get();
     if (snap.empty) break;
     const batch = db.batch();
-    for (const doc of snap.docs) batch.delete(doc.ref);
+    for (const doc of snap.docs) {
+      batch.delete(doc.ref);
+      if (doc.get('agent_transit') === true) {
+        const pageId: unknown = doc.get('page_id');
+        if (typeof pageId === 'string' && isValidFirestoreDocumentId(pageId)) {
+          batch.delete(db.collection(PE_MAILBOX_EXPIRIES).doc(pageId));
+        }
+      }
+    }
     await batch.commit();
     deleted += snap.size;
-    if (snap.size < 400) break;
+    if (snap.size < limit) break;
   }
   await mailboxHeadRef(db, recipient).delete();
   return deleted;
@@ -175,6 +198,7 @@ export interface MailboxItem {
   readonly to: string;
   readonly pe_id: string;
   readonly box: string;
+  readonly box_codec?: 'deflate-raw';
   readonly from_device: string;
   readonly from_actor: string;
   readonly batch_hash: string;
@@ -186,6 +210,7 @@ export interface MailboxPageItem {
   readonly n: number;
   readonly pe_id: string;
   readonly box: string;
+  readonly compressed_box?: string;
 }
 
 /** The stored page: every sealed copy of one batch to one recipient (one chunk of them). */
@@ -196,6 +221,7 @@ export interface MailboxPage {
   readonly from_actor: string;
   readonly batch_hash: string;
   readonly created_at_ms: number;
+  readonly agent_expires_at_ms?: number;
   readonly items: readonly MailboxPageItem[];
 }
 
@@ -217,6 +243,33 @@ const PAGE_END_N = 999_999;
 
 const PAGE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const CURSOR = /^c1\.(\d{1,16})\.([A-Za-z0-9_-]{1,128})\.(\d{1,6})$/;
+const MOBILE_RETURN_WINDOW_MS = 24 * 60 * 60 * 1000;
+const MOBILE_PRESENCE_WRITE_INTERVAL_MS = 60 * 60 * 1000;
+
+/** A first-page mailbox request signals that the authenticated recipient is receiving mail again. */
+export async function recordMobileMailboxRead(db: Firestore, recipient: string, nowMs: number): Promise<void> {
+  const ref = mailboxHeadRef(db, recipient);
+  await db.runTransaction(async (txn) => {
+    const seen = (await txn.get(ref)).get('mobile_seen_at_ms');
+    if (typeof seen === 'number' && seen <= nowMs && nowMs - seen < MOBILE_PRESENCE_WRITE_INTERVAL_MS) return;
+    txn.set(ref, { mobile_seen_at_ms: nowMs }, { merge: true });
+  });
+}
+
+function agentMailboxExpiry(data: Record<string, unknown> | undefined): number | undefined {
+  const value = data?.agent_expires_at_ms;
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
+
+/** Count neither copies nor siblings when deciding if a settled batch still serves proofs. */
+export async function batchHasWaitingMailboxPage(txn: Transaction, db: Firestore, batchHash: string, exceptPageId?: string): Promise<boolean> {
+  const limit = exceptPageId === undefined ? 1 : 2;
+  for (const collection of [PE_MAILBOX_COLLECTION, PE_AGENT_MAILBOX_COLLECTION]) {
+    const pages = await txn.get(db.collection(collection).where('batch_hash', '==', batchHash).limit(limit));
+    if (pages.docs.some(page => page.id !== exceptPageId)) return true;
+  }
+  return false;
+}
 
 /** The id of a pre-page item document (one per act). Kept for the legacy shape's tests/tools. */
 export function mailboxItemId(batchHash: string, peId: string, to: string): string {
@@ -234,18 +287,19 @@ export function mailboxPageItemId(pageId: string, n: number): string {
 }
 
 /** Split one recipient's copies into pages by size (input order kept). */
-function chunkItems(copies: readonly { pe_id: string; box: string }[]): MailboxPageItem[][] {
+function chunkItems(copies: readonly Omit<SealedCopy, 'to'>[]): MailboxPageItem[][] {
   const chunks: MailboxPageItem[][] = [];
   let current: MailboxPageItem[] = [];
   let bytes = 0;
   for (const copy of copies) {
-    const size = copy.box.length + copy.pe_id.length + 16;
+    const size = copy.box.length + copy.pe_id.length + 16 +
+      (copy.compressed_box === undefined ? 0 : copy.compressed_box.length + 24);
     if (current.length > 0 && (bytes + size > MAILBOX_PAGE_BOX_BUDGET || current.length >= MAILBOX_PAGE_MAX_ITEMS)) {
       chunks.push(current);
       current = [];
       bytes = 0;
     }
-    current.push({ n: current.length, pe_id: copy.pe_id, box: copy.box });
+    current.push({ n: current.length, ...copy });
     bytes += size;
   }
   if (current.length > 0) chunks.push(current);
@@ -266,13 +320,17 @@ export async function stageSealedCopies(
      * `owner` (a human device's own owner, i.e. their phone). The relay resolves it.
      */
     readonly resolveRecipient: (to: string) => string | null;
+    /** Set by the authenticated agent ingress. Other callers never acquire an agent TTL. */
+    readonly agentTransit?: 'initial' | 'redelivery';
     readonly nowMs: number;
   },
-): Promise<{ readonly staged: number; readonly refused: number; readonly pending: number }> {
+): Promise<{ readonly staged: number; readonly refused: number; readonly pending: number; readonly waitingForPhone?: true }> {
+  // Deployments still building the index keep the legacy representation until it can serve both.
+  const agentTransit = input.agentTransit !== undefined && await mailboxIndexComplete(db) ? input.agentTransit : undefined;
   let refused = 0;
   // recipient → pe_id → box. One copy per (pe, recipient), as the per-item ids always keyed it:
   // a repeated copy replaces the earlier one in place.
-  const byRecipient = new Map<string, Map<string, string>>();
+  const byRecipient = new Map<string, Map<string, Omit<SealedCopy, 'to'>>>();
   for (const copy of input.sealed) {
     const recipient = input.resolveRecipient(copy.to);
     if (recipient === null) {
@@ -284,13 +342,15 @@ export async function stageSealedCopies(
       copies = new Map();
       byRecipient.set(recipient, copies);
     }
-    copies.set(copy.pe_id, copy.box);
+    copies.set(copy.pe_id, { pe_id: copy.pe_id, box: copy.box,
+      ...(typeof copy.compressed_box === 'string' ? { compressed_box: copy.compressed_box } : {}),
+    });
   }
 
   let staged = 0;
   const pages: { id: string; doc: Record<string, unknown> }[] = [];
   for (const [recipient, copies] of byRecipient) {
-    const chunks = chunkItems([...copies].map(([pe_id, box]) => ({ pe_id, box })));
+    const chunks = chunkItems([...copies.values()]);
     chunks.forEach((items, chunk) => {
       const id = mailboxPageId(input.batchHash, recipient, chunk);
       pages.push({
@@ -302,17 +362,21 @@ export async function stageSealedCopies(
           from_actor: input.actorId,
           batch_hash: input.batchHash,
           created_at_ms: input.nowMs,
-          items: items.map((i) => ({ n: i.n, pe_id: i.pe_id, box: i.box })),
+          items,
         },
       });
       staged += items.length;
     });
   }
   let pending = 0;
+  let waitingForPhone = false;
   for (const page of pages) {
-    pending += await db.runTransaction(async txn => {
+    const result = await db.runTransaction(async txn => {
       const ack = await txn.get(db.collection(PE_MAILBOX_ACKS_COLLECTION).doc(page.id));
-      const stored = await txn.get(db.collection(PE_MAILBOX_COLLECTION).doc(page.id));
+      const legacyRef = db.collection(PE_MAILBOX_COLLECTION).doc(page.id);
+      const writeRef = agentTransit === undefined ? legacyRef : db.collection(PE_AGENT_MAILBOX_COLLECTION).doc(page.id);
+      const current = await txn.get(writeRef);
+      const stored = current.exists || agentTransit === undefined ? current : await txn.get(legacyRef);
       const batchRef = db.collection(METER_BATCHES_COLLECTION).doc(input.batchHash);
       const batch = (await txn.get(batchRef)).data();
       for (const snap of [ack, stored]) {
@@ -325,22 +389,68 @@ export async function stageSealedCopies(
       const storedPage = stored.exists ? readMailboxPage(page.id, stored.data()) : null;
       if (items.length > 0) {
         const recipient = String(page.doc.to);
-        // A resend can replace a box while an owner is paging past it. Keep its cursor position.
-        const createdAtMs = storedPage?.page.created_at_ms ?? Number(page.doc.created_at_ms);
-        const prior = await readMailboxIndexEntryInTxn(txn, db, recipient, createdAtMs, page.id);
+        const expiryRef = db.collection(PE_MAILBOX_EXPIRIES).doc(page.id);
+        const expiry = agentTransit === undefined ? undefined : (await txn.get(expiryRef)).data();
+        const priorCreatedAtMs = storedPage?.page.created_at_ms
+          ?? (typeof expiry?.created_at_ms === 'number' ? expiry.created_at_ms : input.nowMs);
+        const priorExpiresAtMs = storedPage?.page.agent_expires_at_ms
+          ?? agentMailboxExpiry(expiry)
+          ?? (agentTransit !== undefined && storedPage !== null ? priorCreatedAtMs + PE_MAILBOX_LIFETIME_MS : undefined);
+        const expired = priorExpiresAtMs !== undefined && priorExpiresAtMs <= input.nowMs;
+        let renew = false;
+        // A replay must not keep putting the same expired copies back during an absence. Leave
+        // them pending in the sender's outbox so installed observers also retry when the phone returns.
+        if (expired || (agentTransit === 'redelivery' && storedPage === null)) {
+          const seen = (await txn.get(mailboxHeadRef(db, recipient))).get('mobile_seen_at_ms');
+          renew = typeof seen === 'number' && seen <= input.nowMs && input.nowMs - seen < MOBILE_RETURN_WINDOW_MS;
+          if (!renew) {
+            // Leave a new deadline untouched. Existing verified legacy copies also get their
+            // original deadline and are moved out of the durable mailbox below.
+            if (!expired || storedPage === null || current.exists) return { pending: items.length, waitingForPhone: true };
+          }
+        }
+        // Observers check delivery by replaying the exact sealed batch. A page
+        // already in the right collection keeps its deadline, head and version.
+        if (!expired && current.exists && storedPage && !storedPage.legacy &&
+          storedPage.page.items.length === items.length && storedPage.page.items.every((prior, index) =>
+            prior.n === items[index].n && prior.pe_id === items[index].pe_id && prior.box === items[index].box &&
+            prior.compressed_box === items[index].compressed_box)) {
+          return { pending: items.length };
+        }
+        const prior = await readMailboxIndexEntryInTxn(txn, db, recipient, priorCreatedAtMs, page.id);
+        // Retrying an existing page preserves its index cursor and deadline. A newly delivered
+        // copy starts a new window only when the phone has returned.
+        const newWindow = renew || storedPage === null;
+        const createdAtMs = newWindow ? input.nowMs : priorCreatedAtMs;
+        const expiresAtMs = agentTransit === undefined ? undefined
+          : newWindow ? createdAtMs + PE_MAILBOX_LIFETIME_MS : priorExpiresAtMs;
         if (batch?.per_batch_pricing === true && batch.expire_at != null) txn.update(batchRef, { expire_at: null });
-        txn.set(db.collection(PE_MAILBOX_COLLECTION).doc(page.id), { ...page.doc, created_at_ms: createdAtMs, items });
+        txn.set(writeRef, {
+          ...page.doc,
+          created_at_ms: createdAtMs,
+          items,
+          ...(expiresAtMs === undefined ? {} : { agent_expires_at_ms: expiresAtMs, expire_at: expireAt(expiresAtMs) }),
+        });
+        if (agentTransit !== undefined && !current.exists && stored.exists) txn.delete(legacyRef);
+        if (expiresAtMs !== undefined) {
+          txn.set(expiryRef, {
+            mailbox_head: mailboxHeadId(recipient), created_at_ms: createdAtMs, agent_expires_at_ms: expiresAtMs,
+          });
+        }
         indexMailboxPageInTxn(txn, db, {
           recipient,
           pageId: page.id,
           createdAtMs,
           items: items.length,
+          agentTransit: agentTransit !== undefined,
         }, prior, { bumpVersion: true });
       }
-      return items.length;
+      return { pending: items.length };
     });
+    pending += result.pending;
+    waitingForPhone ||= result.waitingForPhone === true;
   }
-  return { staged, refused, pending };
+  return { staged, refused, pending, ...(waitingForPhone ? { waitingForPhone: true as const } : {}) };
 }
 
 function isRecord(x: unknown): x is Record<string, unknown> {
@@ -363,13 +473,16 @@ export function readMailboxPage(id: string, data: Record<string, unknown> | unde
     from_actor: typeof data.from_actor === 'string' ? data.from_actor : '',
     batch_hash: typeof data.batch_hash === 'string' ? data.batch_hash : '',
     created_at_ms: createdAt,
+    agent_expires_at_ms: agentMailboxExpiry(data),
   };
   if (Array.isArray(data.items)) {
     const items: MailboxPageItem[] = [];
     for (const raw of data.items as unknown[]) {
       if (isRecord(raw) && typeof raw.n === 'number' && Number.isSafeInteger(raw.n)
         && typeof raw.pe_id === 'string' && typeof raw.box === 'string') {
-        items.push({ n: raw.n, pe_id: raw.pe_id, box: raw.box });
+        items.push({ n: raw.n, pe_id: raw.pe_id, box: raw.box,
+          ...(typeof raw.compressed_box === 'string' ? { compressed_box: raw.compressed_box } : {}),
+        });
       }
     }
     return { page: { ...head, items }, legacy: false };
@@ -383,6 +496,23 @@ interface ListCursor {
   readonly pageId: string;
   /** Items of `pageId` at or before this position were already returned. */
   readonly n: number;
+}
+
+interface MailboxListOptions {
+  readonly limit: number;
+  readonly afterId?: string | null;
+  readonly nowMs?: number;
+  readonly acceptCompressed?: boolean;
+}
+
+function mailboxBox(item: MailboxPageItem, options: MailboxListOptions): Pick<MailboxItem, 'box' | 'box_codec'> {
+  return options.acceptCompressed && item.compressed_box
+    ? { box: item.compressed_box, box_codec: 'deflate-raw' }
+    : { box: item.box };
+}
+
+function agentPageExpired(page: MailboxPage, nowMs: number): boolean {
+  return page.agent_expires_at_ms !== undefined && page.agent_expires_at_ms <= nowMs;
 }
 
 function encodeCursor(c: ListCursor): string {
@@ -404,9 +534,10 @@ function decodeCursor(raw: string | null | undefined): ListCursor | null {
 export async function listMailbox(
   db: Firestore,
   recipient: string,
-  options: { readonly limit: number; readonly afterId?: string | null },
+  options: MailboxListOptions,
 ): Promise<{ readonly items: MailboxItem[]; readonly next: string | null; readonly waiting?: number }> {
   if (await mailboxIndexComplete(db)) return listMailboxIndexed(db, recipient, options);
+  const nowMs = options.nowMs ?? Date.now();
   const limit = Math.max(1, Math.min(200, Math.floor(options.limit)));
   const want = limit + 1; // one past the page tells whether more wait
   const cursor = decodeCursor(options.afterId);
@@ -433,7 +564,7 @@ export async function listMailbox(
       const read = readMailboxPage(doc.id, doc.data());
       const createdAtMs = read?.page.created_at_ms ?? Number(doc.get('created_at_ms'));
       lastScanned = { createdAtMs: Number.isSafeInteger(createdAtMs) ? createdAtMs : 0, pageId: doc.id, n: PAGE_END_N };
-      if (read === null) continue; // the query's `to ==` already scopes it to the recipient
+      if (read === null || agentPageExpired(read.page, nowMs)) continue;
       const page = read.page;
       for (const it of page.items) {
         if (cursor !== null && doc.id === cursor.pageId && it.n <= cursor.n) continue;
@@ -442,7 +573,7 @@ export async function listMailbox(
             id: read.legacy ? page.id : mailboxPageItemId(page.id, it.n),
             to: page.to,
             pe_id: it.pe_id,
-            box: it.box,
+            ...mailboxBox(it, options),
             from_device: page.from_device,
             from_actor: page.from_actor,
             batch_hash: page.batch_hash,
@@ -475,7 +606,7 @@ export async function listMailbox(
   // The first page also says how many items wait in all, so the phone can show its progress while
   // it files a backlog. One page is the whole mailbox: no extra read.
   if (cursor === null) {
-    const waiting = next === null ? out.length : await countMailbox(db, recipient);
+    const waiting = next === null ? out.length : await countMailbox(db, recipient, nowMs);
     return { items: out.map((f) => f.item), next, waiting };
   }
   return { items: out.map((f) => f.item), next };
@@ -494,8 +625,9 @@ const INDEXED_LIST_BOX_BUDGET = 4 * 1024 * 1024;
 async function listMailboxIndexed(
   db: Firestore,
   recipient: string,
-  options: { readonly limit: number; readonly afterId?: string | null },
+  options: MailboxListOptions,
 ): Promise<{ readonly items: MailboxItem[]; readonly next: string | null; readonly waiting?: number }> {
+  const nowMs = options.nowMs ?? Date.now();
   const limit = Math.max(1, Math.min(200, Math.floor(options.limit)));
   const want = limit + 1;
   const cursor = decodeCursor(options.afterId);
@@ -514,9 +646,9 @@ async function listMailboxIndexed(
     let query = mailboxIndexCollection(db, recipient).orderBy(FieldPath.documentId()).limit(pageLimit);
     if (startKey !== null) query = startKey.inclusive ? query.startAt(startKey.key) : query.startAfter(startKey.key);
     const entries = await query.get();
-    const refs = entries.docs.map((e) => db.collection(PE_MAILBOX_COLLECTION).doc(String(e.data().page_id ?? '')));
+    const refs = entries.docs.map((entry) => indexedPageRef(db, entry.data()));
     const pages = refs.length > 0 ? await db.getAll(...refs) : [];
-    const stale: { ref: FirebaseFirestore.DocumentReference; pageRef: FirebaseFirestore.DocumentReference }[] = [];
+    const stale: FirebaseFirestore.DocumentReference[] = [];
     entries.docs.forEach((entry, i) => {
       const createdAtMs = Number(entry.data().created_at_ms);
       const pageId = String(entry.data().page_id ?? '');
@@ -524,13 +656,15 @@ async function listMailboxIndexed(
       const snap = pages[i];
       const read = snap?.exists ? readMailboxPage(pageId, snap.data()) : null;
       if (read === null || read.page.to !== recipient || read.page.created_at_ms !== createdAtMs) {
-        stale.push({ ref: entry.ref, pageRef: refs[i] });
+        stale.push(entry.ref);
         return;
       }
       const page = read.page;
+      if (agentPageExpired(page, nowMs)) return;
       for (const it of page.items) {
         if (cursor !== null && pageId === cursor.pageId && it.n <= cursor.n) continue;
-        const bytes = Buffer.byteLength(it.box);
+        const box = mailboxBox(it, options);
+        const bytes = Buffer.byteLength(box.box);
         if (hasMoreItems || found.length >= limit || (found.length > 0 && boxBytes + bytes > INDEXED_LIST_BOX_BUDGET)) {
           hasMoreItems = true;
           break;
@@ -541,7 +675,7 @@ async function listMailboxIndexed(
             id: read.legacy ? page.id : mailboxPageItemId(page.id, it.n),
             to: page.to,
             pe_id: it.pe_id,
-            box: it.box,
+            ...box,
             from_device: page.from_device,
             from_actor: page.from_actor,
             batch_hash: page.batch_hash,
@@ -557,14 +691,18 @@ async function listMailboxIndexed(
       await db.runTransaction(async txn => {
         // A sender can restage a page while the list is running. Check it again before removing
         // its entry, and use the current entry count in case an acknowledgement changed it.
-        const pages = await Promise.all(stale.map(({ pageRef }) => txn.get(pageRef)));
-        const entries = await Promise.all(stale.map(({ ref }) => txn.get(ref)));
+        const entries = await Promise.all(stale.map(ref => txn.get(ref)));
+        const pages = await Promise.all(entries.map(entry => {
+          const data = entry.data();
+          return data ? txn.get(indexedPageRef(db, data)) : null;
+        }));
         let gone = 0;
         for (const [i, entry] of entries.entries()) {
-          if (!entry.exists) continue;
-          const page = readMailboxPage(pages[i].id, pages[i].data());
+          const stored = pages[i];
+          if (!entry.exists || stored === null) continue;
+          const page = readMailboxPage(stored.id, stored.data());
           if (page?.page.to === recipient && page.page.created_at_ms === entry.data()?.created_at_ms) continue;
-          txn.delete(stale[i].ref);
+          txn.delete(stale[i]);
           const items = Number(entry.data()?.items);
           if (Number.isSafeInteger(items) && items > 0) gone += items;
         }
@@ -604,7 +742,7 @@ const COUNT_PAGES_PER_ROUND = 10;
 const COUNT_MAX_PAGES = 1_000;
 
 /** Every item waiting for `recipient` (a floor past COUNT_MAX_PAGES pages). Reads each page once. */
-export async function countMailbox(db: Firestore, recipient: string): Promise<number> {
+export async function countMailbox(db: Firestore, recipient: string, nowMs = Date.now()): Promise<number> {
   const base = db.collection(PE_MAILBOX_COLLECTION)
     .where('to', '==', recipient)
     .orderBy('created_at_ms', 'asc')
@@ -618,7 +756,7 @@ export async function countMailbox(db: Firestore, recipient: string): Promise<nu
     const snap = await query.get();
     for (const doc of snap.docs) {
       const read = readMailboxPage(doc.id, doc.data());
-      if (read !== null) total += read.page.items.length;
+      if (read !== null && !agentPageExpired(read.page, nowMs)) total += read.page.items.length;
       const createdAtMs = read?.page.created_at_ms ?? Number(doc.get('created_at_ms'));
       start = { createdAtMs: Number.isSafeInteger(createdAtMs) ? createdAtMs : 0, id: doc.id };
     }
@@ -658,9 +796,12 @@ export async function ackMailbox(db: Firestore, recipient: string, ids: readonly
   }
 
   const dropPage = (pageId: string, wanted: { legacy: boolean; ns: Set<number> }): Promise<number> => {
-    const ref = db.collection(PE_MAILBOX_COLLECTION).doc(pageId);
     return db.runTransaction(async (txn) => {
-      const snap = await txn.get(ref);
+      const regular = db.collection(PE_MAILBOX_COLLECTION).doc(pageId);
+      const agent = db.collection(PE_AGENT_MAILBOX_COLLECTION).doc(pageId);
+      const regularSnap = await txn.get(regular);
+      const ref = regularSnap.exists ? regular : agent;
+      const snap = regularSnap.exists ? regularSnap : await txn.get(agent);
       if (!snap.exists) return 0;
       const read = readMailboxPage(pageId, snap.data());
       if (read === null || read.page.to !== recipient) return 0;
@@ -679,9 +820,8 @@ export async function ackMailbox(db: Firestore, recipient: string, ids: readonly
       if (dropped === 0) return 0;
       const batchRef = db.collection(METER_BATCHES_COLLECTION).doc(read.page.batch_hash);
       const batch = (await txn.get(batchRef)).data();
-      const siblings = batch?.per_batch_pricing === true && keep.length === 0
-        ? await txn.get(db.collection(PE_MAILBOX_COLLECTION).where('batch_hash', '==', read.page.batch_hash)) : null;
-      const noWaiting = keep.length === 0 && siblings !== null && siblings.docs.every(d => d.id === pageId);
+      const noWaiting = batch?.per_batch_pricing === true && keep.length === 0
+        && !await batchHasWaitingMailboxPage(txn, db, read.page.batch_hash, pageId);
       const ns = [...new Set<number>([
         ...((ack.data()?.ns ?? []) as number[]),
         ...read.page.items.filter(it => wanted.ns.has(it.n)).map(it => it.n),
@@ -691,9 +831,13 @@ export async function ackMailbox(db: Firestore, recipient: string, ids: readonly
       if (batch?.per_batch_pricing === true && batch.anchored === true && batch.settlement_complete === true && noWaiting) {
         txn.update(batchRef, { expire_at: expireAt(Date.now() + METER_SETTLED_CLAIM_LIFETIME_MS) });
       }
-      if (keep.length === 0) txn.delete(ref);
-      else txn.update(ref, { items: keep.map((it) => ({ n: it.n, pe_id: it.pe_id, box: it.box })) });
-      indexMailboxPageInTxn(txn, db, { recipient, pageId, createdAtMs: read.page.created_at_ms, items: keep.length },
+      if (keep.length === 0) {
+        txn.delete(ref);
+        if (read.page.agent_expires_at_ms !== undefined) txn.delete(db.collection(PE_MAILBOX_EXPIRIES).doc(pageId));
+      } else {
+        txn.update(ref, { items: keep });
+      }
+      indexMailboxPageInTxn(txn, db, { recipient, pageId, createdAtMs: read.page.created_at_ms, items: keep.length, agentTransit: ref === agent },
         prior, { bumpVersion: false });
       return dropped;
     });
@@ -706,6 +850,108 @@ export async function ackMailbox(db: Firestore, recipient: string, ids: readonly
     dropped += counts.reduce((t, c) => t + c, 0);
   }
   return dropped;
+}
+
+/** Remove expired copies and their index entries together, even if Firestore TTL ran first. */
+export async function sweepExpiredAgentMailbox(db: Firestore, nowMs: number): Promise<{ removed: number; more: boolean }> {
+  const limit = 400;
+  const due = await db.collection(PE_MAILBOX_EXPIRIES)
+    .where('agent_expires_at_ms', '<=', nowMs).orderBy('agent_expires_at_ms').limit(limit).get();
+  let removed = 0;
+  for (let start = 0; start < due.docs.length; start += ACK_CONCURRENCY) {
+    const swept = await Promise.all(due.docs.slice(start, start + ACK_CONCURRENCY).map(({ ref, id }) =>
+      db.runTransaction(async (txn) => {
+        const event = (await txn.get(ref)).data();
+        const expiresAtMs = agentMailboxExpiry(event);
+        if (expiresAtMs === undefined || expiresAtMs > nowMs) return false;
+        const headId = event?.mailbox_head;
+        const createdAtMs = event?.created_at_ms;
+        if (typeof headId !== 'string' || !/^[a-f0-9]{64}$/.test(headId)
+          || typeof createdAtMs !== 'number' || !Number.isSafeInteger(createdAtMs)) {
+          throw new Error('invalid_agent_mailbox_expiry');
+        }
+        const pageRef = db.collection(PE_AGENT_MAILBOX_COLLECTION).doc(id);
+        const indexRef = mailboxIndexByHead(db, headId).doc(mailboxIndexKey(createdAtMs, id));
+        const [stored, entry] = await Promise.all([txn.get(pageRef), txn.get(indexRef)]);
+        const page = readMailboxPage(id, stored.data())?.page;
+        if (stored.exists && (!page || page.created_at_ms !== createdAtMs
+          || mailboxHeadId(page.to) !== headId || page.agent_expires_at_ms !== expiresAtMs)) {
+          throw new Error('agent_mailbox_expiry_page_mismatch');
+        }
+        if (stored.exists) txn.delete(pageRef);
+        if (entry.exists) {
+          const count = entry.get('items');
+          if (typeof count !== 'number' || !Number.isSafeInteger(count) || count <= 0) {
+            throw new Error('invalid_agent_mailbox_expiry_count');
+          }
+          txn.delete(indexRef);
+          txn.set(db.collection(PE_MAILBOX_HEADS).doc(headId), { waiting: FieldValue.increment(-count) }, { merge: true });
+        }
+        txn.delete(ref);
+        return true;
+      }),
+    ));
+    removed += swept.filter(Boolean).length;
+  }
+  return { removed, more: due.size === limit };
+}
+
+/** Give already-held observer copies their original deadline. Require both an
+ * agent-owned sender and the relay's accepted transit binding for this batch and
+ * recipient. Relay-authored and unverifiable legacy records stay on their shelf. */
+export async function moveLegacyAgentMail(db: Firestore): Promise<number> {
+  if (!await mailboxIndexComplete(db)) return 0;
+  const raw = rawPrivateFirestore(db);
+  const stateRef = raw.collection('system_status').doc(LEGACY_AGENT_MAILBOX_MIGRATION);
+  const state = (await stateRef.get()).data();
+  if (state?.complete === true) return 0;
+  const previous = typeof state?.cursor === 'string' ? state.cursor : null;
+  const limit = 40;
+  const base = raw.collection(PE_MAILBOX_COLLECTION).orderBy(FieldPath.documentId()).limit(limit);
+  const rows = await (previous === null ? base : base.startAfter(previous)).get();
+  let moved = 0;
+  for (const row of rows.docs) {
+    const logicalId = decodePrivateRecord(PE_MAILBOX_COLLECTION, row.id, row.data(), db).id;
+    const result = await db.runTransaction(async txn => {
+      const legacy = db.collection(PE_MAILBOX_COLLECTION).doc(logicalId);
+      const snapshot = await txn.get(legacy);
+      const read = readMailboxPage(logicalId, snapshot.data());
+      if (read === null || read.legacy || !isValidFirestoreDocumentId(read.page.from_device) ||
+        read.page.from_device.startsWith('relay:') || !isValidFirestoreDocumentId(read.page.batch_hash)) return false;
+      const { page } = read;
+      if (!Number.isSafeInteger(page.created_at_ms) || page.created_at_ms <= 0 || page.items.length === 0) return false;
+      const destinationRef = db.collection(PE_AGENT_MAILBOX_COLLECTION).doc(logicalId);
+      const [device, batch, destination, prior] = await Promise.all([
+        txn.get(db.collection('devices').doc(page.from_device)),
+        txn.get(db.collection(METER_BATCHES_COLLECTION).doc(page.batch_hash)),
+        txn.get(destinationRef),
+        readMailboxIndexEntryInTxn(txn, db, page.to, page.created_at_ms, logicalId),
+      ]);
+      const binding = batch.data();
+      if (device.data()?.owner_type !== 'agent' || binding?.device_id !== page.from_device ||
+        binding.actor_id !== page.from_actor || typeof binding.transit_digest !== 'string' ||
+        binding.transit_recipients?.linked_human !== page.to) return false;
+      if (destination.exists || prior?.items !== page.items.length) throw new Error('legacy_agent_mailbox_binding_conflict');
+      const expiresAtMs = page.created_at_ms + PE_MAILBOX_LIFETIME_MS;
+      txn.create(destinationRef, { ...snapshot.data(), agent_expires_at_ms: expiresAtMs, expire_at: expireAt(expiresAtMs) });
+      txn.delete(legacy);
+      txn.set(db.collection(PE_MAILBOX_EXPIRIES).doc(logicalId), {
+        mailbox_head: mailboxHeadId(page.to), created_at_ms: page.created_at_ms, agent_expires_at_ms: expiresAtMs,
+      });
+      indexMailboxPageInTxn(txn, db, {
+        recipient: page.to, pageId: logicalId, createdAtMs: page.created_at_ms, items: page.items.length, agentTransit: true,
+      }, prior, { bumpVersion: false });
+      return true;
+    });
+    if (result) moved++;
+  }
+  await raw.runTransaction(async txn => {
+    const current = (await txn.get(stateRef)).data();
+    if (current?.complete === true || (current?.cursor ?? null) !== previous) return;
+    if (rows.size < limit) txn.set(stateRef, { complete: true });
+    else txn.set(stateRef, { cursor: rows.docs.at(-1)!.id });
+  });
+  return moved;
 }
 
 /**

@@ -150,6 +150,7 @@ export interface MailboxProgress {
 }
 
 export interface DrainMailboxOptions {
+    readonly signal?: AbortSignal;
     /**
      * File every page even when the cloud backup has not caught up (the PE export: the person asked
      * for everything they hold, now). Items filed but not backed up are still NOT acknowledged, so
@@ -197,6 +198,7 @@ export class PhoneBatcher {
     private maxBatchBytes: number;
     private sending: Promise<SendReport> | null = null;
     private draining: Promise<MailboxReport> | null = null;
+    private acceptCompressedMailbox = true;
     private ticking = false;
     private consecutiveFailures = 0;
     private nextSendAtMs = 0;
@@ -744,6 +746,7 @@ export class PhoneBatcher {
         let secret: Uint8Array | null = null;
         let after: string | null = null;
         let reachedEnd = false;
+        let retryWithOriginal = false;
         const open = this.options.openBox;
         // Every item is opened, checked and filed under one time budget: the screens get the thread
         // back whenever a slice has run its course, however large the backlog (findings).
@@ -755,6 +758,7 @@ export class PhoneBatcher {
         let unacked: { mailbox_id: string; path: string }[] = [];
         const settle = async (): Promise<boolean> => {
             if (unacked.length === 0) return true;
+            if (options.signal?.aborted) return false;
             const batch = unacked;
             unacked = [];
             // Back up FIRST: the relay's copy is dropped only once the person's cloud holds it. Only a
@@ -762,9 +766,11 @@ export class PhoneBatcher {
             // clean); within it each filed item is judged by its own file, so another record still
             // pending elsewhere in the store (one written during this backup) does not hold the batch back.
             const completed = this.options.backupNow ? await this.options.backupNow().catch(() => false) : false;
+            if (options.signal?.aborted) return false;
             const ackIds = completed ? batch.filter((f) => f.path !== '' && !this.store.isDirty(f.path)).map((f) => f.mailbox_id) : [];
             if (ackIds.length < batch.length) skipped = 'not_backed_up';
             for (let i = 0; i < ackIds.length; i += MAILBOX_ACK_PAGE_SIZE) {
+                if (options.signal?.aborted) return false;
                 const slice = ackIds.slice(i, i + MAILBOX_ACK_PAGE_SIZE);
                 const ack = await this.transport.ackMailbox(slice);
                 if (ack.status === 200) acked += slice.length;
@@ -775,7 +781,10 @@ export class PhoneBatcher {
         // The mailbox may hold thousands of items (a migrated history): page through ALL of it.
         // Bounded per drain; the next drain continues.
         for (let page = 0; page < MAILBOX_MAX_PAGES_PER_DRAIN; page++) {
-            const answer = await this.transport.getMailbox(after, MAILBOX_PAGE_SIZE);
+            if (options.signal?.aborted) break;
+            const answer = this.acceptCompressedMailbox
+                ? await this.transport.getMailbox(after, MAILBOX_PAGE_SIZE)
+                : await this.transport.getMailbox(after, MAILBOX_PAGE_SIZE, false);
             if (answer.status !== 200 || !isRecord(answer.body) || !Array.isArray(answer.body.items)) {
                 await settle();
                 return { ok: false, received, acked, skipped, refused };
@@ -797,9 +806,14 @@ export class PhoneBatcher {
             const toFile: ReceivedPe[] = [];
             for (const raw of items) {
                 await budget.pace();
+                if (options.signal?.aborted) break;
                 if (typeof raw.id !== 'string' || typeof raw.box !== 'string' || typeof raw.pe_id !== 'string') continue;
                 const opened = openMailboxItem(secret as Uint8Array, open as NonNullable<typeof open>, raw);
                 if (opened === null) {
+                    if (this.acceptCompressedMailbox && raw.box_codec === 'deflate-raw') {
+                        this.acceptCompressedMailbox = false;
+                        retryWithOriginal = true;
+                    }
                     refused += 1;
                     continue;
                 }
@@ -840,7 +854,7 @@ export class PhoneBatcher {
         }
         await settle();
         if (refused > 0) this.log('warn', 'pe meter: mailbox items that could not be opened, were not JSON, or did not match the PE they name were left on the relay', { refused });
-        return { ok: reachedEnd && !ackFailed, received, acked, skipped, refused };
+        return { ok: reachedEnd && !ackFailed && !retryWithOriginal && !options.signal?.aborted, received, acked, skipped, refused };
     }
 }
 

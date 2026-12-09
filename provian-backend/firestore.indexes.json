@@ -2711,6 +2711,17 @@
       "indexes": []
     },
     {
+      "collectionGroup": "pe_agent_mailbox_v1",
+      "fieldPath": "expire_at",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "pe_agent_mailbox_v1",
+      "fieldPath": "items",
+      "indexes": []
+    },
+    {
       "collectionGroup": "meter_batches_v1",
       "fieldPath": "expire_at",
       "ttl": true,
@@ -3454,6 +3465,11 @@
     },
     {
       "collectionGroup": "pe_mailbox_v1",
+      "fieldPath": "body",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "pe_agent_mailbox_v1",
       "fieldPath": "body",
       "indexes": []
     },

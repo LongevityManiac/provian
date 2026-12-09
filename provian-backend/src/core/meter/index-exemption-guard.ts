@@ -30,6 +30,7 @@ export const GUARDED_EXEMPTION_COLLECTIONS: Readonly<Record<string, readonly str
   origin_reference_graph_v1: ['ORIGIN_REFERENCE_GRAPH_COLLECTION'],
   meter_pair_counts_v1: ['CITATION_PAIR_COUNTS_COLLECTION', 'METER_PAIR_COUNTS_COLLECTION'],
   pe_mailbox_v1: ['PE_MAILBOX_COLLECTION'],
+  pe_agent_mailbox_v1: ['PE_AGENT_MAILBOX_COLLECTION'],
   meter_batch_acts_v1: ['METER_BATCH_ACTS_COLLECTION'],
 };
 

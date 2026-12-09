@@ -109,7 +109,9 @@ export function createMeterRouter(deps: MeterRouterDeps): Router {
           if (!s || typeof s !== 'object') return true;
           const copy = s as Record<string, unknown>;
           return typeof copy.to !== 'string' || typeof copy.pe_id !== 'string' || copy.pe_id.length > 240
-            || typeof copy.box !== 'string' || copy.box.length > 262_144;
+            || typeof copy.box !== 'string' || copy.box.length > 262_144
+            || (copy.compressed_box !== undefined && (typeof copy.compressed_box !== 'string' || copy.compressed_box.length === 0
+              || copy.compressed_box.length >= copy.box.length || !/^[A-Za-z0-9_-]+$/.test(copy.compressed_box)));
         })) {
         res.status(400).json({ error: 'transit_invalid' }); return;
       }
@@ -137,6 +139,7 @@ export function createMeterRouter(deps: MeterRouterDeps): Router {
       const staged = await stageSealedCopies(db, {
         batchHash: raw.batch_hash, deviceId: device.device_id, actorId,
         sealed: raw.sealed as import('../core/meter/meter-wire').SealedCopy[],
+        agentTransit: device.owner_type === 'agent' ? 'redelivery' : undefined,
         resolveRecipient: to => {
           const current = to === 'linked_human' && linkedHuman ? `human:${linkedHuman}`
             : to === 'owner' && device.owner_type === 'human' ? recipient : null;
@@ -144,6 +147,12 @@ export function createMeterRouter(deps: MeterRouterDeps): Router {
         },
         nowMs: Date.now(),
       });
+      if (staged.waitingForPhone) {
+        // Installed observers retain their current transit cursor on 429.
+        res.setHeader('Retry-After', '3600');
+        res.status(429).json({ error: 'mailbox_recipient_away' });
+        return;
+      }
       res.json({ complete: staged.pending === 0 && staged.refused === 0, pending: staged.pending, refused: staged.refused });
     } catch (error) {
       console.error('[meter] transit resend failed:', error);
@@ -190,6 +199,7 @@ export function createMeterRouter(deps: MeterRouterDeps): Router {
       const lane: MeterLane = {
         deviceId: device.device_id,
         actorId: deviceLane.ownerId,
+        agentTransit: device.owner_type === 'agent',
         resolveSealedRecipient: (to) => {
           if (to === 'linked_human' && linkedHuman) return `human:${linkedHuman}`;
           if (to === 'owner' && device.owner_type === 'human') return `human:${deviceLane.ownerId}`;
@@ -242,13 +252,13 @@ export function createMeterRouter(deps: MeterRouterDeps): Router {
       res.status(401).json({ error: 'Device authentication required' });
       return;
     }
-    const targets: { to: string; party_id: string; pubkey_b64u: string; key_version: number }[] = [];
+    const targets: { to: string; party_id: string; pubkey_b64u: string; key_version: number; compressed_copies?: boolean }[] = [];
     if (device.owner_type === 'agent' && device.owner_wallet_id) {
       const agent = await db.collection('agent_wallets').doc(device.owner_wallet_id).get();
       const humanWalletId = agent.exists ? agent.data()?.linked_human_wallet_id : null;
       if (typeof humanWalletId === 'string' && humanWalletId.length > 0) {
         const key = await readMessageKey(db, humanWalletId);
-        if (key) targets.push({ to: 'linked_human', party_id: humanWalletId, pubkey_b64u: key.pubkey_b64u, key_version: key.key_version });
+        if (key) targets.push({ to: 'linked_human', party_id: humanWalletId, pubkey_b64u: key.pubkey_b64u, key_version: key.key_version, compressed_copies: true });
       }
     } else if (device.owner_type === 'human') {
       const wallets = await db.collection('wallets').where('user_id', '==', device.owner_user_id).limit(1).get();
@@ -315,7 +325,8 @@ export function createMeterRouter(deps: MeterRouterDeps): Router {
     const recipient = await deviceOwnerRecipient(db, cache, device);
     const limit = Number(req.query.limit ?? 100);
     const after = typeof req.query.after === 'string' ? req.query.after : null;
-    res.json(await listMailbox(db, recipient, { limit: Number.isFinite(limit) ? limit : 100, afterId: after }));
+    res.json(await listMailbox(db, recipient, { limit: Number.isFinite(limit) ? limit : 100, afterId: after,
+      acceptCompressed: req.query.box_codec === 'deflate-raw' }));
   });
 
   router.post('/mailbox/ack', authenticateDevice, async (req: Request, res: Response) => {

@@ -579,6 +579,17 @@ export class PhoneMeter {
         }).catch(() => undefined);
     }
 
+    /** Resume this process's mailbox work without prompting, reading wallet keys, or sending acts. */
+    async drainMailboxInBackground(signal: AbortSignal): Promise<boolean> {
+        if (this.disposed || !this.walletPresent()) return false;
+        return this.section(async () => {
+            if (signal.aborted || !this.batcher || !await this.deps.messageSecretKey({ allowPrompt: false })) return false;
+            const report = await this.batcher.drainMailbox({ signal });
+            if (report.received > 0 || report.acked > 0) this.emit();
+            return report.ok && report.skipped === null;
+        }).catch(() => false);
+    }
+
     /** Back up using derived caches or the current explicit user approval. */
     async backupNow(options: { readonly allowPrompt: boolean; readonly biometricAction?: BiometricAction; readonly fresh?: boolean }): Promise<BackupReport> {
         return this.section(async () => {

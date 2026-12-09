@@ -1,6 +1,7 @@
 import { removeIndexedMeterClaims, updateIndexedReadiness } from './pending-claim-index';
 import type { DocumentSnapshot, Firestore, Transaction } from 'firebase-admin/firestore';
 import { expireAt, METER_BATCHES_COLLECTION, METER_KEY_LIFETIME_MS, METER_SETTLED_CLAIM_LIFETIME_MS, type MeterPendingClaim } from './meter-store';
+import { batchHasWaitingMailboxPage } from './pe-mailbox';
 import type { MeterActKeyDoc } from './meter-act-key';
 
 /** Prepare every read before the takeover writes. Old keys retain their original TTL. */
@@ -23,9 +24,9 @@ export async function prepareDemotedMeterRetention(db: Firestore, txn: Transacti
     const claims = await txn.get(db.collection('meter_pending_claims_v1').where('batch_hash', '==', hash));
     const complete = claims.docs.every(s => ['settled', 'void'].includes(String((overrides.get(s.id) ?? s.data()).state)));
     const waiting = complete && batch.anchored === true
-      ? await txn.get(db.collection('pe_mailbox_v1').where('batch_hash', '==', hash).limit(1)) : null;
+      ? await batchHasWaitingMailboxPage(txn, db, hash) : false;
     writes.push(() => txn.update(ref, { settlement_complete: complete,
-      expire_at: complete && batch.anchored === true && waiting?.empty ? expireAt(nowMs + METER_SETTLED_CLAIM_LIFETIME_MS) : null }));
+      expire_at: complete && batch.anchored === true && !waiting ? expireAt(nowMs + METER_SETTLED_CLAIM_LIFETIME_MS) : null }));
   }
   return () => { for (const write of writes) write(); };
 }

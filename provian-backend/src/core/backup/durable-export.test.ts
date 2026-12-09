@@ -28,6 +28,13 @@ describe('durable export ', () => {
   it('an unknown collection is KEPT (subtractive list: unknown = keep)', () => {
     expect(durableCollectionIds(top)).toContain('a_collection_added_tomorrow');
   });
+  it('keeps relay-authored mail in durable export and excludes recoverable agent copies and expiry events', () => {
+    const ids = durableCollectionIds(['pe_mailbox_v1', 'pe_agent_mailbox_v1', 'pe_mailbox_expiries_v1']);
+    expect(ids).toContain('pe_mailbox_v1');
+    expect(ids).toContain('pages');
+    expect(ids).not.toContain('pe_agent_mailbox_v1');
+    expect(ids).not.toContain('pe_mailbox_expiries_v1');
+  });
 
   it('RED control: with no exclusions the same input keeps the legacy collection (the list is what excludes)', () => {
     expect(LEGACY_PRE_METER_COLLECTIONS).toContain('pe_history');

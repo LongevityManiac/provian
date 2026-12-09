@@ -27,7 +27,7 @@ export interface MeterTransport {
     postBatch(body: string, openings?:Record<string,string>): Promise<MeterAnswer>;
     getTip(): Promise<MeterAnswer>;
     getProofs(afterSeq: number, hashes?: readonly string[]): Promise<MeterAnswer>;
-    getMailbox(after: string | null, limit: number): Promise<MeterAnswer>;
+    getMailbox(after: string | null, limit: number, acceptCompressed?: boolean): Promise<MeterAnswer>;
     ackMailbox(ids: readonly string[]): Promise<MeterAnswer>;
     /**
      * Batch records and anchor proofs by batch hash, for PEs other parties sealed to this person —
@@ -62,9 +62,9 @@ export function createRelayMeterTransport(relay: MeterRelayClient): MeterTranspo
         postBatch: (body,openings={}) => relay.privateBatch?relay.privateBatch(body,openings):relay.meterRequest('POST', METER_BATCH_PATH, body),
         getTip: () => relay.meterRequest('GET', '/v1/meter/mobile/tip'),
         getProofs: (afterSeq, hashes) => relay.meterRequest('GET', `/v1/meter/mobile/proofs?after_seq=${encodeURIComponent(String(afterSeq))}${hashes ? `&batch_hashes=${hashes.join(',')}` : ''}`),
-        getMailbox: (after, limit) => relay.meterRequest(
+        getMailbox: (after, limit, acceptCompressed = true) => relay.meterRequest(
             'GET',
-            `/v1/meter/mobile/mailbox?limit=${encodeURIComponent(String(limit))}${after ? `&after=${encodeURIComponent(after)}` : ''}`,
+            `/v1/meter/mobile/mailbox?limit=${encodeURIComponent(String(limit))}${acceptCompressed ? '&box_codec=deflate-raw' : ''}${after ? `&after=${encodeURIComponent(after)}` : ''}`,
         ),
         ackMailbox: (ids) => relay.meterRequest('POST', '/v1/meter/mobile/mailbox/ack', JSON.stringify({ ids })),
         getBatchProofs: (hashes, roots = []) => (relay.meterBatchProofs

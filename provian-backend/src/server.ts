@@ -3519,7 +3519,7 @@ import { createMeterRouter } from './routes/meter';
 import { ingestMeterBatch, type MeterLane } from './core/meter/meter-ingest';
 import { admitMobileMeterBatch, isMobileMeterDeviceId } from './core/meter/mobile-meter-admission';
 import { mobileActToAccrualParams, type MobileBatchLane } from './core/meter/mobile-act';
-import { ackMailbox, listMailbox } from './core/meter/pe-mailbox';
+import { ackMailbox, listMailbox, moveLegacyAgentMail, recordMobileMailboxRead, sweepExpiredAgentMailbox } from './core/meter/pe-mailbox';
 import { listMeterProofs, selectedProofHashes } from './core/meter/meter-proofs';
 import { readBatchProofsRequest } from './core/meter/batch-proofs';
 import { METER_DEVICE_TIPS_COLLECTION, type MeterDeviceTip } from './core/meter/meter-store';
@@ -3860,7 +3860,12 @@ app.get('/v1/meter/mobile/mailbox', authenticate, async (req: Request, res: Resp
   }
   const limit = Number(req.query.limit ?? 100);
   const after = typeof req.query.after === 'string' ? req.query.after : null;
-  res.json(await listMailbox(db, `human:${userId}`, { limit: Number.isFinite(limit) ? limit : 100, afterId: after }));
+  const recipient = `human:${userId}`;
+  const nowMs = Date.now();
+  if (after === null) await recordMobileMailboxRead(db, recipient, nowMs)
+    .catch((error: unknown) => console.error('[meter] mailbox presence update failed:', error));
+  res.json(await listMailbox(db, recipient, { limit: Number.isFinite(limit) ? limit : 100, afterId: after, nowMs,
+    acceptCompressed: req.query.box_codec === 'deflate-raw' }));
 });
 app.post('/v1/meter/mobile/mailbox/ack', authenticate, async (req: Request, res: Response) => {
   const userId = req.user?.id;
@@ -4323,11 +4328,18 @@ app.post('/v1/internal/scheduler/agent-bank-events', async (req, res) => {
     return;
   }
   try {
-    const [result, burnFinality] = await Promise.all([
+    const [result, burnFinality, expiredAgentMailbox] = await Promise.all([
       drainAgentBankEventOutbox(agentBankDeps),
       sweepBurnFinality({ db, log: (l) => console.warn(l) }).catch((err: unknown) => {
         console.error('[Scheduler] Burn finality sweep error:', err);
         return { error: 'burn_finality_sweep_failed' } as const;
+      }),
+      moveLegacyAgentMail(db).catch(() => {
+        console.error('[Scheduler] Legacy agent mailbox migration failed');
+        return 0;
+      }).then(() => sweepExpiredAgentMailbox(db, Date.now())).catch((error: unknown) => {
+        console.error('[Scheduler] agent mailbox expiry failed:', error);
+        return { error: 'agent_mailbox_expiry_failed' } as const;
       }),
       import('./core/commons/presentation-activity')
         .then(({ refreshNetworkPresentationVolume }) => refreshNetworkPresentationVolume(db))
@@ -4342,7 +4354,7 @@ app.post('/v1/internal/scheduler/agent-bank-events', async (req, res) => {
     if ('alarm' in burnFinality && burnFinality.alarm) {
       console.error(`[Scheduler] BURN FINALITY ALARM — ${burnFinality.stalled} provisional burn(s) stalled: ${JSON.stringify(burnFinality)}`);
     }
-    res.json({ ...result, burn_finality: burnFinality });
+    res.json({ ...result, burn_finality: burnFinality, expired_agent_mailbox: expiredAgentMailbox });
   } catch (error) {
     console.error('[Scheduler] Agent-bank event drain error:', error);
     res.status(500).json({ error: 'Internal server error' });

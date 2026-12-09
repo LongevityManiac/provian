@@ -135,6 +135,47 @@ function drainer(relay: FakeRelay, store: Awaited<ReturnType<typeof openStore>>[
 }
 
 describe('drain: file → back up → THEN acknowledge', () => {
+    it('retries the original box when a compressed copy cannot be opened', async () => {
+        const { store } = await openStore();
+        const relay = new FakeRelay();
+        const pe = agentPe(1);
+        const original = item('m1', pe, seal(JSON.stringify(pe)));
+        const getMailbox = vi.fn(async (_after: string | null, _limit: number, compact = true) => {
+            relay.mailbox = compact ? [{ ...original, box: 'bad', box_codec: 'deflate-raw' }] : [original];
+            return relay.getMailbox(null, 100);
+        });
+        const batcher = new PhoneBatcher({
+            store,
+            transport: {
+                postBatch: body => relay.postBatch(body), getTip: () => relay.getTip(),
+                getProofs: after => relay.getProofs(after), getMailbox, ackMailbox: ids => relay.ackMailbox(ids),
+            },
+            messageSecretKey: async () => kp.secretKey,
+            openBox: openThreadMessage,
+            backupNow: async () => { await store.markUploaded(store.dirtyPaths()); return true; },
+        });
+        expect(await batcher.drainMailbox()).toMatchObject({ ok: false, received: 0, acked: 0 });
+        expect(await batcher.drainMailbox()).toMatchObject({ ok: true, received: 1, acked: 1 });
+        expect(getMailbox.mock.calls[1]).toEqual([null, MAILBOX_PAGE_SIZE, false]);
+    });
+
+    it('keeps the relay copy if the OS ends the job while a backup is running', async () => {
+        const { store } = await openStore();
+        const relay = new FakeRelay();
+        const pe = agentPe(1);
+        relay.mailbox = [item('m1', pe, seal(JSON.stringify(pe)))];
+        const task = new AbortController();
+        const stopped = drainer(relay, store, async () => {
+            await store.markUploaded(store.dirtyPaths());
+            task.abort();
+            return true;
+        }, []);
+        expect(await stopped.drainMailbox({ signal: task.signal })).toMatchObject({ ok: false, received: 1, acked: 0 });
+        expect(relay.acked).toEqual([]);
+        const next = drainer(relay, store, async () => true, []);
+        expect(await next.drainMailbox()).toMatchObject({ ok: true, received: 0, acked: 1 });
+    });
+
     it('retries a filed and backed-up item when the acknowledgement could not reach the relay', async () => {
         const { store } = await openStore();
         const relay = new FakeRelay();

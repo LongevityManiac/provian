@@ -24,6 +24,7 @@ import type { Firestore } from 'firebase-admin/firestore';
 import { buildMerkleTreeFromLeafHashes, generateProof, hashEnvelopeHashLeaf } from '../pvt/merkle';
 import { utcDayBounds, utcDayKeyFromMs, utcDayNumber } from '../pvt/daily-pe-anchor';
 import { expireAt, METER_ANCHOR_DAY_CLOSING_FIELD, METER_ANCHOR_DAYS_COLLECTION, METER_BATCHES_COLLECTION } from './meter-store';
+import { batchHasWaitingMailboxPage } from './pe-mailbox';
 import { METER_ANCHOR_STATE_DOC, meterAnchorBatchIdPreimage } from './meter-constants';
 
 /** A day is anchored only once it has been closed this long (relay clocks across instances). */
@@ -362,8 +363,8 @@ async function anchorSelection(deps: MeterAnchorDeps, dayKey: string, close: boo
     const batch = (await txn.get(ref)).data();
     if (!batch) return;
     const waiting = batch.per_batch_pricing === true
-      ? await txn.get(db.collection('pe_mailbox_v1').where('batch_hash', '==', leaf.batch_hash).limit(1)) : null;
-    const keep = batch.per_batch_pricing === true && (batch.settlement_complete !== true || !waiting?.empty);
+      ? await batchHasWaitingMailboxPage(txn, db, leaf.batch_hash) : false;
+    const keep = batch.per_batch_pricing === true && (batch.settlement_complete !== true || waiting);
     txn.update(ref, { expire_at: keep ? null : expireAt(nowMs + METER_ANCHORED_BATCH_LIFETIME_MS) });
   });
   // Completion is durable before cleanup. A cleanup failure leaves only anonymous leaf metadata;

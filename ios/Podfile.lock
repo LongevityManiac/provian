@@ -107,6 +107,8 @@ PODS:
     - ExpoModulesCore
   - ProvianICloudDocuments (1.0.0):
     - ExpoModulesCore
+  - ProvianMailboxBackground (1.0.0):
+    - ExpoModulesCore
   - ProvianPinnedTls (1.0.0):
     - ExpoModulesCore
   - ProvianSecureSeed (1.0.0):
@@ -2205,6 +2207,7 @@ DEPENDENCIES:
   - hermes-engine (from `../node_modules/react-native/sdks/hermes-engine/hermes-engine.podspec`)
   - ProvianAppAttest (from `../modules/provian-app-attest/ios`)
   - ProvianICloudDocuments (from `../modules/provian-icloud-documents/ios`)
+  - ProvianMailboxBackground (from `../modules/provian-mailbox-background/ios`)
   - ProvianPinnedTls (from `../modules/provian-pinned-tls/ios`)
   - ProvianSecureSeed (from `../modules/provian-secure-seed/ios`)
   - ProvianStorePurchase (from `../modules/provian-store-purchase/ios`)
@@ -2356,6 +2359,8 @@ EXTERNAL SOURCES:
     :path: "../modules/provian-app-attest/ios"
   ProvianICloudDocuments:
     :path: "../modules/provian-icloud-documents/ios"
+  ProvianMailboxBackground:
+    :path: "../modules/provian-mailbox-background/ios"
   ProvianPinnedTls:
     :path: "../modules/provian-pinned-tls/ios"
   ProvianSecureSeed:
@@ -2551,6 +2556,7 @@ SPEC CHECKSUMS:
   hermes-engine: 9f4dfe93326146a1c99eb535b1cb0b857a3cd172
   ProvianAppAttest: 782289b487968f4f69e6fc860d5f32a1fad53a7a
   ProvianICloudDocuments: e720f85e8cbe35375ab963b316f67a01b8a6d4fa
+  ProvianMailboxBackground: 0fc72b7ad1fc4df891a0a9d8a6a5afc16658b1c0
   ProvianPinnedTls: 1562ebfcd475c9155c9d3e7304582e31f82aa463
   ProvianSecureSeed: 62d204bdb38f6ff4b0096e8c0a0cda1e72d4a520
   ProvianStorePurchase: 4ed70490ea7b3d7dde15860538839f3196f03402

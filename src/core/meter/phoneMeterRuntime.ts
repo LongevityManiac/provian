@@ -26,6 +26,7 @@ import { checkedTextHash, type BackupKeyProvider } from './peCloudBackup';
 import type { PhonePeExportProgress, PhonePeExportResult } from './phoneExport';
 import type { ProvenanceEnvelope } from '../provenance/types';
 import { translate } from '../../i18n/translate';
+import { scheduleBackgroundMailbox } from './mailboxBackground';
 
 const MESSAGE_KEY_PUBLISHED_KEY = 'provian_meter_message_key_published_v1';
 const mailboxKeyReason = (): string => translate('biometricPrompts.openAgentRecords', 'Open the records your agents sent you');
@@ -33,6 +34,7 @@ const publishKeyReason = (): string => translate('biometricPrompts.letAgentsSend
 
 let instance: PhoneMeter | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
+let cancelBackgroundMailbox: (() => void) | null = null;
 /** One per tab: the browser's tabs share one PE store and take turns with it. */
 let webTabLock: ReturnType<typeof createWebMeterTabLock> | null = null;
 
@@ -536,10 +538,10 @@ export function getPhoneMeter(): PhoneMeter {
         },
         messageSecretKey,
         openBox: (secret, box) => {
-            // Lazy require keeps threadCrypto (and the seed manager) out of module load.
+            // Lazy require keeps the codec out of module load.
             // eslint-disable-next-line @typescript-eslint/no-require-imports
-            const { openThreadMessage } = require('../commons/threadCrypto') as typeof import('../commons/threadCrypto');
-            return openThreadMessage(secret, box);
+            const { openMailboxBox } = require('./boxCodec') as typeof import('./boxCodec');
+            return openMailboxBox(secret, box);
         },
         ensureMessageKeyPublished,
         randomBytes,
@@ -627,6 +629,12 @@ export async function startPhoneMeter(biometricAction?: BiometricAction): Promis
         ProvenanceEnvelopeManager.setMeterRecorder((envelopes) => getPhoneMeter().record(envelopes));
         setRelayAuthoredListener(() => { void getPhoneMeter().fileRelayAuthored().catch(() => 0); });
         await meter.start();
+        if (Platform.OS !== 'web' && cancelBackgroundMailbox === null) {
+            const { useWalletStore } = await import('../../store/walletStore');
+            if (useWalletStore.getState().address && cancelBackgroundMailbox === null) {
+                cancelBackgroundMailbox = scheduleBackgroundMailbox(signal => instance?.drainMailboxInBackground(signal) ?? Promise.resolve(false));
+            }
+        }
     } catch (err) {
         console.warn('[PE meter] start failed (retried on the next tick):', err instanceof Error ? err.message : String(err));
     }
@@ -666,6 +674,8 @@ function runTick(reason: 'timer' | 'foreground'): void {
  * directory. Never throws.
  */
 export async function disposeMeterForWipe(waitMs = 10_000): Promise<void> {
+    cancelBackgroundMailbox?.();
+    cancelBackgroundMailbox = null;
     const retired = instance;
     instance = null;
     if (retired) await retired.dispose(waitMs).catch(() => undefined);

@@ -9,6 +9,7 @@ import { aggregateBatchClaims, type MeterActLeg } from './meter-claims';
 import { outputTrustKey, type MeterActKeyDoc } from './meter-act-key';
 import { outcomeFromKey } from './meter-seal';
 import { expireAt, METER_KEY_LIFETIME_MS, METER_SETTLED_CLAIM_LIFETIME_MS } from './meter-store';
+import { batchHasWaitingMailboxPage } from './pe-mailbox';
 
 /** Only new relay-only holds compact on resolution. Historical keys and snapshots stay put. */
 export async function prepareRelayHeldCompaction(db: Firestore, txn: Transaction, key: MeterActKeyDoc,
@@ -30,7 +31,7 @@ export async function prepareRelayHeldCompaction(db: Firestore, txn: Transaction
     expire_at: paying ? null : expireAt(Math.max(key.created_at_ms + METER_KEY_LIFETIME_MS, nowMs + METER_SETTLED_CLAIM_LIFETIME_MS)) };
   const totals = !output && paying ? batchEconomicTotals([{ ...outcomeFromKey(resolved, false), key: resolved, home: 'batch' }], nowMs) : [];
   const waiting = claims.length === 0 && batch.anchored === true
-    ? await txn.get(db.collection('pe_mailbox_v1').where('batch_hash', '==', key.batch_hash).limit(1)) : null;
+    ? await batchHasWaitingMailboxPage(txn, db, key.batch_hash) : false;
   return {
     apply(writer): void {
       if (!output) {
@@ -50,7 +51,7 @@ export async function prepareRelayHeldCompaction(db: Firestore, txn: Transaction
       txn.update(batchRef, { ...(!output && Array.isArray(batch.key_page_ids) ? { key_page_ids: [] } : {}), retained_act_ids: output ? [key.relay_pe_id] : [], claim_keys: claims.map(c => c.claim_key),
         economic_totals: totals, economic_claim_keys: totals.length ? claims.map(c => c.claim_key) : [], economic_paid_claim_keys: [],
         economic_settled: totals.length === 0, settlement_complete: claims.length === 0,
-        expire_at: claims.length === 0 && batch.anchored === true && waiting?.empty ? expireAt(nowMs + METER_SETTLED_CLAIM_LIFETIME_MS) : null });
+        expire_at: claims.length === 0 && batch.anchored === true && !waiting ? expireAt(nowMs + METER_SETTLED_CLAIM_LIFETIME_MS) : null });
     },
   };
 }
