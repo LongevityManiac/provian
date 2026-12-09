@@ -6,6 +6,7 @@ import { visitQueryDocuments } from '../provenance/private-store';
 const SNAPSHOTS = 'public_agent_directory_v1';
 const COLLECT = 'public_agent_directory_gc_v1';
 const PAGE_SIZE = 100;
+const REFRESH_INTERVAL_MS = 5 * 60_000;
 const AVAILABILITY = new Set(['available', 'busy', 'offline']);
 
 function groupKey(capability?: string, availability?: string): string {
@@ -16,10 +17,18 @@ function groupKey(capability?: string, availability?: string): string {
 
 /** Keep positional order from the old document-ID-ordered query. Visibility and
  * PE count still filter after slicing, so old SDK offsets select the same slots. */
-export async function refreshAgentDirectoryPages(db: Firestore): Promise<void> {
+export async function refreshAgentDirectoryPages(db: Firestore, started = Date.now()): Promise<void> {
   const collection = db.collection(SNAPSHOTS);
   const head = collection.doc('current');
-  const started = Date.now();
+  const period = Math.floor(started / REFRESH_INTERVAL_MS);
+  const refresh = collection.doc('refresh');
+  const admitted = await db.runTransaction(async tx => {
+    const previous: unknown = (await tx.get(refresh)).get('period');
+    if (typeof previous === 'number' && previous >= period) return false;
+    tx.set(refresh, { period });
+    return true;
+  });
+  if (!admitted) return;
   const groups = new Map<string, string[]>();
   await visitQueryDocuments(db.collection('agent_directory').select('availability', 'capabilities').orderBy(FieldPath.documentId()), row => {
     const storedAvailability: unknown = row.get('availability');
@@ -34,9 +43,26 @@ export async function refreshAgentDirectoryPages(db: Firestore): Promise<void> {
     }
   });
 
-  const fingerprint = createHash('sha256').update(JSON.stringify([...groups])).digest('hex');
-  const before = (await head.get()).data();
-  if (before?.fingerprint !== fingerprint) {
+  const digest = createHash('sha256').update('[');
+  let groupSeparator = '';
+  for (const [key, ids] of groups) {
+    digest.update(`${groupSeparator}[${JSON.stringify(key)},[`);
+    for (let i = 0; i < ids.length; i += PAGE_SIZE) {
+      const page = JSON.stringify(ids.slice(i, i + PAGE_SIZE));
+      digest.update(i === 0 ? page.slice(1, -1) : `,${page.slice(1, -1)}`);
+    }
+    digest.update(']]');
+    groupSeparator = ',';
+  }
+  const fingerprint = digest.update(']').digest('hex');
+  const needsPages = await db.runTransaction(async tx => {
+    const current = (await tx.get(head)).data();
+    if (typeof current?.observed_at === 'number' && current.observed_at >= started) return false;
+    if (current?.fingerprint !== fingerprint) return true;
+    tx.set(head, { observed_at: started }, { merge: true });
+    return false;
+  });
+  if (needsPages) {
     const generation = randomUUID();
     const collected = db.collection(COLLECT);
     const orphan = collected.doc(generation);
@@ -61,8 +87,12 @@ export async function refreshAgentDirectoryPages(db: Firestore): Promise<void> {
     if (pending > 0) await batch.commit();
     await db.runTransaction(async tx => {
       const current = (await tx.get(head)).data();
-      if (current?.fingerprint === fingerprint || Date.now() >= deleteAfter ||
-        typeof current?.observed_at === 'number' && current.observed_at > started) return;
+      if (Date.now() >= deleteAfter ||
+        typeof current?.observed_at === 'number' && current.observed_at >= started) return;
+      if (current?.fingerprint === fingerprint) {
+        tx.set(head, { observed_at: started }, { merge: true });
+        return;
+      }
       tx.set(head, { generation, fingerprint, observed_at: started, previous: current?.generation ?? null });
       tx.delete(orphan);
       if (typeof current?.previous === 'string') {

@@ -15,6 +15,7 @@ import { COMMONS_COLLECTIONS, type CommonsDeps } from './types';
 import { browseRegistry, getProfile } from './profiles';
 import { getActivityFeed, getInstitutions, getNetworkStats, NOT_OPEN_INSTITUTION_IDS } from './feed';
 import { computeHiddenAccounts } from './hidden-accounts';
+import { publishHiddenAccountMembership } from './hidden-accounts-projection';
 import { browseDirectory, getDirectoryProfile } from '../agent-bank/directory';
 import { listActiveX402Sellers } from '../x402/sellers';
 import { getWant, COMMONS_WANTS_COLLECTION } from './wants';
@@ -152,6 +153,87 @@ describe('hidden accounts — profile OR wallet document hides the account', () 
     expect(listed.map((e) => e.wallet_id)).toEqual(['wallet_aw_public']);
     await expect(getDirectoryProfile(d, 'wallet_aw_walletmark')).rejects.toThrow('Agent not found in directory');
     await expect(getDirectoryProfile(d, 'wallet_aw_profilemark')).rejects.toThrow('Agent not found in directory');
+  });
+
+  it('refreshes directory pages once per scheduler period even if maintenance is called twice', async () => {
+    const fake = createFakeFirestore();
+    const { db } = deps(fake);
+    const { refreshAgentDirectoryPages, readAgentDirectoryPage } = await import('../agent-bank/directory-pages');
+    const first = 'wallet_aw_first';
+    const second = 'wallet_aw_second';
+    const now = Date.now();
+    fake.store.set(`agent_directory/${first}`, { capabilities: ['code'], availability: 'available' });
+    await refreshAgentDirectoryPages(db, now);
+    fake.store.set(`agent_directory/${second}`, { capabilities: ['code'], availability: 'available' });
+    await refreshAgentDirectoryPages(db, now);
+    expect(await readAgentDirectoryPage(db, { capability: 'code' }, 0, 10)).toEqual([first]);
+
+    await refreshAgentDirectoryPages(db, now + 5 * 60_000);
+    expect(await readAgentDirectoryPage(db, { capability: 'code' }, 0, 10)).toEqual([first, second]);
+  });
+
+  it('keeps a newer unchanged observation when an older changed scan finishes last', async () => {
+    const fake = createFakeFirestore();
+    const { db } = deps(fake);
+    const { refreshAgentDirectoryPages, readAgentDirectoryPage } = await import('../agent-bank/directory-pages');
+    const start = Date.now();
+    const original = 'agent_directory/wallet_b';
+    const changed = 'agent_directory/wallet_a';
+    const fields = { capabilities: ['code'], availability: 'available' };
+    fake.store.set(original, fields);
+    await refreshAgentDirectoryPages(db, start);
+
+    let announce = () => {};
+    let release = () => {};
+    const writingPages = new Promise<void>(resolve => { announce = resolve; });
+    const resume = new Promise<void>(resolve => { release = resolve; });
+    const makeBatch = fake.batch.bind(fake);
+    const pauseBatch = jest.spyOn(fake, 'batch').mockImplementationOnce(() => {
+      const batch = makeBatch();
+      const commit = batch.commit.bind(batch);
+      batch.commit = async () => {
+        announce();
+        await resume;
+        return commit();
+      };
+      return batch;
+    });
+
+    fake.store.delete(original);
+    fake.store.set(changed, fields);
+    const older = refreshAgentDirectoryPages(db, start + 300_000);
+    try {
+      await writingPages;
+      fake.store.delete(changed);
+      fake.store.set(original, fields);
+      await refreshAgentDirectoryPages(db, start + 600_000);
+    } finally {
+      release();
+      await older;
+      pauseBatch.mockRestore();
+    }
+    expect(await readAgentDirectoryPage(db, { capability: 'code' }, 0, 5)).toEqual(['wallet_b']);
+  });
+
+  it('prevents an older visibility scan from replacing a newer unchanged hidden set', async () => {
+    const fake = createFakeFirestore();
+    const { db } = deps(fake);
+    const oldKey = process.env.RELAY_SIGNING_KEY;
+    process.env.RELAY_SIGNING_KEY = 'hidden-membership-test-key';
+    try {
+      const start = Date.now();
+      const current = new Set(['hidden_wallet']);
+      const head = db.collection('public_visibility_membership_v1').doc('current');
+      await publishHiddenAccountMembership(db, { ids: current }, start);
+      const first = (await head.get()).get('generation');
+      await publishHiddenAccountMembership(db, { ids: current }, start + 2000);
+      await publishHiddenAccountMembership(db, { ids: new Set() }, start + 1000);
+
+      expect((await head.get()).data()).toMatchObject({ generation: first, observed_at: start + 2000 });
+    } finally {
+      if (oldKey === undefined) delete process.env.RELAY_SIGNING_KEY;
+      else process.env.RELAY_SIGNING_KEY = oldKey;
+    }
   });
 });
 

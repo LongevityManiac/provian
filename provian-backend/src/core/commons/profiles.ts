@@ -28,7 +28,7 @@ import { countVisibleAgentPEs } from '../agent-wallet/agent-pe-activity';
 import { readActorPeTotals } from '../meter/owner-reads';
 import { isTestPlatformWallet } from '../pvt/genesis-award-state-machine';
 import { isHiddenPrelaunchTest } from './public-visibility';
-import { isAgentWalletHidden, isHiddenFromViewer, loadHiddenAccounts } from './hidden-accounts';
+import { isAgentWalletHidden, isHiddenFromViewer, loadHiddenAccounts, loadHiddenAccountsFor } from './hidden-accounts';
 import { isDisplayNameSetByHuman } from '../agent-wallet/human-agent-name';
 import { isMessagePubkey, publishMessageKey, readMessageKey } from './message-keys';
 import { readPublicStatsSnapshot } from './public-stats-snapshots';
@@ -788,7 +788,7 @@ export async function browseRegistry(
     viewerId?: string | null;
   },
 ): Promise<{ profiles: CommonsProfile[]; total: number }> {
-  const pageSize = Math.min(options.page_size || L.REGISTRY_PAGE_SIZE, 100);
+  const pageSize = Math.min(Math.max(1, options.page_size || L.REGISTRY_PAGE_SIZE), 100);
   const offset = options.offset && options.offset > 0 ? options.offset : 0;
 
   // Only `status` + the sort field go to Firestore — that pair is covered by the
@@ -804,14 +804,13 @@ export async function browseRegistry(
   const sortField = options.sort_by === 'pe_count' ? 'pe_count'
     : 'commons_join_date';
 
-  const [snap, hidden, published] = await Promise.all([
+  const [snap, published] = await Promise.all([
     registryCandidates(deps, sortField).get(),
-    loadHiddenAccounts(deps.db),
     readPublicStatsSnapshot(deps.db, 'registry_record_counts').catch(() => null),
   ]);
 
   let profiles = snap.docs.map(d => d.data() as CommonsProfile)
-    .filter(p => p.wallet_id === options.viewerId || (!isHiddenPrelaunchTest(p) && !isHiddenFromViewer(hidden, p.wallet_id, null)));
+    .filter(p => options.viewerId && p.wallet_id === options.viewerId || !isHiddenPrelaunchTest(p));
 
   if (options.participant_type) {
     profiles = profiles.filter(p => p.participant_type === options.participant_type);
@@ -833,6 +832,9 @@ export async function browseRegistry(
   if (options.availability) {
     profiles = profiles.filter(p => p.availability === options.availability);
   }
+
+  const hidden = await loadHiddenAccountsFor(deps.db, profiles.map(profile => profile.wallet_id));
+  profiles = profiles.filter(profile => !isHiddenFromViewer(hidden, profile.wallet_id, options.viewerId));
 
   // `total` is the filtered candidate count (bounded by the cap); paginate in memory
   // so offset + page_size are honoured after filtering, not before.

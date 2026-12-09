@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { FieldValue, Timestamp, type Firestore, type WriteBatch } from 'firebase-admin/firestore';
+import { FieldValue, Timestamp, type DocumentData, type Firestore, type WriteBatch } from 'firebase-admin/firestore';
 import { isPrivateFirestore, privateStorageId, rawPrivateFirestore } from '../provenance/private-store';
 import type { HiddenAccounts } from './hidden-accounts';
 
@@ -11,6 +11,11 @@ function memberId(generation: string, id: string): string {
   return privateStorageId(MEMBERSHIP, JSON.stringify([generation, id]));
 }
 
+function newerObservation(prior: DocumentData | undefined, started: number): boolean {
+  const invalidatedAt = prior?.invalidated_at;
+  return prior?.observed_at >= started || invalidatedAt instanceof Timestamp && invalidatedAt.toMillis() >= started;
+}
+
 /** Prepare the membership once for all public readers. Document ids carry only keyed hashes. */
 export async function publishHiddenAccountMembership(db: Firestore, hidden: HiddenAccounts, started: number): Promise<void> {
   const collection = db.collection(MEMBERSHIP);
@@ -18,8 +23,14 @@ export async function publishHiddenAccountMembership(db: Firestore, hidden: Hidd
   const retirement = db.collection(RETIREMENT);
   const ids = [...hidden.ids].sort();
   const stamp = createHash('sha256').update(JSON.stringify(ids)).digest('hex');
-  const existing = (await head.get()).data();
-  if (existing?.fingerprint !== stamp || existing?.invalidated_at !== undefined) {
+  const needsRows = await db.runTransaction(async tx => {
+    const prior = (await tx.get(head)).data();
+    if (newerObservation(prior, started)) return false;
+    if (prior?.fingerprint !== stamp || prior?.invalidated_at !== undefined) return true;
+    tx.set(head, { observed_at: started }, { merge: true });
+    return false;
+  });
+  if (needsRows) {
     const generation = randomUUID();
     const deleteAfter = started + RETIRE_AFTER_MS;
     const orphan = retirement.doc(generation);
@@ -31,9 +42,11 @@ export async function publishHiddenAccountMembership(db: Firestore, hidden: Hidd
     }
     await db.runTransaction(async tx => {
       const prior = (await tx.get(head)).data();
-      const invalidatedAt = prior?.invalidated_at instanceof Timestamp ? prior.invalidated_at.toMillis() : null;
-      if (prior?.observed_at > started || invalidatedAt !== null && invalidatedAt >= started || Date.now() >= deleteAfter) return;
-      if (prior?.fingerprint === stamp && invalidatedAt === null) return;
+      if (newerObservation(prior, started) || Date.now() >= deleteAfter) return;
+      if (prior?.fingerprint === stamp && prior?.invalidated_at === undefined) {
+        tx.set(head, { observed_at: started }, { merge: true });
+        return;
+      }
       tx.set(head, { generation, fingerprint: stamp, observed_at: started, previous: prior?.generation ?? null });
       tx.delete(orphan);
       if (typeof prior?.previous === 'string') tx.set(retirement.doc(prior.previous), { delete_after_ms: deleteAfter });
