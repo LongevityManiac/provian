@@ -3,6 +3,7 @@
  */
 
 import { Router, type Request, type Response } from 'express';
+import { decodeKeysetCursor } from '../core/pagination/keyset-cursor';
 import type { AgentBankDeps } from '../core/agent-bank/types';
 import { acceptGitHubWebhook } from '../core/witnesses/github-webhook-inbox';
 import { loadGitHubAppConfig } from '../core/witnesses/github-app-config';
@@ -15,7 +16,7 @@ import {
 } from '../core/witnesses/github-connect';
 import {
   getServiceInstallByInstallationId,
-  getServiceInstallsByUser,
+  readServiceInstallPage,
   markServiceInstallRevoked,
 } from '../core/witnesses/service-installs';
 import { emitServiceInstallRevokedPE } from '../core/witnesses/github-connect';
@@ -226,14 +227,25 @@ export function createWitnessesGitHubRouter(deps: AgentBankDeps): Router {
     if (!userId) {
       return res.status(401).json({ error: 'no_device_owner' });
     }
-    const installs = await getServiceInstallsByUser(deps.db, userId);
-    return res.status(200).json({
-      installs: installs.map((i) => ({
-        installation_id: i.installation_id,
-        installed_at: i.installed_at,
-        revoked_at: i.revoked_at ?? null,
-      })),
-    });
+    const cursor = decodeKeysetCursor(req.query.cursor);
+    if (req.query.cursor !== undefined && (!cursor || cursor.sortValue !== 0 || req.query.view === 'active')) {
+      return res.status(400).json({ error: 'Invalid cursor' });
+    }
+    try {
+      const { installs, next_cursor } = await readServiceInstallPage(deps.db, userId, {
+        cursor: cursor ?? undefined, activeOnly: req.query.view === 'active',
+      });
+      if (next_cursor && req.query.page !== '1' && !cursor) {
+        return res.status(426).json({ error: 'Update Provian to see your full installation history' });
+      }
+      return res.status(200).json({
+        installs: installs.map(i => ({ installation_id: i.installation_id, installed_at: i.installed_at, revoked_at: i.revoked_at ?? null })),
+        ...(req.query.page === '1' || cursor ? { next_cursor } : {}),
+      });
+    } catch (error) {
+      console.warn('[GitHub] Installation history unavailable', error);
+      return res.status(503).json({ error: 'Installation history temporarily unavailable' });
+    }
   });
 
   /**

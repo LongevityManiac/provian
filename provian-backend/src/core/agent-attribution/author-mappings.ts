@@ -1,5 +1,9 @@
 import crypto from 'crypto';
-import type { Firestore } from 'firebase-admin/firestore';
+import { FieldPath, type Firestore } from 'firebase-admin/firestore';
+import { encodeKeysetCursor, type KeysetCursor } from '../pagination/keyset-cursor';
+import { privateOrderReady, readPrivateOrderPage } from '../provenance/private-order-query';
+import { isPrivateFirestore, privateStorageId, rawPrivateFirestore } from '../provenance/private-store';
+import { AUTHOR_MAPPINGS_COLLECTION as COLLECTION, AUTHOR_MAPPING_COUNTS_COLLECTION } from '../provenance/private-author-mapping-counts';
 import { type ServiceInstallProvider } from '../witnesses/service-installs';
 
 export type AuthorKeyType = 'email' | 'username' | 'account_id' | 'signature_key';
@@ -90,7 +94,6 @@ export interface AttributionMetadata {
   verified_by?: AuthorMappingVerifiedBy;
 }
 
-const COLLECTION = 'agent_author_mappings';
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const SUPPORTED_PROVIDERS: ServiceInstallProvider[] = ['github', 'gitlab', 'bitbucket'];
 const SUPPORTED_KEY_TYPES: AuthorKeyType[] = ['email', 'username', 'account_id', 'signature_key'];
@@ -499,31 +502,33 @@ export async function revokeAuthorMapping(
   return true;
 }
 
-export async function listAuthorMappingsForSourceOwner(
-  db: Firestore,
-  sourceOwnerWalletId: string,
-): Promise<AgentAuthorMappingDocument[]> {
-  const snap = await db.collection(COLLECTION)
-    .where('source_owner_wallet_id', '==', sourceOwnerWalletId)
-    .get();
-  return snap.docs.map((doc) => doc.data() as AgentAuthorMappingDocument);
-}
+const MAPPING_PAGE_SIZE = 50;
 
-/**
- * Every mapping that NAMES `agentWalletId` as the credited wallet, whatever
- * wallet vouched it (Part 2: a linked agent's self-registration on its
- * human's install is vouched by the human, so the agent's own view needs
- * this leg). Active and revoked alike — status is on the row.
- */
-export async function listAuthorMappingsForAgent(
+/** An owner sees its vouches. An agent also sees mappings naming its wallet. */
+export async function readAuthorMappingPage(
   db: Firestore,
-  agentWalletId: string,
-): Promise<AgentAuthorMappingDocument[]> {
-  if (!agentWalletId) return [];
-  const snap = await db.collection(COLLECTION)
-    .where('agent_wallet_id', '==', agentWalletId)
-    .get();
-  return snap.docs.map((doc) => doc.data() as AgentAuthorMappingDocument);
+  walletId: string,
+  isAgent: boolean,
+  cursor?: KeysetCursor,
+): Promise<{ mappings: AgentAuthorMappingDocument[]; next_cursor: string | null }> {
+  const indexed = await privateOrderReady(db, COLLECTION);
+  if (isPrivateFirestore(db) && !indexed) throw new Error('mapping_order_index_unavailable');
+  const views = [['source_owner_wallet_id', 'mapping_source']] as [string, string][];
+  if (isAgent) views.push(['agent_wallet_id', 'mapping_agent']);
+  const pages = await Promise.all(views.map(async ([field, view]) => {
+    if (indexed) return readPrivateOrderPage(db, COLLECTION, view, [walletId], { limit: MAPPING_PAGE_SIZE + 1, cursor },
+      (data, id) => ({ id, data: data as AgentAuthorMappingDocument }));
+    let query = db.collection(COLLECTION).where(field, '==', walletId).orderBy(FieldPath.documentId(), 'desc');
+    if (cursor) query = query.startAfter(cursor.documentId);
+    return (await query.limit(MAPPING_PAGE_SIZE + 1).get()).docs.map(doc => ({ id: doc.id, data: doc.data() as AgentAuthorMappingDocument }));
+  }));
+  const key = (id: string) => indexed ? privateStorageId(COLLECTION, id) : id;
+  const unique = [...new Map(pages.flat().map(row => [row.id, row])).values()]
+    .map(row => ({ ...row, key: key(row.id) }))
+    .sort((a, b) => a.key === b.key ? 0 : a.key > b.key ? -1 : 1);
+  const page = unique.slice(0, MAPPING_PAGE_SIZE);
+  const next_cursor = unique.length > MAPPING_PAGE_SIZE ? encodeKeysetCursor(0, page[page.length - 1].id) : null;
+  return { mappings: page.map(row => row.data), next_cursor };
 }
 
 export async function countActiveAuthorMappingsForAgent(
@@ -531,6 +536,13 @@ export async function countActiveAuthorMappingsForAgent(
   agentWalletId: string | null,
 ): Promise<number> {
   if (!agentWalletId) return 0;
+  if (await privateOrderReady(db, COLLECTION)) {
+    const ref = rawPrivateFirestore(db).collection(AUTHOR_MAPPING_COUNTS_COLLECTION)
+      .doc(privateStorageId(AUTHOR_MAPPING_COUNTS_COLLECTION, agentWalletId));
+    const count = (await ref.get()).get('active') ?? 0;
+    if (!Number.isSafeInteger(count) || count < 0) throw new Error('Invalid active author mapping count');
+    return count;
+  }
   const snap = await db.collection(COLLECTION)
     .where('agent_wallet_id', '==', agentWalletId)
     .where('status', '==', 'active')

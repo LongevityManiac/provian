@@ -1868,7 +1868,7 @@ class RelayAPIService {
      * an unknown count must never render as 0.
      */
     async getRegisteredDevicesOrThrow(biometricAction?: BiometricAction): Promise<RegisteredDevice[]> {
-        return this.readWalletHistoryRows<RegisteredDevice>('/v1/devices?page=1', 'devices', 'device_id', biometricAction);
+        return this.readWalletHistoryRows<RegisteredDevice>('/v1/devices?page=1', 'devices', row => row.device_id, biometricAction);
     }
 
     // =========================================================================
@@ -2053,11 +2053,8 @@ class RelayAPIService {
     }
 
     async listForgeInstallsOrThrow(biometricAction?: BiometricAction): Promise<ForgeInstall[]> {
-        const response = await this.makeAuthenticatedRequest('/v1/witnesses/installs', undefined, undefined, biometricAction);
-        if (!response.ok) throw new Error(`Connected code hosts request failed: HTTP ${response.status}`);
-        const data = await response.json() as { installs?: ForgeInstall[] };
-        if (!Array.isArray(data.installs)) throw new Error('Connected code hosts response is missing installs');
-        return data.installs;
+        return this.readWalletHistoryRows<ForgeInstall>('/v1/witnesses/installs?page=1', 'installs',
+            row => `${row.provider}/${row.installation_id}`, biometricAction);
     }
 
     /**
@@ -2177,16 +2174,21 @@ class RelayAPIService {
      */
     async listAuthorMappings(biometricAction?: BiometricAction): Promise<{ ownerWalletId: string; mappings: AuthorMapping[] } | null> {
         try {
-            const response = await this.makeAuthenticatedRequest('/v1/agent-attribution/author-mappings', undefined, undefined, biometricAction);
-            if (!response.ok) return null;
-            const data = (await response.json().catch(() => ({}))) as {
-                source_owner_wallet_id?: string; mappings?: AuthorMapping[];
-            };
-            if (typeof data.source_owner_wallet_id !== 'string') return null;
-            return {
-                ownerWalletId: data.source_owner_wallet_id,
-                mappings: Array.isArray(data.mappings) ? data.mappings : [],
-            };
+            const owner: { id?: string } = {};
+            const mappings = await collectCursorRows(async cursor => {
+                const path = `/v1/agent-attribution/author-mappings?page=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+                const response = await this.makeAuthenticatedRequest(path, undefined, undefined, biometricAction);
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const body = await response.json() as { source_owner_wallet_id?: string; mappings?: AuthorMapping[]; next_cursor?: unknown };
+                if (typeof body.source_owner_wallet_id !== 'string' || (owner.id && owner.id !== body.source_owner_wallet_id)) {
+                    throw new Error('Author mapping owner changed while reading history');
+                }
+                owner.id = body.source_owner_wallet_id;
+                return { rows: Array.isArray(body.mappings) ? body.mappings : [], next_cursor: body.next_cursor };
+            }, row => row.mapping_id);
+            if (!owner.id) return null;
+            mappings.sort((a, b) => a.mapping_id.localeCompare(b.mapping_id));
+            return { ownerWalletId: owner.id, mappings };
         } catch {
             return null;
         }
@@ -2765,7 +2767,7 @@ class RelayAPIService {
         // valid revalidation into `[]`. Use the same cache-busting path already
         // proven for live Promise polling.
         const linkedAgents = await this.readWalletHistoryRows<LinkedAgent>(
-            '/v1/relay/agent/sessions?page=1', 'linked_agents', 'wallet_id', biometricAction,
+            '/v1/relay/agent/sessions?page=1', 'linked_agents', row => row.wallet_id, biometricAction,
         );
         this.linkedAgentsCache = linkedAgents.map((agent) => ({ ...agent }));
         this.linkedAgentIdentitiesCache = linkedAgents.map((agent) => ({
@@ -2802,7 +2804,7 @@ class RelayAPIService {
 
     private async fetchLinkedAgentIdentities(biometricAction?: BiometricAction): Promise<{ linked_agents: LinkedAgentIdentity[] }> {
         const linkedAgents = await this.readWalletHistoryRows<LinkedAgentIdentity>(
-            '/v1/relay/agent/sessions?view=identity&page=1', 'linked_agents', 'wallet_id', biometricAction,
+            '/v1/relay/agent/sessions?view=identity&page=1', 'linked_agents', row => row.wallet_id, biometricAction,
         );
         this.linkedAgentIdentitiesCache = linkedAgents.map((agent) => ({ ...agent }));
         if (this.linkedAgentsCache !== null) {
@@ -2817,7 +2819,8 @@ class RelayAPIService {
     }
 
     private async readWalletHistoryRows<T>(
-        path: string, key: 'linked_agents' | 'alerts' | 'devices' | 'addresses', idKey: keyof T, biometricAction?: BiometricAction,
+        path: string, key: 'linked_agents' | 'alerts' | 'devices' | 'addresses' | 'installs',
+        idOf: (row: T) => unknown, biometricAction?: BiometricAction,
     ): Promise<T[]> {
         return collectCursorRows(async cursor => {
             const suffix = cursor ? `&cursor=${encodeURIComponent(cursor)}` : '';
@@ -2828,7 +2831,7 @@ class RelayAPIService {
             const rows = body[key];
             if (!Array.isArray(rows)) throw new Error(`Relay response is missing ${key}`);
             return { rows: rows as T[], next_cursor: body.next_cursor };
-        }, row => row?.[idKey]);
+        }, idOf);
     }
 
     getCachedLinkedAgents(): LinkedAgent[] | null {
@@ -3869,7 +3872,7 @@ class RelayAPIService {
     async getAgentRecoveryAlerts(biometricAction?: BiometricAction, opts?: { throwOnError?: boolean }): Promise<AgentRecoveryAlert[]> {
         try {
             const alerts = await this.readWalletHistoryRows<Record<string, unknown>>(
-                '/v1/wallet/agent-recovery-alerts?page=1', 'alerts', 'agent_wallet_id', biometricAction,
+                '/v1/wallet/agent-recovery-alerts?page=1', 'alerts', row => row?.agent_wallet_id, biometricAction,
             );
             const out: AgentRecoveryAlert[] = [];
             for (const o of alerts) {
@@ -4907,7 +4910,7 @@ class RelayAPIService {
     }
 
     private async readWalletAddresses(path: string, biometricAction?: BiometricAction): Promise<Record<string, unknown>[]> {
-        const rows = await this.readWalletHistoryRows<Record<string, unknown>>(`${path}?page=1`, 'addresses', 'address', biometricAction);
+        const rows = await this.readWalletHistoryRows<Record<string, unknown>>(`${path}?page=1`, 'addresses', row => row?.address, biometricAction);
         return rows.sort((a, b) => (relayTimeMs(b?.proven_at) ?? 0) - (relayTimeMs(a?.proven_at) ?? 0));
     }
 

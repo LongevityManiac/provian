@@ -163,14 +163,22 @@ function buildApp(
       if (name === 'service_installs') {
         return {
           ...mapCollection(store.installs),
-          where: (_f: string, _op: string, userId: string) => ({
-            async get() {
-              const rows = Object.values(store.installs).filter(
-                (r: any) => r.user_id === userId,
-              );
-              return { docs: rows.map((r) => ({ data: () => r })) };
-            },
-          }),
+          where: (_f: string, _op: string, userId: string) => {
+            let maximum = Infinity;
+            let after = '';
+            const query = {
+              orderBy: () => query,
+              limit: (limit: number) => { maximum = limit; return query; },
+              startAfter: (id: string) => { after = id; return query; },
+              async get() {
+                const docs = Object.keys(store.installs).sort()
+                  .filter(id => id > after && store.installs[id].user_id === userId).slice(0, maximum)
+                  .map(id => ({ id, data: () => store.installs[id] }));
+                return { docs, size: docs.length, empty: docs.length === 0 };
+              },
+            };
+            return query;
+          },
         };
       }
       if (name === 'forge_deploy_key_attempts_v1') return mapCollection(store.attempts);

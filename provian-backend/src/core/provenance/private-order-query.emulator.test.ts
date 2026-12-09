@@ -3,6 +3,7 @@ import { Firestore } from 'firebase-admin/firestore';
 import express from 'express';
 import request from 'supertest';
 import type { AgentBankDeps } from '../agent-bank/types';
+import { countActiveAuthorMappingsForAgent, readAuthorMappingPage } from '../agent-attribution/author-mappings';
 import { readAgentEscrowHistory } from '../../routes/agent-escrow';
 import { createArchiveRouter } from '../../routes/archive';
 import { createDeviceRouter } from '../../routes/devices';
@@ -13,6 +14,7 @@ import { listMyGeneralDisputes } from '../agent-bank/court';
 import { listArchiveDays } from '../archive/archive-service';
 import { getThread, markRead, readThreadPage } from '../commons/threads';
 import { listMeterProofs } from '../meter/meter-proofs';
+import { readServiceInstallPage } from '../witnesses/service-installs';
 import { decodeKeysetCursor } from '../pagination/keyset-cursor';
 import { PRIVATE_ORDER_FIELD } from './private-order-keys';
 import { advancePrivateOrderMigration, privateOrderReady, readPrivateOrderPage } from './private-order-query';
@@ -261,6 +263,59 @@ suite('private ordered query', () => {
     expect(new Set(all.map(row => row.device_id))).toEqual(new Set(Array.from({ length: 54 }, (_, index) => `device-${index}`)));
     expect(all.filter(row => row.status === 'revoked')).toHaveLength(27);
     expect(second.body.next_cursor).toBeNull();
+  });
+
+  it('pages the private union of vouches and credited author mappings and maintains exact active counts', async () => {
+    const collection = 'agent_author_mappings';
+    const batch = raw.batch();
+    for (let i = 0; i < 84; i++) {
+      const mapping_id = `mapping-${i}`;
+      const row = { mapping_id, source_owner_wallet_id: i < 65 ? 'owner' : 'other',
+        agent_wallet_id: i >= 25 && i < 81 ? 'owner' : 'other', status: i === 25 ? 'revoked' : 'active' };
+      const { [PRIVATE_ORDER_FIELD]: _order, ...legacy } = encodePrivateRecord(collection, mapping_id, row);
+      batch.create(raw.collection(collection).doc(privateStorageId(collection, mapping_id)), legacy);
+    }
+    await batch.commit();
+    await advancePrivateOrderMigration(db, 10);
+    await db.collection(collection).doc('mapping-26').update({ status: 'revoked' });
+    await advancePrivateOrderMigration(db, 600_010);
+    expect(await privateOrderReady(db, collection)).toBe(true);
+    const first = await readAuthorMappingPage(db, 'owner', true);
+    const second = await readAuthorMappingPage(db, 'owner', true, decodeKeysetCursor(first.next_cursor)!);
+    expect([first.mappings.length, second.mappings.length]).toEqual([50, 31]);
+    expect(second.next_cursor).toBeNull();
+    expect(new Set([...first.mappings, ...second.mappings].map(row => row.mapping_id)))
+      .toEqual(new Set(Array.from({ length: 81 }, (_, index) => `mapping-${index}`)));
+    expect(await countActiveAuthorMappingsForAgent(db, 'owner')).toBe(54);
+
+    await db.collection(collection).doc('mapping-27').update({ agent_wallet_id: 'other' });
+    expect(await countActiveAuthorMappingsForAgent(db, 'owner')).toBe(53);
+    expect(await countActiveAuthorMappingsForAgent(db, 'other')).toBe(29);
+    await db.collection(collection).doc('mapping-28').delete();
+    expect(await countActiveAuthorMappingsForAgent(db, 'owner')).toBe(52);
+  });
+
+  it('seeks active installations without walking the revoked installation history', async () => {
+    const col = db.collection('service_installs');
+    const batch = db.batch();
+    for (let i = 0; i < 58; i++) {
+      const installation_id = String(i);
+      batch.create(col.doc(`github_${installation_id}`), { installation_id, user_id: i === 57 ? 'other' : 'owner',
+        provider: 'github', revoked_at: i < 56 ? 10 : null });
+    }
+    await batch.commit();
+    await advancePrivateOrderMigration(db, 10);
+    await advancePrivateOrderMigration(db, 600_010);
+    expect(await privateOrderReady(db, 'service_installs')).toBe(true);
+    const first = await readServiceInstallPage(db, 'owner');
+    const next = await readServiceInstallPage(db, 'owner', { cursor: decodeKeysetCursor(first.next_cursor)! });
+    expect([first.installs.length, next.installs.length]).toEqual([50, 7]);
+    expect(next.next_cursor).toBeNull();
+    const active = await readServiceInstallPage(db, 'owner', { activeOnly: true });
+    expect(active.installs.map(row => row.installation_id)).toEqual(['56']);
+    expect(active.next_cursor).toBeNull();
+    await col.doc('github_56').update({ revoked_at: 100 });
+    expect(await readServiceInstallPage(db, 'owner', { activeOnly: true })).toEqual({ installs: [], next_cursor: null });
   });
 
   it('preserves owner-scoped financial history and the inclusive creation window after migration', async () => {

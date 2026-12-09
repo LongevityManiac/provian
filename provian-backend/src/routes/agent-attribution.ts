@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from 'express';
 import type { Firestore } from 'firebase-admin/firestore';
 import type { RedisCache } from '../cache';
 import type { AgentWalletDocument } from '../core/agent-wallet/types';
+import { decodeKeysetCursor } from '../core/pagination/keyset-cursor';
 import {
   canonicalPopMessage,
   issueClaimsPopChallenge,
@@ -13,8 +14,7 @@ import {
   identityProvenByWallet,
   isAuthorKeyType,
   isServiceInstallProvider,
-  listAuthorMappingsForAgent,
-  listAuthorMappingsForSourceOwner,
+  readAuthorMappingPage,
   mappingClaims,
   normalizeAuthorKey,
   revokeAuthorMapping,
@@ -704,23 +704,28 @@ export function createAgentAttributionRouter(deps: AgentAttributionRouterDeps): 
         return;
       }
 
-      const vouched = await listAuthorMappingsForSourceOwner(deps.db, sourceOwner.walletId);
-      const named = sourceOwner.ownerType === 'agent'
-        ? await listAuthorMappingsForAgent(deps.db, sourceOwner.walletId)
-        : [];
-      const seen = new Set<string>();
-      const mappings: AgentAuthorMappingDocument[] = [];
-      for (const doc of [...vouched, ...named]) {
-        if (seen.has(doc.mapping_id)) continue;
-        seen.add(doc.mapping_id);
-        mappings.push(doc);
+      const cursor = decodeKeysetCursor(req.query.cursor);
+      if (req.query.cursor !== undefined && (!cursor || cursor.sortValue !== 0)) {
+        res.status(400).json({ error: 'Invalid cursor' });
+        return;
+      }
+      const { mappings, next_cursor } = await readAuthorMappingPage(deps.db, sourceOwner.walletId,
+        sourceOwner.ownerType === 'agent', cursor ?? undefined);
+      if (next_cursor && req.query.page !== '1' && !cursor) {
+        res.status(426).json({ error: 'Update Provian to see your full author mapping history' });
+        return;
       }
       res.json({
         source_owner_wallet_id: sourceOwner.walletId,
         mappings: mappings.map(publicMapping),
         count: mappings.length,
+        next_cursor,
       });
     } catch (err) {
+      if (err instanceof Error && err.message === 'mapping_order_index_unavailable') {
+        res.status(503).json({ error: 'Author mapping history temporarily unavailable' });
+        return;
+      }
       console.error('[AgentAttribution] list error:', err);
       res.status(500).json({ error: 'Failed to list author mappings' });
     }

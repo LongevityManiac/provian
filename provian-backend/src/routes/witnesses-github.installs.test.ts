@@ -32,20 +32,13 @@ jest.mock('./middleware/device-auth', () => ({
 import express from 'express';
 import request from 'supertest';
 import { createWitnessesGitHubRouter } from './witnesses-github';
+import { createFakeFirestore } from '../core/pvt/__test-helpers__/fake-firestore';
 
-// In-memory installs keyed by user_id; the fake db's where('user_id','==',u)
-// query returns the matching docs in getServiceInstallsByUser's shape.
 function buildApp(installsByUser: Record<string, any[]>): express.Express {
-  const db: any = {
-    collection: () => ({
-      where: (_field: string, _op: string, userId: string) => ({
-        async get() {
-          const rows = installsByUser[userId] ?? [];
-          return { docs: rows.map((r) => ({ data: () => r })) };
-        },
-      }),
-    }),
-  };
+  const db = createFakeFirestore();
+  for (const [user_id, rows] of Object.entries(installsByUser)) {
+    for (const row of rows) db.store.set(`service_installs/${user_id}_${row.installation_id}`, { ...row, user_id });
+  }
   const deps: any = { db };
   const app = express();
   app.use(express.json());

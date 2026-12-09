@@ -49,7 +49,10 @@
  */
 
 import * as crypto from 'crypto';
-import type { Firestore } from 'firebase-admin/firestore';
+import { FieldPath, type Firestore } from 'firebase-admin/firestore';
+import { encodeKeysetCursor, type KeysetCursor } from '../pagination/keyset-cursor';
+import { privateOrderReady, readPrivateOrderPage } from '../provenance/private-order-query';
+import { isPrivateFirestore } from '../provenance/private-store';
 
 // -----------------------------------------------------------------------------
 // Types
@@ -643,4 +646,28 @@ export async function getServiceInstallsByUser(
     .where('user_id', '==', userId)
     .get();
   return snaps.docs.map((d) => d.data() as ServiceInstallDocument);
+}
+
+/** The client list and the observer's active-install probe use separate bounded views. */
+export async function readServiceInstallPage(
+  db: Firestore, userId: string, opts: { cursor?: KeysetCursor; activeOnly?: boolean } = {},
+): Promise<{ installs: ServiceInstallDocument[]; next_cursor: string | null }> {
+  const size = opts.activeOnly ? 1 : 50;
+  const limit = opts.activeOnly ? size : size + 1;
+  const ready = await privateOrderReady(db, COLLECTION);
+  if (isPrivateFirestore(db) && !ready) throw new Error('install_order_index_unavailable');
+  let rows: { id: string; data: ServiceInstallDocument }[];
+  if (ready) {
+    rows = await readPrivateOrderPage(db, COLLECTION, opts.activeOnly ? 'install_owner_active' : 'install_owner', [userId],
+      { limit, direction: 'asc', cursor: opts.cursor }, (data, id) => ({ id, data: data as ServiceInstallDocument }));
+  } else {
+    let query = db.collection(COLLECTION).where('user_id', '==', userId).orderBy(FieldPath.documentId());
+    if (opts.cursor) query = query.startAfter(opts.cursor.documentId);
+    // The raw test and local-store path has no private active predicate for rows predating revoked_at.
+    const result = await (opts.activeOnly ? query : query.limit(limit)).get();
+    rows = result.docs.map(doc => ({ id: doc.id, data: doc.data() as ServiceInstallDocument }));
+    if (opts.activeOnly) rows = rows.filter(row => row.data.revoked_at == null).slice(0, size);
+  }
+  const page = rows.slice(0, size);
+  return { installs: page.map(row => row.data), next_cursor: rows.length > size ? encodeKeysetCursor(0, page[page.length - 1].id) : null };
 }

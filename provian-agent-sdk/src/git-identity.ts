@@ -329,10 +329,24 @@ function relayFailure(status: number, body: Record<string, unknown>, fallback: s
 
 /** Every mapping this agent vouched or is named in (the relay's union view). */
 export async function listGitIdentities(config: GitIdentityConfig): Promise<GitIdentityMapping[]> {
-  const res = await relayJson(config, '/v1/agent-attribution/author-mappings', { method: 'GET' });
-  if (!res.ok) throw relayFailure(res.status, res.body, 'Listing git identities failed');
-  const mappings = res.body.mappings;
-  return Array.isArray(mappings) ? (mappings as GitIdentityMapping[]) : [];
+  const found = new Map<string, GitIdentityMapping>();
+  const seenCursors = new Set<string>();
+  let cursor: string | null = null;
+  let owner: string | undefined;
+  do {
+    const path: string = `/v1/agent-attribution/author-mappings?page=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+    const result = await relayJson(config, path, { method: 'GET' });
+    if (!result.ok) throw relayFailure(result.status, result.body, 'Listing git identities failed');
+    const rows = Array.isArray(result.body.mappings) ? result.body.mappings as GitIdentityMapping[] : [];
+    if (typeof result.body.source_owner_wallet_id === 'string') owner ??= result.body.source_owner_wallet_id;
+    for (const row of rows) found.set(row.mapping_id, row);
+    cursor = typeof result.body.next_cursor === 'string' && result.body.next_cursor ? result.body.next_cursor : null;
+    if (!cursor) break;
+    if (seenCursors.has(cursor)) throw new GitIdentityError('The relay repeated an author mapping cursor.', 'RELAY_ERROR');
+    seenCursors.add(cursor);
+  } while (cursor);
+  return [...found.values()].sort((a, b) => Number(b.source_owner_wallet_id === owner) - Number(a.source_owner_wallet_id === owner)
+    || a.mapping_id.localeCompare(b.mapping_id));
 }
 
 /** Revoke a mapping this agent vouched or is named in. Idempotent on an already-revoked row. */

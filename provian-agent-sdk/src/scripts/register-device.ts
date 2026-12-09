@@ -160,7 +160,7 @@ async function probeGitHubInstalls(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 5000);
   try {
-    const res = await fetch(`${relayUrl.replace(/\/+$/, '')}/v1/witnesses/github/installs`, {
+    const res = await fetch(`${relayUrl.replace(/\/+$/, '')}/v1/witnesses/github/installs?view=active&page=1`, {
       headers: { Authorization: `DeviceKey ${deviceKey}:${deviceSecret}` },
       signal: controller.signal,
     });

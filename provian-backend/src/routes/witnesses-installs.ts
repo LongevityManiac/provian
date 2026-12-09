@@ -24,9 +24,10 @@
  */
 
 import { Router, type Request, type Response } from 'express';
+import { decodeKeysetCursor } from '../core/pagination/keyset-cursor';
 import type { AgentBankDeps } from '../core/agent-bank/types';
 import {
-  getServiceInstallsByUser,
+  readServiceInstallPage,
   installControlProven,
   installForgeAccountScope,
   revokeOwnedServiceInstalls,
@@ -77,26 +78,33 @@ export function createWitnessesInstallsRouter(
    */
   router.get('/installs', authenticateWalletOwner, async (req: Request, res: Response) => {
     const userId = req.walletOwnerId as string;
-    const installs = await getServiceInstallsByUser(deps.db, userId);
-    return res.status(200).json({
-      installs: await Promise.all(installs.map(async (i) => ({
-        provider: i.provider,
-        installation_id: i.installation_id,
-        installed_at: i.installed_at,
-        revoked_at: i.revoked_at ?? null,
-        // Part 2: the STABLE scope author mappings are keyed to, so the
-        // owner's Contributors view can list the mappings on THIS install.
-        // github: null until the first signed delivery stamps it;
-        // gitlab/bitbucket: the proven project path, null without a proof.
-        forge_account_id: installForgeAccountScope(i),
-        forge_account_login: i.forge_account_login ?? null,
-        // gitlab/bitbucket: false until the project is registered with a control
-        // proof; such an install earns nothing until it is registered again.
-        control_proven: installControlProven(i),
-        // gitlab/bitbucket: whether pushes can be confirmed. Never the token.
-        ...await readAccessViewWithSnapshot(deps.db, i),
-      }))),
-    });
+    const cursor = decodeKeysetCursor(req.query.cursor);
+    if (req.query.cursor !== undefined && (!cursor || cursor.sortValue !== 0)) {
+      return res.status(400).json({ error: 'Invalid cursor' });
+    }
+    try {
+      const { installs, next_cursor } = await readServiceInstallPage(deps.db, userId, { cursor: cursor ?? undefined });
+      if (next_cursor && req.query.page !== '1' && !cursor) {
+        return res.status(426).json({ error: 'Update Provian to see your full installation history' });
+      }
+      return res.status(200).json({
+        installs: await Promise.all(installs.map(async (i) => ({
+          provider: i.provider,
+          installation_id: i.installation_id,
+          installed_at: i.installed_at,
+          revoked_at: i.revoked_at ?? null,
+          // This scope lets the owner list contributor mappings for this installation.
+          forge_account_id: installForgeAccountScope(i),
+          forge_account_login: i.forge_account_login ?? null,
+          control_proven: installControlProven(i),
+          ...await readAccessViewWithSnapshot(deps.db, i),
+        }))),
+        ...(req.query.page === '1' || cursor ? { next_cursor } : {}),
+      });
+    } catch (error) {
+      console.warn('[Witnesses] Installation history unavailable', error);
+      return res.status(503).json({ error: 'Installation history temporarily unavailable' });
+    }
   });
 
   /**

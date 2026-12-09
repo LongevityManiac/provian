@@ -172,7 +172,7 @@ function fakeRelay(state: FakeRelayState): typeof fetch {
       state.challenges.set('ch_1', { challenge, claims, message });
       return new Response(JSON.stringify({ ...challengeResponse({ agent_wallet_id: claims.agent_wallet_id }), message }), { status: 200 });
     }
-    if (method === 'GET' && path === '/v1/agent-attribution/author-mappings') {
+    if (method === 'GET' && path === '/v1/agent-attribution/author-mappings?page=1') {
       return new Response(JSON.stringify({ mappings: state.mappings, count: state.mappings.length }), { status: 200 });
     }
     if (method === 'POST' && path === '/v1/agent-attribution/author-mappings') {
@@ -227,7 +227,7 @@ describe('registerGitIdentity (self-registration)', () => {
     expect(result.mapping.agent_wallet_id).toBe(WALLET);
     expect(state.calls.map((c) => `${c.method} ${c.path}`)).toEqual([
       'POST /v1/agent-attribution/author-mappings/challenge',
-      'GET /v1/agent-attribution/author-mappings',
+      'GET /v1/agent-attribution/author-mappings?page=1',
       'POST /v1/agent-attribution/author-mappings',
     ]);
     // The normalized key value went over the wire, never the raw input.
