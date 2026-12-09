@@ -61,6 +61,7 @@ const READ_ONLY_POST_PATHS: ReadonlySet<string> = new Set([
 const READ_ONLY_GET_PATHS: ReadonlySet<string> = new Set([
   '/v1/pvt/accrual',
   '/v1/pvt/network-stats',
+  '/v1/participation/summary',
   '/v1/meter/mailbox',
   '/v1/meter/mailbox/peek',
   '/v1/meter/seal-targets',
@@ -72,6 +73,11 @@ const READ_ONLY_GET_PATHS: ReadonlySet<string> = new Set([
   '/v1/wallet/approval-requests',
   '/v1/wallet/approval-requests/signal',
   '/v1/wallet/presentation-requests',
+  '/v1/wallet/vocabulary',
+  '/v1/wallet/vouches',
+  '/v1/wallet/external-addresses',
+  '/v1/wallet/solana-addresses',
+  '/v1/agent/solana-addresses',
   '/v1/devices',
   '/v1/agent-attribution/author-mappings',
   '/v1/threads',
@@ -88,7 +94,7 @@ const READ_ONLY_GET_PATHS: ReadonlySet<string> = new Set([
 
 const READ_ONLY_GET_PATTERNS: readonly RegExp[] = [
   /^\/v1\/relay\/agent\/[a-z0-9_-]+\/pe-activity$/,
-  /^\/v1\/agent\/wallet\/[a-z0-9_-]+\/(?:inbox|approval-requests|presentation-requests|vocabulary)$/,
+  /^\/v1\/agent\/wallet\/[a-z0-9_-]+\/(?:inbox|approval-requests|presentation-requests|vocabulary|external-addresses)$/,
   /^\/v1\/threads\/[a-z0-9_-]+\/(?:messages|presentation-requests)$/,
   /^\/v1\/commons\/agent\/[a-z0-9_-]+$/,
   /^\/v1\/(?:escrow|promises)\/wallet\/[a-z0-9_-]+$/,

@@ -20,6 +20,13 @@ describe('read-only sign-in passes', () => {
     ['GET', '/v1/pvt/accrual'],
     ['HEAD', '/v1/meter/mobile/mailbox'],
     ['GET', '/v1/wallet/approval-requests'],
+    ['GET', '/v1/participation/summary'],
+    ['GET', '/v1/wallet/vocabulary'],
+    ['GET', '/v1/wallet/vouches'],
+    ['GET', '/v1/wallet/external-addresses'],
+    ['GET', '/v1/wallet/solana-addresses'],
+    ['GET', '/v1/agent/solana-addresses'],
+    ['GET', '/v1/agent/wallet/agent-a/external-addresses'],
     ['GET', '/v1/agent/wallet/agent-a/inbox?after=20'],
     ['GET', `/v1/payout/po_${'a'.repeat(40)}`],
     ['POST', '/v1/meter/mobile/batch-proofs'],
@@ -29,6 +36,11 @@ describe('read-only sign-in passes', () => {
 
   it.each([
     ['POST', '/v1/wallet/approval-requests/request-id/resolve'],
+    ['POST', '/v1/agent/solana-addresses/verify'],
+    ['POST', '/v1/wallet/solana-addresses/verify'],
+    ['POST', '/v1/wallet/external-address/verify'],
+    ['GET', '/v1/recourse/pool'], // Can enqueue a monthly display refresh.
+    ['POST', '/v1/recourse/membership-consents/request-id'],
     ['GET', '/v1/archive/mobile/payments/payment-id'],
     ['GET', '/v1/payout/payout-id'],
     ['POST', '/v1/payout/mobile'],
