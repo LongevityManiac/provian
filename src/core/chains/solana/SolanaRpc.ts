@@ -36,6 +36,25 @@ export interface SplTokenBalance {
     uiAmountString: string;
 }
 
+interface TokenAccountsResult {
+    value: Array<{
+        account: { data: { parsed: { info: { tokenAmount: SplTokenBalance } } } };
+    }>;
+}
+
+function tokenBalance(result: TokenAccountsResult | undefined): SplTokenBalance | null {
+    const accounts = result?.value ?? [];
+    if (accounts.length === 0) return null;
+    let total = 0n;
+    let decimals = 0;
+    for (const account of accounts) {
+        const amount = account.account.data.parsed.info.tokenAmount;
+        total += BigInt(amount.amount);
+        decimals = amount.decimals;
+    }
+    return { amount: total.toString(), decimals, uiAmountString: formatAtomic(total, decimals) };
+}
+
 export interface SignatureInfo {
     signature: string;
     slot: number;
@@ -115,35 +134,56 @@ export class SolanaRpc {
      * associated token account).
      */
     async getSplTokenBalance(owner: string, mint: string): Promise<SplTokenBalance | null> {
-        const result = await this.call<{
-            value: Array<{
-                account: {
-                    data: {
-                        parsed: {
-                            info: { tokenAmount: { amount: string; decimals: number; uiAmountString: string } };
-                        };
-                    };
-                };
-            }>;
-        }>('getTokenAccountsByOwner', [
+        const result = await this.call<TokenAccountsResult>('getTokenAccountsByOwner', [
             owner,
             { mint },
             { encoding: 'jsonParsed', commitment: 'confirmed' },
         ]);
+        return tokenBalance(result);
+    }
 
-        const accounts = result?.value ?? [];
-        if (accounts.length === 0) {
-            return null;
-        }
-        let total = 0n;
-        let decimals = 0;
-        for (const acct of accounts) {
-            const ta = acct.account.data.parsed.info.tokenAmount;
-            total += BigInt(ta.amount);
-            decimals = ta.decimals;
-        }
-        const uiAmountString = formatAtomic(total, decimals);
-        return { amount: total.toString(), decimals, uiAmountString };
+    /** Fetch the wallet display's fixed list of assets together. Retry only calls the batch missed. */
+    async getDisplayBalances(owner: string, mints: readonly string[]): Promise<{
+        lamports: PromiseSettledResult<number>;
+        tokens: PromiseSettledResult<SplTokenBalance | null>[];
+    }> {
+        const commitment = { commitment: 'confirmed' };
+        const native = { jsonrpc: '2.0', id: ++rpcId, method: 'getBalance', params: [owner, commitment] };
+        const spl = mints.map(mint => ({ jsonrpc: '2.0', id: ++rpcId, method: 'getTokenAccountsByOwner',
+            params: [owner, { mint }, { ...commitment, encoding: 'jsonParsed' }] }));
+        const results = new Map<number | string, JsonRpcResponse<unknown>>();
+        try {
+            const cluster = getActiveSolanaCluster();
+            const response = await ProxyConfig.proxyFetch('alchemy', `rpc/${cluster.alchemyNetwork}`,
+                { method: 'POST', body: JSON.stringify([native, ...spl]) });
+            if (response.ok) {
+                const body: unknown = await response.json();
+                if (Array.isArray(body)) {
+                    for (const reply of body as JsonRpcResponse<unknown>[]) {
+                        if (reply?.jsonrpc === '2.0' && (typeof reply.id === 'number' || typeof reply.id === 'string')) {
+                            results.set(reply.id, reply);
+                        }
+                    }
+                }
+            }
+        } catch { /* An unavailable batch uses the ordinary RPC calls. */ }
+
+        const sol = results.get(native.id) as JsonRpcResponse<{ value?: number }> | undefined;
+        const value = sol?.result?.value;
+        const nativeResult = sol?.error === undefined && typeof value === 'number' && Number.isInteger(value) && value >= 0
+            ? Promise.resolve(value) : this.getBalanceLamports(owner).then(amount => {
+                if (!Number.isInteger(amount) || amount < 0) throw new Error('Invalid Solana balance');
+                return amount;
+            });
+        const tokenResults = spl.map(async ({ id }, index) => {
+            const reply = results.get(id) as JsonRpcResponse<TokenAccountsResult> | undefined;
+            if (reply?.error === undefined && Array.isArray(reply?.result?.value)) {
+                try { return tokenBalance(reply.result); } catch { /* Retry a malformed account result. */ }
+            }
+            return this.getSplTokenBalance(owner, mints[index]);
+        });
+        const [[lamports], tokens] = await Promise.all([Promise.allSettled([nativeResult]), Promise.allSettled(tokenResults)]);
+        return { lamports, tokens };
     }
 
     /**

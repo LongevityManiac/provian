@@ -464,31 +464,34 @@ class BalanceService {
             const { default: solanaRpc } = await import('../chains/solana/SolanaRpc');
             const { getActiveSolanaCluster, SOL_DECIMALS, SOL_SYMBOL, SOLANA_USDC_DECIMALS } =
                 await import('../chains/solana/config');
+            const { getListedSolanaTokens, listedTokenAsset } = await import('../chains/solana/tokens');
             const cluster = getActiveSolanaCluster();
-
+            const listed = getListedSolanaTokens();
+            const { lamports, tokens } = await solanaRpc.getDisplayBalances(solanaAddress,
+                [cluster.usdcMint, ...listed.map(token => token.mint)]);
+            const [usdc, ...listedBalances] = tokens;
             const assets: Asset[] = [];
             let anyFailed = false;
 
             // Native SOL.
-            try {
-                const lamports = await solanaRpc.getBalanceLamports(solanaAddress);
+            if (lamports.status === 'fulfilled') {
                 assets.push({
                     symbol: SOL_SYMBOL,
                     name: TOKEN_META.SOL.name,
-                    balance: formatBalance(BigInt(lamports), SOL_DECIMALS, 6),
+                    balance: formatBalance(BigInt(lamports.value), SOL_DECIMALS, 6),
                     price: 0,
                     chain: 'Solana',
                     decimals: SOL_DECIMALS,
                 });
-            } catch (err) {
+            } else {
                 anyFailed = true;
-                console.warn('[BalanceService] SOL balance fetch failed:', err);
+                console.warn('[BalanceService] SOL balance fetch failed:', lamports.reason);
             }
 
             // USDC (SPL). Shown even at zero balance, at parity with USDC on the
             // EVM chains. A missing associated token account reads as zero.
-            try {
-                const bal = await solanaRpc.getSplTokenBalance(solanaAddress, cluster.usdcMint);
+            if (usdc.status === 'fulfilled') {
+                const bal = usdc.value;
                 const raw = bal ? BigInt(bal.amount) : 0n;
                 assets.push({
                     symbol: 'USDC',
@@ -500,28 +503,28 @@ class BalanceService {
                     decimals: SOLANA_USDC_DECIMALS,
                     isStablecoin: true,
                 });
-            } catch (err) {
+            } else {
                 anyFailed = true;
-                console.warn('[BalanceService] Solana USDC balance fetch failed:', err);
+                console.warn('[BalanceService] Solana USDC balance fetch failed:', usdc.reason);
             }
 
             // The listed Solana tokens (BONK, JUP, WIF, PYUSD — tokens.ts), shown once held.
             // A failed read keeps the prior figure rather than dropping a held token.
-            const { getListedSolanaTokens, listedTokenAsset } = await import('../chains/solana/tokens');
             const prior = useWalletStore.getState().assets.filter(a => a.chain === 'Solana');
-            for (const token of getListedSolanaTokens()) {
-                try {
-                    const bal = await solanaRpc.getSplTokenBalance(solanaAddress, token.mint);
+            listed.forEach((token, index) => {
+                const result = listedBalances[index];
+                if (result.status === 'fulfilled') {
+                    const bal = result.value;
                     const raw = bal ? BigInt(bal.amount) : 0n;
                     if (raw > 0n) {
                         assets.push(listedTokenAsset(token, formatBalance(raw, token.decimals, 6)));
                     }
-                } catch (err) {
+                } else {
                     const kept = prior.find(a => a.tokenAddress === token.mint);
                     if (kept) assets.push(kept);
-                    console.warn(`[BalanceService] Solana ${token.symbol} balance fetch failed:`, err);
+                    console.warn(`[BalanceService] Solana ${token.symbol} balance fetch failed:`, result.reason);
                 }
-            }
+            });
 
             // If BOTH reads failed we have nothing fresh: signal failure so the
             // prior snapshot is preserved.
