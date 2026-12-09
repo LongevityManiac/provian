@@ -287,23 +287,17 @@ if ! npx tsx "$SCRIPT_DIR/scripts/reconcile-scheduler.ts" "${SCHEDULER_CHECK_ARG
     exit 1
 fi
 
-# --- Set env vars and secret refs on Cloud Run ---
-echo "Setting environment variables and Secret Manager refs on $SERVICE..."
-UPDATE_ARGS=(
-    run services update "$SERVICE"
-    --region="$REGION"
-    --project="$PROJECT"
+# Apply runtime configuration on the candidate revision. Updating the service
+# separately can create a revision of the previous image before its replacement is ready.
+RUNTIME_ARGS=(
     --update-secrets="$SECRET_PAIRS"
-    --quiet
 )
 
 if [ -n "$ENV_PAIRS" ]; then
     # ^DELIM^ prefix tells gcloud to split pairs on ENV_DELIM, not commas, so
     # comma-bearing values (e.g. CLOUD_RUN_SERVICE_URL) survive intact.
-    UPDATE_ARGS+=(--update-env-vars="^${ENV_DELIM}^${ENV_PAIRS}")
+    RUNTIME_ARGS+=(--update-env-vars="^${ENV_DELIM}^${ENV_PAIRS}")
 fi
-
-gcloud "${UPDATE_ARGS[@]}"
 
 # --- Sync Firestore composite indexes (source of truth = firestore.indexes.json) ---
 # Runs BEFORE the code deploy so any new query's index is already building when
@@ -338,10 +332,32 @@ echo ""
 # above would create a revision of the OLD image without it, and older images refuse to boot
 # without that secret.
 cd "$SCRIPT_DIR"
+RUN_ARGS=(--region="$REGION" --project="$PROJECT")
+BASELINE="$(gcloud run services describe "$SERVICE" "${RUN_ARGS[@]}" --format=json | jq -er '
+    [.status.traffic[] | select((.percent // 0) > 0)] |
+    if length == 1 and .[0].percent == 100 then .[0].revisionName else error("expected one serving revision at 100%") end
+')"
+CANDIDATE_TAG="verify-$(git rev-parse --short=12 HEAD)-$$"
+switch_attempted=0
+cleanup_deploy() {
+    local result=$?
+    trap - EXIT
+    if [ "$result" -ne 0 ] && [ "$switch_attempted" -eq 1 ]; then
+        echo "Release verification failed. Restoring $BASELINE."
+        gcloud run services update-traffic "$SERVICE" "${RUN_ARGS[@]}" --to-revisions="$BASELINE=100" --quiet || result=1
+    fi
+    gcloud run services update-traffic "$SERVICE" "${RUN_ARGS[@]}" --remove-tags="$CANDIDATE_TAG" --quiet >/dev/null 2>&1 || true
+    exit "$result"
+}
+trap cleanup_deploy EXIT
+
 gcloud run deploy "$SERVICE" \
     --source . \
-    --region="$REGION" \
-    --project="$PROJECT" \
+    "${RUN_ARGS[@]}" \
+    "${RUNTIME_ARGS[@]}" \
+    --no-traffic \
+    --tag="$CANDIDATE_TAG" \
+    --quiet \
     --service-account="provian-relay-runtime@${PROJECT}.iam.gserviceaccount.com" \
     --build-service-account="projects/${PROJECT}/serviceAccounts/provian-build@${PROJECT}.iam.gserviceaccount.com" \
     --remove-secrets=SCHEDULER_SECRET \
@@ -367,30 +383,48 @@ gcloud run deploy "$SERVICE" \
 # keep an instance alive. Min instances remains zero. No idle keepalive calls.
 
 
-# --- Post-deploy verification : the deploy is not done because
-# gcloud said a word. Two revisions can share one image digest, and a revision
-# that fails its startup probe leaves traffic on the PREVIOUS image while the
-# command above still prints a service URL. So read the service back and refuse
-# to call it complete unless the revision serving traffic IS the newest ready
-# revision AND the newest created one. Prints the digest so the operator can
-# compare it to the previous deploy rather than trusting a revision name.
+# Test the exact tagged revision before moving traffic. A rollback pins traffic
+# to an explicit revision, so later releases must select their candidate explicitly.
+service_state() {
+    gcloud run services describe "$SERVICE" "${RUN_ARGS[@]}" --format=json
+}
+candidate="$(service_state | jq -er --arg tag "$CANDIDATE_TAG" --arg base "$BASELINE" '
+    .status as $status |
+    [$status.traffic[] | select((.percent // 0) > 0)] as $live |
+    if ($live | length) != 1 or $live[0].revisionName != $base or $live[0].percent != 100
+    then error("production traffic changed while staging the candidate")
+    else $status.traffic[] | select(.tag == $tag and .revisionName == $status.latestCreatedRevisionName) |
+        [.revisionName, .url] | @tsv
+    end
+')"
+read -r CREATED CANDIDATE_URL <<< "$candidate"
+if [[ "$CANDIDATE_URL" != https://*.run.app || "$CREATED" == "$BASELINE" ]]; then
+    echo "Could not identify a distinct tagged relay candidate."
+    exit 1
+fi
+check_health() {
+    curl --fail --silent --show-error --max-time 60 --retry 2 --retry-delay 2 "$1/health" |
+        jq -e '.status == "ok"' >/dev/null
+}
+check_health "$CANDIDATE_URL"
+echo "Candidate health verified for $CREATED."
+switch_attempted=1
+gcloud run services update-traffic "$SERVICE" "${RUN_ARGS[@]}" --to-revisions="$CREATED=100" --quiet
+check_health "https://api.provian.ai"
+
+# Confirm the traffic assignment independently of the CLI deploy output.
 echo ""
 echo "Verifying the deploy actually took..."
-read -r SERVING READY CREATED <<< "$(gcloud run services describe "$SERVICE" \
-    --region="$REGION" --project="$PROJECT" \
-    --format='value(status.traffic[0].revisionName,status.latestReadyRevisionName,status.latestCreatedRevisionName)')"
-DIGEST="$(gcloud run revisions describe "$SERVING" --region="$REGION" --project="$PROJECT" \
-    --format='value(status.imageDigest)' 2>/dev/null || echo 'unknown')"
+SERVING="$(service_state | jq -er '
+    [.status.traffic[] | select((.percent // 0) > 0)] |
+    if length == 1 and .[0].percent == 100 then .[0].revisionName else error("candidate does not serve all traffic") end
+')"
+DIGEST="$(gcloud run revisions describe "$CREATED" "${RUN_ARGS[@]}" --format='value(status.imageDigest)')"
 echo "  serving        : $SERVING"
-echo "  latest ready   : $READY"
 echo "  latest created : $CREATED"
 echo "  image digest   : $DIGEST"
-if [ "$SERVING" != "$READY" ] || [ "$READY" != "$CREATED" ]; then
-    echo ""
-    echo "DEPLOY DID NOT TAKE: traffic is NOT on the revision this run created."
-    echo "  The newest revision most likely failed its startup probe, which leaves"
-    echo "  production on the OLD image. Read its logs before retrying:"
-    echo "    gcloud run revisions logs read $CREATED --region=$REGION --project=$PROJECT --limit=50"
+if [ "$SERVING" != "$CREATED" ] || [ -z "$DIGEST" ]; then
+    echo "Release verification failed to confirm the candidate's traffic and image digest."
     exit 1
 fi
 
