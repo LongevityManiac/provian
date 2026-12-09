@@ -331,9 +331,11 @@ BASELINE="$(gcloud run services describe "$SERVICE" "${RUN_ARGS[@]}" --format=js
     [.status.traffic[] | select((.percent // 0) > 0)] |
     if length == 1 and .[0].percent == 100 then .[0].revisionName else error("expected one serving revision at 100%") end
 ')"
-approval_generation="$(gcloud run revisions describe "$BASELINE" "${RUN_ARGS[@]}" --format=json | jq -r '
-    [.spec.containers[0].env[]? | select(.name == "PROVIAN_APPROVAL_DELIVERY_GENERATION") | .value][0] // ""
-')"
+baseline_revision="$(gcloud run revisions describe "$BASELINE" "${RUN_ARGS[@]}" --format=json)"
+revision_env() {
+    jq -r --arg name "$1" '[.spec.containers[0].env[]? | select(.name == $name) | .value][0] // ""' <<<"$baseline_revision"
+}
+approval_generation="$(revision_env PROVIAN_APPROVAL_DELIVERY_GENERATION)"
 incompatible_approval_writer=0
 # Compatible revisions inherit the generation and its completed backfill. An older writer has
 # no generation, so the replacement must certify its index again after the rollout.
@@ -342,6 +344,13 @@ if [[ ! "$approval_generation" =~ ^[a-f0-9]{32}$ ]]; then
     approval_generation="$(openssl rand -hex 16)"
 fi
 ENV_PAIRS="${ENV_PAIRS:+${ENV_PAIRS}${ENV_DELIM}}PROVIAN_APPROVAL_DELIVERY_GENERATION=${approval_generation}"
+# An old rollback target has no display generation and cannot have written these flags.
+# A subsequent deploy seeds a fresh generation from the complete canonical address registry.
+address_display_generation="$(revision_env PROVIAN_PROVEN_ADDRESS_DISPLAY_GENERATION)"
+if [[ ! "$address_display_generation" =~ ^[a-f0-9]{32}$ ]]; then
+    address_display_generation="$(openssl rand -hex 16)"
+fi
+ENV_PAIRS="${ENV_PAIRS:+${ENV_PAIRS}${ENV_DELIM}}PROVIAN_PROVEN_ADDRESS_DISPLAY_GENERATION=${address_display_generation}"
 # gcloud splits on ENV_DELIM so comma-bearing values survive intact.
 RUNTIME_ARGS+=(--update-env-vars="^${ENV_DELIM}^${ENV_PAIRS}")
 CANDIDATE_TAG="verify-$(git rev-parse --short=12 HEAD)-$$"

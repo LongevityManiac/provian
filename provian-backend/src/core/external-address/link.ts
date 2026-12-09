@@ -9,10 +9,11 @@
 
 import crypto from 'crypto';
 import { ethers } from 'ethers';
-import type { DocumentReference, Firestore } from 'firebase-admin/firestore';
+import { FieldPath, type DocumentReference, type Firestore, type Transaction } from 'firebase-admin/firestore';
 import { BASE_ECONOMIC_FINALITY_CONFIRMATIONS } from '../onchain/economic-constants';
 import type { ProofMethod } from './verify';
 import { recordWatchRegistryEntry } from '../pvt/watch-registry';
+import { isPrivateFirestore, privateStorageId, rawPrivateFirestore } from '../provenance/private-store';
 import {
   AGENT_WALLET_ADDRESS_RETIREMENT_COLLECTION,
   NATIVE_WALLET_ADDRESS_INDEX_COLLECTION,
@@ -30,6 +31,28 @@ export const PROVEN_ADDRESSES_COLLECTION = 'proven_addresses';
  */
 export const HUMAN_PROVEN_ADDRESSES_COLLECTION = 'human_proven_addresses';
 export const PROVEN_ADDRESS_SCHEMA = 'proven-address/v2' as const;
+const ADDRESS_DISPLAY_FLAGS = 'proven_agent_address_display_v1';
+const ADDRESS_DISPLAY_PAGE = 100;
+const ADDRESS_DISPLAY_WRITER_DRAIN_MS = 10 * 60_000;
+
+function addressDisplayGeneration(): string | null {
+  const generation = process.env.PROVIAN_PROVEN_ADDRESS_DISPLAY_GENERATION;
+  return typeof generation === 'string' && /^[a-f0-9]{32}$/.test(generation) ? generation : null;
+}
+
+function addressDisplayFlag(db: Firestore, generation: string, agentId: string): DocumentReference {
+  const id = privateStorageId(ADDRESS_DISPLAY_FLAGS, JSON.stringify([generation, agentId]));
+  return db.collection(ADDRESS_DISPLAY_FLAGS).doc(id);
+}
+
+function addressDisplayHead(db: Firestore, generation: string): DocumentReference {
+  return db.collection(ADDRESS_DISPLAY_FLAGS).doc(`current_${generation}`);
+}
+
+function publishAddressDisplayFlag(tx: Transaction, db: Firestore, agentId: string): void {
+  const generation = addressDisplayGeneration();
+  if (generation && isPrivateFirestore(db)) tx.set(addressDisplayFlag(db, generation, agentId), { linked: true });
+}
 
 /**
  * The two external-proof registry docs for an address (doc id = the lowercased
@@ -327,6 +350,7 @@ export async function writeProvenAddress(
       if (isEconomicallyActiveProvenAddress(existingValue, full.address)) {
         // idempotent; heals a binding that predates the watch registry.
         recordWatchRegistryEntry(txn, db, 'agent_proven', full.address, Date.now());
+        publishAddressDisplayFlag(txn, db, full.agent_id);
         if (options.coWriteIfMissing && coWriteSnap && !coWriteSnap.exists) {
           const data = options.coWriteIfMissing.buildData(existingValue, activationValue);
           if (data !== null) txn.set(options.coWriteIfMissing.ref, data);
@@ -344,6 +368,7 @@ export async function writeProvenAddress(
       txn.set(ref, full);
       // the address enters the watch registry in the commit that makes it watchable.
       recordWatchRegistryEntry(txn, db, 'agent_proven', full.address, Date.now());
+      publishAddressDisplayFlag(txn, db, full.agent_id);
       if (options.coWriteIfMissing && coWriteSnap && !coWriteSnap.exists) {
         const data = options.coWriteIfMissing.buildData(full, activationValue);
         if (data !== null) txn.set(options.coWriteIfMissing.ref, data);
@@ -359,6 +384,7 @@ export async function writeProvenAddress(
     txn.set(ref, full);
     // the address enters the watch registry in the commit that makes it watchable.
     recordWatchRegistryEntry(txn, db, 'agent_proven', full.address, Date.now());
+    publishAddressDisplayFlag(txn, db, full.agent_id);
     if (options.coWriteIfMissing && coWriteSnap && !coWriteSnap.exists) {
       const data = options.coWriteIfMissing.buildData(full, activationValue);
       if (data !== null) txn.set(options.coWriteIfMissing.ref, data);
@@ -464,6 +490,13 @@ export async function hasProvenExternalAddress(
   agentId: string,
 ): Promise<boolean> {
   if (typeof agentId !== 'string' || agentId.length === 0) return false;
+  const generation = addressDisplayGeneration();
+  if (generation && isPrivateFirestore(db)) {
+    const raw = rawPrivateFirestore(db);
+    const state = addressDisplayHead(raw, generation);
+    const [head, flag] = await raw.getAll(state, addressDisplayFlag(raw, generation, agentId));
+    if (head.get('complete') === true) return flag.get('linked') === true;
+  }
   const snap = await db
     .collection(PROVEN_ADDRESSES_COLLECTION)
     .where('agent_id', '==', agentId)
@@ -472,4 +505,32 @@ export async function hasProvenExternalAddress(
     if (isEconomicallyActiveProvenAddress(doc.data(), doc.id)) return true;
   }
   return false;
+}
+
+/** Seed display flags for older bindings. Valid bindings are permanent for a given agent. */
+export async function advanceProvenAddressDisplayFlags(db: Firestore, now = Date.now()): Promise<void> {
+  const generation = addressDisplayGeneration();
+  if (!generation || !isPrivateFirestore(db)) return;
+  const raw = rawPrivateFirestore(db);
+  const state = addressDisplayHead(raw, generation);
+  await raw.runTransaction(async tx => {
+    const head = await tx.get(state);
+    if (head.get('complete') === true) return;
+    if (!head.exists) {
+      tx.create(state, { start_after_ms: now + ADDRESS_DISPLAY_WRITER_DRAIN_MS });
+      return;
+    }
+    if (now < head.get('start_after_ms')) return;
+    const cursor: unknown = head.get('cursor');
+    const source = raw.collection(PROVEN_ADDRESSES_COLLECTION).orderBy(FieldPath.documentId());
+    const page = await tx.get((typeof cursor === 'string' ? source.startAfter(cursor) : source).limit(ADDRESS_DISPLAY_PAGE));
+    const active = new Set<string>();
+    for (const doc of page.docs) {
+      const value: unknown = doc.data();
+      if (isEconomicallyActiveProvenAddress(value, doc.id)) active.add(value.agent_id);
+    }
+    for (const agentId of active) tx.set(addressDisplayFlag(raw, generation, agentId), { linked: true });
+    const complete = page.size < ADDRESS_DISPLAY_PAGE;
+    tx.update(state, { complete, cursor: complete ? null : page.docs[page.docs.length - 1].id });
+  });
 }

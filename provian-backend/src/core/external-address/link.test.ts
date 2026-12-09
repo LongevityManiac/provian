@@ -3,13 +3,16 @@
  * preserved), and rejection of a re-bind to a different agent.
  */
 
-import type { Firestore } from 'firebase-admin/firestore';
+import { randomUUID } from 'node:crypto';
+import { Firestore } from 'firebase-admin/firestore';
 import { createFakeFirestore } from '../pvt/__test-helpers__/fake-firestore';
+import { privateFirestore } from '../provenance/private-store';
 import {
   writeProvenAddress,
   getProvenAddress,
   listProvenAddresses,
   hasProvenExternalAddress,
+  advanceProvenAddressDisplayFlags,
   setProvenAddressBaselineNonce,
   createProvenAddressProofEvidence,
   PROVEN_ADDRESS_CHAIN,
@@ -221,4 +224,60 @@ describe('hasProvenExternalAddress (display-only "external wallet linked" indica
     const db = fake as unknown as Firestore;
     await expect(hasProvenExternalAddress(db, '')).resolves.toBe(false);
   });
+});
+
+const displayEmulator = /^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? '') ? it : it.skip;
+
+displayEmulator('backfills active links and records new verified links as they commit', async () => {
+  const raw = new Firestore({ projectId: 'demo-cost-cut', databaseId: `agent-display-${randomUUID().slice(0, 8)}` });
+  const earlier = process.env.RELAY_SIGNING_KEY;
+  const earlierGeneration = process.env.PROVIAN_PROVEN_ADDRESS_DISPLAY_GENERATION;
+  process.env.RELAY_SIGNING_KEY = 'proven-address-display-local-fixture';
+  process.env.PROVIAN_PROVEN_ADDRESS_DISPLAY_GENERATION = 'a'.repeat(32);
+  try {
+    const db = privateFirestore(raw);
+    const source = raw.collection(PROVEN_ADDRESSES_COLLECTION);
+    const address = '0xabc0000000000000000000000000000000000001';
+    await source.doc(address).set(rec({ address }));
+    const history = raw.batch();
+    for (let i = 0; i < 110; i++) {
+      const legacyAddress = `0x${(i + 1).toString(16).padStart(40, '0')}`;
+      history.create(source.doc(legacyAddress), { address: legacyAddress, agent_id: 'agent_legacy', wallet_id: 'agent_legacy' });
+    }
+    await history.commit();
+    await advanceProvenAddressDisplayFlags(db, 1);
+    await advanceProvenAddressDisplayFlags(db, 600_001);
+    await advanceProvenAddressDisplayFlags(db, 600_002);
+
+    const accesses = jest.spyOn(raw, 'collection');
+    await expect(hasProvenExternalAddress(db, 'agent_a')).resolves.toBe(true);
+    await expect(hasProvenExternalAddress(db, 'agent_legacy')).resolves.toBe(false);
+    expect(accesses.mock.calls.flat()).not.toContain(PROVEN_ADDRESSES_COLLECTION);
+    accesses.mockRestore();
+    const newAddress = '0xabc0000000000000000000000000000000000002';
+    await expect(writeProvenAddress(db, rec({ address: newAddress, agent_id: 'agent_new', wallet_id: 'agent_new' }))).resolves.toMatchObject({ ok: true });
+    await expect(hasProvenExternalAddress(db, 'agent_new')).resolves.toBe(true);
+    await expect(hasProvenExternalAddress(db, 'agent_unknown')).resolves.toBe(false);
+
+    // A rollback target with no generation can record a proof without updating an old view.
+    delete process.env.PROVIAN_PROVEN_ADDRESS_DISPLAY_GENERATION;
+    const rollbackAddress = '0xabc0000000000000000000000000000000000003';
+    await expect(writeProvenAddress(db, rec({ address: rollbackAddress, agent_id: 'agent_rollback', wallet_id: 'agent_rollback' })))
+      .resolves.toMatchObject({ ok: true });
+    process.env.PROVIAN_PROVEN_ADDRESS_DISPLAY_GENERATION = 'b'.repeat(32);
+    await expect(hasProvenExternalAddress(db, 'agent_rollback')).resolves.toBe(true);
+    await advanceProvenAddressDisplayFlags(db, 1);
+    await advanceProvenAddressDisplayFlags(db, 600_001);
+    await advanceProvenAddressDisplayFlags(db, 600_002);
+    const afterRollbackAccesses = jest.spyOn(raw, 'collection');
+    await expect(hasProvenExternalAddress(db, 'agent_rollback')).resolves.toBe(true);
+    expect(afterRollbackAccesses.mock.calls.flat()).not.toContain(PROVEN_ADDRESSES_COLLECTION);
+    afterRollbackAccesses.mockRestore();
+  } finally {
+    if (earlierGeneration === undefined) delete process.env.PROVIAN_PROVEN_ADDRESS_DISPLAY_GENERATION;
+    else process.env.PROVIAN_PROVEN_ADDRESS_DISPLAY_GENERATION = earlierGeneration;
+    if (earlier === undefined) delete process.env.RELAY_SIGNING_KEY;
+    else process.env.RELAY_SIGNING_KEY = earlier;
+    await raw.terminate();
+  }
 });
