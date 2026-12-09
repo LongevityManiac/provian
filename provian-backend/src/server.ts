@@ -4205,6 +4205,9 @@ app.post('/v1/internal/scheduler/agent-bank-events', async (req, res) => {
       import('./core/commons/public-stats-snapshots')
         .then(({ refreshPublicStatsSnapshots }) => refreshPublicStatsSnapshots(agentBankDeps))
         .catch((error: unknown) => { console.error('[Scheduler] Public snapshot refresh failed:', error); }),
+      import('./core/public-record/history-snapshot')
+        .then(({ refreshPublicRecordHistory }) => refreshPublicRecordHistory(db))
+        .catch((error: unknown) => { console.error('[Scheduler] Public record history refresh failed:', error); }),
       drainAccountDeletion({
         db, invalidateDeviceCache,
         endBeneficiaryLinkPage: (userId, guard) => endHumanBeneficiaryLinkPage(agentBankDeps, userId, guard),

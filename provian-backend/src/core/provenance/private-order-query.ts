@@ -9,6 +9,7 @@ import { PRIVATE_RETENTION_STATE_COLLECTION, PRIVATE_RETENTION_STATE_DOC } from 
 import { bumpThreadCounts, THREAD_COUNTED_FIELD } from './private-thread-counts';
 
 const PAGE_SIZE = 100;
+const MAX_BATCH_ORDER_PAGES = 4;
 const ROLLOUT_DELAY_MS = 10 * 60_000;
 
 function retentionRef(raw: Firestore) {
@@ -22,19 +23,19 @@ export async function privateOrderReady(db: Firestore, collection: string): Prom
 }
 
 /** Backfill only derived keys, concurrently with the new writer. Each transaction touches one bounded page. */
-async function migrateOrderCollection(db: Firestore, collection: string, now: number): Promise<void> {
+async function migrateOrderCollection(db: Firestore, collection: string, now: number): Promise<boolean> {
   const raw = rawPrivateFirestore(db);
   const stateRef = retentionRef(raw);
   const progressRef = stateRef.parent.doc(`order-${collection}-v${PRIVATE_ORDER_VERSION}`);
-  await raw.runTransaction(async tx => {
+  return raw.runTransaction(async tx => {
     const [state, progress] = await tx.getAll(stateRef, progressRef);
     if (state.get('opaque_records_complete') !== true
-      || state.data()?.[PRIVATE_ORDER_STATE_FIELD]?.[collection] === PRIVATE_ORDER_VERSION) return;
+      || state.data()?.[PRIVATE_ORDER_STATE_FIELD]?.[collection] === PRIVATE_ORDER_VERSION) return false;
     if (!progress.exists) {
       tx.create(progressRef, { start_after_ms: now + ROLLOUT_DELAY_MS });
-      return;
+      return false;
     }
-    if (now < progress.get('start_after_ms')) return;
+    if (now < progress.get('start_after_ms')) return false;
     const cursor = progress.get('cursor');
     const source = raw.collection(collection).orderBy(FieldPath.documentId()).limit(PAGE_SIZE);
     const page = await tx.get(typeof cursor === 'string' ? source.startAfter(cursor) : source);
@@ -56,6 +57,7 @@ async function migrateOrderCollection(db: Firestore, collection: string, now: nu
     } else {
       tx.update(progressRef, { cursor: page.docs[page.docs.length - 1].id });
     }
+    return page.size === PAGE_SIZE;
   });
 }
 
@@ -63,8 +65,10 @@ export async function advancePrivateOrderMigration(db: Firestore, now = Date.now
   const state = (await retentionRef(rawPrivateFirestore(db)).get()).data();
   if (state?.opaque_records_complete !== true) return;
   for (const collection of Object.keys(PRIVATE_ORDER_VIEWS)) {
-    if (state[PRIVATE_ORDER_STATE_FIELD]?.[collection] !== PRIVATE_ORDER_VERSION) {
-      await migrateOrderCollection(db, collection, now);
+    if (state[PRIVATE_ORDER_STATE_FIELD]?.[collection] === PRIVATE_ORDER_VERSION) continue;
+    const pageLimit = collection === 'meter_batches_v1' ? MAX_BATCH_ORDER_PAGES : 1;
+    for (let page = 0; page < pageLimit; page++) {
+      if (!(await migrateOrderCollection(db, collection, now))) break;
     }
   }
 }

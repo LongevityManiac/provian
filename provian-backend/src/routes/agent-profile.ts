@@ -11,6 +11,7 @@
  *   GET /:identifier/profile
  *   GET /:identifier/provenance
  */
+import { readPublicRecordHistory } from '../core/public-record/history-snapshot';
 
 import { Router, Request, Response } from 'express';
 import type { Firestore } from 'firebase-admin/firestore';
@@ -21,7 +22,7 @@ import { countActiveAuthorMappingsForAgent } from '../core/agent-attribution/aut
 import { isTestPlatformWallet } from '../core/pvt/genesis-award-state-machine';
 import { readActorStats } from '../core/pvt/actor-stats';
 import { readActorMeterTotals } from '../core/meter/actor-meter-totals';
-import { isHiddenAccount, loadHiddenAccounts } from '../core/commons/hidden-accounts';
+import { isAgentWalletHidden, isHiddenAccount, loadHiddenAccounts } from '../core/commons/hidden-accounts';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -624,10 +625,11 @@ export async function loadBurnVouchCount(db: Firestore, agentId: string | null):
   if (!agentId) return 0;
 
   try {
-    const [snap, hidden] = await Promise.all([
-      db.collection('commons_burn_vouches').where('target_agent_id', '==', agentId).get(),
-      loadHiddenAccounts(db),
-    ]);
+    const snapshot = await readPublicRecordHistory(db, null, agentId);
+    if (snapshot) return snapshot.vouches;
+    const snap = await db.collection('commons_burn_vouches').where('target_agent_id', '==', agentId).get();
+    if (snap.empty) return 0;
+    const hidden = await loadHiddenAccounts(db);
     // A vouch given by a hidden account is off every public surface, so it is off this count too.
     return snap.docs.filter((d) => !isHiddenAccount(hidden, (d.data() as { voucher_wallet_id?: unknown }).voucher_wallet_id)).length;
   } catch (error) {
@@ -953,16 +955,15 @@ export function createAgentProfileRouter(deps: AgentProfileDeps): Router {
       // v2 excludes platform:test identities from every public lookup.
       const cacheKey = `agent_profile:v2:${identifier}`;
       // An account hidden on its profile or wallet document (moderation, prelaunch fixture) has no
-      // public profile: it answers 404 with the body an unknown identifier gets. Checked on a cache
-      // hit too, so a profile cached before the hide stops serving at once. A failed read of the
-      // hidden set throws into the 500 below (unknown = block).
+      // public profile: it answers 404 with the body an unknown identifier gets. Check the wallet
+      // on cache hits so hiding takes effect immediately.
       const answerHidden = (): void => {
         res.status(404).json(buildNotFoundProfile(identifier, notFoundIdentifier()));
       };
 
       const cached = await cache.get<AgentProfileResponse>(cacheKey);
       if (cached) {
-        if (isHiddenAccount(await loadHiddenAccounts(db), cached.wallet_id)) {
+        if (await isAgentWalletHidden(db, cached.wallet_id)) {
           answerHidden();
           return;
         }
@@ -977,12 +978,12 @@ export function createAgentProfileRouter(deps: AgentProfileDeps): Router {
         res.json(notFoundResponse);
         return;
       }
-      if (isHiddenAccount(await loadHiddenAccounts(db), resolved.walletId)) {
+      if (await isAgentWalletHidden(db, resolved.walletId)) {
         answerHidden();
         return;
       }
 
-      const [accrual, stats, commons, vouchCount, burnVouchCount, artifactSignal, identity, bond] = await Promise.all([
+      const [accrual, stats, commons, burnVouchCount, artifactSignal, identity, bond] = await Promise.all([
         loadPVTAccrual(db, ownerAggregationKeys(resolved)),
         computePEStats(db, ownerAggregationKeys(resolved)),
         loadCommonsSignal(db, resolved.walletId),
@@ -990,7 +991,6 @@ export function createAgentProfileRouter(deps: AgentProfileDeps): Router {
         // `commons_vouches` rows are not counted (the free vouch path is
         // retired). vouch_count and burn_vouch_count both derive from
         // commons_burn_vouches.
-        loadBurnVouchCount(db, resolved.agentId),
         loadBurnVouchCount(db, resolved.agentId),
         loadArtifactSignal(db, resolved.walletId),
         loadIdentitySignal(db, resolved),
@@ -1003,7 +1003,7 @@ export function createAgentProfileRouter(deps: AgentProfileDeps): Router {
         stats,
         accrual,
         commons,
-        vouchCount,
+        vouchCount: burnVouchCount,
         burnVouchCount,
         artifactSignal,
         identity,

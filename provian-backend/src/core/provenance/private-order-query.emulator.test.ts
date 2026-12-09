@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { Firestore } from 'firebase-admin/firestore';
 import type { AgentBankDeps } from '../agent-bank/types';
+import { listArchiveDays } from '../archive/archive-service';
 import { getThread, markRead, readThreadPage } from '../commons/threads';
+import { listMeterProofs } from '../meter/meter-proofs';
 import { decodeKeysetCursor } from '../pagination/keyset-cursor';
 import { PRIVATE_ORDER_FIELD } from './private-order-keys';
 import { advancePrivateOrderMigration, privateOrderReady, readPrivateOrderPage } from './private-order-query';
@@ -91,5 +93,26 @@ suite('private ordered query', () => {
       newerThan: 10_215, limit: 2,
     });
     expect(page.map(row => row.request_id)).toEqual(['approval-217', 'approval-216']);
+  });
+
+  it('preserves the archive date seek and does not skip the first unanchored batch', async () => {
+    for (const [wallet, day] of [['owner', '2026-01-01'], ['owner', '2026-02-01'], ['owner', '2026-12-01'], ['other', '2026-02-01']]) {
+      await db.collection('archive_days_v1').doc(`${wallet}_${day}`).create({ wallet, day });
+    }
+    for (const seq of [1, 2, 3, 4]) {
+      await db.collection('meter_batches_v1').doc(String(seq)).create({
+        device_id: 'device', seq, actor_id: 'owner', acts_root: 'root', batch_leaf: 'leaf',
+        anchored: seq !== 3, anchor: seq === 3 ? null : { root: 'anchor' },
+      });
+    }
+    await advancePrivateOrderMigration(db, 10);
+    await advancePrivateOrderMigration(db, 600_010);
+    expect(await privateOrderReady(db, 'archive_days_v1')).toBe(true);
+    expect(await privateOrderReady(db, 'meter_batches_v1')).toBe(true);
+    expect((await listArchiveDays(db, 'owner', '2026-01-01', 1)).map(row => row.day)).toEqual(['2026-02-01']);
+    expect((await listArchiveDays(db, 'owner', '2026-02-01', 500)).map(row => row.day)).toEqual(['2026-12-01']);
+    const proofs = await listMeterProofs(db, 'device', 1, 4);
+    expect(proofs.proofs.map(row => [row.seq, row.batch_hash])).toEqual([[2, '2']]);
+    expect(proofs.next_after_seq).toBe(2);
   });
 });

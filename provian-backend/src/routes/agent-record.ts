@@ -42,6 +42,7 @@ import {
   summarizeChainVerifiedActivity,
   type ChainVerifiedActivitySummary,
 } from '../core/public-record/financial-activity';
+import { readPublicRecordHistory } from '../core/public-record/history-snapshot';
 import { stripTier3Fields } from '../core/commons/publication';
 import { isAgentRecordDiscoveryAdmissible } from './middleware/public-launch-gate';
 import { PE_CATEGORIES } from '../core/pvt/pe-weight-framework';
@@ -442,24 +443,26 @@ async function loadRecord(
   }
 
   const resolved = subject.resolved;
-  const [stats, accrual, bond, commons, vouchCount, burnVouchCount, financial, court, promises] = await Promise.all([
+  const history = readPublicRecordHistory(db, resolved.walletId, resolved.agentId ?? null).then(async snapshot => {
+    if (snapshot) return snapshot;
+    const [court, promises, vouches] = await Promise.all([
+      loadCourtSummary(db, resolved.walletId),
+      loadPromiseSummary(db, resolved.walletId),
+      loadBurnVouchCount(db, resolved.agentId ?? null),
+    ]);
+    return { history: { court, promises }, vouches };
+  });
+  const [stats, accrual, bond, commons, publicHistory, financial] = await Promise.all([
     // Both PE chains (agent_id + wallet_id) — single-key aggregation makes
     // device-path activity invisible; see ownerAggregationKeys in agent-profile.
     computePEStats(db, ownerAggregationKeys(resolved)),
     loadPVTAccrual(db, ownerAggregationKeys(resolved)),
     loadBondSignal(db, resolved.walletId),
     loadCommonsSignal(db, resolved.walletId),
-    // The vouch signal is burn-vouches only — the free
-    // `commons_vouches` rows are not counted (the free vouch path is
-    // retired). `count` and `burn_vouch_count` both derive from
-    // commons_burn_vouches.
-    loadBurnVouchCount(db, resolved.agentId ?? null),
-    loadBurnVouchCount(db, resolved.agentId ?? null),
+    history,
     resolved.userId
       ? summarizeChainVerifiedActivity(db, resolved.userId)
       : Promise.resolve(notFoundRecord(identifier).financial),
-    loadCourtSummary(db, resolved.walletId),
-    loadPromiseSummary(db, resolved.walletId),
   ]);
 
   const response = buildRecordResponse({
@@ -469,11 +472,11 @@ async function loadRecord(
     accrual,
     bond,
     commons,
-    vouchCount,
-    burnVouchCount,
+    vouchCount: publicHistory.vouches,
+    burnVouchCount: publicHistory.vouches,
     financial,
-    court,
-    promises,
+    court: publicHistory.history.court,
+    promises: publicHistory.history.promises,
   });
 
   await cache.set(cacheKey, response, RECORD_CACHE_TTL_SECONDS);

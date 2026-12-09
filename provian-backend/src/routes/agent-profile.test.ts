@@ -37,7 +37,7 @@ class FakeQuerySnapshot {
   }
 }
 
-type FakeStore = Map<string, DocData> & { failQueriesOn?: string };
+type FakeStore = Map<string, DocData> & { failQueriesOn?: string; failDocumentOn?: string };
 
 class FakeQuery {
   private filters: Array<{ field: string; op: string; value: unknown }> = [];
@@ -88,7 +88,11 @@ class FakeCollection {
 
   doc(id: string): { get: () => Promise<FakeDocSnapshot> } {
     return {
-      get: async () => new FakeDocSnapshot(id, this.store.get(`${this.name}/${id}`)),
+      get: async () => {
+        const path = `${this.name}/${id}`;
+        if (path === this.store.failDocumentOn) throw new Error(`fake read failure on ${path}`);
+        return new FakeDocSnapshot(id, this.store.get(path));
+      },
     };
   }
 
@@ -553,6 +557,7 @@ describe('Agent Provenance Record route', () => {
     it('PAIRED CONTROL: the same agent with no marker is served 200 with its activity', async () => {
       const fake = new FakeFirestore();
       seedAgent(fake);
+      fake.store.failQueriesOn = 'commons_profiles';
       for (const path of PATHS('wallet_aw_hidden')) {
         const res = await request(buildApp(fake)).get(path);
         expect(res.status).toBe(200);
@@ -569,7 +574,7 @@ describe('Agent Provenance Record route', () => {
       expect(first.status).toBe(200);
       expect(first.body.pe_count).toBe(13);
 
-      // Same cache, a database client that now carries the marker (the hidden set is memoized per client).
+      // Same cache, a database client that now carries the marker.
       const after = new FakeFirestore();
       seedAgent(after, { collection: 'agent_wallets', value: HIDDEN_MODERATION });
       const res = await request(buildApp(after, cache)).get('/v1/agents/wallet_aw_hidden/profile');
@@ -578,10 +583,10 @@ describe('Agent Provenance Record route', () => {
       expect(res.body.pe_count).toBe(0);
     });
 
-    it('unknown = block: when the hidden set cannot be read the profile is not served', async () => {
+    it('blocks public display when the profile visibility cannot be verified', async () => {
       const fake = new FakeFirestore();
       seedAgent(fake);
-      fake.store.failQueriesOn = 'commons_profiles';
+      fake.store.failDocumentOn = 'commons_profiles/wallet_aw_hidden';
       const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
       try {
         const res = await request(buildApp(fake)).get('/v1/agents/wallet_aw_hidden/profile');
