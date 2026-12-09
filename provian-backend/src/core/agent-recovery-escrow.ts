@@ -18,7 +18,7 @@
  * report it, do not add a decrypt here.
  */
 
-import type { Firestore, QueryDocumentSnapshot } from 'firebase-admin/firestore';
+import { FieldPath, type Firestore, type QueryDocumentSnapshot } from 'firebase-admin/firestore';
 
 export const AGENT_RECOVERY_ESCROW_COLLECTION = 'agent_recovery_escrows';
 export const AGENT_RETIRED_KEY_BACKUPS_COLLECTION = 'agent_retired_key_backups_v1';
@@ -246,28 +246,31 @@ export interface HumanRecoveryAlert {
  * up when its daemon has raised an UNRESOLVED at-rest-secret alarm (the sharp signal, reason from
  * the alarm) OR — absent an alarm — when it has no recovery escrow at all (Atlas's exact case: the
  * key can never be recovered, only re-keyed → reason `escrow_missing`). One alert per agent; the
- * alarm reason wins over escrow_missing. Fan-out is bounded by the human's linked-agent count.
+ * alarm reason wins over escrow_missing. Queries are scoped to the linked-agent page.
  */
 export async function listAgentRecoveryAlertsForLinkedWallets(
   db: Firestore,
   wallets: readonly QueryDocumentSnapshot[],
 ): Promise<HumanRecoveryAlert[]> {
-  const alerts = await Promise.all(wallets.map(async (doc): Promise<HumanRecoveryAlert | null> => {
-    const w = doc.data();
-    const walletId = doc.id;
-    const name = typeof w.display_name === 'string' && w.display_name.length > 0 ? w.display_name : walletId;
-    const alarmSnap = await db.collection(AGENT_RECOVERY_ALARM_COLLECTION).doc(walletId).get();
-    if (alarmSnap.exists) {
-      const alarm = alarmSnap.data() as RecoveryAlarmRecord;
-      if (alarm.resolved !== true && isValidRecoveryAlarmReason(alarm.reason)) {
-        return { agent_wallet_id: walletId, agent_name: name, reason: alarm.reason };
-      }
-    }
-    // No active alarm — an agent with no escrow is unrecoverable and needs a re-key.
-    if (!(await hasRecoveryEscrow(db, walletId))) {
-      return { agent_wallet_id: walletId, agent_name: name, reason: 'escrow_missing' };
-    }
-    return null;
-  }));
-  return alerts.filter(alert => alert !== null);
+  if (wallets.length === 0) return [];
+  const ids = wallets.map(wallet => wallet.id);
+  const alarms = await db.collection(AGENT_RECOVERY_ALARM_COLLECTION)
+    .where(FieldPath.documentId(), 'in', ids).select('reason', 'resolved').get();
+  const activeAlarms = new Map<string, RecoveryAlarmReason>();
+  for (const doc of alarms.docs) {
+    const reason: unknown = doc.get('reason');
+    if (doc.get('resolved') !== true && isValidRecoveryAlarmReason(reason)) activeAlarms.set(doc.id, reason);
+  }
+
+  const withoutAlarm = ids.filter(id => !activeAlarms.has(id));
+  const escrows = withoutAlarm.length === 0 ? null : await db.collection(AGENT_RECOVERY_ESCROW_COLLECTION)
+    .where(FieldPath.documentId(), 'in', withoutAlarm).select('wallet_id').get();
+  const recoverable = new Set(escrows?.docs.map(doc => doc.id));
+  return wallets.flatMap(wallet => {
+    const reason = activeAlarms.get(wallet.id) ?? (recoverable.has(wallet.id) ? null : 'escrow_missing');
+    if (reason === null) return [];
+    const displayName: unknown = wallet.get('display_name');
+    const name = typeof displayName === 'string' && displayName.length > 0 ? displayName : wallet.id;
+    return [{ agent_wallet_id: wallet.id, agent_name: name, reason }];
+  });
 }

@@ -520,7 +520,9 @@ export function createFakeFirestore(options?: {
         let rows = [...store.entries()]
           .filter(([k]) => k.startsWith(prefix))
           .map(([k, data]) => ({ id: k.slice(prefix.length), data }))
-          .filter((row) => filters.every((f) => cmp(fieldPathValue(row.data, f.field), f.value, f.op)));
+          .filter((row) => filters.every((f) => cmp(
+            isDocumentIdField(f.field) ? row.id : fieldPathValue(row.data, f.field), f.value, f.op,
+          )));
         if (orders.length > 0) {
           rows.sort((x, y) => compareByOrders(
             x,
