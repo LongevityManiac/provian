@@ -10,8 +10,15 @@ private final class MailboxProcessing {
   var onExpire: ((String) -> Void)?
   private var active: (id: String, complete: (Bool) -> Void)?
   private var cancelGeneration = 0
+  private var backgroundObserver: NSObjectProtocol?
 
   func register() {
+    // Scene-based apps still post this notification when the whole app goes to the background.
+    backgroundObserver = NotificationCenter.default.addObserver(
+      forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      self?.continueAfterBackgrounding(UIApplication.shared)
+    }
     BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.identifier, using: .main) { task in
       guard let job = task as? BGProcessingTask else {
         task.setTaskCompleted(success: false)
@@ -105,10 +112,6 @@ public class ProvianMailboxBackgroundSubscriber: ExpoAppDelegateSubscriber {
   ) -> Bool {
     MailboxProcessing.shared.register()
     return true
-  }
-
-  public func applicationDidEnterBackground(_ application: UIApplication) {
-    MailboxProcessing.shared.continueAfterBackgrounding(application)
   }
 }
 
