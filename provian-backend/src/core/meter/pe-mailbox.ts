@@ -24,6 +24,7 @@ import { FieldPath, FieldValue, type Firestore, type Transaction } from 'firebas
 import { createHash, createHmac, randomUUID } from 'crypto';
 import { decodePrivateRecord, rawPrivateFirestore } from '../provenance/private-store';
 import { isValidFirestoreDocumentId } from '../../firestore-document-id';
+import { ACCOUNT_DELETION_FENCE } from '../wallet/account-deletion-state';
 import { expireAt, METER_BATCHES_COLLECTION, METER_SETTLED_CLAIM_LIFETIME_MS, PE_MAILBOX_COLLECTION, PE_MAILBOX_LIFETIME_MS, relayDeviceId } from './meter-store';
 import type { SealedCopy } from './meter-wire';
 
@@ -391,6 +392,9 @@ export async function stageSealedCopies(
     readonly nowMs: number;
     /** A retry of relay-authored work keeps the age of the original copy. */
     readonly authoredAtMs?: number;
+    /** Live writers recheck the human recipient in the same transaction as the mailbox write. */
+    readonly requireLiveHuman?: boolean;
+    readonly linkedAgentWalletId?: string;
   },
 ): Promise<{ readonly staged: number; readonly refused: number; readonly pending: number; readonly waitingForPhone?: true }> {
   // Deployments still building the index keep the legacy representation until it can serve both.
@@ -440,6 +444,16 @@ export async function stageSealedCopies(
   let waitingForPhone = false;
   for (const page of pages) {
     const result = await db.runTransaction(async txn => {
+      const recipient = String(page.doc.to);
+      if (input.requireLiveHuman && recipient.startsWith('human:')) {
+        const userId = recipient.slice('human:'.length);
+        const auth = await txn.get(db.collection('auth_secrets').doc(userId));
+        if (!auth.exists || auth.get(ACCOUNT_DELETION_FENCE) === true) return { pending: 0 };
+        if (input.linkedAgentWalletId) {
+          const link = await txn.get(db.collection('agent_wallets').doc(input.linkedAgentWalletId));
+          if (link.get('linked_human_user_id') !== userId) return { pending: 0 };
+        }
+      }
       const ack = await txn.get(db.collection(PE_MAILBOX_ACKS_COLLECTION).doc(page.id));
       const legacyRef = db.collection(PE_MAILBOX_COLLECTION).doc(page.id);
       const writeRef = agentTransit === undefined ? legacyRef : db.collection(PE_AGENT_MAILBOX_COLLECTION).doc(page.id);
@@ -459,7 +473,6 @@ export async function stageSealedCopies(
       const originRef = movedPersonalPage ? rawPrivateFirestore(db).collection(PE_MAILBOX_ORIGIN_MIGRATION).doc(page.id) : undefined;
       const origin = originRef && await txn.get(originRef);
       if (items.length > 0) {
-        const recipient = String(page.doc.to);
         const expiryRef = db.collection(PE_MAILBOX_EXPIRIES).doc(page.id);
         const expiry = (await txn.get(expiryRef)).data();
         const priorCreatedAtMs = storedPage?.page.created_at_ms
@@ -1060,14 +1073,12 @@ export async function moveLegacyAgentMail(db: Firestore): Promise<number> {
         readMailboxOrigin(txn, db, page),
         txn.get(mailboxHeadRef(db, page.to)),
       ]);
-      const replayable = !read.legacy && source !== 'unverified' && source !== 'relay';
-      const [destination, prior] = replayable ? await Promise.all([
+      const senderCanReplay = !read.legacy && source !== 'unverified' && source !== 'relay';
+      const [destination, prior] = senderCanReplay ? await Promise.all([
         txn.get(destinationRef),
         readMailboxIndexEntryInTxn(txn, db, page.to, page.created_at_ms, logicalId),
       ]) : [];
-      if (destination?.exists || (replayable && prior?.items !== page.items.length)) {
-        throw new Error('legacy_mailbox_binding_conflict');
-      }
+      const replayable = senderCanReplay && !destination?.exists && prior?.items === page.items.length;
       if (!origin.exists) txn.create(originRef, migrationOrigin(page, source, true));
       const expiresAtMs = page.agent_expires_at_ms ?? page.created_at_ms + PE_MAILBOX_LIFETIME_MS;
       const expiry = { agent_expires_at_ms: expiresAtMs, expire_at: expireAt(expiresAtMs) };
@@ -1081,10 +1092,13 @@ export async function moveLegacyAgentMail(db: Firestore): Promise<number> {
       } else {
         txn.update(legacy, expiry);
       }
-      txn.set(db.collection(PE_MAILBOX_EXPIRIES).doc(logicalId), {
-        mailbox_head: mailboxHeadId(page.to), created_at_ms: page.created_at_ms,
-        agent_expires_at_ms: expiresAtMs, regular: !replayable,
-      });
+      // A duplicate shelf already has its own expiry event. The regular copy keeps its TTL.
+      if (!destination?.exists) {
+        txn.set(db.collection(PE_MAILBOX_EXPIRIES).doc(logicalId), {
+          mailbox_head: mailboxHeadId(page.to), created_at_ms: page.created_at_ms,
+          agent_expires_at_ms: expiresAtMs, regular: !replayable,
+        });
+      }
       const started: unknown = head.get('agent_delivery_started_at_ms');
       if (typeof started !== 'number' || started > page.created_at_ms) {
         txn.set(mailboxHeadRef(db, page.to), { agent_delivery_started_at_ms: page.created_at_ms }, { merge: true });

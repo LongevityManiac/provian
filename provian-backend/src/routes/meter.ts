@@ -142,6 +142,8 @@ export function createMeterRouter(deps: MeterRouterDeps): Router {
         sealed: raw.sealed as import('../core/meter/meter-wire').SealedCopy[],
         agentTransit: device.owner_type === 'agent' || personalObserver ? 'redelivery' : undefined,
         personalObserver,
+        requireLiveHuman: true,
+        linkedAgentWalletId: device.owner_type === 'agent' ? device.owner_wallet_id ?? undefined : undefined,
         resolveRecipient: to => {
           const current = to === 'linked_human' && linkedHuman ? `human:${linkedHuman}`
             : to === 'owner' && device.owner_type === 'human' ? recipient : null;
@@ -204,6 +206,8 @@ export function createMeterRouter(deps: MeterRouterDeps): Router {
         actorId: deviceLane.ownerId,
         agentTransit: device.owner_type === 'agent' || personalObserver !== undefined,
         personalObserver,
+        requireLiveMailboxRecipient: true,
+        linkedAgentWalletId: device.owner_type === 'agent' ? device.owner_wallet_id ?? undefined : undefined,
         resolveSealedRecipient: (to) => {
           if (to === 'linked_human' && linkedHuman) return `human:${linkedHuman}`;
           if (to === 'owner' && device.owner_type === 'human') return `human:${deviceLane.ownerId}`;

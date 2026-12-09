@@ -26,7 +26,7 @@ import { checkedTextHash, type BackupKeyProvider } from './peCloudBackup';
 import type { PhonePeExportProgress, PhonePeExportResult } from './phoneExport';
 import type { ProvenanceEnvelope } from '../provenance/types';
 import { translate } from '../../i18n/translate';
-import { refreshBackgroundMailbox, stagedMailbox, stopBackgroundMailbox } from './mailboxBackground';
+import { refreshBackgroundMailbox, stagedMailbox, stopBackgroundMailbox, writeMailboxMeterFile } from './mailboxBackground';
 import { legalAcceptanceCurrent } from '../legal/legalAcceptance';
 
 const MESSAGE_KEY_PUBLISHED_KEY = 'provian_meter_message_key_published_v1';
@@ -482,7 +482,7 @@ function archiveTransportForAction(biometricAction?: BiometricAction) {
 export function getPhoneMeter(): PhoneMeter {
     if (instance) return instance;
     // The phone keeps its PEs in the app's document directory; a browser in its own IndexedDB.
-    const files = Platform.OS === 'web' ? createWebMeterFiles() : createExpoMeterFiles();
+    const files = Platform.OS === 'web' ? createWebMeterFiles() : createExpoMeterFiles('pe_meter', writeMailboxMeterFile);
     if (Platform.OS === 'web' && !webTabLock) webTabLock = createWebMeterTabLock();
     instance = new PhoneMeter({
         files,

@@ -206,8 +206,8 @@ export function createDriveFiles(mod: DriveAppDataModule | null = loadDriveModul
             return mod.listKeys();
         },
         async prepare() {
-            // The web app keeps no PE files to back up, and its Google sign-in needs a click: never
-            // open it from here.
+            // A browser backs up through an existing Drive session. Google sign-in needs a
+            // click, so the backup worker cannot open it.
             if (Platform.OS === 'web') return false;
             if (!mod?.signIn) return false;
             try {

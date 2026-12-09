@@ -114,10 +114,29 @@ final class MailboxReceiver: NSObject, URLSessionTaskDelegate {
     defer { try? handle.close() }
     try handle.synchronize()
     guard rename(temp.path, destination.path) == 0 else { throw Failure.storage }
-    let fd = open(destination.deletingLastPathComponent().path, O_RDONLY)
+    try syncDirectory(destination.deletingLastPathComponent())
+  }
+
+  private func syncDirectory(_ url: URL) throws {
+    let fd = open(url.path, O_RDONLY)
     guard fd >= 0 else { throw Failure.storage }
     defer { close(fd) }
     guard fsync(fd) == 0 else { throw Failure.storage }
+  }
+
+  func writeMeterFile(_ path: String, text: String) throws {
+    guard path.range(of: #"^(dirty\.json|mailbox-acks\.json|received/(?!\.{1,2}/)[A-Za-z0-9_.-]{1,200}/[0-9]{6,}\.json)$"#,
+                     options: .regularExpression) != nil else { throw Failure.storage }
+    let documents = try fm.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+    let file = documents.appendingPathComponent("pe_meter/" + path)
+    let parent = file.deletingLastPathComponent()
+    try fm.createDirectory(at: parent, withIntermediateDirectories: true)
+    try write(Data(text.utf8), to: file)
+    var directory = parent
+    while directory.path != documents.path {
+      directory = directory.deletingLastPathComponent()
+      try syncDirectory(directory)
+    }
   }
 
   private static let filenamePattern = "^[a-f0-9]{64}\\.json$"

@@ -82,7 +82,10 @@ type LegacyFS = typeof import('expo-file-system/legacy');
  * The phone's implementation, rooted at `<documentDirectory>/<rootName>/`. expo-file-system is
  * loaded lazily (the static import pulls expo-modules-core, which Vitest cannot transform).
  */
-export function createExpoMeterFiles(rootName = 'pe_meter'): MeterFiles {
+export function createExpoMeterFiles(
+    rootName = 'pe_meter',
+    writeMailboxFile?: (path: string, text: string) => Promise<void>,
+): MeterFiles {
     let fsPromise: Promise<LegacyFS> | null = null;
     const fs = (): Promise<LegacyFS> => {
         if (!fsPromise) fsPromise = import('expo-file-system/legacy');
@@ -111,6 +114,10 @@ export function createExpoMeterFiles(rootName = 'pe_meter'): MeterFiles {
             return (await readIfExists(abs)) ?? (await readIfExists(abs + TMP_SUFFIX));
         },
         async writeAtomic(path, text) {
+            if (writeMailboxFile && /^(dirty\.json|mailbox-acks\.json|received\/[\w.-]{1,200}\/[0-9]{6,}\.json)$/.test(path)) {
+                await writeMailboxFile(path, text);
+                return;
+            }
             const mod = await fs();
             const abs = await absolute(path);
             await ensureParent(abs);

@@ -71,6 +71,25 @@ describe('mailbox retention', () => {
     expect((await listMailbox(db, HUMAN, { limit: 500, nowMs: T0 })).waiting).toBe(0);
   });
 
+  it('refuses a stale sender when the recipient is deleted or the link ends', async () => {
+    const fake = indexedMailbox();
+    const db = DB(fake);
+    const input = {
+      batchHash: 'recipient-check', deviceId: 'device-agent', actorId: 'agent-atlas', sealed: copies('linked', 1),
+      resolveRecipient: () => HUMAN, nowMs: T0, agentTransit: 'initial' as const,
+      requireLiveHuman: true, linkedAgentWalletId: 'atlas-wallet',
+    };
+    fake.store.set('agent_wallets/atlas-wallet', { linked_human_user_id: 'user_frank' });
+    expect((await stageSealedCopies(db, input)).pending).toBe(0);
+    fake.store.set('auth_secrets/user_frank', { account_deletion_pending: true });
+    expect((await stageSealedCopies(db, input)).pending).toBe(0);
+    fake.store.set('auth_secrets/user_frank', { account_deletion_pending: false });
+    fake.store.set('agent_wallets/atlas-wallet', { linked_human_user_id: 'user_mallory' });
+    expect((await stageSealedCopies(db, input)).pending).toBe(0);
+    fake.store.set('agent_wallets/atlas-wallet', { linked_human_user_id: 'user_frank' });
+    expect((await stageSealedCopies(db, input)).pending).toBe(1);
+  });
+
   it('keeps a settled batch receipt until its last waiting page on either shelf is acknowledged', async () => {
     const fake = indexedMailbox();
     const db = DB(fake);

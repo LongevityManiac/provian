@@ -7,6 +7,7 @@ interface BackgroundMailboxModule {
     receive(): Promise<number>;
     staged(after: string): Promise<{ name: string; text: string } | null>;
     remove(name: string): Promise<void>;
+    writeMeterFile(path: string, text: string): Promise<void>;
     cancel(): Promise<void>;
 }
 
@@ -20,6 +21,12 @@ export interface StagedMailbox {
 
 export function stagedMailbox(): StagedMailbox | undefined {
     return nativeMailbox() ?? undefined;
+}
+
+export async function writeMailboxMeterFile(path: string, text: string): Promise<void> {
+    const native = nativeMailbox();
+    if (!native?.writeMeterFile) throw new Error('durable_mailbox_storage_unavailable');
+    await native.writeMeterFile(path, text);
 }
 
 let generation = 0;

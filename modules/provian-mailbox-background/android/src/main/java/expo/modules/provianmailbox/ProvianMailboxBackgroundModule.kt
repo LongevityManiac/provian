@@ -79,6 +79,7 @@ class ProvianMailboxBackgroundModule : Module() {
     }
     AsyncFunction("staged") { after: String -> MailboxReceiver(context).staged(after) }
     AsyncFunction("remove") { name: String -> MailboxReceiver(context).remove(name) }
+    AsyncFunction("writeMeterFile") { path: String, text: String -> MailboxReceiver(context).writeMeterFile(path, text) }
     AsyncFunction("cancel") {
       val app = context
       app.getSystemService(JobScheduler::class.java).cancel(MailboxProcessing.JOB_ID)

@@ -117,6 +117,9 @@ public class ProvianMailboxBackgroundModule: Module {
     AsyncFunction("receive") { () async -> Int in await MailboxReceiver.shared.receive().downloaded }
     AsyncFunction("staged") { (after: String) in try MailboxReceiver.shared.staged(after: after) }
     AsyncFunction("remove") { (name: String) in try MailboxReceiver.shared.remove(name) }
+    AsyncFunction("writeMeterFile") { (path: String, text: String) in
+      try MailboxReceiver.shared.writeMeterFile(path, text: text)
+    }
     AsyncFunction("cancel") {
       MailboxProcessing.shared.cancel()
       MailboxReceiver.shared.clearCredential()

@@ -69,6 +69,8 @@ export interface MeterLane {
   readonly actorId: string;
   readonly agentTransit?: boolean;
   readonly personalObserver?: PersonalObserverOrigin;
+  readonly requireLiveMailboxRecipient?: boolean;
+  readonly linkedAgentWalletId?: string;
   /** Resolve a sealed copy's role alias (`linked_human` / `owner`) to a recipient key, or null. */
   resolveSealedRecipient(to: string): string | null;
   mapAct(act: ActRecord, relayPeId: string): Promise<LaneActMapping>;
@@ -392,6 +394,8 @@ async function ingestMeterBatchAttempt(
       resolveRecipient: (to) => lane.resolveSealedRecipient(to),
       agentTransit: lane.agentTransit ? 'initial' : undefined,
       personalObserver: lane.personalObserver,
+      requireLiveHuman: lane.requireLiveMailboxRecipient,
+      linkedAgentWalletId: lane.linkedAgentWalletId,
       nowMs,
     });
   }

@@ -53,10 +53,27 @@ internal class MailboxReceiver(private val context: Context) {
     try {
       FileOutputStream(temp).use { stream -> stream.write(data); stream.fd.sync() }
       Os.rename(temp.path, file.path)
-      val dir = Os.open(parent.path, OsConstants.O_RDONLY, 0)
-      try { Os.fsync(dir) } finally { Os.close(dir) }
+      syncDirectory(parent)
     } finally {
       temp.delete()
+    }
+  }
+
+  private fun syncDirectory(directory: File) {
+    val dir = Os.open(directory.path, OsConstants.O_RDONLY, 0)
+    try { Os.fsync(dir) } finally { Os.close(dir) }
+  }
+
+  fun writeMeterFile(path: String, text: String) {
+    require(path.matches(Regex("""^(dirty\.json|mailbox-acks\.json|received/(?!\.{1,2}/)[A-Za-z0-9_.-]{1,200}/[0-9]{6,}\.json)$""")))
+    val file = File(context.filesDir, "pe_meter/$path")
+    val parent = requireNotNull(file.parentFile)
+    check(parent.isDirectory || parent.mkdirs())
+    persist(file, text.toByteArray())
+    var directory = parent
+    while (directory != context.filesDir) {
+      directory = requireNotNull(directory.parentFile)
+      syncDirectory(directory)
     }
   }
 
