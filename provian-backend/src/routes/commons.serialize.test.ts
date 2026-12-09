@@ -166,6 +166,17 @@ describe('Commons routes - profile responses go through the serializer', () => {
     }
   });
 
+  it('rate-limits a registry request before reading its candidate profiles', async () => {
+    const { browseRegistry } = jest.requireMock('../core/commons/profiles') as { browseRegistry: jest.Mock };
+    browseRegistry.mockClear();
+    (mockDeps.cache.checkRateLimit as jest.Mock).mockResolvedValueOnce({ allowed: false, retryAfter: 19 });
+    const { req, res, captured } = makeMockReqRes();
+    await findHandler(router, 'get', '/registry')(req, res);
+    expect(captured.status).toBe(429);
+    expect(captured.body).toEqual({ error: 'Rate limit exceeded', retry_after: 19 });
+    expect(browseRegistry).not.toHaveBeenCalled();
+  });
+
   it('POST /register returns profile with service_rate_pvt before service_rate_usdc', async () => {
     const handler = findHandler(router, 'post', '/register');
     const { req, res, captured } = makeMockReqRes({

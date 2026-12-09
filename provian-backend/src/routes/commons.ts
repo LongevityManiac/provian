@@ -478,6 +478,12 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
 
   router.get('/registry', async (req, res) => {
     try {
+      const client = rateLimitIpKey(req.ip || req.socket?.remoteAddress || 'unknown');
+      const admission = await deps.cache.checkRateLimit(`rl:commons-registry:${client}`, 60, 60);
+      if (!admission.allowed) {
+        res.status(429).json({ error: 'Rate limit exceeded', retry_after: admission.retryAfter });
+        return;
+      }
       const result = await browseRegistry(deps, {
         participant_type: req.query.participant_type as string,
         capability: req.query.capability as string,
