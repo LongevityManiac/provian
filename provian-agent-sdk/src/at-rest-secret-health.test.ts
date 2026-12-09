@@ -9,6 +9,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import {
+  awaitUsableAgentWallet,
   checkAtRestSecretHealth,
   describeAtRestSecretFailure,
   reportRecoveryAlarm,
@@ -21,6 +22,28 @@ import { join } from 'node:path';
 const fakeKeystore = {} as AgentKeystore;
 /** A record path that never exists, so no test reads or deletes the real operator-passphrase record. */
 const NO_RECORD = join(tmpdir(), `provian-no-operator-record-${process.pid}`, 'absent.json');
+
+describe('blocked observer recovery wait', () => {
+  it('reports immediately, retries failures after five minutes and resumes only with a usable wallet', async () => {
+    let clock = 0;
+    const report = vi.fn(async () => clock >= 300_000);
+    await awaitUsableAgentWallet({
+      now: () => clock,
+      wait: async ms => { clock += ms; },
+      check: previousFailure => checkAtRestSecretHealth({
+        loadKeystore: () => clock === 60_000 ? null : fakeKeystore,
+        readSecret: () => clock >= 720_000 ? 'recovered' : null,
+        tryDecrypt: () => undefined,
+        envPassphrase: () => null,
+        markerPath: NO_RECORD,
+        previousFailure,
+      }),
+      report,
+    });
+    expect(clock).toBe(720_000);
+    expect(report.mock.calls).toHaveLength(2);
+  });
+});
 
 describe('checkAtRestSecretHealth', () => {
   it('is OK when the keystore decrypts under the present secret; RED: a missing secret is NOT ok', () => {

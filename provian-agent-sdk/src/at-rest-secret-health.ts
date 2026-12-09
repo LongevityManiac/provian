@@ -53,6 +53,8 @@ export interface AtRestSecretHealthDeps {
   envPassphrase?: () => string | null;
   /** Where the operator-passphrase record lives. Defaults to the real record. */
   markerPath?: string;
+  /** A previously unreadable wallet must become readable before earning resumes. */
+  previousFailure?: AtRestSecretReason;
   /** Where a failed record deletion is reported. Defaults to console.error. */
   log?: (line: string) => void;
 }
@@ -74,7 +76,9 @@ export function checkAtRestSecretHealth(deps: AtRestSecretHealthDeps = {}): AtRe
   const log = deps.log ?? ((line: string) => console.error(line));
 
   const keystore = load(keystorePath);
-  if (!keystore) return { ok: true }; // nothing to protect — capture-only device.
+  if (!keystore) return deps.previousFailure
+    ? { ok: false, reason: deps.previousFailure }
+    : { ok: true }; // nothing to protect — capture-only device.
 
   const opens = (candidate: string): boolean => {
     try {
@@ -117,6 +121,29 @@ export function describeAtRestSecretFailure(reason: AtRestSecretReason): string 
   return `Your agent wallet keystore cannot be decrypted with the at-rest secret on this machine — the two do not match. This daemon will NOT earn until the key is recovered (re-key or restore from the Provian app).`;
 }
 
+/** Leave a blocked observer idle instead of having its supervisor restart it. */
+export async function awaitUsableAgentWallet(options: {
+  check: (previous?: AtRestSecretReason) => AtRestSecretHealth;
+  report: (reason: AtRestSecretReason) => Promise<boolean>;
+  wait: (ms: number) => Promise<unknown>;
+  now?: () => number;
+}): Promise<void> {
+  const now = options.now ?? (() => performance.now());
+  let previous: AtRestSecretReason | undefined;
+  let nextReportAt = 0;
+  for (;;) {
+    const health = options.check(previous);
+    if (health.ok) return;
+    const at = now();
+    if (health.reason !== previous || at >= nextReportAt) {
+      previous = health.reason;
+      const reported = await options.report(health.reason);
+      nextReportAt = at + (reported ? 60 : 5) * 60_000;
+    }
+    await options.wait(60_000);
+  }
+}
+
 /**
  * Best-effort durable alarm to the relay so the Command Center surfaces this
  * unrecoverable agent. Uses the agent API credentials on this machine
@@ -132,6 +159,7 @@ export async function reportRecoveryAlarm(
     const url = `${input.relayUrl.replace(/\/+$/, '')}/v1/agent/wallet/${input.walletId}/recovery-alarm`;
     const res = await fetchImpl(url, {
       method: 'POST',
+      signal: AbortSignal.timeout(8_000),
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${input.apiKey}:${input.apiSecret}` },
       body: JSON.stringify({ reason: input.reason, host: hostname().slice(0, 120) }),
     });

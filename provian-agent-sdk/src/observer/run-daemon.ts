@@ -72,6 +72,7 @@ import { OTLP_DEFAULT_PORT } from './plugins/OTelPlugin';
 import { loadCredentials, getCredentialsPath } from '../scripts/credentials';
 import { loadAgentCredentialsFile } from '../scripts/agent-credentials-file';
 import {
+  awaitUsableAgentWallet,
   checkAtRestSecretHealth,
   describeAtRestSecretFailure,
   reportRecoveryAlarm,
@@ -330,49 +331,38 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
   // it in the Command Center; recovery (re-key / restore) rewrites the secret and
   // the next daemon start proceeds normally.
   if (isAgentDevice) {
-    const health = checkAtRestSecretHealth();
-    if (!health.ok) {
-      console.error(`[observer] REFUSING TO EARN — ${describeAtRestSecretFailure(health.reason)}`);
-      const agentCreds = loadAgentCredentialsFile();
-      if (agentCreds?.wallet_id && agentCreds.api_key && agentCreds.api_secret) {
+    await awaitUsableAgentWallet({
+      check: (previousFailure) => checkAtRestSecretHealth({ previousFailure }),
+      wait: (ms) => new Promise(resolve => setTimeout(resolve, ms)),
+      report: async (reason) => {
+        console.error(`[observer] REFUSING TO EARN — ${describeAtRestSecretFailure(reason)}`);
+        const agentCreds = loadAgentCredentialsFile();
+        if (!agentCreds?.wallet_id || !agentCreds.api_key || !agentCreds.api_secret) {
+          console.error('[observer] recovery alarm not reported: no agent API credentials on this machine.');
+          return false;
+        }
         const posted = await reportRecoveryAlarm({
           relayUrl: creds.relayUrl,
           walletId: agentCreds.wallet_id,
           apiKey: agentCreds.api_key,
           apiSecret: agentCreds.api_secret,
-          reason: health.reason,
+          reason,
         });
         console.error(`[observer] recovery alarm ${posted ? 'reported to the relay' : 'could not be reported (no reachable relay/creds)'}.`);
-      } else {
-        console.error('[observer] recovery alarm not reported: no agent API credentials on this machine.');
-      }
-      process.exit(1);
-    } else {
-      // Healthy again : auto-clear any outstanding recovery alarm so the Command Center
-      // reflects recovery without manual intervention. Idempotent + best-effort; a no-op when no
-      // alarm is active. Never blocks the daemon start.
-      const agentCreds = loadAgentCredentialsFile();
-      if (agentCreds?.wallet_id && agentCreds.api_key && agentCreds.api_secret) {
-        const cleared = await reportRecoveryHealthy({
-          relayUrl: creds.relayUrl,
-          walletId: agentCreds.wallet_id,
-          apiKey: agentCreds.api_key,
-          apiSecret: agentCreds.api_secret,
-        });
-        if (cleared) console.log('[observer] recovery alarm cleared — at-rest secret healthy again.');
-        // Item 11: an agent with no escrow (a fleet install before its human published a
-        // recovery anchor) escrows itself as soon as the anchor is there.
-        startRecoveryEscrowHeal({
-          relayUrl: creds.relayUrl, walletId: agentCreds.wallet_id, apiKey: agentCreds.api_key, apiSecret: agentCreds.api_secret,
-        });
-        // The install never waits for its Recourse binding; this re-signs it if the signature expires.
-        startRecourseBindingHeal({
-          relayUrl: creds.relayUrl, walletId: agentCreds.wallet_id, apiKey: agentCreds.api_key, apiSecret: agentCreds.api_secret,
-        });
-        startCommonsMessaging({
-          relayUrl: creds.relayUrl, walletId: agentCreds.wallet_id, apiKey: agentCreds.api_key, apiSecret: agentCreds.api_secret,
-        });
-      }
+        return posted;
+      },
+    });
+    // Clear any recovery alarm once the key works and resume the ordinary startup.
+    const agentCreds = loadAgentCredentialsFile();
+    if (agentCreds?.wallet_id && agentCreds.api_key && agentCreds.api_secret) {
+      const agent = {
+        relayUrl: creds.relayUrl, walletId: agentCreds.wallet_id, apiKey: agentCreds.api_key, apiSecret: agentCreds.api_secret,
+      };
+      if (await reportRecoveryHealthy(agent)) console.log('[observer] recovery alarm cleared — at-rest secret healthy again.');
+      // The install never waits for a recovery anchor or a Recourse binding.
+      startRecoveryEscrowHeal(agent);
+      startRecourseBindingHeal(agent);
+      startCommonsMessaging(agent);
     }
   }
 
@@ -1006,6 +996,7 @@ export function startRecourseBindingHeal(
   const heal = deps.heal ?? ((i: RecourseConfig) => ensureRecourseBinding(i));
   const log = deps.log ?? ((line: string) => console.log(line));
   let timer: NodeJS.Timeout | null = null, stopped = false, last: BindingHealOutcome | null = null;
+  let failures = 0;
   let resolveDone: () => void = () => undefined;
   const done = new Promise<void>((r) => { resolveDone = r; });
   const run = async (): Promise<void> => {
@@ -1021,7 +1012,10 @@ export function startRecourseBindingHeal(
     }
     if (stopped || outcome === 'bound' || outcome === 'no_keystore') { resolveDone(); return; }
     const interval = deps.intervalMs ?? RECOURSE_BINDING_HEAL_INTERVAL_MS;
-    timer = setTimeout(() => { void run(); }, outcome === 'no_passphrase' ? Math.max(interval, RECOURSE_BINDING_LOCKED_INTERVAL_MS) : interval);
+    failures = outcome === 'failed' ? Math.min(6, failures + 1) : 0;
+    const retry = outcome === 'no_passphrase' ? Math.max(interval, RECOURSE_BINDING_LOCKED_INTERVAL_MS)
+      : Math.min(60 * 60_000, interval * 2 ** failures);
+    timer = setTimeout(() => { void run(); }, retry);
     if (typeof timer.unref === 'function') timer.unref();
   };
   void run();
@@ -1032,8 +1026,8 @@ export function startRecourseBindingHeal(
 export const RECOVERY_ESCROW_HEAL_INTERVAL_MS = 15 * 60 * 1000;
 
 /**
- * Item 11: escrow this agent's key to its human's published recovery anchor, now and
- * every 15 minutes until escrowed (then stop). Logs only when the outcome changes.
+ * Check for the human's recovery anchor immediately, then back off to hourly
+ * checks while it is unavailable. Stop once the wallet is escrowed.
  */
 export function startRecoveryEscrowHeal(
   input: EscrowHealInput,
@@ -1044,6 +1038,7 @@ export function startRecoveryEscrowHeal(
   let timer: NodeJS.Timeout | null = null;
   let stopped = false;
   let last: EscrowHealOutcome | null = null;
+  let unready = 0;
   let resolveDone: () => void = () => undefined;
   const done = new Promise<void>((r) => { resolveDone = r; });
   const run = async (): Promise<void> => {
@@ -1057,7 +1052,9 @@ export function startRecoveryEscrowHeal(
       else if (outcome === 'failed') log('[observer] recovery escrow check failed; retrying');
     }
     if (stopped || outcome === 'escrowed_now' || outcome === 'already_escrowed') { resolveDone(); return; }
-    timer = setTimeout(() => { void run(); }, deps.intervalMs ?? RECOVERY_ESCROW_HEAL_INTERVAL_MS);
+    unready = Math.min(3, unready + 1);
+    const interval = deps.intervalMs ?? RECOVERY_ESCROW_HEAL_INTERVAL_MS;
+    timer = setTimeout(() => { void run(); }, interval * 2 ** (unready - 1));
     if (typeof timer.unref === 'function') timer.unref();
   };
   void run();

@@ -245,6 +245,7 @@ export class ArchiveKeeper {
   private readonly log: ArchiveLog;
   private readonly now: () => number;
   private nextRunAtMs = 0;
+  private consecutiveFailures = 0;
   private running: Promise<ArchiveRunReport> | null = null;
   private noKeyLogged = false;
   private readonly memoryOutbox = new Map<string, string>();
@@ -261,7 +262,10 @@ export class ArchiveKeeper {
   async tick(): Promise<ArchiveRunReport | null> {
     if (this.now() < this.nextRunAtMs) return null;
     const report = await this.run();
-    this.nextRunAtMs = this.now() + (report.state === 'error' ? ARCHIVE_RETRY_MS : ARCHIVE_RUN_INTERVAL_MS);
+    this.consecutiveFailures = report.state === 'error' ? Math.min(6, this.consecutiveFailures + 1) : 0;
+    const delay = this.consecutiveFailures === 0 ? ARCHIVE_RUN_INTERVAL_MS
+      : Math.min(ARCHIVE_RUN_INTERVAL_MS, ARCHIVE_RETRY_MS * 2 ** (this.consecutiveFailures - 1));
+    this.nextRunAtMs = this.now() + delay;
     return report;
   }
 
