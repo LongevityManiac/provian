@@ -2,7 +2,7 @@ import { PRIVATE_RANGE_FIELDS, privateRecordRange } from './private-range-index'
 import { PRIVATE_LOOKUP_EXEMPTIONS } from './private-index-exemptions.generated';
 import { orderKeys, PRIVATE_ORDER_FIELD, PRIVATE_ORDER_VIEWS } from './private-order-keys';
 import { bumpThreadCounts, THREAD_COUNTED_FIELD } from './private-thread-counts';
-import { AUTHOR_MAPPINGS_COLLECTION, AUTHOR_MAPPING_COUNTED_FIELD, bumpAuthorMappingCount } from './private-author-mapping-counts';
+import { AUTHOR_MAPPINGS_COLLECTION, AUTHOR_MAPPING_COUNTED_FIELD, AUTHOR_MAPPING_COUNT_WRITER_FIELD, bumpAuthorMappingCount } from './private-author-mapping-counts';
 import { AsyncLocalStorage } from 'async_hooks';
 import { METER_KEY_PAGES, meterKeyPointer } from '../meter/meter-key-pages';
 import type { MeterActKeyDoc } from '../meter/meter-act-key';
@@ -811,7 +811,7 @@ export function privateFirestore(db:Firestore):Firestore {
    const same=mutations.filter(other=>other.ref[META]?.collection===meta.collection&&other.ref[META]?.id===meta.id);
    if(known?.packed&&(known.packed.transaction===tx||pre?.isEqual(known.packed.raw.updateTime))){
     slots.set(meta.collection+'/'+meta.id,{raw:known.raw,data:known.data,packed:known.packed,legacy:db.collection(meta.collection).doc(meta.id),opaque:db.collection(meta.collection).doc(privateStorageId(meta.collection,meta.id)),duplicate:false,known:true});
-   }else if(completeFor(meta.collection)&&same.length===1&&(m.kind==='create'||m.kind==='set'&&meta.collection!=='meter_act_keys_v1'&&meta.collection!=='commons_threads'&&!m.options&&!meta.converter&&!hasTransform(m.data))) {
+   }else if(completeFor(meta.collection)&&same.length===1&&(m.kind==='create'||m.kind==='set'&&meta.collection!=='meter_act_keys_v1'&&meta.collection!=='commons_threads'&&meta.collection!==AUTHOR_MAPPINGS_COLLECTION&&!m.options&&!meta.converter&&!hasTransform(m.data))) {
     // A native create is its own atomic absence check; no read of a brand-new body.
     slots.set(meta.collection+'/'+meta.id,{raw:{exists:false},legacy:db.collection(meta.collection).doc(meta.id),opaque:db.collection(meta.collection).doc(privateStorageId(meta.collection,meta.id)),duplicate:false});
    }else if(known&&m.kind==='update'&&pre?.isEqual(known.raw.updateTime)&&same.length===1){
@@ -875,7 +875,7 @@ export function privateFirestore(db:Firestore):Firestore {
    }
    const physical=slot.raw.exists?slot.raw.ref:(ready?slot.opaque:slot.legacy);
    const countThread=ready&&meta.collection==='commons_threads';
-   const countMapping=ready&&meta.collection===AUTHOR_MAPPINGS_COLLECTION;
+   const countMapping=ready&&meta.collection===AUTHOR_MAPPINGS_COLLECTION&&state?.get(AUTHOR_MAPPING_COUNT_WRITER_FIELD)===true;
    if(countThread)bumpThreadCounts(db,tx,before,exists?data:undefined,privateStorageId);
    if(countMapping)bumpAuthorMappingCount(db,tx,before,exists?data:undefined,privateStorageId);
    if(!exists){tx.delete(physical);if(slot.duplicate)tx.delete(slot.legacy);continue;}

@@ -2,6 +2,7 @@ import { FieldValue, type DocumentData, type Firestore, type Transaction } from 
 
 export const AUTHOR_MAPPINGS_COLLECTION = 'agent_author_mappings';
 export const AUTHOR_MAPPING_COUNTED_FIELD = '_provian_author_mapping_counted';
+export const AUTHOR_MAPPING_COUNT_WRITER_FIELD = 'author_mapping_counts_writable';
 export const AUTHOR_MAPPING_COUNTS_COLLECTION = 'agent_author_mapping_counts_v1';
 
 function creditedWallet(row: DocumentData | undefined): string | null {

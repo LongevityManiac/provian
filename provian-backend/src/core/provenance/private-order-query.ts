@@ -1,13 +1,13 @@
 import { FieldPath, type Firestore } from 'firebase-admin/firestore';
 import type { KeysetCursor } from '../pagination/keyset-cursor';
 import {
-  orderKeys, orderPartition, orderTimestamp, PRIVATE_ORDER_FIELD, PRIVATE_ORDER_STATE_FIELD,
-  PRIVATE_ORDER_VERSION, PRIVATE_ORDER_VIEWS,
+  orderCertificateKey, orderKeys, orderPartition, orderTimestamp, PRIVATE_ORDER_FIELD, PRIVATE_ORDER_STATE_FIELD,
+  PRIVATE_ORDER_VERSION, PRIVATE_ORDER_VERSIONS, PRIVATE_ORDER_VIEWS,
 } from './private-order-keys';
 import { decodePrivateRecord, isPrivateFirestore, privateStorageId, rawPrivateFirestore } from './private-store';
 import { PRIVATE_RETENTION_STATE_COLLECTION, PRIVATE_RETENTION_STATE_DOC } from './private-retention';
 import { bumpThreadCounts, THREAD_COUNTED_FIELD } from './private-thread-counts';
-import { AUTHOR_MAPPINGS_COLLECTION, AUTHOR_MAPPING_COUNTED_FIELD, bumpAuthorMappingCount } from './private-author-mapping-counts';
+import { AUTHOR_MAPPINGS_COLLECTION, AUTHOR_MAPPING_COUNTED_FIELD, AUTHOR_MAPPING_COUNT_WRITER_FIELD, bumpAuthorMappingCount } from './private-author-mapping-counts';
 
 const PAGE_SIZE = 100;
 const MAX_BATCH_ORDER_PAGES = 4;
@@ -17,26 +17,31 @@ function retentionRef(raw: Firestore) {
   return raw.collection(PRIVATE_RETENTION_STATE_COLLECTION).doc(PRIVATE_RETENTION_STATE_DOC);
 }
 
-export async function privateOrderReady(db: Firestore, collection: string): Promise<boolean> {
+export async function privateOrderReady(db: Firestore, collection: string, version = PRIVATE_ORDER_VERSION): Promise<boolean> {
   if (!isPrivateFirestore(db)) return false;
   const state = (await retentionRef(rawPrivateFirestore(db)).get()).data();
-  return state?.[PRIVATE_ORDER_STATE_FIELD]?.[collection] === PRIVATE_ORDER_VERSION;
+  return state?.[PRIVATE_ORDER_STATE_FIELD]?.[orderCertificateKey(collection, version)] === version;
 }
 
 /** Backfill only derived keys, concurrently with the new writer. Each transaction touches one bounded page. */
-async function migrateOrderCollection(db: Firestore, collection: string, now: number): Promise<boolean> {
+async function migrateOrderCollection(db: Firestore, collection: string, version: number, now: number): Promise<boolean> {
   const raw = rawPrivateFirestore(db);
   const stateRef = retentionRef(raw);
-  const progressRef = stateRef.parent.doc(`order-${collection}-v${PRIVATE_ORDER_VERSION}`);
+  const certificateKey = orderCertificateKey(collection, version);
+  const progressRef = stateRef.parent.doc(`order-${collection}-v${version}`);
   return raw.runTransaction(async tx => {
     const [state, progress] = await tx.getAll(stateRef, progressRef);
     if (state.get('opaque_records_complete') !== true
-      || state.data()?.[PRIVATE_ORDER_STATE_FIELD]?.[collection] === PRIVATE_ORDER_VERSION) return false;
+      || state.data()?.[PRIVATE_ORDER_STATE_FIELD]?.[certificateKey] === version) return false;
     if (!progress.exists) {
       tx.create(progressRef, { start_after_ms: now + ROLLOUT_DELAY_MS });
       return false;
     }
     if (now < progress.get('start_after_ms')) return false;
+    if (collection === AUTHOR_MAPPINGS_COLLECTION && state.get(AUTHOR_MAPPING_COUNT_WRITER_FIELD) !== true) {
+      tx.update(stateRef, { [AUTHOR_MAPPING_COUNT_WRITER_FIELD]: true });
+      return false;
+    }
     const cursor = progress.get('cursor');
     const source = raw.collection(collection).orderBy(FieldPath.documentId()).limit(PAGE_SIZE);
     const page = await tx.get(typeof cursor === 'string' ? source.startAfter(cursor) : source);
@@ -57,7 +62,7 @@ async function migrateOrderCollection(db: Firestore, collection: string, now: nu
       tx.update(doc.ref, patch);
     }
     if (page.size < PAGE_SIZE) {
-      tx.update(stateRef, { [`${PRIVATE_ORDER_STATE_FIELD}.${collection}`]: PRIVATE_ORDER_VERSION });
+      tx.update(stateRef, { [`${PRIVATE_ORDER_STATE_FIELD}.${certificateKey}`]: version });
       tx.delete(progressRef);
     } else {
       tx.update(progressRef, { cursor: page.docs[page.docs.length - 1].id });
@@ -70,10 +75,12 @@ export async function advancePrivateOrderMigration(db: Firestore, now = Date.now
   const state = (await retentionRef(rawPrivateFirestore(db)).get()).data();
   if (state?.opaque_records_complete !== true) return;
   for (const collection of Object.keys(PRIVATE_ORDER_VIEWS)) {
-    if (state[PRIVATE_ORDER_STATE_FIELD]?.[collection] === PRIVATE_ORDER_VERSION) continue;
+    const baseReady = state[PRIVATE_ORDER_STATE_FIELD]?.[collection] === PRIVATE_ORDER_VERSION;
+    const version = (baseReady && PRIVATE_ORDER_VERSIONS[collection]) || PRIVATE_ORDER_VERSION;
+    if (state[PRIVATE_ORDER_STATE_FIELD]?.[orderCertificateKey(collection, version)] === version) continue;
     const pageLimit = collection === 'meter_batches_v1' ? MAX_BATCH_ORDER_PAGES : 1;
     for (let page = 0; page < pageLimit; page++) {
-      if (!(await migrateOrderCollection(db, collection, now))) break;
+      if (!(await migrateOrderCollection(db, collection, version, now))) break;
     }
   }
 }

@@ -20,6 +20,7 @@ export const PRIVATE_ORDER_VIEWS: Readonly<Record<string, Readonly<Record<string
   },
   commons_thread_messages: {
     thread_messages: { fields: ['thread_id'], order: 'created_at' },
+    thread_author_messages: { fields: ['thread_id', 'author_id'], order: 'created_at' },
   },
   commons_human_jobs: {
     poster_activity: { fields: ['poster_wallet_id'], order: 'posted_at' },
@@ -52,12 +53,14 @@ export const PRIVATE_ORDER_VIEWS: Readonly<Record<string, Readonly<Record<string
   },
   service_installs: {
     install_owner: { fields: ['user_id'], order: 'installed_at', value: () => 0 },
-    install_owner_active: { fields: ['user_id'], order: 'installed_at', value: () => 0,
+    install_owner_provider: { fields: ['user_id', 'provider'], order: 'installed_at', value: () => 0 },
+    install_owner_provider_active: { fields: ['user_id', 'provider'], order: 'installed_at', value: () => 0,
       include: data => data.revoked_at === null || data.revoked_at === undefined },
   },
   human_approval_requests_v1: {
     human_pending_expiry: { fields: ['human_user_id', 'status'], order: 'expires_at_ms' },
     agent_created: { fields: ['agent_wallet_id'], order: 'created_at_ms' },
+    agent_subject_created: { fields: ['agent_wallet_id', 'subject_pe_id'], order: 'created_at_ms' },
     agent_status_created: { fields: ['agent_wallet_id', 'status'], order: 'created_at_ms' },
     agent_delivery_due: {
       fields: ['agent_wallet_id'], order: 'expires_at_ms',
@@ -81,6 +84,15 @@ export const PRIVATE_ORDER_VIEWS: Readonly<Record<string, Readonly<Record<string
 export const PRIVATE_ORDER_FIELD = '_provian_order';
 export const PRIVATE_ORDER_STATE_FIELD = 'ordered_read_versions';
 export const PRIVATE_ORDER_VERSION = 1;
+export const PRIVATE_ORDER_VERSIONS: Readonly<Record<string, number>> = {
+  commons_thread_messages: 2,
+  human_approval_requests_v1: 2,
+};
+
+/** Keep the original certificate readable by releases serving the first ordered views. */
+export function orderCertificateKey(collection: string, version: number): string {
+  return version === PRIVATE_ORDER_VERSION ? collection : `${collection}_v${version}`;
+}
 type Digest = (domain: string, value: string) => string;
 
 export function orderPartition(collection: string, name: string, values: readonly string[], digest: Digest): string {
