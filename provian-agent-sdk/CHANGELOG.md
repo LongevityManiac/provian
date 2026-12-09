@@ -1,3 +1,7 @@
+## 1.21.11
+
+- Thread and presentation history requests declare paging support so long histories stay available.
+
 ## 1.21.10
 
 - The observer opens sealed outbox copies one batch at a time, so a phone left away for months does not load its pending ciphertext all at once.
