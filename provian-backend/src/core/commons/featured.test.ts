@@ -81,6 +81,39 @@ describe('bidFeatured', () => {
     expect((await listFeatured(deps(db), 'human_jobs', NOW + 1))[0].amount_atomic).toBe(amount.toString());
   });
 
+  it('queries only bids that are still live', async () => {
+    const db = createFakeFirestore();
+    seedItem(db, 'wants', 'want_live');
+    seedItem(db, 'wants', 'want_expired');
+    db.store.set('commons_featured_placements/live', {
+      board: 'wants', item_id: 'want_live', wallet_id: A, amount_atomic: '15',
+      created_at: NOW - 2, featured_until: NOW + 1, burn_id: 'live',
+    });
+    db.store.set('commons_featured_placements/expired', {
+      board: 'wants', item_id: 'want_expired', wallet_id: A, amount_atomic: '999',
+      created_at: NOW - 3, featured_until: NOW, burn_id: 'expired',
+    });
+    const collection = db.collection;
+    let queriedExpiry = false;
+    db.collection = (name) => {
+      const ref = collection(name);
+      if (name !== 'commons_featured_placements') return ref;
+      const where = ref.where.bind(ref);
+      ref.where = (field, op, value) => {
+        const query = where(field, op, value);
+        const nextWhere = query.where.bind(query);
+        query.where = (nextField, nextOp, nextValue) => {
+          if (nextField === 'featured_until' && nextOp === '>' && nextValue === NOW) queriedExpiry = true;
+          return nextWhere(nextField, nextOp, nextValue);
+        };
+        return query;
+      };
+      return ref;
+    };
+    expect((await listFeatured(deps(db), 'wants', NOW)).map(s => s.item_id)).toEqual(['want_live']);
+    expect(queriedExpiry).toBe(true);
+  });
+
   it('RED: a burn under the 15-PVT floor is refused before any write', async () => {
     const db = createFakeFirestore();
     seedItem(db, 'jobs', 'job_1');

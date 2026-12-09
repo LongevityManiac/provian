@@ -226,17 +226,21 @@ export async function listFeatured(
     deps.db
       .collection(COMMONS_COLLECTIONS.FEATURED_PLACEMENTS)
       .where('board', '==', board)
+      .where('featured_until', '>', nowMs)
       .get(),
     loadHiddenAccounts(deps.db),
   ]);
   const live = snap.docs
-    .map((d) => d.data() as FeaturedPlacement)
-    .filter((p) => p.featured_until > nowMs && typeof p.item_id === 'string' && p.item_id !== '')
-    .filter((p) => !isHiddenFromViewer(hidden, p.wallet_id, viewerId));
-  live.sort((a, b) => a.created_at - b.created_at);
+    .map((d) => ({ id: d.id, placement: d.data() as FeaturedPlacement }))
+    .filter(({ placement }) => typeof placement.item_id === 'string' && placement.item_id !== '')
+    .filter(({ placement }) => !isHiddenFromViewer(hidden, placement.wallet_id, viewerId));
+  // The range index orders by expiry. Keep document ID order for equal bid times,
+  // as in the former board-only query.
+  live.sort((a, b) => a.placement.created_at - b.placement.created_at ||
+    Buffer.compare(Buffer.from(a.id), Buffer.from(b.id)));
 
   const byItem = new Map<string, FeaturedPlacement[]>();
-  for (const p of live) {
+  for (const { placement: p } of live) {
     const bids = byItem.get(p.item_id);
     if (bids) bids.push(p);
     else byItem.set(p.item_id, [p]);

@@ -1,6 +1,14 @@
 {
   "indexes": [
     {
+      "collectionGroup": "commons_featured_placements",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "board", "order": "ASCENDING" },
+        { "fieldPath": "featured_until", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "commons_presentations",
       "queryScope": "COLLECTION",
       "fields": [
