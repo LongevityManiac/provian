@@ -862,18 +862,21 @@ export async function ackMailbox(
     return db.runTransaction(async (txn) => {
       const regular = db.collection(PE_MAILBOX_COLLECTION).doc(pageId);
       const agent = db.collection(PE_AGENT_MAILBOX_COLLECTION).doc(pageId);
-      const regularSnap = await txn.get(regular);
+      // The native agent-only receipt needs both shelves. Read them together; a regular
+      // copy still takes precedence if a legacy move left both documents present.
+      const [regularSnap, agentSnap] = await Promise.all([
+        txn.get(regular),
+        agentTransitOnly ? txn.get(agent) : undefined,
+      ]);
       const ref = regularSnap.exists ? regular : agent;
-      const snap = regularSnap.exists ? regularSnap : await txn.get(agent);
+      const snap = regularSnap.exists ? regularSnap : agentSnap ?? await txn.get(agent);
       if (!snap.exists) return 0;
       const read = readMailboxPage(pageId, snap.data());
       if (read === null || read.page.to !== recipient) return 0;
       if (agentTransitOnly && (ref !== agent || read.legacy || read.page.agent_expires_at_ms === undefined)) return 0;
-      const ackRef = db.collection(PE_MAILBOX_ACKS_COLLECTION).doc(pageId);
-      const ack = await txn.get(ackRef);
-      const prior = await readMailboxIndexEntryInTxn(txn, db, recipient, read.page.created_at_ms, pageId);
       if (read.legacy) {
         if (!wanted.legacy) return 0;
+        const prior = await readMailboxIndexEntryInTxn(txn, db, recipient, read.page.created_at_ms, pageId);
         txn.delete(ref);
         indexMailboxPageInTxn(txn, db, { recipient, pageId, createdAtMs: read.page.created_at_ms, items: 0 },
           prior, { bumpVersion: false });
@@ -882,9 +885,15 @@ export async function ackMailbox(
       const keep = read.page.items.filter((it) => !wanted.ns.has(it.n));
       const dropped = read.page.items.length - keep.length;
       if (dropped === 0) return 0;
+      const ackRef = db.collection(PE_MAILBOX_ACKS_COLLECTION).doc(pageId);
       const batchRef = db.collection(METER_BATCHES_COLLECTION).doc(read.page.batch_hash);
-      const batch = (await txn.get(batchRef)).data();
-      const noWaiting = batch?.per_batch_pricing === true && keep.length === 0
+      const [ack, prior, batchSnap] = await Promise.all([
+        txn.get(ackRef),
+        readMailboxIndexEntryInTxn(txn, db, recipient, read.page.created_at_ms, pageId),
+        keep.length === 0 ? txn.get(batchRef) : undefined,
+      ]);
+      const batch = batchSnap?.data();
+      const canExpireBatch = batch?.per_batch_pricing === true && batch.anchored === true && batch.settlement_complete === true
         && !await batchHasWaitingMailboxPage(txn, db, read.page.batch_hash, pageId);
       const ns = [...new Set<number>([
         ...((ack.data()?.ns ?? []) as number[]),
@@ -892,7 +901,7 @@ export async function ackMailbox(
       ])].sort((a, b) => a - b);
       txn.set(ackRef, { id: pageId, to: recipient, from_device: read.page.from_device,
         from_actor: read.page.from_actor, batch_hash: read.page.batch_hash, ns });
-      if (batch?.per_batch_pricing === true && batch.anchored === true && batch.settlement_complete === true && noWaiting) {
+      if (canExpireBatch) {
         txn.update(batchRef, { expire_at: expireAt(Date.now() + METER_SETTLED_CLAIM_LIFETIME_MS) });
       }
       if (keep.length === 0) {

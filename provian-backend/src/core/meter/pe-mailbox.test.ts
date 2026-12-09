@@ -13,7 +13,7 @@
 import { beforeAll, describe, expect, it } from '@jest/globals';
 import type { Firestore } from 'firebase-admin/firestore';
 import { createFakeFirestore, type FakeFirestore } from '../pvt/__test-helpers__/fake-firestore';
-import { expireAt, PE_MAILBOX_COLLECTION, PE_MAILBOX_LIFETIME_MS } from './meter-store';
+import { expireAt, METER_BATCHES_COLLECTION, PE_MAILBOX_COLLECTION, PE_MAILBOX_LIFETIME_MS } from './meter-store';
 import type { SealedCopy } from './meter-wire';
 import {
   MAILBOX_PAGE_BOX_BUDGET,
@@ -71,6 +71,26 @@ describe('agent mailbox retention', () => {
     const waiting = await listMailbox(db, HUMAN, { limit: 500, nowMs: T0, receiptDownload: true });
     expect(waiting.items.map(item => item.batch_hash)).toEqual(['unverified-copy']);
     expect(await ackMailbox(db, HUMAN, [waiting.items[0].id])).toBe(1);
+  });
+
+  it('keeps a settled batch receipt until its last waiting page on either shelf is acknowledged', async () => {
+    const fake = indexedMailbox();
+    const db = DB(fake);
+    const batch = 'batch-with-two-recipients';
+    await agentCopy(fake, batch, T0);
+    await stage(fake, batch, copies('other-recipient', 1), T0, OTHER);
+    const receipt = `${METER_BATCHES_COLLECTION}/${batch}`;
+    fake.store.set(receipt, { per_batch_pricing: true, anchored: true, settlement_complete: true, expire_at: null });
+
+    const agent = await listMailbox(db, HUMAN, { limit: 100, nowMs: T0 });
+    expect(await ackMailbox(db, HUMAN, [agent.items[0].id], true)).toBe(1);
+    expect(fake.store.get(receipt)?.expire_at).toBeNull();
+    expect(await ackMailbox(db, HUMAN, [agent.items[1].id], true)).toBe(1);
+    expect(fake.store.get(receipt)?.expire_at).toBeNull();
+
+    const other = await listMailbox(db, OTHER, { limit: 100, nowMs: T0 });
+    expect(await ackMailbox(db, OTHER, [other.items[0].id])).toBe(1);
+    expect(fake.store.get(receipt)?.expire_at).toEqual(expect.anything());
   });
 
   it('resumes after the last downloaded record without re-reading mail awaiting cloud backup', async () => {
