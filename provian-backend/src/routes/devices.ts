@@ -84,7 +84,7 @@ const VALID_DEVICE_TYPES: DeviceType[] = [
 
 const VALID_ATTESTATION_CAPABILITIES = ['software', 'hardware_tpm'];
 
-const MAX_DEVICES_PER_WALLET = 10;
+export const MAX_DEVICES_PER_WALLET = 10;
 const DEVICE_LIST_PAGE_SIZE = 50;
 
 /** Attestation capabilities that claim hardware-level trust. */

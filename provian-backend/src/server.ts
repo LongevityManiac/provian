@@ -189,10 +189,10 @@ import {
   createDeviceSelfRouter,
   createRegisterDeviceHandler,
   linkedAgentCaptureFields,
-  pickLinkedAgentDevice,
   resolveAttestationTierFromSigning,
   type DeviceEconomicAttestationTier,
 } from './routes/devices';
+import { readLinkedDeviceCapture } from './core/agent-wallet/linked-device-selection';
 import { createDeviceRegisterAuth, consumeHumanDeviceToken } from './routes/middleware/device-register-auth';
 import { getDeviceRegistrationId } from './routes/middleware/device-registration-id';
 import { createAgentAttributionRouter } from './routes/agent-attribution';
@@ -2204,10 +2204,7 @@ app.get('/v1/relay/agent/sessions', authenticate, async (req: Request, res: Resp
             capture_broken_since_ms: null,
           } as const;
           try {
-            const devSnap = await db.collection('devices').where('owner_wallet_id', '==', doc.id).get();
-            const best = pickLinkedAgentDevice(devSnap.docs.map(dd => dd.data()));
-            if (!best) return empty;
-            return linkedAgentCaptureFields((best.capture_health || {}) as Record<string, unknown>, best.last_pe_at);
+            return await readLinkedDeviceCapture(db, doc.id) ?? empty;
           } catch { return empty; }
         })(),
         (async (): Promise<boolean> => {

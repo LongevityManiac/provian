@@ -288,9 +288,9 @@ export async function migrateGitHubWalletLinks(db:Firestore):Promise<{moved:numb
 
 export function isPrivateFirestore(db:any):boolean{return !!db?.[RAW];}
 
-/** Reconciliation can seek a bounded physical page and verify the decrypted owner fields.
- * `after` is an internal checkpoint over the examined physical rows, including skipped ones. */
-export async function readAccountErasurePage(
+/** Seek a bounded physical equality page and verify the decrypted values.
+ * `after` advances past every examined row, including skipped rows. */
+export async function readPrivateEqualityPage(
  db:Firestore, collection:string, equals:Readonly<Record<string,string>>, after:string|null, limit:number,
 ):Promise<{rows:{id:string;data:DocumentData}[];next:string|null}> {
  if(!Number.isSafeInteger(limit)||limit<1||limit>100)throw new Error('Invalid account erasure page limit');
@@ -310,11 +310,12 @@ export async function readAccountErasurePage(
  const rows=page.docs.map(doc=>{
   if(!encrypted)return {id:doc.id,data:doc.data()};
   const result=decodePrivateRecord(collection,doc.id,doc.data(),db);
-  if(doc.get('_provian_store')!==1||doc.id!==privateStorageId(collection,result.id))throw new Error('Account erasure found an uncertified private record');
+  if(doc.get('_provian_store')!==1||doc.id!==privateStorageId(collection,result.id))throw new Error('Equality page found an uncertified private record');
   return result;
  }).filter(row=>filters.every(([field,value])=>row.data[field]===value));
  return {rows,next:page.size===limit?page.docs[page.docs.length-1].id:null};
 }
+export { readPrivateEqualityPage as readAccountErasurePage };
 function failure(code:number,message:string):Error {return Object.assign(new Error(message),{code});}
 function compare(a:any,b:any):number {
  if(a===undefined)return b===undefined?0:-1;if(b===undefined)return 1;
