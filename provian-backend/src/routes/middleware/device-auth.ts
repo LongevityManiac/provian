@@ -24,6 +24,7 @@ import { cache } from '../../cache';
 import { verifyBoundDeviceSignature } from './device-signature-binding';
 import { bumpOpsCounter } from '../../core/observability/ops-counters';
 import { isValidFirestoreDocumentId } from '../../firestore-document-id';
+import { credentialPassKey, isReadPassRequest, readPassEnabled, ReadPassStore } from '../../core/auth/read-pass';
 
 // STEP 9 (Wave 4): legacy `loadNoble()` shim removed. The bound-preimage
 // verifier in device-signature-binding.ts now does all P-256 work via
@@ -322,6 +323,8 @@ const DEVICE_CACHE_TTL_S = 30;
 const HEARTBEAT_DEVICE_CACHE_TTL_S = 60 * 60;
 const HEARTBEAT_PATH = '/v1/devices/me/capture-health';
 const HEARTBEAT_CACHE_TOMBSTONE = Object.freeze({ device_cache_tombstone: true });
+const deviceKeyReadPasses = new ReadPassStore<DeviceDocument>(10_000);
+const deviceSigningReadPasses = new ReadPassStore<DeviceDocument>(10_000);
 
 function isHeartbeatCacheTombstone(value: unknown): boolean {
   return !!value && typeof value === 'object' && (value as Record<string, unknown>).device_cache_tombstone === true;
@@ -344,6 +347,8 @@ export function isCaptureHealthHeartbeat(req: Pick<Request, 'method' | 'original
  * seconds.
  */
 export async function invalidateDeviceCache(db: Firestore, deviceId: string): Promise<void> {
+  deviceSigningReadPasses.delete(deviceId);
+  deviceKeyReadPasses.deleteWhere(device => device.device_id === deviceId);
   try {
     const deviceDoc = await db.collection('devices').doc(deviceId).get();
     if (deviceDoc.exists) {
@@ -403,9 +408,9 @@ function extractCredentials(authHeader: string): { deviceKey: string; deviceSecr
  * bearer path so a signed-submission verification doesn't pay a Firestore
  * round-trip on every request.
  */
-async function loadDeviceById(db: Firestore, deviceId: string): Promise<DeviceDocument | null> {
+async function loadDeviceById(db: Firestore, deviceId: string, fresh = false): Promise<DeviceDocument | null> {
   const cacheKey = `device:id:${deviceId}`;
-  const cached = await cache.get<unknown>(cacheKey);
+  const cached = fresh ? null : await cache.get<unknown>(cacheKey);
   if (cached !== null) {
     if (!hasValidDeviceOwnerType(cached)) {
       await cache.del(cacheKey).catch(() => {});
@@ -625,7 +630,10 @@ export function createDeviceAuthMiddleware(db: Firestore): RequestHandler {
         res.status(401).json({ error: 'Invalid device signature credentials' });
         return;
       }
-      const device = await loadDeviceById(db, sigDeviceId);
+      const checkedAtMs = Date.now();
+      const allowPass = readPassEnabled() && isReadPassRequest(req);
+      let pass = allowPass ? deviceSigningReadPasses.get(sigDeviceId, checkedAtMs) : null;
+      let device = pass ? { ...pass } : await loadDeviceById(db, sigDeviceId, allowPass);
       if (!device) {
         res.status(401).json({ error: 'Invalid device signature credentials' });
         return;
@@ -639,7 +647,7 @@ export function createDeviceAuthMiddleware(db: Firestore): RequestHandler {
       // fall back to stringifying the parsed body. The signature verifier will
       // try both candidates.
       const rawBody = typeof req.rawBody === 'string' ? req.rawBody : '';
-      const check = await verifyDeviceSignature(
+      let check = await verifyDeviceSignature(
         device,
         rawBody,
         req.body,
@@ -647,6 +655,15 @@ export function createDeviceAuthMiddleware(db: Firestore): RequestHandler {
         req,
         db,
       );
+      if (pass !== null && !check.ok && check.code === 'SIG_VERIFY_FAILED') {
+        // A newly rotated signing key should start its own pass immediately.
+        const current = await loadDeviceById(db, sigDeviceId, true);
+        if (current && current.status !== 'revoked' && current.signing_public_key !== device.signing_public_key) {
+          check = await verifyDeviceSignature(current, rawBody, req.body, req.headers['x-provian-signature'], req, db);
+          device = current;
+          pass = null;
+        }
+      }
       if (!check.ok) {
         console.warn(`[DeviceAuth] Signature verification failed for ${sigDeviceId}: ${check.reason} (${check.code ?? 'unknown'})`);
         bumpOpsCounter('auth.device_sig_failed');
@@ -655,13 +672,14 @@ export function createDeviceAuthMiddleware(db: Firestore): RequestHandler {
       }
       req.device = device;
       req.deviceAuthMethod = 'device_signature';
-      await observeActorSession(db, req, device.owner_type === 'human' ? device.owner_user_id : device.owner_wallet_id);
+      if (pass === null) await observeActorSession(db, req, device.owner_type === 'human' ? device.owner_user_id : device.owner_wallet_id);
       if(req.body?.private_request||req.query?.private_query){
         const header=req.headers['x-provian-privacy-credential'];
         const credential=typeof header==='string'?extractCredentials('DeviceKey '+header):null;
         if(!credential||!await verifyApiCredentialAsync(credential.deviceKey,credential.deviceSecret,device.device_key_hash,device.device_key_salt))throw new Error('private_request_credential_unavailable');
         openPrivateAuthenticatedRequest(req,credential.deviceSecret);
       }
+      if (allowPass && pass === null) deviceSigningReadPasses.set(sigDeviceId, { ...device }, checkedAtMs);
       next();
       return;
     }
@@ -691,8 +709,21 @@ export function createDeviceAuthMiddleware(db: Firestore): RequestHandler {
     }
     const heartbeat = isCaptureHealthHeartbeat(req);
     const cacheKey = heartbeat ? `device:hb:${prefix}` : `device:${prefix}`;
+    const checkedAtMs = Date.now();
+    const passKey = readPassEnabled() && isReadPassRequest(req)
+      ? credentialPassKey(`${deviceKey}:${deviceSecret}`)
+      : null;
+    const pass = passKey === null ? null : deviceKeyReadPasses.get(passKey, checkedAtMs);
+    if (pass !== null) {
+      openPrivateAuthenticatedRequest(req, deviceSecret);
+      req.device = { ...pass };
+      req.deviceAuthMethod = 'bearer';
+      next();
+      return;
+    }
 
-    const cachedRaw = await cache.get<unknown>(cacheKey);
+    // Only a current index and device record can start a ten-minute pass.
+    const cachedRaw = passKey === null ? await cache.get<unknown>(cacheKey) : null;
     // A revoked device's heartbeat entry is a tombstone: read as a miss (Firestore decides).
     const cachedDevice = isHeartbeatCacheTombstone(cachedRaw) ? null : cachedRaw;
     let device: DeviceDocument | null = null;
@@ -757,6 +788,7 @@ export function createDeviceAuthMiddleware(db: Firestore): RequestHandler {
     req.deviceAuthMethod = 'bearer';
     await observeActorSession(db, req, device.owner_type === 'human' ? device.owner_user_id : device.owner_wallet_id);
     openPrivateAuthenticatedRequest(req,deviceSecret);
+    if (passKey !== null) deviceKeyReadPasses.set(passKey, { ...device }, checkedAtMs);
     next();
    } catch (err) {
     // No caller-supplied header/id may take the process down. A synchronous

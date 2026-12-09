@@ -18,6 +18,7 @@ import { verifyApiCredentialAsync } from '../../core/agent-wallet/api-key';
 import type { AgentWalletDocument } from '../../core/agent-wallet/types';
 import { cache } from '../../cache';
 import { isValidFirestoreDocumentId } from '../../firestore-document-id';
+import { ReadPassStore, credentialPassKey, isReadPassRequest, readPassEnabled } from '../../core/auth/read-pass';
 
 // The `req.agentWallet` augmentation lives in src/types/express.d.ts (consolidated).
 
@@ -30,6 +31,7 @@ const WALLET_CACHE_TTL_S = 30;
  * Call this whenever wallet status is set to disabled/suspended/revoked for instant revocation.
  */
 export async function invalidateAgentWalletCache(db: Firestore, walletId: string): Promise<void> {
+  dropAgentKeyReadPasses(walletId);
   try {
     // Find the api_key_index entry pointing to this wallet
     const indexQuery = await db.collection('api_key_index')
@@ -43,6 +45,31 @@ export async function invalidateAgentWalletCache(db: Firestore, walletId: string
   } catch (error) {
     console.error(`[AgentAuth] Failed to invalidate cache for wallet ${walletId}:`, error);
   }
+}
+
+/**
+ * Sign-in passes for API keys (core/auth/read-pass.ts). Keyed by the sha256 of the presented
+ * `api_key:api_secret`, so only the exact credential that passed scrypt can use one. It yields the
+ * agent wallet document the full check loaded and nothing else: never a user.
+ */
+interface AgentKeyReadPass {
+  wallet: AgentWalletDocument;
+}
+
+export const agentKeyReadPasses = new ReadPassStore<AgentKeyReadPass>(20_000);
+
+/** Drop every API-key pass of this agent wallet on this instance (key rotation, recovery, status change). */
+export function dropAgentKeyReadPasses(walletId: string): void {
+  agentKeyReadPasses.deleteWhere((pass) => pass.wallet.id === walletId);
+}
+
+/** The cached wallet document still names the credential the pass was opened for. */
+function sameAgentCredential(current: AgentWalletDocument, passed: AgentWalletDocument): boolean {
+  return current.id === passed.id
+    && current.api_key_prefix === passed.api_key_prefix
+    && current.api_key_hash === passed.api_key_hash
+    && current.api_key_salt === passed.api_key_salt
+    && current.status === 'active';
 }
 
 /**
@@ -89,8 +116,33 @@ export function createAgentAuthMiddleware(db: Firestore): RequestHandler {
       return;
     }
     const cacheKey = `agent_wallet:${prefix}`;
+    const passKey = readPassEnabled() && isReadPassRequest(req)
+      ? credentialPassKey(`${apiKey}:${apiSecret}`)
+      : null;
 
-    let wallet: AgentWalletDocument | null = await cache.get<AgentWalletDocument>(cacheKey);
+    // A read-only request inside a live pass for this exact credential: no index or wallet read,
+    // no scrypt, no location observation. The wallet document is the one the full check loaded,
+    // or the 30-second Redis copy when it still names the same credential; a cached copy that
+    // names another credential or a non-active wallet ends the pass and the full check decides.
+    if (passKey !== null) {
+      const pass = agentKeyReadPasses.get(passKey);
+      if (pass !== null && pass.wallet.api_key_prefix === prefix) {
+        const cached = await cache.get<AgentWalletDocument>(cacheKey);
+        const current = cached === null ? pass.wallet : cached;
+        if (sameAgentCredential(current, pass.wallet)) {
+          // A copy per request: no handler can change what the pass holds.
+          req.agentWallet = { ...current };
+          openPrivateAuthenticatedRequest(req, apiSecret);
+          next();
+          return;
+        }
+        agentKeyReadPasses.delete(passKey);
+      }
+    }
+    const checkedAtMs = Date.now();
+
+    // Only a current wallet record can start a ten-minute pass.
+    let wallet: AgentWalletDocument | null = passKey === null ? await cache.get<AgentWalletDocument>(cacheKey) : null;
 
     // Always revalidate the small credential index, even on a wallet-cache hit.
     // Credential recovery and key rotation transactionally delete the old
@@ -98,6 +150,7 @@ export function createAgentAuthMiddleware(db: Firestore): RequestHandler {
     // superseded secret usable until the 30-second cache TTL expired.
     const indexDoc = await db.collection('api_key_index').doc(prefix).get();
     if (!indexDoc.exists) {
+      if (passKey !== null) agentKeyReadPasses.delete(passKey);
       await cache.del(cacheKey).catch(() => {});
       res.status(401).json({ error: 'Invalid credentials' });
       return;
@@ -125,6 +178,7 @@ export function createAgentAuthMiddleware(db: Firestore): RequestHandler {
     // When changing wallet status elsewhere, call invalidateAgentWalletCache()
     // for instant revocation instead of waiting for the 30s cache TTL to expire.
     if (wallet.status !== 'active') {
+      dropAgentKeyReadPasses(wallet.id);
       res.status(403).json({ error: `Wallet is ${wallet.status}` });
       return;
     }
@@ -146,6 +200,7 @@ export function createAgentAuthMiddleware(db: Firestore): RequestHandler {
     req.agentWallet = wallet;
     await observeActorSession(db, req, wallet.agent_id);
     openPrivateAuthenticatedRequest(req,apiSecret);
+    if (passKey !== null) agentKeyReadPasses.set(passKey, { wallet: { ...wallet } }, checkedAtMs);
     next();
    } catch (err) {
     // No caller-supplied header may take the process down. A synchronous

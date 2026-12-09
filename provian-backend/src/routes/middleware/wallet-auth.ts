@@ -14,6 +14,8 @@ import {openPrivateAuthenticatedRequest} from '../../core/meter/private-pricing'
  *
  * Binding: method, full path (originalUrl, query stripped), body sha256.
  * Replay: jti consumed via Redis SETNX with Firestore fallback.
+ * Sign-in pass: a read-only request inside a live pass verifies the token under the secret
+ * the last full check read, without a database read (core/auth/read-pass.ts).
  */
 
 import { Request } from 'express';
@@ -22,6 +24,7 @@ import type { Firestore } from 'firebase-admin/firestore';
 import type { RedisCache } from '../../cache';
 import { isValidFirestoreDocumentId } from '../../firestore-document-id';
 import { resolveWalletAuthSecret } from '../../core/wallet/device-auth-secrets';
+import { dropWalletReadPasses, isReadPassRequest, readPassEnabled, walletPassKey, walletReadPasses } from '../../core/auth/read-pass';
 
 export const AUTH_NONCE_TTL_SECONDS = 120;
 /**
@@ -74,20 +77,36 @@ export async function verifyWalletAuthToken(
   const rawBody = typeof req.rawBody === 'string' ? req.rawBody : '';
   const expectedBodyHash = crypto.createHash('sha256').update(rawBody).digest('hex');
   const reqFullPath = (req.originalUrl || req.url || req.path).split('?')[0];
-  const result=await verifyWalletAuthTokenWithBinding(
-    token,
-    {
-      method: req.method,
-      path: reqFullPath,
-      bodyHash: expectedBodyHash,
-    },
-    deps,
-  );
-  if(result.ok&&(req.body?.private_request||req.query?.private_query)){
+  const binding: WalletAuthBinding = { method: req.method, path: reqFullPath, bodyHash: expectedBodyHash };
+  const privateRequest = Boolean(req.body?.private_request || req.query?.private_query);
+
+  // A read-only request inside a live sign-in pass: the token is still verified in full
+  // (signature, method, path, body hash, single-use jti) under the secret the pass remembers,
+  // with no database read and no location observation. Anything the pass cannot settle falls
+  // through to the full check below.
+  if (readPassEnabled() && isReadPassRequest(req)) {
+    const served = await verifyFromWalletReadPass(token, binding, deps);
+    if (served !== null) {
+      if (!served.result.ok) return served.result;
+      if (privateRequest) {
+        try {
+          openPrivateAuthenticatedRequest(req, served.secret);
+        } catch {
+          return { ok: false, status: 400, error: 'Private request could not be opened' };
+        }
+      }
+      return served.result;
+    }
+  }
+
+  const full = await verifyWalletTokenFull(token, binding, deps);
+  const result = full.result;
+  if (result.ok && privateRequest) {
     try {
-      const resolved=await resolveWalletAuthSecret(deps.db,result.userId,result.deviceId);
-      openPrivateAuthenticatedRequest(req,resolved.ok?resolved.secret:undefined);
-    }catch{return {ok:false,status:400,error:'Private request could not be opened'};}
+      openPrivateAuthenticatedRequest(req, full.secret);
+    } catch {
+      return { ok: false, status: 400, error: 'Private request could not be opened' };
+    }
   }
   if (result.ok) await observeActorSession(deps.db, req, result.userId);
   return result;
@@ -96,17 +115,73 @@ export async function verifyWalletAuthToken(
 /**
  * Core v2 wallet-auth verifier: validates a token against an explicitly
  * supplied method/path/body_hash binding. The middleware-bound verifier above
- * derives the binding from the Express request and delegates here.
+ * derives the binding from the Express request and delegates here. Always the
+ * full check: it reads the credential every time.
  */
 export async function verifyWalletAuthTokenWithBinding(
   token: string,
   binding: WalletAuthBinding,
   deps: WalletAuthDeps,
 ): Promise<WalletTokenResult> {
-  const envelope = await verifyWalletTokenEnvelope(token, binding, deps);
-  if (!envelope.ok) return envelope;
-  const { payload, userId, deviceId, remainingMs } = envelope;
+  return (await verifyWalletTokenFull(token, binding, deps)).result;
+}
 
+/**
+ * The full check: the secret is read from the database, then signature, binding, body hash and
+ * jti are checked. A success opens (or replaces) the sign-in pass for this user and device; a
+ * credential the database no longer holds closes it on this instance.
+ */
+async function verifyWalletTokenFull(
+  token: string,
+  binding: WalletAuthBinding,
+  deps: WalletAuthDeps,
+): Promise<{ result: WalletTokenResult; secret?: string }> {
+  const checkedAtMs = Date.now();
+  const envelope = await verifyWalletTokenEnvelope(token, binding, deps);
+  if (!envelope.ok) return { result: envelope };
+  const { parsed, resolved } = envelope;
+
+  const refused = await finishWalletTokenChecks(parsed, binding, deps);
+  if (refused !== null) return { result: refused };
+
+  walletReadPasses.set(
+    walletPassKey(parsed.userId, parsed.deviceId),
+    { userId: parsed.userId, deviceId: parsed.deviceId, secret: resolved.secret, scope: resolved.scope },
+    checkedAtMs,
+  );
+  return { result: { ok: true, userId: parsed.userId, deviceId: parsed.deviceId }, secret: resolved.secret };
+}
+
+/**
+ * Serve a token from this user's and device's sign-in pass. Null when there is no live pass or the
+ * token's signature does not verify under the remembered secret (the secret may have been replaced
+ * since); the caller then takes the full check. A token that does verify under the remembered secret
+ * is decided here: its binding, body hash and jti are checked exactly as the full check checks them.
+ */
+async function verifyFromWalletReadPass(
+  token: string,
+  binding: WalletAuthBinding,
+  deps: WalletAuthDeps,
+): Promise<{ result: WalletTokenResult; secret: string } | null> {
+  const parsed = parseWalletToken(token);
+  if (!parsed.ok) return null;
+  const pass = walletReadPasses.get(walletPassKey(parsed.userId, parsed.deviceId));
+  if (pass === null || pass.userId !== parsed.userId || pass.deviceId !== parsed.deviceId) return null;
+  if (!walletTokenSignatureValid(parsed, pass.secret)) return null;
+  const mismatch = walletTokenBindingMismatch(parsed, binding);
+  if (mismatch !== null) return { result: mismatch, secret: pass.secret };
+  const refused = await finishWalletTokenChecks(parsed, binding, deps);
+  if (refused !== null) return { result: refused, secret: pass.secret };
+  return { result: { ok: true, userId: parsed.userId, deviceId: parsed.deviceId }, secret: pass.secret };
+}
+
+/** Body hash, then the single-use jti. Null when both pass. */
+async function finishWalletTokenChecks(
+  parsed: ParsedWalletToken,
+  binding: WalletAuthBinding,
+  deps: WalletAuthDeps,
+): Promise<{ ok: false; status: number; error: string } | null> {
+  const { payload, remainingMs } = parsed;
   if (payload.bh !== binding.bodyHash) {
     return { ok: false, status: 401, error: 'Token body hash mismatch' };
   }
@@ -140,8 +215,7 @@ export async function verifyWalletAuthTokenWithBinding(
   if (!nonceAccepted) {
     return { ok: false, status: 401, error: 'Token already used (replay detected)' };
   }
-
-  return { ok: true, userId, deviceId };
+  return null;
 }
 
 /**
@@ -157,19 +231,26 @@ export async function precheckWalletAuthToken(
   deps: WalletAuthDeps,
 ): Promise<WalletTokenResult> {
   const envelope = await verifyWalletTokenEnvelope(token, binding, deps);
-  return envelope.ok ? { ok: true, userId: envelope.userId, deviceId: envelope.deviceId } : envelope;
+  return envelope.ok ? { ok: true, userId: envelope.parsed.userId, deviceId: envelope.parsed.deviceId } : envelope;
+}
+
+interface ParsedWalletToken {
+  payloadB64: string;
+  providedSignature: string;
+  payload: WalletTokenPayload & { jti: string; mth: string; pth: string; bh: string };
+  userId: string;
+  deviceId: string;
+  remainingMs: number;
 }
 
 type WalletTokenEnvelope =
-  | { ok: true; payload: Required<Pick<WalletTokenPayload, 'jti' | 'bh'>> & WalletTokenPayload; userId: string; deviceId: string; remainingMs: number }
+  | { ok: true; parsed: ParsedWalletToken; resolved: { secret: string; scope: 'device' | 'account' } }
   | { ok: false; status: number; error: string };
 
-async function verifyWalletTokenEnvelope(
+/** Format, subject, device, expiry. Reads nothing. */
+function parseWalletToken(
   token: string,
-  binding: Omit<WalletAuthBinding, 'bodyHash'>,
-  deps: WalletAuthDeps,
-): Promise<WalletTokenEnvelope> {
-  const { db } = deps;
+): { ok: true } & ParsedWalletToken | { ok: false; status: number; error: string } {
   const dotIndex = token.lastIndexOf('.');
   if (dotIndex === -1) {
     return { ok: false, status: 401, error: 'Invalid token format' };
@@ -226,44 +307,73 @@ async function verifyWalletTokenEnvelope(
     return { ok: false, status: 401, error: 'Token expiry too far ahead' };
   }
 
+  return {
+    ok: true,
+    payloadB64,
+    providedSignature,
+    payload: { ...payload, jti: payload.jti, mth: payload.mth, pth: payload.pth, bh: payload.bh },
+    userId,
+    deviceId,
+    remainingMs,
+  };
+}
+
+function walletTokenSignatureValid(parsed: ParsedWalletToken, secret: string): boolean {
+  const expectedSignature = crypto
+    .createHmac('sha256', secret)
+    .update(parsed.payloadB64)
+    .digest('hex');
+  // A 64-char NON-hex signature decodes to a shorter buffer and made
+  // timingSafeEqual throw → every wallet-auth route answered 503 to an
+  // unauthenticated caller (2026-10-17). Shape first, then the compare.
+  return /^[0-9a-f]{64}$/i.test(parsed.providedSignature)
+    && parsed.providedSignature.length === expectedSignature.length
+    && crypto.timingSafeEqual(
+      Buffer.from(parsed.providedSignature, 'hex'),
+      Buffer.from(expectedSignature, 'hex'),
+    );
+}
+
+function walletTokenBindingMismatch(
+  parsed: ParsedWalletToken,
+  binding: Omit<WalletAuthBinding, 'bodyHash'>,
+): { ok: false; status: number; error: string } | null {
+  if (parsed.payload.mth !== binding.method) {
+    return { ok: false, status: 401, error: 'Token method mismatch' };
+  }
+  const normalizedTokenPath = parsed.payload.pth.replace(/\/+$/, '').toLowerCase();
+  const normalizedReqPath = binding.path.replace(/\/+$/, '').toLowerCase();
+  if (normalizedTokenPath !== normalizedReqPath) {
+    return { ok: false, status: 401, error: 'Token path mismatch' };
+  }
+  return null;
+}
+
+async function verifyWalletTokenEnvelope(
+  token: string,
+  binding: Omit<WalletAuthBinding, 'bodyHash'>,
+  deps: WalletAuthDeps,
+): Promise<WalletTokenEnvelope> {
+  const parsed = parseWalletToken(token);
+  if (!parsed.ok) return parsed;
+
   // Recovery replaces this record atomically with owner state. Redis cannot
   // participate in that transaction: a stale cached secret must never extend
   // the old key's authority after the recovery commits.
   // A device that signed in with its own credential (several devices on one wallet) verifies
   // against that device's secret; every other device against the account secret.
-  const resolved = await resolveWalletAuthSecret(db, userId, deviceId);
+  const resolved = await resolveWalletAuthSecret(deps.db, parsed.userId, parsed.deviceId);
   if (!resolved.ok) {
+    // The database no longer holds a credential for this device: its pass on this instance ends.
+    if (resolved.status === 401) dropWalletReadPasses(parsed.userId, parsed.deviceId);
     return { ok: false, status: resolved.status, error: resolved.error };
   }
-  const authSecret = resolved.secret;
 
-  const expectedSignature = crypto
-    .createHmac('sha256', authSecret)
-    .update(payloadB64)
-    .digest('hex');
-  // A 64-char NON-hex signature decodes to a shorter buffer and made
-  // timingSafeEqual throw → every wallet-auth route answered 503 to an
-  // unauthenticated caller (2026-10-17). Shape first, then the compare.
-  if (
-    !/^[0-9a-f]{64}$/i.test(providedSignature) ||
-    providedSignature.length !== expectedSignature.length ||
-    !crypto.timingSafeEqual(
-      Buffer.from(providedSignature, 'hex'),
-      Buffer.from(expectedSignature, 'hex'),
-    )
-  ) {
+  if (!walletTokenSignatureValid(parsed, resolved.secret)) {
     return { ok: false, status: 401, error: 'Invalid token signature' };
   }
+  const mismatch = walletTokenBindingMismatch(parsed, binding);
+  if (mismatch !== null) return mismatch;
 
-  if (payload.mth !== binding.method) {
-    return { ok: false, status: 401, error: 'Token method mismatch' };
-  }
-
-  const normalizedTokenPath = payload.pth.replace(/\/+$/, '').toLowerCase();
-  const normalizedReqPath = binding.path.replace(/\/+$/, '').toLowerCase();
-  if (normalizedTokenPath !== normalizedReqPath) {
-    return { ok: false, status: 401, error: 'Token path mismatch' };
-  }
-
-  return { ok: true, payload: { ...payload, jti: payload.jti, bh: payload.bh }, userId, deviceId, remainingMs };
+  return { ok: true, parsed, resolved: { secret: resolved.secret, scope: resolved.scope } };
 }
