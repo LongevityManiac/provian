@@ -279,6 +279,8 @@ suite('private ordered query', () => {
     await advancePrivateOrderMigration(db, 10);
     await db.collection(collection).doc('mapping-26').update({ status: 'revoked' });
     await advancePrivateOrderMigration(db, 600_010);
+    expect(await privateOrderReady(db, collection)).toBe(false);
+    await advancePrivateOrderMigration(db, 600_011);
     expect(await privateOrderReady(db, collection)).toBe(true);
     const first = await readAuthorMappingPage(db, 'owner', true);
     const second = await readAuthorMappingPage(db, 'owner', true, decodeKeysetCursor(first.next_cursor)!);
@@ -288,7 +290,11 @@ suite('private ordered query', () => {
       .toEqual(new Set(Array.from({ length: 81 }, (_, index) => `mapping-${index}`)));
     expect(await countActiveAuthorMappingsForAgent(db, 'owner')).toBe(54);
 
-    await db.collection(collection).doc('mapping-27').update({ agent_wallet_id: 'other' });
+    const mapping = db.collection(collection).doc('mapping-27');
+    const existing = (await mapping.get()).data()!;
+    await mapping.set(existing);
+    expect(await countActiveAuthorMappingsForAgent(db, 'owner')).toBe(54);
+    await mapping.set({ ...existing, agent_wallet_id: 'other' });
     expect(await countActiveAuthorMappingsForAgent(db, 'owner')).toBe(53);
     expect(await countActiveAuthorMappingsForAgent(db, 'other')).toBe(29);
     await db.collection(collection).doc('mapping-28').delete();
@@ -303,19 +309,26 @@ suite('private ordered query', () => {
       batch.create(col.doc(`github_${installation_id}`), { installation_id, user_id: i === 57 ? 'other' : 'owner',
         provider: 'github', revoked_at: i < 56 ? 10 : null });
     }
+    for (const path of ['one', 'two']) {
+      batch.create(col.doc(`gitlab_path_${path}`), { installation_id: 'same-id', user_id: 'owner',
+        provider: 'gitlab', revoked_at: null });
+    }
     await batch.commit();
     await advancePrivateOrderMigration(db, 10);
     await advancePrivateOrderMigration(db, 600_010);
     expect(await privateOrderReady(db, 'service_installs')).toBe(true);
     const first = await readServiceInstallPage(db, 'owner');
     const next = await readServiceInstallPage(db, 'owner', { cursor: decodeKeysetCursor(first.next_cursor)! });
-    expect([first.installs.length, next.installs.length]).toEqual([50, 7]);
+    expect([first.installs.length, next.installs.length]).toEqual([50, 9]);
     expect(next.next_cursor).toBeNull();
-    const active = await readServiceInstallPage(db, 'owner', { activeOnly: true });
+    const gitlab = await readServiceInstallPage(db, 'owner', { provider: 'gitlab' });
+    expect(gitlab.installs.map(row => row.installation_id)).toEqual(['same-id', 'same-id']);
+    expect(new Set(gitlab.installs.map(row => row.install_row_id)).size).toBe(2);
+    const active = await readServiceInstallPage(db, 'owner', { provider: 'github', activeOnly: true });
     expect(active.installs.map(row => row.installation_id)).toEqual(['56']);
     expect(active.next_cursor).toBeNull();
     await col.doc('github_56').update({ revoked_at: 100 });
-    expect(await readServiceInstallPage(db, 'owner', { activeOnly: true })).toEqual({ installs: [], next_cursor: null });
+    expect(await readServiceInstallPage(db, 'owner', { provider: 'github', activeOnly: true })).toEqual({ installs: [], next_cursor: null });
   });
 
   it('preserves owner-scoped financial history and the inclusive creation window after migration', async () => {

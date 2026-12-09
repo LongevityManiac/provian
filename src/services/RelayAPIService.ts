@@ -359,6 +359,7 @@ export interface DeviceCaptureStatus {
 export type ForgeInstallProvider = 'github' | 'gitlab' | 'bitbucket';
 
 export interface ForgeInstall {
+    install_row_id?: string;
     provider: ForgeInstallProvider;
     installation_id: string;
     installed_at: number;
@@ -2054,7 +2055,7 @@ class RelayAPIService {
 
     async listForgeInstallsOrThrow(biometricAction?: BiometricAction): Promise<ForgeInstall[]> {
         return this.readWalletHistoryRows<ForgeInstall>('/v1/witnesses/installs?page=1', 'installs',
-            row => `${row.provider}/${row.installation_id}`, biometricAction);
+            row => row.install_row_id, biometricAction);
     }
 
     /**

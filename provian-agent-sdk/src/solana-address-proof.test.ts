@@ -9,6 +9,7 @@ import {
   checkSolanaProofMessage,
   buildSolanaProofMessage,
   normalizeSolanaAddress,
+  listSolanaAddresses,
   SolanaAddressProofError,
   SOLANA_PROOF_MESSAGE_HEADER,
   type SolanaAddressProofConfig,
@@ -66,6 +67,23 @@ function fakeRelay(opts: {
 }
 
 const verifyCalls = (calls: RelayCall[]): RelayCall[] => calls.filter((c) => c.url.endsWith('/verify'));
+
+it('collects all address pages and accepts the legacy complete response', async () => {
+  const { config } = fakeRelay();
+  const fixture = vi.fn(async (url: string) => {
+    const query = new URL(url).searchParams;
+    expect(query.get('page')).toBe('1');
+    if (query.has('cursor')) {
+      expect(query.get('cursor')).toBe('encoded+cursor');
+      return Response.json({ addresses: [{ address: 'newer', origin: 'external', proven_at: 2 }] });
+    }
+    return Response.json({ addresses: [{ address: 'older', origin: 'native', proven_at: 1 }], next_cursor: 'encoded+cursor' });
+  });
+  await expect(listSolanaAddresses({ ...config, fetch: fixture as unknown as typeof fetch })).resolves.toEqual([
+    { address: 'newer', origin: 'external', proven_at: 2 }, { address: 'older', origin: 'native', proven_at: 1 },
+  ]);
+  expect(fixture).toHaveBeenCalledTimes(2);
+});
 
 describe('proveSolanaAddress — the agent\'s OWN Solana key (origin native)', () => {
   it('signs EXACTLY the server message with the key the x402 SVM signer derives, and the signature verifies', async () => {

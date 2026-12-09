@@ -271,10 +271,22 @@ export async function verifySolanaAddress(
 /** The Solana addresses proven to this agent. */
 export async function listSolanaAddresses(config: SolanaAddressProofConfig): Promise<ProvenSolanaAddress[]> {
   const path = '/v1/agent/solana-addresses';
-  const r = await call(config, 'GET', path);
-  if (!r.ok) throwRefusal(path, r.status, r.payload);
-  const rows = Array.isArray(r.payload.addresses) ? r.payload.addresses : [];
-  return rows.flatMap((row): ProvenSolanaAddress[] => {
+  const seen = new Set<string>();
+  const rows: unknown[] = [];
+  let cursor: string | undefined;
+  do {
+    const suffix = cursor ? `&cursor=${encodeURIComponent(cursor)}` : '';
+    const r = await call(config, 'GET', `${path}?page=1${suffix}`);
+    if (!r.ok) throwRefusal(path, r.status, r.payload);
+    if (Array.isArray(r.payload.addresses)) rows.push(...r.payload.addresses);
+    const next = r.payload.next_cursor;
+    cursor = typeof next === 'string' && next.length ? next : undefined;
+    if (cursor) {
+      if (seen.has(cursor)) throw new SolanaAddressProofError('Address cursor did not advance', 'SOLANA_PROOF_REFUSED');
+      seen.add(cursor);
+    }
+  } while (cursor);
+  const addresses = rows.flatMap((row): ProvenSolanaAddress[] => {
     if (!row || typeof row !== 'object') return [];
     const o = row as Record<string, unknown>;
     const address = typeof o.address === 'string' ? o.address : typeof o.proven_address === 'string' ? o.proven_address : null;
@@ -286,6 +298,11 @@ export async function listSolanaAddresses(config: SolanaAddressProofConfig): Pro
       ...(typeof o.proven_at_slot === 'number' ? { proven_at_slot: o.proven_at_slot } : {}),
     }];
   });
+  const provenAt = (row: ProvenSolanaAddress): number => {
+    const value = typeof row.proven_at === 'number' ? row.proven_at : Date.parse(row.proven_at ?? '');
+    return Number.isFinite(value) ? value : 0;
+  };
+  return addresses.sort((a, b) => provenAt(b) - provenAt(a));
 }
 
 /**

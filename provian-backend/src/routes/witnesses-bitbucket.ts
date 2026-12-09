@@ -29,13 +29,14 @@
  */
 
 import { Router, type Request, type Response } from 'express';
+import { decodeKeysetCursor } from '../core/pagination/keyset-cursor';
 import type { AgentBankDeps } from '../core/agent-bank/types';
 import { handleBitbucketWebhook, normalizeRepoUuid } from '../core/witnesses/bitbucket-webhook';
 import { loadBitbucketAppConfig } from '../core/witnesses/bitbucket-app-config';
 import {
   createServiceInstall,
   getProvenServiceInstallByProjectPath,
-  getServiceInstallsByUser,
+  readServiceInstallPage,
   installControlProven,
   isUsableInstallationId,
   revokeOwnedServiceInstalls,
@@ -366,10 +367,16 @@ export function createWitnessesBitbucketRouter(deps: AgentBankDeps, options: Wit
     if (!userId) {
       return res.status(401).json({ error: 'no_device_owner' });
     }
-    const installs = await getServiceInstallsByUser(deps.db, userId);
+    const cursor = decodeKeysetCursor(req.query.cursor);
+    if (req.query.cursor !== undefined && (!cursor || cursor.sortValue !== 0)) {
+      return res.status(400).json({ error: 'Invalid cursor' });
+    }
+    const { installs, next_cursor } = await readServiceInstallPage(deps.db, userId, { provider: PROVIDER, cursor: cursor ?? undefined });
+    if (next_cursor && req.query.page !== '1' && !cursor) {
+      return res.status(426).json({ error: 'Update Provian to see your full installation history' });
+    }
     return res.status(200).json({
       installs: await Promise.all(installs
-        .filter((i) => i.provider === PROVIDER)
         .map(async (i) => ({
           installation_id: i.installation_id,
           project_path: installControlProven(i) ? i.control_proof?.project_path ?? null : null,
@@ -378,6 +385,7 @@ export function createWitnessesBitbucketRouter(deps: AgentBankDeps, options: Wit
           control_proven: installControlProven(i),
           ...await readAccessViewWithSnapshot(deps.db, i),
         }))),
+      ...(req.query.page === '1' || cursor ? { next_cursor } : {}),
     });
   }));
 

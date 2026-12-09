@@ -650,18 +650,23 @@ export async function getServiceInstallsByUser(
 
 /** The client list and the observer's active-install probe use separate bounded views. */
 export async function readServiceInstallPage(
-  db: Firestore, userId: string, opts: { cursor?: KeysetCursor; activeOnly?: boolean } = {},
-): Promise<{ installs: ServiceInstallDocument[]; next_cursor: string | null }> {
+  db: Firestore, userId: string, opts: { cursor?: KeysetCursor; provider?: ServiceInstallProvider; activeOnly?: boolean } = {},
+): Promise<{ installs: Array<ServiceInstallDocument & { install_row_id: string }>; next_cursor: string | null }> {
+  if (opts.activeOnly && !opts.provider) throw new Error('active_install_view_requires_provider');
   const size = opts.activeOnly ? 1 : 50;
   const limit = opts.activeOnly ? size : size + 1;
   const ready = await privateOrderReady(db, COLLECTION);
   if (isPrivateFirestore(db) && !ready) throw new Error('install_order_index_unavailable');
   let rows: { id: string; data: ServiceInstallDocument }[];
   if (ready) {
-    rows = await readPrivateOrderPage(db, COLLECTION, opts.activeOnly ? 'install_owner_active' : 'install_owner', [userId],
+    const view = opts.activeOnly ? 'install_owner_provider_active' : opts.provider ? 'install_owner_provider' : 'install_owner';
+    const partition = opts.provider ? [userId, opts.provider] : [userId];
+    rows = await readPrivateOrderPage(db, COLLECTION, view, partition,
       { limit, direction: 'asc', cursor: opts.cursor }, (data, id) => ({ id, data: data as ServiceInstallDocument }));
   } else {
-    let query = db.collection(COLLECTION).where('user_id', '==', userId).orderBy(FieldPath.documentId());
+    let query = db.collection(COLLECTION).where('user_id', '==', userId);
+    if (opts.provider) query = query.where('provider', '==', opts.provider);
+    query = query.orderBy(FieldPath.documentId());
     if (opts.cursor) query = query.startAfter(opts.cursor.documentId);
     // The raw test and local-store path has no private active predicate for rows predating revoked_at.
     const result = await (opts.activeOnly ? query : query.limit(limit)).get();
@@ -669,5 +674,10 @@ export async function readServiceInstallPage(
     if (opts.activeOnly) rows = rows.filter(row => row.data.revoked_at == null).slice(0, size);
   }
   const page = rows.slice(0, size);
-  return { installs: page.map(row => row.data), next_cursor: rows.length > size ? encodeKeysetCursor(0, page[page.length - 1].id) : null };
+  return {
+    installs: page.map(row => ({ ...row.data,
+      install_row_id: crypto.createHash('sha256').update(JSON.stringify([userId, row.id])).digest('base64url'),
+    })),
+    next_cursor: rows.length > size ? encodeKeysetCursor(0, page[page.length - 1].id) : null,
+  };
 }

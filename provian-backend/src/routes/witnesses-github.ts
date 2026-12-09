@@ -233,7 +233,7 @@ export function createWitnessesGitHubRouter(deps: AgentBankDeps): Router {
     }
     try {
       const { installs, next_cursor } = await readServiceInstallPage(deps.db, userId, {
-        cursor: cursor ?? undefined, activeOnly: req.query.view === 'active',
+        cursor: cursor ?? undefined, provider: 'github', activeOnly: req.query.view === 'active',
       });
       if (next_cursor && req.query.page !== '1' && !cursor) {
         return res.status(426).json({ error: 'Update Provian to see your full installation history' });

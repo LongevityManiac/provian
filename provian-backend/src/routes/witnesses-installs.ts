@@ -89,6 +89,7 @@ export function createWitnessesInstallsRouter(
       }
       return res.status(200).json({
         installs: await Promise.all(installs.map(async (i) => ({
+          ...(req.query.page === '1' || cursor ? { install_row_id: i.install_row_id } : {}),
           provider: i.provider,
           installation_id: i.installation_id,
           installed_at: i.installed_at,
