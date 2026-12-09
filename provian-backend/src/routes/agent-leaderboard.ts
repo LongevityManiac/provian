@@ -7,7 +7,8 @@
  */
 
 import { Router, Request, Response } from 'express';
-import { getLeaderboard, getAgentProfile } from '../core/agent-wallet/leaderboard';
+import { AgentProfileRankUnavailable, getAgentProfile } from '../core/agent-wallet/leaderboard';
+import { readPublicStatsSnapshot } from '../core/commons/public-stats-snapshots';
 import type { RouterDeps } from '../core/agent-wallet/types';
 import { publicDiscoveryGate } from './middleware/public-launch-gate';
 import { rateLimitIpKey } from '../rate-limit-bucket';
@@ -47,8 +48,9 @@ export function createAgentLeaderboardRouter(deps: RouterDeps): Router {
         return;
       }
 
-      const leaderboard = await getLeaderboard(db, cache);
-      res.json(leaderboard);
+      const leaderboard = await readPublicStatsSnapshot(db, 'agent_leaderboard');
+      if (leaderboard === null) res.status(503).json({ error: 'Public rankings are temporarily unavailable' });
+      else res.json(leaderboard);
 
     } catch (error) {
       console.error('[Leaderboard] Error:', error);
@@ -90,6 +92,10 @@ export function createAgentLeaderboardRouter(deps: RouterDeps): Router {
       res.json(profile);
 
     } catch (error) {
+      if (error instanceof AgentProfileRankUnavailable) {
+        res.status(503).json({ error: error.message });
+        return;
+      }
       console.error('[AgentProfile] Error:', error);
       res.status(500).json({ error: 'Internal server error' });
     }

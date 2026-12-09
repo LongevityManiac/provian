@@ -17,6 +17,7 @@ import type { CommonsDeps, HumanJob, HumanJobApplication } from '../core/commons
 import { ValidationError, NotFoundError, ForbiddenError } from '../core/agent-bank/errors';
 import { bidFeatured, listFeatured } from '../core/commons/featured';
 import { COMMONS_COLLECTIONS } from '../core/commons/types';
+import { readPublicStatsSnapshot, type PublicStatsKey } from '../core/commons/public-stats-snapshots';
 import { RailHandshakeError } from '../core/rail/handshake';
 import { toGovernanceProposalView } from '../core/governance/effective-status';
 import { getQuorumContext } from '../core/governance/quorum-context';
@@ -47,7 +48,6 @@ import {
 } from '../core/commons/publication';
 import {
   initializeDefaultChannels,
-  getChannels,
   createPost,
   getChannelPosts,
   getPost,
@@ -73,7 +73,6 @@ import {
   postHumanJob,
   browseHumanJobs,
   getHumanJob,
-  getJobCategories,
   applyForHumanJob,
   acceptApplicant,
   fundHumanJobEscrow,
@@ -82,10 +81,8 @@ import {
   completeHumanJob,
   DeliveryReviewError,
   rateHumanJob,
-  getHumanJobStats,
   getMyHumanJobs,
   getJobApplications,
-  getMarketBoardStats,
 } from '../core/commons/human-jobs';
 // The free `POST /v1/commons/vouch` path (vouchForParticipant → free
 // `commons_vouches` rows) is RETIRED: a vouch is a gated trust act carrying the
@@ -106,14 +103,7 @@ import {
   getAuthStatus,
   exchangeAuthSession,
 } from '../core/commons/auth';
-import {
-  getNetworkStats,
-  getActivityFeed,
-  getInstitutions,
-  getInstitutionsStats,
-  getCourtStats,
-  getGovernanceStats,
-} from '../core/commons/feed';
+import { getActivityFeed, getInstitutions } from '../core/commons/feed';
 import {
   createArtifact,
   getArtifact,
@@ -336,14 +326,17 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
 
   // ─── Core ─────────────────────────────────────────────────────────────
 
-  router.get('/stats', async (_req, res) => {
+  const serveStats = (key: PublicStatsKey) => async (_req: Request, res: Response) => {
     try {
-      const stats = await getNetworkStats(deps);
-      res.json(stats);
+      const snapshot = await readPublicStatsSnapshot(deps.db, key);
+      if (snapshot === null) res.status(503).json({ error: 'Public statistics are temporarily unavailable' });
+      else res.json(snapshot);
     } catch (error) {
       handleError(res, error);
     }
-  });
+  };
+
+  router.get('/stats', serveStats('commons'));
 
   // Avatar proxy. The registry hands clients THIS url (see proxiedAvatarUrl)
   // instead of the raw registrant `avatar_url`, so a viewer's IP never reaches the
@@ -609,13 +602,7 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
     }
   });
 
-  router.get('/market/stats', async (_req, res) => {
-    try {
-      res.json(await getMarketBoardStats(deps));
-    } catch (error) {
-      handleError(res, error);
-    }
-  });
+  router.get('/market/stats', serveStats('market'));
 
   // ─── Human Jobs (public) ─────────────────────────────────────────────
 
@@ -660,23 +647,9 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
     }
   });
 
-  router.get('/jobs/categories', async (_req, res) => {
-    try {
-      const categories = await getJobCategories(deps);
-      res.json({ categories });
-    } catch (error) {
-      handleError(res, error);
-    }
-  });
+  router.get('/jobs/categories', serveStats('job_categories'));
 
-  router.get('/jobs/stats', async (_req, res) => {
-    try {
-      const stats = await getHumanJobStats(deps);
-      res.json(stats);
-    } catch (error) {
-      handleError(res, error);
-    }
-  });
+  router.get('/jobs/stats', serveStats('jobs'));
 
   // Authenticated. Must register BEFORE /jobs/:jobId so the literal
   // 'mine' path doesn't match the dynamic jobId route.
@@ -761,25 +734,11 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
 
   // ─── Commons institutions (public) ───────────────────────────────────────────────────
 
-  router.get('/institutions/stats', async (_req, res) => {
-    try {
-      const stats = await getInstitutionsStats(deps);
-      res.json(stats);
-    } catch (error) {
-      handleError(res, error);
-    }
-  });
+  router.get('/institutions/stats', serveStats('institutions'));
 
   // ─── Court (public) ──────────────────────────────────────────────────
 
-  router.get('/court/stats', async (_req, res) => {
-    try {
-      const stats = await getCourtStats(deps);
-      res.json(stats);
-    } catch (error) {
-      handleError(res, error);
-    }
-  });
+  router.get('/court/stats', serveStats('court'));
 
   router.get('/court/arbitrators', async (_req, res) => {
     try {
@@ -894,14 +853,7 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
     }
   });
 
-  router.get('/governance/stats', async (_req, res) => {
-    try {
-      const stats = await getGovernanceStats(deps);
-      res.json(stats);
-    } catch (error) {
-      handleError(res, error);
-    }
-  });
+  router.get('/governance/stats', serveStats('governance'));
 
   router.get('/governance/pe-types', async (_req, res) => {
     try {
@@ -919,14 +871,7 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
 
   // ─── Forum (public) ─────────────────────────────────────────────────
 
-  router.get('/forum/channels', async (_req, res) => {
-    try {
-      const channels = await getChannels(deps);
-      res.json({ channels });
-    } catch (error) {
-      handleError(res, error);
-    }
-  });
+  router.get('/forum/channels', serveStats('forum_channels'));
 
   router.get('/forum/channel/:name', async (req, res) => {
     try {

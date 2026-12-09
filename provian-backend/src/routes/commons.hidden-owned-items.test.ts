@@ -23,6 +23,7 @@ import { createCommonsRouter } from './commons';
 import { createWantsRouter } from './wants';
 import { createFakeFirestore, type FakeFirestore } from '../core/pvt/__test-helpers__/fake-firestore';
 import { COMMONS_COLLECTIONS } from '../core/commons/types';
+import { getHumanJobStats, getJobCategories, getMarketBoardStats } from '../core/commons/human-jobs';
 import { MARKET_OFFERS_COLLECTION } from '../core/commons/market-offers';
 import { COMMONS_WANTS_COLLECTION, featuredWantViews, listMyWants } from '../core/commons/wants';
 import { COMMONS_BURN_VOUCHES_COLLECTION } from '../core/commons/burn-vouch';
@@ -188,6 +189,15 @@ describe('a hidden account\'s own items reach it alone, and no public count incl
 
   it('GET /market/stats, /jobs/categories and /jobs/stats — counts leave its job out', async () => {
     const db = seed();
+    const deps = depsFor(db) as unknown as Parameters<typeof getMarketBoardStats>[0];
+    const snapshots = {
+      market: await getMarketBoardStats(deps),
+      job_categories: { categories: await getJobCategories(deps) },
+      jobs: await getHumanJobStats(deps),
+    };
+    for (const [key, payload] of Object.entries(snapshots)) {
+      db.store.set(`public_stats_snapshots_v1/${key}`, { payload: JSON.stringify(payload) });
+    }
     const market = (await commons(db, '/market/stats')).body;
     expect(market).toMatchObject({ total_jobs: 1, open_jobs: 1 });
     expect((market?.open_by_direction as Record<string, number>).human_seeking_agent).toBe(1);

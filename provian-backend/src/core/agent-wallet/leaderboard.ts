@@ -18,6 +18,7 @@ import type { Firestore } from 'firebase-admin/firestore';
 import type { RedisCache } from '../../cache';
 import { readActorStats } from '../pvt/actor-stats';
 import { makeAgentProvenanceUrl } from '../../provenance-links';
+import { readPublishedAgentActivityRank } from '../../network-stats-snapshot';
 import type {
   AgentWalletDocument,
   LeaderboardEntry,
@@ -154,12 +155,14 @@ export async function getLeaderboard(
 /**
  * Get a public agent profile by agent_id.
  */
+export class AgentProfileRankUnavailable extends Error {}
+
 export async function getAgentProfile(
   db: Firestore,
   cache: RedisCache,
   agentId: string,
 ): Promise<AgentProfileResponse | null> {
-  const cacheKey = `agent:profile:${agentId}`;
+  const cacheKey = `agent:profile:snapshot-v1:${agentId}`;
   const cached = await cache.get<AgentProfileResponse>(cacheKey);
   if (cached) return cached;
 
@@ -174,26 +177,16 @@ export async function getAgentProfile(
 
   const wallet = snapshot.docs[0].data() as AgentWalletDocument;
   const walletId = wallet.id || snapshot.docs[0].id;
-  const livePeCount = await livePECount(db, wallet.agent_id);
+  const [livePeCount, publicRank] = await Promise.all([
+    livePECount(db, wallet.agent_id),
+    readPublishedAgentActivityRank(db, wallet.economic_activity_usd),
+  ]);
+  if (!publicRank) throw new AgentProfileRankUnavailable('Public agent rankings are temporarily unavailable');
   const compositeScore = compositeFrom(wallet, livePeCount);
 
   // Rank by counting active agents with higher economic activity (the candidate
   // order key). Approximate — the leaderboard re-ranks by full composite.
-  const higherSnapshot = await db
-    .collection('agent_wallets')
-    .where('status', '==', 'active')
-    .where('economic_activity_usd', '>', wallet.economic_activity_usd)
-    .select()
-    .get();
-
-  const totalSnapshot = await db
-    .collection('agent_wallets')
-    .where('status', '==', 'active')
-    .select()
-    .get();
-
-  const approximateRank = higherSnapshot.size + 1;
-  const totalAgents = totalSnapshot.size;
+  const { rank: approximateRank, activeAgents: totalAgents } = publicRank;
 
   const profile: AgentProfileResponse = {
     wallet_id: walletId,

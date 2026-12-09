@@ -49,11 +49,7 @@ function createCache(options: CacheOptions = {}) {
   const store = new Map<string, unknown>(Object.entries(options.seed ?? {}));
   const writes: Array<{ key: string; value: unknown; ttl: number }> = [];
   const cache = {
-    // The milestones handler short-circuits on a cache hit, which is what keeps
-    // this suite off Firestore. Every other key comes from `store`.
-    get: jest.fn(async (key: string) => (key === 'pvt:milestones'
-      ? { milestones: [], updated_at: 0 }
-      : store.get(key) ?? null)),
+    get: jest.fn(async (key: string) => store.get(key) ?? null),
     set: jest.fn(async (key: string, value: unknown, ttl: number) => {
       writes.push({ key, value, ttl });
       store.set(key, value);
@@ -75,7 +71,13 @@ function createDeps(
   const { cache } = createCache(options);
 
   const db = {
-    collection: jest.fn(() => { throw new Error('firestore_not_expected_in_this_suite'); }),
+    collection: jest.fn((name: string) => {
+      if (name !== 'public_stats_snapshots_v1') throw new Error('unexpected_firestore_collection');
+      return { doc: (id: string) => ({ get: async () => ({
+        get: (field: string) => id === 'pvt_milestones' && field === 'payload'
+          ? JSON.stringify({ milestones: [], updated_at: 0 }) : undefined,
+      }) }) };
+    }),
   } as unknown as PvtPublicReadDeps['db'];
 
   return {

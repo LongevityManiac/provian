@@ -65,7 +65,7 @@ import { createPVTDualAuthMiddleware } from './middleware/pvt-dual-auth';
 import { createPVTEstimateRouter } from './pvt-estimate';
 import { buildAllocationPayload } from './pvt-allocation-payload';
 import { buildAttestationTierReference } from './pvt-attestation-tiers';
-import { checkAllMilestones } from '../core/pvt/milestones';
+import { readPublicStatsSnapshot } from '../core/commons/public-stats-snapshots';
 import {
   buildWeightConfigResponse,
   loadWeightConfig,
@@ -224,7 +224,9 @@ export function createPvtPublicReadRouter(deps: PvtPublicReadDeps): Router {
 
   router.get('/milestones', appClientDiscoveryGate(), limit, async (_req: Request, res: Response) => {
     try {
-      res.json(await checkAllMilestones(deps));
+      const snapshot = await readPublicStatsSnapshot(deps.db, 'pvt_milestones');
+      if (snapshot === null) res.status(503).json({ error: 'Public statistics are temporarily unavailable' });
+      else res.json(snapshot);
     } catch (error) {
       handleError(res, error);
     }
