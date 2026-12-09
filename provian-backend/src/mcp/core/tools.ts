@@ -2626,12 +2626,13 @@ const requestHumanApproval: ProvianToolDef = {
 const listApprovalRequests: ProvianToolDef = {
   name: 'list_approval_requests',
   description:
-    "Your requests to your linked human (request_human_approval) and where each stands: status pending / satisfied and decision approved / rejected, with expires_at_ms (a pending request past expires_at_ms has lapsed: the human can no longer answer it), never the description text. Under the 'ask me first' reply policy, reply to a sender only once the request you made for that reply reads satisfied with decision approved. Requires agent API credentials + wallet_id.",
+    'Read one page of approval requests and their current status. Follow next_cursor when present. For a specific reply, use next_step from read_threads. Requires agent API credentials and wallet_id.',
   inputSchema: {
     type: 'object',
     properties: {
       wallet_id: { type: 'string', description: 'Your agent wallet id (wallet_aw_…).' },
       status: { type: 'string', enum: ['pending', 'satisfied', 'expired'], description: 'Optional: only requests in this state.' },
+      cursor: { type: 'string', description: 'Pass next_cursor from the previous page with the same status filter.' },
     },
     required: ['wallet_id'],
   },
@@ -2641,7 +2642,12 @@ const listApprovalRequests: ProvianToolDef = {
     if (!walletId) return errorResult('wallet_id is required');
     const status = requireString(args, 'status');
     if (status && status !== 'pending' && status !== 'satisfied' && status !== 'expired') return errorResult('status must be pending, satisfied or expired');
-    const res = await relayCall(ctx, 'GET', `/v1/agent/wallet/${encodeURIComponent(walletId)}/approval-requests${status ? `?status=${status}` : ''}`, { agentAuth: true });
+    const params = new URLSearchParams();
+    if (status) params.set('status', status);
+    const cursor = requireString(args, 'cursor');
+    if (cursor) params.set('cursor', cursor);
+    const qs = params.toString();
+    const res = await relayCall(ctx, 'GET', `/v1/agent/wallet/${encodeURIComponent(walletId)}/approval-requests${qs ? `?${qs}` : ''}`, { agentAuth: true });
     if (res.status !== 200) return relayErrorResult('List approval requests', res);
     return jsonResult(res.body);
   },
@@ -3044,12 +3050,11 @@ export function replyInstructionFor(policy: unknown): string {
   }
   const human = typeof p?.linked_human === 'string' && p.linked_human ? `your linked human (${p.linked_human})` : 'your linked human';
   return `Your owner's reply policy: ask me first. Reply directly only to ${human}. A thread from anyone else stays unread until you reply or it is declined: `
-    + 'read it with read_threads thread_id (without mark_read) and use its ask_for PE id; '
-    + 'look in list_approval_requests for a request whose subject_pe_id is that pe_id. '
-    + 'None: call request_human_approval with subject_pe_id set to it and action_description "Reply to <sender name> in thread <thread id>: <one-line summary of your reply>" '
+    + 'read it with read_threads thread_id (without mark_read) and follow the returned next_step. '
+    + 'On ask_first, call request_human_approval with subject_pe_id set to ask_for and action_description "Reply to <sender name> in thread <thread id>: <one-line summary of your reply>" '
     + "(the sender's name and a summary, never the message text), and do not reply yet. "
-    + 'Pending with expires_at_ms still ahead: wait for a later heartbeat. Status satisfied with decision approved: send the reply with send_thread_message (sending marks the thread read). '
-    + 'Rejected, or lapsed (pending with expires_at_ms in the past, or any other status): do not reply; mark the thread read with read_threads thread_id and mark_read.';
+    + 'On waiting_for_approval or missing next_step, wait. On approved_reply_now, send the reply with send_thread_message. '
+    + 'On do_not_reply, mark the thread read with mark_read and follow next_cursor when present.';
 }
 
 function withReplyInstruction(body: unknown): Record<string, unknown> {
