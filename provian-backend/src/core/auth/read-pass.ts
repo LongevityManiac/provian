@@ -100,6 +100,7 @@ export interface ReadPassRequest {
   method: string;
   originalUrl?: string;
   url?: string;
+  body?: unknown;
 }
 
 /**
@@ -124,6 +125,19 @@ function pathSegments(req: ReadPassRequest): string[] | null {
   return segments;
 }
 
+function isSolanaBalanceRead(path: string, body: unknown): boolean {
+  if (path !== '/api/proxy/alchemy/rpc/solana-mainnet' && path !== '/api/proxy/alchemy/rpc/solana-devnet') return false;
+  const calls: unknown[] = Array.isArray(body) ? body : [body];
+  // The wallet balance panel issues at most six calls. The proxy still charges
+  // its usual per-call budget, including for requests verified with a read pass.
+  if (calls.length === 0 || calls.length > 6) return false;
+  return calls.every(call => {
+    if (!call || typeof call !== 'object' || !Object.prototype.hasOwnProperty.call(call, 'method')) return false;
+    const { method } = call as { method: unknown };
+    return method === 'getBalance' || method === 'getTokenAccountsByOwner';
+  });
+}
+
 /**
  * Only named read handlers can use a sign-in pass. The full check remains the default for any
  * other handler, including a new GET whose name does not indicate whether it has side effects.
@@ -136,7 +150,7 @@ export function isReadPassRequest(req: ReadPassRequest): boolean {
   if (method === 'GET' || method === 'HEAD') {
     return READ_ONLY_GET_PATHS.has(path) || READ_ONLY_GET_PATTERNS.some((pattern) => pattern.test(path));
   }
-  if (method === 'POST') return READ_ONLY_POST_PATHS.has(path);
+  if (method === 'POST') return READ_ONLY_POST_PATHS.has(path) || isSolanaBalanceRead(path, req.body);
   return false;
 }
 

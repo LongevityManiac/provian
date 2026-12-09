@@ -1,6 +1,21 @@
 import { credentialPassKey, isReadPassRequest, READ_PASS_TTL_MS, ReadPassStore } from './read-pass';
 
 describe('read-only sign-in passes', () => {
+  it('checks every call before accepting a Solana balance batch', () => {
+    const req = { method: 'POST', originalUrl: '/api/proxy/alchemy/rpc/solana-mainnet' };
+    const balance = { method: 'getBalance' };
+    const tokenBalance = { method: 'getTokenAccountsByOwner' };
+    expect(isReadPassRequest({ ...req, body: balance })).toBe(true);
+    expect(isReadPassRequest({ ...req, body: [balance, tokenBalance] })).toBe(true);
+    expect(isReadPassRequest({ ...req, body: [balance, { method: 'sendTransaction' }] })).toBe(false);
+    expect(isReadPassRequest({ ...req, body: [{ method: 'sendTransaction' }, tokenBalance] })).toBe(false);
+    expect(isReadPassRequest({ ...req, body: [balance, null] })).toBe(false);
+    expect(isReadPassRequest({ ...req, body: Object.create(balance) })).toBe(false);
+    expect(isReadPassRequest({ ...req, body: [] })).toBe(false);
+    expect(isReadPassRequest({ ...req, body: Array(7).fill(balance) })).toBe(false);
+    expect(isReadPassRequest({ ...req, originalUrl: '/api/proxy/alchemy/rpc/base-mainnet', body: balance })).toBe(false);
+  });
+
   it.each([
     ['GET', '/v1/pvt/accrual'],
     ['HEAD', '/v1/meter/mobile/mailbox'],

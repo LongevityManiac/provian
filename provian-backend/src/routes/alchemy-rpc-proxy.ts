@@ -15,11 +15,9 @@
  * aborted past the cap (502), never buffered whole (core/net/bounded-fetch.ts).
  *
  * Cap rationale (measured against real callers, not guessed):
- * - Batch: no first-party caller sends a batch at all. The app's two callers
- * (TransactionHistoryService.alchemyRpc, SolanaRpc.call) each POST exactly one
- * `{jsonrpc, method, params, id}` object; parallelism is Promise.all over single
- * calls. 20 leaves headroom for a future small batch while holding the fan-out of
- * one request to one-fifth of the per-minute budget.
+ * - Batch: the Home Solana balance display sends up to six methods at once.
+ * Transaction, fee and history callers send single RPC methods. A cap of 20
+ * keeps the fan-out of any one request to one-fifth of the per-minute budget.
  * - Response: the largest first-party call is alchemy_getAssetTransfers at
  * maxCount 0x32 (50 transfers with metadata, tens of kB); the Solana calls
  * (getTransaction jsonParsed, getSignaturesForAddress limit 25) are smaller still.
