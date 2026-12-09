@@ -93,7 +93,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const ID = /^[A-Za-z0-9_.:-]{1,200}$/;
 const REQUEST_ID = /^ap_[0-9a-f]{40}$/;
 const LINKED_ARCHIVE_PAGE_SIZE = 200;
-const LEGACY_LINKED_ARCHIVE_WALLETS = 8;
+const LEGACY_LINKED_ARCHIVE_WALLETS = 25;
 const NEXT_ARCHIVE_WALLET = 100_000_000;
 
 export interface ArchiveRouterDeps {
