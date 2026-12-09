@@ -21,6 +21,7 @@ import type { DocumentData, DocumentReference, DocumentSnapshot, Firestore, Quer
 import { COMMONS_COLLECTIONS } from './types';
 import { HIDDEN_VISIBILITY_VALUES, isExcludedFromPublicDisplay, isHiddenPrelaunchTest } from './public-visibility';
 import { TEST_PLATFORM_VALUE } from '../pvt/genesis-award-state-machine';
+import { isAgentPartyId } from './speech-window';
 
 export const HIDDEN_ACCOUNTS_TTL_MS = 60_000;
 const IN_QUERY_CHUNK = 30;
@@ -66,6 +67,18 @@ export async function isAgentWalletHidden(
   if (!owner || owner === walletId) return false;
   const ownerProfile = await db.collection(COMMONS_COLLECTIONS.PROFILES).doc(owner).get();
   return isExcludedFromPublicDisplay(ownerProfile.data());
+}
+
+/** A single listing already names its owner. An agent's wallet and profile are point reads. */
+export async function isListingOwnerHidden(
+  db: Reader,
+  ownerId: string,
+  ownerType: unknown,
+  viewerId: string | null,
+): Promise<boolean> {
+  if (ownerId === viewerId) return false;
+  if (ownerType === 'agent' && typeof ownerId === 'string' && isAgentPartyId(ownerId)) return isAgentWalletHidden(db, ownerId);
+  return isHiddenFromViewer(await loadHiddenAccounts(db), ownerId, viewerId);
 }
 
 function chunks<T>(items: readonly T[], size: number): T[][] {

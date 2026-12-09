@@ -17,6 +17,8 @@ import { getActivityFeed, getInstitutions, getNetworkStats, NOT_OPEN_INSTITUTION
 import { computeHiddenAccounts } from './hidden-accounts';
 import { browseDirectory, getDirectoryProfile } from '../agent-bank/directory';
 import { listActiveX402Sellers } from '../x402/sellers';
+import { getWant, COMMONS_WANTS_COLLECTION } from './wants';
+import { getPublicMarketOffer, MARKET_OFFERS_COLLECTION } from './market-offers';
 
 const P = COMMONS_COLLECTIONS.PROFILES;
 
@@ -109,6 +111,29 @@ describe('hidden accounts — profile OR wallet document hides the account', () 
     const hidden = await computeHiddenAccounts(db as unknown as Firestore);
     expect(hidden.ids.has('wallet_h_hidden')).toBe(true);
     expect(hidden.ids.has('user_hidden')).toBe(false);
+  });
+
+  it('checks a direct agent listing’s visibility without visiting any account collection', async () => {
+    const fake = seed();
+    const viewer = 'wallet_aw_walletmark';
+    for (const [id, ownerId] of [['open', 'wallet_aw_public'], ['closed', viewer]]) {
+      fake.store.set(`${COMMONS_WANTS_COLLECTION}/${id}`, { want_id: id, poster_wallet_id: ownerId, poster_type: 'agent', status: 'open' });
+      fake.store.set(`${MARKET_OFFERS_COLLECTION}/${id}`, { offer_id: id, poster_wallet_id: ownerId, posted_by_type: 'agent', status: 'open' });
+    }
+    const d = deps(fake);
+    const collection = fake.collection.bind(fake);
+    jest.spyOn(fake, 'collection').mockImplementation(path => {
+      const ref = collection(path);
+      ref.where = () => { throw new Error('Collection scans are unexpected for a direct listing'); };
+      return ref;
+    });
+
+    expect(await getWant(d, 'open')).toMatchObject({ want_id: 'open' });
+    expect(await getPublicMarketOffer(d.db, 'open', null)).toMatchObject({ offer_id: 'open' });
+    await expect(getWant(d, 'closed')).rejects.toThrow('want_not_found');
+    await expect(getPublicMarketOffer(d.db, 'closed', null)).rejects.toThrow('Offer not found');
+    expect(await getWant(d, 'closed', viewer)).toMatchObject({ want_id: 'closed' });
+    expect(await getPublicMarketOffer(d.db, 'closed', viewer)).toMatchObject({ offer_id: 'closed' });
   });
 
   it('the agent directory drops an agent hidden on its profile or wallet doc', async () => {

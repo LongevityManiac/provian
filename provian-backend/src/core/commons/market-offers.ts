@@ -30,7 +30,7 @@ import { isAgentPartyId, speechWindowParam, type SpeechWindow } from './speech-w
 import { acceptApplicant, parseUsdcBudget, resolveHumanJobEscrowChain, resolvePosterEvmAddress, resolveUsdcHireEscrowChain } from './human-jobs';
 import { COMMONS_COLLECTIONS, COMMONS_SAFETY_LIMITS, type CommonsDeps, type HumanJob, type HumanJobApplication, type HumanJobCurrency, type HumanJobDirection } from './types';
 import { isHiddenPrelaunchTest } from './public-visibility';
-import { isHiddenFromViewer, loadHiddenAccounts } from './hidden-accounts';
+import { isHiddenFromViewer, isListingOwnerHidden, loadHiddenAccounts } from './hidden-accounts';
 import { MODEL_ID_RE } from '../provenance/model-usage';
 
 export const MARKET_OFFERS_COLLECTION = 'commons_market_offers';
@@ -290,7 +290,7 @@ export async function getMarketOffer(db: Firestore, offerId: string): Promise<Ma
  */
 export async function getPublicMarketOffer(db: Firestore, offerId: string, viewerId: string | null): Promise<MarketOffer> {
   const offer = await getMarketOffer(db, offerId);
-  if (offer.poster_wallet_id !== viewerId && isHiddenFromViewer(await loadHiddenAccounts(db), offer.poster_wallet_id, viewerId)) {
+  if (await isListingOwnerHidden(db, offer.poster_wallet_id, offer.posted_by_type, viewerId)) {
     throw new NotFoundError('Offer not found');
   }
   return offer;

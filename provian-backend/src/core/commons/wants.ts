@@ -30,7 +30,7 @@ import { bidFeatured, listFeatured, type FeaturedPlacement, type FeaturedSlot } 
 import { speechWindowParam, type SpeechWindow } from './speech-window';
 import { COMMONS_COLLECTIONS } from './types';
 import { isHiddenPrelaunchTest } from './public-visibility';
-import { isHiddenFromViewer, loadHiddenAccounts, type HiddenAccounts } from './hidden-accounts';
+import { isHiddenFromViewer, isListingOwnerHidden, loadHiddenAccounts, type HiddenAccounts } from './hidden-accounts';
 import { acceptAttachedOutputSignature } from './attached-output-signature';
 import type { OutputSignature } from '../meter/output-signature';
 
@@ -685,7 +685,7 @@ async function readVisibleWant(deps: AgentBankDeps, wantId: string, viewerId: st
   const want = snap.data() as WantDocument | undefined;
   if (!want || isHiddenPrelaunchTest(want)) throw new Error('want_not_found');
   // A hidden account's want answers to that account alone.
-  if (want.poster_wallet_id !== viewerId && isHiddenFromViewer(await loadHiddenAccounts(deps.db), want.poster_wallet_id, viewerId)) {
+  if (await isListingOwnerHidden(deps.db, want.poster_wallet_id, want.poster_type, viewerId)) {
     throw new Error('want_not_found');
   }
   return want;
