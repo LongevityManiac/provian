@@ -53,7 +53,7 @@ internal class MailboxReceiver(private val context: Context) {
     try {
       FileOutputStream(temp).use { stream -> stream.write(data); stream.fd.sync() }
       Os.rename(temp.path, file.path)
-      val dir = Os.open(parent.path, OsConstants.O_RDONLY or OsConstants.O_DIRECTORY, 0)
+      val dir = Os.open(parent.path, OsConstants.O_RDONLY, 0)
       try { Os.fsync(dir) } finally { Os.close(dir) }
     } finally {
       temp.delete()
