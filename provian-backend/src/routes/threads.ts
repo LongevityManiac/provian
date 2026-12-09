@@ -52,7 +52,7 @@ import { readAgentReplyPolicy, type AgentReplyPolicy } from '../core/commons/rep
 import { loadCommerceAttestationKeys } from '../core/presentation/jws-key-material';
 
 function handleError(res: Response, error: unknown): void {
-  if (error instanceof Error && error.message === 'thread_history_index_unavailable') {
+  if (error instanceof Error && ['thread_history_index_unavailable', 'request_order_index_unavailable'].includes(error.message)) {
     res.status(503).json({ error: 'Thread history is temporarily unavailable' });
   } else if (error instanceof SpeechWindowRequiredError) {
     res.status(error.status).json(error.body());
