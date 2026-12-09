@@ -942,6 +942,8 @@
     "cloudBackupKeptTitle": "Copia en la nube conservada",
     "cloudBackupKeptMsg": "Tu cuenta en la nube tiene una copia de seguridad anterior al 17 de octubre de 2026 que no indica a qué billetera pertenece. Puede ser la única copia de otra billetera, así que no se eliminó. El resto de los datos de tu billetera se borró.",
     "cloudBackupWalletUnknownMsg": "Este dispositivo no tiene registro de qué billetera tenía, así que ninguna copia de seguridad en la nube pudo vincularse a ella y no se eliminó ninguna. El resto de los datos de este dispositivo se borró.",
+    "relayDeletionPendingTitle": "Eliminación en curso",
+    "relayDeletionPendingMsg": "Provian está eliminando los datos de tu cuenta. No se ha borrado nada de este dispositivo. Vuelve a comprobarlo para terminar.",
     "relayDeletionFailedTitle": "Eliminación en el servidor sin terminar",
     "relayDeletionFailedMsg": "El servidor de Provian no confirmó que terminó de eliminar los datos de tu cuenta. Es posible que una parte ya se haya eliminado. No se ha eliminado nada de este teléfono.\n\nInténtalo de nuevo para terminar la eliminación; enviarla otra vez es seguro. O borra solo este teléfono: lo que quede en el servidor de Provian se conservará hasta que pidas a hello@provian.ai que lo elimine.",
     "deleteOnThisPhoneOnly": "Borrar solo este teléfono",

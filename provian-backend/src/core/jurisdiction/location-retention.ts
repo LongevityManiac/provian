@@ -103,9 +103,12 @@ export async function retainComplianceDecisions(db: Firestore, ids: readonly str
   }
 }
 /** Called after wallet release, before account removal. Other wallets and agent identities stay separate. */
-export async function deleteWalletLocation(db: Firestore, address: string, nowMs: number): Promise<boolean> {
+export async function deleteWalletLocation(
+  db: Firestore, address: string, nowMs: number, guard?: (tx: Transaction) => Promise<void>,
+): Promise<boolean> {
   if (!/^0x[0-9a-f]{40}$/i.test(address)) return false;
   return db.runTransaction(async txn => {
+    await guard?.(txn);
     const ref = db.collection(SESSION_COLLECTION).doc(address.toLowerCase());
     const snap = await txn.get(ref);
     if (!snap.exists) return false;

@@ -942,6 +942,8 @@
     "cloudBackupKeptTitle": "Cloud backup left in place",
     "cloudBackupKeptMsg": "Your cloud account holds a backup made before October 17, 2026, which does not record which wallet it belongs to. It may be another wallet's only backup, so it was not deleted. The rest of your wallet's data was cleared.",
     "cloudBackupWalletUnknownMsg": "This device has no record of which wallet it held, so no cloud backup could be tied to it and none was deleted. The rest of this device's data was cleared.",
+    "relayDeletionPendingTitle": "Deletion in progress",
+    "relayDeletionPendingMsg": "Provian is deleting your account data. Nothing on this device has been cleared. Check again to finish.",
     "relayDeletionFailedTitle": "Server deletion not finished",
     "relayDeletionFailedMsg": "Provian's server did not confirm that it finished deleting your account data. Some of it may already be deleted. Nothing on this phone has been deleted.\n\nTry again to finish the deletion; sending it again is safe. Or clear this phone only: whatever is left on Provian's server then stays until you ask hello@provian.ai to delete it.",
     "deleteOnThisPhoneOnly": "Clear This Phone Only",

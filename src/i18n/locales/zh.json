@@ -943,6 +943,8 @@
     "cloudBackupKeptTitle": "已保留云端备份",
     "cloudBackupKeptMsg": "你的云账户中有一个 2026 年 10 月 17 日之前创建的备份，未记录属于哪个钱包。它可能是另一个钱包唯一的备份，因此没有删除。你钱包的其余数据已清除。",
     "cloudBackupWalletUnknownMsg": "此设备没有记录它保存的是哪个钱包，因此无法将任何云备份对应到该钱包，也没有删除任何备份。此设备的其余数据已清除。",
+    "relayDeletionPendingTitle": "正在删除",
+    "relayDeletionPendingMsg": "Provian 正在删除您的账户数据。此设备上的内容尚未清除。请再次查看以完成操作。",
     "relayDeletionFailedTitle": "服务器上的删除尚未完成",
     "relayDeletionFailedMsg": "Provian 服务器未确认已完成删除您的账户数据。其中一部分可能已被删除。这部手机上的内容尚未删除。\n\n请重试以完成删除，重新发送是安全的。或者仅清除这部手机：此后 Provian 服务器上剩余的数据将保留，直到您请求 hello@provian.ai 删除。",
     "deleteOnThisPhoneOnly": "仅清除这部手机",

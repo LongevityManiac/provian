@@ -11,13 +11,13 @@ import {
     commitRecoveryCredential,
     deleteAllDeviceAuthSecrets,
     deviceSecretDocId,
-    issueDeviceAuthSecret,
     listDeviceSessions,
     parseCredentialScope,
     resolveWalletAuthSecret,
     revokeDeviceAuthSecret,
 } from './device-auth-secrets';
 import { verifyWalletAuthTokenWithBinding, type WalletAuthDeps } from '../../routes/middleware/wallet-auth';
+import { ACCOUNT_DELETION_FENCE } from './account-deletion-state';
 
 type Data = Record<string, unknown>;
 
@@ -51,6 +51,17 @@ function memoryDb() {
             doc: (id: string) => docRef(name, id),
             where: (field: string, _op: string, value: unknown) => query(name, field, value),
         }),
+        async runTransaction<T>(run: (transaction: unknown) => Promise<T>) {
+            const writes: Array<() => Promise<void>> = [];
+            const result = await run({
+                get: (ref: { get(): Promise<unknown> }) => ref.get(),
+                getAll: (...refs: Array<{ get(): Promise<unknown> }>) => Promise.all(refs.map(ref => ref.get())),
+                set: (ref: { set(data: Data): Promise<void> }, data: Data) => writes.push(() => ref.set(data)),
+                delete: (ref: { delete(): Promise<void> }) => writes.push(() => ref.delete()),
+            });
+            for (const write of writes) await write();
+            return result;
+        },
     } as unknown as Firestore;
     return { db, col, failNext: () => { failNextGet = true; } };
 }
@@ -73,6 +84,12 @@ function seedAccount(mem: ReturnType<typeof memoryDb>, accountSecret = 'a'.repea
     mem.col('auth_secrets').set('user_1', { secret: accountSecret });
 }
 
+function issueDeviceAuthSecret(db: Firestore, input: { userId: string; deviceId: string; walletAddress: string; nowMs?: number }) {
+    return commitRecoveryCredential(db, () => undefined, {
+        ...input, scope: 'device', newAccount: false, accountSecret: 'unused-account-secret',
+    });
+}
+
 describe('per-device wallet credentials', () => {
     it('a browser with its own secret and the phone with the account secret both verify', async () => {
         const mem = memoryDb();
@@ -90,6 +107,17 @@ describe('per-device wallet credentials', () => {
         await issueDeviceAuthSecret(mem.db, { userId: 'user_1', deviceId: 'web_1', walletAddress: ADDRESS });
         expect(await verifyWalletAuthTokenWithBinding(token('phone-secret', 'user_1', 'web_1'), binding, deps(mem.db)))
             .toMatchObject({ ok: false, status: 401, error: 'Invalid token signature' });
+    });
+
+    it('an account deletion fence blocks both kinds of full authentication', async () => {
+        const mem = memoryDb();
+        seedAccount(mem, 'phone-secret');
+        const webSecret = await issueDeviceAuthSecret(mem.db, { userId: 'user_1', deviceId: 'web_1', walletAddress: ADDRESS });
+        mem.col('auth_secrets').set('user_1', { secret: 'phone-secret', [ACCOUNT_DELETION_FENCE]: true });
+        for (const [secret, deviceId] of [[webSecret, 'web_1'], ['phone-secret', 'device_phone']]) {
+            expect(await verifyWalletAuthTokenWithBinding(token(secret, 'user_1', deviceId), binding, deps(mem.db)))
+                .toMatchObject({ ok: false, status: 401, error: 'Account deletion is in progress' });
+        }
     });
 
     it('RED: a device secret cannot sign as another device', async () => {
@@ -154,13 +182,9 @@ describe('per-device wallet credentials', () => {
 });
 
 describe('recovery credential scope (POST /v1/users/recover)', () => {
-    function batchFor(mem: ReturnType<typeof memoryDb>) {
-        const writes: Array<() => Promise<void>> = [];
-        return {
-            set(ref: unknown, data: Data) { writes.push(() => (ref as { set(d: Data): Promise<void> }).set(data)); },
-            async commit() { for (const write of writes) await write(); },
-        };
-    }
+    const writeOwner: Parameters<typeof commitRecoveryCredential>[1] = (tx, owner) => {
+        tx.set(owner.ref, { wallet_address: ADDRESS });
+    };
 
     it('a request with no scope (every phone app) is account-scoped; only device and account are accepted', () => {
         expect(parseCredentialScope(undefined)).toBe('account');
@@ -172,8 +196,8 @@ describe('recovery credential scope (POST /v1/users/recover)', () => {
 
     it('phone recovery replaces the account secret and issues no device secret, as before', async () => {
         const mem = memoryDb();
-        mem.col('auth_secrets').set('user_1', { secret: 'old-phone-secret', created_at: 1 });
-        const secret = await commitRecoveryCredential(mem.db, batchFor(mem), {
+        seedAccount(mem, 'old-phone-secret');
+        const secret = await commitRecoveryCredential(mem.db, writeOwner, {
             scope: 'account', newAccount: false, userId: 'user_1', deviceId: 'phone_2', walletAddress: ADDRESS, accountSecret: 'new-account-secret',
         });
         expect(secret).toBe('new-account-secret');
@@ -185,7 +209,7 @@ describe('recovery credential scope (POST /v1/users/recover)', () => {
         const mem = memoryDb();
         mem.col('users').set('user_1', { wallet_address: ADDRESS });
         mem.col('auth_secrets').set('user_1', { secret: 'phone-secret', created_at: 1 });
-        const secret = await commitRecoveryCredential(mem.db, batchFor(mem), {
+        const secret = await commitRecoveryCredential(mem.db, writeOwner, {
             scope: 'device', newAccount: false, userId: 'user_1', deviceId: 'web_1', walletAddress: ADDRESS, accountSecret: 'unused-account-secret',
         });
         expect(mem.col('auth_secrets').get('user_1')?.secret).toBe('phone-secret');
@@ -198,12 +222,25 @@ describe('recovery credential scope (POST /v1/users/recover)', () => {
 
     it('a new account always gets an account secret; a device-scoped one also gets the device secret', async () => {
         const mem = memoryDb();
-        mem.col('users').set('user_2', { wallet_address: ADDRESS });
-        const secret = await commitRecoveryCredential(mem.db, batchFor(mem), {
+        const secret = await commitRecoveryCredential(mem.db, writeOwner, {
             scope: 'device', newAccount: true, userId: 'user_2', deviceId: 'web_1', walletAddress: ADDRESS, accountSecret: 'held-by-no-one',
         });
         expect(mem.col('auth_secrets').get('user_2')?.secret).toBe('held-by-no-one');
         expect(secret).not.toBe('held-by-no-one');
         expect(mem.col(DEVICE_AUTH_SECRETS_COLLECTION).size).toBe(1);
+    });
+
+    it('keeps both scopes fenced when deletion claimed the account before credential issuance', async () => {
+        const mem = memoryDb();
+        seedAccount(mem, 'old-phone-secret');
+        const fenced = { secret: 'old-phone-secret', [ACCOUNT_DELETION_FENCE]: true };
+        mem.col('auth_secrets').set('user_1', fenced);
+        for (const scope of ['account', 'device'] as const) {
+            await expect(commitRecoveryCredential(mem.db, writeOwner, {
+                scope, newAccount: false, userId: 'user_1', deviceId: 'web_1', walletAddress: ADDRESS, accountSecret: 'replacement',
+            })).rejects.toThrow('Wallet recovery state changed');
+        }
+        expect(mem.col('auth_secrets').get('user_1')).toEqual(fenced);
+        expect(mem.col(DEVICE_AUTH_SECRETS_COLLECTION).size).toBe(0);
     });
 });

@@ -16,7 +16,8 @@
  * has one, otherwise the account secret.
  */
 import crypto from 'crypto';
-import type { Firestore } from 'firebase-admin/firestore';
+import type { DocumentSnapshot, Firestore, Transaction } from 'firebase-admin/firestore';
+import { ACCOUNT_DELETION_FENCE } from './account-deletion-state';
 
 export const DEVICE_AUTH_SECRETS_COLLECTION = 'device_auth_secrets';
 /** The most devices one account may hold a device secret for at once. */
@@ -48,6 +49,9 @@ export async function resolveWalletAuthSecret(db: Firestore, userId: string, dev
             db.collection(DEVICE_AUTH_SECRETS_COLLECTION).doc(deviceSecretDocId(userId, deviceId)).get(),
             db.collection('auth_secrets').doc(userId).get(),
         ]);
+        if (accountDoc.data()?.[ACCOUNT_DELETION_FENCE] === true) {
+            return { ok: false, status: 401, error: 'Account deletion is in progress' };
+        }
         const device = deviceDoc.exists ? deviceDoc.data() as Partial<DeviceSecretRecord> | undefined : undefined;
         if (device && typeof device.secret === 'string' && device.secret
             && device.user_id === userId && device.device_id === deviceId) {
@@ -70,29 +74,6 @@ export async function resolveWalletAuthSecret(db: Firestore, userId: string, dev
     } catch {
         return { ok: false, status: 503, error: 'Auth state unavailable' };
     }
-}
-
-/** Issue (or replace) the device's own secret for this account. Returns the new secret. */
-export async function issueDeviceAuthSecret(db: Firestore, input: { userId: string; deviceId: string; walletAddress: string; nowMs?: number }): Promise<string> {
-    const nowMs = input.nowMs ?? Date.now();
-    const secret = crypto.randomBytes(32).toString('hex');
-    const ref = db.collection(DEVICE_AUTH_SECRETS_COLLECTION).doc(deviceSecretDocId(input.userId, input.deviceId));
-    const existing = await db.collection(DEVICE_AUTH_SECRETS_COLLECTION).where('user_id', '==', input.userId).limit(MAX_DEVICE_SECRETS_PER_USER + 1).get();
-    const others = existing.docs.filter(doc => doc.id !== ref.id);
-    if (others.length >= MAX_DEVICE_SECRETS_PER_USER) {
-        // Make room by retiring the device that signed in longest ago.
-        const oldest = [...others].sort((a, b) => Number(a.data().created_at ?? 0) - Number(b.data().created_at ?? 0))[0];
-        await oldest.ref.delete();
-    }
-    const record: DeviceSecretRecord = {
-        user_id: input.userId,
-        device_id: input.deviceId,
-        wallet_address: input.walletAddress.toLowerCase(),
-        secret,
-        created_at: nowMs,
-    };
-    await ref.set(record);
-    return secret;
 }
 
 /** The devices signed in with their own credential (never the secrets). */
@@ -133,29 +114,51 @@ export function parseCredentialScope(raw: unknown): CredentialScope | null {
     return null;
 }
 
-export interface RecoveryBatch {
-    set(ref: unknown, data: Record<string, unknown>): unknown;
-    commit(): Promise<unknown>;
-}
+export class WalletRecoveryStateChanged extends Error {}
 
 /**
- * Commit `batch` with the recovery's credential write and return the secret to hand back.
+ * Commit owner recovery and credential issuance in the same transaction as the deletion fence.
  * A new account always gets an account secret (for a device-scoped recovery it is held by no one
  * until a phone restores the wallet and replaces it). An existing account's secret is replaced only
  * for an account-scoped recovery.
  */
 export async function commitRecoveryCredential(
     db: Firestore,
-    batch: RecoveryBatch,
+    writeOwner: (tx: Transaction, owner: DocumentSnapshot) => void,
     input: { scope: CredentialScope; newAccount: boolean; userId: string; deviceId: string; walletAddress: string; accountSecret: string; nowMs?: number },
 ): Promise<string> {
     const nowMs = input.nowMs ?? Date.now();
-    if (input.newAccount || input.scope === 'account') {
-        batch.set(db.collection('auth_secrets').doc(input.userId), { secret: input.accountSecret, created_at: nowMs });
-    }
-    await batch.commit();
-    if (input.scope === 'device') {
-        return issueDeviceAuthSecret(db, { userId: input.userId, deviceId: input.deviceId, walletAddress: input.walletAddress, nowMs });
-    }
-    return input.accountSecret;
+    const ownerRef = db.collection('users').doc(input.userId);
+    const accountRef = db.collection('auth_secrets').doc(input.userId);
+    const devices = db.collection(DEVICE_AUTH_SECRETS_COLLECTION);
+    const device = input.scope === 'device' ? devices.doc(deviceSecretDocId(input.userId, input.deviceId)) : null;
+    const issued = device ? crypto.randomBytes(32).toString('hex') : input.accountSecret;
+    return db.runTransaction(async tx => {
+        const [owner, credentials] = await tx.getAll(ownerRef, accountRef);
+        const data = owner.data();
+        const current = typeof data?.wallet_address === 'string' ? data.wallet_address.toLowerCase() : null;
+        if (owner.exists === input.newAccount || (input.newAccount && credentials.exists) || data?.[ACCOUNT_DELETION_FENCE] === true
+            || credentials.data()?.[ACCOUNT_DELETION_FENCE] === true
+            || (current && current !== input.walletAddress.toLowerCase())) {
+            throw new WalletRecoveryStateChanged('Wallet recovery state changed');
+        }
+        const existingDevices = device
+            ? await tx.get(devices.where('user_id', '==', input.userId).limit(MAX_DEVICE_SECRETS_PER_USER + 1)) : null;
+        writeOwner(tx, owner);
+        if (input.newAccount || input.scope === 'account') {
+            tx.set(accountRef, { secret: input.accountSecret, created_at: nowMs });
+        }
+        if (device && existingDevices) {
+            const others = existingDevices.docs.filter(doc => doc.id !== device.id);
+            if (others.length >= MAX_DEVICE_SECRETS_PER_USER) {
+                const retired = others.sort((a, b) => Number(a.data().created_at ?? 0) - Number(b.data().created_at ?? 0))[0];
+                tx.delete(retired.ref);
+            }
+            tx.set(device, {
+                user_id: input.userId, device_id: input.deviceId, wallet_address: input.walletAddress.toLowerCase(),
+                secret: issued, created_at: nowMs,
+            } satisfies DeviceSecretRecord);
+        }
+        return issued;
+    });
 }

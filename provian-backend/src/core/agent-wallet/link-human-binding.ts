@@ -515,6 +515,7 @@ export async function bindAgentToHuman(
 export async function unbindAgentFromHuman(
   deps: BindDeps,
   params: UnbindAgentFromHumanParams,
+  guard?: (tx: Transaction) => Promise<void>,
 ): Promise<UnbindAgentFromHumanResult> {
   const { db, cache } = deps;
   const { wallet, authorization } = params;
@@ -566,6 +567,7 @@ export async function unbindAgentFromHuman(
     fixedEstimatedPVT: 0,
     timestampOverride: now,
     atomicEntityPrecondition: async (txn) => {
+      await guard?.(txn);
       if (authorization) await assertLinkSignatureUnconsumed(db, txn, authorization);
       const [agentSnap, humanSnap] = await Promise.all([
         txn.get(agentRef),

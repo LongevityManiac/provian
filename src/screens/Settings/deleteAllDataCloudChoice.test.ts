@@ -49,7 +49,7 @@ type Node = { type: unknown; props: Record<string, unknown>; children: unknown[]
 type AlertButton = { text?: string; style?: string; onPress?: () => unknown };
 
 /** What each relay deletion request resolves to, in order (the last one repeats). */
-type RelayOutcome = 'deleted' | 'account_gone' | 'not_finished' | 'unknown' | 'no_access' | 'throws';
+type RelayOutcome = 'deleted' | 'pending' | 'not_finished' | 'unknown' | 'no_access' | 'throws';
 
 type WebOptions = { os?: 'ios' | 'web' | 'android'; driveSignIn?: boolean; cloudDeleteThrows?: boolean; cloudDeleteHangs?: boolean; address?: string; wipeStepFails?: boolean };
 
@@ -237,9 +237,8 @@ const LOCAL_WIPE = ['deleteWallet', 'cloudBackup', 'secureStoreDelete', 'clearRe
 const wiped = (order: readonly string[]) => order.filter((step) => LOCAL_WIPE.includes(step));
 
 describe('Delete All Data — the relay deletion runs first and its result decides', () => {
-    for (const outcome of ['deleted', 'account_gone'] as const) {
-        it(`relay outcome ${outcome}: the request is sent BEFORE anything local is wiped, then the phone is cleared`, async () => {
-            const s = screen(source, [outcome]);
+    it('the phone is cleared only after the relay confirms deletion', async () => {
+            const s = screen(source, ['deleted']);
             await deleteWith(s, 'deleteData.deleteEverything');
             expect(s.requestDataDeletion).toHaveBeenCalledTimes(1);
             expect(s.order.slice(0, 2)).toEqual(['approval', 'relayDelete']);
@@ -248,8 +247,19 @@ describe('Delete All Data — the relay deletion runs first and its result decid
             expect(s.clearRelayCredentials).toHaveBeenCalledTimes(1);
             // No failure alert: only the two confirmations.
             expect(s.alert).toHaveBeenCalledTimes(2);
-        });
-    }
+    });
+
+    it('keeps the local wallet while the relay receipt is pending', async () => {
+        const s = screen(source, ['pending', 'deleted']);
+        await confirmDeletion(s, 'deleteData.keepCloudBackup');
+        expect(wiped(s.order)).toEqual([]);
+        const pending = s.alert.mock.calls[2];
+        expect(pending[0]).toBe('deleteData.relayDeletionPendingTitle');
+        const check = (pending[2] as AlertButton[]).find(button => button.text === 'common.tryAgain');
+        check?.onPress?.();
+        await vi.waitFor(() => expect(s.reset).toHaveBeenCalledTimes(1));
+        expect(s.requestDataDeletion).toHaveBeenCalledTimes(2);
+    });
 
     for (const outcome of ['not_finished', 'unknown', 'throws'] as const) {
         it(`relay outcome ${outcome}: nothing local is wiped and the person is told it may be partly done`, async () => {

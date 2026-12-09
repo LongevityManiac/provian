@@ -942,6 +942,8 @@
     "cloudBackupKeptTitle": "Nakala ya wingu imeachwa",
     "cloudBackupKeptMsg": "Akaunti yako ya wingu ina nakala rudufu iliyofanywa kabla ya 17 Oktoba 2026 ambayo haionyeshi ni ya pochi ipi. Huenda ikawa nakala pekee ya pochi nyingine, kwa hiyo haikufutwa. Data nyingine ya pochi yako imefutwa.",
     "cloudBackupWalletUnknownMsg": "Kifaa hiki hakina kumbukumbu ya pochi kilichokuwa nacho, kwa hiyo hakuna nakala rudufu ya wingu iliyoweza kuhusishwa nayo na hakuna iliyofutwa. Data nyingine ya kifaa hiki imefutwa.",
+    "relayDeletionPendingTitle": "Ufutaji unaendelea",
+    "relayDeletionPendingMsg": "Provian inafuta data ya akaunti yako. Hakuna kilichofutwa kwenye kifaa hiki. Angalia tena ili ukamilishe.",
     "relayDeletionFailedTitle": "Ufutaji kwenye seva haujakamilika",
     "relayDeletionFailedMsg": "Seva ya Provian haikuthibitisha kwamba imemaliza kufuta data ya akaunti yako. Huenda sehemu yake tayari imefutwa. Hakuna kilichofutwa kwenye simu hii.\n\nJaribu tena ili kukamilisha ufutaji; ni salama kuutuma tena. Au futa simu hii pekee: kilichobaki kwenye seva ya Provian kitabaki hadi utakapoomba hello@provian.ai ikifute.",
     "deleteOnThisPhoneOnly": "Futa Simu Hii Pekee",

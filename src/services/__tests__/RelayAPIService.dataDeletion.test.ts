@@ -1,33 +1,18 @@
-/**
- * Delete All Data — the relay request.
- *
- * `requestDataDeletion` sends `DELETE /v1/user/data` under wallet auth: a request-bound v2 token
- * signed with this device's relay secret, sent BEFORE the local wipe. This suite checks:
- *  - the token verifies the way the relay's verifier does (HMAC-SHA256 over the payload with the
- *    account's secret, then method, path and body-hash binding, subject, device and expiry). The app
- *    token shape itself is bound to the real relay verifier by the backend's
- *    `wallet-auth.client-conformance.test.ts`; importing the backend verifier here would pull
- *    backend-only modules into the app's type program;
- *  - each relay answer maps to its `DataDeletionOutcome`, and a timeout or network error is
- *    `unknown` (the relay may have finished), never "nothing deleted";
- *  - NO credential recovery ever runs on this path: a 401 is read, not retried. A recovery for a
- *    deleted account would find no owner and create a fresh one, orphaning the old data;
- *  - the "account gone" 401 text is the relay's own (`wallet-auth.ts`), read from its source.
- *
- * RED controls (in-suite): the same token fails under another secret and another path; a 401 with
- * any other error is `no_access`, not `account_gone`. Approval checks are mocked to pass, so only
- * the path's own `retryOnAuth = false` keeps recovery out. By hand: with `retryOnAuth`
- * left at its default (`true`), the two 401 tests fail (the recovery spy is called).
- */
+/** Account deletion binds the start request to the exact receipt and checks it after sign-out. */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 
 vi.mock('../NotificationService', () => ({
     default: { getBackendUrl: async () => 'https://relay.test', getPushToken: async () => null },
 }));
 vi.mock('../../core/network/apiFetch', () => ({ apiFetch: vi.fn(), default: vi.fn() }));
+const secure = vi.hoisted(() => new Map<string, string>());
+vi.mock('expo-secure-store', () => ({
+    WHEN_UNLOCKED_THIS_DEVICE_ONLY: 'device',
+    getItemAsync: async (key: string) => secure.get(key) ?? null,
+    setItemAsync: async (key: string, value: string) => { secure.set(key, value); },
+    deleteItemAsync: async (key: string) => { secure.delete(key); },
+}));
 vi.mock('../../store/walletStore', () => ({ useWalletStore: { getState: () => ({ address: '0x' + '11'.repeat(20) }) } }));
 // Every approval check passes, so the ONLY thing that can keep a recovery from running on this path
 // is the path itself (it sends with retryOnAuth = false), not a missing biometric approval.
@@ -37,12 +22,13 @@ vi.mock('../../core/security/biometricAction', () => ({
     withBiometricAction: async (_reason: string, fn: (a: unknown) => Promise<unknown>) => fn({ nativeId: null }),
 }));
 
-import RelayAPIService, { RELAY_AUTH_RECORD_GONE_ERROR } from '../RelayAPIService';
+import RelayAPIService from '../RelayAPIService';
 import { apiFetch } from '../../core/network/apiFetch';
 
 const SECRET = 'device-relay-secret';
 const USER = 'user_deletion_fixture';
 const DEVICE = 'device_0123456789abcdef0123456789abcdef';
+const RECEIPT = `${'a'.repeat(64)}.${'b'.repeat(64)}`;
 
 const svc = RelayAPIService as unknown as {
     getAuthSecret(): Promise<string | null>; getUserId(): Promise<string | null>; getDeviceId(): Promise<string>;
@@ -72,13 +58,12 @@ function answer(status: number, body: unknown): Response {
     return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
-const EMPTY_BODY_HASH = createHash('sha256').update('').digest('hex');
-
 describe('RelayAPIService.requestDataDeletion', () => {
     let recover: ReturnType<typeof vi.fn>;
     let register: ReturnType<typeof vi.fn>;
     beforeEach(() => {
         vi.restoreAllMocks();
+        secure.clear();
         fetchMock.mockReset();
         vi.spyOn(svc, 'getAuthSecret').mockResolvedValue(SECRET);
         vi.spyOn(svc, 'getUserId').mockResolvedValue(USER);
@@ -87,27 +72,37 @@ describe('RelayAPIService.requestDataDeletion', () => {
         register = vi.spyOn(svc, 'registerUser').mockResolvedValue({}) as unknown as ReturnType<typeof vi.fn>;
     });
 
-    it('sends DELETE /v1/user/data with a token that verifies for that exact request; 200 → deleted', async () => {
-        fetchMock.mockResolvedValue(answer(200, { deleted: 7 }));
-        expect(await RelayAPIService.requestDataDeletion()).toBe('deleted');
-        expect(fetchMock).toHaveBeenCalledTimes(1);
-        const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    it('saves the receipt before a signed deletion request and treats acceptance as pending', async () => {
+        fetchMock.mockResolvedValueOnce(answer(200, { receipt: RECEIPT })).mockImplementationOnce(async () => {
+            expect([...secure.values()]).toContain(JSON.stringify({ userId: USER, receipt: RECEIPT }));
+            return answer(202, { state: 'pending' });
+        });
+        expect(await RelayAPIService.requestDataDeletion()).toBe('pending');
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
         expect(url).toBe('https://relay.test/v1/user/data');
         expect(init.method).toBe('DELETE');
+        expect(JSON.parse(String(init.body))).toEqual({ deletion_protocol: 2, receipt: RECEIPT });
+        const bodyHash = createHash('sha256').update(String(init.body)).digest('hex');
         const token = new Headers(init.headers).get('authorization')!.slice('Bearer '.length);
-        expect(verifyLikeRelay(token, { method: 'DELETE', path: '/v1/user/data', bodyHash: EMPTY_BODY_HASH }, SECRET))
+        expect(verifyLikeRelay(token, { method: 'DELETE', path: '/v1/user/data', bodyHash }, SECRET))
             .toEqual({ ok: true, userId: USER, deviceId: DEVICE });
-        // RED: the same token fails under another secret or another path.
-        expect(verifyLikeRelay(token, { method: 'DELETE', path: '/v1/user/data', bodyHash: EMPTY_BODY_HASH }, 'another-secret'))
+        expect(verifyLikeRelay(token, { method: 'DELETE', path: '/v1/user/data', bodyHash }, 'another-secret'))
             .toMatchObject({ ok: false, error: 'Invalid token signature' });
-        expect(verifyLikeRelay(token, { method: 'DELETE', path: '/v1/user/devices', bodyHash: EMPTY_BODY_HASH }, SECRET))
+        expect(verifyLikeRelay(token, { method: 'DELETE', path: '/v1/user/devices', bodyHash }, SECRET))
             .toMatchObject({ ok: false, error: 'Token path mismatch' });
     });
 
-    it('a 401 for a gone authentication record → account_gone, and NO recovery or registration runs', async () => {
-        fetchMock.mockResolvedValue(answer(401, { error: RELAY_AUTH_RECORD_GONE_ERROR }));
-        expect(await RelayAPIService.requestDataDeletion()).toBe('account_gone');
+    it('recovers the confirmed result after a lost acknowledgement and revoked credentials', async () => {
+        fetchMock.mockResolvedValueOnce(answer(200, { receipt: RECEIPT })).mockRejectedValueOnce(new Error('offline'));
+        expect(await RelayAPIService.requestDataDeletion()).toBe('unknown');
+        vi.spyOn(svc, 'getAuthSecret').mockResolvedValue(null);
+        fetchMock.mockReset().mockResolvedValueOnce(answer(200, { state: 'deleted' }));
+        expect(await RelayAPIService.requestDataDeletion()).toBe('deleted');
         expect(fetchMock).toHaveBeenCalledTimes(1);
+        const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+        expect(url).toBe('https://relay.test/v1/user/data/status');
+        expect(new Headers(init.headers).get('authorization')).toBe(`DeletionReceipt ${RECEIPT}`);
         expect(recover).not.toHaveBeenCalled();
         expect(register).not.toHaveBeenCalled();
     });
@@ -119,10 +114,10 @@ describe('RelayAPIService.requestDataDeletion', () => {
         expect(register).not.toHaveBeenCalled();
     });
 
-    it('the gone-account text is the relay verifier\'s own', () => {
-        // The wallet-auth verifier's secret lookup (account or per-device secret) answers it.
-        const relay = readFileSync(resolve(__dirname, '../../../provian-backend/src/core/wallet/device-auth-secrets.ts'), 'utf8');
-        expect(relay).toContain(`error: '${RELAY_AUTH_RECORD_GONE_ERROR}'`);
+    it('a gone-account 401 is not confirmation that the deletion completed', async () => {
+        fetchMock.mockResolvedValue(answer(401, { error: 'Auth secret not configured. Re-register device.' }));
+        expect(await RelayAPIService.requestDataDeletion()).toBe('no_access');
+        expect(recover).not.toHaveBeenCalled();
     });
 
     it('a 500 (possibly after part of the data was deleted) → not_finished', async () => {

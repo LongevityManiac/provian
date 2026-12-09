@@ -942,6 +942,8 @@
     "cloudBackupKeptTitle": "Đã giữ lại bản sao lưu đám mây",
     "cloudBackupKeptMsg": "Tài khoản đám mây của bạn có một bản sao lưu tạo trước ngày 17 tháng 10 năm 2026 không ghi rõ thuộc về ví nào. Đó có thể là bản sao lưu duy nhất của một ví khác, nên không bị xóa. Phần dữ liệu còn lại của ví bạn đã được xóa.",
     "cloudBackupWalletUnknownMsg": "Thiết bị này không có ghi nhận về ví mà nó đã lưu, nên không bản sao lưu đám mây nào có thể gắn với ví đó và không bản nào bị xóa. Phần dữ liệu còn lại trên thiết bị này đã được xóa.",
+    "relayDeletionPendingTitle": "Đang xóa dữ liệu",
+    "relayDeletionPendingMsg": "Provian đang xóa dữ liệu tài khoản của bạn. Chưa có dữ liệu nào bị xóa khỏi thiết bị này. Hãy kiểm tra lại để hoàn tất.",
     "relayDeletionFailedTitle": "Việc xóa trên máy chủ chưa hoàn tất",
     "relayDeletionFailedMsg": "Máy chủ của Provian không xác nhận đã xóa xong dữ liệu tài khoản của bạn. Một phần có thể đã bị xóa. Chưa có gì trên điện thoại này bị xóa.\n\nHãy thử lại để hoàn tất việc xóa; gửi lại là an toàn. Hoặc chỉ xóa điện thoại này: phần còn lại trên máy chủ Provian sẽ được giữ cho đến khi bạn yêu cầu hello@provian.ai xóa.",
     "deleteOnThisPhoneOnly": "Chỉ xóa điện thoại này",

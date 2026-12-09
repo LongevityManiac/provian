@@ -943,6 +943,8 @@
     "cloudBackupKeptTitle": "클라우드 백업을 남겨 두었습니다",
     "cloudBackupKeptMsg": "클라우드 계정에 2026년 10월 17일 이전에 만든, 어느 지갑의 것인지 기록되지 않은 백업이 있습니다. 다른 지갑의 유일한 백업일 수 있어 삭제하지 않았습니다. 지갑의 나머지 데이터는 지웠습니다.",
     "cloudBackupWalletUnknownMsg": "이 기기에는 어떤 지갑을 보관했는지 기록이 없어 클라우드 백업을 이 지갑의 것으로 확인할 수 없었고, 아무것도 삭제하지 않았습니다. 이 기기의 나머지 데이터는 지웠습니다.",
+    "relayDeletionPendingTitle": "삭제 진행 중",
+    "relayDeletionPendingMsg": "Provian에서 계정 데이터를 삭제하고 있습니다. 이 기기의 데이터는 아직 지워지지 않았습니다. 완료하려면 다시 확인하세요.",
     "relayDeletionFailedTitle": "서버 삭제가 완료되지 않았습니다",
     "relayDeletionFailedMsg": "Provian 서버가 계정 데이터 삭제를 완료했다고 확인하지 않았습니다. 일부는 이미 삭제되었을 수 있습니다. 이 휴대폰에서는 아무것도 삭제되지 않았습니다.\n\n삭제를 완료하려면 다시 시도하세요. 다시 보내도 안전합니다. 또는 이 휴대폰만 지울 수 있습니다. 이 경우 Provian 서버에 남은 데이터는 hello@provian.ai에 삭제를 요청할 때까지 남아 있습니다.",
     "deleteOnThisPhoneOnly": "이 휴대폰만 지우기",

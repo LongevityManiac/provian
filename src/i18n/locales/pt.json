@@ -942,6 +942,8 @@
     "cloudBackupKeptTitle": "Backup na nuvem mantido",
     "cloudBackupKeptMsg": "Sua conta na nuvem tem um backup feito antes de 17 de outubro de 2026 que não registra a qual carteira pertence. Pode ser o único backup de outra carteira, por isso não foi excluído. O restante dos dados da sua carteira foi apagado.",
     "cloudBackupWalletUnknownMsg": "Este dispositivo não tem registro de qual carteira guardava, então nenhum backup na nuvem pôde ser vinculado a ela e nenhum foi excluído. O restante dos dados deste dispositivo foi apagado.",
+    "relayDeletionPendingTitle": "Exclusão em andamento",
+    "relayDeletionPendingMsg": "A Provian está excluindo os dados da sua conta. Nada foi apagado deste dispositivo. Verifique novamente para concluir.",
     "relayDeletionFailedTitle": "Exclusão no servidor não concluída",
     "relayDeletionFailedMsg": "O servidor da Provian não confirmou que terminou de excluir os dados da sua conta. Parte deles pode já ter sido excluída. Nada foi excluído deste telefone.\n\nTente novamente para concluir a exclusão; enviá-la de novo é seguro. Ou limpe apenas este telefone: o que restar no servidor da Provian permanecerá até você pedir a hello@provian.ai que o exclua.",
     "deleteOnThisPhoneOnly": "Limpar apenas este telefone",

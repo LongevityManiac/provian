@@ -163,6 +163,24 @@ export async function deleteMailboxIndex(db: Firestore, recipient: string): Prom
   return deleted;
 }
 
+/** One receipt-worker step. The account write fence has already stopped new mailbox writes. */
+export async function deleteMailboxIndexPage(db: Firestore, recipient: string, guard: (tx: Transaction) => Promise<void>): Promise<boolean> {
+  const limit = 24;
+  return db.runTransaction(async tx => {
+    await guard(tx);
+    const entries = await tx.get(mailboxIndexCollection(db, recipient).limit(limit));
+    for (const doc of entries.docs) {
+      tx.delete(doc.ref);
+      const pageId: unknown = doc.get('page_id');
+      if (doc.get('agent_transit') === true && typeof pageId === 'string' && isValidFirestoreDocumentId(pageId)) {
+        tx.delete(db.collection(PE_MAILBOX_EXPIRIES).doc(pageId));
+      }
+    }
+    if (entries.size < limit) tx.delete(mailboxHeadRef(db, recipient));
+    return entries.size === limit;
+  });
+}
+
 /** Tests and the backfill reset the per-instance memo. */
 export function resetMailboxIndexStateMemo(db: Firestore): void {
   indexStateMemo.delete(db);
@@ -247,11 +265,14 @@ const MOBILE_RETURN_WINDOW_MS = 24 * 60 * 60 * 1000;
 const MOBILE_PRESENCE_WRITE_INTERVAL_MS = 60 * 60 * 1000;
 
 /** A first-page mailbox request signals that the authenticated recipient is receiving mail again. */
-export async function recordMobileMailboxRead(db: Firestore, recipient: string, nowMs: number): Promise<void> {
+export async function recordMobileMailboxRead(
+  db: Firestore, recipient: string, nowMs: number, mayRecord?: (tx: Transaction) => Promise<boolean>,
+): Promise<void> {
   const ref = mailboxHeadRef(db, recipient);
   await db.runTransaction(async (txn) => {
     const seen = (await txn.get(ref)).get('mobile_seen_at_ms');
     if (typeof seen === 'number' && seen <= nowMs && nowMs - seen < MOBILE_PRESENCE_WRITE_INTERVAL_MS) return;
+    if (mayRecord && !(await mayRecord(txn))) return;
     txn.set(ref, { mobile_seen_at_ms: nowMs }, { merge: true });
   });
 }

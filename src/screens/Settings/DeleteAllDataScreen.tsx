@@ -130,15 +130,7 @@ const DeleteAllDataScreen = ({ navigation }: any) => {
     const performDeletion = async (deleteCloudBackupToo: boolean) => {
         setIsDeleting(true);
 
-        // 1. Relay-side deletion FIRST. The request is signed with this
-        //    device's relay credentials, which the local wipe below removes; it used to run after
-        //    the wipe, best-effort with its result ignored. Nothing local is touched until the relay
-        //    has finished. The relay deletes in steps and keeps the sign-in until last, so:
-        //    - deleted / account_gone (an earlier attempt already finished) → clear this phone;
-        //    - not_finished / unknown (an error or timeout, possibly after part of it was deleted)
-        //      → say so; "Try again" re-sends under a fresh approval and finishes it;
-        //    - no_access → this phone cannot delete the server data; nothing was deleted.
-        //    No credential recovery ever runs here (it would create a fresh account).
+        // The relay's receipt can confirm completion even after it has revoked this sign-in.
         let outcome: DataDeletionOutcome;
         try {
             outcome = await RelayAPIService.requestDataDeletion();
@@ -146,12 +138,20 @@ const DeleteAllDataScreen = ({ navigation }: any) => {
             console.warn('[DeleteAllData] Relay deletion request failed:', relayErr);
             outcome = 'unknown';
         }
-        if (outcome === 'deleted' || outcome === 'account_gone') {
+        if (outcome === 'deleted') {
             console.log(`[DeleteAllData] Relay data deleted (${outcome})`);
             await wipeThisDevice(deleteCloudBackupToo);
             return;
         }
         setIsDeleting(false);
+        if (outcome === 'pending') {
+            const checkStatus = () => { void handleBiometricAuth(deleteCloudBackupToo); };
+            Alert.alert(t('deleteData.relayDeletionPendingTitle'), t('deleteData.relayDeletionPendingMsg'), [
+                { text: t('common.cancel'), style: 'cancel' },
+                { text: t('common.tryAgain'), onPress: checkStatus },
+            ]);
+            return;
+        }
         const noAccess = outcome === 'no_access';
         Alert.alert(
             t(noAccess ? 'deleteData.relayNoAccessTitle' : 'deleteData.relayDeletionFailedTitle'),

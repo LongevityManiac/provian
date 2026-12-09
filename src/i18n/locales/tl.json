@@ -942,6 +942,8 @@
     "cloudBackupKeptTitle": "Iniwan ang cloud backup",
     "cloudBackupKeptMsg": "May backup ang iyong cloud account na ginawa bago ang Oktubre 17, 2026 na hindi nakatala kung aling wallet ito. Maaaring ito lang ang backup ng ibang wallet, kaya hindi ito binura. Nabura na ang iba pang data ng iyong wallet.",
     "cloudBackupWalletUnknownMsg": "Walang tala ang device na ito kung aling wallet ang hawak nito, kaya walang cloud backup na maiuugnay dito at walang binura. Nabura na ang iba pang data ng device na ito.",
+    "relayDeletionPendingTitle": "Isinasagawa ang pagbura",
+    "relayDeletionPendingMsg": "Binubura ng Provian ang data ng iyong account. Wala pang nabubura sa device na ito. Tingnan muli para matapos.",
     "relayDeletionFailedTitle": "Hindi pa tapos ang pagbura sa server",
     "relayDeletionFailedMsg": "Hindi kinumpirma ng server ng Provian na natapos nito ang pagbura ng data ng iyong account. Maaaring may bahagi nito na nabura na. Walang nabura sa teleponong ito.\n\nSubukang muli para matapos ang pagbura; ligtas itong ipadala ulit. O burahin ang teleponong ito lamang: mananatili ang anumang natira sa server ng Provian hanggang hilingin mo sa hello@provian.ai na burahin ito.",
     "deleteOnThisPhoneOnly": "Burahin ang Teleponong Ito Lamang",

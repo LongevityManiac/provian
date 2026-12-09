@@ -286,6 +286,34 @@ export async function migrateGitHubWalletLinks(db:Firestore):Promise<{moved:numb
 }
 
 export function isPrivateFirestore(db:any):boolean{return !!db?.[RAW];}
+
+/** Reconciliation can seek a bounded physical page and verify the decrypted owner fields.
+ * `after` is an internal checkpoint over the examined physical rows, including skipped ones. */
+export async function readAccountErasurePage(
+ db:Firestore, collection:string, equals:Readonly<Record<string,string>>, after:string|null, limit:number,
+):Promise<{rows:{id:string;data:DocumentData}[];next:string|null}> {
+ if(!Number.isSafeInteger(limit)||limit<1||limit>100)throw new Error('Invalid account erasure page limit');
+ const raw=rawPrivateFirestore(db);
+ const encrypted=isPrivateFirestore(db)&&isPrivateCollection(collection);
+ const filters=Object.entries(equals);
+ let query:FirebaseFirestore.Query=raw.collection(collection);
+ if(encrypted){
+  const state=(await raw.collection(PRIVATE_RETENTION_STATE_COLLECTION).doc(PRIVATE_RETENTION_STATE_DOC).get()).data();
+  if(state?.opaque_ids_ready!==true||!recordsComplete(collection,state))throw new Error('Private storage migration is incomplete');
+  for(const [field,value] of filters)if(lookupFieldIndexed(collection,field)){
+   query=query.where('_provian_lookup.'+lookupField(field),'==',lookupValue(value));
+  }
+ }else for(const [field,value] of filters)query=query.where(field,'==',value);
+ query=query.orderBy(FieldPath.documentId()).limit(limit);
+ const page=await (after===null?query:query.startAfter(after)).get();
+ const rows=page.docs.map(doc=>{
+  if(!encrypted)return {id:doc.id,data:doc.data()};
+  const result=decodePrivateRecord(collection,doc.id,doc.data(),db);
+  if(doc.get('_provian_store')!==1||doc.id!==privateStorageId(collection,result.id))throw new Error('Account erasure found an uncertified private record');
+  return result;
+ }).filter(row=>filters.every(([field,value])=>row.data[field]===value));
+ return {rows,next:page.size===limit?page.docs[page.docs.length-1].id:null};
+}
 function failure(code:number,message:string):Error {return Object.assign(new Error(message),{code});}
 function compare(a:any,b:any):number {
  if(a===undefined)return b===undefined?0:-1;if(b===undefined)return 1;

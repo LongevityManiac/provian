@@ -55,6 +55,8 @@ import { translate } from '../i18n/translate';
 // Storage keys
 // Auth secret stored in SecureStore for HMAC signing
 const AUTH_SECRET_KEY = 'provian_relay_auth_secret'; // HMAC signing secret
+const DELETION_RECEIPT_KEY = 'provian_relay_deletion_receipt';
+const DELETION_RECEIPT = /^[0-9a-f]{64}\.[0-9a-f]{64}$/;
 const USER_ID_KEY = 'provian_relay_user_id'; // Note: no @ prefix for SecureStore
 const DEVICE_ID_KEY = '@provian_device_id';  // Non-sensitive, can stay in AsyncStorage
 const CONNECTION_MODE_KEY = '@provian_connection_mode';  // Non-sensitive, can stay in AsyncStorage
@@ -780,29 +782,8 @@ export interface RelayHumanPromiseDocument {
     expires_at: number;
 }
 
-/**
- * What a Delete All Data request to the relay came to.
- *  - `deleted`        the relay answered 2xx: every relay-side record is handled.
- *  - `account_gone`   the relay answered 401 `Auth secret not configured`: the account's
- *                     authentication record is gone. The relay deletes it LAST, so this means an
- *                     earlier request already finished the deletion (e.g. it completed after this
- *                     phone timed out). Treated as done; never as "recover credentials".
- *  - `not_finished`   any other answer (a 500 can follow a partial deletion): some data may already
- *                     be gone; sending the request again finishes it.
- *  - `unknown`        timeout or network error: the relay may have finished, partly finished, or not
- *                     started; sending again is safe either way.
- *  - `no_access`      this phone holds no relay credentials, or the relay refused them for another
- *                     reason (e.g. another phone recovered the wallet and rotated them): nothing was
- *                     deleted and this phone cannot delete the server data.
- */
-export type DataDeletionOutcome = 'deleted' | 'account_gone' | 'not_finished' | 'unknown' | 'no_access';
-
-/**
- * The relay's 401 for a token whose account has no authentication record
- * (`provian-backend/src/routes/middleware/wallet-auth.ts`). Bound to that source by
- * `RelayAPIService.dataDeletion.test.ts`.
- */
-export const RELAY_AUTH_RECORD_GONE_ERROR = 'Auth secret not configured. Re-register device.';
+/** Only a receipt explicitly marked deleted confirms relay-side deletion. */
+export type DataDeletionOutcome = 'deleted' | 'pending' | 'not_finished' | 'unknown' | 'no_access';
 
 /** How long a passkey-backup call to the relay may take, body included. */
 const RELAY_PASSKEY_TIMEOUT_MS = 20_000;
@@ -923,6 +904,7 @@ class RelayAPIService {
         this.linkedAgentIdentitiesCache = null;
         await SecureStore.deleteItemAsync(AUTH_SECRET_KEY).catch(() => undefined);
         await SecureStore.deleteItemAsync(USER_ID_KEY).catch(() => undefined);
+        await SecureStore.deleteItemAsync(DELETION_RECEIPT_KEY).catch(() => undefined);
     }
 
     async getAuthSecret(biometricAction?: BiometricAction): Promise<string | null> {
@@ -2949,42 +2931,63 @@ class RelayAPIService {
     // Data Deletion
     // =========================================================================
 
-    /**
-     * Request deletion of all user data from the relay backend (`DELETE /v1/user/data`, wallet
-     * auth). Called from DeleteAllDataScreen BEFORE anything local is wiped, signed with this
-     * device's relay credentials. NO credential recovery runs on this path: a recovery finds no
-     * owner for a deleted account and would create a fresh one, orphaning the old data. A 401 is
-     * read, never retried (see `DataDeletionOutcome`). The relay pages its deletes, so the client
-     * waits up to 60 s rather than the default 15 s. Never throws.
-     */
+    /** Save the receipt before submitting, so a lost relay reply can be recovered after sign-out. */
     async requestDataDeletion(): Promise<DataDeletionOutcome> {
-        let secret: string | null;
-        let userId: string | null;
         try {
-            secret = await this.getAuthSecret();
-            userId = await this.getUserId();
-        } catch (error) {
-            console.error('[RelayAPI] Data deletion: credentials unreadable:', error);
-            return 'no_access';
-        }
-        if (!secret || !userId) return 'no_access';
-        let response: Response;
-        try {
-            response = await this.makeAuthenticatedRequest('/v1/user/data', {
-                method: 'DELETE',
-                timeoutMs: 60_000,
+            const userId = await this.getUserId();
+            if (!userId) return 'no_access';
+            let receipt = await this.getDeletionReceipt(userId);
+            if (receipt) {
+                const checked = await this.checkDeletionReceipt(receipt);
+                if (checked !== null) return checked;
+            }
+            if (!(await this.getAuthSecret())) return 'no_access';
+            if (!receipt) {
+                const prepare = await this.makeAuthenticatedRequest('/v1/user/data/receipt', { method: 'POST' }, false);
+                if (prepare.status === 401) return 'no_access';
+                if (prepare.status !== 200) return 'not_finished';
+                const issued = (await prepare.json() as { receipt?: unknown }).receipt;
+                if (typeof issued !== 'string' || !DELETION_RECEIPT.test(issued)) return 'unknown';
+                await SecureStore.setItemAsync(DELETION_RECEIPT_KEY, JSON.stringify({ userId, receipt: issued }), {
+                    keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+                });
+                receipt = issued;
+            }
+            const response = await this.makeAuthenticatedRequest('/v1/user/data', {
+                method: 'DELETE', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ deletion_protocol: 2, receipt }),
             }, false);
-        } catch (error) {
-            console.error('[RelayAPI] Data deletion request did not complete:', error);
+            if (response.status === 401) return (await this.checkDeletionReceipt(receipt)) ?? 'no_access';
+            if (response.status !== 202) return 'not_finished';
+            return (await response.json() as { state?: unknown }).state === 'pending' ? 'pending' : 'unknown';
+        } catch {
+            // The receipt stays on the device, including when the acknowledgement was lost.
             return 'unknown';
         }
-        if (response.ok) return 'deleted';
-        if (response.status === 401) {
-            let error: unknown = null;
-            try { error = ((await response.json()) as { error?: unknown }).error; } catch { /* no body */ }
-            return error === RELAY_AUTH_RECORD_GONE_ERROR ? 'account_gone' : 'no_access';
+    }
+
+    private async getDeletionReceipt(userId: string): Promise<string | null> {
+        const raw = await SecureStore.getItemAsync(DELETION_RECEIPT_KEY);
+        if (raw === null) return null;
+        try {
+            const saved = JSON.parse(raw) as { userId?: unknown; receipt?: unknown } | null;
+            return saved?.userId === userId && typeof saved.receipt === 'string' && DELETION_RECEIPT.test(saved.receipt)
+                ? saved.receipt : null;
+        } catch {
+            return null;
         }
-        return 'not_finished';
+    }
+
+    private checkDeletionReceipt(receipt: string): Promise<DataDeletionOutcome | null> {
+        return withRelayTimeout(async signal => {
+            const response = await apiFetch(`${await this.getBackendUrl()}/v1/user/data/status`, {
+                headers: { Authorization: `DeletionReceipt ${receipt}` }, signal,
+            });
+            if (response.status === 404) return null;
+            if (response.status !== 200) return 'unknown';
+            const { state } = await response.json() as { state?: unknown };
+            return state === 'deleted' || state === 'pending' ? state : 'unknown';
+        });
     }
 
     // =========================================================================

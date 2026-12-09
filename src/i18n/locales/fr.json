@@ -942,6 +942,8 @@
     "cloudBackupKeptTitle": "Sauvegarde cloud conservée",
     "cloudBackupKeptMsg": "Votre compte cloud contient une sauvegarde antérieure au 17 octobre 2026 qui n'indique pas à quel portefeuille elle appartient. Elle peut être la seule sauvegarde d'un autre portefeuille ; elle n'a donc pas été supprimée. Le reste des données de votre portefeuille a été effacé.",
     "cloudBackupWalletUnknownMsg": "Cet appareil n'a aucune trace du portefeuille qu'il contenait : aucune sauvegarde cloud n'a pu lui être rattachée et aucune n'a été supprimée. Le reste des données de cet appareil a été effacé.",
+    "relayDeletionPendingTitle": "Suppression en cours",
+    "relayDeletionPendingMsg": "Provian supprime les données de votre compte. Rien n’a été effacé de cet appareil. Vérifiez à nouveau pour terminer.",
     "relayDeletionFailedTitle": "Suppression sur le serveur inachevée",
     "relayDeletionFailedMsg": "Le serveur de Provian n'a pas confirmé avoir terminé de supprimer les données de votre compte. Une partie a peut-être déjà été supprimée. Rien n'a été supprimé sur ce téléphone.\n\nRéessayez pour terminer la suppression ; la renvoyer est sans risque. Ou effacez ce téléphone uniquement : ce qui reste sur le serveur de Provian y sera alors conservé jusqu'à ce que vous demandiez sa suppression à hello@provian.ai.",
     "deleteOnThisPhoneOnly": "Effacer ce téléphone uniquement",

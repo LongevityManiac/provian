@@ -99,13 +99,14 @@ import {
   sendPeKeptByOwner,
 } from './core/meter/owner-reads';
 import { readNetworkMeter24h } from './core/meter/actor-meter-totals';
-import { deleteUserRelayData } from './core/wallet/delete-user-data';
-import { commitRecoveryCredential, parseCredentialScope, resolveWalletAuthSecret, listDeviceSessions, revokeDeviceAuthSecret } from './core/wallet/device-auth-secrets';
+import { drainAccountDeletion } from './core/wallet/account-deletion-worker';
+import { ACCOUNT_DELETION_FENCE } from './core/wallet/account-deletion-state';
+import { createAccountDeletionRouter } from './routes/account-deletion';
+import { commitRecoveryCredential, parseCredentialScope, resolveWalletAuthSecret, listDeviceSessions, revokeDeviceAuthSecret, WalletRecoveryStateChanged } from './core/wallet/device-auth-secrets';
 import { createPasskeyBackupRouter } from './routes/passkey-backup';
 import { createWalletHandoffRouter } from './routes/wallet-qr-move';
-import { endHumanBeneficiaryLinks } from './core/agent-wallet/end-human-beneficiary-links';
+import { endHumanBeneficiaryLinkPage } from './core/agent-wallet/end-human-beneficiary-links';
 import { invalidateDeviceCache, precheckDeviceCredential } from './routes/middleware/device-auth';
-import { leaveCommons } from './core/commons/profiles';
 import { recoveryNonceMaterial, RECOVERY_PURPOSE } from './routes/recovery-eip712';
 import { recoverCurrentRecoverySigner, recoverySignerFailureResponse } from './routes/recovery-current-signer';
 import { createAgentWalletRouter } from './routes/agent-wallet';
@@ -1384,32 +1385,7 @@ app.post('/v1/security/break-glass-alert', authenticate, async (req: Request, re
   }
 });
 
-/**
- * DELETE /v1/user/data
- * Delete the person's relay-side data (Delete All Data in the app, which sends this under wallet
- * auth BEFORE wiping the phone and treats only a 200 as deleted). What is deleted, released and
- * kept — bound to the Privacy Policy — is documented and implemented in
- * `core/wallet/delete-user-data.ts` (`deleteUserRelayData`). The relay keeps no PEs to delete
- * (they live on the owner's devices); earnings are kept until they mint.
- */
-app.delete('/v1/user/data', authenticate, async (req: Request, res: Response) => {
-  try {
-    const user_id = req.user!.id;
-    console.log(`[UserDataDeletion] Starting deletion for user ${user_id}`);
-    const result = await deleteUserRelayData(user_id, {
-      db,
-      invalidateDeviceCache,
-      endBeneficiaryLinks: (userId) => endHumanBeneficiaryLinks(agentBankDeps, userId),
-      leaveCommons: (walletId) => leaveCommons(agentBankDeps, walletId),
-      invalidateAuthSecret: (userId) => cache.deleteUserAuthSecret(userId),
-    });
-    console.log(`[UserDataDeletion] Deleted ${result.deleted} documents for user ${user_id}`);
-    res.status(200).json({ deleted: result.deleted });
-  } catch (error) {
-    console.error('[UserDataDeletion] Error:', error);
-    res.status(500).json({ error: 'Internal server error' });
-  }
-});
+app.use(createAccountDeletionRouter(db, authenticate));
 
 // =============================================================================
 // ROUTES: Users & Devices
@@ -1723,22 +1699,16 @@ app.post('/v1/users/recover', async (req: Request, res: Response) => {
     if (existingUser) {
       // Re-associate: rotate auth_secret, add device
       const userId = existingUser.id;
-
-      const devices = existingUser.devices || [];
-      const existingDevice = devices.find(d => d.id === device_id);
-      if (!existingDevice) {
-        devices.push(newMobileDeviceRegistration(device_id, 'Recovered Device', Date.now()));
-      } else {
-        existingDevice.last_seen = Date.now();
-      }
-
       const recoveryNetworkClass = await ownerParticipantClass(db, userId);
-      const recoverBatch = db.batch();
-      // Backfill the address bind (the key holder just proved control) so the
-      // users doc carries it from here on.
-      for (const device of devices) Object.assign(device, { network_class: recoveryNetworkClass });
-      recoverBatch.update(db.collection('users').doc(userId), { devices, wallet_address: addressLc });
-      const issuedSecret = await commitRecoveryCredential(db, recoverBatch, {
+      const recoverOwner: Parameters<typeof commitRecoveryCredential>[1] = (tx, owner) => {
+        const devices = (owner.data() as User | undefined)?.devices ?? [];
+        const existingDevice = devices.find(device => device.id === device_id);
+        if (existingDevice) existingDevice.last_seen = Date.now();
+        else devices.push(newMobileDeviceRegistration(device_id, 'Recovered Device', Date.now()));
+        for (const device of devices) Object.assign(device, { network_class: recoveryNetworkClass });
+        tx.update(owner.ref, { devices, wallet_address: addressLc });
+      };
+      const issuedSecret = await commitRecoveryCredential(db, recoverOwner, {
         scope: credentialScope, newAccount: false, userId, deviceId: device_id, walletAddress: addressLc, accountSecret: newAuthSecret,
       });
 
@@ -1773,9 +1743,10 @@ app.post('/v1/users/recover', async (req: Request, res: Response) => {
       wallet_address: wallet_address.toLowerCase(),
     };
 
-    const newUserBatch = db.batch();
-    newUserBatch.set(db.collection('users').doc(userId), { ...user, network_class: 'external', devices: user.devices.map(device => ({ ...device, network_class: 'external' })) });
-    const issuedNewSecret = await commitRecoveryCredential(db, newUserBatch, {
+    const createOwner: Parameters<typeof commitRecoveryCredential>[1] = (tx, owner) => {
+      tx.create(owner.ref, { ...user, network_class: 'external', devices: user.devices.map(device => ({ ...device, network_class: 'external' })) });
+    };
+    const issuedNewSecret = await commitRecoveryCredential(db, createOwner, {
       scope: credentialScope, newAccount: true, userId, deviceId: device_id, walletAddress: wallet_address.toLowerCase(), accountSecret: newAuthSecret,
     });
 
@@ -1794,6 +1765,9 @@ app.post('/v1/users/recover', async (req: Request, res: Response) => {
     });
 
   } catch (error) {
+    if (error instanceof WalletRecoveryStateChanged) {
+      return res.status(409).json({ error: 'Recovery could not proceed because the account changed' });
+    }
     console.error('[Recovery] Error:', error);
     res.status(500).json({ error: 'Recovery failed' });
   }
@@ -3726,7 +3700,10 @@ app.get('/v1/meter/mobile/mailbox', authenticate, async (req: Request, res: Resp
   const after = typeof req.query.after === 'string' ? req.query.after : null;
   const recipient = `human:${userId}`;
   const nowMs = Date.now();
-  if (after === null) await recordMobileMailboxRead(db, recipient, nowMs)
+  if (after === null) await recordMobileMailboxRead(db, recipient, nowMs, async txn => {
+    const auth = await txn.get(db.collection('auth_secrets').doc(userId));
+    return auth.exists && auth.get(ACCOUNT_DELETION_FENCE) !== true;
+  })
     .catch((error: unknown) => console.error('[meter] mailbox presence update failed:', error));
   res.json(await listMailbox(db, recipient, { limit: Number.isFinite(limit) ? limit : 100, afterId: after, nowMs,
     acceptCompressed: req.query.box_codec === 'deflate-raw' }));
@@ -4228,6 +4205,11 @@ app.post('/v1/internal/scheduler/agent-bank-events', async (req, res) => {
       import('./core/commons/public-stats-snapshots')
         .then(({ refreshPublicStatsSnapshots }) => refreshPublicStatsSnapshots(agentBankDeps))
         .catch((error: unknown) => { console.error('[Scheduler] Public snapshot refresh failed:', error); }),
+      drainAccountDeletion({
+        db, invalidateDeviceCache,
+        endBeneficiaryLinkPage: (userId, guard) => endHumanBeneficiaryLinkPage(agentBankDeps, userId, guard),
+        invalidateAuthSecret: userId => cache.deleteUserAuthSecret(userId),
+      }).catch((error: unknown) => { console.error('[Scheduler] Account deletion worker failed:', error); }),
     ]);
     // a burn not provably final past the deadline is STALLED — kept (benefits and all),
     // retried every pass, never revoked on an RPC failure. Page loudly; `system_status/burn_finality`

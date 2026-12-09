@@ -942,6 +942,8 @@
     "cloudBackupKeptTitle": "Cadangan cloud dibiarkan",
     "cloudBackupKeptMsg": "Akun cloud Anda menyimpan cadangan dari sebelum 17 Oktober 2026 yang tidak mencatat milik dompet mana. Itu mungkin satu-satunya cadangan dompet lain, jadi tidak dihapus. Data dompet Anda yang lain telah dihapus.",
     "cloudBackupWalletUnknownMsg": "Perangkat ini tidak mencatat dompet mana yang disimpannya, jadi tidak ada cadangan cloud yang dapat dikaitkan dengannya dan tidak ada yang dihapus. Data lain di perangkat ini telah dihapus.",
+    "relayDeletionPendingTitle": "Penghapusan sedang berlangsung",
+    "relayDeletionPendingMsg": "Provian sedang menghapus data akun Anda. Belum ada data yang dihapus dari perangkat ini. Periksa kembali untuk menyelesaikannya.",
     "relayDeletionFailedTitle": "Penghapusan di server belum selesai",
     "relayDeletionFailedMsg": "Server Provian tidak mengonfirmasi bahwa penghapusan data akun Anda sudah selesai. Sebagian mungkin sudah terhapus. Tidak ada yang dihapus dari ponsel ini.\n\nCoba lagi untuk menyelesaikan penghapusan; mengirimnya lagi aman. Atau hapus ponsel ini saja: sisa data di server Provian akan tetap ada sampai Anda meminta hello@provian.ai untuk menghapusnya.",
     "deleteOnThisPhoneOnly": "Hapus Ponsel Ini Saja",
