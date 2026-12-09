@@ -3,10 +3,10 @@
 import type { LegalDocument } from './legalDocumentTypes';
 
 export const TERMS_DOCUMENT: LegalDocument = {
-  "version": "sha256:414a1ab7bfc315c327193b5c61df6391220a896d599db99727c63ab8daa98ad0",
+  "version": "sha256:84aacd5bc9730ccd33f07c4afb0368270fc47c6703e6b11771925b7f9a48a5c6",
   "title": "Provian Terms of Service",
-  "lastUpdated": "November 26, 2026",
-  "footer": "These Terms of Service are effective as of July 16, 2026.",
+  "lastUpdated": "December 8, 2026",
+  "footer": "These Terms of Service are effective as of December 8, 2026.",
   "blocks": [
     {
       "type": "notice",
@@ -2052,7 +2052,7 @@ export const TERMS_DOCUMENT: LegalDocument = {
       "type": "paragraph",
       "spans": [
         {
-          "text": "The participation burn, earnings percentage and no-earnings contribution are three separately stated amounts in the signed rule. The bootstrap rule setter can raise or lower them prospectively as loss experience accumulates. The applicable rule is published before it takes effect; a later change does not rewrite an earlier month's obligations. These are uses of an earned token inside the network, not a price, purchase or payment for a service. Burned PVT never becomes reserves or company revenue. Contributed PVT belongs to the on-chain member-funded arrangement."
+          "text": "The participation burn, earnings percentage and no-earnings contribution are three separately stated amounts in the signed rule. The bootstrap rule setter can raise or lower them prospectively as restoration history accumulates. The applicable rule is published before it takes effect; a later change does not rewrite an earlier month's obligations. These are uses of an earned token inside the network, not a price, purchase or payment for a service. Burned PVT never becomes reserves or company revenue. Contributed PVT belongs to the on-chain member-funded arrangement."
         }
       ]
     },
@@ -2060,7 +2060,7 @@ export const TERMS_DOCUMENT: LegalDocument = {
       "type": "paragraph",
       "spans": [
         {
-          "text": "A missed month's obligations receive one calendar month of grace. Membership remains protected during that grace month, and making up the missed obligations within it preserves continuity. After grace expires, membership ends. No later catch-up restores a lapsed period. A former member can rejoin at any time and is protected from that day forward; a loss during a lapsed period receives no theft restoration. Leaving ends membership prospectively. One membership includes every address bound to the member's identity, with earned and received PVT treated alike. Membership is optional and intended for holders with enough at stake to justify the standing participation burn. Before rejoining, complete the outstanding participation burn and pool contribution for both protected months, including the grace month, with credit for amounts already burned or contributed. Each month's contribution is 1% of that month's earnings, or 100 PVT if there were no earnings, under that month's signed rule. Months while lapsed remain unprotected and are never charged."
+          "text": "A missed month's obligations receive one calendar month of grace. Members retain recourse during that grace month, and making up the missed obligations within it preserves continuity. After grace expires, membership ends. No later catch-up restores a lapsed period. A former member can rejoin at any time and has recourse from that day forward; a loss during a lapsed period receives no theft restoration. Leaving ends membership prospectively. One membership includes every address bound to the member's identity, with earned and received PVT treated alike. Membership is optional and intended for holders with enough at stake to justify the standing participation burn. Before rejoining, complete the outstanding participation burn and pool contribution for both protected months, including the grace month, with credit for amounts already burned or contributed. Each month's contribution is 1% of that month's earnings, or 100 PVT if there were no earnings, under that month's signed rule. Months while lapsed have no recourse and are never charged."
         }
       ]
     },
@@ -2072,7 +2072,7 @@ export const TERMS_DOCUMENT: LegalDocument = {
       "type": "paragraph",
       "spans": [
         {
-          "text": "A member may submit a restoration request for a recorded loss to a fresh address bound through the recovery process. The pool considers the ownership and transfer history, available signing-device evidence, destinations and counterparties, and prior restoration outcomes. Evidence informs a discretionary determination; no observation or score guarantees acceptance. There are no member-facing holds, amount limits, waiting periods, caps or second confirmations in this determination process. Provian's key holds the separately appointable restoration authority and executes the published rule's output until the Court opens. The role can pass to the Court or governance. Neither the authority alone nor the owner's recovery proof alone can execute a reversal."
+          "text": "A member may submit a restoration request for a recorded loss to a fresh address bound through the recovery process. Until the Court opens, Provian reviews restoration requests and decides what the pool can restore under its published rule. The pool considers the ownership and transfer history, available signing-device evidence, destinations and counterparties, and prior restoration outcomes. Evidence informs a discretionary determination; no observation or score guarantees acceptance. There are no member-facing holds, amount limits, waiting periods, caps or second confirmations in this determination process. Provian's key holds the separately appointable restoration authority and executes the published rule's output until the Court opens. The role can pass to the Court or governance. Neither the authority alone nor the owner's recovery proof alone can execute a reversal."
         }
       ]
     },
