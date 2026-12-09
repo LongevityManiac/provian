@@ -75,6 +75,20 @@
       ]
     },
     {
+      "collectionGroup": "agent_wallets",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "economic_activity_usd",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
       "collectionGroup": "bond_claims",
       "queryScope": "COLLECTION",
       "fields": [
