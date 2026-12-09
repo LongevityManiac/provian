@@ -3724,14 +3724,21 @@ app.post('/v1/meter/mobile/mailbox/ack', authenticate, async (req: Request, res:
 });
 
 const mobileMailboxReceipt = '/v1/meter/mobile/mailbox/receipt';
-app.post(`${mobileMailboxReceipt}/credential`, authenticate, async (req: Request, res: Response) => {
+const mailboxReceiptHandler = (handle: (req: Request, res: Response) => Promise<unknown>) =>
+  (req: Request, res: Response) => {
+    void handle(req, res).catch(() => {
+      bumpOpsCounter('meter.mailbox_receipt_error');
+      if (!res.headersSent) res.status(503).json({ error: 'mailbox_receipt_unavailable' });
+    });
+  };
+app.post(`${mobileMailboxReceipt}/credential`, authenticate, mailboxReceiptHandler(async (req, res) => {
   const { id, device_id: deviceId } = req.user ?? {};
   if (!id || !deviceId) return res.status(401).end();
   const credential = await issueMailboxCredential(db, id, deviceId);
   res.set('Cache-Control', 'private, no-store');
   return credential === null ? res.status(401).end() : res.json(credential);
-});
-app.get(mobileMailboxReceipt, async (req: Request, res: Response) => {
+}));
+app.get(mobileMailboxReceipt, mailboxReceiptHandler(async (req, res) => {
   const principal = await verifyMailboxCredential(db, req.headers.authorization, true);
   if (!principal) return res.status(401).end();
   const recipient = `human:${principal.userId}`;
@@ -3745,8 +3752,8 @@ app.get(mobileMailboxReceipt, async (req: Request, res: Response) => {
   return res.json(await listMailbox(db, recipient, {
     limit: 500, afterId: after, nowMs, acceptCompressed: true, receiptDownload: true,
   }));
-});
-app.post(`${mobileMailboxReceipt}/ack`, async (req: Request, res: Response) => {
+}));
+app.post(`${mobileMailboxReceipt}/ack`, mailboxReceiptHandler(async (req, res) => {
   const principal = await verifyMailboxCredential(db, req.headers.authorization);
   if (!principal) return res.status(401).end();
   const ids: unknown = req.body?.ids;
@@ -3754,7 +3761,7 @@ app.post(`${mobileMailboxReceipt}/ack`, async (req: Request, res: Response) => {
     return res.status(400).end();
   }
   return res.json({ dropped: await ackMailbox(db, `human:${principal.userId}`, ids, true) });
-});
+}));
 
 // =============================================================================
 // AGENT BANK ROUTERS

@@ -345,6 +345,7 @@
     "provian-backend/src/core/meter/ledger-retention.ts": "cd5e9a90d5ac864ef1124982d171a8095a1f90855de9509a114423040d0ca02a",
     "provian-backend/src/core/meter/legacy-migration.test.ts": "9baa2dc0cd60fe16a733ece89dc90480ae76b4535e3c7b2bb5d87a088f1eeb00",
     "provian-backend/src/core/meter/legacy-migration.ts": "ef68dde1571ffccb8ac642756cc96bf000e60fe8d34b2b6b57f86f3b2c4cebd2",
+    "provian-backend/src/core/meter/mailbox-credential.ts": "046e70ac5687220da95fa737a506fffd474917b74e468c64520ccfe5910d1339",
     "provian-backend/src/core/meter/meter-act-key.ts": "c3dcaea179844910d4fce15780b14e4c49733319ba367558ac52794818dc2c34",
     "provian-backend/src/core/meter/meter-act-pages.ts": "2bbb258fef207c4d12c848762741083f99f9f74910bab984db0c4b5bae0c22f6",
     "provian-backend/src/core/meter/meter-anchor-recovery.test.ts": "8f93f862cbf09ab299aedc95c26da7e75bcea24ed7de8fb061cae1450f2606f0",
