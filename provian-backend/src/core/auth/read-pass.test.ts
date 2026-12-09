@@ -28,6 +28,9 @@ describe('read-only sign-in passes', () => {
     ['GET', '/v1/agent/solana-addresses'],
     ['GET', '/v1/agent/wallet/agent-a/external-addresses'],
     ['GET', '/v1/agent/wallet/agent-a/inbox?after=20'],
+    ['GET', '/v1/archive'],
+    ['GET', '/v1/archive/device'],
+    ['GET', '/v1/archive/mobile'],
     ['GET', `/v1/payout/po_${'a'.repeat(40)}`],
     ['POST', '/v1/meter/mobile/batch-proofs'],
   ])('allows the verified read handler %s %s', (method, originalUrl) => {
@@ -42,6 +45,9 @@ describe('read-only sign-in passes', () => {
     ['GET', '/v1/recourse/pool'], // Can enqueue a monthly display refresh.
     ['POST', '/v1/recourse/membership-consents/request-id'],
     ['GET', '/v1/archive/mobile/payments/payment-id'],
+    ['GET', '/v1/archive/payments/payment-id'],
+    ['POST', '/v1/archive/mobile/pay'],
+    ['POST', '/v1/archive/device/parts'],
     ['GET', '/v1/payout/payout-id'],
     ['POST', '/v1/payout/mobile'],
     ['POST', `/v1/payout/po_${'a'.repeat(40)}/advance`],
