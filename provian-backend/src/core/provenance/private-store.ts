@@ -19,6 +19,14 @@ import {Serializer} from '@google-cloud/firestore/build/src/serializer';
 import {compare as compareFirestoreValues,compareUtf8Strings} from '@google-cloud/firestore/build/src/order';
 import {recoverRetainedFields,privateRetentionKey,PRIVATE_RETENTION_STATE_COLLECTION,PRIVATE_RETENTION_STATE_DOC} from './private-retention';
 
+export const PRIVATE_GITHUB_WALLET_LINKS='github_wallet_links_v1';
+const GITHUB_WALLET_LINKS_MIGRATED='github_wallet_links_opaque';
+
+function recordsComplete(collection:string,state:DocumentData|undefined):boolean {
+ return state?.opaque_records_complete===true&&
+  (collection!==PRIVATE_GITHUB_WALLET_LINKS||state[GITHUB_WALLET_LINKS_MIGRATED]===true);
+}
+
 export const PRIVATE_STORE_COLLECTIONS=new Set([
  'recourse_shared_transfers_v1', 'recourse_shared_ledger_cursors_v1', 'recourse_contract_births_v1',
  'recourse_private_issuance_addresses_v1', 'recourse_private_issuance_batches_v1',
@@ -59,7 +67,7 @@ export const PRIVATE_STORE_COLLECTIONS=new Set([
  'commons_thread_messages','commons_human_jobs','commons_human_job_applications','jobs',
  'commons_publication_consents','commons_published_pes','actor_stats_v1','actor_stats_applied','devices',
  'escrows','promises','general_disputes','human_promises','service_installs','forge_deploy_key_attempts_v1','github_webhook_inbox_v1','agent_bank_event_outbox_v1',
- 'agent_inbox_heads_v1','agent_author_mappings','forge_identity_links_v1','webhook_subscriptions','pvt_novelty_counters_v1',
+ 'agent_inbox_heads_v1','agent_author_mappings','forge_identity_links_v1',PRIVATE_GITHUB_WALLET_LINKS,'webhook_subscriptions','pvt_novelty_counters_v1',
 ]);
 export function isPrivateCollection(path:string):boolean{return PRIVATE_STORE_COLLECTIONS.has(path)||/^agent_wallets\/[^/]+\/inbox_v1$/.test(path);}
 const META=Symbol('provian-private-reference');
@@ -227,6 +235,45 @@ export function meterKeyPointerExpired(pointer:DocumentSnapshot,nowMs:number):bo
  return at instanceof Timestamp&&at.toMillis()<=nowMs;
 }
 export function rawPrivateFirestore(db:Firestore):Firestore{return (db as any)[RAW]??db;}
+
+/** Run inside the relay after traffic has moved to the encrypted writer. Each
+ * transaction advances one page and verifies any existing alias before deleting
+ * the clear slot. A concurrent link write or deletion retries against fresh data. */
+export async function migrateGitHubWalletLinks(db:Firestore):Promise<{moved:number;complete:boolean}> {
+ const raw=rawPrivateFirestore(db);
+ const collection=raw.collection(PRIVATE_GITHUB_WALLET_LINKS);
+ const stateRef=raw.collection(PRIVATE_RETENTION_STATE_COLLECTION).doc(PRIVATE_RETENTION_STATE_DOC);
+ return raw.runTransaction(async tx=>{
+  const state=(await tx.get(stateRef)).data();
+  if(state?.opaque_ids_ready!==true||state.opaque_records_complete!==true)return {moved:0,complete:false};
+  if(state[GITHUB_WALLET_LINKS_MIGRATED]===true)return {moved:0,complete:true};
+  const pageSize=50;
+  // Legacy keys start with the numeric GitHub account ID; aliases start with pv1_.
+  const page=await tx.get(collection.where(FieldPath.documentId(),'<','pv1_').limit(pageSize));
+  const moves=[];
+  for(const row of page.docs){
+   const record=decodePrivateRecord(PRIVATE_GITHUB_WALLET_LINKS,row.id,row.data(),raw);
+   const key=privateStorageId(PRIVATE_GITHUB_WALLET_LINKS,record.id);
+   if(record.data.verified_by!=='github_user_oauth'||typeof record.data.github_id!=='string'||
+     !/^[0-9]+$/.test(record.data.github_id)||typeof record.data.wallet_id!=='string'||
+     record.id!==`${record.data.github_id}_${record.data.wallet_id}`){
+    throw new Error('github wallet link migration binding invalid');
+   }
+   const alias=await tx.get(collection.doc(key));
+   if(alias.exists&&(!equality(record.data,decodePrivateRecord(PRIVATE_GITHUB_WALLET_LINKS,key,alias.data()!,raw).data)||
+     alias.get('_provian_store')!==1))throw new Error('github wallet link migration alias conflict');
+   moves.push({row,alias,record});
+  }
+  for(const {row,alias,record} of moves){
+   if(!alias.exists)tx.create(alias.ref,encodePrivateRecord(PRIVATE_GITHUB_WALLET_LINKS,record.id,record.data));
+   tx.delete(row.ref);
+  }
+  const complete=page.size<pageSize;
+  if(complete)tx.update(stateRef,{[GITHUB_WALLET_LINKS_MIGRATED]:true});
+  return {moved:moves.length,complete};
+ });
+}
+
 export function isPrivateFirestore(db:any):boolean{return !!db?.[RAW];}
 function failure(code:number,message:string):Error {return Object.assign(new Error(message),{code});}
 function compare(a:any,b:any):number {
@@ -461,7 +508,7 @@ export function privateFirestore(db:Firestore):Firestore {
   const scope=readSessions.getStore();let complete=false;
   if(scope){
    let pending=scope.get(db);if(!pending){pending=db.collection(PRIVATE_RETENTION_STATE_COLLECTION).doc(PRIVATE_RETENTION_STATE_DOC).get();scope.set(db,pending);}
-   const state=(await pending).data();complete=state?.opaque_ids_ready===true&&state?.opaque_records_complete===true;
+   const state=(await pending).data();complete=state?.opaque_ids_ready===true&&recordsComplete(meta.collection,state);
   }
   return slotSnapshot(meta,await expand(meta,await resolve(meta,read,complete),read,complete));
  };
@@ -473,8 +520,9 @@ export function privateFirestore(db:Firestore):Firestore {
   const state=certificate??await read(db.collection(PRIVATE_RETENTION_STATE_COLLECTION).doc(PRIVATE_RETENTION_STATE_DOC));
   // The final migration scan establishes that every row has this representation. Until then,
   // the native field and encrypted aliases cannot share a safe server-side predicate.
-  const complete=state.data()?.opaque_records_complete===true&&state.data()?.opaque_ids_ready===true;
-  if(state.data()?.opaque_records_complete===true){
+  const indexed=recordsComplete(meta.collection,state.data());
+  const complete=indexed&&state.data()?.opaque_ids_ready===true;
+  if(indexed){
    const predicates=meta.preds.filter(p=>lookupFieldIndexed(meta.collection,p.field)&&!p.field.includes('.')&&p.field!=='__name__'&&
     (p.op==='=='&&scalar(p.value)||p.op==='in'&&Array.isArray(p.value)&&p.value.every(scalar)));
    let disjunctions=1;
@@ -543,7 +591,7 @@ export function privateFirestore(db:Firestore):Firestore {
     // The scan retains logical inputs and version metadata, never a second ciphertext copy.
     const physicalFields=Object.fromEntries(Object.keys(doc.data()).map(k=>[k,k==='_provian_store'?1:null]));
     const thin=new NativeQueryDocumentSnapshot(doc.ref,serializer.encodeFields(physicalFields),doc.readTime,doc.createTime,doc.updateTime);
-    const logical=snapshot(thin,{collection:meta.collection,id:decoded.id,converter:meta.converter,...(state.data()?.opaque_records_complete===true&&!meta.select?{known:{raw:thin,data:decoded.data,...(expanded.packed?{packed:expanded.packed}:{})}}:{})},decoded);
+    const logical=snapshot(thin,{collection:meta.collection,id:decoded.id,converter:meta.converter,...(indexed&&!meta.select?{known:{raw:thin,data:decoded.data,...(expanded.packed?{packed:expanded.packed}:{})}}:{})},decoded);
     if(!meta.preds.every(p=>matches(value(logical,p.field),p))||!orders.every(o=>value(logical,o.field)!==undefined))continue;
     if(meta.start&&cursorCompare(logical,meta.start.values)<(meta.start.inclusive?0:1))continue;
     if(meta.end&&cursorCompare(logical,meta.end.values)>(meta.end.inclusive?0:-1))continue;
@@ -686,7 +734,7 @@ export function privateFirestore(db:Firestore):Firestore {
   if(scope&&!countOnly){
    let pending=scope.get(db);if(!pending){pending=db.collection(PRIVATE_RETENTION_STATE_COLLECTION).doc(PRIVATE_RETENTION_STATE_DOC).get();scope.set(db,pending);}
    const certificate=await pending;
-   if(certificate.get('opaque_ids_ready')===true&&certificate.get('opaque_records_complete')===true){
+   if(certificate.get('opaque_ids_ready')===true&&recordsComplete(meta.collection,certificate.data())){
     let readTime:Timestamp|undefined;
     return queryRead(meta,async(query:FirebaseFirestore.Query)=>{
      if(!readTime){const page=await query.get();readTime=page.readTime;return page;}
@@ -695,7 +743,7 @@ export function privateFirestore(db:Firestore):Firestore {
    }
   }
   const point=await db.collection(PRIVATE_RETENTION_STATE_COLLECTION).doc(PRIVATE_RETENTION_STATE_DOC).get();
-  if(countOnly&&point.data()?.opaque_records_complete===true&&!meta.start&&!meta.end&&
+  if(countOnly&&recordsComplete(meta.collection,point.data())&&!meta.start&&!meta.end&&
    meta.preds.every(p=>lookupFieldIndexed(meta.collection,p.field)&&!p.field.includes('.')&&p.field!=='__name__'&&
     (p.op==='=='&&scalar(p.value)||p.op==='in'&&Array.isArray(p.value)&&p.value.every(scalar)))&&
    meta.orders.every(o=>o.field==='__name__'||meta.preds.some(p=>p.field===o.field))){
@@ -716,22 +764,22 @@ export function privateFirestore(db:Firestore):Firestore {
  const apply=async(tx:any,mutations:Mutation[],reads?:Map<string,Promise<Awaited<ReturnType<typeof resolve>>>>,certificate?:DocumentSnapshot)=>{
   const state=mutations.some(m=>m.ref[META])?(certificate??await tx.get(db.collection(PRIVATE_RETENTION_STATE_COLLECTION).doc(PRIVATE_RETENTION_STATE_DOC))):null;
   const ready=state?.data()?.opaque_ids_ready===true;
-  const complete=ready&&state?.data()?.opaque_records_complete===true;
+  const completeFor=(collection:string)=>ready&&recordsComplete(collection,state?.data());
   const slots=new Map<string,any>();
   for(const m of mutations){const meta=m.ref[META] as RefMeta|undefined;if(meta&&!slots.has(meta.collection+'/'+meta.id)){
    const known=meta.known,pre=m.options?.lastUpdateTime;
    const same=mutations.filter(other=>other.ref[META]?.collection===meta.collection&&other.ref[META]?.id===meta.id);
    if(known?.packed&&(known.packed.transaction===tx||pre?.isEqual(known.packed.raw.updateTime))){
     slots.set(meta.collection+'/'+meta.id,{raw:known.raw,data:known.data,packed:known.packed,legacy:db.collection(meta.collection).doc(meta.id),opaque:db.collection(meta.collection).doc(privateStorageId(meta.collection,meta.id)),duplicate:false,known:true});
-   }else if(complete&&same.length===1&&(m.kind==='create'||m.kind==='set'&&meta.collection!=='meter_act_keys_v1'&&!m.options&&!meta.converter&&!hasTransform(m.data))) {
+   }else if(completeFor(meta.collection)&&same.length===1&&(m.kind==='create'||m.kind==='set'&&meta.collection!=='meter_act_keys_v1'&&!m.options&&!meta.converter&&!hasTransform(m.data))) {
     // A native create is its own atomic absence check; no read of a brand-new body.
     slots.set(meta.collection+'/'+meta.id,{raw:{exists:false},legacy:db.collection(meta.collection).doc(meta.id),opaque:db.collection(meta.collection).doc(privateStorageId(meta.collection,meta.id)),duplicate:false});
    }else if(known&&m.kind==='update'&&pre?.isEqual(known.raw.updateTime)&&same.length===1){
     slots.set(meta.collection+'/'+meta.id,{raw:known.raw,legacy:db.collection(meta.collection).doc(meta.id),opaque:known.raw.ref,duplicate:false,known:true});
-   }else slots.set(meta.collection+'/'+meta.id,await (reads?.get(meta.collection+'/'+meta.id)??resolve(meta,(r:any)=>tx.get(r),complete)));
+   }else slots.set(meta.collection+'/'+meta.id,await (reads?.get(meta.collection+'/'+meta.id)??resolve(meta,(r:any)=>tx.get(r),completeFor(meta.collection))));
   }}
   const packedPages=new Map<string,Promise<ResolvedSlot>>();
-  for(const [key,slot] of slots)if(!slot.packed&&slot.raw.exists){const meta=mutations.find(m=>m.ref[META]&&m.ref[META].collection+'/'+m.ref[META].id===key)!.ref[META];slots.set(key,await expand(meta,slot,(ref)=>tx.get(ref),complete,packedPages,tx));}
+  for(const [key,slot] of slots)if(!slot.packed&&slot.raw.exists){const meta=mutations.find(m=>m.ref[META]&&m.ref[META].collection+'/'+m.ref[META].id===key)!.ref[META];slots.set(key,await expand(meta,slot,(ref)=>tx.get(ref),completeFor(meta.collection),packedPages,tx));}
   const staged=new Map<string,{meta:RefMeta;slot:any;data:any;exists:boolean;created:boolean;deleted:boolean}>();
   // Original reads and all alias reads are complete before ANY underlying write.
   for(const m of mutations){
@@ -781,6 +829,11 @@ export function privateFirestore(db:Firestore):Firestore {
    }
    const physical=slot.raw.exists?slot.raw.ref:(ready?slot.opaque:slot.legacy);
    if(!exists){tx.delete(physical);if(slot.duplicate)tx.delete(slot.legacy);continue;}
+   if(meta.collection===PRIVATE_GITHUB_WALLET_LINKS&&physical.id!==slot.opaque.id){
+    tx.set(slot.opaque,encodePrivateRecord(meta.collection,meta.id,data));
+    if(slot.raw.exists)tx.delete(slot.legacy);
+    continue;
+   }
    const payload=ready||slot.raw.data()?._provian_store===1?encodePrivateRecord(meta.collection,meta.id,data):data;
    if(slot.known){
     // Firestore checks this atomically with every sibling create/update. No stale member can
@@ -825,7 +878,7 @@ export function privateFirestore(db:Firestore):Firestore {
   const certified = (): Promise<DocumentSnapshot> => certificate ??= tx.get(db.collection(PRIVATE_RETENTION_STATE_COLLECTION).doc(PRIVATE_RETENTION_STATE_DOC));
   const cachedRef=async(meta:RefMeta)=>{
    const key=meta.collection+'/'+meta.id;let read=reads.get(key);
-   if(!read){read=(async()=>{const state=(await certified()).data(),complete=state?.opaque_ids_ready===true&&state?.opaque_records_complete===true;return expand(meta,await resolve(meta,(r:any)=>tx.get(r),complete),(ref)=>tx.get(ref),complete,packedPages,tx);})();reads.set(key,read);}
+   if(!read){read=(async()=>{const state=(await certified()).data(),complete=state?.opaque_ids_ready===true&&recordsComplete(meta.collection,state);return expand(meta,await resolve(meta,(r:any)=>tx.get(r),complete),(ref)=>tx.get(ref),complete,packedPages,tx);})();reads.set(key,read);}
    return slotSnapshot(meta,await read);
   };
   const proxy=new Proxy(tx,{get(target,prop){

@@ -5413,13 +5413,15 @@ app.post('/v1/internal/scheduler/purge-transients', async (req, res) => {
     // has no live agent_wallets doc (dead auth-index entries). Aborts itself if
     // the live set can't be read or is empty, so it can never nuke real keys.
     const orphans = await purgeOrphanedApiKeyIndex(db);
+    const { migrateGitHubWalletLinks } = await import('./core/provenance/private-store');
+    const githubWalletLinks = await migrateGitHubWalletLinks(db);
     console.log(
       `[Scheduler] purge-transients deleted ${total}`,
       result.deleted,
       result.capped.length ? `CAPPED: ${result.capped.join(',')}` : '',
       `| api_key_index orphans: ${orphans.aborted ? `ABORTED(${orphans.reason})` : orphans.deleted}`,
     );
-    res.json({ deleted: result.deleted, total, capped: result.capped, api_key_index_orphans: orphans });
+    res.json({ deleted: result.deleted, total, capped: result.capped, api_key_index_orphans: orphans, github_wallet_links: githubWalletLinks });
   } catch (error) {
     console.error('[Scheduler] purge-transients error:', error);
     res.status(500).json({ error: 'Internal server error' });

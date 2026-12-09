@@ -1,6 +1,6 @@
 import {Firestore,FieldValue,FieldPath,Timestamp} from 'firebase-admin/firestore';
 import {randomUUID,createHash} from 'crypto';
-import {privateFirestore,privateStorageId,encodePrivateRecord,decodePrivateRecord} from './private-store';
+import {privateFirestore,privateStorageId,encodePrivateRecord,decodePrivateRecord,migrateGitHubWalletLinks,PRIVATE_GITHUB_WALLET_LINKS} from './private-store';
 import {PRIVATE_RETENTION_STATE_COLLECTION,PRIVATE_RETENTION_STATE_DOC} from './private-retention';
 import {buildActPages,meterActPageId} from '../meter/meter-act-pages';
 import {takeCutoverInventory} from '../pvt/cutover/cutover-inventory';
@@ -25,6 +25,34 @@ suite(' exact logical private storage on real local Firestore',()=>{
   db=privateFirestore(raw);
  });
  afterAll(async()=>{await raw.terminate();if(priorSecret===undefined)delete process.env.RELAY_SIGNING_KEY;else process.env.RELAY_SIGNING_KEY=priorSecret;});
+ it('keeps GitHub links readable during migration and writes and deletes only their encrypted aliases after it',async()=>{
+  const collection=PRIVATE_GITHUB_WALLET_LINKS;
+  const state=raw.collection(PRIVATE_RETENTION_STATE_COLLECTION).doc(PRIVATE_RETENTION_STATE_DOC);
+  const links=db.collection(collection),original=raw.collection(collection);
+  const first={github_id:'32',wallet_id:'wallet-1',verified_by:'github_user_oauth',github_login:'original-login',verified_at:7,revoked_at:null};
+  const second={...first,github_id:'75',wallet_id:'wallet-2'};
+  const third={...first,github_id:'81',wallet_id:'wallet-3'};
+  const firstId='32_wallet-1',secondId='75_wallet-2',thirdId='81_wallet-3';
+  await state.set({opaque_ids_ready:true,opaque_records_complete:true});
+  await original.doc(firstId).set(first);
+  await original.doc(secondId).set(second);
+  expect((await links.where('wallet_id','==',first.wallet_id).get()).docs.map(row=>row.data())).toEqual([first]);
+  await links.doc(secondId).update({verified_at:8});
+  await links.doc(thirdId).create(third);
+  expect((await original.doc(secondId).get()).exists).toBe(false);
+  expect((await original.doc(thirdId).get()).exists).toBe(false);
+  expect(await migrateGitHubWalletLinks(db)).toEqual({moved:1,complete:true});
+  expect(await migrateGitHubWalletLinks(db)).toEqual({moved:0,complete:true});
+  expect((await original.doc(firstId).get()).exists).toBe(false);
+  const alias=original.doc(privateStorageId(collection,firstId));
+  const encoded=(await alias.get()).data()!;
+  expect(encoded._provian_store).toBe(1);
+  expect(JSON.stringify(encoded)).not.toContain(first.github_login);
+  expect((await links.where('wallet_id','==',first.wallet_id).get()).docs.map(row=>row.data())).toEqual([first]);
+  expect((await links.doc(secondId).get()).data()).toEqual({...second,verified_at:8});
+  for(const row of (await links.where('wallet_id','==',first.wallet_id).get()).docs)await row.ref.delete();
+  expect((await alias.get()).exists).toBe(false);
+ });
  it('encodes null-prototype summary counters without leaking or dropping their values',async()=>{
   await ready();const counts=Object.create(null) as Record<string,number>;counts.ai_conversation=3;
   const c='meter_batches_v1',id='null-prototype-summary';
