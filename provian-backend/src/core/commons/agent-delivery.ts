@@ -8,9 +8,12 @@ export const DELIVERY_PAGE = 50;
 const APPROVAL_COLLECTION = 'human_approval_requests_v1';
 const APPROVAL_DELIVERY_STATE = 'commons_delivery_state_v1';
 const APPROVAL_DELIVERY_ORDER = 'approval_order_v1';
-const APPROVAL_ORDER_BACKFILL_PAGE = 100;
+const APPROVAL_ORDER_BACKFILL_PAGE = 20;
 const APPROVAL_ORDER_BACKFILL_PASSES = 8;
-const approvalOrderReady=new WeakSet<Firestore>();
+
+function approvalWriterRevision():string {
+ return process.env.K_REVISION??'local';
+}
 export interface DeliveryEvent { sequence: number; thread_id: string; message_id: string }
 export function deliveryHead(db:Firestore,wallet:string):DocumentReference {
  return rawPrivateFirestore(db).collection(DELIVERY_COLLECTION).doc(isPrivateFirestore(db)?privateStorageId(DELIVERY_COLLECTION,wallet):wallet);
@@ -91,36 +94,55 @@ export async function advancePendingApprovalOrder(db:Firestore,now=Date.now()):P
  if(retention.get('opaque_records_complete')!==true||retention.get('opaque_ids_ready')!==true)return;
  const state=raw.collection(APPROVAL_DELIVERY_STATE).doc(APPROVAL_DELIVERY_ORDER);
  const approvals=db.collection(APPROVAL_COLLECTION);
+ const writerRevision=approvalWriterRevision();
  for(let pass=0;pass<APPROVAL_ORDER_BACKFILL_PASSES;pass++){
   const more=await db.runTransaction(async tx=>{
    const cursor=await tx.get(state);
-   if(cursor.get('ready')===true)return false;
    const begin=cursor.get('start_after_ms');
-   if(typeof begin!=='number'){
-    tx.set(state,{start_after_ms:now+10*60_000});
+   if(cursor.get('writer_revision')!==writerRevision||typeof begin!=='number'){
+    tx.set(state,{writer_revision:writerRevision,start_after_ms:now+10*60_000,phase:'reconcile'});
     return false;
    }
+   if(cursor.get('ready')===true)return false;
    if(now<begin)return false;
+   const progress={writer_revision:writerRevision,start_after_ms:begin};
+   if(cursor.get('phase')==='reconcile'){
+    const previous=cursor.get('after_request');
+    const requestPage=raw.collection(APPROVAL_COLLECTION).orderBy(FieldPath.documentId()).limit(APPROVAL_ORDER_BACKFILL_PAGE);
+    const current=await tx.get(typeof previous==='string'?requestPage.startAfter(previous):requestPage);
+    const projected=current.docs.flatMap(doc=>{
+     const row=decodePrivateRecord(APPROVAL_COLLECTION,doc.id,doc.data(),db);
+     return row.data.relay_delivery&&typeof row.data.agent_wallet_id==='string'
+      ? [{id:row.id,wallet:row.data.agent_wallet_id}] : [];
+    });
+    const oldPointers=await Promise.all(projected.map(row=>tx.get(pendingApprovalRef(db,row.wallet,row.id))));
+    for(const [index,oldPointer] of oldPointers.entries()){
+     if(!oldPointer.exists)tx.update(approvals.doc(projected[index].id),{relay_delivery:FieldValue.delete(),relay_delivery_finished:true});
+    }
+    if(current.size<APPROVAL_ORDER_BACKFILL_PAGE)tx.set(state,{...progress,phase:'populate'});
+    else tx.set(state,{...progress,phase:'reconcile',after_request:current.docs.at(-1)!.id});
+    return true;
+   }
    const afterWallet=cursor.get('after_wallet');
    const afterPointer=cursor.get('after_pointer');
    const wallets=raw.collection(DELIVERY_COLLECTION).orderBy(FieldPath.documentId()).limit(1);
    const first=await tx.get(typeof afterWallet==='string'?wallets.startAfter(afterWallet):wallets);
    const head=first.docs[0];
-   if(!head){tx.set(state,{ready:true});return false;}
+   if(!head){tx.set(state,{...progress,ready:true});return false;}
    const wallet=decodePrivateRecord(DELIVERY_COLLECTION,head.id,head.data(),db).id;
    const pointers=head.ref.collection('pending').orderBy(FieldPath.documentId()).limit(APPROVAL_ORDER_BACKFILL_PAGE);
    const page=await tx.get(typeof afterPointer==='string'?pointers.startAfter(afterPointer):pointers);
    const rows=page.docs.map(doc=>decodePendingApproval(db,doc));
    const requests=await Promise.all(rows.map(row=>tx.get(approvals.doc(row.approval_id))));
    for(const [index,request] of requests.entries()){
-    if(request.get('agent_wallet_id')===wallet&&request.get('relay_delivery_finished')!==true&&!request.get('relay_delivery')){
+    if(request.get('agent_wallet_id')===wallet&&request.get('relay_delivery_finished')!==true){
     tx.update(request.ref,{relay_delivery:pendingDeliveryFields(rows[index])});
     }
    }
    if(page.size<APPROVAL_ORDER_BACKFILL_PAGE){
-    tx.set(state,{start_after_ms:begin,after_wallet:head.id});
+    tx.set(state,{...progress,phase:'populate',after_wallet:head.id});
    }else{
-    tx.set(state,{start_after_ms:begin,after_wallet:afterWallet??null,after_pointer:page.docs.at(-1)!.id});
+    tx.set(state,{...progress,phase:'populate',after_wallet:afterWallet??null,after_pointer:page.docs.at(-1)!.id});
    }
    return true;
   });
@@ -143,9 +165,8 @@ export interface PendingScan {
  */
 export async function scanPendingApprovals(db:Firestore,wallet:string,limit:number):Promise<PendingScan>{
  const raw=rawPrivateFirestore(db);
- if(isPrivateFirestore(db)&&!approvalOrderReady.has(db)
-  &&(await raw.collection(APPROVAL_DELIVERY_STATE).doc(APPROVAL_DELIVERY_ORDER).get()).get('ready')===true)approvalOrderReady.add(db);
- if(approvalOrderReady.has(db)){
+ const state=isPrivateFirestore(db)?await raw.collection(APPROVAL_DELIVERY_STATE).doc(APPROVAL_DELIVERY_ORDER).get():null;
+ if(state?.get('ready')===true&&state.get('writer_revision')===approvalWriterRevision()){
   const ready=await readPrivateOrderPage(db,APPROVAL_COLLECTION,'agent_delivery_due',[wallet],{
    limit,direction:'asc',olderThan:Date.now()+1,
   },(row,id)=>{
@@ -203,7 +224,7 @@ export async function acknowledgeDelivery(db:Firestore,wallet:string,sequence:nu
    project&&resolvedApprovalId?tx.get(approvals.doc(resolvedApprovalId)):undefined,
   ]);
   tx.set(ref,encodeDeliveryRecord(db,DELIVERY_COLLECTION,wallet,{...row,acknowledged:Math.max(sequence,ack)}));
-  if(pending&&(!approvalOrderReady.has(db)||waiting?.get('relay_delivery_finished')!==true)){
+  if(pending&&(!project||waiting?.get('agent_wallet_id')===wallet&&waiting.get('relay_delivery_finished')!==true)){
    const target=pendingApprovalRef(db,wallet,pending.approval_id);
    const fields=pendingDeliveryFields(pending);
    tx.set(target,encodeDeliveryRecord(db,target.path.split('/').slice(0,-1).join('/'),pending.approval_id,{...fields}));

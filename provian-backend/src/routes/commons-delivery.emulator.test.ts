@@ -1,12 +1,12 @@
 /** Integration proof against an isolated Firestore emulator, never production. */
-import {Firestore} from 'firebase-admin/firestore';
+import {FieldValue,Firestore} from 'firebase-admin/firestore';
 import express from 'express';
 import type {Server} from 'http';
 import {createAgentAuthMiddleware} from './middleware/agent-auth';
 import {createThreadsRouter} from './threads';
 import {COMMONS_POLL_IDLE_MS,COMMONS_POLL_DRAIN_MS} from './commons-delivery';
 import {prepareAgentDelivery,acknowledgeDelivery,advancePendingApprovalOrder,deliveryHead,deliverySequence,deliveryWaiting,decodePendingApproval,encodeDeliveryRecord,pendingApprovalRef,scanPendingApprovals,DELIVERY_PAGE,PENDING_SCAN_PAGE} from '../core/commons/agent-delivery';
-import {privateFirestore} from '../core/provenance/private-store';
+import {privateFirestore,privateStorageId} from '../core/provenance/private-store';
 import {PRIVATE_RETENTION_STATE_COLLECTION,PRIVATE_RETENTION_STATE_DOC} from '../core/provenance/private-retention';
 import {generateApiCredentials} from '../core/agent-wallet/api-key';
 import type {AgentBankDeps} from '../core/agent-bank/types';
@@ -124,10 +124,11 @@ integration('Commons poll transport integration',()=>{
   expect((await post('/ack',{sequence,resolved_approval_id:'req_own'})).status).toBe(200);
   expect((await poll(sequence)).approvals).toEqual([]);
   // An approval that now names another agent is a corrupt binding: refused, never delivered.
-  expect((await post('/ack',{sequence,pending})).status).toBe(200);
-  await db.collection('human_approval_requests_v1').doc('req_own').update({agent_wallet_id:'wallet_aw_other'});
+  await db.collection('human_approval_requests_v1').doc('req_foreign').set({agent_wallet_id:wallet,subject_pe_id:'pe_subject',status:'pending',expires_at_ms:Date.now()+100000});
+  expect((await post('/ack',{sequence,pending:{...pending,approval_id:'req_foreign'}})).status).toBe(200);
+  await db.collection('human_approval_requests_v1').doc('req_foreign').update({agent_wallet_id:'wallet_aw_other'});
   expect((await post('/poll',{after:sequence})).status).toBe(403);
-  expect((await post('/ack',{sequence,resolved_approval_id:'req_own'})).status).toBe(200);
+  expect((await post('/ack',{sequence,resolved_approval_id:'req_foreign'})).status).toBe(200);
   measurementPhase='fresh_resume';
   const resumed=await poll(0);expect(resumed.checkpoint.cursor).toBe(sequence);expect(resumed.events).toEqual([]);measurementPhase=null;
  },30_000);
@@ -195,29 +196,42 @@ integration('Commons poll transport integration',()=>{
   const approvals=db.collection('human_approval_requests_v1');
   const legacyId='req_index_legacy';
   const legacy={sequence:1,thread_id:'thr_test',message_id:msg,approval_id:legacyId};
-  await approvals.doc(legacyId).set({request_id:legacyId,agent_wallet_id:active,status:'pending',expires_at_ms:now+600_000});
+  await approvals.doc(legacyId).set({request_id:legacyId,agent_wallet_id:active,status:'pending',expires_at_ms:now+600_000,relay_delivery:legacy});
   const pointer=pendingApprovalRef(db,active,legacyId);
   await pointer.set(encodeDeliveryRecord(db,pointer.parent.path,legacyId,legacy));
   const batch=db.batch();
   for(let index=0;index<205;index++){
    const id=`req_index_${index}`;
-   batch.create(approvals.doc(id),{request_id:id,agent_wallet_id:active,status:'pending',expires_at_ms:now+600_000,
-    relay_delivery:{...legacy,approval_id:id}});
+   const delivery={...legacy,approval_id:id};
+   batch.create(approvals.doc(id),{request_id:id,agent_wallet_id:active,status:'pending',expires_at_ms:now+600_000,relay_delivery:delivery});
+   const oldPointer=pendingApprovalRef(db,active,id);
+   batch.create(oldPointer,encodeDeliveryRecord(db,oldPointer.parent.path,id,delivery));
   }
+  batch.create(approvals.doc('req_stale'),{request_id:'req_stale',agent_wallet_id:active,status:'satisfied',expires_at_ms:now+600_000,
+   relay_delivery:{...legacy,approval_id:'req_stale'}});
   await batch.commit();
+  const gate=raw.collection('commons_delivery_state_v1').doc('approval_order_v1');
+  await gate.set({writer_revision:'previous-relay-revision',ready:true,start_after_ms:0});
   await advancePendingApprovalOrder(db,now);
+  expect((await gate.get()).get('ready')).toBeUndefined();
   await approvals.doc(legacyId).update({status:'satisfied',decision:'approved'});
-  await advancePendingApprovalOrder(db,now+600_000);
-  expect((await raw.collection('commons_delivery_state_v1').doc('approval_order_v1').get()).get('ready')).toBe(true);
+  await raw.collection('human_approval_requests_v1').doc(privateStorageId('human_approval_requests_v1',legacyId))
+   .update({'_provian_order.agent_delivery_due':FieldValue.delete()});
+  for(let pass=0;pass<6;pass++)await advancePendingApprovalOrder(db,now+600_000);
+  expect((await gate.get()).get('ready')).toBe(true);
 
   await scanPendingApprovals(db,active,1);
   measurementPhase='indexed_approval_ready';expect(await deliveryWaiting(db,active)).toBe(true);measurementPhase=null;
-  expect(operations.indexed_approval_ready.reads).toBe(2);
+  expect(operations.indexed_approval_ready.reads).toBe(3);
   expect((await scanPendingApprovals(db,active,5)).ready).toEqual([legacy]);
   await acknowledgeDelivery(db,active,1,undefined,legacyId);
   await acknowledgeDelivery(db,active,1,legacy);
   measurementPhase='indexed_approval_waiting';expect(await deliveryWaiting(db,active)).toBe(false);measurementPhase=null;
-  expect(operations.indexed_approval_waiting.reads).toBe(2);
+  expect(operations.indexed_approval_waiting.reads).toBe(3);
+
+  await approvals.doc(legacyId).delete();
+  await acknowledgeDelivery(db,active,1,legacy);
+  expect((await pointer.get()).exists).toBe(false);
 
   const id='req_index_1';
   await approvals.doc(id).update({expires_at_ms:Date.now()-1});
