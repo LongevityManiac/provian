@@ -178,6 +178,7 @@ import { buildAgentDeviceInstallLines } from './core/agent-bootstrap-script';
 import { mountOpenAPIRoutes } from './routes/openapi';
 import { mountMCPRoutes } from './routes/mcp';
 import { createCommonsRouter } from './routes/commons';
+import { createAnnouncementPreferenceRouter } from './routes/announcement-preference';
 import { createPEProjectionsRouter } from './routes/pe-projections';
 import { createContractRegistryRouter, createContractRegistryPublicRouter } from './routes/contract-registry';
 import { createScamListRouter } from './routes/scam-list';
@@ -1813,6 +1814,8 @@ app.delete('/v1/users/sessions/:device_id', authenticate, async (req: Request, r
     res.status(500).json({ error: 'Internal server error' });
   }
 });
+
+app.use('/v1/users/me/announcement-preference', createAnnouncementPreferenceRouter(db, authenticate));
 
 /**
  * POST /v1/users/:userId/fcm-token

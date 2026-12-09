@@ -3,8 +3,9 @@ import DrainerDetector, { DrainerRisk } from './DrainerDetector';
 import TokenVerifier, { TokenImpersonationResult } from './TokenVerifier';
 import SimulationEngine, { SimulationResult } from '../simulation/SimulationEngine';
 import ApprovalManager from '../approvals/ApprovalManager';
-import AddressHistoryService from '../protection/AddressHistoryService';
+import AddressHistoryService, { type ChainType } from '../protection/AddressHistoryService';
 import { getChainById } from '../chains/evm/config';
+import { SOLANA_CHAIN_ID_SENTINEL } from '../chains/ChainConstants';
 import { KNOWN_SCAM_CONTRACTS, KNOWN_SCAM_DEPLOYERS } from '../../data/scam-contracts';
 import { translate } from '../../i18n/translate';
 
@@ -53,6 +54,11 @@ class RiskEngine {
      */
     async calculateRiskScore(input: RiskInput): Promise<AggregatedRisk> {
         const signals: RiskSignal[] = [];
+        if (input.tx.chainId === SOLANA_CHAIN_ID_SENTINEL) {
+            const recipient = await this.checkLookalike(input.tx.to, 'solana', input.tx.from);
+            return this.aggregateSignals(recipient ? [recipient] : []);
+        }
+
 
         // 1. Drainer Detection
         const drainerResult = await DrainerDetector.detectDrainer(input.tx);
@@ -126,6 +132,21 @@ class RiskEngine {
         return this.aggregateSignals(signals);
     }
 
+    private async checkLookalike(address: string, chain: ChainType, owner?: string): Promise<RiskSignal | null> {
+        const lookalike = await AddressHistoryService.findLookalikeMatch(address, chain, owner);
+        if (lookalike) {
+            const known = lookalike.name ? `"${lookalike.name}" (${lookalike.address})` : lookalike.address;
+            return {
+                source: 'reputation',
+                riskLevel: 'critical',
+                score: 92,
+                details: translate('riskEngine.lookalikeAddress', `This address starts and ends the same as ${known}, an address you've used before - but the middle is different, so it is NOT the same address. This is the classic address-poisoning trick: verify the full address character-by-character, or send to the saved contact instead of a pasted address.`, { known }),
+            };
+        }
+
+        return null;
+    }
+
     private async checkRecipientRisk(address: string, chainId: number): Promise<RiskSignal | null> {
         const lower = address.toLowerCase();
 
@@ -145,22 +166,8 @@ class RiskEngine {
             };
         }
 
-        // Address-poisoning lookalike: an attacker crafts a vanity address
-        // that shares the same visible prefix and suffix as an address this
-        // wallet already trusts (a saved contact or a prior send), then
-        // dusts the wallet so the lookalike shows up in activity. This is
-        // exactly the pattern a truncated "0x1234...5678" display cannot
-        // catch, so it is checked against the full stored address.
-        const lookalike = await AddressHistoryService.findLookalikeMatch(address);
-        if (lookalike) {
-            const known = lookalike.name ? `"${lookalike.name}" (${lookalike.address})` : lookalike.address;
-            return {
-                source: 'reputation',
-                riskLevel: 'critical',
-                score: 92,
-                details: translate('riskEngine.lookalikeAddress', `This address starts and ends the same as ${known}, an address you've used before - but the middle is different, so it is NOT the same address. This is the classic address-poisoning trick: verify the full address character-by-character, or send to the saved contact instead of a pasted address.`, { known }),
-            };
-        }
+        const lookalike = await this.checkLookalike(address, 'evm');
+        if (lookalike) return lookalike;
 
         const isNewRecipient = await AddressHistoryService.isFirstTimeSend(address);
 

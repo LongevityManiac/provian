@@ -23,6 +23,7 @@ export interface WarningCheckParams {
     amount?: number;
     amountUsd?: number;
     recipient?: string;
+    sender?: string;
     contract?: string;
     assetSymbol?: string;
     networkId?: number;
@@ -87,7 +88,7 @@ Never approve unlimited access unless you completely trust the app and understan
 
         // 2. FIRST-TIME SEND WARNING
         if (params.action === 'send' && params.recipient) {
-            const isFirstTime = await AddressHistoryService.isFirstTimeSend(params.recipient);
+            const isFirstTime = await AddressHistoryService.isFirstTimeSend(params.recipient, params.sender);
             const isLargeAmount = (params.amountUsd || 0) >= LARGE_AMOUNT_USD;
 
             if (isFirstTime && isLargeAmount) {

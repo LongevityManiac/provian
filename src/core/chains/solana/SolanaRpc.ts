@@ -329,7 +329,7 @@ export interface SolanaParsedTx {
     } | null;
     transaction: {
         message: {
-            accountKeys: Array<{ pubkey: string } | string>;
+            accountKeys: Array<{ pubkey: string; signer?: boolean } | string>;
             instructions: Array<ParsedInstruction>;
         };
         signatures: string[];

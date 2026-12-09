@@ -1,6 +1,6 @@
 import { ActionTouchable } from '../../components/ScreenActions';
 import i18next from 'i18next';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, ScrollView, Switch, Alert, Linking, Image, Platform, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
@@ -88,6 +88,43 @@ const SettingsScreen = ({ navigation }: any) => {
         agentCommitRequests: true,
         agentShareDataRequests: true,
     });
+
+    const [announcements, setAnnouncements] = useState<boolean | null>(null);
+    const [savingAnnouncements, setSavingAnnouncements] = useState(false);
+    const [announcementsUnavailable, setAnnouncementsUnavailable] = useState(false);
+    const [announcementsRetry, setAnnouncementsRetry] = useState(0);
+    const announcementWrite = useRef(false);
+
+    useEffect(() => {
+        let current = true;
+        setAnnouncements(null);
+        setAnnouncementsUnavailable(false);
+        if (address) {
+            RelayAPIService.getAnnouncementPreference().then(value => {
+                if (current) setAnnouncements(value);
+            }).catch(error => {
+                console.warn('[Settings] Could not load announcement preference:', error);
+                if (current) setAnnouncementsUnavailable(true);
+            });
+        }
+        return () => { current = false; };
+    }, [address, announcementsRetry]);
+
+    const handleAnnouncementsChange = async (enabled: boolean) => {
+        if (announcements === null || announcementWrite.current) return;
+        announcementWrite.current = true;
+        setSavingAnnouncements(true);
+        try {
+            const saved = await RelayAPIService.setAnnouncementPreference(enabled);
+            if (useWalletStore.getState().address === address) setAnnouncements(saved);
+        } catch (error) {
+            console.warn('[Settings] Could not save announcement preference:', error);
+            Alert.alert(t('common.errorTitle'), t('settings.announcementsSaveFailed'));
+        } finally {
+            announcementWrite.current = false;
+            setSavingAnnouncements(false);
+        }
+    };
 
     // Profile avatar
     const [avatar, setAvatar] = useState<AvatarData | undefined>(undefined);
@@ -429,6 +466,7 @@ const SettingsScreen = ({ navigation }: any) => {
             {value !== undefined ? (
                 <Switch
                     value={value}
+                    accessibilityLabel={title}
                     onValueChange={onValueChange || onPress}
                     disabled={disabled}
                     trackColor={{ false: 'rgba(42,48,56,1)', true: 'rgba(74,142,232,0.4)' }}
@@ -562,6 +600,25 @@ const SettingsScreen = ({ navigation }: any) => {
                     value={notificationPrefs.promiseUpdates}
                     onValueChange={(v: boolean) => handleNotificationPrefChange('promiseUpdates', v)}
                 />
+
+                {address && announcements === null && (
+                    <MenuItem
+                        icon="megaphone-outline"
+                        title={t('settings.announcements')}
+                        subtitle={announcementsUnavailable ? t('settings.announcementsLoadFailed') : undefined}
+                        busy={!announcementsUnavailable}
+                        onPress={() => setAnnouncementsRetry(attempt => attempt + 1)}
+                    />
+                )}
+                {address && announcements !== null && (
+                    <MenuItem
+                        icon="megaphone-outline"
+                        title={t('settings.announcements')}
+                        value={announcements}
+                        disabled={savingAnnouncements}
+                        onValueChange={handleAnnouncementsChange}
+                    />
+                )}
 
                 {/* Account */}
                 <Text style={styles.sectionHeader}>{t('settings.accountSection')}</Text>

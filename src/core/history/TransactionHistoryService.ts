@@ -25,6 +25,8 @@ import {
 } from './pvtHistoricalKernels';
 import { isPvtMigrationReceipt, isPvtMintTransfer } from './pvtMintClassifier';
 import { mergeTransactionLists } from './mergeTransactionLists';
+import { solanaOutgoingRecipients } from './solanaOutgoingRecipients';
+import { recordSolanaRecipients } from '../protection/solanaRecipientHistory';
 // EVM (Base/Arb/Op) history via Alchemy; Solana history via Solana RPC
 // (fetchSolanaTransactions). Bitcoin/Tron not supported.
 
@@ -71,6 +73,7 @@ export interface Transaction {
     // for native ETH transfers. Used by isVerifiedToken() to filter spam
     // airdrops by checking the address against VERIFIED_TOKENS.
     contractAddress?: string;
+    solanaVerifiedRecipients?: string[];
     // [Spam filter] Whether this token's contract is in the verified-tokens
     // allowlist for its chain. Computed at parse time so consumers can
     // render badges or filter without re-checking the registry.
@@ -414,6 +417,12 @@ class TransactionHistoryService {
                 const existing = await this.loadCachedTransactions(primaryAddress);
                 const merged = this.mergeTransactions(existing, allTransactions);
                 await this.saveCachedTransactions(primaryAddress, merged);
+                const solana = addressMap.Solana;
+                if (solana && chains.includes('Solana')) {
+                    void this.refreshSolanaRecipientHistory(primaryAddress, solana, merged).catch(error => {
+                        console.warn('[TransactionHistory] Solana recipient history refresh failed:', error);
+                    });
+                }
                 this.lastFetch.set(primaryAddress, Date.now());
             } finally {
                 // [Fix 1F] Clean up in-flight tracking
@@ -480,7 +489,6 @@ class TransactionHistoryService {
             ),
         );
 
-        await recordScan(parsed.every(r => r.status === 'fulfilled' && r.value.parsed !== null));
         const out: Transaction[] = [];
         for (const r of parsed) {
             if (r.status !== 'fulfilled' || !r.value.parsed) continue;
@@ -494,6 +502,10 @@ class TransactionHistoryService {
             );
             if (tx) out.push(tx);
         }
+        // Persist recipients before moving the signature cursor so a failed
+        // local write leaves the same verified chain rows available for retry.
+        await recordSolanaRecipients(address, out.flatMap(tx => tx.solanaVerifiedRecipients ?? []));
+        await recordScan(parsed.every(r => r.status === 'fulfilled' && r.value.parsed !== null));
         return out;
     }
 
@@ -515,6 +527,7 @@ class TransactionHistoryService {
             typeof k === 'string' ? k : k.pubkey,
         );
         const userIdx = accountKeys.indexOf(user);
+
 
         // ── USDC (SPL) delta, owner-based ──
         const ownerUsdc = (
@@ -540,6 +553,7 @@ class TransactionHistoryService {
                 type: received ? 'received' : 'sent',
                 status,
                 chain: 'Solana',
+                solanaVerifiedRecipients: received ? [] : solanaOutgoingRecipients(tx, user),
                 from: received ? counterparty ?? '' : user,
                 to: received ? user : counterparty ?? '',
                 amount: ethers.formatUnits(amountAtomic, usdcDecimals),
@@ -577,6 +591,7 @@ class TransactionHistoryService {
             type: received ? 'received' : 'sent',
             status,
             chain: 'Solana',
+            solanaVerifiedRecipients: received ? [] : solanaOutgoingRecipients(tx, user),
             from: received ? counterparty ?? '' : user,
             to: received ? user : counterparty ?? '',
             amount: ethers.formatUnits(amountAtomic, solDecimals),
@@ -1197,6 +1212,62 @@ class TransactionHistoryService {
 
     private mergeTransactions(existing: Transaction[], incoming: Transaction[]): Transaction[] {
         return mergeTransactionLists(existing, incoming);
+    }
+
+    private readonly solanaRecipientRefreshes = new Map<string, Promise<void>>();
+
+    /** Index verified recipients after a history refresh. Legacy progress is
+     * independent of the transaction cache so this job cannot overwrite a send. */
+    private async refreshSolanaRecipientHistory(cacheOwner: string, wallet: string, cached: Transaction[]): Promise<void> {
+        const progressKey = `provian_solana_recipient_progress:${cacheOwner}:${wallet}`;
+        const isOwnSend = (tx: Transaction) => tx.chain === 'Solana' && tx.type === 'sent' && tx.status === 'confirmed' && tx.from === wallet;
+        if (this.solanaRecipientRefreshes.has(progressKey)) return;
+        const refresh = (async () => {
+            const stored = await AsyncStorage.getItem(progressKey);
+            if (stored === 'done') return;
+            const progress = stored ? JSON.parse(stored) as { after?: string | null; retryAfter?: string | null } : {};
+            const source = cached.filter(isOwnSend).sort((a, b) => a.timestamp - b.timestamp || a.hash.localeCompare(b.hash));
+            const cursorIndex = progress.after ? source.findIndex(tx => tx.hash === progress.after) : -1;
+            const page = source.slice(cursorIndex + 1, cursorIndex + 5);
+            const confirmed = page.filter(tx => tx.id.startsWith('local-')).map(tx => tx.to);
+            const legacy: { tx: Transaction; previousHash: string | null; key: string }[] = [];
+            for (const [index, tx] of page.entries()) {
+                confirmed.push(...(tx.solanaVerifiedRecipients ?? []));
+                if (!tx.id.startsWith('local-') && tx.solanaVerifiedRecipients === undefined) {
+                    const key = `${progressKey}:${tx.hash}`;
+                    if (await AsyncStorage.getItem(key) !== 'checked') {
+                        legacy.push({ tx, previousHash: source[cursorIndex + index]?.hash ?? null, key });
+                    }
+                }
+            }
+            const checked: [string, string][] = [];
+            let retryAfter = progress.retryAfter;
+            if (legacy.length > 0) {
+                const { default: solanaRpc } = await import('../chains/solana/SolanaRpc');
+                const results = await Promise.allSettled(legacy.map(({ tx }) => solanaRpc.getParsedTransaction(tx.hash)));
+                for (const [index, result] of results.entries()) {
+                    const { tx, previousHash, key } = legacy[index];
+                    if (result.status === 'fulfilled' && result.value?.transaction.signatures[0] === tx.hash) {
+                        confirmed.push(...solanaOutgoingRecipients(result.value, wallet));
+                        checked.push([key, 'checked']);
+                    } else if (retryAfter === undefined) {
+                        retryAfter = previousHash;
+                    }
+                }
+            }
+            await recordSolanaRecipients(wallet, confirmed);
+            if (checked.length) await AsyncStorage.multiSet(checked);
+            const last = page.at(-1);
+            const more = last && source.length > cursorIndex + 1 + page.length;
+            const next = more ? { after: last.hash, retryAfter } : retryAfter !== undefined ? { after: retryAfter } : null;
+            await AsyncStorage.setItem(progressKey, next ? JSON.stringify(next) : 'done');
+        })();
+        this.solanaRecipientRefreshes.set(progressKey, refresh);
+        try {
+            await refresh;
+        } finally {
+            this.solanaRecipientRefreshes.delete(progressKey);
+        }
     }
 
     private async loadCachedTransactions(address: string): Promise<Transaction[]> {

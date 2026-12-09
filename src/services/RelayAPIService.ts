@@ -1416,6 +1416,26 @@ class RelayAPIService {
         }
     }
 
+    async getAnnouncementPreference(): Promise<boolean> {
+        return this.requestAnnouncementPreference();
+    }
+
+    async setAnnouncementPreference(enabled: boolean): Promise<boolean> {
+        return this.requestAnnouncementPreference(enabled);
+    }
+
+    private async requestAnnouncementPreference(enabled?: boolean): Promise<boolean> {
+        const options = enabled === undefined ? {} : {
+            method: 'PUT',
+            body: JSON.stringify({ announcements: enabled }),
+        };
+        const response = await this.makeAuthenticatedRequest('/v1/users/me/announcement-preference', options);
+        if (!response.ok) throw new Error(`Announcement preference returned HTTP ${response.status}`);
+        const result = await response.json() as { announcements?: unknown };
+        if (typeof result.announcements !== 'boolean') throw new Error('Invalid announcement preference');
+        return result.announcements;
+    }
+
     /**
      * Register FCM token with the backend for push notifications.
      *

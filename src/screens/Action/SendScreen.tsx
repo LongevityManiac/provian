@@ -500,6 +500,7 @@ const SendScreen = ({ navigation, route }: any) => {
                 amount: numericAmount, // the canonical amount — the one that is sent
                 amountUsd: getAmountUsd(numericAmount),
                 recipient: recipientAddress,
+                sender: asset.chain === 'Solana' ? solanaAddress ?? undefined : undefined,
                 assetSymbol: asset.symbol,
                 networkId: currentChainId,
                 userBalance: parseFloat(asset.balance.replace(/,/g, '')),
@@ -526,9 +527,10 @@ const SendScreen = ({ navigation, route }: any) => {
             // 2c. RiskEngine - drainer + token impersonation + recipient reputation.
             // Surfaced as warnings so the user sees them in the same flow.
             try {
+                const isSolana = asset.chain === 'Solana';
                 const riskInput = {
                     tx: {
-                        from: address || '',
+                        from: (isSolana ? solanaAddress : address) || '',
                         to: recipientAddress,
                         data: '0x',
                         value: canonical.value,
@@ -557,7 +559,7 @@ const SendScreen = ({ navigation, route }: any) => {
             }
 
             // 3. Get recipient display info
-            const displayInfo = await AddressHistoryService.formatAddressForDisplay(recipientAddress);
+            const displayInfo = await AddressHistoryService.formatAddressForDisplay(recipientAddress, asset.chain === 'Solana' ? solanaAddress ?? undefined : undefined);
             setRecipientDisplay(displayInfo);
 
             // 4. Check if there are blocking warnings
@@ -871,7 +873,10 @@ const SendScreen = ({ navigation, route }: any) => {
 
                     // 5. Record sent address (also non-fatal)
                     try {
-                        await AddressHistoryService.recordSend(recipientAddress, getAmountUsd());
+                        const details = asset.chain === 'Solana' && solanaAddress
+                            ? { amount: Number(amount), asset: asset.symbol, chain: 'solana' as const, sender: solanaAddress, txHash }
+                            : undefined;
+                        await AddressHistoryService.recordSend(recipientAddress, getAmountUsd(), details);
                     } catch (recErr) {
                         console.error('[Send] Address history write failed (non-fatal):', recErr);
                     }

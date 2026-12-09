@@ -37,7 +37,7 @@ export function scanSendReviewGuard(src: string): string[] {
         ['handleContinue', cont, 'recipient: recipientAddress,', 2], // PolicyEngine + UserProtectionManager
         ['handleContinue', cont, 'to: recipientAddress,', 1], // RiskEngine
         ['handleContinue', cont, 'recipientAddress.toLowerCase() === address.toLowerCase()', 1], // self-send
-        ['handleContinue', cont, 'formatAddressForDisplay(recipientAddress)', 1],
+        ['handleContinue', cont, 'formatAddressForDisplay(recipientAddress,', 1],
         ['handleConfirm', conf, 'to: recipientAddress,', 5], // every chain send
         ['handleConfirm', conf, 'recipient: recipientAddress,', 1], // the offline queue
         ['handleConfirm', conf, 'counterparty: recipientAddress,', 1], // the PE
@@ -100,9 +100,9 @@ describe('SendScreen — one recipient address, one reviewed send (source scan)'
     });
 
     it('RED: a check reading the raw recipient text is detected', () => {
-        const old = src.replace("formatAddressForDisplay(recipientAddress)", "formatAddressForDisplay(recipient)");
+        const old = src.replace("formatAddressForDisplay(recipientAddress,", "formatAddressForDisplay(recipient,");
         expect(old).not.toBe(src);
-        expect(scanSendReviewGuard(old)).toContain('handleContinue must read recipientAddress: "formatAddressForDisplay(recipientAddress)" found 0, expected at least 1');
+        expect(scanSendReviewGuard(old)).toContain('handleContinue must read recipientAddress: "formatAddressForDisplay(recipientAddress," found 0, expected at least 1');
         const trimmed = src.replace("counterparty: recipientAddress,", "counterparty: recipient.trim(),");
         expect(scanSendReviewGuard(trimmed)).toContain('a check or send reads the raw recipient text instead of recipientAddress');
     });

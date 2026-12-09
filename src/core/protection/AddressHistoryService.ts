@@ -1,11 +1,21 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { translate } from '../../i18n/translate';
+import { isValidSolanaAddress } from '../chains/AddressValidator';
+import { findKnownSolanaLookalike, recordSolanaRecipients, solanaDisplayEnds } from './solanaRecipientHistory';
 
 const STORAGE_KEY = 'provian_sent_addresses';
 const CONTACTS_KEY = 'provian_contacts';
 const SEND_HISTORY_KEY = 'provian_send_history';
 
-export type ChainType = 'evm';
+export type ChainType = 'evm' | 'solana';
+
+function normalizeAddress(address: string, chain: ChainType): string {
+    return chain === 'solana' ? address : address.toLowerCase();
+}
+
+function addressKey(address: string, chain: ChainType, sender?: string): string {
+    return `${chain}:${sender ? sender + ':' : ''}${normalizeAddress(address, chain)}`;
+}
 
 export interface SentAddressRecord {
     address: string;
@@ -13,6 +23,7 @@ export interface SentAddressRecord {
     sendCount: number;
     totalAmountUsd: number;
     chain?: ChainType;
+    sender?: string;
 }
 
 export interface SendHistoryItem {
@@ -52,6 +63,7 @@ class AddressHistoryService {
     private static instance: AddressHistoryService;
     private addressHistory: Map<string, SentAddressRecord> = new Map();
     private contacts: Map<string, Contact> = new Map();
+    private solanaContactsByEnds = new Map<string, LookalikeMatch[]>();
     private sendHistory: SendHistoryItem[] = [];
     private loaded = false;
 
@@ -76,12 +88,13 @@ class AddressHistoryService {
 
             if (historyData) {
                 const records: SentAddressRecord[] = JSON.parse(historyData);
-                records.forEach(r => this.addressHistory.set(r.address.toLowerCase(), r));
+                records.forEach(r => this.addressHistory.set(addressKey(r.address, r.chain ?? 'evm', r.sender), r));
             }
 
             if (contactsData) {
                 const contacts: Contact[] = JSON.parse(contactsData);
-                contacts.forEach(c => this.contacts.set(c.address.toLowerCase(), c));
+                contacts.forEach(c => this.contacts.set(addressKey(c.address, c.chain ?? 'evm'), c));
+                this.indexSolanaContacts();
             }
 
             if (sendHistoryData) {
@@ -117,8 +130,8 @@ class AddressHistoryService {
     /**
      * Detect chain type from address format
      */
-    detectChainFromAddress(_address: string): ChainType {
-        return 'evm';
+    detectChainFromAddress(address: string): ChainType {
+        return isValidSolanaAddress(address) ? 'solana' : 'evm';
     }
 
     // ==================== ADDRESS HISTORY ====================
@@ -126,17 +139,17 @@ class AddressHistoryService {
     /**
      * Check if this is the first time sending to an address
      */
-    async isFirstTimeSend(address: string): Promise<boolean> {
-        await this.ensureLoaded();
-        return !this.addressHistory.has(address.toLowerCase());
+    async isFirstTimeSend(address: string, sender?: string): Promise<boolean> {
+        return (await this.getAddressHistory(address, sender)) === null;
     }
 
     /**
      * Get send history for an address
      */
-    async getAddressHistory(address: string): Promise<SentAddressRecord | null> {
+    async getAddressHistory(address: string, sender?: string): Promise<SentAddressRecord | null> {
         await this.ensureLoaded();
-        return this.addressHistory.get(address.toLowerCase()) || null;
+        const chain = this.detectChainFromAddress(address);
+        return this.addressHistory.get(addressKey(address, chain, chain === 'solana' ? sender : undefined)) ?? null;
     }
 
     /**
@@ -145,13 +158,15 @@ class AddressHistoryService {
     async recordSend(
         address: string,
         amountUsd: number,
-        details?: { amount: number; asset: string; chain: ChainType; txHash?: string }
+        details?: { amount: number; asset: string; chain: ChainType; txHash?: string; sender?: string }
     ): Promise<void> {
         await this.ensureLoaded();
 
-        const normalizedAddress = address.toLowerCase();
-        const chain = details?.chain || this.detectChainFromAddress(address);
-        const existing = this.addressHistory.get(normalizedAddress);
+        const chain = details?.chain ?? this.detectChainFromAddress(address);
+        const normalizedAddress = normalizeAddress(address, chain);
+        const sender = chain === 'solana' ? details?.sender : undefined;
+        const key = addressKey(address, chain, sender);
+        const existing = this.addressHistory.get(key);
 
         if (existing) {
             existing.lastSentAt = Date.now();
@@ -159,12 +174,13 @@ class AddressHistoryService {
             existing.totalAmountUsd += amountUsd;
             existing.chain = chain;
         } else {
-            this.addressHistory.set(normalizedAddress, {
+            this.addressHistory.set(key, {
                 address: normalizedAddress,
                 lastSentAt: Date.now(),
                 sendCount: 1,
                 totalAmountUsd: amountUsd,
                 chain,
+                ...(sender ? { sender } : {}),
             });
         }
 
@@ -187,6 +203,7 @@ class AddressHistoryService {
             }
         }
 
+        if (sender) await recordSolanaRecipients(sender, [normalizedAddress]);
         await this.save();
     }
 
@@ -202,7 +219,7 @@ class AddressHistoryService {
 
         // Merge with contact info if available
         return records.map(record => {
-            const contact = this.contacts.get(record.address.toLowerCase());
+            const contact = this.contacts.get(addressKey(record.address, record.chain ?? 'evm'));
             return {
                 id: contact?.id || record.address,
                 address: record.address,
@@ -222,8 +239,8 @@ class AddressHistoryService {
      */
     async getSendHistoryForAddress(address: string): Promise<SendHistoryItem[]> {
         await this.ensureLoaded();
-        const normalizedAddress = address.toLowerCase();
-        return this.sendHistory.filter(item => item.address === normalizedAddress);
+        const chain = this.detectChainFromAddress(address);
+        return this.sendHistory.filter(item => item.chain === chain && item.address === normalizeAddress(address, chain));
     }
 
     /**
@@ -239,30 +256,49 @@ class AddressHistoryService {
      * Returns null when the candidate exactly matches a known address (not
      * a lookalike - it IS the known address) or when nothing resembles it.
      */
-    async findLookalikeMatch(candidate: string): Promise<LookalikeMatch | null> {
+    async findLookalikeMatch(candidate: string, chain = this.detectChainFromAddress(candidate), sender?: string): Promise<LookalikeMatch | null> {
         await this.ensureLoaded();
 
-        const normalizedCandidate = candidate.toLowerCase();
-        if (normalizedCandidate.length < 10) return null;
-
-        const prefix = normalizedCandidate.slice(0, 6);
-        const suffix = normalizedCandidate.slice(-4);
-
-        const knownAddresses = new Set<string>([
-            ...this.addressHistory.keys(),
-            ...this.contacts.keys(),
-        ]);
-
-        for (const known of knownAddresses) {
-            if (known === normalizedCandidate) continue;
-            if (known.length < 10) continue;
-            if (known.slice(0, 6) === prefix && known.slice(-4) === suffix) {
-                const contact = this.contacts.get(known);
-                return { address: known, name: contact?.name };
-            }
+        if (chain === 'solana') {
+            if (!isValidSolanaAddress(candidate)) return null;
+            const saved = this.solanaContactsByEnds.get(solanaDisplayEnds(candidate))?.find(entry => entry.address !== candidate);
+            if (saved) return saved;
+            const address = sender ? await findKnownSolanaLookalike(sender, candidate) : null;
+            return address ? { address } : null;
         }
 
+        const normalized = normalizeAddress(candidate, chain);
+        if (normalized.length < 10) return null;
+        const prefix = normalized.slice(0, 6);
+        const suffix = normalized.slice(-4);
+        const keys = new Set([...this.addressHistory.keys(), ...this.contacts.keys()]);
+        for (const key of keys) {
+            if (!key.startsWith('evm:')) continue;
+            const address = key.slice(4);
+            if (address !== normalized && address.length >= 10 && address.startsWith(prefix) && address.endsWith(suffix)) {
+                return { address, name: this.contacts.get(key)?.name };
+            }
+        }
         return null;
+    }
+
+    private indexSolanaContacts(): void {
+        this.solanaContactsByEnds.clear();
+        for (const contact of this.contacts.values()) {
+            const addresses = [{ address: contact.address, chain: contact.chain }, ...(contact.additionalAddresses ?? [])];
+            for (const { address, chain } of addresses) {
+                if (chain !== 'solana' || !isValidSolanaAddress(address)) continue;
+                const key = solanaDisplayEnds(address);
+                const bucket = this.solanaContactsByEnds.get(key) ?? [];
+                if (bucket.length < 2 && !bucket.some(entry => entry.address === address)) bucket.push({ address, name: contact.name });
+                this.solanaContactsByEnds.set(key, bucket);
+            }
+        }
+    }
+
+    private contactKey(address: string): string {
+        const current = addressKey(address, this.detectChainFromAddress(address));
+        return this.contacts.has(current) ? current : addressKey(address, 'evm');
     }
 
     // ==================== CONTACTS ====================
@@ -272,7 +308,7 @@ class AddressHistoryService {
      */
     async getContact(address: string): Promise<Contact | null> {
         await this.ensureLoaded();
-        return this.contacts.get(address.toLowerCase()) || null;
+        return this.contacts.get(this.contactKey(address)) || null;
     }
 
     /**
@@ -280,7 +316,7 @@ class AddressHistoryService {
      */
     async getContactName(address: string): Promise<string | null> {
         await this.ensureLoaded();
-        const contact = this.contacts.get(address.toLowerCase());
+        const contact = this.contacts.get(addressKey(address, this.detectChainFromAddress(address)));
         return contact?.name || null;
     }
 
@@ -290,9 +326,10 @@ class AddressHistoryService {
     async saveContact(address: string, name: string, chain?: ChainType): Promise<Contact> {
         await this.ensureLoaded();
 
-        const normalizedAddress = address.toLowerCase();
-        const detectedChain = chain || this.detectChainFromAddress(address);
-        const existing = this.contacts.get(normalizedAddress);
+        const detectedChain = chain ?? this.detectChainFromAddress(address);
+        const normalizedAddress = normalizeAddress(address, detectedChain);
+        const key = addressKey(address, detectedChain);
+        const existing = this.contacts.get(key);
 
         const contact: Contact = {
             id: existing?.id || this.generateId(),
@@ -304,7 +341,8 @@ class AddressHistoryService {
             additionalAddresses: existing?.additionalAddresses,
         };
 
-        this.contacts.set(normalizedAddress, contact);
+        this.contacts.set(key, contact);
+        this.indexSolanaContacts();
         await this.save();
 
         return contact;
@@ -316,16 +354,21 @@ class AddressHistoryService {
     async updateContact(address: string, updates: Partial<Pick<Contact, 'name' | 'isFavorite' | 'chain'>>): Promise<Contact | null> {
         await this.ensureLoaded();
 
-        const normalizedAddress = address.toLowerCase();
-        const contact = this.contacts.get(normalizedAddress);
+        const key = this.contactKey(address);
+        const contact = this.contacts.get(key);
 
         if (!contact) return null;
 
         if (updates.name !== undefined) contact.name = updates.name;
         if (updates.isFavorite !== undefined) contact.isFavorite = updates.isFavorite;
-        if (updates.chain !== undefined) contact.chain = updates.chain;
+        if (updates.chain !== undefined && updates.chain !== contact.chain) {
+            this.contacts.delete(key);
+            contact.chain = updates.chain;
+            contact.address = normalizeAddress(address, updates.chain);
+        }
 
-        this.contacts.set(normalizedAddress, contact);
+        this.contacts.set(addressKey(contact.address, contact.chain ?? 'evm'), contact);
+        this.indexSolanaContacts();
         await this.save();
 
         return contact;
@@ -337,11 +380,12 @@ class AddressHistoryService {
     async deleteContact(address: string): Promise<boolean> {
         await this.ensureLoaded();
 
-        const normalizedAddress = address.toLowerCase();
-        const existed = this.contacts.has(normalizedAddress);
+        const key = this.contactKey(address);
+        const existed = this.contacts.has(key);
 
         if (existed) {
-            this.contacts.delete(normalizedAddress);
+            this.contacts.delete(key);
+            this.indexSolanaContacts();
             await this.save();
         }
 
@@ -354,8 +398,7 @@ class AddressHistoryService {
     async addAddressToContact(contactAddress: string, newAddress: string, chain: ChainType): Promise<Contact | null> {
         await this.ensureLoaded();
 
-        const normalizedAddress = contactAddress.toLowerCase();
-        const contact = this.contacts.get(normalizedAddress);
+        const contact = this.contacts.get(this.contactKey(contactAddress));
 
         if (!contact) return null;
 
@@ -365,14 +408,15 @@ class AddressHistoryService {
 
         // Check if address already exists
         const exists = contact.additionalAddresses.some(
-            a => a.address.toLowerCase() === newAddress.toLowerCase()
+            a => a.chain === chain && normalizeAddress(a.address, chain) === normalizeAddress(newAddress, chain)
         );
 
         if (!exists) {
             contact.additionalAddresses.push({
-                address: newAddress.toLowerCase(),
+                address: normalizeAddress(newAddress, chain),
                 chain,
             });
+            this.indexSolanaContacts();
             await this.save();
         }
 
@@ -396,7 +440,7 @@ class AddressHistoryService {
         await this.ensureLoaded();
 
         return Array.from(this.contacts.values()).map(contact => {
-            const history = this.addressHistory.get(contact.address.toLowerCase());
+            const history = this.addressHistory.get(addressKey(contact.address, contact.chain ?? 'evm'));
             return {
                 ...contact,
                 lastSentAt: history?.lastSentAt,
@@ -415,7 +459,7 @@ class AddressHistoryService {
         return Array.from(this.contacts.values())
             .filter(c => c.isFavorite)
             .map(contact => {
-                const history = this.addressHistory.get(contact.address.toLowerCase());
+                const history = this.addressHistory.get(addressKey(contact.address, contact.chain ?? 'evm'));
                 return {
                     ...contact,
                     lastSentAt: history?.lastSentAt,
@@ -432,13 +476,13 @@ class AddressHistoryService {
     async toggleFavorite(address: string): Promise<boolean> {
         await this.ensureLoaded();
 
-        const normalizedAddress = address.toLowerCase();
-        const contact = this.contacts.get(normalizedAddress);
+        const key = this.contactKey(address);
+        const contact = this.contacts.get(key);
 
         if (!contact) return false;
 
         contact.isFavorite = !contact.isFavorite;
-        this.contacts.set(normalizedAddress, contact);
+        this.contacts.set(key, contact);
         await this.save();
 
         return contact.isFavorite;
@@ -457,10 +501,10 @@ class AddressHistoryService {
         return Array.from(this.contacts.values())
             .filter(contact =>
                 contact.name.toLowerCase().includes(lowerQuery) ||
-                contact.address.toLowerCase().includes(lowerQuery)
+                (contact.chain === 'solana' ? contact.address.includes(query) : contact.address.toLowerCase().includes(lowerQuery))
             )
             .map(contact => {
-                const history = this.addressHistory.get(contact.address.toLowerCase());
+                const history = this.addressHistory.get(addressKey(contact.address, contact.chain ?? 'evm'));
                 return {
                     ...contact,
                     lastSentAt: history?.lastSentAt,
@@ -475,7 +519,7 @@ class AddressHistoryService {
      */
     async isContact(address: string): Promise<boolean> {
         await this.ensureLoaded();
-        return this.contacts.has(address.toLowerCase());
+        return this.contacts.has(addressKey(address, this.detectChainFromAddress(address)));
     }
 
     // ==================== DISPLAY HELPERS ====================
@@ -483,11 +527,11 @@ class AddressHistoryService {
     /**
      * Format address for display - show contact name or truncated address
      */
-    async formatAddressForDisplay(address: string): Promise<{ display: string; isContact: boolean; isNew: boolean }> {
+    async formatAddressForDisplay(address: string, sender?: string): Promise<{ display: string; isContact: boolean; isNew: boolean }> {
         await this.ensureLoaded();
 
         const contactName = await this.getContactName(address);
-        const isFirstTime = await this.isFirstTimeSend(address);
+        const isFirstTime = await this.isFirstTimeSend(address, sender);
 
         if (contactName) {
             return {
@@ -513,6 +557,7 @@ class AddressHistoryService {
     getChainDisplayName(chain: ChainType | undefined): string {
         switch (chain) {
             case 'evm': return 'Ethereum/EVM';
+            case 'solana': return 'Solana';
             default: return 'Unknown';
         }
     }
