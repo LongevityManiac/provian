@@ -3,8 +3,15 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { hexToBytes, randomBytes } from '@noble/hashes/utils';
 import { withBiometricAction, assertBiometricAction, type BiometricAction } from '../../security/biometricAction';
-const { memory, lifecycle } = vi.hoisted(() => ({ memory: new Map<string,string>(), lifecycle: { state: 'active', listeners: new Set<(state: string) => void>() } }));
-vi.mock('expo-modules-core', async importOriginal => ({ ...(await importOriginal<typeof import('expo-modules-core')>()), requireOptionalNativeModule: () => null }));
+const { memory, lifecycle, wallet, receipt } = vi.hoisted(() => ({
+    memory: new Map<string,string>(), lifecycle: { state: 'active', listeners: new Set<(state: string) => void>() },
+    wallet: { address: '0x' + '11'.repeat(20), isAuthenticated: false, termsAcceptedVersion: '', privacyAcceptedVersion: '' },
+    receipt: { needsCredential: vi.fn(async () => true), install: vi.fn(async () => undefined), receive: vi.fn(async () => 0) },
+}));
+vi.mock('expo-modules-core', async importOriginal => ({
+    ...(await importOriginal<typeof import('expo-modules-core')>()),
+    requireOptionalNativeModule: (name: string) => name === 'ProvianMailboxBackground' ? receipt : null,
+}));
 vi.mock('react-native', () => ({ Platform: { OS: 'android' }, NativeModules: {}, AppState: {
     get currentState() { return lifecycle.state; },
     addEventListener: (_event: string, listener: (state: string) => void) => { lifecycle.listeners.add(listener); return { remove: () => lifecycle.listeners.delete(listener) }; },
@@ -24,7 +31,7 @@ vi.mock('../../provenance/ProvenanceEnvelopeManager', () => ({ default: {
 } }));
 vi.mock('../../../services/NotificationService', () => ({ default: { getBackendUrl: async () => 'https://relay.test', getPushToken: async () => null } }));
 vi.mock('../../network/apiFetch', () => ({ apiFetch: vi.fn(), default: vi.fn() }));
-vi.mock('../../../store/walletStore', () => ({ useWalletStore: { getState: () => ({ address: '0x' + '11'.repeat(20) }) } }));
+vi.mock('../../../store/walletStore', () => ({ useWalletStore: { getState: () => wallet } }));
 import SeedManager from '../../wallet/SeedManager';
 import PECloudSync from '../../provenance/PECloudSync';
 import RelayAPIService from '../../../services/RelayAPIService';
@@ -33,7 +40,8 @@ import { MemoryCloudFiles } from '../cloudFiles';
 import { MemoryMeterFiles } from '../meterFiles';
 import { PhoneMeter, type KeyValue } from '../phoneMeter';
 import { PeCloudBackup, deriveArchiveKey, type BackupKeyProvider } from '../peCloudBackup';
-import { meterTransportForAction, restoreMyPes, backUpMyPes, onWalletUnlocked, lastUnlockMaintenanceReport, runUnlockStep } from '../phoneMeterRuntime';
+import { meterTransportForAction, restoreMyPes, backUpMyPes, onWalletUnlocked, lastUnlockMaintenanceReport, runUnlockStep, kickMailboxReceiver } from '../phoneMeterRuntime';
+import { acceptedLegalVersions } from '../../legal/legalAcceptance';
 import { FakeRelay, openStore, recordPes, envelope, T0 } from './meterTestkit';
 
 const phrase = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
@@ -57,6 +65,8 @@ function newMeter(cloud: MemoryCloudFiles, restored: unknown[] = []) {
 }
 beforeEach(async () => {
     lifecycle.state = 'active';
+    Object.assign(wallet, { isAuthenticated: false, termsAcceptedVersion: '', privacyAcceptedVersion: '' });
+    receipt.install.mockClear();
     vi.restoreAllMocks(); memory.clear(); vi.mocked(apiFetch).mockReset(); vi.mocked(SeedManager.getMnemonic).mockClear();
     (PECloudSync as unknown as { encryptionKey: string | null }).encryptionKey = null;
     await AsyncStorage.setItem('provian_pe_encryption_salt', localSalt);
@@ -73,6 +83,22 @@ async function foreignBackup() {
     return cloud;
 }
 describe('meter operations retain one explicit approval', () => {
+    it('enrolls after legal acceptance in the same foreground, using the current approval when offered', async () => {
+        const grant = { credential: 'mb1.test', scope: 'a'.repeat(64), renew_at_ms: 42 };
+        const request = vi.spyOn(RelayAPIService, 'meterRequest').mockResolvedValue({ status: 200, body: grant, error: null });
+        await kickMailboxReceiver();
+        expect(request).not.toHaveBeenCalled();
+        wallet.isAuthenticated = true;
+        await kickMailboxReceiver();
+        expect(request).not.toHaveBeenCalled();
+        Object.assign(wallet, acceptedLegalVersions());
+        await withBiometricAction('Unlock', async action => {
+            await kickMailboxReceiver(action);
+            await vi.waitFor(() => expect(receipt.install).toHaveBeenCalledWith(grant.credential, grant.scope, 'https://relay.test', 42));
+            expect(request).toHaveBeenCalledWith('POST', '/v1/meter/mobile/mailbox/receipt/credential',
+                JSON.stringify({ cloud_backup: true }), undefined, action);
+        });
+    });
     it('restores a foreign-salt backup inside the already running action without queueing a second authentication', async () => {
         const cloud = await foreignBackup(), restored: unknown[] = [], meter = newMeter(cloud, restored);
         let approved!: BiometricAction;

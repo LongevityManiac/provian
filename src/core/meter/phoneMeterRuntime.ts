@@ -27,6 +27,7 @@ import type { PhonePeExportProgress, PhonePeExportResult } from './phoneExport';
 import type { ProvenanceEnvelope } from '../provenance/types';
 import { translate } from '../../i18n/translate';
 import { refreshBackgroundMailbox, stagedMailbox, stopBackgroundMailbox } from './mailboxBackground';
+import { legalAcceptanceCurrent } from '../legal/legalAcceptance';
 
 const MESSAGE_KEY_PUBLISHED_KEY = 'provian_meter_message_key_published_v1';
 const mailboxKeyReason = (): string => translate('biometricPrompts.openAgentRecords', 'Open the records your agents sent you');
@@ -330,6 +331,9 @@ export async function onWalletUnlocked(
     const report: UnlockStepReport[] = [];
     lastUnlockReport = report;
     const started = Date.now();
+    // Provision with the current approval while relay renewal and cloud work run independently.
+    // A person can put the phone away as soon as the wallet opens.
+    if (isBiometricActionValid(biometricAction)) void kickMailboxReceiver(biometricAction);
     try {
         const deadline = new Promise<'deadline'>(resolve => { timer = setTimeout(() => resolve('deadline'), timeoutMs); });
         const all = maintainUnlockedWallet(address, biometricAction, controller.signal, (step, fn) => {
@@ -672,14 +676,15 @@ function runTick(reason: 'timer' | 'foreground'): void {
     if (walletOnDevice()) trySolanaAddressProof();
 }
 
-async function kickMailboxReceiver(): Promise<void> {
+export async function kickMailboxReceiver(biometricAction?: BiometricAction): Promise<void> {
     if (Platform.OS === 'web' || AppState.currentState !== 'active') return;
     const { useWalletStore } = await import('../../store/walletStore');
-    if (!useWalletStore.getState().isAuthenticated || !walletOnDevice()) return;
+    const wallet = useWalletStore.getState();
+    if (!wallet.address || !wallet.isAuthenticated || !legalAcceptanceCurrent(wallet)) return;
     const { default: relay } = await import('../../services/RelayAPIService');
     const { default: notifications } = await import('../../services/NotificationService');
     refreshBackgroundMailbox(
-        path => relay.meterRequest('POST', path, JSON.stringify({ cloud_backup: true })),
+        path => relay.meterRequest('POST', path, JSON.stringify({ cloud_backup: true }), undefined, biometricAction),
         () => notifications.getBackendUrl(),
         async () => { await instance?.fileStagedMailbox(); },
     );

@@ -888,7 +888,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = ProvianMailboxNotification/ProvianMailboxNotification.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2026120817;
+				CURRENT_PROJECT_VERSION = 2026120901;
 				DEVELOPMENT_TEAM = L83XFY5S26;
 				INFOPLIST_FILE = ProvianMailboxNotification/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.1;
@@ -909,7 +909,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = ProvianMailboxNotification/ProvianMailboxNotification.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2026120817;
+				CURRENT_PROJECT_VERSION = 2026120901;
 				DEVELOPMENT_TEAM = L83XFY5S26;
 				INFOPLIST_FILE = ProvianMailboxNotification/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.1;

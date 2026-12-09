@@ -59,7 +59,8 @@ import { captureInvite, startDeferredInviteCheck } from '../services/inviteRunti
 import { peekPendingLinkAccept, consumePendingLinkAccept, subscribePendingLinkAccept } from './pendingLinkAccept';
 import { stashProtectedNav, consumeProtectedNav } from './pendingProtectedNav';
 import { openBehindLock, type LockAwareNavigation } from './openBehindLock';
-import { startPhoneMeter } from '../core/meter/phoneMeterRuntime';
+import { kickMailboxReceiver, startPhoneMeter } from '../core/meter/phoneMeterRuntime';
+import { legalAcceptanceCurrent } from '../core/legal/legalAcceptance';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { deepLinkValidator, matchesPath, isPromiseImportLink, isWebAppLink } from '../core/navigation/deepLinkValidator';
 import PromiseService from '../core/promises/PromiseService';
@@ -409,6 +410,10 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
     // isAuthenticated (landAfterUnlock, so its reset can never wipe the replayed screen); this
     // effect serves every other path that flips it.
     const isAuthenticated = useWalletStore((s) => s.isAuthenticated);
+    const acceptedLegal = useWalletStore(legalAcceptanceCurrent);
+    useEffect(() => {
+        if (isAuthenticated && acceptedLegal) void kickMailboxReceiver();
+    }, [isAuthenticated, acceptedLegal, evmAddress]);
     useEffect(() => {
         if (!isAuthenticated) return;
         if (!navigationRef?.current) return;
