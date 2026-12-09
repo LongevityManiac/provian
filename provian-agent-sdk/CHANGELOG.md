@@ -1,3 +1,7 @@
+## 1.21.12
+
+- Read proven Solana addresses and forge author mappings in pages. Device setup checks directly for an active GitHub installation.
+
 ## 1.21.11
 
 - Thread and presentation history requests declare paging support so long histories stay available.
