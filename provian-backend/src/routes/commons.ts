@@ -897,9 +897,16 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
 
   router.get('/forum/channel/:name', async (req, res) => {
     try {
+      const offset = req.query.offset;
+      if (offset !== undefined) {
+        if (typeof offset !== 'string' || !/^\d+$/.test(offset)) throw new ValidationError('Invalid offset');
+        if (Number(offset) > 0) {
+          res.status(426).json({ error: 'Update Provian to browse the complete channel history' });
+          return;
+        }
+      }
       const posts = await getChannelPosts(deps, req.params.name, {
         page_size: parseInt(req.query.page_size as string) || undefined,
-        offset: parseInt(req.query.offset as string) || undefined,
         callerWalletId: await optionalCallerWalletId(req),
       });
       res.json({ posts });

@@ -181,7 +181,7 @@ import { NETWORK_CONSTITUTION_VERSION } from '../core/agent-wallet/types';
 import { sendConnectCommand } from '../email';
 import { claimName, namesForWallet } from '../core/commons/name-registry';
 import { stakeVouch, readVouchPage } from '../core/commons/burn-vouch';
-import { standingPresentationsByWallet } from '../core/commons/standing-export';
+import { readStandingPresentationPage } from '../core/commons/standing-export';
 import { producePresentationFromRequest, preflightPresentationFromRequest } from '../core/presentation/service';
 import { buildAgentPrincipal } from '../core/presentation/principal';
 import { computeActorVocabulary, isVocabularyUnavailableError, selfViewOfVocabulary, STANDING_FIELD_PREFIX } from '../core/presentation/vocabulary';
@@ -5393,7 +5393,16 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
         res.status(403).json({ error: 'Access denied - wallet_id mismatch' });
         return;
       }
-      const presentations = await standingPresentationsByWallet(deps, wallet_id);
+      const cursor = decodeKeysetCursor(req.query.cursor);
+      if (req.query.cursor !== undefined && (!cursor || cursor.sortValue !== 0)) {
+        res.status(400).json({ error: 'Invalid cursor' });
+        return;
+      }
+      const { presentations, next_cursor } = await readStandingPresentationPage(deps, wallet_id, cursor ?? undefined);
+      if (next_cursor && req.query.page !== '1' && !cursor) {
+        res.status(426).json({ error: 'Update Provian to see your full standing presentation history' });
+        return;
+      }
       res.json({
         presentations: presentations.map((p) => ({
           presentation_id: p.presentation_id,
@@ -5401,6 +5410,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
           issued_at: p.issued_at,
           expires_at: p.expires_at,
         })),
+        ...(req.query.page === '1' || cursor ? { next_cursor } : {}),
       });
     } catch (error) {
       console.error('[AgentWallet] Standing list error:', error);

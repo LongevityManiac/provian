@@ -13,9 +13,11 @@ import { describe, it, expect, beforeEach } from '@jest/globals';
 import type { AgentBankDeps } from '../agent-bank/types';
 import {
   getStandingPresentationMeta,
-  standingPresentationsByWallet,
+  readStandingPresentationPage,
 } from './standing-export';
 import { COMMONS_PRESENTATIONS_COLLECTION } from '../presentation/service';
+import { decodeKeysetCursor } from '../pagination/keyset-cursor';
+import { queryFixtureRows, type FakeQueryOp } from '../pvt/__test-helpers__/fake-firestore';
 
 type Row = Record<string, unknown>;
 type Store = Map<string, Map<string, Row>>;
@@ -31,24 +33,11 @@ class FakeDocRef {
     return { exists: row !== undefined, id: this.id, data: () => (row ? { ...row } : undefined) };
   }
 }
-class FakeQuery {
-  constructor(private store: Store, private collection: string, private constraints: [string, unknown][] = [], private lim = Infinity) {}
-  where(field: string, _op: string, value: unknown): FakeQuery {
-    return new FakeQuery(this.store, this.collection, [...this.constraints, [field, value]], this.lim);
-  }
-  limit(n: number): FakeQuery { return new FakeQuery(this.store, this.collection, this.constraints, n); }
-  async get(): Promise<{ empty: boolean; docs: { id: string; data: () => Row }[] }> {
-    let rows = [...coll(this.store, this.collection).entries()];
-    for (const [f, v] of this.constraints) rows = rows.filter(([, d]) => d[f] === v);
-    rows = rows.slice(0, this.lim);
-    return { empty: rows.length === 0, docs: rows.map(([id, d]) => ({ id, data: () => ({ ...d }) })) };
-  }
-}
 class FakeCollection {
   constructor(private store: Store, private name: string) {}
   doc(id: string): FakeDocRef { return new FakeDocRef(this.store, this.name, id); }
-  where(field: string, op: string, value: unknown): FakeQuery {
-    return new FakeQuery(this.store, this.name).where(field, op, value);
+  where(field: string, op: FakeQueryOp, value: unknown) {
+    return queryFixtureRows(this.name, coll(this.store, this.name)).where(field, op, value);
   }
 }
 function makeDeps(store: Store): AgentBankDeps {
@@ -93,9 +82,29 @@ describe('standing metadata lookup — reachability', () => {
 
   it('owner history lists the wallet\'s reputation presentations (metadata only)', async () => {
     seedPresentation(store, BURN);
-    const list = await standingPresentationsByWallet(makeDeps(store), 'aw1');
+    const { presentations: list } = await readStandingPresentationPage(makeDeps(store), 'aw1');
     expect(list.length).toBe(1);
     expect(list[0].presentation_id).toBe('pres_1');
+  });
+
+  it('seeks through the owners reputation records without mixing other owners or tiers', async () => {
+    for (let i = 0; i < 104; i++) {
+      const id = `presentation-${String(i).padStart(3, '0')}`;
+      seedPresentation(store, id, { presentation_id: id });
+    }
+    seedPresentation(store, 'excluded-owner', { wallet_id: 'aw2' });
+    seedPresentation(store, 'excluded-tier', { tier: 'pe_fact' });
+    const deps = makeDeps(store);
+    const first = await readStandingPresentationPage(deps, 'aw1');
+    expect(first.presentations).toHaveLength(100);
+    expect(first.presentations.at(-1)?.presentation_id).toBe('presentation-099');
+    const cursor = decodeKeysetCursor(first.next_cursor);
+    expect(cursor).not.toBeNull();
+    const next = await readStandingPresentationPage(deps, 'aw1', cursor ?? undefined);
+    expect(next.presentations.map(record => record.presentation_id)).toEqual(
+      Array.from({ length: 4 }, (_, index) => `presentation-${100 + index}`),
+    );
+    expect(next.next_cursor).toBeNull();
   });
 });
 
@@ -116,7 +125,7 @@ describe('RED — a raw id lookup NEVER returns a bearer snapshot (scores)', () 
 
   it('owner history rows carry no scores either', async () => {
     seedPresentation(store, BURN);
-    const list = await standingPresentationsByWallet(makeDeps(store), 'aw1');
+    const { presentations: list } = await readStandingPresentationPage(makeDeps(store), 'aw1');
     expect(JSON.stringify(list)).not.toMatch(/governance_score|pe_count|streak_days/);
   });
 });

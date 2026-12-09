@@ -35,7 +35,7 @@ import { isAgentPartyId, resolveSpeechCommitter, speechWindowParam, type SpeechW
 import { enqueueAgentBankEvent } from '../agent-bank/event-outbox';
 import { sendPushToUser } from '../notifications/pushDispatcher';
 import { HIDDEN_VISIBILITY_VALUES, isHiddenPrelaunchTest } from './public-visibility';
-import { isHiddenAccount, isHiddenFromViewer, loadHiddenAccounts, readHiddenAccountPosts, type HiddenAccounts } from './hidden-accounts';
+import { isHiddenAccount, isHiddenFromViewer, loadHiddenAccounts, loadHiddenAccountsFor, readHiddenAccountPosts, type HiddenAccounts } from './hidden-accounts';
 import {
   hotScore,
   COMMONS_SAFETY_LIMITS,
@@ -487,28 +487,32 @@ function visibleTo(hidden: HiddenAccounts, viewerId: string | null | undefined):
   return (post) => !isHiddenPrelaunchTest(post) && !isHiddenFromViewer(hidden, post.author_wallet_id, viewerId);
 }
 
+async function postVisibility(
+  deps: CommonsDeps, posts: readonly CommonsForumPost[], viewerId: string | null | undefined,
+): Promise<(post: CommonsForumPost) => boolean> {
+  const hidden = await loadHiddenAccountsFor(deps.db, posts.map(post => post.author_wallet_id));
+  return visibleTo(hidden, viewerId);
+}
+
 export async function getChannelPosts(
   deps: CommonsDeps,
   channel: string,
-  options: { page_size?: number; offset?: number; callerWalletId?: string | null },
+  options: { page_size?: number; callerWalletId?: string | null },
 ): Promise<CommonsForumPost[]> {
   const pageSize = Math.min(options.page_size || 50, 100);
 
   // Top-level posts only: query the explicit null sentinel that createPost writes.
-  let query = deps.db
+  const query = deps.db
     .collection(COMMONS_COLLECTIONS.FORUM_POSTS)
     .where('channel', '==', channel)
     .where('parent_post_id', '==', null)
     .orderBy('created_at', 'desc')
-    .limit(100) as FirebaseFirestore.Query;
+    .limit(100);
 
-  if (options.offset) {
-    query = query.offset(options.offset);
-  }
-
-  const [snap, hidden] = await Promise.all([query.get(), loadHiddenAccounts(deps.db)]);
-  const shows = visibleTo(hidden, options.callerWalletId);
-  return withAuthorNames(deps, snap.docs.map(d => d.data() as CommonsForumPost).filter(shows).slice(0, pageSize));
+  const snap = await query.get();
+  const posts = snap.docs.map(doc => doc.data() as CommonsForumPost);
+  const shows = await postVisibility(deps, posts, options.callerWalletId);
+  return withAuthorNames(deps, posts.filter(shows).slice(0, pageSize));
 }
 
 /** The ONLY projection of a challenge that renders on the Commons: the outcome. */
@@ -657,20 +661,19 @@ export async function getTrendingPosts(
   const { FieldPath } = await import('firebase-admin/firestore');
 
   // top-level posts by stored hot rank (the rank already decays with age, so no time filter).
-  const [snap, hidden] = await Promise.all([
-    deps.db
-      .collection(COMMONS_COLLECTIONS.FORUM_POSTS)
-      .where('parent_post_id', '==', null)
-      .orderBy('hot_score', 'desc')
-      .orderBy(FieldPath.documentId(), 'asc')
-      .limit(100)
-      .get(),
-    loadHiddenAccounts(deps.db),
-  ]);
+  const snap = await deps.db
+    .collection(COMMONS_COLLECTIONS.FORUM_POSTS)
+    .where('parent_post_id', '==', null)
+    .orderBy('hot_score', 'desc')
+    .orderBy(FieldPath.documentId(), 'asc')
+    .limit(100)
+    .get();
+  const posts = snap.docs.map(doc => doc.data() as CommonsForumPost);
+  const shows = await postVisibility(deps, posts, options.callerWalletId);
 
   return withMyVotes(
     deps,
-    await withAuthorNames(deps, snap.docs.map(d => d.data() as CommonsForumPost).filter(visibleTo(hidden, options.callerWalletId)).slice(0, pageSize)),
+    await withAuthorNames(deps, posts.filter(shows).slice(0, pageSize)),
     options.callerWalletId ?? null,
   );
 }
@@ -783,6 +786,8 @@ type Snap = FirebaseFirestore.QueryDocumentSnapshot;
  * So no row is ever skipped or repeated across pages.
  */
 async function keysetPage(
+  deps: CommonsDeps,
+  viewerId: string | null | undefined,
   fetchBatch: (after: KeysetCursor | null, limit: number) => Promise<Snap[]>,
   keep: (post: CommonsForumPost) => boolean,
   cursorOf: (doc: Snap) => KeysetCursor,
@@ -796,19 +801,27 @@ async function keysetPage(
   const batch = pageSize + 1;
   for (let i = 0; i < FORUM_FEED_LIMITS.maxBatches && kept.length <= pageSize; i++) {
     const docs = await fetchBatch(cursor, batch);
-    for (const doc of docs) {
+    const candidates = docs.map(doc => {
+      const post = doc.data() as CommonsForumPost;
+      return { doc, post: { ...post, post_id: post.post_id ?? doc.id } };
+    });
+    const shows = await postVisibility(deps, candidates.map(row => row.post), viewerId);
+    for (const { doc, post } of candidates) {
       lastScanned = doc;
-      const post = { ...(doc.data() as CommonsForumPost), post_id: (doc.data() as CommonsForumPost).post_id ?? doc.id };
-      if (keep(post)) kept.push({ post, doc });
+      if (shows(post) && keep(post)) kept.push({ post, doc });
       if (kept.length > pageSize) break;
     }
     if (docs.length < batch) { exhausted = true; break; }
     if (lastScanned) cursor = cursorOf(lastScanned);
   }
   const page = kept.slice(0, pageSize);
-  if (kept.length > pageSize) return { posts: page.map((k) => k.post), next: cursorOf(page[page.length - 1].doc) };
-  if (exhausted || !lastScanned) return { posts: page.map((k) => k.post), next: null };
-  return { posts: page.map((k) => k.post), next: cursorOf(lastScanned) };
+  const posts = page.map(row => row.post);
+  // A moderation refresh can publish between query batches. Recheck the outgoing page together.
+  const shows = await postVisibility(deps, posts, viewerId);
+  const visible = posts.filter(shows);
+  if (kept.length > pageSize) return { posts: visible, next: cursorOf(page[page.length - 1].doc) };
+  if (exhausted || !lastScanned) return { posts: visible, next: null };
+  return { posts: visible, next: cursorOf(lastScanned) };
 }
 
 export interface ListForumPostsOptions {
@@ -835,15 +848,13 @@ export async function listForumPosts(
   if (window !== 'day' && window !== 'week' && window !== 'all') throw new ValidationError("window must be 'day', 'week' or 'all'");
   const pageSize = pageSizeOf(options.page_size);
   const cursor = options.cursor ? decodeCursor(options.cursor) : null;
-  const shows = visibleTo(await loadHiddenAccounts(deps.db), options.callerWalletId);
-  const keep = (p: CommonsForumPost) => shows(p)
-    && (channel !== 'all' || p.channel !== ANNOUNCEMENTS_CHANNEL);
+  const keep = (p: CommonsForumPost) => channel !== 'all' || p.channel !== ANNOUNCEMENTS_CHANNEL;
 
   let posts: CommonsForumPost[];
   let next: KeysetCursor | OffsetCursor | null;
   if (sort === 'top' && window !== 'all') {
     if (cursor && !('o' in cursor)) throw new ValidationError('Invalid cursor');
-    ({ posts, next } = await topWindowPage(deps, channel, window, pageSize, cursor && 'o' in cursor ? cursor : { o: 0 }, keep));
+    ({ posts, next } = await topWindowPage(deps, channel, window, pageSize, cursor && 'o' in cursor ? cursor : { o: 0 }, keep, options.callerWalletId));
   } else {
     if (cursor && !('v' in cursor)) throw new ValidationError('Invalid cursor');
     const sortField: ForumSortField = SORT_FIELDS[sort];
@@ -857,6 +868,8 @@ export async function listForumPosts(
     q = q.orderBy(sortField, 'desc').orderBy(FieldPath.documentId(), 'asc');
     const base = q;
     ({ posts, next } = await keysetPage(
+      deps,
+      options.callerWalletId,
       async (after, limit) => (await (after ? base.startAfter(after.v, after.id) : base).limit(limit).get()).docs,
       keep,
       (doc) => ({ v: Number((doc.data() as Record<string, unknown>)[sortField]) || 0, id: doc.id }),
@@ -877,6 +890,7 @@ async function topWindowPage(
   pageSize: number,
   cursor: OffsetCursor,
   keep: (p: CommonsForumPost) => boolean,
+  viewerId: string | null | undefined,
 ): Promise<{ posts: CommonsForumPost[]; next: OffsetCursor | null }> {
   const offset = cursor.o;
   const until = typeof cursor.u === 'number' ? cursor.u : Date.now();
@@ -890,9 +904,13 @@ async function topWindowPage(
   q = q.where('created_at', '>=', since).where('created_at', '<=', until).orderBy('created_at', 'desc');
   const snap = await q.limit(FORUM_FEED_LIMITS.windowScanMax).get();
   const scoreOf = (p: CommonsForumPost) => (typeof p.score === 'number' ? p.score : (Number(p.upvotes) || 0) - (Number(p.downvotes) || 0));
-  const ranked = snap.docs
-    .map((d) => ({ ...(d.data() as CommonsForumPost), post_id: (d.data() as CommonsForumPost).post_id ?? d.id }))
-    .filter(keep)
+  const candidates = snap.docs.map(doc => {
+    const post = doc.data() as CommonsForumPost;
+    return { ...post, post_id: post.post_id ?? doc.id };
+  });
+  const shows = await postVisibility(deps, candidates, viewerId);
+  const ranked = candidates
+    .filter(post => shows(post) && keep(post))
     .sort((a, b) => (scoreOf(b) - scoreOf(a)) || (a.post_id < b.post_id ? -1 : a.post_id > b.post_id ? 1 : 0));
   const posts = ranked.slice(offset, offset + pageSize);
   return { posts, next: offset + pageSize < ranked.length ? { o: offset + pageSize, s: since, u: until } : null };
@@ -920,10 +938,11 @@ export async function listMyReplies(
     .where('parent_author_wallet_id', '==', callerWalletId)
     .orderBy('created_at', 'desc')
     .orderBy(FieldPath.documentId(), 'asc');
-  const shows = visibleTo(await loadHiddenAccounts(deps.db), callerWalletId);
   const { posts, next } = await keysetPage(
+    deps,
+    callerWalletId,
     async (after, limit) => (await (after ? base.startAfter(after.v, after.id) : base).limit(limit).get()).docs,
-    (p) => shows(p) && p.author_wallet_id !== callerWalletId && p.parent_author_wallet_id === callerWalletId,
+    (p) => p.author_wallet_id !== callerWalletId && p.parent_author_wallet_id === callerWalletId,
     (doc) => ({ v: Number((doc.data() as Record<string, unknown>).created_at) || 0, id: doc.id }),
     pageSize,
     cursor as KeysetCursor | null,
@@ -931,17 +950,21 @@ export async function listMyReplies(
 
   // Root titles, one read per distinct root.
   const rootIds = [...new Set(posts.map((p) => p.root_post_id).filter((id): id is string => typeof id === 'string' && id.length > 0))];
-  const titles = new Map<string, string | null>();
-  await Promise.all(rootIds.map(async (id) => {
+  const roots = await Promise.all(rootIds.map(async id => {
     try {
       const d = await deps.db.collection(COMMONS_COLLECTIONS.FORUM_POSTS).doc(id).get();
-      const t = d.exists ? (d.data() as { title?: unknown }).title : null;
-      titles.set(id, typeof t === 'string' && t.length > 0 ? t : null);
+      const post = d.data() as CommonsForumPost | undefined;
+      return post ? [{ ...post, post_id: id }] : [];
     } catch {
-      titles.set(id, null);
+      return [];
     }
   }));
-  const withTitles = posts.map((p) => ({ ...p, root_title: p.root_post_id ? titles.get(p.root_post_id) ?? null : null }));
+  const knownRoots = roots.flat();
+  const shows = await postVisibility(deps, [...posts, ...knownRoots], callerWalletId);
+  const titles = new Map(knownRoots.filter(shows).flatMap(root => {
+    return typeof root.title === 'string' && root.title.length > 0 ? [[root.post_id, root.title] as const] : [];
+  }));
+  const withTitles = posts.filter(shows).map((p) => ({ ...p, root_title: p.root_post_id ? titles.get(p.root_post_id) ?? null : null }));
   const decorated = await withMyVotes(deps, await withAuthorNames(deps, withTitles), callerWalletId);
   return { replies: decorated, next_cursor: next ? encodeCursor(next) : null };
 }

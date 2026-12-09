@@ -16,7 +16,7 @@
  * a vote by another wallet (and a vote document mis-keyed to the caller but voted by someone else)
  * never surfaces as `my_vote`; another wallet's live window does not make the caller live.
  */
-import { describe, it, expect, beforeEach } from '@jest/globals';
+import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 import type { Firestore } from 'firebase-admin/firestore';
 import { getChannelPosts, getChannels, getPost, getTrendingPosts, listForumPosts, listMyReplies, withMyVotes, type ForumSort, type ForumTopWindow } from './forum';
 import { speechWindowStatus, SPEECH_AUDIENCE } from './speech-window';
@@ -25,6 +25,7 @@ import { ValidationError } from '../agent-bank/errors';
 import { RAIL_HANDSHAKE_WINDOW_MS } from '../rail/handshake';
 import { seedBurn } from './__test-helpers__/speech';
 import { createFakeFirestore, type FakeFirestore } from '../pvt/__test-helpers__/fake-firestore';
+import * as hiddenAccountReaders from './hidden-accounts';
 
 const ME = 'user_me';
 const YOU = 'wallet_aw_you';
@@ -171,6 +172,21 @@ describe('GET /forum/posts — cursor paging', () => {
     await expect(listForumPosts(makeDeps(db), { sort: 'hot', cursor: w.next_cursor! })).rejects.toBeInstanceOf(ValidationError);
   });
 
+  it('refreshes page visibility before returning previously selected posts', async () => {
+    const db = createFakeFirestore();
+    put(db, { id: 'pending_moderation', channel: 'general', score: 0, ageH: 1, author: THIRD });
+    put(db, { id: 'still_visible', channel: 'general', score: 0, ageH: 2, author: YOU });
+    const membership = jest.spyOn(hiddenAccountReaders, 'loadHiddenAccountsFor')
+      .mockResolvedValueOnce({ ids: new Set() })
+      .mockResolvedValue({ ids: new Set([THIRD]) });
+    try {
+      const { posts } = await listForumPosts(makeDeps(db), { sort: 'new' });
+      expect(posts.map(post => post.post_id)).toEqual(['still_visible']);
+    } finally {
+      membership.mockRestore();
+    }
+  });
+
   it('RED: the paging checker catches a dropped row, a repeated row and a misordered row', () => {
     const expected = expectedOrder(db, 'all', 'hot_score');
     expect(pagingDefect(expected.slice(1), expected)).toMatch(/skipped/);
@@ -303,6 +319,17 @@ describe('post detail comment tree + trending', () => {
 });
 
 describe('GET /forum/replies/mine — the replies inbox', () => {
+  it('returns the reply without exposing a moderated root title', async () => {
+    const db = createFakeFirestore();
+    put(db, { id: 'root', channel: 'general', score: 0, ageH: 50, author: THIRD, title: 'Removed question' });
+    const root = `${COMMONS_COLLECTIONS.FORUM_POSTS}/root`;
+    db.store.set(root, { ...db.store.get(root), public_visibility: 'hidden_moderation' });
+    put(db, { id: 'reply', channel: 'general', score: 0, ageH: 40, author: YOU,
+      parent: 'comment', root: 'root', parentAuthor: ME });
+    const result = await listMyReplies(makeDeps(db), ME);
+    expect(result.replies.map(reply => [reply.post_id, reply.root_title])).toEqual([['reply', null]]);
+  });
+
   it('holds replies BY OTHERS to the caller, newest first, with the root title; never self-replies or other threads', async () => {
     const db = createFakeFirestore();
     put(db, { id: 'root', channel: 'general', score: 0, ageH: 50, author: ME, title: 'My question' });

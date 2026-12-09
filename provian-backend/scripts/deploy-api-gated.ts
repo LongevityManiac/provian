@@ -67,6 +67,7 @@ const API_BASE = arg('--api-base', 'https://api.provian.ai');
 const SIGN_RELEASE = !process.argv.includes('--no-release-sign');
 const RELEASE_CHECK_ONLY = process.argv.includes('--release-check');
 const BUNDLE_PATH = path.join(BACKEND_ROOT, 'bootstrap-bundle', 'agent.js');
+const BUILT_SDK_BUNDLE_PATH = path.resolve(BACKEND_ROOT, '../provian-agent-sdk/dist-bundle/agent.js');
 
 function git(args: string[]): string {
   return execFileSync('git', args, { cwd: BACKEND_ROOT, encoding: 'utf8' }).trim();
@@ -264,7 +265,13 @@ function requireOriginMaster(): void {
 }
 
 async function main(): Promise<void> {
-  if (EXECUTE) requireOriginMaster();
+  if (EXECUTE) {
+    requireOriginMaster();
+    const builtSdk = fs.readFileSync(BUILT_SDK_BUNDLE_PATH);
+    if (!fs.readFileSync(BUNDLE_PATH).equals(builtSdk)) {
+      throw new Error('The relay bootstrap bundle differs from the built agent SDK bundle');
+    }
+  }
   pinDatabaseIdFromDeployEnv();
   const completed: DeployStep[] = [];
   const observe = async (): Promise<DeployGateState> => ({

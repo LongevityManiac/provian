@@ -16,7 +16,7 @@
  * non-sensitive existence metadata (NO scores). It is NOT a presentation: a
  * counterparty must be handed, and must verify, a requester-bound presentation
  * at POST /v1/present/verify. This is the fix for the bearer-snapshot defect.
- * - `standingPresentationsByWallet` the owner's own history of the reputation
+ * - `readStandingPresentationPage` the owner's own history of the reputation
  * presentations they have produced (metadata only), an owner-guarded read.
  *
  * The legacy `commons_standing_exports` bearer docs (if any exist) are no longer
@@ -25,6 +25,8 @@
 
 import type { AgentBankDeps } from '../agent-bank/types';
 import { COMMONS_PRESENTATIONS_COLLECTION } from '../presentation/service';
+import { FieldPath } from 'firebase-admin/firestore';
+import { encodeKeysetCursor, type KeysetCursor } from '../pagination/keyset-cursor';
 
 /** Legacy collection of pre-remediation bearer snapshots. Retained as a constant
  *  for awareness; nothing resolves its scores any more. */
@@ -77,16 +79,20 @@ export async function getStandingPresentationMeta(
 }
 
 /** The reputation presentations a wallet has produced (owner history; metadata only). */
-export async function standingPresentationsByWallet(
+export async function readStandingPresentationPage(
   deps: AgentBankDeps,
   walletId: string,
-): Promise<StandingPresentationMeta[]> {
-  const q = await deps.db
+  cursor?: KeysetCursor,
+): Promise<{ presentations: StandingPresentationMeta[]; next_cursor: string | null }> {
+  const limit = 100;
+  const source = deps.db
     .collection(COMMONS_PRESENTATIONS_COLLECTION)
     .where('wallet_id', '==', walletId)
     .where('tier', '==', 'reputation')
-    .get();
-  return q.docs.map((doc) => {
+    .orderBy(FieldPath.documentId());
+  const snapshot = await (cursor ? source.startAfter(cursor.documentId) : source).limit(limit + 1).get();
+  const page = snapshot.docs.slice(0, limit);
+  const presentations = page.map((doc) => {
     const d = doc.data() as Record<string, unknown>;
     return {
       presentation_id: typeof d.presentation_id === 'string' ? d.presentation_id : doc.id,
@@ -98,4 +104,5 @@ export async function standingPresentationsByWallet(
       expires_at: typeof d.expires_at === 'number' ? d.expires_at : 0,
     };
   });
+  return { presentations, next_cursor: snapshot.size > limit ? encodeKeysetCursor(0, page[page.length - 1].id) : null };
 }

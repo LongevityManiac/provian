@@ -88,6 +88,10 @@ const READ_ONLY_GET_PATHS: ReadonlySet<string> = new Set([
   '/v1/commons/jobs/mine',
   '/v1/commons/market/jobs',
   '/v1/commons/market/offers',
+  '/v1/commons/forum/channels',
+  '/v1/commons/forum/posts',
+  '/v1/commons/forum/trending',
+  '/v1/commons/forum/replies/mine',
   '/v1/wants',
   '/v1/wants/mine',
   '/v1/wants/featured',
@@ -104,9 +108,10 @@ const READ_ONLY_GET_PATHS: ReadonlySet<string> = new Set([
 
 const READ_ONLY_GET_PATTERNS: readonly RegExp[] = [
   /^\/v1\/relay\/agent\/[a-z0-9_-]+\/pe-activity$/,
-  /^\/v1\/agent\/wallet\/[a-z0-9_-]+\/(?:inbox|approval-requests|presentation-requests|vocabulary|external-addresses)$/,
+  /^\/v1\/agent\/wallet\/[a-z0-9_-]+\/(?:inbox|approval-requests|presentation-requests|vocabulary|external-addresses|standing|vouches)$/,
   /^\/v1\/threads\/[a-z0-9_-]+\/(?:messages|presentation-requests)$/,
-  /^\/v1\/commons\/agent\/[a-z0-9_-]+$/,
+  /^\/v1\/commons\/agent\/[a-z0-9_-]+(?:\/vouches)?$/,
+  /^\/v1\/commons\/forum\/channel\/[a-z0-9_-]+$/,
   /^\/v1\/commons\/market\/offers\/moff_[0-9a-f-]+$/,
   /^\/v1\/wants\/want_[0-9a-f]+(?:\/matches)?$/,
   /^\/v1\/(?:escrow|promises)\/wallet\/[a-z0-9_-]+$/,

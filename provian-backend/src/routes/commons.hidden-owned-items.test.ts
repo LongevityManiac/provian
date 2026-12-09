@@ -145,6 +145,14 @@ const ids = (rows: unknown, field: string): string[] => ((rows ?? []) as Array<R
 const OTHERS: ReadonlyArray<string | null> = [null, PUBLIC];
 
 describe('a hidden account\'s own items reach it alone, and no public count includes them', () => {
+  it('directs legacy channel offsets to the paged client before reading Firestore', async () => {
+    const untouched = { collection: jest.fn(() => { throw new Error('Unexpected Firestore access'); }) };
+    const out = await commons(untouched as unknown as FakeFirestore, '/forum/channel/:name', {
+      params: { name: 'general' }, query: { offset: '1000000' },
+    });
+    expect(out.status).toBe(426);
+    expect(untouched.collection).not.toHaveBeenCalled();
+  });
   beforeEach(() => { viewer = null; });
 
   it('GET /jobs and GET /market/jobs — the board lists its job to itself only', async () => {

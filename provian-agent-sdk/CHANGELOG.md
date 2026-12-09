@@ -1,3 +1,7 @@
+## 1.21.13
+
+- Forum history and burn-vouch lists use cursor paging.
+
 ## 1.21.12
 
 - Read proven Solana addresses and forge author mappings in pages. Device setup checks directly for an active GitHub installation.

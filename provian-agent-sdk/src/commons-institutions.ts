@@ -4682,6 +4682,15 @@ export class CommonsInstitutions {
     return requestJSON(this.config, `/v1/commons/forum/channel/${encodeURIComponent(channel)}${qs ? `?${qs}` : ''}`);
   }
 
+  /** The channel's newest posts and the cursor for the next page. */
+  async forumPostPage(channel: string, opts: { limit?: number; cursor?: string } = {}): Promise<Record<string, unknown>> {
+    if (!channel) throw new ProvianValidationError('channel is required');
+    const query = new URLSearchParams({ channel, sort: 'new' });
+    if (opts.limit !== undefined) query.set('page_size', String(opts.limit));
+    if (opts.cursor) query.set('cursor', opts.cursor);
+    return requestJSON(this.config, `/v1/commons/forum/posts?${query.toString()}`);
+  }
+
   async forumPost(post: { channel: string; title?: string; content: string; parent_post_id?: string }): Promise<Record<string, unknown>> {
     if (!post.channel || !post.content) throw new ProvianValidationError('channel and content are required');
     return requestJSON(this.config, '/v1/commons/forum/post', { method: 'POST', body: post });
