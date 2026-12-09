@@ -8,12 +8,17 @@
  *        [--providers claude,chatgpt] [--modes typed,voice] [--headful] [--voice-wav <file>]
  *        [--break-markers <provider>]   (self-test: that provider's markers match nothing)
  *        [--allow-signed-out]           (development: run on a signed-out page)
+ *        [--audible]                    (development: let the pages' sound reach the speakers)
  *
  * Verdicts: ok (one record), no_record, extra_records, unmatched (the markers matched nothing on the
  * page), same_turn (the markers matched but a second reply was no new turn), signed_out, unreachable,
  * harness_error. The typed exchange asks two short questions in one chat: one chat is one record, and
  * the second reply must still be read as a new turn (a marker that matches one element for the whole
  * conversation reads every reply as the same turn).
+ *
+ * A check that fails is run once more after every provider's first pass, minutes later, and the
+ * second result is the one reported: a provider's page that loads slowly or a voice mode that does
+ * not answer once is not a break. Signed out is not rechecked; it does not clear by itself.
  */
 import fs from 'node:fs';
 import { launchChrome, openPage, type Page } from './cdp';
@@ -180,6 +185,11 @@ async function runMode(port: number, provider: SupportedProvider, mode: 'typed' 
   }
 }
 
+/** A failed check worth a second try: anything but a pass, or a canary profile that is signed out. */
+export function needsRecheck(c: Check): boolean {
+  return c.verdict !== 'ok' && c.verdict !== 'signed_out';
+}
+
 async function main(): Promise<void> {
   const profile = arg('profile');
   const out = arg('out');
@@ -192,15 +202,27 @@ async function main(): Promise<void> {
     // Self-test: this provider's markers match nothing, as after a page change the app has not caught up with.
     Object.assign(TURN_MARKERS[broken as SupportedProvider], { candidates: [{ sel: '[data-provian-self-test-never-matches]', key: null }] });
   }
-  const browser = await launchChrome({ profile, headless: arg('headful') === null, fakeAudioWav: arg('voice-wav') ?? undefined });
+  const browser = await launchChrome({ profile, headless: arg('headful') === null, fakeAudioWav: arg('voice-wav') ?? undefined, audible: arg('audible') !== null });
   const results: ProviderResult[] = [];
+  const line = (r: ProviderResult, pass: string) => process.stderr.write(`${r.provider}${pass}: typed ${r.typed.verdict}/${r.typed.records}${r.voice ? `, voice ${r.voice.verdict}/${r.voice.records}` : ''}\n`);
   try {
     for (const p of providers) {
       const actions = PROVIDER_ACTIONS[p];
       const typed = modes.includes('typed') ? await runMode(browser.port, p, 'typed', actions) : { verdict: 'harness_error' as const, records: 0, detail: 'not run' };
       const voice = !actions.hasVoice ? null : modes.includes('voice') ? await runMode(browser.port, p, 'voice', actions) : null;
       results.push({ provider: p, checked_at_ms: Date.now(), typed, voice });
-      process.stderr.write(`${p}: typed ${typed.verdict}/${typed.records}${voice ? `, voice ${voice.verdict}/${voice.records}` : ''}\n`);
+      line(results.at(-1)!, '');
+    }
+    // The second pass: each failed check once more; its result stands.
+    for (const r of results) {
+      const p = r.provider as SupportedProvider;
+      const typed = modes.includes('typed') && needsRecheck(r.typed) ? await runMode(browser.port, p, 'typed', PROVIDER_ACTIONS[p]) : null;
+      const voice = r.voice && needsRecheck(r.voice) ? await runMode(browser.port, p, 'voice', PROVIDER_ACTIONS[p]) : null;
+      if (!typed && !voice) continue;
+      if (typed) r.typed = typed;
+      if (voice) r.voice = voice;
+      r.checked_at_ms = Date.now();
+      line(r, ' (recheck)');
     }
   } finally {
     await browser.close();

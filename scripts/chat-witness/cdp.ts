@@ -6,7 +6,7 @@ const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 export interface Browser { proc: ChildProcess; port: number; close(): Promise<void> }
 
-export async function launchChrome(opts: { profile: string; headless: boolean; fakeAudioWav?: string }): Promise<Browser> {
+export async function launchChrome(opts: { profile: string; headless: boolean; fakeAudioWav?: string; audible?: boolean }): Promise<Browser> {
   const port = 9400 + Math.floor(Math.random() * 500);
   const args = [
     `--user-data-dir=${opts.profile}`, `--remote-debugging-port=${port}`, '--no-first-run', '--no-default-browser-check',
@@ -16,6 +16,9 @@ export async function launchChrome(opts: { profile: string; headless: boolean; f
     // The microphone is a fake device playing a spoken question (the voice exchange); its prompt is answered yes.
     '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream',
     ...(opts.fakeAudioWav ? [`--use-file-for-fake-audio-capture=${opts.fakeAudioWav}`] : []),
+    // Nothing the pages play reaches the speakers: a provider answering a voice check aloud on the
+    // operator's Mac at dawn is a voice from nowhere. The microphone side is unaffected.
+    ...(opts.audible ? [] : ['--mute-audio']),
     ...(opts.headless ? ['--headless=new'] : ['--window-size=430,932']),
     'about:blank',
   ];
