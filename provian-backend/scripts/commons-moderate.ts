@@ -18,6 +18,7 @@ import { FieldValue, type DocumentReference } from 'firebase-admin/firestore';
 import { scriptDb } from './lib/script-db';
 import { COMMONS_COLLECTIONS } from '../src/core/commons/types';
 import { HIDDEN_MODERATION } from '../src/core/commons/public-visibility';
+import { invalidateHiddenAccountMembership } from '../src/core/commons/hidden-accounts-projection';
 
 const db = scriptDb();
 
@@ -60,7 +61,11 @@ async function main(): Promise<void> {
   if (!apply) return;
   for (let i = 0; i < refs.length; i += 400) {
     const batch = db.batch();
-    for (const ref of refs.slice(i, i + 400)) {
+    const page = refs.slice(i, i + 400);
+    if (page.some(ref => [COMMONS_COLLECTIONS.PROFILES, 'wallets', 'agent_wallets'].includes(ref.parent.id))) {
+      invalidateHiddenAccountMembership(db, batch);
+    }
+    for (const ref of page) {
       batch.update(ref, hide
         ? { public_visibility: HIDDEN_MODERATION, moderated_at_ms: Date.now() }
         : { public_visibility: FieldValue.delete(), moderated_at_ms: FieldValue.delete() });

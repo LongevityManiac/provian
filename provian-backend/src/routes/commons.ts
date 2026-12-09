@@ -84,11 +84,9 @@ import {
   getMyHumanJobs,
   getJobApplications,
 } from '../core/commons/human-jobs';
-// The free `POST /v1/commons/vouch` path (vouchForParticipant → free
-// `commons_vouches` rows) is RETIRED: a vouch is a gated trust act carrying the
-// handshake burn (folded, not stacked), so a free path is not allowed. The vouch
-// SIGNAL is burn-vouches only (`vouchesForTarget`).
-import { vouchesForTarget } from '../core/commons/burn-vouch';
+// A public vouch carries the burn from its reputation handshake.
+import { readVouchPage } from '../core/commons/burn-vouch';
+import { decodeKeysetCursor } from '../core/pagination/keyset-cursor';
 import {
   createOperatorAnnouncement,
   broadcastAnnouncementPush,
@@ -116,7 +114,7 @@ import {
 import { makeAgentProvenanceUrl } from '../provenance-links';
 import { isTestPlatformWallet } from '../core/pvt/genesis-award-state-machine';
 import { isHiddenPrelaunchTest } from '../core/commons/public-visibility';
-import { isHiddenFromViewer, loadHiddenAccounts } from '../core/commons/hidden-accounts';
+import { isHiddenFromViewer, loadHiddenAccounts, loadHiddenAccountsFor } from '../core/commons/hidden-accounts';
 import { rateLimitIpKey } from '../rate-limit-bucket';
 
 function handleError(res: Response, error: unknown): void {
@@ -137,6 +135,8 @@ function handleError(res: Response, error: unknown): void {
     res.status(404).json({ error: error.message });
   } else if (error instanceof ForbiddenError) {
     res.status(403).json({ error: error.message });
+  } else if (error instanceof Error && error.message === 'public_visibility_unavailable') {
+    res.status(503).json({ error: 'Public listings are temporarily unavailable' });
   } else {
     console.error('[Commons] Error:', error);
     res.status(500).json({ error: 'Internal server error' });
@@ -548,21 +548,35 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
 
   router.get('/agent/:walletId/vouches', async (req, res) => {
     try {
-      // Surface burn-vouches only (the costly, skin-in-the-game signal),
-      // never the retired free `commons_vouches` rows. Burn-vouches key the
-      // target by agent_id, so resolve it from the wallet doc; a wallet that is
-      // not an agent (a human) has no burn-vouch targets → [].
-      // people are vouchees too — a person's vouches key on their user id (their Commons id).
-      const walletDoc = await deps.db.collection('agent_wallets').doc(req.params.walletId).get();
-      const targetAgentId = walletDoc.exists ? (walletDoc.data()?.agent_id as string | undefined) : undefined;
-      const targetRef = walletDoc.exists ? targetAgentId : req.params.walletId;
-      const [viewerId, hidden] = await Promise.all([optionalCallerWalletId(req), loadHiddenAccounts(deps.db)]);
+      const cursor = decodeKeysetCursor(req.query.cursor);
+      if (req.query.cursor !== undefined && (!cursor || cursor.sortValue !== 0)) throw new ValidationError('Invalid cursor');
+      // Agent vouches key on the agent id. Resolve either spelling to the wallet for visibility.
+      // Personal vouches key on the Commons user id.
+      const target = req.params.walletId;
+      const agentWallets = deps.db.collection('agent_wallets');
+      const direct = await agentWallets.doc(target).get();
+      const directAgentId: unknown = direct.get('agent_id');
+      const lookupId = typeof directAgentId === 'string' ? directAgentId : target;
+      const aliases = (await agentWallets.where('agent_id', '==', lookupId).limit(2).get()).docs;
+      if (aliases.length > 1) throw new NotFoundError('Vouch target not found');
+      const agent = direct.exists ? direct : aliases[0];
+      const ownerId = agent?.id ?? target;
+      const agentId: unknown = agent?.get('agent_id');
+      const targetRef = agent ? (typeof agentId === 'string' ? agentId : null) : target;
+      const [viewerId, targetVisibility] = await Promise.all([optionalCallerWalletId(req), loadHiddenAccountsFor(deps.db, [ownerId])]);
       // A hidden account's standing shows to that account alone, and a vouch a hidden account
       // gave is left out for everyone but that voucher (it would name the hidden account).
-      const targetHidden = isHiddenFromViewer(hidden, req.params.walletId, viewerId);
-      const vouches = targetRef && !targetHidden ? await vouchesForTarget(deps, targetRef) : [];
+      const targetHidden = isHiddenFromViewer(targetVisibility, ownerId, viewerId);
+      const { vouches, next_cursor } = targetRef && !targetHidden ? await readVouchPage(deps.db, 'target_agent_id', targetRef, cursor ?? undefined)
+        : { vouches: [], next_cursor: null };
+      const hidden = vouches.length ? await loadHiddenAccountsFor(deps.db, [ownerId, ...vouches.map(row => row.voucher_wallet_id)]) : targetVisibility;
+      const visibleTarget = !targetHidden && !isHiddenFromViewer(hidden, ownerId, viewerId);
+      if (visibleTarget && next_cursor && req.query.page !== '1' && !cursor) {
+        res.status(426).json({ error: 'Update Provian to see the full vouch history' });
+        return;
+      }
       res.json({
-        vouches: vouches.filter((v) => !isHiddenFromViewer(hidden, v.voucher_wallet_id, viewerId)).map((v) => ({
+        vouches: (visibleTarget ? vouches : []).filter((v) => !isHiddenFromViewer(hidden, v.voucher_wallet_id, viewerId)).map((v) => ({
           vouch_id: v.vouch_id,
           voucher_wallet_id: v.voucher_wallet_id,
           voucher_kind: v.voucher_kind ?? 'agent',
@@ -570,6 +584,7 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
           backing_presentation_id: v.backing_presentation_id,
           created_at: v.created_at,
         })),
+        ...(req.query.page === '1' || cursor ? { next_cursor: visibleTarget ? next_cursor : null } : {}),
       });
     } catch (error) {
       handleError(res, error);

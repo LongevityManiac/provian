@@ -1567,8 +1567,13 @@ export interface ProfileVouch {
 }
 
 export async function getVouches(walletId: string, biometricAction?: BiometricAction): Promise<{ vouches: ProfileVouch[] }> {
-  const res = await request<{ vouches?: ProfileVouch[] }>('GET', `/agent/${encodeURIComponent(walletId)}/vouches`, undefined, true, biometricAction);
-  return { vouches: Array.isArray(res.vouches) ? res.vouches : [] };
+  const vouches = await collectCursorRows(async cursor => {
+    const suffix = cursor ? `&cursor=${encodeURIComponent(cursor)}` : '';
+    const res = await request<{ vouches?: ProfileVouch[]; next_cursor?: string }>('GET',
+      `/agent/${encodeURIComponent(walletId)}/vouches?page=1${suffix}`, undefined, true, biometricAction);
+    return { rows: Array.isArray(res.vouches) ? res.vouches : [], next_cursor: res.next_cursor };
+  }, row => row.vouch_id);
+  return { vouches };
 }
 
 /** A vouch this person staked (GET /v1/wallet/vouches). */
@@ -1591,8 +1596,13 @@ export async function stakeVouch(targetId: string, note?: string, biometricActio
 }
 
 export async function getMyVouches(biometricAction?: BiometricAction): Promise<{ vouches: MyVouch[] }> {
-  const res = await familyRequest<{ vouches?: MyVouch[] }>('/v1/wallet', 'GET', '/vouches', undefined, biometricAction);
-  return { vouches: Array.isArray(res.vouches) ? res.vouches : [] };
+  const vouches = await collectCursorRows(async cursor => {
+    const suffix = cursor ? `&cursor=${encodeURIComponent(cursor)}` : '';
+    const res = await familyRequest<{ vouches?: MyVouch[]; next_cursor?: string }>('/v1/wallet', 'GET',
+      `/vouches?page=1${suffix}`, undefined, biometricAction);
+    return { rows: Array.isArray(res.vouches) ? res.vouches : [], next_cursor: res.next_cursor };
+  }, row => row.vouch_id);
+  return { vouches };
 }
 
 // ─── QR Auth ─────────────────────────────────────────────────────────────────

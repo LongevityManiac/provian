@@ -49,7 +49,7 @@ import { bumpOpsCounter } from '../core/observability/ops-counters';
 import { listAgentRecoveryAlertsForLinkedWallets } from '../core/agent-recovery-escrow';
 import { readLinkedAgentWalletPage } from '../core/agent-wallet/linked-agent-identity';
 import { publishHumanRecoveryAnchor, readHumanRecoveryAnchor } from '../core/human-recovery-anchor';
-import { stakeHumanVouch, vouchesByVoucher } from '../core/commons/burn-vouch';
+import { stakeHumanVouch, readVouchPage } from '../core/commons/burn-vouch';
 import type { AgentBankDeps } from '../core/agent-bank/types';
 import { fetchRequesterKeysGuarded } from '../core/presentation/requester-keys';
 
@@ -125,7 +125,13 @@ export function createWalletPresentationRouter(deps: WalletPresentationDeps): Ro
     try {
       const userId = req.user?.id;
       if (!userId) { res.status(401).json({ error: 'Authentication required' }); return; }
-      const vouches = await vouchesByVoucher(deps as unknown as AgentBankDeps, userId);
+      const cursor = decodeKeysetCursor(req.query.cursor);
+      if (req.query.cursor !== undefined && (!cursor || cursor.sortValue !== 0)) { res.status(400).json({ error: 'Invalid cursor' }); return; }
+      const { vouches, next_cursor } = await readVouchPage(deps.db, 'voucher_wallet_id', userId, cursor ?? undefined);
+      if (next_cursor && req.query.page !== '1' && !cursor) {
+        res.status(426).json({ error: 'Update Provian to see your full vouch history' });
+        return;
+      }
       res.json({
         vouches: vouches.map((v) => ({
           vouch_id: v.vouch_id,
@@ -135,6 +141,7 @@ export function createWalletPresentationRouter(deps: WalletPresentationDeps): Ro
           backing_burn_id: v.backing_burn_id,
           created_at: v.created_at,
         })),
+        ...(req.query.page === '1' || cursor ? { next_cursor } : {}),
       });
     } catch (error) {
       console.error('[WalletPresentation] vouches list error:', error);

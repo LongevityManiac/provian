@@ -365,8 +365,8 @@ describe('vouch + feature_item', () => {
     await callProvianTool('vouch', { action: 'list_for', target: 'user_2' }, ctx);
     expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
       'POST https://relay.test/v1/agent/wallet/wallet_aw_1/vouch/burn',
-      'GET https://relay.test/v1/agent/wallet/wallet_aw_1/vouches',
-      'GET https://relay.test/v1/commons/agent/user_2/vouches',
+      'GET https://relay.test/v1/agent/wallet/wallet_aw_1/vouches?page=1',
+      'GET https://relay.test/v1/commons/agent/user_2/vouches?page=1',
     ]);
     expect(calls[0].body).toEqual({ target_agent_id: 'user_2', note: 'reliable' });
   });

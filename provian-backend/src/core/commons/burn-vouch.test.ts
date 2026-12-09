@@ -24,11 +24,12 @@ import {
   stakeVouch,
   stakeHumanVouch,
   getVouch,
-  vouchesByVoucher,
-  vouchesForTarget,
+  readVouchPage,
+  COMMONS_BURN_VOUCHES_COLLECTION,
   LINKED_PAIR_VOUCH_REFUSED,
 } from './burn-vouch';
 import { COMMONS_PRESENTATIONS_COLLECTION } from '../presentation/types';
+import { decodeKeysetCursor } from '../pagination/keyset-cursor';
 import { RAIL_HANDSHAKE_WINDOW_MS } from '../rail/handshake';
 import { queryFixtureRows, type FakeQueryOp } from '../pvt/__test-helpers__/fake-firestore';
 
@@ -96,6 +97,27 @@ beforeEach(() => {
 });
 
 describe('vouch — happy path (reachability)', () => {
+  it('seeks through target and voucher histories without counting unrelated rows', async () => {
+    const rows = coll(store, COMMONS_BURN_VOUCHES_COLLECTION);
+    for (let index = 0; index < 107; index++) {
+      const id = `vouch_${String(index).padStart(3, '0')}`;
+      rows.set(id, { vouch_id: id, voucher_wallet_id: 'aw1', target_agent_id: TARGET });
+      rows.set(`other_${id}`, { voucher_wallet_id: 'aw2', target_agent_id: 'another-agent' });
+    }
+    const { db } = makeDeps(store);
+    for (const [field, owner] of [['voucher_wallet_id', 'aw1'], ['target_agent_id', TARGET]] as const) {
+      const first = await readVouchPage(db, field, owner);
+      expect(first.vouches).toHaveLength(100);
+      expect(first.vouches.at(-1)?.vouch_id).toBe('vouch_099');
+      const cursor = decodeKeysetCursor(first.next_cursor ?? '');
+      const last = await readVouchPage(db, field, owner, cursor ?? undefined);
+      expect(last.vouches.map(row => row.vouch_id)).toEqual(
+        Array.from({ length: 7 }, (_, index) => `vouch_${100 + index}`),
+      );
+      expect(last.next_cursor).toBeNull();
+    }
+  });
+
   it('a live reputation handshake to the vouchee stakes a vouch; lookups resolve; backing burn recorded', async () => {
     const burnId = seedHandshake(store, 'aw1', TARGET, NOW - 1000, { burnId: 'burnA' });
     const r = await stakeVouch(makeDeps(store), { walletId: 'aw1', agentWallet: VOUCHER, targetAgentId: TARGET, note: 'solid work', nowMs: NOW });
@@ -107,8 +129,8 @@ describe('vouch — happy path (reachability)', () => {
     expect(r.vouch.vouch_id.startsWith('vouch_')).toBe(true);
 
     expect((await getVouch(makeDeps(store), r.vouch.vouch_id))?.voucher_agent_id).toBe('agent1');
-    expect((await vouchesByVoucher(makeDeps(store), 'aw1')).map((v) => v.target_agent_id)).toEqual([TARGET]);
-    expect((await vouchesForTarget(makeDeps(store), TARGET)).map((v) => v.voucher_agent_id)).toEqual(['agent1']);
+    expect((await readVouchPage(makeDeps(store).db, 'voucher_wallet_id', 'aw1')).vouches.map((v) => v.target_agent_id)).toEqual([TARGET]);
+    expect((await readVouchPage(makeDeps(store).db, 'target_agent_id', TARGET)).vouches.map((v) => v.voucher_agent_id)).toEqual(['agent1']);
   });
 
   it('per-relationship, NOT per-action: ONE live handshake stakes MANY vouches to the same vouchee (no new present)', async () => {
@@ -116,7 +138,7 @@ describe('vouch — happy path (reachability)', () => {
     const a = await stakeVouch(makeDeps(store), { walletId: 'aw1', agentWallet: VOUCHER, targetAgentId: TARGET, note: 'first', nowMs: NOW });
     const b = await stakeVouch(makeDeps(store), { walletId: 'aw1', agentWallet: VOUCHER, targetAgentId: TARGET, note: 'second', nowMs: NOW });
     expect(a.ok && b.ok).toBe(true);
-    expect((await vouchesForTarget(makeDeps(store), TARGET)).length).toBe(2);
+    expect((await readVouchPage(makeDeps(store).db, 'target_agent_id', TARGET)).vouches.length).toBe(2);
     // Both rode the SAME backing burn — no second/stacked burn was charged.
     if (a.ok && b.ok) expect(a.vouch.backing_burn_id).toBe(b.vouch.backing_burn_id);
   });
@@ -261,7 +283,7 @@ describe('a PERSON vouches (same reputation burn + floor; excluded pair refused)
     expect(r.vouch.target_party_id).toBe(OTHER_AGENT_WALLET);
     expect(r.vouch.target_agent_id).toBe(OTHER_AGENT_ID); // listed with the agent's other vouches
     expect(r.vouch.backing_burn_id).toBe(burnId);
-    expect((await vouchesForTarget(makeDeps(store), OTHER_AGENT_ID)).length).toBe(1);
+    expect((await readVouchPage(makeDeps(store).db, 'target_agent_id', OTHER_AGENT_ID)).vouches.length).toBe(1);
   });
 
   it('REACHABILITY: a person vouches for another person (profile on the Commons)', async () => {
@@ -269,7 +291,7 @@ describe('a PERSON vouches (same reputation burn + floor; excluded pair refused)
     const r = await stakeHumanVouch(makeDeps(store), { userId: USER, targetId: OTHER_PERSON, nowMs: NOW });
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.vouch.target_kind).toBe('human');
-    expect((await vouchesForTarget(makeDeps(store), OTHER_PERSON)).length).toBe(1);
+    expect((await readVouchPage(makeDeps(store).db, 'target_agent_id', OTHER_PERSON)).vouches.length).toBe(1);
   });
 
   it('RED: a person cannot vouch for their OWN linked agent — by wallet id or agent id — even with a live reputation handshake', async () => {

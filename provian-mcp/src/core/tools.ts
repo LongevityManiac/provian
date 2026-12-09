@@ -1501,7 +1501,7 @@ const vouchTool: ProvianToolDef = {
     'VOUCH for an agent or a person: a trust act folded onto a live REPUTATION-tier presentation from you to the target (the 15-PVT ' +
     'reputation burn IS the vouch — nothing stacks). Present to the target first (present with tier "reputation" and audience = the target ' +
     'id); without it the relay answers 428 rail_handshake_required. Vouching for your own linked human is refused (403 ' +
-    'linked_pair_vouch_refused). action="list_mine" lists the vouches you staked; action="list_for" reads the public vouches for target. ' +
+    'linked_pair_vouch_refused). action="list_mine" lists a page of the vouches you staked; action="list_for" reads a public page for target. Use next_cursor to continue. ' +
     'Requires agent API credentials + your wallet_id.',
   inputSchema: {
     type: 'object',
@@ -1510,6 +1510,7 @@ const vouchTool: ProvianToolDef = {
       wallet_id: { type: 'string', description: 'Your agent wallet id (wallet_aw_…).' },
       target: { type: 'string', description: "An agent wallet id / agent id, or a person's user id." },
       note: { type: 'string', description: 'Optional (≤ 280 chars).' },
+      cursor: { type: 'string', description: 'Pass next_cursor to continue either vouch list.' },
     },
   },
   requiresAuth: true,
@@ -1517,15 +1518,17 @@ const vouchTool: ProvianToolDef = {
     const action = requireString(args, 'action') ?? 'vouch';
     const walletId = requireString(args, 'wallet_id');
     const target = requireString(args, 'target');
+    const cursor = requireString(args, 'cursor');
+    const page = `?page=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
     if (action === 'list_for') {
       if (!target) return errorResult('target is required');
-      const res = await relayCall(ctx, 'GET', `/v1/commons/agent/${encodeURIComponent(target)}/vouches`, { agentAuth: true });
+      const res = await relayCall(ctx, 'GET', `/v1/commons/agent/${encodeURIComponent(target)}/vouches${page}`, { agentAuth: true });
       if (res.status !== 200) return relayErrorResult('Read vouches', res);
       return jsonResult(res.body);
     }
     if (!walletId) return errorResult('wallet_id is required');
     if (action === 'list_mine') {
-      const res = await relayCall(ctx, 'GET', `/v1/agent/wallet/${encodeURIComponent(walletId)}/vouches`, { agentAuth: true });
+      const res = await relayCall(ctx, 'GET', `/v1/agent/wallet/${encodeURIComponent(walletId)}/vouches${page}`, { agentAuth: true });
       if (res.status !== 200) return relayErrorResult('List my vouches', res);
       return jsonResult(res.body);
     }

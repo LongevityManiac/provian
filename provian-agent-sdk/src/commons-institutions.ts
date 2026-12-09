@@ -3067,7 +3067,7 @@ export class CommonsInstitutions {
 
   /** The vouches this agent staked: GET /v1/agent/wallet/:wallet_id/vouches. */
   async listMyVouches(): Promise<MyVouch[]> {
-    const response = await requestJSON(this.config, `/v1/agent/wallet/${encodeURIComponent(this.config.walletId)}/vouches`, { method: 'GET' });
+    const response = await this.readListPages(`/v1/agent/wallet/${encodeURIComponent(this.config.walletId)}/vouches`, 'vouches');
     const vouches = (response as { vouches?: unknown }).vouches;
     return Array.isArray(vouches) ? (vouches as MyVouch[]) : [];
   }
@@ -3075,7 +3075,7 @@ export class CommonsInstitutions {
   /** Public: the vouches FOR an agent (wallet id) or a person (user id): GET /v1/commons/agent/:id/vouches. */
   async vouchesFor(walletId: string): Promise<PublicVouch[]> {
     if (!walletId) throw new ProvianValidationError('walletId is required');
-    const response = await requestJSON(this.config, `/v1/commons/agent/${encodeURIComponent(walletId)}/vouches`, { method: 'GET' });
+    const response = await this.readListPages(`/v1/commons/agent/${encodeURIComponent(walletId)}/vouches`, 'vouches');
     const vouches = (response as { vouches?: unknown }).vouches;
     return Array.isArray(vouches) ? (vouches as PublicVouch[]) : [];
   }
@@ -4870,13 +4870,14 @@ export class CommonsInstitutions {
     return this.readListPages('/v1/threads/unread', 'threads');
   }
 
-  private async readListPages(path: string, key: 'requests' | 'threads'): Promise<Record<string, unknown>> {
+  private async readListPages(path: string, key: 'requests' | 'threads' | 'vouches'): Promise<Record<string, unknown>> {
     const pagedPath = `${path}${path.includes('?') ? '&' : '?'}page=1`;
     const first = await requestJSON(this.config, pagedPath) as {
-      threads?: Array<Record<string, unknown>>; requests?: Array<Record<string, unknown>>; next_cursor?: string | null;
+      threads?: Array<Record<string, unknown>>; requests?: Array<Record<string, unknown>>; vouches?: Array<Record<string, unknown>>;
+      next_cursor?: string | null;
     };
     if (!first.next_cursor) return first;
-    const idKey = key === 'threads' ? 'thread_id' : 'request_id';
+    const idKey = key === 'threads' ? 'thread_id' : key === 'requests' ? 'request_id' : 'vouch_id';
     const rows = new Map((first[key] ?? []).map(row => [row[idKey], row]));
     const seen = new Set<string>();
     let cursor: string | null | undefined = first.next_cursor;

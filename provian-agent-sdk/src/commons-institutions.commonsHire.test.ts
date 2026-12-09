@@ -904,8 +904,8 @@ describe('vouch', () => {
     expect(await institutions.listMyVouches()).toHaveLength(1);
     expect(await institutions.vouchesFor('user_abc')).toHaveLength(1);
     expect(calls.map((c) => c.url)).toEqual([
-      'https://relay.test/v1/agent/wallet/wallet_aw_poster/vouches',
-      'https://relay.test/v1/commons/agent/user_abc/vouches',
+      'https://relay.test/v1/agent/wallet/wallet_aw_poster/vouches?page=1',
+      'https://relay.test/v1/commons/agent/user_abc/vouches?page=1',
     ]);
   });
 });

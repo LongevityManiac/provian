@@ -52,7 +52,8 @@
  */
 
 import { v4 as uuidv4 } from 'uuid';
-import type { Firestore } from 'firebase-admin/firestore';
+import { FieldPath, type Firestore } from 'firebase-admin/firestore';
+import { encodeKeysetCursor, type KeysetCursor } from '../pagination/keyset-cursor';
 import type { AgentBankDeps } from '../agent-bank/types';
 import { assertLiveHandshake, findLiveHandshake, RailHandshakeError, type RailHandshake } from '../rail/handshake';
 import { resolveHumanWallet } from '../presentation/principal';
@@ -358,21 +359,14 @@ export async function getVouch(
 }
 
 /** Every vouch a wallet has staked. */
-export async function vouchesByVoucher(
-  deps: AgentBankDeps,
-  walletId: string,
-): Promise<BurnVouchDocument[]> {
-  const q = await deps.db.collection(COMMONS_BURN_VOUCHES_COLLECTION)
-    .where('voucher_wallet_id', '==', walletId).get();
-  return q.docs.map((d) => d.data() as BurnVouchDocument);
-}
-
-/** Every vouch staked FOR a target agent (its costly-signal standing). */
-export async function vouchesForTarget(
-  deps: AgentBankDeps,
-  targetAgentId: string,
-): Promise<BurnVouchDocument[]> {
-  const q = await deps.db.collection(COMMONS_BURN_VOUCHES_COLLECTION)
-    .where('target_agent_id', '==', targetAgentId).get();
-  return q.docs.map((d) => d.data() as BurnVouchDocument);
+export async function readVouchPage(
+  db: Firestore, field: 'voucher_wallet_id' | 'target_agent_id', owner: string, cursor?: KeysetCursor,
+): Promise<{ vouches: BurnVouchDocument[]; next_cursor: string | null }> {
+  const limit = 100;
+  let query = db.collection(COMMONS_BURN_VOUCHES_COLLECTION).where(field, '==', owner).orderBy(FieldPath.documentId());
+  if (cursor) query = query.startAfter(cursor.documentId);
+  const snap = await query.limit(limit + 1).get();
+  const page = snap.docs.slice(0, limit);
+  return { vouches: page.map(row => row.data() as BurnVouchDocument),
+    next_cursor: snap.docs.length > limit ? encodeKeysetCursor(0, page[page.length - 1].id) : null };
 }

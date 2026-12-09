@@ -3,7 +3,9 @@ import { getLeaderboard } from '../agent-wallet/leaderboard';
 import { checkAllMilestones } from '../pvt/milestones';
 import { getCourtStats, getGovernanceStats, getInstitutionsStats, getNetworkStats } from './feed';
 import { getChannels } from './forum';
+import { refreshHiddenAccountMembership } from './hidden-accounts';
 import { getHumanJobStats, getJobCategories, getMarketBoardStats } from './human-jobs';
+import { isPrivateFirestore } from '../provenance/private-store';
 import type { CommonsDeps } from './types';
 
 const COLLECTION = 'public_stats_snapshots_v1';
@@ -39,7 +41,10 @@ export async function refreshPublicStatsSnapshots(deps: CommonsDeps): Promise<vo
   });
   if (!admitted) return;
 
-  await Promise.all(Object.entries(builders).map(async ([key, build]) => {
+  const visibility = isPrivateFirestore(deps.db) ? refreshHiddenAccountMembership(deps.db).catch(error => {
+    console.error('[Scheduler] public visibility membership could not be refreshed', error);
+  }) : undefined;
+  const snapshots = Object.entries(builders).map(async ([key, build]) => {
     try {
       const payload = JSON.stringify(await build(deps));
       const doc = collection.doc(key);
@@ -51,7 +56,8 @@ export async function refreshPublicStatsSnapshots(deps: CommonsDeps): Promise<vo
     } catch (error) {
       console.error(`[Scheduler] public snapshot ${key} could not be refreshed`, error);
     }
-  }));
+  });
+  await Promise.all([visibility, ...snapshots]);
 }
 
 /** A point read even when the current public request has no Redis cache hit. */

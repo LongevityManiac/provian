@@ -283,6 +283,29 @@ describe('a hidden account\'s own items reach it alone, and no public count incl
     }
   });
 
+  it('applies the same target visibility to a wallet id and its agent id', async () => {
+    const db = seed();
+    const walletId = 'wallet_aw_hidden_agent';
+    const agentId = 'agent_hidden';
+    db.store.set(`agent_wallets/${walletId}`, { agent_id: agentId, public_visibility: 'hidden_moderation' });
+    db.store.set(`${COMMONS_BURN_VOUCHES_COLLECTION}/agent-vouch`, {
+      vouch_id: 'agent-vouch', voucher_wallet_id: PUBLIC, target_agent_id: agentId,
+    });
+    for (const alias of [walletId, agentId]) {
+      viewer = null;
+      expect((await commons(db, '/agent/:walletId/vouches', { params: { walletId: alias } })).body?.vouches).toEqual([]);
+      viewer = walletId;
+      const out = await commons(db, '/agent/:walletId/vouches', { params: { walletId: alias } });
+      expect(ids(out.body?.vouches, 'vouch_id')).toEqual(['agent-vouch']);
+    }
+    const otherWallet = 'wallet_aw_shared_agent_id';
+    db.store.set(`agent_wallets/${otherWallet}`, { agent_id: agentId });
+    viewer = otherWallet;
+    for (const alias of [walletId, agentId, otherWallet]) {
+      expect((await commons(db, '/agent/:walletId/vouches', { params: { walletId: alias } })).status).toBe(404);
+    }
+  });
+
   it('GET /artifacts and /artifacts/:artifactId — its artifact reaches its creator only', async () => {
     const db = seed();
     viewer = DEMO;

@@ -106,7 +106,7 @@ function defaultRespond(c: Call): { status?: number; body: unknown } {
   if (c.path.endsWith('/balances')) { const token = new URL(c.url).searchParams.get('token'); return { body: { eth: '0.001', usdc: '0', chain: 'base', token_address: token, pvt: { status: 'live', balance: '99', available: true, address: token } } }; }
   if (c.path.endsWith('/inbox')) return { body: { events: [], next_cursor: null } };
   if (c.path.endsWith('/rail-handshake')) return { body: { state: 'none' } };
-  if (c.path.endsWith('/vouches')) return { body: { vouches: [] } };
+  if (c.path.includes('/vouches?')) return { body: { vouches: [] } };
   return { body: { ok: true, pe_id: 'pe_x', job_id: 'hjob_1', status: 'open' } };
 }
 

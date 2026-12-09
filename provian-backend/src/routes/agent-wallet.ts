@@ -180,7 +180,7 @@ import type {
 import { NETWORK_CONSTITUTION_VERSION } from '../core/agent-wallet/types';
 import { sendConnectCommand } from '../email';
 import { claimName, namesForWallet } from '../core/commons/name-registry';
-import { stakeVouch, vouchesByVoucher } from '../core/commons/burn-vouch';
+import { stakeVouch, readVouchPage } from '../core/commons/burn-vouch';
 import { standingPresentationsByWallet } from '../core/commons/standing-export';
 import { producePresentationFromRequest, preflightPresentationFromRequest } from '../core/presentation/service';
 import { buildAgentPrincipal } from '../core/presentation/principal';
@@ -5324,12 +5324,19 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
         res.status(403).json({ error: 'Access denied - wallet_id mismatch' });
         return;
       }
-      const vouches = await vouchesByVoucher(deps, wallet_id);
+      const cursor = decodeKeysetCursor(req.query.cursor);
+      if (req.query.cursor !== undefined && (!cursor || cursor.sortValue !== 0)) { res.status(400).json({ error: 'Invalid cursor' }); return; }
+      const { vouches, next_cursor } = await readVouchPage(db, 'voucher_wallet_id', wallet_id, cursor ?? undefined);
+      if (next_cursor && req.query.page !== '1' && !cursor) {
+        res.status(426).json({ error: 'Update Provian to see your full vouch history' });
+        return;
+      }
       res.json({
         vouches: vouches.map((v) => ({
           vouch_id: v.vouch_id, target_agent_id: v.target_agent_id, note: v.note,
           backing_burn_id: v.backing_burn_id, created_at: v.created_at,
         })),
+        ...(req.query.page === '1' || cursor ? { next_cursor } : {}),
       });
     } catch (error) {
       console.error('[AgentWallet] Vouches list error:', error);

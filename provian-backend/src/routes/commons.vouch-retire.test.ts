@@ -12,6 +12,7 @@
 
 import { Router } from 'express';
 import { createCommonsRouter } from './commons';
+import { createFakeFirestore } from '../core/pvt/__test-helpers__/fake-firestore';
 
 interface RouteLayer {
   route?: {
@@ -38,37 +39,12 @@ function makeReqRes(params: Record<string, string> = {}, body: Record<string, un
   return { req, res, captured };
 }
 
-/** db mock: agent_wallets doc get + collection.where(...).get() for the two
- *  vouch collections. Free commons_vouches rows exist but must be ignored. */
 function makeDeps() {
-  const rowsByCollection: Record<string, Array<{ data: () => unknown }>> = {
-    commons_burn_vouches: [
-      { data: () => ({ vouch_id: 'vouch_burn_1', target_agent_id: 'atlas' }) },
-    ],
-    commons_vouches: [
-      { data: () => ({ vouchee_wallet_id: 'wal_atlas', voucher_wallet_id: 'x' }) },
-      { data: () => ({ vouchee_wallet_id: 'wal_atlas', voucher_wallet_id: 'y' }) },
-    ],
-  };
-  const db = {
-    collection: (name: string) => ({
-      doc: (_id: string) => ({
-        async get() {
-          if (name === 'agent_wallets') {
-            return { exists: true, data: () => ({ id: 'wal_atlas', agent_id: 'atlas' }) };
-          }
-          return { exists: false, data: () => undefined };
-        },
-      }),
-      where(_f: string, _op: string, _v: unknown) {
-        return {
-          where() { return this; },
-          orderBy() { return this; },
-          async get() { return { docs: rowsByCollection[name] ?? [] }; },
-        };
-      },
-    }),
-  };
+  const db = createFakeFirestore();
+  db.store.set('agent_wallets/wal_atlas', { agent_id: 'atlas' });
+  db.store.set('commons_burn_vouches/vouch_burn_1', { vouch_id: 'vouch_burn_1', target_agent_id: 'atlas' });
+  db.store.set('commons_vouches/free_x', { vouchee_wallet_id: 'wal_atlas', voucher_wallet_id: 'x' });
+  db.store.set('commons_vouches/free_y', { vouchee_wallet_id: 'wal_atlas', voucher_wallet_id: 'y' });
   return { db, cache: { checkRateLimit: async () => ({ allowed: true, retryAfter: 0 }) } } as unknown as Parameters<typeof createCommonsRouter>[0];
 }
 
