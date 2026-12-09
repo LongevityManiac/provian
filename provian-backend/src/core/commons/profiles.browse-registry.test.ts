@@ -171,26 +171,27 @@ describe('browseRegistry — live record counts', () => {
     { wallet_id: 'human-wallet', participant_type: 'human', pe_count: 0 },
   ];
 
-  it('replaces the stored join-time snapshot with the live visible count', async () => {
-    const deps = makeLiveDeps(LIVE_CANDIDATES, { 'atlas-wallet': 'agent-atlas' }, { 'agent-atlas': 3314, 'human-wallet': 12 });
-    const r = await browseRegistry(deps, {});
+  it('replaces the stored join-time total with the published visible count', async () => {
+    const producer = makeLiveDeps(LIVE_CANDIDATES, { 'atlas-wallet': 'agent-atlas' }, { 'agent-atlas': 3314, 'human-wallet': 12 });
+    const counts = await buildRegistryRecordCounts(producer);
+    const r = await browseRegistry(makeLiveDeps(LIVE_CANDIDATES, {}, {}, [], counts), {});
     const byId = Object.fromEntries(r.profiles.map((p) => [p.wallet_id, p.pe_count]));
     expect(byId['atlas-wallet']).toBe(3314); // counted under agent_id, not the wallet id
     expect(byId['human-wallet']).toBe(12);   // humans count under their wallet id
   });
 
-  it('a pe_count sort ranks by the live count, not the stored snapshot', async () => {
+  it('a pe_count sort ranks by the published count', async () => {
     const candidates: Profile[] = [
       { wallet_id: 'x', participant_type: 'human', pe_count: 50 }, // stale-high snapshot
       { wallet_id: 'y', participant_type: 'human', pe_count: 1 },  // stale-low snapshot
     ];
-    const deps = makeLiveDeps(candidates, {}, { x: 2, y: 40 });
-    const r = await browseRegistry(deps, { sort_by: 'pe_count' });
+    const counts = await buildRegistryRecordCounts(makeLiveDeps(candidates, {}, { x: 2, y: 40 }));
+    const r = await browseRegistry(makeLiveDeps(candidates, {}, {}, [], counts), { sort_by: 'pe_count' });
     expect(r.profiles.map((p) => p.wallet_id)).toEqual(['y', 'x']);
   });
 
-  it('keeps the stored snapshot when the live count cannot be read', async () => {
-    const deps = makeLiveDeps(LIVE_CANDIDATES, { 'atlas-wallet': 'agent-atlas' }, { 'human-wallet': 12 }, ['agent-atlas']);
+  it('keeps the stored profile total when there is no published snapshot', async () => {
+    const deps = makeLiveDeps(LIVE_CANDIDATES, { 'atlas-wallet': 'agent-atlas' }, { 'agent-atlas': 300 });
     const r = await browseRegistry(deps, {});
     expect(r.profiles.find((p) => p.wallet_id === 'atlas-wallet')?.pe_count).toBe(1);
   });

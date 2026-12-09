@@ -838,17 +838,15 @@ export async function browseRegistry(
   // so offset + page_size are honoured after filtering, not before.
   const total = profiles.length;
 
-  const counts = published as RegistryCounts | null;
-  const attachCounts = (page: CommonsProfile[]) => counts === null
-    ? withLivePeCounts(deps, page)
-    : Promise.all(page.map(async profile => {
-      if (typeof profile.wallet_id !== 'string') return profile;
-      const record = counts[registryCountKey(profile.wallet_id)];
-      if (record !== undefined) return { ...profile, ...record };
-      return profile.wallet_id === options.viewerId ? withLiveRecordCounts(deps, profile) : profile;
-    }));
-  // Both sort orders share the published totals. The absent-snapshot path
-  // supports deployment before the publisher's first successful refresh.
+  const counts = (published ?? {}) as RegistryCounts;
+  const attachCounts = (page: CommonsProfile[]) => Promise.all(page.map(async profile => {
+    if (typeof profile.wallet_id !== 'string') return profile;
+    const record = counts[registryCountKey(profile.wallet_id)];
+    if (record !== undefined) return { ...profile, ...record };
+    return profile.wallet_id === options.viewerId ? withLiveRecordCounts(deps, profile) : profile;
+  }));
+  // A missing refresh keeps the existing profile totals. Searching and sorting
+  // never trigger work for every matching actor.
   if (sortField === 'pe_count') {
     const live = await attachCounts(profiles);
     live.sort((a, b) => (b.pe_count ?? 0) - (a.pe_count ?? 0));
