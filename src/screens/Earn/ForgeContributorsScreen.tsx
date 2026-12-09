@@ -62,7 +62,7 @@ export default function ForgeContributorsScreen({
     route,
 }: ForgeContributorsScreenProps): React.JSX.Element {
     const { t } = useTranslation();
-    const { provider, installationId } = route.params;
+    const { provider, installationId, installRowId, forgeAccountId: requestedForgeAccount } = route.params;
 
     const [install, setInstall] = useState<ForgeInstall | null | undefined>(undefined);
     const [ownerWalletId, setOwnerWalletId] = useState<string>('');
@@ -82,7 +82,12 @@ export default function ForgeContributorsScreen({
             RelayAPIService.listAuthorMappings(),
             RelayAPIService.getLinkedAgents().catch(() => ({ linked_agents: [] })),
         ]);
-        setInstall(installs.find((i) => i.provider === provider && i.installation_id === installationId) ?? null);
+        const matches = installs.filter(i => i.provider === provider && i.installation_id === installationId);
+        const hasRowKeys = matches.some(i => i.install_row_id !== undefined);
+        const selected = installRowId && hasRowKeys
+            ? matches.find(i => i.install_row_id === installRowId)
+            : matches.find(i => requestedForgeAccount === undefined || (i.forge_account_id ?? null) === requestedForgeAccount);
+        setInstall(selected ?? null);
         if (listed) {
             setOwnerWalletId(listed.ownerWalletId);
             setMappings(listed.mappings);
@@ -90,7 +95,7 @@ export default function ForgeContributorsScreen({
             setMappings(null);
         }
         setLinkedAgentIds(linked.linked_agents.map((a) => a.wallet_id));
-    }, [provider, installationId]);
+    }, [provider, installationId, installRowId, requestedForgeAccount]);
 
     useEffect(() => {
         load();

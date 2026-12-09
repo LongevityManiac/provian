@@ -86,6 +86,10 @@ type PendingDeployKey = Extract<ForgeDeployKeyBeginResult, { ok: true }>;
 /** Non-null exactly when the last registration minted the one-time secret (the secret itself is in the sensitive display). */
 type IssuedSecret = { installationId: string; setup: string };
 
+function forgeInstallKey(install: ForgeInstall): string {
+    return install.install_row_id ?? JSON.stringify([install.provider, install.installation_id, install.forge_account_id]);
+}
+
 export default function ForgeConnectScreen({
     navigation,
     route,
@@ -583,7 +587,7 @@ export default function ForgeConnectScreen({
                 ) : (
                     <View style={styles.installsCard}>
                         {activeInstalls.map((install) => (
-                            <View key={install.installation_id} style={styles.installBlock}>
+                            <View key={forgeInstallKey(install)} style={styles.installBlock}>
                                 <View style={styles.installRow}>
                                     <Ionicons name="checkmark-circle" size={16} color={COLORS.success} />
                                     <View style={{ flex: 1 }}>
@@ -618,7 +622,7 @@ export default function ForgeConnectScreen({
                                 </View>
                                 {provider !== 'github' && install.control_proven !== false
                                     && (install.read_token_set === true || install.read_access_required === true) && (
-                                    readAccessFor === install.installation_id ? (
+                                    readAccessFor === forgeInstallKey(install) ? (
                                         <View style={styles.formCard}>
                                             <Text style={styles.inputLabel}>{t(`earn.forge.${provider}.readTokenLabel`)}</Text>
                                             <TextInput
@@ -655,7 +659,7 @@ export default function ForgeConnectScreen({
                                         <View style={styles.installRow}>
                                             <ActionTouchable
                                                 onPress={() => {
-                                                    setReadAccessFor(install.installation_id);
+                                                    setReadAccessFor(forgeInstallKey(install));
                                                     setReadTokenInput('');
                                                     setReadTokenError(null);
                                                 }}
@@ -684,6 +688,8 @@ export default function ForgeConnectScreen({
                                     onPress={() => navigation.navigate('ForgeContributors', {
                                         provider,
                                         installationId: install.installation_id,
+                                        installRowId: install.install_row_id,
+                                        forgeAccountId: install.forge_account_id,
                                     })}
                                     style={styles.contributorsRow}
                                     activeOpacity={0.8}
@@ -699,7 +705,7 @@ export default function ForgeConnectScreen({
                             </View>
                         ))}
                         {revokedInstalls.map((install) => (
-                            <View key={`revoked-${install.installation_id}`} style={styles.installRow}>
+                            <View key={forgeInstallKey(install)} style={styles.installRow}>
                                 <Ionicons name="close-circle-outline" size={16} color={COLORS.textMuted} />
                                 <View style={{ flex: 1 }}>
                                     <Text style={[styles.installId, { color: COLORS.textMuted }]} numberOfLines={1}>

@@ -176,7 +176,7 @@ export type AppParamList = {
     ForgeConnect: { provider: ForgeProvider };
     /** A person proves a wallet they already hold is theirs (Earn; no agent involved). */
     ProveOwnWallet: undefined;
-    ForgeContributors: { provider: ForgeProvider; installationId: string };
+    ForgeContributors: { provider: ForgeProvider; installationId: string; installRowId?: string; forgeAccountId?: string | null };
 
     // Insurance Bonds
     BondManagement: { agentId: string };
