@@ -265,12 +265,14 @@ export async function listMarketOffers(
   if (currency) q = q.where('currency', '==', currency);
   q = q.orderBy('created_at', 'desc').orderBy(FieldPath.documentId(), 'asc');
   if (cursor) q = q.startAfter(cursor.createdAt, cursor.offerId);
-  const [snap, hidden] = await Promise.all([q.limit(limit + 1).get(), loadHiddenAccounts(db)]);
+  const snap = await q.limit(limit + 1).get();
+  if (snap.docs.length === 0) return { offers: [], next_cursor: null };
+  const hidden = poster === viewerId ? undefined : await loadHiddenAccounts(db);
   const pageDocs = snap.docs.slice(0, limit);
   const last = pageDocs[pageDocs.length - 1];
   return {
     offers: pageDocs.map((d) => d.data() as MarketOffer)
-      .filter((o) => !isHiddenOffer(o) && !isHiddenFromViewer(hidden, o.poster_wallet_id, viewerId)),
+      .filter((o) => !isHiddenOffer(o) && (!hidden || !isHiddenFromViewer(hidden, o.poster_wallet_id, viewerId))),
     next_cursor: snap.docs.length > limit && last ? encodeOfferCursor((last.data() as MarketOffer).created_at, last.id) : null,
   };
 }

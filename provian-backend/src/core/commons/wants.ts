@@ -555,6 +555,7 @@ export async function featuredWantViews(
   nowMs: number = Date.now(),
   viewerId: string | null = null,
 ): Promise<WantView[]> {
+  if (slots.length === 0) return [];
   const [docs, hidden] = await Promise.all([
     Promise.all(slots.map(async (slot) => {
       const snap = await deps.db.collection(COMMONS_WANTS_COLLECTION).doc(slot.item_id).get();
@@ -609,7 +610,9 @@ export async function browseWants(
   if (cursor !== null) {
     query = query.startAfter(cursor.createdAt, cursor.documentId);
   }
-  const [snap, hidden] = await Promise.all([query.limit(limit + 1).get(), loadHiddenAccounts(deps.db)]);
+  const snap = await query.limit(limit + 1).get();
+  if (snap.docs.length === 0) return { items: [], nextCursor: null };
+  const hidden = await loadHiddenAccounts(deps.db);
   return wantPage(snap, limit, options.status, now, hidden, options.viewerId ?? null);
 }
 
@@ -619,7 +622,7 @@ export async function browseWants(
  */
 function wantPage(
   pageSnap: FirebaseFirestore.QuerySnapshot, limit: number, status: WantStatus | undefined, now: number,
-  hidden: HiddenAccounts, viewerId: string | null,
+  hidden: HiddenAccounts | undefined, viewerId: string | null,
 ): ListWantsPage {
   const pageDocs = pageSnap.docs.slice(0, limit);
   const hasMore = pageSnap.docs.length > limit;
@@ -629,7 +632,7 @@ function wantPage(
   for (const row of pageDocs) {
     const doc = row.data() as WantDocument;
     if (isHiddenPrelaunchTest(doc)) continue;
-    if (isHiddenFromViewer(hidden, doc.poster_wallet_id, viewerId)) continue;
+    if (hidden && isHiddenFromViewer(hidden, doc.poster_wallet_id, viewerId)) continue;
     const view = toView(doc, now);
     // `status` is a read-time projection: an open want past its expiry is `expired`, so the
     // stored-status query is checked again after projecting.
@@ -672,9 +675,9 @@ export async function listMyWants(
   if (cursor !== null) {
     query = query.startAfter(cursor.createdAt, cursor.documentId);
   }
-  const [snap, hidden] = await Promise.all([query.limit(limit + 1).get(), loadHiddenAccounts(deps.db)]);
+  const snap = await query.limit(limit + 1).get();
   // The poster reads its own list, so its wants show to it even when the account is hidden.
-  return wantPage(snap, limit, options.status, now, hidden, posterWalletId);
+  return wantPage(snap, limit, options.status, now, undefined, posterWalletId);
 }
 
 async function readVisibleWant(deps: AgentBankDeps, wantId: string, viewerId: string | null): Promise<WantDocument> {

@@ -422,6 +422,11 @@ describe('featured want views', () => {
     expect(views.every((v) => v.status === 'open')).toBe(true);
   });
 
+  it('needs no database reads when there are no featured slots', async () => {
+    const db = { collection() { throw new Error('Unexpected database read'); } } as unknown as AgentBankDeps['db'];
+    expect(await featuredWantViews({ db }, [], NOW)).toEqual([]);
+  });
+
   it('RED: leaves out a slot whose want is missing, hidden, closed or past its expiry', async () => {
     const store: Store = new Map();
     seed(store, 'w_open');
