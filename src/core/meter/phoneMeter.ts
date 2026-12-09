@@ -115,6 +115,7 @@ export interface PhoneMeterDeps {
     /** The person's x25519 message secret; `allowPrompt` false must not prompt. */
     messageSecretKey(options: { readonly allowPrompt: boolean; readonly biometricAction?: BiometricAction }): Promise<Uint8Array | null>;
     openBox(secret: Uint8Array, boxB64u: string): string | null;
+    readonly stagedMailbox?: import('./mailboxBackground').StagedMailbox;
     /** Publish the person's message key if it has not been (so PEs can be sealed to them). */
     ensureMessageKeyPublished?(options: { readonly allowPrompt: boolean; readonly biometricAction?: BiometricAction }): Promise<boolean>;
     randomBytes(n: number): Uint8Array;
@@ -358,6 +359,7 @@ export class PhoneMeter {
             now: this.now,
             messageSecretKey: () => this.deps.messageSecretKey({ allowPrompt: this.deps.isForeground() && this.unlocked() }),
             openBox: (secret, box) => this.deps.openBox(secret, box),
+            stagedMailbox: this.deps.stagedMailbox,
             backupNow: (paths, signal) => this.backup.checkpointMailbox(paths, signal),
             onMailboxProgress: (progress) => {
                 this.filingValue = progress;
@@ -577,15 +579,12 @@ export class PhoneMeter {
         }).catch(() => undefined);
     }
 
-    /** Resume this process's mailbox work without prompting, reading wallet keys, or sending acts. */
-    async drainMailboxInBackground(signal: AbortSignal): Promise<boolean> {
-        if (this.disposed || !this.walletPresent()) return false;
-        return this.section(async () => {
-            if (signal.aborted || !this.batcher || !await this.deps.messageSecretKey({ allowPrompt: false })) return false;
-            const report = await this.batcher.drainMailbox({ signal });
-            if (report.received > 0 || report.acked > 0) this.emit();
-            return report.ok && report.skipped === null;
-        }).catch(() => false);
+    async fileStagedMailbox(): Promise<void> {
+        if (this.disposed || !this.walletPresent() || !this.unlocked() || !this.deps.isForeground()) return;
+        await this.section(async () => {
+            if (!this.batcher || !this.unlocked() || !this.deps.isForeground()) return;
+            if (await this.batcher.fileStagedMailbox() > 0) this.emit();
+        }).catch(() => undefined);
     }
 
     /** Back up using derived caches or the current explicit user approval. */

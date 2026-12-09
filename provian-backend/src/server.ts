@@ -101,6 +101,7 @@ import {
 import { readNetworkMeter24h } from './core/meter/actor-meter-totals';
 import { drainAccountDeletion } from './core/wallet/account-deletion-worker';
 import { ACCOUNT_DELETION_FENCE } from './core/wallet/account-deletion-state';
+import { issueMailboxCredential, revokeMailboxCredential, verifyMailboxCredential } from './core/meter/mailbox-credential';
 import { createAccountDeletionRouter } from './routes/account-deletion';
 import { commitRecoveryCredential, parseCredentialScope, resolveWalletAuthSecret, listDeviceSessions, revokeDeviceAuthSecret, WalletRecoveryStateChanged } from './core/wallet/device-auth-secrets';
 import { createPasskeyBackupRouter } from './routes/passkey-backup';
@@ -1800,7 +1801,11 @@ app.delete('/v1/users/sessions/:device_id', authenticate, async (req: Request, r
     if (typeof deviceId !== 'string' || deviceId.length < 1 || deviceId.length > 128) {
       return res.status(400).json({ error: 'device_id required' });
     }
-    const revoked = await revokeDeviceAuthSecret(db, req.user!.id, deviceId);
+    const [sessionRevoked, mailboxRevoked] = await Promise.all([
+      revokeDeviceAuthSecret(db, req.user!.id, deviceId),
+      revokeMailboxCredential(db, req.user!.id, deviceId),
+    ]);
+    const revoked = sessionRevoked || mailboxRevoked;
     res.status(revoked ? 200 : 404).json({ revoked });
   } catch (error) {
     console.error('[Sessions] revoke failed:', error);
@@ -3718,6 +3723,39 @@ app.post('/v1/meter/mobile/mailbox/ack', authenticate, async (req: Request, res:
   res.json({ dropped: await ackMailbox(db, `human:${userId}`, ids) });
 });
 
+const mobileMailboxReceipt = '/v1/meter/mobile/mailbox/receipt';
+app.post(`${mobileMailboxReceipt}/credential`, authenticate, async (req: Request, res: Response) => {
+  const { id, device_id: deviceId } = req.user ?? {};
+  if (!id || !deviceId) return res.status(401).end();
+  const credential = await issueMailboxCredential(db, id, deviceId);
+  res.set('Cache-Control', 'private, no-store');
+  return credential === null ? res.status(401).end() : res.json(credential);
+});
+app.get(mobileMailboxReceipt, async (req: Request, res: Response) => {
+  const principal = await verifyMailboxCredential(db, req.headers.authorization, true);
+  if (!principal) return res.status(401).end();
+  const recipient = `human:${principal.userId}`;
+  const after = typeof req.query.after === 'string' ? req.query.after : null;
+  const nowMs = Date.now();
+  if (after === null) await recordMobileMailboxRead(db, recipient, nowMs, async txn => {
+    const auth = await txn.get(db.collection('auth_secrets').doc(principal.userId));
+    return auth.exists && auth.get(ACCOUNT_DELETION_FENCE) !== true;
+  }).catch(() => undefined);
+  res.set('Cache-Control', 'private, no-store');
+  return res.json(await listMailbox(db, recipient, {
+    limit: 500, afterId: after, nowMs, acceptCompressed: true, receiptDownload: true,
+  }));
+});
+app.post(`${mobileMailboxReceipt}/ack`, async (req: Request, res: Response) => {
+  const principal = await verifyMailboxCredential(db, req.headers.authorization);
+  if (!principal) return res.status(401).end();
+  const ids: unknown = req.body?.ids;
+  if (!Array.isArray(ids) || ids.length > 500 || ids.some(id => typeof id !== 'string' || id.length > 128)) {
+    return res.status(400).end();
+  }
+  return res.json({ dropped: await ackMailbox(db, `human:${principal.userId}`, ids, true) });
+});
+
 // =============================================================================
 // AGENT BANK ROUTERS
 // =============================================================================
@@ -5458,9 +5496,11 @@ app.post('/v1/internal/daily-spending-digest', async (req, res) => {
           tokenLanguages: userDoc.data()?.push_languages,
           title: 'Agent Activity Today',
           body: 'Tap to see what your agent did today.',
+          mutableContent: true,
           data: {
             type: 'daily_spending_digest',
             userId,
+            mailbox_receipt: '1',
           },
         });
         await pruneUserTokens(db, userId, result.invalidTokens);

@@ -66,6 +66,8 @@ export interface PushMessage {
   sound?: 'default' | null;
   /** APNs `content-available` (silent background wake) + Expo `_contentAvailable`. */
   contentAvailable?: boolean;
+  /** Allow the iOS notification service to prepare a mailbox notification before display. */
+  mutableContent?: boolean;
   /** Per-token locale preferences; keyed by the token's SHA-256, never its raw value. */
   tokenLanguages?: unknown;
 }
@@ -192,7 +194,8 @@ function toMulticastMessage(tokens: string[], m: PushMessage): MulticastMessage 
   const aps: Aps = {};
   if (m.sound === 'default') aps.sound = 'default';
   if (m.contentAvailable) aps.contentAvailable = true;
-  if (aps.sound !== undefined || aps.contentAvailable !== undefined) {
+  if (m.mutableContent) aps.mutableContent = true;
+  if (aps.sound !== undefined || aps.contentAvailable !== undefined || aps.mutableContent !== undefined) {
     msg.apns = { payload: { aps } };
   }
 
@@ -208,6 +211,7 @@ function toExpoMessage(to: string, m: PushMessage): ExpoPushMessage {
   if (m.sound === 'default') msg.sound = 'default';
   else if (m.sound === null) msg.sound = null;
   if (m.contentAvailable) msg._contentAvailable = true;
+  if (m.mutableContent) msg.mutableContent = true;
   return msg;
 }
 

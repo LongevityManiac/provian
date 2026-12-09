@@ -135,6 +135,41 @@ function drainer(relay: FakeRelay, store: Awaited<ReturnType<typeof openStore>>[
 }
 
 describe('drain: file → back up → THEN acknowledge', () => {
+    it('files an already acknowledged native receipt without contacting the relay and retains the durable copy until backup', async () => {
+        const { store } = await openStore();
+        const pe = agentPe(51);
+        const remove = vi.fn(async () => undefined);
+        let unlocked = false;
+        const relay = new FakeRelay();
+        const acknowledge = vi.fn(async (ids: readonly string[]) => relay.ackMailbox(ids));
+        const batcher = new PhoneBatcher({
+            store,
+            transport: {
+                postBatch: b => relay.postBatch(b), getTip: () => relay.getTip(),
+                getProofs: a => relay.getProofs(a), getMailbox: (a, l) => relay.getMailbox(a, l),
+                ackMailbox: acknowledge,
+            },
+            messageSecretKey: async () => unlocked ? kp.secretKey : null,
+            openBox: openThreadMessage,
+            stagedMailbox: {
+                staged: async after => after ? null : {
+                    name: 'stored',
+                    text: JSON.stringify({ items: [item('durable', pe, seal(JSON.stringify(pe)))] }),
+                },
+                remove,
+            },
+        });
+        expect(await batcher.fileStagedMailbox()).toBe(0);
+        expect(remove).not.toHaveBeenCalled();
+        unlocked = true;
+        expect(await batcher.fileStagedMailbox()).toBe(1);
+        expect(remove).not.toHaveBeenCalled();
+        await store.markUploaded(store.dirtyPaths());
+        expect(await batcher.fileStagedMailbox()).toBe(0);
+        expect(remove).toHaveBeenCalledWith('stored');
+        expect(acknowledge).not.toHaveBeenCalled();
+        expect(relay.mailboxCalls).toHaveLength(0);
+    });
     it('retries the original box when a compressed copy cannot be opened', async () => {
         const { store } = await openStore();
         const relay = new FakeRelay();

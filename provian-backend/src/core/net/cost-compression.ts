@@ -1,8 +1,8 @@
 import compression from 'compression';
 import type { Request, Response } from 'express';
 
-/** Compress the measured large, non-secret responses. Archive ciphertext is incompressible;
- * wallet/auth/presentation responses retain their existing wire representation. */
+/** Compress large responses with no reflected secrets. For the sealed mailbox, this
+ * mainly removes JSON and base64 overhead. Wallet/auth responses keep their format. */
 export function costCompression() {
   return compression({
     threshold: 1024,
@@ -10,6 +10,7 @@ export function costCompression() {
     filter: (req: Request, res: Response) => {
       const path = req.originalUrl.split('?')[0]; // Mounted routers strip req.path before headers are sent.
       const eligible = path === '/v1/bootstrap/agent.js'
+        || path === '/v1/meter/mobile/mailbox/receipt'
         || path.startsWith('/api/proxy/alchemy/rpc/');
       return eligible && compression.filter(req, res);
     },

@@ -1,33 +1,62 @@
 import { requireOptionalNativeModule } from 'expo-modules-core';
+import type { MeterAnswer } from './meterTransport';
 
 interface BackgroundMailboxModule {
-    addListener(name: 'run' | 'expire', listener: (event: { id: string }) => void): { remove(): void };
-    schedule(retry: boolean): Promise<void>;
-    finish(id: string, complete: boolean): Promise<void>;
+    needsCredential(): Promise<boolean>;
+    install(credential: string, scope: string, relay: string, renewAt: number): Promise<void>;
+    receive(): Promise<number>;
+    staged(after: string): Promise<{ name: string; text: string } | null>;
+    remove(name: string): Promise<void>;
     cancel(): Promise<void>;
 }
 
-/** The system grants time to drain. The worker uses only the current process's unlocked caches. */
-export function scheduleBackgroundMailbox(drain: (signal: AbortSignal) => Promise<boolean>): () => void {
-    const native = requireOptionalNativeModule<BackgroundMailboxModule>('ProvianMailboxBackground');
-    if (!native) return () => undefined;
-    let running: { id: string; controller: AbortController } | null = null;
-    const starts = native.addListener('run', ({ id }) => {
-        const controller = new AbortController();
-        running = { id, controller };
-        void drain(controller.signal).catch(() => false).then(complete => {
-            if (running?.id === id) running = null;
-            return native.finish(id, complete && !controller.signal.aborted);
-        }).catch(() => undefined);
-    });
-    const expires = native.addListener('expire', ({ id }) => {
-        if (running?.id === id) running.controller.abort();
-    });
-    void native.schedule(true).catch(() => undefined);
-    return () => {
-        running?.controller.abort();
-        starts.remove();
-        expires.remove();
-        void native.cancel().catch(() => undefined);
-    };
+const nativeMailbox = () => requireOptionalNativeModule<BackgroundMailboxModule>('ProvianMailboxBackground');
+const CREDENTIAL_PATH = '/v1/meter/mobile/mailbox/receipt/credential';
+
+export interface StagedMailbox {
+    staged(after: string): Promise<{ name: string; text: string } | null>;
+    remove(name: string): Promise<void>;
+}
+
+export function stagedMailbox(): StagedMailbox | undefined {
+    return nativeMailbox() ?? undefined;
+}
+
+let generation = 0;
+let refreshing: Promise<void> | null = null;
+
+/** Wallet auth is needed only to provision the restricted native receiver on a normal unlock. */
+export function refreshBackgroundMailbox(
+    request: (path: string) => Promise<MeterAnswer>,
+    getRelay: () => Promise<string>,
+    onReceived: () => Promise<void>,
+): void {
+    const native = nativeMailbox();
+    if (!native || refreshing) return;
+    const current = generation;
+    refreshing = (async () => {
+        if (await native.needsCredential()) {
+            const grant = await request(CREDENTIAL_PATH);
+            if (grant.status !== 200 || !grant.body || typeof grant.body !== 'object') return;
+            const { credential, scope, renew_at_ms: renewAt } = grant.body as Record<string, unknown>;
+            if (typeof credential !== 'string' || typeof scope !== 'string' || typeof renewAt !== 'number') return;
+            const relay = await getRelay();
+            if (current !== generation) return;
+            await native.install(credential, scope, relay, renewAt);
+        }
+        if (current !== generation) return;
+        // Import what the OS already received while the networking pass continues.
+        const transfer = native.receive();
+        try {
+            await onReceived();
+        } finally {
+            const moved = await transfer;
+            if (current === generation && moved > 0) await onReceived();
+        }
+    })().catch(() => undefined).finally(() => { refreshing = null; });
+}
+
+export async function stopBackgroundMailbox(): Promise<void> {
+    generation += 1;
+    await nativeMailbox()?.cancel().catch(() => undefined);
 }

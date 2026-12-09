@@ -8,20 +8,16 @@ import android.content.ComponentName
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
-import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
 
 private object MailboxProcessing {
   const val JOB_ID = 0x50456d
-  private val main = Handler(Looper.getMainLooper())
-  var onRun: ((String) -> Unit)? = null
-  var onExpire: ((String) -> Unit)? = null
-  var active: Active? = null
-
-  data class Active(val id: String, val service: JobService, val params: JobParameters)
-
-  fun onMain(work: () -> Unit) { main.post { work() } }
+  val main = Handler(Looper.getMainLooper())
+  val worker = Executors.newSingleThreadExecutor()
 
   fun schedule(context: Context, retry: Boolean) {
     val scheduler = context.getSystemService(JobScheduler::class.java)
@@ -35,64 +31,57 @@ private object MailboxProcessing {
       .build()
     scheduler.schedule(job)
   }
-
-  fun finish(id: String, complete: Boolean) {
-    val current = active ?: return
-    if (current.id != id) return
-    active = null
-    current.service.jobFinished(current.params, !complete)
-    if (complete) onMain { schedule(current.service.applicationContext, false) }
-  }
 }
 
 class MailboxProcessingService : JobService() {
+  private var running: JobParameters? = null
+  private var work: Future<*>? = null
+
   override fun onStartJob(params: JobParameters): Boolean {
-    val run = MailboxProcessing.onRun
-    if (run == null || MailboxProcessing.active != null) {
-      MailboxProcessing.onMain { jobFinished(params, true) }
-      return true
+    running = params
+    work = MailboxProcessing.worker.submit {
+      val result = MailboxReceiver(applicationContext).receive()
+      MailboxProcessing.main.post {
+        if (running !== params) return@post
+        running = null
+        jobFinished(params, !result.complete)
+        if (result.complete) MailboxProcessing.main.post { MailboxProcessing.schedule(applicationContext, false) }
+      }
     }
-    val id = UUID.randomUUID().toString()
-    MailboxProcessing.active = MailboxProcessing.Active(id, this, params)
-    run(id)
     return true
   }
 
   override fun onStopJob(params: JobParameters): Boolean {
-    val current = MailboxProcessing.active
-    if (current != null && current.params == params) {
-      MailboxProcessing.active = null
-      MailboxProcessing.onExpire?.invoke(current.id)
+    if (running === params) {
+      running = null
+      work?.cancel(true)
     }
     return true
   }
 }
 
 class ProvianMailboxBackgroundModule : Module() {
+  private val context: Context
+    get() = requireNotNull(appContext.reactContext).applicationContext
+
   override fun definition() = ModuleDefinition {
     Name("ProvianMailboxBackground")
-    Events("run", "expire")
-    OnStartObserving("run") {
-      MailboxProcessing.onMain { MailboxProcessing.onRun = { id -> sendEvent("run", mapOf("id" to id)) } }
+    AsyncFunction("needsCredential") { MailboxReceiver(context).needsCredential() }
+    AsyncFunction("install") { credential: String, scope: String, relay: String, renewAt: Double ->
+      val app = context
+      MailboxReceiver(app).install(credential, scope, relay, renewAt.toLong())
+      MailboxProcessing.schedule(app, true)
     }
-    OnStartObserving("expire") {
-      MailboxProcessing.onMain { MailboxProcessing.onExpire = { id -> sendEvent("expire", mapOf("id" to id)) } }
+    AsyncFunction("receive") { promise: Promise ->
+      val app = context
+      MailboxProcessing.worker.execute { promise.resolve(MailboxReceiver(app).receive().downloaded) }
     }
-    OnStopObserving("run") { MailboxProcessing.onMain { MailboxProcessing.onRun = null } }
-    OnStopObserving("expire") { MailboxProcessing.onMain { MailboxProcessing.onExpire = null } }
-
-    AsyncFunction("schedule") { retry: Boolean ->
-      val context = appContext.reactContext?.applicationContext
-      if (context != null) MailboxProcessing.onMain { MailboxProcessing.schedule(context, retry) }
-    }
-    AsyncFunction("finish") { id: String, complete: Boolean ->
-      MailboxProcessing.onMain { MailboxProcessing.finish(id, complete) }
-    }
+    AsyncFunction("staged") { after: String -> MailboxReceiver(context).staged(after) }
+    AsyncFunction("remove") { name: String -> MailboxReceiver(context).remove(name) }
     AsyncFunction("cancel") {
-      val context = appContext.reactContext?.applicationContext
-      if (context != null) MailboxProcessing.onMain {
-        context.getSystemService(JobScheduler::class.java).cancel(MailboxProcessing.JOB_ID)
-      }
+      val app = context
+      app.getSystemService(JobScheduler::class.java).cancel(MailboxProcessing.JOB_ID)
+      MailboxReceiver(app).clearCredential()
     }
   }
 }

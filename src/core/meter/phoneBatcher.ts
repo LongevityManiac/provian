@@ -102,6 +102,7 @@ export interface PhoneBatcherOptions {
     readonly messageSecretKey?: () => Promise<Uint8Array | null>;
     /** Open one sealed box (thread-crypto format). Returns null on a wrong key / tamper. */
     readonly openBox?: (secret: Uint8Array, boxB64u: string) => string | null;
+    readonly stagedMailbox?: import('./mailboxBackground').StagedMailbox;
     /**
      * Commit the mailbox files to the person's cloud, including files without dirty marks.
      * Acknowledge a record only once the snapshot is committed and its file has no pending changes.
@@ -736,6 +737,62 @@ export class PhoneBatcher {
         try { this.options.onMailboxProgress?.(p); } catch { /* the line never breaks the drain */ }
     }
 
+    /** Open what the native receiver already put on disk. A relay copy still uses the
+     * ordinary backup and acknowledgement path when it next appears in the relay response. */
+    async fileStagedMailbox(): Promise<number> {
+        const staged = this.options.stagedMailbox;
+        const open = this.options.openBox;
+        if (!staged || !open) return 0;
+        let chunk = await staged.staged('');
+        if (!chunk) return 0;
+        const secret = await this.options.messageSecretKey?.().catch(() => null);
+        if (!secret) return 0;
+        const budget = this.newBudget();
+        let filed = 0;
+        for (let count = 0; chunk && count < 500; count++) {
+            const body: unknown = JSON.parse(chunk.text);
+            if (!isRecord(body) || !Array.isArray(body.items)) break;
+            const records: ReceivedPe[] = [];
+            for (const raw of body.items) {
+                await budget.pace();
+                if (!isRecord(raw)) continue;
+                const record = this.openForFiling(secret, open, raw);
+                if (record) records.push(record);
+            }
+            const results = await this.store.recordReceivedMany(records);
+            filed += results.filter(result => result.filed).length;
+            // The staged file is the crash-safe copy after a receipt ACK. Release it only once
+            // the regular archive has the same records in its confirmed backup.
+            if (records.length === body.items.length && results.every(result => result.path && !this.store.isDirty(result.path))) {
+                await staged.remove(chunk.name);
+            }
+            chunk = await staged.staged(chunk.name);
+        }
+        return filed;
+    }
+
+    private openForFiling(
+        secret: Uint8Array,
+        open: NonNullable<PhoneBatcherOptions['openBox']>,
+        raw: Record<string, unknown>,
+    ): ReceivedPe | null {
+        if (typeof raw.id !== 'string' || typeof raw.box !== 'string' || typeof raw.pe_id !== 'string') return null;
+        const opened = openMailboxItem(secret, open, raw);
+        if (!opened) return null;
+        return {
+            mailbox_id: raw.id,
+            pe_id: opened.id,
+            format: opened.format,
+            pe: opened.record,
+            pe_hash: opened.hash,
+            from_device: typeof raw.from_device === 'string' ? raw.from_device : '',
+            from_actor: typeof raw.from_actor === 'string' ? raw.from_actor : '',
+            batch_hash: typeof raw.batch_hash === 'string' ? raw.batch_hash : '',
+            created_at_ms: typeof raw.created_at_ms === 'number' ? raw.created_at_ms : 0,
+            received_at_ms: this.now(),
+        };
+    }
+
     private async drainOnce(options: DrainMailboxOptions = {}): Promise<MailboxReport> {
         let received = 0;
         let acked = 0;
@@ -843,7 +900,7 @@ export class PhoneBatcher {
                 if (options.signal?.aborted) break;
                 if (typeof raw.id !== 'string' || typeof raw.box !== 'string' || typeof raw.pe_id !== 'string') continue;
                 if (replayed.has(raw.id)) continue;
-                const opened = openMailboxItem(secret as Uint8Array, open as NonNullable<typeof open>, raw);
+                const opened = this.openForFiling(secret as Uint8Array, open as NonNullable<typeof open>, raw);
                 if (opened === null) {
                     if (this.acceptCompressedMailbox && raw.box_codec === 'deflate-raw') {
                         this.acceptCompressedMailbox = false;
@@ -852,18 +909,7 @@ export class PhoneBatcher {
                     refused += 1;
                     continue;
                 }
-                toFile.push({
-                    mailbox_id: raw.id,
-                    pe_id: opened.id,
-                    format: opened.format,
-                    pe: opened.record,
-                    pe_hash: opened.hash,
-                    from_device: typeof raw.from_device === 'string' ? raw.from_device : '',
-                    from_actor: typeof raw.from_actor === 'string' ? raw.from_actor : '',
-                    batch_hash: typeof raw.batch_hash === 'string' ? raw.batch_hash : '',
-                    created_at_ms: typeof raw.created_at_ms === 'number' ? raw.created_at_ms : 0,
-                    received_at_ms: this.now(),
-                });
+                toFile.push(opened);
             }
             if (toFile.length > 0) {
                 await budget.pace();

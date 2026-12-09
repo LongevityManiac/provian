@@ -26,7 +26,7 @@ import { checkedTextHash, type BackupKeyProvider } from './peCloudBackup';
 import type { PhonePeExportProgress, PhonePeExportResult } from './phoneExport';
 import type { ProvenanceEnvelope } from '../provenance/types';
 import { translate } from '../../i18n/translate';
-import { scheduleBackgroundMailbox } from './mailboxBackground';
+import { refreshBackgroundMailbox, stagedMailbox, stopBackgroundMailbox } from './mailboxBackground';
 
 const MESSAGE_KEY_PUBLISHED_KEY = 'provian_meter_message_key_published_v1';
 const mailboxKeyReason = (): string => translate('biometricPrompts.openAgentRecords', 'Open the records your agents sent you');
@@ -34,7 +34,6 @@ const publishKeyReason = (): string => translate('biometricPrompts.letAgentsSend
 
 let instance: PhoneMeter | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
-let cancelBackgroundMailbox: (() => void) | null = null;
 /** One per tab: the browser's tabs share one PE store and take turns with it. */
 let webTabLock: ReturnType<typeof createWebMeterTabLock> | null = null;
 
@@ -347,6 +346,7 @@ export async function onWalletUnlocked(
         clearTimeout(timer);
         controller.abort();
         // Mailbox and archive maintenance use derived caches, without the unlock grant.
+        void kickMailboxReceiver();
         void runUnlockStep('meter-after-unlock', () => getPhoneMeter().afterUnlock(), capMs, report);
     }
 }
@@ -551,6 +551,7 @@ export function getPhoneMeter(): PhoneMeter {
             return KeyManager.signPayload(peHash, biometricAction);
         },
         messageSecretKey,
+        stagedMailbox: Platform.OS === 'web' ? undefined : stagedMailbox(),
         openBox: (secret, box) => {
             // Lazy require keeps the codec out of module load.
             // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -643,12 +644,7 @@ export async function startPhoneMeter(biometricAction?: BiometricAction): Promis
         ProvenanceEnvelopeManager.setMeterRecorder((envelopes) => getPhoneMeter().record(envelopes));
         setRelayAuthoredListener(() => { void getPhoneMeter().fileRelayAuthored().catch(() => 0); });
         await meter.start();
-        if (Platform.OS !== 'web' && cancelBackgroundMailbox === null) {
-            const { useWalletStore } = await import('../../store/walletStore');
-            if (useWalletStore.getState().address && cancelBackgroundMailbox === null) {
-                cancelBackgroundMailbox = scheduleBackgroundMailbox(signal => instance?.drainMailboxInBackground(signal) ?? Promise.resolve(false));
-            }
-        }
+        void kickMailboxReceiver();
     } catch (err) {
         console.warn('[PE meter] start failed (retried on the next tick):', err instanceof Error ? err.message : String(err));
     }
@@ -671,8 +667,22 @@ export async function startPhoneMeter(biometricAction?: BiometricAction): Promis
 
 function runTick(reason: 'timer' | 'foreground'): void {
     void getPhoneMeter().tick(reason);
+    if (reason === 'foreground') void kickMailboxReceiver();
     // The relay-facing retries need a wallet to sign in as.
     if (walletOnDevice()) trySolanaAddressProof();
+}
+
+async function kickMailboxReceiver(): Promise<void> {
+    if (Platform.OS === 'web' || AppState.currentState !== 'active') return;
+    const { useWalletStore } = await import('../../store/walletStore');
+    if (!useWalletStore.getState().isAuthenticated || !walletOnDevice()) return;
+    const { default: relay } = await import('../../services/RelayAPIService');
+    const { default: notifications } = await import('../../services/NotificationService');
+    refreshBackgroundMailbox(
+        path => relay.meterRequest('POST', path),
+        () => notifications.getBackendUrl(),
+        async () => { await instance?.fileStagedMailbox(); },
+    );
 }
 
 /**
@@ -688,8 +698,7 @@ function runTick(reason: 'timer' | 'foreground'): void {
  * directory. Never throws.
  */
 export async function disposeMeterForWipe(waitMs = 10_000): Promise<void> {
-    cancelBackgroundMailbox?.();
-    cancelBackgroundMailbox = null;
+    await stopBackgroundMailbox().catch(() => undefined);
     const retired = instance;
     instance = null;
     if (retired) await retired.dispose(waitMs).catch(() => undefined);

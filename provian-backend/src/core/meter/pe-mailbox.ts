@@ -221,6 +221,7 @@ export interface MailboxItem {
   readonly from_actor: string;
   readonly batch_hash: string;
   readonly created_at_ms: number;
+  readonly agent_transit?: true;
 }
 
 /** One sealed copy inside a page. `n` is its stable position in the page (never renumbered). */
@@ -524,6 +525,7 @@ interface MailboxListOptions {
   readonly afterId?: string | null;
   readonly nowMs?: number;
   readonly acceptCompressed?: boolean;
+  readonly receiptDownload?: boolean;
 }
 
 function mailboxBox(item: MailboxPageItem, options: MailboxListOptions): Pick<MailboxItem, 'box' | 'box_codec'> {
@@ -649,7 +651,7 @@ async function listMailboxIndexed(
   options: MailboxListOptions,
 ): Promise<{ readonly items: MailboxItem[]; readonly next: string | null; readonly waiting?: number }> {
   const nowMs = options.nowMs ?? Date.now();
-  const limit = Math.max(1, Math.min(200, Math.floor(options.limit)));
+  const limit = Math.max(1, Math.min(options.receiptDownload ? 500 : 200, Math.floor(options.limit)));
   const want = limit + 1;
   const cursor = decodeCursor(options.afterId);
   const found: { item: MailboxItem; at: ListCursor }[] = [];
@@ -701,6 +703,8 @@ async function listMailboxIndexed(
             from_actor: page.from_actor,
             batch_hash: page.batch_hash,
             created_at_ms: page.created_at_ms,
+            ...(options.receiptDownload && !read.legacy && page.agent_expires_at_ms !== undefined
+              && entry.get('agent_transit') === true ? { agent_transit: true as const } : {}),
           },
           at: { createdAtMs: page.created_at_ms, pageId: page.id, n: it.n },
         });
@@ -802,7 +806,9 @@ function parseItemId(id: string): { pageId: string; n: number | null } | null {
  * page addressed to anyone else, an unknown id or a malformed one is ignored (not counted). A page
  * left empty is deleted; otherwise only the acknowledged items leave it.
  */
-export async function ackMailbox(db: Firestore, recipient: string, ids: readonly string[]): Promise<number> {
+export async function ackMailbox(
+  db: Firestore, recipient: string, ids: readonly string[], agentTransitOnly = false,
+): Promise<number> {
   const byPage = new Map<string, { legacy: boolean; ns: Set<number> }>();
   for (const raw of new Set(ids.slice(0, 500).map(String))) {
     const parsed = parseItemId(raw);
@@ -826,6 +832,7 @@ export async function ackMailbox(db: Firestore, recipient: string, ids: readonly
       if (!snap.exists) return 0;
       const read = readMailboxPage(pageId, snap.data());
       if (read === null || read.page.to !== recipient) return 0;
+      if (agentTransitOnly && (ref !== agent || read.legacy || read.page.agent_expires_at_ms === undefined)) return 0;
       const ackRef = db.collection(PE_MAILBOX_ACKS_COLLECTION).doc(pageId);
       const ack = await txn.get(ackRef);
       const prior = await readMailboxIndexEntryInTxn(txn, db, recipient, read.page.created_at_ms, pageId);

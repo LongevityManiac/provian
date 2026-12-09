@@ -10,67 +10,101 @@
 		13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 13B07FB51A68108700A75B9A /* Images.xcassets */; };
 		150F23DE058944B098BC2DD2 /* ProvianAppAttest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20A3AEAF5AE4474CAC5C5A96 /* ProvianAppAttest.swift */; };
 		1695D32089264845AFF37CCA /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = 0ECC11C486D847A6A7DC33FA /* GoogleService-Info.plist */; };
+		189BD30F26D94BE097AB60D7 /* ProvianSceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6F3910A837F44A1BE15666B /* ProvianSceneDelegate.swift */; };
 		24C5A3210FB849C281CAE96A /* ProvianCloudKeychainSync.m in Sources */ = {isa = PBXBuildFile; fileRef = A905DF1A93B64EE2AD983B71 /* ProvianCloudKeychainSync.m */; };
+		27CF09320B31CE9CF9E337E0 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2BA4E89F14F2D9D84C437C8C /* Foundation.framework */; };
 		336CC8203798962FAD9D9886 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = AD7342979A158B9E7340A2A7 /* PrivacyInfo.xcprivacy */; };
 		3E461D99554A48A4959DE609 /* SplashScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = AA286B85B6C04FC6940260E9 /* SplashScreen.storyboard */; };
+		3F66568F96164008AA775D9C /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = FE0E013AF67845D38B37B12F /* InfoPlist.strings */; };
 		445A649C586442FDB45B64E1 /* ProvianSecureEnclaveP256.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA4FD7F88B5E42E3959D4595 /* ProvianSecureEnclaveP256.swift */; };
+		53E5837046554A159E862378 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 08E90A69EBD546CF8B3217A3 /* InfoPlist.strings */; };
+		547842EB109F475EA27A831E /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = AFF14A331C2547008567FB96 /* InfoPlist.strings */; };
+		788578BABA354E32B4E4E417 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = C4438C57FDA34687A88884F5 /* InfoPlist.strings */; };
+		7CC35EF66135F7B4B67CBAFD /* MailboxReceiver.swift in Sources */ = {isa = PBXBuildFile; fileRef = A39715D9609A97C84BD8FFF1 /* MailboxReceiver.swift */; };
+		7D1BDD544A0249858A99D865 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = C8A72293582B4DB69070F84D /* InfoPlist.strings */; };
+		7F22BF4C494B2155CC675628 /* MailboxNotification.swift in Sources */ = {isa = PBXBuildFile; fileRef = 045FBA5739EDEF9152F8142A /* MailboxNotification.swift */; };
 		84C66BBF10B40E128AB60768 /* libPods-Provian.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 2CAF049B35D90794D4BA3FE1 /* libPods-Provian.a */; };
 		8C3F148944F74D28B36FB1EB /* ProvianSecureEnclaveP256.m in Sources */ = {isa = PBXBuildFile; fileRef = 6338F6DA3DC54138A3453CD0 /* ProvianSecureEnclaveP256.m */; };
+		907AB697F6CE40679AF79D30 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 329B380DC78B49A3A56FF997 /* InfoPlist.strings */; };
+		9B33EA8E2A4249AF8D032F04 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = DDC350E766874A22AD85E676 /* InfoPlist.strings */; };
+		A5D2482561CB45C1B9549171 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = DC07AA9E66FF43F898AF9034 /* InfoPlist.strings */; };
+		B065DDE9B7C7D3F40EC96B3D /* ProvianMailboxNotification.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 7990CB0A7F9CD667FDE48A50 /* ProvianMailboxNotification.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		B6A7AF151B9E47BCA780A6DE /* ProvianAppAttest.m in Sources */ = {isa = PBXBuildFile; fileRef = 4940BBB3487C46958B60478E /* ProvianAppAttest.m */; };
 		BB2F792D24A3F905000567C9 /* Expo.plist in Resources */ = {isa = PBXBuildFile; fileRef = BB2F792C24A3F905000567C9 /* Expo.plist */; };
+		C3FC75138C034B949B3E506A /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = BD3DB9BD0AE44D53AEF0EFC2 /* InfoPlist.strings */; };
+		C4D0578AAB53460CBC7242F5 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 8129B7AB80EA4BAFA2E0D0B9 /* InfoPlist.strings */; };
 		DD8CFE7B1B01427B94D864C1 /* ProvianCloudKeychainSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8013EB4BD99A458DB68097D6 /* ProvianCloudKeychainSync.swift */; };
 		F11748422D0307B40044C1D9 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11748412D0307B40044C1D9 /* AppDelegate.swift */; };
+		F2FBCFB174DD4C05BB48E9C0 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = B2BFF81FC5644EDBAC5DFBB9 /* InfoPlist.strings */; };
 		F3721E70E639087FE6ACA377 /* ExpoModulesProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DE4B6B9184BB5E62E3423F2 /* ExpoModulesProvider.swift */; };
 		F553DB6A88814B729F1269C2 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 58C093690B0A4E2287446D8B /* InfoPlist.strings */; };
-		907AB697F6CE40679AF79D30 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 329B380DC78B49A3A56FF997 /* InfoPlist.strings */; };
-		7D1BDD544A0249858A99D865 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = C8A72293582B4DB69070F84D /* InfoPlist.strings */; };
-		547842EB109F475EA27A831E /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = AFF14A331C2547008567FB96 /* InfoPlist.strings */; };
-		9B33EA8E2A4249AF8D032F04 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = DDC350E766874A22AD85E676 /* InfoPlist.strings */; };
-		C4D0578AAB53460CBC7242F5 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 8129B7AB80EA4BAFA2E0D0B9 /* InfoPlist.strings */; };
-		53E5837046554A159E862378 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 08E90A69EBD546CF8B3217A3 /* InfoPlist.strings */; };
-		C3FC75138C034B949B3E506A /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = BD3DB9BD0AE44D53AEF0EFC2 /* InfoPlist.strings */; };
-		A5D2482561CB45C1B9549171 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = DC07AA9E66FF43F898AF9034 /* InfoPlist.strings */; };
-		3F66568F96164008AA775D9C /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = FE0E013AF67845D38B37B12F /* InfoPlist.strings */; };
-		788578BABA354E32B4E4E417 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = C4438C57FDA34687A88884F5 /* InfoPlist.strings */; };
-		F2FBCFB174DD4C05BB48E9C0 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = B2BFF81FC5644EDBAC5DFBB9 /* InfoPlist.strings */; };
-		189BD30F26D94BE097AB60D7 /* ProvianSceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6F3910A837F44A1BE15666B /* ProvianSceneDelegate.swift */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		F8990015653CF63428C80975 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 83CBB9F71A601CBA00E9B192 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 3A6F6766AA2D6CAFA5088AAB;
+			remoteInfo = ProvianMailboxNotification;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		2D1B16E1D3E45F433CAFFCFF /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				B065DDE9B7C7D3F40EC96B3D /* ProvianMailboxNotification.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
+		00196E8E5DC6B51121F3C01D /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		045FBA5739EDEF9152F8142A /* MailboxNotification.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MailboxNotification.swift; sourceTree = "<group>"; };
+		08E90A69EBD546CF8B3217A3 /* InfoPlist.strings */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = text.plist.strings; name = InfoPlist.strings; path = ko.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		0ECC11C486D847A6A7DC33FA /* GoogleService-Info.plist */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = text.plist.xml; name = "GoogleService-Info.plist"; path = "Provian/GoogleService-Info.plist"; sourceTree = "<group>"; };
 		13B07F961A680F5B00A75B9A /* Provian.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Provian.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		13B07FB51A68108700A75B9A /* Images.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = Images.xcassets; path = Provian/Images.xcassets; sourceTree = "<group>"; };
 		13B07FB61A68108700A75B9A /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = Info.plist; path = Provian/Info.plist; sourceTree = "<group>"; };
 		20A3AEAF5AE4474CAC5C5A96 /* ProvianAppAttest.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; name = ProvianAppAttest.swift; path = Provian/ProvianAppAttest.swift; sourceTree = "<group>"; };
+		2BA4E89F14F2D9D84C437C8C /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		2CAF049B35D90794D4BA3FE1 /* libPods-Provian.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-Provian.a"; sourceTree = BUILT_PRODUCTS_DIR; };
+		329B380DC78B49A3A56FF997 /* InfoPlist.strings */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = text.plist.strings; name = InfoPlist.strings; path = es.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		3DE4B6B9184BB5E62E3423F2 /* ExpoModulesProvider.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ExpoModulesProvider.swift; path = "Pods/Target Support Files/Pods-Provian/ExpoModulesProvider.swift"; sourceTree = "<group>"; };
 		4940BBB3487C46958B60478E /* ProvianAppAttest.m */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.c.objc; name = ProvianAppAttest.m; path = Provian/ProvianAppAttest.m; sourceTree = "<group>"; };
+		58C093690B0A4E2287446D8B /* InfoPlist.strings */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = text.plist.strings; name = InfoPlist.strings; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		6338F6DA3DC54138A3453CD0 /* ProvianSecureEnclaveP256.m */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.c.objc; name = ProvianSecureEnclaveP256.m; path = Provian/ProvianSecureEnclaveP256.m; sourceTree = "<group>"; };
+		7990CB0A7F9CD667FDE48A50 /* ProvianMailboxNotification.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ProvianMailboxNotification.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		8013EB4BD99A458DB68097D6 /* ProvianCloudKeychainSync.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; name = ProvianCloudKeychainSync.swift; path = Provian/ProvianCloudKeychainSync.swift; sourceTree = "<group>"; };
+		8129B7AB80EA4BAFA2E0D0B9 /* InfoPlist.strings */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = text.plist.strings; name = InfoPlist.strings; path = ja.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		8BB46FB738A38B629680733D /* Pods-Provian.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Provian.release.xcconfig"; path = "Target Support Files/Pods-Provian/Pods-Provian.release.xcconfig"; sourceTree = "<group>"; };
+		A21B574FCEB2CDEF668A26C5 /* ProvianMailboxNotification.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = ProvianMailboxNotification.entitlements; sourceTree = "<group>"; };
+		A39715D9609A97C84BD8FFF1 /* MailboxReceiver.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = MailboxReceiver.swift; path = "../../modules/provian-mailbox-background/ios/MailboxReceiver.swift"; sourceTree = "<group>"; };
 		A905DF1A93B64EE2AD983B71 /* ProvianCloudKeychainSync.m */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.c.objc; name = ProvianCloudKeychainSync.m; path = Provian/ProvianCloudKeychainSync.m; sourceTree = "<group>"; };
 		AA286B85B6C04FC6940260E9 /* SplashScreen.storyboard */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; name = SplashScreen.storyboard; path = Provian/SplashScreen.storyboard; sourceTree = "<group>"; };
 		AD7342979A158B9E7340A2A7 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xml; name = PrivacyInfo.xcprivacy; path = Provian/PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		AFF14A331C2547008567FB96 /* InfoPlist.strings */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = text.plist.strings; name = InfoPlist.strings; path = hi.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		B2BFF81FC5644EDBAC5DFBB9 /* InfoPlist.strings */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = text.plist.strings; name = InfoPlist.strings; path = zh.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		BA4FD7F88B5E42E3959D4595 /* ProvianSecureEnclaveP256.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; name = ProvianSecureEnclaveP256.swift; path = Provian/ProvianSecureEnclaveP256.swift; sourceTree = "<group>"; };
 		BB2F792C24A3F905000567C9 /* Expo.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; path = Expo.plist; sourceTree = "<group>"; };
+		BD3DB9BD0AE44D53AEF0EFC2 /* InfoPlist.strings */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = text.plist.strings; name = InfoPlist.strings; path = pt.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		C4438C57FDA34687A88884F5 /* InfoPlist.strings */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = text.plist.strings; name = InfoPlist.strings; path = vi.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		C8A72293582B4DB69070F84D /* InfoPlist.strings */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = text.plist.strings; name = InfoPlist.strings; path = fr.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		DC07AA9E66FF43F898AF9034 /* InfoPlist.strings */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = text.plist.strings; name = InfoPlist.strings; path = sw.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		DDC350E766874A22AD85E676 /* InfoPlist.strings */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = text.plist.strings; name = InfoPlist.strings; path = id.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		E6F3910A837F44A1BE15666B /* ProvianSceneDelegate.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; name = ProvianSceneDelegate.swift; path = Provian/ProvianSceneDelegate.swift; sourceTree = "<group>"; };
 		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
 		F0202D5AF5152C624469B36A /* Pods-Provian.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Provian.debug.xcconfig"; path = "Target Support Files/Pods-Provian/Pods-Provian.debug.xcconfig"; sourceTree = "<group>"; };
 		F11748412D0307B40044C1D9 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppDelegate.swift; path = Provian/AppDelegate.swift; sourceTree = "<group>"; };
 		F11748442D0722820044C1D9 /* Provian-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = "Provian-Bridging-Header.h"; path = "Provian/Provian-Bridging-Header.h"; sourceTree = "<group>"; };
+		FE0E013AF67845D38B37B12F /* InfoPlist.strings */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = text.plist.strings; name = InfoPlist.strings; path = tl.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		FE172C95F8200651FCEF325B /* Provian.storekit */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; name = Provian.storekit; path = Provian/Provian.storekit; sourceTree = "<group>"; };
-		58C093690B0A4E2287446D8B /* InfoPlist.strings */ = {isa = PBXFileReference; name = "InfoPlist.strings"; path = "en.lproj/InfoPlist.strings"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = text.plist.strings; explicitFileType = undefined; includeInIndex = 0; };
-		329B380DC78B49A3A56FF997 /* InfoPlist.strings */ = {isa = PBXFileReference; name = "InfoPlist.strings"; path = "es.lproj/InfoPlist.strings"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = text.plist.strings; explicitFileType = undefined; includeInIndex = 0; };
-		C8A72293582B4DB69070F84D /* InfoPlist.strings */ = {isa = PBXFileReference; name = "InfoPlist.strings"; path = "fr.lproj/InfoPlist.strings"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = text.plist.strings; explicitFileType = undefined; includeInIndex = 0; };
-		AFF14A331C2547008567FB96 /* InfoPlist.strings */ = {isa = PBXFileReference; name = "InfoPlist.strings"; path = "hi.lproj/InfoPlist.strings"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = text.plist.strings; explicitFileType = undefined; includeInIndex = 0; };
-		DDC350E766874A22AD85E676 /* InfoPlist.strings */ = {isa = PBXFileReference; name = "InfoPlist.strings"; path = "id.lproj/InfoPlist.strings"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = text.plist.strings; explicitFileType = undefined; includeInIndex = 0; };
-		8129B7AB80EA4BAFA2E0D0B9 /* InfoPlist.strings */ = {isa = PBXFileReference; name = "InfoPlist.strings"; path = "ja.lproj/InfoPlist.strings"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = text.plist.strings; explicitFileType = undefined; includeInIndex = 0; };
-		08E90A69EBD546CF8B3217A3 /* InfoPlist.strings */ = {isa = PBXFileReference; name = "InfoPlist.strings"; path = "ko.lproj/InfoPlist.strings"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = text.plist.strings; explicitFileType = undefined; includeInIndex = 0; };
-		BD3DB9BD0AE44D53AEF0EFC2 /* InfoPlist.strings */ = {isa = PBXFileReference; name = "InfoPlist.strings"; path = "pt.lproj/InfoPlist.strings"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = text.plist.strings; explicitFileType = undefined; includeInIndex = 0; };
-		DC07AA9E66FF43F898AF9034 /* InfoPlist.strings */ = {isa = PBXFileReference; name = "InfoPlist.strings"; path = "sw.lproj/InfoPlist.strings"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = text.plist.strings; explicitFileType = undefined; includeInIndex = 0; };
-		FE0E013AF67845D38B37B12F /* InfoPlist.strings */ = {isa = PBXFileReference; name = "InfoPlist.strings"; path = "tl.lproj/InfoPlist.strings"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = text.plist.strings; explicitFileType = undefined; includeInIndex = 0; };
-		C4438C57FDA34687A88884F5 /* InfoPlist.strings */ = {isa = PBXFileReference; name = "InfoPlist.strings"; path = "vi.lproj/InfoPlist.strings"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = text.plist.strings; explicitFileType = undefined; includeInIndex = 0; };
-		B2BFF81FC5644EDBAC5DFBB9 /* InfoPlist.strings */ = {isa = PBXFileReference; name = "InfoPlist.strings"; path = "zh.lproj/InfoPlist.strings"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = text.plist.strings; explicitFileType = undefined; includeInIndex = 0; };
-		E6F3910A837F44A1BE15666B /* ProvianSceneDelegate.swift */ = {isa = PBXFileReference; name = "ProvianSceneDelegate.swift"; path = "Provian/ProvianSceneDelegate.swift"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = sourcecode.swift; explicitFileType = undefined; includeInIndex = 0; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -79,6 +113,14 @@
 			buildActionMask = 2147483647;
 			files = (
 				84C66BBF10B40E128AB60768 /* libPods-Provian.a in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4C72EC9479B126B6DC81D51D /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				27CF09320B31CE9CF9E337E0 /* Foundation.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -122,8 +164,43 @@
 			children = (
 				ED297162215061F000B7C4FE /* JavaScriptCore.framework */,
 				2CAF049B35D90794D4BA3FE1 /* libPods-Provian.a */,
+				7DB44BF623D6B6D807C6209D /* iOS */,
 			);
 			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		33956AED34294F399697B75B /* pt.lproj */ = {
+			isa = PBXGroup;
+			children = (
+				BD3DB9BD0AE44D53AEF0EFC2 /* InfoPlist.strings */,
+			);
+			name = pt.lproj;
+			path = "";
+			sourceTree = "<group>";
+		};
+		411F49C70EBA4330A88AAACD /* sw.lproj */ = {
+			isa = PBXGroup;
+			children = (
+				DC07AA9E66FF43F898AF9034 /* InfoPlist.strings */,
+			);
+			name = sw.lproj;
+			path = "";
+			sourceTree = "<group>";
+		};
+		767ABDD2708C401AB3D5E3FF /* Supporting */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			name = Supporting;
+			path = "";
+			sourceTree = "<group>";
+		};
+		7DB44BF623D6B6D807C6209D /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				2BA4E89F14F2D9D84C437C8C /* Foundation.framework */,
+			);
+			name = iOS;
 			sourceTree = "<group>";
 		};
 		832341AE1AAA6A7D00B99B32 /* Libraries */ = {
@@ -142,6 +219,7 @@
 				2D16E6871FA4F8E400B85C8A /* Frameworks */,
 				940227F98EA9FD53B15A9C3D /* Pods */,
 				84CDD5714907961E133AE1DE /* ExpoModulesProviders */,
+				B649390906FDEA75B94CD6DF /* ProvianMailboxNotification */,
 			);
 			indentWidth = 2;
 			sourceTree = "<group>";
@@ -152,8 +230,18 @@
 			isa = PBXGroup;
 			children = (
 				13B07F961A680F5B00A75B9A /* Provian.app */,
+				7990CB0A7F9CD667FDE48A50 /* ProvianMailboxNotification.appex */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		848EB1BA28F14BF39E64C657 /* hi.lproj */ = {
+			isa = PBXGroup;
+			children = (
+				AFF14A331C2547008567FB96 /* InfoPlist.strings */,
+			);
+			name = hi.lproj;
+			path = "";
 			sourceTree = "<group>";
 		};
 		84CDD5714907961E133AE1DE /* ExpoModulesProviders */ = {
@@ -171,6 +259,45 @@
 				8BB46FB738A38B629680733D /* Pods-Provian.release.xcconfig */,
 			);
 			path = Pods;
+			sourceTree = "<group>";
+		};
+		94032C0F6CDB4C40BDD6200E /* fr.lproj */ = {
+			isa = PBXGroup;
+			children = (
+				C8A72293582B4DB69070F84D /* InfoPlist.strings */,
+			);
+			name = fr.lproj;
+			path = "";
+			sourceTree = "<group>";
+		};
+		AC6B3F7616E24C7D967AB9FB /* id.lproj */ = {
+			isa = PBXGroup;
+			children = (
+				DDC350E766874A22AD85E676 /* InfoPlist.strings */,
+			);
+			name = id.lproj;
+			path = "";
+			sourceTree = "<group>";
+		};
+		B649390906FDEA75B94CD6DF /* ProvianMailboxNotification */ = {
+			isa = PBXGroup;
+			children = (
+				045FBA5739EDEF9152F8142A /* MailboxNotification.swift */,
+				00196E8E5DC6B51121F3C01D /* Info.plist */,
+				A21B574FCEB2CDEF668A26C5 /* ProvianMailboxNotification.entitlements */,
+				A39715D9609A97C84BD8FFF1 /* MailboxReceiver.swift */,
+			);
+			name = ProvianMailboxNotification;
+			path = ProvianMailboxNotification;
+			sourceTree = "<group>";
+		};
+		BAEC5D4CB41F44EB9434B00D /* en.lproj */ = {
+			isa = PBXGroup;
+			children = (
+				58C093690B0A4E2287446D8B /* InfoPlist.strings */,
+			);
+			name = en.lproj;
+			path = "";
 			sourceTree = "<group>";
 		};
 		BB2F792B24A3F905000567C9 /* Supporting */ = {
@@ -194,121 +321,59 @@
 			path = Provian/Supporting;
 			sourceTree = "<group>";
 		};
-		767ABDD2708C401AB3D5E3FF /* Supporting */ = {
-			isa = "PBXGroup";
-			children = (
-			);
-			name = Supporting;
-			sourceTree = "<group>";
-			path = "";
-		};
-		BAEC5D4CB41F44EB9434B00D /* en.lproj */ = {
-			isa = "PBXGroup";
-			children = (
-				58C093690B0A4E2287446D8B /* InfoPlist.strings */,
-			);
-			name = en.lproj;
-			sourceTree = "<group>";
-			path = "";
-		};
-		F4685206DB5F469CB5195963 /* es.lproj */ = {
-			isa = "PBXGroup";
-			children = (
-				329B380DC78B49A3A56FF997 /* InfoPlist.strings */,
-			);
-			name = es.lproj;
-			sourceTree = "<group>";
-			path = "";
-		};
-		94032C0F6CDB4C40BDD6200E /* fr.lproj */ = {
-			isa = "PBXGroup";
-			children = (
-				C8A72293582B4DB69070F84D /* InfoPlist.strings */,
-			);
-			name = fr.lproj;
-			sourceTree = "<group>";
-			path = "";
-		};
-		848EB1BA28F14BF39E64C657 /* hi.lproj */ = {
-			isa = "PBXGroup";
-			children = (
-				AFF14A331C2547008567FB96 /* InfoPlist.strings */,
-			);
-			name = hi.lproj;
-			sourceTree = "<group>";
-			path = "";
-		};
-		AC6B3F7616E24C7D967AB9FB /* id.lproj */ = {
-			isa = "PBXGroup";
-			children = (
-				DDC350E766874A22AD85E676 /* InfoPlist.strings */,
-			);
-			name = id.lproj;
-			sourceTree = "<group>";
-			path = "";
-		};
-		D2FFB9DD91F641469CC81D52 /* ja.lproj */ = {
-			isa = "PBXGroup";
-			children = (
-				8129B7AB80EA4BAFA2E0D0B9 /* InfoPlist.strings */,
-			);
-			name = ja.lproj;
-			sourceTree = "<group>";
-			path = "";
-		};
 		C96906C4B63349BB87C8BDD2 /* ko.lproj */ = {
-			isa = "PBXGroup";
+			isa = PBXGroup;
 			children = (
 				08E90A69EBD546CF8B3217A3 /* InfoPlist.strings */,
 			);
 			name = ko.lproj;
-			sourceTree = "<group>";
 			path = "";
+			sourceTree = "<group>";
 		};
-		33956AED34294F399697B75B /* pt.lproj */ = {
-			isa = "PBXGroup";
+		D2FFB9DD91F641469CC81D52 /* ja.lproj */ = {
+			isa = PBXGroup;
 			children = (
-				BD3DB9BD0AE44D53AEF0EFC2 /* InfoPlist.strings */,
+				8129B7AB80EA4BAFA2E0D0B9 /* InfoPlist.strings */,
 			);
-			name = pt.lproj;
-			sourceTree = "<group>";
+			name = ja.lproj;
 			path = "";
-		};
-		411F49C70EBA4330A88AAACD /* sw.lproj */ = {
-			isa = "PBXGroup";
-			children = (
-				DC07AA9E66FF43F898AF9034 /* InfoPlist.strings */,
-			);
-			name = sw.lproj;
 			sourceTree = "<group>";
-			path = "";
 		};
 		D6BA269550BA4F3596141488 /* tl.lproj */ = {
-			isa = "PBXGroup";
+			isa = PBXGroup;
 			children = (
 				FE0E013AF67845D38B37B12F /* InfoPlist.strings */,
 			);
 			name = tl.lproj;
-			sourceTree = "<group>";
 			path = "";
+			sourceTree = "<group>";
+		};
+		F4685206DB5F469CB5195963 /* es.lproj */ = {
+			isa = PBXGroup;
+			children = (
+				329B380DC78B49A3A56FF997 /* InfoPlist.strings */,
+			);
+			name = es.lproj;
+			path = "";
+			sourceTree = "<group>";
 		};
 		F5746ABD14D345E9A4BE2BEB /* vi.lproj */ = {
-			isa = "PBXGroup";
+			isa = PBXGroup;
 			children = (
 				C4438C57FDA34687A88884F5 /* InfoPlist.strings */,
 			);
 			name = vi.lproj;
-			sourceTree = "<group>";
 			path = "";
+			sourceTree = "<group>";
 		};
 		FF5023A0B17C415FA9764542 /* zh.lproj */ = {
-			isa = "PBXGroup";
+			isa = PBXGroup;
 			children = (
 				B2BFF81FC5644EDBAC5DFBB9 /* InfoPlist.strings */,
 			);
 			name = zh.lproj;
-			sourceTree = "<group>";
 			path = "";
+			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
 
@@ -326,15 +391,34 @@
 				800E24972A6A228C8D4807E9 /* [CP] Copy Pods Resources */,
 				4E16906A1F25D2FEF4B60834 /* [CP] Embed Pods Frameworks */,
 				81E4F3D8F0944E26BACD1E68 /* [Provian] Verify embedded runtimes */,
+				2D1B16E1D3E45F433CAFFCFF /* Embed App Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				186E259669F1CB00F8655134 /* PBXTargetDependency */,
 			);
 			name = Provian;
 			productName = Provian;
 			productReference = 13B07F961A680F5B00A75B9A /* Provian.app */;
 			productType = "com.apple.product-type.application";
+		};
+		3A6F6766AA2D6CAFA5088AAB /* ProvianMailboxNotification */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 34E02E92F2B002836FB89E61 /* Build configuration list for PBXNativeTarget "ProvianMailboxNotification" */;
+			buildPhases = (
+				95A11900322531B7117A3F4E /* Sources */,
+				4C72EC9479B126B6DC81D51D /* Frameworks */,
+				05200C1E8953ABC9EAEE0C7C /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ProvianMailboxNotification;
+			productName = ProvianMailboxNotification;
+			productReference = 7990CB0A7F9CD667FDE48A50 /* ProvianMailboxNotification.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -346,6 +430,24 @@
 				TargetAttributes = {
 					13B07F861A680F5B00A75B9A = {
 						LastSwiftMigration = 1250;
+						SystemCapabilities = {
+							com.apple.ApplicationGroups.iOS = {
+								enabled = 1;
+							};
+							com.apple.Keychain = {
+								enabled = 1;
+							};
+						};
+					};
+					3A6F6766AA2D6CAFA5088AAB = {
+						SystemCapabilities = {
+							com.apple.ApplicationGroups.iOS = {
+								enabled = 1;
+							};
+							com.apple.Keychain = {
+								enabled = 1;
+							};
+						};
 					};
 				};
 			};
@@ -374,11 +476,19 @@
 			projectRoot = "";
 			targets = (
 				13B07F861A680F5B00A75B9A /* Provian */,
+				3A6F6766AA2D6CAFA5088AAB /* ProvianMailboxNotification */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		05200C1E8953ABC9EAEE0C7C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		13B07F8E1A680F5B00A75B9A /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -564,7 +674,25 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		95A11900322531B7117A3F4E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7F22BF4C494B2155CC675628 /* MailboxNotification.swift in Sources */,
+				7CC35EF66135F7B4B67CBAFD /* MailboxReceiver.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		186E259669F1CB00F8655134 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = ProvianMailboxNotification;
+			target = 3A6F6766AA2D6CAFA5088AAB /* ProvianMailboxNotification */;
+			targetProxy = F8990015653CF63428C80975 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		13B07F941A680F5B00A75B9A /* Debug */ = {
@@ -753,6 +881,49 @@
 			};
 			name = Release;
 		};
+		9DBC40F3B6387DAA2E479841 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = ProvianMailboxNotification/ProvianMailboxNotification.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2026120815;
+				DEVELOPMENT_TEAM = L83XFY5S26;
+				INFOPLIST_FILE = ProvianMailboxNotification/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.1;
+				MARKETING_VERSION = 1.0.9;
+				PRODUCT_BUNDLE_IDENTIFIER = com.provian.wallet.MailboxNotification;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		D4975B84C3384C919A9F8F6C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = ProvianMailboxNotification/ProvianMailboxNotification.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2026120815;
+				DEVELOPMENT_TEAM = L83XFY5S26;
+				INFOPLIST_FILE = ProvianMailboxNotification/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.1;
+				MARKETING_VERSION = 1.0.9;
+				PRODUCT_BUNDLE_IDENTIFIER = com.provian.wallet.MailboxNotification;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -761,6 +932,15 @@
 			buildConfigurations = (
 				13B07F941A680F5B00A75B9A /* Debug */,
 				13B07F951A680F5B00A75B9A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		34E02E92F2B002836FB89E61 /* Build configuration list for PBXNativeTarget "ProvianMailboxNotification" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D4975B84C3384C919A9F8F6C /* Release */,
+				9DBC40F3B6387DAA2E479841 /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

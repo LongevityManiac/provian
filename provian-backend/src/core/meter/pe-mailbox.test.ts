@@ -57,6 +57,22 @@ describe('agent mailbox retention', () => {
     });
   }
 
+  it('allows durable receipt ACKs only for the owning phone and verified agent copies', async () => {
+    const fake = indexedMailbox();
+    const db = DB(fake);
+    await agentCopy(fake, 'agent-copy', T0);
+    await stage(fake, 'unverified-copy', copies('unverified', 1), T0);
+    const chunk = await listMailbox(db, HUMAN, { limit: 500, nowMs: T0, receiptDownload: true });
+    expect(chunk.items.map(({ agent_transit }) => agent_transit === true).sort()).toEqual([false, true, true]);
+    const ids = chunk.items.map(item => item.id);
+    expect(await ackMailbox(db, OTHER, ids, true)).toBe(0);
+    expect(await ackMailbox(db, HUMAN, ids, true)).toBe(2);
+    expect(await ackMailbox(db, HUMAN, ids, true)).toBe(0);
+    const waiting = await listMailbox(db, HUMAN, { limit: 500, nowMs: T0, receiptDownload: true });
+    expect(waiting.items.map(item => item.batch_hash)).toEqual(['unverified-copy']);
+    expect(await ackMailbox(db, HUMAN, [waiting.items[0].id])).toBe(1);
+  });
+
   it('does not extend retention on retries, defers replay while absent, and redelivers only missing items after return', async () => {
     const fake = indexedMailbox();
     const db = DB(fake);
