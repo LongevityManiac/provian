@@ -16,6 +16,8 @@ const candidates = git.split('\0').filter(file =>
   (/\.(?:md|txt|ts|tsx|mjs|cjs|js|sh|ps1|json|yml|yaml|cmd)$/.test(file) || file.startsWith('.githooks/'))
   && !/(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|CHANGELOG\.md|ossNotices\.generated\.ts)$/.test(file)
   && !/^(?:contracts\/|docs\/(?:audit|archive)\/|provian-backend\/bootstrap-bundle\/|provian-agent-sdk\/dist-bundle\/)/.test(file)
+  // Preserve the byte-pinned source header and patterns that remove legacy installations.
+  && file !== 'provian-mcp/src/index.ts'
   && !file.startsWith('provian-agent-sdk/src/observer/retired-lanes-cleanup')
   && file !== 'scripts/pin-package-setup.mjs'
 );

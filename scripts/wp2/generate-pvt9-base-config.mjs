@@ -52,7 +52,7 @@ const FROZEN_COST_CATALOG_SHA256 = 'd1a5844c334077471c939861585770b658654abd7578
  * credential-custody descriptions cannot change without review. The local
  * package signs in-process; the private key is never sent to the relay.
  */
-const FROZEN_LLMS_MACHINE_SURFACES_SHA256 = '112ec2c2261eaf9839c2ffdf756c0614b7790d2a76bf1e7fcc0ba7df8aec01ec';
+const FROZEN_LLMS_MACHINE_SURFACES_SHA256 = '36934ea846404dbda0fe71f38e58a51cea3490d62c50ab7d6abde4ab0fec1bb7';
 /**
  * Bind every named action-policy row and the unknown-action admission rule.
  * This is the artifact's declared content hash: recursive key-sorted JSON
@@ -1591,6 +1591,9 @@ function auditCurrentTruth(overlay) {
     auditInvariant(docsGenerator.includes(truth), `website docs generator omits controlling current status: ${truth}`);
   }
 
+  const mcpVersion = JSON.parse(readText('provian-mcp/package.json', overlay)).version;
+  auditInvariant(/^\d+\.\d+\.\d+$/.test(mcpVersion), 'local MCP package lacks an exact version');
+  const localMcpCommand = `npx -y @provian/mcp@${mcpVersion}`;
   const llms = readText('provian-website/public/llms.txt', overlay);
   const llmsFullCurrentMaterial = readText('provian-website/public/llms-full.txt', overlay).split('\n---\n')[0];
   // sync-docs writes a Genesis variant (served through 2026) and a
@@ -1627,13 +1630,12 @@ function auditCurrentTruth(overlay) {
     auditInvariant(!/Live PVT minting|live PVTv8|PVT minting is Base-only/i.test(source), 'generated llms current-status material advertises legacy PVT as live');
     auditInvariant(!/PVT9 kernel is deployed|settlement is limited and policy-gated|record-only Forum/.test(source), 'generated llms current-status material reverted to the retired pre- posture');
     // B2, turned 2026-10-01 (, "we write as if launched"): the
-    // Machine-surfaces block advertises the local `@provian/mcp` install as available, so the
-    // `npx -y @provian/mcp@1.8.4` line MUST be present and MUST NOT carry the old pre-launch caveat.
+    // The local MCP command must name the exact package release and remain available.
     // The MCP descriptor line must still NOT claim "both MCP transports" while the live
     // descriptor advertises only the remote one.
     auditInvariant(
-      source.includes('`npx -y @provian/mcp@1.8.4`'),
-      'generated llms Machine-surfaces block no longer advertises `npx -y @provian/mcp@1.8.4`',
+      source.includes('`' + localMcpCommand + '`'),
+      'generated llms Machine-surfaces block does not name the current local MCP package version',
     );
     auditInvariant(
       !/Not yet published|coming at launch/i.test(source),
@@ -1644,9 +1646,8 @@ function auditCurrentTruth(overlay) {
       'generated llms MCP descriptor claims "both MCP transports" while only the remote transport is live pre-flip',
     );
   }
-  // Byte-pin the `## Machine surfaces` block (identical in both files) so those
-  // advertisements cannot rot silently. Re-pin FROZEN_LLMS_MACHINE_SURFACES_SHA256 deliberately
-  // when they legitimately change.
+  // The exact package version is checked above. Pin the surrounding machine-surface copy
+  // independently so an ordinary package release does not need a new prose digest.
   const machineSurfacesBlock = (text) => {
     const start = text.indexOf('## Machine surfaces');
     if (start === -1) return null;
@@ -1662,7 +1663,7 @@ function auditCurrentTruth(overlay) {
     'llms.txt and llms-full.txt Machine-surfaces blocks diverge',
   );
   auditInvariant(
-    sha256(Buffer.from(llmsMachineSurfaces, 'utf8')) === FROZEN_LLMS_MACHINE_SURFACES_SHA256,
+    sha256(Buffer.from(llmsMachineSurfaces.replace(localMcpCommand, 'npx -y @provian/mcp@<version>'), 'utf8')) === FROZEN_LLMS_MACHINE_SURFACES_SHA256,
     'generated llms Machine-surfaces block changed — re-pin FROZEN_LLMS_MACHINE_SURFACES_SHA256 deliberately',
   );
 
