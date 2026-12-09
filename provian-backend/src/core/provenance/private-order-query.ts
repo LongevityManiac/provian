@@ -1,0 +1,106 @@
+import { FieldPath, type Firestore } from 'firebase-admin/firestore';
+import type { KeysetCursor } from '../pagination/keyset-cursor';
+import {
+  orderKeys, orderPartition, orderTimestamp, PRIVATE_ORDER_FIELD, PRIVATE_ORDER_STATE_FIELD,
+  PRIVATE_ORDER_VERSION, PRIVATE_ORDER_VIEWS,
+} from './private-order-keys';
+import { decodePrivateRecord, isPrivateFirestore, privateStorageId, rawPrivateFirestore } from './private-store';
+import { PRIVATE_RETENTION_STATE_COLLECTION, PRIVATE_RETENTION_STATE_DOC } from './private-retention';
+import { bumpThreadCounts, THREAD_COUNTED_FIELD } from './private-thread-counts';
+
+const PAGE_SIZE = 100;
+const ROLLOUT_DELAY_MS = 10 * 60_000;
+
+function retentionRef(raw: Firestore) {
+  return raw.collection(PRIVATE_RETENTION_STATE_COLLECTION).doc(PRIVATE_RETENTION_STATE_DOC);
+}
+
+export async function privateOrderReady(db: Firestore, collection: string): Promise<boolean> {
+  if (!isPrivateFirestore(db)) return false;
+  const state = (await retentionRef(rawPrivateFirestore(db)).get()).data();
+  return state?.[PRIVATE_ORDER_STATE_FIELD]?.[collection] === PRIVATE_ORDER_VERSION;
+}
+
+/** Backfill only derived keys, concurrently with the new writer. Each transaction touches one bounded page. */
+async function migrateOrderCollection(db: Firestore, collection: string, now: number): Promise<void> {
+  const raw = rawPrivateFirestore(db);
+  const stateRef = retentionRef(raw);
+  const progressRef = stateRef.parent.doc(`order-${collection}-v${PRIVATE_ORDER_VERSION}`);
+  await raw.runTransaction(async tx => {
+    const [state, progress] = await tx.getAll(stateRef, progressRef);
+    if (state.get('opaque_records_complete') !== true
+      || state.data()?.[PRIVATE_ORDER_STATE_FIELD]?.[collection] === PRIVATE_ORDER_VERSION) return;
+    if (!progress.exists) {
+      tx.create(progressRef, { start_after_ms: now + ROLLOUT_DELAY_MS });
+      return;
+    }
+    if (now < progress.get('start_after_ms')) return;
+    const cursor = progress.get('cursor');
+    const source = raw.collection(collection).orderBy(FieldPath.documentId()).limit(PAGE_SIZE);
+    const page = await tx.get(typeof cursor === 'string' ? source.startAfter(cursor) : source);
+    for (const doc of page.docs) {
+      const row = decodePrivateRecord(collection, doc.id, doc.data(), db);
+      if (doc.get('_provian_store') !== 1 || privateStorageId(collection, row.id) !== doc.id) {
+        throw new Error('Invalid private record in ordered migration');
+      }
+      const patch: FirebaseFirestore.DocumentData = { [PRIVATE_ORDER_FIELD]: orderKeys(collection, row.id, row.data, privateStorageId) };
+      if (collection === 'commons_threads' && doc.get(THREAD_COUNTED_FIELD) !== true) {
+        bumpThreadCounts(raw, tx, undefined, row.data, privateStorageId);
+        patch[THREAD_COUNTED_FIELD] = true;
+      }
+      tx.update(doc.ref, patch);
+    }
+    if (page.size < PAGE_SIZE) {
+      tx.update(stateRef, { [`${PRIVATE_ORDER_STATE_FIELD}.${collection}`]: PRIVATE_ORDER_VERSION });
+      tx.delete(progressRef);
+    } else {
+      tx.update(progressRef, { cursor: page.docs[page.docs.length - 1].id });
+    }
+  });
+}
+
+export async function advancePrivateOrderMigration(db: Firestore, now = Date.now()): Promise<void> {
+  const state = (await retentionRef(rawPrivateFirestore(db)).get()).data();
+  if (state?.opaque_records_complete !== true) return;
+  for (const collection of Object.keys(PRIVATE_ORDER_VIEWS)) {
+    if (state[PRIVATE_ORDER_STATE_FIELD]?.[collection] !== PRIVATE_ORDER_VERSION) {
+      await migrateOrderCollection(db, collection, now);
+    }
+  }
+}
+
+type PageOptions = {
+  readonly limit: number;
+  readonly cursor?: KeysetCursor;
+  readonly newerThan?: number;
+  readonly olderThan?: number;
+};
+
+/** Call after readiness. Even many records with the same timestamp use a bounded, unique key. */
+export async function readPrivateOrderPage<T>(
+  db: Firestore, collection: string, name: string, partition: readonly string[], options: PageOptions,
+): Promise<T[]> {
+  const view = PRIVATE_ORDER_VIEWS[collection]?.[name];
+  if (!view || partition.length !== view.fields.length || !Number.isSafeInteger(options.limit) || options.limit < 1 || options.limit > 201) {
+    throw new Error('Invalid private ordered view request');
+  }
+  const prefix = orderPartition(collection, name, partition, privateStorageId);
+  const field = `${PRIVATE_ORDER_FIELD}.${name}`;
+  const lower = options.newerThan === undefined ? prefix : `${prefix}${orderTimestamp(options.newerThan)}~`;
+  const upper = options.olderThan === undefined ? `${prefix}~` : `${prefix}${orderTimestamp(options.olderThan)}`;
+  let query = rawPrivateFirestore(db).collection(collection)
+    .where(field, '>=', lower).where(field, '<', upper).orderBy(field, 'desc').limit(options.limit);
+  if (options.cursor) {
+    query = query.startAfter(`${prefix}${orderTimestamp(options.cursor.sortValue)}.${privateStorageId(collection, options.cursor.documentId)}`);
+  }
+  const page = await query.get();
+  return page.docs.map(doc => {
+    const row = decodePrivateRecord(collection, doc.id, doc.data(), db);
+    if (doc.get('_provian_store') !== 1 || doc.id !== privateStorageId(collection, row.id)
+      || !view.fields.every((key, index) => row.data[key] === partition[index])
+      || orderKeys(collection, row.id, row.data, privateStorageId)[name] !== doc.get(field)) {
+      throw new Error('Private ordered view binding invalid');
+    }
+    return row.data as T;
+  });
+}

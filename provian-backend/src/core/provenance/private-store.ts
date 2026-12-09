@@ -1,5 +1,7 @@
 import { PRIVATE_RANGE_FIELDS, privateRecordRange } from './private-range-index';
 import { PRIVATE_LOOKUP_EXEMPTIONS } from './private-index-exemptions.generated';
+import { orderKeys, PRIVATE_ORDER_FIELD, PRIVATE_ORDER_VIEWS } from './private-order-keys';
+import { bumpThreadCounts, THREAD_COUNTED_FIELD } from './private-thread-counts';
 import { AsyncLocalStorage } from 'async_hooks';
 import { METER_KEY_PAGES, meterKeyPointer } from '../meter/meter-key-pages';
 import type { MeterActKeyDoc } from '../meter/meter-act-key';
@@ -211,6 +213,7 @@ export function encodePrivateRecord(collection:string,id:string,data:DocumentDat
  const body={iv,ciphertext:Buffer.concat([cipher.update(payload),cipher.final()]),tag:cipher.getAuthTag()};
  return {_provian_store:1,body,
   _provian_lookup:privateRecordLookup(bodyData,collection),
+  ...(PRIVATE_ORDER_VIEWS[collection] ? {[PRIVATE_ORDER_FIELD]:orderKeys(collection,id,bodyData,privateStorageId)} : {}),
   // The inbox's time and recipient-specific random/hashed tie-breaker are its only order metadata.
   ...(isPrivateInboxCollection(collection) && bodyData.event_id===id && /^\d{15}_[0-9a-f]{12}$/.test(id)
    ? {[PRIVATE_INBOX_ORDER_FIELD]:id} : {}),
@@ -779,7 +782,7 @@ export function privateFirestore(db:Firestore):Firestore {
    const same=mutations.filter(other=>other.ref[META]?.collection===meta.collection&&other.ref[META]?.id===meta.id);
    if(known?.packed&&(known.packed.transaction===tx||pre?.isEqual(known.packed.raw.updateTime))){
     slots.set(meta.collection+'/'+meta.id,{raw:known.raw,data:known.data,packed:known.packed,legacy:db.collection(meta.collection).doc(meta.id),opaque:db.collection(meta.collection).doc(privateStorageId(meta.collection,meta.id)),duplicate:false,known:true});
-   }else if(completeFor(meta.collection)&&same.length===1&&(m.kind==='create'||m.kind==='set'&&meta.collection!=='meter_act_keys_v1'&&!m.options&&!meta.converter&&!hasTransform(m.data))) {
+   }else if(completeFor(meta.collection)&&same.length===1&&(m.kind==='create'||m.kind==='set'&&meta.collection!=='meter_act_keys_v1'&&meta.collection!=='commons_threads'&&!m.options&&!meta.converter&&!hasTransform(m.data))) {
     // A native create is its own atomic absence check; no read of a brand-new body.
     slots.set(meta.collection+'/'+meta.id,{raw:{exists:false},legacy:db.collection(meta.collection).doc(meta.id),opaque:db.collection(meta.collection).doc(privateStorageId(meta.collection,meta.id)),duplicate:false});
    }else if(known&&m.kind==='update'&&pre?.isEqual(known.raw.updateTime)&&same.length===1){
@@ -788,14 +791,18 @@ export function privateFirestore(db:Firestore):Firestore {
   }}
   const packedPages=new Map<string,Promise<ResolvedSlot>>();
   for(const [key,slot] of slots)if(!slot.packed&&slot.raw.exists){const meta=mutations.find(m=>m.ref[META]&&m.ref[META].collection+'/'+m.ref[META].id===key)!.ref[META];slots.set(key,await expand(meta,slot,(ref)=>tx.get(ref),completeFor(meta.collection),packedPages,tx));}
-  const staged=new Map<string,{meta:RefMeta;slot:any;data:any;exists:boolean;created:boolean;deleted:boolean}>();
+  const staged=new Map<string,{meta:RefMeta;slot:any;data:any;before?:DocumentData;exists:boolean;created:boolean;deleted:boolean}>();
   // Original reads and all alias reads are complete before ANY underlying write.
   for(const m of mutations){
    const meta=m.ref[META] as RefMeta|undefined;
    if(!meta)continue;
    const k=meta.collection+'/'+meta.id,slot=slots.get(k);
    let current=staged.get(k);
-   if(!current){current={meta,slot,data:slot.raw.exists?(slot.data??(slot.known?meta.known!.data:decodePrivateRecord(meta.collection,slot.raw.id,slot.raw.data(),wrapped).data)):{},exists:slot.raw.exists,created:false,deleted:false};staged.set(k,current);}
+   if(!current){
+    const data=slot.raw.exists?(slot.data??(slot.known?meta.known!.data:decodePrivateRecord(meta.collection,slot.raw.id,slot.raw.data(),wrapped).data)):{};
+    const before=meta.collection==='commons_threads'&&slot.raw.exists&&slot.raw.get(THREAD_COUNTED_FIELD)===true?data:undefined;
+    current={meta,slot,data,before,exists:slot.raw.exists,created:false,deleted:false};staged.set(k,current);
+   }
    const opts=m.kind==='delete'?m.data:m.options;
    const pre=opts?.lastUpdateTime;
    if(pre&&(!slot.raw.exists||!(slot.packed?.raw.updateTime??slot.raw.updateTime).isEqual(pre)))throw failure(9,'private storage stale update precondition');
@@ -824,7 +831,7 @@ export function privateFirestore(db:Firestore):Firestore {
    else tx.create(m.ref,m.data);
   }
   const packedWrites=new Map<string,{slot:PackedSlot;keys:DocumentData}>();
-  for(const {meta,slot,data,exists,created} of staged.values()) {
+  for(const {meta,slot,data,before,exists,created} of staged.values()) {
    if(slot.packed){
     const packed=slot.packed as PackedSlot;
     let group=packedWrites.get(packed.id);
@@ -836,6 +843,8 @@ export function privateFirestore(db:Firestore):Firestore {
     continue;
    }
    const physical=slot.raw.exists?slot.raw.ref:(ready?slot.opaque:slot.legacy);
+   const countThread=ready&&meta.collection==='commons_threads';
+   if(countThread)bumpThreadCounts(db,tx,before,exists?data:undefined,privateStorageId);
    if(!exists){tx.delete(physical);if(slot.duplicate)tx.delete(slot.legacy);continue;}
    if(meta.collection===PRIVATE_GITHUB_WALLET_LINKS&&physical.id!==slot.opaque.id){
     tx.set(slot.opaque,encodePrivateRecord(meta.collection,meta.id,data));
@@ -843,6 +852,7 @@ export function privateFirestore(db:Firestore):Firestore {
     continue;
    }
    const payload=ready||slot.raw.data()?._provian_store===1?encodePrivateRecord(meta.collection,meta.id,data):data;
+   if(countThread)payload[THREAD_COUNTED_FIELD]=true;
    if(slot.known){
     // Firestore checks this atomically with every sibling create/update. No stale member can
     // be taken, even if a takeover, demotion or another run changed it since the scan.

@@ -57,12 +57,9 @@ import { isValidAnchorPubkeyB64u } from './core/agent-recovery-escrow';
 import { recordPEAccrual, readNetworkCounters, resolveX402PayerAddress, resolveX402SettlementTxHash } from './pvt-accrual';
 import {
   boardRankForAddress,
-  parseRankContext,
   parseWindow,
-  readNetworkStats,
-  resolveWalletRank,
 } from './network-stats-projection';
-import { refreshNetworkStatsSnapshot } from './network-stats-snapshot';
+import { readNetworkStatsSnapshot, readPublishedWalletRank, refreshNetworkStatsSnapshot } from './network-stats-snapshot';
 import type { RecordPEAccrualParams } from './pvt-accrual';
 import { decodeKeysetCursor } from './core/pagination/keyset-cursor';
 import { singleFlight } from './core/concurrency/single-flight';
@@ -3201,7 +3198,7 @@ app.get('/v1/pvt/history', authenticateWalletRecorder, (_req: Request, res: Resp
 /**
  * GET /v1/pvt/network-stats
  * Network-wide participation stats + PE-count leaderboard.
- * PUBLIC endpoint - no auth required. Cached for 30 seconds via Redis.
+ * PUBLIC endpoint - no auth required. Reads the latest scheduled snapshot.
  * If auth header present, includes userRank and userAddress.
  *
  * the app's MyProvenance dashboard reads this, so it must serve a
@@ -3221,151 +3218,22 @@ app.get('/v1/pvt/network-stats', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'invalid_window' });
     }
 
-    // Check Redis cache first (30s TTL, per window). The cached blob carries a
-    // private _rank context for rank resolution — strip it before serving on
-    // EVERY path (the old spread forwarded whatever the blob contained).
-    const cached = await cache.getNetworkStats<Record<string, unknown>>(window);
-    if (cached) {
-      const userRankData = await resolveUserRank(req, cached._rank, cached.leaderboard);
-      const { _rank: _omitted, ...publicStats } = cached;
-      return res.json({ ...publicStats, ...userRankData });
-    }
-
-    // SINGLE-FLIGHT the miss path. Without coalescing every request
-    // arriving inside the 30s window was its own miss and its own recompute:
-    // the cost of a miss multiplied by the request rate, exactly when the
-    // endpoint is busiest. IN-PROCESS only, so it coalesces per Cloud Run
-    // instance, not fleet-wide — stated in the helper. `resolveUserRank` stays
-    // OUTSIDE: it depends on this request's auth header, so it must never be
-    // shared between callers.
-    const computed = await singleFlight(`network-stats:${window}`, async () => {
-    // Re-check inside the flight: another INSTANCE may have filled the cache
-    // between our outer read and winning this key. One Redis GET to avoid a
-    // recompute is a trade worth making every time.
-    const filled = await cache.getNetworkStats<Record<string, unknown>>(window);
-    if (filled) return filled;
-
-    // Sum sharded network counters
-    const counters = await readNetworkCounters();
-
-    // No FULL `wallets` scan (and no full `pvt_accrual` scan for the
-    // weekly window). `readNetworkStats` issues only
-    // bounded reads: count() aggregations for the totals, ONE ordered query
-    // over-fetched by the (small, bounded) test-wallet set for the board, and
-    // the test set itself. A caller's rank is resolved later by a bounded
-    // count() of the rows above it (`resolveWalletRank`), never from a map of
-    // every wallet. There is no `agent_wallets` name-map scan; names are joined AFTER ranking for exactly the agent rows
-    // on the board — a bounded `getAll` of ≤50 docs.
-    //
-    // The legacy wallet.pvt_earned/network totalEstimatedPVT counters were
-    // sealed-time display estimates, not settled PVT. Do not expose them as
-    // monetary truth. The board ranks by the independently meaningful PE
-    // count (the sort key is chosen in ONE place, network-stats-projection.ts).
-    const projection = await readNetworkStats(db, {
-      window,
-      now: Date.now(),
-      counters,
-    });
-
-    // Get 24h PE count from Redis sliding window. PE METER: when Redis is
-    // unavailable, the Firestore twin of those hourly buckets — the batch commit
-    // counts the SAME network-countable acts (test-platform actors excluded) per
-    // commit hour — is summed: a fixed 24 × shard point reads, never a scan.
-    let pesLast24h = await cache.get24hPECount();
-    if (pesLast24h < 0) {
-      pesLast24h = await readNetworkMeter24h(db, Date.now());
-    }
-    projection.statsData.pesLast24h = pesLast24h;
-
-    // Bounded display-name join: fetch names ONLY for the agent
-    // wallets that made the board (≤50 doc reads), replacing the full
-    // `agent_wallets` scan. `leaderboardWalletIds` is positionally aligned with
-    // `leaderboard`, so a name always lands on the row it belongs to.
-    // Best-effort by design: a name is cosmetic, and a failed join must not take
-    // down a public stats endpoint that is otherwise correct.
-    const boardAgentIds = projection.statsData.leaderboard
-      .map((entry, index) => ({ entry, id: projection.leaderboardWalletIds[index] }))
-      .filter((row) => row.entry.ownerType === 'agent' && typeof row.id === 'string');
-    if (boardAgentIds.length > 0) {
-      try {
-        const nameDocs = await db.getAll(
-          ...boardAgentIds.map((row) => db.collection('agent_wallets').doc(row.id)),
-        );
-        const nameById = new Map<string, string>();
-        for (const doc of nameDocs) {
-          const name = doc.data()?.display_name;
-          if (typeof name === 'string' && name.length > 0) nameById.set(doc.id, name);
-        }
-        for (const row of boardAgentIds) {
-          const name = nameById.get(row.id);
-          if (name !== undefined) row.entry.displayName = name;
-        }
-      } catch (nameError) {
-        console.warn('[network-stats] leaderboard display-name join failed:', nameError);
-      }
-    }
-
-    // Humans get the name they PUBLISHED on their Commons profile (an active
-    // `commons_profiles/{user_id}` doc — public by design), else they stay an
-    // address. Same bounded, best-effort shape as the agent join above.
-    const boardHumans = projection.statsData.leaderboard
-      .map((entry, index) => ({ entry, ownerId: projection.leaderboardOwnerIds[index] }))
-      .filter((row) => row.entry.ownerType === 'human' && typeof row.ownerId === 'string');
-    if (boardHumans.length > 0) {
-      try {
-        const profileDocs = await db.getAll(
-          ...boardHumans.map((row) => db.collection('commons_profiles').doc(row.ownerId)),
-        );
-        const nameById = new Map<string, string>();
-        for (const doc of profileDocs) {
-          const data = doc.data();
-          const name = data?.display_name;
-          if (data?.status === 'active' && typeof name === 'string' && name.length > 0) nameById.set(doc.id, name);
-        }
-        for (const row of boardHumans) {
-          const name = nameById.get(row.ownerId);
-          if (name !== undefined) row.entry.displayName = name;
-        }
-      } catch (nameError) {
-        console.warn('[network-stats] leaderboard human display-name join failed:', nameError);
-      }
-    }
-
-    // Cache in Redis for 30 seconds, carrying the private rank context (the
-    // window, the week, and the test wallets' counts — never a per-wallet map).
-    const blob = { ...projection.statsData, _rank: projection.rankContext };
-    await cache.setNetworkStats(blob, window);
-    return blob as Record<string, unknown>;
-    });
-
-    // Per-request, so outside the shared flight.
-    const userRankData = await resolveUserRank(req, computed._rank, computed.leaderboard);
-    const { _rank: _omitted2, ...publicStats } = computed;
-
-    return res.json({ ...publicStats, ...userRankData });
-
+    const snapshot = await readNetworkStatsSnapshot(db, window);
+    if (!snapshot) return res.status(503).json({ error: 'network_stats_unavailable' });
+    const userRankData = await resolveUserRank(req, snapshot.stats.leaderboard, wallet =>
+      readPublishedWalletRank(db, snapshot, window, wallet));
+    return res.json({ ...snapshot.stats, ...userRankData });
   } catch (error) {
     console.error('PVT network stats error:', error);
     res.status(500).json({ error: 'Internal server error' });
   }
 });
 
-/**
- * Resolve the caller's rank. Optional auth - returns empty object if not
- * authenticated.
- *
- * The rank is a bounded `count()` of the wallets ranked
- * above the caller's own count (`resolveWalletRank`), minus the test wallets
- * above it — which the cached rank CONTEXT names — never a lookup in a map of
- * every wallet. The context is window- and filter-consistent with the board it
- * sits under (it came from the same `readNetworkStats` call, fresh or cached).
- * A test wallet's own caller gets userRank null — it has no rank on a
- * real-only board. Ties share a rank (competition ranking).
- */
+/** Wallet-specific rank uses the same published generation as the board. */
 async function resolveUserRank(
   req: Request,
-  rankContextRaw: unknown,
   leaderboardRaw: unknown,
+  publishedRank: (wallet: WalletDocument) => Promise<number | null>,
 ): Promise<Record<string, unknown>> {
   try {
     const authHeader = req.headers.authorization;
@@ -3405,12 +3273,7 @@ async function resolveUserRank(
     if (boardRank !== null) {
       return { userRank: boardRank, userAddress };
     }
-    const rankContext = parseRankContext(rankContextRaw);
-    const rank = rankContext === null
-      ? null
-      : await resolveWalletRank(db, rankContext, { data: walletData as unknown as Record<string, unknown> });
-
-    return { userRank: rank, userAddress };
+    return { userRank: await publishedRank(walletData), userAddress };
   } catch {
     return {};
   }
@@ -4357,6 +4220,9 @@ app.post('/v1/internal/scheduler/agent-bank-events', async (req, res) => {
       import('./core/agent-bank/inbox-order-migration')
         .then(({ advanceInboxOrderMigration }) => advanceInboxOrderMigration(db))
         .catch((error: unknown) => { console.error('[Scheduler] Agent inbox order migration failed:', error); }),
+      import('./core/provenance/private-order-query')
+        .then(({ advancePrivateOrderMigration }) => advancePrivateOrderMigration(db))
+        .catch((error: unknown) => { console.error('[Scheduler] Private order migration failed:', error); }),
       refreshScheduledNetworkStats()
         .catch((error: unknown) => { console.error('[Scheduler] Network statistics refresh failed:', error); }),
     ]);
