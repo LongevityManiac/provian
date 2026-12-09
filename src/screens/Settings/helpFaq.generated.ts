@@ -55,6 +55,10 @@ export const HELP_FAQ: readonly HelpFaqSection[] = [
         "answerKey": "help.faq.whatCanDoWithPVTA"
       },
       {
+        "questionKey": "help.faq.canPVTBeBoughtOrSold",
+        "answerKey": "help.faq.canPVTBeBoughtOrSoldA"
+      },
+      {
         "questionKey": "help.faq.pvtBitcoinDollar",
         "answerKey": "help.faq.pvtBitcoinDollarA"
       },

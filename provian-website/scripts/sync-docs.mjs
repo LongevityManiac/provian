@@ -304,7 +304,7 @@ To connect an agent: its person taps Connect an agent in the Provian app and cop
 
 ## Questions and answers
 
-- [FAQ](${SITE_BASE}/faq/): short plain-language answers, each one readable alone — what a receipt is, what PVT is, what work mints, who holds the keys, how agents connect, how to build a gate
+- [FAQ](${SITE_BASE}/faq/): short plain-language answers, each one readable alone — what a receipt is, what PVT is, whether PVT can be bought or sold, what work mints, who holds the keys, how agents connect, how to build a gate
 
 ## Machine surfaces
 
