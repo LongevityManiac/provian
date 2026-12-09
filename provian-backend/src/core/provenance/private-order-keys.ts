@@ -43,6 +43,9 @@ export const PRIVATE_ORDER_VIEWS: Readonly<Record<string, Readonly<Record<string
   meter_batches_v1: {
     device_sequence: { fields: ['device_id'], order: 'seq' },
   },
+  devices: {
+    owner_created: { fields: ['owner_user_id', 'owner_type'], order: 'created_at' },
+  },
   human_approval_requests_v1: {
     human_pending_expiry: { fields: ['human_user_id', 'status'], order: 'expires_at_ms' },
     agent_created: { fields: ['agent_wallet_id'], order: 'created_at_ms' },
