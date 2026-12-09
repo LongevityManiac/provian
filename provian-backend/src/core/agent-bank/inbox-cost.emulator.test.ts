@@ -1,16 +1,44 @@
 import {Firestore} from 'firebase-admin/firestore';
 import {randomUUID} from 'crypto';
-import {privateFirestore,privateStorageId,encodePrivateRecord,decodePrivateRecord} from '../provenance/private-store';
+import {privateFirestore,privateStorageId,encodePrivateRecord,decodePrivateRecord,PRIVATE_INBOX_ORDER_FIELD,PRIVATE_INBOX_ORDER_VERSION} from '../provenance/private-store';
 import {PRIVATE_RETENTION_STATE_COLLECTION as STATE,PRIVATE_RETENTION_STATE_DOC as DOC} from '../provenance/private-retention';
 import {writeInboxEvent,readInbox,deterministicInboxEventId} from './agent-inbox';
 import {INBOX_HEAD_COLLECTION} from './inbox-head';
 import {backfillInboxHeads} from '../../../scripts/lib/inbox-head-backfill';
+import { advanceInboxOrderMigration } from './inbox-order-migration';
 const suite=/^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST??'')?describe:describe.skip;
 jest.setTimeout(120_000);
 suite('encrypted inbox head eliminates caught-up lifetime scans',()=>{
  let raw:Firestore,db:Firestore;const prior=process.env.RELAY_SIGNING_KEY;const wallet='local-wallet';const collection=`agent_wallets/${wallet}/inbox_v1`;
  beforeEach(async()=>{process.env.RELAY_SIGNING_KEY='public-local-inbox-cost-proof';raw=new Firestore({projectId:'demo-cost-cut',databaseId:'inbox-'+randomUUID().slice(0,8)});db=privateFirestore(raw);await raw.collection(STATE).doc(DOC).set({opaque_ids_ready:true,opaque_records_complete:true});});
  afterEach(async()=>{jest.restoreAllMocks();await raw.terminate();if(prior===undefined)delete process.env.RELAY_SIGNING_KEY;else process.env.RELAY_SIGNING_KEY=prior;});
+ it('indexes existing ciphertext without changing its bytes and pages correctly over ties and late arrivals', async () => {
+  const ids = Array.from({ length: 125 }, (_, index) => deterministicInboxEventId(10_000, `event-${index}`)).sort();
+  const batch = raw.batch();
+  const refs = ids.map(id => raw.collection(collection).doc(privateStorageId(collection, id)));
+  for (const [index, id] of ids.entries()) {
+   const { [PRIVATE_INBOX_ORDER_FIELD]: _index, ...old } = encodePrivateRecord(collection, id, {
+    event_id: id, event: 'historical', created_at: 10_000,
+   });
+   batch.set(refs[index], old);
+  }
+  await batch.commit();
+  const body = (await refs[50].get()).get('body');
+  await advanceInboxOrderMigration(db, 0);
+  await advanceInboxOrderMigration(db, 600_000);
+  expect((await raw.collection(STATE).doc(DOC).get()).get(PRIVATE_INBOX_ORDER_VERSION)).toBeUndefined();
+  const late = await writeInboxEvent(db, { recipient: wallet, event: 'new', nowMs: 20_000 });
+  await advanceInboxOrderMigration(db, 600_001);
+  expect((await raw.collection(STATE).doc(DOC).get()).get(PRIVATE_INBOX_ORDER_VERSION)).toBe(1);
+  expect((await refs[50].get()).get('body')).toEqual(body);
+  const transaction = jest.spyOn(raw, 'runTransaction');
+  expect((await readInbox(db, wallet, { limit: 2 })).events.map(event => event.event_id)).toEqual(ids.slice(0, 2));
+  const tail = await readInbox(db, wallet, { cursor: ids[122], limit: 3 });
+  expect(tail.events.map(event => event.event_id)).toEqual([...ids.slice(123), late]);
+  expect(tail.next_cursor).toBe(late);
+  expect(await readInbox(db, wallet, { cursor: late, limit: 3 })).toEqual({ events: [], next_cursor: null });
+  expect(transaction).not.toHaveBeenCalled();
+ });
  it('backfill preserves 1,001 original events; caught-up polls perform no event query and keep the same empty response',async()=>{
   const ids=Array.from({length:1001},(_,i)=>deterministicInboxEventId(1000+i,'event-'+i));
   for(let at=0;at<ids.length;at+=400){const b=raw.batch();for(const id of ids.slice(at,at+400)){b.create(raw.collection(collection).doc(privateStorageId(collection,id)),encodePrivateRecord(collection,id,{event_id:id,event:'test',created_at:1}));}await b.commit();}

@@ -69,7 +69,12 @@ export const PRIVATE_STORE_COLLECTIONS=new Set([
  'escrows','promises','general_disputes','human_promises','service_installs','forge_deploy_key_attempts_v1','github_webhook_inbox_v1','agent_bank_event_outbox_v1',
  'agent_inbox_heads_v1','agent_author_mappings','forge_identity_links_v1',PRIVATE_GITHUB_WALLET_LINKS,'webhook_subscriptions','pvt_novelty_counters_v1',
 ]);
-export function isPrivateCollection(path:string):boolean{return PRIVATE_STORE_COLLECTIONS.has(path)||/^agent_wallets\/[^/]+\/inbox_v1$/.test(path);}
+export const PRIVATE_INBOX_ORDER_FIELD = '_provian_inbox_order';
+export const PRIVATE_INBOX_ORDER_VERSION = 'inbox_order_version';
+export function isPrivateInboxCollection(path: string): boolean {
+ return /^agent_wallets\/[^/]+\/inbox_v1$/.test(path);
+}
+export function isPrivateCollection(path:string):boolean{return PRIVATE_STORE_COLLECTIONS.has(path)||isPrivateInboxCollection(path);}
 const META=Symbol('provian-private-reference');
 const RAW=Symbol('provian-private-raw-db');
 const TX=Symbol('provian-private-native-transaction');
@@ -206,6 +211,9 @@ export function encodePrivateRecord(collection:string,id:string,data:DocumentDat
  const body={iv,ciphertext:Buffer.concat([cipher.update(payload),cipher.final()]),tag:cipher.getAuthTag()};
  return {_provian_store:1,body,
   _provian_lookup:privateRecordLookup(bodyData,collection),
+  // The inbox's time and recipient-specific random/hashed tie-breaker are its only order metadata.
+  ...(isPrivateInboxCollection(collection) && bodyData.event_id===id && /^\d{15}_[0-9a-f]{12}$/.test(id)
+   ? {[PRIVATE_INBOX_ORDER_FIELD]:id} : {}),
   ...(PRIVATE_RANGE_FIELDS[collection]?{_provian_range:privateRecordRange(collection,bodyData)}:{}),
   ...(data.expire_at!==undefined?{expire_at:data.expire_at}:{}),
   ...(times?{_provian_server_times:times}:{}),

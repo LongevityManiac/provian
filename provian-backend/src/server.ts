@@ -62,6 +62,7 @@ import {
   readNetworkStats,
   resolveWalletRank,
 } from './network-stats-projection';
+import { refreshNetworkStatsSnapshot } from './network-stats-snapshot';
 import type { RecordPEAccrualParams } from './pvt-accrual';
 import { decodeKeysetCursor } from './core/pagination/keyset-cursor';
 import { singleFlight } from './core/concurrency/single-flight';
@@ -4322,6 +4323,12 @@ app.post('/v1/internal/scheduler/defaults', async (req, res) => {
 // outbox drain; a failure in one never skips the other.
 app.use('/v1/internal/tasks/github', createGitHubTaskRouter(agentBankDeps));
 
+async function refreshScheduledNetworkStats(): Promise<void> {
+  const [counters, redisCount] = await Promise.all([readNetworkCounters(), cache.get24hPECount()]);
+  const pesLast24h = redisCount < 0 ? await readNetworkMeter24h(db, Date.now()) : redisCount;
+  await refreshNetworkStatsSnapshot(db, { totalPEs: counters.totalPEs, pesLast24h });
+}
+
 app.post('/v1/internal/scheduler/agent-bank-events', async (req, res) => {
   if (!await authenticateScheduler(req)) {
     res.status(403).json({ error: 'Unauthorized' });
@@ -4347,6 +4354,11 @@ app.post('/v1/internal/scheduler/agent-bank-events', async (req, res) => {
       import('./core/agent-bank/directory-pages')
         .then(({ refreshAgentDirectoryPages }) => refreshAgentDirectoryPages(db))
         .catch((error: unknown) => { console.error('[Scheduler] Agent directory refresh failed:', error); }),
+      import('./core/agent-bank/inbox-order-migration')
+        .then(({ advanceInboxOrderMigration }) => advanceInboxOrderMigration(db))
+        .catch((error: unknown) => { console.error('[Scheduler] Agent inbox order migration failed:', error); }),
+      refreshScheduledNetworkStats()
+        .catch((error: unknown) => { console.error('[Scheduler] Network statistics refresh failed:', error); }),
     ]);
     // a burn not provably final past the deadline is STALLED — kept (benefits and all),
     // retried every pass, never revoked on an RPC failure. Page loudly; `system_status/burn_finality`

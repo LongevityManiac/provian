@@ -1,5 +1,11 @@
 import {INBOX_HEAD_COLLECTION,inboxIdCompare,validInboxHead,recoverDamagedInboxHead} from './inbox-head';
-import {isPrivateFirestore} from '../provenance/private-store';
+import {
+  decodePrivateRecord,
+  isPrivateFirestore,
+  rawPrivateFirestore,
+  PRIVATE_INBOX_ORDER_FIELD,
+  PRIVATE_INBOX_ORDER_VERSION,
+} from '../provenance/private-store';
 import {PRIVATE_RETENTION_STATE_COLLECTION,PRIVATE_RETENTION_STATE_DOC} from '../provenance/private-retention';
 /**
  * Agent inbox — a per-wallet, cursor-read event feed.
@@ -148,10 +154,27 @@ export async function readInbox(
 ): Promise<ReadInboxResult> {
   const limit = Math.min(Math.max(1, Math.floor(opts.limit ?? INBOX_DEFAULT_LIMIT)), INBOX_MAX_LIMIT);
   const base = db.collection('agent_wallets').doc(walletId).collection(AGENT_INBOX_SUBCOLLECTION);
+  const raw = rawPrivateFirestore(db);
+  const ready = isPrivateFirestore(db)
+    ? (await raw.collection(PRIVATE_RETENTION_STATE_COLLECTION).doc(PRIVATE_RETENTION_STATE_DOC).get()).data()
+    : undefined;
+  if (ready?.[PRIVATE_INBOX_ORDER_VERSION] === 1) {
+    const indexed = raw.collection(base.path).orderBy(PRIVATE_INBOX_ORDER_FIELD).limit(limit);
+    const page = await (opts.cursor ? indexed.startAfter(opts.cursor) : indexed).get();
+    const events = page.docs.map((doc) => {
+      const value = decodePrivateRecord(base.path, doc.id, doc.data(), db);
+      if (value.id !== doc.get(PRIVATE_INBOX_ORDER_FIELD) || value.data.event_id !== value.id) {
+        throw new Error('Inbox order index does not match its event');
+      }
+      return value.data as AgentInboxEvent;
+    });
+    return { events, next_cursor: events.length === limit ? events[events.length - 1].event_id : null };
+  }
   try {
   if(opts.cursor) {
-    const ready=(await db.collection(PRIVATE_RETENTION_STATE_COLLECTION).doc(PRIVATE_RETENTION_STATE_DOC).get()).data();
-    if(ready?.inbox_heads_version===1) {
+    const retention = isPrivateFirestore(db) ? ready
+      : (await db.collection(PRIVATE_RETENTION_STATE_COLLECTION).doc(PRIVATE_RETENTION_STATE_DOC).get()).data();
+    if(retention?.inbox_heads_version===1) {
       const head=(await db.collection(INBOX_HEAD_COLLECTION).doc(walletId).get()).data();
       if(validInboxHead(head)&&inboxIdCompare(opts.cursor,head.last_event_id)>=0) {
         // Also reject an orphan head after a partial restore. A normal read linearizes here;
