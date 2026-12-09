@@ -10,9 +10,6 @@
  */
 import { PROVIAN_MCP_VERSION } from './core/tools';
 
-/** The launch line that always runs the newest published server. */
-export const MCP_LATEST_LAUNCH_COMMAND = 'npx -y @provian/mcp@latest';
-
 /** How long a known answer is reused before the relay is asked again. */
 export const MCP_VERSION_REFRESH_MS = 6 * 60 * 60 * 1000;
 
@@ -34,9 +31,9 @@ export function isOlder(running: string, latest: string): boolean {
 
 /** The one line a tool result carries when the running server is behind, else null. */
 export function mcpUpdateNotice(running: string, latest: string | null): string | null {
-  if (latest === null || !isOlder(running, latest)) return null;
+  if (latest === null || !/^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(latest) || !isOlder(running, latest)) return null;
   return `A newer Provian MCP server is published: ${latest} (this one is ${running}). ` +
-    `Restart it with: ${MCP_LATEST_LAUNCH_COMMAND}`;
+    `Restart it with: npx -y @provian/mcp@${latest}`;
 }
 
 export interface McpVersionCheckerOptions {

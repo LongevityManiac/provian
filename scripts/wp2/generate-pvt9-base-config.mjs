@@ -1628,12 +1628,12 @@ function auditCurrentTruth(overlay) {
     auditInvariant(!/PVT9 kernel is deployed|settlement is limited and policy-gated|record-only Forum/.test(source), 'generated llms current-status material reverted to the retired pre- posture');
     // B2, turned 2026-10-01 (, "we write as if launched"): the
     // Machine-surfaces block advertises the local `@provian/mcp` install as available, so the
-    // `npx -y @provian/mcp@latest` line MUST be present and MUST NOT carry the old pre-launch caveat.
+    // `npx -y @provian/mcp@1.8.4` line MUST be present and MUST NOT carry the old pre-launch caveat.
     // The MCP descriptor line must still NOT claim "both MCP transports" while the live
     // descriptor advertises only the remote one.
     auditInvariant(
-      source.includes('`npx -y @provian/mcp@latest`'),
-      'generated llms Machine-surfaces block no longer advertises `npx -y @provian/mcp@latest`',
+      source.includes('`npx -y @provian/mcp@1.8.4`'),
+      'generated llms Machine-surfaces block no longer advertises `npx -y @provian/mcp@1.8.4`',
     );
     auditInvariant(
       !/Not yet published|coming at launch/i.test(source),

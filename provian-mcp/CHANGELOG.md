@@ -40,9 +40,9 @@
 
 ## 1.3.5
 
-- Tool results carry one line when a newer @provian/mcp is published, naming the latest version and `npx -y @provian/mcp@latest`. It is advisory and never blocks a tool.
+- Tool results carry one line when a newer @provian/mcp is published, naming the latest version and providing an upgrade hint. It is advisory and never blocks a tool.
 - The server reports its true version (it said 1.3.1 since 1.3.2).
-- Every launch line in this package reads `npx -y @provian/mcp@latest`; to pin a version, replace `@latest` with a version number.
+- The stdio launch examples switched to the registry’s latest release tag.
 
 ## 1.3.4
 

@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// The published @provian/agent-sdk carries an npm-shrinkwrap.json, so `npx @provian/agent-sdk` and
-// `npm install @provian/agent-sdk` install exactly the dependency tree this repository locked
+// The published @provian/agent-sdk carries an npm-shrinkwrap.json, so `npx @provian/agent-sdk@1.21.14` and
+// `npm install @provian/agent-sdk@1.21.14` install exactly the dependency tree this repository locked
 // (every version and its integrity hash), never whatever a ^-range resolves to that day. npm honors
-// a dependency's shrinkwrap; it ignores a dependency's package-lock.json.
+// the bundled runtime tree without resolving its transitive ranges. The shrinkwrap records
+// the versions and integrity hashes used to assemble that tree.
 //
 // The shipped file is derived, byte for byte, from the SDK's own lockfile
 // (provian-agent-sdk/package-lock.json, which keeps the SDK's development tree for `npm ci`):
@@ -15,18 +16,22 @@
 //
 //   node scripts/sdk-shrinkwrap.mjs --check      refuse drift (the default)
 //   node scripts/sdk-shrinkwrap.mjs --write      rewrite the committed copy from the lockfile
-//   node scripts/sdk-shrinkwrap.mjs --stage      check, then lay the copy into the package root (prepack)
-//   node scripts/sdk-shrinkwrap.mjs --unstage    remove the root copy again (postpack)
+//   node scripts/sdk-shrinkwrap.mjs --stage      stage the release lock and enable bundling (prepack)
+//   node scripts/sdk-shrinkwrap.mjs --unstage    restore the development manifest and lock (postpack)
 //   node scripts/sdk-shrinkwrap.mjs --self-test  show every check refusing a violating input
-import { existsSync, readFileSync, rmSync, writeFileSync, mkdirSync, copyFileSync } from 'node:fs';
+import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const REPO = path.resolve(import.meta.dirname, '..');
-const SDK = path.join(REPO, 'provian-agent-sdk');
-const PACKAGE_JSON = path.join(SDK, 'package.json');
-const LOCK = path.join(SDK, 'package-lock.json');
-const RELEASE = path.join(SDK, 'release', 'npm-shrinkwrap.json');
-const STAGED = path.join(SDK, 'npm-shrinkwrap.json');
+const projects = ['provian-agent-sdk', 'provian-mcp', 'provian-cli'];
+const project = process.argv[3] ?? projects[0];
+if (!projects.includes(project)) throw new Error(`Unknown package project: ${project}`);
+const directory = path.join(REPO, project);
+const PACKAGE_JSON = path.join(directory, 'package.json');
+const LOCK = path.join(directory, 'package-lock.json');
+const RELEASE = path.join(directory, 'release', 'npm-shrinkwrap.json');
+const STAGED = path.join(directory, 'npm-shrinkwrap.json');
+const MANIFEST_BACKUP = path.join(directory, '.package-json.before-pack');
 const DEP_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
 
 const rel = (p) => path.relative(REPO, p);
@@ -35,7 +40,7 @@ const sorted = (o) => JSON.stringify(Object.fromEntries(Object.entries(o ?? {}).
 /** The shipped shrinkwrap: the locked tree without the entries only development needs. */
 export function deriveShrinkwrap(lock) {
   if (!lock || lock.lockfileVersion !== 3 || typeof lock.packages !== 'object') {
-    throw new Error('the SDK lockfile must be lockfileVersion 3 with a "packages" map');
+    throw new Error('the package lockfile must be lockfileVersion 3 with a "packages" map');
   }
   const packages = {};
   for (const [key, entry] of Object.entries(lock.packages)) {
@@ -76,10 +81,13 @@ export function problems({ pkg, lock, release }) {
   const out = [];
   const root = lock?.packages?.[''];
   if (!root) return ['the lockfile has no root package entry'];
+  if ('bundleDependencies' in pkg || 'bundleDependencies' in root) {
+    out.push('Runtime bundling belongs to the packed manifest. Run the --unstage command after packing.');
+  }
   if (lock.name !== pkg.name || root.name !== pkg.name) out.push(`the lockfile names ${root.name}, package.json ${pkg.name}`);
   if (lock.version !== pkg.version || root.version !== pkg.version) out.push(`the lockfile is for version ${root.version}, package.json is ${pkg.version}`);
   for (const field of DEP_FIELDS) {
-    if (sorted(root[field]) !== sorted(pkg[field])) out.push(`package.json ${field} differ from the lockfile's (run npm install in provian-agent-sdk)`);
+    if (sorted(root[field]) !== sorted(pkg[field])) out.push(`package.json ${field} differ from the lockfile's (run npm install in ${project})`);
   }
   for (const [name, range] of Object.entries(pkg.dependencies ?? {})) {
     const locked = lock.packages[`node_modules/${name}`];
@@ -92,8 +100,10 @@ export function problems({ pkg, lock, release }) {
   if (entries.length === 0) out.push('the shrinkwrap would lock no packages');
   for (const [key, entry] of entries) {
     if (entry.dev === true) out.push(`${key} is development-only but would ship`);
-    if (entry.link) continue;
-    if (typeof entry.version !== 'string' || typeof entry.resolved !== 'string' || typeof entry.integrity !== 'string') {
+    if (entry.link) out.push(`${key} is a local link and cannot ship`);
+    if (typeof entry.version !== 'string' || !/^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/.test(entry.version)
+      || typeof entry.resolved !== 'string' || !entry.resolved.startsWith('https://registry.npmjs.org/')
+      || typeof entry.integrity !== 'string' || !/^sha(?:1|256|384|512)-/.test(entry.integrity)) {
       out.push(`${key} has no pinned version, resolved URL and integrity`);
     }
   }
@@ -116,18 +126,19 @@ function load() {
   };
 }
 
-function check({ allowStaged }) {
+function check() {
   const state = load();
   const found = problems(state);
-  if (!allowStaged && existsSync(STAGED)) {
-    found.push(`${rel(STAGED)} is present outside a pack: npm would use it instead of package-lock.json (run: node scripts/sdk-shrinkwrap.mjs --unstage)`);
+  if (existsSync(STAGED) || existsSync(MANIFEST_BACKUP)) {
+    found.push(`A prior pack left staged files. Run node scripts/sdk-shrinkwrap.mjs --unstage ${project}.`);
   }
   if (found.length) {
     for (const p of found) console.error(`sdk-shrinkwrap: ${p}`);
     process.exit(1);
   }
   const count = Object.keys(deriveShrinkwrap(state.lock).packages).length - 1;
-  console.log(`sdk-shrinkwrap: ok (${count} locked packages ship with @provian/agent-sdk ${state.pkg.version})`);
+  console.log(`sdk-shrinkwrap: ok (${count} locked packages ship with ${state.pkg.name} ${state.pkg.version})`);
+  return state.pkg;
 }
 
 function selfTest() {
@@ -135,12 +146,15 @@ function selfTest() {
   base.release = serialize(deriveShrinkwrap(base.lock));
   const clone = (v) => JSON.parse(JSON.stringify(v));
   const firstDep = Object.keys(base.pkg.dependencies)[0];
-  const caretDep = Object.entries(base.pkg.dependencies).find(([, r]) => r.startsWith('^'))?.[0];
+  const versionedDep = Object.keys(base.pkg.dependencies)[0];
   const firstLocked = Object.keys(base.lock.packages).find((k) => k && base.lock.packages[k].dev !== true && !base.lock.packages[k].link);
   const cases = [
+    ['runtime bundling left in the development manifest', (s) => { s.pkg.bundleDependencies = true; }],
     ['a dependency range package.json changed without the lockfile', (s) => { s.pkg.dependencies[firstDep] = '9.9.9'; }],
     ['a dependency the lockfile does not hold', (s) => { s.pkg.dependencies['left-pad-not-locked'] = '1.0.0'; s.lock.packages[''].dependencies['left-pad-not-locked'] = '1.0.0'; }],
-    ['a locked version its range does not admit', (s) => { s.lock.packages[`node_modules/${caretDep}`].version = '0.0.1'; }],
+    ['a locked version its range does not admit', (s) => { s.lock.packages[`node_modules/${versionedDep}`].version = '0.0.1'; }],
+    ['a local link', (s) => { s.lock.packages[firstLocked].link = true; s.release = serialize(deriveShrinkwrap(s.lock)); }],
+    ['a non-registry dependency', (s) => { s.lock.packages[firstLocked].resolved = 'file:../untrusted'; s.release = serialize(deriveShrinkwrap(s.lock)); }],
     ['a locked package without an integrity hash', (s) => { delete s.lock.packages[firstLocked].integrity; s.release = serialize(deriveShrinkwrap(s.lock)); }],
     ['a committed shrinkwrap edited by hand', (s) => { s.release = s.release.replace(/"version": "\d+\.\d+\.\d+"/, '"version": "0.0.0"'); }],
     ['no committed shrinkwrap', (s) => { s.release = null; }],
@@ -168,18 +182,23 @@ function selfTest() {
 
 const mode = process.argv[2] ?? '--check';
 if (mode === '--self-test') selfTest();
-else if (mode === '--check') check({ allowStaged: false });
+else if (mode === '--check') check();
 else if (mode === '--write') {
   const { lock } = load();
   mkdirSync(path.dirname(RELEASE), { recursive: true });
   writeFileSync(RELEASE, serialize(deriveShrinkwrap(lock)));
   console.log(`sdk-shrinkwrap: wrote ${rel(RELEASE)}`);
 } else if (mode === '--stage') {
-  check({ allowStaged: true });
+  const pkg = check();
+  // Keep bundling out of dependency installation, where it can make npm revisit
+  // the locked peer graph. Pack the runtime tree that npm ci already installed.
+  copyFileSync(PACKAGE_JSON, MANIFEST_BACKUP, constants.COPYFILE_EXCL);
+  writeFileSync(PACKAGE_JSON, serialize({ ...pkg, bundleDependencies: true }));
   copyFileSync(RELEASE, STAGED);
   console.log(`sdk-shrinkwrap: staged ${rel(STAGED)} for the pack`);
 } else if (mode === '--unstage') {
   rmSync(STAGED, { force: true });
+  if (existsSync(MANIFEST_BACKUP)) renameSync(MANIFEST_BACKUP, PACKAGE_JSON);
 } else {
   console.error(`sdk-shrinkwrap: unknown mode ${mode}`);
   process.exit(2);

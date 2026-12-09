@@ -27,8 +27,8 @@ function drift(versions: Record<string, string>): string[] {
 
 describe('MCP version advertisement', () => {
   it('serves latest and the @latest launch line', () => {
-    expect(mcpVersionInfo()).toEqual({ latest: MCP_LATEST, launchCommand: 'npx -y @provian/mcp@latest' });
-    expect(MCP_LAUNCH_COMMAND).toBe('npx -y @provian/mcp@latest');
+    expect(mcpVersionInfo()).toEqual({ latest: MCP_LATEST, launchCommand: 'npx -y @provian/mcp@1.8.4' });
+    expect(MCP_LAUNCH_COMMAND).toBe('npx -y @provian/mcp@1.8.4');
   });
 
   it('the relay, the running server and the package all state one version', () => {

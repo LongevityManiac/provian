@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * repair — `npx @provian/agent-sdk@latest repair`: re-point the observer service and the global git
+ * repair — `npx @provian/agent-sdk@1.21.14 repair`: re-point the observer service and the global git
  * hook of a machine set up through npm or npx at the signed, self-updating Provian runtime in
  * `~/.provian/agent.js`, and verify that every path they name resolves.
  *
@@ -14,7 +14,7 @@ import { isDirectCliEntry } from './cli-entry';
 
 export async function runRepairCli(argv: string[] = process.argv.slice(2)): Promise<number> {
   if (argv.includes('--help') || argv.includes('-h')) {
-    console.log('\nUsage: npx @provian/agent-sdk@latest repair\n\nRe-points the observer service and the git hook at the signed Provian runtime in ~/.provian/agent.js, which updates itself, and checks they resolve.\n');
+    console.log('\nUsage: npx @provian/agent-sdk@1.21.14 repair\n\nRe-points the observer service and the git hook at the signed Provian runtime in ~/.provian/agent.js, which updates itself, and checks they resolve.\n');
     return 0;
   }
   const { repairInstall, renderRepairOutcome, linuxObserverCommand } = await import('../repair-install.js');

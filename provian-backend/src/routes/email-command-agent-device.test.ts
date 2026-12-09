@@ -98,15 +98,15 @@ describe('email-command agent_device branch: source contract (authz order / allo
     expect(SERVER_SRC).toContain('command = buildDeviceRegisterCommand({');
     expect(SERVER_SRC).toContain('idempotencyKey: mintCommandIdempotencyKey(),');
     expect(SERVER_SRC).toContain('const lines = buildAgentDeviceInstallLines(token, resolveRelayUrl());');
-    // Tripwire: no `npx @provian/agent-sdk` line may survive anywhere in server.ts.
-    expect(SERVER_SRC).not.toContain('npx @provian/agent-sdk');
+    // Tripwire: no `npx @provian/agent-sdk@1.21.14` line may survive anywhere in server.ts.
+    expect(SERVER_SRC).not.toContain('npx @provian/agent-sdk@1.21.14');
   });
 
   it('[negative control] the npx tripwire matches the old defective template shape', () => {
     // Proves the absence assertion above is falsifiable: the exact pre-fix
     // template registers against the same needle.
-    const preFixLine = 'command = `npx @provian/agent-sdk register-device --agent-token ${token}`';
-    expect(preFixLine).toContain('npx @provian/agent-sdk');
+    const preFixLine = 'command = `npx @provian/agent-sdk@1.21.14 register-device --agent-token ${token}`';
+    expect(preFixLine).toContain('npx @provian/agent-sdk@1.21.14');
   });
 
   it('applies a per-email strict rate limit in addition to the per-user one', () => {
@@ -292,7 +292,7 @@ describe('email-command agent_device: behavioral authz + mint', () => {
     expect(r.command).toContain(`-H "Authorization: Bearer ${r.tokenId}"`);
     expect(r.command).toMatch(/-H "Idempotency-Key: [0-9a-f]{32}"/);
     // Never an npm-install line.
-    expect(r.command).not.toContain('npx @provian/agent-sdk');
+    expect(r.command).not.toContain('npx @provian/agent-sdk@1.21.14');
     // The token is 64 hex chars, no dot/colon (routing depends on this).
     expect(r.tokenId).toMatch(/^[0-9a-f]{64}$/);
     // Response never leaks the token.

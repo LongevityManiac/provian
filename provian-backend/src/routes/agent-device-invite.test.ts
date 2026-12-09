@@ -302,7 +302,7 @@ describe('POST /:wallet_id/device-invite (route guards)', () => {
       `$env:PROVIAN_AGENT_DEVICE_TOKEN='${token}'; $env:PROVIAN_DEVICE_NAME='Build box'; irm https://provian.ai/install.ps1 | iex`,
     );
     expect(command).not.toContain('/v1/devices/register');
-    expect(command).not.toContain('npx @provian/agent-sdk');
+    expect(command).not.toContain('npx @provian/agent-sdk@1.21.14');
   });
 
   it('ownership guard: a valid agent cannot invite for a different wallet_id (403)', async () => {

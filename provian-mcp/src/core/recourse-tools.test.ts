@@ -64,7 +64,7 @@ describe('recourse_status', () => {
     const { ctx } = ctxWith(relay(pool('lapsed', parseUnits('24', 18).toString())));
     const out = parse(await callProvianTool('recourse_status', {}, ctx));
     expect(out.membership).toMatchObject({ status: 'lapsed', protected: false, unpaid_pvt: '24', unpaid_meaning: 'complete_before_rejoining' });
-    expect(out.next_step).toBe('npx @provian/agent-sdk@latest recourse rejoin');
+    expect(out.next_step).toBe('npx @provian/agent-sdk@1.21.14 recourse rejoin');
   });
 });
 
@@ -73,8 +73,8 @@ describe('recourse_action signs nothing', () => {
     const { ctx, calls } = ctxWith(relay(pool('not_member')));
     const out = parse(await callProvianTool('recourse_action', { action: 'join' }, ctx));
     expect(out.signed).toBe(false);
-    expect(out.review_first.npx).toBe('npx @provian/agent-sdk@latest recourse join');
-    expect(out.approve.cli).toBe('npx -y @provian/cli@latest recourse join --yes');
+    expect(out.review_first.npx).toBe('npx @provian/agent-sdk@1.21.14 recourse join');
+    expect(out.approve.cli).toBe('npx -y @provian/cli@1.12.3 recourse join --yes');
     expect(out.terms.join(' ')).toMatch(/approve once/);
     expect(out.terms.join(' ')).toMatch(/Provian reviews a theft report and decides what the pool can restore/);
     expect(calls.every((c) => c.method === 'GET')).toBe(true);

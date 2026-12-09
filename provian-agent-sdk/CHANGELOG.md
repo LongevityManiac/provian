@@ -106,7 +106,7 @@
 - `node --env-file <file> <script>` and Node's other options that take a separate value are parsed correctly, so a described Node program is found by its script.
 - Windows: the install works for any user name (an 8.3 short TEMP path no longer stops it), leaves the window open, creates its login start for the current user without admin rights (falling back to a hidden Run-key start), and an install that never got its login start is healed on the observer's next start. `provian` is `provian.cmd` on the user PATH and runs in PowerShell and cmd; every command the SDK prints on Windows uses it. A reused process id after a reboot no longer keeps the observer off.
 - Linux: the observer keeps running after logout and starts at boot (user lingering is enabled when the system allows it; otherwise the exact command is printed).
-- An install set up with npx moves onto the signed, self-updating bundle in `~/.provian` and restarts on it, so it takes every release. `npx @provian/agent-sdk@latest repair` does the same on demand.
+- An install set up with npx moves onto the signed, self-updating bundle in `~/.provian` and restarts on it, so it takes every release. The npm repair command did the same on demand.
 - The agent line on a person's own computer, or a computer line on an agent's machine, stops before anything is written instead of replacing the device; `PROVIAN_REPLACE_DEVICE=1` proceeds deliberately. The installer names the person whose fleet code links the agent.
 - `doctor` reflects the current capture lanes and goes red only on a real fault.
 - TLS-inspecting proxies on macOS and Windows work: Provian processes add the system's trusted certificates. A hostname-only proxy is used by name for Provian's own hosts only; every other target keeps the checked address.
@@ -189,7 +189,7 @@
 
 ## 1.12.8
 
-- Every command line the SDK prints, spawns or writes uses `npx @provian/agent-sdk@latest`, so each start runs the newest published SDK. To pin a version, replace `@latest` with a version number.
+- The SDK began using the registry’s latest release tag in npm launch commands.
 
 ## 1.12.7
 

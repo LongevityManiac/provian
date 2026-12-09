@@ -82,19 +82,6 @@ jobs:
           cache: npm
           cache-dependency-path: ${{ matrix.project.path }}/package-lock.json
 
-      # provian-cli depends on @provian/agent-sdk, which is NOT
-      # published to npm, so its own `npm install` 404s. Build agent-sdk locally
-      # (its dist/index.d.ts also only exists after build) and pack a tarball
-      # the install step below resolves against. Must run before install.
-      - name: Build + pack provian-agent-sdk (dependency of provian-cli)
-        if: matrix.project.name == 'provian-cli'
-        working-directory: provian-agent-sdk
-        run: |
-          npm install --no-audit --no-fund
-          npm run build
-          npm pack --pack-destination /tmp
-          mv /tmp/provian-agent-sdk-*.tgz /tmp/provian-agent-sdk.tgz
-
       # provian-facilitator/scripts/proof-seller-setup.ts imports the SDK keystore from source
       # (../../provian-agent-sdk/src/keystore), so its typecheck program needs the SDK's own
       # dependencies installed beside it.
@@ -107,12 +94,10 @@ jobs:
         working-directory: ${{ matrix.project.path }}
         run: |
           if [ "${{ matrix.project.name }}" = "provian-cli" ]; then
-            # @provian/agent-sdk is not on npm, so point the dependency at the
-            # locally built tarball (ephemeral CI checkout only) instead of the
-            # registry ^1.1.0 range. Mirrors the local node_modules symlink.
-            npm pkg set "dependencies.@provian/agent-sdk=file:/tmp/provian-agent-sdk.tgz"
+            npm ci --no-audit --no-fund
+          else
+            npm install --no-audit --no-fund
           fi
-          npm install --no-audit --no-fund
 
       - name: Typecheck
         working-directory: ${{ matrix.project.path }}

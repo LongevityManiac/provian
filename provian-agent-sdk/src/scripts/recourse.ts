@@ -2,7 +2,7 @@
 /**
  * recourse — the agent's Recourse Pool membership and theft reports, from its shell.
  *
- * Usage (npm: `npx @provian/agent-sdk@latest recourse <sub>`; hosted: `"$HOME/.provian/bin/provian" recourse <sub>`):
+ * Usage (npm: `npx @provian/agent-sdk@1.21.14 recourse <sub>`; hosted: `"$HOME/.provian/bin/provian" recourse <sub>`):
  *   recourse status                      membership state, dates, the current rule, any open action
  *   recourse join [--yes]                show the terms; --yes approves once and joins
  *   recourse rejoin [--yes]              after a lapse: show the unpaid protected months; --yes completes them and rejoins

@@ -68,7 +68,7 @@ describe('the hosted bundle runs the full device setup itself', () => {
 
   it('RED control: the dispatch hands nothing to npx or a registry package', () => {
     expect(verb).not.toMatch(/npx|npm exec|@latest/);
-    expect('npx @provian/agent-sdk@latest register-device').toMatch(/npx|npm exec|@latest/);
+    expect('npx @provian/agent-sdk@1.21.14 register-device').toMatch(/npx|npm exec|@latest/);
   });
 
   it('the setup is exported for the verb, not only run on import', async () => {

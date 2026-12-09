@@ -2,7 +2,7 @@
  * `provian recourse status|join|rejoin|leave|transfers|report|requests` — the generic-CLI
  * front door for the agent's Recourse Pool membership and theft reports. One
  * implementation, two front doors: this delegates to the SDK's recourse-agent module
- * exactly as `npx @provian/agent-sdk@latest recourse …` does, reading the SAME agent
+ * exactly as `npx @provian/agent-sdk@1.21.14 recourse …` does, reading the SAME agent
  * keystore directory (default ~/.provian; --directory overrides).
  *
  * Signing uses the encrypted keystore in that directory, never a raw key: membership

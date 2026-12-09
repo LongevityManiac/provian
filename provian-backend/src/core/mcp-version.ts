@@ -1,7 +1,7 @@
 /**
  * Local MCP server version advertisement (staleness signal).
  *
- * The local stdio server (`npx -y @provian/mcp@latest`) pulls the newest
+ * The local stdio server (`npx -y @provian/mcp@1.8.4`) pulls the newest
  * published version at each start, but a long-running session (or a config
  * pinned to a version) keeps running what it started with. The relay is the
  * one place that knows which @provian/mcp is current, so it advertises it:
@@ -19,10 +19,10 @@
  */
 
 /** The @provian/mcp version that is published, mirrors provian-mcp/package.json. */
-export const MCP_LATEST = '1.8.3';
+export const MCP_LATEST = '1.8.4';
 
 /** The launch line that always runs the newest published server. */
-export const MCP_LAUNCH_COMMAND = 'npx -y @provian/mcp@latest';
+export const MCP_LAUNCH_COMMAND = 'npx -y @provian/mcp@1.8.4';
 
 export interface McpVersionInfo {
   latest: string;

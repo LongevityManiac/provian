@@ -19,16 +19,9 @@ name: Build & Publish @provian packages
 #     needs a Windows host. This workflow's windows-latest runner is that
 #     host, so no physical PC is required. The job can be triggered from
 #     anywhere (including the GitHub mobile app / browser) via "Run workflow".
-#   - @provian/cli and @provian/mcp have no native binaries, but a bare local
-#     `npm publish` still needs an interactive login + OTP (or refuses without
-#     2FA enrollment). Their equivalent "don't ship it broken" hazard is a
-#     stale/missing gitignored dist/ — so their jobs ALWAYS rebuild dist/ from
-#     source and then verify dist/ + the bin file are inside the packed tarball.
-#     Like the SDK job, they run no vitest here: the cli and mcp suites run in
-#     the local pre-publish checks (mcp's vite/oxc transform can't resolve its
-#     test-excluding tsconfig on the Linux runner; it passes locally).
-#     The CLI additionally builds against the in-repo agent-sdk (its ^ dep is
-#     not on npm at pack time); --no-save keeps the published ^ range intact.
+#   - The CLI builds against the exact SDK version in its lockfile. Each code
+#     package is built from source and its tarball is installed offline to
+#     verify the bundled dependencies and shrinkwrap.
 #
 # Inputs (workflow_dispatch):
 #   publish   - false (default): build/pack/verify only, publish NOTHING.
@@ -42,10 +35,7 @@ name: Build & Publish @provian packages
 #   packages  - which package(s) a publish targets. Default 'agent-sdk'
 #               publishes the SDK only.
 #               'agent-sdk-mcp' publishes the SDK and MCP server only.
-#               'all' publishes agent-sdk -> cli -> mcp -> commons in that order
-#               (the CLI's published ^ dep on the SDK resolves for end users only
-#               once the SDK is live, so the SDK must hit npm first; @provian/commons
-#               (the Commons reference package) publishes last).
+#               'all' publishes agent-sdk, cli, mcp and commons.
 #
 # What it does NOT do by default: publish. PR runs and default manual runs
 # build + pack + verify only - nothing ships. Publishing needs a manual run
@@ -206,15 +196,13 @@ jobs:
           tar -xf darwin-helper.tar
           rm -f darwin-helper.tar
 
-      - name: Install + build SDK
+      - name: Install SDK dependencies from its lockfile
         working-directory: provian-agent-sdk
-        run: |
-          npm install --no-audit --no-fund
-          npm run build
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Pack
         working-directory: provian-agent-sdk
-        run: npm pack
+        run: npm pack --ignore-scripts=false
 
       - name: Verify both helpers are inside the tarball
         working-directory: provian-agent-sdk
@@ -227,14 +215,10 @@ jobs:
           grep -q 'package/bin/helpers/win32/ProvianForegroundHelper.exe' contents.txt \
             || { echo "::error::Windows helper missing from tarball"; exit 1; }
           echo "Both helper binaries present in the tarball."
-          # The dependency lock ships with the package, so an install gets exactly the locked tree.
-          grep -qx 'package/npm-shrinkwrap.json' contents.txt \
-            || { echo "::error::npm-shrinkwrap.json missing from tarball"; exit 1; }
-          tar -xzOf "$TARBALL" package/npm-shrinkwrap.json | cmp -s - release/npm-shrinkwrap.json \
-            || { echo "::error::the tarball's npm-shrinkwrap.json is not release/npm-shrinkwrap.json"; exit 1; }
-          test ! -e npm-shrinkwrap.json \
-            || { echo "::error::the staged npm-shrinkwrap.json was not removed after the pack"; exit 1; }
-          echo "The locked dependency tree is in the tarball."
+          git diff --exit-code -- package.json
+          test ! -e npm-shrinkwrap.json
+          test ! -e .package-json.before-pack
+          node ../scripts/check-bundled-npm-install.mjs "$TARBALL" release/npm-shrinkwrap.json
 
       - name: Record tarball sha256 (the publish job verifies against this)
         id: tarball_sha
@@ -253,7 +237,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # ---- Pack @provian/cli (build against the in-repo SDK; verify dist+bin) ----
+  # ---- Pack @provian/cli (build against the locked SDK; verify dist+bin) ----
   pack-cli:
     name: Pack @provian/cli
     runs-on: ubuntu-latest
@@ -270,27 +254,9 @@ jobs:
         with:
           node-version: '20'
 
-      # The CLI imports classifyAction / AgentAction / session helpers from
-      # @provian/agent-sdk, whose ^ dep is not on npm at pack time. Build the
-      # in-repo SDK and pack it so the CLI can compile against the exact source
-      # in this commit (helper binaries are NOT needed just to compile types).
-      - name: Build the in-repo agent-sdk so the CLI can compile against it
-        working-directory: provian-agent-sdk
-        run: |
-          npm install --no-audit --no-fund
-          npm run build
-          npm pack
-
-      # --no-save installs the SDK from the local tarball WITHOUT rewriting the
-      # CLI's package.json dep, so the PUBLISHED CLI keeps its "@provian/agent-sdk": "^x"
-      # range (end users resolve it from npm). This single install also pulls the
-      # CLI's own devDeps; a second `npm install` would 404 on the unpublished SDK.
-      - name: Install CLI deps (SDK from local tarball)
+      - name: Install CLI dependencies from its lockfile
         working-directory: provian-cli
-        run: |
-          SDK_TGZ=$(ls ../provian-agent-sdk/provian-agent-sdk-*.tgz)
-          echo "Using local SDK tarball: $SDK_TGZ"
-          npm install "$SDK_TGZ" --no-save --no-audit --no-fund
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Build
         working-directory: provian-cli
@@ -298,14 +264,17 @@ jobs:
 
       - name: Pack
         working-directory: provian-cli
-        run: npm pack
+        run: npm pack --ignore-scripts=false
 
-      - name: Verify tarball (dist + bin present, SDK dep NOT rewritten to file:)
+      - name: Verify locked CLI tarball
         working-directory: provian-cli
         run: |
           TARBALL=$(ls provian-cli-*.tgz)
           echo "Inspecting $TARBALL"
           tar -tzf "$TARBALL" > contents.txt
+          git diff --exit-code -- package.json
+          test ! -e npm-shrinkwrap.json
+          test ! -e .package-json.before-pack
           grep -q 'package/dist/index.js' contents.txt \
             || { echo "::error::cli dist/index.js missing from tarball"; exit 1; }
           grep -q 'package/bin/provian.mjs' contents.txt \
@@ -313,11 +282,13 @@ jobs:
           tar -xzO -f "$TARBALL" package/package.json | node -e "
             const p = JSON.parse(require('fs').readFileSync(0, 'utf8'));
             const dep = (p.dependencies || {})['@provian/agent-sdk'] || '';
-            if (dep.startsWith('file:') || dep.startsWith('.') || dep.startsWith('/')) {
-              console.error('::error::published CLI ships a local path SDK dep: ' + dep); process.exit(1);
+            if (!/^\\d+\\.\\d+\\.\\d+$/.test(dep)) {
+              console.error('::error::Published CLI requires an exact SDK version. Found ' + dep);
+              process.exit(1);
             }
             console.log('CLI publishes @provian/agent-sdk dep =', dep);
           "
+          node ../scripts/check-bundled-npm-install.mjs "$TARBALL" release/npm-shrinkwrap.json
 
       - name: Record tarball sha256 (publish-cli verifies against this)
         id: tarball_sha
@@ -358,15 +329,13 @@ jobs:
       - name: Verify MCP core mirror is in sync
         run: bash scripts/check-mcp-core-mirror.sh
 
-      - name: Install + build
+      - name: Install MCP dependencies from its lockfile
         working-directory: provian-mcp
-        run: |
-          npm ci --no-audit --no-fund
-          npm run build
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Pack
         working-directory: provian-mcp
-        run: npm pack
+        run: npm pack --ignore-scripts=false
 
       - name: Verify tarball (dist + bin present)
         working-directory: provian-mcp
@@ -374,10 +343,14 @@ jobs:
           TARBALL=$(ls provian-mcp-*.tgz)
           echo "Inspecting $TARBALL"
           tar -tzf "$TARBALL" > contents.txt
+          git diff --exit-code -- package.json
+          test ! -e npm-shrinkwrap.json
+          test ! -e .package-json.before-pack
           grep -q 'package/dist/index.js' contents.txt \
             || { echo "::error::mcp dist/index.js missing from tarball"; exit 1; }
           grep -q 'package/bin/provian-mcp.mjs' contents.txt \
             || { echo "::error::mcp bin/provian-mcp.mjs missing from tarball"; exit 1; }
+          node ../scripts/check-bundled-npm-install.mjs "$TARBALL" release/npm-shrinkwrap.json
 
       - name: Record tarball sha256 (publish-mcp verifies against this)
         id: tarball_sha
@@ -415,7 +388,7 @@ jobs:
 
       - name: Pack
         working-directory: provian-commons
-        run: npm pack
+        run: npm pack --ignore-scripts=false
 
       - name: Verify tarball (README, LICENSE and package.json present; no code)
         working-directory: provian-commons

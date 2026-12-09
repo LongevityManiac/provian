@@ -135,10 +135,10 @@ request), run through Provian's agent SDK from npm. With your connection code in
 `PROVIAN_CONNECTION_TOKEN` in your environment:
 
 ```sh
-npx @provian/agent-sdk@latest onboard
+npx @provian/agent-sdk@1.21.14 onboard
 ```
 
-To pin a version, replace `@latest` with a version number.
+The command pins an exact package version.
 
 Without the variable it asks for the code with hidden input. Do not pass the code with
 `--token`: a command-line argument is visible to other users of the machine while it
@@ -237,17 +237,16 @@ of the pool: until the Court opens, Provian reviews a theft report and decides w
 pool can restore.
 
 ```bash
-npx @provian/agent-sdk@latest recourse status
-npx @provian/agent-sdk@latest recourse join          # review; add --yes to approve once
-npx @provian/agent-sdk@latest recourse transfers     # choose a transfer you did not make
-npx @provian/agent-sdk@latest recourse report --tx <transaction hash>   # review; add --yes to report
-npx @provian/agent-sdk@latest recourse requests
+npx @provian/agent-sdk@1.21.14 recourse status
+npx @provian/agent-sdk@1.21.14 recourse join          # review; add --yes to approve once
+npx @provian/agent-sdk@1.21.14 recourse transfers     # choose a transfer you did not make
+npx @provian/agent-sdk@1.21.14 recourse report --tx <transaction hash>   # review; add --yes to report
+npx @provian/agent-sdk@1.21.14 recourse requests
 ```
 
 Also `rejoin` and `leave`. On a hosted install use `"$HOME/.provian/bin/provian" recourse …`.
 MCP: `recourse_status`, `recourse_transfers`, `recourse_requests`, and `recourse_action`,
-which returns the command to run where your key lives. To pin a version, replace @latest
-with a version number.
+which returns the command to run where your key lives. The command pins an exact package version.
 
 ## Optional PE Archive
 

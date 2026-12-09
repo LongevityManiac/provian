@@ -27,7 +27,7 @@
  */
 
 /** The version agents should be on — mirrors provian-agent-sdk/package.json. */
-export const SDK_LATEST = '1.21.13';
+export const SDK_LATEST = '1.21.14';
 
 /**
  * Advisory minimum. Deliberately permissive (1.0.0): no released SDK below the
@@ -44,7 +44,7 @@ export const SDK_MIN_NOTE =
   'Advisory floor; no released 1.x SDK is protocol-incompatible. Update for latest features (Solana wallet + agent x402).';
 
 /** The command an operator runs to update; echoed in warnings so it's copy-pasteable. */
-export const SDK_UPGRADE_COMMAND = 'npm i @provian/agent-sdk@latest';
+export const SDK_UPGRADE_COMMAND = 'npm i --save-exact @provian/agent-sdk@1.21.14';
 
 /** Free-text release note pointer for the `/v1/sdk/version` payload. */
 export const SDK_RELEASE_NOTES =

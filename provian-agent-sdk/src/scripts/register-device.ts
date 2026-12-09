@@ -13,15 +13,15 @@ import { guardedFetch as fetch, guardedFetcher } from '../guarded-fetch';
  * execution environment. All PEs attribute to the device owner automatically.
  *
  * Interactive:
- * npx @provian/agent-sdk@latest register-device
+ * npx @provian/agent-sdk@1.21.14 register-device
  *
  * Non-interactive (from app token flow):
- * npx @provian/agent-sdk@latest register-device \
+ * npx @provian/agent-sdk@1.21.14 register-device \
  * --token <wallet_session_token> \
  * --name "the operator’s MacBook Pro"
  *
  * Credentials only (writes the credentials file, installs nothing else):
- * npx @provian/agent-sdk@latest register-device --credentials-only
+ * npx @provian/agent-sdk@1.21.14 register-device --credentials-only
  */
 
 import { createInterface } from 'readline';

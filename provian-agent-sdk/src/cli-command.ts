@@ -5,9 +5,9 @@
  * - the hosted single-file bundle (`curl -fsSL https://provian.ai/install.sh | … sh` → `~/.provian/agent.js`),
  * whose installed command is the `~/.provian/bin/provian` wrapper (it execs the runtime that
  * wrote it on the bundle — see provian-shim.ts);
- * - the npm-installed SDK (`npx @provian/agent-sdk@latest …`).
+ * - the npm-installed SDK (`npx @provian/agent-sdk@1.21.14 …`).
  * the curl line is canonical and its quirks are bugs — the hosted path never
- * names an npx or npm command (npm is unpublished until the flip, so `npx @provian/agent-sdk@latest …`
+ * names an npx or npm command (npm is unpublished until the flip, so `npx @provian/agent-sdk@1.21.14 …`
  * E404s there).
  *
  * The choice is made at BUNDLE BUILD TIME: `scripts/build-bootstrap-bundle.mjs` defines
@@ -41,8 +41,11 @@ export const HOSTED_CLI_PREFIX_WINDOWS = '& "$HOME\\.provian\\bin\\provian.cmd"'
  * The npm package's command prefix. Gated on `HOSTED_BUNDLE` itself (not only on the `hosted`
  * parameter) so the literal folds away in the bundle, where the parameter is not a constant.
  */
-const NPM_CLI_PREFIX: string = HOSTED_BUNDLE ? HOSTED_CLI_PREFIX : 'npx @provian/agent-sdk@latest';
-const NPM_UPGRADE_COMMAND: string = HOSTED_BUNDLE ? '' : 'npm i @provian/agent-sdk@latest';
+const NPM_CLI_PREFIX: string = HOSTED_BUNDLE ? HOSTED_CLI_PREFIX : 'npx @provian/agent-sdk@1.21.14';
+const npmUpgrade = HOSTED_BUNDLE ? () => '' : (published: string | null) =>
+  published && /^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(published)
+    ? ['npm', 'i', '--save-exact', '@provian/agent-sdk@' + published].join(' ')
+    : 'npm i --save-exact @provian/agent-sdk@1.21.14';
 
 /** The command prefix for this runtime (and, for the hosted wrapper, this platform). */
 export function cliPrefix(hosted: boolean = HOSTED_BUNDLE, plat: NodeJS.Platform = process.platform): string {
@@ -60,8 +63,8 @@ export function cliCommand(sub: string, hosted: boolean = HOSTED_BUNDLE, plat: N
  * (self-update is default-on); its `update` verb does that check now. Never the install line: an
  * old one carries a used connection code, and running it starts setup again.
  */
-export function sdkUpgradeHint(hosted: boolean = HOSTED_BUNDLE, plat: NodeJS.Platform = process.platform): string {
+export function sdkUpgradeHint(hosted: boolean = HOSTED_BUNDLE, plat: NodeJS.Platform = process.platform, published: string | null = null): string {
   return hosted
     ? `the hosted install updates itself from the signed release channel; to update now, run ${cliCommand('update', true, plat)}`
-    : NPM_UPGRADE_COMMAND;
+    : npmUpgrade(published);
 }

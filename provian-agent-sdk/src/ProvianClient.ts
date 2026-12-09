@@ -1087,7 +1087,7 @@ export class ProvianClient {
     if (this.config.strictSdkVersion && this.sdkBelowMin) {
       throw new ProvianError(
         `@provian/agent-sdk ${SDK_VERSION} is below the minimum supported ` +
-          `${this.sdkMinSupported ?? '(unknown)'}. Update: ${sdkUpgradeHint()}`,
+          `${this.sdkMinSupported ?? '(unknown)'}. Update: ${sdkUpgradeHint(undefined, undefined, this.sdkLatest)}`,
         'SDK_BELOW_MIN',
       );
     }

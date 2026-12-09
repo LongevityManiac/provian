@@ -16,7 +16,7 @@ describe('MCP thread plaintext uses the SDK wire', () => {
   let keyReads = 0;
   const ctx: ToolContext = {
    baseUrl: 'https://relay.test', auth: { apiKey: 'k', apiSecret: 's' }, mode: 'local',
-   fetchImpl: async (url) => new Response(JSON.stringify(String(url).includes('approval-requests') ? { requests: [] } : { reader_id: 'reader', read_cursor: 0, reply_policy: { mode: 'ask_me_first', linked_human: 'human' }, messages: [{ message_id: 'm', pe_id: 'pe_m', author_id: 'stranger', created_at: 1, ciphertexts: { reader: ciphertext } }] })),
+   fetchImpl: async (url) => new Response(JSON.stringify(String(url).includes('approval-requests') ? { requests: [] } : { reader_id: 'reader', read_cursor: 0, reply_policy: { mode: 'ask_me_first', linked_human: 'human' }, reply_attention: { subject_pe_id: 'pe_m', approval: null }, messages: [{ message_id: 'm', pe_id: 'pe_m', author_id: 'stranger', created_at: 1, ciphertexts: { reader: ciphertext } }] })),
    withLocalSovereignIdentity: (fn) => { keyReads++; return fn({ walletId: 'reader', address: 'unused', pubkey: 'unused', signEip191: () => '', signPop: () => '', readThreadMessage: (ct) => decryptLocalThreadMessage(key, ct) }); },
   };
   const read = async () => JSON.parse((await callProvianTool('read_threads', { thread_id: 't' }, ctx)).content[0].text);
@@ -35,9 +35,13 @@ it('short output pages retain policy for an older unread incoming message', asyn
   baseUrl: 'https://relay.test', auth: { apiKey: 'k', apiSecret: 's' }, mode: 'remote',
   fetchImpl: async (url) => {
    const u = new URL(String(url));
-   return new Response(JSON.stringify(u.pathname.includes('approval-requests') ? { requests: [] } : {
+   expect(u.pathname).toBe('/v1/threads/t/messages');
+   expect(u.searchParams.get('view')).toBe('with_reply');
+   expect(u.searchParams.get('limit')).toBe('1');
+   return new Response(JSON.stringify({
     reader_id: 'reader', read_cursor: 0, reply_policy: { mode: 'ask_me_first', linked_human: 'human' },
-    messages: u.searchParams.has('before') ? [incoming] : u.searchParams.get('limit') === '1' ? own.slice(-1) : own,
+    reply_attention: { subject_pe_id: incoming.pe_id, approval: null },
+    messages: own.slice(-1),
    }));
   },
  };

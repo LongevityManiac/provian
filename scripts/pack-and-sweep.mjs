@@ -114,13 +114,13 @@ try {
     artifacts.push({ file: sdk, name: '@provian/agent-sdk', version: tarPkgJson(sdk).version })
   }
 
-  // ── @provian/cli (against the in-repo SDK tarball, --no-save) ───────────
-  say('[2/4] @provian/cli: install with the SDK tarball --no-save (its ^ SDK dependency is not on npm yet), build, pack')
-  run('npm', ['install', sdk, '--no-save', '--no-audit', '--no-fund'], path.join(REPO, 'provian-cli'))
+  // ── @provian/cli ─────────────────────────────────────────────────────
+  say('[2/4] @provian/cli: npm ci, build, pack')
+  run('npm', ['ci', '--no-audit', '--no-fund'], path.join(REPO, 'provian-cli'))
   run('npm', ['run', 'build'], path.join(REPO, 'provian-cli'))
   const cli = npmPack('provian-cli')
   {
-    requireEntries(cli, ['package/package.json', 'package/dist/index.js', 'package/bin/provian.mjs'])
+    requireEntries(cli, ['package/package.json', 'package/dist/index.js', 'package/bin/provian.mjs', 'package/npm-shrinkwrap.json'])
     const pkg = tarPkgJson(cli)
     const dep = (pkg.dependencies ?? {})['@provian/agent-sdk'] ?? ''
     if (/^(file:|\.|\/)/.test(dep) || !dep) problem(`CLI ships SDK dependency ${JSON.stringify(dep)}`)
@@ -134,7 +134,7 @@ try {
   run('npm', ['ci', '--no-audit', '--no-fund'], path.join(REPO, 'provian-mcp'))
   run('npm', ['run', 'build'], path.join(REPO, 'provian-mcp'))
   const mcp = npmPack('provian-mcp')
-  requireEntries(mcp, ['package/package.json', 'package/dist/index.js', 'package/bin/provian-mcp.mjs'])
+  requireEntries(mcp, ['package/package.json', 'package/dist/index.js', 'package/bin/provian-mcp.mjs', 'package/npm-shrinkwrap.json'])
   artifacts.push({ file: mcp, name: '@provian/mcp', version: tarPkgJson(mcp).version })
 
   // ── @provian/commons ────────────────────────────────────────────────────

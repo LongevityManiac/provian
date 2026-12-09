@@ -6,13 +6,13 @@
  * Envelope. Commit work mints PVT once at its best-supported value.
  *
  * Usage:
- *   npx @provian/agent-sdk@latest setup-hook              # Interactive (recommends global)
- *   npx @provian/agent-sdk@latest setup-hook --global      # Global install (all repos)
- *   npx @provian/agent-sdk@latest setup-hook --local       # This repo only
- *   npx @provian/agent-sdk@latest setup-hook --yes         # Non-interactive (defaults to global)
- *   npx @provian/agent-sdk@latest setup-hook --remove       # Uninstall (auto-detects mode)
- *   npx @provian/agent-sdk@latest setup-hook --remove --global  # Remove global hook
- *   npx @provian/agent-sdk@latest setup-hook --remove --local   # Remove per-repo hook
+ *   npx @provian/agent-sdk@1.21.14 setup-hook              # Interactive (recommends global)
+ *   npx @provian/agent-sdk@1.21.14 setup-hook --global      # Global install (all repos)
+ *   npx @provian/agent-sdk@1.21.14 setup-hook --local       # This repo only
+ *   npx @provian/agent-sdk@1.21.14 setup-hook --yes         # Non-interactive (defaults to global)
+ *   npx @provian/agent-sdk@1.21.14 setup-hook --remove       # Uninstall (auto-detects mode)
+ *   npx @provian/agent-sdk@1.21.14 setup-hook --remove --global  # Remove global hook
+ *   npx @provian/agent-sdk@1.21.14 setup-hook --remove --local   # Remove per-repo hook
  */
 
 import * as fs from 'fs';
@@ -60,7 +60,7 @@ function resolveReportPeCmd(): string {
   if (fs.existsSync(localScript)) {
     return `${hookNodeInvocation(process.execPath)} "${localScript}"`;
   }
-  return 'npx @provian/agent-sdk@latest report-pe';
+  return 'npx @provian/agent-sdk@1.21.14 report-pe';
 }
 
 function buildHookSection(): string {
@@ -109,7 +109,7 @@ function printEnvHint(): void {
   if (!loadCredentials()) {
     console.log(`  Note: no device credentials in ${getCredentialsPath()} yet, so the hook has nothing to report with.`);
     console.log("  Register your device first if you haven't:");
-    console.log('    npx @provian/agent-sdk@latest register-device\n');
+    console.log('    npx @provian/agent-sdk@1.21.14 register-device\n');
   }
 }
 
@@ -173,7 +173,7 @@ async function installGlobal(skipConfirm: boolean): Promise<void> {
   printEnvHint();
 
   console.log('  Disable temporarily: export PROVIAN_DISABLE_HOOK=1');
-  console.log('  Uninstall:           npx @provian/agent-sdk@latest setup-hook --remove --global\n');
+  console.log('  Uninstall:           npx @provian/agent-sdk@1.21.14 setup-hook --remove --global\n');
 }
 
 // ---------------------------------------------------------------------------
@@ -223,7 +223,7 @@ async function installLocal(skipConfirm: boolean): Promise<void> {
   console.log('  Tip: Run with --global to cover every repo on this machine.');
   console.log('');
   console.log('  Disable temporarily: export PROVIAN_DISABLE_HOOK=1');
-  console.log('  Uninstall:           npx @provian/agent-sdk@latest setup-hook --remove\n');
+  console.log('  Uninstall:           npx @provian/agent-sdk@1.21.14 setup-hook --remove\n');
 }
 
 // ---------------------------------------------------------------------------

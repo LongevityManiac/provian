@@ -115,8 +115,8 @@ describe('provian update', () => {
 
   it('RED: a package install, an unreachable channel and a release mid-publish each change nothing and exit 1', async () => {
     const pkg = world();
-    const fromPackage = await runUpdate(depsFor(pkg, { hostedBundle: false, command: (verb) => `npx @provian/agent-sdk@latest ${verb}` }));
-    expect(fromPackage).toEqual({ exitCode: 1, lines: ['This install runs from the npm package, which cannot update itself.', 'Move it onto the self-updating runtime: npx @provian/agent-sdk@latest repair'] });
+    const fromPackage = await runUpdate(depsFor(pkg, { hostedBundle: false, command: (verb) => `npx @provian/agent-sdk@1.21.14 ${verb}` }));
+    expect(fromPackage).toEqual({ exitCode: 1, lines: ['This install runs from the npm package, which cannot update itself.', 'Move it onto the self-updating runtime: npx @provian/agent-sdk@1.21.14 repair'] });
     expect(pkg.requests).toBe(0);
 
     const down = world();

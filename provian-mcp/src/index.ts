@@ -2,7 +2,7 @@
  * @provian/mcp - MCP server for the Provian trust layer.
  *
  * Two ways to connect, one tool set:
- *   - Local stdio:  `npx @provian/mcp` (this package)
+ *   - Local stdio:  `npx @provian/mcp@1.8.4` (this package)
  *   - Remote HTTP:  https://api.provian.ai/mcp (zero install — the relay
  *     mounts the same shared tool core as a streamable-HTTP MCP endpoint)
  *

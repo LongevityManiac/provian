@@ -888,7 +888,7 @@ describe('tool copy never instructs an npx install', () => {
     // Proves the absence assertions above are falsifiable: the exact pre-fix
     // wording registers against the same needle.
     const preFix =
-      'Use the safe SDK prepared-registration flow or local `npx @provian/mcp@latest` with PROVIAN_KEYSTORE_PASSPHRASE.';
+      'Use the safe SDK prepared-registration flow or local `npx @provian/mcp@1.8.4` with PROVIAN_KEYSTORE_PASSPHRASE.';
     expect(preFix).toMatch(NPX_INSTRUCTION);
   });
 });
@@ -913,34 +913,42 @@ describe('read_threads unread (: unread threads on MCP)', () => {
     const calls: Array<{ call: string; body?: unknown }> = [];
     const fetchImpl: FetchStub = async (url, init) => {
       calls.push({ call: `${init?.method ?? 'GET'} ${url}`, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-      return url.endsWith('/read') ? makeResponse(200, { read: true }) : makeResponse(200, { thread: { thread_id: 't1' }, read_cursor: 5, messages: [{ message_id: 'm1', created_at: 7 }, { message_id: 'm2', created_at: 9 }] });
+      return url.endsWith('/read') ? makeResponse(200, { read: true }) : makeResponse(200, { thread: { thread_id: 't1' }, read_cursor: 5, read_up_to: 9, messages: [{ message_id: 'm1', created_at: 7 }, { message_id: 'm2', created_at: 9 }] });
     };
     const ctx = ctxWith({ auth: AUTH, fetchImpl });
     const r = await callProvianTool('read_threads', { thread_id: 't1', mark_read: true }, ctx);
     expect(r.isError).toBeUndefined();
     expect(JSON.stringify(r.content)).toContain('m2');
-    expect(calls.map((c) => c.call)).toEqual(['GET https://relay.test/v1/threads/t1/messages?limit=100', 'POST https://relay.test/v1/threads/t1/read']);
+    expect(calls.map((c) => c.call)).toEqual(['GET https://relay.test/v1/threads/t1/messages?view=unread&limit=100', 'POST https://relay.test/v1/threads/t1/read']);
     expect(calls[1].body).toEqual({ up_to: 9 });
     calls.length = 0;
     await callProvianTool('read_threads', { thread_id: 't1' }, ctx);
-    expect(calls.map((c) => c.call)).toEqual(['GET https://relay.test/v1/threads/t1/messages', 'GET https://relay.test/v1/threads/t1/messages?limit=100']);
+    expect(calls.map((c) => c.call)).toEqual(['GET https://relay.test/v1/threads/t1/messages?view=with_reply']);
   });
 
-  it('more than one page unread: pages back to the read cursor and returns all of it before marking (none marked unseen)', async () => {
-    const msgs = Array.from({ length: 160 }, (_, i) => ({ message_id: `m${i}`, created_at: 1_000 + i }));
+  it('marks only the returned oldest unread page and follows the relay cursor', async () => {
+    const messages = Array.from({ length: 160 }, (_, i) => ({ message_id: `m${i}`, created_at: 1_000 + i }));
     const calls: Array<{ call: string; body?: unknown }> = [];
     const fetchImpl: FetchStub = async (url, init) => {
       calls.push({ call: `${init?.method ?? 'GET'} ${url}`, body: init?.body ? JSON.parse(String(init.body)) : undefined });
       if (url.endsWith('/read')) return makeResponse(200, { read: true });
-      const u = new URL(url);
-      const before = u.searchParams.get('before');
-      const pool = before ? msgs.filter((m) => m.created_at < Number(before)) : msgs;
-      return makeResponse(200, { thread: { thread_id: 't1' }, read_cursor: 1_000 + 19, messages: pool.slice(-Number(u.searchParams.get('limit'))) });
+      const params = new URL(url).searchParams;
+      expect(params.get('view')).toBe('unread');
+      return makeResponse(200, params.has('cursor')
+        ? { read_cursor: 1_119, read_up_to: 1_159, messages: messages.slice(120) }
+        : { read_cursor: 1_019, read_up_to: 1_119, messages: messages.slice(20, 120), next_cursor: 'next+page' });
     };
-    const r = await callProvianTool('read_threads', { thread_id: 't1', mark_read: true }, ctxWith({ auth: AUTH, fetchImpl }));
-    const body = JSON.parse((r.content as Array<{ text: string }>)[0].text) as { messages: Array<{ message_id: string }> };
-    expect(body.messages.map((m) => m.message_id)).toContain('m20'); // the oldest unread (cursor at m19) is returned
-    expect(body.messages.at(-1)?.message_id).toBe('m159');
+    const ctx = ctxWith({ auth: AUTH, fetchImpl });
+    const first = await callProvianTool('read_threads', { thread_id: 't1', mark_read: true }, ctx);
+    const body = JSON.parse((first.content as Array<{ text: string }>)[0].text) as {
+      messages: Array<{ message_id: string }>;
+      next_cursor: string;
+    };
+    expect(body.messages[0]?.message_id).toBe('m20');
+    expect(body.messages.at(-1)?.message_id).toBe('m119');
+    expect(calls.at(-1)).toEqual({ call: 'POST https://relay.test/v1/threads/t1/read', body: { up_to: 1_119 } });
+    await callProvianTool('read_threads', { thread_id: 't1', mark_read: true, cursor: body.next_cursor }, ctx);
+    expect(calls.at(-2)?.call).toBe('GET https://relay.test/v1/threads/t1/messages?view=unread&limit=100&cursor=next%2Bpage');
     expect(calls.at(-1)).toEqual({ call: 'POST https://relay.test/v1/threads/t1/read', body: { up_to: 1_159 } });
   });
 
@@ -957,14 +965,14 @@ describe('read_threads unread (: unread threads on MCP)', () => {
     const calls: Array<{ call: string; body?: unknown }> = [];
     const fetchImpl: FetchStub = async (url, init) => {
       calls.push({ call: `${init?.method ?? 'GET'} ${url}`, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-      return url.endsWith('/read') ? makeResponse(200, { read: true }) : makeResponse(200, { thread: { thread_id: 't1', last_message_at: 50 }, read_cursor: 0, messages: [] });
+      return url.endsWith('/read') ? makeResponse(200, { read: true }) : makeResponse(200, { thread: { thread_id: 't1', last_message_at: 50 }, read_cursor: 0, read_up_to: 50, messages: [] });
     };
     await callProvianTool('read_threads', { thread_id: 't1', mark_read: true }, ctxWith({ auth: AUTH, fetchImpl }));
     expect(calls.at(-1)).toEqual({ call: 'POST https://relay.test/v1/threads/t1/read', body: { up_to: 50 } });
   });
 
   it('a failed mark-read is reported, never silently dropped', async () => {
-    const fetchImpl: FetchStub = async (url) => (url.endsWith('/read') ? makeResponse(403, { error: 'not_a_party' }) : makeResponse(200, { read_cursor: 0, messages: [{ created_at: 4 }] }));
+    const fetchImpl: FetchStub = async (url) => (url.endsWith('/read') ? makeResponse(403, { error: 'not_a_party' }) : makeResponse(200, { read_cursor: 0, read_up_to: 4, messages: [{ created_at: 4 }] }));
     const r = await callProvianTool('read_threads', { thread_id: 't1', mark_read: true }, ctxWith({ auth: AUTH, fetchImpl }));
     expect(r.isError).toBe(true);
   });
@@ -992,7 +1000,7 @@ describe('reply policy on read_threads, and list_approval_requests (item 4)', ()
   it('every read carries the owner\'s policy and what to do under it, in this server\'s tool names', async () => {
     const policy = { mode: 'ask_me_first', linked_human: 'user_frank' };
     const fetchImpl: FetchStub = async (url) => makeResponse(200, url.includes('/messages')
-      ? { thread: { thread_id: 't1' }, read_cursor: 0, messages: [], reply_policy: policy }
+      ? { thread: { thread_id: 't1' }, read_cursor: 0, read_up_to: 0, messages: [], reply_policy: policy }
       : { threads: [], count: 0, reply_policy: policy });
     const ctx = ctxWith({ auth: AUTH, fetchImpl });
     for (const args of [{ unread: true }, {}, { thread_id: 't1' }, { thread_id: 't1', mark_read: true }]) {
@@ -1000,13 +1008,11 @@ describe('reply policy on read_threads, and list_approval_requests (item 4)', ()
       expect(body.reply_policy).toEqual(policy);
       expect(String(body.reply_instruction)).toContain('Reply directly only to your linked human (user_frank)');
       expect(String(body.reply_instruction)).toContain('request_human_approval');
-      expect(String(body.reply_instruction)).toContain('list_approval_requests');
+      expect(String(body.reply_instruction)).toContain('follow the returned next_step');
       // The request names the message, so a heartbeat with no memory finds its approval again.
       expect(String(body.reply_instruction)).toContain('subject_pe_id');
       expect(String(body.reply_instruction)).toContain('without mark_read');
-      // RED ( ): the relay never writes status expired — a lapsed request stays pending
-      // past expires_at_ms, so the instruction must treat that as lapsed or the agent waits forever.
-      expect(String(body.reply_instruction)).toContain('pending with expires_at_ms in the past');
+      expect(String(body.reply_instruction)).toContain('On waiting_for_approval or missing next_step, wait');
     }
   });
 

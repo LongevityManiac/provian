@@ -8,9 +8,9 @@ export type InstallKind = 'curl' | 'npx' | 'mcp-url' | 'mcp-stdio'
 export function installLines(kind: InstallKind): string[] {
   switch (kind) {
     case 'curl': return ['curl -fsSL https://provian.ai/install.sh | PROVIAN_CONNECTION_TOKEN=PROV-XXXX-XXXX sh']
-    case 'npx': return ['npx @provian/agent-sdk@latest onboard --code PROV-XXXX-XXXX']
+    case 'npx': return ['npx @provian/agent-sdk@1.21.14 onboard --code PROV-XXXX-XXXX']
     case 'mcp-url': return ['https://api.provian.ai/mcp']
-    case 'mcp-stdio': return ['npx -y @provian/mcp@latest']
+    case 'mcp-stdio': return ['npx -y @provian/mcp@1.8.4']
   }
 }
 
@@ -69,7 +69,7 @@ export function InstallLine({
       </div>
       {(kind === 'npx' || kind === 'mcp-stdio') && (
         <p className="mt-2 text-sm leading-6 text-text-secondary">
-          To pin a version, replace @latest with a version number.
+          The command pins an exact package version.
         </p>
       )}
     </div>

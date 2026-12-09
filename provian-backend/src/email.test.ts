@@ -73,7 +73,7 @@ describe('sendConnectCommand', () => {
         // sendConnectCommand embeds whatever it is given verbatim, so rendering
         // the old defective fixture must make the guard report the violation —
         // proving npxFree() is not vacuously green above.
-        const oldShape = 'npx @provian/agent-sdk register-device --token abc123';
+        const oldShape = 'npx @provian/agent-sdk@1.21.14 register-device --token abc123';
         await sendConnectCommand('u@e.com', 'device', oldShape, Date.now() + ONE_HOUR);
         const args = mockSend.mock.calls[0][0];
         expect(npxFree(args.text)).toBe(false);

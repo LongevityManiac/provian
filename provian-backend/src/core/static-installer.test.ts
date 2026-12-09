@@ -89,8 +89,8 @@ describe('the committed static installer', () => {
   });
 
   it('RED control: the registry check finds an npx line', () => {
-    expect(runsRegistryCode(`${buildStaticInstallSh()}\nnpx -y @provian/agent-sdk@latest register-device\n`)).toBe(true);
-    expect(runsRegistryCode("& npx -y '@provian/agent-sdk@latest' register-device")).toBe(true);
+    expect(runsRegistryCode(`${buildStaticInstallSh()}\nnpx -y @provian/agent-sdk@1.21.14 register-device\n`)).toBe(true);
+    expect(runsRegistryCode("& npx -y '@provian/agent-sdk@1.21.14' register-device")).toBe(true);
   });
 
   it('nginx serves both as UTF-8 text from exact locations', () => {

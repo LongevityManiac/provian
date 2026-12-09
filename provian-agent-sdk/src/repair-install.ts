@@ -48,7 +48,7 @@ export interface RepairDeps {
   /** Retired Grok hook-file removal (injectable for tests). Default: the real removal. */
   removeGrokHooks?: () => GrokHookRemoval;
   /**
-   * A repair run from the npm package (`npx @provian/agent-sdk@latest repair`): the release channel
+   * A repair run from the npm package (`npx @provian/agent-sdk@1.21.14 repair`): the release channel
    * that supplies the signed hosted bundle. When the installed service points at a package script
    * (npm, npx's cache) or a file that no longer exists, or no bundle is in place yet, the bundle at
    * `target` (default `~/.provian/agent.js`) is installed or checked against the current signed

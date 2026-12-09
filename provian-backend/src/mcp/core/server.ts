@@ -4,7 +4,7 @@
  * SHARED CORE — canonical in `provian-mcp/src/core/`, mirrored into
  * `provian-backend/src/mcp/core/`. Edit only the canonical copy.
  *
- * Both transports call this: the stdio entrypoint (npx @provian/mcp@latest) serves the
+ * Both transports call this: the stdio entrypoint (npx @provian/mcp@1.8.4) serves the
  * returned Server through `serveStdio`; the relay's /mcp route serves a fresh
  * instance per request through `createMcpHandler`. Identical tool list,
  * identical handlers.

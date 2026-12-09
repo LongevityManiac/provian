@@ -143,7 +143,7 @@ describe('mintCommandIdempotencyKey', () => {
 
 describe('negative controls (every guard shown failing)', () => {
   it('the old npx template FAILS the workable-command predicate', () => {
-    const oldShape = `npx @provian/agent-sdk register-device --token ${TOKEN_64_HEX}`;
+    const oldShape = `npx @provian/agent-sdk@1.21.14 register-device --token ${TOKEN_64_HEX}`;
     const violations = commandViolations(oldShape, '/v1/devices/register');
     expect(violations).toContain('references an unpublished npm package (E404 pre-flip)');
     expect(violations).toContain('not a zero-install curl line');
@@ -159,7 +159,7 @@ describe('negative controls (every guard shown failing)', () => {
   });
 
   it('the payload parser THROWS on a command without a JSON body (no silent pass)', () => {
-    expect(() => parseJsonPayload('npx @provian/agent-sdk register-device --token x')).toThrow(
+    expect(() => parseJsonPayload('npx @provian/agent-sdk@1.21.14 register-device --token x')).toThrow(
       'command has no -d JSON payload',
     );
   });

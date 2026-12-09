@@ -222,7 +222,7 @@ describe('the hosted install script names no npx / npm command', () => {
     const oldNode = "# Put the chosen Node first on PATH so npx and its 'env node' shebang resolve to it.";
     expect(hits(oldComment)).toHaveLength(1);
     expect(hits(oldNode)).toHaveLength(1);
-    expect(hits('run `npm i @provian/agent-sdk@latest`')).toHaveLength(1);
+    expect(hits('run `npm i --save-exact @provian/agent-sdk@1.21.14`')).toHaveLength(1);
   });
 });
 

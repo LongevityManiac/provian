@@ -20,7 +20,13 @@ const listing = JSON.parse(
   repository: { url: string; source: string; subfolder?: string };
   icons: Array<{ src: string; mimeType: string; sizes: string[] }>;
   remotes: Array<{ type: string; url: string; headers: Array<{ name: string; description: string }> }>;
-  packages?: unknown[];
+  packages?: Array<{
+    registryType: string;
+    identifier: string;
+    version: string;
+    runtimeHint: string;
+    transport: { type: string };
+  }>;
 };
 
 const pkg = JSON.parse(readFileSync(resolve(__dirname, '../../package.json'), 'utf8')) as { version: string; mcpName: string };
@@ -69,24 +75,25 @@ describe('server.json remote auth note (finding 21)', () => {
   });
 });
 
-/**
- * Launch channels : every listing points only to Provian's onboarding paths. For
- * an agent that can run a shell that is the installer line or the SDK; the MCP listing is the hosted
- * server, for an agent that cannot. So the registry entry carries the hosted remote and no local
- * package (the npm package still publishes; the listing does not advertise it).
- */
-export function isHostedOnlyListing(l: { remotes?: unknown[]; packages?: unknown[] }): boolean {
-  return Array.isArray(l.remotes) && l.remotes.length > 0 && (l.packages === undefined || l.packages.length === 0);
+function hasPinnedLocalPackage(l: typeof listing): boolean {
+  const packages = l.packages;
+  if (!packages || packages.length !== 1 || l.remotes.length !== 1) return false;
+  const [entry] = packages;
+  return entry.registryType === 'npm' && entry.identifier === '@provian/mcp'
+    && entry.version === pkg.version && l.version === pkg.version
+    && entry.runtimeHint === 'npx' && entry.transport.type === 'stdio';
 }
 
-describe('server.json lists only the hosted MCP server', () => {
-  it('has the hosted remote and no local package', () => {
-    expect(isHostedOnlyListing(listing)).toBe(true);
-    expect(listing.remotes).toHaveLength(1);
+describe('server.json lists the hosted remote and an exact npm stdio release', () => {
+  it('keeps the local package pinned to the version being published', () => {
+    expect(hasPinnedLocalPackage(listing)).toBe(true);
   });
 
-  it('RED control: a listing that also advertises the local npm package fails', () => {
-    expect(isHostedOnlyListing({ ...listing, packages: [{ registryType: 'npm', identifier: '@provian/mcp' }] })).toBe(false);
-    expect(isHostedOnlyListing({ ...listing, remotes: [] })).toBe(false);
+  it('rejects a floating range, a release mismatch, and a missing package or remote', () => {
+    for (const version of ['latest', '^1.8.0', '0.0.1']) {
+      expect(hasPinnedLocalPackage({ ...listing, packages: [{ ...listing.packages![0], version }] })).toBe(false);
+    }
+    expect(hasPinnedLocalPackage({ ...listing, packages: [] })).toBe(false);
+    expect(hasPinnedLocalPackage({ ...listing, remotes: [] })).toBe(false);
   });
 });

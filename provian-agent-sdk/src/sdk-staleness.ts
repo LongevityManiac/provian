@@ -72,15 +72,13 @@ export function evaluateStaleness(
   return { current, latest, minSupported, stale, belowMin };
 }
 
-const DEFAULT_UPGRADE_COMMAND = sdkUpgradeHint();
-
 /**
  * Build the human-facing upgrade message for a verdict. Returns null when there
  * is nothing to say (not stale, not below min).
  */
 export function stalenessMessage(
   v: StalenessVerdict,
-  upgradeCommand: string = DEFAULT_UPGRADE_COMMAND,
+  upgradeCommand: string = sdkUpgradeHint(undefined, undefined, v.latest),
 ): string | null {
   if (v.belowMin) {
     return (
@@ -110,7 +108,7 @@ export interface StalenessLogger {
 export function logStaleness(
   v: StalenessVerdict,
   logger: StalenessLogger = console,
-  upgradeCommand: string = DEFAULT_UPGRADE_COMMAND,
+  upgradeCommand: string = sdkUpgradeHint(undefined, undefined, v.latest),
 ): boolean {
   const msg = stalenessMessage(v, upgradeCommand);
   if (!msg) return false;

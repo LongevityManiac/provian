@@ -1,6 +1,6 @@
 {
   "name": "@provian/agent-sdk",
-  "version": "1.21.13",
+  "version": "1.21.14",
   "description": "SDK for AI agents to connect to Provian Wallet via Cloud Relay",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -83,7 +83,8 @@
     "prepublishOnly": "npm run build",
     "postinstall": "node scripts/postinstall-helper.js",
     "generate:hook-template": "node scripts/generate-hook-template.mjs",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "postversion": "node ../scripts/sdk-shrinkwrap.mjs --write provian-agent-sdk && node ../scripts/pin-package-setup.mjs --write"
   },
   "keywords": [
     "provian",

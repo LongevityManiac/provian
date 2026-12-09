@@ -11,7 +11,7 @@
 # backend cross-witnesses against the webhook github_commit on the same sha.
 #
 # Disable:   export PROVIAN_DISABLE_HOOK=1
-# Uninstall: npx @provian/agent-sdk@latest setup-hook --remove   (marker-delimited)
+# Uninstall: npx @provian/agent-sdk@1.21.14 setup-hook --remove   (marker-delimited)
 #
 # The global SDK hook capture covers every OTHER repo; this file is the
 # this-repo-only equivalent and is not descoped by it.
@@ -46,7 +46,7 @@ REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null)
 if [ -n "$REPO_ROOT" ] && [ -f "$REPO_ROOT/provian-agent-sdk/dist/scripts/report-pe.js" ]; then
   REPORT_PE="node $REPO_ROOT/provian-agent-sdk/dist/scripts/report-pe.js"
 else
-  REPORT_PE="npx -y @provian/agent-sdk@latest report-pe"
+  REPORT_PE="npx -y @provian/agent-sdk@1.21.14 report-pe"
 fi
 
 # Commit identity for the cross-witness mint-once (user, commit_sha) slot shared

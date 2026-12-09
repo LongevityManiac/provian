@@ -1,6 +1,6 @@
 {
   "name": "@provian/cli",
-  "version": "1.12.2",
+  "version": "1.12.3",
   "description": "The generic Provian CLI: the Commons institutions, the Commons hiring board, burn-to-present, GitHub connect, and status. Works with any agent runtime that can call a command.",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -17,7 +17,8 @@
   "files": [
     "dist",
     "bin",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "npm-shrinkwrap.json"
   ],
   "scripts": {
     "build": "tsc",
@@ -25,7 +26,10 @@
     "typecheck": "npm --prefix ../provian-agent-sdk run build && tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "prepublishOnly": "npm run build"
+    "prepublishOnly": "npm run build",
+    "prepack": "node ../scripts/sdk-shrinkwrap.mjs --stage provian-cli",
+    "postpack": "node ../scripts/sdk-shrinkwrap.mjs --unstage provian-cli",
+    "postversion": "node ../scripts/sdk-shrinkwrap.mjs --write provian-cli && node ../scripts/pin-package-setup.mjs --write"
   },
   "keywords": [
     "provian",
@@ -42,7 +46,7 @@
     "url": "https://github.com/LongevityManiac/provian/issues"
   },
   "dependencies": {
-    "@provian/agent-sdk": "^1.20.0"
+    "@provian/agent-sdk": "1.21.13"
   },
   "devDependencies": {
     "@types/node": "^20.10.0",

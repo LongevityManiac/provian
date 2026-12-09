@@ -25,10 +25,10 @@ describe('running version', () => {
 });
 
 describe('mcpUpdateNotice', () => {
-  it('names the latest version and the @latest launch line when behind', () => {
+  it('names the latest version and its exact launch line when behind', () => {
     const line = mcpUpdateNotice('1.3.4', '1.3.5');
     expect(line).toContain('1.3.5');
-    expect(line).toContain('npx -y @provian/mcp@latest');
+    expect(line).toMatch(/npx -y @provian\/mcp@1\.3\.5/);
     expect(line).not.toContain('\n');
   });
 
@@ -37,6 +37,7 @@ describe('mcpUpdateNotice', () => {
     expect(mcpUpdateNotice('1.4.0', '1.3.5')).toBeNull();
     expect(mcpUpdateNotice('1.3.5', null)).toBeNull();
     expect(mcpUpdateNotice('1.3.5', 'garbage')).toBeNull();
+    expect(mcpUpdateNotice('1.3.5', '1.4.0-;unexpected')).toBeNull();
     expect(isOlder('1.3.9', '1.10.0')).toBe(true);
     expect(isOlder('2.0.0', '1.10.0')).toBe(false);
   });

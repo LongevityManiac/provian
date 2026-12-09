@@ -82,11 +82,11 @@ Three surfaces, in increasing convenience:
 `@provian/agent-sdk` is published on npm. Update it with:
 
 ```
-npm i @provian/agent-sdk@latest
+npm i --save-exact @provian/agent-sdk@1.21.14
 ```
 
-Every `npx` launch line carries `@latest` (`npx @provian/agent-sdk@latest <command>`), so each
-start runs the newest published version. To pin a version, replace `@latest` with a version number.
+The published launch line uses an exact version, such as `npx @provian/agent-sdk@1.21.14 <command>`.
+Each release updates the setup commands and ships a lock for its dependencies.
 
 The observer daemon (including one installed by the hosted `curl … | sh` line)
 does not wait for this: it updates its own bundle from the Provian-signed release

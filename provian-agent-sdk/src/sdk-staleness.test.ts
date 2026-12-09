@@ -65,10 +65,10 @@ describe('evaluateStaleness', () => {
 
 describe('stalenessMessage', () => {
   it('mentions upgrade command for a stale version', () => {
-    const msg = stalenessMessage(evaluateStaleness('1.4.0', '1.5.0', '1.0.0'), 'npm i @provian/agent-sdk@latest');
+    const msg = stalenessMessage(evaluateStaleness('1.4.0', '1.5.0', '1.0.0'), 'npm i --save-exact @provian/agent-sdk@1.21.14');
     expect(msg).toContain('1.4.0');
     expect(msg).toContain('1.5.0');
-    expect(msg).toContain('npm i @provian/agent-sdk@latest');
+    expect(msg).toContain('npm i --save-exact @provian/agent-sdk@1.21.14');
   });
 
   it('CONTROL: returns null when up to date (nothing to say)', () => {
