@@ -274,7 +274,7 @@ export async function buildPeExport(input: BuildPeExportInput): Promise<BuiltPeE
     }
 
     // Statuses and inclusion proofs, computing each batch's act leaves once.
-    const recordedBatches = await store.listBatches();
+    const recordedBatches = await store.listBatches({ includeTransit: false });
     // A restored complete record replaces its earlier catch-up placeholder in this view.
     // Raw log entries remain untouched, and conflicting complete records still get checked.
     const batches = recordedBatches.filter(b => !(b.adopted || b.acts_root === null || b.actor_id === null)

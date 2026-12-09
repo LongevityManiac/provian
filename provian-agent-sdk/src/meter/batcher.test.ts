@@ -668,6 +668,32 @@ describe('sealed copies for the linked human', () => {
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }, 20_000);
 
+  it('opens only the first sealed outbox file when the phone is away', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'meter-transit-away-'));
+    try {
+      const human = deriveMessageKeyPair('11'.repeat(32)), relay = new FakeMeterRelay();
+      relay.sealTargets = [{ to: 'linked_human', party_id: 'wallet_human', pubkey_b64u: human.pubkeyB64u, key_version: 1 }];
+      const store = new FsPeStore(TEST_DEVICE_ID, dir);
+      for (let i = 0; i < 3; i++) {
+        await recordN(store, 1); relay.now += 86_400_000;
+        expect((await batcherFor(store, relay).flush()).outcome).toBe('sent');
+      }
+      const headers = await store.listBatches({ includeTransit: false });
+      expect(headers).toHaveLength(3);
+      expect(headers.every(batch => batch.transit_pending === true && batch.transit === undefined)).toBe(true);
+      const readTransit = vi.spyOn(store, 'readTransitBatch');
+      const listBatches = vi.spyOn(store, 'listBatches');
+      const resend = vi.fn(async () => ({ status: 429, body: { error: 'mailbox_recipient_away' }, error: null }));
+      const daemon = new MeterBatcher({ store, transport: { ...transportFor(relay), resendTransit: resend }, now: () => relay.now });
+      expect(await daemon.resendUnacknowledged()).toEqual({ resent: 0, acknowledged: 0 });
+      expect(listBatches).toHaveBeenCalledWith({ includeTransit: false });
+      expect(readTransit).toHaveBeenCalledExactlyOnceWith(headers[0]);
+      expect(resend).toHaveBeenCalledOnce();
+      expect(fs.readdirSync(path.join(store.location, 'transit'))).toHaveLength(3);
+      expect(relay.batchPosts()).toHaveLength(3);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
   it('leaves the outbox local while the phone is away and keeps daily metering independent', async () => {
     const human = deriveMessageKeyPair('11'.repeat(32));
     const store = new MemoryPeStore(TEST_DEVICE_ID);

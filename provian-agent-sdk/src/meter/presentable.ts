@@ -26,7 +26,7 @@ export const PRESENTABLE_PES_DEFAULT_LIMIT = 20;
 export async function listPresentablePes(store: PeStore, options: { readonly limit?: number } = {}): Promise<PresentablePe[]> {
   const limit = Math.max(1, Math.min(options.limit ?? PRESENTABLE_PES_DEFAULT_LIMIT, 500));
   const proofs = (await store.listProofs()).filter((p) => p.verified);
-  const batches = (await store.listBatches())
+  const batches = (await store.listBatches({ includeTransit: false }))
     .filter((b) => !b.adopted && b.acts_root !== null && b.actor_id !== null && b.count > 0)
     .sort((a, b) => b.first_index - a.first_index);
   const out: PresentablePe[] = [];

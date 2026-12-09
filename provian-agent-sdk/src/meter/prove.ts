@@ -44,7 +44,8 @@ export async function actInclusionProofFor(
 ): Promise<ActProofResult> {
   const stored = await store.findPe(peId);
   if (stored === null) return { ok: false, reason: 'pe_not_found' };
-  const covering = (await store.listBatches()).filter(b => stored.index >= b.first_index && stored.index < b.first_index + b.count);
+  const covering = (await store.listBatches({ includeTransit: false }))
+    .filter(b => stored.index >= b.first_index && stored.index < b.first_index + b.count);
   if (covering.length === 0) return { ok: false, reason: 'not_batched_yet' };
   const complete = covering.filter(b => !b.adopted && b.acts_root !== null && b.actor_id !== null);
   if (complete.length === 0) return { ok: false, reason: 'batch_composition_unknown' };

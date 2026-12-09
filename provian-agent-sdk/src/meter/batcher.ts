@@ -707,15 +707,28 @@ export class MeterBatcher {
     const targets = await this.refreshSealTargets();
     if (targets === null) return { resent: 0, acknowledged: 0 };
     let resent = 0, acknowledged = 0;
-    const batches = (await this.store.listBatches()).filter(batch => !acked.has(batch.batch_hash) && batch.transit?.length);
+    const readTransitBatch = this.store.readTransitBatch?.bind(this.store);
+    const batches = (await this.store.listBatches({ includeTransit: readTransitBatch === undefined }))
+      .filter(batch => !acked.has(batch.batch_hash) && (batch.transit?.length || (readTransitBatch && batch.transit_pending)));
     const cursor = await this.store.transitCursor?.() ?? this.nextTransitHash;
     const start = Math.max(0, batches.findIndex(batch => batch.batch_hash === cursor));
     for (let offset = 0; offset < batches.length; offset++) {
-      const index = (start + offset) % batches.length, batch = batches[index];
+      const index = (start + offset) % batches.length;
+      const entry = batches[index];
+      let batch: AcceptedBatch | null;
+      try {
+        batch = readTransitBatch ? await readTransitBatch(entry) : entry;
+      } catch (error) {
+        // Retain the local copy for repair while allowing later batches to continue.
+        this.nextTransitHash = batches[(index + 1) % batches.length].batch_hash;
+        await this.store.setTransitCursor?.(this.nextTransitHash);
+        throw error;
+      }
+      if (!batch?.transit?.length) continue;
       // A changed beneficiary must not receive ciphertext intended for the old beneficiary.
-      if (batch.transit!.some(s => !targets.some(t => t.to === s.to
+      if (batch.transit.some(s => !targets.some(t => t.to === s.to
         && t.party_id === batch.transit_parties?.[s.to]))) continue;
-      const result = await send(batch.batch_hash, batch.transit!, batch.transit_receipt, batch.transit_recipients);
+      const result = await send(batch.batch_hash, batch.transit, batch.transit_receipt, batch.transit_recipients);
       // A global rate limit resumes at this unsent batch; other failures move to the next
       // batch so one bad copy cannot starve the rest. The failed copy remains in the outbox.
       this.nextTransitHash = result.status === 429 ? batch.batch_hash : batches[(index + 1) % batches.length].batch_hash;
@@ -897,7 +910,7 @@ export class MeterBatcher {
     const held = await this.store.listProofs();
     const heldSeqs = new Set(held.map((p) => p.seq));
     let after = held.reduce((m, p) => Math.max(m, p.seq), 0);
-    const batches = new Map((await this.store.listBatches()).map((b) => [b.seq, b]));
+    const batches = new Map((await this.store.listBatches({ includeTransit: false })).map((b) => [b.seq, b]));
     let fetched = 0;
     let unverified = 0;
     for (let page = 0; page < 100; page++) {

@@ -392,7 +392,7 @@ export class ArchiveKeeper {
   async readyDays(): Promise<DayPlan[]> {
     const proofs = new Map((await this.store.listProofs()).filter((p) => p.verified).map((p) => [p.seq, p]));
     const byDay = new Map<string, { ready: boolean; batches: ArchiveBatchInput[] }>();
-    for (const b of await this.store.listBatches()) {
+    for (const b of await this.store.listBatches({ includeTransit: false })) {
       if (b.adopted === true || b.acts_root === null || b.actor_id === null || b.accepted_at_ms === null) continue;
       const day = archiveDayOf(b.accepted_at_ms);
       const slot = byDay.get(day) ?? { ready: true, batches: [] };

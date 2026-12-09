@@ -339,7 +339,9 @@ export interface PeStore {
   readPes(fromIndex: number, limit: number): Promise<StoredPe[]>;
   findPe(peId: string): Promise<StoredPe | null>;
   lastBatch(): Promise<AcceptedBatch | null>;
-  listBatches(): Promise<AcceptedBatch[]>;
+  listBatches(options?: { readonly includeTransit?: boolean }): Promise<AcceptedBatch[]>;
+  /** Read this pending sealed copy from its outbox file only when it is about to be sent. */
+  readTransitBatch?(batch: AcceptedBatch): Promise<AcceptedBatch | null>;
   recordBatch(batch: AcceptedBatch, receipt: MeterBatchReceiptWire | null): Promise<void>;
   transitAcknowledged?(): Promise<ReadonlySet<string>>;
   acknowledgeTransit?(batchHash: string): Promise<void>;
@@ -1123,14 +1125,24 @@ export class FsPeStore implements PeStore {
     return readJsonFile<BatchHeadFile>(this.batchHeadPath)?.batch ?? null;
   }
 
-  async listBatches(): Promise<AcceptedBatch[]> {
+  async listBatches(options?: { readonly includeTransit?: boolean }): Promise<AcceptedBatch[]> {
+    const batches = readJsonlLines<AcceptedBatch>(this.batchesPath);
+    if (options?.includeTransit === false) return batches;
     const acked = await this.transitAcknowledged();
-    return readJsonlLines<AcceptedBatch>(this.batchesPath).map(batch => {
+    return batches.map(batch => {
       if (!batch.transit_pending || acked.has(batch.batch_hash)) return batch;
       const transit = readJsonFile<Pick<AcceptedBatch, 'transit' | 'transit_parties'>>(this.transitPath(batch.batch_hash));
       if (!transit) throw new PeStoreCorruptError('transit outbox missing or unreadable');
       return { ...batch, ...transit };
     });
+  }
+
+  async readTransitBatch(batch: AcceptedBatch): Promise<AcceptedBatch | null> {
+    if (!batch.transit_pending || batch.transit?.length) return batch;
+    const transit = readJsonFile<Pick<AcceptedBatch, 'transit' | 'transit_parties'>>(this.transitPath(batch.batch_hash));
+    if (transit) return { ...batch, ...transit };
+    if ((await this.transitAcknowledged()).has(batch.batch_hash)) return null;
+    throw new PeStoreCorruptError('transit outbox missing or unreadable');
   }
   private transitPath(batchHash: string): string {
     if (!/^[a-f0-9]{64}$/.test(batchHash)) throw new Error('transit_batch_hash_invalid');
@@ -1199,7 +1211,8 @@ export class FsPeStore implements PeStore {
   }
 
   async listProofs(): Promise<StoredBatchProof[]> {
-    return revalidateStoredProofs(this.deviceId, readJsonlLines<StoredBatchProof>(this.proofsPath), await this.listBatches());
+    return revalidateStoredProofs(this.deviceId, readJsonlLines<StoredBatchProof>(this.proofsPath),
+      await this.listBatches({ includeTransit: false }));
   }
 
   async recordProof(proof: StoredBatchProof): Promise<void> {
