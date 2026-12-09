@@ -92,6 +92,8 @@ const READ_ONLY_GET_PATTERNS: readonly RegExp[] = [
   /^\/v1\/threads\/[a-z0-9_-]+\/(?:messages|presentation-requests)$/,
   /^\/v1\/commons\/agent\/[a-z0-9_-]+$/,
   /^\/v1\/(?:escrow|promises)\/wallet\/[a-z0-9_-]+$/,
+  // This handler returns the owner's stored request. Advancing it is a separate POST.
+  /^\/v1\/payout\/po_[0-9a-f]{40}$/,
 ];
 
 export interface ReadPassRequest {

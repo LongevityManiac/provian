@@ -6,6 +6,7 @@ describe('read-only sign-in passes', () => {
     ['HEAD', '/v1/meter/mobile/mailbox'],
     ['GET', '/v1/wallet/approval-requests'],
     ['GET', '/v1/agent/wallet/agent-a/inbox?after=20'],
+    ['GET', `/v1/payout/po_${'a'.repeat(40)}`],
     ['POST', '/v1/meter/mobile/batch-proofs'],
   ])('allows the verified read handler %s %s', (method, originalUrl) => {
     expect(isReadPassRequest({ method, originalUrl })).toBe(true);
@@ -15,6 +16,8 @@ describe('read-only sign-in passes', () => {
     ['POST', '/v1/wallet/approval-requests/request-id/resolve'],
     ['GET', '/v1/archive/mobile/payments/payment-id'],
     ['GET', '/v1/payout/payout-id'],
+    ['POST', '/v1/payout/mobile'],
+    ['POST', `/v1/payout/po_${'a'.repeat(40)}/advance`],
     ['POST', '/v1/meter/batch'],
     ['DELETE', '/v1/user/data'],
     ['GET', '/v1/threads/unregistered-endpoint'],
