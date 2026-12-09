@@ -1320,6 +1320,19 @@ export class PhonePeStore {
         await this.files.writeAtomic('schedule.json', JSON.stringify(schedule));
     }
 
+    /** IDs verified in a completed backup, awaiting a relay acknowledgement. Device-local only. */
+    async readMailboxAcknowledgements(): Promise<string[]> {
+        const value = parseObject<{ device_id?: string; ids?: unknown }>(await this.files.read('mailbox-acks.json'));
+        if (!value || !this.ownId || value.device_id !== this.ownId || !Array.isArray(value.ids)
+            || value.ids.length > 1200 || !value.ids.every(id => typeof id === 'string' && id.length > 0 && id.length <= 512)) return [];
+        return value.ids;
+    }
+
+    async writeMailboxAcknowledgements(ids: readonly string[]): Promise<void> {
+        if (!this.ownId) throw new Error('Cannot save mailbox acknowledgements before the device store opens');
+        await this.files.writeAtomic('mailbox-acks.json', JSON.stringify({ device_id: this.ownId, ids }));
+    }
+
     /** Every record file this phone holds (never `inflight.json`, `own.json`, `dirty.json`, `schedule.json`). */
     allRecordPaths(): string[] {
         const out: string[] = [];

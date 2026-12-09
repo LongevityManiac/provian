@@ -28,10 +28,11 @@ import type { Firestore } from 'firebase-admin/firestore';
 import { recordFirstPartyBurn, BURN_RECORD_MAX_WAIT_MS } from '../core/presentation/burn-record';
 import { resolveHumanWallet, resolveHumanPrincipal } from '../core/presentation/principal';
 import { computeActorVocabulary, isVocabularyUnavailableError, selfViewOfVocabulary, STANDING_FIELD_PREFIX } from '../core/presentation/vocabulary';
-import { listPendingRequestsForHuman, readApprovalSignal, resolveApprovalRequest } from '../core/pe/human-approval-request-store';
+import { readHumanApprovalPage, readApprovalSignal, resolveApprovalRequest } from '../core/pe/human-approval-request-store';
+import { decodeKeysetCursor } from '../core/pagination/keyset-cursor';
 import { toHumanFacingRequest as toHumanFacingPresentationRequest } from '../core/pe/presentation-request';
 import {
-  listPendingRequestsForHuman as listPendingPresentationRequestsForHuman,
+  readHumanPresentationPage,
   challengePresentationRequest,
   recordVerdictForRequest,
   declinePresentationRequest,
@@ -280,9 +281,12 @@ export function createWalletPresentationRouter(deps: WalletPresentationDeps): Ro
     try {
       const userId = req.user?.id;
       if (!userId) { res.status(401).json({ error: 'Authentication required' }); return; }
-      const rows = await listPendingRequestsForHuman(deps.db, userId, Date.now());
+      const cursor = decodeKeysetCursor(req.query.cursor);
+      if (req.query.cursor !== undefined && !cursor) { res.status(400).json({ error: 'Invalid cursor' }); return; }
+      const page = await readHumanApprovalPage(deps.db, userId, Date.now(), cursor ?? undefined);
       res.json({
-        requests: rows.map((r) => ({
+        next_cursor: page.next_cursor,
+        requests: page.requests.map((r) => ({
           request_id: r.request_id,
           agent_wallet_id: r.agent_wallet_id,
           action_description: r.action_description, // shown to THIS human so they can approve it
@@ -326,8 +330,10 @@ export function createWalletPresentationRouter(deps: WalletPresentationDeps): Ro
     try {
       const userId = req.user?.id;
       if (!userId) { res.status(401).json({ error: 'Authentication required' }); return; }
-      const rows = await listPendingPresentationRequestsForHuman(deps.db, userId, Date.now());
-      res.json({ requests: rows.map(toHumanFacingPresentationRequest) });
+      const cursor = decodeKeysetCursor(req.query.cursor);
+      if (req.query.cursor !== undefined && !cursor) { res.status(400).json({ error: 'Invalid cursor' }); return; }
+      const page = await readHumanPresentationPage(deps.db, userId, Date.now(), cursor ?? undefined);
+      res.json({ requests: page.requests.map(toHumanFacingPresentationRequest), next_cursor: page.next_cursor });
     } catch (error) {
       console.error('[WalletPresentation] presentation-requests error:', error);
       res.status(500).json({ error: 'Failed to list presentation requests' });

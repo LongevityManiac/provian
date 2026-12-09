@@ -5,6 +5,8 @@
 import { FieldValue, type Firestore } from 'firebase-admin/firestore';
 import { sendPush, pruneUserTokens } from '../notifications/pushDispatcher';
 import { privateStorageId } from '../provenance/private-store';
+import type { KeysetCursor } from '../pagination/keyset-cursor';
+import { readRequestPage } from './request-pages';
 import {
   HUMAN_APPROVAL_REQUESTS_COLLECTION,
   type HumanApprovalRequestRecord,
@@ -56,6 +58,21 @@ export async function listRequestsForAgent(
   if (status) q = q.where('status', '==', status);
   const snap = await q.get();
   return snap.docs.map((d) => d.data() as HumanApprovalRequestRecord).sort((a, b) => b.created_at_ms - a.created_at_ms);
+}
+
+export function readHumanApprovalPage(db: Firestore, user: string, now: number, cursor?: KeysetCursor) {
+  return readRequestPage(db, HUMAN_APPROVAL_REQUESTS_COLLECTION, {
+    partitions: [{ view: 'human_pending_expiry', values: [user, 'pending'] }],
+    order: 'expires_at_ms', newerThan: now, cursor,
+    previous: () => listPendingRequestsForHuman(db, user, now),
+  });
+}
+
+export function readAgentApprovalPage(db: Firestore, agent: string, status?: ApprovalRequestStatus, cursor?: KeysetCursor) {
+  return readRequestPage(db, HUMAN_APPROVAL_REQUESTS_COLLECTION, {
+    partitions: status ? [{ view: 'agent_status_created', values: [agent, status] }] : [{ view: 'agent_created', values: [agent] }],
+    order: 'created_at_ms', cursor, previous: () => listRequestsForAgent(db, agent, status),
+  });
 }
 
 export type ResolveResult =

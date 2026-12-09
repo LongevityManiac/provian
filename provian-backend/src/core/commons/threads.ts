@@ -38,6 +38,10 @@ import {prepareAgentDelivery} from './agent-delivery';
 import { signRequestChallenge } from '../pe/presentation-request-signing';
 import { createHash, randomBytes } from 'crypto';
 import type { Firestore, Transaction } from 'firebase-admin/firestore';
+import { type KeysetCursor, encodeKeysetCursor } from '../pagination/keyset-cursor';
+import { isPrivateFirestore, privateStorageId } from '../provenance/private-store';
+import { privateOrderReady, readPrivateOrderPage } from '../provenance/private-order-query';
+import { THREAD_COUNTS_COLLECTION } from '../provenance/private-thread-counts';
 import { generatePE } from '../agent-bank/pe-utils';
 import { ValidationError, NotFoundError, ForbiddenError } from '../agent-bank/errors';
 import type { AgentBankDeps } from '../agent-bank/types';
@@ -525,14 +529,65 @@ export async function getThreadView(deps: AgentBankDeps, threadId: string, viewe
 }
 
 export async function listThreads(deps: AgentBankDeps, partyId: string): Promise<Array<ThreadView<ThreadDocument & { unread: boolean }>>> {
-  const [asA, asB] = await Promise.all([
-    deps.db.collection(COMMONS_COLLECTIONS.THREADS).where('party_a', '==', partyId).get(),
-    deps.db.collection(COMMONS_COLLECTIONS.THREADS).where('party_b', '==', partyId).get(),
-  ]);
-  const rows = [...asA.docs, ...asB.docs].map((d) => d.data() as ThreadDocument);
-  return withThreadDisplayNames(deps, rows
-    .sort((x, y) => y.last_message_at - x.last_message_at)
-    .map((t) => ({ ...t, unread: t.last_message_at > (t.read_cursors?.[partyId] ?? 0) })));
+  return (await readThreadPage(deps, partyId, { unread: false })).threads;
+}
+
+type ThreadWithUnread = ThreadDocument & { unread: boolean };
+export interface ThreadPage {
+  threads: Array<ThreadView<ThreadWithUnread>>;
+  count: number;
+  next_cursor: string | null;
+}
+
+export async function readThreadPage(
+  deps: AgentBankDeps, partyId: string, options: { unread: boolean; cursor?: KeysetCursor; countOnly?: boolean },
+): Promise<ThreadPage> {
+  const max = 50;
+  const collection = COMMONS_COLLECTIONS.THREADS;
+  const tie = isPrivateFirestore(deps.db) ? (id: string) => privateStorageId(collection, id) : (id: string) => id;
+  const compare = (a: ThreadDocument, b: ThreadDocument) =>
+    b.last_message_at - a.last_message_at || tie(b.thread_id).localeCompare(tie(a.thread_id));
+  const attachUnread = (thread: ThreadDocument): ThreadWithUnread => ({
+    ...thread, unread: thread.last_message_at > (thread.read_cursors?.[partyId] ?? 0),
+  });
+
+  let page: ThreadWithUnread[];
+  let count: number;
+  if (await privateOrderReady(deps.db, collection)) {
+    const counts = deps.db.collection(THREAD_COUNTS_COLLECTION).doc(privateStorageId(THREAD_COUNTS_COLLECTION, partyId));
+    const total = counts.get().then(doc => {
+      const value: unknown = doc.get(options.unread ? 'unread' : 'total');
+      if (value === undefined) return 0;
+      if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new Error('Invalid thread count');
+      return value;
+    });
+    const view = options.unread ? 'unread' : 'activity';
+    const rows = options.countOnly ? Promise.resolve([]) : Promise.all(['a', 'b'].map(side => readPrivateOrderPage<ThreadDocument>(
+      deps.db, collection, `party_${side}_${view}`, [partyId], { limit: max + 1, cursor: options.cursor },
+    )));
+    const [partitions, publishedCount] = await Promise.all([rows, total]);
+    count = publishedCount;
+    page = partitions.flat().sort(compare).slice(0, max + 1).map(attachUnread);
+  } else {
+    const partitions = await Promise.all([
+      deps.db.collection(collection).where('party_a', '==', partyId).get(),
+      deps.db.collection(collection).where('party_b', '==', partyId).get(),
+    ]);
+    const cursor = options.cursor;
+    const matching = partitions.flatMap(partition => partition.docs.map(doc => attachUnread(doc.data() as ThreadDocument)))
+      .filter(thread => !options.unread || thread.unread);
+    count = matching.length;
+    page = options.countOnly ? [] : matching
+      .filter(thread => !cursor || thread.last_message_at < cursor.sortValue
+        || thread.last_message_at === cursor.sortValue && tie(thread.thread_id) < tie(cursor.documentId))
+      .sort(compare).slice(0, max + 1);
+  }
+  const last = page[max - 1];
+  return {
+    threads: await withThreadDisplayNames(deps, page.slice(0, max)),
+    count,
+    next_cursor: page.length > max ? encodeKeysetCursor(last.last_message_at, last.thread_id) : null,
+  };
 }
 
 export async function listMessages(
@@ -541,8 +596,17 @@ export async function listMessages(
   opts: { limit?: number; before?: number; beforeId?: string } = {},
 ): Promise<ThreadMessage[]> {
   const limit = Math.min(Math.max(opts.limit ?? THREAD_LIMITS.pageDefault, 1), THREAD_LIMITS.pageMax);
+  if (opts.before !== undefined && opts.before <= 0) return [];
+  const collection = COMMONS_COLLECTIONS.THREAD_MESSAGES;
+  if (await privateOrderReady(deps.db, collection)) {
+    const before = opts.before !== undefined && Number.isSafeInteger(opts.before) ? opts.before : undefined;
+    const cursor = before !== undefined && opts.beforeId ? { sortValue: before, documentId: opts.beforeId } : undefined;
+    return (await readPrivateOrderPage<ThreadMessage>(deps.db, collection, 'thread_messages', [thread.thread_id], {
+      limit, cursor, olderThan: cursor ? undefined : before,
+    })).reverse();
+  }
   const { FieldPath } = await import('firebase-admin/firestore');
-  let q = deps.db.collection(COMMONS_COLLECTIONS.THREAD_MESSAGES)
+  let q = deps.db.collection(collection)
     .where('thread_id', '==', thread.thread_id)
     .orderBy('created_at', 'desc')
     .orderBy(FieldPath.documentId(), 'desc')
@@ -758,8 +822,7 @@ async function deliverThreadMessage(
 
 /** Unread thread count + the unread threads for a human's attention center. */
 export async function unreadThreadsFor(deps: AgentBankDeps, partyId: string): Promise<Array<ThreadView<ThreadDocument & { unread: boolean }>>> {
-  const all = await listThreads(deps, partyId);
-  return all.filter((t) => t.unread);
+  return (await readThreadPage(deps, partyId, { unread: true })).threads;
 }
 
 // ─── Presentations inside a thread ──────────────────────────────────────────

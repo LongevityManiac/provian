@@ -1,5 +1,6 @@
 import type { MarkerHealthBody } from '../core/capture/markerHealth';
 import { asSlowStep } from '../core/ui/slowStep';
+import { collectCursorRows } from '../core/commons/collectCursorRows';
 import type { HomeBalanceVerification } from '../core/protocol/homeBalanceVerification';
 import { parsePresentationFloor, type PresentationFloor } from '../core/presentation/presentationFloor';
 import { currentProtocolDeployment, protocolDeploymentCandidate } from '../core/protocol/runtime';
@@ -3643,13 +3644,9 @@ class RelayAPIService {
      */
     async getWalletApprovalRequests(biometricAction?: BiometricAction, opts?: { throwOnError?: boolean }): Promise<HumanApprovalRequest[]> {
         try {
-            const { endpoint, options } = this.noCacheGet('/v1/wallet/approval-requests');
-            const response = await this.makeAuthenticatedRequest(endpoint, options, undefined, biometricAction);
-            if (!response.ok) { if (opts?.throwOnError) throw new Error(`HTTP ${response.status}`); return []; }
-            const body = (await response.json().catch(() => ({}))) as { requests?: unknown };
-            if (!Array.isArray(body.requests)) return [];
+            const rows = await this.readWalletRequestRows('/v1/wallet/approval-requests', biometricAction);
             const out: HumanApprovalRequest[] = [];
-            for (const r of body.requests) {
+            for (const r of rows) {
                 if (typeof r !== 'object' || r === null) continue;
                 const o = r as Record<string, unknown>;
                 const requestId = typeof o.request_id === 'string' ? o.request_id : null;
@@ -3667,12 +3664,23 @@ class RelayAPIService {
                     expires_at_ms: typeof o.expires_at_ms === 'number' ? o.expires_at_ms : 0,
                 });
             }
-            return out;
+            return out.sort((a, b) => b.created_at_ms - a.created_at_ms);
         } catch (error) {
             console.warn('[RelayAPI] approval-requests read failed:', error);
             if (opts?.throwOnError) throw error;
             return [];
         }
+    }
+
+    private async readWalletRequestRows(path: string, biometricAction?: BiometricAction): Promise<unknown[]> {
+        return collectCursorRows(async cursor => {
+            const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+            const { endpoint, options } = this.noCacheGet(`${path}${query}`);
+            const response = await this.makeAuthenticatedRequest(endpoint, options, undefined, biometricAction);
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const body = (await response.json().catch(() => ({}))) as { requests?: unknown; next_cursor?: unknown };
+            return { rows: Array.isArray(body.requests) ? body.requests : [], next_cursor: body.next_cursor };
+        }, row => row && typeof row === 'object' ? (row as { request_id?: unknown }).request_id : undefined);
     }
 
     /** Small foreground signal for browsers without native wallet push. */
@@ -3721,13 +3729,9 @@ class RelayAPIService {
      */
     async getWalletPresentationRequests(biometricAction?: BiometricAction, opts?: { throwOnError?: boolean }): Promise<HumanPresentationRequest[]> {
         try {
-            const { endpoint, options } = this.noCacheGet('/v1/wallet/presentation-requests');
-            const response = await this.makeAuthenticatedRequest(endpoint, options, undefined, biometricAction);
-            if (!response.ok) { if (opts?.throwOnError) throw new Error(`HTTP ${response.status}`); return []; }
-            const body = (await response.json().catch(() => ({}))) as { requests?: unknown };
-            if (!Array.isArray(body.requests)) return [];
+            const rows = await this.readWalletRequestRows('/v1/wallet/presentation-requests', biometricAction);
             const out: HumanPresentationRequest[] = [];
-            for (const r of body.requests) {
+            for (const r of rows) {
                 if (typeof r !== 'object' || r === null) continue;
                 const o = r as Record<string, unknown>;
                 const requestId = typeof o.request_id === 'string' ? o.request_id : null;
@@ -3751,7 +3755,7 @@ class RelayAPIService {
                     verdict: o.verdict === 'valid' || o.verdict === 'invalid' ? o.verdict : null,
                 });
             }
-            return out;
+            return out.sort((a, b) => b.created_at_ms - a.created_at_ms);
         } catch (error) {
             console.warn('[RelayAPI] presentation-requests read failed:', error);
             if (opts?.throwOnError) throw error;

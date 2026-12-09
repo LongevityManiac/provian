@@ -25,6 +25,8 @@
 import { createHash } from 'crypto';
 import type { Firestore } from 'firebase-admin/firestore';
 import { PassThrough, type Readable } from 'stream';
+import { archiveDayOrder } from '../provenance/private-order-keys';
+import { privateOrderReady, readPrivateOrderPage } from '../provenance/private-order-query';
 import { METER_BATCHES_COLLECTION } from '../meter/meter-store';
 import { meterAnchorBatchId } from '../meter/meter-anchor';
 import { hashEnvelopeHashLeaf, verifyMerkleProof } from '../pvt/merkle';
@@ -327,9 +329,15 @@ export async function readArchiveDay(db: Firestore, wallet: string, day: string)
 
 /** A wallet's archived days, oldest first, after `afterDay` (exclusive). Indexed (wallet, day). */
 export async function listArchiveDays(db: Firestore, wallet: string, afterDay: string | null, limit = 100): Promise<ArchiveDayDoc[]> {
+  const pageSize = Math.max(1, Math.min(500, Math.floor(limit)));
+  if (await privateOrderReady(db, ARCHIVE_DAYS_COLLECTION)) {
+    return readPrivateOrderPage<ArchiveDayDoc>(db, ARCHIVE_DAYS_COLLECTION, 'wallet_day', [wallet], {
+      limit: pageSize, direction: 'asc', newerThan: afterDay === null ? undefined : archiveDayOrder(afterDay),
+    });
+  }
   let query = db.collection(ARCHIVE_DAYS_COLLECTION).where('wallet', '==', wallet).orderBy('day', 'asc');
   if (afterDay !== null) query = query.startAfter(afterDay);
-  const snap = await query.limit(Math.max(1, Math.min(500, limit))).get();
+  const snap = await query.limit(pageSize).get();
   return snap.docs.map((d) => d.data() as ArchiveDayDoc);
 }
 

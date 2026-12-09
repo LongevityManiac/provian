@@ -131,13 +131,11 @@ async function safely<T>(read: () => Promise<T> | T, fallback: T): Promise<T> {
 }
 
 /**
- * the Commons jobs that need this person, as poster or as the hired party (see
- * JobAttentionReason). One `/jobs/mine` read, plus one escrow read per in-progress undelivered job
- * and one dispute read per disputed job (few by nature). Every read degrades: an unreadable escrow
- * adds no item (never a guessed "fund" / "deliver").
+ * The Commons jobs that need this person as poster or as the hired party. The relay includes
+ * escrow and dispute status in the same read. Unreadable status yields an incomplete count.
  */
 async function loadJobAttention(onReadFailed: () => void = () => undefined): Promise<{ job: HumanJob; reason: JobAttentionReason }[]> {
-    const mine = await getMyHumanJobs({ limit: 50 });
+    const mine = await getMyHumanJobs({ limit: 50, view: 'attention' });
     const out: { job: HumanJob; reason: JobAttentionReason }[] = [];
     const disputed: HumanJob[] = [];
     const escrowChecks: { job: HumanJob; reason: 'fund' | 'deliver' }[] = [];
@@ -150,8 +148,13 @@ async function loadJobAttention(onReadFailed: () => void = () => undefined): Pro
     for (const job of mine.assigned) {
         if (job.status === 'in_progress' && job.escrow_id && !job.completion_pe_id) escrowChecks.push({ job, reason: 'deliver' });
     }
-    const [views, escrows] = await Promise.all([
-        // A failed per-job read drops that job's item, so it is reported: the load undercounts.
+    const details = mine.attention;
+    if (details?.incomplete) onReadFailed();
+    const [views, escrows] = details ? [
+        disputed.map(job => details.disputes[job.job_id]),
+        escrowChecks.map(({ job }) => details.escrows[job.job_id]),
+    ] : await Promise.all([
+        // Older relays can still answer the same job-detail reads.
         Promise.all(disputed.map((job) => getJobDispute(job.job_id).catch(() => { onReadFailed(); return null; }))),
         Promise.all(escrowChecks.map(({ job }) => getHumanJobEscrowFunding(job.job_id).catch(() => { onReadFailed(); return null; }))),
     ]);

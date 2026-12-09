@@ -3931,7 +3931,7 @@ export class CommonsInstitutions {
     expires_at_ms: number;
   }>> {
     const qs = status ? `?status=${encodeURIComponent(status)}` : '';
-    const res = await requestJSON(this.config, `/v1/agent/wallet/${encodeURIComponent(this.config.walletId)}/approval-requests${qs}`, { method: 'GET' });
+    const res = await this.readListPages(`/v1/agent/wallet/${encodeURIComponent(this.config.walletId)}/approval-requests${qs}`, 'requests');
     const rows = (res as { requests?: unknown[] }).requests ?? [];
     return rows.map((row) => {
       const r = row as Record<string, unknown>;
@@ -3996,7 +3996,7 @@ export class CommonsInstitutions {
     challenge_envelope: ChallengeEnvelope | null;
   }>> {
     const qs = status ? `?status=${encodeURIComponent(status)}` : '';
-    const res = await requestJSON(this.config, `/v1/agent/wallet/${encodeURIComponent(this.config.walletId)}/presentation-requests${qs}`, { method: 'GET' });
+    const res = await this.readListPages(`/v1/agent/wallet/${encodeURIComponent(this.config.walletId)}/presentation-requests${qs}`, 'requests');
     const rows = (res as { requests?: unknown[] }).requests ?? [];
     return rows.map((row) => {
       const r = row as Record<string, unknown>;
@@ -4863,11 +4863,31 @@ export class CommonsInstitutions {
   }
 
   async listThreads(): Promise<Record<string, unknown>> {
-    return requestJSON(this.config, '/v1/threads');
+    return this.readListPages('/v1/threads', 'threads');
   }
 
   async unreadThreads(): Promise<Record<string, unknown>> {
-    return requestJSON(this.config, '/v1/threads/unread');
+    return this.readListPages('/v1/threads/unread', 'threads');
+  }
+
+  private async readListPages(path: string, key: 'requests' | 'threads'): Promise<Record<string, unknown>> {
+    const first = await requestJSON(this.config, path) as {
+      threads?: Array<Record<string, unknown>>; requests?: Array<Record<string, unknown>>; next_cursor?: string | null;
+    };
+    if (!first.next_cursor) return first;
+    const idKey = key === 'threads' ? 'thread_id' : 'request_id';
+    const rows = new Map((first[key] ?? []).map(row => [row[idKey], row]));
+    const seen = new Set<string>();
+    let cursor: string | null | undefined = first.next_cursor;
+    const separator = path.includes('?') ? '&' : '?';
+    while (cursor) {
+      if (seen.has(cursor)) throw new Error('Relay cursor did not advance');
+      seen.add(cursor);
+      const page = await requestJSON(this.config, `${path}${separator}cursor=${encodeURIComponent(cursor)}`) as typeof first;
+      for (const row of page[key] ?? []) if (!rows.has(row[idKey])) rows.set(row[idKey], row);
+      cursor = page.next_cursor;
+    }
+    return { ...first, [key]: [...rows.values()], count: rows.size, next_cursor: null };
   }
 
   /**
@@ -5068,7 +5088,7 @@ export class CommonsInstitutions {
   }
 
   async listThreadPresentationRequests(threadId: string): Promise<Record<string, unknown>> {
-    return requestJSON(this.config, `/v1/threads/${encodeURIComponent(threadId)}/presentation-requests`);
+    return this.readListPages(`/v1/threads/${encodeURIComponent(threadId)}/presentation-requests`, 'requests');
   }
 
   /** Present against a request the other party posted in the thread: burn → build the token bound to the request → post it (verify-at-submit). */

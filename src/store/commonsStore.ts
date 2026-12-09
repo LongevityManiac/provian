@@ -219,7 +219,7 @@ const useCommonsStore = create<CommonsState>((set, get) => ({
     // best-effort on its own — one failing read never zeroes the others.
     const [consents, threads, replies, seenRaw] = await Promise.all([
       CommonsService.getPendingConsents().then((r) => r.consents.length).catch(() => null),
-      CommonsService.unreadThreads().then((r) => r.count ?? r.threads.length).catch(() => null),
+      CommonsService.unreadThreads(undefined, 'count').then((r) => r.count ?? r.threads.length).catch(() => null),
       CommonsService.getMyReplies({ page_size: 25 }).then((r) => r.replies).catch(() => null),
       AsyncStorage.getItem(REPLIES_SEEN_KEY).catch(() => null),
     ]);

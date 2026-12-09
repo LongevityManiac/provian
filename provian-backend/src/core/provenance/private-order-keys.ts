@@ -3,6 +3,7 @@
 interface OrderView {
   readonly fields: readonly string[];
   readonly order: string;
+  readonly value?: (data: FirebaseFirestore.DocumentData) => number | undefined;
   readonly include?: (data: FirebaseFirestore.DocumentData) => boolean;
 }
 
@@ -23,6 +24,12 @@ export const PRIVATE_ORDER_VIEWS: Readonly<Record<string, Readonly<Record<string
   commons_human_jobs: {
     poster_activity: { fields: ['poster_wallet_id'], order: 'posted_at' },
     assigned_activity: { fields: ['accepted_applicant_wallet_id'], order: 'posted_at' },
+  },
+  archive_days_v1: {
+    wallet_day: { fields: ['wallet'], order: 'day', value: data => typeof data.day === 'string' ? archiveDayOrder(data.day) : undefined },
+  },
+  meter_batches_v1: {
+    device_sequence: { fields: ['device_id'], order: 'seq' },
   },
   human_approval_requests_v1: {
     human_pending_expiry: { fields: ['human_user_id', 'status'], order: 'expires_at_ms' },
@@ -57,11 +64,15 @@ export function orderTimestamp(value: number): string {
   return String(value).padStart(16, '0');
 }
 
+export function archiveDayOrder(day: string): number | undefined {
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) ? Number(day.replace(/-/g, '')) : undefined;
+}
+
 export function orderKeys(collection: string, id: string, data: FirebaseFirestore.DocumentData, digest: Digest): Record<string, string> {
   const result: Record<string, string> = {};
   for (const [name, view] of Object.entries(PRIVATE_ORDER_VIEWS[collection] ?? {})) {
     const parts: unknown[] = view.fields.map(field => data[field]);
-    const time: unknown = data[view.order];
+    const time: unknown = view.value ? view.value(data) : data[view.order];
     if (typeof time !== 'number' || !Number.isSafeInteger(time) || time < 0
         || !parts.every((value): value is string => typeof value === 'string') || (view.include && !view.include(data))) continue;
     result[name] = `${orderPartition(collection, name, parts, digest)}${orderTimestamp(time)}.${digest(collection, id)}`;

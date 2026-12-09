@@ -187,7 +187,8 @@ import { buildAgentPrincipal } from '../core/presentation/principal';
 import { computeActorVocabulary, isVocabularyUnavailableError, selfViewOfVocabulary, STANDING_FIELD_PREFIX } from '../core/presentation/vocabulary';
 import { encodePresentationToken } from '../core/presentation/types';
 import { buildApprovalRequest, toAgentFacingRequest, type ApprovalRequestStatus } from '../core/pe/human-approval-request';
-import { writeApprovalRequest, listRequestsForAgent, pushApprovalRequestToHuman } from '../core/pe/human-approval-request-store';
+import { writeApprovalRequest, readAgentApprovalPage, pushApprovalRequestToHuman } from '../core/pe/human-approval-request-store';
+import { decodeKeysetCursor } from '../core/pagination/keyset-cursor';
 import { rateLimitIpKey } from '../rate-limit-bucket';
 import {
   buildPresentationRequest,
@@ -196,7 +197,7 @@ import {
 } from '../core/pe/presentation-request';
 import {
   writePresentationRequest,
-  listRequestsForAgent as listPresentationRequestsForAgent,
+  readAgentPresentationPage,
   recordPresentationForRequest,
   getPresentationRequest,
   pushPresentationRequestToHuman,
@@ -5001,8 +5002,10 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
       const statusFilter = typeof req.query.status === 'string'
         && ['pending', 'satisfied', 'expired'].includes(req.query.status)
         ? (req.query.status as ApprovalRequestStatus) : undefined;
-      const rows = await listRequestsForAgent(db, wallet_id, statusFilter);
-      res.json({ requests: rows.map(toAgentFacingRequest) });
+      const cursor = decodeKeysetCursor(req.query.cursor);
+      if (req.query.cursor !== undefined && !cursor) { res.status(400).json({ error: 'Invalid cursor' }); return; }
+      const page = await readAgentApprovalPage(db, wallet_id, statusFilter, cursor ?? undefined);
+      res.json({ requests: page.requests.map(toAgentFacingRequest), next_cursor: page.next_cursor });
     } catch (error) {
       console.error('[AgentWallet] approval-requests error:', error);
       res.status(500).json({ error: 'Failed to list approval requests' });
@@ -5058,8 +5061,10 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
       const statusFilter = typeof req.query.status === 'string'
         && ['requested', 'challenged', 'presented', 'verified', 'declined', 'expired'].includes(req.query.status)
         ? (req.query.status as PresentationRequestStatus) : undefined;
-      const rows = await listPresentationRequestsForAgent(db, wallet_id, statusFilter);
-      res.json({ requests: rows.map(toAgentFacingPresentationRequest) });
+      const cursor = decodeKeysetCursor(req.query.cursor);
+      if (req.query.cursor !== undefined && !cursor) { res.status(400).json({ error: 'Invalid cursor' }); return; }
+      const page = await readAgentPresentationPage(db, wallet_id, statusFilter, cursor ?? undefined);
+      res.json({ requests: page.requests.map(toAgentFacingPresentationRequest), next_cursor: page.next_cursor });
     } catch (error) {
       console.error('[AgentWallet] presentation-requests error:', error);
       res.status(500).json({ error: 'Failed to list presentation requests' });

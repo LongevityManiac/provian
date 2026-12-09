@@ -1,3 +1,7 @@
+## 1.21.8
+
+- Thread, approval and presentation lists follow relay cursors so older records remain reachable with bounded reads.
+
 ## 1.21.7
 
 - When the relay accepts compressed mailbox copies, the observer compresses a record before sealing the smaller copy. Installed readers can keep using the original sealed format.

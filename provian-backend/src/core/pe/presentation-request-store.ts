@@ -20,6 +20,8 @@ import { signRequestChallenge } from './presentation-request-signing';
 import { normalizePredicateRequests } from '../presentation/disclosure';
 import type { ChallengeEnvelope } from '../presentation/challenge';
 import type { Firestore } from 'firebase-admin/firestore';
+import type { KeysetCursor } from '../pagination/keyset-cursor';
+import { readRequestPage } from './request-pages';
 import { sendPush, pruneUserTokens } from '../notifications/pushDispatcher';
 import {
   PRESENTATION_REQUESTS_COLLECTION,
@@ -81,7 +83,7 @@ export async function listRequestsForAgent(
     .sort((a, b) => b.created_at_ms - a.created_at_ms);
 }
 
-/** every request a party is on either side of, optionally scoped to one thread. */
+/** Every request a party is on either side of, optionally scoped to one thread. */
 export async function listRequestsForParty(
   db: Pick<Firestore, 'collection'>,
   partyId: string,
@@ -102,6 +104,39 @@ export async function listRequestsForParty(
     out.push(r);
   }
   return out.sort((a, b) => b.created_at_ms - a.created_at_ms);
+}
+
+export function readHumanPresentationPage(db: Firestore, user: string, now: number, cursor?: KeysetCursor) {
+  return readRequestPage(db, PRESENTATION_REQUESTS_COLLECTION, {
+    partitions: ['requested', 'presented'].map(status => ({ view: 'human_status_expiry', values: [user, status] })),
+    order: 'expires_at_ms', newerThan: now, cursor,
+    previous: () => listPendingRequestsForHuman(db, user, now),
+  });
+}
+
+export function readAgentPresentationPage(db: Firestore, agent: string, status?: PresentationRequestRecord['status'], cursor?: KeysetCursor) {
+  return readRequestPage(db, PRESENTATION_REQUESTS_COLLECTION, {
+    partitions: status ? [{ view: 'agent_status_created', values: [agent, status] }] : [{ view: 'agent_created', values: [agent] }],
+    order: 'created_at_ms', cursor, previous: () => listRequestsForAgent(db, agent, status),
+  });
+}
+
+export function readThreadPresentationPage(db: Firestore, party: string, threadId: string, cursor?: KeysetCursor) {
+  return readRequestPage(db, PRESENTATION_REQUESTS_COLLECTION, {
+    partitions: ['requester', 'presenter'].map(role => ({ view: `${role}_thread_created`, values: [party, threadId] })),
+    order: 'created_at_ms', cursor,
+    previous: () => listRequestsForParty(db, party, { threadId }),
+  });
+}
+
+export function readPendingThreadPresentationPage(db: Firestore, presenter: string, now: number, cursor?: KeysetCursor) {
+  return readRequestPage(db, PRESENTATION_REQUESTS_COLLECTION, {
+    partitions: [{ view: 'presenter_thread_pending', values: [presenter, 'challenged'] }],
+    order: 'expires_at_ms', newerThan: now, cursor,
+    previous: async () => (await listRequestsForParty(db, presenter, { status: 'challenged' }))
+      .filter(row => typeof row.thread_id === 'string' && row.thread_id.length > 0
+        && presenterIdOf(row) === presenter && row.expires_at_ms > now),
+  });
 }
 
 export type TransitionResult =

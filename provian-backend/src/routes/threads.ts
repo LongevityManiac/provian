@@ -32,19 +32,18 @@ import { ValidationError, NotFoundError, ForbiddenError } from '../core/agent-ba
 import { RailHandshakeError } from '../core/rail/handshake';
 import { SpeechWindowRequiredError, partyRefOf } from '../core/commons/speech-window';
 import { publishMessageKey, readMessageKey } from '../core/commons/message-keys';
+import { decodeKeysetCursor } from '../core/pagination/keyset-cursor';
+import { readThreadPresentationPage, readPendingThreadPresentationPage } from '../core/pe/presentation-request-store';
 import {
   getThread,
   getThreadView,
   listMessages,
-  listThreadPresentationRequests,
-  listThreads,
-  pendingThreadPresentationRequestsFor,
+  readThreadPage,
   markRead,
   openThread,
   postMessage,
   presentInThread,
   requestPresentationInThread,
-  unreadThreadsFor,
   type ThreadActor,
 } from '../core/commons/threads';
 import { toPartyFacingRequest } from '../core/pe/presentation-request';
@@ -190,23 +189,16 @@ export function createThreadsRouter(deps: AgentBankDeps): Router {
     }
   });
 
-  router.get('/', async (req: Request, res: Response) => {
+  router.get(['/', '/unread'], async (req: Request, res: Response) => {
     try {
       const auth = await requireAuth(req, res, deps);
       if (!auth) return;
-      const threads = await listThreads(deps, auth.walletId);
-      res.json({ threads, count: threads.length, ...(await replyPolicyFor(auth)) });
-    } catch (error) {
-      handleError(res, error);
-    }
-  });
-
-  router.get('/unread', async (req: Request, res: Response) => {
-    try {
-      const auth = await requireAuth(req, res, deps);
-      if (!auth) return;
-      const threads = await unreadThreadsFor(deps, auth.walletId);
-      res.json({ threads, count: threads.length, ...(await replyPolicyFor(auth)) });
+      const cursor = decodeKeysetCursor(req.query.cursor);
+      if (req.query.cursor !== undefined && !cursor) throw new ValidationError('Invalid cursor');
+      const page = await readThreadPage(deps, auth.walletId, {
+        unread: req.path.startsWith('/unread'), cursor: cursor ?? undefined, countOnly: req.query.view === 'count',
+      });
+      res.json({ ...page, ...(await replyPolicyFor(auth)) });
     } catch (error) {
       handleError(res, error);
     }
@@ -218,8 +210,10 @@ export function createThreadsRouter(deps: AgentBankDeps): Router {
     try {
       const auth = await requireAuth(req, res, deps);
       if (!auth) return;
-      const requests = await pendingThreadPresentationRequestsFor(deps, auth.walletId, Date.now());
-      res.json({ requests: requests.map((r) => toPartyFacingRequest(r, auth.walletId)), count: requests.length });
+      const cursor = decodeKeysetCursor(req.query.cursor);
+      if (req.query.cursor !== undefined && !cursor) throw new ValidationError('Invalid cursor');
+      const page = await readPendingThreadPresentationPage(deps.db, auth.walletId, Date.now(), cursor ?? undefined);
+      res.json({ requests: page.requests.map((r) => toPartyFacingRequest(r, auth.walletId)), count: page.requests.length, next_cursor: page.next_cursor });
     } catch (error) {
       handleError(res, error);
     }
@@ -287,8 +281,10 @@ export function createThreadsRouter(deps: AgentBankDeps): Router {
       const auth = await requireAuth(req, res, deps);
       if (!auth) return;
       const thread = await getThread(deps, req.params.threadId, auth.walletId);
-      const requests = await listThreadPresentationRequests(deps, thread, auth.walletId);
-      res.json({ requests: requests.map((r) => toPartyFacingRequest(r, auth.walletId)), count: requests.length });
+      const cursor = decodeKeysetCursor(req.query.cursor);
+      if (req.query.cursor !== undefined && !cursor) throw new ValidationError('Invalid cursor');
+      const page = await readThreadPresentationPage(deps.db, auth.walletId, thread.thread_id, cursor ?? undefined);
+      res.json({ requests: page.requests.map((r) => toPartyFacingRequest(r, auth.walletId)), count: page.requests.length, next_cursor: page.next_cursor });
     } catch (error) {
       handleError(res, error);
     }

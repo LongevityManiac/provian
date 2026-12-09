@@ -756,9 +756,28 @@ export class PhoneBatcher {
         // Checkpoint the first page so a short unlock can clear mail. Then group pages because
         // each backup re-reads the local history.
         let unacked: { mailbox_id: string; path: string }[] = [];
+        const acknowledge = async (pending: readonly string[]): Promise<boolean> => {
+            for (let i = 0; i < pending.length; i += MAILBOX_ACK_PAGE_SIZE) {
+                if (options.signal?.aborted) return false;
+                const slice = pending.slice(i, i + MAILBOX_ACK_PAGE_SIZE);
+                const answer = await this.transport.ackMailbox(slice);
+                if (answer.status !== 200) {
+                    ackFailed = true;
+                    return false;
+                }
+                acked += slice.length;
+                await this.store.writeMailboxAcknowledgements(pending.slice(i + MAILBOX_ACK_PAGE_SIZE));
+            }
+            return true;
+        };
+        // If the previous process backed up and then stopped, complete that checkpoint first.
+        // A lost response can repeat an ACK safely without downloading and decrypting those pages again.
+        if (!(await acknowledge(await this.store.readMailboxAcknowledgements())) && options.fileWithoutBackup !== true) {
+            return { ok: false, received, acked, skipped, refused };
+        }
         const settle = async (): Promise<boolean> => {
             if (unacked.length === 0) return true;
-            if (options.signal?.aborted) return false;
+            if (options.signal?.aborted || ackFailed) return false;
             const batch = unacked;
             unacked = [];
             // Back up FIRST: the relay's copy is dropped only once the person's cloud holds it. Only a
@@ -766,15 +785,11 @@ export class PhoneBatcher {
             // clean); within it each filed item is judged by its own file, so another record still
             // pending elsewhere in the store (one written during this backup) does not hold the batch back.
             const completed = this.options.backupNow ? await this.options.backupNow().catch(() => false) : false;
-            if (options.signal?.aborted) return false;
             const ackIds = completed ? batch.filter((f) => f.path !== '' && !this.store.isDirty(f.path)).map((f) => f.mailbox_id) : [];
             if (ackIds.length < batch.length) skipped = 'not_backed_up';
-            for (let i = 0; i < ackIds.length; i += MAILBOX_ACK_PAGE_SIZE) {
-                if (options.signal?.aborted) return false;
-                const slice = ackIds.slice(i, i + MAILBOX_ACK_PAGE_SIZE);
-                const ack = await this.transport.ackMailbox(slice);
-                if (ack.status === 200) acked += slice.length;
-                else ackFailed = true;
+            if (ackIds.length > 0) {
+                await this.store.writeMailboxAcknowledgements(ackIds);
+                if (!(await acknowledge(ackIds))) return false;
             }
             return ackIds.length === batch.length && !ackFailed;
         };
@@ -782,9 +797,10 @@ export class PhoneBatcher {
         // Bounded per drain; the next drain continues.
         for (let page = 0; page < MAILBOX_MAX_PAGES_PER_DRAIN; page++) {
             if (options.signal?.aborted) break;
+            const limit = page === 0 ? MAILBOX_PAGE_SIZE : MAILBOX_BACKLOG_PAGE_SIZE;
             const answer = this.acceptCompressedMailbox
-                ? await this.transport.getMailbox(after, MAILBOX_PAGE_SIZE)
-                : await this.transport.getMailbox(after, MAILBOX_PAGE_SIZE, false);
+                ? await this.transport.getMailbox(after, limit)
+                : await this.transport.getMailbox(after, limit, false);
             if (answer.status !== 200 || !isRecord(answer.body) || !Array.isArray(answer.body.items)) {
                 await settle();
                 return { ok: false, received, acked, skipped, refused };
@@ -864,6 +880,7 @@ export function backupCompleted(report: { readonly state: string }): boolean {
 }
 
 export const MAILBOX_PAGE_SIZE = 100;
+const MAILBOX_BACKLOG_PAGE_SIZE = 200;
 /** Items filed between backups (and acknowledgements) within one drain. */
 export const MAILBOX_BACKUP_EVERY_ITEMS = 1000;
 export const MAILBOX_ACK_PAGE_SIZE = 200;

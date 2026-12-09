@@ -4,8 +4,8 @@
  * Envelope sealing only the content hash; the content is ciphertext the relay cannot read.
  */
 import { ActionTouchable } from '../../components/ScreenActions';
-import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, RefreshControl, ActivityIndicator } from 'react-native';
+import React, { useCallback, useRef, useState } from 'react';
+import { View, Text, StyleSheet, FlatList, RefreshControl, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -31,16 +31,35 @@ export default function CommonsThreads({ navigation }: Props) {
   const [threads, setThreads] = useState<ThreadDocument[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [olderFailed, setOlderFailed] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const reading = useRef(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (cursor?: string) => {
+    if (reading.current) return;
+    reading.current = true;
+    if (cursor) setLoadingOlder(true);
     try {
-      const r = await CommonsService.listThreads();
-      setThreads(r.threads);
+      const page = await CommonsService.listThreadsPage(cursor);
+      setThreads(existing => {
+        if (!cursor || !existing) return page.threads;
+        const seen = new Set(existing.map(thread => thread.thread_id));
+        return [...existing, ...page.threads.filter(thread => !seen.has(thread.thread_id))];
+      });
+      setNextCursor(page.next_cursor ?? null);
       setLoadFailed(false);
+      setOlderFailed(false);
     } catch (err) {
       console.log('[CommonsThreads] load error:', err);
-      setLoadFailed(true);
-      setThreads((prev) => prev ?? []);
+      if (cursor) setOlderFailed(true);
+      else {
+        setLoadFailed(true);
+        setThreads(previous => previous ?? []);
+      }
+    } finally {
+      reading.current = false;
+      if (cursor) setLoadingOlder(false);
     }
   }, []);
   useFocusEffect(useCallback(() => { void load(); }, [load]));
@@ -61,23 +80,31 @@ export default function CommonsThreads({ navigation }: Props) {
           <Ionicons name="create-outline" size={24} color={COLORS.primary} />
         </ActionTouchable>
       </View>
-      <ScrollView contentContainerStyle={styles.scrollContent} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.primary} />}>
-        <View style={styles.explainer}>
+      <FlatList
+        data={threads ?? []}
+        keyExtractor={thread => thread.thread_id}
+        contentContainerStyle={styles.scrollContent}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.primary} />}
+        onEndReached={() => { if (nextCursor && !olderFailed) void load(nextCursor); }}
+        onEndReachedThreshold={0.4}
+        ListHeaderComponent={<View style={styles.explainer}>
           <Ionicons name="lock-closed-outline" size={18} color={COLORS.textSecondary} style={{ marginRight: 10, marginTop: 1 }} />
           <Text style={styles.explainerText}>{t('commons.threadsExplainer')}</Text>
-        </View>
-        {threads === null ? (
+        </View>}
+        ListEmptyComponent={threads === null ? (
           <View style={styles.center}><ActivityIndicator color={COLORS.primary} /></View>
-        ) : threads.length === 0 && loadFailed ? (
+        ) : loadFailed ? (
           <LoadFailed onRetry={() => { void load(); }} />
-        ) : threads.length === 0 ? (
+        ) : (
           <View style={styles.center}>
             <Ionicons name="chatbubbles-outline" size={40} color={COLORS.textTertiary} />
             <Text style={styles.emptyText}>{t('commons.threadsEmpty')}</Text>
           </View>
-        ) : (
-          threads.map((th) => (
-            <ActionTouchable key={th.thread_id} style={[styles.row, th.unread && styles.rowUnread]} onPress={() => navigation.navigate('CommonsThread', { threadId: th.thread_id, counterpartyName: th.display_names?.[other(th)] ?? undefined })} activeOpacity={0.75}>
+        )}
+        ListFooterComponent={olderFailed && nextCursor ? <LoadFailed onRetry={() => { void load(nextCursor); }} />
+          : loadingOlder ? <ActivityIndicator color={COLORS.primary} /> : null}
+        renderItem={({ item: th }) => (
+            <ActionTouchable style={[styles.row, th.unread && styles.rowUnread]} onPress={() => navigation.navigate('CommonsThread', { threadId: th.thread_id, counterpartyName: th.display_names?.[other(th)] ?? undefined })} activeOpacity={0.75}>
               <View style={[styles.rowIcon, { backgroundColor: th.parties[other(th)]?.kind === 'agent' ? COLORS.secondaryMuted : COLORS.primaryMuted }]}>
                 <Ionicons name={th.parties[other(th)]?.kind === 'agent' ? 'hardware-chip' : 'person'} size={18} color={th.parties[other(th)]?.kind === 'agent' ? COLORS.secondary : COLORS.primary} />
               </View>
@@ -90,9 +117,8 @@ export default function CommonsThreads({ navigation }: Props) {
               {th.unread && <View style={styles.unreadDot} />}
               <Ionicons name="chevron-forward" size={20} color={COLORS.textSecondary} />
             </ActionTouchable>
-          ))
         )}
-      </ScrollView>
+      />
     </SafeAreaView>
   );
 }

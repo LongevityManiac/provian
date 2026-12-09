@@ -114,7 +114,7 @@
     "provian-agent-sdk/src/commons-institutions.requestPresentation.test.ts": "f9ba549bccef7d5be59c15a73019219f1f53d6745f43caa3368c1f453437eba6",
     "provian-agent-sdk/src/commons-institutions.respondToChallenge.test.ts": "fa8cd69249f469bb4a36c5f676ac0743fbc95cdf786cad290414953dbd2ecf0c",
     "provian-agent-sdk/src/commons-institutions.test.ts": "150558beb4ccc37d75383f074af8124aa712fdf0972a29d709e3fe58d1223f02",
-    "provian-agent-sdk/src/commons-institutions.ts": "501de2f31f2ac72e2e4a5ada8534c628e8713f3778840c36c3a176d66f5d46a5",
+    "provian-agent-sdk/src/commons-institutions.ts": "d9cf26b8aa54dd0169c27ba5ab49b9c394f13cb50aad69582107a13253ce606e",
     "provian-agent-sdk/src/commons-institutions.withdrawPool.test.ts": "21f69263ac0c44ef7107f57e8ea932dd8eeecf1e5ab40683cf260432b37756cc",
     "provian-agent-sdk/src/contract-addresses.test.ts": "a248fb365c4554e37cd14b90dcec7636af2861fa78dccc1bf403af91a602d6c3",
     "provian-agent-sdk/src/contract-addresses.ts": "a89f55c820649bc477fef87019d320e94c14282fa97e43ebcc48496c68d325f6",
@@ -271,7 +271,7 @@
     "provian-backend/src/core/archive/archive-runtime.test.ts": "19e1ef83a38c61f5b07a1b31b1a80570b7fd954e41c9e308239ee9fcfe662dea",
     "provian-backend/src/core/archive/archive-runtime.ts": "b7332f354344f73e59142bfa3a5f79027d46524282072562705d5ca44c0a8cb2",
     "provian-backend/src/core/archive/archive-service.emulator.test.ts": "0cb93eacac9bf72f15163c309a6de075a8c28f453be09bd241bb81fe0333f180",
-    "provian-backend/src/core/archive/archive-service.ts": "6c5dd9c6f56290519092b2348e052bf43b17077fee1e83678c9686e38ed654c1",
+    "provian-backend/src/core/archive/archive-service.ts": "b2822c85e874c61fb760b8c7f49c1ae54cf5f4b82f47eebed0e9b70663f1b6d4",
     "provian-backend/src/core/archive/archive-terms.test.ts": "297a498eb1f60382f793c767603a63881eb684099a8efab24f951571546959f7",
     "provian-backend/src/core/archive/archive-terms.ts": "78124c9a0868c0329fb2aa1c2354eb3011c7bc54762ecde8050d588f4cc56c0f",
     "provian-backend/src/core/archive/segment-repair.test.ts": "3f97e9badd4815a3e2412958b92fd346039a77bad706f5342cbddfdf45d5450c",
@@ -374,7 +374,7 @@
     "provian-backend/src/core/meter/meter-novelty-ordinals.emulator.test.ts": "ddae776c23cf73735439426309faebf3ca466a2486808b6e416652e295328ad3",
     "provian-backend/src/core/meter/meter-phone-replay.emulator.test.ts": "e23c684d8ffdbd56a7656b2743dd5feefb88d4ac15f8d54d3a897e99e42ebc47",
     "provian-backend/src/core/meter/meter-proofs-selected.test.ts": "e9ce005fdd4da018a55f2bac2e312f8d9cc7980fd19350db84667d77325ebcaa",
-    "provian-backend/src/core/meter/meter-proofs.ts": "51a79da4a42285b383a16d609eb9ad840c30ca6fa4168fb061071d58ade00962",
+    "provian-backend/src/core/meter/meter-proofs.ts": "cf5f880ed6af20ac99d3b1f290209e51e014d401c1e701f75ed8701179dc7ece",
     "provian-backend/src/core/meter/meter-read-memo.test.ts": "daf620d0d13419c8a884f4497e772ae9df832d460065f2904428c7ed53d7d021",
     "provian-backend/src/core/meter/meter-relay-authored.test.ts": "600d3180958bd7e65c84b364049b1b8f698e1a66b299ea7c5288e6bd9ced4a92",
     "provian-backend/src/core/meter/meter-relay-authored.ts": "0e9402e121d0510de4960f7a65efd8023ab38a0bcab89417ed2f59c39c58d865",
@@ -1428,7 +1428,7 @@
     "src/core/wallet/SeedManager.ts": "33a01cdf507527d7f61de9bd70f4381789a365eca311556846cb588a0ddb1ed2",
     "src/core/wallet/TransactionService.estimateFee.test.ts": "78674a6509b27272f8ab63f7bcee111829cfb4301a05ff8d2bbcadd64ce40576",
     "src/core/wallet/TransactionService.ts": "e9dee81b9eac887e70ea895a7e26508264400b97a133faca88c966010e75e095",
-    "src/services/RelayAPIService.ts": "9142d2c7aebc1b750e066d4070de196fa90d306a24083faedff95e30f52b2618",
+    "src/services/RelayAPIService.ts": "94a25f467ccb59e02467681a8ce8a08c2568d463689bede14b8efd83cf114108",
     "src/services/__tests__/RelayAPIService.recoursePrivate.test.ts": "39fa20e46326412277da2d86d1ec3d404f6c7093fb1b562c81b43e22bb9800a5"
   }
 }

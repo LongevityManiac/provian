@@ -74,14 +74,16 @@ type PageOptions = {
   readonly cursor?: KeysetCursor;
   readonly newerThan?: number;
   readonly olderThan?: number;
+  readonly direction?: 'asc' | 'desc';
 };
 
 /** Call after readiness. Even many records with the same timestamp use a bounded, unique key. */
 export async function readPrivateOrderPage<T>(
   db: Firestore, collection: string, name: string, partition: readonly string[], options: PageOptions,
+  project: (data: FirebaseFirestore.DocumentData, id: string) => T = data => data as T,
 ): Promise<T[]> {
   const view = PRIVATE_ORDER_VIEWS[collection]?.[name];
-  if (!view || partition.length !== view.fields.length || !Number.isSafeInteger(options.limit) || options.limit < 1 || options.limit > 201) {
+  if (!view || partition.length !== view.fields.length || !Number.isSafeInteger(options.limit) || options.limit < 1 || options.limit > 500) {
     throw new Error('Invalid private ordered view request');
   }
   const prefix = orderPartition(collection, name, partition, privateStorageId);
@@ -89,7 +91,7 @@ export async function readPrivateOrderPage<T>(
   const lower = options.newerThan === undefined ? prefix : `${prefix}${orderTimestamp(options.newerThan)}~`;
   const upper = options.olderThan === undefined ? `${prefix}~` : `${prefix}${orderTimestamp(options.olderThan)}`;
   let query = rawPrivateFirestore(db).collection(collection)
-    .where(field, '>=', lower).where(field, '<', upper).orderBy(field, 'desc').limit(options.limit);
+    .where(field, '>=', lower).where(field, '<', upper).orderBy(field, options.direction ?? 'desc').limit(options.limit);
   if (options.cursor) {
     query = query.startAfter(`${prefix}${orderTimestamp(options.cursor.sortValue)}.${privateStorageId(collection, options.cursor.documentId)}`);
   }
@@ -101,6 +103,6 @@ export async function readPrivateOrderPage<T>(
       || orderKeys(collection, row.id, row.data, privateStorageId)[name] !== doc.get(field)) {
       throw new Error('Private ordered view binding invalid');
     }
-    return row.data as T;
+    return project(row.data, row.id);
   });
 }

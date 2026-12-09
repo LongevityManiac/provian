@@ -66,6 +66,7 @@ import {
 import { assertFundedHandshake, assertSpeechWindow, resolveSpeechCommitter, speechWindowStatus, SPEECH_AUDIENCE, SpeechWindowRequiredError } from '../core/commons/speech-window';
 import { fileJobDispute, getJobDispute, settleJobDispute, JobDisputeConflictError } from '../core/commons/job-disputes';
 import { notifyJobCounterparty } from '../core/commons/job-notify';
+import { readHumanJobAttentionViews } from '../core/commons/job-attention-views';
 import { HUMAN_JOB_DIRECTIONS, type HumanJobDirection } from '../core/commons/types';
 import { loadCommerceAttestationKeys } from '../core/presentation/jws-key-material';
 import {
@@ -683,6 +684,16 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
     try {
       const auth = await requireAuth(req, res);
       if (!auth) return;
+      if (req.query.view === 'attention') {
+        const result = await readHumanJobAttentionViews(deps, auth.walletId);
+        return res.json({
+          attention: result.attention,
+          posted: result.posted.map(job => serializeHumanJob(job, auth.walletId)),
+          assigned: result.assigned.map(job => serializeHumanJob(job, auth.walletId)),
+          total: result.posted.length + result.assigned.length,
+          has_more: false,
+        });
+      }
 
       const status = typeof req.query.status === 'string' ? req.query.status : undefined;
       const role = typeof req.query.role === 'string' ? req.query.role : undefined;

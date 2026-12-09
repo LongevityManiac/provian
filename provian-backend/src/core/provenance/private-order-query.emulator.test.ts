@@ -1,0 +1,95 @@
+import { randomUUID } from 'node:crypto';
+import { Firestore } from 'firebase-admin/firestore';
+import type { AgentBankDeps } from '../agent-bank/types';
+import { getThread, markRead, readThreadPage } from '../commons/threads';
+import { decodeKeysetCursor } from '../pagination/keyset-cursor';
+import { PRIVATE_ORDER_FIELD } from './private-order-keys';
+import { advancePrivateOrderMigration, privateOrderReady, readPrivateOrderPage } from './private-order-query';
+import { PRIVATE_RETENTION_STATE_COLLECTION, PRIVATE_RETENTION_STATE_DOC } from './private-retention';
+import { encodePrivateRecord, privateFirestore, privateStorageId } from './private-store';
+
+const suite = /^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? '') ? describe : describe.skip;
+const COLLECTION = 'commons_threads';
+
+suite('private ordered query', () => {
+  let raw: Firestore;
+  let db: Firestore;
+  const priorKey = process.env.RELAY_SIGNING_KEY;
+
+  beforeEach(async () => {
+    process.env.RELAY_SIGNING_KEY = 'local-private-order-synthetic-test-key';
+    raw = new Firestore({ projectId: 'demo-cost-cut', databaseId: `ordered-${randomUUID().slice(0, 8)}` });
+    db = privateFirestore(raw);
+    await raw.collection(PRIVATE_RETENTION_STATE_COLLECTION).doc(PRIVATE_RETENTION_STATE_DOC)
+      .set({ opaque_records_complete: true, opaque_ids_ready: true });
+  });
+
+  afterEach(async () => {
+    await raw.terminate();
+    if (priorKey === undefined) delete process.env.RELAY_SIGNING_KEY;
+    else process.env.RELAY_SIGNING_KEY = priorKey;
+  });
+
+  it('backfills the same-millisecond pages and exact counts across concurrent writes and reads', async () => {
+    const deps = { db } as AgentBankDeps;
+    const batch = raw.batch();
+    const source = raw.collection(COLLECTION);
+    const logical = db.collection(COLLECTION);
+    const ids = Array.from({ length: 115 }, (_, index) => `thread-${index}`);
+    for (const [index, id] of ids.entries()) {
+      const parties = index % 2 === 0 ? ['owner', 'other'] : ['other', 'owner'];
+      const { [PRIVATE_ORDER_FIELD]: _order, ...historical } = encodePrivateRecord(COLLECTION, id, {
+        thread_id: id, party_a: parties[0], party_b: parties[1], last_message_at: 10_000,
+        read_cursors: { owner: index % 3 === 0 ? 10_000 : 0, other: 10_000 },
+      });
+      batch.create(source.doc(privateStorageId(COLLECTION, id)), historical);
+    }
+    await batch.commit();
+    const bodyBefore = (await source.doc(privateStorageId(COLLECTION, ids[0])).get()).get('body');
+    await advancePrivateOrderMigration(db, 10);
+    await advancePrivateOrderMigration(db, 600_010);
+    expect(await privateOrderReady(db, COLLECTION)).toBe(false);
+    await logical.doc('new-thread').create({ thread_id: 'new-thread', party_a: 'owner', party_b: 'other',
+      last_message_at: 15_000, read_cursors: { owner: 0, other: 15_000 } });
+    await advancePrivateOrderMigration(db, 600_011);
+    expect(await privateOrderReady(db, COLLECTION)).toBe(true);
+    expect((await source.doc(privateStorageId(COLLECTION, ids[0])).get()).get('body')).toEqual(bodyBefore);
+
+    const first = await readThreadPage(deps, 'owner', { unread: false });
+    const second = await readThreadPage(deps, 'owner', { unread: false, cursor: decodeKeysetCursor(first.next_cursor)! });
+    const third = await readThreadPage(deps, 'owner', { unread: false, cursor: decodeKeysetCursor(second.next_cursor)! });
+    expect([first.threads.length, second.threads.length, third.threads.length]).toEqual([50, 50, 16]);
+    expect(first.threads[0].thread_id).toBe('new-thread');
+    expect(third.next_cursor).toBeNull();
+    expect(new Set([...first.threads, ...second.threads, ...third.threads].map(thread => thread.thread_id)).size).toBe(116);
+    expect(first.count).toBe(116);
+    expect(await readThreadPage(deps, 'outsider', { unread: true })).toEqual({ threads: [], count: 0, next_cursor: null });
+    expect(await readThreadPage(deps, 'owner', { unread: true, countOnly: true })).toEqual({ threads: [], count: 77, next_cursor: null });
+
+    await markRead(deps, await getThread(deps, 'new-thread', 'owner'), 'owner', 20_000, 15_000);
+    expect((await readThreadPage(deps, 'owner', { unread: true, countOnly: true })).count).toBe(76);
+    await logical.doc(ids[1]).delete();
+    expect((await readThreadPage(deps, 'owner', { unread: true })).count).toBe(75);
+    expect((await readThreadPage(deps, 'owner', { unread: false })).count).toBe(115);
+  });
+
+  it('applies the expiry bound before a pending request page and validates its owner partition', async () => {
+    const collection = 'human_approval_requests_v1';
+    const batch = raw.batch();
+    const rows = raw.collection(collection);
+    for (let i = 0; i < 220; i++) {
+      const id = `approval-${i}`;
+      const data = { request_id: id, human_user_id: i === 219 ? 'other' : 'owner', agent_wallet_id: 'agent',
+        status: i === 218 ? 'satisfied' : 'pending', expires_at_ms: 10_000 + i, created_at_ms: i };
+      batch.set(rows.doc(privateStorageId(collection, id)), encodePrivateRecord(collection, id, data));
+    }
+    await batch.commit();
+    await advancePrivateOrderMigration(db, 10);
+    for (let i = 0; i < 3; i++) await advancePrivateOrderMigration(db, 600_010 + i);
+    expect(await privateOrderReady(db, collection)).toBe(true);
+    const page = await readPrivateOrderPage<{ request_id: string }>(db, collection, 'human_pending_expiry', ['owner', 'pending'], {
+      newerThan: 10_215, limit: 2,
+    });
+    expect(page.map(row => row.request_id)).toEqual(['approval-217', 'approval-216']);
+  });
+});

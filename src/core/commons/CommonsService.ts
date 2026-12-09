@@ -10,6 +10,7 @@ import type { BiometricAction } from '../security/biometricAction';
 import type { OutputSignature } from '../meter/output-signature';
 import { deliverableSignatureField, forumPostSignatureField, jobPostSignatureField, wantSignatureField } from './commonsOutputSigning';
 import * as SecureStore from 'expo-secure-store';
+import { collectCursorRows } from './collectCursorRows';
 
 const RELAY_URL = process.env.EXPO_PUBLIC_RELAY_URL || 'https://api.provian.ai';
 
@@ -684,13 +685,22 @@ export async function getMyHumanJobs(params?: {
   sort?: 'posted_desc' | 'posted_asc';
   limit?: number;
   offset?: number;
-}, biometricAction?: BiometricAction): Promise<{ posted: HumanJob[]; assigned: HumanJob[]; total: number; has_more: boolean; applied_job_ids?: string[] }> {
+  view?: 'attention';
+}, biometricAction?: BiometricAction): Promise<{
+  posted: HumanJob[]; assigned: HumanJob[]; total: number; has_more: boolean; applied_job_ids?: string[];
+  attention?: {
+    escrows: Record<string, { status: string; auto_release_at: number }>;
+    disputes: Record<string, Pick<JobDisputeView, 'refund_claimable' | 'resolution'>>;
+    incomplete: boolean;
+  };
+}> {
   const qs = new URLSearchParams();
   if (params?.status) qs.set('status', params.status);
   if (params?.role) qs.set('role', params.role);
   if (params?.sort) qs.set('sort', params.sort);
   if (params?.limit) qs.set('limit', String(params.limit));
   if (params?.offset) qs.set('offset', String(params.offset));
+  if (params?.view) qs.set('view', params.view);
   const query = qs.toString();
   return request('GET', `/jobs/mine${query ? `?${query}` : ''}`, undefined, true, biometricAction);
 }
@@ -1408,11 +1418,32 @@ export async function readMessageKey(partyId: string, biometricAction?: Biometri
 export async function openThread(body: { anchor: { kind: ThreadAnchorKind; id: string }; counterparty?: string; message: ThreadMessageInput }, biometricAction?: BiometricAction): Promise<{ thread: ThreadDocument; message: ThreadMessage; created: boolean }> {
   return familyRequest('/v1/threads', 'POST', '', body, biometricAction);
 }
-export async function listThreads(biometricAction?: BiometricAction): Promise<{ threads: ThreadDocument[]; count: number }> {
-  return familyRequest('/v1/threads', 'GET', '', undefined, biometricAction);
+interface ThreadListPage {
+  threads: ThreadDocument[];
+  count: number;
+  next_cursor?: string | null;
 }
-export async function unreadThreads(biometricAction?: BiometricAction): Promise<{ threads: ThreadDocument[]; count: number }> {
-  return familyRequest('/v1/threads', 'GET', '/unread', undefined, biometricAction);
+
+export async function listThreadsPage(cursor?: string, biometricAction?: BiometricAction): Promise<ThreadListPage> {
+  return familyRequest('/v1/threads', 'GET', cursor ? `?cursor=${encodeURIComponent(cursor)}` : '', undefined, biometricAction);
+}
+
+async function collectThreadPages(read: (cursor?: string) => Promise<ThreadListPage>): Promise<ThreadListPage> {
+  const threads = await collectCursorRows(async cursor => {
+    const page = await read(cursor);
+    return { rows: page.threads, next_cursor: page.next_cursor };
+  }, thread => thread.thread_id);
+  return { threads, count: threads.length };
+}
+
+export async function listThreads(biometricAction?: BiometricAction): Promise<ThreadListPage> {
+  return collectThreadPages(cursor => listThreadsPage(cursor, biometricAction));
+}
+
+export async function unreadThreads(biometricAction?: BiometricAction, view: 'count' | 'threads' = 'threads'): Promise<ThreadListPage> {
+  if (view === 'count') return familyRequest('/v1/threads', 'GET', '/unread?view=count', undefined, biometricAction);
+  return collectThreadPages(cursor => familyRequest('/v1/threads', 'GET',
+    cursor ? `/unread?cursor=${encodeURIComponent(cursor)}` : '/unread', undefined, biometricAction));
 }
 export async function getThreadMessages(threadId: string, opts: { limit?: number; before?: number; beforeId?: string } = {}, biometricAction?: BiometricAction): Promise<{ thread: ThreadDocument; messages: ThreadMessage[] }> {
   const q = new URLSearchParams();
@@ -1428,12 +1459,24 @@ export async function sendThreadMessage(threadId: string, message: ThreadMessage
 export async function markThreadRead(threadId: string, upTo: number, biometricAction?: BiometricAction): Promise<{ read: boolean }> {
   return familyRequest('/v1/threads', 'POST', `/${encodeURIComponent(threadId)}/read`, { up_to: upTo }, biometricAction);
 }
-/** (item 9, the bell): every thread presentation request waiting on ME to present, across my threads. */
+async function readThreadPresentationPages(path: string, biometricAction?: BiometricAction): Promise<ThreadPresentationRequest[]> {
+  const requests = await collectCursorRows(async cursor => {
+    const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+    const page = await familyRequest<{ requests: ThreadPresentationRequest[]; next_cursor?: string | null }>(
+      '/v1/threads', 'GET', `${path}${query}`, undefined, biometricAction,
+    );
+    return { rows: page.requests, next_cursor: page.next_cursor };
+  }, request => request.request_id);
+  return requests.sort((a, b) => b.created_at_ms - a.created_at_ms);
+}
+
+/** Presentation requests waiting on this viewer, across their threads. */
 export async function getPendingThreadPresentationRequests(biometricAction?: BiometricAction): Promise<{ requests: ThreadPresentationRequest[]; count: number }> {
-  return familyRequest('/v1/threads', 'GET', '/presentation-requests/pending', undefined, biometricAction);
+  const requests = await readThreadPresentationPages('/presentation-requests/pending', biometricAction);
+  return { requests, count: requests.length };
 }
 export async function listThreadPresentationRequests(threadId: string, biometricAction?: BiometricAction): Promise<{ requests: ThreadPresentationRequest[] }> {
-  return familyRequest('/v1/threads', 'GET', `/${encodeURIComponent(threadId)}/presentation-requests`, undefined, biometricAction);
+  return { requests: await readThreadPresentationPages(`/${encodeURIComponent(threadId)}/presentation-requests`, biometricAction) };
 }
 export async function requestPresentationInThread(threadId: string, body: { tier?: 'pe_fact' | 'reputation'; predicates?: ChallengePredicate[]; note?: string }, biometricAction?: BiometricAction): Promise<{ request: ThreadPresentationRequest; message: ThreadMessage }> {
   return familyRequest('/v1/threads', 'POST', `/${encodeURIComponent(threadId)}/presentation-requests`, body, biometricAction);

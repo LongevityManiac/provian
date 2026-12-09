@@ -172,12 +172,17 @@ describe('drain: file → back up → THEN acknowledge', () => {
         }, []);
         expect(await stopped.drainMailbox({ signal: task.signal })).toMatchObject({ ok: false, received: 1, acked: 0 });
         expect(relay.acked).toEqual([]);
+        const ack = relay.ackMailbox.bind(relay);
+        relay.ackMailbox = async ids => {
+            relay.mailbox = relay.mailbox.filter(row => !ids.includes(String(row.id)));
+            return ack(ids);
+        };
         const next = drainer(relay, store, async () => true, []);
         expect(await next.drainMailbox()).toMatchObject({ ok: true, received: 0, acked: 1 });
     });
 
     it('retries a filed and backed-up item when the acknowledgement could not reach the relay', async () => {
-        const { store } = await openStore();
+        const { files, store } = await openStore();
         const relay = new FakeRelay();
         const pe = agentPe(1);
         relay.mailbox = [item('m1', pe, seal(JSON.stringify(pe)))];
@@ -187,8 +192,16 @@ describe('drain: file → back up → THEN acknowledge', () => {
         const failed = await batcher.drainMailbox();
         expect(failed).toMatchObject({ ok: false, received: 1, acked: 0 });
         expect(mailboxDelayAfter(failed)).toBe(METER_MAILBOX_RETRY_MS);
-        relay.ackMailbox = postAck;
-        expect(await batcher.drainMailbox()).toMatchObject({ ok: true, received: 0, acked: 1 });
+        expect(await store.readMailboxAcknowledgements()).toEqual(['m1']);
+        relay.ackMailbox = async ids => {
+            relay.mailbox = relay.mailbox.filter(row => !ids.includes(String(row.id)));
+            return postAck(ids);
+        };
+        const restored = (await openStore(files)).store;
+        const nextOrder: string[] = [];
+        expect(await drainer(relay, restored, async () => true, nextOrder).drainMailbox()).toMatchObject({ ok: true, received: 0, acked: 1 });
+        expect(nextOrder).toEqual(['ack:1']);
+        expect(await restored.readMailboxAcknowledgements()).toEqual([]);
     });
 
     it('acks only after the backup put every filed item in the cloud; v2 and v1 both filed; a refused box is neither filed nor acked', async () => {
@@ -294,7 +307,7 @@ describe('drain: file → back up → THEN acknowledge', () => {
         const order: string[] = [];
         const report = await drainer(relay, store, async () => { await store.markUploaded(store.dirtyPaths()); return true; }, order).drainMailbox();
         expect(report).toMatchObject({ received: n, acked: n });
-        expect(relay.mailboxCalls.length).toBe(3);
+        expect(relay.mailboxCalls.map(call => call.limit)).toEqual([100, 200]);
         expect(order).toEqual(['backup', 'ack:100', 'backup', 'ack:137']);
         expect(relay.acked.flat()).toHaveLength(n);
         expect(store.receivedCount()).toBe(n);
@@ -397,7 +410,7 @@ describe('a long drain never holds the screens (the app must not freeze while a 
         });
         expect(await killed.drainAfterUnlock()).toMatchObject({ ok: false });
         expect(relay.acked.flat()).toHaveLength(MAILBOX_PAGE_SIZE);
-        expect(store.receivedCount()).toBe(MAILBOX_PAGE_SIZE * 2);
+        expect(store.receivedCount()).toBe(300);
 
         // The relay drops the checkpointed page. Everything else is retried on the next unlock.
         relay.mailbox = relay.mailbox.slice(MAILBOX_PAGE_SIZE);
@@ -407,7 +420,7 @@ describe('a long drain never holds the screens (the app must not freeze while a 
             backupNow: async () => { await reopened.store.markUploaded(reopened.store.dirtyPaths()); return true; },
         });
         expect(await next.drainAfterUnlock()).toMatchObject({
-            ok: true, received: n - MAILBOX_PAGE_SIZE * 2, acked: n - MAILBOX_PAGE_SIZE,
+            ok: true, received: n - 300, acked: n - MAILBOX_PAGE_SIZE,
         });
         expect(reopened.store.receivedCount()).toBe(n);
         const ids = (await reopened.store.listReceivedRows()).map((r) => r.mailbox_id);

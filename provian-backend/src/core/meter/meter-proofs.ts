@@ -8,6 +8,7 @@
 import type { Firestore } from 'firebase-admin/firestore';
 import { METER_BATCHES_COLLECTION } from './meter-store';
 import type { MeterAnchorProof } from './meter-anchor';
+import { privateOrderReady, readPrivateOrderPage } from '../provenance/private-order-query';
 
 export interface MeterBatchProof {
   /** Where the anchored root is: Base mainnet, the deployed PEAnchor (null when unconfigured). */
@@ -42,16 +43,21 @@ export async function listMeterProofs(
   limit = 200,
   hashes?: readonly string[],
 ): Promise<{ readonly proofs: MeterBatchProof[]; readonly next_after_seq: number | null }> {
+  const toRow = (doc: FirebaseFirestore.DocumentSnapshot) => ({ id: doc.id, data: doc.data() });
   const docs = hashes !== undefined
     ? (hashes.length ? await db.getAll(...hashes.map(hash => db.collection(METER_BATCHES_COLLECTION).doc(hash))) : [])
       .filter(doc => doc.exists && doc.data()?.device_id === deviceId && Number(doc.data()?.seq) > afterSeq)
-      .sort((a, b) => Number(a.data()?.seq) - Number(b.data()?.seq))
-    : (await db.collection(METER_BATCHES_COLLECTION).where('device_id', '==', deviceId)
-      .where('seq', '>', afterSeq).orderBy('seq', 'asc').limit(limit).get()).docs;
+      .sort((a, b) => Number(a.data()?.seq) - Number(b.data()?.seq)).map(toRow)
+    : await privateOrderReady(db, METER_BATCHES_COLLECTION)
+      ? await readPrivateOrderPage(db, METER_BATCHES_COLLECTION, 'device_sequence', [deviceId], {
+          direction: 'asc', newerThan: afterSeq < 0 ? undefined : afterSeq, limit,
+        }, (data, id) => ({ id, data }))
+      : (await db.collection(METER_BATCHES_COLLECTION).where('device_id', '==', deviceId)
+        .where('seq', '>', afterSeq).orderBy('seq', 'asc').limit(limit).get()).docs.map(toRow);
   const proofs: MeterBatchProof[] = [];
   let last: number | null = null;
   for (const doc of docs) {
-    const d = doc.data();
+    const d = doc.data;
     if (!d) continue;
     last = d.seq as number;
     // Stop at the first unanchored batch: proofs are handed out in sequence, so `after_seq`

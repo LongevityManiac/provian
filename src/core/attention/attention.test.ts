@@ -218,12 +218,16 @@ describe('loadAttention', () => {
                 { ...base, job_id: 'a_unreadable', poster_wallet_id: 'aw', accepted_applicant_wallet_id: 'user_me', status: 'in_progress', escrow_id: 'e6' },
             ],
             total: 8, has_more: false,
-        });
-        const escrowStatus: Record<string, string> = { p_unfunded: 'created', p_funded: 'funded', p_lapsed: 'created', a_funded: 'funded', a_unfunded: 'created', a_delivered: 'funded' };
-        getHumanJobEscrowFunding.mockImplementation(async (id: string) => {
-            if (id === 'a_unreadable') throw new Error('down');
-            // p_lapsed: its escrow deadline has passed — createEscrow would revert InvalidDeadline.
-            return { status: escrowStatus[id], auto_release_at: id === 'p_lapsed' ? Date.now() - 1000 : Date.now() + 86_400_000 };
+            attention: {
+                disputes: {}, incomplete: true,
+                escrows: {
+                    p_unfunded: { status: 'created', auto_release_at: NOW_PLUS() },
+                    p_funded: { status: 'funded', auto_release_at: NOW_PLUS() },
+                    p_lapsed: { status: 'created', auto_release_at: NOW_MINUS() },
+                    a_funded: { status: 'funded', auto_release_at: NOW_PLUS() },
+                    a_unfunded: { status: 'created', auto_release_at: NOW_PLUS() },
+                },
+            },
         });
         const snap = await loadAttention();
         const ids = snap.items.filter((i) => i.kind === 'job').map((i) => `${i.jobReason}:${i.job?.job_id}`).sort();
@@ -235,7 +239,9 @@ describe('loadAttention', () => {
             expect(snap.items.some((i) => i.job?.job_id === quiet), quiet).toBe(false);
         }
         // The one read carries both roles (no role filter).
-        expect(getMyHumanJobs).toHaveBeenCalledWith({ limit: 50 });
+        expect(getMyHumanJobs).toHaveBeenCalledWith({ limit: 50, view: 'attention' });
+        expect(getHumanJobEscrowFunding).not.toHaveBeenCalled();
+        expect(getJobDispute).not.toHaveBeenCalled();
     });
 
     it('degrades to empty when a source throws (never rejects)', async () => {
