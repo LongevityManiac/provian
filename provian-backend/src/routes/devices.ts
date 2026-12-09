@@ -30,6 +30,7 @@ import stableStringify from 'json-stable-stringify';
 import { FieldPath, type Firestore } from 'firebase-admin/firestore';
 import { decodeKeysetCursor, encodeKeysetCursor } from '../core/pagination/keyset-cursor';
 import { privateOrderReady, readPrivateOrderPage } from '../core/provenance/private-order-query';
+import { isPrivateFirestore } from '../core/provenance/private-store';
 
 import {
   createDeviceAuthMiddleware,
@@ -992,8 +993,10 @@ export function createDeviceRouter(deps: DeviceRouterDeps): Router {
         rows = await readPrivateOrderPage(db, 'devices', 'owner_created', [ownerId, ownerType], {
           limit: DEVICE_LIST_PAGE_SIZE + 1, cursor: cursor ?? undefined,
         }, (data, id) => ({ id, data }));
+      } else if (isPrivateFirestore(db)) {
+        res.status(503).json({ error: 'Device history temporarily unavailable' });
+        return;
       } else {
-        // Keep the existing read available until the ordered private index has been backfilled.
         let query = db.collection('devices').where('owner_user_id', '==', ownerId).where('owner_type', '==', ownerType)
           .orderBy('created_at', 'desc').orderBy(FieldPath.documentId(), 'desc');
         if (cursor) query = query.startAfter(cursor.sortValue, cursor.documentId);

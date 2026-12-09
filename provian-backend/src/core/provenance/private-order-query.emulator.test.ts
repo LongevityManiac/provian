@@ -234,15 +234,16 @@ suite('private ordered query', () => {
       });
     }
     await batch.commit();
-    await advancePrivateOrderMigration(db, 10);
-    await advancePrivateOrderMigration(db, 600_010);
-    expect(await privateOrderReady(db, 'devices')).toBe(true);
     const app = express();
     app.use((req, _res, next) => { Object.assign(req, { user: { id: 'owner' } }); next(); });
     app.use('/v1/devices', createDeviceRouter({
       db, cache: {} as never, peBuffer: {} as never, recordPEAccrual: async () => undefined,
     }));
     const endpoint = '/v1/devices';
+    expect((await request(app).get(endpoint).query({ page: '1' })).status).toBe(503);
+    await advancePrivateOrderMigration(db, 10);
+    await advancePrivateOrderMigration(db, 600_010);
+    expect(await privateOrderReady(db, 'devices')).toBe(true);
     expect((await request(app).get(endpoint)).status).toBe(426);
     const first = await request(app).get(endpoint).query({ page: '1' });
     expect(first.status).toBe(200);
