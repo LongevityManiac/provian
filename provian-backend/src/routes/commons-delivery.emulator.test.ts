@@ -211,7 +211,7 @@ integration('Commons poll transport integration',()=>{
    relay_delivery:{...legacy,approval_id:'req_stale'}});
   await batch.commit();
   const gate=raw.collection('commons_delivery_state_v1').doc('approval_order_v1');
-  await gate.set({writer_revision:'previous-relay-revision',ready:true,start_after_ms:0});
+  await gate.set({writer_generation:'previous-writer-generation',ready:true,start_after_ms:0});
   await advancePendingApprovalOrder(db,now);
   expect((await gate.get()).get('ready')).toBeUndefined();
   await approvals.doc(legacyId).update({status:'satisfied',decision:'approved'});
@@ -219,6 +219,16 @@ integration('Commons poll transport integration',()=>{
    .update({'_provian_order.agent_delivery_due':FieldValue.delete()});
   for(let pass=0;pass<6;pass++)await advancePendingApprovalOrder(db,now+600_000);
   expect((await gate.get()).get('ready')).toBe(true);
+
+  const priorRevision=process.env.K_REVISION;
+  process.env.K_REVISION='unrelated-compatible-image';
+  try{
+   await advancePendingApprovalOrder(db,now+1_200_000);
+   expect((await gate.get()).get('ready')).toBe(true);
+  }finally{
+   if(priorRevision===undefined)delete process.env.K_REVISION;
+   else process.env.K_REVISION=priorRevision;
+  }
 
   await scanPendingApprovals(db,active,1);
   measurementPhase='indexed_approval_ready';expect(await deliveryWaiting(db,active)).toBe(true);measurementPhase=null;
@@ -236,6 +246,12 @@ integration('Commons poll transport integration',()=>{
   const id='req_index_1';
   await approvals.doc(id).update({expires_at_ms:Date.now()-1});
   expect((await scanPendingApprovals(db,active,5)).ready.map(row=>row.approval_id)).toEqual([id]);
+
+  // A controlled rollback invalidates the stored certificate even when this process survives.
+  await gate.delete();
+  expect((await scanPendingApprovals(db,active,5)).ready.map(row=>row.approval_id)).toEqual([id]);
+  await advancePendingApprovalOrder(db,now+1_200_000);
+  expect((await gate.get()).get('ready')).toBeUndefined();
  },30_000);
  test('a revoked credential receives nothing, even with a page waiting',async()=>{
   const acked=(await poll(0)).checkpoint.cursor;

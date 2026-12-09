@@ -293,12 +293,6 @@ RUNTIME_ARGS=(
     --update-secrets="$SECRET_PAIRS"
 )
 
-if [ -n "$ENV_PAIRS" ]; then
-    # ^DELIM^ prefix tells gcloud to split pairs on ENV_DELIM, not commas, so
-    # comma-bearing values (e.g. CLOUD_RUN_SERVICE_URL) survive intact.
-    RUNTIME_ARGS+=(--update-env-vars="^${ENV_DELIM}^${ENV_PAIRS}")
-fi
-
 # --- Sync Firestore composite indexes (source of truth = firestore.indexes.json) ---
 # Runs BEFORE the code deploy so any new query's index is already building when
 # the new revision goes live. Idempotent + additive (never deletes); a no-op
@@ -337,6 +331,19 @@ BASELINE="$(gcloud run services describe "$SERVICE" "${RUN_ARGS[@]}" --format=js
     [.status.traffic[] | select((.percent // 0) > 0)] |
     if length == 1 and .[0].percent == 100 then .[0].revisionName else error("expected one serving revision at 100%") end
 ')"
+approval_generation="$(gcloud run revisions describe "$BASELINE" "${RUN_ARGS[@]}" --format=json | jq -r '
+    [.spec.containers[0].env[]? | select(.name == "PROVIAN_APPROVAL_DELIVERY_GENERATION") | .value][0] // ""
+')"
+incompatible_approval_writer=0
+# Compatible revisions inherit the generation and its completed backfill. An older writer has
+# no generation, so the replacement must certify its index again after the rollout.
+if [[ ! "$approval_generation" =~ ^[a-f0-9]{32}$ ]]; then
+    incompatible_approval_writer=1
+    approval_generation="$(openssl rand -hex 16)"
+fi
+ENV_PAIRS="${ENV_PAIRS:+${ENV_PAIRS}${ENV_DELIM}}PROVIAN_APPROVAL_DELIVERY_GENERATION=${approval_generation}"
+# gcloud splits on ENV_DELIM so comma-bearing values survive intact.
+RUNTIME_ARGS+=(--update-env-vars="^${ENV_DELIM}^${ENV_PAIRS}")
 CANDIDATE_TAG="verify-$(git rev-parse --short=12 HEAD)-$$"
 switch_attempted=0
 cleanup_deploy() {
@@ -345,6 +352,9 @@ cleanup_deploy() {
     if [ "$result" -ne 0 ] && [ "$switch_attempted" -eq 1 ]; then
         echo "Release verification failed. Restoring $BASELINE."
         gcloud run services update-traffic "$SERVICE" "${RUN_ARGS[@]}" --to-revisions="$BASELINE=100" --quiet || result=1
+        if [ "$incompatible_approval_writer" -eq 1 ]; then
+            npx tsx "$SCRIPT_DIR/scripts/invalidate-approval-delivery-order.ts" || result=1
+        fi
     fi
     gcloud run services update-traffic "$SERVICE" "${RUN_ARGS[@]}" --remove-tags="$CANDIDATE_TAG" --quiet >/dev/null 2>&1 || true
     exit "$result"
@@ -408,6 +418,9 @@ check_health() {
 }
 check_health "$CANDIDATE_URL"
 echo "Candidate health verified for $CREATED."
+if [ "$incompatible_approval_writer" -eq 1 ]; then
+    npx tsx "$SCRIPT_DIR/scripts/invalidate-approval-delivery-order.ts"
+fi
 switch_attempted=1
 gcloud run services update-traffic "$SERVICE" "${RUN_ARGS[@]}" --to-revisions="$CREATED=100" --quiet
 check_health "https://api.provian.ai"

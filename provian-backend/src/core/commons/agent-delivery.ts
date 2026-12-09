@@ -6,13 +6,13 @@ import {PRIVATE_RETENTION_STATE_COLLECTION,PRIVATE_RETENTION_STATE_DOC} from '..
 export const DELIVERY_COLLECTION = 'commons_agent_delivery_v1';
 export const DELIVERY_PAGE = 50;
 const APPROVAL_COLLECTION = 'human_approval_requests_v1';
-const APPROVAL_DELIVERY_STATE = 'commons_delivery_state_v1';
-const APPROVAL_DELIVERY_ORDER = 'approval_order_v1';
+export const APPROVAL_DELIVERY_STATE = 'commons_delivery_state_v1';
+export const APPROVAL_DELIVERY_ORDER = 'approval_order_v1';
 const APPROVAL_ORDER_BACKFILL_PAGE = 20;
 const APPROVAL_ORDER_BACKFILL_PASSES = 8;
 
-function approvalWriterRevision():string {
- return process.env.K_REVISION??'local';
+function approvalWriterGeneration():string {
+ return process.env.PROVIAN_APPROVAL_DELIVERY_GENERATION??'local';
 }
 export interface DeliveryEvent { sequence: number; thread_id: string; message_id: string }
 export function deliveryHead(db:Firestore,wallet:string):DocumentReference {
@@ -94,18 +94,18 @@ export async function advancePendingApprovalOrder(db:Firestore,now=Date.now()):P
  if(retention.get('opaque_records_complete')!==true||retention.get('opaque_ids_ready')!==true)return;
  const state=raw.collection(APPROVAL_DELIVERY_STATE).doc(APPROVAL_DELIVERY_ORDER);
  const approvals=db.collection(APPROVAL_COLLECTION);
- const writerRevision=approvalWriterRevision();
+ const writerGeneration=approvalWriterGeneration();
  for(let pass=0;pass<APPROVAL_ORDER_BACKFILL_PASSES;pass++){
   const more=await db.runTransaction(async tx=>{
    const cursor=await tx.get(state);
    const begin=cursor.get('start_after_ms');
-   if(cursor.get('writer_revision')!==writerRevision||typeof begin!=='number'){
-    tx.set(state,{writer_revision:writerRevision,start_after_ms:now+10*60_000,phase:'reconcile'});
+   if(cursor.get('writer_generation')!==writerGeneration||typeof begin!=='number'){
+    tx.set(state,{writer_generation:writerGeneration,start_after_ms:now+10*60_000,phase:'reconcile'});
     return false;
    }
    if(cursor.get('ready')===true)return false;
    if(now<begin)return false;
-   const progress={writer_revision:writerRevision,start_after_ms:begin};
+   const progress={writer_generation:writerGeneration,start_after_ms:begin};
    if(cursor.get('phase')==='reconcile'){
     const previous=cursor.get('after_request');
     const requestPage=raw.collection(APPROVAL_COLLECTION).orderBy(FieldPath.documentId()).limit(APPROVAL_ORDER_BACKFILL_PAGE);
@@ -166,7 +166,7 @@ export interface PendingScan {
 export async function scanPendingApprovals(db:Firestore,wallet:string,limit:number):Promise<PendingScan>{
  const raw=rawPrivateFirestore(db);
  const state=isPrivateFirestore(db)?await raw.collection(APPROVAL_DELIVERY_STATE).doc(APPROVAL_DELIVERY_ORDER).get():null;
- if(state?.get('ready')===true&&state.get('writer_revision')===approvalWriterRevision()){
+ if(state?.get('ready')===true&&state.get('writer_generation')===approvalWriterGeneration()){
   const ready=await readPrivateOrderPage(db,APPROVAL_COLLECTION,'agent_delivery_due',[wallet],{
    limit,direction:'asc',olderThan:Date.now()+1,
   },(row,id)=>{
