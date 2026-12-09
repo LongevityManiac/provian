@@ -172,6 +172,7 @@ const strip = [
 ]
 
 const explore: [string, string, string][] = [
+  ['Money Needs a Moonshot', 'The essay: why abundance needs a new source of money.', 'money-needs-a-moonshot'],
   ['Make Work the Source of Money', 'The purpose, on one page.', 'make-work-the-source-of-money'],
   ['Executive Summary', 'Provian in two pages.', 'executive-summary'],
   ['The Provian Thesis', 'The whole architecture, and why it matters.', 'the-provian-thesis'],
@@ -282,7 +283,7 @@ export default function VisionPage() {
       <section className="bg-surface px-6 py-20 md:px-10 lg:px-14">
         <div className="mx-auto max-w-7xl">
           <p className="eyebrow">Explore the argument</p>
-          <div className="mt-8 grid gap-6 md:grid-cols-3">
+          <div className="mt-8 grid gap-6 md:grid-cols-2 xl:grid-cols-4">
             {explore.map(([title, body, slug]) => (
               <Link key={slug} href={`${route.library}/${slug}`} className="glass group p-8"><h2 className="font-display text-2xl font-semibold">{title}</h2><p className="mt-3 leading-7 text-text-secondary">{body}</p><ArrowRight className="mt-6 text-provian-blue-bright" size={20} /></Link>
             ))}

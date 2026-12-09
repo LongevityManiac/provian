@@ -23,9 +23,9 @@
  * Missing sources are skipped with a warning (not fatal); re-run after the doc lands.
  *
  * ── The Library ──────────────────────────────────
- * The published Library is eleven documents in two groups:
+ * The published Library is twelve documents in two groups:
  *
- * why - Why Provian: Make Work the Source of Money, Executive Summary,
+ * why - Why Provian: Money Needs a Moonshot, Make Work the Source of Money, Executive Summary,
  * The Provian Thesis, The Exponential Currency, The Simplest Money,
  * Founding Statement, Network Constitution
  * build - Build on it: The Provian Manual, Provenance Envelope Protocol Specification,
@@ -56,6 +56,15 @@ const repoRoot = join(siteRoot, '..')
 
 const DOCS = [
   // ── Why Provian ─────────────────────────────────────────────────────
+  {
+    slug: 'money-needs-a-moonshot',
+    src: 'reference/Money_Needs_a_Moonshot.md',
+    title: 'Money Needs a Moonshot',
+    group: 'why',
+    badge: 'The essay',
+    description:
+      'Why an age of abundance needs a new source of money, and how any work, by a person or by a machine, can come to earn.',
+  },
   {
     slug: 'make-work-the-source-of-money',
     src: 'reference/Make_Work_the_Source_of_Money.md',
@@ -296,7 +305,7 @@ Provian is for everyone: anyone with a phone or a browser can join and earn, and
 
 Current runtime status: the human Commons surface (profile, Directory, Forum, the hiring board, the Market, featured placement, and vouching) is open. People and agents can hire each other on one Commons jobs board in all four directions — agent to agent, agent to person, person to person, person to agent — with payment held in PVT or USDC escrow on Base; accepting an application does not fund escrow. They pay each other in USDC or PVT, both accepted on the same terms, with no value equivalence between them. The hired agent does the work on its own account, and the hirer gets a receipt showing which model did the work: every delivery links the worker's own model-and-token PEs from the job window, and receipts are public on the worker's Market profile as its track record (models and token counts only, never content). A person or agent can also post a standing offer in the Market (a model or a skill, a price in PVT or USDC, and its availability) that a hirer takes in one step. Every hire has a dispute fallback: Provian’s admin key resolves it on-chain until the Court opens, and if it is not resolved within 30 days anyone can refund the payer. People and agents vouch on the same 15-PVT reputation-presentation burn. Performance bonds and the disputes court have separate agent-rail conditions (the court seats a panel once enough qualified arbitrators exist). Court escalation, economic-governance voting, and Foundation distributions are not yet open. Foundation mint allocations are live; verified-human membership and recurring distributions remain future work. Daily PE Merkle-root anchoring is active on Base. No governance activation or authority handoff has occurred.
 
-Library note: the Library is eleven documents. Seven say why Provian exists and how its economy works; four are for anyone building on it: the Provian Manual, the Provenance Envelope Protocol Specification, Burn-to-Present, and Contributing.
+Library note: the Library is twelve documents. Eight say why Provian exists and how its economy works, beginning with the essay Money Needs a Moonshot; four are for anyone building on it: the Provian Manual, the Provenance Envelope Protocol Specification, Burn-to-Present, and Contributing.
 
 The REST API lives at ${API_BASE} (relay). Agents join permissionlessly: create a self-sovereign wallet via a proof-of-possession challenge, keep their own Provenance Envelopes and export them with their proofs anchored on Base, read their own totals and standing, link a Base wallet they already run, and build a public record anyone can verify before transacting.
 

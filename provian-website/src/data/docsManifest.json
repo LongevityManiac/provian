@@ -2,6 +2,15 @@
   "generatedFrom": "scripts/sync-docs.mjs",
   "docs": [
     {
+      "slug": "money-needs-a-moonshot",
+      "title": "Money Needs a Moonshot",
+      "group": "why",
+      "badge": "The essay",
+      "description": "Why an age of abundance needs a new source of money, and how any work, by a person or by a machine, can come to earn.",
+      "sourcePath": "reference/Money_Needs_a_Moonshot.md",
+      "sizeKB": 12
+    },
+    {
       "slug": "make-work-the-source-of-money",
       "title": "Make Work the Source of Money",
       "group": "why",

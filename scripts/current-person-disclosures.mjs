@@ -6,9 +6,17 @@ export const CURRENT_PERSON_DISCLOSURES = Object.freeze({
     "4f03cdb98baf4eec3fe6f8526dfe364910c670fe715164c5b8ad27eef2dc84c8",
     "6d75d877136d26ecc129f2d01049b8a83ffdb5b7ca8918df7032f6c612a17e88"
   ],
+  "provian-website/public/docs-md/money-needs-a-moonshot.md": [
+    "584e92ba2c66f4a5ea4d1ef7e773448a5619fb6388d6995e8d214d0949a614eb",
+    "5a045845177faed25e5eadfeceaf3d959698c52ae293c1cd8a620e85f4259801"
+  ],
   "provian-website/src/content/legal/terms.md": [
     "4f03cdb98baf4eec3fe6f8526dfe364910c670fe715164c5b8ad27eef2dc84c8",
     "6d75d877136d26ecc129f2d01049b8a83ffdb5b7ca8918df7032f6c612a17e88"
+  ],
+  "reference/Money_Needs_a_Moonshot.md": [
+    "584e92ba2c66f4a5ea4d1ef7e773448a5619fb6388d6995e8d214d0949a614eb",
+    "5a045845177faed25e5eadfeceaf3d959698c52ae293c1cd8a620e85f4259801"
   ],
   "src/i18n/legal/en.generated.json": [
     "7037a8d1a606bdf476b9892e687f3c45729beb67823b0248546efc5f856ffeb0",
