@@ -26,7 +26,7 @@ import { useBiometricLabel } from '../../core/security/biometricLabel';
 import { requireBiometric, BiometricNotAvailableError, BiometricAuthError, BiometricRateLimitError } from '../../core/security/requireBiometric';
 import SeedManager from '../../core/wallet/SeedManager';
 import WalletCreationService from '../../core/wallet/WalletCreationService';
-import { onWalletUnlocked, probeRelaySessionAtLock } from '../../core/meter/phoneMeterRuntime';
+import { onWalletUnlocked, primeMailboxKeysAtUnlock, probeRelaySessionAtLock } from '../../core/meter/phoneMeterRuntime';
 import { driveBackupRewrapDue, hasCloudBackup } from '../../core/recovery/cloud/CloudBackupV2';
 import { resolveBackupGate } from '../../core/recovery/cloud/backupRequirement';
 import { landAfterUnlock } from '../../navigation/afterUnlock';
@@ -110,6 +110,7 @@ const WalletLockScreen = ({ navigation }: any) => {
                 // Terms or a Privacy Policy changed since this install accepted them: review and accept first.
                 const termsGate = legalReviewRequired(useWalletStore.getState()) ? 'terms' as const : 'app' as const;
                 const gate = seedUnreadable ? 'restore' : backupGate === 'backup' ? 'backup' : termsGate;
+                if (gate === 'app' || gate === 'terms') await primeMailboxKeysAtUnlock(biometricAction);
                 assertBiometricAction(biometricAction);
                 if (gate !== 'app') clearHomeBalanceVerification();
                 landAfterUnlock(navigation, gate, () => setAuthenticated(true));

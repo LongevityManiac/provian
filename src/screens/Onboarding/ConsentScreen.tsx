@@ -150,7 +150,11 @@ const ConsentScreen = ({ navigation, route }: any) => {
                         // Network Constitution is offered as reading
                         // (link above) and is not required to continue.
                         acceptTos();
-                        if (review) navigation.reset({ index: 0, routes: [{ name: 'MainTabs' }] });
+                        if (review) {
+                            navigation.reset({ index: 0, routes: [{ name: 'MainTabs' }] });
+                            void import('../../core/meter/phoneMeterRuntime')
+                                .then(({ getPhoneMeter }) => getPhoneMeter().afterUnlock()).catch(() => undefined);
+                        }
                         // A phrase the web app already received (the QR handoff) goes on to the restore.
                         else if (restoreNext === 'ImportRecoveryPhrase' && typeof route?.params?.restoredMnemonic === 'string') navigation.replace(restoreNext, { restoredMnemonic: route.params.restoredMnemonic, restoredFrom: route.params.restoredFrom === 'passkey' ? 'passkey' : 'handoff' });
                         else if (restoreNext) navigation.replace(restoreNext);

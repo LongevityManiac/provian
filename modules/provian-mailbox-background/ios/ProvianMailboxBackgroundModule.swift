@@ -25,12 +25,15 @@ private final class MailboxProcessing {
     let requestGeneration = cancelGeneration
     BGTaskScheduler.shared.getPendingTaskRequests { requests in
       DispatchQueue.main.async {
-        guard requestGeneration == self.cancelGeneration,
-              !requests.contains(where: { $0.identifier == Self.identifier }) else { return }
+        guard requestGeneration == self.cancelGeneration else { return }
+        let earliestStart = Date(timeIntervalSinceNow: retry ? 15 * 60 : 24 * 60 * 60)
+        if let pending = requests.first(where: { $0.identifier == Self.identifier }) {
+          guard retry, let scheduled = pending.earliestBeginDate, scheduled > earliestStart else { return }
+        }
         let request = BGProcessingTaskRequest(identifier: Self.identifier)
         request.requiresNetworkConnectivity = true
         request.requiresExternalPower = true
-        request.earliestBeginDate = Date(timeIntervalSinceNow: retry ? 15 * 60 : 24 * 60 * 60)
+        request.earliestBeginDate = earliestStart
         do {
           try BGTaskScheduler.shared.submit(request)
         } catch {

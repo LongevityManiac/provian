@@ -140,7 +140,8 @@ describe('wiring', () => {
     it('review mode accepts into the app and cannot be backed out of', () => {
         const s = read('screens/Onboarding/ConsentScreen.tsx');
         expect(s).toContain("{review ? <View style={styles.headerSpacer} /> : <BackButton onPress={() => navigation.goBack()} />}");
-        expect(s).toContain("if (review) navigation.reset({ index: 0, routes: [{ name: 'MainTabs' }] });");
+        expect(s).toMatch(/if \(review\) \{\s*navigation\.reset\(\{ index: 0, routes: \[\{ name: 'MainTabs' \}\] \}\);/);
+        expect(s).toContain('getPhoneMeter().afterUnlock()');
     });
 
     it('restore reads the version-aware acceptance, not the timestamp', () => {

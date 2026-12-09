@@ -341,6 +341,40 @@ export class PeCloudBackup {
         return this.running;
     }
 
+    /** Commit only the received files needed for a mailbox acknowledgement. */
+    async checkpointMailbox(paths: readonly string[], signal?: AbortSignal): Promise<boolean> {
+        const { store, cloud, keys } = this.options;
+        if (signal?.aborted || !(await cloud.available())) return false;
+        const key = await keys.current({ allowPrompt: false });
+        if (!key) return false;
+
+        const files: Record<string, CloudIndexEntry> = {};
+        const uploaded: { path: string; gen: number }[] = [];
+        const budget = this.options.budget?.() ?? cpuBudget();
+        for (const path of new Set(paths)) {
+            await budget.pace();
+            if (signal?.aborted || !/^received\/[^/]+\/[^/]+\.json$/.test(path)) return false;
+            const gen = store.genOf(path);
+            const text = await store.files.read(path);
+            if (text === null) return false;
+            const sha = await this.hashText(text);
+            const name = `pe_object_${bytesToHex(this.options.randomBytes(24))}`;
+            await cloud.write(name, encryptFile(key.key, name, text, this.options.randomBytes(12)));
+            files[name] = { path, sha256: sha, bytes: utf8ToBytes(text).length, written_at_ms: this.now() };
+            uploaded.push({ path, gen });
+        }
+        if (signal?.aborted || uploaded.length === 0) return false;
+        await this.publishSnapshot(key, { files, updated_at_ms: this.now() });
+        await store.markUploaded(uploaded);
+        return true;
+    }
+
+    private async publishSnapshot(key: BackupKey, index: CloudIndex): Promise<void> {
+        const name = `${PE_BACKUP_MANIFEST_PREFIX}${bytesToHex(this.options.randomBytes(24))}`;
+        await this.options.cloud.write(name, encryptIndex(key, index, this.options.randomBytes(12), name));
+        this.snapshotCache.set(name, { index, salt: key.saltHex, keyId: keyIdOf(key.key) });
+    }
+
     private async backupOnce(options: { readonly allowPrompt: boolean; readonly biometricAction?: BiometricAction }): Promise<BackupReport> {
         const { store, cloud, keys } = this.options;
         const startedAt = this.now();
@@ -413,10 +447,7 @@ export class PeCloudBackup {
         // Publish last. A crash before this point leaves only unreachable new objects, never
         // damages a successful backup. Each phone/attempt has its own name (no lost update).
         if (written > 0 || dirty.size > 0 || committed.indexes.length === 0) {
-            const name = `${PE_BACKUP_MANIFEST_PREFIX}${bytesToHex(this.options.randomBytes(24))}`;
-            await cloud.write(name, encryptIndex(key, nextIndex, this.options.randomBytes(12), name));
-            // This session wrote it, so it never needs reading back.
-            this.snapshotCache.set(name, { index: nextIndex, salt: key.saltHex, keyId: keyIdOf(key.key) });
+            await this.publishSnapshot(key, nextIndex);
         }
         // Only now — every file and the index that names it are in the cloud.
         await store.markUploaded(uploaded);

@@ -503,6 +503,17 @@ class PECloudSync {
         }, biometricAction);
     }
 
+    /** Prepare the existing backup key during unlock without contacting the cloud. */
+    async primeLocalArchiveKey(action: BiometricAction): Promise<void> {
+        if (this.encryptionKey) return;
+        const salt = await AsyncStorage.getItem(STORAGE_KEYS.encryptionSalt);
+        if (!salt || !isBiometricActionValid(action)) return;
+        const key = await this.getArchiveKeyForSalt(salt, { allowPrompt: false }, action);
+        if (key && isBiometricActionValid(action) && salt === await AsyncStorage.getItem(STORAGE_KEYS.encryptionSalt)) {
+            this.encryptionKey = key;
+        }
+    }
+
     /** Use this salt + key from now on (the backup this phone joined or restored from). */
     async adoptArchiveKey(saltHex: string, keyHex: string): Promise<void> {
         await AsyncStorage.setItem(STORAGE_KEYS.encryptionSalt, saltHex);

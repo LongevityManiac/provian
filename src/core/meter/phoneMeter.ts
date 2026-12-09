@@ -23,7 +23,7 @@ import { preflightPresentationProofs, type EthCall, type PresentationProofInput 
 import type { ProvenanceEnvelope } from '../provenance/types';
 import { buildPhonePeV2, type HardwareWitnessProvider, type PeSigner } from './phonePeBuilder';
 import { PhonePeStore, type MeterBatchReceiptWire, type MeterHalt } from './phonePeStore';
-import { backupCompleted, PhoneBatcher, type MailboxProgress, type MeterLog } from './phoneBatcher';
+import { PhoneBatcher, type MailboxProgress, type MeterLog } from './phoneBatcher';
 import { PeCloudBackup, type BackupKeyProvider, type BackupReport, type BackupStatus, type RestoreReport } from './peCloudBackup';
 import type { CloudFileTransport } from './cloudFiles';
 import type { MeterFiles } from './meterFiles';
@@ -358,9 +358,7 @@ export class PhoneMeter {
             now: this.now,
             messageSecretKey: () => this.deps.messageSecretKey({ allowPrompt: this.deps.isForeground() && this.unlocked() }),
             openBox: (secret, box) => this.deps.openBox(secret, box),
-            // fresh: the drain acknowledges only what this backup carried, so it must include the page just filed.
-            // The batcher runs inside a section, so it backs up through the unlocked form.
-            backupNow: async () => backupCompleted(await this.backupInside({ allowPrompt: false, fresh: true })),
+            backupNow: (paths, signal) => this.backup.checkpointMailbox(paths, signal),
             onMailboxProgress: (progress) => {
                 this.filingValue = progress;
                 this.emit();

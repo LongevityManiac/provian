@@ -256,6 +256,20 @@ export function renewRejectedSessionAfterUnlock(address: string | null, relay?: 
 }
 
 export const UNLOCK_MAINTENANCE_TIMEOUT_MS = 6_000;
+const MAILBOX_UNLOCK_KEY_BUDGET_MS = 1_000;
+
+/** Use the current biometric approval to prepare only local keys before the phone can be put away. */
+export async function primeMailboxKeysAtUnlock(action: BiometricAction): Promise<void> {
+    if (!isBiometricActionValid(action)) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const work = Promise.allSettled([
+        import('../commons/threadCrypto').then(({ getMessageKeyPair }) => getMessageKeyPair(mailboxKeyReason(), action)),
+        import('../provenance/PECloudSync').then(({ default: backup }) => backup.primeLocalArchiveKey(action)),
+    ]);
+    const deadline = new Promise<void>(resolve => { timer = setTimeout(resolve, MAILBOX_UNLOCK_KEY_BUDGET_MS); });
+    await Promise.race([work, deadline]).finally(() => clearTimeout(timer));
+}
+
 /**
  * The longest any one unlock-maintenance step may run, counted from the unlock. A step still
  * running then is abandoned and reported; every step runs again at the next unlock, and the

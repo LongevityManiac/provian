@@ -102,12 +102,10 @@ export interface PhoneBatcherOptions {
     /** Open one sealed box (thread-crypto format). Returns null on a wrong key / tamper. */
     readonly openBox?: (secret: Uint8Array, boxB64u: string) => string | null;
     /**
-     * Back the store up to the person's cloud now. True only when a backup run COMPLETED
-     * ({@link backupCompleted}): a completed run uploads every record file whose contents no
-     * committed snapshot holds, dirty-marked or not, and publishes the snapshot naming them. Mailbox
-     * items are acknowledged only after such a run, and only those whose own file is not pending.
+     * Commit the mailbox files to the person's cloud, including files without dirty marks.
+     * Acknowledge a record only once the snapshot is committed and its file has no pending changes.
      */
-    readonly backupNow?: () => Promise<boolean>;
+    readonly backupNow?: (paths: readonly string[], signal?: AbortSignal) => Promise<boolean>;
     /**
      * Paces the meter's long walks (the mailbox drain, received proofs) by elapsed time so they never
      * hold the JS thread past one slice (default `cpuBudget()`, a fresh budget per walk). Tests may inject.
@@ -784,7 +782,10 @@ export class PhoneBatcher {
             // completed run proves that (a clean mark alone does not: a mark lost to a crash reads
             // clean); within it each filed item is judged by its own file, so another record still
             // pending elsewhere in the store (one written during this backup) does not hold the batch back.
-            const completed = this.options.backupNow ? await this.options.backupNow().catch(() => false) : false;
+            const paths = [...new Set(batch.map(({ path }) => path).filter(Boolean))];
+            const completed = paths.length > 0 && this.options.backupNow
+                ? await this.options.backupNow(paths, options.signal).catch(() => false)
+                : false;
             const ackIds = completed ? batch.filter((f) => f.path !== '' && !this.store.isDirty(f.path)).map((f) => f.mailbox_id) : [];
             if (ackIds.length < batch.length) skipped = 'not_backed_up';
             if (ackIds.length > 0) {
@@ -872,11 +873,6 @@ export class PhoneBatcher {
         if (refused > 0) this.log('warn', 'pe meter: mailbox items that could not be opened, were not JSON, or did not match the PE they name were left on the relay', { refused });
         return { ok: reachedEnd && !ackFailed && !retryWithOriginal && !options.signal?.aborted, received, acked, skipped, refused };
     }
-}
-
-/** A backup run finished: every record file is in the cloud under a published snapshot. */
-export function backupCompleted(report: { readonly state: string }): boolean {
-    return report.state === 'ok';
 }
 
 export const MAILBOX_PAGE_SIZE = 100;

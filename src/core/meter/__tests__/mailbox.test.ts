@@ -8,7 +8,6 @@
  * `sealToKey`, loaded from the backend tree) and opened by the app's `openThreadMessage`, so the
  * test is a byte-compatibility check between the two implementations, plus a pinned vector.
  */
-import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi, beforeAll } from 'vitest';
 import { resolve } from 'node:path';
 
@@ -22,7 +21,7 @@ vi.mock('../../wallet/SeedManager', () => ({
 
 import { getMessageKeyPair, openThreadMessage } from '../../commons/threadCrypto';
 import { peHashOf, PE_V2_SCHEMA, type PeV2 } from '../meter-wire';
-import { backupCompleted, MAILBOX_BACKUP_EVERY_ITEMS, MAILBOX_PAGE_SIZE, mailboxDelayAfter, METER_MAILBOX_INTERVAL_MS, METER_MAILBOX_RETRY_MS, openMailboxItem, PhoneBatcher } from '../phoneBatcher';
+import { MAILBOX_BACKUP_EVERY_ITEMS, MAILBOX_PAGE_SIZE, mailboxDelayAfter, METER_MAILBOX_INTERVAL_MS, METER_MAILBOX_RETRY_MS, openMailboxItem, PhoneBatcher } from '../phoneBatcher';
 import { randomBytes } from '@noble/hashes/utils';
 import { MemoryCloudFiles } from '../cloudFiles';
 import { MemoryMeterFiles } from '../meterFiles';
@@ -117,7 +116,7 @@ describe('openMailboxItem', () => {
     });
 });
 
-function drainer(relay: FakeRelay, store: Awaited<ReturnType<typeof openStore>>['store'], backup: () => Promise<boolean>, order: string[]) {
+function drainer(relay: FakeRelay, store: Awaited<ReturnType<typeof openStore>>['store'], backup: (paths: readonly string[], signal?: AbortSignal) => Promise<boolean>, order: string[]) {
     return new PhoneBatcher({
         store,
         transport: {
@@ -130,7 +129,7 @@ function drainer(relay: FakeRelay, store: Awaited<ReturnType<typeof openStore>>[
         },
         messageSecretKey: async () => kp.secretKey,
         openBox: openThreadMessage,
-        backupNow: async () => { order.push('backup'); return backup(); },
+        backupNow: async (paths, signal) => { order.push('backup'); return backup(paths, signal); },
     });
 }
 
@@ -269,10 +268,16 @@ describe('drain: file → back up → THEN acknowledge', () => {
             relay.mailbox = pes.map((pe, i) => item(`m${i + 1}`, pe, seal(JSON.stringify(pe))));
             const cloud = new MemoryCloudFiles();
             if (mode === 'cloud_unavailable') cloud.online = false;
-            if (mode === 'failed') cloud.failWritesMatching = /.*/;
+            if (mode === 'failed') cloud.failWritesMatching = /^pe_snapshot_/;
             const key = await deriveArchiveKey(MNEMONIC, 'ab'.repeat(16));
             const backup = new PeCloudBackup({ store, cloud, keys: { current: async () => ({ saltHex: 'ab'.repeat(16), key }), forSalt: async () => key, adopt: async () => undefined }, randomBytes: (n) => randomBytes(n) });
-            const report = await drainer(relay, store, async () => backupCompleted(await backup.backup({ allowPrompt: false, fresh: true })), []).drainMailbox();
+            await recordPes(store, 1);
+            const allRecordPaths = vi.spyOn(store, 'allRecordPaths');
+            const listCloudSnapshots = vi.spyOn(cloud, 'list');
+            const report = await drainer(relay, store, (paths, signal) => backup.checkpointMailbox(paths, signal), []).drainMailbox();
+            expect(allRecordPaths).not.toHaveBeenCalled();
+            expect(listCloudSnapshots).not.toHaveBeenCalled();
+            expect(store.pendingUploadCount()).toBeGreaterThan(0);
             if (mode === 'ok') {
                 expect(report.acked).toBe(2);
                 // The acknowledged PEs are really in the cloud: a new phone restores both from it alone.
@@ -280,6 +285,7 @@ describe('drain: file → back up → THEN acknowledge', () => {
                 const keysAgain = { current: async () => ({ saltHex: 'ab'.repeat(16), key }), forSalt: async () => key, adopt: async () => undefined };
                 const back = await new PeCloudBackup({ store: restored.store, cloud, keys: keysAgain, randomBytes: (n) => randomBytes(n) }).restore();
                 expect(back.received).toBe(2);
+                expect(back.devices).toEqual([]);
             } else {
                 expect(report.acked).toBe(0);
                 expect(relay.acked).toEqual([]);
@@ -577,15 +583,5 @@ describe('a skipped drain never consumes the day ', () => {
         expect(mailboxDelayAfter({ ok: true, received: 0, acked: 0, skipped: 'no_key', refused: 0 })).toBe(METER_MAILBOX_RETRY_MS);
         expect(mailboxDelayAfter({ ok: true, received: 1, acked: 0, skipped: 'not_backed_up', refused: 0 })).toBe(METER_MAILBOX_RETRY_MS);
         expect(mailboxDelayAfter({ ok: false, received: 0, acked: 0, skipped: null, refused: 0 })).toBe(METER_MAILBOX_RETRY_MS);
-    });
-});
-
-describe('the drain backs up what it just filed (findings, review of the first live unlock)', () => {
-    it('RED: the phone meter hands the drain a fresh backup, never the scheduled run already in flight', () => {
-        // Live 2026-10-23: one unlock filed 199 of 1,625, then the drain got the foreground backup's
-        // earlier result back, saw its page still pending, and stopped for an hour.
-        const src = readFileSync(resolve(__dirname, '../phoneMeter.ts'), 'utf8');
-        expect(src).toMatch(/backupNow: async \(\) => backupCompleted\(await this\.backupInside\(\{ allowPrompt: false, fresh: true \}\)\),/);
-        expect(src).toMatch(/this\.backup\.backup\(\{ allowPrompt, biometricAction: options\.biometricAction, fresh: options\.fresh \}\)/);
     });
 });
