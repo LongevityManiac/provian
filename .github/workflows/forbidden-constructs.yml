@@ -16,9 +16,10 @@ on:
     - cron: '23 9 * * *'  # 09:23 UTC = 03:23 CST / 04:23 CDT, off the top of the hour — nightly registry run vs master
   workflow_dispatch:
 
+# A dispatch on master can overlap its nightly run. Only a newer PR run supersedes an active run.
 concurrency:
-  group: forbidden-constructs-${{ github.ref }}
-  cancel-in-progress: true
+  group: forbidden-constructs-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Least-privilege default token for every job; a job that needs more declares its own.
 permissions:
