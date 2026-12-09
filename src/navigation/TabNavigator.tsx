@@ -14,23 +14,51 @@ import { ChatHomeScreen } from '../screens/Chat';
 import CommonsDashboard from '../screens/Commons/CommonsDashboard';
 import type { TabParamList } from './types';
 import { useAttentionCount } from '../core/attention/useAttentionCount';
+import { startVisibleInterval, subscribeAppRefresh } from '../core/refresh/refreshTriggers';
+import { requestAttentionRefresh } from '../core/attention/attentionRefresh';
+import RelayAPIService from '../services/RelayAPIService';
+import { useWalletStore } from '../store/walletStore';
 import { usePendingThreadDraftFlush } from '../core/commons/usePendingThreadDraftFlush';
 import useCommonsStore from '../store/commonsStore';
 import { publishNavBadges, useIsDesktop } from '../platform/desktopLayout';
 
 /** the Commons Inbox count (messages, replies to you, publish requests) for the Commons-tab
- * badge. Refreshes on mount + every 60s; each source degrades on its own. */
+ * badge. Each source degrades on its own. */
 function useCommonsInboxCount(): number {
     const count = useCommonsStore((s) => s.inboxUnread);
     const refresh = useCommonsStore((s) => s.refreshNotifications);
     React.useEffect(() => {
         void refresh();
-        const id = setInterval(() => { void refresh(); }, 60000);
-        return () => clearInterval(id);
+        return subscribeAppRefresh(() => { void refresh(); });
     }, [refresh]);
     return count;
 }
 
+/** The web tab has no native push. Watch only the payment approval signal at its existing cadence. */
+function useWebApprovalSignal(): void {
+    const address = useWalletStore(state => state.address);
+    React.useEffect(() => {
+        if (Platform.OS !== 'web' || !address) return;
+        let current: number | null = null;
+        let closed = false;
+        let checking = false;
+        const check = () => {
+            if (closed || checking) return;
+            checking = true;
+            void RelayAPIService.getWalletApprovalSignal().then((version) => {
+                if (closed || version === null || useWalletStore.getState().address !== address) return;
+                if (version !== current && version > 0) requestAttentionRefresh(true);
+                current = version;
+            }).catch(() => undefined).finally(() => { checking = false; });
+        };
+        check();
+        const stop = startVisibleInterval(check, 30_000);
+        return () => {
+            closed = true;
+            stop();
+        };
+    }, [address]);
+}
 
 const Tab = createBottomTabNavigator<TabParamList>();
 
@@ -211,7 +239,8 @@ const tabStyles = StyleSheet.create({
 });
 
 const TabNavigator = () => {
-    // / item 4: the same shared count as the Dashboard bell (mount, 30 s, foreground, push).
+    useWebApprovalSignal();
+    // The tab and Dashboard bell share the same attention count and refresh signals.
     const { count: attentionCount } = useAttentionCount();
     const commonsInboxCount = useCommonsInboxCount();
     // Kept Commons drafts send themselves once the recipient's message key appears.

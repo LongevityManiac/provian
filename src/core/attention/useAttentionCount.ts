@@ -1,7 +1,7 @@
 /**
  * useAttentionCount (item 4) — the ONE attention count the Dashboard bell and the Wallet-tab badge
- * both show. It loads on mount, every 30 s, whenever the app returns to the foreground, and whenever
- * anything calls `requestAttentionRefresh()` (a received push, an item accepted/declined/resolved).
+ * both show. It loads on mount, foreground/focus and refresh signals, with a five-minute
+ * background refresh for visible web tabs.
  * Concurrent consumers share one in-flight load, so the bell and the tab badge never disagree and
  * never double the relay traffic. Opens on the count saved for this wallet and degrades to the last
  * known count (0 when nothing was ever saved).
@@ -13,13 +13,11 @@
  * it applied, so an older load resolving late can never put a pre-mutation count back.
  */
 import React from 'react';
-import { AppState, type AppStateStatus } from 'react-native';
 import { loadAttention, type AttentionSnapshot } from './attention';
-import { attentionRefreshGeneration, onAttentionRefresh } from './attentionRefresh';
+import { attentionRefreshGeneration } from './attentionRefresh';
+import { subscribeAppRefresh } from '../refresh/refreshTriggers';
 import { isSavedCount, readWalletTop, saveWalletTop } from '../wallet/walletTopCache';
 import { useWalletStore } from '../../store/walletStore';
-
-const POLL_MS = 30_000;
 
 /** A load's result with its start order (monotonic per process) and the wallet it was read for. */
 export interface SequencedAttention {
@@ -159,16 +157,10 @@ export function useAttentionCount(): { count: number; refresh: () => void } {
     React.useEffect(() => {
         controller.current!.setActive(true);
         refresh();
-        const id = setInterval(refresh, POLL_MS);
-        const unsubscribe = onAttentionRefresh(refresh);
-        const appStateSub = AppState.addEventListener('change', (state: AppStateStatus) => {
-            if (state === 'active') refresh();
-        });
+        const unsubscribe = subscribeAppRefresh(refresh);
         return () => {
             controller.current!.setActive(false);
-            clearInterval(id);
             unsubscribe();
-            appStateSub.remove();
         };
     }, [refresh]);
 

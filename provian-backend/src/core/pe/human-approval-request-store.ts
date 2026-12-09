@@ -2,16 +2,32 @@
  * Firestore + push for the agent-initiated human-approval request. The pure
  * rules live in ./human-approval-request; this is the thin IO layer both routers use.
  */
-import type { Firestore } from 'firebase-admin/firestore';
+import { FieldValue, type Firestore } from 'firebase-admin/firestore';
 import { sendPush, pruneUserTokens } from '../notifications/pushDispatcher';
+import { privateStorageId } from '../provenance/private-store';
 import {
   HUMAN_APPROVAL_REQUESTS_COLLECTION,
   type HumanApprovalRequestRecord,
   type ApprovalRequestStatus,
 } from './human-approval-request';
 
-export async function writeApprovalRequest(db: Pick<Firestore, 'collection'>, record: HumanApprovalRequestRecord): Promise<void> {
-  await db.collection(HUMAN_APPROVAL_REQUESTS_COLLECTION).doc(record.request_id).set(record);
+const APPROVAL_SIGNAL_HEADS = 'human_approval_signal_heads_v1';
+
+export function approvalSignalRef(db: Pick<Firestore, 'collection'>, humanUserId: string): FirebaseFirestore.DocumentReference {
+  return db.collection(APPROVAL_SIGNAL_HEADS).doc(privateStorageId(APPROVAL_SIGNAL_HEADS, humanUserId));
+}
+
+export async function writeApprovalRequest(db: Firestore, record: HumanApprovalRequestRecord): Promise<void> {
+  const batch = db.batch();
+  batch.set(db.collection(HUMAN_APPROVAL_REQUESTS_COLLECTION).doc(record.request_id), record);
+  batch.set(approvalSignalRef(db, record.human_user_id), { version: FieldValue.increment(1) }, { merge: true });
+  await batch.commit();
+}
+
+/** The head uses an opaque recipient ID and is read only under wallet authentication. */
+export async function readApprovalSignal(db: Pick<Firestore, 'collection'>, humanUserId: string): Promise<number> {
+  const version: unknown = (await approvalSignalRef(db, humanUserId).get()).data()?.version;
+  return typeof version === 'number' && Number.isSafeInteger(version) && version >= 0 ? version : 0;
 }
 
 /** Pending, unexpired requests for the linked human — WITH the description text (Tier-3, this human only). */
@@ -73,6 +89,7 @@ export async function resolveApprovalRequest(
       ...rec, status: 'satisfied', satisfied_by_pe_id: params.approvalPeId, decision: params.decision,
     };
     txn.set(ref, updated);
+    txn.set(approvalSignalRef(db, params.humanUserId), { version: FieldValue.increment(1) }, { merge: true });
     out = { ok: true, record: updated };
   });
   return out;

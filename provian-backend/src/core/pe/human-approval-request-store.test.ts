@@ -5,7 +5,7 @@
  * into a mint by resolving it first. The first case is the RED control: a live request resolves.
  */
 import { createFakeFirestore } from '../pvt/__test-helpers__/fake-firestore';
-import { resolveApprovalRequest } from './human-approval-request-store';
+import { readApprovalSignal, resolveApprovalRequest, writeApprovalRequest } from './human-approval-request-store';
 import { buildApprovalRequest, HUMAN_APPROVAL_REQUESTS_COLLECTION, type HumanApprovalRequestRecord } from './human-approval-request';
 
 const NOW = 1_790_000_000_000;
@@ -45,4 +45,15 @@ describe('resolveApprovalRequest — only a live request can be answered', () =>
     const out = await resolve();
     expect(out.ok && out.record.satisfied_by_pe_id).toBe('pe_0');
   });
+});
+
+it('commits a private approval request and its owner-scoped signal together', async () => {
+  process.env.RELAY_SIGNING_KEY ??= 'approval-signal-fixture-key';
+  const { db, rec } = setup();
+  const firestore = db as unknown as FirebaseFirestore.Firestore;
+  expect(await readApprovalSignal(firestore, rec.human_user_id)).toBe(0);
+  await writeApprovalRequest(firestore, rec);
+  expect(await readApprovalSignal(firestore, rec.human_user_id)).toBe(1);
+  expect(await readApprovalSignal(firestore, 'another_user')).toBe(0);
+  expect(db.store.get(`${HUMAN_APPROVAL_REQUESTS_COLLECTION}/${rec.request_id}`)).toEqual(rec);
 });

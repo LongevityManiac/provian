@@ -423,7 +423,9 @@ class NotificationService {
 
         // Item 4: any push may add (or resolve) something that needs the human, so the bell and
         // the tab badge reload now rather than at the next Dashboard focus.
-        requestAttentionRefresh();
+        const immediate = data?.type === 'human_approval_request' ||
+            data?.type === 'transaction_received' || data?.type === 'swap_completed';
+        requestAttentionRefresh(immediate);
 
         // Notify all handlers
         this.handlers.forEach(handler => handler(data));

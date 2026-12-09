@@ -28,6 +28,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect } from '@react-navigation/native';
+import { subscribeAppRefresh } from '../../core/refresh/refreshTriggers';
 import { COLORS, GRADIENTS, SPACING, BORDER_RADIUS, SHADOWS } from '../../constants/theme';
 import { Ionicons } from '@expo/vector-icons';
 import type { AgentHubScreenProps } from '../../navigation/types';
@@ -133,13 +134,8 @@ export default function AgentHubScreen({ navigation }: AgentHubScreenProps) {
 
     useFocusEffect(
         useCallback(() => {
-            loadData();
-            // Capture health does not need a five-second poll. The old interval
-            // was shorter than this endpoint's observed 7–23 s response time and
-            // stacked overlapping reads until Cloud Run returned 503. Coalescing
-            // above is the safety net; 30 s is the humane refresh cadence.
-            const interval = setInterval(loadData, 30_000);
-            return () => clearInterval(interval);
+            void loadData();
+            return subscribeAppRefresh(() => { void loadData(); });
         }, [loadData])
     );
 

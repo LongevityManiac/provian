@@ -25,10 +25,10 @@ describe(' linked-agent truth wiring', () => {
         expect(agentHub).toContain('getLinkedAgents({ throwOnError: true })');
     });
 
-    it('coalesces rich Agent Hub loads and no longer polls faster than the old endpoint latency', () => {
+    it('coalesces rich Agent Hub loads on the shared app refresh triggers', () => {
         expect(agentHub).toContain('if (loadInFlight.current) return loadInFlight.current;');
-        expect(agentHub).toContain('setInterval(loadData, 30_000)');
-        expect(agentHub).not.toContain('setInterval(loadData, 5000)');
+        expect(agentHub).toContain('subscribeAppRefresh(() => { void loadData(); })');
+        expect(agentHub).not.toContain('setInterval(loadData');
     });
 
     it('the relay identity response exits before PE-count enrichment', () => {

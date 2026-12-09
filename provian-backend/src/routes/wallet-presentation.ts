@@ -28,7 +28,7 @@ import type { Firestore } from 'firebase-admin/firestore';
 import { recordFirstPartyBurn, BURN_RECORD_MAX_WAIT_MS } from '../core/presentation/burn-record';
 import { resolveHumanWallet, resolveHumanPrincipal } from '../core/presentation/principal';
 import { computeActorVocabulary, isVocabularyUnavailableError, selfViewOfVocabulary, STANDING_FIELD_PREFIX } from '../core/presentation/vocabulary';
-import { listPendingRequestsForHuman, resolveApprovalRequest } from '../core/pe/human-approval-request-store';
+import { listPendingRequestsForHuman, readApprovalSignal, resolveApprovalRequest } from '../core/pe/human-approval-request-store';
 import { toHumanFacingRequest as toHumanFacingPresentationRequest } from '../core/pe/presentation-request';
 import {
   listPendingRequestsForHuman as listPendingPresentationRequestsForHuman,
@@ -260,6 +260,17 @@ export function createWalletPresentationRouter(deps: WalletPresentationDeps): Ro
     } catch (error) {
       console.error('[WalletPresentation] recovery-anchor publish error:', error);
       res.status(500).json({ error: 'Failed to publish recovery anchor' });
+    }
+  });
+
+  router.get('/approval-requests/signal', async (req: Request, res: Response): Promise<void> => {
+    try {
+      const userId = req.user?.id;
+      if (!userId) { res.status(401).json({ error: 'Authentication required' }); return; }
+      res.set('Cache-Control', 'no-store').json({ version: await readApprovalSignal(deps.db, userId) });
+    } catch (error) {
+      console.error('[WalletPresentation] approval signal read failed:', error);
+      res.status(500).json({ error: 'Failed to read approval signal' });
     }
   });
 

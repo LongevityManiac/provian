@@ -9,7 +9,7 @@
  * Deliberately dependency-free: NotificationService imports this, and RelayAPIService imports
  * NotificationService, so this module must not import RelayAPIService (or anything that does).
  */
-type Listener = () => void;
+type Listener = (immediate: boolean) => void;
 
 const listeners = new Set<Listener>();
 
@@ -27,11 +27,11 @@ export function attentionRefreshGeneration(): number {
 }
 
 /** Ask every mounted attention count to reload from a load that begins now. Never throws. */
-export function requestAttentionRefresh(): void {
+export function requestAttentionRefresh(immediate = false): void {
     refreshGeneration += 1;
     for (const listener of [...listeners]) {
         try {
-            listener();
+            listener(immediate);
         } catch {
             // A listener's failure never blocks the others.
         }

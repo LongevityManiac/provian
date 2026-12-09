@@ -893,6 +893,7 @@ class RelayAPIService {
     async setAuthSecret(secret: string, userId: string): Promise<void> {
         // New credentials: nothing has rejected them yet.
         this.relaySessionRejectedFlag = false;
+        if (this.authToken !== secret || this.userId !== userId) this.pushRegistration = null;
         if (this.userId !== null && this.userId !== userId) {
             // Never carry one human's linked-agent display state into another
             // wallet identity on the same device.
@@ -916,6 +917,7 @@ class RelayAPIService {
     async clearRelayCredentials(): Promise<void> {
         this.authToken = null;
         this.userId = null;
+        this.pushRegistration = null;
         this.linkedAgentsCache = null;
         this.linkedAgentIdentitiesCache = null;
         await SecureStore.deleteItemAsync(AUTH_SECRET_KEY).catch(() => undefined);
@@ -1438,11 +1440,29 @@ class RelayAPIService {
      * non-critical and never throws; the worst-case outcome is that
      * push notifications are missed until the next registration attempt.
      */
+    private pushRegistration: { userId: string; token: string; language: string; completedAt: number; done: Promise<void> } | null = null;
+
     async registerFCMToken(fcmToken: string, biometricAction?: BiometricAction): Promise<void> {
         const userId = await this.getUserId();
         if (!userId) {
             throw new Error('User not registered');
         }
+        const language = i18next.resolvedLanguage ?? i18next.language ?? 'en';
+        const prior = this.pushRegistration;
+        if (prior?.userId === userId && prior.token === fcmToken && prior.language === language &&
+            (prior.completedAt === 0 || Date.now() - prior.completedAt < 24 * 60 * 60 * 1000)) return prior.done;
+
+        const current = { userId, token: fcmToken, language, completedAt: 0, done: Promise.resolve() };
+        this.pushRegistration = current;
+        current.done = this.postPushRegistration(userId, fcmToken, language, biometricAction).then(ok => {
+            if (this.pushRegistration !== current) return;
+            if (ok) current.completedAt = Date.now();
+            else this.pushRegistration = null;
+        });
+        return current.done;
+    }
+
+    private async postPushRegistration(userId: string, fcmToken: string, language: string, biometricAction?: BiometricAction): Promise<boolean> {
 
         const maxAttempts = 3;
         const backoffMs = [1000, 2000, 4000];
@@ -1456,7 +1476,7 @@ class RelayAPIService {
                     `/v1/users/${userId}/fcm-token`,
                     {
                         method: 'POST',
-                        body: JSON.stringify({ fcm_token: fcmToken, language: i18next.resolvedLanguage ?? i18next.language ?? 'en' }),
+                        body: JSON.stringify({ fcm_token: fcmToken, language }),
                     }, undefined, biometricAction
                 );
 
@@ -1472,7 +1492,7 @@ class RelayAPIService {
                         console.warn(
                             '[RelayAPI] FCM token registration rate-limited (429); backing off until the next token event',
                         );
-                        return;
+                        return false;
                     }
                 }
             } catch (err) {
@@ -1485,7 +1505,7 @@ class RelayAPIService {
                 } else {
                     console.log('[RelayAPI] FCM token registered');
                 }
-                return;
+                return true;
             }
 
             if (attempt < maxAttempts) {
@@ -1499,6 +1519,7 @@ class RelayAPIService {
                 );
             }
         }
+        return false;
     }
 
     /**
@@ -3652,6 +3673,16 @@ class RelayAPIService {
             if (opts?.throwOnError) throw error;
             return [];
         }
+    }
+
+    /** Small foreground signal for browsers without native wallet push. */
+    async getWalletApprovalSignal(): Promise<number | null> {
+        const response = await this.makeAuthenticatedRequest('/v1/wallet/approval-requests/signal', {
+            headers: { 'Cache-Control': 'no-store' },
+        }, false);
+        if (!response.ok) return null;
+        const { version } = await response.json() as { version?: unknown };
+        return typeof version === 'number' && Number.isSafeInteger(version) && version >= 0 ? version : null;
     }
 
     /**
