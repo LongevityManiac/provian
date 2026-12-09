@@ -12,7 +12,7 @@ const digest = (secret: string) => createHash('sha256').update(secret).digest('h
 const deviceKey = (device: string) => digest(device).slice(0, 40);
 type Grant = { hash: string; issued_at?: number; expires_at?: number; device_scope: boolean; cloud_backup?: boolean };
 type Principal = { userId: string; deviceId: string; cloudBackup: boolean };
-const readPasses = new ReadPassStore<Principal>(20_000);
+const readPasses = new ReadPassStore<Principal & { expiresAt?: number }>(20_000);
 
 /** The token includes a lookup label. Only its independent random verifier is secret. */
 export async function issueMailboxCredential(
@@ -56,7 +56,9 @@ export async function verifyMailboxCredential(
   const passKey = credentialPassKey(match[0]);
   if (readOnly && readPassEnabled()) {
     const pass = readPasses.get(passKey, now);
-    if (pass) return pass;
+    if (pass && (pass.expiresAt === undefined || pass.expiresAt > now)) {
+      return { userId: pass.userId, deviceId: pass.deviceId, cloudBackup: pass.cloudBackup };
+    }
   }
   const auth = await db.collection('auth_secrets').doc(userId).get();
   if (!auth.exists || auth.get(ACCOUNT_DELETION_FENCE) === true) return null;
