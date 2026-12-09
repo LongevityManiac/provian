@@ -12,6 +12,7 @@
  * C. A refusal that is not the burn's fault still records the burn and reports it back, so a
  * retry presents it instead of burning again.
  */
+import { queryFixtureRows, type FakeQueryOp } from '../pvt/__test-helpers__/fake-firestore';
 import crypto from 'crypto';
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 import { ethers } from 'ethers';
@@ -59,7 +60,9 @@ function makeDb(store: Store) {
   return {
     collection: (name: string) => ({
       doc: (id: string) => new FakeDocRef(store, name, id),
-      where: (f: string, op: string, v: unknown) => new FakeQuery(store, name).where(f, op, v),
+      where: (f: string, op: FakeQueryOp, v: unknown) => name === 'commons_presentations'
+        ? queryFixtureRows(name, coll(store, name)).where(f, op, v)
+        : new FakeQuery(store, name).where(f, op, v),
     }),
     runTransaction: async (fn: (txn: unknown) => Promise<unknown>) => fn({
       get: (r: FakeDocRef) => r.get(),

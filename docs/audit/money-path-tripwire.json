@@ -449,7 +449,7 @@
     "provian-backend/src/core/pvt/__test-helpers__/base-transaction-evidence.ts": "b1e08de0eb173755f3d004741a18f74acba9811211b906be55864624c0ef8168",
     "provian-backend/src/core/pvt/__test-helpers__/canonical-authority.ts": "d7a516e80b70ec62962c4d9c2de3bb3c13d441b39a2791a35423522b2a6b2686",
     "provian-backend/src/core/pvt/__test-helpers__/counting-firestore.ts": "d06ba7b8ff9d242fc4ab63c84292e45189ed40a8e055eafbc71c8ac3d98ebecb",
-    "provian-backend/src/core/pvt/__test-helpers__/fake-firestore.ts": "2353698d609d13442d31be923c7591d344cf2f0136d364fa9b07b96d107e2044",
+    "provian-backend/src/core/pvt/__test-helpers__/fake-firestore.ts": "81b72f98cfe3871c110bb69385f22fcecd1f34cfdce397e6038eba9c686a38ef",
     "provian-backend/src/core/pvt/__test-helpers__/genesis-settlement-deps.ts": "de9ec5ee10fdf20c94b454a62f680582640b356bb7a95a1159e01eeedd625f8b",
     "provian-backend/src/core/pvt/__test-helpers__/healthy-cutover-store.ts": "8ba412177790dc32521b8e859f8edf7f135e3cc10c8feb4ef0bb6632e1cfbe77",
     "provian-backend/src/core/pvt/__test-helpers__/indexed-firestore.ts": "1ec6e784f13d8f183172b6b2641bde749d38d3fe082caa1f9dfe223e5c72bbfc",

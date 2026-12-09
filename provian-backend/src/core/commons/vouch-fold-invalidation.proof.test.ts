@@ -26,6 +26,7 @@
  * The rig is CC-controlled identities only — no real vouch on mainnet, no the operator
  * key in the signing path (the decision states the rig is sufficient).
  */
+import { queryFixtureRows, type FakeQueryOp } from '../pvt/__test-helpers__/fake-firestore';
 import crypto from 'crypto';
 import { describe, it, expect, beforeEach } from '@jest/globals';
 import { ethers } from 'ethers';
@@ -92,7 +93,10 @@ class FakeQuery {
 class FakeCollection {
   constructor(private store: Store, private name: string) {}
   doc(id: string): FakeDocRef { return new FakeDocRef(this.store, this.name, id); }
-  where(f: string, op: string, v: unknown): FakeQuery { return new FakeQuery(this.store, this.name).where(f, op, v); }
+  where(f: string, op: FakeQueryOp, v: unknown) {
+    if (this.name === 'commons_presentations') return queryFixtureRows(this.name, coll(this.store, this.name)).where(f, op, v);
+    return new FakeQuery(this.store, this.name).where(f, op, v);
+  }
 }
 function makeDb(store: Store) {
   return {

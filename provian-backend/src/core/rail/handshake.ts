@@ -53,7 +53,7 @@
  * literal, no matrix/monetary signature.
  */
 
-import type { Firestore } from 'firebase-admin/firestore';
+import { FieldPath, type Firestore, type QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import { bumpOpsCounter } from '../observability/ops-counters';
 import { COMMONS_SAFETY_LIMITS } from '../commons/types';
 // Import from the light types module, NOT '../presentation/service': service.ts
@@ -137,6 +137,36 @@ function readNumber(raw: unknown): number {
   return typeof raw === 'number' && Number.isFinite(raw) ? raw : 0;
 }
 
+function presentationQuery(db: Pick<Firestore, 'collection'>, walletId: string, counterparty: string) {
+  return db.collection(COMMONS_PRESENTATIONS_COLLECTION).where('wallet_id', '==', walletId).where('audience', '==', counterparty);
+}
+
+function handshakeOf(
+  doc: QueryDocumentSnapshot, committerWalletId: string, counterparty: string, windowMs: number,
+): RailHandshake {
+  const data = doc.data();
+  const establishedAt = readNumber(data.recorded_at);
+  return {
+    committerWalletId,
+    counterparty,
+    burnId: typeof data.burn_id === 'string' ? data.burn_id : doc.id,
+    presentationId: typeof data.presentation_id === 'string' ? data.presentation_id : doc.id,
+    tier: readTier(data.tier),
+    establishedAt,
+    expiresAt: establishedAt + windowMs,
+  };
+}
+
+async function freshestPresentation(
+  db: Pick<Firestore, 'collection'>, walletId: string, counterparty: string, requiredTier?: HandshakeTier,
+): Promise<QueryDocumentSnapshot | undefined> {
+  let query = presentationQuery(db, walletId, counterparty)
+    .where('recorded_at', '>', 0).where('recorded_at', '<=', Number.MAX_SAFE_INTEGER);
+  if (requiredTier) query = query.where('tier', '==', requiredTier);
+  const snap = await query.orderBy('recorded_at', 'desc').orderBy(FieldPath.documentId(), 'asc').limit(1).get();
+  return snap.docs[0];
+}
+
 /**
  * Find the freshest LIVE handshake for (committerWalletId → counterparty), or
  * null if none is live. A handshake is live iff the committer produced a
@@ -145,11 +175,8 @@ function readNumber(raw: unknown): number {
  * presenter's invalidation floor (an adverse presenter-side event raises
  * that floor, killing every presentation recorded at/before it).
  *
- * Two equality filters only (no orderBy / range) so Firestore serves it from the
- * automatic single-field indexes — no composite index to deploy — plus ONE
- * fail-closed floor read. The result set per (wallet, audience) is tiny; the
- * freshest live one is picked in memory. Fail-closed: any missing `recorded_at`
- * is treated as 0 (expired), never live.
+ * Use the newest indexed presentation and one fail-closed invalidation floor.
+ * A missing `recorded_at` can never establish a handshake.
  *
  * `requiredTier` (optional) restricts the backing presentation's tier. Tier-
  * agnostic by default (any live presentation satisfies escrow/jobs/bonds/pledge/
@@ -166,8 +193,15 @@ export async function findLiveHandshake(
   env?: NodeJS.ProcessEnv | Record<string, string | undefined>,
   requiredTier?: HandshakeTier,
 ): Promise<RailHandshake | null> {
-  const live = await findLiveHandshakes(db, committerWalletId, counterparty, nowMs, env, requiredTier);
-  return live[0] ?? null;
+  if (!committerWalletId || !counterparty) return null;
+  const [doc, floor] = await Promise.all([
+    freshestPresentation(db, committerWalletId, counterparty, requiredTier),
+    readInvalidationFloor(db, committerWalletId),
+  ]);
+  if (!doc) return null;
+  const handshake = handshakeOf(doc, committerWalletId, counterparty, resolveRailHandshakeConfig(env).windowMs);
+  return handshake.establishedAt > (floor?.invalidatedAfterMs ?? 0) && handshake.expiresAt > nowMs
+    ? handshake : null;
 }
 
 /**
@@ -186,40 +220,13 @@ export async function findLiveHandshakes(
 ): Promise<RailHandshake[]> {
   if (!committerWalletId || !counterparty) return [];
   const windowMs = resolveRailHandshakeConfig(env).windowMs;
-  const [snap, floor] = await Promise.all([
-    db
-      .collection(COMMONS_PRESENTATIONS_COLLECTION)
-      .where('wallet_id', '==', committerWalletId)
-      .where('audience', '==', counterparty)
-      .get(),
-    readInvalidationFloor(db, committerWalletId),
-  ]);
-  const floorMs = floor?.invalidatedAfterMs ?? 0;
-
-  const live: RailHandshake[] = [];
-  for (const doc of snap.docs) {
-    const d = doc.data() as Record<string, unknown>;
-    const tier = readTier(d.tier);
-    if (requiredTier && tier !== requiredTier) continue; // wrong tier (fail-closed on unknown)
-    const establishedAt = readNumber(d.recorded_at);
-    if (establishedAt <= floorMs) continue; // invalidated by a presenter-side event
-    const expiresAt = establishedAt + windowMs;
-    if (expiresAt <= nowMs) continue; // lapsed — the parties must re-present
-    live.push({
-      committerWalletId,
-      counterparty,
-      burnId: typeof d.burn_id === 'string' ? d.burn_id : doc.id,
-      presentationId: typeof d.presentation_id === 'string' ? d.presentation_id : doc.id,
-      tier,
-      establishedAt,
-      expiresAt,
-    });
-  }
-  // Freshest first; on a tie the first one read wins (the previous single-pick rule).
-  return live
-    .map((h, i) => ({ h, i }))
-    .sort((a, b) => b.h.establishedAt - a.h.establishedAt || a.i - b.i)
-    .map(({ h }) => h);
+  const floor = await readInvalidationFloor(db, committerWalletId);
+  const cutoff = Math.max(floor?.invalidatedAfterMs ?? 0, nowMs - windowMs);
+  let query = presentationQuery(db, committerWalletId, counterparty)
+    .where('recorded_at', '>', cutoff).where('recorded_at', '<=', Number.MAX_SAFE_INTEGER);
+  if (requiredTier) query = query.where('tier', '==', requiredTier);
+  const snap = await query.orderBy('recorded_at', 'desc').orderBy(FieldPath.documentId(), 'asc').get();
+  return snap.docs.map(doc => handshakeOf(doc, committerWalletId, counterparty, windowMs));
 }
 
 /** The state of a directed (committer → counterparty) handshake, for the
@@ -265,8 +272,15 @@ export async function readHandshakeState(
   const base = { committerWalletId, counterparty };
   if (!committerWalletId || !counterparty) return { ...base, state: 'none' };
 
-  const live = await findLiveHandshake(db, committerWalletId, counterparty, nowMs, env);
-  if (live) {
+  const windowMs = resolveRailHandshakeConfig(env).windowMs;
+  const [doc, floor] = await Promise.all([
+    freshestPresentation(db, committerWalletId, counterparty),
+    readInvalidationFloor(db, committerWalletId),
+  ]);
+  if (!doc) return { ...base, state: 'none' };
+  const live = handshakeOf(doc, committerWalletId, counterparty, windowMs);
+  const floorMs = floor?.invalidatedAfterMs ?? 0;
+  if (live.establishedAt > floorMs && live.expiresAt > nowMs) {
     return {
       ...base,
       state: 'live',
@@ -277,24 +291,9 @@ export async function readHandshakeState(
     };
   }
 
-  const windowMs = resolveRailHandshakeConfig(env).windowMs;
-  const [snap, floor] = await Promise.all([
-    db
-      .collection(COMMONS_PRESENTATIONS_COLLECTION)
-      .where('wallet_id', '==', committerWalletId)
-      .where('audience', '==', counterparty)
-      .get(),
-    readInvalidationFloor(db, committerWalletId),
-  ]);
-
-  let freshest = 0;
-  for (const doc of snap.docs) {
-    const at = readNumber((doc.data() as Record<string, unknown>).recorded_at);
-    if (at > freshest) freshest = at;
-  }
+  const freshest = live.establishedAt;
   if (freshest <= 0) return { ...base, state: 'none' };
 
-  const floorMs = floor?.invalidatedAfterMs ?? 0;
   // The freshest presentation is the max; if it is at/before the floor, every
   // presentation for this pair is invalidated.
   if (floorMs > 0 && freshest <= floorMs) {

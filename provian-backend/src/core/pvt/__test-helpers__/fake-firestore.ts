@@ -842,3 +842,13 @@ export function createFakeFirestore(options?: {
   };
   return fs;
 }
+
+
+/** Run production-style filters and ordering over rows from a narrower fixture. */
+export function queryFixtureRows(
+  collection: string, rows: Iterable<readonly [string, Record<string, unknown>]>,
+): FakeCollection {
+  const db = createFakeFirestore();
+  for (const [id, row] of rows) db.store.set(`${collection}/${id}`, row);
+  return db.collection(collection);
+}

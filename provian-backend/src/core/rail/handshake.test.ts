@@ -11,6 +11,7 @@
  * REACHABILITY: a live in-window presentation to the exact counterparty passes,
  * and the freshest live one wins when several exist.
  */
+import { queryFixtureRows, type FakeQueryOp } from '../pvt/__test-helpers__/fake-firestore';
 import { describe, it, expect } from '@jest/globals';
 import type { Firestore } from 'firebase-admin/firestore';
 import {
@@ -31,21 +32,10 @@ function coll(store: Store, name: string): Map<string, Row> {
   if (!c) { c = new Map(); store.set(name, c); }
   return c;
 }
-class FakeQuery {
-  constructor(private store: Store, private collection: string, private constraints: [string, unknown][] = []) {}
-  where(field: string, _op: string, value: unknown): FakeQuery {
-    return new FakeQuery(this.store, this.collection, [...this.constraints, [field, value]]);
-  }
-  async get(): Promise<{ docs: { id: string; data: () => Row }[] }> {
-    let rows = [...coll(this.store, this.collection).entries()];
-    for (const [f, v] of this.constraints) rows = rows.filter(([, d]) => d[f] === v);
-    return { docs: rows.map(([id, d]) => ({ id, data: () => ({ ...d }) })) };
-  }
-}
 class FakeCollection {
   constructor(private store: Store, private name: string) {}
-  where(field: string, op: string, value: unknown): FakeQuery {
-    return new FakeQuery(this.store, this.name).where(field, op, value);
+  where(field: string, op: FakeQueryOp, value: unknown) {
+    return queryFixtureRows(this.name, coll(this.store, this.name)).where(field, op, value);
   }
   doc(id: string) {
     const store = this.store;
