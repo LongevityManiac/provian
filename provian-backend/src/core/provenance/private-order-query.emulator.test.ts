@@ -221,6 +221,12 @@ suite('private ordered query', () => {
     const afterUnlink = await request(app).get(endpoint).query({ page: '1', after });
     expect(afterUnlink.body.days.map((row: { wallet: string }) => row.wallet)).toEqual(['wallet_aw_c']);
     expect(afterUnlink.body.next_after).toBeNull();
+
+    await Promise.all(Array.from({ length: 9 }, (_, index) => db.collection('agent_wallets')
+      .doc(`wallet_extra_${index}`).create({ linked_human_user_id: 'owner' })));
+    const tenWallets = await request(app).get(endpoint);
+    expect(tenWallets.status).toBe(200);
+    expect(tenWallets.body.days.map((row: { wallet: string }) => row.wallet)).toEqual(['wallet_aw_c']);
   });
 
   it('lists revoked and active devices through tied timestamps without crossing the owner boundary', async () => {
