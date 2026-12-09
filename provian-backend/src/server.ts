@@ -3750,10 +3750,26 @@ app.get(mobileMailboxReceipt, mailboxReceiptHandler(async (req, res) => {
     return auth.exists && auth.get(ACCOUNT_DELETION_FENCE) !== true;
   }).catch(() => undefined);
   res.set('Cache-Control', 'private, no-store');
+  const cloudFormat = req.query.format === 'cloud-v1' && principal.cloudBackup;
+  const agentCursor = 'agent.';
+  const remainingShelf = 'cloud.remaining';
+  const agentPhase = cloudFormat && (after === null || after.startsWith(agentCursor));
+  // Agent copies can clear immediately after durable receipt. Start there so a large
+  // older cloud-bound shelf cannot consume the phone's first background window.
+  if (agentPhase) {
+    const agents = await listMailbox(db, recipient, {
+      limit: 500, afterId: after?.slice(agentCursor.length) ?? null, nowMs,
+      acceptCompressed: true, receiptDownload: true, verifiedAgentCopiesOnly: true,
+    });
+    if (agents.items.length > 0 || agents.next !== null) {
+      return res.json({ items: agents.items, next: agents.next ? agentCursor + agents.next : remainingShelf });
+    }
+  }
   const listed = await listMailbox(db, recipient, {
-    limit: 500, afterId: after, nowMs, acceptCompressed: true, receiptDownload: true,
+    limit: 500, afterId: agentPhase || after === remainingShelf ? null : after, nowMs,
+    acceptCompressed: true, receiptDownload: true,
   });
-  if (req.query.format !== 'cloud-v1' || !principal.cloudBackup) return res.json(listed);
+  if (!cloudFormat) return res.json(listed);
   const backupItems = listed.items.filter(item => item.agent_transit !== true);
   const backup = await makeMailboxCloudCopy(db, principal.userId, principal.deviceId, backupItems);
   return res.json(backup ? { ...listed, items: listed.items.filter(item => item.agent_transit === true), backup } : listed);

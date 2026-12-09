@@ -545,6 +545,7 @@ interface MailboxListOptions {
   readonly nowMs?: number;
   readonly acceptCompressed?: boolean;
   readonly receiptDownload?: boolean;
+  readonly verifiedAgentCopiesOnly?: boolean;
 }
 
 interface MailboxListResult {
@@ -587,6 +588,7 @@ export async function listMailbox(
   options: MailboxListOptions,
 ): Promise<MailboxListResult> {
   if (await mailboxIndexComplete(db)) return listMailboxIndexed(db, recipient, options);
+  if (options.verifiedAgentCopiesOnly) return { items: [], next: null };
   const nowMs = options.nowMs ?? Date.now();
   const limit = Math.max(1, Math.min(200, Math.floor(options.limit)));
   const want = limit + 1; // one past the page tells whether more wait
@@ -693,7 +695,9 @@ async function listMailboxIndexed(
   let lastScanned: ListCursor | null = null;
   for (let round = 0; round < LIST_MAX_ROUNDS && !hasMoreItems; round += 1) {
     // A fresh reference per round: a query is never built on a reused one.
-    let query = mailboxIndexCollection(db, recipient).orderBy(FieldPath.documentId()).limit(pageLimit);
+    let query: FirebaseFirestore.Query = mailboxIndexCollection(db, recipient);
+    if (options.verifiedAgentCopiesOnly) query = query.where('agent_transit', '==', true);
+    query = query.orderBy(FieldPath.documentId()).limit(pageLimit);
     if (startKey !== null) query = startKey.inclusive ? query.startAt(startKey.key) : query.startAfter(startKey.key);
     const entries = await query.get();
     const refs = entries.docs.map((entry) => indexedPageRef(db, entry.data()));
@@ -711,6 +715,8 @@ async function listMailboxIndexed(
       }
       const page = read.page;
       if (agentPageExpired(page, nowMs)) return;
+      if (options.verifiedAgentCopiesOnly && (read.legacy || page.agent_expires_at_ms === undefined ||
+          entry.get('agent_transit') !== true)) return;
       for (const it of page.items) {
         if (cursor !== null && pageId === cursor.pageId && it.n <= cursor.n) continue;
         const box = mailboxBox(it, options);

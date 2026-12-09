@@ -87,6 +87,25 @@ describe('agent mailbox retention', () => {
     expect((await listMailbox(db, HUMAN, { limit: 100, nowMs: T0 + 1 })).items).toHaveLength(5);
   });
 
+  it('can drain verified agent copies before an older cloud-bound backlog without losing either shelf', async () => {
+    const fake = indexedMailbox();
+    const db = DB(fake);
+    await stage(fake, 'older-relay-copy', copies('relay', 3), T0);
+    await agentCopy(fake, 'agent-batch-1', T0 + 1);
+    await agentCopy(fake, 'agent-batch-2', T0 + 2);
+    const opts = { limit: 2, nowMs: T0 + 2, receiptDownload: true, verifiedAgentCopiesOnly: true };
+    const head = await listMailbox(db, HUMAN, opts);
+    expect(head.items.map(item => item.batch_hash)).toEqual(['agent-batch-1', 'agent-batch-1']);
+    expect(await ackMailbox(db, HUMAN, head.items.map(item => item.id), true)).toBe(2);
+    const next = await listMailbox(db, HUMAN, { ...opts, afterId: head.next });
+    expect(next.items.map(item => item.batch_hash)).toEqual(['agent-batch-2', 'agent-batch-2']);
+    expect(next.next).toBeNull();
+    expect(await ackMailbox(db, HUMAN, next.items.map(item => item.id), true)).toBe(2);
+    const rest = await listMailbox(db, HUMAN, { limit: 500, nowMs: T0 + 2, receiptDownload: true });
+    expect(rest.items.map(item => item.batch_hash)).toEqual(Array(3).fill('older-relay-copy'));
+    expect(await ackMailbox(db, HUMAN, rest.items.map(item => item.id), true)).toBe(0);
+  });
+
   it('does not extend retention on retries, defers replay while absent, and redelivers only missing items after return', async () => {
     const fake = indexedMailbox();
     const db = DB(fake);
