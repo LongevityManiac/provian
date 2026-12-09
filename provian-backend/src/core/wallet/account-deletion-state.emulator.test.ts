@@ -7,6 +7,7 @@ import { METER_HELD_ACTS_COLLECTION } from '../meter/meter-store';
 import { privateFirestore } from '../provenance/private-store';
 import { PRIVATE_RETENTION_STATE_COLLECTION, PRIVATE_RETENTION_STATE_DOC } from '../provenance/private-retention';
 import { createAccountDeletionRouter } from '../../routes/account-deletion';
+import { pendingApprovalRef } from '../commons/agent-delivery';
 import { drainAccountDeletion } from './account-deletion-worker';
 import {
   ACCOUNT_DELETION_FENCE, ACCOUNT_DELETION_JOBS, beginAccountDeletion,
@@ -68,11 +69,19 @@ suite('account deletion receipt', () => {
       const auth = db.collection('auth_secrets').doc(id);
       const links = db.collection(GITHUB_WALLET_LINKS_COLLECTION);
       const unpaid = db.collection(METER_HELD_ACTS_COLLECTION).doc('unpaid');
+      const approvals = db.collection('human_approval_requests_v1');
+      const ownedApproval = approvals.doc('owned-approval');
+      const otherApproval = approvals.doc('other-approval');
+      const ownedDelivery = pendingApprovalRef(db, 'wallet_aw_agent', ownedApproval.id);
+      const otherDelivery = pendingApprovalRef(db, 'wallet_aw_agent', otherApproval.id);
       await Promise.all([
         user.create({ created_at: 1000 }), auth.create({ secret: 'local-secret' }),
         db.collection('wallets').doc(linkedWallet).set({ user_id: id, type: 'human', address: `0x${'a'.repeat(40)}` }),
         unpaid.set({ actor_id: id, key: { row: { mint_status: 'eligible' } } }),
         links.doc('other').set({ wallet_id: 'wallet_other', provider_user_id: 'other-fixture' }),
+        ownedApproval.set({ human_user_id: id, agent_wallet_id: 'wallet_aw_agent' }),
+        otherApproval.set({ human_user_id: 'other-person', agent_wallet_id: 'wallet_aw_agent' }),
+        ownedDelivery.set({ test: true }), otherDelivery.set({ test: true }),
         ...Array.from({ length: 27 }, (_, n) => links.doc(`owned-${n}`).set({ wallet_id: linkedWallet, provider_user_id: `fixture-${n}` })),
       ]);
 
@@ -102,6 +111,10 @@ suite('account deletion receipt', () => {
       expect((await unpaid.get()).exists).toBe(true);
       expect((await links.doc('other').get()).exists).toBe(true);
       expect((await links.where('wallet_id', '==', linkedWallet).get()).empty).toBe(true);
+      expect((await ownedApproval.get()).exists).toBe(false);
+      expect((await ownedDelivery.get()).exists).toBe(false);
+      expect((await otherApproval.get()).exists).toBe(true);
+      expect((await otherDelivery.get()).exists).toBe(true);
     } finally {
       await raw.terminate();
       if (oldKey === undefined) delete process.env.RELAY_SIGNING_KEY;

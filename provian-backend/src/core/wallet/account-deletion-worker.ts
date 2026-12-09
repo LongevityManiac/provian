@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { FieldValue, type Firestore, type Transaction } from 'firebase-admin/firestore';
 import { FORGE_IDENTITY_LINKS_COLLECTION, GITHUB_WALLET_LINKS_COLLECTION } from '../agent-attribution/author-mappings';
+import { pendingApprovalRef } from '../commons/agent-delivery';
 import { COMMONS_COLLECTIONS } from '../commons/types';
 import { HUMAN_PROVEN_ADDRESSES_COLLECTION } from '../external-address/link';
 import { SOLANA_PROVEN_ADDRESSES_COLLECTION } from '../external-address/solana-link';
@@ -67,7 +68,10 @@ function accountRecords(userId: string): ErasureSpec[] {
     owned(HUMAN_PROVEN_ADDRESSES_COLLECTION, 'user_id', userId),
     owned(SOLANA_PROVEN_ADDRESSES_COLLECTION, 'user_id', userId, { keep: row => row.owner_type !== 'human' }),
     owned(APP_OUTPUT_KEYS_COLLECTION, 'owner_user_id', userId),
-    owned(HUMAN_APPROVAL_REQUESTS_COLLECTION, 'human_user_id', userId),
+    owned(HUMAN_APPROVAL_REQUESTS_COLLECTION, 'human_user_id', userId, {
+      deleteWith: (db, row, id) => typeof row.agent_wallet_id === 'string' && /^[A-Za-z0-9_-]+$/.test(row.agent_wallet_id)
+        ? pendingApprovalRef(db, row.agent_wallet_id, id) : null,
+    }),
     owned(PRESENTATION_REQUESTS_COLLECTION, 'human_user_id', userId),
     ...[...USER_DATA_LEGACY_COLLECTIONS, PASSKEY_BACKUPS_COLLECTION, DEVICE_AUTH_SECRETS_COLLECTION]
       .map(name => owned(name, 'user_id', userId)),

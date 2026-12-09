@@ -5,8 +5,9 @@ import type {Server} from 'http';
 import {createAgentAuthMiddleware} from './middleware/agent-auth';
 import {createThreadsRouter} from './threads';
 import {COMMONS_POLL_IDLE_MS,COMMONS_POLL_DRAIN_MS} from './commons-delivery';
-import {prepareAgentDelivery,acknowledgeDelivery,deliveryHead,deliverySequence,deliveryWaiting,decodePendingApproval,DELIVERY_PAGE,PENDING_SCAN_PAGE} from '../core/commons/agent-delivery';
+import {prepareAgentDelivery,acknowledgeDelivery,advancePendingApprovalOrder,deliveryHead,deliverySequence,deliveryWaiting,decodePendingApproval,encodeDeliveryRecord,pendingApprovalRef,scanPendingApprovals,DELIVERY_PAGE,PENDING_SCAN_PAGE} from '../core/commons/agent-delivery';
 import {privateFirestore} from '../core/provenance/private-store';
+import {PRIVATE_RETENTION_STATE_COLLECTION,PRIVATE_RETENTION_STATE_DOC} from '../core/provenance/private-retention';
 import {generateApiCredentials} from '../core/agent-wallet/api-key';
 import type {AgentBankDeps} from '../core/agent-bank/types';
 import {once} from 'events';
@@ -56,6 +57,7 @@ integration('Commons poll transport integration',()=>{
   if(!process.env.FIRESTORE_EMULATOR_HOST)throw new Error('Emulator required');
   process.env.RELAY_SIGNING_KEY='synthetic-integration-delivery-key';
   raw=new Firestore({projectId:'demo-commons-events',databaseId:'test'+process.pid});db=privateFirestore(raw);restoreCounter=countOperations(raw);await raw.collection('commons_delivery_state_v1').doc('current').set({active:true});
+  await raw.collection(PRIVATE_RETENTION_STATE_COLLECTION).doc(PRIVATE_RETENTION_STATE_DOC).set({opaque_records_complete:true,opaque_ids_ready:true});
   for(const [id,c] of [[wallet,credential],['wallet_aw_other',other]] as const){
    await raw.collection('agent_wallets').doc(id).set({id,agent_id:id,status:'active',api_key_prefix:c.api_key_prefix,api_key_hash:c.api_key_hash,api_key_salt:c.api_key_salt});
    await raw.collection('api_key_index').doc(c.api_key_prefix).set({wallet_id:id});
@@ -88,9 +90,9 @@ integration('Commons poll transport integration',()=>{
   measurementPhase='idle_poll';
   const start=performance.now();const body=await poll(0);measurements.idle_poll_ms=performance.now()-start;measurementPhase=null;
   expect(body).toEqual({checkpoint:{cursor:0},events:[],approvals:[],next_poll_ms:COMMONS_POLL_IDLE_MS});
-  // Credential index, agent wallet (cached for 30s in production), rollout state, delivery head, one empty pending query.
+  // During migration: credentials, rollout state, delivery head, readiness, one empty pending query.
   expect(operations.idle_poll.reads).toBeGreaterThan(0);
-  expect(operations.idle_poll.reads).toBeLessThanOrEqual(5);expect(operations.idle_poll.writes).toBe(0);
+  expect(operations.idle_poll.reads).toBeLessThanOrEqual(6);expect(operations.idle_poll.writes).toBe(0);
  });
  test('backlog arrives in order, never another agent\'s, and a full page asks to drain',async()=>{
   await append(wallet,'msg_'+'1'.repeat(24));
@@ -132,8 +134,8 @@ integration('Commons poll transport integration',()=>{
  test('the heartbeat hint wakes for an unacknowledged event or a decided, expired or vanished approval, never for one still awaiting its owner',async()=>{
   const fresh='wallet_aw_hint',msg='msg_'+'d'.repeat(24);
   measurementPhase='heartbeat_hint';expect(await deliveryWaiting(db,fresh)).toBe(false);measurementPhase=null;
-  // A head read and one empty pending query: the hint adds two reads to a heartbeat already sent.
-  expect(operations.heartbeat_hint.reads).toBe(2);expect(operations.heartbeat_hint.writes).toBe(0);
+  // A head read, readiness and one empty legacy pending query.
+  expect(operations.heartbeat_hint.reads).toBe(3);expect(operations.heartbeat_hint.writes).toBe(0);
   await append(fresh,msg);expect(await deliveryWaiting(db,fresh)).toBe(true);
   await acknowledgeDelivery(db,fresh,1);expect(await deliveryWaiting(db,fresh)).toBe(false);
   const approval=(id:string,row:Record<string,unknown>)=>db.collection('human_approval_requests_v1').doc(id).set({request_id:id,agent_wallet_id:fresh,subject_pe_id:'pe_hint',...row});
@@ -178,14 +180,49 @@ integration('Commons poll transport integration',()=>{
   expect(rows).toHaveLength(count);
   const behind=decodePendingApproval(db,rows[rows.length-1]).approval_id;
   measurementPhase='pending_walk';expect(await deliveryWaiting(db,wallet)).toBe(false);measurementPhase=null;
-  // One approval read per page of rows plus the head, never one per row: time cannot grow with the backlog.
-  expect(operations.pending_walk.rpc.batchGetDocuments).toBeLessThanOrEqual(1+Math.ceil(count/PENDING_SCAN_PAGE));
+  // The migration fallback batches approval reads but still walks the outstanding rows.
+  expect(operations.pending_walk.rpc.batchGetDocuments).toBeLessThanOrEqual(2+Math.ceil(count/PENDING_SCAN_PAGE));
   await db.collection('human_approval_requests_v1').doc(behind).update({status:'satisfied',decision:'approved'});
   expect(await deliveryWaiting(db,wallet)).toBe(true);
   expect((await poll(ack)).approvals.map(a=>a.approval_id)).toEqual([behind]);
   for(const row of rows)await acknowledgeDelivery(db,wallet,ack,undefined,decodePendingApproval(db,row).approval_id);
   expect(await deliveryWaiting(db,wallet)).toBe(false);
  },120_000);
+ test('certified approvals wake at a fixed cost and keep decisions that race the backfill',async()=>{
+  const active='wallet_aw_indexed',msg='msg_'+'8'.repeat(24),now=Date.now();
+  await append(active,msg);
+  await acknowledgeDelivery(db,active,1);
+  const approvals=db.collection('human_approval_requests_v1');
+  const legacyId='req_index_legacy';
+  const legacy={sequence:1,thread_id:'thr_test',message_id:msg,approval_id:legacyId};
+  await approvals.doc(legacyId).set({request_id:legacyId,agent_wallet_id:active,status:'pending',expires_at_ms:now+600_000});
+  const pointer=pendingApprovalRef(db,active,legacyId);
+  await pointer.set(encodeDeliveryRecord(db,pointer.parent.path,legacyId,legacy));
+  const batch=db.batch();
+  for(let index=0;index<205;index++){
+   const id=`req_index_${index}`;
+   batch.create(approvals.doc(id),{request_id:id,agent_wallet_id:active,status:'pending',expires_at_ms:now+600_000,
+    relay_delivery:{...legacy,approval_id:id}});
+  }
+  await batch.commit();
+  await advancePendingApprovalOrder(db,now);
+  await approvals.doc(legacyId).update({status:'satisfied',decision:'approved'});
+  await advancePendingApprovalOrder(db,now+600_000);
+  expect((await raw.collection('commons_delivery_state_v1').doc('approval_order_v1').get()).get('ready')).toBe(true);
+
+  await scanPendingApprovals(db,active,1);
+  measurementPhase='indexed_approval_ready';expect(await deliveryWaiting(db,active)).toBe(true);measurementPhase=null;
+  expect(operations.indexed_approval_ready.reads).toBe(2);
+  expect((await scanPendingApprovals(db,active,5)).ready).toEqual([legacy]);
+  await acknowledgeDelivery(db,active,1,undefined,legacyId);
+  await acknowledgeDelivery(db,active,1,legacy);
+  measurementPhase='indexed_approval_waiting';expect(await deliveryWaiting(db,active)).toBe(false);measurementPhase=null;
+  expect(operations.indexed_approval_waiting.reads).toBe(2);
+
+  const id='req_index_1';
+  await approvals.doc(id).update({expires_at_ms:Date.now()-1});
+  expect((await scanPendingApprovals(db,active,5)).ready.map(row=>row.approval_id)).toEqual([id]);
+ },30_000);
  test('a revoked credential receives nothing, even with a page waiting',async()=>{
   const acked=(await poll(0)).checkpoint.cursor;
   // The middleware trusts a short-lived cached wallet; the poll re-reads before handing over a page.

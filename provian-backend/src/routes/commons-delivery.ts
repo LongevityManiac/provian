@@ -43,7 +43,7 @@ export async function pollCommonsDelivery(req:Request,res:Response,deps:AgentBan
  try {
   const rollout=await raw.collection('commons_delivery_state_v1').doc('current').get();
   if(rollout.get('active')!==true){res.status(503).json({error:'Commons delivery is activating'});return;}
-  const [head,scan]=await Promise.all([headRef.get(),scanPendingApprovals(deps.db,wallet.id,s=>s.ready.length>DELIVERY_PAGE)]);
+  const [head,scan]=await Promise.all([headRef.get(),scanPendingApprovals(deps.db,wallet.id,DELIVERY_PAGE+1)]);
   const sequence=deliverySequence(deps.db,head),generation=deliveryGeneration(deps.db,head),checkpoint=deliveryCheckpoint(deps.db,head);
   const cursor=Math.max(Number(input),checkpoint.cursor);
   if(cursor>sequence){res.status(409).json({error:'Delivery cursor is ahead of the log'});return;}

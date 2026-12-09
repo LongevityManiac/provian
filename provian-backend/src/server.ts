@@ -4252,6 +4252,9 @@ app.post('/v1/internal/scheduler/agent-bank-events', async (req, res) => {
       import('./core/provenance/private-order-query')
         .then(({ advancePrivateOrderMigration }) => advancePrivateOrderMigration(db))
         .catch((error: unknown) => { console.error('[Scheduler] Private order migration failed:', error); }),
+      import('./core/commons/agent-delivery')
+        .then(({ advancePendingApprovalOrder }) => advancePendingApprovalOrder(db))
+        .catch((error: unknown) => { console.error('[Scheduler] Approval delivery order migration failed:', error); }),
       refreshScheduledNetworkStats()
         .catch((error: unknown) => { console.error('[Scheduler] Network statistics refresh failed:', error); }),
       import('./core/commons/public-stats-snapshots')

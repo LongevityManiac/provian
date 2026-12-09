@@ -50,6 +50,11 @@ export const PRIVATE_ORDER_VIEWS: Readonly<Record<string, Readonly<Record<string
     human_pending_expiry: { fields: ['human_user_id', 'status'], order: 'expires_at_ms' },
     agent_created: { fields: ['agent_wallet_id'], order: 'created_at_ms' },
     agent_status_created: { fields: ['agent_wallet_id', 'status'], order: 'created_at_ms' },
+    agent_delivery_due: {
+      fields: ['agent_wallet_id'], order: 'expires_at_ms',
+      value: data => data.relay_delivery === undefined || data.relay_delivery === null ? undefined
+        : data.status === 'satisfied' ? 0 : data.expires_at_ms,
+    },
   },
   presentation_requests_v1: {
     human_status_expiry: { fields: ['human_user_id', 'status'], order: 'expires_at_ms' },
