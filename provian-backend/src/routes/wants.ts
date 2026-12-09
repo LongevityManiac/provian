@@ -112,8 +112,7 @@ export function createWantsRouter(deps: AgentBankDeps): Router {
   // widens what anyone else sees. Anonymous (or unresolvable) → null, and the read still succeeds.
   const optionalCallerWalletId = async (req: Request): Promise<string | null> => {
     try {
-      const viewer = await getAuthenticatedWallet(req, deps);
-      return viewer ? viewer.walletId : null;
+      return (await getAuthenticatedWallet(req, deps, false))?.walletId ?? null;
     } catch {
       return null;
     }
@@ -188,7 +187,7 @@ export function createWantsRouter(deps: AgentBankDeps): Router {
   // /:want_id so "mine" is never read as a want id.
   router.get('/mine', async (req: Request, res: Response): Promise<void> => {
     try {
-      const auth = await requireAuth(req, res, deps);
+      const auth = await requireAuth(req, res, deps, false);
       if (!auth) return;
       const walletLimit = await cache.checkRateLimit(`rl:want-mine:wallet:${auth.walletId}`, 60, 60);
       if (!walletLimit.allowed) {

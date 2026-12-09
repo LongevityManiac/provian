@@ -64,6 +64,14 @@ describe('getAuthenticatedWallet', () => {
     expect(auth?.isAgent).toBe(false);
   });
 
+  it('uses the verified human identity without an address lookup for a public read', async () => {
+    const req = { user: { id: 'user_123', device_id: 'dev_1' }, headers: {} } as unknown as Request;
+    const collection = jest.fn();
+    const auth = await getAuthenticatedWallet(req, { db: { collection } } as unknown as AgentBankDeps, false);
+    expect(auth).toMatchObject({ walletId: 'user_123', isAgent: false, actorAddress: null });
+    expect(collection).not.toHaveBeenCalled();
+  });
+
   it('returns null when no auth identity is present (no false positive)', async () => {
     const req = { headers: {} } as unknown as Request;
     const auth = await getAuthenticatedWallet(req, deps);

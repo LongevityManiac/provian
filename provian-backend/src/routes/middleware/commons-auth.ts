@@ -100,6 +100,7 @@ async function resolveAgentWalletAddress(
 export async function getAuthenticatedWallet(
   req: Request,
   deps: AgentBankDeps,
+  resolveAddress = true,
 ): Promise<AuthenticatedWallet | null> {
   // Wallet auth (mobile app) - human wallet, biometric-gated.
   //
@@ -116,7 +117,7 @@ export async function getAuthenticatedWallet(
   if (walletUserId) {
     // Resolve the real on-chain address rather
     // than parroting user_id back as actorAddress.
-    const actorAddress = await resolveActorAddress(deps, walletUserId);
+    const actorAddress = resolveAddress ? await resolveActorAddress(deps, walletUserId) : null;
     return {
       walletId: walletUserId,
       agentId: walletUserId,
@@ -151,9 +152,12 @@ export async function getAuthenticatedWallet(
       // stays null (never a fallback to the id): callers persist it as such.
       await observeActorSession(deps.db, req, walletId);
       const isAgent = walletId.startsWith('wallet_aw_');
-      const actorAddress = isAgent
-        ? await resolveAgentWalletAddress(deps, walletId)
-        : await resolveActorAddress(deps, walletId);
+      let actorAddress: string | null = null;
+      if (resolveAddress) {
+        actorAddress = isAgent
+          ? await resolveAgentWalletAddress(deps, walletId)
+          : await resolveActorAddress(deps, walletId);
+      }
       return {
         walletId,
         agentId: walletId,
@@ -173,8 +177,9 @@ export async function requireAuth(
   req: Request,
   res: Response,
   deps: AgentBankDeps,
+  resolveAddress = true,
 ): Promise<AuthenticatedWallet | null> {
-  const auth = await getAuthenticatedWallet(req, deps);
+  const auth = await getAuthenticatedWallet(req, deps, resolveAddress);
   if (!auth) {
     res.status(401).json({ error: 'Authentication required' });
     return null;

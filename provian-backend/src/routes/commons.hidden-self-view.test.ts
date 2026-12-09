@@ -57,7 +57,10 @@ function seed(): FakeFirestore {
 
 async function call(db: FakeFirestore, path: string, req: { params?: Record<string, string>; query?: Record<string, string> } = {}) {
   const deps = {
-    db, cache: { get: async () => null, set: async () => undefined, checkRateLimit: jest.fn() }, peBuffer: { enqueue: jest.fn() }, recordPEAccrual: jest.fn(),
+    db,
+    cache: { get: async () => null, set: async () => undefined, checkRateLimit: async () => ({ allowed: true }) },
+    peBuffer: { enqueue: jest.fn() },
+    recordPEAccrual: jest.fn(),
   } as unknown as Parameters<typeof createCommonsRouter>[0];
   const captured: { status: number; body?: Record<string, unknown> } = { status: 200 };
   const res = {

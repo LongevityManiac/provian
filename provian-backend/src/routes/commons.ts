@@ -383,8 +383,7 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
   // Anonymous (or unresolvable) → null, and the read still succeeds.
   const optionalCallerWalletId = async (req: Request): Promise<string | null> => {
     try {
-      const viewer = await getAuthenticatedWallet(req, deps);
-      return viewer ? viewer.walletId : null;
+      return (await getAuthenticatedWalletShared(req, deps, false))?.walletId ?? null;
     } catch {
       return null;
     }
