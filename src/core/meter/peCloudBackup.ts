@@ -39,6 +39,7 @@ import type { BiometricAction } from '../security/biometricAction';
  */
 
 import { gcm } from '@noble/ciphers/aes';
+import { hmac } from '@noble/hashes/hmac';
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils';
 import type { CloudFileTransport, CloudKind } from './cloudFiles';
@@ -60,6 +61,19 @@ export const PE_BACKUP_INDEX_SCHEMA = 'provian.pe-backup-index.v1';
 export const PE_BACKUP_MANIFEST_PREFIX = 'pe_snapshot_';
 export const PE_BACKUP_MANIFEST_SCHEMA = 'provian.pe-backup-index.v2';
 export const PE_ARCHIVE_KDF_INFO = 'provian-pe-archive-v2';
+const MAILBOX_CHECKPOINT_FILE = 'mailbox-checkpoint.json';
+
+interface BackupObject {
+    readonly name: string;
+    readonly nonce: string;
+}
+
+interface MailboxCheckpoint {
+    readonly fingerprint: string;
+    readonly writtenAt: number;
+    readonly manifest: BackupObject;
+    readonly objects: readonly BackupObject[];
+}
 
 export interface BackupKey {
     readonly saltHex: string;
@@ -348,30 +362,69 @@ export class PeCloudBackup {
         const key = await keys.current({ allowPrompt: false });
         if (!key) return false;
 
-        const files: Record<string, CloudIndexEntry> = {};
-        const uploaded: { path: string; gen: number }[] = [];
+        const candidates: { path: string; gen: number; hash: string }[] = [];
         const budget = this.options.budget?.() ?? cpuBudget();
-        for (const path of new Set(paths)) {
+        for (const path of [...new Set(paths)].sort()) {
             await budget.pace();
             if (signal?.aborted || !/^received\/[^/]+\/[^/]+\.json$/.test(path)) return false;
             const gen = store.genOf(path);
             const text = await store.files.read(path);
             if (text === null) return false;
-            const sha = await this.hashText(text);
-            const name = `pe_object_${bytesToHex(this.options.randomBytes(24))}`;
-            await cloud.write(name, encryptFile(key.key, name, text, this.options.randomBytes(12)));
-            files[name] = { path, sha256: sha, bytes: utf8ToBytes(text).length, written_at_ms: this.now() };
-            uploaded.push({ path, gen });
+            candidates.push({ path, gen, hash: await this.hashText(text) });
         }
-        if (signal?.aborted || uploaded.length === 0) return false;
-        await this.publishSnapshot(key, { files, updated_at_ms: this.now() });
-        await store.markUploaded(uploaded);
+        if (signal?.aborted || candidates.length === 0) return false;
+        const fingerprint = sha256HexOfUtf8(JSON.stringify([key.saltHex, candidates.map(({ path, hash }) => [path, hash])]));
+        const checkpoint = await this.mailboxCheckpoint(key, fingerprint, candidates.length);
+        const files: Record<string, CloudIndexEntry> = {};
+        for (const [position, { path, hash }] of candidates.entries()) {
+            await budget.pace();
+            if (signal?.aborted) return false;
+            const text = await store.files.read(path);
+            // A resumed nonce is valid only for the exact bytes that went with its name.
+            if (text === null || await this.hashText(text) !== hash) return false;
+            const { name, nonce } = checkpoint.objects[position];
+            const encrypted = encryptFile(key.key, name, text, hexToBytes(nonce));
+            if (cloud.uploadBatch) await cloud.uploadBatch.stage(name, encrypted);
+            else await cloud.write(name, encrypted);
+            files[name] = { path, sha256: hash, bytes: utf8ToBytes(text).length, written_at_ms: checkpoint.writtenAt };
+        }
+        if (signal?.aborted) return false;
+        await cloud.uploadBatch?.confirm(Object.keys(files));
+        if (signal?.aborted) return false;
+        await this.publishSnapshot(key, { files, updated_at_ms: checkpoint.writtenAt }, checkpoint.manifest);
+        await store.markUploaded(candidates);
         return true;
     }
 
-    private async publishSnapshot(key: BackupKey, index: CloudIndex): Promise<void> {
-        const name = `${PE_BACKUP_MANIFEST_PREFIX}${bytesToHex(this.options.randomBytes(24))}`;
-        await this.options.cloud.write(name, encryptIndex(key, index, this.options.randomBytes(12), name));
+    private newBackupObject(prefix: string): BackupObject {
+        return { name: `${prefix}${bytesToHex(this.options.randomBytes(24))}`, nonce: bytesToHex(this.options.randomBytes(12)) };
+    }
+
+    private async mailboxCheckpoint(key: BackupKey, fingerprint: string, size: number): Promise<MailboxCheckpoint> {
+        const sign = (body: string) => bytesToHex(hmac(sha256, key.key, utf8ToBytes(`provian-mailbox-checkpoint:v1\0${body}`)));
+        const saved = await this.options.store.files.read(MAILBOX_CHECKPOINT_FILE);
+        if (saved) {
+            try {
+                const { body, mac } = JSON.parse(saved) as { body?: unknown; mac?: unknown };
+                if (typeof body === 'string' && mac === sign(body)) {
+                    const plan = JSON.parse(body) as MailboxCheckpoint;
+                    if (plan.fingerprint === fingerprint && plan.objects.length === size) return plan;
+                }
+            } catch { /* start with new objects when the checkpoint cannot be verified */ }
+        }
+        const plan: MailboxCheckpoint = {
+            fingerprint, writtenAt: this.now(), manifest: this.newBackupObject(PE_BACKUP_MANIFEST_PREFIX),
+            objects: Array.from({ length: size }, () => this.newBackupObject('pe_object_')),
+        };
+        const body = JSON.stringify(plan);
+        // Save before starting iCloud writes. A later run can confirm the same objects and manifest.
+        await this.options.store.files.writeAtomic(MAILBOX_CHECKPOINT_FILE, JSON.stringify({ body, mac: sign(body) }));
+        return plan;
+    }
+
+    private async publishSnapshot(key: BackupKey, index: CloudIndex, object = this.newBackupObject(PE_BACKUP_MANIFEST_PREFIX)): Promise<void> {
+        const { name, nonce } = object;
+        await this.options.cloud.write(name, encryptIndex(key, index, hexToBytes(nonce), name));
         this.snapshotCache.set(name, { index, salt: key.saltHex, keyId: keyIdOf(key.key) });
     }
 

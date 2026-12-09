@@ -19,6 +19,7 @@ public class ProvianICloudDocumentsModule: Module {
   static let containerId = "iCloud.com.provian.wallet"
   static let folderName = "PEBackup"
   private static let work = DispatchQueue(label: "ai.provian.icloud-documents", qos: .utility)
+  private static let uploads = DispatchQueue(label: "ai.provian.icloud-upload-confirmation", qos: .utility, attributes: .concurrent)
   private static var cachedContainer: URL?
 
   public func definition() -> ModuleDefinition {
@@ -38,42 +39,43 @@ public class ProvianICloudDocumentsModule: Module {
           promise.reject("ICLOUD_UNAVAILABLE", "iCloud is signed out or iCloud Drive is off for Provian")
           return
         }
-        let url = dir.appendingPathComponent(name)
-        let data = Data(contents.utf8)
-        var coordinationError: NSError?
-        var writeError: Error?
-        Self.boundedCoordination(timeout: Self.coordinationTimeout, error: &coordinationError) { coordinator, err in
-          coordinator.coordinate(writingItemAt: url, options: .forReplacing, error: err) { target in
-            do { try data.write(to: target, options: .atomic) } catch { writeError = error }
-          }
-        }
-        if coordinationError?.code == NSUserCancelledError {
-          promise.reject("ICLOUD_COORDINATION_TIMEOUT", "iCloud kept \(name) locked too long")
-          return
-        }
-        if let error = coordinationError ?? writeError {
-          promise.reject("ICLOUD_WRITE_FAILED", error.localizedDescription)
-          return
-        }
-        // Poll only AFTER releasing NSFileCoordinator: iCloud needs that coordination lock to
-        // upload the file. The caller publishes its immutable manifest only after all objects
-        // have received this acknowledgement. Offline/local-only writes remain failed backups.
         do {
-          try ICloudUploadConfirmation.wait(timeout: 120) {
-            var freshURL = url
-            freshURL.removeAllCachedResourceValues()
-            let values = try freshURL.resourceValues(forKeys: [
-              .ubiquitousItemIsUploadedKey, .ubiquitousItemIsUploadingKey, .ubiquitousItemUploadingErrorKey
-            ])
-            return ICloudUploadConfirmation.State(uploaded: values.ubiquitousItemIsUploaded,
-              uploading: values.ubiquitousItemIsUploading, error: values.ubiquitousItemUploadingError)
-          }
-          promise.resolve(true)
-        } catch ICloudUploadConfirmation.Failure.timeout {
-          promise.reject("ICLOUD_UPLOAD_TIMEOUT", "iCloud did not upload \(name) in time")
+          try Self.stageFile(dir: dir, name: name, contents: contents)
+          Self.confirmUploads(dir: dir, names: [name], promise: promise)
+        } catch let error as ICloudFileError {
+          promise.reject(error.code, error.message)
         } catch {
-          promise.reject("ICLOUD_UPLOAD_FAILED", error.localizedDescription)
+          promise.reject("ICLOUD_WRITE_FAILED", error.localizedDescription)
         }
+      }
+    }
+
+    AsyncFunction("stageFileAsync") { (name: String, contents: String, promise: Promise) in
+      Self.work.async {
+        guard Self.isSafeName(name) else { promise.reject("ICLOUD_BAD_NAME", "refused file name"); return }
+        guard let dir = Self.backupDirectory(create: true) else {
+          promise.reject("ICLOUD_UNAVAILABLE", "iCloud is signed out or iCloud Drive is off for Provian")
+          return
+        }
+        do {
+          try Self.stageFile(dir: dir, name: name, contents: contents)
+          promise.resolve(true)
+        } catch let error as ICloudFileError {
+          promise.reject(error.code, error.message)
+        } catch {
+          promise.reject("ICLOUD_WRITE_FAILED", error.localizedDescription)
+        }
+      }
+    }
+
+    AsyncFunction("confirmUploadsAsync") { (names: [String], promise: Promise) in
+      Self.work.async {
+        guard names.allSatisfy(Self.isSafeName) else { promise.reject("ICLOUD_BAD_NAME", "refused file name"); return }
+        guard let dir = Self.backupDirectory(create: false) else {
+          promise.reject("ICLOUD_UNAVAILABLE", "iCloud is signed out or iCloud Drive is off for Provian")
+          return
+        }
+        Self.confirmUploads(dir: dir, names: names, promise: promise)
       }
     }
 
@@ -86,7 +88,7 @@ public class ProvianICloudDocumentsModule: Module {
         }
         do {
           promise.resolve(try Self.readFile(dir: dir, name: name, timeout: max(1, timeoutMs) / 1000))
-        } catch let error as ICloudReadError {
+        } catch let error as ICloudFileError {
           promise.reject(error.code, error.message)
         } catch {
           promise.reject("ICLOUD_READ_FAILED", error.localizedDescription)
@@ -127,6 +129,54 @@ public class ProvianICloudDocumentsModule: Module {
   /// The longest a coordinated read or write may wait for iCloud's file lock.
   static let coordinationTimeout: TimeInterval = 30
 
+  private static func stageFile(dir: URL, name: String, contents: String) throws {
+    let url = dir.appendingPathComponent(name)
+    let data = Data(contents.utf8)
+    var coordinationError: NSError?
+    var writeError: Error?
+    boundedCoordination(timeout: coordinationTimeout, error: &coordinationError) { coordinator, err in
+      coordinator.coordinate(writingItemAt: url, options: .forReplacing, error: err) { target in
+        do {
+          // Replacing identical bytes can send a pending upload back to the start of the queue.
+          if (try? Data(contentsOf: target)) != data {
+            try data.write(to: target, options: .atomic)
+          }
+        } catch { writeError = error }
+      }
+    }
+    if coordinationError?.code == NSUserCancelledError {
+      throw ICloudFileError(code: "ICLOUD_COORDINATION_TIMEOUT", message: "iCloud kept \(name) locked too long")
+    }
+    if let error = coordinationError ?? writeError { throw error }
+  }
+
+  private static func confirmUploads(dir: URL, names: [String], promise: Promise) {
+    // Wait after releasing the coordination lock. All files can sync during a shared deadline.
+    uploads.async {
+      let uptime = { ProcessInfo.processInfo.systemUptime }
+      let deadline = uptime() + 120
+      do {
+        for name in names {
+          let url = dir.appendingPathComponent(name)
+          try ICloudUploadConfirmation.wait(timeout: max(0, deadline - uptime())) {
+            var freshURL = url
+            freshURL.removeAllCachedResourceValues()
+            let values = try freshURL.resourceValues(forKeys: [
+              .ubiquitousItemIsUploadedKey, .ubiquitousItemIsUploadingKey, .ubiquitousItemUploadingErrorKey
+            ])
+            return ICloudUploadConfirmation.State(uploaded: values.ubiquitousItemIsUploaded,
+              uploading: values.ubiquitousItemIsUploading, error: values.ubiquitousItemUploadingError)
+          }
+        }
+        promise.resolve(true)
+      } catch ICloudUploadConfirmation.Failure.timeout {
+        promise.reject("ICLOUD_UPLOAD_TIMEOUT", "iCloud did not confirm the backup in time")
+      } catch {
+        promise.reject("ICLOUD_UPLOAD_FAILED", error.localizedDescription)
+      }
+    }
+  }
+
   /// `NSFileCoordinator.coordinate` waits without limit while another process (bird, an upload)
   /// holds the file. Everything here runs on one serial queue, so one such wait stopped every later
   /// iCloud call. Cancel the coordinator after `timeout`: a cancelled coordinator returns at once
@@ -141,7 +191,7 @@ public class ProvianICloudDocumentsModule: Module {
     error = err
   }
 
-  struct ICloudReadError: Error {
+  struct ICloudFileError: Error {
     let code: String
     let message: String
   }
@@ -197,7 +247,7 @@ public class ProvianICloudDocumentsModule: Module {
       if status == .current { break }
       if status == nil && fm.fileExists(atPath: url.path) { break }
       if Date() >= deadline {
-        throw ICloudReadError(code: "ICLOUD_DOWNLOAD_TIMEOUT", message: "iCloud did not deliver \(name) in time")
+        throw ICloudFileError(code: "ICLOUD_DOWNLOAD_TIMEOUT", message: "iCloud did not deliver \(name) in time")
       }
       Thread.sleep(forTimeInterval: 0.25)
     }
@@ -211,14 +261,14 @@ public class ProvianICloudDocumentsModule: Module {
         do {
           let data = try Data(contentsOf: target)
           text = String(data: data, encoding: .utf8)
-          if text == nil { readError = ICloudReadError(code: "ICLOUD_NOT_TEXT", message: "\(name) is not UTF-8") }
+          if text == nil { readError = ICloudFileError(code: "ICLOUD_NOT_TEXT", message: "\(name) is not UTF-8") }
         } catch {
           readError = error
         }
       }
     }
     if coordinationError?.code == NSUserCancelledError {
-      throw ICloudReadError(code: "ICLOUD_COORDINATION_TIMEOUT", message: "iCloud kept \(name) locked too long")
+      throw ICloudFileError(code: "ICLOUD_COORDINATION_TIMEOUT", message: "iCloud kept \(name) locked too long")
     }
     if let error = coordinationError ?? readError { throw error }
     return text

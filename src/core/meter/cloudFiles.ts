@@ -20,11 +20,18 @@ import { Platform } from 'react-native';
 
 export type CloudKind = 'icloud' | 'google_drive' | 'memory' | 'none';
 
+interface CloudUploadBatch {
+    stage(name: string, text: string): Promise<void>;
+    confirm(names: string[]): Promise<void>;
+}
+
 export interface CloudFileTransport {
     readonly kind: CloudKind;
     /** True when a write can land now (iOS: signed into iCloud with iCloud Drive on; Android: signed into Google). */
     available(): Promise<boolean>;
     write(name: string, text: string): Promise<void>;
+    /** Let cloud sync begin for all staged files before waiting for remote confirmation. */
+    readonly uploadBatch?: CloudUploadBatch;
     /** The file's text, or null when it does not exist. Downloads it first when only a placeholder is local. */
     read(name: string): Promise<string | null>;
     /** Discover committed manifests, including cloud placeholders, without a shared mutable index. */
@@ -79,6 +86,8 @@ export interface ProvianICloudDocumentsModule {
     isAvailableAsync(): Promise<boolean>;
     /** Coordinated, atomic write of UTF-8 text to `<container>/PEBackup/<name>`. */
     writeFileAsync(name: string, contents: string): Promise<boolean>;
+    stageFileAsync?(name: string, contents: string): Promise<boolean>;
+    confirmUploadsAsync?(names: string[]): Promise<boolean>;
     /** UTF-8 text of `<container>/PEBackup/<name>`, downloading it first if needed; null when absent. */
     readFileAsync(name: string, timeoutMs: number): Promise<string | null>;
     /** File names in `<container>/PEBackup/` (placeholders for not-yet-downloaded files included). */
@@ -102,6 +111,8 @@ function loadICloudModule(): ProvianICloudDocumentsModule | null {
 }
 
 export function createICloudFiles(mod: ProvianICloudDocumentsModule | null = loadICloudModule()): CloudFileTransport {
+    const stageFile = mod?.stageFileAsync?.bind(mod);
+    const confirmUploads = mod?.confirmUploadsAsync?.bind(mod);
     return {
         kind: mod ? 'icloud' : 'none',
         async available() {
@@ -118,6 +129,16 @@ export function createICloudFiles(mod: ProvianICloudDocumentsModule | null = loa
             const ok = await mod.writeFileAsync(name, text);
             if (!ok) throw new Error(`icloud_write_failed:${name}`);
         },
+        uploadBatch: stageFile && confirmUploads ? {
+            async stage(name, text) {
+                assertCloudName(name);
+                if (!(await stageFile(name, text))) throw new Error(`icloud_write_failed:${name}`);
+            },
+            async confirm(names) {
+                names.forEach(assertCloudName);
+                if (!(await confirmUploads(names))) throw new Error('icloud_upload_failed');
+            },
+        } : undefined,
         async read(name) {
             assertCloudName(name);
             if (!mod) throw new Error('icloud_module_unavailable');

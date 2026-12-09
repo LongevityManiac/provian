@@ -10,7 +10,7 @@ import { ActionTouchable } from '../../components/ScreenActions';
 import ProvianIcon from '../../components/ProvianIcon';
 import { PublicStandingLine } from '../../components/commons/PublicStandingLine';
 import { projectPublicStanding } from '../../core/commons/publicHeaders';
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -101,11 +101,21 @@ export default function CommonsRegistry({ navigation, embedded = false, listHead
   const [loadFailed, setLoadFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [directoryQuery, setDirectoryQuery] = useState('');
   const [participantFilter, setParticipantFilter] = useState<ParticipantFilter>('all');
   const [sortBy, setSortBy] = useState<SortOption>('pe_count');
   const [showFilters, setShowFilters] = useState(false);
+  const request = useRef(0);
+
+  useEffect(() => {
+    const query = searchQuery.trim();
+    if (!query) { setDirectoryQuery(''); return; }
+    const timer = setTimeout(() => setDirectoryQuery(query), 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   const loadData = useCallback(async () => {
+    const generation = ++request.current;
     try {
       const params: Parameters<typeof CommonsService.browseRegistry>[0] = {
         sort_by: sortBy,
@@ -114,27 +124,30 @@ export default function CommonsRegistry({ navigation, embedded = false, listHead
       if (participantFilter !== 'all') {
         params.participant_type = participantFilter;
       }
-      if (searchQuery.trim()) {
+      if (directoryQuery) {
         // Free text: name, bio or capability. (Sent as an exact `capability` tag until
         // 2026-10-17, so searching a name found nothing.)
-        params.q = searchQuery.trim();
+        params.q = directoryQuery;
       }
       const result = await CommonsService.browseRegistry(params);
+      if (generation !== request.current) return;
       setProfiles(result.profiles);
       setTotal(result.total);
       setLoadFailed(false);
     } catch (err) {
+      if (generation !== request.current) return;
       console.log('[CommonsRegistry] Load error:', err);
       setLoadFailed(true);
     } finally {
-      setLoading(false);
+      if (generation === request.current) setLoading(false);
     }
-  }, [participantFilter, sortBy, searchQuery]);
+  }, [participantFilter, sortBy, directoryQuery]);
 
   useFocusEffect(
     useCallback(() => {
       setLoading(true);
-      loadData();
+      void loadData();
+      return () => { request.current++; };
     }, [loadData]),
   );
 

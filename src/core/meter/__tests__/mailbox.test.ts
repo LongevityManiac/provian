@@ -26,6 +26,7 @@ import { randomBytes } from '@noble/hashes/utils';
 import { MemoryCloudFiles } from '../cloudFiles';
 import { MemoryMeterFiles } from '../meterFiles';
 import { deriveArchiveKey, PeCloudBackup } from '../peCloudBackup';
+import type { PhonePeStore } from '../phonePeStore';
 import { FakeRelay, openStore, recordPes } from './meterTestkit';
 import { cpuBudget } from '../cpuBudget';
 import { drainMailboxForPhoneExport, phoneMailboxIncompleteOf } from '../phoneExport';
@@ -300,6 +301,79 @@ describe('drain: file → back up → THEN acknowledge', () => {
         relay.mailbox = [item('m1', pe, seal(JSON.stringify(pe)))];
         const b = new PhoneBatcher({ store, transport: relay, messageSecretKey: async () => null, openBox: openThreadMessage, backupNow: async () => true });
         expect(await b.drainMailbox()).toMatchObject({ skipped: 'no_key', acked: 0, received: 0 });
+    });
+
+    it('resumes the exact cloud upload after a short session ends before the manifest is confirmed', async () => {
+        class RecordingCloud extends MemoryCloudFiles {
+            readonly attempts: [string, string][] = [];
+
+            override async write(name: string, text: string): Promise<void> {
+                this.attempts.push([name, text]);
+                await super.write(name, text);
+            }
+        }
+
+        const { files, store } = await openStore();
+        const relay = new FakeRelay();
+        const pe = agentPe(1);
+        relay.mailbox = [item('m1', pe, seal(JSON.stringify(pe)))];
+        const cloud = new RecordingCloud();
+        const saltHex = 'ab'.repeat(16);
+        const key = await deriveArchiveKey(MNEMONIC, saltHex);
+        const keys = { current: async () => ({ saltHex, key }), forSalt: async () => key, adopt: async () => undefined };
+        const backup = (phone: PhonePeStore, timestamp: number) => new PeCloudBackup({
+            store: phone, cloud, keys, randomBytes, now: () => timestamp,
+        });
+
+        cloud.failWritesMatching = /^pe_snapshot_/;
+        const first = backup(store, 1_000);
+        expect((await drainer(relay, store, (paths, signal) => first.checkpointMailbox(paths, signal), []).drainMailbox()).acked).toBe(0);
+        expect(cloud.attempts).toHaveLength(2);
+        const firstAttempts = cloud.attempts.splice(0);
+        expect(relay.mailbox).toHaveLength(1);
+
+        const reopened = (await openStore(files)).store;
+        cloud.failWritesMatching = null;
+        const resumed = backup(reopened, 2_000);
+        expect((await drainer(relay, reopened, (paths, signal) => resumed.checkpointMailbox(paths, signal), []).drainMailbox()).acked).toBe(1);
+        expect(cloud.attempts).toEqual(firstAttempts);
+        const fresh = (await openStore(new MemoryMeterFiles(), 'device_restored')).store;
+        expect((await backup(fresh, 3_000).restore()).received).toBe(1);
+    });
+
+    it('stages a mailbox upload but waits for cloud confirmation before publishing or acknowledging', async () => {
+        class BatchedCloud extends MemoryCloudFiles {
+            readonly staged = new Map<string, string>();
+            canConfirm = false;
+            readonly uploadBatch = {
+                stage: async (name: string, text: string) => { this.staged.set(name, text); },
+                confirm: async (names: string[]) => {
+                    if (!this.canConfirm) throw new Error('iCloud upload still pending');
+                    expect(names).toEqual([...this.staged.keys()]);
+                    for (const [name, text] of this.staged) await this.write(name, text);
+                },
+            };
+        }
+
+        const { store } = await openStore();
+        const relay = new FakeRelay();
+        const pe = agentPe(1);
+        relay.mailbox = [item('m1', pe, seal(JSON.stringify(pe)))];
+        const cloud = new BatchedCloud();
+        const saltHex = 'ab'.repeat(16);
+        const key = await deriveArchiveKey(MNEMONIC, saltHex);
+        const keys = { current: async () => ({ saltHex, key }), forSalt: async () => key, adopt: async () => undefined };
+        const backup = new PeCloudBackup({ store, cloud, keys, randomBytes });
+        const phone = drainer(relay, store, (paths, signal) => backup.checkpointMailbox(paths, signal), []);
+
+        expect((await phone.drainMailbox()).acked).toBe(0);
+        expect(cloud.staged.size).toBe(1);
+        expect(cloud.files.size).toBe(0);
+
+        cloud.canConfirm = true;
+        expect((await phone.drainMailbox()).acked).toBe(1);
+        expect(cloud.staged.size).toBe(1);
+        expect([...cloud.files.keys()]).toEqual([expect.stringMatching(/^pe_object_/), expect.stringMatching(/^pe_snapshot_/)]);
     });
 
     it('checkpoints the first page, batches later pages and files redelivered records only once', async () => {
