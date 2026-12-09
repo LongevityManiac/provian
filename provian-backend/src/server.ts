@@ -4225,6 +4225,9 @@ app.post('/v1/internal/scheduler/agent-bank-events', async (req, res) => {
         .catch((error: unknown) => { console.error('[Scheduler] Private order migration failed:', error); }),
       refreshScheduledNetworkStats()
         .catch((error: unknown) => { console.error('[Scheduler] Network statistics refresh failed:', error); }),
+      import('./core/commons/public-stats-snapshots')
+        .then(({ refreshPublicStatsSnapshots }) => refreshPublicStatsSnapshots(agentBankDeps))
+        .catch((error: unknown) => { console.error('[Scheduler] Public snapshot refresh failed:', error); }),
     ]);
     // a burn not provably final past the deadline is STALLED — kept (benefits and all),
     // retried every pass, never revoked on an RPC failure. Page loudly; `system_status/burn_finality`

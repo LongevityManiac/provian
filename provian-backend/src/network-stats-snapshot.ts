@@ -13,6 +13,8 @@ import { type LeaderboardWindow, type NetworkStatsProjection, readNetworkStats }
 
 const COLLECTION = 'public_network_stats_v1';
 const WINDOWS = ['all', 'week'] as const;
+const RANK_WINDOWS = [...WINDOWS, 'agent_activity'] as const;
+type RankWindow = typeof RANK_WINDOWS[number];
 const COUNTS_PER_BLOCK = 192;
 const PREVIOUS_GENERATION_GRACE_MS = 20 * 60_000;
 type Stats = NetworkStatsProjection['statsData'];
@@ -36,7 +38,7 @@ function rankBands(histogram: Map<number, number>): RankBand[] {
   }).reverse();
 }
 
-function blocks(db: Firestore, generation: string, window: LeaderboardWindow) {
+function blocks(db: Firestore, generation: string, window: RankWindow) {
   return db.collection(COLLECTION).doc(generation).collection(`${window}_ranks`);
 }
 
@@ -85,7 +87,9 @@ export async function refreshNetworkStatsSnapshot(
   const [all, week] = projections;
   const weekStart = getWeekStart(now);
   const histograms = { all: new Map<number, number>(), week: new Map<number, number>() };
-  await visitQueryDocuments(db.collection('wallets').select(WALLET_PE_COUNT_FIELD, WALLET_WEEKLY_PE_COUNT_FIELD,
+  const activity = new Map<number, number>();
+  let activeAgents = 0;
+  await Promise.all([visitQueryDocuments(db.collection('wallets').select(WALLET_PE_COUNT_FIELD, WALLET_WEEKLY_PE_COUNT_FIELD,
     WALLET_WEEKLY_WEEK_START_FIELD), doc => {
     if (!all.testIdSet.has(doc.id)) {
       const count: unknown = doc.get(WALLET_PE_COUNT_FIELD);
@@ -95,11 +99,15 @@ export async function refreshNetworkStatsSnapshot(
       const count: unknown = doc.get(WALLET_WEEKLY_PE_COUNT_FIELD);
       if (typeof count === 'number' && Number.isFinite(count)) histograms.week.set(count, (histograms.week.get(count) ?? 0) + 1);
     }
-  });
+  }), visitQueryDocuments(db.collection('agent_wallets').where('status', '==', 'active').select('economic_activity_usd'), doc => {
+    activeAgents++;
+    const score: unknown = doc.get('economic_activity_usd');
+    if (typeof score === 'number' && Number.isFinite(score)) activity.set(score, (activity.get(score) ?? 0) + 1);
+  })]);
   await Promise.all(projections.map(projection => addPublishedNames(db, projection)));
   for (const projection of projections) projection.statsData.pesLast24h = counters.pesLast24h;
-  const bands = { all: rankBands(histograms.all), week: rankBands(histograms.week) };
-  const fingerprint = createHash('sha256').update(JSON.stringify([weekStart, bands])).digest('hex');
+  const bands = { all: rankBands(histograms.all), week: rankBands(histograms.week), agent_activity: rankBands(activity) };
+  const fingerprint = createHash('sha256').update(JSON.stringify([weekStart, activeAgents, bands])).digest('hex');
   const collection = db.collection(COLLECTION);
   const head = collection.doc('current');
   const stored = (await head.get()).data();
@@ -116,7 +124,7 @@ export async function refreshNetworkStatsSnapshot(
     await record.set({ retire_at: retireAt });
     let batch = db.batch();
     let pending = 0;
-    for (const window of WINDOWS) {
+    for (const window of RANK_WINDOWS) {
       for (let offset = 0; offset < bands[window].length; offset += COUNTS_PER_BLOCK) {
         const values = bands[window].slice(offset, offset + COUNTS_PER_BLOCK);
         const maxCount = values[values.length - 1].count;
@@ -132,7 +140,7 @@ export async function refreshNetworkStatsSnapshot(
     await db.runTransaction(async tx => {
       const current = (await tx.get(head)).data();
       if (current?.observed_at > now || Date.now() >= retireAt) return;
-      tx.set(head, { generation, fingerprint, weekStart, stats, observed_at: now });
+      tx.set(head, { generation, fingerprint, weekStart, stats, activeAgents, observed_at: now });
       tx.update(record, { retire_at: null });
       if (typeof current?.generation === 'string') tx.set(collection.doc(current.generation), { retire_at: retireAt });
     });
@@ -141,10 +149,10 @@ export async function refreshNetworkStatsSnapshot(
   const retired = await collection.where('retire_at', '>', 0).where('retire_at', '<', Date.now()).limit(1).get();
   const generation = retired.docs[0];
   if (!generation) return;
-  const pages = await Promise.all(WINDOWS.map(window => blocks(db, generation.id, window).limit(200).get()));
+  const pages = await Promise.all(RANK_WINDOWS.map(window => blocks(db, generation.id, window).limit(150).get()));
   const cleanup = db.batch();
   for (const page of pages) for (const doc of page.docs) cleanup.delete(doc.ref);
-  if (pages.every(page => page.size < 200)) cleanup.delete(generation.ref);
+  if (pages.every(page => page.size < 150)) cleanup.delete(generation.ref);
   await cleanup.commit();
 }
 
@@ -161,7 +169,19 @@ export async function readPublishedWalletRank(
   const count = window === 'week' ? currentWeekWalletCount(wallet, snapshot.weekStart) : wallet[WALLET_PE_COUNT_FIELD];
   const own = typeof count === 'number' && Number.isFinite(count) ? count : 0;
   if (window === 'week' && own <= 0) return null;
-  const page = await blocks(db, snapshot.generation, window).where('max_count', '>', own).orderBy('max_count').limit(1).get();
+  return readRank(db, snapshot.generation, window, own);
+}
+
+export async function readPublishedAgentActivityRank(
+  db: Firestore, score: number,
+): Promise<{ rank: number; activeAgents: number } | null> {
+  const row = (await db.collection(COLLECTION).doc('current').get()).data();
+  if (!row || typeof row.generation !== 'string' || !Number.isSafeInteger(row.activeAgents)) return null;
+  return { rank: await readRank(db, row.generation, 'agent_activity', score), activeAgents: row.activeAgents };
+}
+
+async function readRank(db: Firestore, generation: string, window: RankWindow, own: number): Promise<number> {
+  const page = await blocks(db, generation, window).where('max_count', '>', own).orderBy('max_count').limit(1).get();
   if (page.empty) return 1;
   const bands = page.docs[0].get('values') as RankBand[];
   const next = bands.find(band => band.count > own);
