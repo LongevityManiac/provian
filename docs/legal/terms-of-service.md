@@ -1,6 +1,6 @@
 # Provian Terms of Service
 
-**Last Updated: December 8, 2026**
+**Last Updated: December 9, 2026**
 
 > **IMPORTANT: PLEASE READ THESE TERMS CAREFULLY. BY USING PROVIAN, YOU AGREE TO BE BOUND BY THESE TERMS. IF YOU DO NOT AGREE, DO NOT USE THIS APPLICATION.**
 
@@ -116,7 +116,7 @@ Provian uses a cloud backup encrypted with a backup password. Your BIP-39 seed i
 
 Provenance Envelopes (PEs) are cryptographic proof generated when you use Provian. PEs may be created for wallet transactions, promise activity, agent actions, and other contributions. A PE is proof its contributor owns.
 
-A PE exists only when something other than the actor vouches for the act: the device observing the work, a counterparty, a code forge, the chain, or attested hardware. Your own claim about your work, or an agent's claim about its work, is never a PE. PEs the app generates are kept on your device; the app sends the Provian relay each act's pricing inputs and a fingerprint of the PE, and the relay prices them. PEs the relay generates (for agent, chain, Commons, and institution activity) are sealed (encrypted) to their owner and delivered; Provian keeps no readable copy. PEs remain hash-chained proof; the Service anchors a daily Merkle root of accepted PE batches on Base without publishing individual PE contents on-chain.
+A PE exists only when something other than the actor vouches for the act: the device observing the work, a counterparty, a code forge, the chain, or attested hardware. Your own claim about your work, or an agent's claim about its work, is never a PE. PEs the app generates are kept on your device; the app sends the Provian relay each act's pricing inputs and a fingerprint of the PE, and the relay prices them. PEs the relay generates (for agent, chain, Commons, and institution activity) are sealed (encrypted) to their owner and delivered; Provian keeps no readable copy. PEs remain hash-chained proof; the Service anchors a daily Merkle root of accepted PE batches on Base without publishing individual PE contents on-chain. The relay holds each sealed mailbox copy for up to 30 days and deletes it when your phone or browser confirms it was stored locally. Cloud backup runs afterward. A sending computer can resend from its original when you return. Records can be lost if you are away for more than 30 days or if you lose your device before its backup runs. Your earnings are not affected.
 
 ### 5.2 PVT Token
 
@@ -586,4 +586,4 @@ Email: hello@provian.ai
 
 ---
 
-*These Terms of Service are effective as of December 8, 2026.*
+*These Terms of Service are effective as of December 9, 2026.*

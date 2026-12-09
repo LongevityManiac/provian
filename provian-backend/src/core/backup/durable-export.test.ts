@@ -28,9 +28,9 @@ describe('durable export ', () => {
   it('an unknown collection is KEPT (subtractive list: unknown = keep)', () => {
     expect(durableCollectionIds(top)).toContain('a_collection_added_tomorrow');
   });
-  it('keeps relay-authored mail in durable export and excludes recoverable agent copies and expiry events', () => {
+  it('excludes both sealed mailbox queues and expiry events from durable export', () => {
     const ids = durableCollectionIds(['pe_mailbox_v1', 'pe_agent_mailbox_v1', 'pe_mailbox_expiries_v1']);
-    expect(ids).toContain('pe_mailbox_v1');
+    expect(ids).not.toContain('pe_mailbox_v1');
     expect(ids).toContain('pages');
     expect(ids).not.toContain('pe_agent_mailbox_v1');
     expect(ids).not.toContain('pe_mailbox_expiries_v1');

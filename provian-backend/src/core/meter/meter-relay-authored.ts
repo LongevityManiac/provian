@@ -231,7 +231,8 @@ async function priceRelayActAttempt(
   const deliver = async (): Promise<void> => {
     if (intake.sealed.length) await stageSealedCopies(db, {
       batchHash, deviceId: batch.device_id, actorId: intake.actor_id,
-      sealed: intake.sealed.map(s => ({ to: s.to, pe_id: intake.pe_id, box: s.box })), resolveRecipient: to => to, nowMs,
+      sealed: intake.sealed.map(s => ({ to: s.to, pe_id: intake.pe_id, box: s.box })), resolveRecipient: to => to,
+      nowMs, authoredAtMs: intake.created_at_ms,
     });
   };
   if (singleLane) {

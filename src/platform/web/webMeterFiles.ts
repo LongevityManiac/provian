@@ -28,7 +28,7 @@ export const indexedDbTextKv: WebTextKv = {
         const value = await idbGet<unknown>(key);
         return typeof value === 'string' ? value : null;
     },
-    set: (key, value) => idbSet(key, value),
+    set: (key, value) => idbSet(key, value, { durability: 'strict' }),
     delete: (key) => idbDelete(key),
     keysWithPrefix: (prefix) => idbKeysWithPrefix(prefix),
 };

@@ -4129,6 +4129,7 @@
       "contractCreation": "컨트랙트 생성"
     },
     "activityLog": {
+      "mailboxRetention": "30일 넘게 접속하지 않거나 백업 전에 기기를 잃어버리면 기록이 손실될 수 있습니다. 수익에는 영향이 없습니다.",
       "hidden": "숨김",
       "owedToMe": "받을 금액",
       "firstProof": "첫 Provenance Envelope입니다. 첫날부터 사용자가 소유하는 증거입니다. 앞으로의 작업은 체인에 추가되며 가장 잘 뒷받침된 가치로 PVT를 한 번 발행합니다.",

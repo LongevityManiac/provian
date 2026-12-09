@@ -3,10 +3,10 @@
 import type { LegalDocument } from './legalDocumentTypes';
 
 export const TERMS_DOCUMENT: LegalDocument = {
-  "version": "sha256:84aacd5bc9730ccd33f07c4afb0368270fc47c6703e6b11771925b7f9a48a5c6",
+  "version": "sha256:51678065cb93c6244115caa3ad8aade7d6e336f1ec9a22aa0acb9519d52f6417",
   "title": "Provian Terms of Service",
-  "lastUpdated": "December 8, 2026",
-  "footer": "These Terms of Service are effective as of December 8, 2026.",
+  "lastUpdated": "December 9, 2026",
+  "footer": "These Terms of Service are effective as of December 9, 2026.",
   "blocks": [
     {
       "type": "notice",
@@ -573,7 +573,7 @@ export const TERMS_DOCUMENT: LegalDocument = {
       "type": "paragraph",
       "spans": [
         {
-          "text": "A PE exists only when something other than the actor vouches for the act: the device observing the work, a counterparty, a code forge, the chain, or attested hardware. Your own claim about your work, or an agent's claim about its work, is never a PE. PEs the app generates are kept on your device; the app sends the Provian relay each act's pricing inputs and a fingerprint of the PE, and the relay prices them. PEs the relay generates (for agent, chain, Commons, and institution activity) are sealed (encrypted) to their owner and delivered; Provian keeps no readable copy. PEs remain hash-chained proof; the Service anchors a daily Merkle root of accepted PE batches on Base without publishing individual PE contents on-chain."
+          "text": "A PE exists only when something other than the actor vouches for the act: the device observing the work, a counterparty, a code forge, the chain, or attested hardware. Your own claim about your work, or an agent's claim about its work, is never a PE. PEs the app generates are kept on your device; the app sends the Provian relay each act's pricing inputs and a fingerprint of the PE, and the relay prices them. PEs the relay generates (for agent, chain, Commons, and institution activity) are sealed (encrypted) to their owner and delivered; Provian keeps no readable copy. PEs remain hash-chained proof; the Service anchors a daily Merkle root of accepted PE batches on Base without publishing individual PE contents on-chain. The relay holds each sealed mailbox copy for up to 30 days and deletes it when your phone or browser confirms it was stored locally. Cloud backup runs afterward. A sending computer can resend from its original when you return. Records can be lost if you are away for more than 30 days or if you lose your device before its backup runs. Your earnings are not affected."
         }
       ]
     },

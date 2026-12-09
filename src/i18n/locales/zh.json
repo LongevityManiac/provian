@@ -4129,6 +4129,7 @@
       "contractCreation": "创建合约"
     },
     "activityLog": {
+      "mailboxRetention": "如果您超过 30 天未使用服务，或在完成备份前丢失设备，记录可能会丢失。您的收益不受影响。",
       "hidden": "已隐藏",
       "owedToMe": "别人欠我的",
       "firstProof": "这是你的第一个 Provenance Envelope：从第一天起就属于你的证明。此后的工作会加入你的链，并按证据最充分支持的价值铸造一次 PVT。",

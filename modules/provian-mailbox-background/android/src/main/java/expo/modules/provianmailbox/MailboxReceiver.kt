@@ -6,14 +6,6 @@ import android.security.keystore.KeyProperties
 import android.system.Os
 import android.system.OsConstants
 import android.util.Log
-import com.google.android.gms.auth.api.signin.GoogleSignIn
-import com.google.android.gms.common.api.Scope
-import com.google.api.client.googleapis.extensions.android.gms.auth.GoogleAccountCredential
-import com.google.api.client.http.ByteArrayContent
-import com.google.api.client.http.javanet.NetHttpTransport
-import com.google.api.client.json.gson.GsonFactory
-import com.google.api.services.drive.Drive
-import com.google.api.services.drive.DriveScopes
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -120,12 +112,12 @@ internal class MailboxReceiver(private val context: Context) {
   }
 
   private fun request(
-    grant: Grant, cursor: String? = null, first: Boolean = false, ack: List<String>? = null, backup: JSONObject? = null,
+    grant: Grant, cursor: String? = null, first: Boolean = false, ack: List<String>? = null,
   ): ByteArray {
     val path = "/v1/meter/mobile/mailbox/receipt"
     val suffix = when {
       ack != null -> "/ack"
-      else -> "?format=cloud-v1" + (if (first) "&first=1" else "") +
+      else -> "?format=device-v1" + (if (first) "&first=1" else "") +
         (if (cursor == null) "" else "&after=" + URLEncoder.encode(cursor, "UTF-8"))
     }
     val connection = URI(grant.relay + path + suffix).toURL().openConnection() as HttpURLConnection
@@ -141,7 +133,6 @@ internal class MailboxReceiver(private val context: Context) {
         connection.doOutput = true
         connection.setRequestProperty("Content-Type", "application/json")
         val body = JSONObject().put("ids", JSONArray(ack))
-        if (backup != null) body.put("backup", backup)
         connection.outputStream.use { it.write(body.toString().toByteArray()) }
       }
       if (connection.responseCode == 401) throw RejectedCredential()
@@ -163,48 +154,8 @@ internal class MailboxReceiver(private val context: Context) {
     }
   }
 
-  private fun digest(bytes: ByteArray, algorithm: String = "SHA-256"): String =
-    MessageDigest.getInstance(algorithm).digest(bytes).joinToString("") { "%02x".format(it) }
-
-  private fun uploadBackups(dir: File, grant: Grant): Pair<Int, Boolean> {
-    val plans = dir.listFiles { file -> file.extension == "backup" }.orEmpty()
-    if (plans.isEmpty()) return 0 to false
-    val account = GoogleSignIn.getLastSignedInAccount(context) ?: return 0 to true
-    if (!GoogleSignIn.hasPermissions(account, Scope(DriveScopes.DRIVE_APPDATA))) return 0 to true
-    val credential = GoogleAccountCredential.usingOAuth2(context, listOf(DriveScopes.DRIVE_APPDATA))
-    credential.selectedAccount = account.account
-    val drive = Drive.Builder(NetHttpTransport(), GsonFactory.getDefaultInstance()) { request ->
-      credential.initialize(request)
-      request.connectTimeout = 8_000
-      request.readTimeout = 12_000
-    }.setApplicationName("Provian").build()
-    var acknowledged = 0
-    for (plan in plans) {
-      if (Thread.currentThread().isInterrupted) return acknowledged to true
-      val copy = JSONObject(plan.readText())
-      val name = copy.getString("name")
-      val contents = copy.getString("payload").toByteArray()
-      val ids = copy.getJSONArray("ids")
-      check(name.matches(Regex("mailbox_[a-f0-9]{16}_[a-f0-9]{64}")) && name.endsWith(digest(contents)))
-      check(ids.length() in 1..500)
-      val cloudName = "provian_backup_$name.enc"
-      val md5 = digest(contents, "MD5")
-      val files = drive.files().list().setSpaces("appDataFolder").setQ("name = '$cloudName' and trashed = false")
-        .setFields("files(md5Checksum)").setPageSize(10).execute().files.orEmpty()
-      val verified = if (files.isNotEmpty()) files.any { it.md5Checksum == md5 } else {
-        val metadata = com.google.api.services.drive.model.File().setName(cloudName).setParents(listOf("appDataFolder"))
-        val upload = drive.files().create(metadata, ByteArrayContent("application/octet-stream", contents))
-        upload.mediaHttpUploader.isDirectUploadEnabled = true
-        upload.setFields("md5Checksum").execute().md5Checksum == md5
-      }
-      if (!verified) return acknowledged to true
-      val result = JSONObject(request(grant, ack = (0 until ids.length()).map(ids::getString),
-        backup = JSONObject().put("name", name).put("receipt", copy.getString("receipt"))).toString(Charsets.UTF_8))
-      acknowledged += result.getInt("dropped")
-      plan.delete()
-    }
-    return acknowledged to false
-  }
+  private fun digest(bytes: ByteArray): String =
+    MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
   fun receive(): Outcome {
     val outcome = Outcome()
@@ -218,8 +169,7 @@ internal class MailboxReceiver(private val context: Context) {
         val data = request(grant, cursor = after, first = page == 0)
         val chunk = JSONObject(data.toString(Charsets.UTF_8))
         val items = chunk.getJSONArray("items")
-        val backup = chunk.optJSONObject("backup")
-        val backupIds = backup?.getJSONArray("ids")
+        val durableReceipt = chunk.optBoolean("durable_receipt")
         val next = if (chunk.isNull("next")) null else chunk.getString("next")
         check(items.length() <= 500 && (next == null || next != after))
         val ids = mutableListOf<String>()
@@ -229,19 +179,13 @@ internal class MailboxReceiver(private val context: Context) {
           val id = item.getString("id")
           check(id.isNotEmpty() && item.getString("box").isNotEmpty() && item.getString("pe_id").isNotEmpty())
           ids.add(id)
-          if (item.opt("agent_transit") == true) durable.add(id)
+          if (durableReceipt || item.opt("agent_transit") == true) durable.add(id)
         }
-        if (backupIds != null) for (index in 0 until backupIds.length()) ids.add(backupIds.getString(index))
         if (ids.isNotEmpty()) {
           check(ids.size <= 500)
           val hash = digest(ids.joinToString("\n").toByteArray())
           persist(File(dir, "$hash.json"), data)
           outcome.downloaded += ids.size
-          if (backup != null && backupIds != null) {
-            val key = digest((0 until backupIds.length()).joinToString("\n") { backupIds.getString(it) }.toByteArray())
-            val plan = File(dir, "$key.backup")
-            if (!plan.exists()) persist(plan, backup.toString().toByteArray())
-          }
           if (durable.isNotEmpty()) {
             val answer = JSONObject(request(grant, ack = durable).toString(Charsets.UTF_8))
             outcome.acknowledged += answer.getInt("dropped")
@@ -253,12 +197,13 @@ internal class MailboxReceiver(private val context: Context) {
         after = next
         if (next == null) {
           outcome.complete = true
+          if (durableReceipt) {
+            // The encrypted chunks from older upload plans already live in the local spool.
+            dir.listFiles { file -> file.extension == "backup" }.orEmpty().forEach { it.delete() }
+          }
           break
         }
       }
-      val (acked, pending) = uploadBackups(dir, grant)
-      outcome.acknowledged += acked
-      outcome.complete = outcome.complete && !pending
     } catch (_: RejectedCredential) {
       if (load()?.credential == grant.credential) runCatching { store(grant.copy(renewAt = 0)) }
     } catch (_: Exception) {

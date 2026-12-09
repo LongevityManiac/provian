@@ -1,12 +1,12 @@
 {
   "sourceVersions": {
-    "terms": "sha256:84aacd5bc9730ccd33f07c4afb0368270fc47c6703e6b11771925b7f9a48a5c6",
+    "terms": "sha256:51678065cb93c6244115caa3ad8aade7d6e336f1ec9a22aa0acb9519d52f6417",
     "privacy": "sha256:2ecebb1d342dbdc9c8bcae06549b3060d3ec8415a7ce9b499a7ccb80589f9603"
   },
   "text": {
     "terms.title": "Provian Terms of Service",
-    "terms.lastUpdated": "December 8, 2026",
-    "terms.footer": "These Terms of Service are effective as of December 8, 2026.",
+    "terms.lastUpdated": "December 9, 2026",
+    "terms.footer": "These Terms of Service are effective as of December 9, 2026.",
     "terms.blocks.0.spans": "IMPORTANT: PLEASE READ THESE TERMS CAREFULLY. BY USING PROVIAN, YOU AGREE TO BE BOUND BY THESE TERMS. IF YOU DO NOT AGREE, DO NOT USE THIS APPLICATION.",
     "terms.blocks.1.text": "Plain English Summary",
     "terms.blocks.2.items.0": "Provian is not a bank. We provide a non-custodial wallet, promise tracking, agent records, and a provenance engine. Ordinary wallet spending requires your keys. Until the Court opens, Provian's admin key resolves disputed escrows by releasing to the recipient or refunding to the depositor. Anyone can trigger the depositor refund after the 30-day dispute timeout. Funds can go only to those parties. Capital pools are for agent wallets only; the admin power over them is described in Section 7.4.",
@@ -84,7 +84,7 @@
     "terms.blocks.37.text": "5. Provenance Envelopes and PVT",
     "terms.blocks.38.text": "5.1 Provenance Envelopes",
     "terms.blocks.39.spans": "Provenance Envelopes (PEs) are cryptographic proof generated when you use Provian. PEs may be created for wallet transactions, promise activity, agent actions, and other contributions. A PE is proof its contributor owns.",
-    "terms.blocks.40.spans": "A PE exists only when something other than the actor vouches for the act: the device observing the work, a counterparty, a code forge, the chain, or attested hardware. Your own claim about your work, or an agent's claim about its work, is never a PE. PEs the app generates are kept on your device; the app sends the Provian relay each act's pricing inputs and a fingerprint of the PE, and the relay prices them. PEs the relay generates (for agent, chain, Commons, and institution activity) are sealed (encrypted) to their owner and delivered; Provian keeps no readable copy. PEs remain hash-chained proof; the Service anchors a daily Merkle root of accepted PE batches on Base without publishing individual PE contents on-chain.",
+    "terms.blocks.40.spans": "A PE exists only when something other than the actor vouches for the act: the device observing the work, a counterparty, a code forge, the chain, or attested hardware. Your own claim about your work, or an agent's claim about its work, is never a PE. PEs the app generates are kept on your device; the app sends the Provian relay each act's pricing inputs and a fingerprint of the PE, and the relay prices them. PEs the relay generates (for agent, chain, Commons, and institution activity) are sealed (encrypted) to their owner and delivered; Provian keeps no readable copy. PEs remain hash-chained proof; the Service anchors a daily Merkle root of accepted PE batches on Base without publishing individual PE contents on-chain. The relay holds each sealed mailbox copy for up to 30 days and deletes it when your phone or browser confirms it was stored locally. Cloud backup runs afterward. A sending computer can resend from its original when you return. Records can be lost if you are away for more than 30 days or if you lose your device before its backup runs. Your earnings are not affected.",
     "terms.blocks.41.text": "5.2 PVT Token",
     "terms.blocks.42.spans": "PVT is the protocol's utility token. The PVT kernel is deployed on Base. While the protocol is operated, every act of work mints once at its best-supported value: the PE mints its base, and telemetry and independence multiply on top. Circular PVT-cost events, denials, failures, expiries, no-ops, security/policy/identity events, the unknown-action fallback, skipped no-output chain-continuity records, and mint-once double-counting do not mint separately. The approved prospective rules include:",
     "terms.blocks.43.items.0": "Minting split: Human-resolving standard mints and every Genesis fixed gross input use 99% contributor, 0.5% Provian, and 0.5% Foundation. The Provian 0.5% and human/Genesis Foundation 0.5% floor are immutable. For an agent-side mint that does not terminate at a verified human, an authorized policy may adjust the Foundation rate prospectively but never below that floor; the contributor receives the residual.",

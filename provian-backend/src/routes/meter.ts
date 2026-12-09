@@ -25,7 +25,7 @@ import type { DeviceDocument } from './middleware/device-auth';
 import type { cache as sharedCache } from '../cache';
 import { deviceActToAccrualParams, laneLineageWrite, openDeviceBatchLane } from '../core/meter/device-act';
 import { ingestMeterBatch, type MeterLane } from '../core/meter/meter-ingest';
-import { ackMailbox, listMailbox, stageSealedCopies, peekMailbox } from '../core/meter/pe-mailbox';
+import { ackMailbox, listMailbox, stageSealedCopies, peekMailbox, personalMailboxObserver, recordMobileMailboxRead } from '../core/meter/pe-mailbox';
 import { transitDigest, validTransitReceipt } from '../core/meter/transit-receipt';
 import { listMeterProofs, selectedProofHashes } from '../core/meter/meter-proofs';
 import { readBatchProofsRequest } from '../core/meter/batch-proofs';
@@ -136,10 +136,12 @@ export function createMeterRouter(deps: MeterRouterDeps): Router {
         bindings = (accepted.transit_recipients ?? {}) as Record<string, string>;
       }
       const linkedHuman = await linkedHumanOf(db, device);
+      const personalObserver = personalMailboxObserver(device);
       const staged = await stageSealedCopies(db, {
         batchHash: raw.batch_hash, deviceId: device.device_id, actorId,
         sealed: raw.sealed as import('../core/meter/meter-wire').SealedCopy[],
-        agentTransit: device.owner_type === 'agent' ? 'redelivery' : undefined,
+        agentTransit: device.owner_type === 'agent' || personalObserver ? 'redelivery' : undefined,
+        personalObserver,
         resolveRecipient: to => {
           const current = to === 'linked_human' && linkedHuman ? `human:${linkedHuman}`
             : to === 'owner' && device.owner_type === 'human' ? recipient : null;
@@ -196,10 +198,12 @@ export function createMeterRouter(deps: MeterRouterDeps): Router {
         db, cache, device, signatureAuthenticated: binding.signatureAuthenticated, bodyBound: binding.bound, receivedAtMs, privacyOpenings:transport.openings,
       });
       const linkedHuman = await linkedHumanOf(db, device);
+      const personalObserver = personalMailboxObserver(device);
       const lane: MeterLane = {
         deviceId: device.device_id,
         actorId: deviceLane.ownerId,
-        agentTransit: device.owner_type === 'agent',
+        agentTransit: device.owner_type === 'agent' || personalObserver !== undefined,
+        personalObserver,
         resolveSealedRecipient: (to) => {
           if (to === 'linked_human' && linkedHuman) return `human:${linkedHuman}`;
           if (to === 'owner' && device.owner_type === 'human') return `human:${deviceLane.ownerId}`;
@@ -312,8 +316,8 @@ export function createMeterRouter(deps: MeterRouterDeps): Router {
   router.get('/mailbox/peek', authenticateDevice, async (req: Request, res: Response) => {
     const device = req.device;
     if (!device) { res.status(401).json({ error: 'Device authentication required' }); return; }
-    const owner = await resolveAgentChainOwnerId({ db, cache }, device);
-    res.json(await peekMailbox(db, `${device.owner_type === 'agent' ? 'agent' : 'human'}:${owner}`));
+    const recipient = await deviceOwnerRecipient(db, cache, device);
+    res.json(await peekMailbox(db, recipient, device.owner_type === 'agent' ? Date.now() : undefined));
   });
 
   router.get('/mailbox', authenticateDevice, async (req: Request, res: Response) => {
@@ -325,6 +329,11 @@ export function createMeterRouter(deps: MeterRouterDeps): Router {
     const recipient = await deviceOwnerRecipient(db, cache, device);
     const limit = Number(req.query.limit ?? 100);
     const after = typeof req.query.after === 'string' ? req.query.after : null;
+    // A personal observer checks its own backlog while the phone is away. Only the phone or
+    // web wallet can signal that a human recipient is back.
+    if (after === null && device.owner_type === 'agent') {
+      await recordMobileMailboxRead(db, recipient, Date.now()).catch(() => undefined);
+    }
     res.json(await listMailbox(db, recipient, { limit: Number.isFinite(limit) ? limit : 100, afterId: after,
       acceptCompressed: req.query.box_codec === 'deflate-raw' }));
   });

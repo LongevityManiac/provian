@@ -705,8 +705,8 @@ export function phoneMailboxIncompleteOf(state: PhonePeExportMailbox | null | un
 }
 
 export interface PhoneMailboxDrainDeps {
-    /** One drain into the store, filing every page (`PhoneBatcher.drainMailbox({ fileWithoutBackup: true })`). */
-    readonly drain: () => Promise<{ readonly ok: boolean; readonly received: number; readonly skipped: 'no_key' | 'not_backed_up' | null; readonly refused: number }>;
+    /** One drain into the store, filing every page (`PhoneBatcher.drainMailbox({ continueOnAcknowledgementFailure: true })`). */
+    readonly drain: () => Promise<{ readonly ok: boolean; readonly received: number; readonly skipped: 'no_key' | null; readonly refused: number }>;
     /** One page of the mailbox (`GET /v1/meter/mobile/mailbox`). */
     readonly getMailbox: (after: string | null, limit: number) => Promise<MeterAnswer>;
     /** Every mailbox id this phone has filed. */

@@ -13,7 +13,7 @@
 import { beforeAll, describe, expect, it } from '@jest/globals';
 import type { Firestore } from 'firebase-admin/firestore';
 import { createFakeFirestore, type FakeFirestore } from '../pvt/__test-helpers__/fake-firestore';
-import { expireAt, METER_BATCHES_COLLECTION, PE_MAILBOX_COLLECTION, PE_MAILBOX_LIFETIME_MS } from './meter-store';
+import { expireAt, METER_BATCHES_COLLECTION, PE_MAILBOX_COLLECTION, PE_MAILBOX_LIFETIME_MS, relayDeviceId } from './meter-store';
 import type { SealedCopy } from './meter-wire';
 import {
   MAILBOX_PAGE_BOX_BUDGET,
@@ -39,11 +39,11 @@ import {
 const DB = (fake: FakeFirestore) => fake as unknown as Firestore;
 const isFake = (db: FakeFirestore | Firestore): db is FakeFirestore => (db as { store?: unknown }).store instanceof Map;
 const asDb = (db: FakeFirestore | Firestore): Firestore => (isFake(db) ? DB(db) : db);
-const T0 = Date.parse('2026-10-04T00:00:00Z');
+const T0 = Date.now() - 60_000;
 const HUMAN = 'human:user_frank';
 const OTHER = 'human:user_mallory';
 
-describe('agent mailbox retention', () => {
+describe('mailbox retention', () => {
   function indexedMailbox(): FakeFirestore {
     const fake = createFakeFirestore();
     fake.store.set(`${PE_MAILBOX_INDEX_STATE.collection}/${PE_MAILBOX_INDEX_STATE.doc}`, { complete: true });
@@ -57,20 +57,18 @@ describe('agent mailbox retention', () => {
     });
   }
 
-  it('allows durable receipt ACKs only for the owning phone and verified agent copies', async () => {
+  it('accepts durable receipt for all senders but refuses another recipient', async () => {
     const fake = indexedMailbox();
     const db = DB(fake);
     await agentCopy(fake, 'agent-copy', T0);
-    await stage(fake, 'unverified-copy', copies('unverified', 1), T0);
+    await stage(fake, 'regular-copy', copies('regular', 1), T0);
     const chunk = await listMailbox(db, HUMAN, { limit: 500, nowMs: T0, receiptDownload: true });
-    expect(chunk.items.map(({ agent_transit }) => agent_transit === true).sort()).toEqual([false, true, true]);
+    expect(chunk.items.map(({ agent_transit }) => agent_transit)).toEqual([true, true, true]);
     const ids = chunk.items.map(item => item.id);
-    expect(await ackMailbox(db, OTHER, ids, true)).toBe(0);
-    expect(await ackMailbox(db, HUMAN, ids, true)).toBe(2);
-    expect(await ackMailbox(db, HUMAN, ids, true)).toBe(0);
-    const waiting = await listMailbox(db, HUMAN, { limit: 500, nowMs: T0, receiptDownload: true });
-    expect(waiting.items.map(item => item.batch_hash)).toEqual(['unverified-copy']);
-    expect(await ackMailbox(db, HUMAN, [waiting.items[0].id])).toBe(1);
+    expect(await ackMailbox(db, OTHER, ids)).toBe(0);
+    expect(await ackMailbox(db, HUMAN, ids)).toBe(3);
+    expect(await ackMailbox(db, HUMAN, ids)).toBe(0);
+    expect((await listMailbox(db, HUMAN, { limit: 500, nowMs: T0 })).waiting).toBe(0);
   });
 
   it('keeps a settled batch receipt until its last waiting page on either shelf is acknowledged', async () => {
@@ -93,10 +91,10 @@ describe('agent mailbox retention', () => {
     expect(fake.store.get(receipt)?.expire_at).toEqual(expect.anything());
   });
 
-  it('resumes after the last downloaded record without re-reading mail awaiting cloud backup', async () => {
+  it('resumes after the last downloaded record using a bounded cursor', async () => {
     const fake = indexedMailbox();
     const db = DB(fake);
-    await stage(fake, 'waiting-for-cloud', copies('old', 3), T0);
+    await stage(fake, 'already-read', copies('old', 3), T0);
     const first = await listMailbox(db, HUMAN, { limit: 500, nowMs: T0, receiptDownload: true });
     expect(first.items).toHaveLength(3);
     expect(first.next).toBeNull();
@@ -107,7 +105,7 @@ describe('agent mailbox retention', () => {
     expect((await listMailbox(db, HUMAN, { limit: 100, nowMs: T0 + 1 })).items).toHaveLength(5);
   });
 
-  it('can drain verified agent copies before an older cloud-bound backlog without losing either shelf', async () => {
+  it('can drain verified agent copies before older relay-authored copies without losing either shelf', async () => {
     const fake = indexedMailbox();
     const db = DB(fake);
     await stage(fake, 'older-relay-copy', copies('relay', 3), T0);
@@ -146,9 +144,9 @@ describe('agent mailbox retention', () => {
     expect((await agentCopy(fake, batch, expiry - 1, 'redelivery')).pending).toBe(1);
     expect(fake.store.get(agentPath)?.agent_expires_at_ms).toBe(expiry);
     expect((await listMailbox(db, HUMAN, { limit: 100, nowMs: expiry })).items.map(item => item.batch_hash))
-      .toEqual(['relay-batch', 'relay-batch']);
+      .toEqual([]);
 
-    expect(await sweepExpiredAgentMailbox(db, expiry)).toEqual({ removed: 1, more: false });
+    expect(await sweepExpiredAgentMailbox(db, expiry)).toEqual({ removed: 2, more: false });
     expect(fake.store.has(agentPath)).toBe(false);
     expect(fake.store.has(`${PE_MAILBOX_EXPIRIES}/${pageId}`)).toBe(false);
     expect(await agentCopy(fake, batch, expiry + 100, 'redelivery')).toMatchObject({ pending: 1, waitingForPhone: true });
@@ -159,10 +157,10 @@ describe('agent mailbox retention', () => {
     expect(fake.store.get(agentPath)?.agent_expires_at_ms).toBe(expiry + 201 + PE_MAILBOX_LIFETIME_MS);
     const refilled = await listMailbox(db, HUMAN, { limit: 100, nowMs: expiry + 201 });
     expect(refilled.items.filter(item => item.batch_hash === batch).map(item => item.id)).toEqual([agentItems[1].id]);
-    expect(refilled.waiting).toBe(3);
+    expect(refilled.waiting).toBe(1);
   });
 
-  it.each([true, false])('stops adding agent copies once a phone is absent for 30 days (prior phone read: %p)', async (priorRead) => {
+  it.each([true, false])('stops adding every kind of copy once a phone is absent for 30 days (prior phone read: %p)', async (priorRead) => {
     const fake = indexedMailbox();
     const db = DB(fake);
     if (priorRead) await recordMobileMailboxRead(db, HUMAN, T0);
@@ -175,11 +173,14 @@ describe('agent mailbox retention', () => {
     expect(fake.store.has(`${PE_AGENT_MAILBOX_COLLECTION}/${pageId}`)).toBe(false);
     await stage(fake, 'relay-while-phone-away', copies('relay-away', 1), away);
     expect((await listMailbox(db, HUMAN, { limit: 100, nowMs: away })).items.map(item => item.batch_hash))
-      .toEqual(['relay-while-phone-away']);
+      .toEqual([]);
     await recordMobileMailboxRead(db, HUMAN, away + 1);
     expect(await agentCopy(fake, newer, away + 2, 'redelivery')).toMatchObject({ pending: 2 });
     expect(fake.store.get(`${PE_AGENT_MAILBOX_COLLECTION}/${pageId}`)?.agent_expires_at_ms)
       .toBe(away + 2 + PE_MAILBOX_LIFETIME_MS);
+    await stage(fake, 'relay-after-return', copies('relay-back', 1), away + 2);
+    expect((await listMailbox(db, HUMAN, { limit: 100, nowMs: away + 2 })).items.map(item => item.batch_hash))
+      .toContain('relay-after-return');
   });
 
   it('clears expiry metadata if native TTL already removed the page', async () => {
@@ -191,27 +192,43 @@ describe('agent mailbox retention', () => {
     expect(head?.[1].waiting).toBe(0);
   });
 
-  it('moves only old pages with authenticated agent transit evidence to the original deadline', async () => {
+  it('expires already waiting Mac and relay pages at their original deadlines, and only the Mac can resend', async () => {
     const fake = indexedMailbox();
-    const verified = 'verified-legacy-agent-page';
-    const unverified = 'unverified-legacy-page';
-    for (const batchHash of [verified, unverified]) {
-      await stageSealedCopies(DB(fake), {
-        batchHash, deviceId: 'device-agent', actorId: 'agent-atlas', sealed: copies(batchHash, 2),
-        resolveRecipient: () => HUMAN, nowMs: T0,
-      });
-    }
-    fake.store.set('devices/device-agent', { owner_type: 'agent' });
-    fake.store.set(`meter_batches_v1/${verified}`, {
-      device_id: 'device-agent', actor_id: 'agent-atlas', transit_digest: 'accepted', transit_recipients: { linked_human: HUMAN },
+    const db = DB(fake);
+    const mac = 'verified-legacy-mac-page';
+    const relay = 'relay-written-page';
+    const expiry = T0 + PE_MAILBOX_LIFETIME_MS;
+    const put = (batchHash: string, deviceId: string, nowMs = T0, agentTransit?: 'redelivery') => stageSealedCopies(db, {
+      batchHash, deviceId, actorId: 'user_frank', sealed: copies(batchHash, 2), resolveRecipient: () => HUMAN,
+      nowMs, agentTransit, ...(batchHash === relay ? { authoredAtMs: T0 } : { personalObserver: 'personal_mac' }),
     });
-    expect(await moveLegacyAgentMail(DB(fake))).toBe(1);
-    expect(await moveLegacyAgentMail(DB(fake))).toBe(0);
-    const pageId = mailboxPageId(verified, HUMAN, 0);
-    expect(fake.store.has(`${PE_MAILBOX_COLLECTION}/${pageId}`)).toBe(false);
-    expect(fake.store.get(`${PE_AGENT_MAILBOX_COLLECTION}/${pageId}`)?.agent_expires_at_ms).toBe(T0 + PE_MAILBOX_LIFETIME_MS);
-    expect((await listMailbox(DB(fake), HUMAN, { limit: 10, nowMs: T0 + PE_MAILBOX_LIFETIME_MS })).items.map(item => item.batch_hash))
-      .toEqual([unverified, unverified]);
+    await put(mac, 'device-mac');
+    await put(relay, relayDeviceId('user_frank'));
+    for (const batch of [mac, relay]) {
+      const pageId = mailboxPageId(batch, HUMAN, 0);
+      const path = `${PE_MAILBOX_COLLECTION}/${pageId}`;
+      delete fake.store.get(path)?.agent_expires_at_ms;
+      delete fake.store.get(path)?.expire_at;
+      fake.store.delete(`${PE_MAILBOX_EXPIRIES}/${pageId}`);
+    }
+    fake.store.set('devices/device-mac', { owner_type: 'human', owner_user_id: 'user_frank', device_type: 'coding_workstation', platform: 'darwin' });
+    fake.store.set(`meter_batches_v1/${mac}`, {
+      device_id: 'device-mac', actor_id: 'user_frank', transit_digest: 'accepted', transit_recipients: { owner: HUMAN },
+    });
+    expect(await moveLegacyAgentMail(db)).toBe(2);
+    expect(await moveLegacyAgentMail(db)).toBe(0);
+    const macId = mailboxPageId(mac, HUMAN, 0);
+    const relayId = mailboxPageId(relay, HUMAN, 0);
+    expect(fake.store.has(`${PE_MAILBOX_COLLECTION}/${macId}`)).toBe(false);
+    expect(fake.store.get(`${PE_AGENT_MAILBOX_COLLECTION}/${macId}`)?.agent_expires_at_ms).toBe(expiry);
+    expect(fake.store.get(`${PE_MAILBOX_COLLECTION}/${relayId}`)?.agent_expires_at_ms).toBe(expiry);
+    expect((await listMailbox(db, HUMAN, { limit: 10, nowMs: expiry - 1 })).items).toHaveLength(4);
+    expect((await listMailbox(db, HUMAN, { limit: 10, nowMs: expiry })).items).toHaveLength(0);
+    expect(await sweepExpiredAgentMailbox(db, expiry)).toEqual({ removed: 2, more: false });
+    await recordMobileMailboxRead(db, HUMAN, expiry + 1);
+    expect((await put(relay, relayDeviceId('user_frank'), expiry + 2)).pending).toBe(0);
+    expect((await put(mac, 'device-mac', expiry + 2, 'redelivery')).pending).toBe(2);
+    expect((await listMailbox(db, HUMAN, { limit: 10, nowMs: expiry + 2 })).items.map(item => item.batch_hash)).toEqual([mac, mac]);
   });
 
   it('serves the requested sealed representation under the same item ID and acknowledges both', async () => {
@@ -321,18 +338,18 @@ async function walk(fake: FakeFirestore | Firestore, recipient: string, limit: n
 describe.each(['scan', 'indexed'] as const)('pe mailbox: one page per batch and recipient (%s list)', (mode) => {
   beforeAll(() => { MODE = mode; });
 
-  it('holds unacked ciphertext without a TTL, resends it, and never resurrects an acknowledged copy', async () => {
+  it('keeps the original deadline on retries and never resurrects acknowledged copies', async () => {
     const fake = fresh();
     const sealed = copies('resend', 3);
     await stage(fake, 'resend-batch', sealed, T0);
-    expect(mailboxDocs(fake)[0][1].expire_at).toBeUndefined();
+    expect(mailboxDocs(fake)[0][1].expire_at).toEqual(expireAt(T0 + PE_MAILBOX_LIFETIME_MS));
     let items = (await listMailbox(DB(fake), HUMAN, { limit: 100 })).items;
     expect(await ackMailbox(DB(fake), HUMAN, [items[0].id])).toBe(1);
-    expect((await stage(fake, 'resend-batch', sealed, T0 + 40 * 86_400_000)).pending).toBe(2);
+    expect((await stage(fake, 'resend-batch', sealed, T0 + 1)).pending).toBe(2);
     items = (await listMailbox(DB(fake), HUMAN, { limit: 100 })).items;
     expect(items.map(i => i.pe_id)).toEqual(sealed.slice(1).map(s => s.pe_id));
     expect(await ackMailbox(DB(fake), HUMAN, items.map(i => i.id))).toBe(2);
-    expect((await stage(fake, 'resend-batch', sealed, T0 + 50 * 86_400_000)).pending).toBe(0);
+    expect((await stage(fake, 'resend-batch', sealed, T0 + 2)).pending).toBe(0);
     expect(mailboxDocs(fake)).toHaveLength(0);
     expect(JSON.stringify([...fake.store.values()])).not.toContain(sealed[0].box);
   });

@@ -4128,6 +4128,7 @@
       "contractCreation": "Uundaji wa mkataba"
     },
     "activityLog": {
+      "mailboxRetention": "Rekodi zinaweza kupotea ukiwa mbali kwa zaidi ya siku 30 au ukipoteza kifaa chako kabla ya hifadhi rudufu. Mapato yako hayaathiriki.",
       "hidden": "Imefichwa",
       "owedToMe": "Ninachodaiwa",
       "firstProof": "Hii ni Provenance Envelope yako ya kwanza: uthibitisho unaomiliki tangu siku ya kwanza. Kazi yako kuanzia sasa inaingia kwenye mnyororo wako na kuzalisha PVT mara moja kwa thamani inayoungwa mkono zaidi na ushahidi.",

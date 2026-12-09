@@ -4128,6 +4128,7 @@
       "contractCreation": "Tạo hợp đồng"
     },
     "activityLog": {
+      "mailboxRetention": "Hồ sơ có thể bị mất nếu bạn vắng mặt quá 30 ngày hoặc mất thiết bị trước khi sao lưu. Thu nhập của bạn không bị ảnh hưởng.",
       "hidden": "Đã ẩn",
       "owedToMe": "Khoản người khác nợ tôi",
       "firstProof": "Đây là Provenance Envelope đầu tiên của bạn: bằng chứng bạn sở hữu từ ngày đầu tiên. Công việc từ đây được thêm vào chuỗi và đúc PVT một lần theo giá trị được bằng chứng hỗ trợ tốt nhất.",

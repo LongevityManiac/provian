@@ -21,14 +21,14 @@ vi.mock('../../wallet/SeedManager', () => ({
 
 import { getMessageKeyPair, openThreadMessage } from '../../commons/threadCrypto';
 import { peHashOf, PE_V2_SCHEMA, sha256HexOfText, type PeV2 } from '../meter-wire';
-import { MAILBOX_BACKUP_EVERY_ITEMS, MAILBOX_PAGE_SIZE, mailboxDelayAfter, METER_MAILBOX_INTERVAL_MS, METER_MAILBOX_RETRY_MS, openMailboxItem, PhoneBatcher } from '../phoneBatcher';
+import { MAILBOX_PAGE_SIZE, mailboxDelayAfter, METER_MAILBOX_INTERVAL_MS, METER_MAILBOX_RETRY_MS, openMailboxItem, PhoneBatcher } from '../phoneBatcher';
 import { bytesToHex, randomBytes } from '@noble/hashes/utils';
 import { sha256 } from '@noble/hashes/sha256';
 import { MemoryCloudFiles } from '../cloudFiles';
 import { MemoryMeterFiles } from '../meterFiles';
 import { deriveArchiveKey, PeCloudBackup } from '../peCloudBackup';
 import type { PhonePeStore } from '../phonePeStore';
-import { FakeRelay, openStore, recordPes } from './meterTestkit';
+import { FakeRelay, openStore } from './meterTestkit';
 import { cpuBudget } from '../cpuBudget';
 import { drainMailboxForPhoneExport, phoneMailboxIncompleteOf } from '../phoneExport';
 
@@ -118,7 +118,7 @@ describe('openMailboxItem', () => {
     });
 });
 
-function drainer(relay: FakeRelay, store: Awaited<ReturnType<typeof openStore>>['store'], backup: (paths: readonly string[], signal?: AbortSignal) => Promise<boolean>, order: string[]) {
+function drainer(relay: FakeRelay, store: Awaited<ReturnType<typeof openStore>>['store'], order: string[]) {
     return new PhoneBatcher({
         store,
         transport: {
@@ -131,11 +131,10 @@ function drainer(relay: FakeRelay, store: Awaited<ReturnType<typeof openStore>>[
         },
         messageSecretKey: async () => kp.secretKey,
         openBox: openThreadMessage,
-        backupNow: async (paths, signal) => { order.push('backup'); return backup(paths, signal); },
     });
 }
 
-describe('drain: file → back up → THEN acknowledge', () => {
+describe('drain: file locally, acknowledge, then back up', () => {
     it('restores the encrypted cloud copy after the phone and relay copies are gone', async () => {
         const { store } = await openStore();
         const relay = new FakeRelay();
@@ -145,13 +144,13 @@ describe('drain: file → back up → THEN acknowledge', () => {
         const prefix = `mailbox_${bytesToHex(sha256(kp.publicKey)).slice(0, 16)}_`;
         await cloud.write(prefix + sha256HexOfText(payload), payload);
         await cloud.write(prefix + 'f'.repeat(64), payload);
-        const batcher = drainer(relay, store, async () => false, []);
+        const batcher = drainer(relay, store, []);
         const restored = await batcher.restoreCloudMailbox(cloud, async () => kp.secretKey);
         expect(restored).toMatchObject({ found: true, received: 1, refused: [prefix + 'f'.repeat(64)] });
         expect((await store.listReceivedRows()).map(row => row.pe_hash)).toEqual([pe.pe_hash]);
         expect(relay.mailboxCalls).toHaveLength(0);
     });
-    it('files an already acknowledged native receipt without contacting the relay and retains the durable copy until backup', async () => {
+    it('files an already acknowledged native receipt without contacting the relay and keeps its backup queued', async () => {
         const { store } = await openStore();
         const pe = agentPe(51);
         const remove = vi.fn(async () => undefined);
@@ -179,9 +178,7 @@ describe('drain: file → back up → THEN acknowledge', () => {
         expect(remove).not.toHaveBeenCalled();
         unlocked = true;
         expect(await batcher.fileStagedMailbox()).toBe(1);
-        expect(remove).not.toHaveBeenCalled();
-        await store.markUploaded(store.dirtyPaths());
-        expect(await batcher.fileStagedMailbox()).toBe(0);
+        expect(store.pendingUploadCount()).toBeGreaterThan(0);
         expect(remove).toHaveBeenCalledWith('stored');
         expect(acknowledge).not.toHaveBeenCalled();
         expect(relay.mailboxCalls).toHaveLength(0);
@@ -203,43 +200,20 @@ describe('drain: file → back up → THEN acknowledge', () => {
             },
             messageSecretKey: async () => kp.secretKey,
             openBox: openThreadMessage,
-            backupNow: async () => { await store.markUploaded(store.dirtyPaths()); return true; },
-        });
+                    });
         expect(await batcher.drainMailbox()).toMatchObject({ ok: false, received: 0, acked: 0 });
         expect(await batcher.drainMailbox()).toMatchObject({ ok: true, received: 1, acked: 1 });
         expect(getMailbox.mock.calls[1]).toEqual([null, MAILBOX_PAGE_SIZE, false]);
     });
 
-    it('keeps the relay copy if the OS ends the job while a backup is running', async () => {
-        const { store } = await openStore();
-        const relay = new FakeRelay();
-        const pe = agentPe(1);
-        relay.mailbox = [item('m1', pe, seal(JSON.stringify(pe)))];
-        const task = new AbortController();
-        const stopped = drainer(relay, store, async () => {
-            await store.markUploaded(store.dirtyPaths());
-            task.abort();
-            return true;
-        }, []);
-        expect(await stopped.drainMailbox({ signal: task.signal })).toMatchObject({ ok: false, received: 1, acked: 0 });
-        expect(relay.acked).toEqual([]);
-        const ack = relay.ackMailbox.bind(relay);
-        relay.ackMailbox = async ids => {
-            relay.mailbox = relay.mailbox.filter(row => !ids.includes(String(row.id)));
-            return ack(ids);
-        };
-        const next = drainer(relay, store, async () => true, []);
-        expect(await next.drainMailbox()).toMatchObject({ ok: true, received: 0, acked: 1 });
-    });
-
-    it('retries a filed and backed-up item when the acknowledgement could not reach the relay', async () => {
+    it('retries a locally filed item when the acknowledgement could not reach the relay', async () => {
         const { files, store } = await openStore();
         const relay = new FakeRelay();
         const pe = agentPe(1);
         relay.mailbox = [item('m1', pe, seal(JSON.stringify(pe)))];
         const postAck = relay.ackMailbox.bind(relay);
         relay.ackMailbox = async () => ({ status: null, body: null, error: 'timeout' });
-        const batcher = drainer(relay, store, async () => { await store.markUploaded(store.dirtyPaths()); return true; }, []);
+        const batcher = drainer(relay, store, []);
         const failed = await batcher.drainMailbox();
         expect(failed).toMatchObject({ ok: false, received: 1, acked: 0 });
         expect(mailboxDelayAfter(failed)).toBe(METER_MAILBOX_RETRY_MS);
@@ -250,12 +224,12 @@ describe('drain: file → back up → THEN acknowledge', () => {
         };
         const restored = (await openStore(files)).store;
         const nextOrder: string[] = [];
-        expect(await drainer(relay, restored, async () => true, nextOrder).drainMailbox()).toMatchObject({ ok: true, received: 0, acked: 1 });
+        expect(await drainer(relay, restored, nextOrder).drainMailbox()).toMatchObject({ ok: true, received: 0, acked: 1 });
         expect(nextOrder).toEqual(['ack:1']);
         expect(await restored.readMailboxAcknowledgements()).toEqual([]);
     });
 
-    it('acks only after the backup put every filed item in the cloud; v2 and v1 both filed; a refused box is neither filed nor acked', async () => {
+    it('files and acknowledges both v1 and v2 before cloud backup while refused boxes stay unacknowledged', async () => {
         const { store } = await openStore();
         const relay = new FakeRelay();
         const pe = agentPe(1);
@@ -266,83 +240,49 @@ describe('drain: file → back up → THEN acknowledge', () => {
             item('m3', { pe_id: 'bad' }, seal('not json')),
         ];
         const order: string[] = [];
-        const report = await drainer(relay, store, async () => { await store.markUploaded(store.dirtyPaths()); return true; }, order).drainMailbox();
+        const report = await drainer(relay, store, order).drainMailbox();
         expect(report).toMatchObject({ ok: true, received: 2, acked: 2, refused: 1, skipped: null });
-        expect(order).toEqual(['backup', 'ack:2']);
+        expect(order).toEqual(['ack:2']);
+        expect(store.pendingUploadCount()).toBeGreaterThan(0);
         expect(relay.acked.flat()).toEqual(['m1', 'm2']);
         const received = await store.listReceived();
         expect(received.map((r) => [r.pe_id, r.format])).toEqual([['agent_pe_1', 'pe_v2'], ['pe_legacy_9', 'v1_envelope']]);
         expect(received[1].pe).toEqual(v1); // verbatim
     });
 
-    it('RED: when the backup did not land, nothing is acknowledged (the relay keeps its copy; the phone keeps the filed PE)', async () => {
-        const { store } = await openStore();
+    it('acknowledges while cloud storage is offline and restores the records once backup runs again', async () => {
+        const { files, store } = await openStore();
+        const relay = new FakeRelay();
+        const pe = agentPe(1, 'relay:user_1');
+        relay.mailbox = [item('relay-id', pe, seal(JSON.stringify(pe)))];
+        const cloud = new MemoryCloudFiles();
+        cloud.online = false;
+        const saltHex = 'ab'.repeat(16);
+        const key = await deriveArchiveKey(MNEMONIC, saltHex);
+        const keys = { current: async () => ({ saltHex, key }), forSalt: async () => key, adopt: async () => undefined };
+        expect(await drainer(relay, store, []).drainMailbox()).toMatchObject({ received: 1, acked: 1 });
+        expect(relay.acked.flat()).toEqual(['relay-id']);
+        const reopened = (await openStore(files)).store;
+        const backup = new PeCloudBackup({ store: reopened, cloud, keys, randomBytes });
+        expect(await backup.backup()).toMatchObject({ state: 'cloud_unavailable' });
+        cloud.online = true;
+        expect(await backup.backup()).toMatchObject({ ok: true });
+        const fresh = (await openStore(new MemoryMeterFiles(), 'device_restored')).store;
+        expect((await new PeCloudBackup({ store: fresh, cloud, keys, randomBytes }).restore()).received).toBe(1);
+    });
+
+    it('leaves relay copies untouched if a local record write fails', async () => {
+        const { files, store } = await openStore();
         const relay = new FakeRelay();
         const pe = agentPe(1);
         relay.mailbox = [item('m1', pe, seal(JSON.stringify(pe)))];
-        const order: string[] = [];
-        const report = await drainer(relay, store, async () => false, order).drainMailbox();
-        expect(report).toMatchObject({ received: 1, acked: 0, skipped: 'not_backed_up' });
+        const write = files.writeAtomic.bind(files);
+        vi.spyOn(files, 'writeAtomic').mockImplementation(async (path, value) => {
+            if (path.startsWith('received/')) throw new Error('disk unavailable');
+            await write(path, value);
+        });
+        expect(await drainer(relay, store, []).drainMailbox()).toMatchObject({ ok: false, acked: 0 });
         expect(relay.acked).toEqual([]);
-        expect(store.receivedCount()).toBe(1);
-        // RED of the RED: a backup that claims success but leaves the file pending still acks nothing.
-        const report2 = await drainer(relay, store, async () => true, order).drainMailbox();
-        expect(report2.acked).toBe(0);
-    });
-
-    it('an unrelated record still pending does not hold the page back: each filed item is judged by its own file ', async () => {
-        const { store } = await openStore();
-        const relay = new FakeRelay();
-        relay.mailbox = [item('m1', agentPe(1), seal(JSON.stringify(agentPe(1)))), item('m2', agentPe(2), seal(JSON.stringify(agentPe(2))))];
-        const order: string[] = [];
-        // The backup run completes and uploads what it saw, but a record written meanwhile leaves the store
-        // with one pending file.
-        const report = await drainer(relay, store, async () => { await store.markUploaded(store.dirtyPaths()); await recordPes(store, 1); return true; }, order).drainMailbox();
-        expect(store.pendingUploadCount()).toBeGreaterThan(0);
-        expect(report).toMatchObject({ received: 2, acked: 2, skipped: null });
-        expect(relay.acked.flat()).toEqual(['m1', 'm2']);
-    });
-
-    it('RED: a clean mark is not proof — a page whose dirty mark was lost is acknowledged only after a backup run that completed ', async () => {
-        for (const mode of ['cloud_unavailable', 'failed', 'ok'] as const) {
-            // File a page, then lose its dirty marks as a crash between the chunk write and dirty.json would.
-            const first = await openStore();
-            const pes = [agentPe(1), agentPe(2)];
-            await first.store.recordReceivedMany(pes.map((pe, i) => ({
-                mailbox_id: `m${i + 1}`, pe_id: pe.pe_id, format: 'pe_v2' as const, pe, pe_hash: pe.pe_hash,
-                from_device: pe.device_id, from_actor: 'agent_1', batch_hash: 'b'.repeat(64), created_at_ms: 1, received_at_ms: 1,
-            })));
-            await first.store.flushDirty();
-            await first.files.writeAtomic('dirty.json', JSON.stringify({ paths: {}, gen: 0 }));
-            const { store } = await openStore(first.files);
-            expect(store.pendingUploadCount()).toBe(0);
-            const relay = new FakeRelay();
-            relay.mailbox = pes.map((pe, i) => item(`m${i + 1}`, pe, seal(JSON.stringify(pe))));
-            const cloud = new MemoryCloudFiles();
-            if (mode === 'cloud_unavailable') cloud.online = false;
-            if (mode === 'failed') cloud.failWritesMatching = /^pe_snapshot_/;
-            const key = await deriveArchiveKey(MNEMONIC, 'ab'.repeat(16));
-            const backup = new PeCloudBackup({ store, cloud, keys: { current: async () => ({ saltHex: 'ab'.repeat(16), key }), forSalt: async () => key, adopt: async () => undefined }, randomBytes: (n) => randomBytes(n) });
-            await recordPes(store, 1);
-            const allRecordPaths = vi.spyOn(store, 'allRecordPaths');
-            const listCloudSnapshots = vi.spyOn(cloud, 'list');
-            const report = await drainer(relay, store, (paths, signal) => backup.checkpointMailbox(paths, signal), []).drainMailbox();
-            expect(allRecordPaths).not.toHaveBeenCalled();
-            expect(listCloudSnapshots).not.toHaveBeenCalled();
-            expect(store.pendingUploadCount()).toBeGreaterThan(0);
-            if (mode === 'ok') {
-                expect(report.acked).toBe(2);
-                // The acknowledged PEs are really in the cloud: a new phone restores both from it alone.
-                const restored = await openStore(new MemoryMeterFiles(), 'device_restored');
-                const keysAgain = { current: async () => ({ saltHex: 'ab'.repeat(16), key }), forSalt: async () => key, adopt: async () => undefined };
-                const back = await new PeCloudBackup({ store: restored.store, cloud, keys: keysAgain, randomBytes: (n) => randomBytes(n) }).restore();
-                expect(back.received).toBe(2);
-                expect(back.devices).toEqual([]);
-            } else {
-                expect(report.acked).toBe(0);
-                expect(relay.acked).toEqual([]);
-            }
-        }
     });
 
     it('no message key → nothing opened, nothing acked (skipped: no_key)', async () => {
@@ -350,118 +290,8 @@ describe('drain: file → back up → THEN acknowledge', () => {
         const relay = new FakeRelay();
         const pe = agentPe(1);
         relay.mailbox = [item('m1', pe, seal(JSON.stringify(pe)))];
-        const b = new PhoneBatcher({ store, transport: relay, messageSecretKey: async () => null, openBox: openThreadMessage, backupNow: async () => true });
+        const b = new PhoneBatcher({ store, transport: relay, messageSecretKey: async () => null, openBox: openThreadMessage });
         expect(await b.drainMailbox()).toMatchObject({ skipped: 'no_key', acked: 0, received: 0 });
-    });
-
-    it('resumes the exact cloud upload after a short session ends before the manifest is confirmed', async () => {
-        class RecordingCloud extends MemoryCloudFiles {
-            readonly attempts: [string, string][] = [];
-
-            override async write(name: string, text: string): Promise<void> {
-                this.attempts.push([name, text]);
-                await super.write(name, text);
-            }
-        }
-
-        const { files, store } = await openStore();
-        const relay = new FakeRelay();
-        const pe = agentPe(1);
-        relay.mailbox = [item('m1', pe, seal(JSON.stringify(pe)))];
-        const cloud = new RecordingCloud();
-        const saltHex = 'ab'.repeat(16);
-        const key = await deriveArchiveKey(MNEMONIC, saltHex);
-        const keys = { current: async () => ({ saltHex, key }), forSalt: async () => key, adopt: async () => undefined };
-        const backup = (phone: PhonePeStore, timestamp: number) => new PeCloudBackup({
-            store: phone, cloud, keys, randomBytes, now: () => timestamp,
-        });
-
-        cloud.failWritesMatching = /^pe_snapshot_/;
-        const first = backup(store, 1_000);
-        expect((await drainer(relay, store, (paths, signal) => first.checkpointMailbox(paths, signal), []).drainMailbox()).acked).toBe(0);
-        expect(cloud.attempts).toHaveLength(2);
-        const firstAttempts = cloud.attempts.splice(0);
-        expect(relay.mailbox).toHaveLength(1);
-
-        const reopened = (await openStore(files)).store;
-        cloud.failWritesMatching = null;
-        const resumed = backup(reopened, 2_000);
-        expect((await drainer(relay, reopened, (paths, signal) => resumed.checkpointMailbox(paths, signal), []).drainMailbox()).acked).toBe(1);
-        expect(cloud.attempts).toEqual(firstAttempts);
-        const fresh = (await openStore(new MemoryMeterFiles(), 'device_restored')).store;
-        expect((await backup(fresh, 3_000).restore()).received).toBe(1);
-    });
-
-    it('stages a mailbox upload but waits for cloud confirmation before publishing or acknowledging', async () => {
-        class BatchedCloud extends MemoryCloudFiles {
-            readonly staged = new Map<string, string>();
-            canConfirm = false;
-            readonly uploadBatch = {
-                stage: async (name: string, text: string) => { this.staged.set(name, text); },
-                confirm: async (names: string[]) => {
-                    if (!this.canConfirm) throw new Error('iCloud upload still pending');
-                    expect(names).toEqual([...this.staged.keys()]);
-                    for (const [name, text] of this.staged) await this.write(name, text);
-                },
-            };
-        }
-
-        const { store } = await openStore();
-        const relay = new FakeRelay();
-        const pe = agentPe(1);
-        relay.mailbox = [item('m1', pe, seal(JSON.stringify(pe)))];
-        const cloud = new BatchedCloud();
-        const saltHex = 'ab'.repeat(16);
-        const key = await deriveArchiveKey(MNEMONIC, saltHex);
-        const keys = { current: async () => ({ saltHex, key }), forSalt: async () => key, adopt: async () => undefined };
-        const backup = new PeCloudBackup({ store, cloud, keys, randomBytes });
-        const phone = drainer(relay, store, (paths, signal) => backup.checkpointMailbox(paths, signal), []);
-
-        expect((await phone.drainMailbox()).acked).toBe(0);
-        expect(cloud.staged.size).toBe(1);
-        expect(cloud.files.size).toBe(0);
-
-        cloud.canConfirm = true;
-        expect((await phone.drainMailbox()).acked).toBe(1);
-        expect(cloud.staged.size).toBe(1);
-        expect([...cloud.files.keys()]).toEqual([expect.stringMatching(/^pe_object_/), expect.stringMatching(/^pe_snapshot_/)]);
-    });
-
-    it('resumes the larger checkpoint before fetching the next page after a restart', async () => {
-        const { files, store } = await openStore();
-        const relay = new FakeRelay();
-        const count = MAILBOX_PAGE_SIZE + MAILBOX_BACKUP_EVERY_ITEMS + 1;
-        relay.mailbox = Array.from({ length: count }, (_, index) => {
-            const pe = agentPe(index + 1);
-            return item(`m${index + 1}`, pe, seal(JSON.stringify(pe)));
-        });
-        const backupPaths: string[][] = [];
-        const first = drainer(relay, store, async (paths) => {
-            backupPaths.push([...paths]);
-            if (backupPaths.length > 1) return false;
-            await store.markUploaded(store.dirtyPaths());
-            return true;
-        }, []);
-        expect((await first.drainMailbox()).acked).toBe(MAILBOX_PAGE_SIZE);
-        expect(backupPaths).toHaveLength(2);
-        relay.mailbox = relay.mailbox.slice(MAILBOX_PAGE_SIZE);
-
-        const reopened = (await openStore(files)).store;
-        const fetched = vi.spyOn(relay, 'getMailbox');
-        let resumed = false;
-        const retry = drainer(relay, reopened, async (paths) => {
-            if (!resumed) {
-                expect(fetched).not.toHaveBeenCalled();
-                expect(paths).toEqual(backupPaths[1]);
-                resumed = true;
-            }
-            await reopened.markUploaded(reopened.dirtyPaths());
-            return true;
-        }, []);
-        expect((await retry.drainMailbox()).acked).toBe(MAILBOX_BACKUP_EVERY_ITEMS + 1);
-        expect(resumed).toBe(true);
-        expect(new Set(relay.acked.flat()).size).toBe(count);
-        expect(await reopened.readMailboxBackup()).toEqual([]);
     });
 
     it('checkpoints the first page, batches later pages and files redelivered records only once', async () => {
@@ -473,14 +303,14 @@ describe('drain: file → back up → THEN acknowledge', () => {
             return item(`h${i}`, { pe_id: v1.id }, seal(JSON.stringify(v1)));
         });
         const order: string[] = [];
-        const report = await drainer(relay, store, async () => { await store.markUploaded(store.dirtyPaths()); return true; }, order).drainMailbox();
+        const report = await drainer(relay, store, order).drainMailbox();
         expect(report).toMatchObject({ received: n, acked: n });
         expect(relay.mailboxCalls.map(call => call.limit)).toEqual([100, 200]);
-        expect(order).toEqual(['backup', 'ack:100', 'backup', 'ack:137']);
+        expect(order).toEqual(['ack:100', 'ack:137']);
         expect(relay.acked.flat()).toHaveLength(n);
         expect(store.receivedCount()).toBe(n);
         // The relay hands the same items back (an ack was lost): filed once, acked again.
-        const again = await drainer(relay, store, async () => { await store.markUploaded(store.dirtyPaths()); return true; }, []).drainMailbox();
+        const again = await drainer(relay, store, []).drainMailbox();
         expect(again).toMatchObject({ received: 0, acked: n });
         expect(store.receivedCount()).toBe(n);
     });
@@ -507,8 +337,7 @@ describe('a long drain never holds the screens (the app must not freeze while a 
             const b = new PhoneBatcher({
                 store, transport: relay, messageSecretKey: async () => kp.secretKey,
                 openBox: (secret, box) => { opened += 1; return openThreadMessage(secret, box); },
-                backupNow: async () => { await store.markUploaded(store.dirtyPaths()); return true; },
-                budget: () => cpuBudget({ sliceMs, now: () => opened, yieldToUi: async () => { stretches.push(opened - since); since = opened; } }),
+                    budget: () => cpuBudget({ sliceMs, now: () => opened, yieldToUi: async () => { stretches.push(opened - since); since = opened; } }),
             });
             expect(await b.drainMailbox()).toMatchObject({ received: n, acked: n });
             stretches.push(opened - since);
@@ -531,7 +360,6 @@ describe('a long drain never holds the screens (the app must not freeze while a 
         relay.mailbox = backlogOf(n, 'p');
         const b = new PhoneBatcher({
             store, transport: relay, messageSecretKey: async () => kp.secretKey, openBox: openThreadMessage,
-            backupNow: async () => { await store.markUploaded(store.dirtyPaths()); return true; },
             onMailboxProgress: (p) => { seen.push(p === null ? 'done' : p.remaining); },
         });
         await b.drainMailbox();
@@ -548,7 +376,6 @@ describe('a long drain never holds the screens (the app must not freeze while a 
         const other = await openStore();
         await new PhoneBatcher({
             store: other.store, transport: older, messageSecretKey: async () => kp.secretKey, openBox: openThreadMessage,
-            backupNow: async () => { await other.store.markUploaded(other.store.dirtyPaths()); return true; },
             onMailboxProgress: (p) => { seenOld.push(p === null ? 'done' : p.remaining); },
         }).drainMailbox();
         expect(seenOld[0]).toBeNull();
@@ -568,17 +395,18 @@ describe('a long drain never holds the screens (the app must not freeze while a 
         const { files, store } = await openStore();
         const relay = new FakeRelay();
         relay.mailbox = backlogOf(n, 'k');
-        // Two pages are filed before suspension, and the first checkpoint clears one page.
-        let backups = 0;
+        // Two pages are filed before suspension, and only the first acknowledgement succeeds.
+        const deliverAck = relay.ackMailbox.bind(relay);
+        let acks = 0;
+        relay.ackMailbox = async ids => {
+            if (++acks === 2) return { status: null, body: null, error: 'suspended' };
+            return deliverAck(ids);
+        };
         const killed = new PhoneBatcher({
             store,
             transport: relay,
             messageSecretKey: async () => kp.secretKey, openBox: openThreadMessage,
-            backupNow: async () => {
-                if (++backups === 2) throw new Error('app closed during cloud upload');
-                await store.markUploaded(store.dirtyPaths());
-                return true;
-            },
+
         });
         expect(await killed.drainAfterUnlock()).toMatchObject({ ok: false });
         expect(relay.acked.flat()).toHaveLength(MAILBOX_PAGE_SIZE);
@@ -589,8 +417,7 @@ describe('a long drain never holds the screens (the app must not freeze while a 
         const reopened = await openStore(files);
         const next = new PhoneBatcher({
             store: reopened.store, transport: relay, messageSecretKey: async () => kp.secretKey, openBox: openThreadMessage,
-            backupNow: async () => { await reopened.store.markUploaded(reopened.store.dirtyPaths()); return true; },
-        });
+                    });
         expect(await next.drainAfterUnlock()).toMatchObject({
             ok: true, received: n - 300, acked: n - MAILBOX_PAGE_SIZE,
         });
@@ -609,22 +436,15 @@ describe('the PE export drains the mailbox first, and names what stays on the re
         });
     }
 
-    it('with the cloud behind, the export\'s drain files EVERY page (nothing acked); the scheduled drain stops at the first', async () => {
-        const n = MAILBOX_BACKUP_EVERY_ITEMS + MAILBOX_PAGE_SIZE * 2 + 5;
-        // The scheduled drain stops at its first-page checkpoint when the backup is behind.
-        const scheduled = await openStore();
-        const relayA = new FakeRelay();
-        relayA.mailbox = bigMailbox(n);
-        await drainer(relayA, scheduled.store, async () => false, []).drainMailbox();
-        expect(scheduled.store.receivedCount()).toBe(MAILBOX_PAGE_SIZE);
-        expect(relayA.acked).toEqual([]);
-        // The export's drain files all of it, and still acknowledges nothing the cloud does not hold.
+    it('files every available page for export when the acknowledgement endpoint is unavailable', async () => {
+        const n = MAILBOX_PAGE_SIZE * 2 + 5;
         const { store } = await openStore();
         const relay = new FakeRelay();
         relay.mailbox = bigMailbox(n);
-        const b = drainer(relay, store, async () => false, []);
+        relay.ackMailbox = async () => ({ status: null, body: null, error: 'offline' });
+        const b = drainer(relay, store, []);
         const state = await drainMailboxForPhoneExport({
-            drain: () => b.drainMailbox({ fileWithoutBackup: true }),
+            drain: () => b.drainMailbox({ continueOnAcknowledgementFailure: true }),
             getMailbox: (a, l) => relay.getMailbox(a, l),
             filedIds: async () => new Set((await store.listReceivedRows()).map((r) => r.mailbox_id)),
         });
@@ -632,16 +452,16 @@ describe('the PE export drains the mailbox first, and names what stays on the re
         expect(relay.acked).toEqual([]);
         expect(state).toEqual({ waiting: 0, truncated: false, reason: null });
         expect(phoneMailboxIncompleteOf(state)).toEqual([]);
-    }, 60_000); // seals and files 1,205 items
+    }, 60_000);
 
     it('RED: items the key cannot open stay on the relay and are counted by name in the export', async () => {
         const { store } = await openStore();
         const relay = new FakeRelay();
         const pe = agentPe(1);
         relay.mailbox = [item('m1', pe, seal(JSON.stringify(pe))), item('m2', { pe_id: 'x' }, seal('not json')), item('m3', { pe_id: 'y' }, 'AAAA')];
-        const b = drainer(relay, store, async () => { await store.markUploaded(store.dirtyPaths()); return true; }, []);
+        const b = drainer(relay, store, []);
         const state = await drainMailboxForPhoneExport({
-            drain: () => b.drainMailbox({ fileWithoutBackup: true }),
+            drain: () => b.drainMailbox({ continueOnAcknowledgementFailure: true }),
             getMailbox: (a, l) => relay.getMailbox(a, l),
             filedIds: async () => new Set((await store.listReceivedRows()).map((r) => r.mailbox_id)),
         });
@@ -655,9 +475,9 @@ describe('the PE export drains the mailbox first, and names what stays on the re
         const relay = new FakeRelay();
         const pe = agentPe(1);
         relay.mailbox = [item('m1', pe, seal(JSON.stringify(pe)))];
-        const b = new PhoneBatcher({ store, transport: relay, messageSecretKey: async () => null, openBox: openThreadMessage, backupNow: async () => true });
+        const b = new PhoneBatcher({ store, transport: relay, messageSecretKey: async () => null, openBox: openThreadMessage });
         const noKey = await drainMailboxForPhoneExport({
-            drain: () => b.drainMailbox({ fileWithoutBackup: true }),
+            drain: () => b.drainMailbox({ continueOnAcknowledgementFailure: true }),
             getMailbox: (a, l) => relay.getMailbox(a, l),
             filedIds: async () => new Set(),
         });
@@ -675,15 +495,14 @@ describe('the PE export drains the mailbox first, and names what stays on the re
 
 describe('a skipped drain never consumes the day ', () => {
     const HOUR = 60 * 60 * 1000;
-    function clocked(relay: FakeRelay, store: Awaited<ReturnType<typeof openStore>>['store'], key: { current: Uint8Array | null }, backup: () => Promise<boolean>) {
+    function clocked(relay: FakeRelay, store: Awaited<ReturnType<typeof openStore>>['store'], key: { current: Uint8Array | null }) {
         let clock = 1_800_000_000_000;
         const batcher = new PhoneBatcher({
             store, transport: relay, now: () => clock, resendDelayMs: 0,
-            messageSecretKey: async () => key.current, openBox: openThreadMessage, backupNow: backup,
+            messageSecretKey: async () => key.current, openBox: openThreadMessage,
         });
         return { batcher, advance: (ms: number) => { clock += ms; } };
     }
-    const backedUp = (store: Awaited<ReturnType<typeof openStore>>['store']) => async () => { await store.markUploaded(store.dirtyPaths()); return true; };
 
     it('no key at the daily check (still locked) → tried again within the hour, not a day later; a complete drain then waits the day', async () => {
         const { store } = await openStore();
@@ -691,7 +510,7 @@ describe('a skipped drain never consumes the day ', () => {
         const pe = agentPe(1);
         relay.mailbox = [item('m1', pe, seal(JSON.stringify(pe)))];
         const key: { current: Uint8Array | null } = { current: null };
-        const { batcher, advance } = clocked(relay, store, key, backedUp(store));
+        const { batcher, advance } = clocked(relay, store, key);
         await batcher.tick('foreground');
         expect(relay.mailboxCalls).toHaveLength(1);
         expect(store.receivedCount()).toBe(0);
@@ -706,30 +525,11 @@ describe('a skipped drain never consumes the day ', () => {
         expect(relay.mailboxCalls).toHaveLength(2); // complete → next check a day out
     });
 
-    it('a drain stopped because the backup has not caught up is retried within the hour too', async () => {
-        const { store } = await openStore();
-        const relay = new FakeRelay();
-        const pe = agentPe(1);
-        relay.mailbox = [item('m1', pe, seal(JSON.stringify(pe)))];
-        let cloud = false;
-        const { batcher, advance } = clocked(relay, store, { current: kp.secretKey }, async () => {
-            if (!cloud) return false;
-            await store.markUploaded(store.dirtyPaths());
-            return true;
-        });
-        await batcher.tick('timer');
-        expect(relay.acked).toEqual([]);
-        cloud = true;
-        advance(HOUR + 1);
-        await batcher.tick('timer');
-        expect(relay.acked.flat()).toEqual(['m1']);
-    });
-
     it('right after an unlock the mailbox is drained whatever the schedule says, and the day counts from there', async () => {
         const { store } = await openStore();
         const relay = new FakeRelay();
         const key: { current: Uint8Array | null } = { current: kp.secretKey };
-        const { batcher, advance } = clocked(relay, store, key, backedUp(store));
+        const { batcher, advance } = clocked(relay, store, key);
         await batcher.tick('timer'); // empty mailbox: a complete drain, next due in a day
         expect(relay.mailboxCalls).toHaveLength(1);
         const pe = agentPe(2);
@@ -747,7 +547,6 @@ describe('a skipped drain never consumes the day ', () => {
     it('mailboxDelayAfter: only a complete drain books the day', () => {
         expect(mailboxDelayAfter({ ok: true, received: 3, acked: 3, skipped: null, refused: 0 })).toBe(METER_MAILBOX_INTERVAL_MS);
         expect(mailboxDelayAfter({ ok: true, received: 0, acked: 0, skipped: 'no_key', refused: 0 })).toBe(METER_MAILBOX_RETRY_MS);
-        expect(mailboxDelayAfter({ ok: true, received: 1, acked: 0, skipped: 'not_backed_up', refused: 0 })).toBe(METER_MAILBOX_RETRY_MS);
         expect(mailboxDelayAfter({ ok: false, received: 0, acked: 0, skipped: null, refused: 0 })).toBe(METER_MAILBOX_RETRY_MS);
     });
 });

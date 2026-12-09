@@ -4128,6 +4128,7 @@
       "contractCreation": "Pembuatan kontrak"
     },
     "activityLog": {
+      "mailboxRetention": "Catatan dapat hilang jika Anda tidak aktif selama lebih dari 30 hari atau kehilangan perangkat sebelum pencadangan. Penghasilan Anda tetap sama.",
       "hidden": "Disembunyikan",
       "owedToMe": "Piutang saya",
       "firstProof": "Ini Provenance Envelope pertama Anda: bukti milik Anda sejak hari pertama. Pekerjaan Anda selanjutnya ditambahkan ke rantai dan mencetak PVT sekali pada nilai yang paling didukung bukti.",

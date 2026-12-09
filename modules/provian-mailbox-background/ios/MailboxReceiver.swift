@@ -28,14 +28,8 @@ final class MailboxReceiver: NSObject, URLSessionTaskDelegate {
   private struct Chunk: Decodable {
     let items: [Item]
     let next: String?
-    let backup: CloudCopy?
+    let durable_receipt: Bool?
     let resume: String?
-  }
-  private struct CloudCopy: Codable {
-    let name: String
-    let payload: String
-    let ids: [String]
-    let receipt: String
   }
   private struct Acknowledgement: Decodable { let dropped: Int }
   private enum Failure: Error { case credential, transport, data, storage }
@@ -147,12 +141,12 @@ final class MailboxReceiver: NSObject, URLSessionTaskDelegate {
                   newRequest request: URLRequest) async -> URLRequest? { nil }
 
   private func request(_ session: URLSession, grant: Grant, after: String? = nil, first: Bool = false,
-                       ack: [String]? = nil, backup: CloudCopy? = nil) async throws -> Data {
+                       ack: [String]? = nil) async throws -> Data {
     let components = grant.relay.appendingPathComponent("v1/meter/mobile/mailbox/receipt")
     guard var endpoint = URLComponents(url: ack == nil ? components : components.appendingPathComponent("ack"),
                                       resolvingAgainstBaseURL: false) else { throw Failure.transport }
     if ack == nil {
-      endpoint.queryItems = [URLQueryItem(name: "format", value: "cloud-v1")]
+      endpoint.queryItems = [URLQueryItem(name: "format", value: "device-v1")]
       if let after { endpoint.queryItems?.append(URLQueryItem(name: "after", value: after)) }
       if first { endpoint.queryItems?.append(URLQueryItem(name: "first", value: "1")) }
     }
@@ -163,9 +157,7 @@ final class MailboxReceiver: NSObject, URLSessionTaskDelegate {
     if let ack {
       request.httpMethod = "POST"
       request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-      var body: [String: Any] = ["ids": ack]
-      if let backup { body["backup"] = ["name": backup.name, "receipt": backup.receipt] }
-      request.httpBody = try JSONSerialization.data(withJSONObject: body)
+      request.httpBody = try JSONSerialization.data(withJSONObject: ["ids": ack])
     }
     let (data, response) = try await session.data(for: request)
     guard let status = (response as? HTTPURLResponse)?.statusCode else { throw Failure.transport }
@@ -183,47 +175,6 @@ final class MailboxReceiver: NSObject, URLSessionTaskDelegate {
 
   private func identifier(_ data: Data) -> String {
     SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-  }
-
-  /// Stage every pending object and acknowledge the ones iCloud positively confirms.
-  /// A later window checks pending uploads again without re-downloading or opening their records.
-  private func uploadBackups(_ dir: URL, session: URLSession, grant: Grant) async throws -> (acked: Int, pending: Bool) {
-    let plans = try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil).filter { $0.pathExtension == "backup" }
-    guard !plans.isEmpty else { return (0, false) }
-    guard let container = fm.url(forUbiquityContainerIdentifier: "iCloud.com.provian.wallet") else { return (0, true) }
-    let cloud = container.appendingPathComponent("PEBackup", isDirectory: true)
-    try fm.createDirectory(at: cloud, withIntermediateDirectories: true)
-    var acknowledged = 0
-    var pending = false
-    for plan in plans {
-      try Task.checkCancellation()
-      let copy = try JSONDecoder().decode(CloudCopy.self, from: Data(contentsOf: plan))
-      let contents = Data(copy.payload.utf8)
-      guard copy.name.range(of: "^mailbox_[a-f0-9]{16}_[a-f0-9]{64}$", options: .regularExpression) != nil,
-            copy.name.hasSuffix(identifier(contents)), !copy.ids.isEmpty, copy.ids.count <= 500 else { throw Failure.data }
-      var destination = cloud.appendingPathComponent(copy.name)
-      var coordinatorError: NSError?
-      var writeError: Error?
-      NSFileCoordinator().coordinate(writingItemAt: destination, options: .forReplacing, error: &coordinatorError) { url in
-        do {
-          if (try? Data(contentsOf: url)) != contents { try contents.write(to: url, options: .atomic) }
-        } catch { writeError = error }
-      }
-      if let error = coordinatorError ?? writeError { throw error }
-      destination.removeAllCachedResourceValues()
-      let state = try destination.resourceValues(forKeys: [
-        .ubiquitousItemIsUploadedKey, .ubiquitousItemIsUploadingKey, .ubiquitousItemUploadingErrorKey,
-      ])
-      guard state.ubiquitousItemIsUploaded == true, state.ubiquitousItemIsUploading != true,
-            state.ubiquitousItemUploadingError == nil else {
-        pending = true
-        continue
-      }
-      let answer = try await request(session, grant: grant, ack: copy.ids, backup: copy)
-      acknowledged += try JSONDecoder().decode(Acknowledgement.self, from: answer).dropped
-      try fm.removeItem(at: plan)
-    }
-    return (acknowledged, pending)
   }
 
   /// Each successful ACK follows a durable protected write. A crash before the checkpoint
@@ -251,7 +202,7 @@ final class MailboxReceiver: NSObject, URLSessionTaskDelegate {
         try Task.checkCancellation()
         let data = try await request(session, grant: provision, after: after, first: page == 0)
         let chunk = try JSONDecoder().decode(Chunk.self, from: data)
-        let ids = chunk.items.map(\.id) + (chunk.backup?.ids ?? [])
+        let ids = chunk.items.map(\.id)
         guard ids.count <= 500, chunk.next != after || chunk.next == nil,
               chunk.items.allSatisfy({ !$0.id.isEmpty && !$0.box.isEmpty && !$0.pe_id.isEmpty }) else { throw Failure.data }
         if !ids.isEmpty {
@@ -259,11 +210,7 @@ final class MailboxReceiver: NSObject, URLSessionTaskDelegate {
           let file = dir.appendingPathComponent(hash + ".json")
           try write(data, to: file)
           outcome.downloaded += ids.count
-          if let copy = chunk.backup {
-            let plan = dir.appendingPathComponent(identifier(Data(copy.ids.joined(separator: "\n").utf8)) + ".backup")
-            if !fm.fileExists(atPath: plan.path) { try write(JSONEncoder().encode(copy), to: plan) }
-          }
-          let durable = chunk.items.filter { $0.agent_transit == true }.map(\.id)
+          let durable = chunk.durable_receipt == true ? ids : chunk.items.filter { $0.agent_transit == true }.map(\.id)
           if !durable.isEmpty {
             let answer = try await request(session, grant: provision, ack: durable)
             outcome.acknowledged += try JSONDecoder().decode(Acknowledgement.self, from: answer).dropped
@@ -273,12 +220,15 @@ final class MailboxReceiver: NSObject, URLSessionTaskDelegate {
         after = chunk.next
         if after == nil {
           outcome.complete = true
+          if chunk.durable_receipt == true {
+            // Each old upload plan has its ciphertext in the local spool (or was already filed).
+            for plan in try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) where plan.pathExtension == "backup" {
+              try fm.removeItem(at: plan)
+            }
+          }
           break
         }
       }
-      let cloud = try await uploadBackups(dir, session: session, grant: provision)
-      outcome.acknowledged += cloud.acked
-      outcome.complete = outcome.complete && !cloud.pending
     } catch {
       // The durable cursor and the previous checked copy survive cancellation or an HTTP failure.
       outcome.complete = false

@@ -1191,7 +1191,17 @@ export class PhonePeStore {
 
     /** File a page of received PEs (the mailbox drain) in this phone's own directory. */
     async recordReceivedMany(items: readonly ReceivedPe[]): Promise<{ mailbox_id: string; filed: boolean; path: string }[]> {
-        return this.fileReceivedMany(deviceDirName(this.ownDeviceId()), items);
+        const results = await this.fileReceivedMany(deviceDirName(this.ownDeviceId()), items);
+        // A retry can find the record after a crash between writing it and saving its dirty mark.
+        await this.queueReceivedBackup(results.map(result => result.path));
+        return results;
+    }
+
+    async queueReceivedBackup(paths: readonly string[]): Promise<void> {
+        for (const path of new Set(paths)) {
+            if (path && !this.isDirty(path)) this.markDirty(path);
+        }
+        await this.flushDirty();
     }
 
     /** The chunk file a filed mailbox item lives in (null when it was never filed). */
@@ -1326,7 +1336,7 @@ export class PhonePeStore {
         await this.files.writeAtomic('schedule.json', JSON.stringify(schedule));
     }
 
-    /** IDs verified in a completed backup, awaiting a relay acknowledgement. Device-local only. */
+    /** IDs already stored on this device, awaiting a relay acknowledgement. */
     async readMailboxAcknowledgements(): Promise<string[]> {
         const value = parseObject<{ device_id?: string; ids?: unknown }>(await this.files.read('mailbox-acks.json'));
         if (!value || !this.ownId || value.device_id !== this.ownId || !Array.isArray(value.ids)
@@ -1339,7 +1349,7 @@ export class PhonePeStore {
         await this.files.writeAtomic('mailbox-acks.json', JSON.stringify({ device_id: this.ownId, ids }));
     }
 
-    /** The encrypted cloud upload must resume the same group before the next page is processed. */
+    /** Older builds recorded locally stored IDs here while they waited for cloud confirmation. */
     async readMailboxBackup(): Promise<PendingMailboxItem[]> {
         const value = parseObject<{ device_id?: unknown; items?: unknown }>(await this.files.read('mailbox-backup-pending.json'));
         if (value?.device_id !== this.ownId || !Array.isArray(value?.items) || value.items.length > 1200) return [];

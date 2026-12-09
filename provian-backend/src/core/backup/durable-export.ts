@@ -82,8 +82,10 @@ export const TRANSIENT_COLLECTIONS: readonly string[] = Object.freeze([
   'witness_webhook_deliveries',
   'github_webhook_inbox_v1',
   'forge_deploy_key_attempts_v1',
+  'pe_mailbox_v1',
   'pe_agent_mailbox_v1',
   'pe_mailbox_expiries_v1',
+  'pe_mailbox_origin_migration_v1',
 ]);
 
 /** Subcollection group ids the relay uses (listCollections() only returns top-level ids). */

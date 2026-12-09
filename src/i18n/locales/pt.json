@@ -4128,6 +4128,7 @@
       "contractCreation": "Criação de contrato"
     },
     "activityLog": {
+      "mailboxRetention": "Você pode perder registros se ficar ausente por mais de 30 dias ou se perder seu dispositivo antes do backup. Seus ganhos não são afetados.",
       "hidden": "Oculto",
       "owedToMe": "Devem a mim",
       "firstProof": "Este é seu primeiro Envelope de Proveniência: uma prova que pertence a você desde o primeiro dia. Seu trabalho daqui em diante entra na sua cadeia e cunha PVT uma vez pelo valor mais bem fundamentado.",

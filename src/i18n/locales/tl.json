@@ -4128,6 +4128,7 @@
       "contractCreation": "Paglikha ng kontrata"
     },
     "activityLog": {
+      "mailboxRetention": "Maaaring mawala ang mga tala kung mahigit 30 araw kang hindi aktibo o kung mawala ang device mo bago ito ma-backup. Hindi apektado ang iyong mga kinita.",
       "hidden": "Nakatago",
       "owedToMe": "Utang sa akin",
       "firstProof": "Ito ang una mong Provenance Envelope: patunay na pag-aari mo mula sa unang araw. Ang susunod mong trabaho ay idinaragdag sa chain mo at nagmi-mint ng PVT nang isang beses sa halagang pinakamatibay na sinusuportahan ng ebidensya.",

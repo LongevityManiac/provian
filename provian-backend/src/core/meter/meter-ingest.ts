@@ -29,7 +29,7 @@ import { commitMeterBatch, MeterPreconditionChangedError, MeterTipConflictError,
 import type { ModelUsage } from '../provenance/model-usage';
 import type { MeterActOutcome } from './meter-seal';
 import type { SettlementDb } from '../pvt/settlement/durable-settlement-store';
-import { stageSealedCopies } from './pe-mailbox';
+import { stageSealedCopies, type PersonalObserverOrigin } from './pe-mailbox';
 import { newBatchOriginEdges } from '../pvt/origin-pricing-inputs';
 import {
   meterRelayPeId,
@@ -68,6 +68,7 @@ export interface MeterLane {
   readonly deviceId: string;
   readonly actorId: string;
   readonly agentTransit?: boolean;
+  readonly personalObserver?: PersonalObserverOrigin;
   /** Resolve a sealed copy's role alias (`linked_human` / `owner`) to a recipient key, or null. */
   resolveSealedRecipient(to: string): string | null;
   mapAct(act: ActRecord, relayPeId: string): Promise<LaneActMapping>;
@@ -390,6 +391,7 @@ async function ingestMeterBatchAttempt(
       sealed: batch.sealed,
       resolveRecipient: (to) => lane.resolveSealedRecipient(to),
       agentTransit: lane.agentTransit ? 'initial' : undefined,
+      personalObserver: lane.personalObserver,
       nowMs,
     });
   }

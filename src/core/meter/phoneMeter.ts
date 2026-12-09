@@ -360,7 +360,6 @@ export class PhoneMeter {
             messageSecretKey: () => this.deps.messageSecretKey({ allowPrompt: this.deps.isForeground() && this.unlocked() }),
             openBox: (secret, box) => this.deps.openBox(secret, box),
             stagedMailbox: this.deps.stagedMailbox,
-            backupNow: (paths, signal) => this.backup.checkpointMailbox(paths, signal),
             onMailboxProgress: (progress) => {
                 this.filingValue = progress;
                 this.emit();
@@ -690,7 +689,7 @@ export class PhoneMeter {
         const mailbox = batcher === null
             ? { waiting: null, truncated: false, reason: 'meter_not_started: the mailbox could not be drained' }
             : await drainMailboxForPhoneExport({
-                drain: () => batcher.drainMailbox({ fileWithoutBackup: true }),
+                drain: () => batcher.drainMailbox({ continueOnAcknowledgementFailure: true }),
                 getMailbox: (after, limit) => transport.getMailbox(after, limit),
                 filedIds: async () => new Set((await this.store.listReceivedRows()).map((r) => r.mailbox_id)),
             });

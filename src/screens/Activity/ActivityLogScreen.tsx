@@ -753,6 +753,8 @@ export default function ActivityLogScreen({ navigation }: ActivityLogScreenProps
                 </ActionTouchable>
             </View>
 
+            <Text style={styles.mailboxRetention}>{i18next.t('ui.activityLog.mailboxRetention')}</Text>
+
             {/* Filter Pills */}
             <ScrollView
                 horizontal
@@ -800,6 +802,13 @@ const styles = StyleSheet.create({
     container: {
         flex: 1,
         backgroundColor: '#0B0E14',
+    },
+    mailboxRetention: {
+        color: COLORS.textSecondary,
+        marginHorizontal: SPACING.l,
+        marginBottom: SPACING.s,
+        fontSize: 13,
+        lineHeight: 19,
     },
     // First PE banner
     firstPEBanner: {

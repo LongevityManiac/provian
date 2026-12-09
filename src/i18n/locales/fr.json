@@ -4128,6 +4128,7 @@
       "contractCreation": "Création de contrat"
     },
     "activityLog": {
+      "mailboxRetention": "Des enregistrements peuvent être perdus si vous vous absentez plus de 30 jours ou si vous perdez votre appareil avant sa sauvegarde. Vos gains ne sont pas affectés.",
       "hidden": "Masqué",
       "owedToMe": "On me doit",
       "firstProof": "Voici votre première Enveloppe de provenance : une preuve qui vous appartient dès le premier jour. Votre travail à partir de maintenant enrichit votre chaîne et frappe du PVT une fois à sa valeur la mieux étayée.",

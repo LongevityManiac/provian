@@ -29,9 +29,9 @@ function openDb(): Promise<IDBDatabase> {
     return dbPromise;
 }
 
-function tx<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest): Promise<T> {
+function tx<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest, options?: IDBTransactionOptions): Promise<T> {
     return openDb().then(db => new Promise<T>((resolve, reject) => {
-        const transaction = db.transaction(STORE, mode);
+        const transaction = db.transaction(STORE, mode, options);
         const request = run(transaction.objectStore(STORE));
         transaction.oncomplete = () => resolve(request.result as T);
         transaction.onerror = () => reject(transaction.error ?? request.error ?? new Error('indexeddb_failed'));
@@ -43,8 +43,8 @@ export function idbGet<T>(key: string): Promise<T | undefined> {
     return tx<T | undefined>('readonly', store => store.get(key));
 }
 
-export function idbSet(key: string, value: unknown): Promise<void> {
-    return tx<unknown>('readwrite', store => store.put(value, key)).then(() => undefined);
+export function idbSet(key: string, value: unknown, options?: IDBTransactionOptions): Promise<void> {
+    return tx<unknown>('readwrite', store => store.put(value, key), options).then(() => undefined);
 }
 
 export function idbDelete(key: string): Promise<void> {

@@ -4,10 +4,9 @@ import { privateRetentionKey } from '../provenance/private-retention';
  *
  * Every PE from a linked agent, or from a human's other devices, is also encrypted to that
  * human (an x25519 sealed box to the human's published recovery anchor, opened only with their
- * seed). The relay holds that ciphertext until the human's phone files it in their own cloud
- * backup and acknowledges it. Copies from an agent machine expire after 30 days. The observer
- * keeps its original and can send another copy after the phone returns. Relay-authored pages stay
- * until acknowledged. The relay never holds a readable PE and drops acknowledged copies.
+ * seed). The relay drops ciphertext once a recipient stores and acknowledges it, or after
+ * 30 days. Sending computers keep their originals and can resend when the recipient returns.
+ * Cloud backup runs on the recipient's device after receipt.
  *
  * PEs the relay itself authors (webhooks, chain watchers, institution events, Genesis) reach
  * their owner the same way (`meter-relay-authored.ts`).
@@ -25,7 +24,7 @@ import { FieldPath, FieldValue, type Firestore, type Transaction } from 'firebas
 import { createHash, createHmac, randomUUID } from 'crypto';
 import { decodePrivateRecord, rawPrivateFirestore } from '../provenance/private-store';
 import { isValidFirestoreDocumentId } from '../../firestore-document-id';
-import { expireAt, METER_BATCHES_COLLECTION, METER_SETTLED_CLAIM_LIFETIME_MS, PE_MAILBOX_COLLECTION, PE_MAILBOX_LIFETIME_MS } from './meter-store';
+import { expireAt, METER_BATCHES_COLLECTION, METER_SETTLED_CLAIM_LIFETIME_MS, PE_MAILBOX_COLLECTION, PE_MAILBOX_LIFETIME_MS, relayDeviceId } from './meter-store';
 import type { SealedCopy } from './meter-wire';
 
 /** Tiny opaque notification head: one point read, no mailbox query or ciphertext retrieval. */
@@ -45,14 +44,53 @@ function mailboxHeadRef(db: Firestore, recipient: string): FirebaseFirestore.Doc
  * waiting count lives on the head (`waiting`), kept in the same transactions that change a page.
  */
 export const PE_MAILBOX_INDEX = 'pe_mailbox_index_v1';
-/** Agent copies are recoverable from the observer and excluded from durable exports. */
+/** Observer copies are recoverable from the sending computer and excluded from durable exports. */
 export const PE_AGENT_MAILBOX_COLLECTION = 'pe_agent_mailbox_v1';
 /** Expiry events survive Firestore TTL so the sweeper can reconcile the index and head. */
 export const PE_MAILBOX_EXPIRIES = 'pe_mailbox_expiries_v1';
 export const MAILBOX_INDEX_PAGES = 'pages';
 /** The one-time backfill marks the index complete here; until then lists read the pages as before. */
 export const PE_MAILBOX_INDEX_STATE = { collection: 'system_status', doc: 'pe_mailbox_index' } as const;
-const LEGACY_AGENT_MAILBOX_MIGRATION = 'pe_agent_mailbox_migration';
+const OBSERVER_MAILBOX_MIGRATION = 'pe_mailbox_retention_migration';
+export const PE_MAILBOX_ORIGIN_MIGRATION = 'pe_mailbox_origin_migration_v1';
+
+export type PersonalObserverOrigin = 'personal_mac' | 'personal_computer';
+type MailboxOrigin = PersonalObserverOrigin | 'agent' | 'relay' | 'unverified';
+
+/** The desktop observer registers the same device type on Mac, Windows and Linux. */
+export function personalMailboxObserver(device: { owner_type?: unknown; device_type?: unknown; platform?: unknown } | undefined): PersonalObserverOrigin | undefined {
+  if (device?.owner_type !== 'human' || device.device_type !== 'coding_workstation') return undefined;
+  return typeof device.platform === 'string' && /^(darwin|macos|mac os x|mac)$/i.test(device.platform.trim())
+    ? 'personal_mac' : 'personal_computer';
+}
+
+/** One-time migration evidence. It carries counts and a keyed device group only. */
+function migrationOrigin(page: MailboxPage, source: MailboxOrigin, fast: boolean) {
+  return {
+    source, items: page.items.length, fast,
+    ...((source === 'personal_mac' || source === 'personal_computer') && {
+      device_group: createHmac('sha256', privateRetentionKey()).update('mailbox-origin-device:v1\0' + page.from_device).digest('hex'),
+    }),
+  };
+}
+
+async function readMailboxOrigin(tx: Transaction, db: Firestore, page: MailboxPage): Promise<MailboxOrigin> {
+  if (page.from_actor && page.from_device === relayDeviceId(page.from_actor)) return 'relay';
+  if (page.from_device.startsWith('relay:') || !isValidFirestoreDocumentId(page.from_device)
+      || !isValidFirestoreDocumentId(page.batch_hash)) return 'unverified';
+  const [device, batch] = await Promise.all([
+    tx.get(db.collection('devices').doc(page.from_device)),
+    tx.get(db.collection(METER_BATCHES_COLLECTION).doc(page.batch_hash)),
+  ]);
+  const binding = batch.data();
+  const sender = device.data();
+  if (binding?.device_id !== page.from_device || binding.actor_id !== page.from_actor
+      || typeof binding.transit_digest !== 'string' || !binding.transit_digest) return 'unverified';
+  if (sender?.owner_type === 'agent' && binding.transit_recipients?.linked_human === page.to) return 'agent';
+  const personal = personalMailboxObserver(sender);
+  return personal && sender?.owner_user_id === page.from_actor && page.to === `human:${page.from_actor}`
+    && binding.transit_recipients?.owner === page.to ? personal : 'unverified';
+}
 export function mailboxIndexKey(createdAtMs: number, pageId: string): string {
   return `${String(Math.max(0, Math.floor(createdAtMs))).padStart(15, '0')}.${pageId}`;
 }
@@ -148,11 +186,9 @@ export async function deleteMailboxIndex(db: Firestore, recipient: string): Prom
     const batch = db.batch();
     for (const doc of snap.docs) {
       batch.delete(doc.ref);
-      if (doc.get('agent_transit') === true) {
-        const pageId: unknown = doc.get('page_id');
-        if (typeof pageId === 'string' && isValidFirestoreDocumentId(pageId)) {
-          batch.delete(db.collection(PE_MAILBOX_EXPIRIES).doc(pageId));
-        }
+      const pageId: unknown = doc.get('page_id');
+      if (typeof pageId === 'string' && isValidFirestoreDocumentId(pageId)) {
+        batch.delete(db.collection(PE_MAILBOX_EXPIRIES).doc(pageId));
       }
     }
     await batch.commit();
@@ -172,7 +208,7 @@ export async function deleteMailboxIndexPage(db: Firestore, recipient: string, g
     for (const doc of entries.docs) {
       tx.delete(doc.ref);
       const pageId: unknown = doc.get('page_id');
-      if (doc.get('agent_transit') === true && typeof pageId === 'string' && isValidFirestoreDocumentId(pageId)) {
+      if (typeof pageId === 'string' && isValidFirestoreDocumentId(pageId)) {
         tx.delete(db.collection(PE_MAILBOX_EXPIRIES).doc(pageId));
       }
     }
@@ -185,7 +221,7 @@ export async function deleteMailboxIndexPage(db: Firestore, recipient: string, g
 export function resetMailboxIndexStateMemo(db: Firestore): void {
   indexStateMemo.delete(db);
 }
-export async function peekMailbox(db: Firestore, recipient: string): Promise<{ version: string }> {
+export async function peekMailbox(db: Firestore, recipient: string, nowMs?: number): Promise<{ version: string }> {
   const ref = mailboxHeadRef(db, recipient), snap = await ref.get();
   let value: unknown = snap.data()?.version;
   if (!snap.exists) {
@@ -208,6 +244,9 @@ export async function peekMailbox(db: Firestore, recipient: string): Promise<{ v
     });
   }
   if (typeof value !== 'string' || !/^[a-f0-9-]{36}$/.test(value)) throw new Error('mailbox_head_invalid');
+  if (nowMs !== undefined && !mailboxPresenceIsFresh(snap.data()?.mobile_seen_at_ms, nowMs)) {
+    await recordMobileMailboxRead(db, recipient, nowMs);
+  }
   return { version: value };
 }
 
@@ -265,6 +304,10 @@ const CURSOR = /^c1\.(\d{1,16})\.([A-Za-z0-9_-]{1,128})\.(\d{1,6})$/;
 const MOBILE_RETURN_WINDOW_MS = 24 * 60 * 60 * 1000;
 const MOBILE_PRESENCE_WRITE_INTERVAL_MS = 60 * 60 * 1000;
 
+function mailboxPresenceIsFresh(seen: unknown, nowMs: number): boolean {
+  return typeof seen === 'number' && seen <= nowMs && nowMs - seen < MOBILE_PRESENCE_WRITE_INTERVAL_MS;
+}
+
 /** A first-page mailbox request signals that the authenticated recipient is receiving mail again. */
 export async function recordMobileMailboxRead(
   db: Firestore, recipient: string, nowMs: number, mayRecord?: (tx: Transaction) => Promise<boolean>,
@@ -272,7 +315,7 @@ export async function recordMobileMailboxRead(
   const ref = mailboxHeadRef(db, recipient);
   await db.runTransaction(async (txn) => {
     const seen = (await txn.get(ref)).get('mobile_seen_at_ms');
-    if (typeof seen === 'number' && seen <= nowMs && nowMs - seen < MOBILE_PRESENCE_WRITE_INTERVAL_MS) return;
+    if (mailboxPresenceIsFresh(seen, nowMs)) return;
     if (mayRecord && !(await mayRecord(txn))) return;
     txn.set(ref, { mobile_seen_at_ms: nowMs }, { merge: true });
   });
@@ -342,9 +385,12 @@ export async function stageSealedCopies(
      * `owner` (a human device's own owner, i.e. their phone). The relay resolves it.
      */
     readonly resolveRecipient: (to: string) => string | null;
-    /** Set by the authenticated agent ingress. Other callers never acquire an agent TTL. */
+    /** Only a sending computer can renew an expired delivery from its original. */
     readonly agentTransit?: 'initial' | 'redelivery';
+    readonly personalObserver?: PersonalObserverOrigin;
     readonly nowMs: number;
+    /** A retry of relay-authored work keeps the age of the original copy. */
+    readonly authoredAtMs?: number;
   },
 ): Promise<{ readonly staged: number; readonly refused: number; readonly pending: number; readonly waitingForPhone?: true }> {
   // Deployments still building the index keep the legacy representation until it can serve both.
@@ -409,36 +455,41 @@ export async function stageSealedCopies(
       const acknowledged = new Set<number>((ack.data()?.ns ?? []) as number[]);
       const items = (page.doc.items as MailboxPageItem[]).filter(it => !acknowledged.has(it.n));
       const storedPage = stored.exists ? readMailboxPage(page.id, stored.data()) : null;
+      const movedPersonalPage = agentTransit !== undefined && input.personalObserver && !current.exists && storedPage;
+      const originRef = movedPersonalPage ? rawPrivateFirestore(db).collection(PE_MAILBOX_ORIGIN_MIGRATION).doc(page.id) : undefined;
+      const origin = originRef && await txn.get(originRef);
       if (items.length > 0) {
         const recipient = String(page.doc.to);
         const expiryRef = db.collection(PE_MAILBOX_EXPIRIES).doc(page.id);
-        const expiry = agentTransit === undefined ? undefined : (await txn.get(expiryRef)).data();
+        const expiry = (await txn.get(expiryRef)).data();
         const priorCreatedAtMs = storedPage?.page.created_at_ms
-          ?? (typeof expiry?.created_at_ms === 'number' ? expiry.created_at_ms : input.nowMs);
+          ?? (typeof expiry?.created_at_ms === 'number' ? expiry.created_at_ms : input.authoredAtMs ?? input.nowMs);
         const priorExpiresAtMs = storedPage?.page.agent_expires_at_ms
           ?? agentMailboxExpiry(expiry)
-          ?? (agentTransit !== undefined && storedPage !== null ? priorCreatedAtMs + PE_MAILBOX_LIFETIME_MS : undefined);
-        const expired = priorExpiresAtMs !== undefined && priorExpiresAtMs <= input.nowMs;
+          ?? priorCreatedAtMs + PE_MAILBOX_LIFETIME_MS;
+        const expired = priorExpiresAtMs <= input.nowMs;
         let renew = false;
-        let startAgentDelivery = false;
+        let startDelivery = false;
         // A replay must not keep putting the same expired copies back during an absence. Leave
         // them pending in the sender's outbox so installed observers also retry when the phone returns.
-        if (agentTransit !== undefined && (expired || storedPage === null)) {
+        if (storedPage === null || (agentTransit !== undefined && expired)) {
           const head = await txn.get(mailboxHeadRef(db, recipient));
           const value: unknown = head.get('mobile_seen_at_ms');
           const seen = typeof value === 'number' && Number.isSafeInteger(value) && value <= input.nowMs ? value : null;
           const started: unknown = head.get('agent_delivery_started_at_ms');
-          if (agentTransit === 'initial' && storedPage === null) {
+          if (agentTransit !== 'redelivery' && storedPage === null) {
             const start = typeof started === 'number' && Number.isSafeInteger(started) && started <= input.nowMs ? started : null;
             const lastActive = seen ?? start;
             // A phone that has been away for the entire transit period starts receiving new
             // copies again only after it returns. The accepted batch's receipt permits replay.
             if (lastActive !== null && input.nowMs - lastActive >= PE_MAILBOX_LIFETIME_MS) {
-              return { pending: items.length, waitingForPhone: true };
+              return agentTransit === undefined
+                ? { pending: 0 }
+                : { pending: items.length, waitingForPhone: true };
             }
-            startAgentDelivery = lastActive === null;
+            startDelivery = lastActive === null;
           }
-          if (expired || agentTransit === 'redelivery') {
+          if (agentTransit !== undefined && (expired || agentTransit === 'redelivery')) {
             renew = seen !== null && input.nowMs - seen < MOBILE_RETURN_WINDOW_MS;
             // Leave a new deadline untouched. Existing verified legacy copies also get their
             // original deadline and are moved out of the durable mailbox below.
@@ -447,9 +498,10 @@ export async function stageSealedCopies(
             }
           }
         }
+        if (expired && agentTransit === undefined) return { pending: 0 };
         // Observers check delivery by replaying the exact sealed batch. A page
         // already in the right collection keeps its deadline, head and version.
-        if (!expired && current.exists && storedPage && !storedPage.legacy &&
+        if (!expired && current.exists && storedPage && !storedPage.legacy && storedPage.page.agent_expires_at_ms !== undefined &&
           storedPage.page.items.length === items.length && storedPage.page.items.every((prior, index) =>
             prior.n === items[index].n && prior.pe_id === items[index].pe_id && prior.box === items[index].box &&
             prior.compressed_box === items[index].compressed_box)) {
@@ -458,23 +510,26 @@ export async function stageSealedCopies(
         const prior = await readMailboxIndexEntryInTxn(txn, db, recipient, priorCreatedAtMs, page.id);
         // Retrying an existing page preserves its index cursor and deadline. A newly delivered
         // copy starts a new window only when the phone has returned.
-        const newWindow = renew || storedPage === null;
-        const createdAtMs = newWindow ? input.nowMs : priorCreatedAtMs;
-        const expiresAtMs = agentTransit === undefined ? undefined
-          : newWindow ? createdAtMs + PE_MAILBOX_LIFETIME_MS : priorExpiresAtMs;
+        const createdAtMs = renew ? input.nowMs : priorCreatedAtMs;
+        const expiresAtMs = renew ? createdAtMs + PE_MAILBOX_LIFETIME_MS : priorExpiresAtMs;
         if (batch?.per_batch_pricing === true && batch.expire_at != null) txn.update(batchRef, { expire_at: null });
         txn.set(writeRef, {
           ...page.doc,
           created_at_ms: createdAtMs,
           items,
-          ...(expiresAtMs === undefined ? {} : { agent_expires_at_ms: expiresAtMs, expire_at: expireAt(expiresAtMs) }),
+          agent_expires_at_ms: expiresAtMs,
+          expire_at: expireAt(expiresAtMs),
         });
-        if (agentTransit !== undefined && !current.exists && stored.exists) txn.delete(legacyRef);
-        if (expiresAtMs !== undefined) {
-          txn.set(expiryRef, {
-            mailbox_head: mailboxHeadId(recipient), created_at_ms: createdAtMs, agent_expires_at_ms: expiresAtMs,
-          });
+        if (agentTransit !== undefined && !current.exists && stored.exists) {
+          txn.delete(legacyRef);
+          if (originRef && !origin?.exists && storedPage && input.personalObserver) {
+            txn.create(originRef, migrationOrigin(storedPage.page, input.personalObserver, true));
+          }
         }
+        txn.set(expiryRef, {
+          mailbox_head: mailboxHeadId(recipient), created_at_ms: createdAtMs, agent_expires_at_ms: expiresAtMs,
+          regular: agentTransit === undefined,
+        });
         indexMailboxPageInTxn(txn, db, {
           recipient,
           pageId: page.id,
@@ -482,7 +537,7 @@ export async function stageSealedCopies(
           items: items.length,
           agentTransit: agentTransit !== undefined,
         }, prior, { bumpVersion: true });
-        if (startAgentDelivery) {
+        if (startDelivery) {
           txn.set(mailboxHeadRef(db, recipient), { agent_delivery_started_at_ms: input.nowMs }, { merge: true });
         }
       }
@@ -562,8 +617,8 @@ function mailboxBox(item: MailboxPageItem, options: MailboxListOptions): Pick<Ma
     : { box: item.box };
 }
 
-function agentPageExpired(page: MailboxPage, nowMs: number): boolean {
-  return page.agent_expires_at_ms !== undefined && page.agent_expires_at_ms <= nowMs;
+function mailboxPageExpired(page: MailboxPage, nowMs: number): boolean {
+  return (page.agent_expires_at_ms ?? page.created_at_ms + PE_MAILBOX_LIFETIME_MS) <= nowMs;
 }
 
 function encodeCursor(c: ListCursor): string {
@@ -616,7 +671,7 @@ export async function listMailbox(
       const read = readMailboxPage(doc.id, doc.data());
       const createdAtMs = read?.page.created_at_ms ?? Number(doc.get('created_at_ms'));
       lastScanned = { createdAtMs: Number.isSafeInteger(createdAtMs) ? createdAtMs : 0, pageId: doc.id, n: PAGE_END_N };
-      if (read === null || agentPageExpired(read.page, nowMs)) continue;
+      if (read === null || mailboxPageExpired(read.page, nowMs)) continue;
       const page = read.page;
       for (const it of page.items) {
         if (cursor !== null && doc.id === cursor.pageId && it.n <= cursor.n) continue;
@@ -630,6 +685,7 @@ export async function listMailbox(
             from_actor: page.from_actor,
             batch_hash: page.batch_hash,
             created_at_ms: page.created_at_ms,
+            ...(options.receiptDownload ? { agent_transit: true as const } : {}),
           },
           at: { createdAtMs: page.created_at_ms, pageId: page.id, n: it.n },
         });
@@ -714,7 +770,7 @@ async function listMailboxIndexed(
         return;
       }
       const page = read.page;
-      if (agentPageExpired(page, nowMs)) return;
+      if (mailboxPageExpired(page, nowMs)) return;
       if (options.verifiedAgentCopiesOnly && (read.legacy || page.agent_expires_at_ms === undefined ||
           entry.get('agent_transit') !== true)) return;
       for (const it of page.items) {
@@ -736,8 +792,8 @@ async function listMailboxIndexed(
             from_actor: page.from_actor,
             batch_hash: page.batch_hash,
             created_at_ms: page.created_at_ms,
-            ...(options.receiptDownload && !read.legacy && page.agent_expires_at_ms !== undefined
-              && entry.get('agent_transit') === true ? { agent_transit: true as const } : {}),
+            // Installed receivers use this wire flag to acknowledge a locally stored copy.
+            ...(options.receiptDownload ? { agent_transit: true as const } : {}),
           },
           at: { createdAtMs: page.created_at_ms, pageId: page.id, n: it.n },
         });
@@ -817,7 +873,7 @@ export async function countMailbox(db: Firestore, recipient: string, nowMs = Dat
     const snap = await query.get();
     for (const doc of snap.docs) {
       const read = readMailboxPage(doc.id, doc.data());
-      if (read !== null && !agentPageExpired(read.page, nowMs)) total += read.page.items.length;
+      if (read !== null && !mailboxPageExpired(read.page, nowMs)) total += read.page.items.length;
       const createdAtMs = read?.page.created_at_ms ?? Number(doc.get('created_at_ms'));
       start = { createdAtMs: Number.isSafeInteger(createdAtMs) ? createdAtMs : 0, id: doc.id };
     }
@@ -874,10 +930,17 @@ export async function ackMailbox(
       const read = readMailboxPage(pageId, snap.data());
       if (read === null || read.page.to !== recipient) return 0;
       if (agentTransitOnly && (ref !== agent || read.legacy || read.page.agent_expires_at_ms === undefined)) return 0;
+      // Preserve the migration census if an installed client receives an old page before the worker.
+      const originRef = read.page.agent_expires_at_ms === undefined
+        ? rawPrivateFirestore(db).collection(PE_MAILBOX_ORIGIN_MIGRATION).doc(pageId) : undefined;
+      const origin = originRef && !(await txn.get(originRef)).exists
+        ? migrationOrigin(read.page, await readMailboxOrigin(txn, db, read.page), true) : undefined;
       if (read.legacy) {
         if (!wanted.legacy) return 0;
         const prior = await readMailboxIndexEntryInTxn(txn, db, recipient, read.page.created_at_ms, pageId);
+        if (originRef && origin) txn.create(originRef, origin);
         txn.delete(ref);
+        if (read.page.agent_expires_at_ms !== undefined) txn.delete(db.collection(PE_MAILBOX_EXPIRIES).doc(pageId));
         indexMailboxPageInTxn(txn, db, { recipient, pageId, createdAtMs: read.page.created_at_ms, items: 0 },
           prior, { bumpVersion: false });
         return 1;
@@ -899,6 +962,7 @@ export async function ackMailbox(
         ...((ack.data()?.ns ?? []) as number[]),
         ...read.page.items.filter(it => wanted.ns.has(it.n)).map(it => it.n),
       ])].sort((a, b) => a - b);
+      if (originRef && origin) txn.create(originRef, origin);
       txn.set(ackRef, { id: pageId, to: recipient, from_device: read.page.from_device,
         from_actor: read.page.from_actor, batch_hash: read.page.batch_hash, ns });
       if (canExpireBatch) {
@@ -943,7 +1007,7 @@ export async function sweepExpiredAgentMailbox(db: Firestore, nowMs: number): Pr
           || typeof createdAtMs !== 'number' || !Number.isSafeInteger(createdAtMs)) {
           throw new Error('invalid_agent_mailbox_expiry');
         }
-        const pageRef = db.collection(PE_AGENT_MAILBOX_COLLECTION).doc(id);
+        const pageRef = db.collection(event?.regular === true ? PE_MAILBOX_COLLECTION : PE_AGENT_MAILBOX_COLLECTION).doc(id);
         const indexRef = mailboxIndexByHead(db, headId).doc(mailboxIndexKey(createdAtMs, id));
         const [stored, entry] = await Promise.all([txn.get(pageRef), txn.get(indexRef)]);
         const page = readMailboxPage(id, stored.data())?.page;
@@ -969,54 +1033,68 @@ export async function sweepExpiredAgentMailbox(db: Firestore, nowMs: number): Pr
   return { removed, more: due.size === limit };
 }
 
-/** Give already-held observer copies their original deadline. Require both an
- * agent-owned sender and the relay's accepted transit binding for this batch and
- * recipient. Relay-authored and unverifiable legacy records stay on their shelf. */
+/** Apply the original delivery deadline to all queued pages and retain sender replay where proved. */
 export async function moveLegacyAgentMail(db: Firestore): Promise<number> {
   if (!await mailboxIndexComplete(db)) return 0;
   const raw = rawPrivateFirestore(db);
-  const stateRef = raw.collection('system_status').doc(LEGACY_AGENT_MAILBOX_MIGRATION);
+  const stateRef = raw.collection('system_status').doc(OBSERVER_MAILBOX_MIGRATION);
   const state = (await stateRef.get()).data();
   if (state?.complete === true) return 0;
   const previous = typeof state?.cursor === 'string' ? state.cursor : null;
-  const limit = 40;
+  const limit = 160;
   const base = raw.collection(PE_MAILBOX_COLLECTION).orderBy(FieldPath.documentId()).limit(limit);
   const rows = await (previous === null ? base : base.startAfter(previous)).get();
   let moved = 0;
-  for (const row of rows.docs) {
+  const move = async (row: FirebaseFirestore.QueryDocumentSnapshot): Promise<boolean> => {
     const logicalId = decodePrivateRecord(PE_MAILBOX_COLLECTION, row.id, row.data(), db).id;
-    const result = await db.runTransaction(async txn => {
+    return db.runTransaction(async txn => {
       const legacy = db.collection(PE_MAILBOX_COLLECTION).doc(logicalId);
-      const snapshot = await txn.get(legacy);
+      const originRef = raw.collection(PE_MAILBOX_ORIGIN_MIGRATION).doc(logicalId);
+      const [snapshot, origin] = await Promise.all([txn.get(legacy), txn.get(originRef)]);
       const read = readMailboxPage(logicalId, snapshot.data());
-      if (read === null || read.legacy || !isValidFirestoreDocumentId(read.page.from_device) ||
-        read.page.from_device.startsWith('relay:') || !isValidFirestoreDocumentId(read.page.batch_hash)) return false;
+      if (read === null) return false;
       const { page } = read;
-      if (!Number.isSafeInteger(page.created_at_ms) || page.created_at_ms <= 0 || page.items.length === 0) return false;
+      if (page.items.length === 0 || !Number.isSafeInteger(page.created_at_ms) || page.created_at_ms <= 0) return false;
       const destinationRef = db.collection(PE_AGENT_MAILBOX_COLLECTION).doc(logicalId);
-      const [device, batch, destination, prior] = await Promise.all([
-        txn.get(db.collection('devices').doc(page.from_device)),
-        txn.get(db.collection(METER_BATCHES_COLLECTION).doc(page.batch_hash)),
+      const [source, head] = await Promise.all([
+        readMailboxOrigin(txn, db, page),
+        txn.get(mailboxHeadRef(db, page.to)),
+      ]);
+      const replayable = !read.legacy && source !== 'unverified' && source !== 'relay';
+      const [destination, prior] = replayable ? await Promise.all([
         txn.get(destinationRef),
         readMailboxIndexEntryInTxn(txn, db, page.to, page.created_at_ms, logicalId),
-      ]);
-      const binding = batch.data();
-      if (device.data()?.owner_type !== 'agent' || binding?.device_id !== page.from_device ||
-        binding.actor_id !== page.from_actor || typeof binding.transit_digest !== 'string' ||
-        binding.transit_recipients?.linked_human !== page.to) return false;
-      if (destination.exists || prior?.items !== page.items.length) throw new Error('legacy_agent_mailbox_binding_conflict');
-      const expiresAtMs = page.created_at_ms + PE_MAILBOX_LIFETIME_MS;
-      txn.create(destinationRef, { ...snapshot.data(), agent_expires_at_ms: expiresAtMs, expire_at: expireAt(expiresAtMs) });
-      txn.delete(legacy);
+      ]) : [];
+      if (destination?.exists || (replayable && prior?.items !== page.items.length)) {
+        throw new Error('legacy_mailbox_binding_conflict');
+      }
+      if (!origin.exists) txn.create(originRef, migrationOrigin(page, source, true));
+      const expiresAtMs = page.agent_expires_at_ms ?? page.created_at_ms + PE_MAILBOX_LIFETIME_MS;
+      const expiry = { agent_expires_at_ms: expiresAtMs, expire_at: expireAt(expiresAtMs) };
+      if (replayable) {
+        txn.create(destinationRef, { ...snapshot.data(), ...expiry });
+        txn.delete(legacy);
+        indexMailboxPageInTxn(txn, db, {
+          recipient: page.to, pageId: logicalId, createdAtMs: page.created_at_ms,
+          items: page.items.length, agentTransit: true,
+        }, prior ?? null, { bumpVersion: false });
+      } else {
+        txn.update(legacy, expiry);
+      }
       txn.set(db.collection(PE_MAILBOX_EXPIRIES).doc(logicalId), {
-        mailbox_head: mailboxHeadId(page.to), created_at_ms: page.created_at_ms, agent_expires_at_ms: expiresAtMs,
+        mailbox_head: mailboxHeadId(page.to), created_at_ms: page.created_at_ms,
+        agent_expires_at_ms: expiresAtMs, regular: !replayable,
       });
-      indexMailboxPageInTxn(txn, db, {
-        recipient: page.to, pageId: logicalId, createdAtMs: page.created_at_ms, items: page.items.length, agentTransit: true,
-      }, prior, { bumpVersion: false });
+      const started: unknown = head.get('agent_delivery_started_at_ms');
+      if (typeof started !== 'number' || started > page.created_at_ms) {
+        txn.set(mailboxHeadRef(db, page.to), { agent_delivery_started_at_ms: page.created_at_ms }, { merge: true });
+      }
       return true;
     });
-    if (result) moved++;
+  };
+  for (let start = 0; start < rows.docs.length; start += 8) {
+    const results = await Promise.all(rows.docs.slice(start, start + 8).map(move));
+    moved += results.filter(Boolean).length;
   }
   await raw.runTransaction(async txn => {
     const current = (await txn.get(stateRef)).data();

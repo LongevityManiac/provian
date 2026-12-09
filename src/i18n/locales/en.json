@@ -4128,6 +4128,7 @@
       "contractCreation": "Contract Creation"
     },
     "activityLog": {
+      "mailboxRetention": "Records can be lost if you are away for more than 30 days or if you lose your device before its backup runs. Your earnings are not affected.",
       "hidden": "Hidden",
       "owedToMe": "Owed to me",
       "firstProof": "This is your first Provenance Envelope: proof you own from day one. Your work from here adds to your chain and mints PVT once at its best-supported value.",
