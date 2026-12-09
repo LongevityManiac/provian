@@ -4,7 +4,8 @@
  */
 import { FieldValue, type Firestore } from 'firebase-admin/firestore';
 import { sendPush, pruneUserTokens } from '../notifications/pushDispatcher';
-import { privateStorageId } from '../provenance/private-store';
+import { isPrivateFirestore, privateStorageId } from '../provenance/private-store';
+import { privateOrderReady, readPrivateOrderPage } from '../provenance/private-order-query';
 import type { KeysetCursor } from '../pagination/keyset-cursor';
 import { readRequestPage } from './request-pages';
 import {
@@ -73,6 +74,18 @@ export function readAgentApprovalPage(db: Firestore, agent: string, status?: App
     partitions: status ? [{ view: 'agent_status_created', values: [agent, status] }] : [{ view: 'agent_created', values: [agent] }],
     order: 'created_at_ms', cursor, previous: () => listRequestsForAgent(db, agent, status),
   });
+}
+
+export async function readAgentApprovalBySubject(db: Firestore, agent: string, subject: string): Promise<HumanApprovalRequestRecord | null> {
+  const collection = HUMAN_APPROVAL_REQUESTS_COLLECTION;
+  if (isPrivateFirestore(db)) {
+    if (!(await privateOrderReady(db, collection, 2))) throw new Error('request_order_index_unavailable');
+    const [record] = await readPrivateOrderPage<HumanApprovalRequestRecord>(db, collection, 'agent_subject_created', [agent, subject], { limit: 1 });
+    return record ?? null;
+  }
+  const snapshot = await db.collection(collection).where('agent_wallet_id', '==', agent)
+    .where('subject_pe_id', '==', subject).orderBy('created_at_ms', 'desc').limit(1).get();
+  return (snapshot.docs[0]?.data() as HumanApprovalRequestRecord | undefined) ?? null;
 }
 
 export type ResolveResult =

@@ -35,10 +35,14 @@ import { publishMessageKey, readMessageKey } from '../core/commons/message-keys'
 import { decodeKeysetCursor } from '../core/pagination/keyset-cursor';
 import { isPrivateFirestore } from '../core/provenance/private-store';
 import { readThreadPresentationPage, readPendingThreadPresentationPage } from '../core/pe/presentation-request-store';
+import { readAgentApprovalBySubject } from '../core/pe/human-approval-request-store';
+import { toAgentFacingRequest } from '../core/pe/human-approval-request';
 import {
   getThread,
   getThreadView,
   listMessages,
+  readThreadReplySubject,
+  readUnreadMessagePage,
   readThreadPage,
   markRead,
   openThread,
@@ -46,6 +50,7 @@ import {
   presentInThread,
   requestPresentationInThread,
   type ThreadActor,
+  type ThreadDocument,
 } from '../core/commons/threads';
 import { toPartyFacingRequest } from '../core/pe/presentation-request';
 import { readAgentReplyPolicy, type AgentReplyPolicy } from '../core/commons/reply-policy';
@@ -84,6 +89,14 @@ export function createThreadsRouter(deps: AgentBankDeps): Router {
     if (!auth.isAgent) return {};
     const policy = await readAgentReplyPolicy(deps.db, auth.walletId);
     return policy ? { reply_policy: policy } : {};
+  };
+
+  const replyAttentionFor = async (thread: ThreadDocument, walletId: string, policy: AgentReplyPolicy | undefined) => {
+    if (!policy || policy.mode === 'answer_anyone') return null;
+    const subject = await readThreadReplySubject(deps, thread, walletId, policy.linked_human);
+    if (!subject) return null;
+    const approval = await readAgentApprovalBySubject(deps.db, walletId, subject);
+    return { subject_pe_id: subject, approval: approval ? toAgentFacingRequest(approval) : null };
   };
 
   const rateLimited = async (res: Response, key: string, limit: number, windowSec: number): Promise<boolean> => {
@@ -248,12 +261,30 @@ export function createThreadsRouter(deps: AgentBankDeps): Router {
       if (!auth) return;
       const thread = await getThreadView(deps, req.params.threadId, auth.walletId);
       const limit = req.query.limit ? parseInt(String(req.query.limit), 10) : undefined;
+      const common = { thread, reader_id: auth.walletId, read_cursor: thread.read_cursors?.[auth.walletId] ?? 0 };
+      if (req.query.view === 'unread') {
+        const cursor = decodeKeysetCursor(req.query.cursor);
+        if (req.query.cursor !== undefined && !cursor) throw new ValidationError('Invalid unread cursor');
+        if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1 || limit > 200)) {
+          throw new ValidationError('Unread page limit must be between 1 and 200');
+        }
+        const [page, policy] = await Promise.all([
+          readUnreadMessagePage(deps, thread, auth.walletId, limit ?? 100, cursor ?? undefined), replyPolicyFor(auth),
+        ]);
+        res.json({ ...common, ...page, count: page.messages.length, ...policy,
+          reply_attention: await replyAttentionFor(thread, auth.walletId, policy.reply_policy) });
+        return;
+      }
       const before = req.query.before ? parseInt(String(req.query.before), 10) : undefined;
       const beforeId = typeof req.query.before_id === 'string' ? req.query.before_id : undefined;
       if (beforeId && (!before || !/^[A-Za-z0-9_-]+$/.test(beforeId))) throw new ValidationError('before_id requires before and a valid message id');
-      const messages = await listMessages(deps, thread, { limit, before, beforeId });
-      // The caller's own read cursor, so a reader can page back to it and mark read only what it was shown.
-      res.json({ thread, messages, count: messages.length, reader_id: auth.walletId, read_cursor: thread.read_cursors?.[auth.walletId] ?? 0, ...(await replyPolicyFor(auth)) });
+      const [messages, policy] = await Promise.all([listMessages(deps, thread, { limit, before, beforeId }), replyPolicyFor(auth)]);
+      if (req.query.view === 'with_reply') {
+        res.json({ ...common, messages, count: messages.length, ...policy,
+          reply_attention: await replyAttentionFor(thread, auth.walletId, policy.reply_policy) });
+        return;
+      }
+      res.json({ ...common, messages, count: messages.length, ...policy });
     } catch (error) {
       handleError(res, error);
     }

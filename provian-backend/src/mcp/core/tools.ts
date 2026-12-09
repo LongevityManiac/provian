@@ -3044,7 +3044,7 @@ export function replyInstructionFor(policy: unknown): string {
   }
   const human = typeof p?.linked_human === 'string' && p.linked_human ? `your linked human (${p.linked_human})` : 'your linked human';
   return `Your owner's reply policy: ask me first. Reply directly only to ${human}. A thread from anyone else stays unread until you reply or it is declined: `
-    + 'read it with read_threads thread_id (without mark_read) and take the newest message\'s pe_id; '
+    + 'read it with read_threads thread_id (without mark_read) and use its ask_for PE id; '
     + 'look in list_approval_requests for a request whose subject_pe_id is that pe_id. '
     + 'None: call request_human_approval with subject_pe_id set to it and action_description "Reply to <sender name> in thread <thread id>: <one-line summary of your reply>" '
     + "(the sender's name and a summary, never the message text), and do not reply yet. "
@@ -3058,7 +3058,7 @@ function withReplyInstruction(body: unknown): Record<string, unknown> {
 }
 
 /** Owner context and optional LOCAL plaintext. The hosted endpoint continues returning ciphertext. */
-async function threadReadView(body: unknown, ctx: ToolContext, latest?: Record<string, unknown>): Promise<Record<string, unknown>> {
+function threadReadView(body: unknown, ctx: ToolContext): Record<string, unknown> {
   const view = withReplyInstruction(body);
   const messages = (Array.isArray(view.messages) ? view.messages : []) as Array<Record<string, unknown>>;
   const mine = typeof view.reader_id === 'string' ? view.reader_id : localIdentity(ctx)?.walletId;
@@ -3075,45 +3075,32 @@ async function threadReadView(body: unknown, ctx: ToolContext, latest?: Record<s
       });
     } catch { /* An unavailable local key leaves ciphertext intact for local SDK decryption. */ }
   }
-  const context = latest ?? view;
-  if (latest) { view.reply_policy = latest.reply_policy; view.reply_instruction = replyInstructionFor(latest.reply_policy); }
-  const policy = context.reply_policy as { mode?: string; linked_human?: string } | undefined;
-  const contextMessages = (Array.isArray(context.messages) ? context.messages : []) as typeof messages;
-  if (policy && policy.mode !== 'answer_anyone') {
-    const fresh = contextMessages.filter((m) => m.author_id !== mine && typeof m.created_at === 'number' && m.created_at > (Number(context.read_cursor) || 0));
-    if (fresh.some((m) => m.author_id !== policy.linked_human)) {
-      const newest = fresh.reduce((a, b) => Number(b.created_at) >= Number(a.created_at) ? b : a);
-      view.ask_for = typeof newest.pe_id === 'string' ? newest.pe_id : null;
-      view.approval = null;
-      view.next_step = 'waiting_for_approval';
-      if (mine) {
-        try {
-          const approvals = await relayCall(ctx, 'GET', `/v1/agent/wallet/${encodeURIComponent(mine)}/approval-requests`, { agentAuth: true });
-          if (approvals.status === 200) {
-            const rows = (approvals.body as { requests?: Array<Record<string, unknown>> }).requests ?? [];
-            const approval = rows.find((r) => view.ask_for !== null && r.subject_pe_id === view.ask_for) ?? null;
-            view.approval = approval;
-            view.next_step = approval === null ? 'ask_first' : approval.decision === 'rejected' ? 'do_not_reply'
-              : approval.status === 'satisfied' && approval.decision === 'approved' ? 'approved_reply_now'
-              : approval.status === 'pending' && Number(approval.expires_at_ms) > Date.now() ? 'waiting_for_approval' : 'do_not_reply';
-          }
-        } catch { /* Unknown approval state waits. */ }
-      }
-    }
+  const attention = view.reply_attention as { subject_pe_id?: string; approval?: Record<string, unknown> | null } | null | undefined;
+  delete view.reply_attention;
+  if (attention?.subject_pe_id) {
+    const approval = attention.approval ?? null;
+    view.ask_for = attention.subject_pe_id;
+    view.approval = approval;
+    view.next_step = approval === null ? 'ask_first' : approval.decision === 'rejected' ? 'do_not_reply'
+      : approval.status === 'satisfied' && approval.decision === 'approved' ? 'approved_reply_now'
+      : approval.status === 'pending' && Number(approval.expires_at_ms) > Date.now() ? 'waiting_for_approval' : 'do_not_reply';
+  } else if (attention === undefined && (view.reply_policy as { mode?: string } | undefined)?.mode === 'ask_me_first') {
+    view.next_step = 'waiting_for_approval';
   }
   return view;
 }
 
 const readThreads: ProvianToolDef = {
   name: 'read_threads',
-  description: 'List your threads (newest first, with unread flags), only the threads with messages you have not read (unread: true — run it when a provian command or the startup-hook notice says mail waits; nothing is scheduled to check), or with thread_id the messages of one thread (local stdio decrypts with its stored identity, returning text and provian_output_signature separately; hosted reads return ciphertexts to decrypt locally with the SDK decryptThreadMessageViews; presentation requests/outcomes, deliverables and relay notices ride as attachments the relay can read). With thread_id and mark_read: true it returns every message after your read cursor and marks the thread read through the newest one returned (a message arriving meanwhile stays unread). Requires agent API credentials.',
+  description: 'List your threads (newest first, with unread flags), only the threads with messages you have not read (unread: true — run it when a provian command or the startup-hook notice says mail waits; nothing is scheduled to check), or with thread_id the messages of one thread (local stdio decrypts with its stored identity, returning text and provian_output_signature separately; hosted reads return ciphertexts to decrypt locally with the SDK decryptThreadMessageViews; presentation requests/outcomes, deliverables and relay notices ride as attachments the relay can read). With thread_id and mark_read: true it returns one oldest unread page and marks it read. Continue with next_cursor when present. Requires agent API credentials.',
   inputSchema: {
     type: 'object',
     properties: {
       thread_id: { type: 'string' },
       unread: { type: 'boolean', description: 'Only the threads with a message after your read cursor (GET /v1/threads/unread).' },
-      mark_read: { type: 'boolean', description: 'With thread_id: return every message after your read cursor, then mark the thread read through the newest one returned (POST /v1/threads/:id/read with up_to). Not with before.' },
+      mark_read: { type: 'boolean', description: 'With thread_id: return one oldest unread page, then advance the read cursor through the messages shown. Omit before and before_id.' },
       limit: { type: 'integer', minimum: 1, maximum: 200 },
+      cursor: { type: 'string', description: 'Pass next_cursor to continue a thread list or mark_read walk.' },
       before: { type: 'number', description: 'Page older than this unix ms.' },
       before_id: { type: 'string', description: 'Oldest returned message id; send with before so equal timestamps remain reachable.' },
     },
@@ -3122,60 +3109,38 @@ const readThreads: ProvianToolDef = {
   handler: async (args, ctx) => {
     const threadId = requireString(args, 'thread_id');
     if (!threadId) {
-      const res = await relayCall(ctx, 'GET', args.unread === true ? '/v1/threads/unread' : '/v1/threads', { agentAuth: true });
+      const path = args.unread === true ? '/v1/threads/unread' : '/v1/threads';
+      const cursor = requireString(args, 'cursor');
+      const res = await relayCall(ctx, 'GET', `${path}?page=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, { agentAuth: true });
       if (res.status !== 200) return relayErrorResult('Read threads', res);
       return jsonResult(withReplyInstruction(res.body));
     }
     const path = `/v1/threads/${encodeURIComponent(threadId)}/messages`;
     if (args.mark_read === true) {
-      // Mark read only what is returned: every message after the read cursor (paging back past one
-      // page), then the cursor moves to the newest one returned — never past a message not shown.
-      if (args.before !== undefined) return errorResult('mark_read reads from your read cursor; omit before');
-      type Page = { read_cursor?: number; thread?: { last_message_at?: number }; messages?: Array<{ created_at?: number; message_id?: string }> };
-      const first = await relayCall(ctx, 'GET', `${path}?limit=${READ_PAGE}`, { agentAuth: true });
-      if (first.status !== 200) return relayErrorResult('Read thread', first);
-      const page = first.body as Page;
-      if (typeof page.read_cursor !== 'number') return errorResult('mark_read needs a relay that returns your read cursor; read without mark_read');
-      const cursor = page.read_cursor;
-      let all = page.messages ?? [];
-      for (let older = all; older.length === READ_PAGE && (older[0]?.created_at ?? 0) > cursor;) {
-        const prev = await relayCall(ctx, 'GET', `${path}?limit=${READ_PAGE}&before=${older[0].created_at}${older[0].message_id ? `&before_id=${encodeURIComponent(older[0].message_id)}` : ''}`, { agentAuth: true });
-        if (prev.status !== 200) return relayErrorResult('Read thread', prev);
-        older = (prev.body as Page).messages ?? [];
-        all = [...older, ...all];
+      if (args.before !== undefined || args.before_id !== undefined) return errorResult('mark_read reads from your read cursor; omit before and before_id');
+      const params = new URLSearchParams({ view: 'unread', limit: String(args.limit ?? READ_PAGE) });
+      const cursor = requireString(args, 'cursor');
+      if (cursor) params.set('cursor', cursor);
+      const response = await relayCall(ctx, 'GET', `${path}?${params}`, { agentAuth: true });
+      if (response.status !== 200) return relayErrorResult('Read thread', response);
+      const page = response.body as Record<string, unknown>;
+      if (typeof page.read_up_to !== 'number' || typeof page.read_cursor !== 'number') {
+        return errorResult('Update the relay to mark an unread page as read');
       }
-      // The thread view is read before its messages, so its last_message_at is covered by them; using it
-      // also clears a thread whose only "message" never landed (opened, first message refused).
-      const newest = all.reduce((n, m) => Math.max(n, m.created_at ?? 0), page.thread?.last_message_at ?? 0);
-      if (newest > cursor) {
-        const read = await relayCall(ctx, 'POST', `/v1/threads/${encodeURIComponent(threadId)}/read`, { agentAuth: true, body: { up_to: newest } });
+      const { read_up_to, ...result } = page;
+      if (read_up_to > page.read_cursor) {
+        const read = await relayCall(ctx, 'POST', `/v1/threads/${encodeURIComponent(threadId)}/read`, { agentAuth: true, body: { up_to: read_up_to } });
         if (read.status !== 200) return relayErrorResult('Mark thread read', read);
       }
-      return jsonResult(await threadReadView({ ...(first.body as Record<string, unknown>), messages: all }, ctx));
+      return jsonResult(threadReadView(result, ctx));
     }
-    const q = new URLSearchParams();
+    const q = new URLSearchParams({ view: 'with_reply' });
     if (typeof args.limit === 'number') q.set('limit', String(args.limit));
     if (typeof args.before === 'number') q.set('before', String(args.before));
     if (typeof args.before_id === 'string') q.set('before_id', args.before_id);
-    const qs = q.toString();
-    const res = await relayCall(ctx, 'GET', `${path}${qs ? `?${qs}` : ''}`, { agentAuth: true });
+    const res = await relayCall(ctx, 'GET', `${path}?${q}`, { agentAuth: true });
     if (res.status !== 200) return relayErrorResult('Read thread', res);
-    let latest: Record<string, unknown> | undefined;
-    if (args.before !== undefined || args.limit !== READ_PAGE) {
-      const newest = await relayCall(ctx, 'GET', `${path}?limit=${READ_PAGE}`, { agentAuth: true });
-      if (newest.status !== 200) return relayErrorResult('Read current reply context', newest);
-      latest = newest.body as Record<string, unknown>;
-    }
-    const context = latest ?? res.body as Record<string, unknown>;
-    const cursor = Number(context.read_cursor) || 0;
-    let contextMessages = (context.messages ?? []) as Array<{ created_at?: number; message_id?: string }>;
-    for (let older = contextMessages; older.length === READ_PAGE && (older[0]?.created_at ?? 0) > cursor;) {
-      const previous = await relayCall(ctx, 'GET', `${path}?limit=${READ_PAGE}&before=${older[0].created_at}${older[0].message_id ? `&before_id=${encodeURIComponent(older[0].message_id)}` : ''}`, { agentAuth: true });
-      if (previous.status !== 200) return relayErrorResult('Read current reply context', previous);
-      older = (previous.body as { messages?: typeof contextMessages }).messages ?? [];
-      contextMessages = [...older, ...contextMessages];
-    }
-    return jsonResult(await threadReadView(res.body, ctx, { ...context, messages: contextMessages }));
+    return jsonResult(threadReadView(res.body, ctx));
   },
 };
 

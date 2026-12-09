@@ -619,6 +619,58 @@ export async function listMessages(
   return snap.docs.map((d) => d.data() as ThreadMessage).reverse();
 }
 
+/** Page oldest unread first. A timestamp shared with the next page remains unread. */
+export async function readUnreadMessagePage(
+  deps: AgentBankDeps, thread: ThreadDocument, reader: string, limit: number, cursor?: KeysetCursor,
+): Promise<{ messages: ThreadMessage[]; next_cursor: string | null; read_up_to: number }> {
+  assertParty(thread, reader);
+  const readCursor = thread.read_cursors?.[reader] ?? 0;
+  const seek = cursor && cursor.sortValue > readCursor ? cursor : undefined;
+  const collection = COMMONS_COLLECTIONS.THREAD_MESSAGES;
+  let rows: ThreadMessage[];
+  if (isPrivateFirestore(deps.db)) {
+    if (!(await privateOrderReady(deps.db, collection))) throw new Error('thread_history_index_unavailable');
+    rows = await readPrivateOrderPage(deps.db, collection, 'thread_messages', [thread.thread_id], {
+      direction: 'asc', limit: limit + 1, newerThan: readCursor, cursor: seek,
+    });
+  } else {
+    const { FieldPath } = await import('firebase-admin/firestore');
+    let query = deps.db.collection(collection).where('thread_id', '==', thread.thread_id)
+      .where('created_at', '>', readCursor).orderBy('created_at').orderBy(FieldPath.documentId());
+    if (seek) query = query.startAfter(seek.sortValue, seek.documentId);
+    rows = (await query.limit(limit + 1).get()).docs.map(doc => doc.data() as ThreadMessage);
+  }
+  const messages = rows.slice(0, limit);
+  const last = messages.at(-1);
+  const next = rows[limit];
+  let readUpTo = last?.created_at ?? readCursor;
+  if (next && last?.created_at === next.created_at) {
+    readUpTo = messages.reduce((through, message) => message.created_at < next.created_at ? message.created_at : through, readCursor);
+  }
+  if (!last && !seek && thread.message_count === 0) readUpTo = Math.max(readCursor, thread.last_message_at);
+  return { messages, read_up_to: readUpTo, next_cursor: next && last ? encodeKeysetCursor(last.created_at, last.message_id) : null };
+}
+
+/** Reply policy only depends on the one other party and its newest unread message. */
+export async function readThreadReplySubject(
+  deps: AgentBankDeps, thread: ThreadDocument, reader: string, linkedHuman: string | null,
+): Promise<string | null> {
+  assertParty(thread, reader);
+  const author = reader === thread.party_a ? thread.party_b : thread.party_a;
+  if (author === linkedHuman || thread.last_message_at <= (thread.read_cursors?.[reader] ?? 0)) return null;
+  const collection = COMMONS_COLLECTIONS.THREAD_MESSAGES;
+  const newerThan = thread.read_cursors?.[reader] ?? 0;
+  if (isPrivateFirestore(deps.db)) {
+    if (!(await privateOrderReady(deps.db, collection, 2))) throw new Error('thread_history_index_unavailable');
+    const [message] = await readPrivateOrderPage<ThreadMessage>(deps.db, collection, 'thread_author_messages',
+      [thread.thread_id, author], { limit: 1, newerThan });
+    return message?.pe_id ?? null;
+  }
+  const snapshot = await deps.db.collection(collection).where('thread_id', '==', thread.thread_id)
+    .where('author_id', '==', author).where('created_at', '>', newerThan).orderBy('created_at', 'desc').limit(1).get();
+  return snapshot.docs[0]?.get('pe_id') ?? null;
+}
+
 /**
  * Mark a thread read for `partyId`. With no `upTo` the cursor moves to now (everything in the thread is
  * read). With `upTo` the `created_at` of the newest message the reader was actually shown — it moves

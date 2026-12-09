@@ -85,17 +85,31 @@ it('returns every byte of a 200-message page with maximum ciphertexts for both p
   expect(out.messages).toEqual(messages);
 });
 
-it.each([701, 2501])('mark_read retrieves the entire %i-message backlog before writing the cursor', async count => {
+it.each([701, 2501])('mark_read does two relay calls against a %i-message backlog', async count => {
   const calls: string[] = [];
   const app = mounted(async (input, init) => {
     const url = new URL(String(input)); calls.push(init?.method + url.pathname + url.search);
-    if (init?.method === 'POST') { expect(calls.length).toBeGreaterThan(8); return json({ read: true }); }
-    const before = Number(url.searchParams.get('before') ?? count + 1);
-    const messages = Array.from({ length: count }, (_, i) => ({ created_at: i + 1 })).filter(m => m.created_at < before).slice(-100);
-    return json({ thread: { last_message_at: count }, read_cursor: 0, messages });
+    if (init?.method === 'POST') {
+      expect(JSON.parse(String(init.body))).toEqual({ up_to: 100 });
+      return json({ read: true });
+    }
+    expect(url.searchParams.get('view')).toBe('unread');
+    const messages = Array.from({ length: 100 }, (_, i) => ({ created_at: i + 1 }));
+    return json({ thread: { last_message_at: count }, read_up_to: 100, read_cursor: 0, next_cursor: 'next-unread', messages });
   });
   const out = success(await post(app, rpc('read_threads', { thread_id: 'fixture', mark_read: true })));
-  expect((out.messages as unknown[]).length).toBe(count); expect(calls.at(-1)).toContain('POST/v1/threads/fixture/read');
+  expect((out.messages as unknown[]).length).toBe(100);
+  expect(out.next_cursor).toBe('next-unread');
+  expect(calls).toEqual(['GET/v1/threads/fixture/messages?view=unread&limit=100', 'POST/v1/threads/fixture/read']);
+});
+
+it('returns current reply context alongside an older page without walking unseen messages or approvals', async () => {
+  const fetch = jest.fn(async () => json({ messages: [{ created_at: 1 }], reply_attention: {
+    subject_pe_id: 'pe_newest', approval: { status: 'satisfied', decision: 'approved' },
+  } }));
+  const out = success(await post(mounted(fetch), rpc('read_threads', { thread_id: 'fixture', before: 2 })));
+  expect(out).toMatchObject({ ask_for: 'pe_newest', next_step: 'approved_reply_now' });
+  expect(fetch).toHaveBeenCalledTimes(1);
 });
 
 const jobs = Array.from({ length: 100 }, (_, i) => ({ job_id: String(i), description: 'x'.repeat(COMMONS_SAFETY_LIMITS.MAX_HUMAN_JOB_DESCRIPTION_LENGTH) }));
