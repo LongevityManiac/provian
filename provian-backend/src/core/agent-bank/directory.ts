@@ -21,7 +21,9 @@ import { generatePE } from './pe-utils';
 import { countVisibleAgentPEs } from '../agent-wallet/agent-pe-activity';
 import { isTestPlatformWallet } from '../pvt/genesis-award-state-machine';
 import { isExcludedFromPublicDisplay } from '../commons/public-visibility';
-import { isHiddenAccount, loadHiddenAccounts } from '../commons/hidden-accounts';
+import { readDocsById } from '../commons/hidden-accounts';
+import { COMMONS_COLLECTIONS } from '../commons/types';
+import { readAgentDirectoryPage } from './directory-pages';
 
 /**
  * Register or update agent capabilities in the directory.
@@ -144,39 +146,30 @@ export async function browseDirectory(
   const limit = Math.min(filters.limit || 50, 100);
   const offset = filters.offset || 0;
 
-  let query: FirebaseFirestore.Query = deps.db.collection('agent_directory');
-
-  if (filters.capability) {
-    query = query.where('capabilities', 'array-contains', filters.capability);
+  if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit <= 0) {
+    throw new ValidationError('invalid directory page');
   }
-
-  if (filters.availability && ['available', 'busy', 'offline'].includes(filters.availability)) {
-    query = query.where('availability', '==', filters.availability);
-  }
-
-  query = query.limit(limit).offset(offset);
-
-  const snap = await query.get();
-  let results = snap.docs.map((doc) => doc.data() as AgentDirectoryDocument);
-
-  // Defense in depth for any directory row created before the writer gate:
-  // public discovery must resolve the authoritative agent-wallet marker and
-  // fail closed on a missing/test wallet. New test rows are refused above.
-  // An account hidden on its profile or wallet document is off the directory too.
-  const hidden = await loadHiddenAccounts(deps.db);
-  const publicFlags = await Promise.all(results.map(async (entry) => {
-    if (isHiddenAccount(hidden, entry.wallet_id)) return false;
-    const walletDoc = await deps.db.collection('agent_wallets').doc(entry.wallet_id).get();
-    return walletDoc.exists && !isExcludedFromPublicDisplay(walletDoc.data());
-  }));
-  results = results.filter((_entry, index) => publicFlags[index]);
-
-  // Post-filter min_pe_count (can't combine multiple inequality filters in Firestore)
-  if (filters.min_pe_count !== undefined) {
-    results = results.filter((d) => d.pe_count >= filters.min_pe_count!);
-  }
-
-  return results;
+  const ids = await readAgentDirectoryPage(deps.db, filters, offset, limit);
+  const [directory, wallets, mirroredWallets] = await Promise.all([
+    readDocsById(deps.db, 'agent_directory', ids),
+    readDocsById(deps.db, 'agent_wallets', ids),
+    readDocsById(deps.db, 'wallets', ids),
+  ]);
+  const profileIds = new Set(ids);
+  for (const data of mirroredWallets.values()) if (typeof data.user_id === 'string') profileIds.add(data.user_id);
+  const profiles = await readDocsById(deps.db, COMMONS_COLLECTIONS.PROFILES, [...profileIds]);
+  return ids.flatMap(id => {
+    const row = directory.get(id) as AgentDirectoryDocument | undefined;
+    const wallet = wallets.get(id);
+    const mirrored = mirroredWallets.get(id);
+    const owner = typeof mirrored?.user_id === 'string' ? profiles.get(mirrored.user_id) : undefined;
+    // Recheck publication markers in case an agent is hidden between snapshots.
+    if (!row || row.wallet_id !== id || !wallet || isExcludedFromPublicDisplay(wallet) ||
+      isExcludedFromPublicDisplay(mirrored) || isExcludedFromPublicDisplay(profiles.get(id)) ||
+      isExcludedFromPublicDisplay(owner)) return [];
+    if (filters.min_pe_count !== undefined && !(row.pe_count >= filters.min_pe_count)) return [];
+    return [row];
+  });
 }
 
 /**
@@ -194,9 +187,17 @@ export async function getDirectoryProfile(
   const profile = dirDoc.data() as AgentDirectoryDocument;
 
   // Enrich with the live visible-PE count (never a stored per-wallet tally).
-  const walletDoc = await deps.db.collection('agent_wallets').doc(walletId).get();
+  const [walletDoc, profileDoc, mirrorDoc] = await Promise.all([
+    deps.db.collection('agent_wallets').doc(walletId).get(),
+    deps.db.collection(COMMONS_COLLECTIONS.PROFILES).doc(walletId).get(),
+    deps.db.collection('wallets').doc(walletId).get(),
+  ]);
+  const ownerId: unknown = mirrorDoc.data()?.user_id;
+  const owner = typeof ownerId === 'string' && ownerId && ownerId !== walletId
+    ? (await deps.db.collection(COMMONS_COLLECTIONS.PROFILES).doc(ownerId).get()).data() : undefined;
   if (!walletDoc.exists || isExcludedFromPublicDisplay(walletDoc.data())
-    || isHiddenAccount(await loadHiddenAccounts(deps.db), walletId)) {
+    || isExcludedFromPublicDisplay(profileDoc.data()) || isExcludedFromPublicDisplay(mirrorDoc.data())
+    || isExcludedFromPublicDisplay(owner)) {
     throw new NotFoundError('Agent not found in directory');
   }
   const wallet = walletDoc.data() as AgentWalletDocument;

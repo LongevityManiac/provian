@@ -36,11 +36,6 @@ export interface PresentationActivity {
   readonly recent_window_days: number;
 }
 
-function readCount(snap: unknown): number {
-  const c = (snap as { data?: () => { count?: unknown } } | undefined)?.data?.().count;
-  return typeof c === 'number' && Number.isFinite(c) && c >= 0 ? c : 0;
-}
-
 /**
  * STRICT: the number of presentations a wallet has PRODUCED since `sinceMs`
  * (`null` = all time). One `.count()` keyed on `wallet_id` (+ `recorded_at >= sinceMs`). THROWS on a
@@ -96,19 +91,30 @@ export interface NetworkPresentationVolume {
   readonly total: number;
 }
 
-/**
- * Network-wide presentation VOLUME — the total number of presentations produced
- * across the network. One `.count()` over the whole collection. Fail-safe to
- * zero so the ecosystem read never throws on this.
- */
+function presentationVolumeRef(db: Pick<Firestore, 'collection'>) {
+  return db.collection('public_read_snapshots').doc('presentation_volume');
+}
+
+/** The existing scheduled maintenance job computes this once for all callers. */
+export async function refreshNetworkPresentationVolume(db: Firestore): Promise<void> {
+  const counted = await db.collection(COMMONS_PRESENTATIONS_COLLECTION).count().get();
+  const total = counted.data().count;
+  if (!Number.isSafeInteger(total) || total < 0) throw new Error('presentation_activity_malformed_count');
+  const ref = presentationVolumeRef(db);
+  await db.runTransaction(async tx => {
+    const existing = (await tx.get(ref)).data();
+    if (typeof existing?.counted_at_ms === 'number' && existing.counted_at_ms >= counted.readTime.toMillis()) return;
+    tx.set(ref, { total, counted_at_ms: counted.readTime.toMillis() });
+  });
+}
+
+/** A single public snapshot lookup even when the relay instance is cold. */
 export async function getNetworkPresentationVolume(
   db: Pick<Firestore, 'collection'>,
 ): Promise<NetworkPresentationVolume> {
   try {
-    const snap = await (db.collection(COMMONS_PRESENTATIONS_COLLECTION) as unknown as {
-      count(): { get(): Promise<unknown> };
-    }).count().get();
-    return { total: readCount(snap) };
+    const total = (await presentationVolumeRef(db).get()).data()?.total;
+    return { total: typeof total === 'number' && Number.isSafeInteger(total) && total >= 0 ? total : 0 };
   } catch {
     return { total: 0 };
   }

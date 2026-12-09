@@ -11,6 +11,7 @@ import type { Firestore } from 'firebase-admin/firestore';
 import {
   getPresentationActivity,
   getNetworkPresentationVolume,
+  refreshNetworkPresentationVolume,
   PRESENTATION_ACTIVITY_RECENT_WINDOW_MS,
 } from './presentation-activity';
 import { COMMONS_PRESENTATIONS_COLLECTION } from '../presentation/service';
@@ -25,6 +26,12 @@ function coll(store: Store, name: string): Map<string, Row> {
 // A query supporting where() chains + count().get() over the in-memory store.
 class FakeQuery {
   constructor(private store: Store, private collection: string, private cons: [string, string, unknown][] = []) {}
+  doc(id: string) {
+    return {
+      get: async () => ({ data: () => coll(this.store, this.collection).get(id) }),
+      set: (data: Record<string, unknown>) => coll(this.store, this.collection).set(id, data),
+    };
+  }
   where(field: string, op: string, value: unknown): FakeQuery {
     return new FakeQuery(this.store, this.collection, [...this.cons, [field, op, value]]);
   }
@@ -36,7 +43,7 @@ class FakeQuery {
         return false;
       }),
     );
-    return { get: async () => ({ data: () => ({ count: rows.length }) }) };
+    return { get: async () => ({ data: () => ({ count: rows.length }), readTime: { toMillis: () => NOW } }) };
   }
 }
 function makeDb(store: Store): Pick<Firestore, 'collection'> {
@@ -84,7 +91,21 @@ describe('ecosystem presentation volume', () => {
     seed(store, 'aw1', NOW - 1000);
     seed(store, 'aw2', NOW - 1000);
     seed(store, 'aw3', NOW - 1000);
-    expect((await getNetworkPresentationVolume(makeDb(store))).total).toBe(3);
+    const db = {
+      ...makeDb(store),
+      runTransaction: async (update: (tx: unknown) => Promise<void>) => update({
+        get: (ref: ReturnType<FakeQuery['doc']>) => ref.get(),
+        set: (ref: ReturnType<FakeQuery['doc']>, data: Record<string, unknown>) => ref.set(data),
+      }),
+    } as unknown as Firestore;
+    await refreshNetworkPresentationVolume(db);
+    seed(store, 'aw4', NOW - 1000);
+    const reads: string[] = [];
+    const base = makeDb(store);
+    const reader = { collection: (name: string) => { reads.push(name); return base.collection(name); } };
+    expect((await getNetworkPresentationVolume(reader)).total).toBe(3);
+    expect((await getNetworkPresentationVolume(reader)).total).toBe(3);
+    expect(reads).toEqual(['public_read_snapshots', 'public_read_snapshots']);
   });
 
   it('RED: an empty network reads 0', async () => {

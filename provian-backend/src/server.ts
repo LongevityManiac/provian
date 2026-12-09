@@ -4329,6 +4329,12 @@ app.post('/v1/internal/scheduler/agent-bank-events', async (req, res) => {
         console.error('[Scheduler] Burn finality sweep error:', err);
         return { error: 'burn_finality_sweep_failed' } as const;
       }),
+      import('./core/commons/presentation-activity')
+        .then(({ refreshNetworkPresentationVolume }) => refreshNetworkPresentationVolume(db))
+        .catch((error: unknown) => { console.error('[Scheduler] Presentation volume refresh failed:', error); }),
+      import('./core/agent-bank/directory-pages')
+        .then(({ refreshAgentDirectoryPages }) => refreshAgentDirectoryPages(db))
+        .catch((error: unknown) => { console.error('[Scheduler] Agent directory refresh failed:', error); }),
     ]);
     // a burn not provably final past the deadline is STALLED — kept (benefits and all),
     // retried every pass, never revoked on an RPC failure. Page loudly; `system_status/burn_finality`

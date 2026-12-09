@@ -103,6 +103,8 @@ describe('hidden accounts — profile OR wallet document hides the account', () 
     db.store.set('agent_wallets/wallet_aw_profilemark', { id: 'wallet_aw_profilemark', agent_id: 'agent_pm', platform: 'sdk', status: 'active' });
     db.store.set('agent_directory/wallet_aw_profilemark', { wallet_id: 'wallet_aw_profilemark', capabilities: ['code'], availability: 'available', pe_count: 0 });
     const d = deps(db);
+    const { refreshAgentDirectoryPages } = await import('../agent-bank/directory-pages');
+    await refreshAgentDirectoryPages(d.db);
     const listed = await browseDirectory(d, {});
     expect(listed.map((e) => e.wallet_id)).toEqual(['wallet_aw_public']);
     await expect(getDirectoryProfile(d, 'wallet_aw_walletmark')).rejects.toThrow('Agent not found in directory');
