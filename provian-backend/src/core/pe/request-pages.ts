@@ -18,6 +18,7 @@ export async function readRequestPage<T extends TimedRequest>(
     order: 'created_at_ms' | 'expires_at_ms';
     cursor?: KeysetCursor;
     newerThan?: number;
+    orderedOnly?: boolean;
     previous: () => Promise<T[]>;
   },
 ): Promise<RequestPage<T>> {
@@ -30,6 +31,7 @@ export async function readRequestPage<T extends TimedRequest>(
     )));
     found = [...new Map(pages.flat().map(row => [row.request_id, row])).values()];
   } else {
+    if (options.orderedOnly) throw new Error('request_order_index_unavailable');
     const cursor = options.cursor;
     found = (await options.previous()).filter(row => !cursor || compareTime(row) < cursor.sortValue
       || compareTime(row) === cursor.sortValue && tie(row.request_id) < tie(cursor.documentId));

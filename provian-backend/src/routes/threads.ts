@@ -220,7 +220,11 @@ export function createThreadsRouter(deps: AgentBankDeps): Router {
       if (!auth) return;
       const cursor = decodeKeysetCursor(req.query.cursor);
       if (req.query.cursor !== undefined && !cursor) throw new ValidationError('Invalid cursor');
-      const page = await readPendingThreadPresentationPage(deps.db, auth.walletId, Date.now(), cursor ?? undefined);
+      const page = await readPendingThreadPresentationPage(deps.db, auth.walletId, Date.now(), cursor ?? undefined, isPrivateFirestore(deps.db));
+      if (page.next_cursor && req.query.page !== '1' && !cursor) {
+        res.status(426).json({ error: 'Update to see all your pending presentation requests' });
+        return;
+      }
       res.json({ requests: page.requests.map((r) => toPartyFacingRequest(r, auth.walletId)), count: page.requests.length, next_cursor: page.next_cursor });
     } catch (error) {
       handleError(res, error);
@@ -291,7 +295,7 @@ export function createThreadsRouter(deps: AgentBankDeps): Router {
       const thread = await getThread(deps, req.params.threadId, auth.walletId);
       const cursor = decodeKeysetCursor(req.query.cursor);
       if (req.query.cursor !== undefined && !cursor) throw new ValidationError('Invalid cursor');
-      const page = await readThreadPresentationPage(deps.db, auth.walletId, thread.thread_id, cursor ?? undefined);
+      const page = await readThreadPresentationPage(deps.db, auth.walletId, thread.thread_id, cursor ?? undefined, isPrivateFirestore(deps.db));
       if (page.next_cursor && req.query.page !== '1' && !cursor) {
         res.status(426).json({ error: 'Update to see your full thread history' });
         return;

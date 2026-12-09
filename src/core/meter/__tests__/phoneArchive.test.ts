@@ -453,7 +453,7 @@ async function fileCopies(store: PhonePeStore, pes: readonly StoredPeV2[]): Prom
 }
 
 describe('PhoneArchiveKeeper — copies this person holds for a linked agent', () => {
-    it('follows an empty linked wallet page to the next wallet before filing its archived copies', async () => {
+    it('follows more than 200 short linked wallet pages before filing archived copies', async () => {
         const { store } = await openStore();
         const relay = new FakeArchiveRelay();
         relay.on = false;
@@ -463,11 +463,12 @@ describe('PhoneArchiveKeeper — copies this person holds for a linked agent', (
         Object.assign(relay, {
             async listLinkedDays(after: string | null): Promise<MeterAnswer> {
                 calls.push(after);
-                return after ? lastPage() : { status: 200, body: { days: [], next_after: 'next-wallet' }, error: null };
+                return calls.length === 202 ? lastPage() : { status: 200, body: { days: [], next_after: `wallet-${calls.length}` }, error: null };
             },
         });
         expect((await keeper(store, relay).run()).dropped_linked_copies).toBe(2);
-        expect(calls).toEqual([null, 'next-wallet']);
+        expect(calls).toHaveLength(202);
+        expect(calls[201]).toBe('wallet-201');
     });
 
     it('drops the copies once the agent\'s Archive confirmed the day (even with the person\'s own Archive off), and the cloud copy follows', async () => {

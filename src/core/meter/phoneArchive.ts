@@ -376,7 +376,7 @@ export class PhoneArchiveKeeper implements ArchivedPeSource {
         const out: RelayDay[] = [];
         const cursors = new Set<string>();
         let after: string | null = null;
-        for (let page = 0; page < 200; page++) {
+        for (;;) {
             const answer = await list(after);
             if (answer.status !== 200) return null;
             const days = parseDays(answer.body, fallbackWallet);
@@ -389,7 +389,6 @@ export class PhoneArchiveKeeper implements ArchivedPeSource {
             cursors.add(next);
             after = next;
         }
-        return null;
     }
 
     private async runOnce(history: boolean): Promise<PhoneArchiveRunReport> {

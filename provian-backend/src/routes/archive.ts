@@ -44,6 +44,7 @@ import { Router, type NextFunction, type Request, type RequestHandler, type Resp
 import { sweepDormantOccurrences } from '../core/meter/occurrence-residency';
 import { FieldPath, type Firestore } from 'firebase-admin/firestore';
 import { decodeKeysetCursor, encodeKeysetCursor } from '../core/pagination/keyset-cursor';
+import { archiveDayOrder } from '../core/provenance/private-order-keys';
 import { isPrivateFirestore } from '../core/provenance/private-store';
 import type { cache as sharedCache } from '../cache';
 import { createDeviceAuthMiddleware, type DeviceDocument } from './middleware/device-auth';
@@ -91,6 +92,9 @@ import type { AgentWalletDocument } from '../core/agent-wallet/types';
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const ID = /^[A-Za-z0-9_.:-]{1,200}$/;
 const REQUEST_ID = /^ap_[0-9a-f]{40}$/;
+const LINKED_ARCHIVE_PAGE_SIZE = 200;
+const LEGACY_LINKED_ARCHIVE_WALLETS = 8;
+const NEXT_ARCHIVE_WALLET = 100_000_000;
 
 export interface ArchiveRouterDeps {
   readonly db: Firestore;
@@ -608,29 +612,44 @@ export function createArchiveRouter(deps: ArchiveRouterDeps): Router {
     }
     const paged = req.query.page === '1';
     const cursor = paged ? decodeKeysetCursor(req.query.after) : null;
-    if (paged && req.query.after !== undefined && (!cursor || cursor.sortValue > Date.UTC(9999, 11, 31))) {
+    if (paged && req.query.after !== undefined && (!cursor || cursor.sortValue > NEXT_ARCHIVE_WALLET)) {
       res.status(400).json({ error: 'invalid_cursor' });
       return;
     }
     const nextWallet = db.collection('agent_wallets').where('linked_human_user_id', '==', userId)
-      .orderBy(FieldPath.documentId()).limit(2);
-    // Starting within a wallet also handles an unlink between pages. The next still-linked
-    // wallet starts from its first day instead of inheriting the old wallet's day cursor.
-    const agents = await (!cursor ? nextWallet : cursor.sortValue === 0
-      ? nextWallet.startAfter(cursor.documentId) : nextWallet.startAt(cursor.documentId)).get();
-    const [wallet, following] = agents.docs;
-    if (!wallet) { res.json({ days: [], next_after: null }); return; }
-    const day = cursor && cursor.documentId === wallet.id && cursor.sortValue !== 0
-      ? new Date(cursor.sortValue).toISOString().slice(0, 10) : afterDay(req);
-    const size = 200;
-    const page = await listArchiveDays(db, wallet.id, day, size + 1, { orderedOnly: true });
-    const days = page.slice(0, size);
-    const next = page.length > size ? encodeKeysetCursor(Date.parse(days[size - 1].day), wallet.id)
-      : following ? encodeKeysetCursor(0, wallet.id) : null;
-    if (!paged && next !== null) {
+      .orderBy(FieldPath.documentId());
+    if (!paged) {
+      const agents = await nextWallet.limit(LEGACY_LINKED_ARCHIVE_WALLETS + 1).get();
+      const days = [];
+      let budget = LINKED_ARCHIVE_PAGE_SIZE;
+      if (agents.size <= LEGACY_LINKED_ARCHIVE_WALLETS) {
+        for (const wallet of agents.docs) {
+          const page = await listArchiveDays(db, wallet.id, afterDay(req), budget + 1, { orderedOnly: true });
+          budget -= page.length;
+          if (budget < 0) break;
+          days.push(...page.filter(item => item.confirmed).map(publicArchiveDay));
+        }
+        if (budget >= 0) {
+          res.json({ days, next_after: null });
+          return;
+        }
+      }
       res.status(426).json({ error: 'Update the app to see your full archive history' });
       return;
     }
+    // Starting within a wallet also handles an unlink between pages. The next still-linked
+    // wallet starts from its first day instead of inheriting the old wallet's day cursor.
+    const agents = await (!cursor ? nextWallet : cursor.sortValue === NEXT_ARCHIVE_WALLET
+      ? nextWallet.startAfter(cursor.documentId) : nextWallet.startAt(cursor.documentId)).limit(2).get();
+    const [wallet, following] = agents.docs;
+    if (!wallet) { res.json({ days: [], next_after: null }); return; }
+    const key = cursor?.documentId === wallet.id ? String(cursor.sortValue).padStart(8, '0') : null;
+    const day = key === null ? null : `${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6, 8)}`;
+    const page = await listArchiveDays(db, wallet.id, day, LINKED_ARCHIVE_PAGE_SIZE + 1, { orderedOnly: true });
+    const days = page.slice(0, LINKED_ARCHIVE_PAGE_SIZE);
+    const next = page.length > LINKED_ARCHIVE_PAGE_SIZE
+      ? encodeKeysetCursor(archiveDayOrder(days[LINKED_ARCHIVE_PAGE_SIZE - 1].day)!, wallet.id)
+      : following ? encodeKeysetCursor(NEXT_ARCHIVE_WALLET, wallet.id) : null;
     res.json({ days: days.filter(item => item.confirmed).map(publicArchiveDay), next_after: next });
   }));
 

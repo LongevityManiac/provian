@@ -114,6 +114,36 @@ suite('private ordered query', () => {
     expect(page.map(row => row.request_id)).toEqual(['approval-217', 'approval-216']);
   });
 
+  it('tells older clients to update when pending thread presentations exceed one page', async () => {
+    const collection = db.collection('presentation_requests_v1');
+    const batch = db.batch();
+    const now = Date.now();
+    for (let i = 0; i < 53; i++) {
+      const request_id = `presentation-${i}`;
+      batch.create(collection.doc(request_id), {
+        request_id, requester_id: 'other', presenter_id: i === 52 ? 'outsider' : 'owner',
+        thread_id: 'thread', status: 'challenged', created_at_ms: now, expires_at_ms: now + 60_000 + i,
+      });
+    }
+    await batch.commit();
+    await advancePrivateOrderMigration(db, 10);
+    await advancePrivateOrderMigration(db, 600_010);
+    expect(await privateOrderReady(db, 'presentation_requests_v1')).toBe(true);
+
+    const app = express();
+    app.use((req, _res, next) => { Object.assign(req, { user: { id: 'owner' } }); next(); });
+    app.use('/v1/threads', createThreadsRouter({ db } as AgentBankDeps));
+    const endpoint = '/v1/threads/presentation-requests/pending';
+    expect((await request(app).get(endpoint)).status).toBe(426);
+    const first = await request(app).get(endpoint).query({ page: '1' });
+    expect(first.status).toBe(200);
+    expect(first.body.requests).toHaveLength(50);
+    expect(first.body.requests[0].request_id).toBe('presentation-51');
+    const next = await request(app).get(endpoint).query({ page: '1', cursor: first.body.next_cursor });
+    expect(next.body.requests.map((row: { request_id: string }) => row.request_id)).toEqual(['presentation-1', 'presentation-0']);
+    expect(next.body.next_cursor).toBeNull();
+  });
+
   it('preserves the archive date seek and does not skip the first unanchored batch', async () => {
     for (const [wallet, day] of [['owner', '2026-01-01'], ['owner', '2026-02-01'], ['owner', '2026-12-01'], ['other', '2026-02-01']]) {
       await db.collection('archive_days_v1').doc(`${wallet}_${day}`).create({ wallet, day });
@@ -159,13 +189,37 @@ suite('private ordered query', () => {
       publicBaseUrl: 'https://relay.test',
     }));
     const endpoint = '/v1/archive/mobile/linked';
-    expect((await request(app).get(endpoint)).status).toBe(426);
+    const legacy = await request(app).get(endpoint);
+    expect(legacy.status).toBe(200);
+    expect(legacy.body.days.map((row: { wallet: string }) => row.wallet)).toEqual(['wallet_aw_c']);
     const first = await request(app).get(endpoint).query({ page: '1' });
     expect(first.body).toEqual({ days: [], next_after: expect.any(String) });
     const next = await request(app).get(endpoint).query({ page: '1', after: first.body.next_after });
     expect(next.status).toBe(200);
     expect(next.body.days.map((row: { wallet: string }) => row.wallet)).toEqual(['wallet_aw_c']);
     expect(next.body.next_after).toBeNull();
+
+    const days = db.collection('archive_days_v1');
+    const batch = db.batch();
+    for (let i = 0; i < 199; i++) {
+      const day = new Date(Date.UTC(2026, 0, i + 1)).toISOString().slice(0, 10);
+      batch.create(days.doc(`archive-day-${i}`), { wallet: 'wallet_aw_a', day, confirmed: true, parts: [] });
+    }
+    batch.create(days.doc('rejected-legacy-day'), { wallet: 'wallet_aw_a', day: '2026-13-01', confirmed: false, parts: [] });
+    batch.create(days.doc('next-year'), { wallet: 'wallet_aw_a', day: '2027-01-01', confirmed: true, parts: [] });
+    await batch.commit();
+    expect((await request(app).get(endpoint)).status).toBe(426);
+    const full = await request(app).get(endpoint).query({ page: '1' });
+    expect(full.status).toBe(200);
+    expect(full.body.days).toHaveLength(199);
+    const after = full.body.next_after;
+    const afterRejectedDay = await request(app).get(endpoint).query({ page: '1', after });
+    expect(afterRejectedDay.body.days.map((row: { day: string }) => row.day)).toEqual(['2027-01-01']);
+
+    await db.collection('agent_wallets').doc('wallet_aw_a').update({ linked_human_user_id: 'other' });
+    const afterUnlink = await request(app).get(endpoint).query({ page: '1', after });
+    expect(afterUnlink.body.days.map((row: { wallet: string }) => row.wallet)).toEqual(['wallet_aw_c']);
+    expect(afterUnlink.body.next_after).toBeNull();
   });
 
   it('preserves owner-scoped financial history and the inclusive creation window after migration', async () => {

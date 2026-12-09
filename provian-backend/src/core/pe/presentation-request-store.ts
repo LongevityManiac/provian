@@ -121,18 +121,18 @@ export function readAgentPresentationPage(db: Firestore, agent: string, status?:
   });
 }
 
-export function readThreadPresentationPage(db: Firestore, party: string, threadId: string, cursor?: KeysetCursor) {
+export function readThreadPresentationPage(db: Firestore, party: string, threadId: string, cursor?: KeysetCursor, orderedOnly = false) {
   return readRequestPage(db, PRESENTATION_REQUESTS_COLLECTION, {
     partitions: ['requester', 'presenter'].map(role => ({ view: `${role}_thread_created`, values: [party, threadId] })),
-    order: 'created_at_ms', cursor,
+    order: 'created_at_ms', cursor, orderedOnly,
     previous: () => listRequestsForParty(db, party, { threadId }),
   });
 }
 
-export function readPendingThreadPresentationPage(db: Firestore, presenter: string, now: number, cursor?: KeysetCursor) {
+export function readPendingThreadPresentationPage(db: Firestore, presenter: string, now: number, cursor?: KeysetCursor, orderedOnly = false) {
   return readRequestPage(db, PRESENTATION_REQUESTS_COLLECTION, {
     partitions: [{ view: 'presenter_thread_pending', values: [presenter, 'challenged'] }],
-    order: 'expires_at_ms', newerThan: now, cursor,
+    order: 'expires_at_ms', newerThan: now, cursor, orderedOnly,
     previous: async () => (await listRequestsForParty(db, presenter, { status: 'challenged' }))
       .filter(row => typeof row.thread_id === 'string' && row.thread_id.length > 0
         && presenterIdOf(row) === presenter && row.expires_at_ms > now),
