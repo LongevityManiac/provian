@@ -1,3 +1,7 @@
+## 1.21.9
+
+- A large mailbox replay continues in the next hourly transport window once delivery resumes. The observer keeps its daily check while the phone is away and keeps metering new work on its own schedule.
+
 ## 1.21.8
 
 - Thread, approval and presentation lists follow relay cursors so older records remain reachable with bounded reads.
