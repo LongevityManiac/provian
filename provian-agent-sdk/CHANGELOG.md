@@ -1,3 +1,8 @@
+## 1.21.7
+
+- When the relay accepts compressed mailbox copies, the observer compresses a record before sealing the smaller copy. Installed readers can keep using the original sealed format.
+- An observer with an unreadable wallet reports recovery and waits for the wallet to become usable. Repeated recovery and Archive errors back off.
+
 ## 1.21.6
 
 - New command on the hosted install: `update` checks for a newer signed release now and has the running observer move onto it, verified and handed over to exactly as on its own schedule. It changes nothing but the observer runtime: no wallet, no credentials, no PE. With no observer running it says how to start it; the observer takes the release as it starts. The notice about a newer version names this command and no longer says to paste the install line (an old install line carries a used connection code and starts setup again).
