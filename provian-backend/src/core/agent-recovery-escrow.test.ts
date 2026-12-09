@@ -1,5 +1,7 @@
 import { describe, it, expect } from '@jest/globals';
 import * as escrowModule from './agent-recovery-escrow';
+import { readLinkedAgentWalletPage } from './agent-wallet/linked-agent-identity';
+import { decodeKeysetCursor } from './pagination/keyset-cursor';
 import {
   isValidAnchorPubkeyB64u,
   isValidSealedKeyBlobB64u,
@@ -121,7 +123,7 @@ describe('agent-recovery-escrow storage', () => {
   });
 });
 
-describe('listAgentRecoveryAlertsForHuman ', () => {
+describe('linked agent recovery alerts', () => {
   it('surfaces active-alarm and escrow-missing linked agents; excludes recovered + other humans (RED controls)', async () => {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const { createFakeFirestore } = require('./pvt/__test-helpers__/fake-firestore');
@@ -145,7 +147,8 @@ describe('listAgentRecoveryAlertsForHuman ', () => {
     fs.store.set('agent_wallets/aw_E', { linked_human_user_id: 'user_someone_else', status: 'active', display_name: 'aw_E' });
     fs.store.set('agent_recovery_alarms/aw_E', { wallet_id: 'aw_E', reason: 'at_rest_secret_missing', resolved: false, first_seen_at: 1, last_seen_at: 1 });
 
-    const alerts = await escrowModule.listAgentRecoveryAlertsForHuman(fs as never, HUMAN);
+    const { wallets } = await readLinkedAgentWalletPage(fs as never, HUMAN);
+    const alerts = await escrowModule.listAgentRecoveryAlertsForLinkedWallets(fs as never, wallets);
     const byId = Object.fromEntries(alerts.map((a) => [a.agent_wallet_id, a.reason]));
     expect(byId['aw_A']).toBe('at_rest_secret_missing');
     expect(byId['aw_B']).toBe('escrow_missing');
@@ -153,5 +156,22 @@ describe('listAgentRecoveryAlertsForHuman ', () => {
     expect(byId['aw_D']).toBe('escrow_missing'); // resolved alarm falls through to escrow check
     expect(byId['aw_E']).toBeUndefined();        // RED control: another human's agent excluded
     expect(alerts.length).toBe(3);
+  });
+
+  it('advances across a page of healthy agents and excludes wallets linked to another person', async () => {
+    const { createFakeFirestore } = require('./pvt/__test-helpers__/fake-firestore');
+    const fs = createFakeFirestore();
+    for (let index = 0; index < 27; index++) {
+      const id = `wallet_${String(index).padStart(2, '0')}`;
+      fs.store.set(`agent_wallets/${id}`, { linked_human_user_id: index === 25 ? 'other' : 'owner', status: 'active' });
+      if (index < 25) fs.store.set(`agent_recovery_escrows/${id}`, { wallet_id: id });
+    }
+    const first = await readLinkedAgentWalletPage(fs as never, 'owner');
+    expect(await escrowModule.listAgentRecoveryAlertsForLinkedWallets(fs as never, first.wallets)).toEqual([]);
+    const next = await readLinkedAgentWalletPage(fs as never, 'owner', decodeKeysetCursor(first.next_cursor)!);
+    expect(await escrowModule.listAgentRecoveryAlertsForLinkedWallets(fs as never, next.wallets)).toEqual([
+      { agent_wallet_id: 'wallet_26', agent_name: 'wallet_26', reason: 'escrow_missing' },
+    ]);
+    expect(next.next_cursor).toBeNull();
   });
 });

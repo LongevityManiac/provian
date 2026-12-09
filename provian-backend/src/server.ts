@@ -50,7 +50,7 @@ import { bumpOpsCounter } from './core/observability/ops-counters';
 import { fetchBounded, DeadlineExceededError, ResponseTooLargeError } from './core/net/bounded-fetch';
 import type { AgentWalletDocument } from './core/agent-wallet/types';
 import { fetchAgentPEActivity, countVisibleAgentPEs } from './core/agent-wallet/agent-pe-activity';
-import { projectLinkedAgentIdentity } from './core/agent-wallet/linked-agent-identity';
+import { projectLinkedAgentIdentity, readLinkedAgentWalletPage } from './core/agent-wallet/linked-agent-identity';
 import { hasProvenExternalAddress } from './core/external-address/link';
 import { generateConnectionToken } from './core/connection-token-format';
 import { isValidAnchorPubkeyB64u } from './core/agent-recovery-escrow';
@@ -2138,11 +2138,16 @@ app.get('/v1/relay/agent/sessions', authenticate, async (req: Request, res: Resp
     // This is live owner state. iOS URLSession otherwise revalidates Express's
     // ETag and receives 304, which older clients interpreted as an empty list.
     res.set('Cache-Control', 'private, no-store, max-age=0');
-    // Also fetch agent wallets linked to this human as beneficiary
-    const linkedSnap = await db.collection('agent_wallets')
-      .where('linked_human_user_id', '==', user_id)
-      .where('status', '==', 'active')
-      .get();
+    const cursor = decodeKeysetCursor(req.query.cursor);
+    if (req.query.cursor !== undefined && (!cursor || cursor.sortValue !== 0)) {
+      res.status(400).json({ error: 'Invalid cursor' });
+      return;
+    }
+    const { wallets, next_cursor } = await readLinkedAgentWalletPage(db, user_id, cursor ?? undefined);
+    if (next_cursor && req.query.page !== '1' && !cursor) {
+      res.status(426).json({ error: 'Update the app to see all your linked agents' });
+      return;
+    }
 
     // Earn only needs identity truth to render "Connected" instead of "Set up".
     // Skip the three per-agent enrichment reads so that truth is not held behind
@@ -2150,18 +2155,12 @@ app.get('/v1/relay/agent/sessions', authenticate, async (req: Request, res: Resp
     // response remains the default for deployed clients.
     if (req.query.view === 'identity') {
       res.json({
-        linked_agents: linkedSnap.docs.map((doc) => projectLinkedAgentIdentity(doc.id, doc.data())),
+        linked_agents: wallets.map((doc) => projectLinkedAgentIdentity(doc.id, doc.data())), next_cursor,
       });
       return;
     }
 
-    // the LIVE PE count is each agent's running total (one point read per
-    // agent, `countVisibleAgentPEs`), so BOUND the fan-out — compute it for at most this many linked agents (the
-    // common case is 1–few); beyond the cap return the same zero fallback used
-    // for an enrichment failure. This keeps the endpoint's cost bounded
-    // regardless of how many agents a human links.
-    const LIVE_COUNT_FANOUT_CAP = 25;
-    const linked_agents = await Promise.all(linkedSnap.docs.map(async (doc, idx) => {
+    const linked_agents = await Promise.all(wallets.map(async doc => {
       const w = doc.data();
       const identity = projectLinkedAgentIdentity(doc.id, w);
       // The LIVE visible PE count (same source as the pe-activity endpoint).
@@ -2179,7 +2178,7 @@ app.get('/v1/relay/agent/sessions', authenticate, async (req: Request, res: Resp
       // Display-only: has this agent PROVEN control of an external Base wallet it
       // already runs (an economically-active proven-address record)? Surfaces the
       // "external wallet linked" indicator on the operator's agent cards.
-      // Best-effort, bounded by the same fan-out cap; a read failure just reads as
+      // Best-effort, one check per wallet in this page. A read failure just reads as
       // "not linked". Never a mint/eligibility decision — that stays in the
       // watcher, keyed on proven_addresses, not on this display flag.
       // These enrichments are independent. Running them serially made Atlas's
@@ -2187,7 +2186,7 @@ app.get('/v1/relay/agent/sessions', authenticate, async (req: Request, res: Resp
       // poll then stacked overlapping requests until some failed at the edge.
       const [pe_count, capture, external_address_linked] = await Promise.all([
         (async (): Promise<number> => {
-          if (!w.agent_id || idx >= LIVE_COUNT_FANOUT_CAP) return 0;
+          if (!w.agent_id) return 0;
           try { return await countVisibleAgentPEs(db, w.agent_id); }
           catch { return 0; }
         })(),
@@ -2201,7 +2200,6 @@ app.get('/v1/relay/agent/sessions', authenticate, async (req: Request, res: Resp
             capture_receiving: true,
             capture_broken_since_ms: null,
           } as const;
-          if (idx >= LIVE_COUNT_FANOUT_CAP) return empty;
           try {
             const devSnap = await db.collection('devices').where('owner_wallet_id', '==', doc.id).get();
             const best = pickLinkedAgentDevice(devSnap.docs.map(dd => dd.data()));
@@ -2210,7 +2208,7 @@ app.get('/v1/relay/agent/sessions', authenticate, async (req: Request, res: Resp
           } catch { return empty; }
         })(),
         (async (): Promise<boolean> => {
-          if (!w.agent_id || idx >= LIVE_COUNT_FANOUT_CAP) return false;
+          if (!w.agent_id) return false;
           try { return await hasProvenExternalAddress(db, w.agent_id); }
           catch { return false; }
         })(),
@@ -2225,7 +2223,7 @@ app.get('/v1/relay/agent/sessions', authenticate, async (req: Request, res: Resp
       };
     }));
 
-    res.json({ linked_agents });
+    res.json({ linked_agents, next_cursor });
 
   } catch (error) {
     handleEndpointError(res, error, 'Sessions list');

@@ -83,8 +83,9 @@ function fakeDb(row: Record<string, unknown>, state: FakeState): Firestore {
   const query = {
     where: (_field: string, _operator: string, _value: unknown) => query,
     orderBy: (_field: string, _direction: string) => query,
+    limit: (_size: number) => query,
     get: async () => ({
-      docs: [{ data: () => row }],
+      docs: [{ id: 'dev_management', data: () => row }],
     }),
   };
   return {

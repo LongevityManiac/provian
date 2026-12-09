@@ -18,7 +18,7 @@
  * report it, do not add a decrypt here.
  */
 
-import type { Firestore } from 'firebase-admin/firestore';
+import type { Firestore, QueryDocumentSnapshot } from 'firebase-admin/firestore';
 
 export const AGENT_RECOVERY_ESCROW_COLLECTION = 'agent_recovery_escrows';
 export const AGENT_RETIRED_KEY_BACKUPS_COLLECTION = 'agent_retired_key_backups_v1';
@@ -248,16 +248,11 @@ export interface HumanRecoveryAlert {
  * key can never be recovered, only re-keyed → reason `escrow_missing`). One alert per agent; the
  * alarm reason wins over escrow_missing. Fan-out is bounded by the human's linked-agent count.
  */
-export async function listAgentRecoveryAlertsForHuman(
+export async function listAgentRecoveryAlertsForLinkedWallets(
   db: Firestore,
-  humanUserId: string,
+  wallets: readonly QueryDocumentSnapshot[],
 ): Promise<HumanRecoveryAlert[]> {
-  const linked = await db.collection('agent_wallets')
-    .where('linked_human_user_id', '==', humanUserId)
-    .where('status', '==', 'active')
-    .get();
-  const alerts: HumanRecoveryAlert[] = [];
-  for (const doc of linked.docs) {
+  const alerts = await Promise.all(wallets.map(async (doc): Promise<HumanRecoveryAlert | null> => {
     const w = doc.data();
     const walletId = doc.id;
     const name = typeof w.display_name === 'string' && w.display_name.length > 0 ? w.display_name : walletId;
@@ -265,14 +260,14 @@ export async function listAgentRecoveryAlertsForHuman(
     if (alarmSnap.exists) {
       const alarm = alarmSnap.data() as RecoveryAlarmRecord;
       if (alarm.resolved !== true && isValidRecoveryAlarmReason(alarm.reason)) {
-        alerts.push({ agent_wallet_id: walletId, agent_name: name, reason: alarm.reason });
-        continue;
+        return { agent_wallet_id: walletId, agent_name: name, reason: alarm.reason };
       }
     }
     // No active alarm — an agent with no escrow is unrecoverable and needs a re-key.
     if (!(await hasRecoveryEscrow(db, walletId))) {
-      alerts.push({ agent_wallet_id: walletId, agent_name: name, reason: 'escrow_missing' });
+      return { agent_wallet_id: walletId, agent_name: name, reason: 'escrow_missing' };
     }
-  }
-  return alerts;
+    return null;
+  }));
+  return alerts.filter(alert => alert !== null);
 }

@@ -27,7 +27,9 @@ import { Router, Request, Response, RequestHandler } from 'express';
 import crypto, { webcrypto } from 'crypto';
 import { v4 as uuidv4 } from 'uuid';
 import stableStringify from 'json-stable-stringify';
-import type { Firestore } from 'firebase-admin/firestore';
+import { FieldPath, type Firestore } from 'firebase-admin/firestore';
+import { decodeKeysetCursor, encodeKeysetCursor } from '../core/pagination/keyset-cursor';
+import { privateOrderReady, readPrivateOrderPage } from '../core/provenance/private-order-query';
 
 import {
   createDeviceAuthMiddleware,
@@ -82,6 +84,7 @@ const VALID_DEVICE_TYPES: DeviceType[] = [
 const VALID_ATTESTATION_CAPABILITIES = ['software', 'hardware_tpm'];
 
 const MAX_DEVICES_PER_WALLET = 10;
+const DEVICE_LIST_PAGE_SIZE = 50;
 
 /** Attestation capabilities that claim hardware-level trust. */
 export const HARDWARE_CAPABILITIES = ['hardware_tpm', 'hardware', 'hardware_full'];
@@ -979,15 +982,31 @@ export function createDeviceRouter(deps: DeviceRouterDeps): Router {
         return;
       }
 
-      const snapshot = await db.collection('devices')
-        .where('owner_user_id', '==', ownerId)
-        .where('owner_type', '==', ownerType)
-        .orderBy('created_at', 'desc')
-        .get();
-
+      const cursor = decodeKeysetCursor(req.query.cursor);
+      if (req.query.cursor !== undefined && !cursor) {
+        res.status(400).json({ error: 'Invalid cursor' });
+        return;
+      }
+      let rows: { id: string; data: FirebaseFirestore.DocumentData }[];
+      if (await privateOrderReady(db, 'devices')) {
+        rows = await readPrivateOrderPage(db, 'devices', 'owner_created', [ownerId, ownerType], {
+          limit: DEVICE_LIST_PAGE_SIZE + 1, cursor: cursor ?? undefined,
+        }, (data, id) => ({ id, data }));
+      } else {
+        // Keep the existing read available until the ordered private index has been backfilled.
+        let query = db.collection('devices').where('owner_user_id', '==', ownerId).where('owner_type', '==', ownerType)
+          .orderBy('created_at', 'desc').orderBy(FieldPath.documentId(), 'desc');
+        if (cursor) query = query.startAfter(cursor.sortValue, cursor.documentId);
+        rows = (await query.limit(DEVICE_LIST_PAGE_SIZE + 1).get()).docs.map(doc => ({ id: doc.id, data: doc.data() }));
+      }
+      const hasMore = rows.length > DEVICE_LIST_PAGE_SIZE;
+      if (hasMore && req.query.page !== '1' && !cursor) {
+        res.status(426).json({ error: 'Update the app to see your full device history' });
+        return;
+      }
+      const page = rows.slice(0, DEVICE_LIST_PAGE_SIZE);
       const devices: Array<Record<string, unknown>> = [];
-      for (const doc of snapshot.docs) {
-        const rawDevice = doc.data();
+      for (const { data: rawDevice } of page) {
         if (
           !hasValidDeviceOwnerType(rawDevice)
           || rawDevice.owner_type !== ownerType
@@ -1017,7 +1036,9 @@ export function createDeviceRouter(deps: DeviceRouterDeps): Router {
         });
       }
 
-      res.json({ devices, count: devices.length });
+      const last = page[page.length - 1];
+      const next_cursor = hasMore ? encodeKeysetCursor(last.data.created_at, last.id) : null;
+      res.json({ devices, count: devices.length, next_cursor });
     } catch (error) {
       console.error('[Devices] List error:', error);
       res.status(500).json({ error: 'Failed to list devices' });

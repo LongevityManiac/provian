@@ -8,6 +8,24 @@
  * from accidentally exposing another field from the agent-wallet document.
  */
 
+import { FieldPath, type Firestore } from 'firebase-admin/firestore';
+import { encodeKeysetCursor, type KeysetCursor } from '../pagination/keyset-cursor';
+
+const LINKED_WALLETS_PAGE_SIZE = 25;
+
+export async function readLinkedAgentWalletPage(db: Firestore, userId: string, cursor?: KeysetCursor) {
+  let query = db.collection('agent_wallets')
+    .where('linked_human_user_id', '==', userId)
+    .where('status', '==', 'active')
+    .orderBy(FieldPath.documentId());
+  if (cursor) query = query.startAfter(cursor.documentId);
+  const result = await query.limit(LINKED_WALLETS_PAGE_SIZE + 1).get();
+  const wallets = result.docs.slice(0, LINKED_WALLETS_PAGE_SIZE);
+  const next_cursor = result.docs.length > LINKED_WALLETS_PAGE_SIZE
+    ? encodeKeysetCursor(0, wallets[wallets.length - 1].id) : null;
+  return { wallets, next_cursor };
+}
+
 export interface LinkedAgentIdentity {
   wallet_id: string;
   agent_id: string;

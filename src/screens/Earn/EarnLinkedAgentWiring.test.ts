@@ -34,7 +34,7 @@ describe(' linked-agent truth wiring', () => {
     it('the relay identity response exits before PE-count enrichment', () => {
         const routeStart = relay.indexOf("app.get('/v1/relay/agent/sessions'");
         const identityExit = relay.indexOf("if (req.query.view === 'identity')", routeStart);
-        const enrichment = relay.indexOf('const LIVE_COUNT_FANOUT_CAP = 25', routeStart);
+        const enrichment = relay.indexOf('const linked_agents = await Promise.all', routeStart);
         expect(routeStart).toBeGreaterThanOrEqual(0);
         expect(identityExit).toBeGreaterThan(routeStart);
         expect(enrichment).toBeGreaterThan(identityExit);

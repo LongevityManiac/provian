@@ -46,7 +46,8 @@ import {
 import { encodePresentationToken } from '../core/presentation/types';
 import { readTalkingPassAwareHandshakeState } from '../core/commons/speech-window';
 import { bumpOpsCounter } from '../core/observability/ops-counters';
-import { listAgentRecoveryAlertsForHuman } from '../core/agent-recovery-escrow';
+import { listAgentRecoveryAlertsForLinkedWallets } from '../core/agent-recovery-escrow';
+import { readLinkedAgentWalletPage } from '../core/agent-wallet/linked-agent-identity';
 import { publishHumanRecoveryAnchor, readHumanRecoveryAnchor } from '../core/human-recovery-anchor';
 import { stakeHumanVouch, vouchesByVoucher } from '../core/commons/burn-vouch';
 import type { AgentBankDeps } from '../core/agent-bank/types';
@@ -147,11 +148,22 @@ export function createWalletPresentationRouter(deps: WalletPresentationDeps): Ro
     try {
       const userId = req.user?.id;
       if (!userId) { res.status(401).json({ error: 'Authentication required' }); return; }
-      const alerts = await listAgentRecoveryAlertsForHuman(deps.db, userId);
-      res.json({ alerts });
+      const cursor = decodeKeysetCursor(req.query.cursor);
+      if (req.query.cursor !== undefined && (!cursor || cursor.sortValue !== 0)) {
+        res.status(400).json({ error: 'Invalid cursor' });
+        return;
+      }
+      const { wallets, next_cursor } = await readLinkedAgentWalletPage(deps.db, userId, cursor ?? undefined);
+      if (next_cursor && req.query.page !== '1' && !cursor) {
+        res.status(426).json({ error: 'Update the app to see all your agent recovery alerts' });
+        return;
+      }
+      const alerts = await listAgentRecoveryAlertsForLinkedWallets(deps.db, wallets);
+      res.json({ alerts, next_cursor });
     } catch (error) {
       console.error('[WalletPresentation] agent-recovery-alerts error:', error);
-      res.json({ alerts: [] });
+      if (req.query.page === '1' || req.query.cursor !== undefined) res.status(503).json({ error: 'Recovery alerts temporarily unavailable' });
+      else res.json({ alerts: [] });
     }
   });
 

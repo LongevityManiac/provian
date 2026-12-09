@@ -1868,11 +1868,7 @@ class RelayAPIService {
      * an unknown count must never render as 0.
      */
     async getRegisteredDevicesOrThrow(biometricAction?: BiometricAction): Promise<RegisteredDevice[]> {
-        const response = await this.makeAuthenticatedRequest('/v1/devices', undefined, undefined, biometricAction);
-        if (!response.ok) throw new Error(`Devices request failed: HTTP ${response.status}`);
-        const data = await response.json() as { devices?: RegisteredDevice[] };
-        if (!Array.isArray(data.devices)) throw new Error('Devices response is missing devices');
-        return data.devices;
+        return this.readWalletHistoryRows<RegisteredDevice>('/v1/devices?page=1', 'devices', 'device_id', biometricAction);
     }
 
     // =========================================================================
@@ -2768,14 +2764,9 @@ class RelayAPIService {
         // URLSession to return 304, and the old `response.ok` branch turned that
         // valid revalidation into `[]`. Use the same cache-busting path already
         // proven for live Promise polling.
-        const { endpoint, options } = this.noCacheGet('/v1/relay/agent/sessions');
-        const response = await this.makeAuthenticatedRequest(endpoint, options, undefined, biometricAction);
-        if (!response.ok) {
-            throw new Error(`Linked-agents request failed: HTTP ${response.status}`);
-        }
-        const data = await response.json() as { linked_agents?: LinkedAgent[] };
-        if (!Array.isArray(data.linked_agents)) throw new Error('Linked-agents response is missing linked agents');
-        const linkedAgents = data.linked_agents;
+        const linkedAgents = await this.readWalletHistoryRows<LinkedAgent>(
+            '/v1/relay/agent/sessions?page=1', 'linked_agents', 'wallet_id', biometricAction,
+        );
         this.linkedAgentsCache = linkedAgents.map((agent) => ({ ...agent }));
         this.linkedAgentIdentitiesCache = linkedAgents.map((agent) => ({
             wallet_id: agent.wallet_id,
@@ -2810,14 +2801,9 @@ class RelayAPIService {
     }
 
     private async fetchLinkedAgentIdentities(biometricAction?: BiometricAction): Promise<{ linked_agents: LinkedAgentIdentity[] }> {
-        const { endpoint, options } = this.noCacheGet('/v1/relay/agent/sessions?view=identity');
-        const response = await this.makeAuthenticatedRequest(endpoint, options, undefined, biometricAction);
-        if (!response.ok) {
-            throw new Error(`Linked-agent identity request failed: HTTP ${response.status}`);
-        }
-        const data = await response.json() as { linked_agents?: LinkedAgentIdentity[] };
-        if (!Array.isArray(data.linked_agents)) throw new Error('Linked-agent identity response is missing linked agents');
-        const linkedAgents = data.linked_agents;
+        const linkedAgents = await this.readWalletHistoryRows<LinkedAgentIdentity>(
+            '/v1/relay/agent/sessions?view=identity&page=1', 'linked_agents', 'wallet_id', biometricAction,
+        );
         this.linkedAgentIdentitiesCache = linkedAgents.map((agent) => ({ ...agent }));
         if (this.linkedAgentsCache !== null) {
             const confirmedWalletIds = new Set(linkedAgents.map((agent) => agent.wallet_id));
@@ -2828,6 +2814,21 @@ class RelayAPIService {
             );
         }
         return { linked_agents: linkedAgents };
+    }
+
+    private async readWalletHistoryRows<T>(
+        path: string, key: 'linked_agents' | 'alerts' | 'devices', idKey: keyof T, biometricAction?: BiometricAction,
+    ): Promise<T[]> {
+        return collectCursorRows(async cursor => {
+            const suffix = cursor ? `&cursor=${encodeURIComponent(cursor)}` : '';
+            const { endpoint, options } = this.noCacheGet(`${path}${suffix}`);
+            const response = await this.makeAuthenticatedRequest(endpoint, options, undefined, biometricAction);
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const body = await response.json() as { [key: string]: unknown };
+            const rows = body[key];
+            if (!Array.isArray(rows)) throw new Error(`Relay response is missing ${key}`);
+            return { rows: rows as T[], next_cursor: body.next_cursor };
+        }, row => row?.[idKey]);
     }
 
     getCachedLinkedAgents(): LinkedAgent[] | null {
@@ -3867,15 +3868,12 @@ class RelayAPIService {
      */
     async getAgentRecoveryAlerts(biometricAction?: BiometricAction, opts?: { throwOnError?: boolean }): Promise<AgentRecoveryAlert[]> {
         try {
-            const { endpoint, options } = this.noCacheGet('/v1/wallet/agent-recovery-alerts');
-            const response = await this.makeAuthenticatedRequest(endpoint, options, undefined, biometricAction);
-            if (!response.ok) { if (opts?.throwOnError) throw new Error(`HTTP ${response.status}`); return []; }
-            const body = (await response.json().catch(() => ({}))) as { alerts?: unknown };
-            if (!Array.isArray(body.alerts)) return [];
+            const alerts = await this.readWalletHistoryRows<Record<string, unknown>>(
+                '/v1/wallet/agent-recovery-alerts?page=1', 'alerts', 'agent_wallet_id', biometricAction,
+            );
             const out: AgentRecoveryAlert[] = [];
-            for (const a of body.alerts) {
-                if (typeof a !== 'object' || a === null) continue;
-                const o = a as Record<string, unknown>;
+            for (const o of alerts) {
+                if (typeof o !== 'object' || o === null) continue;
                 const agentWalletId = typeof o.agent_wallet_id === 'string' ? o.agent_wallet_id : null;
                 if (!agentWalletId) continue;
                 out.push({

@@ -5,6 +5,7 @@ import request from 'supertest';
 import type { AgentBankDeps } from '../agent-bank/types';
 import { readAgentEscrowHistory } from '../../routes/agent-escrow';
 import { createArchiveRouter } from '../../routes/archive';
+import { createDeviceRouter } from '../../routes/devices';
 import { createThreadsRouter } from '../../routes/threads';
 import type { ArchiveDeps } from '../archive/archive-service';
 import { getWalletPromises } from '../agent-bank/promises';
@@ -220,6 +221,39 @@ suite('private ordered query', () => {
     const afterUnlink = await request(app).get(endpoint).query({ page: '1', after });
     expect(afterUnlink.body.days.map((row: { wallet: string }) => row.wallet)).toEqual(['wallet_aw_c']);
     expect(afterUnlink.body.next_after).toBeNull();
+  });
+
+  it('lists revoked and active devices through tied timestamps without crossing the owner boundary', async () => {
+    const devices = db.collection('devices');
+    const batch = db.batch();
+    for (let i = 0; i < 56; i++) {
+      const device_id = `device-${i}`;
+      batch.create(devices.doc(device_id), {
+        device_id, owner_user_id: i === 55 ? 'other' : 'owner', owner_wallet_id: 'owner-wallet',
+        owner_type: i === 54 ? 'agent' : 'human', created_at: 10_000, status: i % 2 ? 'revoked' : 'active',
+      });
+    }
+    await batch.commit();
+    await advancePrivateOrderMigration(db, 10);
+    await advancePrivateOrderMigration(db, 600_010);
+    expect(await privateOrderReady(db, 'devices')).toBe(true);
+    const app = express();
+    app.use((req, _res, next) => { Object.assign(req, { user: { id: 'owner' } }); next(); });
+    app.use('/v1/devices', createDeviceRouter({
+      db, cache: {} as never, peBuffer: {} as never, recordPEAccrual: async () => undefined,
+    }));
+    const endpoint = '/v1/devices';
+    expect((await request(app).get(endpoint)).status).toBe(426);
+    const first = await request(app).get(endpoint).query({ page: '1' });
+    expect(first.status).toBe(200);
+    expect(first.body.devices).toHaveLength(50);
+    const second = await request(app).get(endpoint).query({ page: '1', cursor: first.body.next_cursor });
+    expect(second.status).toBe(200);
+    expect(second.body.devices).toHaveLength(4);
+    const all = [...first.body.devices, ...second.body.devices];
+    expect(new Set(all.map(row => row.device_id))).toEqual(new Set(Array.from({ length: 54 }, (_, index) => `device-${index}`)));
+    expect(all.filter(row => row.status === 'revoked')).toHaveLength(27);
+    expect(second.body.next_cursor).toBeNull();
   });
 
   it('preserves owner-scoped financial history and the inclusive creation window after migration', async () => {
