@@ -106,7 +106,15 @@ export const ARCHIVE_OPENAPI_PATHS: Record<string, Record<string, unknown>> = {
     get: { tags: [ARCHIVE_TAG], summary: 'A day\'s ciphertext: the person\'s own, or a linked agent\'s (sealed to the person too)', parameters: [wallet, day], responses: { '200': { description: 'application/x-ndjson' }, '404': { description: 'Not found' } } },
   },
   '/v1/archive/mobile/linked': {
-    get: { tags: [ARCHIVE_TAG], summary: 'Confirmed archived days of every agent linked to this person (so the phone can drop the copies it holds)', parameters: [after], responses: { '200': { description: 'Days' } } },
+    get: {
+      tags: [ARCHIVE_TAG],
+      summary: 'Confirmed archived days for the person’s linked agents, one wallet per page',
+      parameters: [
+        { name: 'page', in: 'query', schema: { type: 'string', enum: ['1'] }, description: 'Client supports paging.' },
+        { name: 'after', in: 'query', schema: { type: 'string' }, description: 'Opaque next_after value in paged mode.' },
+      ],
+      responses: { '200': { description: 'Days and next_after. A short page may have a continuation.' }, '426': { description: 'Update the app to see your full archive history.' } },
+    },
   },
   '/v1/archive/mobile/payments': {
     get: { tags: [ARCHIVE_TAG], summary: 'The person\'s Archive purchases, newest first, each with its state and Base transaction', responses: { '200': { description: 'Payments' } } },

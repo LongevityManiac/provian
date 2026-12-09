@@ -328,13 +328,16 @@ export async function readArchiveDay(db: Firestore, wallet: string, day: string)
 }
 
 /** A wallet's archived days, oldest first, after `afterDay` (exclusive). Indexed (wallet, day). */
-export async function listArchiveDays(db: Firestore, wallet: string, afterDay: string | null, limit = 100): Promise<ArchiveDayDoc[]> {
+export async function listArchiveDays(
+  db: Firestore, wallet: string, afterDay: string | null, limit = 100, options: { readonly orderedOnly?: boolean } = {},
+): Promise<ArchiveDayDoc[]> {
   const pageSize = Math.max(1, Math.min(500, Math.floor(limit)));
   if (await privateOrderReady(db, ARCHIVE_DAYS_COLLECTION)) {
     return readPrivateOrderPage<ArchiveDayDoc>(db, ARCHIVE_DAYS_COLLECTION, 'wallet_day', [wallet], {
       limit: pageSize, direction: 'asc', newerThan: afterDay === null ? undefined : archiveDayOrder(afterDay),
     });
   }
+  if (options.orderedOnly) throw new Error('archive_day_index_unavailable');
   let query = db.collection(ARCHIVE_DAYS_COLLECTION).where('wallet', '==', wallet).orderBy('day', 'asc');
   if (afterDay !== null) query = query.startAfter(afterDay);
   const snap = await query.limit(pageSize).get();

@@ -112,7 +112,7 @@ describe('presentInThread — the delivered request saves the re-read', () => {
   it('a request for a DIFFERENT id is ignored — the thread is re-read', async () => {
     const { institutions, calls } = makeInstitutions({ [PRESENT]: presentOk, [THREAD_PRESENT]: { ok: true }, [LIST]: { requests: [REQ] } });
     await institutions.presentInThread(THREAD, 'r1', { privateKeyHex: KEY, burnId: BURN_ID, request: { ...REQ, request_id: 'r2' } });
-    expect(calls.some((c) => c.method === 'GET' && c.url.endsWith(`/threads/${THREAD}/presentation-requests`))).toBe(true);
+    expect(calls.some((c) => c.method === 'GET' && c.url.endsWith(`/threads/${THREAD}/presentation-requests?page=1`))).toBe(true);
   });
 
   it('RED: a burnId that does not match burnTx is refused before /present', async () => {

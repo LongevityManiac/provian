@@ -33,6 +33,7 @@ import { RailHandshakeError } from '../core/rail/handshake';
 import { SpeechWindowRequiredError, partyRefOf } from '../core/commons/speech-window';
 import { publishMessageKey, readMessageKey } from '../core/commons/message-keys';
 import { decodeKeysetCursor } from '../core/pagination/keyset-cursor';
+import { isPrivateFirestore } from '../core/provenance/private-store';
 import { readThreadPresentationPage, readPendingThreadPresentationPage } from '../core/pe/presentation-request-store';
 import {
   getThread,
@@ -51,7 +52,9 @@ import { readAgentReplyPolicy, type AgentReplyPolicy } from '../core/commons/rep
 import { loadCommerceAttestationKeys } from '../core/presentation/jws-key-material';
 
 function handleError(res: Response, error: unknown): void {
-  if (error instanceof SpeechWindowRequiredError) {
+  if (error instanceof Error && error.message === 'thread_history_index_unavailable') {
+    res.status(503).json({ error: 'Thread history is temporarily unavailable' });
+  } else if (error instanceof SpeechWindowRequiredError) {
     res.status(error.status).json(error.body());
   } else if (error instanceof RailHandshakeError) {
     res.status(error.status).json({ error: error.message, reason: error.reason });
@@ -197,7 +200,12 @@ export function createThreadsRouter(deps: AgentBankDeps): Router {
       if (req.query.cursor !== undefined && !cursor) throw new ValidationError('Invalid cursor');
       const page = await readThreadPage(deps, auth.walletId, {
         unread: req.path.startsWith('/unread'), cursor: cursor ?? undefined, countOnly: req.query.view === 'count',
+        orderedOnly: isPrivateFirestore(deps.db),
       });
+      if (page.next_cursor && req.query.page !== '1' && !cursor) {
+        res.status(426).json({ error: 'Update to see your full thread history' });
+        return;
+      }
       res.json({ ...page, ...(await replyPolicyFor(auth)) });
     } catch (error) {
       handleError(res, error);
@@ -284,6 +292,10 @@ export function createThreadsRouter(deps: AgentBankDeps): Router {
       const cursor = decodeKeysetCursor(req.query.cursor);
       if (req.query.cursor !== undefined && !cursor) throw new ValidationError('Invalid cursor');
       const page = await readThreadPresentationPage(deps.db, auth.walletId, thread.thread_id, cursor ?? undefined);
+      if (page.next_cursor && req.query.page !== '1' && !cursor) {
+        res.status(426).json({ error: 'Update to see your full thread history' });
+        return;
+      }
       res.json({ requests: page.requests.map((r) => toPartyFacingRequest(r, auth.walletId)), count: page.requests.length, next_cursor: page.next_cursor });
     } catch (error) {
       handleError(res, error);

@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { Firestore } from 'firebase-admin/firestore';
+import express from 'express';
+import request from 'supertest';
 import type { AgentBankDeps } from '../agent-bank/types';
 import { readAgentEscrowHistory } from '../../routes/agent-escrow';
+import { createArchiveRouter } from '../../routes/archive';
+import { createThreadsRouter } from '../../routes/threads';
+import type { ArchiveDeps } from '../archive/archive-service';
 import { getWalletPromises } from '../agent-bank/promises';
 import { listMyGeneralDisputes } from '../agent-bank/court';
 import { listArchiveDays } from '../archive/archive-service';
@@ -71,6 +76,17 @@ suite('private ordered query', () => {
     expect(await readThreadPage(deps, 'outsider', { unread: true })).toEqual({ threads: [], count: 0, next_cursor: null });
     expect(await readThreadPage(deps, 'owner', { unread: true, countOnly: true })).toEqual({ threads: [], count: 77, next_cursor: null });
 
+    const app = express();
+    app.use((req, _res, next) => { Object.assign(req, { user: { id: 'owner' } }); next(); });
+    app.use('/v1/threads', createThreadsRouter(deps));
+    expect((await request(app).get('/v1/threads')).status).toBe(426);
+    const paged = await request(app).get('/v1/threads').query({ page: '1' });
+    expect(paged.status).toBe(200);
+    expect(paged.body.threads).toHaveLength(50);
+    expect(paged.body.next_cursor).toEqual(first.next_cursor);
+    const count = await request(app).get('/v1/threads/unread').query({ view: 'count' });
+    expect(count.body).toMatchObject({ threads: [], count: 77 });
+
     await markRead(deps, await getThread(deps, 'new-thread', 'owner'), 'owner', 20_000, 15_000);
     expect((await readThreadPage(deps, 'owner', { unread: true, countOnly: true })).count).toBe(76);
     await logical.doc(ids[1]).delete();
@@ -117,6 +133,39 @@ suite('private ordered query', () => {
     const proofs = await listMeterProofs(db, 'device', 1, 4);
     expect(proofs.proofs.map(row => [row.seq, row.batch_hash])).toEqual([[2, '2']]);
     expect(proofs.next_after_seq).toBe(2);
+  });
+
+  it('pages linked archives through empty wallets without exposing an unlinked wallet', async () => {
+    for (const [id, linked_human_user_id] of [
+      ['wallet_aw_a', 'owner'], ['wallet_aw_b', 'other'], ['wallet_aw_c', 'owner'],
+    ]) {
+      await db.collection('agent_wallets').doc(id).create({ linked_human_user_id });
+    }
+    for (const wallet of ['wallet_aw_b', 'wallet_aw_c']) {
+      await db.collection('archive_days_v1').doc(`${wallet}_day`).create({
+        wallet, day: '2026-10-01', confirmed: true, parts: [], stored_bytes: 1,
+      });
+    }
+    await advancePrivateOrderMigration(db, 10);
+    await advancePrivateOrderMigration(db, 600_010);
+    const app = express();
+    app.use(createArchiveRouter({
+      db,
+      cache: {} as never,
+      authenticateWallet: (req, _res, next) => { Object.assign(req, { user: { id: 'owner' } }); next(); },
+      authenticateAgent: (_req, res) => { res.sendStatus(401); },
+      authenticateScheduler: async () => false,
+      archiveDeps: () => ({ db }) as ArchiveDeps,
+      publicBaseUrl: 'https://relay.test',
+    }));
+    const endpoint = '/v1/archive/mobile/linked';
+    expect((await request(app).get(endpoint)).status).toBe(426);
+    const first = await request(app).get(endpoint).query({ page: '1' });
+    expect(first.body).toEqual({ days: [], next_after: expect.any(String) });
+    const next = await request(app).get(endpoint).query({ page: '1', after: first.body.next_after });
+    expect(next.status).toBe(200);
+    expect(next.body.days.map((row: { wallet: string }) => row.wallet)).toEqual(['wallet_aw_c']);
+    expect(next.body.next_after).toBeNull();
   });
 
   it('preserves owner-scoped financial history and the inclusive creation window after migration', async () => {

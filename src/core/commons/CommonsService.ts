@@ -1425,7 +1425,7 @@ interface ThreadListPage {
 }
 
 export async function listThreadsPage(cursor?: string, biometricAction?: BiometricAction): Promise<ThreadListPage> {
-  return familyRequest('/v1/threads', 'GET', cursor ? `?cursor=${encodeURIComponent(cursor)}` : '', undefined, biometricAction);
+  return familyRequest('/v1/threads', 'GET', `?page=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, undefined, biometricAction);
 }
 
 async function collectThreadPages(read: (cursor?: string) => Promise<ThreadListPage>): Promise<ThreadListPage> {
@@ -1443,7 +1443,7 @@ export async function listThreads(biometricAction?: BiometricAction): Promise<Th
 export async function unreadThreads(biometricAction?: BiometricAction, view: 'count' | 'threads' = 'threads'): Promise<ThreadListPage> {
   if (view === 'count') return familyRequest('/v1/threads', 'GET', '/unread?view=count', undefined, biometricAction);
   return collectThreadPages(cursor => familyRequest('/v1/threads', 'GET',
-    cursor ? `/unread?cursor=${encodeURIComponent(cursor)}` : '/unread', undefined, biometricAction));
+    `/unread?page=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, undefined, biometricAction));
 }
 export async function getThreadMessages(threadId: string, opts: { limit?: number; before?: number; beforeId?: string } = {}, biometricAction?: BiometricAction): Promise<{ thread: ThreadDocument; messages: ThreadMessage[] }> {
   const q = new URLSearchParams();
@@ -1461,7 +1461,7 @@ export async function markThreadRead(threadId: string, upTo: number, biometricAc
 }
 async function readThreadPresentationPages(path: string, biometricAction?: BiometricAction): Promise<ThreadPresentationRequest[]> {
   const requests = await collectCursorRows(async cursor => {
-    const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+    const query = `?page=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
     const page = await familyRequest<{ requests: ThreadPresentationRequest[]; next_cursor?: string | null }>(
       '/v1/threads', 'GET', `${path}${query}`, undefined, biometricAction,
     );

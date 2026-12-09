@@ -31,7 +31,7 @@
  * GET /v1/archive/mobile/days?wallet=&after= own days, or a LINKED AGENT's
  * GET /v1/archive/mobile/days/:wallet/:day/object own day, or a linked agent's (sealed to this person too)
  * GET /v1/archive/mobile/payments this person's purchases, newest first (with transactions)
- * GET /v1/archive/mobile/linked?after= confirmed days of every agent linked to this person
+ * GET /v1/archive/mobile/linked?page=1&after= confirmed days from one linked wallet per page
  * (so the phone can drop the copies it holds for them)
  *
  * POST /v1/internal/scheduler/archive-sweep scheduler auth: finish payments, confirm days.
@@ -42,7 +42,9 @@
  */
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { sweepDormantOccurrences } from '../core/meter/occurrence-residency';
-import type { Firestore } from 'firebase-admin/firestore';
+import { FieldPath, type Firestore } from 'firebase-admin/firestore';
+import { decodeKeysetCursor, encodeKeysetCursor } from '../core/pagination/keyset-cursor';
+import { isPrivateFirestore } from '../core/provenance/private-store';
 import type { cache as sharedCache } from '../cache';
 import { createDeviceAuthMiddleware, type DeviceDocument } from './middleware/device-auth';
 import { isPublicLaunchOpen } from './middleware/pre-launch-surface-gate';
@@ -269,7 +271,13 @@ export function createArchiveRouter(deps: ArchiveRouterDeps): Router {
         await handler(req, res, archive);
       } catch (error) {
         console.error('[archive] failed', error instanceof Error ? error.message : error);
-        if (!res.headersSent) res.status(500).json({ error: 'archive_failed' });
+        if (!res.headersSent) {
+          if (error instanceof Error && error.message === 'archive_day_index_unavailable') {
+            res.status(503).json({ error: 'archive_day_index_unavailable' });
+          } else {
+            res.status(500).json({ error: 'archive_failed' });
+          }
+        }
       }
     };
 
@@ -286,7 +294,9 @@ export function createArchiveRouter(deps: ArchiveRouterDeps): Router {
       return;
     }
     const limit = Number(req.query.limit ?? 100);
-    const days = await listArchiveDays(db, wallet, afterDay(req), Number.isFinite(limit) ? limit : 100);
+    const days = await listArchiveDays(db, wallet, afterDay(req), Number.isFinite(limit) ? limit : 100, {
+      orderedOnly: isPrivateFirestore(db),
+    });
     res.json({ wallet, days: days.map(publicArchiveDay), next_after: days.length > 0 ? days[days.length - 1].day : null });
   };
 
@@ -596,14 +606,32 @@ export function createArchiveRouter(deps: ArchiveRouterDeps): Router {
       res.status(401).json({ error: 'Authentication required' });
       return;
     }
-    const agents = await db.collection('agent_wallets').where('linked_human_user_id', '==', userId).limit(50).get();
-    const after = afterDay(req);
-    const out: Record<string, unknown>[] = [];
-    for (const agent of agents.docs) {
-      const days = await listArchiveDays(db, agent.id, after, 200);
-      for (const d of days) if (d.confirmed) out.push(publicArchiveDay(d));
+    const paged = req.query.page === '1';
+    const cursor = paged ? decodeKeysetCursor(req.query.after) : null;
+    if (paged && req.query.after !== undefined && (!cursor || cursor.sortValue > Date.UTC(9999, 11, 31))) {
+      res.status(400).json({ error: 'invalid_cursor' });
+      return;
     }
-    res.json({ days: out });
+    const nextWallet = db.collection('agent_wallets').where('linked_human_user_id', '==', userId)
+      .orderBy(FieldPath.documentId()).limit(2);
+    // Starting within a wallet also handles an unlink between pages. The next still-linked
+    // wallet starts from its first day instead of inheriting the old wallet's day cursor.
+    const agents = await (!cursor ? nextWallet : cursor.sortValue === 0
+      ? nextWallet.startAfter(cursor.documentId) : nextWallet.startAt(cursor.documentId)).get();
+    const [wallet, following] = agents.docs;
+    if (!wallet) { res.json({ days: [], next_after: null }); return; }
+    const day = cursor && cursor.documentId === wallet.id && cursor.sortValue !== 0
+      ? new Date(cursor.sortValue).toISOString().slice(0, 10) : afterDay(req);
+    const size = 200;
+    const page = await listArchiveDays(db, wallet.id, day, size + 1, { orderedOnly: true });
+    const days = page.slice(0, size);
+    const next = page.length > size ? encodeKeysetCursor(Date.parse(days[size - 1].day), wallet.id)
+      : following ? encodeKeysetCursor(0, wallet.id) : null;
+    if (!paged && next !== null) {
+      res.status(426).json({ error: 'Update the app to see your full archive history' });
+      return;
+    }
+    res.json({ days: days.filter(item => item.confirmed).map(publicArchiveDay), next_after: next });
   }));
 
   router.get('/v1/archive/mobile/payments', deps.authenticateWallet, withArchive(async (req, res) => {

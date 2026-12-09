@@ -4871,7 +4871,8 @@ export class CommonsInstitutions {
   }
 
   private async readListPages(path: string, key: 'requests' | 'threads'): Promise<Record<string, unknown>> {
-    const first = await requestJSON(this.config, path) as {
+    const pagedPath = `${path}${path.includes('?') ? '&' : '?'}page=1`;
+    const first = await requestJSON(this.config, pagedPath) as {
       threads?: Array<Record<string, unknown>>; requests?: Array<Record<string, unknown>>; next_cursor?: string | null;
     };
     if (!first.next_cursor) return first;
@@ -4879,11 +4880,10 @@ export class CommonsInstitutions {
     const rows = new Map((first[key] ?? []).map(row => [row[idKey], row]));
     const seen = new Set<string>();
     let cursor: string | null | undefined = first.next_cursor;
-    const separator = path.includes('?') ? '&' : '?';
     while (cursor) {
       if (seen.has(cursor)) throw new Error('Relay cursor did not advance');
       seen.add(cursor);
-      const page = await requestJSON(this.config, `${path}${separator}cursor=${encodeURIComponent(cursor)}`) as typeof first;
+      const page = await requestJSON(this.config, `${pagedPath}&cursor=${encodeURIComponent(cursor)}`) as typeof first;
       for (const row of page[key] ?? []) if (!rows.has(row[idKey])) rows.set(row[idKey], row);
       cursor = page.next_cursor;
     }

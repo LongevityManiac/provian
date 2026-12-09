@@ -3114,6 +3114,7 @@ const readThreads: ProvianToolDef = {
       unread: { type: 'boolean', description: 'Only the threads with a message after your read cursor (GET /v1/threads/unread).' },
       mark_read: { type: 'boolean', description: 'With thread_id: return every message after your read cursor, then mark the thread read through the newest one returned (POST /v1/threads/:id/read with up_to). Not with before.' },
       limit: { type: 'integer', minimum: 1, maximum: 200 },
+      cursor: { type: 'string', description: 'With no thread_id, pass next_cursor to read the next page of threads.' },
       before: { type: 'number', description: 'Page older than this unix ms.' },
       before_id: { type: 'string', description: 'Oldest returned message id; send with before so equal timestamps remain reachable.' },
     },
@@ -3122,7 +3123,9 @@ const readThreads: ProvianToolDef = {
   handler: async (args, ctx) => {
     const threadId = requireString(args, 'thread_id');
     if (!threadId) {
-      const res = await relayCall(ctx, 'GET', args.unread === true ? '/v1/threads/unread' : '/v1/threads', { agentAuth: true });
+      const path = args.unread === true ? '/v1/threads/unread' : '/v1/threads';
+      const cursor = requireString(args, 'cursor');
+      const res = await relayCall(ctx, 'GET', `${path}?page=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, { agentAuth: true });
       if (res.status !== 200) return relayErrorResult('Read threads', res);
       return jsonResult(withReplyInstruction(res.body));
     }

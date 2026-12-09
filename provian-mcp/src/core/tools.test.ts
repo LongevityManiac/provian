@@ -901,7 +901,12 @@ describe('read_threads unread (: unread threads on MCP)', () => {
     const ctx = ctxWith({ auth: AUTH, fetchImpl });
     expect((await callProvianTool('read_threads', { unread: true }, ctx)).isError).toBeUndefined();
     await callProvianTool('read_threads', {}, ctx);
-    expect(urls).toEqual(['https://relay.test/v1/threads/unread', 'https://relay.test/v1/threads']);
+    await callProvianTool('read_threads', { cursor: 'next+cursor' }, ctx);
+    expect(urls).toEqual([
+      'https://relay.test/v1/threads/unread?page=1',
+      'https://relay.test/v1/threads?page=1',
+      'https://relay.test/v1/threads?page=1&cursor=next%2Bcursor',
+    ]);
   });
 
   it('thread_id + mark_read: true returns the messages and marks read through the newest one returned; without it nothing is marked', async () => {

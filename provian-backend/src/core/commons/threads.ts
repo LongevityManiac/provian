@@ -540,7 +540,7 @@ export interface ThreadPage {
 }
 
 export async function readThreadPage(
-  deps: AgentBankDeps, partyId: string, options: { unread: boolean; cursor?: KeysetCursor; countOnly?: boolean },
+  deps: AgentBankDeps, partyId: string, options: { unread: boolean; cursor?: KeysetCursor; countOnly?: boolean; orderedOnly?: boolean },
 ): Promise<ThreadPage> {
   const max = 50;
   const collection = COMMONS_COLLECTIONS.THREADS;
@@ -569,6 +569,7 @@ export async function readThreadPage(
     count = publishedCount;
     page = partitions.flat().sort(compare).slice(0, max + 1).map(attachUnread);
   } else {
+    if (options.orderedOnly) throw new Error('thread_history_index_unavailable');
     const partitions = await Promise.all([
       deps.db.collection(collection).where('party_a', '==', partyId).get(),
       deps.db.collection(collection).where('party_b', '==', partyId).get(),

@@ -99,7 +99,7 @@ export function createRelayArchiveTransport(relay: PhoneArchiveRelayClient): Pho
         getStatus: () => relay.meterRequest('GET', '/v1/archive/mobile'),
         uploadPart: (line) => relay.meterRequest('POST', '/v1/archive/mobile/parts', JSON.stringify({ part: line })),
         listDays: (wallet, after) => relay.meterRequest('GET', `/v1/archive/mobile/days?limit=200${wallet ? `&wallet=${encodeURIComponent(wallet)}` : ''}${q(after)}`),
-        listLinkedDays: (after) => relay.meterRequest('GET', `/v1/archive/mobile/linked?limit=200${q(after)}`),
+        listLinkedDays: (after) => relay.meterRequest('GET', `/v1/archive/mobile/linked?page=1${q(after)}`),
         getDayObject: (wallet, day) => relay.archiveObjectText(`/v1/archive/mobile/days/${encodeURIComponent(wallet)}/${encodeURIComponent(day)}/object`),
     };
 }
@@ -374,6 +374,7 @@ export class PhoneArchiveKeeper implements ArchivedPeSource {
 
     private async allDays(list: (after: string | null) => Promise<MeterAnswer>, fallbackWallet: string): Promise<RelayDay[] | null> {
         const out: RelayDay[] = [];
+        const cursors = new Set<string>();
         let after: string | null = null;
         for (let page = 0; page < 200; page++) {
             const answer = await list(after);
@@ -382,10 +383,13 @@ export class PhoneArchiveKeeper implements ArchivedPeSource {
             if (days === null) return null;
             out.push(...days);
             const next = isRecord(answer.body) && typeof answer.body.next_after === 'string' ? answer.body.next_after : null;
-            if (days.length < 200 || next === null) break;
+            // A linked wallet may have a short or empty page before the next wallet.
+            if (next === null || (fallbackWallet !== '' && days.length < 200)) return out;
+            if (cursors.has(next)) return null;
+            cursors.add(next);
             after = next;
         }
-        return out;
+        return null;
     }
 
     private async runOnce(history: boolean): Promise<PhoneArchiveRunReport> {
