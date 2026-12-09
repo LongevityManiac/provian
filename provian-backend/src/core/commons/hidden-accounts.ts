@@ -50,11 +50,15 @@ export function isHiddenFromViewer(hidden: HiddenAccounts, ownerId: unknown, vie
 }
 
 /** Check every visibility source for a known agent wallet without loading other accounts. */
-export async function isAgentWalletHidden(db: Pick<Firestore, 'collection'>, walletId: string | null): Promise<boolean> {
+export async function isAgentWalletHidden(
+  db: Pick<Firestore, 'collection'>,
+  walletId: string | null,
+  known: { profile?: DocumentSnapshot; agent?: DocumentSnapshot } = {},
+): Promise<boolean> {
   if (!walletId) return false;
   const [profile, agent, mirror] = await Promise.all([
-    db.collection(COMMONS_COLLECTIONS.PROFILES).doc(walletId).get(),
-    db.collection('agent_wallets').doc(walletId).get(),
+    known.profile ?? db.collection(COMMONS_COLLECTIONS.PROFILES).doc(walletId).get(),
+    known.agent ?? db.collection('agent_wallets').doc(walletId).get(),
     db.collection('wallets').doc(walletId).get(),
   ]);
   if ([profile, agent, mirror].some(snapshot => isExcludedFromPublicDisplay(snapshot.data()))) return true;

@@ -27,7 +27,7 @@ import { countVisibleAgentPEs } from '../agent-wallet/agent-pe-activity';
 import { readActorPeTotals } from '../meter/owner-reads';
 import { isTestPlatformWallet } from '../pvt/genesis-award-state-machine';
 import { isHiddenPrelaunchTest } from './public-visibility';
-import { isHiddenFromViewer, loadHiddenAccounts } from './hidden-accounts';
+import { isAgentWalletHidden, isHiddenFromViewer, loadHiddenAccounts } from './hidden-accounts';
 import { isDisplayNameSetByHuman } from '../agent-wallet/human-agent-name';
 import { isMessagePubkey, publishMessageKey, readMessageKey } from './message-keys';
 
@@ -657,8 +657,11 @@ export async function getProfile(
   const profile = profileDoc.data() as CommonsProfile;
   // A hidden account's profile shows to that account alone. The hidden-account set covers a marker
   // on the profile itself and on any of the account's wallet documents.
-  if (isHiddenFromViewer(await loadHiddenAccounts(deps.db), walletId, options.viewerId)) throw new NotFoundError('Profile not found');
-  if (isHiddenPrelaunchTest(profile) && options.viewerId !== walletId) throw new NotFoundError('Profile not found');
+  const agent = profile.participant_type === 'agent';
+  if (options.viewerId !== walletId && (isHiddenPrelaunchTest(profile)
+    || (!agent && isHiddenFromViewer(await loadHiddenAccounts(deps.db), walletId, options.viewerId)))) {
+    throw new NotFoundError('Profile not found');
+  }
   let walletDoc: FirebaseFirestore.DocumentSnapshot;
   try {
     walletDoc = await deps.db.collection('agent_wallets').doc(walletId).get();
@@ -666,12 +669,15 @@ export async function getProfile(
     // Public agent visibility fails closed when the authoritative wallet marker
     // cannot be read. A human profile has no agent-wallet document by design and
     // may still fall back to its stored display count on a transient read error.
-    if (profile.participant_type === 'agent') throw err;
+    if (agent) throw err;
     console.warn('[Commons] agent-wallet visibility read failed for human profile', err);
     return profile;
   }
-  if (profile.participant_type === 'agent') {
+  if (agent) {
     if (!walletDoc.exists || isTestPlatformWallet(walletDoc.data())) {
+      throw new NotFoundError('Profile not found');
+    }
+    if (options.viewerId !== walletId && await isAgentWalletHidden(deps.db, walletId, { profile: profileDoc, agent: walletDoc })) {
       throw new NotFoundError('Profile not found');
     }
   }

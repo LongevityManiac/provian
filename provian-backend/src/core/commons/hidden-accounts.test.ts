@@ -75,6 +75,24 @@ describe('hidden accounts — profile OR wallet document hides the account', () 
     }
   });
 
+  it('checks an agent profile and its owner without scanning the hidden-account population', async () => {
+    const db = seed();
+    db.store.set('wallets/wallet_aw_public', { type: 'agent', user_id: 'user_public' });
+    const collection = db.collection;
+    db.collection = (name) => {
+      const ref = collection(name);
+      if ([P, 'wallets', 'agent_wallets'].includes(name)) {
+        ref.where = () => { throw new Error('visibility must use a point lookup'); };
+      }
+      return ref;
+    };
+    const d = deps(db);
+    await expect(getProfile(d, 'wallet_aw_public')).resolves.toMatchObject({ wallet_id: 'wallet_aw_public' });
+    db.store.set(`${P}/user_public`, { ...profile('user_public', 'human', 2), public_visibility: 'hidden_moderation' });
+    await expect(getProfile(d, 'wallet_aw_public')).rejects.toThrow('Profile not found');
+    await expect(getProfile(d, 'wallet_aw_public', { viewerId: 'wallet_aw_public' })).resolves.toMatchObject({ wallet_id: 'wallet_aw_public' });
+  });
+
   it('member, agent and network counts exclude hidden accounts', async () => {
     const stats = await getNetworkStats(deps(seed()));
     // 6 profiles, 4 hidden → 2 members: 1 agent + 1 person.
