@@ -50,6 +50,7 @@ interface EarningTypeProjection {
   counts?: Partial<Record<EarningTypeStatus, number>>
   types?: EarningTypeView[]
   count?: number
+  next_cursor?: string | null
   [k: string]: unknown
 }
 
@@ -59,6 +60,27 @@ type State =
   | { phase: 'error'; message: string }
 
 const STATUS_ORDER: readonly EarningTypeStatus[] = ['live', 'building', 'queued', 'declined']
+
+async function fetchProposals(signal: AbortSignal): Promise<EarningTypeProjection> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const response = await fetch(`${API_BASE}/v1/pe/earning-proposals`, { signal })
+    if (!response.ok) throw new Error(`Provian answered HTTP ${response.status}. Try again shortly.`)
+    const first: EarningTypeProjection = await response.json()
+    const types = [...(first.types ?? [])]
+    let cursor = first.next_cursor
+    while (cursor) {
+      const page = await fetch(`${API_BASE}/v1/pe/earning-proposals?cursor=${encodeURIComponent(cursor)}`, { signal })
+      if (page.status === 409) break
+      if (!page.ok) throw new Error(`Provian answered HTTP ${page.status}. Try again shortly.`)
+      const part: EarningTypeProjection = await page.json()
+      if (part.next_cursor === cursor) throw new Error('Could not finish loading proposals. Try again shortly.')
+      for (const type of part.types ?? []) types.push(type)
+      cursor = part.next_cursor
+    }
+    if (!cursor) return { ...first, types }
+  }
+  throw new Error('Proposals changed while loading. Try again shortly.')
+}
 
 const STATUS_META: Record<
   EarningTypeStatus,
@@ -224,25 +246,21 @@ export function ProposalsClient() {
   const [filter, setFilter] = useState<'all' | EarningTypeStatus>('all')
 
   useEffect(() => {
-    let cancelled = false
+    const controller = new AbortController()
     ;(async () => {
       try {
-        const res = await fetch(`${API_BASE}/v1/pe/earning-proposals`)
-        if (cancelled) return
-        if (!res.ok) {
-          setState({ phase: 'error', message: `Provian answered HTTP ${res.status}. Try again shortly.` })
-          return
-        }
-        setState({ phase: 'ready', projection: (await res.json()) as EarningTypeProjection })
-      } catch {
-        if (!cancelled) {
-          setState({ phase: 'error', message: 'Could not reach Provian. Try again shortly.' })
+        const projection = await fetchProposals(controller.signal)
+        if (!controller.signal.aborted) setState({ phase: 'ready', projection })
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          const message = error instanceof TypeError
+            ? 'Could not reach Provian. Try again shortly.'
+            : error instanceof Error ? error.message : 'Could not load proposals. Try again shortly.'
+          setState({ phase: 'error', message })
         }
       }
     })()
-    return () => {
-      cancelled = true
-    }
+    return () => controller.abort()
   }, [])
 
   const header = (
