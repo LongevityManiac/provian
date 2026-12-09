@@ -323,8 +323,8 @@ const DEVICE_CACHE_TTL_S = 30;
 const HEARTBEAT_DEVICE_CACHE_TTL_S = 60 * 60;
 const HEARTBEAT_PATH = '/v1/devices/me/capture-health';
 const HEARTBEAT_CACHE_TOMBSTONE = Object.freeze({ device_cache_tombstone: true });
-const deviceKeyReadPasses = new ReadPassStore<DeviceDocument>(10_000);
-const deviceSigningReadPasses = new ReadPassStore<DeviceDocument>(10_000);
+const deviceKeyReadPasses = new ReadPassStore<DeviceDocument>(10_000, 'device-key');
+const deviceSigningReadPasses = new ReadPassStore<DeviceDocument>(10_000, 'device-signature');
 
 function isHeartbeatCacheTombstone(value: unknown): boolean {
   return !!value && typeof value === 'object' && (value as Record<string, unknown>).device_cache_tombstone === true;
@@ -632,7 +632,7 @@ export function createDeviceAuthMiddleware(db: Firestore): RequestHandler {
       }
       const checkedAtMs = Date.now();
       const allowPass = readPassEnabled() && isReadPassRequest(req);
-      let pass = allowPass ? deviceSigningReadPasses.get(sigDeviceId, checkedAtMs) : null;
+      let pass = allowPass ? await deviceSigningReadPasses.getShared(sigDeviceId, cache) : null;
       let device = pass ? { ...pass } : await loadDeviceById(db, sigDeviceId, allowPass);
       if (!device) {
         res.status(401).json({ error: 'Invalid device signature credentials' });
@@ -679,7 +679,9 @@ export function createDeviceAuthMiddleware(db: Firestore): RequestHandler {
         if(!credential||!await verifyApiCredentialAsync(credential.deviceKey,credential.deviceSecret,device.device_key_hash,device.device_key_salt))throw new Error('private_request_credential_unavailable');
         openPrivateAuthenticatedRequest(req,credential.deviceSecret);
       }
-      if (allowPass && pass === null) deviceSigningReadPasses.set(sigDeviceId, { ...device }, checkedAtMs);
+      if (allowPass && pass === null) {
+        await deviceSigningReadPasses.setShared(sigDeviceId, { ...device }, checkedAtMs, cache);
+      }
       next();
       return;
     }
@@ -713,7 +715,7 @@ export function createDeviceAuthMiddleware(db: Firestore): RequestHandler {
     const passKey = readPassEnabled() && isReadPassRequest(req)
       ? credentialPassKey(`${deviceKey}:${deviceSecret}`)
       : null;
-    const pass = passKey === null ? null : deviceKeyReadPasses.get(passKey, checkedAtMs);
+    const pass = passKey === null ? null : await deviceKeyReadPasses.getShared(passKey, cache);
     if (pass !== null) {
       openPrivateAuthenticatedRequest(req, deviceSecret);
       req.device = { ...pass };
@@ -788,7 +790,7 @@ export function createDeviceAuthMiddleware(db: Firestore): RequestHandler {
     req.deviceAuthMethod = 'bearer';
     await observeActorSession(db, req, device.owner_type === 'human' ? device.owner_user_id : device.owner_wallet_id);
     openPrivateAuthenticatedRequest(req,deviceSecret);
-    if (passKey !== null) deviceKeyReadPasses.set(passKey, { ...device }, checkedAtMs);
+    if (passKey !== null) await deviceKeyReadPasses.setShared(passKey, { ...device }, checkedAtMs, cache);
     next();
    } catch (err) {
     // No caller-supplied header/id may take the process down. A synchronous

@@ -56,7 +56,7 @@ interface AgentKeyReadPass {
   wallet: AgentWalletDocument;
 }
 
-export const agentKeyReadPasses = new ReadPassStore<AgentKeyReadPass>(20_000);
+export const agentKeyReadPasses = new ReadPassStore<AgentKeyReadPass>(20_000, 'agent-api-key');
 
 /** Drop every API-key pass of this agent wallet on this instance (key rotation, recovery, status change). */
 export function dropAgentKeyReadPasses(walletId: string): void {
@@ -125,7 +125,7 @@ export function createAgentAuthMiddleware(db: Firestore): RequestHandler {
     // or the 30-second Redis copy when it still names the same credential; a cached copy that
     // names another credential or a non-active wallet ends the pass and the full check decides.
     if (passKey !== null) {
-      const pass = agentKeyReadPasses.get(passKey);
+      const pass = await agentKeyReadPasses.getShared(passKey, cache);
       if (pass !== null && pass.wallet.api_key_prefix === prefix) {
         const cached = await cache.get<AgentWalletDocument>(cacheKey);
         const current = cached === null ? pass.wallet : cached;
@@ -200,7 +200,7 @@ export function createAgentAuthMiddleware(db: Firestore): RequestHandler {
     req.agentWallet = wallet;
     await observeActorSession(db, req, wallet.agent_id);
     openPrivateAuthenticatedRequest(req,apiSecret);
-    if (passKey !== null) agentKeyReadPasses.set(passKey, { wallet: { ...wallet } }, checkedAtMs);
+    if (passKey !== null) await agentKeyReadPasses.setShared(passKey, { wallet: { ...wallet } }, checkedAtMs, cache);
     next();
    } catch (err) {
     // No caller-supplied header may take the process down. A synchronous

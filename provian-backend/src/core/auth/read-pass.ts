@@ -5,7 +5,9 @@
  * What the full check does on every request (wallet token: the device secret, the account secret
  * and the wallet-address binding; API key and device key: the credential index, the owner
  * document and the scrypt verification; all three: the authenticated location observation) is
- * done once, and its outcome is held in this instance's memory. A later request still proves the
+ * done once, and its outcome is held locally and, when configured, in the existing Redis cache.
+ * Shared passes are encrypted and bound to the credential kind and cache key.
+ * A later request still proves the
  * credential cryptographically:
  *   - a wallet token's HMAC is checked under the remembered secret, with its method, path and
  *     body-hash binding and its single-use jti, exactly as the full check does;
@@ -26,6 +28,7 @@
  *   - Setting `PROVIAN_READ_PASS=off` turns every pass off; every request then takes the full check.
  */
 import crypto from 'crypto';
+import type { RedisCache } from '../../cache';
 
 /** How long a pass lives after the full check that created it. */
 export const READ_PASS_TTL_MS = 10 * 60 * 1000;
@@ -141,6 +144,18 @@ interface PassEntry<V> {
   expiresAtMs: number;
 }
 
+type SharedPassCache = Pick<RedisCache, 'get' | 'set' | 'isEnabled'>;
+const MAX_SHARED_PASS_BYTES = 64 * 1024;
+
+function sharedKeys(kind: string, key: string, cache: SharedPassCache) {
+  const secret = process.env.RELAY_SIGNING_KEY;
+  if (!secret || !cache.isEnabled()) return null;
+  const encryption = crypto.createHmac('sha256', secret).update('provian-read-pass-encryption:v1').digest();
+  const address = crypto.createHmac('sha256', secret)
+    .update(JSON.stringify(['provian-read-pass-address:v1', kind, key])).digest('hex');
+  return { encryption, address: `auth_read_pass_v1:${address}` };
+}
+
 /**
  * Bounded, least-recently-used, in-memory. Entries expire `READ_PASS_TTL_MS` after the moment the
  * full check began; reading an entry never moves its expiry.
@@ -148,7 +163,7 @@ interface PassEntry<V> {
 export class ReadPassStore<V> {
   private readonly entries = new Map<string, PassEntry<V>>();
 
-  constructor(private readonly maxEntries: number) {}
+  constructor(private readonly maxEntries: number, private readonly sharedKind?: string) {}
 
   get(key: string, nowMs: number = Date.now()): V | null {
     const entry = this.entries.get(key);
@@ -173,6 +188,52 @@ export class ReadPassStore<V> {
       const oldest = this.entries.keys().next();
       if (oldest.done) break;
       this.entries.delete(oldest.value);
+    }
+  }
+
+  /** Refresh the local cache on a worker miss without moving the producer's expiry. */
+  async getShared(key: string, cache: SharedPassCache): Promise<V | null> {
+    const local = this.get(key);
+    if (local !== null || !this.sharedKind) return local;
+    const shared = sharedKeys(this.sharedKind, key, cache);
+    if (!shared) return null;
+    try {
+      const value = await cache.get<string>(shared.address);
+      if (typeof value !== 'string' || value.length > Math.ceil(MAX_SHARED_PASS_BYTES * 4 / 3) + 50) return null;
+      const box = Buffer.from(value, 'base64url');
+      const decipher = crypto.createDecipheriv('aes-256-gcm', shared.encryption, box.subarray(0, 12));
+      decipher.setAAD(Buffer.from(shared.address));
+      decipher.setAuthTag(box.subarray(12, 28));
+      const pass = JSON.parse(Buffer.concat([decipher.update(box.subarray(28)), decipher.final()]).toString('utf8')) as PassEntry<V>;
+      const now = Date.now();
+      if (!Number.isSafeInteger(pass.expiresAtMs) || pass.expiresAtMs <= now ||
+          pass.expiresAtMs > now + READ_PASS_TTL_MS || pass.value == null) return null;
+      this.set(key, pass.value, pass.expiresAtMs - READ_PASS_TTL_MS);
+      return this.get(key);
+    } catch {
+      return null;
+    }
+  }
+
+  async setShared(key: string, value: V, checkedAtMs: number, cache: SharedPassCache): Promise<void> {
+    this.set(key, value, checkedAtMs);
+    if (!this.sharedKind) return;
+    const shared = sharedKeys(this.sharedKind, key, cache);
+    if (!shared) return;
+    const expiresAtMs = checkedAtMs + READ_PASS_TTL_MS;
+    const ttl = Math.ceil((expiresAtMs - Date.now()) / 1000);
+    if (ttl <= 0) return;
+    try {
+      const payload = Buffer.from(JSON.stringify({ value, expiresAtMs }));
+      if (payload.length > MAX_SHARED_PASS_BYTES) return;
+      const iv = crypto.randomBytes(12);
+      const cipher = crypto.createCipheriv('aes-256-gcm', shared.encryption, iv);
+      cipher.setAAD(Buffer.from(shared.address));
+      const ciphertext = Buffer.concat([cipher.update(payload), cipher.final()]);
+      const box = Buffer.concat([iv, cipher.getAuthTag(), ciphertext]).toString('base64url');
+      await cache.set(shared.address, box, ttl);
+    } catch {
+      // Keep the local pass on a cache outage. A different worker takes a full check.
     }
   }
 
@@ -213,7 +274,7 @@ export interface WalletReadPass {
   scope: 'device' | 'account';
 }
 
-export const walletReadPasses = new ReadPassStore<WalletReadPass>(50_000);
+export const walletReadPasses = new ReadPassStore<WalletReadPass>(50_000, 'wallet');
 
 export function walletPassKey(userId: string, deviceId: string): string {
   return `${userId}\u0000${deviceId}`;

@@ -84,7 +84,8 @@ export async function verifyWalletAuthToken(
   // (signature, method, path, body hash, single-use jti) under the secret the pass remembers,
   // with no database read and no location observation. Anything the pass cannot settle falls
   // through to the full check below.
-  if (readPassEnabled() && isReadPassRequest(req)) {
+  const allowPass = readPassEnabled() && isReadPassRequest(req);
+  if (allowPass) {
     const served = await verifyFromWalletReadPass(token, binding, deps);
     if (served !== null) {
       if (!served.result.ok) return served.result;
@@ -99,7 +100,7 @@ export async function verifyWalletAuthToken(
     }
   }
 
-  const full = await verifyWalletTokenFull(token, binding, deps);
+  const full = await verifyWalletTokenFull(token, binding, deps, allowPass);
   const result = full.result;
   if (result.ok && privateRequest) {
     try {
@@ -135,6 +136,7 @@ async function verifyWalletTokenFull(
   token: string,
   binding: WalletAuthBinding,
   deps: WalletAuthDeps,
+  sharePass = false,
 ): Promise<{ result: WalletTokenResult; secret?: string }> {
   const checkedAtMs = Date.now();
   const envelope = await verifyWalletTokenEnvelope(token, binding, deps);
@@ -144,11 +146,10 @@ async function verifyWalletTokenFull(
   const refused = await finishWalletTokenChecks(parsed, binding, deps);
   if (refused !== null) return { result: refused };
 
-  walletReadPasses.set(
-    walletPassKey(parsed.userId, parsed.deviceId),
-    { userId: parsed.userId, deviceId: parsed.deviceId, secret: resolved.secret, scope: resolved.scope },
-    checkedAtMs,
-  );
+  const key = walletPassKey(parsed.userId, parsed.deviceId);
+  const pass = { userId: parsed.userId, deviceId: parsed.deviceId, secret: resolved.secret, scope: resolved.scope };
+  if (sharePass) await walletReadPasses.setShared(key, pass, checkedAtMs, deps.cache);
+  else if (readPassEnabled()) walletReadPasses.set(key, pass, checkedAtMs);
   return { result: { ok: true, userId: parsed.userId, deviceId: parsed.deviceId }, secret: resolved.secret };
 }
 
@@ -165,7 +166,7 @@ async function verifyFromWalletReadPass(
 ): Promise<{ result: WalletTokenResult; secret: string } | null> {
   const parsed = parseWalletToken(token);
   if (!parsed.ok) return null;
-  const pass = walletReadPasses.get(walletPassKey(parsed.userId, parsed.deviceId));
+  const pass = await walletReadPasses.getShared(walletPassKey(parsed.userId, parsed.deviceId), deps.cache);
   if (pass === null || pass.userId !== parsed.userId || pass.deviceId !== parsed.deviceId) return null;
   if (!walletTokenSignatureValid(parsed, pass.secret)) return null;
   const mismatch = walletTokenBindingMismatch(parsed, binding);

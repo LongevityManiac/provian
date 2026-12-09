@@ -32,4 +32,38 @@ describe('read-only sign-in passes', () => {
     expect(store.get(accepted, opened + READ_PASS_TTL_MS - 1)).toBe('wallet');
     expect(store.get(accepted, opened + READ_PASS_TTL_MS)).toBeNull();
   });
+
+  it('shares an encrypted pass across workers and rejects it under another key or after expiry', async () => {
+    const secret = process.env.RELAY_SIGNING_KEY;
+    process.env.RELAY_SIGNING_KEY = 'synthetic relay test key';
+    const clock = jest.spyOn(Date, 'now');
+    const checkedAt = Date.now();
+    try {
+      const entries = new Map<string, string>();
+      const cache = {
+        isEnabled: () => true,
+        get: async <T,>(key: string) => (entries.get(key) ?? null) as T | null,
+        set: async (key: string, value: unknown) => { entries.set(key, String(value)); },
+      };
+      const issuer = new ReadPassStore<string>(10, 'wallet');
+      await issuer.setShared('alice', 'synthetic auth secret', checkedAt, cache);
+      const [sealed] = entries.values();
+      expect(sealed).toEqual(expect.any(String));
+      expect(sealed).not.toContain('synthetic auth secret');
+      // Simulate the cache trying to replay Alice's record at a different address.
+      const copiedCache = { ...cache, get: async <T,>() => sealed as T };
+      const worker = new ReadPassStore<string>(10, 'wallet');
+      expect(await worker.getShared('bob', copiedCache)).toBeNull();
+      const otherKind = new ReadPassStore<string>(10, 'device-key');
+      expect(await otherKind.getShared('alice', copiedCache)).toBeNull();
+      clock.mockReturnValue(checkedAt + READ_PASS_TTL_MS - 1);
+      expect(await worker.getShared('alice', cache)).toBe('synthetic auth secret');
+      clock.mockReturnValue(checkedAt + READ_PASS_TTL_MS);
+      expect(await worker.getShared('alice', cache)).toBeNull();
+    } finally {
+      clock.mockRestore();
+      if (secret === undefined) delete process.env.RELAY_SIGNING_KEY;
+      else process.env.RELAY_SIGNING_KEY = secret;
+    }
+  });
 });
