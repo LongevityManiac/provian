@@ -376,6 +376,43 @@ describe('drain: file → back up → THEN acknowledge', () => {
         expect([...cloud.files.keys()]).toEqual([expect.stringMatching(/^pe_object_/), expect.stringMatching(/^pe_snapshot_/)]);
     });
 
+    it('resumes the larger checkpoint before fetching the next page after a restart', async () => {
+        const { files, store } = await openStore();
+        const relay = new FakeRelay();
+        const count = MAILBOX_PAGE_SIZE + MAILBOX_BACKUP_EVERY_ITEMS + 1;
+        relay.mailbox = Array.from({ length: count }, (_, index) => {
+            const pe = agentPe(index + 1);
+            return item(`m${index + 1}`, pe, seal(JSON.stringify(pe)));
+        });
+        const backupPaths: string[][] = [];
+        const first = drainer(relay, store, async (paths) => {
+            backupPaths.push([...paths]);
+            if (backupPaths.length > 1) return false;
+            await store.markUploaded(store.dirtyPaths());
+            return true;
+        }, []);
+        expect((await first.drainMailbox()).acked).toBe(MAILBOX_PAGE_SIZE);
+        expect(backupPaths).toHaveLength(2);
+        relay.mailbox = relay.mailbox.slice(MAILBOX_PAGE_SIZE);
+
+        const reopened = (await openStore(files)).store;
+        const fetched = vi.spyOn(relay, 'getMailbox');
+        let resumed = false;
+        const retry = drainer(relay, reopened, async (paths) => {
+            if (!resumed) {
+                expect(fetched).not.toHaveBeenCalled();
+                expect(paths).toEqual(backupPaths[1]);
+                resumed = true;
+            }
+            await reopened.markUploaded(reopened.dirtyPaths());
+            return true;
+        }, []);
+        expect((await retry.drainMailbox()).acked).toBe(MAILBOX_BACKUP_EVERY_ITEMS + 1);
+        expect(resumed).toBe(true);
+        expect(new Set(relay.acked.flat()).size).toBe(count);
+        expect(await reopened.readMailboxBackup()).toEqual([]);
+    });
+
     it('checkpoints the first page, batches later pages and files redelivered records only once', async () => {
         const { store } = await openStore();
         const relay = new FakeRelay();
@@ -481,12 +518,16 @@ describe('a long drain never holds the screens (the app must not freeze while a 
         const relay = new FakeRelay();
         relay.mailbox = backlogOf(n, 'k');
         // Two pages are filed before suspension, and the first checkpoint clears one page.
-        let pages = 0;
+        let backups = 0;
         const killed = new PhoneBatcher({
             store,
-            transport: { ...relay, postBatch: (x) => relay.postBatch(x), getTip: () => relay.getTip(), getProofs: (x) => relay.getProofs(x), getMailbox: async (a, l) => { if (++pages === 3) throw new Error('app closed'); return relay.getMailbox(a, l); }, ackMailbox: (ids) => relay.ackMailbox(ids) },
+            transport: relay,
             messageSecretKey: async () => kp.secretKey, openBox: openThreadMessage,
-            backupNow: async () => { await store.markUploaded(store.dirtyPaths()); return true; },
+            backupNow: async () => {
+                if (++backups === 2) throw new Error('app closed during cloud upload');
+                await store.markUploaded(store.dirtyPaths());
+                return true;
+            },
         });
         expect(await killed.drainAfterUnlock()).toMatchObject({ ok: false });
         expect(relay.acked.flat()).toHaveLength(MAILBOX_PAGE_SIZE);

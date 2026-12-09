@@ -47,6 +47,7 @@ import type {
     MeterAnchorProofWire,
     MeterBatchReceiptWire,
     MeterHalt,
+    PendingMailboxItem,
     PhonePeStore,
     ReceivedPe,
     ReceivedV1Envelope,
@@ -751,10 +752,12 @@ export class PhoneBatcher {
         const budget = this.newBudget();
         // Items still to file, from the relay's count on the first page; null when it gave none.
         let remaining: number | null = null;
-        // Checkpoint the first page so a short unlock can clear mail. Then group pages because
-        // each backup re-reads the local history.
-        let unacked: { mailbox_id: string; path: string }[] = [];
-        const acknowledge = async (pending: readonly string[]): Promise<boolean> => {
+        // Checkpoint the first page so a short unlock can clear mail. Resume that exact group
+        // after suspension so the cloud can finish uploading objects it already received.
+        let unacked: PendingMailboxItem[] = [];
+        let backupWaiting = false;
+        const replayed = new Set<string>();
+        const acknowledge = async (pending: readonly string[], resuming = false): Promise<boolean> => {
             for (let i = 0; i < pending.length; i += MAILBOX_ACK_PAGE_SIZE) {
                 if (options.signal?.aborted) return false;
                 const slice = pending.slice(i, i + MAILBOX_ACK_PAGE_SIZE);
@@ -764,36 +767,50 @@ export class PhoneBatcher {
                     return false;
                 }
                 acked += slice.length;
+                if (resuming) for (const id of slice) replayed.add(id);
                 await this.store.writeMailboxAcknowledgements(pending.slice(i + MAILBOX_ACK_PAGE_SIZE));
             }
             return true;
         };
         // If the previous process backed up and then stopped, complete that checkpoint first.
         // A lost response can repeat an ACK safely without downloading and decrypting those pages again.
-        if (!(await acknowledge(await this.store.readMailboxAcknowledgements())) && options.fileWithoutBackup !== true) {
+        if (!(await acknowledge(await this.store.readMailboxAcknowledgements(), true)) && options.fileWithoutBackup !== true) {
             return { ok: false, received, acked, skipped, refused };
         }
-        const settle = async (): Promise<boolean> => {
+        const settle = async (resuming = false): Promise<boolean> => {
             if (unacked.length === 0) return true;
             if (options.signal?.aborted || ackFailed) return false;
             const batch = unacked;
             unacked = [];
+            // Export may keep filing while the cloud is unavailable. Leave the earlier retry
+            // durable and pick up newly filed records when the relay next delivers them.
+            if (backupWaiting) return false;
+            await this.store.writeMailboxBackup(batch);
             // Back up FIRST: the relay's copy is dropped only once the person's cloud holds it. Only a
             // completed run proves that (a clean mark alone does not: a mark lost to a crash reads
             // clean); within it each filed item is judged by its own file, so another record still
             // pending elsewhere in the store (one written during this backup) does not hold the batch back.
-            const paths = [...new Set(batch.map(({ path }) => path).filter(Boolean))];
+            const files = batch.map(item => ({ item, path: this.store.mailboxBackupPath(item) }));
+            const paths = [...new Set(files.flatMap(({ path }) => path === null ? [] : [path]))];
             const completed = paths.length > 0 && this.options.backupNow
                 ? await this.options.backupNow(paths, options.signal).catch(() => false)
                 : false;
-            const ackIds = completed ? batch.filter((f) => f.path !== '' && !this.store.isDirty(f.path)).map((f) => f.mailbox_id) : [];
-            if (ackIds.length < batch.length) skipped = 'not_backed_up';
+            const ackIds = completed ? files.filter(({ path, item }) => path !== null && path === this.store.mailboxBackupPath(item) && !this.store.isDirty(path)).map(({ item }) => item.id) : [];
             if (ackIds.length > 0) {
                 await this.store.writeMailboxAcknowledgements(ackIds);
-                if (!(await acknowledge(ackIds))) return false;
+                const confirmed = new Set(ackIds);
+                await this.store.writeMailboxBackup(batch.filter(({ id }) => !confirmed.has(id)));
             }
-            return ackIds.length === batch.length && !ackFailed;
+            backupWaiting = ackIds.length < batch.length;
+            if (backupWaiting) skipped = 'not_backed_up';
+            return await acknowledge(ackIds, resuming) && !backupWaiting;
         };
+        const saved = await this.store.readMailboxBackup();
+        unacked = saved.filter(item => this.store.mailboxBackupPath(item) !== null);
+        if (unacked.length !== saved.length) await this.store.writeMailboxBackup(unacked);
+        if (!(await settle(true)) && options.fileWithoutBackup !== true) {
+            return { ok: false, received, acked, skipped, refused };
+        }
         // The mailbox may hold thousands of items (a migrated history): page through ALL of it.
         // Bounded per drain; the next drain continues.
         for (let page = 0; page < MAILBOX_MAX_PAGES_PER_DRAIN; page++) {
@@ -825,6 +842,7 @@ export class PhoneBatcher {
                 await budget.pace();
                 if (options.signal?.aborted) break;
                 if (typeof raw.id !== 'string' || typeof raw.box !== 'string' || typeof raw.pe_id !== 'string') continue;
+                if (replayed.has(raw.id)) continue;
                 const opened = openMailboxItem(secret as Uint8Array, open as NonNullable<typeof open>, raw);
                 if (opened === null) {
                     if (this.acceptCompressedMailbox && raw.box_codec === 'deflate-raw') {
@@ -851,7 +869,11 @@ export class PhoneBatcher {
                 await budget.pace();
                 const filed = await this.store.recordReceivedMany(toFile);
                 received += filed.filter((f) => f.filed).length;
-                unacked.push(...filed.map((f) => ({ mailbox_id: f.mailbox_id, path: f.path })));
+                unacked.push(...toFile.map(({ mailbox_id, pe_hash, pe_id, format }) => ({
+                    id: mailbox_id,
+                    hash: pe_hash,
+                    ...(format === 'v1_envelope' ? { legacyId: pe_id } : {}),
+                })));
             }
             if (remaining !== null) remaining = Math.max(0, remaining - items.length);
             this.progress(remaining === 0 ? null : { remaining });
@@ -878,7 +900,7 @@ export class PhoneBatcher {
 export const MAILBOX_PAGE_SIZE = 100;
 const MAILBOX_BACKLOG_PAGE_SIZE = 200;
 /** Items filed between backups (and acknowledgements) within one drain. */
-export const MAILBOX_BACKUP_EVERY_ITEMS = 1000;
+export const MAILBOX_BACKUP_EVERY_ITEMS = 200;
 export const MAILBOX_ACK_PAGE_SIZE = 200;
 export const MAILBOX_MAX_PAGES_PER_DRAIN = 500;
 

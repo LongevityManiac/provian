@@ -217,6 +217,12 @@ export interface StoredBatchProof {
  */
 export type ReceivedV1Envelope = Readonly<Record<string, unknown>>;
 
+export interface PendingMailboxItem {
+    readonly id: string;
+    readonly hash: string;
+    readonly legacyId?: string;
+}
+
 export interface ReceivedPe {
     readonly mailbox_id: string;
     /** The PE's id: `pe_id` of a PE v2, `id` of a v1 envelope. */
@@ -1331,6 +1337,26 @@ export class PhonePeStore {
     async writeMailboxAcknowledgements(ids: readonly string[]): Promise<void> {
         if (!this.ownId) throw new Error('Cannot save mailbox acknowledgements before the device store opens');
         await this.files.writeAtomic('mailbox-acks.json', JSON.stringify({ device_id: this.ownId, ids }));
+    }
+
+    /** The encrypted cloud upload must resume the same group before the next page is processed. */
+    async readMailboxBackup(): Promise<PendingMailboxItem[]> {
+        const value = parseObject<{ device_id?: unknown; items?: unknown }>(await this.files.read('mailbox-backup-pending.json'));
+        if (value?.device_id !== this.ownId || !Array.isArray(value?.items) || value.items.length > 1200) return [];
+        return value.items.filter((item): item is PendingMailboxItem =>
+            item && typeof item.id === 'string' && item.id.length > 0 && item.id.length <= 512 &&
+            typeof item.hash === 'string' && item.hash.length > 0 && item.hash.length <= 512 &&
+            (item.legacyId === undefined || typeof item.legacyId === 'string' && item.legacyId.length <= 512));
+    }
+
+    async writeMailboxBackup(items: readonly PendingMailboxItem[]): Promise<void> {
+        if (!this.ownId) throw new Error('Cannot save a mailbox backup before the device store opens');
+        await this.files.writeAtomic('mailbox-backup-pending.json', JSON.stringify({ device_id: this.ownId, items }));
+    }
+
+    mailboxBackupPath(item: PendingMailboxItem): string | null {
+        return this.receivedHashPaths.get(item.hash)
+            ?? (item.legacyId === undefined ? null : this.receivedHashPaths.get(`v1:${item.legacyId}`) ?? null);
     }
 
     /** Every record file this phone holds (never `inflight.json`, `own.json`, `dirty.json`, `schedule.json`). */
