@@ -248,7 +248,7 @@
     "provian-backend/src/core/agent-bank/escrow.completionRepair.test.ts": "d7e75a44081937610ec3c2302a22d4b104534cda1c7121d4267e4349aed4f504",
     "provian-backend/src/core/agent-bank/escrow.createGuard.test.ts": "2e19994487bddb248aee2f605dc0e89a0c62cf1d66f6eebee5a9966d2a316ea4",
     "provian-backend/src/core/agent-bank/escrow.disputeResolve.test.ts": "73c0373173abce8b27f4b5f7d2037a090f113f915294bc59d662e1aae410006f",
-    "provian-backend/src/core/agent-bank/escrow.ts": "6a01824ad70e2289427f84b9ce6a5dfadd2ddbdc524b15415ca7f415f8c73f3d",
+    "provian-backend/src/core/agent-bank/escrow.ts": "2970d523bfe3e6c470ed2e1751b0082c1146a0f3f128eaf7b10ae2484dc6d1ad",
     "provian-backend/src/core/agent-bank/escrow.verifyFunding.test.ts": "4c64ed1da0f3b43e3da54d7bb2010de641ed628ecb1632f7523c5e2e3ad9a320",
     "provian-backend/src/core/agent-bank/job-settlement.ts": "024386e7545da2d4436f1f6aa4b0a3879122429cae4df59d584b22cc3521e0c3",
     "provian-backend/src/core/agent-bank/pools.contribute.test.ts": "535b601cd319ff61121f9e7b867716e777cd5821a0f93a9a6b5d60f17947361a",

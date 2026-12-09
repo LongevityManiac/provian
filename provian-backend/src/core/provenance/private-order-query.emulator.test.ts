@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Firestore } from 'firebase-admin/firestore';
 import type { AgentBankDeps } from '../agent-bank/types';
-import { getWalletEscrows } from '../agent-bank/escrow';
+import { readAgentEscrowHistory } from '../../routes/agent-escrow';
 import { getWalletPromises } from '../agent-bank/promises';
 import { listMyGeneralDisputes } from '../agent-bank/court';
 import { listArchiveDays } from '../archive/archive-service';
@@ -138,7 +138,7 @@ suite('private ordered query', () => {
       });
     }
     const read = async () => ({
-      escrows: (await getWalletEscrows(deps, 'owner', 2)).map(row => row.escrow_id),
+      escrows: (await readAgentEscrowHistory(deps, 'owner', 2)).map(row => row.escrow_id),
       promises: (await getWalletPromises(deps, 'owner', 2)).map(row => row.promise_id),
       disputes: (await listMyGeneralDisputes(deps, 'owner')).map(row => row.dispute_id),
     });

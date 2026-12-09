@@ -15,6 +15,7 @@ import { Router, Request, Response } from 'express';
 import { createAgentAuthMiddleware } from './middleware/agent-auth';
 import { safeSecretCompare } from './middleware/admin-secret';
 import type { AgentBankDeps, EscrowDocument } from '../core/agent-bank/types';
+import { privateOrderReady, readPrivateOrderPage } from '../core/provenance/private-order-query';
 import type { CreateEscrowRequest } from '../core/agent-bank/types';
 import {
   createEscrow,
@@ -69,6 +70,21 @@ function serializeEscrow(escrow: EscrowDocument): Record<string, unknown> {
     ...counterparties,
     counterparties,
   };
+}
+
+export async function readAgentEscrowHistory(
+  deps: AgentBankDeps, walletId: string, limit: number,
+): Promise<EscrowDocument[]> {
+  if (!await privateOrderReady(deps.db, 'escrows')) return getWalletEscrows(deps, walletId, limit);
+  const [deposited, received] = await Promise.all([
+    readPrivateOrderPage<EscrowDocument>(deps.db, 'escrows', 'depositor_created', [walletId], { limit }),
+    readPrivateOrderPage<EscrowDocument>(deps.db, 'escrows', 'recipient_created', [walletId], { limit }),
+  ]);
+  const rows = new Map<string, EscrowDocument>();
+  for (const escrow of [...deposited, ...received]) {
+    if (!rows.has(escrow.escrow_id)) rows.set(escrow.escrow_id, escrow);
+  }
+  return [...rows.values()].sort((a, b) => b.created_at - a.created_at).slice(0, limit);
 }
 
 export function createAgentEscrowRouter(deps: AgentBankDeps): Router {
@@ -407,7 +423,7 @@ export function createAgentEscrowRouter(deps: AgentBankDeps): Router {
       }
 
       const limit = Math.min(parseInt(req.query.limit as string) || 50, 200);
-      const escrows = await getWalletEscrows(deps, wallet_id, limit);
+      const escrows = await readAgentEscrowHistory(deps, wallet_id, limit);
       res.json({ escrows: escrows.map(serializeEscrow), count: escrows.length });
     } catch (error) {
       handleError(res, error);
