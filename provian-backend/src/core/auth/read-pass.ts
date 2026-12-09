@@ -78,6 +78,8 @@ const READ_ONLY_GET_PATHS: ReadonlySet<string> = new Set([
   '/v1/threads/unread',
   '/v1/threads/presentation-requests/pending',
   '/v1/commons/jobs/mine',
+  '/v1/court/disputes/my',
+  '/v1/jobs/my-jobs',
   '/v1/archive/days',
   '/v1/archive/device/days',
   '/v1/archive/mobile/days',
@@ -89,6 +91,7 @@ const READ_ONLY_GET_PATTERNS: readonly RegExp[] = [
   /^\/v1\/agent\/wallet\/[a-z0-9_-]+\/(?:inbox|approval-requests|presentation-requests|vocabulary)$/,
   /^\/v1\/threads\/[a-z0-9_-]+\/(?:messages|presentation-requests)$/,
   /^\/v1\/commons\/agent\/[a-z0-9_-]+$/,
+  /^\/v1\/(?:escrow|promises)\/wallet\/[a-z0-9_-]+$/,
 ];
 
 export interface ReadPassRequest {

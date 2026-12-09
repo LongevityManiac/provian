@@ -25,6 +25,18 @@ export const PRIVATE_ORDER_VIEWS: Readonly<Record<string, Readonly<Record<string
     poster_activity: { fields: ['poster_wallet_id'], order: 'posted_at' },
     assigned_activity: { fields: ['accepted_applicant_wallet_id'], order: 'posted_at' },
   },
+  escrows: {
+    depositor_created: { fields: ['depositor_wallet_id'], order: 'created_at' },
+    recipient_created: { fields: ['recipient_wallet_id'], order: 'created_at' },
+  },
+  promises: {
+    borrower_created: { fields: ['borrower_wallet_id'], order: 'created_at' },
+    lender_created: { fields: ['lender_wallet_id'], order: 'created_at' },
+  },
+  general_disputes: {
+    complainant_filed: { fields: ['filed_by'], order: 'filed_at' },
+    respondent_filed: { fields: ['respondent'], order: 'filed_at' },
+  },
   archive_days_v1: {
     wallet_day: { fields: ['wallet'], order: 'day', value: data => typeof data.day === 'string' ? archiveDayOrder(data.day) : undefined },
   },

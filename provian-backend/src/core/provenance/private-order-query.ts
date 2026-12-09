@@ -110,3 +110,23 @@ export async function readPrivateOrderPage<T>(
     return project(row.data, row.id);
   });
 }
+
+/** A bounded first page for an existing private collection reader. During migration the
+ * existing query stays authoritative until every stored row has the ordered key. */
+export async function listPrivateOwnerRows<T>(
+  db: Firestore,
+  collection: string,
+  ownerId: string,
+  orderField: string,
+  views: ReadonlyArray<readonly [field: string, index: string]>,
+  limit: number,
+): Promise<T[]> {
+  const ready = await privateOrderReady(db, collection);
+  const groups = await Promise.all(views.map(async ([field, index]) => {
+    if (ready) return readPrivateOrderPage<T>(db, collection, index, [ownerId], { limit });
+    const snapshot = await db.collection(collection)
+      .where(field, '==', ownerId).orderBy(orderField, 'desc').limit(limit).get();
+    return snapshot.docs.map(doc => doc.data() as T);
+  }));
+  return groups.flat();
+}

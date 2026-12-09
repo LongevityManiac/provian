@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { Firestore } from 'firebase-admin/firestore';
 import type { AgentBankDeps } from '../agent-bank/types';
+import { getWalletEscrows } from '../agent-bank/escrow';
+import { getWalletPromises } from '../agent-bank/promises';
+import { listMyGeneralDisputes } from '../agent-bank/court';
 import { listArchiveDays } from '../archive/archive-service';
 import { getThread, markRead, readThreadPage } from '../commons/threads';
 import { listMeterProofs } from '../meter/meter-proofs';
@@ -114,5 +117,46 @@ suite('private ordered query', () => {
     const proofs = await listMeterProofs(db, 'device', 1, 4);
     expect(proofs.proofs.map(row => [row.seq, row.batch_hash])).toEqual([[2, '2']]);
     expect(proofs.next_after_seq).toBe(2);
+  });
+
+  it('preserves owner-scoped financial history and the inclusive creation window after migration', async () => {
+    const deps = { db } as AgentBankDeps;
+    for (const [id, first, second, age] of [
+      ['sent', 'owner', 'other', 101],
+      ['received', 'other', 'owner', 102],
+      ['old', 'owner', 'other', 99],
+      ['unrelated', 'other', 'different', 103],
+    ] as const) {
+      await db.collection('escrows').doc(id).create({
+        escrow_id: id, depositor_wallet_id: first, recipient_wallet_id: second, created_at: age,
+      });
+      await db.collection('promises').doc(id).create({
+        promise_id: id, borrower_wallet_id: first, lender_wallet_id: second, created_at: age,
+      });
+      await db.collection('general_disputes').doc(id).create({
+        dispute_id: id, filed_by: first, respondent: second, filed_at: age,
+      });
+    }
+    const read = async () => ({
+      escrows: (await getWalletEscrows(deps, 'owner', 2)).map(row => row.escrow_id),
+      promises: (await getWalletPromises(deps, 'owner', 2)).map(row => row.promise_id),
+      disputes: (await listMyGeneralDisputes(deps, 'owner')).map(row => row.dispute_id),
+    });
+    const before = await read();
+    expect(before).toEqual({
+      escrows: ['received', 'sent'],
+      promises: ['received', 'sent'],
+      disputes: ['received', 'sent', 'old'],
+    });
+    await advancePrivateOrderMigration(db, 10);
+    await advancePrivateOrderMigration(db, 600_010);
+    expect(await privateOrderReady(db, 'escrows')).toBe(true);
+    expect(await privateOrderReady(db, 'promises')).toBe(true);
+    expect(await privateOrderReady(db, 'general_disputes')).toBe(true);
+    expect(await read()).toEqual(before);
+    const recent = await readPrivateOrderPage<{ escrow_id: string }>(db, 'escrows', 'depositor_created', ['owner'], {
+      limit: 50, newerThan: 100,
+    });
+    expect(recent.map(row => row.escrow_id)).toEqual(['sent']);
   });
 });

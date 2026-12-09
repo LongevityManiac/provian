@@ -20,6 +20,7 @@ import {
 import type { AgentWalletDocument } from '../agent-wallet/types';
 import { ValidationError, NotFoundError, ForbiddenError, RateLimitError } from './errors';
 import { paymentCurrencyFromAmounts } from './payment-currency';
+import { listPrivateOwnerRows, privateOrderReady, readPrivateOrderPage } from '../provenance/private-order-query';
 import { emitBackendCorroboration, resolveTargetPeHash } from '../corroboration/CorroborationManager';
 import { verifyEvmPromiseFunding, verifyEvmPromiseSettlement, verifyEvmPromiseDefault } from '../onchain/tx-verifier';
 import { isPvtPrincipalEnabledForChain } from './pvt-principal-config';
@@ -100,13 +101,14 @@ export async function createPromise(
   body: CreatePromiseRequest,
 ): Promise<PromiseDocument> {
   // Per-wallet rate limit on promise creation
-  const windowStart = new Date(Date.now() - CREATION_RATE_WINDOW_MS);
-  const snap = await deps.db.collection('promises')
-    .where('borrower_wallet_id', '==', body.borrower_wallet_id)
-    .where('created_at', '>=', windowStart.getTime())
-    .count()
-    .get();
-  if (snap.data().count >= CREATION_RATE_LIMIT) {
+  const windowStart = Date.now() - CREATION_RATE_WINDOW_MS;
+  const count = await privateOrderReady(deps.db, 'promises')
+    ? (await readPrivateOrderPage(deps.db, 'promises', 'borrower_created', [body.borrower_wallet_id], {
+      limit: CREATION_RATE_LIMIT, ...(windowStart > 0 ? { newerThan: windowStart - 1 } : {}),
+    })).length
+    : (await deps.db.collection('promises').where('borrower_wallet_id', '==', body.borrower_wallet_id)
+      .where('created_at', '>=', windowStart).count().get()).data().count;
+  if (count >= CREATION_RATE_LIMIT) {
     throw new RateLimitError(`Rate limit exceeded: max ${CREATION_RATE_LIMIT} promise creations per 24 hours`);
   }
 
@@ -940,23 +942,10 @@ export async function getWalletPromises(
   walletId: string,
   limit: number = 50,
 ): Promise<PromiseDocument[]> {
-  const [asBorrower, asLender] = await Promise.all([
-    deps.db.collection('promises')
-      .where('borrower_wallet_id', '==', walletId)
-      .orderBy('created_at', 'desc')
-      .limit(limit)
-      .get(),
-    deps.db.collection('promises')
-      .where('lender_wallet_id', '==', walletId)
-      .orderBy('created_at', 'desc')
-      .limit(limit)
-      .get(),
-  ]);
-
-  const all = [
-    ...asBorrower.docs.map(d => d.data() as PromiseDocument),
-    ...asLender.docs.map(d => d.data() as PromiseDocument),
-  ];
+  const all = await listPrivateOwnerRows<PromiseDocument>(deps.db, 'promises', walletId, 'created_at', [
+    ['borrower_wallet_id', 'borrower_created'],
+    ['lender_wallet_id', 'lender_created'],
+  ], limit);
 
   const seen = new Set<string>();
   return all

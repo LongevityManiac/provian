@@ -55,6 +55,7 @@ import {
   type PresentedPeProof,
 } from '../meter/cited-act';
 import { canonicalPeAnchorReadContract } from '../presentation/anchor-contract';
+import { listPrivateOwnerRows } from '../provenance/private-order-query';
 
 /**
  * A cited PE's identifier facts (`cited-act.ts`): the act key, an identity act, or the presented
@@ -1623,23 +1624,10 @@ export async function listMyGeneralDisputes(
   deps: AgentBankDeps,
   walletId: string,
 ): Promise<GeneralDisputeDocument[]> {
-  const [asComplainant, asRespondent] = await Promise.all([
-    deps.db.collection('general_disputes')
-      .where('filed_by', '==', walletId)
-      .orderBy('filed_at', 'desc')
-      .limit(50)
-      .get(),
-    deps.db.collection('general_disputes')
-      .where('respondent', '==', walletId)
-      .orderBy('filed_at', 'desc')
-      .limit(50)
-      .get(),
-  ]);
-
-  const disputes = [
-    ...asComplainant.docs.map(d => d.data() as GeneralDisputeDocument),
-    ...asRespondent.docs.map(d => d.data() as GeneralDisputeDocument),
-  ];
+  const disputes = await listPrivateOwnerRows<GeneralDisputeDocument>(deps.db, 'general_disputes', walletId, 'filed_at', [
+    ['filed_by', 'complainant_filed'],
+    ['respondent', 'respondent_filed'],
+  ], 50);
 
   // Deduplicate and sort
   const seen = new Set<string>();
