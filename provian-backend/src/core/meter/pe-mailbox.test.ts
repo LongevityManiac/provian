@@ -123,6 +123,26 @@ describe('agent mailbox retention', () => {
     expect(refilled.waiting).toBe(3);
   });
 
+  it.each([true, false])('stops adding agent copies once a phone is absent for 30 days (prior phone read: %p)', async (priorRead) => {
+    const fake = indexedMailbox();
+    const db = DB(fake);
+    if (priorRead) await recordMobileMailboxRead(db, HUMAN, T0);
+    await agentCopy(fake, 'first-agent-page', T0);
+    const away = T0 + PE_MAILBOX_LIFETIME_MS;
+    expect(await sweepExpiredAgentMailbox(db, away)).toEqual({ removed: 1, more: false });
+    const newer = 'new-batch-while-phone-away';
+    const pageId = mailboxPageId(newer, HUMAN, 0);
+    expect(await agentCopy(fake, newer, away)).toMatchObject({ pending: 2, waitingForPhone: true });
+    expect(fake.store.has(`${PE_AGENT_MAILBOX_COLLECTION}/${pageId}`)).toBe(false);
+    await stage(fake, 'relay-while-phone-away', copies('relay-away', 1), away);
+    expect((await listMailbox(db, HUMAN, { limit: 100, nowMs: away })).items.map(item => item.batch_hash))
+      .toEqual(['relay-while-phone-away']);
+    await recordMobileMailboxRead(db, HUMAN, away + 1);
+    expect(await agentCopy(fake, newer, away + 2, 'redelivery')).toMatchObject({ pending: 2 });
+    expect(fake.store.get(`${PE_AGENT_MAILBOX_COLLECTION}/${pageId}`)?.agent_expires_at_ms)
+      .toBe(away + 2 + PE_MAILBOX_LIFETIME_MS);
+  });
+
   it('clears expiry metadata if native TTL already removed the page', async () => {
     const fake = indexedMailbox();
     await agentCopy(fake, 'expired-in-storage', T0);

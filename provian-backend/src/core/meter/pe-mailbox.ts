@@ -420,15 +420,31 @@ export async function stageSealedCopies(
           ?? (agentTransit !== undefined && storedPage !== null ? priorCreatedAtMs + PE_MAILBOX_LIFETIME_MS : undefined);
         const expired = priorExpiresAtMs !== undefined && priorExpiresAtMs <= input.nowMs;
         let renew = false;
+        let startAgentDelivery = false;
         // A replay must not keep putting the same expired copies back during an absence. Leave
         // them pending in the sender's outbox so installed observers also retry when the phone returns.
-        if (expired || (agentTransit === 'redelivery' && storedPage === null)) {
-          const seen = (await txn.get(mailboxHeadRef(db, recipient))).get('mobile_seen_at_ms');
-          renew = typeof seen === 'number' && seen <= input.nowMs && input.nowMs - seen < MOBILE_RETURN_WINDOW_MS;
-          if (!renew) {
+        if (agentTransit !== undefined && (expired || storedPage === null)) {
+          const head = await txn.get(mailboxHeadRef(db, recipient));
+          const value: unknown = head.get('mobile_seen_at_ms');
+          const seen = typeof value === 'number' && Number.isSafeInteger(value) && value <= input.nowMs ? value : null;
+          const started: unknown = head.get('agent_delivery_started_at_ms');
+          if (agentTransit === 'initial' && storedPage === null) {
+            const start = typeof started === 'number' && Number.isSafeInteger(started) && started <= input.nowMs ? started : null;
+            const lastActive = seen ?? start;
+            // A phone that has been away for the entire transit period starts receiving new
+            // copies again only after it returns. The accepted batch's receipt permits replay.
+            if (lastActive !== null && input.nowMs - lastActive >= PE_MAILBOX_LIFETIME_MS) {
+              return { pending: items.length, waitingForPhone: true };
+            }
+            startAgentDelivery = lastActive === null;
+          }
+          if (expired || agentTransit === 'redelivery') {
+            renew = seen !== null && input.nowMs - seen < MOBILE_RETURN_WINDOW_MS;
             // Leave a new deadline untouched. Existing verified legacy copies also get their
             // original deadline and are moved out of the durable mailbox below.
-            if (!expired || storedPage === null || current.exists) return { pending: items.length, waitingForPhone: true };
+            if (!renew && (!expired || storedPage === null || current.exists)) {
+              return { pending: items.length, waitingForPhone: true };
+            }
           }
         }
         // Observers check delivery by replaying the exact sealed batch. A page
@@ -466,6 +482,9 @@ export async function stageSealedCopies(
           items: items.length,
           agentTransit: agentTransit !== undefined,
         }, prior, { bumpVersion: true });
+        if (startAgentDelivery) {
+          txn.set(mailboxHeadRef(db, recipient), { agent_delivery_started_at_ms: input.nowMs }, { merge: true });
+        }
       }
       return { pending: items.length };
     });
