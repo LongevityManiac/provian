@@ -24,6 +24,10 @@ import { isPeAnchorRuntimeConfigured } from '../core/pvt/pe-anchor-runtime';
 import { ARCHIVE_OPENAPI_PATHS } from './archive-openapi';
 
 const HEX64_SCHEMA = { type: 'string', pattern: '^[0-9a-f]{64}$' };
+const ADDRESS_PAGE_PARAMS = [
+  { name: 'page', in: 'query', schema: { type: 'string', enum: ['1'] }, description: 'Client supports paginated history.' },
+  { name: 'cursor', in: 'query', schema: { type: 'string' }, description: 'Opaque next_cursor value from the previous page.' },
+];
 
 /** PE export — `POST /v1/meter/batch-proofs` (and its phone lane): the request. */
 const BATCH_PROOFS_REQUEST_SCHEMA = {
@@ -169,9 +173,11 @@ function solanaProofPaths(
         tags: ['Wallet'],
         summary: `${owner === 'agent' ? 'Agent' : 'Person'}: list the Solana addresses you have proven`,
         security,
+        parameters: ADDRESS_PAGE_PARAMS,
         responses: {
-          '200': { description: '{ addresses: [{ address, proven_at, proven_at_slot, origin, proof_method, chain, network }] }' },
+          '200': { description: '{ addresses: [{ address, proven_at, proven_at_slot, origin, proof_method, chain, network }], next_cursor }' },
           '401': { description: authError },
+          '426': { description: 'A paginated client is required for the full address history' },
         },
       },
     },
@@ -788,11 +794,12 @@ export function buildOpenAPISpec(): Record<string, unknown> {
           tags: ['Wallet'],
           summary: 'Linked human: list the external wallets linked to their agent',
           security: [{ WalletAuth: [] }],
-          parameters: [{ name: 'wallet_id', in: 'path', required: true, schema: { type: 'string' } }],
+          parameters: [{ name: 'wallet_id', in: 'path', required: true, schema: { type: 'string' } }, ...ADDRESS_PAGE_PARAMS],
           responses: {
-            '200': { description: '{ wallet_id, addresses: [{ address, proven_at, proven_at_block, proof_method, chain }] }' },
+            '200': { description: '{ wallet_id, addresses: [{ address, proven_at, proven_at_block, proof_method, chain }], next_cursor }' },
             '401': { description: 'Wallet authentication required' },
             '403': { description: 'not_your_linked_agent' },
+            '426': { description: 'A paginated client is required for the full address history' },
           },
         },
       },
@@ -876,9 +883,11 @@ export function buildOpenAPISpec(): Record<string, unknown> {
           tags: ['Wallet'],
           summary: 'Person: list the outside wallets you have proven',
           security: [{ WalletAuth: [] }],
+          parameters: ADDRESS_PAGE_PARAMS,
           responses: {
-            '200': { description: '{ addresses: [{ address, proven_at, proven_at_block, proof_method, chain }] }' },
+            '200': { description: '{ addresses: [{ address, proven_at, proven_at_block, proof_method, chain }], next_cursor }' },
             '401': { description: 'Wallet authentication required' },
+            '426': { description: 'A paginated client is required for the full address history' },
           },
         },
       },

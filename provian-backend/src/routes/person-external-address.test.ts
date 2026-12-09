@@ -118,6 +118,34 @@ async function prove(app: express.Express, user = PERSON, wallet: ethers.HDNodeW
 }
 
 describe('a person proves a wallet they already hold', () => {
+  it('pages a large address history without returning invalid or other-owner records', async () => {
+    const { app, fake } = build();
+    expect((await prove(app)).status).toBe(200);
+    const original = outside.address.toLowerCase();
+    const record = fake.store.get(`${HUMAN_PROVEN_ADDRESSES_COLLECTION}/${original}`)!;
+    const expected = new Set([original]);
+    for (let index = 0; index < 54; index++) {
+      const address = `0x${(index + 4096).toString(16).padStart(40, '0')}`;
+      const row = { ...record, address };
+      if (index === 0) fake.store.set(`${HUMAN_PROVEN_ADDRESSES_COLLECTION}/${address}`, { ...row, schema_version: 'old' });
+      else if (index === 1) fake.store.set(`${HUMAN_PROVEN_ADDRESSES_COLLECTION}/${address}`, { ...row, user_id: OTHER });
+      else {
+        fake.store.set(`${HUMAN_PROVEN_ADDRESSES_COLLECTION}/${address}`, row);
+        expected.add(address);
+      }
+    }
+
+    const get = () => request(app).get(`${MOUNT}/external-addresses`).set('Authorization', as());
+    expect((await get()).status).toBe(426);
+    const first = await get().query({ page: '1' });
+    expect(first.status).toBe(200);
+    expect(first.body.addresses).toHaveLength(49);
+    const next = await get().query({ page: '1', cursor: first.body.next_cursor });
+    expect(next.status).toBe(200);
+    expect(next.body.next_cursor).toBeNull();
+    expect(new Set([...first.body.addresses, ...next.body.addresses].map(row => row.address))).toEqual(expected);
+  });
+
   it('success: the challenge names the PERSON, the outside wallet signs it, verify binds it to the person, list shows it', async () => {
     const { app, fake } = build();
     const ch = await post(app, '/external-address/challenge', as(), { address: outside.address });

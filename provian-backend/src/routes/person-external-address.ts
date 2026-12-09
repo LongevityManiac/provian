@@ -35,8 +35,9 @@ import {
 import { PROVEN_ADDRESSES_COLLECTION } from '../core/external-address/link';
 import {
   HUMAN_PROVEN_ADDRESSES_COLLECTION,
-  listHumanProvenAddressesForUser,
+  isEconomicallyActiveHumanProvenAddress,
 } from '../core/external-address/human-link';
+import { respondWithAddressPage } from './address-list-page';
 import {
   AGENT_WALLET_ADDRESS_RETIREMENT_COLLECTION,
   NATIVE_WALLET_ADDRESS_INDEX_COLLECTION,
@@ -217,17 +218,14 @@ export function createPersonExternalAddressRouter(options: PersonExternalAddress
         res.status(person.status).json({ error: person.error });
         return;
       }
-      const records = await listHumanProvenAddressesForUser(deps.db, person.userId);
-      const addresses = records
-        .map((r) => ({
-          address: r.address,
-          proven_at: r.proven_at_ms,
-          proven_at_block: r.proven_at_block,
-          proof_method: r.proof_method,
-          chain: r.chain,
-        }))
-        .sort((a, b) => b.proven_at - a.proven_at);
-      res.json({ addresses });
+      const ownerQuery = deps.db.collection(HUMAN_PROVEN_ADDRESSES_COLLECTION).where('user_id', '==', person.userId);
+      await respondWithAddressPage(req, res, ownerQuery, doc => {
+        const row = doc.data();
+        return isEconomicallyActiveHumanProvenAddress(row, doc.id) ? {
+          address: row.address, proven_at: row.proven_at_ms, proven_at_block: row.proven_at_block,
+          proof_method: row.proof_method, chain: row.chain,
+        } : null;
+      });
     } catch (err) {
       console.error('[person-external-address] list error:', err);
       res.status(500).json({ error: 'Internal server error' });

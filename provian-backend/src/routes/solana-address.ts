@@ -39,13 +39,15 @@ import {
   type SolanaProofOwner,
 } from '../core/external-address/solana-proof';
 import {
-  listSolanaProvenAddressesForOwner,
+  isSolanaProvenAddressRecord,
+  SOLANA_PROVEN_ADDRESSES_COLLECTION,
   solanaAddressRefusal,
   type SolanaAddressOrigin,
   type SolanaProvenAddressRecord,
 } from '../core/external-address/solana-link';
 import { FACILITATOR_SOLANA_NETWORK } from '../core/pvt/x402-facilitator-settlement';
 import { isActiveHumanWallet } from '../core/wallet/active-human-wallet';
+import { respondWithAddressPage } from './address-list-page';
 
 export const PERSON_SOLANA_CHALLENGE_LIMIT_PER_HOUR = 20;
 export const PERSON_SOLANA_VERIFY_LIMIT_PER_HOUR = 20;
@@ -148,8 +150,13 @@ function solanaHandlers(
     try {
       const guard = await resolveOwner(req);
       if (!guard.ok) { res.status(guard.status).json({ error: guard.error }); return; }
-      const records = await listSolanaProvenAddressesForOwner(deps.db, ownerRef(guard.owner));
-      res.json({ addresses: records.map(publicRow).sort((a, b) => b.proven_at - a.proven_at) });
+      const { ownerType, ownerId } = ownerRef(guard.owner);
+      const field = ownerType === 'agent' ? 'agent_id' : 'user_id';
+      const ownerQuery = deps.db.collection(SOLANA_PROVEN_ADDRESSES_COLLECTION).where(field, '==', ownerId);
+      await respondWithAddressPage(req, res, ownerQuery, doc => {
+        const row = doc.data();
+        return isSolanaProvenAddressRecord(row, doc.id) && row.owner_type === ownerType ? publicRow(row) : null;
+      });
     } catch (err) {
       console.error(`[${options.label}] list error:`, err);
       res.status(500).json({ error: 'Internal server error' });

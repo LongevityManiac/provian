@@ -2817,7 +2817,7 @@ class RelayAPIService {
     }
 
     private async readWalletHistoryRows<T>(
-        path: string, key: 'linked_agents' | 'alerts' | 'devices', idKey: keyof T, biometricAction?: BiometricAction,
+        path: string, key: 'linked_agents' | 'alerts' | 'devices' | 'addresses', idKey: keyof T, biometricAction?: BiometricAction,
     ): Promise<T[]> {
         return collectCursorRows(async cursor => {
             const suffix = cursor ? `&cursor=${encodeURIComponent(cursor)}` : '';
@@ -4713,17 +4713,13 @@ class RelayAPIService {
      */
     async listAgentExternalAddresses(agentWalletId: string, biometricAction?: BiometricAction): Promise<AgentExternalAddress[] | null> {
         try {
-            const { endpoint, options } = this.noCacheGet(
+            const rows = await this.readWalletAddresses(
                 `/v1/agent/wallet/${encodeURIComponent(agentWalletId)}/external-addresses`,
+                biometricAction,
             );
-            const response = await this.makeAuthenticatedRequest(endpoint, options, undefined, biometricAction);
-            if (!response.ok) return null;
-            const body = await response.json().catch(() => ({})) as { addresses?: unknown };
-            if (!Array.isArray(body.addresses)) return null;
-            return body.addresses.flatMap((row): AgentExternalAddress[] => {
-                const r = row as Record<string, unknown>;
-                return typeof r.address === 'string' && typeof r.proven_at === 'number'
-                    ? [{ address: r.address, provenAt: r.proven_at }]
+            return rows.flatMap((row): AgentExternalAddress[] => {
+                return typeof row?.address === 'string' && typeof row.proven_at === 'number'
+                    ? [{ address: row.address, provenAt: row.proven_at }]
                     : [];
             });
         } catch (error) {
@@ -4809,16 +4805,11 @@ class RelayAPIService {
      */
     async listOwnExternalAddresses(biometricAction?: BiometricAction): Promise<AgentExternalAddress[] | null> {
         try {
-            const { endpoint, options } = this.noCacheGet('/v1/wallet/external-addresses');
-            const response = await this.makeAuthenticatedRequest(endpoint, options, undefined, biometricAction);
-            if (!response.ok) return null;
-            const body = await response.json().catch(() => ({})) as { addresses?: unknown };
-            if (!Array.isArray(body.addresses)) return null;
-            return body.addresses.flatMap((row): AgentExternalAddress[] => {
-                const r = row as Record<string, unknown>;
-                const provenAt = relayTimeMs(r.proven_at);
-                return typeof r.address === 'string' && provenAt !== null
-                    ? [{ address: r.address, provenAt }]
+            const rows = await this.readWalletAddresses('/v1/wallet/external-addresses', biometricAction);
+            return rows.flatMap((row): AgentExternalAddress[] => {
+                const provenAt = relayTimeMs(row?.proven_at);
+                return typeof row?.address === 'string' && provenAt !== null
+                    ? [{ address: row.address, provenAt }]
                     : [];
             });
         } catch (error) {
@@ -4907,19 +4898,17 @@ class RelayAPIService {
      */
     async listOwnSolanaAddresses(biometricAction?: BiometricAction): Promise<string[] | null> {
         try {
-            const { endpoint, options } = this.noCacheGet('/v1/wallet/solana-addresses');
-            const response = await this.makeAuthenticatedRequest(endpoint, options, undefined, biometricAction);
-            if (!response.ok) return null;
-            const body = await response.json().catch(() => ({})) as { addresses?: unknown };
-            if (!Array.isArray(body.addresses)) return null;
-            return body.addresses.flatMap((row): string[] => {
-                const r = row as Record<string, unknown> | null;
-                return r && typeof r.address === 'string' ? [r.address] : [];
-            });
+            const rows = await this.readWalletAddresses('/v1/wallet/solana-addresses', biometricAction);
+            return rows.flatMap(row => typeof row?.address === 'string' ? [row.address] : []);
         } catch (error) {
             console.warn('[RelayAPI] Error listing own Solana addresses:', error instanceof Error ? error.message : String(error));
             return null;
         }
+    }
+
+    private async readWalletAddresses(path: string, biometricAction?: BiometricAction): Promise<Record<string, unknown>[]> {
+        const rows = await this.readWalletHistoryRows<Record<string, unknown>>(`${path}?page=1`, 'addresses', 'address', biometricAction);
+        return rows.sort((a, b) => (relayTimeMs(b?.proven_at) ?? 0) - (relayTimeMs(a?.proven_at) ?? 0));
     }
 
     /**

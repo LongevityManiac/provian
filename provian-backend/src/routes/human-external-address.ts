@@ -48,6 +48,7 @@ import {
   type ProofChainDeps,
 } from '../core/external-address';
 import { isEconomicallyActiveProvenAddress } from '../core/external-address/link';
+import { respondWithAddressPage } from './address-list-page';
 import { proveReasonToStatus } from './external-address';
 
 /** Per-human transport limits (fail CLOSED on a Redis outage). */
@@ -267,26 +268,16 @@ export function createHumanExternalAddressRouter(
         res.status(guard.status).json({ error: guard.error });
         return;
       }
-      const snap = await deps.db
+      const ownerQuery = deps.db
         .collection(PROVEN_ADDRESSES_COLLECTION)
-        .where('agent_id', '==', guard.agentWallet.agent_id)
-        .get();
-      const addresses = snap.docs
-        .filter((doc) => isEconomicallyActiveProvenAddress(doc.data(), doc.id))
-        .map((doc) => {
-          const d = doc.data() as {
-            address: string; proven_at_ms: number; proven_at_block: number; proof_method: string; chain: string;
-          };
-          return {
-            address: d.address,
-            proven_at: d.proven_at_ms,
-            proven_at_block: d.proven_at_block,
-            proof_method: d.proof_method,
-            chain: d.chain,
-          };
-        })
-        .sort((a, b) => b.proven_at - a.proven_at);
-      res.json({ wallet_id: guard.agentWallet.id, addresses });
+        .where('agent_id', '==', guard.agentWallet.agent_id);
+      await respondWithAddressPage(req, res, ownerQuery, doc => {
+        const row = doc.data();
+        return isEconomicallyActiveProvenAddress(row, doc.id) ? {
+          address: row.address, proven_at: row.proven_at_ms, proven_at_block: row.proven_at_block,
+          proof_method: row.proof_method, chain: row.chain,
+        } : null;
+      }, { wallet_id: guard.agentWallet.id });
     } catch (err) {
       console.error('[human-external-address] list error:', err);
       res.status(500).json({ error: 'Internal server error' });
