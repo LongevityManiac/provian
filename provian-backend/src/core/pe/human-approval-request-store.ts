@@ -189,6 +189,8 @@ export async function pushApprovalRequestToHuman(
       body: 'An agent is asking you to approve an action. Tap to review.',
       data: { type: 'human_approval_request', request_id: record.request_id, agent_wallet_id: record.agent_wallet_id },
     });
+    console.info(JSON.stringify({ event: 'approval_push_dispatch', request_id: record.request_id,
+      accepted: result.successCount, failed: result.failureCount }));
     await pruneUserTokens(db, humanUserId, result.invalidTokens);
   } catch (err) {
     console.error('[ApprovalRequest] push failed (non-fatal):', err);
