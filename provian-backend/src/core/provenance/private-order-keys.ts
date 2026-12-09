@@ -46,6 +46,15 @@ export const PRIVATE_ORDER_VIEWS: Readonly<Record<string, Readonly<Record<string
   devices: {
     owner_created: { fields: ['owner_user_id', 'owner_type'], order: 'created_at' },
   },
+  agent_author_mappings: {
+    mapping_source: { fields: ['source_owner_wallet_id'], order: 'created_at', value: () => 0 },
+    mapping_agent: { fields: ['agent_wallet_id'], order: 'created_at', value: () => 0 },
+  },
+  service_installs: {
+    install_owner: { fields: ['user_id'], order: 'installed_at', value: () => 0 },
+    install_owner_active: { fields: ['user_id'], order: 'installed_at', value: () => 0,
+      include: data => data.revoked_at === null || data.revoked_at === undefined },
+  },
   human_approval_requests_v1: {
     human_pending_expiry: { fields: ['human_user_id', 'status'], order: 'expires_at_ms' },
     agent_created: { fields: ['agent_wallet_id'], order: 'created_at_ms' },

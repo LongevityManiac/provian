@@ -2,6 +2,7 @@ import { PRIVATE_RANGE_FIELDS, privateRecordRange } from './private-range-index'
 import { PRIVATE_LOOKUP_EXEMPTIONS } from './private-index-exemptions.generated';
 import { orderKeys, PRIVATE_ORDER_FIELD, PRIVATE_ORDER_VIEWS } from './private-order-keys';
 import { bumpThreadCounts, THREAD_COUNTED_FIELD } from './private-thread-counts';
+import { AUTHOR_MAPPINGS_COLLECTION, AUTHOR_MAPPING_COUNTED_FIELD, bumpAuthorMappingCount } from './private-author-mapping-counts';
 import { AsyncLocalStorage } from 'async_hooks';
 import { METER_KEY_PAGES, meterKeyPointer } from '../meter/meter-key-pages';
 import type { MeterActKeyDoc } from '../meter/meter-act-key';
@@ -828,7 +829,9 @@ export function privateFirestore(db:Firestore):Firestore {
    let current=staged.get(k);
    if(!current){
     const data=slot.raw.exists?(slot.data??(slot.known?meta.known!.data:decodePrivateRecord(meta.collection,slot.raw.id,slot.raw.data(),wrapped).data)):{};
-    const before=meta.collection==='commons_threads'&&slot.raw.exists&&slot.raw.get(THREAD_COUNTED_FIELD)===true?data:undefined;
+    const countedField=meta.collection==='commons_threads'?THREAD_COUNTED_FIELD:
+     meta.collection===AUTHOR_MAPPINGS_COLLECTION?AUTHOR_MAPPING_COUNTED_FIELD:undefined;
+    const before=countedField&&slot.raw.exists&&slot.raw.get(countedField)===true?data:undefined;
     current={meta,slot,data,before,exists:slot.raw.exists,created:false,deleted:false};staged.set(k,current);
    }
    const opts=m.kind==='delete'?m.data:m.options;
@@ -872,7 +875,9 @@ export function privateFirestore(db:Firestore):Firestore {
    }
    const physical=slot.raw.exists?slot.raw.ref:(ready?slot.opaque:slot.legacy);
    const countThread=ready&&meta.collection==='commons_threads';
+   const countMapping=ready&&meta.collection===AUTHOR_MAPPINGS_COLLECTION;
    if(countThread)bumpThreadCounts(db,tx,before,exists?data:undefined,privateStorageId);
+   if(countMapping)bumpAuthorMappingCount(db,tx,before,exists?data:undefined,privateStorageId);
    if(!exists){tx.delete(physical);if(slot.duplicate)tx.delete(slot.legacy);continue;}
    if(meta.collection===PRIVATE_GITHUB_WALLET_LINKS&&physical.id!==slot.opaque.id){
     tx.set(slot.opaque,encodePrivateRecord(meta.collection,meta.id,data));
@@ -881,6 +886,7 @@ export function privateFirestore(db:Firestore):Firestore {
    }
    const payload=ready||slot.raw.data()?._provian_store===1?encodePrivateRecord(meta.collection,meta.id,data):data;
    if(countThread)payload[THREAD_COUNTED_FIELD]=true;
+   if(countMapping)payload[AUTHOR_MAPPING_COUNTED_FIELD]=true;
    if(slot.known){
     // Firestore checks this atomically with every sibling create/update. No stale member can
     // be taken, even if a takeover, demotion or another run changed it since the scan.

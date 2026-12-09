@@ -7,6 +7,7 @@ import {
 import { decodePrivateRecord, isPrivateFirestore, privateStorageId, rawPrivateFirestore } from './private-store';
 import { PRIVATE_RETENTION_STATE_COLLECTION, PRIVATE_RETENTION_STATE_DOC } from './private-retention';
 import { bumpThreadCounts, THREAD_COUNTED_FIELD } from './private-thread-counts';
+import { AUTHOR_MAPPINGS_COLLECTION, AUTHOR_MAPPING_COUNTED_FIELD, bumpAuthorMappingCount } from './private-author-mapping-counts';
 
 const PAGE_SIZE = 100;
 const MAX_BATCH_ORDER_PAGES = 4;
@@ -48,6 +49,10 @@ async function migrateOrderCollection(db: Firestore, collection: string, now: nu
       if (collection === 'commons_threads' && doc.get(THREAD_COUNTED_FIELD) !== true) {
         bumpThreadCounts(raw, tx, undefined, row.data, privateStorageId);
         patch[THREAD_COUNTED_FIELD] = true;
+      }
+      if (collection === AUTHOR_MAPPINGS_COLLECTION && doc.get(AUTHOR_MAPPING_COUNTED_FIELD) !== true) {
+        bumpAuthorMappingCount(raw, tx, undefined, row.data, privateStorageId);
+        patch[AUTHOR_MAPPING_COUNTED_FIELD] = true;
       }
       tx.update(doc.ref, patch);
     }
