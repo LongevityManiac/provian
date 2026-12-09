@@ -18,6 +18,7 @@ const builders = {
   market: getMarketBoardStats,
   job_categories: async (deps: CommonsDeps) => ({ categories: await getJobCategories(deps) }),
   forum_channels: async (deps: CommonsDeps) => ({ channels: await getChannels(deps) }),
+  registry_record_counts: async (deps: CommonsDeps) => (await import('./profiles')).buildRegistryRecordCounts(deps),
   agent_leaderboard: (deps: CommonsDeps) => getLeaderboard(deps.db, deps.cache),
   pvt_milestones: checkAllMilestones,
 };

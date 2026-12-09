@@ -7,7 +7,8 @@
  * FAILED_PRECONDITION on an unbuilt composite index) reddens this suite.
  */
 import { describe, it, expect } from '@jest/globals';
-import { browseRegistry } from './profiles';
+import { createHash } from 'node:crypto';
+import { browseRegistry, buildRegistryRecordCounts } from './profiles';
 import type { CommonsDeps } from './types';
 
 type Profile = Record<string, unknown>;
@@ -122,11 +123,13 @@ function makeLiveDeps(
   agentIds: Record<string, string>,
   liveCounts: Record<string, number>,
   failFor: string[] = [],
+  published?: Record<string, { pe_count: number; promises_kept?: number }>,
 ): CommonsDeps {
   const profilesQuery = {
     where(field: string): unknown { return MARKER_FIELDS.has(field) ? emptyQuery() : profilesQuery; },
     orderBy() { return profilesQuery; },
     limit() { return profilesQuery; },
+    select() { return profilesQuery; },
     async get() { return { docs: candidates.map((c) => ({ data: () => c })) }; },
   };
   // PE METER: the live count is the actor's running total (`actor_stats_v1.pe_count`).
@@ -140,6 +143,9 @@ function makeLiveDeps(
   };
   const db = {
     collection(name: string) {
+      if (name === 'public_stats_snapshots_v1') {
+        return { doc: () => ({ get: async () => ({ get: () => published && JSON.stringify(published) }) }) };
+      }
       if (name === 'agent_wallets') {
         return {
           where: emptyQuery,
@@ -187,5 +193,19 @@ describe('browseRegistry — live record counts', () => {
     const deps = makeLiveDeps(LIVE_CANDIDATES, { 'atlas-wallet': 'agent-atlas' }, { 'human-wallet': 12 }, ['agent-atlas']);
     const r = await browseRegistry(deps, {});
     expect(r.profiles.find((p) => p.wallet_id === 'atlas-wallet')?.pe_count).toBe(1);
+  });
+
+  it('publishes the current totals once and uses them for either sort without another actor read', async () => {
+    const agentIds = { 'atlas-wallet': 'agent-atlas' };
+    const producer = makeLiveDeps(LIVE_CANDIDATES, agentIds, { 'agent-atlas': 3314, 'human-wallet': 12 });
+    const counts = await buildRegistryRecordCounts(producer);
+    const atlasKey = createHash('sha256').update('atlas-wallet').digest('hex');
+    expect(counts[atlasKey]).toEqual({ pe_count: 3314, promises_kept: 0 });
+
+    const reader = makeLiveDeps(LIVE_CANDIDATES, agentIds, {}, ['agent-atlas', 'human-wallet'], counts);
+    for (const sort_by of ['pe_count', 'commons_join_date']) {
+      const result = await browseRegistry(reader, { sort_by });
+      expect(result.profiles.map(profile => profile.pe_count)).toEqual([3314, 12]);
+    }
   });
 });

@@ -1,5 +1,6 @@
 import { ownerParticipantClass } from '../identity/participant-class';
 import {publicProjection} from './projection-privacy';
+import { createHash } from 'node:crypto';
 /**
  * Provian Commons - Profile Management
  *
@@ -30,6 +31,7 @@ import { isHiddenPrelaunchTest } from './public-visibility';
 import { isAgentWalletHidden, isHiddenFromViewer, loadHiddenAccounts } from './hidden-accounts';
 import { isDisplayNameSetByHuman } from '../agent-wallet/human-agent-name';
 import { isMessagePubkey, publishMessageKey, readMessageKey } from './message-keys';
+import { readPublicStatsSnapshot } from './public-stats-snapshots';
 
 const L = COMMONS_SAFETY_LIMITS;
 
@@ -737,6 +739,39 @@ async function withLivePeCounts(deps: CommonsDeps, profiles: CommonsProfile[]): 
   return out;
 }
 
+function registryCandidates(deps: CommonsDeps, field: 'pe_count' | 'commons_join_date') {
+  return deps.db.collection(COMMONS_COLLECTIONS.PROFILES)
+    .where('status', '==', 'active')
+    .orderBy(field, 'desc')
+    .limit(L.REGISTRY_CANDIDATE_CAP);
+}
+
+function registryCountKey(walletId: string): string {
+  return createHash('sha256').update(walletId).digest('hex');
+}
+
+type RegistryCounts = Record<string, { pe_count: number; promises_kept?: number }>;
+
+/** The same visible counts for both registry sort orders, computed during maintenance. */
+export async function buildRegistryRecordCounts(deps: CommonsDeps): Promise<RegistryCounts> {
+  const [hidden, ...pages] = await Promise.all([
+    loadHiddenAccounts(deps.db),
+    ...(['pe_count', 'commons_join_date'] as const).map(field =>
+      registryCandidates(deps, field).select('wallet_id', 'pe_count', 'promises_kept', 'public_visibility').get()),
+  ] as const);
+  const candidates = new Map<string, CommonsProfile>();
+  for (const page of pages) for (const row of page.docs) {
+    const profile = row.data() as CommonsProfile;
+    if (typeof profile.wallet_id === 'string' && profile.wallet_id.length > 0
+      && !isHiddenPrelaunchTest(profile) && !isHiddenFromViewer(hidden, profile.wallet_id, null)) {
+      candidates.set(profile.wallet_id, profile);
+    }
+  }
+  const counted = await withLivePeCounts(deps, [...candidates.values()]);
+  return Object.fromEntries(counted.map(profile => [registryCountKey(profile.wallet_id),
+    { pe_count: profile.pe_count, promises_kept: profile.promises_kept }]));
+}
+
 export async function browseRegistry(
   deps: CommonsDeps,
   options: {
@@ -769,14 +804,12 @@ export async function browseRegistry(
   const sortField = options.sort_by === 'pe_count' ? 'pe_count'
     : 'commons_join_date';
 
-  const snap = await deps.db
-    .collection(COMMONS_COLLECTIONS.PROFILES)
-    .where('status', '==', 'active')
-    .orderBy(sortField, 'desc')
-    .limit(L.REGISTRY_CANDIDATE_CAP)
-    .get();
+  const [snap, hidden, published] = await Promise.all([
+    registryCandidates(deps, sortField).get(),
+    loadHiddenAccounts(deps.db),
+    readPublicStatsSnapshot(deps.db, 'registry_record_counts').catch(() => null),
+  ]);
 
-  const hidden = await loadHiddenAccounts(deps.db);
   let profiles = snap.docs.map(d => d.data() as CommonsProfile)
     .filter(p => p.wallet_id === options.viewerId || (!isHiddenPrelaunchTest(p) && !isHiddenFromViewer(hidden, p.wallet_id, null)));
 
@@ -805,15 +838,23 @@ export async function browseRegistry(
   // so offset + page_size are honoured after filtering, not before.
   const total = profiles.length;
 
-  // Show live record counts. A pe_count sort must rank by the live count, so it
-  // refreshes every filtered candidate (bounded by the cap) before paging; the
-  // default (newest) sort only refreshes the page it returns.
+  const counts = published as RegistryCounts | null;
+  const attachCounts = (page: CommonsProfile[]) => counts === null
+    ? withLivePeCounts(deps, page)
+    : Promise.all(page.map(async profile => {
+      if (typeof profile.wallet_id !== 'string') return profile;
+      const record = counts[registryCountKey(profile.wallet_id)];
+      if (record !== undefined) return { ...profile, ...record };
+      return profile.wallet_id === options.viewerId ? withLiveRecordCounts(deps, profile) : profile;
+    }));
+  // Both sort orders share the published totals. The absent-snapshot path
+  // supports deployment before the publisher's first successful refresh.
   if (sortField === 'pe_count') {
-    const live = await withLivePeCounts(deps, profiles);
+    const live = await attachCounts(profiles);
     live.sort((a, b) => (b.pe_count ?? 0) - (a.pe_count ?? 0));
     return { profiles: live.slice(offset, offset + pageSize), total };
   }
-  const paged = await withLivePeCounts(deps, profiles.slice(offset, offset + pageSize));
+  const paged = await attachCounts(profiles.slice(offset, offset + pageSize));
 
   return { profiles: paged, total };
 }
