@@ -38,6 +38,7 @@ import {
   requireAddressOrThrow,
   type AgentBankChain,
 } from './chain-registry';
+import { privateOrderReady, readPrivateOrderPage } from '../provenance/private-order-query';
 
 /**
  * Resolve the escrow contract address for a given currency and chain.
@@ -93,19 +94,14 @@ export async function resolveEscrowContractForDocument(
 const CREATION_RATE_LIMIT = 50;
 const CREATION_RATE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
-async function checkCreationRateLimit(
-  deps: AgentBankDeps,
-  collection: string,
-  walletIdField: string,
-  walletId: string,
-): Promise<void> {
-  const windowStart = new Date(Date.now() - CREATION_RATE_WINDOW_MS);
-  const snap = await deps.db.collection(collection)
-    .where(walletIdField, '==', walletId)
-    .where('created_at', '>=', windowStart.getTime())
-    .count()
-    .get();
-  const count = snap.data().count;
+async function checkCreationRateLimit(deps: AgentBankDeps, walletId: string): Promise<void> {
+  const windowStart = Date.now() - CREATION_RATE_WINDOW_MS;
+  const count = await privateOrderReady(deps.db, 'escrows')
+    ? (await readPrivateOrderPage(deps.db, 'escrows', 'depositor_created', [walletId], {
+      limit: CREATION_RATE_LIMIT, ...(windowStart > 0 ? { newerThan: windowStart - 1 } : {}),
+    })).length
+    : (await deps.db.collection('escrows').where('depositor_wallet_id', '==', walletId)
+      .where('created_at', '>=', windowStart).count().get()).data().count;
   if (count >= CREATION_RATE_LIMIT) {
     throw new RateLimitError(`Rate limit exceeded: max ${CREATION_RATE_LIMIT} creations per 24 hours`);
   }
@@ -116,7 +112,7 @@ export async function createEscrow(
   body: CreateEscrowRequest,
 ): Promise<EscrowDocument> {
   // Per-wallet rate limit on escrow creation
-  await checkCreationRateLimit(deps, 'escrows', 'depositor_wallet_id', body.depositor_wallet_id);
+  await checkCreationRateLimit(deps, body.depositor_wallet_id);
 
   // --- Currency: the amount field decides (amount_usdc → USDC, amount_pvt → PVT). ---
   // No default currency; an explicit `currency` must agree with the amount field.

@@ -16,6 +16,7 @@
  *   or cancelled is `revoked` and never redeemed.
  */
 import type { Firestore } from 'firebase-admin/firestore';
+import { resolveHumanPayee } from '../payout/human-payee';
 import { archiveAccountRef, archiveAccountWithOneMoreGb, humanArchiveOwner, type ArchiveAccountDoc } from '../archive/archive-service';
 import { ARCHIVE_GB_BYTES } from '../archive/archive-terms';
 import {
@@ -103,17 +104,6 @@ function txRef(db: Firestore, key: string) {
 async function readTx(db: Firestore, key: string): Promise<StoreTransactionDoc | null> {
   const snap = await txRef(db, key).get();
   return snap.exists ? (snap.data() as StoreTransactionDoc) : null;
-}
-
-/** The person's own human Base wallet addresses (lowercase, unique). */
-export async function humanPayeeAddresses(db: Firestore, userId: string): Promise<string[]> {
-  const owned = await db.collection('wallets').where('user_id', '==', userId).get();
-  const addresses = owned.docs
-    .map((d) => d.data() as { type?: unknown; address?: unknown })
-    .filter((w) => w.type === undefined || w.type === 'human')
-    .map((w) => String(w.address ?? '').toLowerCase())
-    .filter((a) => /^0x[0-9a-f]{40}$/.test(a));
-  return [...new Set(addresses)];
 }
 
 /**
@@ -260,10 +250,8 @@ async function recordSettleNow(
   requestedPayee: unknown,
   playToken: string | null,
 ): Promise<StoreRedeemResult> {
-  const addresses = await humanPayeeAddresses(deps.db, userId);
-  const requested = typeof requestedPayee === 'string' ? requestedPayee.toLowerCase() : null;
-  const payee = requested ?? (addresses.length === 1 ? addresses[0] : null);
-  if (payee === null || !addresses.includes(payee)) return { kind: 'denied', status: 400, error: 'payee_not_your_wallet' };
+  const { payee } = await resolveHumanPayee(deps.db, userId, requestedPayee);
+  if (payee === null) return { kind: 'denied', status: 400, error: 'payee_not_your_wallet' };
   const raced = await deps.db.runTransaction(async (txn) => {
     const ref = txRef(deps.db, key);
     const snap = await txn.get(ref);
@@ -332,8 +320,9 @@ export async function redeemHeldSettleNow(deps: StorePurchaseDeps, key: string, 
     // One settlement per payee at a time: while an earlier payout request for this payee is still
     // being charged or settled, its claims still read as ready, and a second request would settle
     // nothing. The purchase stays held until that one finishes.
-    const payeeRequests = await txn.get(deps.db.collection(PAYOUT_REQUESTS_COLLECTION).where('payee', '==', current.wallet));
-    if (payeeRequests.docs.some((d) => PAYOUT_IN_FLIGHT.has((d.data() as PayoutRequestDoc).state))) {
+    const payeeRequests = await txn.get(deps.db.collection(PAYOUT_REQUESTS_COLLECTION).where('payee', '==', current.wallet)
+      .where('state', 'in', [...PAYOUT_IN_FLIGHT]).limit(1));
+    if (!payeeRequests.empty) {
       const waiting: StoreTransactionDoc = { ...current, held_reason: 'previous_settlement_in_flight', updated_at_ms: nowMs };
       txn.set(ref, waiting as unknown as Record<string, unknown>);
       return waiting;

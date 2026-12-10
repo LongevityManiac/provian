@@ -1,6 +1,6 @@
 {
   "about": "The Android release runtime classpath (Gradle releaseRuntimeClasspath, external modules) with each module's license and stored text. Written by scripts/oss-notices/refresh-android.mjs; do not edit by hand.",
-  "fingerprint": "sha256:4aa3c78701fbd782a7ee89ce790181a70b775dd96b2981f1e50a3b16d65d0773",
+  "fingerprint": "sha256:c225f98c0fc8969c61cf5b5edd5356dd4d385590e0958e99c139867ae64c04c8",
   "artifacts": [
     {
       "id": "androidx.activity:activity-ktx:1.10.0",

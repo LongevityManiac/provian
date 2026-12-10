@@ -244,7 +244,7 @@ const REVIEWED_REPIN_VERIFIERS = Object.freeze({
 // Advisory handshake invalidation and notify-only events never roll back an
 // economic transition or alter counters when delivery fails.
 const REVIEWED_EXTERNAL_VALUE_BACKEND_PINS = Object.freeze({
-  'provian-backend/src/core/agent-bank/escrow.ts': '2970d523bfe3e6c470ed2e1751b0082c1146a0f3f128eaf7b10ae2484dc6d1ad',
+  'provian-backend/src/core/agent-bank/escrow.ts': '7d5f5e1422aabff585c1dc78b23eca1374edb0c61943c094c26de38cb9ad3c38',
   'provian-backend/src/core/agent-bank/scheduler.ts': '3b3c72c5f347bbf91020785966095ef7d30c81f3a6de99be8c80a4474a0a824b',
 });
 const HISTORICAL_EXTERNAL_VALUE_BACKEND = Object.keys(REVIEWED_EXTERNAL_VALUE_BACKEND_PINS);

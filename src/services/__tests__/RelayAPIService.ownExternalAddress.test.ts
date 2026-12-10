@@ -148,7 +148,7 @@ describe('RelayAPIService.listOwnExternalAddresses', () => {
             { address: '0xdef0000000000000000000000000000000000002', provenAt: 1_790_000_000_000 },
         ]);
         const [endpoint, init] = spy.mock.calls[0] as [string, RequestInit];
-        expect(endpoint).toMatch(/^\/v1\/wallet\/external-addresses\?_=/);
+        expect(endpoint).toMatch(/^\/v1\/wallet\/external-addresses\?page=1&_=/);
         expect(init.method).toBe('GET');
     });
 

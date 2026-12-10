@@ -47,7 +47,7 @@ jest.mock('../core/commons/hidden-accounts', () => ({
 }));
 jest.mock('../core/commons/featured', () => ({
   ...(jest.requireActual('../core/commons/featured') as object),
-  listFeatured: jest.fn(async () => []),
+  listFeaturedPage: jest.fn(async () => ({ featured: [], next_cursor: null })),
 }));
 
 import { createCommonsRouter, serializeHumanJob } from './commons';

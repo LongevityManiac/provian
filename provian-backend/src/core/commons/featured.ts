@@ -23,7 +23,8 @@
  * consumption marker co-created).
  */
 
-import type { Transaction } from 'firebase-admin/firestore';
+import { randomUUID } from 'node:crypto';
+import { Timestamp, type Transaction, type Firestore } from 'firebase-admin/firestore';
 import { generatePE } from '../agent-bank/pe-utils';
 import { ValidationError, NotFoundError, ForbiddenError } from '../agent-bank/errors';
 import type { AgentBankDeps } from '../agent-bank/types';
@@ -42,7 +43,10 @@ import { RAIL_HANDSHAKE_WINDOW_MS } from '../rail/handshake';
 import { resolveSpeechCommitter } from './speech-window';
 import { COMMONS_COLLECTIONS } from './types';
 import { isHiddenPrelaunchTest } from './public-visibility';
-import { isHiddenFromViewer, loadHiddenAccounts } from './hidden-accounts';
+import { computeHiddenAccounts, isHiddenFromViewer, loadHiddenAccounts, loadHiddenAccountsFor, readDocsById } from './hidden-accounts';
+import { hiddenAccountVisibilityRevision } from './hidden-accounts-projection';
+import { isPrivateFirestore } from '../provenance/private-store';
+import { enqueueRelayTask } from '../witnesses/github-task-queue';
 
 export type FeaturedBoard = 'wants' | 'jobs' | 'human_jobs';
 export const FEATURED_BOARDS: readonly FeaturedBoard[] = Object.freeze(['wants', 'jobs', 'human_jobs']);
@@ -104,7 +108,7 @@ export interface FeaturedSlot {
   featured_until: number;
   /** The first live bid's burn (kept for existing readers). */
   burn_id: string;
-  /** Every live bid's burn, in bid order. */
+  /** First page of live burns in bid order. The count and amount cover all live bids. */
   burn_ids: string[];
   bid_count: number;
   /** The first live bid's time — the tie-break. */
@@ -208,6 +212,8 @@ export async function bidFeatured(deps: AgentBankDeps, input: BidFeaturedInput):
 
 /** Every board item names its poster here (wants, the legacy jobs board and the Commons jobs board). */
 const ITEM_OWNER_FIELD = 'poster_wallet_id';
+const FEATURED_READ = { pageSize: 50, burnIds: 50, refreshMs: 60_000, freshnessMs: 6 * 60_000, retireMs: 24 * 3600_000 };
+const FEATURED_SNAPSHOTS = 'commons_featured_snapshots_v1';
 
 /**
  * The board's featured slots : ONE slot per OPEN item, ranked by the SUM of its unexpired
@@ -222,13 +228,124 @@ export async function listFeatured(
   nowMs: number = Date.now(),
   viewerId: string | null = null,
 ): Promise<FeaturedSlot[]> {
+  return (await listFeaturedPage(deps, board, nowMs, viewerId)).featured;
+}
+
+interface FeaturedSnapshot {
+  generation: string;
+  started_at: number;
+  refresh_at_ms: number;
+  expires_at_ms: number;
+  page_count: number;
+  visibility: string;
+}
+
+function featuredHead(db: Firestore, board: FeaturedBoard, viewerId: string | null) {
+  return db.collection(FEATURED_SNAPSHOTS).doc(`${board}:${viewerId ?? ''}`);
+}
+
+function featuredPage(db: Firestore, generation: string, page: number) {
+  return db.collection(FEATURED_SNAPSHOTS).doc(`${generation}:${page}`);
+}
+
+async function loadFeaturedItems(db: Firestore, board: FeaturedBoard, itemIds: string[]) {
+  const collection = FEATURED_BOARD_ITEMS[board].collection;
+  try {
+    return await readDocsById(db, collection, itemIds);
+  } catch {
+    const rows = await Promise.all(itemIds.map(async id => {
+      const doc = await db.collection(collection).doc(id).get().catch(() => null);
+      return [id, doc?.data()] as const;
+    }));
+    return new Map(rows.flatMap(([id, item]) => item ? [[id, item]] : []));
+  }
+}
+
+export async function listFeaturedPage(
+  deps: Pick<AgentBankDeps, 'db'>, board: FeaturedBoard, nowMs: number, viewerId: string | null,
+  cursor?: string,
+): Promise<{ featured: FeaturedSlot[]; next_cursor: string | null; pending?: true }> {
+  const { db } = deps;
+  if (!isPrivateFirestore(db)) return { featured: (await rankFeatured(deps, board, nowMs, viewerId)).slots, next_cursor: null };
+  const audience = viewerId && (await loadHiddenAccountsFor(db, [viewerId])).ids.has(viewerId) ? viewerId : null;
+  const [head, visibility] = await Promise.all([featuredHead(db, board, audience).get(), hiddenAccountVisibilityRevision(db)]);
+  const view = head.data() as FeaturedSnapshot | undefined;
+  const usable = visibility !== null && view?.visibility === visibility && view.expires_at_ms > nowMs;
+  if (!usable || view.refresh_at_ms <= nowMs) {
+    try { await enqueueRelayTask(db, { kind: 'featured_board', id: `${board}:${audience ?? ''}` }); }
+    catch { console.warn('[featured] ranking refresh could not be queued'); }
+  }
+  if (!usable) return { featured: [], next_cursor: null, pending: true };
+  const page = cursor === undefined ? 0 : featuredCursorPage(cursor, view.generation);
+  if (page >= view.page_count) return { featured: [], next_cursor: null };
+  const slots: unknown = (await featuredPage(db, view.generation, page).get()).get('slots');
+  if (!Array.isArray(slots) || slots.length > FEATURED_READ.pageSize) throw new Error('featured_snapshot_invalid');
+  const typed = slots as FeaturedSlot[];
+  const items = await loadFeaturedItems(db, board, typed.map(slot => slot.item_id));
+  if (await hiddenAccountVisibilityRevision(db) !== visibility) return { featured: [], next_cursor: null, pending: true };
+  const featured = typed.filter(slot => {
+    const item = items.get(slot.item_id);
+    return !isHiddenPrelaunchTest(item) && isFeaturedItemOpen(board, item, Date.now());
+  });
+  return { featured, next_cursor: page + 1 < view.page_count ? `${view.generation}:${page + 1}` : null };
+}
+
+function featuredCursorPage(cursor: string, generation: string): number {
+  const match = /^([0-9a-f-]{36}):([1-9][0-9]{0,7})$/.exec(cursor);
+  if (!match || match[1] !== generation) throw new ValidationError('Featured ranking refreshed. Request its first page.');
+  return Number(match[2]);
+}
+
+export async function produceFeaturedSnapshot(db: Firestore, taskId: string): Promise<void> {
+  const [boardId, audience] = taskId.split(':');
+  const board = FEATURED_BOARDS.find(candidate => candidate === boardId);
+  if (!board) throw new Error('featured_board_invalid');
+  const viewerId = audience || null;
+  const visibility = await hiddenAccountVisibilityRevision(db);
+  if (visibility === null) return;
+  const started = Date.now();
+  const head = featuredHead(db, board, viewerId);
+  const prior = await head.get();
+  if (prior.get('visibility') === visibility && Number(prior.get('refresh_at_ms')) > started) return;
+  const { slots, nextExpiry } = await rankFeatured({ db }, board, started, viewerId, true);
+  const generation = randomUUID();
+  const pages = Math.ceil(slots.length / FEATURED_READ.pageSize);
+  for (let page = 0; page < pages; page++) {
+    const first = page * FEATURED_READ.pageSize;
+    const visible = slots.slice(first, first + FEATURED_READ.pageSize)
+      .map(slot => ({ ...slot, burn_ids: slot.burn_ids.slice(0, FEATURED_READ.burnIds) }));
+    await featuredPage(db, generation, page).create({
+      slots: visible, expire_at: Timestamp.fromMillis(Date.now() + FEATURED_READ.retireMs),
+    });
+  }
+  if (await hiddenAccountVisibilityRevision(db) !== visibility) return;
+  const published = Date.now();
+  const expires = Math.min(nextExpiry, published + FEATURED_READ.freshnessMs);
+  if (expires <= published) return;
+  await db.runTransaction(async tx => {
+    const last = await tx.get(head);
+    if (Number(last.get('started_at')) >= started) return;
+    tx.set(head, { generation, started_at: started, refresh_at_ms: Math.min(expires, published + FEATURED_READ.refreshMs),
+      expires_at_ms: expires, page_count: pages, visibility });
+  });
+}
+
+/** Keep the common anonymous views warm even when the board has no readers. */
+export async function refreshPublicFeaturedBoards(db: Firestore): Promise<void> {
+  await Promise.all(FEATURED_BOARDS.map(board => produceFeaturedSnapshot(db, `${board}:`)));
+}
+
+async function rankFeatured(
+  deps: Pick<AgentBankDeps, 'db'>, board: FeaturedBoard, nowMs: number, viewerId: string | null,
+  freshVisibility = false,
+): Promise<{ slots: FeaturedSlot[]; nextExpiry: number }> {
   const snap = await deps.db
     .collection(COMMONS_COLLECTIONS.FEATURED_PLACEMENTS)
     .where('board', '==', board)
     .where('featured_until', '>', nowMs)
     .get();
-  if (snap.empty) return [];
-  const hidden = await loadHiddenAccounts(deps.db);
+  if (snap.empty) return { slots: [], nextExpiry: Infinity };
+  const hidden = await (freshVisibility ? computeHiddenAccounts(deps.db) : loadHiddenAccounts(deps.db));
   const live = snap.docs
     .map((d) => ({ id: d.id, placement: d.data() as FeaturedPlacement }))
     .filter(({ placement }) => typeof placement.item_id === 'string' && placement.item_id !== '')
@@ -245,30 +362,29 @@ export async function listFeatured(
     else byItem.set(p.item_id, [p]);
   }
 
-  const { collection } = FEATURED_BOARD_ITEMS[board];
   const itemIds = [...byItem.keys()];
-  const items = await Promise.all(itemIds.map(async (id) => {
-    try {
-      const s = await deps.db.collection(collection).doc(id).get();
-      return s.exists ? (s.data() as Record<string, unknown>) : undefined;
-    } catch {
-      return undefined;
-    }
-  }));
+  const items = await loadFeaturedItems(deps.db, board, itemIds);
 
   const slots: Array<Omit<FeaturedSlot, 'rank'> & { total: bigint }> = [];
-  itemIds.forEach((id, i) => {
-    if (isHiddenPrelaunchTest(items[i])) return;
-    if (isHiddenFromViewer(hidden, items[i]?.[ITEM_OWNER_FIELD], viewerId)) return;
-    if (!isFeaturedItemOpen(board, items[i], nowMs)) return;
+  let nextExpiry = Infinity;
+  itemIds.forEach(id => {
+    const item = items.get(id);
+    if (isHiddenPrelaunchTest(item)) return;
+    if (isHiddenFromViewer(hidden, item?.[ITEM_OWNER_FIELD], viewerId)) return;
+    if (!isFeaturedItemOpen(board, item, nowMs)) return;
     const bids = byItem.get(id)!;
     const total = bids.reduce((sum, p) => sum + BigInt(p.amount_atomic || '0'), 0n);
+    let lastExpiry = 0;
+    for (const bid of bids) {
+      nextExpiry = Math.min(nextExpiry, bid.featured_until);
+      lastExpiry = Math.max(lastExpiry, bid.featured_until);
+    }
     slots.push({
       item_id: id,
       wallet_id: bids[0].wallet_id,
       amount_atomic: total.toString(),
       total,
-      featured_until: Math.max(...bids.map((p) => p.featured_until)),
+      featured_until: lastExpiry,
       burn_id: bids[0].burn_id,
       burn_ids: bids.map((p) => p.burn_id),
       bid_count: bids.length,
@@ -279,7 +395,7 @@ export async function listFeatured(
     if (a.total !== b.total) return a.total > b.total ? -1 : 1;
     return a.first_bid_at - b.first_bid_at;
   });
-  return slots.map(({ total: _total, ...slot }, i) => ({ rank: i + 1, ...slot }));
+  return { slots: slots.map(({ total: _total, ...slot }, i) => ({ rank: i + 1, ...slot })), nextExpiry };
 }
 
 /** The live featured rank of one item on a board (null when not featured). */

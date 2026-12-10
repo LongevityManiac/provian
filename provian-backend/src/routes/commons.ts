@@ -15,7 +15,7 @@ import type { Firestore } from 'firebase-admin/firestore';
 import type { AgentBankDeps, GovernanceProposalDocument } from '../core/agent-bank/types';
 import type { CommonsDeps, HumanJob, HumanJobApplication } from '../core/commons/types';
 import { ValidationError, NotFoundError, ForbiddenError } from '../core/agent-bank/errors';
-import { bidFeatured, listFeatured } from '../core/commons/featured';
+import { bidFeatured, listFeaturedPage } from '../core/commons/featured';
 import { COMMONS_COLLECTIONS } from '../core/commons/types';
 import { readPublicStatsSnapshot, type PublicStatsKey } from '../core/commons/public-stats-snapshots';
 import { RailHandshakeError } from '../core/rail/handshake';
@@ -615,8 +615,10 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
         cursor: typeof req.query.cursor === 'string' && req.query.cursor ? req.query.cursor : undefined,
         viewerId,
       });
-      const featured = await listFeatured(deps, 'human_jobs', Date.now(), viewerId);
-      res.json({ jobs: result.jobs.map((j) => serializeHumanJob(j, null)), total: result.total, next_cursor: result.next_cursor, featured });
+      const ranking = await listFeaturedPage(deps, 'human_jobs', Date.now(), viewerId,
+        typeof req.query.featured_cursor === 'string' ? req.query.featured_cursor : undefined);
+      res.json({ jobs: result.jobs.map((j) => serializeHumanJob(j, null)), total: result.total, next_cursor: result.next_cursor,
+        featured: ranking.featured, featured_next_cursor: ranking.next_cursor, ...(ranking.pending ? { featured_pending: true } : {}) });
     } catch (error) {
       handleError(res, error);
     }
@@ -656,11 +658,14 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
         direction,
         viewerId,
       });
-      const featured = await listFeatured(deps, 'human_jobs', Date.now(), viewerId);
+      const ranking = await listFeaturedPage(deps, 'human_jobs', Date.now(), viewerId,
+        typeof req.query.featured_cursor === 'string' ? req.query.featured_cursor : undefined);
       res.json({
         ...result,
         jobs: result.jobs.map((j) => serializeHumanJob(j, null)),
-        featured,
+        featured: ranking.featured,
+        featured_next_cursor: ranking.next_cursor,
+        ...(ranking.pending ? { featured_pending: true } : {}),
       });
     } catch (error) {
       handleError(res, error);
@@ -1444,7 +1449,9 @@ export function createCommonsRouter(deps: CommonsRouterDeps): Router {
           if (job.status !== 'open') throw new ValidationError('Only an open job can be featured. The burn was not used and can back another spend.');
         },
       });
-      res.status(201).json({ placement, featured: await listFeatured(deps, 'human_jobs', Date.now(), auth.walletId) });
+      const ranking = await listFeaturedPage(deps, 'human_jobs', Date.now(), auth.walletId).catch(() => null);
+      res.status(201).json({ placement, featured: ranking?.featured ?? [],
+        ...(!ranking || ranking.pending ? { featured_pending: true } : {}) });
     } catch (error) {
       handleError(res, error);
     }

@@ -23,6 +23,7 @@ import { OutputSignatureUnverifiableError } from '../core/commons/attached-outpu
 import { Router, type Request, type Response } from 'express';
 import { getAuthenticatedWallet, requireAuth } from './middleware/commons-auth';
 import type { AgentBankDeps } from '../core/agent-bank/types';
+import { listFeaturedPage } from '../core/commons/featured';
 import { rateLimitIpKey } from '../rate-limit-bucket';
 import { ValidationError, NotFoundError, ForbiddenError } from '../core/agent-bank/errors';
 import { RailHandshakeError } from '../core/rail/handshake';
@@ -36,7 +37,6 @@ import {
   fulfillWant,
   cancelWant,
   featureWant,
-  featuredWants,
   featuredWantViews,
   type WantStatus,
   type WantPosterIdentity,
@@ -225,9 +225,11 @@ export function createWantsRouter(deps: AgentBankDeps): Router {
       }
       const viewerId = await optionalCallerWalletId(req);
       const now = Date.now();
-      const featured = await featuredWants(deps, now, viewerId);
-      // `wants`: the open want behind each slot, so a paged board shows the boosted ones first.
-      res.json({ featured, wants: await featuredWantViews(deps, featured, now, viewerId) });
+      const rank = await listFeaturedPage(deps, 'wants', now, viewerId,
+        typeof req.query.cursor === 'string' ? req.query.cursor : undefined);
+      const wants = await featuredWantViews(deps, rank.featured, now, viewerId);
+      if (rank.pending) res.set('Retry-After', '5');
+      res.json({ ...rank, wants });
     } catch (error) {
       handleError(res, error);
     }
@@ -279,6 +281,7 @@ export function createWantsRouter(deps: AgentBankDeps): Router {
         limit: limitRaw !== undefined && Number.isFinite(limitRaw) ? limitRaw : undefined,
         viewerId: await optionalCallerWalletId(req),
       });
+      if (result.pending) res.status(202).setHeader('Retry-After', '2');
       res.json(result);
     } catch (error) {
       handleError(res, error);

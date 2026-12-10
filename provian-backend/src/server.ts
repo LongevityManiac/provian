@@ -4213,7 +4213,30 @@ app.post('/v1/internal/scheduler/defaults', async (req, res) => {
 // check here, and a burn that fails it is revoked with every relay-held benefit it backs. The
 // in-process finalizer usually lands first; this catches whatever it did not. Runs beside the
 // outbox drain; a failure in one never skips the other.
-app.use('/v1/internal/tasks/github', createGitHubTaskRouter(agentBankDeps));
+app.use('/v1/internal/tasks/github', createGitHubTaskRouter(agentBankDeps, undefined, {
+  afterRelayTask: async task => {
+    if (task.kind === 'want_match') {
+      const { dispatchQueuedWantMatch } = await import('./core/commons/wants');
+      await dispatchQueuedWantMatch(agentBankDeps);
+    }
+  },
+  runRelayTask: async task => {
+    if (task.kind === 'want_match') {
+      const { produceWantMatchSnapshot } = await import('./core/commons/wants');
+      await produceWantMatchSnapshot(agentBankDeps, task.id);
+      return;
+    }
+    if (task.kind === 'featured_board') {
+      const { produceFeaturedSnapshot } = await import('./core/commons/featured');
+      await produceFeaturedSnapshot(db, task.id);
+      return;
+    }
+    const payout = lazyPayoutDeps();
+    if (!payout) throw new Error('payout_worker_unavailable');
+    const { advancePayout } = await import('./core/payout/on-demand-payout');
+    await advancePayout(payout, task.id);
+  },
+}));
 
 async function refreshScheduledNetworkStats(): Promise<void> {
   const [counters, redisCount] = await Promise.all([readNetworkCounters(), cache.get24hPECount()]);
@@ -4263,6 +4286,12 @@ app.post('/v1/internal/scheduler/agent-bank-events', async (req, res) => {
       import('./core/commons/public-stats-snapshots')
         .then(({ refreshPublicStatsSnapshots }) => refreshPublicStatsSnapshots(agentBankDeps))
         .catch((error: unknown) => { console.error('[Scheduler] Public snapshot refresh failed:', error); }),
+      import('./core/commons/featured')
+        .then(({ refreshPublicFeaturedBoards }) => refreshPublicFeaturedBoards(db))
+        .catch((error: unknown) => { console.error('[Scheduler] Featured rankings refresh failed:', error); }),
+      import('./core/commons/wants')
+        .then(({ dispatchQueuedWantMatch }) => dispatchQueuedWantMatch(agentBankDeps))
+        .catch((error: unknown) => { console.error('[Scheduler] Queued want matching dispatch failed:', error); }),
       import('./core/public-record/history-snapshot')
         .then(({ refreshPublicRecordHistory }) => refreshPublicRecordHistory(db))
         .catch((error: unknown) => { console.error('[Scheduler] Public record history refresh failed:', error); }),

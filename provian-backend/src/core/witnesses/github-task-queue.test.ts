@@ -1,8 +1,10 @@
 import { EventEmitter } from 'events';
 import dns from 'dns/promises';
 import https from 'https';
+import type { Firestore } from 'firebase-admin/firestore';
 import { getGcpAccessToken } from '../cloud/google-rest';
-import { enqueueGitHubTask, githubTaskRequest, isGitHubTask, GITHUB_TASK_QUEUE, GITHUB_TASK_ORIGIN, GITHUB_TASK_PATH, GITHUB_TASK_IDENTITY, GITHUB_TASK_AUDIENCE } from './github-task-queue';
+import { enqueueGitHubTask, enqueueRelayTask, githubTaskRequest, isGitHubTask, runAdmittedRelayTask, GITHUB_TASK_QUEUE, GITHUB_TASK_ORIGIN, GITHUB_TASK_PATH, GITHUB_TASK_IDENTITY, GITHUB_TASK_AUDIENCE } from './github-task-queue';
+import { createFakeFirestore } from '../pvt/__test-helpers__/fake-firestore';
 jest.mock('../cloud/google-rest', () => ({ getGcpAccessToken: jest.fn(async () => 'access-token') }));
 const task = { kind: 'receipt' as const, id: 'a'.repeat(64) };
 afterEach(() => { jest.restoreAllMocks(); });
@@ -45,4 +47,29 @@ it('RED: refuses private DNS and missing credentials before making a request', a
   await expect(enqueueGitHubTask(task)).rejects.toThrow('dns_refused'); expect(call).not.toHaveBeenCalled();
   jest.mocked(getGcpAccessToken).mockResolvedValueOnce(null);
   await expect(enqueueGitHubTask(task)).rejects.toThrow('auth_unavailable'); expect(call).not.toHaveBeenCalled();
+});
+
+it('RED: two cold wants cannot occupy two dispatch slots, while a payout still has its own slot', async () => {
+  const db = createFakeFirestore() as unknown as Firestore;
+  const call = transport(200);
+  await enqueueRelayTask(db, { kind: 'want_match', id: 'want_first' });
+  await enqueueRelayTask(db, { kind: 'featured_board', id: 'wants:' });
+  await enqueueRelayTask(db, { kind: 'want_match', id: 'want_second' });
+  expect(call).toHaveBeenCalledTimes(1);
+  await enqueueRelayTask(db, { kind: 'payout_advance', id: `po_${'a'.repeat(40)}` });
+  expect(call).toHaveBeenCalledTimes(2);
+});
+
+it('RED: an issued lease authorizes only its one job and expires after completion', async () => {
+  const db = createFakeFirestore() as unknown as Firestore;
+  transport(200);
+  const work = { kind: 'want_match', id: 'want_requested' } as const;
+  await enqueueRelayTask(db, work);
+  const lease = (await db.collection('system_status').doc('public_views_task_admission').get()).get('lease') as string;
+  const run = jest.fn(async () => {});
+  await expect(runAdmittedRelayTask(db, { ...work, id: 'want_other', lease }, run)).resolves.toBe(false);
+  expect(run).not.toHaveBeenCalled();
+  await expect(runAdmittedRelayTask(db, { ...work, lease }, run)).resolves.toBe(true);
+  await expect(runAdmittedRelayTask(db, { ...work, lease }, run)).resolves.toBe(false);
+  expect(run).toHaveBeenCalledTimes(1);
 });

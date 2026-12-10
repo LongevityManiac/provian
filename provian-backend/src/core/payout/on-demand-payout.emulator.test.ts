@@ -134,6 +134,24 @@ suite('on-demand payout (emulator)', () => {
     expect(written.size).toBe(0);
   });
 
+  it('RED: a ready claim beside a live demotion hold cannot be sold as an immediate payout', async () => {
+    const payee = Wallet.createRandom().address.toLowerCase();
+    const now = Date.now();
+    await seedClaim(payee, `mc_${RUN}_ready`, now - 1_000, '800000000000000000');
+    await seedClaim(payee, `mc_${RUN}_held`, now - 1_000, '900000000000000000');
+    await db.collection('meter_pending_claims_v1').doc(`mc_${RUN}_held`).update({
+      demotion_hold: { hold_id: 'review', reason: 'duplicate', opened_at_ms: now, expires_at_ms: now + 60_000 },
+    });
+    const { chain, submitted } = fakeChain({ gasPriceWei: 6_000_000n });
+    const { deps } = makeDeps(chain, () => ({ kind: 'nothing', cycleId: null }));
+    const args = { payee, payeeKind: 'agent' as const, requestedBy: 'w_held' };
+    await expect(requestPayout(deps, { ...args, paymentHeader: undefined })).resolves.toEqual({ kind: 'payee_held', reason: 'demotion_hold' });
+    const header = await signedPaymentHeader(payer, Math.floor(Date.now() / 1000));
+    await expect(requestPayout(deps, { ...args, paymentHeader: header })).resolves.toEqual({ kind: 'payee_held', reason: 'demotion_hold' });
+    expect(submitted).toHaveLength(0);
+    expect((await db.collection(PAYOUT_REQUESTS_COLLECTION).where('payee', '==', payee).get()).empty).toBe(true);
+  });
+
   it('RED: a wrong signer is refused before the chain', async () => {
     const { chain, submitted } = fakeChain({ gasPriceWei: 6_000_000n });
     const { deps, settled } = makeDeps(chain, () => ({ kind: 'nothing', cycleId: null }));

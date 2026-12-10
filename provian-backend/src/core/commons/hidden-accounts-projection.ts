@@ -26,6 +26,16 @@ export async function observeHiddenAccountVisibility(db: Firestore): Promise<Vis
   return { updatedAt: fence.get('updated_at'), invalidatedAt: current.get('invalidated_at') };
 }
 
+export async function hiddenAccountVisibilityRevision(db: Firestore): Promise<string | null> {
+  const collection = db.collection(MEMBERSHIP);
+  const [head, fence] = await db.getAll(collection.doc('current'), collection.doc('visibility'));
+  const generation: unknown = head.get('generation');
+  const at: unknown = fence.get('updated_at');
+  if (typeof generation !== 'string' || head.get('invalidated_at') !== undefined || !sameFence(head.get('visibility_at'), at)) return null;
+  if (at === undefined) return generation;
+  return at instanceof Timestamp ? `${generation}:${at.seconds}.${at.nanoseconds}` : null;
+}
+
 /** Prepare the membership once for all public readers. Document ids carry only keyed hashes. */
 export async function publishHiddenAccountMembership(db: Firestore, hidden: HiddenAccounts, started: number,
   observed: VisibilityObservation = { updatedAt: undefined, invalidatedAt: undefined }): Promise<void> {

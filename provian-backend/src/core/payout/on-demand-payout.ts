@@ -122,6 +122,7 @@ export interface ReadyWork {
   readonly pointsAtomic: bigint;
   /** Ready claims a demotion in flight holds : a charged payout waits for them. */
   readonly held: number;
+  readonly reserved: number;
 }
 
 /**
@@ -140,7 +141,7 @@ export async function readReadyWork(db: Firestore, payee: string, nowMs: number)
   ]);
   const classes = new Set<string>();
   let points = 0n;
-  let meterMembers = 0;
+  const meterMembers = new Map<string, number>();
   let payoutClaims = 0;
   let held = 0;
   for (const doc of pendingSnap.docs) {
@@ -157,23 +158,29 @@ export async function readReadyWork(db: Firestore, payee: string, nowMs: number)
     // Held by a demotion in flight: the inlet leaves it, so it is not work a payout settles now.
     if (claim.unit !== 'payout' && isDemotionHeld(claim as unknown as Record<string, unknown>, nowMs)) { held += 1; continue; }
     if (claim.unit === 'payout') payoutClaims += 1;
-    else meterMembers += 1;
+    else {
+      const group = `${claim.leg}|${claim.beneficiary_class}`;
+      meterMembers.set(group, (meterMembers.get(group) ?? 0) + 1);
+    }
     classes.add(`${claim.beneficiary_class}`);
     points += readyPoints ?? BigInt(claim.record_points_atomic);
   }
   let ledgerRows = 0;
+  let reserved = 0;
   for (const doc of ledgerSnap.docs) {
-    const row = doc.data() as { lane?: unknown; hold?: unknown; record_points_atomic?: unknown; beneficiary_class?: unknown };
+    const row = doc.data() as { lane?: unknown; hold?: unknown; record_points_atomic?: unknown; beneficiary_class?: unknown; reserved_batch_id?: unknown };
     if (row.lane !== 'standard') continue;
     if (row.hold !== undefined && row.hold !== null) continue;
     if (typeof row.record_points_atomic !== 'string' || !/^[0-9]+$/.test(row.record_points_atomic)) continue;
     ledgerRows += 1;
+    if (typeof row.reserved_batch_id === 'string' && row.reserved_batch_id.length > 0) reserved += 1;
     classes.add(`${String(row.beneficiary_class)}`);
     points += BigInt(row.record_points_atomic);
   }
   // Meter claims reach the kernel as payout claims of up to MAX_PAYOUT_MEMBERS members each.
-  const claims = payoutClaims + Math.ceil(meterMembers / MAX_PAYOUT_MEMBERS) + ledgerRows;
-  return { claims, recipients: Math.max(classes.size, claims > 0 ? 1 : 0), pointsAtomic: points, held };
+  const grouped = [...meterMembers.values()].reduce((sum, count) => sum + Math.ceil(count / MAX_PAYOUT_MEMBERS), 0);
+  const claims = payoutClaims + grouped + ledgerRows;
+  return { claims, recipients: Math.max(classes.size, claims > 0 ? 1 : 0), pointsAtomic: points, held, reserved };
 }
 
 export interface GasQuote {
@@ -280,6 +287,8 @@ export type PayoutPrecheck =
 
 export async function precheckPayout(deps: PayoutDeps, payee: string): Promise<PayoutPrecheck> {
   const work = await readReadyWork(deps.db, payee, deps.now());
+  if (work.held > 0) return { kind: 'payee_held', reason: 'demotion_hold' };
+  if (work.reserved > 0) return { kind: 'payee_held', reason: 'settlement_in_progress' };
   if (work.claims === 0 || work.pointsAtomic === 0n) return { kind: 'nothing_to_pay' };
   // A payee settlement would withhold is never charged for: the fee buys a settlement now.
   const hold = await deps.payeeHold(payee);

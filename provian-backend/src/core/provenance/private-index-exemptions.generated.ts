@@ -63,6 +63,10 @@ export const PRIVATE_LOOKUP_EXEMPTIONS: Readonly<Record<string, readonly string[
     "schema_version",
     "scope_id"
   ],
+  "commons_featured_snapshots_v1": [
+    "*",
+    "expire_at"
+  ],
   "commons_human_job_applications": [
     "body"
   ],
@@ -80,6 +84,9 @@ export const PRIVATE_LOOKUP_EXEMPTIONS: Readonly<Record<string, readonly string[
   ],
   "commons_threads": [
     "body"
+  ],
+  "commons_want_match_snapshots_v1": [
+    "*"
   ],
   "completion_mint_claims": [
     "body",

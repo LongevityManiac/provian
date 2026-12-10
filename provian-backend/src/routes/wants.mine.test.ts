@@ -17,12 +17,15 @@ jest.mock('./middleware/commons-auth', () => ({
 
 const mockListMyWants = jest.fn(async (..._args: unknown[]) => ({ items: [{ want_id: 'want_mine' }], nextCursor: 'next' }));
 const mockGetWant = jest.fn(async (..._args: unknown[]) => ({ want_id: 'want_by_id' }));
+jest.mock('../core/commons/featured', () => ({
+  ...jest.requireActual('../core/commons/featured'),
+  listFeaturedPage: async () => ({ featured: [{ rank: 1, item_id: 'want_boosted' }], next_cursor: null }),
+}));
 jest.mock('../core/commons/wants', () => ({
   __esModule: true,
   ...jest.requireActual('../core/commons/wants'),
   listMyWants: (...args: unknown[]) => mockListMyWants(...args),
   getWant: (...args: unknown[]) => mockGetWant(...args),
-  featuredWants: async () => [{ rank: 1, item_id: 'want_boosted' }],
   featuredWantViews: async (_deps: unknown, slots: { item_id: string }[]) => slots.map((s) => ({ want_id: s.item_id, status: 'open' })),
 }));
 
@@ -91,6 +94,7 @@ describe('GET /v1/wants/featured', () => {
   it('answers the ranked slots and the open want behind each, so a paged board shows them first', async () => {
     const res = await request(app()).get('/v1/wants/featured');
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ featured: [{ rank: 1, item_id: 'want_boosted' }], wants: [{ want_id: 'want_boosted', status: 'open' }] });
+    expect(res.body).toEqual({ featured: [{ rank: 1, item_id: 'want_boosted' }], next_cursor: null,
+      wants: [{ want_id: 'want_boosted', status: 'open' }] });
   });
 });

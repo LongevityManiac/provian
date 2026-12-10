@@ -1,7 +1,7 @@
 import { Router, type Request } from 'express';
 import type { AgentBankDeps } from '../core/agent-bank/types';
 import { processGitHubReceipt, publishGitHubWebhookInboxHealth, GITHUB_INBOX } from '../core/witnesses/github-webhook-inbox';
-import { isGitHubTask } from '../core/witnesses/github-task-queue';
+import { isGitHubTask, isRelayDelivery, runAdmittedRelayTask, type RelayTask } from '../core/witnesses/github-task-queue';
 import { GitHubPrApi } from '../core/witnesses/github-pr-api';
 import { prGateId, PR_GATES_COLLECTION, syncPrGate, type PrGateDeps, type PrGateRow } from '../core/witnesses/github-pr-gate';
 import { finalizeBurn, type BurnFinalityDeps } from '../core/presentation/burn-finality';
@@ -11,11 +11,21 @@ import { PVT_BURN_RECORDS_COLLECTION } from '../core/commons/burn-consumption';
 import { authenticateGitHubWorker as verifyWorker } from './middleware/github-worker-auth';
 
 export function createGitHubTaskRouter(deps: AgentBankDeps, authenticateGitHubWorker: (req: Request) => Promise<boolean> = verifyWorker,
-  overrides: { gate?: PrGateDeps; finalize?: (deps: BurnFinalityDeps, id: string) => Promise<unknown> } = {}): Router {
+  overrides: { gate?: PrGateDeps; finalize?: (deps: BurnFinalityDeps, id: string) => Promise<unknown>;
+    runRelayTask?: (task: RelayTask) => Promise<void>; afterRelayTask?: (task: RelayTask) => Promise<void> } = {}): Router {
   const router = Router();
   router.post('/', async (req, res) => {
     if (!await authenticateGitHubWorker(req)) { res.status(403).json({ error: 'Unauthorized' }); return; }
     const task: unknown = req.body;
+    if (isRelayDelivery(task) && overrides.runRelayTask) {
+      try {
+        if (await runAdmittedRelayTask(deps.db, task, overrides.runRelayTask)) await overrides.afterRelayTask?.(task);
+        res.json({ ok: true });
+      } catch {
+        res.status(503).json({ error: 'relay_task_retry' });
+      }
+      return;
+    }
     if (!isGitHubTask(task)) { res.status(400).json({ error: 'invalid_github_task' }); return; }
     try {
       if (task.kind === 'receipt') {

@@ -416,6 +416,19 @@ describe('a store purchase is granted once, to the account that made it', () => 
     expect(docs(STORE_TRANSACTIONS_COLLECTION)).toHaveLength(1);
   });
 
+  it('RED: store-purchased Settle now stays unspent while the payee has a live demotion hold', async () => {
+    presented = { ...presented, productId: SETTLE };
+    const contributor = `0x${'aa'.repeat(20)}`;
+    const claims = db.collection('meter_pending_claims_v1');
+    const claim = { contributor, state: 'pending', unit: 'act', ready_at_ms: NOW - 1000,
+      record_points_atomic: '1000000000000000000', beneficiary_class: 1 };
+    await claims.doc('ready').set({ ...claim, claim_key: 'ready' });
+    await claims.doc('held').set({ ...claim, claim_key: 'held',
+      demotion_hold: { hold_id: 'review', reason: 'duplicate', opened_at_ms: NOW, expires_at_ms: NOW + 60_000 } });
+    await expect(redeem('user_a', SETTLE)).resolves.toMatchObject({ kind: 'held', transaction: { held_reason: 'demotion_hold' } });
+    expect(docs(PAYOUT_REQUESTS_COLLECTION)).toHaveLength(0);
+  });
+
   it('RED replayed transaction id: the same purchase again credits nothing more', async () => {
     await redeem('user_a', ARCHIVE);
     const again = await redeem('user_a', ARCHIVE);

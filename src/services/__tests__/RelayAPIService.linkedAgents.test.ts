@@ -63,7 +63,7 @@ describe('linked-agent live reads', () => {
         await RelayAPIService.getLinkedAgents();
         await RelayAPIService.getLinkedAgents();
 
-        expect(calls[0].endpoint).toMatch(/^\/v1\/relay\/agent\/sessions\?_=/);
+        expect(calls[0].endpoint).toMatch(/^\/v1\/relay\/agent\/sessions\?page=1&_=/);
         expect(calls[0].options?.cache).toBe('no-store');
         expect((calls[0].options?.headers as Record<string, string>)['Cache-Control']).toBe('no-cache');
         expect(calls[1].endpoint).not.toBe(calls[0].endpoint);
@@ -78,7 +78,7 @@ describe('linked-agent live reads', () => {
 
         await expect(RelayAPIService.getLinkedAgentIdentities({ throwOnError: true }))
             .resolves.toEqual({ linked_agents: [IDENTITY] });
-        expect(endpoint).toMatch(/^\/v1\/relay\/agent\/sessions\?view=identity&_=/);
+        expect(endpoint).toMatch(/^\/v1\/relay\/agent\/sessions\?view=identity&page=1&_=/);
     });
 
     it('keeps the last confirmed full list when a refresh gets a 304 or 503', async () => {

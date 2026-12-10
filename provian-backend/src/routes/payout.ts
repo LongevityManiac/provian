@@ -30,8 +30,9 @@ import {
   type PayoutResponse,
 } from '../core/payout/on-demand-payout';
 import { encodeHeaderJson, PAYOUT_NETWORK, payoutPaymentRequired } from '../core/payout/payout-terms';
+import { resolveHumanPayee } from '../core/payout/human-payee';
+import { enqueueRelayTask, type RelayTask } from '../core/witnesses/github-task-queue';
 
-const WALLETS_COLLECTION = 'wallets';
 const ADDRESS = /^0x[0-9a-f]{40}$/;
 const REQUEST_ID = /^po_[0-9a-f]{40}$/;
 
@@ -43,6 +44,7 @@ export interface PayoutRouterDeps {
   /** Null while the payout gas key or RPC is not configured: every payout route answers 503. */
   readonly payoutDeps: () => PayoutDeps | null;
   readonly publicBaseUrl: string;
+  readonly enqueuePayout?: (task: RelayTask) => Promise<void>;
 }
 
 function respond(res: Response, outcome: PayoutResponse, resourceUrl: string): void {
@@ -73,7 +75,11 @@ function respond(res: Response, outcome: PayoutResponse, resourceUrl: string): v
       res.status(409).json({
         error: 'payee_held',
         reason: outcome.reason,
-        message: 'This payee cannot be settled until its Recourse membership change completes. Nothing was charged; try again once it has.',
+        message: outcome.reason === 'demotion_hold'
+          ? 'Some earnings are being verified. Nothing was charged. Try again when verification is complete.'
+          : outcome.reason === 'settlement_in_progress'
+            ? 'A settlement is already handling these earnings. Nothing was charged.'
+            : 'This payee cannot be settled until its Recourse membership change completes. Nothing was charged. Try again once it has.',
       });
       return;
     case 'waits_for_gas':
@@ -150,18 +156,10 @@ export function createPayoutRouter(deps: PayoutRouterDeps): Router {
       res.status(401).json({ error: 'Authentication required' });
       return;
     }
-    const owned = await deps.db.collection(WALLETS_COLLECTION).where('user_id', '==', userId).get();
-    const addresses = owned.docs
-      .map((d) => d.data() as { type?: unknown; address?: unknown })
-      .filter((w) => w.type === undefined || w.type === 'human')
-      .map((w) => String(w.address ?? '').toLowerCase())
-      .filter((a) => ADDRESS.test(a));
     const body = (req.body ?? {}) as { payee?: unknown; payment?: unknown };
-    const requested = typeof body.payee === 'string' ? body.payee.toLowerCase() : null;
-    const unique = [...new Set(addresses)];
-    const payee = requested ?? (unique.length === 1 ? unique[0] : null);
-    if (payee === null || !unique.includes(payee)) {
-      res.status(400).json({ error: 'payee_not_your_wallet', wallets: unique.length });
+    const { payee, wallets } = await resolveHumanPayee(deps.db, userId, body.payee);
+    if (payee === null) {
+      res.status(400).json({ error: 'payee_not_your_wallet', wallets });
       return;
     }
     const paymentHeader = typeof body.payment === 'string' && body.payment.length > 0
@@ -204,7 +202,14 @@ export function createPayoutRouter(deps: PayoutRouterDeps): Router {
       res.status(404).json({ error: 'not_found' });
       return;
     }
-    res.json(publicPayoutView(await advancePayout(payout, id)));
+    const observed = await advancePayout(payout, id, { settle: false });
+    if (observed.state === 'charged' || observed.state === 'settling') {
+      const task = { kind: 'payout_advance', id } as const;
+      await (deps.enqueuePayout ? deps.enqueuePayout(task) : enqueueRelayTask(deps.db, task)).catch(() => {
+        console.warn('[payout] advance could not be queued; the existing sweep will retry');
+      });
+    }
+    res.json(publicPayoutView(observed));
   });
   router.post('/v1/payout/:request_id/advance', (req, res, next) => {
     const auth = req.headers.authorization ?? '';

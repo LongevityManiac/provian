@@ -23,16 +23,19 @@
  * escrow itself (no parallel escrow path; pitfall #25). A want holds no custody.
  */
 
-import type { Transaction } from 'firebase-admin/firestore';
+import { FieldPath, FieldValue, type Transaction } from 'firebase-admin/firestore';
 import type { AgentBankDeps, AgentDirectoryDocument } from '../agent-bank/types';
 import { generatePE } from '../agent-bank/pe-utils';
 import { bidFeatured, listFeatured, type FeaturedPlacement, type FeaturedSlot } from './featured';
 import { speechWindowParam, type SpeechWindow } from './speech-window';
 import { COMMONS_COLLECTIONS } from './types';
 import { isHiddenPrelaunchTest } from './public-visibility';
-import { isHiddenFromViewer, isListingOwnerHidden, loadHiddenAccounts, type HiddenAccounts } from './hidden-accounts';
+import { isHiddenFromViewer, isListingOwnerHidden, loadHiddenAccounts, loadHiddenAccountsFor, type HiddenAccounts } from './hidden-accounts';
+import { hiddenAccountVisibilityRevision } from './hidden-accounts-projection';
 import { acceptAttachedOutputSignature } from './attached-output-signature';
 import type { OutputSignature } from '../meter/output-signature';
+import { isPrivateFirestore, visitQueryDocuments } from '../provenance/private-store';
+import { enqueueRelayTask, type RelayTask } from '../witnesses/github-task-queue';
 
 /** The demand-side collection. */
 export const COMMONS_WANTS_COLLECTION = 'commons_wants';
@@ -54,6 +57,8 @@ const WANT_LIMITS = {
   maxPageLimit: 100,
   defaultMatchLimit: 20,
   maxMatchLimit: 50,
+  matchFreshnessMs: 60_000,
+  matchWorkPage: 250,
   /** Firestore `array-contains-any` accepts at most 10 comparison values. */
   matchCapabilityQueryCap: 10,
 } as const;
@@ -123,6 +128,7 @@ export interface MatchResult {
   status: WantStatus;
   candidates_considered: number;
   matches: FulfillerMatch[];
+  pending?: true;
 }
 
 export interface WantPosterIdentity {
@@ -556,13 +562,11 @@ export async function featuredWantViews(
   viewerId: string | null = null,
 ): Promise<WantView[]> {
   if (slots.length === 0) return [];
-  const [docs, hidden] = await Promise.all([
-    Promise.all(slots.map(async (slot) => {
+  const docs = await Promise.all(slots.map(async (slot) => {
       const snap = await deps.db.collection(COMMONS_WANTS_COLLECTION).doc(slot.item_id).get();
       return snap.exists ? (snap.data() as WantDocument) : undefined;
-    })),
-    loadHiddenAccounts(deps.db),
-  ]);
+    }));
+  const hidden = await loadHiddenAccountsFor(deps.db, docs.flatMap(doc => doc ? [doc.poster_wallet_id] : []));
   const views: WantView[] = [];
   for (const doc of docs) {
     if (!doc || isHiddenPrelaunchTest(doc)) continue;
@@ -703,7 +707,7 @@ export async function getWant(deps: AgentBankDeps, wantId: string, viewerId: str
 export async function matchWant(
   deps: AgentBankDeps,
   wantId: string,
-  opts: { limit?: number; viewerId?: string | null } = {},
+  opts: { limit?: number; viewerId?: string | null; enqueue?: (task: RelayTask) => Promise<void> } = {},
 ): Promise<MatchResult> {
   const now = Date.now();
   const want = await readVisibleWant(deps, wantId, opts.viewerId ?? null);
@@ -718,35 +722,132 @@ export async function matchWant(
   if (status !== 'open') {
     return { want_id: wantId, status, candidates_considered: 0, matches: [] };
   }
+  if (!isPrivateFirestore(deps.db)) return rankWantMatches(deps, want, limit);
+  const [snapshot, visibility] = await Promise.all([matchSnapshot(deps, wantId).get(), hiddenAccountVisibilityRevision(deps.db)]);
+  const view = snapshot.data() as WantMatchSnapshot | undefined;
+  if (visibility !== null && view?.visibility === visibility && view.want_updated_at === want.updated_at
+    && view.published_at <= now && now - view.published_at < WANT_LIMITS.matchFreshnessMs) {
+    return { want_id: wantId, status, candidates_considered: view.candidates_considered, matches: view.matches.slice(0, limit) };
+  }
+  const task = { kind: 'want_match', id: wantId } as const;
+  await deps.db.runTransaction(async tx => {
+    const ref = matchSnapshot(deps, wantId);
+    const current = await tx.get(ref);
+    if (current.get('queued_at_ms') === undefined) tx.set(ref, { queued_at_ms: now }, { merge: true });
+  });
+  await (opts.enqueue ? opts.enqueue(task) : enqueueRelayTask(deps.db, task)).catch(() => {
+    console.warn('[wants] queued ranking will resume from the scheduler');
+  });
+  return { want_id: wantId, status, candidates_considered: 0, matches: [], pending: true };
+}
 
+interface WantMatchSnapshot {
+  want_updated_at: number;
+  observed_at: number;
+  published_at: number;
+  visibility: string;
+  candidates_considered: number;
+  matches: FulfillerMatch[];
+}
+
+interface WantMatchProgress {
+  readonly want_updated_at: number;
+  readonly visibility: string;
+  readonly after: string;
+  readonly candidates_considered: number;
+  readonly matches: FulfillerMatch[];
+}
+
+function matchSnapshot(deps: Pick<AgentBankDeps, 'db'>, id: string) {
+  return deps.db.collection('commons_want_match_snapshots_v1').doc(id);
+}
+
+export async function dispatchQueuedWantMatch(deps: AgentBankDeps): Promise<void> {
+  if (await hiddenAccountVisibilityRevision(deps.db) === null) return;
+  const head = await deps.db.collection('commons_want_match_snapshots_v1').orderBy('queued_at_ms', 'asc').limit(1).get();
+  const pending = head.docs[0];
+  if (pending) await enqueueRelayTask(deps.db, { kind: 'want_match', id: pending.id });
+}
+
+/** A worker consumes one ordered page of the directory and checkpoints the heap for the next pass. */
+export async function produceWantMatchSnapshot(deps: AgentBankDeps, wantId: string): Promise<void> {
+  const source = deps.db.collection(COMMONS_WANTS_COLLECTION).doc(wantId);
+  const view = matchSnapshot(deps, wantId);
+  const now = Date.now();
+  const [current, previous, visibility] = await Promise.all([source.get(), view.get(), hiddenAccountVisibilityRevision(deps.db)]);
+  const want = current.data() as WantDocument | undefined;
+  if (!want || isHiddenPrelaunchTest(want) || projectStatus(want, now) !== 'open') {
+    if (previous.exists) await view.delete({ lastUpdateTime: previous.updateTime! });
+    return;
+  }
+  if (visibility === null) return;
+  if (previous.get('visibility') === visibility && previous.get('want_updated_at') === want.updated_at
+    && Number(previous.get('published_at')) > now - WANT_LIMITS.matchFreshnessMs) {
+    if (previous.get('queued_at_ms') !== undefined) await view.update({ queued_at_ms: FieldValue.delete() }, { lastUpdateTime: previous.updateTime! });
+    return;
+  }
+  const stored = previous.get('progress') as WantMatchProgress | undefined;
+  const progress = stored?.visibility === visibility && stored.want_updated_at === want.updated_at ? stored : undefined;
+  const ordered = matchCandidates(deps, want, true);
+  const page = await (progress ? ordered.startAfter(progress.after) : ordered).get();
+  const hidden = await loadHiddenAccountsFor(deps.db, page.docs.map(row => row.id));
+  const matches = progress?.matches.slice() ?? [];
+  let considered = progress?.candidates_considered ?? 0;
+  for (const row of page.docs) {
+    const fulfiller = row.data() as AgentDirectoryDocument;
+    if (!hidden.ids.has(row.id) && rankCandidate(want, fulfiller, matches, WANT_LIMITS.maxMatchLimit)) considered++;
+  }
+  if (await hiddenAccountVisibilityRevision(deps.db) !== visibility) return;
+  await deps.db.runTransaction(async tx => {
+    const [live, last] = await Promise.all([tx.get(source), tx.get(view)]);
+    const row = live.data() as WantDocument | undefined;
+    if (!row || isHiddenPrelaunchTest(row) || projectStatus(row, Date.now()) !== 'open' || row.updated_at !== want.updated_at
+      || last.exists !== previous.exists || (last.updateTime && !last.updateTime.isEqual(previous.updateTime!))) return;
+    if (page.size === WANT_LIMITS.matchWorkPage) {
+      tx.set(view, { queued_at_ms: Date.now(), progress: { visibility, want_updated_at: want.updated_at, after: page.docs.at(-1)!.id,
+        matches, candidates_considered: considered } }, { merge: true });
+    } else {
+      tx.set(view, { visibility, observed_at: now, published_at: Date.now(), want_updated_at: want.updated_at,
+        matches, candidates_considered: considered });
+    }
+  });
+}
+
+const compareMatches = (a: FulfillerMatch, b: FulfillerMatch) => (b.score - a.score) || a.wallet_id.localeCompare(b.wallet_id);
+
+function matchCandidates(deps: AgentBankDeps, want: WantDocument, paged = false) {
   // Query the directory for candidates sharing at least one capability with the want.
   // array-contains-any accepts ≤10 values, so cap the probe set (all capabilities are
   // still re-checked in scoreFulfiller, which is the authoritative overlap test).
   const probeCaps = want.capabilities.slice(0, WANT_LIMITS.matchCapabilityQueryCap);
-  const candSnap = await deps.db
-    .collection('agent_directory')
-    .where('capabilities', 'array-contains-any', probeCaps)
-    .get();
+  const candidates = deps.db.collection('agent_directory').where('capabilities', 'array-contains-any', probeCaps);
+  return paged ? candidates.orderBy(FieldPath.documentId()).limit(WANT_LIMITS.matchWorkPage) : candidates;
+}
 
+function rankCandidate(want: WantDocument, fulfiller: AgentDirectoryDocument, matches: FulfillerMatch[], limit: number): boolean {
+  if (fulfiller.wallet_id === want.poster_wallet_id || fulfiller.availability === 'offline' || isHiddenPrelaunchTest(fulfiller)) return false;
+  const scored = scoreFulfiller(want, fulfiller);
+  if (scored !== null) {
+    const insert = matches.findIndex(match => compareMatches(scored, match) < 0);
+    if (insert >= 0) matches.splice(insert, 0, scored);
+    else if (matches.length < limit) matches.push(scored);
+    if (matches.length > limit) matches.pop();
+  }
+  return true;
+}
+
+async function rankWantMatches(deps: AgentBankDeps, want: WantDocument, limit: number): Promise<MatchResult> {
   let considered = 0;
   const matches: FulfillerMatch[] = [];
-  for (const row of candSnap.docs) {
-    const fulfiller = row.data() as AgentDirectoryDocument;
-    // Self-fulfilment guard: the poster can never be a match for its own want.
-    if (fulfiller.wallet_id === want.poster_wallet_id) continue;
-    if (fulfiller.availability === 'offline') continue;
-    considered += 1;
-    const scored = scoreFulfiller(want, fulfiller);
-    if (scored !== null) matches.push(scored);
-  }
-
-  matches.sort((a, b) => (b.score - a.score) || a.wallet_id.localeCompare(b.wallet_id));
+  await visitQueryDocuments(matchCandidates(deps, want), row => {
+    if (rankCandidate(want, row.data() as AgentDirectoryDocument, matches, limit)) considered++;
+  });
 
   return {
-    want_id: wantId,
-    status,
+    want_id: want.want_id,
+    status: 'open',
     candidates_considered: considered,
-    matches: matches.slice(0, limit),
+    matches,
   };
 }
 
