@@ -51,6 +51,33 @@ async function fixture(mode: 'clean' | 'partial' | 'new_batch' | 'broadcast' | '
 }
 
 describe('durable meter anchor recovery (Codex 2026-10-10)', () => {
+  it.each(['nonce_unresolved_settlement_batch', 'nonce_settlement_signer_busy'])(
+    'retains the frozen selection and retries immediately after %s',
+    async reason => {
+      const f = await fixture('clean');
+      f.tomorrow();
+      f.contract.anchorBatch.mockRejectedValueOnce(new Error(reason));
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const first = await runDailyMeterAnchor(f.deps);
+        expect(first).toMatchObject({
+          complete: false, watermark: null,
+          processed: [{ status: 'in_flight', detail: reason, batch_count: 2, proofs_written: 0 }],
+        });
+        const record = f.db.collection(METER_ANCHOR_DAYS_COLLECTION).doc(f.day);
+        const frozen = (await record.get()).data();
+        expect(frozen).toMatchObject({ lease_token: null, selection: { count: 2, tx_hash: null } });
+        const retried = await runDailyMeterAnchor(f.deps);
+        expect(retried).toMatchObject({ complete: true, watermark: f.day });
+        expect(retried.processed[0]).toMatchObject({ status: 'anchored', batch_count: 2, proofs_written: 2 });
+        expect(f.contract.anchorBatch).toHaveBeenCalledTimes(2);
+        expect(f.contract.anchorBatch.mock.calls[0]).toEqual(f.contract.anchorBatch.mock.calls[1]);
+        expect(f.roots.size).toBe(1);
+      } finally {
+        warn.mockRestore();
+      }
+    },
+  );
   it('daily run refuses unfinished confirmation, then publishes the frozen proofs within a minute without rebroadcast',async()=>{
     const f=await fixture('unseen'); f.tomorrow();
     const log=jest.spyOn(console,'warn').mockImplementation(()=>{});

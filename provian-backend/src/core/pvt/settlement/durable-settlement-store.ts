@@ -1925,18 +1925,40 @@ export async function retireIfNeverBroadcastOrphan(
   db: SettlementDb,
   params: { batchId: string; nowMs: number },
 ): Promise<boolean> {
+  return retireNeverBroadcastReservation(db, params);
+}
+
+/** Retire a failed preparation while this worker still owns both leases. A retained private
+ * commitment or recorded attempt must go through the existing reconciliation path. */
+export async function retireFailedBatchPreparation(
+  db: SettlementDb,
+  params: { batchId: string; nowMs: number; workerId: string },
+): Promise<boolean> {
+  return retireNeverBroadcastReservation(db, params);
+}
+
+async function retireNeverBroadcastReservation(
+  db: SettlementDb,
+  params: { batchId: string; nowMs: number; workerId?: string },
+): Promise<boolean> {
   const batchRef = db.collection(SETTLEMENT_BATCHES_COLLECTION).doc(params.batchId.toLowerCase());
   return db.runTransaction<boolean>(async (txn) => {
     const batchSnap = await txn.get(batchRef);
     const batchData = batchSnap.exists ? batchSnap.data() : undefined;
     if (!isBatchDoc(batchData)) return false;
     const batch = batchData as unknown as SettlementBatchDoc;
-    const cycleSnap = await txn.get(db.collection(SETTLEMENT_CYCLES_COLLECTION).doc(batch.cycle_id));
+    const cycleRef = db.collection(SETTLEMENT_CYCLES_COLLECTION).doc(batch.cycle_id);
+    const cycleSnap = await txn.get(cycleRef);
     const cycleData = cycleSnap.exists ? cycleSnap.data() : undefined;
     if (!isCycleDoc(cycleData)) return false;
     const cycle = cycleData as unknown as SettlementCycleDoc;
     if (batch.status !== 'reserved' || batch.applied || batch.attempts.length !== 0) return false;
-    if (cycle.status === 'active') return false;
+    if (params.workerId !== undefined) {
+      if (cycle.status !== 'active' || cycle.lease.owner !== params.workerId
+        || cycle.lease.expires_at_ms <= params.nowMs || batch.membership_issuance_id !== undefined
+        || cycle.next_nonce !== batch.reserved_nonce + 1 || batch.reserved_nonce < cycle.base_nonce
+        || !await holdsSignerLease(db, txn, cycle.signer, params.workerId, params.nowMs)) return false;
+    } else if (cycle.status === 'active') return false;
     if (!await privateIssuanceAllowsTerminal(db, txn, batch, 'released')) return false;
     const memberRefs = batch.members.map((member) => db.collection(CLAIM_LEDGER_COLLECTION)
       .doc(claimKeyOf(member.pe_id, member.leg, member.claim_kind ?? 'act')));
@@ -1945,7 +1967,9 @@ export async function retireIfNeverBroadcastOrphan(
     txn.set(batchRef, {
       ...batch,
       status: 'dead',
-      dead_reason: `${NEVER_BROADCAST_ORPHAN_REASON}: 0 attempts in closed cycle ${cycle.cycle_id} (${cycle.status})`,
+      dead_reason: params.workerId !== undefined
+        ? 'preparation_failed_never_broadcast'
+        : `${NEVER_BROADCAST_ORPHAN_REASON}: 0 attempts in closed cycle ${cycle.cycle_id} (${cycle.status})`,
       updated_at: params.nowMs,
     } as unknown as Record<string, unknown>);
     memberRefs.forEach((ref, index) => {
@@ -1954,6 +1978,9 @@ export async function retireIfNeverBroadcastOrphan(
         txn.set(ref, { reserved_batch_id: null }, { merge: true });
       }
     });
+    if (params.workerId !== undefined) {
+      txn.set(cycleRef, { next_nonce: batch.reserved_nonce, updated_at: params.nowMs }, { merge: true });
+    }
     return true;
   });
 }

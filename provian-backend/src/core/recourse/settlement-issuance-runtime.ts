@@ -30,6 +30,7 @@ const kernelAbi = new Interface(KERNEL_OBSERVATION_ABI);
 const fail = (reason:string):never => { throw Error(`recourse_settlement_execution_${reason}`); };
 /** Why a payee is withheld while its owner changes membership. */
 export const MEMBERSHIP_TRANSITION_PENDING = 'recourse_membership_transition_pending';
+export const ADDRESS_BINDING_PENDING = 'recourse_address_binding_pending';
 /**
  * A recipient cannot be paid right now, through no fault of the batch or of the system: its owner
  * is part-way through joining, leaving or renewing, and until that completes the owner's
@@ -43,6 +44,11 @@ async function ownerTransitionPending(db:Firestore,ownerIdentity:string):Promise
   return (await db.collection(R.owners).doc(ownerIdentity).get()).get('membershipTransition')!=null;
 }
 
+function bindingAfterCheckpoint(row: FirebaseFirestore.DocumentSnapshot, block: number): boolean {
+  const boundBlock: unknown = row.get('boundBlock');
+  return row.get('chainBindingStatus') === 'pending' || (typeof boundBlock === 'number' && boundBlock > block);
+}
+
 /**
  * Whether `address` must be left out of settlement for now: a reason, or null. An address no owner
  * has registered is never withheld. A join or renewal that nothing has signed holds no one: it
@@ -52,8 +58,13 @@ async function ownerTransitionPending(db:Firestore,ownerIdentity:string):Promise
  * while the change is still open afterwards. A reconciliation that cannot finish leaves the payee
  * withheld: its claims stay unsettled backlog and are offered again on the next run.
  */
-export async function issuancePayeeHold(db:Firestore,address:string):Promise<string|null>{
+export async function issuancePayeeHold(
+  db: Firestore, address: string, finalizedBlock = () => createRecourseChainPort().finalizedBlock(),
+): Promise<string | null> {
   const row=await db.collection(R.addresses).doc(address.toLowerCase()).get();
+  if (row.get('chainBindingStatus') === 'pending') return ADDRESS_BINDING_PENDING;
+  const boundBlock: unknown = row.get('boundBlock');
+  if (typeof boundBlock === 'number' && bindingAfterCheckpoint(row, await finalizedBlock())) return ADDRESS_BINDING_PENDING;
   const ownerIdentity:unknown=row.exists?row.get('ownerIdentity'):null;
   if(typeof ownerIdentity!=='string'||!await ownerTransitionPending(db,ownerIdentity))return null;
   try{if(await lapseUnsignedMembershipTransition(db,ownerIdentity)&&!await ownerTransitionPending(db,ownerIdentity))return null;}
@@ -192,9 +203,13 @@ async function planPrivateIssuanceExecution(db:Firestore,parent:SettlementBatchD
   let selected=await finalizedIssuanceDeployment(),policy=await epochPolicy(parent,selected.deployment);
   const id=privateIssuanceBatchId(policy.kernel,parent.batch_id);
     const firstPlan=planSettlementIssuance(parent,policy);
-    await reconcileAddressIssuance(db,firstPlan.recipients.map(r=>r.account));
     const owners=new Set<string>();
-    for(const r of firstPlan.recipients){const row=await db.collection(R.addresses).doc(r.account).get();if(row.exists)owners.add(String(row.get('ownerIdentity')));}
+    for(const r of firstPlan.recipients){
+      const row=await db.collection(R.addresses).doc(r.account).get();
+      if(bindingAfterCheckpoint(row,selected.block))throw new IssuanceRecipientWithheld(ADDRESS_BINDING_PENDING);
+      if(row.exists)owners.add(String(row.get('ownerIdentity')));
+    }
+    await reconcileAddressIssuance(db,firstPlan.recipients.map(r=>r.account));
     for(const owner of owners)await reconcileCurrentPrivateMembership(db,owner);
     selected=await finalizedIssuanceDeployment();policy=await epochPolicy(parent,selected.deployment);
     if(privateIssuanceBatchId(policy.kernel,parent.batch_id)!==id)return fail('stale');
@@ -210,7 +225,13 @@ async function planPrivateIssuanceExecution(db:Firestore,parent:SettlementBatchD
     const unadmitted:UnadmittedIssuanceRecipient[]=[],tickets:MembershipIssuanceTicket[]=[];
     const consents:boolean[]=[];
     for(const r of plan.recipients){
-      const row=await db.collection(R.addresses).doc(r.account).get(),binding=await publicBinding(r.account,deployment);
+      const row=await db.collection(R.addresses).doc(r.account).get();
+      // The binding watcher may have accepted the receipt before the issuance checkpoint
+      // reaches it. Keep only this payee queued until finalized evidence can classify it.
+      if (bindingAfterCheckpoint(row,block)) {
+        throw new IssuanceRecipientWithheld(ADDRESS_BINDING_PENDING);
+      }
+      const binding=await publicBinding(r.account,deployment);
       let consentNonce='0',consenting=false;
       if(!row.exists){
         if(!/^0x0+$/.test(binding))return fail('unknown_binding');

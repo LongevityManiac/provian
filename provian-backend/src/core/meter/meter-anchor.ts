@@ -334,7 +334,14 @@ async function anchorSelection(deps: MeterAnchorDeps, dayKey: string, close: boo
       receiptBlock = receipt?.blockNumber;
     } catch (err) {
       onChain = await readOnChainRoot(peAnchorContract, batchId).catch(() => null);
-      if (onChain === null) throw err; // uncertain broadcast retains selection and lease
+      if (onChain === null) {
+        // Both refusals happen before the nonce journal records or broadcasts this anchor.
+        // Report the frozen selection as waiting for the shared signer.
+        if (err instanceof Error && (err.message === 'nonce_settlement_signer_busy' || err.message === 'nonce_unresolved_settlement_batch')) {
+          return awaitingConfirmation(err.message);
+        }
+        throw err; // An uncertain broadcast retains the selection for reconciliation.
+      }
     }
     onChain = await readOnChainRoot(peAnchorContract, batchId, receiptBlock).catch(() => null);
   }

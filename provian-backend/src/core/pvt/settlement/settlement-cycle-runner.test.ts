@@ -3370,6 +3370,14 @@ describe('member settlement probes',()=>{
     expect(memberBatchProbe).toHaveBeenCalledTimes(mode==='missing'?0:2);
     expect(ledgerRow(h.store,'pe-0001').settled).toBe(false);
     expect(ledgerRow(h.store,'pe-0001').hold).toBeFalsy();
+    // The pre-broadcast refusal cannot leave a reservation blocking the shared anchor signer.
+    expect(ledgerRow(h.store,'pe-0001').reserved_batch_id).toBeNull();
+    const batches = [...h.store.entries()].filter(([key]) => key.startsWith('pvt9_settlement_batches_v1/'));
+    expect(batches.map(([, row]) => row)).toEqual([
+      expect.objectContaining({ status: 'dead', attempts: [], dead_reason: 'preparation_failed_never_broadcast' }),
+    ]);
+    const cycle = h.store.get(`pvt9_settlement_cycles_v1/${h.config.cycleId}`)!;
+    expect(cycle.next_nonce).toBe(cycle.base_nonce);
   });
 });
 

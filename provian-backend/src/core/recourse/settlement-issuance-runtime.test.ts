@@ -1,7 +1,7 @@
 import { Interface } from 'ethers';
 import { issuanceBatchFixture } from './__test-helpers__/issuance-batch-fixture';
 import { a,h,old,pointer } from './__test-helpers__/membership-receipt-fixture';
-import { preparePrivateIssuanceExecution, preparePrivateIssuanceProbe, issuancePayeeHold, IssuanceRecipientWithheld, MEMBERSHIP_TRANSITION_PENDING } from './settlement-issuance-runtime';
+import { preparePrivateIssuanceExecution, preparePrivateIssuanceProbe, issuancePayeeHold, IssuanceRecipientWithheld, ADDRESS_BINDING_PENDING, MEMBERSHIP_TRANSITION_PENDING } from './settlement-issuance-runtime';
 import { currentProtocolDeployment } from '../protocol/runtime';
 import { resolveHistoricalProtocolDeployment } from '../protocol/pointer';
 import { createRecourseChainPort } from './chain-ledger';
@@ -168,4 +168,21 @@ describe('a recipient whose owner has a membership change open',()=>{
   open(s);(reconcileCurrentPrivateMembership as jest.Mock).mockRejectedValueOnce(Error('rpc unavailable'));
   expect(await issuancePayeeHold(s.db,a(3))).toBe(MEMBERSHIP_TRANSITION_PENDING);
  });
+});
+
+test.each([['pending', 1], ['confirmed', 10_000]] as const)(
+ 'RED: a %s binding at block %i withholds only its recipient until the binding is confirmed and finalized', async (status, boundBlock) => {
+  const s=setup(), key=`${R.addresses}/${a(3)}`;
+  s.fake.store.set(key,{...s.fake.store.get(key)!,chainBindingStatus:status,boundBlock});
+  expect(await issuancePayeeHold(s.db,a(3),async()=>100)).toBe(ADDRESS_BINDING_PENDING);
+  expect(await issuancePayeeHold(s.db,a(4),async()=>100)).toBeNull();
+  const refusal=await preparePrivateIssuanceProbe(s.db,s.parent,gas,{}).catch((error:unknown)=>error);
+  expect(refusal).toBeInstanceOf(IssuanceRecipientWithheld);
+  expect(refusal).toMatchObject({reason:ADDRESS_BINDING_PENDING});
+  expect(s.sign).not.toHaveBeenCalled();
+  expect(reconcileCurrentPrivateMembership).not.toHaveBeenCalled();
+  expect(s.fake.store.get(`${P}/${h(600)}`)?.membership_issuance_id).toBeUndefined();
+  s.fake.store.set(key,{...s.fake.store.get(key)!,chainBindingStatus:'confirmed',boundBlock:1});
+  expect(await issuancePayeeHold(s.db,a(3),async()=>100)).toBeNull();
+  await expect(preparePrivateIssuanceProbe(s.db,s.parent,gas,{})).resolves.toMatchObject({target:old[9]});
 });

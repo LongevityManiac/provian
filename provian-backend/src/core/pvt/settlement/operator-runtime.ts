@@ -1,6 +1,7 @@
 import { readSettlementTransaction } from '../../recourse/settlement-transaction-evidence';
 import { finalizeSettlementIssuance, prepareSettlementIssuanceCancellation, reconcileSettlementIssuance } from '../../recourse/settlement-issuance-lifecycle';
 import { preparePrivateIssuanceProbe, preparePrivateIssuanceExecution, issuancePayeeHold, IssuanceRecipientWithheld } from '../../recourse/settlement-issuance-runtime';
+import { createRecourseChainPort } from '../../recourse/chain-ledger';
 import { simulatePrivateIssuanceProbe } from '../../recourse/settlement-issuance-probe';
 import { assertServerNonceWriterActive } from '../../onchain/server-writer-cutover';
 import { recourseForwarderConfig } from '../../recourse/settlement-forwarder';
@@ -172,6 +173,12 @@ export function memoizedPayeeHold(read: (address: string) => Promise<string | nu
     }
     return answer;
   };
+}
+
+function scheduledIssuancePayeeHold(db: Firestore): (address: string) => Promise<string | null> {
+  let checkpoint: Promise<number> | undefined;
+  const finalizedBlock = () => checkpoint ??= createRecourseChainPort().finalizedBlock();
+  return memoizedPayeeHold(address => issuancePayeeHold(db, address, finalizedBlock));
 }
 
 export class OperatorRefusal extends Error {
@@ -871,7 +878,7 @@ export async function runSettlement(
     // A scheduled run leaves a payee whose owner's membership change is open out of selection. An
     // on-demand payout names its one payee and keeps it: its run then stops at the dry run and the
     // paid request waits, rather than completing with nothing selected.
-    ...(payee === undefined ? { payeeHold: memoizedPayeeHold(address => issuancePayeeHold(db as unknown as Firestore, address)) } : {}),
+    ...(payee === undefined ? { payeeHold: scheduledIssuancePayeeHold(db as unknown as Firestore) } : {}),
     db,
     ...(standardPayeeDue ? { standardPayeeDue } : {}),
     chain,

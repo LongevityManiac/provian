@@ -96,6 +96,7 @@ import {
   releaseSignerLease,
   releaseUnusedNonce,
   repairLedgerWritebacks,
+  retireFailedBatchPreparation,
   reserveBatch,
   revertReorgedBatch,
   settleClaimsFromChainEvidence,
@@ -1304,6 +1305,29 @@ interface ResolveContext {
  * FINAL (`judgeReceiptFinality`); a reverted receipt is acted on only at the same depth.
  */
 async function resolveBatch(
+  deps: CycleRunnerDeps,
+  config: CycleRunnerConfig,
+  ctx: ResolveContext,
+  batch: SettlementBatchDoc,
+): Promise<BatchResolution> {
+  try {
+    return await resolveReservedBatch(deps, config, ctx, batch);
+  } catch (error) {
+    // A failed preparation should not strand the shared signer. The retirement transaction
+    // re-reads the leases and reservation. Once private issuance is retained or an attempt is
+    // recorded, only ordinary reconciliation can release it.
+    if (ctx.mode !== 'adopted' && batch.status === 'reserved' && batch.attempts.length === 0
+      && batch.membership_issuance_id === undefined) {
+      const retired = await retireFailedBatchPreparation(deps.db, {
+        batchId: batch.batch_id, nowMs: deps.now(), workerId: config.workerId,
+      }).catch(() => false);
+      if (!retired) deps.log?.('PREPARATION: batch remains subject to durable reconciliation');
+    }
+    throw error;
+  }
+}
+
+async function resolveReservedBatch(
   deps: CycleRunnerDeps,
   config: CycleRunnerConfig,
   ctx: ResolveContext,
