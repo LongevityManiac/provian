@@ -19,7 +19,10 @@
  * - the ordered suffix S is the explicit `orderBy` list, with an inequality field prepended
  * (ascending) when it is not already the first `orderBy`.
  * - no composite is needed when S is empty (single-field indexes merge for equality-only
- * queries), or when E is empty and S has one field.
+ * queries), when S is only `__name__` ascending (the single-field indexes already end in the
+ * ascending document id, so equality-only queries paged by id merge the same way; confirmed
+ * against prod for one and two equality fields), or when E is empty and S has one field.
+ * A descending `__name__` after equality filters still needs a declared index.
  * - otherwise the query is served when indexes of the form [some equality fields…, then S]
  * exist whose equality fields together cover E (Firestore's index merging). A trailing
  * `__name__` in S may be omitted from the index when its direction equals the last field's
@@ -402,6 +405,7 @@ export function needsComposite(shape: QueryShape): boolean {
   const s = orderedSuffix(shape);
   const eqCount = shape.equality.length + shape.contains.length;
   if (s.length === 0) return false;
+  if (s.length === 1 && s[0].field === '__name__' && s[0].direction === 'ASCENDING') return false;
   if (eqCount === 0 && s.length === 1) return false;
   if (eqCount === 0 && s.length === 2 && s[1].field === '__name__' && s[1].direction === s[0].direction) return false;
   return true;

@@ -138,6 +138,20 @@ describe('Firestore composite-index drift — Commons queries vs firestore.index
       expect(needsComposite({ ...base, equality: ['a', 'b'], orderBy: [] })).toBe(false);
       expect(needsComposite({ ...base, equality: [], orderBy: [{ field: 't', direction: 'DESCENDING' }] })).toBe(false);
       expect(needsComposite({ ...base, equality: ['a'], orderBy: [{ field: 't', direction: 'DESCENDING' }] })).toBe(true);
+      // Equality filters paged by ascending document id merge over the single-field indexes.
+      const byId = (direction: 'ASCENDING' | 'DESCENDING') => [{ field: '__name__', direction }];
+      expect(needsComposite({ ...base, equality: ['a'], orderBy: byId('ASCENDING') })).toBe(false);
+      expect(needsComposite({ ...base, equality: ['a', 'b'], orderBy: byId('ASCENDING') })).toBe(false);
+    });
+
+    it('RED: a descending document-id page after an equality filter still needs a declared index', () => {
+      const base = { collection: 'c', contains: [], inequality: [], site: 'x' };
+      const shape = { ...base, equality: ['a'], orderBy: [{ field: '__name__', direction: 'DESCENDING' as const }] };
+      expect(needsComposite(shape)).toBe(true);
+      expect(findMissingIndexes([shape], []).map(describeShape)).toEqual(['c [a ==, __name__ DESC] at x']);
+      // An inequality ahead of the id order is not the equality-only case either.
+      const ranged = { ...base, equality: ['a'], inequality: ['t'], orderBy: [{ field: '__name__', direction: 'ASCENDING' as const }] };
+      expect(needsComposite(ranged)).toBe(true);
     });
   });
 });

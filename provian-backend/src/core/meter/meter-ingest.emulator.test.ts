@@ -116,6 +116,8 @@ async function seedAgent(
     await db.collection('wallets').doc(HUMAN_WALLET).set({
       id: HUMAN_WALLET, type: 'human', user_id: HUMAN_USER, address: HUMAN_ADDRESS, status: 'active',
     });
+    // A live account: relay-authored copies recheck the human recipient before writing its mailbox page.
+    await db.collection('auth_secrets').doc(HUMAN_USER).set({ account_deletion_pending: false });
   }
   const { canonicalAgentPeHash } = await import('../agent-wallet/canonical-agent-pe-chain');
   const shareKey = linked ? 'agent_share_bps' : 'operational_reserve_ratio';
