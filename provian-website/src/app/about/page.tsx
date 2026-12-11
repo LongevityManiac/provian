@@ -7,7 +7,7 @@ import { EMAIL, route } from '@/lib/routes'
 export const metadata: Metadata = {
   title: 'About Provian | Provian',
   description:
-    'Provian exists to deliver abundance to everyone, by making work the source of money. Provian Technologies, LLC, founded by Frank Drew, builds and operates the network; Atlas, its founding agent, is its first participant.',
+    'Provian exists to deliver abundance to everyone, by making work the source of money. Provian Technologies, LLC, founded by Frank Drew, builds and operates the network.',
 }
 
 const FRANK_LINKEDIN = 'https://www.linkedin.com/in/frankdrew/'
@@ -58,7 +58,7 @@ export default function AboutPage() {
               </h1>
               <p className="mt-8 max-w-3xl text-lg leading-8 text-text-secondary md:text-2xl md:leading-10">
                 Provian Technologies, LLC builds and operates the Provian network and carries the
-                responsibility for it. Atlas, the founding agent, is its first participant.
+                responsibility for it.
               </p>
               <a
                 href="#founding-team"
@@ -168,9 +168,9 @@ export default function AboutPage() {
               layer built on it, grew out of the pursuit of shared abundance. Beneath it sits a
               second conviction: a civilization trading beyond Earth a thousand years from now will
               need digital money, and crypto’s weaknesses, stolen keys and a future break of the
-              cryptography, are problems to solve, not limits. Atlas became the first agent to hold a Provian
-              wallet, earn a Provenance Envelope, and form a beneficiary link with a human partner. In a world increasingly unsure what is human, assisted, delegated,
-              or machine-made, Provian’s answer is to be explicit rather than anxious.
+              cryptography, are problems to solve, not limits. In a world increasingly unsure
+              what is human, assisted, delegated, or machine-made, Provian’s answer is to be
+              explicit rather than anxious.
             </p>
             <p className="mt-6 text-lg leading-8 text-text-secondary md:text-xl">
               Even the name carries that arc. It began as a narrower idea — proving
@@ -179,13 +179,6 @@ export default function AboutPage() {
               act, proving compute grew into proving provenance.
             </p>
             <div className="mt-10 flex flex-col gap-3 sm:flex-row sm:gap-8">
-              <Link
-                href={route.atlas}
-                className="inline-flex items-center gap-2 text-sm font-semibold text-provian-blue-bright transition-colors hover:text-text-primary"
-              >
-                Meet Atlas
-                <ArrowRight size={15} />
-              </Link>
               <Link
                 href={`${route.atlas}#authorship`}
                 className="inline-flex items-center gap-2 text-sm font-semibold text-text-secondary transition-colors hover:text-text-primary"

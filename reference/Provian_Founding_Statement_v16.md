@@ -2,7 +2,7 @@
 
 ## Founding Statement
 
-*Frank Drew, Founder · With Atlas*
+*Frank Drew, Founder*
 
 Economies are born again and again, and each keeps the rules it was born with long after anyone remembers choosing them. The forty-hour week was set for factory floors nearly a century ago, and most of the world still works it. A new economy is being born now.
 
