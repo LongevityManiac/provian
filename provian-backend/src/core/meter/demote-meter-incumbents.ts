@@ -13,7 +13,8 @@
  * mint). Otherwise this throws `MintOnceClaimRaceError` and the caller falls back
  * to the duplicate path. A pre-fold act claim is voided; a window claim loses the
  * act's entry and points; a pending corroboration top-up of the demoted act is
- * voided with it.
+ * voided with it. An act held because its payee could not be resolved has no
+ * claim yet: its hold is removed, or the payee retry would pay it beside its taker.
  */
 import type { Firestore, Transaction } from 'firebase-admin/firestore';
 import { privateRetentionCollection } from '../provenance/private-retention';
@@ -21,7 +22,7 @@ import { MintOnceClaimRaceError } from '../pvt/mint-once-claim';
 import { actClaimsUncommitted, actTopupsUncommitted, resolveActBaseClaims, resolveActTopupClaims } from './act-claims';
 import { withoutAct } from './meter-claims';
 import { prepareDemotedMeterRetention } from './retire-demoted-meter-keys';
-import { METER_ACT_KEYS_COLLECTION, type MeterPendingClaim } from './meter-store';
+import { METER_ACT_KEYS_COLLECTION, METER_HELD_ACTS_COLLECTION, type MeterPendingClaim } from './meter-store';
 import type { MeterActKeyDoc } from './meter-act-key';
 
 export interface DemotedIncumbent {
@@ -39,8 +40,10 @@ export async function prepareMeterIncumbentDemotion(
   nowMs: number,
 ): Promise<() => void> {
   const demoted = incumbents.filter((d) => d.home === 'meter');
-  const incumbentKeySnaps = await Promise.all(demoted.map((d) =>
-    txn.get(privateRetentionCollection(db, METER_ACT_KEYS_COLLECTION).doc(d.peId))));
+  const keyRefs = demoted.map((d) => privateRetentionCollection(db, METER_ACT_KEYS_COLLECTION).doc(d.peId));
+  const heldRefs = demoted.map((d) => privateRetentionCollection(db, METER_HELD_ACTS_COLLECTION).doc(d.peId));
+  const incumbentKeySnaps = await Promise.all(keyRefs.map((ref) => txn.get(ref)));
+  const heldSnaps = await Promise.all(heldRefs.map((ref) => txn.get(ref)));
   const incumbentLegs = (await Promise.all(incumbentKeySnaps.map((snap) => (snap.exists
     ? resolveActBaseClaims(db, (ref) => txn.get(ref), snap.data() as MeterActKeyDoc)
     : Promise.resolve([]))))).flat();
@@ -54,6 +57,11 @@ export async function prepareMeterIncumbentDemotion(
   if (!actClaimsUncommitted(incumbentLegs) || !actTopupsUncommitted(incumbentTopups)) throw new MintOnceClaimRaceError();
 
   const deferredWrites: (() => unknown)[] = [];
+  heldSnaps.forEach((held, i) => {
+    if (!held.exists) return;
+    deferredWrites.push(() => txn.delete(heldRefs[i]));
+    if (incumbentKeySnaps[i].exists) deferredWrites.push(() => txn.update(keyRefs[i], { held_reason: null }));
+  });
   const claimOverrides = new Map<string, MeterPendingClaim>();
   // Each claim once (an incumbent's legs never share a claim; two incumbents of one batch can).
   const patched = new Map<string, { ref: FirebaseFirestore.DocumentReference; claim: MeterPendingClaim }>();

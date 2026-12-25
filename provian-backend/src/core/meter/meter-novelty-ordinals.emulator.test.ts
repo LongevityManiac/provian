@@ -540,6 +540,60 @@ suite('novelty ordinals are independent of batch partition (native Firestore)', 
     expect((await rowOf(devicePeId))?.mint_status).toBe('corroborated_duplicate');
   });
 
+  /** The next act to price finds no payee, as a wallet the settlement inlet cannot use does: eligible, and held for its payee. */
+  async function heldForPayee(price: () => Promise<string>): Promise<string> {
+    const inlet = await import('../pvt/settlement/claim-inlet-source');
+    const spy = jest.spyOn(inlet, 'resolvePayee').mockResolvedValue({kind: 'refused', reason: 'payee_wallet_unusable'});
+    const peId = await price().finally(() => spy.mockRestore());
+    expect((await db.collection('meter_held_acts_v1').doc(peId).get()).data()).toMatchObject(
+      {held_reason: 'payee_payee_wallet_unusable', key: {row: {mint_status: 'eligible'}, legs: null}});
+    return peId;
+  }
+  /** Every act of this actor that a payout could still take. */
+  async function payable(d: Device): Promise<string[]> {
+    return (await db.collection('meter_pending_claims_v1').get()).docs.map(doc => doc.data())
+      .filter(claim => claim.actor_id === d.agentId && claim.state === 'pending')
+      .flatMap(claim => claim.acts.map((act: {relay_pe_id: string}) => act.relay_pe_id));
+  }
+
+  it.each(['commit', 'completion'])('a %s held for its payee earns nothing once another witness has taken it over', async kind => {
+    const { retryHeldActPayees } = await import('../pvt/held-act-recovery');
+    const d = await newDevice('tkheld' + kind), sha = fp('tkheld' + kind).slice(0, 40);
+    const release = (tag: string) => relayAct(d, tag, 'escrow_completed', {completionCanonicalId: 'escrow:esc_' + d.deviceId.toLowerCase().replace(/_/g, '-'),
+      economicCanonicalEventId: `8453:0x${fp(tag)}:7`, counterpartyAddress: '0x' + 'c2'.repeat(20), walletAddress: d.address});
+    const incumbent = await heldForPayee(async () => kind === 'commit' ? (await landCommits(d, [sha]))[0]
+      : (await (await release('heldoff')).price()).relay_pe_id);
+    if (kind === 'completion') {
+      await db.collection('meter_act_keys_v1').doc(incumbent).update({'row.completion_witness': 'counterparty_confirmation'});
+      const held = db.collection('meter_held_acts_v1').doc(incumbent), key = (await held.get()).data()!.key;
+      await held.update({key: {...key, row: {...key.row, completion_witness: 'counterparty_confirmation'}}});
+    }
+    const taker = kind === 'commit' ? await push(d, sha) : await release('heldon');
+    expect((await taker.price()).disposition).toBe('eligible');
+    expect(await rowOf(incumbent)).toMatchObject({mint_status: 'corroborated_duplicate'});
+    await retryHeldActPayees(db, {nowMs: NOW + 1000}); // its payee resolves again
+    expect(await payable(d)).toEqual([taker.peId]);
+    expect((await db.collection('meter_held_acts_v1').doc(incumbent).get()).exists).toBe(false);
+    expect((await db.collection('meter_act_keys_v1').doc(incumbent).get()).data()?.held_reason).toBeNull();
+    expect(await rowOf(incumbent)).toMatchObject({mint_status: 'corroborated_duplicate'});
+    const { ECONOMIC_AGGREGATE_COLLECTION } = await import('../pvt/policy/economic-aggregate');
+    const totals = (await db.collection(ECONOMIC_AGGREGATE_COLLECTION).doc(d.agentId).get()).data();
+    expect(totals?.roles?.contributor?.pes_by_mint_status).toEqual({eligible: 1, corroborated_duplicate: 1});
+  });
+
+  it('a commit held for its payee earns once its payee resolves, until another witness takes it over', async () => {
+    const { retryHeldActPayees } = await import('../pvt/held-act-recovery');
+    const d = await newDevice('tkheldonly'), sha = fp('tkheldonly').slice(0, 40);
+    const peId = await heldForPayee(async () => (await landCommits(d, [sha]))[0]);
+    expect(await payable(d)).toEqual([]);
+    await retryHeldActPayees(db, {nowMs: NOW + 1000});
+    expect(await payable(d)).toEqual([peId]);
+    // Released first, then taken over: the claim its release created leaves with it.
+    const taker = await push(d, sha);
+    expect((await taker.price()).disposition).toBe('eligible');
+    expect(await payable(d)).toEqual([taker.peId]);
+  });
+
   it('takeovers in one batch each displace their own incumbent, and one commit is taken over once', async () => {
     const d = await newDevice('tkmany'), shas = [0, 1].map(i => fp('tkmany' + i).slice(0, 40)), incumbents = await landCommits(d, shas);
     const claimsOf = async (id: string) => (await db.collection('meter_pending_claims_v1').get()).docs.map(doc => doc.data())

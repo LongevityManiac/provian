@@ -474,6 +474,32 @@ describe('a confirmed commit resolves the slot as an intake-time confirmed deliv
     expect(promoted.row.economic_snapshot_hash).toBe(row.economic_snapshot_hash);
   });
 
+  it('RED: an incumbent held for its payee leaves its hold when it is taken over, so the payee retry cannot pay it too', async () => {
+    const db = createFakeFirestore();
+    await seedDeviceIncumbent(db, 'pe_device');
+    const live = await rowOf(db, 'pe_device');
+    await db.collection('pe_history').doc('pe_device').delete();
+    const held = 'payee_payee_wallet_unusable';
+    const key = {
+      schema: 'provian.meter-act-key.v1', relay_pe_id: 'pe_device', client_pe_id: 'client_device', pe_hash: 'b'.repeat(64),
+      prev_hash: 'a'.repeat(64), device_id: 'dev_1', batch_hash: 'd'.repeat(64), actor_id: ACTOR, timestamp: live.timestamp,
+      action_type: 'coding_session', row: live, legs: null, unit: 'none', held_reason: held, commit_sha: SHA,
+      side: { statsBump: null, delegation: null, corroborateIncumbentPeId: null, outputDigestsIndexed: false, effect: {} },
+      created_at_ms: 1, expire_at: null,
+    };
+    db.store.set(`${METER_HELD_ACTS_COLLECTION}/pe_device`, { relay_pe_id: 'pe_device', held_reason: held, key, created_at_ms: 1 });
+    db.store.set(`${METER_ACT_KEYS_COLLECTION}/pe_device`, { ...key });
+    const row = await seedHeldAct(db, 'pe_meter');
+    await seedRecord(db, 'pe_meter');
+    const { deps } = depsWith(db, [CONFIRMED]);
+
+    const verdict = await judgePendingEvidenceRow(deps, row, { nowMs: NOW });
+    expect(verdict.forgePromotion?.claim.commit_takeover?.incumbent_pe_id).toBe('pe_device');
+    expect(await applyPendingEvidenceVerdictToHeldAct(asDb(db), row, verdict, { nowMs: NOW }, 'sha256:x')).toBe('promoted');
+    expect(db.store.get(`${METER_ACT_KEYS_COLLECTION}/pe_device`)).toMatchObject({ held_reason: null, row: { mint_status: 'corroborated_duplicate' } });
+    expect(db.store.get(`${METER_HELD_ACTS_COLLECTION}/pe_device`)).toBeUndefined();
+  });
+
   it('a takeover whose release did not land is resumed with the same corroboration', async () => {
     const db = createFakeFirestore();
     const row = await seedHeldAct(db, 'pe_meter');
