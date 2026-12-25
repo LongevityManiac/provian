@@ -1,6 +1,7 @@
 import { isTerminalCompliance } from './core/jurisdiction/compliance-state';
 import { evaluateMintCompliance } from './core/jurisdiction/mint-compliance';
 import { accrualEndedFor } from './core/pvt/accrual-end-line';
+import { stagedTakeoverKey } from './core/meter/batch-takeovers';
 import { BatchPricingCounters, NoveltySealsPausedError, NoveltyCounterConflictError, retryNoveltyConflict } from './core/meter/batch-pricing-counters';
 import { privateRetentionCollection } from './core/provenance/private-retention';
 import {ordinaryHardwareAttestationTier} from './core/hardware/admit';
@@ -1085,7 +1086,8 @@ async function recordPEAccrualAttempt(
             incumbentPeId,
             newBaseWeightBps: resolvedActionPolicy.baseWeightBps,
           });
-          if (witnessAction === 'takeover') {
+          if (witnessAction === 'takeover'
+            && pricingCounters.stagedValue(stagedTakeoverKey(preparedCommitClaim.evidence.claim.claim_id)) === undefined) {
             commitTakeover = prepareCommitTakeoverPlan({
               incumbentClaim: preparedCommitClaim.evidence.claim,
               newOwnerPeId: params.peId,
@@ -1397,7 +1399,8 @@ async function recordPEAccrualAttempt(
             incumbentPeId,
             newWitness: 'onchain_release',
           });
-          if (witnessAction === 'takeover') {
+          if (witnessAction === 'takeover'
+            && pricingCounters.stagedValue(stagedTakeoverKey(preparedCompletionClaim.evidence.claim.claim_id)) === undefined) {
             completionTakeover = prepareCompletionTakeoverPlan({
               incumbentClaim: preparedCompletionClaim.evidence.claim,
               newOwnerPeId: params.peId,

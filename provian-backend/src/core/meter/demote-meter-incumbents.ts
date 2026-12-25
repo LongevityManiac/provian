@@ -28,13 +28,14 @@ export interface DemotedIncumbent {
   readonly peId: string;
   /** Where the incumbent's row lives; only metered incumbents carry meter claims. */
   readonly home: 'meter' | 'legacy' | string;
+  /** The witness that takes the act over; a claim it voids names it. */
+  readonly voidedBy: string;
 }
 
 export async function prepareMeterIncumbentDemotion(
   db: Firestore,
   txn: Transaction,
   incumbents: readonly DemotedIncumbent[],
-  voidedBy: string,
   nowMs: number,
 ): Promise<() => void> {
   const demoted = incumbents.filter((d) => d.home === 'meter');
@@ -64,11 +65,13 @@ export async function prepareMeterIncumbentDemotion(
   for (const entry of patched.values()) {
     const ref = entry.ref;
     let claim = entry.claim;
+    let voidedBy = '';
     // Defense in depth behind the guard above: a claim that has left `pending` is committed to
     // mint and is never trimmed or voided here.
     if (claim.state !== 'pending') throw new MintOnceClaimRaceError();
     for (const d of demoted) {
       if (!claim.acts.some((a) => a.relay_pe_id === d.peId)) continue;
+      voidedBy = d.voidedBy;
       if (claim.unit === 'act') {
         claim = { ...claim, state: 'void' };
         continue;

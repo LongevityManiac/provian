@@ -14,19 +14,6 @@ import {
   inspectPreparedMintOnceClaimInTransaction,
   type MintOnceClaimTransactionDecision,
 } from '../pvt/mint-once-claim';
-import {
-  applyCommitTakeoverDecision,
-  demotedIncumbentRow,
-  inspectPreparedCommitTakeoverInTransaction,
-  type CommitTakeoverDecision,
-} from '../pvt/commit-takeover';
-import {
-  applyCompletionTakeoverDecision,
-  demotedCompletionIncumbentRow,
-  inspectPreparedCompletionTakeoverInTransaction,
-  type CompletionTakeoverDecision,
-} from '../pvt/completion-takeover';
-import { EconomicAggregateWriter } from '../pvt/policy/economic-aggregate';
 import { isContinuityStatsRow } from '../pvt/actor-stats';
 import {
   finalizePendingPolicyObservation,
@@ -42,7 +29,7 @@ import type { BatchPricingCounters } from './batch-pricing-counters';
 import type { BatchOccurrences } from './batch-occurrences';
 import type { SettlementDb } from '../pvt/settlement/durable-settlement-store';
 import { type MeterActLeg } from './meter-claims';
-import { prepareMeterIncumbentDemotion } from './demote-meter-incumbents';
+import { isTakeoverPlan, stagedTakeoverKey, type StagedTakeover } from './batch-takeovers';
 import { actKeyCommitSha, slimActRow, outputTrustKey, type MeterActFacts, type MeterActKeyDoc } from './meter-act-key';
 import {
   expireAt,
@@ -164,6 +151,8 @@ export interface MeterActOutcome {
   readonly receiptNote?: string;
   /** Fresh acts only: what the batch commit writes beside the key (never stored on it). */
   readonly transient?: MeterActTransient;
+  /** Fresh acts only: the claims this act takes over. The batch commit applies them with the seal. */
+  readonly takeovers?: readonly StagedTakeover[];
   /**
    * Retention home: a trust or cross-witness key (`key`), legacy page (`page`), compact batch economics (`batch`), or no act state for chain continuity (`none`).
    */
@@ -237,7 +226,7 @@ export async function sealMeterAct(
   // NOTE: the act key, a held-act record and the pending claims are written by the BATCH commit
   // (one transaction with the device tip), never here: an act is committed exactly when its
   // batch is. This transaction takes only the act's mint-once slots (owned by the relay pe id, so
-  // a retried batch finds them self-owned) and any takeover they carry.
+  // a retried batch finds them self-owned). A takeover changes another act too, so the batch commit applies it.
 
   const built = await buildPEHistoryRow(writeParams);
   const row = slimActRow(built.doc);
@@ -325,7 +314,7 @@ export async function sealMeterAct(
     }
   };
   if (ctx.pricingCounters && ctx.occurrences && built.mintOncePlans.length > 0
-    && built.mintOncePlans.every(p => isAbsentBatchClaim(p) && !p.commit_takeover && !p.completion_takeover)
+    && built.mintOncePlans.every(p => isAbsentBatchClaim(p) && !isTakeoverPlan(p))
     && !writeParams.pending_policy_observation) {
     await rememberClaimSlots();
     const decisions = built.mintOncePlans.map(plan => ({ collection: plan.claim_collection,
@@ -335,61 +324,18 @@ export async function sealMeterAct(
     } });
     ctx.sink({ ...outcomeFromKey(keyDoc, false), key: keyDoc, transient }); return;
   }
-  await db.runTransaction(async (txn) => {
+  const claimPlans = built.mintOncePlans.filter((plan) => !isTakeoverPlan(plan));
+  const takeovers: StagedTakeover[] = built.mintOncePlans.filter(isTakeoverPlan)
+    .map((plan) => ({ plan, takenAtMs: writeParams.timestamp }));
+  if (claimPlans.length > 0 || writeParams.pending_policy_observation) await db.runTransaction(async (txn) => {
     const mintOnceDecisions: MintOnceClaimTransactionDecision[] = [];
-    const takeoverDecisions: CommitTakeoverDecision[] = [];
-    const completionTakeoverDecisions: CompletionTakeoverDecision[] = [];
-    for (const plan of built.mintOncePlans) {
-      if (plan.commit_takeover !== undefined) {
-        takeoverDecisions.push(await inspectPreparedCommitTakeoverInTransaction(db, txn, plan));
-      } else if (plan.completion_takeover !== undefined) {
-        completionTakeoverDecisions.push(await inspectPreparedCompletionTakeoverInTransaction(db, txn, plan));
-      } else {
-        mintOnceDecisions.push(await inspectPreparedMintOnceClaimInTransaction(db, txn, plan));
-      }
-    }
-    // A demoted METERED incumbent's share leaves the claims that carry it, with the takeover: a
-    // pre-fold act claim is voided; a window claim loses the act's entry and
-    // points. on the meter: the incumbent must not have registered — every claim carrying
-    // it must still be `pending` (a claim taken into a payout, registered or settled is committed
-    // to mint, and the legacy ledger probe in `inspectPrepared…` cannot see a meter claim) — or
-    // the takeover is a race the accrual retries into a corroboration of the incumbent.
-    const applyIncumbentDemotion = await prepareMeterIncumbentDemotion(db, txn, [
-      ...takeoverDecisions.map((d) => ({ peId: d.incumbentPeId, home: d.incumbentHandle.home })),
-      ...completionTakeoverDecisions.map((d) => ({ peId: d.incumbentPeId, home: d.incumbentHandle.home })),
-    ], relayPeId, nowMs);
-    // The demotion's aggregate delta lands with the demotion. The taker's own
-    // contribution is applied once per batch by the batch commit.
-    const aggregateWriter = new EconomicAggregateWriter(db, txn, pendingPolicyNow);
-    await aggregateWriter.load([
-      ...takeoverDecisions.flatMap((d) => EconomicAggregateWriter.identitiesOf(d.incumbentBefore)),
-      ...completionTakeoverDecisions.flatMap((d) => EconomicAggregateWriter.identitiesOf(d.incumbentBefore)),
-    ]);
+    for (const plan of claimPlans) mintOnceDecisions.push(await inspectPreparedMintOnceClaimInTransaction(db, txn, plan));
     if (writeParams.pending_policy_observation) {
       pendingPolicyResult = await upsertPendingPolicyObservationInTransaction(
         db, txn, writeParams.pending_policy_observation, pendingPolicyNow,
       );
     }
-
     for (const decision of mintOnceDecisions) applyMintOnceClaimDecision(db, txn, decision, heldReason === null ? ttl : undefined);
-    for (const decision of takeoverDecisions) {
-      applyCommitTakeoverDecision(db, txn, decision, writeParams.timestamp);
-      txn.update(db.collection(decision.claimCollection).doc(decision.claimId), { expire_at: null });
-      aggregateWriter.applyMutation(
-        decision.incumbentBefore as unknown as PEHistoryDocument,
-        demotedIncumbentRow(decision, writeParams.timestamp) as unknown as PEHistoryDocument,
-      );
-    }
-    for (const decision of completionTakeoverDecisions) {
-      applyCompletionTakeoverDecision(db, txn, decision, writeParams.timestamp);
-      txn.update(db.collection(decision.claimCollection).doc(decision.claimId), { expire_at: null });
-      aggregateWriter.applyMutation(
-        decision.incumbentBefore as unknown as PEHistoryDocument,
-        demotedCompletionIncumbentRow(decision, writeParams.timestamp) as unknown as PEHistoryDocument,
-      );
-    }
-    applyIncumbentDemotion();
-    aggregateWriter.commit();
   });
 
   await rememberClaimSlots();
@@ -400,7 +346,9 @@ export async function sealMeterAct(
       console.error('[meter] post-commit pending-policy alert failed', error);
     }
   }
-  ctx.sink({ ...outcomeFromKey(keyDoc, false), key: keyDoc, transient });
+  // Named only now that this act can no longer be retried, so it never finds its own takeover taken.
+  for (const { plan } of takeovers) ctx.pricingCounters?.stageValue(stagedTakeoverKey(plan.evidence.claim.claim_id), relayPeId);
+  ctx.sink({ ...outcomeFromKey(keyDoc, false), key: keyDoc, transient, ...(takeovers.length > 0 ? { takeovers } : {}) });
 }
 
 export function outcomeFromKey(key: MeterActKeyDoc, replay: boolean): MeterActOutcome {

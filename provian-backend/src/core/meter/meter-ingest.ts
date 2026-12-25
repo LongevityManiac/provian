@@ -21,6 +21,7 @@ import { primeBatchCommitClaims, mintOnceClaimDocId, isSparseClaimCollision } fr
 import { actFactsOf } from './meter-act-key';
 import { BatchOccurrences, bindBatchOccurrences } from './batch-occurrences';
 import { BatchPricingCounters, retryNoveltyConflict } from './batch-pricing-counters';
+import { repriceTakeoverRace } from './batch-takeovers';
 import { isSingleLaneActType } from './act-witness-lanes';
 import type { Firestore } from 'firebase-admin/firestore';
 import { recordPEAccrual, type RecordPEAccrualParams } from '../../pvt-accrual';
@@ -221,7 +222,7 @@ export async function ingestMeterBatch(db: Firestore, lane: MeterLane, raw: unkn
     if (!mappings.has(id)) mappings.set(id, lane.mapAct(act, id));
     return mappings.get(id)!;
   } };
-  return retryNoveltyConflict(() => ingestMeterBatchAttempt(db, mappedLane, raw, nowMs));
+  return repriceTakeoverRace(() => retryNoveltyConflict(() => ingestMeterBatchAttempt(db, mappedLane, raw, nowMs)));
 }
 
 async function ingestMeterBatchAttempt(

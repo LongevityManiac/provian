@@ -72,6 +72,7 @@ import type { MeterActKeyDoc } from './meter-act-key';
 import { actPageRef, buildActPages } from './meter-act-pages';
 import { aggregateBatchClaims, aggregateWindowClaims } from './meter-claims';
 import { isChainContinuityRecord, type MeterActOutcome } from './meter-seal';
+import { prepareBatchTakeovers } from './batch-takeovers';
 import {
   HUMAN_DELEGATION_TOTALS_COLLECTION,
   METER_ACT_KEYS_COLLECTION,
@@ -396,6 +397,7 @@ export async function commitMeterBatch(db: Firestore, input: MeterBatchCommitInp
     for (const allocation of allocations) await allocation.inspect(txn);
     const aggregateWriter = new EconomicAggregateWriter(db, txn, acceptedAtMs);
     await aggregateWriter.load(fresh.flatMap((o) => EconomicAggregateWriter.identitiesOf(o.row)));
+    const applyTakeovers = await prepareBatchTakeovers(db, txn, fresh.flatMap((o) => o.takeovers ?? []), aggregateWriter, acceptedAtMs);
     const statsRefs = [...statsByActor.keys()].map((id) => db.collection(ACTOR_STATS_COLLECTION).doc(id));
     const statsSnaps = await Promise.all(statsRefs.map((r) => txn.get(r)));
     // An adverse event counted below is published to the standing feed in this same commit.
@@ -460,6 +462,7 @@ export async function commitMeterBatch(db: Firestore, input: MeterBatchCommitInp
       if (o.home === 'batch') aggregateWriter.detachRetainedProjection(o.row as unknown as PEHistoryDocument);
     }
     applyBatchEconomicTotals(aggregateWriter, economicTotals, 1, false, actorId);
+    applyTakeovers();
     aggregateWriter.commit();
     statsRefs.forEach((ref, i) => {
       let doc: ActorStatsDoc = coerceActorStats(ref.id, statsSnaps[i].exists ? statsSnaps[i].data() : null);

@@ -1,4 +1,5 @@
 import { BatchPricingCounters, retryNoveltyConflict } from './batch-pricing-counters';
+import { repriceTakeoverRace } from './batch-takeovers';
 import { BatchOccurrences, bindBatchOccurrences, relayOccurrenceDigest } from './batch-occurrences';
 import { isSingleLaneActType } from './act-witness-lanes';
 import { newBatchOriginEdges } from '../pvt/origin-pricing-inputs';
@@ -210,7 +211,7 @@ export function relayBatchOf(actorId: string, act: ActRecord): PeBatch {
 export async function priceRelayAct(db: Firestore, intake: RelayActIntake,
   options: { readonly nowMs?: number; readonly record?: (params: RecordPEAccrualParams) => Promise<void> } = {},
 ): Promise<MeterBatchReceipt | null> {
-  return retryNoveltyConflict(() => priceRelayActAttempt(db, intake, options));
+  return repriceTakeoverRace(() => retryNoveltyConflict(() => priceRelayActAttempt(db, intake, options)));
 }
 
 async function priceRelayActAttempt(

@@ -208,8 +208,8 @@ async function prepareTakeoverInTransaction(
 ): Promise<{ readonly decision: CommitTakeoverDecision; readonly applyDemotion: () => void }> {
   const decision = await inspectPreparedCommitTakeoverInTransaction(db, txn, input.facts.claim);
   const applyDemotion = await prepareMeterIncumbentDemotion(db, txn, [
-    { peId: decision.incumbentPeId, home: decision.incumbentHandle.home },
-  ], input.peId, input.nowMs);
+    { peId: decision.incumbentPeId, home: decision.incumbentHandle.home, voidedBy: input.peId },
+  ], input.nowMs);
   return { decision, applyDemotion };
 }
 
