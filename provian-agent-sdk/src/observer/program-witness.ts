@@ -409,11 +409,13 @@ export function readPrograms(file = programWitnessPath()): ProgramWitness[] {
   if (!Array.isArray(raw)) throw new Error('invalid program witness registry');
   return raw.map(v => { const p = parseProgramDescription(v); if (!object(v) || (p.binding !== undefined && !validBinding(p.binding)) || !Number.isSafeInteger(v.setupAtMs) || !object(v.baseline) || !Object.values(v.baseline).every(n => Number.isSafeInteger(n) && Number(n) >= 0)) throw new Error('invalid program witness setup'); return { ...p, setupAtMs: v.setupAtMs as number, baseline: v.baseline as Record<string, number>, ...(typeof v.readyAtMs === 'number' ? {readyAtMs:v.readyAtMs} : {}) }; });
 }
-export function writeLocal(file: string, value: unknown): void {
+export function writeLocal(file: string, value: unknown): void { writeLocalText(file, JSON.stringify(value)); }
+/** Atomically replaces a machine-local file with this JSON text, synced to disk. */
+export function writeLocalText(file: string, json: string): void {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const tmp = file + '.' + process.pid + '.tmp';
   const fd = fs.openSync(tmp, 'w', 0o600);
-  try { fs.writeFileSync(fd, JSON.stringify(value) + '\n'); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  try { fs.writeFileSync(fd, json + '\n'); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
   fs.renameSync(tmp, file);
   fsyncDirectory(path.dirname(file), fs);
 }

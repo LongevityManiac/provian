@@ -208,3 +208,21 @@ it('accepts complete Gemini and Responses envelopes only at the reviewed field a
   expect(witnessHealth(home)[0].state).toBe('format_gap');
   await plugin.stop();
 },20000);
+
+for (const combined of [true,false]) for (const stopped of [true,false]) it(`a Link request and its result ${combined?'in one record':'in two'}: ${stopped?'RED: neither counts when the bound program is gone at the read':'both count while the bound program runs'}`,async()=>{
+  const {home,file,root,registry,describe}=setup();
+  const a=await launch(file,'npm','first');
+  await a.append(message('old'));
+  const seed=describe(a.script);
+  const raw={...seed,session:{...seed.session,responseId:'id',rules:[{kind:'model_response',where:[{path:'kind',equals:'bare'}]},{kind:'tool_call',at:'calls.*',id:'id',name:'name',input:'arguments'},{kind:'tool_result',at:'results.*',id:'id',text:'text'}]}};
+  configureProgram(raw,registry,Date.now(),bindEntry(a.row,root,[a.m.measurement]));
+  let rows:RunningProcess[]=[a.row]; const plugin=new TranscriptPlugin({home,processes:()=>rows});
+  await plugin.init(observer);await plugin.start();await delay(30);await plugin.rescan();
+  const id='lsrq_1AbCdEfGhIjKlMnOpQrStUv';
+  const calls=[{id:'c9',name:'Bash',arguments:{command:'link-cli spend-request retrieve '+id}}];
+  const results=[{id:'c9',text:JSON.stringify({id,object:'spend_request',amount:3500,currency:'usd',merchant_name:'Shop',status:'succeeded'})}];
+  if(combined)await a.append({kind:'bare',id:'buy',calls,results});else{await a.append({kind:'bare',id:'buy',calls});await a.append({kind:'bare',id:'r2',results});}
+  await delay(30);if(stopped)rows=[{pid:1,comm:'init',argv:['init']}];
+  const got:string[]=[];for(let i=0;i<3;i++){await plugin.rescan();got.push(...plugin.drainPEs().map(x=>x.actionType));await delay(30);}
+  await plugin.stop();expect(got.length).toBe(stopped?0:2);
+},20000);

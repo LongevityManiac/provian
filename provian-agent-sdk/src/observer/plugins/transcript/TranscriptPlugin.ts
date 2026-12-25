@@ -27,6 +27,7 @@ import { miss, ongoing, recorded, type Recognition, type RecognitionReport } fro
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
+import { randomUUID } from 'crypto';
 import type { ProvianObserver } from '../../ProvianObserver';
 import type { ObserverPlugin, PECommitOutcome } from '../PluginInterface';
 import type { PluginPE, PluginContribution, SessionState } from '../../types';
@@ -44,7 +45,7 @@ import { sharedTurnLedger, ledgerBeside, responseClaimKeys, type TurnLedger } fr
 import { turnLineageMarkers } from '../../turn-lineage';
 import type { SessionLaneClaim } from '../../agent-lane-wiring';
 import { AGENT_LANE_UNREADABLE_GRACE_MS } from '../../agent-lane-claim';
-import { defaultProcessLister, describedProgramRunning, fileBirthMs, processListReadAt, ProgramSightings, sightingsVerdict, LIVE_CLOCK_SKEW_MS, LIVE_WRITE_LAG_MS, type LivenessRefusal, type ProcessLister, type SightingsState } from '../../running-programs';
+import { defaultProcessLister, describedProgramProcesses, earliestStart, fileBirthMs, processListReadAt, ProgramSightings, sightingsVerdict, LIVE_CLOCK_SKEW_MS, LIVE_WRITE_LAG_MS, type LivenessRefusal, type ProcessLister, type SightingsState } from '../../running-programs';
 interface Response { providerEnvelope?:boolean; program?:string; key:string; start:number; end:number; calls:string[]; names:string[]; model?:string|null; input?:number|null; output?:number|null; provider?:string|null; responseId?:string|null; files?:string[]; cwd?:string|null; origins:NonNullable<PluginPE['input_origins']>; invocations:Record<string,LinkSpendInvocation>; fingerprints:string[];output_digests?:NonNullable<PluginPE['output_digests']>;
  /** Why a record of this response was not written live (absent: every one was). */
  refusal?:LivenessRefusal;
@@ -63,15 +64,20 @@ interface SourceState { identity?:string; cursor:number; checkpoint?:string; rep
  seenMtimeMs?:number;
  /** When the lane last read this source. */
  readAtMs?:number;
+ /** One of its tool-calling records did not tell its own time. */
+ untimed?:boolean;
  /** A source first seen after setup, until it has been read through: its records count only when timed at or after this. */
  firstSight?:{floorMs:number;reason:LivenessRefusal} }
 interface State { recognition?:Record<string,Recognition>; sources:Record<string,SourceState>; pending:Record<string,PluginPE>; responses:Record<string,Response>; closed:Record<string,boolean>; copies:Record<string,boolean>; serial:number; lastReadMs:number;
  /** When the lane's latest pass began: a source first seen in a later pass was created after it. */
  lastPassStartMs?:number;
+ whole?:Whole;
  /** When the lane saw each described program running (see `ProgramSightings`). */
  sightings?:SightingsState;
  /** Link spends witnessed in a result whose program sightings cannot decide them yet. */
  heldSpends?:Record<string,{pe:PluginPE;program:string;times:number[]}> }
+/** A source's state but for when it was last read, which every pass moves. */
+const sourceState=(st:SourceState):string=>JSON.stringify({...st,readAtMs:undefined});
 /** How the records of one read of one source are judged live. */
 interface LiveWindow { readTo:number; floor:number; belowFloor:LivenessRefusal; upper:number; fixed:LivenessRefusal|null }
 /** File times as the liveness rule reads them (a birth time of 0: none). */
@@ -83,6 +89,21 @@ export const TRANSCRIPT_STAMP_SETTLE_MS=2000;
 const READ_SLICE_BYTES=1024*1024;
 /** A file source as last fully read: unchanged while its stamp, cursor and checkpoint all still match. */
 interface FileMark { stamp:FileStamp; cursor:number; checkpoint:string }
+/** A closed response's details are kept this long (its id and fingerprints for good, so it never counts again). */
+export const RESPONSE_DETAIL_RETENTION_MS=48*60*60_000;
+const RESPONSE_PRUNE_INTERVAL_MS=60*60_000;
+/** Which writing of the whole state this is: the state file's identity and how many times it was written. */
+interface Whole { id:string; n:number }
+/**
+ * What every pass moves, kept in its own small file beside the state and synced at the end of each pass, so
+ * the whole state is written only when what was read or decided changed. It extends one writing of the state
+ * (`whole`) and counts for no other.
+ */
+interface PassState { whole:Whole; lastReadMs:number; lastPassStartMs:number; sightings:SightingsState;
+ /** When every SQLite session was last read, but for those in `readAt`. */
+ readAtMs:number; readAt:Record<string,number> }
+/** A SQLite session as last fully read: while its last row and the cursor stay there it holds no new row. */
+interface RowMark { tip:number; cursor:number }
 export interface TranscriptScan { sources:number; unchanged:number; bytesVerified:number; bytesParsed:number }
 const turn=():Promise<void>=>new Promise<void>(resolve=>setImmediate(resolve));
 /** Preserve the local store's primitive identity type: 17 and "17" are distinct. */
@@ -109,6 +130,13 @@ export class TranscriptPlugin implements ObserverPlugin {
  private readonly ledger:()=>TurnLedger;
  private readonly sessionContent:SessionContentLedger;
  private readonly marks=new Map<string,FileMark>();
+ private readonly rowMarks=new Map<string,RowMark>();
+ /** The state holds something its file does not. */
+ private dirty=false;
+ private readonly passPath:string;
+ private prunedAt=-Infinity;
+ /** The record being read: the PEs it made and the turns they witness, handed on and settled once it is written. */
+ private record:{pes:PluginPE[];turns:string[]}|null=null;
  /** On an agent's machine: the claim that makes the session files or the process lane the one that mints. */
  private readonly agentLane:SessionLaneClaim|null;
  private polling:Promise<void>|null=null;
@@ -126,14 +154,21 @@ export class TranscriptPlugin implements ObserverPlugin {
   const home=options.home??os.homedir();this.registry=options.registry??new ProgramWitnessRegistry(programWitnessPath(home));
   this.statePath=options.statePath??path.join(home,'.provian','described-response-state.json');this.sessionContent=options.sessionContent??sessionContentLedgerFor(path.join(path.dirname(this.statePath),'session-content'),home);this.now=options.now??Date.now;this.settleMs=options.stampSettleMs??TRANSCRIPT_STAMP_SETTLE_MS;this.ledger=options.ledger??(options.statePath?ledgerBeside(options.statePath):options.home?ledgerBeside(this.statePath):sharedTurnLedger);
   this.state=fs.existsSync(this.statePath)?JSON.parse(fs.readFileSync(this.statePath,'utf8')):{sources:{},pending:{},responses:{},closed:{},copies:{},serial:0,lastReadMs:0};
+  this.passPath=this.statePath.replace(/\.json$/,'')+'.pass.json';this.restorePass();
   this.state.sightings=ProgramSightings.restore(this.state.sightings??options.sightings);this.sightings=new ProgramSightings(this.state.sightings,TRANSCRIPT_RESCAN_INTERVAL_MS);
   try{const r=JSON.parse(fs.readFileSync(path.join(path.dirname(this.statePath),'witness-action-required.json'),'utf8'));for(const p of r.programs??[])if(typeof p==='string')this.broken.add(p);}catch{/* no outstanding instruction */}
  }
  async init(observer:ProvianObserver):Promise<void>{this.observer=observer;}
- async start():Promise<void>{this.queue=Object.values(this.state.pending);await this.rescan();}
+ async start():Promise<void>{this.queue=Object.values(this.state.pending);this.pairPass();await this.rescan();}
+ /** A state with no pass file of its own yet gets one, written first: until the state names it, it counts for nothing. */
+ private pairPass():void{
+  if(this.state.whole)return;
+  const id=randomUUID();
+  try{this.writePass(this.state.lastPassStartMs??0,{id,n:1});this.state.whole={id,n:0};this.save();}catch{/* the first pass writes both */}
+ }
  async stop():Promise<void>{await this.polling;this.save();}
  async finalize():Promise<void>{this.save();}
- tick(_session:SessionState|null):PluginContribution|null{if(!this.polling&&this.now()-this.lastPoll>=TRANSCRIPT_RESCAN_INTERVAL_MS)void this.rescan();return null;}
+ tick(_session:SessionState|null):PluginContribution|null{try{this.flush();}catch{/* still to be written: the pass writes it, and goes on observing if it cannot */}if(!this.polling&&this.now()-this.lastPoll>=TRANSCRIPT_RESCAN_INTERVAL_MS)void this.rescan();return null;}
  /** One pass over every described store. Passes never overlap; the returned promise settles when the pass is done. */
  rescan():Promise<void>{return this.polling??=this.poll().catch(err=>{this.observer?.log('warn','capture.transcript_pass_failed',{error:err instanceof Error?err.message:String(err)});}).finally(()=>{this.polling=null;});}
  /** What the latest pass cost: sources seen, sources left unread because nothing changed, bytes hashed to verify a prefix, bytes parsed. */
@@ -159,12 +194,14 @@ export class TranscriptPlugin implements ObserverPlugin {
  onCommitted(pe:PluginPE,outcome:PECommitOutcome,replay=false):void{
   if(!pe.idempotencyKey)return;
   if(outcome==='failed'){this.queue.push(pe);return;}
-  const program=pe.metadata?.program;
+  const program=pe.metadata?.program;let recovered=false;
   if(!replay&&outcome==='submitted'&&this.state.pending[pe.idempotencyKey]===pe&&
      pe.actionType==='agent_tool_orchestration'&&typeof program==='string'){
    const w=this.recognition(program);
    const current=this.registry.programs().find(x=>x.program===program);
-   if(current?.binding && pe.windowStart<current.binding.since){delete this.state.pending[pe.idempotencyKey];this.save();return;}
+   if(current?.binding && pe.windowStart<current.binding.since){delete this.state.pending[pe.idempotencyKey];this.touch();return;}
+   // The first capture, or one that ends a gap, is shown by the health check at once.
+   recovered=!w.lastRecorded||w.notRunning>0||w.formatSince!==undefined;
    recorded(w,pe.windowStart);
    if(current?.binding&&!this.broken.has(program))this.registry.captured(program,'transcript',pe.windowStart);
    if(w.formatSince!==undefined&&!this.broken.has(program)&&pe.windowStart>w.formatSince){
@@ -172,11 +209,67 @@ export class TranscriptPlugin implements ObserverPlugin {
     delete w.formatSince;
    }
   }
-  delete this.state.pending[pe.idempotencyKey];this.save();
+  // Otherwise written at the next tick or pass, once for all that were submitted: a crash before then submits them
+  // again under the same key, which the submission already answers as a replay.
+  delete this.state.pending[pe.idempotencyKey];this.touch();
+  if(recovered)this.flush();
  }
- private save():void{writeLocal(this.statePath,this.state);}
+ private save():void{
+  if(this.record){this.dirty=true;return;}
+  // A write that fails leaves the state to be written again, still as the writing after the one on disk.
+  const was=this.state.whole;this.dirty=true;
+  this.state.whole={id:was?.id??randomUUID(),n:(was?.n??0)+1};
+  try{writeLocal(this.statePath,this.state);}catch(err){this.state.whole=was;throw err;}
+  this.dirty=false;
+ }
+ /** The state changed in a way a re-read repeats exactly: written at the next tick, or at the end of the pass. */
+ private touch():void{this.dirty=true;}
+ private flush():void{if(this.dirty)this.save();}
+ /**
+  * One record is one transaction: whatever it decides, its PEs and the cursor past it reach the disk in one
+  * write, and only then are its PEs handed on. So a crash or a failed write never leaves half a record.
+  */
+ private commitRecord(decides:boolean):void{
+  const {pes,turns}=this.record!;this.record=null;
+  if(decides||pes.length)this.flush();
+  this.queue.push(...pes);
+  for(const turn of turns)this.ledger().settle(turn);
+ }
+ /** The end of a pass: the whole state when anything read or decided changed, and always what every pass moves. */
+ private savePass(readAtMs:number):void{
+  this.flush();
+  this.writePass(readAtMs,this.state.whole!);
+ }
+ private writePass(readAtMs:number,whole:Whole):void{
+  const {lastReadMs,lastPassStartMs,sightings}=this.state;
+  const readAt:Record<string,number>={};
+  for(const [name,st] of Object.entries(this.state.sources))if(st.seenMtimeMs===undefined&&st.readAtMs!==undefined&&st.readAtMs!==readAtMs)readAt[name]=st.readAtMs;
+  writeLocal(this.passPath,{whole,lastReadMs,lastPassStartMs:lastPassStartMs??0,sightings:sightings!,readAtMs,readAt} satisfies PassState);
+ }
+ /**
+  * Take up the passes made since the state was last written whole. A state from an earlier release stands by
+  * itself. For any other, a pass file that is missing, damaged, or not this state's leaves unknown what ran
+  * since: no sighting is carried over, so nothing written before this start counts.
+  */
+ private restorePass():void{
+  const whole=this.state.whole;if(!whole)return;
+  let pass:PassState;
+  try{
+   pass=JSON.parse(fs.readFileSync(this.passPath,'utf8')) as PassState;
+   if(pass.whole.id!==whole.id||!(pass.whole.n<=whole.n)||![pass.lastReadMs,pass.lastPassStartMs,pass.readAtMs].every(Number.isFinite)||typeof pass.readAt!=='object'||pass.readAt===null)throw Error('Not this state\'s passes');
+  }catch{this.state.sightings=ProgramSightings.empty();return;}
+  // The state was written whole after that pass, or an earlier release has read on since.
+  if(pass.whole.n<whole.n||pass.lastReadMs<=this.state.lastReadMs)return;
+  this.state.lastReadMs=pass.lastReadMs;this.state.lastPassStartMs=pass.lastPassStartMs;this.state.sightings=pass.sightings;
+  for(const [name,st] of Object.entries(this.state.sources))if(st.seenMtimeMs===undefined&&st.readAtMs!==undefined)st.readAtMs=Math.max(st.readAtMs,pass.readAt[name]??pass.readAtMs);
+ }
+ /** Drop the details of responses closed long ago. A Link request keeps its own, for its result. */
+ private prune():void{
+  const now=this.now();if(now-this.prunedAt<RESPONSE_PRUNE_INTERVAL_MS)return;this.prunedAt=now;
+  for(const [id,r] of Object.entries(this.state.responses))if(this.state.closed[id]&&r.end<now-RESPONSE_DETAIL_RETENTION_MS&&!Object.keys(r.invocations).length){delete this.state.responses[id];this.touch();}
+ }
  private flag(program:string):void{
-  this.recognition(program).formatSince??=this.now();
+  const seen=this.recognition(program);if(seen.formatSince===undefined){seen.formatSince=this.now();this.touch();}
   if(this.broken.has(program))return;
   this.broken.add(program);writeLocal(path.join(path.dirname(this.statePath),'witness-action-required.json'),{instruction:'Your observer cannot parse the current session records. Inspect the real files. Re-describe their response/tool format with provian witness configure --description <local-json-file> --pid <PID> after independent review. Check witness health after a new tool response. The check validates the local data: it refuses a description that leaves a record the observer will read unplaced and names the first one. Keep the observer running. Never declare work or submit PEs.',programs:[...this.broken]});this.observer.log('warn','capture.session_format_broken — re-describe your session store',{program});}
  /** One read of the process table per pass: which described programs (by their process identity) are running. */
@@ -188,13 +281,18 @@ export class TranscriptPlugin implements ObserverPlugin {
   if(procs===null){this.tableUnreadable++;this.sightings.record(this.now(),null);return;}
   const running=new Map<string,boolean>();
   const starts=new Map<string,number>();
+  const runningSince=new Map<string,number>();
   for(const p of programs){
-   if (!p.binding) { running.set(p.program,describedProgramRunning(p,procs)); continue; }
+   if (!p.binding) {
+    const own=describedProgramProcesses(p,procs), since=earliestStart(own);
+    running.set(p.program,own.length>0);if(since!==undefined)runningSince.set(p.program,since);
+    continue;
+   }
    const start=findEntry(p.binding,procs,next=>this.registry.advance(p.program,p.binding!,next));
    running.set(p.program,start!==null);
-   if(start!==null){ starts.set(p.program,start);this.liveSince.set(p.program,start); }
+   if(start!==null){ starts.set(p.program,start);runningSince.set(p.program,start);this.liveSince.set(p.program,start); }
   }
-  this.sightings.record(Math.min(this.now(),processListReadAt(procs)??Infinity),running,starts);
+  this.sightings.record(Math.min(this.now(),processListReadAt(procs)??Infinity),running,starts,runningSince);
  }
  /** Whether one tool-call record's own time shows it written live (null: it does). The program-running
   *  check is made on the whole response, from the sightings (`emit`). */
@@ -252,7 +350,7 @@ export class TranscriptPlugin implements ObserverPlugin {
    const after=await fs.promises.lstat(src.file);
    if(!after.isFile()||after.nlink!==1||!sameFileStamp(src.stamp!,after))continue;
    this.state.sources[prefix+src.source]=st;
-   delete this.state.sources[name];
+   delete this.state.sources[name];this.touch();
    this.marks.delete(name);
   }
  }
@@ -285,6 +383,7 @@ export class TranscriptPlugin implements ObserverPlugin {
     // born after setup (a file with no birth time to read: written since setup); otherwise its bytes are
     // history and it is read on from its end.
     const bornAfterSetup=!known&&!inBaseline&&(times===null||(times.birthMs>0?times.birthMs>=p.setupAtMs:times.mtimeMs>=p.setupAtMs));
+    const before=known?sourceState(this.state.sources[source]):null;
     const st=this.state.sources[source]??={cursor:inBaseline?p.baseline[src.source]:bornAfterSetup?0:src.tip,replay:!inBaseline};
     if(!known&&!inBaseline&&!bornAfterSetup){st.readTo=src.tip;if(times)st.seenMtimeMs=times.mtimeMs;st.readAtMs=passStart;}
     if(!known&&bornAfterSetup){
@@ -297,6 +396,12 @@ export class TranscriptPlugin implements ObserverPlugin {
     const mark=this.marks.get(source);
     if(mark&&src.stamp&&sameFileStamp(mark.stamp,src.stamp)&&mark.cursor===st.cursor&&mark.checkpoint===st.checkpoint){scan.unchanged++;continue;}
     this.marks.delete(source);
+    // A SQLite session whose last row and cursor are those of its last complete read holds no new row. The
+    // checkpoint is checked when the next one comes, so a rewrite is found then: only where each record
+    // tells its own time, since a new record read together with a rewrite is told from the old by its content.
+    const rows=this.rowMarks.get(source);
+    if(rows&&spec.timestamp&&!st.untimed&&rows.tip===src.tip&&rows.cursor===st.cursor){st.readAtMs=passStart;scan.unchanged++;continue;}
+    this.rowMarks.delete(source);
     await turn();
     try {
      // A file source's prefix is hashed once to detect a rewrite; the digest then follows the bytes this pass reads.
@@ -342,6 +447,19 @@ export class TranscriptPlugin implements ObserverPlugin {
       const at=Math.min(ts,this.now());
       if(at<Math.max(p.setupAtMs,this.deviceRegisteredAtMs??0)){st.cursor=row.ordinal;if(row.ordinal>(st.readTo??-1))st.readTo=row.ordinal;continue;}
       const calls=events.filter(e=>e.rule.kind==='tool_call');
+      const past=():void=>{st.cursor=row.ordinal;if(row.ordinal>(st.readTo??-1))st.readTo=row.ordinal;this.touch();};
+      let decides=calls.length>0||events.some(e=>e.rule.kind==='turn_end');
+      const {cursor,readTo,origins}=st;
+      const decide=(id:string):void=>{
+       past();
+       try{this.emit(p,id);}catch(err){
+        // Nothing was decided (the response is open again): the record is still to be read, as it was.
+        if(!this.state.closed[id]){st.cursor=cursor;st.origins=origins;if(readTo===undefined)delete st.readTo;else st.readTo=readTo;}
+        throw err;
+       }
+      };
+      this.record={pes:[],turns:[]};
+      try{
       // Model and token counts: the description's own paths when it names them, otherwise a provider
       // response object the record carries (structure only; never estimated).
       const reading=placed.standard
@@ -357,6 +475,7 @@ export class TranscriptPlugin implements ObserverPlugin {
       const refusal=calls.length?this.liveness(ts,reread,w):null;
       if(calls.length) {
        this.calls+=calls.length;
+       if(normalizeEpoch(valuesAt(row.record,spec.timestamp)[0])===null)st.untimed=true;
        // Without a response id, fragments join the open response; once its turn_end closed it, the next call opens a new one.
        const id=stable!==undefined?'dr_'+hash(p.program+':'+stable)
         :st.response&&spec.atomicResponses===false&&!this.state.closed[st.response]?st.response:'dr_'+hash(p.program+':'+ ++this.state.serial);
@@ -386,7 +505,7 @@ export class TranscriptPlugin implements ObserverPlugin {
         }
         const texts=events.filter(e=>e.rule.kind==='model_response').flatMap(e=>e.rule.text?valuesAt(e.value,e.rule.text):[]).filter((x):x is string=>typeof x==='string');
         if(texts.length)r.output_digests=texts.map(x=>({hash:'sha256:'+hash(x),kind:'response'}));
-        if(spec.atomicResponses!==false)this.emit(p,id);
+        if(spec.atomicResponses!==false)decide(id);
        }
       }
       for(const e of events.filter(e=>e.rule.kind==='tool_result')) {
@@ -397,10 +516,10 @@ export class TranscriptPlugin implements ObserverPlugin {
        if(r&&typeof text==='string') {
         const citations=recognizeOutputSignaturesInText(text).map(sig=>outputCitationOrigin(sig,this.observer.observerDeviceWitness()));
         // A tool result is input to the following model response, not an extra mint.
-        st.origins=mergeInputOrigins(st.origins,citations)??[];
+        st.origins=mergeInputOrigins(st.origins,citations)??[];this.touch();
         const candidate=recognizeLinkSpendInText(text);
         const bound=callId!==undefined?matches.slice().reverse().find(response=>pairLinkSpend(response.invocations[callId],candidate)):undefined;
-        const spend=bound&&pairLinkSpend(bound.invocations[callId!],candidate);
+        const spend=bound&&pairLinkSpend(bound.invocations[callId!],candidate);if(spend)decides=true;
         // A spend is witnessed only from a result written live, for a call written live.
         const spendRefusal=spend?bound!.refusal??this.liveness(ts,reread,w):null;
         if(spendRefusal)this.notLive(p.program,spendRefusal);
@@ -412,11 +531,12 @@ export class TranscriptPlugin implements ObserverPlugin {
        const r=this.state.responses[ended];
        const texts=events.filter(e=>e.rule.kind==='turn_end').flatMap(e=>e.rule.text?valuesAt(e.value,e.rule.text):[]).filter((x):x is string=>typeof x==='string');
        if(r&&!this.state.closed[r.key]&&texts.length)r.output_digests=texts.map(x=>({hash:'sha256:'+hash(x),kind:'response'}));
-       this.emit(p,ended);
+       decide(ended);
       }
-      st.cursor=row.ordinal;if(row.ordinal>(st.readTo??-1))st.readTo=row.ordinal;
-      // State, cursor, pending PE and response ownership are one durable transaction.
-      this.save();
+      if(st.cursor!==row.ordinal)past();
+      // A record that neither calls a tool, ends a turn nor settles a spend is only read again, to the
+      // same end: it is written with the next one that does, or at the end of the pass.
+      }finally{this.commitRecord(decides);}
      }
       if(halted)break;
       if(spec.sqlite){if(read.tip<=from||read.tip>=src.tip)break;from=read.tip;}
@@ -429,10 +549,11 @@ export class TranscriptPlugin implements ObserverPlugin {
      else{if(running)await running.extend(src.file,st.cursor);else running=await FileCheckpoint.open(src.file,st.cursor);st.checkpoint=running.value();}
      if(st.cursor>=src.tip&&src.tip>0)st.replay=false;
      if(!halted && !spec.sqlite)st.identity=sourceIdentity(p,src.stamp);
-     if(!halted){st.readAtMs=readAt;if(times)st.seenMtimeMs=times.mtimeMs;delete st.firstSight;}
+     if(!halted){st.readAtMs=readAt;if(times)st.seenMtimeMs=times.mtimeMs;delete st.firstSight;if(spec.sqlite)this.rowMarks.set(source,{tip:src.tip,cursor:st.cursor});}
      // Only a complete, clean read of a file that has stopped changing may be skipped next pass.
      if(!halted&&src.stamp&&Date.now()-Math.max(src.stamp.mtimeMs,src.stamp.ctimeMs)>=this.settleMs)this.marks.set(source,{stamp:src.stamp,cursor:st.cursor,checkpoint:st.checkpoint});
     }catch{this.flag(p.program);healthy=false;}
+    if(before!==sourceState(st))this.touch();
    }
    if(healthy&&this.broken.delete(p.program))writeLocal(path.join(path.dirname(this.statePath),'witness-action-required.json'),{programs:[...this.broken]});
   }
@@ -440,7 +561,8 @@ export class TranscriptPlugin implements ObserverPlugin {
   for(const [id,r] of Object.entries(this.state.responses))if(r.waiting){const p=described.find(x=>x.program===r.program);if(p)this.emit(p,id);}
   this.decideSpends();
   this.sessionContent.flush();
-  this.state.lastReadMs=this.now();this.state.lastPassStartMs=passStart;this.save();
+  this.prune();
+  this.state.lastReadMs=this.now();this.state.lastPassStartMs=passStart;this.savePass(passStart);
  }
  private holdSpend(program:string,times:number[],pe:PluginPE):void{
   (this.state.heldSpends??={})[pe.idempotencyKey!]={pe,program,times};
@@ -448,6 +570,7 @@ export class TranscriptPlugin implements ObserverPlugin {
  }
  private emit(p:ProgramWitness,id:string):void {
   const r=this.state.responses[id];if(!r||!r.calls.length||this.state.closed[id]||!this.registry.allows(p.program,'transcript'))return;
+  const waited=r.waiting;
   if(!r.refusal){
    // A process of the program must have been running when each call was written. Not decidable yet: held
    // (not closed) and decided on a later pass.
@@ -455,7 +578,7 @@ export class TranscriptPlugin implements ObserverPlugin {
    const v=p.binding&&(since===undefined||r.start<since)
     ? 'program_not_running'
     : sightingsVerdict(this.sightings,[p.program],r.times??[r.start]);
-   if(v==='hold'){r.waiting=true;this.save();return;}
+   if(v==='hold'){r.waiting=true;this.touch();return;}
    delete r.waiting;
    if(v!=='live')r.refusal=v;
   }
@@ -464,7 +587,7 @@ export class TranscriptPlugin implements ObserverPlugin {
    // Read and closed, never minted: not shown to have been written live by the program on this machine.
    if(r.refusal==='program_not_running')miss(this.recognition(p.program),this.now(),hash(id));
    this.notLive(p.program,r.refusal);
-   this.save();return;
+   this.touch();return;
   }
   // A described store is this program's alone, and its harness may reuse call ids across responses, so
   // its turn keeps the program-scoped id. A provider response id it carries is claimed machine-wide, so
@@ -474,29 +597,38 @@ export class TranscriptPlugin implements ObserverPlugin {
   // it claimed in that minute was already witnessed there.
   const rawCallIds=r.calls.map(k=>{try{const v=JSON.parse(k) as unknown;return Array.isArray(v)&&v[0]==='string'?String(v[1]):null;}catch{return null;}}).filter((x):x is string=>!!x);
   const handoff=rawCallIds.length>0&&this.ledger().claimedBetween(responseClaimKeys(null,null,rawCallIds),p.setupAtMs,p.setupAtMs+DESCRIBED_HANDOFF_MS);
-  if(handoff&&(!p.binding||!r.providerEnvelope)){this.save();return;}
+  if(handoff&&(!p.binding||!r.providerEnvelope)){this.touch();return;}
   if(this.agentLane) {
    // On an agent's machine its described session files are its lane once a response is recognized there.
    // A machine the process lane holds moves to them now, once; this response is at the cut and is not
    // minted, and after the move only a response that began at or after the cut is (records carry their
    // own time, so the cut is by time). A claim that cannot be read mints nothing.
    const rec=this.agentLane.record();
-   if(rec==='unreadable'){this.save();return;}
-   if(rec===null?!this.agentLane.claim():rec.lane==='process'){this.agentLane.moveHere();this.save();return;}
-   if(rec!==null&&rec.cutMs!==null&&r.start<rec.cutMs){this.save();return;}
+   if(rec==='unreadable'){this.touch();return;}
+   if(rec===null?!this.agentLane.claim():rec.lane==='process'){this.agentLane.moveHere();this.touch();return;}
+   if(rec!==null&&rec.cutMs!==null&&r.start<rec.cutMs){this.touch();return;}
   }
   const device=this.observer.observerDeviceWitness()?.identity;
   const scope=device&&p.binding&&r.providerEnvelope?hash(JSON.stringify(['registered',device,p.program,p.setupAtMs,p.binding.store])):null;
-  if(p.binding&&r.providerEnvelope&&this.ledger().reconcileResponse(r.provider??null,r.responseId??null,rawCallIds,r.calls.length,scope)){this.save();return;}
-  if(handoff){this.save();return;}
+  if(p.binding&&r.providerEnvelope&&this.ledger().reconcileResponse(r.provider??null,r.responseId??null,rawCallIds,r.calls.length,scope)){this.touch();return;}
+  if(handoff){this.touch();return;}
   const claimKeys=[...responseClaimKeys(r.provider??null,r.responseId??null,p.binding ? rawCallIds : []),'d:'+id];
   const markers=turnLineageMarkers([],r.cwd??null);
-  if(!this.ledger().claim(claimKeys,{turn_id:turnId,at:r.end,provider:r.provider??null,files:r.files??[],dirs:markers.dirs},r.calls.length,scope)){this.save();return;}
+  let granted:boolean;
+  try{granted=this.ledger().claim(claimKeys,{turn_id:turnId,at:r.end,provider:r.provider??null,files:r.files??[],dirs:markers.dirs},r.calls.length,scope);}catch(err){
+   // The claim could not be written, so nothing was decided: the response is open again, and claimed when it is next read.
+   delete this.state.closed[id];for(const f of r.fingerprints)delete this.state.copies[f];
+   if(waited)r.waiting=true;
+   throw err;
+  }
+  if(!granted){this.touch();return;}
   const usage=modelUsage(r.model?[r.model]:[],r.input??null,r.output??null);
   this.enqueue({actionType:'agent_tool_orchestration',description:`${p.program} — ${r.calls.length} tool call(s)`,metadata:{tool:'provian:transcript',source:'transcript',harness:p.program,program:p.program,turn_id:turnId,capture_unit:'model_response',tool_count:r.calls.length,tool_names:[...new Set(r.names)].slice(0,50),...(usage?{model_usage:usage}:{})},input_origins:r.origins,...(r.output_digests?{output_digests:r.output_digests}:{}),windowStart:r.start,windowEnd:Math.max(r.end,r.start+1),occurredAtMs:r.end,identityDecided:true,idempotencyKey:id});
-  this.ledger().settle(turnId);
-  if(!p.binding)this.registry.captured(p.program,'transcript',this.now());this.lastCapture=this.now();
+  if(this.record)this.record.turns.push(turnId);else this.ledger().settle(turnId);
+  // The first-capture mark says nothing about this record: a failed write of it never stops the record, and the next mint writes it.
+  if(!p.binding)try{this.registry.captured(p.program,'transcript',this.now());}catch(err){this.observer?.log('warn','capture.first_capture_not_marked',{program:p.program,error:err instanceof Error?err.message:String(err)});}
+  this.lastCapture=this.now();
  }
- private enqueue(pe:PluginPE):void{const key=pe.idempotencyKey!;if(this.state.pending[key])return;this.state.pending[key]=pe;this.save();this.queue.push(pe);}
+ private enqueue(pe:PluginPE):void{const key=pe.idempotencyKey!;if(this.state.pending[key])return;this.state.pending[key]=pe;this.save();(this.record?.pes??this.queue).push(pe);}
  captureHealth(){const result={harnesses:this.harnesses,cursorTotal:Object.keys(this.state.sources).length,lastVerdictAtMs:this.lastPoll,lastVerdict:(this.broken.size?'unknown':this.lastCapture?'capturing':'idle') as 'capturing'|'idle'|'unknown',lastCaptureAtMs:this.lastCapture,sqliteReadable:sqliteAvailability().available,recordsConsumedInWindow:this.records,toolCallsRecognizedInWindow:this.calls,formatBrokenPrograms:[...this.broken],refusedNotLive:this.refused,waitingForProcessTable:Object.values(this.state.responses).filter(r=>r.waiting).length+Object.keys(this.state.heldSpends??{}).length,processTableUnreadable:this.tableUnreadable};this.records=0;this.calls=0;this.refused={};this.tableUnreadable=0;return result;}
 }

@@ -10,7 +10,7 @@ import path from 'path';
 import { ProviderSessionPlugin, RESPONSE_SETTLE_MS, PROVIDER_SESSION_DISCOVERY_MS, PROVIDER_SESSION_POLL_MS } from './ProviderSessionPlugin';
 import { ProgramWitnessRegistry } from '../../program-witness';
 import { processAiTool, aiToolsForStore, isClaudeVersionCopy } from '../../ai-tools';
-import type { RunningProcess } from '../../running-programs';
+import { SIGHTING_MERGE_GAP_MS, type RunningProcess } from '../../running-programs';
 import type { PluginPE } from '../../types';
 
 const observer = { observerDeviceWitness: () => null, log: () => undefined } as never;
@@ -75,6 +75,31 @@ describe('a known AI tool\'s identity, never a directory\'s name', () => {
     expect(aiToolsForStore(['systemd'])).toEqual([]);
     expect(aiToolsForStore(['explorer'])).toEqual([]);
     expect(aiToolsForStore(['claude'])).toEqual(['claude']);
+  });
+
+  it('a record written while the daemon was slow mints when its tool ran throughout; RED: not when the tool started again meanwhile', async () => {
+    const root = path.join(dir, '.claude');
+    fs.mkdirSync(path.join(root, 'projects', 'p'), { recursive: true });
+    const file = path.join(root, 'projects', 'p', 'a.jsonl');
+    const started = clock - 60_000;
+    table = [claude(started)];
+    const p = plugin([root]);
+    await p.init(observer); await p.start();
+    clock += PROVIDER_SESSION_POLL_MS; await p.rescan();
+    birth = clock;
+    fs.writeFileSync(file, assistant('msg_0', clock + 1, 'toolu_0') + '\n');
+    clock += PROVIDER_SESSION_DISCOVERY_MS; await p.rescan();
+    await settle(p);
+    const mid = clock + 40_000;
+    fs.appendFileSync(file, assistant('msg_1', mid, 'toolu_1') + '\n');
+    clock += SIGHTING_MERGE_GAP_MS + 20_000;
+    expect(await settle(p)).toHaveLength(1);
+    fs.appendFileSync(file, assistant('msg_2', clock + 40_000, 'toolu_2') + '\n');
+    table = [claude(clock + 50_000, 4343)];
+    clock += SIGHTING_MERGE_GAP_MS + 20_000;
+    p.captureHealth();
+    expect(await settle(p)).toHaveLength(0);
+    expect(p.captureHealth().refusedNotLive).toEqual({ program_not_observed: 1 });
   });
 
   it('RED: records written into ~/.claude while only `exec -a claude sleep` and a renamed copy run mint nothing', async () => {

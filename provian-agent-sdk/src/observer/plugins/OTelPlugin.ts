@@ -11,7 +11,7 @@ import type { PluginContribution, PluginPE, SessionState } from '../types';
 import type { PECommitOutcome } from './PluginInterface';
 import type { InputOrigin } from '../../input-origins';
 import { PeerAttributor } from '../peer-process';
-import { ProgramWitnessRegistry, hash, writeLocal } from '../program-witness';
+import { ProgramWitnessRegistry, hash, writeLocalText } from '../program-witness';
 import { resolvableOrigin } from '../origin-capture';
 import { mimeEssence, screenBrowserAndHost } from './loopback-guard';
 import { cliCommand, HOSTED_BUNDLE } from '../../cli-command';
@@ -314,8 +314,13 @@ export class OTelPlugin implements ObserverPlugin {
     this.pending[pe.idempotencyKey!] = pe; this.save(); this.queue.push(pe);
     if (claimKeys.length) this.ledger().settle(turnId);
   }
+  /** The journal as last written: a tick that changed nothing writes nothing. */
+  private savedJournal: string | null = null;
   private save(): void {
-    if (this.journalPath) writeLocal(this.journalPath, { traces: [...this.traces.values()].map(t => ({...t, conventions: [...t.conventions], seenSpanIds:[...t.seenSpanIds]})), flushed: [...this.flushed], spanOwners:this.spanOwners,spanHistory:this.spanHistory, pending: this.pending });
+    if (!this.journalPath) return;
+    const json = JSON.stringify({ traces: [...this.traces.values()].map(t => ({...t, conventions: [...t.conventions], seenSpanIds:[...t.seenSpanIds]})), flushed: [...this.flushed], spanOwners:this.spanOwners,spanHistory:this.spanHistory, pending: this.pending });
+    if (json === this.savedJournal) return;
+    writeLocalText(this.journalPath, json); this.savedJournal = json;
   }
 
   async init(observer: ProvianObserver): Promise<void> {

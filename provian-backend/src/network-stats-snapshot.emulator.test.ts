@@ -10,7 +10,7 @@ const suite = /^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIRESTORE_EMULAT
 suite('network statistics published rank', () => {
   it('retains board and exact rank parity including hidden wallets, ties, and block boundaries', async () => {
     const db = new Firestore({ projectId: 'demo-cost-cut', databaseId: `stats-${randomUUID().slice(0, 8)}` });
-    jest.spyOn(publicCounts, 'countVisibleAgentPEs').mockImplementation(async (_db, id) => Number(id.split('-')[1]));
+    jest.spyOn(publicCounts, 'countVisibleAgentPEs').mockImplementation(async (_db, id) => (id === 'tie' ? 192 : Number(id.split('-')[1])));
     try {
       const now = Date.now();
       const week = getWeekStart(now);

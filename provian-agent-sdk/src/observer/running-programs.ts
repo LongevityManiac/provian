@@ -182,13 +182,24 @@ export function genericProgramName(name: string): boolean {
  * program. A generic name never matches by prefix (`node_exporter` and `node-red` are not `node`).
  */
 export function describedProgramRunning(program: Pick<ProgramWitness, 'program' | 'processNames' | 'scriptPaths'>, procs: readonly RunningProcess[]): boolean {
+  return describedProgramProcesses(program, procs).length > 0;
+}
+
+/** The running processes of a described program (see `describedProgramRunning`). */
+export function describedProgramProcesses(program: Pick<ProgramWitness, 'program' | 'processNames' | 'scriptPaths'>, procs: readonly RunningProcess[]): RunningProcess[] {
   const hasScripts = !!program.scriptPaths?.length;
   const identity = { processNames: hasScripts ? program.processNames : program.processNames.filter(n => !genericProgramName(n)), scriptPaths: program.scriptPaths };
   const live = procs.filter(e => e.pid !== process.pid);
-  if (identity.processNames.length && live.some(e => processIsProgram(identity, { pid: e.pid, args: e.argv.join(' '), argv: e.argv, ...(e.exe ? { exe: e.exe } : {}) }))) return true;
-  if (hasScripts) return false;
-  const specific = [program.program, ...program.processNames].filter(n => !genericProgramName(n));
-  return specific.length > 0 && [...runningNames(specific, live).values()].some(Boolean);
+  const specific = hasScripts ? [] : [program.program, ...program.processNames].filter(n => !genericProgramName(n));
+  return live.filter(e => (identity.processNames.length > 0 && processIsProgram(identity, { pid: e.pid, args: e.argv.join(' '), argv: e.argv, ...(e.exe ? { exe: e.exe } : {}) }))
+    || (specific.length > 0 && processNameTokens(e).some(t => specific.some(n => tokenNamesProgram(t, n)))));
+}
+
+/** The earliest start time the OS gives among these processes (undefined: it gives none). */
+export function earliestStart(procs: readonly RunningProcess[]): number | undefined {
+  let first: number | undefined;
+  for (const { startMs } of procs) if (startMs !== undefined && Number.isFinite(startMs) && (first === undefined || startMs < first)) first = startMs;
+  return first;
 }
 
 /**
@@ -245,8 +256,11 @@ export type LivenessRefusal =
  * from the successful read before it (that did not see the program: it may have started any moment
  * after) to the successful read after it (it may have exited any moment before): one poll period on each
  * side in steady running, and across a read that failed in between. Reads further apart than
- * SIGHTING_MERGE_GAP_MS are time the daemon was not looking, never bridged: there a sighting reaches one
- * poll period. A record passes when its own time falls inside a sighting. A record timed after the
+ * SIGHTING_MERGE_GAP_MS are time the daemon was not looking: there a sighting reaches one poll period.
+ * One case is known all the same. This daemon was up on both sides of the gap (a pass ran long, the
+ * machine was busy), and the OS says a process of the program running now started no later than the read
+ * that last saw it: that process ran throughout, so its sighting continues. A gap the daemon was down
+ * for is never bridged. A record passes when its own time falls inside a sighting. A record timed after the
  * latest successful read is not decided yet: it waits for the next one, so a process table that cannot
  * be read holds decisions rather than refusing them. A record timed when the daemon was looking for its
  * program and saw no process of it is `program_not_running`; one timed when the daemon was not looking
@@ -282,6 +296,9 @@ export class ProgramSightings {
 
   static empty(): SightingsState { return { observed: [], seen: {}, watched: {} }; }
 
+  /** The latest read this daemon itself made (null: none since it started). */
+  private ownRead: number | null = null;
+
   /** A state read back from disk, or an empty one when it is missing or damaged. */
   static restore(raw: unknown): SightingsState {
     const nums = (x: unknown, n: number): boolean => Array.isArray(x) && x.length === n && x.every(v => typeof v === 'number' && Number.isFinite(v));
@@ -307,15 +324,18 @@ export class ProgramSightings {
    * One read of the process table at `at`: for each watched program, whether a process of it ran (null:
    * the table could not be read). `starts`: the earliest OS start time among a program's running
    * processes, where the OS gives one; a program first seen now is then running from that moment (never
-   * earlier than the daemon was looking), not from the read before.
+   * earlier than the daemon was looking), not from the read before. `runningSince`: the earliest OS start
+   * time among a program's running processes, used only to carry a sighting across a stall of this daemon.
    */
-  record(at: number, running: ReadonlyMap<string, boolean> | null, starts?: ReadonlyMap<string, number>): void {
+  record(at: number, running: ReadonlyMap<string, boolean> | null, starts?: ReadonlyMap<string, number>, runningSince: ReadonlyMap<string, number> | undefined = starts): void {
     if (running === null) return;
     const m = this.pollMs;
     const lastObserved = this.state.observed.at(-1);
     if (lastObserved && at < lastObserved[1]) return; // a clock that went back: never rewrite what was seen
     const prev = lastObserved?.[1];
     const continuous = prev !== undefined && at - prev <= SIGHTING_MERGE_GAP_MS;
+    const stalled = prev !== undefined && !continuous && this.ownRead === prev;
+    this.ownRead = at;
     if (continuous) lastObserved![1] = at; else this.state.observed.push([at, at]);
     let looked = 0;
     for (const name of running.keys()) {
@@ -336,6 +356,8 @@ export class ProgramSightings {
       const list = this.state.seen[name] ??= [];
       const last = list.at(-1);
       if (last && last[2] === 1 && continuous) { last[1] = at; continue; }
+      const ranSince = runningSince?.get(name);
+      if (last && last[2] === 1 && stalled && ranSince !== undefined && ranSince <= last[1]) { last[1] = at; continue; }
       if (last && last[2] === 1) { last[1] += m; last[2] = 0; }
       // First seen now: it started some moment since the previous read, or exactly when the OS says.
       const since = continuous ? prev! : at - m;
