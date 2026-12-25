@@ -15,6 +15,7 @@ import { HUMAN_PROMISE_ID } from '../human-promises/types';
 import stableStringify from 'json-stable-stringify';
 import type { Firestore, Transaction } from 'firebase-admin/firestore';
 import { readActRowInTransaction } from '../meter/act-row-store';
+import { NoveltyCounterConflictError } from '../meter/batch-pricing-counters';
 import { BatchOccurrences, batchOccurrencesFor, crossWitnessOccurrenceDigest } from '../meter/batch-occurrences';
 import {
   SOLANA_CLAIM_INSTRUCTION_EVENT,
@@ -24,6 +25,11 @@ import {
 
 export const MINT_ONCE_CLAIM_SCHEMA_VERSION = 'pvt-mint-once-claim/v1' as const;
 export const MINT_ONCE_EVIDENCE_SCHEMA_VERSION = 'pvt-mint-once-evidence/v1' as const;
+/**
+ * The occurrence is in the permanent fingerprint set and its claim document has expired: it was
+ * already counted, and no document is left to name the owner. The caller seals a zero-value
+ * duplicate and passes the claim kind on as `closedOccurrenceKinds`.
+ */
 export class ClosedCrossWitnessOccurrenceError extends Error {
   constructor() { super('cross_witness_occurrence_already_counted'); }
 }
@@ -402,8 +408,18 @@ export function assertMintOnceClaimEvidence(params: {
    * evidence and the sealed flags must equal these.
    */
   singleLaneSighting?: { readonly exactDuplicate: boolean; readonly uniqueArtifact: boolean };
+  /**
+   * The kinds whose claim the permanent fingerprint set reports as already counted after the
+   * claim document expired. The duplicate is real and there is no document left to seal as its
+   * evidence, so the kind itself accounts for the flag. Such an act can never be eligible.
+   */
+  closedOccurrenceKinds?: readonly MintOnceClaimKind[];
 }): MintOnceClaimEvidence[] {
   const evidence = canonicalMintOnceClaimEvidence(params.evidence);
+  const closed = params.closedOccurrenceKinds ?? [];
+  if (closed.some((kind) => kind === 'artifact' || evidence.some((item) => item.claim.claim_kind === kind))) {
+    throw new Error('mint_once_evidence_closed_occurrence_invalid');
+  }
   if (params.singleLaneSighting !== undefined) {
     if (evidence.length > 0) throw new Error('mint_once_single_lane_act_has_claim_evidence');
     if (params.evidenceHash !== null && params.evidenceHash !== undefined) {
@@ -429,15 +445,14 @@ export function assertMintOnceClaimEvidence(params: {
       throw new Error('mint_once_evidence_history_binding_mismatch');
     }
   }
-  const duplicateEconomicEvent = evidence.some((item) =>
+  const duplicateEconomicEvent = closed.length > 0 || evidence.some((item) =>
     item.claim.claim_kind !== 'artifact' && item.relation === 'duplicate');
   const artifact = evidence.find((item) => item.claim.claim_kind === 'artifact');
   if (params.exactDuplicate !== duplicateEconomicEvent
     || params.uniqueArtifact !== (artifact?.relation === 'owner')) {
     throw new Error('mint_once_evidence_economic_binding_mismatch');
   }
-  if (params.eligible && evidence.some((item) =>
-    item.claim.claim_kind !== 'artifact' && item.relation === 'duplicate')) {
+  if (params.eligible && duplicateEconomicEvent) {
     throw new Error('mint_once_evidence_duplicate_eligible');
   }
   return evidence;
@@ -526,7 +541,21 @@ export async function prepareMintOnceClaim(
   const collection = COLLECTION_BY_KIND[canonical.claim_kind];
   const retained=db.collection(collection);
   const absent = batchAbsences.get(db)?.has(collection + '/' + claimId) === true;
-  const snap = absent ? null : await retained.doc(claimId).get();
+  let snap = absent ? null : await retained.doc(claimId).get();
+  if (snap?.exists !== true && canonical.claim_kind !== 'artifact') {
+    const occurrences = batchOccurrencesFor(db);
+    const carried = occurrences !== undefined || rawPrivateFirestore(db) instanceof NativeFirestore || (await db.collection('meter_occurrence_carry_v1').doc('live').get()).get('complete') === true;
+    if (carried && await (occurrences ?? new BatchOccurrences(db)).contains(canonical.subject_id, canonical.claim_kind === 'device_occurrence' ? canonical.event_id : crossWitnessOccurrenceDigest(collection, claimId))) {
+      // A writer that landed between the two reads above shows its fingerprint and not its claim:
+      // whoever writes both never writes the claim last. Read the claim again; only an occurrence
+      // with none is closed. A standing one still decides ownership, takeover and corroboration, and
+      // inside a batch it means the batch was priced on reads older than that writer: re-price it
+      // all, before this act stores anything the re-priced attempt could not see it did.
+      snap = await retained.doc(claimId).get();
+      if (!snap.exists) throw new ClosedCrossWitnessOccurrenceError();
+      if (occurrences !== undefined) throw new NoveltyCounterConflictError();
+    }
+  }
   let claim: MintOnceClaimDocument;
   if (snap?.exists) {
     claim = parseClaim(snap.data(), claimId);
@@ -541,13 +570,6 @@ export async function prepareMintOnceClaim(
       throw new Error('mint_once_claim_owner_identity_mismatch');
     }
   } else {
-    if (canonical.claim_kind !== 'artifact') {
-      const occurrences = batchOccurrencesFor(db);
-      const carried = occurrences !== undefined || rawPrivateFirestore(db) instanceof NativeFirestore || (await db.collection('meter_occurrence_carry_v1').doc('live').get()).get('complete') === true;
-      if (carried && await (occurrences ?? new BatchOccurrences(db)).contains(canonical.subject_id, canonical.claim_kind === 'device_occurrence' ? canonical.event_id : crossWitnessOccurrenceDigest(collection, claimId))) {
-        throw new ClosedCrossWitnessOccurrenceError();
-      }
-    }
     claim = parseClaim({
       schema_version: MINT_ONCE_CLAIM_SCHEMA_VERSION,
       claim_id: claimId,

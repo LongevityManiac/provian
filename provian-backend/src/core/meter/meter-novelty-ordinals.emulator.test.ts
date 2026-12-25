@@ -251,6 +251,154 @@ suite('novelty ordinals are independent of batch partition (native Firestore)', 
       .toEqual([26,26,26,26]);
   });
 
+  it('a commit seen again after its claim record expired is a duplicate, and the rest of its batch still counts', async () => {
+    const { ingestMeterBatch } = await import('./meter-ingest');
+    const d = await newDevice('gitExpired');
+    const sha = fp('expired').slice(0, 40);
+    const first = batchOf(d, [commitPeOf(d, 0, sha)], NOW);
+    expect((await ingestMeterBatch(db, await laneFor(d, true, NOW), first, NOW)).status).toBe(201);
+    accept(d, first);
+    const claims = await db.collection('commit_mint_claims').where('event_id', '==', sha).get();
+    expect(claims.size).toBe(1);
+    await claims.docs[0].ref.delete(); // The store's own expiry, 31 days after the commit.
+    const now = NOW + 301000;
+    const again = batchOf(d, [commitPeOf(d, 1, sha), commitPeOf(d, 2, fp('fresh').slice(0, 40))], now);
+    const result = await ingestMeterBatch(db, await laneFor(d, true, now), again, now);
+    expect(result.status).toBe(201);
+    const receipt = result.body as import('./meter-store').MeterBatchReceipt;
+    expect(receipt.acts.map(a => a.disposition)).toEqual(['duplicate', 'eligible']);
+    expect(receipt.acts[0].record_points_atomic).toBe('0');
+  });
+
+  /** Runs `during` between the next claim read and its fingerprint read, where a concurrent writer can land. */
+  async function betweenClaimReads(during: () => Promise<void>): Promise<() => number> {
+    const { BatchOccurrences } = await import('./batch-occurrences');
+    const contains = BatchOccurrences.prototype.contains;
+    let ran = 0;
+    jest.spyOn(BatchOccurrences.prototype, 'contains').mockImplementationOnce(async function (this: InstanceType<typeof BatchOccurrences>, actor, occurrence) {
+      ran += 1;
+      await during();
+      return contains.call(this, actor, occurrence);
+    });
+    return () => ran;
+  }
+  const commitPeOf = (d: Device, step: number, commit: string, timestamp = NOW - 60000 + step) => {
+    const pe = {schema: wire.PE_V2_SCHEMA, pe_id: 'pe_' + d.deviceId + '_' + step,
+      device_id: d.deviceId, prev_hash: d.chainTip, timestamp,
+      action_type: 'coding_session', metadata: {tool: 'provian-observer-git',
+        commit_sha: commit, files_changed: 1, success: true}};
+    d.chainTip = wire.peHashOf(pe);
+    return pe;
+  };
+
+  it('a batch re-sent while its first copy is landing gets the receipt of the first', async () => {
+    const { ingestMeterBatch } = await import('./meter-ingest');
+    const d = await newDevice('gitResend');
+    const batch = batchOf(d, [commitPeOf(d, 0, fp('resend').slice(0, 40))], NOW);
+    let landed: import('./meter-ingest').MeterIngestResult | null = null;
+    const ran = await betweenClaimReads(async () => {
+      landed = await ingestMeterBatch(db, await laneFor(d, true, NOW), batch, NOW);
+    });
+    const second = await ingestMeterBatch(db, await laneFor(d, true, NOW), batch, NOW + 18000);
+    expect(ran()).toBe(1);
+    const first = landed as unknown as import('./meter-ingest').MeterIngestResult;
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(200);
+    expect(second.body).toEqual(first.body);
+    expect((second.body as import('./meter-store').MeterBatchReceipt).acts[0].disposition).toBe('eligible');
+  });
+
+  it('a commit another device lands mid-pricing is a duplicate that still names the claim it lost to', async () => {
+    const { ingestMeterBatch } = await import('./meter-ingest');
+    const root = await newDevice('gitCross');
+    const other = { ...root, deviceId: root.deviceId + '_b' };
+    await db.collection('devices').doc(other.deviceId).set(deviceDoc(other) as unknown as Record<string, unknown>);
+    const sha = fp('cross').slice(0, 40);
+    // Seen on another day, so no shared day counter re-prices the loser: only the claim read decides.
+    const winner = batchOf(other, [commitPeOf(other, 0, sha, NOW - 2 * 86_400_000)], NOW);
+    const ran = await betweenClaimReads(async () => {
+      expect((await ingestMeterBatch(db, await laneFor(other, true, NOW), winner, NOW)).status).toBe(201);
+    });
+    const result = await ingestMeterBatch(db, await laneFor(root, true, NOW), batchOf(root, [commitPeOf(root, 0, sha)], NOW), NOW);
+    expect(ran()).toBe(1);
+    expect(result.status).toBe(201);
+    const [act] = (result.body as import('./meter-store').MeterBatchReceipt).acts;
+    expect([act.disposition, act.record_points_atomic]).toEqual(['duplicate', '0']);
+    const claims = await db.collection('commit_mint_claims').where('event_id', '==', sha).get();
+    expect(claims.size).toBe(1);
+    expect(committedRows.get(act.relay_pe_id)?.mint_once_claim_evidence).toMatchObject([
+      { relation: 'duplicate', claim: { claim_kind: 'commit', owner_pe_id: claims.docs[0].data().owner_pe_id } }]);
+  });
+
+  it.each(['before', 'during'])('a push that takes over a commit the device landed %s its pricing keeps the device as its corroboration', async when => {
+    const { ingestMeterBatch } = await import('./meter-ingest');
+    const { buildRelayActIntake, priceRelayAct } = await import('./meter-relay-authored');
+    const d = await newDevice('forge' + when);
+    const sha = fp('forge' + when).slice(0, 40);
+    const batch = batchOf(d, [commitPeOf(d, 0, sha)], NOW);
+    let devicePeId = '';
+    const land = async () => {
+      const result = await ingestMeterBatch(db, await laneFor(d, true, NOW), batch, NOW);
+      expect(result.status).toBe(201);
+      devicePeId = (result.body as import('./meter-store').MeterBatchReceipt).acts[0].relay_pe_id;
+    };
+    const ran = when === 'during' ? await betweenClaimReads(land) : (await land(), () => 1);
+    const pe = {schema: wire.PE_V2_SCHEMA, pe_id: 'pe_forge_' + d.deviceId, device_id: 'relay:' + d.agentId, prev_hash: 'genesis',
+      timestamp: NOW - 30000, action_type: 'service:github_commit', metadata: {commit_sha: sha, verified: true}};
+    const accrual = {peId: pe.pe_id, userId: d.agentId, actionType: pe.action_type, peHash: wire.peHashOf(pe), timestamp: pe.timestamp,
+      integrationSource: 'agent_bank_generate_pe', attestationDepth: 'software', ownerType: 'agent', walletAddress: d.address,
+      commitSha: sha, witnessClass: 'forge_witnessed', economicEvidenceState: 'verified', economicCanonicalEventId: 'github:commit:' + sha,
+      throwOnError: true} as import('../../pvt-accrual').RecordPEAccrualParams;
+    const receipt = await priceRelayAct(db, buildRelayActIntake({pe, actorId: d.agentId, accrual, sealed: [], nowMs: NOW}), {nowMs: NOW});
+    expect(ran()).toBe(1);
+    expect(receipt!.acts[0].disposition).toBe('eligible');
+    // Same UTC day, so the shared day counter moves too: the takeover must survive the re-pricing.
+    expect(committedRows.get(pe.pe_id)).toMatchObject({corroboration_status: 'service_grant_attested', corroboration_source: devicePeId});
+    const { readActRow } = await import('./act-row-store');
+    expect((await readActRow(db, devicePeId))?.row).toMatchObject({mint_status: 'corroborated_duplicate'});
+    const { readActorStats } = await import('../pvt/actor-stats');
+    const stats = await readActorStats(db, d.agentId);
+    // One commit, two witnesses: the push is the repeat observation, never a second act of work.
+    expect([stats?.pe_count, stats?.continuity_records]).toEqual([1, 1]);
+  });
+
+  it.each(['x402', 'financial_settlement', 'occurrence', 'device_occurrence', 'completion'] as const)(
+    'a %s act another witness lands mid-pricing is a duplicate that names the claim it lost to', async kind => {
+      const { buildRelayActIntake, priceRelayAct } = await import('./meter-relay-authored');
+      const d = await newDevice('race' + kind.replace('_', ''));
+      const tx = '0x' + fp('tx' + kind);
+      const payment = {walletAddress: d.address, counterpartyAddress: '0x' + 'c2'.repeat(20)};
+      const keyed = {
+        x402: {actionType: 'x402_payment', x402PayerAddress: d.address, x402SettlementTxHash: tx, x402ChainVerified: true,
+          economicCanonicalEventId: `8453:${tx}:0`, ...payment},
+        financial_settlement: {actionType: 'send', economicCanonicalEventId: `8453:${tx}:3`, ...payment},
+        occurrence: {actionType: 'service:github_commit', sovereignWorkOccurrenceId: 'race-occurrence-1',
+          sovereignWorkSignerAddress: d.address, economicCanonicalEventId: 'race-occurrence-1'},
+        device_occurrence: {actionType: 'service:github_commit', deviceWitnessedOccurrenceHash: fp('race'),
+          economicCanonicalEventId: 'race-device-occurrence'},
+        completion: {actionType: 'escrow_completed', completionCanonicalId: 'escrow:esc_race-1',
+          economicCanonicalEventId: `8453:${tx}:7`, ...payment},
+      }[kind];
+      const price = async (tag: string, timestamp: number) => {
+        const pe = {schema: wire.PE_V2_SCHEMA, pe_id: `pe_${tag}_${d.deviceId}`, device_id: 'relay:' + d.agentId, prev_hash: 'genesis',
+          timestamp, action_type: keyed.actionType, metadata: {verified: true}};
+        const accrual = {...keyed, peId: pe.pe_id, userId: d.agentId, peHash: wire.peHashOf(pe), timestamp, ownerType: 'agent',
+          integrationSource: 'agent_bank_generate_pe', attestationDepth: 'software', economicEvidenceState: 'verified',
+          throwOnError: true} as unknown as import('../../pvt-accrual').RecordPEAccrualParams;
+        const receipt = await priceRelayAct(db, buildRelayActIntake({pe, actorId: d.agentId, accrual, sealed: [], nowMs: NOW}), {nowMs: NOW});
+        return receipt!.acts[0];
+      };
+      // The winner is dated another day, so no shared day counter re-prices the loser for another reason.
+      const landed: import('./meter-store').MeterActReceipt[] = [];
+      const ran = await betweenClaimReads(async () => { landed.push(await price('winner', NOW - 2 * 86_400_000)); });
+      const loser = await price('loser', NOW - 30000);
+      expect(ran()).toBe(1);
+      expect(landed.map(act => [act.relay_pe_id, act.disposition])).toEqual([['pe_winner_' + d.deviceId, 'eligible']]);
+      expect([loser.disposition, loser.record_points_atomic]).toEqual(['duplicate', '0']);
+      expect(committedRows.get(loser.relay_pe_id)?.mint_once_claim_evidence).toMatchObject([
+        {relation: 'duplicate', claim: {claim_kind: kind, owner_pe_id: landed[0].relay_pe_id}}]);
+    });
+
   async function sequence(tag: string, partitions: number[], single: boolean, mobile = false) {
     const { ingestMeterBatch } = await import('./meter-ingest');
     const { readBatchActPages } = await import('./meter-act-pages');

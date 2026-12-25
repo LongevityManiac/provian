@@ -52,6 +52,7 @@ import {
 import {
   MintOnceClaimRaceError,
   ClosedCrossWitnessOccurrenceError,
+  type MintOnceClaimKind,
   type PreparedMintOnceClaim,
 } from './core/pvt/mint-once-claim';
 import {
@@ -750,6 +751,8 @@ function meterBatchFirstSighting(meter: MeterActBatchContext, key: string): bool
 }
 
 export async function recordPEAccrual(params: RecordPEAccrualParams): Promise<void> {
+  // A batch owns its reads: a conflict re-prices the whole batch from fresh ones, never one act alone.
+  if (params.meter) return recordPEAccrualAttempt(params, false);
   return retryNoveltyConflict(() => recordPEAccrualAttempt(params, false));
 }
 
@@ -989,6 +992,8 @@ async function recordPEAccrualAttempt(
       params.isGenesisGrant ? null : beneficiaryInfo.humanAddress, params.meter?.readDb);
 
     const mintOnceClaimPlans: PreparedMintOnceClaim[] = [];
+    // Kinds counted under a claim that has since expired: a duplicate with no claim left to seal.
+    const closedOccurrenceKinds: MintOnceClaimKind[] = [];
     let mintClaimUnverifiable = false;
 
     // Artifact novelty is an exact Firestore claim, not a best-effort Redis
@@ -1093,8 +1098,11 @@ async function recordPEAccrualAttempt(
           }
         }
       } catch (error) {
-        if (error instanceof ClosedCrossWitnessOccurrenceError) crossWitnessDuplicate = true;
-        else {
+        if (error instanceof NoveltyCounterConflictError) throw error;
+        if (error instanceof ClosedCrossWitnessOccurrenceError) {
+          crossWitnessDuplicate = true;
+          closedOccurrenceKinds.push('commit');
+        } else {
         mintClaimUnverifiable = true;
         console.error('[PVT] Commit mint claim unverifiable; holding for review:', error);
         }
@@ -1157,8 +1165,11 @@ async function recordPEAccrualAttempt(
           mintOnceClaimPlans.push(x402Claim);
           x402Duplicate = x402Claim.evidence.relation === 'duplicate';
         } catch (error) {
-          if (error instanceof ClosedCrossWitnessOccurrenceError) x402Duplicate = true;
-          else {
+          if (error instanceof NoveltyCounterConflictError) throw error;
+          if (error instanceof ClosedCrossWitnessOccurrenceError) {
+            x402Duplicate = true;
+            closedOccurrenceKinds.push('x402');
+          } else {
           mintClaimUnverifiable = true;
           x402Unverified = true;
           console.error('[PVT] x402 settlement claim unverifiable; recording zero:', error);
@@ -1191,8 +1202,11 @@ async function recordPEAccrualAttempt(
         mintOnceClaimPlans.push(occurrenceClaim);
         occurrenceDuplicate = occurrenceClaim.evidence.relation === 'duplicate';
       } catch (error) {
-          if (error instanceof ClosedCrossWitnessOccurrenceError) occurrenceDuplicate = true;
-          else {
+          if (error instanceof NoveltyCounterConflictError) throw error;
+          if (error instanceof ClosedCrossWitnessOccurrenceError) {
+            occurrenceDuplicate = true;
+            closedOccurrenceKinds.push('occurrence');
+          } else {
         mintClaimUnverifiable = true;
         console.error('[PVT] Occurrence mint claim unverifiable; holding for review:', error);
           }
@@ -1253,8 +1267,11 @@ async function recordPEAccrualAttempt(
         mintOnceClaimPlans.push(deviceOccurrenceClaim);
         deviceOccurrenceDuplicate = deviceOccurrenceClaim.evidence.relation === 'duplicate';
       } catch (error) {
-          if (error instanceof ClosedCrossWitnessOccurrenceError) deviceOccurrenceDuplicate = true;
-          else {
+          if (error instanceof NoveltyCounterConflictError) throw error;
+          if (error instanceof ClosedCrossWitnessOccurrenceError) {
+            deviceOccurrenceDuplicate = true;
+            closedOccurrenceKinds.push('device_occurrence');
+          } else {
         mintClaimUnverifiable = true;
         console.error('[PVT] Device occurrence mint claim unverifiable; holding for review:', error);
           }
@@ -1309,8 +1326,11 @@ async function recordPEAccrualAttempt(
           mintOnceClaimPlans.push(financialClaim);
           financialSettlementDuplicate = financialClaim.evidence.relation === 'duplicate';
         } catch (error) {
-          if (error instanceof ClosedCrossWitnessOccurrenceError) financialSettlementDuplicate = true;
-          else {
+          if (error instanceof NoveltyCounterConflictError) throw error;
+          if (error instanceof ClosedCrossWitnessOccurrenceError) {
+            financialSettlementDuplicate = true;
+            closedOccurrenceKinds.push('financial_settlement');
+          } else {
           mintClaimUnverifiable = true;
           console.error('[PVT] Financial settlement claim unverifiable; holding for review:', error);
           }
@@ -1388,8 +1408,11 @@ async function recordPEAccrualAttempt(
           }
         }
       } catch (error) {
-        if (error instanceof ClosedCrossWitnessOccurrenceError) completionDuplicate = true;
-        else {
+        if (error instanceof NoveltyCounterConflictError) throw error;
+        if (error instanceof ClosedCrossWitnessOccurrenceError) {
+          completionDuplicate = true;
+          closedOccurrenceKinds.push('completion');
+        } else {
         mintClaimUnverifiable = true;
         console.error('[PVT] Completion mint claim unverifiable; holding for review:', error);
         }
@@ -1996,6 +2019,7 @@ async function recordPEAccrualAttempt(
       beneficiary_routing_snapshot: beneficiaryRoutingSnapshot,
       beneficiary_routing_snapshot_hash: beneficiaryRoutingSnapshotHash,
       mint_once_claim_plans: mintOnceClaimPlans,
+      closed_occurrence_kinds: closedOccurrenceKinds,
       ...(params.meter?.singleLane === true
         ? { single_lane_sighting: { exactDuplicate: deviceOccurrenceDuplicate, uniqueArtifact: isUniqueArtifact } }
         : {}),

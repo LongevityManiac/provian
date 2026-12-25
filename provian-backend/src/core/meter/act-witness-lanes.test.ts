@@ -115,6 +115,31 @@ describe('the single-lane seal guard (assertMintOnceClaimEvidence)', () => {
     })).toThrow('mint_once_evidence_duplicate_eligible');
   });
 
+  const closedCommit = { peId, userId, evidence: [], evidenceHash: null, uniqueArtifact: false, closedOccurrenceKinds: ['commit' as const] };
+
+  it('accepts a duplicate with no evidence when its claim kind is named as closed', () => {
+    expect(assertMintOnceClaimEvidence({ ...closedCommit, exactDuplicate: true, eligible: false })).toEqual([]);
+  });
+
+  it('RED: a closed occurrence can never seal eligible, unflagged, as an artifact, or beside evidence of its own kind', () => {
+    expect(() => assertMintOnceClaimEvidence({ ...closedCommit, exactDuplicate: true, eligible: true }))
+      .toThrow('mint_once_evidence_duplicate_eligible');
+    expect(() => assertMintOnceClaimEvidence({ ...closedCommit, exactDuplicate: false, eligible: false }))
+      .toThrow('mint_once_evidence_economic_binding_mismatch');
+    expect(() => assertMintOnceClaimEvidence({ ...closedCommit, exactDuplicate: true, eligible: false, closedOccurrenceKinds: ['artifact'] }))
+      .toThrow('mint_once_evidence_closed_occurrence_invalid');
+    expect(() => assertMintOnceClaimEvidence({
+      peId, userId, evidence, evidenceHash: hashMintOnceClaimEvidence(evidence), exactDuplicate: true, uniqueArtifact: false,
+      eligible: false, closedOccurrenceKinds: ['device_occurrence'],
+    })).toThrow('mint_once_evidence_closed_occurrence_invalid');
+  });
+
+  it('control: without the closed kind, a duplicate with no evidence is refused', () => {
+    expect(() => assertMintOnceClaimEvidence({
+      peId, userId, evidence: [], evidenceHash: null, exactDuplicate: true, uniqueArtifact: false, eligible: false,
+    })).toThrow('mint_once_evidence_economic_binding_mismatch');
+  });
+
   it('control: without a sighting, the same unclaimed unique-artifact flag is refused (evidence required)', () => {
     expect(() => assertMintOnceClaimEvidence({
       peId, userId, evidence: [], evidenceHash: null, exactDuplicate: false, uniqueArtifact: true, eligible: true,

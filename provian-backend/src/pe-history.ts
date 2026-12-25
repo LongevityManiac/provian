@@ -49,6 +49,7 @@ import {
   hashMintOnceClaimEvidence,
   inspectPreparedMintOnceClaimInTransaction,
   type MintOnceClaimEvidence,
+  type MintOnceClaimKind,
   type MintOnceClaimTransactionDecision,
   type PreparedMintOnceClaim,
 } from './core/pvt/mint-once-claim';
@@ -351,6 +352,8 @@ export interface WritePEHistoryParams {
   beneficiary_routing_snapshot_hash?: string | null;
   /** Read-only plans whose claims must commit atomically with pe_history. */
   mint_once_claim_plans?: readonly PreparedMintOnceClaim[];
+  /** Claim kinds already counted under a claim document that has since expired (zero-value duplicate). */
+  closed_occurrence_kinds?: readonly MintOnceClaimKind[];
   /** : a single-lane act's in-batch sighting result (no claim documents). */
   single_lane_sighting?: { readonly exactDuplicate: boolean; readonly uniqueArtifact: boolean };
   /**
@@ -608,6 +611,7 @@ export async function buildPEHistoryRow(params: WritePEHistoryParams): Promise<B
     uniqueArtifact: economicSnapshot?.recordTimeFactors.uniqueArtifact ?? false,
     eligible: mintStatus === 'eligible',
     ...(params.single_lane_sighting !== undefined ? { singleLaneSighting: params.single_lane_sighting } : {}),
+    closedOccurrenceKinds: params.closed_occurrence_kinds,
   });
 
   const doc: PEHistoryDocument = {
