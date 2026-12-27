@@ -1,3 +1,5 @@
+import { COMMIT_CROSS_WITNESS_CORROBORATION_STATUS, recordIncumbentCommitCorroboration } from '../pvt/commit-takeover';
+import { meterCorroborationClaims, prepareMeterCorroboration } from './meter-corroboration';
 import { prepareLocationCopyFence } from '../jurisdiction/location-copy-erasure';
 import { planComplianceRetention, prepareComplianceRetention } from '../jurisdiction/location-retention';
 import { createIndexedMeterClaims } from './pending-claim-index';
@@ -124,6 +126,8 @@ export interface MeterBatchCommitInput {
   readonly relayAuthored?: boolean;
   readonly relaySingleLane?: boolean;
   readonly acceptedAtMs: number;
+  /** A relay-authored intake can be replayed later than its first receipt. */
+  readonly witnessReceivedAtMs?: number;
   /** One entry per act, in batch order: the outcome, or the reason it was refused before pricing. */
   readonly acts: readonly ({ readonly kind: 'priced'; readonly outcome: MeterActOutcome } | { readonly kind: 'refused'; readonly reason: string })[];
   /** Lane state that commits with the batch (e.g. the device's session-lineage registry). */
@@ -212,6 +216,10 @@ export async function commitMeterBatch(db: Firestore, input: MeterBatchCommitInp
       .filter((o): o is MeterActOutcome & { key: MeterActKeyDoc } => o.unit === 'window' && o.key !== undefined)
       .map((o) => ({ relay_pe_id: o.relayPeId, legs: o.legs, ready_at_ms: o.key.timestamp + CROSS_WITNESS_TAKEOVER_WINDOW_MS })),
   }));
+  // A takeover already has its second witness. Create the lift with the winning
+  // base claim and the demotion, so a failed transaction cannot leave either behind.
+  const topups = fresh.flatMap(o => o.key && o.heldReason === null && o.takeovers?.length
+    ? meterCorroborationClaims(o.key, o.row, o.legs, acceptedAtMs) : []);
   // A fresh act still sealed into the pre-fold `act` unit would be a seal this commit does not
   // know: fail closed rather than leave its earnings in no claim.
   const unfolded = fresh.find((o) => o.unit === 'act');
@@ -361,9 +369,18 @@ export async function commitMeterBatch(db: Firestore, input: MeterBatchCommitInp
   const tipRef = db.collection(METER_DEVICE_TIPS_COLLECTION).doc(batch.device_id);
   let networkCountable = new Map<string, boolean>();
   let committedReceipt = receipt;
+  // A repeated commit in this batch can corroborate an incumbent only once.
+  const witnesses = new Map<string, string>();
+  for (const o of fresh) {
+    const id = o.side.corroborateIncumbentPeId;
+    if (id && !witnesses.has(id)) witnesses.set(id, o.relayPeId);
+  }
+  const observedAt = input.witnessReceivedAtMs ?? acceptedAtMs;
+  const legacy = new Map<string, string>();
   let applied = false;
   await db.runTransaction(async (txn) => {
     applied = false;
+    legacy.clear();
     // ── reads ──
     if (input.relayAuthored !== true) {
       const tipSnap = await txn.get(tipRef);
@@ -398,6 +415,19 @@ export async function commitMeterBatch(db: Firestore, input: MeterBatchCommitInp
     const aggregateWriter = new EconomicAggregateWriter(db, txn, acceptedAtMs);
     await aggregateWriter.load(fresh.flatMap((o) => EconomicAggregateWriter.identitiesOf(o.row)));
     const applyTakeovers = await prepareBatchTakeovers(db, txn, fresh.flatMap((o) => o.takeovers ?? []), aggregateWriter, acceptedAtMs);
+    const applySignals: (() => number)[] = [];
+    const corroborations = new Map<string, number>();
+    for (const [incumbentPeId, corroboratingPeId] of witnesses) {
+      const plan = await prepareMeterCorroboration(db, txn, {
+        incumbentPeId, corroboratingPeId, nowMs: observedAt, status: COMMIT_CROSS_WITNESS_CORROBORATION_STATUS,
+      }, aggregateWriter);
+      if (!plan) {
+        legacy.set(incumbentPeId, corroboratingPeId);
+        continue;
+      }
+      applySignals.push(plan.write);
+      if (plan.countFor) corroborations.set(plan.countFor, (corroborations.get(plan.countFor) ?? 0) + 1);
+    }
     const statsRefs = [...statsByActor.keys()].map((id) => db.collection(ACTOR_STATS_COLLECTION).doc(id));
     const statsSnaps = await Promise.all(statsRefs.map((r) => txn.get(r)));
     // An adverse event counted below is published to the standing feed in this same commit.
@@ -408,7 +438,7 @@ export async function commitMeterBatch(db: Firestore, input: MeterBatchCommitInp
     const delegationRefs = [...delegationByHuman.keys()].map((id) => db.collection(HUMAN_DELEGATION_TOTALS_COLLECTION).doc(id));
     const delegationSnaps = await Promise.all(delegationRefs.map((r) => txn.get(r)));
     const effectsState = await readMeterBatchEffects(txn, effectsPlan);
-    const totalsRefs = totalsIds.map((id) => db.collection(ACTOR_METER_TOTALS_COLLECTION).doc(id));
+    const totalsRefs = [...new Set([...totalsIds, ...corroborations.keys()])].map((id) => db.collection(ACTOR_METER_TOTALS_COLLECTION).doc(id));
     const totalsSnaps = await Promise.all(totalsRefs.map((r) => txn.get(r)));
     for (const hook of input.txnHooks ?? []) await hook.read(txn);
 
@@ -443,7 +473,7 @@ export async function commitMeterBatch(db: Firestore, input: MeterBatchCommitInp
     for (const page of actPages) {
       txn.create(actPageRef(db, batchHash, page.page), { ...page });
     }
-    createIndexedMeterClaims(db, txn, claims.map(claim => ({ ref: db.collection(METER_PENDING_CLAIMS_COLLECTION).doc(claim.claim_key), claim })));
+    createIndexedMeterClaims(db, txn, [...claims, ...topups].map(claim => ({ ref: db.collection(METER_PENDING_CLAIMS_COLLECTION).doc(claim.claim_key), claim })));
     // The act's origin edges (31-day TTL) and their permanent per-pair citation counts.
     // Only a fresh act — one whose key this commit creates — writes them, so each edge
     // counts exactly once however often the batch is retried.
@@ -463,6 +493,7 @@ export async function commitMeterBatch(db: Firestore, input: MeterBatchCommitInp
     }
     applyBatchEconomicTotals(aggregateWriter, economicTotals, 1, false, actorId);
     applyTakeovers();
+    for (const apply of applySignals) apply();
     aggregateWriter.commit();
     statsRefs.forEach((ref, i) => {
       let doc: ActorStatsDoc = coerceActorStats(ref.id, statsSnaps[i].exists ? statsSnaps[i].data() : null);
@@ -492,7 +523,8 @@ export async function commitMeterBatch(db: Firestore, input: MeterBatchCommitInp
       let doc = coerceActorMeterTotals(ref.id, totalsSnaps[i].exists ? totalsSnaps[i].data() : null);
       for (const inc of actorIncrements) if (inc.actorId === ref.id) doc = applyActorActIncrement(doc, inc, acceptedAtMs);
       for (const b of beneficiaryActs) if (b.humanId === ref.id) doc = applyBeneficiaryAct(doc, b.agentId, acceptedAtMs);
-      txn.set(ref, { ...doc });
+      const count = corroborations.get(ref.id) ?? 0;
+      txn.set(ref, count ? { ...doc, corroborated: doc.corroborated + count, updated_at_ms: acceptedAtMs } : { ...doc });
     });
     for (const inc of dayIncrements.values()) stageActorDayIncrement(txn, db, inc);
     networkCountable = applyMeterBatchEffects(txn, effectsPlan, effectsState, repeats).networkCountable;
@@ -532,7 +564,7 @@ export async function commitMeterBatch(db: Firestore, input: MeterBatchCommitInp
       claim_keys: claims.map((c) => c.claim_key),
       act_pages: actPages.length,
       per_batch_pricing: true,
-      ...(keyPages.length ? { key_page_ids: keyPages.map(p => p.id), topup_claim_keys: [] } : {}),
+      ...(keyPages.length ? { key_page_ids: keyPages.map(p => p.id), topup_claim_keys: topups.map(c => c.claim_key) } : {}),
       ...(input.relaySingleLane ? { relay_single_lane: true, relay_receipt: receipt } : {}),
       retained_act_ids: fresh.filter(o => o.home !== 'batch' && o.home !== 'none').map(o => o.relayPeId),
       economic_totals: economicTotals,
@@ -553,6 +585,10 @@ export async function commitMeterBatch(db: Firestore, input: MeterBatchCommitInp
     applied = true;
   });
 
+  // Retain the legacy history path only after the witness is durable.
+  for (const [incumbentPeId, corroboratingPeId] of legacy) {
+    await recordIncumbentCommitCorroboration(db, { incumbentPeId, corroboratingPeId, nowMs: observedAt });
+  }
   try {
     if (applied) await commitMeterBatchCounters(fresh.map((o) => o.side.effect).filter((e): e is NonNullable<typeof e> => e !== null), networkCountable);
   } catch (error) {

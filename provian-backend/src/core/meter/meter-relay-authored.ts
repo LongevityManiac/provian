@@ -313,6 +313,7 @@ async function priceRelayActAttempt(
     relayAuthored: true,
     relaySingleLane: singleLane,
     acceptedAtMs: nowMs,
+    witnessReceivedAtMs: intake.created_at_ms,
     acts: [{ kind: 'priced', outcome }],
     extraWrites: [],
     txnHooks: [dropIntake],

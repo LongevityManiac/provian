@@ -352,6 +352,8 @@ export interface WritePEHistoryParams {
   beneficiary_routing_snapshot_hash?: string | null;
   /** Read-only plans whose claims must commit atomically with pe_history. */
   mint_once_claim_plans?: readonly PreparedMintOnceClaim[];
+  /** Relay receipt of the second witness, independent of the commit's authored time. */
+  commitWitnessReceivedAtMs?: number;
   /** Claim kinds already counted under a claim document that has since expired (zero-value duplicate). */
   closed_occurrence_kinds?: readonly MintOnceClaimKind[];
   /** : a single-lane act's in-batch sighting result (no claim documents). */
@@ -670,7 +672,7 @@ export async function buildPEHistoryRow(params: WritePEHistoryParams): Promise<B
     attestation_verified: params.attestation_verified ?? false,
     corroboration_status: takeoverPlan ? COMMIT_CROSS_WITNESS_CORROBORATION_STATUS : 'none',
     corroboration_source: takeoverPlan ? takeoverPlan.commit_takeover!.incumbent_pe_id : null,
-    corroboration_received_at: takeoverPlan ? params.timestamp : null,
+    corroboration_received_at: takeoverPlan ? (params.commitWitnessReceivedAtMs ?? params.timestamp) : null,
     replication_pack: params.replication_pack || null,
     beneficiary_wallet_id: params.beneficiary_wallet_id || null,
     pvt_split: params.pvt_split || null,

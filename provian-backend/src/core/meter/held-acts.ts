@@ -1,3 +1,4 @@
+import { meterCorroborationClaims } from './meter-corroboration';
 import { prepareLocationCopyFence } from '../jurisdiction/location-copy-erasure';
 import { planComplianceRetention, prepareComplianceRetention, retainComplianceDecision } from '../jurisdiction/location-retention';
 import { complianceForRow } from '../jurisdiction/mint-compliance';
@@ -193,11 +194,19 @@ export async function resolveHeldAct(
     const [heldSnap, keySnap] = [await txn.get(heldRef), await txn.get(keyRef)];
     if (!heldSnap.exists) return { outcome: 'missing' as const, before: null };
     const held = heldSnap.data() as HeldActDoc;
-    const before = held.key.row;
+    // A second witness updates the live key and its aggregate while this copy
+    // waits for a payee. Use that observation for both sides of the transition.
+    const live = keySnap.exists ? (keySnap.data() as MeterActKeyDoc).row : null;
+    const before = live?.corroboration_received_at != null ? {
+      ...held.key.row,
+      corroboration_status: live.corroboration_status,
+      corroboration_received_at: live.corroboration_received_at,
+      corroboration_source: live.corroboration_source,
+    } : held.key.row;
     if (options.expect && !options.expect(before)) {
       return { outcome: 'precondition_failed' as const, before };
     }
-    if (stableStringify(before) !== stableStringify(previewDoc.key.row)) {
+    if (stableStringify(held.key.row) !== stableStringify(previewDoc.key.row)) {
       // The row moved between the preview and the transaction: judge again next pass.
       return { outcome: 'precondition_failed' as const, before };
     }
@@ -233,6 +242,12 @@ export async function resolveHeldAct(
     await prepareLocationCopyFence(db, txn, String(after.userId ?? ''), [after], options.nowMs, true, retainLocation.actorDeadlines.get(String(after.userId ?? '')));
     if (patch.jurisdiction_context !== undefined || patch.jurisdiction_region !== undefined) patch = { ...patch, jurisdiction_context: after.jurisdiction_context, jurisdiction_region: after.jurisdiction_region };
 
+    const topups = compact === null && keySnap.exists && promoting && !refused && legs !== null
+      ? meterCorroborationClaims(held.key, after, legs, options.nowMs) : [];
+    const batchRef = topups.length && held.key.pending_retention_v1
+      ? db.collection('meter_batches_v1').doc(held.key.batch_hash) : null;
+    const batch = batchRef ? (await txn.get(batchRef)).data() : null;
+
     // Reads are done; writes follow.
     retainLocation();
     retireOwnerMetadata();
@@ -262,6 +277,14 @@ export async function resolveHeldAct(
         }));
       }
     }
+
+    for (const claim of topups) {
+      createIndexedMeterClaim(db, txn, db.collection(METER_PENDING_CLAIMS_COLLECTION).doc(claim.claim_key), claim);
+    }
+    if (batchRef && batch?.per_batch_pricing === true) txn.update(batchRef, {
+      settlement_complete: false, expire_at: null,
+      ...(Array.isArray(batch.topup_claim_keys) ? { topup_claim_keys: [...batch.topup_claim_keys, ...topups.map(c => c.claim_key)] } : {}),
+    });
 
     writer.applyMutation(before as unknown as PEHistoryDocument, after as unknown as PEHistoryDocument);
     compact?.apply(writer);

@@ -1085,6 +1085,7 @@ async function recordPEAccrualAttempt(
           const witnessAction = await evaluateCommitWitness(db, {
             incumbentPeId,
             newBaseWeightBps: resolvedActionPolicy.baseWeightBps,
+            nowMs: params.accrualReceivedAtMs,
           });
           if (witnessAction === 'takeover'
             && pricingCounters.stagedValue(stagedTakeoverKey(preparedCommitClaim.evidence.claim.claim_id)) === undefined) {
@@ -2022,6 +2023,7 @@ async function recordPEAccrualAttempt(
       beneficiary_routing_snapshot: beneficiaryRoutingSnapshot,
       beneficiary_routing_snapshot_hash: beneficiaryRoutingSnapshotHash,
       mint_once_claim_plans: mintOnceClaimPlans,
+      commitWitnessReceivedAtMs: params.accrualReceivedAtMs,
       closed_occurrence_kinds: closedOccurrenceKinds,
       ...(params.meter?.singleLane === true
         ? { single_lane_sighting: { exactDuplicate: deviceOccurrenceDuplicate, uniqueArtifact: isUniqueArtifact } }
@@ -2171,13 +2173,8 @@ async function recordPEAccrualAttempt(
       // no per-output digest index (it grew with history). A consumer's citation
       // counts only when it carries the producer's signature over the output's hash
       // (`core/pvt/output-citation.ts`), so the relay keeps nothing per output.
-      if (corroborateIncumbentPeId !== null) {
-        await recordIncumbentCommitCorroboration(db, {
-          incumbentPeId: corroborateIncumbentPeId,
-          corroboratingPeId: params.peId,
-          nowMs: params.timestamp,
-        });
-      }
+      // The batch commits its second-witness signal with the device tip. A failed
+      // batch must never credit an incumbent for an observation that did not land.
       return;
     }
     const didWrite = await writePEHistory(writeParams);

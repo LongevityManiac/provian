@@ -549,12 +549,98 @@ suite('novelty ordinals are independent of batch partition (native Firestore)', 
       {held_reason: 'payee_payee_wallet_unusable', key: {row: {mint_status: 'eligible'}, legs: null}});
     return peId;
   }
-  /** Every act of this actor that a payout could still take. */
+  /** One entry per pending claim member, distinguishing the base from the additive lift. */
   async function payable(d: Device): Promise<string[]> {
     return (await db.collection('meter_pending_claims_v1').get()).docs.map(doc => doc.data())
       .filter(claim => claim.actor_id === d.agentId && claim.state === 'pending')
-      .flatMap(claim => claim.acts.map((act: {relay_pe_id: string}) => act.relay_pe_id));
+      .flatMap(claim => claim.acts.map((act: {relay_pe_id: string}) => (claim.unit === 'topup' ? 'lift:' : 'base:') + act.relay_pe_id)).sort();
   }
+
+  it.each(['deviceFirst', 'forgeFirst', 'heldFirst', 'heldTakeover'])(
+    'the same commit earns its base and one independent witness lift (%s)', async order => {
+      const { retryHeldActPayees } = await import('../pvt/held-act-recovery');
+      const d = await newDevice(order), sha = fp(order).slice(0, 40);
+      const act = await push(d, sha);
+      const first = order === 'deviceFirst' || order === 'heldTakeover';
+      if (first) await landCommits(d, [sha]);
+      if (order.startsWith('held')) {
+        await heldForPayee(async () => (await act.price()).relay_pe_id);
+      } else {
+        expect((await act.price()).disposition).toBe('eligible');
+      }
+      // The device recorded its commit before the push. Its batch can arrive later.
+      if (!first) await landCommits(d, [sha]);
+      if (order.startsWith('held')) {
+        expect(await payable(d)).toEqual([]);
+        await retryHeldActPayees(db, {nowMs: NOW + 1000});
+        await retryHeldActPayees(db, {nowMs: NOW + 2000});
+      }
+      const { recordMeterIncumbentCorroboration } = await import('./meter-corroboration');
+      expect(await recordMeterIncumbentCorroboration(db, {incumbentPeId: act.peId,
+        corroboratingPeId: 'later', status: 'peer_verified', nowMs: NOW + 3000})).toEqual({topups: 0});
+      const claims = (await db.collection('meter_pending_claims_v1').get()).docs.map(doc => doc.data())
+        .filter(c => c.actor_id === d.agentId && c.state !== 'void');
+      expect(claims.map(c => [c.unit === 'topup' ? 'lift' : 'base', c.record_points_atomic]).sort())
+        .toEqual([['base', '720000000000000000'], ['lift', '180000000000000000']]);
+      expect(await payable(d)).toEqual(['base:' + act.peId, 'lift:' + act.peId]);
+      const batch = (await db.collection('meter_batches_v1').doc(claims[0].batch_hash).get()).data();
+      expect(batch?.topup_claim_keys).toEqual([claims.find(c => c.unit === 'topup')!.claim_key]);
+      expect(batch?.settlement_complete).toBe(false);
+      expect(await rowOf(act.peId)).toMatchObject({corroboration_received_at: NOW});
+      const { ECONOMIC_AGGREGATE_COLLECTION } = await import('../pvt/policy/economic-aggregate');
+      const totals = (await db.collection(ECONOMIC_AGGREGATE_COLLECTION).doc(d.agentId).get()).data();
+      expect(totals?.roles?.contributor?.frozen_projection_rated_atomic).toBe('900000000000000000');
+    });
+
+  it('an aborted witness batch leaves the push alone, then a retry credits it once', async () => {
+    const { ingestMeterBatch } = await import('./meter-ingest');
+    const d = await newDevice('abortWitness'), sha = fp('abortWitness').slice(0, 40);
+    const act = await push(d, sha);
+    expect((await act.price()).disposition).toBe('eligible');
+    const batch = batchOf(d, [commitPeOf(d, 0, sha), commitPeOf(d, 1, sha)], NOW);
+    const lane = await laneFor(d, true, NOW);
+    const aborted = {...lane, txnHooks: () => [{read: async () => {}, write: () => { throw new Error('abort witness'); }}]};
+    await expect(ingestMeterBatch(db, aborted, batch, NOW)).rejects.toThrow('abort witness');
+    expect(await payable(d)).toEqual(['base:' + act.peId]);
+    expect(await rowOf(act.peId)).toMatchObject({corroboration_status: 'none'});
+    for (const status of [201, 200]) {
+      expect((await ingestMeterBatch(db, lane, batch, NOW + 1000)).status).toBe(status);
+      expect(await payable(d)).toEqual(['base:' + act.peId, 'lift:' + act.peId]);
+      expect(await rowOf(act.peId)).toMatchObject({corroboration_received_at: NOW + 1000});
+    }
+  });
+
+  it.each([-1, 0])('a minted push uses receipt time at the exclusive deadline (%i ms)', async offset => {
+    const { attestationEnhancementWindowMsFor } = await import('../pvt/policy/monetary-accounting');
+    const { ingestMeterBatch } = await import('./meter-ingest');
+    const d = await newDevice('minted' + offset), sha = fp('minted' + offset).slice(0, 40);
+    const recorded = NOW - attestationEnhancementWindowMsFor(NOW);
+    const act = await relayAct(d, 'push', 'service:github_commit', {
+      commitSha: sha, witnessClass: 'forge_witnessed', economicCanonicalEventId: 'github:commit:' + sha,
+      walletAddress: d.address,
+    }, recorded);
+    expect((await act.price()).disposition).toBe('eligible');
+    await db.collection('meter_act_keys_v1').doc(act.peId).update({'row.mint_status': 'minted'});
+    const deadline = recorded + attestationEnhancementWindowMsFor(recorded);
+    const at = deadline + offset;
+    const batch = batchOf(d, [commitPeOf(d, 0, sha, NOW - 1000)], at);
+    expect((await ingestMeterBatch(db, await laneFor(d, true, at), batch, at)).status).toBe(201);
+    expect((await payable(d)).filter(id => id.startsWith('lift:'))).toEqual(offset < 0 ? ['lift:' + act.peId] : []);
+    expect((await rowOf(act.peId))?.corroboration_received_at).toBe(offset < 0 ? at : null);
+  });
+
+  it('an old commit date cannot bring a late second witness back inside the window', async () => {
+    const { attestationEnhancementWindowMsFor } = await import('../pvt/policy/monetary-accounting');
+    const { ingestMeterBatch } = await import('./meter-ingest');
+    const d = await newDevice('lateCommit'), sha = fp('lateCommit').slice(0, 40);
+    const act = await push(d, sha);
+    expect((await act.price()).disposition).toBe('eligible');
+    const at = NOW - 30000 + attestationEnhancementWindowMsFor(NOW - 30000);
+    const batch = batchOf(d, [commitPeOf(d, 0, sha, NOW - 1000)], at);
+    expect((await ingestMeterBatch(db, await laneFor(d, true, at), batch, at)).status).toBe(201);
+    expect(await rowOf(act.peId)).toMatchObject({corroboration_received_at: at});
+    expect(await payable(d)).toEqual(['base:' + act.peId]);
+  });
 
   it.each(['commit', 'completion'])('a %s held for its payee earns nothing once another witness has taken it over', async kind => {
     const { retryHeldActPayees } = await import('../pvt/held-act-recovery');
@@ -572,7 +658,8 @@ suite('novelty ordinals are independent of batch partition (native Firestore)', 
     expect((await taker.price()).disposition).toBe('eligible');
     expect(await rowOf(incumbent)).toMatchObject({mint_status: 'corroborated_duplicate'});
     await retryHeldActPayees(db, {nowMs: NOW + 1000}); // its payee resolves again
-    expect(await payable(d)).toEqual([taker.peId]);
+    expect(await payable(d)).toEqual(kind === 'commit'
+      ? ['base:' + taker.peId, 'lift:' + taker.peId] : ['base:' + taker.peId]);
     expect((await db.collection('meter_held_acts_v1').doc(incumbent).get()).exists).toBe(false);
     expect((await db.collection('meter_act_keys_v1').doc(incumbent).get()).data()?.held_reason).toBeNull();
     expect(await rowOf(incumbent)).toMatchObject({mint_status: 'corroborated_duplicate'});
@@ -587,11 +674,11 @@ suite('novelty ordinals are independent of batch partition (native Firestore)', 
     const peId = await heldForPayee(async () => (await landCommits(d, [sha]))[0]);
     expect(await payable(d)).toEqual([]);
     await retryHeldActPayees(db, {nowMs: NOW + 1000});
-    expect(await payable(d)).toEqual([peId]);
+    expect(await payable(d)).toEqual(['base:' + peId]);
     // Released first, then taken over: the claim its release created leaves with it.
     const taker = await push(d, sha);
     expect((await taker.price()).disposition).toBe('eligible');
-    expect(await payable(d)).toEqual([taker.peId]);
+    expect(await payable(d)).toEqual(['base:' + taker.peId, 'lift:' + taker.peId]);
   });
 
   it('takeovers in one batch each displace their own incumbent, and one commit is taken over once', async () => {
@@ -605,7 +692,7 @@ suite('novelty ordinals are independent of batch partition (native Firestore)', 
       expect(await rowOf(incumbents[i])).toMatchObject({mint_status: 'corroborated_duplicate', commit_takeover_demoted_by_pe_id: acts[i].relay_pe_id});
       expect(committedRows.get(acts[i].relay_pe_id)).toMatchObject({corroboration_source: incumbents[i]});
       expect(await claimsOf(incumbents[i])).toEqual([]);
-      expect(await claimsOf(acts[i].relay_pe_id)).toHaveLength(1);
+      expect((await claimsOf(acts[i].relay_pe_id)).map(c => c.unit).sort()).toEqual(['topup', 'window']);
     }
     expect(await claimsOf(acts[2].relay_pe_id)).toEqual([]);
     // Both device commits sat in one claim, voided by the push that emptied it.
