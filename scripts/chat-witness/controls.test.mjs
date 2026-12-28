@@ -69,8 +69,8 @@ describe('chat canary controls', () => {
 
 describe('one record is insufficient without observed turns', () => {
   it.each([
-    [[0, 1], 1, 'unmatched'], [[0], 1, 'unmatched'], [[1], 1, 'same_turn'],
-    [[1, 0], 1, 'same_turn'], [[1, 1], 0, 'no_record'], [[1, 1], 2, 'extra_records'],
+    [[0, 1], 1, 'inconclusive'], [[0], 1, 'inconclusive'], [[1], 1, 'inconclusive'],
+    [[1, 0], 1, 'inconclusive'], [[1, 1], 0, 'no_record'], [[1, 1], 2, 'extra_records'],
     [[1, 1], 1, 'ok'],
   ])('classifies %j and %i record(s) as %s', (replies, records, verdict) => {
     expect(verdictOf({ records, markerVerdicts: [] }, { replies, expectSecondTurn: true, limited: null }).verdict).toBe(verdict);

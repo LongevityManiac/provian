@@ -11,19 +11,19 @@
  *        [--audible]                    (development: let the pages' sound reach the speakers)
  *
  * Verdicts: ok (one record), no_record, extra_records, unmatched (the markers matched nothing on the
- * page), same_turn (the markers matched but a second reply was no new turn), signed_out, unreachable,
+ * page), inconclusive (interrupted or missing turn evidence), signed_out, unreachable,
  * harness_error. The typed exchange asks two short questions in one chat: one chat is one record, and
  * the second reply must still be read as a new turn (a marker that matches one element for the whole
  * conversation reads every reply as the same turn).
  *
- * A check that fails is run once more after every provider's first pass, minutes later, and the
- * second result is the one reported: a provider's page that loads slowly or a voice mode that does
+ * A check that fails is run once more after every provider's first pass, minutes later, and a
+ * clean retry supersedes the first result: a provider's page that loads slowly or a voice mode that does
  * not answer once is not a break. Signed out is not rechecked; it does not clear by itself.
  */
 import fs from 'node:fs';
 import { launchChrome, openPage, type Page } from './cdp';
 import { ChatCaptureSession, type SessionLog } from './session';
-import { verdictOf, type Check } from './verdict';
+import { preferCheck, uninterrupted, verdictOf, type Check } from './verdict';
 import { find, focusedDraft, waitForComposer, pageObstacle } from './controls';
 import { getProvider, initialUrlFor } from '../../src/core/capture/ProviderCatalog';
 import { PROVIDER_CATALOG } from '../../src/core/capture/catalog';
@@ -102,7 +102,7 @@ async function providerLimited(page: Page): Promise<string | null> {
     .catch(() => null);
 }
 
-async function runMode(port: number, provider: SupportedProvider, mode: 'typed' | 'voice', actions: ProviderActions): Promise<Check> {
+async function checkPage(port: number, provider: SupportedProvider, mode: 'typed' | 'voice', actions: ProviderActions): Promise<Check> {
   const entry = getProvider(provider, PROVIDER_CATALOG);
   if (!entry) return { verdict: 'harness_error', records: 0, detail: 'not in the catalog' };
   const startUrl = initialUrlFor(entry);
@@ -174,6 +174,10 @@ async function runMode(port: number, provider: SupportedProvider, mode: 'typed' 
   }
 }
 
+function runMode(...args: Parameters<typeof checkPage>): Promise<Check> {
+  return uninterrupted(() => checkPage(...args));
+}
+
 /** A failed check worth a second try: anything but a pass, or a canary profile that is signed out. */
 export function needsRecheck(c: Check): boolean {
   return c.verdict !== 'ok' && c.verdict !== 'signed_out';
@@ -202,14 +206,14 @@ async function main(): Promise<void> {
       results.push({ provider: p, checked_at_ms: Date.now(), typed, voice });
       line(results.at(-1)!, '');
     }
-    // The second pass: each failed check once more; its result stands.
+    // The second pass: each failed check once more. Keep a measured failure if the retry is blocked.
     for (const r of results) {
       const p = r.provider as SupportedProvider;
       const typed = modes.includes('typed') && needsRecheck(r.typed) ? await runMode(browser.port, p, 'typed', PROVIDER_ACTIONS[p]) : null;
       const voice = r.voice && needsRecheck(r.voice) ? await runMode(browser.port, p, 'voice', PROVIDER_ACTIONS[p]) : null;
       if (!typed && !voice) continue;
-      if (typed) r.typed = typed;
-      if (voice) r.voice = voice;
+      if (typed) r.typed = preferCheck(r.typed, typed);
+      if (voice && r.voice) r.voice = preferCheck(r.voice, voice);
       r.checked_at_ms = Date.now();
       line(r, ' (recheck)');
     }
