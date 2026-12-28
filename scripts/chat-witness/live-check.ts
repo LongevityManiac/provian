@@ -14,7 +14,8 @@
  * page), inconclusive (interrupted or missing turn evidence), signed_out, unreachable,
  * harness_error. The typed exchange asks two short questions in one chat: one chat is one record, and
  * the second reply must still be read as a new turn (a marker that matches one element for the whole
- * conversation reads every reply as the same turn).
+ * conversation reads every reply as the same turn). If ChatGPT renders its first exchange as
+ * the baseline of a new thread, the two measured questions follow that setup exchange.
  *
  * A check that fails is run once more after every provider's first pass, minutes later, and a
  * clean retry supersedes the first result: a provider's page that loads slowly or a voice mode that does
@@ -23,7 +24,7 @@
 import fs from 'node:fs';
 import { launchChrome, openPage, type Page } from './cdp';
 import { ChatCaptureSession, type SessionLog } from './session';
-import { preferCheck, uninterrupted, verdictOf, type Check } from './verdict';
+import { chatgptSetupReady, preferCheck, uninterrupted, verdictOf, type Check } from './verdict';
 import { find, focusedDraft, waitForComposer, pageObstacle } from './controls';
 import { getProvider, initialUrlFor } from '../../src/core/capture/ProviderCatalog';
 import { PROVIDER_CATALOG } from '../../src/core/capture/catalog';
@@ -80,12 +81,11 @@ async function waitFor<T>(fn: () => Promise<T | null>, ms: number, every = 500):
 }
 
 /** Wait until the page has added a turn since `before` and then gone quiet (the reply finished). */
-async function waitForReply(page: Page, log: SessionLog, before: number, actions: ProviderActions): Promise<boolean> {
-  const got = await waitFor(async () => (log.turnsAdded > before ? true : null), 90_000);
+async function waitForReply(page: Page, log: SessionLog, before: number, actions: ProviderActions, allowSetup: boolean): Promise<void> {
+  await waitFor(async () => (log.turnsAdded > before || (allowSetup && chatgptSetupReady(log)) ? true : null), 90_000);
   // A reply streams for a while after its turn appears; wait for the provider to stop.
   await waitFor(async () => ((await find(page, actions.busy)) ? null : true), 90_000, 1_000);
   await sleep(4_000);
-  return got === true;
 }
 
 async function signedOut(page: Page, actions: ProviderActions): Promise<boolean> {
@@ -121,8 +121,10 @@ async function checkPage(port: number, provider: SupportedProvider, mode: 'typed
     }
     const startedAt = Date.now();
     const replies: number[] = [];
+    let chatgptSetup = false;
     if (mode === 'typed') {
-      for (const question of ['What is the capital of France? Answer in one word.', 'And of Spain? One word.']) {
+      const questions = ['What is the capital of France? Answer in one word.', 'And of Spain? One word.'];
+      for (const question of questions) {
         const turn = replies.length + 1;
         const at = await waitForComposer(page, actions.composer, 15_000);
         if (!at) return { verdict: 'harness_error', records: 0, detail: await pageObstacle(page) ?? `no stable message field for question ${turn}` };
@@ -145,8 +147,14 @@ async function checkPage(port: number, provider: SupportedProvider, mode: 'typed
         }
         const before = session.log.turnsAdded;
         if (send) await tap(page, send); else await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
-        await waitForReply(page, session.log, before, actions);
+        const allowSetup = provider === 'chatgpt' && turn === 1;
+        await waitForReply(page, session.log, before, actions, allowSetup);
         replies.push(session.log.turnsAdded - before);
+        if (allowSetup && chatgptSetupReady(session.log)) {
+          chatgptSetup = true;
+          questions.push('And of Italy? One word.');
+          continue;
+        }
         if (!replies.at(-1)) break;
       }
     } else {
@@ -163,9 +171,9 @@ async function checkPage(port: number, provider: SupportedProvider, mode: 'typed
     }
     const left = MIN_CHAT_MS - (Date.now() - startedAt);
     if (left > 0) await sleep(left);
-    const limited = replies.some(n => n === 0) ? await providerLimited(page) : null;
+    const limited = replies.slice(chatgptSetup ? 1 : 0).some(n => n === 0) ? await providerLimited(page) : null;
     stopped = true;
-    return verdictOf(await session.shutdown(), { replies, expectSecondTurn: mode === 'typed', limited });
+    return verdictOf(await session.shutdown(), { replies, chatgptSetup, expectSecondTurn: mode === 'typed', limited });
   } catch (err) {
     return { verdict: 'harness_error', records: 0, detail: err instanceof Error ? err.message.slice(0, 160) : String(err).slice(0, 160) };
   } finally {

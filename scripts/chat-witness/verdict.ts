@@ -3,7 +3,20 @@ import type { SessionLog } from './session';
 export type Verdict = 'ok' | 'no_record' | 'extra_records' | 'unmatched' | 'inconclusive' | 'signed_out' | 'unreachable' | 'harness_error';
 export interface Check { verdict: Verdict; records: number; detail?: string }
 
-export function verdictOf(log: SessionLog, opts: { replies: number[]; expectSecondTurn: boolean; limited: string | null }): Check {
+// ChatGPT can render a single wrapper for the first question and answer while
+// still on /c/local-... . The watcher sees it as the baseline. Only this measured
+// transition permits two more probes, and the baseline counts toward neither.
+function measuredChatgptBaseline(log: SessionLog): boolean {
+  const [m] = log.markerVerdicts;
+  return log.chatgptPath === 'created' && log.markerVerdicts.length === 1 &&
+    m.provider === 'chatgpt' && m.matched && m.candidate === 0 && m.counts[0] === 1;
+}
+
+export function chatgptSetupReady(log: SessionLog): boolean {
+  return log.keyboardInputs === 1 && log.turnsAdded === 0 && measuredChatgptBaseline(log);
+}
+
+export function verdictOf(log: SessionLog, opts: { chatgptSetup?: boolean; replies: number[]; expectSecondTurn: boolean; limited: string | null }): Check {
   // A typed chat is counted from the keyboard even when the markers see nothing, so a record alone
   // proves nothing about the markers. The markers must see every reply as a new turn: that is all a
   // voice chat has to be counted by.
@@ -17,9 +30,14 @@ export function verdictOf(log: SessionLog, opts: { replies: number[]; expectSeco
   if (measured.length && measured.every(v => !v.matched && v.counts.every(n => n === 0))) {
     return { verdict: 'unmatched', records: log.records, detail: `no markers matched on the conversation page (counts ${JSON.stringify(measured.at(-1)?.counts)})` };
   }
-  if (!opts.replies[0]) return { verdict: 'inconclusive', records: log.records, detail: measured.length
+  const baseline = opts.chatgptSetup && opts.expectSecondTurn && opts.replies[0] === 0 && measuredChatgptBaseline(log);
+  const probes = baseline ? opts.replies.slice(1) : opts.replies;
+  if (!probes[0]) return { verdict: 'inconclusive', records: log.records, detail: measured.length
     ? 'markers were present but no first turn was observed' : 'no first turn or marker measurement was observed' };
-  if (opts.expectSecondTurn && !opts.replies[1]) return { verdict: 'inconclusive', records: log.records, detail: 'no second turn was observed after sending the second question' };
+  if (opts.expectSecondTurn && !probes[1]) return { verdict: 'inconclusive', records: log.records, detail: 'no second turn was observed after sending the second question' };
+  if (log.records === 1 && baseline) return {
+    verdict: 'ok', records: 1, detail: 'first exchange formed the baseline, then two new turns were observed',
+  };
   if (log.records === 1) return { verdict: 'ok', records: 1 };
   return { verdict: 'no_record', records: 0, detail: `turns ${log.turnsAdded}, keyboard ${log.keyboardInputs}` };
 }

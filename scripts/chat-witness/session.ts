@@ -25,6 +25,7 @@ export interface SessionLog {
   emissions: number;
   turnsAdded: number;
   keyboardInputs: number;
+  chatgptPath?: 'local' | 'created' | 'other';
   markerVerdicts: Array<Extract<TurnWatcherMessage, { t: 'marker_health' }>>;
   authFormVisible: boolean;
 }
@@ -81,6 +82,12 @@ export class ChatCaptureSession {
     const msg = parseTurnWatcherMessage(raw, this.provider);
     if (msg && process.env.CHAT_WITNESS_TRACE) process.stderr.write(`  [${this.provider}] page ${raw.slice(0, 160)}\n`);
     if (!msg) { this.metricsOnMessage({ nativeEvent: { data: raw } } as never); return; }
+    // Track only the shape of a new ChatGPT thread, never the thread identifier.
+    if (this.provider === 'chatgpt' && msg.t === 'path_change') {
+      this.log.chatgptPath = msg.path.startsWith('/c/local-') ? 'local'
+        : this.log.chatgptPath === 'local' && msg.created && /^\/c\/[0-9a-f-]{8,}/.test(msg.path)
+          ? 'created' : 'other';
+    }
     if (msg.t === 'turns_added') this.log.turnsAdded += 1;
     if (msg.t === 'marker_health') this.log.markerVerdicts.push(msg);
     const effect = effectOfWatcherMessage(msg, APP_STATE, Date.now());
