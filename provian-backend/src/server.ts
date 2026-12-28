@@ -200,6 +200,7 @@ import {
   resolveAttestationTierFromSigning,
   type DeviceEconomicAttestationTier,
 } from './routes/devices';
+import { lastStandardSettlement } from './core/meter/wallet-progress';
 import { readLinkedDeviceCapture } from './core/agent-wallet/linked-device-selection';
 import { createDeviceRegisterAuth, consumeHumanDeviceToken } from './routes/middleware/device-register-auth';
 import { getDeviceRegistrationId } from './routes/middleware/device-registration-id';
@@ -2220,7 +2221,7 @@ app.get('/v1/relay/agent/sessions', authenticate, async (req: Request, res: Resp
             capture_broken_since_ms: null,
           } as const;
           try {
-            return await readLinkedDeviceCapture(db, doc.id) ?? empty;
+            return await readLinkedDeviceCapture(db, doc.id, Date.now(), w.agent_id) ?? empty;
           } catch { return empty; }
         })(),
         (async (): Promise<boolean> => {
@@ -3060,9 +3061,10 @@ app.get('/v1/pvt/accrual', authenticateWalletRecorder, async (req: Request, res:
 
       // Display the actual most-recent PE evidence tier. Human/Foundation status
       // is linkage/identity state and must never fabricate hardware attestation.
-      const [accrualTierDoc, settlementProjection] = await Promise.all([
+      const [accrualTierDoc, settlementProjection, lastStandardSettlementMs] = await Promise.all([
         db.collection('pvt_accrual').doc(userId).get(),
         readDashboardSettlementProjectionContext(),
+        lastStandardSettlement(db, userId),
       ]);
       // A projection whose received share cannot be read is not shown (the PE count is).
       const shareBps = settlementProjection === null ? null : await dashboardReceivedShareBps(userId);
@@ -3101,6 +3103,7 @@ app.get('/v1/pvt/accrual', authenticateWalletRecorder, async (req: Request, res:
         }));
 
       const response = {
+        lastStandardSettlementMs,
         recordPoints: {
           label: 'Sealed record points (not PVT)',
           unit: 'record_points_atomic',

@@ -1,4 +1,17 @@
 {
+  "progress": {
+    "sources": "Nguồn công việc",
+    "quiet": "Gần đây chưa kết nối",
+    "batch": "Lô được chấp nhận gần nhất",
+    "work": "Hành động được chứng kiến",
+    "newer": "Có hoạt động mới từ lô gần nhất",
+    "cadence": "Thiết bị thường gửi bằng chứng hằng ngày. Dự kiến được cập nhật sau khi định giá.",
+    "settled": "Lần quyết toán tiêu chuẩn gần nhất",
+    "scope": "Số hành động được chấp nhận trên mỗi máy tính hoặc thiết bị được chọn của tác nhân. Dấu gạch ngang nghĩa là chưa có số liệu.",
+    "phone": "Đang chờ gửi trên điện thoại này",
+    "backup": "Bằng chứng vẫn ở điện thoại này. Chỉ bản sao lưu mã hóa đã hoàn tất trên {{cloud}} mới khôi phục được chúng.",
+    "pending": "Đang sao lưu"
+  },
   "common": {
     "appName": "Provian Wallet",
     "loading": "Đang tải...",

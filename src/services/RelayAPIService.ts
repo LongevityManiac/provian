@@ -163,6 +163,8 @@ export type RecoveryEscrowResult =
 export type AgentReplyPolicyMode = 'answer_anyone' | 'ask_me_first';
 
 export interface LinkedAgent {
+    witnessed_acts?: number | null;
+    last_batch_at_ms?: number | null;
     wallet_id: string;
     agent_id: string;
     display_name: string;
@@ -199,6 +201,7 @@ export interface LinkedAgent {
      * that device has never reported capture-health.
      */
     last_capture_at_ms?: number | null;
+    last_work_at_ms?: number | null;
     capture_reported_at_ms?: number | null;
     /** The check-in interval the daemon declared with that report; null or absent for an older daemon or relay. */
     capture_report_interval_ms?: number | null;
@@ -320,6 +323,10 @@ export type ComputerPairingStatus =
     | { state: 'connected'; name: string; deviceId: string; firstProof: boolean };
 
 export interface RegisteredDevice {
+    witnessed_acts?: number | null;
+    last_batch_at_ms?: number | null;
+    capture_reported_at_ms?: number | null;
+    capture_report_interval_ms?: number | null;
     device_id: string;
     device_name: string;
     device_type: string;
@@ -508,6 +515,7 @@ export type PVTCurrentSettlementProjection = {
 };
 
 export interface PVTAccrual {
+    lastStandardSettlementMs?: number | null;
     recordPoints: {
         label: string;
         unit: 'record_points_atomic';
@@ -916,6 +924,15 @@ class RelayAPIService {
         promise: Promise<{ userId: string; authSecret: string; recovered: boolean }>;
     } | null = null;
     /** Last confirmed full linked-agent response for transient-refresh resilience. */
+    private walletGeneration = 0;
+    private invalidateWalletReads(): void {
+        this.walletGeneration++;
+        this.linkedAgentsInFlight = null;
+        this.linkedAgentIdentitiesInFlight = null;
+        this.linkedAgentsCache = null;
+        this.linkedAgentIdentitiesCache = null;
+    }
+
     private linkedAgentsCache: LinkedAgent[] | null = null;
     /** Last confirmed cheap identity response for an immediate Earn first paint. */
     private linkedAgentIdentitiesCache: LinkedAgentIdentity[] | null = null;
@@ -971,12 +988,9 @@ class RelayAPIService {
     async setAuthSecret(secret: string, userId: string): Promise<void> {
         // New credentials: nothing has rejected them yet.
         this.relaySessionRejectedFlag = false;
-        if (this.authToken !== secret || this.userId !== userId) this.pushRegistration = null;
-        if (this.userId !== null && this.userId !== userId) {
-            // Never carry one human's linked-agent display state into another
-            // wallet identity on the same device.
-            this.linkedAgentsCache = null;
-            this.linkedAgentIdentitiesCache = null;
+        if (this.authToken !== secret || this.userId !== userId) {
+            this.pushRegistration = null;
+            this.invalidateWalletReads();
         }
         this.authToken = secret; // Re-use field internally for the secret
         this.userId = userId;
@@ -996,8 +1010,7 @@ class RelayAPIService {
         this.authToken = null;
         this.userId = null;
         this.pushRegistration = null;
-        this.linkedAgentsCache = null;
-        this.linkedAgentIdentitiesCache = null;
+        this.invalidateWalletReads();
         await SecureStore.deleteItemAsync(AUTH_SECRET_KEY).catch(() => undefined);
         await SecureStore.deleteItemAsync(USER_ID_KEY).catch(() => undefined);
         await SecureStore.deleteItemAsync(DELETION_RECEIPT_KEY).catch(() => undefined);
@@ -2893,9 +2906,11 @@ class RelayAPIService {
         // URLSession to return 304, and the old `response.ok` branch turned that
         // valid revalidation into `[]`. Use the same cache-busting path already
         // proven for live Promise polling.
+        const generation = this.walletGeneration;
         const linkedAgents = await this.readWalletHistoryRows<LinkedAgent>(
             '/v1/relay/agent/sessions?page=1', 'linked_agents', row => row.wallet_id, biometricAction,
         );
+        if (generation !== this.walletGeneration) throw new Error('wallet_changed');
         this.linkedAgentsCache = linkedAgents.map((agent) => ({ ...agent }));
         this.linkedAgentIdentitiesCache = linkedAgents.map((agent) => ({
             wallet_id: agent.wallet_id,
@@ -2930,9 +2945,11 @@ class RelayAPIService {
     }
 
     private async fetchLinkedAgentIdentities(biometricAction?: BiometricAction): Promise<{ linked_agents: LinkedAgentIdentity[] }> {
+        const generation = this.walletGeneration;
         const linkedAgents = await this.readWalletHistoryRows<LinkedAgentIdentity>(
             '/v1/relay/agent/sessions?view=identity&page=1', 'linked_agents', row => row.wallet_id, biometricAction,
         );
+        if (generation !== this.walletGeneration) throw new Error('wallet_changed');
         this.linkedAgentIdentitiesCache = linkedAgents.map((agent) => ({ ...agent }));
         if (this.linkedAgentsCache !== null) {
             const confirmedWalletIds = new Set(linkedAgents.map((agent) => agent.wallet_id));
@@ -2949,12 +2966,15 @@ class RelayAPIService {
         path: string, key: 'linked_agents' | 'alerts' | 'devices' | 'addresses' | 'installs',
         idOf: (row: T) => unknown, biometricAction?: BiometricAction,
     ): Promise<T[]> {
+        const generation = this.walletGeneration;
         return collectCursorRows(async cursor => {
+            if (generation !== this.walletGeneration) throw new Error('wallet_changed');
             const suffix = cursor ? `&cursor=${encodeURIComponent(cursor)}` : '';
             const { endpoint, options } = this.noCacheGet(`${path}${suffix}`);
             const response = await this.makeAuthenticatedRequest(endpoint, options, undefined, biometricAction);
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
             const body = await response.json() as { [key: string]: unknown };
+            if (generation !== this.walletGeneration) throw new Error('wallet_changed');
             const rows = body[key];
             if (!Array.isArray(rows)) throw new Error(`Relay response is missing ${key}`);
             return { rows: rows as T[], next_cursor: body.next_cursor };

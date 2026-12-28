@@ -429,6 +429,8 @@
     "provian-backend/src/core/meter/sparse-counters.emulator.test.ts": "2a7a2d8a00eb34148e35238772459925d6c7b32dd29e37039b0bec8467a22c82",
     "provian-backend/src/core/meter/transit-receipt.test.ts": "a299c1907505ce82359a800aa7525d37bbde1d99766500c40d246f6c2748254c",
     "provian-backend/src/core/meter/transit-receipt.ts": "2a3fef1dedd164a7261db36a49cfa5d1a6fb75062f537b9856091e9c54213fd2",
+    "provian-backend/src/core/meter/wallet-progress.test.ts": "d8c9840c32ea7906b2114d95743f53dbc7c517867a9123a283db974935892701",
+    "provian-backend/src/core/meter/wallet-progress.ts": "86fe16cd7c46b72268782b35be91299a2eac77d91b58f5144aa2168c35dd8a61",
     "provian-backend/src/core/onchain/builder-code.test.ts": "f878f3157281397a565c71c06c3a8b382c421930cbe6f3007090e6328b2c9f46",
     "provian-backend/src/core/onchain/builder-code.ts": "ec924d5d0ffc9eb3a65832fc40de322f97e96b106fb691471f2753cc01b76588",
     "provian-backend/src/core/onchain/canonical-wallet.test.ts": "af621f12b1c064c0c1872ddf4211fe22642bf0637c3d1ec2966e741e2f9617d3",
@@ -1461,7 +1463,7 @@
     "src/core/wallet/SeedManager.ts": "33a01cdf507527d7f61de9bd70f4381789a365eca311556846cb588a0ddb1ed2",
     "src/core/wallet/TransactionService.estimateFee.test.ts": "9394177a5dda5906ac311d646026fb84bfdb44179c0c3198c8e21714af3e3d17",
     "src/core/wallet/TransactionService.ts": "7bc0e446464d5637680ced7835e467837f87b5c70f5ca29fad57cbedbe2ed44f",
-    "src/services/RelayAPIService.ts": "d0a7e937749360a15861b02ba6ae1a881714cee1607de3c927240272202702fc",
+    "src/services/RelayAPIService.ts": "822e9d405e25cce36f105767776a92c0e06cf86e579c5dcbceeebbfdf491b8db",
     "src/services/__tests__/RelayAPIService.recoursePrivate.test.ts": "39fa20e46326412277da2d86d1ec3d404f6c7093fb1b562c81b43e22bb9800a5"
   }
 }

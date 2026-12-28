@@ -1,4 +1,17 @@
 {
+  "progress": {
+    "sources": "工作来源",
+    "quiet": "近期未连接",
+    "batch": "上次已接受的批次",
+    "work": "已见证的操作",
+    "newer": "上批之后有新活动",
+    "cadence": "设备通常每天发送证明。计价后会更新预估值。",
+    "settled": "上次常规结算",
+    "scope": "按每台电脑或智能体所选设备统计已接受的操作。横线表示暂无数据。",
+    "phone": "本机待发送",
+    "backup": "证明保存在本机。只有在 {{cloud}} 中已完成的加密备份才能用于恢复。",
+    "pending": "正在备份"
+  },
   "_translator_note": "Machine-translated. Native speaker review pending.",
   "common": {
     "appName": "Provian 钱包",

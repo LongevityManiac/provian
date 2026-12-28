@@ -1,4 +1,17 @@
 {
+  "progress": {
+    "sources": "Vyanzo vya kazi",
+    "quiet": "Hakuna mawasiliano ya karibuni",
+    "batch": "Kundi la mwisho lililokubaliwa",
+    "work": "Vitendo vilivyoshuhudiwa",
+    "newer": "Shughuli mpya tangu kundi la mwisho",
+    "cadence": "Kwa kawaida vifaa hutuma uthibitisho kila siku. Makadirio husasishwa baada ya tathmini.",
+    "settled": "Malipo ya kawaida ya mwisho",
+    "scope": "Idadi ya vitendo vilivyokubaliwa kwenye kila kompyuta au kifaa kilichochaguliwa cha wakala. Kistari kinaonyesha idadi haipatikani.",
+    "phone": "Zinasubiri kutumwa kwenye simu hii",
+    "backup": "Uthibitisho hubaki kwenye simu hii. Unaweza kurejeshwa tu kutoka nakala zilizokamilika na kusimbwa katika {{cloud}}.",
+    "pending": "Nakala inahifadhiwa"
+  },
   "common": {
     "appName": "Provian Wallet",
     "loading": "Inapakia...",

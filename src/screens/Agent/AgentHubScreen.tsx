@@ -1,5 +1,5 @@
+import { sourceStatus, workCount } from '../../core/earn/progress';
 import { ActionTouchable } from '../../components/ScreenActions';
-import { enumDisplayCopy } from '../../i18n/displayCopy';
 /**
  * AgentHubScreen - Agents & devices list
  *
@@ -558,9 +558,9 @@ export default function AgentHubScreen({ navigation }: AgentHubScreenProps) {
                                 <View style={styles.deviceContent}>
                                     <Text style={styles.deviceName}>{device.device_name}</Text>
                                     <View style={styles.deviceMeta}>
-                                        <View style={[styles.statusBadge, device.status === 'active' && styles.statusBadgeActive]}>
-                                            <Text style={[styles.statusBadgeText, device.status === 'active' && styles.statusBadgeTextActive]}>
-                                                {enumDisplayCopy(device.status)}
+                                        <View style={[styles.statusBadge, sourceStatus(device) === 'earn.status.connected' && device.status === 'active' && styles.statusBadgeActive]}>
+                                            <Text style={[styles.statusBadgeText, sourceStatus(device) === 'earn.status.connected' && device.status === 'active' && styles.statusBadgeTextActive]}>
+                                                {device.status === 'active' ? t(sourceStatus(device)) : t('devices.revoked')}
                                             </Text>
                                         </View>
                                         <Text style={styles.devicePlatform}>
@@ -568,8 +568,8 @@ export default function AgentHubScreen({ navigation }: AgentHubScreenProps) {
                                         </Text>
                                     </View>
                                     <Text style={styles.deviceStats}>
-                                        {t('agentHub.totalPEs', { count: device.total_pes })}
-                                        {device.last_pe_at ? ` \u00B7 ${t('agentHub.last', { time: formatRelativeTime(device.last_pe_at) })}` : ''}
+                                        {t('progress.work') + ' · ' + workCount(device)}
+                                        {device.last_work_at_ms ? ` \u00B7 ${t('agentHub.last', { time: formatRelativeTime(device.last_work_at_ms) })}` : ''}
                                     </Text>
                                     <Text style={styles.deviceRegistered}>
                                         {t('agentHub.registeredDate', { date: new Date(device.created_at).toLocaleDateString() })}

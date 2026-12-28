@@ -419,3 +419,115 @@ describe('a backup run stays off the JS thread on a large store', () => {
         expect(await run(Number.POSITIVE_INFINITY)).toBe(0);
     });
 });
+
+describe('interrupted full backup', () => {
+    class StagedCloud extends MemoryCloudFiles {
+        confirmations = 0;
+        failAt = 2;
+        readonly staged = new Map<string, string>();
+        readonly uploadBatch = {
+            stage: async (name: string, body: string) => {
+                const prior = this.staged.get(name);
+                if (prior && prior !== body) throw new Error('object replaced');
+                this.staged.set(name, body);
+                await this.write(name, body);
+            },
+            confirm: async (names: string[]) => {
+                if (++this.confirmations === this.failAt) throw new Error('confirmation interrupted');
+                if (!names.length || names.some(name => !this.files.has(name))) throw new Error('missing');
+            },
+        };
+    }
+
+    it('restarts without duplicating staged objects, then restores the full chain, including new work', async () => {
+        const { store, files } = await openStore();
+        const keys = await keysFor(MNEMONIC);
+        const cloud = new StagedCloud();
+        await recordPes(store, 1100);
+        expect((await backupOf(store, cloud, keys).backup()).state).toBe('failed');
+        expect([...cloud.files.keys()].some(k => k.startsWith(PE_BACKUP_MANIFEST_PREFIX))).toBe(false);
+        expect(store.pendingUploadCount()).toBeGreaterThan(0);
+        const resumed = (await openStore(files)).store;
+        await recordPes(resumed, 1);
+        const backup = backupOf(resumed, cloud, keys);
+        expect((await backup.backup()).ok).toBe(true);
+        expect(cloud.staged.size).toBe(resumed.allRecordPaths().filter(path => files.files.has(path)).length);
+        expect(resumed.pendingUploadCount()).toBe(0);
+        const fresh = (await openStore()).store;
+        const restored = await backupOf(fresh, cloud, keys).restore();
+        expect(restored.refusedFiles).toEqual([]);
+        expect((await fresh.own().head()).count).toBe(1101);
+        expect(await fresh.own().head()).toEqual(await resumed.own().head());
+    }, 30000);
+
+    it('keeps the last snapshot usable if manifest publication fails and a local checkpoint is damaged', async () => {
+        const { store, files } = await openStore();
+        const keys = await keysFor(MNEMONIC);
+        const cloud = new MemoryCloudFiles();
+        await recordPes(store, 1);
+        await backupOf(store, cloud, keys).backup();
+        const before = new Map(cloud.files);
+        await recordPes(store, 2);
+        cloud.failWritesMatching = /^pe_snapshot_/;
+        expect((await backupOf(store, cloud, keys).backup()).state).toBe('failed');
+        const earlier = (await openStore()).store;
+        await backupOf(earlier, cloud, keys).restore();
+        expect((await earlier.own().head()).count).toBe(1);
+        const checkpoint = await files.read('backup-progress.json');
+        expect(checkpoint).toBeTruthy();
+        expect(checkpoint).not.toContain('chains/');
+        await files.writeAtomic('backup-progress.json', '{"fake":true}');
+        cloud.failWritesMatching = null;
+        expect((await backupOf(store, cloud, keys).backup()).ok).toBe(true);
+        for (const [name, value] of before) expect(cloud.files.get(name)).toBe(value);
+        const fresh = (await openStore()).store;
+        await backupOf(fresh, cloud, keys).restore();
+        expect(await fresh.own().head()).toEqual(await store.own().head());
+    });
+});
+
+it('preserves a large history through a cold restart and a lost manifest confirmation', async () => {
+    const { store, files } = await openStore();
+    const cloud = new MemoryCloudFiles();
+    const keys = await keysFor(MNEMONIC);
+    const count = 50001;
+    for (let i = 0; i < count; i += 512) await recordPes(store, Math.min(count - i, 512));
+    cloud.failWritesMatching = /^pe_snapshot_/;
+    expect((await backupOf(store, cloud, keys).backup()).ok).toBe(false);
+    const objects = cloud.writes;
+    expect(objects).toBeGreaterThan(700);
+    cloud.failWritesMatching = null;
+    const resumed = await openStore(files);
+    expect((await backupOf(resumed.store, cloud, keys).backup()).ok).toBe(true);
+    expect(cloud.writes - objects).toBe(1);
+    const fresh = (await openStore()).store;
+    const restored = await backupOf(fresh, cloud, keys).restore();
+    expect(restored.refusedFiles).toEqual([]);
+    expect((await fresh.own().head()).count).toBe(count);
+    expect(await fresh.own().head()).toEqual(await store.own().head());
+}, 180000);
+
+it('reconfirms only its own listed but unreadable first commit after a cold restart', async () => {
+    class SlowCloud extends MemoryCloudFiles {
+        slow = true;
+        async write(name: string, body: string) {
+            await super.write(name, body);
+            if (this.slow && name.startsWith(PE_BACKUP_MANIFEST_PREFIX)) throw new Error('upload timeout');
+        }
+        async read(name: string) {
+            return name.startsWith(PE_BACKUP_MANIFEST_PREFIX) ? null : super.read(name);
+        }
+    }
+    const { store, files } = await openStore();
+    const keys = await keysFor(MNEMONIC);
+    const cloud = new SlowCloud();
+    await recordPes(store, 2);
+    expect((await backupOf(store, cloud, keys).backup()).ok).toBe(false);
+    const staged = [...cloud.files.entries()];
+    cloud.slow = false;
+    const unrelated = await openStore();
+    await recordPes(unrelated.store, 1);
+    expect((await backupOf(unrelated.store, cloud, keys).backup()).ok).toBe(false);
+    expect((await backupOf((await openStore(files)).store, cloud, keys).backup()).ok).toBe(true);
+    expect([...cloud.files.entries()]).toEqual(staged);
+});

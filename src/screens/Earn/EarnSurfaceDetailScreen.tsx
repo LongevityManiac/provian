@@ -1,3 +1,4 @@
+import { sourceStatus, workCount } from '../../core/earn/progress';
 /**
  * EarnSurfaceDetailScreen - standardized detail view for one earning surface.
  *
@@ -423,7 +424,7 @@ export default function EarnSurfaceDetailScreen({
                                     {devices
                                         .filter((d) => d.status === 'active')
                                         .map((d) => {
-                                            const witnessing = d.total_pes > 0;
+                                            const witnessing = sourceStatus(d) === 'earn.status.connected' && (d.witnessed_acts ?? 0) > 0;
                                             const cap = captureStatusView(d.capture_status);
                                             return (
                                                 <View key={d.device_id} style={styles.deviceRow}>
@@ -437,9 +438,7 @@ export default function EarnSurfaceDetailScreen({
                                                             {d.device_name}
                                                         </Text>
                                                         <Text style={styles.deviceStatus}>
-                                                            {witnessing
-                                                                ? t('earn.deviceWitnessing', { count: d.total_pes })
-                                                                : t('earn.deviceWaiting')}
+                                                            {t(sourceStatus(d))} · {t('progress.work')} · {workCount(d)}
                                                         </Text>
                                                         {cap && (
                                                             <View style={styles.captureRow}>

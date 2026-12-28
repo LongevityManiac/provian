@@ -1,3 +1,4 @@
+import { projectedAmount } from '../core/earn/progress';
 /**
  * ParticipationCard - Prominent PE/PVT participation summary
  *
@@ -70,7 +71,7 @@ const ParticipationCard = ({ pvtAccrual, loadError, note, onPress, onRetry, onSe
     // we lead with the honest, understandable count of Provenance Envelopes. The
     // old "sealed record points (not PVT)" figure — an internal weighted tally
     // shown as a money-like "0.0" — was the single most confusing thing here.
-    const projectionValue = showsProjection ? parseFloat(currentProjection.totalPVT) : 0;
+    const projectionValue = currentProjection?.available ? projectedAmount(currentProjection.totalPvtAtomic, currentProjection.totalPVT) : '—';
     const peCount = pvtAccrual?.totalPEs ?? 0;
     const weeklyPEs = pvtAccrual?.weeklyPEs ?? 0;
     const isLoadError = loadError === true;
@@ -78,7 +79,7 @@ const ParticipationCard = ({ pvtAccrual, loadError, note, onPress, onRetry, onSe
     const retry = isLoadError ? onRetry : undefined;
 
     const fmt = (n: number): string =>
-        n >= 1000 ? `${(n / 1000).toFixed(1)}k` : n.toLocaleString();
+        n.toLocaleString();
 
     return (
         <View style={styles.container}>
@@ -106,7 +107,7 @@ const ParticipationCard = ({ pvtAccrual, loadError, note, onPress, onRetry, onSe
                     {isLoading ? (
                         <View style={styles.skeleton} />
                     ) : (
-                        <Animated.Text
+                        <Animated.Text numberOfLines={1} adjustsFontSizeToFit
                             style={[
                                 styles.statValue,
                                 { fontVariant: ['tabular-nums'] },
@@ -114,7 +115,7 @@ const ParticipationCard = ({ pvtAccrual, loadError, note, onPress, onRetry, onSe
                                 { transform: [{ scale: pulseAnim }] },
                             ]}
                         >
-                            {showsProjection ? fmt(projectionValue) : fmt(peCount)}
+                            {showsProjection ? projectionValue : fmt(peCount)}
                         </Animated.Text>
                     )}
                     <View style={styles.statLabelRow}>
@@ -130,7 +131,7 @@ const ParticipationCard = ({ pvtAccrual, loadError, note, onPress, onRetry, onSe
                 </View>
 
                 {/* Divider */}
-                <View style={styles.divider} />
+
 
                 {/* Secondary: the PE count alongside a projection, else this-week
                     activity so the second slot stays meaningful (not a repeat). */}
@@ -138,7 +139,7 @@ const ParticipationCard = ({ pvtAccrual, loadError, note, onPress, onRetry, onSe
                     {isLoading ? (
                         <View style={styles.skeleton} />
                     ) : (
-                        <Text style={[styles.statValue, styles.statValueRecord]}>
+                        <Text style={[styles.statValue, styles.statValueRecord]} numberOfLines={1} adjustsFontSizeToFit>
                             {showsProjection ? fmt(peCount) : fmt(weeklyPEs)}
                         </Text>
                     )}
@@ -167,6 +168,10 @@ const ParticipationCard = ({ pvtAccrual, loadError, note, onPress, onRetry, onSe
                 )}
             </View>
         </ActionTouchable>
+        <Text style={styles.progress}>{t('progress.cadence')}</Text>
+        {pvtAccrual?.lastStandardSettlementMs ? <Text style={styles.progress}>
+            {t('progress.settled')} · {new Date(pvtAccrual.lastStandardSettlementMs).toLocaleDateString()}
+        </Text> : null}
         <View style={styles.settlementLine}>
             <Text style={styles.settlementCopy}>{t('overhaul.standardSettlement')}</Text>
             {onSettleNow && <SecondaryAction label={t('settleNow.title')} onPress={onSettleNow} />}
@@ -193,8 +198,11 @@ const styles = StyleSheet.create({
         overflow: 'hidden',
         ...SHADOWS.small,
     },
+    progress: { fontSize: 13, color: COLORS.textSecondary, marginTop: SPACING.s },
     statsRow: {
         flexDirection: 'row',
+        flexWrap: 'wrap',
+        rowGap: SPACING.m,
         alignItems: 'center',
         marginBottom: SPACING.m,
     },
@@ -207,12 +215,12 @@ const styles = StyleSheet.create({
     },
     settlementCopy: { flex: 1, minWidth: 96, color: COLORS.textSecondary, fontSize: 13, lineHeight: 18 },
     statBlock: {
-        flex: 1,
+        flexGrow: 1, flexBasis: 135, maxWidth: '100%',
         alignItems: 'center',
     },
     // Weight caps at 600 by design — hierarchy comes from size and spacing.
     statValue: {
-        fontSize: 36,
+        fontSize: 28,
         fontWeight: '600',
         marginBottom: 4,
         letterSpacing: -0.5,

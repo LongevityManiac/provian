@@ -1,4 +1,17 @@
 {
+  "progress": {
+    "sources": "Sources de travail",
+    "quiet": "Aucun signal récent",
+    "batch": "Dernier lot accepté",
+    "work": "Actions attestées",
+    "newer": "Nouvelle activité depuis le dernier lot",
+    "cadence": "Les appareils envoient généralement les preuves chaque jour. La projection est actualisée après évaluation.",
+    "settled": "Dernier règlement standard",
+    "scope": "Les actions acceptées sont comptées par ordinateur ou pour l’appareil sélectionné de l’agent. Un tiret indique un nombre indisponible.",
+    "phone": "En attente d’envoi sur ce téléphone",
+    "backup": "Les preuves restent sur ce téléphone. Seules les sauvegardes chiffrées terminées dans {{cloud}} permettent de les restaurer.",
+    "pending": "Sauvegarde en cours"
+  },
   "common": {
     "appName": "Provian Wallet",
     "loading": "Chargement...",

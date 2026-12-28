@@ -60,7 +60,7 @@ export function PeCustodyCard({ compact = false }: { compact?: boolean }): React
             case 'waiting_for_unlock':
                 return t('peCustody.backupWaitingUnlock');
             case 'failed':
-                return status.backup.error === 'restore_incomplete' ? t('recovery.historyIncompleteBody') : t('peCustody.backupFailed');
+                return status.backup.error === 'restore_incomplete' ? t('recovery.historyIncompleteBody') : [t('peCustody.backupFailed'), lastBackup && t('peCustody.backupOk', { when: lastBackup })].filter(Boolean).join(' ');
             default:
                 return t('peCustody.backupNever');
         }
@@ -71,7 +71,8 @@ export function PeCustodyCard({ compact = false }: { compact?: boolean }): React
         try {
             const report = await backUpMyPes();
             if (report.state === 'cloud_unavailable') Alert.alert(t('peCustody.title'), t('peCustody.backupCloudOff', { cloud }));
-            else if (report.state === 'ok') Alert.alert(t('peCustody.title'), t('peCustody.backupDone', { cloud }));
+            else if (report.ok && report.state === 'ok') Alert.alert(t('peCustody.title'), t('peCustody.backupDone', { cloud }));
+            else if (report.state === 'ok') Alert.alert(t('peCustody.title'), t('progress.pending'));
             else Alert.alert(t('peCustody.title'), t('peCustody.backupFailed'));
         } finally {
             setBusy(null);
@@ -100,8 +101,10 @@ export function PeCustodyCard({ compact = false }: { compact?: boolean }): React
     if (compact) {
         return (
             <View style={styles.compact}>
-                <Text style={styles.compactText}>{t('peCustody.compact', { count: total, cloud })}</Text>
-                <Text style={styles.compactSub}>{backupLine()}</Text>
+                <Text style={styles.compactText}>{status ? t('peCustody.onThisPhone') + ' · ' + total.toLocaleString() : t('peCustody.backupUnknown')}</Text>
+                <Text style={styles.compactSub}>{cloud} · {backupLine()}</Text>
+                {!!status?.unsentPes && <Text style={styles.compactSub}>{t('progress.phone')} · {status.unsentPes.toLocaleString()}</Text>}
+                {!!status?.halt && <Text style={styles.compactSub}>{t('peCustody.halted')}</Text>}
             </View>
         );
     }
@@ -109,7 +112,7 @@ export function PeCustodyCard({ compact = false }: { compact?: boolean }): React
     return (
         <View style={styles.card}>
             <Text style={styles.title}>{t('peCustody.title')}</Text>
-            <Text style={styles.body}>{t('peCustody.where', { cloud })}</Text>
+            <Text style={styles.body}>{t('progress.backup', { cloud })}</Text>
             <View style={styles.row}>
                 <Text style={styles.label}>{t('peCustody.onThisPhone')}</Text>
                 <Text style={styles.value}>{t('peCustody.count', { count: total })}</Text>
@@ -136,7 +139,7 @@ export function PeCustodyCard({ compact = false }: { compact?: boolean }): React
                 <Text style={styles.label}>{t('peCustody.inCloud', { cloud })}</Text>
                 <Text style={styles.status}>{backupLine()}</Text>
             </View>
-            {status?.halt && (
+            {!!status?.halt && (
                 <Text style={styles.halt}>{t('peCustody.halted')}</Text>
             )}
             <Text style={styles.note}>{t('peCustody.keepNote')}</Text>

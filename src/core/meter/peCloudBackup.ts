@@ -68,6 +68,17 @@ interface BackupObject {
     readonly nonce: string;
 }
 
+// Local only. A checkpoint never counts as a completed cloud snapshot.
+const PROGRESS_FILE = 'backup-progress.json';
+interface UploadPart extends BackupObject {
+    readonly sha: string;
+    readonly confirmed: boolean;
+}
+interface BackupProgress {
+    parts: Record<string, UploadPart>;
+    manifest?: BackupObject & { digest: string; at: number };
+}
+
 interface MailboxCheckpoint {
     readonly fingerprint: string;
     readonly writtenAt: number;
@@ -462,48 +473,98 @@ export class PeCloudBackup {
 
         // Immutable versions and independently discoverable commits. Never replace the legacy
         // index or any object it names; it remains a valid recovery source during migration.
-        const committed = await this.readIndexes(options);
+        const scope = PROGRESS_FILE + ':' + cloud.kind;
+        const previous = await store.files.read(PROGRESS_FILE);
+        const resume = (current: BackupKey): BackupProgress => {
+            if (previous) {
+                try { return JSON.parse(decryptFile(current.key, scope, previous)) as BackupProgress; }
+                catch { /* An unreadable checkpoint cannot authorize any retry. */ }
+            }
+            return { parts: {} };
+        };
+        let progress = resume(key);
+        const committed = await this.readIndexes(options, undefined, progress.manifest?.name);
         if (committed.indexes[0] && committed.indexes[0].salt !== key.saltHex) {
             key = { key: committed.indexes[0].key, saltHex: committed.indexes[0].salt };
             await keys.adopt(key);
+            progress = resume(key);
         }
+        const progressKey = key.key;
         const known = new Map<string, string>();
+        const present = new Set(await cloud.list());
         for (const snapshot of committed.indexes) {
             if (snapshot.salt !== key.saltHex) continue;
             for (const [name, entry] of Object.entries(snapshot.index.files)) {
-                known.set(`${entry.path}:${entry.sha256}`, name);
+                if (present.has(name)) known.set(`${entry.path}:${entry.sha256}`, name);
             }
         }
+        const save = () => store.files.writeAtomic(PROGRESS_FILE,
+            encryptFile(progressKey, scope, JSON.stringify(progress), this.options.randomBytes(12)));
         const dirty = new Map(store.dirtyPaths().map((d) => [d.path, d.gen]));
         const files: Record<string, CloudIndexEntry> = {};
         const uploaded: { path: string; gen: number }[] = [];
         let skippedUnchanged = 0;
         let written = 0;
         const budget = this.options.budget?.() ?? cpuBudget();
+        const group: { path: string; body: string; part: UploadPart }[] = [];
+        const sendGroup = async () => {
+            if (!group.length) return;
+            // Persist names before staging. Re-staging identical ciphertext leaves an
+            // in-progress iCloud upload alone. Only confirmed groups may be skipped.
+            await save();
+            for (const { part, body } of group) {
+                if (cloud.uploadBatch) await cloud.uploadBatch.stage(part.name, body);
+                else await cloud.write(part.name, body);
+            }
+            await cloud.uploadBatch?.confirm(group.map(item => item.part.name));
+            for (const { path, part } of group) progress.parts[path] = { ...part, confirmed: true };
+            await save();
+            group.length = 0;
+        };
         for (const path of store.allRecordPaths()) {
             await budget.pace();
-            // Capture the generation BEFORE reading; a concurrent append remains dirty.
             const gen = dirty.get(path) ?? store.genOf(path);
             const text = await store.files.read(path);
-            if (text === null) continue;
+            if (text === null && path.endsWith('/state.json') && !dirty.has(path)) continue;
+            if (text === null) throw new Error('backup_record_missing');
             const sha = await this.hashText(text);
             let name = known.get(`${path}:${sha}`);
             if (name === undefined) {
-                name = `pe_object_${bytesToHex(this.options.randomBytes(24))}`;
-                await cloud.write(name, encryptFile(key.key, name, text, this.options.randomBytes(12)));
+                const prior = progress.parts[path];
+                // Never reuse a nonce on a different version of a growing chunk.
+                const part: UploadPart = prior?.sha === sha ? prior
+                    : { ...this.newBackupObject('pe_object_'), sha, confirmed: false };
+                name = part.name;
+                if (!part.confirmed || !present.has(name)) {
+                    progress.parts[path] = { ...part, confirmed: false };
+                    group.push({ path, part, body: encryptFile(key.key, name, text, hexToBytes(part.nonce)) });
+                    if (group.length >= (cloud.uploadBatch ? 8 : 1)) await sendGroup();
+                }
                 written += 1;
             } else if (dirty.has(path)) skippedUnchanged += 1;
-            files[name] = { path, sha256: sha, bytes: utf8ToBytes(text).length, written_at_ms: this.now() };
+            files[name] = { path, sha256: sha, bytes: utf8ToBytes(text).length, written_at_ms: 0 };
             if (dirty.has(path)) uploaded.push({ path, gen });
         }
-        const nextIndex: CloudIndex = { files, updated_at_ms: this.now() };
-        // Publish last. A crash before this point leaves only unreachable new objects, never
-        // damages a successful backup. Each phone/attempt has its own name (no lost update).
-        if (written > 0 || dirty.size > 0 || committed.indexes.length === 0) {
-            await this.publishSnapshot(key, nextIndex);
+        await sendGroup();
+        if (written > 0 || dirty.size > 0 || committed.indexes.length === 0 || progress.manifest) {
+            // A timeout waiting for the last write can also span launches. Bind the
+            // manifest nonce to the exact serialized file set and original timestamp.
+            const digest = sha256HexOfUtf8(JSON.stringify(files));
+            if (progress.manifest?.digest !== digest) {
+                progress.manifest = { ...this.newBackupObject(PE_BACKUP_MANIFEST_PREFIX), digest, at: this.now() };
+                await save();
+            }
+            const manifest = progress.manifest;
+            const dated = Object.fromEntries(Object.entries(files).map(([name, entry]) =>
+                [name, { ...entry, written_at_ms: manifest.at }]));
+            await this.publishSnapshot(key, { files: dated, updated_at_ms: manifest.at }, manifest);
         }
         // Only now — every file and the index that names it are in the cloud.
         await store.markUploaded(uploaded);
+        if (previous || progress.manifest) {
+            progress = { parts: {} };
+            await save().catch(() => undefined);
+        }
         const pending = store.pendingUploadCount();
         await this.setStatus({
             state: 'ok',
@@ -520,6 +581,7 @@ export class PeCloudBackup {
     private async readIndexes(
         options: { readonly allowPrompt: boolean; readonly biometricAction?: BiometricAction },
         signal?: AbortSignal,
+        retryManifest?: string,
     ): Promise<{
         indexes: { index: CloudIndex; key: Uint8Array; salt: string }[]; refused: string[];
     }> {
@@ -574,7 +636,10 @@ export class PeCloudBackup {
                 refused.push(`${name}:undecryptable`);
             }
         }
-        if (indexes.length === 0 && refused.length > 0) throw new Error(keyUnavailable ? 'backup_key_unavailable' : 'backup_indexes_unreadable');
+        // iCloud can list our staged first manifest before making it readable.
+        // Only the encrypted local plan can identify that exact pending write.
+        // Restore never passes a retry name. All unrelated refusals still block.
+        if (indexes.length === 0 && refused.some(entry => entry.split(':')[0] !== retryManifest)) throw new Error(keyUnavailable ? 'backup_key_unavailable' : 'backup_indexes_unreadable');
         return { indexes, refused };
     }
 

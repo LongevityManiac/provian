@@ -1,4 +1,17 @@
 {
+  "progress": {
+    "sources": "Fuentes de trabajo",
+    "quiet": "Sin conexión reciente",
+    "batch": "Último lote aceptado",
+    "work": "Acciones atestiguadas",
+    "newer": "Actividad nueva desde el último lote",
+    "cadence": "Los dispositivos suelen enviar pruebas a diario. La proyección se actualiza tras la valoración.",
+    "settled": "Última liquidación ordinaria",
+    "scope": "Se cuentan las acciones aceptadas por equipo o en el dispositivo seleccionado del agente. Un guion indica que falta el dato.",
+    "phone": "En este teléfono, pendientes de envío",
+    "backup": "Las pruebas se guardan en este teléfono. Solo las copias cifradas completadas en {{cloud}} permiten restaurarlas.",
+    "pending": "Copia en curso"
+  },
   "common": {
     "appName": "Provian Wallet",
     "loading": "Cargando...",

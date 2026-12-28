@@ -135,3 +135,19 @@ describe('linked-agent live reads', () => {
         expect(RelayAPIService.getCachedLinkedAgentIdentities()).toEqual([]);
     });
 });
+
+it.each(['getLinkedAgents', 'getLinkedAgentIdentities'] as const)('isolates late %s pages across credential changes', async method => {
+    await RelayAPIService.setAuthSecret('synthetic-a', 'test-a');
+    let finish!: (r: Response) => void;
+    const oldPage = new Promise<Response>(resolve => { finish = resolve; });
+    const fetch = vi.spyOn(svc, 'makeAuthenticatedRequest').mockReturnValueOnce(oldPage)
+        .mockResolvedValueOnce(response(200, { linked_agents: [] }));
+    const first = RelayAPIService[method]({ throwOnError: true });
+    await RelayAPIService.setAuthSecret('synthetic-b', 'test-b');
+    const second = RelayAPIService[method]({ throwOnError: true });
+    finish(response(200, { linked_agents: [FULL], next_cursor: 'old-wallet-page' }));
+    await expect(first).rejects.toThrow('wallet_changed');
+    expect((await second).linked_agents).toEqual([]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(RelayAPIService.getCachedLinkedAgentIdentities()).toEqual([]);
+});

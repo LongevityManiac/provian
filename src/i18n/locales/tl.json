@@ -1,4 +1,17 @@
 {
+  "progress": {
+    "sources": "Pinagmulan ng trabaho",
+    "quiet": "Walang kamakailang ulat",
+    "batch": "Huling tinanggap na batch",
+    "work": "Mga nasaksihang kilos",
+    "newer": "Bagong aktibidad mula sa huling batch",
+    "cadence": "Karaniwang nagpapadala ng patunay araw-araw ang mga device. Nagbabago ang tantiya pagkatapos ng pagtaya.",
+    "settled": "Huling regular na pagbabayad",
+    "scope": "Bilang ng tinanggap na kilos sa bawat computer o piniling device ng ahente. Ang gitling ay tanda na walang bilang na makuha.",
+    "phone": "Naghihintay ipadala sa teleponong ito",
+    "backup": "Nananatili sa teleponong ito ang mga patunay. Tanging kumpletong naka-encrypt na backup sa {{cloud}} ang makapagbabalik sa mga ito.",
+    "pending": "Nagba-backup"
+  },
   "common": {
     "appName": "Provian Wallet",
     "loading": "Naglo-load...",

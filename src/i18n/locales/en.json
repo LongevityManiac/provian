@@ -1,4 +1,17 @@
 {
+  "progress": {
+    "sources": "Work sources",
+    "quiet": "No recent check-in",
+    "batch": "Last accepted batch",
+    "work": "Witnessed actions",
+    "newer": "New activity since the last batch",
+    "cadence": "Devices normally send proofs daily. The projection updates after pricing.",
+    "settled": "Last standard settlement",
+    "scope": "Work counts cover accepted actions on each computer or an agent’s selected device. A dash means the count is unavailable.",
+    "phone": "On this phone, waiting to send",
+    "backup": "Proofs stay on this phone. Only completed encrypted backups in {{cloud}} can be used to restore them.",
+    "pending": "Backup in progress"
+  },
   "common": {
     "appName": "Provian Wallet",
     "loading": "Loading...",

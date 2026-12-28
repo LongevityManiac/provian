@@ -53,6 +53,7 @@ import {
   deviceRegistrationPeContent,
   GenesisIngressError,
 } from '../core/pvt/genesis-ingress';
+import { deviceProgress } from '../core/meter/wallet-progress';
 import { advanceRelayAct, priceRelayAct, readRelayActIntake } from '../core/meter/meter-relay-authored';
 import { stageStandingFeedEvent } from '../core/standing-feed/events';
 import { getDeviceRegistrationId } from './middleware/device-registration-id';
@@ -1018,19 +1019,22 @@ export function createDeviceRouter(deps: DeviceRouterDeps): Router {
         return;
       }
       const page = rows.slice(0, DEVICE_LIST_PAGE_SIZE);
-      const devices: Array<Record<string, unknown>> = [];
-      for (const { data: rawDevice } of page) {
+      const devices = await Promise.all(page.map(async ({ id, data: rawDevice }) => {
         if (
           !hasValidDeviceOwnerType(rawDevice)
           || rawDevice.owner_type !== ownerType
           || rawDevice.owner_user_id !== ownerId
         ) {
-          res.status(403).json({ error: 'Invalid device ownership record' });
-          return;
+          return null;
         }
         const d = rawDevice as unknown as DeviceDocument;
         const health = d.capture_health ?? {};
-        devices.push({
+        const progress = d.status === 'active' && id === d.device_id && ownerType === 'human'
+          ? await deviceProgress(db, id, ownerId) : undefined;
+        return {
+          ...progress,
+          capture_reported_at_ms: d.capture_health?.updated_at ?? null,
+          capture_report_interval_ms: d.capture_health?.report_interval_ms ?? null,
           device_id: d.device_id,
           device_name: d.device_name,
           device_type: d.device_type,
@@ -1041,12 +1045,16 @@ export function createDeviceRouter(deps: DeviceRouterDeps): Router {
           attribution: buildDeviceAttributionContext(d.owner_wallet_id, d.owner_type),
           attestation_capability: d.attestation_capability,
           last_pe_at: d.last_pe_at,
-          total_pes: d.total_pes,
+          total_pes: progress?.witnessed_acts ?? d.total_pes,
           created_at: d.created_at,
           capture_status: d.capture_status ?? null,
           capture_broken: linkedAgentCaptureFields(health, null).capture_broken,
           last_work_at_ms: lastReportedWorkAt(health),
-        });
+        };
+      }));
+      if (devices.includes(null)) {
+        res.status(403).json({ error: 'Invalid device ownership record' });
+        return;
       }
 
       const last = page[page.length - 1];
@@ -1701,7 +1709,7 @@ function latestReportedTime(receivedAt: unknown, ...times: unknown[]): number | 
   return valid.length > 0 ? Math.max(...valid) : null;
 }
 
-function lastReportedWorkAt(health: Partial<NonNullable<DeviceDocument['capture_health']>>): number | null {
+export function lastReportedWorkAt(health: Partial<NonNullable<DeviceDocument['capture_health']>>): number | null {
   return latestReportedTime(health.updated_at, health.last_work_pe_at_ms, health.last_capture_at_ms, health.process_last_act_at_ms);
 }
 

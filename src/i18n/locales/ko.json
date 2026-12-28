@@ -1,4 +1,17 @@
 {
+  "progress": {
+    "sources": "작업 출처",
+    "quiet": "최근 연결 기록 없음",
+    "batch": "마지막 승인 배치",
+    "work": "입회 기록이 있는 작업",
+    "newer": "마지막 배치 이후 새 활동",
+    "cadence": "기기는 보통 매일 증명을 전송합니다. 평가 후 예상치가 갱신됩니다.",
+    "settled": "마지막 일반 정산",
+    "scope": "각 컴퓨터 또는 에이전트의 선택된 기기에서 승인된 작업 수입니다. 대시는 수치를 알 수 없음을 뜻합니다.",
+    "phone": "이 휴대전화에서 전송 대기 중",
+    "backup": "증명은 이 휴대전화에 보관됩니다. {{cloud}}에서 완료된 암호화 백업으로만 복원할 수 있습니다.",
+    "pending": "백업 진행 중"
+  },
   "_translator_note": "Machine-translated. Native speaker review pending.",
   "common": {
     "appName": "Provian Wallet",

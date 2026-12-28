@@ -1,4 +1,17 @@
 {
+  "progress": {
+    "sources": "作業元",
+    "quiet": "最近の通信なし",
+    "batch": "最終受理バッチ",
+    "work": "立ち会い記録のある操作",
+    "newer": "前回のバッチ以降に新しい活動あり",
+    "cadence": "通常、端末は毎日証明を送信します。評価後に予測値が更新されます。",
+    "settled": "前回の通常決済",
+    "scope": "各パソコンまたはエージェントの選択端末で受理された操作数です。ダッシュは件数不明を示します。",
+    "phone": "このスマホから送信待ち",
+    "backup": "証明はこのスマホに保存されます。復元には {{cloud}} で完了した暗号化バックアップが必要です。",
+    "pending": "バックアップ中"
+  },
   "_translator_note": "Machine-translated. Native speaker review pending.",
   "common": {
     "appName": "Provian Wallet",

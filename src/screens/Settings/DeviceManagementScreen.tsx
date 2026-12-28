@@ -1,3 +1,4 @@
+import { sourceStatus, workCount } from '../../core/earn/progress';
 import { ActionTouchable } from '../../components/ScreenActions';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
@@ -205,9 +206,9 @@ const DeviceManagementScreen = ({ navigation, route }: Props) => {
                             <Text style={[styles.deviceName, isRevoked && styles.textRevoked]} numberOfLines={1}>
                                 {device.device_name}
                             </Text>
-                            <View style={[styles.statusBadge, isRevoked ? styles.statusRevoked : styles.statusActive]}>
-                                <Text style={[styles.statusText, isRevoked ? styles.statusTextRevoked : styles.statusTextActive]}>
-                                    {isRevoked ? t('devices.revoked') : t('devices.active')}
+                            <View style={[styles.statusBadge, isRevoked ? styles.statusRevoked : sourceStatus(device) === 'earn.status.connected' && styles.statusActive]}>
+                                <Text style={[styles.statusText, isRevoked ? styles.statusTextRevoked : sourceStatus(device) === 'earn.status.connected' && styles.statusTextActive]}>
+                                    {isRevoked ? t('devices.revoked') : t(sourceStatus(device))}
                                 </Text>
                             </View>
                         </View>
@@ -215,9 +216,9 @@ const DeviceManagementScreen = ({ navigation, route }: Props) => {
                             <Ionicons name={getPlatformIcon(device.platform)} size={12} color="#9CA3AF" />
                             <Text style={styles.metaText}>{device.platform}</Text>
                             <Text style={styles.metaDot}>&middot;</Text>
-                            <Text style={styles.metaText}>{t('devices.peCount', { count: device.total_pes })}</Text>
+                            <Text style={styles.metaText}>{t('progress.work') + ' · ' + workCount(device)}</Text>
                             <Text style={styles.metaDot}>&middot;</Text>
-                            <Text style={styles.metaText}>{formatRelativeTime(device.last_pe_at, t)}</Text>
+                            <Text style={styles.metaText}>{formatRelativeTime(device.last_work_at_ms ?? null, t)}</Text>
                         </View>
                     </View>
                     <Ionicons
@@ -486,6 +487,7 @@ const styles = StyleSheet.create({
         backgroundColor: 'rgba(242,85,90,0.15)',
     },
     statusText: {
+        color: COLORS.textSecondary,
         fontSize: 11,
         fontWeight: '600',
     },
@@ -496,6 +498,7 @@ const styles = StyleSheet.create({
         color: '#F2555A',
     },
     deviceMeta: {
+        flexWrap: 'wrap',
         flexDirection: 'row',
         alignItems: 'center',
     },

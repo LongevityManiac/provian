@@ -1,4 +1,17 @@
 {
+  "progress": {
+    "sources": "Sumber kerja",
+    "quiet": "Belum ada kabar terbaru",
+    "batch": "Batch terakhir diterima",
+    "work": "Tindakan yang disaksikan",
+    "newer": "Aktivitas baru sejak batch terakhir",
+    "cadence": "Perangkat biasanya mengirim bukti setiap hari. Proyeksi diperbarui setelah penilaian.",
+    "settled": "Penyelesaian standar terakhir",
+    "scope": "Jumlah tindakan yang diterima per komputer atau perangkat agen yang dipilih. Tanda pisah berarti jumlah belum tersedia.",
+    "phone": "Menunggu dikirim dari ponsel ini",
+    "backup": "Bukti tetap di ponsel ini. Hanya cadangan terenkripsi yang selesai di {{cloud}} yang dapat memulihkannya.",
+    "pending": "Pencadangan berlangsung"
+  },
   "common": {
     "appName": "Provian Wallet",
     "loading": "Memuat...",

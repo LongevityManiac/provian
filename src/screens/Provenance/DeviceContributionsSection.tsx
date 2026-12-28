@@ -1,136 +1,72 @@
-/**
- * DeviceContributionsSection - per-device PE contribution bars.
- *
- * Folded into the Abundance tab (MyProvenanceDashboardScreen) from the
- * retired AbundanceDashboard detail screen; reuses that screen's
- * `abundanceDashboard.*` i18n keys so no locale re-translation was needed.
- * Renders nothing while loading or when the wallet has no active devices.
- */
-
-import React, { useCallback, useEffect, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
+import { useWalletStore } from '../../store/walletStore';
+import { afterBatch, sourceStatus, workCount, type WorkProgress } from '../../core/earn/progress';
+import React, { useCallback, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
 import { COLORS, SPACING } from '../../constants/theme';
 import RelayAPIService from '../../services/RelayAPIService';
-import type { RegisteredDevice } from '../../services/RelayAPIService';
 
-const FALLBACK_COLOR = '#6BA3F0';
-
-const DEVICE_TYPE_ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
-    workstation: 'desktop-outline',
-    // The SDK register-device / bootstrap curl both send device_type
-    // 'coding_workstation' for every developer machine, so it is the common
-    // real value — give it the desktop icon rather than the generic fallback.
-    coding_workstation: 'desktop-outline',
-    server: 'server-outline',
-    gpu_cluster: 'hardware-chip-outline',
-    iot: 'wifi-outline',
-    mobile: 'phone-portrait-outline',
-};
-
-const DEVICE_TYPE_COLORS: Record<string, string> = {
-    workstation: '#4A8EE8',
-    coding_workstation: '#4A8EE8',
-    server: '#6BA3F0',
-    gpu_cluster: '#E8A838',
-    iot: '#4CAF50',
-    mobile: '#9B6DFF',
-};
-
-const DEVICE_TYPE_LABEL_KEYS: Record<string, string> = {
-    workstation: 'abundanceDashboard.deviceType.workstation',
-    server: 'abundanceDashboard.deviceType.server',
-    gpu_cluster: 'abundanceDashboard.deviceType.gpuCluster',
-    iot: 'abundanceDashboard.deviceType.iot',
-    mobile: 'abundanceDashboard.deviceType.mobile',
-};
-
-function formatNumber(val: number): string {
-    if (val >= 1000) return `${(val / 1000).toFixed(1)}k`;
-    return String(val);
+interface Source extends WorkProgress {
+    id: string;
+    title: string;
+    work?: number | null;
+    agent: boolean;
 }
 
-export function useDeviceContributions() {
-    const [devices, setDevices] = useState<RegisteredDevice[]>([]);
-    const [loading, setLoading] = useState(true);
-
-    const fetchDevices = useCallback(async () => {
-        try {
-            const result = await RelayAPIService.getRegisteredDevices();
-            const active = result
-                .filter((d) => d.status === 'active')
-                .sort((a, b) => b.total_pes - a.total_pes);
-            setDevices(active);
-        } catch {
-            // Non-critical - section will just not render
-        } finally {
-            setLoading(false);
-        }
-    }, []);
-
-    useEffect(() => {
-        fetchDevices();
-    }, [fetchDevices]);
-
-    return { devices, loading };
-}
-
-const DeviceContributionsSection = () => {
+const DeviceContributionsSection = ({ refresh }: { refresh: number }) => {
     const { t } = useTranslation();
-    const { devices, loading } = useDeviceContributions();
-
-    if (loading || devices.length === 0) return null;
-
-    const maxPes = devices[0]?.total_pes || 1;
-
+    const address = useWalletStore(state => state.address);
+    const [data, setData] = useState<{ wallet: typeof address; rows: Source[]; failed: boolean }>();
+    useFocusEffect(useCallback(() => {
+        let active = true;
+        void Promise.allSettled([
+            RelayAPIService.getRegisteredDevicesOrThrow(),
+            RelayAPIService.getLinkedAgents({ throwOnError: true }),
+        ]).then(([devices, agents]) => {
+            if (!active) return;
+            const rows: Source[] = [];
+            if (devices.status === 'fulfilled') {
+                for (const d of devices.value) if (d.status === 'active') {
+                    rows.push({ ...d, id: 'device-' + d.device_id, title: d.device_name, work: d.last_work_at_ms, agent: false });
+                }
+            }
+            if (agents.status === 'fulfilled') {
+                for (const a of agents.value.linked_agents) {
+                    rows.push({ ...a, id: 'agent-' + a.wallet_id, title: a.display_name || a.agent_id, work: a.last_work_at_ms, agent: true });
+                }
+            }
+            rows.sort((a,b) => (b.work ?? 0) - (a.work ?? 0));
+            setData({ wallet: address, rows, failed: devices.status === 'rejected' || agents.status === 'rejected' });
+        });
+        return () => { active = false; };
+    }, [address, refresh]));
+    if (!data || data.wallet !== address || (!data.rows.length && !data.failed)) return null;
     return (
         <View style={styles.section}>
-            <Text style={styles.sectionLabel}>{t('abundanceDashboard.deviceContributionsTitle')}</Text>
-            <Text style={styles.sectionSubtitle}>{t('abundanceDashboard.deviceContributionsDesc')}</Text>
-            {devices.map((device) => {
-                const pct = Math.max(4, Math.round((device.total_pes / maxPes) * 100));
-                const color = DEVICE_TYPE_COLORS[device.device_type] || FALLBACK_COLOR;
-                const icon = DEVICE_TYPE_ICONS[device.device_type] || 'hardware-chip-outline';
-                const labelKey = DEVICE_TYPE_LABEL_KEYS[device.device_type];
-                return (
-                    <View key={device.device_id} style={styles.deviceContribCard}>
-                        <View style={styles.deviceContribRow}>
-                            <View style={[styles.deviceContribIcon, { borderColor: `${color}33` }]}>
-                                <Ionicons name={icon} size={18} color={color} />
-                            </View>
-                            <View style={styles.deviceContribInfo}>
-                                <Text style={styles.deviceContribName} numberOfLines={1}>
-                                    {device.device_name}
-                                </Text>
-                                <Text style={styles.deviceContribType}>
-                                    {labelKey ? t(labelKey) : device.device_type.replace('_', ' ')}
-                                </Text>
-                            </View>
-                            <Text style={styles.deviceContribCount}>
-                                {t('abundanceDashboard.peCount', {
-                                    count: device.total_pes,
-                                    formattedCount: formatNumber(device.total_pes),
-                                })}
-                            </Text>
-                        </View>
-                        <View style={styles.deviceContribBarBg}>
-                            <View
-                                style={[
-                                    styles.deviceContribBarFill,
-                                    { width: `${pct}%`, backgroundColor: color },
-                                ]}
-                            />
-                        </View>
+            <Text style={styles.sectionLabel}>{t('progress.sources')}</Text>
+            <Text style={styles.sectionSubtitle}>{t('progress.scope')}</Text>
+            {data.failed && <Text style={styles.sectionSubtitle}>{t('overhaul.couldNotCheckConnection')}</Text>}
+            {data.rows.map(row => (
+                <View key={row.id} style={styles.deviceContribCard}>
+                    <View style={styles.deviceContribRow}>
+                        <Ionicons name={row.agent ? 'cube-outline' : 'desktop-outline'} size={18} color={COLORS.primary} />
+                        <Text style={styles.deviceContribName}>{row.title}</Text>
                     </View>
-                );
-            })}
+                    <Text style={styles.deviceContribType}>{row.agent ? t('provenanceDashboard.categoryAgent') + ' · ' : ''}{t(sourceStatus(row))}</Text>
+                    <Text style={styles.deviceContribCount}>{t('progress.work')} · {workCount(row)}</Text>
+                    {!!row.work && <Text style={styles.deviceContribType}>{t('overhaul.lastRecordedWork', {time: new Date(row.work).toLocaleString()})}</Text>}
+                    <Text style={styles.deviceContribType}>{t('progress.batch')} · {row.last_batch_at_ms ? new Date(row.last_batch_at_ms).toLocaleString() : '—'}</Text>
+                    {afterBatch(row, row.work) && <Text style={styles.deviceContribType}>{t('progress.newer')}</Text>}
+                </View>
+            ))}
         </View>
     );
 };
 
 const styles = StyleSheet.create({
-    section: { marginBottom: SPACING.l },
+    section: { marginTop: SPACING.xl, marginBottom: SPACING.l },
     sectionLabel: {
         fontSize: 13, fontWeight: '600', color: '#9CA3AF',
         textTransform: 'uppercase', letterSpacing: 1.5,
@@ -153,45 +89,9 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         marginBottom: SPACING.s,
     },
-    deviceContribIcon: {
-        width: 36,
-        height: 36,
-        borderRadius: 10,
-        backgroundColor: 'rgba(18,21,26,0.60)',
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginRight: SPACING.m,
-        borderWidth: 1,
-    },
-    deviceContribInfo: {
-        flex: 1,
-        marginRight: SPACING.s,
-    },
-    deviceContribName: {
-        fontSize: 14,
-        fontWeight: '500',
-        color: COLORS.chromeMuted,
-    },
-    deviceContribType: {
-        fontSize: 11,
-        color: '#9CA3AF',
-        textTransform: 'capitalize',
-    },
-    deviceContribCount: {
-        fontSize: 14,
-        fontWeight: '600',
-        color: COLORS.chromeMuted,
-    },
-    deviceContribBarBg: {
-        height: 6,
-        borderRadius: 3,
-        backgroundColor: 'rgba(18,21,26,0.70)',
-        overflow: 'hidden',
-    },
-    deviceContribBarFill: {
-        height: 6,
-        borderRadius: 3,
-    },
+    deviceContribName: { flex: 1, marginLeft: SPACING.s, fontSize: 16, fontWeight: '600', color: COLORS.text },
+    deviceContribType: { marginTop: SPACING.xs, fontSize: 13, color: COLORS.textSecondary },
+    deviceContribCount: { marginTop: SPACING.s, fontSize: 14, fontWeight: '600', color: COLORS.text },
 });
 
 export default DeviceContributionsSection;

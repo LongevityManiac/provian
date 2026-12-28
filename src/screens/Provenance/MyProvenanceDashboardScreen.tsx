@@ -1,3 +1,4 @@
+import { localDaysAgo, projectedAmount } from '../../core/earn/progress';
 /**
  * MyProvenanceDashboardScreen - PVT (Provenance Value Token) Dashboard
  *
@@ -80,7 +81,7 @@ import { isGenesisWindowOpen } from '../Onboarding/genesisWindow';
 
 // Category colors for breakdown bar
 const CATEGORY_COLORS: Record<string, string> = {
-    wallet: COLORS.primary,
+    wallet: COLORS.platinum,
     agent: COLORS.purple,
     x402: COLORS.secondary,
     promises: COLORS.success,
@@ -106,11 +107,11 @@ function formatTimestamp(timestamp: number, translate: (key: string, options?: R
     const diffMs = now - timestamp;
     const diffMins = Math.floor(diffMs / 60000);
     const diffHours = Math.floor(diffMs / 3600000);
-    const diffDays = Math.floor(diffMs / 86400000);
+    const diffDays = localDaysAgo(timestamp, now);
 
     if (diffMins < 1) return translate('provenanceDashboard.justNow');
     if (diffMins < 60) return translate('provenanceDashboard.minutesAgo', { count: diffMins });
-    if (diffHours < 24) return translate('provenanceDashboard.hoursAgo', { count: diffHours });
+    if (diffDays === 0) return translate('provenanceDashboard.hoursAgo', { count: diffHours });
     if (diffDays === 1) return translate('provenanceDashboard.yesterday');
     if (diffDays < 7) return translate('provenanceDashboard.daysAgo', { count: diffDays });
 
@@ -191,6 +192,7 @@ export default function MyProvenanceDashboardScreen({ navigation }: MyProvenance
     // Data state
     const [accrual, setAccrual] = useState<PVTAccrual | null>(null);
     const [history, setHistory] = useState<PVTHistoryEntry[]>([]);
+    const [sourceRefresh, setSourceRefresh] = useState(0);
     const [historyTotal, setHistoryTotal] = useState(0);
     const [historyHasMore, setHistoryHasMore] = useState(false);
     const [networkStats, setNetworkStats] = useState<PVTNetworkStats | null>(null);
@@ -208,6 +210,8 @@ export default function MyProvenanceDashboardScreen({ navigation }: MyProvenance
     const [historyLoading, setHistoryLoading] = useState(true);
     const [historyError, setHistoryError] = useState(false);
     const historyRequestRef = useRef(0);
+    const visibleCount = useRef(0);
+    visibleCount.current = history.length;
     const [refreshing, setRefreshing] = useState(false);
     const [loadingMore, setLoadingMore] = useState(false);
 
@@ -220,56 +224,9 @@ export default function MyProvenanceDashboardScreen({ navigation }: MyProvenance
         week?: { data: PVTNetworkStats; at: number };
     }>({});
 
-    // Count-up animation
-    const [displayPVT, setDisplayPVT] = useState('0.0');
     const [projectionInfoVisible, setProjectionInfoVisible] = useState(false);
-    const pvtAnimRef = useRef<Animated.Value | null>(null);
-
-    // Count-up animation for the hero PVT figure.
-    //
-    // MONEY-SAFETY GUARD: the hero figure is ONLY ever the eligible-only
-    // settlement projection. When the projection is unavailable (the current state
-    // — no live PVT9 settlement-factor reader) the hero shows the PE COUNT (see the
-    // hero render), and the count-up must NOT fall back to a record-points sum
-    // (record points are not PVT). So this animates the projection when available
-    // and does nothing otherwise — re-enabling projection cannot resurrect a
-    // record-points target because record points never appear here.
-    useEffect(() => {
-        if (!accrual) return;
-        if (!accrual.currentSettlementProjection.available) {
-            setDisplayPVT('0.0');
-            return;
-        }
-        const target = parseFloat(accrual.currentSettlementProjection.totalPVT);
-        if (isNaN(target)) return;
-
-        // Clean up any previous animation
-        if (pvtAnimRef.current) {
-            pvtAnimRef.current.removeAllListeners();
-        }
-
-        const anim = new Animated.Value(0);
-        pvtAnimRef.current = anim;
-
-        anim.addListener(({ value }) => {
-            setDisplayPVT(value.toFixed(1));
-        });
-
-        Animated.timing(anim, {
-            toValue: target,
-            duration: 1200,
-            useNativeDriver: false,
-        }).start();
-
-        return () => {
-            anim.removeAllListeners();
-        };
-    }, [
-        accrual?.currentSettlementProjection.available,
-        accrual?.currentSettlementProjection.available
-            ? accrual.currentSettlementProjection.totalPVT
-            : null,
-    ]);
+    const projection = accrual?.currentSettlementProjection;
+    const displayPVT = projection?.available ? projectedAmount(projection.totalPvtAtomic, projection.totalPVT) : '—';
 
     // Data loading functions
     const loadAccrual = useCallback(async () => {
@@ -320,29 +277,20 @@ export default function MyProvenanceDashboardScreen({ navigation }: MyProvenance
         }
     };
 
-    // PE METER : the relay stops storing PEs, so the list is read from the PEs
-    // this phone HOLDS — each with the disposition + record points from its batch receipt — and
-    // only after those, the relay's pre-meter history (deduplicated by id) for older rows.
-    // Recent History merges the PEs this phone holds with the relay's history, newest first,
-    // so it shows the same records as Your Proof Trail in the same order (core/meter/recentHistory).
+    // The phone keeps the actual proofs. Its local count can differ from the
+    // projection, which includes accepted work from other sources.
     const historyPagerRef = useRef<RecentHistoryPager | null>(null);
-    const loadHistory = useCallback(async (offset: number = 0) => {
+    const loadHistory = useCallback(async (offset: number = 0, silent = false) => {
         if (offset === 0) {
             historyRequestRef.current += 1;
-            setHistoryLoading(true);
-            setHistory([]);
+            if (!silent) { setHistoryLoading(true); setHistory([]); }
         }
         const requestId = historyRequestRef.current;
         try {
             if (offset === 0) {
-                let local: PVTHistoryEntry[] = [];
-                try {
-                    const meter = getPhoneMeter();
-                    await meter.start();
-                    local = await localHistoryEntries(meter.store, { showHidden });
-                } catch {
-                    local = [];
-                }
+                const meter = getPhoneMeter();
+                await meter.start();
+                const local = await localHistoryEntries(meter.store, { showHidden });
                 if (requestId !== historyRequestRef.current) return;
                 historyPagerRef.current = new RecentHistoryPager(
                     local,
@@ -353,7 +301,10 @@ export default function MyProvenanceDashboardScreen({ navigation }: MyProvenance
             }
             const pager = historyPagerRef.current;
             if (!pager) return;
-            const view = offset === 0 ? await pager.first() : await pager.more();
+            let view = offset === 0 ? await pager.first() : await pager.more();
+            while (requestId === historyRequestRef.current && silent && !view.failed && view.hasMore && view.entries.length < visibleCount.current) {
+                view = await pager.more();
+            }
             if (requestId !== historyRequestRef.current) return;
             if (view.failed) {
                 setHistory([]);
@@ -438,40 +389,36 @@ export default function MyProvenanceDashboardScreen({ navigation }: MyProvenance
         }
     }, [loadAccrual, loadHistory, loadNetworkStats, loadGenesis]);
 
-    // Initial load + retry any pending PE submissions
-    useEffect(() => {
-        const run = async () => {
-            // PE METER: send any unsent PEs now (it keeps its own schedule; non-blocking).
-            void getPhoneMeter().tick('foreground');
-            // [N3] Re-attempt any PE creations deferred because createEnvelope
-            // threw after a confirmed on-chain action (send/swap). Non-blocking.
-            ProvenanceEnvelopeManager.retryDeferredEnvelopes?.().catch(() => {});
-            await loadAll();
-        };
-        run();
-    }, []);
-
-    // The tab mounts once and stays mounted, so a first look taken before this device had relay
-    // credentials (a restore still reconnecting) would otherwise show "Not yet connected" until a
-    // relaunch. Re-check on every focus while in that state.
-    const notRegisteredRef = useRef(false);
-    notRegisteredRef.current = notRegistered;
+    const loadRef = useRef(loadAll);
+    loadRef.current = loadAll;
     useFocusEffect(useCallback(() => {
-        if (notRegisteredRef.current) loadAll();
-    }, [loadAll]));
+        void getPhoneMeter().tick('foreground');
+        ProvenanceEnvelopeManager.retryDeferredEnvelopes?.().catch(() => {});
+        void loadRef.current();
+    }, []));
 
-    // Reload history when showHidden changes
-    const historyFilterInitialized = useRef(false);
+    // A mailbox drain can finish after the first paint. Coalesce its notifications,
+    // keep the current page depth and never refresh the network per delivered PE.
+    useFocusEffect(useCallback(() => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const unsubscribe = getPhoneMeter().subscribe(() => {
+            clearTimeout(timer);
+            timer = setTimeout(() => { void loadHistory(0, true); }, 700);
+        });
+        return () => { unsubscribe(); clearTimeout(timer); };
+    }, [loadHistory]));
+
+    const previousHidden = useRef(showHidden);
     useEffect(() => {
-        if (!historyFilterInitialized.current) {
-            historyFilterInitialized.current = true;
-            return;
+        if (previousHidden.current !== showHidden) {
+            previousHidden.current = showHidden;
+            void loadHistory(0);
         }
-        loadHistory(0);
-    }, [showHidden]);
+    }, [showHidden, loadHistory]);
 
     const onRefresh = useCallback(async () => {
         setRefreshing(true);
+        setSourceRefresh(v => v + 1);
         // Force network stats refresh
         networkStatsCache.current = {};
         await loadAll();
@@ -909,7 +856,7 @@ export default function MyProvenanceDashboardScreen({ navigation }: MyProvenance
                                     const percentage = accrual.totalPEs > 0
                                         ? (item.peCount / accrual.totalPEs) * 100
                                         : 0;
-                                    if (percentage < 1) return null;
+                                    if (percentage <= 0) return null;
                                     return (
                                         <View
                                             key={item.category}
@@ -925,7 +872,9 @@ export default function MyProvenanceDashboardScreen({ navigation }: MyProvenance
                                 })}
                             </View>
 
-                            {/* Legend */}
+                            {accrual.currentSettlementProjection.available && (
+                                <Text style={styles.sectionTitle}>{t('provenanceDashboard.currentProjectionNonFinal')}</Text>
+                            )}
                             <View style={styles.legendContainer}>
                                 {accrual.breakdown.map((item) => (
                                     <View key={item.category} style={styles.legendItem}>
@@ -933,15 +882,15 @@ export default function MyProvenanceDashboardScreen({ navigation }: MyProvenance
                                             styles.legendDot,
                                             { backgroundColor: CATEGORY_COLORS[item.category] || COLORS.textTertiary },
                                         ]} />
-                                        <Text style={styles.legendLabel}>
-                                            {CATEGORY_LABEL_KEYS[item.category] ? t(CATEGORY_LABEL_KEYS[item.category]) : item.category}
-                                        </Text>
-                                        <Text style={styles.legendCount}>
-                                            {t('provenanceDashboard.peCount', { count: item.peCount })}
-                                        </Text>
+                                        <View style={{flexGrow: 1, flexBasis: 135}}>
+                                            <Text style={styles.legendLabel}>
+                                                {CATEGORY_LABEL_KEYS[item.category] ? t(CATEGORY_LABEL_KEYS[item.category]) : item.category}
+                                            </Text>
+                                            <Text style={styles.legendCount}>{item.peCount.toLocaleString()} · {t('dashboard.participationActions')}</Text>
+                                        </View>
                                         {item.currentSettlementProjectionPVT !== null && (
                                             <Text style={styles.legendPVT}>
-                                                {t('provenanceDashboard.projectedNonFinal', { amount: item.currentSettlementProjectionPVT })}
+                                                ~{projectedAmount(item.currentSettlementProjectionAtomic, item.currentSettlementProjectionPVT)} PVT
                                             </Text>
                                         )}
                                     </View>
@@ -1038,7 +987,7 @@ export default function MyProvenanceDashboardScreen({ navigation }: MyProvenance
 
                 {/* Section 3b: Per-device contributions (folded in from the
                     retired AbundanceDashboard detail screen) */}
-                <DeviceContributionsSection />
+                <DeviceContributionsSection refresh={sourceRefresh} />
 
                 {/* Section 4: Network Stats */}
                 {networkStats && (
@@ -1529,6 +1478,8 @@ const styles = StyleSheet.create({
     },
     legendItem: {
         flexDirection: 'row',
+        flexWrap: 'wrap',
+        paddingVertical: SPACING.xs,
         alignItems: 'center',
     },
     legendDot: {
@@ -1538,9 +1489,8 @@ const styles = StyleSheet.create({
         marginRight: SPACING.s,
     },
     legendLabel: {
-        fontSize: 13,
+        fontSize: 14,
         color: COLORS.text,
-        flex: 1,
     },
     legendCount: {
         fontSize: 12,
@@ -1548,6 +1498,8 @@ const styles = StyleSheet.create({
         marginRight: SPACING.m,
     },
     legendPVT: {
+        flexShrink: 1,
+        marginLeft: SPACING.m,
         fontSize: 12,
         fontWeight: '600',
         color: COLORS.primary,

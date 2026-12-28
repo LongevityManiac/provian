@@ -79,7 +79,7 @@ Record<string, unknown> {
   return row;
 }
 
-function fakeDb(row: Record<string, unknown>, state: FakeState): Firestore {
+function fakeDb(row: Record<string, unknown>, state: FakeState, tip?: Record<string, unknown>): Firestore {
   const query = {
     where: (_field: string, _operator: string, _value: unknown) => query,
     orderBy: (_field: string, _direction: string) => query,
@@ -92,7 +92,7 @@ function fakeDb(row: Record<string, unknown>, state: FakeState): Firestore {
     collection: (_collectionName: string) => ({
       ...query,
       doc: (_documentId: string) => ({
-        get: async () => ({ exists: true, data: () => row }),
+        get: async () => ({ exists: true, data: () => _collectionName === 'meter_device_tips_v1' ? tip : row }),
         update: async (value: Record<string, unknown>) => {
           state.updates.push(value);
         },
@@ -101,7 +101,7 @@ function fakeDb(row: Record<string, unknown>, state: FakeState): Firestore {
   } as unknown as Firestore;
 }
 
-function appFor(row: Record<string, unknown>) {
+function appFor(row: Record<string, unknown>, tip?: Record<string, unknown>) {
   const state: FakeState = { updates: [] };
   const peBuffer = { enqueue: jest.fn() };
   const recordPEAccrual = jest.fn(async () => undefined);
@@ -112,7 +112,7 @@ function appFor(row: Record<string, unknown>) {
     next();
   });
   app.use(createDeviceRouter({
-    db: fakeDb(row, state),
+    db: fakeDb(row, state, tip),
     cache: {
       checkRateLimit: async () => ({ allowed: true }),
       get: async () => null,
@@ -125,6 +125,17 @@ function appFor(row: Record<string, unknown>) {
 }
 
 describe('device management owner_type boundary', () => {
+  it('shows accepted actions only for the owner and never treats a receipt retry as fresh work', async () => {
+    const registration = { ...device('human'), last_pe_at: 300, total_pes: 0,
+      capture_health: { updated_at: 210, last_work_pe_at_ms: 200 } };
+    const tip = { device_id: 'dev_management', actor_id: 'human_user', witnessed_acts: 17, accepted_at_ms: 150 };
+    const owned = await request(appFor(registration, tip).app).get('/').expect(200);
+    expect(owned.body.devices[0]).toMatchObject({ witnessed_acts: 17, total_pes: 17, last_work_at_ms: 200, last_batch_at_ms: 150 });
+    const foreign = await request(appFor(registration, { ...tip, actor_id: 'elsewhere' }).app).get('/').expect(200);
+    expect(foreign.body.devices[0]).toMatchObject({ witnessed_acts: null, last_batch_at_ms: null });
+  });
+
+
   beforeEach(() => {
     jest.clearAllMocks();
   });

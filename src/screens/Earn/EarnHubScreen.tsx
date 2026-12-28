@@ -1,3 +1,4 @@
+import { sourceStatus, afterBatch } from '../../core/earn/progress';
 /**
  * EarnHubScreen - the Earn tab root.
  *
@@ -169,15 +170,14 @@ export default function EarnHubScreen({ navigation }: EarnHubScreenProps): React
     const renderConnection = (surface: typeof CONNECTION_OPTIONS[number]) => {
         if (surface.id === 'desktop_daemon' && connections.computers.length > 0) {
             return connections.computers.map(computer => {
-                const status = computer.capture_broken === true
-                    ? t('overhaul.needsAttention') : t('earn.status.connected');
+                const status = t(sourceStatus(computer));
                 const lastWork = computer.last_work_at_ms != null ? timeAgo(computer.last_work_at_ms, t) : '';
-                const detail = lastWork ? `${status} · ${t('overhaul.lastRecordedWork', { time: lastWork })}` : status;
+                const detail = afterBatch(computer, computer.last_work_at_ms) ? status + ' · ' + t('progress.newer') : lastWork ? `${status} · ${t('overhaul.lastRecordedWork', { time: lastWork })}` : status;
                 return <DestinationRow key={computer.device_id}
-                    label={connections.computers.length === 1 ? t('earn.surfaces.desktop_daemon.title') : computer.device_name}
+                    label={computer.device_name}
                     detail={detail} icon="computer"
                     onPress={() => {
-                        if (computer.capture_broken === true || connections.computers.length > 1) {
+                        if (sourceStatus(computer) !== 'earn.status.connected' || connections.computers.length > 1) {
                             stack.navigate('DeviceManagement', { deviceId: computer.device_id });
                         } else {
                             navigation.navigate('EarnSurfaceDetail', { surfaceId: surface.id });
@@ -192,11 +192,17 @@ export default function EarnHubScreen({ navigation }: EarnHubScreenProps): React
         const icon = surface.id === 'desktop_daemon' ? 'computer'
             : surface.id === 'connected_agents' || surface.id === 'agent_external_wallet' ? 'agent'
             : surface.id === 'chat_capture' ? 'chat' : undefined;
-        const statusLabel = state === 'connected' ? t('earn.status.connected')
+        const agent = surface.id === 'connected_agents' && connections.linkedAgents?.length === 1
+            ? connections.linkedAgents[0] : null;
+        const statusLabel = agent ? t(sourceStatus(agent)) : state === 'connected' ? t('earn.status.connected')
             : state === 'stopped' ? t('overhaul.needsAttention') : null;
         const recentCount = data.recentActionTypes?.filter(actionType => matchesSurface(surface, actionType)).length;
         const description = t(`earn.surfaces.${surface.id}.tagline`);
-        const note = state === 'connected' && surface.id === 'agent_external_wallet'
+        const note = agent ? [agent.display_name || agent.agent_id,
+            afterBatch(agent, agent.last_work_at_ms) ? t('progress.newer')
+                : agent.last_work_at_ms ? t('overhaul.lastRecordedWork', { time: timeAgo(agent.last_work_at_ms, t) }) : null,
+        ].filter(Boolean).join(' · ')
+            : state === 'connected' && surface.id === 'agent_external_wallet'
             ? t('earn.surfaces.agent_external_wallet.cardLinked', { count: connections.linkedWalletCount })
             : state === 'connected' && recentCount ? t('earn.recentCount', { count: recentCount })
             : state === undefined && connections.checked ? t('overhaul.couldNotCheckConnection') : description;
@@ -294,7 +300,7 @@ export default function EarnHubScreen({ navigation }: EarnHubScreenProps): React
                 )}
 
                 {connected.length > 0 && <View style={styles.section}>
-                    <Text accessibilityRole="header" style={actionStyles.sectionTitle}>{t('earn.status.connected')}</Text>
+                    <Text accessibilityRole="header" style={actionStyles.sectionTitle}>{t('progress.sources')}</Text>
                     {connected.map(renderConnection)}
                 </View>}
 

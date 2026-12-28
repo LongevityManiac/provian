@@ -137,7 +137,7 @@ const FloatingTabBar = ({ state, descriptors, navigation }: BottomTabBarProps) =
                                     style={[tabStyles.label, focused && tabStyles.labelActive]}
                                     numberOfLines={1}
                                     adjustsFontSizeToFit
-                                    minimumFontScale={0.85}
+                                    minimumFontScale={0.75}
                                 >
                                     {label}
                                 </Text>
@@ -224,6 +224,7 @@ const tabStyles = StyleSheet.create({
         color: COLORS.background,
     },
     label: {
+        maxWidth: "94%",
         marginTop: 3,
         fontSize: 12,
         fontWeight: '500',

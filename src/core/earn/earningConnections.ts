@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import RelayAPIService from '../../services/RelayAPIService';
-import type { RegisteredDevice } from '../../services/RelayAPIService';
+import type { LinkedAgent, RegisteredDevice } from '../../services/RelayAPIService';
 import useCommonsStore from '../../store/commonsStore';
 import { useWalletStore } from '../../store/walletStore';
 import { getMobileChatConsentOrThrow } from '../capture/mobileChatConsent';
@@ -21,6 +21,7 @@ interface ConnectionSnapshot {
     checked: boolean;
     checksSucceeded: boolean;
     computers: readonly RegisteredDevice[];
+    linkedAgents?: readonly LinkedAgent[];
     linkedAgentCount: number;
     linkedWalletCount: number;
 }
@@ -97,7 +98,7 @@ async function readConnections(wallet: string): Promise<void> {
             answer('commons', availability(joined));
         }),
         RelayAPIService.getLinkedAgentIdentities({ throwOnError: true }).then(({ linked_agents }) => {
-            update({ linkedAgentCount: linked_agents.length });
+            update({ linkedAgentCount: linked_agents.length, linkedAgents: undefined });
             if (linked_agents.length === 0) {
                 answer('connected_agents', 'available');
                 update({ linkedWalletCount: 0 });
@@ -106,7 +107,7 @@ async function readConnections(wallet: string): Promise<void> {
             }
             return RelayAPIService.getLinkedAgents({ throwOnError: true }).then(({ linked_agents: agents }) => {
                 const linkedWalletCount = agents.filter(agent => agent.external_address_linked === true).length;
-                update({ linkedAgentCount: agents.length, linkedWalletCount });
+                update({ linkedAgents: agents, linkedAgentCount: agents.length, linkedWalletCount });
                 const working = agents.some(agent => agent.capture_broken !== true);
                 const brokeAfterWorking = agents.some(agent => agent.capture_broken === true
                     && Boolean(agent.last_pe_date || agent.last_capture_at_ms));
