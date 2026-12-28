@@ -24,6 +24,7 @@ import { runMeterClaimInlet, verifyMeterClaimMembers } from '../../meter/meter-s
 import { mutatePeHistoryRowWithAggregate } from '../policy/economic-aggregate';
 import { createHash } from 'crypto';
 import { Interface } from 'ethers';
+import * as settlementStore from './durable-settlement-store';
 import { createFakeFirestore } from '../__test-helpers__/fake-firestore';
 import {
   CLAIM_HOLD_BASE_MS,
@@ -687,6 +688,34 @@ const batchDocs = (store: Map<string, Record<string, unknown>>): SettlementBatch
     .map(([, doc]) => doc as unknown as SettlementBatchDoc);
 
 describe('multi-transaction cycle (serial batches over one cursor)', () => {
+  it('finishes closing the cycle before releasing either lease', async () => {
+    const harness = makeHarness();
+    const events: string[] = [];
+    const { closeCycle, releaseCycleLease, releaseSignerLease } = settlementStore;
+    const close = jest.spyOn(settlementStore, 'closeCycle').mockImplementation(async (...args) => {
+      const result = await closeCycle(...args);
+      if (result.closed) events.push('closed');
+      return result;
+    });
+    const cycle = jest.spyOn(settlementStore, 'releaseCycleLease').mockImplementation((...args) => {
+      events.push('release cycle');
+      return releaseCycleLease(...args);
+    });
+    const signer = jest.spyOn(settlementStore, 'releaseSignerLease').mockImplementation((...args) => {
+      events.push('release signer');
+      return releaseSignerLease(...args);
+    });
+    try {
+      const outcome = await runSettlementCycle(harness.deps, harness.config);
+      expect(outcome.stopReason).toBe('backlog_exhausted');
+      expect(events).toEqual(['closed', 'release cycle', 'release signer']);
+    } finally {
+      close.mockRestore();
+      cycle.mockRestore();
+      signer.mockRestore();
+    }
+  });
+
   it('settles a mixed backlog across several transactions, Genesis first, to exhaustion', async () => {
     const harness = makeHarness();
     await registerClaimsBulk(harness.db, [

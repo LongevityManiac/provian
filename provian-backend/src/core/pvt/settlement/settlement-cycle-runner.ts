@@ -2881,6 +2881,8 @@ async function runSettlementCycleAttempt(
   }
 
   try {
+    // Await stop before leaving this try block. Otherwise finally releases the cycle
+    // lease while closeCycle is still updating the same Firestore document.
     const stop = async (
       reason: CycleStopReason,
       detail: string | null,
@@ -3038,13 +3040,13 @@ async function runSettlementCycleAttempt(
       if (refusal.withheldPayee) {
         const account=refusal.withheldPayee.toLowerCase();
         if (!/^0x[0-9a-f]{40}$/.test(account) || lateHolds.has(account))
-          return stop(refusal.reason,refusal.detail,extras);
+          return await stop(refusal.reason,refusal.detail,extras);
         lateHolds.set(account,refusal.detail);
         return null;
       }
       isolations += 1;
       if (isolations > MAX_ISOLATIONS_PER_RUN) {
-        return stop(refusal.reason, `${refusal.detail} (isolation budget of ${MAX_ISOLATIONS_PER_RUN} exhausted)`, extras);
+        return await stop(refusal.reason, `${refusal.detail} (isolation budget of ${MAX_ISOLATIONS_PER_RUN} exhausted)`, extras);
       }
       const view = await chain.observe();
       const cycle = await readCycleOrThrow(db, config.cycleId);
@@ -3057,7 +3059,7 @@ async function runSettlementCycleAttempt(
         refusal,
         selection,
       );
-      if (isolated.kind === 'systemic') return stop(refusal.reason, isolated.detail, extras);
+      if (isolated.kind === 'systemic') return await stop(refusal.reason, isolated.detail, extras);
       if (isolated.kind === 'split') {
         const current = runConfig.batchLimits;
         const next: BatchLimits = {
@@ -3066,7 +3068,7 @@ async function runSettlementCycleAttempt(
           maxRecipients: Math.max(1, Math.min(current.maxRecipients, Math.floor(refusedBatch.recipient_count / 2))),
         };
         if (next.maxClaims === current.maxClaims && next.maxRecipients === current.maxRecipients) {
-          return stop(refusal.reason, `${isolated.detail} (the planning limits cannot shrink further)`, extras);
+          return await stop(refusal.reason, `${isolated.detail} (the planning limits cannot shrink further)`, extras);
         }
         runConfig = { ...runConfig, batchLimits: next };
         log(`COMBINATION FAILURE in batch ${refusedBatch.batch_id} (${refusal.reason}): ${isolated.detail}; `
@@ -3094,7 +3096,7 @@ async function runSettlementCycleAttempt(
       log(`ISOLATED ${held.length} claim(s) from refused batch ${refusedBatch.batch_id} (${refusal.reason}); `
         + 'held on backoff, the rest keeps settling');
       if (held.length === 0 && chainSettledCount === 0) {
-        return stop(refusal.reason, `${refusal.detail} (isolated claims could not be held)`, extras);
+        return await stop(refusal.reason, `${refusal.detail} (isolated claims could not be held)`, extras);
       }
       return null;
     };
@@ -3110,7 +3112,7 @@ async function runSettlementCycleAttempt(
       }, pending);
       if (resolution.kind === 'confirmed') confirmedThisRun += 1;
       if (resolution.kind === 'stopped') {
-        return stop(resolution.reason, `resume: ${resolution.detail}`, { deferredClaims: 0, resumedBatches });
+        return await stop(resolution.reason, `resume: ${resolution.detail}`, { deferredClaims: 0, resumedBatches });
       }
       if (resolution.kind === 'refused') {
         const stopped = await handleRefusal(pending, resolution, { deferredClaims: 0, resumedBatches });
@@ -3128,7 +3130,7 @@ async function runSettlementCycleAttempt(
     let heldStandardClaims = 0;
     for (;;) {
       if (now() > deadline) {
-        return stop('run_time_limit', null, { deferredClaims, resumedBatches });
+        return await stop('run_time_limit', null, { deferredClaims, resumedBatches });
       }
 
       // Fresh observation each iteration: caps and cursor move as batches land.
@@ -3138,7 +3140,7 @@ async function runSettlementCycleAttempt(
         const reason: CycleStopReason = iterationGate.kind === 'closed' && iterationGate.reason === 'boundary_margin'
           ? 'boundary_margin'
           : iterationGate.kind === 'advance_required' ? 'epoch_advance_required' : 'epoch_gate_closed';
-        return stop(reason, null, { deferredClaims, resumedBatches });
+        return await stop(reason, null, { deferredClaims, resumedBatches });
       }
 
       const cycle = await readCycleOrThrow(db, config.cycleId);
@@ -3159,7 +3161,7 @@ async function runSettlementCycleAttempt(
         // cycle's own seed → the finalized cursor regressed below where THIS cycle
         // started. Neither is replica lag on our own writes; never guess.
         if (chainCursor > durableCursor || chainCursor < cursorStart) {
-          return stop(
+          return await stop(
             'resumption_abort',
             `durable cursor ${cycle.cursor_next} vs chain ${chainCursor.toString()} `
             + `outside [${cycle.cursor_start}, ${cycle.cursor_next}] — fail loud`,
@@ -3181,18 +3183,18 @@ async function runSettlementCycleAttempt(
             log(`REORG: applied batch ${tip.batch_id} is no longer canonical (${verdict.detail}); unwinding`);
             const reverted = await revertReorgedBatch(db, { batchId: tip.batch_id, nowMs: now(), reason: verdict.detail });
             if (reverted.kind !== 'reverted') {
-              return stop('resumption_abort', `reorged batch ${tip.batch_id} could not be unwound: ${reverted.reason}`,
+              return await stop('resumption_abort', `reorged batch ${tip.batch_id} could not be unwound: ${reverted.reason}`,
                 { deferredClaims, resumedBatches });
             }
             const redriven = await readBatchDoc(db, tip.batch_id);
             if (redriven === null) {
-              return stop('resumption_abort', `reorged batch ${tip.batch_id} vanished`, { deferredClaims, resumedBatches });
+              return await stop('resumption_abort', `reorged batch ${tip.batch_id} vanished`, { deferredClaims, resumedBatches });
             }
             const resolution = await resolveBatch(deps, config, {
               mode: 'owned', deadline, kernelAddress: view.kernelAddress, settlementTarget: view.settlementForwarder?.address,
             }, redriven);
             if (resolution.kind === 'stopped') {
-              return stop(resolution.reason, `reorg re-drive: ${resolution.detail}`, { deferredClaims, resumedBatches });
+              return await stop(resolution.reason, `reorg re-drive: ${resolution.detail}`, { deferredClaims, resumedBatches });
             }
             if (resolution.kind === 'refused') {
               const stopped = await handleRefusal(redriven, resolution, { deferredClaims, resumedBatches });
@@ -3235,7 +3237,7 @@ async function runSettlementCycleAttempt(
           if (chainCursor > durableCursor) {
             // Jumped ABOVE our durable cursor mid-wait — the dangerous ahead
             // direction; bail loud rather than proceed on an unrecorded settle.
-            return stop(
+            return await stop(
               'resumption_abort',
               `chain cursor ${chainCursor.toString()} exceeded durable ${cycle.cursor_next} `
               + 'during reflect wait — fail loud',
@@ -3247,7 +3249,7 @@ async function runSettlementCycleAttempt(
           // Bound exhausted: the run spent its budget waiting and the chain never reflected the
           // advance — a genuine stall, not replica lag. The confirmed batches ARE settled; the
           // next run re-seeds from the caught-up chain. It pages (`settlementRunNeedsAlarm`).
-          return stop(
+          return await stop(
             'awaiting_finality',
             `chain cursor ${chainCursor.toString()} < durable ${cycle.cursor_next} after waiting `
             + `out ${reflectBoundLabel}; batches confirmed this run stay settled, next run resumes`,
@@ -3300,14 +3302,14 @@ async function runSettlementCycleAttempt(
         if (heldStandardClaims > 0 && deps.standardLaneAdmission.admitted !== true) {
           // NOT 'completed': held work remains. An operator reading this stop
           // must see the gate, not an exhausted backlog.
-          return stop(
+          return await stop(
             'standard_lane_refused',
             `${heldStandardClaims} standard claim(s) held by the reconciliation gate `
             + `(${deps.standardLaneAdmission.reason})`,
             { deferredClaims, resumedBatches },
           );
         }
-        return stop('backlog_exhausted', null, { deferredClaims, resumedBatches }, 'completed');
+        return await stop('backlog_exhausted', null, { deferredClaims, resumedBatches }, 'completed');
       }
 
       // ── Claim identity (the anti-double-mint verification).
@@ -3329,7 +3331,7 @@ async function runSettlementCycleAttempt(
       }
       const identity = verifyClaimIdentity(proposals, ledger);
       if (identity.kind !== 'stable') {
-        return stop(
+        return await stop(
           'claim_identity_violations',
           identity.violations.map((v) => `${v.kind}:${v.peId}`).slice(0, 10).join(','),
           { deferredClaims, resumedBatches },
@@ -3343,18 +3345,18 @@ async function runSettlementCycleAttempt(
       const handlePlanRejection = async (reason: string): Promise<CycleRunReport | null> => {
         isolations += 1;
         if (isolations > MAX_ISOLATIONS_PER_RUN) {
-          return stop('batch_plan_rejected', `${reason} (isolation budget exhausted)`, { deferredClaims, resumedBatches });
+          return await stop('batch_plan_rejected', `${reason} (isolation budget exhausted)`, { deferredClaims, resumedBatches });
         }
         const isolated = isolatePlanRejection(isolationCtx, { genesis, standard }, reason);
         if (isolated.kind === 'systemic') {
-          return stop('batch_plan_rejected', isolated.detail, { deferredClaims, resumedBatches });
+          return await stop('batch_plan_rejected', isolated.detail, { deferredClaims, resumedBatches });
         }
         const { held } = await holdClaims(db, { nowMs: now(), holds: isolated.held });
         const heldSet = new Set(held);
         for (const spec of isolated.held) if (heldSet.has(spec.claimKey)) heldClaims.push(spec);
         log(`ISOLATED ${held.length} claim(s) behind plan rejection ${reason}; held on backoff`);
         if (held.length === 0) {
-          return stop('batch_plan_rejected', `${reason} (isolated claims could not be held)`, { deferredClaims, resumedBatches });
+          return await stop('batch_plan_rejected', `${reason} (isolated claims could not be held)`, { deferredClaims, resumedBatches });
         }
         return null;
       };
@@ -3363,7 +3365,7 @@ async function runSettlementCycleAttempt(
       const planned = planNextBatch(runConfig, view, BigInt(cycle.cursor_next), genesis, standard);
       if (planned.kind === 'deferred') {
         deferredClaims += planned.deferredClaims;
-        return stop(
+        return await stop(
           'epoch_cap_deferral',
           `deferred ${planned.deferredClaims} claims to a later epoch (durable backlog)`,
           { deferredClaims, resumedBatches },
@@ -3400,7 +3402,7 @@ async function runSettlementCycleAttempt(
       const worstCaseFee = gasLimit * fees.maxFeePerGasWei;
       const committed = BigInt(cycle.consumed.fee_wei_spent) + BigInt(cycle.consumed.fee_wei_reserved);
       if (committed + worstCaseFee > config.limits.maxFeeWeiTotal) {
-        return stop(
+        return await stop(
           'fee_limit',
           `committed ${committed} + estimate ${worstCaseFee} > ${config.limits.maxFeeWeiTotal}`,
           { deferredClaims, resumedBatches },
@@ -3451,7 +3453,7 @@ async function runSettlementCycleAttempt(
         const reason: CycleStopReason = reserved.reason === 'transaction_limit'
           ? 'transaction_limit'
           : 'resumption_abort';
-        return stop(reason, reserved.reason, { deferredClaims, resumedBatches });
+        return await stop(reason, reserved.reason, { deferredClaims, resumedBatches });
       }
 
       // ── Resolve to a terminal state (confirmed / dead / refused / stop).
@@ -3474,7 +3476,7 @@ async function runSettlementCycleAttempt(
         if (stopped !== null) return stopped;
         continue;
       }
-      return stop(resolution.reason, resolution.detail, { deferredClaims, resumedBatches });
+      return await stop(resolution.reason, resolution.detail, { deferredClaims, resumedBatches });
     }
   } finally {
     // Worker ids are unique per invocation: a lease left standing would refuse the next run
