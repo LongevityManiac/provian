@@ -531,3 +531,50 @@ it('reconfirms only its own listed but unreadable first commit after a cold rest
     expect((await backupOf((await openStore(files)).store, cloud, keys).backup()).ok).toBe(true);
     expect([...cloud.files.entries()]).toEqual(staged);
 });
+
+describe('iCloud recovery verification', () => {
+    class ICloudFixture extends MemoryCloudFiles {
+        readonly kind = 'icloud' as const;
+        groups: number[] = [];
+        unreadable = '';
+        readonly uploadBatch = {
+            stage: (name: string, body: string) => this.write(name, body),
+            confirm: async (names: string[]) => { this.groups.push(names.length); },
+        };
+        async read(name: string) {
+            if (this.unreadable && name.startsWith(this.unreadable)) return 'corrupt';
+            return super.read(name);
+        }
+    }
+    for (const prefix of ['pe_object_', PE_BACKUP_MANIFEST_PREFIX]) {
+        it('keeps work pending when confirmed ' + prefix + ' cannot be opened', async () => {
+            const { store, files } = await openStore();
+            const keys = await keysFor(MNEMONIC);
+            const cloud = new ICloudFixture();
+            await recordPes(store, 1);
+            cloud.unreadable = prefix;
+            expect((await backupOf(store, cloud, keys).backup()).ok).toBe(false);
+            expect(store.pendingUploadCount()).toBeGreaterThan(0);
+            expect(await files.read('backup-verified.json')).toBeNull();
+            cloud.unreadable = '';
+            expect((await backupOf(store, cloud, keys).backup()).ok).toBe(true);
+            expect(store.pendingUploadCount()).toBe(0);
+        });
+    }
+    it('stages a backlog together and produces a receipt reproducible from ciphertext only', async () => {
+        const { store, files } = await openStore();
+        const keys = await keysFor(MNEMONIC);
+        const cloud = new ICloudFixture();
+        await recordPes(store, 1300);
+        expect((await backupOf(store, cloud, keys).backup()).ok).toBe(true);
+        expect(Math.max(...cloud.groups)).toBeGreaterThan(8);
+        const receipt = JSON.parse((await files.read('backup-verified.json'))!);
+        expect(receipt.objects).toEqual([...cloud.files].map(([name, wire]) =>
+            sha256HexOfUtf8(name + '\n' + sha256HexOfUtf8(wire))).sort());
+        const fresh = (await openStore()).store;
+        expect((await backupOf(fresh, cloud, keys).restore()).refusedFiles).toEqual([]);
+        expect(await fresh.own().head()).toEqual(await store.own().head());
+        cloud.unreadable = 'pe_object_';
+        expect((await backupOf(store, cloud, keys).backup({ allowPrompt: true })).ok).toBe(false);
+    }, 30000);
+});

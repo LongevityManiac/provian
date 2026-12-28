@@ -70,6 +70,7 @@ interface BackupObject {
 
 // Local only. A checkpoint never counts as a completed cloud snapshot.
 const PROGRESS_FILE = 'backup-progress.json';
+const VERIFICATION_FILE = 'backup-verified.json';
 interface UploadPart extends BackupObject {
     readonly sha: string;
     readonly confirmed: boolean;
@@ -439,6 +440,36 @@ export class PeCloudBackup {
         this.snapshotCache.set(name, { index, salt: key.saltHex, keyId: keyIdOf(key.key) });
     }
 
+    // Read through the restore transport, bypassing the decrypted index cache. A receipt
+    // contains only fingerprints of cloud names and ciphertext. A second device can
+    // match all of them without access to the key, local paths or readable records.
+    private async verifySnapshot(key: BackupKey, name: string, expected: CloudIndex): Promise<void> {
+        const { cloud, store } = this.options;
+        const objects: string[] = [];
+        const read = async (id: string): Promise<string> => {
+            const wire = await cloud.read(id);
+            if (wire === null) throw new Error('backup_readback_missing');
+            objects.push(sha256HexOfUtf8(id + '\n' + await this.hashText(wire)));
+            return wire;
+        };
+        const wire = parseIndexWire(await read(name), name);
+        if (wire.kdf.salt !== key.saltHex) throw new Error('backup_readback_salt');
+        const index = decryptIndex(key.key, wire, name);
+        if (JSON.stringify(index) !== JSON.stringify(expected)) throw new Error('backup_readback_index');
+        const budget = this.options.budget?.() ?? cpuBudget();
+        for (const [id, entry] of Object.entries(index.files)) {
+            await budget.pace();
+            const plain = decryptFile(key.key, id, await read(id));
+            if (utf8ToBytes(plain).length !== entry.bytes || await this.hashText(plain) !== entry.sha256) {
+                throw new Error('backup_readback_mismatch');
+            }
+            JSON.parse(plain);
+        }
+        await store.files.writeAtomic(VERIFICATION_FILE, JSON.stringify({
+            at: this.now(), snapshot: index.updated_at_ms, objects: objects.sort(),
+        }));
+    }
+
     private async backupOnce(options: { readonly allowPrompt: boolean; readonly biometricAction?: BiometricAction }): Promise<BackupReport> {
         const { store, cloud, keys } = this.options;
         const startedAt = this.now();
@@ -507,6 +538,10 @@ export class PeCloudBackup {
         let written = 0;
         const budget = this.options.budget?.() ?? cpuBudget();
         const group: { path: string; body: string; part: UploadPart }[] = [];
+        // Stage more than one small burst before waiting for iCloud. Bound the live
+        // ciphertext as well as the file count on phones with large record chunks.
+        const groupLimit = cloud.kind === 'icloud' && cloud.uploadBatch ? 48 : cloud.uploadBatch ? 8 : 1;
+        let groupBytes = 0;
         const sendGroup = async () => {
             if (!group.length) return;
             // Persist names before staging. Re-staging identical ciphertext leaves an
@@ -520,6 +555,7 @@ export class PeCloudBackup {
             for (const { path, part } of group) progress.parts[path] = { ...part, confirmed: true };
             await save();
             group.length = 0;
+            groupBytes = 0;
         };
         for (const path of store.allRecordPaths()) {
             await budget.pace();
@@ -537,8 +573,10 @@ export class PeCloudBackup {
                 name = part.name;
                 if (!part.confirmed || !present.has(name)) {
                     progress.parts[path] = { ...part, confirmed: false };
-                    group.push({ path, part, body: encryptFile(key.key, name, text, hexToBytes(part.nonce)) });
-                    if (group.length >= (cloud.uploadBatch ? 8 : 1)) await sendGroup();
+                    const body = encryptFile(key.key, name, text, hexToBytes(part.nonce));
+                    group.push({ path, part, body });
+                    groupBytes += body.length;
+                    if (group.length >= groupLimit || groupBytes >= 12 * 1024 * 1024) await sendGroup();
                 }
                 written += 1;
             } else if (dirty.has(path)) skippedUnchanged += 1;
@@ -546,7 +584,11 @@ export class PeCloudBackup {
             if (dirty.has(path)) uploaded.push({ path, gen });
         }
         await sendGroup();
-        if (written > 0 || dirty.size > 0 || committed.indexes.length === 0 || progress.manifest) {
+        // Verify the first iCloud backup, recovery from a failure and every explicit
+        // backup. Routine incremental runs need not download all of history again.
+        const verify = cloud.kind === 'icloud' && (options.allowPrompt || !!options.biometricAction
+            || this.statusValue.state === 'failed' || !await store.files.read(VERIFICATION_FILE));
+        if (verify || written > 0 || dirty.size > 0 || committed.indexes.length === 0 || progress.manifest) {
             // A timeout waiting for the last write can also span launches. Bind the
             // manifest nonce to the exact serialized file set and original timestamp.
             const digest = sha256HexOfUtf8(JSON.stringify(files));
@@ -557,7 +599,9 @@ export class PeCloudBackup {
             const manifest = progress.manifest;
             const dated = Object.fromEntries(Object.entries(files).map(([name, entry]) =>
                 [name, { ...entry, written_at_ms: manifest.at }]));
-            await this.publishSnapshot(key, { files: dated, updated_at_ms: manifest.at }, manifest);
+            const index = { files: dated, updated_at_ms: manifest.at };
+            await this.publishSnapshot(key, index, manifest);
+            if (verify) await this.verifySnapshot(key, manifest.name, index);
         }
         // Only now — every file and the index that names it are in the cloud.
         await store.markUploaded(uploaded);

@@ -151,22 +151,18 @@ public class ProvianICloudDocumentsModule: Module {
   }
 
   private static func confirmUploads(dir: URL, names: [String], promise: Promise) {
-    // Wait after releasing the coordination lock. All files can sync during a shared deadline.
+    // Release the coordination lock before waiting. Every pending object gets checked
+    // even when an earlier one is delayed, so progress and errors remain visible.
     uploads.async {
-      let uptime = { ProcessInfo.processInfo.systemUptime }
-      let deadline = uptime() + 120
       do {
-        for name in names {
-          let url = dir.appendingPathComponent(name)
-          try ICloudUploadConfirmation.wait(timeout: max(0, deadline - uptime())) {
-            var freshURL = url
-            freshURL.removeAllCachedResourceValues()
-            let values = try freshURL.resourceValues(forKeys: [
-              .ubiquitousItemIsUploadedKey, .ubiquitousItemIsUploadingKey, .ubiquitousItemUploadingErrorKey
-            ])
-            return ICloudUploadConfirmation.State(uploaded: values.ubiquitousItemIsUploaded,
-              uploading: values.ubiquitousItemIsUploading, error: values.ubiquitousItemUploadingError)
-          }
+        try ICloudUploadConfirmation.waitForGroup(names: names) { name in
+          var url = dir.appendingPathComponent(name)
+          url.removeAllCachedResourceValues()
+          let values = try url.resourceValues(forKeys: [
+            .ubiquitousItemIsUploadedKey, .ubiquitousItemIsUploadingKey, .ubiquitousItemUploadingErrorKey
+          ])
+          return ICloudUploadConfirmation.State(uploaded: values.ubiquitousItemIsUploaded,
+            uploading: values.ubiquitousItemIsUploading, error: values.ubiquitousItemUploadingError)
         }
         promise.resolve(true)
       } catch ICloudUploadConfirmation.Failure.timeout {
