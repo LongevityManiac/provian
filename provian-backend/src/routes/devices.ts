@@ -1815,7 +1815,7 @@ export function createDeviceSelfRouter(deps: Pick<DeviceRouterDeps, 'db' | 'cach
       const persisted = await Promise.resolve()
         .then(() => deps.cache.get<{ digest?: unknown; at?: unknown }>(persistKey))
         .catch(() => null);
-      const skipWrite = persisted !== null && persisted.digest === stateDigest
+      const skipWrite = persisted?.digest === stateDigest
         && typeof persisted.at === 'number' && now - persisted.at >= 0 && now - persisted.at < CAPTURE_HEALTH_PERSIST_MS;
       const capture_health = skipWrite ? incoming : await db.runTransaction(async tx => {
         // Device auth may have cached a doc from before the last report.

@@ -120,9 +120,12 @@ it('replaces a stored delivery warning on clear or unsupported reports without c
   }
 });
 
-it('writes halt, clear and legacy transitions immediately but coalesces identical idle reports', async () => {
+it.each([null, undefined])('writes halt, clear and legacy transitions immediately and coalesces identical idle reports (cache miss %p)', async miss => {
   const cache = new Map<string, unknown>();
-  const { app: a, writes } = app(cache);
+  const { app: a, writes } = app({
+    get: async (key: string) => cache.get(key) ?? miss,
+    set: async (key: string, value: unknown) => { cache.set(key, value); },
+  });
   for (const value of [false, true, true, false, false, undefined, undefined, true]) {
     await request(a).put('/v1/devices/me/capture-health').send({ meter_halted: value }).expect(200);
   }
