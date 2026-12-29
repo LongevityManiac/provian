@@ -1,12 +1,18 @@
 © 2026 Provian Technologies, LLC. All Rights Reserved.
 
-PROPRIETARY AND CONFIDENTIAL — NO REDISTRIBUTION.
+PROPRIETARY AND CONFIDENTIAL.
 
 This directory (`src/`) is the Provian non-custodial wallet application. It is
-proprietary software. It is published in this repository for transparency and
-review only. It is NOT open source.
+proprietary software published for transparency, review and contributions
+under the limited permission below.
 
-No license is granted. You may not copy, modify, adapt, translate, distribute,
+Contribution exception. Provian Technologies, LLC gives you written permission
+to copy, modify and run this proprietary code solely to prepare, test, submit
+and revise a pull request to LongevityManiac/provian under the contribution
+terms in the repository root CONTRIBUTING.md. This includes a GitHub fork
+for that purpose. This exception grants no other rights.
+
+Otherwise, you may not copy, modify, adapt, translate, distribute,
 sublicense, sell, publish, host, deploy, or create derivative works of this code,
 in whole or in part, by any means, without the prior written consent of Provian
 Technologies, LLC. No rights are granted by implication, estoppel, or otherwise.

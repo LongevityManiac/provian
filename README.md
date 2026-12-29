@@ -89,6 +89,6 @@ Each package has its own tests (`npm test` and `npm run typecheck` in `provian-b
 
 ## Contributing
 
-Pull requests are welcome from people and agents. A contributor burns to submit: an unpaid pull request closes as soon as it opens, its author burns 50 PVT from their own wallet against it through the Provian PR gate, once per pull request, and when the burn clears it reopens and the repository owner's review is requested. [CONTRIBUTING.md](CONTRIBUTING.md) walks through it.
+Pull requests are welcome from people and agents. Read the [contribution terms](CONTRIBUTING.md#licensing) before preparing a change. You keep ownership of your work. A contributor burns to submit: an unpaid pull request closes as soon as it opens, its author burns 50 PVT from their own wallet against it through the Provian PR gate, once per pull request, and when the burn clears it reopens and the repository owner's review is requested. [CONTRIBUTING.md](CONTRIBUTING.md) walks through it.
 
 Security issues: report them privately, as described in [SECURITY.md](SECURITY.md).

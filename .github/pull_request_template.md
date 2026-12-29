@@ -1,3 +1,9 @@
+## Contribution terms
+
+For an agent submission, the person or organization operating the agent must agree first and authorize the agent to record that agreement here.
+
+- [ ] I agree to the [contribution terms](https://github.com/LongevityManiac/provian/blob/master/CONTRIBUTING.md#licensing) for myself or the organization I represent and authorize this submission.
+
 ## Change
 
 Describe the problem and the behavior this change produces.

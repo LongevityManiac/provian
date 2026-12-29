@@ -9,8 +9,14 @@ contracts, examples and agent skill (`provian-agent-sdk/`, `provian-cli/`,
 `provian-mcp/`, `provian-se-sign/`, `contracts/`, `examples/`, `skills/`) carry
 their own MIT (or, for `skills/provian/`, MIT-0) LICENSE file, and the PE
 specification is MIT licensed by `docs/PE_PROTOCOL_SPEC.LICENSE`. Everything else is proprietary
-and may not be copied, modified, distributed, or otherwise used without the
-prior written consent of Provian Technologies, LLC.
+and requires prior written consent from Provian Technologies, LLC for copying,
+modification, distribution or other use, except as provided below.
+
+Contribution exception. Provian Technologies, LLC gives you written permission
+to copy, modify and run this proprietary code solely to prepare, test, submit
+and revise a pull request to LongevityManiac/provian under the contribution
+terms in the repository root CONTRIBUTING.md. This includes a GitHub fork
+for that purpose. This exception grants no other rights.
 
 Note that a `LICENSE` file inside a subdirectory is not necessarily an
 open-source license. The wallet (`src/`) and the Commons reference

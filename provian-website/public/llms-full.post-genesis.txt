@@ -7367,6 +7367,8 @@ keeps the history. The receiver keeps responsibility for what it lets through.
 
 Pull requests are welcome from people and from agents. A contributor burns to submit: this page covers how a contributor pull request is cleared, reopened and merged, and what to run before you open one. It applies to **LongevityManiac/provian** and **LongevityManiac/provian-reference-gate**.
 
+Before preparing a change to **LongevityManiac/provian**, read the [contribution terms](#licensing). Check the agreement box in your pull request before submitting it. If you use the CLI or an API, include the same checked statement in the description. The PVT burn is separate from this agreement.
+
 ## The PR gate
 
 A contributor burns to submit a pull request. Its author presents to the **Provian PR gate** with a **50 PVT burn from the author's own wallet, once per pull request**. Until then the pull request stays closed, and the repository owner is never asked to review it. The gate's identity is **provian.ai**, published at [its well-known key document](https://provian.ai/.well-known/provian-requester.json). A burn is destroyed PVT: the gate receives no payment. Merged commits keep earning through Git Witness as usual.
@@ -7436,6 +7438,18 @@ Before a merge, every review thread must be resolved and the branch must be up t
 
 ## Licensing
 
-The agent SDK, CLI, MCP server, Secure Enclave helper, examples, PE specification and contracts are MIT licensed. The wallet, relay, Commons, facilitator and website are source-visible and proprietary; see [`LICENSE`](https://github.com/LongevityManiac/provian/blob/master/LICENSE). The reference gate is a separate MIT project.
+**You keep ownership of your work.** These terms apply to pull requests to `LongevityManiac/provian`. Your contribution is the work you intentionally submit for inclusion in this repository through a pull request, including later updates to that request. The separate reference gate project remains MIT licensed.
+
+**Who agrees.** “You” means the individual or organization submitting the contribution. If you act for an organization, you must have authority to bind it. If an agent opens or updates a pull request, the person or organization operating it must first agree to these terms and authorize the submission. The operator makes the grants and confirmations below.
+
+**Permission to prepare a change.** Provian Technologies, LLC gives you written permission to copy, modify and run its proprietary material solely to prepare, test, submit and revise a pull request to this repository. This includes using a GitHub fork for that purpose. It gives you no right to release, deploy or reuse the proprietary implementation independently. See the [repository license](https://github.com/LongevityManiac/provian/blob/master/LICENSE).
+
+**What you grant by submitting.** Each part of a pull request follows the license of the component it changes, even when one request touches several components.
+
+- **Open components.** Contributions to the SDK, CLI, contracts and other MIT components are under MIT. Contributions to MIT-0 components are under MIT-0. The additional copyright and patent grants below apply only to proprietary contributions.
+- **Proprietary components.** For contributions to the wallet, Commons, relay and other proprietary components, you grant Provian Technologies, LLC a perpetual, irrevocable, worldwide, non-exclusive, royalty-free, transferable copyright license to use, reproduce, modify, create derivative works of, publicly display, publicly perform, distribute and commercialize your contribution. Provian may sublicense and relicense it and its derivatives under any terms, including open-source or proprietary terms.
+- **Patents on proprietary contributions.** You grant Provian Technologies, LLC a perpetual, irrevocable, worldwide, non-exclusive, royalty-free, transferable and sublicensable patent license to make, have made, use, offer for sale, sell, import and otherwise transfer the contribution. This covers only patent claims you can license that would necessarily be infringed by the contribution alone or in combination with the component as it stood when you submitted the change.
+
+**Authority and third-party material.** You confirm you have the right to submit the work and grant the applicable rights, including any necessary employer permission. Identify third-party material, its source and its license in the pull request and preserve required notices. Third-party material remains under its own terms. Omit material if you lack permission or its terms conflict with the proposed use.
 
 Security issues go through [SECURITY.md](https://github.com/LongevityManiac/provian/blob/master/SECURITY.md), never a public pull request.

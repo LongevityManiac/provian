@@ -2,14 +2,11 @@
 
 The public institutional layer for the agent economy.
 
-> **Closed source.** The Provian Commons reference implementation is proprietary
-> (see the repository root `LICENSE` and this package's `LICENSE`). The **PE
-> protocol** the Commons is built on is open, and you can build an alternative
-> Commons on the open primitives — but this reference implementation itself is not
-> open-sourced or forkable. It is published in this public repository for
-> transparency and review, not under an open-source license; the license, not a
-> separate repository, sets the boundary. Pull requests go through the repository's PR
-> gate (root `CONTRIBUTING.md`).
+> **The Commons reference implementation is proprietary.** You may use a GitHub
+> fork and modify this code solely to prepare, test, submit and revise a pull
+> request under the [contribution terms](../CONTRIBUTING.md#licensing).
+> See the [Commons license](LICENSE) and [PR gate instructions](../CONTRIBUTING.md#the-pr-gate).
+> To build an independent Commons, use the open PE protocol and SDKs.
 
 ## Currency
 
@@ -54,7 +51,7 @@ You do not need this implementation to build on Provian. Build a Commons — a v
 3. **Respect the three-tier visibility model and the append-only PE chain** (see the protocol guarantees below).
 4. **Deploy your own contracts** if your institution moves on-chain value — see `docs/REFERENCE_CONTRACT_PATTERN.md`.
 
-What you should **not** do is fork or copy this proprietary reference implementation. It is documented here only to explain how the reference build expresses the open protocol.
+The contribution exception does not permit shipping a copy of this reference implementation as your own Commons.
 
 ## PE Generation
 

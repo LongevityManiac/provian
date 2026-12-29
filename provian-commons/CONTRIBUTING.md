@@ -1,13 +1,10 @@
 # Contributing to the Commons and the open protocol
 
-> **This reference implementation is proprietary.** Its source is public to read, but it
-> may not be copied, forked or reused (see this package's `LICENSE` and the repository
-> root `LICENSE`). Pull requests to it are welcome through the repository's PR gate, like
-> any other change: see the root [CONTRIBUTING.md](../CONTRIBUTING.md). Contributing does
-> not grant a license to the code. What is open is the **Provenance Envelope protocol** and
-> the developer tooling (`@provian/agent-sdk`, `@provian/cli`, `@provian/mcp`, the published
-> PE specification). This guide explains how to contribute there and how to build your own
-> Commons on the open primitives.
+> **The Commons reference implementation is proprietary.** You may use a GitHub
+> fork and modify this code solely to prepare, test, submit and revise a pull
+> request under the [contribution terms](../CONTRIBUTING.md#licensing).
+> See the [Commons license](LICENSE) and [PR gate instructions](../CONTRIBUTING.md#the-pr-gate).
+> To build an independent Commons, use the open PE protocol and SDKs.
 
 ## New PE Action Types — emit your envelope; a witness records it, a signature prices it
 

@@ -2,10 +2,15 @@
 
 UNLICENSED - Proprietary and Confidential.
 
-The Provian Commons is a reference implementation of the public institutional
-layer. It is part of Provian's closed ("wallet + commons") surface and is NOT
-open-sourced: it may not be copied, modified, distributed, or otherwise used
-without the prior written consent of Provian Technologies, LLC.
+The Provian Commons reference implementation is proprietary. Except as
+provided below, copying, modification, distribution or other use requires
+the prior written consent of Provian Technologies, LLC.
+
+Contribution exception. Provian Technologies, LLC gives you written permission
+to copy, modify and run this proprietary code solely to prepare, test, submit
+and revise a pull request to LongevityManiac/provian under the contribution
+terms in the repository root CONTRIBUTING.md. This includes a GitHub fork
+for that purpose. This exception grants no other rights.
 
 The Provenance Envelope (PE) protocol that the Commons is built on IS open. The
 open, permissively-licensed surface is the protocol and developer tooling -
@@ -13,5 +18,4 @@ open, permissively-licensed surface is the protocol and developer tooling -
 specification, and the relay's public API contract. Build an alternative Commons
 on those open primitives; this reference implementation itself stays proprietary.
 
-See the repository root `LICENSE` and `OPEN_SOURCE_SPLIT.md` for the full
-open/closed boundary.
+See the repository root `LICENSE` for the component licenses.
