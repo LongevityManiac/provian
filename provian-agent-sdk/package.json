@@ -103,6 +103,7 @@
   "devDependencies": {
     "@solana/spl-token": "^0.4.15",
     "@types/node": "^20.10.0",
+    "bigint-buffer": "file:./compat/unsigned-buffer",
     "esbuild": "^0.28.2",
     "typescript": "^5.3.0",
     "vitest": "^4.1.12"
@@ -122,7 +123,10 @@
     "viem": "2.53.1"
   },
   "overrides": {
-    "ws": "8.23.0"
+    "ws": "8.23.0",
+    "@solana/web3.js": {
+      "jayson": "5.1.0"
+    }
   },
   "repository": {
     "type": "git",

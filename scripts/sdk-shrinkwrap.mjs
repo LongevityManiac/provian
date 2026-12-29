@@ -49,6 +49,12 @@ export function deriveShrinkwrap(lock) {
       delete root.devDependencies;
       packages[key] = root;
     } else if (entry.dev !== true) {
+      // npm marks the target of a local development dependency dev-only,
+      // but leaves that flag off its link. Require both pieces of evidence.
+      const name = key.slice('node_modules/'.length);
+      if (entry.link === true && key.startsWith('node_modules/') &&
+          lock.packages[''].devDependencies?.[name] === `file:./${entry.resolved}` &&
+          lock.packages[entry.resolved]?.dev === true) continue;
       packages[key] = entry;
     }
   }
@@ -173,6 +179,14 @@ function selfTest() {
     ['a dependency the lockfile does not hold', (s) => { s.pkg.dependencies['left-pad-not-locked'] = '1.0.0'; s.lock.packages[''].dependencies['left-pad-not-locked'] = '1.0.0'; }],
     ['a locked version its range does not admit', (s) => { s.lock.packages[`node_modules/${versionedDep}`].version = '0.0.1'; }],
     ['a local link', (s) => { s.lock.packages[firstLocked].link = true; s.release = serialize(deriveShrinkwrap(s.lock)); }],
+    ['a local development link with a runtime target', (s) => {
+      const spec = { 'linked-tool': 'file:./tools/linked' };
+      Object.assign(s.pkg.devDependencies, spec);
+      Object.assign(s.lock.packages[''].devDependencies, spec);
+      s.lock.packages['node_modules/linked-tool'] = { link: true, resolved: 'tools/linked' };
+      s.lock.packages['tools/linked'] = { ...s.lock.packages[firstLocked], dev: false };
+      s.release = serialize(deriveShrinkwrap(s.lock));
+    }],
     ['a non-registry dependency', (s) => { s.lock.packages[firstLocked].resolved = 'file:../untrusted'; s.release = serialize(deriveShrinkwrap(s.lock)); }],
     ['a locked package without an integrity hash', (s) => { delete s.lock.packages[firstLocked].integrity; s.release = serialize(deriveShrinkwrap(s.lock)); }],
     ['a top-level package claiming unsupported bundled integrity', (s) => {
@@ -227,7 +241,9 @@ else if (mode === '--write') {
   // Keep bundling out of dependency installation, where it can make npm revisit
   // the locked peer graph. Pack the runtime tree that npm ci already installed.
   copyFileSync(PACKAGE_JSON, MANIFEST_BACKUP, constants.COPYFILE_EXCL);
-  writeFileSync(PACKAGE_JSON, serialize({ ...pkg, bundleDependencies: true }));
+  const packed = { ...pkg, bundleDependencies: true };
+  delete packed.devDependencies;
+  writeFileSync(PACKAGE_JSON, serialize(packed));
   copyFileSync(RELEASE, STAGED);
   console.log(`sdk-shrinkwrap: staged ${rel(STAGED)} for the pack`);
 } else if (mode === '--unstage') {
