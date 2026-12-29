@@ -55,6 +55,9 @@ const DeviceContributionsSection = ({ refresh }: { refresh: number }) => {
                         <Text style={styles.deviceContribName}>{row.title}</Text>
                     </View>
                     <Text style={styles.deviceContribType}>{row.agent ? t('provenanceDashboard.categoryAgent') + ' · ' : ''}{t(sourceStatus(row))}</Text>
+                    {row.meter_halted === true && (
+                        <Text style={{ color: COLORS.warning }}>{t('agentHub.deliveryHalt')}</Text>
+                    )}
                     <Text style={styles.deviceContribCount}>{t('progress.work')} · {workCount(row)}</Text>
                     {!!row.work && <Text style={styles.deviceContribType}>{t('overhaul.lastRecordedWork', {time: new Date(row.work).toLocaleString()})}</Text>}
                     <Text style={styles.deviceContribType}>{t('progress.batch')} · {row.last_batch_at_ms ? new Date(row.last_batch_at_ms).toLocaleString() : '—'}</Text>

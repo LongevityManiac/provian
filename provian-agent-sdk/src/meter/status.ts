@@ -32,6 +32,9 @@ export interface MeterStatus {
   readonly archived_days: number;
 }
 
+export const DELIVERY_HALT_ADVICE = 'Batch delivery is halted. Preserve the original PE store. Do not reset it or replay work. Contact support before recovery.';
+export const DELIVERY_UNKNOWN = 'Batch delivery status is unknown. Preserve the PE store and check the observer on the work machine.';
+
 export async function meterStatusOf(store: PeStore): Promise<MeterStatus> {
   const head = await store.head();
   const last = await store.lastBatch();

@@ -1621,6 +1621,7 @@
     "captureLauncherNotSeen": "Tidak ada program yang berjalan di komputernya yang cocok dengan peluncur yang tercatat, sehingga perintahnya tidak disaksikan.",
     "captureNoLauncher": "Tidak ada launcher yang tercatat di komputernya, sehingga tidak ada perintahnya yang disaksikan.",
     "captureLauncherUnsupported": "Harness-nya menyerahkan setiap perintah ke programnya sendiri, sehingga perintahnya tidak bisa disaksikan di komputernya.",
+    "deliveryHalt": "Perangkat ini melaporkan bahwa unggahan batch terhenti. Simpan arsip bukti asli. Jangan setel ulang atau kirim ulang pekerjaan. Hubungi dukungan.",
     "captureProcessSilence": "Komputernya melihat perintah agen dimulai, tetapi tidak ada yang disegel.",
     "captureHealthy": "Komputernya melaporkan bisa melihat kerja agen. Belum ada kerja baru yang masuk.",
     "captureNoReport": "Komputernya belum melaporkan status penangkapan. Observer-nya mungkin tidak berjalan.",

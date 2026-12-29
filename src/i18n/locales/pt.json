@@ -1621,6 +1621,7 @@
     "captureLauncherNotSeen": "Nenhum programa em execução no computador dele corresponde ao inicializador registrado, então os comandos dele não são testemunhados.",
     "captureNoLauncher": "Nenhum iniciador está registrado no computador dele, então nenhum dos comandos dele é testemunhado.",
     "captureLauncherUnsupported": "O ambiente dele entrega cada comando aos próprios programas, então os comandos dele não podem ser testemunhados no computador dele.",
+    "deliveryHalt": "Este dispositivo informou que o envio de lotes parou. Preserve o arquivo de provas original. Não o redefina nem reenvie o trabalho. Fale com o suporte.",
     "captureProcessSilence": "O computador dele vê os comandos do agente começarem, mas nenhum foi selado.",
     "captureHealthy": "O computador dele informa que consegue ver o trabalho do agente. Nenhum trabalho novo chegou.",
     "captureNoReport": "O computador dele não informou o estado de captura. O observador dele pode não estar em execução.",

@@ -1033,6 +1033,7 @@ export function createDeviceRouter(deps: DeviceRouterDeps): Router {
           ? await deviceProgress(db, id, ownerId) : undefined;
         return {
           ...progress,
+          ...deliveryFields(health),
           capture_reported_at_ms: d.capture_health?.updated_at ?? null,
           capture_report_interval_ms: d.capture_health?.report_interval_ms ?? null,
           device_id: d.device_id,
@@ -1553,6 +1554,7 @@ export function buildDeviceCaptureHealth(
     // the restart mechanism the box really got — closed set, else null.
     restart_mechanism: RESTART_MECHANISMS.has(b.restart_mechanism as string)
       ? b.restart_mechanism as RestartMechanism : null,
+    ...deliveryFields(b),
     last_work_pe_at_ms: msOrNull(b.last_work_pe_at_ms),
     // The daemon's declared interval until its next report (a minute to a day; anything else is
     // dropped). Not a timestamp, so it is part of the report's state: a change between the normal
@@ -1663,8 +1665,13 @@ export function pickLinkedAgentDevice<T extends Record<string, unknown>>(devices
   return best;
 }
 
+function deliveryFields(ch: { meter_halted?: unknown } | Record<string, unknown>): { meter_halted?: boolean } {
+  return typeof ch.meter_halted === 'boolean' ? { meter_halted: ch.meter_halted } : {};
+}
+
 export function linkedAgentCaptureFields(ch: Record<string, unknown>, lastPeAt: unknown): {
   last_capture_at_ms: number | null;
+  meter_halted?: boolean;
   capture_reported_at_ms: number | null;
   capture_report_interval_ms: number | null;
   capture_broken: boolean;
@@ -1689,6 +1696,7 @@ export function linkedAgentCaptureFields(ch: Record<string, unknown>, lastPeAt: 
   const witnessedAt = latestReportedTime(ch.updated_at, ch.last_capture_at_ms, ch.process_last_act_at_ms);
   return {
     last_capture_at_ms: witnessedAt ?? (typeof lastPeAt === 'number' ? lastPeAt : null),
+    ...deliveryFields(ch),
     capture_reported_at_ms: typeof ch.updated_at === 'number' ? ch.updated_at : null,
     // The check-in interval the daemon declared with that report (an idle daemon reports every 6
     // hours), so the card judges a quiet device by its own cadence. Null for an older daemon.

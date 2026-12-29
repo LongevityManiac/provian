@@ -59,7 +59,7 @@ import {
 import { isDirectCliEntry } from './cli-entry';
 import { cliCommand, HOSTED_BUNDLE } from '../cli-command';
 import { defaultPeStoreRoot, FsPeStore, type PeStore } from '../meter/pe-store';
-import { describeMeterStatus, meterStatusOf, PE_STORE_NOTICE } from '../meter/status';
+import { describeMeterStatus, meterStatusOf, PE_STORE_NOTICE, DELIVERY_HALT_ADVICE, DELIVERY_UNKNOWN } from '../meter/status';
 import { createHttpMeterTransport, type MeterTransport } from '../meter/transport';
 import { METER_GENESIS_PREV_HASH } from '../meter-wire';
 
@@ -1014,7 +1014,10 @@ export async function peStoreCheck(store: PeStore | null): Promise<DoctorCheck> 
   }
   try {
     const status = await meterStatusOf(store);
-    return { name: 'pe_store', status: status.halted ? 'red' : 'green', detail: `${describeMeterStatus(status)}. ${PE_STORE_NOTICE}` };
+    const halted = store instanceof FsPeStore ? store.persistedMeterHalt() : !!status.halted;
+    if (halted === undefined) return { name: 'pe_store', status: 'skip', detail: DELIVERY_UNKNOWN };
+    const advice = halted || status.halted ? DELIVERY_HALT_ADVICE : '';
+    return { name: 'pe_store', status: advice ? 'red' : 'green', detail: [describeMeterStatus(status), PE_STORE_NOTICE, advice].filter(Boolean).join(' ') };
   } catch (err) {
     return { name: 'pe_store', status: 'red', detail: `the PE store at ${store.location} could not be read: ${(err as Error).message}` };
   }

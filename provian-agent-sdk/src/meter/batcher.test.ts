@@ -38,6 +38,7 @@ import { meterStatusOf, describeMeterStatus } from './status';
 import { FakeMeterRelay, TEST_DEVICE_ID, TEST_ACTOR_ID } from './capturing-store.test-support';
 import { peStoreCheck, relayMeterCheck } from '../scripts/doctor';
 import { ProvianObserver } from '../observer/ProvianObserver';
+import { ProvianClient } from '../ProvianClient';
 
 const NOW = 1_790_000_000_000;
 
@@ -1172,5 +1173,62 @@ describe('daily cadence, pre-use flush and the cross-process send lock', () => {
     await b.tick();
     expect(relay.batchPosts()).toHaveLength(1);
     expect(fs.existsSync(path.join(store.location, 'send.lock'))).toBe(false);
+  });
+});
+
+describe('delivery health is independent of capture', () => {
+  it('reports a persisted divergence after a cold start without resending or exposing the history', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'delivery-health-'));
+    const relay = new FakeMeterRelay();
+    const original = new MemoryPeStore(TEST_DEVICE_ID);
+    await recordN(original, 53);
+    await batcherFor(original, relay).flush();
+    const restored = new FsPeStore(TEST_DEVICE_ID, root);
+    await recordN(restored, 51, i => i === 50 ? { different: true } : {});
+    expect((await batcherFor(restored, relay).flush()).halt?.reason).toBe('relay_chain_diverged');
+    const bytes = () => ['pes.jsonl', 'inflight.json', 'state.json'].map(file =>
+      fs.readFileSync(path.join(restored.location, file)));
+    const posts = relay.batchPosts().length;
+    vi.stubGlobal('fetch', relay.fetch);
+    const send = vi.spyOn(ProvianClient.prototype, 'reportCaptureHealth').mockResolvedValue(null);
+    const observer = new ProvianObserver({
+      idleThresholdMs: 30_000, maxSessionMs: 900_000, tickIntervalMs: 2_000_000_000, plugins: [],
+      relayUrl: 'https://relay.test', logLevel: 'error', hardwareWitness: 'none',
+      credentials: { deviceKey: 'pdk_test', deviceSecret: 'pds_test', relayUrl: 'https://relay.test', deviceId: TEST_DEVICE_ID },
+      sessionOrdinalPath: path.join(root, 'ordinal.json'), peStoreDir: root, meterBatching: true,
+    });
+    try {
+      await observer.start();
+      const snapshot = bytes();
+      const capture = { last_work_pe_at_ms: NOW, last_verdict: 'idle' };
+      for (const report of [capture, { ...capture, last_verdict: 'captured' }]) {
+        await observer.reportCaptureHealth({ ...report, meter_halted: false });
+        expect(send).toHaveBeenLastCalledWith({ ...report, meter_halted: true });
+      }
+      expect(bytes()).toEqual(snapshot);
+      expect(relay.batchPosts()).toHaveLength(posts);
+      expect(relay.accepted).toHaveLength(1);
+      expect((await peStoreCheck(restored)).detail).toContain('Do not reset');
+    } finally {
+      await observer.stop();
+      vi.unstubAllGlobals();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+  it('distinguishes explicit clear from missing, unreadable and malformed state', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'delivery-state-'));
+    try {
+      const store = new FsPeStore(TEST_DEVICE_ID, root);
+      expect(store.persistedMeterHalt()).toBeUndefined();
+      await store.setHalt({ reason: 'blocked', detail: 'private', at_ms: NOW });
+      expect(store.persistedMeterHalt()).toBe(true);
+      await store.setHalt(null);
+      expect(store.persistedMeterHalt()).toBe(false);
+      for (const invalid of ['{', 'null', '{}', '{"flags":[],"halt":false}', '{"flags":[],"halt":{}}']) {
+        fs.writeFileSync(path.join(store.location, 'state.json'), invalid);
+        expect(store.persistedMeterHalt()).toBeUndefined();
+        expect((await peStoreCheck(store)).status).not.toBe('green');
+      }
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
   });
 });

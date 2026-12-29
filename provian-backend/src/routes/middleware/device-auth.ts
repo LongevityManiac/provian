@@ -250,6 +250,8 @@ export interface DeviceDocument {
      */
     restart_mechanism?: 'systemd' | 'launchd' | 'scheduled_task' | 'cron' | 'shell_rc' | 'agent' | null;
     /** Epoch ms of the last work PE the daemon submitted on any lane; null if none. */
+    /** Last reported delivery halt. Omission means unknown, independent of capture. */
+    meter_halted?: boolean;
     last_work_pe_at_ms?: number | null;
     /**
      * How long until the daemon's next report: its normal cadence, or the idle cadence while its

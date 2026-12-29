@@ -702,3 +702,27 @@ describe('captureHealthStateDigest (the heartbeat stores a report only on a stat
     }
   });
 });
+
+describe('delivery signal is a separate, strict optional boolean', () => {
+  it('changes the write digest even when all observation windows are idle', () => {
+    const digest = (value: unknown) => captureHealthStateDigest(buildDeviceCaptureHealth({ meter_halted: value }, NOW));
+    expect(new Set([true, false, undefined].map(digest)).size).toBe(3);
+    expect(digest(true)).toBe(digest(true));
+    for (const invalid of [null, 1, 0, 'true', [], { reason: 'private' }]) {
+      expect(digest(invalid)).toBe(digest(undefined));
+      expect(linkedAgentCaptureFields({ meter_halted: invalid }, null)).not.toHaveProperty('meter_halted');
+    }
+  });
+  it('carries a halt through working capture and preserves independent faults', () => {
+    for (const value of [true, false]) {
+      const report = buildDeviceCaptureHealth({ ...GOOD, meter_halted: value, meter_detail: 'private' }, NOW);
+      expect(report).toMatchObject({ meter_halted: value, broken: false });
+      expect(report).not.toHaveProperty('meter_detail');
+      expect(linkedAgentCaptureFields(report, null)).toMatchObject({ meter_halted: value, capture_broken: false });
+    }
+    const fault = buildDeviceCaptureHealth({ ...GOOD, meter_halted: true, total_sources: 0,
+      harnesses: [{ ...GOOD.harnesses[0], sources: 0 }] }, NOW);
+    expect(fault).toMatchObject({ broken: true, meter_halted: true });
+    expect(linkedAgentCaptureFields(fault, null)).toMatchObject({ meter_halted: true, capture_broken: true });
+  });
+});

@@ -28,6 +28,20 @@ suite('linked device selection', () => {
     else process.env.RELAY_SIGNING_KEY = priorKey;
   });
 
+  it('scopes delivery to the selected active device without borrowing a halted sibling or exposing state', async () => {
+    const devices = db.collection('devices');
+    const live = devices.doc('live');
+    await live.create({ ...owner, capture_health: { updated_at: now, last_work_pe_at_ms: now - 1, process_last_act_at_ms: now - 2 } });
+    await devices.doc('other').create({ ...owner, capture_health: { updated_at: now - 5, meter_halted: true } });
+    expect(await readLinkedDeviceCapture(db, 'wallet', now)).not.toHaveProperty('meter_halted');
+    for (const value of [true, false]) {
+      await live.update({ capture_health: { updated_at: now, last_work_pe_at_ms: now - 1, process_last_act_at_ms: now - 2, meter_halted: value } });
+      expect(await readLinkedDeviceCapture(db, 'wallet', now)).toMatchObject({
+        capture_broken: false, meter_halted: value, last_capture_at_ms: now - 2, last_work_at_ms: now - 1,
+      });
+    }
+  });
+
   it('selects recent eligible work without reading revoked, human, or unrelated devices', async () => {
     const devices = db.collection('devices');
     const batch = db.batch();

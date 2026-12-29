@@ -1622,6 +1622,7 @@
     "captureLauncherNotSeen": "它的计算机上没有任何正在运行的程序与记录的启动器匹配，因此它的命令没有被见证。",
     "captureNoLauncher": "它的计算机上没有记录启动器，因此它的命令一条都没有被见证。",
     "captureLauncherUnsupported": "它的运行环境把每条命令交给自己的程序处理，因此在它的计算机上无法见证它的命令。",
+    "deliveryHalt": "此设备上次报告批量上传已停止。请保留原始证明库，不要重置或重新提交工作。请联系支持团队。",
     "captureProcessSilence": "它的计算机看到智能体的命令开始运行，但没有一条被封存。",
     "captureHealthy": "它的计算机报告能看到智能体的工作。尚无新工作到达。",
     "captureNoReport": "它的计算机尚未报告捕获状态。它的观察器可能没有运行。",

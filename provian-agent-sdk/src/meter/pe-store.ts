@@ -1443,6 +1443,17 @@ export class FsPeStore implements PeStore {
     atomicReplacePrivateFile(this.archiveStatePath, JSON.stringify(state));
   }
 
+  /** Diagnostic only. Unlike the writer's initialization fallback, a missing
+   * or unreadable state file cannot establish that delivery is clear. */
+  persistedMeterHalt(): boolean | undefined {
+    const state = readJsonFile<StateFile>(this.statePath);
+    if (!state || !Array.isArray(state.flags) || !state.flags.every(flag => typeof flag === 'string')) return undefined;
+    if (state.halt === null) return false;
+    const h = state.halt;
+    return h && typeof h.reason === 'string' && h.reason.length > 0 && typeof h.detail === 'string'
+      && Number.isSafeInteger(h.at_ms) && h.at_ms >= 0 ? true : undefined;
+  }
+
   private readState(): StateFile {
     return readJsonFile<StateFile>(this.statePath) ?? { halt: null, flags: [] };
   }

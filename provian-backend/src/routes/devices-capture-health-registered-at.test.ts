@@ -23,7 +23,7 @@ import { createDeviceSelfRouter } from './devices';
 
 // What Firestore holds for the device (the route reads it fresh); null: no document.
 let storedDoc: Record<string, unknown> | null = null;
-function app(): { app: express.Express; writes: Array<Record<string, unknown>> } {
+function app(cache: object = {}): { app: express.Express; writes: Array<Record<string, unknown>> } {
   const writes: Array<Record<string, unknown>> = [];
   const tx = {
     get: async () => ({ exists: storedDoc !== null, data: () => storedDoc ?? undefined }),
@@ -35,7 +35,7 @@ function app(): { app: express.Express; writes: Array<Record<string, unknown>> }
   };
   const a = express();
   a.use(express.json());
-  a.use('/v1/devices', createDeviceSelfRouter({ db: db as never, cache: {} as never }));
+  a.use('/v1/devices', createDeviceSelfRouter({ db: db as never, cache: cache as never }));
   return { app: a, writes };
 }
 
@@ -105,4 +105,28 @@ describe('PUT /v1/devices/me/capture-health — the last witnessed command survi
     storedDoc = { ...DEVICE };
     expect(await put({})).toBeNull();
   });
+});
+
+it('replaces a stored delivery warning on clear or unsupported reports without copying details', async () => {
+  for (const value of [true, true, false, undefined, 1, 'true', { detail: 'private' }]) {
+    storedDoc = { capture_health: { meter_halted: true } };
+    const { app: a, writes } = app();
+    const result = await request(a).put('/v1/devices/me/capture-health').send({ meter_halted: value });
+    expect(result.status).toBe(200);
+    const field = typeof value === 'boolean' ? value : undefined;
+    expect(result.body.capture_health.meter_halted).toBe(field);
+    expect(writes[0].v).toEqual({ capture_health: result.body.capture_health });
+    expect(JSON.stringify(writes)).not.toContain('private');
+  }
+});
+
+it('writes halt, clear and legacy transitions immediately but coalesces identical idle reports', async () => {
+  const cache = new Map<string, unknown>();
+  const { app: a, writes } = app(cache);
+  for (const value of [false, true, true, false, false, undefined, undefined, true]) {
+    await request(a).put('/v1/devices/me/capture-health').send({ meter_halted: value }).expect(200);
+  }
+  expect(writes.map(w => (w.v as { capture_health: { meter_halted?: boolean } }).capture_health.meter_halted))
+    .toEqual([false, true, false, undefined, true]);
+  for (const w of writes) expect(w.opts).toEqual({ mergeFields: ['capture_health'] });
 });

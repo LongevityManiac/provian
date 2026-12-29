@@ -202,6 +202,7 @@ export interface LinkedAgent {
      */
     last_capture_at_ms?: number | null;
     last_work_at_ms?: number | null;
+    meter_halted?: boolean;
     capture_reported_at_ms?: number | null;
     /** The check-in interval the daemon declared with that report; null or absent for an older daemon or relay. */
     capture_report_interval_ms?: number | null;
@@ -325,6 +326,7 @@ export type ComputerPairingStatus =
 export interface RegisteredDevice {
     witnessed_acts?: number | null;
     last_batch_at_ms?: number | null;
+    meter_halted?: boolean;
     capture_reported_at_ms?: number | null;
     capture_report_interval_ms?: number | null;
     device_id: string;

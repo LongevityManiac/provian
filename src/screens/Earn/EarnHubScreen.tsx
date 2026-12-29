@@ -194,7 +194,8 @@ export default function EarnHubScreen({ navigation }: EarnHubScreenProps): React
             : surface.id === 'chat_capture' ? 'chat' : undefined;
         const agent = surface.id === 'connected_agents' && connections.linkedAgents?.length === 1
             ? connections.linkedAgents[0] : null;
-        const statusLabel = agent ? t(sourceStatus(agent)) : state === 'connected' ? t('earn.status.connected')
+        const anyHalted = surface.id === 'connected_agents' && connections.linkedAgents?.some(row => row.meter_halted === true);
+        const statusLabel = anyHalted ? t('overhaul.needsAttention') : agent ? t(sourceStatus(agent)) : state === 'connected' ? t('earn.status.connected')
             : state === 'stopped' ? t('overhaul.needsAttention') : null;
         const recentCount = data.recentActionTypes?.filter(actionType => matchesSurface(surface, actionType)).length;
         const description = t(`earn.surfaces.${surface.id}.tagline`);

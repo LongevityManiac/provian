@@ -1621,6 +1621,7 @@
     "captureLauncherNotSeen": "Không có chương trình nào đang chạy trên máy tính của nó khớp với trình khởi chạy đã ghi, nên các lệnh của nó không được chứng kiến.",
     "captureNoLauncher": "Không có trình khởi chạy nào được ghi lại trên máy tính của nó, nên không lệnh nào của nó được chứng kiến.",
     "captureLauncherUnsupported": "Môi trường của nó giao từng lệnh cho các chương trình của chính nó, nên các lệnh của nó không thể được chứng kiến trên máy tính của nó.",
+    "deliveryHalt": "Thiết bị này báo đã dừng tải lên theo lô. Giữ nguyên kho bằng chứng gốc. Không đặt lại hoặc gửi lại công việc. Hãy liên hệ bộ phận hỗ trợ.",
     "captureProcessSilence": "Máy tính của nó thấy các lệnh của tác nhân bắt đầu, nhưng không lệnh nào được niêm phong.",
     "captureHealthy": "Máy tính của nó báo rằng nó thấy được công việc của tác nhân. Chưa có công việc mới nào đến.",
     "captureNoReport": "Máy tính của nó chưa báo trạng thái ghi nhận. Có thể trình quan sát của nó không chạy.",

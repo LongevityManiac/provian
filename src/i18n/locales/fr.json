@@ -1621,6 +1621,7 @@
     "captureLauncherNotSeen": "Aucun programme en cours sur son ordinateur ne correspond à son lanceur enregistré, donc ses commandes ne sont pas attestées.",
     "captureNoLauncher": "Aucun lanceur n'est enregistré sur son ordinateur, donc aucune de ses commandes n'est attestée.",
     "captureLauncherUnsupported": "Son environnement confie chaque commande à ses propres programmes, donc ses commandes ne peuvent pas être attestées sur son ordinateur.",
+    "deliveryHalt": "Cet appareil a signalé un arrêt des envois par lots. Conservez les preuves originales. Ne réinitialisez rien et ne renvoyez pas le travail. Contactez l’assistance.",
     "captureProcessSilence": "Son ordinateur voit démarrer les commandes de l'agent, mais aucune n'a été scellée.",
     "captureHealthy": "Son ordinateur indique qu'il voit le travail de l'agent. Aucun nouveau travail n'est arrivé.",
     "captureNoReport": "Son ordinateur n'a pas signalé l'état de capture. Son observateur n'est peut-être pas en marche.",

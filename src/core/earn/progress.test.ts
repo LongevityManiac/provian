@@ -26,3 +26,16 @@ describe('private work progress', () => {
         expect(projectedAmount(null,'—')).toBe('—');
     });
 });
+
+describe('delivery and capture remain independent', () => {
+    it('flags a delivery halt during fresh capture and keeps other faults on clear', () => {
+        const now = 1_800_000_000_000;
+        const row = { capture_reported_at_ms: now, witnessed_acts: 17, last_batch_at_ms: now - 1 };
+        const halted = { ...row, meter_halted: true };
+        expect(sourceStatus(halted, now)).toBe('overhaul.needsAttention');
+        expect(workCount(halted)).toBe(workCount(row));
+        expect(sourceStatus({ ...row, meter_halted: false, capture_broken: true }, now)).toBe('overhaul.needsAttention');
+        expect(sourceStatus({ ...row, meter_halted: false }, now)).toBe('earn.status.connected');
+        expect(sourceStatus({})).toBe('uiEnums.registered');
+    });
+});

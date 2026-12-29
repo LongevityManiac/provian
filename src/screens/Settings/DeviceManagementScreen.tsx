@@ -216,6 +216,9 @@ const DeviceManagementScreen = ({ navigation, route }: Props) => {
                             <Ionicons name={getPlatformIcon(device.platform)} size={12} color="#9CA3AF" />
                             <Text style={styles.metaText}>{device.platform}</Text>
                             <Text style={styles.metaDot}>&middot;</Text>
+                            {!isRevoked && device.meter_halted === true && (
+                                <Text style={{ color: COLORS.warning }}>{t('agentHub.deliveryHalt')}</Text>
+                            )}
                             <Text style={styles.metaText}>{t('progress.work') + ' · ' + workCount(device)}</Text>
                             <Text style={styles.metaDot}>&middot;</Text>
                             <Text style={styles.metaText}>{formatRelativeTime(device.last_work_at_ms ?? null, t)}</Text>

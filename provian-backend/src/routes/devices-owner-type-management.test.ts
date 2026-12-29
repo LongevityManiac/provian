@@ -214,3 +214,13 @@ describe('device management owner_type boundary', () => {
     },
   );
 });
+
+it('shows only the last strict delivery flag on an owned computer, independently of capture', async () => {
+  for (const value of [undefined, true, false, 'true', { detail: 'private' }]) {
+    const health = { updated_at: 100, meter_halted: value, meter_text: 'private' };
+    const res = await request(appFor({ ...device('human'), capture_health: health }).app).get('/').expect(200);
+    expect(res.body.devices[0].meter_halted).toBe(typeof value === 'boolean' ? value : undefined);
+    expect(res.body.devices[0].capture_broken).toBe(false);
+    expect(JSON.stringify(res.body)).not.toContain('private');
+  }
+});

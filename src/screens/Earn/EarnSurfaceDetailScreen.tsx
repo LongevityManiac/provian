@@ -440,6 +440,9 @@ export default function EarnSurfaceDetailScreen({
                                                         <Text style={styles.deviceStatus}>
                                                             {t(sourceStatus(d))} · {t('progress.work')} · {workCount(d)}
                                                         </Text>
+                                                        {d.meter_halted === true && (
+                                                            <Text style={{ color: COLORS.warning }}>{t('agentHub.deliveryHalt')}</Text>
+                                                        )}
                                                         {cap && (
                                                             <View style={styles.captureRow}>
                                                                 <Ionicons name={cap.icon as never} size={11} color={cap.color} />

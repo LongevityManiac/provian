@@ -3,6 +3,8 @@ import { createInterface } from 'readline';
 import { bindEntry, measureEntry, storeIdentity } from '../observer/entry-continuity';
 import fs from 'fs';
 import { discoverCandidates, inspectPid, liveProcess, witnessHealth } from './witness-health';
+import { FsPeStore } from '../meter/pe-store';
+import { DELIVERY_HALT_ADVICE, DELIVERY_UNKNOWN } from '../meter/status';
 import { loadCredentials } from './credentials';
 import { configureProgram, readPrograms, parseProgramDescription, hash, canonicalRecord } from '../observer/program-witness';
 import { witnessSetupLines } from '../witness-setup';
@@ -43,6 +45,13 @@ async function reviewBinding(value: string, raw: unknown) {
 export async function runWitnessCli(args = process.argv.slice(2)): Promise<void> {
   if (args[0] === 'discover') { console.log(JSON.stringify(await discoverCandidates(),null,2)); return; }
   if (args[0] === 'health') {
+    // Keep stdout compatible with consumers of the program list.
+    let halted: boolean | undefined;
+    try {
+      const device = loadCredentials()?.deviceId;
+      if (device) halted = new FsPeStore(device).persistedMeterHalt();
+    } catch { /* Unavailable registration leaves delivery unknown. */ }
+    if (halted !== false) console.error(halted ? DELIVERY_HALT_ADVICE : DELIVERY_UNKNOWN);
     const conflicts = new TurnLedger().lateConflicts();
     if (conflicts) console.error(`Overlapping response records requiring review: ${conflicts}. Preserve the original local records. Never replay or resubmit them.`);
     console.log(JSON.stringify(witnessHealth(), null, 2));

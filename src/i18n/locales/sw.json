@@ -1621,6 +1621,7 @@
     "captureLauncherNotSeen": "Hakuna programu inayoendeshwa kwenye kompyuta yake inayolingana na kizinduzi chake kilichorekodiwa, kwa hivyo amri zake hazishuhudiwi.",
     "captureNoLauncher": "Hakuna kizinduzi kilichorekodiwa kwenye kompyuta yake, kwa hivyo hakuna amri yake hata moja inayoshuhudiwa.",
     "captureLauncherUnsupported": "Mazingira yake hukabidhi kila amri kwa programu zake yenyewe, kwa hivyo amri zake haziwezi kushuhudiwa kwenye kompyuta yake.",
+    "deliveryHalt": "Kifaa hiki kiliripoti kuwa upakiaji wa mafungu umesimama. Hifadhi kumbukumbu asili za ushahidi. Usizifute wala kutuma kazi tena. Wasiliana na usaidizi.",
     "captureProcessSilence": "Kompyuta yake inaona amri za wakala zikianza, lakini hakuna hata moja iliyotiwa muhuri.",
     "captureHealthy": "Kompyuta yake inaripoti kuwa inaweza kuona kazi ya wakala. Hakuna kazi mpya iliyofika.",
     "captureNoReport": "Kompyuta yake haijaripoti hali ya ukamataji. Huenda mtazamaji wake haufanyi kazi.",

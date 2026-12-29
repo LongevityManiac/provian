@@ -16,6 +16,7 @@ import * as os from 'os';
 import { detectEnvironmentFacts } from './environment-class';
 import * as path from 'path';
 import { createSessionOrdinalStore } from './session-ordinal-store';
+import { FsPeStore } from '../meter/pe-store';
 import type { MeterBatcher } from '../meter/batcher';
 import type { ArchiveKeeper } from '../meter/archive';
 import { migrateLegacyOutbox } from '../meter/migrate-outbox';
@@ -226,7 +227,14 @@ export class ProvianObserver {
    */
   async reportCaptureHealth(report: Record<string, unknown>): Promise<{ deviceRegisteredAtMs: number | null; commonsMailWaiting: boolean } | null> {
     try {
-      return await this.client.reportCaptureHealth(report);
+      // Only the running batcher's own persisted state may supply this field.
+      // Never forward a reason, record identifier or a caller's assertion.
+      const body = { ...report };
+      delete body.meter_halted;
+      const store = this.batcher ? await this.peStoreForPlugins() : null;
+      const halted = store instanceof FsPeStore ? store.persistedMeterHalt() : undefined;
+      if (halted !== undefined) body.meter_halted = halted;
+      return await this.client.reportCaptureHealth(body);
     } catch {
       return null;
     }

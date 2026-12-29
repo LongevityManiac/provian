@@ -500,6 +500,9 @@ export default function AgentHubScreen({ navigation }: AgentHubScreenProps) {
                                                         : { name: session.agent_name, time: working.time })}
                                                 </Text>
                                             </View>
+                                            {walletInfo && 'meter_halted' in walletInfo && walletInfo.meter_halted === true && (
+                                                <Text style={{ color: COLORS.warning }}>{t('agentHub.deliveryHalt')}</Text>
+                                            )}
                                             {!isEarning && (
                                                 <AgentCaptureHealthHint
                                                     compact

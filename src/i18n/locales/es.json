@@ -1621,6 +1621,7 @@
     "captureLauncherNotSeen": "Ningún programa en ejecución en su ordenador coincide con su lanzador registrado, así que sus comandos no se atestiguan.",
     "captureNoLauncher": "No hay ningún lanzador registrado en su ordenador, así que ninguno de sus comandos se atestigua.",
     "captureLauncherUnsupported": "Su entorno entrega cada comando a sus propios programas, así que sus comandos no pueden atestiguarse en su ordenador.",
+    "deliveryHalt": "Este dispositivo informó que se detuvo la carga de lotes. Conserva el archivo de pruebas original. No lo restablezcas ni vuelvas a enviar el trabajo. Contacta con soporte.",
     "captureProcessSilence": "Su ordenador ve que los comandos del agente empiezan, pero ninguno se selló.",
     "captureHealthy": "Su ordenador informa de que puede ver el trabajo del agente. No ha llegado trabajo nuevo.",
     "captureNoReport": "Su ordenador no ha informado del estado de captura. Puede que su observador no esté en marcha.",

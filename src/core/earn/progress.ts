@@ -5,11 +5,12 @@ export interface WorkProgress {
     last_batch_at_ms?: number | null;
     capture_reported_at_ms?: number | null;
     capture_report_interval_ms?: number | null;
+    meter_halted?: boolean;
     capture_broken?: boolean | null;
 }
 
 export function sourceStatus(row: WorkProgress, now = Date.now()) {
-    if (row.capture_broken) return 'overhaul.needsAttention';
+    if (row.capture_broken || row.meter_halted === true) return 'overhaul.needsAttention';
     const report = row.capture_reported_at_ms;
     if (!report) return 'uiEnums.registered';
     return now >= report && now - report <= heartbeatLiveMs(row.capture_report_interval_ms)

@@ -515,6 +515,9 @@ export default function AgentDetailScreen({ navigation, route }: AgentDetailScre
                                 {t('agentHub.lastActive', { time: lastActivity.absolute })}
                             </Text>
                         )}
+                        {walletInfo.meter_halted === true && (
+                            <Text style={{ color: COLORS.warning }}>{t('agentHub.deliveryHalt')}</Text>
+                        )}
                         {liveness.state !== 'live' && (
                             <AgentCaptureHealthHint
                                 reason={walletInfo.capture_broken_reason ?? null}
