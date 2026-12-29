@@ -1,10 +1,12 @@
-import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { passButton, passConfirmBody, passLede, passOpened, presenterPassKind, type PassKind } from './passCopy';
 
 type Tree = { [k: string]: string | Tree };
+// Keep the two original negative controls per locale available in a shallow clone.
+const legacy: Record<string, { commonsPriceIfNeeded: string; speechWindowBody: string }> =
+  JSON.parse(readFileSync(resolve(__dirname, '__fixtures__/legacy-pass-copy.json'), 'utf8'));
 const ROOT = resolve(__dirname, '../../..');
 const LOCALES = resolve(ROOT, 'src/i18n/locales');
 const files = readdirSync(LOCALES).filter((f) => f.endsWith('.json')).sort();
@@ -129,17 +131,14 @@ describe('pass words, in all 12 languages', () => {
       const lang = f.replace('.json', '');
       expect({ lang, free: FREE[lang].test(get(load(f), 'overhaul.commonsPriceIfNeeded')) }).toEqual({ lang, free: true });
       // the wording that stated the charge as certain does not pass
-      const certain = JSON.parse(execFileSync('git', ['show', `f0d8a10f:src/i18n/locales/${f}`], { cwd: ROOT, encoding: 'utf8' })) as Tree;
-      expect({ lang, caught: !FREE[lang].test(get(certain, 'overhaul.commonsPriceIfNeeded')) }).toEqual({ lang, caught: true });
+      expect({ lang, caught: !FREE[lang].test(legacy[lang].commonsPriceIfNeeded) }).toEqual({ lang, caught: true });
     }
   });
 
   it('RED: the detector catches the old wording in every language', () => {
     for (const f of files) {
       const lang = f.replace('.json', '');
-      // The last commit before this wording change.
-      const old = JSON.parse(execFileSync('git', ['show', `a1377fb4:src/i18n/locales/${f}`], { cwd: ROOT, encoding: 'utf8' })) as Tree;
-      expect({ lang, caught: OLD_WORDS[lang].test(get(old, 'commons.speechWindowBody')) }).toEqual({ lang, caught: true });
+      expect({ lang, caught: OLD_WORDS[lang].test(legacy[lang].speechWindowBody) }).toEqual({ lang, caught: true });
     }
   });
 });

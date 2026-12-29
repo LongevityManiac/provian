@@ -29,11 +29,12 @@ describe('provian shim', () => {
       .toContain(`exec '/home/o'\\''neil/.provian/node/bin/node' '/home/o'\\''neil/.provian/agent.js'`);
   });
 
-  it.skipIf(process.platform === 'win32')('RED ( , defect 5): the written wrapper runs with NO node on PATH (a hosted box on the private runtime)', () => {
+  it.skipIf(process.platform === 'win32')('the written wrapper runs with no Node on PATH', () => {
     const bundle = path.join(home, '.provian', 'agent.js');
     fs.mkdirSync(path.dirname(bundle), { recursive: true });
     fs.writeFileSync(bundle, 'console.log(JSON.stringify(process.argv.slice(2)));\n');
-    expect(ensureProvianShim(bundle, home)).toBe('installed'); // bakes process.execPath
+    // Exercise a real absolute runtime without requiring a previously installed observer.
+    expect(ensureProvianShim(bundle, home, process.execPath)).toBe('installed');
     const r = spawnSync('/bin/sh', [provianShimPath(home), 'help', 'a b'], { env: { PATH: '' }, encoding: 'utf8' });
     expect(r.stderr).toBe('');
     expect(r.status).toBe(0);

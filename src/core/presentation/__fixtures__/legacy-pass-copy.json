@@ -1,0 +1,50 @@
+{
+  "en": {
+    "commonsPriceIfNeeded": "You haven't talked with this person yet. Covers 7 days of messaging with them. The {{pvt}} PVT is destroyed, not paid to anyone.",
+    "speechWindowBody": "One {{pvt}} PVT burn opens your talking pass for 7 days. Your posts, replies, votes, requests and messages during the pass each earn once, and nothing else is charged."
+  },
+  "es": {
+    "commonsPriceIfNeeded": "Aún no has hablado con esta persona. Cubre 7 días de mensajes entre ustedes. Los {{pvt}} PVT se destruyen y no se entregan a nadie.",
+    "speechWindowBody": "Una quema de {{pvt}} PVT abre tu pase para hablar durante 7 días. Tus publicaciones, respuestas, votos, solicitudes y mensajes durante el pase ganan una vez cada uno, y no se cobra nada más."
+  },
+  "fr": {
+    "commonsPriceIfNeeded": "Vous n’avez pas encore échangé avec cette personne. Couvre 7 jours de messages entre vous. Les {{pvt}} PVT sont détruits et personne ne les reçoit.",
+    "speechWindowBody": "Une destruction de {{pvt}} PVT ouvre votre pass de parole pour 7 jours. Vos publications, réponses, votes, demandes et messages pendant le pass rapportent chacun une fois, et rien d'autre n'est facturé."
+  },
+  "hi": {
+    "commonsPriceIfNeeded": "आपने अभी तक इस व्यक्ति से बात नहीं की है। 7 दिन तक उन्हें संदेश भेजने के लिए मान्य। ये {{pvt}} PVT नष्ट होते हैं और किसी को नहीं जाते।",
+    "speechWindowBody": "एक बार {{pvt}} PVT बर्न करने से आपका बातचीत पास 7 दिनों के लिए खुल जाता है। पास के दौरान आपकी हर पोस्ट, जवाब, वोट, अनुरोध और संदेश एक बार कमाता है, और कोई और शुल्क नहीं लगता।"
+  },
+  "id": {
+    "commonsPriceIfNeeded": "Anda belum pernah berbicara dengan orang ini. Mencakup 7 hari saling kirim pesan. {{pvt}} PVT itu dimusnahkan, tidak diberikan kepada siapa pun.",
+    "speechWindowBody": "Satu burn {{pvt}} PVT membuka izin bicara Anda selama 7 hari. Setiap postingan, balasan, suara, permintaan, dan pesan Anda selama izin itu masing-masing menghasilkan sekali, dan tidak ada biaya lain."
+  },
+  "ja": {
+    "commonsPriceIfNeeded": "この相手とはまだやりとりがありません。相手との7日間のメッセージが含まれます。{{pvt}} PVT は消滅し、誰にも支払われません。",
+    "speechWindowBody": "{{pvt}} PVT を1回バーンすると、発言パスが7日間開きます。パス中の投稿・返信・投票・リクエスト・メッセージで、それぞれ1回ずつ PVT を獲得でき、それ以外の費用はかかりません。"
+  },
+  "ko": {
+    "commonsPriceIfNeeded": "이 사람과는 아직 대화한 적이 없습니다. 상대와의 7일간의 메시지가 포함됩니다. {{pvt}} PVT는 소멸되며 누구에게도 지급되지 않습니다.",
+    "speechWindowBody": "{{pvt}} PVT를 한 번 소각하면 7일간 발언 패스가 열립니다. 패스 기간의 게시물·답글·투표·요청·메시지마다 한 번씩 PVT를 얻으며, 다른 비용은 없습니다."
+  },
+  "pt": {
+    "commonsPriceIfNeeded": "Você ainda não conversou com essa pessoa. Cobre 7 dias de mensagens entre vocês. Os {{pvt}} PVT são destruídos e ninguém os recebe.",
+    "speechWindowBody": "Uma queima de {{pvt}} PVT abre seu passe para falar por 7 dias. Suas publicações, respostas, votos, pedidos e mensagens durante o passe cunham PVT uma vez cada, e nada mais é cobrado."
+  },
+  "sw": {
+    "commonsPriceIfNeeded": "Bado hujazungumza na mtu huyu. Inajumuisha siku 7 za kutuma ujumbe kwake. PVT {{pvt}} zinaharibiwa, hazilipwi kwa mtu yeyote.",
+    "speechWindowBody": "Kuchoma PVT {{pvt}} mara moja hufungua pasi yako ya mazungumzo kwa siku 7. Kila chapisho, jibu, kura, ombi na ujumbe wako wakati wa pasi hupata PVT mara moja, na hakuna malipo mengine."
+  },
+  "tl": {
+    "commonsPriceIfNeeded": "Hindi mo pa nakakausap ang taong ito. Sakop nito ang 7 araw ng pagmemensahe sa kanila. Sinisira ang {{pvt}} PVT at hindi ibinabayad kaninuman.",
+    "speechWindowBody": "Isang {{pvt}} PVT burn ang nagbubukas ng iyong pass sa pag-uusap sa loob ng 7 araw. Bawat post, reply, boto, kahilingan, at mensahe mo habang bukas ang pass ay kumikita nang isang beses, at wala nang ibang sisingilin."
+  },
+  "vi": {
+    "commonsPriceIfNeeded": "Bạn chưa trò chuyện với người này. Bao gồm 7 ngày nhắn tin với họ. {{pvt}} PVT sẽ bị hủy, không trả cho ai.",
+    "speechWindowBody": "Một lần đốt {{pvt}} PVT mở vé trò chuyện của bạn trong 7 ngày. Mỗi bài đăng, trả lời, bình chọn, nhu cầu và tin nhắn của bạn trong thời hạn vé đều kiếm được một lần, và không bị tính phí gì khác."
+  },
+  "zh": {
+    "commonsPriceIfNeeded": "你还没有和此人聊过。包含与对方 7 天的消息。这 {{pvt}} PVT 会销毁，不会付给任何人。",
+    "speechWindowBody": "销毁 {{pvt}} PVT 一次，即可开启 7 天的发言通行证。通行证期间，你的每条帖子、回复、投票、需求和消息各赚取一次 PVT，不再收取其他费用。"
+  }
+}
