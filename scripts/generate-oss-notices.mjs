@@ -27,7 +27,7 @@
 //
 // No runtime dependency: this runs at build time, offline, and writes a plain TS module.
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -114,7 +114,24 @@ export function licenseText(dir) {
 export function npmEntries(lock, nodeModulesRoot) {
   const entries = [];
   const seen = new Set();
-  for (const [path, meta] of productionEntries(lock)) {
+  const installed = productionEntries(lock);
+  // npm records a direct local dependency's version and license on its target.
+  // Include only explicit runtime links to the corresponding in-tree package.
+  for (const [name, spec] of Object.entries(lock.packages['']?.dependencies ?? {})) {
+    const path = `node_modules/${name}`;
+    const link = lock.packages[path];
+    if (!link?.link) continue;
+    const target = link.resolved;
+    const meta = lock.packages[target];
+    const base = realpathSync(nodeModulesRoot);
+    if (!target || spec !== `file:./${target}` || !meta?.version || meta.dev || meta.devOptional ||
+        !target.split('/').every(part => /^[a-zA-Z0-9_@-][a-zA-Z0-9_@.-]*$/.test(part)) ||
+        realpathSync(resolve(base, path)) !== resolve(base, target)) {
+      throw new Error(`Unverified runtime link for ${name}`);
+    }
+    installed.push([path, meta]);
+  }
+  for (const [path, meta] of installed) {
     const name = nameOf(path);
     const dir = resolve(nodeModulesRoot, path);
     const pkgPath = join(dir, 'package.json');

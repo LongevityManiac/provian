@@ -66,6 +66,16 @@ describe('production closure', () => {
     expect(nameOf('node_modules/a/node_modules/@scope/b')).toBe('@scope/b');
   });
 
+  it('includes the locked local runtime codec and refuses a mismatched link', () => {
+    const root = resolve(import.meta.dirname, '..');
+    const lock = JSON.parse(readFileSync(resolve(root, 'package-lock.json'), 'utf8'));
+    const codec = npmEntries(lock, root).find((entry) => entry.name === 'bigint-buffer');
+    expect(codec?.license).toBe('MIT');
+    expect(codec?.text).toContain('Provian Technologies');
+    lock.packages['node_modules/bigint-buffer'].resolved = '../elsewhere';
+    expect(() => npmEntries(lock, root)).toThrow(/Unverified runtime link/);
+  });
+
   it('RED: refuses a lockfile without a packages map', () => {
     expect(() => productionEntries({ lockfileVersion: 1, dependencies: {} })).toThrow(/packages/);
   });
