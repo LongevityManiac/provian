@@ -665,12 +665,20 @@ describe('bootstrapObserverEntrypoint — hosted bundle vs npm install', () => {
       hostedBundle: '/nowhere/agent.js',
       probe: { exists: () => false, isDir: () => false, realpath: (p) => p },
     });
-    expect(r).toEqual({ command: process.execPath, args: [`${pkg}/dist/scripts/start-observer.js`] });
+    expect(r).toEqual({ command: process.execPath, args: [resolve(pkg, 'dist', 'scripts', 'start-observer.js')] });
     expect(r.args.join('   ')).not.toMatch(/agent\.js observe/);
   });
 
   it('RED — an empty PROVIAN_BUNDLE_PATH is treated as unset (never `node "" observe`)', async () => {
-    const r = await bootstrapObserverEntrypoint({ PROVIAN_BUNDLE_PATH: '' });
+    // Use an installed package fixture so this path-only check never downloads Node.
+    const pkg = '/opt/node_modules/@provian/agent-sdk';
+    const r = await bootstrapObserverEntrypoint({ PROVIAN_BUNDLE_PATH: '' }, {
+      execPath: process.execPath,
+      moduleDir: `${pkg}/dist/observer`,
+      hostedBundle: '/nowhere/agent.js',
+      probe: { exists: () => false, isDir: () => false, realpath: (p) => p },
+    });
+    expect(r).toEqual({ command: process.execPath, args: [resolve(pkg, 'dist', 'scripts', 'start-observer.js')] });
     expect(r.args[0]).not.toBe('');
     expect(r.args).not.toEqual(['', 'observe']);
   });
