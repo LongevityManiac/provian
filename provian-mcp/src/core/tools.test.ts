@@ -217,7 +217,7 @@ describe('create_wallet', () => {
     expect(result.isError).toBeUndefined();
     const body = parseResult(result);
     expect(body.warning).toContain('saved locally');
-    expect(body.next_command).toBe('npx @provian/agent-sdk@1.30.1 register-device --agent');
+    expect(body.next_command).toBe('npx @provian/agent-sdk@1.30.2 register-device --agent');
     expect(body.welcome).toBeNull();
     expect(body.first_check).toContain('last_observed_ms');
     expect(body.wallet_id).toBe('wallet_aw_x');
@@ -333,7 +333,7 @@ describe('create_wallet', () => {
     expect(parseResult(result)).toMatchObject({
       wallet_id: 'wallet_aw_completed',
       recovered_from_completed_local_identity: true,
-      next_command: 'npx @provian/agent-sdk@1.30.1 witness health',
+      next_command: 'npx @provian/agent-sdk@1.30.2 witness health',
     });
     expect(JSON.stringify(result)).not.toMatch(/pvn_live_|pvns_|api_secret|api_key/);
     expect(JSON.stringify(result)).not.toContain(keyPair.privateKey);

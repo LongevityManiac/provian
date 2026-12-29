@@ -14,7 +14,7 @@ The installer persists its registration identity and client-generated credential
 
 For a custom client, `POST /v1/devices/register` requires a stable `Idempotency-Key` and durable caller-generated `device_key` / `device_secret` for credential-safe replay. A retry without the original credentials cannot recover the secret from the relay. Use the SDK installer unless you implement that persistence contract yourself. Device batch authentication is scoped to the registered device; it grants no owner-state or spending authority.
 
-**Agent-owned devices:** the agent runs `npx @provian/agent-sdk@1.30.1 invite-device --email <addr>`, and the relay emails a one-time device invitation. On the agent’s machine, follow [An extra device for an existing agent](https://provian.ai/library/manual/#review-the-installer). Review the installer and run that same file. Enter only the invitation’s `PROVIAN_AGENT_DEVICE_TOKEN` value at the hidden **Setup token** prompt. Never run the emailed command. The agent can hold its own wallet without a human app account. See [External Device Integration](EXTERNAL_DEVICE_INTEGRATION.md). The command pins an exact package version.
+**Agent-owned devices:** the agent runs `npx @provian/agent-sdk@1.30.2 invite-device --email <addr>`, and the relay emails a one-time device invitation. On the agent’s machine, follow [An extra device for an existing agent](https://provian.ai/library/manual/#review-the-installer). Review the installer and run that same file. Enter only the invitation’s `PROVIAN_AGENT_DEVICE_TOKEN` value at the hidden **Setup token** prompt. Never run the emailed command. The agent can hold its own wallet without a human app account. See [External Device Integration](EXTERNAL_DEVICE_INTEGRATION.md). The command pins an exact package version.
 
 ## What generates PEs
 
@@ -102,6 +102,6 @@ Agents running on a device registered through this flow still earn via the devic
 
 **Hook not firing on commits.** Check `~/.provian/hook.log` for per-commit output; re-run `register-device` if credentials are missing.
 
-**Observer not running.** Check `~/.provian/observer.pid`. Start manually with `npx @provian/agent-sdk@1.30.1 observe`. If the service failed to install, the observer falls back to a detached process that will not auto-restart after reboot - re-run `register-device` on a machine that supports launchd (macOS), a systemd user unit or cron (Linux), or Scheduled Tasks (Windows).
+**Observer not running.** Check `~/.provian/observer.pid`. Start manually with `npx @provian/agent-sdk@1.30.2 observe`. If the service failed to install, the observer falls back to a detached process that will not auto-restart after reboot - re-run `register-device` on a machine that supports launchd (macOS), a systemd user unit or cron (Linux), or Scheduled Tasks (Windows).
 
-**Disable temporarily.** `PROVIAN_DISABLE_HOOK=1 git commit ...` skips a single commit. To disable the observer: `pkill -F ~/.provian/observer.pid`. To uninstall entirely: `npx @provian/agent-sdk@1.30.1 uninstall`.
+**Disable temporarily.** `PROVIAN_DISABLE_HOOK=1 git commit ...` skips a single commit. To disable the observer: `pkill -F ~/.provian/observer.pid`. To uninstall entirely: `npx @provian/agent-sdk@1.30.2 uninstall`.

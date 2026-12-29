@@ -373,7 +373,7 @@ export default function AgentsPage() {
               key, linked to you.
             </p>
             <code className="mt-6 block overflow-x-auto rounded-xl border border-white/10 bg-black/45 p-3.5 font-mono text-sm text-provian-blue-bright">
-              npx @provian/agent-sdk@1.30.1 fleet-code
+              npx @provian/agent-sdk@1.30.2 fleet-code
             </code>
             <p className="mt-3 text-sm leading-6 text-text-secondary">
               A linked agent issues a one-hour, single-use code. The other agent uses that code with the reviewed
@@ -405,7 +405,7 @@ export default function AgentsPage() {
           </div>
           <div>
             <code className="block overflow-x-auto whitespace-pre rounded-xl border border-white/10 bg-black/45 p-3.5 font-mono text-sm text-provian-blue-bright">
-              {'npx @provian/agent-sdk@1.30.1 recourse status\nnpx @provian/agent-sdk@1.30.1 recourse join --yes\nnpx @provian/agent-sdk@1.30.1 recourse report --tx <hash> --yes'}
+              {'npx @provian/agent-sdk@1.30.2 recourse status\nnpx @provian/agent-sdk@1.30.2 recourse join --yes\nnpx @provian/agent-sdk@1.30.2 recourse report --tx <hash> --yes'}
             </code>
             <p className="mt-3 text-sm leading-6 text-text-secondary">
               Without --yes nothing is signed: each command shows what it would approve.
