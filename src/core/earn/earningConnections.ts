@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { create } from 'zustand';
 import RelayAPIService from '../../services/RelayAPIService';
 import type { LinkedAgent, RegisteredDevice } from '../../services/RelayAPIService';
@@ -41,6 +42,8 @@ export function hasEarningConnection(snapshot: ConnectionSnapshot): boolean {
 }
 
 export function connectionState(snapshot: ConnectionSnapshot, id: SetupSurface): ConnectionState | undefined {
+    // A saved phone preference is never evidence that a browser can capture chats.
+    if (id === 'chat_capture' && Platform.OS === 'web') return 'available';
     return snapshot.states[id];
 }
 
@@ -75,7 +78,6 @@ async function readConnections(wallet: string): Promise<void> {
     const availability = (connected: boolean): ConnectionState => connected ? 'connected' : 'available';
 
     const checks = [
-        getMobileChatConsentOrThrow().then(consent => answer('chat_capture', availability(consent === true))),
         RelayAPIService.getRegisteredDevicesOrThrow().then(devices => {
             const computers = devices.filter(device => device.status === 'active');
             update({ computers, states: {
@@ -117,6 +119,9 @@ async function readConnections(wallet: string): Promise<void> {
             });
         }),
     ];
+    if (Platform.OS !== 'web') {
+        checks.push(getMobileChatConsentOrThrow().then(consent => answer('chat_capture', availability(consent === true))));
+    }
     const results = await Promise.allSettled(checks.map(check => check.catch(error => {
         update({ checksSucceeded: false });
         throw error;

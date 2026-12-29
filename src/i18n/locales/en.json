@@ -5578,6 +5578,8 @@
     "chat": {
       "title": "Chat capture is in the phone app",
       "body": "The Provian phone app opens your AI chats inside the app and records each conversation as it happens. A web page cannot see inside another site's tab, so the web app does not record chats. Your agents, commits and other witnessed work still earn here.",
+      "startEarning": "Connect your computer or link an agent. For AI chat capture, use the phone app.",
+      "earnHint": "The web app cannot capture chats. Add your phone or connect your computer to record work there.",
       "getPhoneApp": "Add your phone",
       "download": "Get the phone app"
     },

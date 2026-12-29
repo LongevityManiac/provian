@@ -5578,6 +5578,8 @@
     "chat": {
       "title": "A captura de chat está no app para telefone",
       "body": "O app da Provian para telefone abre seus chats de IA dentro do app e registra cada conversa enquanto ela acontece. Uma página web não consegue ver dentro da aba de outro site, então o app web não registra chats. Seus agentes, commits e outros trabalhos testemunhados continuam rendendo aqui.",
+      "startEarning": "Conecte seu computador ou vincule um agente. Para registrar conversas com IA, use o app no celular.",
+      "earnHint": "O app da web não pode registrar conversas. Adicione seu celular ou conecte seu computador para registrar o trabalho que você faz nele.",
       "getPhoneApp": "Adicionar seu telefone",
       "download": "Baixar o app para telefone"
     },

@@ -12,7 +12,7 @@ import { sourceStatus, workCount } from '../../core/earn/progress';
 
 import { ActionTouchable } from '../../components/ScreenActions';
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Linking } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Linking, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Clipboard from 'expo-clipboard';
@@ -33,6 +33,7 @@ import { anyLinkedAgentLive } from '../../utils/agentLiveness';
 import { getActionTypeDisplay } from '../../utils/actionTypeDisplay';
 import useCommonsStore from '../../store/commonsStore';
 import type { EarnSurfaceDetailScreenProps } from '../../navigation/types';
+import ChatWebViewScreen from '../Chat/ChatWebViewScreen';
 import BackButton from '../../components/BackButton';
 
 const HISTORY_WINDOW = 200;
@@ -61,7 +62,15 @@ function captureStatusView(cs: DeviceCaptureStatus | null | undefined): CaptureV
     return { textKey: 'earn.deviceCaptureOn', icon: 'sparkles', color: '#4CC38A', showHint: false };
 }
 
-export default function EarnSurfaceDetailScreen({
+export default function EarnSurfaceDetailScreen(props: EarnSurfaceDetailScreenProps): React.JSX.Element {
+    // Show the phone and computer setup actions without entering the mobile consent flow.
+    if (Platform.OS === 'web' && props.route.params.surfaceId === 'chat_capture') {
+        return <ChatWebViewScreen />;
+    }
+    return <SurfaceDetail {...props} />;
+}
+
+function SurfaceDetail({
     navigation,
     route,
 }: EarnSurfaceDetailScreenProps): React.JSX.Element {
@@ -134,7 +143,7 @@ export default function EarnSurfaceDetailScreen({
                         RelayAPIService.getRegisteredDevices().catch(() => []),
                         RelayAPIService.listForgeInstalls().catch(() => []),
                         RelayAPIService.getPVTHistory(HISTORY_WINDOW),
-                        getMobileChatConsent(),
+                        surface.id === 'chat_capture' ? getMobileChatConsent() : null,
                         refreshCommonsMembership(),
                         surface.id === 'own_external_wallet'
                             ? RelayAPIService.listOwnExternalAddresses().catch(() => null)

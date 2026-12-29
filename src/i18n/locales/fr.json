@@ -5578,6 +5578,8 @@
     "chat": {
       "title": "La capture de discussion se trouve dans l'app mobile",
       "body": "L'app mobile Provian ouvre vos discussions IA dans l'app et enregistre chaque conversation au fur et à mesure. Une page web ne peut pas voir l'intérieur de l'onglet d'un autre site, donc l'app web n'enregistre pas les discussions. Vos agents, vos commits et vos autres travaux attestés continuent de rapporter ici.",
+      "startEarning": "Connectez votre ordinateur ou liez un agent. Pour enregistrer vos conversations avec une IA, utilisez l’app mobile.",
+      "earnHint": "L’app web ne peut pas enregistrer les discussions. Ajoutez votre téléphone ou connectez votre ordinateur pour y enregistrer votre travail.",
       "getPhoneApp": "Ajouter votre téléphone",
       "download": "Obtenir l'app mobile"
     },

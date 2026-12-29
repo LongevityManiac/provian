@@ -21,6 +21,7 @@ import {
     ScrollView,
     RefreshControl,
     AppState,
+    Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -168,6 +169,11 @@ export default function EarnHubScreen({ navigation }: EarnHubScreenProps): React
     } as const;
 
     const renderConnection = (surface: typeof CONNECTION_OPTIONS[number]) => {
+        if (surface.id === 'chat_capture' && Platform.OS === 'web') {
+            return <DestinationRow key={surface.id} icon="chat" label={t('webApp.chat.title')}
+                detail={t('webApp.chat.earnHint')}
+                onPress={() => navigation.navigate('EarnSurfaceDetail', { surfaceId: surface.id })} />;
+        }
         if (surface.id === 'desktop_daemon' && connections.computers.length > 0) {
             return connections.computers.map(computer => {
                 const status = t(sourceStatus(computer));

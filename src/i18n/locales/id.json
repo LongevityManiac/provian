@@ -5578,6 +5578,8 @@
     "chat": {
       "title": "Perekaman obrolan ada di aplikasi ponsel",
       "body": "Aplikasi ponsel Provian membuka obrolan AI Anda di dalam aplikasi dan merekam setiap percakapan saat berlangsung. Halaman web tidak dapat melihat isi tab situs lain, jadi aplikasi web tidak merekam obrolan. Agen, commit, dan pekerjaan lain Anda yang disaksikan tetap menghasilkan di sini.",
+      "startEarning": "Hubungkan komputer Anda atau tautkan agen. Untuk merekam obrolan AI, gunakan aplikasi ponsel.",
+      "earnHint": "Aplikasi web tidak dapat merekam obrolan. Tambahkan ponsel atau hubungkan komputer untuk mencatat pekerjaan Anda di sana.",
       "getPhoneApp": "Tambahkan ponsel Anda",
       "download": "Dapatkan aplikasi ponsel"
     },

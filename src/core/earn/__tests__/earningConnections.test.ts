@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { additionalConnectionOptions, earningConnectionStore, refreshEarningConnections, shouldShowStartEarning } from '../earningConnections';
+import { Platform } from 'react-native';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { additionalConnectionOptions, connectionState, earningConnectionStore, hasEarningConnection, refreshEarningConnections, shouldShowStartEarning } from '../earningConnections';
 
 const mocks = vi.hoisted(() => ({
     wallet: '0x1234',
@@ -36,6 +37,49 @@ describe('earning connection checks', () => {
         mocks.commons.mockReset().mockResolvedValue(false);
         mocks.identities.mockReset().mockResolvedValue({ linked_agents: [] });
         mocks.agents.mockReset().mockResolvedValue({ linked_agents: [] });
+    });
+
+    const originalPlatform = Platform.OS;
+    afterEach(() => { Object.assign(Platform, { OS: originalPlatform }); });
+
+    it.each([true, false, null])('ignores mobile consent (%s) on web, including stale connected state', async consent => {
+        Object.assign(Platform, { OS: 'web' });
+        mocks.chat.mockResolvedValue(consent);
+        await refresh();
+        expect(mocks.chat).not.toHaveBeenCalled();
+        expect(snapshot().states.chat_capture).not.toBe('connected');
+        expect(hasEarningConnection(snapshot())).toBe(false);
+        expect(shouldShowStartEarning(snapshot())).toBe(true);
+
+        const stale = { ...snapshot(), states: { ...snapshot().states, chat_capture: 'connected' as const } };
+        expect(connectionState(stale, 'chat_capture')).toBe('available');
+        expect(hasEarningConnection(stale)).toBe(false);
+        expect(shouldShowStartEarning(stale)).toBe(true);
+    });
+
+    it('on web only a real connection hides the prompt after successful checks', async () => {
+        Object.assign(Platform, { OS: 'web' });
+        mocks.chat.mockRejectedValue(new Error('malformed preference'));
+        mocks.devices.mockResolvedValueOnce([{ status: 'pending' }]);
+        await refresh();
+        expect(shouldShowStartEarning(snapshot())).toBe(true);
+        mocks.devices.mockRejectedValueOnce(new Error('offline'));
+        await refresh();
+        expect(shouldShowStartEarning(snapshot())).toBe(false);
+        mocks.devices.mockResolvedValueOnce([{ status: 'active' }]);
+        await refresh();
+        expect(hasEarningConnection(snapshot())).toBe(true);
+        expect(shouldShowStartEarning(snapshot())).toBe(false);
+    });
+
+    it.each(['ios', 'android'] as const)('keeps chat capture as a connection on %s', async os => {
+        Object.assign(Platform, { OS: os });
+        for (const consent of [true, false]) {
+            mocks.chat.mockResolvedValue(consent);
+            await refresh();
+            expect(hasEarningConnection(snapshot())).toBe(consent);
+            expect(shouldShowStartEarning(snapshot())).toBe(!consent);
+        }
     });
 
     it('returns deliberately disabled or removed connections to the setup list without a warning', async () => {

@@ -1,7 +1,7 @@
 import { WalletAction } from '../../components/WalletActions';
 import OnRampReconciler from '../../core/onramp/OnRampReconciler';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, AppState, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Animated, AppState, Platform, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
@@ -209,7 +209,7 @@ export default function HomeScreen() {
 
                 {shouldShowStartEarning(connections) && <View style={styles.earnCard}>
                     <Text accessibilityRole="header" style={actionStyles.sectionTitle}>{t('overhaul.startEarningTitle')}</Text>
-                    <Text style={actionStyles.body}>{t('overhaul.startEarningBody')}</Text>
+                    <Text style={actionStyles.body}>{t(Platform.OS === 'web' ? 'webApp.chat.startEarning' : 'overhaul.startEarningBody')}</Text>
                     <SecondaryAction label={t('overhaul.startEarning')} onPress={() => tab.navigate('AgentsTab')} />
                 </View>}
 

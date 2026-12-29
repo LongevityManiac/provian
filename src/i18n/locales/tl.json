@@ -5578,6 +5578,8 @@
     "chat": {
       "title": "Nasa phone app ang pagkuha ng chat",
       "body": "Binubuksan ng Provian phone app ang mga AI chat mo sa loob ng app at itinatala ang bawat usapan habang nangyayari ito. Hindi nakikita ng isang web page ang loob ng tab ng ibang site, kaya hindi nagtatala ng chat ang web app. Kumikita pa rin dito ang mga agent mo, ang mga commit mo at ang iba pang trabahong nasaksihan.",
+      "startEarning": "Ikonekta ang computer mo o mag-link ng agent. Gamitin ang phone app para maitala ang mga AI chat.",
+      "earnHint": "Hindi naitatala ng web app ang mga chat. Idagdag ang telepono mo o ikonekta ang computer mo para maitala ang trabaho mo roon.",
       "getPhoneApp": "Idagdag ang phone mo",
       "download": "Kunin ang phone app"
     },

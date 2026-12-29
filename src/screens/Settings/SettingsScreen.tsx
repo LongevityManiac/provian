@@ -147,7 +147,7 @@ const SettingsScreen = ({ navigation }: any) => {
             const biometric = await AsyncStorage.getItem(BIOMETRIC_ENABLED_KEY);
             const timeout = await AsyncStorage.getItem(AUTO_LOCK_TIMEOUT_KEY);
             const prefs = await NotificationService.getPreferences();
-            const chatCapture = await getMobileChatConsent();
+            const chatCapture = Platform.OS === 'web' ? null : await getMobileChatConsent();
 
             if (biometric !== null) setBiometricEnabled(JSON.parse(biometric));
             if (timeout !== null) setAutoLockTimeout(parseInt(timeout));
@@ -571,13 +571,22 @@ const SettingsScreen = ({ navigation }: any) => {
                     title={t('commonsSafety.blockedTitle')}
                     onPress={() => navigation.navigate('CommonsBlocked')}
                 />
-                <MenuItem
-                    icon="chatbubbles-outline"
-                    title={t('settings.chatCapture')}
-                    subtitle={t('settings.chatCaptureDesc')}
-                    value={chatCaptureEnabled}
-                    onValueChange={handleChatCaptureToggle}
-                />
+                {Platform.OS === 'web' ? (
+                    <MenuItem
+                        icon="chatbubbles-outline"
+                        title={t('webApp.chat.title')}
+                        subtitle={t('webApp.chat.getPhoneApp')}
+                        onPress={() => navigation.navigate('AddYourPhone')}
+                    />
+                ) : (
+                    <MenuItem
+                        icon="chatbubbles-outline"
+                        title={t('settings.chatCapture')}
+                        subtitle={t('settings.chatCaptureDesc')}
+                        value={chatCaptureEnabled}
+                        onValueChange={handleChatCaptureToggle}
+                    />
+                )}
                 {/* No Android "Usage access" row: out-of-app capture is not live. */}
 
                 {/* Notifications */}

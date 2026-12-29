@@ -5578,6 +5578,8 @@
     "chat": {
       "title": "Ghi nhận chat có trong ứng dụng điện thoại",
       "body": "Ứng dụng Provian trên điện thoại mở các cuộc chat AI của bạn ngay trong ứng dụng và ghi lại từng cuộc trò chuyện khi nó diễn ra. Một trang web không thể nhìn vào bên trong tab của trang khác, nên ứng dụng web không ghi lại chat. Các tác nhân, commit và công việc khác được chứng kiến của bạn vẫn tạo thu nhập tại đây.",
+      "startEarning": "Kết nối máy tính hoặc liên kết một tác nhân. Để ghi nhận các cuộc trò chuyện với AI, hãy dùng ứng dụng điện thoại.",
+      "earnHint": "Ứng dụng web không thể ghi nhận cuộc trò chuyện. Hãy thêm điện thoại hoặc kết nối máy tính để ghi nhận công việc trên thiết bị đó.",
       "getPhoneApp": "Thêm điện thoại của bạn",
       "download": "Tải ứng dụng điện thoại"
     },

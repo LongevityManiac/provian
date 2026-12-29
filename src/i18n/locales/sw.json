@@ -5578,6 +5578,8 @@
     "chat": {
       "title": "Kunasa Soga kuko kwenye programu ya simu",
       "body": "Programu ya simu ya Provian hufungua soga zako za AI ndani ya programu na kurekodi kila mazungumzo yanapoendelea. Ukurasa wa wavuti hauwezi kuona ndani ya kichupo cha tovuti nyingine, kwa hivyo programu ya wavuti hairekodi soga. Mawakala wako, commit zako na kazi nyingine iliyoshuhudiwa bado zinapata mapato hapa.",
+      "startEarning": "Unganisha kompyuta yako au wakala. Tumia programu ya simu kurekodi mazungumzo ya AI.",
+      "earnHint": "Programu ya wavuti haiwezi kurekodi mazungumzo. Ongeza simu yako au unganisha kompyuta yako ili kurekodi kazi unayofanya kwenye kifaa hicho.",
       "getPhoneApp": "Ongeza simu yako",
       "download": "Pata programu ya simu"
     },
