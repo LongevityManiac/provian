@@ -19,3 +19,4 @@ xcodebuild -workspace ios/Provian.xcworkspace -scheme Provian -configuration Rel
   -destination 'generic/platform=iOS' -archivePath "$ARCHIVE_PATH" \
   -derivedDataPath "$ARCHIVE_PATH-derived-data" "$@" archive -allowProvisioningUpdates
 node scripts/bundle-provenance.mjs verify "$ARCHIVE_PATH/Products/Applications/Provian.app" "$EXPO_PUBLIC_BUILD_PROVENANCE" | tee "$ARCHIVE_PATH.provenance.json"
+node scripts/check-ios-wallet.mjs "$ARCHIVE_PATH/Products/Applications/Provian.app/main.jsbundle"

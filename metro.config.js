@@ -3,6 +3,12 @@ const path = require('path');
 const fs = require('fs');
 
 const config = getDefaultConfig(__dirname);
+config.transformerPath = require.resolve('./scripts/ios-wallet-worker.cjs');
+// Expo's supervising worker may replace a custom getCacheKey. Include both build
+// inputs in the outer cache key, even when launching Metro through the Expo CLI.
+config.cacheVersion += '-' + require('node:crypto').createHash('sha256')
+  .update(fs.readFileSync(config.transformerPath))
+  .update(fs.readFileSync(require.resolve('./scripts/ios-wallet-copy.cjs'))).digest('hex');
 
 // Metro must watch the actual dependency directory when a checkout uses a node_modules symlink.
 const dependencyRoot = fs.realpathSync(path.join(__dirname, 'node_modules'));

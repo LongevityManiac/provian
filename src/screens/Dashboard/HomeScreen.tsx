@@ -1,3 +1,4 @@
+import { WalletAction } from '../../components/WalletActions';
 import OnRampReconciler from '../../core/onramp/OnRampReconciler';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, AppState, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -198,8 +199,7 @@ export default function HomeScreen() {
                             onPress={() => stack.navigate('Send')} style={styles.quickAction} />
                         <SecondaryAction stacked icon="receive" label={t('dashboard.receive')}
                             onPress={() => stack.navigate('Receive')} style={styles.quickAction} />
-                        <SecondaryAction stacked stockIcon="swap-horizontal-outline" label={t('dashboard.swap')}
-                            onPress={() => stack.navigate('Swap')} style={styles.quickAction} />
+                        <WalletAction navigation={stack} style={styles.quickAction} />
                         <SecondaryAction stacked stockIcon="card-outline" label={t('dashboard.buy')}
                             onPress={() => stack.navigate('BuyCrypto')} style={styles.quickAction} />
                     </View>

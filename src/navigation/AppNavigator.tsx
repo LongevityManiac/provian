@@ -31,7 +31,7 @@ import PresentationRequesterScreen from '../screens/Presentment/PresentationRequ
 import LockdownScreen from '../screens/Security/LockdownScreen';
 import WalletConnectScreen from '../screens/Action/WalletConnectScreen';
 import ReceiveScreen from '../screens/Action/ReceiveScreen';
-import SwapScreen from '../screens/Action/SwapScreen';
+import { walletRoutes } from './walletRoutes';
 import BuyCryptoScreen from '../screens/Action/BuyCryptoScreen';
 import SettingsScreen from '../screens/Settings/SettingsScreen';
 import ContactsScreen from '../screens/Settings/ContactsScreen';
@@ -574,7 +574,7 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
                 <Stack.Screen name="HumanPresentment" component={HumanPresentmentScreen} />
                 <Stack.Screen name="PresentationRequester" component={PresentationRequesterScreen} />
                 <Stack.Screen name="Receive" component={ReceiveScreen} options={{ presentation: 'modal' }} />
-                <Stack.Screen name="Swap" component={SwapScreen} />
+                {walletRoutes.map(({ name, component }) => <Stack.Screen key={name} name={name} component={component} />)}
                 <Stack.Screen name="BuyCrypto" component={BuyCryptoScreen} />
                 <Stack.Screen name="Settings" component={SettingsScreen} />
                 <Stack.Screen name="Contacts" component={ContactsScreen} />

@@ -1,3 +1,4 @@
+import { WalletAction } from '../../components/WalletActions';
 import React, { useCallback, useRef, useState } from 'react';
 import { AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -113,8 +114,7 @@ export default function AssetDetailScreen({ navigation, route }: NativeStackScre
                     onPress={() => navigation.navigate('Send', preset)} style={styles.action} />
                 <SecondaryAction stacked icon="receive" label={t('dashboard.receive')}
                     onPress={() => navigation.navigate('Receive', preset)} style={styles.action} />
-                <SecondaryAction stacked stockIcon="swap-horizontal-outline" label={t('dashboard.swap')}
-                    onPress={() => navigation.navigate('Swap', preset)} style={styles.action} />
+                <WalletAction navigation={navigation} preset={preset} style={styles.action} />
             </View>
             {isPvt && <DestinationRow stockIcon={recourse.icon} label={t(recourse.label)}
                 detail={recourse.detail ? t(recourse.detail) : undefined}

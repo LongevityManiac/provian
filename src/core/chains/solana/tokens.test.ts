@@ -3,7 +3,8 @@ import { describe, it, expect, vi } from 'vitest';
 const cluster = vi.hoisted(() => ({ isTestnet: false }));
 vi.mock('./config', () => ({ getActiveSolanaCluster: () => cluster }));
 
-import { getListedSolanaTokens, swapDestinationAssets, SPL_TOKEN_2022_PROGRAM_ID } from './tokens';
+import { swapDestinationAssets } from './swapDestinationAssets';
+import { getListedSolanaTokens, SPL_TOKEN_2022_PROGRAM_ID } from './tokens';
 import type { Asset } from '../../../store/walletStore';
 
 const SOL: Asset = { symbol: 'SOL', name: 'Solana', balance: '1', price: 150, chain: 'Solana', decimals: 9 };

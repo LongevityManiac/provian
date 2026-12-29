@@ -21,7 +21,7 @@
 	<key>CFBundlePackageType</key>
 	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0.10</string>
+	<string>1.0.11</string>
 	<key>CFBundleSignature</key>
 	<string>????</string>
 	<key>CFBundleURLTypes</key>
@@ -35,7 +35,7 @@
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>2026121801</string>
+	<string>2026122901</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSMinimumSystemVersion</key>
@@ -56,7 +56,7 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Provian lets the AI you choose in the Chat tab use the microphone for its own voice conversations. Provian does not record or listen to the audio.</string>
 	<key>NSMotionUsageDescription</key>
-	<string>Provian reads the motion sensor only while you send or swap, to notice hard shaking that can mean a transfer is being made under pressure. Readings stay on this device.</string>
+	<string>Provian reads the motion sensor only while you send, to notice hard shaking that can mean a transfer is being made under pressure. Readings stay on this device.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Provian opens your photo library only when you choose a picture for your Commons profile. Only the picture you pick is used.</string>
 	<key>NSUbiquitousContainers</key>

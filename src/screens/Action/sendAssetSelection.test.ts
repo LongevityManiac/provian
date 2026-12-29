@@ -8,7 +8,8 @@ import {
     isSolanaTokenSend,
     offersEvmNetworkPicker,
     resolveScannedQrAction,
-    resolveInitialSendAsset, defaultSendChainId, initialSendAsset, initialSwapPair } from './sendAssetSelection';
+    resolveInitialSendAsset, defaultSendChainId, initialSendAsset } from './sendAssetSelection';
+import { initialSwapPair } from './initialSwapPair';
 
 const asset = (overrides: Partial<Asset> & Pick<Asset, 'symbol' | 'chain'>): Asset => ({
     name: overrides.symbol,

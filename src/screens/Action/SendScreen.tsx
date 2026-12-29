@@ -1,3 +1,4 @@
+import { recipientLabel } from '../../components/WalletActions';
 import { ActionTouchable } from '../../components/ScreenActions';
 import { errorDisplayCopy } from '../../i18n/displayCopy';
 import { withBiometricAction } from '../../core/security/biometricAction';
@@ -1171,7 +1172,7 @@ const SendScreen = ({ navigation, route }: any) => {
                         </View>
 
                         <View style={styles.inputGroup}>
-                            <Text style={[styles.label, { color: themeColors.textSecondary }]}>{t('swap.to')}</Text>
+                            <Text style={[styles.label, { color: themeColors.textSecondary }]}>{t(recipientLabel)}</Text>
 
                             {/* Favorites chips */}
                             {favorites.length > 0 && (
@@ -1467,7 +1468,7 @@ const SendScreen = ({ navigation, route }: any) => {
                                 <View style={styles.summaryDivider} />
 
                                 <View style={styles.summaryRow}>
-                                    <Text style={styles.summaryLabel}>{t('swap.to')}</Text>
+                                    <Text style={styles.summaryLabel}>{t(recipientLabel)}</Text>
                                     <View style={styles.summaryValueContainer}>
                                         {recipientDisplay?.isContact ? (
                                             <>

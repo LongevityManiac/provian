@@ -1,3 +1,4 @@
+import { archiveFunding } from '../../components/WalletActions';
 import { ActionTouchable } from '../../components/ScreenActions';
 import { errorDisplayCopy } from '../../i18n/displayCopy';
 /**
@@ -279,7 +280,7 @@ export default function ArchiveScreen(): React.ReactElement {
                 <ArchivePurchaseSheet
                     visible={sheetOpen}
                     onClose={(changed) => { setSheetOpen(false); if (changed) void load(); }}
-                    onSwap={() => navigation.navigate('Swap')}
+                    funding={archiveFunding(navigation)}
                 />
             ) : (
                 <ArchiveStorePurchaseSheet

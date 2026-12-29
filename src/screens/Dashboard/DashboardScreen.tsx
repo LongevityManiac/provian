@@ -1,3 +1,4 @@
+import { WalletDestination } from '../../components/WalletActions';
 import { AppMenu } from '../../components/AppMenu';
 import { ActionTouchable, actionStyles, DestinationRow, PrimaryAction } from '../../components/ScreenActions';
 import BackButton from '../../components/BackButton';
@@ -302,7 +303,7 @@ const DashboardScreen = ({ navigation }: NativeStackScreenProps<AppParamList, 'D
                 <View style={styles.assetActions}>
                     <PrimaryAction label={t('dashboard.send')} icon="send" onPress={() => navigation.navigate('Send')} />
                     <DestinationRow label={t('dashboard.receive')} icon="receive" onPress={() => navigation.navigate('Receive')} />
-                    <DestinationRow label={t('dashboard.swap')} stockIcon="swap-horizontal-outline" onPress={() => navigation.navigate('Swap')} />
+                    <WalletDestination navigation={navigation} />
                     <DestinationRow label={t('walletConnect.connect')} icon="scan" onPress={() => navigation.navigate('WalletConnect')} />
                     <DestinationRow label={t('dashboard.buy')} stockIcon="card-outline" onPress={() => navigation.navigate('BuyCrypto')} />
                 </View>

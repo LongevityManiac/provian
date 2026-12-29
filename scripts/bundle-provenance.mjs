@@ -13,7 +13,7 @@ export function assertCleanCheckout(cwd = root) {
   }
 }
 export function sourceDigest() {
-  const files = execFileSync('git', ['ls-files', '-z', '--', 'index.ts', 'App.tsx', 'src', 'shims', 'assets', 'modules', 'package.json', 'package-lock.json', 'babel.config.js', 'metro.config.js'], { cwd: root }).toString().split('\0').filter(Boolean)
+  const files = execFileSync('git', ['ls-files', '-z', '--', 'index.ts', 'App.tsx', 'src', 'shims', 'assets', 'modules', 'package.json', 'package-lock.json', 'babel.config.js', 'metro.config.js', 'scripts/ios-wallet-worker.cjs', 'scripts/ios-wallet-copy.cjs'], { cwd: root }).toString().split('\0').filter(Boolean)
     .filter(p => !p.endsWith('.test.ts') && !p.includes('/__tests__/'));
   if (!files.length) throw new Error('No bundle sources found');
   const hash = createHash('sha256');

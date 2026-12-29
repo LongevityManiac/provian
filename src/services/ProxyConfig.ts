@@ -22,6 +22,7 @@
  * - Abuse can be tracked back to specific users
  */
 
+import { PLATFORM_SERVICES, PlatformProxyRoutes } from './proxyRoutes';
 import NotificationService from './NotificationService';
 import RelayAPIService from './RelayAPIService';
 import { apiFetch } from '../core/network/apiFetch';
@@ -31,9 +32,7 @@ import { apiFetch } from '../core/network/apiFetch';
  */
 export type ProxyService =
     | 'alchemy'       // EVM RPC
-    | 'zerox'         // 0x swap aggregator (same-chain EVM; relay sets the 0.25% fee)
-    | 'lifi'          // LI.FI (cross-chain; relay sets the 0.25% fee)
-    | 'jupiter'       // Jupiter (same-chain Solana; relay sets the 0.25% fee)
+    | keyof typeof PLATFORM_SERVICES
     | 'explorer'      // Etherscan-family block explorers
     | 'prices';       // USD price feed (the relay fetches + keeps last-known prices)
 // 'onramper' removed — Onramper retired as a fiat on-ramp post-Coinbase cutover.
@@ -62,21 +61,7 @@ const PROXY_SERVICES: Record<ProxyService, ProxyServiceConfig> = {
         enabled: true,
         subservices: ['rpc'],
     },
-    zerox: {
-        name: '0x Swap',
-        proxyPath: 'zerox',
-        enabled: true,
-    },
-    lifi: {
-        name: 'LI.FI',
-        proxyPath: 'lifi',
-        enabled: true,
-    },
-    jupiter: {
-        name: 'Jupiter',
-        proxyPath: 'jupiter',
-        enabled: true,
-    },
+    ...PLATFORM_SERVICES,
     explorer: {
         name: 'Block Explorer',
         proxyPath: 'explorer',
@@ -140,12 +125,12 @@ export class ProxyAuthRequiredError extends Error {
     }
 }
 
-class ProxyConfig {
+class ProxyConfig extends PlatformProxyRoutes {
     private static instance: ProxyConfig;
     private cachedBackendUrl: string | null = null;
     private authSubscriptionInitialized = false;
 
-    private constructor() {}
+    private constructor() { super(); }
 
     static getInstance(): ProxyConfig {
         if (!ProxyConfig.instance) {
@@ -350,15 +335,6 @@ class ProxyConfig {
     // getOnramperUrl removed — Onramper retired as a fiat on-ramp
     // post-Coinbase cutover (it had zero callers and the backend proxy was
     // removed). Coinbase Onramp opens via the system browser, not this proxy.
-
-    /**
-     * Get proxy URL for 0x Swap API (v2 allowance-holder flow).
-     * Original: https://api.0x.org/swap/{endpoint} with 0x-api-key + 0x-version:v2 headers
-     * Proxy: {BACKEND}/api/proxy/zerox/{endpoint}
-     */
-    async getZeroXUrl(endpoint: string): Promise<string> {
-        return this.getProxyUrl('zerox', endpoint);
-    }
 
     /**
      * Get proxy URL for Etherscan-family block explorers.

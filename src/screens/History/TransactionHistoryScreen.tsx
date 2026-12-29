@@ -1,3 +1,4 @@
+import { historyFilters } from '../../components/WalletActions';
 import { ActionTouchable } from '../../components/ScreenActions';
 import { enumDisplayCopy } from '../../i18n/displayCopy';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
@@ -28,7 +29,7 @@ type ChainFilter = 'All' | 'Base' | 'Arbitrum' | 'Optimism' | 'Solana';
 type TypeFilter = 'All' | 'Sent' | 'Received' | 'Earned' | 'Swap' | 'Approve';
 
 const CHAIN_FILTERS: ChainFilter[] = ['All', 'Base', 'Arbitrum', 'Optimism', 'Solana'];
-const TYPE_FILTERS: TypeFilter[] = ['All', 'Sent', 'Received', 'Earned', 'Swap', 'Approve'];
+const TYPE_FILTERS: TypeFilter[] = ['All', 'Sent', 'Received', 'Earned', ...historyFilters, 'Approve'];
 
 // Filter values are matched by code; only the chip labels are localized. Chain names stay as-is.
 const FILTER_LABEL_KEYS: Partial<Record<ChainFilter | TypeFilter, string>> = {

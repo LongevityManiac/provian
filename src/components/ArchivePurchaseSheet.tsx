@@ -57,7 +57,7 @@ function gb(bytes: number): string {
 export interface ArchivePurchaseSheetProps {
     readonly visible: boolean;
     readonly onClose: (changed: boolean) => void;
-    readonly onSwap: () => void;
+    readonly funding?: { readonly label: string; readonly open: () => void };
 }
 
 /**
@@ -66,7 +66,7 @@ export interface ArchivePurchaseSheetProps {
  * confirming — and follows it up instead of quoting a new one. A second $5 can never be signed while
  * the first is unresolved.
  */
-export function ArchivePurchaseSheet({ visible, onClose, onSwap }: ArchivePurchaseSheetProps): React.ReactElement {
+export function ArchivePurchaseSheet({ visible, onClose, funding }: ArchivePurchaseSheetProps): React.ReactElement {
     const { t } = useTranslation();
     const [step, setStep] = useState<Step>({ kind: 'checking' });
     const [now, setNow] = useState(Date.now());
@@ -274,7 +274,7 @@ export function ArchivePurchaseSheet({ visible, onClose, onSwap }: ArchivePurcha
                     <>
                         <Text style={styles.title}>{t('peArchive.insufficientTitle')}</Text>
                         <Text style={styles.bodyText}>{t('peArchive.insufficientBody', { balance: step.balance })}</Text>
-                        <Button primary label={t('peArchive.swapForUsdc')} onPress={() => { onClose(false); onSwap(); }} />
+                        {funding && <Button primary label={t(funding.label)} onPress={() => { onClose(false); funding.open(); }} />}
                         <Button label={t('peArchive.cancel')} onPress={close} />
                     </>
                 );

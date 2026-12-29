@@ -62,7 +62,7 @@
 import bs58 from 'bs58';
 import { verifiedProtocolSnapshot } from '../protocol/runtime';
 import { SOLANA_PROOF_MESSAGE_HEADER } from '../chains/solana/solanaProofMessage';
-import { PROVIAN_EVM_TREASURY } from '../fees/FeeConfig';
+import { PROVIAN_EVM_TREASURY } from '../fees/evmTreasury';
 import { PVT9_BASE_CONFIG } from '../pvt/pvt9-base-config.generated';
 import { RELAY_RECOVERY_DOMAIN } from '../relay/recoveryDomain';
 import { HIRE_ESCROW_SALT_MESSAGE } from '../wallet/hireEscrowSaltMessage';
