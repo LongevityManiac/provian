@@ -46,7 +46,7 @@ export interface ConnectLaunchGates {
     fleetInstalled: LaunchGate;
     /** `npx @provian/agent-sdk@1.30.2 fleet-code`. */
     fleetNpx: LaunchGate;
-    /** `npx @provian/cli@1.20.0 fleet-code`. */
+    /** `npx @provian/cli@1.20.1 fleet-code`. */
     fleetCli: LaunchGate;
     /** MCP tool `issue_fleet_code`. */
     fleetMcp: LaunchGate;

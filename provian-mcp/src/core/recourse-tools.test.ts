@@ -74,7 +74,7 @@ describe('recourse_action signs nothing', () => {
     const out = parse(await callProvianTool('recourse_action', { action: 'join' }, ctx));
     expect(out.signed).toBe(false);
     expect(out.review_first.npx).toBe('npx @provian/agent-sdk@1.30.2 recourse join');
-    expect(out.approve.cli).toBe('npx -y @provian/cli@1.20.0 recourse join --yes');
+    expect(out.approve.cli).toBe('npx -y @provian/cli@1.20.1 recourse join --yes');
     expect(out.terms.join(' ')).toMatch(/approve once/);
     expect(out.terms.join(' ')).toMatch(/Provian reviews a theft report and decides what the pool can restore/);
     expect(calls.every((c) => c.method === 'GET')).toBe(true);

@@ -19,7 +19,7 @@ The CLI is **self-describing** — run `provian --help` (or `provian <command> -
 ## Install
 
 ```bash
-npm install -g @provian/cli@1.20.0
+npm install -g @provian/cli@1.20.1
 ```
 
 **Upgrading a global npm installation?** Review the exact release and its registry integrity, then run the install command above in the same global installation. This updates the CLI only. Update the [SDK](https://github.com/LongevityManiac/provian/tree/master/provian-agent-sdk#install) or the [hosted observer](https://github.com/LongevityManiac/provian/blob/master/provian-agent-sdk/docs/SELF_UPDATE.md) separately. Keep `~/.provian` and your registration. Skip setup below.

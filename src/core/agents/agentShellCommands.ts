@@ -18,6 +18,6 @@ export const AGENT_FLEET_CODE_CMD = `${AGENT_SCRIPT} fleet-code`;
 export const NPX_SDK_ONBOARD_CMD = 'npx @provian/agent-sdk@1.30.2 onboard';
 export const NPX_SDK_FLEET_CODE_CMD = 'npx @provian/agent-sdk@1.30.2 fleet-code';
 /** The CLI form; npx runs the newest published @provian/cli. To pin a version, replace @latest with a version number. */
-export const NPX_CLI_FLEET_CODE_CMD = 'npx @provian/cli@1.20.0 fleet-code';
+export const NPX_CLI_FLEET_CODE_CMD = 'npx @provian/cli@1.20.1 fleet-code';
 /** The MCP tool a linked agent calls for a fleet code. */
 export const MCP_FLEET_CODE_TOOL = 'issue_fleet_code';
