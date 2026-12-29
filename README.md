@@ -21,7 +21,7 @@ node examples/build-a-pe/via-sdk.ts total=42
 
 The first run changes one digit and prints **CHANGED**. The second prints **MATCH**. Try a different total. The demo runs offline and shows the digest that someone else could check. To establish who did the work, a real PE also needs an independent witness.
 
-**Want to make a decision with that evidence?** [Run the reference gate](https://github.com/LongevityManiac/provian-reference-gate#readme) or [see its sample decisions](https://github.com/LongevityManiac/provian-reference-gate/blob/main/docs/illustrative-contrast.txt). Two agents present signed test records. The gate applies its own rules and refuses a replay.
+**Can a gate release the right file just once?** [Try it offline with your own file](https://github.com/LongevityManiac/provian-reference-gate#release-a-file-once). The gate requires proof of the exact bytes, refuses a substitution and a replay, and signs a receipt someone else can verify. The example uses test evidence. [See the other sample decisions](https://github.com/LongevityManiac/provian-reference-gate/blob/main/docs/illustrative-contrast.txt).
 
 | I want to… | Start here |
 | --- | --- |

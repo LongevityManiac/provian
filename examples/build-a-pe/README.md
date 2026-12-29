@@ -23,6 +23,17 @@ node examples/build-a-pe/via-http.ts
 
 ## 3. Let a gate decide
 
+[Release a file once](https://github.com/LongevityManiac/provian-reference-gate#release-a-file-once) takes the same SDK digest from step 1 into a gate decision. You can skip the live example. Follow the gate README to set up the checkout, then run these commands from its root to reproduce the exact `total=42` bytes, including the newline.
+
+```sh
+node -e "require('node:fs').writeFileSync('example-total.txt', 'total=42\n', {flag:'wx'})"
+npm run demo:file -- "example-total.txt"
+```
+
+Compare `OUTPUT` with the `file` hash from step 1. Run the verification command printed at the end. To try your own file, replace `example-total.txt` in the second command with its path. The gate example uses a simulated witness. It checks proof and permission separately, then rechecks the file just before release.
+
+### Compare two presenters
+
 In a separate directory, run the [reference gate](https://github.com/LongevityManiac/provian-reference-gate) on signed fixtures. Installing dependencies needs network access. The experiment itself runs offline.
 
 ```sh
