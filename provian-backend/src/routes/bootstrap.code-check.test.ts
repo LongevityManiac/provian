@@ -192,11 +192,12 @@ function withoutCheck(script: string): string {
 
 const SHELLS = ['sh', ...(fs.existsSync('/bin/dash') ? ['/bin/dash'] : [])];
 
-function expectRefusedClean(run: RigResult): void {
+function expectRefusedClean(run: RigResult, attempts = 1): void {
   expect(run.status).toBe(1);
   expect(run.home).toEqual([]);
   expect(run.nodeRan).toBeNull();
-  expect(run.curlCalls).toHaveLength(1); // the check alone: no bundle, no Node download
+  expect(run.curlCalls).toHaveLength(attempts);
+  for (const call of run.curlCalls) expect(call).toContain(AGENT_BOOTSTRAP_CODE_CHECK_ROUTE);
 }
 
 function expectFreshCodeMessage(run: RigResult): void {
@@ -341,7 +342,7 @@ describe.each(SHELLS)('the served install script under %s', (shell) => {
     ...['301', '302', '303', '307', '308'].map(status => ['the relay redirects with ' + status, status]),
   ])('when %s, it stops with a retry message, not a fresh-code one, and leaves nothing', async (_label, status) => {
     const run = runInRig(await servedScript(LIVE), status, { shell });
-    expectRefusedClean(run);
+    expectRefusedClean(run, ['500', '503'].includes(status) ? 3 : 1);
     expect(run.stderr.split('\n')).toContain(CODE_CHECK_UNAVAILABLE_LINE);
     for (const line of DEAD_CODE_LINES) expect(run.stderr).not.toContain(line);
   });
@@ -356,10 +357,10 @@ describe.each(SHELLS)('the served install script under %s', (shell) => {
 describe('the check comes first, and the code stays out of the URL', () => {
   const params = { token: LIVE, relayUrl: 'https://api.provian.ai' };
 
-  it('sh: the check never sends curl to /dev/null, which cannot retry on Linux', () => {
+  it('sh: retries are separate transfers so a truncated response cannot become success', () => {
     const check = agentCodeCheckSh('api.provian.ai');
-    expect(check).toContain('--retry');
-    expect(check).not.toContain('/dev/null -w');
+    expect(check).not.toContain('--retry');
+    expect(check).toContain('-o /dev/null');
   });
 
   it('sh: nothing that writes runs before the check', () => {

@@ -1,0 +1,27 @@
+name: Report a bug
+description: Tell us what failed so we can reproduce it.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report is public. Omit credentials, connection codes, personal data, wallet identifiers and raw logs. [Report security issues privately](https://github.com/LongevityManiac/provian/security/advisories/new).
+  - type: input
+    id: environment
+    attributes:
+      label: What were you using?
+      placeholder: Component, version or commit, operating system and runtime
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How can we reproduce it?
+      description: Include the smallest example you can share, using fictional inputs.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What did you expect and what happened?
+    validations:
+      required: true

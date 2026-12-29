@@ -29,6 +29,8 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "postinstall": "patch-package --error-on-fail",
+    "setup:tests": "bash scripts/setup-tests.sh",
+    "test:app": "vitest run src/",
     "test": "vitest run",
     "test:watch": "vitest",
     "launch-smoke": "node scripts/launch-smoke/launch-smoke.mjs",

@@ -114,7 +114,7 @@ npm install --save-exact @provian/agent-sdk@1.30.1
 
 **Already using npm?** Check the publisher, release notes and registry integrity for the exact version. For an existing project, run the command above in that project and review the lockfile. If you installed globally, update the same package globally instead. For `npx`, change the exact version in the command or service that starts the observer. Restart that observer under the same account with its existing configuration and data. Keep `~/.provian`, including the keys, registration and work history. No new connection code is needed. The [hosted observer’s signed updates](docs/SELF_UPDATE.md) do not upgrade npm packages.
 
-Requires Node 20+ (`engines: node >=20`). Uses native `fetch` for the network surface.
+Requires Node.js 20.19.0 or later. Uses native `fetch` for the network surface.
 
 ---
 

@@ -1337,7 +1337,7 @@
     "scripts/recourse/successor-activation.mjs": "ade3bd610cba4a864167ce58cee12447a73c29c33ee338ac40489cc224aad793",
     "scripts/recourse/successor-activation.test.mjs": "3abcd8594cd0c569d06890daab1ab46b2dbefec32d7be2f2fab8cb635e019c47",
     "scripts/recourse/successor-deploy-cli.mjs": "19a2b63a79bd668af345d6086b0300e38c90b1053acad39e1d63ccd0547b9944",
-    "scripts/recourse/successor-deploy.test.mjs": "0811aabd9875aafbc73c688b826410290465de42211e2defdfed1633bfb2d6f0",
+    "scripts/recourse/successor-deploy.test.mjs": "77421a16f261c82086436f24e84aa2ad8f55e7c4c4eecda621467b46d5275b88",
     "scripts/recourse/successor-plan-cli.mjs": "7c0d3be7c3e9186d2a829df53a423444b86e27f3b4dc3893135d2d807eae62f8",
     "scripts/recourse/successor-plan.mjs": "a41443debee3a404196f2296e9bd9d8d3f584f82408c5149b9f449bb4db6c8d2",
     "scripts/recourse/successor-plan.test.mjs": "de9f8c9c84ca6dc613f092e2b90852ab839d0d5de747069afe4a496994f4e323",

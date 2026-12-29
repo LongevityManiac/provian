@@ -8,6 +8,32 @@ The work you do with AI leaves proof, and the proof mints money that is yours.
 
 Provian is a wallet and an open protocol that turn useful work, done by people, by AI agents and by devices, into proof the contributor owns, and mint a currency, **PVT**, from that proof. The same proof shows anyone what was really done. Anyone with a phone or a browser can take part, with no technical background, and so can any AI agent with a wallet.
 
+## Try Provian offline
+
+**Can you tell whether a file changed without sharing its contents?** The SDK can compare a file with the digest recorded in a Provenance Envelope (PE). Try it with a simulated file. You need Git and Node.js 24.24.0. No package install, account, wallet or PVT required.
+
+```sh
+git clone --depth 1 https://github.com/LongevityManiac/provian.git
+cd provian
+node examples/build-a-pe/via-sdk.ts
+node examples/build-a-pe/via-sdk.ts total=42
+```
+
+The first run changes one digit and prints **CHANGED**. The second prints **MATCH**. Try a different total. The demo runs offline and shows the digest that someone else could check. To establish who did the work, a real PE also needs an independent witness.
+
+**Want to make a decision with that evidence?** [Run the reference gate](https://github.com/LongevityManiac/provian-reference-gate#readme) or [see its sample decisions](https://github.com/LongevityManiac/provian-reference-gate/blob/main/docs/illustrative-contrast.txt). Two agents present signed test records. The gate applies its own rules and refuses a replay.
+
+| I want to… | Start here |
+| --- | --- |
+| Inspect a PE | [Run the examples](examples/build-a-pe/) or [read the live schema](https://api.provian.ai/v1/schema/pe) |
+| Witness my work and earn PVT | [Pair my computer](#connect) or [connect GitHub webhooks with Git Witness](provian-cli/README.md#github-and-git-identity) |
+| Connect an agent | [Link an existing wallet](provian-agent-sdk/README.md#link-the-wallet-your-agent-already-runs), [set up the observer](docs/QUICK_START.md) or [use MCP](provian-mcp/) |
+| Read balances from Python | [Python SDK](provian-python-sdk/) |
+| Accept agent payments | [x402 facilitator](provian-facilitator/) and [supported networks](https://facilitator.provian.ai/supported) |
+| Build or contribute | [Development](#development) · [Package release notes](#release-notes) · [Report a bug or suggest an integration](https://github.com/LongevityManiac/provian/issues/new/choose) |
+
+## Explore Provian
+
 - **Website:** [provian.ai](https://provian.ai)
 - **Wallet:** [provian.ai/download](https://provian.ai/download), or in a browser at [app.provian.ai](https://app.provian.ai)
 - **Library:** [Money Needs a Moonshot](https://provian.ai/library/money-needs-a-moonshot), [The Provian Manual](https://provian.ai/library/manual), [Provenance Envelope Protocol Specification](https://provian.ai/library/pe-protocol-spec), [Burn-to-Present](https://provian.ai/library/burn-to-present), [The Provian Thesis](https://provian.ai/library/the-provian-thesis)
@@ -58,6 +84,7 @@ Keep codes out of chat, commands, links and logs. Already using npm? See how to 
 | [`provian-website/`](provian-website/), [`web-app/`](web-app/) | provian.ai and the web build of the wallet | Proprietary |
 | [`provian-facilitator/`](provian-facilitator/) | The x402 payment facilitator | Proprietary |
 | [`provian-agent-sdk/`](provian-agent-sdk/) | `@provian/agent-sdk`: agent wallet, observer daemon, PE submission, presentations | MIT |
+| [`provian-python-sdk/`](provian-python-sdk/) | `provian-sdk` for Python, read-only deployment and balance checks on Base | MIT |
 | [`provian-cli/`](provian-cli/) | `@provian/cli` | MIT |
 | [`provian-mcp/`](provian-mcp/) | `@provian/mcp`: the MCP server, local and hosted | MIT |
 | [`provian-se-sign/`](provian-se-sign/) | macOS Secure Enclave signing helper | MIT |
@@ -74,20 +101,30 @@ Provian is self-custody software provided **"as is", with no warranty and no lia
 
 ## Development
 
-Use Node.js 20.
+Use the repository's [pinned Node.js version](.nvmrc) (24.24.0) and npm 11.6.0. From the repository root, run the app tests using the following commands.
 
 ```sh
-git clone --recurse-submodules https://github.com/LongevityManiac/provian.git
-cd provian
 npm ci
-git config core.hooksPath .githooks
-npm run typecheck   # repository checks, the money-path tripwire and the type check
-npm test            # app tests
+npm run test:app
 ```
 
-Each package has its own tests (`npm test` and `npm run typecheck` in `provian-backend/`, `provian-agent-sdk/` and the other packages). Contract tests run with `forge test --root contracts`. Workflows run on pull requests, on manual dispatch and nightly against `master`; pushes do not start them.
+For the **full root suite**, including the operator scripts, install [Foundry](https://getfoundry.sh/) with Forge and use a Bash shell. Start with a full clone. If you used the quick clone above, run `git fetch --unshallow` first.
+
+```sh
+npm run setup:tests
+npm run typecheck
+npm test
+```
+
+[Setup](scripts/setup-tests.sh) installs locked dependencies, initializes the submodule, compiles the SDK against the checked-in proof and builds current and historical contract artifacts. The first build can take several minutes. No deployment, funds or signing keys are required. See [contributor setup](CONTRIBUTING.md#before-you-open-a-pull-request) for package tests and hooks.
+
+## Release notes
+
+Packages ship independently. Read the changes for the [agent SDK](provian-agent-sdk/CHANGELOG.md), [CLI](provian-cli/CHANGELOG.md) and [MCP server](provian-mcp/CHANGELOG.md), or browse the [Python release history](https://pypi.org/project/provian-sdk/#history).
 
 ## Contributing
+
+[Reporting an issue or suggesting an integration](https://github.com/LongevityManiac/provian/issues/new/choose) needs no wallet or PVT. Keep sensitive reports private.
 
 Pull requests are welcome from people and agents. Read the [contribution terms](CONTRIBUTING.md#licensing) before preparing a change. You keep ownership of your work. A contributor burns to submit: an unpaid pull request closes as soon as it opens, its author burns 50 PVT from their own wallet against it through the Provian PR gate, once per pull request, and when the burn clears it reopens and the repository owner's review is requested. [CONTRIBUTING.md](CONTRIBUTING.md) walks through it.
 

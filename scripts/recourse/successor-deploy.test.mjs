@@ -7,24 +7,31 @@ import { buildSuccessorPlan, batchSuccessorImports } from './successor-plan.mjs'
 import { readSuccessorArtifacts } from './successor-preflight.mjs';
 import { permanentPointerPlan, pointerRuntime, POINTER_CREATE2_FACTORY_CODE } from './permanent-pointer-plan.mjs';
 import { successorDeploymentSteps, successorDeploymentValidator } from './successor-deploy-cli.mjs';
-const root = (process.env.PVT10_SOURCE_ROOT ?? new URL('../..', import.meta.url).pathname);
+import { fileURLToPath } from 'node:url';
+import { readCompiledArtifact } from './compiled-artifact.mjs';
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const predecessor = process.env.PVT10_SOURCE_ROOT ?? root;
 const hash = n => '0x' + n.toString(16).padStart(64, '0');
 function fixture() {
-  const facts = successorFixture(), artifacts = readSuccessorArtifacts(root);
+  const facts = successorFixture(), artifacts = readSuccessorArtifacts(predecessor);
+  // The historical constructors belong to the successor fixture. The pointer plan
+  // and CLI under test use this checkout's compiler output, including metadata.
+  const accountArtifact = readCompiledArtifact(root, 'ProvianHashAccount');
+  const pointerArtifact = readCompiledArtifact(root, 'ProvianProtocolPointer');
   const pointerPlan = permanentPointerPlan(hash(123));
   facts.pointerPlan = pointerPlan; facts.rule.rule.pointer = pointerPlan.pointer;
   facts.rule.ruleHash = sha256(toUtf8Bytes('Provian Recourse Pool membership rule\n' + JSON.stringify(facts.rule.rule) + '\n'));
   const plan = buildSuccessorPlan(facts), steps = successorDeploymentSteps(plan, artifacts, 16);
   const kernel = new Interface(artifacts.ProvianPVT9.abi);
   const authority = new Interface(['function nonce() view returns(uint256)', 'function keyCommitment() view returns(bytes32)']);
-  const pointer = new Interface(artifacts.ProvianProtocolPointer.abi);
+  const pointer = new Interface(pointerArtifact.abi);
   const external = new Interface(['function administrativeHold() view returns(bool)', 'function batchApprover() view returns(address)', 'function balanceOf(address) view returns(uint256)']);
-  const state = { published: false, absent: false, resumed: false, incoming: false };
+  const state = { published: false, absent: false, wrongRuntime: false, resumed: false, incoming: false };
   const port = {
     finalizedBlock: async () => ({ number: 21, hash: hash(21) }), blockHash: async n => hash(n),
     code: async address => address === pointerPlan.factory ? POINTER_CREATE2_FACTORY_CODE
-      : address === pointerPlan.authority ? artifacts.ProvianHashAccount.deployedBytecode.object
-      : state.absent ? '0x' : pointerRuntime(artifacts.ProvianProtocolPointer, pointerPlan.authority),
+      : address === pointerPlan.authority ? accountArtifact.deployedBytecode.object
+      : state.absent ? '0x' : state.wrongRuntime ? '0x01' : pointerRuntime(pointerArtifact, pointerPlan.authority),
     logs: async address => !Array.isArray(address) && state.incoming ? [{}] : [],
     call: async (address, data) => {
       if (address === pointerPlan.authority) { const method = authority.parseTransaction({ data }).name;
@@ -48,7 +55,7 @@ test('deployment command derives only creation/import/configuration steps and va
   assert.ok(f.steps.every(step => step.value === '0'));
   assert.ok(!f.steps.some(step => step.label === f.plan.activation.label));
   assert.throws(() => successorDeploymentSteps(f.plan, f.artifacts), /batch_size/);
-  for (const key of ['published', 'absent', 'resumed', 'incoming']) {
+  for (const key of ['published', 'absent', 'wrongRuntime', 'resumed', 'incoming']) {
     f.state[key] = true; await assert.rejects(f.validate(f.checked)); f.state[key] = false;
   }
 });

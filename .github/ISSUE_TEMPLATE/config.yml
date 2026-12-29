@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a vulnerability privately
+    url: https://github.com/LongevityManiac/provian/security/advisories/new
+    about: Keep security details out of public issues and pull requests.
+  - name: Get started with an example
+    url: https://github.com/LongevityManiac/provian/tree/master/examples/build-a-pe
+    about: Check a file locally, explore the PE schema or try a gate on signed fixtures.

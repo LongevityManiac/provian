@@ -389,19 +389,33 @@ describe('large JSON bodies are refused before they are read unless the caller i
     });
 
     it('control: a handler that answers after the hang-up frees the slot at once', async () => {
+      // Wait for the server to parse the body and observe the disconnect.
+      // The handler must release the slot synchronously, before the hold expires.
+      let parsed!: () => void;
+      const ready = new Promise<void>((resolve) => { parsed = resolve; });
+      let disconnected!: () => void;
+      const closed = new Promise<void>((resolve) => { disconnected = resolve; });
+      let resume!: NextFunction;
       const r = await rig({
         slots: 1,
         hangUpHoldMs: 10_000,
-        before: async (_req: Request, _res: Response, next: NextFunction) => { setTimeout(next, 60); return; },
+        before: async (_req: Request, res: Response, next: NextFunction) => {
+          resume = next;
+          res.once('close', disconnected);
+          parsed();
+        },
         handler: (req: Request, res: Response) => { res.json({ bytes: (req.rawBody ?? '').length }); },
       });
       try {
         const body = jsonOf(SMALL_JSON_BODY_LIMIT_BYTES + 64 * 1024);
         const socket = await openUpload(r.url.port, Buffer.byteLength(body));
         socket.write(body);
-        await sleep(20);
+        await ready;
         socket.destroy();
-        await sleep(100);
+        await closed;
+        expect(r.slots.active).toBe(1);
+        resume();
+        expect(r.handler).toHaveBeenCalledTimes(1);
         expect(r.slots.active).toBe(0);
       } finally { await r.close(); }
     });

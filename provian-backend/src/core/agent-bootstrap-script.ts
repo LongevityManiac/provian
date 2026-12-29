@@ -234,8 +234,9 @@ export function egressAllowPs(relayHost: string): string {
  * A machine already holding a wallet skips the check and runs as it always has. Pasting an old
  * line is how an installed agent updates and repairs itself, that line's code has usually
  * expired, and only request-link, which knows the wallet asking, can rule on a resume.
- * The body goes to stdout and the status is read off its end, because `-o /dev/null` cannot
- * retry: on Linux curl fails truncating /dev/null, exits 23, and never sends the second request.
+ * Retry transient responses in the shell. Some curl versions report success for a
+ * truncated HTTP 200 with built-in retries enabled. Check each transfer before using
+ * the status, discard its body and never retry a redirect or a rate limit.
  * Disable curl configuration before any other option. The custom header must never
  * follow a redirect or appear in the process list. Only a direct 200 can proceed.
  * Expects `say`, RELAY_URL and CONNECTION_TOKEN to be defined.
@@ -244,8 +245,19 @@ export function agentCodeCheckSh(relayHost: string): string {
   const noWalletHere = AGENT_WALLET_STATE_FILES.map((f) => `[ ! -f "\${HOME}/.provian/${f}" ]`).join(' && ');
   const deadCode = DEAD_CODE_LINES.map((l) => `        say ${shQuote(l)}`).join('\n');
   return `if ${noWalletHere}; then
-  CODE_CHECK=$(printf 'x-provian-token: %s\\n' "$CONNECTION_TOKEN" | curl -q -s --no-location --max-redirs 0 -w '%{http_code}' --max-time 30 --retry 2 -H @- "$RELAY_URL${AGENT_BOOTSTRAP_CODE_CHECK_ROUTE}" 2>/dev/null) || CODE_CHECK=000
-  CODE_CHECK=\${CODE_CHECK##*[!0-9]}
+  for CODE_DELAY in 0 1 2; do
+    if [ "$CODE_DELAY" != 0 ]; then sleep "$CODE_DELAY"; fi
+    if CODE_CHECK=$(printf 'x-provian-token: %s\\n' "$CONNECTION_TOKEN" | curl -q -s --no-location --max-redirs 0 -o /dev/null -w '%{http_code}' --max-time 30 -H @- "$RELAY_URL${AGENT_BOOTSTRAP_CODE_CHECK_ROUTE}" 2>/dev/null); then
+      case "$CODE_CHECK" in
+        408|500|502|503|504) continue ;;
+        *) break ;;
+      esac
+    else
+      CODE_TRANSFER=$?
+      CODE_CHECK=000
+      if [ "$CODE_TRANSFER" != 28 ]; then break; fi
+    fi
+  done
   case "$CODE_CHECK" in
     200) ;;
     404|409|410)

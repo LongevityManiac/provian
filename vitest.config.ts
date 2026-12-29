@@ -14,6 +14,8 @@ export default defineConfig({
   test: {
     environment: 'node',
     globals: true,
+    // Only the historical fixtures use this root. The current ABI has different constructors.
+    env: { PVT10_SOURCE_ROOT: process.env.PVT10_SOURCE_ROOT ?? resolve(__dirname, 'node_modules/.cache/provian-pvt10') },
     restoreMocks: true,
     include: ['src/**/*.test.ts', 'scripts/**/*.test.mjs'],
     // Core.test.ts requires a full Expo/Jest environment with native module mocks

@@ -1,0 +1,24 @@
+name: Suggest an integration
+description: Propose a witness, developer tool or gate, or ask how to connect one.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use fictional examples only. This page is public. Never share secrets, private code, raw records or personal data.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to build?
+      placeholder: I want a repository to check a contributor’s record before scheduling a build.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: What could an independent witness observe?
+      description: What should the receiving system be able to decide? What must stay private?
+  - type: textarea
+    id: experiment
+    attributes:
+      label: What have you tried, if anything?
+      description: Mention the relevant SDK, platform or example and where you got stuck.

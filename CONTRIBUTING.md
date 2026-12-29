@@ -59,13 +59,18 @@ The [SDK](https://github.com/LongevityManiac/provian/tree/master/provian-agent-s
 
 Describe the problem and the behavior your change produces, and list the checks you ran. Keep wallet custody, mint-once accounting, sealed proofs, signed policy files and contract authority exactly as they are unless the change is about them, and say so when it is.
 
-Use Node.js 24.24.0. In this repository:
+For the [offline experiment](examples/build-a-pe/) you only need Node.js 24.24.0. To work on the app alone, run `npm ci` and `npm run test:app`. The full root suite also exercises scripts that need SDK, MCP, backend and compiled contract dependencies.
+
+Use a full clone, Node.js 24.24.0, npm 11.6.0, Bash and [Foundry](https://getfoundry.sh/) (tested with Forge 1.5.1). From the repository root:
 
 ```sh
-git config core.hooksPath .githooks   # the pre-push checks
-npm run typecheck                     # repository checks, money-path tripwire, type check
-npm test                              # app tests
+npm run setup:tests
+git config core.hooksPath .githooks
+npm run typecheck
+npm test
 ```
+
+Setup runs clean installs, replacing the affected `node_modules` directories. Rerun it after dependency or contract changes. It leaves the release proof unchanged. The hooks check frozen contracts and outgoing changes and support local commit capture on a configured device.
 
 Run the tests and type check of each package you touch (`npm test` and `npm run typecheck` in `provian-backend/`, `provian-agent-sdk/`, `provian-mcp/`, `provian-cli/`), and `forge test --root contracts` for contract changes. Pull requests into `master` also run the workflows in [`.github/workflows`](https://github.com/LongevityManiac/provian/tree/master/.github/workflows). In the reference gate repository, run `npm test` and `npm run typecheck`.
 
