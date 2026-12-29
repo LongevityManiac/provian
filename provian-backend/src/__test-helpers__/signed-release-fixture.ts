@@ -65,6 +65,9 @@ case "$*" in
       [ "$header" = "x-provian-token: $RIG_EXPECTED_CODE" ] || exit 22
     fi
     if [ "$RIG_CODE_STATUS" = unreachable ]; then printf '000'; exit 7; fi
+    case "$RIG_CODE_STATUS" in
+      timeout-*) printf '%s' "\${RIG_CODE_STATUS#timeout-}"; exit 28 ;;
+    esac
     printf '%s' "$RIG_CODE_STATUS"
     exit 0
     ;;

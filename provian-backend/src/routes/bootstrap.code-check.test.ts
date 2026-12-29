@@ -339,10 +339,14 @@ describe.each(SHELLS)('the served install script under %s', (shell) => {
     ['the relay cannot be reached', 'unreachable'],
     ['the relay cannot read the code', '503'],
     ['the relay answers something unexpected', '500'],
+    ['the connection times out before a response', 'timeout-000'],
+    ['the body stalls after a redirect', 'timeout-302'],
+    ['the body stalls after a rate limit', 'timeout-429'],
+    ['the body stalls after a success header', 'timeout-200'],
     ...['301', '302', '303', '307', '308'].map(status => ['the relay redirects with ' + status, status]),
   ])('when %s, it stops with a retry message, not a fresh-code one, and leaves nothing', async (_label, status) => {
     const run = runInRig(await servedScript(LIVE), status, { shell });
-    expectRefusedClean(run, ['500', '503'].includes(status) ? 3 : 1);
+    expectRefusedClean(run, ['500', '503', 'timeout-000'].includes(status) ? 3 : 1);
     expect(run.stderr.split('\n')).toContain(CODE_CHECK_UNAVAILABLE_LINE);
     for (const line of DEAD_CODE_LINES) expect(run.stderr).not.toContain(line);
   });

@@ -253,9 +253,11 @@ export function agentCodeCheckSh(relayHost: string): string {
         *) break ;;
       esac
     else
-      CODE_TRANSFER=$?
-      CODE_CHECK=000
-      if [ "$CODE_TRANSFER" != 28 ]; then break; fi
+      # Retry a timeout only before any HTTP status arrived.
+      case "$?:$CODE_CHECK" in
+        28:000|28:) CODE_CHECK=000 ;;
+        *) CODE_CHECK=000; break ;;
+      esac
     fi
   done
   case "$CODE_CHECK" in

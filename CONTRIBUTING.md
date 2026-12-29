@@ -59,7 +59,7 @@ The [SDK](https://github.com/LongevityManiac/provian/tree/master/provian-agent-s
 
 Describe the problem and the behavior your change produces, and list the checks you ran. Keep wallet custody, mint-once accounting, sealed proofs, signed policy files and contract authority exactly as they are unless the change is about them, and say so when it is.
 
-For the [offline experiment](examples/build-a-pe/) you only need Node.js 24.24.0. To work on the app alone, run `npm ci` and `npm run test:app`. The full root suite also exercises scripts that need SDK, MCP, backend and compiled contract dependencies.
+For the [offline experiment](https://github.com/LongevityManiac/provian/tree/master/examples/build-a-pe) you only need Node.js 24.24.0. To work on the app alone, run `npm ci` and `npm run test:app`. The full root suite also exercises scripts that need SDK, MCP, backend and compiled contract dependencies.
 
 Use a full clone, Node.js 24.24.0, npm 11.6.0, Bash and [Foundry](https://getfoundry.sh/) (tested with Forge 1.5.1). From the repository root:
 

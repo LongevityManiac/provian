@@ -136,8 +136,21 @@ if [ "$MODE" = agent ]; then
   # Check the connection code with the relay before anything lands on this machine.
   # This is a read: it spends nothing.
   if [ ! -f "${HOME}/.provian/agent-keystore.json" ] && [ ! -f "${HOME}/.provian/pending-agent-wallet-registration.json" ]; then
-    CODE_CHECK=$(printf 'x-provian-token: %s\n' "$CONNECTION_TOKEN" | curl -q -s --no-location --max-redirs 0 -w '%{http_code}' --max-time 30 --retry 2 -H @- "$RELAY_URL/v1/bootstrap/agent/code" 2>/dev/null) || CODE_CHECK=000
-    CODE_CHECK=${CODE_CHECK##*[!0-9]}
+    for CODE_DELAY in 0 1 2; do
+      if [ "$CODE_DELAY" != 0 ]; then sleep "$CODE_DELAY"; fi
+      if CODE_CHECK=$(printf 'x-provian-token: %s\n' "$CONNECTION_TOKEN" | curl -q -s --no-location --max-redirs 0 -o /dev/null -w '%{http_code}' --max-time 30 -H @- "$RELAY_URL/v1/bootstrap/agent/code" 2>/dev/null); then
+        case "$CODE_CHECK" in
+          408|500|502|503|504) continue ;;
+          *) break ;;
+        esac
+      else
+        # Retry a timeout only before any HTTP status arrived.
+        case "$?:$CODE_CHECK" in
+          28:000|28:) CODE_CHECK=000 ;;
+          *) CODE_CHECK=000; break ;;
+        esac
+      fi
+    done
     case "$CODE_CHECK" in
       200) ;;
       404|409|410)
