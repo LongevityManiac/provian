@@ -40,6 +40,8 @@ const observer = {
 
 let nextPid = 10_000;
 function proc(ppid: number, argv: string[], extra: Partial<ProcEntry> = {}): ProcEntry {
+  // The real observer is in these snapshots. Never reuse its PID for a synthetic child.
+  if (extra.pid === undefined && nextPid === process.pid) nextPid++;
   const pid = extra.pid ?? nextPid++;
   return { pid, ppid, startKey: `${pid}:s`, argv, bytesWritten: 0, comm: path.basename(argv[0] ?? ''), uid: 1000, ...extra };
 }
