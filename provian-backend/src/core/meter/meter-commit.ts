@@ -1,3 +1,4 @@
+import { withGitHubConfirmations } from '../witnesses/github-commit-receipt';
 import { COMMIT_CROSS_WITNESS_CORROBORATION_STATUS, recordIncumbentCommitCorroboration } from '../pvt/commit-takeover';
 import { meterCorroborationClaims, prepareMeterCorroboration } from './meter-corroboration';
 import { prepareLocationCopyFence } from '../jurisdiction/location-copy-erasure';
@@ -216,10 +217,6 @@ export async function commitMeterBatch(db: Firestore, input: MeterBatchCommitInp
       .filter((o): o is MeterActOutcome & { key: MeterActKeyDoc } => o.unit === 'window' && o.key !== undefined)
       .map((o) => ({ relay_pe_id: o.relayPeId, legs: o.legs, ready_at_ms: o.key.timestamp + CROSS_WITNESS_TAKEOVER_WINDOW_MS })),
   }));
-  // A takeover already has its second witness. Create the lift with the winning
-  // base claim and the demotion, so a failed transaction cannot leave either behind.
-  const topups = fresh.flatMap(o => o.key && o.heldReason === null && o.takeovers?.length
-    ? meterCorroborationClaims(o.key, o.row, o.legs, acceptedAtMs) : []);
   // A fresh act still sealed into the pre-fold `act` unit would be a seal this commit does not
   // know: fail closed rather than leave its earnings in no claim.
   const unfolded = fresh.find((o) => o.unit === 'act');
@@ -320,31 +317,6 @@ export async function commitMeterBatch(db: Firestore, input: MeterBatchCommitInp
     perAgent.set(d.agentUserId, { acts: t.acts + Number(!repeats.has(o.relayPeId)), total: t.total + d.totalPvt, human: t.human + d.humanShare });
     delegationByHuman.set(d.humanUserId, perAgent);
   }
-  // The per-actor totals the user-facing reads need (`actor-meter-totals.ts`): lifetime tiers,
-  // corroboration, a human's beneficiary acts by agent and chain-verified financial totals, plus
-  // the day counters the participation summary reads. Once per fresh act, like every total here.
-  // a chain-continuity record is not an act — it counts in no act total here
-  // (attestation tiers, a human's acts by agent), exactly as it counts in no work.* fact.
-  const actorIncrements = acts
-    .map((o) => actorActIncrementOf(o.row, o.key?.facts ?? null, o.heldReason !== null))
-    .filter((inc): inc is ActorActIncrement => inc !== null);
-  const beneficiaryActs = acts
-    .map((o) => beneficiaryOf(o.row))
-    .filter((b): b is { humanId: string; agentId: string } => b !== null);
-  const dayIncrements = new Map<string, ActorDayIncrement>();
-  for (const o of distinct) {
-    const inc = actorDayIncrementOf(o.row);
-    if (inc === null) continue;
-    const key = `${inc.actorId}\n${inc.day}`;
-    const prior = dayIncrements.get(key);
-    dayIncrements.set(key, prior === undefined ? inc : {
-      ...prior,
-      agentActions: prior.agentActions + inc.agentActions,
-      corroborated: prior.corroborated + inc.corroborated,
-    });
-  }
-  const totalsIds = [...new Set([...actorIncrements.map((i) => i.actorId), ...beneficiaryActs.map((b) => b.humanId)])];
-
   const rollup = new Map<string, Record<string, number>>();
   for (const o of fresh) {
     const day = consoleRollupDay(Number(o.row.timestamp));
@@ -363,9 +335,6 @@ export async function commitMeterBatch(db: Firestore, input: MeterBatchCommitInp
       .map((o) => o.key as MeterActKeyDoc),
   });
 
-  const keyPages = isPrivateFirestore(db) ? buildMeterKeyPages(batchHash, actorId,
-    fresh.filter(o => o.key && o.home !== 'page' && o.home !== 'none' && o.home !== 'batch').map(o => o.retainedKey ?? o.key!)) : [];
-  const pointers = new Map(keyPages.flatMap(({ id, page }) => Object.values(page.keys).map(key => [key.relay_pe_id, meterKeyPointer(key, id)] as const)));
   const tipRef = db.collection(METER_DEVICE_TIPS_COLLECTION).doc(batch.device_id);
   let networkCountable = new Map<string, boolean>();
   let committedReceipt = receipt;
@@ -409,6 +378,44 @@ export async function commitMeterBatch(db: Firestore, input: MeterBatchCommitInp
     }
     // The day this batch is anchored under, decided against the day's anchor record in this
     // transaction: a day whose close has begun takes no more batches.
+    // Read the same receipt slot that the durable webhook writes before its
+    // incumbent lookup. A concurrent change retries the entire seal.
+    const joined = input.relayAuthored ? fresh : await withGitHubConfirmations(db, txn, fresh);
+    const confirmed = new Set(joined.filter((o, i) => o !== fresh[i]).map(o => o.relayPeId));
+    const joinedDistinct = joined.filter(o => !repeats.has(o.relayPeId));
+    const joinedActs = joinedDistinct.filter(o => !isChainContinuityRecord(o.row));
+    // A takeover already has its second witness. Create the lift with the winning
+    // base claim and the demotion, so a failed transaction cannot leave either behind.
+    const topups = joined.flatMap(o => o.key && o.heldReason === null && (o.takeovers?.length || confirmed.has(o.relayPeId))
+      ? meterCorroborationClaims(o.key, o.row, o.legs, acceptedAtMs) : []);
+    // The per-actor totals the user-facing reads need (`actor-meter-totals.ts`): lifetime tiers,
+    // corroboration, a human's beneficiary acts by agent and chain-verified financial totals, plus
+    // the day counters the participation summary reads. Once per fresh act, like every total here.
+    // a chain-continuity record is not an act — it counts in no act total here
+    // (attestation tiers, a human's acts by agent), exactly as it counts in no work.* fact.
+    const actorIncrements = joinedActs
+      .map((o) => actorActIncrementOf(o.row, o.key?.facts ?? null, o.heldReason !== null))
+      .filter((inc): inc is ActorActIncrement => inc !== null);
+    const beneficiaryActs = joinedActs
+      .map((o) => beneficiaryOf(o.row))
+      .filter((b): b is { humanId: string; agentId: string } => b !== null);
+    const dayIncrements = new Map<string, ActorDayIncrement>();
+    for (const o of joinedDistinct) {
+      const inc = actorDayIncrementOf(o.row);
+      if (inc === null) continue;
+      const key = `${inc.actorId}\n${inc.day}`;
+      const prior = dayIncrements.get(key);
+      dayIncrements.set(key, prior === undefined ? inc : {
+        ...prior,
+        agentActions: prior.agentActions + inc.agentActions,
+        corroborated: prior.corroborated + inc.corroborated,
+      });
+    }
+    const totalsIds = [...new Set([...actorIncrements.map((i) => i.actorId), ...beneficiaryActs.map((b) => b.humanId)])];
+
+    const keyPages = isPrivateFirestore(db) ? buildMeterKeyPages(batchHash, actorId,
+      joined.filter(o => o.key && o.home !== 'page' && o.home !== 'none' && o.home !== 'batch').map(o => o.retainedKey ?? o.key!)) : [];
+    const pointers = new Map(keyPages.flatMap(({ id, page }) => Object.values(page.keys).map(key => [key.relay_pe_id, meterKeyPointer(key, id)] as const)));
     const anchorDay = await openMeterAnchorDay(txn, db, acceptedAtMs);
     const allocations = [...new Set(fresh.map(o => o.ordinalCounters).filter(a => a !== undefined))];
     for (const allocation of allocations) await allocation.inspect(txn);
@@ -444,12 +451,12 @@ export async function commitMeterBatch(db: Firestore, input: MeterBatchCommitInp
 
     const retainLocation = await prepareComplianceRetention(db, txn, retentionPlans, acceptedAtMs);
 
-    await prepareLocationCopyFence(db, txn, actorId, fresh.flatMap(o => [o.row, ...(o.key ? [o.key.row] : []), ...(o.retainedKey ? [o.retainedKey.row] : [])]), acceptedAtMs, false, retainLocation.actorDeadlines.get(actorId));
+    await prepareLocationCopyFence(db, txn, actorId, joined.flatMap(o => [o.row, ...(o.key ? [o.key.row] : []), ...(o.retainedKey ? [o.retainedKey.row] : [])]), acceptedAtMs, false, retainLocation.actorDeadlines.get(actorId));
 
     // ── writes ──
     retainLocation();
     for (const allocation of allocations) allocation.commit(txn);
-    for (const o of fresh) {
+    for (const o of joined) {
       if (o.key) {
         // : a single-lane act's row goes on the batch's act page (below), not in a
         // per-act key; a chain-continuity record keeps neither. A held act still keeps its
@@ -487,7 +494,7 @@ export async function commitMeterBatch(db: Firestore, input: MeterBatchCommitInp
         recordOutboundPairInTransaction(txn, db, { actorId, counterparty, atMs: acceptedAtMs });
       }
     }
-    for (const o of fresh) {
+    for (const o of joined) {
       aggregateWriter.applyRow(o.row as unknown as PEHistoryDocument, 1);
       if (o.home === 'batch') aggregateWriter.detachRetainedProjection(o.row as unknown as PEHistoryDocument);
     }

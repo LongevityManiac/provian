@@ -644,6 +644,7 @@ async function provenAccountsOf(
   db: Firestore,
   provider: ServiceInstallProvider,
   walletId: string,
+  provenByMs?: number,
 ): Promise<ProvenAccount[]> {
   if (!walletId) return [];
   const accounts: ProvenAccount[] = [];
@@ -652,6 +653,8 @@ async function provenAccountsOf(
     for (const doc of snap.docs) {
       const link = (doc.data() ?? {}) as Record<string, unknown>;
       if (link.wallet_id !== walletId || !await liveGitHubLink(db, link)) continue;
+      if (provenByMs !== undefined && (typeof link.verified_at !== 'number'
+        || !Number.isSafeInteger(link.verified_at) || link.verified_at > provenByMs)) continue;
       accounts.push({ accountId: link.github_id as string, keyHashes: gitHubLinkKeys(link) });
     }
     return accounts;
@@ -702,9 +705,10 @@ export async function provenAccountForKey(
   provider: ServiceInstallProvider,
   walletId: string,
   authorKey: NormalizedAuthorKey,
+  provenByMs?: number,
 ): Promise<string | null> {
   if (authorKey.type === 'signature_key' || authorKey.type === 'username') return null;
-  for (const account of await provenAccountsOf(db, provider, walletId)) {
+  for (const account of await provenAccountsOf(db, provider, walletId, provenByMs)) {
     if (!account.keyHashes.has(authorKey.hash)) continue;
     if (await accountHeldByOneWallet(db, provider, account.accountId, walletId)) return account.accountId;
   }
@@ -733,13 +737,14 @@ export async function resolveOwnerIdentityAttribution(
     forgeAccountId: string;
     ownerWalletId: string;
     candidates: AuthorKeyCandidate[];
+    provenByMs?: number;
   },
 ): Promise<ResolvedAuthorAttribution | null> {
   const keys = dedupeCandidates(params.candidates)
     .map(normalizeAuthorKey)
     .filter((key): key is NormalizedAuthorKey => key !== null);
   for (const authorKey of keys) {
-    const accountId = await provenAccountForKey(db, params.provider, params.ownerWalletId, authorKey);
+    const accountId = await provenAccountForKey(db, params.provider, params.ownerWalletId, authorKey, params.provenByMs);
     if (accountId === null) continue;
     const identity = await resolveOwnerWalletIdentity(db, params.ownerWalletId);
     if (!identity) return null;
@@ -801,6 +806,7 @@ export async function resolveAgentAuthorAttribution(
     forgeAccountId: string;
     sourceOwnerWalletId: string;
     candidates: AuthorKeyCandidate[];
+    provenByMs?: number;
   },
 ): Promise<ResolvedAuthorAttribution | null> {
   const normalized = dedupeCandidates(params.candidates)
@@ -823,6 +829,9 @@ export async function resolveAgentAuthorAttribution(
     if (data.author_key_type !== authorKey.type) continue;
     if (data.author_key !== authorKey.value) continue;
     if (data.status !== 'active') continue;
+    // A later registration or rebind cannot establish who witnessed an earlier delivery.
+    if (params.provenByMs !== undefined && (typeof data.verified_at !== 'number' || !Number.isSafeInteger(data.verified_at)
+      || data.verified_at <= 0 || data.verified_at > params.provenByMs)) continue;
     if (data.verified_by !== 'agent_wallet_signature' && data.verified_by !== 'repo_owner_capture') continue;
     const agentWalletId = stringField(data.agent_wallet_id);
     const agentId = stringField(data.agent_id) || agentWalletId;
@@ -831,7 +840,7 @@ export async function resolveAgentAuthorAttribution(
     // its own: the credited wallet must have proven the identity on the forge.
     // A mapping whose wallet no longer (or never) proved it attributes nothing.
     if (data.verified_by === 'agent_wallet_signature'
-      && !await identityProvenByWallet(db, params.provider, agentWalletId, authorKey)) continue;
+      && !await provenAccountForKey(db, params.provider, agentWalletId, authorKey, params.provenByMs)) continue;
 
     return {
       mode: 'verified_author_mapping',

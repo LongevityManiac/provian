@@ -1,3 +1,4 @@
+import { firstGitHubConfirmation } from '../witnesses/github-commit-receipt';
 import { createIndexedMeterClaim } from './pending-claim-index';
 import { FieldValue } from 'firebase-admin/firestore';
 import { accrualEndedAt } from '../pvt/accrual-end-line';
@@ -79,6 +80,7 @@ interface Observation {
   readonly nowMs: number;
   readonly status: string;
   readonly source?: string;
+  readonly githubTarget?: { actor: string; sha: string; hash: string };
 }
 
 /** Read before any writes. The caller combines actor totals and economic changes
@@ -86,7 +88,7 @@ interface Observation {
 export async function prepareMeterCorroboration(
   db: Firestore, txn: Transaction, input: Observation, aggregateWriter: EconomicAggregateWriter,
 ): Promise<{ countFor: string | null; write: () => number } | null> {
-  const source = input.source ?? input.corroboratingPeId;
+  let source = input.source ?? input.corroboratingPeId;
   const noop = { countFor: null, write: () => 0 };
   if (!RECOGNIZED.has(input.status)) return noop;
   const ref = privateRetentionCollection(db, METER_ACT_KEYS_COLLECTION).doc(input.incumbentPeId);
@@ -94,6 +96,14 @@ export async function prepareMeterCorroboration(
   if (!snap.exists) return null;
   const key = snap.data() as MeterActKeyDoc;
   const row = key.row as Record<string, unknown>;
+  if (input.githubTarget) {
+    const target = input.githubTarget;
+    if (key.pe_hash !== target.hash || key.actor_id !== target.actor || key.commit_sha !== target.sha) return noop;
+    const proof = await firstGitHubConfirmation(db, txn, key);
+    if (!proof) return noop;
+    input = {...input, nowMs: proof.at};
+    source = 'github:' + proof.source;
+  }
   // First observation wins.
   if (RECOGNIZED.has(String(row.corroboration_status ?? ''))) return noop;
   const recordedAt = typeof row.timestamp === 'number' ? row.timestamp : NaN;

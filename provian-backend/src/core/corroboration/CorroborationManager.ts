@@ -52,6 +52,8 @@ export interface BackendCorroborationInput {
   /** Stable identity for a durable forge delivery retry; ordinary callers stay unchanged. */
   peIdOverride?: string;
   timestampOverride?: number;
+  /** A verified non-introducing push is retried by its durable inbox on write failure. */
+  durableGitHubCommit?: string;
   /** Wallet ID for the PE owner */
   walletId: string;
   /** Agent ID for the PE owner */
@@ -104,7 +106,7 @@ async function readCorroborationTarget(
 /**
  * Emit a backend corroboration signal PE via the PE buffer.
  * Validates target PE exists, hash matches, and no self-corroboration.
- * Fire-and-forget - errors are logged but never thrown.
+ * Durable GitHub confirmation failures propagate to the inbox. Other callers are best effort.
  */
 export async function emitBackendCorroboration(
   deps: AgentBankDeps,
@@ -186,6 +188,9 @@ export async function emitBackendCorroboration(
           nowMs: now,
           status: mapSignalTypeToStatus(input.signalType),
           source: input.evidenceRef || evidenceHash,
+          ...(input.durableGitHubCommit ? { githubTarget: {
+            actor: input.walletId, sha: input.durableGitHubCommit, hash: input.targetPeHash,
+          }} : {}),
         });
       } else {
         await mutatePeHistoryRowWithAggregate(deps.db, input.targetPeId, {
@@ -195,6 +200,7 @@ export async function emitBackendCorroboration(
         }, { nowMs: now });
       }
     } catch (writeError) {
+      if (input.durableGitHubCommit) throw writeError;
       console.warn('[BackendCorroboration] target corroboration_status write failed (non-blocking):', writeError);
     }
 
@@ -202,6 +208,7 @@ export async function emitBackendCorroboration(
       `[BackendCorroboration] Emitted ${input.signalType} for PE ${input.targetPeId.slice(0, 12)}`,
     );
   } catch (err) {
+    if (input.durableGitHubCommit) throw err;
     console.warn('[BackendCorroboration] Failed to emit:', err);
   }
 }

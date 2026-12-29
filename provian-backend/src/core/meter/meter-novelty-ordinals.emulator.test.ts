@@ -556,6 +556,101 @@ suite('novelty ordinals are independent of batch partition (native Firestore)', 
       .flatMap(claim => claim.acts.map((act: {relay_pe_id: string}) => (claim.unit === 'topup' ? 'lift:' : 'base:') + act.relay_pe_id)).sort();
   }
 
+  it('a stored GitHub confirmation before a device batch pays only the increment once', async () => {
+    const d = await newDevice('ghReceipt'), sha = fp('ghReceipt').slice(0, 40);
+    const { rememberGitHubConfirmation } = await import('../witnesses/github-commit-receipt');
+    await rememberGitHubConfirmation(db, d.agentId, sha, 'prior', NOW - 90000);
+    await rememberGitHubConfirmation(db, d.agentId, sha, 'first', NOW - 3000);
+    await rememberGitHubConfirmation(db, d.agentId, sha, 'mirror', NOW - 1000);
+    const [id] = await landCommits(d, [sha, sha]);
+    expect(await payable(d)).toEqual(['base:' + id, 'lift:' + id]);
+    expect(await rowOf(id)).toMatchObject({corroboration_status: 'service_grant_attested', corroboration_received_at: NOW - 3000});
+  });
+
+  it('racing GitHub mirrors and a fresh device seal converge on the same payable increment', async () => {
+    const {rememberGitHubConfirmation} = await import('../witnesses/github-commit-receipt');
+    const {findPEsByCommitSha} = await import('../witnesses/pe-lookup');
+    const {recordMeterIncumbentCorroboration} = await import('./meter-corroboration');
+    const d = await newDevice('githubRace'), sha = fp('githubRace').slice(0, 40);
+    const deliver = async (delivery: string) => {
+      await rememberGitHubConfirmation(db, d.agentId, sha, delivery, NOW);
+      for (const m of await findPEsByCommitSha(db, sha, 'github')) {
+        if (m.userId !== d.agentId) continue;
+        await recordMeterIncumbentCorroboration(db, {
+          incumbentPeId: m.envelopeId, corroboratingPeId: delivery, nowMs: NOW,
+          githubTarget: {actor: m.userId, hash: m.hash, sha}, status: 'service_grant_attested',
+        });
+      }
+    };
+    const [[id]] = await Promise.all([landCommits(d, [sha]), deliver('master'), deliver('prod')]);
+    expect(await payable(d)).toEqual(['base:' + id, 'lift:' + id]);
+    await deliver('prod');
+    expect(await payable(d)).toEqual(['base:' + id, 'lift:' + id]);
+    const active = (await db.collection('meter_pending_claims_v1').get()).docs.map(s => s.data())
+      .filter(c => c.actor_id === d.agentId && c.state !== 'void');
+    expect(active.map(c => [c.unit, c.record_points_atomic]).sort())
+      .toEqual([['topup', '60000000000000000'], ['window', '240000000000000000']]);
+    const batch = (await db.collection('meter_batches_v1').doc(active[0].batch_hash).get()).data();
+    expect(batch?.topup_claim_keys).toEqual([active.find(c => c.unit === 'topup')!.claim_key]);
+  });
+
+  it.each(['wrong actor', 'wrong commit', 'before work', 'expired', 'held', 'aborted', 'device first'])(
+    'a non-introducing confirmation respects the device act boundary (%s)', async mode => {
+      const {rememberGitHubConfirmation} = await import('../witnesses/github-commit-receipt');
+      const {recordMeterIncumbentCorroboration} = await import('./meter-corroboration');
+      const {ingestMeterBatch} = await import('./meter-ingest');
+      const d = await newDevice('gh' + fp(mode).slice(0, 8)), sha = fp('gh' + mode).slice(0, 40);
+      const remember = () => rememberGitHubConfirmation(db, mode === 'wrong actor' ? 'elsewhere' : d.agentId,
+        mode === 'wrong commit' ? 'b'.repeat(40) : sha, 'first', mode === 'before work' ? NOW - 60001 : NOW);
+      if (mode !== 'device first') await remember();
+      const batch = batchOf(d, [commitPeOf(d, 0, sha)], NOW);
+      const lane = await laneFor(d, true, NOW);
+      const receive = async () => {
+        const r = await ingestMeterBatch(db, lane, batch, NOW);
+        expect(r.status).toBe(201);
+        return (r.body as import('./meter-store').MeterBatchReceipt).acts[0].relay_pe_id;
+      };
+      if (mode === 'aborted') {
+        const fail = {...lane, txnHooks: () => [{read: async () => {}, write: () => { throw Error('abort seal'); }}]};
+        await expect(ingestMeterBatch(db, fail, batch, NOW)).rejects.toThrow('abort seal');
+        expect(await payable(d)).toEqual([]);
+      }
+      if (mode === 'expired') {
+        // Check the exclusive horizon even if Firestore TTL has not deleted the marker.
+        const {withGitHubConfirmations} = await import('../witnesses/github-commit-receipt');
+        const {attestationEnhancementWindowMsFor} = await import('../pvt/policy/monetary-accounting');
+        const time = NOW - attestationEnhancementWindowMsFor(NOW);
+        const id = await receive();
+        const key = (await db.collection('meter_act_keys_v1').doc(id).get()).data()!;
+        const copy = {...key as import('./meter-act-key').MeterActKeyDoc, timestamp: time, row: {...key.row, timestamp: time, corroboration_status: 'none'}};
+        const act = {...(await import('./meter-seal')).outcomeFromKey(copy, false), key: copy};
+        const checked = await db.runTransaction(tx => withGitHubConfirmations(db, tx, [act]));
+        expect(checked[0]).toBe(act);
+        return;
+      }
+      const id = mode === 'held' ? await heldForPayee(receive) : await receive();
+      if (mode === 'held') {
+        expect(await payable(d)).toEqual([]);
+        const {retryHeldActPayees} = await import('../pvt/held-act-recovery');
+        await retryHeldActPayees(db, {nowMs: NOW + 1000});
+        await retryHeldActPayees(db, {nowMs: NOW + 2000});
+      }
+      if (mode === 'device first') {
+        await remember();
+        const key = (await db.collection('meter_act_keys_v1').doc(id).get()).data()!;
+        const target = {actor: d.agentId, sha, hash: key.pe_hash};
+        const input = {incumbentPeId: id, corroboratingPeId: 'github', status: 'service_grant_attested', nowMs: NOW + 1000};
+        for (const bad of [{actor: 'wrong'}, {sha: 'wrong'}, {hash: 'wrong'}]) {
+          expect(await recordMeterIncumbentCorroboration(db, {...input, githubTarget: {...target, ...bad}})).toEqual({topups: 0});
+        }
+        for (const topups of [1, 0]) expect(await recordMeterIncumbentCorroboration(db, {...input, githubTarget: target})).toEqual({topups});
+        expect((await rowOf(id))?.corroboration_received_at).toBe(NOW);
+      }
+      expect((await ingestMeterBatch(db, lane, batch, NOW + 2000)).status).toBe(200);
+      const earns = ['device first', 'held', 'aborted'].includes(mode);
+      expect(await payable(d)).toEqual(earns ? ['base:' + id, 'lift:' + id] : ['base:' + id]);
+    });
+
   it.each(['deviceFirst', 'forgeFirst', 'heldFirst', 'heldTakeover'])(
     'the same commit earns its base and one independent witness lift (%s)', async order => {
       const { retryHeldActPayees } = await import('../pvt/held-act-recovery');

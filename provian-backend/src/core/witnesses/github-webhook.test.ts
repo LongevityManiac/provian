@@ -739,6 +739,40 @@ describe('handleGitHubWebhook - status code matrix', () => {
     expect(creditedToOwner).toBe(false);
   });
 
+  it.each(['verified', 'unmapped', 'missing flag', 'invalid signature', 'late mapping'])(
+    'only a verified non-introducing durable push leaves a private confirmation (%s)', async mode => {
+      const {deps, store, enqueued} = makeFakeDeps();
+      await createServiceInstall(deps.db, { user_id: 'user_1', provider: 'github', installation_id: '42' });
+      seedOwnerWallet(store, 'user_1');
+      const before = Date.now();
+      if (mode !== 'late mapping') {
+        const first = JSON.stringify(makePushPayload());
+        await handleGitHubWebhook(deps, {rawBody: first, signatureHeader: signPayload(first, CONFIG_ENABLED.webhookSecret!),
+          eventType: 'push', deliveryId: 'earlier', config: CONFIG_ENABLED});
+        enqueued.length = 0;
+      } else {
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
+      const sha = 'a'.repeat(40);
+      const head = {id: sha, author: {username: mode === 'unmapped' ? 'unrelated' : 'octocat'},
+        ...(mode === 'missing flag' ? {} : {distinct: false})};
+      const body = JSON.stringify(makePushPayload({after: sha, head_commit: head, commits: [head]}));
+      const result = await handleGitHubWebhook(deps, {
+        rawBody: body, signatureHeader: signPayload(body, mode === 'invalid signature' ? 'wrong' : CONFIG_ENABLED.webhookSecret!),
+        eventType: 'push', deliveryId: 'private-receipt', config: CONFIG_ENABLED,
+        durable: {receivedAt: mode === 'late mapping' ? before : Date.now(), prepared: () => undefined, preparePE: async () => { throw Error('unexpected act'); }},
+      });
+      expect(result.status).toBe(mode === 'invalid signature' ? 401 : 200);
+      expect(enqueued).toHaveLength(0);
+      const rows = [...(store.get('github_webhook_inbox_v1')?.values() ?? [])];
+      expect(rows).toHaveLength(mode === 'verified' ? 1 : 0);
+      if (mode === 'verified') {
+        expect(rows[0]).toMatchObject({kind: 'github-receipt-v1', status: 'done'});
+        expect(rows[0]).not.toHaveProperty('available_at');
+        expect(JSON.stringify(rows)).not.toMatch(/octocat|user_1|private-receipt|a{40}/);
+      }
+    });
+
   it('auto-captures the repo owner (User install) so their own commit credits them with no prior mapping', async () => {
     const { deps, enqueued, store } = makeFakeDeps();
     await createServiceInstall(deps.db, { user_id: 'user_1', provider: 'github', installation_id: '42' });

@@ -60,6 +60,21 @@ describe('resolveTargetPeHash', () => {
 });
 
 describe('emitBackendCorroboration - validates against pe_history.peHash', () => {
+  it('returns a failed metered target update to the durable GitHub worker for retry', async () => {
+    const fs = createFakeFirestore();
+    fs.store.set('meter_act_keys_v1/pe_target', {pe_hash: 'realhash', actor_id: 'actor', row: {}});
+    const meter = await import('../meter/meter-corroboration');
+    const write = jest.spyOn(meter, 'recordMeterIncumbentCorroboration').mockRejectedValueOnce(Error('write failed'));
+    try {
+      await expect(emitBackendCorroboration(depsFor(fs), {
+        targetPeId: 'pe_target', targetPeHash: 'realhash', signalType: 'github_webhook_attestation',
+        corroboratingParty: 'github_app', evidence: 'delivery', evidenceRef: 'receipt', walletId: 'actor',
+        agentId: 'actor', actorAddress: '', durableGitHubCommit: 'a'.repeat(40),
+      })).rejects.toThrow('write failed');
+      expect(mockGeneratePE).toHaveBeenCalledTimes(1);
+    } finally { write.mockRestore(); }
+  });
+
   it('emits the corroboration PE and upgrades the target when the real peHash matches', async () => {
     const fs = createFakeFirestore();
     // Production-shaped pe_history doc: canonical hash lives under `peHash`,

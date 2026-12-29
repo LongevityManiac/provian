@@ -56,6 +56,7 @@ import {
   resolveOwnerIdentityAttribution,
   type AuthorKeyCandidate,
 } from '../agent-attribution/author-mappings';
+import { rememberGitHubConfirmation } from './github-commit-receipt';
 import { claimForgeCommit, deliveryHolderKey, forgeCommitHolderPe, recordForgeCommitPe } from './forge-commit-ledger';
 import { holdForgePushRange, type ForgePushRangeRecord, type ForgePushRangeStep } from './forge-push-ranges';
 import * as githubPushRange from './github-push-range';
@@ -700,12 +701,22 @@ export async function handleGitHubWebhook(
       const outcome = await recordGitHubWitness(context, event, candidates, event.commitSha,
         isUnmappedGitHubBot('push', { head_commit: event.commit }), event.distinct);
       if (outcome.kind === 'recorded') recorded.push({ commit_sha: event.commitSha, pe_id: outcome.peId, pe_hash: outcome.peHash });
-      if (outcome.kind === 'not_introduced') notIntroduced += 1;
+      if (outcome.kind === 'not_introduced') {
+        notIntroduced += 1;
+        // GitHub can report the same new work as already present on both
+        // branches of an atomic push. No forge act. Retain only a verified
+        // author match, never the installation-owner fallback.
+        if (!outcome.resolved || event.commit.distinct !== false) continue;
+        if (input.durable && input.deliveryId) {
+          if (!Number.isSafeInteger(input.durable.receivedAt) || !Number.isSafeInteger(install.installed_at)
+            || install.installed_at > input.durable.receivedAt) continue;
+          await rememberGitHubConfirmation(deps.db, outcome.ownerId, event.commitSha, input.deliveryId, input.durable.receivedAt);
+        }
+      }
       if (outcome.kind === 'already_witnessed') alreadyWitnessed += 1;
-      // Corroboration of the same owner's other PEs fires for every commit the
-      // push lists, minted here or not: it is a mint-free signal, never suppressed.
+      // A corroborating push can confirm another witness without introducing an act.
       await corroborateGitHubCommit(context, event.commitSha,
-        outcome.kind === 'recorded' ? outcome.peId : undefined, outcome.ownerId);
+        outcome.kind === 'recorded' ? outcome.peId : undefined, outcome.ownerId, outcome.kind === 'not_introduced' && !!input.durable);
     }
     if (recorded.length === 0) {
       const reason = push.events.length === 0 || notIntroduced === push.events.length
@@ -887,7 +898,7 @@ type CommitWitnessOutcome =
   | { readonly kind: 'recorded'; readonly peId: string; readonly peHash: string | undefined; readonly ownerId: string }
   | { readonly kind: 'already_witnessed'; readonly ownerId: string }
   | { readonly kind: 'unmapped'; readonly ownerId: string }
-  | { readonly kind: 'not_introduced'; readonly ownerId: string };
+  | { readonly kind: 'not_introduced'; readonly ownerId: string; readonly resolved: boolean };
 
 /**
  * Attribute one witness (a pushed commit, a merge, or a generic event) and record
@@ -906,6 +917,7 @@ async function recordGitHubWitness(
   const { deps, input, install, installationId, repoOwner } = context;
   const preparedPE = input.durable?.prepared(durableKey);
 
+  const provenByMs = !introduced ? input.durable?.receivedAt : undefined;
   // Resolve the exact commit's author, or the signed human sender for a shared
   // hosted author. The repository owner only supplies the mapping scope.
   let attribution = repoOwner
@@ -913,7 +925,7 @@ async function recordGitHubWitness(
       provider: PROVIDER,
       forgeAccountId: repoOwner.id,
       sourceOwnerWalletId: install.user_id,
-      candidates,
+      candidates, provenByMs,
     })
     : null;
 
@@ -941,7 +953,7 @@ async function recordGitHubWitness(
         provider: PROVIDER,
         forgeAccountId: repoOwner.id,
         sourceOwnerWalletId: install.user_id,
-        candidates,
+        candidates, provenByMs,
       });
     }
   }
@@ -950,11 +962,12 @@ async function recordGitHubWitness(
   // credits them. Only the owner's own proven keys match.
   if (repoOwner && !attribution) {
     attribution = await resolveOwnerIdentityAttribution(deps.db, {
-      provider: PROVIDER, forgeAccountId: repoOwner.id, ownerWalletId: install.user_id, candidates,
+      provider: PROVIDER, forgeAccountId: repoOwner.id, ownerWalletId: install.user_id, candidates, provenByMs,
     });
   }
   const ownerId = preparedPE?.agentId ?? attribution?.agentId ?? install.user_id;
-  if (!introduced) return { kind: 'not_introduced', ownerId };
+  if (!introduced) return { kind: 'not_introduced', ownerId, resolved: !!attribution && !preparedPE
+    && (attribution.verifiedBy !== 'repo_owner_capture' || attribution.agentWalletId === install.user_id) };
 
   if (!attribution && !preparedPE) {
     // No attributable author — hold, do not mint. Ack 200 so GitHub stops retrying;
@@ -1081,6 +1094,7 @@ async function corroborateGitHubCommit(
   commitSha: string,
   peId: string | undefined,
   attributedOwner: string,
+  durableConfirmation = false,
 ): Promise<void> {
   const { deps, input } = context;
   const matches = await findPEsByCommitSha(deps.db, commitSha, PROVIDER);
@@ -1092,6 +1106,7 @@ async function corroborateGitHubCommit(
       targetPeId: match.envelopeId,
       targetPeHash: match.hash,
       signalType: 'github_webhook_attestation',
+      ...(durableConfirmation ? { durableGitHubCommit: commitSha } : {}),
       corroboratingParty: 'github_app',
       evidence: `delivery=${input.deliveryId},commit=${commitSha}`,
       evidenceRef: input.deliveryId as string,
