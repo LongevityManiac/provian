@@ -15,6 +15,13 @@ const root = resolve(__dirname, '../../..');
 const pkg = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')) as { dependencies: Record<string, string>; devDependencies: Record<string, string> };
 const en = JSON.parse(readFileSync(resolve(root, 'src/i18n/locales/en.json'), 'utf8')) as Record<string, unknown>;
 
+it('shows WalletKit attribution and the complete bundled license', () => {
+    const kit = OSS_NOTICES.find(item => item.name === '@reown/walletkit');
+    expect(kit).toBeDefined();
+    const license = readFileSync(resolve(root, 'node_modules/@reown/walletkit/LICENSE.md'), 'utf8').trim();
+    expect(noticeText(kit!)).toBe('Portions © 2025 Reown, Inc. All Rights Reserved\n\n' + license);
+});
+
 function noticeProblems(notices: readonly OssNotice[], texts: readonly string[]): string[] {
     const out: string[] = [];
     const seen = new Set<string>();

@@ -65,6 +65,8 @@ node "$REPO_ROOT/scripts/android-version-ledger.mjs" check "$VERSION_CODE"
 export EXPO_PUBLIC_DISTRIBUTION="$CHANNEL"
 EXPO_PUBLIC_BUILD_PROVENANCE="$(node "$REPO_ROOT/scripts/bundle-provenance.mjs" stamp "$CHANNEL")"
 export EXPO_PUBLIC_BUILD_PROVENANCE
+EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID="$(node "$REPO_ROOT/scripts/bundle-provenance.mjs" walletconnect-project-id)"
+export EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID
 # Metro's cache and Gradle's bundle outputs are independent. Missing outputs plus no build cache
 # force the bundle task to execute for this source/channel, rather than restore earlier bytes.
 rm -rf "$ANDROID_DIR/app/build/generated/assets/react/release" \

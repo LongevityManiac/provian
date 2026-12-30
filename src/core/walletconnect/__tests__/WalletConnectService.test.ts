@@ -34,7 +34,7 @@ const {
     mockDisconnectSession,
     mockRespondSessionRequest,
     mockGetActiveSessions,
-    mockWeb3WalletOn,
+    mockWalletKitOn,
     mockSignMessage,
     mockSignTypedData,
     mockSigningKeySign,
@@ -55,7 +55,7 @@ const {
         mockDisconnectSession: vi.fn().mockResolvedValue(undefined),
         mockRespondSessionRequest: vi.fn().mockResolvedValue(undefined),
         mockGetActiveSessions: vi.fn().mockReturnValue({}),
-        mockWeb3WalletOn: vi.fn().mockImplementation((event: string, handler: Handler) => {
+        mockWalletKitOn: vi.fn().mockImplementation((event: string, handler: Handler) => {
             if (event === 'session_proposal') captured.sessionProposal = handler;
             if (event === 'session_request') captured.sessionRequest = handler;
             if (event === 'session_delete') captured.sessionDelete = handler;
@@ -267,10 +267,10 @@ vi.mock('@walletconnect/core', () => ({
     },
 }));
 
-vi.mock('@walletconnect/web3wallet', () => ({
-    Web3Wallet: {
+vi.mock('@reown/walletkit', () => ({
+    WalletKit: {
         init: vi.fn().mockResolvedValue({
-            on: mockWeb3WalletOn,
+            on: mockWalletKitOn,
             approveSession: mockApproveSession,
             rejectSession: mockRejectSession,
             disconnectSession: mockDisconnectSession,
@@ -332,7 +332,8 @@ const ALLOW_PERMIT_VERDICT = {
 function resetServiceState(): void {
     /* eslint-disable @typescript-eslint/no-explicit-any */
     const svc = WalletConnectService as any;
-    svc.web3wallet = null;
+    svc.walletKit = null;
+    svc.initializing = null;
     svc.sessions = new Map();
     svc.pendingRequests = new Map();
     svc.strongShownAtMs = new Map();
@@ -442,10 +443,10 @@ describe('WalletConnectService', () => {
             wait: vi.fn().mockResolvedValue({ status: 1, hash: '0xtxhash123' }),
         });
 
-        // Re-wire the Web3Wallet.init mock (clearAllMocks wipes it)
-        const { Web3Wallet } = await import('@walletconnect/web3wallet');
-        vi.mocked(Web3Wallet.init).mockResolvedValue({
-            on: mockWeb3WalletOn,
+        // Re-wire the WalletKit.init mock (clearAllMocks wipes it)
+        const { WalletKit } = await import('@reown/walletkit');
+        vi.mocked(WalletKit.init).mockResolvedValue({
+            on: mockWalletKitOn,
             approveSession: mockApproveSession,
             rejectSession: mockRejectSession,
             disconnectSession: mockDisconnectSession,
@@ -548,6 +549,24 @@ describe('WalletConnectService', () => {
             await expect(WalletConnectService.pair('wc:expired@2')).rejects.toThrow(
                 'Pairing expired'
             );
+        });
+
+        it('restores once when pairing and the screen initialize concurrently', async () => {
+            const { WalletKit } = await import('@reown/walletkit');
+            await Promise.all([WalletConnectService.initialize(), WalletConnectService.pair('wc:concurrent@2')]);
+            expect(WalletKit.init).toHaveBeenCalledTimes(1);
+            expect(mockGetActiveSessions).toHaveBeenCalledTimes(1);
+            expect(mockCorePairingPair).toHaveBeenCalledTimes(1);
+        });
+
+        it('can retry initialization without clearing the session store after a transient failure', async () => {
+            const { WalletKit } = await import('@reown/walletkit');
+            vi.mocked(WalletKit.init).mockRejectedValueOnce(new Error('offline'));
+            await expect(WalletConnectService.initialize()).rejects.toThrow('offline');
+            expect(WalletConnectService.isInitialized()).toBe(false);
+            await WalletConnectService.initialize();
+            expect(WalletKit.init).toHaveBeenCalledTimes(2);
+            expect(mockGetActiveSessions).toHaveBeenCalledTimes(1);
         });
 
         it('initialize is idempotent - second call is a no-op', async () => {

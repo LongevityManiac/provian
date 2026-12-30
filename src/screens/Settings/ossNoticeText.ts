@@ -3,7 +3,8 @@ import type { OssNotice, OssPlatform } from './ossNoticeTypes';
 
 /** The license text shown for a notice, or null when the component ships no license file. */
 export function noticeText(notice: OssNotice, texts: readonly string[] = OSS_LICENSE_TEXTS): string | null {
-    return Number.isInteger(notice.text) && notice.text >= 0 && notice.text < texts.length ? texts[notice.text] : null;
+    const text = Number.isInteger(notice.text) && notice.text >= 0 && notice.text < texts.length ? texts[notice.text] : null;
+    return text && notice.name === '@reown/walletkit' ? 'Portions © 2025 Reown, Inc. All Rights Reserved\n\n' + text : text;
 }
 
 /**

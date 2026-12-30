@@ -10,6 +10,8 @@ node "$REPO_ROOT/scripts/generate-protocol-proof.mjs"
 export EXPO_PUBLIC_DISTRIBUTION=ios
 EXPO_PUBLIC_BUILD_PROVENANCE="$(node scripts/bundle-provenance.mjs stamp ios)"
 export EXPO_PUBLIC_BUILD_PROVENANCE
+EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID="$(node "$REPO_ROOT/scripts/bundle-provenance.mjs" walletconnect-project-id)"
+export EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID
 export FORCE_BUNDLING=1
 export EXTRA_PACKAGER_ARGS=--reset-cache
 unset SKIP_BUNDLING

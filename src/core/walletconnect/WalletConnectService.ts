@@ -6,8 +6,7 @@ import { withBiometricAction, assertBiometricAction, type BiometricAction } from
 import { translate } from '../../i18n/translate';
 import '@walletconnect/react-native-compat';
 import { Core } from '@walletconnect/core';
-import { Web3Wallet, Web3WalletTypes, IWeb3Wallet } from '@walletconnect/web3wallet';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { WalletKit, type WalletKitTypes, type IWalletKit } from '@reown/walletkit';
 import { ethers } from 'ethers';
 import SeedManager from '../wallet/SeedManager';
 import ProvenanceEnvelopeManager from '../provenance/ProvenanceEnvelopeManager';
@@ -255,7 +254,7 @@ function describePermitIntent(permit: DecodedPermit, dappName: string): string {
 }
 
 /**
- * WalletConnect v2 Service - Real Web3Wallet Integration
+ * WalletConnect v2 Service - Real WalletKit Integration
  *
  * Signs using SeedManager-derived secp256k1 keys (BIP-44 m/44'/60'/0'/0/0).
  * Supports personal_sign, eth_signTypedData(_v4), and eth_sendTransaction.
@@ -264,7 +263,7 @@ function describePermitIntent(permit: DecodedPermit, dappName: string): string {
  */
 class WalletConnectService {
     private static instance: WalletConnectService;
-    private web3wallet: IWeb3Wallet | null = null;
+    private walletKit: IWalletKit | null = null;
     private sessions: Map<string, WCSession> = new Map();
     private recoveryOperations = new Map<number, { request: WCRequest; operationId: string }>();
     private pendingRequests: Map<number, WCRequest> = new Map();
@@ -272,7 +271,8 @@ class WalletConnectService {
     private strongShownAtMs: Map<number, number> = new Map();
     private eventHandlers: Map<EventType, EventHandler[]> = new Map();
     private initialized = false;
-    private pendingProposal: Web3WalletTypes.SessionProposal | null = null;
+    private initializing: Promise<void> | null = null;
+    private pendingProposal: WalletKitTypes.SessionProposal | null = null;
 
     private constructor() {}
 
@@ -285,7 +285,15 @@ class WalletConnectService {
 
     async initialize(): Promise<void> {
         if (this.initialized) return;
+        // A deep link and the screen can start together. Only one client may
+        // restore the shared session store and attach request listeners.
+        if (!this.initializing) {
+            this.initializing = this.startClient().finally(() => { this.initializing = null; });
+        }
+        return this.initializing;
+    }
 
+    private async startClient(): Promise<void> {
         if (!PROJECT_ID) {
             throw new Error(
                 'WalletConnect Project ID not configured. ' +
@@ -298,8 +306,8 @@ class WalletConnectService {
                 projectId: PROJECT_ID,
             });
 
-            this.web3wallet = await Web3Wallet.init({
-                core: core as unknown as Web3WalletTypes.Options['core'],
+            this.walletKit = await WalletKit.init({
+                core,
                 metadata: {
                     name: 'Provian Wallet',
                     description: translate('legal.brandTagline', 'The Trust Layer for the Intelligence Economy'),
@@ -323,15 +331,15 @@ class WalletConnectService {
     }
 
     private setupEventListeners(): void {
-        if (!this.web3wallet) return;
+        if (!this.walletKit) return;
 
-        this.web3wallet.on('session_proposal', async (proposal) => {
+        this.walletKit.on('session_proposal', async (proposal) => {
             console.log('[WalletConnect] Session proposal received:', proposal.id);
             this.pendingProposal = proposal;
             this.emit('session_proposal', proposal);
         });
 
-        this.web3wallet.on('session_request', async (event) => {
+        this.walletKit.on('session_request', async (event) => {
             console.log('[WalletConnect] Session request:', event.params.request.method);
             const request = this.eventToRequest(event);
 
@@ -341,7 +349,7 @@ class WalletConnectService {
             if (!(SUPPORTED_METHODS as readonly string[]).includes(request.method)) {
                 console.warn('[WalletConnect] Rejecting unsupported method:', request.method);
                 try {
-                    await this.web3wallet!.respondSessionRequest({
+                    await this.walletKit!.respondSessionRequest({
                         topic: request.topic,
                         response: {
                             id: request.id,
@@ -362,7 +370,7 @@ class WalletConnectService {
             // before the user is ever prompted, and sealed as a denied PE.
             try { await currentProtocolDeployment(); }
             catch {
-                await this.web3wallet!.respondSessionRequest({ topic: request.topic, response: {
+                await this.walletKit!.respondSessionRequest({ topic: request.topic, response: {
                     id: request.id, jsonrpc: '2.0', error: { code: 4001, message: 'Current protocol deployment could not be verified.' },
                 } });
                 return;
@@ -373,7 +381,7 @@ class WalletConnectService {
                 await this.recordDeniedPE('approve', request, `provian_reserved_message:${reserved.reason}`, 100)
                     .catch((e) => console.error('[WalletConnect] Failed to record reserved-message deny PE:', e));
                 try {
-                    await this.web3wallet!.respondSessionRequest({
+                    await this.walletKit!.respondSessionRequest({
                         topic: request.topic,
                         response: {
                             id: request.id,
@@ -391,7 +399,7 @@ class WalletConnectService {
             this.emit('session_request', request);
         });
 
-        this.web3wallet.on('session_delete', async (event) => {
+        this.walletKit.on('session_delete', async (event) => {
             console.log('[WalletConnect] Session deleted:', event.topic);
             this.sessions.delete(event.topic);
             await this.persistSessions();
@@ -427,14 +435,12 @@ class WalletConnectService {
     // =========================================================================
 
     async pair(uri: string): Promise<void> {
-        if (!this.web3wallet) {
-            await this.initialize();
-        }
+        await this.initialize();
         if (!uri.startsWith('wc:')) {
             throw new Error('Invalid WalletConnect URI. Must start with "wc:"');
         }
         try {
-            await this.web3wallet!.core.pairing.pair({ uri });
+            await this.walletKit!.core.pairing.pair({ uri });
             console.log('[WalletConnect] Pairing initiated');
         } catch (error) {
             console.error('[WalletConnect] Pairing failed:', error);
@@ -446,12 +452,12 @@ class WalletConnectService {
     // Session management
     // =========================================================================
 
-    getPendingProposal(): Web3WalletTypes.SessionProposal | null {
+    getPendingProposal(): WalletKitTypes.SessionProposal | null {
         return this.pendingProposal;
     }
 
     async approveSession(proposalId: number, address: string, biometricAction?: BiometricAction): Promise<WCSession> {
-        if (!this.web3wallet) throw new Error('WalletConnect not initialized');
+        if (!this.walletKit) throw new Error('WalletConnect not initialized');
 
         // Build supported chains from active EVM config
         const activeChains = getActiveChains();
@@ -473,7 +479,7 @@ class WalletConnectService {
             ? this.pendingProposal.params
             : undefined;
 
-        const session = await this.web3wallet.approveSession({
+        const session = await this.walletKit.approveSession({
             id: proposalId,
             namespaces,
         });
@@ -522,9 +528,9 @@ class WalletConnectService {
     }
 
     async rejectSession(proposalId: number): Promise<void> {
-        if (!this.web3wallet) throw new Error('WalletConnect not initialized');
+        if (!this.walletKit) throw new Error('WalletConnect not initialized');
 
-        await this.web3wallet.rejectSession({
+        await this.walletKit.rejectSession({
             id: proposalId,
             reason: {
                 code: 4001,
@@ -535,10 +541,10 @@ class WalletConnectService {
     }
 
     async disconnectSession(topic: string): Promise<void> {
-        if (!this.web3wallet) throw new Error('WalletConnect not initialized');
+        if (!this.walletKit) throw new Error('WalletConnect not initialized');
 
         try {
-            await this.web3wallet.disconnectSession({
+            await this.walletKit.disconnectSession({
                 topic,
                 reason: {
                     code: 6000,
@@ -1426,7 +1432,7 @@ class WalletConnectService {
     async approveRequest(requestId: number, biometricAction?: BiometricAction, confirmation?: StrongConfirmation): Promise<string> {
         const request = this.pendingRequests.get(requestId);
         if (!request) throw new Error('Request not found');
-        if (!this.web3wallet && !this.recoveryOperation(request)) throw new Error('WalletConnect not initialized');
+        if (!this.walletKit && !this.recoveryOperation(request)) throw new Error('WalletConnect not initialized');
 
         let result: string;
         try {
@@ -1462,7 +1468,7 @@ class WalletConnectService {
             const typedData = Array.isArray(request.params) ? (request.params as unknown[])[1] : undefined;
             void markHistoryRescanDue({ signedAtMs, untilMs: permitRescanUntilMs(typedData, signedAtMs) });
         }
-        if (!this.recoveryOperation(request)) await this.web3wallet!.respondSessionRequest({
+        if (!this.recoveryOperation(request)) await this.walletKit!.respondSessionRequest({
             topic: request.topic,
             response: {
                 id: requestId,
@@ -1492,7 +1498,7 @@ class WalletConnectService {
      * rejection from here so it can never mask the original failure.
      */
     private async respondRequestError(request: WCRequest, error: unknown): Promise<void> {
-        if (!this.web3wallet || this.recoveryOperation(request) !== undefined) return;
+        if (!this.walletKit || this.recoveryOperation(request) !== undefined) return;
         const isUserRejection =
             error instanceof WalletConnectPolicyError
             || error instanceof StrongConfirmationRequiredError
@@ -1500,7 +1506,7 @@ class WalletConnectService {
             || error instanceof ProvianReservedMessageError;
         const code = isUserRejection ? 4001 : -32000;
         const message = englishErrorMessage(error, 'Request failed');
-        await this.web3wallet!.respondSessionRequest({
+        await this.walletKit!.respondSessionRequest({
             topic: request.topic,
             response: {
                 id: request.id,
@@ -1513,9 +1519,9 @@ class WalletConnectService {
     async rejectRequest(requestId: number, message = 'User rejected the request'): Promise<void> {
         const request = this.pendingRequests.get(requestId);
         if (!request) throw new Error('Request not found');
-        if (!this.web3wallet && !this.recoveryOperation(request)) throw new Error('WalletConnect not initialized');
+        if (!this.walletKit && !this.recoveryOperation(request)) throw new Error('WalletConnect not initialized');
 
-        if (!this.recoveryOperation(request)) await this.web3wallet!.respondSessionRequest({
+        if (!this.recoveryOperation(request)) await this.walletKit!.respondSessionRequest({
             topic: request.topic,
             response: {
                 id: requestId,
@@ -1536,8 +1542,8 @@ class WalletConnectService {
     // Helpers
     // =========================================================================
 
-    private eventToRequest(event: Web3WalletTypes.SessionRequest): WCRequest {
-        const session = this.web3wallet?.engine.signClient.session.get(event.topic);
+    private eventToRequest(event: WalletKitTypes.SessionRequest): WCRequest {
+        const session = this.walletKit?.engine.signClient.session.get(event.topic);
         return {
             id: event.id,
             topic: event.topic,
@@ -1555,8 +1561,8 @@ class WalletConnectService {
     private async loadPersistedSessions(): Promise<void> {
         try {
             // Sync with the SDK's active sessions
-            if (this.web3wallet) {
-                const activeSessions = this.web3wallet.getActiveSessions();
+            if (this.walletKit) {
+                const activeSessions = this.walletKit.getActiveSessions();
                 for (const [topic, session] of Object.entries(activeSessions)) {
                     this.sessions.set(topic, {
                         topic,

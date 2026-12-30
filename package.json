@@ -11,7 +11,6 @@
     }
   },
   "overrides": {
-    "elliptic": "6.6.1",
     "tar": "8.2.3",
     "ws@8": "8.23.0",
     "ws@7": "7.5.14",
@@ -31,6 +30,12 @@
     "minimatch@10": "11.0.30",
     "@solana/web3.js": {
       "jayson": "5.1.0"
+    },
+    "@reown/walletkit": {
+      "@walletconnect/core": "2.23.4",
+      "@walletconnect/types": "2.23.4",
+      "@walletconnect/utils": "2.23.4",
+      "@walletconnect/sign-client": "2.23.4"
     },
     "ua-parser-js@0.7": "0.7.42",
     "ua-parser-js@1": "1.0.42"
@@ -116,10 +121,10 @@
     "@scure/bip39": "^2.0.1",
     "@solana/spl-token": "^0.4.15",
     "@solana/web3.js": "^1.98.4",
-    "@walletconnect/core": "^2.23.4",
+    "@reown/walletkit": "1.4.1",
+    "@walletconnect/core": "2.23.4",
     "@walletconnect/react-native-compat": "^2.23.4",
-    "@walletconnect/sign-client": "^2.23.4",
-    "@walletconnect/web3wallet": "^1.16.1",
+    "@walletconnect/sign-client": "2.23.4",
     "assert": "^2.1.0",
     "async-mutex": "^0.5.0",
     "bs58": "^6.0.0",
@@ -172,7 +177,8 @@
     "react-native-worklets": "^0.6.1",
     "uuid": "^13.0.0",
     "zustand": "^5.0.8",
-    "bigint-buffer": "file:./provian-agent-sdk/compat/unsigned-buffer"
+    "bigint-buffer": "file:./provian-agent-sdk/compat/unsigned-buffer",
+    "readable-stream": "3.6.2"
   },
   "devDependencies": {
     "@types/json-stable-stringify": "^1.1.0",
