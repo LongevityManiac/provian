@@ -640,7 +640,22 @@ export async function preparePeCloudAccess(meter: PhoneMeter = getPhoneMeter()):
 }
 export async function backUpMyPes(meter: PhoneMeter = getPhoneMeter()) {
     if (!(await preparePeCloudAccess(meter))) return meter.backupNow({ allowPrompt: false });
-    return withBiometricAction(translate('biometricPrompts.backUpRecords', 'Back up your records'), action => meter.backupNow({ allowPrompt: true, biometricAction: action }));
+    const { completion } = await withBiometricAction(translate('biometricPrompts.backUpRecords', 'Back up your records'), async action => {
+        // Backgrounding revokes the approval. Do not keep the next unlock queued
+        // behind a cloud transfer that no longer has a live approval. Preserve its
+        // actual receipt and never lend it the next unlock's capability.
+        let release!: () => void;
+        const background = new Promise<void>(resolve => { release = resolve; });
+        const listener = AppState.addEventListener('change', state => {
+            if (state === 'background') release();
+        });
+        try {
+            const pending = meter.backupNow({ allowPrompt: true, biometricAction: action });
+            await Promise.race([pending, background]);
+            return { completion: pending };
+        } finally { listener.remove(); }
+    });
+    return completion;
 }
 export async function restoreMyPes(meter: PhoneMeter = getPhoneMeter()) {
     if (!(await preparePeCloudAccess(meter))) throw new Error('cloud_unavailable');
@@ -731,9 +746,15 @@ function localProofVerification() {
     type LocalVerifier = {
         verifyProofObjectAsync?(key: number[], name: string, wire: string, bytes: number, digest: string): Promise<boolean>;
     };
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { requireOptionalNativeModule } = require('expo-modules-core') as typeof import('expo-modules-core');
-    const mod = requireOptionalNativeModule<LocalVerifier>('ProvianSecureSeed');
+    let mod: LocalVerifier | null;
+    try {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const { requireOptionalNativeModule } = require('expo-modules-core') as typeof import('expo-modules-core');
+        mod = requireOptionalNativeModule<LocalVerifier>('ProvianSecureSeed');
+    } catch {
+        // The native runtime itself may be absent. Never catch a verification failure here.
+        return {};
+    }
     const verify = mod?.verifyProofObjectAsync?.bind(mod);
     if (!verify) return {};
     return {

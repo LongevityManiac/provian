@@ -349,7 +349,9 @@ export class PeCloudBackup {
 
     /** Upload every record file not yet in the cloud. Single-flight; never throws. */
     async backup(options: { readonly allowPrompt: boolean; readonly biometricAction?: BiometricAction; readonly fresh?: boolean } = { allowPrompt: false }): Promise<BackupReport> {
-        if (this.running) {
+        // Several explicit callers can wake on the same completion. Recheck before
+        // starting another writer so two snapshots cannot race the same checkpoint.
+        while (this.running) {
             const earlier = this.running;
             if (!options.biometricAction && !options.fresh) return earlier;
             // A user operation must run with its own approval after an earlier scheduled backup. A

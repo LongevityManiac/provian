@@ -258,3 +258,35 @@ describe('meter operations retain one explicit approval', () => {
         expect(SeedManager.getMnemonic).not.toHaveBeenCalled(); expect(LocalAuthentication.authenticateAsync).toHaveBeenCalledTimes(1);
     });
 });
+
+it('a revoked backup cannot occupy the next wallet unlock while iCloud is still verifying', async () => {
+    const meter = newMeter(new MemoryCloudFiles());
+    let finish!: () => void;
+    const gate = new Promise<void>(resolve => { finish = resolve; });
+    let old: BiometricAction | undefined;
+    vi.spyOn(meter, 'backupNow').mockImplementation(async options => {
+        old = options.biometricAction;
+        assertBiometricAction(old);
+        await gate;
+        return { state: 'ok', ok: true, uploaded: 1, skippedUnchanged: 0, error: null };
+    });
+    const result = backUpMyPes(meter);
+    try {
+        await vi.waitFor(() => expect(old).toBeDefined());
+        lifecycle.state = 'background'; lifecycle.listeners.forEach(fn => fn('background'));
+        lifecycle.state = 'active'; lifecycle.listeners.forEach(fn => fn('active'));
+        expect(() => assertBiometricAction(old)).toThrow();
+        let opened = false;
+        const unlock = withBiometricAction('Unlock', async action => {
+            assertBiometricAction(action);
+            expect(action).not.toBe(old);
+            opened = true;
+        });
+        await vi.waitFor(() => expect(opened).toBe(true), { timeout: 750 });
+        await unlock;
+        expect(LocalAuthentication.authenticateAsync).toHaveBeenCalledTimes(2);
+    } finally {
+        finish();
+        expect((await result).ok).toBe(true);
+    }
+});
