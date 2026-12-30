@@ -712,6 +712,31 @@ describe(' — no restart, update or background job darkens the lane or fakes an
     expect((await runFull(make(other))).plugin.drainPEs()).toHaveLength(0);
   });
 
+  it.each([false, true])('two launcher replacements, six finished commands, two exclusions and a live root (subtree %s)', async subtree => {
+    const tl = new RawTimeline();
+    let current = HARNESS;
+    for (let n = 0; n < 3; n++) {
+      if (n) current = proc(53, [...HARNESS.argv], { pid: 870 + n, startKey: 'worker:' + n });
+      const fixed = [...BASE, current];
+      for (let k = 0; k < 96; k++) tl.step(fixed);
+      if (n) {
+        const excluded = proc(current.pid, ['status', '--internal']);
+        for (let k = 0; k < 8; k++) tl.step([...fixed, excluded]);
+      }
+      for (let j = 0; j < 2; j++) {
+        command(tl, fixed, current.pid, 4);
+        for (let k = 0; k < 32; k++) tl.step(fixed);
+      }
+    }
+    const pending = proc(current.pid, WRAPPER);
+    for (let k = 0; k < 400; k++) tl.step([...BASE, current, pending]);
+    const { plugin } = await runFull(tl, { subtree });
+    const w = plugin.takeCaptureWindow();
+    expect([w.commandsDue, w.commandsDueSealed, plugin.drainPEs().length]).toEqual([6, 6, 6]);
+    expect(plugin.drainPEs()).toHaveLength(0);
+    await plugin.stop();
+  });
+
   it('the audit judges every lane read, so a lane that sees short commands but seals none alarms (RED: the same lane sealing them does not; a 15 s sample alone saw almost none)', async () => {
     const make = (): RawTimeline => {
       const tl = new RawTimeline();

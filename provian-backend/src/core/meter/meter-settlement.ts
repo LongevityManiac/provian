@@ -903,9 +903,12 @@ export async function settleMeterClaims(
     } else {
       relayPeIds.push(...claim.acts.map((a) => ({ id: a.relay_pe_id, batch: claim.batch_hash, base: BASE_UNITS.has(claim.unit) })));
       noteSettled(claim);
-      batchActsMinted += await noteBatchClaimSettlement(db, claim, true, params.nowMs);
+      batchActsMinted += await noteBatchClaimSettlement(db, claim, true, params.nowMs, tx => {
+        if (snap.updateTime) tx.update(ref, settledFields, { lastUpdateTime: snap.updateTime });
+        else tx.update(ref, settledFields);
+      });
     }
-    await (snap.ref ?? ref).update(settledFields, ...(snap.updateTime ? [{ lastUpdateTime: snap.updateTime }] : []));
+    if (claim.unit === 'payout') await (snap.ref ?? ref).update(settledFields, ...(snap.updateTime ? [{ lastUpdateTime: snap.updateTime }] : []));
     settled += 1;
   }
   const flips = await flipActRows(db, relayPeIds, params.nowMs, 'mint', { batchId: params.batchId, txHash: params.txHash }, settledLegs);
@@ -955,9 +958,13 @@ export async function revertMeterClaimsSettled(
       }
     } else {
       relayPeIds.push(...claim.acts.map((a) => ({ id: a.relay_pe_id, batch: claim.batch_hash, base: BASE_UNITS.has(claim.unit) })));
-      await noteBatchClaimSettlement(db, claim, false, params.nowMs);
+      await noteBatchClaimSettlement(db, claim, false, params.nowMs, tx => {
+        const patch = { state: 'registered', ...unsettled };
+        if (snap.updateTime) tx.update(ref, patch, { lastUpdateTime: snap.updateTime });
+        else tx.update(ref, patch);
+      });
     }
-    await ref.update({ state: 'registered', ...unsettled });
+    if (claim.unit === 'payout') await ref.update({ state: 'registered', ...unsettled });
     reverted += 1;
   }
   await flipActRows(db, relayPeIds, params.nowMs, 'revert', { batchId: '', txHash: null });

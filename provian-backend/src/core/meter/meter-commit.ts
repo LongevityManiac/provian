@@ -573,6 +573,7 @@ export async function commitMeterBatch(db: Firestore, input: MeterBatchCommitInp
       per_batch_pricing: true,
       ...(keyPages.length ? { key_page_ids: keyPages.map(p => p.id), topup_claim_keys: topups.map(c => c.claim_key) } : {}),
       ...(input.relaySingleLane ? { relay_single_lane: true, relay_receipt: receipt } : {}),
+      initial_held_act_ids: fresh.filter(o => o.heldReason !== null).map(o => o.relayPeId),
       retained_act_ids: fresh.filter(o => o.home !== 'batch' && o.home !== 'none').map(o => o.relayPeId),
       economic_totals: economicTotals,
       economic_claim_keys: economicTotals.length ? claims.filter(c => c.unit === 'batch').map(c => c.claim_key) : [],

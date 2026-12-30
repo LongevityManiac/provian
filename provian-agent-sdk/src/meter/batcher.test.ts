@@ -1177,6 +1177,38 @@ describe('daily cadence, pre-use flush and the cross-process send lock', () => {
 });
 
 describe('delivery health is independent of capture', () => {
+  it('a separately enrolled device for the same owner starts fresh without touching a restored fork', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'meter-restore-'));
+    try {
+      const original = new MemoryPeStore(TEST_DEVICE_ID);
+      const prior = new FakeMeterRelay();
+      await recordN(original, 3);
+      expect((await batcherFor(original, prior).flush()).actsAccepted).toBe(3);
+      const restored = new FsPeStore(TEST_DEVICE_ID, root);
+      await recordN(restored, 2, () => ({ restored: true }));
+      expect((await batcherFor(restored, prior).flush()).halt?.reason).toBe('relay_chain_diverged');
+      const snapshot = () => ['pes.jsonl', 'inflight.json', 'state.json'].map(name =>
+        fs.readFileSync(path.join(restored.location, name)));
+      const fork = snapshot(), oldRequests = prior.batchPosts().length;
+      const nextId = 'dev_' + 'cd'.repeat(32);
+      const active = new FsPeStore(nextId, root);
+      const next = new FakeMeterRelay(nextId, TEST_ACTOR_ID);
+      expect(active.location).not.toEqual(restored.location);
+      expect((await active.head()).count).toBe(0);
+      const [work] = await recordN(active, 1, () => ({ fresh: true }));
+      expect(await batcherFor(active, next).flush()).toMatchObject({ batchesAccepted: 1, actsAccepted: 1 });
+      const first = postedBatch(next, 0);
+      expect(first).toMatchObject({ seq: 1, device_id: nextId, prev_batch_hash: METER_GENESIS_PREV_HASH });
+      expect(first.acts.map(a => a.pe_hash)).toEqual([work.pe.pe_hash]);
+      const resumed = new FsPeStore(nextId, root);
+      expect((await resumed.lastBatch())?.actor_id).toBe(TEST_ACTOR_ID);
+      expect((await batcherFor(resumed, next).flush()).outcome).toBe('nothing_to_send');
+      expect(await resumed.halt()).toBeNull();
+      expect(prior.batchPosts()).toHaveLength(oldRequests);
+      expect(snapshot()).toEqual(fork);
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
+
   it('reports a persisted divergence after a cold start without resending or exposing the history', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'delivery-health-'));
     const relay = new FakeMeterRelay();

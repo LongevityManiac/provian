@@ -1,8 +1,8 @@
-import type { Firestore } from 'firebase-admin/firestore';
+import type { Firestore, Transaction } from 'firebase-admin/firestore';
 import type { PEHistoryDocument } from '../../pe-history';
 import { EconomicAggregateWriter, rowContribution, rowIdentityKeys, type AggregateRole } from '../pvt/policy/economic-aggregate';
-import { expireAt, METER_SETTLED_CLAIM_LIFETIME_MS, METER_BATCHES_COLLECTION, type MeterPendingClaim } from './meter-store';
-import { batchHasWaitingMailboxPage } from './pe-mailbox';
+import { METER_BATCHES_COLLECTION, type MeterPendingClaim } from './meter-store';
+import { batchClaims, batchRetention } from './batch-retention';
 import type { MeterActOutcome } from './meter-seal';
 
 export interface BatchEconomicTotal {
@@ -41,13 +41,16 @@ export function applyBatchEconomicTotals(writer: EconomicAggregateWriter, totals
 }
 
 /** Each batch's completion is tracked once, independently of expiring member claims. */
-export async function noteBatchClaimSettlement(db: Firestore, claim: Pick<MeterPendingClaim, 'unit' | 'batch_hash' | 'claim_key'>, settled: boolean, nowMs: number): Promise<number> {
+export async function noteBatchClaimSettlement(db: Firestore, claim: Pick<MeterPendingClaim, 'unit' | 'batch_hash' | 'claim_key'>, settled: boolean, nowMs: number,
+  // Direct claims must transition in the same transaction as their batch.
+  // Otherwise a simultaneous terminal hold release can restore a stale expiry.
+  writeDirect?: (tx: Transaction) => void): Promise<number> {
   if (claim.unit === 'payout') return 0;
   const ref = db.collection(METER_BATCHES_COLLECTION).doc(claim.batch_hash);
   return db.runTransaction(async txn => {
     const snap = await txn.get(ref);
     const batch = snap.data();
-    if (!batch || batch.per_batch_pricing !== true) return 0;
+    if (!batch || batch.per_batch_pricing !== true) { writeDirect?.(txn); return 0; }
     const totals = batch.economic_totals as BatchEconomicTotal[];
     const keys = batch.economic_claim_keys as string[];
     if (!Array.isArray(totals) || !Array.isArray(keys)) throw new Error('batch_economic_state_invalid');
@@ -55,18 +58,17 @@ export async function noteBatchClaimSettlement(db: Firestore, claim: Pick<MeterP
     if (keys.includes(claim.claim_key)) { if (settled) paid.add(claim.claim_key); else paid.delete(claim.claim_key); }
     const complete = keys.every(k => paid.has(k));
     const wasComplete = batch.economic_settled === true;
-    const allClaims = await txn.get(db.collection('meter_pending_claims_v1').where('batch_hash', '==', claim.batch_hash));
+    const allClaims = await batchClaims(db, txn, claim.batch_hash);
     const allComplete = settled && allClaims.docs.every(doc => doc.id === claim.claim_key || ['settled', 'void'].includes(String(doc.data().state)));
-    const waiting = allComplete && batch.anchored === true
-      ? await batchHasWaitingMailboxPage(txn, db, claim.batch_hash) : false;
+    const retention = await batchRetention(db, txn, claim.batch_hash, batch, allComplete, nowMs);
     const writer = new EconomicAggregateWriter(db, txn, nowMs);
     if (complete !== wasComplete) await writer.load(totals.map(t => t.identity));
     if (complete !== wasComplete) {
       applyBatchEconomicTotals(writer, totals, complete ? -1 : 1, true, String(batch.actor_id));
       writer.commit();
     }
-    txn.update(ref, { economic_paid_claim_keys: [...paid].sort(), economic_settled: complete, settlement_complete: allComplete,
-      expire_at: allComplete && batch.anchored === true && !waiting ? expireAt(nowMs + METER_SETTLED_CLAIM_LIFETIME_MS) : null });
+    writeDirect?.(txn);
+    txn.update(ref, { economic_paid_claim_keys: [...paid].sort(), economic_settled: complete, ...retention });
     return complete && !wasComplete ? totals.filter(t => t.role === 'contributor').reduce((sum, t) => sum + t.count, 0) : 0;
   });
 }

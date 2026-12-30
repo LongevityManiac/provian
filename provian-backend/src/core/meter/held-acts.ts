@@ -6,6 +6,7 @@ import { prepareRetireRecoveredMintOnceMetadata } from '../pvt/mint-once-claim';
 import { createIndexedMeterClaim } from './pending-claim-index';
 import { singleScanQuery } from '../provenance/private-store';
 import type { BatchPricingCounters } from './batch-pricing-counters';
+import { batchClaims, batchRetention } from './batch-retention';
 import { privateRetentionCollection } from '../provenance/private-retention';
 import { prepareRelayHeldCompaction } from './compact-relay-held';
 /**
@@ -48,7 +49,7 @@ import { buildPendingClaim, meterActClaimId, meterActClaimKey, type MeterActLeg 
 import { memoizedSettlementDb } from './meter-ingest';
 import { isGenesisRow } from './meter-seal';
 import {
-  expireAt, METER_KEY_LIFETIME_MS,
+  expireAt, METER_KEY_LIFETIME_MS, METER_SETTLED_CLAIM_LIFETIME_MS,
   METER_ACT_KEYS_COLLECTION,
   METER_HELD_ACTS_COLLECTION,
   METER_PENDING_CLAIMS_COLLECTION,
@@ -244,9 +245,17 @@ export async function resolveHeldAct(
 
     const topups = compact === null && keySnap.exists && promoting && !refused && legs !== null
       ? meterCorroborationClaims(held.key, after, legs, options.nowMs) : [];
-    const batchRef = topups.length && held.key.pending_retention_v1
+    const batchRef = leavesHold && compact === null && held.key.batch_hash
       ? db.collection('meter_batches_v1').doc(held.key.batch_hash) : null;
     const batch = batchRef ? (await txn.get(batchRef)).data() : null;
+
+    const createsClaim = topups.length > 0 || (promoting && legs?.some(l => BigInt(l.points_atomic) > 0n));
+    let completion = null;
+    if (batchRef && batch?.per_batch_pricing === true && !createsClaim) {
+      const claims = await batchClaims(db, txn, held.key.batch_hash);
+      const done = claims.docs.every(doc => ['void', 'settled'].includes(String(doc.data().state)));
+      completion = await batchRetention(db, txn, held.key.batch_hash, batch, done, options.nowMs, new Set([relayPeId]));
+    }
 
     // Reads are done; writes follow.
     retainLocation();
@@ -282,7 +291,7 @@ export async function resolveHeldAct(
       createIndexedMeterClaim(db, txn, db.collection(METER_PENDING_CLAIMS_COLLECTION).doc(claim.claim_key), claim);
     }
     if (batchRef && batch?.per_batch_pricing === true) txn.update(batchRef, {
-      settlement_complete: false, expire_at: null,
+      ...(completion ?? { settlement_complete: false, expire_at: null }),
       ...(Array.isArray(batch.topup_claim_keys) ? { topup_claim_keys: [...batch.topup_claim_keys, ...topups.map(c => c.claim_key)] } : {}),
     });
 
@@ -321,6 +330,9 @@ export async function resolveHeldAct(
         // The indexed commit follows the row (a provider-confirmed forge commit gains one here).
         commit_sha: actKeyCommitSha(after),
         held_reason: heldReason,
+        ...(leavesHold && !promoting && !isGenesisRow(after) && held.key.pending_retention_v1
+          ? { expire_at: expireAt(Math.max(held.key.created_at_ms + METER_KEY_LIFETIME_MS,
+            options.nowMs + METER_SETTLED_CLAIM_LIFETIME_MS)) } : {}),
         ...(promoting && !refused && legs !== null ? { legs: legs.length > 0 ? legs : null, unit: legs.length > 0 ? 'act' : 'none' } : {}),
       }, { merge: true });
     }

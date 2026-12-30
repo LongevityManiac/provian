@@ -324,6 +324,35 @@ describe('held-act engine', () => {
     expect(contributorProjection(db, actor)).toBe(start);
   });
 
+  it('settlement waits for every sibling hold and the last terminal release starts retention once', async () => {
+    const db = createFakeFirestore(), hash = 'c'.repeat(64), path = 'meter_batches_v1/' + hash;
+    const ids = ['deferred-one', 'deferred-two'];
+    for (const id of ids) {
+      const row = rowOf(id, walletCreatedSnapshot(id, 'owner'), 'deferred');
+      seedHeld(db, id, row, 'deferred');
+      Object.assign(db.store.get(METER_HELD_ACTS_COLLECTION + '/' + id)!.key as object, { pending_retention_v1: true });
+    }
+    db.store.set(path, { per_batch_pricing: true, anchored: true, retained_act_ids: ids,
+      economic_totals: [], economic_claim_keys: [], economic_settled: true,
+      settlement_complete: false, expire_at: null });
+    const claim = { unit: 'act' as const, claim_key: 'paid', batch_hash: hash };
+    db.store.set(METER_PENDING_CLAIMS_COLLECTION + '/paid', { ...claim, state: 'settled' });
+    const release = (id: string) => resolveHeldAct(asDb(db), id,
+      { mint_status: 'record_only', mint_disposition: 'record_only' }, { nowMs: NOW });
+    await noteBatchClaimSettlement(asDb(db), claim, true, NOW);
+    expect(db.store.get(path)).toMatchObject({ settlement_complete: false, expire_at: null });
+    expect((await release(ids[0])).outcome).toBe('released_terminal');
+    await noteBatchClaimSettlement(asDb(db), claim, true, NOW);
+    expect(db.store.get(path)).toMatchObject({ settlement_complete: false, expire_at: null });
+    expect((await release(ids[1])).outcome).toBe('released_terminal');
+    expect(db.store.get(path)?.settlement_complete).toBe(true);
+    expect(db.store.get(path)?.expire_at).toBeTruthy();
+    for (const id of ids) expect(db.store.get(METER_ACT_KEYS_COLLECTION + '/' + id)?.expire_at).toBeTruthy();
+    const expiration = db.store.get(path)?.expire_at;
+    await release(ids[1]);
+    expect(db.store.get(path)?.expire_at).toEqual(expiration);
+  });
+
   it('new relay terminal resolution removes the recovery row without claims, and invalid batch state refuses atomically', async () => {
     const db=createFakeFirestore(),id='pe_relay_terminal'; await relayHold(db,id,true);
     db.store.get(`meter_batches_v1/${'c'.repeat(64)}`)!.act_count=2;
