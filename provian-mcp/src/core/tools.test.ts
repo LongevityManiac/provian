@@ -484,8 +484,8 @@ describe('genesis_status', () => {
     // depletable pool, and this status..." — a mangled clause.
     expect(desc).not.toContain('or depletable pool');
     expect(desc).toContain('with no depletable pool');
-    // Genesis is open through December 31, 2026 (close 2027-01-01T00:00:00Z).
-    expect(desc).toContain('through December 31, 2026');
+    expect(desc).toContain('January 1, 2027 at 00:00 UTC');
+    expect(desc).not.toMatch(/is open|admitting/);
     expect(desc).not.toContain('2026-10-26');
   });
 });

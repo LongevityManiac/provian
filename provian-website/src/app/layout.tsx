@@ -2,7 +2,6 @@ import type { Metadata } from 'next'
 import { Hanken_Grotesk, Source_Serif_4, JetBrains_Mono } from 'next/font/google'
 import { Navigation } from '@/components/Navigation'
 import { Footer } from '@/components/Footer'
-import { HEAD_SCRIPT } from '@/lib/genesis'
 import { ogImages } from '@/lib/og'
 import './globals.css'
 
@@ -78,7 +77,6 @@ export default function RootLayout({
       <head>
         <meta name="robots" content="index, follow" />
         <meta name="googlebot" content="index, follow" />
-        <script dangerouslySetInnerHTML={{ __html: HEAD_SCRIPT }} />
       </head>
       <body className="font-body min-h-screen">
         <Navigation />

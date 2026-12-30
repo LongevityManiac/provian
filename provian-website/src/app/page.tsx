@@ -1,8 +1,6 @@
 import Link from 'next/link'
 import { ArrowRight } from 'lucide-react'
 import { Film } from '@/components/Film'
-import { GenesisCountdown, GenesisGate } from '@/components/GenesisGate'
-import { GenesisSection } from '@/components/GenesisSection'
 import { HeroLoop, WatchFilmButton } from '@/components/HeroFilm'
 import { FILMS, HERO_LOOP, filmRuntime } from '@/lib/genesis'
 import { LINES } from '@/lib/lines'
@@ -10,7 +8,7 @@ import { pageMeta } from '@/lib/og'
 import { linePath, route } from '@/lib/routes'
 
 // The homepage, one idea per screen: the purpose, the overview film, how it
-// works, what PVT is for, where the money goes, Genesis while it is open, and
+// works, what PVT is for, where the money goes, and
 // one step. Everything else is one click down.
 export const metadata = pageMeta({
   title: 'Provian — Make work the source of money.',
@@ -67,7 +65,7 @@ export default function HomePage() {
   return (
     <div className="bg-void text-text-primary">
       {/* ── 1 · THE FORK ── full-bleed To The Stars (muted loop), the lead film,
-          with the headline over it, the Genesis clock, and two actions. On a
+          with the headline over it and two actions. On a
           laptop window (1334×708) both actions show on first load: from lg up
           the headline is sized by the viewport's height and the lede runs
           wider, so the hero fits without changing a word. */}
@@ -78,11 +76,6 @@ export default function HomePage() {
 
         <div className="relative z-10 w-full px-6 pb-14 pt-28 md:px-10 md:pb-20 lg:px-14 lg:pt-12">
           <div className="mx-auto max-w-7xl">
-          <GenesisGate>
-            <Link href={route.genesis} className="inline-flex transition-opacity hover:opacity-85">
-              <GenesisCountdown />
-            </Link>
-          </GenesisGate>
           <h1 className="mt-6 max-w-5xl font-display text-[3rem] font-semibold leading-[0.95] tracking-[-0.045em] md:text-8xl lg:text-[length:min(7.5rem,13svh)]">
             Make work the <span className="gradient-text">source of money.</span>
           </h1>
@@ -112,7 +105,7 @@ export default function HomePage() {
       </section>
 
       {/* ── 2 · THE FILM ── To The Stars, the overview, first: a visitor learns what
-          this is before Genesis asks them to join it. The hero's film action opens
+          this is before joining. The hero's film action opens
           this same watch target. */}
       <section
         id={FILMS.toTheStars.slug}
@@ -326,10 +319,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* ── GENESIS ── after the core story; inside GenesisGate, so the page reads correctly without it. */}
-      <GenesisSection />
-
-      {/* ── 8 · YOUR FIRST STEP ── one action, then the other ways in. Stays after Genesis closes. */}
+      {/* ── 8 · YOUR FIRST STEP ── one action, then the other ways in. */}
       <section id="first-step" className="scroll-mt-24 border-b border-white/10 px-6 py-20 md:px-10 md:py-28 lg:px-14">
         <div className="mx-auto grid max-w-7xl gap-14 lg:grid-cols-[1fr_1fr] lg:gap-20">
           <div>

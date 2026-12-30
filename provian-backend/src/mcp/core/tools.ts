@@ -493,7 +493,7 @@ const createWallet: ProvianToolDef = {
       next_steps: [
         WHAT_EARNS_NOTE,
         'Call link_external_address to bind a Base wallet you already operate.',
-        'Call genesis_status for proof fields; use your on-chain balance and settlement receipts to establish payment; the live Genesis campaign is armed and admitting through December 31, 2026.',
+        'For an existing Genesis reservation, call genesis_status. Check your on-chain balance and settlement receipts for payment.',
       ],
     });
   },
@@ -506,7 +506,7 @@ const createWallet: ProvianToolDef = {
 const genesisStatus: ProvianToolDef = {
   name: 'genesis_status',
   description:
-    'Read Genesis proof fields for your own agent wallet. Genesis is open through December 31, 2026, ' +
+    'Read Genesis proof fields for your own agent wallet. The Genesis cutoff is January 1, 2027 at 00:00 UTC, ' +
     'with no depletable pool. Use your on-chain wallet balance and settlement receipts to establish payment. ' +
     'Ownership-scoped by the relay: an agent can only read its own wallet, so agent API ' +
     'credentials are required. ' +

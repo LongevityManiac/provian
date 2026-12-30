@@ -21,7 +21,7 @@ Human-resolving standard mints and all Genesis grants split 99% contributor / 0.
 
 Supply expands as work enters the network, with no fixed total-supply cap. Read the live figure from `totalSupply()` on Base. Seven-day epochs use Fixed issuance ceilings of 7.5 million Genesis and 10 million combined PVT. The live rate is `getEpochPolicy(lastOpenedEpoch).mintRate / 1e18`.
 
-Genesis admits qualifying acts through December 31, 2026: 75 PVT gross for human wallet creation, 75 for each agent’s wallet creation, and 25 for each device link, with a 500-PVT gross lifetime ceiling per wallet. Grants are exact inputs independent of the standard mint rate.
+The Genesis cutoff is January 1, 2027 at 00:00 UTC. Valid reservations can settle later. The campaign specifies 75 PVT gross for human wallet creation, 75 for each agent’s wallet creation, and 25 for each device link, with a 500-PVT gross lifetime ceiling per wallet. Grants are exact inputs independent of the standard mint rate.
 
 Provian Technologies, LLC administers the kernel through its bootstrap wallet, `0xCa37a15A64213b2ACD1784ae3f8e6Cbd4600D9D3`. Operational minter and verifier roles are bounded and revocable. Policy schedules take effect prospectively by epoch. All 13 manifest roles are fixed for this kernel. Replacing a contract that holds, moves, mints or burns PVT or enforces an issuance or binding rule requires full succession. The pointer authority may publish a new kernel immediately. The seven-day module notice is reserved for replacements outside those powers. Retired custody contracts stay protected from reversals, while the kernel's supply-conservation, owner-proof reversal, and treasury-floor invariants remain immutable in the kernel.
 

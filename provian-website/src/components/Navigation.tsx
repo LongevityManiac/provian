@@ -5,7 +5,6 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { ArrowUpRight, ChevronDown, Menu, X } from 'lucide-react'
 import { PRIMARY_NAV, MORE_NAV, PUBLIC_NAV, EMAIL, route, usesFullChrome, isSplash } from '@/lib/routes'
-import { GenesisCountdown, GenesisGate } from '@/components/GenesisGate'
 
 function Wordmark({ href }: { href: string }) {
   return (
@@ -116,20 +115,6 @@ export function Navigation() {
         {/* Nothing in this row may wrap: every item is whitespace-nowrap, and
             the row only appears once there is room for it (lg). */}
         <nav className="hidden items-center gap-0.5 lg:flex xl:gap-2">
-          {/* Genesis leads in gold with the days left, and removes itself at the close. */}
-          <GenesisGate as="span" className="contents">
-            <Link
-              href={route.genesis}
-              className={`inline-flex items-center gap-2 whitespace-nowrap rounded-full border px-3 py-1.5 xl:mr-1 text-sm font-semibold transition-all duration-200 ${
-                isActive(route.genesis)
-                  ? 'border-provian-gold/60 bg-provian-gold/15 text-provian-gold-bright'
-                  : 'border-provian-gold/30 bg-provian-gold/5 text-provian-gold-bright hover:border-provian-gold/60 hover:bg-provian-gold/10'
-              }`}
-            >
-              Genesis
-              <GenesisCountdown label={null} className="max-[1120px]:hidden border-0 bg-transparent px-0 py-0" />
-            </Link>
-          </GenesisGate>
 
           {PRIMARY_NAV.map((item) => (
             <Link key={item.href} href={item.href} className={itemClass(isActive(item.href))}>
@@ -195,16 +180,6 @@ export function Navigation() {
 
       {open && (
         <nav className="max-h-[calc(100svh-4.5rem)] overflow-y-auto border-t border-white/10 bg-void px-6 py-5 lg:hidden">
-          <GenesisGate>
-            <Link
-              href={route.genesis}
-              onClick={() => setOpen(false)}
-              className="mb-2 flex items-center justify-between rounded-lg border border-provian-gold/30 bg-provian-gold/5 px-3 py-2.5 text-base font-semibold text-provian-gold-bright"
-            >
-              Genesis
-              <GenesisCountdown label={null} className="border-0 bg-transparent px-0 py-0" />
-            </Link>
-          </GenesisGate>
           {PRIMARY_NAV.filter(item => item.href !== route.security).map((item) => (
             <Link
               key={item.href}

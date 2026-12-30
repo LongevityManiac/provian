@@ -1,16 +1,15 @@
-// /films — the four films. Each has its own watch page at /films/<slug>/;
+// /films — the films. Each has its own watch page at /films/<slug>/;
 // the .mp4 files stay at /films/<slug>.mp4 (the app links to those).
 import Link from 'next/link'
 import { ArrowRight } from 'lucide-react'
 import { Film } from '@/components/Film'
-import { GenesisGate } from '@/components/GenesisGate'
 import { FILMS, FILM_ORDER, type FilmInfo } from '@/lib/genesis'
 import { pageMeta } from '@/lib/og'
 import { filmPath } from '@/lib/routes'
 
 export const metadata = pageMeta({
   title: 'Films | Provian',
-  description: 'Four short films: To The Stars, No One Left Behind, Genesis Is Open, and Nothing Unwitnessed.',
+  description: 'Watch To The Stars, No One Left Behind, and Nothing Unwitnessed.',
   card: 'films',
   path: '/films/',
 })
@@ -41,16 +40,7 @@ export default function FilmsPage() {
         <h1 className="mt-6 pb-12 font-display text-6xl font-semibold leading-[0.95] tracking-[-0.04em] md:text-8xl">
           Films
         </h1>
-        {FILM_ORDER.map((key) => {
-          const film = FILMS[key]
-          return film.genesis ? (
-            <GenesisGate key={key}>
-              <FilmBlock film={film} />
-            </GenesisGate>
-          ) : (
-            <FilmBlock key={key} film={film} />
-          )
-        })}
+        {FILM_ORDER.map((key) => <FilmBlock key={key} film={FILMS[key]} />)}
       </div>
     </div>
   )

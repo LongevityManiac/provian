@@ -2,7 +2,6 @@ import Link from 'next/link'
 import { Film } from '@/components/Film'
 import { FILMS } from '@/lib/genesis'
 import { ArrowRight } from 'lucide-react'
-import { GenesisGate } from '@/components/GenesisGate'
 import { RevealOnScroll } from '@/components/RevealOnScroll'
 import { ShareControl } from '@/components/ShareControl'
 import { LINES } from '@/lib/lines'
@@ -267,9 +266,7 @@ export default function UbpPage() {
               What happens at settlement?
             </h2>
             <p className="mt-7 text-lg leading-8 text-text-secondary">
-              {STATUS_TREASURY}
-              {/* The Genesis clause comes down by itself at the close. */}
-              <GenesisGate as="span" className="inline">, every Genesis grant included</GenesisGate>. {STATUS_BODY}
+              {STATUS_TREASURY}. {STATUS_BODY}
             </p>
           </div>
         </div>

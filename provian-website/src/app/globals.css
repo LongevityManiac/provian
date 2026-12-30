@@ -162,7 +162,6 @@
     text-wrap: balance;
   }
 
-  /* Gold marks Genesis and the countdown. */
   .chip-gold {
     @apply inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-provian-gold/40 bg-provian-gold/10 px-3 py-1 font-mono text-[11px] uppercase tracking-[0.16em] text-provian-gold-bright;
   }
@@ -206,20 +205,6 @@
     opacity: 1 !important;
     transform: none !important;
   }
-}
-
-/* Genesis surfaces take themselves down at the window close with no deploy:
-   the root layout's pre-paint script adds .genesis-closed to <html> once
-   Date.now() reaches 2027-01-01T00:00:00Z (src/lib/genesis.ts). The inverse
-   gate ([data-genesis-closed]) is hidden until that same moment. */
-.genesis-closed [data-genesis] {
-  display: none !important;
-}
-[data-genesis-closed] {
-  display: none;
-}
-.genesis-closed [data-genesis-closed] {
-  display: block;
 }
 
 /* ── How it works (HowItWorksFilm) ──────────────────────────────────────────

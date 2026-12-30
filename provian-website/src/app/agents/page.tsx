@@ -1,7 +1,5 @@
 import Link from 'next/link'
 import { ArrowRight, ArrowUpRight, FileCheck2, Network, ShieldCheck, Wallet } from 'lucide-react'
-import { GenesisGate } from '@/components/GenesisGate'
-import { GenesisStrip } from '@/components/GenesisSection'
 import { InstallLine, type InstallKind } from '@/components/InstallLine'
 import { ATLAS } from '@/lib/atlas'
 import { pageMeta } from '@/lib/og'
@@ -136,18 +134,6 @@ export default function AgentsPage() {
       </section>
 
       <FirstCheck />
-
-      {/* ── Genesis strip (takes itself down at the close) ── */}
-      <GenesisGate>
-        <section className="border-b border-white/10 bg-surface px-6 py-12 md:px-10 lg:px-14">
-          <div className="mx-auto max-w-7xl">
-            <GenesisStrip>
-              A qualifying new agent wallet reserves its own grant. After the split, it becomes
-              spendable at settlement. The agent’s work earns PVT separately.
-            </GenesisStrip>
-          </div>
-        </section>
-      </GenesisGate>
 
       {/* ── A wallet it already runs ── the agent gets its Provian identity and keeps
           its existing wallet; nothing moves. */}

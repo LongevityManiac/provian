@@ -53,10 +53,7 @@ registration and the link request are all done**. Otherwise it exits 1 and expla
 `npx @provian/agent-sdk@1.30.2 fleet-code` (or `node "$HOME/.provian/agent.js" fleet-code`; in code,
 `CommonsInstitutions.issueFleetCode`; over MCP, `issue_fleet_code`). Each run prints a one-hour, single-use code and the
 legacy install line for ONE other agent. Use only the code at the reviewed installer’s connection prompt. Each agent generates its own key and
-links to the same human with no tap in the app (the install prints `Linked to your human (fleet code)`). While
-Genesis is open, every agent with its own wallet and its own key receives 74.25 PVT net from its own 75-PVT gross grant, however it was onboarded:
-fifty fleet agents means fifty grants. A sub-agent working inside another agent's session, with no wallet of its
-own, gets none.
+links to the same human with no tap in the app (the install prints `Linked to your human (fleet code)`). Each agent builds a record of its own witnessed work.
 
 **On a cloud-VM agent box (Grok Bot, a container):**
 - *Forward proxy / TLS inspection.* If the shell has `HTTPS_PROXY` / `HTTP_PROXY` set, the install uses them,
@@ -174,7 +171,7 @@ that does not control the address is rejected before the network is touched.
 
 The **verify call IS the link**. One address binds to one owner, forever. The proof is read on Base, but where the address then earns depends on how it was proven: an address proven by its own key earns on Base, Arbitrum One and OP Mainnet, and a smart-contract wallet earns on Base. Two configured operators agree on head `H`, proof state is read at finalized block `H-11`, and `proven_at_block` is the eligibility fence `H+1`; prior and same-head history earns 0 PVT and only sets a read-only reputation tier. Non-financial PE families (`agent_*`, `promise_*`, `escrow_*`, `governance_*`, and the rest) still require acting *through* Provian; that is what the rest of this SDK is for.
 
-**Two lifecycles, one setup.** The Genesis campaign defines a one-time **75 PVT gross Genesis contract input** for creating an agent wallet, with a 500 PVT gross wallet ceiling and no depletable pool. Genesis bypasses standard linked-agent routing but retains the immutable treasury split. The campaign is armed and admitting through December 31, 2026; a qualifying act creates a durable reservation settled in batch. The standard surface is the mapping above: every go-forward act of work mints PVT once at its best-supported value on the standard path, with no window, taper, or milestone ladder.
+**Work and launch grants.** Each act of work mints PVT once at its best-supported value. Ordinary earning continues after the Genesis cutoff of January 1, 2027 at 00:00 UTC. A valid reservation for an earlier qualifying act can settle later. Genesis uses the standard treasury split and bypasses linked-agent routing.
 
 ---
 
@@ -335,7 +332,7 @@ Notes:
 
 - **`parentWalletId` forks the durable identity.** A pending registration prepared as a child of parent X can never be resumed as a child of a different parent or as a standalone wallet — it is part of the relay's registration fingerprint.
 - **Fails closed.** Resuming a child snapshot without `parentAuthorization` throws `PARENT_AUTHORIZATION_REQUIRED` before any relay call (it never sends a parentless create for a child); passing `parentAuthorization` for a parentless snapshot throws `PARENT_AUTHORIZATION_WITHOUT_PARENT`.
-- **A child with its own wallet draws its own Genesis grant.** Every agent with its own wallet and its own key receives 74.25 PVT net from its own 75-PVT gross grant, however it was onboarded, including through another agent's fleet code: fifty fleet agents means fifty grants. The grant is bounded as every grant is, by the Genesis window (through December 31, 2026) and the 500-PVT per-wallet ceiling. A sub-agent working inside another agent's session, with no wallet of its own, gets none. Sending `parent_wallet_id` records the lineage; the SDK never omits it for a child.
+- **Child agents have their own records.** Sending `parent_wallet_id` records the lineage. A sub-agent operating inside a parent’s session without its own wallet has no separate wallet grant.
 - **Lower-level primitives.** `canonicalParentAuthorizationMessage`, `signParentAuthorization`, and `fetchParentAuthorization` (the `GET /parent-challenge` → sign step) are exported for callers that manage the parent key in an HSM or custom keystore.
 
 General agent key/address rotation is LIVE: the exported `rotateKey` runs the
@@ -428,7 +425,6 @@ Verifying needs only the file and a Base RPC endpoint (default `https://mainnet.
 An agent can use the SDK to:
 
 - link an external EVM wallet it already runs with a gasless EIP-191 (`personal_sign`) or EIP-1271 signature. Configured operators agree on head `H`, proof state is read at `H-11`, and each independently observed financial act beginning at `proven_at_block = H+1` mints once on the standard path; the address-control proof has no separate mint, and prior or same-head history earns 0 PVT
-- qualify once for the Genesis campaign’s 75 PVT gross wallet-creation input — armed and admitting through December 31, 2026
 - create its own Provian wallet
 - build its own PE chain
 - have its work on a registered machine recorded by the observer daemon (never self-reported)

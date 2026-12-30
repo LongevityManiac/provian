@@ -1,12 +1,8 @@
 // /faq — short questions, each with an answer that reads on its own. The
 // answers are plain text and the same list is published as schema.org FAQPage
-// data, so a search engine or an AI assistant can quote one without the rest
-// of the page. The two Genesis questions sit inside GenesisGate and are left
-// out of the structured data, so nothing here goes stale at the close.
+// data, so a search engine or an AI assistant can quote one without the rest of the page.
 import Link from 'next/link'
 import { ArrowRight } from 'lucide-react'
-import { GENESIS_FINE_PRINT } from '@/lib/genesisCopy'
-import { GenesisGate } from '@/components/GenesisGate'
 import { pageMeta } from '@/lib/og'
 import { route } from '@/lib/routes'
 
@@ -194,15 +190,6 @@ const SECTIONS: { title: string; items: Item[] }[] = [
   },
 ]
 
-// Shown only while the Genesis window is open.
-const GENESIS_ITEMS: Item[] = [
-  {
-    q: 'What is Genesis?',
-    a: 'Genesis is scheduled through December 31, 2026. Each qualifying new human or agent wallet reserves a 75 PVT grant. A qualifying device link reserves 25 PVT. ' + GENESIS_FINE_PRINT + ' Your work mints on top.',
-    more: { label: 'How Genesis works', href: route.genesis },
-  },
-]
-
 const FAQ_JSON_LD = {
   '@context': 'https://schema.org',
   '@type': 'FAQPage',
@@ -251,17 +238,6 @@ export default function FaqPage() {
           </h1>
         </div>
       </section>
-
-      <GenesisGate as="section" className="px-6 pt-10 md:px-10 lg:px-14">
-        <div className="mx-auto max-w-6xl">
-          <h2 className="font-mono text-xs uppercase tracking-[0.22em] text-provian-gold-bright">Genesis</h2>
-          <div className="mt-5">
-            {GENESIS_ITEMS.map((item) => (
-              <Answer key={item.q} item={item} />
-            ))}
-          </div>
-        </div>
-      </GenesisGate>
 
       {SECTIONS.map((section) => (
         <section key={section.title} className="px-6 pt-10 md:px-10 lg:px-14">

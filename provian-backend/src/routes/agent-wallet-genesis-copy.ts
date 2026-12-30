@@ -1,3 +1,4 @@
+import { isGenesisWindowOpen } from '../mcp/core/genesis-offer';
 import { accrualEndedAt } from '../core/pvt/accrual-end-line';
 
 /**
@@ -10,6 +11,10 @@ export function agentGenesisWhatEarns(nowMs: number = Date.now()): string {
     return 'Provian has ended PVT minting (Terms of Service Section 24.3). Acts the relay receives '
       + 'from the shutdown date, this wallet creation included, are recorded but do not mint and earn '
       + "no Genesis grant. PVT already minted stays on Base under its holder's own keys.";
+  }
+  if (!isGenesisWindowOpen(nowMs)) {
+    return 'The Genesis cutoff is January 1, 2027 at 00:00 UTC. Valid earlier reservations can still settle. '
+      + 'Witnessed work continues to earn PVT.';
   }
   return 'Genesis is armed and admitting through December 31, 2026: fixed gross grants of 75 PVT for '
     + 'creating this agent wallet — the act you just completed — and 25 PVT per registered device '

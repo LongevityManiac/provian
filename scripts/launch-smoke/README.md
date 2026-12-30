@@ -26,7 +26,7 @@ node scripts/launch-smoke/install-lint.mjs --post-flip
 | Invalid device authentication | HTTP 401; no act is accepted |
 | Installer references | Every referenced package resolves |
 
-A **Provenance Envelope (PE)** is contributor-owned proof of a witnessed act. **PVT** is the currency on Base minted from work. An estimate is never a promise of an amount or market value. Genesis admits qualifying acts through December 31, 2026.
+A **Provenance Envelope (PE)** is contributor-owned proof of a witnessed act. **PVT** is the currency on Base minted from work. An estimate is never a promise of an amount or market value.
 
 ## Write boundaries
 

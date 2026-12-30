@@ -3,8 +3,6 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { ArrowUpRight } from 'lucide-react'
 import { EMAIL, route } from '@/lib/routes'
-import { GenesisStrip } from '@/components/GenesisSection'
-import { GENESIS_PEOPLE } from '@/lib/genesisCopy'
 import { PendingStoreCard } from '@/components/PendingStoreCard'
 import { playStoreUrl } from '@/lib/inviteCarry'
 import { AddYourPhoneLink, WebAppCard } from '@/components/WebAppCard'
@@ -49,9 +47,6 @@ export default function DownloadPage() {
           Create your wallet, chat with AI in Provian, link an AI agent, and the work you do starts leaving
           receipts you own. Your work mints.
         </p>
-
-        {/* Genesis, while the window is open (takes itself down at the close). */}
-        <GenesisStrip className="mt-16">{GENESIS_PEOPLE}</GenesisStrip>
 
         {/* Desktop daemon — earning is not only on your phone. */}
         <div className="glass mt-12 p-8 md:p-10">

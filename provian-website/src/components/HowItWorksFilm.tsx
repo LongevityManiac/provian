@@ -13,7 +13,6 @@ import {
   Play,
   RotateCcw,
 } from 'lucide-react'
-import { useGenesisOpen } from '@/components/GenesisGate'
 import { PvtCoin } from '@/components/PvtCoin'
 
 // How it works, as a short animated walkthrough in eight chapters (about
@@ -26,8 +25,6 @@ import { PvtCoin } from '@/components/PvtCoin'
 //    final state and the chapter buttons move between them.
 //  - It plays when scrolled into view and pauses when scrolled out, like the
 //    hero loop; a visitor's own pause sticks.
-// Chapter 7 is a Genesis surface: it comes out of the timeline at the window
-// close, by the same clock as every other Genesis block (GenesisGate).
 
 type Scene = (props: { t: number }) => ReactNode
 
@@ -37,7 +34,6 @@ type Chapter = {
   kicker?: string
   headline?: string
   caption: string
-  genesis?: boolean
   Scene: Scene
 }
 
@@ -400,20 +396,20 @@ const YourAgents: Scene = ({ t }) => (
 
 // ── 7 · Take part ────────────────────────────────────────────────────────
 
-const GENESIS_STEPS: [string, string][] = [
-  ['Create your wallet', '74.25 PVT after the standard split.'],
-  ['Install the desktop app', '24.75 PVT net per registered computer.'],
-  ['Give your agent its own wallet', 'Its own grant. Accept the link to share future earnings.'],
+const PARTICIPATION_STEPS: [string, string][] = [
+  ['Create your wallet', 'Keep your keys and your record.'],
+  ['Install the desktop app', 'Connect the computer where you work.'],
+  ['Give your agent its own wallet', 'Accept the link to share future earnings.'],
   ['Use it', 'Send, swap and receive on Base. Already hold a wallet? Prove it from Earn.'],
 ]
 
 const TakePart: Scene = ({ t }) => (
   <div className="w-full max-w-[48em] self-start sm:self-center">
     <p className="hiw-in text-[0.98em] leading-snug text-text-primary/90" data-on={on(t, 1000)}>
-      Up to 500 PVT per wallet before the split. Witnessed work mints on top.
+      Your witnessed work mints PVT.
     </p>
     <ol className="mt-[1em] space-y-[0.6em] sm:mt-[1.3em] sm:space-y-[0.75em]">
-      {GENESIS_STEPS.map(([title, body], i) => (
+      {PARTICIPATION_STEPS.map(([title, body], i) => (
         <li
           key={title}
           className="hiw-in flex gap-[0.8em] border-t border-white/10 pt-[0.55em] sm:pt-[0.7em]"
@@ -523,10 +519,9 @@ const CHAPTERS: Chapter[] = [
     label: 'Take part',
     ms: 20_000,
     kicker: '07 · TAKE PART',
-    headline: 'Genesis is open',
+    headline: 'Start with the work you already do',
     caption:
-      'Grant rates stay fixed through December 31, 2026. Settlement runs daily. Grants over the weekly limit carry forward in full.',
-    genesis: true,
+      'Connect a computer or agent to build a record you can share.',
     Scene: TakePart,
   },
   {
@@ -543,8 +538,7 @@ function clock(ms: number): string {
 }
 
 export function HowItWorksFilm({ className = '' }: { className?: string }) {
-  const genesisOpen = useGenesisOpen()
-  const chapters = useMemo(() => (genesisOpen ? CHAPTERS : CHAPTERS.filter((c) => !c.genesis)), [genesisOpen])
+  const chapters = CHAPTERS
   const total = useMemo(() => chapters.reduce((sum, c) => sum + c.ms, 0), [chapters])
 
   // The playhead lives in a ref (the frame loop writes it every frame) and a
@@ -583,15 +577,6 @@ export function HowItWorksFilm({ className = '' }: { className?: string }) {
     mq.addEventListener?.('change', apply)
     return () => mq.removeEventListener?.('change', apply)
   }, [])
-
-  // A Genesis close mid-visit shortens the timeline under the playhead.
-  useEffect(() => {
-    if (pos.current.i > chapters.length - 1) {
-      pos.current = { i: chapters.length - 1, t: chapters[chapters.length - 1].ms }
-      setPlaying(false)
-      render()
-    }
-  }, [chapters])
 
   // The frame loop.
   useEffect(() => {
@@ -774,7 +759,6 @@ export function HowItWorksFilm({ className = '' }: { className?: string }) {
               onClick={() => jump(j)}
               aria-label={`Chapter ${j + 1}: ${c.label}`}
               aria-current={j === i ? 'step' : undefined}
-              {...(c.genesis ? { 'data-genesis': '' } : {})}
               className={`rounded-full border px-3 py-1.5 font-mono text-[11px] uppercase tracking-[0.14em] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-provian-blue-bright ${
                 j === i
                   ? 'border-provian-blue/70 bg-provian-blue/15 text-text-primary'

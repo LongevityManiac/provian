@@ -1,10 +1,7 @@
 import Link from 'next/link'
 import { ArrowRight } from 'lucide-react'
-import { GenesisGate } from '@/components/GenesisGate'
-import { GenesisStrip } from '@/components/GenesisSection'
 import { HowItWorksFilm } from '@/components/HowItWorksFilm'
 import { RevealOnScroll } from '@/components/RevealOnScroll'
-import { GENESIS_PEOPLE } from '@/lib/genesisCopy'
 import { pageMeta } from '@/lib/og'
 import { route } from '@/lib/routes'
 
@@ -26,7 +23,6 @@ type Step = {
   // The receipt the step leaves, where it leaves one.
   receipt?: string
   action?: { label: string; href: string }
-  genesis?: boolean
 }
 
 const STEPS: Step[] = [
@@ -125,25 +121,16 @@ export default function StartPage() {
               <Link href={route.earn} className="underline-offset-4 hover:underline">Every way to earn</Link>
             </nav>
           </div>
-          <GenesisStrip className="mt-12">{GENESIS_PEOPLE}</GenesisStrip>
         </div>
       </section>
 
       <section className="px-6 pb-16 md:px-10 lg:px-14">
         <ol className="mx-auto max-w-6xl">
-          {STEPS.map((step, i) =>
-            step.genesis ? (
-              // The invitation forms only while the Genesis window is open, so
-              // this step comes down by itself at the close.
-              <GenesisGate as="li" key={step.title}>
-                <StepRow step={step} n={i + 1} />
-              </GenesisGate>
-            ) : (
-              <li key={step.title}>
-                <StepRow step={step} n={i + 1} />
-              </li>
-            ),
-          )}
+          {STEPS.map((step, i) => (
+            <li key={step.title}>
+              <StepRow step={step} n={i + 1} />
+            </li>
+          ))}
         </ol>
       </section>
 

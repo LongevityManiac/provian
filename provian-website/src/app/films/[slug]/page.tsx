@@ -1,12 +1,8 @@
-// /films/<slug>/ — one watch page per film: the film, one sentence, one
-// button. The share card carries og:video. The Genesis film's page sits inside
-// GenesisGate and shows the closed-state screen after the window closes.
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { ArrowRight } from 'lucide-react'
 import { Film } from '@/components/Film'
-import { GenesisClosed, GenesisGate } from '@/components/GenesisGate'
 import { ShareControl } from '@/components/ShareControl'
 import { FILMS, FILM_ORDER, type FilmInfo } from '@/lib/genesis'
 import { pageMeta } from '@/lib/og'
@@ -36,9 +32,6 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 }
 
 function Watch({ film }: { film: FilmInfo }) {
-  const action = film.genesis
-    ? { label: 'How Genesis works', href: route.genesis }
-    : { label: 'Get the app', href: route.download }
   return (
     <section className="relative px-6 pb-24 pt-12 md:px-10 md:pt-16 lg:px-14">
       <div className="pointer-events-none absolute inset-x-0 top-0 h-[520px] bg-glow-blue-radial" />
@@ -57,8 +50,8 @@ function Watch({ film }: { film: FilmInfo }) {
           {film.line}
         </p>
         <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
-          <Link href={action.href} className="btn-primary">
-            {action.label}
+          <Link href={route.download} className="btn-primary">
+            Get the app
             <ArrowRight size={16} />
           </Link>
           <ShareControl path={filmPath(film.slug)} title={`${film.title} — a Provian film`} label="Share this film" />
@@ -73,33 +66,9 @@ export default async function FilmPage({ params }: { params: Promise<{ slug: str
   const film = filmBySlug(resolved.slug)
   if (!film) notFound()
 
-  if (!film.genesis) {
-    return (
-      <div className="bg-void text-text-primary">
-        <Watch film={film} />
-      </div>
-    )
-  }
-
   return (
     <div className="bg-void text-text-primary">
-      <GenesisGate>
-        <Watch film={film} />
-      </GenesisGate>
-      <GenesisClosed>
-        <section className="mx-auto flex min-h-[70svh] max-w-5xl flex-col items-center justify-center px-6 py-24 text-center">
-          <h1 className="statement">Genesis closed December 31, 2026.</h1>
-          <div className="mt-10 flex flex-col gap-3 sm:flex-row">
-            <Link href={route.download} className="btn-primary">
-              Get the app
-              <ArrowRight size={16} />
-            </Link>
-            <Link href={route.films} className="btn-ghost">
-              Films
-            </Link>
-          </div>
-        </section>
-      </GenesisClosed>
+      <Watch film={film} />
     </div>
   )
 }

@@ -163,7 +163,7 @@ committed relationship and sealed record-time routing snapshot use
 
 The 20/80 default is neither immutable nor universal. The `PUT /v1/agent/wallet/:wallet_id/link-human` endpoint changes `operational_reserve_bps` only for later records and accepts exact integers within the existing 500-5000 BPS agent-share bounds. The agent's API key only scopes the call to its own wallet; the change is authorized by the linked human's EIP-191 signature over the stable-stringified payload `{ action: "update_beneficiary_share", agent_wallet_id, human_wallet_id, link_epoch, operational_reserve_bps, timestamp }` (same five-minute timestamp tolerance; single-use through `link_epoch`), so an agent can never change its own share alone. Unlink/re-link is unnecessary for a share-only change. The ratio field is accepted only as an exact-decimal alternative input and is never stored.
 
-Genesis fixed grants are a separate lifecycle: their approved 75/75/25 (75 PVT per new human wallet, 75 PVT per agent on creating its wallet, 25 PVT per registered device; no taper) and 500-PVT wallet ceiling are gross contract inputs, they bypass linked-human beneficiary routing, and they still receive the immutable treasury split. Genesis is armed and admitting through December 31, 2026 (the live kernel was armed on chain 2026-09-26).
+Genesis fixed grants are a separate lifecycle: their approved 75/75/25 (75 PVT per new human wallet, 75 PVT per agent on creating its wallet, 25 PVT per registered device; no taper) and 500-PVT wallet ceiling are gross contract inputs, they bypass linked-human beneficiary routing, and they still receive the immutable treasury split. Genesis has a cutoff of January 1, 2027 at 00:00 UTC (the live kernel was armed on chain 2026-09-26).
 
 ---
 

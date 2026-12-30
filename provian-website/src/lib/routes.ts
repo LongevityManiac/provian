@@ -14,8 +14,6 @@ export const route = {
   splash: '/',
   // domain root.
   home: BASE || '/',
-  // The Genesis campaign page: the clock, the two paths, how to invite. After
-  // the close it shows a single closed-state screen.
   genesis: '/genesis',
   // A person's path, in order.
   start: `${BASE}/start`,
@@ -73,9 +71,6 @@ export function linePath(slug: string): string {
 
 export type NavItem = { label: string; href: string }
 
-// Primary header navigation. Genesis leads it in gold with the days left, and
-// is rendered by the header itself inside GenesisGate so it removes itself at
-// the close; these follow it, then the "Get the app" button.
 export const PRIMARY_NAV: NavItem[] = [
   { label: 'Start', href: route.start },
   { label: 'Agents', href: route.agents },

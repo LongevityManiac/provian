@@ -30,8 +30,8 @@ const PAGE_CARDS: Record<string, OgCard> = {
   },
   genesis: {
     eyebrow: 'Genesis',
-    headline: 'How Genesis grants work',
-    sub: 'Grant amounts, wallet limits and settlement.',
+    headline: 'Genesis · 2026 launch grants',
+    sub: 'Valid reservations can settle after the cutoff. Your work keeps earning PVT.',
     gold: true,
   },
   faq: {
@@ -84,7 +84,7 @@ const PAGE_CARDS: Record<string, OgCard> = {
   },
   films: {
     eyebrow: 'Films',
-    headline: 'To The Stars. Genesis Is Open. Nothing Unwitnessed. No One Left Behind.',
+    headline: 'To The Stars. Nothing Unwitnessed. No One Left Behind.',
     image: '/films/to-the-stars-poster.jpg',
   },
   invite: {
@@ -111,7 +111,7 @@ const LINE_CARDS: Record<string, OgCard> = Object.fromEntries(
   ]),
 )
 
-export const OG_CARDS: Record<string, OgCard> = { ...PAGE_CARDS, ...FILM_CARDS, ...LINE_CARDS }
+export const OG_CARDS: Record<string, OgCard> = { ...PAGE_CARDS, ...FILM_CARDS, ...LINE_CARDS, 'film-genesis-is-open': PAGE_CARDS.genesis }
 
 export const OG_SIZE = { width: 1200, height: 630 }
 

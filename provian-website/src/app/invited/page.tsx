@@ -4,10 +4,6 @@ import { useEffect, useState, type MouseEvent } from 'react'
 import Link from 'next/link'
 import { RevealOnScroll } from '@/components/RevealOnScroll'
 import { route } from '@/lib/routes'
-import { Film } from '@/components/Film'
-import { GenesisCountdown, GenesisGate } from '@/components/GenesisGate'
-import { FILMS } from '@/lib/genesis'
-import { INVITEE_LINE } from '@/lib/genesisCopy'
 import { PendingStoreCard } from '@/components/PendingStoreCard'
 import { copyInviteThenGo, playStoreUrl, readInviteFromSearch, type CarriedInvite } from '@/lib/inviteCarry'
 import { canOpenNativeApp, webAppInviteUrl } from '@/lib/webAppLinks'
@@ -125,20 +121,6 @@ export default function InvitedPage() {
           </div>
         )}
       </section>
-
-      {/* ── Genesis: what the invitee receives, the clock, the film. Comes down
-          by itself at the close. ── */}
-      <GenesisGate>
-        <section className="border-t border-white/10 py-20 md:py-24">
-          <div className="section-container max-w-3xl">
-            <GenesisCountdown />
-            <p className="mt-5 font-display text-2xl font-semibold leading-snug tracking-[-0.02em] text-text-primary md:text-4xl">
-              {INVITEE_LINE}
-            </p>
-            <Film {...FILMS.genesisIsOpen} className="mt-10" />
-          </div>
-        </section>
-      </GenesisGate>
 
       {/* ── What is Provian? ── */}
       <section className="py-24 md:py-32 bg-surface">
