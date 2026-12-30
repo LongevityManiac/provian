@@ -8,7 +8,7 @@
     "firebase-tools": "16.0.1"
   },
   "overrides": {
-    "tar": "8.0.2",
+    "tar": "8.1.9",
     "basic-ftp": "6.2.4",
     "uuid@<11.1.1": "11.1.1",
     "hono@4": "4.13.26",

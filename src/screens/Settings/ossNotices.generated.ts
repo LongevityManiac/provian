@@ -1103,7 +1103,7 @@ export const OSS_NOTICES: readonly OssNotice[] = [
   {"name":"supports-color","version":"8.1.1","platform":"npm","license":"MIT","text":47},
   {"name":"supports-hyperlinks","version":"2.3.0","platform":"npm","license":"MIT","text":352},
   {"name":"supports-preserve-symlinks-flag","version":"1.0.0","platform":"npm","license":"MIT","text":207},
-  {"name":"tar","version":"8.0.2","platform":"npm","license":"BlueOak-1.0.0","text":31},
+  {"name":"tar","version":"8.1.9","platform":"npm","license":"BlueOak-1.0.0","text":31},
   {"name":"temp-dir","version":"2.0.0","platform":"npm","license":"MIT","text":12},
   {"name":"terminal-link","version":"2.1.1","platform":"npm","license":"MIT","text":12},
   {"name":"terser","version":"5.51.4","platform":"npm","license":"BSD-2-Clause","text":353},
