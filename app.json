@@ -48,7 +48,7 @@
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
       "package": "com.provian.wallet",
-      "versionCode": 182,
+      "versionCode": 183,
       "googleServicesFile": "./config/firebase/google-services.json",
       "permissions": [
         "INTERNET",

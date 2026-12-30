@@ -20,6 +20,11 @@ import { Platform } from 'react-native';
 
 export type CloudKind = 'icloud' | 'google_drive' | 'memory' | 'none';
 
+/** Both persistent transports can read back an authenticated commit and its objects. */
+export function supportsVerifiedBackup(kind: CloudKind): boolean {
+    return kind === 'icloud' || kind === 'google_drive';
+}
+
 interface CloudUploadBatch {
     stage(name: string, text: string): Promise<void>;
     confirm(names: string[]): Promise<void>;
@@ -37,7 +42,7 @@ export interface CloudFileTransport {
     /** Discover committed manifests, including cloud placeholders, without a shared mutable index. */
     list(): Promise<string[]>;
     /** Ask the person to sign in where the platform needs it (Android Google). True when ready. */
-    prepare?(): Promise<boolean>;
+    prepare?(source?: 'button'): Promise<boolean>;
 }
 
 /** Cloud file names: lowercase letters, digits, `_`, `-`, `.` only (safe on both clouds and in Drive queries). */
@@ -205,10 +210,9 @@ export function createDriveFiles(mod: DriveAppDataModule | null = loadDriveModul
             if (!mod) throw new Error('drive_module_unavailable');
             return mod.listKeys();
         },
-        async prepare() {
-            // A browser backs up through an existing Drive session. Google sign-in needs a
-            // click, so the backup worker cannot open it.
-            if (Platform.OS === 'web') return false;
+        async prepare(source) {
+            // Browser OAuth requires a click. Scheduled work only uses a live session.
+            if (Platform.OS === 'web' && source !== 'button') return false;
             if (!mod?.signIn) return false;
             try {
                 return await mod.signIn();

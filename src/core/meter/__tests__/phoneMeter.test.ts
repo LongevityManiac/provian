@@ -341,12 +341,12 @@ describe('PhoneMeter.afterUnlock files the mailbox with the key the unlock cache
     });
 });
 
-it('a busy iCloud follow-up drains on the next active tick without an hour delay or a prompt', async () => {
+it.each(['icloud', 'google_drive'] as const)('a busy %s follow-up drains on the next active tick without an hour delay or a prompt', async kind => {
     let t = T0;
     let updates = 0;
     let armed = false;
     class Busy extends MemoryCloudFiles {
-        readonly kind = 'icloud' as const;
+        readonly kind = kind;
         override async write(name: string, text: string): Promise<void> {
             if (armed && name.startsWith('pe_snapshot_') && ++updates <= 2) {
                 await meter.record([envelope({ timestamp: t + updates + 10 })]);
@@ -366,8 +366,8 @@ it('a busy iCloud follow-up drains on the next active tick without an hour delay
     expect(meter.store.pendingUploadCount()).toBe(0);
 });
 
-it('coalesces quiet iCloud updates, defers on lock and never starts after disposal', async () => {
-    class Cloud extends MemoryCloudFiles { readonly kind = 'icloud' as const; }
+it.each(['icloud', 'google_drive'] as const)('coalesces quiet %s updates, defers on lock and never starts after disposal', async kind => {
+    class Cloud extends MemoryCloudFiles { readonly kind = kind; }
     const cloud = new Cloud();
     let unlocked = true;
     const k = await keys();

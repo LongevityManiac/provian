@@ -650,9 +650,9 @@ describe('iCloud recovery verification', () => {
     }, 30000);
 });
 
-describe('automatic iCloud deltas', () => {
+describe.each(['icloud', 'google_drive'] as const)('automatic %s deltas', kind => {
     class CountingCloud extends MemoryCloudFiles {
-        readonly kind = 'icloud' as const;
+        readonly kind = kind;
         readonly reads: string[] = [];
         refuseNew = false;
         safe = new Set<string>();
@@ -704,5 +704,39 @@ describe('automatic iCloud deltas', () => {
         await recordPes(store, 1);
         expect((await backup.backup()).ok).toBe(true);
         expect(cloud.reads.filter(n => n.startsWith('pe_object_')).length).toBeGreaterThan(1);
+    });
+    it('reads only the authenticated base and new manifest after a cold restart with over twelve snapshots', async () => {
+        const { store } = await openStore();
+        const cloud = new CountingCloud();
+        const keys = await keysFor(MNEMONIC);
+        const writer = backupOf(store, cloud, keys);
+        for (let i = 0; i < 15; i++) {
+            await recordPes(store, 1);
+            expect((await writer.backup()).ok).toBe(true);
+        }
+        expect((await cloud.list()).filter(n => n.startsWith(PE_BACKUP_MANIFEST_PREFIX))).toHaveLength(15);
+        const restarted = backupOf(store, cloud, keys);
+        for (let i = 0; i < 2; i++) {
+            cloud.reads.length = 0;
+            await recordPes(store, 1);
+            expect((await restarted.backup()).ok).toBe(true);
+            expect(cloud.reads.filter(n => n.startsWith(PE_BACKUP_MANIFEST_PREFIX))).toHaveLength(2);
+        }
+        const other = (await openStore()).store;
+        expect((await backupOf(other, cloud, keys).restore()).refusedFiles).toEqual([]);
+        expect(await other.own().head()).toEqual(await store.own().head());
+    });
+
+    it('keeps changes pending through session loss and resumes without interactive sign-in', async () => {
+        const { store } = await openStore();
+        const cloud = new CountingCloud();
+        const backup = backupOf(store, cloud, await keysFor(MNEMONIC));
+        await recordPes(store, 2);
+        cloud.online = false;
+        expect((await backup.backup()).state).toBe('cloud_unavailable');
+        expect(store.pendingUploadCount()).toBeGreaterThan(0);
+        cloud.online = true;
+        expect((await backup.backup()).ok).toBe(true);
+        expect(store.pendingUploadCount()).toBe(0);
     });
 });

@@ -621,11 +621,11 @@ export async function exportAllMyPes(onProgress?: (progress: PhonePeExportProgre
 }
 
 /** Explicit storage buttons own one approval; scheduling never creates one. */
-export async function preparePeCloudAccess(meter: PhoneMeter = getPhoneMeter()): Promise<boolean> {
-    // The web app keeps its PEs in the browser and sends them in the daily batch; it has no Drive
-    // copy of them, and a restore must not open Google's sign-in on its own.
-    if (Platform.OS === 'web') return false;
-    const available = await meter.backup.prepareCloud();
+export async function preparePeCloudAccess(meter: PhoneMeter = getPhoneMeter(), source?: 'button'): Promise<boolean> {
+    // Recovery and scheduled work must never initiate browser OAuth. A press on
+    // a storage button can renew the existing Drive app-folder authorization.
+    if (Platform.OS === 'web' && source !== 'button') return false;
+    const available = await meter.backup.prepareCloud(source);
     // Android Google sign-in can resolve before React Native observes the returning Activity.
     // Wait before starting authentication; no already-approved grant is retained through that UI.
     if (AppState.currentState === 'background') {
@@ -639,7 +639,7 @@ export async function preparePeCloudAccess(meter: PhoneMeter = getPhoneMeter()):
     return available;
 }
 export async function backUpMyPes(meter: PhoneMeter = getPhoneMeter()) {
-    if (!(await preparePeCloudAccess(meter))) return meter.backupNow({ allowPrompt: false });
+    if (!(await preparePeCloudAccess(meter, 'button'))) return meter.backupNow({ allowPrompt: false });
     const { completion } = await withBiometricAction(translate('biometricPrompts.backUpRecords', 'Back up your records'), async action => {
         // Backgrounding revokes the approval. Do not keep the next unlock queued
         // behind a cloud transfer that no longer has a live approval. Preserve its
@@ -658,7 +658,7 @@ export async function backUpMyPes(meter: PhoneMeter = getPhoneMeter()) {
     return completion;
 }
 export async function restoreMyPes(meter: PhoneMeter = getPhoneMeter()) {
-    if (!(await preparePeCloudAccess(meter))) throw new Error('cloud_unavailable');
+    if (!(await preparePeCloudAccess(meter, 'button'))) throw new Error('cloud_unavailable');
     return withBiometricAction(translate('biometricPrompts.restoreRecords', 'Restore your records'), action => meter.restoreAfterRecovery(action));
 }
 

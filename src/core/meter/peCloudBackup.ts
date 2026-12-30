@@ -42,6 +42,7 @@ import { gcm } from '@noble/ciphers/aes';
 import { hmac } from '@noble/hashes/hmac';
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils';
+import { supportsVerifiedBackup } from './cloudFiles';
 import type { CloudFileTransport, CloudKind } from './cloudFiles';
 import type {
     AcceptedBatch,
@@ -350,8 +351,8 @@ export class PeCloudBackup {
     }
 
     /** Interactive cloud sign-in belongs before the wallet biometric scope. */
-    async prepareCloud(): Promise<boolean> {
-        try { await this.options.cloud.prepare?.(); } catch { /* wallet recovery may still proceed offline */ }
+    async prepareCloud(source?: 'button'): Promise<boolean> {
+        try { await this.options.cloud.prepare?.(source); } catch { /* wallet recovery may still proceed offline */ }
         return this.options.cloud.available().catch(() => false);
     }
 
@@ -359,7 +360,7 @@ export class PeCloudBackup {
     async primeKey(biometricAction: BiometricAction, signal?: AbortSignal): Promise<void> {
         const { cloud, keys } = this.options;
         if (!(await cloud.available())) return;
-        if (cloud.kind === 'icloud') {
+        if (supportsVerifiedBackup(cloud.kind)) {
             const key = await keys.current({ allowPrompt: false, biometricAction }).catch(() => null);
             if (signal?.aborted || (key && await this.checkedBase(key))) return;
         }
@@ -479,7 +480,7 @@ export class PeCloudBackup {
     // current key AND re-open the exact manifest through the cloud transport.
     private async checkedBase(key: BackupKey): Promise<CloudIndex | null> {
         const { cloud, store } = this.options;
-        if (cloud.kind !== 'icloud') return null;
+        if (!supportsVerifiedBackup(cloud.kind)) return null;
         try {
             const saved = await store.files.read(COVERAGE_FILE);
             if (!saved) return null;
@@ -542,14 +543,14 @@ export class PeCloudBackup {
             encryptFile(key.key, COVERAGE_FILE, coverage, this.options.randomBytes(12)));
     }
 
-    // The mailbox can append while an iCloud snapshot is being confirmed or read back.
+    // The mailbox can append while a cloud snapshot is being confirmed or read back.
     // Keep its generation checks intact. Cover those writes with one new snapshot rather
     // than waiting for the next hour, without looping indefinitely on a busy phone.
     private async backupWithCatchUp(options: { readonly allowPrompt: boolean; readonly biometricAction?: BiometricAction }): Promise<BackupReport> {
         const full = options.allowPrompt || !!options.biometricAction || this.statusValue.state !== 'ok'
-            || (this.options.cloud.kind === 'icloud' && !await this.options.store.files.read(VERIFICATION_FILE));
+            || (supportsVerifiedBackup(this.options.cloud.kind) && !await this.options.store.files.read(VERIFICATION_FILE));
         const first = await this.backupOnce(options, full);
-        if (this.options.cloud.kind !== 'icloud' || first.state !== 'ok'
+        if (!supportsVerifiedBackup(this.options.cloud.kind) || first.state !== 'ok'
             || !this.options.store.pendingUploadCount()) return first;
         const next = await this.backupOnce({ ...options, allowPrompt: false }, full);
         return { ...next, uploaded: first.uploaded + next.uploaded,
@@ -670,7 +671,7 @@ export class PeCloudBackup {
             if (text === null && path.endsWith('/state.json') && !dirty.has(path)) continue;
             if (text === null) throw new Error('backup_record_missing');
             const sha = await this.hashText(text);
-            if (cloud.kind === 'icloud') store.rememberDigest(path, revision, sha);
+            if (supportsVerifiedBackup(cloud.kind)) store.rememberDigest(path, revision, sha);
             let name = known.get(`${path}:${sha}`);
             if (name === undefined) {
                 const prior = progress.parts[path];
@@ -693,7 +694,7 @@ export class PeCloudBackup {
         await sendGroup();
         // Explicit runs, first use, failures and missing authenticated coverage
         // require full readback. Every delta still verifies its commit and new bytes.
-        const verify = cloud.kind === 'icloud' && (full || !base);
+        const verify = supportsVerifiedBackup(cloud.kind) && (full || !base);
         if (verify || written > 0 || dirty.size > 0 || committed.indexes.length === 0 || progress.manifest) {
             // A timeout waiting for the last write can also span launches. Bind the
             // manifest nonce to the exact serialized file set and original timestamp.
@@ -707,7 +708,7 @@ export class PeCloudBackup {
                 [name, { ...entry, written_at_ms: manifest.at }]));
             const index = { files: dated, updated_at_ms: manifest.at };
             await this.publishSnapshot(key, index, manifest);
-            if (cloud.kind === 'icloud') {
+            if (supportsVerifiedBackup(cloud.kind)) {
                 await this.verifySnapshot(key, manifest.name, index, verify ? null : base);
             }
         }

@@ -40,7 +40,8 @@ import { MemoryCloudFiles } from '../cloudFiles';
 import { MemoryMeterFiles } from '../meterFiles';
 import { PhoneMeter, type KeyValue } from '../phoneMeter';
 import { PeCloudBackup, deriveArchiveKey, type BackupKeyProvider } from '../peCloudBackup';
-import { meterTransportForAction, restoreMyPes, backUpMyPes, onWalletUnlocked, lastUnlockMaintenanceReport, runUnlockStep, kickMailboxReceiver } from '../phoneMeterRuntime';
+import { Platform } from 'react-native';
+import { preparePeCloudAccess, meterTransportForAction, restoreMyPes, backUpMyPes, onWalletUnlocked, lastUnlockMaintenanceReport, runUnlockStep, kickMailboxReceiver } from '../phoneMeterRuntime';
 import { acceptedLegalVersions } from '../../legal/legalAcceptance';
 import { FakeRelay, openStore, recordPes, envelope, T0 } from './meterTestkit';
 
@@ -119,6 +120,26 @@ describe('meter operations retain one explicit approval', () => {
         expect(report.ok).toBe(true); expect(LocalAuthentication.authenticateAsync).toHaveBeenCalledTimes(1);
         expect(await AsyncStorage.getItem('provian_pe_encryption_salt')).toBe(foreignSalt);
     }, 3000);
+    it('only explicit browser backup and restore buttons can request Drive sign-in', async () => {
+        const platform = Platform.OS;
+        Object.assign(Platform, { OS: 'web' });
+        try {
+            const cloud = await foreignBackup();
+            const prepare = vi.fn(async () => { cloud.online = true; return true; });
+            Object.assign(cloud, { prepare });
+            const meter = newMeter(cloud);
+            cloud.online = false;
+            expect(await preparePeCloudAccess(meter)).toBe(false);
+            expect(prepare).not.toHaveBeenCalled();
+            expect((await backUpMyPes(meter)).ok).toBe(true);
+            expect(prepare).toHaveBeenCalledWith('button');
+            cloud.online = false;
+            expect((await restoreMyPes(newMeter(cloud))).found).toBe(true);
+            expect(prepare).toHaveBeenCalledTimes(2);
+        } finally {
+            Object.assign(Platform, { OS: platform });
+        }
+    });
     it('Google sign-in backgrounds before approval, then the explicit restore prompts once and reads the foreign key', async () => {
         const cloud = await foreignBackup();
         const prepare = vi.fn(async () => {

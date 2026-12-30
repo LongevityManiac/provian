@@ -25,6 +25,7 @@ import { buildPhonePeV2, type HardwareWitnessProvider, type PeSigner } from './p
 import { PhonePeStore, type MeterBatchReceiptWire, type MeterHalt } from './phonePeStore';
 import { PhoneBatcher, type MailboxProgress, type MeterLog } from './phoneBatcher';
 import { PeCloudBackup, type PeCloudBackupOptions, type BackupActivity, type BackupKeyProvider, type BackupReport, type BackupStatus, type RestoreReport } from './peCloudBackup';
+import { supportsVerifiedBackup } from './cloudFiles';
 import type { CloudFileTransport } from './cloudFiles';
 import type { MeterFiles } from './meterFiles';
 import type { MeterTransport } from './meterTransport';
@@ -187,7 +188,7 @@ export class PhoneMeter {
     // still gets the regular active tick. Never hold a biometric action here.
     private scheduleCatchUp(): void {
         if (this.disposed || this.quietTimer || this.quietRevision === this.store.recordRevision()
-            || this.deps.cloud.kind !== 'icloud'
+            || !supportsVerifiedBackup(this.deps.cloud.kind)
             || !this.store.isOpen() || !this.store.pendingUploadCount()) return;
         const quietMs = 25_000;
         const wait = Math.max(quietMs - (this.now() - this.lastChange), 1000);
@@ -213,14 +214,14 @@ export class PhoneMeter {
         this.now = deps.now ?? Date.now;
         this.log = deps.log ?? (() => undefined);
         this.store = new PhonePeStore(deps.tabLock ? deps.tabLock.trackWrites(deps.files) : deps.files,
-            deps.cloud.kind === 'icloud' ? () => {
+            supportsVerifiedBackup(deps.cloud.kind) ? () => {
                 this.lastChange = this.now();
                 if (this.lastChange - this.lastDisplayUpdate >= 500) {
                     this.lastDisplayUpdate = this.lastChange;
                     this.notifyBackup();
                 }
                 this.scheduleCatchUp();
-            } : undefined, deps.cloud.kind === 'icloud' ? deps.hashText : undefined);
+            } : undefined, supportsVerifiedBackup(deps.cloud.kind) ? deps.hashText : undefined);
         this.backup = new PeCloudBackup({
             onProgress: value => {
                 this.progressValue = value;
@@ -604,7 +605,7 @@ export class PhoneMeter {
         if (status.pending_files > 0 || status.state === 'never') {
             const longOverdue = now - (status.last_success_at_ms ?? 0) >= METER_BACKUP_PROMPT_AFTER_MS
                 && now - this.lastPromptedBackupMs >= METER_BACKUP_PROMPT_AFTER_MS;
-            const catchUp = status.cloud === 'icloud' && status.state === 'ok';
+            const catchUp = supportsVerifiedBackup(status.cloud) && status.state === 'ok';
             const due = reason === 'foreground' || now - this.lastBackupAttemptMs >= (catchUp ? METER_TICK_MS : METER_BACKUP_INTERVAL_MS);
             if (due || longOverdue) {
                 // A prompt only when it can achieve something and the person is in the app with the
