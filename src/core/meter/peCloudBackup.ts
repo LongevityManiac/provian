@@ -69,6 +69,9 @@ interface BackupObject {
 }
 
 // Local only. A checkpoint never counts as a completed cloud snapshot.
+// Encrypted local hint for the last checked, immutable iCloud manifest. Never
+// replace the complete readback receipt with a partial verification.
+const COVERAGE_FILE = 'backup-coverage.json';
 const PROGRESS_FILE = 'backup-progress.json';
 const VERIFICATION_FILE = 'backup-verified.json';
 interface UploadPart extends BackupObject {
@@ -245,7 +248,11 @@ function decryptIndex(key: Uint8Array, wire: IndexWire, name = PE_BACKUP_INDEX_N
 
 // ─── the backup ─────────────────────────────────────────────────────────────────
 
+export type BackupPhase = 'preparing' | 'uploading' | 'verifying';
+export interface BackupActivity { phase: BackupPhase; done: number; total: number }
+
 export interface PeCloudBackupOptions {
+    readonly onProgress?: (progress: BackupActivity | null) => void;
     readonly store: PhonePeStore;
     readonly cloud: CloudFileTransport;
     readonly keys: BackupKeyProvider;
@@ -312,6 +319,17 @@ export class PeCloudBackup {
         };
     }
 
+    private progressAt = 0;
+    private phase?: BackupPhase;
+    private progress(phase: BackupPhase, done = 0, total = 0): void {
+        if (this.phase === phase && (total === 0 || done < total) && Date.now() - this.progressAt < 300) return;
+        this.phase = phase;
+        this.progressAt = Date.now();
+        this.options.onProgress?.({ phase, done, total });
+    }
+
+    get busy(): boolean { return this.running !== null; }
+
     async loadStatus(): Promise<BackupStatus> {
         const saved = await this.options.statusStore?.read().catch(() => null);
         if (saved) this.statusValue = { ...saved, cloud: this.options.cloud.kind };
@@ -341,7 +359,11 @@ export class PeCloudBackup {
     async primeKey(biometricAction: BiometricAction, signal?: AbortSignal): Promise<void> {
         const { cloud, keys } = this.options;
         if (!(await cloud.available())) return;
-        const snapshots = await this.readIndexes({ allowPrompt: false, biometricAction }, signal);
+        if (cloud.kind === 'icloud') {
+            const key = await keys.current({ allowPrompt: false, biometricAction }).catch(() => null);
+            if (signal?.aborted || (key && await this.checkedBase(key))) return;
+        }
+        const snapshots = await this.readIndexes({ allowPrompt: false, biometricAction }, signal, undefined, 'latest');
         if (signal?.aborted) return;
         const latest = snapshots.indexes.sort((a, b) => b.index.updated_at_ms - a.index.updated_at_ms)[0];
         if (latest) await keys.adopt({ saltHex: latest.salt, key: latest.key });
@@ -367,7 +389,11 @@ export class PeCloudBackup {
                 this.options.log?.('warn', 'pe backup failed; it is retried', { error });
                 return { ok: false, uploaded: 0, skippedUnchanged: 0, state: 'failed', error };
             })
-            .finally(() => { this.running = null; });
+            .finally(() => {
+                this.running = null;
+                this.phase = undefined;
+                this.options.onProgress?.(null);
+            });
         return this.running;
     }
 
@@ -441,13 +467,36 @@ export class PeCloudBackup {
     private async publishSnapshot(key: BackupKey, index: CloudIndex, object = this.newBackupObject(PE_BACKUP_MANIFEST_PREFIX)): Promise<void> {
         const { name, nonce } = object;
         await this.options.cloud.write(name, encryptIndex(key, index, hexToBytes(nonce), name));
+        this.cacheIndex(name, index, key);
+    }
+
+    private cacheIndex(name: string, index: CloudIndex, key: BackupKey): void {
+        if (this.snapshotCache.size >= 12) this.snapshotCache.delete(this.snapshotCache.keys().next().value as string);
         this.snapshotCache.set(name, { index, salt: key.saltHex, keyId: keyIdOf(key.key) });
+    }
+
+    // A missing, foreign or stale hint cannot certify a file. Bind it to the
+    // current key AND re-open the exact manifest through the cloud transport.
+    private async checkedBase(key: BackupKey): Promise<CloudIndex | null> {
+        const { cloud, store } = this.options;
+        if (cloud.kind !== 'icloud') return null;
+        try {
+            const saved = await store.files.read(COVERAGE_FILE);
+            if (!saved) return null;
+            const { name, digest } = JSON.parse(decryptFile(key.key, COVERAGE_FILE, saved)) as { name: string; digest: string };
+            if (typeof name !== 'string' || !/^pe_snapshot_[0-9a-f]{48}$/.test(name)) return null;
+            const raw = await cloud.read(name);
+            if (!raw || await this.hashText(raw) !== digest) return null;
+            const wire = parseIndexWire(raw, name);
+            if (wire.kdf.salt !== key.saltHex) return null;
+            return decryptIndex(key.key, wire, name);
+        } catch { return null; }
     }
 
     // Read through the restore transport, bypassing the decrypted index cache. A receipt
     // contains only fingerprints of cloud names and ciphertext. A second device can
     // match all of them without access to the key, local paths or readable records.
-    private async verifySnapshot(key: BackupKey, name: string, expected: CloudIndex): Promise<void> {
+    private async verifySnapshot(key: BackupKey, name: string, expected: CloudIndex, base: CloudIndex | null): Promise<void> {
         const { cloud, store } = this.options;
         const objects: string[] = [];
         const read = async (id: string): Promise<string> => {
@@ -456,18 +505,26 @@ export class PeCloudBackup {
             objects.push(sha256HexOfUtf8(id + '\n' + await this.hashText(wire)));
             return wire;
         };
-        const wire = parseIndexWire(await read(name), name);
+        const manifest = await read(name);
+        const wire = parseIndexWire(manifest, name);
         if (wire.kdf.salt !== key.saltHex) throw new Error('backup_readback_salt');
         const index = decryptIndex(key.key, wire, name);
         if (JSON.stringify(index) !== JSON.stringify(expected)) throw new Error('backup_readback_index');
         const budget = this.options.budget?.() ?? cpuBudget();
-        for (const [id, entry] of Object.entries(index.files)) {
+        const checks = Object.entries(index.files).filter(([id, entry]) => {
+            const old = base?.files[id];
+            return !old || old.path !== entry.path || old.sha256 !== entry.sha256 || old.bytes !== entry.bytes;
+        });
+        let verified = 0;
+        this.progress('verifying', 0, checks.length);
+        for (const [id, entry] of checks) {
             await budget.pace();
             const wire = await read(id);
             if (this.options.verifyObject) {
                 if (await this.options.verifyObject(key.key, id, wire, entry.bytes, entry.sha256) !== true) {
                     throw new Error('backup_readback_mismatch');
                 }
+                this.progress('verifying', ++verified, checks.length);
                 continue;
             }
             const plain = decryptFile(key.key, id, wire);
@@ -475,26 +532,33 @@ export class PeCloudBackup {
                 throw new Error('backup_readback_mismatch');
             }
             JSON.parse(plain);
+            this.progress('verifying', ++verified, checks.length);
         }
-        await store.files.writeAtomic(VERIFICATION_FILE, JSON.stringify({
+        if (!base) await store.files.writeAtomic(VERIFICATION_FILE, JSON.stringify({
             at: this.now(), snapshot: index.updated_at_ms, objects: objects.sort(),
         }));
+        const coverage = JSON.stringify({ name, digest: await this.hashText(manifest) });
+        await store.files.writeAtomic(COVERAGE_FILE,
+            encryptFile(key.key, COVERAGE_FILE, coverage, this.options.randomBytes(12)));
     }
 
     // The mailbox can append while an iCloud snapshot is being confirmed or read back.
     // Keep its generation checks intact. Cover those writes with one new snapshot rather
     // than waiting for the next hour, without looping indefinitely on a busy phone.
     private async backupWithCatchUp(options: { readonly allowPrompt: boolean; readonly biometricAction?: BiometricAction }): Promise<BackupReport> {
-        const first = await this.backupOnce(options);
+        const full = options.allowPrompt || !!options.biometricAction || this.statusValue.state !== 'ok'
+            || (this.options.cloud.kind === 'icloud' && !await this.options.store.files.read(VERIFICATION_FILE));
+        const first = await this.backupOnce(options, full);
         if (this.options.cloud.kind !== 'icloud' || first.state !== 'ok'
             || !this.options.store.pendingUploadCount()) return first;
-        const next = await this.backupOnce({ ...options, allowPrompt: false }, true);
+        const next = await this.backupOnce({ ...options, allowPrompt: false }, full);
         return { ...next, uploaded: first.uploaded + next.uploaded,
             skippedUnchanged: first.skippedUnchanged + next.skippedUnchanged };
     }
 
-    private async backupOnce(options: { readonly allowPrompt: boolean; readonly biometricAction?: BiometricAction }, verifyCatchUp = false): Promise<BackupReport> {
+    private async backupOnce(options: { readonly allowPrompt: boolean; readonly biometricAction?: BiometricAction }, full: boolean): Promise<BackupReport> {
         const { store, cloud, keys } = this.options;
+        this.progress('preparing');
         const startedAt = this.now();
         await store.flushDirty();
         if (!(await cloud.available())) {
@@ -537,7 +601,10 @@ export class PeCloudBackup {
             return { parts: {} };
         };
         let progress = resume(key);
-        const committed = await this.readIndexes(options, undefined, progress.manifest?.name);
+        const base = await this.checkedBase(key);
+        const committed = base
+            ? { indexes: [{ index: base, salt: key.saltHex, key: key.key }] }
+            : await this.readIndexes(options, undefined, progress.manifest?.name, 'objects');
         if (committed.indexes[0] && committed.indexes[0].salt !== key.saltHex) {
             key = { key: committed.indexes[0].key, saltHex: committed.indexes[0].salt };
             await keys.adopt(key);
@@ -545,7 +612,13 @@ export class PeCloudBackup {
         }
         const progressKey = key.key;
         const known = new Map<string, string>();
+        const covered = new Map<string, [string, CloudIndexEntry]>();
         const present = new Set(await cloud.list());
+        if (base && !full) {
+            for (const [id, entry] of Object.entries(base.files)) {
+                if (present.has(id)) covered.set(entry.path, [id, entry]);
+            }
+        }
         for (const snapshot of committed.indexes) {
             if (snapshot.salt !== key.saltHex) continue;
             for (const [name, entry] of Object.entries(snapshot.index.files)) {
@@ -580,13 +653,24 @@ export class PeCloudBackup {
             group.length = 0;
             groupBytes = 0;
         };
-        for (const path of store.allRecordPaths()) {
+        const paths = store.allRecordPaths();
+        let visited = 0;
+        this.progress('uploading', visited, paths.length);
+        for (const path of paths) {
             await budget.pace();
+            this.progress('uploading', visited++, paths.length);
             const gen = dirty.get(path) ?? store.genOf(path);
+            const old = covered.get(path);
+            if (old && gen === 0 && store.localDigest(path) === old[1].sha256) {
+                files[old[0]] = { ...old[1], written_at_ms: 0 };
+                continue;
+            }
+            const revision = store.recordRevision();
             const text = await store.files.read(path);
             if (text === null && path.endsWith('/state.json') && !dirty.has(path)) continue;
             if (text === null) throw new Error('backup_record_missing');
             const sha = await this.hashText(text);
+            if (cloud.kind === 'icloud') store.rememberDigest(path, revision, sha);
             let name = known.get(`${path}:${sha}`);
             if (name === undefined) {
                 const prior = progress.parts[path];
@@ -607,10 +691,9 @@ export class PeCloudBackup {
             if (dirty.has(path)) uploaded.push({ path, gen });
         }
         await sendGroup();
-        // Verify the first iCloud backup, recovery from a failure and every explicit
-        // backup. Routine incremental runs need not download all of history again.
-        const verify = cloud.kind === 'icloud' && (verifyCatchUp || options.allowPrompt || !!options.biometricAction
-            || this.statusValue.state === 'failed' || !await store.files.read(VERIFICATION_FILE));
+        // Explicit runs, first use, failures and missing authenticated coverage
+        // require full readback. Every delta still verifies its commit and new bytes.
+        const verify = cloud.kind === 'icloud' && (full || !base);
         if (verify || written > 0 || dirty.size > 0 || committed.indexes.length === 0 || progress.manifest) {
             // A timeout waiting for the last write can also span launches. Bind the
             // manifest nonce to the exact serialized file set and original timestamp.
@@ -624,7 +707,9 @@ export class PeCloudBackup {
                 [name, { ...entry, written_at_ms: manifest.at }]));
             const index = { files: dated, updated_at_ms: manifest.at };
             await this.publishSnapshot(key, index, manifest);
-            if (verify) await this.verifySnapshot(key, manifest.name, index);
+            if (cloud.kind === 'icloud') {
+                await this.verifySnapshot(key, manifest.name, index, verify ? null : base);
+            }
         }
         // Only now — every file and the index that names it are in the cloud.
         await store.markUploaded(uploaded);
@@ -649,12 +734,27 @@ export class PeCloudBackup {
         options: { readonly allowPrompt: boolean; readonly biometricAction?: BiometricAction },
         signal?: AbortSignal,
         retryManifest?: string,
+        mode: 'all' | 'latest' | 'objects' = 'all',
     ): Promise<{
         indexes: { index: CloudIndex; key: Uint8Array; salt: string }[]; refused: string[];
     }> {
         const { cloud, keys } = this.options;
         const indexes: { index: CloudIndex; key: Uint8Array; salt: string }[] = [];
         const refused: string[] = [];
+        // Restore needs every version. Key priming needs only the latest. The
+        // uploader needs each immutable object once under the selected salt,
+        // even when hundreds of older manifests also reference those objects.
+        const retain = (index: CloudIndex, key: Uint8Array, salt: string) => {
+            if (mode === 'all') indexes.push({ index, key, salt });
+            else if (mode === 'latest') {
+                if (!indexes.length || index.updated_at_ms > indexes[0].index.updated_at_ms) indexes[0] = { index, key, salt };
+            } else {
+                if (!indexes.length) indexes.push({ index: { files: Object.create(null), updated_at_ms: index.updated_at_ms }, key, salt });
+                if (indexes[0].salt === salt) {
+                    for (const [id, entry] of Object.entries(index.files)) indexes[0].index.files[id] = entry;
+                }
+            }
+        };
         if (signal?.aborted) return { indexes, refused };
         const names = (await cloud.list()).filter((n) => n === PE_BACKUP_INDEX_NAME || /^pe_snapshot_[0-9a-f]{48}$/.test(n));
         let keyUnavailable = false;
@@ -678,7 +778,7 @@ export class PeCloudBackup {
                     // Only the key that opened it may reuse it; any other key reads it again (and the
                     // AEAD check refuses it if that key cannot open it).
                     if (keyIdOf(key) === cached.keyId) {
-                        indexes.push({ index: cached.index, key, salt: cached.salt });
+                        retain(cached.index, key, cached.salt);
                         continue;
                     }
                     this.snapshotCache.delete(name);
@@ -696,8 +796,8 @@ export class PeCloudBackup {
                 if (key === null) { keyUnavailable = true; throw new Error('backup_key_unavailable'); }
                 const index = decryptIndex(key, wire, name);
                 // Only a snapshot that decrypted under its key is remembered; the legacy index is read each time.
-                if (name !== PE_BACKUP_INDEX_NAME) this.snapshotCache.set(name, { index, salt: wire.kdf.salt, keyId: keyIdOf(key) });
-                indexes.push({ index, key, salt: wire.kdf.salt });
+                if (name !== PE_BACKUP_INDEX_NAME) this.cacheIndex(name, index, { saltHex: wire.kdf.salt, key });
+                retain(index, key, wire.kdf.salt);
             } catch {
                 // An interrupted new commit or damaged manifest must not hide older good commits.
                 refused.push(`${name}:undecryptable`);

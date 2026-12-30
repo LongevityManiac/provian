@@ -50,7 +50,7 @@ import {
     type PeV2,
 } from './meter-wire';
 import type { MeterFiles } from './meterFiles';
-import { UNPACED, type CpuBudget } from './cpuBudget';
+import { cpuBudget, UNPACED, type CpuBudget } from './cpuBudget';
 import type { ProvenanceEnvelope } from '../provenance/types';
 
 export const CHAIN_CHUNK = 64;
@@ -410,6 +410,7 @@ class ChunkedLog<T> {
             this.onWrite(path);
             this.lastChunk = next;
             this.cache.set(chunk, next);
+            if (this.cache.size > 8) this.cache.delete(this.cache.keys().next().value as number);
             this.countValue = chunk * this.chunkSize + next.length;
             pending = pending.slice(room);
         }
@@ -421,8 +422,8 @@ class ChunkedLog<T> {
         const hit = this.cache.get(chunk);
         if (hit) return hit;
         const rows = parseArray<T>(await this.files.read(this.chunkPath(chunk)), this.chunkPath(chunk));
-        if (this.cache.size > 8) this.cache.delete(this.cache.keys().next().value as number);
         this.cache.set(chunk, rows);
+        if (this.cache.size > 8) this.cache.delete(this.cache.keys().next().value as number);
         return rows;
     }
 
@@ -467,6 +468,7 @@ class ChunkedLog<T> {
             await this.files.writeAtomic(path, JSON.stringify(next));
             this.onWrite(path);
             this.cache.set(chunk, next);
+            if (this.cache.size > 8) this.cache.delete(this.cache.keys().next().value as number);
             if (chunk === lastIndex) this.lastChunk = next;
         }
     }
@@ -869,10 +871,25 @@ export class PhonePeStore {
     private readonly legacyMutex = new Mutex();
     private opened = false;
 
-    constructor(readonly files: MeterFiles) {}
+    // Local digests are disposable. They never establish cloud coverage or survive
+    // reopening the store. Every write invalidates its digest, even when a mailbox
+    // checkpoint subsequently clears that path's dirty flag.
+    private readonly digests = new Map<string, string>();
+    private revision = 0;
+    constructor(readonly files: MeterFiles, private readonly onChange?: () => void,
+        private readonly digestOnOpen?: (text: string) => Promise<string>) {}
+
+    localDigest(path: string): string | undefined { return this.digests.get(path); }
+    recordRevision(): number { return this.revision; }
+
+    rememberDigest(path: string, revision: number, digest: string): void {
+        if (revision === this.revision) this.digests.set(path, digest);
+    }
 
     /** Load everything this phone holds. Safe to call again (reloads). */
     async open(ownDeviceId: string): Promise<void> {
+        this.digests.clear();
+        this.revision++;
         deviceDirName(ownDeviceId);
         this.dirty = parseObject<DirtyFile>(await this.files.read('dirty.json')) ?? { paths: {}, gen: 0 };
         const own = parseObject<{ device_id?: string }>(await this.files.read('own.json'));
@@ -899,16 +916,31 @@ export class PhonePeStore {
         this.receivedIds.clear();
         this.receivedHashPaths.clear();
         this.receivedArchived = 0;
+        const opening = cpuBudget();
         const receivedDirs = new Set(await this.files.list('received'));
         receivedDirs.add(deviceDirName(ownDeviceId));
         for (const dir of receivedDirs) {
             const log = this.receivedLog(dir);
             await log.load();
-            (await log.all()).forEach((r, i) => {
-                if (isArchivedReceived(r)) this.receivedArchived += 1;
-                this.receivedIds.set(r.mailbox_id, log.chunkPath(Math.floor(i / RECEIVED_CHUNK)));
-                for (const k of PhonePeStore.dedupeKeys(r)) this.receivedHashPaths.set(k, log.chunkPath(Math.floor(i / RECEIVED_CHUNK)));
-            });
+            // Build the mailbox index one chunk at a time. Never materialize the
+            // entire received history just to open the wallet.
+            let indexed = 0;
+            for (const path of log.paths()) {
+                await opening.pace();
+                const revision = this.revision;
+                const text = await this.files.read(path);
+                const rows = parseArray<ReceivedRow>(text, path);
+                if (text === null || rows.length !== Math.min(RECEIVED_CHUNK, log.count() - indexed)) {
+                    throw new PeStoreCorruptError(`${path}: unexpected received chunk size`);
+                }
+                indexed += rows.length;
+                if (text !== null && this.digestOnOpen) this.rememberDigest(path, revision, await this.digestOnOpen(text));
+                for (const r of rows) {
+                    if (isArchivedReceived(r)) this.receivedArchived += 1;
+                    this.receivedIds.set(r.mailbox_id, path);
+                    for (const k of PhonePeStore.dedupeKeys(r)) this.receivedHashPaths.set(k, path);
+                }
+            }
         }
         this.legacyIds.clear();
         this.legacyPaths = new Set();
@@ -981,11 +1013,20 @@ export class PhonePeStore {
     /** Every received row, including pointers left for copies dropped to a linked agent's Archive. */
     async listReceivedRows(): Promise<ReceivedRow[]> {
         const out: ReceivedRow[] = [];
+        await this.visitReceived(row => { out.push(row); }, cpuBudget());
+        return out;
+    }
+
+    async visitReceived(visit: (row: ReceivedRow) => void, budget: CpuBudget): Promise<void> {
         for (const dir of [...this.receivedLogs.keys()].sort()) {
             const log = this.receivedLogs.get(dir);
-            if (log) out.push(...await log.all());
+            if (!log) continue;
+            const count = log.count();
+            for (let i = 0; i < count; i += RECEIVED_CHUNK) {
+                await budget.pace();
+                for (const row of await log.read(i, Math.min(count - i, RECEIVED_CHUNK))) visit(row);
+            }
         }
-        return out;
     }
 
     /**
@@ -1050,7 +1091,7 @@ export class PhonePeStore {
                     : null;
             }, () => {
                 if (found.size !== want.size) throw new Error('pe_store_inclusion_mismatch: a named received PE is not held here');
-            }, options.budget);
+            }, options.budget, new Set(items.map(item => this.receivedIds.get(item.mailbox_id))));
             return { attached };
         });
     }
@@ -1082,15 +1123,19 @@ export class PhonePeStore {
         fn: (row: ReceivedRow) => ReceivedRow | null,
         beforeWrite: () => void = () => undefined,
         budget: CpuBudget = UNPACED,
+        selected?: ReadonlySet<string | undefined>,
     ): Promise<number> {
         const plans: { log: ChunkedLog<ReceivedRow>; rows: Map<number, ReceivedRow> }[] = [];
         for (const log of this.receivedLogs.values()) {
             const rows = new Map<number, ReceivedRow>();
-            const all = await log.all();
-            for (let i = 0; i < all.length; i += 1) {
-                await budget.pace();
-                const next = fn(all[i]);
-                if (next !== null) rows.set(i, next);
+            for (let start = 0; start < log.count(); start += RECEIVED_CHUNK) {
+                if (selected && !selected.has(log.chunkPath(start / RECEIVED_CHUNK))) continue;
+                const chunk = await log.read(start, RECEIVED_CHUNK);
+                for (let i = 0; i < chunk.length; i++) {
+                    await budget.pace();
+                    const next = fn(chunk[i]);
+                    if (next !== null) rows.set(start + i, next);
+                }
             }
             if (rows.size > 0) plans.push({ log, rows });
         }
@@ -1279,12 +1324,15 @@ export class PhonePeStore {
     // backup bookkeeping -------------------------------------------------------
 
     private markDirty(path: string): void {
+        this.revision++;
+        this.digests.delete(path);
         const gen = this.dirty.gen + 1;
         this.dirty = { gen, paths: { ...this.dirty.paths, [path]: gen } };
         const snapshot = JSON.stringify(this.dirty);
         this.dirtyWrite = this.dirtyWrite
             .catch(() => undefined)
             .then(() => this.files.writeAtomic('dirty.json', snapshot));
+        this.onChange?.();
     }
 
     /** Wait until the dirty set is durable. */

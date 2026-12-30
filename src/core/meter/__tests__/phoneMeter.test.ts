@@ -3,7 +3,7 @@
  * a "new phone", the pre-meter migration (copied, never re-chained), and the relay-handed
  * `firstEnvelope` from registration filed durably. RED controls per.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { randomBytes } from '@noble/hashes/utils';
 import type { ProvenanceEnvelope } from '../../provenance/types';
 import { MemoryCloudFiles } from '../cloudFiles';
@@ -340,3 +340,132 @@ describe('PhoneMeter.afterUnlock files the mailbox with the key the unlock cache
         expect(relay.acked.flat()).toEqual(['mb_unlock']);
     });
 });
+
+it('a busy iCloud follow-up drains on the next active tick without an hour delay or a prompt', async () => {
+    let t = T0;
+    let updates = 0;
+    let armed = false;
+    class Busy extends MemoryCloudFiles {
+        readonly kind = 'icloud' as const;
+        override async write(name: string, text: string): Promise<void> {
+            if (armed && name.startsWith('pe_snapshot_') && ++updates <= 2) {
+                await meter.record([envelope({ timestamp: t + updates + 10 })]);
+            }
+            return super.write(name, text);
+        }
+    }
+    const meter = await meterFor({device: 'phone_catchup', cloud: new Busy(), relay: new FakeRelay(), now: () => t}).meter;
+    await meter.tick('foreground');
+    armed = true;
+    await meter.record([envelope({ timestamp: t + 1 })]);
+    await meter.backupNow({ allowPrompt: false });
+    expect(updates).toBe(2);
+    expect(meter.store.pendingUploadCount()).toBeGreaterThan(0);
+    t += 300000;
+    await meter.tick('timer');
+    expect(meter.store.pendingUploadCount()).toBe(0);
+});
+
+it('coalesces quiet iCloud updates, defers on lock and never starts after disposal', async () => {
+    class Cloud extends MemoryCloudFiles { readonly kind = 'icloud' as const; }
+    const cloud = new Cloud();
+    let unlocked = true;
+    const k = await keys();
+    const prompts: boolean[] = [];
+    const meter = new PhoneMeter({
+        files: new MemoryMeterFiles(), cloud, transport: new FakeRelay(), kv: new MemKv(),
+        backupKeys: { ...k, current: async options => { prompts.push(options.allowPrompt); return k.current(options); } },
+        activity: { hot: async () => [], archived: async () => [], restore: async arr => arr.length },
+        deviceId: async () => 'device_quiet', detailHash: async () => 'd'.repeat(64),
+        messageSecretKey: async () => null, openBox: () => null, randomBytes,
+        isForeground: () => unlocked, isUnlocked: () => unlocked, now: () => Date.now(),
+    });
+    const phases = new Set<string>();
+    const stop = meter.subscribeBackup(() => phases.add(meter.backupProgress()?.phase ?? 'idle'));
+    vi.useFakeTimers();
+    try {
+        vi.setSystemTime(T0);
+        await meter.start();
+        await meter.record([envelope({ timestamp: T0 + 1 })]);
+        await vi.advanceTimersByTimeAsync(20_000);
+        await meter.record([envelope({ timestamp: T0 + 20_001 })]);
+        await vi.advanceTimersByTimeAsync(24_000);
+        expect(prompts).toEqual([]);
+        await vi.advanceTimersByTimeAsync(2_000);
+        expect(prompts).toEqual([false]);
+        expect(phases).toEqual(new Set(['preparing', 'uploading', 'verifying', 'idle']));
+        expect(meter.store.pendingUploadCount()).toBe(0);
+        await meter.record([envelope({ timestamp: T0 + 46_001 })]);
+        unlocked = false;
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(prompts).toEqual([false]);
+        expect(meter.store.pendingUploadCount()).toBeGreaterThan(0);
+        unlocked = true;
+        await meter.record([envelope({ timestamp: T0 + 76_001 })]);
+        await meter.dispose();
+        await vi.advanceTimersByTimeAsync(90_000);
+        expect(prompts).toEqual([false]);
+    } finally {
+        stop();
+        vi.useRealTimers();
+    }
+});
+
+it.each([7, 30])('catches up after %i days, survives interruption, and restores the received history', async days => {
+    class Cloud extends MemoryCloudFiles { readonly kind = 'icloud' as const; }
+    const cloud = new Cloud();
+    const relay = new FakeRelay();
+    const files = new MemoryMeterFiles();
+    const kv = new MemKv();
+    const key = await keys();
+    let now = T0;
+    let unlocked = true;
+    const make = (fresh = false) => new PhoneMeter({
+        files: fresh ? new MemoryMeterFiles() : files, cloud, transport: relay,
+        kv: fresh ? new MemKv() : kv, backupKeys: key,
+        activity: { hot: async () => [], archived: async () => [], restore: async arr => arr.length },
+        deviceId: async () => fresh ? 'device_alternate' : 'device_backlog',
+        detailHash: async () => 'd'.repeat(64), randomBytes,
+        messageSecretKey: async () => unlocked ? new Uint8Array(32) : null,
+        openBox: (_secret, box) => box, isForeground: () => true, isUnlocked: () => unlocked, now: () => now,
+    });
+    const initial = make();
+    await initial.tick('foreground');
+    await initial.dispose();
+    now += days * 86_400_000;
+    const n = days * 100;
+    relay.mailbox = Array.from({length: n}, (_, i) => {
+        const draft: PeV2 = {
+            schema: PE_V2_SCHEMA, pe_id: 'agent_pe_' + i, device_id: 'device_agent01',
+            prev_hash: 'genesis', timestamp: T0 + Math.floor(i / 100) * 86_400_000 + i, action_type: 'coding_session',
+        };
+        const pe = { ...draft, pe_hash: peHashOf(draft) };
+        return { id: 'mb_' + i, pe_id: pe.pe_id, pe_hash: pe.pe_hash, box: JSON.stringify(pe),
+            from_device: pe.device_id, from_actor: 'agent_1', batch_hash: '', created_at_ms: pe.timestamp };
+    });
+    const phone = make();
+    unlocked = false;
+    await phone.tick('foreground');
+    expect((await phone.status()).receivedPes).toBe(0);
+    unlocked = true;
+    await phone.afterUnlock();
+    expect(new Set(relay.acked.flat()).size).toBe(n);
+    relay.mailbox = relay.mailbox.slice(-50);
+    await phone.afterUnlock();
+    expect((await phone.status()).receivedPes).toBe(n);
+    relay.mailbox = [];
+    cloud.failWritesMatching = /^pe_snapshot_/;
+    now += 300_000;
+    await phone.tick('timer');
+    expect(phone.backup.status().state).toBe('failed');
+    expect(phone.store.pendingUploadCount()).toBeGreaterThan(0);
+    await phone.dispose();
+    cloud.failWritesMatching = null;
+    const restarted = make();
+    await restarted.tick('foreground');
+    expect(restarted.store.pendingUploadCount()).toBe(0);
+    const destination = make(true);
+    expect((await destination.restoreAfterRecovery()).refusedFiles).toEqual([]);
+    expect((await destination.status()).receivedPes).toBe(n);
+    await Promise.all([restarted.dispose(), destination.dispose()]);
+}, 30_000);

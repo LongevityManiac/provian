@@ -24,7 +24,7 @@ import type { ProvenanceEnvelope } from '../provenance/types';
 import { buildPhonePeV2, type HardwareWitnessProvider, type PeSigner } from './phonePeBuilder';
 import { PhonePeStore, type MeterBatchReceiptWire, type MeterHalt } from './phonePeStore';
 import { PhoneBatcher, type MailboxProgress, type MeterLog } from './phoneBatcher';
-import { PeCloudBackup, type PeCloudBackupOptions, type BackupKeyProvider, type BackupReport, type BackupStatus, type RestoreReport } from './peCloudBackup';
+import { PeCloudBackup, type PeCloudBackupOptions, type BackupActivity, type BackupKeyProvider, type BackupReport, type BackupStatus, type RestoreReport } from './peCloudBackup';
 import type { CloudFileTransport } from './cloudFiles';
 import type { MeterFiles } from './meterFiles';
 import type { MeterTransport } from './meterTransport';
@@ -163,6 +163,46 @@ export class PhoneMeter {
     private cutoverMs = 0;
     private lastBackupAttemptMs = 0;
     private lastPromptedBackupMs = 0;
+    private quietTimer?: ReturnType<typeof setTimeout>;
+    private lastChange = 0;
+    private quietRevision = -1;
+    private lastDisplayUpdate = 0;
+    private progressValue: BackupActivity | null = null;
+    private readonly progressListeners = new Set<() => void>();
+
+    backupProgress(): BackupActivity | null { return this.progressValue; }
+
+    subscribeBackup(listener: () => void): () => void {
+        this.progressListeners.add(listener);
+        return () => this.progressListeners.delete(listener);
+    }
+
+    private notifyBackup(): void {
+        for (const listener of this.progressListeners) {
+            try { listener(); } catch { /* The progress display never gates a write. */ }
+        }
+    }
+
+    // One bounded, silent catch-up after a burst. A continuously busy mailbox
+    // still gets the regular active tick. Never hold a biometric action here.
+    private scheduleCatchUp(): void {
+        if (this.disposed || this.quietTimer || this.quietRevision === this.store.recordRevision()
+            || this.deps.cloud.kind !== 'icloud'
+            || !this.store.isOpen() || !this.store.pendingUploadCount()) return;
+        const quietMs = 25_000;
+        const wait = Math.max(quietMs - (this.now() - this.lastChange), 1000);
+        this.quietTimer = setTimeout(() => {
+            this.quietTimer = undefined;
+            if (this.disposed || !this.deps.isForeground() || !this.unlocked()
+                || !this.store.pendingUploadCount() || this.backup.busy) return;
+            if (this.now() - this.lastChange < quietMs) return this.scheduleCatchUp();
+            // The normal retry policy handles unavailable storage, failures and locked keys.
+            const state = this.backup.status().state;
+            if (state !== 'ok' && state !== 'never') return;
+            this.quietRevision = this.store.recordRevision();
+            void this.backupNow({ allowPrompt: false }).catch(() => undefined);
+        }, wait);
+    }
     private readonly listeners = new Set<() => void>();
     private filingValue: MailboxProgress | null = null;
     private readonly now: () => number;
@@ -172,8 +212,23 @@ export class PhoneMeter {
     constructor(private readonly deps: PhoneMeterDeps) {
         this.now = deps.now ?? Date.now;
         this.log = deps.log ?? (() => undefined);
-        this.store = new PhonePeStore(deps.tabLock ? deps.tabLock.trackWrites(deps.files) : deps.files);
+        this.store = new PhonePeStore(deps.tabLock ? deps.tabLock.trackWrites(deps.files) : deps.files,
+            deps.cloud.kind === 'icloud' ? () => {
+                this.lastChange = this.now();
+                if (this.lastChange - this.lastDisplayUpdate >= 500) {
+                    this.lastDisplayUpdate = this.lastChange;
+                    this.notifyBackup();
+                }
+                this.scheduleCatchUp();
+            } : undefined, deps.cloud.kind === 'icloud' ? deps.hashText : undefined);
         this.backup = new PeCloudBackup({
+            onProgress: value => {
+                this.progressValue = value;
+                this.notifyBackup();
+                if (!value && !this.disposed && this.backup.status().state === 'ok') {
+                    this.scheduleCatchUp();
+                }
+            },
             store: this.store,
             cloud: deps.cloud,
             keys: deps.backupKeys,
@@ -299,6 +354,8 @@ export class PhoneMeter {
             : Promise.all([this.recordQueue, this.ready?.catch(() => undefined)]).then(() => undefined);
         this.disposed = true;
         this.listeners.clear();
+        this.progressListeners.clear();
+        if (this.quietTimer) clearTimeout(this.quietTimer);
         let timer: ReturnType<typeof setTimeout> | undefined;
         await Promise.race([
             Promise.all([pending, this.recordQueue.catch(() => undefined)]),
@@ -547,7 +604,8 @@ export class PhoneMeter {
         if (status.pending_files > 0 || status.state === 'never') {
             const longOverdue = now - (status.last_success_at_ms ?? 0) >= METER_BACKUP_PROMPT_AFTER_MS
                 && now - this.lastPromptedBackupMs >= METER_BACKUP_PROMPT_AFTER_MS;
-            const due = reason === 'foreground' || now - this.lastBackupAttemptMs >= METER_BACKUP_INTERVAL_MS;
+            const catchUp = status.cloud === 'icloud' && status.state === 'ok';
+            const due = reason === 'foreground' || now - this.lastBackupAttemptMs >= (catchUp ? METER_TICK_MS : METER_BACKUP_INTERVAL_MS);
             if (due || longOverdue) {
                 // A prompt only when it can achieve something and the person is in the app with the
                 // wallet unlocked: never on the lock screen, never when the cloud is off.

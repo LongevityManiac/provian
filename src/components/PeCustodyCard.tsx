@@ -13,6 +13,7 @@ import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { COLORS, SPACING, BORDER_RADIUS } from '../constants/theme';
 import { getPhoneMeter, backUpMyPes, restoreMyPes } from '../core/meter/phoneMeterRuntime';
+import type { BackupActivity } from '../core/meter/peCloudBackup';
 import type { PhoneMeterStatus } from '../core/meter/phoneMeter';
 import { cloudPlaceLabel } from '../core/meter/cloudFiles';
 
@@ -22,6 +23,9 @@ function formatWhen(ms: number | null): string | null {
 
 export function PeCustodyCard({ compact = false }: { compact?: boolean }): React.ReactElement {
     const { t } = useTranslation();
+    const [activity, setActivity] = useState<BackupActivity | null>(null);
+    const [filing, setFiling] = useState(getPhoneMeter().filing());
+    const [pending, setPending] = useState(0);
     const [status, setStatus] = useState<PhoneMeterStatus | null>(null);
     const [busy, setBusy] = useState<'backup' | 'restore' | null>(null);
 
@@ -30,6 +34,7 @@ export function PeCustodyCard({ compact = false }: { compact?: boolean }): React
             const meter = getPhoneMeter();
             await meter.start();
             setStatus(await meter.status());
+            setPending(meter.backup.status().pending_files);
         } catch {
             setStatus(null);
         }
@@ -37,8 +42,18 @@ export function PeCustodyCard({ compact = false }: { compact?: boolean }): React
 
     useEffect(() => {
         void refresh();
-        const unsubscribe = getPhoneMeter().subscribe(() => { void refresh(); });
-        return unsubscribe;
+        const meter = getPhoneMeter();
+        const update = () => {
+            setActivity(meter.backupProgress());
+            setPending(meter.backup.status().pending_files);
+        };
+        update();
+        const stopProgress = meter.subscribeBackup(update);
+        const unsubscribe = meter.subscribe(() => {
+            setFiling(meter.filing());
+            if (!meter.filing()) void refresh();
+        });
+        return () => { unsubscribe(); stopProgress(); };
     }, [refresh]);
 
     const kind = status?.backup.cloud;
@@ -52,7 +67,7 @@ export function PeCustodyCard({ compact = false }: { compact?: boolean }): React
         if (!status) return t('peCustody.backupUnknown');
         switch (status.backup.state) {
             case 'ok':
-                return status.backup.pending_files > 0
+                return pending > 0
                     ? t('peCustody.backupPending', { when: lastBackup ?? '—' })
                     : t('peCustody.backupOk', { when: lastBackup ?? '—' });
             case 'cloud_unavailable':
@@ -66,13 +81,26 @@ export function PeCustodyCard({ compact = false }: { compact?: boolean }): React
         }
     };
 
+    const phase = activity?.phase === 'preparing' ? t('peCustody.preparing')
+        : activity?.phase === 'uploading' ? t('peCustody.uploading')
+        : activity?.phase === 'verifying' ? t('peCustody.verifying') : null;
+    const receiving = !filing ? null : filing.remaining === null
+        ? t('dashboard.filingRecordsNoCount') : t('dashboard.filingRecords', { count: filing.remaining });
+    const progress = (
+        <View accessibilityLiveRegion="polite">
+            {!!receiving && <Text style={styles.status}>{receiving}</Text>}
+            {!!phase && <Text style={styles.status}>{phase}{activity?.total ? ` · ${activity.done.toLocaleString()} / ${activity.total.toLocaleString()}` : ''}</Text>}
+            {(pending > 0 || !!phase) && <Text style={styles.status}>{t('peCustody.pendingFiles')} · {pending.toLocaleString()}</Text>}
+        </View>
+    );
+
     const backUpNow = async (): Promise<void> => {
         setBusy('backup');
         try {
             const report = await backUpMyPes();
             if (report.state === 'cloud_unavailable') Alert.alert(t('peCustody.title'), t('peCustody.backupCloudOff', { cloud }));
             else if (report.ok && report.state === 'ok') Alert.alert(t('peCustody.title'), t('peCustody.backupDone', { cloud }));
-            else if (report.state === 'ok') Alert.alert(t('peCustody.title'), t('progress.pending'));
+            else if (report.state === 'ok') Alert.alert(t('peCustody.title'), t('peCustody.backupPending', { when: formatWhen(getPhoneMeter().backup.status().last_success_at_ms) ?? '—' }));
             else Alert.alert(t('peCustody.title'), t('peCustody.backupFailed'));
         } finally {
             setBusy(null);
@@ -103,6 +131,7 @@ export function PeCustodyCard({ compact = false }: { compact?: boolean }): React
             <View style={styles.compact}>
                 <Text style={styles.compactText}>{status ? t('peCustody.onThisPhone') + ' · ' + total.toLocaleString() : t('peCustody.backupUnknown')}</Text>
                 <Text style={styles.compactSub}>{cloud} · {backupLine()}</Text>
+                {progress}
                 {!!status?.unsentPes && <Text style={styles.compactSub}>{t('progress.phone')} · {status.unsentPes.toLocaleString()}</Text>}
                 {!!status?.halt && <Text style={styles.compactSub}>{t('peCustody.halted')}</Text>}
             </View>
@@ -138,16 +167,19 @@ export function PeCustodyCard({ compact = false }: { compact?: boolean }): React
             <View style={styles.stack}>
                 <Text style={styles.label}>{t('peCustody.inCloud', { cloud })}</Text>
                 <Text style={styles.status}>{backupLine()}</Text>
+                {lastBackup && status?.backup.state !== 'ok' && status?.backup.state !== 'failed' &&
+                    <Text style={styles.status}>{t('peCustody.backupOk', { when: lastBackup })}</Text>}
+                {progress}
             </View>
             {!!status?.halt && (
                 <Text style={styles.halt}>{t('peCustody.halted')}</Text>
             )}
             <Text style={styles.note}>{t('peCustody.keepNote')}</Text>
             <View style={styles.actions}>
-                <ActionTouchable style={styles.button} onPress={backUpNow} disabled={busy !== null} accessibilityRole="button">
+                <ActionTouchable style={styles.button} onPress={backUpNow} disabled={busy !== null || activity !== null} accessibilityRole="button">
                     {busy === 'backup' ? <ActivityIndicator color={COLORS.text} /> : <Text style={styles.buttonText}>{t('peCustody.backupNow')}</Text>}
                 </ActionTouchable>
-                <ActionTouchable style={[styles.button, styles.buttonSecondary]} onPress={restore} disabled={busy !== null} accessibilityRole="button">
+                <ActionTouchable style={[styles.button, styles.buttonSecondary]} onPress={restore} disabled={busy !== null || activity !== null} accessibilityRole="button">
                     {busy === 'restore' ? <ActivityIndicator color={COLORS.text} /> : <Text style={styles.buttonText}>{t('peCustody.restore')}</Text>}
                 </ActionTouchable>
             </View>

@@ -365,8 +365,10 @@ export async function attachMissingReceivedProofs(
 ): Promise<ReceivedProofsReport> {
     const budget = options.budget ?? cpuBudget();
     const attachEvery = Math.max(1, options.attachEvery ?? RECEIVED_PROOFS_ATTACH_EVERY);
-    const rows = (await store.listReceivedRows()).filter(heldV2);
-    const wanting = rows.filter((r) => r.inclusion === undefined);
+    const wanting: (ReceivedPe & { readonly pe: PeV2WithHash })[] = [];
+    await store.visitReceived(row => {
+        if (heldV2(row) && row.inclusion === undefined) wanting.push(row);
+    }, budget);
     const outcomes = new Map<string, ReceivedProofOutcome>();
     if (wanting.length === 0) return { ok: true, considered: 0, attached: 0, notAnchoredYet: 0, outcomes };
     const lookup = await lookupBatchProofs(call, wanting.map((r) => r.batch_hash));
@@ -376,12 +378,18 @@ export async function attachMissingReceivedProofs(
         ? await lookupRelayBatchesByRoot(call, direct.map((r) => oneActRootOf(r.pe)))
         : { ok: true, found: new Map<string, RelayBatchProof>(), missing: new Set<string>() };
     const byBatch = new Map<string, (ReceivedPe & { readonly pe: PeV2WithHash })[]>();
-    for (const r of rows) {
+    // Only a batch with no relay leaves needs earlier, already proved copies.
+    // Keep those groups intact without retaining the rest of the phone's history.
+    const needed = new Set(wanting.filter(r => lookup.found.get(r.batch_hash)?.act_leaves === null)
+        .map(r => `${r.from_device}|${r.batch_hash}`));
+    if (needed.size) await store.visitReceived(r => {
+        if (!heldV2(r)) return;
         const key = `${r.from_device}|${r.batch_hash}`;
+        if (!needed.has(key)) return;
         const group = byBatch.get(key);
         if (group === undefined) byBatch.set(key, [r]);
         else group.push(r);
-    }
+    }, budget);
     // One tree per batch, shared by all its rows; rows walked batch by batch so each tree is built once.
     const trees = newBatchTrees();
     const ordered = [...wanting].sort((x, y) => (x.batch_hash < y.batch_hash ? -1 : x.batch_hash > y.batch_hash ? 1 : 0));

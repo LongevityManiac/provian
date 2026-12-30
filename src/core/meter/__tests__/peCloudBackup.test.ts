@@ -649,3 +649,60 @@ describe('iCloud recovery verification', () => {
         expect((await backupOf(store, cloud, keys).backup({ allowPrompt: true })).ok).toBe(false);
     }, 30000);
 });
+
+describe('automatic iCloud deltas', () => {
+    class CountingCloud extends MemoryCloudFiles {
+        readonly kind = 'icloud' as const;
+        readonly reads: string[] = [];
+        refuseNew = false;
+        safe = new Set<string>();
+        override async read(name: string) {
+            this.reads.push(name);
+            if (this.refuseNew && name.startsWith('pe_object_') && !this.safe.has(name)) return 'corrupt';
+            return super.read(name);
+        }
+    }
+    it('skips unchanged chunks, checks new ciphertext and retains a separately verified full receipt', async () => {
+        const { store, files } = await openStore();
+        const cloud = new CountingCloud();
+        const backup = backupOf(store, cloud, await keysFor(MNEMONIC));
+        await recordPes(store, 140);
+        expect((await backup.backup()).ok).toBe(true);
+        const receipt = await files.read('backup-verified.json');
+        const local: string[] = [];
+        const read = files.read.bind(files);
+        files.read = async name => { local.push(name); return read(name); };
+        await recordPes(store, 1);
+        cloud.reads.length = local.length = 0;
+        expect((await backup.backup()).ok).toBe(true);
+        expect(local.filter(path => path.includes('/pes/'))).toHaveLength(1);
+        expect(cloud.reads.filter(n => n.startsWith('pe_object_'))).toHaveLength(1);
+        expect(await read('backup-verified.json')).toBe(receipt);
+        await recordPes(store, 1);
+        cloud.safe = new Set(cloud.files.keys());
+        cloud.refuseNew = true;
+        expect((await backup.backup()).state).toBe('failed');
+        expect(store.pendingUploadCount()).toBeGreaterThan(0);
+        cloud.refuseNew = false;
+        expect((await backup.backup()).ok).toBe(true);
+        expect(await read('backup-verified.json')).not.toBe(receipt);
+        const other = (await openStore()).store;
+        expect((await backupOf(other, cloud, await keysFor(MNEMONIC)).restore()).refusedFiles).toEqual([]);
+        expect(await other.own().head()).toEqual(await store.own().head());
+    });
+    it('reconstructs missing cloud objects and falls back safely if the local hint is damaged', async () => {
+        const { store, files } = await openStore();
+        const cloud = new CountingCloud();
+        const backup = backupOf(store, cloud, await keysFor(MNEMONIC));
+        await recordPes(store, 80);
+        expect((await backup.backup()).ok).toBe(true);
+        const old = [...cloud.files.keys()].find(k => k.startsWith('pe_object_'))!;
+        cloud.files.delete(old);
+        expect((await backup.backup()).uploaded).toBeGreaterThan(0);
+        await files.writeAtomic('backup-coverage.json', 'untrusted');
+        cloud.reads.length = 0;
+        await recordPes(store, 1);
+        expect((await backup.backup()).ok).toBe(true);
+        expect(cloud.reads.filter(n => n.startsWith('pe_object_')).length).toBeGreaterThan(1);
+    });
+});
