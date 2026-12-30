@@ -250,6 +250,12 @@ class ProvianCloudKeychainSyncModule(private val reactContext: ReactApplicationC
         try {
             val drive = getDriveService()
             if (drive == null) {
+                // A scheduled proof upload can lose its Drive session after preflight.
+                // Leave its generation queued. Only an explicit action may reconnect.
+                if (key.startsWith("pe_")) {
+                    promise.reject("AUTH_REQUIRED", "Sign in to Google Drive again to back up proofs")
+                    return
+                }
                 requestSignIn(promise) { storeInternal(key, value, promise) }
                 return
             }
