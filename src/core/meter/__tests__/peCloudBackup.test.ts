@@ -546,6 +546,77 @@ describe('iCloud recovery verification', () => {
             return super.read(name);
         }
     }
+    it('finishes a second snapshot for records that arrived during iCloud readback', async () => {
+        const { store, files } = await openStore();
+        const keys = await keysFor(MNEMONIC);
+        let arrivals = 0;
+        class BusyCloud extends ICloudFixture {
+            async read(name: string) {
+                if (name.startsWith('pe_object_') && !arrivals++) {
+                    await recordPes(store, 1, { intent_text: 'arrived after the first snapshot' });
+                }
+                return super.read(name);
+            }
+        }
+        const cloud = new BusyCloud();
+        await recordPes(store, 1);
+        const report = await backupOf(store, cloud, keys).backup({ allowPrompt: true });
+        expect(report.ok).toBe(true);
+        expect(store.pendingUploadCount()).toBe(0);
+        const receipt = JSON.parse((await files.read('backup-verified.json'))!);
+        expect(receipt.objects.length).toBeGreaterThan(1);
+        const fresh = (await openStore()).store;
+        const restored = await backupOf(fresh, cloud, keys).restore();
+        expect(restored.refusedFiles).toEqual([]);
+        expect(restored.devices.some(d => d.pes === 2)).toBe(true);
+    });
+    it('refuses a negative local check and keeps the queue until the authenticated retry', async () => {
+        const { store, files } = await openStore();
+        const keys = await keysFor(MNEMONIC);
+        const cloud = new ICloudFixture();
+        let refuse = true;
+        let verified = 0;
+        const backup = new PeCloudBackup({ store, keys, cloud, randomBytes: n => randomBytes(n),
+            verifyObject: async (key, name, wire, bytes, digest) => {
+                const plain = decryptFile(key, name, wire);
+                JSON.parse(plain);
+                verified++;
+                return !refuse && utf8ToBytes(plain).length === bytes && sha256HexOfUtf8(plain) === digest;
+            },
+        });
+        await recordPes(store, 2);
+        expect((await backup.backup()).state).toBe('failed');
+        expect(await files.read('backup-verified.json')).toBeNull();
+        expect(store.pendingUploadCount()).toBeGreaterThan(0);
+        refuse = false;
+        verified = 0;
+        expect((await backup.backup()).ok).toBe(true);
+        expect(verified).toBeGreaterThan(0);
+        expect(verified).toBe(backup.status().files_in_cloud);
+        expect(store.pendingUploadCount()).toBe(0);
+    });
+
+    it('stops after one follow-up when an iCloud store keeps changing', async () => {
+        const { store } = await openStore();
+        const keys = await keysFor(MNEMONIC);
+        let manifests = 0;
+        class BusyCloud extends ICloudFixture {
+            async write(name: string, text: string) {
+                if (name.startsWith(PE_BACKUP_MANIFEST_PREFIX)) {
+                    manifests++;
+                    if (manifests > 2) throw new Error('unbounded retry');
+                    await recordPes(store, 1, { intent_text: 'changed during ' + manifests });
+                }
+                return super.write(name, text);
+            }
+        }
+        await recordPes(store, 1);
+        const result = await backupOf(store, new BusyCloud(), keys).backup();
+        expect(manifests).toBe(2);
+        expect(result.ok).toBe(false);
+        expect(store.pendingUploadCount()).toBeGreaterThan(0);
+    });
+
     for (const prefix of ['pe_object_', PE_BACKUP_MANIFEST_PREFIX]) {
         it('keeps work pending when confirmed ' + prefix + ' cannot be opened', async () => {
             const { store, files } = await openStore();

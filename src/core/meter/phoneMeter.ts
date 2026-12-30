@@ -24,7 +24,7 @@ import type { ProvenanceEnvelope } from '../provenance/types';
 import { buildPhonePeV2, type HardwareWitnessProvider, type PeSigner } from './phonePeBuilder';
 import { PhonePeStore, type MeterBatchReceiptWire, type MeterHalt } from './phonePeStore';
 import { PhoneBatcher, type MailboxProgress, type MeterLog } from './phoneBatcher';
-import { PeCloudBackup, type BackupKeyProvider, type BackupReport, type BackupStatus, type RestoreReport } from './peCloudBackup';
+import { PeCloudBackup, type PeCloudBackupOptions, type BackupKeyProvider, type BackupReport, type BackupStatus, type RestoreReport } from './peCloudBackup';
 import type { CloudFileTransport } from './cloudFiles';
 import type { MeterFiles } from './meterFiles';
 import type { MeterTransport } from './meterTransport';
@@ -119,6 +119,7 @@ export interface PhoneMeterDeps {
     /** Publish the person's message key if it has not been (so PEs can be sealed to them). */
     ensureMessageKeyPublished?(options: { readonly allowPrompt: boolean; readonly biometricAction?: BiometricAction }): Promise<boolean>;
     randomBytes(n: number): Uint8Array;
+    readonly verifyObject?: PeCloudBackupOptions['verifyObject'];
     /** SHA-256 hex of a backup file's text, off the JS thread (see `PeCloudBackupOptions.hashText`). */
     readonly hashText?: (text: string) => Promise<string>;
     isForeground(): boolean;
@@ -178,6 +179,7 @@ export class PhoneMeter {
             keys: deps.backupKeys,
             randomBytes: deps.randomBytes,
             now: this.now,
+            ...(deps.verifyObject ? { verifyObject: deps.verifyObject } : {}),
             ...(deps.hashText ? { hashText: deps.hashText } : {}),
             statusStore: {
                 read: async () => {

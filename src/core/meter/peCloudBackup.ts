@@ -260,6 +260,8 @@ export interface PeCloudBackupOptions {
      * run on a large store. Must equal `sha256HexOfUtf8`.
      */
     readonly hashText?: (text: string) => Promise<string>;
+    /** Optional local accelerator. It has no storage access and returns only a match. */
+    readonly verifyObject?: (key: Uint8Array, id: string, wire: string, bytes: number, digest: string) => Promise<boolean>;
     /** Paces each run's walk over the store (a fresh budget per run). */
     readonly budget?: () => CpuBudget;
 }
@@ -356,7 +358,7 @@ export class PeCloudBackup {
             await earlier.catch(() => undefined);
             if (!options.biometricAction && this.running && this.running !== earlier) return this.running;
         }
-        this.running = this.backupOnce(options)
+        this.running = this.backupWithCatchUp(options)
             .catch(async (err): Promise<BackupReport> => {
                 const error = (err as Error).message;
                 await this.setStatus({ state: 'failed', error, last_attempt_at_ms: this.now() });
@@ -459,7 +461,14 @@ export class PeCloudBackup {
         const budget = this.options.budget?.() ?? cpuBudget();
         for (const [id, entry] of Object.entries(index.files)) {
             await budget.pace();
-            const plain = decryptFile(key.key, id, await read(id));
+            const wire = await read(id);
+            if (this.options.verifyObject) {
+                if (await this.options.verifyObject(key.key, id, wire, entry.bytes, entry.sha256) !== true) {
+                    throw new Error('backup_readback_mismatch');
+                }
+                continue;
+            }
+            const plain = decryptFile(key.key, id, wire);
             if (utf8ToBytes(plain).length !== entry.bytes || await this.hashText(plain) !== entry.sha256) {
                 throw new Error('backup_readback_mismatch');
             }
@@ -470,7 +479,19 @@ export class PeCloudBackup {
         }));
     }
 
-    private async backupOnce(options: { readonly allowPrompt: boolean; readonly biometricAction?: BiometricAction }): Promise<BackupReport> {
+    // The mailbox can append while an iCloud snapshot is being confirmed or read back.
+    // Keep its generation checks intact. Cover those writes with one new snapshot rather
+    // than waiting for the next hour, without looping indefinitely on a busy phone.
+    private async backupWithCatchUp(options: { readonly allowPrompt: boolean; readonly biometricAction?: BiometricAction }): Promise<BackupReport> {
+        const first = await this.backupOnce(options);
+        if (this.options.cloud.kind !== 'icloud' || first.state !== 'ok'
+            || !this.options.store.pendingUploadCount()) return first;
+        const next = await this.backupOnce({ ...options, allowPrompt: false }, true);
+        return { ...next, uploaded: first.uploaded + next.uploaded,
+            skippedUnchanged: first.skippedUnchanged + next.skippedUnchanged };
+    }
+
+    private async backupOnce(options: { readonly allowPrompt: boolean; readonly biometricAction?: BiometricAction }, verifyCatchUp = false): Promise<BackupReport> {
         const { store, cloud, keys } = this.options;
         const startedAt = this.now();
         await store.flushDirty();
@@ -586,7 +607,7 @@ export class PeCloudBackup {
         await sendGroup();
         // Verify the first iCloud backup, recovery from a failure and every explicit
         // backup. Routine incremental runs need not download all of history again.
-        const verify = cloud.kind === 'icloud' && (options.allowPrompt || !!options.biometricAction
+        const verify = cloud.kind === 'icloud' && (verifyCatchUp || options.allowPrompt || !!options.biometricAction
             || this.statusValue.state === 'failed' || !await store.files.read(VERIFICATION_FILE));
         if (verify || written > 0 || dirty.size > 0 || committed.indexes.length === 0 || progress.manifest) {
             // A timeout waiting for the last write can also span launches. Bind the

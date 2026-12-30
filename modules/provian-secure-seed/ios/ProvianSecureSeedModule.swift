@@ -24,6 +24,7 @@
 //     expo-secure-store call (whose deletes are scoped to service "app"/"app:auth"/"app:no-auth")
 //     can reach them.
 import ExpoModulesCore
+import CryptoKit
 import LocalAuthentication
 import Security
 
@@ -91,6 +92,12 @@ public final class ProvianSecureSeedModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("ProvianSecureSeed")
+
+    AsyncFunction("verifyProofObjectAsync") { (key: [Int], name: String, wire: String, bytes: Int, digest: String) -> Bool in
+      guard key.count == 32, key.allSatisfy({ (0...255).contains($0) }) else { return false }
+      return ProofObjectVerification.matches(key: Data(key.map { UInt8($0) }), name: name,
+                                             wire: wire, bytes: bytes, digest: digest)
+    }
 
     Function("isAvailable") { () -> Bool in
       return true
@@ -290,5 +297,32 @@ public final class ProvianSecureSeedModule: Module {
       }
       throw statusError(status, "deleteItem")
     }
+  }
+}
+
+// Local pure verification. No Keychain access, cloud access, persistence or plaintext return.
+// The file transport receives only ciphertext. The caller supplies its in-memory archive key.
+enum ProofObjectVerification {
+  private struct Wire: Decodable {
+    let v: Int
+    let alg: String
+    let nonce: Data
+    let data: Data
+  }
+
+  static func matches(key: Data, name: String, wire: String, bytes: Int, digest: String) -> Bool {
+    guard key.count == 32, bytes > 0,
+          let blob = try? JSONDecoder().decode(Wire.self, from: Data(wire.utf8)),
+          blob.v == 1, blob.alg == "AES-256-GCM", blob.nonce.count == 12,
+          blob.data.count >= 16, blob.data.count - 16 == bytes else { return false }
+    do {
+      let box = try AES.GCM.SealedBox(nonce: AES.GCM.Nonce(data: blob.nonce),
+                                      ciphertext: blob.data.dropLast(16), tag: blob.data.suffix(16))
+      let plain = try AES.GCM.open(box, using: SymmetricKey(data: key), authenticating: Data(name.utf8))
+      let actual = SHA256.hash(data: plain).map { String(format: "%02x", $0) }.joined()
+      guard actual == digest, String(data: plain, encoding: .utf8) != nil else { return false }
+      _ = try JSONSerialization.jsonObject(with: plain, options: [.fragmentsAllowed])
+      return true
+    } catch { return false }
   }
 }

@@ -574,6 +574,7 @@ export function getPhoneMeter(): PhoneMeter {
         },
         ensureMessageKeyPublished,
         randomBytes,
+        ...(Platform.OS === 'ios' ? localProofVerification() : {}),
         // Backup file hashing on the native digest, off the JS thread (checked against the JS digest once).
         hashText: checkedTextHash(async (text) => {
             const Crypto = await import('expo-crypto');
@@ -721,4 +722,25 @@ export async function disposeMeterForWipe(waitMs = 10_000): Promise<void> {
         const KeyManager = (await import('../security/KeyManager')).default;
         KeyManager.forgetCachedKey();
     } catch { /* a KeyManager that failed to load has nothing cached */ }
+}
+
+
+// Keep the full authenticated readback, but move its per-file AES, digest and JSON
+// checks off the UI thread. Older native builds keep the original JS verifier.
+function localProofVerification() {
+    type LocalVerifier = {
+        verifyProofObjectAsync?(key: number[], name: string, wire: string, bytes: number, digest: string): Promise<boolean>;
+    };
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { requireOptionalNativeModule } = require('expo-modules-core') as typeof import('expo-modules-core');
+    const mod = requireOptionalNativeModule<LocalVerifier>('ProvianSecureSeed');
+    const verify = mod?.verifyProofObjectAsync?.bind(mod);
+    if (!verify) return {};
+    return {
+        async verifyObject(key: Uint8Array, name: string, wire: string, bytes: number, digest: string) {
+            const copy = Array.from(key);
+            try { return await verify(copy, name, wire, bytes, digest); }
+            finally { copy.fill(0); }
+        },
+    };
 }
