@@ -11,6 +11,8 @@ import type { AgentBankDeps } from '../core/agent-bank/types';
 import { mcpRateLimitBuckets } from './mcp';
 import { createPresentRouter } from './present';
 import { createAgentHaltsRouter } from './agent-halts';
+import { createGitHubPrGateRouter } from './github-pr-gate';
+import { createGitHubPrGateSetupRouter } from './github-pr-gate-setup';
 import { createEarningProposalRouter } from './earning-proposals';
 import { createWantsRouter } from './wants';
 import { createEnterpriseRouter } from './enterprise';
@@ -71,6 +73,19 @@ it('POST /agent-halts keys its per-IP limit by /64', async () => {
   const cache = recordingCache();
   const app = appFrom(createAgentHaltsRouter({ db: noDb, cache }));
   expectSlash64(await keysFor(cache, () => request(app).post('/').send({})), 'rl:agent-halts:ip:');
+});
+
+it('the PR gate and its maintainer setup key their per-IP limits by /64', async () => {
+  const prior = process.env.GITHUB_PR_GATE_ENABLED; process.env.GITHUB_PR_GATE_ENABLED = 'true';
+  try {
+    const gate = recordingCache(); const signIn = recordingCache(); const setup = recordingCache();
+    const gateApp = appFrom(createGitHubPrGateRouter(noDb, asRedis(gate), {}));
+    expectSlash64(await keysFor(gate, () => request(gateApp).get('/octo/thing/1')), 'pr-gate:');
+    const signInApp = appFrom(createGitHubPrGateSetupRouter(noDb, signIn));
+    expectSlash64(await keysFor(signIn, () => request(signInApp).post('/sign-in')), 'pr-gate-sign-in:ip:');
+    const setupApp = appFrom(createGitHubPrGateSetupRouter(noDb, setup));
+    expectSlash64(await keysFor(setup, () => request(setupApp).get('/repos/octo/thing')), 'pr-gate-setup:ip:');
+  } finally { if (prior === undefined) delete process.env.GITHUB_PR_GATE_ENABLED; else process.env.GITHUB_PR_GATE_ENABLED = prior; }
 });
 
 it('POST /present/verify keys its per-IP limit by /64', async () => {

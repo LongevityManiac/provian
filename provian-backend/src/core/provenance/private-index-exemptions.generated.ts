@@ -137,6 +137,10 @@ export const PRIVATE_LOOKUP_EXEMPTIONS: Readonly<Record<string, readonly string[
   "general_disputes": [
     "body"
   ],
+  "github_maintainer_sessions_v1": [
+    "*",
+    "expire_at"
+  ],
   "github_webhook_inbox_v1": [
     "*",
     "expire_at"

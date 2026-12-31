@@ -125,6 +125,7 @@ import { createAgentBondsRouter } from './routes/agent-bonds';
 import { createWitnessesGitHubRouter } from './routes/witnesses-github';
 import { createGitHubIdentityRouter } from './routes/github-identity';
 import { createGitHubPrGateRouter } from './routes/github-pr-gate';
+import { createGitHubPrGateSetupRouter } from './routes/github-pr-gate-setup';
 import { createWitnessesGitLabRouter } from './routes/witnesses-gitlab';
 import { createWitnessesBitbucketRouter } from './routes/witnesses-bitbucket';
 import { createWitnessesInstallsRouter } from './routes/witnesses-installs';
@@ -3918,6 +3919,7 @@ app.use('/v1/validations', createPublicValidationsRouter({ db, cache }));
 // list/revoke) owns /installs*.
 app.use('/v1/witnesses', createWitnessesGitHubRouter(agentBankDeps));
 app.use('/v1/gates/github', createGitHubPrGateRouter(db, cache));
+app.use('/v1/gates/github-setup', createGitHubPrGateSetupRouter(db, cache));
 app.use('/v1/witnesses', createWitnessesGitLabRouter(agentBankDeps));
 app.use('/v1/witnesses', createWitnessesBitbucketRouter(agentBankDeps));
 app.use('/v1/witnesses', createWitnessesInstallsRouter(agentBankDeps));
@@ -5299,9 +5301,9 @@ app.post('/v1/internal/scheduler/github-pr-gates', async (req, res) => {
   if (process.env.GITHUB_PR_GATE_ENABLED !== 'true') { res.status(503).json({ error: 'pr_gate_unavailable' }); return; }
   try {
     const { sweepPrGates } = await import('./core/witnesses/github-pr-gate');
-    const { GitHubPrApi } = await import('./core/witnesses/github-pr-api');
+    const { prGateApiFor } = await import('./core/witnesses/github-pr-gate-config');
     const redispatched = await redispatchGitHubWebhookInbox(agentBankDeps);
-    res.json({ ...await sweepPrGates({ db, api: new GitHubPrApi() }), redispatched });
+    res.json({ ...await sweepPrGates({ db, api: prGateApiFor(db) }), redispatched });
   } catch { res.status(503).json({ error: 'pr_gate_sync_pending' }); }
 });
 

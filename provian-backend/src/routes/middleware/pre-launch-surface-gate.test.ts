@@ -365,7 +365,10 @@ describe('pre-launch surface gate', () => {
                        // signed by the SAME Ed25519 authority: it names the current bundle's version
                        // + hash (a public fact), and the daemon refuses to run bytes whose hash does
                        // not match it. Read-only; no user/wallet/device data, no key material served.
-        '/v1/gates/github', // PR-bound signed challenges and explicit presentation submission for our private repositories.
+        '/v1/gates/github', // PR-bound signed challenges and explicit presentation submission, for our repositories and any public one whose maintainers turned the gate on.
+        // A maintainer turns the PR gate on for a repository. There is no Provian account: GitHub's own
+        // sign-in proves the account, and every read or change asks GitHub whether it maintains the repository.
+        '/v1/gates/github-setup',
         '/v1/present', // burn-to-present VERIFICATION surface (jwks + verify + floor). Public by
                        // design and by decision: a presentation is handed to an external
                        // counterparty with no Provian account, so its verify surface must be

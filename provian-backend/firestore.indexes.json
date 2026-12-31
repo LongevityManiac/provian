@@ -4345,6 +4345,17 @@
       "fieldPath": "expire_at",
       "ttl": true,
       "indexes": []
+    },
+    {
+      "collectionGroup": "github_maintainer_sessions_v1",
+      "fieldPath": "*",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "github_maintainer_sessions_v1",
+      "fieldPath": "expire_at",
+      "ttl": true,
+      "indexes": []
     }
   ]
 }

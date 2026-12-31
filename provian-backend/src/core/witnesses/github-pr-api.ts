@@ -5,18 +5,34 @@ import { isPrivateIp } from '../net/private-ip';
 import { pinnedLookup } from '../net/pinned-lookup';
 import { raceDeadline, startDeadline } from '../net/bounded-fetch';
 
-/** Only these repositories operate this gate. Installation tokens are narrowed to one. */
+/** Provian's own repositories: fixed owner, fixed 50 PVT burn, merged by the App once approved. */
 export const PR_GATE_REPOSITORIES = {
   provian: { id: 1447355401, ownerId: '229043875', ownerLogin: 'LongevityManiac', name: 'LongevityManiac/provian', branches: ['master', 'prod'] },
   'provian-reference-gate': { id: 1412438684, ownerId: '229043875', ownerLogin: 'LongevityManiac', name: 'LongevityManiac/provian-reference-gate', branches: ['main'] },
 } as const;
-export type PrGateRepository = keyof typeof PR_GATE_REPOSITORIES;
-export function isPrGateRepository(v: unknown): v is PrGateRepository {
+export type OwnPrGateRepository = keyof typeof PR_GATE_REPOSITORIES;
+/** Provian's own two repositories by short name; every other repository by GitHub's numeric id, never by a name. */
+export type PrGateRepository = OwnPrGateRepository | `${number}`;
+export function isOwnPrGateRepository(v: unknown): v is OwnPrGateRepository {
   return typeof v === 'string' && Object.prototype.hasOwnProperty.call(PR_GATE_REPOSITORIES, v);
+}
+/** The key a GitHub repository id is gated under, or null when it is not an id. */
+export function prGateKey(id: unknown): PrGateRepository | null {
+  if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1) return null;
+  const own = (Object.keys(PR_GATE_REPOSITORIES) as OwnPrGateRepository[]).find((name) => PR_GATE_REPOSITORIES[name].id === id);
+  return own ?? `${id}`;
+}
+export function isPrGateRepository(v: unknown): v is PrGateRepository {
+  return isOwnPrGateRepository(v) || (typeof v === 'string' && /^[1-9][0-9]{0,15}$/.test(v) && prGateKey(Number(v)) === v);
+}
+export function prGateRepoId(repo: PrGateRepository): number {
+  return isOwnPrGateRepository(repo) ? PR_GATE_REPOSITORIES[repo].id : Number(repo);
 }
 export function objectOf(v: unknown): Record<string, unknown> {
   return v !== null && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {};
 }
+export const GITHUB_OWNER_RE = /^[A-Za-z0-9](?:[A-Za-z0-9_-]{0,38})$/;
+export const GITHUB_REPO_RE = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/;
 export class GitHubPrApiError extends Error {
   constructor(public readonly status: number) { super(`github_pr_api_${status}`); }
 }
@@ -61,9 +77,20 @@ export async function githubPrRequest(method: string, path: string, token: strin
 export interface PrGateApi {
   call(repo: PrGateRepository, method: string, suffix: string, body?: unknown): Promise<unknown>;
 }
-export class GitHubPrApi implements PrGateApi {
+/** One repository the App is installed on, as GitHub describes it now. */
+export interface PrGateInstallation { installationId: number; repoId: number; fullName: string; ownerId: number; private: boolean }
+export interface PrGateSetupApi extends PrGateApi {
+  installation(owner: string, name: string): Promise<PrGateInstallation | null>;
+}
+/** What the gate uses. Only Provian's own repositories are merged, so only they get write access to contents. */
+const TOKEN_PERMISSIONS = { checks: 'write', pull_requests: 'write', metadata: 'read' } as const;
+const MAX_CACHED_TOKENS = 500;
+
+export class GitHubPrApi implements PrGateSetupApi {
   private readonly tokens = new Map<string, { value: string; until: number }>();
-  constructor(private readonly env: NodeJS.ProcessEnv = process.env) {}
+  /** `installationOf` names the installation a maintainer turned an outside repository's gate on under. */
+  constructor(private readonly env: NodeJS.ProcessEnv = process.env,
+    private readonly installationOf: (repoId: number) => Promise<number | null> = async () => null) {}
   private jwt(): string {
     const pem = this.env.GITHUB_APP_PRIVATE_KEY;
     const appId = this.env.GITHUB_APP_ID ?? '4570525';
@@ -76,27 +103,73 @@ export class GitHubPrApi implements PrGateApi {
   private async token(repo: PrGateRepository): Promise<string> {
     const cached = this.tokens.get(repo);
     if (cached && cached.until > Date.now() + 60_000) return cached.value;
+    if (!isOwnPrGateRepository(repo)) {
+      const installationId = await this.installationOf(prGateRepoId(repo));
+      if (installationId === null) throw new Error('github_installation_missing');
+      return (await this.outsideToken(installationId, { repository_ids: [prGateRepoId(repo)] })).token;
+    }
     const target = PR_GATE_REPOSITORIES[repo];
     const installation = objectOf(await githubPrRequest('GET', `/repos/${target.name}/installation`, this.jwt()));
     if (!Number.isSafeInteger(installation.id) || objectOf(installation.account).id !== Number(target.ownerId)) {
       throw new Error('github_installation_mismatch');
     }
     const result = objectOf(await githubPrRequest('POST', `/app/installations/${installation.id}/access_tokens`, this.jwt(), {
-      repository_ids: [target.id], permissions: { checks: 'write', pull_requests: 'write', contents: 'write', metadata: 'read' },
+      repository_ids: [target.id], permissions: { ...TOKEN_PERMISSIONS, contents: 'write' },
     }));
     if (typeof result.token !== 'string' || typeof result.expires_at !== 'string') throw new Error('github_token_unavailable');
     this.tokens.set(repo, { value: result.token, until: Date.parse(result.expires_at) });
     return result.token;
   }
+  /** A token GitHub narrowed to exactly one repository; the repository it names is GitHub's answer, not ours. */
+  private async outsideToken(installationId: number, only: { repository_ids: number[] } | { repositories: string[] }):
+    Promise<{ token: string; repository: Record<string, unknown> }> {
+    const result = objectOf(await githubPrRequest('POST', `/app/installations/${installationId}/access_tokens`, this.jwt(), {
+      ...only, permissions: { ...TOKEN_PERMISSIONS, contents: 'read' },
+    }));
+    const repositories = Array.isArray(result.repositories) ? result.repositories.map(objectOf) : [];
+    const key = repositories.length === 1 ? prGateKey(repositories[0].id) : null;
+    if (typeof result.token !== 'string' || typeof result.expires_at !== 'string' || key === null ||
+        ('repository_ids' in only && repositories[0].id !== only.repository_ids[0])) throw new Error('github_token_unavailable');
+    if (!isOwnPrGateRepository(key)) {
+      if (this.tokens.size >= MAX_CACHED_TOKENS) this.tokens.clear();
+      this.tokens.set(key, { value: result.token, until: Date.parse(result.expires_at) });
+    }
+    return { token: result.token, repository: repositories[0] };
+  }
+  /** Whether the App is installed on `owner/name` with the permissions the gate uses. Null when it is not. */
+  async installation(owner: string, name: string): Promise<PrGateInstallation | null> {
+    if (!GITHUB_OWNER_RE.test(owner) || !GITHUB_REPO_RE.test(name)) return null;
+    try {
+      const found = objectOf(await githubPrRequest('GET', `/repos/${owner}/${name}/installation`, this.jwt()));
+      if (!Number.isSafeInteger(found.id) || (found.suspended_at !== null && found.suspended_at !== undefined)) return null;
+      const { repository } = await this.outsideToken(Number(found.id), { repositories: [name] });
+      const ownerId = objectOf(repository.owner).id;
+      if (typeof repository.full_name !== 'string' || repository.full_name.toLowerCase() !== `${owner}/${name}`.toLowerCase() ||
+          !Number.isSafeInteger(ownerId)) return null;
+      return { installationId: Number(found.id), repoId: Number(repository.id), fullName: repository.full_name,
+        ownerId: Number(ownerId), private: repository.private !== false };
+    } catch (e) {
+      // 301: the repository was renamed. 404: no installation. 403/422: the App lacks a permission the gate needs.
+      if (e instanceof GitHubPrApiError && [301, 403, 404, 422].includes(e.status)) return null;
+      throw e;
+    }
+  }
   async call(repo: PrGateRepository, method: string, suffix: string, body?: unknown): Promise<unknown> {
     const allowed: Record<string, RegExp> = {
-      GET: /^\/(?:pulls(?:\/[1-9][0-9]*(?:\/reviews(?:\/[1-9][0-9]*)?)?)?|commits\/[a-f0-9]{40}\/check-runs|branches\/[A-Za-z0-9_%.-]+|issues\/(?:[1-9][0-9]*\/(?:comments|events)|comments\/[1-9][0-9]*)|collaborators\/[A-Za-z0-9-]+\/permission)(?:\?[A-Za-z0-9_=%&-]+)?$/,
+      GET: /^$|^\/(?:pulls(?:\/[1-9][0-9]*(?:\/reviews(?:\/[1-9][0-9]*)?)?)?|commits\/[a-f0-9]{40}\/check-runs|branches\/[A-Za-z0-9_%.-]+|issues\/(?:[1-9][0-9]*\/(?:comments|events)|comments\/[1-9][0-9]*)|collaborators\/[A-Za-z0-9_-]+\/permission)(?:\?[A-Za-z0-9_=%&-]+)?$/,
       POST: /^\/(?:check-runs|issues\/[1-9][0-9]*\/(?:comments|labels)|pulls\/[1-9][0-9]*\/requested_reviewers)$/,
       PATCH: /^\/(?:check-runs\/[1-9][0-9]*|issues\/comments\/[1-9][0-9]*|pulls\/[1-9][0-9]*)$/,
       DELETE: /^\/(?:issues\/[1-9][0-9]*\/labels\/presentation-required|pulls\/[1-9][0-9]*\/requested_reviewers)$/,
       PUT: /^\/pulls\/[1-9][0-9]*\/merge$/,
     };
     if (!isPrGateRepository(repo) || !allowed[method]?.test(suffix)) throw new Error('github_gate_path_refused');
-    return githubPrRequest(method, `/repos/${PR_GATE_REPOSITORIES[repo].name}${suffix}`, await this.token(repo), body);
+    // An outside repository is addressed by id, so a rename or a new repository under its old name changes nothing.
+    const base = isOwnPrGateRepository(repo) ? `/repos/${PR_GATE_REPOSITORIES[repo].name}` : `/repositories/${prGateRepoId(repo)}`;
+    try { return await githubPrRequest(method, `${base}${suffix}`, await this.token(repo), body); }
+    catch (e) {
+      // GitHub revokes a token when the App is uninstalled; never keep using one it refused.
+      if (e instanceof GitHubPrApiError && e.status === 401) this.tokens.delete(repo);
+      throw e;
+    }
   }
 }

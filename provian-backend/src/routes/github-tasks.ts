@@ -2,7 +2,7 @@ import { Router, type Request } from 'express';
 import type { AgentBankDeps } from '../core/agent-bank/types';
 import { processGitHubReceipt, publishGitHubWebhookInboxHealth, GITHUB_INBOX } from '../core/witnesses/github-webhook-inbox';
 import { isGitHubTask, isRelayDelivery, runAdmittedRelayTask, type RelayTask } from '../core/witnesses/github-task-queue';
-import { GitHubPrApi } from '../core/witnesses/github-pr-api';
+import { prGateApiFor } from '../core/witnesses/github-pr-gate-config';
 import { prGateId, PR_GATES_COLLECTION, syncPrGate, type PrGateDeps, type PrGateRow } from '../core/witnesses/github-pr-gate';
 import { finalizeBurn, type BurnFinalityDeps } from '../core/presentation/burn-finality';
 import { waitForFinalityWindow } from '../core/presentation/burn-finality-wait';
@@ -33,7 +33,7 @@ export function createGitHubTaskRouter(deps: AgentBankDeps, authenticateGitHubWo
         await publishGitHubWebhookInboxHealth(deps);
         const row = (await deps.db.collection(GITHUB_INBOX).doc(task.id).get()).data();
         // A leased/backed-off row is NOT complete: retain the transport retry until done.
-        if (row?.status !== 'done') { res.status(503).json({ error: 'github_receipt_pending' }); return; }
+        if (row?.status !== 'done' && row?.status !== 'awaiting_install') { res.status(503).json({ error: 'github_receipt_pending' }); return; }
       } else {
         const ref = deps.db.collection(PR_GATES_COLLECTION).doc(prGateId(task.repo, task.number));
         const row = (await ref.get()).data() as PrGateRow | undefined;
@@ -46,7 +46,7 @@ export function createGitHubTaskRouter(deps: AgentBankDeps, authenticateGitHubWo
             }
             await (overrides.finalize ?? finalizeBurn)({ db: deps.db }, task.burnId);
           }
-          await syncPrGate(overrides.gate ?? { db: deps.db, api: new GitHubPrApi() }, task.repo, task.number);
+          await syncPrGate(overrides.gate ?? { db: deps.db, api: prGateApiFor(deps.db) }, task.repo, task.number);
           if (((await ref.get()).data() as PrGateRow | undefined)?.pending) {
             res.status(503).json({ error: 'burn_finality_pending' }); return;
           }
